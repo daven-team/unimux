@@ -132,8 +132,8 @@ describe('the page of a new agent', () => {
     await typeInto(field('agent-new-purpose'), 'Pilnuje testów');
     expect(first().getAttribute('aria-label')).toBe('Mój kolega, Pilnuje testów');
     expect(pageStore.useNewAgent.getState().form).toMatchObject({ face: 'frog', color: FACE_COLORS[2] });
-    // The words are for a screen reader only.
-    expect([...document.querySelectorAll('h2')].filter((el) => el.textContent === 'Nowy agent').map((el) => el.className)).toEqual(['sr-only']);
+    // It says what is made here, once.
+    expect([...document.querySelectorAll('h2')].filter((el) => el.textContent === 'Nowy agent').map((el) => el.className)).toEqual(['new-agent__title']);
     expect(await axeViolations(mounted.container)).toEqual([]);
   });
 
@@ -211,7 +211,7 @@ describe('the page of a new agent', () => {
     expect(q('agent-new')).not.toBeNull();
     await release();
     await settle(() => expect(uiNow().draft?.agentRef).toMatch(/^unimux:/));
-    expect([save.mock.calls.length, pageStore.useNewAgent.getState()]).toEqual([1, { form: null, isMaking: false, failure: null }]);
+    expect([save.mock.calls.length, pageStore.useNewAgent.getState()]).toEqual([1, { form: null, isMaking: false, failure: null, isAsked: false }]);
   });
 
   it('begins anew in another project once the agent of the first one is made', async () => {
@@ -419,10 +419,59 @@ describe('the page of a new agent', () => {
     await settle(() => expect(save).toHaveBeenCalledOnce());
   });
 
-  it('starts from the menu of the list and from the row for the first agent', async () => {
-    await settle(() => expect(q('list-first-agent')).not.toBeNull());
-    await click('list-first-agent');
-    await settle(() => expect(q('agent-new-name')).not.toBeNull());
-    expect(q('list-first-agent')).toBeNull();
+  it('starts from the button over the list, ready to be typed in', async () => {
+    await click('list-new-agent');
+    await settle(() => expect(document.activeElement).toBe(q('agent-new-name')));
+  });
+
+  it('puts a panel away that lies over it when it is asked for', async () => {
+    const { frameNow, openRight, hideRight, useRightPanel } = await load('shell/rightPanelStore');
+    const { available } = useRightPanel.getState();
+    await open();
+    await act(async () => { useRightPanel.setState({ available: 760 }); openRight('git'); });
+    expect(frameNow().over).toBe(true);
+    await click('list-new-agent');
+    await settle(() => expect([frameNow().over, document.activeElement]).toEqual([false, q('agent-new-name')]));
+    await act(async () => { hideRight(); useRightPanel.setState({ available }); });
+  });
+
+  it('is in front with the focus in its name whenever it is asked for again', async () => {
+    const { useFrame } = await load('shell/rightPanelStore');
+    const { useFileStore } = await load('files');
+    const { askNewAgent } = await load('agent/wantedNewChat');
+    const [List, Main] = parts;
+    // As in App.tsx: the chat area is not displayed behind a file, and there nothing takes the focus.
+    const Front = () => React.createElement('div', { style: { display: useFrame((f: any) => f.surface) === 'agent' ? 'flex' : 'none' } }, React.createElement(Main));
+    const focus = HTMLElement.prototype.focus;
+    const spy = vi.spyOn(HTMLElement.prototype, 'focus').mockImplementation(function (this: HTMLElement, options) { if (!this.closest('[style*="none"]')) focus.call(this, options); });
+    await mounted.unmount();
+    mounted = await mount(React.createElement('div', null, React.createElement(List), React.createElement(Front)));
+    await open();
+    expect(document.activeElement).toBe(q('agent-new-name'));
+    const file = { id: 'f', kind: 'file', name: 'f', path: 'C:\\p\\f', projectId: 'p' };
+    for (const ask of [() => q('list-new-agent').click(), () => q('list-making-agent').click(), askNewAgent]) {
+      await act(async () => useFileStore.setState({ documents: [file], activeFileId: 'f' }));
+      expect(q('agent-new-name').closest('[style*="none"]')).not.toBeNull();
+      q('list-new-agent').focus();
+      await act(async () => { ask(); });
+      await settle(() => expect(document.activeElement).toBe(q('agent-new-name')));
+      // The same while it is in front already.
+      q('list-new-agent').focus();
+      await act(async () => { ask(); });
+      await settle(() => expect(document.activeElement).toBe(q('agent-new-name')));
+    }
+    useFileStore.setState({ documents: [], activeFileId: null });
+    spy.mockRestore();
+  });
+
+  it('keeps the button that makes the agent in the form, after "more", and shows why it failed', async () => {
+    await open();
+    await click('agent-new-more-toggle');
+    expect(document.getElementById('agent-new-more')!.compareDocumentPosition(q('agent-new-create')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    refusals = ['io'];
+    vi.mocked(Element.prototype.scrollIntoView).mockClear();
+    await click('agent-new-create');
+    await settle(() => expect(q('agent-new-failure')).not.toBeNull());
+    expect(vi.mocked(Element.prototype.scrollIntoView).mock.contexts).toContain(q('agent-new-failure'));
   });
 });

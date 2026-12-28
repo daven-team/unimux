@@ -7,7 +7,6 @@ export const chatListMessages = {
   'Pracuje z 1 agentem': ['Working with 1 agent', 'Arbeitet mit 1 Agenten', 'Trabaja con 1 agente', 'Travaille avec 1 agent', 'A trabalhar com 1 agente'],
   'Agent niespodziewanie się zamknął': ['The agent closed unexpectedly', 'Der Agent wurde unerwartet beendet', 'El agente se cerró inesperadamente', 'L’agent s’est fermé de façon inattendue', 'O agente fechou-se inesperadamente'],
   // The name of a row for screen readers.
-  'Utwórz pierwszego agenta': ['Create your first agent', 'Ersten Agenten erstellen', 'Crea tu primer agente', 'Créer votre premier agent', 'Criar o primeiro agente'],
   'Starsze ({count})': ['Older ({count})', 'Ältere ({count})', 'Anteriores ({count})', 'Plus anciens ({count})', 'Mais antigos ({count})'],
   'Archiwum ({count})': ['Archive ({count})', 'Archiv ({count})', 'Archivo ({count})', 'Archives ({count})', 'Arquivo ({count})'],
   'Pokaż wszystkie': ['Show all', 'Alle anzeigen', 'Mostrar todos', 'Tout afficher', 'Mostrar todos'],

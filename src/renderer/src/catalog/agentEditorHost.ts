@@ -6,14 +6,11 @@ import { tr } from '../i18n';
 import { toast } from '../store';
 import type { AgentEditorProps } from './AgentEditor';
 
-export interface AgentEditorOptions {
-  /** The agent to edit; without it a new one. */
-  agentRef?: string;
+/** `agentRef`: the agent to edit. `duplicateOf`: the one a new agent starts as a copy of. A blank one is made on its page (newAgentStore.ts). */
+export type AgentEditorOptions = ({ agentRef: string; duplicateOf?: undefined } | { agentRef?: undefined; duplicateOf: string }) & {
   /** The project whose agents are offered and that "Zapisz w projekcie" means. */
   projectId: string;
-  /** Starts a new agent as a copy of this one. */
-  duplicateOf?: string;
-}
+};
 
 interface Shown {
   Editor: ComponentType<AgentEditorProps>;

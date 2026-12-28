@@ -14,6 +14,7 @@ import { removeAgent, removeFromList } from '../catalog/agentRemoval';
 import { projectsOf, useAgentsElsewhere } from '../catalog/agentsElsewhere';
 import { displayNameOf } from '../catalog/newAgent';
 import { openNewAgent, useFreeName, useNewAgent } from '../catalog/newAgentStore';
+import { MakeButton } from '../components/MakeButton';
 import { useI18n } from '../i18n';
 import { openChannel } from '../routines/conductorStore';
 import { openSettings } from '../settings/openSettings';
@@ -193,7 +194,7 @@ function AgentRows({ row: { agent, chats }, group, groups, drag, step, projectNa
       return [...groupMenu(), ...goneMenu({ builtin, hasChats: listThreads({ agentRef }).length > 0 }, { openSettings: () => openSettings('providers', { provider: agent.provider }), remove })];
     }
     return [
-      ...(broken ? [] : [{ id: 'new-chat', label: tr('Nowy czat'), icon: 'plus', testId: 'agent-menu-new-chat', onSelect: () => newChat(agentRef) } satisfies MenuItem]),
+      ...(broken ? [] : [{ id: 'new-chat', label: tr('Nowy czat'), icon: 'compose', testId: 'agent-menu-new-chat', onSelect: () => newChat(agentRef) } satisfies MenuItem]),
       ...groupMenu(),
       ...agentMenu({ scope: scope ?? 'builtin', broken }, {
         open: () => openAgentSettings(agentRef, projectId),
@@ -415,7 +416,7 @@ function GroupRow({ row, agents, drag, step, projectName, isFolded, threads, now
 }
 
 /** The agent that is being made: how it will look here. */
-function NewAgentRow({ now }: { now: number }) {
+function NewAgentRow({ now, onClick }: { now: number; onClick: () => void }) {
   const form = useNewAgent((s) => s.form);
   const freeName = useFreeName(form?.face ?? 'cat');
   if (!form) return null;
@@ -428,7 +429,7 @@ function NewAgentRow({ now }: { now: number }) {
       line={form.purpose.trim() ? { text: form.purpose } : null}
       now={now}
       selected
-      onClick={() => document.querySelector<HTMLElement>('[data-testid="agent-new-name"]')?.focus()}
+      onClick={onClick}
     />
   );
 }
@@ -584,7 +585,6 @@ function AllAgents({ activeProjectId }: { activeProjectId: string }) {
       {row.agents.map((agent) => agentRow(agent, row.channel))}
     </GroupRow>
   )));
-  const isFirst = isAll && !isMaking && isComplete && rows.length > 0 && !agents.some((a) => a.scope === 'unimux');
 
   return (
     <div ref={scroll} className="agent-list__scroll" data-panel-scroll="" aria-busy={isReading} onDragLeave={drag.onDragLeave} {...stillProps}>
@@ -627,20 +627,9 @@ function AllAgents({ activeProjectId }: { activeProjectId: string }) {
       )}
       {isAll && (hasRows || isMaking) && (
         <PanelList role="tree" ariaLabel={tr('Agenci')} className="agent-list__rows">
-          {isMaking && <NewAgentRow now={now} />}
+          {isMaking && <NewAgentRow now={now} onClick={() => openNewAgent(activeProjectId)} />}
           <NeedsGroup needs={needs} now={now} limit={NEEDS_SHOWN} more={() => tr('Pokaż wszystkie')} />
           {agentRows}
-          {isFirst && (
-            <ListRow
-              aria-level={1}
-              className="is-quiet"
-              testId="list-first-agent"
-              media={<AgentAvatar agent={{ provider: 'claude', builtin: false, face: 'cat', color: 'var(--text-muted)' }} mood="asleep" size="md" />}
-              name={tr('Utwórz pierwszego agenta')}
-              now={now}
-              onClick={() => openNewAgent(activeProjectId)}
-            />
-          )}
         </PanelList>
       )}
       {isAll && rows.length > 0 && <div {...drag.end} className={cx('list-drop-space', drag.end.className)} data-testid="list-drop-space" aria-hidden="true" />}
@@ -659,11 +648,17 @@ function AllAgents({ activeProjectId }: { activeProjectId: string }) {
 }
 
 export function AgentList() {
+  const { tr } = useI18n();
   const activeProjectId = useStore((st) => st.s.activeProjectId);
   return (
     <div className="sidebar-content agent-list" data-testid="agent-list">
       {/* Without a project the middle asks for a folder. */}
-      {activeProjectId !== null && <AllAgents activeProjectId={activeProjectId} />}
+      {activeProjectId !== null && (
+        <>
+          <MakeButton label={tr('Nowy agent')} testId="list-new-agent" onClick={() => openNewAgent(activeProjectId)} />
+          <AllAgents activeProjectId={activeProjectId} />
+        </>
+      )}
     </div>
   );
 }

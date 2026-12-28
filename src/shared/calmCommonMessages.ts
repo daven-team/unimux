@@ -7,6 +7,7 @@ export const calmCommonMessages = {
   // The heading over the agents to choose from.
   'Nowy czat z': ['New chat with', 'Neuer Chat mit', 'Nuevo chat con', 'Nouveau chat avec', 'Novo chat com'],
   'Nowy agent': ['New agent', 'Neuer Agent', 'Nuevo agente', 'Nouvel agent', 'Novo agente'],
+  'Nowy projekt': ['New project', 'Neues Projekt', 'Nuevo proyecto', 'Nouveau projet', 'Novo projeto'],
   // Several agents in one chat.
   'Nowa grupa': ['New group', 'Neue Gruppe', 'Nuevo grupo', 'Nouveau groupe', 'Novo grupo'],
   // The agent that hands out the work in a group.

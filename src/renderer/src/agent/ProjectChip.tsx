@@ -71,7 +71,7 @@ function Choice({ contentKey, projectId, name, onPick }: { contentKey: string; p
       onClick={(e) => openMenuAt(e.currentTarget, [
         ...projects.map((p) => ({ id: p.id, label: p.name, checked: p.id === projectId, testId: `chat-project-${p.id}`, onSelect: () => onPick(p.id) })),
         { separator: true },
-        { id: 'open', label: tr('Otwórz folder'), icon: 'folder', testId: 'chat-project-open', onSelect: () => void openFolder() },
+        { id: 'open', label: tr('Nowy projekt'), icon: 'folder', testId: 'chat-project-open', onSelect: () => void openFolder() },
       ])}
     >
       {name}

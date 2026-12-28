@@ -11,7 +11,7 @@ export type WantedNew = 'chat' | 'group';
 
 const useWanted = create<{ wanted: WantedNew | null }>(() => ({ wanted: null }));
 
-/** Which menu of the plus is to open now; the head of the list takes it once. */
+/** Which menu of the button over the list is to open now; the head of the list takes it once. */
 export const useNewChatWanted = (): WantedNew | null => useWanted((s) => s.wanted);
 export const forgetNewChat = (): void => useWanted.setState({ wanted: null });
 
@@ -39,6 +39,15 @@ export function askNewChat(agentRef?: string, projectId?: string): void {
   }
   if (wanted && wanted !== activeProjectId && isThere) switchProject(wanted);
   askInList('chat');
+}
+
+/** The page for a new agent, in the project that is open. */
+export function askNewAgent(): void {
+  const { activeProjectId } = getS();
+  chooseAppMode('agent');
+  // Without a project the middle asks for a folder.
+  if (activeProjectId === null || getAppMode() !== 'agent') return;
+  void import('../catalog/newAgentStore').then(({ openNewAgent }) => openNewAgent(activeProjectId), () => toast(tr('Coś poszło nie tak'), 'error'));
 }
 
 /** Asks with whom a new group begins. */

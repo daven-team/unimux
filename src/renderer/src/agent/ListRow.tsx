@@ -93,7 +93,7 @@ export function ListRow({ testId, media, name, nameField, fold, mark, about, lin
         </>
       ) : undefined}
       // The same as in the menu of the row, which the keyboard opens: a button of every row would be a stop of its own.
-      actions={onNewChat && <span aria-hidden="true"><IconButton icon="plus" size="sm" label={tr('Nowy czat')} tabIndex={-1} testId={`${testId}-plus`} onClick={onNewChat} /></span>}
+      actions={onNewChat && <span aria-hidden="true"><IconButton icon="compose" size="sm" label={tr('Nowy czat')} tabIndex={-1} testId={`${testId}-plus`} onClick={onNewChat} /></span>}
       selected={selected}
       onClick={onClick}
     />

@@ -10,6 +10,7 @@ const src = '../src/renderer/src/';
 const load = (path: string) => import(/* @vite-ignore */ src + path);
 const listeners: Record<string, Array<(...args: any[]) => void>> = {};
 const list = vi.fn(async (): Promise<object[]> => []);
+const pickFolder = vi.fn(async () => null);
 let h: any; let store: any; let parts: any;
 let mounted: Mounted | null = null;
 
@@ -20,7 +21,7 @@ beforeAll(async () => {
   Element.prototype.scrollTo = vi.fn();
   const never = () => new Promise(() => undefined);
   const known: Record<string, unknown> = {
-    platform: 'win32', features: async () => ({ agentMode: true }),
+    platform: 'win32', features: async () => ({ agentMode: true }), pickFolder,
     on: (channel: string, cb: () => void) => { (listeners[channel] ??= []).push(cb); return () => { listeners[channel] = listeners[channel].filter((l) => l !== cb); }; },
     chat: { visible: vi.fn(), list, channels: { list: async () => [] } }, workflows: { runs: async () => [], list: async () => [] },
   };
@@ -106,9 +107,18 @@ describe('the Projects panel', () => {
     expect([q('needs-group')!.querySelectorAll('.list-row').length, q('needs-more')!.textContent]).toEqual([3, 'jeszcze 2']);
   });
 
-  it('opens a folder in the words of the list of agents', async () => {
+  it('has the button of a new project over what scrolls, and no second one in the head', async () => {
     await show('ProjectsPanelActions', 'cli', {});
-    expect(q('project-add')!.getAttribute('aria-label')).toBe('Otwórz folder');
+    expect(q('project-add')).toBeNull();
+    await mounted!.unmount();
+    await show('ProjectsPanel', 'cli', {});
+    const button = q('project-add')!;
+    expect([button.textContent, button.closest('[data-panel-scroll]')]).toEqual(['Nowy projekt', null]);
+    await act(async () => button.click());
+    expect(pickFolder).toHaveBeenCalledOnce();
+    // Without a project the middle asks for a folder: one button on the screen for one thing.
+    await act(async () => store.update((s: any) => ({ ...s, projects: [], activeProjectId: null })));
+    expect(q('project-add')).toBeNull();
   });
 
   it('asks nothing about chats for who has never used them, and lists them for who has', async () => {
