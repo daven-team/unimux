@@ -3,10 +3,11 @@
 use std::cell::Cell;
 use std::fs;
 use std::path::Path;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
-use unimux_files::jsregex::JsRegex;
+use unimux_files::jsregex::{JsRegex, Stopped};
 use unimux_files::project::list_project_directories;
 use unimux_files::search::{
     MAX_LINE_LENGTH, MAX_MATCHES, Needle, Only, SearchOptions, build_pattern, clock, compile_globs, replace_in_project,
@@ -449,7 +450,7 @@ fn malformed_requests_fail_like_a_throw() {
 fn assert_same_search(text: &str, options: &Value, limit: usize) -> usize {
     let parsed = SearchOptions::from_json(options).unwrap();
     let regex = build_pattern(&parsed).unwrap();
-    let quick = search_file_text(text, Needle::new(&parsed).as_ref(), &regex, limit, &|| false);
+    let quick = search_file_text(text, Needle::new(&parsed).as_ref(), &regex, limit, &|| false, &|| false).unwrap();
     let plain = search_text(&u(text), &regex, limit);
     assert!(quick == plain, "{options} limit {limit}: {quick:?} instead of {plain:?}");
     plain.0.len()
@@ -562,4 +563,61 @@ fn cuts_at_the_same_file_and_match_however_the_files_are_read() {
     assert_eq!(result["truncated"], true);
     let names = paths(&result);
     assert_eq!((names.len(), names[0].as_str(), names[98].as_str()), (99, "d00/f1.txt", "d49/f1.txt"));
+}
+
+/// Files whose line a pattern like `(\\w+\\s?)+;$` backtracks on for longer than anybody waits.
+fn endless(files: usize) -> Project {
+    let p = Project { dir: tempfile::tempdir().unwrap() };
+    p.put("a.txt", b"ok;\n");
+    for i in 0..files {
+        p.put(&format!("b{i:02}.txt"), "word ".repeat(40).as_bytes());
+    }
+    p
+}
+
+const ENDLESS: [&str; 3] = ["(\\w+\\s?)+;$", "(\\w+\\s?)+(?!.)(?<=;)", "(?:(?=(\\w+\\s?)+;).)*;$"];
+
+#[test]
+fn a_replaced_search_stops_in_the_middle_of_a_match() {
+    let p = endless(40);
+    for query in ENDLESS {
+        let (root, cancel) = (p.root(), std::sync::Arc::new(AtomicBool::new(false)));
+        let flag = cancel.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        // Not joined: without the stop it would run on and the test would never fail.
+        std::thread::spawn(move || {
+            let options = json!({ "query": query, "regex": true });
+            let _ = tx.send(search_project(&root, &options, &clock(), Some(&flag)).unwrap());
+        });
+        assert!(rx.recv_timeout(Duration::from_millis(300)).is_err(), "{query} is not endless");
+        cancel.store(true, Ordering::SeqCst);
+        // Its answer comes once all its threads are done.
+        let answer = rx.recv_timeout(Duration::from_secs(5)).expect("the threads of a cancelled search end");
+        assert_eq!((&answer["files"], &answer["truncated"]), (&json!([]), &json!(true)));
+    }
+}
+
+#[test]
+fn an_endless_match_is_given_up_when_the_time_is_up_and_the_rest_is_still_answered() {
+    let p = endless(3);
+    let (tx, rx) = std::sync::mpsc::channel();
+    let root = p.root();
+    std::thread::spawn(move || {
+        let start = Instant::now();
+        // The 10 s are over after 0.2 s.
+        let quick = || if start.elapsed() < Duration::from_millis(200) { 0.0 } else { 20_000.0 };
+        let _ = tx.send(search_project(&root, &json!({ "query": ENDLESS[0], "regex": true }), &quick, None).unwrap());
+    });
+    let answer = rx.recv_timeout(Duration::from_secs(10)).expect("the search answers");
+    assert_eq!(paths(&answer), ["a.txt"]);
+    assert_eq!((&answer["scanned"], &answer["skipped"], &answer["truncated"]), (&json!(4), &json!(3), &json!(true)));
+}
+
+#[test]
+fn only_a_line_that_takes_long_is_given_up_when_the_time_is_up() {
+    let regex = regex_of(json!({ "query": ENDLESS[0], "regex": true }));
+    let late = |text: &str| search_file_text(text, None, &regex, 5000, &|| false, &|| true).map(|(found, _)| found.len());
+    assert_eq!(late("one two;\nthree;\nfour"), Ok(2));
+    // Short enough to end by itself (in about a million steps).
+    assert_eq!(late(&"word ".repeat(5)), Err(Stopped));
 }

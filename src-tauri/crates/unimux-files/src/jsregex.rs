@@ -4,6 +4,8 @@
 //! message from [`annex_b_error`], a check of the Annex B grammar in the order V8's parser reports (regexp-parser.cc).
 //! Golden rows: test/golden/search-pattern.jsonl and search-compile.jsonl.
 
+use std::cell::Cell;
+
 use regress::{Flags, Match, Regex};
 
 /// Above this many `(` and `[` a pattern is compiled on its own thread with [`DEEP_STACK`].
@@ -18,6 +20,10 @@ pub struct JsRegex {
     unicode: bool,
     icase: bool,
 }
+
+/// The search was stopped in the middle of a match: whether there is one is not known.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Stopped;
 
 impl JsRegex {
     /// `new RegExp(source, flags)` for the flags `i` and `u` (others are not used by the search).
@@ -74,6 +80,24 @@ impl JsRegex {
         }
         // Without `u` every code unit is a character (a pair is two), as in V8.
         if self.unicode { self.re.find_from_utf16(text, from).next() } else { self.re.find_from_ucs2(text, from).next() }
+    }
+
+    /// [`Self::exec`] that `stop` can end: a pattern may backtrack for hours on one line.
+    pub fn exec_until(&self, text: &[u16], from: usize, stop: &dyn Fn() -> bool) -> Result<Option<Match>, Stopped> {
+        if from > text.len() {
+            return Ok(None);
+        }
+        let stopped = Cell::new(false);
+        let ask = || {
+            stopped.set(stop());
+            stopped.get()
+        };
+        let found = if self.unicode {
+            self.re.find_from_utf16_until(text, from, &ask).next()
+        } else {
+            self.re.find_from_ucs2_until(text, from, &ask).next()
+        };
+        if stopped.get() { Err(Stopped) } else { Ok(found) }
     }
 
     /// Where the loop goes on after an empty match at `at`. 1.1.4 did `lastIndex++`; with `u` that lands inside a surrogate

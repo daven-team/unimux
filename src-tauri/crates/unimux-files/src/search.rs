@@ -2,13 +2,15 @@
 //! the per-line matches with UTF-16 lines, columns and previews, the replacement tokens, the include / exclude globs, the
 //! depth-first walk in name order with its budgets (20000 files, 10 s, 5000 matches), a cancel flag per window, and the
 //! replace through the editor's conflict-safe writer. A few threads read and match the files ahead of the walk, whose
-//! thread takes their results in name order. Every line is matched as UTF-16 code units, like the JS strings of 1.1.4.
-//! Golden rows: test/golden/search-*.jsonl.
+//! thread takes their results in name order; the cancel flag and the 10 s reach into a match under way. Every line is
+//! matched as UTF-16 code units, like the JS strings of 1.1.4. Golden rows: test/golden/search-*.jsonl.
 
 use std::collections::VecDeque;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::mpsc::RecvTimeoutError;
 use std::sync::{Mutex, mpsc};
+use std::time::Duration;
 
 use memchr::{memchr2, memchr2_iter, memmem};
 use serde_json::{Map, Value, json};
@@ -16,7 +18,7 @@ use serde_json::{Map, Value, json};
 use crate::collate::compare_names;
 use crate::fsx::{self, DirentKind};
 use crate::jspath::{self, Flavor};
-use crate::jsregex::{JsRegex, v8_message};
+use crate::jsregex::{JsRegex, Stopped, v8_message};
 use crate::preview::{self, PREVIEW_BYTES, Preview};
 use crate::project::{self, IGNORED_FOLDERS};
 use crate::save::{self, SaveResult};
@@ -29,6 +31,8 @@ pub const TIME_BUDGET_MS: f64 = 10000.0;
 const MAX_WORKERS: usize = 8;
 /// Files started ahead of the one whose result is taken next, per worker.
 const AHEAD: usize = 4;
+/// The walk waits this long for the next result before it looks at the clock: a file may be stuck in one match.
+const STUCK: Duration = Duration::from_millis(500);
 const PREVIEW_BEFORE: usize = 60;
 const PREVIEW_AFTER: usize = 160;
 
@@ -200,28 +204,42 @@ impl SearchMatch {
     }
 }
 
-/// Every non-empty match of `line`, in order (`regex.exec` from `lastIndex` with the empty-match skip).
-fn for_each_match(regex: &JsRegex, line: &[u16], mut f: impl FnMut(&regress::Match) -> bool) {
+/// Every non-empty match of `line`, in order (`regex.exec` from `lastIndex` with the empty-match skip), until `f` answers
+/// false; `stop` ends it in the middle of a match.
+fn for_each_match(
+    regex: &JsRegex,
+    line: &[u16],
+    stop: &dyn Fn() -> bool,
+    mut f: impl FnMut(&regress::Match) -> bool,
+) -> Result<(), Stopped> {
     let mut last = 0;
-    while let Some(m) = regex.exec(line, last) {
+    while let Some(m) = regex.exec_until(line, last, stop)? {
         if m.start() == m.end() {
             last = regex.after_empty(line, m.end());
             continue;
         }
         last = m.end();
         if !f(&m) {
-            return;
+            break;
         }
     }
+    Ok(())
 }
 
 /// Adds the matches of one line (none of a line longer than 5000 units); true when `limit` stopped it.
-fn search_line(line: &[u16], number: usize, regex: &JsRegex, limit: usize, matches: &mut Vec<SearchMatch>) -> bool {
+fn search_line(
+    line: &[u16],
+    number: usize,
+    regex: &JsRegex,
+    limit: usize,
+    stop: &dyn Fn() -> bool,
+    matches: &mut Vec<SearchMatch>,
+) -> Result<bool, Stopped> {
     if line.len() > MAX_LINE_LENGTH {
-        return false;
+        return Ok(false);
     }
     let mut truncated = false;
-    for_each_match(regex, line, |m| {
+    for_each_match(regex, line, stop, |m| {
         if matches.len() >= limit {
             truncated = true;
             return false;
@@ -245,8 +263,8 @@ fn search_line(line: &[u16], number: usize, regex: &JsRegex, limit: usize, match
             match_length: m.end() - m.start(),
         });
         true
-    });
-    truncated
+    })?;
+    Ok(truncated)
 }
 
 /// `searchText(text, regex, limit)`: the matches of every line (lines longer than 5000 units skipped) and whether the
@@ -254,7 +272,7 @@ fn search_line(line: &[u16], number: usize, regex: &JsRegex, limit: usize, match
 pub fn search_text(text: &[u16], regex: &JsRegex, limit: usize) -> (Vec<SearchMatch>, bool) {
     let mut matches = Vec::new();
     for (i, (start, end)) in line_spans(text).into_iter().enumerate() {
-        if search_line(&text[start..end], i + 1, regex, limit, &mut matches) {
+        if search_line(&text[start..end], i + 1, regex, limit, &|| false, &mut matches) == Ok(true) {
             return (matches, true);
         }
     }
@@ -312,15 +330,16 @@ impl Needle {
     }
 }
 
-/// [`search_text`] of a decoded file: the same answer, without looking at the lines `needle` rules out. `halted`: nobody
-/// needs the rest.
+/// [`search_text`] of a decoded file: the same answer, without looking at the lines `needle` rules out. [`Stopped`]
+/// when nobody needs the rest (`halted`) or a line takes so long that the search is `overdue`; quick lines are finished.
 pub fn search_file_text(
     text: &str,
     needle: Option<&Needle>,
     regex: &JsRegex,
     limit: usize,
     halted: &dyn Fn() -> bool,
-) -> (Vec<SearchMatch>, bool) {
+    overdue: &dyn Fn() -> bool,
+) -> Result<(Vec<SearchMatch>, bool), Stopped> {
     let needle = needle.filter(|n| n.covers(text));
     let bytes = text.as_bytes();
     // The end of the line at `start`, and where the next one starts.
@@ -334,7 +353,11 @@ pub fn search_file_text(
     let mut matches = Vec::new();
     let mut units: Vec<u16> = Vec::new();
     let (mut start, mut number) = (0, 1);
-    while !halted() {
+    let stop = || halted() || overdue();
+    loop {
+        if halted() {
+            return Err(Stopped);
+        }
         let (mut end, mut next) = line_at(start);
         if let Some(n) = needle {
             let Some(hit) = n.find(&bytes[start..]).map(|at| start + at) else { break };
@@ -346,14 +369,14 @@ pub fn search_file_text(
         }
         units.clear();
         units.extend(text[start..end].encode_utf16());
-        if search_line(&units, number, regex, limit, &mut matches) {
-            return (matches, true);
+        if search_line(&units, number, regex, limit, &stop, &mut matches)? {
+            return Ok((matches, true));
         }
         let Some(following) = next else { break };
         start = following;
         number += 1;
     }
-    (matches, false)
+    Ok((matches, false))
 }
 
 /// `expandReplacement`: `$1`, `$&`, `$<name>` and `$$` of `replacement` for the match `m` of `line`.
@@ -427,7 +450,7 @@ pub fn replace_in_text(
         let skip = line.len() > MAX_LINE_LENGTH || only.is_some_and(|o| o.line != Some(line_number));
         let mut last = 0;
         if !skip {
-            for_each_match(regex, line, |m| {
+            let done = for_each_match(regex, line, &|| false, |m| {
                 if let Some(o) = only
                     && (o.column != Some(m.start() as f64) || o.text.as_deref() != Some(lossy(&line[m.range()]).as_str()))
                 {
@@ -443,6 +466,7 @@ pub fn replace_in_text(
                 count += 1;
                 true
             });
+            debug_assert_eq!(done, Ok(()), "nothing stops a replacement");
         }
         out.extend_from_slice(&line[last..]);
         // The line break that followed (the original one).
@@ -597,7 +621,8 @@ fn workers() -> usize {
 type FileResult = std::thread::Result<Option<Vec<SearchMatch>>>;
 
 /// `searchProject(root, options, now, signal)`: every small text file of the project, depth first in name order; links are
-/// never followed. `now` is the clock in ms; `cancel` stops a search that a newer one replaced, between files.
+/// never followed. `now` is the clock in ms; `cancel` stops a search that a newer one replaced. A file that is still being
+/// matched when the time is up is skipped.
 pub fn search_project(root: &str, options: &Value, now: &dyn Fn() -> f64, cancel: Option<&AtomicBool>) -> Result<Value, Thrown> {
     let options = SearchOptions::from_json(options)?;
     let regex = match build_pattern(&options) {
@@ -621,6 +646,8 @@ pub fn search_project(root: &str, options: &Value, now: &dyn Fn() -> f64, cancel
     let matches = AtomicUsize::new(0);
     // The answer is complete: files started ahead are not needed any more.
     let complete = AtomicBool::new(false);
+    // The time is up while a file is still being matched, and the files given up for it.
+    let (overdue, given_up) = (AtomicBool::new(false), AtomicBool::new(false));
     let started = now();
 
     let workers = workers();
@@ -632,6 +659,7 @@ pub fn search_project(root: &str, options: &Value, now: &dyn Fn() -> f64, cancel
             let tx = done_tx.clone();
             let (rx, matches, complete, aborted, regex, needle) =
                 (&job_rx, &matches, &complete, &aborted, &regex, needle.as_ref());
+            let (overdue, given_up) = (&overdue, &given_up);
             scope.spawn(move || {
                 let halted = || complete.load(Ordering::Relaxed) || aborted();
                 loop {
@@ -644,7 +672,11 @@ pub fn search_project(root: &str, options: &Value, now: &dyn Fn() -> f64, cancel
                         }
                         let text = read_searchable_text(&path)?;
                         let left = MAX_MATCHES.saturating_sub(matches.load(Ordering::Relaxed));
-                        Some(search_file_text(&text, needle, regex, left, &halted).0)
+                        let found = search_file_text(&text, needle, regex, left, &halted, &|| overdue.load(Ordering::Relaxed));
+                        if found.is_err() {
+                            given_up.store(true, Ordering::Relaxed);
+                        }
+                        found.ok().map(|(matches, _)| matches)
                     }));
                     if tx.send((index, result)).is_err() {
                         break;
@@ -680,7 +712,16 @@ pub fn search_project(root: &str, options: &Value, now: &dyn Fn() -> f64, cancel
             let Some((file, result)) = ahead.pop_front() else { break None };
             let Some(result) = result else {
                 ahead.push_front((file, None));
-                let (index, result) = done_rx.recv().expect("the workers answer");
+                let (index, result) = match done_rx.recv_timeout(STUCK) {
+                    Ok(done) => done,
+                    Err(RecvTimeoutError::Timeout) => {
+                        if now() - started > TIME_BUDGET_MS {
+                            overdue.store(true, Ordering::Relaxed);
+                        }
+                        continue;
+                    }
+                    Err(RecvTimeoutError::Disconnected) => unreachable!("the workers answer"),
+                };
                 ahead[index - scanned].1 = Some(result);
                 continue;
             };
@@ -714,6 +755,7 @@ pub fn search_project(root: &str, options: &Value, now: &dyn Fn() -> f64, cancel
     if aborted() {
         return Ok(cancelled());
     }
+    let truncated = truncated || given_up.into_inner();
     let matches = matches.into_inner();
     files.sort_by(|a, b| compare_names(&a.0, &b.0));
     let files: Vec<Value> = files
