@@ -29,7 +29,7 @@ pub const RAIL_PAGES: [(&str, &str); 17] = [
     ("usage", "both"),
     ("schedule", "both"),
     ("workflows", "both"),
-    ("skills", "agent"),
+    ("skills", "both"),
     ("gallery", "agent"),
     ("mcpServers", "both"),
 ];

@@ -15,7 +15,7 @@ import {
   addAgent, closeTab, createProject, createProjectFolder, focusCell, moveCellBy, quickTab, restartCell, restoreArchived, resumeSession, selectTab,
   switchProject, toggleMaximize,
 } from '../actions';
-import { openSidebarPanel } from '../panelActions';
+import { openTool } from '../panelActions';
 import { openNewConnection } from '../db/connections';
 import { gridAgentActions } from '../gridActions';
 import { openTemplate, saveGridAsTemplate } from '../templates';
@@ -238,7 +238,7 @@ function PaletteInner() {
     out.push({ kind: tr('Akcja'), title: tr('Pokaż lub ukryj prawy panel'), icon: 'panel-right', combo: keys('rightPanel.toggle') || undefined, run: () => toggleRightPanel() });
     if (hasIsland()) out.push({ kind: tr('Akcja'), title: islandLabel(), icon: 'bell', run: () => void toggleIsland() });
     if (hasDock()) out.push({ kind: tr('Akcja'), title: tr('Pokaż lub ukryj dok agentów'), icon: 'agent', run: () => void toggleDock() });
-    out.push({ kind: tr('Akcja'), title: tr('Panel: Git'), icon: 'branch', run: () => { openSidebarPanel('git'); } });
+    out.push({ kind: tr('Akcja'), title: tr('Panel: Git'), icon: 'branch', run: () => { openTool('git'); } });
     if (featureOn('agentMode')) out.push({ kind: tr('Akcja'), title: tr('Zatrzymaj agentów uruchomionych przez agentów') + '…', icon: 'stop', run: () => void stopAllAgents(requestConfirm) });
     // Muted cells are no stop on the way (stepToWaiting), so with no other one there is nowhere to go.
     if (currentWaiting().some((entry) => !entry.muted)) {
@@ -246,10 +246,10 @@ function PaletteInner() {
       out.push({ kind: tr('Akcja'), title: tr('Poprzednia komórka, która czeka na Ciebie'), icon: 'bell', combo: keys('waiting.prev') || undefined, run: () => stepToWaiting(-1) });
     }
     out.push({ kind: tr('Akcja'), title: tr('Bazy danych: nowe połączenie'), icon: 'database', run: () => openNewConnection() });
-    out.push({ kind: tr('Akcja'), title: tr('Bazy danych: otwórz połączenie…'), icon: 'database', run: () => { openSidebarPanel('db'); } });
+    out.push({ kind: tr('Akcja'), title: tr('Bazy danych: otwórz połączenie…'), icon: 'database', run: () => { openTool('db'); } });
     for (const c of s.dbConnections) {
       out.push({ kind: tr('Baza danych'), title: c.name, desc: `${dbKindLabel(c)} · ${dbEndpoint(c)}`, run: () => {
-        openSidebarPanel('db');
+        openTool('db');
         if (!isSqlKind(c.kind)) return;
         initDb();
         void revealConnection(c.id).then((error) => { if (error) toast(error, 'error'); });

@@ -10,7 +10,7 @@ vi.mock('../src/renderer/src/terminals/TerminalManager', () => ({ terminals: new
 const load = (path: string) => import(/* @vite-ignore */ `../src/renderer/src/${path}`);
 const checkUpdates = vi.fn(async () => undefined);
 const quitApp = vi.fn();
-let h: any; let store: any; let ssh: any; let right: any; let strip: any; let modes: any; let actions: any; let files: any; let sftp: any; let homes: any; let appMenu: any; let wanted: any; let forms: any;
+let h: any; let store: any; let ssh: any; let right: any; let strip: any; let modes: any; let actions: any; let files: any; let sftp: any; let appMenu: any; let wanted: any; let forms: any;
 let Screen: any;
 let mounted: Mounted;
 beforeAll(async () => {
@@ -29,7 +29,6 @@ beforeAll(async () => {
   actions = await load('actions');
   files = await load('files');
   sftp = (await load('sftpStore')).useSftpStore;
-  homes = await load('shell/homes');
   forms = await load('shell/formStore');
   appMenu = await load('appMenu');
   wanted = await load('agent/wantedNewChat');
@@ -57,11 +56,11 @@ const hostsOf = (tab: any) => tab.cells.map((c: any) => c.ssh?.hostId ?? null);
 
 beforeEach(async () => {
   checkUpdates.mockClear();
-  store.setUi({ railView: null, settingsActive: false, settingsTabOpen: false, isServerGridFront: false, modal: null, sidebarView: 'projects' });
+  store.setUi({ railView: null, settingsActive: false, settingsTabOpen: false, isServerGridFront: false, modal: null });
   sftp.setState({ isOpen: false, isFront: false, connectingTo: null, keepsAside: false, isPanelCalled: false, pickerOpen: false });
   forms.useForms.setState({ open: [], front: null });
   files.useFileStore.setState({ activeFileId: null, documents: [] });
-  right.useRightPanel.setState({ tab: null, agentTab: null, details: {}, isChatOpen: true, last: 'left', hidden: null, available: 1400 });
+  right.useRightPanel.setState({ tab: null, lastTab: null, details: {}, isChatOpen: true, last: 'left', hidden: null, available: 1400 });
   store.useStore.setState((st: any) => ({ ready: true, s: {
     ...st.s, activeProjectId: 'p', sidebarCollapsed: false, libraryOpen: false, workspaceOrder: null, sshHosts: ['a', 'b'].map(host), sshIdentities: [], dbConnections: [],
     projects: [{ id: 'p', name: 'Sklep', path: 'C:/sklep', color: '#888', tabs: [grid], activeTabId: 'g', archive: [] }],
@@ -117,19 +116,6 @@ describe('the panel on the right in Agent mode', () => {
     expect([surface(), right.frameNow().right]).toEqual(['sftp', 0]);
     await click('right-tab-ssh');
     expect([surface(), right.isTabShown(right.frameNow(), 'ssh')]).toEqual(['sftp', true]);
-  });
-
-  it('knows which tool is the chosen one of either mode', async () => {
-    await click('right-tab-db');
-    expect([homes.isToolChosen('db'), homes.isToolChosen('ssh')]).toEqual([true, false]);
-    await run(() => right.toggleRightPanel());
-    expect(homes.isToolChosen('db')).toBe(true);
-    await run(() => right.toggleRightPanel());
-    await run(() => right.closeRight());
-    expect(homes.isToolChosen('db')).toBe(false);
-    await run(() => modes.chooseAppMode('cli'));
-    store.setUi({ sidebarView: 'db' });
-    expect(homes.isToolChosen('db')).toBe(true);
   });
 });
 

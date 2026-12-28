@@ -255,7 +255,7 @@ export async function toAgent(app) {
   await app.until(has(tile), 'the rail of Agent mode');
   await app.until(has(tid('agent-main')), 'the workspace of Agent mode');
   // The tile, not the list: the list is loaded later, and a click on the open panel's tile closes it.
-  if (!(await app.evaluate(`${q(tile)}.getAttribute('aria-selected') === 'true'`))) await app.click(tile);
+  if (!(await app.evaluate(`${q(tile)}.getAttribute('aria-pressed') === 'true'`))) await app.click(tile);
   await app.until(`${has(tid('agent-main'))} && ${has(tid('list-new'))}`, 'Agent mode');
 }
 

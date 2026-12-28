@@ -20,6 +20,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { cutPath, removeScratch } from './app-env.mjs';
 import { seedChatApp, startChatApp } from './chat-app.mjs';
+import { openRight } from './demo-workspace.mjs';
 import { killAppTreeAndWait, quitApp, requireBuild } from './real-app.mjs';
 import { realProfileMarkers, sleep, waitFor } from './tauri-app.mjs';
 import { tid } from './testids.mjs';
@@ -147,12 +148,8 @@ async function check({ page, chat, ui }, client) {
 
   const status = (is) => waitFor(page, `window.mc.chat.list().then((all) => all.find((t) => t.id === ${js(started.threadId)})?.status === ${js(is)})`, 30000, `the thread ${is}`);
   await status('working');
-  // The Monitor has it in its "..." menu: on the right in Agent mode, behind its tile or the "..." of the rail in CLI.
-  const places = [tid('right-tab-monitor'), tid('rail-tile-monitor'), tid('rail-more')];
-  const place = await page.evaluate(`${js(places)}.find((selector) => !!document.querySelector(selector)) ?? null`);
-  assert.ok(place, 'a way to the Monitor');
-  await ui.click(place);
-  if (place === tid('rail-more')) { await ui.see(tid('rail-more-monitor'), 'the Monitor under "..."'); await ui.click(tid('rail-more-monitor')); }
+  // The Monitor has it in its "..." menu.
+  await openRight(page, 'monitor');
   await ui.see(tid('monitor-more'), 'the menu of the Monitor');
   await ui.click(tid('monitor-more'));
   await ui.see(tid('context-menu'), 'its entries');

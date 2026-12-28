@@ -141,7 +141,7 @@ try {
   };
 
   // ── 1. SQLite table tab with a staged edit, moved and back on the same session ──
-  await app.click('[data-testid="rail-tile-db"]');
+  await app.click('[data-testid="right-tab-db"]');
   await app.until(`!!${rowByText('shop')}`, 'shop connection');
   await ev(`${rowByText('shop')}.click()`);
   await app.until(`!!${rowByText('items')}`, 'items table', 30000);

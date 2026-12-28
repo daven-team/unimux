@@ -5,7 +5,7 @@ import { refreshGitBadges } from './git/gitBadges';
 import { tr } from './i18n';
 import { useSftpStore } from './sftpStore';
 import { leaveMainViews } from './shell/railView';
-import { closeDetail, fileKey, hasUnsaved } from './shell/rightPanelStore';
+import { closeDetail, fileKey, hasUnsaved, revealWork } from './shell/rightPanelStore';
 import type { GitDiffSource } from '../../shared/git';
 import type { ProjectFilePreview } from '../../shared/types';
 import { documentId, documentsUnder, removeDocuments, retargetDocuments, type FileMoveRecord } from '../../shared/fileOps';
@@ -153,6 +153,8 @@ export function focusFileEditor(id: string): void {
   const focus = editorFocus.get(id);
   treeOpen.keyboard = !focus;
   focus?.();
+  // Under the panel that just gave way to it the editor takes no focus until the next frame.
+  if (focus && globalThis.document?.activeElement?.closest('.right-panel')) requestAnimationFrame(focus);
 }
 /** A rename or move from the tree re-creates editors: they must not steal the keyboard from the tree for a moment. */
 export function holdTreeFocus(): void { treeOpen.hold = true; setTimeout(() => { treeOpen.hold = false; }, 600); }
@@ -168,6 +170,7 @@ export function activateFile(id: string): void {
     setUi({ maximizedCellId: null });
   }
   useFileStore.setState({ activeFileId: id });
+  revealWork();
   void checkFileOnDisk(id);
 }
 export function showTerminalTabs(): void { setUi({ settingsActive: false, isServerGridFront: false }); leaveMainViews(); useFileStore.setState({ activeFileId: null }); }
@@ -193,6 +196,7 @@ export function placeTab(id: string, create: () => FileDocument, mode: OpenMode)
     });
   }
   useFileStore.setState({ documents: result.documents, activeFileId: id });
+  revealWork();
   const gone = before.find((d) => d.id === replaced);
   if (gone?.db) dbHooks?.closed(gone);
   return true;
@@ -312,6 +316,7 @@ function openSourceTab(source: FileSource): { id: string; created: boolean } {
   if (useFileStore.getState().documents.some((d) => d.id === id)) { activateFile(id); return { id, created: false }; }
   const document: FileDocument = { id, projectId: '', relativePath: source.path, name: sourceName(source), source, text: '', savedText: '', diskText: '', status: 'loading', saving: false, error: null, wrap: false };
   useFileStore.setState((s) => ({ documents: [...s.documents, document], activeFileId: id }));
+  revealWork();
   return { id, created: true };
 }
 
@@ -375,6 +380,7 @@ export function newUntitledFile(): string {
   const name = tr('Bez tytułu {n}', { n: String(n) });
   const document: FileDocument = { id, projectId: '', relativePath: name, name, untitled: n, text: '', savedText: '', diskText: '', status: 'ready', saving: false, error: null, wrap: false };
   useFileStore.setState((s) => ({ documents: [...s.documents, document], activeFileId: id }));
+  revealWork();
   focusFileEditor(id);
   return id;
 }

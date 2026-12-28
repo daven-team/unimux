@@ -29,12 +29,12 @@ function editedSeed(seed) {
   return want;
 }
 
-/** Both projects in the Projects panel (opened when another panel is shown). */
+/** Both projects in the Projects panel (opened when it is folded). */
 async function projectsShown(page) {
   const item = (p) => tid(`project-item-${p.id}`);
   const tile = tid('rail-tile-projects');
   if (!(await page.evaluate(`!!document.querySelector(${js(item(page.seed.projects[0]))})`))) {
-    const opened = await page.evaluate(`document.querySelector(${js(tile)})?.getAttribute('aria-selected') === 'true'`);
+    const opened = await page.evaluate(`document.querySelector(${js(tile)})?.getAttribute('aria-pressed') === 'true'`);
     if (!opened) await page.evaluate(`document.querySelector(${js(tile)})?.click()`);
   }
   for (const p of page.seed.projects) await waitFor(page, `!!document.querySelector(${js(item(p))})`, 15000, `project-item-${p.id}`);

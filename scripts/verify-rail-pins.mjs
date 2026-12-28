@@ -1,14 +1,13 @@
 // Real-app check of the rail pins (1.3.0, plan 03 SH-2.2, spec 8.5 `verify-rail-pins`): the check build with Agent mode
 // switched on (MC_FEATURES, dev-overrides builds only), a scratch data dir and home, and a 1.2.8-style state with
 // `settings.sidePanels = { monitor: true }` and no `settings.railPins`. It checks that:
-//   - the Monitor tile is there after the first start (the 1.2.8 switch migrates to a pin);
-//   - Usage is pinned through the "..." menu (its row's pin button) and gets a tile;
-//   - Files is unpinned through its tile's context menu and its tile goes away;
-//   - the "..." menu still opens the Files panel, and the "..." tile is then marked aria-current="page";
-//   - Agent mode has only the agents and the pages on the left, and its tools as icons at the right edge: one opens the panel,
-//     and the same one closes it;
+//   - both modes have their list and the pages on the left, and the same tools in the same places at the right edge: an icon
+//     opens the panel, and the same one closes it;
+//   - Usage and MCP servers are pinned through the "..." menu (the pin button of the row) and get a tile;
+//   - the Dashboard is unpinned through the context menu of its tile and the tile goes away;
+//   - the "..." menu still opens the Dashboard, and the "..." tile is then marked aria-current="page";
 //   - a page takes the whole width, the side panel button shows the panel beside it, and its own tile closes it;
-//   - a short window (320 px) keeps the home tile and the "..." tile on screen with fewer pinned tiles, nothing overlapping;
+//   - a short window (280 px) keeps the home tile and the "..." tile on screen with fewer pinned tiles, nothing overlapping;
 //   - the pins survive a restart on the same data dir, and the saved `settings.sidePanels` is { monitor: true }
 //     (1.2.8 keeps reading it).
 // Each check prints `OK <name>`; the last line is `verify-rail-pins: all checks passed`.
@@ -93,14 +92,28 @@ const modeIs = (mode) => `document.querySelector(${js(tid(`mode-switch-${mode}`)
 /** Keys sorted, so two objects compare by their content. */
 const sorted = (o) => (o && typeof o === 'object' ? Object.fromEntries(Object.keys(o).sort().map((k) => [k, o[k]])) : o);
 
+/** The tools in the order of their icons, the same in both modes. */
+const TOOLS = ['files', 'git', 'db', 'ssh', 'monitor', 'library'];
+/** Every tool is at the right edge and none on the left, and an icon opens its panel and closes it again. */
+async function checkTools(mode) {
+  const icons = await page.evaluate(`Array.from(document.querySelectorAll(${js(`${tid('tool-strip')} [role="tab"]`)})).map((el) => el.dataset.testid.slice('right-tab-'.length))`);
+  assert(js(icons.slice(0, TOOLS.length)) === js(TOOLS), `the tools stand at the right edge in ${mode} mode (${icons.join(', ')})`);
+  const tiles = await tileIds();
+  assert(!tiles.some((id) => TOOLS.includes(id)), `no tool on the left in ${mode} mode (${tiles.join(', ')})`);
+  await click('right-tab-monitor');
+  await waitFor(page, has('monitor-panel'), 15000, 'the Monitor on the right');
+  await click('right-tab-monitor');
+  await waitFor(page, `document.querySelector(${js(tid('right-tab-monitor'))})?.getAttribute('aria-selected') === 'false'`, 5000, 'the panel closed by the same icon');
+}
+
 let failed = false;
 try {
   await start();
   await waitFor(page, modeIs('cli'), 15000, 'CLI mode at the first start');
 
-  // 1.2.8's Monitor switch is a pin now.
-  await waitFor(page, has('rail-tile-monitor'), 10000, 'the Monitor tile');
-  ok('the Monitor tile is there after the first start (sidePanels migrated)');
+  // The tools are on the right, never on the left. The seed has 1.2.8's Monitor switch on, which gave the rail a tile.
+  await checkTools('CLI');
+  assert((await tileIds())[0] === 'projects', 'the projects are the first tile in CLI mode');
   assert(!(await page.evaluate(has('rail-tile-usage'))), 'no Usage tile before it is pinned');
 
   // Pin Usage from the "..." menu.
@@ -109,23 +122,25 @@ try {
   await click('rail-more-usage-pin');
   await waitFor(page, has('rail-tile-usage'), 5000, 'the Usage tile');
   ok('pinning Usage in the "..." menu adds its tile');
+  await click('rail-more-mcpServers-pin');
+  await waitFor(page, has('rail-tile-mcpServers'), 5000, 'the tile of the MCP servers');
   await closeMore();
 
-  // Unpin Files through its tile's menu.
-  await contextMenuOn('rail-tile-files');
+  // Unpin the Dashboard through the menu of its tile.
+  await contextMenuOn('rail-tile-dashboard');
   await waitFor(page, has('rail-tile-menu-unpin'), 5000, 'the tile menu');
   await click('rail-tile-menu-unpin');
-  await waitFor(page, `!${has('rail-tile-files')}`, 5000, 'the Files tile gone');
-  ok('unpinning Files from its tile menu removes the tile');
+  await waitFor(page, `!${has('rail-tile-dashboard')}`, 5000, 'the Dashboard tile gone');
+  ok('unpinning the Dashboard from its tile menu removes the tile');
 
-  // The "..." menu still opens the unpinned Files panel, and the "..." tile stands for it.
+  // The "..." menu still opens the unpinned Dashboard, and the "..." tile stands for it.
   await openMore();
-  await click('rail-more-files');
-  await waitFor(page, has('side-panel-files'), 5000, 'the Files panel');
-  ok('the "..." menu opens the unpinned Files panel');
+  await click('rail-more-dashboard');
+  await waitFor(page, has('dashboard-view'), 15000, 'the Dashboard');
+  ok('the "..." menu opens the unpinned Dashboard');
   await waitFor(page, `document.querySelector(${js(tid('rail-more'))})?.getAttribute('aria-current') === 'page'`, 5000, 'the "..." tile current');
-  ok('the "..." tile is aria-current while Files has no tile');
-  // Back to a pinned panel (the home), so the rail has no current "..." for the rest.
+  ok('the "..." tile is aria-current while the Dashboard has no tile');
+  // Back to the work, so the rail has no current "..." for the rest.
   await click('rail-tile-projects');
   await waitFor(page, `document.querySelector(${js(tid('rail-more'))})?.getAttribute('aria-current') !== 'page'`, 5000, 'the "..." tile no longer current');
 
@@ -134,13 +149,7 @@ try {
   await waitFor(page, `${modeIs('agent')} && ${has('rail-tile-agents')}`, 15000, 'the Agent rail');
   const agentTiles = await tileIds();
   assert(agentTiles[0] === 'agents', `the Agents home is the first tile in Agent mode (${agentTiles.join(', ')})`);
-  const TOOLS = ['files', 'git', 'db', 'ssh', 'monitor', 'library'];
-  assert(!agentTiles.some((id) => TOOLS.includes(id)), `no tool on the left in Agent mode (${agentTiles.join(', ')})`);
-  assert(await page.evaluate(`${js(TOOLS)}.every((id) => !!document.querySelector('[data-testid="tool-strip"] [data-testid="right-tab-' + id + '"]'))`), 'every tool has its icon at the right edge');
-  await click('right-tab-monitor');
-  await waitFor(page, has('monitor-panel'), 15000, 'the Monitor on the right');
-  await click('right-tab-monitor');
-  await waitFor(page, `document.querySelector(${js(tid('right-tab-monitor'))})?.getAttribute('aria-selected') === 'false'`, 5000, 'the panel closed by the same icon');
+  await checkTools('Agent');
 
   // One rule: a page (under the line) takes the whole width, and the panel on the left is back with the work.
   const line = await box('rail-divider');
@@ -168,17 +177,17 @@ try {
   await waitFor(page, `${modeIs('cli')} && ${has('rail-tile-projects')}`, 15000, 'the CLI rail back');
 
   // A short window: home and "..." stay, the pinned tiles that do not fit move into the "..." menu.
-  // Files is pinned again first, so the CLI rail has more tiles than a 320 px window holds.
+  // The Dashboard is pinned again first, so the CLI rail has more tiles than a 280 px window holds.
   await openMore();
-  await click('rail-more-files-pin');
-  await waitFor(page, has('rail-tile-files'), 5000, 'the Files tile back');
+  await click('rail-more-dashboard-pin');
+  await waitFor(page, has('rail-tile-dashboard'), 5000, 'the Dashboard tile back');
   await closeMore();
   const pinsBefore = await tileIds();
   const width = await page.evaluate('window.innerWidth');
-  await page.send('Emulation.setDeviceMetricsOverride', { width, height: 320, deviceScaleFactor: 0, mobile: false });
+  await page.send('Emulation.setDeviceMetricsOverride', { width, height: 280, deviceScaleFactor: 0, mobile: false });
   await waitFor(page, `${TILE_IDS}.length < ${pinsBefore.length}`, 5000, 'fewer tiles in a short window');
   const shortTiles = await tileIds();
-  ok(`a 320 px window shows ${shortTiles.length} of ${pinsBefore.length} tiles`);
+  ok(`a 280 px window shows ${shortTiles.length} of ${pinsBefore.length} tiles`);
   const innerHeight = await page.evaluate('window.innerHeight');
   const home = await box('rail-tile-projects');
   const more = await box('rail-more');

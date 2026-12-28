@@ -63,10 +63,10 @@ it('counts whoever waits on the tile of the first panel of either mode, once', a
 });
 
 it('says under "..." which page has the approval, and has no second number on that tile', async () => {
-  await show('cli');
+  await show('cli', { cli: { schedule: false, workflows: false } });
   expect($('rail-tile-workflows')).toBeNull();
   await act(async () => { $('rail-more')!.click(); });
-  expect([$('rail-more-threads'), $('rail-more-waiting'), countIn('rail-more-workflows'), countIn('rail-more-files')]).toEqual([null, null, COUNT, null]);
+  expect([$('rail-more-threads'), $('rail-more-waiting'), countIn('rail-more-workflows'), countIn('rail-more-skills')]).toEqual([null, null, COUNT, null]);
   await mounted!.unmount();
   await show('cli', { cli: { workflows: true } });
   expect([countIn('rail-tile-workflows'), countIn('rail-more')]).toEqual([COUNT, null]);

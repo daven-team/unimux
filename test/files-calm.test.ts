@@ -34,7 +34,7 @@ beforeAll(async () => {
   h = (await import('react')).createElement;
   store = await load('store');
   explorer = await load('explorer');
-  panels = await load('panelRegistry');
+  panels = await load('shell/rightRegistry');
   panel = await load('components/FilesPanel');
   ui = await load('ui/ContextMenu');
   toastRows = await load('ui/Toast');
@@ -62,9 +62,9 @@ const menuIds = async (button: string) => {
 };
 
 describe('the head of the files', () => {
-  it('is the head of the panel on the left: the project, plus and one menu', async () => {
-    const files = panels.SIDEBAR_PANELS.find((p: any) => p.id === 'files');
-    m = await mount(h('div', null, h(ui.ContextMenuHost), h('h2', null, h(files.title)), h(files.actions), h(files.component, {})));
+  it('has the project, plus and one menu', async () => {
+    const { files } = panels.RIGHT_TABS;
+    m = await mount(h('div', null, h(ui.ContextMenuHost), h('h2', null, h(files.head)), h(files.actions), h(files.component, {})));
     await settle();
     expect(document.querySelector('h2')!.textContent).toBe('Sklep');
     expect([...tid('explorer-actions')!.querySelectorAll('button')].map((el) => el.dataset.testid)).toEqual(['explorer-new', 'explorer-more']);
@@ -72,11 +72,11 @@ describe('the head of the files', () => {
     expect(await menuIds('explorer-more')).toEqual(expect.arrayContaining(['find', 'toggle-all', 'refresh', 'open-folder', 'open-project', 'copy-path']));
   });
 
-  it('is the head of the right panel too', async () => {
+  it.each(['cli', 'agent'])('is the head of the right panel (%s)', async (appMode) => {
     const { RightPanel } = await load('shell/RightPanel');
     const right = await load('shell/rightPanelStore');
     await (await load('features')).loadFeatures();
-    store.update((s: any) => ({ ...s, settings: { ...s.settings, appMode: 'agent' } }));
+    store.update((s: any) => ({ ...s, settings: { ...s.settings, appMode } }));
     try {
       m = await mount(h('div', null, h(ui.ContextMenuHost), h(RightPanel)));
       await act(async () => { right.openRight('files'); });

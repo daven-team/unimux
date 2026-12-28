@@ -9,6 +9,7 @@ import { startProviderSignIn } from '../providers/signIn';
 import { startProviderUpdate } from '../providers/updates';
 import { openSettings } from '../settings/openSettings';
 import { useAppMode } from '../shell/appModeActions';
+import { revealWork } from '../shell/rightPanelStore';
 import { useAccountActions } from '../shell/usageActions';
 import { getS, toast, useStore } from '../store';
 import { confirmTerminalLink } from '../terminalLinks';
@@ -19,7 +20,6 @@ import { withFolderTrust } from './folderTrust';
 import { openMediaViewer } from './MediaViewer';
 import { ProjectChip } from './ProjectChip';
 import { onSignIn } from './providerNews';
-import { revealChat } from './rightPanelActions';
 
 /** Signs in, and calls `then` once when that worked, before the window closes. One the user gave up tells nothing, however they sign in later. */
 function signInThen(el: HTMLElement, provider: ProviderId, methods: readonly ProviderSignInMethod[], then: () => void): void {
@@ -86,6 +86,6 @@ setChatHost({
     // A page or the panel with the Library may be over this chat: the user sees where the text went.
     showTerminalTabs();
     write();
-    revealChat(then);
+    revealWork(then);
   },
 });

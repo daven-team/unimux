@@ -140,7 +140,7 @@ describe('the palette in 1.3.0', () => {
     useAgentUi.setState({ newAgentIn: null });
   }, 30000);
 
-  it('opens a page that is not pinned, one of the other mode in its mode', async () => {
+  it('opens a page in the mode the user is in, and the list of the other mode in its own', async () => {
     await open();
     await search('harmon');
     // Under its old name too.
@@ -149,9 +149,14 @@ describe('the palette in 1.3.0', () => {
     expect([store.getUi().railView, mode(), store.getUi().palette]).toEqual(['workflows', 'cli', false]);
     await act(async () => { store.setUi({ palette: true }); });
     await search('umiejętności');
-    expect(row('Umiejętności').textContent).toContain('W trybie Agent');
+    expect(row('Umiejętności').textContent).not.toContain('W trybie');
     await press(input(), 'Enter');
-    expect([store.getUi().railView, mode()]).toEqual(['skills', 'agent']);
+    expect([store.getUi().railView, mode()]).toEqual(['skills', 'cli']);
+    await act(async () => { store.setUi({ palette: true }); });
+    await search('agenci');
+    expect(row('Agenci').textContent).toContain('W trybie Agent');
+    await act(async () => { (row('Agenci') as HTMLElement).click(); });
+    expect([store.getUi().railView, mode()]).toEqual([null, 'agent']);
   });
 
   it('names the tools of the rail panels and the others pages, the panels first', async () => {

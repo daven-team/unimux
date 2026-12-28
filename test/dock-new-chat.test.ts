@@ -42,7 +42,7 @@ const project = (id: string) => ({ id, name: id, path: `C:\\${id}`, color: '#888
 beforeEach(async () => {
   toasts.clearToasts();
   ui.setState({ visibleThreadId: null, draft: null, selectedAgentRef: null });
-  store.setUi({ settingsActive: false, railView: null, sidebarView: 'agents' });
+  store.setUi({ settingsActive: false, railView: null });
   store.update((s: any) => ({
     ...s, projects: [project('p'), project('q')], activeProjectId: 'p', sidebarCollapsed: false, settings: { ...s.settings, language: 'pl', appMode: 'agent' },
   }));
@@ -59,7 +59,6 @@ const show = async () => {
 };
 
 const places: [string, () => void][] = [
-  ['the databases left open in CLI', () => store.setUi({ sidebarView: 'db' })],
   ['Git on the right', () => right.openRight('git')],
   ['Settings in front', () => store.setUi({ settingsActive: true, settingsTabOpen: true })],
   ['a page in front', () => store.setUi({ railView: 'schedule' })],

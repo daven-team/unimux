@@ -6,7 +6,7 @@ export const PANEL_LIMITS = {
 export type Panel = keyof typeof PANEL_LIMITS;
 /** The tile rail at the left edge of the sidebar; the panel's own width (PANEL_LIMITS.sidebar) comes on top of it. */
 export const RAIL_WIDTH = 48;
-/** The strip with the tools at the right edge, in Agent mode. */
+/** The strip with the tools at the right edge of the main window. */
 export const STRIP_WIDTH = 40;
 /** The work keeps at least this width beside a panel. */
 export const WORK_MIN = 420;

@@ -12,7 +12,7 @@ import { focusCell, restartCell } from '../actions';
 import { useI18n } from '../i18n';
 import { cellTitle, useAgentFileNames } from '../cellNames';
 import { useAppMode } from '../shell/appModeActions';
-import { useToolShown } from '../shell/homes';
+import { isTabShown, useFrame } from '../shell/rightPanelStore';
 import { useStore } from '../store';
 import { openMenu } from '../ui/ContextMenu';
 import { IconButton } from '../ui/IconButton';
@@ -29,7 +29,7 @@ function useMonitorSample(): { sample: MonitorSample | null; failed: boolean; re
   const [sample, setSample] = useState<MonitorSample | null>(null);
   const [failed, setFailed] = useState(false);
   const [nonce, setNonce] = useState(0);
-  const isShown = useToolShown('monitor');
+  const isShown = useFrame((frame) => isTabShown(frame, 'monitor'));
   useEffect(() => {
     if (!isShown) return;
     let stopped = false;

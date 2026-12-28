@@ -10,7 +10,7 @@ import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } f
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { verifyWorkspaceUI } from './verify-workspace-ui.mjs';
-import { CELL, CTRL, STORE, closeFileTabs, closeRight, createDemoWorkspace, isMac, launchDemoApp, openPanel, openRight, openSftp, openSshList, resetView, selectGrid } from './demo-workspace.mjs';
+import { CELL, CTRL, STORE, closeFileTabs, closeRight, createDemoWorkspace, isMac, launchDemoApp, openRight, openSftp, openSshList, resetView, selectGrid } from './demo-workspace.mjs';
 import { appVersion, requireBuild, sleep } from './real-app.mjs';
 import { resetAgentView } from './screens/agent-demo.mjs';
 import { copyDemoData, README_SCREENS, prepareReadmeDemo } from './screens/readme-demo.mjs';
@@ -164,7 +164,7 @@ step('git', async () => {
     writeFileSync(join(project, 'CHANGELOG.md'), '# Changelog\n\n- Add a category list\n');
     git('add', 'README.md');
   }
-  await openPanel(app, 'git');
+  await openRight(app, 'git');
   await until(`document.querySelectorAll(${js(tidStart('git-change-'))}).length >= 3 && document.querySelectorAll(${js(tidStart('git-commit-'))}).length >= 6`, 'git changes and history');
   await click(tid('git-change-src/catalog.mjs'));
   await until(`document.querySelectorAll(${js(`${tid('git-diff-line')}[data-kind="add"]`)}).length > 0`, 'working-tree diff');
@@ -174,7 +174,7 @@ step('git', async () => {
 });
 
 step('git-clone', async () => {
-  await openPanel(app, 'git');
+  await openRight(app, 'git');
   await until(`document.querySelectorAll(${js(tidStart('git-commit-'))}).length >= 6 && !!document.querySelector(${js(tid('git-more'))})`, 'git panel');
   await click(tid('git-more'));
   await until(`!!document.querySelector(${js(tid('context-menu'))})`, 'git menu');
@@ -191,7 +191,7 @@ const DB_TAB = `${tidStart('db-tab-')}:not([hidden])`;
 const dbRow = (name) => `[...document.querySelectorAll(${js(DB_TREE_ROW)})].find((r) => r.querySelector(${js(tid('db-name'))})?.textContent === ${JSON.stringify(name)})`;
 const dbCell = (row, col) => `document.querySelector(${js(`${DB_TAB} ${tid('db-grid')} [aria-rowindex="${row + 2}"] ${tid('db-gcell')}[data-col="${col}"]`)})`;
 async function openConnection(name, child) {
-  await openPanel(app, 'db');
+  await openRight(app, 'db');
   await until(`!!${dbRow(name)}`, `connection ${name}`);
   if (!(await evaluate(`!!${dbRow(child)}`))) await evaluate(`${dbRow(name)}.click()`);
   await until(`!!${dbRow(child)}`, `${child} under ${name}`);
@@ -267,7 +267,7 @@ step('redis', async () => {
 
 step('db-connection', async () => {
   // The read-only production connection (never opened): its tunnel through db-1 and TLS in its detail on the right.
-  await openPanel(app, 'db');
+  await openRight(app, 'db');
   await until(`!!${dbRow('atlas (production)')}`, 'production connection');
   await contextMenu(`${DB_TREE_ROW} ${tid('db-name')}`, 'atlas (production)');
   await menuItem('Edit');
@@ -278,11 +278,11 @@ step('db-connection', async () => {
 });
 
 step('monitor', async () => {
-  await evaluate(`${store}.update((st) => ({ ...st, sidebarWidth: 340 }))`);
-  await openPanel(app, 'monitor');
+  await evaluate(`${store}.update((st) => ({ ...st, snippetsWidth: 340 }))`);
+  await openRight(app, 'monitor');
   await sleep(3000);
   await screenshot('monitor');
-  await evaluate(`${store}.update((st) => ({ ...st, sidebarWidth: 230 }))`);
+  await evaluate(`${store}.update((st) => ({ ...st, snippetsWidth: 260 }))`);
 });
 
 step('settings', async () => {
@@ -294,7 +294,7 @@ step('settings', async () => {
 });
 
 step('find', async () => {
-  await openPanel(app, 'files');
+  await openRight(app, 'files');
   await until(`!!document.querySelector(${js(tid('explorer-row-src'))})`, 'file tree');
   if (!(await evaluate(`!!document.querySelector(${js(tid('explorer-row-src/catalog.mjs'))})`))) await click(tid('explorer-row-src'));
   await until(`!!document.querySelector(${js(tid('explorer-row-src/catalog.mjs'))})`, 'source file');
@@ -328,13 +328,14 @@ async function runDevelopmentDemo() {
 
 step('split', async () => {
   await runDevelopmentDemo();
-  await openPanel(app, 'files');
+  await openRight(app, 'files');
   await until(`!!document.querySelector(${js(tid('explorer-row-README.md'))})`, 'README in the tree');
   await click(tid('explorer-row-README.md'));
   await until(`!!document.querySelector(${js(tid('file-more'))})`, 'file header');
   await click(tid('file-more'));
   await until('!!document.querySelector("[data-action=split-view]")', 'file menu');
   await click('[data-action=split-view]');
+  await closeRight(app);
   await evaluate(`${store}.update((st) => ({ ...st, sidebarCollapsed: true }))`);
   await sleep(1500);
   await parkMouse();
@@ -348,7 +349,7 @@ step('split', async () => {
 // grid). The drag is synthetic (DragEvents with the app's own payload, as scripts/verify-file-drop.mjs does) and is kept moving
 // while the screenshot is taken, because the zone goes away when a drag stops moving.
 step('file-drop', async () => {
-  await openPanel(app, 'files');
+  await openRight(app, 'files');
   await until(`!!document.querySelector(${js(tid('explorer-row-README.md'))})`, 'README in the tree');
   await evaluate(`(() => { const el = document.querySelector(${js(tid('explorer-row-README.md'))}); el.classList.add('selected'); el.setAttribute('aria-selected', 'true'); })()`);
   const box = await evaluate(`(() => { const b = document.querySelector(${js(tid('terminal-workspace'))}).getBoundingClientRect(); return { r: b.right, t: b.top, b: b.bottom }; })()`);

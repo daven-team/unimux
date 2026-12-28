@@ -310,9 +310,12 @@ try {
   // Every grid visited once (its cells start, its WebGL contexts exist): the runs measure switching, not first starts.
   const selectTab = (id) => click(tid(`workspace-tab-${id}`));
   const selectProject = (name) => click(`${tid('sidebar')} ${tidStart('project-item-')} ${tid('project-name')}`, name);
-  /** A rail tile: a click on the tile of the open panel would fold the side panel instead. */
-  const showPanel = async (id) => { if (!(await ev(`document.querySelector('#${id}-view')?.getAttribute('aria-selected') === 'true' && !document.querySelector(${js(`${tid('sidebar')}[data-state="collapsed"]`)})`))) await click(`#${id}-view`); };
-  await showPanel('projects');
+  /** Shows the projects on the left: a click on the tile of the open panel would fold it instead. */
+  const showProjects = async () => { if (!(await ev(`!!document.querySelector('#projects-view:is([aria-pressed="true"], [aria-selected="true"])') && !document.querySelector(${js(`${tid('sidebar')}[data-state="collapsed"]`)})`))) await click('#projects-view'); };
+  // 1.2.8 had the tools in the place of the projects, now they are tabs on the right: a second click closes them.
+  const showTool = (id) => click(tid(`right-tab-${id}`));
+  const hideTool = (id) => (isApp128() ? showProjects() : showTool(id));
+  await showProjects();
   // The first visits are measured once (no reps), after the background start (BACKGROUND_MAX_CELLS = 12) started the 12-cell
   // grid and the window was idle for a while; the 4-cell grid was not started.
   if (only.has('tabs')) {
@@ -376,21 +379,21 @@ try {
     });
     await measure('git panel + commit', async () => {
       for (let i = 0; i < reps; i++) {
-        await showPanel('git'); await sleep(900);
+        await showTool('git'); await sleep(900);
         await click(tidStart('git-commit-')); await sleep(700);
         await key('Escape', 'Escape', 27, 0); await sleep(300);
-        await showPanel('projects'); await sleep(600);
+        await hideTool('git'); await sleep(600);
       }
     });
     await measure('git history scroll', async () => {
-      await showPanel('git'); await sleep(900);
+      await showTool('git'); await sleep(900);
       const p = await center(tid('git-log'));
       for (let i = 0; i < reps * 10; i++) { await mouse('mouseWheel', p.x, p.y, { button: 'none', deltaX: 0, deltaY: 200 }); await sleep(16); }
       for (let i = 0; i < reps * 10; i++) { await mouse('mouseWheel', p.x, p.y, { button: 'none', deltaX: 0, deltaY: -200 }); await sleep(16); }
-      await showPanel('projects'); await sleep(400);
+      await hideTool('git'); await sleep(400);
     });
     for (const id of ['files', 'monitor']) {
-      await measure(`${id} panel`, async () => { for (let i = 0; i < reps; i++) { await showPanel(id); await sleep(700); await showPanel('projects'); await sleep(600); } });
+      await measure(`${id} panel`, async () => { for (let i = 0; i < reps; i++) { await showTool(id); await sleep(700); await hideTool(id); await sleep(600); } });
     }
     // 1.2.8: the team panel, which had a button of its own.
     await measure('right panel', async () => { for (let i = 0; i < reps; i++) { await click(tid('titlebar-right-panel')); await sleep(700); await click(tid('titlebar-right-panel')); await sleep(600); } });

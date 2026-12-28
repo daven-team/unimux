@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from '
 import { join } from 'node:path';
 import { removeScratch } from './app-env.mjs';
 import { launchApp, sleep, writeState } from './ssh-ui-lib.mjs';
+import { openRight } from './demo-workspace.mjs';
 import { tid, tidStart } from './testids.mjs';
 
 const js = JSON.stringify;
@@ -71,7 +72,7 @@ try {
   app = await launchApp(root);
   const { evaluate, until, cdp } = app;
   await cdp('Emulation.setDeviceMetricsOverride', { width: 1500, height: 940, deviceScaleFactor: 1, mobile: false });
-  if (!(await evaluate(`document.querySelector(${js(tid('rail-tile-files'))})?.getAttribute('aria-selected') === 'true'`))) await app.click(tid('rail-tile-files'));
+  await openRight(app, 'files');
   await until(`!!document.querySelector(${js(rowAt('module-0-a'))})`, 'file tree');
   // Rows of the tree: the virtual list reports them, the old tree had one element per row.
   const state = `(() => { const t = document.querySelector(${js(TREE)});

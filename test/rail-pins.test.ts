@@ -10,7 +10,7 @@ const page = (id: string) => RAIL_PAGES.find((p) => p.id === id)!;
 describe('rail pins', () => {
   it('keeps known booleans per mode in registry order and drops the rest', () => {
     expect(normalizeRailPins({ agent: { git: false, files: true, projects: true, monitor: true, nope: true }, cli: { db: 'yes', skills: true, git: false } }, undefined))
-      .toEqual({ cli: { git: false }, agent: { files: true, git: false } });
+      .toEqual({ cli: { git: false, skills: true }, agent: { files: true, git: false } });
     expect(normalizeRailPins({ cli: {}, agent: [] }, undefined)).toBeUndefined();
     expect(normalizeRailPins('x', undefined)).toBeUndefined();
     expect(normalizeRailPins(JSON.parse('{"cli":{"__proto__":true,"files":false}}'), undefined)).toEqual({ cli: { files: false } });
@@ -35,31 +35,33 @@ describe('rail pins', () => {
     expect(railHome('agent')).toBe('agents');
   });
   it('lists the home first and hides pages whose feature is off', () => {
-    expect(pinnedPages('cli', undefined, all).map((p) => p.id)).toEqual(['projects', 'files', 'git', 'db', 'ssh']);
+    expect(pinnedPages('cli', undefined, all).map((p) => p.id)).toEqual(['projects', 'dashboard', 'workflows', 'skills']);
     expect(pinnedPages('agent', undefined, all).map((p) => p.id)).toEqual(['agents', 'dashboard', 'workflows', 'skills']);
-    expect(pinnedPages('cli', undefined, { ...all, features: {} }).map((p) => p.id)).toEqual(['projects', 'files', 'git', 'db', 'ssh']);
+    expect(pinnedPages('cli', undefined, { ...all, features: {} }).map((p) => p.id)).toEqual(['projects']);
+    // The rest of the two lists is the same too (`gallery` is only a saved id, without a page).
+    expect(railPagesFor('cli', all).slice(1)).toEqual(railPagesFor('agent', all).slice(1).filter((p) => p.id !== 'gallery'));
     expect(railPagesFor('agent', all)[0].id).toBe('agents');
   });
-  it('has only the agents and the pages in Agent mode, and keeps the pins of the tools for later', () => {
-    const stored = { agent: { files: true, git: false, db: true, ssh: true, usage: true } };
-    expect(normalizeRailPins(stored, undefined)).toEqual(stored);
-    expect(pinnedPages('agent', stored, all).map((p) => p.id)).toEqual(['agents', 'dashboard', 'usage', 'workflows', 'skills']);
-    expect(railPagesFor('agent', all).filter((p) => p.group === 'tools').map((p) => p.id)).toEqual(['agents']);
-    // Another pin does not drop them, and CLI has its tools as before.
-    expect(withRailPin({ railPins: stored }, 'agent', 'usage', false).railPins).toEqual({ agent: { ...stored.agent, usage: false } });
-    expect(railPagesFor('cli', all).filter((p) => p.group === 'tools').map((p) => p.id)).toEqual(['projects', 'files', 'git', 'db', 'ssh', 'monitor', 'waiting']);
+  it('has no tile for a tool in either mode, keeps the saved pins of the tools, and heeds those of the pages', () => {
+    for (const mode of ['cli', 'agent'] as const) {
+      const stored = { [mode]: { files: true, git: false, db: true, ssh: true, dashboard: false, usage: true } };
+      expect(normalizeRailPins(stored, undefined)).toEqual(stored);
+      expect(pinnedPages(mode, stored, all).map((p) => p.id)).toEqual([railHome(mode), 'usage', 'workflows', 'skills']);
+      expect(railPagesFor(mode, all).filter((p) => p.kind === 'panel').map((p) => p.id)).toEqual([railHome(mode)]);
+      // Another pin does not drop them.
+      expect(withRailPin({ railPins: stored }, mode, 'usage', false).railPins).toEqual({ [mode]: { ...stored[mode], usage: false } });
+    }
   });
   it('keeps a stored pin of the Library and draws no tile for it', () => {
     const stored = { cli: { library: true, usage: true }, agent: { library: false } };
     expect(normalizeRailPins(stored, undefined)).toEqual(stored);
     // Another pin does not drop it.
-    expect(withRailPin({ railPins: stored }, 'cli', 'git', false).railPins).toEqual({ cli: { git: false, library: true, usage: true }, agent: { library: false } });
+    expect(withRailPin({ railPins: stored }, 'cli', 'usage', false).railPins).toEqual({ cli: { library: true, usage: false }, agent: { library: false } });
     expect(railPagesFor('cli', all).map((p) => p.id)).not.toContain('library');
-    expect(pinnedPages('cli', stored, all).map((p) => p.id)).toEqual(['projects', 'files', 'git', 'db', 'ssh', 'usage']);
+    expect(pinnedPages('cli', stored, all).map((p) => p.id)).toEqual(['projects', 'dashboard', 'usage', 'workflows', 'skills']);
   });
   it('counts a pin of the schedule for the page that has it now, and pins both', () => {
     const has = (mode: 'cli' | 'agent', pins: Parameters<typeof pinnedPages>[1]) => pinnedPages(mode, pins, all).some((p) => p.id === 'workflows');
-    expect(has('cli', { cli: { schedule: true } })).toBe(true);
     expect(has('cli', { cli: { schedule: true, workflows: false } })).toBe(true);
     expect(has('agent', { agent: { workflows: false } })).toBe(true);
     expect(has('agent', { agent: { schedule: false, workflows: false } })).toBe(false);
@@ -69,17 +71,16 @@ describe('rail pins', () => {
     expect(has('agent', off)).toBe(false);
     expect([railPageNow('schedule'), railPageNow('workflows'), railPageNow('usage')]).toEqual(['workflows', 'workflows', 'usage']);
   });
-  it('writes sidePanels in sync for monitor and waiting', () => {
-    expect(withRailPin({}, 'cli', 'monitor', true)).toEqual({ railPins: { cli: { monitor: true } }, sidePanels: { monitor: true } });
-    expect(withRailPin({ railPins: { cli: { monitor: true } }, sidePanels: { monitor: true } }, 'cli', 'monitor', false)).toEqual({ railPins: undefined, sidePanels: undefined });
-    expect(withRailPin({}, 'agent', 'dashboard', false)).toEqual({ railPins: { agent: { dashboard: false } }, sidePanels: undefined });
+  it('leaves what 1.2.8 switched on in sidePanels as it is when another page is pinned', () => {
+    const settings = normalizeState({ ...defaultState(), settings: { sidePanels: { monitor: true } } })!.settings;
+    expect({ ...settings, ...withRailPin(settings, 'cli', 'usage', true) }).toMatchObject({ sidePanels: { monitor: true }, railPins: { cli: { monitor: true, usage: true } } });
+    expect(withRailPin({}, 'agent', 'dashboard', false)).toEqual({ railPins: { agent: { dashboard: false } } });
   });
-  it('reads a saved pin of a page that is gone, and has room for the pins of Agent mode in the smallest window', () => {
+  it('reads a saved pin of a page that is gone, and has room for the default pins in the smallest window', () => {
     expect(normalizeRailPins({ agent: { threads: true } }, undefined)).toEqual({ agent: { threads: true } });
     const pinned = pinnedPages('agent', undefined, all).slice(1);
-    const tools = pinned.filter((p) => p.group === 'tools').length;
     // 800x500 leaves about 466 px between the bars; home, "..." and a ring are there too.
-    expect(railLayout({ height: 466, pinned: pinned.length, tools, rings: 1 })).toEqual({ tiles: pinned.length, ringSlots: 1 });
+    expect(railLayout({ height: 466, pinned: pinned.length, rings: 1 })).toEqual({ tiles: pinned.length, ringSlots: 1 });
   });
   it('the Rust page table mirrors RAIL_PAGES', () => {
     const rust = readFileSync('src-tauri/crates/unimux-state/src/normalize/shell.rs', 'utf8');

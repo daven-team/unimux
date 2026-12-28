@@ -4,6 +4,7 @@ import { create } from 'zustand';
 import type { NewFormKind } from '../../../shared/rightPanel';
 import { setUi } from '../store';
 import { NO_PAGE } from './railView';
+import { revealWork } from './rightPanelStore';
 import { askToDrop } from './askToDrop';
 import { markUnsaved } from './unsavedEdits';
 
@@ -29,6 +30,7 @@ export function openNewForm(kind: NewFormKind, initial?: unknown): void {
   // What is under the form (SFTP, a file, the grid) is back once it closes.
   setUi({ settingsActive: false, ...NO_PAGE });
   useForms.setState(({ open }) => ({ open: open.some((f) => f.kind === kind) ? (initial === undefined ? open : open.map((f) => (f.kind === kind ? { kind, initial } : f))) : [...open, { kind, initial }], front: kind }));
+  revealWork();
 }
 
 /** Closes the form without a question: it was saved, or the user let go of it. */

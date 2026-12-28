@@ -1,8 +1,9 @@
-// The slim strip at the right edge of the window in Agent mode, the mirror of the rail on the left: an icon for each tab of the
-// right panel (shared/rightPanel.ts `tabsFor`). It is always there, so a tool is one click away while the panel is closed, and
-// the panel itself has only the name of what it shows. A click on the icon of the open tab closes the panel.
-import { useRef, type KeyboardEvent } from 'react';
-import { tabsFor } from '../../../shared/rightPanel';
+// The slim strip at the right edge of the main window, the mirror of the rail on the left: an icon for each tab of the right
+// panel (shared/rightPanel.ts `tabsFor`). It is always there, so a tool is one click away while the panel is closed, and the
+// panel itself has only the name of what it shows. The tools keep their places in both modes; what only some work has stands
+// after them, under a line. A click on the icon of the open tab closes the panel.
+import { Fragment, useRef, type KeyboardEvent } from 'react';
+import { isSteadyTab, tabsFor } from '../../../shared/rightPanel';
 import { railFocusTarget } from '../../../shared/sidebarPanels';
 import { activeProject } from '../../../shared/state';
 import { featureFlags } from '../features';
@@ -27,6 +28,7 @@ export function ToolStrip() {
   const tabs = tabsFor(work);
   const selected = right > 0 ? view.tab : null;
   const tabStop = selected ?? tabs[0];
+  const firstOther = tabs.find((tab) => !isSteadyTab(tab));
   const onKeyDown = (e: KeyboardEvent) => {
     const icons = Array.from(list.current?.querySelectorAll<HTMLButtonElement>('[role="tab"]') ?? []);
     const target = railFocusTarget(icons.length, icons.indexOf(document.activeElement as HTMLButtonElement), e.key);
@@ -37,25 +39,28 @@ export function ToolStrip() {
   return (
     <div ref={list} data-testid="tool-strip" className="tool-strip" role="tablist" aria-orientation="vertical" aria-label={tr('Panel po prawej')} style={{ width: strip }} onKeyDown={onKeyDown}>
       {tabs.map((tab) => {
-        const { title, icon, unavailableReason } = RIGHT_TABS[tab];
+        const { title, icon, badge: Count, unavailableReason } = RIGHT_TABS[tab];
         const isOn = tab === selected;
         const label = tr(title);
         const reason = isOn ? null : unavailableReason?.(ctx) ?? null;
         return (
-          <button
-            key={tab}
-            type="button"
-            role="tab"
-            data-testid={`right-tab-${tab}`}
-            className={cx('rail-tile', isOn && 'on')}
-            aria-selected={isOn}
-            aria-controls={isOn ? RIGHT_PANEL_ID : undefined}
-            aria-disabled={reason ? true : undefined}
-            aria-label={label}
-            title={reason ? tr(reason) : isOn && view.detail === null ? `${label} · ${tr('Kliknij ponownie, aby zwinąć panel')}` : label}
-            tabIndex={tab === tabStop ? 0 : -1}
-            onClick={() => { if (!reason) toggleStripTab(tab); }}
-          ><Icon name={icon} size={20} /></button>
+          <Fragment key={tab}>
+            {tab === firstOther && <span data-testid="tool-strip-divider" className="rail-divider" aria-hidden="true" />}
+            <button
+              type="button"
+              role="tab"
+              data-testid={`right-tab-${tab}`}
+              className={cx('rail-tile', isOn && 'on')}
+              aria-selected={isOn}
+              aria-controls={isOn ? RIGHT_PANEL_ID : undefined}
+              aria-disabled={reason ? true : undefined}
+              aria-label={label}
+              aria-describedby={Count && `right-tab-${tab}-count`}
+              title={reason ? tr(reason) : isOn && view.detail === null ? `${label} · ${tr('Kliknij ponownie, aby zwinąć panel')}` : label}
+              tabIndex={tab === tabStop ? 0 : -1}
+              onClick={() => { if (!reason) toggleStripTab(tab); }}
+            ><Icon name={icon} size={20} />{Count && <span id={`right-tab-${tab}-count`} className="rail-count"><Count /></span>}</button>
+          </Fragment>
         );
       })}
     </div>

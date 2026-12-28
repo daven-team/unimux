@@ -1,7 +1,6 @@
-// The one panel on the right (1.3.0): "about this thing, or to put into this". Which tabs the work in front has, which of them
-// and which detail show, and which side the tools live on: on the left stands who the user talks to, on the right what they work
-// with, so in Agent mode every tool is a tab here. Pure; the state is kept by shell/rightPanelStore.ts.
-import type { AppMode } from './appMode';
+// The one panel on the right (1.3.0). One rule for both modes: on the left stands what the user works on (the agents, or the
+// projects and their grids), on the right what they work with, so every tool is a tab here. Which tabs the work in front has,
+// and which of them and which detail show. Pure; the state is kept by shell/rightPanelStore.ts.
 
 export type RightTab = 'agent' | HomeTool | 'history' | 'library' | 'team';
 export type RightDetailKind = 'dbValue' | 'dbConnection' | 'redisKey' | 'sshHost' | 'sshKey' | 'sshIdentity' | 'sshKnownHosts';
@@ -11,7 +10,7 @@ export type NewFormKind = 'dbConnection' | 'sshHost' | 'sshKey' | 'sshIdentity';
 /** One thing shown on top of the tabs. */
 export interface RightDetail {
   kind: RightDetailKind;
-  /** The work it belongs to (`workKeyOf`): it goes away with it and is back with it. `ANY_WORK`: it was opened from the left panel. */
+  /** The work it belongs to (`workKeyOf`): it goes away with it and is back with it. `ANY_WORK`: it was opened from the list of a tool. */
   owner: string;
   id: string;
   title: string;
@@ -19,8 +18,9 @@ export interface RightDetail {
 export const ANY_WORK = '';
 
 export interface RightWork {
-  mode: AppMode;
-  /** A chat is open in Agent mode, also behind a file or a table. */
+  /** The window has the tools: the main one. */
+  tools: boolean;
+  /** A chat of Agent mode is open, also behind a file or a table. */
   chat: boolean;
   /** An SQL editor is in front. */
   sql: boolean;
@@ -35,17 +35,17 @@ export type HomeTool = 'files' | 'git' | 'db' | 'ssh' | 'monitor';
 export const HOME_TOOLS: readonly HomeTool[] = ['files', 'git', 'db', 'ssh', 'monitor'];
 export const isHomeTool = (id: string): id is HomeTool => (HOME_TOOLS as readonly string[]).includes(id);
 
-/**
- * The tabs of the work in front, in their order; the first is what the panel opens with. In Agent mode they are the strip at the
- * right edge, where a tool keeps its place: what only some work has stands at the ends.
- */
-export function tabsFor({ mode, chat, sql, team, library }: RightWork): RightTab[] {
-  if (mode === 'agent') return [...(chat ? ['agent' as const] : []), ...HOME_TOOLS, ...(library ? ['library' as const] : []), ...(sql ? ['history' as const] : [])];
-  return [...(sql ? ['history' as const] : []), ...(library ? ['library' as const] : []), ...(team ? ['team' as const] : [])];
-}
+/** The tabs that every work has: they are always there, first and in the same place, whatever the mode and the work. */
+const STEADY_TABS: readonly RightTab[] = [...HOME_TOOLS, 'library'];
+export const isSteadyTab = (tab: RightTab): boolean => STEADY_TABS.includes(tab);
 
-/** The tools have one home per mode: the right panel in Agent mode, where the agents have the left one, and the left panel in CLI. */
-export const homeOf = (tool: string, mode: AppMode): 'left' | 'right' => (isHomeTool(tool) && mode === 'agent' ? 'right' : 'left');
+/** The tabs of the work in front, in the order of their icons at the right edge. What only some work has stands after the rest, so no icon ever moves. */
+export function tabsFor({ tools, chat, sql, team, library }: RightWork): RightTab[] {
+  return [
+    ...(tools ? HOME_TOOLS : []), ...(library ? ['library' as const] : []),
+    ...(chat ? ['agent' as const] : []), ...(team ? ['team' as const] : []), ...(sql ? ['history' as const] : []),
+  ];
+}
 
 export interface RightState {
   /** The chosen tab; a work without it shows the Library, if that was open, else nothing, and the tab is back with a work that has it. */

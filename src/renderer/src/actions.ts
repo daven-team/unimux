@@ -37,6 +37,7 @@ import { flushDrafts, showTerminalTabs } from './files';
 import { isServerGrid } from '../../shared/appMode';
 import { getAppMode, setAppMode } from './shell/appModeActions';
 import { leaveMainViews, showSidePanel } from './shell/railView';
+import { revealWork } from './shell/rightPanelStore';
 import { visibleText } from './dashboard/scriptText';
 import { requestConfirm } from './ui/ConfirmDialog';
 import { hasModalLayer } from './ui/layers';
@@ -741,6 +742,7 @@ function bringGridsUp(tab: Tab): void {
   if (isAgentMode && !isServerGridFront) setAppMode('cli');
   showTerminalTabs();
   if (isServerGridFront) setUi({ isServerGridFront });
+  revealWork();
 }
 
 export function focusCell(cellId: string): void {
@@ -820,7 +822,6 @@ export async function createProjectFolder(): Promise<string | null> {
   if (!name) return null;
   showSidePanel();
   leaveMainViews(); // a page keeps the panel aside
-  setUi({ sidebarView: 'projects' });
   let id = '';
   update((s) => { const r = addFolder(s, name); id = r.folderId; return r.state; });
   return id;

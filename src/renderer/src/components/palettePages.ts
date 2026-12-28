@@ -1,11 +1,13 @@
-// The tools and the pages of the rail as rows of the command palette, whether or not they are pinned; the kind names the group.
+// The lists on the left, the tools on the right and the pages as rows of the command palette, whether or not they are pinned; the kind names the group.
 import type { MessageKey, MessageParams } from '../../../shared/i18n';
 import { isHomeTool } from '../../../shared/rightPanel';
-import { panelOpenable, RAIL_PAGES, visiblePanels } from '../../../shared/sidebarPanels';
-import { panelContext } from '../panelActions';
+import { RAIL_PAGES, visiblePanels } from '../../../shared/sidebarPanels';
+import { canOpenTool, openTool, panelContext } from '../panelActions';
 import { SIDEBAR_PANELS } from '../panelRegistry';
-import { getAppMode } from '../shell/appModeActions';
+import { getAppMode, setAppMode } from '../shell/appModeActions';
+import { showHome } from '../shell/homes';
 import { openRailPage } from '../shell/railPins';
+import { RIGHT_TABS } from '../shell/rightRegistry';
 import type { IconName } from '../ui';
 import type { PaletteEntry } from './CommandPalette';
 
@@ -18,20 +20,23 @@ const ICONS: Readonly<Record<string, IconName>> = {
 /** The names a page had before it took another one in; they still find it. */
 const OLD_NAMES: Readonly<Record<string, readonly MessageKey[]>> = { workflows: ['Harmonogram', 'Przepływy pracy'], mcpServers: ['Serwery MCP'] };
 
-/** Every page that can open now. One of the other mode only says so, as opening it changes the mode. */
+/** Every one that can open now. The list of the other mode says so, as opening it changes the mode. */
 export function pageEntries(tr: (key: MessageKey, params?: MessageParams) => string): PaletteEntry[] {
   const ctx = panelContext();
   const mode = getAppMode();
   const panels = visiblePanels(SIDEBAR_PANELS, ctx);
-  return RAIL_PAGES.flatMap((page): PaletteEntry[] => {
-    const panel = panels.find((p) => p.id === page.id);
-    if (!ICONS[page.id] || !panel || !panelOpenable(panel, ctx) || (page.feature && ctx.features?.[page.feature] !== true)) return [];
-    const other = page.mode !== 'both' && page.mode !== mode && !isHomeTool(page.id) ? page.mode : null;
+  return RAIL_PAGES.flatMap(({ id, kind, mode: of, feature }): PaletteEntry[] => {
+    const icon = ICONS[id];
+    if (!icon || (feature && ctx.features?.[feature] !== true)) return [];
+    if (isHomeTool(id)) return canOpenTool(id) ? [{ kind: tr('Panel'), title: tr(RIGHT_TABS[id].title), icon, run: () => { openTool(id); } }] : [];
+    const panel = panels.find((p) => p.id === id);
+    if (!panel) return [];
+    const title = tr(panel.label);
+    if (kind === 'view') return [{ kind: tr('Strona'), title, icon, find: OLD_NAMES[id]?.map((key) => tr(key)).join(' '), run: () => { openRailPage(id); } }];
+    const other = of !== 'both' && of !== mode ? of : null;
     return [{
-      kind: tr(page.group === 'tools' ? 'Panel' : 'Strona'), title: tr(panel.label), icon: ICONS[page.id],
-      desc: other ? tr(other === 'agent' ? 'W trybie Agent' : 'W trybie CLI') : undefined,
-      find: OLD_NAMES[page.id]?.map((key) => tr(key)).join(' '),
-      run: () => { openRailPage(page.id); },
+      kind: tr('Panel'), title, icon, desc: other ? tr(other === 'agent' ? 'W trybie Agent' : 'W trybie CLI') : undefined,
+      run: () => { if (other) setAppMode(other); showHome(); },
     }];
   });
 }

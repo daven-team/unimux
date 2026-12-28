@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { removeScratch } from './app-env.mjs';
+import { openRight } from './demo-workspace.mjs';
 import { connectPage, freePort, killTree, launchApp, realProfileMarkers, sleep, waitFor } from './tauri-app.mjs';
 import { tid } from './testids.mjs';
 
@@ -64,8 +65,8 @@ try {
   const status = () => evaluate(`document.querySelector(${js(tid('find-status'))})?.textContent ?? ''`);
 
   await send('Emulation.setDeviceMetricsOverride', { width: 1400, height: 900, deviceScaleFactor: 1, mobile: false });
-  await until(`!!document.querySelector(${js(tid('rail-tile-files'))})`, 'app UI', 60000);
-  if (!(await evaluate(`document.querySelector(${js(tid('rail-tile-files'))}).getAttribute('aria-selected') === 'true'`))) await click(tid('rail-tile-files'));
+  await until(`!!document.querySelector(${js(tid('right-tab-files'))})`, 'app UI', 60000);
+  await openRight({ evaluate }, 'files');
   await until(`!!document.querySelector(${js(tid('explorer-row-notatki.txt'))})`, 'file tree');
 
   // The bridge answer itself: UTF-16 columns (the emoji is two units), previews, the binary skipped, node_modules left out.

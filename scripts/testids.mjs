@@ -34,12 +34,16 @@ const PREFIXES_1_2_8 = {
   'project-item-': '.project',
   'settings-section-': '.settings-nav [role=tab]',
   'git-commit-': '.git-commit',
+  'right-tab-': '.rail-tile',
 };
 /** The app under test is 1.2.8. */
 export const isApp128 = () => process.env.MC_APP_DOM === '1.2.8';
 
 function selector128(id) {
   if (Object.hasOwn(SELECTORS_1_2_8, id)) return SELECTORS_1_2_8[id];
+  // The tools were tiles of the rail.
+  const tool = /^right-tab-(.+)$/.exec(id)?.[1];
+  if (tool) return `#${tool}-view`;
   const grid = /^workspace-tab-(.+)$/.exec(id)?.[1];
   return grid && `.tab.grid-tab[data-workspace-id="grid:${grid}"]`;
 }

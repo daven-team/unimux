@@ -1,4 +1,4 @@
-// The Git panel (left rail) and the messages main sends for it. Each row: English, German, Spanish, French, Portuguese. Polish is the key.
+// The Git panel (a tool on the right) and the messages main sends for it. Each row: English, German, Spanish, French, Portuguese. Polish is the key.
 export const gitMessages = {
   'Git': ['Git', 'Git', 'Git', 'Git', 'Git'],
   'Nie znaleziono polecenia git. Zainstaluj Git (git-scm.com) i uruchom aplikację ponownie.': [

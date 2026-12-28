@@ -3,6 +3,7 @@
 import { resolveLocalInput } from '../../../shared/sftpPathInput';
 import { localRelativePath } from '../../../shared/editorSource';
 import { openExternalFile, useFileStore } from '../files';
+import { openForAgent } from '../shell/rightPanelStore';
 import { openBesideGrid } from '../splitView';
 import { getS } from '../store';
 import type { GroupHandlers } from './types';
@@ -21,7 +22,7 @@ export const filesActions: GroupHandlers = {
     const [kind] = await window.mc.pathKinds([path]).catch(() => [null]);
     if (kind === 'dir') throw new Error(`${path} is a folder; files open opens files.`);
     if (kind !== 'file') throw new Error(`File not found: ${path}.`);
-    await openExternalFile(path);
+    await openForAgent(() => openExternalFile(path));
     const beside = args.beside === true;
     if (beside) openBesideGrid();
     const caseInsensitive = win || window.mc.platform === 'darwin';

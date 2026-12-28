@@ -23,7 +23,7 @@ const clipboardWrite = vi.fn();
 beforeAll(async () => {
   // The primitives follow the language of the document.
   document.documentElement.lang = 'en';
-  Object.assign(window, { mc: { platform: 'win32', chat: { diagnostics, visible: vi.fn(), read: vi.fn() }, clipboardWrite, applyStateEdit: () => new Promise(() => undefined) } });
+  Object.assign(window, { mc: { platform: 'win32', on: () => () => undefined, chat: { diagnostics, visible: vi.fn(), read: vi.fn() }, clipboardWrite, applyStateEdit: () => new Promise(() => undefined) } });
   vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} });
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   React = await import('react');

@@ -1,6 +1,5 @@
 import { create } from 'zustand';
 import { changesOnlySettings, defaultState, repeatSettings } from '../../shared/state';
-import type { AppMode } from '../../shared/appMode';
 import type { CellStatus, StatusDetail } from '../../shared/status';
 import type { AppState } from '../../shared/types';
 import type { WaitMark } from '../../shared/waiting';
@@ -101,8 +100,6 @@ export interface Ui {
   sessionTitles: Record<string, string>;
   /** Bumped when every terminal must be (re)started, e.g. after a pty host crash. */
   epoch: number;
-  /** Id of the panel chosen in the left rail (see panelRegistry.tsx); an unknown or unavailable id shows the default panel. */
-  sidebarView: string;
   settingsTabOpen: boolean;
   settingsActive: boolean;
   /** 1.3.0: the rail view in front of the main area (a `kind: 'view'` rail page id, shell/railView.ts), or null. */
@@ -117,8 +114,6 @@ export interface Ui {
   pageRight: string | null;
   /** 1.3.0: what was in front when the first page opened, for the way back (shell/railView.ts `closeRailPage`); null: the grid, the file or the chat. */
   pageFrom: 'settings' | null;
-  /** 1.3.0: the app mode the user was in, when opening a page changed it (shell/railPins.ts), also for the way back; null: it did not. */
-  pageFromMode: AppMode | null;
   /** 1.1.2: open Settings at a section and scroll to a row or a control, or open the page of a `provider` (settings/openSettings.ts; `seq` makes a repeated request count). */
   settingsSection: { section: SettingsSectionId; row?: string; focus?: string; provider?: ProviderId; seq: number } | null;
   mcpInfo: McpInfo;
@@ -189,7 +184,6 @@ export const useStore = create<Store>((set, get) => ({
     missingPaths: {},
     sessionTitles: {},
     epoch: 0,
-    sidebarView: 'projects',
     settingsTabOpen: false,
     settingsSection: null,
     settingsActive: false,
@@ -199,7 +193,6 @@ export const useStore = create<Store>((set, get) => ({
     pagePanelKept: false,
     pageRight: null,
     pageFrom: null,
-    pageFromMode: null,
     mcpInfo: { running: false },
     cliStatus: {},
     install: null,

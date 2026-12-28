@@ -64,7 +64,7 @@ try {
   };
 
   // ── a new file from the empty panel ──
-  await app.click('[data-testid="rail-tile-db"]');
+  await app.click('[data-testid="right-tab-db"]');
   await app.until(`!!document.querySelector('[data-testid="db-empty"]')`, 'the first screen');
   check((await textOf('[data-testid="db-empty"]')).includes('SQLite'), 'the first screen offers SQLite');
   await ui.newConnection('SQLite');

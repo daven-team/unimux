@@ -9,6 +9,7 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { launchApp, scratchRoot, sleep, sshState, writeState } from './ssh-ui-lib.mjs';
+import { openRight } from './demo-workspace.mjs';
 import { tid } from './testids.mjs';
 
 const js = JSON.stringify;
@@ -86,7 +87,7 @@ try {
   ok('"Remove anyway" removed the worktree folder and its unmerged branch');
 
   // ── a clean tab reloads ──
-  await click('#files-view');
+  await openRight(app, 'files');
   await until(`!!document.querySelector(${js(tid('explorer-row-clean.txt'))})`, 'file tree');
   await click(tid('explorer-row-clean.txt'));
   await until(`document.querySelector(${js(EDITOR)})?.textContent.includes('first version')`, 'clean file open');

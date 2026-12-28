@@ -1,4 +1,4 @@
-// The Git panel of the left rail: the state of the active project's repository (branch, changes) and its history, with the
+// The Git panel on the right: the state of the active project's repository (branch, changes) and its history, with the
 // everyday actions: one button that gets and sends (a push always asks), stage, commit, switch branch. Nothing destructive lives here.
 // A repository whose own configuration can start programs stays read-only (history only) until the user trusts it.
 import { useCallback, useEffect, useRef, useState } from 'react';

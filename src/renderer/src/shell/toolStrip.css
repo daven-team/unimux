@@ -4,5 +4,10 @@
   display: flex; flex: none; flex-direction: column; gap: 2px; box-sizing: border-box; min-height: 0; padding: 6px 0; overflow: hidden auto;
   border-left: 1px solid var(--border-subtle); background: var(--surface-sidebar); scrollbar-width: none;
 }
-.tool-strip .rail-tile { flex: none; }
+.tool-strip .rail-tile, .tool-strip .rail-divider { flex: none; }
+/* How many tasks are open: a quiet number, unlike the count of what needs the user. The ring keeps it off the icon. */
+.tool-strip__count.ui-badge {
+  position: absolute; top: var(--space-1); right: 0; height: var(--space-6); padding: 0 var(--space-2); outline: 1px solid var(--surface-sidebar);
+  background: var(--surface-field); color: var(--text-primary); font-variant-numeric: tabular-nums; pointer-events: none;
+}
 .tool-strip .rail-tile.on::before { right: 0; left: auto; border-radius: var(--space-1) 0 0 var(--space-1); }

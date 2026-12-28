@@ -75,7 +75,7 @@ try {
   };
 
   // ── the panel and the connection form ──
-  await app.click('[data-testid="rail-tile-db"]');
+  await app.click('[data-testid="right-tab-db"]');
   await app.until(`!!document.querySelector('[data-testid="db-empty"]')`, 'the first screen');
   await app.screenshot('100-db-empty.png');
   await ui.newConnection('PostgreSQL');

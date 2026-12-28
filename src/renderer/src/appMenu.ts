@@ -1,9 +1,8 @@
 // The menus of the title bar's menu bar (components/MenuBar.tsx): the app itself (the logo), File, Edit and View. Every item runs an action that exists
 // elsewhere (the shortcuts' runShortcut, the actions, the files module); this file only lists them. The Edit items act on what
 // had the keyboard before the menu opened: the code editor (CodeMirror), a text field, or a terminal.
-import { isHomeTool } from '../../shared/rightPanel';
+import { HOME_TOOLS } from '../../shared/rightPanel';
 import { displayCombo, parseDefault } from '../../shared/shortcuts';
-import { panelOpenable, visiblePanels } from '../../shared/sidebarPanels';
 import { tr } from './i18n';
 import { getS, getUi, setUi } from './store';
 import type { MenuItem } from './ui/types';
@@ -15,12 +14,12 @@ import { terminals } from './terminals/TerminalManager';
 import { openTerminalFind } from './terminals/terminalFind';
 import { askNewAgent, askNewChat } from './agent/wantedNewChat';
 import { askUpdateLook } from './components/UpdateBadge';
-import { openSidebarPanel, panelContext } from './panelActions';
-import { SIDEBAR_PANELS } from './panelRegistry';
+import { canOpenTool, openTool } from './panelActions';
 import { getAppMode } from './shell/appModeActions';
 import { hasIsland, islandLabel, toggleIsland } from './shell/islandSwitch';
 import { hasDock, toggleDock } from './shell/dockSwitch';
 import { toggleTeam } from './shell/rightPanelStore';
+import { RIGHT_TABS } from './shell/rightRegistry';
 import { setUiZoom, stepUiZoom, uiZoom } from './uiZoom';
 
 // ── what had the keyboard ───────────────────────────────────────────────────
@@ -215,12 +214,9 @@ function editMenu(): MenuItem[] {
   ];
 }
 
-/** The tools, on the side where this mode has them (shared/rightPanel.ts). */
-function toolItems(): MenuItem[] {
-  const ctx = panelContext();
-  return visiblePanels(SIDEBAR_PANELS, ctx).filter((panel) => isHomeTool(panel.id))
-    .map((panel) => ({ id: `tool-${panel.id}`, label: tr(panel.label), disabled: !panelOpenable(panel, ctx), onSelect: () => { openSidebarPanel(panel.id); } }));
-}
+/** The tools on the right, in the order of their icons. */
+const toolItems = (): MenuItem[] =>
+  HOME_TOOLS.map((id) => ({ id: `tool-${id}`, label: tr(RIGHT_TABS[id].title), disabled: !canOpenTool(id), onSelect: () => { openTool(id); } }));
 
 function viewMenu(): MenuItem[] {
   const zoom = uiZoom();

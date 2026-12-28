@@ -14,6 +14,7 @@ import { activateFile, useFileStore, type FileDocument } from '../files';
 import { tr } from '../i18n';
 import { getS, setUi } from '../store';
 import { leaveMainViews } from '../shell/railView';
+import { revealWork } from '../shell/rightPanelStore';
 import { dropRedisDrafts, exportRedisDrafts, importRedisDrafts } from './redisDrafts';
 import { sshContext } from '../ssh';
 import { detachedId } from '../windowRole';
@@ -116,6 +117,7 @@ export function openRedisTab(connectionId: string, view: RedisTabView, db?: numb
     id, projectId: '', relativePath: tabPath(c, view, index), name: c.name, text: '', savedText: '', diskText: '', status: 'ready', saving: false, error: null, wrap: false, redis: ref,
   };
   useFileStore.setState((s) => ({ documents: [...s.documents, doc], activeFileId: id }));
+  revealWork();
   return id;
 }
 

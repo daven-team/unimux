@@ -25,7 +25,7 @@ const sample = {
 
 const base = '../src/renderer/src/';
 const load = (path: string) => import(/* @vite-ignore */ `${base}${path}`);
-let Panel: any; let store: any; let menu: any; let react: any; let opened: any;
+let Panel: any; let store: any; let menu: any; let react: any; let opened: any; let right: any;
 let answer: unknown = sample;
 const interrupt = vi.fn(async () => undefined);
 const openThread = vi.fn();
@@ -38,6 +38,7 @@ beforeAll(async () => {
   store = await load('store');
   Panel = (await load('components/MonitorPanel')).MonitorPanel;
   menu = await load('ui/ContextMenu');
+  right = await load('shell/rightPanelStore');
   opened = (await load('components/MonitorBlock')).useOpened;
   react = await import('react');
   await (await load('features')).loadFeatures();
@@ -52,7 +53,7 @@ const unfold = async (...ids: string[]) => { for (const id of ids) await act(asy
 
 async function show(appMode = 'cli') {
   await act(async () => {
-    store.setUi({ sidebarView: 'monitor' });
+    right.useRightPanel.setState({ tab: 'monitor', available: 1400 });
     store.update((s: any) => ({
       ...s, settings: { ...s.settings, language: 'pl', appMode }, activeProjectId: 'p',
       projects: [{ id: 'p', name: 'Sklep', path: 'C:\\p', color: '#3b82f6', archive: [], activeTabId: 'g', tabs: [{ id: 'g', name: 'Grid', layout: { cols: 2, rows: 1, areas: [] }, cells: [cell('c1', 'Api'), cell('c2', 'Web')] }] }],

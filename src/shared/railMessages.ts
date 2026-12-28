@@ -1,8 +1,8 @@
-// The tile rail of the left panel and dropping files and folders onto a cell.
+// The rail at the left edge and dropping files and folders onto a cell.
 // Each row: English, German, Spanish, French, Portuguese. Polish is the key.
 export const railMessages = {
   'Panele i strony': ['Panels and pages', 'Bereiche und Seiten', 'Paneles y páginas', 'Panneaux et pages', 'Painéis e páginas'],
-  // The two groups of the rail (the heading of the first, 'Panele', is in shortcutMessages.ts) and their rows in the palette.
+  // The pages of the rail and the kinds of the rows in the palette.
   'Strony': ['Pages', 'Seiten', 'Páginas', 'Pages', 'Páginas'],
   'Panel': ['Panel', 'Bereich', 'Panel', 'Panneau', 'Painel'],
   'Kliknij ponownie, aby zwinąć panel': ['Click again to collapse the panel', 'Erneut klicken, um das Panel einzuklappen', 'Haz clic de nuevo para contraer el panel', 'Cliquez à nouveau pour réduire le panneau', 'Clique novamente para recolher o painel'],

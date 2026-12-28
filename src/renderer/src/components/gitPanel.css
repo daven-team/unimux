@@ -1,4 +1,4 @@
-/* The Git panel (left rail), the lines of a diff (its tab, a save conflict, the chat) and the clone dialog. */
+/* The Git panel, the lines of a diff (its tab, a save conflict, the chat) and the clone dialog. */
 /* On top the branch, the one button that gets and sends, and "..."; under them the changes, then the history. */
 .git-panel { min-height: 0; overflow: hidden; container-type: inline-size; color: var(--text-primary); font-size: var(--text-sm); }
 .git-note { margin: 0; padding: var(--space-4) var(--space-5); color: var(--text-secondary); line-height: 1.5; }

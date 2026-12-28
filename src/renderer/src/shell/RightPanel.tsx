@@ -1,8 +1,8 @@
 // The one panel on the right (shared/rightPanel.ts): the tabs of the work in front, and over them the detail of one thing.
-// In Agent mode the tabs are the strip at the edge of the window (ToolStrip.tsx) and the head has the name of the open one.
+// The tabs are the icons at the edge of the window (ToolStrip.tsx), and the head has the name of the open one.
 // With no room beside the work it lies over it. While a page or the left panel has its place it stays mounted, out of sight.
 import { useEffect, useLayoutEffect, useRef, type KeyboardEvent } from 'react';
-import type { RightTab, RightView } from '../../../shared/rightPanel';
+import type { RightView } from '../../../shared/rightPanel';
 import { ErrorBoundary, PanelFallback } from '../components/ErrorBoundary';
 import { LazyScreen } from '../components/LazyScreen';
 import { PanelResizeHandle, type PanelResizeProps } from '../components/PanelResizeHandle';
@@ -11,9 +11,8 @@ import { useI18n } from '../i18n';
 import { toast } from '../store';
 import { cx } from '../ui/cx';
 import { IconButton } from '../ui/IconButton';
-import { Tabs } from '../ui/Tabs';
 import { DetailContext } from './detailContext';
-import { closeDetail, closeRight, dropDetailsOf, fileKey, HISTORY_SLOT, openRight, setPlaced, useFrame, useRightPanel } from './rightPanelStore';
+import { closeDetail, closeRight, dropDetailsOf, fileKey, HISTORY_SLOT, setPlaced, useFrame, useRightPanel } from './rightPanelStore';
 import { RIGHT_DETAILS, RIGHT_TABS, type RightTabEntry } from './rightRegistry';
 import { RIGHT_PANEL_ID } from './ToolStrip';
 import './rightPanel.css';
@@ -78,9 +77,8 @@ function useGoneWorks(): void {
 export function RightPanel({ resize }: { resize?: PanelResizeProps }) {
   const { tr } = useI18n();
   useGoneWorks();
-  const { view, page, right, strip, over, work } = useFrame((frame) => frame);
+  const { view, page, right, strip, over } = useFrame((frame) => frame);
   const focusSeq = useRightPanel((st) => st.focusSeq);
-  const slots = useRightPanel((st) => st.slots);
   const isGrown = useRightPanel((st) => st.grown !== null && st.grown === view.detail?.owner);
   const panel = useRef<HTMLElement>(null);
   // What it held before a page took its place comes back with the work.
@@ -99,7 +97,7 @@ export function RightPanel({ resize }: { resize?: PanelResizeProps }) {
       // The one that says what the tab is about, else the first.
       if (focusFirst(found('[data-first-focus]')) || focusFirst(found(FIELDS))) return;
       if (left > 0) frame = requestAnimationFrame(() => look(left - 1));
-      else panel.current?.querySelector<HTMLElement>(`[role="tab"][aria-selected="true"], ${WAY_OUT}`)?.focus();
+      else panel.current?.querySelector<HTMLElement>(WAY_OUT)?.focus();
     };
     look(FOCUS_FRAMES);
     return () => cancelAnimationFrame(frame);
@@ -113,9 +111,6 @@ export function RightPanel({ resize }: { resize?: PanelResizeProps }) {
 
   if (!shown) return null;
   const { detail } = shown;
-  // A tab with nothing to show has no place in the row.
-  const hasContent = (tab: RightTab): boolean => RIGHT_TABS[tab].component !== undefined || RIGHT_TABS[tab].load !== undefined || (tab === 'history' && HISTORY_SLOT in slots);
-  const tabs = shown.tabs.filter(hasContent);
   const { tab } = shown;
   const entry = tab && !detail ? RIGHT_TABS[tab] : null;
   const name = detail ? detail.title : tab ? tr(RIGHT_TABS[tab].title) : '';
@@ -129,13 +124,11 @@ export function RightPanel({ resize }: { resize?: PanelResizeProps }) {
   return (
     <div data-testid="right-panel-place" className={cx('right-panel-place', over && 'is-over', !isShown && 'is-aside')} style={isShown ? { width: right, ...(over && { right: strip }) } : undefined} inert={!isShown}>
       {resize && !over && <PanelResizeHandle {...resize} />}
-      <aside ref={panel} className="right-panel" data-testid={work.mode === 'agent' ? 'chat-right-panel' : 'right-panel'} aria-label={name}
+      <aside ref={panel} className="right-panel" data-testid="right-panel" aria-label={name}
         onKeyDown={(e) => { if (e.key === 'Escape') onEscape(e); }}>
         <header className="right-panel__head">
           {isOverTab && <IconButton className="right-panel__back" icon="chevron-left" size="sm" testId="right-panel-back" label={tr('Wróć')} onClick={() => void closeDetail()} />}
-          {strip > 0 || detail || tabs.length < 2
-            ? <h2 className="right-panel__title" data-testid="right-panel-title" title={entry?.head ? undefined : name}>{entry?.head ? <entry.head /> : name}</h2>
-            : <Tabs className="right-panel__tabs" ariaLabel={tr('Panel po prawej')} value={tab ?? ''} isIconOnly tabs={tabs.map((id) => ({ id, label: tr(RIGHT_TABS[id].title), icon: RIGHT_TABS[id].icon, testId: `right-tab-${id}` }))} onChange={(id) => openRight(id as RightTab)} />}
+          <h2 className="right-panel__title" data-testid="right-panel-title" title={entry?.head ? undefined : name}>{entry?.head ? <entry.head /> : name}</h2>
           <span ref={setHead} className="right-panel__extra" />
           {detail && RIGHT_DETAILS[detail.kind].canGrow && (
             <IconButton icon="width" size="sm" testId="right-panel-grow" label={isGrown ? tr('Mniejszy') : tr('Większy')} onClick={() => useRightPanel.setState({ grown: isGrown ? null : detail.owner })} />

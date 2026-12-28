@@ -138,49 +138,65 @@ describe('without a connection', () => {
     expect(connect.mock.calls.map((call) => call[0])).toEqual(['pi']);
   });
 
-  /** How wide the left panel was after every change `work` makes, beside the SSH panel in a window with no room for all three. */
-  const leftDuring = async (work: () => unknown) => {
+  /** Whether the SSH panel was there after every change `work` makes, in a window with no room for it beside both sides. */
+  const panelDuring = async (work: () => unknown) => {
     const frames = await load('shell/rightPanelStore');
-    const seen: number[] = [];
-    const leave = frames.subscribeFrame(() => seen.push(frames.frameNow().left));
+    const seen: boolean[] = [];
+    const leave = frames.subscribeFrame(() => seen.push(frames.frameNow().right > 0));
     await run(work);
     leave();
-    return { seen: [...new Set(seen.map((left) => left > 0))], now: frames.frameNow().left > 0 };
+    return { seen: [...new Set(seen)], now: frames.frameNow().right > 0 };
   };
 
   it('where one side fits, the list stands alone, and the SSH panel with the same hosts is back when it is called', async () => {
     const frames = await load('shell/rightPanelStore');
-    const { toggleSidePanel } = await load('shell/railView');
-    const left = () => frames.frameNow().left > 0;
-    store.setUi({ sidebarView: 'ssh' });
+    const panel = () => frames.frameNow().right > 0;
+    frames.openRight('ssh');
     frames.useRightPanel.setState({ available: 800 });
     await show({}, 500);
     await run(() => sftp.openSftp({ picker: true }));
-    expect(left()).toBe(false);
+    expect(panel()).toBe(false);
     await run(() => frames.useRightPanel.setState({ available: 1400 }));
-    expect(left()).toBe(true);
+    expect(panel()).toBe(true);
     await run(() => frames.useRightPanel.setState({ available: 800 }));
     // It does not come back by itself over the files of the host that was chosen.
-    expect(await leftDuring(() => sftp.connectSftp('w1'))).toEqual({ seen: [false], now: false });
+    expect(await panelDuring(() => sftp.connectSftp('w1'))).toEqual({ seen: [false], now: false });
     await run(() => sftpStore.setState({ session: session() }));
-    expect(left()).toBe(false);
-    await run(toggleSidePanel);
-    expect(left()).toBe(true);
+    expect(panel()).toBe(false);
+    await run(() => frames.toggleRightPanel());
+    expect(panel()).toBe(true);
     await run(() => sftp.openSftp({ picker: true }));
-    expect(left()).toBe(false);
-    await run(() => store.setUi({ sidebarView: 'files' }));
-    expect(left()).toBe(true);
+    expect(panel()).toBe(false);
+    await run(() => frames.openRight('files'));
+    expect(panel()).toBe(true);
+  });
+
+  // 88 px of rail and strip and 228 of the list: both sides need 640 of the rest.
+  it.each([[800, 0, true], [860, 0, true], [955, 0, true], [956, 228, true], [700, 0, false]])('the list of projects does not take the room the SSH panel gave: at %i px it is %i px wide', async (available, left, hasBoth) => {
+    const frames = await load('shell/rightPanelStore');
+    const { toggleSidePanel } = await load('shell/railView');
+    await run(() => store.useStore.setState((st: any) => ({ s: { ...st.s, sidebarCollapsed: false, sidebarWidth: 228 } })));
+    frames.useRightPanel.setState({ available, tab: null, hidden: null });
+    await show({ isOpen: false, isFront: false }, 500);
+    await run(() => frames.openRight('ssh'));
+    expect([frames.frameNow().left, frames.frameNow().right > 0]).toEqual([0, true]);
+    await run(() => sftp.openSftp({ picker: true }));
+    const frame = frames.frameNow();
+    expect([frame.left, frame.right, available - 88 - frame.left >= 640]).toEqual([left, 0, hasBoth]);
+    // The user can still call it, and it is back with the work.
+    if (left === 0) await run(toggleSidePanel);
+    expect(frames.frameNow().left).toBeGreaterThan(0);
   });
 
   it('a host chosen in the SSH panel leaves that panel where it is all the time', async () => {
     const frames = await load('shell/rightPanelStore');
-    store.setUi({ sidebarView: 'ssh' });
+    frames.openRight('ssh');
     frames.useRightPanel.setState({ available: 800 });
     await show({ isOpen: false, isFront: false }, 500);
     let answer: (result: { ok: true; sessionId: string }) => void = () => undefined;
     connect.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
-    expect(await leftDuring(() => sftp.openSftp({ hostId: 'w1' }))).toEqual({ seen: [true], now: true });
-    expect(await leftDuring(() => answer({ ok: true, sessionId: 's1' }))).toEqual({ seen: [true], now: true });
+    expect(await panelDuring(() => sftp.openSftp({ hostId: 'w1' }))).toEqual({ seen: [true], now: true });
+    expect(await panelDuring(() => answer({ ok: true, sessionId: 's1' }))).toEqual({ seen: [true], now: true });
     expect(sftpStore.getState().connectingTo).toBeNull();
   });
 

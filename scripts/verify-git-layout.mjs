@@ -7,6 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { launchApp, scratchRoot, sleep, sshState, writeState } from './ssh-ui-lib.mjs';
+import { openRight } from './demo-workspace.mjs';
 import { tid, tidStart } from './testids.mjs';
 import { removeScratch } from './app-env.mjs';
 
@@ -41,8 +42,7 @@ async function check({ name, height, files, keepsHeight }) {
     await app.cdp('Emulation.setDeviceMetricsOverride', { width: 900, height, deviceScaleFactor: 1, mobile: false });
     await app.evaluate('location.reload(), true');
     await sleep(2000);
-    await app.until(`!!document.querySelector(${js(tid('rail-tile-git'))})`, 'git button');
-    await app.click(tid('rail-tile-git'));
+    await openRight(app, 'git');
     await app.until(`document.querySelectorAll(${js(COMMIT)}).length >= 5 && !!document.querySelector(${js(tid('git-message-box'))})`, 'git panel');
     await sleep(400);
     const r = await app.evaluate(`(() => {

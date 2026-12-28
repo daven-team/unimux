@@ -23,7 +23,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runnerImport } from 'vite';
 import { removeScratch } from './app-env.mjs';
-import { openSftp, openSshList } from './demo-workspace.mjs';
+import { closeRight, openRight, openSftp, openSshList } from './demo-workspace.mjs';
 import { connectPage, freePort, killTree, launchApp, realProfileMarkers, sha256, sleep, waitExit, waitFor } from './tauri-app.mjs';
 import { tid, tidStart } from './testids.mjs';
 
@@ -293,7 +293,7 @@ try {
     await shot(page, 'sftp-drop');
   }
   // Back to the grid.
-  await clickEl(page, tid('rail-tile-ssh'));
+  await closeRight(page);
   await page.evaluate(`document.querySelector(${js(`${tid('workspace-tabs')} ${tidStart('workspace-tab-')}[data-kind="grid"]`)})?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 })), true`);
   await waitFor(page, `getComputedStyle(document.querySelector(${js(tid('terminal-workspace'))})).display !== 'none'`, 10000, 'grid in front').catch(() => undefined);
 
@@ -402,7 +402,7 @@ try {
     window.mc.listProjectDirectoryBatch = async (_p, rels) => Object.fromEntries(rels.map((rel) => [rel, { ok: true, entries: entries[rel] ?? [], truncated: false }]));
     return true;
   })()`);
-  await clickEl(page, tid('rail-tile-files'));
+  await openRight(page, 'files');
   const row = await waitFor(page, `!!document.querySelector('[draggable="true"][data-path="plik ą 1.txt"]')`, 10000, 'tree row').then(() => center('[draggable="true"][data-path="plik ą 1.txt"]'), () => null);
   check('the explorer tree lists the project', !!row);
   if (row && cell2) {

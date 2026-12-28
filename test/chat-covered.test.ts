@@ -83,7 +83,7 @@ beforeEach(async () => {
     },
   }));
   ui.useAgentUi.setState({ visibleThreadId: null, draft: null });
-  right.useRightPanel.setState({ tab: null, agentTab: null, last: 'left', details: {} });
+  right.useRightPanel.setState({ tab: null, lastTab: null, last: 'left', details: {} });
   mounted = await mount(h('div', null, h('div', { inert: undefined, 'data-under-panel': '' }, h(AgentMain)), h(RightPanel)));
   await run(() => ui.openThread('a'));
   await nextFrame();
@@ -98,7 +98,7 @@ describe('a chat that is opened under the panel', () => {
   const isOnScreen = async () => {
     await nextFrame();
     expect(panel()).toBeNull();
-    expect(get('chat-right-panel')).toBeNull();
+    expect(get('right-panel')).toBeNull();
     expect(document.activeElement).toBe(composer());
   };
 
@@ -118,7 +118,7 @@ describe('a chat that is opened under the panel', () => {
   it('closes it after a time with no chat', async () => {
     await openPanel();
     await run(() => ui.closeTab('a'));
-    expect(get('chat-right-panel')).toBeNull();
+    expect(get('right-panel')).toBeNull();
     await run(() => ui.openThread('b'));
     await isOnScreen();
   });

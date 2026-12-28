@@ -13,6 +13,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { launchApp, scratchRoot, sleep, writeState } from './ssh-ui-lib.mjs';
+import { openProjects, openRight } from './demo-workspace.mjs';
 import { removeScratch } from './app-env.mjs';
 import { tid, tidStart } from './testids.mjs';
 
@@ -73,11 +74,9 @@ try {
   /** The strip as the user sees it: workspace ids left to right. */
   const strip = () => app.evaluate(`[...document.querySelectorAll(${js(`${tid('workspace-tabs')} ${TAB}`)})].sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left).map((el) => el.dataset.workspaceId)`);
   const activeKey = () => app.evaluate(`document.querySelector(${js(ACTIVE_TAB)})?.dataset.workspaceId ?? null`);
-  // The rail tile of the open panel collapses it, so a panel is only clicked when it is not the shown one.
-  const showPanel = async (id) => { if (!(await app.evaluate(`document.querySelector('#${id}-view')?.getAttribute('aria-selected') === 'true'`))) await app.click(`#${id}-view`); };
-  const activeProject = async () => { await showPanel('projects'); return app.evaluate(`document.querySelector(${js(ACTIVE_PROJECT_NAME)})?.textContent ?? null`); };
-  const projectIs = async (name, label) => { await showPanel('projects'); await app.until(`document.querySelector(${js(ACTIVE_PROJECT_NAME)})?.textContent === ${JSON.stringify(name)}`, label); };
-  const filesShow = async (path, label) => { await showPanel('files'); await app.until(`!!document.querySelector(${js(tid(`explorer-row-${path}`))})`, label); };
+  const activeProject = async () => { await openProjects(app); return app.evaluate(`document.querySelector(${js(ACTIVE_PROJECT_NAME)})?.textContent ?? null`); };
+  const projectIs = async (name, label) => { await openProjects(app); await app.until(`document.querySelector(${js(ACTIVE_PROJECT_NAME)})?.textContent === ${JSON.stringify(name)}`, label); };
+  const filesShow = async (path, label) => { await openRight(app, 'files'); await app.until(`!!document.querySelector(${js(tid(`explorer-row-${path}`))})`, label); };
   const dialogText = () => app.evaluate(`document.querySelector(${js(tid('dialog-confirm'))})?.textContent ?? ''`);
   const key = async (code, keyName, vk, modifiers) => {
     for (const type of ['rawKeyDown', 'keyUp']) await app.cdp('Input.dispatchKeyEvent', { type, key: keyName, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, modifiers });
@@ -152,7 +151,7 @@ try {
   // Inside a project too, and the project's grid list (the sidebar and its "last 3") follows the strip.
   await dragCard(`grid:${T.alphaNotes}`, `grid:${T.alphaMain}`, false);
   await app.until(`(() => { const ids = [...document.querySelectorAll(${js(`${tid('workspace-tabs')} ${TAB}`)})].sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left).map((el) => el.dataset.workspaceId); return ids.indexOf('grid:${T.alphaNotes}') === ids.indexOf('grid:${T.alphaMain}') - 1; })()`, 'Notes before Main');
-  await showPanel('projects');
+  await openProjects(app);
   await app.until(`(() => { const names = [...document.querySelectorAll(${js(tidStart('project-item-'))})].find((p) => p.querySelector(${js(tid('project-name'))})?.textContent === 'Alpha').parentElement.querySelectorAll(${js(`${tidStart('project-grid-')} ${tid('grid-name')}`)}); return [...names].map((n) => n.textContent).join(',') === 'Notes,Main'; })()`, 'sidebar follows the strip');
   await savedAs((state) => state.projects.find((p) => p.id === P.alpha).tabs.map((t) => t.id), [T.alphaNotes, T.alphaMain], 'Alpha grids');
   await app.screenshot('100-tabs-reordered.png');

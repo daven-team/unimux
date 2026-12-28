@@ -82,7 +82,7 @@ try {
   };
 
   // ── the form, from the first screen ──
-  await app.click('[data-testid="rail-tile-db"]');
+  await app.click('[data-testid="right-tab-db"]');
   await app.until(`!!document.querySelector('[data-testid="db-empty"]')`, 'the first screen');
   check((await textOf('[data-testid="db-empty"]')).includes('MySQL'), 'the first screen offers MySQL');
   await app.screenshot('105-mysql-empty.png');
