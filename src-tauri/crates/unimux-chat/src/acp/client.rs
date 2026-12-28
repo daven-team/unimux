@@ -21,7 +21,7 @@ use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
 use tokio::sync::{oneshot, watch};
 use unimux_exec::{ChildHandle, LineReader, MAX_LINE, PipedOptions, spawn_piped};
 use unimux_providers::flavor::{AgentLaunch, agent_argv};
-use unimux_providers::{AgentSpec, ProviderDescriptor, ProviderId, is_effort};
+use unimux_providers::{AgentSpec, ProviderDescriptor, ProviderId, is_effort, registry};
 
 use super::RpcError;
 use super::bridge::{mcp_servers_for, write_bridge_file};
@@ -203,6 +203,11 @@ fn describe(e: &Error) -> String {
     }
 }
 
+/// The free models of OpenCode are used up for now; its other models may answer (read in 2.6.7, never recorded).
+fn is_free_limit(e: &Error) -> bool {
+    e.data.as_ref().is_some_and(|data| data["errorName"] == "provider.free-limit")
+}
+
 /// The connection ended before the answer came.
 fn is_lost(e: &Error) -> bool {
     agent_client_protocol::is_connection_terminated(e) || agent_client_protocol::is_incoming_transport_closed(e)
@@ -326,6 +331,12 @@ impl Route {
         })
     }
 
+    /// Whether the registry says that `model` costs nothing.
+    fn is_free_model(&self, model: &str) -> bool {
+        let agent = registry().get(self.provider.as_str()).and_then(|d| d.agent.as_ref());
+        agent.is_some_and(|agent| agent.is_free_model(model))
+    }
+
     /// Sends events in order; call it with the state locked.
     fn emit(&self, events: Vec<ThreadEvent>) {
         for event in events {
@@ -446,13 +457,20 @@ impl Route {
             Ok(_) => TurnStatus::Completed,
             Err(e) if is_lost(e) => return,
             Err(e) => {
+                let is_free = self.is_free_model(self.state.lock().mapper.model());
                 let kind = match i32::from(e.code) {
-                    AUTH_REQUIRED => FailKind::Auth,
+                    // No sign-in helps a model that needs none.
+                    AUTH_REQUIRED if !is_free => FailKind::Auth,
                     QUOTA_EXCEEDED => FailKind::Limit,
+                    _ if is_free_limit(e) => FailKind::Limit,
                     _ => FailKind::Provider,
                 };
                 let message = describe(e);
-                let model_refused = kind == FailKind::Provider && refuses_model(&message);
+                let model_refused = match kind {
+                    FailKind::Provider => i32::from(e.code) == AUTH_REQUIRED || refuses_model(&message),
+                    FailKind::Limit => is_free_limit(e),
+                    _ => false,
+                };
                 TurnStatus::Failed { kind, message, model_refused }
             }
         };
@@ -1176,7 +1194,12 @@ impl AcpAdapter {
             session.own_model.clone_from(&model);
         }
         if let (Some(choice), Some(wanted)) = (models, spec.model) {
-            session.pick(choice, &wanted).await?;
+            // Without an account the agent offers its free models only.
+            let has_only_free = !choice.ids.is_empty() && choice.ids.iter().all(|id| session.route.is_free_model(id));
+            session.pick(choice, &wanted).await.map_err(|e| {
+                let needs_account = has_only_free && !session.route.is_free_model(&wanted) && e.code == ChatErrorCode::Failed;
+                if needs_account { ChatError { code: ChatErrorCode::SignedOut, ..e } } else { e }
+            })?;
             model = Some(wanted);
         }
         if spec.effort.is_some() || spec.effort_due {
