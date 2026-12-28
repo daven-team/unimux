@@ -221,17 +221,14 @@ function RepoView({ projectId, projectPath }: { projectId: string; projectPath: 
     );
     if (choice !== 'trust' || isElsewhere()) return;
     try {
-      // The answer is about what the question named. It may be old: the rest of the configuration is asked about anew.
+      // The answer is about what the question named. That may be old: what the repository says now is asked about anew.
+      const result = await window.mc.git.trustGrant(projectId, { requestId: newRequestId(), seen: asked.hash, ...opts });
+      if (result.ok) { showTrust(result.data); setFolded(false); setNonce((n) => n + 1); return; }
+      if (result.code !== 'untrusted') { gitErrorToast(result.error); return; }
       const now = await window.mc.git.trust(projectId, opts);
-      if (now.ok && now.data.keys.join('\n') !== asked.keys.join('\n')) {
-        showTrust(now.data);
-        if (now.data.state === 'untrusted') await grantTrust(now.data);
-        return;
-      }
-      if (isElsewhere()) return;
-      const result = await window.mc.git.trustGrant(projectId, { requestId: newRequestId(), ...opts });
-      if (result.ok) { showTrust(result.data); setFolded(false); setNonce((n) => n + 1); }
-      else gitErrorToast(result.error);
+      if (!now.ok) { gitErrorToast(now.error); return; }
+      showTrust(now.data);
+      if (now.data.state === 'untrusted' && !isElsewhere()) await grantTrust(now.data);
     } catch (e) { gitErrorToast(String(e)); }
   };
 

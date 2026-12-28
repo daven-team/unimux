@@ -476,6 +476,22 @@ async fn worktrees_of_an_untrusted_repository_are_made_and_removed_without_its_p
 }
 
 #[tokio::test]
+async fn a_hook_that_changed_behind_the_question_is_not_what_the_user_trusted() {
+    let lab = Lab::new();
+    let dir = lab.repo("work");
+    lab.write_hook(&dir.join(".git"), "pre-commit");
+    let git = lab.git();
+    let asked = trust(&git, &dir).await;
+    append(&dir.join(".git/hooks/pre-commit"), &format!("{}\n", lab.mark("another")));
+    let now = trust(&git, &dir).await;
+    assert_eq!(now["keys"], asked["keys"], "the question would look the same");
+    let grant = async |seen: &Value| ask(&git, &dir, "trustGrant", json!({ "requestId": id(), "seen": seen })).await;
+    assert_eq!(grant(&asked["hash"]).await, Err(GitErrorCode::Untrusted));
+    assert_eq!(trust(&git, &dir).await["state"], "untrusted");
+    assert_eq!(grant(&now["hash"]).await.unwrap()["state"], "trusted");
+}
+
+#[tokio::test]
 async fn the_users_own_filter_runs_for_a_worktree_unless_the_repository_could_use_it() {
     let lab = Lab::new();
     // The part of git-lfs, which the user's own configuration starts.

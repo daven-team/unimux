@@ -51,7 +51,8 @@ beforeAll(async () => {
     pull: async (...args: unknown[]) => { calls.push(['pull', ...args]); return typeof pullAnswer === 'function' ? pullAnswer() : pullAnswer; },
     push: async (...args: unknown[]) => { calls.push(['push', ...args]); return pushAnswer; },
     fetch: async (...args: unknown[]) => { calls.push(['fetch', ...args]); return fetched?.() ?? ok({ message: 'done' }); },
-    trustGrant: async (...args: unknown[]) => { calls.push(['trustGrant', ...args]); return ok({ ...trust, state: 'trusted' }); },
+    // As the app: only what the question was about is granted.
+    trustGrant: async (project: string, req: { seen?: string }) => { calls.push(['trustGrant', project, req]); return req.seen === trust.hash ? ok({ ...trust, state: 'trusted' }) : { ok: false, code: 'untrusted', error: 'not trusted' }; },
     commit: async (...args: unknown[]) => { calls.push(['commit', ...args]); return commitAnswer ?? ok({ message: 'done' }); },
   };
   const github = { status: async () => ({ signedIn: true, source: 'stored', login: 'ada', deviceFlow: true, storage: 'encrypted' }), publish: async (...args: unknown[]) => { calls.push(['publish', ...args]); return { ok: false, code: 'exists', error: 'Taken' }; } };
@@ -497,19 +498,24 @@ describe('the Git panel', () => {
   });
 
   it('asks again when what the repository can start changed behind the question about trust', async () => {
-    trust = { state: 'untrusted', keys: ['hooks/pre-commit'] };
+    trust = { state: 'untrusted', keys: ['hooks/pre-commit'], hash: 'a' };
     await openPanel();
     const grant = () => document.querySelector<HTMLButtonElement>('.git-callout .ui-button--primary');
     await until(grant);
     await click(grant()!);
     await until(() => store.getUi().dialog);
-    trust = { state: 'untrusted', keys: ['core.sshcommand', 'hooks/pre-commit'] };
+    trust = { state: 'untrusted', keys: ['core.sshcommand', 'hooks/pre-commit'], hash: 'b' };
     await act(async () => { store.getUi().dialog.onChoose('trust'); });
     await until(() => store.getUi().dialog?.body.includes('core.sshcommand'));
-    expect(calls).toEqual([]);
+    // The same names, but another program in the hook.
+    trust = { ...trust, hash: 'c' };
+    const asked = store.getUi().dialog;
+    await act(async () => { asked.onChoose('trust'); });
+    await until(() => store.getUi().dialog && store.getUi().dialog !== asked);
+    expect(!!grant()).toBe(true);
     await act(async () => { store.getUi().dialog.onChoose('trust'); });
-    await until(() => calls.length);
-    expect(calls).toMatchObject([['trustGrant', 'p', {}]]);
+    await until(() => !grant());
+    expect(calls.map(([channel, , req]: any[]) => [channel, req.seen])).toEqual([['trustGrant', 'a'], ['trustGrant', 'b'], ['trustGrant', 'c']]);
   });
 
   it('commits the staged file with the typed message', async () => {

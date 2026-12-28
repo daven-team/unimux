@@ -131,7 +131,10 @@ export interface GitWorktree {
  *   trusted    it can, and the user trusted exactly this configuration
  *   untrusted  it can and the user has not (or the configuration changed since): only read-only operations that start nothing work
  */
-export interface GitTrustInfo { state: 'safe' | 'trusted' | 'untrusted'; keys: string[]; root: string; parent: boolean }
+export interface GitTrustInfo { state: 'safe' | 'trusted' | 'untrusted'; keys: string[]; root: string; parent: boolean;
+  /** The fingerprint of all of it, also of what is in the hooks: a grant names the one the user was asked about. */
+  hash: string;
+}
 
 export type GitDiffSource = 'working' | 'staged' | 'commit' | 'untracked';
 
@@ -175,7 +178,10 @@ export interface GitPullRequest extends GitMutation { merge?: boolean }
 export interface GitPushRequest extends GitMutation { remote: string; branch: string; urlId: string; local?: string }
 /** `cached`: a display-only read (the Files tree marks) may use a scan of the last few seconds; every git run still checks itself. */
 export interface GitTrustRequest extends Base { cached?: boolean }
-export interface GitTrustGrantRequest extends GitMutation {}
+export interface GitTrustGrantRequest extends GitMutation {
+  /** The `hash` of the answer that the user was asked about: when the repository says something else by now, nothing is granted. */
+  seen?: string;
+}
 export interface GitPathsRequest extends GitMutation { paths: string[]; all?: boolean }
 export interface GitCommitRequest extends GitMutation { message: string }
 export interface GitCheckoutRequest extends GitMutation { branch: string; remote?: boolean }
@@ -340,7 +346,9 @@ export function validateGitRequest<C extends GitChannel>(channel: C, input: unkn
     case 'trustRevoke': {
       const id = requestId();
       if (!id || (channel === 'pull' && input.merge !== undefined && typeof input.merge !== 'boolean')) return invalid;
-      return done({ ...base, requestId: id, ...(channel === 'pull' && input.merge ? { merge: true } : {}) });
+      const seen = channel === 'trustGrant' ? input.seen : undefined;
+      if (seen !== undefined && (typeof seen !== 'string' || !/^[0-9a-f]{64}$/.test(seen))) return invalid;
+      return done({ ...base, requestId: id, ...(channel === 'pull' && input.merge ? { merge: true } : {}), ...(seen === undefined ? {} : { seen }) });
     }
     case 'push': {
       const id = requestId();

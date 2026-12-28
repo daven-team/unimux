@@ -845,6 +845,12 @@ fn needs_a_request_id_for_grant_and_revoke_and_ignores_anything_else_the_rendere
     assert_eq!(ok("trustGrant", json!({ "requestId": RID, "trusted": true, "state": "trusted" })), json!({ "requestId": RID }));
     ok("trustRevoke", json!({ "requestId": RID }));
     assert!(refused("trustGrant", json!({})));
+    let seen = "0f".repeat(32);
+    assert_eq!(ok("trustGrant", json!({ "requestId": RID, "seen": seen })), json!({ "requestId": RID, "seen": seen }));
+    for other in [json!("0f"), json!("0F".repeat(32)), json!(1), Value::Null] {
+        assert!(refused("trustGrant", json!({ "requestId": RID, "seen": other })), "never as if nothing was seen: {other}");
+    }
+    assert_eq!(ok("fetch", json!({ "requestId": RID, "seen": 1 })), json!({ "requestId": RID }));
     assert_eq!(ok("trust", json!({ "trusted": true })), json!({}));
     assert_eq!(
         ok("commit", json!({ "requestId": RID, "message": "x", "trusted": true })),

@@ -599,7 +599,7 @@ impl Git {
             Some(scope) if !scope.is_empty() => !Self::within_scope(scope, &root),
             _ => false,
         };
-        Ok(GitTrustInfo { state, keys: scan.keys, root, parent })
+        Ok(GitTrustInfo { state, keys: scan.keys, root, parent, hash: scan.hash })
     }
 
     /// `grantTrust(dir, requestId, scope)`: "Trust this repository": scans again right now and remembers that exact

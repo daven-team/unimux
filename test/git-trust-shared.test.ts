@@ -93,6 +93,9 @@ describe('trust requests', () => {
     expect(validateGitRequest('trustGrant', { requestId: 'req-12345678', trusted: true, state: 'trusted' })).toEqual({ ok: true, value: { requestId: 'req-12345678' } });
     expect(validateGitRequest('trustRevoke', { requestId: 'req-12345678' }).ok).toBe(true);
     expect(validateGitRequest('trustGrant', {}).ok).toBe(false);
+    const seen = '0f'.repeat(32);
+    expect(validateGitRequest('trustGrant', { requestId: 'req-12345678', seen })).toEqual({ ok: true, value: { requestId: 'req-12345678', seen } });
+    for (const other of ['0f', seen.toUpperCase(), 1, null]) expect(validateGitRequest('trustGrant', { requestId: 'req-12345678', seen: other }).ok).toBe(false);
     expect(validateGitRequest('trust', { trusted: true })).toEqual({ ok: true, value: {} });
     // a "trusted" flag on an ordinary call is dropped
     expect(validateGitRequest('commit', { requestId: 'req-12345678', message: 'x', trusted: true })).toEqual({ ok: true, value: { requestId: 'req-12345678', message: 'x' } });
