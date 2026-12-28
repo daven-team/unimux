@@ -188,10 +188,12 @@ impl Inner {
         self.terms.lock().get(id).cloned()
     }
 
-    /// Input for the terminal: its pty, or the source of an external terminal.
-    fn input(&self, id: &str, term: &Term, data: &[u8]) {
+    /// Input for the terminal: its pty, or the source of an external terminal. `is_typed`: by the user, not an answer of the
+    /// terminal itself.
+    fn input(&self, id: &str, term: &Term, data: &[u8], is_typed: bool) {
         match &term.external {
             Some(ext) => ext.write(data),
+            None if is_typed => self.manager.typed(id, data),
             None => self.manager.write(id, data),
         }
     }
@@ -523,7 +525,7 @@ impl PtyEngine {
     pub fn typed(&self, id: &str, data: &[u8]) {
         if let Some(t) = self.inner.term(id) {
             t.out.wrote();
-            self.inner.input(id, &t, data);
+            self.inner.input(id, &t, data, true);
         }
     }
 
@@ -646,10 +648,11 @@ impl PtyEngine {
             "write" => {
                 let Some(data) = m.get("data").and_then(Value::as_str) else { return };
                 if let Some(term) = inner.term(id) {
-                    if typed(m) {
+                    let is_typed = typed(m);
+                    if is_typed {
                         term.out.wrote();
                     }
-                    inner.input(id, &term, data.as_bytes());
+                    inner.input(id, &term, data.as_bytes(), is_typed);
                 }
             }
             "resize" => {

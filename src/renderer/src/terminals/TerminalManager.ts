@@ -134,6 +134,8 @@ interface Entry {
   replayMarks: { last: ShellMarkKind; sawStart: boolean; prompts: number } | null;
   /** A fit asked for during a replay: it runs once the replay is parsed (a fit in between would parse it at the wrong size). */
   refitAfterReplay: boolean;
+  /** The process of the cell is there: the host began its output. A start that is only asked for has none yet. */
+  hasPty?: boolean;
   /** The pty runs already and `lastSize` is its size (a replay told it): a presize must resize it too. */
   ptyLive: boolean;
   lastSize: { cols: number; rows: number };
@@ -398,6 +400,8 @@ class TerminalManager {
     // A restarted cell: what its old process printed before the host killed it is dropped (acked, so the host never pauses).
     const routed = this.restartMute.route(m);
     if (routed === 'drop') { this.ack(m); return; }
+    const started = m.t === 'reset' || m.t === 'replay' ? this.entries.get(m.id) : undefined;
+    if (started) { started.hasPty = true; this.checkKeys(started); }
     if (routed === 'done' || m.t === 'reset') return; // a reset only ends the wait
     if (m.t === 'data' && !this.firstOutput) { this.firstOutput = true; window.mc?.startupMark?.('first-output'); }
     if (m.t === 'exit') { this.ended(m.id, m.code); return; }
@@ -800,6 +804,9 @@ class TerminalManager {
       // count as typing (neither here nor for the pty host's output window), and the redraw they make the agent do must not
       // count as work.
       const typed = isUserInput(d);
+      // The cell is asked to start and its process is not there: nobody gets these keys (or, at a restart, the old process that
+      // is about to go, whose question nobody sees any more), so they count as nothing typed either.
+      if (typed && this.restartMute.muted(cellId)) return;
       if (typed) {
         this.inferInput(entry, d);
         // Its line breaks are no Enter.
@@ -1484,6 +1491,24 @@ class TerminalManager {
     else if (this.stages.has(cellId)) this.focusOnAttach = { cellId, onKeyboard };
   }
 
+  /**
+   * Calls `run` once the program of the cell takes keys and the user sees where they go: its process is there and no start card
+   * covers it. Only the last one who asked waits.
+   */
+  whenTakesKeys(cellId: string, run: () => void): void {
+    this.keysAwaited = { cellId, run };
+    const e = this.entries.get(cellId);
+    if (e) this.checkKeys(e);
+  }
+  private keysAwaited: { cellId: string; run: () => void } | null = null;
+
+  private checkKeys(e: Entry): void {
+    if (this.keysAwaited?.cellId !== e.id || !e.hasPty || e.start.screen) return;
+    const { run } = this.keysAwaited;
+    this.keysAwaited = null;
+    run();
+  }
+
   private giveKeyboard(e: Entry, onKeyboard?: () => void): void {
     e.term.focus();
     if (document.activeElement === e.term.textarea) onKeyboard?.();
@@ -1629,6 +1654,7 @@ class TerminalManager {
     this.exited.add(cellId);
     const e = this.entries.get(cellId);
     if (e) {
+      e.hasPty = false;
       e.unknown = false; // that its process is gone is all there is to know
       e.held = undefined;
       e.infer.exited();
@@ -1676,6 +1702,7 @@ class TerminalManager {
     if (opts.awaitReset) this.restartMute.begin(cellId);
     if (!e) return;
     e.win32 = false;
+    e.hasPty = false;
     e.ptyLive = false;
     e.guard.reset();
     e.scanner.reset();
@@ -1723,6 +1750,7 @@ class TerminalManager {
   /** Publishes a change of the card and arms the timer of its next decision (the settle, the safety timeout). */
   private startStep(e: Entry, changed: boolean): void {
     if (changed) this.startListeners.forEach((l) => l(e.id));
+    this.checkKeys(e);
     if (e.startTimer) { clearTimeout(e.startTimer); e.startTimer = null; }
     const at = e.start.nextAt();
     if (at === undefined || this.entries.get(e.id) !== e) return;
