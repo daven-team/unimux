@@ -862,6 +862,11 @@ fn an_agent_without_a_shell_hands_its_terminal_to_the_shell_when_it_ends() {
     assert!(sink.exit_of("ag").is_none(), "the terminal goes on with the shell");
     let shell_pid = m.pid("ag").unwrap();
     assert_ne!(shell_pid, pid);
+    // Windows can still name a process for a moment after its end.
+    let end = Instant::now() + Duration::from_secs(5);
+    while alive(pid) && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(20));
+    }
     assert!(!alive(pid) && alive(shell_pid));
     // The shell works in the same terminal, and its end is the terminal's.
     m.write("ag", b"echo shell-%OS:~0,0%works\r");

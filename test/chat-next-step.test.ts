@@ -453,16 +453,17 @@ describe('a limit', () => {
     await show('claude', (e) => [e.begin(1), e.end(1, failed('limit'))]);
     expect(row()).toMatch(/^Claude Code limit until .*\d.*\.$/);
     expect(alerts()).toEqual([row()]);
-    expect(q('chat-limit-resume').textContent).toMatch(/^Resume at .*\d/);
+    expect(q('chat-limit-resume').textContent).toMatch(/^Resume (at|on) .*\d/);
     expect([next(), q('chat-limit-switch')]).toEqual([null, null]);
     expect(await axeViolations(mounted!.container)).toEqual([]);
     expect([resumeAtReset, goOn].map((call) => call.mock.calls.length)).toEqual([0, 0]);
     await click(q('chat-limit-resume'));
     expect(resumeAtReset.mock.calls).toEqual([[t]]);
-    const asked = q('chat-limit-resume').textContent!.replace('Resume at ', '');
+    // "at 11:10 PM", or in the last hour of the day "on December 29 at 12:10 AM".
+    const asked = q('chat-limit-resume').textContent!.replace('Resume ', '');
     await thread({ resumeAt: windowsAt * 1000 + 60_000 });
     // The time the user clicked, not the reserve behind it.
-    expect(row()).toBe(`Resumes by itself at ${asked}.`);
+    expect(row()).toBe(`Resumes by itself ${asked}.`);
     expect([...q(`chat-error-${t}:1`).querySelectorAll('button')].map((el) => el.textContent)).toEqual(['Cancel', 'Details']);
     await settle();
     await click(q('chat-limit-cancel'));
@@ -608,7 +609,7 @@ describe('a limit', () => {
     await act(async () => heardUsage(usage));
     await show('codex', (e) => [e.begin(1), e.end(1, failed('limit'))]);
     await vi.waitFor(() => expect(q('chat-limit-switch')).not.toBeNull());
-    expect([...q(`chat-error-${t}:1`).querySelectorAll('button')].map((el) => el.textContent)).toEqual([expect.stringMatching(/^Resume at/), 'Switch account', 'Details']);
+    expect([...q(`chat-error-${t}:1`).querySelectorAll('button')].map((el) => el.textContent)).toEqual([expect.stringMatching(/^Resume (at|on)/), 'Switch account', 'Details']);
     await click(q('chat-limit-switch'));
     // Nothing is switched without an answer.
     await vi.waitFor(() => expect(store.getUi().dialog?.kind).toBe('confirm'));
