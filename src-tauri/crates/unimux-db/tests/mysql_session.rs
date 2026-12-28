@@ -346,9 +346,9 @@ fn texts(rows: &[&[&str]]) -> Vec<Vec<u8>> {
     out
 }
 
-#[tokio::test]
-async fn the_page_after_table_info_does_not_read_the_structure_again() {
-    let answer: Answer = Arc::new(|sql: &str| {
+/// A server with the table `shop`.`t`.
+fn shop() -> Answer {
+    Arc::new(|sql: &str| {
         if sql.contains("information_schema.TABLES") {
             texts(&[&["BASE TABLE", "2", ""]])
         } else if sql.contains("information_schema.COLUMNS") {
@@ -360,9 +360,30 @@ async fn the_page_after_table_info_does_not_read_the_structure_again() {
         } else {
             default_answer(sql)
         }
-    });
-    let mut h = harness(false, answer).await;
-    let reads = |h: &Harness| h.log.lock().iter().filter(|q| q.contains("information_schema.COLUMNS")).count();
+    })
+}
+
+/// How often the structure of a table was read.
+fn reads(h: &Harness) -> usize {
+    h.log.lock().iter().filter(|q| q.contains("information_schema.COLUMNS")).count()
+}
+
+#[tokio::test]
+async fn a_refresh_after_the_tree_read_the_table_reads_the_structure_again() {
+    let mut h = harness(false, shop()).await;
+    // The tree shows the columns; the table may be altered in an SQL tab before the open table tab is refreshed.
+    h.session.handle(&json!({ "op": "tableInfo", "schema": "shop", "name": "t" })).await;
+    assert_eq!(reads(&h), 1);
+    tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
+    let page = json!({ "op": "tablePage", "req": { "queryId": "p", "schema": "shop", "table": "t", "limit": 10 } });
+    h.session.handle(&page).await;
+    assert_eq!(until(&mut h, "queryEnd").await.last().unwrap()["ok"], true);
+    assert_eq!(reads(&h), 2);
+}
+
+#[tokio::test]
+async fn the_page_after_table_info_does_not_read_the_structure_again() {
+    let mut h = harness(false, shop()).await;
     let info = json!({ "op": "tableInfo", "schema": "shop", "name": "t" });
     let r = h.session.handle(&info).await;
     assert_eq!(r["ok"], true, "{r}");
@@ -372,6 +393,11 @@ async fn the_page_after_table_info_does_not_read_the_structure_again() {
     assert_eq!(until(&mut h, "queryEnd").await.last().unwrap()["ok"], true);
     let log = h.log.lock().clone();
     assert!(!log[before..].iter().any(|q| q.contains("information_schema")), "{:?}", &log[before..]);
+    assert_eq!(reads(&h), 1);
+
+    // The next page neither: the first one keeps it for a while.
+    h.session.handle(&page).await;
+    until(&mut h, "queryEnd").await;
     assert_eq!(reads(&h), 1);
 
     // tableInfo itself is always read fresh.

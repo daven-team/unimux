@@ -56,6 +56,9 @@ const FIRST_BATCH: usize = 100;
 const META_PENDING_MAX: usize = 4;
 /// How long a table's edit key is reused for pages and cellValue (pgSession's `keys` cache).
 const EDIT_KEY_TTL_MS: u64 = 30_000;
+/// How long the first page of a table may use the key its tableInfo read. The page is asked for at once; a page that comes
+/// later is a refresh, and the table may have been altered since the structure was read (for the tree, say).
+const JUST_READ_MS: u64 = 1_000;
 
 /// What the session reports (the host forwards it: port messages to the asking window, the rest to main).
 pub trait PgOut: Send + Sync {
@@ -234,8 +237,10 @@ pub(crate) struct Conn {
     pub(crate) client: Option<PgClient>,
     open_reader: Option<Reader>,
     types: HashMap<u32, (String, String)>,
-    /// `schema\0table` -> (when, edit key): pages and cellValue reuse the key for [`EDIT_KEY_TTL_MS`] (tableInfo fills it).
+    /// `schema\0table` -> (when, edit key): pages and cellValue reuse the key for [`EDIT_KEY_TTL_MS`].
     keys: HashMap<String, (u64, Option<Vec<String>>)>,
+    /// What the last tableInfo read, as in `keys`: moved there by a page within [`JUST_READ_MS`].
+    just_read: Option<(String, u64, Option<Vec<String>>)>,
 }
 
 struct Run {
@@ -419,7 +424,13 @@ impl PgSession {
         };
         let key = client.key().cloned();
         let tx = client.tx();
-        let conn = Arc::new(AsyncMutex::new(Conn { client: Some(client), open_reader: None, types, keys: HashMap::new() }));
+        let conn = Arc::new(AsyncMutex::new(Conn {
+            client: Some(client),
+            open_reader: None,
+            types,
+            keys: HashMap::new(),
+            just_read: None,
+        }));
         let (queue, jobs) = mpsc::unbounded_channel::<Job>();
         let rt = tokio::runtime::Handle::current();
         let inner = Arc::new(Inner {
@@ -1033,7 +1044,7 @@ impl Inner {
                 if let Ok(Some(i)) = &info
                     && self.tx() == TxStatus::Idle
                 {
-                    conn.keys.insert(table_id(schema, table), (self.now(), i.edit_key.clone()));
+                    conn.just_read = Some((table_id(schema, table), self.now(), i.edit_key.clone()));
                 }
                 meta_answer(info.map(|i| i.map(|i| i.to_json())))
             }
@@ -1078,9 +1089,15 @@ impl Inner {
         }
     }
 
-    /// `editKey`: the table's edit key, reused for 30 s.
+    /// `editKey`: the table's edit key, reused for 30 s after a page or a cell read it.
     async fn edit_key(&self, conn: &mut Conn, schema: &str, table: &str) -> Result<Option<Vec<String>>, Fail> {
         let id = table_id(schema, table);
+        if let Some((_, at, key)) = conn.just_read.take_if(|(read, ..)| *read == id)
+            && self.now().saturating_sub(at) < JUST_READ_MS
+        {
+            conn.keys.insert(id, (at, key.clone()));
+            return Ok(key);
+        }
         if let Some((at, key)) = conn.keys.get(&id)
             && self.now().saturating_sub(*at) < EDIT_KEY_TTL_MS
         {
@@ -1277,6 +1294,7 @@ impl Inner {
             return Ok(fail("dbFailed", None));
         }
         conn.keys.clear();
+        conn.just_read = None;
         Ok(ok(json!({ "affected": affected })))
     }
 

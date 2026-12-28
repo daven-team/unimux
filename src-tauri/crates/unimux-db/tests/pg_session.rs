@@ -933,10 +933,26 @@ async fn the_page_after_table_info_does_not_read_the_structure_again() {
     assert_eq!(log[before], "BEGIN READ ONLY", "the page starts at once: {:?}", &log[before..]);
     // It still pages by the key that tableInfo read.
     assert!(log[before + 1].contains("ORDER BY \"id\" ASC"), "{log:?}");
+    // Nor does the next page: the first one keeps the key for a while.
+    s.session.handle(&page("p2")).await;
+    assert_eq!(s.wait("p2", "queryEnd", 1).await[0]["ok"], true);
     assert_eq!(structure_reads(&s), 1);
 
     // tableInfo itself is always read fresh.
     s.session.handle(&info).await;
+    assert_eq!(structure_reads(&s), 2);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refresh_after_the_tree_read_the_table_reads_the_structure_again() {
+    let s = setup(false, 0.0, None).await;
+    // The tree shows the columns; the table may be altered in an SQL tab before the open table tab is refreshed.
+    s.session.handle(&json!({ "op": "tableInfo", "schema": "public", "name": "t" })).await;
+    assert_eq!(structure_reads(&s), 1);
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    let page = json!({ "op": "tablePage", "req": { "queryId": "p1", "schema": "public", "table": "t", "limit": 3 } });
+    s.session.handle(&page).await;
+    assert_eq!(s.wait("p1", "queryEnd", 1).await[0]["ok"], true);
     assert_eq!(structure_reads(&s), 2);
 }
 
