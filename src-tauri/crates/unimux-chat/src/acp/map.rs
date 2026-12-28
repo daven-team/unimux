@@ -4,7 +4,6 @@ use std::collections::BTreeMap;
 
 use serde_json::{Map, Value, json};
 use unimux_core::usage::TokenCounts;
-use unimux_mcp::apptools::more::MORE_TOOL;
 
 use crate::content::{self, Content, DroppedLines, Finds, Found, Note, stem_of};
 use crate::diff::unified_diff;
@@ -729,8 +728,9 @@ pub fn permission_request(params: &Value) -> ApprovalRequest {
         details.as_object_mut().map(|fields| fields.remove("input"));
     }
     let mut offered: Vec<&Value> = params["options"].as_array().into_iter().flatten().collect();
-    // It runs every other tool of unimux: allowed for good, it would allow them all.
-    if call["title"].as_str().is_some_and(|title| title.contains(MORE_TOOL)) {
+    // What the agent would keep for good stands in no list of the user, so only `consents` offers that. An agent that has no
+    // other yes keeps it, or the user could only say no.
+    if offered.iter().any(|o| o["kind"] == "allow_once") {
         offered.retain(|o| o["kind"] != "allow_always");
     }
     // An unanswered card is denied with its first deny option: never the permanent one while there is another.
@@ -779,10 +779,8 @@ mod tests {
             ],
         }));
         let got: Vec<_> = req.options.iter().map(|o| (o.id.as_str(), o.label.as_str(), o.kind)).collect();
-        assert_eq!(
-            got,
-            [("o1", "Allow", OptionKind::AllowOnce), ("o2", "Always", OptionKind::AllowAlways), ("o3", "No", OptionKind::Deny)]
-        );
+        // Its "always" would be kept where the user never sees it.
+        assert_eq!(got, [("o1", "Allow", OptionKind::AllowOnce), ("o3", "No", OptionKind::Deny)]);
     }
 
     fn image() -> Value {
@@ -925,13 +923,21 @@ mod tests {
     }
 
     #[test]
-    fn the_tool_that_runs_any_tool_is_never_allowed_for_good() {
+    fn what_the_agent_would_keep_for_good_is_offered_only_where_it_has_no_other_yes() {
         let options = json!([{ "optionId": "a", "name": "Always", "kind": "allow_always" }, { "optionId": "o", "name": "Once", "kind": "allow_once" }]);
-        let ids = |title: &str| {
-            let req = permission_request(&json!({ "toolCall": { "title": title, "kind": "other" }, "options": options }));
+        let ids = |call: Value, options: &Value| {
+            let req = permission_request(&json!({ "toolCall": call, "options": options }));
             req.options.into_iter().map(|o| o.id).collect::<Vec<_>>()
         };
-        assert_eq!((ids("unimux_more (unimux)"), ids("grids (unimux)")), (vec!["o".to_string()], vec!["a".into(), "o".into()]));
+        for call in [
+            json!({ "title": "unimux_more (unimux)", "kind": "other" }),
+            json!({ "title": "Run it", "kind": "execute" }),
+            json!({ "title": "Fetch", "kind": "fetch", "rawInput": { "url": "https://a.test" } }),
+            json!({ "title": "x", "kind": "edit", "locations": [{ "path": "/etc/x" }] }),
+        ] {
+            assert_eq!(ids(call, &options), ["o"]);
+        }
+        assert_eq!(ids(json!({ "title": "x" }), &json!([options[0]])), ["a"]);
     }
 
     #[test]
