@@ -93,7 +93,7 @@ try {
     for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x: box.x, y: box.y, button: 'left', clickCount: 1 });
   };
   await send('Emulation.setDeviceMetricsOverride', { width: 1400, height: 900, deviceScaleFactor: 1, mobile: false });
-  await until(`typeof window.__TAURI_INTERNALS__?.invoke === 'function' && !!document.querySelector('#monitor-view')`, 'app UI with the Monitor tab', 60000);
+  await until(`typeof window.__TAURI_INTERNALS__?.invoke === 'function' && !!document.querySelector('${tid('rail-more')}')`, 'the rail', 60000);
 
   // Both cells run their shell (the app's own ptys); a long PING is typed into each terminal (xterm's input = keystrokes).
   await until(`(async () => { const alive = await window.mc.aliveCells(); return [${JSON.stringify(cellA.id)}, ${JSON.stringify(cellB.id)}].every((id) => alive.includes(id) && window.__mc?.terminals?.entries.get(id)?.term); })()`, 'both shell cells running', 30000);
@@ -111,7 +111,9 @@ try {
     return pingOf.size === 2;
   } }, '', 15000, 'PING.EXE under each cmd.exe');
 
-  await click('#monitor-view');
+  // Without a pin the Monitor is behind the dots of the rail.
+  await click(tid('rail-more'));
+  await click(tid('rail-more-monitor'));
   await until(`document.querySelectorAll(${js(MONITOR_CELL)}).length === 2`, 'both cells', 20000);
   // The processes are folded until a click on the row over them.
   await evaluate(`([...document.querySelectorAll(${js(tidStart('monitor-head-'))})].filter((el) => el.getAttribute('aria-expanded') === 'false').forEach((el) => el.click()), true)`);
