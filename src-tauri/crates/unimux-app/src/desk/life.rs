@@ -1,8 +1,8 @@
 //! When a window on the desktop is built, shown, hidden and destroyed, without any call of the system: [`Life::round`] gets
 //! what is true now and answers with orders and the time it wants to be asked again.
 //!
-//! The rules (plan, section 4): no window before the main one has been shown for 3 s and nobody typed or clicked for 3 s; one
-//! build at a time; nothing over a full screen or a locked computer; 60 s out of sight and the window is gone; a page that
+//! The rules (plan, section 4): no window before the main one has been shown with the app in it for 3 s and nobody typed or
+//! clicked for 3 s; one build at a time; nothing over a full screen or a locked computer; 60 s out of sight and the window is gone; a page that
 //! dies is built again at most 3 times a minute.
 //!
 //! The pill of the control ([`IslandKind::Control`]) is stricter with itself: nobody uses the computer without it, so it waits
@@ -22,9 +22,9 @@ use crate::lifecycle::renderer::ReloadLimiter;
 
 /// Out of sight this long, a window goes.
 pub const KEPT_MS: i64 = 60_000;
-/// After the main window showed up, and after the last key or click.
+/// After the main window showed up and its page has booted, and after the last key or click.
 const QUIET_MS: i64 = 3_000;
-/// Somebody who never stops typing gets the first window after this time all the same.
+/// Somebody who never stops typing gets the first window after this time all the same, and so does one whose page does not boot.
 const LATEST_MS: i64 = 30_000;
 /// A page that says nothing for so long after the build is a dead one.
 const BUILD_MS: i64 = 10_000;
@@ -522,7 +522,12 @@ impl Life {
             // The others still wait for a quiet moment.
             Gate::Start { shown, booted } if is_control && shown.or(booted).is_some() => return Ok(()),
             Gate::Browser => return Err(None),
-            Gate::Start { shown: Some(shown), .. } => (shown + QUIET_MS).max(last_input + QUIET_MS).min(shown + LATEST_MS),
+            Gate::Start { shown: Some(shown), booted: Some(booted) } => {
+                let since = shown.max(booted);
+                (since + QUIET_MS).max(last_input + QUIET_MS).min(since + LATEST_MS)
+            }
+            // The logo of the start screen is up, and the app still loads.
+            Gate::Start { shown: Some(shown), booted: None } => shown + LATEST_MS,
             // A start without a window: a page that runs and still no window.
             Gate::Start { booted: Some(booted), .. } => booted + QUIET_MS,
             Gate::Start { .. } => return Err(None),

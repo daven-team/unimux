@@ -780,6 +780,7 @@ mod tests {
             let views = Views { dock: serde_json::from_value(view).unwrap(), ..Views::default() };
             let mut life = Life::default();
             life.main_shown(0);
+            life.main_booted(0);
             life.round(10_000, 0, &Behaviour::default(), &sky, |_, _| views.clone());
             life.ready(Kind::Dock, 10_000);
             let (orders, _) = life.round(10_000, 0, &Behaviour::default(), &sky, |_, _| views);
