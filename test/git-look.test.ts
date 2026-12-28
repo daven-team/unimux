@@ -520,6 +520,30 @@ describe('the diff of a file', () => {
     expect(at()).toBe('1/2');
   });
 
+  it('has the lines of a long diff in blocks, in their order, and still goes from change to change', async () => {
+    const open = async (lines: number) => {
+      await mounted?.unmount();
+      // A change on every hundredth line.
+      const text = Array.from({ length: lines }, (_, i) => (i % 100 === 50 ? `+new ${i}` : ` line ${i}`)).join('\n');
+      diff = { text: `--- a/a.ts\n+++ b/a.ts\n@@ -1,${lines} +1,${lines} @@\n${text}\n`, truncated: false, binary: false };
+      mounted = await mount(h(GitDiffView, { projectId: 'p', source: 'working', path: `${lines}.ts` }));
+      await until(() => tid('git-diff-line'));
+    };
+    const blocks = () => [...tid('git-diff')!.querySelectorAll('.git-diff-block')].map((el) => [el.children.length, (el as HTMLElement).style.getPropertyValue('--lines')]);
+    await open(99);
+    expect(blocks()).toEqual([]);
+    await open(250);
+    expect(blocks()).toEqual([[100, '100'], [100, '100'], [51, '51']]);
+    const lines = [...document.querySelectorAll<HTMLElement>('[data-testid="git-diff-line"]')];
+    expect(lines.map((line) => Number(line.dataset.line))).toEqual(Array.from({ length: 251 }, (_, i) => i));
+    expect(lines.at(-1)!.textContent).toBe('248250line 249');
+    const shown: string[] = [];
+    const scroll = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element) { shown.push(this.querySelector('.code')!.textContent!); });
+    for (const way of ['next', 'next', 'previous']) await click(tid(`git-diff-${way}`)!);
+    scroll.mockRestore();
+    expect(shown).toEqual(['new 50', 'new 150', 'new 50']);
+  });
+
   it('names a moved file once and says where it was in words', async () => {
     const head = async (oldPath: string, path: string) => {
       await mounted?.unmount();

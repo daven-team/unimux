@@ -22,6 +22,9 @@ export function useUnifiedDiff(text: string, first: number, whole = false) {
   return { shown, width, total: lines.length, more: shown.length < lines.length, cut, showMore: () => setLimit(limit + GIT_DIFF_LINES) };
 }
 
+/** The lines of a block, which a file tab lays out only near the view (gitPanel.css). A diff no longer than one has none. */
+const BLOCK = 100;
+
 /** Goes to the next (1) or the previous (-1) change and says which one it is, counted from 1. */
 export type ChangeStepper = RefObject<((way: 1 | -1) => number) | null>;
 
@@ -68,17 +71,22 @@ export function DiffLines({ lines, width, label, finder, stepper, children }: { 
     };
     return () => { stepper.current = null; };
   }, [lines, stepper]);
+  const row = (line: DiffLine, i: number): ReactNode => (
+    <div key={i} data-testid="git-diff-line" data-kind={line.kind} className={`git-diff-line ${line.kind}`} role="row" data-line={i}>
+      <span className="ln" aria-hidden>{line.oldNo ?? ''}</span>
+      <span className="ln" aria-hidden>{line.newNo ?? ''}</span>
+      <span data-testid="git-diff-sign" className="sign" aria-hidden>{line.kind === 'add' ? '+' : line.kind === 'del' ? '-' : ''}</span>
+      <span className="code">{texts[i] ? <ItemText text={texts[i]} item={i} find={find} /> : ' '}</span>
+    </div>
+  );
+  const block = (_: unknown, n: number): ReactNode => {
+    const own = lines.slice(n * BLOCK, (n + 1) * BLOCK);
+    return <div key={n} className="git-diff-block" role="rowgroup" style={{ ['--lines' as string]: own.length }}>{own.map((line, i) => row(line, n * BLOCK + i))}</div>;
+  };
   return (
     <div className="find-host" onKeyDown={find.onKeyDown}>
       <div ref={scroller} data-testid="git-diff" className="git-diff" role="table" tabIndex={0} aria-label={label} style={{ ['--ln' as string]: `${width}ch` }}>
-        {lines.map((line, i) => (
-          <div key={i} data-testid="git-diff-line" data-kind={line.kind} className={`git-diff-line ${line.kind}`} role="row" data-line={i}>
-            <span className="ln" aria-hidden>{line.oldNo ?? ''}</span>
-            <span className="ln" aria-hidden>{line.newNo ?? ''}</span>
-            <span data-testid="git-diff-sign" className="sign" aria-hidden>{line.kind === 'add' ? '+' : line.kind === 'del' ? '-' : ''}</span>
-            <span className="code">{texts[i] ? <ItemText text={texts[i]} item={i} find={find} /> : ' '}</span>
-          </div>
-        ))}
+        {lines.length > BLOCK ? Array.from({ length: Math.ceil(lines.length / BLOCK) }, block) : lines.map(row)}
         {children}
       </div>
       {find.widget}
