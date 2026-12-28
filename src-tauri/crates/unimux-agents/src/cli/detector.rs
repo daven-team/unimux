@@ -450,14 +450,16 @@ impl CliDetector {
     /// Startup scan: Claude and Codex first (like 1.2.8), then the enabled providers (after the first paint, three at a
     /// time). Never fails.
     pub async fn refresh_all(self: &Arc<Self>) -> CliStatusMap {
-        let map = self.recheck(None).await;
-        let providers = self.enabled_providers();
-        if providers.is_empty() {
-            return map;
-        }
-        // `force` without a `forget`: the shell probe and registry PATH the scan above just read are reused.
-        futures::future::join_all(providers.iter().map(|id| self.get_provider(id, GetOptions { wait_ms: 0, force: true }))).await;
+        self.recheck(None).await;
+        self.refresh_enabled().await;
         self.snapshot()
+    }
+
+    /// The second half of [`Self::refresh_all`]: the enabled providers other than Claude and Codex.
+    pub async fn refresh_enabled(self: &Arc<Self>) {
+        let providers = self.enabled_providers();
+        // `force` without a `forget`: the shell probe and registry PATH the scan of Claude and Codex just read are reused.
+        futures::future::join_all(providers.iter().map(|id| self.get_provider(id, GetOptions { wait_ms: 0, force: true }))).await;
     }
 
     /// The next spawn reads the registry PATH again (window focus: the user may come back from an installer).

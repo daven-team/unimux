@@ -458,6 +458,8 @@ fn start_main_app(app: &tauri::AppHandle, ctx: &Arc<AppContext>) -> tauri::Resul
     cells::startup::start(ctx, hooks::start(ctx), commands::mcp::start(ctx));
     // 1.1.4 scheduleUpdateCleanup: `update/` of a finished update 30 s after the start, plus the 1.1.x updater's cache (U3).
     update::schedule_update_cleanup(ctx);
+    // H3: the providers beyond Claude and Codex, which were looked for before the update check.
+    commands::agents::look_for_providers(ctx);
     // S1: the SSH vault and known hosts open off the main thread; the command history is written at quit.
     commands::ssh::app_started(ctx);
     // P3: the Monitor's running cells and the terminals' wind-down step.
