@@ -493,6 +493,9 @@ pub struct AgentLaunchSpec {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effort: Option<String>,
     pub permission: PermissionLevel,
+    /// The agent names no level, so [`Self::permission`] is the user's default. Whoever starts it gives it no more than it has.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_default_permission: bool,
     pub instructions: String,
     pub skills: Vec<String>,
     /// What the agent is told about its skills. Not in `instructions`: a branch hands those over, and its session is told

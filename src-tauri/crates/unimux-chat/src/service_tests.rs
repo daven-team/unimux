@@ -1547,6 +1547,7 @@ async fn a_catalog_agent_starts_with_what_its_file_says() {
         model: Some("sonnet".into()),
         effort: Some("low".into()),
         permission: PermissionLevel::Auto,
+        is_default_permission: false,
         instructions: "You review.\n".into(),
         skills: Vec::new(),
         skills_block: None,
