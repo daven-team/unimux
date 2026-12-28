@@ -142,12 +142,15 @@ function RepoView({ projectId, projectPath }: { projectId: string; projectPath: 
   const isOld = !isPlaceFresh || !freshTrust || !repo.isFresh;
   const isOldNow = useRef(isOld);
   isOldNow.current = isOld;
+  /** What is on screen: the project, and the folder of it that the panel shows. */
+  const placeNow = useCallback((): string => `${activeProject(useStore.getState().s)?.id}\n${folderNow.current}`, []);
+  const ownPlace = `${projectId}\n${folder}`;
   /** A menu or a question can stay open while the panel goes on to another folder: its answer was about this one, and does nothing then. */
-  const isElsewhere = useCallback((): boolean => {
-    if (folderNow.current === folder && activeProject(useStore.getState().s)?.id === projectId) return false;
+  const isElsewhere = useCallback((asked: string = ownPlace): boolean => {
+    if (placeNow() === asked) return false;
     toast(tr('Panel Git pokazuje już inny folder, więc nic więcej nie zrobiono.'), 'error');
     return true;
-  }, [folder, projectId, tr]);
+  }, [placeNow, ownPlace, tr]);
   // The configuration changed under an open panel (the status was refused): look at the trust again.
   useEffect(() => { if (repo.error?.code === 'untrusted') void loadTrust(); }, [repo.error, loadTrust]);
 
@@ -182,8 +185,8 @@ function RepoView({ projectId, projectPath }: { projectId: string; projectPath: 
   const canWrite = !!status && !status.parent && !untrusted;
 
   /** Runs one user-initiated operation: one at a time, with what it did (or git's own error) as a toast, then a refresh. Null when it failed. */
-  const perform = useCallback(async (action: string, call: () => Promise<GitResult<GitOpResult>>, { isQuiet = false, isIndexOnly = false }: OperationOptions = {}): Promise<GitOpResult | null> => {
-    if (busy || isElsewhere() || isOldNow.current) return null;
+  const perform = useCallback(async (action: string, call: () => Promise<GitResult<GitOpResult>>, { isQuiet = false, isIndexOnly = false, isNextStep = false }: OperationOptions = {}): Promise<GitOpResult | null> => {
+    if (busy || (!isNextStep && (isElsewhere() || isOldNow.current))) return null;
     setBusy(action);
     let done: GitOpResult | null = null;
     try {
@@ -261,20 +264,24 @@ function RepoView({ projectId, projectPath }: { projectId: string; projectPath: 
   const labels = { fetch: tr('Sprawdź nowości (fetch)'), pull: tr('Pobierz (pull)'), push: tr('Wyślij (push)') };
   const fetchNow = (quiet = false) => perform(labels.fetch, () => window.mc.git.fetch(projectId, { requestId: newRequestId(), ...opts }), { isQuiet: quiet });
   /** `merge`: both sides have something new, so they are joined; without it git only moves the branch forward. */
-  const pullNow = (merge = false) => perform(labels.pull, () => window.mc.git.pull(projectId, { requestId: newRequestId(), ...(merge ? { merge } : {}), ...opts }));
+  const pullNow = (merge = false, isNextStep = false) => perform(labels.pull, () => window.mc.git.pull(projectId, { requestId: newRequestId(), ...(merge ? { merge } : {}), ...opts }), { isNextStep });
   /** Push with a confirmation naming the target; `current` is the status it describes (the one on screen unless given), `merged`: a pull has just joined both sides. */
-  const pushNow = async (current: GitStatus | null = status, merged = false) => {
+  const pushNow = async (current: GitStatus | null = status, merged = false, isNextStep = false) => {
     const push = current?.push;
     if (!current || !push) { toast(tr('Brak zdalnego repozytorium, do którego można wypchnąć tę gałąź.'), 'error'); return; }
     const { title, body } = pushQuestion(tr, current, push, merged);
-    const choice = await askChoice(title, programsNote ? `${body}\n${programsNote}` : body, [{ label: tr('Wyślij'), value: 'push', primary: true }]);
-    if (choice !== 'push') return;
-    void run(labels.push, () => window.mc.git.push(projectId, { requestId: newRequestId(), remote: push.remote, branch: push.branch, urlId: push.urlId, ...opts }));
+    // The last step of what was started here, asked while the panel shows another folder: it names its own, and the answer is good
+    // as long as that is what is on screen.
+    const asked = placeNow();
+    const lines = [body, programsNote, asked === ownPlace ? null : worktree ?? projectPath].filter(Boolean);
+    const choice = await askChoice(title, lines.join('\n'), [{ label: tr('Wyślij'), value: 'push', primary: true }]);
+    if (choice !== 'push' || isElsewhere(asked)) return;
+    void run(labels.push, () => window.mc.git.push(projectId, { requestId: newRequestId(), remote: push.remote, branch: push.branch, urlId: push.urlId, ...opts }), { isNextStep });
   };
   /** After a commit or a pull: the question counts the commits of a fresh status (the one on screen is from before it). */
   const pushFresh = async (merged = false) => {
     const fresh = await window.mc.git.status(projectId, opts).catch(() => null);
-    await pushNow(fresh?.ok ? fresh.data : status, merged);
+    await pushNow(fresh?.ok ? fresh.data : status, merged, true);
   };
   /**
    * The one button. It asks the server first: what is on screen may be old, and a push without the commits of somebody else is
@@ -291,8 +298,8 @@ function RepoView({ projectId, projectPath }: { projectId: string; projectPath: 
       const steps = syncPlan(now);
       if (steps.includes('look')) { toast(gitDoneText(tr, labels.fetch, news)); return; }
       const isPush = steps.includes('push');
-      if (!steps.includes('pull')) { await pushNow(now); return; }
-      const pulled = await pullNow(isPush && now.ahead > 0);
+      if (!steps.includes('pull')) { await pushNow(now, false, true); return; }
+      const pulled = await pullNow(isPush && now.ahead > 0, true);
       if (pulled && isPush) await pushFresh(pulled.summary?.kind === 'pulled' && pulled.summary.merged === true);
     } catch (e) {
       gitErrorToast(String(e));

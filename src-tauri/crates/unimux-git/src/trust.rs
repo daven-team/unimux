@@ -36,6 +36,80 @@ pub fn parse_config_list(stdout: &str) -> Vec<ConfigEntry> {
         .collect()
 }
 
+/// One entry of `git config --list --show-scope --show-origin -z`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScopedEntry {
+    pub scope: String,
+    /// The file that says it.
+    pub origin: String,
+    pub entry: ConfigEntry,
+}
+
+impl ScopedEntry {
+    /// Whether the repository itself says it, not the user or the command line.
+    pub fn is_own(&self) -> bool {
+        !matches!(self.scope.as_str(), "system" | "global" | "command")
+    }
+}
+
+pub fn parse_scoped_list(stdout: &str) -> Vec<ScopedEntry> {
+    let fields: Vec<&str> = stdout.split('\0').collect();
+    let entry = |[scope, origin, text]: &[&str; 3]| {
+        let (key, value) = text.split_once('\n').unwrap_or((text, ""));
+        let entry = ConfigEntry { key: key.into(), value: value.into() };
+        ScopedEntry { scope: scope.to_string(), origin: origin.to_string(), entry }
+    };
+    fields.as_chunks().0.iter().map(entry).collect()
+}
+
+/// What the repository itself says: its own files, then what is only in the files those take in.
+pub fn own_entries(all: &[ScopedEntry]) -> Vec<ConfigEntry> {
+    let own = || all.iter().filter(|of| of.is_own());
+    // The first entry of a file comes before what it takes in.
+    let is_direct =
+        |of: &&ScopedEntry| own().find(|first| first.scope == of.scope).is_some_and(|first| first.origin == of.origin);
+    let mut found: Vec<ConfigEntry> = own().filter(is_direct).map(|of| of.entry.clone()).collect();
+    let more = own().filter(|of| !is_direct(of) && !found.contains(&of.entry)).map(|of| of.entry.clone());
+    found.extend(more.collect::<Vec<_>>());
+    found
+}
+
+/// The fingerprint of what the user's own files say, when each repository gets the same of them. None: some of it is for certain
+/// repositories only.
+pub fn outside_print(all: &[ScopedEntry]) -> Option<String> {
+    let mut text = Vec::new();
+    for of in all.iter().filter(|of| !of.is_own()) {
+        if of.entry.key.to_lowercase().starts_with("includeif.") {
+            return None;
+        }
+        text.push(format!("{}\0{}\0{}", of.scope, of.entry.key, of.entry.value));
+    }
+    Some(sha256_hex(text.join("\0\0").as_bytes()))
+}
+
+/// The remotes in the configuration that are folders on this computer, by each address they have.
+pub fn local_remotes(root: &str, own: &[ConfigEntry]) -> Vec<LocalRemote> {
+    let remote = |entry: &ConfigEntry| {
+        let (rest, variable) = entry.key.rsplit_once('.')?;
+        let name = rest.get(..7).filter(|start| start.eq_ignore_ascii_case("remote.")).map(|_| rest[7..].to_string())?;
+        if !["url", "pushurl"].iter().any(|address| variable.eq_ignore_ascii_case(address)) {
+            return None;
+        }
+        let folder = local_remote(root, &entry.value)?;
+        Some(LocalRemote { key: redact_secrets(&entry.key), name: Some(name), folder })
+    };
+    own.iter().filter_map(remote).collect()
+}
+
+/// Whether the repository is a partial clone: one that asks its server for the files it left out.
+pub fn is_partial_clone(own: &[ConfigEntry]) -> bool {
+    own.iter().any(|entry| {
+        let key = entry.key.to_lowercase();
+        key == "extensions.partialclone"
+            || (key.starts_with("remote.") && (key.ends_with(".promisor") || key.ends_with(".partialclonefilter")))
+    })
+}
+
 const EXEC_KEYS: [&str; 20] = [
     "diff.external",
     "core.hookspath",
@@ -76,8 +150,9 @@ static EXEC_PATTERNS: LazyLock<Vec<Regex>> = LazyLock::new(|| {
         // Hooks that the configuration itself holds.
         format!(r"^hook\.{NAME}\.command$"),
         // An alias is never run by its name here, but git starts some of its own helpers by name (`git remote-<x>` for the
-        // address `<x>::...`, `git credential-<helper>`), and one it does not have is looked up among the aliases.
-        r"^alias\.(remote|credential|merge)-".to_string(),
+        // address `<x>::...`, `git credential-<helper>`), and one it does not have is looked up among the aliases. Not so
+        // `git merge-<strategy>`: a pull takes only the strategies git has.
+        r"^alias\.(remote|credential)-".to_string(),
         // git-lfs, which the user's own configuration starts, runs these.
         format!(r"^lfs\.extension\.{NAME}\.(clean|smudge)$"),
         format!(r"^lfs\.customtransfer\.{NAME}\.path$"),
@@ -314,6 +389,28 @@ pub fn fingerprint_hash(fingerprint: &mut [String]) -> String {
 pub struct RepoScan {
     pub keys: Vec<String>,
     pub hash: String,
+    /// The hash of the same in 1.2.8, which read each entry of the configuration twice while there was no other worktree. A
+    /// repository that was trusted there still is.
+    pub(crate) former_hash: String,
+    pub(crate) remotes: Vec<LocalRemote>,
+    pub(crate) is_partial: bool,
+}
+
+impl RepoScan {
+    /// Whether `trusted`, a stored hash, is for exactly this.
+    pub(crate) fn is_the(&self, trusted: &str) -> bool {
+        [&self.hash, &self.former_hash].into_iter().any(|hash| hash == trusted)
+    }
+}
+
+/// A remote of the repository, or of a submodule in it, that is a folder on this computer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LocalRemote {
+    /// The key of its address, as the panel names it.
+    pub key: String,
+    /// None: it is one of a submodule.
+    pub name: Option<String>,
+    pub folder: String,
 }
 
 /// The hooks part of a scan: every file in `<commonDir>/hooks` that is not a ".sample" (on POSIX only the executable ones).
@@ -350,6 +447,42 @@ pub fn hook_fingerprints(common_dir: &Path) -> (Vec<String>, Vec<String>) {
             continue;
         };
         prints.push(format!("hook:{name}:{digest}"));
+    }
+    (keys, prints)
+}
+
+/// The remotes that git also takes from the files of its first years, `<commonDir>/remotes/<name>` and `<commonDir>/branches/<name>`.
+/// Nothing makes them any more, and `git remote` does not list them, but a push follows one to wherever it leads. Returns the
+/// keys (the file) and the fingerprint lines.
+pub fn old_remotes(common_dir: &Path) -> (Vec<String>, Vec<String>) {
+    let (mut keys, mut prints) = (Vec::new(), Vec::new());
+    let mut open: Vec<(PathBuf, String)> = ["branches", "remotes"].map(|kind| (common_dir.join(kind), kind.to_string())).into();
+    let mut left = 1000;
+    while let Some((path, name)) = open.pop() {
+        // Links can lead in circles.
+        left -= 1;
+        if left == 0 {
+            keys.push(name);
+            prints.push("remotes:endless".into());
+            break;
+        }
+        // The folder itself: a new repository can have an empty one.
+        if !path.is_dir() {
+            if !matches!(std::fs::metadata(&path), Err(e) if is_absent(&e)) {
+                prints.push(format!("{name}:{}", file_digest(&path).unwrap_or_else(|_| "unreadable".into())));
+                keys.push(name);
+            }
+            continue;
+        }
+        match std::fs::read_dir(&path).and_then(|dir| dir.collect::<Result<Vec<_>, _>>()) {
+            Ok(entries) => {
+                open.extend(entries.into_iter().map(|e| (e.path(), format!("{name}/{}", e.file_name().to_string_lossy()))))
+            }
+            Err(_) => {
+                prints.push(format!("{name}:unreadable"));
+                keys.push(name);
+            }
+        }
     }
     (keys, prints)
 }
@@ -457,13 +590,115 @@ pub fn local_remote(root: &str, address: &str) -> Option<String> {
     (!folder.starts_with(r"\\")).then_some(folder)
 }
 
-/// Whether the index can hold a submodule: the bytes of its mode are in it, or it is kept in two files. Without a doubt it says
-/// no, and git need not list every file.
-pub fn may_have_submodules(git_dir: &Path) -> bool {
-    match std::fs::read(git_dir.join("index")) {
-        Ok(index) => index.windows(4).any(|four| four == [0, 0, 0xE0, 0] || four == *b"link"),
-        Err(e) => !is_absent(&e),
+/// The submodules in the index of `git_dir`, read as git keeps it (`gitformat-index`), however long it is: git itself would
+/// list every file for them. None: it is kept in a way that is not known here.
+pub fn submodules_in_index(git_dir: &Path, hash_len: usize) -> Option<Vec<String>> {
+    let index = match std::fs::read(git_dir.join("index")) {
+        Ok(index) => index,
+        Err(e) => return is_absent(&e).then(Vec::new),
+    };
+    let (mut names, shared) = submodules_in(&index, hash_len)?;
+    if let Some(shared) = shared {
+        // Kept in two files. One that this file says anew has no name here.
+        let base = std::fs::read(git_dir.join(format!("sharedindex.{shared}"))).ok()?;
+        let (more, None) = submodules_in(&base, hash_len)? else { return None };
+        if names.iter().any(String::is_empty) {
+            return None;
+        }
+        names.extend(more);
+        names.sort();
+        names.dedup();
     }
+    Some(names)
+}
+
+/// The names of the submodules in the bytes of an index, and the index that it goes on from.
+fn submodules_in(index: &[u8], hash_len: usize) -> Option<(Vec<String>, Option<String>)> {
+    let number = |at: usize| Some(u32::from_be_bytes(index.get(at..at + 4)?.try_into().ok()?));
+    let version = number(4)?;
+    if index.get(..4)? != b"DIRC" || !(2..=4).contains(&version) {
+        return None;
+    }
+    const SUBMODULE: u32 = 0o160000;
+    let (mut at, mut name, mut found) = (12, Vec::new(), Vec::new());
+    for _ in 0..number(8)? {
+        let (start, mode) = (at, number(at + 24)?);
+        at += 40 + hash_len;
+        let is_extended = index.get(at)? & 0x40 != 0;
+        at += if is_extended { 4 } else { 2 };
+        if version == 4 {
+            let mut byte = *index.get(at)?;
+            let mut cut = usize::from(byte & 127);
+            while byte & 128 != 0 {
+                at += 1;
+                byte = *index.get(at)?;
+                cut = ((cut + 1) << 7) + usize::from(byte & 127);
+            }
+            at += 1;
+            name.truncate(name.len().checked_sub(cut)?);
+        } else {
+            name.clear();
+        }
+        let rest = index.get(at..)?;
+        let len = rest.iter().position(|byte| *byte == 0)?;
+        name.extend_from_slice(&rest[..len]);
+        at += len;
+        // The end of the name; the older versions fill up to eight bytes.
+        at = if version == 4 { at + 1 } else { start + (at - start) / 8 * 8 + 8 };
+        if mode == SUBMODULE {
+            found.push(String::from_utf8_lossy(&name).into_owned());
+        }
+    }
+    let end = index.len().checked_sub(hash_len)?;
+    let mut shared = None;
+    while at + 8 <= end {
+        let len = number(at + 4)? as usize;
+        if index.get(at..at + 4)? == b"link" {
+            let base = index.get(at + 8..at + 8 + hash_len)?;
+            let is_none = base.iter().all(|byte| *byte == 0);
+            let name = base.iter().map(|byte| format!("{byte:02x}")).collect();
+            shared = (!is_none).then_some(name);
+        }
+        at = at.checked_add(8 + len)?;
+    }
+    (at == end).then_some((found, shared))
+}
+
+/// The repository that an address of a remote names: its folder and its git directories, found as git does. None: there is none.
+pub fn repository_at(folder: &str) -> Option<(String, crate::GitDirs)> {
+    let places = ["/.git", "", ".git/.git", ".git"].map(|end| format!("{folder}{end}"));
+    let place = places.into_iter().find(|place| Path::new(place).exists())?;
+    let root = place.strip_suffix("/.git").unwrap_or(&place).to_string();
+    let link = if Path::new(&place).is_file() { std::fs::read_to_string(&place).ok()? } else { String::new() };
+    let git_dir = if link.is_empty() { place } else { linked_git_dir(&root, &link) };
+    if !Path::new(&git_dir).join("HEAD").exists() {
+        return None;
+    }
+    let common = std::fs::read_to_string(Path::new(&git_dir).join("commondir")).unwrap_or_default();
+    let common_dir = crate::paths::resolve(&git_dir, common.trim_end_matches(['\r', '\n']));
+    Some((root, crate::GitDirs { git_dir, common_dir }))
+}
+
+/// Where the text of a `.git` file in `root` leads.
+fn linked_git_dir(root: &str, link: &str) -> String {
+    let to = link.strip_prefix("gitdir:").unwrap_or("").trim_start_matches(' ').trim_end_matches(['\r', '\n']);
+    crate::paths::resolve(root, to)
+}
+
+/// The fingerprint of the files that hold the configuration of a repository, by what is in them; `outside`: what the user's own
+/// files say. None: they cannot be read.
+pub fn config_print(dirs: &crate::GitDirs, outside: &str) -> Option<String> {
+    let mut all = outside.as_bytes().to_vec();
+    for file in [Path::new(&dirs.common_dir).join("config"), Path::new(&dirs.git_dir).join("config.worktree")] {
+        let text = match std::fs::read(file) {
+            Ok(text) => text,
+            Err(e) if is_absent(&e) => Vec::new(),
+            Err(_) => return None,
+        };
+        all.extend((text.len() as u64).to_le_bytes());
+        all.extend(text);
+    }
+    Some(sha256_hex(&all))
 }
 
 /// What tells the repository in the folder `root` from another one that takes its place: where its `.git` leads and when that
@@ -475,8 +710,7 @@ pub fn place_mark(root: &str) -> String {
         (String::new(), git)
     } else {
         let link = std::fs::read_to_string(&git).unwrap_or_default();
-        let to = link.strip_prefix("gitdir:").unwrap_or("").trim_start_matches(' ').trim_end_matches(['\r', '\n']);
-        let to = crate::paths::resolve(root, to);
+        let to = linked_git_dir(root, &link);
         (link, PathBuf::from(to))
     };
     let common = std::fs::read_to_string(git_dir.join("commondir")).unwrap_or_default();
@@ -529,6 +763,22 @@ impl TrustStore {
         self.map.lock().get(&Self::key(root)).cloned()
     }
 
+    /// The key of the repository in `folder` that the one in `root` pushes to. It is trusted for that one only.
+    fn remote_key(root: &str, folder: &str) -> String {
+        format!("{}|{}", Self::key(root), Self::key(folder))
+    }
+
+    pub fn get_remote(&self, root: &str, folder: &str) -> Option<String> {
+        self.map.lock().get(&Self::remote_key(root, folder)).cloned()
+    }
+
+    pub fn set_remote(&self, root: &str, folder: &str, hash: &str) {
+        let key = Self::remote_key(root, folder);
+        let mut map = self.map.lock();
+        map.insert(key, hash.to_string());
+        self.save(&store_text(&map));
+    }
+
     /// Like 1.1.4 (the map update and the synchronous write are one step on the JS thread), the file is written while the map
     /// lock is held, so concurrent grants and revokes reach the disk in the order they changed the map and the file matches it.
     pub fn set(&self, root: &str, hash: &str) {
@@ -541,7 +791,9 @@ impl TrustStore {
     pub fn delete(&self, root: &str) {
         let key = Self::key(root);
         let mut map = self.map.lock();
-        if map.shift_remove(&key).is_none() {
+        let (before, of_remotes) = (map.len(), format!("{key}|"));
+        map.retain(|name, _| *name != key && !name.starts_with(&of_remotes));
+        if map.len() == before {
             return;
         }
         self.save(&store_text(&map));

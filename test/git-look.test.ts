@@ -495,6 +495,49 @@ describe('the Git panel', () => {
         expect(calls).toEqual([]);
       }
     });
+
+    describe('ends what was started in it', () => {
+      const target = { remote: 'origin', branch: 'main', url: 'https://example.com/r.git', urlId: 'abcdef0123456789', setUpstream: false };
+      /** The panel goes on to B, and there everything is read, while `channel` still runs for A. */
+      const leaveDuring = async (channel: 'fetch' | 'stage', begin: () => Promise<void>) => {
+        let end = (): void => undefined;
+        const answer = new Promise((done) => { end = () => done({ ok: true, data: { message: 'done' } }); });
+        if (channel === 'fetch') fetched = () => answer; else stageAnswer = () => answer;
+        await begin();
+        await until(() => calls.some(([name]) => name === channel));
+        await look(B);
+        await until(() => statusOf === B);
+        await act(async () => { end(); });
+      };
+      const done = () => calls.map(([channel, , req]: any[]) => [channel, req.worktree]);
+      afterEach(() => { fetched = null; stageAnswer = null; pullAnswer = undefined; });
+
+      it('a sync pulls after the fetch, and pushes on the answer to its question', async () => {
+        status = { ...status, upstream: 'origin/main', ahead: 1, behind: 1, hasRemote: true, push: target };
+        await start();
+        pullAnswer = ok({ message: 'done' });
+        await until(() => !(tid('git-sync') as HTMLButtonElement).disabled);
+        await leaveDuring('fetch', () => click(tid('git-sync')!));
+        await until(() => store.getUi().dialog);
+        expect(done()).toEqual([['fetch', A], ['pull', A]]);
+        expect(store.getUi().dialog.body, 'it says which folder it is about').toContain(A);
+        await act(async () => { store.getUi().dialog.onChoose('push'); });
+        await until(() => calls.length > 2);
+        expect(done()[2]).toEqual(['push', A]);
+      });
+
+      it('"Commit everything" commits what it has staged', async () => {
+        await start();
+        status = { ...status, files: [change('src/a.ts')] };
+        await click(tid('git-more')!);
+        await click(item('Refresh')!);
+        await until(() => tid('git-submit')?.textContent === 'Commit everything');
+        await typeInto(tid('git-message') as HTMLTextAreaElement, 'All of it');
+        await leaveDuring('stage', () => click(tid('git-submit')!));
+        await until(() => calls.length > 1);
+        expect(done()).toEqual([['stage', A], ['commit', A]]);
+      });
+    });
   });
 
   it('asks again when what the repository can start changed behind the question about trust', async () => {

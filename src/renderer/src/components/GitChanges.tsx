@@ -15,8 +15,11 @@ import './gitPanel.css';
 
 type Source = 'working' | 'staged' | 'untracked';
 
-/** `isQuiet`: no toast about what was done; `isIndexOnly`: only what the next commit takes changes, so the history and the trust stay. */
-export interface OperationOptions { isQuiet?: boolean; isIndexOnly?: boolean }
+/**
+ * `isQuiet`: no toast about what was done; `isIndexOnly`: only what the next commit takes changes, so the history and the trust stay;
+ * `isNextStep`: it goes on with what the user started here, and ends that there also when the panel shows another folder by now.
+ */
+export interface OperationOptions { isQuiet?: boolean; isIndexOnly?: boolean; isNextStep?: boolean }
 const INDEX_ONLY: OperationOptions = { isQuiet: true, isIndexOnly: true };
 
 interface Props {
@@ -82,7 +85,7 @@ export function GitChanges({ projectId, status, busy, writable, programsNote, op
     if (plan === 'stage-all') {
       if (!await run('Stage', () => window.mc.git.stage(projectId, { requestId: newRequestId(), paths: [], all: true, ...opts }), INDEX_ONLY)) return;
     }
-    const ok = await run('Commit', () => window.mc.git.commit(projectId, { requestId: newRequestId(), message, ...opts }));
+    const ok = await run('Commit', () => window.mc.git.commit(projectId, { requestId: newRequestId(), message, ...opts }), { isNextStep: plan === 'stage-all' });
     if (!ok) return;
     setCommitDraft(projectId, opts.worktree, '');
     if (andPush) await onPush?.();

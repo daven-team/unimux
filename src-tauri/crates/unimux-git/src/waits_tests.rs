@@ -240,13 +240,12 @@ async fn a_read_takes_the_worktree_from_the_last_list_and_a_change_from_git() {
 /// Notes when each command begins and ends. A command that must run beside another one waits for it to begin.
 const NOTING_GIT: &str = r#"const fs = require('fs'); const args = process.argv.slice(2);
 const log = process.env.NOTES; const has = (word) => args.includes(word);
-const name = has('config') ? (has('--local') ? 'local' : has('--worktree') ? 'of-worktree' : 'config')
-  : ['status', 'for-each-ref', 'rev-parse'].find(has) ?? 'other';
+const name = ['config', 'status', 'for-each-ref', 'rev-parse', 'log', 'ls-files'].find(has) ?? 'other';
 const note = (what) => fs.appendFileSync(log, `${what} ${name}\n`);
 note('begin');
-const partner = { local: 'of-worktree', status: 'for-each-ref' }[name];
+const partner = { status: 'for-each-ref' }[name];
 const from = Date.now();
-while (partner && !fs.readFileSync(log, 'utf8').includes(`begin ${partner}\n`)) {
+while (partner && process.env.BESIDE && !fs.readFileSync(log, 'utf8').includes(`begin ${partner}\n`)) {
   if (Date.now() - from > 15000) { console.error(`${partner} did not run beside ${name}`); process.exit(9); }
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
 }
@@ -260,17 +259,162 @@ async fn a_first_status_checks_the_trust_first_and_reads_the_rest_side_by_side()
     if !has_node() {
         return;
     }
-    let lab = Lab::new();
+    let mut lab = Lab::new();
     let dir = lab.repo("work", 1);
+    lab.env.insert("BESIDE".into(), "1".into());
     let (git, notes) = lab.stand_in(NOTING_GIT);
     let status = ask(&git, &dir, "status", json!({})).await.unwrap();
     assert_eq!(status["push"]["url"], "https://example.com/r.git");
     let notes = std::fs::read_to_string(&notes).unwrap();
     let at = |note: &str| notes.lines().position(|line| line == note).unwrap_or_else(|| panic!("no {note:?} in {notes}"));
-    for scan in ["end local", "end of-worktree", "end config"] {
-        assert!(at(scan) < at("begin status"), "{scan} comes before the status: {notes}");
+    assert!(at("end config") < at("begin status"), "{notes}");
+    for once in ["begin rev-parse", "begin config"] {
+        assert_eq!(notes.lines().filter(|line| *line == once).count(), 1, "{notes}");
     }
-    assert_eq!(notes.lines().filter(|line| *line == "begin rev-parse").count(), 1, "{notes}");
+}
+
+/// The commands that ran since the last time this was asked, by their names.
+fn ran(notes: &Path) -> Vec<String> {
+    let text = std::fs::read_to_string(notes).unwrap_or_default();
+    let _ = std::fs::remove_file(notes);
+    let mut ran: Vec<String> = text.lines().filter_map(|line| line.strip_prefix("begin ")).map(str::to_string).collect();
+    ran.sort();
+    ran
+}
+
+#[tokio::test]
+async fn a_repository_with_submodules_or_a_remote_here_costs_a_click_no_more_than_another() {
+    if !has_node() {
+        return;
+    }
+    let lab = Lab::new();
+    let sub = lab.repo("sub", 1);
+    let with_submodules = |dir: &Path| {
+        for name in ["one", "two", "three"] {
+            lab.sh(dir, &["-c", "protocol.file.allow=always", "submodule", "--quiet", "add", &s(&sub).replace('\\', "/"), name]);
+        }
+    };
+    let with_remote = |dir: &Path| {
+        lab.sh(&lab.dir, &["init", "-q", "--bare", "there.git"]);
+        lab.sh(dir, &["remote", "set-url", "origin", "../there.git"]);
+    };
+    // The word "link" in the name of a file says nothing about submodules.
+    let ordinary = |dir: &Path| {
+        std::fs::write(dir.join("link.txt"), "x").unwrap();
+        lab.sh(dir, &["add", "."]);
+    };
+    let (git, notes) = lab.stand_in(NOTING_GIT);
+    let (mut counts, mut opened) = (Vec::new(), Vec::new());
+    for (name, prepare) in [("a", &ordinary as &dyn Fn(&Path)), ("b", &with_submodules), ("c", &with_remote)] {
+        let dir = lab.repo(name, 1);
+        prepare(&dir);
+        assert_eq!(ask(&git, &dir, "trust", json!({})).await.unwrap()["state"], "safe", "{name}");
+        let open = ran(&notes);
+        ask(&git, &dir, "stage", json!({ "requestId": id(), "paths": [], "all": true })).await.unwrap();
+        counts.push((open.len(), ran(&notes)));
+        assert!(!open.contains(&"ls-files".to_string()), "{name}: {open:?}");
+        opened.push(open);
+    }
+    let [(ordinary, stage), (submodules, stage_submodules), (remote, stage_remote)] = &counts[..] else { panic!() };
+    assert_eq!((stage_submodules, stage_remote), (stage, stage));
+    // Each submodule is found and read once, and the one folder they all come from.
+    assert_eq!((*submodules, *remote), (ordinary + 7, ordinary + 1), "{opened:?}");
+}
+
+#[tokio::test]
+async fn a_change_in_a_submodule_is_seen_though_its_configuration_is_remembered() {
+    let lab = Lab::new();
+    let (dir, sub) = (lab.repo("work", 1), lab.repo("work/lib", 1));
+    lab.sh(&dir, &["-c", "advice.addEmbeddedRepo=false", "add", "lib"]);
+    let git = lab.git();
+    let state = async || ask(&git, &dir, "trust", json!({})).await.unwrap()["state"].clone();
+    assert_eq!((state().await, state().await), (json!("safe"), json!("safe")));
+    let config = sub.join(".git/config");
+    let (text, info) = (std::fs::read_to_string(&config).unwrap(), std::fs::metadata(&config).unwrap());
+    // As long as before, and with the time of before.
+    let line = "[core]\n\tpager = x\n#";
+    let changed = format!("{line}{}", text[line.len()..].replace('\n', " "));
+    std::fs::write(&config, &changed).unwrap();
+    std::fs::File::options().write(true).open(&config).unwrap().set_modified(info.modified().unwrap()).unwrap();
+    assert_eq!(std::fs::metadata(&config).unwrap().len(), info.len());
+    assert_eq!(state().await, "untrusted");
+}
+
+#[tokio::test]
+async fn a_log_of_a_repository_without_a_commit_is_asked_for_once() {
+    if !has_node() {
+        return;
+    }
+    let lab = Lab::new();
+    let dir = lab.dir.join("empty");
+    std::fs::create_dir(&dir).unwrap();
+    lab.sh(&dir, &["init", "-q", "."]);
+    let (git, notes) = lab.stand_in(NOTING_GIT);
+    let _ = ask(&git, &dir, "log", json!({ "skip": 0, "count": 5 })).await;
+    assert_eq!(ran(&notes).iter().filter(|name| *name == "log").count(), 1);
+}
+
+#[tokio::test]
+async fn a_remote_on_a_drive_that_does_not_answer_holds_up_nothing_but_a_push_to_it() {
+    let lab = Lab::new();
+    let dir = lab.repo("work", 1);
+    lab.sh(&lab.dir, &["init", "-q", "--bare", "there.git"]);
+    lab.sh(&dir, &["remote", "add", "backup", "../there.git"]);
+    let hook = lab.dir.join("there.git/hooks/pre-receive");
+    std::fs::write(&hook, "#!/bin/sh\n").unwrap();
+    #[cfg(unix)]
+    std::fs::set_permissions(&hook, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let git = lab.git();
+    let root = git.root(&s(&dir)).await.unwrap();
+    let folder = git.scan(&root, true).await.unwrap().remotes.pop().unwrap().folder;
+    git.remote_looks.lock().remember(folder, (None, Instant::now()));
+    assert_eq!(ask(&git, &dir, "trust", json!({})).await.unwrap()["state"], "safe", "it is not asked again so soon");
+    ask(&git, &dir, "status", json!({})).await.unwrap();
+    let pushed = git.require_trusted_remotes(&root, crate::Remotes::Pushed("backup")).await;
+    assert_eq!(pushed.unwrap_err().code, GitErrorCode::Untrusted, "a push does not go by that");
+    git.require_trusted_remotes(&root, crate::Remotes::Pushed("origin")).await.unwrap();
+}
+
+#[test]
+fn the_submodules_of_an_index_are_the_ones_git_lists() {
+    let lab = Lab::new();
+    for (name, format, version, split) in [
+        ("v2", "sha1", "2", false),
+        ("v3", "sha1", "3", false),
+        ("v4", "sha1", "4", false),
+        ("long", "sha256", "4", false),
+        ("split", "sha1", "2", true),
+    ] {
+        let dir = lab.dir.join(name);
+        std::fs::create_dir(&dir).unwrap();
+        lab.sh(&dir, &["init", "-q", &format!("--object-format={format}"), "."]);
+        for i in 0..30 {
+            std::fs::write(dir.join(format!("{}link{i}.txt", "a".repeat(i))), "x").unwrap();
+        }
+        lab.sh(&dir, &["add", "."]);
+        lab.sh(&dir, &["commit", "-q", "-m", "one"]);
+        let head = Command::new("git").args(["rev-parse", "HEAD"]).current_dir(&dir).output().unwrap().stdout;
+        let head = String::from_utf8(head).unwrap();
+        let add = |name: &str| lab.sh(&dir, &["update-index", "--add", "--cacheinfo", &format!("160000,{},{name}", head.trim())]);
+        let names = ["aaalib", "deep/er/lib b", "zlib\u{17c}"];
+        add(names[0]);
+        // An extended entry, and one in the other file of a split index.
+        lab.sh(&dir, &["update-index", "--skip-worktree", "link0.txt"]);
+        lab.sh(&dir, &["update-index", "--index-version", if version == "3" { "2" } else { version }]);
+        if split {
+            lab.sh(&dir, &["update-index", "--split-index"]);
+        }
+        add(names[1]);
+        add(names[2]);
+        let hash_len = if format == "sha256" { 32 } else { 20 };
+        assert_eq!(crate::trust::submodules_in_index(&dir.join(".git"), hash_len).unwrap(), names, "{name}");
+        // Cut off anywhere it is no index: nobody says that there are none.
+        let index = std::fs::read(dir.join(".git/index")).unwrap();
+        for cut in [3, 40, index.len() / 2, index.len() - 1] {
+            std::fs::write(dir.join(".git/index"), &index[..cut]).unwrap();
+            assert_eq!(crate::trust::submodules_in_index(&dir.join(".git"), hash_len), None, "{name}: {cut}");
+        }
+    }
 }
 
 /// Its status reads the files, says so in NOTES, and answers only once there is a file NOTES.go.

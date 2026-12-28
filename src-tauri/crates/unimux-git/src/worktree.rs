@@ -596,10 +596,17 @@ impl WtError {
     }
 }
 
+/// A folder of hooks that is not there and cannot be made: git-lfs puts its hooks into the one it is told, and on Windows it
+/// would make a folder `dev/null` for them. There it lies below a file, the program that runs here.
+fn no_hooks() -> String {
+    let program = if cfg!(windows) { std::env::current_exe().ok() } else { None };
+    program.map_or("/dev/null".into(), |program| format!("{}/none", program.to_string_lossy().replace('\\', "/")))
+}
+
 /// The configuration that switches off the hooks and the filters that `config` names, also in the submodules (git hands it on to
 /// them); None: one of them has a name that cannot be written like this.
 fn quiet_arguments(config: &[ConfigEntry]) -> Option<Vec<String>> {
-    let mut off = vec!["core.hooksPath=/dev/null".to_string()];
+    let mut off = vec![format!("core.hooksPath={}", no_hooks())];
     let mut quiet_filter = |name: &str| {
         off.extend(["clean=", "smudge=", "process=", "required=false"].map(|what| format!("filter.{name}.{what}")));
     };
@@ -732,7 +739,7 @@ impl Git {
         };
         let scan = found.scan();
         let project = self.root(project_path).await.unwrap_or_default();
-        let is_trusted = [&root, &project].iter().any(|root| self.trust_store().get(root).as_ref() == Some(&scan.hash));
+        let is_trusted = [&root, &project].iter().any(|root| self.trust_store().get(root).is_some_and(|hash| scan.is_the(&hash)));
         if scan.keys.is_empty() || is_trusted {
             return Ok(Vec::new());
         }

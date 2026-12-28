@@ -27,7 +27,9 @@ use crate::shared::{
     GitProjectRelation, GitPushRequest, GitPushTarget, GitStatus, RelationKind,
 };
 use crate::text::{is_js_space, js_trim, redact_secrets, trim_git_text};
-use crate::{Git, GitErrorCode, GitFailure, GitResult, PUSH_TARGET_TTL, RunOptions, RunOutput, STATUS_SHARE, paths, trust};
+use crate::{
+    Git, GitErrorCode, GitFailure, GitResult, PUSH_TARGET_TTL, Remotes, RunOptions, RunOutput, STATUS_SHARE, paths, trust,
+};
 
 pub const PARENT: &str = "To repozytorium nadrzędne wobec projektu: zapisy są wyłączone.";
 pub use crate::clone::BUSY;
@@ -703,6 +705,8 @@ impl Git {
     pub async fn fetch(&self, dir: &str, request_id: &str, scope: Option<&str>) -> GitResult<GitOpResult> {
         let timeout = self.options().network_timeout;
         self.mutate(dir, request_id, scope, |root| async move {
+            // A git before 2.45 lets the repository it fetches from ask a server of its own for what that one left out.
+            self.require_trusted_remotes(&root, Remotes::Shown { fresh: true }).await?;
             let before = self.known_refs(&root).await;
             let done = op_message(&self.network(&root, &["fetch"], timeout, true).await?, "OK");
             Ok(GitOpResult { summary: self.fetched(&root, before).await, ..done })
@@ -715,6 +719,7 @@ impl Git {
     pub async fn pull(&self, dir: &str, request_id: &str, scope: Option<&str>, merge: bool) -> GitResult<GitOpResult> {
         let timeout = self.options().network_timeout;
         self.mutate(dir, request_id, scope, |root| async move {
+            self.require_trusted_remotes(&root, Remotes::Shown { fresh: true }).await?;
             let args = ["pull", if merge { "--ff" } else { "--ff-only" }, "--no-rebase", "--no-edit"];
             let before = self.commit_of(&root, "HEAD").await;
             // A merge the user is in the middle of is theirs: git refuses the pull and nothing ends it here.
@@ -765,6 +770,7 @@ impl Git {
             if moved || target.remote != req.remote || target.branch != req.branch || target.url_id != req.url_id {
                 return fail(GitErrorCode::Invalid, PUSH_TARGET_CHANGED);
             }
+            self.require_trusted_remotes(&root, Remotes::Pushed(&target.remote)).await?;
             let mut args: Vec<String> = vec!["push".into()];
             if target.set_upstream {
                 args.push("--set-upstream".into());

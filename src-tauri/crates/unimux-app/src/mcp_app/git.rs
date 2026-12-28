@@ -419,11 +419,11 @@ async fn trust(bridge: &AppBridge, call: &AppCall, at: &Place) -> Result<bool, O
     let extra = crate::commands::git::worktree_paths(&ctx, &json!(at.project_id));
     let dir = engine.resolve_dir(&at.project_path, at.worktree.as_deref(), &extra).await.map_err(failure)?;
     let root = engine.root(&dir).await.map_err(failure)?;
-    let seen = engine.scan(&root, true).await.map_err(failure)?;
+    let (names, seen) = engine.asked_trust(&root).await.map_err(failure)?;
     // It says nothing of the act, so a question that is owed about that one is still owed.
     let about_trust = AppCall { owed: Arc::default(), ..call.clone() };
     let question = ConfirmText::new(CONFIRM_GIT_TRUST, &root)
-        .note(GIT_TRUST_NAMES, [("names", seen.keys.join(", "))])
+        .note(GIT_TRUST_NAMES, [("names", names.join(", "))])
         .note(GIT_TRUST_SCRIPTS, []);
     if !bridge.ask_text(&about_trust, Gate::AlwaysConfirm, question).await? {
         let outcome = if call.unanswered.load(SeqCst) { UNANSWERED } else { "denied" };
@@ -431,7 +431,7 @@ async fn trust(bridge: &AppBridge, call: &AppCall, at: &Place) -> Result<bool, O
         return Ok(false);
     }
     // Only what the question named: it may have changed since.
-    let granted = engine.grant_trust_seen(&dir, &request_id(), Some(at.folder()), Some(&seen.hash)).await;
+    let granted = engine.grant_trust_seen(&dir, &request_id(), Some(at.folder()), Some(&seen)).await;
     let granted = granted.map_err(|e| match e.code {
         unimux_git::GitErrorCode::Untrusted => OpError::message(TRUST_CHANGED),
         _ => failure(e),

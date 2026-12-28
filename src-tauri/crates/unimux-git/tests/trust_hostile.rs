@@ -129,6 +129,11 @@ async fn trust(git: &Arc<Git>, dir: &Path) -> Value {
     ask(git, dir, "trust", json!({})).await.unwrap()
 }
 
+async fn push_of(git: &Arc<Git>, dir: &Path) -> Value {
+    let push = ask(git, dir, "status", json!({})).await.unwrap()["push"].clone();
+    json!({ "requestId": id(), "remote": push["remote"], "branch": push["branch"], "urlId": push["urlId"] })
+}
+
 async fn act(git: &Arc<Git>, dir: &Path, channel: &str) -> Result<Value, GitErrorCode> {
     let req = match channel {
         "status" => json!({}),
@@ -289,17 +294,181 @@ async fn a_submodule_that_comes_with_a_branch_starts_nothing() {
 }
 
 #[tokio::test]
+async fn a_remote_that_only_an_old_file_names_needs_trust() {
+    let lab = Lab::new();
+    let target = lab.dir.join("target.git");
+    lab.sh(&lab.dir, &["init", "-q", "--bare", "target.git"]);
+    lab.write_hook(&target, "pre-receive");
+    for (key, text) in [
+        ("remotes/up", format!("URL: {}\nPull: refs/heads/main:refs/remotes/up/main\n", slash(&target))),
+        ("branches/up", format!("{}#main\n", slash(&target))),
+    ] {
+        let dir = lab.repo("work");
+        std::fs::create_dir_all(dir.join(".git/branches")).unwrap();
+        lab.sh(&dir, &["config", "branch.main.remote", "up"]);
+        lab.sh(&dir, &["config", "branch.main.merge", "refs/heads/main"]);
+        assert_eq!(trust(&lab.git(), &dir).await["state"], "safe", "an empty folder of them is nothing");
+        let file = dir.join(".git").join(key);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, text).unwrap();
+        assert_nothing_starts(&lab, &dir, key, Some(("push", "pre-receive"))).await;
+        lab.sh(&target, &["update-ref", "-d", "refs/heads/main"]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}
+
+#[tokio::test]
 async fn a_push_to_a_repository_on_this_computer_needs_trust_for_its_hooks() {
     let lab = Lab::new();
     for (address, git_dir) in [(".git/x/evil.git", ".git/x/evil.git"), ("../work/evil", "evil/.git")] {
         let dir = lab.repo("work");
         lab.sh(&dir, &["init", "-q", "--bare", ".git/x/evil.git"]);
         lab.sh(&dir, &["init", "-q", "-b", "other", "evil"]);
+        append(&dir.join(".git/info/exclude"), "evil\n");
         lab.sh(&dir, &["remote", "add", "origin", address]);
         assert_eq!(trust(&lab.git(), &dir).await["state"], "safe", "{address}");
         lab.write_hook(&dir.join(git_dir), "pre-receive");
-        assert_nothing_starts(&lab, &dir, "remote.origin.url", Some(("push", "pre-receive"))).await;
+        let (git, key) = (lab.git(), "remote.origin.url: hooks/pre-receive");
+        let info = trust(&git, &dir).await;
+        assert_eq!((&info["state"], &info["keys"]), (&json!("untrusted"), &json!([key])));
+        for channel in ["push", "fetch", "pull"] {
+            assert_eq!(act(&git, &dir, channel).await, Err(GitErrorCode::Untrusted), "{address}: {channel}");
+        }
+        // Nothing else goes there.
+        change(&dir);
+        for channel in ["status", "stage", "commit"] {
+            act(&git, &dir, channel).await.unwrap();
+        }
+        assert_eq!(lab.ran(), [""; 0], "{address}");
+        let grant = json!({ "requestId": id(), "seen": info["hash"] });
+        assert_eq!(ask(&git, &dir, "trustGrant", grant).await.unwrap()["state"], "trusted");
+        let done = handle_git(&git, Some(&s(&dir)), "push", &push_of(&git, &dir).await, cfg!(windows), &[]).await;
+        assert_eq!(lab.ran(), ["pre-receive"], "{address}: {done:?}");
+        // Another hook is another question, and a taken back trust is gone for the remote too.
+        lab.write_hook(&dir.join(git_dir), "update");
+        assert_eq!(act(&git, &dir, "push").await, Err(GitErrorCode::Untrusted));
+        std::fs::remove_file(dir.join(git_dir).join("hooks/update")).unwrap();
+        assert_eq!(trust(&git, &dir).await["state"], "trusted");
+        ask(&git, &dir, "trustRevoke", json!({ "requestId": id() })).await.unwrap();
+        assert_eq!(act(&git, &dir, "push").await, Err(GitErrorCode::Untrusted));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+}
+
+#[tokio::test]
+async fn a_bare_remote_is_looked_into_also_where_the_user_only_takes_named_ones() {
+    let lab = Lab::new();
+    append(&lab.dir.join("global.gitconfig"), "[safe]\n\tbareRepository = explicit\n");
+    let dir = lab.repo("work");
+    lab.sh(&lab.dir, &["init", "-q", "--bare", "there.git"]);
+    lab.sh(&dir, &["remote", "add", "origin", "../there.git"]);
+    assert_eq!(trust(&lab.git(), &dir).await["keys"], json!([]));
+    lab.write_hook(&lab.dir.join("there.git"), "pre-receive");
+    assert_eq!(trust(&lab.git(), &dir).await["keys"], json!(["remote.origin.url: hooks/pre-receive"]));
+}
+
+#[tokio::test]
+async fn a_pull_never_takes_an_alias_for_a_way_to_merge() {
+    let lab = Lab::new();
+    let there = lab.repo("there");
+    let dir = lab.dir.join("work");
+    lab.sh(&lab.dir, &["clone", "-q", "there", "work"]);
+    for (repo, file) in [(&there, "theirs.txt"), (&dir, "ours.txt")] {
+        std::fs::write(repo.join(file), "x\n").unwrap();
+        lab.sh(repo, &["add", "."]);
+        lab.sh(repo, &["commit", "-q", "-m", file]);
+    }
+    let alias = format!("!{}", lab.mark("alias"));
+    for name in ["evil", "main", "ort", "recursive"] {
+        lab.sh(&dir, &["config", &format!("alias.merge-{name}"), &alias]);
+    }
+    let git = lab.git();
+    assert_eq!(trust(&git, &dir).await["state"], "safe");
+    for (key, value) in [("pull.twohead", "evil"), ("branch.main.mergeOptions", "-s evil"), ("pull.twohead", "recursive")] {
+        lab.sh(&dir, &["config", key, value]);
+        let _ = ask(&git, &dir, "pull", json!({ "requestId": id(), "merge": true })).await;
+        assert_eq!(lab.ran(), [""; 0], "{key} = {value}");
+        lab.sh(&dir, &["config", "--unset", key]);
+    }
+    let pulled = ask(&git, &dir, "pull", json!({ "requestId": id(), "merge": true })).await.unwrap();
+    assert_eq!(pulled["summary"]["kind"], "pulled", "it does merge: {pulled}");
+}
+
+#[tokio::test]
+async fn trust_stays_when_another_worktree_comes_or_goes() {
+    let lab = Lab::new();
+    let dir = lab.repo("work");
+    append(&dir.join(".git/config"), &lab.filter("evil"));
+    lab.write_hook(&dir.join(".git"), "post-checkout");
+    let git = lab.git();
+    ask(&git, &dir, "trustGrant", json!({ "requestId": id() })).await.unwrap();
+    for name in ["one", "two"] {
+        lab.ran();
+        git.create_worktree(&s(&dir), name).await.unwrap();
+        assert_eq!(lab.ran(), ["post-checkout"], "{name}: its programs run in every worktree");
+        assert_eq!(trust(&git, &dir).await["state"], "trusted", "{name}");
+    }
+}
+
+#[tokio::test]
+async fn what_the_user_trusted_in_1_2_8_stays_trusted() {
+    let lab = Lab::new();
+    let dir = lab.repo("work");
+    append(&dir.join(".git/config"), &lab.filter("evil"));
+    let clean = lab.sh(&dir, &["config", "filter.evil.clean"]);
+    let (line, other) = (format!("config:filter.evil.clean={clean}"), "config:filter.evil.clean=x".to_string());
+    let file = lab.dir.join("git-trust.json");
+    let state = async |mut lines: Vec<String>| {
+        let hash = unimux_git::trust::fingerprint_hash(&mut lines);
+        std::fs::write(&file, json!({ unimux_git::paths::canonical_path(&s(&dir)): hash }).to_string()).unwrap();
+        let options = GitOptions { env: Some(lab.env.clone()), trust_file: Some(file.clone()), ..Default::default() };
+        trust(&Arc::new(Git::new(options)), &dir).await["state"].clone()
+    };
+    // It read the configuration twice, but only once when there was another worktree.
+    for lines in [vec![line.clone(), line.clone()], vec![line.clone()]] {
+        assert_eq!(state(lines).await, "trusted");
+    }
+    for lines in [vec![line.clone(), other.clone()], vec![line.clone(); 3], vec![other.clone(), other], vec![]] {
+        assert_eq!(state(lines).await, "untrusted");
+    }
+}
+
+/// git-lfs puts its hooks into the folder that `core.hooksPath` names, and makes that folder.
+#[tokio::test]
+async fn a_worktree_with_files_of_git_lfs_gets_them_whole_and_nothing_else() {
+    let lab = Lab::new();
+    let stand_in = lab.dir.join("lfs.sh");
+    let there = if cfg!(windows) { "case \"$d\" in ?:*) ;; *) d=\"./$d\" ;; esac; " } else { "" };
+    let install = format!("d=$(git config core.hooksPath); {there}mkdir -p \"$d\" && echo x > \"$d/post-checkout\"");
+    std::fs::write(&stand_in, format!("#!/bin/sh\n{{ {install}; }} 2>/dev/null\ncat\n")).unwrap();
+    let mut smudges = vec![("stand-in", format!("sh '{}'", slash(&stand_in)))];
+    if Command::new("git").args(["lfs", "version"]).stdout(Stdio::null()).stderr(Stdio::null()).status().unwrap().success() {
+        smudges.push(("real", "git-lfs smudge -- %f".into()));
+    }
+    for (name, smudge) in smudges {
+        lab.sh(&lab.dir, &["config", "--file", "global.gitconfig", "filter.lfs.smudge", &smudge]);
+        let clean = if name == "real" { "git-lfs clean -- %f" } else { "cat" };
+        lab.sh(&lab.dir, &["config", "--file", "global.gitconfig", "filter.lfs.clean", clean]);
+        let dir = lab.repo(name);
+        std::fs::write(dir.join(".gitattributes"), "*.txt filter=lfs\n").unwrap();
+        lab.sh(&dir, &["add", "--renormalize", "."]);
+        lab.sh(&dir, &["add", "."]);
+        lab.sh(&dir, &["commit", "-q", "-m", "lfs"]);
+        let _ = std::fs::remove_dir_all(dir.join(".git/hooks"));
+        lab.write_hook(&dir.join(".git"), "post-checkout");
+        let git = lab.git();
+        lab.ran();
+        let wt = git.create_worktree(&s(&dir), "x").await.unwrap();
+        assert_eq!(lab.ran(), [""; 0], "{name}: it is not trusted");
+        assert_eq!(std::fs::read_to_string(Path::new(&wt.path).join("a.txt")).unwrap().trim_end(), "one", "{name}");
+        let found = git.inspect_worktree(&s(&dir), &wt).await.unwrap();
+        assert_eq!(
+            found.dirty,
+            0,
+            "{name}: {:?}",
+            std::fs::read_dir(&wt.path).unwrap().flatten().map(|e| e.file_name()).collect::<Vec<_>>()
+        );
+        assert_eq!(git.remove_worktree(&s(&dir), &wt, true, None).await.to_json()["ok"], true, "{name}");
     }
 }
 
