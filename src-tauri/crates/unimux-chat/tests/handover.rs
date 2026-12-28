@@ -144,6 +144,7 @@ async fn an_adopted_session_keeps_the_agent_of_its_cell() {
         model: Some("sonnet".into()),
         effort: None,
         permission: PermissionLevel::Ask,
+        is_default_permission: false,
         instructions: "You review.".into(),
         skills: Vec::new(),
         skills_block: None,

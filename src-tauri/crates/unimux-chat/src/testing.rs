@@ -467,6 +467,7 @@ impl ChatDeps for FakeDeps {
             model: None,
             effort: None,
             permission: self.settings.lock().default_permission,
+            is_default_permission: false,
             instructions: String::new(),
             skills: Vec::new(),
             skills_block: None,

@@ -20,7 +20,7 @@ use unimux_core::json_file::{copy_aside, write_private_file};
 use unimux_mcp::apptools::more::MORE_TOOL;
 use uuid::Uuid;
 
-use self::command::Shell;
+use self::command::{Place, Shell};
 use self::place::Ground;
 use crate::event::{ApprovalKind, ApprovalOption, ApprovalRequest, OptionKind};
 use crate::notices;
@@ -377,8 +377,9 @@ fn told(request: &ApprovalRequest, asker: &Asker) -> Option<Told> {
     };
     let ground = &asker.ground;
     let (inner_shell, inner) = command::unwrapped(command).unwrap_or_else(|| (shell, command.to_string()));
-    let read = command::read(&inner, inner_shell, Some(ground.folder()));
     let cwd = request.details["cwd"].as_str();
+    let place = Place { root: ground.folder().into(), dir: ground.dir(cwd, None) };
+    let read = command::read(&inner, inner_shell, Some(&place));
     let (folder, _) = ground.folder_of(&ground.dir(cwd, None))?;
     // Where the call itself runs, behind its `cd`.
     let dir = ground.dir(cwd, read.as_ref().and_then(|read| read.into.as_deref()));

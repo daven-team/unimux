@@ -207,6 +207,8 @@ pub struct LaunchParts {
     pub effort: Option<String>,
     /// `ask`, `auto` or `full`.
     pub permission: String,
+    /// The agent names no level: this is the user's default.
+    pub is_default_permission: bool,
     pub instructions: String,
     pub skills: Vec<String>,
     /// What the agent is told about its skills, apart from its own instructions; `None` when there is nothing to tell.
@@ -490,6 +492,7 @@ impl CatalogStore {
         let default_effort = defaults.provider_efforts.get(&provider).filter(|_| own.is_none()).cloned();
         let effort = u.effort.filter(|e| is_effort(e)).or(default_effort);
         let model = own.or_else(|| named(defaults.provider_models.get(&provider).cloned()));
+        let is_default_permission = u.permission.is_none();
         let mut permission = match u.permission {
             None => defaults.default_permission.clone(),
             Some(p) if matches!(p.as_str(), "ask" | "auto" | "full") => p,
@@ -513,6 +516,7 @@ impl CatalogStore {
             model,
             effort,
             permission,
+            is_default_permission,
             instructions: entry.def.instructions,
             skills: u.skills,
             skills_block: told.block,

@@ -47,6 +47,7 @@ fn spec(name: &str) -> AgentLaunchSpec {
         model: None,
         effort: None,
         permission: PermissionLevel::Ask,
+        is_default_permission: false,
         instructions: "Work.".into(),
         skills: Vec::new(),
         skills_block: None,
@@ -431,17 +432,6 @@ async fn a_started_agent_has_the_effort_of_its_file() {
     assert_eq!((thread.model.as_deref(), thread.effort.as_deref()), (Some("opus"), Some("high")));
 }
 
-/// The default of the user is above the level of the chat that starts it: nobody gets around "Pyta" through another agent.
-#[tokio::test]
-async fn an_agent_without_a_level_that_would_get_more_than_its_starter_is_asked_about() {
-    let lab = lab();
-    write(&lab, "reader", "---\nname: reader\ndescription: Reads.\n---\nRead.\n");
-    change(&lab.ctx, |s| s["settings"]["agentMode"] = Value::Null);
-    let (question, answer) = asked(&lab, &actor(MINE), start_args("unimux:reader"), false).await;
-    assert_eq!(question["params"]["launch"], json!("Claude Code, Auto"));
-    assert_eq!(answer, Ok(json!({ "denied": true })));
-}
-
 /// Two agents that write in one folder would undo each other's work.
 #[tokio::test]
 async fn a_started_agent_that_writes_works_in_a_worktree_of_its_own() {
@@ -621,6 +611,31 @@ async fn a_cell_that_may_ask_does_not_start_a_freer_agent_unseen() {
     assert!(last(&lab.sent, "mcp:confirm").is_none());
 }
 
+/// The default is what the user starts agents with. A chat on Ask hands on its own level and asks nothing about it.
+#[tokio::test]
+async fn an_agent_without_a_level_gets_no_more_than_the_one_that_starts_it() {
+    let lab = lab();
+    change(&lab.ctx, |s| s["settings"]["agentMode"] = json!({ "defaultPermission": "auto" }));
+    write(&lab, "reader", "---\nname: reader\ndescription: Reads.\n---\nRead.\n");
+    let level = async |starter| launch_of(&lab.bridge, "unimux:reader", starter).await.unwrap().permission;
+    assert_eq!(level(None).await, PermissionLevel::Auto);
+    assert_eq!(level(Some(PermissionLevel::Ask)).await, PermissionLevel::Ask);
+    // Full access is not handed on either.
+    assert_eq!(level(Some(PermissionLevel::Full)).await, PermissionLevel::Auto);
+    for caller in ["plain", &actor(MINE)] {
+        lab.sent.lock().clear();
+        let started = run_as(&lab, caller, start_args("unimux:reader")).await.unwrap();
+        assert!(last(&lab.sent, "mcp:confirm").is_none(), "{caller}");
+        let all = threads(&lab.bridge, Some("p")).await;
+        let thread = all.iter().find(|t| started["threadId"] == t.id.0.as_str()).unwrap();
+        assert_eq!(thread.permission, PermissionLevel::Ask, "{caller}");
+    }
+    // A level of its own is one that somebody chose.
+    write(&lab, "free", &REVIEWER.replace("reviewer", "free").replace("permission: ask", "permission: auto"));
+    let (question, _) = asked(&lab, "plain", start_args("unimux:free"), false).await;
+    assert_eq!(reasons(&question), SPAWN_HIGHER_PERMISSION);
+}
+
 #[tokio::test]
 async fn stop_refuses_user_threads() {
     let lab = lab();
@@ -742,7 +757,7 @@ async fn a_start_that_the_folder_or_the_permission_refuses_asks_nothing_about_a_
 async fn an_agent_of_a_project_file_has_no_full_access() {
     let lab = lab();
     crate::orchestration::conductor::tests::project_agents(&lab.ctx, "p");
-    assert_eq!(launch_of(&lab.bridge, "project:p:free").await.unwrap().permission, PermissionLevel::Auto);
+    assert_eq!(launch_of(&lab.bridge, "project:p:free", None).await.unwrap().permission, PermissionLevel::Auto);
     assert_eq!(error(run(&lab, start_args("project:p:pi")).await), FULL_ACCESS);
 }
 

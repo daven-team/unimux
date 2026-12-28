@@ -77,6 +77,7 @@ pub(crate) async fn models_of_new(
         effort: None,
         effort_due: false,
         permission: PermissionLevel::Ask,
+        is_level_new: false,
         resume: None,
         fork: false,
         instructions: None,
@@ -311,8 +312,9 @@ impl CodexAdapter {
             match open_thread(&host, spec, tool_timeout_sec, sink).await {
                 Ok((live, started)) => {
                     self.live = Some(live);
-                    // Once for a chat: "Auto" promises work without questions.
-                    if spec.permission == PermissionLevel::Auto && spec.resume.is_none() && !host.has_sandbox().await {
+                    // Once for each time it is chosen: "Auto" promises work without questions.
+                    let is_news = spec.resume.is_none() || spec.is_level_new;
+                    if spec.permission == PermissionLevel::Auto && is_news && !host.has_sandbox().await {
                         let (level, key) = (NoticeLevel::Info, notices::CODEX_NO_SANDBOX.to_string());
                         sink.emit(&spec.thread, ThreadEvent::Notice { level, key, params: Default::default() });
                     }
@@ -708,6 +710,7 @@ mod tests {
             effort: None,
             effort_due: false,
             permission: PermissionLevel::Auto,
+            is_level_new: false,
             resume: None,
             fork: false,
             instructions: None,

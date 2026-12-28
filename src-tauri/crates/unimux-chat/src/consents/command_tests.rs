@@ -11,7 +11,7 @@ fn posix(text: &str) -> Option<String> {
 /// What the project in `D:/Work/My App` is offered.
 fn in_project(text: &str, shell: Shell) -> Option<String> {
     let root = if cfg!(windows) { "D:\\Work\\My App" } else { "/work/My App" };
-    read(text, shell, Some(Path::new(root)))?.rule.map(Rule::name)
+    read(text, shell, Some(&Place { root: root.into(), dir: root.into() }))?.rule.map(Rule::name)
 }
 
 const ALL: [Shell; 3] = [Shell::Posix, Shell::PowerShell, Shell::Unknown];
@@ -392,6 +392,16 @@ fn a_script_that_publishes_or_drops_data_has_no_rule() {
         "make deploy",
         "make publish",
         "make db/drop",
+        "make install",
+        "npm run prerelease",
+        "npm run autorelease",
+        "npm run releases",
+        "npm run DBReset",
+        "npm run resetdb",
+        "npm run publish.js",
+        "npm run task -- db.reset",
+        "npm run task -- --publish=a.ts",
+        "npm run tsx -- scripts/deploy.ts",
         "cargo run -- migrate",
     ] {
         for shell in ALL {
@@ -403,6 +413,12 @@ fn a_script_that_publishes_or_drops_data_has_no_rule() {
         "npm run build:check",
         "npm run dropdown",
         "npm run cargo -- build --release",
+        "npm run build:preset",
+        "npm run test -- src/publish.test.ts",
+        "npm run test src/file-upload.test.ts",
+        "npm run test -- --testPathPattern=src/deploy.test.ts",
+        "npm run lint -- src/release.ts",
+        "cargo run -- fixtures/deploy.json",
         "cargo build --release",
         "make build",
     ] {
@@ -418,6 +434,8 @@ fn a_script_that_publishes_or_drops_data_has_no_rule() {
     ] {
         assert!(sends_out(text), "{text}");
     }
+    assert!(sends_out("npm run prerelease") && sends_out("npx tsx scripts/deploy.ts"));
+    assert!(!sends_out("npx vitest run src/publish.test.ts") && !sends_out("node a.mjs docs/releases/1.md"));
     assert!(!sends_out("cargo build --release && node a.mjs") && !sends_out("rm -rf build"));
 }
 
@@ -478,6 +496,9 @@ fn a_call_with_a_folder_before_it_and_a_filter_behind_it_is_still_one() {
         ("cd sub && cargo test 2>&1 | tail -5", "cargo test"),
         ("git --no-pager diff --stat", "git diff"),
         ("git diff HEAD~1", "git diff"),
+        ("git diff HEAD~1 -- src/a.ts", "git diff"),
+        ("grep -rn foo --exclude=.env* .", "grep"),
+        ("grep -rn \".*foo\" src", "grep"),
         ("git diff main..HEAD^ -w", "git diff"),
         ("git show HEAD^", "git show"),
         ("git log --oneline -5 --format=%h", "git log"),
@@ -523,6 +544,14 @@ fn a_call_with_a_folder_before_it_and_a_filter_behind_it_is_still_one() {
         "cat HEAD~1",
         "ls *.ts",
         "grep --file=*.ts x",
+        "grep -rh \"\" --include=.env* .",
+        "grep -rh \"\" --include=.env .",
+        "grep -rh \"\" --include=*.pem .",
+        "grep -rh \"\" --include=\"*.env*\" .",
+        "grep -rh \"\" --include \"*.env*\" .",
+        "rg \"\" -g \"*.env*\"",
+        "git diff -- .env",
+        "git diff -- ../x",
     ] {
         assert_eq!(posix(text), None, "{text}");
     }
@@ -544,4 +573,14 @@ fn the_whole_path_of_a_file_of_the_project_is_one_of_its_files() {
         assert!(in_project("Get-Content \"D:\\Work\\My App\\a.ts\"", Shell::PowerShell).is_some());
         assert_eq!(in_project("Get-Content \"D:\\Work\\Other\\a.ts\"", Shell::PowerShell), None);
     }
+}
+
+#[test]
+fn a_folder_that_is_there_is_what_a_script_works_on() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("sub/src/publish")).unwrap();
+    let place = Place { root: dir.path().into(), dir: dir.path().into() };
+    let rule = |text: &str| read(text, Shell::Posix, Some(&place)).unwrap().rule;
+    assert!(rule("npm run test -- sub/src/publish").is_some() && rule("cd sub && npm run test -- src/publish").is_some());
+    assert!(rule("npm run test -- src/publish").is_none() && rule("npm run sub/src/publish").is_none());
 }

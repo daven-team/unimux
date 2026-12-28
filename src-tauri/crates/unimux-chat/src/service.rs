@@ -266,6 +266,8 @@ pub(crate) struct Shared {
     pub wire: Arc<Coalescer>,
     pub actors: Mutex<HashMap<ThreadId, ActorHandle>>,
     next_actor: AtomicU64,
+    /// The threads whose level the user chose since their last session started (`SessionSpec::is_level_new`).
+    pub new_levels: Mutex<HashSet<ThreadId>>,
     /// The threads `start` is still making: they count as open.
     starting: Mutex<Vec<Starting>>,
     next_place: AtomicU64,
@@ -1406,6 +1408,7 @@ impl ChatService {
                 wire: Coalescer::new(),
                 actors: Mutex::new(HashMap::new()),
                 next_actor: AtomicU64::new(1),
+                new_levels: Mutex::default(),
                 starting: Mutex::new(Vec::new()),
                 next_place: AtomicU64::new(1),
                 git_works: Mutex::default(),
@@ -2149,7 +2152,12 @@ impl ChatService {
     pub async fn set_permission(&self, thread: &ThreadId, level: PermissionLevel) -> Result<(), ChatError> {
         let provider = self.shared.index.get(thread).ok_or_else(|| unknown_thread(thread))?.provider;
         let level = policy::permission_for(self.transport(&provider), level);
-        self.update_index(thread, |t| t.permission = level)?;
+        self.update_index(thread, |t| {
+            if t.permission != level {
+                self.shared.new_levels.lock().insert(thread.clone());
+            }
+            t.permission = level;
+        })?;
         self.ask(thread, |reply| Cmd::SetPermission { level, reply }).await?
     }
 

@@ -160,6 +160,7 @@ impl Harness {
             effort: None,
             effort_due: false,
             permission: PermissionLevel::Ask,
+            is_level_new: false,
             resume: Some(self.provider_session(t)),
             fork: true,
             instructions: None,
@@ -325,6 +326,16 @@ async fn without_a_ready_sandbox_codex_asks_about_everything_and_says_why() {
         let is_told =
             |e: &ThreadEvent| matches!(e, ThreadEvent::Notice { key, .. } if key == unimux_chat::notices::CODEX_NO_SANDBOX);
         assert_eq!(events.iter().filter(|e| is_told(e)).count(), 1, "{status}");
+        // Also when a chat that runs already goes to Auto, and not again at every start.
+        for (level, times) in [(Some(PermissionLevel::Ask), 0), (Some(PermissionLevel::Auto), 1), (None, 0)] {
+            match level {
+                Some(level) => h.svc.set_permission(&t, level).await.unwrap(),
+                None => h.svc.close(&t).await.unwrap(),
+            }
+            h.say(&t, "x").await;
+            let events = h.until_turn_end(&t).await;
+            assert_eq!(events.iter().filter(|e| is_told(e)).count(), times, "{status} {level:?}");
+        }
     }
 }
 

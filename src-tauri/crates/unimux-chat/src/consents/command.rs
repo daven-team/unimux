@@ -5,7 +5,7 @@
 //! listed - has no rule, and the user is asked. Programs that run what their arguments say (`node -e`, `npx`, `bash -c`, `env`,
 //! `xargs`, `find -exec`, `git -c`) stand in no rule at all, nor does a script whose name says that it publishes or drops data.
 use std::iter::Peekable;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::str::Chars;
 
 use serde::{Deserialize, Serialize};
@@ -263,9 +263,9 @@ const RULES: &[Rule] = &[
     rule("vitest", &["run"], &["-t", "--coverage", "--bail"], Rest::Words),
     rule("jest", &[], &["-t", "--coverage", "--runInBand", "-i", "-u", "--ci"], Rest::Words),
     rule("git", &["status"], &["-s", "--short", "-b", "--branch", "--porcelain", "-uno", "-uall"], Rest::Words),
-    rule("git", &["diff"], DIFF, Rest::Revisions),
-    rule("git", &["show"], &["--stat", "--name-only", "--name-status", "--oneline", "--no-color", "--format"], Rest::Revisions),
-    rule("git", &["log"], LOG, Rest::Revisions),
+    passing("git", &["diff"], DIFF, Rest::Revisions),
+    passing("git", &["show"], &["--stat", "--name-only", "--name-status", "--oneline", "--no-color", "--format"], Rest::Revisions),
+    passing("git", &["log"], LOG, Rest::Revisions),
     rule("git", &["blame"], &["-L", "-w"], Rest::Revisions),
     rule("git", &["stash", "list"], &[], Rest::Nothing),
     rule("git", &["branch"], &["--show-current", "--list", "-a", "-r", "-v", "-vv"], Rest::Nothing),
@@ -309,7 +309,7 @@ const TAKES_CODE: &[&str] = &[
 /// Words in the name of a script or a target that say it sends something out, or drops data.
 #[rustfmt::skip]
 const DOES_MORE: &[&str] = &[
-    "release", "push", "upload", "reset", "drop", "migrate", "migration", "migrations", "destroy", "seed", "wipe", "purge", "nuke",
+    "push", "upload", "drop", "migrate", "migration", "migrations", "destroy", "seed", "wipe", "purge", "nuke",
     "rollback", "truncate", "uninstall", "teardown",
 ];
 
@@ -327,23 +327,45 @@ pub(super) fn parts_of(text: &str) -> Vec<String> {
     out
 }
 
-/// `predeploy` and `republish` too.
+/// `predeploy`, `republish` and `autorelease` too.
 fn is_sending(part: &str) -> bool {
-    part.contains("deploy") || part.contains("publish")
+    ["deploy", "publish", "release"].iter().any(|word| part.contains(word))
 }
 
 fn does_more(text: &str) -> bool {
-    // A build of a kind, not a release.
-    text != "--release" && parts_of(text).iter().any(|part| is_sending(part) || DOES_MORE.contains(&part.as_str()))
+    // A build of a kind, not a release. `resetdb` and `DBReset` are one part each.
+    let says_so = |part: &String| {
+        is_sending(part) || part.contains("reset") && !part.contains("preset") || DOES_MORE.contains(&part.as_str())
+    };
+    text != "--release" && parts_of(text).iter().any(says_so)
+}
+
+/// Scripts that are only another name of a program, which runs the file it is given.
+const RUNS_FILES: &[&str] = &["node", "tsx", "ts-node", "vite-node", "bun", "deno", "python", "py", "sh", "bash", "zx", "esno"];
+/// Endings of files that a test or a check is told to look at.
+#[rustfmt::skip]
+const FILE_ENDINGS: &[&str] = &[
+    "ts", "tsx", "js", "jsx", "mjs", "cjs", "mts", "cts", "vue", "svelte", "json", "md", "mdx", "css", "scss", "less", "html", "py",
+    "rs", "go", "java", "kt", "rb", "php", "cs", "yml", "yaml", "toml", "txt", "snap",
+];
+
+fn has_file_ending(text: &str) -> bool {
+    text.rsplit_once('.').is_some_and(|(name, end)| !name.is_empty() && FILE_ENDINGS.contains(&end))
+}
+
+/// `src/publish.test.ts` is a test of it, whoever runs that, and `docs/releases/1.md` does nothing.
+fn is_harmless_file(text: &str) -> bool {
+    let is_test = has_file_ending(text) && [".test.", ".spec.", "_test."].iter().any(|mark| text.contains(mark));
+    is_test || [".md", ".mdx", ".txt", ".snap"].iter().any(|end| text.ends_with(end))
 }
 
 /// Whether the command may publish, push or deploy, so that every single time is a new question.
 pub fn sends_out(text: &str) -> bool {
     let words = text.split(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | ';' | '&' | '|' | '(' | ')'));
     words
-        .filter(|word| *word != "--release")
+        .filter(|word| *word != "--release" && !is_harmless_file(word))
         .flat_map(parts_of)
-        .any(|part| is_sending(&part) || part == "push" || part == "release")
+        .any(|part| is_sending(&part) || part == "push")
 }
 
 /// How a command reads: the shell, and the folder of the project as `/` writes it.
@@ -351,6 +373,16 @@ pub fn sends_out(text: &str) -> bool {
 struct Reader<'a> {
     shell: Shell,
     root: Option<&'a str>,
+    /// Where the call runs.
+    dir: Option<&'a Path>,
+}
+
+/// Where a command is run.
+#[derive(Debug)]
+pub struct Place {
+    /// The folder of the project.
+    pub root: PathBuf,
+    pub dir: PathBuf,
 }
 
 /// A command that is one call in the end, taken apart.
@@ -365,9 +397,8 @@ pub struct Read {
 
 /// Reads a command. Agents write three things around a call: `cd sub &&` before it, `2>&1` behind it, and a filter that shortens
 /// what it says (`| tail -30`). None of them does anything by itself. `None` for any other command of more than one call.
-pub fn read(text: &str, shell: Shell, root: Option<&Path>) -> Option<Read> {
-    let root = root.and_then(Path::to_str).map(written).map(|root| root.trim_end_matches('/').to_string());
-    let reader = Reader { shell, root: root.as_deref().filter(|root| root.contains('/')) };
+pub fn read(text: &str, shell: Shell, place: Option<&Place>) -> Option<Read> {
+    let root = place.and_then(|place| place.root.to_str()).map(written).map(|root| root.trim_end_matches('/').to_string());
     let mut steps = split(text, "&&");
     let last = steps.pop()?;
     let into = match steps.as_slice() {
@@ -375,12 +406,14 @@ pub fn read(text: &str, shell: Shell, root: Option<&Path>) -> Option<Read> {
         [step] => match words(step, shell)?.as_slice() {
             // The `cd` of cmd stays on its drive.
             [cd, folder] if cd.text == "cd" && !cd.quoted && (shell != Shell::Unknown || !folder.text.contains(':')) => {
-                Some(place(&folder.text)?)
+                Some(folder_of(&folder.text)?)
             }
             _ => return None,
         },
         _ => return None,
     };
+    let dir = place.map(|place| place.dir.join(into.as_deref().unwrap_or("")));
+    let reader = Reader { shell, root: root.as_deref().filter(|root| root.contains('/')), dir: dir.as_deref() };
     let mut calls = split(last, "|").into_iter();
     let words = words(quiet(calls.next()?, shell), shell)?;
     for filter in calls {
@@ -444,7 +477,7 @@ fn written(path: &str) -> String {
 }
 
 /// The folder of a `cd`; whether it lies in the project is for [`super::place::Ground`] to say.
-fn place(text: &str) -> Option<String> {
+fn folder_of(text: &str) -> Option<String> {
     let is_plain = text.bytes().all(|b| b.is_ascii_alphanumeric() || b" _./:@+-\\".contains(&b));
     let is_free = !text.split(['/', '\\']).any(|step| is_secret_name(step) || is_guarded_name(step));
     (is_plain && is_free && !text.starts_with('-')).then(|| written(text))
@@ -472,10 +505,21 @@ fn find(words: &[Word], reader: Reader) -> Option<&'static Rule> {
 fn takes(rule: &Rule, words: &[Word], reader: Reader) -> bool {
     let mut is_behind = false;
     let mut names = 0;
+    let mut script = None;
     let is_inside = |text: &str| reader.is_inside(rule, text);
     for Word { text, quoted } in words {
-        if rule.runs_what_it_names() && does_more(text) {
-            return false;
+        if rule.runs_what_it_names() {
+            // The words behind the name of the script are for it: one that is a file is what it works on.
+            let takes_files = rule.program != "make" && script.is_none_or(|name| !RUNS_FILES.contains(&name));
+            let is_behind_name = takes_files && (script.is_some() || is_behind);
+            let is_free = |word: &str| !does_more(word) || is_behind_name && reader.is_file(word);
+            let is_fine = text.split_once('=').map_or_else(|| is_free(text), |(name, value)| !does_more(name) && is_free(value));
+            if !is_fine || rule.program == "make" && is_install(text) {
+                return false;
+            }
+            if !text.starts_with('-') && !is_behind && rule.rest == Rest::Script {
+                script.get_or_insert(text.as_str());
+            }
         }
         if is_behind {
             let name = text.split('=').next().unwrap_or(text);
@@ -505,8 +549,9 @@ fn takes(rule: &Rule, words: &[Word], reader: Reader) -> bool {
                 // `env` prints the environment, wherever npm looks for the name of the script.
                 Rest::Script => is_inside(text) && text != "env",
                 Rest::Names => is_inside(text) && is_name(text),
-                Rest::Text => is_inside(text) || *quoted && is_message(text),
-                Rest::Search => is_inside(text) || *quoted && (is_first || is_message(text)),
+                // `find` only names what it finds.
+                Rest::Text => is_inside(text) || *quoted && is_message(text) && (rule.program == "find" || !finds_secrets(text)),
+                Rest::Search => is_inside(text) || *quoted && !finds_secrets(text) && (is_first || is_message(text)),
                 Rest::Revisions => {
                     is_inside(text) || text != ".." && text.split("..").all(|name| name.is_empty() || is_inside(revision(name)))
                 }
@@ -526,6 +571,17 @@ fn takes(rule: &Rule, words: &[Word], reader: Reader) -> bool {
     !matches!(rule.rest, Rest::Script | Rest::Lines) || names > 0
 }
 
+/// `make install` writes outside the project.
+fn is_install(target: &str) -> bool {
+    parts_of(target).iter().any(|part| part == "install")
+}
+
+/// Whether a pattern of file names is meant for files with secrets.
+fn finds_secrets(pattern: &str) -> bool {
+    let name = pattern.rsplit('/').next().unwrap_or(pattern).trim_matches('*');
+    pattern.contains('*') && (is_secret_name(name) || is_guarded_name(name))
+}
+
 fn is_known_flag(rule: &Rule, text: &str, reader: Reader) -> bool {
     let (name, value) = text.split_once('=').map_or((text, None), |(name, value)| (name, Some(value)));
     let is_number = name.len() > 1 && name[1..].bytes().all(|b| b.is_ascii_digit());
@@ -537,7 +593,13 @@ fn is_known_flag(rule: &Rule, text: &str, reader: Reader) -> bool {
     let is_value = |value: &str| {
         // git is a program that gets the value as it stands; a `.cmd` would read it once more.
         let is_plain = value.bytes().all(|b| b.is_ascii_alphanumeric() || b"_.*/-".contains(&b));
-        reader.is_inside(rule, value) || rule.program == "git" && is_message(value) || FILE_PATTERNS.contains(&name) && is_plain
+        // Such files may be left out, not looked for.
+        let is_secret = is_secret_name(value.trim_matches('*')) || is_guarded_name(value) || value.starts_with('.');
+        match name {
+            "--include" => is_plain && !is_secret,
+            _ if FILE_PATTERNS.contains(&name) => is_plain,
+            _ => reader.is_inside(rule, value) || rule.program == "git" && is_message(value),
+        }
     };
     (is_listed(name) || is_joined || is_number && rule.flags.contains(&"-#")) && value.is_none_or(is_value)
 }
@@ -555,6 +617,11 @@ fn is_range(text: &str) -> bool {
 }
 
 impl Reader<'_> {
+    /// A file, by the ending of its name or because it is there.
+    fn is_file(self, text: &str) -> bool {
+        has_file_ending(text) || text.contains(['/', '\\']) && self.dir.is_some_and(|dir| dir.join(written(text)).exists())
+    }
+
     /// [`is_inside`], also for the whole path of a file of the project.
     fn is_inside(self, rule: &Rule, text: &str) -> bool {
         // The rest of a path of the project; its beginning may have any letters.

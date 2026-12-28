@@ -641,6 +641,7 @@ fn lab_knowing(ctx: crate::chat_wiring::tests::TestContext, refs: &[&str]) -> (L
         model: None,
         effort: None,
         permission: PermissionLevel::Ask,
+        is_default_permission: false,
         instructions: "Work.".into(),
         skills: Vec::new(),
         skills_block: None,

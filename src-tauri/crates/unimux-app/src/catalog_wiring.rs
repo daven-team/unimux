@@ -300,6 +300,7 @@ pub fn resolve_launch(ctx: &Arc<AppContext>, agent_ref: &str, project_id: Option
             "auto" => PermissionLevel::Auto,
             _ => PermissionLevel::Ask,
         },
+        is_default_permission: parts.is_default_permission,
         instructions: parts.instructions,
         skills: parts.skills,
         skills_block: parts.skills_block,

@@ -82,6 +82,8 @@ export interface AgentLaunchSpec {
   /** The effort of `model`, else of the provider's default model. */
   effort?: string;
   permission: PermissionLevel;
+  /** The agent names no level: `permission` is the user's default. */
+  isDefaultPermission?: boolean;
   instructions: string;
   skills: string[];
   /** What a session is told about the skills, after the instructions; left out when there is nothing to tell. */

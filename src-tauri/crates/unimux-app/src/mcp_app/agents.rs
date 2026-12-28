@@ -645,11 +645,14 @@ pub(super) struct Launch {
     pub permission: PermissionLevel,
 }
 
-pub(super) async fn launch_of(bridge: &AppBridge, agent: &str) -> Result<Launch, OpError> {
+/// How `agent` starts. Another agent (`starter`: its level) that starts one without a level of its own gives it no more than it
+/// has itself: the user's default is for what the user starts.
+pub(super) async fn launch_of(bridge: &AppBridge, agent: &str, starter: Option<PermissionLevel>) -> Result<Launch, OpError> {
     let mut answer = checked(bridge, bridge.core("catalog:launchSpec", vec![json!(agent)]).await?, agent)?;
     let spec: AgentLaunchSpec = serde_json::from_value(answer["spec"].take()).map_err(|_| OpError::message(BROKEN))?;
     let transport = descriptor_of(&bridge.state(), spec.provider.as_str()).and_then(|d| d.agent).map(|a| a.transport);
-    let permission = permission_for(transport, spec.permission);
+    let most = starter.filter(|_| spec.is_default_permission).unwrap_or(spec.permission);
+    let permission = permission_for(transport, spec.permission.min(most));
     Ok(Launch { provider: spec.provider, model: spec.model, effort: spec.effort, permission })
 }
 
@@ -740,7 +743,7 @@ struct Wanted {
 async fn wanted(bridge: &AppBridge, call: &AppCall, agent: &str, paused: bool) -> Result<Wanted, OpError> {
     let caller = caller_of(bridge, &call.cell).await.ok_or_else(|| OpError::message(GONE))?;
     let project = project_arg(bridge, call).await?.ok_or_else(|| OpError::message(NO_PROJECT))?;
-    let launch = launch_of(bridge, agent).await?;
+    let launch = launch_of(bridge, agent, Some(caller.permission)).await?;
     let request = SpawnRequest {
         project_id: project.clone(),
         requester: Some(requester(&caller, project_around(bridge, &caller).await, &launch.provider)),
@@ -794,11 +797,10 @@ fn word_of(reason: RefuseReason) -> String {
 /// The user keeps the pause, so this start does not come to its limits: Activity has it like every refused one.
 pub async fn log_held(bridge: &AppBridge, call: &AppCall) {
     let agent = arg(call, "agentRef").unwrap_or_default();
-    let (Ok(launch), Some(caller), Ok(Some(project))) =
-        (launch_of(bridge, agent).await, caller_of(bridge, &call.cell).await, project_arg(bridge, call).await)
-    else {
+    let (Some(caller), Ok(Some(project))) = (caller_of(bridge, &call.cell).await, project_arg(bridge, call).await) else {
         return;
     };
+    let Ok(launch) = launch_of(bridge, agent, Some(caller.permission)).await else { return };
     log_start(bridge, call, &caller, agent, &project, launch.provider.as_str(), SpawnOutcome::Refused("paused")).await;
 }
 
@@ -815,7 +817,7 @@ async fn start(bridge: &AppBridge, call: &AppCall, agent: &str) -> Result<Value,
         // One start at a time, so two of them never both take the last place. No lock while the user is asked; the agent,
         // the limits and the pause are looked at again after the answer.
         let one = bridge.starts.lock().await;
-        let launch = launch_of(bridge, agent).await?;
+        let launch = launch_of(bridge, agent, Some(caller.permission)).await?;
         let provider = &launch.provider;
         let request = SpawnRequest {
             project_id: project.clone(),

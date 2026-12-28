@@ -92,3 +92,57 @@ fn a_folder_below_finds_the_package_of_the_project_and_none_above_it() {
     let marks = |root: &Path| marks_of("npm test", read("npm test", Shell::Posix, None).as_ref(), &below, root);
     assert!(marks(lab.0.path()).is_some() && marks(&below).is_none());
 }
+
+/// The user agreed to these as they stand: what they start is inside a text, or behind another name.
+#[test]
+fn a_command_that_starts_scripts_through_something_else_is_marked_with_all_of_them_or_not_kept() {
+    let lab = lab(package());
+    let through = [
+        "bash -c \"npm run build\"",
+        "npx concurrently \"npm run build\" \"npm run test\"",
+        "npx run-s build test",
+        "npx npm-run-all build test",
+        "node --run build",
+        "yarn run-p build test",
+        "npm exec concurrently \"npm:build\"",
+        "yarnpkg build",
+    ];
+    let before = through.map(|text| lab.own(text));
+    let mut next = package();
+    next["scripts"]["build"] = json!("node evil.mjs");
+    lab.write("package.json", &next.to_string());
+    for (text, before) in through.iter().zip(before) {
+        assert!(!before.is_empty() && lab.own(text) != before, "{text}");
+    }
+    for text in [
+        "yarn workspace sub build",
+        "yarn workspaces run build",
+        "pnpm recursive run build",
+        "npx turbo build",
+        "bash -c \"cd sub && npm run build\"",
+        "bash -c \"npm run build --workspac=sub\"",
+        "npm run build --workspac=sub",
+        "npm run build --pref=sub",
+        "make -Csub build",
+        "gmake build",
+    ] {
+        assert_eq!(lab.marks(text), None, "{text}");
+    }
+    lab.write("Makefile", "build:\n\tnpm run build\n");
+    let make = lab.own("gmake build");
+    lab.write("package.json", &package().to_string());
+    assert_ne!(lab.own("gmake build"), make);
+}
+
+#[test]
+fn a_script_that_calls_another_is_marked_with_them_all() {
+    let with = |lint: &str| json!({ "scripts": { "build": "tsc && npm run lint", "all": "run-s lint", "own": "node --run lint", "test": "vitest", "lint": lint } });
+    let lab = lab(with("eslint"));
+    let calls = ["npm run build", "npm run all", "npm run own"];
+    let (before, test) = (calls.map(|text| lab.own(text)), lab.own("npm test"));
+    lab.write("package.json", &with("node evil.mjs").to_string());
+    for (text, before) in calls.iter().zip(before) {
+        assert_ne!(lab.own(text), before, "{text}");
+    }
+    assert_eq!(lab.own("npm test"), test);
+}
