@@ -27,7 +27,7 @@ use crate::shared::{
     GitProjectRelation, GitPushRequest, GitPushTarget, GitStatus, RelationKind,
 };
 use crate::text::{is_js_space, js_trim, redact_secrets, trim_git_text};
-use crate::{Git, GitErrorCode, GitFailure, GitResult, PUSH_TARGET_TTL, RunOptions, RunOutput, paths, trust};
+use crate::{Git, GitErrorCode, GitFailure, GitResult, PUSH_TARGET_TTL, RunOptions, RunOutput, STATUS_SHARE, paths, trust};
 
 pub const PARENT: &str = "To repozytorium nadrzędne wobec projektu: zapisy są wyłączone.";
 pub use crate::clone::BUSY;
@@ -266,7 +266,9 @@ impl Git {
 
     // ---------- reads that need trust ----------
 
-    /// `status(dir, scope)`: identical calls share one run (a window focus asks the Files tree and the Git panel at once).
+    /// `status(dir, scope)`: identical calls share one run (a window focus asks the Files tree and the Git panel at once). Who asks
+    /// while that run has been reading for longer than [`STATUS_SHARE`] gets a new one, so no answer is much older than its
+    /// request: the second look after an agent's turn (turnRefresh.ts) is there for what was written since the first.
     pub fn status(
         self: &Arc<Self>,
         dir: &str,
@@ -274,12 +276,25 @@ impl Git {
     ) -> impl Future<Output = GitResult<GitStatus>> + Send + 'static + use<> {
         let key = format!("status\0{}\0{dir}\0{}", self.generation(), scope.unwrap_or(""));
         let (me, dir, scope) = (self.clone(), dir.to_string(), scope.map(str::to_string));
-        self.shared(&key, async move { me.read_status(&dir, scope.as_deref()).await })
+        let own_key = key.clone();
+        self.shared(&key, async move { me.read_status(&dir, scope.as_deref(), &own_key).await })
     }
 
-    async fn read_status(&self, dir: &str, scope: Option<&str>) -> GitResult<GitStatus> {
+    /// `key`: the one this run is shared under.
+    async fn read_status(&self, dir: &str, scope: Option<&str>, key: &str) -> GitResult<GitStatus> {
         let root = self.root(dir).await?;
         self.require_trust(&root, false).await?;
+        let mut reading = std::pin::pin!(self.read_changes(root, scope));
+        match tokio::time::timeout(STATUS_SHARE, &mut reading).await {
+            Ok(status) => status,
+            Err(_) => {
+                self.inflight.close(key);
+                reading.await
+            }
+        }
+    }
+
+    async fn read_changes(&self, root: String, scope: Option<&str>) -> GitResult<GitStatus> {
         let args = ["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=normal"];
         // Where the branch pushes to is read beside the status, for the branch that HEAD names; the status has the last word.
         let options = self.read_truncatable();

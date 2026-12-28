@@ -64,6 +64,9 @@ pub const ROOT_TTL: Duration = Duration::from_millis(5000);
 pub const SCAN_TTL: Duration = Duration::from_millis(3000);
 /// How long the worktree list of a repository answers where a read of one of them runs (a change always asks git).
 pub const WORKTREES_TTL: Duration = Duration::from_millis(3000);
+/// How long a status that already reads the files also answers those who ask now. Longer than two views that ask at once need,
+/// shorter than what lies between the two looks after an agent's turn.
+pub const STATUS_SHARE: Duration = Duration::from_millis(300);
 /// How long a push target and the remote list are reused while the local configuration file is unchanged (G3).
 pub const PUSH_TARGET_TTL: Duration = Duration::from_millis(30_000);
 /// `EXISTS_TIMEOUT_MS` of src/main/fsProbe.ts.
@@ -216,7 +219,7 @@ impl Git {
         if !path_exists(dir, EXISTS_TIMEOUT).await {
             return Err(GitFailure::new(GitErrorCode::Gone, runner::GONE));
         }
-        // The git directories come in the same answer: the scan that follows needs them.
+        // The git directories come in the same answer: the scan that follows needs them, where it was the root that was asked.
         let ask = ["rev-parse", "--show-toplevel", "--absolute-git-dir", "--git-common-dir"];
         let out = match self.run(dir, &ask, &self.read_options()).await {
             Ok(out) => out,
@@ -228,8 +231,9 @@ impl Git {
         let lines: Vec<&str> = text::js_trim(&out.stdout).split('\n').map(text::js_trim).collect();
         let root = match lines[..] {
             [root, git_dir, common] => {
-                // Any other relative answer counts from `dir`, which can be a link: `git_dirs` asks in the root then.
-                if common == ".git" || std::path::Path::new(common).is_absolute() {
+                // Asked in another folder, git can speak of another repository than in the root (`core.worktree`), and a relative
+                // answer counts from that folder. Every command runs in the root, so `git_dirs` asks there then.
+                if paths::same_path(dir, root) {
                     let dirs = GitDirs { git_dir: git_dir.to_string(), common_dir: paths::resolve(root, common) };
                     self.dirs.lock().remember(root.to_string(), dirs);
                 }

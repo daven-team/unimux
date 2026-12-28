@@ -7,13 +7,13 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
 use crate::handler::handle_git;
 use crate::paths::realpath_native;
-use crate::{Git, GitErrorCode, GitOptions, WORKTREES_TTL};
+use crate::{Git, GitErrorCode, GitOptions, STATUS_SHARE, WORKTREES_TTL, paths};
 
 struct Lab {
     _tmp: tempfile::TempDir,
@@ -35,6 +35,22 @@ impl Lab {
 
     fn git(&self) -> Arc<Git> {
         Arc::new(Git::new(GitOptions { env: Some(self.env.clone()), ..Default::default() }))
+    }
+
+    /// Runs `script` with Node where git would run; the file it may write to is its NOTES.
+    fn stand_in(&self, script: &str) -> (Arc<Git>, PathBuf) {
+        let (file, notes) = (self.dir.join("stand-in-git.cjs"), self.dir.join("notes.txt"));
+        std::fs::write(&file, script).unwrap();
+        let mut env = self.env.clone();
+        env.insert("NOTES".into(), notes.clone().into());
+        let options = GitOptions {
+            bin: "node".into(),
+            prefix_args: vec![file.into()],
+            env: Some(env),
+            read_timeout: Duration::from_secs(60),
+            ..Default::default()
+        };
+        (Arc::new(Git::new(options)), notes)
     }
 
     fn sh(&self, cwd: &Path, args: &[&str]) {
@@ -60,6 +76,14 @@ impl Lab {
         self.sh(dir, &["add", "."]);
         self.sh(dir, &["commit", "-q", "--allow-empty", "-m", message]);
     }
+}
+
+fn has_node() -> bool {
+    let found = Command::new("node").arg("--version").stdin(Stdio::null()).output().is_ok_and(|out| out.status.success());
+    if !found {
+        eprintln!("Node is missing: the stand-in git case is skipped");
+    }
+    found
 }
 
 fn s(path: &Path) -> String {
@@ -135,7 +159,17 @@ async fn the_answer_about_the_root_brings_the_git_directories_of_every_kind_of_c
     let dir = lab.repo("work", 1);
     let linked = lab.dir.join("work-wt-a");
     lab.sh(&dir, &["worktree", "add", "-q", "-b", "a", &s(&linked)]);
-    for (place, is_known) in [(dir.clone(), true), (linked.clone(), true), (linked.join("sub"), true), (dir.join("sub"), false)] {
+    // `core.worktree` puts the files elsewhere: into a folder of the repository, and into another repository.
+    let (moved, away, other) = (lab.repo("moved", 1), lab.dir.join("work-wt-away"), lab.repo("other", 1));
+    lab.sh(&moved, &["config", "core.worktree", "../sub"]);
+    lab.sh(&dir, &["worktree", "add", "-q", "-b", "away", &s(&away)]);
+    lab.sh(&dir, &["config", "extensions.worktreeConfig", "true"]);
+    lab.sh(&away, &["config", "--worktree", "core.worktree", &s(&other)]);
+    assert!(paths::same_path(&lab.git().root(&s(&moved)).await.unwrap(), &s(&moved.join("sub"))));
+    assert!(paths::same_path(&lab.git().root(&s(&away)).await.unwrap(), &s(&other)));
+    let in_root = [&dir, &linked].map(|place| (place.clone(), true));
+    let elsewhere = [dir.join("sub"), linked.join("sub"), moved, away].map(|place| (place, false));
+    for (place, is_known) in in_root.into_iter().chain(elsewhere) {
         let git = lab.git();
         let root = git.root(&s(&place)).await.unwrap();
         assert_eq!(git.dirs.lock().get(&root).is_some(), is_known, "{place:?}");
@@ -143,6 +177,31 @@ async fn the_answer_about_the_root_brings_the_git_directories_of_every_kind_of_c
         let asked = lab.git().git_dirs(&root).await.unwrap();
         assert_eq!(git.git_dirs(&root).await.unwrap(), asked, "{place:?}");
     }
+}
+
+/// A hook that the banner never named, or one put there after the user said yes, must not run.
+#[tokio::test]
+async fn the_hooks_of_a_repository_with_its_files_elsewhere_are_asked_about_too() {
+    let lab = Lab::new();
+    let dir = lab.repo("moved", 1);
+    lab.sh(&dir, &["config", "core.worktree", "../sub"]);
+    let hook = dir.join(".git").join("hooks").join("pre-commit");
+    let write_hook = |text: &str| {
+        std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+        std::fs::write(&hook, text).unwrap();
+    };
+    write_hook("#!/bin/sh\nexit 0\n");
+    #[cfg(unix)]
+    std::fs::set_permissions(&hook, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let git = lab.git();
+    let info = ask(&git, &dir, "trust", json!({})).await.unwrap();
+    assert_eq!(info["keys"], json!(["core.worktree", "hooks/pre-commit"]));
+    ask(&git, &dir, "trustGrant", json!({ "requestId": id() })).await.unwrap();
+    assert_eq!(ask(&git, &dir, "trust", json!({})).await.unwrap()["state"], "trusted");
+    write_hook("#!/bin/sh\necho another\n");
+    assert_eq!(ask(&git, &dir, "trust", json!({})).await.unwrap()["state"], "untrusted");
+    let commit = ask(&git, &dir, "commit", json!({ "requestId": id(), "message": "no" })).await;
+    assert_eq!(commit, Err(GitErrorCode::Untrusted));
 }
 
 #[tokio::test]
@@ -198,24 +257,12 @@ process.exit(done.status ?? 1);
 
 #[tokio::test]
 async fn a_first_status_checks_the_trust_first_and_reads_the_rest_side_by_side() {
-    if !Command::new("node").arg("--version").stdin(Stdio::null()).output().is_ok_and(|o| o.status.success()) {
-        eprintln!("Node is missing: the stand-in git case is skipped");
+    if !has_node() {
         return;
     }
     let lab = Lab::new();
     let dir = lab.repo("work", 1);
-    let (script, notes) = (lab.dir.join("noting-git.cjs"), lab.dir.join("notes.txt"));
-    std::fs::write(&script, NOTING_GIT).unwrap();
-    let mut env = lab.env.clone();
-    env.insert("NOTES".into(), notes.clone().into());
-    let patient = std::time::Duration::from_secs(60);
-    let git = Arc::new(Git::new(GitOptions {
-        bin: "node".into(),
-        prefix_args: vec![script.into()],
-        env: Some(env),
-        read_timeout: patient,
-        ..Default::default()
-    }));
+    let (git, notes) = lab.stand_in(NOTING_GIT);
     let status = ask(&git, &dir, "status", json!({})).await.unwrap();
     assert_eq!(status["push"]["url"], "https://example.com/r.git");
     let notes = std::fs::read_to_string(&notes).unwrap();
@@ -224,4 +271,48 @@ async fn a_first_status_checks_the_trust_first_and_reads_the_rest_side_by_side()
         assert!(at(scan) < at("begin status"), "{scan} comes before the status: {notes}");
     }
     assert_eq!(notes.lines().filter(|line| *line == "begin rev-parse").count(), 1, "{notes}");
+}
+
+/// Its status reads the files, says so in NOTES, and answers only once there is a file NOTES.go.
+const SLOW_GIT: &str = r#"const fs = require('fs'); const args = process.argv.slice(2);
+const done = require('child_process').spawnSync('git', args, { windowsHide: true });
+if (args.includes('status')) {
+  fs.appendFileSync(process.env.NOTES, 'read\n');
+  const from = Date.now();
+  while (!fs.existsSync(`${process.env.NOTES}.go`) && Date.now() - from < 30000) {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
+  }
+}
+fs.writeSync(2, done.stderr);
+fs.writeSync(1, done.stdout);
+process.exit(done.status ?? 1);
+"#;
+
+/// The first look after a turn can take longer than the wait until the second one.
+#[tokio::test]
+async fn a_status_asked_for_while_a_slow_one_runs_sees_what_was_written_in_between() {
+    if !has_node() {
+        return;
+    }
+    let lab = Lab::new();
+    let dir = lab.repo("work", 1);
+    std::fs::write(dir.join("early.txt"), "early\n").unwrap();
+    let (git, notes) = lab.stand_in(SLOW_GIT);
+    let files = |status: crate::GitResult<crate::shared::GitStatus>| {
+        status.unwrap().files.into_iter().map(|file| file.path).collect::<Vec<_>>()
+    };
+    let first = [git.status(&s(&dir), None), git.status(&s(&dir), None)];
+    while std::fs::read_to_string(&notes).is_err() {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    tokio::time::sleep(STATUS_SHARE * 2).await;
+    std::fs::write(dir.join("late.txt"), "late\n").unwrap();
+    let second = git.status(&s(&dir), None);
+    std::fs::write(notes.with_extension("txt.go"), "").unwrap();
+    for shared in first {
+        assert_eq!(files(shared.await), ["early.txt"]);
+    }
+    assert_eq!(files(second.await), ["early.txt", "late.txt"]);
+    let reads = std::fs::read_to_string(&notes).unwrap().lines().count();
+    assert_eq!(reads, 2, "two requests at once still share one read");
 }

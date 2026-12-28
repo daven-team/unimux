@@ -182,6 +182,12 @@ impl Inflight {
         run
     }
 
+    /// The work under `key` goes on for those who have asked, and whoever asks from now on starts anew. Only for the work itself:
+    /// the entry is its own until it ends, or until it says this, once.
+    pub fn close(&self, key: &str) {
+        self.entries.lock().remove(key);
+    }
+
     /// How many keys are running (tests).
     pub fn running(&self) -> usize {
         self.entries.lock().len()
