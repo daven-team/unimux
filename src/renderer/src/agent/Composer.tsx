@@ -586,11 +586,13 @@ function ThreadComposer({ threadId }: { threadId: string }) {
       void (taker ? answer(input) : send(input, mode));
     },
   };
+  const { Project } = chatHost();
   return (
     <div className="chat-dock">
       <ChatFailureNote id={threadId} provider={thread?.provider} />
       <QueuePanel threadId={threadId} />
       <HeldHint threadId={threadId} card={card} />
+      {Project && <Project threadId={threadId} />}
       {thread?.channelId === undefined ? <MessageBox {...box} /> : <GroupBox {...box} channelId={thread.channelId} agentRef={thread.agentRef} />}
     </div>
   );
@@ -648,9 +650,11 @@ function DraftComposer({ draft, onFirstSend }: DraftComposerProps) {
     } else insertText(id, field, text);
   });
 
+  const { Project } = chatHost();
   return (
     <div className="chat-dock">
       <ChatFailureNote id={id} provider={provider} />
+      {Project && <Project draft={draft} />}
       <MessageBox
         id={id}
         field={field}

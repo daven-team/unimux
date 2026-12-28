@@ -121,6 +121,7 @@ import { automationsMessages } from './automationsMessages';
 import { skillsCalmMessages } from './skillsCalmMessages';
 import { teamCalmMessages } from './teamCalmMessages';
 import { calmMessages } from './calmMessages';
+import { agentGroupMessages } from './agentGroupMessages';
 /** In parts, and without `as const`: the type of all rows in one object is longer than the compiler can write out (TS7056).
  *  The names end with `Messages`, so that vite.messages.ts finds the parts too. A later part wins over an earlier one. */
 const olderMessages = {
@@ -209,6 +210,7 @@ const agentAppMessages = {
   ...chatHeadMessages,
   ...modelMessages,
   ...chatListMessages,
+  ...agentGroupMessages,
   ...cliCellMessages,
   ...cliStripMessages,
   ...behaviourMessages,

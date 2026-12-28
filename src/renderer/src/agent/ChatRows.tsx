@@ -56,11 +56,13 @@ interface ChatRowProps {
   question?: string;
   /** Its agent has another row beside it: the title tells them apart. */
   hasTitle?: boolean;
+  /** The project it works in, where the list has several. */
+  project?: string;
   now: number;
 }
 
 /** A chat by itself: the one of an unread answer. */
-export function ChatRow({ thread, threads, question, hasTitle = false, now }: ChatRowProps) {
+export function ChatRow({ thread, threads, question, hasTitle = false, project, now }: ChatRowProps) {
   const agent = useAgent(thread.agentRef, thread.provider);
   const title = useThreadTitle()(thread);
   const line = useSaid()(thread, threads, question);
@@ -71,7 +73,7 @@ export function ChatRow({ thread, threads, question, hasTitle = false, now }: Ch
       aria-level={1}
       media={<AgentAvatar agent={agent} mood={moodOf([thread], agent)} size="md" mark={faceMark(line)} />}
       name={agent.name}
-      mark={hasTitle ? title : null}
+      mark={[...(hasTitle ? [title] : []), ...(project ? [project] : [])].join(' · ') || null}
       about={title}
       line={line && { text: line.words, tone: line.tone }}
       at={saidAt(thread)}
@@ -108,7 +110,7 @@ export function NeedChatRow({ row, threads, questions, now }: {
   const mark = faceMark(line) ?? (needs ? 'ask' : undefined);
   return (
     <ListRow
-      testId={channel ? `channel-item-${channel.id}` : `thread-item-${shown.id}`}
+      testId={channel ? `need-channel-${channel.id}` : `thread-item-${shown.id}`}
       aria-level={1}
       media={channel
         ? <span className="list-row__pair"><AgentAvatarPair agents={[lead, member]} size="md" />{mark && <StatusMark kind={mark} className="list-row__state" />}</span>
@@ -127,7 +129,7 @@ export function NeedChatRow({ row, threads, questions, now }: {
 }
 
 /** One chat of an agent that has several, or of those behind a click. `isAlone`: it does not stand under its agent, so it says whose it is and of which project. */
-export function SubChatRow({ thread, now, level = 2, isAlone = false }: { thread: ChatThread; now: number; level?: 2 | 3; isAlone?: boolean }) {
+export function SubChatRow({ thread, now, level = 2, isAlone = false, project }: { thread: ChatThread; now: number; level?: number; isAlone?: boolean; project?: string }) {
   const { tr, language } = useI18n();
   const title = useThreadTitle()(thread);
   const agent = useAgent(thread.agentRef, thread.provider);
@@ -140,7 +142,7 @@ export function SubChatRow({ thread, now, level = 2, isAlone = false }: { thread
   const mark = faceMark(line);
   const at = saidAt(thread);
   const isWorking = line?.state === 'working';
-  const label = [shownTitle, ...(line && (mark || isWorking) ? [line.words] : []), ...(thread.unread > 0 ? [tr('Nieprzeczytane: {count}', { count: thread.unread })] : []), timeWords(at, now, language, tr)].join(', ');
+  const label = [shownTitle, ...(project ? [project] : []), ...(line && (mark || isWorking) ? [line.words] : []), ...(thread.unread > 0 ? [tr('Nieprzeczytane: {count}', { count: thread.unread })] : []), timeWords(at, now, language, tr)].join(', ');
   return (
     <Item
       ref={row}
@@ -166,9 +168,14 @@ export function SubChatRow({ thread, now, level = 2, isAlone = false }: { thread
         )
         : <span title={shownTitle}>{shownTitle}</span>}
       meta={isRenaming ? undefined
-        : mark ? <StatusMark kind={mark} />
-          : thread.unread > 0 || isWorking ? <RowState unread={thread.unread} isWorking={isWorking} />
-            : <span>{timeLabel(at, now, language, tr)}</span>}
+        : (
+          <>
+            {project && <span className="list-sub__project" title={project} data-testid="list-sub-project">{project}</span>}
+            {mark ? <StatusMark kind={mark} />
+              : thread.unread > 0 || isWorking ? <RowState unread={thread.unread} isWorking={isWorking} />
+                : <span>{timeLabel(at, now, language, tr)}</span>}
+          </>
+        )}
       selected={isSelected}
       onClick={() => goToThread(thread.id)}
       onContextMenu={(e) => {

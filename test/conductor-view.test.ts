@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// The conductor view (1.3.0, plan 10 OR-2.5): the channels in the list, the dialog of one, the header of the lead's chat with
+// The conductor view (1.3.0, plan 10 OR-2.5): the channels in the list, the header of the lead's chat with
 // its members, the rows of its requests with the correction, and the card of a copy of the files that stayed.
 import { act } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -27,7 +27,7 @@ const mc = {
 
 // A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
 const src = '../src/renderer/src/';
-let h: any; let store: any; let conductor: any; let view: any; let dialog: any; let card: any; let ui: any; let index: any; let directory: any; let toastRows: any; let list: any; let listUi: any; let confirms: any; let menus: any; let rows: any; let Fragment: any; let loose: any; let wire: any; let queue: any;
+let h: any; let store: any; let conductor: any; let view: any; let card: any; let ui: any; let index: any; let directory: any; let toastRows: any; let list: any; let confirms: any; let menus: any; let rows: any; let Fragment: any; let loose: any; let wire: any; let queue: any;
 let wireSeq = 0;
 /** Of the lead's thread, drawn with the next frame. */
 const push = async (...events: object[]) => {
@@ -43,15 +43,15 @@ beforeAll(async () => {
   Element.prototype.scrollIntoView = vi.fn();
   const load = (path: string) => import(/* @vite-ignore */ src + path);
   h = (await import('react')).createElement;
-  [store, conductor, view, dialog, card, ui, index, directory] = [
-    await load('store'), await load('routines/conductorStore'), await load('routines/ConductorView'), await load('routines/ChannelDialog'),
+  [store, conductor, view, card, ui, index, directory] = [
+    await load('store'), await load('routines/conductorStore'), await load('routines/ConductorView'),
     await load('routines/WorktreeCard'), await load('agent/agentUi'), await load('agent/threadIndex'), await load('agent/agentDirectory'),
   ];
   rows = await load('routines/GroupRequests');
   [loose, wire, queue] = [await load('agent/cards/LooseRequests'), await load('agent/wire'), await load('agent/QueuePanel')];
   await load('agent/mainHost');
   ({ toastRows } = await load('ui/Toast'));
-  [list, listUi] = [await load('agent/AgentList'), await load('agent/agentListUi')];
+  list = await load('agent/AgentList');
   ({ ConfirmHost: confirms } = await load('ui/ConfirmDialog'));
   ({ ContextMenuHost: menus } = await load('ui/ContextMenu'));
   ({ Fragment } = await import('react'));
@@ -124,23 +124,29 @@ describe('the channels of a project', () => {
   it('says which agents of a group are gone, and lets the user pick another lead', async () => {
     directory.setProviderViews([]);
     directory.setCatalogAgents([agent('Reviewer')]);
-    await show(list.AgentList, {});
+    await show(Fragment, { children: [h(list.AgentList, { key: 'l' }), h(menus, { key: 'm' })] });
     expect(q('channel-item-c').textContent).toContain('Niedostępni agenci: Lead, Tester');
     expect(await axeViolations(q('agent-list'))).toEqual([]);
     await click(q('channel-item-c'));
     expect(chat.start).not.toHaveBeenCalled();
     expect(toastRows().at(-1).text).toBe('Prowadzący tej grupy jest niedostępny. Wybierz innego.');
-    // It leads until the user says who does; whoever else is gone is still there to be taken out.
-    expect([q('channel-lead').textContent, q('channel-member-unimux-lead').textContent]).toEqual(['Prowadzi: lead (niedostępny)', 'lead (niedostępny)']);
-    expect([q('channel-member-unimux-tester').textContent, q('channel-member-unimux-tester').getAttribute('aria-pressed')]).toEqual(['tester (niedostępny)', 'true']);
-    await click(q('channel-cancel'));
-    // Its chat can still be read.
+    // It leads until the user says who does; whoever else is gone still stands there, to be taken out.
+    expect([q('channel-lead-unimux-lead').textContent, q('channel-lead-unimux-reviewer').textContent, q('channel-lead-unimux-tester')]).toEqual(['Lead (niedostępny)', 'Reviewer', null]);
+    expect(q('agent-item-unimux-tester').textContent).toContain('Nie ma już tego agenta');
+    await click(q('channel-lead-unimux-reviewer'));
+    expect(chat.channels.save.mock.calls).toEqual([[{ ...channel, leadAgentRef: 'unimux:reviewer', memberAgentRefs: ['unimux:lead', 'unimux:tester'] }]]);
+  });
+
+  it('still opens the chat of a group whose lead is gone', async () => {
+    directory.setProviderViews([]);
+    directory.setCatalogAgents([agent('Reviewer')]);
     await upsert(LEAD);
+    await show(list.AgentList, {});
     await click(q('channel-item-c'));
     expect(ui.useAgentUi.getState().visibleThreadId).toBe('lead');
   });
 
-  it('has a row that says who of the group said what, and the menu that edits and removes it', async () => {
+  it('has a row that says who of the group said what, and the menu that names it and ends it', async () => {
     await show(Fragment, { children: [h(list.AgentList, { key: 'l' }), h(confirms, { key: 'c' }), h(menus, { key: 'm' })] });
     const line = () => q('channel-item-c').querySelector('.list-row__line')!.textContent;
     await upsert({ ...LEAD, updatedAt: 5, lastMessage: { from: 'agent', text: 'Wydanie jest gotowe', at: 5 } }, thread('rev', 'unimux:reviewer', { automation: true, updatedAt: 4, lastMessage: { from: 'agent', text: 'Bez uwag', at: 4 } }));
@@ -149,69 +155,20 @@ describe('the channels of a project', () => {
     expect(document.querySelectorAll('[data-testid^="thread-item-"]')).toHaveLength(0);
     const menu = () => act(async () => { q('channel-item-c').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })); });
     await menu();
-    await click(q('channel-menu-edit'));
-    expect((q('channel-name') as HTMLInputElement).value).toBe('Team');
-    await click(q('channel-cancel'));
+    await click(q('channel-menu-rename'));
+    const name = q('channel-name') as HTMLInputElement;
+    expect(name.value).toBe('Team');
+    await typeInto(name, ' Reviews ');
+    await press(name, 'Enter');
+    expect(chat.channels.save.mock.calls).toEqual([[{ ...channel, name: 'Reviews' }]]);
+    expect(q('channel-item-c').textContent).toContain('Reviews');
     await menu();
     await click(q('channel-menu-remove'));
-    expect(q('dialog-confirm').textContent).toContain('Usunąć grupę „Team”?');
+    expect(q('dialog-confirm').textContent).toContain('Rozwiązać grupę „Reviews”?');
     await click(q('confirm-ok'));
+    // The agents stay.
+    expect([q('channel-item-c'), q('agent-item-unimux-reviewer') !== null]).toEqual([null, true]);
     expect(chat.channels.remove).toHaveBeenCalledWith('c');
-  });
-
-  it('makes a group of the faces that were clicked, led by the first of them, and named after them', async () => {
-    chat.channels.list.mockResolvedValue([]);
-    await show(list.AgentList, {});
-    await act(async () => listUi.editGroup('p'));
-    const canSave = () => !(q('channel-save') as HTMLButtonElement).disabled;
-    const placeholder = () => (q('channel-name') as HTMLInputElement).placeholder;
-    expect(await axeViolations(q('dialog-channel'))).toEqual([]);
-    // What is missing is said, also to whoever hears the faces.
-    expect([q('channel-short').textContent, q('dialog-channel').querySelector('[role="group"]')!.getAttribute('aria-describedby')]).toEqual(['Wybierz co najmniej dwóch agentów', q('channel-short').id]);
-    expect([canSave(), q('channel-lead'), placeholder(), document.querySelectorAll('[data-testid="dialog-channel"] input').length]).toEqual([false, null, '', 1]);
-    await click(q('channel-member-unimux-tester'));
-    expect([canSave(), q('channel-lead'), q('channel-member-unimux-tester').getAttribute('aria-pressed')]).toEqual([false, null, 'true']);
-    await click(q('channel-member-unimux-lead'));
-    expect([canSave(), q('channel-lead').textContent, placeholder(), q('channel-short')]).toEqual([true, 'Prowadzi: Tester', 'Tester, Lead', null]);
-    await click(q('channel-save'));
-    const saved = chat.channels.save.mock.calls[0]![0];
-    expect(saved).toEqual({ ...channel, id: saved.id, name: 'Tester, Lead', leadAgentRef: 'unimux:tester', memberAgentRefs: ['unimux:lead'] });
-    expect(q('dialog-channel')).toBeNull();
-    expect(q(`channel-item-${saved.id}`).textContent).toContain('Tester, Lead');
-  });
-
-  it('keeps the numbers of a group that was there, and changes its lead and its members', async () => {
-    const onClose = vi.fn();
-    await show(Fragment, { children: [h(dialog.ChannelDialog, { key: 'd', projectId: 'p', channel: { ...channel, maxParallel: 5, maxAutoAssignmentsPerRequest: 13 }, onClose }), h(menus, { key: 'm' })] });
-    await click(q('channel-lead'));
-    await click(q('channel-lead-unimux-tester'));
-    expect(q('channel-lead').textContent).toBe('Prowadzi: Tester');
-    await click(q('channel-member-unimux-reviewer'));
-    await typeInto(q('channel-name') as HTMLInputElement, ' Reviews ');
-    await click(q('channel-save'));
-    expect(chat.channels.save.mock.calls).toEqual([[{ ...channel, name: 'Reviews', leadAgentRef: 'unimux:tester', memberAgentRefs: ['unimux:lead'], maxParallel: 5, maxAutoAssignmentsPerRequest: 13 }]]);
-    expect(onClose).toHaveBeenCalledOnce();
-  });
-
-  it('keeps a lead that cannot work for now when only the name changes', async () => {
-    directory.setProviderViews([]);
-    const codex = { ...channel, leadAgentRef: 'builtin:codex', memberAgentRefs: ['unimux:reviewer', 'unimux:tester'] };
-    await show(dialog.ChannelDialog, { projectId: 'p', channel: codex, onClose: vi.fn() });
-    const face = q('channel-member-builtin-codex');
-    expect([face.getAttribute('aria-pressed'), face.textContent, q('channel-lead').textContent]).toEqual(['true', 'codex (niedostępny)', 'Prowadzi: codex (niedostępny)']);
-    await typeInto(q('channel-name') as HTMLInputElement, 'Reviews');
-    await click(q('channel-save'));
-    expect(chat.channels.save.mock.calls).toEqual([[{ ...codex, name: 'Reviews' }]]);
-  });
-
-  it('takes a lead without a file out of the group once another one leads', async () => {
-    directory.setCatalogAgents([agent('Reviewer'), agent('Tester')]);
-    await show(Fragment, { children: [h(dialog.ChannelDialog, { key: 'd', projectId: 'p', channel, onClose: vi.fn() }), h(menus, { key: 'm' })] });
-    await click(q('channel-lead'));
-    await click(q('channel-lead-unimux-tester'));
-    expect([q('channel-lead').textContent, q('channel-member-unimux-lead').getAttribute('aria-pressed')]).toEqual(['Prowadzi: Tester', 'false']);
-    await click(q('channel-save'));
-    expect(chat.channels.save.mock.calls[0]![0]).toMatchObject({ leadAgentRef: 'unimux:tester', memberAgentRefs: ['unimux:reviewer'] });
   });
 
   it('calls a group a group in every text', async () => {
@@ -221,42 +178,17 @@ describe('the channels of a project', () => {
     expect(words.filter((key) => !/^(Nie przekazano tekstu innego agenta|Agenci uruchomieni przez innych)/.test(key))).toEqual([]);
   });
 
-  it('never makes an agent of Pi the lead, and says what is missing when nobody can be', async () => {
-    const pi = (name: string) => ({ ...agent(name), provider: 'pi' });
-    directory.setCatalogAgents([pi('Small'), pi('Tiny'), agent('Zeta')]);
-    await show(dialog.ChannelDialog, { projectId: 'p', onClose: vi.fn() });
-    await click(q('channel-member-unimux-small'));
-    await click(q('channel-member-unimux-tiny'));
-    expect([q('channel-lead'), q('channel-no-lead').textContent, (q('channel-save') as HTMLButtonElement).disabled]).toEqual([null, 'Dodaj agenta, który może prowadzić grupę', true]);
-    await click(q('channel-member-unimux-zeta'));
-    // The only one that can: there is nothing to choose.
-    expect([q('channel-lead').textContent, (q('channel-lead') as HTMLButtonElement).disabled, q('channel-no-lead')]).toEqual(['Prowadzi: Zeta', true, null]);
-    // One an earlier version saved still shows who leads it.
-    await mounted!.unmount();
-    await show(dialog.ChannelDialog, { projectId: 'p', channel: { ...channel, leadAgentRef: 'unimux:small', memberAgentRefs: ['unimux:zeta'] }, onClose: vi.fn() });
-    expect(q('channel-lead').textContent).toBe('Prowadzi: Small');
-  });
-
-  it('tells members of one name apart by their files, in the dialog and in the header', async () => {
+  it('tells members of one name apart by their files, in the menu of the group and in the header', async () => {
     directory.setCatalogAgents([agent('Lead'), { ...agent('Helper'), agentRef: 'unimux:reviewer' }, { ...agent('Helper'), agentRef: 'unimux:tester' }]);
-    await show(dialog.ChannelDialog, { projectId: 'p', channel, onClose: vi.fn() });
-    expect(['reviewer', 'tester'].map((name) => q(`channel-member-unimux-${name}`).textContent))
-      .toEqual(['Helper (reviewer, unimux)', 'Helper (tester, unimux)']);
+    await show(Fragment, { children: [h(list.AgentList, { key: 'l' }), h(menus, { key: 'm' })] });
+    await act(async () => { q('channel-item-c').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })); });
+    await click(q('channel-menu-lead'));
+    expect(['reviewer', 'tester'].map((name) => q(`channel-lead-unimux-${name}`).textContent)).toEqual(['Helper (reviewer, unimux)', 'Helper (tester, unimux)']);
     await mounted!.unmount();
     chat.channels.requests.mockResolvedValue([request()]);
     await upsert(LEAD);
     await show(view.ConductorHeader, { thread: LEAD });
     expect([...q('conductor-members').querySelectorAll('.conductor-member')].map((el) => el.textContent)).toEqual(['Helper (reviewer, unimux)', 'Helper (tester, unimux)']);
-  });
-
-  it('keeps the dialog open and says why a channel was not saved', async () => {
-    chat.channels.save.mockResolvedValue({ ok: false, code: 'refused', message: 'nie ma już agenta tester' });
-    const onClose = vi.fn();
-    await show(dialog.ChannelDialog, { projectId: 'p', channel, onClose });
-    expect(q('channel-member-unimux-reviewer').getAttribute('aria-pressed')).toBe('true');
-    await click(q('channel-save'));
-    expect(q('dialog-channel').textContent).toContain('nie ma już agenta tester');
-    expect(onClose).not.toHaveBeenCalled();
   });
 });
 

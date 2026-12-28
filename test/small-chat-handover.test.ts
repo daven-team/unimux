@@ -60,12 +60,18 @@ it('does what the small window has no room for', async () => {
   expect(fixProvider).toHaveBeenCalledWith(expect.anything(), 'signIn', 'claude', expect.any(Function));
 });
 
-it('shows the chats of an agent beside the one the user was in, with its text, and the dialog of a new group', async () => {
+it('shows the chats of an agent beside the one the user was in, with its text, and asks with whom a new group begins', async () => {
   await take({ kind: 'chats', agentRef: 'builtin:claude', at: { threadId: 't2' }, unsent: { text: 'dalej', attachments: [] } });
   expect(ui.getState()).toMatchObject({ visibleThreadId: 't2', selectedAgentRef: 'builtin:claude' });
   expect(content.contentOf('t2').text).toContain('dalej');
   await take({ kind: 'newGroup' });
-  expect((await load('agent/agentListUi')).useAgentListUi.getState().group).toMatchObject({ channel: undefined });
+  const wanted = await load('agent/wantedNewChat');
+  let seen: unknown;
+  const { createElement } = await import('react');
+  const { mount } = await import('./helpers/dom');
+  const mounted = await mount(createElement(() => { seen = wanted.useNewChatWanted(); return null; }));
+  expect(seen).toBe('group');
+  await mounted.unmount();
 });
 
 it('sends what was sent there, but nothing that would take along what was begun here', async () => {

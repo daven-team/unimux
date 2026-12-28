@@ -124,7 +124,7 @@ describe('agents with files in the list', () => {
     await chat('project:p:reviewer', 'user:tester');
     const row = (slug: string) => q(`agent-item-${slug}`);
     expect(['unimux-reviewer', 'user-tester'].map((slug) => row(slug).querySelector('[data-agent-icon]')?.getAttribute('data-agent-icon'))).toEqual(['owl', 'frog']);
-    expect(['unimux-reviewer', 'project-p-reviewer', 'user-tester'].map((slug) => row(slug).querySelector('.list-row__name')!.textContent)).toEqual(['reviewer unimux', 'reviewer Project', 'QA friend']);
+    expect(['unimux-reviewer', 'project-p-reviewer', 'user-tester'].map((slug) => row(slug).querySelector('.list-row__name')!.textContent)).toEqual(['reviewer unimux', 'reviewer P', 'QA friend']);
     expect(row('user-tester').querySelector('[title]')?.getAttribute('title')).toBe('QA friend\ntester\nRuns tests\nOwn agent, runs on Claude Code\nSaved for me, read by Claude Code');
     expect(await axeViolations(q('agent-list'))).toEqual([]);
   });
@@ -156,9 +156,9 @@ describe('agents with files in the list', () => {
     await changed();
     await chat('builtin:claude', 'project:p:deploy', 'user:bad');
     const of = async (slug: string) => { await menu(`agent-item-${slug}`); return menuItems(); };
-    expect(await of('builtin-claude')).toEqual(['new-chat', 'open', 'cell', 'duplicate']);
-    expect(await of('unimux-reviewer')).toEqual(['new-chat', 'open', 'cell', 'duplicate', 'remove']);
-    expect(await of('project-p-deploy')).toEqual(['new-chat', 'open', 'cell', 'duplicate', 'remove']);
+    expect(await of('builtin-claude')).toEqual(['new-chat', 'group', 'open', 'cell', 'duplicate']);
+    expect(await of('unimux-reviewer')).toEqual(['new-chat', 'group', 'open', 'cell', 'duplicate', 'remove']);
+    expect(await of('project-p-deploy')).toEqual(['new-chat', 'group', 'open', 'cell', 'duplicate', 'remove']);
     expect(await of('user-bad')).toEqual(['open']);
   });
 
@@ -356,7 +356,7 @@ describe('agents with files in the list', () => {
 
     it('does the same from the editor, and leaves the empty chat with the agent', async () => {
       await have(thread('Login', { projectId: 'q' }));
-      await click(row());
+      await act(async () => ui.openDraft(ref, 'p'));
       expect(ui.useAgentUi.getState().draft).toMatchObject({ agentRef: ref });
       await open({ agentRef: ref });
       await click(q('agent-editor-menu'));

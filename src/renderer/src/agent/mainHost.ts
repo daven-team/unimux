@@ -17,6 +17,7 @@ import { setChatHost } from './chatHost';
 import { withFirstSteps } from './firstSend';
 import { withFolderTrust } from './folderTrust';
 import { openMediaViewer } from './MediaViewer';
+import { ProjectChip } from './ProjectChip';
 import { onSignIn } from './providerNews';
 import { revealChat } from './rightPanelActions';
 
@@ -73,6 +74,7 @@ setChatHost({
   },
   withFirstSteps,
   withFolderTrust,
+  Project: ProjectChip,
   copyDiagnostics,
   useAccountSwitch() {
     const { makeMain, swapping } = useAccountActions();

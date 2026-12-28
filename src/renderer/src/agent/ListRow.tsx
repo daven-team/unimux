@@ -12,11 +12,16 @@ import './listRow.css';
 
 export interface RowLine { text: string; tone?: 'attention' | 'danger' }
 
-export interface ListRowProps extends Pick<HTMLAttributes<HTMLDivElement>, 'aria-level' | 'aria-expanded' | 'onContextMenu'> {
+export interface ListRowProps extends Pick<HTMLAttributes<HTMLDivElement>, 'aria-level' | 'aria-expanded' | 'aria-keyshortcuts' | 'onContextMenu' | 'onDragStart' | 'onDragEnd'> {
   testId: string;
+  draggable?: boolean;
   media: ReactNode;
   name: string;
-  /** Tells two of one name apart. */
+  /** A field in the place of the name. */
+  nameField?: ReactNode;
+  /** A button before the name that folds what stands under the row; the arrow keys do the same. */
+  fold?: ReactNode;
+  /** Tells two of one name apart, and of which project it is. */
   mark?: string | null;
   /** More about it, on the name. */
   about?: string;
@@ -33,7 +38,7 @@ export interface ListRowProps extends Pick<HTMLAttributes<HTMLDivElement>, 'aria
   action?: ReactNode;
   selected?: boolean;
   className?: string;
-  onClick: () => void;
+  onClick: (e: { currentTarget: HTMLElement }) => void;
   onKeyDown?: (e: KeyboardEvent<HTMLElement>) => void;
   onNewChat?: () => void;
   ref?: Ref<HTMLDivElement>;
@@ -55,7 +60,7 @@ export function useKeepFocus(): Ref<HTMLDivElement> & { current: HTMLDivElement 
   return row;
 }
 
-export function ListRow({ testId, media, name, mark, about, line, at = 0, now, asks = false, unread = 0, isWorking = false, action, selected, className, onClick, onNewChat, ...rest }: ListRowProps) {
+export function ListRow({ testId, media, name, nameField, fold, mark, about, line, at = 0, now, asks = false, unread = 0, isWorking = false, action, selected, className, onClick, onNewChat, ...rest }: ListRowProps) {
   const { tr, language } = useI18n();
   const row = useKeepFocus();
   const hasTime = at > 0;
@@ -72,11 +77,12 @@ export function ListRow({ testId, media, name, mark, about, line, at = 0, now, a
       ref={row}
       className={cx('list-row', onNewChat && 'has-plus', className)}
       testId={testId}
-      aria-label={label}
+      aria-label={nameField ? undefined : label}
       media={media}
       title={(
         <>
-          <span data-testid="list-row-name" className="list-row__name" title={about}>{name}{mark && <span className="list-row__mark"> {mark}</span>}</span>
+          {fold && <span className="list-row__fold" aria-hidden="true">{fold}</span>}
+          {nameField ?? <span data-testid="list-row-name" className="list-row__name" title={about}>{name}{mark && <span className="list-row__mark"> {mark}</span>}</span>}
           {hasTime && <span data-testid="list-row-time" className="list-row__time" title={new Date(at).toLocaleString(language)}>{timeLabel(at, now, language, tr)}</span>}
         </>
       )}

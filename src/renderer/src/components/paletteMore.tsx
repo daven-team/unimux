@@ -103,7 +103,7 @@ export function threadEntries({ threads, agents }: PaletteSources, s: AppState, 
   return { all, waiting: waiting.slice(0, MAX_THREADS) };
 }
 
-/** An empty chat with each agent that can work, in the active project. Nothing starts before the first message. */
+/** An empty chat with each agent that can work, in the project the user talked to it in last. Nothing starts before the first message. */
 function newThreadEntries(agents: readonly AgentSummary[], projectId: string | null, tr: Translate): PaletteEntry[] {
   if (projectId === null) return [];
   return agents.filter((a) => a.ready && !a.broken).map((agent) => ({
@@ -111,7 +111,7 @@ function newThreadEntries(agents: readonly AgentSummary[], projectId: string | n
     kind: tr('Akcja'),
     title: tr('Nowy czat z: {agent}', { agent: agentLabel(agent, agents, tr) }),
     icon: <AgentAvatar agent={agent} size="xs" />,
-    run: () => inChat((ui) => ui.openDraft(agent.agentRef, projectId)),
+    run: () => inChat((ui) => ui.openDraft(agent.agentRef)),
   }));
 }
 

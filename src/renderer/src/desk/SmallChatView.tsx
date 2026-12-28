@@ -94,11 +94,10 @@ function ShownChat({ agent, thread }: ShownChatProps) {
 function ChooseAgent() {
   const { tr } = useI18n();
   const agents = useAgentDirectory();
-  const projectId = useStore((st) => st.s.activeProjectId);
   const list = useRef<HTMLDivElement>(null);
   const views = useProviderViews() ?? [];
   // There is no search here: all of them stand in the list, which scrolls.
-  const { rows } = newChatRows(agents.map((agent) => candidate(agent, views)), listThreads({ includeArchived: true, ...(projectId !== null && { projectId }) }), projectId ?? '', Infinity);
+  const { rows } = newChatRows(agents.map((agent) => candidate(agent, views)), listThreads({ includeArchived: true }), Infinity);
   useEffect(() => { list.current?.querySelector('button')?.focus(); }, [rows.length === 0]);
   return (
     <div ref={list} className="small-chat__choose" role="group" aria-label={tr('Nowy czat z')} data-testid="small-chat-choose">

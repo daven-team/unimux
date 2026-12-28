@@ -29,7 +29,6 @@ export const newAgentMessages = {
   'Wkleję wiadomość. Zaproponuj krótką odpowiedź.': ['I will paste a message. Suggest a short reply.', 'Ich füge eine Nachricht ein. Schlag eine kurze Antwort vor.', 'Voy a pegar un mensaje. Propón una respuesta corta.', 'Je vais coller un message. Propose une réponse courte.', 'Vou colar uma mensagem. Sugira uma resposta curta.'],
 
   // A group.
-  'Wybierz co najmniej dwóch agentów': ['Choose at least two agents', 'Wähle mindestens zwei Agenten', 'Elige al menos dos agentes', 'Choisissez au moins deux agents', 'Escolha pelo menos dois agentes'],
   'Dodaj agenta, który może prowadzić grupę': ['Add an agent that can lead the group', 'Füge einen Agenten hinzu, der die Gruppe leiten kann', 'Añade un agente que pueda dirigir el grupo', 'Ajoutez un agent qui peut diriger le groupe', 'Adicione um agente que possa liderar o grupo'],
   'Grupa: {name}': ['Group: {name}', 'Gruppe: {name}', 'Grupo: {name}', 'Groupe : {name}', 'Grupo: {name}'],
   'Pokaż grupę': ['Show the group', 'Gruppe anzeigen', 'Mostrar el grupo', 'Afficher le groupe', 'Mostrar o grupo'],

@@ -2,11 +2,13 @@
  * What stands around a chat: the main window with its projects, files and terminals, or the small window on the desktop, which
  * has none of them. The messages, the cards and the composer ask here, so that they load without the app around them.
  */
+import type { ComponentType } from 'react';
 import type { ChatResult } from '../../../shared/chat';
 import type { ChatMedia, MediaOwner } from '../../../shared/chatMedia';
 import type { ProviderId } from '../../../shared/providers';
 import type { ProviderUsage } from '../../../shared/usage';
 import type { Action } from '../ui/types';
+import type { DraftThread } from './composerContent';
 import type { FirstSend } from './firstSend';
 import type { Fix } from './providerNews';
 
@@ -39,6 +41,8 @@ export interface ChatHost {
   /** Shows what has no room here in the main window, with what is written in the composer of `key`. `goes`: the user sent that
    *  already, so the main window sends it once it asked what comes first. */
   toMain?(key: string, goes?: boolean): Omit<Action, 'onClick'> & { onClick(): void };
+  /** Tells in which project a chat works, and changes it for one that has not begun. */
+  Project?: ComponentType<{ threadId?: string; draft?: DraftThread }>;
   /** Without it a failure has no button for its diagnostics. */
   copyDiagnostics?(threadId: string): Promise<void>;
   /** Without it a limit offers no other account. */

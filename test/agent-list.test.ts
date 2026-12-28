@@ -405,18 +405,20 @@ describe('the group on top', () => {
 });
 
 describe('the tabs, the search and the first agent', () => {
-  it('shows the unread chats of the project, keeps a row that was just read, and marks all as read', async () => {
-    await have(chat('m', { ...said('Gotowe', 1), unread: 2 }), chat('n', said('Stare', 2)), chat('o', { ...said('Inne', 1), unread: 1, projectId: 'q' }));
+  it('shows the unread chats of all projects, keeps a row that was just read, and marks all as read', async () => {
+    await have(chat('m', { ...said('Gotowe', 1), unread: 2 }), chat('n', said('Stare', 2)), chat('o', { ...said('Inne', 3), agentRef: 'unimux:autor', unread: 1, projectId: 'q' }));
     await show();
-    expect(q('list-tab-unread').textContent).toBe('Nieprzeczytane1');
+    expect(q('list-tab-unread').textContent).toBe('Nieprzeczytane2');
     await menuOf(q('list-tab-unread'));
     await click(q('list-mark-read'));
-    expect(markRead).toHaveBeenCalledWith(['m']);
+    expect(markRead).toHaveBeenCalledWith(['m', 'o']);
     await click(q('list-tab-unread'));
-    expect(rows()).toEqual(['thread-item-m']);
+    expect(rows()).toEqual(['thread-item-m', 'thread-item-o']);
+    // Of which project each is, as there are two.
+    expect(q('thread-item-o').getAttribute('aria-label')).toBe('autor, blog, Inne, Nieprzeczytane: 1, 3 minuty temu');
     expect(await axeViolations(q('agent-list'))).toEqual([]);
-    await have(chat('m', said('Gotowe', 1)));
-    expect([rows(), q('list-tab-unread').textContent]).toEqual([['thread-item-m'], 'Nieprzeczytane']);
+    await have(chat('m', said('Gotowe', 1)), chat('o', { ...said('Inne', 3), agentRef: 'unimux:autor', projectId: 'q' }));
+    expect([rows(), q('list-tab-unread').textContent]).toEqual([['thread-item-m', 'thread-item-o'], 'Nieprzeczytane']);
     await click(q('list-tab-all'));
     await click(q('list-tab-unread'));
     expect([rows(), q('agent-list').textContent]).toEqual([[], expect.stringContaining('Wszystko przeczytane')]);
@@ -449,20 +451,15 @@ describe('the tabs, the search and the first agent', () => {
 
   it('is named after nothing and empty without a project', async () => {
     await show({ projects: [], activeProjectId: null });
-    expect([q('agent-list').textContent, q('list-project'), q('list-new')]).toEqual(['', null, null]);
+    expect([q('agent-list').textContent, q('list-new')]).toEqual(['', null]);
     expect(mounted!.container.textContent).toContain('Agenci');
   });
 });
 
 describe('the head', () => {
-  it('has the project, its menu with who waits where, and the way to another folder', async () => {
-    await have(chat('m', { projectId: 'q', ...asks('Mogę?') }));
+  it('has only a name and the plus, whatever project is open', async () => {
     await show();
-    expect(q('list-project').textContent).toBe('sklep');
-    await click(q('list-project'));
-    expect([q('list-project-p').textContent, q('list-project-q').textContent, q('list-project-open').textContent]).toEqual(['sklep', 'blog1', 'Otwórz folder']);
-    await click(q('list-project-q'));
-    expect([store.getS().activeProjectId, q('list-project').textContent]).toEqual(['q', 'blog']);
+    expect([mounted!.container.textContent!.startsWith('Agenci'), q('list-project')]).toEqual([true, null]);
   });
 
   it('starts a chat with whom the user talked last, an agent or a group', async () => {
@@ -482,8 +479,8 @@ describe('the head', () => {
     expect(ui.useAgentUi.getState().draft).toMatchObject({ agentRef: 'unimux:autor', projectId: 'p' });
     await open();
     await click(q('list-new-group'));
-    expect(q('dialog-channel').textContent).toContain('Nowa grupa');
-    await click(q('channel-cancel'));
+    expect(q('list-new-group-unimux-autor').textContent).toBe('autor');
+    await act(async () => { (await load('ui/ContextMenu')).closeMenu(); });
   });
 
   it('has the agents in the menu also when it is opened before anybody read the providers', async () => {
