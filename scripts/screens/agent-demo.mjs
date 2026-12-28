@@ -453,6 +453,7 @@ export const AGENT_SCREENS = [
   }, (app) => app.evaluate(`(window.__mc.actions.switchProject('atlas'), true)`)),
   screen('list', async (app) => {
     await toAgent(app);
+    await app.until(has(tid('agent-item-builtin-gemini')), 'the row of Gemini');
     await app.click(tid('agent-item-builtin-gemini'));
     await app.until(`${has(tidStart(`chat-row-${thread(7)}`))}`, 'the thread of Gemini');
     await app.parkMouse();
