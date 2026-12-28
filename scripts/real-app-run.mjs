@@ -43,6 +43,8 @@ export const SCRIPTS = [
   { file: 'verify-wm-close.mjs', only: 'tauri', windowsOnly: true },
   // The app without its window: the icon, the start with the system and a browser process that ends (nothing of it reaches the system).
   { file: 'verify-background.mjs', only: 'tauri', windowsOnly: true, timeout: 10 },
+  // The start screen: the logo alone, half way, the app, and the starts that have none.
+  { file: 'verify-opening.mjs', only: 'tauri', windowsOnly: true },
   // W1: the caption buttons against 1.1.4's references (OS capture and hit tests through the wincap example).
   { file: 'verify-caption.mjs', only: 'tauri', windowsOnly: true, timeout: 20, missing: () => (existsSync(join(ROOT, 'src-tauri', 'target', 'release', 'examples', 'wincap.exe')) ? null : 'the wincap tool (cd src-tauri && node ../scripts/msvc-run.mjs cargo build -p unimux-platform --example wincap --release)') },
   { file: 'verify-update-window.mjs', only: 'tauri', windowsOnly: true, timeout: 20 },
