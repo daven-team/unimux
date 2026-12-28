@@ -1,7 +1,7 @@
 import { adoptSystemLanguage, chosenLanguage, loadLanguage, tr, useI18n } from './i18n';
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { normalizePanelWidth, RAIL_WIDTH, WORK_MIN, type Panel } from '../../shared/panels';
-import { activeProject, activeTab, findCell, getProfile, updateCell } from '../../shared/state';
+import { activeProject, findCell, getProfile, updateCell } from '../../shared/state';
 import { cellOwners, ownsCell } from '../../shared/detached';
 import { ptyHostRestartToast } from '../../shared/ssh';
 import type { McpInfo } from '../../shared/automation';
@@ -19,7 +19,7 @@ import { tellOfToolless } from './toolless';
 import { initMcpApp } from './mcpApp';
 import { initMcpDialogs } from './mcpDialogs';
 import { initBackgroundLoader } from './backgroundLoader';
-import { applyCliStatus, flushPendingSaves, ensureStarted, recheckBlockedClis, refreshSessionTitles, resetStarted, releaseCellTerminal, setAliveAtStart, takeOverRunning } from './actions';
+import { applyCliStatus, flushPendingSaves, ensureStarted, focusAtStart, recheckBlockedClis, refreshSessionTitles, resetStarted, releaseCellTerminal, setAliveAtStart, takeOverRunning } from './actions';
 import { CommandPalette } from './components/CommandPalette';
 import { ContextMenuHost } from './ui/ContextMenu';
 import { ErrorBoundary, PanelFallback, WindowFallback } from './components/ErrorBoundary';
@@ -109,12 +109,14 @@ async function bootSteps(): Promise<void> {
   setAliveAtStart(alive);
   appStartClaim ??= window.mc.claimAppStart().catch(() => false);
   // Before the state reaches the store, so no cell view can mount before its app-start mark (Łącz ponownie po uruchomieniu).
-  if (await appStartClaim) markReconnectAtStart(snapshot.state);
+  const isAppStart = await appStartClaim;
+  if (isAppStart) markReconnectAtStart(snapshot.state);
   // The translations of the chosen language load before the first real render: no untranslated texts at start.
   await loadLanguage(snapshot.state.settings.language ?? chosenLanguage()).catch((error) => reportError('boot', error));
   const owners = cellOwners(snapshot.state);
   setUi({ cliStatus, ...await knownStatuses(alive, (id) => ownsCell(owners, null, id)) });
   useStore.getState().init(snapshot);
+  bootStep(() => focusAtStart(isAppStart));
   noteStart();
   adoptSystemLanguage();
   // At once: agents may work already (a reload), and a quit asks only when the window said so.
@@ -182,22 +184,30 @@ function bootStep(step: () => void): void {
   try { step(); } catch (error) { reportError('boot', error); }
 }
 
+/**
+ * Marks the projects whose folder is not there. A folder on a drive that is away takes seconds to answer, so only what reads
+ * the marks waits for this.
+ */
+async function checkFolders(): Promise<void> {
+  const missing = (await Promise.all(getS().projects.map(async (p) => {
+    // A project folder that cannot be checked counts as present (the cell reports a missing folder when it starts).
+    const isThere = await window.mc.pathExists(p.path).catch((error) => { reportError('boot', error); return true; });
+    return isThere ? [] : [p];
+  }))).flat();
+  // The user may have closed the project or chosen another folder for it meanwhile.
+  const now = missing.filter((p) => getS().projects.some((other) => other.id === p.id && other.path === p.path));
+  if (now.length) setUi((ui) => ({ missingPaths: { ...ui.missingPaths, ...Object.fromEntries(now.map((p) => [p.id, true as const])) } }));
+}
+
 async function bootRest(mcpInfo: Awaited<ReturnType<typeof window.mc.getMcpInfo>>): Promise<void> {
-  // Session states and open prompts of SSH cells (a reload finds them in main, R7).
-  await initSsh().catch((error) => reportError('boot', error));
-  await initSftp().catch((error) => reportError('boot', error));
+  const foldersChecked = checkFolders().catch((error) => reportError('boot', error));
+  // Session states and open prompts of SSH cells (a reload finds them in main, R7), beside those of the SFTP tab.
+  await Promise.all([initSsh(), initSftp()].map((step) => step.catch((error) => reportError('boot', error))));
   bootStep(initRedis);
   // The DB port arrives when the DB Host starts: its listener and the tab hooks are there before any connect.
   try { initDbTabs(); } catch (error) { reportError('boot', error); }
   setUi({ mcpInfo });
   const state = getS();
-
-  const missing: Record<string, true> = {};
-  await Promise.all(state.projects.map(async (p) => {
-    // A project folder that cannot be checked counts as present (the cell reports a missing folder when it starts).
-    if (!(await window.mc.pathExists(p.path).catch((error) => { reportError('boot', error); return true; }))) missing[p.id] = true;
-  }));
-  setUi({ missingPaths: missing, focusedCellId: activeTab(activeProject(state))?.cells[0]?.id ?? null });
   bootStep(() => refreshSessionTitles(activeProject(state)?.path));
   // The grids next to the active one keep (or get, in idle time) the WebGL contexts of their parked terminals.
   terminals.setNeighbours(adjacentGridCells(activeProject(state)));
@@ -274,7 +284,8 @@ async function bootRest(mcpInfo: Awaited<ReturnType<typeof window.mc.getMcpInfo>
       if (!['completed', 'cancelled'].includes(task.status)) bootStep(() => ensureStarted(task.cellId));
     }
   }));
-  bootStep(initBackgroundLoader);
+  // It starts no cell of a project whose folder is missing.
+  void foldersChecked.then(() => bootStep(initBackgroundLoader));
   // Tabs in their own window (1.0.6): their cells' terminals leave this window and come back with them.
   bootStep(initDetachFollow);
   // 1.0.9: queued prompts of agent cells go out when their agent finished its turn.

@@ -1001,7 +1001,7 @@ class TerminalManager {
     // The scrollbar syncs skipped while parked: queued for the next frame, so they run after the fit above (a microtask).
     // A hidden window resumes them when it shows (setWindowShown).
     if (this.windowShown) e.unsyncViewport?.resume();
-    if (this.focusOnAttach === cellId) { this.focusOnAttach = null; e.term.focus(); }
+    if (this.focusOnAttach === cellId) { this.focusOnAttach = null; this.giveKeyboard(e); }
   }
 
   /** Terminals attached in this task whose fit is still due (see attach). */
@@ -1478,10 +1478,20 @@ class TerminalManager {
 
   focus(cellId: string): void {
     const e = this.entries.get(cellId);
-    if (e) e.term.focus();
+    if (e) this.giveKeyboard(e);
     // A cell whose terminal is still waiting for its turn (stage) takes the focus once it is shown.
     else if (this.stages.has(cellId)) this.focusOnAttach = cellId;
   }
+
+  private giveKeyboard(e: Entry): void {
+    e.term.focus();
+    if (this.hadKeyboard || document.activeElement !== e.term.textarea) return;
+    this.hadKeyboard = true;
+    window.mc?.startupMark?.('keyboard-ready');
+  }
+
+  /** A terminal had the keyboard in this window (startup.log: from here on typing works). */
+  private hadKeyboard = false;
 
   /** The cell asked for the focus before its terminal existed (see focus). */
   private focusOnAttach: string | null = null;

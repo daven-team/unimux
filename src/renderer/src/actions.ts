@@ -38,7 +38,7 @@ import { isServerGrid } from '../../shared/appMode';
 import { getAppMode, setAppMode } from './shell/appModeActions';
 import { leaveSettings } from './settings/openSettings';
 import { leaveMainViews, showSidePanel } from './shell/railView';
-import { revealWork } from './shell/rightPanelStore';
+import { frameNow, revealWork } from './shell/rightPanelStore';
 import { visibleText } from './dashboard/scriptText';
 import { requestConfirm } from './ui/ConfirmDialog';
 import { hasModalLayer } from './ui/layers';
@@ -767,6 +767,22 @@ function focusTerminal(cellId: string): void {
 /** The keyboard goes to the cell once it shows. */
 function focusWhenShown(cellId: string): void {
   requestAnimationFrame(() => requestAnimationFrame(() => focusTerminal(cellId)));
+}
+
+/**
+ * The start: the first cell of the grid on screen is the one in use, and typing goes into it without a click. Nothing changes
+ * place for that (`focusCell` would leave Agent mode), and what has the keyboard already keeps it. A page that is only loaded
+ * again (`isAppStart` false) takes no keyboard: who was typing in another cell would go on in this one.
+ */
+export function focusAtStart(isAppStart: boolean): void {
+  const cellId = activeTab(activeProject(getS()))?.cells[0]?.id ?? null;
+  setUi({ focusedCellId: cellId });
+  if (cellId === null || !isAppStart) return;
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    const { surface } = frameNow();
+    const isFree = !document.activeElement || document.activeElement === document.body;
+    if (isFree && (surface === 'grid' || surface === 'split') && !getUi().settingsActive && getUi().focusedCellId === cellId) focusTerminal(cellId);
+  }));
 }
 
 export function moveFocus(dx: number, dy: number): void {
