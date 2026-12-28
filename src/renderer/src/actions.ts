@@ -769,22 +769,38 @@ function focusWhenShown(cellId: string): void {
   requestAnimationFrame(() => requestAnimationFrame(() => focusTerminal(cellId)));
 }
 
+/** Who types without the keyboard being anywhere gets it after this pause: the end of a sentence with its Enter is no prompt. */
+export const TYPING_PAUSE_MS = 600;
+
 /**
- * The start: the first cell of the grid on screen is the one in use, and typing goes into it without a click. Nothing changes
- * place for that (`focusCell` would leave Agent mode), and what has the keyboard already keeps it. A page that is only loaded
- * again (`isAppStart` false) takes no keyboard: who was typing in another cell would go on in this one. startup.log hears from
- * when on typing works; a start that gives no keyboard leaves no such mark, and no later click makes one.
+ * The start: the first cell of the grid on screen is the one in use, and typing goes into it without a click, once its program
+ * is there and shows. Before that the keys would be lost, or an Enter would answer a question that nobody has seen. Nothing
+ * changes place for that (`focusCell` would leave Agent mode), and what has the keyboard already keeps it. A page that is only
+ * loaded again (`isAppStart` false) takes no keyboard: who was typing in another cell would go on in this one. A cell of a
+ * server takes none: it may ask for a password first. startup.log hears from when on typing works; a start that gives no
+ * keyboard leaves no such mark, and no later click makes one.
  */
 export function focusAtStart(isAppStart: boolean): void {
-  const cellId = activeTab(activeProject(getS()))?.cells[0]?.id ?? null;
+  const cell = activeTab(activeProject(getS()))?.cells[0];
+  const cellId = cell?.id ?? null;
   setUi({ focusedCellId: cellId });
-  if (cellId === null || !isAppStart) return;
-  requestAnimationFrame(() => requestAnimationFrame(() => {
+  if (cellId === null || cell?.ssh || !isAppStart) return;
+  const isInPlace = () => {
     const { surface } = frameNow();
     const isFree = !document.activeElement || document.activeElement === document.body;
-    if (isFree && (surface === 'grid' || surface === 'split') && !getUi().settingsActive && getUi().focusedCellId === cellId) {
-      focusTerminal(cellId, () => window.mc.startupMark('keyboard-ready'));
-    }
+    return isFree && (surface === 'grid' || surface === 'split') && !getUi().settingsActive && getUi().focusedCellId === cellId;
+  };
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    if (!isInPlace()) return;
+    let typedAt = -Infinity;
+    const noteKey = () => { typedAt = performance.now(); };
+    window.addEventListener('keydown', noteKey, true);
+    const give = () => {
+      if (performance.now() - typedAt < TYPING_PAUSE_MS) return void setTimeout(give, TYPING_PAUSE_MS);
+      window.removeEventListener('keydown', noteKey, true);
+      if (isInPlace()) focusTerminal(cellId, () => window.mc.startupMark('keyboard-ready'));
+    };
+    terminals.whenTakesKeys(cellId, give);
   }));
 }
 
