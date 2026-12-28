@@ -16,9 +16,11 @@ export interface NewAgentState {
   isMaking: boolean;
   /** Why the last try made none. */
   failure: AddedAgent['failure'] | null;
+  /** The page was asked for: once it is in front, the user types there. */
+  isAsked: boolean;
 }
 
-export const useNewAgent = create<NewAgentState>(() => ({ form: null, isMaking: false, failure: null }));
+export const useNewAgent = create<NewAgentState>(() => ({ form: null, isMaking: false, failure: null, isAsked: false }));
 
 export const changeNewAgent = (part: Partial<NewAgent>): void => useNewAgent.setState(({ form, isMaking }) => (form && !isMaking ? { form: { ...form, ...part } } : {}));
 export const clearNewAgent = (): void => useNewAgent.setState({ form: null, isMaking: false, failure: null });
@@ -35,11 +37,12 @@ export function finishNewAgent(agentRef: string, projectId: string): void {
 /** The empty chat the page was opened over. */
 let before: ReturnType<typeof useAgentUi.getState>['draft'] = null;
 
-/** Opens the page in the middle of Agent mode, from wherever the user is. */
+/** Opens the page in the middle of Agent mode, from wherever the user is, also when it is open already. */
 export function openNewAgent(projectId: string): void {
   chooseAppMode('agent');
   showTerminalTabs();
   if (!useNewAgent.getState().form) beginNewAgent();
+  useNewAgent.setState({ isAsked: true });
   const { draft, newAgentIn } = useAgentUi.getState();
   if (newAgentIn === projectId) return;
   // Who left the page gives the full access again.

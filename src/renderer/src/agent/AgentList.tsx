@@ -415,10 +415,8 @@ function GroupRow({ row, agents, drag, step, projectName, isFolded, threads, now
   );
 }
 
-const focusNewName = (): void => document.querySelector<HTMLElement>('[data-testid="agent-new-name"]')?.focus();
-
 /** The agent that is being made: how it will look here. */
-function NewAgentRow({ now }: { now: number }) {
+function NewAgentRow({ now, onClick }: { now: number; onClick: () => void }) {
   const form = useNewAgent((s) => s.form);
   const freeName = useFreeName(form?.face ?? 'cat');
   if (!form) return null;
@@ -431,7 +429,7 @@ function NewAgentRow({ now }: { now: number }) {
       line={form.purpose.trim() ? { text: form.purpose } : null}
       now={now}
       selected
-      onClick={focusNewName}
+      onClick={onClick}
     />
   );
 }
@@ -629,7 +627,7 @@ function AllAgents({ activeProjectId }: { activeProjectId: string }) {
       )}
       {isAll && (hasRows || isMaking) && (
         <PanelList role="tree" ariaLabel={tr('Agenci')} className="agent-list__rows">
-          {isMaking && <NewAgentRow now={now} />}
+          {isMaking && <NewAgentRow now={now} onClick={() => openNewAgent(activeProjectId)} />}
           <NeedsGroup needs={needs} now={now} limit={NEEDS_SHOWN} more={() => tr('Pokaż wszystkie')} />
           {agentRows}
         </PanelList>
@@ -652,17 +650,12 @@ function AllAgents({ activeProjectId }: { activeProjectId: string }) {
 export function AgentList() {
   const { tr } = useI18n();
   const activeProjectId = useStore((st) => st.s.activeProjectId);
-  /** On its page already, the user goes on where they type. */
-  function make(projectId: string): void {
-    openNewAgent(projectId);
-    focusNewName();
-  }
   return (
     <div className="sidebar-content agent-list" data-testid="agent-list">
       {/* Without a project the middle asks for a folder. */}
       {activeProjectId !== null && (
         <>
-          <MakeButton label={tr('Nowy agent')} testId="list-new-agent" onClick={() => make(activeProjectId)} />
+          <MakeButton label={tr('Nowy agent')} testId="list-new-agent" onClick={() => openNewAgent(activeProjectId)} />
           <AllAgents activeProjectId={activeProjectId} />
         </>
       )}

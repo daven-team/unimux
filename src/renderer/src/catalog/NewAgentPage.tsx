@@ -11,6 +11,7 @@ import { confirmFullAccess } from '../agent/chatChoices';
 import { agentTransportOf } from '../agent/composerLogic';
 import { asksNobody, levelOn, permissionChoices } from '../agent/headerLogic';
 import { chatProviders, usualProvider, useProviderView, useProviderViews, whyNotReady } from '../agent/providerReady';
+import { revealChat } from '../agent/rightPanelActions';
 import { ProviderIcon } from '../components/ProviderIcons';
 import { useI18n } from '../i18n';
 import { NO_CHOICE } from '../models/choice';
@@ -18,6 +19,7 @@ import { ModelPicker } from '../models/ModelPicker';
 import { startProviderSignIn } from '../providers/signIn';
 import { startProviderUpdate } from '../providers/updates';
 import { openSettings } from '../settings/openSettings';
+import { frameNow } from '../shell/rightPanelStore';
 import { matchesShortcut } from '../shortcuts';
 import { STARTER_AGENTS } from '../starterGallery/content/agents';
 import { starterSkill } from '../starterGallery/content/skills';
@@ -190,11 +192,19 @@ function NewAgentForm({ form, projectId }: { form: NewAgent; projectId: string }
   const freeName = useFreeName(form.face);
   const isMaking = useNewAgent((s) => s.isMaking);
   const failure = useNewAgent((s) => s.failure);
+  const isAsked = useNewAgent((s) => s.isAsked);
   const isInFront = useIsChatInFront();
   const page = useRef<HTMLDivElement>(null);
   const name = useRef<HTMLInputElement>(null);
   const [isMore, setMore] = useState(() => hasMore(form));
-  useEffect(() => name.current?.focus(), []);
+  // Behind a file or another page a field takes no focus, so this waits until the page is in front.
+  useEffect(() => {
+    if (!isAsked || !isInFront) return;
+    useNewAgent.setState({ isAsked: false });
+    const write = () => name.current?.focus();
+    if (frameNow().over) revealChat(write);
+    else write();
+  }, [isAsked, isInFront]);
   // What had the focus may go, as a chip with its cross: the keys of the page go on working.
   useEffect(() => { if (isInFront && document.activeElement === document.body) page.current?.focus({ preventScroll: true }); });
 
@@ -270,7 +280,7 @@ function NewAgentForm({ form, projectId }: { form: NewAgent; projectId: string }
           </div>
           {/* Under the button, so that it stays where it is for the next try. */}
           {failure && <Callout tone="danger" testId="agent-new-failure">{tr(failureText(failure))}</Callout>}
-          <div className="new-agent__quiet new-agent__brings">{brings && <span data-testid="agent-new-brings">{brings}</span>}</div>
+          <div className="new-agent__quiet new-agent__brings">{brings && <span title={brings} data-testid="agent-new-brings">{brings}</span>}</div>
         </div>
         {own && <div inert={isMaking} className="new-agent__ready"><ReadyAgents form={form} own={own} /></div>}
       </form>
