@@ -35,7 +35,11 @@ pub async fn handle_git(
     let Some(name) = GitChannel::parse(channel) else { return Err(GitFailure::new(GitErrorCode::Invalid, INVALID)) };
     let Some(project_path) = project_path else { return Err(GitFailure::new(GitErrorCode::Gone, GONE)) };
     let request = validate_git_request(name, input, windows).map_err(|e| GitFailure::new(GitErrorCode::Invalid, e))?;
-    let dir = git.resolve_dir(project_path, request.worktree(), extra_worktrees).await?;
+    let dir = if GIT_READ_CHANNELS.contains(&name) {
+        git.resolve_read_dir(project_path, request.worktree(), extra_worktrees).await?
+    } else {
+        git.resolve_dir(project_path, request.worktree(), extra_worktrees).await?
+    };
     let scope = if request.worktree().is_some() { dir.clone() } else { project_path.to_string() };
     run(git, name, &dir, &request, &scope).await
 }
