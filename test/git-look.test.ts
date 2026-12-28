@@ -158,8 +158,11 @@ describe('the Git panel', () => {
       await wait(1700);
       expect(statusReads).toBe(before);
       turns.noteThreadTurnEnd('p', A);
-      await wait(1700);
+      await wait(700);
       expect([statusOf, statusReads]).toEqual([A, before + 1]);
+      // Once more, for what the turn left running.
+      await wait(1000);
+      expect([statusOf, statusReads]).toEqual([A, before + 2]);
     });
 
     it('keeps the unfinished message of each chat, and a commit empties only its own', async () => {

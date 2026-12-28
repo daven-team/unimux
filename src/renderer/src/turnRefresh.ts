@@ -16,7 +16,7 @@ const refresher = createTurnRefresh((target) => {
   clearTimer: (timer) => window.clearTimeout(timer as number),
 });
 
-/** A Claude or Codex cell finished a turn: its project (or its worktree) is refreshed after a short wait. */
+/** A Claude or Codex cell finished a turn: its project (or its worktree) is refreshed almost at once, and once more a little later. */
 export function noteAgentTurnEnd(cellId: string): void {
   const s = getS();
   const found = findCell(s, cellId);

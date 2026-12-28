@@ -1,7 +1,10 @@
-// Refreshing the Files tree and the Git views after agent turns: every turn end of a project (or of one worktree) restarts a short
-// trailing wait, so agents finishing together cause one refresh per project. A project whose agents keep finishing is still
-// refreshed at least every `maxWaitMs`.
+// Refreshing the Files tree and the Git views after agent turns: the first turn end of a project (or of one worktree) shows its
+// files almost at once, and every turn end restarts a short trailing wait, so agents finishing together cause one more refresh per
+// project. That last one always comes: what a turn started can still write when it is over. A project whose agents keep finishing
+// is refreshed at least every `maxWaitMs`.
 
+/** The wait of the first refresh: agents that end together count as one, and the last files are written. */
+export const TURN_REFRESH_LEAD_MS = 200;
 export const TURN_REFRESH_DELAY_MS = 1500;
 export const TURN_REFRESH_MAX_WAIT_MS = 6000;
 
@@ -13,12 +16,14 @@ const keyOf = (target: RefreshTarget): string => `${target.projectId}\n${target.
 
 export function createTurnRefresh(
   fire: (target: RefreshTarget) => void, timers: RefreshTimers, delayMs = TURN_REFRESH_DELAY_MS, maxWaitMs = TURN_REFRESH_MAX_WAIT_MS,
+  leadMs = TURN_REFRESH_LEAD_MS,
 ): { note(target: RefreshTarget): void; dispose(): void } {
-  const pending = new Map<string, { target: RefreshTarget; first: number; timer: unknown }>();
+  const pending = new Map<string, { target: RefreshTarget; first: number; lead: unknown; timer: unknown }>();
   const run = (key: string): void => {
     const entry = pending.get(key);
     if (!entry) return;
     pending.delete(key);
+    timers.clearTimer(entry.lead);
     fire(entry.target);
   };
   return {
@@ -29,10 +34,12 @@ export function createTurnRefresh(
       const first = entry?.first ?? now;
       if (entry) timers.clearTimer(entry.timer);
       const wait = Math.max(0, Math.min(delayMs, first + maxWaitMs - now));
-      pending.set(key, { target: { projectId: target.projectId, ...(target.worktree ? { worktree: target.worktree } : {}) }, first, timer: timers.setTimer(() => run(key), wait) });
+      const what = entry?.target ?? { projectId: target.projectId, ...(target.worktree ? { worktree: target.worktree } : {}) };
+      const lead = entry ? entry.lead : timers.setTimer(() => fire(what), leadMs);
+      pending.set(key, { target: what, first, lead, timer: timers.setTimer(() => run(key), wait) });
     },
     dispose() {
-      for (const entry of pending.values()) timers.clearTimer(entry.timer);
+      for (const entry of pending.values()) { timers.clearTimer(entry.lead); timers.clearTimer(entry.timer); }
       pending.clear();
     },
   };
