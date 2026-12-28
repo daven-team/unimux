@@ -5,7 +5,7 @@ import { ANY_WORK, type NewFormKind } from '../../../../shared/rightPanel';
 import { useFrame } from '../../shell/rightPanelStore';
 import { changeSshDetail, type SshThingKind } from '../../sshDetails';
 
-/** Whether the detail that was opened from the left panel is on the screen. */
+/** Whether the detail that was opened from the SSH panel is on the screen. */
 export const useDetailShown = (): boolean => useFrame((frame) => frame.right > 0 && frame.view.detail?.owner === ANY_WORK);
 
 /** Whether the form of a new thing is the work on the screen. */

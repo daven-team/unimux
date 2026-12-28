@@ -1,11 +1,9 @@
-// What the head of the files has, in the left panel and in the right one: the project, "+" for a new file or folder, and "..."
-// for the rest.
+// What the head of the files has: the project, "+" for a new file or folder, and "..." for the rest.
 import type { Project } from '../../../shared/types';
 import { activeProject } from '../../../shared/state';
 import { bumpRefresh, createEntry, setExpanded, targetDirectory, useExplorer } from '../explorer';
 import { refreshGitBadges } from '../git/gitBadges';
 import { tr as say, useI18n } from '../i18n';
-import { useAppMode } from '../shell/appModeActions';
 import { setUi, toast, useStore } from '../store';
 import { openMenuAt } from '../ui/ContextMenu';
 import { IconButton } from '../ui/IconButton';
@@ -30,7 +28,6 @@ export const newItems = (tr: typeof say, projectId: string, folder: () => string
 /** What can be done with the whole project: the "..." of the head and the menu of the free space under the rows. */
 export function useProjectItems(project: Project): MenuItem[] {
   const { tr } = useI18n();
-  const mode = useAppMode();
   const isAnyOpen = useExplorer((s) => (s.expanded[project.id]?.length ?? 0) > 0);
   return [
     { id: 'find', label: tr('Znajdź i zamień w plikach…'), icon: 'search', onSelect: () => setUi({ modal: { kind: 'search', projectId: project.id } }) },
@@ -40,8 +37,6 @@ export function useProjectItems(project: Project): MenuItem[] {
     { id: 'open-folder', label: tr('Otwórz folder w menedżerze plików'), icon: 'folder', onSelect: () => window.mc.openPath(project.path) },
     { id: 'open-project', label: tr('Otwórz projekt w edytorze'), icon: 'code-editor', onSelect: () => window.mc.openInEditor(project.path) },
     { id: 'copy-path', label: tr('Kopiuj ścieżkę projektu'), icon: 'link', onSelect: () => window.mc.clipboardWrite(project.path) },
-    // Agent mode has no list of projects.
-    ...(mode === 'cli' ? [{ separator: true as const }, { id: 'projects', label: tr('Wróć do projektów'), icon: 'arrow-left' as const, onSelect: () => setUi({ sidebarView: 'projects' }) }] : []),
   ];
 }
 

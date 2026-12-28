@@ -30,7 +30,6 @@ import { locateInFiles } from '../explorer';
 import { fullProjectPath } from '../../../shared/platform';
 import { tabsToClose } from '../../../shared/fileOps';
 import { sourceTitle, type FileSource } from '../../../shared/editorSource';
-import { openTaskCount } from '../../../shared/teamPanel';
 import type { RedisTabRef } from '../../../shared/redisView';
 import { viewLabel } from '../redis/redisClient';
 import type { DbTabRef } from '../../../shared/dbTabs';
@@ -58,10 +57,7 @@ export const TitleBar = memo(function TitleBar() {
   // As it is on screen: on a page the panel stepped aside, whatever its stored fold.
   const sidebarFolded = useSidePanelFolded();
   const isRightShown = useFrame((frame) => frame.right > 0);
-  const hasRight = useFrame((frame) => frame.right > 0 || frame.page !== null || frame.view.detail !== null || frame.view.tabs.length > 0);
   const settingsActive = useStore((st) => st.ui.settingsActive);
-  const hasTeam = useFrame((frame) => frame.work.team && frame.page === null);
-  const openTasks = useStore((st) => (hasTeam ? openTaskCount(st.s.automation.tasks, st.s.activeProjectId) : 0));
   return (
     <div data-testid="titlebar" className="titlebar">
       <Brand collapsed={sidebarFolded} />
@@ -74,13 +70,7 @@ export const TitleBar = memo(function TitleBar() {
         <IconButton icon="search" testId="titlebar-search" label={titleWithShortcut(tr("Szukaj wszędzie"), 'palette.open')} onClick={() => setUi({ palette: true })} />
         <span className="titlebar-sep" aria-hidden="true" />
         <IconButton icon="sidebar" testId="titlebar-sidebar" label={titleWithShortcut(tr('Panel po lewej'), 'sidebar.toggle')} pressed={!sidebarFolded} onClick={toggleSidePanel} />
-        {hasRight && (
-          <span className="titlebar-right">
-            <IconButton icon="panel-right" testId="titlebar-right-panel" pressed={isRightShown} onClick={() => toggleRightPanel()}
-              label={[titleWithShortcut(tr('Panel po prawej'), 'rightPanel.toggle'), openTasks > 0 && tr('Otwarte zadania: {n}', { n: openTasks })].filter(Boolean).join(', ')} />
-            {openTasks > 0 && <Badge testId="team-count" className="titlebar-right-count" aria-hidden="true">{openTasks}</Badge>}
-          </span>
-        )}
+        <IconButton icon="panel-right" testId="titlebar-right-panel" label={titleWithShortcut(tr('Panel po prawej'), 'rightPanel.toggle')} pressed={isRightShown} onClick={() => toggleRightPanel()} />
         <span className="titlebar-sep" aria-hidden="true" />
         {/* Settings opens a tab, so it is no toggle: the open tab shows as the current page, not as a pressed button. */}
         <IconButton icon="settings" testId="titlebar-settings" label={tr("Ustawienia")} aria-current={settingsActive ? 'page' : undefined} className={settingsActive ? 'is-active' : undefined} onClick={() => setUi({ settingsTabOpen: true, settingsActive: true })} />

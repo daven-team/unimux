@@ -1,11 +1,10 @@
 // What the right panel can hold (shared/rightPanel.ts): its tabs and the details over them. `load` brings the content; an entry
-// without it is drawn by the view it belongs to (`DetailSlot`, `HistorySlot`), or has nothing to show yet. The tools are the ones
-// of the left panel (panelRegistry.tsx), with what stands in their head.
+// without it is drawn by the view it belongs to (`DetailSlot`, `HistorySlot`), or has nothing to show yet.
 // What a detail is asked before it goes (`isDirty`) comes with `showDetail`.
 import type { ComponentType } from 'react';
 import type { MessageKey } from '../../../shared/i18n';
 import type { RightDetailKind, RightTab } from '../../../shared/rightPanel';
-import { gitPanelReason, projectReason, type PanelContext } from '../../../shared/sidebarPanels';
+import { projectReason, type PanelContext } from '../../../shared/sidebarPanels';
 import { DbPanelActions } from '../components/db/DbPanelActions';
 import { FilesPanelActions, FilesPanelTitle } from '../components/ExplorerHead';
 import { FilesPanel } from '../components/FilesPanel';
@@ -13,6 +12,9 @@ import { MonitorPanelActions } from '../components/MonitorPanelActions';
 import { SshPanelActions } from '../components/ssh/SshPanelActions';
 import { LibraryPanel } from '../library/LibraryPanel';
 import type { IconName } from '../ui/icons/registry';
+import { TeamBadge } from './TeamBadge';
+// The files use its change letters (.git-letter), so it does not wait for the Git panel.
+import '../components/gitPanel.css';
 
 type Loader = () => Promise<{ default: ComponentType }>;
 
@@ -25,6 +27,8 @@ export interface RightTabEntry {
   head?: ComponentType;
   /** The buttons in the head. */
   actions?: ComponentType;
+  /** A count on its icon (it follows the store itself, so the strip does not re-render for it). */
+  badge?: ComponentType;
   /** Why it cannot be opened now; null: it can. */
   unavailableReason?: (ctx: PanelContext) => MessageKey | null;
 }
@@ -33,13 +37,13 @@ export const RIGHT_TABS: Record<RightTab, RightTabEntry> = {
   // Agent mode code is reached only through import(), so CLI-only users never load it.
   agent: { title: 'Ustawienia agenta', icon: 'sliders', load: () => import('../agent/AgentTab') },
   files: { title: 'Pliki', icon: 'folder', component: FilesPanel, head: FilesPanelTitle, actions: FilesPanelActions, unavailableReason: projectReason },
-  git: { title: 'Git', icon: 'branch', load: () => import('../components/GitPanel').then((m) => ({ default: m.GitPanel })), unavailableReason: gitPanelReason },
+  git: { title: 'Git', icon: 'branch', load: () => import('../components/GitPanel').then((m) => ({ default: m.GitPanel })), unavailableReason: projectReason },
   db: { title: 'Bazy danych', icon: 'database', load: () => import('../components/db/DbPanel').then((m) => ({ default: m.DbPanel })), actions: DbPanelActions },
   ssh: { title: 'SSH', icon: 'terminal', load: () => import('../components/ssh/SshPanel').then((m) => ({ default: m.SshPanel })), actions: SshPanelActions },
   monitor: { title: 'Monitor', icon: 'monitor', load: () => import('../components/MonitorPanel').then((m) => ({ default: m.MonitorPanel })), actions: MonitorPanelActions },
   history: { title: 'Historia', icon: 'history' },
   library: { title: 'Biblioteka', icon: 'library', component: LibraryPanel },
-  team: { title: 'Zadania', icon: 'checklist', load: () => import('../components/AutomationPanel').then((m) => ({ default: m.AutomationPanel })) },
+  team: { title: 'Zadania', icon: 'checklist', badge: TeamBadge, load: () => import('../components/AutomationPanel').then((m) => ({ default: m.AutomationPanel })) },
 };
 
 export interface RightDetailEntry {

@@ -46,7 +46,7 @@ async function open(tab: string): Promise<void> {
   store.useStore.setState((st: any) => ({ s: { ...st.s, libraryOpen: false, activeProjectId: 'p', projects: [{ id: 'p', name: 'p', path: 'C:/p', color: '#888', tabs: [], activeTabId: null, archive: [] }], settings: { ...st.s.settings, language: 'pl', appMode: 'agent' } } }));
   store.setUi({ railView: null, pageRight: null });
   ui.useAgentUi.setState({ draft: draftOf('builtin:claude'), visibleThreadId: null });
-  right.useRightPanel.setState({ isChatOpen: true, tab: null, agentTab: null, details: {}, available: 1400 });
+  right.useRightPanel.setState({ isChatOpen: true, tab: null, lastTab: null, details: {}, available: 1400 });
   mounted = await mount(frame());
   await run(() => right.openRight(tab));
 }
@@ -58,31 +58,29 @@ it('hides the Library from its menu, and says with which key it is back', async 
   const hide = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) => el.textContent!.startsWith('Ukryj bibliotekę'))!;
   expect(hide.textContent).toBe('Ukryj bibliotekęCtrl+Shift+B');
   await run(() => hide.click());
-  expect([store.getS().libraryOpen, shown(), get('chat-right-panel')]).toEqual([false, null, null]);
+  expect([store.getS().libraryOpen, shown(), get('right-panel')]).toEqual([false, null, null]);
 });
 
 it('has the tabs of a chat as icons in the strip, and only the name of the open one in its head', async () => {
   await open('agent');
   const icons = () => [...document.querySelectorAll('[data-testid="tool-strip"] [role="tab"]')];
-  expect(icons().map((el) => el.getAttribute('aria-label'))).toEqual(['Ustawienia agenta', 'Pliki', 'Git', 'Bazy danych', 'SSH', 'Monitor', 'Biblioteka']);
+  expect(icons().map((el) => el.getAttribute('aria-label'))).toEqual(['Pliki', 'Git', 'Bazy danych', 'SSH', 'Monitor', 'Biblioteka', 'Ustawienia agenta']);
   expect(icons().map((el) => el.textContent).join('')).toBe('');
   // Two equal icons would mean two things: the rail on the left has the robot for the agents, and the gear is the app's.
   const { RIGHT_TABS } = await load('shell/rightRegistry');
   const { SIDEBAR_PANELS } = await load('panelRegistry');
-  const { RAIL_PAGES, railHome } = await import('../src/shared/sidebarPanels');
-  const isLeft = (id: string) => id === railHome('agent') || RAIL_PAGES.some((page) => page.id === id && page.group === 'pages');
-  const left = SIDEBAR_PANELS.filter((panel: any) => isLeft(panel.id)).map((panel: any) => panel.icon().props.name);
+  const left = SIDEBAR_PANELS.map((panel: any) => panel.icon().props.name);
   expect(left).toContain('agent');
   expect([...left, 'settings'].filter((icon) => Object.values<any>(RIGHT_TABS).some((tab) => tab.icon === icon))).toEqual([]);
   expect(icons().map((el) => el.getAttribute('title')!.startsWith(el.getAttribute('aria-label')!))).not.toContain(false);
-  expect(get('chat-right-panel')!.querySelector('[role="tab"]')).toBeNull();
-  expect([get('chat-right-panel')!.getAttribute('aria-label'), get('right-panel-title')!.textContent]).toEqual(['Ustawienia agenta', 'Ustawienia agenta']);
+  expect(get('right-panel')!.querySelector('[role="tab"]')).toBeNull();
+  expect([get('right-panel')!.getAttribute('aria-label'), get('right-panel-title')!.textContent]).toEqual(['Ustawienia agenta', 'Ustawienia agenta']);
   await click('right-tab-library');
-  expect([shown(), get('library-panel') !== null, get('chat-right-panel')!.getAttribute('aria-label')]).toEqual(['library', true, 'Biblioteka']);
+  expect([shown(), get('library-panel') !== null, get('right-panel')!.getAttribute('aria-label')]).toEqual(['library', true, 'Biblioteka']);
   expect(icons().filter((el) => el.getAttribute('aria-selected') === 'true').map((el) => el.getAttribute('aria-label'))).toEqual(['Biblioteka']);
-  expect(await axeViolations(get('chat-right-panel')!)).toEqual([]);
+  expect(await axeViolations(get('right-panel')!)).toEqual([]);
   expect(await axeViolations(get('tool-strip')!)).toEqual([]);
-  // The button of the title bar is back to the tab Agent mode showed last.
+  // The button of the title bar is back to the tab that was open.
   await run(() => right.toggleRightPanel());
   expect(shown()).toBeNull();
   await run(() => right.toggleRightPanel());
@@ -92,7 +90,7 @@ it('has the tabs of a chat as icons in the strip, and only the name of the open 
 it('is one click away from any tool while it is closed, and a click on the open one closes it', async () => {
   await open('agent');
   await click('right-tab-agent');
-  expect([shown(), get('chat-right-panel'), get('tool-strip') !== null]).toEqual([null, null, true]);
+  expect([shown(), get('right-panel'), get('tool-strip') !== null]).toEqual([null, null, true]);
   await click('right-tab-monitor');
   expect(shown()).toBe('monitor');
   await click('right-tab-db');
@@ -101,8 +99,10 @@ it('is one click away from any tool while it is closed, and a click on the open 
   get('right-tab-db')!.focus();
   await press(get('right-tab-db')!, 'ArrowDown');
   expect(document.activeElement).toBe(get('right-tab-ssh'));
-  await press(document.activeElement!, 'Home');
+  await press(document.activeElement!, 'End');
   expect(document.activeElement).toBe(get('right-tab-agent'));
+  await press(document.activeElement!, 'Home');
+  expect(document.activeElement).toBe(get('right-tab-files'));
   // A detail over the tab goes first, with the way back in the head and no second button for the same.
   await run(() => right.showDetail({ kind: 'redisKey', owner: '', id: 'k', title: 'session:1' }));
   expect([get('right-panel-title')!.textContent, get('right-panel-back') !== null, get('right-panel-close'), get('right-tab-db')!.getAttribute('aria-selected')]).toEqual(['session:1', true, null, 'true']);
@@ -114,22 +114,20 @@ it('is one click away from any tool while it is closed, and a click on the open 
 
 it('says why Files and Git wait for a project, and opens a tool that does not need one', async () => {
   await open('agent');
-  await run(() => { store.update((s: any) => ({ ...s, activeProjectId: null, projects: [] })); right.closeRight(); right.setChatOpen(false); right.useRightPanel.setState({ agentTab: null }); });
+  await run(() => { store.update((s: any) => ({ ...s, activeProjectId: null, projects: [] })); right.closeRight(); right.setChatOpen(false); right.useRightPanel.setState({ lastTab: null }); });
   expect([get('right-tab-files')!.getAttribute('aria-disabled'), get('right-tab-files')!.title, get('right-tab-db')!.getAttribute('aria-disabled')]).toEqual(['true', 'Wybierz folder, w którym mają pracować agenci', null]);
   await click('right-tab-files');
   expect(shown()).toBeNull();
-  await run(() => right.toggleRightPanel());
+  await click('right-tab-db');
   expect(shown()).toBe('db');
 });
 
-it('has its tabs as icons with names in CLI mode too, and no strip there', async () => {
+it('is the same panel with the same strip in CLI mode', async () => {
   await open('library');
+  const [panel, icon] = [get('right-panel'), get('right-tab-library')];
   await run(() => store.update((s: any) => ({ ...s, settings: { ...s.settings, appMode: 'cli' } })));
-  expect([document.querySelector('[role="tablist"]'), get('right-panel-title')!.textContent]).toEqual([null, 'Biblioteka']);
-  await run(() => right.setSlot(right.HISTORY_SLOT, document.createElement('div')));
-  const tabs = [...get('right-panel')!.querySelectorAll('[role="tab"]')];
-  expect(tabs.map((el) => [el.getAttribute('aria-label'), el.getAttribute('title'), el.textContent, el.querySelector('svg') !== null])).toEqual([['Historia', 'Historia', '', true], ['Biblioteka', 'Biblioteka', '', true]]);
-  await run(() => right.setSlot(right.HISTORY_SLOT, null));
+  expect([get('right-panel'), get('right-tab-library'), get('right-panel-title')!.textContent, get('right-tab-agent')]).toEqual([panel, icon, 'Biblioteka', null]);
+  expect(get('right-panel')!.querySelector('[role="tab"]')).toBeNull();
 });
 
 it('opens without the focus, and closed it gives the focus back to what opened it', async () => {
@@ -141,7 +139,7 @@ it('opens without the focus, and closed it gives the focus back to what opened i
   get('right-panel-close')!.focus();
   await click('right-panel-close');
   await nextFrame();
-  expect([get('chat-right-panel'), document.activeElement]).toEqual([null, get('opener')]);
+  expect([get('right-panel'), document.activeElement]).toEqual([null, get('opener')]);
 });
 
 it('takes the focus when it lies over the work, and Esc closes it there alone', async () => {

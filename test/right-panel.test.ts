@@ -2,8 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import { ANY_WORK, closeDetail, closeTabs, openTab, rightView, showDetail, type RightDetail, type RightState, type RightWork } from '../src/shared/rightPanel';
 
-const chat: RightWork = { mode: 'agent', chat: true, sql: false, team: false, library: true };
-const grid: RightWork = { ...chat, mode: 'cli', chat: false };
+const chat: RightWork = { tools: true, chat: true, sql: false, team: false, library: true };
+const grid: RightWork = { ...chat, chat: false };
 const closed: RightState = { tab: null, library: false, details: {} };
 const value = (owner: string, id = '1'): RightDetail => ({ kind: 'dbValue', owner, id, title: id });
 const view = (state: RightState, work = chat, key = 'agent', page: string | null = null, pageRight: string | null = null) => rightView(state, work, key, page, pageRight);
@@ -40,11 +40,12 @@ describe('the right panel', () => {
     expect(view(showDetail(closed, value(ANY_WORK)), grid, 'grid').detail?.id).toBe('1');
   });
   it('keeps the tab where the new work has it; else the Library if that was open; else it is closed', () => {
-    const git = openTab(closed, 'git');
-    expect(view(git, { ...chat, sql: true }, 'file:q').tab).toBe('git');
-    expect(view(git, grid, 'grid').isOpen).toBe(false);
-    expect(view({ ...git, library: true }, grid, 'grid').tab).toBe('library');
-    expect(view({ ...git, library: true }).tab).toBe('git');
+    const agent = openTab(closed, 'agent');
+    expect(view(agent, { ...chat, sql: true }, 'file:q').tab).toBe('agent');
+    expect(view(agent, grid, 'grid').isOpen).toBe(false);
+    expect(view({ ...agent, library: true }, grid, 'grid').tab).toBe('library');
+    expect(view({ ...agent, library: true }).tab).toBe('agent');
+    expect(view(openTab(closed, 'git'), grid, 'grid').tab).toBe('git');
   });
   it('gives a page the whole width and is back after it; called back there it has the Library alone', () => {
     const state = showDetail(openTab(closed, 'files'), value('agent'));

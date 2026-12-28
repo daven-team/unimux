@@ -79,8 +79,8 @@ describe('PanelEmpty', () => {
     }
     expect(readFileSync('src/renderer/src/styles.css', 'utf8')).not.toMatch(/\.empty-state|\.es-icon/);
     // A side panel that fails to load says so at its top too, and still fills the column (the usage box stays at the bottom).
-    const registry = readFileSync('src/renderer/src/panelRegistry.tsx', 'utf8');
-    expect(registry).toContain('<LazyScreen load={loadDbPanel} panel />');
+    expect(readFileSync('src/renderer/src/panelRegistry.tsx', 'utf8')).toContain('<LazyScreen load={loadAgentList} panel />');
+    expect(readFileSync('src/renderer/src/shell/RightPanel.tsx', 'utf8')).toContain('<LazyScreen load={entry.load} panel />');
     expect(read('LazyScreen.tsx')).toMatch(/<div className="sidebar-content">\s*<PanelEmpty role="alert"[ >]/);
   });
 });

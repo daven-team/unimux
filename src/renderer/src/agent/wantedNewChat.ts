@@ -3,7 +3,7 @@ import { create } from 'zustand';
 import { switchProject } from '../actions';
 import { chooseAppMode, getAppMode } from '../shell/appModeActions';
 import { tr } from '../i18n';
-import { showTool } from '../shell/homes';
+import { showHome } from '../shell/homes';
 import { getS, toast } from '../store';
 
 /** A new chat with an agent to choose, or a new group. */
@@ -48,7 +48,7 @@ export function askNewGroup(): void {
 }
 
 function askInList(wanted: WantedNew): void {
-  showTool('agents');
+  showHome();
   // Without a project the list says how to open one.
   if (getS().activeProjectId === null) return;
   useWanted.setState({ wanted });

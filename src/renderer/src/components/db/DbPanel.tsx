@@ -18,8 +18,7 @@ import { editConnection, isNewFormShown, openNewConnection, useConnectionForms }
 import { connectionState, ensureShared, initDb, refreshLoads, runLoad, useDbStore } from '../../db/dbClient';
 import { disconnectAsking, initDbTabs, openDdlTab, openSqlTab, openTableTab } from '../../db/tabs';
 import { useFileStore } from '../../files';
-import { isToolChosen } from '../../shell/homes';
-import { useFrame } from '../../shell/rightPanelStore';
+import { useFrame, useRightPanel } from '../../shell/rightPanelStore';
 import { useI18n } from '../../i18n';
 import { dropUntouchedForm } from '../../shell/formStore';
 import { askChoice, getS, update, useStore } from '../../store';
@@ -64,7 +63,7 @@ export const DbPanel = memo(function DbPanel() {
   useEffect(() => {
     if (!isEmpty) return;
     openNewConnection();
-    return () => { if (!getS().dbConnections.some((c) => c.id !== useConnectionForms.getState().trying) && !isToolChosen('db')) dropUntouchedForm('dbConnection'); };
+    return () => { if (!getS().dbConnections.some((c) => c.id !== useConnectionForms.getState().trying) && useRightPanel.getState().tab !== 'db') dropUntouchedForm('dbConnection'); };
   }, [isEmpty]);
   const groupColors = useStore((st) => st.s.dbGroupColors);
   const sshHosts = useStore((st) => st.s.sshHosts);

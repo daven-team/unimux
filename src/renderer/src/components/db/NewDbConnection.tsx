@@ -7,7 +7,7 @@ import { firstTable, isNewFormShown, newEdit, useConnectionForms, type Connectio
 import { initDb, revealConnection, useDbStore } from '../../db/dbClient';
 import { openTableTab } from '../../db/tabs';
 import { useI18n } from '../../i18n';
-import { openSidebarPanel } from '../../panelActions';
+import { openTool } from '../../panelActions';
 import { openRedisTab } from '../../redis/redisClient';
 import { NewFormContext } from '../../shell/formRegistry';
 import { dropForm, setFormDirty } from '../../shell/formStore';
@@ -65,7 +65,7 @@ function NewConnectionForm({ kind }: { kind: DbKind }) {
   const finish = (): boolean => {
     const isShown = isNewFormShown(frameNow());
     dropForm('dbConnection');
-    if (isShown) openSidebarPanel('db');
+    if (isShown) openTool('db');
     return isShown;
   };
   const saveAnyway = async (value: DbConnectionInput, password: DbPasswordChange): Promise<void> => {

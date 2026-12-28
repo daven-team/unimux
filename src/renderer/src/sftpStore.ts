@@ -30,7 +30,7 @@ interface SftpStore {
   connectingTo: string | null;
   /** The host was chosen from that list while the SSH panel stood aside for it, so the panel stays away (`isPanelAside`). */
   keepsAside: boolean;
-  /** The user called the left panel back beside the tab (shell/rightPanelStore.ts). */
+  /** The user called the right panel back beside the tab (shell/rightPanelStore.ts). */
   isPanelCalled: boolean;
   /** A folder the remote pane should go to (set by "Otwórz SFTP tutaj" on the connected host); bumped by `seq`. */
   remoteGoto: { path: string; seq: number } | null;

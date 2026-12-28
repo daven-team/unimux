@@ -13,7 +13,7 @@ import { percentLeft, type ProviderUsage, type UsageState } from '../src/shared/
 import { accountLeft, buildRings, shownLeft } from '../src/shared/usageRings';
 import { axeViolations, mount as mountNode, type Mounted } from './helpers/dom';
 
-vi.mock('../src/renderer/src/terminals/TerminalManager', () => ({ terminals: { xterm: () => null, holdFits: () => () => undefined } }));
+vi.mock('../src/renderer/src/terminals/TerminalManager', () => ({ terminals: new Proxy({}, { get: () => () => undefined }) }));
 vi.mock('../src/renderer/src/errorReport', () => ({ reportError: vi.fn(), installErrorReporting: vi.fn() }));
 
 const NOW = Date.now();

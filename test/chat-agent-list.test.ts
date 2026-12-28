@@ -566,7 +566,7 @@ describe('chat view', () => {
     expect(head()).toEqual(['Claude: settings and details', 'false']);
     await click(q('chat-agent'));
     expect(head()[1]).toBe('true');
-    const terms = () => [...q('chat-right-panel').querySelectorAll('dt')].map((dt) => [dt.textContent, dt.nextElementSibling?.textContent]);
+    const terms = () => [...q('right-panel').querySelectorAll('dt')].map((dt) => [dt.textContent, dt.nextElementSibling?.textContent]);
     await vi.waitFor(() => expect(terms()).not.toEqual([]));
     expect(terms()).toEqual([['Usage', '$1.84 · 1.5K tokens']]);
     expect(['agent-panel-model', 'agent-panel-permission'].map((row) => q(row).textContent)).toEqual([expect.stringContaining('Opus'), 'PermissionsFull access']);
@@ -575,7 +575,7 @@ describe('chat view', () => {
     expect([terms(), q('agent-panel-permission').textContent]).toEqual([[], 'PermissionsAsks']);
     // The same click closes it again, as with the tiles.
     await click(q('chat-agent'));
-    expect(q('chat-right-panel')).toBeNull();
+    expect(q('right-panel')).toBeNull();
   });
 });
 

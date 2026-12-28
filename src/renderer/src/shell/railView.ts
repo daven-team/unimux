@@ -4,14 +4,13 @@
 // A rail view and Settings are pages: they take the whole width, so both panels step aside while one is on screen. That is only
 // what is shown: the stored fold (`sidebarCollapsed`) stays as the user left it, so the panel is back the moment the page goes.
 import { railPageNow } from '../../../shared/sidebarPanels';
-import { updateSettings } from '../../../shared/state';
 import { getS, getUi, setUi, update, useStore } from '../store';
 import { useSftpStore } from '../sftpStore';
 import { useForms } from './formStore';
 import { useFrame, useRightPanel, frameNow } from './rightPanelStore';
 
 /** No page is open, so nothing of one is left either. */
-export const NO_PAGE = { railView: null, pagePanel: null, pagePanelKept: false, pageRight: null, pageFrom: null, pageFromMode: null } as const;
+export const NO_PAGE = { railView: null, pagePanel: null, pagePanelKept: false, pageRight: null, pageFrom: null } as const;
 
 /** Brings a rail view (a `kind: 'view'` rail page) to the front. */
 export function openRailView(asked: string): void {
@@ -28,12 +27,11 @@ export function leaveMainViews(): void {
   if (getUi().railView !== null) setUi(NO_PAGE);
 }
 
-/** Closes the page in front and goes back to where the user was before the first page: the grid, the file, the chat, SFTP or Settings, in the app mode of then. */
+/** Closes the page in front and goes back to where the user was before the first page: the grid, the file, the chat, SFTP or Settings. */
 export function closeRailPage(): void {
-  const { railView, pageFrom, pageFromMode, settingsTabOpen } = getUi();
+  const { railView, pageFrom, settingsTabOpen } = getUi();
   if (railView === null) return;
   setUi(NO_PAGE);
-  if (pageFromMode !== null) update((s) => updateSettings(s, { appMode: pageFromMode }));
   if (pageFrom === 'settings' && settingsTabOpen) setUi({ settingsActive: true });
 }
 
@@ -62,7 +60,6 @@ export function useSidePanelFolded(): boolean {
 export function showSidePanel(): void {
   if (getS().sidebarCollapsed) update((s) => ({ ...s, sidebarCollapsed: false }));
   useRightPanel.setState({ last: 'left' });
-  useSftpStore.setState({ isPanelCalled: true });
 }
 
 /**

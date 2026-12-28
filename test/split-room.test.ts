@@ -42,8 +42,8 @@ it('puts the panels away when both sides would not fit beside them, and comes ba
   expect([surface(), right.frameNow().left > 0]).toEqual(['file', true]);
   await act(async () => split.openBesideGrid('d'));
   expect(surface()).toBe('split');
-  const { left, right: width } = right.frameNow();
-  expect(1000 - 48 - left - width).toBeGreaterThanOrEqual(2 * SPLIT_MIN_SIDE + SPLIT_EDGE);
+  const { left, right: width, strip } = right.frameNow();
+  expect(1000 - 48 - strip - left - width).toBeGreaterThanOrEqual(2 * SPLIT_MIN_SIDE + SPLIT_EDGE);
   // A panel opened later is what the user asked for: the file shows alone beside it.
   await act(async () => { store.update((s: any) => ({ ...s, sidebarCollapsed: false, sidebarWidth: 330 })); });
   expect([surface(), split.gridCovered(false, false)]).toEqual(['file', true]);
@@ -59,6 +59,15 @@ it.each([[800, 'left'], [800, 'right'], [900, 'left'], [900, 'right']] as const)
   // The Library is put away, not closed: its button brings it back.
   await act(async () => right.toggleRightPanel());
   expect(right.frameNow().right).toBeGreaterThan(0);
+});
+
+it('counts the icons at the right edge: where both sides just do not fit, no panel is put away for nothing', async () => {
+  const fits = 48 + right.frameNow().strip + 2 * SPLIT_MIN_SIDE + SPLIT_EDGE;
+  for (const [width, shown, isLeft] of [[fits - 1, 'file', true], [fits, 'split', false]] as const) {
+    await start(width);
+    await act(async () => split.openBesideGrid('d'));
+    expect([width, surface(), right.frameNow().left > 0]).toEqual([width, shown, isLeft]);
+  }
 });
 
 it('offers what can be done with what is on the screen, not with a split that a panel hides', async () => {

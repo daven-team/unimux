@@ -17,3 +17,8 @@ it.each([[699, false], [700, true], [720, true]])('at %i px', (available, isBesi
   right.raiseRight();
   expect([right.hasRoomBeside(), !right.frameNow().over]).toEqual([isBeside, isBeside]);
 });
+
+it('has no icons of the tools at the right edge', () => {
+  right.useRightPanel.setState({ available: 1200, details: {} });
+  expect(right.frameNow().strip).toBe(0);
+});

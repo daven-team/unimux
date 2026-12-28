@@ -1,7 +1,7 @@
 import { readFileSync } from 'fs';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
-  DEFAULT_PANEL, RAIL_PAGES, gitPanelReason, normalizeSidePanels, panelOpenable, railClick, railTileAction, railTileShown, railFocusTarget, resolvePanelId, sidePanelFolded, visiblePanels, type PanelContext, type PanelDef,
+  RAIL_PAGES, normalizeSidePanels, projectReason, railTileAction, railTileShown, railFocusTarget, sidePanelFolded, visiblePanels, type PanelContext, type PanelDef, type RailTileDef,
 } from '../src/shared/sidebarPanels';
 import { defaultState, normalizeState } from '../src/shared/state';
 
@@ -9,46 +9,24 @@ import { defaultState, normalizeState } from '../src/shared/state';
 vi.mock('../src/renderer/src/terminals/TerminalManager', () => ({ terminals: new Proxy({}, { get: () => () => undefined }) }));
 
 const withProject: PanelContext = { hasProject: true, platform: 'win32' };
-const noProject: PanelContext = { hasProject: false, platform: 'win32' };
 const defs: PanelDef[] = [
   { id: 'projects' },
-  { id: 'files', unavailableReason: (ctx) => (ctx.hasProject ? null : 'Wybierz folder, w którym mają pracować agenci') },
-  { id: 'git', available: () => false },
-  { id: 'ssh', available: (ctx) => ctx.platform !== 'darwin' },
+  { id: 'dashboard', available: () => false },
+  { id: 'usage', available: (ctx) => ctx.platform !== 'darwin' },
 ];
+const home: RailTileDef = { id: 'projects', kind: 'panel' };
+const usage: RailTileDef = { id: 'usage', kind: 'view' };
+const skills: RailTileDef = { id: 'skills', kind: 'view' };
 
 describe('sidebar panel registry helpers', () => {
   it('hides tiles of panels that are not available and keeps the order', () => {
-    expect(visiblePanels(defs, withProject).map((d) => d.id)).toEqual(['projects', 'files', 'ssh']);
-    expect(visiblePanels(defs, { ...withProject, platform: 'darwin' }).map((d) => d.id)).toEqual(['projects', 'files']);
+    expect(visiblePanels(defs, withProject).map((d) => d.id)).toEqual(['projects', 'usage']);
+    expect(visiblePanels(defs, { ...withProject, platform: 'darwin' }).map((d) => d.id)).toEqual(['projects']);
   });
 
-  it('shows a tile that cannot be opened yet but does not open it', () => {
-    expect(visiblePanels(defs, noProject).map((d) => d.id)).toContain('files');
-    expect(panelOpenable(defs[1], noProject)).toBe(false);
-    expect(panelOpenable(defs[1], withProject)).toBe(true);
-  });
-
-  it('keeps the old view ids valid and falls back to the default for anything else', () => {
-    expect(resolvePanelId(defs, 'projects', withProject)).toBe('projects');
-    expect(resolvePanelId(defs, 'files', withProject)).toBe('files');
-    expect(resolvePanelId(defs, 'files', noProject)).toBe(DEFAULT_PANEL);
-    expect(resolvePanelId(defs, 'git', withProject)).toBe(DEFAULT_PANEL);
-    for (const junk of [undefined, null, 5, {}, '', 'Files', '__proto__', 'constructor']) expect(resolvePanelId(defs, junk, withProject)).toBe(DEFAULT_PANEL);
-  });
-
-  it('opens a panel on click, folds the open one and reopens when collapsed', () => {
-    expect(railClick({ collapsed: false, view: 'projects' }, 'files')).toEqual({ collapsed: false, view: 'files' });
-    expect(railClick({ collapsed: false, view: 'files' }, 'files')).toEqual({ collapsed: true, view: 'files' });
-    expect(railClick({ collapsed: true, view: 'files' }, 'files')).toEqual({ collapsed: false, view: 'files' });
-    expect(railClick({ collapsed: true, view: 'files' }, 'projects')).toEqual({ collapsed: false, view: 'projects' });
-  });
-
-  it('a tile that opens a view is never the panel shown on the left (R13)', () => {
-    const ctx: PanelContext = { hasProject: true, platform: 'win32' };
-    const defs = [{ id: 'projects' }, { id: 'usage', opensView: true }];
-    expect(resolvePanelId(defs, 'usage', ctx)).toBe(DEFAULT_PANEL);
-    expect(visiblePanels(defs, ctx).map((d) => d.id)).toEqual(['projects', 'usage']);
+  it('lets the files and Git wait for a project, and for nothing else', () => {
+    expect(projectReason(withProject)).toBeNull();
+    expect(projectReason({ hasProject: false, platform: 'win32' })).toBe('Wybierz folder, w którym mają pracować agenci');
   });
 
   it('moves focus along the rail with wrapping and Home/End', () => {
@@ -73,93 +51,34 @@ describe('persisted layout of the left panel', () => {
   });
 });
 
-describe('git and terminal tiles', () => {
-  const git: PanelDef = { id: 'git', unavailableReason: gitPanelReason };
-  const base: PanelContext = { hasProject: true, platform: 'win32' };
-
-  it('opens Git for every project: without a repository or git the panel itself offers git init / installing Git', () => {
-    expect(gitPanelReason({ ...base, git: 'repo' })).toBeNull();
-    expect(gitPanelReason({ ...base, git: null })).toBeNull();
-    expect(gitPanelReason({ ...base, git: 'no-repo' })).toBeNull();
-    expect(gitPanelReason({ ...base, git: 'no-git' })).toBeNull();
-    expect(gitPanelReason({ hasProject: false, platform: 'win32', git: 'repo' })).toBe('Wybierz folder, w którym mają pracować agenci');
-  });
-
-  it('keeps the Git tile openable without a repository, and disabled only without a project', () => {
-    const ctx: PanelContext = { ...base, git: 'no-repo' };
-    expect(visiblePanels([git], ctx).map((d) => d.id)).toEqual(['git']);
-    expect(panelOpenable(git, ctx)).toBe(true);
-    expect(resolvePanelId([git], 'git', ctx)).toBe('git');
-    const none: PanelContext = { hasProject: false, platform: 'win32' };
-    expect(panelOpenable(git, none)).toBe(false);
-    expect(resolvePanelId([git], 'git', none)).toBe(DEFAULT_PANEL);
-  });
-
-  it('keeps the registry order Projects, Files, Git, Databases (1.0.0), SSH, Monitor (1.0.6), Agenci, Użycie, Pulpit, Umiejętności and Serwery MCP (1.3.0), without the Library, and the SSH tile always available', () => {
-    const source = readFileSync('src/renderer/src/panelRegistry.tsx', 'utf8');
-    const entries = source.split(/\r?\n/).filter((line) => /^\s*\{ id: '/.test(line));
-    expect(entries.map((line) => /id: '([a-zA-Z]+)'/.exec(line)![1])).toEqual(['projects', 'files', 'git', 'db', 'ssh', 'monitor', 'agents', 'usage', 'dashboard', 'skills', 'mcpServers', 'workflows']);
-    const ssh = entries.find((line) => line.includes("id: 'ssh'"))!;
-    expect(ssh).toContain("label: 'SSH'");
-    expect(ssh).not.toContain('unavailableReason');
-    expect(ssh).not.toContain('opensView');
-    expect(entries.find((line) => line.includes("id: 'git'"))).toContain('unavailableReason: gitPanelReason');
-  });
-
-  it('draws the folder on the Files tile and a different icon on the Projects tile', () => {
-    const registry = readFileSync('src/renderer/src/panelRegistry.tsx', 'utf8');
-    expect(registry).toMatch(/id: 'projects'.*icon: TProjects/);
-    expect(registry).toMatch(/id: 'files'.*icon: TFiles/);
-    expect(registry).toContain('const TFiles = () => <Icon name="folder" size={20} />;');
-    expect(registry).toContain('const TProjects = () => <Icon name="projects" size={20} />;');
+describe('the registries of the two sides', () => {
+  const ids = (path: string, entry: RegExp) => [...readFileSync(path, 'utf8').matchAll(entry)].map((m) => m[1]);
+  it('has the two lists and the pages on the left, and the tools on the right', () => {
+    expect(ids('src/renderer/src/panelRegistry.tsx', /^ {2}\{ id: '([a-zA-Z]+)'/gm)).toEqual(['projects', 'agents', 'usage', 'dashboard', 'skills', 'mcpServers', 'workflows']);
+    expect(ids('src/renderer/src/shell/rightRegistry.tsx', /^ {2}([a-z]+): \{ title:/gm)).toEqual(['agent', 'files', 'git', 'db', 'ssh', 'monitor', 'history', 'library', 'team']);
+    expect(ids('src/renderer/src/shell/rightRegistry.tsx', /^ {2}([a-z]+): \{ title:.*unavailableReason: projectReason/gm)).toEqual(['files', 'git']);
   });
 });
 
-describe('railTileShown (W3)', () => {
-  const panel = { id: 'projects' };
-  const view = { id: 'usage', opensView: true };
-  const base = { collapsed: false, activeId: 'projects', activeView: null, settingsActive: false };
-  it('marks the open panel, never the panel tile of a folded rail', () => {
-    expect(railTileShown(panel, base)).toBe(true);
-    expect(railTileShown(panel, { ...base, collapsed: true })).toBe(false);
-    expect(railTileShown({ id: 'files' }, base)).toBe(false);
-  });
-  it('marks a view tile only while its view is the workspace on screen (not behind Settings)', () => {
-    expect(railTileShown(view, base)).toBe(false);
-    expect(railTileShown(view, { ...base, activeView: 'usage' })).toBe(true);
-    expect(railTileShown(view, { ...base, activeView: 'usage', collapsed: true })).toBe(true);
-    expect(railTileShown(view, { ...base, activeView: 'usage', settingsActive: true })).toBe(false);
-  });
-});
-
-describe('a page and the side panel', () => {
-  const view = { id: 'usage', opensView: true };
-  const base = { collapsed: false, activeId: 'projects', activeView: 'usage', settingsActive: false };
-  it('selects no panel tile while the view is in front, and the open panel again behind Settings', () => {
-    expect(railTileShown({ id: 'projects' }, base)).toBe(false);
-    expect(railTileShown(view, base)).toBe(true);
-    expect(railTileShown({ id: 'projects' }, { ...base, settingsActive: true })).toBe(true);
-    expect(railTileShown(view, { ...base, settingsActive: true })).toBe(false);
+describe('the tiles of the rail', () => {
+  const front = (activeView: string | null, change: object = {}) => ({ collapsed: false, activeView, settingsActive: false, ...change });
+  it('light up for what is on the screen: the list while no page is there, a page while it is not behind Settings', () => {
+    expect([railTileShown(home, front(null)), railTileShown(home, front(null, { collapsed: true })), railTileShown(home, front('usage'))]).toEqual([true, false, false]);
+    expect([railTileShown(usage, front(null)), railTileShown(usage, front('usage')), railTileShown(usage, front('usage', { collapsed: true })), railTileShown(usage, front('skills'))]).toEqual([false, true, true, false]);
+    const behind = front('usage', { settingsActive: true });
+    expect([railTileShown(home, behind), railTileShown(usage, behind)]).toEqual([true, false]);
   });
 
-  const on = { activeView: 'usage', settingsActive: false };
-  const off = { activeView: null, settingsActive: false };
-  it('opens a page from its tile without touching the fold; the tile then closes it', () => {
-    expect(railTileAction({ collapsed: true, view: 'files', ...off }, view)).toEqual({ collapsed: true, view: 'files', openView: true, leaveView: false });
-    expect(railTileAction({ collapsed: false, view: 'files', ...off }, view)).toEqual({ collapsed: false, view: 'files', openView: true, leaveView: false });
-    expect(railTileAction({ collapsed: true, view: 'files', activeView: 'usage', settingsActive: true }, view)).toEqual({ collapsed: true, view: 'files', openView: true, leaveView: false });
-    expect(railTileAction({ collapsed: false, view: 'files', ...on }, view)).toEqual({ collapsed: false, view: 'files', openView: false, leaveView: false, closePage: true });
-    expect(railTileAction({ collapsed: true, view: 'files', ...on }, view)).toEqual({ collapsed: true, view: 'files', openView: false, leaveView: false, closePage: true });
-  });
-
-  it('leaves view mode from a panel tile and shows that panel, also the one that was open before (never folds it)', () => {
-    expect(railTileAction({ collapsed: false, view: 'projects', ...on }, { id: 'projects' })).toEqual({ collapsed: false, view: 'projects', openView: false, leaveView: true });
-    expect(railTileAction({ collapsed: true, view: 'projects', ...on }, { id: 'git' })).toEqual({ collapsed: false, view: 'git', openView: false, leaveView: true });
-    expect(railTileAction({ collapsed: false, view: 'projects', ...off }, { id: 'projects' })).toEqual({ collapsed: true, view: 'projects', openView: false, leaveView: false });
-  });
-
-  it('sends a view that waits behind Settings to the background when a panel is chosen', () => {
-    expect(railTileAction({ collapsed: false, view: 'projects', activeView: 'usage', settingsActive: true }, { id: 'files' })).toEqual({ collapsed: false, view: 'files', openView: false, leaveView: true });
+  it('open what does not show and close what does; the home over a page never folds the list', () => {
+    expect([railTileAction(home, front(null)), railTileAction(home, front(null, { collapsed: true }))]).toEqual(['foldPanel', 'showPanel']);
+    for (const collapsed of [true, false]) {
+      expect(railTileAction(home, front('usage', { collapsed }))).toBe('showPanel');
+      expect(railTileAction(usage, front(null, { collapsed }))).toBe('openPage');
+      expect(railTileAction(usage, front('usage', { collapsed }))).toBe('closePage');
+      expect(railTileAction(skills, front('usage', { collapsed }))).toBe('openPage');
+      // Behind Settings the page is not on screen: the tile brings it back.
+      expect(railTileAction(usage, front('usage', { collapsed, settingsActive: true }))).toBe('openPage');
+    }
   });
 });
 
@@ -175,7 +94,7 @@ describe('rail registry 1.3.0', () => {
   // The registry is renderer code (its panels import the store, which reads window.mc at load). A computed path keeps tsc
   // (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
   const registryPath = '../src/renderer/src/panelRegistry';
-  let SIDEBAR_PANELS: readonly { id: string; opensView?: boolean; view?: unknown }[] = [];
+  let SIDEBAR_PANELS: readonly { id: string; component?: unknown; view?: unknown }[] = [];
   beforeAll(async () => {
     vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => undefined, removeItem: () => undefined });
     vi.stubGlobal('navigator', { languages: ['en-US'], language: 'en-US', platform: 'Win32', userAgent: '' });
@@ -195,50 +114,12 @@ describe('rail registry 1.3.0', () => {
     for (const entry of SIDEBAR_PANELS) {
       const page = RAIL_PAGES.find((p) => p.id === entry.id);
       expect(page, entry.id).toBeDefined();
-      expect(!!entry.opensView || !!entry.view, entry.id).toBe(page!.kind === 'view');
+      expect([!!entry.view, !!entry.component], entry.id).toEqual([page!.kind === 'view', page!.kind === 'panel']);
     }
-    expect(SIDEBAR_PANELS.map((p) => p.id)).toContain('ssh');
-    expect(SIDEBAR_PANELS.map((p) => p.id)).not.toContain('terminal');
-  });
-  it('a view tile looks selected only while its own view is in front', () => {
-    const ctx = { collapsed: false, activeId: 'files', settingsActive: false };
-    expect(railTileShown({ id: 'skills', opensView: true }, { ...ctx, activeView: 'skills' })).toBe(true);
-    expect(railTileShown({ id: 'usage', opensView: true }, { ...ctx, activeView: 'skills' })).toBe(false);
-    expect(railTileShown({ id: 'files' }, { ...ctx, activeView: 'usage' })).toBe(false);
-    expect(railTileShown({ id: 'files' }, { ...ctx, activeView: null })).toBe(true);
-  });
-  it('falls back to the mode home', () => {
-    expect(resolvePanelId([{ id: 'agents' }, { id: 'files' }], 'projects', withProject, 'agents')).toBe('agents');
-  });
-  it('a view tile in front of another view opens its own view instead of folding the side panel', () => {
-    expect(railTileAction({ collapsed: false, view: 'files', activeView: 'usage', settingsActive: false }, { id: 'skills', opensView: true }))
-      .toEqual({ collapsed: false, view: 'files', openView: true, leaveView: false });
-    expect(railTileAction({ collapsed: false, view: 'files', activeView: 'usage', settingsActive: false }, { id: 'files' }))
-      .toEqual({ collapsed: false, view: 'files', openView: false, leaveView: true });
   });
 });
 
-describe('one rule for the rail: tools beside the work, pages on the whole width (1.3.0)', () => {
-  const page = { id: 'usage', opensView: true };
-  it('has every tool before every page, SSH among the tools, and no tile for the Library', () => {
-    const of = (group: string | null) => RAIL_PAGES.filter((p) => p.group === group).map((p) => p.id);
-    expect(of('tools')).toEqual(['projects', 'agents', 'files', 'git', 'db', 'ssh', 'monitor', 'waiting']);
-    expect(of('pages')).toEqual(['threads', 'dashboard', 'usage', 'workflows', 'skills', 'gallery', 'mcpServers']);
-    expect(of(null)).toEqual(['library', 'schedule']);
-    const drawn = RAIL_PAGES.filter((p) => p.group !== null).map((p) => p.group);
-    expect(drawn.lastIndexOf('tools')).toBeLessThan(drawn.indexOf('pages'));
-  });
-
-  it('closes a page from its own tile, whatever the fold, and never touches the fold', () => {
-    for (const collapsed of [true, false]) {
-      const state = { collapsed, view: 'files', settingsActive: false };
-      expect(railTileAction({ ...state, activeView: 'usage' }, page)).toEqual({ collapsed, view: 'files', openView: false, leaveView: false, closePage: true });
-      expect(railTileAction({ ...state, activeView: 'dashboard' }, page)).toEqual({ collapsed, view: 'files', openView: true, leaveView: false });
-      // Behind Settings the page is not on screen: the tile brings it back.
-      expect(railTileAction({ ...state, activeView: 'usage', settingsActive: true }, page)).toEqual({ collapsed, view: 'files', openView: true, leaveView: false });
-    }
-  });
-
+describe('a page and the panel on the left (1.3.0)', () => {
   it('folds to the rail on a page, unless the panel was called back beside that very page', () => {
     const table: Array<[boolean, string | null, string | null, boolean]> = [
       [false, null, null, false], [true, null, null, true], [false, 'usage', null, true], [true, 'usage', null, true],

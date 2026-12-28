@@ -46,7 +46,7 @@ const HOST = { port: 22, username: 'alice', createdAt: 1, updatedAt: 1 };
 const vault = (patch = {}) => ({ storage: 'dpapi', keys: [KEY], savedPasswords: [], lockedPasswords: [], savedIdentityPasswords: [], lockedIdentityPasswords: [], readOnly: false, ...patch });
 beforeEach(async () => {
   for (const f of [...Object.values(did), ...Object.values(mc)]) (f as any).mockClear();
-  store.setUi({ dialog: null, settingsActive: false, railView: null, sidebarView: 'files' });
+  store.setUi({ dialog: null, settingsActive: false, railView: null });
   panel.setState({ picked: null, isByKey: false, query: '', chosen: [], folded: [] });
   store.useStore.setState((st: any) => ({ ready: true, s: {
     ...st.s, settings: { ...st.s.settings, language: 'pl' }, libraryOpen: false, projects: [],
@@ -98,7 +98,7 @@ describe('a new host', () => {
     await typeInto(field('username'), 'root');
     await click($('ssh-editor-save'));
     const made = store.getS().sshHosts[2];
-    expect([did.connect.mock.calls.length, store.getUi().sidebarView, panel.getState().picked]).toEqual([0, 'ssh', `host:${made.id}`]);
+    expect([did.connect.mock.calls.length, right.useRightPanel.getState().tab, panel.getState().picked]).toEqual([0, 'ssh', `host:${made.id}`]);
   });
 
   it('"Połącz" that brings no cell up shows the host in the list: it is saved', async () => {
@@ -107,7 +107,7 @@ describe('a new host', () => {
     await typeInto(field('address'), 'nas');
     await typeInto(field('username'), 'root');
     await click($('ssh-editor-connect'));
-    expect([did.connect.mock.calls.length, store.getUi().sidebarView, panel.getState().picked]).toEqual([1, 'ssh', `host:${store.getS().sshHosts[2].id}`]);
+    expect([did.connect.mock.calls.length, right.useRightPanel.getState().tab, panel.getState().picked]).toEqual([1, 'ssh', `host:${store.getS().sshHosts[2].id}`]);
   });
 
   it('Ctrl+Enter saves a tag that is still being typed', async () => {

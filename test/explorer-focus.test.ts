@@ -39,7 +39,7 @@ const choose = async (path: string, label: string) => {
   await act(async () => { item.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })); });
 };
 
-it('leads back to the list of projects only in CLI mode, which has one', async () => {
+it('has the same menu in both modes: the projects are on the left all the time, so nothing leads back to them', async () => {
   const { useStore } = await load('store');
   const menu = async (mode: string) => {
     await act(async () => useStore.setState((st: any) => ({ s: { ...st.s, settings: { ...st.s.settings, appMode: mode } } })));
@@ -48,9 +48,10 @@ it('leads back to the list of projects only in CLI mode, which has one', async (
     await act(async () => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
     return items;
   };
-  const [cli, agent] = [await menu('cli'), await menu('agent')];
-  expect(cli).toContain('Wróć do projektów');
-  expect(agent).toEqual(cli.filter((label) => label !== 'Wróć do projektów'));
+  const cli = await menu('cli');
+  expect(cli).toContain('Nowy plik…');
+  expect(cli).not.toContain('Wróć do projektów');
+  expect(await menu('agent')).toEqual(cli);
 });
 
 it('goes to the new copy after Duplicate', async () => {
