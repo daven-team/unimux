@@ -2,7 +2,6 @@
 name: test-writer
 description: Adds tests that catch real regressions. Picks the behaviour worth protecting, follows the test style of the project and checks that every new test can fail.
 unimux:
-  permission: ask
   skills:
   - test-design
 ---

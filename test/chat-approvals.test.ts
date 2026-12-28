@@ -302,12 +302,27 @@ describe('pending approval cards', () => {
     expect(q('chat-diff-more-0')).toBeNull();
   });
 
-  it('says on the button what an answer for the session allows', async () => {
-    const session = { id: 'allowSession', label: 'Zezwalaj na wszystkie polecenia {tool} w tej sesji', kind: 'allowSession' as const, labelParams: { tool: 'Bash' } };
-    await ask({ options: [...opts, session] });
-    expect(q('approval-option-allowSession').textContent).toBe('Allow all Bash commands in this session');
-    await ask({ requestId: 'r2', options: [{ ...session, label: 'Zezwalaj na każde użycie {tool} w tej sesji', labelParams: { tool: 'db\u200B: query' } }] });
-    expect(card('r2').textContent).toContain('Allow db<U+200B>: query in this session');
+  it('says on the button what an answer allows from now on', async () => {
+    const more = { id: 'unimux:always', label: 'Zawsze zezwalaj na {command} ...', kind: 'allowAlways' as const, labelParams: { command: 'npm run' } };
+    await ask({ options: [{ id: 'allowOnce', label: 'Zezwól i zapamiętaj', kind: 'allowOnce' }, more, { id: 'deny', label: 'Odmów', kind: 'deny' }] });
+    expect([...card().querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Always allow npm run ...', 'Deny', 'Allow and remember']);
+    // Enter gives the narrow one, never the wide one.
+    await press(card(), 'Enter');
+    expect(respond.mock.calls).toEqual([['r1', { optionId: 'allowOnce' }]]);
+    expect(await axeViolations(mounted!.container)).toEqual([]);
+    await ask({ requestId: 'r2', options: [{ ...more, label: 'Zawsze zezwalaj na {tool}', labelParams: { tool: 'db\u200B: query' } }] });
+    expect(card('r2').textContent).toContain('Always allow db<U+200B>: query');
+  });
+
+  it('calls a yes for once so where another one is remembered', async () => {
+    const deny = { id: 'deny', label: 'Odmów', kind: 'deny' as const };
+    const once = { id: 'unimux:once', label: 'Zezwól raz', kind: 'allowOnce' as const };
+    await ask({ kind: 'fileChange', summary: 'a.ts', details: { paths: ['a.ts'] }, options: [{ id: 'allowOnce', label: 'Zezwalaj na zmiany plików projektu', kind: 'allowOnce' }, once, deny] });
+    expect([...card().querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Allow once', 'Deny', 'Allow changes to project files']);
+    await click(q('approval-option-unimux:once'));
+    expect(respond.mock.calls).toEqual([['r1', { optionId: 'unimux:once' }]]);
+    await ask({ requestId: 'r2', options: [once, deny] });
+    expect([...card('r2').querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Deny', 'Allow']);
   });
 
   it('shows the text of a plan that Markdown does not draw', async () => {
@@ -334,13 +349,13 @@ describe('pending approval cards', () => {
   });
 
   it('has the answer for the session, then no and yes, and no button that also ends the turn', async () => {
-    const labels = { allowOnce: 'Zezwól raz', allowSession: 'Zezwalaj na wszystkie polecenia {tool} w tej sesji', deny: 'Odmów', cancel: 'Anuluj' };
+    const labels = { allowOnce: 'Zezwól raz', allowSession: 'Zezwalaj na to polecenie w tej sesji', deny: 'Odmów', cancel: 'Anuluj' };
     const options = Object.entries(labels).map(([kind, label]) => ({ id: kind, label, kind: kind as 'deny', labelParams: { tool: 'Bash' } }));
     await ask({ options });
-    expect([...card().querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Allow all Bash commands in this session', 'Deny', 'Allow']);
+    expect([...card().querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Allow this command in this session', 'Deny', 'Allow once']);
     // With nothing else to say no by, it is the no.
     await ask({ requestId: 'r2', options: options.filter(({ kind }) => kind !== ('deny' as string)) });
-    expect([...card('r2').querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Allow all Bash commands in this session', 'Cancel', 'Allow']);
+    expect([...card('r2').querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Allow this command in this session', 'Cancel', 'Allow once']);
   });
 
   const threadOf = (provider: string) => act(async () => changeThreads({

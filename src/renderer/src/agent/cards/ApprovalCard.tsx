@@ -192,7 +192,7 @@ function titleOf(request: ApprovalRequest, tr: (key: MessageKey, params?: Messag
 
 /** Shorter words for an answer, where they still name all that it allows. */
 const SHORT_LABELS: Partial<Record<string, MessageKey>> = {
-  'Zezwól raz': 'Zezwól', 'Zatwierdź plan': 'Zatwierdź', 'Zezwalaj na każde użycie {tool} w tej sesji': 'Zezwalaj na {tool} w tej sesji',
+  'Zezwól raz': 'Zezwól', 'Zatwierdź plan': 'Zatwierdź',
 };
 
 interface ApprovalCardProps extends RequestProps {
@@ -214,7 +214,9 @@ export function ApprovalCard({ request, cwd, isShown, takesReason }: ApprovalCar
   // The two that answer stand last and together, what reaches further before them. To cancel is to refuse here: the stop button ends the turn.
   const others = isPlan ? [] : options.filter((o) => o !== allow && o !== deny && !(o.kind === 'cancel' && deny));
   const reason = reasonOf(request);
-  const label = (option: ApprovalOption): MessageKey | undefined => (!isPlan ? SHORT_LABELS[option.label] : option === allow ? 'Zatwierdź' : 'Odmów');
+  // Next to a yes that is remembered the small one says that it is not.
+  const hasOneYes = options.filter((o) => o.kind.startsWith('allow')).length === 1;
+  const label = (option: ApprovalOption): MessageKey | undefined => (!isPlan ? (hasOneYes ? SHORT_LABELS[option.label] : undefined) : option === allow ? 'Zatwierdź' : 'Odmów');
 
   // A plan needs room to be judged: the small chat shows it, and the main window approves it.
   const toMain = isPlan ? chatHost().toMain?.(threadId) : undefined;

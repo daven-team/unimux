@@ -323,6 +323,8 @@ mod tests {
             "chat:setPermission",
             "chat:setModel",
             "chat:trust:add",
+            "chat:consents:list",
+            "chat:consents:remove",
             "chat:stopAll",
             "chat:diagnostics",
             "chat:media:keepDrafts",

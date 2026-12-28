@@ -6,11 +6,11 @@ import { toast } from '../store';
 import { Skeleton } from '../ui';
 import { Problem } from '../ui/Problem';
 import { chatError } from './chatCall';
-import { useTrustedFolders } from './useTrustedFolders';
+import { useTrustedFolders } from './useServiceList';
 
 export function TrustedFoldersPage() {
   const { tr } = useI18n();
-  const { folders, isFailed, read } = useTrustedFolders();
+  const { list: folders, isFailed, read } = useTrustedFolders();
 
   async function remove(path: string): Promise<void> {
     const error = await chatError(() => window.mc.chat.distrustFolder(path));

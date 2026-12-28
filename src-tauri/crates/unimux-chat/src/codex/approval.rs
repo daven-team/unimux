@@ -209,6 +209,11 @@ fn elicitation(params: &Value) -> ApprovalRequest {
     let summary = [text("message"), text("url")].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" ");
     let schema = &params["requestedSchema"];
     let details = json!({ "server": params["serverName"], "url": params["url"], "requestedSchema": schema });
+    if let Some(tool) = tool_call(params) {
+        // The parameters tell the user more than the sentence, which only names the tool.
+        let details = json!({ "server": params["serverName"], "tool": tool, "input": params["_meta"]["tool_params"], "requestedSchema": schema });
+        return request(ApprovalKind::Tool, tool, details, &[AllowOnce, Deny, Cancel]);
+    }
     let required = schema["required"].as_array().map(Vec::as_slice).unwrap_or_default();
     let questions: Vec<ApprovalQuestion> = schema["properties"]
         .as_object()
@@ -229,6 +234,18 @@ fn elicitation(params: &Value) -> ApprovalRequest {
     let mut out = request(ApprovalKind::Question, summary, details, &[Answer, Deny, Cancel]);
     out.questions = Some(questions);
     out
+}
+
+/// The tool (`server: tool`) when Codex itself asks whether to call one of an MCP server: `Allow <server> to run tool "<tool>"?`,
+/// marked in `_meta`. Anything else about it - a form, a page, another sentence - is no such question.
+fn tool_call(params: &Value) -> Option<String> {
+    let has_fields = params["requestedSchema"]["properties"].as_object().is_some_and(|fields| !fields.is_empty());
+    if params["_meta"]["codex_approval_kind"] != "mcp_tool_call" || has_fields || params["url"].is_string() {
+        return None;
+    }
+    let tool = params["message"].as_str()?.strip_suffix("\"?")?.split_once(" to run tool \"")?.1;
+    let is_name = !tool.is_empty() && tool.bytes().all(|b| b.is_ascii_alphanumeric() || b"_-./".contains(&b));
+    is_name.then(|| format!("{}: {tool}", params["serverName"].as_str().unwrap_or_default()))
 }
 
 /// The values a form field takes, of itself or (a list) of its entries.

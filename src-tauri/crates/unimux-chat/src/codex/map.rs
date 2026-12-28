@@ -40,6 +40,7 @@ pub const USED_METHODS: &[&str] = &[
     "turn/steer",
     "turn/interrupt",
     "model/list",
+    "windowsSandbox/readiness",
     "account/read",
     "account/rateLimits/read",
     "error",
@@ -654,11 +655,14 @@ impl CodexMapper {
     }
 }
 
-/// `approvalPolicy` and `sandbox` of a permission level.
-pub fn policy_for(level: PermissionLevel) -> (&'static str, &'static str) {
+/// `approvalPolicy` and `sandbox` of a permission level. `on-request`: Codex asks when a command needs more than the sandbox
+/// gives, so before every change on `Ask`, and before what leaves the project (also the network) on `Auto`. Without a sandbox
+/// (`has_sandbox`) there is nothing that holds a command, so it asks about all but its own list of harmless ones.
+pub fn policy_for(level: PermissionLevel, has_sandbox: bool) -> (&'static str, &'static str) {
     match level {
-        PermissionLevel::Ask => ("on-request", "workspace-write"),
-        PermissionLevel::Auto => ("never", "workspace-write"),
+        PermissionLevel::Ask | PermissionLevel::Auto if !has_sandbox => ("untrusted", "read-only"),
+        PermissionLevel::Ask => ("on-request", "read-only"),
+        PermissionLevel::Auto => ("on-request", "workspace-write"),
         PermissionLevel::Full => ("never", "danger-full-access"),
     }
 }

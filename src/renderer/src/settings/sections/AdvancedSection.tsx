@@ -2,7 +2,7 @@
 // the card stands what is less safe than the default and what an earlier version had set. The row ids are in settings/registry.ts.
 import { useEffect, useState } from 'react';
 import { MediaSpaceRow } from '../../agent/MediaSpaceRow';
-import { useTrustedFolders } from '../../agent/useTrustedFolders';
+import { useTrustedFolders } from '../../agent/useServiceList';
 import { openSkillsView } from '../../catalog/views';
 import { SettingLink, SettingRow, SettingsGroup } from '../../components/SettingRow';
 import { useFeatureFlags } from '../../features';
@@ -62,7 +62,7 @@ export function AdvancedSection() {
   const flags = useFeatureFlags();
   const state = useStore((st) => st.s);
   const { settings } = state;
-  const { folders } = useTrustedFolders(flags.agentMode);
+  const { list: folders } = useTrustedFolders(flags.agentMode);
   const setSetting = (patch: Partial<Settings>) => update((st) => updateSettings(st, patch));
   const count = (n: number | undefined) => (n === undefined ? undefined : n === 0 ? tr('Brak') : String(n));
   const hosts = trustedHosts(settings.trustedLinkHosts).length;

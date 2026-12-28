@@ -12,5 +12,6 @@ export const AGENT_MODE_RANGES = {
 
 /** `settings` with one field of `settings.agentMode` changed; the normalizer clamps the value and keeps the other fields. */
 export function setAgentModeField<K extends keyof AgentModeSettings>(settings: Settings, key: K, value: AgentModeSettings[K]): Settings {
-  return { ...settings, agentMode: normalizeAgentModeSettings({ ...agentModeSettingsOf(settings), [key]: value }) };
+  const chosen = key === 'defaultPermission' ? { permissionChosen: true } : {};
+  return { ...settings, agentMode: normalizeAgentModeSettings({ ...agentModeSettingsOf(settings), [key]: value, ...chosen }) };
 }

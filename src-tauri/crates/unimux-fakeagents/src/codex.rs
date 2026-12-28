@@ -18,6 +18,8 @@ use crate::transcript::iso_timestamp;
 /// The CLI version the shapes were taken from.
 pub const VERSION: &str = "0.174.0";
 pub const DEFAULT_MODEL: &str = "gpt-fake";
+/// What `windowsSandbox/readiness` answers instead of `ready`.
+pub const SANDBOX_ENV: &str = "UNIMUX_FAKE_CODEX_SANDBOX";
 /// The provider without one in the config.
 pub const DEFAULT_PROVIDER: &str = "openai";
 /// ASSUMED: any window will do.

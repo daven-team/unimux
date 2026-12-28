@@ -80,7 +80,7 @@ const NEW_SETTINGS = {
   customProviders: [{ id: 'custom-qa', name: 'QA CLI', command: 'qa-cli', args: ['--chat'], env: [], mode: 'cli' }],
   endpoints: [{ id: 'endpoint-qa', name: 'QA endpoint', baseUrl: `http://${LOOPBACK}:${CLOSED_PORT}/v1`, api: 'openai', model: 'qa-model', runsIn: 'opencode', secretEnv: ['QA_KEY'] }],
   agentMode: {
-    maxLiveSessions: 3, idleStopMinutes: 10, approvalTimeoutMinutes: 30, defaultPermission: 'ask', openThreads: [], archiveAfterDays: 14,
+    maxLiveSessions: 3, idleStopMinutes: 10, approvalTimeoutMinutes: 30, defaultPermission: 'ask', permissionChosen: true, openThreads: [], archiveAfterDays: 14,
     caps: { perProject: 8, maxDepth: 2, perMinute: 6, perDay: 7 },
     sendKey: 'modEnter', lastChoice: { 'unimux:qa-agent': { provider: 'opencode', model: 'glm-5', effort: 'high', at: 1770000000000, base: { model: null, effort: null } } },
     listOrder: ['unimux:qa-agent', 'builtin:claude'], listFolded: ['qa-group'],

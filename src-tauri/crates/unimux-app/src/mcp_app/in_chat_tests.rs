@@ -103,7 +103,9 @@ fn hub(r: &mut unimux_ipc::RouterBuilder, _: &Arc<crate::context::AppContext>) {
 }
 
 /// A Claude thread that works in the project `p`, a git repository with one commit and the remote `origin`.
-pub(crate) async fn lab(settings: Value) -> Lab {
+pub(crate) async fn lab(mut settings: Value) -> Lab {
+    // The level of its chats: an agent that would get a higher one is asked about.
+    settings["agentMode"] = json!({ "defaultPermission": "ask", "permissionChosen": true });
     let files = tempfile::tempdir().unwrap();
     let project = files.path().join("project");
     std::fs::create_dir(&project).unwrap();

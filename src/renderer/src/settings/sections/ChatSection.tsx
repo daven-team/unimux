@@ -1,7 +1,9 @@
 // Settings, section "Czaty": the key that sends, what a new chat may do on its own, and the steps of a finished turn.
 import { setAgentModeField } from '../../agent/agentModeSettings';
+import { PERMISSION_LABELS } from '../../agent/headerLogic';
 import { modText } from '../../agent/sendKey';
-import { SettingRow, SettingsGroup } from '../../components/SettingRow';
+import { useConsents } from '../../agent/useServiceList';
+import { SettingLink, SettingRow, SettingsGroup } from '../../components/SettingRow';
 import { useI18n } from '../../i18n';
 import { update, useStore } from '../../store';
 import { SegmentedControl } from '../../ui';
@@ -11,6 +13,7 @@ export function ChatSection() {
   const { tr } = useI18n();
   const settings = useStore((st) => st.s.settings);
   const { defaultPermission, sendKey } = agentModeSettingsOf(settings);
+  const { list: consents } = useConsents();
   const save = <K extends keyof AgentModeSettings>(key: K, value: AgentModeSettings[K]) =>
     update((st) => ({ ...st, settings: setAgentModeField(st.settings, key, value) }));
   return <SettingsGroup>
@@ -21,9 +24,10 @@ export function ChatSection() {
     </SettingRow>
     <SettingRow rowId="defaultPermission" title={tr('Nowe czaty')}>
       <SegmentedControl wrap ariaLabel={tr('Nowe czaty')} testId="settings-new-chats" value={defaultPermission}
-        options={[{ value: 'ask', label: tr('Pytaj') }, { value: 'auto', label: tr('Działaj samodzielnie w projekcie') }]}
+        options={(['ask', 'auto'] as const).map((value) => ({ value, label: tr(PERMISSION_LABELS[value]) }))}
         onChange={(permission) => save('defaultPermission', permission)} />
     </SettingRow>
+    <SettingLink rowId="consents" title={tr('Zapamiętane zgody')} value={consents === null ? undefined : consents.length || tr('Brak')} page="consents" />
     <SettingRow rowId="turnSteps" title={tr('Kroki agenta')}>
       <SegmentedControl wrap ariaLabel={tr('Kroki agenta')} testId="settings-turn-steps" value={turnStepsOf(settings)}
         options={[{ value: 'folded', label: tr('Zwinięte') }, { value: 'open', label: tr('Rozwinięte') }]}

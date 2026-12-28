@@ -386,6 +386,7 @@ pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
     register_reads(r, ctx);
     register_conductor(r, ctx);
     register_trust(r, ctx);
+    register_consents(r, ctx);
 }
 
 /// The folders the user trusts. They need no chat service and answer with the switch off too.
@@ -414,6 +415,15 @@ fn register_trust(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
     channel(r, ctx, "chat:trust:list", |trust, _| trust.list());
     channel(r, ctx, "chat:trust:add", move |trust, path| done(trust.trust(&path)));
     channel(r, ctx, "chat:trust:remove", move |trust, path| done(trust.remove(&path)));
+}
+
+/// What the user allowed agents for good.
+fn register_consents(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
+    read(r, ctx, "chat:consents:list", |chat, _| async move { Ok(chat.consents()) });
+    action(r, ctx, "chat:consents:remove", |chat, call| async move {
+        let id: String = call.arg_as(0)?;
+        Ok(chat.remove_consent(id).await.map(empty))
+    });
 }
 
 /// The threads themselves: start, branch, close, model, permission, title, archive.

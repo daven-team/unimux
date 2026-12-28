@@ -221,7 +221,7 @@ try {
     await expectFlags('claude -p', claude.stdout, {
       '--print': 'none', '--input-format': 'one', '--output-format': 'one', '--verbose': 'none', '--include-partial-messages': 'none',
       '--permission-prompt-tool': 'one', '--permission-mode': 'one', '--fork-session': 'none', '--strict-mcp-config': 'none',
-      '--append-system-prompt-file': 'one', '--add-dir': 'many', '--agents': 'one',
+      '--append-system-prompt-file': 'one', '--settings': 'one', '--add-dir': 'many', '--agents': 'one',
     }, async (flag) => { const { stdout, stderr } = await runCli(claudeFile, ['-p', flag], claudeEnv); return stdout + stderr; });
   }
 

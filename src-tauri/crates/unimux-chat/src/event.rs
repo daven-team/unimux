@@ -636,6 +636,12 @@ pub enum OptionKind {
 }
 
 /// How an approval was settled.
+impl OptionKind {
+    pub fn allows(self) -> bool {
+        matches!(self, OptionKind::AllowOnce | OptionKind::AllowSession | OptionKind::AllowAlways)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ApprovalOutcome {

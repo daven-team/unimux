@@ -38,9 +38,10 @@ fn the_catalog_reads_the_gallery_without_a_problem() {
     assert!(agents.len() >= 7);
     for (name, text) in &agents {
         let def = parse_agent(text, name).unwrap_or_else(|e| panic!("{name}: {:?}", e.problems));
-        let own = def.unimux.as_ref().unwrap();
-        assert_eq!(own.permission.as_deref(), Some("ask"), "{name}");
-        assert_eq!((&own.model, &own.provider, &def.model, &def.tools), (&None, &None, &None, &None), "{name}");
+        // The level is the one of the user, so an agent without skills has no fields of unimux.
+        let own = def.unimux.clone().unwrap_or_default();
+        assert_eq!((&own.permission, &own.model, &own.provider), (&None, &None, &None), "{name}");
+        assert_eq!((&def.model, &def.tools), (&None, &None), "{name}");
         // A skill that is not there would be a problem of the saved agent.
         let entry = store.save_agent(&agent_ref(AgentScope::Unimux, None, name), &def, None).unwrap();
         assert_eq!(entry.problems, [], "{name}");

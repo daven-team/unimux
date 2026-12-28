@@ -2,7 +2,6 @@
 name: code-reviewer
 description: Reviews uncommitted changes, a branch or a pull request and reports only real problems, each with the place, the way it fails and a proposed fix. Does not change files.
 unimux:
-  permission: ask
   skills:
   - code-review-method
 ---

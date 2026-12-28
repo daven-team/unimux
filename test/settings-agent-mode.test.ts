@@ -43,7 +43,7 @@ describe('Settings > Czaty', { timeout: 60_000 }, () => {
   const click = (el: Element) => act(async () => { (el as HTMLElement).click(); });
 
   beforeAll(async () => {
-    Object.assign(window, { mc: { platform: 'win32', on: () => () => undefined, applyStateEdit: () => new Promise(() => undefined) } });
+    Object.assign(window, { mc: { platform: 'win32', chat: { consents: async () => [] }, on: () => () => undefined, applyStateEdit: () => new Promise(() => undefined) } });
     React = await import('react');
     store = await import(/* @vite-ignore */ `${src}store`);
     ({ ChatSection: Section } = await import(/* @vite-ignore */ `${src}settings/sections/ChatSection`));
@@ -55,18 +55,18 @@ describe('Settings > Czaty', { timeout: 60_000 }, () => {
   });
   afterEach(() => view.unmount());
 
-  it('three choices with the defaults and no accessibility errors', async () => {
-    expect([...view.container.querySelectorAll('[data-settings-row]')].map((el) => el.getAttribute('data-settings-row'))).toEqual(['chat.send-key', 'chat.defaultPermission', 'chat.turnSteps']);
-    expect(['send-key', 'defaultPermission', 'turnSteps'].map(picked)).toEqual(['Enter', 'Ask', 'Folded']);
+  it('the choices with the defaults, the remembered permissions and no accessibility errors', async () => {
+    expect([...view.container.querySelectorAll('[data-settings-row]')].map((el) => el.getAttribute('data-settings-row'))).toEqual(['chat.send-key', 'chat.defaultPermission', 'chat.consents', 'chat.turnSteps']);
+    expect(['send-key', 'defaultPermission', 'turnSteps'].map(picked)).toEqual(['Enter', 'Auto', 'Folded']);
     expect(await axeViolations(view.container)).toEqual([]);
   });
   it('saves each of them beside the others; the default key takes its value away again', async () => {
     await click(radios('send-key')[1]);
     expect(saved().agentMode?.sendKey).toBe('modEnter');
     expect(picked('send-key')).toBe('Ctrl+Enter');
-    await click(radios('defaultPermission')[1]);
+    await click(radios('defaultPermission')[0]);
     await click(radios('turnSteps')[1]);
-    expect(saved().agentMode).toMatchObject({ ...AGENT_MODE_DEFAULTS, sendKey: 'modEnter', defaultPermission: 'auto', turnSteps: 'open' });
+    expect(saved().agentMode).toMatchObject({ ...AGENT_MODE_DEFAULTS, sendKey: 'modEnter', defaultPermission: 'ask', permissionChosen: true, turnSteps: 'open' });
     await click(radios('send-key')[0]);
     expect(saved().agentMode?.sendKey).toBeUndefined();
   });

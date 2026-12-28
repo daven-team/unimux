@@ -70,7 +70,8 @@ fn lab_trusting(trust: impl Fn(&Path) -> FolderTrust) -> Lab {
             { "id": "plain", "name": "Builder", "profileId": "claude" }, { "id": "codex", "name": "Coder", "profileId": "codex" }] }] }],
         "profiles": [{ "id": "claude", "name": "Claude", "cli": "claude" }, { "id": "codex", "name": "Codex", "cli": "codex" }],
         "automation": { "paused": false, "tasks": [], "messages": [], "events": [] },
-        "settings": { "language": "pl", "agentToolsConfirm": false, "mcpServers": [
+        "settings": { "language": "pl", "agentToolsConfirm": false,
+            "agentMode": { "defaultPermission": "ask", "permissionChosen": true }, "mcpServers": [
             { "id": "s1", "name": "files", "transport": "stdio", "command": "run-me", "enabled": true, "scope": {} }] } });
     let ctx = test_context_with(DevOverrides { features: Some("agentMode=on".into()), ..DevOverrides::default() }, state);
     let root = ctx.data_dir.join("project");
@@ -430,6 +431,17 @@ async fn a_started_agent_has_the_effort_of_its_file() {
     assert_eq!((thread.model.as_deref(), thread.effort.as_deref()), (Some("opus"), Some("high")));
 }
 
+/// The default of the user is above the level of the chat that starts it: nobody gets around "Pyta" through another agent.
+#[tokio::test]
+async fn an_agent_without_a_level_that_would_get_more_than_its_starter_is_asked_about() {
+    let lab = lab();
+    write(&lab, "reader", "---\nname: reader\ndescription: Reads.\n---\nRead.\n");
+    change(&lab.ctx, |s| s["settings"]["agentMode"] = Value::Null);
+    let (question, answer) = asked(&lab, &actor(MINE), start_args("unimux:reader"), false).await;
+    assert_eq!(question["params"]["launch"], json!("Claude Code, Auto"));
+    assert_eq!(answer, Ok(json!({ "denied": true })));
+}
+
 /// Two agents that write in one folder would undo each other's work.
 #[tokio::test]
 async fn a_started_agent_that_writes_works_in_a_worktree_of_its_own() {
@@ -459,7 +471,7 @@ async fn start_from_a_depth_one_thread_asks() {
     let (question, answer) = asked(&lab, &actor(CHILD), start_args("unimux:reviewer"), false).await;
     assert_eq!((question["actionKey"].as_str(), question["target"].as_str()), (Some(CONFIRM_AGENT_SPAWN), Some("reviewer")));
     assert_eq!(reasons(&question), SPAWN_NON_ROOT);
-    assert_eq!((&question["params"]["project"], &question["params"]["launch"]), (&json!("Proj"), &json!("Claude Code, Pytaj")));
+    assert_eq!((&question["params"]["project"], &question["params"]["launch"]), (&json!("Proj"), &json!("Claude Code, Pyta")));
     assert_eq!(question["prompt"], "Review it.");
     assert_eq!(answer, Ok(json!({ "denied": true })));
     assert_eq!(lab.bridge.spawns.counts("p", now_ms()), (0, 0));

@@ -20,7 +20,7 @@ import { serviceShown, type ServiceId } from './services';
 export type { SettingsSectionId } from '../../../shared/settingsPlaces';
 
 /** The lists that open on a page of their own. */
-export type SettingsPageId = 'profiles' | 'mcpServers' | 'trustedFolders' | 'trustedLinks' | 'sqlAsk' | 'usage' | 'accounts';
+export type SettingsPageId = 'profiles' | 'mcpServers' | 'trustedFolders' | 'consents' | 'trustedLinks' | 'sqlAsk' | 'usage' | 'accounts';
 
 /** What decides which rows there are. */
 export interface SettingsNow {
@@ -63,6 +63,7 @@ export const SETTINGS_PAGES: Readonly<Record<SettingsPageId, { titleKey: Message
   profiles: { row: 'profiles', titleKey: 'Polecenia w komórkach', component: lazy(() => import('./sections/ProfilesPage').then((m) => ({ default: m.ProfilesPage }))) },
   mcpServers: { row: 'mcpServers', titleKey: 'Własne narzędzia', component: lazy(() => import('../catalog/McpServersPage').then((m) => ({ default: m.McpServers }))) },
   trustedFolders: { row: 'trustedFolders', titleKey: 'Zaufane foldery', component: lazy(() => import('../agent/TrustedFoldersPage').then((m) => ({ default: m.TrustedFoldersPage }))) },
+  consents: { row: 'consents', titleKey: 'Zapamiętane zgody', component: lazy(() => import('../agent/ConsentsPage').then((m) => ({ default: m.ConsentsPage }))) },
   trustedLinks: { row: 'links-opened-without-asking', titleKey: 'Zaufane strony', component: lazy(() => import('./sections/TrustedLinksPage').then((m) => ({ default: m.TrustedLinksPage }))) },
   sqlAsk: { row: 'agent-sql-ask', titleKey: 'Zapytania SQL, które zawsze pytają', component: lazy(() => import('./sections/SqlAskPage').then((m) => ({ default: m.SqlAskPage }))) },
   accounts: { row: 'accounts', titleKey: 'Konta i limity', component: lazy(() => import('../components/AccountsSettings').then((m) => ({ default: m.AccountsSettings }))) },
@@ -93,6 +94,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionDef[] = [
     rows: [
       { id: 'send-key', titleKey: 'Klawisz wysyłania', keywords: ['enter'] },
       { id: 'defaultPermission', titleKey: 'Nowe czaty', keywords: ['uprawnienia', 'Domyślne uprawnienia nowych czatów'] },
+      { id: 'consents', page: 'consents', titleKey: 'Zapamiętane zgody', keywords: ['uprawnienia', 'Zawsze zezwalaj'] },
       { id: 'turnSteps', titleKey: 'Kroki agenta', keywords: ['Kroki zakończonej tury'] },
     ],
   },

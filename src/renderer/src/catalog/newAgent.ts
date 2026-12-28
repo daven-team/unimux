@@ -155,5 +155,5 @@ export function newAgentDefinition(form: NewAgent, { fileName, displayName, prov
     icon: form.face,
     color: form.color,
   }, null);
-  return { ...def, unimux: { ...def.unimux!, effort: chosen.effort, permission: form.permission ?? (item ? 'ask' : null) } };
+  return { ...def, unimux: { ...def.unimux!, effort: chosen.effort, permission: form.permission } };
 }

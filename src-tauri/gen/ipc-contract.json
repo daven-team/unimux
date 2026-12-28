@@ -6,12 +6,12 @@
   "test/contract/preload-channels.json"
  ],
  "summary": {
-  "methods": 398,
-  "invokeMethods": 344,
+  "methods": 400,
+  "invokeMethods": 346,
   "sendMethods": 51,
   "syncMembers": 3,
-  "channels": 364,
-  "invokeChannels": 314,
+  "channels": 366,
+  "invokeChannels": 316,
   "sendChannels": 50,
   "events": 73
  },
@@ -413,6 +413,20 @@
    "domain": "chat",
    "methods": [
     "chat.close"
+   ]
+  },
+  "chat:consents:list": {
+   "kind": "invoke",
+   "domain": "chat",
+   "methods": [
+    "chat.consents"
+   ]
+  },
+  "chat:consents:remove": {
+   "kind": "invoke",
+   "domain": "chat",
+   "methods": [
+    "chat.removeConsent"
    ]
   },
   "chat:diagnostics": {
@@ -4482,6 +4496,30 @@
    ],
    "returns": "Promise<ChatResult<{}>>",
    "call": "t.invoke('chat:trust:remove', path)"
+  },
+  {
+   "path": "chat.consents",
+   "kind": "invoke",
+   "channel": "chat:consents:list",
+   "domain": "chat",
+   "params": [],
+   "returns": "Promise<Consent[]>",
+   "call": "t.invoke('chat:consents:list')"
+  },
+  {
+   "path": "chat.removeConsent",
+   "kind": "invoke",
+   "channel": "chat:consents:remove",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "id",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<ChatResult<{}>>",
+   "call": "t.invoke('chat:consents:remove', id)"
   },
   {
    "path": "chat.media.add",

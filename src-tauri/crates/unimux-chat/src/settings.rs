@@ -45,7 +45,7 @@ impl Default for AgentModeSettings {
             max_live_sessions: 6,
             idle_stop_minutes: 10,
             approval_timeout_minutes: 30,
-            default_permission: PermissionLevel::Ask,
+            default_permission: PermissionLevel::Auto,
             open_threads: Vec::new(),
             archive_after_days: 14,
             caps: SpawnCaps::default(),
@@ -63,7 +63,7 @@ pub(crate) fn clamp(v: Option<&Value>, min: u32, max: u32, fallback: u32) -> u32
 
 impl AgentModeSettings {
     /// The settings from `settings.agentMode` (absent or not an object: the defaults). Numbers outside their range are
-    /// clamped, `defaultPermission` is `auto` only when exactly `auto` (never `full`), `openThreads` keeps unique strings.
+    /// clamped, `defaultPermission` is `ask` only where the user chose that (`permissionChosen`), else `auto` (never `full`), `openThreads` keeps unique strings.
     pub fn from_json(v: Option<&Value>) -> AgentModeSettings {
         let d = AgentModeSettings::default();
         let Some(o) = v.and_then(Value::as_object) else { return d };
@@ -84,10 +84,10 @@ impl AgentModeSettings {
             max_live_sessions: clamp(o.get("maxLiveSessions"), 1, 16, d.max_live_sessions),
             idle_stop_minutes: clamp(o.get("idleStopMinutes"), 1, 120, d.idle_stop_minutes),
             approval_timeout_minutes: clamp(o.get("approvalTimeoutMinutes"), 1, 240, d.approval_timeout_minutes),
-            default_permission: if o.get("defaultPermission").and_then(Value::as_str) == Some("auto") {
-                PermissionLevel::Auto
-            } else {
-                PermissionLevel::Ask
+            // Earlier builds wrote `ask` for everybody.
+            default_permission: match o.get("defaultPermission").and_then(Value::as_str) {
+                Some("ask") if o.get("permissionChosen") == Some(&Value::Bool(true)) => PermissionLevel::Ask,
+                _ => PermissionLevel::Auto,
             },
             open_threads,
             archive_after_days: clamp(o.get("archiveAfterDays"), 0, 365, d.archive_after_days),
@@ -119,7 +119,10 @@ mod tests {
             &json!({ "maxLiveSessions": 99, "idleStopMinutes": 0.5, "defaultPermission": "full",
             "openThreads": ["a", "a", 3, "b"], "archiveAfterDays": -4, "caps": { "perProject": 40, "maxDepth": 1.9, "perMinute": "x", "perDay": 0 } }),
         ));
-        assert_eq!((s.max_live_sessions, s.idle_stop_minutes, s.default_permission), (16, 1, PermissionLevel::Ask));
+        assert_eq!((s.max_live_sessions, s.idle_stop_minutes, s.default_permission), (16, 1, PermissionLevel::Auto));
+        let level = |raw: Value| AgentModeSettings::from_json(Some(&raw)).default_permission;
+        assert_eq!(level(json!({ "defaultPermission": "ask" })), PermissionLevel::Auto);
+        assert_eq!(level(json!({ "defaultPermission": "ask", "permissionChosen": true })), PermissionLevel::Ask);
         assert_eq!(s.open_threads, vec!["a".to_string(), "b".to_string()]);
         assert_eq!(s.archive_after_days, 0);
         assert_eq!(s.caps, SpawnCaps { per_project: 32, max_depth: 1, per_minute: 6, per_day: 1 });

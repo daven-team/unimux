@@ -668,8 +668,8 @@ async fn spawn_question(
     let provider = descriptor_of(&state, provider).map_or_else(|| provider.to_string(), |d| d.display_name);
     // The names of Agent mode for the levels.
     let permission = match launch.permission {
-        PermissionLevel::Ask => "Pytaj",
-        PermissionLevel::Auto => "Automatycznie w projekcie",
+        PermissionLevel::Ask => "Pyta",
+        PermissionLevel::Auto => "Auto",
         PermissionLevel::Full => "Pełny dostęp",
     };
     let launch: Vec<String> =

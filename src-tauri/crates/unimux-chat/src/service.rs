@@ -31,6 +31,7 @@ use crate::approvals::{AppAnswer, ApprovalBroker, ApprovalNews, OpenApproval};
 use crate::attention::is_for_the_user;
 use crate::caps::{LiveCounts, SessionOwner};
 use crate::claude::approval as tool_approval;
+use crate::consents::{Consent, ConsentStore};
 use crate::event::{
     Answer, ApprovalOutcome, ApprovalQuestion, ChatItem, ChatMedia, FailKind, ItemBody, LimitWindow, NoticeLevel, QueuedMessage,
     ThreadEvent, TitleSource, TurnOrigin,
@@ -261,6 +262,7 @@ pub(crate) struct Shared {
     pub pools: Arc<HostPools>,
     pub index: ThreadIndex,
     pub broker: Arc<ApprovalBroker>,
+    pub consents: ConsentStore,
     pub wire: Arc<Coalescer>,
     pub actors: Mutex<HashMap<ThreadId, ActorHandle>>,
     next_actor: AtomicU64,
@@ -449,6 +451,15 @@ impl Shared {
         let _ = handle.tx.send(cmd);
         actors.insert(thread.clone(), handle);
         Ok(())
+    }
+
+    /// The user allowed something for good: the threads that wait for the same answer have it, but `from`, which looked itself.
+    pub fn consents_changed(&self, from: &ThreadId) {
+        for (thread, actor) in self.actors.lock().iter() {
+            if thread != from {
+                let _ = actor.tx.send(Cmd::ConsentGiven);
+            }
+        }
     }
 
     /// Takes the place of the thread `id` under the open limits of `agent_ref`. Held at least until the index has the
@@ -1261,8 +1272,11 @@ async fn answer_tool(shared: Arc<Shared>, thread: ThreadId, input: Value) -> Opt
     drop(shared);
     match verdict.await.ok()? {
         ToolVerdict::Allowed => Some(tool_approval::allow(&input["input"])),
-        ToolVerdict::Asked(waiting) => {
-            let decision = waiting.decision().await?;
+        ToolVerdict::Asked(waiting, offer) => {
+            let mut decision = waiting.decision().await?;
+            if let Some(offer) = offer {
+                decision.option_id = offer.answer(decision.option_id);
+            }
             Some(tool_approval::tool_result(&input["input"], &request, &decision))
         }
     }
@@ -1382,6 +1396,7 @@ impl ChatService {
                 me: me.clone(),
                 deps,
                 data_dir,
+                consents: ConsentStore::open(dirs.consents_json()),
                 media: Arc::new(MediaStore::new(&dirs).with_threads(index.clone())),
                 dirs,
                 factory,
@@ -2087,6 +2102,17 @@ impl ChatService {
         Ok(())
     }
 
+    /// What the user allowed for good, the newest first.
+    pub fn consents(&self) -> Vec<Consent> {
+        self.shared.consents.list()
+    }
+
+    /// Takes the consent `id` back: agents ask again from now on, also in sessions that run.
+    pub async fn remove_consent(&self, id: String) -> Result<(), ChatError> {
+        let shared = self.shared.clone();
+        read_store(move || shared.consents.remove(&id)).await
+    }
+
     /// Whether `thread` has a live session whose provider asks for permissions through the `approval` MCP tool (Claude).
     pub fn uses_approval_tool(&self, thread: &ThreadId) -> bool {
         let provider = self.shared.live.lock().entries.get(thread).map(|entry| entry.provider.clone());
@@ -2095,7 +2121,7 @@ impl ChatService {
     }
 
     /// A call of the `approval` MCP tool with the arguments `input` (`tool_name`, `input`): asks the user and resolves to the
-    /// CLI's decision. A tool allowed for the session is allowed without asking; without a live session the call is denied.
+    /// CLI's decision. What the user allowed for good is allowed without asking; without a live session the call is denied.
     /// Dropping the future closes the request.
     pub fn approval_from_tool(&self, thread: &ThreadId, input: Value) -> BoxFuture<'static, Value> {
         let answer = answer_tool(self.shared.clone(), thread.clone(), input);

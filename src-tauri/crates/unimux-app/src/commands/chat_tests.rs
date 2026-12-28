@@ -105,6 +105,21 @@ async fn the_window_asks_about_a_folder_and_the_answer_is_kept() {
 }
 
 #[tokio::test]
+async fn the_remembered_consents_are_listed_and_taken_back() {
+    let (ctx, router) = router_for(&[("MC_FEATURES", "agentMode=on")]);
+    seed_project(&ctx, "p1");
+    let file = ctx.data_dir.join("chat").join("consents.json");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    let consent =
+        json!({ "id": "c1", "projectId": "p1", "root": "C:\\p1", "at": 1, "kind": "commands", "rule": "npm run", "folder": "." });
+    std::fs::write(&file, json!({ "version": 1, "consents": [consent] }).to_string()).unwrap();
+    assert_eq!(router.invoke_json("chat:consents:list", vec![]).await.unwrap(), json!([consent]));
+    assert_eq!(router.invoke_json("chat:consents:remove", vec![json!("c1")]).await.unwrap(), json!({ "ok": true }));
+    assert_eq!(router.invoke_json("chat:consents:list", vec![]).await.unwrap(), json!([]));
+    assert!(!std::fs::read_to_string(&file).unwrap().contains("npm run"));
+}
+
+#[tokio::test]
 async fn chat_start_list_and_read_round_trip() {
     let (ctx, router) = router_for(&[("MC_FEATURES", "agentMode=on")]);
     seed_project(&ctx, "p1");

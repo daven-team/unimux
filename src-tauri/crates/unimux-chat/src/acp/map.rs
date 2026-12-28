@@ -4,7 +4,6 @@ use std::collections::BTreeMap;
 
 use serde_json::{Map, Value, json};
 use unimux_core::usage::TokenCounts;
-use unimux_mcp::apptools::more::MORE_TOOL;
 
 use crate::content::{self, Content, DroppedLines, Finds, Found, Note, stem_of};
 use crate::diff::unified_diff;
@@ -150,6 +149,15 @@ fn command_of(input: &Value, title: &str) -> String {
         return parts.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(" ");
     }
     command.as_str().or(input["cmd"].as_str()).filter(|c| !c.is_empty()).unwrap_or(title).to_string()
+}
+
+/// Whether [`command_of`] is what runs, letter by letter: not the title, and no list of words that cannot be told apart in it.
+fn is_whole_command(input: &Value) -> bool {
+    let is_word = |word: &Value| word.as_str().is_some_and(|word| !word.is_empty() && !word.contains(char::is_whitespace));
+    match &input["command"] {
+        Value::Array(words) => !words.is_empty() && words.iter().all(is_word),
+        command => command.as_str().or(input["cmd"].as_str()).is_some_and(|command| !command.is_empty()),
+    }
 }
 
 fn cwd_of(input: &Value) -> String {
@@ -700,7 +708,9 @@ pub fn permission_request(params: &Value) -> ApprovalRequest {
     let (approval, summary, mut details) = if kind == "execute" {
         let (command, cwd) = (command_of(input, &title), cwd_of(input));
         let rest = beside(input, &[&command, &cwd]);
-        let details = json!({ "command": command, "cwd": cwd, "input": rest });
+        // Without it the card shows the summary, and nothing is remembered.
+        let whole = is_whole_command(input).then_some(&command);
+        let details = json!({ "command": whole, "cwd": cwd, "input": rest });
         (ApprovalKind::Command, command, details)
     } else if is_file_kind(kind) {
         let own = diffs_of(&call["content"], kind);
@@ -722,8 +732,9 @@ pub fn permission_request(params: &Value) -> ApprovalRequest {
         details.as_object_mut().map(|fields| fields.remove("input"));
     }
     let mut offered: Vec<&Value> = params["options"].as_array().into_iter().flatten().collect();
-    // It runs every other tool of unimux: allowed for good, it would allow them all.
-    if call["title"].as_str().is_some_and(|title| title.contains(MORE_TOOL)) {
+    // What the agent would keep for good stands in no list of the user, so only `consents` offers that. An agent that has no
+    // other yes keeps it, or the user could only say no.
+    if offered.iter().any(|o| o["kind"] == "allow_once") {
         offered.retain(|o| o["kind"] != "allow_always");
     }
     // An unanswered card is denied with its first deny option: never the permanent one while there is another.
@@ -772,10 +783,8 @@ mod tests {
             ],
         }));
         let got: Vec<_> = req.options.iter().map(|o| (o.id.as_str(), o.label.as_str(), o.kind)).collect();
-        assert_eq!(
-            got,
-            [("o1", "Allow", OptionKind::AllowOnce), ("o2", "Always", OptionKind::AllowAlways), ("o3", "No", OptionKind::Deny)]
-        );
+        // Its "always" would be kept where the user never sees it.
+        assert_eq!(got, [("o1", "Allow", OptionKind::AllowOnce), ("o3", "No", OptionKind::Deny)]);
     }
 
     fn image() -> Value {
@@ -888,6 +897,16 @@ mod tests {
         // The words of a list stay apart: joined, two different commands can look the same.
         let list = json!({ "command": ["rm", "a b"] });
         assert_eq!(ask(json!({ "kind": "execute", "rawInput": list }))["input"], list);
+        // Only a command that is known letter by letter can be remembered: no title, and no list like the one above.
+        assert_eq!(ask(json!({ "kind": "execute", "rawInput": command }))["command"], "ls");
+        assert_eq!(ask(json!({ "kind": "execute", "rawInput": { "command": ["ls", "-l"] } }))["command"], "ls -l");
+        for unclear in
+            [json!({ "rawInput": list }), json!({ "title": "ls" }), json!({ "title": "ls", "rawInput": { "command": "" } })]
+        {
+            let mut call = unclear.clone();
+            call["kind"] = json!("execute");
+            assert_eq!(ask(call)["command"], Value::Null, "{unclear}");
+        }
 
         let edit = |text: &str| {
             json!({ "kind": "edit", "rawInput": { "file": "/p/a", "text": text, "force": true },
@@ -908,13 +927,21 @@ mod tests {
     }
 
     #[test]
-    fn the_tool_that_runs_any_tool_is_never_allowed_for_good() {
+    fn what_the_agent_would_keep_for_good_is_offered_only_where_it_has_no_other_yes() {
         let options = json!([{ "optionId": "a", "name": "Always", "kind": "allow_always" }, { "optionId": "o", "name": "Once", "kind": "allow_once" }]);
-        let ids = |title: &str| {
-            let req = permission_request(&json!({ "toolCall": { "title": title, "kind": "other" }, "options": options }));
+        let ids = |call: Value, options: &Value| {
+            let req = permission_request(&json!({ "toolCall": call, "options": options }));
             req.options.into_iter().map(|o| o.id).collect::<Vec<_>>()
         };
-        assert_eq!((ids("unimux_more (unimux)"), ids("grids (unimux)")), (vec!["o".to_string()], vec!["a".into(), "o".into()]));
+        for call in [
+            json!({ "title": "unimux_more (unimux)", "kind": "other" }),
+            json!({ "title": "Run it", "kind": "execute" }),
+            json!({ "title": "Fetch", "kind": "fetch", "rawInput": { "url": "https://a.test" } }),
+            json!({ "title": "x", "kind": "edit", "locations": [{ "path": "/etc/x" }] }),
+        ] {
+            assert_eq!(ids(call, &options), ["o"]);
+        }
+        assert_eq!(ids(json!({ "title": "x" }), &json!([options[0]])), ["a"]);
     }
 
     #[test]

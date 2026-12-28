@@ -133,7 +133,11 @@ describe('agents with files in the list', () => {
     files = [entry('unimux:wide', {}, { unimux: fields({ permission: 'auto' }) }), entry('project:p:full', {}, { unimux: fields({ permission: 'full' }) }), entry('user:open')];
     await changed();
     const level = async (agentRef: string) => { await act(async () => { ui.openDraft(agentRef); }); return ui.permissionOfDraft(ui.useAgentUi.getState().draft); };
+    expect([await level('unimux:wide'), await level('project:p:full'), await level('user:open')]).toEqual(['auto', 'auto', 'auto']);
+    // The user's own choice is the most an agent of a project gets.
+    await act(async () => store.update((s: any) => ({ ...s, settings: { ...s.settings, agentMode: { defaultPermission: 'ask', permissionChosen: true } } })));
     expect([await level('unimux:wide'), await level('project:p:full'), await level('user:open')]).toEqual(['auto', 'ask', 'ask']);
+    await act(async () => store.update((s: any) => ({ ...s, settings: { ...s.settings, agentMode: undefined } })));
   });
 
   it('starts nothing from a broken file and says why', async () => {
@@ -465,7 +469,7 @@ describe('agent editor', () => {
     await click(q('agent-editor-save'));
     expect(save).toHaveBeenCalledWith('unimux:tester', {
       name: 'tester', description: 'Runs tests', tools: null, model: 'sonnet', color: null, instructions: 'Run them.', extra: {},
-      unimux: fields({ provider: 'claude', permission: 'ask', mcpServers: ['github'], subagents: ['reviewer'], skills: ['lint', 'git-review'] }),
+      unimux: fields({ provider: 'claude', permission: 'auto', mcpServers: ['github'], subagents: ['reviewer'], skills: ['lint', 'git-review'] }),
     }, null);
     expect(q('agent-editor')).toBeNull();
   });
@@ -640,6 +644,7 @@ describe('agent editor', () => {
     files = [entry('project:p:deploy')];
     await open({ agentRef: 'project:p:deploy' });
     const offered = () => ['ask', 'auto', 'full'].filter((level) => q(`agent-editor-permission-${level}`));
+    await act(async () => store.update((s: any) => ({ ...s, settings: { ...s.settings, agentMode: { defaultPermission: 'ask', permissionChosen: true } } })));
     expect(offered()).toEqual(['ask']);
     await act(async () => store.update((s: any) => ({ ...s, settings: { ...s.settings, agentMode: { defaultPermission: 'auto' } } })));
     expect(offered()).toEqual(['ask', 'auto']);

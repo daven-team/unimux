@@ -90,18 +90,28 @@ pub const ALLOW_ONCE: &str = "Zezwól raz";
 pub const ALLOW: &str = "Zezwól";
 /// What a request for nothing but the network is about, as its card says it.
 pub const NETWORK_ACCESS: &str = "Dostęp do sieci";
-/// What an answer for the session allows, one text for each scope. `{tool}`.
-pub const ALLOW_COMMANDS: &str = "Zezwalaj na wszystkie polecenia {tool} w tej sesji";
-/// `{tool}`.
-pub const ALLOW_EDITS: &str = "Zezwalaj na wszystkie zmiany plików przez {tool} w tej sesji";
-/// `{tool}`.
-pub const ALLOW_TOOL: &str = "Zezwalaj na każde użycie {tool} w tej sesji";
+/// What an answer for the session allows, one text for each scope.
 pub const ALLOW_THIS_COMMAND: &str = "Zezwalaj na to polecenie w tej sesji";
 /// `{host}`.
 pub const ALLOW_HOST: &str = "Zezwalaj na połączenia z {host} w tej sesji";
 pub const ALLOW_THESE_FILES: &str = "Zezwalaj na zmiany tych plików w tej sesji";
 pub const ALLOW_THIS_ACCESS: &str = "Zezwalaj na ten dostęp w tej sesji";
 pub const ALLOW_ALWAYS: &str = "Zawsze zezwalaj";
+/// The yes to a command, which holds for the same one from then on (`consents`). This and the next six in
+/// `src/shared/consentMessages.ts`.
+pub const ALLOW_AND_REMEMBER: &str = "Zezwól i zapamiętaj";
+pub const ALWAYS_THIS_COMMAND: &str = "Zawsze zezwalaj na to polecenie";
+/// `{command}`: the beginning all of them share, as `npm run`.
+pub const ALWAYS_COMMANDS: &str = "Zawsze zezwalaj na {command} ...";
+pub const ALLOW_PROJECT_EDITS: &str = "Zezwalaj na zmiany plików projektu";
+/// `{tool}`.
+pub const ALWAYS_TOOL: &str = "Zawsze zezwalaj na {tool}";
+/// A tool with a program or a query among its arguments: only the same ones.
+pub const ALWAYS_THIS_CALL: &str = "Zawsze zezwalaj na to samo wywołanie";
+/// `{error}`.
+pub const CONSENT_NOT_KEPT: &str = "Nie udało się zapamiętać zgody: {error}";
+/// Only Windows can lack it. Codex then lets nothing through by itself.
+pub const CODEX_NO_SANDBOX: &str = "Piaskownica Codexa w systemie Windows nie jest gotowa, więc Codex pyta przed każdą zmianą i poleceniem. Włączysz ją w programie Codex poleceniem /setup-default-sandbox.";
 pub const APPROVE_PLAN: &str = "Zatwierdź plan";
 /// In `src/shared/stateMessages.ts`, like the next one.
 pub const ANSWER: &str = "Odpowiedz";
@@ -162,14 +172,17 @@ pub const CHAT_KEYS: &[&str] = &[
     ALLOW,
     NETWORK_ACCESS,
     ALLOW_ONCE,
-    ALLOW_COMMANDS,
-    ALLOW_EDITS,
-    ALLOW_TOOL,
     ALLOW_THIS_COMMAND,
     ALLOW_HOST,
     ALLOW_THESE_FILES,
     ALLOW_THIS_ACCESS,
     ALLOW_ALWAYS,
+    ALLOW_AND_REMEMBER,
+    ALWAYS_THIS_COMMAND,
+    ALWAYS_COMMANDS,
+    ALLOW_PROJECT_EDITS,
+    ALWAYS_TOOL,
+    CONSENT_NOT_KEPT,
     APPROVE_PLAN,
     ANSWER,
 ];

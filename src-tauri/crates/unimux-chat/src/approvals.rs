@@ -172,7 +172,7 @@ impl ApprovalBroker {
         (id, rx)
     }
 
-    /// The user's answer (`chat:respond`), with [`Self::allow_for_session`] the only way to settle a request with `by: user`. `false` when the id is
+    /// The user's answer (`chat:respond`), with [`Self::allow`] the only way to settle a request with `by: user`. `false` when the id is
     /// unknown or the request was already settled. The reason of a denial goes to the agent behind the fact that the user
     /// denied: alone it would read like the output of what was asked. A question without an answer was skipped, not denied.
     pub fn answer(&self, id: &RequestId, mut d: ApprovalDecision) -> bool {
@@ -202,17 +202,16 @@ impl ApprovalBroker {
         true
     }
 
-    /// The answer for the session that the user gave to another request covers this one as well: settles it with its own
-    /// `allowSession` option. Nothing for a request without one, or a settled one.
-    pub fn allow_for_session(&self, id: &RequestId) {
+    /// What the user allowed for good with another request covers this one as well: settles it with the option that allows it
+    /// once. Nothing for a request without one, or a settled one.
+    pub fn allow(&self, id: &RequestId) {
         let mut inner = self.inner.lock();
-        let option = |p: &Pending| p.request.options.iter().find(|o| o.kind == OptionKind::AllowSession).map(|o| o.id.clone());
+        let option = |p: &Pending| p.request.options.iter().find(|o| o.kind == OptionKind::AllowOnce).map(|o| o.id.clone());
         let Some(option_id) = inner.open.get(id).and_then(option) else { return };
         let Some(pending) = inner.open.remove(id) else { return };
         drop(inner);
         let decision = ApprovalDecision { option_id: option_id.clone(), ..Default::default() };
-        let outcome =
-            ApprovalOutcome { option_id, kind: OptionKind::AllowSession, by: ApprovedBy::User, answers: None, note: None };
+        let outcome = ApprovalOutcome { option_id, kind: OptionKind::AllowOnce, by: ApprovedBy::User, answers: None, note: None };
         self.finish(id, pending, decision, outcome);
     }
 
@@ -504,20 +503,20 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn an_answer_for_the_session_covers_only_a_request_that_offers_it() {
+    async fn a_consent_given_elsewhere_allows_once_only_a_request_that_can_be_allowed() {
         let (b, done) = broker();
         let t = ThreadId::new();
-        let with = request_with(vec![option("session", OptionKind::AllowSession), option("deny", OptionKind::Deny)]);
+        let with = request_with(vec![option("once", OptionKind::AllowOnce), option("deny", OptionKind::Deny)]);
         let (id, rx) = b.open(&t, with, Duration::from_secs(60));
-        let (other, _rx) = b.open(&t, request(), Duration::from_secs(60));
+        let (other, _rx) = b.open(&t, request_with(vec![option("deny", OptionKind::Deny)]), Duration::from_secs(60));
         for id in [&id, &other, &id] {
-            b.allow_for_session(id);
+            b.allow(id);
         }
-        assert_eq!(rx.await.unwrap().option_id, "session");
+        assert_eq!(rx.await.unwrap().option_id, "once");
         assert_eq!(b.pending(&t).into_iter().map(|r| r.request_id).collect::<Vec<_>>(), [other]);
         let done = done.lock();
         assert_eq!(done.len(), 1);
-        assert_eq!((done[0].2.kind, done[0].2.by), (OptionKind::AllowSession, ApprovedBy::User));
+        assert_eq!((done[0].2.kind, done[0].2.by), (OptionKind::AllowOnce, ApprovedBy::User));
     }
 
     #[tokio::test(start_paused = true)]

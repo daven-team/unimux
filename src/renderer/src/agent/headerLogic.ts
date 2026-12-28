@@ -15,7 +15,7 @@ export function modelChoices(models: readonly ModelInfo[], chosen: string | null
 }
 
 export const PERMISSION_LABELS: Record<PermissionLevel, MessageKey> = {
-  ask: 'Pytaj', auto: 'Automatycznie w projekcie', full: 'Pełny dostęp',
+  ask: 'Pyta', auto: 'Auto', full: 'Pełny dostęp',
 };
 
 export function permissionChoices(): { value: PermissionLevel; label: MessageKey }[] {
@@ -24,27 +24,14 @@ export function permissionChoices(): { value: PermissionLevel; label: MessageKey
 
 /**
  * What an agent of a provider with this `transport` may do at a level, in one line (its name goes in as `provider`): the modes of
- * `claude/session.rs`, `policy_for` of `codex/map.rs`, `permission_for` of `policy.rs` (Pi asks nobody) and `mode_for` of `acp/flavor.rs`.
+ * `claude/session.rs` and `claude/auto.rs`, `policy_for` of `codex/map.rs`, `permission_for` of `policy.rs` (Pi asks nobody) and `mode_for` of `acp/flavor.rs`.
  */
 export function permissionNote(transport: AgentTransport | null, level: PermissionLevel): MessageKey {
-  switch (transport) {
-    case 'claude-stream-json':
-      if (level === 'ask') return 'Pyta przed zmianą plików i przed większością poleceń.';
-      if (level === 'auto') return 'Zmienia pliki projektu bez pytania, pyta przed większością poleceń.';
-      break;
-    case 'codex-app-server':
-      if (level === 'ask') return 'Pracuje w folderze projektu bez pytania, pyta, zanim zmieni coś poza nim.';
-      if (level === 'auto') return 'Nigdy nie pyta. Twoich plików poza folderem projektu nie może zmienić.';
-      break;
-    case 'pi-rpc':
-      if (level !== 'full') return '{provider} nie pyta o zgodę: ten czat działa z pełnym dostępem.';
-      break;
-    default:
-      if (level === 'ask') return '{provider} pyta o zgodę według własnych zasad.';
-      if (level === 'auto') return '{provider} pyta rzadziej, jeśli ma taki tryb. Jeśli nie, pyta jak zwykle.';
-      return '{provider} pracuje bez pytania, także poza projektem, jeśli ma taki tryb. Jeśli nie, dalej pyta.';
-  }
-  return 'Zmienia pliki i uruchamia polecenia bez pytania, także poza projektem.';
+  if (transport === 'pi-rpc' && level !== 'full') return '{provider} nie pyta o zgodę: ten czat działa z pełnym dostępem.';
+  if (level === 'auto') return 'Pracuje w projekcie bez pytania. Pyta przed tym, co może zaszkodzić lub wychodzi poza projekt.';
+  const hasOwnModes = transport !== 'claude-stream-json' && transport !== 'codex-app-server' && transport !== 'pi-rpc';
+  if (level === 'ask') return hasOwnModes ? '{provider} pyta o zgodę według własnych zasad.' : 'Pyta przed zmianą plików i przed większością poleceń.';
+  return hasOwnModes ? '{provider} pracuje bez pytania, także poza projektem, jeśli ma taki tryb. Jeśli nie, dalej pyta.' : 'Zmienia pliki i uruchamia polecenia bez pytania, także poza projektem.';
 }
 
 /** Whether a provider never asks before it acts (Pi): its chats always have full access (`permission_for` of `policy.rs`). */
