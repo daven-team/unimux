@@ -1,7 +1,6 @@
 /** Questions of an agent, one at a time: the choices are rows to click, an answer in the user's own words is written in the composer. */
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import type { Answers, ApprovalOption, ApprovalQuestion } from '../../../../shared/chatEvents';
-import type { MessageKey } from '../../../../shared/i18n';
 import { visibleText } from '../../dashboard/scriptText';
 import { useI18n } from '../../i18n';
 import { Button } from '../../ui/Button';
@@ -120,15 +119,19 @@ interface CardProps {
   /** True when the answers went out. */
   onAnswer: (answers: Answers) => Promise<boolean>;
   onPick: (optionId: string) => void;
-  /** Escape gives no answer, for a card without an option that does. */
+  /** Gives no answer to any of them. */
   onSkip?: () => void;
+  /** Of the button that skips. */
+  skipId?: string;
+  /** Answered or skipped as a whole. */
+  isForm?: boolean;
   /** Gets the key of the draft when the card goes away with the focus in it. */
   lostFocus?: RefObject<string | null>;
-  /** The button that gives no answer. */
-  children: ReactNode;
+  /** The options of a question without any choice or field. */
+  children?: ReactNode;
 }
 
-function QuestionsCard({ id, options, questions, summary, server, isShown, sending, onAnswer, onPick, onSkip, lostFocus, children }: CardProps) {
+function QuestionsCard({ id, options, questions, summary, server, isShown, sending, onAnswer, onPick, onSkip, skipId, isForm = false, lostFocus, children }: CardProps) {
   const { tr } = useI18n();
   const threadId = useRowThread();
   const key = draftKey(threadId, questions);
@@ -154,7 +157,8 @@ function QuestionsCard({ id, options, questions, summary, server, isShown, sendi
   const canGoOn = (now: QuestionsDraft): boolean => {
     if (!question) return false;
     if (!isLast) return isDone(question, now.answers[question.id]);
-    return questions.every((q) => isDone(q, now.answers[q.id])) && (Object.keys(answersOf(questions, now)).length > 0 || questions.every((q) => q.optional));
+    // The user skipped the ones before that have no answer.
+    return (isForm ? questions : [question]).every((q) => isDone(q, now.answers[q.id])) && (Object.keys(answersOf(questions, now)).length > 0 || questions.every((q) => q.optional));
   };
   const cardId = `${key}/${step}`;
   /** The draft with what stands in the composer for this question, as its last word; `null` without such a text. */
@@ -227,6 +231,21 @@ function QuestionsCard({ id, options, questions, summary, server, isShown, sendi
     change({ ...draft, step: step - 1 });
   }
 
+  /** Leaves out the question on screen alone: one press never throws a set away, nor the answers that were given. */
+  async function skip(): Promise<void> {
+    if (!question || sending || isSecondOfTwo()) return;
+    forget();
+    const { [question.id]: _, ...answers } = draft.answers;
+    if (!isLast && !isForm) {
+      turnedAt.current = performance.now();
+      change({ step: step + 1, answers });
+      return;
+    }
+    const given = isForm ? {} : answersOf(questions, { step, answers });
+    if (Object.keys(given).length === 0) onSkip?.();
+    else if (await onAnswer(given)) dropDraft(key);
+  }
+
   function pick(choice: string, isClick: boolean): void {
     if (!question || sending) return;
     forget();
@@ -263,11 +282,12 @@ function QuestionsCard({ id, options, questions, summary, server, isShown, sendi
       return true;
     }
     if (isTextField(target)) return false;
-    if (e.key === 'Escape' && onSkip) {
-      onSkip();
+    if (!question) return false;
+    // The card takes the focus by itself, so an Escape may be meant for anything else: it throws no question away.
+    if (e.key === 'Escape') {
+      composerField()?.focus();
       return true;
     }
-    if (!question) return false;
     const digit = digitPick(question, e.key);
     if (digit === null) return false;
     if (isNew) return true;
@@ -322,6 +342,7 @@ function QuestionsCard({ id, options, questions, summary, server, isShown, sendi
           )}
           {step > 0 && <Button variant="ghost" disabled={sending} testId={`question-back-${id}`} onClick={goBack}>{tr('Wstecz')}</Button>}
           {children}
+          {question && onSkip && <Button disabled={sending} testId={skipId} onClick={() => void skip()}>{tr(isForm && questions.length > 1 ? 'Pomiń wszystkie' : 'Pomiń')}</Button>}
           {isSubmitShown && (
             <Button key={isLast ? 'send' : 'next'} type="submit" variant="primary" disabled={!isReady || sending} testId={isLast ? `question-submit-${id}` : `question-next-${id}`}>
               {tr(isLast ? 'Odpowiedz' : 'Dalej')}
@@ -339,9 +360,6 @@ function serverOf(details: unknown): string | undefined {
   return typeof server === 'string' && server !== '' ? server : undefined;
 }
 
-/** The button that gives no answer: to one question or, as it says then, to all of a set. */
-const skipLabel = (questions: readonly ApprovalQuestion[]): MessageKey => (questions.length > 1 ? 'Pomiń wszystkie' : 'Pomiń');
-
 interface ShownProps {
   isShown: boolean;
 }
@@ -353,30 +371,29 @@ export function QuestionCard({ request, isShown, lostFocus }: RequestProps & Sho
   const { options, questions = [] } = request;
   const skip = defaultDeny(options);
   // A question without any choice or field is a yes or no: its options are the answers.
-  const shown = questions.length === 0 ? options.filter((o) => o.kind !== 'answer' && (o.kind !== 'cancel' || o === skip)) : skip ? [skip] : [];
+  const shown = questions.length === 0 ? options.filter((o) => o.kind !== 'answer' && (o.kind !== 'cancel' || o === skip)) : [];
+  const server = serverOf(request.details);
   // Every option but the answer turns the questions down.
   const pick = (optionId: string) => void respond({ optionId }).then((isOut) => { if (isOut) dropDraft(draftKey(threadId, questions)); });
   return (
     <QuestionsCard
-      id={request.requestId} options={options} questions={questions} summary={request.summary} server={serverOf(request.details)} isShown={isShown} sending={sending} onPick={pick}
+      id={request.requestId} options={options} questions={questions} summary={request.summary} server={server} isShown={isShown} sending={sending} onPick={pick}
+      onSkip={skip ? () => pick(skip.id) : undefined} skipId={skip ? `approval-option-${skip.id}` : undefined} isForm={server !== undefined}
       lostFocus={lostFocus} onAnswer={(answers) => respond(questionDecision(request, answers))}
     >
-      {shown.map((o) => <OptionButton key={o.id} option={o} options={options} label={questions.length > 0 ? skipLabel(questions) : undefined} disabled={sending} onPick={pick} />)}
+      {shown.map((o) => <OptionButton key={o.id} option={o} options={options} disabled={sending} onPick={pick} />)}
     </QuestionsCard>
   );
 }
 
 /** Questions the agent did not wait for: they stay until the user answers, writes something else or skips them. */
 export function OpenQuestionCard({ item, isShown }: ShownProps & { item: OpenQuestion }) {
-  const { tr } = useI18n();
   const threadId = useRowThread();
   const { sending, send } = useSendAnswer();
   // The answer may have to start the agent, like any message.
   const answer = (answers: Answers | null) => send(() => chatHost().withFolderTrust(() => window.mc.chat.answerQuestion(threadId, item.id, answers)));
   const dismiss = async () => { if (await answer(null)) dropDraft(draftKey(threadId, item.questions)); };
   return (
-    <QuestionsCard id={item.id} options={[]} questions={item.questions} summary="" isShown={isShown} sending={sending} onAnswer={answer} onPick={() => undefined} onSkip={() => void dismiss()}>
-      <Button disabled={sending} title="Esc" aria-keyshortcuts="Escape" testId={`question-dismiss-${item.id}`} onClick={() => void dismiss()}>{tr(skipLabel(item.questions))}</Button>
-    </QuestionsCard>
+    <QuestionsCard id={item.id} options={[]} questions={item.questions} summary="" isShown={isShown} sending={sending} onAnswer={answer} onPick={() => undefined} onSkip={() => void dismiss()} skipId={`question-dismiss-${item.id}`} />
   );
 }

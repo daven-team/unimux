@@ -267,11 +267,11 @@ describe('the card of a question and what is written for it', () => {
     expect(answers()).toEqual([{ db: 'postgres', m: ['a1'], on: 'postgres', lang: 'C' }]);
   });
 
-  it('says that it skips all questions of a set', async () => {
-    await askQuestion(which);
+  it('says when it skips a whole form, and else only the question on screen', async () => {
+    await askQuestion(which, some);
     expect(q('approval-option-no').textContent).toBe('Skip');
     await done();
-    await ask({ requestId: 'r2', kind: 'question', summary: 'x', details: null, options: answering, questions: [which, some] });
+    await ask({ requestId: 'r2', kind: 'question', summary: 'x', details: { server: 'shop' }, options: answering, questions: [which, some] });
     expect(q('approval-option-no').textContent).toBe('Skip all');
   });
 
