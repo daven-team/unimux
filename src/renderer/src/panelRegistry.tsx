@@ -11,16 +11,18 @@
 //   view             optional: a view page's main-area content (RailViewHost renders it; opened with openRailView)
 //   available        optional: false hides the tile altogether (platform)
 //   unavailableReason optional: the tile is shown but disabled, with this reason as its tooltip
+// In Agent mode the tools (files to monitor) stand in the right panel, whose entries are in shell/rightRegistry.tsx.
 // The Library is not here: it is the column on the right, opened by its button in the title bar (`group: null` in RAIL_PAGES).
 import type { ComponentType, ReactNode } from 'react';
 import type { MessageKey } from '../../shared/i18n';
-import { gitPanelReason, type PanelContext, type PanelDef } from '../../shared/sidebarPanels';
+import { gitPanelReason, projectReason, type PanelContext, type PanelDef } from '../../shared/sidebarPanels';
 import { AgentListActions, AgentListTitle } from './agent/AgentListHead';
 import { NeedsBadge } from './agent/NeedsBadge';
 import { FilesPanel } from './components/FilesPanel';
 import type { PanelResizeProps } from './components/PanelResizeHandle';
 import { LazyScreen } from './components/LazyScreen';
 import { FilesPanelActions, FilesPanelTitle } from './components/ExplorerHead';
+import { MonitorPanelActions } from './components/MonitorPanelActions';
 import { ProjectsPanel, ProjectsPanelActions } from './components/ProjectsPanel';
 import { DbPanelActions } from './components/db/DbPanelActions';
 import { SshPanelActions } from './components/ssh/SshPanelActions';
@@ -93,13 +95,13 @@ const TMonitor = () => <Icon name="monitor" size={20} />;
 
 export const SIDEBAR_PANELS: readonly SidebarPanel[] = [
   { id: 'projects', label: 'Projekty', icon: TProjects, component: ProjectsPanel, actions: ProjectsPanelActions, badge: NeedsBadge },
-  { id: 'files', label: 'Pliki', icon: TFiles, component: FilesPanel, title: FilesPanelTitle, actions: FilesPanelActions, unavailableReason: (ctx) => (ctx.hasProject ? null : 'Wybierz folder, w którym mają pracować agenci') },
+  { id: 'files', label: 'Pliki', icon: TFiles, component: FilesPanel, title: FilesPanelTitle, actions: FilesPanelActions, unavailableReason: projectReason },
   // Git needs a project that is a repository (the tile is disabled, with the reason as its tooltip, otherwise).
   { id: 'git', label: 'Git', icon: TGit, component: GitPanelLazy, unavailableReason: gitPanelReason },
   { id: 'db', label: 'Bazy danych', icon: TDatabase, component: DbPanelLazy, actions: DbPanelActions },
   { id: 'ssh', label: 'SSH', icon: TTerminal, component: SshPanelLazy, actions: SshPanelActions },
   // What loads the computer: samples only while it is open (1.0.6).
-  { id: 'monitor', label: 'Monitor', icon: TMonitor, component: MonitorPanelLazy },
+  { id: 'monitor', label: 'Monitor', icon: TMonitor, component: MonitorPanelLazy, actions: MonitorPanelActions },
   { id: 'agents', label: 'Agenci', icon: TAgents, component: AgentListLazy, title: AgentListTitle, actions: AgentListActions, badge: NeedsBadge },
   { id: 'usage', label: 'Użycie', icon: TUsage, view: UsagePageLazy, available: (ctx) => ctx.features?.usageLedger === true },
   { id: 'dashboard', label: 'Pulpit', icon: TDashboard, view: DashboardLazy, available: (ctx) => ctx.features?.dashboard === true },

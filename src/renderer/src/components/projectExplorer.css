@@ -2,11 +2,6 @@
    virtual tree (their height and offsets are inline) and the copy progress. The twistie slots, the indent guides and the pinned
    folders are in file-workspace.css. */
 .project-explorer { display: flex; flex: 1; flex-direction: column; min-height: 0; }
-.explorer-head { display: flex; flex: none; align-items: center; gap: var(--space-3); min-height: var(--head-h); padding: 0 var(--space-4) 0 var(--space-6); }
-.explorer-head-name {
-  flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  color: var(--text-primary); font-size: var(--text-sm); font-weight: var(--weight-medium);
-}
 .explorer-head-actions { display: flex; flex: none; align-items: center; gap: var(--space-1); }
 
 .explorer-tree { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; }

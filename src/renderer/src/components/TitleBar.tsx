@@ -3,7 +3,7 @@ import { useI18n } from '../i18n';
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent } from 'react';
 import { flushSync } from 'react-dom';
 import { activeWorkspaceKey, formTabKey, gridTabLabels, groupWorkspaceKeys, mergeWorkspaceOrder, migrateWorkspaceOrders, reorderWorkspace, sameOrder, scopeWorkspaceKeys, SFTP_TAB, stripKeyOwner, stripKeys, syncTabsToOrder } from '../../../shared/workspaceOrder';
-import { readLegacyOrders } from '../workspaceStrip';
+import { readLegacyOrders, serverGridIds } from '../workspaceStrip';
 import type { Project, Tab } from '../../../shared/types';
 import { describeLayout } from '../../../shared/layout';
 import { activeProject, renameTab, updateSettings } from '../../../shared/state';
@@ -14,7 +14,6 @@ import { DbKindIcon } from './db/DbKindIcon';
 import { FileIcon } from './FileIcon';
 import { StatusBadges } from './StatusBadges';
 import { Brand } from './Brand';
-import { MenuBar } from './MenuBar';
 import { UpdateChip } from './UpdateChip';
 import { openNewMenu } from './newMenu';
 import { gridTabMenu } from './gridTabMenu';
@@ -49,7 +48,7 @@ import { Icon } from '../ui/Icon';
 import { IconButton } from '../ui/IconButton';
 import { cx } from '../ui/cx';
 import './titleBar.css';
-import { toggleRightPanel, useFrame } from '../shell/rightPanelStore';
+import { isServerGridFront, toggleRightPanel, useFrame } from '../shell/rightPanelStore';
 import { closeForm, openNewForm, useForms } from '../shell/formStore';
 import { NEW_FORMS } from '../shell/formRegistry';
 
@@ -65,7 +64,7 @@ export const TitleBar = memo(function TitleBar() {
   const openTasks = useStore((st) => (hasTeam ? openTaskCount(st.s.automation.tasks, st.s.activeProjectId) : 0));
   return (
     <div data-testid="titlebar" className="titlebar">
-      <Brand collapsed={sidebarFolded}><MenuBar /></Brand>
+      <Brand collapsed={sidebarFolded} />
       <ModeSwitch />
       <div className="titlebar-spacer" />
       {/* Three groups: search, the panels (left, right), settings. History left the bar: the project list,
@@ -124,8 +123,9 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
   const isSftpFront = useSftpStore((st) => st.isFront);
   // A rail view has no tab (1.3.0); while one is in front no tab of the strip is.
   const railView = useRailView();
-  // 1.3.0: Agent mode shows no grids in the strip (they keep running in CLI mode); the chat is its first tab.
+  // 1.3.0: of the grids Agent mode shows only the terminals of servers in the strip (the others keep running in CLI mode); the chat is its first tab.
   const mode = useAppMode();
+  const isGridFront = useFrame(() => mode === 'cli' || isServerGridFront());
   const stripScope = useStore((st) => st.s.settings.stripScope);
   // 1.0.6: tabs in their own window: their grids leave the strip, a dimmed chip at its end brings the window up.
   const detachedWindows = useStore((st) => st.s.detachedWindows);
@@ -155,7 +155,7 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
   }, [order, savedOrder, gridIdsKey]);
   // 1.0.4: with the strip scope 'project' only the active project's tabs (and those of no project) show; the order keeps them all.
   const ownerOf = useMemo(() => stripKeyOwner({ projects, files: documents }), [projects, documents]);
-  const shown = useMemo(() => stripKeysForMode(scopeWorkspaceKeys(order, stripScope, project?.id ?? null, ownerOf), mode), [order, stripScope, project?.id, ownerOf, mode]);
+  const shown = useMemo(() => stripKeysForMode(scopeWorkspaceKeys(order, stripScope, project?.id ?? null, ownerOf), mode, serverGridIds(projects)), [projects, order, stripScope, project?.id, ownerOf, mode]);
   const visible = useMemo(() => new Set(shown), [shown]);
   // The colour of a project tells its grids apart, so with one project there is none.
   const hasSeveralProjects = useMemo(() => new Set(shown.filter((key) => !awayGrids.has(key.slice(5))).flatMap((key) => ownerOf(key) ?? [])).size > 1, [shown, ownerOf, awayGrids]);
@@ -170,7 +170,7 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
   }), [detachedWindows, projectById, visible]);
   // Without anything to choose from there is no strip: a chat alone, or no project yet.
   const isDrawn = forms.open.length > 0 || isSftpOpen || settingsTabOpen || away.length > 0
-    || (mode === 'agent' ? shown.some((key) => key.startsWith('file:')) : project !== null || shown.length > 0);
+    || (mode === 'agent' ? shown.some((key) => /^(file|grid):/.test(key)) : project !== null || shown.length > 0);
   const endDrag = () => { setDrag(null); setDrop(null); };
   const dragProps = (id: string) => ({
     draggable: editing !== id.slice(5),
@@ -258,7 +258,7 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
     el.addEventListener('wheel', wheel, { passive: false });
     return () => { observer.disconnect(); tabs.disconnect(); tabObserver.current = null; observedTabs.current.clear(); el.removeEventListener('wheel', wheel); };
   }, [isDrawn]);
-  const activeKey = activeWorkspaceKey({ settingsActive, pageActive: railView !== null, form: forms.front, sftpActive: isSftpFront, fileId: activeFileId, gridId: mode === 'agent' ? null : project?.activeTabId ?? null });
+  const activeKey = activeWorkspaceKey({ settingsActive, pageActive: railView !== null, form: forms.front, sftpActive: isSftpFront, fileId: activeFileId, gridId: isGridFront ? project?.activeTabId ?? null : null });
   useEffect(() => {
     const el = stripRef.current;
     if (!el || !activeKey) return;

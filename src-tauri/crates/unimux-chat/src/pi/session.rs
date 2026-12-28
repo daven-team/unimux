@@ -751,6 +751,10 @@ impl ProviderAdapter for PiAdapter {
         self.live.as_ref().map_or_else(|| self.last.clone(), |live| live.0.diagnostics())
     }
 
+    fn pid(&self) -> Option<u32> {
+        self.live.as_ref().map(|live| live.0.child.lock().pid())
+    }
+
     fn footprint(&self) -> usize {
         let Some(Live(process)) = &self.live else { return 0 };
         let pipes = process.child.lock().buffered_bytes() + process.line_bytes.load(Ordering::Relaxed);

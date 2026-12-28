@@ -2428,6 +2428,7 @@ impl Actor {
         }
         let model = started.model.clone().or(model);
         self.effort_is_set(&asked);
+        self.shared.set_live_pid(&self.thread, adapter.pid());
         self.adapter = Some(adapter);
         self.images = started.caps.images;
         self.session = Some(Session {

@@ -107,6 +107,8 @@ export interface Ui {
   settingsActive: boolean;
   /** 1.3.0: the rail view in front of the main area (a `kind: 'view'` rail page id, shell/railView.ts), or null. */
   railView: string | null;
+  /** The terminal of a server was opened in Agent mode, so its grid is in front in the place of the chat (shell/rightPanelStore.ts `isServerGridFront`). */
+  isServerGridFront: boolean;
   /** 1.3.0: the page (a rail view, or 'settings') the left panel was called back beside (else it steps aside while a page is on screen); only for as long as that page is open. */
   pagePanel: string | null;
   /** 1.3.0: the left panel was called back beside a page: hidden again it stays mounted, with what was typed in it, until no page is open. */
@@ -192,6 +194,7 @@ export const useStore = create<Store>((set, get) => ({
     settingsSection: null,
     settingsActive: false,
     railView: null,
+    isServerGridFront: false,
     pagePanel: null,
     pagePanelKept: false,
     pageRight: null,

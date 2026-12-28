@@ -545,6 +545,11 @@ impl ProviderAdapter for ClaudeAdapter {
         format!("command: {command}\n{exit}skipped lines: {skipped}\nunknown frames: {unknown}\nstderr:\n{stderr}")
     }
 
+    fn pid(&self) -> Option<u32> {
+        // Held only while the process ends.
+        self.process.as_ref()?.shared.process.try_lock().ok().map(|child| child.pid())
+    }
+
     fn footprint(&self) -> usize {
         let Some(Process { shared, .. }) = &self.process else { return 0 };
         // Held only while the process ends.

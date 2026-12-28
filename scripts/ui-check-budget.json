@@ -470,6 +470,7 @@
     "routines/WorkflowEditor.tsx",
     "routines/AutomationRow.tsx",
     "shell/RailUsage.tsx",
+    "shell/ToolStrip.tsx",
     "styles.css"
   ],
   "allow": [
@@ -574,6 +575,12 @@
       "counter": "nativeButton",
       "max": 2,
       "reason": "the 48 px rail tiles (a tab or a toggle with a bar at the edge and a badge) and the \"...\" tile; no ui button primitive is a tab"
+    },
+    {
+      "file": "shell/ToolStrip.tsx",
+      "counter": "nativeButton",
+      "max": 1,
+      "reason": "the tiles of the strip of the tools: tabs that look as the rail tiles across the window; no ui button primitive is a tab"
     },
     {
       "file": "components/ProjectExplorer.tsx",

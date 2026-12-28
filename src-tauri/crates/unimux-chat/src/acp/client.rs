@@ -1387,6 +1387,10 @@ impl ProviderAdapter for AcpAdapter {
         lines.join("\n")
     }
 
+    fn pid(&self) -> Option<u32> {
+        self.session.as_ref()?.host.child.as_ref().map(|child| child.handle.pid())
+    }
+
     fn footprint(&self) -> usize {
         let Some(Session { host, route, .. }) = &self.session else { return 0 };
         let stderr = host.child.as_ref().map_or(0, |c| c.handle.buffered_bytes());

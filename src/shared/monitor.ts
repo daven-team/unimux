@@ -15,6 +15,7 @@ export interface AppProcInfo { pid: number; kind: AppProcKind; name?: string }
 
 export interface MonitorRow { pid: number; name: string; cpu: number; mem: number; depth: number }
 export interface MonitorAppRow { pid: number; kind: AppProcKind; name: string; cpu: number; mem: number }
+/** `cellId`: a cell of a grid, or the agent of one or more chats (`chatThreadsOf`). */
 export interface MonitorCell { cellId: string; pid: number; cpu: number; mem: number; rows: MonitorRow[] }
 export interface MonitorSample {
   ok: boolean;
@@ -28,6 +29,10 @@ export interface MonitorSample {
   /** How long the snapshot took in main (ms). */
   queryMs: number;
 }
+
+const CHAT_ID = 'chat:';
+/** The chats that the agent of this row serves (one process can serve several); null: it is a cell. Written by `chat_id` of unimux-files. */
+export const chatThreadsOf = (cellId: string): string[] | null => (cellId.startsWith(CHAT_ID) ? cellId.slice(CHAT_ID.length).split('+') : null);
 
 export const MONITOR_INTERVAL_MS = 2000;
 

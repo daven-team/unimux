@@ -1,4 +1,4 @@
-/** Stopping every agent another agent started: from the File menu and the palette. */
+/** Stopping every agent another agent started: from the Monitor and the palette. */
 import { errorText, tr } from '../i18n';
 import type { ConfirmOptions } from '../ui/ConfirmDialog';
 import { toast } from '../ui/Toast';

@@ -25,6 +25,7 @@ import { gridMessages } from './gridMessages';
 import { templateMessages } from './templateMessages';
 import { macUpdateMessages } from './macUpdateMessages';
 import { monitorMessages } from './monitorMessages';
+import { toolStripMessages } from './toolStripMessages';
 import { notesMessages } from './notesMessages';
 import { snippetMessages } from './snippetMessages';
 import { perfMessages } from './perfMessages';
@@ -149,7 +150,7 @@ const olderMessages = {
   ...gridMessages,
   ...templateMessages,
   ...macUpdateMessages,
-  ...monitorMessages,
+  ...monitorMessages, ...toolStripMessages,
   ...notesMessages,
   ...snippetMessages,
   ...perfMessages,

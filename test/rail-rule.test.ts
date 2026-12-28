@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// One rule for the left rail (1.3.0): a tool opens beside the work in the left panel, a page takes the whole width. The panel
+// One rule for the left rail (1.3.0): a tool opens beside the work (in CLI mode in the left panel, in Agent mode in the right one), a page takes the whole width. The panel
 // steps aside for a page and is back as it was (components/Sidebar.tsx, shell/railView.ts, the button in TitleBar.tsx).
 import { act } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -47,11 +47,12 @@ beforeAll(async () => {
   const { Sidebar } = await load('components/Sidebar');
   const { TitleBar } = await load('components/TitleBar');
   const { RailViewHost } = await load('shell/RailViewHost');
+  const { ToolStrip } = await load('shell/ToolStrip');
   const { SIDEBAR_PANELS } = await load('panelRegistry');
   await (await load('features')).loadFeatures();
   h = (await import('react')).createElement;
   const resize = { panel: 'sidebar', width: 228, maxWidth: 480, onResize: () => undefined, onFinish: () => undefined };
-  Window = () => h('div', null, h(TitleBar), h(Sidebar, { resize }), h(RailViewHost, { active: view.usePageOnScreen(), pages: SIDEBAR_PANELS }));
+  Window = () => h('div', null, h(TitleBar), h(Sidebar, { resize }), h(RailViewHost, { active: view.usePageOnScreen(), pages: SIDEBAR_PANELS }), h(ToolStrip));
 }, 120000);
 
 const PINS = { cli: { usage: true, workflows: true, mcpServers: true, library: true }, agent: { usage: true, library: true } };
@@ -63,7 +64,7 @@ beforeEach(async () => {
     projects: [{ id: 'p', name: 'Shop', path: 'C:/shop', color: '#888', tabs: [], activeTabId: null, archive: [] }],
     settings: { ...st.s.settings, language: 'en', appMode: 'cli', agentModeIntroDismissed: true, showAiUsage: false, railPins: PINS },
   } }));
-  right.useRightPanel.setState({ tab: null, chatTab: null, teamOf: null, details: {}, isChatOpen: false, last: 'left', pageLast: 'left', hidden: null, available: 1400 });
+  right.useRightPanel.setState({ tab: null, agentTab: null, teamOf: null, details: {}, isChatOpen: false, last: 'left', pageLast: 'left', hidden: null, available: 1400 });
   mounted = await mount(h(Window));
 });
 afterEach(async () => { await mounted?.unmount(); mounted = null; });
@@ -114,7 +115,7 @@ describe('a page takes the whole width', () => {
     expect([page(), shownPanel()]).toEqual([null, 'git']);
     await click('rail-tile-usage');
     await click('mode-switch-agent');
-    expect([page(), modes.getAppMode(), shownPanel()]).toEqual([null, 'agent', 'git']);
+    expect([page(), modes.getAppMode(), shownPanel()]).toEqual([null, 'agent', 'agents']);
     await click('rail-tile-usage');
     await run(() => shortcuts.runShortcut('mode.toggle'));
     expect([page(), modes.getAppMode(), shownPanel()]).toEqual([null, 'cli', 'git']);
@@ -184,10 +185,10 @@ describe('a page takes the whole width', () => {
     await run(() => pins.setRailPinned('agent', 'skills', true));
     // The mode the user chooses on the page stays, also for the next page.
     await run(() => { pins.openRailPage('skills'); });
-    await click('rail-tile-files');
+    await click('rail-tile-agents');
     await run(() => { pins.openRailPage('skills'); });
     await click('rail-tile-skills');
-    expect(at()).toEqual([null, 'agent', 'files']);
+    expect(at()).toEqual([null, 'agent', 'agents']);
     await run(() => modes.chooseAppMode('cli'));
   });
 });
@@ -289,87 +290,81 @@ describe('the side panel button on a page', () => {
   });
 });
 
-describe('one home for Files and Git', () => {
+describe('one home for the tools', () => {
   const agentMode = () => run(() => store.update((s: any) => ({ ...s, settings: { ...s.settings, appMode: 'agent' } })));
   const tab = () => { const { right: width, view: now } = right.frameNow(); return width > 0 ? now.tab : null; };
 
-  it('is beside the chat, where the same tile closes it again and the agents stay', async () => {
+  it.each([false, true])('is the right panel in Agent mode, and the agents stay on the left (a chat: %s)', async (isChatOpen) => {
     await agentMode();
-    await run(() => { store.setUi({ sidebarView: 'agents' }); right.setChatOpen(true); });
-    await click('rail-tile-files');
-    expect([tab(), shownPanel(), lit()]).toEqual(['files', 'agents', ['rail-tile-agents', 'rail-tile-files']]);
-    await click('rail-tile-git');
-    expect(tab()).toBe('git');
-    await click('rail-tile-git');
-    expect([tab(), shownPanel()]).toEqual([null, 'agents']);
+    await run(() => right.setChatOpen(isChatOpen));
+    expect(TOOLS.filter((id) => $(`rail-tile-${id}`))).toEqual(['agents']);
+    for (const id of ['files', 'git', 'db', 'ssh', 'monitor']) {
+      await click(`right-tab-${id}`);
+      expect([tab(), shownPanel(), lit()], id).toEqual([id, 'agents', ['rail-tile-agents', `right-tab-${id}`]]);
+    }
+    await click('right-tab-monitor');
+    expect([tab(), shownPanel(), lit()]).toEqual([null, 'agents', ['rail-tile-agents']]);
   });
 
-  it('is the left panel with no chat and in CLI', async () => {
+  it('is the left panel in CLI, which has no strip', async () => {
     await click('rail-tile-git');
-    expect([tab(), shownPanel()]).toEqual([null, 'git']);
-    await agentMode();
-    await click('rail-tile-files');
-    expect([tab(), shownPanel()]).toEqual([null, 'files']);
+    expect([tab(), shownPanel(), $('tool-strip')]).toEqual([null, 'git', null]);
   });
 
-  it('moves with a chat that opens: the agents come back on the left', async () => {
+  it('is where the palette and the menu open it, in the mode the user is in', async () => {
+    const { openSidebarPanel } = await load('panelActions');
+    const { menuItems } = await load('appMenu');
     await agentMode();
-    await click('rail-tile-git');
-    await run(() => right.setChatOpen(true));
-    expect([tab(), shownPanel()]).toEqual(['git', 'agents']);
-    // In CLI there is no such tab.
+    await run(() => openSidebarPanel('monitor'));
+    expect([modes.getAppMode(), tab(), shownPanel()]).toEqual(['agent', 'monitor', 'agents']);
+    await run(() => menuItems('view').find((item: any) => item.id === 'tool-ssh').onSelect());
+    expect([modes.getAppMode(), tab()]).toEqual(['agent', 'ssh']);
     await click('mode-switch-cli');
-    expect(tab()).toBeNull();
+    await run(() => menuItems('view').find((item: any) => item.id === 'tool-ssh').onSelect());
+    expect([modes.getAppMode(), tab(), shownPanel()]).toEqual(['cli', null, 'ssh']);
   });
 
   it('goes back from a page to the work first', async () => {
     await agentMode();
-    await run(() => right.setChatOpen(true));
     await click('rail-tile-usage');
-    await click('rail-tile-files');
+    expect($('tool-strip')).not.toBeNull();
+    await click('right-tab-files');
     expect([page(), tab()]).toEqual([null, 'files']);
+  });
+
+  it('has the Library beside a page, which stays', async () => {
+    await agentMode();
+    await click('rail-tile-usage');
+    await click('right-tab-library');
+    expect([page(), tab(), lit()]).toEqual(['usage', 'library', ['rail-tile-usage', 'right-tab-library']]);
+    await click('right-tab-library');
+    expect([page(), tab()]).toEqual(['usage', null]);
+  });
+
+  it('draws no tile for a saved pin of a tool, and keeps the pin', async () => {
+    const agent = { ...PINS.agent, db: true, git: false };
+    await run(() => store.update((s: any) => ({ ...s, settings: { ...s.settings, appMode: 'agent', railPins: { ...PINS, agent } } })));
+    expect([$('rail-tile-db'), $('right-tab-git') !== null]).toEqual([null, true]);
+    await run(() => pins.setRailPinned('agent', 'usage', false));
+    expect(store.getS().settings.railPins.agent).toMatchObject({ db: true, git: false, usage: false });
   });
 });
 
-describe('a mode with a chat over the panel of the other one', () => {
+describe('the panels of the two modes', () => {
   const at = () => { const { page: front, left, right: width, view: now } = right.frameNow(); return { page: front, left: left > 0 ? shownPanel() : null, right: width > 0 ? now.tab : null }; };
   beforeEach(() => run(() => right.setChatOpen(true)));
 
-  it('gives CLI its own panel back, and leaves the right one as it was closed in Agent mode', async () => {
-    await click('mode-switch-agent');
-    expect(at()).toEqual({ page: null, left: 'agents', right: 'files' });
-    await click('mode-switch-cli');
-    expect(at()).toEqual({ page: null, left: 'files', right: null });
-    await click('mode-switch-agent');
-    await click('rail-tile-files');
-    await click('mode-switch-cli');
+  it('are each as the user left them', async () => {
     await click('mode-switch-agent');
     expect(at()).toEqual({ page: null, left: 'agents', right: null });
+    await click('right-tab-db');
     await click('mode-switch-cli');
     expect(at()).toEqual({ page: null, left: 'files', right: null });
-    // Another panel chosen in CLI moves over as the first one did.
     await click('rail-tile-git');
     await click('mode-switch-agent');
-    expect(at()).toEqual({ page: null, left: 'agents', right: 'git' });
-    // A panel chosen in Agent mode is the choice for both.
-    await run(() => store.update((s: any) => ({ ...s, settings: { ...s.settings, railPins: { ...PINS, agent: { ...PINS.agent, db: true } } } })));
-    await click('rail-tile-db');
+    expect(at()).toEqual({ page: null, left: 'agents', right: 'db' });
     await click('mode-switch-cli');
-    expect(at().left).toBe('db');
-  });
-
-  it('keeps the agents where there is room for one panel', async () => {
-    await run(() => right.useRightPanel.setState({ available: 800 }));
-    await click('mode-switch-agent');
-    expect([at(), right.frameNow().aside]).toEqual([{ page: null, left: 'agents', right: null }, 'right']);
-  });
-
-  it('opens nothing beside Settings, and the tool is there when the work is back', async () => {
-    await run(() => store.setUi({ settingsTabOpen: true, settingsActive: true }));
-    await click('mode-switch-agent');
-    expect([at(), store.getUi().pageRight]).toEqual([{ page: 'settings', left: null, right: null }, null]);
-    await run(() => store.setUi({ settingsActive: false }));
-    expect(at()).toEqual({ page: null, left: 'agents', right: 'files' });
+    expect(at()).toEqual({ page: null, left: 'git', right: null });
   });
 
   it('opens nothing beside a page of Agent mode, whose way back leads to the panel of CLI', async () => {
@@ -442,9 +437,9 @@ describe('the names of the two panels', () => {
     expect([names('sidebar.toggle'), names('rightPanel.toggle')]).toEqual(pair);
     expect(items).toEqual(pair);
   });
-  it('beside them, the File menu has the news of the app', async () => {
+  it('beside them, the menu of the logo has the news of the app', async () => {
     const { menuItems } = await load('appMenu');
-    menuItems('file').find((item: any) => item.id === 'news').onSelect();
+    menuItems('app').find((item: any) => item.id === 'news').onSelect();
     expect(store.getUi().modal).toEqual({ kind: 'changelog' });
     store.setUi({ modal: null });
   });

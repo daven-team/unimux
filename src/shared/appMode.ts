@@ -19,7 +19,10 @@ export function effectiveAppMode(mode: AppMode, agentModeOn: boolean): AppMode {
   return mode === 'agent' && agentModeOn ? 'agent' : 'cli';
 }
 
-/** The strip keys a mode shows: Agent mode has no grids (they keep running in CLI mode), Settings and files stay. */
-export function stripKeysForMode(keys: readonly string[], mode: AppMode): string[] {
-  return mode === 'agent' ? keys.filter((key) => !key.startsWith('grid:')) : [...keys];
+/** A grid of servers only: a terminal opened from the SSH tool, which Agent mode shows too. */
+export const isServerGrid = (grid: { cells: readonly { ssh?: unknown }[] }): boolean => grid.cells.length > 0 && grid.cells.every((cell) => cell.ssh !== undefined);
+
+/** The strip keys a mode shows: of the grids Agent mode has only those with servers (`serverGrids`: their ids; the others keep running in CLI mode), Settings and files stay. */
+export function stripKeysForMode(keys: readonly string[], mode: AppMode, serverGrids: ReadonlySet<string>): string[] {
+  return mode === 'agent' ? keys.filter((key) => !key.startsWith('grid:') || serverGrids.has(key.slice(5))) : [...keys];
 }

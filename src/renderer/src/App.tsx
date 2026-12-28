@@ -66,6 +66,7 @@ import { useAppMode } from './shell/appModeActions';
 import { useRailView } from './shell/railView';
 import { frameNow, makeSplitRoom, subscribeFrame, useFrame, useRightPanel } from './shell/rightPanelStore';
 import { RightPanel } from './shell/RightPanel';
+import { ToolStrip } from './shell/ToolStrip';
 import { FormHost } from './shell/FormHost';
 import { RailViewHost } from './shell/RailViewHost';
 import { AgentWorkspace } from './shell/AgentWorkspace';
@@ -315,7 +316,7 @@ export function App() {
   // 1.3.0: what the main area shows (shared/mainSurface.ts). Hidden workspaces stay mounted: grid cells keep running.
   const appMode = useAppMode();
   const railView = useRailView();
-  const { surface, left, right, over } = useFrame((frame) => frame);
+  const { surface, left, right, strip, over } = useFrame((frame) => frame);
   // The Agent workspace mounts on the first switch to Agent mode and then stays (a CLI-only user never loads its chunk).
   const agentSeen = useRef(false);
   if (appMode === 'agent') agentSeen.current = true;
@@ -368,7 +369,7 @@ export function App() {
     panel,
     // The sidebar handle sizes the panel content; the rail in front of it is not part of that width.
     width: panel === 'sidebar' ? openLeft : right,
-    maxWidth: available - RAIL_WIDTH - WORK_MIN - (panel === 'sidebar' ? right : left),
+    maxWidth: available - RAIL_WIDTH - strip - WORK_MIN - (panel === 'sidebar' ? right : left),
     onResize: (width: number) => setLive({ [panel]: width }),
     onFinish: (width: number | null) => {
       if (width !== null) update((s) => ({ ...s, [panel === 'sidebar' ? 'sidebarWidth' : 'snippetsWidth']: width }));
@@ -390,7 +391,7 @@ export function App() {
           {workspaceTabs}
           <div data-testid="workspace-content" className={`workspace-content ${surface === 'split' ? (splitSwapped ? 'split swapped' : 'split') : ''}`}>
             {/* Split view: the grid on the left, the tab beside it on the right; a click on a side puts it in front (keyboard, strip). */}
-            <div data-testid="terminal-workspace" className="terminal-workspace" style={{ display: surface === 'grid' || surface === 'split' ? 'flex' : 'none', ...(surface === 'split' ? { flex: `0 1 ${clampSplitRatio(splitRatio, available - RAIL_WIDTH - left - (over ? 0 : right)) * 100}%` } : {}) }}
+            <div data-testid="terminal-workspace" className="terminal-workspace" style={{ display: surface === 'grid' || surface === 'split' ? 'flex' : 'none', ...(surface === 'split' ? { flex: `0 1 ${clampSplitRatio(splitRatio, available - RAIL_WIDTH - strip - left - (over ? 0 : right)) * 100}%` } : {}) }}
               onPointerDownCapture={surface === 'split' ? () => focusSplitSide('grid', null) : undefined}>{gridView}{fileDropZone}</div>
             {surface === 'split' && <SplitDivider />}
             {agentSeen.current && <div data-testid="agent-workspace" className="shell-agent-workspace" style={{ display: surface === 'agent' ? 'flex' : 'none' }}><AgentWorkspace /></div>}
@@ -404,6 +405,7 @@ export function App() {
           </div>
         </div>
         <ErrorBoundary name="right-panel" fallback={(retry) => <PanelFallback retry={retry} />}><RightPanel resize={resizeProps('snippets')} /></ErrorBoundary>
+        <ErrorBoundary name="tool-strip" fallback={() => null}><ToolStrip /></ErrorBoundary>
       </div>
       {statusBar}
       {commandPalette}

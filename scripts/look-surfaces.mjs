@@ -1001,7 +1001,7 @@ export const SURFACES = [
     },
     async close(page) {
       await page.evaluate(`(Date.now = window.__lookNow, delete window.__lookNow, true)`);
-      await page.evaluate(`(document.querySelector(${js(tid('right-panel-close'))})?.click(), true)`);
+      await closeDetail(page);
       await onlyGrid(page);
     },
     async check(page) {
