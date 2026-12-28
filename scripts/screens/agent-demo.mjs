@@ -359,10 +359,10 @@ async function settingsSection(app, section) {
   await app.parkMouse();
 }
 
-/** A list of Settings > Zaawansowane, on the page of its row. */
-async function openSettingsPage(app, row) {
-  await settingsSection(app, 'advanced');
-  const button = `[data-settings-row="advanced.${row}"] button`;
+/** A list of a section of the settings, on the page of its row. */
+async function openSettingsPage(app, row, section = 'advanced') {
+  await settingsSection(app, section);
+  const button = `[data-settings-row="${section}.${row}"] button`;
   await app.until(has(button), `the row ${row}`);
   await app.click(button);
   await app.parkMouse();
@@ -559,6 +559,19 @@ export const AGENT_SCREENS = [
     await toAgent(app);
     await openSettingsPage(app, 'trustedFolders');
     await app.until(has(tid('trusted-folder')), 'the trusted folders');
+    await sleep(500);
+  }, restoreChat),
+  screen('settings-consents', async (app) => {
+    const place = { projectId: 'atlas', root: 'C:/Projekty/atlas', at: 1 };
+    await fakeChat(app, 'consents', [
+      { ...place, id: 'c1', kind: 'commands', rule: 'npm run', folder: '.' },
+      { ...place, id: 'c2', kind: 'command', command: 'docker compose -f docker/compose.dev.yml up --build --wait sklep baza kolejka && node scripts/przelicz-koszyki.mjs --od 2026-01-01', shell: 'posix', folder: 'serwer' },
+      { ...place, id: 'c3', kind: 'edits' },
+      { ...place, id: 'c4', kind: 'tool', provider: 'claude', tool: 'mcp__baza__query', name: 'baza: query' },
+    ]);
+    await toAgent(app);
+    await openSettingsPage(app, 'consents', 'chat');
+    await app.until(has(tid('consent')), 'the remembered consents');
     await sleep(500);
   }, restoreChat),
   consentScreen('consent-folder', { argv: ['node', 'scripts/returns.mjs', '--szablony', 'szablony/zwroty'], files: [scriptFile('scripts/returns.mjs', RETURNS_SCRIPT)], uncoveredFolders: ['szablony/zwroty'] }),
