@@ -44,7 +44,8 @@ try {
   tab.layout = { cols: 2, rows: 1, areas: [0, 1].map((i) => ({ col: i, row: 0, colSpan: 1, rowSpan: 1 })) };
   tab.cells.push({ id: 'local-shell', profileId: 'shell' });
   state.settings = { ...state.settings, shell: process.platform === 'win32' ? 'cmd' : undefined };
-  state.sidebarCollapsed = true;
+  // Both cells need room for the prompt and the keys behind it in one line.
+  Object.assign(state, { sidebarCollapsed: true, snippetsOpen: false });
   writeState(root, state);
   writeKnownHost(root, server);
   // launchApp starts the app in this checkout.
