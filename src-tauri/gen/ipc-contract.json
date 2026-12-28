@@ -9177,7 +9177,7 @@
    "params": [
     {
      "name": "name",
-     "type": "'logo' | 'renderer-boot' | 'first-output'",
+     "type": "'logo' | 'renderer-boot' | 'keyboard-ready' | 'first-output'",
      "optional": false
     }
    ],

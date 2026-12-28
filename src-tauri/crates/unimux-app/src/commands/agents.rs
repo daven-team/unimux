@@ -27,7 +27,7 @@ use std::time::{Duration, Instant, SystemTime};
 use futures::FutureExt;
 use parking_lot::Mutex;
 use serde_json::{Value, json};
-use unimux_agents::cli::{CliDetector, CliHandlers, SystemCliDeps, SystemOptions};
+use unimux_agents::cli::{CliDetector, CliHandlers, CliId, GetOptions, SystemCliDeps, SystemOptions};
 use unimux_agents::context::{ContextTarget, ContextTracker, ContextTrackerDeps, ContextUsage};
 use unimux_agents::conv::service::{self, ConvSearchService};
 use unimux_agents::conv::{IndexerOptions, Roots};
@@ -137,16 +137,31 @@ fn register_cli(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
     });
 }
 
-/// After the main window exists (index.ts: `void cliDetector.refreshAll()` after the window, and `win.on('focus')`): the
-/// startup scan runs in the background (the window never waits; spawns wait only for their own CLI), and a focus of the main
-/// window makes the next spawn re-read the registry PATH (the user may come back from an installer).
+/// Before the update check and the main window: the scan for Claude and Codex runs in the background (no window waits for it;
+/// spawns wait only for their own CLI), and a focus of the main window makes the next spawn re-read the registry PATH (the user
+/// may come back from an installer). The marks `cli-detected-claude` and `cli-detected-codex` say when each answer was there.
+/// The other providers wait for the main window: [`look_for_providers`].
 pub fn app_started(ctx: &Arc<AppContext>) {
     let detector = cli_detector(ctx);
-    let d = detector.clone();
-    tauri::async_runtime::spawn(async move {
-        d.refresh_all().await;
-    });
+    for cli in CliId::ALL {
+        let (d, c) = (detector.clone(), ctx.clone());
+        tauri::async_runtime::spawn(async move {
+            d.get(cli, GetOptions::default()).await;
+            c.mark(&format!("cli-detected-{}", cli.as_str()));
+        });
+    }
     ctx.on_main_focus(move || detector.invalidate_registry());
+}
+
+/// With the main window, never while the update check holds it back: the enabled providers other than Claude and Codex. They
+/// wait for the first paint, but only so long ([`FIRST_PAINT_WAIT`]), and a question about an update may stand for minutes.
+pub fn look_for_providers(ctx: &Arc<AppContext>) {
+    let d = cli_detector(ctx);
+    tauri::async_runtime::spawn(async move {
+        // The scan of `app_started`, which may still run: what it asks the shell is asked once.
+        futures::future::join_all(CliId::ALL.map(|cli| d.get(cli, GetOptions::default()))).await;
+        d.refresh_enabled().await;
+    });
 }
 
 /// The conversation search of the app (H5), kept so the exit can let it save its index (the last registered one).
@@ -510,6 +525,86 @@ mod tests {
         fn allowed(&self, _: &Caller, _: Target<'_>) -> bool {
             true
         }
+    }
+
+    /// Agent cells wait for this answer: it is asked for before the update check and the window, which it does not need.
+    #[test]
+    fn the_clis_are_looked_for_before_the_update_check_and_the_window() {
+        let source = include_str!("../main.rs");
+        let call = "commands::agents::app_started(";
+        assert_eq!(source.matches(call).count(), 1);
+        let at = |what: &str| source.find(what).unwrap_or_else(|| panic!("{what}"));
+        assert!(at("ctx.mark(\"app-ready\")") < at(call));
+        assert!(at(call) < at("if update::signal_ready_before_gate(&ctx)"));
+        let others = "commands::agents::look_for_providers(";
+        assert_eq!(source.matches(others).count(), 1);
+        assert!(at("windows::create_main(") < at(others));
+    }
+
+    /// The gate may hold the window longer than the providers wait for its first paint.
+    #[test]
+    fn the_other_providers_are_not_looked_for_before_the_main_window_is_made() {
+        let nothing = tempfile::tempdir().unwrap();
+        let file = nothing.path().join("gone").to_string_lossy().into_owned();
+        let overrides = DevOverrides {
+            cli_no_registry: true,
+            cli_roots: Some(vec![nothing.path().to_path_buf()]),
+            cli_probe_profile: Some("none".into()),
+            ..DevOverrides::default()
+        };
+        let settings = json!({ "providers": { "gemini": { "enabled": true, "binaryPath": file } } });
+        let (_dir, ctx, _router) = {
+            let _one = crate::commands::REGISTER_LOCK.lock();
+            crate::cells::test_ctx_with(overrides, json!({ "version": 1, "projects": [], "settings": settings }))
+        };
+        // As after the 5 s: nothing holds the providers back any more.
+        ctx.main_shown.store(true, Ordering::SeqCst);
+        let detector = cli_detector(&ctx);
+        let wait_for = |what: &dyn Fn() -> bool| {
+            let end = Instant::now() + Duration::from_secs(60);
+            while !what() && Instant::now() < end {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            assert!(what(), "{}", ctx.timer.line());
+        };
+        app_started(&ctx);
+        wait_for(&|| CliId::ALL.iter().all(|cli| detector.peek(*cli).is_some()));
+        std::thread::sleep(Duration::from_millis(500));
+        assert_eq!(detector.peek_provider("gemini"), None);
+        look_for_providers(&ctx);
+        wait_for(&|| detector.peek_provider("gemini").is_some());
+        ctx.saver.stop();
+    }
+
+    /// Without a window. Each of the two is looked for once, although the marks wait for the same answer.
+    #[test]
+    fn the_scan_of_the_start_marks_when_each_cli_is_known() {
+        let nothing = tempfile::tempdir().unwrap();
+        let overrides = DevOverrides {
+            cli_no_registry: true,
+            // No CLI of this computer lies in here, so none is started.
+            cli_roots: Some(vec![nothing.path().to_path_buf()]),
+            cli_probe_profile: Some("none".into()),
+            ..DevOverrides::default()
+        };
+        let (_dir, ctx, _router) = {
+            let _one = crate::commands::REGISTER_LOCK.lock();
+            crate::cells::test_ctx_with(overrides, json!({"version": 1, "projects": []}))
+        };
+        let detector = cli_detector(&ctx);
+        let answers = Arc::new(Mutex::new(Vec::new()));
+        let heard = answers.clone();
+        detector.on_change(move |map| heard.lock().push(map.len()));
+        app_started(&ctx);
+        let marks = ["cli-detected-claude", "cli-detected-codex"];
+        let end = Instant::now() + Duration::from_secs(60);
+        while !marks.iter().all(|mark| ctx.timer.has(mark)) && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(marks.iter().all(|mark| ctx.timer.has(mark)), "{}", ctx.timer.line());
+        assert!(CliId::ALL.iter().all(|cli| detector.peek(*cli).is_some()));
+        assert_eq!(answers.lock().len(), 2);
+        ctx.saver.stop();
     }
 
     #[test]

@@ -38,7 +38,7 @@ import { isServerGrid } from '../../shared/appMode';
 import { getAppMode, setAppMode } from './shell/appModeActions';
 import { leaveSettings } from './settings/openSettings';
 import { leaveMainViews, showSidePanel } from './shell/railView';
-import { revealWork } from './shell/rightPanelStore';
+import { frameNow, revealWork } from './shell/rightPanelStore';
 import { visibleText } from './dashboard/scriptText';
 import { requestConfirm } from './ui/ConfirmDialog';
 import { hasModalLayer } from './ui/layers';
@@ -760,13 +760,32 @@ export function focusCell(cellId: string): void {
 }
 
 /** Gives the keyboard to the cell; not under an open dialog (an unsaved form stays up): the typing belongs there. */
-function focusTerminal(cellId: string): void {
-  if (!hasModalLayer()) terminals.focus(cellId);
+function focusTerminal(cellId: string, onKeyboard?: () => void): void {
+  if (!hasModalLayer()) terminals.focus(cellId, onKeyboard);
 }
 
 /** The keyboard goes to the cell once it shows. */
 function focusWhenShown(cellId: string): void {
   requestAnimationFrame(() => requestAnimationFrame(() => focusTerminal(cellId)));
+}
+
+/**
+ * The start: the first cell of the grid on screen is the one in use, and typing goes into it without a click. Nothing changes
+ * place for that (`focusCell` would leave Agent mode), and what has the keyboard already keeps it. A page that is only loaded
+ * again (`isAppStart` false) takes no keyboard: who was typing in another cell would go on in this one. startup.log hears from
+ * when on typing works; a start that gives no keyboard leaves no such mark, and no later click makes one.
+ */
+export function focusAtStart(isAppStart: boolean): void {
+  const cellId = activeTab(activeProject(getS()))?.cells[0]?.id ?? null;
+  setUi({ focusedCellId: cellId });
+  if (cellId === null || !isAppStart) return;
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    const { surface } = frameNow();
+    const isFree = !document.activeElement || document.activeElement === document.body;
+    if (isFree && (surface === 'grid' || surface === 'split') && !getUi().settingsActive && getUi().focusedCellId === cellId) {
+      focusTerminal(cellId, () => window.mc.startupMark('keyboard-ready'));
+    }
+  }));
 }
 
 export function moveFocus(dx: number, dy: number): void {

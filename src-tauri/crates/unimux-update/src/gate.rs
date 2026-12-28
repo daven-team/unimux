@@ -20,6 +20,10 @@ pub const CHECK_TIMEOUT: Duration = Duration::from_secs(8);
 /// The window stays hidden for this long, so a quick "no update" answer never flashes it. A window that did appear closes the
 /// moment the answer is in: no answer is ever held back to keep a window on screen.
 pub const SHOW_AFTER: Duration = Duration::from_millis(800);
+/// The same for a window that was built ahead. [`SHOW_AFTER`] only begins to build one, and WebView2 with the page takes
+/// another 0.3 to 0.9 s; one that is ready would come up right at that time, take the keyboard and go again with an answer
+/// that comes a moment later. This is about when the other one is seen, and later than the usual answers (0.3 to 1.6 s).
+pub const SHOW_AFTER_AHEAD: Duration = Duration::from_millis(1700);
 /// A download that reports nothing for this long counts as failed.
 pub const DOWNLOAD_STALL: Duration = Duration::from_secs(60);
 /// The whole download may not take longer than this, however steadily it progresses.
@@ -209,6 +213,8 @@ pub trait GateDeps: Send + Sync + 'static {
     fn download(&self, on_progress: Arc<dyn Fn(f64) + Send + Sync>) -> BoxFut<Result<(), UpdateError>>;
     /// Shows (creating if needed) and updates the gate window.
     fn show(&self, view: GateView);
+    /// The window is not needed any more. Also called at the end of a flow that showed nothing: the app may be building the
+    /// window ahead.
     fn hide(&self);
     /// Starts the installing window and installer; calls `hide` once the hand-over is visible. True when it took over.
     fn handoff(&self, version: String, hide: HideFn, deadline: CancellationToken) -> BoxFut<Result<bool, UpdateError>>;
@@ -262,7 +268,8 @@ struct FlowState {
     percent: f64,
     downloaded: bool,
     handing_over: bool,
-    shown: bool,
+    /// The window was told to go since the last view.
+    hidden: bool,
     download: Option<DownloadWait>,
 }
 
@@ -335,13 +342,13 @@ impl Flow {
         if self.h.stopped.load(Ordering::SeqCst) {
             return;
         }
-        self.h.state.lock().shown = true;
+        self.h.state.lock().hidden = false;
         self.deps.show(view);
     }
 
     fn hide(&self) {
-        let was = std::mem::replace(&mut self.h.state.lock().shown, false);
-        if was {
+        let was_hidden = std::mem::replace(&mut self.h.state.lock().hidden, true);
+        if !was_hidden {
             self.deps.hide();
         }
     }

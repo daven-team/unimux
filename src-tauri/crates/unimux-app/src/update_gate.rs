@@ -7,6 +7,7 @@
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use parking_lot::Mutex;
 use serde_json::{Value, json};
@@ -94,7 +95,87 @@ pub fn gate_state(view: &GateView, texts: &GateTexts, current: &str) -> Value {
     }
 }
 
-/// One gate window (created on the first `show`, destroyed by `hide`).
+/// What a [`GateWindow::show`] has to do.
+#[derive(Debug, PartialEq, Eq)]
+enum Show {
+    /// There is no window: build one.
+    Create,
+    /// It is there, unseen, with its page: bring it up.
+    Reveal,
+    /// It is there or being built; its page shows itself.
+    Update,
+}
+
+/// Where the window stands. It may be built before anybody needs it, so three sides meet here: the flow that shows and hides
+/// it, the thread that builds it ahead and the page that loads.
+#[derive(Default)]
+struct Stand {
+    /// It exists or is being built.
+    created: AtomicBool,
+    loaded: AtomicBool,
+    /// Its page must not bring it up.
+    hidden: AtomicBool,
+    /// The flow showed something: somebody may wait for this window.
+    asked: AtomicBool,
+    /// The flow is through with it.
+    done: AtomicBool,
+    /// True while `dispose()` destroys the window itself, so its Destroyed event is not mistaken for a crash.
+    closing: AtomicBool,
+}
+
+impl Stand {
+    /// Whether the caller is the one that builds the window.
+    fn claim(&self) -> bool {
+        !self.created.swap(true, Ordering::SeqCst)
+    }
+
+    fn show(&self) -> Show {
+        self.done.store(false, Ordering::SeqCst);
+        self.asked.store(true, Ordering::SeqCst);
+        let was_hidden = self.hidden.swap(false, Ordering::SeqCst);
+        if self.claim() {
+            Show::Create
+        } else if was_hidden && self.loaded.load(Ordering::SeqCst) {
+            Show::Reveal
+        } else {
+            Show::Update
+        }
+    }
+
+    fn hide(&self) {
+        self.hidden.store(true, Ordering::SeqCst);
+        self.done.store(true, Ordering::SeqCst);
+    }
+
+    /// The page is there; whether it brings the window up.
+    fn page_loaded(&self) -> bool {
+        self.loaded.store(true, Ordering::SeqCst);
+        !self.hidden.load(Ordering::SeqCst)
+    }
+
+    /// There is no window (any more).
+    fn gone(&self) {
+        self.created.store(false, Ordering::SeqCst);
+        self.loaded.store(false, Ordering::SeqCst);
+    }
+
+    /// Whether somebody waits for a window right now.
+    fn is_awaited(&self) -> bool {
+        self.asked.load(Ordering::SeqCst) && !self.done.load(Ordering::SeqCst)
+    }
+
+    /// The window was destroyed; whether that ends the check: nobody could answer the prompt. One that was built ahead and
+    /// never shown is only built again when it is needed.
+    fn destroyed(&self) -> bool {
+        self.gone();
+        self.asked.load(Ordering::SeqCst) && !self.closing.load(Ordering::SeqCst)
+    }
+}
+
+/// How long [`GateWindow::prepare`] waits for the WebView2 folder of the last unimux, as the main window does.
+const FOLDER_WAIT: Duration = Duration::from_secs(10);
+
+/// One gate window (created ahead by `prepare` or on the first `show`, destroyed by `dispose`).
 pub struct GateWindow {
     app: AppHandle,
     ctx: Arc<AppContext>,
@@ -102,12 +183,7 @@ pub struct GateWindow {
     current: String,
     handle: Arc<GateHandle>,
     latest: Mutex<Option<Value>>,
-    loaded: AtomicBool,
-    created: AtomicBool,
-    /// True while `hide()` destroys the window itself, so its Destroyed event is not mistaken for a crash.
-    closing: AtomicBool,
-    /// Hidden by the flow, kept until [`GateWindow::dispose`].
-    hidden: AtomicBool,
+    stand: Stand,
     me: std::sync::Weak<GateWindow>,
 }
 
@@ -120,10 +196,7 @@ impl GateWindow {
             current: unimux_core::VERSION.to_string(),
             handle,
             latest: Mutex::new(None),
-            loaded: AtomicBool::new(false),
-            created: AtomicBool::new(false),
-            closing: AtomicBool::new(false),
-            hidden: AtomicBool::new(false),
+            stand: Stand::default(),
             me: me.clone(),
         })
     }
@@ -137,7 +210,7 @@ impl GateWindow {
     }
 
     fn push(&self) {
-        if !self.loaded.load(Ordering::SeqCst) {
+        if !self.stand.loaded.load(Ordering::SeqCst) {
             return;
         }
         if let Some(state) = self.latest.lock().clone() {
@@ -145,23 +218,61 @@ impl GateWindow {
         }
     }
 
-    pub fn show(&self, view: &GateView) {
-        *self.latest.lock() = Some(gate_state(view, &self.texts, &self.current));
-        if self.created.swap(true, Ordering::SeqCst) {
-            self.push();
-            if self.hidden.swap(false, Ordering::SeqCst)
-                && self.loaded.load(Ordering::SeqCst)
-                && let Some(window) = self.window()
-            {
-                reveal(self, &window);
-            }
+    /// Builds the window now and keeps it unseen until the flow shows it, while the check waits for the network. The first
+    /// webview of the process starts the WebView2 browser, which takes most of the time the main window needs; the main window
+    /// finds it running then. Nothing waits for this, and when it fails the start goes on as without it.
+    pub fn prepare(self: &Arc<Self>) {
+        // Before the flow begins, so a `show` that comes first is not undone.
+        self.stand.hidden.store(true, Ordering::SeqCst);
+        *self.latest.lock() = Some(gate_state(&GateView::Checking, &self.texts, &self.current));
+        let me = self.clone();
+        // A thread of its own: the build waits for the event loop, and maybe for the folder of the last unimux.
+        let _ = std::thread::Builder::new().name("update-window-ahead".into()).spawn(move || me.build_ahead());
+    }
+
+    fn build_ahead(self: &Arc<Self>) {
+        if !self.stand.claim() {
             return;
         }
-        if let Some(me) = self.me.upgrade()
-            && let Err(e) = create(&me)
-        {
+        let built = crate::windows::while_folder_is_busy(FOLDER_WAIT, || {
+            // The check is over: the main window comes and needs no other one.
+            if self.stand.done.load(Ordering::SeqCst) { Ok(false) } else { create(self).map(|()| true) }
+        });
+        match built {
+            Ok(true) => return,
+            Ok(false) => {}
+            Err(e) => self.ctx.crash.warn(&format!("update window ahead of time: {e}")),
+        }
+        self.stand.gone();
+        // The flow asked for it meanwhile and counted on this one.
+        if self.stand.is_awaited() && self.stand.claim() {
+            self.build(self);
+        }
+    }
+
+    pub fn show(&self, view: &GateView) {
+        *self.latest.lock() = Some(gate_state(view, &self.texts, &self.current));
+        match self.stand.show() {
+            Show::Create => {
+                if let Some(me) = self.me.upgrade() {
+                    self.build(&me);
+                }
+            }
+            Show::Reveal => {
+                self.push();
+                if let Some(window) = self.window() {
+                    reveal(self, &window);
+                }
+            }
+            Show::Update => self.push(),
+        }
+    }
+
+    /// The window the flow waits for.
+    fn build(&self, me: &Arc<Self>) {
+        if let Err(e) = create(me) {
             self.ctx.crash.warn(&format!("update window: {e}"));
-            self.created.store(false, Ordering::SeqCst);
+            self.stand.gone();
             // A window that cannot be created must never leave the app waiting for an answer nobody can give.
             self.handle.cancel();
         }
@@ -171,7 +282,7 @@ impl GateWindow {
     /// the last webview of the process lets the WebView2 browser process shut down, and a main window created while it does
     /// never got its page (seen in the U1 harness). Electron kept its browser process; this keeps it too.
     pub fn hide(&self) {
-        self.hidden.store(true, Ordering::SeqCst);
+        self.stand.hide();
         if let Some(window) = self.window() {
             crate::windows::hide(&window);
         }
@@ -179,13 +290,12 @@ impl GateWindow {
 
     /// Destroys the window (after the main window was created, or when the process ends anyway).
     pub fn dispose(&self) {
-        self.closing.store(true, Ordering::SeqCst);
+        self.stand.closing.store(true, Ordering::SeqCst);
         if let Some(window) = self.window() {
             let _ = window.destroy();
         }
-        self.closing.store(false, Ordering::SeqCst);
-        self.created.store(false, Ordering::SeqCst);
-        self.loaded.store(false, Ordering::SeqCst);
+        self.stand.closing.store(false, Ordering::SeqCst);
+        self.stand.gone();
     }
 
     /// `update-splash:init`.
@@ -265,9 +375,9 @@ fn create(gate: &Arc<GateWindow>) -> tauri::Result<()> {
         })
         .on_page_load(move |window, payload| {
             if payload.event() == PageLoadEvent::Finished {
-                page.loaded.store(true, Ordering::SeqCst);
+                let is_wanted = page.stand.page_loaded();
                 page.push();
-                if !page.hidden.load(Ordering::SeqCst) && window.is_visible().ok() != Some(true) {
+                if is_wanted && window.is_visible().ok() != Some(true) {
                     reveal(&page, &window);
                 }
             }
@@ -301,9 +411,8 @@ fn create(gate: &Arc<GateWindow>) -> tauri::Result<()> {
         }
         // Gone without `hide()` (crashed or destroyed): nobody could answer the prompt, so start the current version.
         WindowEvent::Destroyed => {
-            events.created.store(false, Ordering::SeqCst);
-            events.loaded.store(false, Ordering::SeqCst);
-            if !events.closing.load(Ordering::SeqCst) {
+            let ends_the_check = events.stand.destroyed();
+            if ends_the_check {
                 events.handle.cancel();
             }
         }
@@ -315,6 +424,77 @@ fn create(gate: &Arc<GateWindow>) -> tauri::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A window that was built ahead, as `prepare` leaves it.
+    fn ahead() -> Stand {
+        let stand = Stand::default();
+        stand.hidden.store(true, Ordering::SeqCst);
+        assert!(stand.claim());
+        stand
+    }
+
+    #[test]
+    fn a_window_built_ahead_stays_unseen_until_the_flow_shows_it() {
+        let stand = ahead();
+        assert!(!stand.page_loaded(), "nobody asked for it yet");
+        assert_eq!(stand.show(), Show::Reveal);
+        assert_eq!(stand.show(), Show::Update, "it is on the screen");
+        stand.hide();
+        assert_eq!(stand.show(), Show::Reveal, "a failure after the hand-over");
+    }
+
+    #[test]
+    fn a_window_asked_for_while_it_loads_comes_up_with_its_page() {
+        let stand = ahead();
+        assert_eq!(stand.show(), Show::Update, "no second window");
+        assert!(stand.page_loaded());
+        // The check ended first: the page finds nobody.
+        let stand = ahead();
+        stand.show();
+        stand.hide();
+        assert!(!stand.page_loaded());
+    }
+
+    #[test]
+    fn without_a_window_ahead_the_first_show_builds_one() {
+        let stand = Stand::default();
+        assert_eq!(stand.show(), Show::Create);
+        assert!(!stand.claim(), "the thread that comes late builds no second one");
+        assert!(stand.page_loaded());
+    }
+
+    #[test]
+    fn a_window_ahead_that_fails_or_dies_does_not_end_the_check() {
+        let stand = ahead();
+        stand.page_loaded();
+        assert!(!stand.destroyed(), "nobody waited for it");
+        assert_eq!(stand.show(), Show::Create, "it is built again when it is needed");
+        assert!(stand.destroyed(), "a prompt that nobody can answer any more");
+        stand.closing.store(true, Ordering::SeqCst);
+        assert!(!stand.destroyed(), "unimux took it down itself");
+    }
+
+    #[test]
+    fn a_failed_window_ahead_is_built_again_only_for_a_flow_that_waits() {
+        let stand = ahead();
+        stand.gone();
+        assert!(!stand.is_awaited());
+        let stand = ahead();
+        assert_eq!(stand.show(), Show::Update, "it counts on the one being built");
+        stand.gone();
+        assert!(stand.is_awaited() && stand.claim());
+        stand.hide();
+        assert!(!stand.is_awaited(), "the main window comes, no other one is needed");
+    }
+
+    /// The order is the point: the window is built beside the check, and before the flow can show or hide it.
+    #[test]
+    fn the_startup_check_has_its_window_built_ahead() {
+        let source = include_str!("update.rs");
+        let gate = &source[source.find("pub fn startup_gate(").unwrap()..];
+        let at = |what: &str| gate.find(what).unwrap_or_else(|| panic!("{what}"));
+        assert!(at("window.prepare()") < at("gate::run_startup_gate("));
+    }
 
     #[test]
     fn gate_states_match_gate_window_ts() {

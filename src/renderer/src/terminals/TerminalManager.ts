@@ -1001,7 +1001,7 @@ class TerminalManager {
     // The scrollbar syncs skipped while parked: queued for the next frame, so they run after the fit above (a microtask).
     // A hidden window resumes them when it shows (setWindowShown).
     if (this.windowShown) e.unsyncViewport?.resume();
-    if (this.focusOnAttach === cellId) { this.focusOnAttach = null; e.term.focus(); }
+    if (this.focusOnAttach?.cellId === cellId) { const { onKeyboard } = this.focusOnAttach; this.focusOnAttach = null; this.giveKeyboard(e, onKeyboard); }
   }
 
   /** Terminals attached in this task whose fit is still due (see attach). */
@@ -1476,15 +1476,21 @@ class TerminalManager {
     return e ? { cols: e.term.cols, rows: e.term.rows } : { cols: 120, rows: 30 };
   }
 
-  focus(cellId: string): void {
+  /** `onKeyboard`: the terminal has the keyboard now (not called when it did not get it). */
+  focus(cellId: string, onKeyboard?: () => void): void {
     const e = this.entries.get(cellId);
-    if (e) e.term.focus();
+    if (e) this.giveKeyboard(e, onKeyboard);
     // A cell whose terminal is still waiting for its turn (stage) takes the focus once it is shown.
-    else if (this.stages.has(cellId)) this.focusOnAttach = cellId;
+    else if (this.stages.has(cellId)) this.focusOnAttach = { cellId, onKeyboard };
+  }
+
+  private giveKeyboard(e: Entry, onKeyboard?: () => void): void {
+    e.term.focus();
+    if (document.activeElement === e.term.textarea) onKeyboard?.();
   }
 
   /** The cell asked for the focus before its terminal existed (see focus). */
-  private focusOnAttach: string | null = null;
+  private focusOnAttach: { cellId: string; onKeyboard?: () => void } | null = null;
 
   /**
    * Terminals of cells that mount together (the first grid at startup, a grid opened for the first time) are created one per
@@ -1499,7 +1505,7 @@ class TerminalManager {
     const cancel = this.stages.add(cellId, run, first);
     return () => {
       cancel();
-      if (this.focusOnAttach === cellId && !this.stages.has(cellId)) this.focusOnAttach = null;
+      if (this.focusOnAttach?.cellId === cellId && !this.stages.has(cellId)) this.focusOnAttach = null;
     };
   }
 

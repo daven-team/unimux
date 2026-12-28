@@ -8,7 +8,7 @@ use std::time::Instant;
 use parking_lot::Mutex;
 
 /// Marks the renderer may report (anything else from the renderer is ignored).
-pub const RENDERER_MARKS: [&str; 3] = ["logo", "renderer-boot", "first-output"];
+pub const RENDERER_MARKS: [&str; 4] = ["logo", "renderer-boot", "keyboard-ready", "first-output"];
 /// Launches kept in startup.log.
 pub const STARTUP_LOG_LINES: usize = 20;
 
@@ -99,6 +99,7 @@ mod tests {
     fn renderer_marks_are_fixed() {
         assert!(is_renderer_mark("logo"));
         assert!(is_renderer_mark("renderer-boot"));
+        assert!(is_renderer_mark("keyboard-ready"));
         assert!(is_renderer_mark("first-output"));
         assert!(!is_renderer_mark("window-created"));
         assert!(!is_renderer_mark(""));

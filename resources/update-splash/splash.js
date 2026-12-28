@@ -50,6 +50,11 @@ function render(state) {
 
 document.addEventListener('keydown', (event) => { if (event.key === 'Escape') window.updateSplash.close(); });
 
+// The window may be built before there is something to say, so a state can come while init() is on its way: the newest one counts.
+let latest = null;
+let ready = false;
+window.updateSplash.onState((state) => { latest = state; if (ready) render(state); });
+
 window.updateSplash.init().then((info) => {
   $('title').textContent = info.title;
   $('hint').textContent = info.hint;
@@ -61,6 +66,6 @@ window.updateSplash.init().then((info) => {
   $('dismiss').addEventListener('click', () => window.updateSplash.close());
   $('dismiss').title = info.close;
   $('dismiss').setAttribute('aria-label', info.close);
-  render(info.state || { stage: 'preparing', percent: 0, message: '' });
-  window.updateSplash.onState(render);
+  render(latest || info.state || { stage: 'preparing', percent: 0, message: '' });
+  ready = true;
 });
