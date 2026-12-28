@@ -86,6 +86,44 @@ async fn idle_sessions_stop_and_resume_but_not_with_a_pending_approval() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn the_chat_in_front_of_the_user_keeps_its_session_and_is_idle_from_when_they_leave_it() {
+    for leaves in ["for another program", "for another page", "by closing the window"] {
+        let h = harness(AdapterCaps::all());
+        let minutes = |n: u64| h.settle_for(Duration::from_secs(n * 60));
+        let stopped = |t: &ThreadId| h.thread(t).status == ThreadStatus::Stopped;
+        h.svc.set_focus("main", true);
+        let other = h.thread_after_one_turn("s1").await.id;
+        let shown = h.thread_after_one_turn("s2").await.id;
+        minutes(40).await;
+        assert_eq!((stopped(&shown), stopped(&other)), (false, true), "{leaves}");
+        match leaves {
+            // The window is still on the screen, or covered: nobody can tell.
+            "for another program" => h.svc.set_focus("main", false),
+            "for another page" => h.svc.set_visible("main", None),
+            _ => h.svc.detach_window("main"),
+        }
+        minutes(8).await;
+        assert!(!stopped(&shown), "{leaves}");
+        minutes(4).await;
+        assert!(stopped(&shown), "{leaves}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_chat_left_open_on_an_unattended_computer_stops_too() {
+    let h = harness(AdapterCaps::all());
+    h.svc.set_focus("main", true);
+    let t = h.thread_after_one_turn("s1").await.id;
+    // A message is a use: the hour begins again.
+    h.settle_for(Duration::from_secs(50 * 60)).await;
+    h.svc.send(&t, input("again"), SendMode::Queue).await.unwrap();
+    h.settle_for(Duration::from_secs(50 * 60)).await;
+    assert_eq!(h.thread(&t).status, ThreadStatus::Idle);
+    h.settle_for(Duration::from_secs(22 * 60)).await;
+    assert_eq!(h.thread(&t).status, ThreadStatus::Stopped);
+}
+
+#[tokio::test(start_paused = true)]
 async fn the_idle_sweep_runs_only_while_a_session_lives() {
     let h = harness(AdapterCaps::all());
     assert!(!h.svc.sweeping());

@@ -719,6 +719,78 @@ describe('the diff of a file', () => {
     expect(at()).toBe('1/2');
   });
 
+  it('has the lines of a long diff in blocks, in their order, and still goes from change to change', async () => {
+    const open = async (lines: number) => {
+      await mounted?.unmount();
+      // A change on every hundredth line.
+      const text = Array.from({ length: lines }, (_, i) => (i % 100 === 50 ? `+new ${i}` : ` line ${i}`)).join('\n');
+      diff = { text: `--- a/a.ts\n+++ b/a.ts\n@@ -1,${lines} +1,${lines} @@\n${text}\n`, truncated: false, binary: false };
+      mounted = await mount(h(GitDiffView, { projectId: 'p', source: 'working', path: `${lines}.ts` }));
+      await until(() => tid('git-diff-line'));
+    };
+    const blocks = () => [...tid('git-diff')!.querySelectorAll('.git-diff-block')].map((el) => [el.children.length, (el as HTMLElement).style.getPropertyValue('--lines')]);
+    await open(99);
+    expect(blocks()).toEqual([]);
+    await open(250);
+    expect(blocks()).toEqual([[100, '100'], [100, '100'], [51, '51']]);
+    const lines = [...document.querySelectorAll<HTMLElement>('[data-testid="git-diff-line"]')];
+    expect(lines.map((line) => Number(line.dataset.line))).toEqual(Array.from({ length: 251 }, (_, i) => i));
+    expect(lines.at(-1)!.textContent).toBe('248250line 249');
+    const shown: string[] = [];
+    const scroll = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element) { shown.push(this.querySelector('.code')!.textContent!); });
+    for (const way of ['next', 'next', 'previous']) await click(tid(`git-diff-${way}`)!);
+    scroll.mockRestore();
+    expect(shown).toEqual(['new 50', 'new 150', 'new 50']);
+  });
+
+  it('goes on from what is on the screen when long lines above it were never drawn', async () => {
+    const finder: { current: ((replace: boolean) => void) | null } = { current: null };
+    // A change on every twentieth line; line 0 is the head of the hunk.
+    const text = Array.from({ length: 599 }, (_, i) => (i % 20 === 10 ? `+new ${i}` : ` line ${i}`)).join('\n');
+    diff = { text: `--- a/a.ts\n+++ b/a.ts\n@@ -1,599 +1,599 @@\n${text}\n`, truncated: false, binary: false };
+    mounted = await mount(h(GitDiffView, { projectId: 'p', source: 'working', path: 'wrapped.ts', finder }));
+    await until(() => tid('git-diff-line'));
+    // Every line takes three rows, a block that was not drawn has the place of one row each: its lines reach over the next ones.
+    const tall = 54;
+    const drawn = 2;
+    const blockTop = (n: number) => n * 1800 + (n > drawn ? 3600 : 0);
+    const scrolled = blockTop(drawn) + 50 * tall;
+    const measured = new Set<number>();
+    const rect = (top: number, height: number) => ({ top, height, bottom: top + height }) as DOMRect;
+    const blockOf = (el: Element) => [...el.parentElement!.children].indexOf(el);
+    const layout = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      if (this.classList.contains('git-diff-block')) return rect(blockTop(blockOf(this)) - scrolled, blockOf(this) === drawn ? 5400 : 1800);
+      const line = (this as HTMLElement).dataset.line;
+      if (line === undefined) return rect(0, 600);
+      measured.add(Math.floor(Number(line) / 100));
+      return rect(blockTop(Math.floor(Number(line) / 100)) - scrolled + (Number(line) % 100) * tall, tall);
+    });
+    const shown: string[] = [];
+    const scroll = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element) { shown.push(this.querySelector('.code')!.textContent!); });
+    try {
+      // Line 250 is the first one on the screen.
+      await click(tid('git-diff-next')!);
+      await click(tid('git-diff-previous')!);
+      expect(shown.splice(0)).toEqual(['new 250', 'new 230']);
+      await click(tid('git-diff-previous')!);
+      expect(shown.splice(0)).toEqual(['new 230']);
+      await act(async () => finder.current!(false));
+      const input = tid('find-widget')!.querySelector('input')!;
+      const current = () => document.querySelector('.find-mark.current')?.closest('.code')!.textContent;
+      await typeInto(input, 'new');
+      await until(() => current() === 'new 250');
+      expect(shown).toEqual([]);
+      expect([...measured]).toEqual([drawn]);
+      // Its place would be on the screen, were it drawn.
+      await typeInto(input, 'new 190');
+      await until(() => current() === 'new 190');
+      expect(shown).toEqual(['new 190']);
+    } finally {
+      scroll.mockRestore();
+      layout.mockRestore();
+    }
+  });
+
   it('names a moved file once and says where it was in words', async () => {
     const head = async (oldPath: string, path: string) => {
       await mounted?.unmount();

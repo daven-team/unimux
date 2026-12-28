@@ -121,6 +121,8 @@
 .git-diff-message { padding: var(--space-6); color: var(--text-secondary); line-height: 1.6; }
 .git-diff-callout { flex: none; margin: var(--space-4) var(--space-6); }
 .git-diff { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; zoom: var(--file-zoom, 1); padding: var(--space-2) 0; font-family: var(--font-mono); font-size: var(--text-sm); line-height: 1.5; }
+/* Thousands of lines would block the window with every change of its width: those far from the view only take their place. */
+.git-diff-view .git-diff-block { content-visibility: auto; contain-intrinsic-block-size: auto calc(var(--lines) * 1lh); }
 .git-diff-line { display: flex; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; }
 .git-diff-line .ln { flex: none; width: calc(var(--ln, 3ch) + var(--space-5)); padding: 0 var(--space-3); color: var(--text-muted); text-align: right; user-select: none; }
 .git-diff-line .sign { flex: none; width: 14px; text-align: center; user-select: none; }
