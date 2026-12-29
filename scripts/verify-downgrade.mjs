@@ -87,7 +87,7 @@ const NEW_SETTINGS = {
   },
   agentModeNoticeSeen: true,
   usagePlans: { 'acct-0123456789abcdef': { planId: 'max-5x', monthlyUsd: 100, currency: 'USD' } },
-  appearance: { cellGap: 14, density: 'compact' },
+  appearance: { cellGap: 14, density: 'compact', theme: 'light' },
   mcpServers: [{ id: 'qa-server', name: 'qa', transport: 'stdio', command: 'qa-mcp', args: ['--stdio'], secretEnv: ['QA_TOKEN'], enabled: true, scope: {} }],
   memberWorktrees: false,
   computerControl: false,

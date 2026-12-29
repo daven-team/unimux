@@ -20,12 +20,6 @@ use unimux_ipc::Scope;
 use crate::context::{AppContext, app_origins};
 
 pub const MAIN: &str = "main";
-/// The background of every native window (main, detached, update gate, update window, spike windows): the `--surface-chrome`
-/// token, so a window never flashes another colour before the WebView paints.
-pub(crate) const WINDOW_BACKGROUND: tauri::window::Color = {
-    let (r, g, b, a) = unimux_core::theme::WINDOW_BG_RGBA;
-    tauri::window::Color(r, g, b, a)
-};
 
 /// The browser arguments of every app webview (they share one WebView2 data folder, so they must be identical: a mismatch
 /// fails with 0x8007139F). WebGL contexts for a 5x4 grid, no background throttling, autoplay for alert sounds.
@@ -154,7 +148,6 @@ fn main_builder<'a>(app: &'a AppHandle, ctx: &Arc<AppContext>) -> WebviewWindowB
         .title("unimux")
         .inner_size(w, h)
         .min_inner_size(800.0, 500.0)
-        .background_color(WINDOW_BACKGROUND)
         .visible(false)
         .initialization_script(boot_script(ctx, MAIN))
         .on_navigation(allow_navigation)
@@ -220,6 +213,7 @@ pub(crate) fn while_folder_is_busy<T, E: std::fmt::Display>(
 pub fn create_main(app: &AppHandle, ctx: &Arc<AppContext>) -> tauri::Result<WebviewWindow> {
     let window = while_folder_is_busy(Duration::from_secs(10), || main_builder(app, ctx).build())?;
     ctx.mark("window-created");
+    crate::theme::dress(&window);
     apply_webview_settings(&window);
     crate::file_drop::install(&window, ctx.clone());
     crate::port_message::install(&window, ctx.clone());
@@ -487,24 +481,6 @@ mod tests {
         #[cfg(not(dev_overrides))]
         assert_eq!(args_of(false, Some(9333)), a);
         assert_eq!(args_of(true, None), format!("{a} --disable-gpu"));
-    }
-
-    #[test]
-    fn every_window_uses_the_chrome_colour() {
-        assert_eq!(WINDOW_BACKGROUND, tauri::window::Color(0x13, 0x14, 0x16, 0xff));
-        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/src");
-        let mut stack = vec![std::path::PathBuf::from(dir)];
-        while let Some(p) = stack.pop() {
-            for e in std::fs::read_dir(&p).unwrap().flatten() {
-                let path = e.path();
-                if path.is_dir() {
-                    stack.push(path);
-                    continue;
-                }
-                let text = std::fs::read_to_string(&path).unwrap_or_default();
-                assert!(!text.contains(&["0x0d, 0x0d, 0x0d", ", 0xff)"].concat()), "old window black in {}", path.display());
-            }
-        }
     }
 
     /// A start with the system after an update: the page is up and nobody sees it.

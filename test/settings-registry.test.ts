@@ -75,7 +75,7 @@ describe('settings registry', () => {
 
   it('about forty settings without the shortcuts and the accounts, and hints of at most twelve words', () => {
     const declared = SETTINGS_SECTIONS.filter((s) => s.id !== 'shortcuts' && s.id !== 'providers').flatMap((s) => s.rows);
-    expect(declared.length).toBeLessThanOrEqual(45);
+    expect(declared.length).toBeLessThanOrEqual(46);
     const hints = declared.map((r) => r.descriptionKey ?? '');
     expect(hints.filter((hint) => hint.split(/\s+/).length > 12)).toEqual([]);
     // Every sentence of the sections, not only what the search knows.
@@ -200,6 +200,7 @@ it('a row is found by the name it had, and by the words people look for', () => 
   for (const [word, id] of [['scrollback', 'scrollback'], ['postgres', 'agent-sql-ask'], ['baza danych', 'agent-sql-ask'], ['linki', 'links-opened-without-asking'], ['narzędzia', 'mcpServers'], ['profile', 'profiles'], ['importuj', 'mcpServers'], ['kopie', 'skills'], ['pulpit', 'scripts']]) {
     expect(found(withCodex(true), word), word).toContain(`advanced.${id}`);
   }
+  for (const word of ['motyw', 'ciemny', 'jasny']) expect(found(withCodex(true), word)[0], word).toBe('appearance.theme');
   expect(found(withCodex(true), 'zapomnij')).toContain('terminal.forget-remembered-key-passphrases');
   // The name of the page's group and of the menu entry that leads there: the switch itself comes first, before its thresholds.
   for (const word of ['przełączanie', 'przełączanie kont']) expect(found(withCodex(true), word)[0], word).toBe('providers.switch-enabled');

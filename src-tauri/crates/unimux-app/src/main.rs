@@ -53,6 +53,7 @@ mod startup;
 mod test_bridge;
 #[cfg(feature = "test-bridge")]
 mod test_record;
+mod theme;
 mod update;
 mod update_gate;
 mod update_window;
@@ -330,6 +331,8 @@ fn main() {
                     Box::pin(async {})
                 }),
             ));
+            // Every window is built in the theme of the user, the startup gate included.
+            theme::start(app.handle(), &ctx);
             ctx.mark("app-ready");
             // H3: agent cells wait for this answer. It needs no window, so it comes while the update check and WebView2 take their
             // time.

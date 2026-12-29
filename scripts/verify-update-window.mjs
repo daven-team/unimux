@@ -48,8 +48,10 @@ import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { removeScratch, scratchHome, scrubAppEnv } from './app-env.mjs';
+import { hexRgb } from './caption-lib.mjs';
 import { guardEnv, watchPrograms } from './cli-guard.mjs';
 import { connectPage, freePort, realProfileMarkers, sha256, sleep } from './tauri-app.mjs';
+import { TOKENS_CSS, parseTokens } from './tokens-lib.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const keep = process.argv.includes('--keep');
@@ -375,6 +377,8 @@ async function runCase(name) {
     const plan = c.swap ? { bundle, newBundle, backup, executable: 'unimux.exe', log: join(macDir, 'update.log'), readyFlag: join(macDir, 'ready'), failedFlag: join(macDir, 'rolled-back'), cleanup: [download], fromVersion: OLD_VERSION, toVersion: PAYLOAD_VERSION } : undefined;
     if (c.swap) { delete args.installer; args.swap = plan; }
     if (c.timeoutMs) args.timeoutMs = c.timeoutMs;
+    // Whatever Windows has: this window looks as the app that started it.
+    if (name === 'main') args.theme = 'light';
     if (c.visible) args.env = { MC_UPDATE_VISIBLE: '1' };
     let brokenWebview;
     if (c.brokenWebview) {
@@ -427,6 +431,8 @@ async function runCase(name) {
         return { probe, initMs: Math.round(initMs * 10) / 10, meta: document.querySelector('meta[http-equiv]')?.content };
       })()`);
       timings.ipc = ipc;
+      const look = await win.evaluate(`({ isLight: matchMedia('(prefers-color-scheme: light)').matches, background: getComputedStyle(document.documentElement).backgroundColor })`);
+      check('the window has the theme of the app', look.isLight && look.background === `rgb(${hexRgb(parseTokens(readFileSync(TOKENS_CSS, 'utf8'), 'light')['--surface-chrome']).join(', ')})`, JSON.stringify(look));
       check('splash page keeps its own meta CSP and window.updateSplash uses the ipc: custom protocol under it', /default-src 'none'/.test(ipc.meta ?? '') && ipc.probe.startsWith('allowed') && ipc.initMs < 5000, `fetch probe ${ipc.probe}, init ${ipc.initMs} ms`);
     }
     const stages = [];

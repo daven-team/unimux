@@ -803,7 +803,6 @@ fn create_window(app: &AppHandle, win: &Arc<UpdateWindow>) -> tauri::Result<()> 
         .always_on_top(false)
         .focused(false)
         .visible(false)
-        .background_color(crate::windows::WINDOW_BACKGROUND)
         .initialization_script(BRIDGE)
         .on_navigation(allow_navigation)
         .on_page_load(move |_w, payload| {
@@ -828,6 +827,7 @@ fn create_window(app: &AppHandle, win: &Arc<UpdateWindow>) -> tauri::Result<()> 
         builder = builder.center();
     }
     let window = builder.build()?;
+    crate::theme::dress(&window);
     win.log.info(&format!("window created +{} ms", win.born.elapsed().as_millis()));
     #[cfg(windows)]
     {
@@ -967,6 +967,8 @@ pub fn run(config_path: &Path, context: tauri::Context<tauri::Wry>) -> i32 {
             )) {
                 setup.log.error(&format!("event loop window guard: {e}"));
             }
+            // As the app that started the update looked: this process does not know its settings.
+            crate::theme::apply(app.handle(), crate::theme::wanted(setup.config.theme.as_deref()));
             if cfg!(windows) && setup.webview_dir.get().is_none() {
                 setup.log.error("no usable WebView2 data folder: no window; the update goes on without it");
             } else if let Err(e) = create_window(app.handle(), &setup) {
