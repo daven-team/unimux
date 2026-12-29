@@ -104,8 +104,8 @@ pub struct FakeDeps {
     homes: Mutex<HashMap<String, PathBuf>>,
     /// Who is signed in.
     account: Mutex<Option<String>>,
-    /// The lists of models by provider, each with the account it is of.
-    models: Mutex<HashMap<String, (String, SavedModels)>>,
+    /// The lists of models by provider and account.
+    models: Mutex<HashMap<(String, String), SavedModels>>,
     auto_continue: AtomicBool,
     base_ms: i64,
     offset_ms: AtomicI64,
@@ -213,7 +213,7 @@ impl FakeDeps {
 
     /// The app starts again: what it kept of the models was told in an earlier run.
     pub fn restart_models(&self) {
-        self.models.lock().values_mut().for_each(|(_, saved)| saved.is_of_this_run = false);
+        self.models.lock().values_mut().for_each(|saved| saved.is_of_this_run = false);
     }
 
     pub fn set_version(&self, version: &str) {
@@ -492,17 +492,24 @@ impl ChatDeps for FakeDeps {
     }
 
     fn saved_models(&self, provider: &ProviderId, account: &str) -> Option<SavedModels> {
-        let models = self.models.lock();
-        models.get(provider.as_str()).filter(|(of, _)| of == account).map(|(_, saved)| saved.clone())
+        self.models.lock().get(&(provider.as_str().into(), account.into())).cloned()
     }
 
-    fn save_models(&self, provider: &ProviderId, of: &ModelsOf, models: &[ModelInfo]) {
-        let saved = SavedModels { version: of.version.clone(), at: self.now_ms(), is_of_this_run: true, models: models.to_vec() };
-        self.models.lock().insert(provider.as_str().into(), (of.account.clone(), saved));
+    fn save_models(&self, provider: &ProviderId, of: &ModelsOf, asked_at: Option<i64>, models: &[ModelInfo]) {
+        let (version, at) = (of.version.clone(), self.now_ms());
+        let saved = SavedModels { version, at, asked_at, is_of_this_run: true, models: models.to_vec() };
+        self.models.lock().insert((provider.as_str().into(), of.account.clone()), saved);
     }
 
     fn forget_models(&self, provider: &ProviderId) {
-        self.models.lock().remove(provider.as_str());
+        // As the app: the list of an account with a name waits for it.
+        if self.account.lock().is_none() {
+            self.models.lock().retain(|(of, _), _| of != provider.as_str());
+        }
+    }
+
+    fn user_settings(&self, provider: &ProviderId) -> Vec<PathBuf> {
+        self.account_home(provider).map(|home| home.join("settings.json")).into_iter().collect()
     }
 
     fn session_ownership(&self) -> Arc<dyn SessionClaims> {

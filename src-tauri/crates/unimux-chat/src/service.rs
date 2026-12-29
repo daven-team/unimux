@@ -43,7 +43,7 @@ use crate::handoff::{
 use crate::hosts::HostPools;
 use crate::ids::{ItemId, RequestId, ThreadId, TurnId};
 use crate::media::{MediaOwner, MediaPlace, MediaStore, Roots, ShowFolders, ShowPlace};
-use crate::models::{ModelBook, ModelsListener, ModelsOf, SavedModels};
+use crate::models::{ModelBook, ModelsListener, ModelsOf, SavedModels, Start};
 use crate::notices;
 use crate::orchestration::{AutomationOrigin, HandOut, SendDecision, SendInterceptor, ThreadObserver, Withdrawal};
 use crate::policy::{self, CapPick, IDLE_SWEEP_EVERY, LiveSessions, LiveState, PolicyState};
@@ -176,7 +176,12 @@ pub trait ChatDeps: Send + Sync {
     fn saved_models(&self, _provider: &ProviderId, _account: &str) -> Option<SavedModels> {
         None
     }
-    fn save_models(&self, _provider: &ProviderId, _of: &ModelsOf, _models: &[ModelInfo]) {}
+    /// `asked_at`: [`SavedModels::asked_at`].
+    fn save_models(&self, _provider: &ProviderId, _of: &ModelsOf, _asked_at: Option<i64>, _models: &[ModelInfo]) {}
+    /// The settings files of `provider` that count in every project and may name its model.
+    fn user_settings(&self, _provider: &ProviderId) -> Vec<PathBuf> {
+        Vec::new()
+    }
     /// The list of `provider` is read again before it is believed: another account may be signed in.
     fn forget_models(&self, _provider: &ProviderId) {}
     /// The limit windows of the main account of `provider`; `None` when the app does not read them.
@@ -2471,10 +2476,21 @@ impl ChatService {
         checked.err()?.folder
     }
 
-    /// The models a thread of `provider` can pick: what its program told last, for Claude the names its CLI takes until a session
+    /// The models a thread of `provider` can pick: what its program told last, for Claude the names its CLI always takes until it
     /// told more. `may_start`: the user opened the picker, so without a list of today a program starts to tell it.
     pub async fn models(&self, provider: &ProviderId, may_start: bool) -> ModelList {
-        self.shared.list_models(provider, may_start).await
+        self.shared.list_models(provider, if may_start { Start::Asked } else { Start::Never }).await
+    }
+
+    /// The same for a chat that has not begun: a program starts at the side when nobody knows its models.
+    pub async fn first_models(&self, provider: &ProviderId) -> ModelList {
+        self.shared.list_models(provider, Start::IfUnknown).await
+    }
+
+    /// The model that the settings of `project_id` name for the sessions of `provider`, before what the user takes elsewhere.
+    pub fn model_of_project(&self, provider: &ProviderId, project_id: &str) -> Option<String> {
+        let root = self.shared.deps.project_root(project_id).filter(|_| provider.as_str() == "claude")?;
+        crate::claude::user_settings::model_of_project(&root)
     }
 
     /// Listens to the lists of models that change.
@@ -2585,6 +2601,7 @@ impl ChatService {
     /// ends `interrupted`) and the logs and the index are written.
     pub async fn shutdown(&self, grace: Duration) {
         self.shared.shutting_down.store(true, Ordering::SeqCst);
+        self.shared.models.quit();
         let deadline = Instant::now() + grace;
         loop {
             let changed = self.shared.live_changed.notified();
@@ -2597,7 +2614,8 @@ impl ChatService {
         }
         let threads: Vec<ThreadId> = self.shared.actors.lock().keys().cloned().collect();
         let stops = threads.iter().map(|thread| self.ask(thread, |reply| Cmd::Shutdown { reply }));
-        let _ = tokio::time::timeout(SHUTDOWN_STOP_WAIT, futures::future::join_all(stops)).await;
+        let all = futures::future::join(futures::future::join_all(stops), self.shared.models.ended());
+        let _ = tokio::time::timeout(SHUTDOWN_STOP_WAIT, all).await;
         let _ = self.shared.index.flush();
     }
 

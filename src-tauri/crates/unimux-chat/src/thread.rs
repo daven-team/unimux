@@ -423,6 +423,9 @@ pub struct ModelList {
     /// Why there is no live one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub problem: Option<ModelProblem>,
+    /// The model the settings of the project asked about name for its sessions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_model: Option<String>,
 }
 
 impl ModelList {

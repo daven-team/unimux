@@ -18,6 +18,7 @@ use serde_json::Value;
 use tokio::runtime::{Handle, RuntimeFlavor};
 use unimux_accounts::codex::{codex_identity_key, parse_codex_auth};
 use unimux_accounts::identity::{identity_key, read_live_claude_identity};
+use unimux_agents::hooks::fallback::claude_settings_files;
 use unimux_agents::launch::user_mcp::to_grant_json;
 use unimux_chat::acp::signin;
 use unimux_chat::claude::approval::not_running;
@@ -41,6 +42,7 @@ use crate::cells::ownership::SessionOwnership;
 use crate::chat_attention::wire_chat_attention;
 use crate::chat_usage::{self, ChatUsageSink, EarlyUsage};
 use crate::context::AppContext;
+use crate::hooks::PLATFORM;
 use crate::ledger_wiring::cli_homes;
 use crate::lifecycle::wind_down::phase;
 use crate::mcp_app::{AppBridge, own_question, vouch};
@@ -535,10 +537,24 @@ impl ChatDeps for AppChatDeps {
         ProviderService::get(&self.ctx.upgrade()?).models().get(provider.as_str(), account)
     }
 
-    fn save_models(&self, provider: &ProviderId, of: &ModelsOf, models: &[ModelInfo]) {
+    fn save_models(&self, provider: &ProviderId, of: &ModelsOf, asked_at: Option<i64>, models: &[ModelInfo]) {
         if let Some(ctx) = self.ctx.upgrade() {
-            ProviderService::get(&ctx).models().store(provider.as_str(), of, models, self.now_ms());
+            ProviderService::get(&ctx).models().store(provider.as_str(), of, models, self.now_ms(), asked_at);
         }
+    }
+
+    fn user_settings(&self, provider: &ProviderId) -> Vec<PathBuf> {
+        let Some(ctx) = self.ctx.upgrade().filter(|_| provider.as_str() == "claude") else { return Vec::new() };
+        if cfg!(test) {
+            return vec![ctx.data_dir.join("test-home").join(".claude").join("settings.json")];
+        }
+        let home = unimux_core::home::home_dir().to_string_lossy().into_owned();
+        let names = ["CLAUDE_CONFIG_DIR", "ProgramFiles", "ProgramData"];
+        let env: Vec<_> = names.into_iter().filter_map(|name| Some((name.to_string(), process_env(name)?))).collect();
+        let mut files = claude_settings_files(PLATFORM, &home, &env, "");
+        // The last two are those of a project.
+        files.truncate(files.len().saturating_sub(2));
+        files.into_iter().map(PathBuf::from).collect()
     }
 
     /// The list of an account that is known by its name is found again by it.

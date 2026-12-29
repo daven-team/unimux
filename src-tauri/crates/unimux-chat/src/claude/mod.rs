@@ -4,5 +4,6 @@ mod auto;
 pub mod map;
 pub mod session;
 mod shapes;
+pub(crate) mod user_settings;
 
 pub use session::ClaudeAdapter;

@@ -127,7 +127,7 @@ fn a_list_of_models_is_shown_to_the_account_it_was_told_to() {
     };
     let model = unimux_chat::ModelInfo { id: "opus".into(), label: "Opus".into(), ..Default::default() };
     let first = sign_in("11111111-1111-4111-8111-111111111111");
-    deps.save_models(&pid("claude"), &unimux_chat::ModelsOf::new(None, &first), std::slice::from_ref(&model));
+    deps.save_models(&pid("claude"), &unimux_chat::ModelsOf::new(None, &first), None, std::slice::from_ref(&model));
     let second = sign_in("22222222-2222-4222-8222-222222222222");
     assert_ne!(first, second);
     assert_eq!(deps.saved_models(&pid("claude"), &second), None);
@@ -135,9 +135,11 @@ fn a_list_of_models_is_shown_to_the_account_it_was_told_to() {
     deps.forget_models(&pid("claude"));
     assert_eq!(deps.saved_models(&pid("claude"), &first).unwrap().models, std::slice::from_ref(&model));
     // Nobody knows who is signed in to this one.
-    deps.save_models(&pid("pi"), &unimux_chat::ModelsOf::new(None, "a"), &[model]);
+    deps.save_models(&pid("pi"), &unimux_chat::ModelsOf::new(None, "a"), None, &[model]);
     deps.forget_models(&pid("pi"));
     assert_eq!(deps.saved_models(&pid("pi"), "a"), None);
+    let settings = deps.user_settings(&pid("claude"));
+    assert_eq!((settings, deps.user_settings(&pid("codex"))), (vec![home.join(".claude").join("settings.json")], Vec::new()));
     ctx.saver.stop();
 }
 

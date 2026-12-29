@@ -65,6 +65,9 @@ pub fn known_steps(binary: &str) -> &'static [&'static str] {
             "rateLimit",
             "apiError",
             "keepsQueued",
+            "ownModel",
+            "lingersMs",
+            "answersNothing",
         ],
         "fake-codex-app-server" => &[
             "emit",

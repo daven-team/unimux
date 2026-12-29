@@ -242,13 +242,13 @@ impl Session {
     }
 }
 
-/// ASSUMED: the models `initialize` answers with; the recording has none. The names are those of the types the vendor publishes.
+/// CAPTURED from 2.1.358: the shape of the models `initialize` answers with. The rows are fewer, and one of them has the version in its name.
 fn hello_models() -> Value {
-    let model = |id: &str, name: &str, efforts: &[&str]| json!({ "value": id, "displayName": name, "description": "", "supportsEffort": !efforts.is_empty(), "supportedEffortLevels": efforts });
+    let model = |id: &str, resolved: &str, name: &str, efforts: &[&str]| json!({ "value": id, "resolvedModel": resolved, "displayName": name, "description": "", "supportsEffort": !efforts.is_empty(), "supportedEffortLevels": efforts });
     json!([
-        model("default", "Default (recommended)", &["low", "medium", "high", "max"]),
-        model("opus[1m]", "Opus 5.6 (1M context)", &["low", "medium", "high", "max"]),
-        model("haiku", "Haiku", &[]),
+        model("default", "claude-opus-5-6", "Default (recommended)", &["low", "medium", "high", "max"]),
+        model("opus[1m]", "claude-opus-5-6[1m]", "Opus 5.6 (1M context)", &["low", "medium", "high", "max"]),
+        model("haiku", "claude-haiku-5-5", "Haiku", &[]),
     ])
 }
 
@@ -273,7 +273,7 @@ pub fn control_response(message: &Value, still_queued: &[Value], cancelled: Opti
             "account": { "tokenSource": "none", "apiProvider": "firstParty" }, "pid": std::process::id(), "claude_code_version": VERSION,
         })),
         "set_permission_mode" => success(json!({ "mode": message["request"]["mode"] })),
-        "get_settings" => success(json!({ "effective": {} })),
+        "get_settings" => success(json!({ "effective": {}, "applied": { "model": "claude-opus-5-6", "effort": "medium" } })),
         other => json!({
             "subtype": "error", "request_id": id, "error": format!("Unsupported control request subtype: {other}"),
             "error_code": "unsupported_request",
