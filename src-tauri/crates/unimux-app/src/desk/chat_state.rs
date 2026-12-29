@@ -29,6 +29,9 @@ fn of_state(state: &Value) -> Map<String, Value> {
     if let Some(microphone) = settings["voice"].get("microphone") {
         out.insert("microphone".into(), microphone.clone());
     }
+    if let Some(language) = settings["voice"].get("language") {
+        out.insert("voiceLanguage".into(), language.clone());
+    }
     if settings["agentMode"]["firstSteps"] == false {
         out.insert("firstSteps".into(), json!(false));
     }
@@ -72,18 +75,19 @@ const MAX_DESCRIPTION: usize = 400;
 
 fn agent_json(ctx: &AppContext, agent: &unimux_catalog::AgentEntry) -> Value {
     let (def, fields) = (&agent.def, agent.def.unimux.as_ref());
+    let shown = agent.shown.clone().unwrap_or_default();
     let mut out = json!({
         "agentRef": agent.agent_ref,
         "name": crate::catalog_wiring::name_of_agent(ctx, &agent.agent_ref),
         "provider": fields.and_then(|f| f.provider.as_deref()).unwrap_or("claude"),
         "projectId": agent.project_id,
         "description": def.description.chars().take(MAX_DESCRIPTION).collect::<String>(),
-        "starters": fields.map(|f| f.starters.clone()).unwrap_or_default(),
+        "starters": shown.starters.or_else(|| fields.map(|f| f.starters.clone())).unwrap_or_default(),
     });
     let texts = [
         ("icon", fields.and_then(|f| f.icon.as_ref())),
         ("color", fields.and_then(|f| f.color.as_ref())),
-        ("title", fields.and_then(|f| f.title.as_ref())),
+        ("title", shown.title.as_ref().or_else(|| fields.and_then(|f| f.title.as_ref()))),
         ("claudeColor", def.color.as_ref()),
     ];
     for (key, value) in texts {
@@ -117,14 +121,14 @@ mod tests {
                 "language": "pl",
                 "appearance": { "density": "compact" },
                 "agentMode": { "turnSteps": "open", "sendKey": "modEnter", "defaultPermission": "full", "firstSteps": false },
-                "voice": { "speaker": "m1", "microphone": { "id": "mic-1", "label": "Headset" } },
+                "voice": { "speaker": "m1", "language": "auto", "microphone": { "id": "mic-1", "label": "Headset" } },
                 "trustedLinkHosts": ["a.example"],
             },
         });
         let (dir, ctx, _router) = crate::cells::test_ctx_with(Default::default(), state);
         let read = read(&ctx);
         let keys: Vec<&String> = read.as_object().unwrap().keys().collect();
-        assert_eq!(keys.len(), 13, "{keys:?}");
+        assert_eq!(keys.len(), 14, "{keys:?}");
         assert_eq!((&read["activeProjectId"], &read["noticeDue"]), (&json!("p1"), &json!(true)));
         assert_eq!(read["projects"], json!([{ "id": "p1", "name": "sklep" }]));
         assert_eq!((&read["language"], &read["turnSteps"], &read["sendKey"]), (&json!("pl"), &json!("open"), &json!("modEnter")));
@@ -132,7 +136,10 @@ mod tests {
             (&read["features"], &read["firstSteps"]),
             (&json!({ "voice": cfg!(windows), "screenPicture": cfg!(windows) }), &json!(false))
         );
-        assert_eq!(read["microphone"], json!({ "id": "mic-1", "label": "Headset" }));
+        assert_eq!(
+            (&read["microphone"], &read["voiceLanguage"]),
+            (&json!({ "id": "mic-1", "label": "Headset" }), &json!("auto"))
+        );
         let text = read.to_string();
         assert!(
             !["D:/sklep", "10.0.0.1", "defaultPermission", "a.example", "speaker"].iter().any(|secret| text.contains(secret)),

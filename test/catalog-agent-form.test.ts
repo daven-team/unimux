@@ -51,7 +51,7 @@ describe('agent form', () => {
       model: 'sonnet',
       unimux: fields({
         provider: 'codex', model: 'gpt-5', effort: 'high', permission: 'auto', skills: ['x'], mcpServers: ['github'], icon: 'shield', color: '#8fb8ff', displayName: 'Kept as it is', title: 'Reviews', starters: [' a  b ', '', 'c', 'd', 'e'],
-        subagents: ['b'], strictMcp: false, extra: { budget: { usd: 5 } },
+        subagents: ['b'], strictMcp: false, from: 'code-reviewer', extra: { budget: { usd: 5 } },
       }),
     })],
   ])('an unchanged form changes nothing in %s', (_, d) => {

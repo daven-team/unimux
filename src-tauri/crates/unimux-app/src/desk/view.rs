@@ -13,6 +13,21 @@ pub struct Face {
     /// `#rrggbb`.
     pub color: String,
     pub mood: Mood,
+    /// The small sign on it. Nothing gives one yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sign: Option<Sign>,
+}
+
+/// `DeskSign`: what the agent does (`unimux_chat::Doing`), or how it stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Sign {
+    Ask,
+    Done,
+    Error,
+    Limit,
+    #[serde(untagged)]
+    Doing(unimux_chat::Doing),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

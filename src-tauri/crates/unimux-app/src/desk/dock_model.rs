@@ -587,7 +587,7 @@ impl Dock {
             let is_waiting = group.is_some_and(|group| group.longest_wait(&HashSet::new()).is_some());
             Some(Seat {
                 key: key.clone(),
-                face: Face { face: agent.face.clone(), color: agent.shade.clone(), mood: mood_of(state) },
+                face: Face { face: agent.face.clone(), color: agent.shade.clone(), mood: mood_of(state), sign: None },
                 provider: agent.is_built_in.then(|| agent.provider.clone()),
                 pinned: self.all.iter().any(|held| held.key == *key && held.is_pinned),
                 state,

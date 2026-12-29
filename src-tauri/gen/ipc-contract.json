@@ -10019,10 +10019,15 @@
      "name": "use",
      "type": "VoiceUse | 'microphones'",
      "optional": false
+    },
+    {
+     "name": "language",
+     "type": "SpeechLanguage",
+     "optional": false
     }
    ],
    "returns": "Promise<VoiceResult<{ session: number; key: TalkKey | null }>>",
-   "call": "t.invoke('voice:open', use)"
+   "call": "t.invoke('voice:open', use, language)"
   },
   {
    "path": "voice.feed",
@@ -10054,10 +10059,15 @@
      "name": "session",
      "type": "number",
      "optional": false
+    },
+    {
+     "name": "language",
+     "type": "SpeechLanguage",
+     "optional": false
     }
    ],
-   "returns": "Promise<VoiceResult<{ text: string }>>",
-   "call": "t.invoke('voice:hear', session)"
+   "returns": "Promise<VoiceResult<{ text: string; isDoubtful?: true }>>",
+   "call": "t.invoke('voice:hear', session, language)"
   },
   {
    "path": "voice.forget",
@@ -10087,7 +10097,7 @@
     },
     {
      "name": "part",
-     "type": "{ text: string; language: Language; isFirst: boolean }",
+     "type": "{ text: string; language: Language; speaker?: SpeakerId }",
      "optional": false
     }
    ],

@@ -7,11 +7,12 @@ import { LANGUAGES, type Language } from '../src/shared/languages';
 import { normalizeWorkflow } from '../src/shared/workflows';
 import { jobOf, faceColor, startersOf } from '../src/renderer/src/agent/agentFace';
 import { formProblems, formFromEntry } from '../src/renderer/src/catalog/agentForm';
+import { ICONS } from '../src/renderer/src/ui/icons/registry';
 import type { AgentDefinition, AgentEntry } from '../src/shared/catalog';
 
 interface Item { id: string; title: string; about: string }
-interface Agent extends Item { description: string; instructions: string; skills: string[]; face: string; color: string; job: MessageKey; starters: MessageKey[] }
-interface Skill extends Item { description: string; text: string }
+interface Agent extends Item { category: string; description: string; instructions: string; skills: string[]; face: string; color: string; job: MessageKey; starters: MessageKey[] }
+interface Skill extends Item { category: string; icon: string; description: string; text: string }
 interface Prompt extends Item { texts: Record<string, string> }
 interface FlowStep { id: string; kind: string; outputs?: string; expr?: string; thenSteps?: FlowStep[]; elseSteps?: FlowStep[] }
 interface Flow extends Item {
@@ -49,6 +50,14 @@ describe('the content of the gallery', () => {
     expect(STARTER_SKILLS.map(({ id }) => id).sort()).toEqual(files('skills'));
     expect(new Set(all.map(({ id }) => id)).size).toBe(all.length);
     expect(new Set(all.map(({ title }) => title)).size).toBe(all.length);
+  });
+
+  it('puts every ready agent and skill into a group, and gives no two skills the same picture', () => {
+    const groups = (items: readonly { id: string; category: string }[]) => Object.fromEntries(items.map(({ id, category }) => [id, category]));
+    expect(groups(STARTER_AGENTS)).toMatchObject({ 'code-reviewer': 'code', 'writing-helper': 'texts', 'dashboard-builder': 'data', organizer: 'everyday' });
+    expect(groups(STARTER_SKILLS)).toMatchObject({ 'code-review-method': 'code', 'skill-writing': 'work' });
+    expect(new Set(STARTER_SKILLS.map(({ icon }) => icon)).size).toBe(STARTER_SKILLS.length);
+    for (const { icon } of STARTER_SKILLS) expect(Object.keys(ICONS)).toContain(icon);
   });
 
   it('has a title and one line for every item', () => {

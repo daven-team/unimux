@@ -10,7 +10,12 @@ import type { NoticeTarget } from './noticeTarget';
 import type { ProviderId, ProviderView } from './providers';
 import type { AppState } from './stateMarks';
 import type { Attachment, TurnSteps } from './chat';
-import type { Microphone } from './voice';
+import type { Microphone, SpeechLanguage } from './voice';
+
+/** What an agent does in a running turn (`unimux_chat::Doing`). */
+export type Doing = 'think' | 'read' | 'write' | 'run' | 'web';
+/** The small sign on a face. */
+export type DeskSign = Doing | 'ask' | 'done' | 'error' | 'limit';
 
 /** An agent in the dock or on the island. */
 export interface DeskFace {
@@ -18,6 +23,7 @@ export interface DeskFace {
   /** `#rrggbb`. */
   color: string;
   mood: FaceMood;
+  sign?: DeskSign;
 }
 
 // ---- the dock ----
@@ -217,8 +223,10 @@ export interface DeskChatState {
   pins: string[] | null;
   /** The switches the chat asks about; it does not get the others. */
   features: { voice: boolean; screenPicture: boolean };
-  /** The microphone the user chose, the one part of `settings.voice` it needs. */
+  /** The microphone the user chose, with `voiceLanguage` all of `settings.voice` it needs. */
   microphone?: Microphone;
+  /** `settings.voice.language`: what the user speaks, when they chose it. */
+  voiceLanguage?: SpeechLanguage;
   /** The user turned off what a new chat offers to begin with. */
   firstSteps?: false;
 }
@@ -316,6 +324,8 @@ export interface DeskPost<View> {
   strip?: { top: number; height: number };
   /** The path of the dock alone, out of which the one with the chat grows. */
   from?: string;
+  /** `appearance.movingFaces`; absent: they may move. */
+  movingFaces?: boolean;
 }
 
 /** All a page may say; anything else is dropped (`desk/view.rs`). */

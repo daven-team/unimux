@@ -26,7 +26,7 @@ fn seat(key: usize, pinned: bool) -> super::super::view::Seat {
     serde_json::from_value(look).unwrap()
 }
 fn pill(kind: IslandKind, title: &str) -> IslandView {
-    let faces = vec![Face { face: "cat".into(), color: "#a9a4f0".into(), mood: Mood::Idle }];
+    let faces = vec![Face { face: "cat".into(), color: "#a9a4f0".into(), mood: Mood::Idle, sign: None }];
     IslandView { kind, faces, title: title.into(), ..IslandView::default() }
 }
 

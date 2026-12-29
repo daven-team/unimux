@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { resolveAppearance, normalizeAppearance } from '../src/shared/appearance';
 import { firstStepsOf } from '../src/shared/chat';
 import { normalizeState } from '../src/shared/state';
-import { normalizeVoice, resolveVoice, VOICE_DEFAULTS } from '../src/shared/voice';
+import { normalizeVoice, resolveVoice, speechLanguage, VOICE_DEFAULTS } from '../src/shared/voice';
 
 describe('the settings of the voice', () => {
   it('fall back one by one', () => {
@@ -20,6 +20,11 @@ describe('the settings of the voice', () => {
     expect(resolveVoice({ speed: 1.5, microphone: { id: 'a', label: 'b' } })).toEqual({ ...VOICE_DEFAULTS, speed: 1.5, microphone: { id: 'a', label: 'b' } });
   });
 
+  it('keep a language of ours, or that the model finds out by itself', () => {
+    expect(['auto', 'pl', 'pt', 'uk', 'PL', 5].map((language) => normalizeVoice({ language })?.language)).toEqual(['auto', 'pl', 'pt', undefined, undefined, undefined]);
+    expect('language' in resolveVoice({})).toBe(false);
+  });
+
   it('are saved with the state', () => {
     const saved = (settings: object) => normalizeState({ version: 1, projects: [], settings }, 'win32')!.settings;
     expect(saved({ voice: { speaker: 'm2', speed: 9 } }).voice).toEqual({ speaker: 'm2' });
@@ -31,6 +36,32 @@ describe('the settings of the voice', () => {
     // As `normalize_settings` of v1.2.8 does: everything saved first, its own fields over it.
     const by128 = { ...{ voice, appearance: { theme: 'dark', startAnimation: false } }, language: 'pl', fontSize: 14 };
     expect(normalizeState({ version: 1, projects: [], settings: by128 }, 'win32')!.settings.voice).toEqual(voice);
+  });
+});
+
+describe('the language the user speaks', () => {
+  const of = (languages?: string[], navigator: string[] = ['en-US']) => speechLanguage(undefined, { languages }, navigator);
+
+  it('is the one they chose', () => {
+    expect(speechLanguage({ language: 'de' }, { languages: ['pl'] }, ['fr'])).toBe('de');
+    expect(speechLanguage({ language: 'auto' }, { languages: ['pl'] }, ['fr'])).toBe('auto');
+  });
+
+  it('is else the first of Windows that is one of ours, whatever the app speaks', () => {
+    expect(of(['pl'])).toBe('pl');
+    expect(of(['uk', 'pl'])).toBe('pl');
+    expect(of(['en-GB', 'pl-PL'])).toBe('en');
+    // The region stands last in the list.
+    expect(of(['uk', 'de-AT'])).toBe('de');
+    expect(of(['uk', 'cs-CZ'])).toBe('auto');
+  });
+
+  it('without the list of Windows counts only the first of the browser, which adds English by itself', () => {
+    for (const status of [undefined, null, {}, { languages: [] }]) {
+      expect(speechLanguage({}, status, ['pt-BR', 'en'])).toBe('pt');
+      expect(speechLanguage({}, status, ['uk', 'en-US', 'en'])).toBe('auto');
+      expect(speechLanguage({}, status, [])).toBe('auto');
+    }
   });
 });
 

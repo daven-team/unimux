@@ -15,6 +15,8 @@ pub const KEPT_BEFORE_MS: u32 = 500;
 pub const MAX_SAY: usize = 600;
 /// The session of a sample of a voice: it is never opened.
 pub const SAMPLE: u64 = 0;
+/// The language of a speech when nobody says which: the model finds out by itself.
+pub const AUTO: &str = "auto";
 
 /// A model that hears.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -149,6 +151,9 @@ pub struct VoiceStatus {
     pub packs: Vec<PackStatus>,
     /// The program `unimux-voice` is installed.
     pub is_there: bool,
+    /// The languages of Windows (BCP 47): the preferred first, then the region. Empty: nobody knows. Nothing fills it yet.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub languages: Vec<String>,
 }
 
 /// The speech that runs now (0: none), from its first sound to its last, and the silence after it.
@@ -177,19 +182,18 @@ pub struct Say {
     pub speaker: Speaker,
     /// 0.75 to 2; 1 is the pace of the model.
     pub speed: f32,
-    /// The first part of an answer: made faster, so that the user waits less.
-    pub is_first: bool,
 }
 
 /// Hears and speaks. Numbers of sessions come from the app and never come again.
 pub trait Engine: Send + Sync {
     /// Loads the models, so that the first word is quick.
     fn warm(&self, hear: HearModel, speaks: bool) -> BoxFuture<'_, Result<(), Fault>>;
-    fn open(&self, session: u64, hear: HearModel) -> BoxFuture<'_, Result<(), Fault>>;
+    /// `language`: what the user speaks, [`AUTO`] or one of [`Say::language`]. No model asks for it yet.
+    fn open(&self, session: u64, hear: HearModel, language: String) -> BoxFuture<'_, Result<(), Fault>>;
     /// Sound of the microphone at [`RATE`].
     fn feed(&self, session: u64, pcm: Vec<i16>) -> BoxFuture<'_, Result<Heard, Fault>>;
     /// The text of all sound since the last [`Engine::forget`]; keeps the sound.
-    fn hear(&self, session: u64) -> BoxFuture<'_, Result<String, Fault>>;
+    fn hear(&self, session: u64, language: String) -> BoxFuture<'_, Result<String, Fault>>;
     fn forget(&self, session: u64);
     fn say(&self, say: Say) -> BoxFuture<'_, Result<Sound, Fault>>;
     /// A [`Engine::say`] under way answers [`Fault::Cancelled`].
@@ -227,13 +231,16 @@ mod tests {
     #[test]
     fn the_page_reads_the_status() {
         let pack = |state, done, fault| PackStatus { id: Pack::Ultra, bytes: 10, done, state, fault };
-        let status = VoiceStatus {
+        let mut status = VoiceStatus {
             packs: vec![pack(PackState::Ready, 10, None), pack(PackState::Absent, 4, Some(Fault::Disk { missing: 7 }))],
             is_there: true,
+            languages: Vec::new(),
         };
         let ready = json!({ "id": "parakeet-ultra", "bytes": 10, "done": 10, "state": "ready" });
         let broken = json!({ "id": "parakeet-ultra", "bytes": 10, "done": 4, "state": "absent", "fault": "disk" });
-        assert_eq!(serde_json::to_value(status).unwrap(), json!({ "packs": [ready, broken], "isThere": true }));
+        assert_eq!(serde_json::to_value(&status).unwrap(), json!({ "packs": [ready, broken], "isThere": true }));
+        (status.packs, status.languages) = (Vec::new(), vec!["uk".into(), "pl-PL".into()]);
+        assert_eq!(serde_json::to_value(status).unwrap(), json!({ "packs": [], "isThere": true, "languages": ["uk", "pl-PL"] }));
         assert_eq!(
             serde_json::to_value(Heard { speech_ms: 1, silence_ms: 2 }).unwrap(),
             json!({ "speechMs": 1, "silenceMs": 2 })

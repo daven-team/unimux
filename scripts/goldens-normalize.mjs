@@ -472,6 +472,15 @@ function voiceStates() {
   for (const voice of some) out.push({ ...base(), settings: { voice } });
   for (const appearance of [{ startAnimation: false }, { movingFaces: false, theme: 'dark' }, { startAnimation: true, movingFaces: 0 }, { startAnimation: 'false', cellGap: 8 }]) out.push({ ...base(), settings: { appearance } });
   for (const firstSteps of [false, true, null]) out.push({ ...base(), settings: { agentMode: { firstSteps } } });
+  // What the user speaks, and what they chose for one agent or a group (at most 500).
+  for (const language of ['auto', 'en', 'pl', 'de', 'es', 'fr', 'pt', 'uk', 'PL', '', 7, null]) out.push({ ...base(), settings: { voice: { language, speaker: 'm1' } } });
+  const prefs = { onLimit: 'resume', isQuiet: true, speaker: 'f2' };
+  out.push({ ...base(), settings: { agentMode: { agents: {
+    'unimux:all': prefs, 'channel:g': { isQuiet: true, later: 1 }, 'builtin:claude': { speaker: 'f9', onLimit: 'resume' }, 'project:p:a': { speaker: 'm1', isQuiet: 'yes', onLimit: true },
+    'unimux:off': { isQuiet: false, onLimit: 'wait' }, 'unimux:text': 'x', 'unimux:list': [prefs], 'unimux:none': null, noAgent: prefs,
+  }, listOrder: ['unimux:all'], future: 1 } } });
+  out.push({ ...base(), settings: { agentMode: { agents: Object.fromEntries(Array.from({ length: 503 }, (_, i) => [`unimux:a${i}`, i === 1 ? {} : { isQuiet: true }])), sendKey: 'modEnter' } } });
+  for (const agents of [{}, [], 'x', null, { 'unimux:a': {} }]) out.push({ ...base(), settings: { agentMode: { agents } } });
   return out;
 }
 

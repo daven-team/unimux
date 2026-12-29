@@ -60,6 +60,9 @@ pub struct UnimuxAgentFields {
     pub subagents: Vec<String>,
     /// Only the servers of `mcp_servers`, none of the CLI's own.
     pub strict_mcp: Option<bool>,
+    /// The ready agent it was made from, by its id; `face`: only its face came ready.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
     /// Keys of the block unimux does not know (a newer unimux may write them), in the order of the file.
     pub extra: Map<String, Value>,
 }
@@ -157,9 +160,15 @@ fn parse_unimux(map: Map<String, Value>) -> (UnimuxAgentFields, Vec<CatalogProbl
         starters: keys.texts("starters").unwrap_or_default(),
         subagents: keys.list("subagents").unwrap_or_default(),
         strict_mcp: keys.flag("strictMcp"),
+        from: None,
         extra: Map::new(),
     };
-    (UnimuxAgentFields { extra: keys.map, ..fields }, keys.problems)
+    // Only a text says where it comes from; anything else is a key of somebody else, not a reason to call the file broken.
+    let from = keys.map.get("from").and_then(Value::as_str).filter(|from| !from.is_empty()).map(str::to_owned);
+    if from.is_some() {
+        keys.map.shift_remove("from");
+    }
+    (UnimuxAgentFields { from, extra: keys.map, ..fields }, keys.problems)
 }
 
 /// Takes typed values out of a frontmatter map and collects what does not fit.
@@ -502,6 +511,7 @@ You review changes ...
                 starters: vec!["Check my changes, then the tests".into(), "# no comment".into()],
                 subagents: vec!["helper".into()],
                 strict_mcp: Some(true),
+                from: Some("bug-hunter".into()),
                 extra: serde_json::Map::from_iter([("newer".into(), serde_json::json!({ "on": true }))]),
             }),
             extra,
@@ -555,6 +565,20 @@ You review changes ...
             fields("---\nmodel: x\n---\n"),
             [(ProblemCode::NameFormat, "name".to_owned()), (ProblemCode::DescriptionLength, "description".to_owned())]
         );
+    }
+
+    #[test]
+    fn a_file_keeps_the_ready_agent_it_was_made_from() {
+        let file = |from: &str| format!("---\nname: a\ndescription: d\nunimux:\n  provider: claude\n  from: {from}\n---\nBody\n");
+        let def = parse_agent(&file("code-reviewer"), "a").unwrap();
+        assert_eq!(def.unimux.as_ref().unwrap().from.as_deref(), Some("code-reviewer"));
+        assert_eq!(serde_json::to_value(&def).unwrap()["unimux"]["from"], "code-reviewer");
+        assert_eq!(parse_agent(&render_agent(&def), "a").unwrap(), def);
+        // Anything else is kept as it is, and the file is not broken by it.
+        let def = parse_agent(&file("[1, 2]"), "a").unwrap();
+        assert_eq!(def.unimux.as_ref().unwrap().from, None);
+        assert!(render_agent(&def).contains("from:"), "{}", render_agent(&def));
+        assert!(serde_json::to_value(UnimuxAgentFields::default()).unwrap().get("from").is_none());
     }
 
     #[test]

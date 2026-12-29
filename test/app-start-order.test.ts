@@ -20,6 +20,7 @@ vi.mock('../src/renderer/src/backgroundLoader', () => ({ initBackgroundLoader: (
 for (const part of ['Sidebar', 'StatusBar', 'GridView', 'Modals', 'CommandPalette', 'TabSwitcher', 'FileDropZone', 'McpAppDialog']) {
   vi.doMock(`../src/renderer/src/components/${part}`, () => ({ [part]: () => null }));
 }
+vi.mock('../src/renderer/src/components/news/newsSeen', () => ({ showNewsOnce: () => { seen.calls.push('news'); } }));
 vi.mock('../src/renderer/src/components/TitleBar', () => ({ TitleBar: () => null, WorkspaceTabs: () => null }));
 vi.mock('../src/renderer/src/shell/RightPanel', () => ({ RightPanel: () => null }));
 vi.mock('../src/renderer/src/shell/ToolStrip', () => ({ ToolStrip: () => null }));
@@ -89,6 +90,30 @@ async function start(): Promise<void> {
 const vault = { storage: 'dpapi', keys: [], savedPasswords: [], savedIdentityPasswords: [] };
 
 describe('the start of the main window', () => {
+  it('shows what is new once, after the app is drawn', async () => {
+    await start();
+    await vi.waitFor(() => expect(seen.calls).toContain('news'));
+    expect(seen.calls.filter((call) => call === 'news' || call === 'app-drawn')).toEqual(['app-drawn', 'news']);
+  }, 60000);
+
+  it('says of both sides whether they stand open beside the work', async () => {
+    await start();
+    const right = await load('shell/rightPanelStore');
+    const body = document.querySelector<HTMLElement>('.app-body')!;
+    const sides = async (available: number, isRight: boolean, sidebarCollapsed = false) => {
+      await act(async () => {
+        store.update((s: any) => ({ ...s, sidebarCollapsed }));
+        right.useRightPanel.setState({ available, hidden: null, last: 'right', tab: isRight ? 'git' : null });
+      });
+      return [body.dataset.left, body.dataset.right, right.frameNow().over];
+    };
+    expect(await sides(1600, false)).toEqual(['open', 'shut', false]);
+    expect(await sides(1600, true)).toEqual(['open', 'open', false]);
+    expect(await sides(1600, true, true)).toEqual(['shut', 'open', false]);
+    // Without room beside the work it lies over it.
+    expect(await sides(600, true)).toEqual(['shut', 'shut', true]);
+  }, 60000);
+
   it('gives the keyboard to the first cell once its program takes it, whatever else has not answered', async () => {
     await start();
     expect(store.useStore.getState().ready).toBe(true);

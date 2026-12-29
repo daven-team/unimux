@@ -100,7 +100,7 @@ async fn dictation_from_the_first_click_to_the_text() {
     assert_eq!(app.ask(MAIN, "remove", vec![json!("parakeet-redux")]).await, fault("busy"));
     assert_eq!(app.ask(MAIN, "remove", vec![json!("supertonic-3")]).await, json!({ "ok": true }));
     // It never speaks.
-    let part = json!({ "text": "a", "language": "pl", "isFirst": true });
+    let part = json!({ "text": "a", "language": "pl" });
     assert_eq!(app.ask(MAIN, "say", vec![session.clone(), part]).await, fault("gone"));
     app.ask(MAIN, "close", vec![session.clone()]).await;
     assert_eq!(app.feed(session, 10).await, fault("gone"));
@@ -158,7 +158,7 @@ struct FailingShelf {
 
 impl Shelf for FailingShelf {
     fn status(&self) -> unimux_voice::VoiceStatus {
-        unimux_voice::VoiceStatus { packs: Vec::new(), is_there: true }
+        unimux_voice::VoiceStatus { packs: Vec::new(), is_there: true, languages: Vec::new() }
     }
 
     fn watch(&self, _: Arc<dyn Fn(unimux_voice::VoiceStatus) + Send + Sync>) {}
@@ -221,7 +221,7 @@ async fn a_conversation_speaks_with_the_chosen_voice() {
     assert_eq!(app.ask(MAIN, "sample", vec![json!("m1")]).await, fault("missing"));
     assert_eq!(app.ask(MAIN, "prepare", vec![json!("talk")]).await, json!({ "ok": true }));
     let opened = app.ask(MAIN, "open", vec![json!("talk")]).await;
-    let part = |text: &str, language: &str| json!({ "text": text, "language": language, "isFirst": true });
+    let part = |text: &str, language: &str| json!({ "text": text, "language": language });
     let say = async |part: Value| app.call(MAIN, "say", vec![opened["session"].clone(), part], None).await;
     let Ok(Reply::Binary { value, parts }) = say(part("0123456789", "pl")).await else { panic!("no sound") };
     assert_eq!(value, json!({ "ok": true, "pcm": { "$mcBytes": 0 }, "rate": 24_000 }));
@@ -231,6 +231,21 @@ async fn a_conversation_speaks_with_the_chosen_voice() {
         assert!(matches!(say(wrong).await, Err(IpcError::Failed { .. })));
     }
     assert_eq!(app.ask(MAIN, "sample", vec![json!("m1")]).await["rate"], 24_000);
+}
+
+#[test]
+fn an_agent_speaks_with_its_own_voice_and_an_unknown_one_with_that_of_the_settings() {
+    let of = |part: Value| speaker_of(&part, Speaker::F2);
+    assert_eq!(of(json!({ "speaker": "m2" })), Speaker::M2);
+    for part in [json!({}), json!({ "speaker": "f9" }), json!({ "speaker": 5 }), Value::Null] {
+        assert_eq!(of(part), Speaker::F2);
+    }
+}
+
+#[test]
+fn a_language_that_is_none_of_ours_is_left_to_the_model() {
+    assert_eq!(["pl", "auto", "uk", ""].map(|said| spoken(&json!(said))), ["pl", "auto", "auto", "auto"]);
+    assert_eq!(spoken(&Value::Null), "auto");
 }
 
 #[tokio::test(start_paused = true)]

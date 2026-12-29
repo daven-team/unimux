@@ -252,7 +252,7 @@ describe('Settings > Głos', () => {
     await click('settings-microphone');
     await vi.waitFor(() => expect(q('select-popup')).not.toBeNull());
     expect([...q('select-popup').querySelectorAll('[role=option]')].map((o) => o.textContent)).toEqual(['Systemowy', 'Desk', 'Headset']);
-    expect([api.open.mock.calls, sound.stop.mock.calls.length, api.close.mock.calls]).toEqual([[['microphones']], 1, [[1]]]);
+    expect([api.open.mock.calls, sound.stop.mock.calls.length, api.close.mock.calls]).toEqual([[['microphones', 'auto']], 1, [[1]]]);
     await click('select-option-b');
     expect(settings().microphone).toEqual({ id: 'b', label: 'Headset' });
   });

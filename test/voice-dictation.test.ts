@@ -92,6 +92,15 @@ describe('dictation', () => {
     expect(mic.drain).toHaveBeenCalledTimes(1);
   });
 
+  it('says what the user speaks: what they chose, else the language of Windows, never that of the app', async () => {
+    const asked = async () => { await start(); await end(); return [api.open.mock.calls.at(-1), api.hear.mock.calls.at(-1)?.[1]]; };
+    listeners['voice:status']({ isThere: true, packs: [], languages: ['uk', 'pl-PL'] });
+    expect(await asked()).toEqual([['dictation', 'pl'], 'pl']);
+    store.update((s: any) => ({ ...s, settings: { ...s.settings, voice: { language: 'auto' } } }));
+    expect(await asked()).toEqual([['dictation', 'auto'], 'auto']);
+    store.update((s: any) => ({ ...s, settings: { ...s.settings, voice: undefined } }));
+  });
+
   it('sends what was said when the user ends it with send', async () => {
     await start();
     await end('send');

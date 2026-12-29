@@ -147,6 +147,19 @@ describe('the small chat', () => {
     expect(await axeViolations(document.body)).toEqual([]);
   });
 
+  it('knows of the voice only the microphone and what the user speaks', async () => {
+    const path = '../src/renderer/src/store';
+    const { useStore } = await import(/* @vite-ignore */ path);
+    const voice = () => useStore.getState().s.settings.voice;
+    const microphone = { id: 'mic', label: 'Headset' };
+    await emit('desk:chatState', state({ voiceLanguage: 'de', microphone }));
+    expect(voice()).toEqual({ microphone, language: 'de' });
+    await emit('desk:chatState', state({ voiceLanguage: 'auto' }));
+    expect(voice()).toEqual({ language: 'auto' });
+    await emit('desk:chatState', state());
+    expect(voice()).toBeUndefined();
+  });
+
   it('asks only for what it may, writes nothing into the state of the app and never says which pictures stay', () => {
     expect(refused).toEqual([]);
     expect(applyStateEdit).not.toHaveBeenCalled();

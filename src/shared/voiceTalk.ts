@@ -2,6 +2,7 @@
 // runs it (`agent/voice/conversation.ts`).
 //
 // Every speech of the user has a number (`turn`). What comes late for an earlier one is dropped.
+import type { Life } from './agentFaces';
 import { isEcho, saysSomething } from './spokenText';
 import type { Heard, TalkMode, VoiceFault } from './voice';
 
@@ -128,6 +129,17 @@ export function phaseOf(s: TalkState): TalkPhase {
   if (isBlocked(s)) return 'needsYou';
   if (s.isReading) return 'speaking';
   return s.isWorking ? 'thinking' : 'ready';
+}
+
+/** What the face of the agent does meanwhile; null: nothing of the conversation, so what the chat says counts. */
+export function lifeOf(state: TalkState): Life | null {
+  switch (phaseOf(state)) {
+    case 'ready': case 'hearing': return 'listening';
+    case 'writing': case 'thinking': return 'thinking';
+    case 'speaking': return 'speaking';
+    case 'needsYou': return 'waiting';
+    case 'opening': case 'stopped': return null;
+  }
 }
 
 /** The seconds that are left, once they are few. */

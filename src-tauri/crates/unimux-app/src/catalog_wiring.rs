@@ -65,6 +65,7 @@ pub fn sync_context(ctx: &Arc<AppContext>) {
     let builtin = providers.agent_providers().into_iter();
     let (skill_targets, codex) = skill_targets(ctx, &state);
     store.set_context(CatalogContext {
+        language: crate::commands::os::language(&state),
         known_providers: known.collect(),
         builtin_agents: builtin.map(|d| BuiltinAgent { provider: d.id, display_name: d.display_name }).collect(),
         mcp_servers: mcp_server_names(&state),
@@ -155,7 +156,8 @@ fn codex_dir(ctx: &AppContext) -> PathBuf {
 /// Whether [`sync_context`] would read the same from both states (most state changes touch none of it).
 fn same_inputs(a: &Value, b: &Value) -> bool {
     let same = |key: &str| setting(a, key) == setting(b, key);
-    ["providers", "customProviders", "endpoints", "mcpServers"].into_iter().all(same) && projects_of(a).eq(projects_of(b))
+    ["language", "providers", "customProviders", "endpoints", "mcpServers"].into_iter().all(same)
+        && projects_of(a).eq(projects_of(b))
 }
 
 /// [`refresh`] whenever something the catalog depends on may have changed; registered once, at the start of the app. While

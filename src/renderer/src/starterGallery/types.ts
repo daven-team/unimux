@@ -2,8 +2,12 @@
 import type { FaceId } from '../../../shared/agentFaces';
 import type { MessageKey } from '../../../shared/i18n';
 import type { Language } from '../../../shared/languages';
+import type { IconName } from '../ui/icons/registry';
 import type { PromptId } from './content/prompts';
 import type { StarterWorkflow, WorkflowId } from './content/workflows';
+
+/** What a ready agent or skill is for; the galleries are divided by it. */
+export type ReadyCategory = 'code' | 'pages' | 'texts' | 'data' | 'everyday' | 'work';
 
 interface StarterBase {
   /** Unique in the gallery; for an agent and a skill also the name of its file. */
@@ -15,6 +19,7 @@ interface StarterBase {
 
 export interface StarterAgent extends StarterBase {
   kind: 'agent';
+  category: ReadyCategory;
   /** For the agents that read the file, in English. */
   description: string;
   instructions: string;
@@ -29,6 +34,8 @@ export interface StarterAgent extends StarterBase {
 
 export interface StarterSkill extends StarterBase {
   kind: 'skill';
+  category: ReadyCategory;
+  icon: IconName;
   description: string;
   /** The whole SKILL.md. */
   text: string;

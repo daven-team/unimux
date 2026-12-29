@@ -17,6 +17,7 @@ import { MicError, openMic, type OpenMic } from './mic';
 import { isComposerShown, prepareVoice } from './prepare';
 import { noteVoice, useVoiceNote, type NoteWhy } from './voiceTrouble';
 import { useVoice } from './voiceState';
+import { spokenLanguage } from './voiceStatus';
 
 /** The longest speech, whose rest the backend drops, and the longest wait for the first word: nobody's microphone stays open for hours. */
 const LONGEST_MS = 5 * 60_000;
@@ -119,7 +120,7 @@ async function begin(key: string): Promise<void> {
   useVoice.setState({ dictation: key });
   // The button that was pressed is gone; Enter and Esc belong to the field.
   composerFieldOf(key)?.focus();
-  const opened = await window.mc.voice.open('dictation').catch(() => ({ ok: false, fault: 'engine' }) as const);
+  const opened = await window.mc.voice.open('dictation', spokenLanguage()).catch(() => ({ ok: false, fault: 'engine' }) as const);
   if (!opened.ok) {
     if (run !== mine) return;
     end(mine);
@@ -182,7 +183,7 @@ export async function finishDictation(begunIn: string, how: 'write' | 'send'): P
   useDictation.setState({ phase: 'writing', secondsLeft: null });
   await mic.drain();
   mic.close();
-  const hear = () => window.mc.voice.hear(session).catch(() => ({ ok: false, fault: 'engine' }) as const);
+  const hear = () => window.mc.voice.hear(session, spokenLanguage()).catch(() => ({ ok: false, fault: 'engine' }) as const);
   let heard = await hear();
   if (!heard.ok && heard.fault === 'engine') {
     // It starts again and may still have what was said last.

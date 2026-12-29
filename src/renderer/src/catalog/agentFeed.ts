@@ -16,6 +16,7 @@ export function catalogAgents(entries: readonly AgentEntry[], views: readonly Pr
     const fileName = agentName(entry);
     // What was read of a broken file is never shown as its content.
     const { description, color: claudeColor, unimux } = isReadable(entry) ? entry.def : { description: '', color: null, unimux: null };
+    const shown = isReadable(entry) ? entry.shown : undefined;
     const view = views.find((v) => v.id === provider);
     return {
       agentRef: entry.agentRef,
@@ -23,8 +24,8 @@ export function catalogAgents(entries: readonly AgentEntry[], views: readonly Pr
       provider,
       color: faceColor(hexColor(color), claudeColor, fileName),
       face: faceOf(icon, fileName, description),
-      job: jobOf(unimux?.title, description),
-      starters: startersOf(unimux?.starters),
+      job: jobOf(shown?.title ?? unimux?.title, description),
+      starters: startersOf(shown?.starters ?? unimux?.starters),
       builtin: false,
       ready: view !== undefined && view.enabled && view.agentReady,
       scope,

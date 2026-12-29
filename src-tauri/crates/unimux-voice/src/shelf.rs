@@ -489,7 +489,7 @@ fn write_marks(folder: &Path, marks: &Marks) -> io::Result<()> {
 
 impl Shelf for DiskShelf {
     fn status(&self) -> VoiceStatus {
-        VoiceStatus { packs: Pack::ALL.map(|pack| self.status_of(pack)).to_vec(), is_there: true }
+        VoiceStatus { packs: Pack::ALL.map(|pack| self.status_of(pack)).to_vec(), is_there: true, languages: Vec::new() }
     }
 
     fn watch(&self, tell: Tell) {

@@ -45,6 +45,8 @@ pub enum Ask {
     Open {
         session: u64,
         hear: HearAt,
+        /// `auto`, or the code of what the user speaks. Not used yet.
+        language: String,
     },
     /// With the samples.
     Feed {
@@ -52,6 +54,8 @@ pub enum Ask {
     },
     Hear {
         session: u64,
+        /// As in `Open`, as it is now. Not used yet.
+        language: String,
     },
     Forget {
         session: u64,
@@ -183,6 +187,21 @@ mod tests {
         assert_eq!(read::<Answer>(&mut from).unwrap_err().kind(), ErrorKind::UnexpectedEof);
         let mut from = two.as_slice();
         assert_eq!(next::<Asked>(&mut from).await.unwrap(), (asked, samples.to_vec()));
+    }
+
+    #[test]
+    fn a_session_and_every_text_know_what_the_user_speaks() {
+        let of = |ask: Ask| serde_json::to_value(Asked { id: 1, ask }).unwrap();
+        let hear = HearAt { model: HearModel::Ultra, folder: "m".into() };
+        let model = serde_json::json!({ "model": "parakeet-ultra", "folder": "m" });
+        assert_eq!(
+            of(Ask::Open { session: 3, hear, language: "pl".into() }),
+            serde_json::json!({ "id": 1, "do": "open", "session": 3, "hear": model, "language": "pl" })
+        );
+        assert_eq!(
+            of(Ask::Hear { session: 3, language: "auto".into() }),
+            serde_json::json!({ "id": 1, "do": "hear", "session": 3, "language": "auto" })
+        );
     }
 
     #[test]
