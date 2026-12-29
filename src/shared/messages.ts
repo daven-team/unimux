@@ -377,7 +377,6 @@ const ownMessages = {
   'Pliki dźwiękowe': ['Sound files', 'Audiodateien', 'Archivos de sonido', 'Fichiers audio', 'Ficheiros de som'],
   'Profile agentów': ['Agent profiles', 'Agentenprofile', 'Perfiles de agentes', 'Profils des agents', 'Perfis dos agentes'],
   'argumenty CLI': ['CLI arguments', 'CLI-Argumente', 'Argumentos CLI', 'Arguments CLI', 'Argumentos CLI'],
-  '{name} (kopia)': ['{name} (copy)', '{name} (Kopie)', '{name} (copia)', '{name} (copie)', '{name} (cópia)'],
   'Kopiuj treść': ['Copy text', 'Text kopieren', 'Copiar texto', 'Copier le texte', 'Copiar texto'],
   'Zapisany prompt zostanie usunięty z biblioteki.': ['The saved prompt will be removed from the library.', 'Der gespeicherte Prompt wird aus der Bibliothek entfernt.', 'El prompt guardado se eliminará de la biblioteca.', 'Le prompt enregistré sera supprimé de la bibliothèque.', 'O prompt guardado será removido da biblioteca.'],
   'Treść promptu': ['Prompt text', 'Prompttext', 'Texto del prompt', 'Texte du prompt', 'Texto do prompt'],

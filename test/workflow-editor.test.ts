@@ -636,7 +636,7 @@ describe('flows on the page of the automations', () => {
     expect($('dialog-workflow-versions')).toBeNull();
     await click('workflow-menu-w');
     await click('workflow-menu-duplicate');
-    expect(workflows.save).toHaveBeenLastCalledWith(expect.objectContaining({ id: '', name: en('{name} (kopia)', { name: 'Release' }), trigger: 'manual' }));
+    expect(workflows.save).toHaveBeenLastCalledWith(expect.objectContaining({ id: '', name: 'Release (2)', trigger: 'manual' }));
     await click('workflow-menu-w');
     await click('workflow-menu-remove');
     expect(workflows.remove).not.toHaveBeenCalled();

@@ -104,7 +104,7 @@ describe('library item menu', () => {
     pick(findLibraryItem(store.getS(), 'p1')!, 'duplicate');
     const ids2 = store.getS().snippets.map((x: Snippet) => x.id);
     expect(ids2[ids2.indexOf('p1') + 1]).not.toBe('p1');
-    expect(store.getS().snippets[ids2.indexOf('p1') + 1]).toMatchObject({ name: 'Deploy (copy)', text: 'npm run deploy', autoSend: true });
+    expect(store.getS().snippets[ids2.indexOf('p1') + 1]).toMatchObject({ name: 'Deploy (2)', text: 'npm run deploy', autoSend: true });
   });
 
   it('refuses to make a note of a prompt when the notes are full', () => {
