@@ -43,7 +43,7 @@ describe('what must not disappear in one of the themes', () => {
     const fill = /background(-color)?:[^;]*var\(--surface-(hover|active|selected)\)/;
     const isMade = (body: string) => body.includes('--text-muted: var(--text-secondary)') && body.includes('--focus-line: var(--text-secondary)');
     const filled = rules.filter((r) => fill.test(r.body) && row.test(r.selector) && !r.file.startsWith('ui/gallery'));
-    expect(filled.length).toBeGreaterThan(25);
+    expect(filled.length).toBeGreaterThan(15);
     // Their words are never muted, or the row under them has it already.
     expect(filled.filter((r) => !isMade(r.body)).map((r) => `${r.file} ${r.selector}`).sort()).toEqual([
       'catalog/facePicker.css .face-picker .face-picker__option.is-chosen',

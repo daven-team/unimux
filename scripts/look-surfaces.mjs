@@ -887,7 +887,7 @@ export const SURFACES = [
         // The numbers of every row end on the same line.
         const ends = [...card.querySelectorAll(${js(tid('monitor-mem'))})].map((m) => Math.round(m.getBoundingClientRect().right));
         if (new Set(ends).size !== 1) out.push('the memory column is not in line: ' + ends.join(', '));
-        const busy = card.querySelector('.is-hot');
+        const busy = [...card.querySelectorAll('span')].find((e) => e.classList.contains('is-hot'));
         if (!busy || getComputedStyle(busy).color !== token('--status-danger')) out.push('the number of the busy cell is ' + (busy ? getComputedStyle(busy).color : 'missing') + ', not --status-danger');
         for (const name of panel.querySelectorAll(${js(`${tid('monitor-proc')}, ${tid('monitor-label')}`)})) {
           const cpu = name.closest('[role="treeitem"]').querySelector(${js(tid('monitor-cpu'))}).getBoundingClientRect(), box = name.parentElement.getBoundingClientRect();

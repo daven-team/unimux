@@ -204,7 +204,7 @@ describe('a prompt of the Library in Agent mode', () => {
     expect(composer().value).toBe('Describe it');
     expect(store.getS().settings.appMode).toBe('agent');
     expect(send).not.toHaveBeenCalled();
-    expect(get('library-card-s')!.title).toContain('do czatu');
+    expect(get('library-card-s')!.querySelector<HTMLElement>('.lib-card-title')!.title).toContain('do czatu');
     await library.unmount();
   });
 
