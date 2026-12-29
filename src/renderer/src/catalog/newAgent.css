@@ -29,10 +29,11 @@
 .new-agent__ready { width: 100%; max-width: var(--page-w-wide); }
 .new-agent__shelf { display: flex; flex-direction: column; gap: var(--space-4); }
 /* As high as the chip, so that nothing moves when it comes. */
-.new-agent__shelf-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-5); min-height: var(--control-h-sm); }
-.new-agent__shelf-title { flex: none; margin: 0; font-size: var(--text-lg); font-weight: var(--weight-semibold); line-height: 1.4; }
-/* The words stand in line with the title. */
-.new-agent__cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--space-1) var(--space-4); margin-inline: calc(-1 * var(--space-4)); }
+.new-agent__shelf-head { display: flex; align-items: center; gap: var(--space-4); min-height: var(--control-h-sm); }
+.new-agent__shelf-title { flex: none; margin: 0 auto 0 0; font-size: var(--text-lg); font-weight: var(--weight-semibold); line-height: 1.4; }
+/* The chip gives way before it. */
+.new-agent__all { flex: none; }
+.new-agent__cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: var(--space-4) var(--space-5); }
 
 @container new-agent (max-width: 449px) {
   .new-agent__look .face-picker__faces { grid-template-columns: repeat(4, 44px); }
@@ -55,7 +56,7 @@
   .new-agent__shelf { gap: var(--space-2); }
   .new-agent__cards { display: flex; flex-wrap: wrap; gap: var(--space-2); }
   .new-agent__card { width: auto; min-height: var(--control-h-sm); padding-block: 0; }
-  .new-agent__card .agent-avatar--md, .new-agent__card .agent-avatar--md > .agent-face { width: 20px; height: 20px; }
+  .new-agent__card .agent-avatar--list, .new-agent__card .agent-avatar--list > .agent-face { width: 20px; height: 20px; }
   .new-agent__card .ui-item-description { display: none; }
 }
 @container new-agent (max-width: 449px) and (max-height: 700px) {

@@ -23,7 +23,8 @@ import { frameNow } from '../shell/rightPanelStore';
 import { matchesShortcut } from '../shortcuts';
 import { STARTER_AGENTS } from '../starterGallery/content/agents';
 import { starterSkill } from '../starterGallery/content/skills';
-import { addedAgent } from '../starterGallery/drafts';
+import { agentFrom } from '../starterGallery/drafts';
+import type { StarterAgent } from '../starterGallery/types';
 import { neededSkill, useOwnItems, type OwnItems } from '../starterGallery/useOwnItems';
 import { useStore } from '../store';
 import { Button } from '../ui/Button';
@@ -44,7 +45,9 @@ import { FacePicker } from './FacePicker';
 import { displayNameOf, hasMore, withBase, withoutBase, type NewAgent } from './newAgent';
 import { createAgent, failureText } from './newAgentActions';
 import { changeNewAgent, leaveNewAgent, useFreeName, useNewAgent } from './newAgentStore';
+import { Lines, ReadyMedia } from './readyPage/ReadyCard';
 import { skillLabels } from './skillTitle';
+import { openReadyPage } from './views';
 import './newAgent.css';
 
 const MAX_TYPED_NAME = 60;
@@ -149,12 +152,29 @@ function SkillsRow({ form: { skills: chosen, base }, own }: { form: NewAgent; ow
   );
 }
 
-/** The ready agents the user does not have yet. */
+/** So many ready agents stand under the form; the page of all of them has the others. */
+const SHOWN_READY = 6;
+/** Those a person begins with, one for each kind of work; the others follow in their order. */
+const FIRST_READY: readonly string[] = ['code-reviewer', 'bug-hunter', 'page-builder', 'writing-helper', 'organizer', 'researcher'];
+const inOrder = [...STARTER_AGENTS].sort((a, b) => rank(a.id) - rank(b.id));
+function rank(id: string): number {
+  const at = FIRST_READY.indexOf(id);
+  return at < 0 ? FIRST_READY.length : at;
+}
+
+/** A few ready agents the user does not have yet, the chosen one always among them. */
+function readyFor(own: OwnItems, base: string | undefined): readonly StarterAgent[] {
+  const free = inOrder.filter((item) => item.id === base || !agentFrom(item, own.agents));
+  const few = free.slice(0, SHOWN_READY);
+  const chosen = free.find((item) => item.id === base);
+  return !chosen || few.includes(chosen) ? few : [...few.slice(0, -1), chosen];
+}
+
 function ReadyAgents({ form, own }: { form: NewAgent; own: OwnItems }) {
   const { tr, language } = useI18n();
   const { base } = form;
   const cards = useRef<HTMLDivElement>(null);
-  const items = STARTER_AGENTS.filter((item) => item.id === base?.id || !addedAgent(item, own.agents));
+  const items = readyFor(own, base?.id);
   function leaveBase(): void {
     // The button that was pressed may go with the chip.
     if (base) cards.current?.querySelector<HTMLElement>(`[data-testid="agent-new-ready-${base.id}"]`)?.focus();
@@ -165,19 +185,20 @@ function ReadyAgents({ form, own }: { form: NewAgent; own: OwnItems }) {
     <section className="new-agent__shelf" aria-labelledby="agent-new-ready">
       <div className="new-agent__shelf-head">
         <h3 id="agent-new-ready" className="new-agent__shelf-title">{tr('Gotowi agenci')}</h3>
-        {base && <Chip testId="agent-new-base" removeLabel={tr('Usuń: {name}', { name: base.name })} onRemove={leaveBase}>{tr('Na podstawie: {name}', { name: base.name })}</Chip>}
+        {base && <Chip testId="agent-new-base" removeLabel={tr('Usuń: {name}', { name: tr(base.title) })} onRemove={leaveBase}>{tr('Na podstawie: {name}', { name: tr(base.title) })}</Chip>}
+        <Button size="sm" variant="ghost" className="new-agent__all" testId="agent-new-all" onClick={() => openReadyPage('agents')}>{tr('Zobacz wszystkich')}</Button>
       </div>
       <div ref={cards} className="new-agent__cards">
         {items.map((item) => (
           <ItemButton
             key={item.id}
-            density="two"
+            density="card"
             iconRight={null}
             className={cx('new-agent__card', item.id === base?.id && 'is-selected')}
             aria-pressed={item.id === base?.id}
-            media={<AgentAvatar agent={{ ...item, provider: 'claude', builtin: false }} size="md" />}
+            media={<ReadyMedia item={item} />}
             title={tr(item.title)}
-            description={<span title={tr(item.about)}>{tr(item.job)}</span>}
+            description={<Lines>{tr(item.job)}</Lines>}
             testId={`agent-new-ready-${item.id}`}
             onClick={() => (item.id === base?.id ? leaveBase() : changeNewAgent(withBase(form, item, language)))}
           />

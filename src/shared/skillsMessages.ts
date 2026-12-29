@@ -3,7 +3,6 @@
 export const skillsMessages = {
   // The page and its rows.
   'Nowa umiejętność': ['New skill', 'Neuer Skill', 'Nueva habilidad', 'Nouvelle compétence', 'Nova habilidade'],
-  'Szukaj umiejętności': ['Search skills', 'Skills suchen', 'Buscar habilidades', 'Rechercher des compétences', 'Pesquisar habilidades'],
   'Nie ma jeszcze umiejętności': ['There are no skills yet', 'Es gibt noch keine Skills', 'Todavía no hay habilidades', 'Il n\'y a pas encore de compétences', 'Ainda não há habilidades'],
   'wyłączona': ['disabled', 'deaktiviert', 'desactivada', 'désactivée', 'desativada'],
   'Włącz': ['Enable', 'Aktivieren', 'Activar', 'Activer', 'Ativar'],

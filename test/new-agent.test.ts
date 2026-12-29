@@ -166,13 +166,3 @@ describe('an agent made from a ready one', () => {
     expect([form(), filled, form({ permission: 'auto' }), form({ instructions: 'x' }), withBase(form(), item, 'pl')].map(hasMore)).toEqual([false, true, true, true, false]);
   });
 });
-
-describe('the ready agents', () => {
-  it('are eight, with the two for everybody among the first four', () => {
-    const ids = STARTER_AGENTS.map(({ id }: { id: string }) => id);
-    expect(ids).toHaveLength(8);
-    expect(ids.slice(0, 4)).toEqual(['code-reviewer', 'organizer', 'bug-hunter', 'writing-helper']);
-    expect(ids).not.toContain('security-reader');
-    expect(ids).not.toContain('refactoring-planner');
-  });
-});

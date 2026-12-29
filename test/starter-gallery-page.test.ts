@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// The ready skills and prompts where such a thing is made: what they show, what they write and what they never write over.
+// The ready skills on their page and the ready prompts in the Library: what they show, what they write and what they never write over.
 import { act } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentDefinition, AgentEntry } from '../src/shared/catalog';
@@ -88,16 +88,19 @@ beforeAll(async () => {
   // The shelf of the prompts stands in the Library.
   const { ShelfHost } = await load('starterGallery/ShelfHost');
   const shelf = (kind: string) => () => React.createElement(ShelfHost, { kind });
-  parts = { skills: (await load('catalog/SkillsPage')).default, prompts: shelf('prompts') };
+  parts = { skills: (await load('catalog/readyPage/ReadyPage')).default, prompts: shelf('prompts') };
   await load('starterGallery/PromptShelf');
+  (await load('catalog/views')).chooseReadyTab('skills');
 }, 60_000);
 
 /** Opens the shelf of a kind anew, and one thing of it. */
 const show = async (tab: string, id?: string) => {
   await page?.unmount();
   page = await mount(React.createElement(parts[tab]));
-  await act(async () => { gallery.openGallery(tab); });
-  if (tab !== 'skills') await act(() => vi.waitFor(() => expect(q('shelf')).not.toBeNull()));
+  if (tab !== 'skills') {
+    await act(async () => { gallery.openGallery(tab); });
+    await act(() => vi.waitFor(() => expect(q('shelf')).not.toBeNull()));
+  }
   if (id) await click(`starter-${id}`);
 };
 
@@ -120,10 +123,8 @@ beforeEach(async () => {
 afterEach(() => page.unmount());
 
 describe('the ready things', () => {
-  it('leads to each kind where it is made', async () => {
-    store.setUi({ railView: null });
-    await act(async () => gallery.openGallery('skills'));
-    expect([store.getUi().railView, q('shelf')]).toEqual(['skills', null]);
+  it('has every one of a kind where it is made', async () => {
+    store.setUi({ railView: 'skills' });
     expect(document.querySelectorAll('[data-testid^="starter-add-"]')).toHaveLength(content.STARTER_SKILLS.length);
     await show('prompts');
     expect(document.querySelectorAll('[data-testid^="starter-add-"]')).toHaveLength(content.STARTER_PROMPTS.length);
@@ -159,16 +160,13 @@ describe('the ready things', () => {
     list.mockRestore();
   });
 
-  it('goes on at the next ready skill when one was added in its preview', async () => {
-    const shown = () => [...document.querySelectorAll('[data-testid^="starter-add-"]')];
-    const next = shown()[1].getAttribute('data-testid')!;
-    const first = shown()[0].getAttribute('data-testid')!.slice('starter-add-'.length);
-    q(`starter-${first}`).focus();
-    await click(`starter-${first}`);
+  it('stays at the card when a ready skill was added in its preview', async () => {
+    q('starter-bug-report').focus();
+    await click('starter-bug-report');
     await click('gallery-add');
     await click('gallery-close');
-    expect(document.activeElement).toBe(q(next));
-    expect(document.querySelector('[role="status"].sr-only')!.textContent).toMatch(/^Skill added: /);
+    expect([document.activeElement, q('starter-has-bug-report') !== null]).toEqual([q('starter-bug-report'), true]);
+    expect([...document.querySelectorAll('[role="status"].sr-only')].map((el) => el.textContent).join('')).toMatch(/^Skill added: /);
   });
 
   it('adds a skill for every project or for this one, under a free name that its file has too', async () => {
@@ -189,7 +187,7 @@ describe('the ready things', () => {
     expect((q('text') as HTMLTextAreaElement).value).toBe(text);
   });
 
-  it('has on the shelf what the user does not have, on or off, and what no agent is told about', async () => {
+  it('offers what the user does not have, on or off, and what no agent is told about', async () => {
     const { text } = content.STARTER_SKILLS.find((s: any) => s.id === 'bug-report');
     const on = () => q('starter-bug-report') !== null;
     skills.set('project:p:mine', { entry: skillEntry('project:p:mine', text), text });

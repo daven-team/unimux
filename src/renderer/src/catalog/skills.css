@@ -1,6 +1,4 @@
-/* The skills page, what a person has to decide about a skill, and its editor. */
-.skill-row__off { color: var(--text-secondary); }
-.skill-row__trouble { color: var(--status-waiting); }
+/* What a person has to decide about a skill, and its editor. */
 
 .skill-look { display: flex; flex-direction: column; gap: var(--space-7); min-width: 0; }
 .skill-look__part { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }

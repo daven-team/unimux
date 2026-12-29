@@ -41,7 +41,7 @@ export interface MakeAgent {
   language: Language;
 }
 
-async function makeAgent(form: NewAgent, { displayName, provider, item, skills, taken, views, language }: MakeAgent): Promise<AddedAgent> {
+export async function makeAgent(form: NewAgent, { displayName, provider, item, skills, taken, views, language }: MakeAgent): Promise<AddedAgent> {
   const names = [...taken];
   const written: string[] = [];
   for (let attempt = 1; ; attempt++) {

@@ -53,5 +53,4 @@ export interface StarterFlow extends StarterBase {
   flow: StarterWorkflow;
 }
 
-/** What a list of ready things shows; the ready agents stand on the page of a new agent. */
-export type StarterItem = StarterSkill | StarterPrompt | StarterFlow;
+export type StarterItem = StarterAgent | StarterSkill | StarterPrompt | StarterFlow;
