@@ -77,7 +77,7 @@ export const sshMessages = {
   'Grupa': ['Group', 'Gruppe', 'Grupo', 'Groupe', 'Grupo'],
   'Tagi': ['Tags', 'Tags', 'Etiquetas', 'Étiquettes', 'Etiquetas'],
   'Klucz': ['Key', 'Schlüssel', 'Clave', 'Clé', 'Chave'],
-  'Brak': ['None', 'Keiner', 'Ninguna', 'Aucune', 'Nenhuma'],
+  'Brak': ['None', 'Keine', 'Ninguna', 'Aucune', 'Nenhuma'],
   'Hasło': ['Password', 'Passwort', 'Contraseña', 'Mot de passe', 'Palavra-passe'],
   'Polecenie startowe': ['Startup command', 'Startbefehl', 'Comando de inicio', 'Commande de démarrage', 'Comando de arranque'],
   'Przywracaj sesje SSH po ponownym uruchomieniu': ['Restore SSH sessions after a restart', 'SSH-Sitzungen nach einem Neustart wiederherstellen', 'Restaurar las sesiones SSH tras reiniciar', 'Restaurer les sessions SSH après un redémarrage', 'Restaurar as sessões SSH depois de reiniciar'],
