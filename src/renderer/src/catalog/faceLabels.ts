@@ -3,5 +3,5 @@ import type { FaceId } from '../../../shared/agentFaces';
 import type { MessageKey } from '../../../shared/i18n';
 
 export const FACE_LABELS: Readonly<Record<FaceId, MessageKey>> = {
-  owl: 'Sowa', cat: 'Kot', bear: 'Miś', robot: 'Robot', sprout: 'Kiełek', hedgehog: 'Jeżyk', frog: 'Żabka', rabbit: 'Królik',
+  owl: 'Ośmiorniczka', cat: 'Duszek', bear: 'Kostka', robot: 'Kulka', sprout: 'Kropelka', hedgehog: 'Piramidka', frog: 'Gwiazdka', rabbit: 'Chmurka',
 };

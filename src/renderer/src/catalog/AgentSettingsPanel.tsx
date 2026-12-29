@@ -147,14 +147,14 @@ function Face({ agent, form, entry }: { agent: AgentSummary; form: AgentForm | n
   const { tr } = useI18n();
   const id = useId();
   const [isOpen, setOpen] = useState(false);
-  if (!form) return <div className="agent-panel__face"><AgentAvatar agent={agent} size="start" isStill /></div>;
+  if (!form) return <div className="agent-panel__face"><AgentAvatar agent={agent} size="start" /></div>;
   const face = faceOf(form.icon, form.name, form.description);
   const color = faceColor(hexColor(form.color), entry?.def.color, form.name);
   const save = (part: Partial<AgentForm>) => void changeAgent(agent.agentRef, (now) => ({ ...now, ...part }));
   return (
     <>
       <Button variant="ghost" className="agent-panel__face agent-panel__face--own" aria-label={tr('Zmień wygląd')} title={tr('Zmień wygląd')} aria-expanded={isOpen} aria-controls={isOpen ? id : undefined} testId="agent-panel-face" onClick={() => setOpen(!isOpen)}>
-        <AgentAvatar agent={{ provider: form.provider, face, color, builtin: false }} size="start" isStill />
+        <AgentAvatar agent={{ provider: form.provider, face, color, builtin: false }} size="start" />
         <span className="agent-panel__pencil"><Icon name="edit" size={12} /></span>
       </Button>
       {isOpen && <div id={id} className="agent-panel__faces"><FacePicker face={face} color={color} onFace={(icon) => save({ icon })} onColor={(own) => save({ color: own })} /></div>}

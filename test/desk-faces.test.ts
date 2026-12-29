@@ -2,9 +2,8 @@
 // test reads the same rows, so a changed rule fails on one of the two sides.
 import { describe, expect, it } from 'vitest';
 import rows from './fixtures/desk-faces.json';
-import { BUILT_IN_FACES, builtInFace } from '../src/shared/agentFaces';
+import { BUILT_IN_FACES, builtInFace, FACE_COLORS } from '../src/shared/agentFaces';
 import { faceColor, faceOf } from '../src/renderer/src/agent/agentFace';
-import { FACE_COLORS } from '../src/renderer/src/theme/tokens';
 
 interface Row { ref: string; icon?: string; color?: string; claudeColor?: string; description?: string; gone?: true; face: string; tint: string }
 

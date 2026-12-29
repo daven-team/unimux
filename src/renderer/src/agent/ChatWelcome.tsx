@@ -71,7 +71,7 @@ export function ChatWelcome({ agentRef, provider, composerKey: key }: ChatWelcom
   };
   return (
     <div className="chat-welcome" data-testid="chat-welcome">
-      <AgentAvatar agent={agent} mood={moodOf([], agent)} size="start" />
+      <AgentAvatar agent={agent} mood={moodOf([], agent)} size="start" isLive />
       <h3 className="chat-welcome__name">{agent.name}</h3>
       {!agent.builtin && agent.job && <p className="chat-welcome__job">{agent.job}</p>}
       <ExampleList

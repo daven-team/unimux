@@ -2,9 +2,9 @@
 // The page of a new agent: what it shows, what it writes and where it leads.
 import { act } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { FACE_COLORS } from '../src/shared/agentFaces';
 import type { AgentDefinition, AgentEntry } from '../src/shared/catalog';
 import { setCatalogAgents, useDirectory } from '../src/renderer/src/agent/agentDirectory';
-import { FACE_COLORS } from '../src/renderer/src/theme/tokens';
 import { axeViolations, mount, press, typeInto, type Mounted } from './helpers/dom';
 
 const src = '../src/renderer/src/';
@@ -125,9 +125,9 @@ describe('the page of a new agent', () => {
     expect([first().getAttribute('data-testid'), first().querySelector('[data-agent-icon]')!.getAttribute('data-agent-icon')]).toEqual(['list-making-agent', form.face]);
     await click('face-owl');
     await click('face-color-3');
-    expect([field('agent-new-name').placeholder, first().getAttribute('aria-label')]).toEqual(['Sowa', 'Sowa']);
+    expect([field('agent-new-name').placeholder, first().getAttribute('aria-label')]).toEqual(['Ośmiorniczka', 'Ośmiorniczka']);
     await click('face-frog');
-    expect(field('agent-new-name').placeholder).toBe('Żabka');
+    expect(field('agent-new-name').placeholder).toBe('Gwiazdka');
     await typeInto(field('agent-new-name'), 'Mój kolega');
     await typeInto(field('agent-new-purpose'), 'Pilnuje testów');
     expect(first().getAttribute('aria-label')).toBe('Mój kolega, Pilnuje testów');
@@ -141,24 +141,24 @@ describe('the page of a new agent', () => {
     await open();
     await click('face-owl');
     await click('agent-new-create');
-    await settle(() => expect(uiNow().draft).toMatchObject({ agentRef: 'unimux:sowa', projectId: 'p' }));
-    expect(save.mock.calls.map(([ref, , hash]) => [ref, hash])).toEqual([['unimux:sowa', null]]);
-    expect(written()).toMatchObject({ description: 'Sowa', instructions: '', model: null, unimux: { displayName: 'Sowa', icon: 'owl', provider: 'claude', model: null, effort: null, permission: null } });
+    await settle(() => expect(uiNow().draft).toMatchObject({ agentRef: 'unimux:osmiorniczka', projectId: 'p' }));
+    expect(save.mock.calls.map(([ref, , hash]) => [ref, hash])).toEqual([['unimux:osmiorniczka', null]]);
+    expect(written()).toMatchObject({ description: 'Ośmiorniczka', instructions: '', model: null, unimux: { displayName: 'Ośmiorniczka', icon: 'owl', provider: 'claude', model: null, effort: null, permission: null } });
     expect([q('agent-new'), pageStore.useNewAgent.getState().form]).toEqual([null, null]);
     // The list has it before its files are read again, so its chat never says that it is gone.
-    expect(useDirectory.getState().all.find((a) => a.agentRef === 'unimux:sowa')).toMatchObject({ name: 'Sowa', face: 'owl', ready: true });
+    expect(useDirectory.getState().all.find((a) => a.agentRef === 'unimux:osmiorniczka')).toMatchObject({ name: 'Ośmiorniczka', face: 'owl', ready: true });
     expect(store.getUi().toasts ?? []).toEqual([]);
   });
 
   it('gives the next one without a name a number', async () => {
-    entries = [entryOf('sowa', { unimux: { displayName: 'Sowa', icon: 'owl' } })];
+    entries = [entryOf('osmiorniczka', { unimux: { displayName: 'Ośmiorniczka', icon: 'owl' } })];
     await act(async () => { for (const cb of listeners.get('catalog:changed') ?? []) cb(); });
     await settle(() => expect(useDirectory.getState().catalog).toHaveLength(1));
     await open();
     await click('face-owl');
-    expect(field('agent-new-name').placeholder).toBe('Sowa 2');
+    expect(field('agent-new-name').placeholder).toBe('Ośmiorniczka 2');
     await click('agent-new-create');
-    await settle(() => expect(save.mock.calls.map(([ref]) => ref)).toEqual(['unimux:sowa-2']));
+    await settle(() => expect(save.mock.calls.map(([ref]) => ref)).toEqual(['unimux:osmiorniczka-2']));
   });
 
   it('tries the next name when another file took it meanwhile', async () => {
@@ -249,11 +249,11 @@ describe('the page of a new agent', () => {
 
   it('starts with the model it shows, not with one the user chose for an agent that had the name before', async () => {
     const { choiceOfDraft } = ui;
-    store.update((s: any) => ({ ...s, settings: { ...s.settings, agentMode: { lastChoice: { 'unimux:sowa': { provider: 'claude', model: 'haiku', effort: null, at: 1, base: { model: null, effort: null } } } } } }));
+    store.update((s: any) => ({ ...s, settings: { ...s.settings, agentMode: { lastChoice: { 'unimux:osmiorniczka': { provider: 'claude', model: 'haiku', effort: null, at: 1, base: { model: null, effort: null } } } } } }));
     await open();
     await click('face-owl');
     await click('agent-new-create');
-    await settle(() => expect(uiNow().draft?.agentRef).toBe('unimux:sowa'));
+    await settle(() => expect(uiNow().draft?.agentRef).toBe('unimux:osmiorniczka'));
     expect(choiceOfDraft(uiNow().draft)).toMatchObject({ model: null, effort: null });
   });
 

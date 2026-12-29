@@ -6,3 +6,6 @@
 
 # The font of the app
 *.woff2 binary
+
+# Pictures of the faces (resources/faces)
+*.webp binary

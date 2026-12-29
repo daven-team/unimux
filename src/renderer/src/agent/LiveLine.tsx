@@ -79,7 +79,7 @@ interface LineProps {
 /** The one face of the window that moves. */
 function Face({ thread, isWaiting }: { thread: ChatThread; isWaiting: boolean }) {
   const agent = useAgent(thread.agentRef, thread.provider);
-  return <AgentAvatar agent={agent} size="live" mood={moodOf([thread], agent, isWaiting ? 'needsYou' : 'working')} />;
+  return <AgentAvatar agent={agent} size="live" isLive mood={moodOf([thread], agent, isWaiting ? 'needsYou' : 'working')} />;
 }
 
 function Line({ threadId, turnId, isOpen, isWorking }: LineProps & { isWorking: boolean }) {

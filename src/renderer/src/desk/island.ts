@@ -1,5 +1,5 @@
 /** The island: a small pill at rest or with one line of news, and the card it opens to under the pointer. */
-import type { IslandButton, IslandCard, IslandView, IslandWord } from '../../../shared/desk';
+import type { DeskFace, IslandButton, IslandCard, IslandView, IslandWord } from '../../../shared/desk';
 import logo from '../../../../resources/icon-64.png';
 import { button, el, face, listen, mark, say } from './surface';
 import './island.css';
@@ -7,8 +7,16 @@ import './island.css';
 const tell = (word: IslandWord): void => say(word);
 const root = document.getElementById('view')!;
 
+/** Who already has a face in the view that is drawn: the same agent may be in it twice. */
+let placed: string[] = [];
+function faceOf(one: DeskFace, size: number): HTMLElement {
+  const who = `${one.face} ${one.color}`;
+  placed.push(who);
+  return face(`${who} ${placed.filter((other) => other === who).length}`, one, size);
+}
+
 const faces = (view: IslandView, size: number): HTMLElement => {
-  const node = el('span', 'faces', ...view.faces.map((one) => face(one, size)));
+  const node = el('span', 'faces', ...view.faces.map((one) => faceOf(one, size)));
   if (view.more) node.append(el('span', 'quiet', `+${view.more}`));
   return node;
 };
@@ -97,7 +105,7 @@ function open(view: IslandView): HTMLElement {
     menu && more(menu),
   ));
   const rows = (view.rows ?? []).map(({ row, face: one, title: name, line }) => {
-    const parts = some(one && face(one, 24), el('span', 'title', name), line && el('span', 'line quiet', line));
+    const parts = some(one && faceOf(one, 24), el('span', 'title', name), line && el('span', 'line quiet', line));
     const node = button('row', line ? `${name}: ${line}` : name, () => tell({ what: 'open', row }), ...parts);
     node.setAttribute('data-testid', 'desk-row');
     return node;
@@ -129,6 +137,7 @@ const isOnScreen = (v: number): void => { requestAnimationFrame(() => requestAni
 
 listen<IslandView>('desk:island', (view, { box }) => {
   if (view.lang) page.lang = view.lang;
+  placed = [];
   const { width, height, x, y } = box;
   root.style.clipPath = `inset(${y}px ${window.innerWidth - x - width}px ${window.innerHeight - y - height}px ${x}px round ${Math.min(height / 2, 20)}px)`;
   // The window of the chat lies on it: here is only the shape, and above the chat who uses a program.

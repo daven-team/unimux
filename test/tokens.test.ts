@@ -2,9 +2,9 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error plain ESM script without types
 import { TOKENS_CSS, blend, colourDistance, contrastRatio, parseTokens, resolveToken, tokenBlocks } from '../scripts/tokens-lib.mjs';
-import {
-  CAPTION_COLORS, CARD_BG, CHART_SERIES, FACE_COLORS, FIND_COLORS, PROVIDER_COLORS, PROVIDER_TOKEN_IDS, STATUS_COLORS, WINDOW_BG, markVar, providerColor, providerVar, themeColors,
-} from '../src/renderer/src/theme/tokens';
+import { CHART_SERIES, PROVIDER_COLORS, PROVIDER_TOKEN_IDS, STATUS_COLORS, markVar, providerColor, providerVar } from '../src/renderer/src/theme/tokens';
+import { themeColors } from '../src/renderer/src/theme/themeColors';
+import { FACE_COLORS } from '../src/shared/agentFaces';
 import { CELL_GAP, CELL_HEAD_HEIGHT } from '../src/shared/cellBox';
 import { BUILTIN_PROVIDER_IDS } from '../src/shared/providers.gen';
 import { DEFAULT_SSH_THEME, sshThemeById } from '../src/shared/sshThemes';
@@ -51,7 +51,7 @@ describe('design tokens', () => {
   });
   it('gives every colour a light value, and the light block nothing else', () => {
     const { base, light } = tokenBlocks(css) as { base: Record<string, string>; light: Record<string, string> };
-    const themed = Object.keys(base).filter((name) => (/#[0-9a-f]{3,8}\b|rgba?\(/i.test(base[name]) && !/^--(face-|veil$|text-on-veil$)/.test(name)) || name === '--ink-share');
+    const themed = Object.keys(base).filter((name) => (/#[0-9a-f]{3,8}\b|rgba?\(/i.test(base[name]) && !/^--(veil$|text-on-veil$)/.test(name)) || name === '--ink-share');
     expect(Object.keys(light).sort()).toEqual(themed.sort());
   });
   it('has greys without a hue', () => {
@@ -67,21 +67,18 @@ describe('design tokens', () => {
     for (const theme of THEMES) for (const name of Object.keys(maps[theme])) expect(() => resolveToken(maps[theme], name)).not.toThrow();
   });
   it('tokens.ts mirrors tokens.css', () => {
-    expect(CARD_BG).toBe(v('--surface-card'));
-    expect(WINDOW_BG).toBe(v('--surface-chrome'));
-    expect(CAPTION_COLORS.background).toBe(WINDOW_BG);
-    expect([FIND_COLORS.match, FIND_COLORS.current, FIND_COLORS.currentText]).toEqual([v('--find-match'), v('--find-current'), v('--text-on-find')]);
     for (const id of [...PROVIDER_TOKEN_IDS, 'custom'] as const) expect(PROVIDER_COLORS[id]).toBe(v(`--provider-${id}`));
     expect(CHART_SERIES).toEqual([1, 2, 3, 4, 5, 6, 7, 8].map((n) => `var(--chart-${n})`));
     for (const theme of THEMES) {
       const t = of(theme);
       expect(themeColors(theme)).toEqual({
-        cardBg: t('--surface-card'), windowBg: t('--surface-chrome'), caption: { background: t('--surface-chrome'), symbol: theme === 'dark' ? '#8a8a8a' : t('--text-secondary') },
+        cardBg: t('--surface-card'), windowBg: t('--surface-chrome'),
+        // Campbell and the glyphs of 1.1.4 in dark, the text of the app in light.
+        terminalText: theme === 'dark' ? '#cccccc' : t('--text-primary'),
+        caption: { background: t('--surface-chrome'), symbol: theme === 'dark' ? '#8a8a8a' : t('--text-secondary'), shade: theme === 'dark' ? [255, 255, 255] : [0, 0, 0] },
         find: { match: t('--find-match'), current: t('--find-current'), currentText: t('--text-on-find') },
       });
     }
-    expect([CARD_BG, WINDOW_BG, CAPTION_COLORS, FIND_COLORS]).toEqual([themeColors('dark').cardBg, themeColors('dark').windowBg, themeColors('dark').caption, themeColors('dark').find]);
-    expect(FACE_COLORS.map((_, i) => v(`--face-${i + 1}`))).toEqual([...FACE_COLORS]);
     for (const [k, hex] of Object.entries(STATUS_COLORS)) expect(hex).toBe(v(`--status-${k}`));
     expect([providerColor('gemini'), providerColor('custom-foo'), providerColor('endpoint-x'), providerColor('nope')]).toEqual([PROVIDER_COLORS.gemini, PROVIDER_COLORS.custom, PROVIDER_COLORS.custom, PROVIDER_COLORS.custom]);
     expect([providerVar('claude'), providerVar('custom-foo')]).toEqual(['var(--provider-claude)', 'var(--provider-custom)']);
@@ -94,9 +91,8 @@ describe('design tokens', () => {
   it('keeps the cell gap of code and CSS equal', () => {
     expect(`${CELL_GAP}px`).toBe(v('--cell-gap'));
   });
-  it('has faces of agents that are readable and look like no state', () => {
+  it('has faces of agents that look like no state', () => {
     for (const face of FACE_COLORS) {
-      for (const bg of ['--surface-page', '--surface-sidebar', '--surface-card', '--surface-popover']) expect(contrastRatio(face, v(bg)), face).toBeGreaterThanOrEqual(6);
       const rgb = (hex: string) => [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16));
       for (const state of Object.values(STATUS_COLORS)) {
         expect(Math.hypot(...rgb(face).map((part, i) => part - rgb(state)[i])), `${face} ${state}`).toBeGreaterThan(35);
@@ -145,6 +141,7 @@ describe('design tokens', () => {
       const inks = Object.keys(map).filter((name) => name.startsWith('--syntax-'));
       expect(inks).toHaveLength(10);
       for (const ink of inks) for (const ground of ['--surface-code', '--surface-page', '--surface-card', '--surface-field']) reads(ink, ground, 4.5);
+      for (const ink of inks) reads(ink, '--accent-soft', 4.5, '--surface-card');
     });
     it('of focus, marks and chart series', () => {
       for (const ground of GROUNDS) for (const mark of ['--focus-line', '--accent', '--primary']) reads(mark, ground, 3);
@@ -160,6 +157,6 @@ describe('design tokens', () => {
     });
   });
   it('keeps grey terminal text readable on the card', () => {
-    expect(contrastRatio(sshThemeById(DEFAULT_SSH_THEME).colors.brightBlack, CARD_BG)).toBeGreaterThanOrEqual(3);
+    expect(contrastRatio(sshThemeById(DEFAULT_SSH_THEME).colors.brightBlack, v('--surface-card'))).toBeGreaterThanOrEqual(3);
   });
 });

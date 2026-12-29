@@ -1,5 +1,5 @@
 /** What the page of a new agent holds, and how it becomes the agent. Nothing in it is mandatory. */
-import { FACE_IDS, type FaceId } from '../../../shared/agentFaces';
+import { FACE_COLORS, FACE_IDS, type FaceId } from '../../../shared/agentFaces';
 import { MAX_DISPLAY_NAME } from '../../../shared/agentNames';
 import type { AgentDefinition } from '../../../shared/catalog';
 import type { ModelChoice, PermissionLevel } from '../../../shared/chat';
@@ -8,7 +8,6 @@ import type { Language } from '../../../shared/languages';
 import type { ProviderId } from '../../../shared/providers';
 import type { AgentSummary } from '../agent/agentDirectory';
 import type { StarterAgent } from '../starterGallery/types';
-import { FACE_COLORS } from '../theme/tokens';
 import { copyName, definitionFromForm, formFromEntry, withModel } from './agentForm';
 
 export interface NewAgent {

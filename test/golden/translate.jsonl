@@ -40,12 +40,12 @@
 {"language":"es","key":"Więcej akcji","params":{},"out":"Más acciones"}
 {"language":"fr","key":"Więcej akcji","params":{},"out":"Plus d'actions"}
 {"language":"pt","key":"Więcej akcji","params":{},"out":"Mais ações"}
-{"language":"en","key":"Żabka","params":{},"out":"Frog"}
-{"language":"pl","key":"Żabka","params":{},"out":"Żabka"}
-{"language":"de","key":"Żabka","params":{},"out":"Frosch"}
-{"language":"es","key":"Żabka","params":{},"out":"Rana"}
-{"language":"fr","key":"Żabka","params":{},"out":"Grenouille"}
-{"language":"pt","key":"Żabka","params":{},"out":"Rã"}
+{"language":"en","key":"Gwiazdka","params":{},"out":"Star"}
+{"language":"pl","key":"Gwiazdka","params":{},"out":"Gwiazdka"}
+{"language":"de","key":"Gwiazdka","params":{},"out":"Stern"}
+{"language":"es","key":"Gwiazdka","params":{},"out":"Estrella"}
+{"language":"fr","key":"Gwiazdka","params":{},"out":"Étoile"}
+{"language":"pt","key":"Gwiazdka","params":{},"out":"Estrela"}
 {"language":"en","key":"Popraw","params":{},"out":"Correct"}
 {"language":"pl","key":"Popraw","params":{},"out":"Popraw"}
 {"language":"de","key":"Popraw","params":{},"out":"Korrigieren"}
@@ -640,12 +640,12 @@
 {"language":"es","key":"organizacja bez dostępu","params":{},"out":"organización sin acceso"}
 {"language":"fr","key":"organizacja bez dostępu","params":{},"out":"organisation non autorisée"}
 {"language":"pt","key":"organizacja bez dostępu","params":{},"out":"organização sem acesso"}
-{"language":"en","key":"Miś","params":{},"out":"Bear"}
-{"language":"pl","key":"Miś","params":{},"out":"Miś"}
-{"language":"de","key":"Miś","params":{},"out":"Bär"}
-{"language":"es","key":"Miś","params":{},"out":"Oso"}
-{"language":"fr","key":"Miś","params":{},"out":"Ours"}
-{"language":"pt","key":"Miś","params":{},"out":"Urso"}
+{"language":"en","key":"Kostka","params":{},"out":"Cube"}
+{"language":"pl","key":"Kostka","params":{},"out":"Kostka"}
+{"language":"de","key":"Kostka","params":{},"out":"Würfel"}
+{"language":"es","key":"Kostka","params":{},"out":"Cubo"}
+{"language":"fr","key":"Kostka","params":{},"out":"Cube"}
+{"language":"pt","key":"Kostka","params":{},"out":"Cubo"}
 {"language":"en","key":"Zapisano, ale właściciel pliku zmienił się z {from} na {to}.","params":{"from":"v108"},"out":"Saved, but the file owner changed from v108 to {to}."}
 {"language":"pl","key":"Zapisano, ale właściciel pliku zmienił się z {from} na {to}.","params":{"from":"v108"},"out":"Zapisano, ale właściciel pliku zmienił się z v108 na {to}."}
 {"language":"de","key":"Zapisano, ale właściciel pliku zmienił się z {from} na {to}.","params":{"from":"v108"},"out":"Gespeichert, aber der Dateibesitzer wurde von v108 zu {to} geändert."}
@@ -1336,12 +1336,12 @@
 {"language":"es","key":"W jednej wiadomości może być najwyżej tyle obrazów: {count}.","params":{"count":"v222"},"out":"Un mensaje puede llevar como máximo estas imágenes: v222."}
 {"language":"fr","key":"W jednej wiadomości może być najwyżej tyle obrazów: {count}.","params":{"count":"v222"},"out":"Nombre maximal d'images dans un message : v222."}
 {"language":"pt","key":"W jednej wiadomości może być najwyżej tyle obrazów: {count}.","params":{"count":"v222"},"out":"Número máximo de imagens numa mensagem: v222."}
-{"language":"en","key":"Robot","params":{},"out":"Robot"}
-{"language":"pl","key":"Robot","params":{},"out":"Robot"}
-{"language":"de","key":"Robot","params":{},"out":"Roboter"}
-{"language":"es","key":"Robot","params":{},"out":"Robot"}
-{"language":"fr","key":"Robot","params":{},"out":"Robot"}
-{"language":"pt","key":"Robot","params":{},"out":"Robô"}
+{"language":"en","key":"Kulka","params":{},"out":"Ball"}
+{"language":"pl","key":"Kulka","params":{},"out":"Kulka"}
+{"language":"de","key":"Kulka","params":{},"out":"Kugel"}
+{"language":"es","key":"Kulka","params":{},"out":"Bola"}
+{"language":"fr","key":"Kulka","params":{},"out":"Boule"}
+{"language":"pt","key":"Kulka","params":{},"out":"Bola"}
 {"language":"en","key":"Pokaż pozostałe sekcje ({count})","params":{"count":"v224"},"out":"Show the other sections (v224)"}
 {"language":"pl","key":"Pokaż pozostałe sekcje ({count})","params":{"count":"v224"},"out":"Pokaż pozostałe sekcje (v224)"}
 {"language":"de","key":"Pokaż pozostałe sekcje ({count})","params":{"count":"v224"},"out":"Übrige Abschnitte zeigen (v224)"}

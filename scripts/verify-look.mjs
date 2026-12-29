@@ -25,8 +25,8 @@ import { TOKENS_CSS, parseTokens, resolveToken, showTheme, themeArg, themeOf } f
 export const GLOBAL_ALLOW = Object.freeze(['.provider-icon', '[data-brand-color]', '[data-user-color]']);
 /** Never read: the terminal's own drawing surface (ANSI colours of the terminal theme). */
 export const SKIP = Object.freeze(['.xterm-screen']);
-/** The drawn face of an agent (agent/FaceSvg.tsx). */
-export const FACE = '.agent-face';
+/** The face of an agent (agent/FacePicture.tsx) and the dots its colour is chosen by. */
+export const FACE = '.agent-face, .face-picker__dot';
 
 const clampByte = (n) => Math.min(255, Math.max(0, Math.round(n)));
 
@@ -96,8 +96,8 @@ export function paletteOf(tokens) {
   return palette;
 }
 
-/** The colours of the faces: every shade `facePalette` makes of `colours` (the face tokens), as `r,g,b,a`. */
-export const facesOf = (colours, facePalette) => new Set(colours.flatMap((colour) => Object.values(facePalette(colour)).map(colourKey)));
+/** The tints of the faces (`FACE_COLORS`) as `r,g,b,a`: the dots of the picker paint them; a face itself is a picture. */
+export const facesOf = (colours) => new Set(colours.map(colourKey));
 
 /**
  * Runs in the page: `{ selector, prop, value, isFace }` for every colour a visible element under `rootSelector` paints, elements
@@ -221,8 +221,8 @@ async function run({ only, theme, features, keep }) {
   const palettes = { dark: paletteOf(parseTokens(css, 'dark')), light: paletteOf(parseTokens(css, 'light')) };
   const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
   const load = async (file) => (await runnerImport(join(root, file), { configFile: false, logLevel: 'silent', root })).module;
-  const [{ facePalette }, { FACE_COLORS }] = await Promise.all([load('src/shared/agentFaces.ts'), load('src/renderer/src/theme/tokens.ts')]);
-  const faces = facesOf(FACE_COLORS, facePalette);
+  const { FACE_COLORS } = await load('src/shared/agentFaces.ts');
+  const faces = facesOf(FACE_COLORS);
   const shots = join(ensureShots(), theme ? `look-${theme}` : 'look');
   mkdirSync(shots, { recursive: true });
 

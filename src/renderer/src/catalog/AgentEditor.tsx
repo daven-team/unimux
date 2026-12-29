@@ -71,7 +71,7 @@ function FaceField({ form, claudeColor, onChange }: { form: AgentForm; claudeCol
   const color = faceColor(hexColor(form.color), claudeColor, form.name);
   return (
     <div className="catalog-editor__face">
-      <AgentAvatar agent={{ provider: form.provider, face, color, builtin: false }} size="xl" />
+      <AgentAvatar agent={{ provider: form.provider, face, color, builtin: false }} size="xl" isLive />
       <FacePicker face={face} color={color} onFace={(icon) => onChange({ icon })} onColor={(own) => onChange({ color: own })} />
     </div>
   );

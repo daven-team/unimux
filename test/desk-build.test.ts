@@ -1,12 +1,16 @@
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { build, createServer, resolveConfig } from 'vite';
+import { FACE_COLORS, FACE_IDS, FACE_MOODS, facePicture } from '../src/shared/agentFaces';
+import { FACE_PICTURES } from '../src/shared/facePictures.gen';
 import { BUILTIN_PROVIDER_IDS } from '../src/shared/providers.gen';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 const root = join(__dirname, '..');
 const read = (path: string) => readFileSync(join(root, path), 'utf8');
+/** A text only the engine of the living face has. */
+const OF_THE_ENGINE = 'Unable to allocate a shader program';
 const policy = (html: string) => /<meta http-equiv="Content-Security-Policy" content="([^"]+)"/.exec(html)?.[1];
 
 describe('the built pages of the desktop', () => {
@@ -81,6 +85,14 @@ describe('the built pages of the desktop', () => {
     // A mark of one colour is light on dark and dark on light.
     const fill = (file: string) => /fill="([^"]+)"/.exec(readFileSync(join(out, file), 'utf8'))![1];
     expect(['provider-codex.svg', 'provider-codex-light.svg', 'provider-claude.svg', 'provider-claude-light.svg'].map(fill)).toEqual(['#f2f2f2', '#1a1a1a', '#d97757', '#d97757']);
+  });
+
+  it('has every picture of a face once, and not the engine that makes them move', () => {
+    const files = readdirSync(join(out, 'faces', FACE_PICTURES));
+    expect(files).toHaveLength(FACE_IDS.length * FACE_COLORS.length * FACE_MOODS.length);
+    expect(files).toContain(basename(facePicture({ face: 'cat', color: FACE_COLORS[1], mood: 'waiting' })));
+    expect(read('node_modules/@meowsora/bloub-core/dist/webgl/program.js')).toContain(OF_THE_ENGINE);
+    for (const file of readdirSync(join(out, 'assets'))) expect(readFileSync(join(out, 'assets', file), 'utf8'), file).not.toContain(OF_THE_ENGINE);
   });
 
   it('the main window is built without them, before them, and keeps its files', async () => {

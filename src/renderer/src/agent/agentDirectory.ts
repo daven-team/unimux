@@ -1,13 +1,12 @@
 /** The agents of Agent mode and what their threads say about them: the list on the left, the tabs and the chat read it from here. */
 import { useMemo } from 'react';
 import { create } from 'zustand';
-import { builtInFace, type FaceId, type FaceMood } from '../../../shared/agentFaces';
+import { builtInFace, FACE_COLORS, type FaceId, type FaceMood } from '../../../shared/agentFaces';
 import { parseAgentRef } from '../../../shared/catalog';
 import type { ChatThread, PermissionLevel } from '../../../shared/chat';
 import { agentName } from '../../../shared/conductor';
 import { providerDisplayName, type ProviderId, type ProviderNameSource, type ProviderView } from '../../../shared/providers';
 import { PROVIDER_REGISTRY } from '../../../shared/providers.gen';
-import { FACE_COLORS } from '../theme/tokens';
 import { faceColor, faceOf } from './agentFace';
 
 export interface AgentSummary {

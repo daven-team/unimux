@@ -927,10 +927,6 @@
       "reason": "the size of the face of an agent (AgentAvatar.tsx)"
     },
     {
-      "class": "agent-face--*",
-      "reason": "the mood of the face that moves (FaceSvg.tsx)"
-    },
-    {
       "class": "agent-mark--*",
       "reason": "the status of an agent (threadMarks.tsx)"
     },

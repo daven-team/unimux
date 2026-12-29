@@ -468,6 +468,16 @@ fn page(kind: Kind) -> String {
     format!("{ORIGIN}{}.html", kind.label())
 }
 
+/// How long the page may keep a file. The folder of the pictures of faces is named after what is in them, so those are kept for
+/// good and a face that comes back is there at once; a page of an older version must not stay.
+fn kept(uri: &str) -> &'static str {
+    if uri.strip_prefix(ORIGIN).is_some_and(|name| name.starts_with("faces/")) {
+        "max-age=31536000, immutable"
+    } else {
+        "no-store"
+    }
+}
+
 /// The page stays the one page it is: its files from the app, no other address, no new window, no permission.
 ///
 /// # Safety
@@ -487,7 +497,7 @@ unsafe fn lock(kind: Kind, environment: &ICoreWebView2Environment, core: &ICoreW
                 let file = uri.strip_prefix(ORIGIN).zip(HOST.get()).and_then(|(name, host)| (host.file)(name));
                 let answer = match file {
                     Some((body, kind)) => {
-                        let head = HSTRING::from(format!("Content-Type: {kind}\r\nCache-Control: no-store"));
+                        let head = HSTRING::from(format!("Content-Type: {kind}\r\nCache-Control: {}", kept(&uri)));
                         let body = SHCreateMemStream(Some(&body));
                         environment.CreateWebResourceResponse(body.as_ref(), 200, w!("OK"), &head)?
                     }
@@ -807,6 +817,15 @@ mod tests {
             assert_eq!(hit(STAGE - 28.0, y + 20.0), Some("behind"), "over the dock, beside the panel");
             assert!(y + height + joined::MARGIN < 1080.0);
         });
+    }
+
+    #[test]
+    fn only_the_pictures_of_faces_are_kept_by_the_page() {
+        let of = |name: &str| kept(&format!("{ORIGIN}{name}"));
+        assert_eq!(of("faces/0123abcd/owl-1-idle.webp"), "max-age=31536000, immutable");
+        for name in ["desk-dock.html", "assets/desk-dock-x.js", "provider-claude.svg"] {
+            assert_eq!(of(name), "no-store", "{name}");
+        }
     }
 
     /// Whoever went to another program with a half written reply comes back with Alt+Tab, and the dock does not hide from it.

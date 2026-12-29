@@ -155,7 +155,7 @@ try {
   assert(/\nunimux:\n {2}provider: claude\n/.test(read(join(OWN, 'my-claude.md'))), 'the built-in agent is copied to a file');
   await click('list-new-agent');
   await click('face-owl');
-  await until(`${isShown('agent-new-name')} && document.querySelector(${js(tid('agent-new-name'))}).placeholder === 'Owl'`, 'the name of the face in the empty field');
+  await until(`${isShown('agent-new-name')} && document.querySelector(${js(tid('agent-new-name'))}).placeholder === 'Octopus'`, 'the name of the face in the empty field');
   await fill('agent-new-name', 'reviewer');
   await fill('agent-new-purpose', 'Reviews diffs before merge.');
   await until(`document.querySelector(${js(tid('list-making-agent'))})?.textContent.includes('reviewer')`, 'the agent in the list while it is made');

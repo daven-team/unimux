@@ -2,7 +2,7 @@
  * What the pages of the dock and the island share: the outline, faces, marks and the words to Rust. Plain DOM without React,
  * without the bridge and without texts of its own, so a page stays small: every text comes ready in its view.
  */
-import { faceSvg } from '../../../shared/agentFaces';
+import { facePicture, plainFace, type FaceMood } from '../../../shared/agentFaces';
 import { MARK_BOX, MARK_COLORS, MARK_PARTS, markOf, type AppState, type MarkKind } from '../../../shared/stateMarks';
 import type { DeskFace, DeskPost } from '../../../shared/desk';
 import '../theme/fonts.css';
@@ -28,6 +28,7 @@ export function listen<View>(event: DeskPost<View>['event'], draw: (view: View, 
     before?.(post, post.view);
     outline.setAttribute('d', post.path);
     draw(post.view, post);
+    for (const [place, { node }] of faces) if (!node.isConnected) faces.delete(place);
   });
   say({ what: 'ready' });
 }
@@ -46,7 +47,60 @@ function picture(className: string, svg: string): HTMLElement {
   return node;
 }
 
-export const face = ({ face: id, color, mood }: DeskFace, size: number): HTMLElement => picture('face', faceSvg({ face: id, color, mood, size }));
+// ---- faces ----
+
+/** The faces on the page, by the place each stands in. */
+const faces = new Map<string, { node: HTMLElement; src: string; mood: FaceMood }>();
+
+const HOP_MS = 130;
+const HOPS: readonly FaceMood[] = ['waiting', 'done'];
+
+/** Up, and down again: once, when it starts to need the user or is done. */
+function hop(node: HTMLElement): void {
+  // From where it stands now, also when it was put into another part of the page just before.
+  void node.offsetWidth;
+  node.classList.add('is-up');
+  setTimeout(() => node.classList.remove('is-up'), HOP_MS);
+}
+
+/**
+ * The face in a place, whose view may be drawn anew around it: it stays the same element, and another picture of it comes only
+ * once it can be drawn, so there is no moment without a face.
+ */
+export function face(place: string, view: DeskFace, size: number): HTMLElement {
+  const src = `./${facePicture(view)}`;
+  const make = (): HTMLImageElement => {
+    const image = new Image(size, size);
+    image.alt = '';
+    image.decoding = 'sync';
+    image.src = src;
+    return image;
+  };
+  const was = faces.get(place);
+  const own = { node: was?.node ?? el('span', 'face'), src, mood: view.mood };
+  faces.set(place, own);
+  if (!was) {
+    const first = make();
+    first.onerror = () => { first.onerror = null; first.src = plainFace(view.color); };
+    own.node.append(first);
+    return own.node;
+  }
+  const shown = own.node.firstElementChild as HTMLImageElement;
+  [shown.width, shown.height] = [size, size];
+  if (was.src === src) return own.node;
+  const next = make();
+  const swap = (): void => {
+    // Another view may have come meanwhile.
+    if (faces.get(place)?.src !== src) return;
+    const { width, height } = own.node.firstElementChild as HTMLImageElement;
+    [next.width, next.height] = [width, height];
+    own.node.replaceChildren(next);
+    if (was.mood !== view.mood && HOPS.includes(view.mood)) hop(own.node);
+  };
+  // One that does not come leaves the face that is there; the next view asks for it again.
+  void next.decode().then(swap, () => { if (next.naturalWidth > 0) swap(); else own.src = ''; });
+  return own.node;
+}
 
 const glyph = (kind: MarkKind): string => {
   const paths = MARK_PARTS[kind].map(({ d, line, ink }) => {

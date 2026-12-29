@@ -25,6 +25,8 @@
   position: absolute; bottom: -2px; border-radius: 50%; background-color: var(--surface-desk); box-shadow: 0 0 0 2px var(--surface-desk);
 }
 .picture > .mark { right: -2px; }
+/* The dot of one that works needs less room than the other marks, and its face looks down to where it is. */
+.seat[data-state='working'] .mark { clip-path: circle(6px); }
 .picture > .count { border-radius: var(--radius-sm); background-color: var(--text-secondary); }
 .provider { left: -2px; width: 12px; height: 12px; }
 .provider > img { display: block; width: 100%; height: 100%; }

@@ -255,7 +255,7 @@ function NewAgentForm({ form, projectId }: { form: NewAgent; projectId: string }
         <IconButton className="new-agent__close" icon="close" label={tr('Zamknij')} disabled={isMaking} testId="agent-new-close" onClick={leaveNewAgent} />
         <div className="new-agent__form">
           <div className="new-agent__look" inert={isMaking}>
-            <AgentAvatar agent={{ provider, builtin: false, face: form.face, color: form.color }} size="xl" />
+            <AgentAvatar agent={{ provider, builtin: false, face: form.face, color: form.color }} size="xl" isLive />
             <FacePicker face={form.face} color={form.color} onFace={(face) => changeNewAgent({ face })} onColor={(color) => changeNewAgent({ color })} />
           </div>
           <Field label={tr('Nazwa')}>

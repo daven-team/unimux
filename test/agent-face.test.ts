@@ -1,11 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { faceColor, faceOf, jobOf, readableColor, shortLine, startersOf } from '../src/renderer/src/agent/agentFace';
-import { FACE_COLORS, STATUS_COLORS } from '../src/renderer/src/theme/tokens';
+import tints from './fixtures/face-tints.json';
+import { faceColor, faceOf, jobOf, shortLine, startersOf } from '../src/renderer/src/agent/agentFace';
 import { hexColor } from '../src/renderer/src/catalog/agentForm';
-import { builtInFace, FACE_IDS, OLD_ICON_FACES } from '../src/shared/agentFaces';
-// @ts-expect-error plain ESM script without types
-import { contrastRatio } from '../scripts/tokens-lib.mjs';
+import { builtInFace, FACE_COLORS, FACE_IDS, nearestTint, OLD_ICON_FACES } from '../src/shared/agentFaces';
 
 describe('the face of an agent', () => {
   it.each([
@@ -33,23 +31,32 @@ describe('the face of an agent', () => {
     for (const other of ['rocket', '../x', 'constructor', 'trash']) expect(faceOf(other, 'code-reviewer', '')).toBe('owl');
   });
 
-  it('gives an agent whose job says nothing a face by its name, in any of the colours', () => {
+  it('gives an agent whose job says nothing a face by its name, in any of the first eight colours', () => {
     const names = Array.from({ length: 400 }, (_, i) => `ala${i}`);
     expect(new Set(names.map((name) => faceOf(null, name, ''))).size).toBe(FACE_IDS.length);
-    expect(new Set(names.map((name) => `${faceOf(null, name, '')} ${faceColor(null, null, name)}`)).size).toBe(FACE_IDS.length * FACE_COLORS.length);
+    expect(new Set(names.map((name) => `${faceOf(null, name, '')} ${faceColor(null, null, name)}`)).size).toBe(FACE_IDS.length * 8);
     expect(faceOf(null, 'ala7', '')).toBe(faceOf(undefined, 'ala7', ''));
   });
 
-  it('keeps the colour of an agent, and any colour of a file can be read', () => {
+  it('keeps the colour of an agent', () => {
     expect(faceColor(null, null, 'reviewer')).toBe(faceColor(null, null, 'reviewer'));
     const names = Array.from({ length: 60 }, (_, i) => faceColor(null, null, `agent-${i}`));
-    expect(new Set(names).size).toBe(FACE_COLORS.length);
-    expect(FACE_COLORS).toContain(faceColor(null, 'red', 'x'));
-    // The red of Claude Code is not the red of an error.
-    expect(faceColor(null, 'red', 'x')).not.toBe(STATUS_COLORS.danger);
+    expect(new Set(names)).toEqual(new Set(FACE_COLORS.slice(0, 8)));
+    // The number of its tint when there were eight, for names without a colour in their file.
+    expect(['docs', 'tester', 'architect', 'reviewer', 'anna', 'secure-ops'].map((name) => FACE_COLORS.indexOf(faceColor(null, null, name)) + 1)).toEqual([5, 5, 3, 6, 4, 3]);
+    expect(['purple', 'pink', 'red', 'orange', 'yellow', 'green', 'cyan', 'blue'].map((word) => FACE_COLORS.indexOf(faceColor(null, word, 'x')) + 1)).toEqual([2, 3, 9, 4, 5, 6, 7, 8]);
     expect(faceColor(null, 'toString', 'x')).toBe(faceColor(null, null, 'x'));
-    for (const color of FACE_COLORS) expect(readableColor(color)).toBe(color);
-    for (const color of ['#000000', '#0000ff', '#7f1d1d', '#ffffff']) expect(contrastRatio(faceColor(color, null, 'x'), '#1f1f22'), color).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('shows any colour of a file as the nearest tint, by the rule of the desktop', () => {
+    expect(tints.length).toBeGreaterThan(150);
+    for (const { color, tint } of tints) expect([color, nearestTint(color)]).toEqual([color, tint]);
+    for (const [i, color] of FACE_COLORS.entries()) expect([nearestTint(color), nearestTint(color.toUpperCase())]).toEqual([i + 1, i + 1]);
+    expect(faceColor('#1e3a8a', 'red', 'x')).toBe(FACE_COLORS[0]);
+  });
+
+  it('keeps the colour of the agents that were made with the eight tints before these', () => {
+    expect(['#a9a4f0', '#cba4e6', '#e3a3c4', '#dda68c', '#cdbb95', '#a9c08f', '#6fbfc0', '#8cc0d6'].map(nearestTint)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
   });
 
   it('says the job in one short line', () => {

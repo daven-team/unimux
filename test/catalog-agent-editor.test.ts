@@ -479,10 +479,10 @@ describe('agent editor', () => {
     const face = () => document.querySelector('.catalog-editor__face [data-agent-icon]')!.getAttribute('data-agent-icon');
     const chosen = () => [...document.querySelectorAll('.catalog-editor__face [aria-checked="true"]')].map((el) => el.getAttribute('aria-label'));
     // What fits the name is shown as chosen, and a click on it keeps it.
-    expect([face(), chosen()[0]]).toEqual(['owl', 'Owl']);
+    expect([face(), chosen()[0]]).toEqual(['owl', 'Octopus']);
     await click(q('face-bear'));
     await click(q('face-color-3'));
-    expect([face(), chosen()]).toEqual(['bear', ['Bear', 'Color 3']]);
+    expect([face(), chosen()]).toEqual(['bear', ['Cube', 'Color 3']]);
     await typeInto(field('agent-editor-display-name'), 'My reviewer');
     await typeInto(field('agent-editor-job'), 'Reads diffs');
     await typeInto(field('agent-editor-starters'), '1\n2\n3\n4');

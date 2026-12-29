@@ -9,6 +9,7 @@ import { resolve } from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { tauriBridge } from './vite.bridge';
+import { facePace, facePictures } from './vite.faces';
 import { splitMessages } from './vite.messages';
 
 const outDir = resolve(__dirname, 'out/tauri-renderer');
@@ -48,6 +49,8 @@ export default defineConfig({
     // In a build vite.config.desk.ts makes the pages of the desktop.
     { ...tauriBridge({ bridge: 'deskChat.ts', entry: 'desk/chat.tsx', page: 'desk-chat.html', keepsPolicy: true }), apply: 'serve' },
     deskPage(),
+    { ...facePictures(), apply: 'serve' },
+    facePace(),
     updateSplash(),
   ],
   clearScreen: false,

@@ -38,13 +38,11 @@
   --provider-cline: #7dd3fc; --provider-kimi: #f0abfc; --provider-mistral: #fdba74; --provider-devin: #5eead4;
   --provider-pi: #fca5a5; --provider-qwen: #c4b5fd; --provider-goose: #fcd34d; --provider-custom: #a1a1aa;
   /* The faces of agents: soft tints, none of them the green, yellow, red or blue of a state. One set for both themes. */
-  --face-1: #a9a4f0; --face-2: #cba4e6; --face-3: #e3a3c4; --face-4: #dda68c;
-  --face-5: #cdbb95; --face-6: #a9c08f; --face-7: #6fbfc0; --face-8: #8cc0d6;
   /* Chart series, the same hues in the same order in both themes: neighbours differ for colour blind people too. */
   --chart-1: #6b9fe6; --chart-2: #2b9880; --chart-3: #a87c20; --chart-4: #d47aa5;
   --chart-5: #4d8c33; --chart-6: #e07370; --chart-7: #9b7fdc; --chart-8: #d97b4a;
   /* Code highlighting (CodeMirror and the static highlighter). */
-  --syntax-keyword: #c4a1ef; --syntax-string: #a6c993; --syntax-literal: #e5b77e; --syntax-comment: #8a8f85;
+  --syntax-keyword: #c4a1ef; --syntax-string: #a6c993; --syntax-literal: #e5b77e; --syntax-comment: #8f948a;
   --syntax-function: #d9c58f; --syntax-type: #80c9bb; --syntax-property: #a1c5e7; --syntax-tag: #d69c8a;
   --syntax-punctuation: #b9b9b9; --syntax-invalid: #ef8e8e;
   --shadow-popover: 0 8px 24px rgba(0, 0, 0, .4); --shadow-dialog: 0 16px 48px rgba(0, 0, 0, .5);

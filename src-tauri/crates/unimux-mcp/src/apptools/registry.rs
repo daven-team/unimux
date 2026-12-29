@@ -995,6 +995,10 @@ pub fn field_doc(group: &str, name: &str) -> Option<&'static str> {
         ("agents", "tools") => "tools it has as a Claude subagent (default all)",
         ("agents", "displayName") => "the name the user sees, up to 60 characters",
         ("agents", "title") => "its job in a few words, up to 80 characters",
+        ("agents", "icon") => {
+            "its plush face: owl octopus, cat ghost, bear cube, robot ball, sprout droplet, hedgehog pyramid, frog star, rabbit cloud"
+        }
+        ("agents", "color") => "#rrggbb, shown as the nearest of ten tints",
         ("agents", "starters") => "up to 3 first tasks the user can click, up to 160 characters each",
         ("agents", "threadId") => "from start",
         ("dashboard", "offset") => "read: nextOffset of the part before",

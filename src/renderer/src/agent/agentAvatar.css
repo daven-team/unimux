@@ -2,13 +2,12 @@
    another ground than the page says so with `--avatar-ground`. */
 .agent-avatar, .agent-avatar-row { --ground: var(--avatar-ground, var(--surface-page)); }
 .agent-avatar { position: relative; display: inline-flex; flex: none; }
-.agent-avatar--xs { width: 16px; height: 16px; }
+.agent-avatar--xs { width: 18px; height: 18px; }
 .agent-avatar--sm { width: 20px; height: 20px; }
-.agent-avatar--live { width: 28px; height: 28px; }
-.agent-avatar--md { width: 32px; height: 32px; }
-.agent-avatar--lg { width: 40px; height: 40px; }
-.agent-avatar--start { width: 64px; height: 64px; }
-.agent-avatar--xl { width: 88px; height: 88px; }
+.agent-avatar--live, .agent-avatar--md { width: 32px; height: 32px; }
+.agent-avatar--list, .agent-avatar--lg { width: 40px; height: 40px; }
+.agent-avatar--start { width: 72px; height: 72px; }
+.agent-avatar--xl { width: 96px; height: 96px; }
 
 .agent-avatar__provider, .agent-avatar .agent-avatar__mark {
   position: absolute; bottom: -2px; border-radius: 50%; background: var(--ground); box-shadow: 0 0 0 var(--space-1) var(--ground);
