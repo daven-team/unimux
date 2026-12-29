@@ -301,6 +301,9 @@ impl ApprovalBridge for ChatApprovalBridge {
                 return vouched;
             }
             let Some(tools) = tools else { return false };
+            if vouched && own_question::is_free(&tools, &id, &call).await {
+                return true;
+            }
             let asks = vouched && own_question::is_sure(&tools, &id, call.clone()).await;
             let promised = asks && tools.promise_question(&id, &call);
             if !promised {

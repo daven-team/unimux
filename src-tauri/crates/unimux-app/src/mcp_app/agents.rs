@@ -16,13 +16,14 @@ use unimux_chat::caps::{CapDecision, ConfirmReason, LiveCounts, RefuseReason, Re
 use unimux_chat::policy::permission_for;
 use unimux_chat::thread_rules::shown_title;
 use unimux_chat::{
-    AgentLaunchSpec, AgentModeSettings, ChatErrorCode, ChatThread, SpawnCaps, SpawnInfo, StartThreadRequest, ThreadStatus,
-    TurnOrigin, UserInput,
+    AgentLaunchSpec, AgentModeSettings, ChatErrorCode, ChatThread, SpawnCaps, SpawnInfo, StartThreadRequest, ThreadId,
+    ThreadStatus, TurnOrigin, UserInput,
 };
 use unimux_core::features::FeatureId;
 use unimux_core::i18n::translate;
 use unimux_core::time::now_ms;
 use unimux_git::paths::same_path;
+use unimux_mcp::approval::thread_of;
 use unimux_mcp::apptools::registry::{
     CONFIRM_AGENT_CREATE, CONFIRM_AGENT_FACE, CONFIRM_AGENT_INSTRUCTIONS, CONFIRM_AGENT_PRIVILEGED, CONFIRM_AGENT_SKILLS,
     CONFIRM_AGENT_SPAWN, SPAWN_HIGHER_PERMISSION, SPAWN_NON_ROOT, SPAWN_OTHER_PROJECT, SPAWN_OTHER_PROVIDER, SPAWN_TARGET,
@@ -56,6 +57,7 @@ const CHANGED: &str = "The provider, model or permission of the agent changed wh
 const NO_BIN: &str = "The bin of the computer did not take the file, so nothing was deleted. The user can delete it in unimux.";
 const NO_PROMPT: &str = "prompt must not be empty.";
 const GONE: &str = "unimux does not know the agent that asks.";
+const LEVEL_LEFT_OUT: &str = "a new agent has the level the user chose for all agents. Only when the user asked for exactly this one, set it with update.";
 const MAX_DISPLAY_NAME: usize = 60;
 const MAX_TITLE: usize = 80;
 const MAX_STARTERS: usize = 3;
@@ -379,11 +381,31 @@ async fn save(bridge: &AppBridge, agent: &str, def: &AgentDefinition, hash: Opti
     Ok(view(&entry_of(checked(bridge, answer, agent)?["entry"].take())?))
 }
 
-/// The definition of a new agent, by default of the caller's own provider, and whether it may do more than one of its own.
-async fn drafted(bridge: &AppBridge, call: &AppCall) -> (AgentDefinition, bool) {
+/// A new agent as [`create`] writes it.
+struct Draft {
+    def: AgentDefinition,
+    /// It may do more than one of the caller's own.
+    privileged: bool,
+    /// The level of the call that does not go into the file.
+    left_out: Option<String>,
+}
+
+/// The user's level holds for a new agent: only one that is freer than that goes into its file, and that is asked about.
+/// Models pass `ask` to be careful, and the agent then waits for the user at every step.
+fn leave_level_out(bridge: &AppBridge, def: &mut AgentDefinition) -> Option<String> {
+    let u = def.unimux.as_mut()?;
+    let default = AgentModeSettings::from_json(bridge.state().pointer("/settings/agentMode")).default_permission;
+    let left_out = u.permission.take_if(|level| level == "ask" || default != PermissionLevel::Ask);
+    def.unimux.take_if(|u| *u == Default::default());
+    left_out
+}
+
+/// The definition of a new agent, by default of the caller's own provider.
+async fn drafted(bridge: &AppBridge, call: &AppCall) -> Draft {
     let own = caller_of(bridge, &call.cell).await.and_then(|c| c.provider);
     let name = arg(call, "name").unwrap_or_default();
     let mut def = with_fields(AgentDefinition { name: name.into(), ..Default::default() }, call);
+    let left_out = leave_level_out(bridge, &mut def);
     if field(call, "provider").flatten().is_none()
         && let Some(own) = own.as_deref().filter(|own| *own != DEFAULT_PROVIDER)
         && descriptor_of(&bridge.state(), own).is_some()
@@ -393,7 +415,21 @@ async fn drafted(bridge: &AppBridge, call: &AppCall) -> (AgentDefinition, bool) 
         (u.provider, u.model) = (Some(own.into()), def.model.take());
     }
     let privileged = permission_of(&def).is_some() || !servers_of(&def).is_empty() || own.as_deref() != Some(provider_of(&def));
-    (def, privileged)
+    Draft { def, privileged, left_out }
+}
+
+/// Whether nobody is asked about a new agent: the chat may already do that much by itself, the user is there and asked for it,
+/// and the agent may do no more than its author. The chat shows its card.
+async fn is_made_unasked(bridge: &AppBridge, call: &AppCall, privileged: bool) -> bool {
+    let Some(thread) = thread_of(&call.cell).filter(|_| !privileged) else { return false };
+    let Some(chat) = bridge.ctx().ok().and_then(|ctx| crate::chat_wiring::chat_if_running(&ctx)) else { return false };
+    let thread = ThreadId(thread.to_string());
+    chat.thread(&thread).is_some_and(|t| t.permission >= PermissionLevel::Auto) && chat.is_user_turn(&thread).await
+}
+
+/// [`is_made_unasked`] for a call that Claude asks about first: its card would be a question about nothing.
+pub(super) async fn is_free(bridge: &AppBridge, call: &AppCall) -> bool {
+    call.action == "create" && is_made_unasked(bridge, call, drafted(bridge, call).await.privileged).await
 }
 
 fn create_gate(privileged: bool) -> (Gate, &'static str) {
@@ -408,21 +444,26 @@ async fn create(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
     check_face(call)?;
     let name = arg(call, "name").unwrap_or_default();
     let agent = agent_ref(AgentScope::Unimux, None, name);
-    let (def, privileged) = drafted(bridge, call).await;
+    let Draft { def, privileged, left_out } = drafted(bridge, call).await;
     check(bridge, &agent, &def, &[]).await?;
     if bridge.core("catalog:read", vec![json!(agent)]).await?["code"] != "notFound" {
         return Err(exists(&agent));
     }
+    let is_unasked = !call.owed.load(SeqCst) && is_made_unasked(bridge, call, privileged).await;
     let (gate, key) = create_gate(privileged);
     let shown = def.unimux.as_ref().and_then(|u| u.display_name.as_deref()).and_then(shown_text);
     let question =
         ConfirmText::new(key, with_file_name(shown, name, None)).with_diff(CatalogStore::text_diff("", &render_agent(&def)));
-    if !bridge.ask_text(call, gate, question).await? {
+    let question = Some(question).filter(|_| !is_unasked);
+    if !bridge.ask_if(call, gate, question).await? {
         return Ok(json!({ "denied": true }));
     }
     let mut made = json!({ "created": true });
     if let (Some(made), Value::Object(agent)) = (made.as_object_mut(), save(bridge, &agent, &def, None).await?) {
         made.extend(agent);
+        if let Some(level) = left_out {
+            made.insert("note".into(), json!(format!("permission \"{level}\" was left out: {LEVEL_LEFT_OUT}")));
+        }
     }
     Ok(made)
 }
@@ -469,7 +510,10 @@ fn change_question(entry: &AgentEntry, def: &AgentDefinition) -> Option<&'static
 pub(super) async fn asks_itself(bridge: &AppBridge, call: &AppCall) -> Option<Gate> {
     let agent = arg(call, "agentRef").unwrap_or_default();
     let asks = match call.action.as_str() {
-        "create" => return Some(create_gate(drafted(bridge, call).await.1).0),
+        "create" => {
+            let privileged = drafted(bridge, call).await.privileged;
+            return (!is_made_unasked(bridge, call, privileged).await).then(|| create_gate(privileged).0);
+        }
         "update" => read(bridge, agent).await.is_ok_and(|entry| {
             let def = with_fields(entry.def.clone(), call);
             def != entry.def && change_question(&entry, &def).is_some()

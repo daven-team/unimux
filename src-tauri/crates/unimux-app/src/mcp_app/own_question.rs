@@ -20,17 +20,18 @@ pub async fn is_sure(bridge: &AppBridge, thread: &str, own: OwnCall) -> bool {
     gate.is_some_and(|gate| asks(gate, &bridge.state()))
 }
 
-/// The strictest gate of the questions about the call.
-async fn gate_of(bridge: &AppBridge, thread: &str, own: OwnCall) -> Option<Gate> {
-    if own.tool == SAVE_PRESET {
-        return Some(Gate::Confirm);
-    }
-    let action = own.args["action"].as_str().unwrap_or_default().to_string();
-    let gate = find(&own.tool, &action)?.gate;
-    let call = AppCall {
+/// Whether the call needs nobody's yes: neither unimux nor the card of Claude asks about it.
+pub async fn is_free(bridge: &AppBridge, thread: &str, own: &OwnCall) -> bool {
+    let action = own.args["action"].as_str().unwrap_or_default();
+    own.tool == "agents" && agents::is_free(bridge, &call_of(thread, own, action)).await
+}
+
+/// The call as its handler will get it.
+fn call_of(thread: &str, own: &OwnCall, action: &str) -> AppCall {
+    AppCall {
         cell: thread_key(thread),
         group: own.tool.clone(),
-        action,
+        action: action.to_string(),
         args: own.args.clone(),
         cancel: Default::default(),
         progress: None,
@@ -39,7 +40,17 @@ async fn gate_of(bridge: &AppBridge, thread: &str, own: OwnCall) -> Option<Gate>
         refusal: Default::default(),
         gone: Default::default(),
         owed: Default::default(),
-    };
+    }
+}
+
+/// The strictest gate of the questions about the call.
+async fn gate_of(bridge: &AppBridge, thread: &str, own: OwnCall) -> Option<Gate> {
+    if own.tool == SAVE_PRESET {
+        return Some(Gate::Confirm);
+    }
+    let action = own.args["action"].as_str().unwrap_or_default();
+    let gate = find(&own.tool, action)?.gate;
+    let call = call_of(thread, &own, action);
     let always = |asks: bool| asks.then_some(Gate::AlwaysConfirm);
     match (call.group.as_str(), call.action.as_str()) {
         // The passwords that go out with it are asked about in the same card.

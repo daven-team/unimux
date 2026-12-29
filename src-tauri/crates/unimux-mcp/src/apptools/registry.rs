@@ -79,7 +79,7 @@ pub static GROUPS: &[GroupDef] = &[
     },
     GroupDef {
         name: "agents",
-        intro: "The user's agents: definitions, and starting one as an Agent mode thread (limits apply; the user may be asked). Before you create one, list them, then show the user its name, description and instructions and wait for a yes.",
+        intro: "The user's agents: definitions, and starting one as an Agent mode thread (limits apply; the user may be asked). Before you create one, list them. When the user asked for an agent, create it straight away; do not ask for a yes first, unimux asks by itself when it is needed.",
         example: "{\"action\":\"start\",\"agentRef\":\"unimux:reviewer\",\"prompt\":\"Review the last commit.\"}",
     },
     GroupDef {
@@ -992,6 +992,7 @@ pub fn field_doc(group: &str, name: &str) -> Option<&'static str> {
         ("agents", "provider") => "default: yours; IDs from agents list",
         ("agents", "skills") => "names from skills list",
         ("agents", "mcpServers") => "names from mcpServers list",
+        ("agents", "permission") => "only when the user asked for exactly this level; else leave it out",
         ("agents", "tools") => "tools it has as a Claude subagent (default all)",
         ("agents", "displayName") => "the name the user sees, up to 60 characters",
         ("agents", "title") => "its job in a few words, up to 80 characters",

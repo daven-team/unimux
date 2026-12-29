@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use unimux_chat::testing::{FakeDeps, ScriptStep, ScriptedFactory};
-use unimux_chat::{AdapterCaps, ApprovalDecision, ChatService, OpenApproval, SendMode, ThreadStatus, UserInput};
+use unimux_chat::{AdapterCaps, ApprovalDecision, ChatService, OpenApproval, SendMode, ThreadStatus, TurnOrigin, UserInput};
 use unimux_core::dev_overrides::DevOverrides;
 use unimux_mcp::approval::{WithApproval, thread_key};
 use unimux_mcp::apptools::{AppTools, NO_ANSWER};
@@ -455,6 +455,48 @@ async fn what_unimux_asks_about_only_sometimes_loses_the_card_only_then() {
     // Nothing is left that a checkout would ask about.
     std::fs::remove_dir_all(&full).unwrap();
     assert!(!lab.passes("git", checkout).await);
+}
+
+/// The user asked for an agent in a chat that works by itself: neither Claude nor unimux asks whether it may be made.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_chat_on_auto_makes_the_agent_its_user_asked_for_without_a_question() {
+    use unimux_chat::adapter::PermissionLevel::{Ask, Auto};
+    use unimux_mcp::apptools::registry::{CONFIRM_AGENT_CREATE, CONFIRM_AGENT_PRIVILEGED};
+    let lab = lab(json!({})).await;
+    let create = |name: &str, more: Value| {
+        let mut args = json!({ "action": "create", "name": name, "description": "b", "instructions": "c" });
+        args.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        args
+    };
+    let mine = ThreadId(MINE.into());
+    let asks = async |args: Value, key: &str| {
+        assert!(lab.passes("agents", args.clone()).await, "unimux asks itself: {args}");
+        let running = lab.call("agents", args);
+        let open = card(&lab.chat).await;
+        assert_eq!(asked_of(&open)["actionKey"], key);
+        answer(&lab.chat, &open, false, None).await;
+        assert_eq!(running.await.unwrap(), Ok(json!({ "denied": true })));
+    };
+    assert_eq!(lab.chat.thread(&mine).unwrap().permission, Ask);
+    asks(create("a", json!({})), CONFIRM_AGENT_CREATE).await;
+
+    lab.chat.set_permission(&mine, Auto).await.unwrap();
+    assert!(lab.passes("agents", create("a", json!({ "permission": "ask" }))).await);
+    let made = lab.call("agents", create("a", json!({ "permission": "ask" }))).await.unwrap().unwrap();
+    assert_eq!((&made["created"], &made["agentRef"]), (&json!(true), &json!("unimux:a")));
+    assert!(lab.chat.pending_all().is_empty());
+    asks(create("b", json!({ "permission": "auto" })), CONFIRM_AGENT_PRIVILEGED).await;
+
+    // Nobody asked for one in the turn of another agent or of a routine.
+    for origin in [TurnOrigin::Agent, TurnOrigin::Routine] {
+        lab.chat.interrupt(&mine).await.unwrap();
+        until("the turn is over", || lab.chat.thread(&mine).unwrap().status == ThreadStatus::Idle).await;
+        lab.factory.push_turn(vec![ScriptStep::Hold]);
+        let input = UserInput { text: "make one".into(), ..Default::default() };
+        lab.chat.send_as(&mine, input, SendMode::Queue, origin).await.unwrap();
+        until("the turn", || lab.factory.turns_taken()).await;
+        asks(create("b", json!({})), CONFIRM_AGENT_CREATE).await;
+    }
 }
 
 /// A subagent of the project may bring a server that calls itself unimux: it gets no trust, for no action.
