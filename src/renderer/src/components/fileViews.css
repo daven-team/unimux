@@ -1,5 +1,5 @@
 /* Read-only editor views: tables, images, large text. */
-.data-view, .large-view, .image-view { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--surface-card); }
+.data-view, .large-view, .image-view { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--surface-page); }
 .data-scroll, .large-scroll { flex: 1; min-height: 0; overflow: auto; outline: none; }
 .data-view, .large-view { font-size: calc(var(--text-sm) * var(--file-zoom, 1)); }
 /* The row heights are those of FileViews.tsx (ROW_H, and TEXT_ROW for a line of text), scaled by the zoom. */
@@ -9,14 +9,14 @@
 .data-head { position: sticky; top: 0; z-index: 1; height: calc(var(--row-h) * var(--file-zoom, 1)); background: var(--surface-field); box-shadow: 0 1px 0 var(--border-subtle); }
 .data-head .data-cell { color: var(--text-primary); font-weight: var(--weight-medium); line-height: calc(var(--row-h) * var(--file-zoom, 1)); }
 .data-head .data-cell em { margin-left: var(--space-3); font-style: normal; font-weight: var(--weight-regular); font-size: calc(var(--text-xs) * var(--file-zoom, 1)); color: var(--text-secondary); }
-.data-index { position: sticky; left: 0; text-align: right; color: var(--text-muted); background: var(--surface-card); }
+.data-index { position: sticky; left: 0; text-align: right; color: var(--text-muted); background: var(--surface-page); }
 .data-head .data-index { background: var(--surface-field); }
 .data-null { color: var(--text-muted); font-style: italic; }
 .data-row:hover .data-cell:not(.data-index) { --text-muted: var(--text-secondary); --focus-line: var(--text-secondary); background: var(--surface-hover); }
 .data-row.data-head:hover .data-cell { background: var(--surface-field); }
 
 .large-line { position: absolute; left: 0; display: flex; height: calc(20px * var(--file-zoom, 1)); white-space: pre; font-family: var(--font-mono); line-height: calc(20px * var(--file-zoom, 1)); }
-.large-no { position: sticky; left: 0; flex: none; width: calc(var(--digits) + 20px); padding-right: var(--space-5); text-align: right; color: var(--text-muted); background: var(--surface-card); user-select: none; }
+.large-no { position: sticky; left: 0; flex: none; width: calc(var(--digits) + 20px); padding-right: var(--space-5); text-align: right; color: var(--text-muted); background: var(--surface-page); user-select: none; }
 .large-code { padding-right: var(--space-8); color: var(--text-primary); user-select: text; }
 
 /* The checkerboard shows where an image is transparent. */

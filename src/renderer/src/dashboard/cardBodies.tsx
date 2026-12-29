@@ -52,7 +52,7 @@ function StatBody({ body, rows }: { body: Body<'stat'>; rows: number }) {
   const low = rows === 1;
   return (
     <div className={ring ? 'dash-stat dash-stat--ring' : 'dash-stat'}>
-      {ring ? <Ring outer={percent} tone="neutral" size={RING_PX} label={progressLabel} /> : null}
+      {ring ? <Ring left={percent} tone="neutral" size={RING_PX} label={progressLabel} /> : null}
       <div className="dash-stat-text">
         <div className="dash-stat-row">
           <span className="dash-value" title={value}>{value}</span>

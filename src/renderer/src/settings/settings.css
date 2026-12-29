@@ -4,24 +4,27 @@
 .settings-page {
   /* The place of the X (settingsScreen.css) with room on both sides of it: no row goes under it. */
   --settings-side: calc(var(--settings-close) + 2 * var(--space-7));
-  display: flex; flex: 1; min-width: 0; min-height: 0; background: var(--surface-page); color: var(--text-primary); font-family: var(--font-ui);
+  display: flex; flex: 1; min-width: 0; min-height: 0; background: var(--surface-chrome); color: var(--text-primary); font-family: var(--font-ui);
 }
 
-/* The list of sections, a tab for each: it looks like the left panel. */
+/* The list of sections, a tab for each: it frames the page, so it stands on the ground. */
 .settings-nav {
   display: flex; flex: none; flex-direction: column; gap: var(--space-5); box-sizing: border-box; width: 228px; padding: calc(var(--space-7) + var(--space-1)) var(--space-4) var(--space-5);
-  overflow-y: auto; border-right: 1px solid var(--border-subtle); background: var(--surface-sidebar);
+  overflow-y: auto;
 }
 .settings-nav > * { flex: none; }
 .settings-title { margin: 0; padding: var(--space-2) var(--space-4); font-size: var(--text-xl); font-weight: var(--weight-semibold); line-height: 1.4; }
 .settings-nav-list { display: flex; flex-direction: column; gap: var(--space-1); }
-.settings-nav-list > .ui-item { min-height: 36px; padding: var(--space-2) var(--space-4); }
+.settings-nav-list > .ui-item { min-height: var(--control-h-lg); padding: var(--space-2) var(--space-4); }
 .settings-nav-group { padding-top: var(--space-5); }
 .settings-nav > .settings-nav-select { display: none; }
 
-/* The open section. It is positioned, so the hidden status lines of its rows (.sr-only) scroll with it: laid out against the
+/* The open section, a sheet on the ground. It is positioned, so the hidden status lines of its rows (.sr-only) scroll with it: laid out against the
    window they would make the window itself scroll, and a search hit would push the title bar out of it. */
-.settings-content { position: relative; flex: 1; min-width: 0; padding: var(--space-7) var(--settings-side) var(--space-8) var(--space-8); overflow-y: auto; scrollbar-gutter: stable; container-type: inline-size; }
+.settings-content {
+  position: relative; flex: 1; min-width: 0; margin: 0 var(--space-4) var(--space-4) 0; padding: var(--space-7) var(--settings-side) var(--space-8) var(--space-8);
+  border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--surface-page); overflow-y: auto; scrollbar-gutter: stable; container-type: inline-size;
+}
 .settings-content[data-quiet-focus] { outline: none; }
 .settings-content:not([data-quiet-focus]):focus-visible { outline: 1px solid var(--focus-line); outline-offset: -1px; box-shadow: var(--focus-ring); }
 .settings-column { box-sizing: border-box; width: 100%; max-width: var(--page-w-list); margin: 0 auto; }
@@ -84,23 +87,23 @@
 @container (min-width: 1100px) {
   .settings-content { padding-left: var(--settings-side); }
 }
-/* A narrow page (a zoomed window): one Select stands in for the list, with the search beside it, and the X at the end of their row. */
-@container (max-width: 680px) {
-  .settings-page { flex-direction: column; }
-  .settings-nav { flex-direction: row; align-items: center; width: auto; min-height: calc(var(--settings-close) + 2 * var(--space-6)); padding: 0 var(--settings-side) 0 var(--space-6); overflow: visible; border-right: 0; border-bottom: 1px solid var(--border-subtle); }
-  .settings-nav > .settings-title { display: none; }
-  .settings-nav > .settings-nav-list { display: none; }
-  .settings-nav > .settings-nav-select { display: flex; flex: 1 1 0; min-width: 0; }
-  .settings-nav > .settings-search { flex: 1 1 0; order: 1; min-width: 0; }
-  .settings-content { padding: var(--space-6); }
-  .settings-head { margin-bottom: var(--space-5); }
-}
 /* A low window shows the whole list. */
 @media (max-height: 560px) {
   .settings-nav { gap: var(--space-4); padding-bottom: var(--space-4); }
   .settings-nav-list { gap: 0; }
   .settings-nav-list > .ui-item { min-height: var(--control-h-md); }
   .settings-nav-group { padding-top: var(--space-3); }
+}
+/* A narrow page (a zoomed window): one Select stands in for the list, with the search beside it, and the X at the end of their row. */
+@container (max-width: 680px) {
+  .settings-page { flex-direction: column; }
+  .settings-nav { flex-direction: row; align-items: center; width: auto; min-height: calc(var(--settings-close) + 2 * var(--space-6)); padding: 0 var(--settings-side) 0 var(--space-6); overflow: visible; }
+  .settings-nav > .settings-title { display: none; }
+  .settings-nav > .settings-nav-list { display: none; }
+  .settings-nav > .settings-nav-select { display: flex; flex: 1 1 0; min-width: 0; }
+  .settings-nav > .settings-search { flex: 1 1 0; order: 1; min-width: 0; }
+  .settings-content { margin-left: var(--space-4); padding: var(--space-6); }
+  .settings-head { margin-bottom: var(--space-5); }
 }
 /* The value of a select, a long label of a single button, the quiet hours and a choice that can break into rows keep their width while the text
    beside them can wrap. */

@@ -2,8 +2,13 @@
 .right-panel-place { position: relative; display: flex; flex: none; min-width: 0; min-height: 0; }
 .right-panel-place.is-aside { display: none; }
 /* No room beside the work, or a detail that takes its place: the panel lies over the work, which keeps its size. */
-.right-panel-place.is-over { position: absolute; z-index: 1; top: 0; right: 0; bottom: 0; }
-.right-panel { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; border-left: 1px solid var(--border-subtle); background: var(--surface-sidebar); }
+.right-panel-place.is-over { position: absolute; z-index: 1; top: 0; right: 0; bottom: 0; margin-right: -1px; }
+.right-panel { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; border: 1px solid var(--border-subtle); border-width: 0 0 0 1px; background: var(--surface-sidebar); }
+/* In the main window it is the right end of the sheet (styles.css). Over the work it lies on the lines of the work, so there is one of
+   each, and has its corners: all four round while no list stands beside it. */
+.app-body .right-panel { border-width: 1px; border-radius: 0 var(--radius-lg) var(--radius-lg) 0; overflow: hidden; }
+.app-body .right-panel-place.is-over > .right-panel { margin-left: -1px; }
+.app-body[data-left='shut'] .right-panel-place.is-over > .right-panel { border-radius: var(--radius-lg); }
 .right-panel__head { container-type: inline-size; }
 /* What the content says in the head: a small grey word after the name, and "...". It takes the room that is left, so the buttons stand at the edge; a long word is cut before it takes the name away. */
 .right-panel__extra { display: flex; flex: 1 0 auto; align-items: center; min-width: 0; }

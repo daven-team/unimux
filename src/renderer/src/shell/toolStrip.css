@@ -1,10 +1,8 @@
-/* The strip of the tools at the right edge (ToolStrip.tsx): the tiles of the rail (components/sidebar.css). */
+/* The strip of the tools at the right edge (ToolStrip.tsx), on the ground of the frame like the rail: the tiles of the rail (components/sidebar.css). */
 .tool-strip {
   display: flex; flex: none; flex-direction: column; align-items: center; gap: 2px; box-sizing: border-box; min-height: 0; padding: 6px 0; overflow: hidden auto;
-  border-left: 1px solid var(--border-subtle); background: var(--surface-sidebar); scrollbar-width: none;
+  scrollbar-width: none;
 }
-/* An open panel has the line and is one surface with the strip; the tiles stay where they are. */
-.tool-strip:not(.is-edge) { padding-left: 1px; border-left: 0; }
 .tool-strip .rail-tile, .tool-strip .rail-divider { flex: none; }
 /* How many tasks are open: grey, unlike the count of what needs the user, and of its shape. */
 .tool-strip__count { position: absolute; top: 0; right: 0; pointer-events: none; }

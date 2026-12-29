@@ -1,4 +1,4 @@
-/* The bar at the bottom of the main window (StatusBar.tsx), on the chrome surface like the title bar, without a line over it. Its
+/* The bar at the bottom of the main window (StatusBar.tsx), on the ground like the title bar: the line over it is that of the sheet. Its
    height never depends on what it says, so the terminals over it keep their rows. */
 .statusbar {
   display: flex; align-items: center; box-sizing: border-box; height: var(--statusbar); min-width: 0; padding: 0 var(--space-3);

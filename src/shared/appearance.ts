@@ -49,11 +49,14 @@ export function normalizeAppearance(v: unknown): Appearance | undefined {
   return Object.keys(out).length ? out : undefined;
 }
 
+/** The gap of a density as long as the user saved none of their own. */
+export const defaultCellGap = (density: Density | undefined): number => (density === 'compact' ? 6 : APPEARANCE_DEFAULTS.cellGap);
+
 /** The appearance in effect: the saved values over the defaults. */
 export function resolveAppearance(a: Appearance | undefined): ResolvedAppearance {
   const d = APPEARANCE_DEFAULTS;
   return {
-    cellGap: a?.cellGap ?? d.cellGap, density: a?.density ?? d.density, theme: a?.theme ?? d.theme,
+    cellGap: a?.cellGap ?? defaultCellGap(a?.density), density: a?.density ?? d.density, theme: a?.theme ?? d.theme,
     startAnimation: a?.startAnimation ?? d.startAnimation, movingFaces: a?.movingFaces ?? d.movingFaces,
   };
 }

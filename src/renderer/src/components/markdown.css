@@ -3,7 +3,7 @@
    A dashboard page draws its charts inside this HTML: their lists, tables and code keep the look of ui/charts. `:where` adds
    no specificity, so nothing else changes. */
 .markdown-preview { zoom: var(--file-zoom, 1); }
-.markdown-preview-scroll { flex: 1; min-height: 0; overflow: auto; background: var(--surface-card); color: var(--text-primary); outline: none; }
+.markdown-preview-scroll { flex: 1; min-height: 0; overflow: auto; background: var(--surface-page); color: var(--text-primary); outline: none; }
 .markdown-preview-scroll:focus-visible { outline: 1px solid var(--focus-line); outline-offset: -1px; box-shadow: var(--focus-ring); }
 .markdown-preview {
   --md-size: var(--text-lg);

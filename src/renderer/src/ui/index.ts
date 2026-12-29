@@ -43,4 +43,4 @@ export { Item, ItemButton, ItemGlyph, type ItemButtonProps, type ItemProps } fro
 export { WindowTabs, tabTarget, type WindowTab, type WindowTabsProps } from './WindowTabs';
 export { Meter, meterTone, type MeterProps } from './Meter';
 export { Ring, UsedRing, type RingProps, type UsedRingProps } from './Ring';
-export { autoTone, clampPercent, pointAt, ringArcs, ringRadii, RING_SIZE, RING_STEP, RING_STROKE, type AutoTone, type RingArc, type RingArcs } from './ringGeometry';
+export { autoTone, clampPercent, ringDash, RING_SIZE, RING_STROKE, type AutoTone } from './ringGeometry';

@@ -47,7 +47,7 @@
 .workspace-tabs .tab-type-icon:has(> .file-type-icon) { width: 16px; height: 16px; }
 .workspace-tabs .tab-type-icon .file-type-icon svg { width: 16px; height: 16px; }
 
-/* A file tab: its head, the notices and the view under them, all on the card surface the active tab has. */
+/* A file tab: its head, the notices and the view under them, all on the sheet of the work. */
 .file-workspace-editor {
   display: flex;
   flex-direction: column;
@@ -56,7 +56,7 @@
   min-height: 0;
   height: 100%;
   overflow: hidden;
-  background: var(--surface-card);
+  background: var(--surface-page);
   container-type: inline-size;
 }
 /* A long name gives way before the two words of the switch and before Save. */

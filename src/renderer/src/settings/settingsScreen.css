@@ -3,7 +3,7 @@
 /* Under the menus, popovers and dialogs that open from it. What the app under it raises by itself stays with the app. */
 .settings-screen {
   position: fixed; inset: 0; z-index: var(--z-sticky); display: grid; grid-template-rows: var(--titlebar) minmax(0, 1fr);
-  background: var(--surface-page); outline: none; animation: settings-in var(--dur-base) var(--ease-standard);
+  background: var(--surface-chrome); outline: none; animation: settings-in var(--dur-base) var(--ease-standard);
 }
 .settings-screen[hidden] { display: none; }
 /* The bar of a spoken conversation stands under the page. */
@@ -15,9 +15,6 @@
 .ui-icon-button.settings-close {
   --control-h-md: var(--settings-close); position: absolute; top: calc(var(--space-7) + (var(--control-h-lg) - var(--settings-close)) / 2); right: var(--space-7); z-index: 1;
 }
-/* Beside the Select that stands in for the list. */
-@container (max-width: 680px) { .ui-icon-button.settings-close { top: var(--space-6); } }
-
 /* On a narrow page it stands at the end of the row over the section (settings.css). */
 @container (max-width: 680px) { .ui-icon-button.settings-close { top: var(--space-6); } }
 
