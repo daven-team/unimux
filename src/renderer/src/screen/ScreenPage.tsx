@@ -75,13 +75,6 @@ export function ScreenPage({ image, onDrawn }: { image: ScreenImage; onDrawn: ()
   const shown = drawn ?? area ?? (pointer ? under : null);
   const unit = unitOf(area ?? image, perPagePixel);
 
-  useLayoutEffect(() => {
-    const { width, height, rgba } = image;
-    const pixels = new Uint8ClampedArray(rgba.buffer as ArrayBuffer, rgba.byteOffset, rgba.byteLength);
-    picture.current!.getContext('2d')!.putImageData(new ImageData(pixels, width, height), 0, 0);
-    onDrawn();
-  }, [image, onDrawn]);
-
   // The marks, the one that is being drawn, and the text as it is typed.
   useLayoutEffect(() => {
     const canvas = paper.current;
@@ -117,7 +110,8 @@ export function ScreenPage({ image, onDrawn }: { image: ScreenImage; onDrawn: ()
 
   const latest = useRef({ work, under, isAdding, add });
   latest.current = { work, under, isAdding, add };
-  useEffect(() => {
+  // Before the page says that it has drawn: the first key after that counts.
+  useLayoutEffect(() => {
     const onDown = (e: KeyboardEvent): void => {
       const { work: now, under: below, isAdding: isGoing, add: send } = latest.current;
       if (e.isComposing || e.keyCode === 229) return;
@@ -140,6 +134,13 @@ export function ScreenPage({ image, onDrawn }: { image: ScreenImage; onDrawn: ()
       window.removeEventListener('blur', onBlur);
     };
   }, [image]);
+
+  useLayoutEffect(() => {
+    const { width, height, rgba } = image;
+    const pixels = new Uint8ClampedArray(rgba.buffer as ArrayBuffer, rgba.byteOffset, rgba.byteLength);
+    picture.current!.getContext('2d')!.putImageData(new ImageData(pixels, width, height), 0, 0);
+    onDrawn();
+  }, [image, onDrawn]);
 
   const at = (e: PointerEvent): Point => toPicture({ x: e.clientX, y: e.clientY }, view, image);
   const grip = area && pointer && !pull ? gripAt(area, pointer, REACH * perPagePixel) : null;
