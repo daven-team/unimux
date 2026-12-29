@@ -124,11 +124,14 @@ impl Pauses {
     }
 
     pub(crate) fn is_by_user(&self, actor: &str) -> bool {
-        self.is_by(actor, By::User)
+        self.book.lock().turns.get(actor).is_some_and(|(_, by)| *by == By::User)
     }
 
-    fn is_by(&self, actor: &str, by: By) -> bool {
-        self.book.lock().turns.get(actor).is_some_and(|(_, began)| *began == by)
+    /// Between two turns too: what the last one left in the background still calls.
+    fn is_by_agent(&self, actor: &str) -> bool {
+        let book = self.book.lock();
+        let by = book.turns.get(actor).map(|(_, by)| by).or_else(|| book.last.get(actor));
+        by == Some(&By::Agent)
     }
 
     /// The CLI of a cell took the prompt of a run: until its turn ends, or the user writes there, it works for that run.
@@ -201,8 +204,10 @@ impl ThreadObserver for TurnObserver {
         if let Some(ctx) = self.0.upgrade() {
             let by = match origin {
                 TurnOrigin::User | TurnOrigin::Queue => Some(By::User),
-                // Without a text the CLI began the turn itself, after a command of the turn before.
+                // Without a text the CLI began the turn itself, after a command of the turn before. What an agent waited for goes
+                // on with the turn that set the wait.
                 TurnOrigin::Agent => (!text.is_empty()).then_some(By::Agent),
+                TurnOrigin::Wait => None,
                 _ => Some(By::Other),
             };
             let before = || {
@@ -303,7 +308,7 @@ async fn is_users(bridge: &AppBridge, actor: &str) -> bool {
     match caller.kind {
         CallerKind::Thread => {
             let by_user = || bridge.ctx().is_ok_and(|ctx| ctx.pauses.is_by_user(actor));
-            let by_agent = || bridge.ctx().is_ok_and(|ctx| ctx.pauses.is_by(actor, By::Agent));
+            let by_agent = || bridge.ctx().is_ok_and(|ctx| ctx.pauses.is_by_agent(actor));
             caller.user_started && !caller.automated && !by_agent() || by_user()
         }
         CallerKind::Cell => {

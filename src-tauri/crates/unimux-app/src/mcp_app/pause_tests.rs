@@ -407,11 +407,26 @@ async fn a_turn_that_nobody_wrote_belongs_to_whoever_began_the_one_before() {
         goes_on(text);
         assert!(!is_users().await, "{text:?}");
     }
+    let wakes = || {
+        lab.ctx.pauses.ends(MINE);
+        turns.turn_started(&mine, TurnOrigin::Wait, "unimux: wait \"build\" (w1) woke up.");
+    };
+    wakes();
+    assert!(!is_users().await, "a wait it set");
+    by_itself();
+    assert!(!is_users().await, "nor what follows the wait");
+    lab.ctx.pauses.ends(MINE);
+    assert!(!is_users().await, "a command it left in the background calls between two turns");
+    by_itself();
     turns.message_joined(&mine, "Yes, do");
     assert!(is_users().await);
     by_itself();
     assert!(is_users().await, "the user wrote");
     goes_on("continue");
+    assert!(is_users().await);
+    wakes();
+    assert!(is_users().await);
+    lab.ctx.pauses.ends(MINE);
     assert!(is_users().await);
 
     // Of the turns before a restart the chat knows only whose words they came from.

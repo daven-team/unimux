@@ -1,5 +1,6 @@
 //! `agents send`: a message to the chat of another agent. It goes the way of a start ([`super::order_work`]) with limits of its
-//! own (`caps::decide_message`), or those of a start when the agent has no chat yet; here is which chat gets it, how it goes out and whose answer comes back.
+//! own (`caps::decide_message`), or those of a start when the agent has no chat yet; here is which chat gets it, how it goes out
+//! and whose answer comes back.
 use std::sync::Arc;
 
 use serde_json::{Value, json};

@@ -432,8 +432,12 @@ fn is_told(h: &Harness, thread: &ThreadId) -> bool {
 /// The level a message was let through for is kept with it. The file of an earlier build has none, and nobody knows it then.
 #[tokio::test(start_paused = true)]
 async fn after_a_restart_a_message_that_waited_runs_only_at_the_level_it_was_sent_for() {
-    for (what, raises, forgets) in [("the same level", false, false), ("a higher one", true, false), ("an old file", false, true)]
-    {
+    for (what, raises, forgets, breaks) in [
+        ("the same level", false, false, false),
+        ("a higher one", true, false, false),
+        ("an old file", false, true, false),
+        ("a broken file", false, false, true),
+    ] {
         let h = harness(AdapterCaps::all());
         let (_, b) = two(&h).await;
         h.factory.push_turn(vec![ScriptStep::Hold]);
@@ -452,6 +456,9 @@ async fn after_a_restart_a_message_that_waited_runs_only_at_the_level_it_was_sen
             }
             std::fs::write(&file, saved.to_string()).unwrap();
         }
+        if breaks {
+            std::fs::write(h.svc.shared().dirs.queue(&b), "{").unwrap();
+        }
 
         let svc = ChatService::with_factory(h.deps.clone(), h.dir.path().to_path_buf(), h.factory.clone());
         let h = Harness { svc, ..h };
@@ -465,7 +472,7 @@ async fn after_a_restart_a_message_that_waited_runs_only_at_the_level_it_was_sen
         h.svc.send(&b, input("go on"), SendMode::Queue).await.unwrap();
         h.settle().await;
         let ran = h.factory.inputs().iter().any(|input| input.text == text);
-        assert_eq!((ran, is_told(&h, &b)), (!raises && !forgets, raises || forgets), "{what}");
+        assert_eq!((ran, is_told(&h, &b)), (!raises && !forgets && !breaks, raises || forgets || breaks), "{what}");
         assert!(!h.svc.has_queued(&b).await, "{what}");
     }
 }
