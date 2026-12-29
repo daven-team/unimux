@@ -157,7 +157,7 @@ export function libraryMenuItems(item: LibraryItem, ctx: LibraryMenuContext): Me
     { id: 'send-chat', label: tr('Wyślij do czatu'), icon: 'chat', disabled: !f.text || !getLibraryChatTarget(), onSelect: act((now) => { void sendLibraryItemToChat(now); }) },
     { separator: true },
     {
-      id: 'convert', label: prompt ? tr('Zmień na notatkę') : tr('Zmień na prompt'), icon: prompt ? 'note' : 'snippet',
+      id: 'convert', label: prompt ? tr('Zmień na notatkę') : tr('Zmień na prompt'), icon: prompt ? 'note' : 'snippet', testId: 'library-convert',
       onSelect: () => { convertLibraryItemUi(id); },
     },
   );

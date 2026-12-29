@@ -25,7 +25,10 @@ export type ItemProps = CommonProps & NativeDivProps & {
    * control at the end (--item-h-setting). A virtual list, which places its rows itself, draws them with the class `ui-row`.
    */
   density?: 'line' | 'two' | 'setting';
-  /** The actions take the place of `meta` while they show: for narrow panels, where a time or a number needs no room beside them. */
+  /**
+   * For narrow panels: `meta` stands at the end of the title, so the description has the whole row, and the actions (`IconButton`s of
+   * size `xs`) take its place while the row is under the pointer or reached with the keyboard. The row keeps its height.
+   */
   swapsMeta?: boolean;
   selected?: boolean;
   /** Runs on a click anywhere on the row except the actions, and on Enter or Space on the focused row. */
@@ -72,14 +75,16 @@ export function Item({ title, media, description, meta, actions, density = 'line
     onClick(e);
   };
 
+  // With swapsMeta an empty one keeps the title clear of the actions.
+  const metaSlot = meta != null || (swapsMeta && actions != null) ? <span className="ui-item-meta">{meta}</span> : null;
   const body = (
     <>
       {media != null ? <span className="ui-item-media">{media}</span> : null}
       <span className="ui-item-text">
-        <span className="ui-item-title">{title}</span>
+        {swapsMeta ? <span className="ui-item-head"><span className="ui-item-title">{title}</span>{metaSlot}</span> : <span className="ui-item-title">{title}</span>}
         {description != null ? <span className="ui-item-description">{description}</span> : null}
       </span>
-      {meta != null ? <span className="ui-item-meta">{meta}</span> : null}
+      {swapsMeta ? null : metaSlot}
     </>
   );
   const focusProps = {

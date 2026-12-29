@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { CodeEditor } from './CodeEditor';
-import { checkFileOnDisk, editFile, fileErrorLabel, fileLabel, isFileDirty, loadDiskText, overwriteFileOnDisk, reloadFileFromDisk, retryFile, saveFile, saveFileAs, setFileDataView, setFileMarkdownView, toggleFileWrap, useFileStore } from '../files';
+import { checkFileOnDisk, closeFile, editFile, fileErrorLabel, fileLabel, isFileDirty, loadDiskText, overwriteFileOnDisk, reloadFileFromDisk, retryFile, saveFile, saveFileAs, setFileDataView, setFileMarkdownView, toggleFileWrap, useFileStore } from '../files';
 import { detectDelimiter, isDelimitedPath, parseDelimited, TABLE_VIEW_ROWS } from '../../../shared/csv';
 import { DataTable, ImageView, LargeTextView } from './FileViews';
 import { handleZoomKey, setFileZoom, stepFileZoom, useFileZoom } from '../fileZoom';
@@ -9,6 +9,7 @@ import { findKey } from '../../../shared/findText';
 import { useI18n } from '../i18n';
 import { getUi, useStore } from '../store';
 import { matchesShortcut } from '../shortcuts';
+import { FILE_GONE } from '../../../shared/editorSource';
 import { fullProjectPath } from '../../../shared/platform';
 import { FileIcon } from './FileIcon';
 import { useShownFileId, useSplitItems } from '../splitView';
@@ -17,6 +18,7 @@ import { useSftpStore } from '../sftpStore';
 import { downloadRemoteFile } from '../remoteOpen';
 import { RemoteLogin } from './RemoteLogin';
 import { Button, Callout, EmptyState, SegmentedControl, Spinner, type CalloutProps, type MenuItem } from '../ui';
+import { Problem } from '../ui/Problem';
 import { useIsNarrow } from '../ui/useIsNarrow';
 import { WorkHead } from '../ui/WorkHead';
 
@@ -33,6 +35,9 @@ const formatSize = (bytes: number, language: string): string =>
 function Notice({ live, ...callout }: CalloutProps & { live?: 'alert' | 'status' }) {
   return <div className="file-notice" role={callout.tone === 'danger' ? undefined : live}><Callout {...callout} /></div>;
 }
+
+/** What the file operations say of a path that is not there (files_core::ops): advice for a list, not for a tab. */
+const ENTRY_GONE = 'Plik lub folder już nie istnieje. Odśwież listę.';
 
 /** The view is being read. */
 function Loading({ text }: { text: string }) {
@@ -148,10 +153,13 @@ export function FileEditor() {
   const conflictText = remote
     ? { save: tr('Nie zapisano: plik zmienił się na serwerze w trakcie edycji.'), changed: tr('Plik zmienił się na serwerze. Masz tu niezapisane zmiany.'), reload: tr('Wczytaj z serwera (odrzuć moje zmiany)') }
     : { save: tr('Nie zapisano: plik zmienił się na dysku w trakcie edycji.'), changed: tr('Plik zmienił się na dysku. Masz tu niezapisane zmiany.'), reload: tr('Wczytaj z dysku (odrzuć moje zmiany)') };
-  // A file the editor cannot show: why (an error is in the notice above), and what can be done with it.
-  const unshownText = doc.status === 'error' ? undefined
-    : remote ? tr('Tego pliku nie można pokazać w edytorze (plik binarny lub za duży). Możesz go pobrać na ten komputer.')
+  // A file the editor cannot show: why, and what can be done with it.
+  const unshownText = remote ? tr('Tego pliku nie można pokazać w edytorze (plik binarny lub za duży). Możesz go pobrać na ten komputer.')
       : doc.status === 'binary' ? tr('Ten plik jest binarny lub ma nieobsługiwane kodowanie. Otwórz go w edytorze albo menedżerze plików.') : undefined;
+  const reconnect = remote && !hasSession && !connecting ? { label: tr('Połącz ponownie'), onClick: () => void ensureSession(remote.hostId) } : undefined;
+  const again = { label: tr('Spróbuj ponownie'), onClick: () => void retryFile(doc.id) };
+  const outside = canOpenExternally ? { label: tr('Otwórz w edytorze'), onClick: () => window.mc.openInEditor(path) } : undefined;
+  const isMissing = doc.error === FILE_GONE || doc.error === ENTRY_GONE;
   const fileActions = <>
     <Button onClick={() => void retryFile(doc.id)}>{tr('Spróbuj ponownie')}</Button>
     {remote && (doc.status === 'binary' || doc.status === 'tooLarge') && <Button variant="primary" onClick={() => void downloadRemoteFile(remote.hostId, remote.path)}>{tr('Pobierz')}</Button>}
@@ -175,7 +183,12 @@ export function FileEditor() {
       <span role="status" data-testid="editor-save-status" data-state={dirty ? 'dirty' : undefined} className="editor-save-status">{doc.saving ? fileLabel('saving', language) : dirty ? fileLabel('dirty', language) : doc.status === 'ready' ? fileLabel('saved', language) : ''}</span>
       {remote && <RemoteLogin hostId={remote.hostId} hostLabel={hostLabel} />}
       {sudoHost && <Notice tone="info" testId="remote-notice" data-field="sudo-rights">{tr('Karty edytora otwierają pliki z uprawnieniami użytkownika SSH (bez sudo).')}</Notice>}
-      {doc.error && <Notice tone="danger" testId="remote-notice"
+      {/* Nothing is shown of this file: what happened and the ways out are one thing. */}
+      {doc.status === 'error' && <div className="file-notice"><Problem testId="remote-notice" action={reconnect ?? again}
+        second={isMissing ? { label: tr('Zamknij kartę'), onClick: () => void closeFile(doc.id) } : reconnect ? again : outside}>
+        {isMissing ? tr('Tego pliku już nie ma.') : errorText(fileErrorLabel(doc.error ?? '', language)) || tr('Nie udało się wczytać pliku.')}
+      </Problem></div>}
+      {doc.error && doc.status !== 'error' && <Notice tone="danger" testId="remote-notice"
         actions={remote && !hasSession && !connecting ? <Button size="sm" onClick={() => void ensureSession(remote.hostId)}>{tr('Połącz ponownie')}</Button> : undefined}>
         <span className="file-notice-text">{errorText(fileErrorLabel(doc.error, language))}</span>
       </Notice>}
@@ -209,7 +222,7 @@ export function FileEditor() {
       {doc.status === 'table' && doc.view?.kind === 'table' && <DataTable columns={doc.view.columns} types={doc.view.types} rows={doc.view.rows} finder={finder} note={`${doc.view.format.toUpperCase()} · ${doc.view.totalRows.toLocaleString(language)} ${{ en: 'rows', pl: 'wierszy', de: 'Zeilen', es: 'filas', fr: 'lignes', pt: 'linhas' }[language]} · ${doc.view.columns.length} ${{ en: 'columns', pl: 'kolumn', de: 'Spalten', es: 'columnas', fr: 'colonnes', pt: 'colunas' }[language]}${doc.view.rows.length < doc.view.totalRows ? ` · ${{ en: 'showing the first', pl: 'pokazano pierwsze', de: 'angezeigt: die ersten', es: 'mostrando las primeras', fr: 'affichage des premières', pt: 'a mostrar as primeiras' }[language]} ${doc.view.rows.length.toLocaleString(language)}` : ''}`} />}
       {doc.status === 'truncated' && !tableView && <LargeTextView key={doc.id} text={doc.text} notice={largeNotice} finder={finder} />}
       {doc.status === 'truncated' && <div className="file-editor-foot" data-keeps-clear="">{fileActions}</div>}
-      {(doc.status === 'binary' || doc.status === 'tooLarge' || doc.status === 'error') && <EmptyState className="file-unshown" icon={doc.status === 'error' ? 'warning' : 'file'} title={doc.name} description={unshownText} actions={fileActions} />}
+      {(doc.status === 'binary' || doc.status === 'tooLarge') && <EmptyState className="file-unshown" icon="file" title={doc.name} description={unshownText} actions={fileActions} />}
     </section>
   );
 }

@@ -54,9 +54,9 @@ export function registerTree(tree: ShownTree | null): void { shownTree = tree; }
 function refocusTree(): void {
   window.setTimeout(() => {
     const active = document.activeElement;
-    if (active && active !== document.body && !active.matches('.explorer-tree .tree-rows .file-entry:not(.selected)')) return;
+    if (active && active !== document.body && !active.matches('.explorer-tree .tree-rows .file-entry:not(.is-selected)')) return;
     if (shownTree?.focusSelected()) return;
-    document.querySelector<HTMLElement>('.explorer-tree .tree-rows .file-entry.selected')?.focus({ preventScroll: true });
+    document.querySelector<HTMLElement>('.explorer-tree .tree-rows .file-entry.is-selected')?.focus({ preventScroll: true });
   }, 120);
 }
 

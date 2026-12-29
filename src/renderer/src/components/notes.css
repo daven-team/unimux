@@ -1,7 +1,7 @@
 /* The Library editor of a note or prompt (column and tab) and a note as a tab; the Notes panel's own rules left with it in 1.3.0. */
 
 /* ── the editor (column and tab) ──────────────────────────────────────────── */
-.note-editor { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; }
+.note-editor { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .note-editor-head { display: flex; flex: none; align-items: center; gap: var(--space-1); padding: 0 var(--space-3) var(--space-3) var(--space-4); }
 .note-name {
   flex: 1; min-width: 0; height: var(--control-h-md); padding: 0 var(--space-3); border: 0; border-radius: var(--radius-sm); outline: none;
@@ -9,9 +9,14 @@
 }
 .note-name:focus-visible { outline: 1px solid var(--focus-line); outline-offset: -1px; box-shadow: var(--focus-ring); }
 .note-editor-tools { display: flex; flex: none; align-items: center; gap: var(--space-4); padding: 0 var(--space-3) var(--space-3) var(--space-6); }
-.note-editor-foot { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-4); padding: var(--space-4) var(--space-6); color: var(--text-muted); font-size: var(--text-xs); }
-/* In a low window with everything open the whole editor scrolls: the text never goes away. */
-.note-body { flex: 1 0 0; min-height: 96px; display: flex; }
+.note-editor-tools > :not(.note-head-tags) { flex: none; }
+.note-editor-foot { display: flex; flex: none; align-items: center; gap: var(--space-5); padding: var(--space-3) var(--space-6) var(--space-4); color: var(--text-muted); font-size: var(--text-xs); }
+.note-foot-time { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.note-body { flex: 1; min-height: 0; display: flex; }
+/* With more than the text in the editor, the text is as high as it is and scrolls with the rest. Side by side each half scrolls. */
+.is-joined > .note-body { flex: 1 0 auto; min-height: 96px; }
+.mode-split .is-joined > .note-body { flex: 1 0 160px; height: 0; }
+.note-editor:not(.mode-split) .is-joined :is(.note-preview, .markdown-preview-scroll) { overflow: visible; }
 .note-body > .text-code-editor, .note-body > .note-preview { flex: 1 1 0; min-width: 0; }
 /* The text lies on the ground of the panel or tab around it, without a band on the line of the cursor. */
 .note-body :is(.cm-editor, .cm-gutters, .cm-activeLine, .cm-activeLineGutter, .markdown-preview-scroll) { background: transparent; }
@@ -22,8 +27,8 @@
 .note-preview-empty:hover { color: var(--text-secondary); }
 .note-foot-tasks { display: inline-flex; align-items: center; gap: var(--space-2); font-variant-numeric: tabular-nums; }
 .note-foot-tasks.all { color: var(--status-ok); }
-.note-hint { opacity: .75; cursor: help; }
-.note-head-tags { display: flex; gap: var(--space-3); min-width: 0; overflow: hidden; color: var(--text-muted); font-size: var(--text-sm); white-space: nowrap; }
+/* A tag that has no room is not there at all. */
+.note-head-tags { display: flex; flex: 1; flex-wrap: wrap; gap: 0 var(--space-3); height: 1.4em; min-width: 0; overflow: hidden; line-height: 1.4; color: var(--text-muted); font-size: var(--text-sm); white-space: nowrap; }
 
 /* Tasks in a note's preview: real checkboxes, a done task struck through. */
 .note-preview .markdown-preview li.md-task { list-style: none; position: relative; }

@@ -351,9 +351,7 @@ export function LibraryPanel() {
           })}
           {shown.length > 0 && <div className={cx('lib-list-end', over?.key === null && 'is-drop')} aria-hidden="true" />}
           {!shown.length && (
-            <div data-testid="library-no-match" className="lib-no-match">
-              {tr('Nic nie pasuje do filtrów.')} <Button variant="link" size="sm" onClick={clearFilters}>{tr('Wyczyść')}</Button>
-            </div>
+            <EmptyState testId="library-no-match" icon="search" title={tr('Nic nie pasuje do filtrów.')} actions={<Button size="sm" onClick={clearFilters}>{tr('Wyczyść')}</Button>} />
           )}
         </PanelList>
       </>

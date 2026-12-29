@@ -160,6 +160,7 @@ try {
 
   // Copy id.
   await query('dark theme');
+  await app.click(tid('conv-more'));
   await app.click(tid('conv-copy-id'), 'Kopiuj ID');
   await sleep(300);
   const clip = await app.evaluate(`window.mc.clipboardRead ? window.mc.clipboardRead() : null`).catch(() => null);

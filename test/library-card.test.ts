@@ -93,6 +93,9 @@ describe('LibraryCard', () => {
     expect(css).toMatch(/\.lib-card\.drop-before/);
     expect(css).toMatch(/\.lib-card\.drop-after/);
     expect(css).toContain('var(--lib-color)');
+    // The text of the second line gives way first, or no tag would be seen in a panel.
+    expect(css).toMatch(/\.lib-card-text \{ flex: 0 999 auto/);
+    expect(css).toMatch(/\.lib-card-tags \{ flex: none; max-width: 50%/);
     // The look of a row is that of every list (ui/Item.css).
     expect(css).not.toMatch(/\.lib-card\s*\{/);
     expect(css).not.toMatch(/\u2014|\u2013/);

@@ -70,7 +70,12 @@ describe('lists', () => {
     const act = vi.fn();
     const { container } = await mount(h(ui.PanelList, { ariaLabel: 'Notatki' },
       h(ui.Item, { title: 'Plan', meta: '2 min', swapsMeta: true, onClick: vi.fn(), actions: h(ui.IconButton, { icon: 'pin', label: 'Przypnij', onClick: act }) })));
-    expect(container.querySelector('.ui-item--swaps .ui-item-meta')!.textContent).toBe('2 min');
+    // At the end of the title: the line under it has the whole row.
+    expect(container.querySelector('.ui-item--swaps .ui-item-head > .ui-item-meta')!.textContent).toBe('2 min');
+    // Never display: none, or Tab from the row would lose the focus, and out of the flow, or the row would grow under the pointer.
+    const css = readFileSync('src/renderer/src/ui/Item.css', 'utf8');
+    expect(css).not.toMatch(/ui-item--swaps[^{]*\{[^}]*display: (none|var)/);
+    expect(css).toMatch(/\.ui-item--swaps > \.ui-item-actions \{ position: absolute/);
     (container.querySelector('button[aria-label="Przypnij"]') as HTMLButtonElement).click();
     expect(act).toHaveBeenCalledOnce();
     expect(await axeViolations(container)).toEqual([]);

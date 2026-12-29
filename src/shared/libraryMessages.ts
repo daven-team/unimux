@@ -39,6 +39,7 @@ export const libraryMessages = {
   'Zmień na prompt': ['Change to prompt', 'In Prompt umwandeln', 'Cambiar a prompt', 'Changer en prompt', 'Mudar para prompt'],
   'Wyślij do komórki': ['Send to cell', 'An Zelle senden', 'Enviar a la celda', 'Envoyer à la cellule', 'Enviar para a célula'],
   'Wyślij do wszystkich komórek': ['Send to all cells', 'An alle Zellen senden', 'Enviar a todas las celdas', 'Envoyer à toutes les cellules', 'Enviar para todas as células'],
+  'Wyślij gdzie indziej': ['Send somewhere else', 'Woandershin senden', 'Enviar a otro lugar', 'Envoyer ailleurs', 'Enviar para outro lugar'],
   'Wyślij do czatu': ['Send to chat', 'An den Chat senden', 'Enviar al chat', 'Envoyer à la discussion', 'Enviar para o chat'],
   'Wyślij od razu': ['Send right away', 'Sofort senden', 'Enviar de inmediato', 'Envoyer tout de suite', 'Enviar de imediato'],
   'Zmienne': ['Variables', 'Variablen', 'Variables', 'Variables', 'Variáveis'],

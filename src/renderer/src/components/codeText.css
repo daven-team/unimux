@@ -4,7 +4,7 @@
 .text-code-editor .cm-editor { height: 100%; }
 .text-code-editor.loading { background: transparent; }
 /* In a note the text is the page itself: no box, and the caret alone says that the keys go there. */
-.note-editor .text-code-editor, .note-editor .text-code-editor:has(.cm-content:focus-visible) { flex: 1; margin: 0 var(--space-4); border: 0; border-radius: 0; outline: 0; box-shadow: none; }
+.note-editor .text-code-editor, .note-editor .text-code-editor:has(.cm-content:focus-visible) { flex: 1; border: 0; border-radius: 0; outline: 0; box-shadow: none; }
 
 /* Snippet variables: {{name}} and {{name:default}}. */
 .snip-var { color: var(--syntax-literal); background: var(--surface-active); border-radius: var(--radius-xs); box-shadow: 0 0 0 1px var(--border-subtle); }

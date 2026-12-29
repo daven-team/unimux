@@ -9,7 +9,7 @@ import { openDiffTab } from '../files';
 import { baseName, chipRefs, dirName, letterOf } from '../../../shared/gitUi';
 import { FileIcon } from './FileIcon';
 import { branchLine, GitGraph, GRAPH_ROW, graphLanes } from './GitGraph';
-import { Badge, Button, Callout, Icon, IconButton, openMenu, SearchField } from '../ui';
+import { Badge, Button, Callout, EmptyState, Icon, IconButton, openMenu, SearchField } from '../ui';
 import './gitPanel.css';
 
 /** Loaded rows stop here: the list stays light, a filter or the search finds older commits. */
@@ -138,7 +138,9 @@ export function GitHistory({ projectId, folder, historyKey, initial, opts, nonce
         onScroll={(e) => { const el = e.currentTarget; measure(); if (el.scrollHeight - el.scrollTop - el.clientHeight < 240) loadMore(); }}
       >
         {error && <Callout tone="danger" className="git-callout">{errorText(error)}</Callout>}
-        {!error && !loading && !commits.length && <p className="git-note">{initial ? tr('Repozytorium nie ma jeszcze commitów.') : tr('Brak commitów.')}</p>}
+        {!error && !loading && !commits.length && (query
+          ? <EmptyState icon="search" title={tr('Nic nie znaleziono.')} />
+          : <EmptyState title={initial ? tr('Repozytorium nie ma jeszcze commitów.') : tr('Brak commitów.')} />)}
         <div ref={rowsRef} className="git-rows">
           {slots.map((slot) => slot.kind === 'gap'
             ? <div key={`gap:${slots.indexOf(slot)}`} style={{ height: slot.rows * GRAPH_ROW }} aria-hidden />

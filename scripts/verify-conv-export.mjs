@@ -175,6 +175,7 @@ try {
   await app.until(`!!document.querySelector(${js(tid('dialog-conversation-search'))})`, 'search opened');
   await app.setValue(tid('conv-query'), 'createPool');
   await app.until(`document.querySelectorAll(${js(HIT)}).length === 1 && !/Indeksowanie/.test(document.querySelector(${js(tid('conv-status'))})?.textContent ?? '')`, 'codex hit', 60000);
+  await app.click(tid('conv-more'));
   await app.click(tid('conv-export'), 'Eksportuj do Markdown');
   await app.until(`document.querySelector(${js(PREVIEW)})?.textContent.includes('## Codex')`, 'codex export');
   // The option is remembered from the cell's export.

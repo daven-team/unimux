@@ -153,8 +153,8 @@ export const LibraryCard = memo(function LibraryCard(props: LibraryCardProps) {
         {fields.updatedAt > 0 && <span>{shortAgo(language, fields.updatedAt, now)}</span>}
       </>}
       actions={<>
-        {prompt && <IconButton className="lib-card-edit" testId={`library-edit-${id}`} icon="edit" size="sm" label={tr('Edytuj prompt {name}', { name: title })} onClick={onEdit} onKeyDown={stop} />}
-        <IconButton icon="pin" size="sm" label={pinLabel} pressed={fields.pinned} onClick={onTogglePin} onKeyDown={stop} />
+        {prompt && <IconButton className="lib-card-edit" testId={`library-edit-${id}`} icon="edit" size="xs" label={tr('Edytuj prompt {name}', { name: title })} onClick={onEdit} onKeyDown={stop} />}
+        <IconButton icon="pin" size="xs" label={pinLabel} pressed={fields.pinned} onClick={onTogglePin} onKeyDown={stop} />
       </>}
     />
   );

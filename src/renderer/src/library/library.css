@@ -19,25 +19,27 @@
 .lib-card-emoji { font-size: var(--text-lg); line-height: 1; }
 .lib-card-title { font-weight: var(--weight-medium); }
 .lib-card-title mark, .lib-card-text mark { border-radius: var(--radius-xs); background: var(--find-match); color: inherit; }
-/* The second line: how many tasks are done, the start of the text, and the tags, which give way last. */
+/* The second line: how many tasks are done, the start of the text, which gives way first, and the tags, at most half of the line. */
 .lib-card-line { display: flex; align-items: baseline; gap: var(--space-3); min-width: 0; }
-.lib-card-text { flex: 0 1 auto; min-width: 4em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lib-card-text { flex: 0 999 auto; min-width: 4em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lib-var { font-family: var(--font-mono); }
 .lib-card-count { display: inline-flex; flex: none; align-items: center; align-self: center; gap: var(--space-1); font-variant-numeric: tabular-nums; }
 .lib-card-count.is-done { color: var(--status-ok); }
-.lib-card-tags { flex: 0 9 auto; min-width: 0; overflow: hidden; color: var(--text-muted); text-overflow: ellipsis; white-space: nowrap; }
+.lib-card-tags { flex: none; max-width: 50%; overflow: hidden; color: var(--text-muted); text-overflow: ellipsis; white-space: nowrap; }
 .lib-card-tag { cursor: pointer; }
 .lib-card-tag + .lib-card-tag { margin-left: var(--space-2); }
 .lib-card-tag:hover, .lib-card-tag.is-on { color: var(--text-primary); }
 
 /* The one editor (LB-2.3): what the note editor has beside its name and text. */
-.lib-editor-grow { flex: 1; }
-.lib-editor-details, .lib-editor-vars { display: flex; flex: none; flex-direction: column; gap: var(--space-3); padding: var(--space-1) var(--space-6) var(--space-5); }
-.lib-editor-details[hidden] { display: none; }
-.lib-editor-details > button { align-self: flex-start; }
-.lib-editor-vars { max-height: 40%; padding-bottom: 0; overflow: auto; }
+/* One area scrolls: the text alone, or with the details or the variables of a prompt around it all of them together. The send
+   button and the last line stay under it. */
+.lib-editor-scroll { display: flex; flex: 1; flex-direction: column; min-height: 0; overflow: hidden; }
+.lib-editor-scroll.is-joined { overflow-y: auto; }
+.lib-editor-form { display: flex; flex: none; flex-direction: column; gap: var(--space-3); box-sizing: border-box; width: 100%; max-width: 480px; padding: var(--space-1) var(--space-6) var(--space-4); }
+.lib-editor-form[hidden] { display: none; }
 .lib-editor-label { margin: 0 calc(-1 * var(--space-4)); }
-.lib-editor-actions { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-4) var(--space-6) 0; }
+.lib-editor-facts { display: flex; flex-wrap: wrap; gap: 0 var(--space-5); margin: var(--space-2) 0 0; color: var(--text-muted); font-size: var(--text-xs); }
+.lib-editor-actions { display: flex; flex: none; align-items: center; gap: var(--space-1); padding: var(--space-4) var(--space-6) 0; }
 
 /* The panel (LB-2.4): the right column's one panel: search, kind and the list. */
 .lib-panel { position: relative; display: flex; flex: 1; flex-direction: column; min-height: 0; overflow: hidden; }
@@ -47,7 +49,6 @@
 /* Below the last row: where a row dragged past the end lands (the end of its own kind). */
 .lib-list-end { position: relative; flex: none; min-height: var(--space-8); }
 .lib-list-end.is-drop::after { top: 0; }
-.lib-no-match { padding: var(--space-4); color: var(--text-secondary); font-size: var(--text-sm); }
 .lib-empty { flex: 1; }
 /* .md / .txt files over the panel: a dashed frame and a hint over the list. */
 .lib-panel.is-file-drop { box-shadow: inset 0 0 0 2px var(--accent); }
