@@ -121,6 +121,13 @@ impl ChatThread {
     pub fn ordered_at(&self) -> i64 {
         self.last_message.as_ref().map_or(self.updated_at, |last| last.at)
     }
+
+    /// The answers for the user that they have not read. What a program or another agent asked for is theirs to read, unless the
+    /// user wrote there too (`asListed` of chatList.ts).
+    pub fn letters(&self) -> u32 {
+        let is_theirs = self.user_wrote || self.spawn.is_none() && self.automation.is_none();
+        if is_theirs { self.unread } else { 0 }
+    }
 }
 
 /// See [`ChatThread::last_message`]: one line of at most 160 characters, secrets masked.

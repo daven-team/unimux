@@ -1,13 +1,16 @@
 /** Tells the window which chats are open (shell/openChats.ts): Ctrl+Tab walks them together with the open files. */
 import { useEffect, useMemo } from 'react';
 import { agentModeSettingsOf, shownThreadsOf } from '../../../shared/chat';
+import { isUnseen, letters } from '../../../shared/chatList';
 import { useAgentLooks } from '../catalog/agentLooks';
 import { showTerminalTabs } from '../files';
+import { useI18n } from '../i18n';
 import { isChatKey, useOpenChats, type OpenChat } from '../shell/openChats';
 import { useStore } from '../store';
 import { AgentAvatar } from './AgentAvatar';
 import { agentStatus, moodOf } from './agentDirectory';
 import { openThread, useAgent, useAgentUi } from './agentUi';
+import { UnseenDot } from './ListRow';
 import { shownTitle } from './machineLine';
 import { useThread, useThreads } from './threadIndex';
 import { StatusMark, UnreadBadge } from './threadMarks';
@@ -42,10 +45,12 @@ function Title({ chatKey }: PartProps) {
 }
 
 function Mark({ chatKey }: PartProps) {
+  const { tr } = useI18n();
   const thread = useThread(threadIdOf(chatKey));
   if (!thread) return null;
   const status = agentStatus([thread]);
-  return status === 'idle' ? <UnreadBadge count={thread.unread} /> : <StatusMark status={status} threads={[thread]} />;
+  if (status !== 'idle') return <StatusMark status={status} threads={[thread]} />;
+  return isUnseen(thread) ? <UnseenDot label={tr('Nowa odpowiedź')} /> : <UnreadBadge count={letters(thread)} />;
 }
 
 const parts = { Face, Title, Mark };

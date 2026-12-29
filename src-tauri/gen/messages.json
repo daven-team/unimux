@@ -2744,6 +2744,7 @@
 "Archiwum ({count})":["Archive ({count})","Archiv ({count})","Archivo ({count})","Archives ({count})","Arquivo ({count})"],
 "Pokaż wszystkie":["Show all","Alle anzeigen","Mostrar todos","Tout afficher","Mostrar todos"],
 "jeszcze {n}":["{n} more","{n} weitere","{n} más","{n} de plus","mais {n}"],
+"Nowa odpowiedź":["New answer","Neue Antwort","Respuesta nueva","Nouvelle réponse","Nova resposta"],
 "Wszystko przeczytane":["All caught up","Alles gelesen","Todo leído","Tout est lu","Tudo lido"],
 "Oznacz wszystkie jako przeczytane":["Mark all as read","Alle als gelesen markieren","Marcar todos como leídos","Tout marquer comme lu","Marcar todos como lidos"],
 "Nie udało się wczytać czatów":["The chats could not be loaded","Die Chats konnten nicht geladen werden","No se pudieron cargar los chats","Impossible de charger les chats","Não foi possível carregar os chats"],
