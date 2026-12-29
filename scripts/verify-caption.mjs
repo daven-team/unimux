@@ -57,10 +57,12 @@ const check = (name, ok, detail = '') => { results.push({ name, ok: !!ok, detail
 
 const MAX_RATIO = 0.02;
 const CHANNEL_TOLERANCE = 8;
-/** The background of the 1.1.4 references, and ours since 1.3.0: the chrome colour (WINDOW_BG of tokens.ts). Pixels are
+/** The background of the 1.1.4 references, and ours since 1.3.0: the chrome colour of the dark theme. Pixels are
  * compared raw or as their distance from their own background (L.diffForeground), so only the background colour may differ. */
 const REF_BG = [0x0d, 0x0d, 0x0d];
-const OUR_BG = L.hexRgb(/export const WINDOW_BG = '(#[0-9a-f]{6})'/i.exec(readFileSync(join(L.root, 'src', 'renderer', 'src', 'theme', 'tokens.ts'), 'utf8'))[1]);
+const load = async (file) => (await runnerImport(resolve(L.root, file), { configFile: false, logLevel: 'silent', root: L.root })).module;
+const OUR_BG = L.hexRgb((await load('src/renderer/src/theme/themeColors.ts')).themeColors('dark').caption.background);
+const { addProject, addTab, defaultState } = await load('src/shared/state.ts');
 /** Window height (DIP) of the maximized look: below a 1080 px monitor at 200 percent, so Windows never moves it onto one
  * (300 DIP was too short: the first-run page then draws into the cropped 40 DIP). */
 const MAX_LOOK_H = 450;
@@ -104,11 +106,12 @@ async function hitAt(wc, x, y) {
   return { code: hit ? hit.hit : null, hwnd: hit?.hwnd, class: hit?.class, chain };
 }
 
-/** Starts the check build off-screen on a scratch data dir (state.json written first when given). */
-async function launch(scratch, state) {
+/** Starts the check build off-screen on a scratch data dir with `state`, dark whatever Windows is set to: 1.1.4 knew no other theme. */
+async function launch(scratch, state = defaultState('win32')) {
   const dataDir = join(scratch, 'data');
   mkdirSync(dataDir, { recursive: true });
-  if (state) writeFileSync(join(dataDir, 'state.json'), JSON.stringify(state));
+  const settings = { ...state.settings, appearance: { ...state.settings.appearance, theme: 'dark' } };
+  writeFileSync(join(dataDir, 'state.json'), JSON.stringify({ ...state, settings }));
   const port = await freePort();
   const env = scrubAppEnv({ ...process.env, ...scratchHome(scratch).env, MC_DATA_DIR: dataDir, MC_DEBUG_PORT: String(port), MC_OFFSCREEN: '1' });
   const child = spawnApp({ env });
@@ -410,8 +413,7 @@ async function detachedCheck(wc, percent) {
   const scratch = mkdtempSync(join(tmpdir(), 'unimux-caption-detached-'));
   let child = null;
   try {
-    const load = async (file) => (await runnerImport(resolve(L.root, file), { configFile: false, logLevel: 'silent', root: L.root })).module;
-    const [{ addProject, addTab, defaultState }, { layoutForCount }] = await Promise.all([load('src/shared/state.ts'), load('src/shared/layout.ts')]);
+    const { layoutForCount } = await load('src/shared/layout.ts');
     const projectDir = join(scratch, 'project');
     mkdirSync(projectDir, { recursive: true });
     let state = addProject(defaultState('win32'), { name: 'P', path: projectDir });

@@ -6,8 +6,9 @@ use super::js::{self, Js, Throw};
 use serde_json::{Map, Value, json};
 
 pub const LANGUAGES: [&str; 6] = ["en", "pl", "de", "es", "fr", "pt"];
-pub const SSH_THEME_IDS: [&str; 7] = [
+pub const SSH_THEME_IDS: [&str; 8] = [
     "unimux-dark",
+    "unimux-classic",
     "unimux-midnight",
     "unimux-cyberpunk",
     "unimux-fjord",

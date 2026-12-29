@@ -8,6 +8,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useI18n } from '../i18n';
 import { readCaptionPointer, type CaptionPointer } from '../../../shared/caption';
+import { useTheme } from '../theme/theme';
+import { themeColors } from '../theme/themeColors';
 import { uiZoom } from '../uiZoom';
 import { captionHitRects, captionLayout, fadeTo, fadeValue, paintCaption, type CaptionButton, type CaptionLayout, type Fade } from '../captionPaint';
 
@@ -30,6 +32,7 @@ interface Size { clientWidth: number; canvasWidth: number; height: number; scale
 
 function CaptionLayer() {
   const { tr } = useI18n();
+  const look = themeColors(useTheme()).caption;
   const canvas = useRef<HTMLCanvasElement>(null);
   const [size, setSize] = useState<Size | null>(null);
   const [maximized, setMaximized] = useState(false);
@@ -105,7 +108,7 @@ function CaptionLayer() {
   }, [areaKey, labelKey]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => window.mc.windowControls.setCaptionArea(null), []);
 
-  // Paint: at once for a state or size change, then per frame while a hover fade runs.
+  // Paint: at once for a change of the state, the size or the theme, then per frame while a hover fade runs.
   useLayoutEffect(() => {
     const el = canvas.current;
     if (!el || !size || !layout) return;
@@ -129,13 +132,13 @@ function CaptionLayer() {
         hover[b] = fadeValue(f, t);
         if (t < f.start + f.duration) running = true;
       }
-      paintCaption(ctx, layout, { hover, pressed: pointer.pressed, maximized }, { originX: 0, originY: 0, width: el.width, height: el.height, windows11, line: Math.max(1, Math.floor(size.cssScale)) }); // the border of the title bar: 1 CSS px, snapped down
+      paintCaption(ctx, layout, { hover, pressed: pointer.pressed, maximized }, { originX: 0, originY: 0, width: el.width, height: el.height, windows11, look, line: Math.max(1, Math.floor(size.cssScale)) }); // the border of the title bar: 1 CSS px, snapped down
       frame.current = running ? requestAnimationFrame(draw) : 0;
     };
     cancelAnimationFrame(frame.current);
     draw();
     return () => cancelAnimationFrame(frame.current);
-  }, [size, areaKey, pointer, maximized, windows11]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [size, areaKey, pointer, maximized, windows11, look]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Tooltips: the pointer is over the native child, not the page, so the hovered button's tooltip element gets the pointer
   // events the app's tooltip host listens to. A press hides it until the pointer leaves the button.

@@ -2,29 +2,26 @@
 // A choice applies at once: CellView hands the resolved theme to the open terminals.
 import { useId } from 'react';
 import {
-  FOLLOW_GLOBAL_THEME, hostThemeFromValue, hostThemeValue, resolveSshTheme, SSH_THEMES, sshThemeById, type SshTheme, type SshThemeId, type TerminalPalette,
+  FOLLOW_GLOBAL_THEME, hostThemeFromValue, hostThemeValue, HOST_SSH_THEMES, sshThemeById, sshThemeName, type SshThemeId, type TerminalPalette,
 } from '../../../../shared/sshThemes';
 import { useI18n } from '../../i18n';
 import { useStore } from '../../store';
 import { sshCellTheme } from '../../terminals/sshCellTheme';
-import { CARD_BG } from '../../theme/tokens';
+import { terminalLook } from '../../terminals/terminalLook';
+import { useTheme } from '../../theme/theme';
 import { Select } from '../../ui';
 import './sshTheme.css';
 
 /** The strip under a preview: the six accent colours of the theme. */
 const PALETTE: ReadonlyArray<keyof TerminalPalette> = ['red', 'green', 'yellow', 'blue', 'magenta', 'cyan'];
 
-/** The background an SSH cell really gets for these choices: the default without a chosen theme sits on the cell surface. */
-const cellBackground = (hostTheme: unknown, globalTheme: unknown): string => sshCellTheme(hostTheme, globalTheme)?.colors.background ?? CARD_BG;
-
 /** A small picture of a terminal in the theme: a prompt with a command, some output, the cursor and the palette strip. */
-function SshThemePreview({ theme, background, compact = false }: { theme: SshTheme; background: string; compact?: boolean }) {
-  const c = theme.colors;
-  const line = (parts: Array<[string, number]>) => (
+function SshThemePreview({ colors: c, compact = false }: { colors: Partial<TerminalPalette>; compact?: boolean }) {
+  const line = (parts: Array<[string | undefined, number]>) => (
     <span className="ssh-theme-line">{parts.map(([color, width], i) => <span key={i} style={{ background: color, width: `${width}%` }} />)}</span>
   );
   return (
-    <span className={`ssh-theme-preview${compact ? ' compact' : ''}`} style={{ background }} aria-hidden="true">
+    <span className={`ssh-theme-preview${compact ? ' compact' : ''}`} style={{ background: c.background }} aria-hidden="true">
       {line([[c.green, 24], [c.blue, 14], [c.foreground, 32]])}
       {!compact && <>
         {line([[c.foreground, 64]])}
@@ -41,15 +38,18 @@ export function SshThemeSelect({ value, onChange }: { value: string | undefined;
   const { tr } = useI18n();
   const labelId = useId();
   const setting = useStore((st) => st.s.settings.sshTheme);
+  // What an SSH cell really gets for these choices.
+  const app = terminalLook(useTheme());
+  const colors = sshCellTheme(value, setting)?.colors ?? app.colors;
   return (
     <div className="ui-field">
       <span id={labelId} className="ui-field__label">{tr('Motyw terminala')}</span>
       <div className="ssh-theme-select">
         <Select className="grow" aria-labelledby={labelId} value={hostThemeValue(value)} onChange={(e) => onChange(hostThemeFromValue(e.target.value))}>
-          <option value={FOLLOW_GLOBAL_THEME} title={tr('Motyw dla wszystkich hostów zmienisz w Ustawienia > Terminal i SSH.')}>{tr('Jak w ustawieniach ({name})', { name: sshThemeById(setting).name })}</option>
-          {SSH_THEMES.map((theme) => <option key={theme.id} value={theme.id}>{theme.name}</option>)}
+          <option value={FOLLOW_GLOBAL_THEME} title={tr('Motyw dla wszystkich hostów zmienisz w Ustawienia > Terminal i SSH.')}>{tr('Jak w ustawieniach ({name})', { name: sshThemeName(sshThemeById(setting), tr) })}</option>
+          {HOST_SSH_THEMES.map((theme) => <option key={theme.id} value={theme.id}>{sshThemeName(theme, tr)}</option>)}
         </Select>
-        <SshThemePreview theme={resolveSshTheme(value, setting)} background={cellBackground(value, setting)} compact />
+        <SshThemePreview colors={colors} compact />
       </div>
     </div>
   );

@@ -1,8 +1,9 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { hostFormDirty, hostToDraft, validateHostDraft, type SshHost } from '../src/shared/ssh';
 import {
-  ANSI_KEYS, DEFAULT_SSH_THEME, FOLLOW_GLOBAL_THEME, hostThemeFromValue, hostThemeValue, isSshThemeId, normalizeSshThemeId, resolveSshTheme,
-  SSH_THEME_IDS, SSH_THEMES, sshThemeById, type TerminalPalette,
+  ANSI_KEYS, DEFAULT_SSH_THEME, FOLLOW_GLOBAL_THEME, HOST_SSH_THEMES, hostThemeFromValue, hostThemeValue, isSshThemeId, normalizeSshThemeId, resolveSshTheme,
+  SSH_THEME_IDS, SSH_THEMES, sshThemeById, sshThemeName, type TerminalPalette,
 } from '../src/shared/sshThemes';
 import { defaultState, updateSshHost } from '../src/shared/state';
 
@@ -34,14 +35,22 @@ const lab = (channels: number[]) => {
 const difference = (a: string, b: string) => { const [p, q] = [lab(rgb(a)), lab(rgb(b))]; return Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]); };
 
 describe('SSH terminal theme registry', () => {
-  it('lists every id once, in the stored order, with a unique name', () => {
+  it('lists every id once, in the stored order, with a unique name; the default is called by what it does', () => {
+    const names = SSH_THEMES.map((t) => sshThemeName(t, (key) => key));
     expect(SSH_THEMES.map((t) => t.id)).toEqual([...SSH_THEME_IDS]);
     expect(new Set(SSH_THEMES.map((t) => t.id)).size).toBe(SSH_THEMES.length);
-    expect(new Set(SSH_THEMES.map((t) => t.name)).size).toBe(SSH_THEMES.length);
-    expect(SSH_THEMES.every((t) => t.name.trim().length > 0)).toBe(true);
-    expect(SSH_THEMES.length).toBeGreaterThanOrEqual(7);
+    expect(new Set(names).size).toBe(SSH_THEMES.length);
+    expect(names.every((name) => name.trim().length > 0)).toBe(true);
+    expect(names.slice(0, 2)).toEqual(['Jak aplikacja', 'Unimux Dark']);
+    expect(SSH_THEMES.length).toBeGreaterThanOrEqual(8);
     expect(isSshThemeId(DEFAULT_SSH_THEME)).toBe(true);
     expect(isSshThemeId(FOLLOW_GLOBAL_THEME)).toBe(false);
+  });
+
+  it('has the ids the backend keeps in the saved state', () => {
+    const rust = readFileSync('src-tauri/crates/unimux-state/src/normalize/settings.rs', 'utf8');
+    const list = /SSH_THEME_IDS: \[&str; \d+\] = \[([^\]]*)\]/.exec(rust)![1];
+    expect([...list.matchAll(/"([^"]+)"/g)].map((m) => m[1])).toEqual([...SSH_THEME_IDS]);
   });
 
   it('gives every theme the 16 ANSI colours and the base colours as valid hex (alpha only in the selection)', () => {
@@ -67,8 +76,8 @@ describe('SSH terminal theme registry', () => {
       check(id, 'selection', contrast(over(colors.selectionBackground, colors.background), bg), 1.25);
       // Errors and deleted lines (red) must not look like plain text.
       for (const key of ['red', 'brightRed'] as const) check(id, `${key} apart from the foreground`, difference(colors[key], colors.foreground), 30);
-      // The default keeps the colours terminals always had (Campbell); the new themes keep their accents and dim text legible.
-      if (id === DEFAULT_SSH_THEME) continue;
+      // Campbell stays as terminals always had it; the other themes keep their accents and dim text legible.
+      if (id === DEFAULT_SSH_THEME || id === 'unimux-classic') continue;
       // Programs paint backgrounds with `black` on a dark theme and with `white`/`brightWhite` on a light one, so those may sit
       // close to the background; text in them on a light theme stays readable only through the theme's contrast floor.
       const light = luminance(bg) > 0.5;
@@ -87,8 +96,8 @@ describe('SSH terminal theme registry', () => {
     expect(sshThemeById('unimux-daylight').minimumContrastRatio).toBe(4.5);
   });
 
-  it('keeps the default theme as the classic look (Campbell on the app background)', () => {
-    const dark = sshThemeById(DEFAULT_SSH_THEME);
+  it('keeps the look terminals had before themes as a theme of its own', () => {
+    const dark = sshThemeById('unimux-classic');
     expect(dark.name).toBe('Unimux Dark');
     expect(dark.colors).toMatchObject({ background: '#0d0d0d', foreground: '#cccccc', red: '#c50f1f', brightBlue: '#3b78ff' });
   });
@@ -117,6 +126,13 @@ describe('SSH terminal theme choice', () => {
     expect(hostThemeValue('unimux-fjord')).toBe('unimux-fjord');
     expect(hostThemeFromValue(FOLLOW_GLOBAL_THEME)).toBeUndefined();
     expect(hostThemeFromValue('unimux-fjord')).toBe('unimux-fjord');
+  });
+
+  it('offers a host the dark theme under the id 1.2.8 knows, and "like the app" only through the setting', () => {
+    expect(HOST_SSH_THEMES.map((t) => t.id)).toEqual(SSH_THEME_IDS.filter((id) => id !== DEFAULT_SSH_THEME));
+    for (const { id } of HOST_SSH_THEMES) expect(hostThemeValue(hostThemeFromValue(id)), id).toBe(id);
+    expect(hostThemeFromValue('unimux-classic')).toBe('unimux-dark');
+    expect(hostThemeValue('unimux-classic')).toBe('unimux-classic');
   });
 
   it('edits the host theme through the host form (follow the setting = no field)', () => {

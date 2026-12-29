@@ -1,5 +1,5 @@
-// PageArt: the quiet drawings of empty pages. Our motif is the rounded tile of the grid. Colours come from tokens alone, the
-// one touch of the accent marks what the page is about, and nothing moves but one short fade. Not exported from ui/index
+// PageArt: the quiet drawings of empty pages. Our motif is the rounded tile of the grid. Colours come from tokens alone, one
+// darker touch marks what the page is about, and nothing moves but one short fade. Not exported from ui/index
 // (see PageFrame.tsx); a large drawing for the whole page goes into `behind` of its state.
 import type { ReactNode } from 'react';
 import { cx } from './cx';
