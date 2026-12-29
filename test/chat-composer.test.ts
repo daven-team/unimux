@@ -336,7 +336,7 @@ describe('composer of a thread', () => {
   });
 
   it('sends into the conversation while the agent works, or later when the user says so', async () => {
-    const rows = ['Attach files', 'Use a skill', 'Side questionWait for the agent’s first answer.', 'New chat'];
+    const rows = ['Attach files', 'Ask about your screen', 'Use a skill', 'Side questionWait for the agent’s first answer.', 'New chat'];
     await write('x');
     expect(await plus()).toEqual(rows);
     await work();
@@ -473,7 +473,7 @@ describe('composer of a thread', () => {
     await work();
     await click(q('chat-stop'));
     await write('x');
-    expect([stopSays(), (await plus()).length]).toEqual(['Stopping', 4]);
+    expect([stopSays(), (await plus()).length]).toEqual(['Stopping', 5]);
     await show(`c${++threads}`);
     const other = threadId;
     await look(other);
@@ -581,7 +581,7 @@ describe('composer of a thread', () => {
       const title = () => q('chat-queue').getAttribute('aria-label');
       await work(false);
       await write('x');
-      expect([(await plus()).length, q('chat-send').title]).toEqual([4, 'Send message (Enter)']);
+      expect([(await plus()).length, q('chat-send').title]).toEqual([5, 'Send message (Enter)']);
       await queued('a');
       expect([title(), q('chat-queue-send-a')]).toEqual(['Goes out when the agent is done', null]);
       await queued('a', 'b');

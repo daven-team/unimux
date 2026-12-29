@@ -116,7 +116,7 @@ describe('settings page on the registry', { timeout: 60_000 }, () => {
   it('groups the sections in nav order and opens them with their rows', async () => {
     const tabs = [...view.container.querySelectorAll('[role=tab]')].map((t) => t.getAttribute('data-testid'));
     // "Działanie aplikacji" comes with the first of its parts (settings/services.ts).
-    expect(tabs).toEqual(['general', 'appearance', 'chat', 'alerts', 'shortcuts', 'providers', 'behaviour', 'terminal', 'advanced'].map((id) => `settings-section-${id}`));
+    expect(tabs).toEqual(['general', 'appearance', 'chat', 'voice', 'alerts', 'shortcuts', 'providers', 'behaviour', 'terminal', 'advanced'].map((id) => `settings-section-${id}`));
     expect([...view.container.querySelectorAll('.settings-nav-group')].map((g) => [g.textContent, g.nextElementSibling?.getAttribute('data-testid')])).toEqual([['Ten komputer', 'settings-section-behaviour']]);
     await until(() => !!row('general.language'));
     expect(await axeViolations($('[data-testid="settings-nav"]')!)).toEqual([]);

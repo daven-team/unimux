@@ -526,7 +526,7 @@ describe('Settings sections on the primitives, continued', () => {
       return said;
     };
     expect(await record({ voice: true })).toEqual([undefined, true]);
-    expect(await record({})).toEqual(['Ctrl+Shift+Y', false]);
+    expect(await record({ voice: false })).toEqual(['Ctrl+Shift+Y', false]);
     features.mockRestore();
   });
 

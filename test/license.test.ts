@@ -35,7 +35,9 @@ describe('license', () => {
   it('both come with the app as files, on every system', () => {
     const app = 'src-tauri/crates/unimux-app';
     const resources = (file: string) => JSON.parse(read(`${app}/${file}`)).bundle.resources ?? {};
-    expect(resources('tauri.conf.json')).toEqual({ '../../../LICENSE': 'resources/LICENSE.txt', '../../../NOTICE': 'resources/NOTICE.txt' });
+    expect(resources('tauri.conf.json')).toEqual({ '../../../LICENSE': 'resources/LICENSE.txt', '../../../NOTICE': 'resources/NOTICE.txt',
+      // Of the library inside the voice program.
+      '../../../resources/licenses/Apache-2.0.txt': 'resources/LICENSE-Apache-2.0.txt' });
     // A system adds its own to these: Tauri merges two objects, a list in one of them would take the place of ours.
     for (const system of ['windows', 'macos']) expect(Array.isArray(resources(`tauri.${system}.conf.json`)), system).toBe(false);
   });

@@ -471,8 +471,8 @@ describe('waiting messages under a card', () => {
     expect(q('chat-queue-item-a')).not.toBeNull();
     await ask();
     expect([q('chat-queue'), q('chat-queue-line').textContent]).toEqual([null, 'Waiting messages: 2']);
-    // No, yes, the line, the plus, the field and the button that stops.
-    expect(controls()).toHaveLength(6);
+    // No, yes, the line, the plus, the field, the two buttons of the voice and the button that stops.
+    expect(controls()).toHaveLength(8);
     expect(await axeViolations(mounted.container)).toEqual([]);
     await click(q('chat-queue-line'));
     expect([q('chat-queue-line'), document.activeElement]).toEqual([null, q('chat-queue-edit-a')]);
@@ -510,7 +510,7 @@ describe('waiting messages under a card', () => {
 
   it('leaves a question with two choices a handful of controls', async () => {
     await askQuestion(which);
-    // Two choices, something else, skip, the plus, the field and the button that stops.
-    expect(controls()).toHaveLength(7);
+    // Two choices, something else, skip, the plus, the field, the two buttons of the voice and the button that stops.
+    expect(controls()).toHaveLength(9);
   });
 });
