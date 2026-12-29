@@ -1,31 +1,33 @@
 //! Which character and which colour an agent has on the desktop: the same as in the window (`builtInFace` of
-//! src/shared/agentFaces.ts, `faceOf` and `faceColor` of agentFace.ts). Both must give what `test/golden/agent-looks.jsonl` says.
+//! src/shared/agentFaces.ts, `faceOf` and `faceColor` of agentFace.ts). Both must give what `test/golden/agent-looks.jsonl` and
+//! `test/fixtures/face-tints.json` say.
 
 use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
 
 const FACES: [&str; 8] = ["owl", "cat", "bear", "robot", "sprout", "hedgehog", "frog", "rabbit"];
 
-/// `--face-1` to `--face-8`.
-const TINTS: [&str; 8] = ["#a9a4f0", "#cba4e6", "#e3a3c4", "#dda68c", "#cdbb95", "#a9c08f", "#6fbfc0", "#8cc0d6"];
+/// `FACE_COLORS`.
+const TINTS: [&str; 10] =
+    ["#7888f0", "#ab7be8", "#e88fbd", "#f08a4b", "#e8b04a", "#6fbf73", "#45b8b4", "#54a8ea", "#e0626c", "#b98a62"];
 
 /// `BUILT_IN_FACES`: the character and the number of the tint, from 1.
 const BUILT_IN: [(&str, &str, usize); 15] = [
-    ("claude", "cat", 1),
-    ("codex", "robot", 8),
-    ("gemini", "owl", 5),
-    ("opencode", "frog", 6),
-    ("cursor", "rabbit", 3),
-    ("grok", "bear", 4),
-    ("antigravity", "hedgehog", 2),
-    ("copilot", "sprout", 7),
-    ("cline", "bear", 2),
-    ("kimi", "cat", 6),
+    ("claude", "cat", 2),
+    ("codex", "robot", 10),
+    ("gemini", "owl", 4),
+    ("opencode", "frog", 3),
+    ("cursor", "rabbit", 7),
+    ("grok", "bear", 8),
+    ("antigravity", "hedgehog", 9),
+    ("copilot", "sprout", 6),
+    ("cline", "bear", 5),
+    ("kimi", "cat", 7),
     ("mistral", "owl", 8),
-    ("devin", "robot", 4),
-    ("pi", "sprout", 6),
-    ("qwen", "hedgehog", 5),
-    ("goose", "rabbit", 7),
+    ("devin", "robot", 3),
+    ("pi", "sprout", 1),
+    ("qwen", "hedgehog", 6),
+    ("goose", "rabbit", 1),
 ];
 
 /// `OLD_ICON_FACES`: the pictures of earlier builds.
@@ -48,9 +50,9 @@ const OLD_ICONS: [(&str, &str); 16] = [
     ("tag", "frog"),
 ];
 
-/// `CLAUDE_FACE_COLORS`, by the number of the tint.
+/// `CLAUDE_TINTS`, by the number of the tint.
 const CLAUDE_COLORS: [(&str, usize); 8] =
-    [("purple", 1), ("pink", 3), ("red", 4), ("orange", 4), ("yellow", 5), ("green", 6), ("cyan", 7), ("blue", 8)];
+    [("purple", 2), ("pink", 3), ("red", 9), ("orange", 4), ("yellow", 5), ("green", 6), ("cyan", 7), ("blue", 8)];
 
 /// `FACE_WORDS`: how a word starts that tells the job.
 const WORDS: [(&str, &str); 11] = [
@@ -66,9 +68,6 @@ const WORDS: [(&str, &str); 11] = [
     ("robot", "devops|ops|infra|shell|script|deploy|docker|server|backend"),
     ("hedgehog", "cod|kod|develop|dev|engineer|program|implement|build"),
 ];
-
-/// The page behind the faces (`WINDOW_BG`).
-const BACK: [f64; 3] = [19.0, 20.0, 22.0];
 
 /// What a file says about the look of its agent.
 #[derive(Debug, Clone, Default)]
@@ -120,7 +119,7 @@ fn face_of(file: &Written) -> &'static str {
             let text = folded(text);
             WORDS.iter().find(|(_, words)| words.split('|').any(|word| has_word(&text, word))).map(|(face, _)| *face)
         })
-        .unwrap_or_else(|| FACES[hash(file.name) / TINTS.len() % FACES.len()])
+        .unwrap_or_else(|| FACES[hash(file.name) / 8 % FACES.len()])
 }
 
 /// Whether a word of `text` starts with `word`.
@@ -142,40 +141,49 @@ fn folded(text: &str) -> String {
 
 fn color_of(file: &Written) -> String {
     if let Some(rgb) = file.color.and_then(rgb) {
-        return readable(rgb);
+        return nearest(rgb).into();
     }
     let tint = file.claude_color.and_then(|color| known(&CLAUDE_COLORS, color));
     TINTS[tint.map_or_else(|| hash(file.name) % TINTS.len(), |tint| tint - 1)].into()
 }
 
-/// `#rrggbb` as numbers.
+/// `#rrggbb` as shares of 1.
 fn rgb(text: &str) -> Option<[f64; 3]> {
     let hex = text.strip_prefix('#').filter(|hex| hex.len() == 6 && hex.bytes().all(|b| b.is_ascii_hexdigit()))?;
-    let part = |at: usize| u8::from_str_radix(&hex[at..at + 2], 16).ok().map(f64::from);
+    let part = |at: usize| u8::from_str_radix(&hex[at..at + 2], 16).ok().map(|part| f64::from(part) / 255.0);
     Some([part(0)?, part(2)?, part(4)?])
 }
 
-fn luminance(rgb: [f64; 3]) -> f64 {
-    let [r, g, b] =
-        rgb.map(|part| part / 255.0).map(|part| if part <= 0.04045 { part / 12.92 } else { ((part + 0.055) / 1.055).powf(2.4) });
-    0.2126 * r + 0.7152 * g + 0.0722 * b
+/// `nearestTint`: a file may name any colour, there are pictures of these tints only. A pale or a dark blue is a blue too, a
+/// grey gets the brown, and lightness counts a little, which tells brown from orange.
+fn nearest(color: [f64; 3]) -> &'static str {
+    let place = |[l, a, b]: [f64; 3]| {
+        let share = 0.13 / a.hypot(b);
+        [l * 0.25, a * share, b * share]
+    };
+    let color = seen(color);
+    if color[1].hypot(color[2]) < 0.02 {
+        return TINTS[9];
+    }
+    let own = place(color);
+    let away = |tint: &str| {
+        let there = place(seen(rgb(tint).expect("a tint")));
+        own.iter().zip(there).map(|(own, there)| (own - there).powi(2)).sum::<f64>()
+    };
+    TINTS.into_iter().min_by(|one, other| away(one).total_cmp(&away(other))).expect("the tints")
 }
 
-/// Made lighter until it can be read on the dark surfaces: a file may name any colour.
-fn readable(color: [f64; 3]) -> String {
-    let back = luminance(BACK) + 0.05;
-    // Added up like in the window, so both stop at the same step.
-    let mut white = 0.0;
-    let mut mixed = color;
-    while white <= 1.0 {
-        mixed = color.map(|part| (part + (255.0 - part) * white + 0.5).floor());
-        if (luminance(mixed) + 0.05) / back >= 5.0 {
-            break;
-        }
-        white += 0.05;
-    }
-    let [r, g, b] = mixed.map(|part| part as u8);
-    format!("#{r:02x}{g:02x}{b:02x}")
+/// Lightness and the two axes of colour as the eye sees them (OKLab).
+fn seen(color: [f64; 3]) -> [f64; 3] {
+    let [r, g, b] = color.map(|part| if part <= 0.04045 { part / 12.92 } else { ((part + 0.055) / 1.055).powf(2.4) });
+    let x = (0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b).cbrt();
+    let y = (0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b).cbrt();
+    let z = (0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b).cbrt();
+    [
+        0.2104542553 * x + 0.793617785 * y - 0.0040720468 * z,
+        1.9779984951 * x - 2.428592205 * y + 0.4505937099 * z,
+        0.0259040371 * x + 0.7827717662 * y - 0.808675766 * z,
+    ]
 }
 
 #[cfg(test)]
@@ -218,6 +226,20 @@ mod tests {
                 }),
             };
             assert_eq!((face, shown), (one.face.as_str(), one.shown), "{line}");
+        }
+    }
+
+    #[test]
+    fn a_colour_of_a_file_becomes_the_nearest_tint() {
+        #[derive(Deserialize)]
+        struct Row {
+            color: String,
+            tint: usize,
+        }
+        let rows: Vec<Row> = serde_json::from_str(include_str!("../../../../../test/fixtures/face-tints.json")).unwrap();
+        assert!(rows.len() > 150);
+        for Row { color, tint } in rows {
+            assert_eq!(nearest(rgb(&color).expect(&color)), TINTS[tint - 1], "{color}");
         }
     }
 }

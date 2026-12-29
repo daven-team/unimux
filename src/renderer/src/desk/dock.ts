@@ -71,7 +71,7 @@ function seat(view: DeskSeat): HTMLElement {
     return node;
   };
   const node = place(`seat ${view.key}`, make, view.label, view, () => [
-    face(view, FACE_PX), view.provider ? provider(view.provider) : null, mark(view.state, view.count),
+    face(view.key, view, FACE_PX), view.provider ? provider(view.provider) : null, mark(view.state, view.count),
   ]);
   node.dataset.state = view.state;
   node.toggleAttribute('data-pinned', view.pinned === true);

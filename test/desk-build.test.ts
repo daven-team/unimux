@@ -1,12 +1,16 @@
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { build, createServer, resolveConfig } from 'vite';
+import { FACE_COLORS, FACE_IDS, FACE_MOODS, facePicture } from '../src/shared/agentFaces';
+import { FACE_PICTURES } from '../src/shared/facePictures.gen';
 import { BUILTIN_PROVIDER_IDS } from '../src/shared/providers.gen';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 const root = join(__dirname, '..');
 const read = (path: string) => readFileSync(join(root, path), 'utf8');
+/** A text only the engine of the living face has. */
+const OF_THE_ENGINE = 'Unable to allocate a shader program';
 const policy = (html: string) => /<meta http-equiv="Content-Security-Policy" content="([^"]+)"/.exec(html)?.[1];
 
 describe('the built pages of the desktop', () => {
@@ -66,6 +70,15 @@ describe('the built pages of the desktop', () => {
       expect(svg, file).toMatch(/fill="#[0-9a-f]{3,6}"/i);
       expect(svg, file).not.toMatch(/var\(|style=/);
     }
+  });
+
+  it('has every picture of a face once, with the licence of what drew them, and not the engine that makes them move', () => {
+    const files = readdirSync(join(out, 'faces', FACE_PICTURES));
+    expect(files).toHaveLength(FACE_IDS.length * FACE_COLORS.length * FACE_MOODS.length);
+    expect(files).toContain(basename(facePicture({ face: 'cat', color: FACE_COLORS[1], mood: 'waiting' })));
+    expect(readFileSync(join(out, 'faces/NOTICE.txt'), 'utf8')).toContain('Permission is hereby granted, free of charge');
+    expect(read('node_modules/@meowsora/bloub-core/dist/webgl/program.js')).toContain(OF_THE_ENGINE);
+    for (const file of readdirSync(join(out, 'assets'))) expect(readFileSync(join(out, 'assets', file), 'utf8'), file).not.toContain(OF_THE_ENGINE);
   });
 
   it('the main window is built without them, before them, and keeps its files', async () => {
