@@ -27,7 +27,7 @@ const pickFolder = vi.fn(async (): Promise<string | null> => null);
 // A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
 const src = '../src/renderer/src/';
 const load = (path: string) => import(/* @vite-ignore */ src + path);
-let h: any; let store: any; let ui: any; let directory: any; let parts: any[]; let composer: any; let content: any; let channels: any; let toastRows: any;
+let h: any; let store: any; let ui: any; let directory: any; let parts: any[]; let composer: any; let header: any; let content: any; let channels: any; let toastRows: any; let threads: any;
 let mounted: Mounted | null = null;
 
 const chat = (id: string, o: object = {}): ChatThread => ({
@@ -99,10 +99,12 @@ beforeAll(async () => {
   ({ toastRows } = await load('ui/Toast'));
   await load('agent/mainHost');
   composer = (await load('agent/Composer')).Composer;
+  header = (await load('agent/ChatHeader')).ChatHeader;
   parts = [(await load('agent/AgentListHead')).AgentListActions, (await load('agent/AgentList')).AgentList, (await load('ui/ContextMenu')).ContextMenuHost, (await load('ui/ConfirmDialog')).ConfirmHost];
   await load('agent/newChatMenu');
   await (await load('features')).loadFeatures();
-  await (await load('agent/threadIndex')).initThreadIndex();
+  threads = await load('agent/threadIndex');
+  await threads.initThreadIndex();
 }, 60000);
 
 const known = new Set<string>();
@@ -337,8 +339,10 @@ describe('all projects', () => {
 describe('the project of a chat', () => {
   const Chat = () => {
     const { draft, visibleThreadId } = ui.useAgentUi();
-    return h(composer, { threadId: visibleThreadId, draft, onFirstSend: async () => 'x' });
+    return h('div', null, h(header, { thread: threads.getThread(visibleThreadId) ?? null, draft }), h(composer, { threadId: visibleThreadId, draft, onFirstSend: async () => 'x' }));
   };
+  /** What stands in grey behind the name in the head, and the button over the field. */
+  const told = () => [document.querySelector('.ui-work-head__detail')?.textContent ?? null, q('chat-project')?.textContent ?? null];
 
   it('is where the agent worked last, and another one is a click away with the text', async () => {
     await have(chat('two', { projectId: 'q', ...said(5) }));
@@ -358,13 +362,15 @@ describe('the project of a chat', () => {
     expect([projects.find((p: any) => p.id === activeProjectId).name, ui.useAgentUi.getState().draft.projectId, q('chat-project').textContent]).toEqual(['nowy', activeProjectId, 'nowy']);
   });
 
-  it('is only told in a chat that runs, and for an agent of a project', async () => {
+  it('is only told in a chat that runs, and for an agent of a project: in the head, with nothing over the field', async () => {
     await have(chat('one', said(9)), chat('doc', { agentRef: 'project:q:docs', projectId: 'q', ...said(3) }));
     await show({}, Chat);
     await act(async () => ui.openThread('one'));
-    expect([q('chat-project'), q('chat-project-name').textContent]).toEqual([null, 'sklep']);
+    expect(told()).toEqual(['one · sklep', null]);
     await act(async () => ui.openDraft('project:q:docs'));
-    expect([q('chat-project'), q('chat-project-name').textContent]).toEqual([null, 'blog']);
+    expect(told()).toEqual(['blog', null]);
+    await act(async () => ui.openDraft('unimux:a', 'p'));
+    expect(told()).toEqual([null, 'sklep']);
   });
 
   it('can be changed for a group until something was said in it', async () => {
@@ -379,7 +385,8 @@ describe('the project of a chat', () => {
     expect(saved).toMatchObject([{ id: 'g', projectId: 'q' }]);
     expect(archive).toHaveBeenCalledWith('new-p', true);
     expect([ui.useAgentUi.getState().visibleThreadId, content.contentOf('new-q').text, store.getS().activeProjectId]).toEqual(['new-q', 'Zaczynamy', 'q']);
+    expect(told()[1]).toBe('blog');
     await have(chat('new-q', { channelId: 'g', projectId: 'q', ...said(9) }));
-    expect([q('chat-project'), q('chat-project-name').textContent]).toEqual([null, 'blog']);
+    expect(told()).toEqual(['Team g · blog', null]);
   });
 });

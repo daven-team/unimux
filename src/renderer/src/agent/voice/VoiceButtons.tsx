@@ -1,5 +1,5 @@
 /** The buttons of the composer that listen: a conversation and dictation, or the line of the first download in their place. */
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import type { VoiceUse } from '../../../../shared/voice';
 import { useFeature } from '../../features';
 import { useI18n } from '../../i18n';
@@ -23,6 +23,8 @@ export interface VoiceButtonsProps {
   id: string;
   /** Nothing is written: only then a conversation is offered. */
   isEmpty: boolean;
+  /** Stands before the microphone. The conversation comes and goes on the other side of it, so nothing here moves under the pointer. */
+  children?: ReactNode;
 }
 
 /** Models that are on the disk are loaded in less than this: no line for them. */
@@ -51,7 +53,7 @@ function VoiceDownload({ id, use }: { id: string; use: VoiceUse }) {
   );
 }
 
-function Buttons({ id, isEmpty }: VoiceButtonsProps) {
+function Buttons({ id, isEmpty, children }: VoiceButtonsProps) {
   const { tr } = useI18n();
   const { starting = false, due = false } = useComposerContent(id);
   const isGroup = useThread(id)?.channelId !== undefined;
@@ -67,22 +69,27 @@ function Buttons({ id, isEmpty }: VoiceButtonsProps) {
   }, [use]);
   // The line stays until the end: between the last file and the models the buttons would be back for a moment.
   useEffect(() => { if (use !== null && isComingNow) setIsLate(true); }, [use, isComingNow]);
-  if (use !== null && (isLate || isComingNow)) return <VoiceDownload id={id} use={use} />;
+  const line = use !== null && (isLate || isComingNow) ? use : null;
   const isOff = use !== null || starting || due;
   const { startTalk } = chatHost();
   /** Not on the second click of two on the button that sent, which stood here a moment ago. */
   const press = (begin: (key: string) => void) => () => { if (!isJustSent()) begin(id); };
   return (
     <>
-      {startTalk && isEmpty && !isGroup && !isTalking && <IconButton icon="audio-lines" label={tr('Rozpocznij rozmowę głosową')} disabled={isOff} testId="voice-talk" onClick={press(startTalk)} />}
-      <IconButton
-        icon="mic" label={tr(isTalking ? 'Najpierw zakończ rozmowę głosową.' : 'Dyktuj')} disabled={isOff || isTalking} aria-keyshortcuts={chatHost().isSmall ? undefined : 'Control+Shift+Y'}
-        testId="voice-dictate" onClick={press(startDictation)}
-      />
+      {line === null && startTalk && isEmpty && !isGroup && !isTalking && (
+        <IconButton icon="audio-lines" label={tr('Rozpocznij rozmowę głosową')} disabled={isOff} className="voice-talk" testId="voice-talk" onClick={press(startTalk)} />
+      )}
+      {children}
+      {line !== null ? <VoiceDownload id={id} use={line} /> : (
+        <IconButton
+          icon="mic" label={tr(isTalking ? 'Najpierw zakończ rozmowę głosową.' : 'Dyktuj')} disabled={isOff || isTalking} aria-keyshortcuts={chatHost().isSmall ? undefined : 'Control+Shift+Y'}
+          testId="voice-dictate" onClick={press(startDictation)}
+        />
+      )}
     </>
   );
 }
 
 export function VoiceButtons(props: VoiceButtonsProps) {
-  return useFeature('voice') ? <Buttons {...props} /> : null;
+  return useFeature('voice') ? <Buttons {...props} /> : props.children;
 }

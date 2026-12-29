@@ -10,7 +10,7 @@
 //   (the canvas is Skia as well); symbol size round(10 x scale), stroke round(scale).
 // Pure: it draws on any CanvasRenderingContext2D-like target (the vitest cases use a recording one).
 // 1.3.0: only the colours changed (a `CaptionLook` for each theme, theme/themeColors.ts): on dark the glyphs and the shades of 1.1.4
-// on the chrome colour of the title bar, on light their dark counterparts. The buttons leave the title bar's bottom line to the page (`line`), so it runs on under them; geometry, glyphs and hit-testing stay those of 1.1.4 (verify-caption.mjs compares the foreground).
+// over the title bar of the page, on light their dark counterparts. The painter gives the buttons no ground of their own: what is under them shows, also the shade of a dialog; geometry, glyphs and hit-testing stay those of 1.1.4 (verify-caption.mjs compares the foreground).
 
 import type { CaptionLook } from './theme/themeColors';
 
@@ -133,10 +133,9 @@ const mix = (a: number, b: number, t: number) => Math.round(a + (b - a) * t);
 
 /**
  * Paints the container into `ctx`, whose pixel (0, 0) is client pixel (`originX`, `originY`). Pixels outside the container are
- * cleared (the page shows through, as around the native overlay), like the last `line` rows of its background: the bottom line of the
- * title bar (a hover or press fill still covers it).
+ * cleared, and so is a button at rest around its glyph: the title bar shows through, with the shade over it while a dialog is open.
  */
-export function paintCaption(ctx: Paint2D, layout: CaptionLayout, state: CaptionState, opts: { originX: number; originY: number; width: number; height: number; windows11: boolean; look: CaptionLook; line?: number }): void {
+export function paintCaption(ctx: Paint2D, layout: CaptionLayout, state: CaptionState, opts: { originX: number; originY: number; width: number; height: number; windows11: boolean; look: CaptionLook }): void {
   const { look } = opts;
   const s = layout.scale;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -145,9 +144,6 @@ export function paintCaption(ctx: Paint2D, layout: CaptionLayout, state: Caption
   const oy = layout.top - opts.originY;
   const layerW = layout.right - layout.left;
   const layerH = layout.bottom - layout.top;
-  // The container's own background (the overlay colour), over its whole layer.
-  ctx.fillStyle = look.background;
-  ctx.fillRect(ox, oy, layerW, layerH - (opts.line ?? 0));
   ctx.save();
   ctx.beginPath();
   ctx.rect(ox, oy, layerW, layerH);
@@ -163,7 +159,7 @@ export function paintCaption(ctx: Paint2D, layout: CaptionLayout, state: Caption
   for (const b of layout.buttons) {
     const tx = b.dipX * s;
     const isClose = b.button === 'close';
-    // Background: the semi-transparent hover / pressed fill (the gap pixel stays the overlay colour).
+    // Background: the semi-transparent hover / pressed fill (the gap pixel stays clear).
     const pressed = state.pressed === b.button;
     const hoverT = Math.max(0, Math.min(1, state.hover[b.button] ?? 0));
     let alpha = 0;

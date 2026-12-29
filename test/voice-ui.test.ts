@@ -74,6 +74,16 @@ describe('the buttons', () => {
     expect([q('voice-talk'), q('voice-dictate').disabled]).toEqual([null, false]);
   });
 
+  it('keep what stands before the microphone in its place when the conversation goes, and show it without the voice too', async () => {
+    const props = (isEmpty: boolean) => ({ id: 't', isEmpty, children: react.createElement('i', { 'data-testid': 'ring' }) });
+    const order = () => [...view!.container.querySelectorAll('[data-testid]')].map((el) => el.getAttribute('data-testid'));
+    await show('VoiceButtons', props(true));
+    const ring = q('ring');
+    expect(order()).toEqual(['voice-talk', 'ring', 'voice-dictate']);
+    await view!.rerender(react.createElement(react.Fragment, null, react.createElement(parts.VoiceButtons, props(false)), react.createElement(parts.ConfirmHost)));
+    expect([order(), q('ring') === ring]).toEqual([['ring', 'voice-dictate'], true]);
+  });
+
   it('have no conversation in a group, and no dictation while one runs', async () => {
     threads.noteThread({ id: 'g', channelId: 'c', status: 'idle' });
     await show('VoiceButtons', { id: 'g', isEmpty: true });

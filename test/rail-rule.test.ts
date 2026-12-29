@@ -358,7 +358,7 @@ describe('the tasks of the agents', () => {
     expect([tabs().includes('team'), $('team-count')], 'of another project').toEqual([false, null]);
     await give([task('a', 'queued'), task('b', 'in_progress'), task('c', 'completed')]);
     const icon = $('right-tab-team')!;
-    expect([tabs().includes('team'), $('team-count')!.textContent, icon.contains($('team-count'))]).toEqual([true, '2', true]);
+    expect([tabs().includes('team'), $('team-count')!.textContent, icon.contains($('team-count')), $('team-count')!.matches('.ui-badge--solid')]).toEqual([true, '2', true, true]);
     const said = document.getElementById(icon.getAttribute('aria-describedby')!)!.querySelector('[role="img"]');
     expect(said!.getAttribute('aria-label')).toBe('Open tasks: 2');
     await click('right-tab-team');

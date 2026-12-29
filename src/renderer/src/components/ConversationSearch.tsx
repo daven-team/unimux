@@ -219,7 +219,7 @@ export function ConversationSearch({ restore = false }: { restore?: boolean }) {
   /** Of the conversation on the right, the most telling first: one line, the whole of it in its tooltip. */
   const facts = (hit: ConvHit): string[] => [
     CLI_NAMES[hit.cli], ...(hit.model ? [modelNameOf(hit.model)] : []), tr('Wiadomości: {count}', { count: hit.messages }),
-    tr('Rozpoczęta {when}', { when: formatAgo(language, hit.startedAt) }), hit.cwd,
+    tr('Rozpoczęta {when}', { when: formatAgo(language, hit.startedAt) }), ...(hit.cwd ? [hit.cwd] : []),
   ];
 
   const status = (() => {

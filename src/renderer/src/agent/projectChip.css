@@ -1,4 +1,2 @@
-/* Where a chat works (ProjectChip.tsx): it stands over the field, no louder than a hint. */
+/* The button that chooses where a chat works (ProjectChip.tsx): it stands over the field, no louder than a hint. */
 .chat-project { flex: none; align-self: flex-start; box-sizing: border-box; min-width: 0; max-width: 100%; }
-.chat-project--told { display: inline-flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-4); color: var(--text-secondary); font-size: var(--text-sm); }
-.chat-project__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

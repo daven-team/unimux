@@ -1,6 +1,6 @@
 /* The title bar (TitleBar.tsx, Brand.tsx, MenuBar.tsx) and the workspace tabs strip below it (WorkspaceTabs in TitleBar.tsx):
    with the rail and the list one surface, no line between them. The caption buttons (CaptionButtons.tsx) keep their native geometry and
-   hit-testing; only their background takes the chrome colour (captionPaint.ts, CAPTION_COLORS). The detached windows
+   hit-testing, and this bar shows under them (captionPaint.ts). The detached windows
    (DetachedApp.tsx) and the language screen reuse `.titlebar`, `.tab-type-icon` and `.file-dirty`. */
 
 /* ── title bar ─────────────────────────────────────────────────────────── */

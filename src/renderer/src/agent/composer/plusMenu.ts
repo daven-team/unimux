@@ -23,12 +23,14 @@ export interface PlusContext {
   canWait: boolean;
   /** The keys of that. */
   laterKey: string;
+  /** A narrow composer has no room for the button of the conversation: it is offered here. */
+  talk?: () => void;
   addFiles(): void;
   listSkills(): void;
   sendLater(): void;
 }
 
-export function plusItems({ id, threadId, isGroup, sees, canAside, isAnswered, canWait, laterKey, addFiles, listSkills, sendLater }: PlusContext): MenuItem[] {
+export function plusItems({ id, threadId, isGroup, sees, canAside, isAnswered, canWait, laterKey, talk, addFiles, listSkills, sendLater }: PlusContext): MenuItem[] {
   const { isSmall, openAside } = chatHost();
   const adds: MenuItem[] = [{ id: 'file', icon: 'clip', label: tr('Załącz pliki'), testId: 'chat-add-file', onSelect: addFiles }];
   if (featureOn('screenPicture')) {
@@ -38,6 +40,7 @@ export function plusItems({ id, threadId, isGroup, sees, canAside, isAnswered, c
     });
   }
   if (!isSmall) adds.push({ id: 'prompt', icon: 'skills', label: tr('Użyj umiejętności'), testId: 'chat-add-prompt', onSelect: listSkills });
+  if (talk) adds.push({ id: 'talk', icon: 'audio-lines', label: tr('Rozpocznij rozmowę głosową'), testId: 'chat-add-talk', onSelect: talk });
   const beside: MenuItem[] = [];
   if (threadId !== null && !isGroup) {
     if (openAside && canAside) {

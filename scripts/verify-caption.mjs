@@ -61,7 +61,7 @@ const CHANNEL_TOLERANCE = 8;
  * compared raw or as their distance from their own background (L.diffForeground), so only the background colour may differ. */
 const REF_BG = [0x0d, 0x0d, 0x0d];
 const load = async (file) => (await runnerImport(resolve(L.root, file), { configFile: false, logLevel: 'silent', root: L.root })).module;
-const OUR_BG = L.hexRgb((await load('src/renderer/src/theme/themeColors.ts')).themeColors('dark').caption.background);
+const OUR_BG = L.hexRgb((await load('src/renderer/src/theme/themeColors.ts')).themeColors('dark').windowBg);
 const { addProject, addTab, defaultState } = await load('src/shared/state.ts');
 /** Window height (DIP) of the maximized look: below a 1080 px monitor at 200 percent, so Windows never moves it onto one
  * (300 DIP was too short: the first-run page then draws into the cropped 40 DIP). */

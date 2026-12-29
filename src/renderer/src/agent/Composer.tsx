@@ -334,11 +334,14 @@ function MessageBox({ id, field, place, threadId, provider, caps = null, isGroup
   }
 
   function openPlus(at: HTMLElement): void {
+    const talk = box.current?.querySelector<HTMLButtonElement>('.voice-talk');
+    const isFolded = talk != null && !talk.disabled && getComputedStyle(talk).display === 'none';
     openMenuAt(at, plusItems({
       id, threadId, isGroup, sees, laterKey,
       canAside: canAskAside(transport, caps) && !(threadId !== null && getThread(threadId)?.archived),
       isAnswered: threadId !== null && isAnswered(threadId),
       canWait: canWait && !isEmpty && !isDictated,
+      talk: isFolded ? () => chatHost().startTalk?.(id) : undefined,
       addFiles: () => void choose(),
       listSkills: () => setIsListed(true),
       sendLater: () => latestSend.current('queue'),
@@ -440,17 +443,17 @@ function MessageBox({ id, field, place, threadId, provider, caps = null, isGroup
             onPaste={onPaste}
           />
         </div>
-        {isDictated ? <DictationBar id={id} /> : (
-          <>
-            <ContextRing id={id} threadId={threadId} />
-            <VoiceButtons id={id} isEmpty={!text.trim() && attachments.length === 0 && !waits} />
-          </>
-        )}
         <span className="sr-only" role="status">{stop?.isStopping && tr('Zatrzymuje się')}</span>
+        {/* It comes with the first letter, where the button of the conversation was: what stands after it keeps its place. */}
         {stop && !isStopMain && (
           <Button
             key="quiet" variant="ghost" round icon="stop" aria-label={stopName} title={stopName} loading={stop.isStopping} testId="chat-stop" onClick={onStop}
           />
+        )}
+        {isDictated ? <DictationBar id={id} /> : (
+          <VoiceButtons id={id} isEmpty={!text.trim() && attachments.length === 0 && !waits}>
+            <ContextRing id={id} threadId={threadId} />
+          </VoiceButtons>
         )}
         {stop && isStopMain ? (
           <Button
@@ -544,7 +547,7 @@ function GroupBox({ channelId, agentRef, card = null, ...props }: MessageBoxProp
   // Only a name in one word can be told apart from the message behind it.
   const shown = ref === undefined ? '' : nameOf(ref);
   const name = ref !== undefined && /\s/.test(shown) ? agentName(ref) : shown;
-  return <MessageBox {...props} card={card} isGroup isInChannel={!isOfMember} placeholder={card || !name || isOfMember ? props.placeholder : tr('Napisz do grupy albo do jednej osoby: @{name}', { name: visibleText(name) })} />;
+  return <MessageBox {...props} card={card} isGroup isInChannel={!isOfMember} placeholder={card || !name || isOfMember ? props.placeholder : tr('Napisz do grupy lub @{name}', { name: visibleText(name) })} />;
 }
 
 function ThreadComposer({ threadId }: { threadId: string }) {

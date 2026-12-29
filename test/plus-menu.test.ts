@@ -16,7 +16,7 @@ const { typedCommand }: { typedCommand: (text: string) => object | null } = awai
 type Item = { separator: true } | { id: string; disabled?: boolean; description?: string };
 interface Context {
   id: string; threadId: string | null; isGroup: boolean; sees: boolean | null; canAside: boolean; isAnswered: boolean; canWait: boolean; laterKey: string;
-  addFiles(): void; listSkills(): void; sendLater(): void;
+  talk?(): void; addFiles(): void; listSkills(): void; sendLater(): void;
 }
 const context = (more: Partial<Context> = {}): Context => ({
   id: 't1', threadId: 't1', isGroup: false, sees: true, canAside: true, isAnswered: true, canWait: false, laterKey: 'Ctrl+Enter', addFiles: vi.fn(), listSkills: vi.fn(), sendLater: vi.fn(), ...more,
@@ -46,6 +46,10 @@ describe('the menu of the plus', () => {
     expect(rows()).toBe('file prompt | aside new');
     Object.assign(host, { isSmall: true, openAside: undefined });
     expect(rows()).toBe('file | new');
+  });
+
+  it('offers the conversation where the composer has no room for its button', () => {
+    expect(rows({ talk: vi.fn() })).toBe('file screen prompt talk | aside new');
   });
 
   it('says why a row cannot be picked', () => {

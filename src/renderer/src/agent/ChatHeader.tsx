@@ -13,6 +13,7 @@ import { Chip } from '../ui/Chip';
 import { useConfirm } from '../ui/ConfirmDialog';
 import { openMenuAt } from '../ui/ContextMenu';
 import type { MenuItem } from '../ui/types';
+import { useIsNarrow } from '../ui/useIsNarrow';
 import { WorkHead, type HeadStep } from '../ui/WorkHead';
 import { AgentAvatar } from './AgentAvatar';
 import { moodOf } from './agentDirectory';
@@ -25,6 +26,7 @@ import { canHandOver, openInTerminal } from './handover';
 import { asksNobody, levelOn, PERMISSION_LABELS, permissionChoices, permissionNote } from './headerLogic';
 import { shownTitle } from './machineLine';
 import { askNewChat } from './newChat';
+import { useToldProject } from './ProjectChip';
 import { RenameField } from './RenameField';
 import { isStarting, useThread } from './threadIndex';
 import { useThreadValue } from './threadStore';
@@ -92,6 +94,7 @@ interface HeadProps {
   agentRef: string;
   provider?: ProviderId;
   thread?: ChatThread;
+  draft?: DraftThread;
   /** The title, or the field to change it; nothing while there is none, or while it only says the name of the agent once more (the chat of a member of a group). */
   title?: ReactNode;
   chip: ReactNode;
@@ -99,20 +102,23 @@ interface HeadProps {
   menu?: MenuItem[];
 }
 
-/** One rule for every agent: its face, its name, behind it the title of the chat in grey. A click on the agent tells more in the right panel. */
-function Head({ agentRef, provider, thread, title, chip, model, menu }: HeadProps) {
+/** One rule for every agent: its face, its name, behind it in grey the title of the chat and the project it works in. A click on the agent tells more in the right panel. */
+function Head({ agentRef, provider, thread, draft, title, chip, model, menu }: HeadProps) {
   const { tr } = useI18n();
   const agent = useAgent(agentRef, provider);
   const isOpen = useFrame((frame) => isTabShown(frame, 'agent'));
   // The chat that started this one, and the way back to it.
   const maker = useThread(thread?.spawn?.byThreadId ?? null);
   const { name: makerName } = useAgent(maker?.agentRef ?? '', maker?.provider);
+  // A narrow head keeps its words for the title; the project stands in the tooltip of the name then.
+  const [head, isNarrow] = useIsNarrow<HTMLDivElement>();
+  const project = useToldProject(thread, draft);
   // A copy of an agent is a part of the chat that started it until the user writes in it. Any other chat is its own: it begins with who that is.
   const isPart = maker !== undefined && thread !== undefined && makerOf(thread, () => maker) !== undefined;
   const wayBack = maker && { label: tr('Wróć do czatu: {name}', { name: makerName }), title: shownTitle(maker) || makerName, run: () => openThread(maker.id) };
   const who: HeadStep = {
     label: agent.name,
-    title: agent.name,
+    title: [agent.name, project].filter(Boolean).join(' · '),
     ariaLabel: tr('{name}: ustawienia i szczegóły', { name: agent.name }),
     media: <AgentAvatar agent={agent} mood={moodOf(thread ? [thread] : [], agent)} />,
     pressed: isOpen,
@@ -121,10 +127,11 @@ function Head({ agentRef, provider, thread, title, chip, model, menu }: HeadProp
   };
   return (
     <WorkHead
+      ref={head}
       className="chat-head"
       testId="chat-header"
       path={isPart && wayBack ? [{ label: makerName, ariaLabel: wayBack.label, title: wayBack.title, stays: true, testId: 'chat-parent', onClick: wayBack.run }, who] : [who]}
-      detail={title}
+      detail={title && typeof title !== 'string' ? title : [title, !isNarrow && project].filter(Boolean).join(' · ')}
       more={menu}
       moreTestId="chat-header-menu"
     >
@@ -245,6 +252,7 @@ function DraftHeader({ draft }: { draft: DraftThread }) {
   return (
     <Head
       agentRef={draft.agentRef}
+      draft={draft}
       chip={level && <FullAccessChip permission={permission} disabled={starting} />}
       model={<DraftModel form="pill" draft={draft} onChange={(choice, next) => void chooseDraftModel(draft, agent, choice, next)} />}
       menu={level && !starting ? [permission.entry] : undefined}

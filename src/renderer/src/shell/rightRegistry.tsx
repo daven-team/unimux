@@ -10,6 +10,7 @@ import { FilesPanelActions, FilesPanelTitle } from '../components/ExplorerHead';
 import { FilesPanel } from '../components/FilesPanel';
 import { MonitorPanelActions } from '../components/MonitorPanelActions';
 import { SshPanelActions } from '../components/ssh/SshPanelActions';
+import { LibraryPanelActions } from '../library/LibraryActions';
 import { LibraryPanel } from '../library/LibraryPanel';
 import type { IconName } from '../ui/icons/registry';
 import { TeamBadge } from './TeamBadge';
@@ -42,7 +43,7 @@ export const RIGHT_TABS: Record<RightTab, RightTabEntry> = {
   ssh: { title: 'SSH', icon: 'terminal', load: () => import('../components/ssh/SshPanel').then((m) => ({ default: m.SshPanel })), actions: SshPanelActions },
   monitor: { title: 'Monitor', icon: 'monitor', load: () => import('../components/MonitorPanel').then((m) => ({ default: m.MonitorPanel })), actions: MonitorPanelActions },
   history: { title: 'Historia', icon: 'history' },
-  library: { title: 'Biblioteka', icon: 'library', component: LibraryPanel },
+  library: { title: 'Biblioteka', icon: 'library', component: LibraryPanel, actions: LibraryPanelActions },
   team: { title: 'Zadania', icon: 'checklist', badge: TeamBadge, load: () => import('../components/AutomationPanel').then((m) => ({ default: m.AutomationPanel })) },
 };
 

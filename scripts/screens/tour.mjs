@@ -91,8 +91,15 @@ async function openSettings(app, section) {
 async function gitMenu(app, item) {
   await openRight(app, 'git');
   await app.until(`${count(tidStart('git-commit-'))} >= 6 && ${has(tid('git-more'))}`, 'git panel');
-  await app.click(tid('git-more'));
-  await app.until(has(item), `git menu item ${item}`);
+  // The menu says what could be done when it was opened: until the panel has read the repository that is less.
+  const isReady = `${has(item)} && ${q(item)}.getAttribute('aria-disabled') !== 'true'`;
+  for (let tries = 0; tries < 20; tries++) {
+    await app.click(tid('git-more'));
+    await app.until(has(item), `git menu item ${item}`);
+    if (await app.evaluate(isReady)) break;
+    await app.key('Escape');
+    await sleep(250);
+  }
   await app.click(item);
 }
 
@@ -479,7 +486,7 @@ export const SCREENS = [
       await app.evaluate(`window.__mc.actions.recheckCli('codex').then(() => true)`);
     },
   },
-  ...['general', 'appearance', 'chat', 'alerts', 'shortcuts', 'providers', 'terminal', 'advanced'].map((section) => ({
+  ...['general', 'appearance', 'chat', 'voice', 'alerts', 'shortcuts', 'providers', 'behaviour', 'terminal', 'advanced'].map((section) => ({
     name: `settings-${section}`, mode: 'cli',
     open: (app) => openSettings(app, section),
   })),

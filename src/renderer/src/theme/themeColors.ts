@@ -4,10 +4,9 @@
 import type { ThemeName } from '../../../shared/appearance';
 
 export interface CaptionLook {
-  background: string;
   /** The glyphs at rest, `#rrggbb`. */
   symbol: string;
-  /** What a button under the pointer is shaded with, laid over the background: white on dark, black on light. */
+  /** What a button under the pointer is shaded with, laid over the title bar: white on dark, black on light. */
   shade: readonly [number, number, number];
 }
 
@@ -29,14 +28,14 @@ const COLORS: Readonly<Record<ThemeName, ThemeColors>> = {
     // That of Campbell, as terminals always had it.
     terminalText: '#cccccc',
     // The glyph grey of 1.1.4.
-    caption: { background: '#121212', symbol: '#8a8a8a', shade: [255, 255, 255] },
+    caption: { symbol: '#8a8a8a', shade: [255, 255, 255] },
     find: { match: '#4d4733', current: '#f5d36b', currentText: '#171717' },
   },
   light: {
     cardBg: '#ffffff',
     windowBg: '#f7f7f7',
     terminalText: '#1a1a1a',
-    caption: { background: '#f7f7f7', symbol: '#5c5c5c', shade: [0, 0, 0] },
+    caption: { symbol: '#5c5c5c', shade: [0, 0, 0] },
     find: { match: '#fbe7a1', current: '#f0a92e', currentText: '#171717' },
   },
 };
