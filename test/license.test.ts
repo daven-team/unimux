@@ -21,6 +21,11 @@ describe('license', () => {
     expect(n).toMatch(/up to and including 1\.2\.8[^\n]*MIT License/);
     expect(n).toMatch(/third-party/i);
   });
+  it('NOTICE has the whole license of the engine that draws the faces', () => {
+    const own = readFileSync('node_modules/@meowsora/bloub-core/LICENSE', 'utf8').replaceAll('\r', '').trim();
+    expect(own.match(/^Copyright/gm)).toHaveLength(2);
+    expect(read('NOTICE').replaceAll('\r', '')).toContain(own);
+  });
   it('every manifest names the SPDX id', () => {
     expect(JSON.parse(read('package.json')).license).toBe(SPDX);
     expect(JSON.parse(read('package-lock.json')).packages[''].license).toBe(SPDX);

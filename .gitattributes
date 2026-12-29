@@ -3,3 +3,6 @@
 # Bundled binaries (src-tauri/resources/conpty/x64)
 *.dll binary
 *.exe binary
+
+# Pictures of the faces (resources/faces)
+*.webp binary

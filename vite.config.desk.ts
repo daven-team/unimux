@@ -7,6 +7,7 @@ import react from '@vitejs/plugin-react';
 import { CLAUDE_MARK, CODEX_MARK, PROVIDER_MARKS } from './src/renderer/src/components/providerMarks';
 import { providerColor } from './src/renderer/src/theme/tokens';
 import { tauriBridge } from './vite.bridge';
+import { facePictures } from './vite.faces';
 import { splitMessages } from './vite.messages';
 
 const root = resolve(__dirname, 'src/renderer');
@@ -27,7 +28,9 @@ const providerPictures = (): Plugin => ({
 export default defineConfig({
   root,
   base: './',
-  plugins: [react(), splitMessages(), providerPictures(), tauriBridge({ bridge: 'deskChat.ts', entry: 'desk/chat.tsx', page: 'desk-chat.html', keepsPolicy: true })],
+  plugins: [react(), splitMessages(), providerPictures(), facePictures(), tauriBridge({ bridge: 'deskChat.ts', entry: 'desk/chat.tsx', page: 'desk-chat.html', keepsPolicy: true })],
+  // The small chat shows the pictures alone, like the dock beside it: the engine of the living face stays out of its files.
+  resolve: { alias: { '@meowsora/bloub-core/player': resolve(root, 'src/desk/noFaceEngine.ts') } },
   clearScreen: false,
   envPrefix: ['VITE_'],
   build: {
