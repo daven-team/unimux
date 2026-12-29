@@ -72,6 +72,17 @@ describe('Settings sections on the primitives', () => {
     expect(await axeViolations(box)).toEqual([]);
   });
 
+  it('Wygląd: says that the system holds the motion back, and keeps the choice of the user', async () => {
+    const hints = (box: HTMLElement) => ['startAnimation', 'movingFaces'].map((id) => box.querySelector(`[data-settings-row="appearance.${id}"]`)!.textContent!.includes('System ogranicza animacje'));
+    expect(hints(await show('settings/sections/AppearanceSection', 'default', 'appearance'))).toEqual([false, false]);
+    await view!.unmount();
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('reduced-motion'), addEventListener: () => undefined, removeEventListener: () => undefined }));
+    const box = await show('settings/sections/AppearanceSection', 'default', 'appearance');
+    vi.stubGlobal('matchMedia', undefined);
+    expect(hints(box)).toEqual([true, true]);
+    expect([...box.querySelectorAll('[role=switch]')].map((one) => one.getAttribute('aria-checked'))).toEqual(['true', 'true']);
+  });
+
   it('the open terminals follow the size of the text, but for those with a size of their own', async () => {
     const { followFontSize } = await load('terminals/fontSize');
     const cells = [{ id: 'a', profileId: 'claude', cwd: '' }, { id: 'b', profileId: 'claude', cwd: '', fontSize: 20 }];

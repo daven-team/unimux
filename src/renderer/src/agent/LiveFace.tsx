@@ -1,6 +1,9 @@
-/** A large face that comes to life over its picture: one in a window at a time, and none where motion is not wanted (faceLife.ts). */
+/** A large face that comes to life over its picture: one in a window at a time, and none where motion is not wanted, by the system or by the switch in the settings (faceLife.ts). */
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { FaceId, FaceMood } from '../../../shared/agentFaces';
+import { resolveAppearance } from '../../../shared/appearance';
+import { useReducedMotion } from '../reducedMotion';
+import { useStore } from '../store';
 import { cx } from '../ui/cx';
 import { FacePicture } from './FacePicture';
 import { startLiveFace, type LiveFaceControl } from './faceLife';
@@ -29,18 +32,11 @@ function useIsNewest(): boolean {
   return useSyncExternalStore(subscribe, () => faces.at(-1) === id);
 }
 
-const REDUCED = '(prefers-reduced-motion: reduce)';
-const isReduced = (): boolean => window.matchMedia?.(REDUCED).matches === true;
-function onReduced(listener: () => void): () => void {
-  const query = window.matchMedia?.(REDUCED);
-  query?.addEventListener('change', listener);
-  return () => query?.removeEventListener('change', listener);
-}
-
 export function LiveFace({ face, color, mood, size }: { face: FaceId; color: string; mood: FaceMood; size: number }) {
   const isNewest = useIsNewest();
-  const isStill = useSyncExternalStore(onReduced, isReduced);
-  const mayLive = isNewest && !isStill;
+  const isReduced = useReducedMotion();
+  const { movingFaces } = resolveAppearance(useStore((st) => st.s.settings.appearance));
+  const mayLive = isNewest && movingFaces && !isReduced;
   const [isLive, setLive] = useState(false);
   const stage = useRef<HTMLSpanElement>(null);
   const control = useRef<LiveFaceControl | null>(null);

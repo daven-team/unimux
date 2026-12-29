@@ -123,12 +123,14 @@ pub fn main_frame_only(script: &str) -> String {
 }
 
 /// Whether the page of `label` begins with the start screen: the main window of a start that the user sees. A window built
-/// again after a crash comes back to work that goes on, and an off-screen run has it only with `MC_OPENING`.
+/// again after a crash comes back to work that goes on, an off-screen run has it only with `MC_OPENING`, and the user may
+/// have switched it off (`settings.appearance.startAnimation`): then the window comes with the app in it.
 fn has_opening(ctx: &AppContext, label: &str) -> bool {
     label == MAIN
         && !ctx.background.is_away()
         && !ctx.main_shown.load(Ordering::SeqCst)
         && (!ctx.overrides.offscreen || ctx.overrides.opening)
+        && ctx.state.get().pointer("/settings/appearance/startAnimation") != Some(&json!(false))
 }
 
 /// `window.__MC_BOOT__`: the synchronous values of window.mc (platform, windowsBuild, label, whether the window comes up
@@ -543,10 +545,11 @@ mod tests {
 
     #[test]
     fn only_a_start_the_user_sees_begins_with_the_start_screen() {
-        let opening = |offscreen, opening| {
+        let opening_with = |offscreen, opening, settings: serde_json::Value| {
             let overrides = unimux_core::dev_overrides::DevOverrides { offscreen, opening, ..Default::default() };
-            crate::cells::test_ctx_with(overrides, json!({ "version": 1, "projects": [] })).1
+            crate::cells::test_ctx_with(overrides, json!({ "version": 1, "projects": [], "settings": settings })).1
         };
+        let opening = |offscreen, opening| opening_with(offscreen, opening, json!({}));
         let start = opening(false, false);
         assert!(boot_script(&start, MAIN).contains(r#""opening":true"#));
         assert!(!has_opening(&start, "detached-1"));
@@ -557,7 +560,10 @@ mod tests {
         assert!(!has_opening(&rebuilt, MAIN), "the app started long ago");
         let (script, asked) = (opening(true, false), opening(true, true));
         assert_eq!((has_opening(&script, MAIN), has_opening(&asked, MAIN)), (false, true));
-        for ctx in [start, rebuilt, script, asked] {
+        let switched = |on: bool| opening_with(false, false, json!({ "appearance": { "startAnimation": on } }));
+        let (off, on) = (switched(false), switched(true));
+        assert_eq!((has_opening(&off, MAIN), has_opening(&on, MAIN)), (false, true), "the switch of the user");
+        for ctx in [start, rebuilt, script, asked, off, on] {
             ctx.saver.stop();
         }
     }
