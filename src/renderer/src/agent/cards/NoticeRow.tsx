@@ -25,10 +25,10 @@ const WAITS_FOR_TEAM = 'Automatyzacja jest wstrzymana. Ta wiadomość czeka, aż
 
 /** What stands for the keys that are no sentence. */
 const NOTICES: Readonly<Record<string, MessageKey>> = {
-  'chat.compacted': 'Skrócono rozmowę: {before} -> {after} tokenów',
-  'chat.compacted.plain': 'Skrócono rozmowę.',
-  'chat.compact.failed': 'Nie udało się skrócić rozmowy: {reason}',
-  'chat.compact.nothing': 'Nie ma jeszcze czego skracać.',
+  'chat.compacted': 'Skompaktowano rozmowę: {before} -> {after} tokenów',
+  'chat.compacted.plain': 'Skompaktowano rozmowę.',
+  'chat.compact.failed': 'Nie udało się skompaktować rozmowy: {reason}',
+  'chat.compact.nothing': 'Nie ma jeszcze czego kompaktować.',
 };
 
 /** The numbers of a summary as the ring says them, and its reason in the language of the app when the service has a text for it. */
