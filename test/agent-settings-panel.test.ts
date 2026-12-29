@@ -49,8 +49,9 @@ let mounted: Mounted;
 let files: AgentEntry[] = [];
 let count = 0;
 let routines: any[] = [];
+let channels: any[] = [];
 const listeners: Record<string, Array<(...args: unknown[]) => void>> = {};
-const listSkills = vi.fn(); const save = vi.fn(); const setModel = vi.fn(); const setPermission = vi.fn(); const remove = vi.fn(); const saveRoutine = vi.fn();
+const listSkills = vi.fn(); const save = vi.fn(); const setModel = vi.fn(); const setPermission = vi.fn(); const remove = vi.fn(); const saveRoutine = vi.fn(); const saveChannel = vi.fn();
 
 const q = (testId: string) => document.querySelector(`[data-testid="${testId}"]`) as HTMLElement;
 const field = (testId: string) => q(testId) as HTMLInputElement;
@@ -120,7 +121,8 @@ beforeAll(async () => {
       getUsage: async () => ({ providers: [] }),
       on: (channel: string, cb: () => void) => { (listeners[channel] ??= []).push(cb); return () => { listeners[channel] = listeners[channel].filter((l) => l !== cb); }; },
       chat: {
-        visible: () => undefined, list: async () => [], setModel, setPermission,
+        visible: () => undefined, list: async () => [], setModel, setPermission, rename: async () => ({ ok: true }),
+        channels: { list: async () => channels, save: saveChannel },
         read: async (threadId: string) => ({ ok: true, page: { threadId, events: [], cursor: null, hasOlder: false, wireSeq: 0 } }),
         models: async (id: string) => ({ source: 'known', models: id === 'claude' ? [{ id: 'default', label: 'Default', default: true }, { id: 'big', label: 'Big', efforts: ['low', 'high'] }, { id: 'small', label: 'Small' }] : [{ id: 'gpt', label: 'GPT' }] }),
       },
@@ -170,6 +172,8 @@ beforeEach(async () => {
     return { ok: true, entry: disk(ref) };
   });
   routines = [];
+  channels = [];
+  saveChannel.mockReset().mockImplementation(async (channel: any) => { channels = channels.map((c) => (c.id === channel.id ? channel : c)); return { ok: true, channel }; });
   saveRoutine.mockReset().mockResolvedValue({ ok: true });
   files = [entry(OWN), entry(PROJECT)];
   ui.useAgentUi.setState({ visibleThreadId: null, draft: null, selectedAgentRef: null, composerSeed: null });
@@ -733,6 +737,151 @@ describe('an agent without a file to change', () => {
     // Nobody is asked about a name for it any more.
     expect(unsaved.unsavedTexts()).toEqual([]);
     expect([q('agent-panel-name'), q('agent-panel-look')]).toEqual([null, null]);
+  });
+});
+
+describe('the pages of the panel', () => {
+  const back = async (from: Element = document.activeElement!) => { await press(from, 'Escape'); await settle(); };
+  const here = () => (document.activeElement as HTMLElement).dataset.testid;
+  const prefs = (key = OWN) => store.getS().settings.agentMode?.agents?.[key];
+
+  it('open from their row, and Escape gives the focus back to it', async () => {
+    await chat(OWN);
+    for (const [page, title] of [['look', 'Name and look'], ['skills', 'Skills'], ['starters', 'First tasks'], ['routines', 'Automations'], ['voice', 'Voice'], ['limit', 'At the limit'], ['advanced', 'More']]) {
+      await click(q(`agent-panel-${page}`));
+      await settle();
+      const at = document.activeElement!;
+      expect([page, q('agent-panel'), q('agent-panel-page').querySelector('h3')!.textContent, q('agent-panel-page').contains(at)]).toEqual([page, null, title, true]);
+      expect(await axeViolations(q('agent-panel-page'))).toEqual([]);
+      await back(at);
+      expect([q('agent-panel-page'), here()]).toEqual([null, `agent-panel-${page}`]);
+    }
+  });
+
+  it('put back what was typed with the first Escape, and leave with the next', async () => {
+    write(OWN, { unimux: fields({ starters: ['One'] }) }, 'h0');
+    await chat(OWN);
+    await go('starters');
+    q('agent-panel-starter-1').focus();
+    await typeInto(field('agent-panel-starter-1'), 'Other');
+    await back();
+    expect(field('agent-panel-starter-1').value).toBe('One');
+    await back();
+    expect([here(), save.mock.calls.length]).toEqual(['agent-panel-starters', 0]);
+  });
+
+  it('save the first tasks one by one; an empty one goes and the rest moves up', async () => {
+    write(OWN, { unimux: fields({ starters: ['One', 'Two', 'Three'] }) }, 'h0');
+    await chat(OWN);
+    await go('starters');
+    const goOn = holdSaves();
+    await typeInto(field('agent-panel-starter-1'), '');
+    await blur(q('agent-panel-starter-1'));
+    // Written while the first one is on its way: it stays what it was made of, wherever that stands then.
+    await typeInto(field('agent-panel-starter-2'), 'Two  and\na half');
+    await blur(q('agent-panel-starter-2'));
+    await goOn();
+    await goOn();
+    expect(disk().def.unimux!.starters).toEqual(['Two and a half', 'Three']);
+    expect([1, 2, 3].map((n) => field(`agent-panel-starter-${n}`).value)).toEqual(['Two and a half', 'Three', '']);
+  });
+
+  it('keep what is no part of the agent in the settings, and nothing where it is as usual', async () => {
+    await chat('builtin:claude');
+    const key = 'builtin:claude';
+    await go('voice');
+    expect([...q('agent-panel-page').querySelectorAll('.agent-panel__choice label')].map((el) => el.textContent)).toEqual(['Default', 'Female 1Recommended', 'Male 1Recommended', 'Female 2', 'Male 2']);
+    await click(q('agent-panel-voice-m2'));
+    await go('limit');
+    await click(q('agent-panel-limit-resume'));
+    await click(q('agent-panel-back'));
+    await settle();
+    await click(q('agent-panel-bell'));
+    expect(prefs(key)).toEqual({ speaker: 'm2', onLimit: 'resume', isQuiet: true });
+    const rows = shownRows();
+    expect([rows.Work[2], rows['Day to day'][1]]).toEqual(['At the limit: Resumes', 'Voice: Male 1']);
+    await click(q('agent-panel-bell'));
+    await go('voice');
+    await click(q('agent-panel-voice-default'));
+    await go('limit');
+    await click(q('agent-panel-limit-ask'));
+    expect([store.getS().settings.agentMode?.agents, save.mock.calls.length]).toEqual([undefined, 0]);
+  });
+
+  it('show the automations of this agent alone, each with its switch', async () => {
+    routines = [routine('r1', OWN), routine('r2', 'builtin:claude')];
+    store.update((s: any) => ({ ...s, settings: { ...s.settings, routinesEnabled: true } }));
+    await chat(OWN);
+    await go('routines');
+    expect([q('agent-panel-routine-r1')?.textContent, q('agent-panel-routine-r2')]).toEqual([expect.stringContaining('r1'), null]);
+    await click(q('agent-panel-routine-on-r1'));
+    await settle();
+    expect(saveRoutine).toHaveBeenCalledWith(expect.objectContaining({ id: 'r1', enabled: false }));
+  });
+
+  it('of an agent from a project only read its file', async () => {
+    write(PROJECT, { unimux: fields({ starters: ['Check it'] }) }, 'h0');
+    await chat(PROJECT);
+    // With no skills there is nothing to open.
+    expect([q('agent-panel-look'), q('agent-panel-face'), q('agent-panel-skills').matches('button')]).toEqual([null, null, false]);
+    await go('starters');
+    expect([q('agent-panel-page').querySelector('li')!.textContent, q('agent-panel-page').querySelector('textarea, input')]).toEqual(['Check it', null]);
+    await go('instructions');
+    expect([q('agent-panel-page').textContent, q('agent-panel-save')]).toEqual([expect.stringContaining('Slowly.'), null]);
+  });
+});
+
+describe('the settings of a group', () => {
+  const group = (more: object = {}) => ({ id: 'g', name: 'Release', projectId: 'p', leadAgentRef: OWN, memberAgentRefs: ['builtin:claude'], maxParallel: 3, maxAutoAssignmentsPerRequest: 8, ...more });
+  async function open(): Promise<void> {
+    channels = [group()];
+    await act(async () => { await (await load('agent/channelIndex')).readChannels(); });
+    await chat(OWN, { channelId: 'g', title: 'Release' });
+  }
+  afterEach(async () => { channels = []; await act(async () => { await (await load('agent/channelIndex')).readChannels(); }); });
+
+  it('say who is in it and who leads, and change that and how many work at once', async () => {
+    await open();
+    expect(q('agent-panel').dataset.kind).toBe('group');
+    expect(shownRows()).toEqual({
+      Agents: ['helper (unimux): Leads', 'Claude Code', 'Add agent'], Work: ['Name: Release', 'At the same time: 3', 'Notifications'], 'This chat': ['More'],
+    });
+    expect(await axeViolations(q('agent-panel'))).toEqual([]);
+    await pick('group-parallel', 'group-parallel-5');
+    expect(channels[0].maxParallel).toBe(5);
+    await click(q('agent-panel-bell'));
+    expect(store.getS().settings.agentMode.agents).toEqual({ 'channel:g': { isQuiet: true } });
+    await pick('group-member-menu-builtin-claude', 'group-member-lead');
+    expect([channels[0].leadAgentRef, channels[0].memberAgentRefs]).toEqual(['builtin:claude', [OWN]]);
+  });
+
+  it('save its name when the page is left, also with the chat, but never an empty one', async () => {
+    await open();
+    await click(q('agent-panel-name-row'));
+    expect(document.activeElement).toBe(q('group-name'));
+    await typeInto(field('group-name'), '  ');
+    await press(q('group-name'), 'Enter');
+    expect([field('group-name').value, saveChannel.mock.calls.length]).toEqual(['Release', 0]);
+    await typeInto(field('group-name'), 'Launch');
+    await chat('builtin:claude');
+    expect([channels[0].name, saveChannel.mock.calls.length]).toEqual(['Launch', 1]);
+  });
+
+  it('do not make a group anew that went while its name was written', async () => {
+    await open();
+    await click(q('agent-panel-name-row'));
+    await typeInto(field('group-name'), 'Launch');
+    channels = [];
+    await act(async () => { await (await load('agent/channelIndex')).readChannels(); });
+    await settle();
+    expect(saveChannel).not.toHaveBeenCalled();
+  });
+
+  it('are those of the agent in the chat where a member does its part', async () => {
+    channels = [group()];
+    await act(async () => { await (await load('agent/channelIndex')).readChannels(); });
+    await chat('builtin:claude', { channelId: 'g', automation: true });
+    expect([q('agent-panel').dataset.kind, q('agent-panel-model')]).toEqual([undefined, expect.anything()]);
   });
 });
 

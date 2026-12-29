@@ -1,6 +1,7 @@
 // Voice: dictation into a chat and the spoken conversation with an agent. The settings (`settings.voice`, additive: absent means
 // the defaults and it is never written in defaultState; Rust twin: unimux-state `normalize::voice::normalize_voice`), what the
 // backend says about its models, and the calls of `window.mc.voice`. Pure, no I/O.
+import type { MessageKey } from './i18n';
 import { isLanguage, type Language } from './languages';
 
 /** The models that hear, and the one that speaks. */
@@ -15,7 +16,15 @@ export type TalkMode = 'hold' | 'free';
 export type SpeechLanguage = 'auto' | Language;
 
 export const HEAR_MODELS: readonly HearModelId[] = ['parakeet-ultra', 'parakeet-redux'];
-export const SPEAKERS: readonly SpeakerId[] = ['f1', 'f2', 'm1', 'm2'];
+/** As they are offered: the two best ones first. */
+export const SPEAKERS: readonly SpeakerId[] = ['f2', 'm2', 'f1', 'm1'];
+/** The name of a voice, wherever one is chosen. The ids are the ones of the model; the numbers follow the order above. */
+const SPEAKER: Record<SpeakerId, { key: MessageKey; params: { n: number } }> = {
+  f2: { key: 'Kobiecy {n}', params: { n: 1 } }, m2: { key: 'Męski {n}', params: { n: 1 } }, f1: { key: 'Kobiecy {n}', params: { n: 2 } }, m1: { key: 'Męski {n}', params: { n: 2 } },
+};
+export const speakerWords = (id: SpeakerId): { key: MessageKey; params: { n: number } } => SPEAKER[id];
+/** One of the two that read best. */
+export const isBestSpeaker = (id: SpeakerId): boolean => id === 'f2' || id === 'm2';
 export const TALK_KEYS: readonly TalkKey[] = ['Ctrl+Shift+Space', 'Ctrl+Shift+F9', 'Ctrl+Shift+F10'];
 export const TALK_MODES: readonly TalkMode[] = ['hold', 'free'];
 export const SPEEDS = [0.75, 1, 1.25, 1.5, 2] as const;

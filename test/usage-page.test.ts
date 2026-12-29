@@ -258,6 +258,22 @@ describe('UsagePage', () => {
     expect(readReport).toHaveBeenCalledTimes(3);
     expect(readStatus).toHaveBeenCalledTimes(3);
   });
+  it('starts with one agent where somebody came for it, and forgets that when it opens again', async () => {
+    const { openUsagePage } = await import(/* @vite-ignore */ `${base}usage/openUsagePage`);
+    mc.features = async () => ({ agentMode: true, usageLedger: true });
+    await (await import(/* @vite-ignore */ `${base}features`)).loadFeatures();
+    openUsagePage({ agentRef: 'unimux:ada' });
+    // The one without a filter is for the lists of the filters.
+    const asked = () => readReport.mock.calls.splice(0).map(([query]) => query.agentRef ?? 'all');
+    mounted = await mount(h(UsagePage));
+    expect([asked(), readReport.mock.calls]).toEqual([['unimux:ada', 'all'], []]);
+    // The page may be open already.
+    await act(async () => openUsagePage({ agentRef: 'unimux:bob' }));
+    expect(asked()).toEqual(['unimux:bob', 'all']);
+    await mounted.unmount();
+    mounted = await mount(h(UsagePage));
+    expect(asked()).toEqual(['all']);
+  });
   it('a plan nobody knows the price of is chosen beside the sum', async () => {
     readReport.mockResolvedValue({ ...report, unknownPlans: ['codex'] });
     mounted = await mount(h(UsagePage));

@@ -9,13 +9,18 @@ import { changeAgent } from '../agentFile';
 import { fieldKeys, type FilePageProps } from './fileParts';
 import { PanelPage } from './PanelPage';
 
+const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim();
 const linesOf = (starters: string): string[] => starters.split('\n').map((line) => line.trim()).filter(Boolean);
 const PLACES = Array.from({ length: MAX_STARTERS }, (_, i) => i);
 
-/** Puts one task in its place: an empty one goes, and the rest moves up. */
-function withTask(starters: string, at: number, text: string): string {
+/** What is written in a field, and what the file said there when it began. */
+interface Typed { text: string; was: string }
+
+/** Puts one task in the place of the one it was: an empty one goes, and the rest moves up. That may have happened while this one was written, so its text finds it. */
+export function withTask(starters: string, at: number, { text, was }: Typed): string {
   const lines = linesOf(starters);
-  lines[Math.min(at, lines.length)] = text;
+  const found = lines.indexOf(was);
+  lines[!was ? lines.length : found >= 0 ? found : Math.min(at, lines.length)] = text;
   return lines.filter(Boolean).join('\n');
 }
 
@@ -23,24 +28,25 @@ export function FirstTasksPage({ agentRef, form, notice, isReadOnly, onBack }: O
   const { tr } = useI18n();
   const tasks = linesOf(form.starters);
   /** What is not in the file yet, by its place. */
-  const [typed, setTyped] = useState<Readonly<Record<number, string>>>({});
+  const [typed, setTyped] = useState<Readonly<Record<number, Typed>>>({});
   const now = useRef(typed);
   now.current = typed;
   useUnsavedEdits(Object.keys(typed).length > 0);
 
-  /** Forgets what was typed; whether there was anything. `text`: only when it still says that. */
-  function forget(at: number, text = now.current[at]): boolean {
+  /** Forgets what was typed; whether there was anything. `text`: only when it still says that; what was written since then goes on from it. */
+  function forget(at: number, text = now.current[at]?.text): boolean {
     if (now.current[at] === undefined) return false;
-    setTyped(({ [at]: last, ...others }) => (last === undefined || last === text ? others : { ...others, [at]: last }));
+    setTyped(({ [at]: last, ...others }) => (last === undefined || last.text === text ? others : { ...others, [at]: { ...last, was: oneLine(text!) } }));
     return true;
   }
 
   async function save(at: number): Promise<void> {
-    const text = now.current[at];
-    if (text === undefined) return;
-    const task = text.replace(/\s+/g, ' ').trim();
+    const typed = now.current[at];
+    if (typed === undefined) return;
+    const { was } = typed;
+    const text = oneLine(typed.text);
     // What was typed stays in the field when the file does not take it: the notice says why.
-    if (task === (tasks[at] ?? '') || await changeAgent(agentRef, (file) => ({ ...file, starters: withTask(file.starters, at, task) }))) forget(at, text);
+    if (text === was || await changeAgent(agentRef, (file) => ({ ...file, starters: withTask(file.starters, at, { text, was }) }))) forget(at, typed.text);
   }
   const latest = useRef(save);
   latest.current = save;
@@ -58,13 +64,13 @@ export function FirstTasksPage({ agentRef, form, notice, isReadOnly, onBack }: O
       {PLACES.map((at) => (
         <Field key={at} label={tr('Pierwsze zadanie {n}', { n: at + 1 })}>
           <Textarea
-            value={typed[at] ?? tasks[at] ?? ''}
+            value={typed[at]?.text ?? tasks[at] ?? ''}
             rows={2}
             autoGrow
             maxRows={5}
             maxLength={MAX_STARTER}
             testId={`agent-panel-starter-${at + 1}`}
-            onChange={(text) => setTyped((all) => ({ ...all, [at]: text }))}
+            onChange={(text) => setTyped((all) => ({ ...all, [at]: { text, was: all[at] ? all[at].was : tasks[at] ?? '' } }))}
             onBlur={() => void save(at)}
             onKeyDown={fieldKeys(() => void save(at), () => forget(at))}
           />

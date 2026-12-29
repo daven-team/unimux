@@ -8,7 +8,7 @@ import {
 import type { MessageKey } from '../../../../shared/i18n';
 import type { MicFault } from '../../agent/voice/io';
 import { listMicrophones, MicError, openStream } from '../../agent/voice/mic';
-import { useSample } from '../../agent/voice/useSample';
+import { openPlayer } from '../../agent/voice/player';
 import { isComing, useVoicePacks, useVoiceStatus, watchVoiceStatus } from '../../agent/voice/voiceStatus';
 import { faultWords, megabytes } from '../../agent/voice/voiceWords';
 import { SettingRow, SettingsGroup, SettingsRowSection } from '../../components/SettingRow';
@@ -93,6 +93,54 @@ function PackState({ id, pack, download }: { id: VoicePackId; pack: VoicePack | 
   }
   const label = tr(pack.fault === 'damaged' ? 'Pobierz jeszcze raz' : pack.fault && pack.fault !== 'cancelled' ? 'Spróbuj ponownie' : 'Pobierz');
   return <Button aria-label={`${label}: ${name}`} title={tr(download)} testId={`voice-fetch-${id}`} onClick={() => void window.mc.voice.fetch(id).catch(() => undefined)}>{label}</Button>;
+}
+
+/** A voice says a sentence, which needs the files first. */
+function useSample() {
+  const { tr } = useI18n();
+  const [now, setNow] = useState<{ speaker: SpeakerId; isPlaying: boolean } | null>(null);
+  const round = useRef(0);
+  const player = useRef<ReturnType<typeof openPlayer> | null>(null);
+  const stop = (): void => {
+    round.current += 1;
+    player.current?.close();
+    player.current = null;
+    setNow(null);
+  };
+  // Nobody hears a voice of a page that is closed.
+  useEffect(() => () => {
+    round.current += 1;
+    player.current?.close();
+  }, []);
+
+  const play = async (speaker: SpeakerId): Promise<void> => {
+    stop();
+    const mine = round.current;
+    const isGone = (): boolean => mine !== round.current;
+    setNow({ speaker, isPlaying: false });
+    // Opened by the click itself: a page may make no sound without one.
+    const mouth = player.current = openPlayer();
+    const ask = () => window.mc.voice.sample(speaker).catch(() => ({ ok: false, fault: 'engine' }) as const);
+    let sound = await ask();
+    if (!sound.ok && sound.fault === 'missing' && !isGone()) {
+      const loaded = await window.mc.voice.fetch('supertonic-3').catch(() => ({ ok: false, fault: 'engine' }) as const);
+      // The row of the voice says why.
+      if (!loaded.ok) return isGone() ? undefined : stop();
+      if (!isGone()) sound = await ask();
+    }
+    if (isGone()) return;
+    if (!sound.ok) {
+      stop();
+      if (sound.fault === 'cancelled') return;
+      const { key, params } = faultWords(sound.fault);
+      toast({ tone: 'danger', text: tr(key, params) });
+      return;
+    }
+    setNow({ speaker, isPlaying: true });
+    await mouth.add(sound).catch(() => undefined);
+    if (!isGone()) stop();
+  };
+  return { now, play, stop };
 }
 
 function Speakers({ speaker, isLoading }: { speaker: SpeakerId; isLoading: boolean }) {

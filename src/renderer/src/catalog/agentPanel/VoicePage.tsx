@@ -1,7 +1,6 @@
 /** Which voice reads the answers of one agent. */
 import { useEffect } from 'react';
-import type { SpeakerId } from '../../../../shared/voice';
-import { isBestSpeaker, SPEAKER_ORDER, speakerName } from '../../agent/voice/speakers';
+import { isBestSpeaker, SPEAKERS, speakerWords, type SpeakerId } from '../../../../shared/voice';
 import { useSample } from '../../agent/voice/useSample';
 import { isComing, useVoicePacks, watchVoiceStatus } from '../../agent/voice/voiceStatus';
 import { useI18n } from '../../i18n';
@@ -24,8 +23,9 @@ export function VoicePage({ agentRef, onBack }: { agentRef: string; onBack: () =
       <RowCard>
         <div className="ui-card__rows" role="radiogroup" aria-label={tr('Głos')}>
           <div className="agent-panel__choice"><Radio name="agent-voice" checked={speaker === undefined} label={tr('Domyślny')} testId="agent-panel-voice-default" onChange={() => choose(undefined)} /></div>
-          {SPEAKER_ORDER.map((id) => {
-            const name = speakerName(id);
+          {SPEAKERS.map((id) => {
+            const { key, params } = speakerWords(id);
+            const name = tr(key, params);
             const isMine = now?.speaker === id;
             return (
               <div key={id} className="agent-panel__choice">

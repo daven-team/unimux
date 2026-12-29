@@ -1,5 +1,5 @@
 /** The settings of a group beside its conversation: who is in it, who leads, how many work at the same time. Each choice saves by itself, as in the list of agents. */
-import { useEffect, useState, type MouseEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { agentLabel } from '../../../../shared/agentNames';
 import type { ChatThread } from '../../../../shared/chat';
 import { agentsOf, CHANNEL_LIMITS, type ConductorChannel } from '../../../../shared/conductor';
@@ -7,6 +7,7 @@ import { AgentAvatar, AgentAvatarPair } from '../../agent/AgentAvatar';
 import { agentRefSlug, nameOfAgent, useAllAgents } from '../../agent/agentDirectory';
 import { addToGroup, canLead, dissolveGroup, MAX_NAME, renameGroup, rowsNow, setAtOnce, setLead, takeOut } from '../../agent/agentGroups';
 import { useAgent } from '../../agent/agentUi';
+import { listChannels } from '../../agent/channelIndex';
 import { openAgentSettings } from '../../agent/openAgentSettings';
 import { useI18n } from '../../i18n';
 import { useConfirm } from '../../ui/ConfirmDialog';
@@ -60,8 +61,12 @@ function GroupNamePage({ channel, onBack }: { channel: ConductorChannel; onBack:
   // An empty name is no name: the old one stays.
   const save = () => { if (name.trim()) renameGroup(channel, name); else setName(channel.name); };
   const drop = () => { setName(channel.name); return name !== channel.name; };
+  const latest = useRef(save);
+  latest.current = save;
+  // Another chat came in front. A group that is gone is not made anew by its name.
+  useEffect(() => () => { if (listChannels().some(({ id }) => id === channel.id)) latest.current(); }, [channel.id]);
   return (
-    <PanelPage title={tr('Nazwa')} onBack={() => { save(); onBack(); }}>
+    <PanelPage title={tr('Nazwa')} onBack={onBack}>
       <Field label={tr('Nazwa')}><Input value={name} maxLength={MAX_NAME} onChange={setName} testId="group-name" data-first-focus onBlur={save} onKeyDown={fieldKeys(save, drop)} /></Field>
     </PanelPage>
   );

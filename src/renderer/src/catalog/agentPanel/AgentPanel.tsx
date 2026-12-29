@@ -9,6 +9,7 @@ import type { AgentEntry } from '../../../../shared/catalog';
 import type { ChatThread, ModelChoice, PermissionLevel } from '../../../../shared/chat';
 import { providerDisplayName, type ProviderId } from '../../../../shared/providers';
 import { PROVIDER_REGISTRY } from '../../../../shared/providers.gen';
+import { speakerWords } from '../../../../shared/voice';
 import { AgentAvatar, useAgentJob } from '../../agent/AgentAvatar';
 import { faceColor, faceOf, jobOf, startersOf } from '../../agent/agentFace';
 import { useAgent, useDraftChoice, useDraftPermission, type DraftThread } from '../../agent/agentUi';
@@ -17,7 +18,6 @@ import { DraftModel, ThreadModel, usePermission } from '../../agent/ChatHeader';
 import { draftKey, useComposerContent } from '../../agent/composerContent';
 import { agentTransportOf } from '../../agent/composerLogic';
 import { levelOn, PERMISSION_LABELS } from '../../agent/headerLogic';
-import { speakerName } from '../../agent/voice/speakers';
 import type { TextCodeEditorApi } from '../../components/TextCodeEditor';
 import { useFeature } from '../../features';
 import { useI18n } from '../../i18n';
@@ -119,6 +119,7 @@ export function AgentPanel({ thread, draft }: Chat) {
   const anyJob = useAgentJob(agent);
   const prefs = useAgentPrefs(agentRef);
   const { routines } = useAgentRoutines(agentRef);
+  const voice = prefs.speaker && speakerWords(prefs.speaker);
   const has = { limit: useHasLimit(provider), voice: useFeature('voice'), usage: useFeature('usageLedger') };
 
   async function chooseModel(choice: ModelChoice, next: ProviderId): Promise<void> {
@@ -236,7 +237,7 @@ export function AgentPanel({ thread, draft }: Chat) {
       case 'skills': return listRow('skills', 'skills', tr('Umiejętności'), form!.skills.length);
       case 'starters': return listRow('starters', 'checklist', tr('Pierwsze zadania'), startersOf(form!.starters.split('\n')).length);
       case 'routines': return <OpenRow key={id} name="workflows" title={tr('Automatyzacje')} value={routines?.filter(({ enabled }) => enabled).length} testId="agent-panel-routines" onOpen={(el) => open('routines', el)} />;
-      case 'voice': return <OpenRow key={id} name="volume" title={tr('Głos')} value={prefs.speaker ? speakerName(prefs.speaker) : tr('Domyślny')} testId="agent-panel-voice" onOpen={(el) => open('voice', el)} />;
+      case 'voice': return <OpenRow key={id} name="volume" title={tr('Głos')} value={voice ? tr(voice.key, voice.params) : tr('Domyślny')} testId="agent-panel-voice" onOpen={(el) => open('voice', el)} />;
       case 'bell': return <BellRow key={id} of={agentRef} />;
       case 'usage': return <UsageRow key={id} agentRef={agentRef} />;
       case 'facts': return <ChatFacts key={id} thread={thread!} />;
