@@ -57,6 +57,8 @@ export const SCRIPTS = [
   { file: 'verify-desk-base.mjs', only: 'tauri', windowsOnly: true, timeout: 10 },
   { file: 'verify-desk-chat.mjs', only: 'tauri', windowsOnly: true, timeout: 10 },
   { file: 'verify-screen-picture.mjs', only: 'tauri', windowsOnly: true, timeout: 5 },
+  // A new agent that greets with first steps, and the questions with choices of Claude, Codex and `chat ask`.
+  { file: 'verify-first-steps.mjs', only: 'tauri', windowsOnly: true, timeout: 5 },
   // The island with real chats and a cell: what it asks, what it takes for an answer, and the notifications beside it.
   { file: 'verify-desk-island.mjs', only: 'tauri', windowsOnly: true, timeout: 10 },
   // The dock with real chats, as the user meets it.
