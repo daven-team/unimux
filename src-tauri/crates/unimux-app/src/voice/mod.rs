@@ -8,14 +8,45 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
+use serde::de::DeserializeOwned;
 use serde_json::json;
 use unimux_core::dev_overrides::DevOverrides;
 use unimux_ipc::{Events, Scope};
-use unimux_voice::{Engine, Shelf, VoiceStatus};
+use unimux_voice::{Engine, HearModel, Shelf, Speaker, VoiceStatus};
 
 pub mod key;
 pub mod permission;
 pub mod session;
+
+/// The part of `settings.voice` that counts here, with the defaults of `resolveVoice` (src/shared/voice.ts).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Settings {
+    pub hear: HearModel,
+    pub speaker: Speaker,
+    pub speed: f32,
+    /// The user holds a key to speak.
+    pub holds: bool,
+    pub talk_key: String,
+}
+
+impl Settings {
+    pub fn of(ctx: &crate::context::AppContext) -> Self {
+        Self::read(&ctx.state.get()["settings"]["voice"])
+    }
+
+    fn read(saved: &serde_json::Value) -> Self {
+        fn known<T: DeserializeOwned>(value: &serde_json::Value) -> Option<T> {
+            serde_json::from_value(value.clone()).ok()
+        }
+        Self {
+            hear: known(&saved["hearModel"]).unwrap_or_default(),
+            speaker: known(&saved["speaker"]).unwrap_or_default(),
+            speed: known(&saved["speed"]).unwrap_or(1.0),
+            holds: saved["mode"] != "free",
+            talk_key: known(&saved["talkKey"]).unwrap_or_else(|| "Ctrl+Shift+Space".into()),
+        }
+    }
+}
 
 /// The voice of this run ([`crate::context::AppContext::voice`]).
 pub struct Voice {
@@ -26,7 +57,6 @@ pub struct Voice {
     fake: Option<String>,
     /// Made at the first use: most starts never need it.
     parts: OnceLock<unimux_voice::Voice>,
-    #[expect(dead_code, reason = "the task voice-app uses it")]
     pub sessions: session::Sessions,
 }
 
@@ -67,7 +97,6 @@ impl Voice {
         self.parts().0.clone()
     }
 
-    #[expect(dead_code, reason = "the task voice-app uses it")]
     pub fn engine(&self) -> Arc<dyn Engine> {
         self.parts().1.clone()
     }
@@ -87,5 +116,23 @@ impl Voice {
                 ctx.voice.end();
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_settings_have_the_defaults_of_the_page() {
+        let read = |saved| {
+            let s = Settings::read(&saved);
+            (s.hear, s.speaker, s.speed, s.holds, s.talk_key)
+        };
+        let of = |key: &str| key.to_string();
+        assert_eq!(read(json!(null)), (HearModel::Ultra, Speaker::F1, 1.0, true, of("Ctrl+Shift+Space")));
+        let saved =
+            json!({ "hearModel": "parakeet-redux", "speaker": "m2", "speed": 1.25, "mode": "free", "talkKey": "Ctrl+Shift+F9" });
+        assert_eq!(read(saved), (HearModel::Redux, Speaker::M2, 1.25, false, of("Ctrl+Shift+F9")));
     }
 }
