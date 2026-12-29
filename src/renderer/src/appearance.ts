@@ -1,5 +1,5 @@
 // The appearance setting on the page (1.3.0, plan 02 CL-2.2): the cell gap as --cell-gap (and the same --grid-padding), the
-// density as html[data-density] (components/grid.css and ui/*.css tighten controls and rows under 'compact'). The saved
+// density as html[data-density] (theme/tokens.css has the sizes of 'compact'). The saved
 // value is shared/appearance.ts; absent means the defaults, which equal the tokens.css values. No store import here (the
 // store needs window.mc at load, and this module is unit tested in node): the hooks live in appearanceHooks.ts.
 import { resolveAppearance, type Appearance } from '../../shared/appearance';

@@ -69,6 +69,7 @@ src-tauri/
   resources/installer-hooks.nsh
   gen/ipc-contract.json         generated from src/preload/api.d.ts (scripts/gen-ipc-contract.mjs), CI drift check
   gen/messages.json             generated from src/shared/messages.ts (scripts/gen-messages.mjs), CI drift check
+  gen/ready-agents.json         texts of the ready agents and names of the faces as keys of messages.json (scripts/gen-messages.mjs), CI drift check
   crates/
     unimux-app/       bin: main.rs (legacy argv -> data dir -> instance lock -> crash log -> gate -> Builder),
                       windows/ (main, detached, gate, caption, webview2 settings), lifecycle/, commands/<domain>.rs

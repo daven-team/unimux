@@ -1,4 +1,5 @@
 import { useContext, useLayoutEffect, useRef, type ButtonHTMLAttributes, type HTMLAttributes, type KeyboardEvent, type MouseEvent, type ReactNode, type Ref } from 'react';
+import { Clip } from './Clip';
 import { Icon } from './Icon';
 import type { IconName } from './icons/registry';
 import { ITEM_FOCUS_ATTR, PanelListContext } from './Panel';
@@ -16,6 +17,8 @@ export type ItemProps = CommonProps & NativeDivProps & {
   description?: ReactNode;
   /** Short trailing text or a badge (a time, a count, a state). */
   meta?: ReactNode;
+  /** What is chosen now, one word or a number, grey at the end. It gives way before the name, and its tooltip has the whole of it while it is cut. */
+  value?: string | number;
   /**
    * Buttons at the row's end, shown on hover and focus-within; their clicks never reach `onClick`. Inside a listbox an
    * option cannot hold buttons, so there they are pointer shortcuts out of the tab order and hidden from screen readers:
@@ -26,11 +29,12 @@ export type ItemProps = CommonProps & NativeDivProps & {
   keepsActions?: boolean;
   /**
    * How high the row is at least: one `line` (--control-h-md, the default), `two` beside a face (--item-h-two), a `setting` with its
-   * control at the end (--item-h-setting), `sub` under another row (--row-h): its text stands under the name of that row, its media
-   * in the column of the face, which is --item-lead wide (--list-face, unless the list says otherwise). A virtual list, which
-   * places its rows itself, draws them with the class `ui-row`.
+   * control at the end (--item-h-setting), `sub` under another row (--item-h-sub): its text stands under the name of that row, its media
+   * in the column of the face, which is --item-lead wide (--list-face, unless the list says otherwise). `row` is a setting in a narrow
+   * panel, one line with a `value` (--item-h-row, in a `RowCard`); `card` is a card of its own with two lines of description
+   * (--item-h-card), for a grid of things to take. A virtual list, which places its rows itself, draws them with the class `ui-row`.
    */
-  density?: 'line' | 'two' | 'setting' | 'sub';
+  density?: 'line' | 'two' | 'setting' | 'sub' | 'row' | 'card';
   /**
    * For narrow panels: `meta` stands at the end of the title, so the description has the whole row, and the actions (`IconButton`s of
    * size `xs`) take its place while the row is under the pointer or reached with the keyboard. The row keeps its height.
@@ -48,6 +52,9 @@ export type ItemProps = CommonProps & NativeDivProps & {
   ref?: Ref<HTMLDivElement>;
 };
 
+/** The icon of a thing that has no face, as large as one: the media of a `card`. */
+export const ItemGlyph = ({ icon }: { icon: IconName }) => <span className="ui-item-glyph"><Icon name={icon} size={20} /></span>;
+
 const FOCUSABLE = 'a[href], button, input, select, textarea, [tabindex]';
 
 /**
@@ -57,7 +64,7 @@ const FOCUSABLE = 'a[href], button, input, select, textarea, [tabindex]';
  * aria-current when selected; outside any PanelList a plain row. An `id` goes on the element with the role (inside a
  * listbox the option, so aria-activedescendant can name it).
  */
-export function Item({ title, media, description, meta, actions, keepsActions = false, swapsMeta = false, density = 'line', selected = false, onClick, onKeyDown, onContextMenu, draggable, 'aria-current': current, id, testId, className, ref, ...rest }: ItemProps) {
+export function Item({ title, media, description, meta, value, actions, keepsActions = false, swapsMeta = false, density = 'line', selected = false, onClick, onKeyDown, onContextMenu, draggable, 'aria-current': current, id, testId, className, ref, ...rest }: ItemProps) {
   const listRole = useContext(PanelListContext);
   const actionsRef = useRef<HTMLDivElement | null>(null);
   const listbox = listRole === 'listbox';
@@ -95,6 +102,7 @@ export function Item({ title, media, description, meta, actions, keepsActions = 
         {swapsMeta ? <span className="ui-item-head"><span className="ui-item-title">{title}</span>{metaSlot}</span> : <span className="ui-item-title">{title}</span>}
         {description != null ? <span className="ui-item-description">{description}</span> : null}
       </span>
+      {value != null ? <Clip className="ui-item-value">{value}</Clip> : null}
       {swapsMeta ? null : metaSlot}
     </>
   );
@@ -140,14 +148,14 @@ export function Item({ title, media, description, meta, actions, keepsActions = 
 
 type NativeButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'className' | 'style' | 'children' | 'title' | 'type'>;
 
-export type ItemButtonProps = CommonProps & NativeButtonProps & Pick<ItemProps, 'title' | 'media' | 'description' | 'meta' | 'density'> & {
+export type ItemButtonProps = CommonProps & NativeButtonProps & Pick<ItemProps, 'title' | 'media' | 'description' | 'meta' | 'value' | 'density'> & {
   /** What a press brings: another page (the default), a menu or a window; `null` for a row that only does something. */
   iconRight?: IconName | null;
   ref?: Ref<HTMLButtonElement>;
 };
 
 /** A row that is one button: it opens a page, a menu, or with `aria-expanded` what stands under it. One with buttons of its own is an `Item`. */
-export function ItemButton({ title, media, description, meta, density = 'setting', iconRight = 'chevron-right', testId, className, ref, ...rest }: ItemButtonProps) {
+export function ItemButton({ title, media, description, meta, value, density = 'setting', iconRight = 'chevron-right', testId, className, ref, ...rest }: ItemButtonProps) {
   return (
     <button {...rest} ref={ref} type="button" className={cx('ui-row', 'ui-item', 'ui-item--button', `ui-item--${density}`, 'is-clickable', className)} data-testid={testId}>
       <span className="ui-item-row">
@@ -156,6 +164,7 @@ export function ItemButton({ title, media, description, meta, density = 'setting
           <span className="ui-item-title">{title}</span>
           {description != null ? <span className="ui-item-description">{description}</span> : null}
         </span>
+        {value != null ? <Clip className="ui-item-value">{value}</Clip> : null}
         {meta != null ? <span className="ui-item-meta">{meta}</span> : null}
         {iconRight ? <Icon name={iconRight} size={14} className={cx('ui-item-arrow', iconRight === 'chevron-right' && 'ui-item-arrow--turns')} /> : null}
       </span>

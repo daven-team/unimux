@@ -24,5 +24,7 @@
 .ui-card--rows > .ui-card__body { padding: var(--space-2); }
 .ui-card--rows > .ui-card__body > :is(.ui-panel-list, .ui-card__rows) { padding: 0; }
 .ui-card--rows :is(.ui-card__body, .ui-card__rows) > *, .ui-card--rows .ui-panel-list > * { position: relative; }
-.ui-card--rows :is(.ui-card__body, .ui-card__rows) > :not(.ui-item, .ui-panel-list, .ui-card__rows, :has(> .ui-item)) { box-sizing: border-box; min-height: var(--item-h-setting); padding: var(--space-4) var(--space-5); }
-.ui-card--rows :is(.ui-card__body, .ui-card__rows, .ui-panel-list) > * + *::before { position: absolute; top: 0; right: var(--space-5); left: var(--space-5); height: 1px; background: var(--border-subtle); content: ''; }
+.ui-card--rows :is(.ui-card__body, .ui-card__rows) > :not(.ui-item, .ui-panel-list, .ui-card__rows, :has(> .ui-item)) { box-sizing: border-box; min-height: var(--item-h-setting); padding: calc(var(--item-pad) + var(--space-1)) var(--space-5); }
+.ui-card--rows :is(.ui-card__body, .ui-card__rows, .ui-panel-list) > * + *::before { position: absolute; top: 0; right: var(--row-line-in, var(--space-5)); left: var(--row-line-in, var(--space-5)); height: 1px; background: var(--row-line, var(--border-subtle)); content: ''; }
+/* The line of the focus takes its place, or it would be cut at the top. */
+.ui-card--rows .ui-item:is(:focus-visible, .is-focus, :has(> .ui-item-row:focus-visible)) { --row-line: transparent; }
