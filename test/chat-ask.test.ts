@@ -7,7 +7,7 @@ import { chatWire } from '../src/renderer/src/agent/wire';
 import type { ApprovalRequest, ThreadEvent } from '../src/shared/chatEvents';
 import { axeViolations, mount, press, typeInto, type Mounted } from './helpers/dom';
 
-vi.mock('../src/renderer/src/files', () => ({ openLocalFile: vi.fn(), openFile: vi.fn(), showTerminalTabs: vi.fn() }));
+vi.mock('../src/renderer/src/files', async (original) => ({ ...await original<object>(), openLocalFile: vi.fn(), openFile: vi.fn(), showTerminalTabs: vi.fn() }));
 vi.mock('../src/renderer/src/terminalLinks', () => ({ confirmTerminalLink: vi.fn() }));
 
 // A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.

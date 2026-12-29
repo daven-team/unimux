@@ -78,7 +78,7 @@ describe('what must not disappear in one of the themes', () => {
     expect(rule('desk/surface.css', '#shape path')).toContain('fill: var(--surface-desk); stroke: var(--border-strong)');
     expect(using(/--surface-chrome/).filter((name) => name.startsWith('desk/'))).toEqual([]);
     // styles.css paints `:root` too, which is stronger than `html`: the small chat would lie on the shape as a rectangle of its own.
-    expect(using(/background: var\(--surface-chrome\)/, /:root/)).toEqual(['resources/update-splash/splash.css :root', 'styles.css :root']);
+    expect(using(/background: var\(--surface-chrome\)/, /:root$/)).toEqual(['resources/update-splash/splash.css :root', 'styles.css :root']);
     expect(rule('desk/chat.css', 'html:root, html:root body, html:root #root')).toContain('background: transparent');
     const css = readFileSync(TOKENS_CSS, 'utf8');
     expect(['dark', 'light'].map((theme) => resolveToken(parseTokens(css, theme), '--surface-desk'))).toEqual(['#121212', '#ffffff']);
