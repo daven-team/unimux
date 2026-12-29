@@ -316,7 +316,7 @@ describe('agent list', () => {
     await click(row);
     expect(ui.useAgentUi.getState()).toMatchObject({ visibleThreadId: 'Login', draft: null });
     expect(q('thread-item-Prices')).not.toBeNull();
-    expect(q('chat-header').querySelector('.chat-head__agent')!.textContent).toBe('reviewer');
+    expect(q('chat-agent').textContent).toBe('reviewer');
     expect(await axeViolations(q('agent-list'))).toEqual([]);
     await typeInto(q('agent-search').querySelector('input')!, 'login');
     expect(q('thread-item-Login')).not.toBeNull();

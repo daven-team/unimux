@@ -9,11 +9,11 @@ import { ModelPicker } from '../models/ModelPicker';
 import { isTabShown, toggleRightTab, useFrame } from '../shell/rightPanelStore';
 import { useStore } from '../store';
 import { Button } from '../ui/Button';
+import { Chip } from '../ui/Chip';
 import { useConfirm } from '../ui/ConfirmDialog';
 import { openMenuAt } from '../ui/ContextMenu';
-import { cx } from '../ui/cx';
-import { IconButton } from '../ui/IconButton';
 import type { MenuItem } from '../ui/types';
+import { WorkHead, type HeadStep } from '../ui/WorkHead';
 import { AgentAvatar } from './AgentAvatar';
 import { moodOf } from './agentDirectory';
 import { archiveThread, openThread, renameThread, useAgent, useDraftChoice, useDraftPermission, type DraftThread } from './agentUi';
@@ -73,8 +73,8 @@ function FullAccessChip({ permission: { level, items }, disabled }: { permission
   const { tr } = useI18n();
   if (level !== 'full') return null;
   return (
-    <Button
-      size="sm"
+    <Chip
+      tone="warning"
       className="chat-head__full"
       disabled={disabled}
       aria-haspopup="menu"
@@ -83,25 +83,7 @@ function FullAccessChip({ permission: { level, items }, disabled }: { permission
       onClick={(e) => openMenuAt(e.currentTarget, items)}
     >
       {tr('Pełny dostęp')}
-    </Button>
-  );
-}
-
-function MoreButton({ items }: { items: () => MenuItem[] }) {
-  const { tr } = useI18n();
-  return <IconButton icon="more-horizontal" label={tr('Więcej')} aria-haspopup="menu" testId="chat-header-menu" onClick={(e) => openMenuAt(e.currentTarget, items())} />;
-}
-
-/** The way back to the chat that started this one. */
-function ParentLink({ threadId }: { threadId: string }) {
-  const { tr } = useI18n();
-  const parent = useThread(threadId);
-  const { name } = useAgent(parent?.agentRef ?? '', parent?.provider);
-  if (!parent) return null;
-  return (
-    <Button variant="ghost" size="sm" icon="chevron-left" className="chat-head__parent" aria-label={tr('Wróć do czatu: {name}', { name })} title={shownTitle(parent) || name} testId="chat-parent" onClick={() => openThread(parent.id)}>
-      {name}
-    </Button>
+    </Chip>
   );
 }
 
@@ -110,37 +92,44 @@ interface HeadProps {
   provider?: ProviderId;
   thread?: ChatThread;
   /** The title, or the field to change it; nothing while there is none, or while it only says the name of the agent once more (the chat of a member of a group). */
-  title: ReactNode;
+  title?: ReactNode;
   chip: ReactNode;
   model: ReactNode;
-  menu: ReactNode;
-  isCompact: boolean;
+  menu?: MenuItem[];
 }
 
 /** One rule for every agent: its face, its name, behind it the title of the chat in grey. A click on the agent tells more in the right panel. */
-function Head({ agentRef, provider, thread, title, chip, model, menu, isCompact }: HeadProps) {
+function Head({ agentRef, provider, thread, title, chip, model, menu }: HeadProps) {
   const { tr } = useI18n();
   const agent = useAgent(agentRef, provider);
   const isOpen = useFrame((frame) => isTabShown(frame, 'agent'));
+  // The chat that started this one, and the way back to it.
   const maker = useThread(thread?.spawn?.byThreadId ?? null);
-  const back = maker && <ParentLink threadId={maker.id} />;
+  const { name: makerName } = useAgent(maker?.agentRef ?? '', maker?.provider);
   // A copy of an agent is a part of the chat that started it until the user writes in it. Any other chat is its own: it begins with who that is.
-  const isPart = thread !== undefined && makerOf(thread, () => maker ?? undefined) !== undefined;
-  const who = (
-    <>
-      {isPart && back}
-      <Button variant="ghost" size="sm" className="chat-head__who" testId="chat-agent" aria-label={tr('{name}: ustawienia i szczegóły', { name: agent.name })} aria-pressed={isOpen}
-        title={agent.name} onClick={(e) => toggleRightTab('agent', e.detail === 0)}>
-        <AgentAvatar agent={agent} mood={moodOf(thread ? [thread] : [], agent)} />
-        <span className="chat-head__agent">{agent.name}</span>
-      </Button>
-    </>
-  );
-  // In a small window the agent and what can be done stand over the chat and its model.
+  const isPart = maker !== undefined && thread !== undefined && makerOf(thread, () => maker) !== undefined;
+  const wayBack = maker && { label: tr('Wróć do czatu: {name}', { name: makerName }), title: shownTitle(maker) || makerName, run: () => openThread(maker.id) };
+  const who: HeadStep = {
+    label: agent.name,
+    ariaLabel: tr('{name}: ustawienia i szczegóły', { name: agent.name }),
+    media: <AgentAvatar agent={agent} mood={moodOf(thread ? [thread] : [], agent)} />,
+    pressed: isOpen,
+    testId: 'chat-agent',
+    onClick: (e) => toggleRightTab('agent', e.detail === 0),
+  };
   return (
-    <header className={cx('chat-head', isCompact && 'chat-head--compact')} data-testid="chat-header">
-      {isCompact ? <><div className="chat-head__line">{who}{!isPart && back}{chip}{menu}</div><div className="chat-head__line">{title}{model}</div></> : <>{who}{title}<span className="chat-head__space" />{!isPart && back}{chip}{model}{menu}</>}
-    </header>
+    <WorkHead
+      className="chat-head"
+      testId="chat-header"
+      path={isPart && wayBack ? [{ label: makerName, ariaLabel: wayBack.label, title: wayBack.title, testId: 'chat-parent', onClick: wayBack.run }, who] : [who]}
+      detail={title}
+      more={menu}
+      moreTestId="chat-header-menu"
+    >
+      {!isPart && wayBack && <Button variant="ghost" icon="chevron-left" className="chat-head__parent" aria-label={wayBack.label} title={wayBack.title} testId="chat-parent" onClick={wayBack.run}>{makerName}</Button>}
+      {chip}
+      {model}
+    </WorkHead>
   );
 }
 
@@ -194,7 +183,7 @@ export function DraftModel({ draft, form, testId, onChange }: ModelProps & { dra
   );
 }
 
-function ThreadHeader({ thread, actions, isCompact }: { thread: ChatThread; actions?: ReactNode; isCompact: boolean }) {
+function ThreadHeader({ thread }: { thread: ChatThread }) {
   const { tr } = useI18n();
   const reported = useThreadValue(thread.id, (m) => m.model);
   const isOwnModel = useStore((st) => st.s.settings.providers?.[thread.provider]?.defaultModel) === undefined && thread.model === null;
@@ -205,7 +194,7 @@ function ThreadHeader({ thread, actions, isCompact }: { thread: ChatThread; acti
   const { name } = useAgent(thread.agentRef, thread.provider);
   const title = shownTitle(thread);
   const permission = usePermission(thread.provider, thread.permission, (level) => void setThreadPermission(thread, level));
-  const items = (): MenuItem[] => [
+  const menu: MenuItem[] = [
     { id: 'rename', label: tr('Zmień nazwę czatu'), icon: 'edit', testId: 'chat-rename', onSelect: () => setRenaming(true) },
     permission.entry,
     ...(canHandOver(thread.provider)
@@ -222,11 +211,9 @@ function ThreadHeader({ thread, actions, isCompact }: { thread: ChatThread; acti
       agentRef={thread.agentRef}
       provider={thread.provider}
       thread={thread}
-      isCompact={isCompact}
       title={isRenaming
         ? (
           <RenameField
-            className="chat-head__rename"
             title={title}
             testId="chat-rename-field"
             onDone={(next, isByKey) => {
@@ -236,15 +223,15 @@ function ThreadHeader({ thread, actions, isCompact }: { thread: ChatThread; acti
             }}
           />
         )
-        : title && title !== name && <h2 className="chat-head__title" title={title}>{title}</h2>}
+        : title !== name && title}
       chip={<FullAccessChip permission={permission} />}
       model={<ThreadModel form="pill" thread={thread} openKey={thread.id} onChange={(choice) => void chooseThreadModel(thread, choice)} />}
-      menu={<>{actions}<MoreButton items={items} /></>}
+      menu={menu}
     />
   );
 }
 
-function DraftHeader({ draft, actions, isCompact }: { draft: DraftThread; actions?: ReactNode; isCompact: boolean }) {
+function DraftHeader({ draft }: { draft: DraftThread }) {
   const agent = useAgent(draft.agentRef);
   const provider = draft.provider ?? agent.provider;
   const level = useDraftPermission(draft);
@@ -254,11 +241,9 @@ function DraftHeader({ draft, actions, isCompact }: { draft: DraftThread; action
   return (
     <Head
       agentRef={draft.agentRef}
-      isCompact={isCompact}
-      title={null}
       chip={level && <FullAccessChip permission={permission} disabled={starting} />}
       model={<DraftModel form="pill" draft={draft} onChange={(choice, next) => void chooseDraftModel(draft, agent, choice, next)} />}
-      menu={<>{actions}{level && !starting && <MoreButton items={() => [permission.entry]} />}</>}
+      menu={level && !starting ? [permission.entry] : undefined}
     />
   );
 }
@@ -267,13 +252,9 @@ export interface ChatHeaderProps {
   /** One of the two is set. */
   thread: ChatThread | null;
   draft: DraftThread | null;
-  /** Buttons of the window the chat is in, before "...". */
-  actions?: ReactNode;
-  /** The two lines of a small window. */
-  isCompact?: boolean;
 }
 
-export function ChatHeader({ thread, draft, actions, isCompact = false }: ChatHeaderProps): JSX.Element | null {
-  if (thread) return <ThreadHeader key={thread.id} thread={thread} actions={actions} isCompact={isCompact} />;
-  return draft && <DraftHeader draft={draft} actions={actions} isCompact={isCompact} />;
+export function ChatHeader({ thread, draft }: ChatHeaderProps): JSX.Element | null {
+  if (thread) return <ThreadHeader key={thread.id} thread={thread} />;
+  return draft && <DraftHeader draft={draft} />;
 }
