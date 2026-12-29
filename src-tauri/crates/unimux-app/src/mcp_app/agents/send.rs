@@ -1,5 +1,6 @@
 //! `agents send`: a message to the chat of another agent. It goes the way of a start ([`super::order_work`]) with limits of its
-//! own (`caps::decide_message`); here is which chat gets it, how it goes out and whose answer comes back.
+//! own (`caps::decide_message`), or those of a start when the agent has no chat yet; here is which chat gets it, how it goes out
+//! and whose answer comes back.
 use std::sync::Arc;
 
 use serde_json::{Value, json};
@@ -19,6 +20,8 @@ use crate::chat_wiring::ensure_chat;
 pub(super) const NO_MESSAGE: &str = "message must not be empty.";
 pub(super) const FULL_CHAT: &str =
     "The chat of this agent has full access, so only the user writes there. start gives the agent a chat of its own for you.";
+/// Why a cap of starts holds for a message.
+pub(super) const WOULD_START: &str = "This agent has no chat for you here yet, so the message would start one.";
 const CUT_CHAT: &str = "Your chat with this agent was cut off, or it waits for the end of a usage limit, and the user goes on with it there. Nothing was sent. Go on without it and tell the user.";
 const ITSELF: &str = "This is you: an agent does not write to itself. To work beside this chat, use start.";
 /// What the caller hears about the answer.

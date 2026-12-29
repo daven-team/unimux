@@ -13,7 +13,8 @@ use unimux_catalog::{
 };
 use unimux_chat::adapter::PermissionLevel;
 use unimux_chat::caps::{
-    CapDecision, ConfirmReason, LiveCounts, RefuseReason, Requester, SessionOwner, SpawnRequest, decide, decide_message,
+    CapDecision, ConfirmReason, LiveCounts, RefuseReason, Requester, SessionOwner, SpawnRequest, decide, decide_first_message,
+    decide_message,
 };
 use unimux_chat::policy::permission_for;
 use unimux_chat::thread_rules::shown_title;
@@ -673,18 +674,28 @@ async fn live_counts(bridge: &AppBridge, project: &str) -> Result<LiveCounts, Op
     })
 }
 
-fn refusal(reason: RefuseReason, caps: &SpawnCaps, is_message: bool) -> OpError {
-    if let Some(why) = send::too_many(reason).filter(|_| is_message) {
-        return why;
+/// `to`: the chat that would have got the message.
+fn refusal(reason: RefuseReason, caps: &SpawnCaps, is_message: bool, to: Option<&ChatThread>) -> OpError {
+    if to.is_some() {
+        match reason {
+            RefuseReason::FullFromAgent => return OpError::message(send::FULL_CHAT),
+            _ => {
+                if let Some(why) = send::too_many(reason) {
+                    return why;
+                }
+            }
+        }
     }
-    OpError::message(match reason {
+    let why = match reason {
         RefuseReason::ProjectCap => format!("Too many agents run in this project (limit {}).", caps.per_project),
         RefuseReason::DepthLimit => "Agents started by agents cannot start agents at this depth.".into(),
         RefuseReason::RateMinute => format!("Spawn limit reached: {} per minute.", caps.per_minute),
         RefuseReason::RateDay => format!("Spawn limit reached: {} per day.", caps.per_day),
         RefuseReason::Paused => "Automation is paused by the user.".into(),
         RefuseReason::FullFromAgent => FULL_ACCESS.into(),
-    })
+    };
+    let is_start = is_message && to.is_none() && reason != RefuseReason::Paused;
+    OpError::message(if is_start { format!("{why} {}", send::WOULD_START) } else { why })
 }
 
 /// `None` for a reason that another one says.
@@ -838,11 +849,12 @@ async fn wanted(bridge: &AppBridge, caller: &Caller, order: &Order<'_>, project:
         target_permission: launch.permission,
     };
     let caps = AgentModeSettings::from_json(bridge.state().pointer("/settings/agentMode")).caps;
-    let decided = if order.is_message {
+    let decided = if to.is_some() {
         let (spawns_last_minute, spawns_today) = bridge.messages.counts(project, now_ms());
         let sent = LiveCounts { spawns_last_minute, spawns_today, ..LiveCounts::default() };
-        decide_message(&request, &sent, to.is_none(), paused)
+        decide_message(&request, &sent, paused)
     } else {
+        let decide = if order.is_message { decide_first_message } else { decide };
         decide(&request, &live_counts(bridge, project).await?, &caps, paused)
     };
     Ok(Wanted { to, launch, caps, decided })
@@ -874,13 +886,13 @@ pub async fn check_start(bridge: &AppBridge, call: &AppCall) -> Result<(), OpErr
         return Ok(());
     }
     let agent = arg(call, "agentRef").unwrap_or_default();
-    let (caller, project, Wanted { launch, caps, decided, .. }) = wanted_by(bridge, call, false).await?;
+    let (caller, project, Wanted { to, launch, caps, decided }) = wanted_by(bridge, call, false).await?;
     send::check_chain(bridge, &caller)?;
     let provider = &launch.provider;
     let log = |outcome| log_start(bridge, call, &caller, agent, &project, provider.as_str(), outcome);
     if let CapDecision::Refuse(reason) = decided {
         log(SpawnOutcome::Refused(&word_of(reason))).await;
-        return Err(refusal(reason, &caps, call.action == "send"));
+        return Err(refusal(reason, &caps, call.action == "send", to.as_ref()));
     }
     if is_untrusted(bridge, provider, &project)? {
         log(SpawnOutcome::Refused("folderUntrusted")).await;
@@ -928,8 +940,7 @@ async fn order_work(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError
         match decided {
             CapDecision::Refuse(reason) => {
                 log(SpawnOutcome::Refused(&word_of(reason))).await;
-                let is_full = to.is_some() && reason == RefuseReason::FullFromAgent;
-                return Err(if is_full { OpError::message(send::FULL_CHAT) } else { refusal(reason, &caps, order.is_message) });
+                return Err(refusal(reason, &caps, order.is_message, to.as_ref()));
             }
             CapDecision::Confirm(reasons) if !reasons.iter().all(agreed) => {
                 drop(one);
@@ -1011,7 +1022,10 @@ async fn start_now(
         ..Default::default()
     };
     let mut answer = chat_answer(bridge.core("chat:start", vec![json!(request)]).await?)?;
-    if order.is_message { &bridge.messages } else { &bridge.spawns }.record(project, now_ms());
+    bridge.spawns.record(project, now_ms());
+    if order.is_message {
+        bridge.messages.record(project, now_ms());
+    }
     let thread = serde_json::from_value::<ChatThread>(answer["thread"].take());
     let view = |thread: ChatThread| match (order.is_message, message) {
         (false, None) => thread_view(&thread),

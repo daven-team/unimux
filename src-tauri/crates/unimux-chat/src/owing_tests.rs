@@ -424,6 +424,83 @@ async fn a_turn_that_asked_an_agent_that_was_quick_says_that_there_is_more_and_i
     assert_eq!(h.thread(&a).unread, 0);
 }
 
+fn is_told(h: &Harness, thread: &ThreadId) -> bool {
+    let page = read_page(&h.svc.shared().dirs, thread, None, PAGE_EVENTS).unwrap();
+    page.events.iter().any(|e| matches!(&e.event, ThreadEvent::Notice { key, .. } if key == crate::notices::MESSAGE_DROPPED))
+}
+
+/// The level a message was let through for is kept with it. The file of an earlier build has none, and nobody knows it then.
+#[tokio::test(start_paused = true)]
+async fn after_a_restart_a_message_that_waited_runs_only_at_the_level_it_was_sent_for() {
+    for (what, raises, forgets, breaks) in [
+        ("the same level", false, false, false),
+        ("a higher one", true, false, false),
+        ("an old file", false, true, false),
+        ("a broken file", false, false, true),
+    ] {
+        let h = harness(AdapterCaps::all());
+        let (_, b) = two(&h).await;
+        h.factory.push_turn(vec![ScriptStep::Hold]);
+        h.svc.send(&b, input("work"), SendMode::Queue).await.unwrap();
+        h.settle().await;
+        // One of a terminal cell: it stays in the queue, for nobody waits for its answer.
+        let text = message_text("m1", "cell-1", "Ann", false, "Hi");
+        h.svc.send_from_agent(&b, text.clone(), None, Ask).await.unwrap();
+        h.settle().await;
+        h.svc.shutdown(Duration::ZERO).await;
+        if forgets {
+            let file = h.svc.shared().dirs.queue(&b);
+            let mut saved: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+            for item in saved["items"].as_array_mut().unwrap() {
+                item.as_object_mut().unwrap().remove("agreed");
+            }
+            std::fs::write(&file, saved.to_string()).unwrap();
+        }
+        if breaks {
+            std::fs::write(h.svc.shared().dirs.queue(&b), "{").unwrap();
+        }
+
+        let svc = ChatService::with_factory(h.deps.clone(), h.dir.path().to_path_buf(), h.factory.clone());
+        let h = Harness { svc, ..h };
+        assert!(h.svc.has_queued(&b).await, "{what}");
+        if raises {
+            h.svc.set_permission(&b, Auto).await.unwrap();
+        }
+        for _ in 0..2 {
+            h.factory.push_turn(vec![ScriptStep::EndTurn(DONE)]);
+        }
+        h.svc.send(&b, input("go on"), SendMode::Queue).await.unwrap();
+        h.settle().await;
+        let ran = h.factory.inputs().iter().any(|input| input.text == text);
+        assert_eq!((ran, is_told(&h, &b)), (!raises && !forgets && !breaks, raises || forgets || breaks), "{what}");
+        assert!(!h.svc.has_queued(&b).await, "{what}");
+    }
+}
+
+/// The task of a start is a message too: the user raised the level while its session started.
+#[tokio::test(start_paused = true)]
+async fn a_task_whose_chat_was_raised_while_it_started_does_not_run() {
+    let h = harness(AdapterCaps::all());
+    let a = h.started_thread().await.id;
+    let sent = h.factory.inputs().len();
+    h.factory.delay_start(Duration::from_secs(5));
+    let request = StartThreadRequest {
+        project_id: "p1".into(),
+        provider: Some(pid("claude")),
+        permission: Some(Ask),
+        origin: Some(TurnOrigin::Agent),
+        initial_message: Some(input(&message_text("s1", "thread:a", "Ann", true, "Review it"))),
+        owed: Some(owed("s1", &a, "x")),
+        ..Default::default()
+    };
+    let started = h.svc.start(request).await.unwrap().id;
+    h.svc.set_permission(&started, Auto).await.unwrap();
+    tokio::time::sleep(Duration::from_secs(6)).await;
+    h.settle().await;
+    assert_eq!(due(&h.svc), [(a, vec![("s1".into(), Ending::Raised)])]);
+    assert_eq!((h.factory.inputs().len(), is_told(&h, &started)), (sent, true));
+}
+
 /// A message was let through for the level the chat had. With a higher one it does not run.
 #[tokio::test(start_paused = true)]
 async fn a_message_that_waited_while_the_user_raised_the_level_does_not_run() {
@@ -440,5 +517,5 @@ async fn a_message_that_waited_while_the_user_raised_the_level_does_not_run() {
     h.settle().await;
     assert_eq!(due(&h.svc), [(a, vec![("m1".into(), Ending::Raised)])]);
     assert_eq!(h.factory.inputs().len(), 1);
-    assert!(!h.svc.has_queued(&b).await);
+    assert!(!h.svc.has_queued(&b).await && is_told(&h, &b));
 }

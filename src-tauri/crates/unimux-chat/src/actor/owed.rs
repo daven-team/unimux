@@ -3,7 +3,9 @@
 use std::sync::atomic::Ordering;
 
 use super::{Actor, OpenTurn, Parked, Phase, automation_origin};
-use crate::event::{TurnOrigin, TurnStatus};
+use crate::adapter::PermissionLevel;
+use crate::event::{NoticeLevel, TurnOrigin, TurnStatus};
+use crate::notices::MESSAGE_DROPPED;
 use crate::talk::{Ending, Owed, OwedState, Talk, is_from_chat, message_id};
 
 impl Actor {
@@ -58,17 +60,25 @@ impl Actor {
         self.parked.extend(answers.map(|m| (m.id.clone(), Parked::EarlierRun)));
     }
 
-    /// Whether the user gave the thread a higher level after a message of another agent was let through for the one it had. Then
-    /// it does not run: nobody agreed to that.
-    pub(super) fn is_raised_for(&self, origin: TurnOrigin, text: &str) -> bool {
+    /// The level of the thread that the message of another agent in `text` was let through for.
+    pub(super) fn agreed_for(&self, text: &str) -> Option<PermissionLevel> {
+        self.shared.agreed.lock().get(message_id(text)?).copied()
+    }
+
+    /// Whether the thread may do more now than when a message of another agent was let through, or nobody knows what it might do
+    /// then (the file of an earlier build). Nobody agreed to that, so it does not run: whoever sent it hears why, and the thread
+    /// says so.
+    pub(super) fn drops_unagreed(&mut self, origin: TurnOrigin, text: &str) -> bool {
         let Some(id) = message_id(text).filter(|_| origin == TurnOrigin::Agent) else { return false };
-        let Some(agreed) = self.shared.agreed.lock().get(id).copied() else { return false };
-        let is_raised = self.shared.index.get(&self.thread).is_some_and(|t| t.permission > agreed);
-        if is_raised {
-            self.shared.agreed.lock().remove(id);
-            self.change_talk(|talk| talk.owed.iter_mut().filter(|o| o.is_in(text)).for_each(|o| o.ends(Ending::Raised)));
-        }
-        is_raised
+        let how = match (self.agreed_for(text), self.shared.index.get(&self.thread)) {
+            (Some(agreed), thread) if thread.as_ref().is_none_or(|t| t.permission <= agreed) => return false,
+            (Some(_), _) => Ending::Raised,
+            (None, _) => Ending::Lost,
+        };
+        self.shared.agreed.lock().remove(id);
+        self.change_talk(|talk| talk.owed.iter_mut().filter(|o| o.is_in(text)).for_each(|o| o.ends(how.clone())));
+        self.notice(NoticeLevel::Info, MESSAGE_DROPPED);
+        true
     }
 
     /// At rest: nothing lets the queue go on but the user or the next message, so whoever waits for an answer hears why now.

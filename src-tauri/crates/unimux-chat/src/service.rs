@@ -56,7 +56,7 @@ use crate::store::{
     ChatDirs, IndexDamage, ThreadIndex, cleanup_orphans, is_live, names_files, open_questions, read_page, read_tail,
     recover_open_turns,
 };
-use crate::talk::Talk;
+use crate::talk::{Talk, message_id};
 use crate::thread::{
     AgentLaunchSpec, AppAsk, ChatThread, DueWorktree, LastMessage, ModelChoice, ModelInfo, ModelList, PersistedEvent,
     StartThreadRequest, ThreadFilter, ThreadPage, ThreadSpawn, ThreadStatus, WorktreeRef,
@@ -309,7 +309,8 @@ pub(crate) struct Shared {
     pub models: ModelBook,
     /// Whether somebody looks at the clock for [`ChatThread::resume_at`].
     pub watches_resumes: Mutex<bool>,
-    /// The level of the thread that a message of another agent was let through for, by the id of the message.
+    /// The level of the thread that a message of another agent was let through for, by the id of the message. The queue on disk
+    /// has it too.
     pub agreed: Mutex<HashMap<String, PermissionLevel>>,
     /// The turn that runs in each thread.
     pub turns: Mutex<HashMap<ThreadId, TurnId>>,
@@ -1623,6 +1624,10 @@ impl ChatService {
         self.shared.index.upsert(thread.clone());
         if let Some(owed) = &req.owed {
             self.shared.met(&id, &owed.to);
+        }
+        // The first message of another agent was let through for this level.
+        if let Some(message) = req.initial_message.as_ref().and_then(|m| message_id(&m.text)).filter(|_| by_agent) {
+            self.shared.agreed.lock().insert(message.to_string(), permission);
         }
         if req.worktree {
             let _ = self.shared.index.flush();

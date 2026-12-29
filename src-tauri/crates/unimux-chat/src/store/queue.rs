@@ -7,10 +7,12 @@ use serde::{Deserialize, Serialize};
 use unimux_core::json_file::{ensure_private_dir, write_private_file};
 
 use super::{ChatDirs, EventLog, ThreadIndex, last_queue, retry_transient};
+use crate::adapter::PermissionLevel;
 use crate::event::{NoticeLevel, QueuedMessage, ThreadEvent, TurnOrigin};
 use crate::ids::ThreadId;
 use crate::notices::STEP_NOT_SENT;
 use crate::orchestration::AutomationOrigin;
+use crate::talk::{is_from_chat, message_id};
 use crate::thread::{ChatThread, Standstill};
 
 /// What the message of a wait starts with (`unimux-app/src/routines/waits.rs`).
@@ -26,6 +28,9 @@ pub(crate) struct WaitingMessage {
     /// Nobody did, unimux itself goes on with it, or nobody knows who.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub is_alone: bool,
+    /// Of a message of another agent: the level of the thread it was let through for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agreed: Option<PermissionLevel>,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -63,6 +68,11 @@ pub(crate) fn recover_queues(dirs: &ChatDirs, index: &ThreadIndex, now_ms: i64) 
     for thread in ids.iter().filter_map(|id| index.get(&ThreadId(id.clone()))) {
         let id = &thread.id;
         let mut queue = SavedQueue::load(dirs, id).unwrap_or_else(|| queue_of_log(dirs, &thread));
+        // The log does not say that these are of another agent, but they do.
+        let is_of_agent = |text: &str| is_from_chat(text) || message_id(text).is_some();
+        for item in queue.items.iter_mut().filter(|m| m.is_alone && m.origin.is_none() && is_of_agent(&m.message.text)) {
+            (item.origin, item.is_alone) = (Some(TurnOrigin::Agent), false);
+        }
         let waiting = queue.items.len();
         if waiting == 0 {
             continue;
@@ -115,7 +125,7 @@ fn queue_of_log(dirs: &ChatDirs, thread: &ChatThread) -> SavedQueue {
     let waiting = |message: QueuedMessage| {
         let origin = of(&message.text);
         // Perhaps of the user, and that is no proof.
-        WaitingMessage { is_alone: origin.is_none(), origin, message }
+        WaitingMessage { is_alone: origin.is_none(), origin, message, agreed: None }
     };
     SavedQueue { items: last_queue(dirs, &thread.id).into_iter().map(waiting).collect() }
 }
@@ -155,13 +165,17 @@ mod tests {
         index.upsert(thread(&mine.0));
         index.upsert(ChatThread { channel_id: Some("c".into()), ..thread(&member.0) });
         let wait = "unimux: wait \"build\" (w1) woke up.";
-        write_log(&dirs, &mine, &["mine", wait]);
+        let asked = crate::talk::message_text("m1", "cell-1", "Ann", false, "Hi");
+        write_log(&dirs, &mine, &["mine", wait, &asked]);
         write_log(&dirs, &member, &["task"]);
         recover_queues(&dirs, &index, 9);
-        assert_eq!(saved(&dirs, &mine), [("mine".into(), None), (wait.into(), Some(TurnOrigin::Wait))]);
+        assert_eq!(
+            saved(&dirs, &mine),
+            [("mine".into(), None), (wait.into(), Some(TurnOrigin::Wait)), (asked, Some(TurnOrigin::Agent))]
+        );
         assert_eq!(saved(&dirs, &member), [("task".into(), Some(TurnOrigin::Conductor))]);
         let is_alone = |id| SavedQueue::load(&dirs, id).unwrap().items.into_iter().map(|m| m.is_alone).collect::<Vec<_>>();
-        assert_eq!((is_alone(&mine), is_alone(&member)), (vec![true, false], vec![false]));
+        assert_eq!((is_alone(&mine), is_alone(&member)), (vec![true, false, false], vec![false]));
         assert_eq!(index.get(&mine).unwrap().standstill, Some(Standstill::Queue));
 
         // From then on the files count.
@@ -182,7 +196,7 @@ mod tests {
         use std::os::windows::fs::OpenOptionsExt;
 
         let (dirs, t) = scratch();
-        SavedQueue { items: vec![WaitingMessage { message: message("sent"), origin: None, is_alone: false }] }
+        SavedQueue { items: vec![WaitingMessage { message: message("sent"), origin: None, is_alone: false, agreed: None }] }
             .save(&dirs, &t)
             .unwrap();
         // No sharing at all, until the first try has failed on it.
@@ -202,7 +216,7 @@ mod tests {
         let (dirs, t) = scratch();
         let index = ThreadIndex::load(&dirs);
         index.upsert(thread(&t.0));
-        let waiting = |text: &str, origin| WaitingMessage { message: message(text), origin, is_alone: false };
+        let waiting = |text: &str, origin| WaitingMessage { message: message(text), origin, is_alone: false, agreed: None };
         let items = vec![waiting("step", Some(TurnOrigin::Workflow)), waiting("mine", None)];
         SavedQueue { items }.save(&dirs, &t).unwrap();
         recover_queues(&dirs, &index, 9);

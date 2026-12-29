@@ -383,6 +383,64 @@ async fn a_turn_that_the_cli_began_itself_is_still_the_users() {
     assert!(!is_attended(&lab.bridge, &thread_key(MINE)).await);
 }
 
+/// What a command of another agent's turn brings later goes on with the work of that agent, and what unimux goes on with too.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_turn_that_nobody_wrote_belongs_to_whoever_began_the_one_before() {
+    let lab = lab().await;
+    let (mine, actor, turns) = (ThreadId(MINE.into()), thread_key(MINE), TurnObserver::new(&lab.ctx));
+    let is_users = async || is_attended(&lab.bridge, &actor).await;
+    let by_itself = || {
+        lab.ctx.pauses.ends(MINE);
+        turns.turn_started(&mine, TurnOrigin::Agent, "");
+    };
+    let goes_on = |text: &str| {
+        lab.ctx.pauses.ends(MINE);
+        turns.begins_alone(&mine);
+        turns.turn_started(&mine, TurnOrigin::Queue, text);
+    };
+    turns.turn_started(&mine, TurnOrigin::Agent, "Start it");
+    by_itself();
+    assert!(!is_users().await);
+    by_itself();
+    assert!(!is_users().await, "however many follow");
+    for text in ["", "continue"] {
+        goes_on(text);
+        assert!(!is_users().await, "{text:?}");
+    }
+    let wakes = || {
+        lab.ctx.pauses.ends(MINE);
+        turns.turn_started(&mine, TurnOrigin::Wait, "unimux: wait \"build\" (w1) woke up.");
+    };
+    wakes();
+    assert!(!is_users().await, "a wait it set");
+    by_itself();
+    assert!(!is_users().await, "nor what follows the wait");
+    lab.ctx.pauses.ends(MINE);
+    assert!(!is_users().await, "a command it left in the background calls between two turns");
+    by_itself();
+    turns.message_joined(&mine, "Yes, do");
+    assert!(is_users().await);
+    by_itself();
+    assert!(is_users().await, "the user wrote");
+    goes_on("continue");
+    assert!(is_users().await);
+    wakes();
+    assert!(is_users().await);
+    lab.ctx.pauses.ends(MINE);
+    assert!(is_users().await);
+
+    // Of the turns before a restart the chat knows only whose words they came from.
+    let other = ThreadId(OTHER.into());
+    let known = lab.chat.thread(&other).unwrap();
+    for (chain, is_users) in [(0, true), (2, false)] {
+        let talk = unimux_chat::talk::Talk { chain, ..Default::default() };
+        lab.chat.put_thread(unimux_chat::ChatThread { talk, ..known.clone() });
+        lab.ctx.pauses.book.lock().last.clear();
+        turns.turn_started(&other, TurnOrigin::Agent, "");
+        assert_eq!(is_attended(&lab.bridge, &thread_key(OTHER)).await, is_users, "{chain}");
+    }
+}
+
 /// A cell that works when the user pauses everything is not to ask at once; after its rest it may.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_cell_that_worked_when_the_pause_began_asks_only_after_its_rest() {

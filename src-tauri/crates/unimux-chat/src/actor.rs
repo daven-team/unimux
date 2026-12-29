@@ -825,6 +825,9 @@ pub(crate) fn spawn(shared: Arc<Shared>, thread: ThreadId, id: u64) -> ActorHand
     let turn_seq = last_turn_seq(&shared.dirs, &thread);
     let saved = SavedQueue::load(&shared.dirs, &thread).unwrap_or_default().items;
     let queued_origins = saved.iter().filter_map(|m| Some((m.message.id.clone(), m.origin?))).collect();
+    for (id, level) in saved.iter().filter_map(|m| Some((message_id(&m.message.text)?, m.agreed?))) {
+        shared.agreed.lock().entry(id.to_string()).or_insert(level);
+    }
     let alone = saved.iter().filter(|m| m.is_alone).map(|m| m.message.id.clone()).collect();
     let queue: VecDeque<QueuedMessage> = saved.into_iter().map(|m| m.message).collect();
     let branch = is_branch.then(|| PendingBranch::load(&shared.dirs, &thread)).flatten();
@@ -1563,7 +1566,8 @@ impl Actor {
             self.join_later(id, mode, origin);
         } else {
             self.queued_origins.remove(&message.id);
-            self.held = Some(WaitingMessage { message, origin: automation_origin(origin), is_alone: self.goes_alone });
+            let agreed = self.agreed_for(&message.text);
+            self.held = Some(WaitingMessage { message, origin: automation_origin(origin), is_alone: self.goes_alone, agreed });
             self.save_queue();
             self.show_held();
         }
@@ -2027,7 +2031,7 @@ impl Actor {
 
     /// Whether a turn may still begin with a message; one that may not is dropped.
     fn may_begin(&mut self, input: &UserInput, origin: TurnOrigin) -> bool {
-        let may = self.shared.may_begin(&self.thread, origin, &input.text) && !self.is_raised_for(origin, &input.text);
+        let may = self.shared.may_begin(&self.thread, origin, &input.text) && !self.drops_unagreed(origin, &input.text);
         if !may {
             self.held = None;
             self.hide_held();
@@ -3276,7 +3280,8 @@ impl Actor {
     fn take_at(&mut self, at: usize) -> Option<QueuedMessage> {
         let next = self.queue.remove(at)?;
         let origin = self.queued_origins.get(&next.id).copied();
-        self.held = Some(WaitingMessage { message: next.clone(), origin, is_alone: self.alone.contains(&next.id) });
+        let (is_alone, agreed) = (self.alone.contains(&next.id), self.agreed_for(&next.text));
+        self.held = Some(WaitingMessage { message: next.clone(), origin, is_alone, agreed });
         self.went_out(next.id.clone());
         self.show_queue();
         Some(next)
@@ -3436,9 +3441,9 @@ impl Actor {
     /// `input` as the file of the queue has it.
     fn waiting(&self, input: &UserInput, origin: TurnOrigin) -> WaitingMessage {
         let UserInput { text, attachments } = input.clone();
-        let id = uuid::Uuid::new_v4().to_string();
+        let (id, agreed) = (uuid::Uuid::new_v4().to_string(), self.agreed_for(&text));
         let message = QueuedMessage { id, text, attachments, created_at: self.now(), unseen: Vec::new(), parked: false };
-        WaitingMessage { message, origin: automation_origin(origin), is_alone: self.goes_alone }
+        WaitingMessage { message, origin: automation_origin(origin), is_alone: self.goes_alone, agreed }
     }
 
     /// Writes what waits, after the log that shows it.
@@ -3450,8 +3455,12 @@ impl Actor {
     fn write_queue(&mut self) -> std::io::Result<()> {
         let origin = |id: &str| self.queued_origins.get(id).copied();
         let is_alone = |id: &String| self.alone.contains(id);
-        let queued =
-            self.queue.iter().map(|m| WaitingMessage { message: m.clone(), origin: origin(&m.id), is_alone: is_alone(&m.id) });
+        let queued = self.queue.iter().map(|m| WaitingMessage {
+            message: m.clone(),
+            origin: origin(&m.id),
+            is_alone: is_alone(&m.id),
+            agreed: self.agreed_for(&m.text),
+        });
         let items = self.kept.iter().chain(&self.held).cloned().chain(queued);
         let queue = SavedQueue { items: items.filter(|m| Some(&m.message.id) != self.unanswered.as_ref()).collect() };
         if queue.items.is_empty() && !self.queue_on_disk {

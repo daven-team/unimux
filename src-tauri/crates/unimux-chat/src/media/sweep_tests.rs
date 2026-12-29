@@ -102,7 +102,9 @@ impl Rig {
             vec![Attachment { kind: AttachmentKind::Image, path: "a".into(), mime: None, media, small: None, copy: None }];
         let message =
             QueuedMessage { id: "q".into(), text: "later".into(), attachments, created_at: 1, unseen: Vec::new(), parked: false };
-        SavedQueue { items: vec![WaitingMessage { message, origin: None, is_alone: false }] }.save(&self.dirs, thread).unwrap();
+        SavedQueue { items: vec![WaitingMessage { message, origin: None, is_alone: false, agreed: None }] }
+            .save(&self.dirs, thread)
+            .unwrap();
     }
 }
 

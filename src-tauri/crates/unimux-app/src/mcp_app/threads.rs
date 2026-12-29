@@ -5,9 +5,11 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 use unimux_chat::handoff::question_texts;
+use unimux_chat::notices::MESSAGE_DROPPED;
 use unimux_chat::redact::{mask, redact};
 use unimux_chat::{ChatThread, FileChangeKind, ItemBody, PlanStepStatus, SubagentStatus, ThreadEvent, ThreadPage};
 use unimux_core::features::FeatureId;
+use unimux_core::i18n::translate;
 use unimux_core::js_json::stringify;
 use unimux_core::utf16;
 use unimux_mcp::{AppCall, OpError};
@@ -226,6 +228,12 @@ fn message(event: &ThreadEvent) -> Option<(&'static str, &str)> {
 fn item_of(event: &ThreadEvent) -> Option<(&'static str, String)> {
     if let Some((role, text)) = message(event) {
         return Some((role, redact(text, &[])));
+    }
+    // An agent in a cell gets no answer by itself, so it reads here what became of its message.
+    if let ThreadEvent::Notice { key, .. } = event
+        && key == MESSAGE_DROPPED
+    {
+        return Some(("unimux", translate("en", key, &[])));
     }
     let ThreadEvent::ItemCompleted { item } = event else { return None };
     Some(("tool", line(&mask(&step(&item.body)?), TOOL_CHARS)))
