@@ -71,6 +71,8 @@ Validated with tests.
       const news = parseNews(readFileSync(file, 'utf8'));
       expect([news.title === '', news.lead.length], file).toEqual([false, 1]);
       expect(pointsOf(news).filter((point) => point.more.length > 0), file).toEqual([]);
+      // The switches that are on only in Windows (`voice`, `desk`, `screenPicture`): the voice, the island and dock, the picture of the screen.
+      expect(pointsOf(news).filter((point) => point.head.endsWith('(Windows)')).length, file).toBe(3);
     }
     expect(cleanReleaseNotes(notes('1.3.0'))).toMatch(/^Beside the terminal grid/);
   });
