@@ -57,8 +57,11 @@ describe('a conversation in which a key is held', () => {
     expect(play('hold', [DOWN], s).s.hint).toBeNull();
   });
 
-  it('believes the user who says the words of the agent again', () => {
-    expect(play('hold', [reading(), DOWN, SOUND, UP, tail, words('stary plik', ['Usunąć stary plik?'])]).last).toContain('send stary plik');
+  it('takes what was read right before the press for an echo, and says so', () => {
+    const { s, last } = play('hold', [reading(), DOWN, SOUND, UP, tail, words('stary plik', ['Usunąć stary plik?'])]);
+    expect([last, s.hint]).toEqual([['forget', 'goOn'], 'noWords']);
+    // Nothing of it was near: the same words are those of the user.
+    expect(play('hold', [reading(), DOWN, SOUND, UP, tail, words('stary plik')]).last).toContain('send stary plik');
   });
 
   it('drops what comes late for an earlier turn', () => {
@@ -118,8 +121,9 @@ describe('a conversation that listens all the time', () => {
       expect(s.hint).toBeNull();
     }
     expect(play('free', [words('nie, zostaw go', said)], over.s).last).toEqual(['drop', 'forget', 'send nie, zostaw go', 'goOn']);
-    // Nothing was read: the same words are those of the user.
-    expect(play('free', [...SPOKEN, words('stary plik', said)]).last).toContain('send stary plik');
+    // The echo of the end of a reading may be told only when the reading is over.
+    expect(play('free', [...SPOKEN, words('stary plik', said)]).last).toEqual(['forget', 'goOn']);
+    expect(play('free', [...SPOKEN, words('stary plik')]).last).toContain('send stary plik');
   });
 
   it('takes a speech that goes on after the pause as one', () => {

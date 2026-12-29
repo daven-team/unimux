@@ -135,9 +135,37 @@ describe('the reader', () => {
     expect(onReading).toHaveBeenCalledTimes(1);
     await pass(2);
     expect(onReading.mock.calls).toEqual([[true], [false]]);
-    expect(reader.recent()).toEqual(['a', 'b', 'c', 'd']);
-    await pass(10_001);
-    expect(reader.recent()).toEqual([]);
+  });
+  it('knows what a speech may have of its sound: also a word whose echo is told only when the reading is over', async () => {
+    const { reader, parts, ends, onReading, pass } = setup();
+    parts.push('a', 'b');
+    reader.look();
+    await pass();
+    // The second part is made, but nobody has heard it yet.
+    expect(reader.overheard(Date.now())).toEqual(['a']);
+    ends.shift()!();
+    await pass(600);
+    ends.shift()!();
+    const endedAt = Date.now();
+    await pass(701);
+    expect(onReading.mock.calls).toEqual([[true], [false]]);
+    expect([0, 401, 701, 1000, 1001].map((ms) => reader.overheard(endedAt + ms))).toEqual([['a', 'b'], ['b'], ['b'], ['b'], []]);
+  });
+  it('is silent from the moment it is held', async () => {
+    const { reader, parts, pass } = setup();
+    parts.push('a');
+    reader.look();
+    await pass(50);
+    reader.hold();
+    const heldAt = Date.now();
+    await pass(5000);
+    expect([1000, 1001].map((ms) => reader.overheard(heldAt + ms))).toEqual([['a'], []]);
+    reader.goOn();
+    expect(reader.overheard(Date.now() + 5000)).toEqual(['a']);
+    reader.hold();
+    await pass(5000);
+    reader.drop();
+    expect(reader.overheard(Date.now())).toEqual([]);
   });
   it('plays nothing that was made for an answer nobody wants any more', async () => {
     const { reader, parts, ends, say, onReading, pass } = setup();

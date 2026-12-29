@@ -5,10 +5,15 @@ import type { Player } from './io';
 
 /** How many parts there are at once: the one that plays and the one behind it. */
 const AT_ONCE = 2;
-/** What was read this long ago may still come back through the microphone. */
-const ECHO_MS = 10_000;
+/** What was read is known for this long. */
+const KEPT_MS = 10_000;
 /** The reading is over when nothing followed for this long: until then a sentence that streams is on its way. */
 const REST_MS = 700;
+/** What was read reaches the microphone this much later. */
+const ECHO_LAG_MS = 300;
+/** A speech that begins this long after a part ended has nothing of it. Longer than the rest: the echo of a short last word is told
+ *  only when the reading is over. */
+const CLEAR_MS = REST_MS + ECHO_LAG_MS;
 
 export interface ReaderDeps {
   player: Player;
@@ -28,8 +33,11 @@ export interface Reader {
   /** Says this before the answer goes on. */
   tell(parts: readonly SpokenPart[]): void;
   drop(): void;
-  /** What was heard of the reading in the last `ms`, and what plays now. */
-  recent(ms?: number): string[];
+  /** Stands still while the user speaks, and goes on. */
+  hold(): void;
+  goOn(): void;
+  /** What the loudspeaker may have put into a speech that began at `at`. */
+  overheard(at: number): string[];
   close(): void;
 }
 
@@ -49,6 +57,8 @@ export function createReader({ player, say, wordsOf, next, onReading, onFault }:
   let isClosed = false;
   let said: Said[] = [];
   let resting: ReturnType<typeof setTimeout> | undefined;
+  /** Since when it stands still. */
+  let heldAt: number | null = null;
 
   function note(is: boolean): void {
     clearTimeout(resting);
@@ -76,7 +86,7 @@ export function createReader({ player, say, wordsOf, next, onReading, onFault }:
     isMaking = false;
     if (answer.ok) {
       const mark: Said = { text, endedAt: Infinity };
-      said = [...said.filter(({ endedAt }) => endedAt > Date.now() - ECHO_MS), mark];
+      said = [...said.filter(({ endedAt }) => endedAt > Date.now() - KEPT_MS), mark];
       waiting++;
       void player.add(answer).then(() => {
         mark.endedAt = Math.min(mark.endedAt, Date.now());
@@ -105,10 +115,13 @@ export function createReader({ player, say, wordsOf, next, onReading, onFault }:
     return playing < 0 ? said : said.slice(0, playing + 1);
   };
 
+  /** When the last sound of a part was heard. */
+  const endOf = ({ endedAt }: Said): number => (endedAt === Infinity && heldAt !== null ? heldAt : endedAt);
+
   function drop(): void {
     run++;
     said = heardOf();
-    for (const part of said) part.endedAt = Math.min(part.endedAt, Date.now());
+    for (const part of said) part.endedAt = Math.min(endOf(part), Date.now());
     told = [];
     isMaking = false;
     waiting = 0;
@@ -123,7 +136,15 @@ export function createReader({ player, say, wordsOf, next, onReading, onFault }:
       look();
     },
     drop,
-    recent: (ms = ECHO_MS) => heardOf().filter(({ endedAt }) => endedAt > Date.now() - ms).map(({ text }) => text),
+    hold() {
+      heldAt ??= Date.now();
+      player.pause();
+    },
+    goOn() {
+      heldAt = null;
+      player.resume();
+    },
+    overheard: (at) => heardOf().filter((part) => endOf(part) >= at - CLEAR_MS).map(({ text }) => text),
     close() {
       isClosed = true;
       drop();
