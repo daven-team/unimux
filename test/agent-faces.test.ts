@@ -1,14 +1,18 @@
 // @vitest-environment jsdom
 // The characters of agents (shared/agentFaces.ts), their moods, and who has which. The one that is alive: live-face.test.ts.
 import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { createEngine } from '@meowsora/bloub-core';
 import { createElement } from 'react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { BUILT_IN_FACES, builtInFace, FACE_COLORS, FACE_IDS, FACE_MOODS, facePicture, OLD_ICON_FACES } from '../src/shared/agentFaces';
-import { FACE_SHAPES, MOOD_LOOKS } from '../src/shared/faceLooks';
+import { BUILT_IN_FACES, builtInFace, FACE_COLORS, FACE_IDS, FACE_MOODS, facePicture, OLD_ICON_FACES, plainFace } from '../src/shared/agentFaces';
+import { stateOf } from '../src/shared/faceEngine';
+import { FACE_SHAPES, LOOK_PX, MOOD_LOOKS } from '../src/shared/faceLooks';
 import { FACE_PICTURES } from '../src/shared/facePictures.gen';
 import type { ChatThread } from '../src/shared/chat';
 import { BUILTIN_PROVIDER_IDS } from '../src/shared/providers.gen';
 import { providerColor } from '../src/renderer/src/theme/tokens';
+// @ts-expect-error plain ESM script without types
+import { contrastRatio } from '../scripts/tokens-lib.mjs';
 import { axeViolations, mount, press, type Mounted } from './helpers/dom';
 
 /** How far apart two colours are, of 441 at most. The closest two, orange and amber, were told apart by eye at 18 px. */
@@ -29,6 +33,25 @@ describe('the characters', () => {
 
   it('come in tints that are told apart', () => {
     for (const [i, one] of FACE_COLORS.entries()) for (const other of FACE_COLORS.slice(i + 1)) expect(apart(one, other), `${one} ${other}`).toBeGreaterThan(35);
+  });
+
+  it('come in tints that stand out from the light and the dark ground alike', () => {
+    for (const color of FACE_COLORS) {
+      // Amber as light as the others is a brown.
+      for (const ground of ['#ffffff', '#f7f7f7']) expect(contrastRatio(color, ground), `${color} ${ground}`).toBeGreaterThanOrEqual(color === FACE_COLORS[4] ? 2.5 : 3);
+      for (const ground of ['#121212', '#161616', '#1f1f1f']) expect(contrastRatio(color, ground), `${color} ${ground}`).toBeGreaterThanOrEqual(3);
+      // The engine takes the eyes that stand out more from the body: black ones on all.
+      expect(contrastRatio(color, '#000000'), color).toBeGreaterThan(contrastRatio(color, '#ffffff'));
+    }
+  });
+
+  it('look straight ahead at rest and asleep', () => {
+    for (const mood of ['idle', 'asleep'] as const) expect(MOOD_LOOKS[mood].view).toBe('center');
+    // The engine itself would let a sleeper lean over and look aside.
+    const { transform, eyes: [left, right] } = createEngine({ state: stateOf(MOOD_LOOKS.asleep.state) }).sample(1, LOOK_PX);
+    expect([transform.x, transform.roll]).toEqual([0, 0]);
+    expect(left.x).toBeCloseTo(-right.x, 6);
+    expect([left.y, left.height]).toEqual([right.y, right.height]);
   });
 
   it('have a shape each, and each mood a look of its own', () => {
@@ -109,6 +132,16 @@ describe('the picture of an agent', () => {
     expect(all[0].querySelector('img')!.getAttribute('src')).toBe(`/desk/${facePicture({ face: 'cat', color: claude.color })}`);
     // The name of the agent stands beside it.
     expect(all.every((el) => el.getAttribute('aria-hidden') === 'true' && el.querySelector('img')!.alt === '')).toBe(true);
+  });
+
+  it('is a plain face in its tint where the picture does not come', async () => {
+    const box = await show(createElement(avatar.AgentAvatar, { agent: claude }));
+    const image = box.querySelector('img')!;
+    image.dispatchEvent(new Event('error'));
+    expect(image.src).toBe(plainFace(claude.color));
+    expect(decodeURIComponent(image.src)).toContain(FACE_COLORS[0]);
+    await mounted!.rerender(createElement(avatar.AgentAvatar, { agent: claude, mood: 'done' }));
+    expect(image.getAttribute('src')).toBe(`/desk/${facePicture({ face: 'cat', color: claude.color, mood: 'done' })}`);
   });
 
   it('shows two of a group and three of several', async () => {

@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import views from './fixtures/desk-views.json';
-import { facePicture, type FaceMood } from '../src/shared/agentFaces';
+import { facePicture, plainFace, type FaceMood } from '../src/shared/agentFaces';
 import type { DeskDock, DeskPost, DockWord, IslandView, IslandWord } from '../src/shared/desk';
 
 const root = join(__dirname, '..');
@@ -12,7 +12,7 @@ const read = (path: string) => readFileSync(join(root, path), 'utf8');
 describe('the pages of the dock and the island', () => {
   let post: (data: unknown) => void;
   let said: unknown[];
-  let decoding: (() => HTMLImageElement)[];
+  let decoding: ((isBroken?: boolean) => void)[];
 
   /** Opens a page with its own HTML and the host of WebView2. */
   async function open(page: 'dock' | 'island') {
@@ -28,7 +28,7 @@ describe('the pages of the dock and the island', () => {
     Element.prototype.setPointerCapture = () => undefined;
     // jsdom draws no pictures. Every one that is asked for waits here until a test says it is there.
     decoding = [];
-    HTMLImageElement.prototype.decode = function decode() { return new Promise((done) => decoding.push(() => { done(); return this; })); };
+    HTMLImageElement.prototype.decode = function decode() { return new Promise((done, failed) => decoding.push((isBroken) => (isBroken ? failed(new Error('broken')) : done()))); };
     const entry = `../src/renderer/src/desk/${page}.ts`;
     await import(/* @vite-ignore */ entry);
     return document;
@@ -114,6 +114,23 @@ describe('the pages of the dock and the island', () => {
     expect([document.querySelector('.face') === face, face.children.length, shown()]).toEqual([true, 1, pictureOf('done')]);
   });
 
+  it('keeps the face that is there when the next picture does not come, asks again, and has a plain one when the first does not', async () => {
+    await open('island');
+    moods('island', 'working');
+    document.querySelector('.face img')!.dispatchEvent(new Event('error'));
+    expect(shown()).toBe(plainFace(seat.color));
+    moods('island', 'idle');
+    await arrive(0);
+    moods('island', 'waiting');
+    decoding[1](true);
+    await arrive();
+    await new Promise((done) => setTimeout(done));
+    expect([shown(), document.querySelector('.face')!.classList.contains('is-up')]).toEqual([pictureOf('idle'), false]);
+    moods('island', 'waiting');
+    await arrive(2);
+    expect(shown()).toBe(pictureOf('waiting'));
+  });
+
   it('hops once when it starts to need the user or is done, and for nothing else', async () => {
     vi.useFakeTimers();
     try {
@@ -134,9 +151,9 @@ describe('the pages of the dock and the island', () => {
       moods('dock', 'waiting');
       await arrive(1);
       vi.advanceTimersByTime(1000);
-      moods('dock', 'waiting', '#54a8ea');
+      moods('dock', 'waiting', '#3f94d5');
       await arrive(2);
-      expect([shown(), isUp()]).toEqual([pictureOf('waiting', '#54a8ea'), false]);
+      expect([shown(), isUp()]).toEqual([pictureOf('waiting', '#3f94d5'), false]);
     } finally { vi.useRealTimers(); }
   });
 

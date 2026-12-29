@@ -1,5 +1,5 @@
 /** One face as its picture. Where one may be alive, LiveFace.tsx draws over it. */
-import { facePicture, type FaceId, type FaceMood } from '../../../shared/agentFaces';
+import { facePicture, plainFace, type FaceId, type FaceMood } from '../../../shared/agentFaces';
 import { cx } from '../ui/cx';
 import './facePicture.css';
 
@@ -25,5 +25,9 @@ export const FacePicture = ({ face, color, mood, size, isCutOut = false, isCover
     alt=""
     decoding="sync"
     draggable={false}
+    onError={({ currentTarget: image }) => {
+      const plain = plainFace(color);
+      if (image.src !== plain) image.src = plain;
+    }}
   />
 );

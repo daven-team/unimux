@@ -2,7 +2,7 @@
  * What the pages of the dock and the island share: the outline, faces, marks and the words to Rust. Plain DOM without React,
  * without the bridge and without texts of its own, so a page stays small: every text comes ready in its view.
  */
-import { facePicture, type FaceMood } from '../../../shared/agentFaces';
+import { facePicture, plainFace, type FaceMood } from '../../../shared/agentFaces';
 import { MARK_BOX, MARK_COLORS, MARK_PARTS, markOf, type AppState, type MarkKind } from '../../../shared/stateMarks';
 import type { DeskFace, DeskPost } from '../../../shared/desk';
 import '../theme/tokens.css';
@@ -76,9 +76,14 @@ export function face(place: string, view: DeskFace, size: number): HTMLElement {
     return image;
   };
   const was = faces.get(place);
-  const own = { node: was?.node ?? el('span', 'face', make()), src, mood: view.mood };
+  const own = { node: was?.node ?? el('span', 'face'), src, mood: view.mood };
   faces.set(place, own);
-  if (!was) return own.node;
+  if (!was) {
+    const first = make();
+    first.onerror = () => { first.onerror = null; first.src = plainFace(view.color); };
+    own.node.append(first);
+    return own.node;
+  }
   const shown = own.node.firstElementChild as HTMLImageElement;
   [shown.width, shown.height] = [size, size];
   if (was.src === src) return own.node;
@@ -91,7 +96,8 @@ export function face(place: string, view: DeskFace, size: number): HTMLElement {
     own.node.replaceChildren(next);
     if (was.mood !== view.mood && HOPS.includes(view.mood)) hop(own.node);
   };
-  void next.decode().then(swap, swap);
+  // One that does not come leaves the face that is there; the next view asks for it again.
+  void next.decode().then(swap, () => { if (next.naturalWidth > 0) swap(); else own.src = ''; });
   return own.node;
 }
 
