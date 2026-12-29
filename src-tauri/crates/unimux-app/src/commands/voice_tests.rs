@@ -10,6 +10,7 @@ use unimux_ipc::{Caller, Contract, Router, WindowGuard};
 
 use super::*;
 use crate::context::app_origins;
+use crate::voice::session::{Ended, page_gone, window_gone};
 
 struct App {
     ctx: Arc<AppContext>,
@@ -124,6 +125,71 @@ async fn a_session_ends_with_its_window_and_makes_room() {
     assert_eq!(app.ctx.voice.sessions.window(), None);
     let opened = app.open(MAIN, "dictation").await;
     assert_eq!(opened["ok"], true);
+}
+
+#[tokio::test(start_paused = true)]
+async fn what_was_dictated_before_the_window_hid_is_still_told() {
+    let app = app(Value::Null);
+    let session = app.open(MAIN, "dictation").await["session"].clone();
+    app.feed(&session, 400).await;
+    window_gone(&app.ctx, MAIN, Ended::Hidden);
+    assert_eq!(app.feed(&session, 10).await, fault("gone"), "the microphone is off");
+    assert_eq!(app.ask(MAIN, "hear", vec![session.clone()]).await, json!({ "ok": true, "text": "Popraw testy" }));
+    app.ask(MAIN, "close", vec![session.clone()]).await;
+    assert_eq!(app.ask(MAIN, "hear", vec![session]).await, fault("gone"));
+
+    // A page that loads again asks for nothing, and a conversation has no text to keep.
+    let session = app.open(MAIN, "dictation").await["session"].clone();
+    app.feed(&session, 400).await;
+    page_gone(&app.ctx, MAIN);
+    assert_eq!(app.ask(MAIN, "hear", vec![session]).await, fault("gone"));
+    app.ask(MAIN, "prepare", vec![json!("talk")]).await;
+    let session = app.ask(MAIN, "open", vec![json!("talk")]).await["session"].clone();
+    window_gone(&app.ctx, MAIN, Ended::Hidden);
+    assert_eq!(app.ask(MAIN, "hear", vec![session]).await, fault("gone"));
+}
+
+/// Of the pack `broken` the download fails, of the others it never ends by itself.
+struct FailingShelf {
+    broken: Pack,
+    cancelled: parking_lot::Mutex<Vec<Pack>>,
+    stop: tokio::sync::Notify,
+}
+
+impl Shelf for FailingShelf {
+    fn status(&self) -> unimux_voice::VoiceStatus {
+        unimux_voice::VoiceStatus { packs: Vec::new(), is_there: true }
+    }
+
+    fn watch(&self, _: Arc<dyn Fn(unimux_voice::VoiceStatus) + Send + Sync>) {}
+
+    fn fetch(&self, pack: Pack) -> futures::future::BoxFuture<'_, Result<(), Fault>> {
+        Box::pin(async move {
+            if pack == self.broken {
+                return Err(Fault::Network);
+            }
+            self.stop.notified().await;
+            Err(Fault::Cancelled)
+        })
+    }
+
+    fn cancel(&self, pack: Pack) {
+        self.cancelled.lock().push(pack);
+        self.stop.notify_one();
+    }
+
+    fn remove(&self, _: Pack) -> Result<(), Fault> {
+        Ok(())
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_failed_download_stops_the_others_and_keeps_its_reason() {
+    for (packs, others) in [(vec![Pack::Supertonic], vec![]), (vec![Pack::Ultra, Pack::Supertonic], vec![Pack::Ultra])] {
+        let shelf = FailingShelf { broken: Pack::Supertonic, cancelled: Default::default(), stop: Default::default() };
+        assert_eq!(fetch_all(&shelf, &packs).await, Err(Fault::Network));
+        assert_eq!(*shelf.cancelled.lock(), others, "a cancelled one forgets why it failed");
+    }
 }
 
 #[tokio::test(start_paused = true)]

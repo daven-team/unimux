@@ -13,7 +13,7 @@ use unimux_voice::{Fault, HearModel, MAX_SAY, Pack, PackState, SAMPLE, Say, Shel
 
 use crate::commands::os::language;
 use crate::context::AppContext;
-use crate::voice::session::{self, Ended, Use, window_gone};
+use crate::voice::session::{self, Use};
 use crate::voice::{Settings, Voice};
 use crate::windows::MAIN;
 
@@ -60,12 +60,15 @@ fn sound(answer: Result<Sound, Fault>) -> Reply {
 
 /// Fetches what is missing of these at once. When one fails the others stop too: without it they are of no use.
 async fn fetch_all(shelf: &dyn Shelf, packs: &[Pack]) -> Result<(), Fault> {
-    let mut runs: FuturesUnordered<_> = packs.iter().map(|pack| shelf.fetch(*pack)).collect();
+    let mut runs: FuturesUnordered<_> = packs.iter().map(|&pack| async move { (pack, shelf.fetch(pack).await) }).collect();
+    let mut running = packs.to_vec();
     let mut answer = Ok(());
-    while let Some(done) = runs.next().await {
+    while let Some((pack, done)) = runs.next().await {
+        running.retain(|other| *other != pack);
         if answer.is_ok() && done.is_err() {
             answer = done;
-            packs.iter().for_each(|pack| shelf.cancel(*pack));
+            // Not the one that failed: a cancelled one forgets why, and Settings would have nothing to say.
+            running.iter().for_each(|pack| shelf.cancel(*pack));
         }
     }
     answer
@@ -164,6 +167,7 @@ async fn feed(ctx: Arc<AppContext>, call: Call) -> Result<Reply, IpcError> {
         return Err(call.fail(format!("{} bytes of sound", body.len())));
     }
     let answer = match hearing(&ctx, &call)? {
+        Ok(id) if !ctx.voice.sessions.hears(id) => Err(Fault::Gone),
         Ok(id) => {
             let pcm = body.as_chunks().0.iter().map(|b| i16::from_le_bytes(*b)).collect();
             session::answered(&ctx, id, ctx.voice.engine().feed(id, pcm).await)
@@ -265,7 +269,7 @@ pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
     let weak = Arc::downgrade(ctx);
     ctx.lifecycle.on_page_gone(move |label| {
         if let Some(ctx) = weak.upgrade() {
-            window_gone(&ctx, label, Ended::Hidden);
+            session::page_gone(&ctx, label);
         }
     });
     Voice::end_with(ctx);

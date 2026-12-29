@@ -91,7 +91,7 @@ function PackState({ id, pack, download }: { id: VoicePackId; pack: VoicePack | 
       <Button variant="ghost" aria-label={`${tr('Anuluj')}: ${name}`} testId={`voice-stop-${id}`} onClick={() => void window.mc.voice.cancelFetch(id)}>{tr('Anuluj')}</Button>
     </>;
   }
-  const label = tr(pack.fault === 'damaged' ? 'Pobierz jeszcze raz' : 'Pobierz');
+  const label = tr(pack.fault === 'damaged' ? 'Pobierz jeszcze raz' : pack.fault && pack.fault !== 'cancelled' ? 'Spróbuj ponownie' : 'Pobierz');
   return <Button aria-label={`${label}: ${name}`} title={tr(download)} testId={`voice-fetch-${id}`} onClick={() => void window.mc.voice.fetch(id).catch(() => undefined)}>{label}</Button>;
 }
 

@@ -1,8 +1,10 @@
 //! The one session that hears: whose window it is, what it is for, and how it ends. A second one is refused, whichever window
-//! asks, so an open microphone always has one place that shows it.
+//! asks, so an open microphone always has one place that shows it. Dictation in a window that hides hears nothing more, but
+//! stays a while beside the next one: the page still fetches the text of what was said.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
@@ -12,7 +14,7 @@ use unimux_voice::{Fault, HearModel, Pack};
 
 use crate::context::AppContext;
 
-/// Why a session ended without the page (`voice:ended`).
+/// Why a session ended without the page (`voice:ended`). `Hidden` of dictation: its text is still there until the page closes it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Ended {
@@ -35,6 +37,9 @@ pub enum Use {
 /// The engine is started again after it broke down; one that breaks down again at once is given up.
 const MOST_BREAKS: u32 = 2;
 
+/// How long the text of a hidden window waits for its page. Writing five minutes down takes a part of it on a slow computer.
+const TEXT_KEPT: Duration = Duration::from_secs(120);
+
 struct Session {
     id: u64,
     /// The window that may use it.
@@ -44,12 +49,14 @@ struct Session {
     has_key: bool,
     /// How often in a row the engine broke down.
     breaks: u32,
+    /// Its window is hidden: only its text may still be fetched.
+    is_left: bool,
 }
 
-/// The session that runs now.
+/// The session that runs now, and those of hidden windows whose text is not fetched yet.
 #[derive(Default)]
 pub struct Sessions {
-    now: Mutex<Option<Session>>,
+    all: Mutex<Vec<Session>>,
     /// The number of the last one: none comes again, and 0 is no session ([`unimux_voice::SAMPLE`]).
     last: AtomicU64,
 }
@@ -57,50 +64,64 @@ pub struct Sessions {
 impl Sessions {
     /// Takes the one place.
     fn begin(&self, label: &str, what: Use, hear: HearModel) -> Result<u64, Fault> {
-        let mut now = self.now.lock();
-        if now.is_some() {
+        let mut all = self.all.lock();
+        if all.iter().any(|s| !s.is_left) {
             return Err(Fault::Busy);
         }
         let id = self.last.fetch_add(1, Ordering::Relaxed) + 1;
-        *now = Some(Session { id, label: label.into(), what, hear, has_key: false, breaks: 0 });
+        all.push(Session { id, label: label.into(), what, hear, has_key: false, breaks: 0, is_left: false });
         Ok(id)
     }
 
     /// What the session `id` of this window is for.
     pub fn of(&self, id: u64, label: &str) -> Result<Use, Fault> {
-        let now = self.now.lock();
-        now.as_ref().filter(|s| s.id == id && s.label == label).map(|s| s.what).ok_or(Fault::Gone)
+        self.all.lock().iter().find(|s| s.id == id && s.label == label).map(|s| s.what).ok_or(Fault::Gone)
+    }
+
+    /// Whether the session takes sound: its window is not hidden.
+    pub fn hears(&self, id: u64) -> bool {
+        self.all.lock().iter().any(|s| s.id == id && !s.is_left)
     }
 
     /// The window that may hear the microphone now.
     pub fn window(&self) -> Option<String> {
-        self.now.lock().as_ref().map(|s| s.label.clone())
+        self.all.lock().iter().find(|s| !s.is_left).map(|s| s.label.clone())
     }
 
-    /// Whether the session that runs needs these files.
+    /// Whether a session needs these files.
     pub fn uses(&self, pack: Pack) -> bool {
-        self.now.lock().as_ref().is_some_and(|s| match s.what {
+        self.all.lock().iter().any(|s| match s.what {
             Use::Dictation => Pack::from(s.hear) == pack,
             Use::Talk => Pack::from(s.hear) == pack || pack == Pack::Supertonic,
             Use::Microphones => false,
         })
     }
 
-    fn end(&self, is_it: impl FnOnce(&Session) -> bool) -> Option<Session> {
-        self.now.lock().take_if(|s| is_it(s))
+    fn end(&self, is_it: impl Fn(&Session) -> bool) -> Option<Session> {
+        let mut all = self.all.lock();
+        let at = all.iter().position(is_it)?;
+        Some(all.remove(at))
+    }
+
+    /// The window of the dictation that runs is hidden. Gives its number, once.
+    fn leave(&self, label: &str) -> Option<u64> {
+        let mut all = self.all.lock();
+        let session = all.iter_mut().find(|s| s.label == label && s.what == Use::Dictation && !s.is_left)?;
+        session.is_left = true;
+        Some(session.id)
     }
 
     /// What became of a request to the engine. True: it is broken for good.
     fn note(&self, id: u64, is_broken: bool) -> bool {
-        let mut now = self.now.lock();
-        let Some(session) = now.as_mut().filter(|s| s.id == id) else { return false };
+        let mut all = self.all.lock();
+        let Some(session) = all.iter_mut().find(|s| s.id == id) else { return false };
         session.breaks = if is_broken { session.breaks + 1 } else { 0 };
         session.breaks >= MOST_BREAKS
     }
 
     /// Whether the session is still there to get its key.
     fn give_key(&self, id: u64) -> bool {
-        self.now.lock().as_mut().filter(|s| s.id == id).map(|s| s.has_key = true).is_some()
+        self.all.lock().iter_mut().find(|s| s.id == id).map(|s| s.has_key = true).is_some()
     }
 }
 
@@ -122,7 +143,8 @@ pub async fn open(ctx: &Arc<AppContext>, label: &str, what: Use) -> Result<(u64,
         return Err(fault);
     }
     // The window may have gone meanwhile.
-    if sessions.of(id, label).is_err() {
+    if !sessions.hears(id) {
+        sessions.end(|s| s.id == id);
         engine.close(id);
         return Err(Fault::Gone);
     }
@@ -159,9 +181,32 @@ fn end_and_tell(ctx: &Arc<AppContext>, session: Option<Session>, why: Ended) {
     ctx.events.emit(Scope::Window(session.label), "voice:ended", vec![json!(session.id), json!(why)]);
 }
 
-/// The window hides, closes or loads its page again: the microphone is off at once and its session ends.
+/// The window hides, closes or loads its page again: it hears nothing from now on. A conversation ends; of dictation the page
+/// may still fetch the text, and closes it then.
 pub fn window_gone(ctx: &Arc<AppContext>, label: &str, why: Ended) {
-    end_and_tell(ctx, ctx.voice.sessions.end(|s| s.label == label), why);
+    let Some(id) = ctx.voice.sessions.leave(label) else {
+        return end_and_tell(ctx, ctx.voice.sessions.end(|s| s.label == label && !s.is_left), why);
+    };
+    ctx.events.emit(Scope::Window(label.into()), "voice:ended", vec![json!(id), json!(why)]);
+    let weak = Arc::downgrade(ctx);
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(TEXT_KEPT).await;
+        if let Some(ctx) = weak.upgrade() {
+            forget_left(&ctx, |s| s.id == id);
+        }
+    });
+}
+
+/// A page that is gone fetches no text any more.
+pub fn page_gone(ctx: &Arc<AppContext>, label: &str) {
+    window_gone(ctx, label, Ended::Hidden);
+    forget_left(ctx, |s| s.label == label);
+}
+
+fn forget_left(ctx: &Arc<AppContext>, is_it: impl Fn(&Session) -> bool) {
+    while let Some(session) = ctx.voice.sessions.end(|s| s.is_left && is_it(s)) {
+        clear(ctx, &session);
+    }
 }
 
 /// What the engine answered to a request of the session. One that broke down starts again with the next request; the second time
@@ -194,6 +239,19 @@ mod tests {
         assert!(next > id, "a number never comes again");
         assert_eq!(sessions.of(id, "main"), Err(Fault::Gone));
         assert_eq!([Pack::Ultra, Pack::Redux, Pack::Supertonic].map(|p| sessions.uses(p)), [true, false, true]);
+    }
+
+    #[test]
+    fn a_hidden_dictation_keeps_its_text_but_hears_nothing_and_makes_room() {
+        let sessions = Sessions::default();
+        let id = sessions.begin("desk-chat", Use::Dictation, HearModel::Ultra).unwrap();
+        assert_eq!((sessions.leave("main"), sessions.leave("desk-chat"), sessions.leave("desk-chat")), (None, Some(id), None));
+        assert_eq!((sessions.hears(id), sessions.window()), (false, None));
+        assert_eq!(sessions.of(id, "desk-chat"), Ok(Use::Dictation));
+        assert!(sessions.uses(Pack::Ultra), "its model may not go yet");
+        let next = sessions.begin("main", Use::Talk, HearModel::Ultra).unwrap();
+        assert_eq!((sessions.hears(next), sessions.window().as_deref()), (true, Some("main")));
+        assert_eq!(sessions.leave("main"), None, "a conversation just ends");
     }
 
     #[test]
