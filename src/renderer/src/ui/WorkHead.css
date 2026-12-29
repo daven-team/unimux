@@ -24,7 +24,7 @@
 /* The face counts as the mark of the head: it stands where a mark would. */
 .ui-work-head__step.has-media { display: flex; align-items: center; gap: var(--space-4); }
 .ui-work-head__step.has-media > :not(.ui-clip) { flex: none; }
-.ui-work-head__step[aria-pressed='true'] { background: var(--surface-selected); }
+.ui-work-head__step[aria-pressed='true'] { --text-muted: var(--text-secondary); --focus-line: var(--text-secondary); background: var(--surface-selected); }
 .ui-work-head__detail { flex: 0 1e15 auto; min-width: 0; color: var(--text-secondary); font-size: var(--text-md); }
 .ui-work-head__detail--field { display: flex; flex: 1 1 240px; min-width: 120px; max-width: 480px; }
 .ui-work-head__detail--field > * { flex: 1; min-width: 0; }

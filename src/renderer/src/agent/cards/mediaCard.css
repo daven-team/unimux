@@ -40,7 +40,6 @@
 .chat-media__files { width: 100%; max-width: 480px; overflow: hidden; container: chat-media-files / inline-size; }
 .chat-media__files ul { margin: 0; padding: 0; list-style: none; }
 .chat-media__file { display: flex; align-items: center; gap: var(--space-3); box-sizing: border-box; height: 48px; padding: 0 var(--space-3) 0 var(--space-5); color: var(--text-secondary); font-size: var(--text-sm); }
-.chat-media__file + .chat-media__file { border-top: 1px solid var(--border-subtle); }
 .chat-media__file > :not(.chat-media__about) { flex: none; }
 .chat-media__about { flex: 1; min-width: 0; padding-left: var(--space-2); }
 /* One line, as the height of the row is fixed. */

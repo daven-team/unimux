@@ -2,6 +2,7 @@
 // and Facts, at their usual width and with long German texts at 320 px.
 import { useState, type CSSProperties, type ReactNode } from 'react';
 import { Button } from '../../Button';
+import { Chip } from '../../Chip';
 import { Facts } from '../../Facts';
 import { FootBar } from '../../FootBar';
 import { Icon } from '../../Icon';
@@ -20,6 +21,7 @@ const side: CSSProperties = { display: 'flex', flexWrap: 'wrap', alignItems: 'fl
 const dot = (color: string): ReactNode => <span style={{ width: 'var(--badge-dot)', height: 'var(--badge-dot)', borderRadius: '50%', background: color }} />;
 const more: MenuItem[] = [{ id: 'refresh', label: 'Refresh', icon: 'refresh', shortcut: 'F5' }, { id: 'export', label: 'Export', icon: 'download' }];
 const noop = () => {};
+const face: ReactNode = <span style={{ width: 24, height: 24, borderRadius: 'var(--radius-sm)', background: 'var(--chart-2)' }} />;
 
 function Frame({ width, children }: { width: number; children: ReactNode }) {
   return <div style={{ ...frame, width }}>{children}</div>;
@@ -36,6 +38,10 @@ function Heads() {
         <FootBar count="1-100 of about 2,400"><IconButton icon="chevron-left" label="Previous page" size="sm" disabled /><IconButton icon="chevron-right" label="Next page" size="sm" /></FootBar>
       </Frame>
       <Frame width={860}>
+        <WorkHead path={[{ label: 'Olga', media: face, onClick: noop, ariaLabel: 'Olga: settings and details' }]} detail="The prices of the spring catalogue" more={more}><Chip tone="warning" onClick={noop}>Full access</Chip></WorkHead>
+        <WorkHead path={[{ label: 'Olga', media: face, pressed: true, onClick: noop }]} detail="What a press opens is open" more={more} />
+      </Frame>
+      <Frame width={860}>
         <WorkHead mark="database" path={['atlas (local)', 'postgres']} action={{ label: 'Run', icon: 'play', primary: true, onClick: noop }} more={more} />
         <div style={{ height: 40 }} />
         <FootBar tall count="3 changes"><Button variant="ghost">Show SQL</Button><Button variant="ghost">Undo</Button><Button variant="primary">Save changes</Button></FootBar>
@@ -47,6 +53,7 @@ function Heads() {
       </Frame>
       <Frame width={NARROW}>
         <WorkHead mark="file" path={['Benutzereinstellungen.de.json']} />
+        <WorkHead path={[{ label: 'Prüferin der Änderungen', media: face, onClick: noop }]} detail="Die Preise des Frühjahrskatalogs" more={more}><Chip tone="warning" onClick={noop}>Voller Zugriff</Chip></WorkHead>
         <div style={{ height: 40 }} />
         <FootBar tall count="3 nicht gespeicherte Änderungen"><Button variant="ghost">Rückgängig</Button><Button variant="primary">Änderungen speichern</Button></FootBar>
       </Frame>

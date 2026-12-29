@@ -93,6 +93,8 @@ function FormsGallery() {
         </div>
       ))}
 
+      <h3 style={heading}>Textarea, bare in a box that has the look of the field</h3>
+      <div style={{ width: 320, padding: 'var(--space-3)', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-xl)', background: 'var(--surface-card)' }}><Textarea bare autoGrow rows={1} value={notes} onChange={setNotes} aria-label="Bare" /></div>
       <h3 style={heading}>Textarea</h3>
       <div style={column}>
         <Field label="Fixed rows">

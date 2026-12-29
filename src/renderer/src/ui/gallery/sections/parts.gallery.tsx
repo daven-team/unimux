@@ -113,6 +113,10 @@ export const section: GallerySection = {
         <div style={{ width: NARROW }}><SectionLabel>Hosts</SectionLabel><SectionLabel count={12}>With a count</SectionLabel><SectionLabel as="h4">Ein sehr langer Gruppenname, der nicht in das Panel passt</SectionLabel></div>
       </Group>
       <Group title="Suggest: the list under a field"><Suggestions /></Group>
+      <Group title="CodeBox that fills a card, and Suggest without a frame, which takes the keys itself">
+        <div style={{ width: 420 }}><Card padding="none" title="npm test"><CodeBox flush label="Output">{'42 passed\n0 failed'}</CodeBox></Card></div>
+        <div style={{ width: 320, padding: 'var(--space-3) 0', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-lg)' }}><Suggest plain id="gallery-plain" ariaLabel="Branches in place" items={BRANCHES} active={0} chosen={BRANCHES[1].id} onActive={noop} onPick={noop} onKeyDown={noop} /></div>
+      </Group>
       <Group title="Radio, Slider, Swatches"><Choices /></Group>
     </>
   ),

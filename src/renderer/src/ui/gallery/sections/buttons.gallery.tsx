@@ -99,6 +99,22 @@ function ButtonsGallery() {
         <Button iconRight="external">Open</Button>
         <Button variant="ghost" icon="refresh">Refresh</Button>
       </div>
+      <h3 style={heading}>Inline, with words that wrap, and round</h3>
+      <div style={{ display: 'grid', gap: 'var(--space-3)', width: 320, justifyItems: 'start' }}>
+        <span>The words of the line below begin where these do.</span>
+        <Button variant="ghost" size="sm" inline iconRight="chevron-right">Took 2 min 14 s</Button>
+        <Button variant="secondary" wraps>Immer erlauben, dass dieses Werkzeug in diesem Projekt Dateien liest</Button>
+        <div style={row}>
+          <Button variant="primary" round icon="arrow-up" aria-label="Send" />
+          <Button round icon="stop" aria-label="Stop" />
+          <Button variant="primary" round icon="arrow-up" aria-label="Send" disabled />
+        </div>
+      </div>
+      <h3 style={heading}>IconButton with a drawing, and as the tab that is shown</h3>
+      <div style={row}>
+        <IconButton icon={<span style={{ width: 16, height: 16, borderRadius: '50%', background: 'var(--chart-2)' }} />} label="A drawing" />
+        <IconButton icon="settings" label="The shown tab" role="tab" aria-selected />
+      </div>
       {(['xs', ...SIZES] as const).map((size) => (
         <div key={size}>
           <h3 style={heading}>IconButton, size {size}</h3>
