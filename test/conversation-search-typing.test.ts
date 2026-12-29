@@ -66,6 +66,16 @@ it('goes to another message without looking through them all again', async () =>
   expect(steps.flat()).toEqual([]);
 });
 
+it('ends what it says about a conversation with a fact, also without a folder', async () => {
+  const said = () => document.querySelector('.conv-preview-meta')!.textContent!;
+  expect(said()).toMatch(/ · C:\/p$/);
+  hit.cwd = '';
+  await typeInto(query(), 'file');
+  await vi.waitFor(async () => { await act(async () => undefined); expect(said()).not.toContain('C:/p'); });
+  expect(said()).not.toMatch(/·\s*$/);
+  hit.cwd = 'C:/p';
+});
+
 it('leaves the messages alone when something else in the app changes', async () => {
   await act(async () => { store.setUi({ statuses: { c1: 'working' } }); });
   await act(async () => { store.useStore.setState((st: any) => ({ s: { ...st.s } })); });

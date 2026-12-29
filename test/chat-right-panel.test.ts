@@ -185,6 +185,8 @@ it('has the ready prompts one step from an empty library and in its plus, and it
   await press(document.activeElement!, 'Escape');
   expect(get('shelf')).toBeNull();
   const items = () => [...document.querySelectorAll<HTMLElement>('.ui-menu [role^="menuitem"]')].map((el) => el.querySelector('.ui-menu-label')?.textContent ?? el.textContent);
+  // In the head, as in the other tools; an open note has a head of its own.
+  expect(['library-new', 'library-sort'].map((id) => get(id)!.closest('.right-panel__head') !== null)).toEqual([true, true]);
   await click('library-new');
   expect(items()).toHaveLength(5);
   await click('library-new-gallery');

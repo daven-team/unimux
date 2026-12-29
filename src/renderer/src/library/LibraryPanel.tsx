@@ -1,15 +1,14 @@
 // The Library (1.3.0): notes and prompts in one list, a tab of the right panel, behind the `library` switch until
-// LB-2.5. The search field (#tag, typ:prompt, words) with the new item and "..." (the order and the most used tags) beside it,
+// LB-2.5. The search field (#tag, typ:prompt, words); the new item and "..." (the order and the most used tags) stand in the head (LibraryActions.tsx),
 // the kind and the rows; the item open in the column shows its editor in place of the list. A prompt card sends
 // itself to the active cell, in Agent mode to the chat (Shift: every cell), a note card opens; a card dragged onto a cell pastes it, a card dragged within
 // the list moves it among the items of its own kind (only in the user's own order); .md and .txt files dropped on the panel
 // become notes.
 import { useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent } from 'react';
 import {
-  findLibraryItem, libraryItems, libraryTagCounts, moveLibraryItem, parseLibraryQuery, toggleLibraryPin, visibleLibrary,
+  findLibraryItem, libraryItems, moveLibraryItem, parseLibraryQuery, toggleLibraryPin, visibleLibrary,
   type LibraryFields, type LibraryItem, type LibraryKind,
 } from '../../../shared/library';
-import type { NoteSort } from '../../../shared/noteTools';
 import type { DropEdge } from '../../../shared/state';
 import { useI18n } from '../i18n';
 import { shortcutText, useShortcutText } from '../shortcuts';
@@ -18,26 +17,24 @@ import { closeRight } from '../shell/rightPanelStore';
 import { openGallery } from '../starterGallery/openGallery';
 import { ShelfHost } from '../starterGallery/ShelfHost';
 import { getS, update, useStore } from '../store';
-import { captureSelectionToNote, createNote, importNoteFiles, pickNoteFiles } from '../notesUi';
+import { createNote, importNoteFiles } from '../notesUi';
 import { SNIPPET_MIME } from '../components/CellView';
 import { dropEdge, scrollDragList } from '../components/listDrag';
 import { Button } from '../ui/Button';
-import { openMenu, openMenuAt } from '../ui/ContextMenu';
+import { openMenu } from '../ui/ContextMenu';
 import { EmptyState } from '../ui/EmptyState';
 import { Icon } from '../ui/Icon';
-import { IconButton } from '../ui/IconButton';
-import { MoreButton } from '../ui/MoreButton';
 import { PanelList, PanelToolbar } from '../ui/Panel';
 import { SearchField } from '../ui/SearchField';
 import { SegmentedControl } from '../ui/SegmentedControl';
-import type { MenuItem } from '../ui/types';
 import { cx } from '../ui/cx';
+import { newLibraryItems, shownTags, toggleLibraryTag, viewLibraryItems } from './LibraryActions';
 import { LibraryCard } from './LibraryCard';
 import { LibraryEditor } from './LibraryEditor';
 import { libraryMenuItems } from './libraryMenu';
 import { sendPrompt } from './librarySend';
 import {
-  closeLibraryItem, createPrompt, openLibraryItem, setLibraryFilter, setLibraryQuery, setLibrarySort, useLibraryUi,
+  closeLibraryItem, openLibraryItem, setLibraryFilter, setLibraryQuery, useLibraryUi,
 } from './libraryUi';
 import './library.css';
 
@@ -45,23 +42,12 @@ import './library.css';
 const LIBRARY_MIME = 'application/x-mc-library-item';
 /** The list draws at most this many cards (a search or a kind narrows it). */
 export const LIBRARY_SHOWN_MAX = 500;
-/** Tags in the "..." menu, the most used ones; a single tag has nothing to tell apart. */
-const TAGS_SHOWN = 5;
-const TAGS_FROM = 2;
 /** The relative times of the cards follow the clock at this pace. */
 const CLOCK_MS = 60_000;
 
 const hasFiles = (e: DragEvent): boolean => e.dataTransfer.types.includes('Files');
 const onCard = (e: DragEvent): boolean => e.target instanceof Element && !!e.target.closest('.lib-card');
 const itemKey = (f: Pick<LibraryFields, 'kind' | 'id'>): string => `${f.kind}:${f.id}`;
-
-/** The search text with `#tag` added, or removed when it is there already. */
-export function toggleQueryTag(query: string, tag: string): string {
-  const words = query.trim().split(/\s+/).filter(Boolean);
-  const word = `#${tag}`.toLowerCase();
-  const has = words.some((w) => w.toLowerCase() === word);
-  return has ? words.filter((w) => w.toLowerCase() !== word).join(' ') : `${[...words, `#${tag}`].join(' ')} `;
-}
 
 /** What a cell pastes from a dragged card: a prompt as itself, a note's text without Enter. */
 export function dragPayload(item: LibraryItem): { id: string; name: string; text: string; autoSend: boolean } {
@@ -128,10 +114,7 @@ export function LibraryPanel() {
     [items, query, filter, sort, projectId, language],
   );
   const shown = useMemo(() => matching.slice(0, LIBRARY_SHOWN_MAX), [matching]);
-  const tags = useMemo(() => {
-    const counts = libraryTagCounts(scoped);
-    return counts.length >= TAGS_FROM ? counts.slice(0, TAGS_SHOWN) : [];
-  }, [scoped]);
+  const tags = useMemo(() => shownTags(scoped), [scoped]);
   const canReorder = sort === 'manual';
   // The open item, while it is still there and belongs to this project (another project's item or a deleted one closes it).
   const opened = useMemo(() => {
@@ -144,8 +127,8 @@ export function LibraryPanel() {
 
   // The cards keep the same handlers for the life of the panel (memoized cards re-render only when their own props change);
   // the handlers read the current list, order and drag through this ref.
-  const latest = useRef({ shown, canReorder, drag, over, query });
-  latest.current = { shown, canReorder, drag, over, query };
+  const latest = useRef({ shown, canReorder, drag, over });
+  latest.current = { shown, canReorder, drag, over };
   const handlers = useRef(new Map<string, CardHandlers>());
   // Handlers of items that are gone go with them.
   useEffect(() => {
@@ -153,10 +136,6 @@ export function LibraryPanel() {
   }, [itemOf]);
 
   const endDrag = () => { setDrag(null); setOver(null); };
-  const toggleTag = (tag: string) => {
-    setLibraryQuery(toggleQueryTag(latest.current.query, tag));
-    search.current?.focus();
-  };
   /** May the card being dragged land next to this one? Only in the user's own order and only among items of its kind. */
   const reorderTarget = (e: DragEvent, kind: LibraryKind | null): boolean => {
     const { drag: d, canReorder: can } = latest.current;
@@ -187,7 +166,7 @@ export function LibraryPanel() {
       },
       onEdit: () => openLibraryItem(id),
       onTogglePin: () => update((s) => toggleLibraryPin(s, id)),
-      onTag: (tag) => toggleTag(tag),
+      onTag: toggleLibraryTag,
       onMenu: (e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -243,35 +222,13 @@ export function LibraryPanel() {
   };
 
   const hasGallery = useFeature('agentMode');
-  const newItems = (): MenuItem[] => [
-    { id: 'note', label: tr('Notatka'), icon: 'note-blank', onSelect: () => createNote() },
-    { id: 'prompt', label: tr('Prompt'), icon: 'snippet', onSelect: () => { createPrompt(); } },
-    { id: 'capture', label: tr('Z zaznaczonego tekstu'), icon: 'capture', shortcut: shortcutText('notes.capture') || undefined, onSelect: captureSelectionToNote },
-    ...(hasGallery ? [{ id: 'gallery', label: tr('Gotowe prompty'), icon: 'layout' as const, testId: 'library-new-gallery', onSelect: () => openGallery('prompts') }] : []),
-    { id: 'more', label: tr('Więcej'), testId: 'library-new-more', submenu: [
-      { id: 'daily', label: tr('Notatka dzienna'), icon: 'calendar', onSelect: () => createNote('daily') },
-      { id: 'meeting', label: tr('Spotkanie'), icon: 'people', onSelect: () => createNote('meeting') },
-      { id: 'checklist', label: tr('Lista zadań'), icon: 'checklist', onSelect: () => createNote('checklist') },
-      { id: 'import', label: tr('Importuj pliki .md…'), icon: 'import', onSelect: pickNoteFiles },
-    ] },
-  ];
-  const viewItems = (): MenuItem[] => [
-    { header: tr('Kolejność') },
-    ...([['manual', tr('Własna (przeciągnij)')], ['recent', tr('Ostatnio zmienione')], ['name', tr('Nazwa')]] as const)
-      .map(([id, label]): MenuItem => ({ id: `sort-${id}`, label, checked: sort === id, testId: `library-sort-${id}`, onSelect: () => setLibrarySort(id as NoteSort) })),
-    ...(tags.length > 0 ? [
-      { separator: true as const },
-      { header: tr('Tagi') },
-      ...tags.map(({ tag, count }): MenuItem => ({ id: `tag-${tag}`, label: `#${tag}`, shortcut: String(count), checked: parsed.tags.includes(tag), testId: `library-tag-${tag}`, onSelect: () => toggleTag(tag) })),
-    ] : []),
-  ];
   const backgroundMenu = (e: MouseEvent) => {
     if ((e.target as HTMLElement).closest('button, input, textarea, .lib-card, .note-editor')) return;
     e.preventDefault();
     openMenu(e.clientX, e.clientY, [
-      ...newItems(),
+      ...newLibraryItems(hasGallery),
       { separator: true },
-      ...viewItems(),
+      ...viewLibraryItems(tags),
       { separator: true },
       { id: 'hide', label: tr('Ukryj bibliotekę'), icon: 'eye-off', shortcut: shortcutText('library.toggle') || undefined, onSelect: closeRight },
     ]);
@@ -312,8 +269,6 @@ export function LibraryPanel() {
         <PanelToolbar className="lib-toolbar">
           <SearchField ref={search} testId="library-search" className="lib-search" aria-label={tr('Szukaj w bibliotece')}
             placeholder={tr('Szukaj')} value={query} onChange={setLibraryQuery} />
-          <IconButton testId="library-new" icon="plus" size="sm" label={tr('Dodaj')} aria-haspopup="menu" onClick={(e) => openMenuAt(e.currentTarget, newItems())} />
-          <MoreButton testId="library-sort" size="sm" items={viewItems()} />
         </PanelToolbar>
         <div className="lib-filters">
           <SegmentedControl testId="library-filter" size="sm" ariaLabel={tr('Biblioteka')} value={filter} options={filterOptions} onChange={setLibraryFilter} />

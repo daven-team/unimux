@@ -77,10 +77,8 @@ describe('the space in the settings', () => {
     await click(q('confirm-ok'));
     expect(clear.mock.calls).toEqual([[undefined]]);
     expect(lastToast()).toMatchObject({ text: 'Pictures and files deleted. Space freed up: 300 MB.' });
-    expect(q('media-space-size').textContent).toBe('0 KB');
-    await click(q('media-space-delete'));
-    expect(q('dialog-confirm')).toBeNull();
-    expect(lastToast()).toMatchObject({ text: 'There are no pictures or files to delete here.' });
+    // No button that would have nothing to do.
+    expect([q('media-space-size').textContent, q('media-space-delete')]).toEqual(['None', null]);
   });
 
   it('says that the files of waiting messages stay', async () => {
@@ -97,9 +95,7 @@ describe('the space in the settings', () => {
     await click(q('confirm-ok'));
     const nothing = { text: `There are no pictures or files to delete here. ${stays}` };
     expect(lastToast()).toMatchObject(nothing);
-    await click(q('media-space-delete'));
-    expect(q('dialog-confirm')).toBeNull();
-    expect(lastToast()).toMatchObject(nothing);
+    expect([q('media-space-delete'), q('media-space-waiting').textContent]).toEqual([null, stays]);
   });
 
   it('says what stays, what could not be deleted and that nobody can count', async () => {

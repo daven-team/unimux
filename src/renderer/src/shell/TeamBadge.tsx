@@ -8,5 +8,5 @@ export function TeamBadge() {
   const { tr } = useI18n();
   const count = useStore((st) => openTaskCount(st.s.automation.tasks, st.s.activeProjectId));
   if (!count) return null;
-  return <Badge testId="team-count" className="tool-strip__count" role="img" aria-label={tr('Otwarte zadania: {n}', { n: count })}>{count > 99 ? '99+' : count}</Badge>;
+  return <Badge solid testId="team-count" className="tool-strip__count" role="img" aria-label={tr('Otwarte zadania: {n}', { n: count })}>{count > 99 ? '99+' : count}</Badge>;
 }

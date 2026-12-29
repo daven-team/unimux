@@ -18,6 +18,9 @@ export function MediaSpaceRow() {
     return () => { isShown = false; };
   }, []);
 
+  // Nothing there: a word instead of a button that has nothing to do.
+  const isNothing = usage?.bytes === 0;
+
   async function remove(): Promise<void> {
     await deleteMedia();
     setUsage(await mediaUsage());
@@ -34,8 +37,8 @@ export function MediaSpaceRow() {
         {usage === null && <div role="alert">{tr('Nie udało się sprawdzić, ile miejsca zajmują obrazy i pliki.')}</div>}
       </> : undefined}
     >
-      {usage && <span id="settings-agent-mode-mediaSpace-size" className="media-space-size" data-testid="media-space-size">{formatBytes(usage.bytes)}</span>}
-      <Button
+      {usage && <span id="settings-agent-mode-mediaSpace-size" className="media-space-size" data-testid="media-space-size">{isNothing ? tr('Brak') : formatBytes(usage.bytes)}</span>}
+      {!isNothing && <Button
         id="settings-agent-mode-mediaSpace"
         testId="media-space-delete"
         aria-label={tr('Usuń obrazy i pliki czatów')}
@@ -43,7 +46,7 @@ export function MediaSpaceRow() {
         onClick={() => void remove()}
       >
         {tr('Usuń')}
-      </Button>
+      </Button>}
     </SettingRow>
   );
 }
