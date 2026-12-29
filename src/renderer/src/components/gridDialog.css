@@ -38,7 +38,9 @@
 .grid-dialog-number { position: absolute; top: var(--space-3); left: var(--space-4); color: var(--text-muted); font-size: var(--text-xs); font-variant-numeric: tabular-nums; pointer-events: none; }
 .grid-dialog-mark { position: absolute; top: var(--space-3); right: var(--space-3); }
 
-.grid-dialog-folds { display: flex; flex: none; flex-direction: column; gap: var(--space-2); }
+/* Beside each other while closed; an open one takes the row. */
+.grid-dialog-folds { display: flex; flex: none; flex-wrap: wrap; gap: var(--space-2) var(--space-6); }
+.grid-dialog-fold:has(> div) { flex: 1 0 100%; min-width: 0; }
 .grid-dialog-fold > .ui-button { margin-left: calc(-1 * var(--space-5)); }
 .grid-dialog-fold > div { padding: var(--space-4) 0; }
 

@@ -281,11 +281,8 @@
     "catalog/SkillsPage.css": {
       "uiOverride": 3
     },
-    "components/agentPrompt.css": {
-      "ownRow": 1
-    },
     "components/authDialog.css": {
-      "ownLine": 4
+      "ownLine": 1
     },
     "components/cellCard.css": {
       "cardNoEdge": 1
@@ -315,8 +312,7 @@
     },
     "components/db/db.css": {
       "uiOverride": 3,
-      "ownLine": 2,
-      "ownRow": 1
+      "ownLine": 2
     },
     "components/db/dbForm.css": {
       "uiOverride": 3
@@ -367,12 +363,9 @@
       "ownLine": 6,
       "cardNoEdge": 1
     },
-    "components/mcpAppDialog.css": {
-      "ownLine": 5
-    },
     "components/modals.css": {
       "uiOverride": 2,
-      "ownLine": 3
+      "ownLine": 1
     },
     "components/monitorPanel.css": {
       "uiOverride": 7,
@@ -401,13 +394,10 @@
     },
     "components/promptQueue.css": {
       "uiOverride": 1,
-      "ownLine": 2,
-      "ownRow": 1,
       "cardNoEdge": 1
     },
     "components/redis/redis.css": {
-      "ownLine": 2,
-      "ownRow": 2
+      "ownLine": 2
     },
     "components/resizeHandles.css": {
       "uiOverride": 1
@@ -415,8 +405,7 @@
     "components/sftp/sftp.css": {
       "uiOverride": 2,
       "accentFill": 1,
-      "ownLine": 9,
-      "ownRow": 2
+      "ownLine": 8
     },
     "components/shortcuts.css": {
       "ownLine": 2
@@ -427,23 +416,17 @@
     },
     "components/ssh/ssh.css": {
       "uiOverride": 1,
-      "ownRow": 1,
       "cardNoEdge": 1
     },
-    "components/ssh/sshAutocomplete.css": {
-      "ownLine": 2,
-      "ownRow": 1
-    },
     "components/ssh/sshBar.css": {
-      "ownLine": 3
+      "ownLine": 2
     },
     "components/ssh/sshForms.css": {
       "uiOverride": 4,
       "ownLine": 3
     },
     "components/ssh/sshPanel.css": {
-      "uiOverride": 1,
-      "ownLine": 1
+      "uiOverride": 1
     },
     "components/ssh/sshTheme.css": {
       "ownLine": 1
@@ -472,9 +455,6 @@
     "components/updateChip.css": {
       "uiOverride": 1,
       "accentFill": 1
-    },
-    "components/updater.css": {
-      "ownLine": 1
     },
     "components/waitingPanel.css": {
       "uiOverride": 1
@@ -937,14 +917,6 @@
     {
       "class": "chat-plan__step--*",
       "reason": "the status of a plan step (PlanCard.tsx)"
-    },
-    {
-      "class": "st-ready",
-      "reason": "the state of a target cell (AgentPromptDialog.tsx: st-${state})"
-    },
-    {
-      "class": "st-working",
-      "reason": "the state of a target cell (AgentPromptDialog.tsx: st-${state})"
     },
     {
       "class": "st-permission",

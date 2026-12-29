@@ -8,7 +8,7 @@ import { useI18n } from '../../i18n';
 import { connectContext, disconnectCell, reconnectCell } from '../../ssh';
 import { useSshConnectStore } from '../../sshConnectStore';
 import { useSshStore } from '../../sshStore';
-import { Button, Icon } from '../../ui';
+import { Button, CodeBox, Icon } from '../../ui';
 import { CellCard } from '../CellCard';
 import { AuthPrompt } from './AuthPrompt';
 import { HostKeyPrompt } from './HostKeyPrompt';
@@ -91,7 +91,7 @@ export function SshConnectCard({ cellId, host, session, prompt }: { cellId: stri
           </div>
           {elapsed && <time className="ssh-clock" title={tr('Czas próby połączenia')}>{elapsed}</time>}
         </div>
-        {banner && <pre className="ssh-banner">{banner}</pre>}
+        {banner && <CodeBox className="ssh-banner" label={host.label}>{banner}</CodeBox>}
         {prompt && (
           <div className="ssh-connect-prompt">
             {prompt.kind === 'hostKey'

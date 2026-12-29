@@ -197,8 +197,8 @@ describe('McpAppDialog', () => {
 
   it('calls what agents are told their tasks', () => {
     const body = (actionKey: string) => html(react.createElement(dialog.ConfirmBody, { dialog: { kind: 'confirm', id: 'q', cell: 'gone', cellName: 'Dev', actionKey, target: 'Shop (2)', prompt: 'Do it' } }));
-    expect(body('uruchomić agentów w siatce {target}')).toContain('<h3>Tasks</h3>');
-    expect(body('przekazać agentowi {target} zadanie')).toContain('<h3>Task for the agent</h3>');
+    expect(body('uruchomić agentów w siatce {target}')).toContain('>Tasks</h3>');
+    expect(body('przekazać agentowi {target} zadanie')).toContain('>Task for the agent</h3>');
   });
 
   it('says what allowing it brings besides the action', () => {

@@ -67,9 +67,9 @@ export function AuthPrompt({ cellId, prompt, storage, respond, safeFocus = false
       )}
       {prompt.kind === 'sudo' && <p className="ssh-card-hint">{tr('Hasło sudo nie jest zapisywane.')}</p>}
       <div className="ssh-actions">
-        <Button type="submit" variant="primary" size="sm">{tr('Połącz')}</Button>
-        {prompt.kind === 'sudo' && prompt.canUseSaved && <Button size="sm" onClick={useSaved}>{tr('Użyj zapisanego hasła logowania')}</Button>}
         <Button size="sm" autoFocus={safeFocus} onClick={cancel}>{tr('Anuluj')}</Button>
+        {prompt.kind === 'sudo' && prompt.canUseSaved && <Button size="sm" onClick={useSaved}>{tr('Użyj zapisanego hasła logowania')}</Button>}
+        <Button type="submit" variant="primary" size="sm">{tr('Połącz')}</Button>
       </div>
     </form>
   );

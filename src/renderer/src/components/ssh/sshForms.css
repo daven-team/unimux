@@ -31,7 +31,7 @@
 
 /* Keys. */
 .ssh-public-head { display: flex; align-items: center; justify-content: space-between; min-height: var(--control-h-sm); }
-.ssh-public { max-height: 168px; margin: 0; padding: var(--space-4); overflow-y: auto; border-radius: var(--radius-sm); background: var(--surface-field); color: var(--text-primary); font-family: var(--font-mono); font-size: var(--text-sm); white-space: pre-wrap; word-break: break-all; user-select: text; }
+.ssh-public { max-height: 168px; }
 .ssh-private, .ssh-private-form { display: flex; flex-direction: column; gap: var(--space-5); }
 .ssh-private > .ui-button { align-self: flex-start; }
 .ssh-private-text { min-height: 120px; user-select: text; }

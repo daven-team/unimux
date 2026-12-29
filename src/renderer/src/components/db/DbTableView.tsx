@@ -12,7 +12,7 @@ import { openValue } from '../../db/valueViewer';
 import type { FileDocument } from '../../files';
 import { useI18n } from '../../i18n';
 import { askChoice, toast, useStore } from '../../store';
-import { Button, Dialog, IconButton, SearchField } from '../../ui';
+import { Button, CodeBox, Dialog, IconButton, SearchField } from '../../ui';
 import { FootBar } from '../../ui/FootBar';
 import { Problem } from '../../ui/Problem';
 import { DbGrid, type GridCell, type GridColumn, type RowState } from './DbGrid';
@@ -29,7 +29,7 @@ function SqlPreview({ sql, onClose, onSave }: { sql: string; onClose: () => void
       <Button testId="dialog-db-preview-cancel" autoFocus onClick={onClose}>{tr('Zamknij')}</Button>
       {onSave && <Button testId="dialog-db-preview-save" variant="primary" data-action="preview-save" onClick={onSave}>{tr('Zapisz zmiany')}</Button>}
     </>}>
-      <pre data-testid="db-preview-sql" className="db-preview-sql">{sql}</pre>
+      <CodeBox testId="db-preview-sql" label={tr('SQL zmian')}>{sql}</CodeBox>
     </Dialog>
   );
 }

@@ -28,17 +28,18 @@ import { formatAgo } from '../../../shared/i18n';
 import { fillSnippetVars } from '../../../shared/snippetVars';
 import { fillTokens } from './PanelEmpty';
 import {
-  Badge, Button, Callout, Checkbox, ConfirmDialog, Dialog as UiDialog, EmptyState, Field, Icon, IconButton, Input, Item, Kbd, PanelList, SegmentedControl, Swatches,
+  Badge, Button, Callout, Checkbox, CodeBox, ConfirmDialog, Dialog as UiDialog, EmptyState, Field, Icon, IconButton, Input, Item, Kbd, PanelList, SearchField, SegmentedControl, Swatches,
 } from '../ui';
+import { MoreButton } from '../ui/MoreButton';
 import './modals.css';
 import './updater.css';
 
-/** A named group of controls in a dialog (a palette, a preview); `end` sits at the right of the name. */
-function Group({ label, end, children }: { label: string; end?: ReactNode; children: ReactNode }) {
+/** A named group of controls in a dialog (a palette, a preview), named like the fields beside it. */
+function Group({ label, children }: { label: string; children: ReactNode }) {
   const id = useId();
   return (
-    <div role="group" aria-labelledby={id} className="modals-group">
-      <div className="modals-group-head"><span id={id} className="modals-group-label">{label}</span>{end}</div>
+    <div role="group" aria-labelledby={id} className="ui-field">
+      <span id={id} className="ui-field__label">{label}</span>
       {children}
     </div>
   );
@@ -165,7 +166,7 @@ function ChoiceDialog({ dialog }: { dialog: ConfirmState }) {
         ))}
       </>}
     >
-      {address && <div className="modals-confirm-url">{address.before}<b>{address.host}</b>{address.after}</div>}
+      {address && <CodeBox className="modals-confirm-url">{address.before}<b>{address.host}</b>{address.after}</CodeBox>}
       {dialog.body && <div id={textId} className="modals-confirm-text">{dialog.body}</div>}
       {dialog.groups && dialog.groups.length > 0 && (
         <ul data-testid="uw-groups" className="uw-groups">
@@ -217,7 +218,7 @@ function SnippetVarsDialog({ dialog }: { dialog: Extract<Dialog, { kind: 'snippe
             {fillTokens(tr("Uzupełniane dla każdej komórki: {names}"), { names: <code>{dialog.builtins.map((name) => `{{${name}}}`).join(' ')}</code> })}
           </p>
         )}
-        <Group label={tr("Do wysłania")}><pre className="modals-vars-preview">{shown}</pre></Group>
+        <Group label={tr("Do wysłania")}><CodeBox className="modals-vars-preview" label={tr("Do wysłania")}>{shown}</CodeBox></Group>
       </div>
     </UiDialog>
   );
@@ -264,7 +265,7 @@ function HistoryModal({ projectId }: { projectId: string }) {
           { value: 'archive', label: tr('Zamknięte siatki ({count})', { count: project.archive.length }) },
         ]}
       />
-      <Input autoFocus aria-label={tr("Szukaj")} placeholder={tr("Szukaj")} value={q} onChange={setQ} />
+      <SearchField autoFocus aria-label={tr("Szukaj")} placeholder={tr("Szukaj")} value={q} onChange={setQ} />
       {view === 'archive' && archive.length > 0 && (
         <PanelList ariaLabel={tr('Historia')} className="modals-history-list">
           {archive.map((t) => (
@@ -272,13 +273,14 @@ function HistoryModal({ projectId }: { projectId: string }) {
               key={t.id}
               title={t.name}
               description={describeLayout(t.layout)}
+              onClick={() => go(() => restoreArchived(projectId, t.id))}
               meta={<>
                 {t.cells.slice(0, 6).map((c) => <CliBadge key={c.id} cli={getProfile(s, c.profileId).cli} />)}
                 {t.cells.length > 6 && <span>+{t.cells.length - 6}</span>}
                 <span>{formatAgo(language, t.closedAt)}</span>
               </>}
               actions={<>
-                <Button size="sm" variant="primary" onClick={() => go(() => restoreArchived(projectId, t.id))}>{tr("Przywróć")}</Button>
+                <Button size="sm" onClick={() => go(() => restoreArchived(projectId, t.id))}>{tr("Przywróć")}</Button>
                 <IconButton size="sm" icon="close" label={tr("Usuń z historii")} onClick={() => update((st) => deleteArchived(st, projectId, t.id))} />
               </>}
             />
@@ -294,6 +296,7 @@ function HistoryModal({ projectId }: { projectId: string }) {
               key={x.cli + x.id}
               media={<CliBadge cli={x.cli} />}
               title={<span title={x.title}>{x.title}</span>}
+              onClick={isActive ? () => go(() => resumeSession(x, 'newTab')) : undefined}
               meta={<>
                 {x.worktree && <Badge tone={x.worktree.exists ? 'accent' : 'neutral'} title={x.worktree.path}>
                   {x.worktree.exists ? tr('kopia {name}', { name: x.worktree.label }) : tr('kopia {name} (usunięta)', { name: x.worktree.label })}
@@ -301,10 +304,12 @@ function HistoryModal({ projectId }: { projectId: string }) {
                 {openIds.has(x.id) && <Badge tone="accent">{tr("otwarta")}</Badge>}
                 <span>{formatAgo(language, x.updatedAt)}</span>
               </>}
-              actions={<>
-                {isActive && focused && <Button size="sm" onClick={() => go(() => resumeSession(x, 'cell'))}>{tr("W aktywnej")}</Button>}
-                {isActive && <Button size="sm" onClick={() => go(() => resumeSession(x, 'newCell'))}>{tr("Nowa komórka")}</Button>}
-                <Button size="sm" variant="primary" disabled={!isActive} onClick={() => go(() => resumeSession(x, 'newTab'))}>{tr("Nowa zakładka")}</Button>
+              actions={isActive && <>
+                <Button size="sm" onClick={() => go(() => resumeSession(x, 'newTab'))}>{tr("Nowa zakładka")}</Button>
+                <MoreButton size="sm" items={[
+                  { id: 'newCell', label: tr("Nowa komórka"), onSelect: () => go(() => resumeSession(x, 'newCell')) },
+                  ...(focused ? [{ id: 'cell', label: tr("W aktywnej"), onSelect: () => go(() => resumeSession(x, 'cell')) }] : []),
+                ]} />
               </>}
             />
           ))}

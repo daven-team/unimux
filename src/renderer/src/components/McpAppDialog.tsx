@@ -21,7 +21,7 @@ import { AuthPrompt } from './ssh/AuthPrompt';
 import { HostKeyPrompt } from './ssh/HostKeyPrompt';
 import { DbPasswordPrompt } from './db/DbLogin';
 import { TWICE_MS } from '../twice';
-import { Button, Dialog } from '../ui';
+import { Button, CodeBox, Dialog } from '../ui';
 import './ssh/ssh.css';
 import './mcpAppDialog.css';
 
@@ -48,10 +48,9 @@ function Asker({ dialog }: { dialog: McpDialog }) {
 
 /** What an agent will be told: all of it, as all of it is what runs. */
 function PromptText({ text, heading }: { text: string; heading: string }) {
-  return <section className="mcp-app-task" aria-label={heading} data-testid="mcp-app-prompt">
-    <h3>{heading}</h3>
-    {/* Focusable, so the keyboard can scroll it. */}
-    <pre tabIndex={0}>{visibleText(text)}</pre>
+  return <section className="mcp-app-part" aria-label={heading} data-testid="mcp-app-prompt">
+    <h3 className="ui-field__label">{heading}</h3>
+    <CodeBox className="mcp-app-told" label={heading}>{visibleText(text)}</CodeBox>
   </section>;
 }
 
@@ -64,8 +63,8 @@ function CallInput({ dialog, id }: { dialog: Extract<McpDialog, { kind: 'confirm
   const { tr } = useI18n();
   const fields = fieldsOf(dialog);
   if (fields.length === 0) return null;
-  return <section id={id} className="mcp-app-input" aria-label={tr('Dane od agenta')}>
-    <h3>{tr('Dane od agenta')}</h3>
+  return <section id={id} className="mcp-app-part" aria-label={tr('Dane od agenta')}>
+    <h3 className="ui-field__label">{tr('Dane od agenta')}</h3>
     <InputFields fields={fields} />
   </section>;
 }
@@ -96,11 +95,9 @@ function SecretBody({ dialog }: { dialog: Extract<McpDialog, { kind: 'secret' }>
   return <>
     <Asker dialog={dialog} />
     <p className="mcp-app-text">{tr(secretHeading(prompt.kind), { target: visibleText(dialog.target), name })}</p>
-    <div className={`mcp-app-prompt${prompt.kind === 'hostKey' && prompt.reason === 'changed' ? ' danger' : ''}`}>
-      {prompt.kind === 'hostKey' ? <HostKeyPrompt key={prompt.id} cellId={dialog.cell} prompt={prompt} respond={respond} safeFocus />
-        : prompt.kind === 'dbPassword' ? <DbPasswordPrompt key={prompt.id} sessionId={dialog.cell} prompt={prompt} respond={respond} safeFocus />
-          : <AuthPrompt key={prompt.id} cellId={dialog.cell} prompt={prompt} storage={storage} respond={respond} safeFocus />}
-    </div>
+    {prompt.kind === 'hostKey' ? <HostKeyPrompt key={prompt.id} cellId={dialog.cell} prompt={prompt} respond={respond} safeFocus />
+      : prompt.kind === 'dbPassword' ? <DbPasswordPrompt key={prompt.id} sessionId={dialog.cell} prompt={prompt} respond={respond} safeFocus />
+        : <AuthPrompt key={prompt.id} cellId={dialog.cell} prompt={prompt} storage={storage} respond={respond} safeFocus />}
     <p className="mcp-app-hint">{tr('unimux nie przekazuje haseł agentowi.')}</p>
   </>;
 }

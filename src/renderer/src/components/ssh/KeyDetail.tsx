@@ -12,7 +12,7 @@ import { changeSshDetail, finishSshDetail, openDetailOf, retitleSshDetail, useSs
 import { useSshStore } from '../../sshStore';
 import { askChoice, toast, useStore } from '../../store';
 import { CopyButton } from '../CopyButton';
-import { Button, Callout, Checkbox, Field, Input, Textarea } from '../../ui';
+import { Button, Callout, Checkbox, CodeBox, Field, Input, Textarea } from '../../ui';
 import { DetailForm, FormMore } from '../../ui/DetailForm';
 import { Facts } from '../../ui/Facts';
 import { Problem } from '../../ui/Problem';
@@ -157,7 +157,7 @@ function KeyBody({ keyInfo, draft }: { keyInfo: SshKeyInfo; draft: KeyDraft }) {
           {(!readOnly || keyInfo.certificate) && (
             <FormMore testId="ssh-form-more" changed={!!keyInfo.certificate || draft.certificate !== ''}>
               {keyInfo.certificate && <Callout tone="warning">{tr('Certyfikat jest zapisany, ale logowanie certyfikatem nie jest jeszcze obsługiwane')}</Callout>}
-              {keyInfo.certificate && <pre data-testid="ssh-certificate" className="ssh-public">{keyInfo.certificate}</pre>}
+              {keyInfo.certificate && <CodeBox testId="ssh-certificate" className="ssh-public" label={tr('Certyfikat')}>{keyInfo.certificate}</CodeBox>}
               {!readOnly && <>
                 <Field label={tr('Certyfikat')}><Textarea className="ssh-mono-input" data-field="certificate" rows={2} value={draft.certificate} spellCheck={false} onChange={(certificate) => set({ certificate })} /></Field>
                 <div className="ssh-buttons">

@@ -18,6 +18,7 @@ import { askChoice, toast } from '../../store';
 import { refOf, resultText, withTab } from '../../redis/redisClient';
 import { draftSlot, getDraft, putDraft, recall, remember } from '../../redis/redisDrafts';
 import { Button, Checkbox, Field, Icon, IconButton, Input, SearchField, SegmentedControl, Skeleton, Textarea } from '../../ui';
+import { cx } from '../../ui/cx';
 import '../../ui/Facts.css';
 import { MoreButton } from '../../ui/MoreButton';
 import { Problem } from '../../ui/Problem';
@@ -390,7 +391,7 @@ export function HashView(p: ValueProps) {
       row={(i) => {
         const e = entries[i];
         return (
-          <div data-testid={`redis-item-${i}`} className={`redis-item two ${i === sel ? 'current' : ''}`} onClick={() => pick(i)}>
+          <div data-testid={`redis-item-${i}`} className={cx('ui-row redis-item two', i === sel && 'is-selected')} onClick={() => pick(i)}>
             <DataText data={e.field} className="redis-item-field" />
             <span data-testid="redis-entry-value" className="redis-item-value">{preview(e.value.data)}{e.value.truncated ? <span className="redis-cut"> ({formatBytes(e.value.bytes)})</span> : null}</span>
           </div>
@@ -508,7 +509,7 @@ export function ListView(p: ValueProps) {
       menu={p.readOnly ? undefined : [{ id: 'redis-remove-value', label: tr('Usuń wg wartości…'), disabled: offline, onSelect: () => { setOpened('remove'); setSel(null); } }]}
       end={!p.readOnly && <AddButton label={tr('Element')} title={tr('Dodaj element')} onClick={() => { setOpened('add'); setSel(null); }} />}
       row={(i) => (
-        <div data-testid={`redis-item-${i}`} className={`redis-item idx ${i === sel ? 'current' : ''}`} onClick={() => pick(i)}>
+        <div data-testid={`redis-item-${i}`} className={cx('ui-row redis-item idx', i === sel && 'is-selected')} onClick={() => pick(i)}>
           <span className="redis-item-index">{i}</span>
           <span data-testid="redis-entry-value" className="redis-item-value">{preview(items[i].data)}{items[i].truncated ? <span className="redis-cut"> ({formatBytes(items[i].bytes)})</span> : null}</span>
         </div>
@@ -631,7 +632,7 @@ export function SetView(p: ValueProps) {
       search={(p.length >= LONG || search !== '') && <ItemSearch value={search} onChange={setSearch} onSubmit={(q) => void load(true, q)} label={tr('Szukaj elementów')} />}
       end={!p.readOnly && <AddButton label={tr('Element')} title={tr('Dodaj element')} onClick={() => { setAdding(true); setSel(null); }} />}
       row={(i) => (
-        <div data-testid={`redis-item-${i}`} className={`redis-item ${i === sel ? 'current' : ''}`} onClick={() => pick(i)}>
+        <div data-testid={`redis-item-${i}`} className={cx('ui-row redis-item', i === sel && 'is-selected')} onClick={() => pick(i)}>
           <DataText data={members[i]} testId="redis-entry-value" className="redis-item-value" />
         </div>
       )}
@@ -688,7 +689,7 @@ export function ZsetView(p: ValueProps) {
       menu={[{ id: 'redis-sort', label: tr('Wynik: malejąco'), checked: rev, onSelect: () => { setRev(!rev); void load(true, !rev); } }]}
       end={!p.readOnly && <AddButton label={tr('Element')} title={tr('Dodaj element')} onClick={() => { setAdding(true); setSel(null); }} />}
       row={(i) => (
-        <div data-testid={`redis-item-${i}`} data-kind="zset" className={`redis-item zset ${i === sel ? 'current' : ''}`} onClick={() => pick(i)}>
+        <div data-testid={`redis-item-${i}`} data-kind="zset" className={cx('ui-row redis-item zset', i === sel && 'is-selected')} onClick={() => pick(i)}>
           <span className="redis-item-index">{rev ? length - 1 - i : i}</span>
           <DataText data={entries[i].member} testId="redis-entry-value" className="redis-item-value" />
           <span className="redis-item-score">{entries[i].score}</span>
@@ -781,7 +782,7 @@ export function StreamView(p: ValueProps) {
         row={(i) => {
           const e = entries[i];
           return (
-            <div data-testid={`redis-item-${i}`} className={`redis-item two ${i === sel ? 'current' : ''}`} onClick={() => setSel(i)}>
+            <div data-testid={`redis-item-${i}`} className={cx('ui-row redis-item two', i === sel && 'is-selected')} onClick={() => setSel(i)}>
               <span className="redis-item-field redis-mono">{e.id}</span>
               <span data-testid="redis-entry-value" className="redis-item-value">{e.fields.map((f) => `${redisDataDisplay(f.field)}=${preview(f.value.data, 80)}`).join('  ')}</span>
             </div>

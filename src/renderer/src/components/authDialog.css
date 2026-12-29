@@ -47,28 +47,12 @@ html[data-window-shown='false'] .command-bar::after { animation-play-state: paus
 /* Signing in: the page, the code to type there, the code to paste here. */
 .signin-open { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-5); }
 .signin-code-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-5); }
-.signin-code {
-  padding: var(--space-4) var(--space-6); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--surface-field);
-  color: var(--text-primary); font-family: var(--font-mono); font-size: var(--text-2xl); font-weight: var(--weight-semibold); letter-spacing: .12em; user-select: all;
-}
+.signin-code { color: var(--text-primary); font-family: var(--font-mono); font-size: var(--text-2xl); font-weight: var(--weight-semibold); letter-spacing: .12em; user-select: all; }
 .signin-field-row { display: flex; align-items: center; gap: var(--space-4); }
 .signin-field-row > .ui-input { flex: 1; min-width: 0; }
 
-/* The install methods: one card per method, the chosen one on the accent. */
-.install-options { display: flex; flex-direction: column; gap: var(--space-4); }
-.install-option {
-  display: flex; align-items: flex-start; gap: var(--space-5); padding: var(--space-5); cursor: pointer;
-  border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--surface-card);
-}
-.install-option:hover { border-color: var(--text-muted); }
-.install-option:has(input:checked) { border-color: var(--primary); background: var(--surface-selected); }
-.install-option > input { margin-top: var(--space-1); }
-.install-option-main { display: flex; flex: 1; flex-direction: column; gap: var(--space-2); min-width: 0; }
-.install-option-name { display: flex; align-items: center; gap: var(--space-4); font-weight: var(--weight-semibold); }
-.install-option-text { color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.4; }
-.install-cmd {
-  display: block; padding: var(--space-3) var(--space-4); border: 1px solid var(--border-subtle); border-radius: var(--radius-xs);
-  background: var(--surface-chrome); color: var(--text-primary); font-family: var(--font-mono); font-size: var(--text-sm); line-height: 1.45;
-  white-space: pre-wrap; overflow-wrap: anywhere; user-select: text;
-}
+/* The install methods, one under the other. */
+.install-options { display: flex; flex-direction: column; gap: var(--space-5); }
+.install-option-name { display: flex; align-items: center; gap: var(--space-4); font-weight: var(--weight-medium); }
+.install-option .ui-code-box { margin-top: var(--space-3); }
 .install-warn { color: var(--status-warning); }

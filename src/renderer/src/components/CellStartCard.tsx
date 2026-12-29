@@ -9,6 +9,7 @@ import { useI18n } from '../i18n';
 import { CopyButton } from './CopyButton';
 import { terminals } from '../terminals/TerminalManager';
 import { Button } from '../ui/Button';
+import { CodeBox } from '../ui/CodeBox';
 import { BusyRing } from '../ui/Spinner';
 import { CellCard } from './CellCard';
 import { ProviderIcon } from './ProviderIcons';
@@ -76,7 +77,7 @@ export function CellStartCard({ cellId, cli, agentRef, name, screen, onRestart }
         <div className="cell-start-output">
           <Button variant="ghost" size="sm" icon={isOpen ? 'chevron-down' : 'chevron-right'} testId="cell-start-toggle" aria-expanded={isOpen} onClick={() => setOpen(!isOpen)}>{tr('Szczegóły')}</Button>
           {isOpen && <>
-            <pre data-testid="cell-start-tail" className="cell-start-tail">{[ended, ...output].join('\n')}</pre>
+            <CodeBox testId="cell-start-tail" className="cell-start-tail" label={tr('Szczegóły')}>{[ended, ...output].join('\n')}</CodeBox>
             <CopyButton variant="ghost" size="sm" text={[title, ended, ...output].join('\n')}>{tr('Kopiuj błąd')}</CopyButton>
           </>}
         </div>

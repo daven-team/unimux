@@ -67,7 +67,7 @@ export function SshAutocomplete({ cellId }: { cellId: string }) {
     el.style.left = `${left}px`;
     el.style.top = `${under ? below : caretY - 2 - Math.min(height, room)}px`;
     // The chosen item stays visible in a short list (scrolled by hand: scrollIntoView would also scroll the cell).
-    const sel = el.querySelector<HTMLElement>('.ssh-ac-item.sel');
+    const sel = el.querySelector<HTMLElement>('.ssh-ac-item[aria-selected="true"]');
     if (sel && sel.offsetTop < el.scrollTop) el.scrollTop = sel.offsetTop;
     else if (sel && sel.offsetTop + sel.offsetHeight > el.scrollTop + el.clientHeight) el.scrollTop = sel.offsetTop + sel.offsetHeight - el.clientHeight;
   }, [view, cellId]);
@@ -82,10 +82,10 @@ export function SshAutocomplete({ cellId }: { cellId: string }) {
         {ghostChars.map((ch, i) => <span key={i}>{ch}</span>)}
       </div>
     )}
-    <div ref={box} data-testid="ssh-ac" className="ssh-ac" role="listbox" aria-label={tr('Podpowiedzi')} onMouseDown={(e) => e.preventDefault()}>
+    <div ref={box} data-testid="ssh-ac" className="ui-suggest ssh-ac" role="listbox" aria-label={tr('Podpowiedzi')} onMouseDown={(e) => e.preventDefault()}>
       {view.items.map((item, i) => (
         <div key={item.text} data-testid="ssh-ac-item" role="option" aria-selected={i === view.selected}
-          className={`ssh-ac-item${i === view.selected ? ' sel' : ''}${item.kind === 'path' && item.display?.endsWith('/') ? ' dir' : ''}`}
+          className={`ui-row ssh-ac-item${item.kind === 'path' && item.display?.endsWith('/') ? ' dir' : ''}`}
           title={item.label ? `${item.label}\n${item.text}` : item.text} onClick={() => acceptSuggestion(cellId, i)}>
           {snippets && <span className="ssh-ac-kind" title={item.kind === 'snippet' ? tr('Prompt') : undefined}>{item.kind === 'snippet' && <Icon name="snippet" size={12} />}</span>}
           <span data-testid="ssh-ac-text" className="ssh-ac-text"><Highlighted item={item} /></span>

@@ -24,29 +24,4 @@
   display: flex; flex-direction: column; width: var(--dialog-w-sm);
   max-height: min(calc(var(--dialog-w-sm) + var(--space-7) * 3), 70vh); padding: 0; overflow: hidden; font-size: var(--text-sm);
 }
-.queue-panel-head {
-  display: flex; flex: none; align-items: center; gap: var(--space-4);
-  padding: var(--space-3) var(--space-3) var(--space-3) calc(var(--space-2) + var(--space-3)); border-bottom: 1px solid var(--border-subtle);
-}
-.queue-panel-title { flex: none; font-weight: var(--weight-semibold); }
-.queue-panel-hint { flex: 1 1 auto; min-width: 0; overflow: hidden; color: var(--text-muted); font-size: var(--text-xs); text-overflow: ellipsis; white-space: nowrap; }
-.queue-list { flex: 1 1 auto; min-height: 0; margin: 0; padding: var(--space-2); overflow-y: auto; list-style: none; }
-.queue-item {
-  display: flex; align-items: flex-start; gap: var(--space-3); padding: var(--space-2);
-  border-top: var(--space-1) solid transparent; border-radius: var(--radius-sm);
-}
-.queue-item:hover { --text-muted: var(--text-secondary); --focus-line: var(--text-secondary); background: var(--surface-hover); }
-.queue-item.dragging { opacity: .45; }
-.queue-item.over { border-top-color: var(--accent); }
-.queue-grip { flex: none; padding-top: var(--space-2); color: var(--text-muted); cursor: grab; }
-.queue-index { flex: none; min-width: 1.6ch; padding-top: var(--space-1); color: var(--text-muted); font-variant-numeric: tabular-nums; }
-.queue-text {
-  flex: 1 1 auto; min-width: 0; overflow: hidden; line-height: 1.4; white-space: pre-wrap; word-break: break-word; cursor: text;
-  display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical;
-}
-.queue-item .queue-edit { flex: 1 1 auto; min-width: 0; }
-.queue-item-actions { display: inline-flex; flex: none; gap: var(--space-1); opacity: .55; }
-.queue-item:hover .queue-item-actions, .queue-item-actions:focus-within { opacity: 1; }
-.queue-compose { display: flex; flex: none; padding: var(--space-3) var(--space-4) 0; border-top: 1px solid var(--border-subtle); }
-.queue-panel-foot { display: flex; flex: none; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4) var(--space-4); }
-.queue-panel-spacer { flex: 1; }
+.queue-panel-head { padding-left: var(--space-5); }

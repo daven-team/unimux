@@ -1,11 +1,9 @@
 /* The database panel and tabs (1.0.0; calm since 1.3.0). Controls are the primitives of ui/; this file lays them out and draws
    the data grid, the SQL editor with its results, and the two things of the right panel. A colour says one thing here: light
    accent what is changed, red what failed, green a live connection. */
-.db-dim { color: var(--text-secondary); }
 .db-hint { margin: 0; color: var(--text-secondary); font-size: var(--text-xs); line-height: 1.45; }
 .db-meta { flex: none; color: var(--text-muted); font-size: var(--text-xs); }
 .db-status { margin: 0; padding: var(--space-3) var(--space-4); color: var(--text-secondary); font-size: var(--text-sm); }
-.db-field-error { color: var(--status-danger); font-size: var(--text-xs); }
 
 /* ── panel ── */
 .db-panel { display: flex; flex-direction: column; min-height: 0; }
@@ -30,11 +28,6 @@
 .db-panel-login { margin: 0 var(--space-4) var(--space-4); padding: var(--space-5); }
 .db-panel-login-title { margin-bottom: var(--space-3); font-weight: var(--weight-semibold); }
 
-/* ── login question (the panel, a tab, the connection form and an agent's action) ── */
-.db-password-prompt { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
-.db-prompt-title { color: var(--text-primary); font-weight: var(--weight-semibold); }
-.db-prompt-actions { display: flex; flex-wrap: wrap; gap: var(--space-3); }
-
 /* ── tabs ── */
 .db-tab { position: relative; flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--surface-page); color: var(--text-primary); font-family: var(--font-ui); font-size: var(--text-md); }
 .db-head-state { display: inline-flex; align-items: center; gap: var(--space-5); }
@@ -47,7 +40,6 @@
 .db-ddl-wait { flex: 1; padding: var(--space-4) var(--space-6); }
 /* The first button of a dialog foot stands on the left, apart from the answers. */
 .db-foot-start { margin-right: auto; }
-.db-preview-sql { margin: 0; padding: var(--space-5) var(--space-6); overflow: auto; border-radius: var(--radius-sm); background: var(--surface-field); color: var(--text-primary); font-family: var(--font-mono); font-size: var(--text-sm); line-height: 1.6; white-space: pre-wrap; word-break: break-word; }
 
 /* Nothing to show, or no connection: one sentence in the middle and one button. */
 .db-middle { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-6); min-width: 0; padding: 0 var(--space-7) 6vh; text-align: center; }
@@ -162,9 +154,7 @@ html[data-window-shown='false'] .db-reading { animation-play-state: paused; }
 /* The history: newest first, the statement on two lines, under it when and how much. The star of a row shows under the pointer. */
 .db-history-search { flex: none; width: auto; margin: 0 var(--space-4) var(--space-4); }
 .db-history-list { flex: 1; min-height: 0; padding: 0 var(--space-4) var(--space-4); overflow-y: auto; }
-.db-history-item { position: relative; padding: var(--space-4); border-radius: var(--radius-sm); cursor: pointer; }
-.db-history-item:hover { --text-muted: var(--text-secondary); --focus-line: var(--text-secondary); background: var(--surface-hover); }
-.db-history-item:focus-visible { outline: 1px solid var(--focus-line); outline-offset: -1px; box-shadow: var(--focus-ring); }
+.db-history-item { position: relative; padding: var(--space-4); cursor: pointer; }
 .db-history-sql { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: var(--text-primary); font-family: var(--font-mono); font-size: var(--text-sm); line-height: 18px; overflow-wrap: anywhere; }
 .db-history-meta { margin-top: var(--space-2); overflow: hidden; color: var(--text-muted); font-size: var(--text-xs); text-overflow: ellipsis; white-space: nowrap; }
 .db-history-meta.is-error { color: var(--status-danger); }

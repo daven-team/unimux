@@ -37,9 +37,9 @@ export function HostKeyPrompt({ cellId, prompt, respond, safeFocus = false }: { 
       {prompt.reason === 'newType' && <p className="ssh-card-text">{tr('Ten host ma już zapisany klucz innego typu ({types})', { types: prompt.knownTypes.join(', ') })}</p>}
       {fingerprint}
       <div className="ssh-actions">
-        <Button testId="ssh-hostkey-save" variant="primary" size="sm" autoFocus={!safeFocus} onClick={() => answer('save')}>{tr('Zaufaj i zapisz')}</Button>
-        <Button testId="ssh-hostkey-once" size="sm" onClick={() => answer('once')}>{tr('Tylko tym razem')}</Button>
         <Button size="sm" autoFocus={safeFocus} onClick={cancel}>{tr('Anuluj')}</Button>
+        <Button testId="ssh-hostkey-once" size="sm" onClick={() => answer('once')}>{tr('Tylko tym razem')}</Button>
+        <Button testId="ssh-hostkey-save" variant="primary" size="sm" autoFocus={!safeFocus} onClick={() => answer('save')}>{tr('Zaufaj i zapisz')}</Button>
       </div>
     </div>
   );

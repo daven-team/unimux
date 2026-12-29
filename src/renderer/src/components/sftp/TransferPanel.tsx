@@ -8,7 +8,7 @@ import { rowSlots, rowWindow } from '../../../../shared/virtualRows';
 import { useI18n } from '../../i18n';
 import { askConflict, cancelBatch, cancelTransfer, clearFinishedTransfers, retryTransfer } from '../../sftp';
 import { useSftpStore } from '../../sftpStore';
-import { Button, Icon, IconButton, Meter, Spinner, type Tone } from '../../ui';
+import { Button, Icon, IconButton, Meter, Spinner } from '../../ui';
 
 const HEIGHT_KEY = 'mc-sftp-transfers-height-v1';
 export const MIN_PANEL = 110;
@@ -24,7 +24,6 @@ function readHeight(): number | null {
 }
 
 const STATE_LABEL = { queued: 'w kolejce', running: 'przesyłanie', done: 'gotowe', failed: 'nieudane', cancelled: 'anulowano', conflict: 'konflikt' } as const;
-const STATE_TONE: Record<TransferItem['state'], Tone> = { queued: 'accent', running: 'accent', done: 'ok', failed: 'danger', cancelled: 'neutral', conflict: 'warning' };
 
 export function TransferPanel() {
   const { tr, language } = useI18n();
@@ -85,11 +84,12 @@ export function TransferPanel() {
 function TransferRow({ item }: { item: TransferItem }) {
   const { tr, language } = useI18n();
   const p = percentOf(item);
+  const isRunning = item.state === 'running';
   const error = item.error ? sftpErrorText(item.error) : null;
   const dir = item.direction === 'upload' ? 'upload' : item.direction === 'download' ? 'download' : 'arrow-right';
   const dirLabel = tr(item.direction === 'upload' ? 'Wysyłanie' : item.direction === 'download' ? 'Pobieranie' : item.direction === 'move' || item.direction === 'local-move' ? 'Przenoszenie' : 'Kopiowanie');
   return (
-    <div data-testid={`sftp-transfer-${item.id}`} className={`sftp-transfer ${item.state}`} data-transfer-id={item.id} data-state={item.state} title={`${item.source}\n${item.target}`}>
+    <div data-testid={`sftp-transfer-${item.id}`} className={`ui-row sftp-transfer ${item.state}`} data-transfer-id={item.id} data-state={item.state} title={`${item.source}\n${item.target}`}>
       <span className="sftp-transfer-dir" title={dirLabel} role="img" aria-label={dirLabel}><Icon name={dir} /></span>
       <div className="sftp-transfer-main">
         <div className="sftp-transfer-line">
@@ -98,10 +98,10 @@ function TransferRow({ item }: { item: TransferItem }) {
           {error && item.state === 'failed' && <span className="sftp-error">{tr(error.key, error.params)}</span>}
           <span className="grow" />
           <span className="sftp-transfer-bytes">{formatBytes(item.bytesDone, language)} / {formatBytes(item.bytesTotal, language)}</span>
-          <span className="sftp-percent">{p}%</span>
+          {isRunning && <span className="sftp-percent">{p}%</span>}
           <span className="sftp-transfer-speed">{item.state === 'running' && item.speed > 0 ? `${formatBytes(item.speed, language)}/s` : ''}</span>
         </div>
-        <Meter size="sm" tone={STATE_TONE[item.state]} label={item.name} value={p} />
+        {isRunning && <Meter size="sm" tone="accent" label={item.name} value={p} />}
       </div>
       <div className="sftp-transfer-actions">
         {item.state === 'conflict' && <Button size="sm" onClick={() => void askConflict(item)}>{tr('Rozwiąż')}</Button>}

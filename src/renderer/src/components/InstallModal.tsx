@@ -10,7 +10,7 @@ import { useI18n } from '../i18n';
 import { askChoice, getUi, setUi, toast, useStore } from '../store';
 import { terminals } from '../terminals/TerminalManager';
 import { useUsage } from '../usage';
-import { Badge, Button, Callout, Dialog, Radio, Spinner } from '../ui';
+import { Badge, Button, Callout, CodeBox, Dialog, Radio, Spinner } from '../ui';
 import { CopyButton } from './CopyButton';
 import { AskNote, ScreenHead, TerminalDetails, useAfter, useDetails, useScreen, WorkingBar } from './CommandScreen';
 import './authDialog.css';
@@ -296,14 +296,9 @@ export function InstallModal({ cli }: { cli: ProviderId }) {
               {options.options.some((option) => option.method !== 'manual') && <p className="auth-note">{tr('Wybierz sposób instalacji. unimux przeprowadzi ją bez uprawnień administratora.')}</p>}
               <div className="install-options" role="radiogroup" aria-label={tr('Wybierz sposób')}>
                 {options.options.map((option) => (
-                  <label key={option.method} className="install-option" data-method={option.method}>
-                    <Radio name="install-method" checked={option.method === method} onChange={() => setMethod(option.method)} />
-                    <span className="install-option-main">
-                      <span className="install-option-name">{methodLabel(option.method)}{option.method === 'native' && <Badge tone="accent">{tr('zalecany')}</Badge>}</span>
-                      <span className="install-option-text">{methodText(option.method)}</span>
-                      {(option.method === 'manual' || sharesName(option.method)) && <code className="install-cmd">{option.command}</code>}
-                    </span>
-                  </label>
+                  <Radio key={option.method} className="install-option" name="install-method" data-method={option.method} checked={option.method === method} onChange={() => setMethod(option.method)}
+                    label={<span className="install-option-name">{methodLabel(option.method)}{option.method === 'native' && <Badge>{tr('zalecany')}</Badge>}</span>}
+                    description={<>{methodText(option.method)}{(option.method === 'manual' || sharesName(option.method)) && <CodeBox>{option.command}</CodeBox>}</>} />
                 ))}
               </div>
               {hiddenCommand && (
@@ -311,7 +306,7 @@ export function InstallModal({ cli }: { cli: ProviderId }) {
                   <Button className="command-details-toggle" variant="link" size="sm" icon={isCommandShown ? 'chevron-down' : 'chevron-right'} aria-expanded={isCommandShown} testId="install-command" onClick={() => setCommandShown(!isCommandShown)}>
                     {isCommandShown ? tr('Ukryj polecenie') : tr('Pokaż polecenie')}
                   </Button>
-                  {isCommandShown && <code className="install-cmd">{hiddenCommand}</code>}
+                  {isCommandShown && <CodeBox>{hiddenCommand}</CodeBox>}
                 </div>
               )}
               {npmSelected && cli === 'claude' && (
@@ -345,7 +340,7 @@ export function InstallModal({ cli }: { cli: ProviderId }) {
           {refusal && <Callout tone="danger">{refusalText(refusal)}</Callout>}
           {live?.status === 'succeeded' && cli === 'claude' && method === 'native' && live.dir
             && pathNote(live.dir, <span>{tr('Aby używać „{command}” także w innych terminalach, dodaj katalog {dir} do PATH.', { command, dir: live.dir })}</span>)}
-          {live?.status === 'failed' && live.reason === 'notOnPath' && live.dir && pathNote(live.dir, <code className="install-cmd">{live.dir}</code>)}
+          {live?.status === 'failed' && live.reason === 'notOnPath' && live.dir && pathNote(live.dir, <CodeBox>{live.dir}</CodeBox>)}
           <TerminalDetails ptyId={session.ptyId} command={session.command} open={detailsOpen} setOpen={setDetailsOpen} need={need} isRunning={running} testId="auth-terminal" />
         </>
       )}

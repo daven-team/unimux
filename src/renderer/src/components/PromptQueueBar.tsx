@@ -14,6 +14,7 @@ import { useStore } from '../store';
 import { Button } from '../ui/Button';
 import { Icon } from '../ui/Icon';
 import { IconButton } from '../ui/IconButton';
+import { PanelHeader } from '../ui/Panel';
 import { Popover } from '../ui/Popover';
 import { Textarea } from '../ui/Textarea';
 import './promptQueue.css';
@@ -103,16 +104,13 @@ function Panel({ cell, items, anchor, reason }: { cell: Cell; items: QueuedPromp
 
   return (
     <Popover open anchor={anchor} onClose={closeQueue} placement="top-start" ariaLabel={tr('Kolejka promptów')} testId="queue-panel" className="queue-panel">
-      <div className="queue-panel-head">
-        <span className="queue-panel-title">{tr('Kolejka promptów')}</span>
-        <span className="queue-panel-hint">{(items.length > 0 && reason) || tr('Następny prompt trafi do agenta, gdy skończy.')}</span>
-        <IconButton icon="close" size="sm" label={tr('Zamknij')} onClick={closeQueue} />
-      </div>
+      <PanelHeader className="queue-panel-head" title={tr('Kolejka promptów')} subtitle={(items.length > 0 && reason) || tr('Następny prompt trafi do agenta, gdy skończy.')}
+        actions={<IconButton icon="close" size="sm" label={tr('Zamknij')} onClick={closeQueue} />} />
       {items.length > 0 && <ol className="queue-list" onDragOver={(e) => e.preventDefault()}>
         {items.map((item, index) => (
           <li key={item.id}
             data-testid={`queue-item-${item.id}`}
-            className={`queue-item${drag?.id === item.id ? ' dragging' : ''}${drag && drag.over === index && drag.id !== item.id ? ' over' : ''}`}
+            className={`ui-row queue-item${drag?.id === item.id ? ' dragging' : ''}${drag && drag.over === index && drag.id !== item.id ? ' over' : ''}`}
             draggable={editing?.id !== item.id}
             onDragStart={(e) => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', item.id); dragged.current = item.id; setDrag({ id: item.id, over: index }); }}
             onDragOver={(e) => { e.preventDefault(); if (drag && drag.over !== index) setDrag({ ...drag, over: index }); }}
@@ -152,12 +150,12 @@ function Panel({ cell, items, anchor, reason }: { cell: Cell; items: QueuedPromp
           }} />
       </div>
       <div data-testid="queue-panel-foot" className="queue-panel-foot" data-keeps-clear="">
-        <Button variant="primary" size="sm" disabled={!draft.trim()} onClick={add}>{tr('Dodaj')}</Button>
-        <span className="queue-panel-spacer" />
         {items.length > 0 && (paused
-          ? <Button size="sm" onClick={() => resumeCellQueue(cell.id)}>{tr('Wznów kolejkę')}</Button>
-          : <Button size="sm" onClick={() => pauseCellQueue(cell.id)}>{tr('Wstrzymaj kolejkę')}</Button>)}
-        {items.length > 0 && <Button size="sm" onClick={() => clearQueue(cell.id)}>{tr('Wyczyść')}</Button>}
+          ? <Button size="sm" variant="ghost" onClick={() => resumeCellQueue(cell.id)}>{tr('Wznów kolejkę')}</Button>
+          : <Button size="sm" variant="ghost" onClick={() => pauseCellQueue(cell.id)}>{tr('Wstrzymaj kolejkę')}</Button>)}
+        {items.length > 0 && <Button size="sm" variant="ghost" onClick={() => clearQueue(cell.id)}>{tr('Wyczyść')}</Button>}
+        <span className="queue-panel-spacer" />
+        <Button variant="primary" size="sm" disabled={!draft.trim()} onClick={add}>{tr('Dodaj')}</Button>
       </div>
     </Popover>
   );

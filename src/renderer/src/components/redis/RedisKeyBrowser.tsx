@@ -332,7 +332,7 @@ function NewKeyDialog({ tabId, onClose, onCreated }: { tabId: string; onClose: (
       <Button testId="redis-create" variant="primary" size="sm" disabled={busy} onClick={() => void create()}>{tr('Utwórz')}</Button>
     </>}>
       <Field label={tr('Nazwa klucza')}><Input testId="redis-new-name" autoFocus value={key} onChange={setKey} /></Field>
-      <div className="redis-form-row"><span className="redis-form-label">{tr('Typ')}</span>
+      <div className="ui-field"><span className="ui-field__label">{tr('Typ')}</span>
         <SegmentedControl testId="redis-seg" size="sm" ariaLabel={tr('Typ')} value={type} onChange={setType} options={REDIS_EDITABLE_TYPES.map((t) => ({ value: t, label: t }))} />
       </div>
       {type === 'string' || type === 'list' || type === 'set'

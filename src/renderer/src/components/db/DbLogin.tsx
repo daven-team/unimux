@@ -42,17 +42,17 @@ export function DbPasswordPrompt({ sessionId, prompt, respond, safeFocus = false
     if (e.key === 'Escape') { e.preventDefault(); cancel(); }
   };
   return (
-    <form className="db-password-prompt" onSubmit={(e) => { e.preventDefault(); submit(); }} onKeyDown={onKey}>
-      <div className="db-prompt-title">{tr('Hasło do bazy {name}', { name: prompt.connectionName })}</div>
-      <div className="db-hint">{`${prompt.user}@${prompt.endpoint}`}</div>
-      {prompt.retry && <div className="db-field-error" role="alert">{tr('Nieprawidłowe hasło')}</div>}
+    <form className="ssh-prompt" onSubmit={(e) => { e.preventDefault(); submit(); }} onKeyDown={onKey}>
+      <div className="ssh-card-title">{tr('Hasło do bazy {name}', { name: prompt.connectionName })}</div>
+      <div className="ssh-card-text">{`${prompt.user}@${prompt.endpoint}`}</div>
+      {prompt.retry && <div className="ssh-error" role="alert">{tr('Nieprawidłowe hasło')}</div>}
       <Input type="password" autoComplete="off" aria-label={tr('Hasło')} autoFocus={!safeFocus} value={value} maxLength={4096} onChange={setValue} />
       {prompt.canSave && (
-        <Checkbox checked={remember} onChange={setRemember} label={<>{tr('Zapisz hasło')}{storage === 'unavailable' && <span className="db-dim"> ({tr('do zakończenia unimux')})</span>}</>} />
+        <Checkbox checked={remember} onChange={setRemember} label={<>{tr('Zapisz hasło')}{storage === 'unavailable' && <span className="ssh-dim"> ({tr('do zakończenia unimux')})</span>}</>} />
       )}
-      <div className="db-prompt-actions">
-        <Button type="submit" variant="primary" size="sm">{tr('Połącz')}</Button>
+      <div className="ssh-actions">
         <Button size="sm" autoFocus={safeFocus} onClick={cancel}>{tr('Anuluj')}</Button>
+        <Button type="submit" variant="primary" size="sm">{tr('Połącz')}</Button>
       </div>
     </form>
   );

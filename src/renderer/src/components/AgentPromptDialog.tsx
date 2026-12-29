@@ -157,7 +157,7 @@ export function AgentPromptDialog({ tabId }: { tabId?: string }) {
             const on = checked.has(t.cellId);
             const label = cellTitle(cell, { profiles, settings }, sessionTitles, tr);
             return (
-              <li key={t.cellId} data-testid={`agent-prompt-row-${t.cellId}`} data-state={on ? `will-${action}` : 'off'} className="agent-prompt-row">
+              <li key={t.cellId} data-testid={`agent-prompt-row-${t.cellId}`} data-state={on ? `will-${action}` : 'off'} className="ui-row agent-prompt-row">
                 <Checkbox testId="agent-prompt-check" className="agent-prompt-check" checked={on} onChange={(next) => toggle(t.cellId, next)} label={<>
                   <span className="agent-prompt-icon"><ProviderIcon provider={t.cli} size={14} /></span>
                   <span data-testid="agent-prompt-name" className="agent-prompt-name">{label}</span>

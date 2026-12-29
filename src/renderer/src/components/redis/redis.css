@@ -36,9 +36,7 @@
 .redis-hexdump { flex: 1; min-height: 0; margin: 0; padding: var(--space-3) var(--space-5); overflow: auto; color: var(--text-primary); font-family: var(--font-mono); font-size: var(--text-sm); line-height: 20px; white-space: pre; }
 
 /* A name and what it holds, like the facts of a thing. */
-.redis-item { display: flex; align-items: center; gap: var(--space-5); box-sizing: border-box; height: 100%; padding: 0 var(--space-4); border-radius: var(--radius-sm); font-size: var(--text-md); cursor: default; }
-.redis-item:hover { --text-muted: var(--text-secondary); --focus-line: var(--text-secondary); background: var(--surface-hover); }
-.redis-item.current { --text-muted: var(--text-secondary); --focus-line: var(--text-secondary); background: var(--surface-selected); }
+.redis-item { display: flex; align-items: center; gap: var(--space-5); height: 100%; padding: 0 var(--space-4); cursor: default; }
 .redis-item-field, .redis-item-value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .redis-item-field { color: var(--text-secondary); }
 .redis-item-value { flex: 1; color: var(--text-primary); }
@@ -63,9 +61,7 @@
 /* The fields of a dialog in one column. */
 .redis-form { display: flex; flex-direction: column; gap: var(--space-5); }
 .redis-form p { margin: 0; }
-.redis-form-row { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); }
-.redis-form-label { color: var(--text-secondary); font-size: var(--text-sm); }
-.redis-form .redis-add-field { align-self: flex-start; }
+.redis-form .redis-add-field, .redis-form .ui-segmented { align-self: flex-start; }
 
 /* console */
 .redis-console { flex: 1; min-height: 0; display: flex; flex-direction: column; font-family: var(--font-mono); font-size: var(--text-sm); }
@@ -103,11 +99,7 @@
 .redis-bar .redis-pub-message { flex: 1; width: auto; min-width: 0; }
 .redis-publish { padding-top: var(--space-4); }
 .redis-chips { display: flex; flex: none; flex-wrap: wrap; gap: var(--space-3); padding: 0 var(--space-6) var(--space-4); }
-.redis-sub-chip { display: inline-flex; align-items: center; gap: var(--space-3); box-sizing: border-box; max-width: 100%; height: var(--control-h-sm); padding: 0 var(--space-1) 0 var(--space-4); border-radius: var(--radius-sm); background: var(--surface-field); font-size: var(--text-sm); }
-.redis-sub-chip .redis-data { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.redis-msg-row { display: grid; grid-template-columns: 88px minmax(80px, 22%) minmax(0, 1fr); gap: var(--space-5); align-items: center; box-sizing: border-box; height: 100%; padding: 0 var(--space-4); border-radius: var(--radius-sm); cursor: default; }
-.redis-msg-row:hover { --text-muted: var(--text-secondary); --focus-line: var(--text-secondary); background: var(--surface-hover); }
-.redis-msg-row.current { --text-muted: var(--text-secondary); --focus-line: var(--text-secondary); background: var(--surface-selected); }
+.redis-msg-row { display: grid; grid-template-columns: 88px minmax(80px, 22%) minmax(0, 1fr); gap: var(--space-5); align-items: center; height: 100%; padding: 0 var(--space-4); cursor: default; }
 .redis-msg-channel, .redis-msg-payload { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .redis-msg-channel { color: var(--text-secondary); }
 .redis-msg-pattern { margin-left: var(--space-3); color: var(--text-muted); font-size: var(--text-xs); }
@@ -118,7 +110,7 @@
 .redis-server-body { display: flex; flex: 1; flex-direction: column; align-items: stretch; gap: var(--space-7); min-height: 0; padding: var(--space-6); overflow: auto; }
 .redis-info-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: var(--space-7); }
 .redis-info { min-width: 0; }
-.redis-info h3 { margin: 0 0 var(--space-3); color: var(--text-muted); font-size: var(--text-xs); font-weight: var(--weight-medium); }
+.redis-info h3 { margin: 0 0 var(--space-3); color: var(--text-primary); font-size: var(--text-md); font-weight: var(--weight-semibold); }
 .redis-info p { margin: 0; }
 .redis-server-body .redis-other-toggle { align-self: flex-start; }
 .redis-table { width: 100%; border-collapse: collapse; }

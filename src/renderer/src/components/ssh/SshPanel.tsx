@@ -277,7 +277,7 @@ export const SshPanel = memo(function SshPanel() {
         </div>
       )}
       {selected.length > 0 && (
-        <FootBar testId="ssh-panel-selection" className="ssh-panel-foot" count={selectedCount}>
+        <FootBar testId="ssh-panel-selection" count={selectedCount}>
           <Button variant="primary" size="sm" testId="ssh-open-grid" onClick={() => openGrid(selected)}>{tr('Otwórz siatkę')}</Button>
           <IconButton icon="close" size="sm" label={tr('Wyczyść zaznaczenie')} onClick={() => setChosen([])} />
         </FootBar>

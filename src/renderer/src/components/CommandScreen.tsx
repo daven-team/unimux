@@ -7,7 +7,7 @@ import type { MessageKey } from '../../../shared/i18n';
 import type { ProviderId } from '../../../shared/providers';
 import { useI18n } from '../i18n';
 import { terminals } from '../terminals/TerminalManager';
-import { Button, Callout } from '../ui';
+import { Button, Callout, CodeBox } from '../ui';
 import { ProviderIcon } from './ProviderIcons';
 import './authDialog.css';
 
@@ -137,7 +137,7 @@ export function TerminalDetails({ ptyId, command, open, setOpen, need, isRunning
       </Button>
       {open && (
         <div id={id} className="command-details-body">
-          {command && <code className="install-cmd">{command}</code>}
+          {command && <CodeBox label={tr('Polecenie')}>{command}</CodeBox>}
           {/* While it runs, Esc belongs to the program in the terminal. */}
           <div
             ref={container} className="auth-terminal" data-testid={testId} data-ui-own-escape={isRunning ? '' : undefined}

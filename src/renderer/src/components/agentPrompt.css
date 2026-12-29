@@ -6,20 +6,17 @@
 .agent-prompt-targets { display: flex; flex-direction: column; gap: var(--space-1); max-height: 300px; margin: 0; padding: 0; overflow: auto; list-style: none; }
 .agent-prompt-row {
   display: grid; flex: none; grid-template-columns: minmax(0, 1fr) auto minmax(84px, max-content); align-items: center; gap: var(--space-5);
-  min-height: var(--control-h-sm); padding: 0 var(--space-3); border-radius: var(--radius-xs);
+  min-height: var(--control-h-md); padding: 0 var(--space-4);
 }
-.agent-prompt-row:hover { --text-muted: var(--text-secondary); --focus-line: var(--text-secondary); background: var(--surface-hover); }
 .agent-prompt-row[data-state='off'] { opacity: .6; }
 .agent-prompt-check > .ui-checkbox__label { display: flex; flex: 1; align-items: center; gap: var(--space-4); }
 .agent-prompt-icon { display: inline-grid; flex: none; place-items: center; }
 .agent-prompt-name { flex: none; max-width: 45%; overflow: hidden; color: var(--text-primary); text-overflow: ellipsis; white-space: nowrap; }
 .agent-prompt-place { flex: 1; min-width: 0; overflow: hidden; color: var(--text-secondary); font-size: var(--text-sm); text-overflow: ellipsis; white-space: nowrap; }
 .agent-prompt-state { color: var(--text-secondary); font-size: var(--text-sm); white-space: nowrap; }
-.agent-prompt-state.st-ready { color: var(--status-ok); }
-.agent-prompt-state.st-working { color: var(--status-working); }
 .agent-prompt-state.st-permission, .agent-prompt-state.st-question { color: var(--status-waiting); }
 .agent-prompt-state.st-limit, .agent-prompt-state.st-paste, .agent-prompt-state.st-unreachable { color: var(--status-danger); }
 .agent-prompt-action { color: var(--text-secondary); font-size: var(--text-sm); text-align: right; white-space: nowrap; }
-.agent-prompt-row[data-state='will-send'] .agent-prompt-action { color: var(--text-primary); font-weight: var(--weight-semibold); }
+.agent-prompt-row[data-state='will-send'] .agent-prompt-action { color: var(--text-primary); }
 .agent-prompt-row[data-state='will-skip'] .agent-prompt-action { text-decoration: line-through; }
 .agent-prompt-plan { flex: 1; color: var(--text-secondary); font-size: var(--text-sm); }

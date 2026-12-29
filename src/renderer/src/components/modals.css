@@ -1,43 +1,29 @@
 /* The app's dialogs (Modals.tsx): the prompt, the confirm, the snippet variables, the history and the project
    editor, all built on the Dialog primitive. */
 
-/* A dialog body as a column of fields, and a named group of controls in it. */
+/* A dialog body as a column of fields. */
 .modals-form { display: flex; flex-direction: column; gap: var(--space-5); }
-.modals-group { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
-.modals-group-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); }
-.modals-group-label { color: var(--text-secondary); font-size: var(--text-sm); font-weight: var(--weight-medium); }
 .modals-note { margin: 0; color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.6; }
 .modals-note code { color: var(--syntax-literal); font-family: var(--font-mono); font-size: var(--text-xs); }
 .modals-foot-left { margin-right: auto; }
 
 /* The confirm: its text, the address of the link question and the check under both. */
 .modals-confirm-text { color: var(--text-secondary); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
-.modals-confirm-url {
-  margin-bottom: var(--space-5); padding: var(--space-4) var(--space-5); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm);
-  background: var(--surface-field); color: var(--text-secondary); font-family: var(--font-mono); font-size: var(--text-sm); line-height: 1.5;
-  word-break: break-all; user-select: text;
-}
-.modals-confirm-url b { color: var(--text-primary); font-weight: var(--weight-semibold); }
+.modals-confirm-url { margin-bottom: var(--space-5); }
+.modals-confirm-url b { font-weight: var(--weight-semibold); }
 .modals-confirm-check { margin-top: var(--space-5); }
 /* A long answer ("remove anyway: ...") names what is lost, so it wraps instead of being cut. */
 .ui-button.modals-confirm-action { max-width: 100%; height: auto; min-height: var(--control-h-md); padding-top: var(--space-2); padding-bottom: var(--space-2); line-height: 1.35; white-space: normal; }
 
 /* The snippet variables: the names as code, the text that will be sent. */
 .modals-vars .ui-field__label { color: var(--syntax-literal); font-family: var(--font-mono); font-size: var(--text-xs); }
-.modals-vars-preview {
-  max-height: 160px; margin: 0; padding: var(--space-4) var(--space-5); overflow: auto; border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm); background: var(--surface-field); color: var(--text-primary);
-  font-family: var(--font-mono); font-size: var(--text-sm); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere;
-}
+.modals-vars-preview { max-height: 160px; }
 
 /* The history: the views and the search stay, the list scrolls. */
 .modals-history > .ui-dialog__body { display: flex; flex-direction: column; gap: var(--space-4); overflow: hidden; }
-.modals-history .ui-input { flex: none; }
 .modals-history-tabs { flex: none; align-self: flex-start; }
 .modals-history-list { padding: 0; }
 .modals-history-list > .ui-item { flex: none; }
-/* The actions are the point of a row here, so they do not wait for the pointer. */
-.modals-history-list .ui-item-actions { gap: var(--space-2); opacity: 1; }
 
 .modals-avatar > button:focus-visible {
   outline: 1px solid var(--focus-line); outline-offset: 1px; box-shadow: var(--focus-ring);

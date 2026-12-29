@@ -1,6 +1,6 @@
 /* The chip of an update in the title bar (UpdateChip.tsx). It grows to the left, so the buttons on its right stay where they are;
    where the bar is too short for its text the text is cut, never the room of the window buttons. */
-.update-chip { flex: 0 1 auto; display: flex; align-items: center; min-width: var(--control-h-sm); border-radius: var(--radius-pill); background: var(--surface-field); color: var(--text-secondary); }
+.update-chip { flex: 0 1 auto; display: flex; align-items: center; min-width: var(--control-h-sm); border-radius: var(--radius-sm); background: var(--surface-field); color: var(--text-secondary); }
 .update-chip.is-waiting { min-width: calc(var(--control-h-sm) * 2); }
 .update-chip--accent { background: var(--accent-soft); color: var(--accent-text); }
 .update-chip--danger { background: var(--status-danger-soft); color: var(--status-danger); }
