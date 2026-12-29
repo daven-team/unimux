@@ -1,6 +1,6 @@
 // The Library (1.3.0): notes and prompts in one list, a tab of the right panel, behind the `library` switch until
-// LB-2.5. The search field (#tag, typ:prompt, words) with the new item and "..." (the order) beside it, the kind, the most used
-// tags and the cards; the item open in the column shows its editor in place of the list. A prompt card sends
+// LB-2.5. The search field (#tag, typ:prompt, words) with the new item and "..." (the order and the most used tags) beside it,
+// the kind and the rows; the item open in the column shows its editor in place of the list. A prompt card sends
 // itself to the active cell, in Agent mode to the chat (Shift: every cell), a note card opens; a card dragged onto a cell pastes it, a card dragged within
 // the list moves it among the items of its own kind (only in the user's own order); .md and .txt files dropped on the panel
 // become notes.
@@ -22,7 +22,6 @@ import { captureSelectionToNote, createNote, importNoteFiles, pickNoteFiles } fr
 import { SNIPPET_MIME } from '../components/CellView';
 import { dropEdge, scrollDragList } from '../components/listDrag';
 import { Button } from '../ui/Button';
-import { Chip } from '../ui/Chip';
 import { openMenu, openMenuAt } from '../ui/ContextMenu';
 import { EmptyState } from '../ui/EmptyState';
 import { Icon } from '../ui/Icon';
@@ -46,7 +45,7 @@ import './library.css';
 const LIBRARY_MIME = 'application/x-mc-library-item';
 /** The list draws at most this many cards (a search or a kind narrows it). */
 export const LIBRARY_SHOWN_MAX = 500;
-/** Tag chips above the list, the most used ones; a single tag has nothing to tell apart. */
+/** Tags in the "..." menu, the most used ones; a single tag has nothing to tell apart. */
 const TAGS_SHOWN = 5;
 const TAGS_FROM = 2;
 /** The relative times of the cards follow the clock at this pace. */
@@ -119,7 +118,7 @@ export function LibraryPanel() {
     return map;
   }, [items]);
   const parsed = useMemo(() => parseLibraryQuery(query), [query]);
-  // Everything this project sees (for the empty state and the tag chips), then the list as the search and the kind narrow it.
+  // Everything this project sees (for the empty state and the tags), then the list as the search and the kind narrow it.
   const scoped = useMemo(
     () => visibleLibrary(items, { query: '', filter: 'all', sort: 'manual', projectId, locale: language, max: Number.POSITIVE_INFINITY }),
     [items, projectId, language],
@@ -256,10 +255,15 @@ export function LibraryPanel() {
       { id: 'import', label: tr('Importuj pliki .md…'), icon: 'import', onSelect: pickNoteFiles },
     ] },
   ];
-  const sortItems = (): MenuItem[] => [
+  const viewItems = (): MenuItem[] => [
     { header: tr('Kolejność') },
     ...([['manual', tr('Własna (przeciągnij)')], ['recent', tr('Ostatnio zmienione')], ['name', tr('Nazwa')]] as const)
       .map(([id, label]): MenuItem => ({ id: `sort-${id}`, label, checked: sort === id, testId: `library-sort-${id}`, onSelect: () => setLibrarySort(id as NoteSort) })),
+    ...(tags.length > 0 ? [
+      { separator: true as const },
+      { header: tr('Tagi') },
+      ...tags.map(({ tag, count }): MenuItem => ({ id: `tag-${tag}`, label: `#${tag}`, shortcut: String(count), checked: parsed.tags.includes(tag), testId: `library-tag-${tag}`, onSelect: () => toggleTag(tag) })),
+    ] : []),
   ];
   const backgroundMenu = (e: MouseEvent) => {
     if ((e.target as HTMLElement).closest('button, input, textarea, .lib-card, .note-editor')) return;
@@ -267,7 +271,7 @@ export function LibraryPanel() {
     openMenu(e.clientX, e.clientY, [
       ...newItems(),
       { separator: true },
-      ...sortItems(),
+      ...viewItems(),
       { separator: true },
       { id: 'hide', label: tr('Ukryj bibliotekę'), icon: 'eye-off', shortcut: shortcutText('library.toggle') || undefined, onSelect: closeRight },
     ]);
@@ -309,24 +313,11 @@ export function LibraryPanel() {
           <SearchField ref={search} testId="library-search" className="lib-search" aria-label={tr('Szukaj w bibliotece')}
             placeholder={tr('Szukaj')} value={query} onChange={setLibraryQuery} />
           <IconButton testId="library-new" icon="plus" size="sm" label={tr('Dodaj')} aria-haspopup="menu" onClick={(e) => openMenuAt(e.currentTarget, newItems())} />
-          <MoreButton testId="library-sort" size="sm" items={sortItems()} />
+          <MoreButton testId="library-sort" size="sm" items={viewItems()} />
         </PanelToolbar>
         <div className="lib-filters">
           <SegmentedControl testId="library-filter" size="sm" ariaLabel={tr('Biblioteka')} value={filter} options={filterOptions} onChange={setLibraryFilter} />
         </div>
-        {tags.length > 0 && (
-          <div className="lib-tags" role="group" aria-label={tr('Tagi')}>
-            {tags.map(({ tag, count }) => {
-              const on = parsed.tags.includes(tag);
-              return (
-                <Chip key={tag} testId={`library-tag-${tag}`} className={cx('lib-tag', on && 'is-on')} tone={on ? 'accent' : 'neutral'}
-                  role="button" tabIndex={0} aria-pressed={on} title={tr('Z tagiem #{tag}: {count}', { tag, count })}
-                  onClick={() => toggleTag(tag)}
-                  onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleTag(tag); } }}>#{tag}</Chip>
-              );
-            })}
-          </div>
-        )}
         <PanelList testId="library-list" className="lib-list" ariaLabel={tr('Biblioteka')} data-total={matching.length}
           onDragOver={(e) => {
             if (!reorderTarget(e, null)) return;

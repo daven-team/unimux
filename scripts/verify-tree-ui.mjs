@@ -260,7 +260,7 @@ try {
     await app.click(tid('context-menu-item'), 'Pokaż w panelu plików');
     await until(`document.activeElement?.dataset?.path === ${JSON.stringify(deepFile)}`, 'revealed and focused');
     const revealed = await evaluate(`(() => { const r = document.activeElement.getBoundingClientRect(), t = document.querySelector(${js(TREE)}).getBoundingClientRect(), s = document.querySelector(${js(tid('explorer-sticky-rows'))})?.getBoundingClientRect();
-      return { inView: r.top >= (s ? s.bottom - 1 : t.top) && r.bottom <= t.bottom + 1, selected: document.activeElement.classList.contains('selected') }; })()`);
+      return { inView: r.top >= (s ? s.bottom - 1 : t.top) && r.bottom <= t.bottom + 1, selected: document.activeElement.getAttribute('aria-selected') === 'true' }; })()`);
     console.log('reveal', revealed);
     assert.ok(revealed.inView && revealed.selected, 'revealed row visible below the pinned folders and selected');
     await shot('reveal');

@@ -2,9 +2,10 @@
 // (narrow, with a way back to the list) or as a tab of the strip (wide, with the editor and the preview side by side).
 // Markdown items open as their preview; a double click or "Edit" writes. Changes are written after a short pause, at once on
 // blur, on Back and when the editor goes away, always by id through `editLibraryItem`, so a save lands on the item whatever
-// its kind is by then and never brings a deleted one back. A prompt adds its tags, the "send right away" flag, its variables
-// with the filled text, and sending to a cell or to an agent chat.
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
+// its kind is by then and never brings a deleted one back. A prompt adds its variables with the filled text, and sending to a
+// cell or to an agent chat. What is set once (the language, the colour, the tags and "send right away" of a prompt, the kind)
+// is folded under "Szczegóły"; the pin and the rest are in "...".
+import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { useI18n } from '../i18n';
 import { formatAgo } from '../../../shared/i18n';
 import type { Note, Snippet } from '../../../shared/types';
@@ -12,7 +13,7 @@ import { NOTE_LIMITS, notePreviewMarkdown } from '../../../shared/notes';
 import { noteTags, noteTasks, noteWordCount, toggleTask, toggleTaskLine } from '../../../shared/noteTools';
 import { CODE_LANGUAGES, codeLanguageLabel, type CodeLanguage } from '../../../shared/codeLanguages';
 import {
-  editLibraryItem, findLibraryItem, libraryFields, promptVariables, toggleLibraryPin, type LibraryItem, type LibraryPatch,
+  editLibraryItem, findLibraryItem, libraryFields, promptVariables, type LibraryItem, type LibraryPatch,
 } from '../../../shared/library';
 import { PROJECT_COLORS } from '../../../shared/state';
 import { getS, update, useStore } from '../store';
@@ -20,14 +21,15 @@ import { useFeature } from '../features';
 import { filterNotesByTag, openNoteInPanel, saveNoteImage } from '../notesUi';
 import { LazyTextCodeEditor } from '../components/LazyTextCodeEditor';
 import type { TextCodeEditorApi } from '../components/TextCodeEditor';
-import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
+import { CodeBox } from '../ui/CodeBox';
 import { openMenu } from '../ui/ContextMenu';
 import { Field } from '../ui/Field';
 import { Icon } from '../ui/Icon';
 import { IconButton } from '../ui/IconButton';
 import { mayTakeFocus } from '../ui/layers';
 import { Input } from '../ui/Input';
+import { SectionLabel } from '../ui/SectionLabel';
 import { SegmentedControl } from '../ui/SegmentedControl';
 import { Select } from '../ui/Select';
 import { Swatches } from '../ui/Swatches';
@@ -47,6 +49,8 @@ const SAVE_DELAY_MS = 500;
 export type LibraryEditorMode = 'edit' | 'preview' | 'split';
 /** The mode each item was last shown in, per place (panel or tab), kept while the app runs. */
 const modes = new Map<string, LibraryEditorMode>();
+/** Whether "Szczegóły" was left open, kept while the app runs. */
+let wereDetailsOpen = false;
 
 /** The item with this id as stored now, kept as the same object while it does not change (null: gone or never there). */
 export function useLibraryItem(id: string): LibraryItem | null {
@@ -99,6 +103,9 @@ export function LibraryEditor({ item, variant, rename = false, fresh = false, cu
     if (fresh || rename || prompt || !f.text.trim()) return 'edit';
     return variant === 'tab' && markdown ? 'split' : 'preview';
   });
+  const [hasDetails, setHasDetails] = useState(wereDetailsOpen);
+  const toggleDetails = () => { wereDetailsOpen = !hasDetails; setHasDetails(wereDetailsOpen); };
+  const detailsId = useId();
   const draft = useRef({ name: f.name, text: f.text, tags: tagsText, tagsDirty: false });
   const timer = useRef<number | undefined>(undefined);
   const nameInput = useRef<HTMLInputElement>(null);
@@ -193,7 +200,6 @@ export function LibraryEditor({ item, variant, rename = false, fresh = false, cu
     openMenu(e.clientX, e.clientY, libraryMenuItems(live, { place: variant, onRename: () => nameInput.current?.select() }));
   };
   const title = libraryTitle({ name, kind: live.kind });
-  const pinLabel = f.pinned ? tr('Odepnij') : tr('Przypnij na górze');
 
   const editorView = (
     <LazyTextCodeEditor key="editor" value={text} language={language} onChange={(value) => change({ text: value })} onBlur={flush}
@@ -242,50 +248,53 @@ export function LibraryEditor({ item, variant, rename = false, fresh = false, cu
             if (e.key === 'Escape' && onBack) { e.preventDefault(); back(); }
           }}
           onContextMenu={(e) => e.stopPropagation()} />
-        <IconButton className="note-pin" icon="pin" size="sm" label={pinLabel} pressed={f.pinned} onClick={() => { flush(); update((st) => toggleLibraryPin(st, id)); }} />
         {variant === 'panel'
           ? <IconButton testId="library-open-tab" icon="open-tab" size="sm" label={tr('Otwórz w karcie')} onClick={() => { const now = flushed(); if (now) openLibraryTab(now); }} />
           : <IconButton testId="library-open-tab" icon="panel-right" size="sm" label={tr('Pokaż w bibliotece')} onClick={() => { flush(); openNoteInPanel(id); }} />}
         <IconButton icon="more-horizontal" size="sm" label={tr('Więcej akcji')} onClick={menu} />
       </div>
       <div className="note-editor-tools">
-        <Badge className="lib-editor-kind" testId="library-kind" tone={prompt ? 'accent' : 'neutral'}>{prompt ? tr('Prompt') : tr('Notatka')}</Badge>
-        <Select className="note-language" value={language} aria-label={prompt ? tr('Język kodu') : tr('Język notatki')}
-          title={prompt ? tr('Język kodu') : tr('Język notatki')} onChange={(e) => edit({ language: e.target.value })}>
-          {CODE_LANGUAGES.map((l) => <option key={l.id} value={l.id}>{languageName(l.id)}</option>)}
-        </Select>
-        {f.projectId && <Badge>{tr('Projekt')}</Badge>}
-        {variant === 'tab' && headTags.length > 0 && <span className="note-head-tags">{headTags.slice(0, 6).map((tag) => <span key={tag} className="note-tag">#{tag}</span>)}</span>}
-        <Swatches ariaLabel={tr('Kolor')} colors={PROJECT_COLORS} value={f.color ?? undefined} onPick={(color) => edit({ color })} onClear={() => edit({ color: null })} />
-        <span className="lib-editor-grow" />
         <SegmentedControl testId="note-modes" size="sm" ariaLabel={tr('Widok notatki')} value={mode} options={modeOptions}
           onChange={(next) => setMode(next, next !== 'preview')} />
+        {variant === 'tab' && headTags.length > 0 && <span className="note-head-tags">{headTags.slice(0, 6).map((tag) => <span key={tag} className="note-tag">#{tag}</span>)}</span>}
+        <span className="lib-editor-grow" />
+        <Button testId="library-details-toggle" size="sm" variant="ghost" icon={hasDetails ? 'chevron-down' : 'chevron-right'} aria-expanded={hasDetails} aria-controls={detailsId} onClick={toggleDetails}>{tr('Szczegóły')}</Button>
       </div>
-      {live.kind === 'prompt' && (
-        <div className="lib-editor-prompt">
-          <Input ref={tagsInput} testId="library-tags" className="lib-editor-tags" size="sm" value={tagsText} aria-label={tr('Tagi')}
-            placeholder={tr('Tagi oddzielone przecinkami')} onChange={(value) => change({ tags: value })} onBlur={flush}
-            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); flush(); } }} />
-          <label className="lib-editor-switch">
+      <div id={detailsId} data-testid="library-details" className="lib-editor-details" hidden={!hasDetails}>
+        {live.kind === 'prompt' && <>
+          <Field label={tr('Tagi')} inline>
+            <Input ref={tagsInput} testId="library-tags" value={tagsText}
+              placeholder={tr('Tagi oddzielone przecinkami')} onChange={(value) => change({ tags: value })} onBlur={flush}
+              onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); flush(); } }} />
+          </Field>
+          <Field label={tr('Wyślij od razu')} inline>
             <Switch testId="library-autosend" checked={live.snippet.autoSend === true} label={tr('Wyślij od razu')} onChange={(on) => edit({ autoSend: on })} />
-            <span>{tr('Wyślij od razu')}</span>
-          </label>
-        </div>
-      )}
+          </Field>
+        </>}
+        <Field label={prompt ? tr('Język kodu') : tr('Język notatki')} inline>
+          <Select className="note-language" value={language} onChange={(e) => edit({ language: e.target.value })}>
+            {CODE_LANGUAGES.map((l) => <option key={l.id} value={l.id}>{languageName(l.id)}</option>)}
+          </Select>
+        </Field>
+        <Swatches className="lib-editor-colors" ariaLabel={tr('Kolor')} colors={PROJECT_COLORS} value={f.color ?? undefined} onPick={(color) => edit({ color })} onClear={() => edit({ color: null })} />
+        <Button testId="library-convert" size="sm" icon={prompt ? 'note' : 'snippet'} onClick={convert}>
+          {prompt ? tr('Zmień na notatkę') : tr('Zmień na prompt')}
+        </Button>
+      </div>
       <div className="note-body">
         {mode === 'edit' ? editorView : mode === 'preview' ? previewView : <>{editorView}{previewView}</>}
       </div>
       {variables && variables.vars.length > 0 && (
         <div className="lib-editor-vars" data-testid="library-vars">
-          <div className="lib-editor-label">{tr('Zmienne')}</div>
+          <SectionLabel className="lib-editor-label">{tr('Zmienne')}</SectionLabel>
           {variables.vars.map((v) => (
-            <Field key={v.name} label={v.name} inline className="lib-editor-var">
+            <Field key={v.name} label={v.name} inline>
               <Input testId={`library-var-${v.name}`} size="sm" value={variables.values[v.name] ?? ''} placeholder={v.default}
                 onChange={(value) => setEntered((e) => ({ ...e, [v.name]: value }))} />
             </Field>
           ))}
-          <div className="lib-editor-label">{tr('Po wypełnieniu')}</div>
-          <pre className="lib-editor-filled" data-testid="library-filled">{variables.preview}</pre>
+          <SectionLabel className="lib-editor-label">{tr('Po wypełnieniu')}</SectionLabel>
+          <CodeBox testId="library-filled" onPage>{variables.preview}</CodeBox>
         </div>
       )}
       <div className="lib-editor-actions">
@@ -295,12 +304,10 @@ export function LibraryEditor({ item, variant, rename = false, fresh = false, cu
           <Button testId="library-send-chat" size="sm" icon="chat" disabled={!text || !chat}
             title={chat ? undefined : tr('Otwórz czat agenta, aby wysłać do niego tekst.')} onClick={sendToChat}>{tr('Wyślij do czatu')}</Button>
         )}
-        <span className="lib-editor-grow" />
-        <Button testId="library-convert" size="sm" variant="ghost" icon={prompt ? 'note' : 'snippet'} onClick={convert}>
-          {prompt ? tr('Zmień na notatkę') : tr('Zmień na prompt')}
-        </Button>
       </div>
-      <div className="note-editor-foot muted">
+      <div className="note-editor-foot">
+        <span data-testid="library-kind">{prompt ? tr('Prompt') : tr('Notatka')}</span>
+        {f.projectId && <span>{tr('Projekt')}</span>}
         {f.updatedAt > 0 && <span>{tr('Zmieniono {ago}', { ago: formatAgo(uiLanguage, f.updatedAt) })}</span>}
         <span>{tr('Słowa: {count}', { count })}</span>
         {counted.length > 0 && <span className={`note-foot-tasks ${done === counted.length ? 'all' : ''}`}><Icon name="checklist" size={12} /> {done}/{counted.length}</span>}

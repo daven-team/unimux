@@ -48,7 +48,6 @@ describe('what must not disappear in one of the themes', () => {
     expect(filled.filter((r) => !isMade(r.body)).map((r) => `${r.file} ${r.selector}`).sort()).toEqual([
       'catalog/facePicker.css .face-picker .face-picker__option.is-chosen',
       'components/authDialog.css .install-option:has(input:checked)',
-      'components/monitorPanel.css .monitor-panel .ui-item-actions',
       'components/sftp/sftp.css .sftp-list:focus .sftp-row.on',
       'ui/PictureChoice.css .ui-picture-choice__option.is-chosen, .ui-picture-choice__option.is-chosen:hover:not(:disabled)',
       'ui/PictureChoice.css .ui-picture-choice__option:hover:not(:disabled), .ui-picture-choice__option.is-hover',

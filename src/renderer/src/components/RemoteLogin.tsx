@@ -7,6 +7,7 @@ import { AuthPrompt } from './ssh/AuthPrompt';
 import { HostKeyPrompt } from './ssh/HostKeyPrompt';
 import { sftpPromptReply } from './ssh/promptReply';
 import { Spinner } from '../ui';
+import '../ui/Card.css';
 import './file-workspace.css';
 import './ssh/ssh.css';
 
@@ -22,7 +23,7 @@ export function RemoteLogin({ hostId, hostLabel }: { hostId: string; hostLabel: 
   const respond = sftpPromptReply(sessionId);
   return (
     <div data-testid="remote-login" className={`remote-login${prompt.kind === 'hostKey' && prompt.reason === 'changed' ? ' danger' : ''}`} role="group" aria-label={hostLabel}>
-      <div className="remote-login-card">
+      <div className="ui-card remote-login-card">
         {prompt.kind === 'hostKey'
           ? <HostKeyPrompt key={prompt.id} cellId={sessionId} prompt={prompt} respond={respond} />
           : <AuthPrompt key={prompt.id} cellId={sessionId} prompt={prompt} storage={storage} respond={respond} />}

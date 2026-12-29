@@ -6,7 +6,7 @@ import { shownTitle } from '../agent/machineLine';
 import { copyExport, renderExport, saveExportAsNote, saveExportToFile } from '../convExport';
 import { useI18n } from '../i18n';
 import { closeModal, setUi } from '../store';
-import { Button, Callout, Checkbox, Dialog, Spinner } from '../ui';
+import { Button, Callout, Checkbox, CodeBox, Dialog, Spinner } from '../ui';
 import './convExport.css';
 
 /** The preview shows only the beginning: the whole text of a long conversation is for the file. */
@@ -69,7 +69,7 @@ export function ConvExportDialog({ source, back }: { source: ConvExportSource; b
           <Checkbox testId="conv-export-tools" checked={tools} onChange={toggleTools}
             label={<>{tr('Dołącz wywołania narzędzi')} <span className="convx-note">{tr('(jedna linia na wywołanie, bez wyników narzędzi)')}</span></>} />
           {data.capped && <div className="convx-note">{tr('Rozmowa jest bardzo długa: wyeksportowano tylko jej początek.')}</div>}
-          <pre data-testid="conv-export-preview" className="convx-preview" role="region" tabIndex={0} aria-label={tr('Podgląd')}>{markdown.length > PREVIEW_CHARS ? `${markdown.slice(0, PREVIEW_CHARS)}\n…` : markdown}</pre>
+          <CodeBox testId="conv-export-preview" className="convx-preview" label={tr('Podgląd')}>{markdown.length > PREVIEW_CHARS ? `${markdown.slice(0, PREVIEW_CHARS)}\n…` : markdown}</CodeBox>
         </>
       )}
     </Dialog>

@@ -22,4 +22,4 @@
 /* The checkerboard shows where an image is transparent. */
 .image-stage { flex: 1; min-height: 0; display: grid; place-items: center; padding: var(--space-6); overflow: auto; background-color: var(--surface-page); background-image: conic-gradient(var(--surface-track) 25%, transparent 0 50%, var(--surface-track) 0 75%, transparent 0); background-size: var(--space-6) var(--space-6); }
 .image-stage img { max-width: 100%; max-height: 100%; object-fit: contain; image-rendering: auto; }
-.image-meta { flex: none; padding: var(--space-3) var(--space-5); border-top: 1px solid var(--border-subtle); color: var(--text-secondary); font-size: var(--text-sm); }
+.image-meta { flex: none; padding: var(--space-3) var(--space-6); color: var(--text-secondary); font-size: var(--text-sm); }

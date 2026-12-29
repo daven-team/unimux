@@ -1,27 +1,18 @@
 /* The Library editor of a note or prompt (column and tab) and a note as a tab; the Notes panel's own rules left with it in 1.3.0. */
 
-/* ── tags in the editor head ───────────────────────────────────────────── */
-.note-tag {
-  display: inline-flex; align-items: center; height: var(--badge-h); padding: 0 var(--space-3); border-radius: var(--radius-xs);
-  background: var(--surface-field); color: var(--text-secondary); font-size: var(--text-xs); line-height: 1.4; white-space: nowrap;
-  max-width: 140px; overflow: hidden; text-overflow: ellipsis;
-}
-
 /* ── the editor (column and tab) ──────────────────────────────────────────── */
 .note-editor { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.note-editor-head { display: flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-4) var(--space-3); }
+.note-editor-head { display: flex; flex: none; align-items: center; gap: var(--space-1); padding: 0 var(--space-3) var(--space-3) var(--space-4); }
 .note-name {
-  flex: 1; min-width: 0; height: var(--control-h-md); padding: 0 var(--space-3); border: 1px solid transparent; border-radius: var(--radius-sm); outline: none;
-  background: transparent; color: var(--text-primary); font-family: var(--font-ui); font-size: var(--text-md); font-weight: var(--weight-semibold);
+  flex: 1; min-width: 0; height: var(--control-h-md); padding: 0 var(--space-3); border: 0; border-radius: var(--radius-sm); outline: none;
+  background: transparent; color: var(--text-primary); font-family: var(--font-ui); font-size: var(--text-lg); font-weight: var(--weight-semibold);
 }
-.note-name:hover { border-color: var(--border-subtle); }
-.note-name:focus-visible { border-color: var(--focus-line); outline: 1px solid var(--focus-line); outline-offset: -1px; box-shadow: var(--focus-ring); }
-.note-editor-foot { display: flex; align-items: center; gap: var(--space-5); flex-wrap: wrap; min-height: 22px; padding: var(--space-3) var(--space-5); font-size: var(--text-xs); }
-.note-editor-tools { flex-wrap: wrap; row-gap: var(--space-2); }
+.note-name:focus-visible { outline: 1px solid var(--focus-line); outline-offset: -1px; box-shadow: var(--focus-ring); }
+.note-editor-tools { display: flex; flex: none; align-items: center; gap: var(--space-4); padding: 0 var(--space-3) var(--space-3) var(--space-6); }
+.note-editor-foot { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-4); padding: var(--space-4) var(--space-6); color: var(--text-muted); font-size: var(--text-xs); }
 .note-body { flex: 1; min-height: 0; display: flex; }
 .note-body > .text-code-editor, .note-body > .note-preview { flex: 1 1 0; min-width: 0; }
-.mode-split .note-body > .text-code-editor { margin-right: var(--space-2); }
-.mode-split .note-body > .note-preview { margin-left: var(--space-2); }
+.mode-split .note-body > .note-preview { border-left: 1px solid var(--border-subtle); }
 .note-preview-empty {
   flex: 1; margin: 0; border: 0; background: transparent; color: var(--text-muted); font-family: var(--font-ui); font-style: italic; font-size: var(--text-sm); cursor: text;
 }
@@ -29,7 +20,7 @@
 .note-foot-tasks { display: inline-flex; align-items: center; gap: var(--space-2); font-variant-numeric: tabular-nums; }
 .note-foot-tasks.all { color: var(--status-ok); }
 .note-hint { opacity: .75; cursor: help; }
-.note-head-tags { display: inline-flex; gap: var(--space-2); min-width: 0; overflow: hidden; }
+.note-head-tags { display: flex; gap: var(--space-3); min-width: 0; overflow: hidden; color: var(--text-muted); font-size: var(--text-sm); white-space: nowrap; }
 
 /* Tasks in a note's preview: real checkboxes, a done task struck through. */
 .note-preview .markdown-preview li.md-task { list-style: none; position: relative; }
@@ -49,10 +40,8 @@
 
 /* ── a note as a tab ─────────────────────────────────────────────────────── */
 .note-tab { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--surface-card); }
-.note-editor-tab { padding: var(--space-5) var(--space-3) 0; }
-.note-editor-tab .note-editor-head { padding: 0 var(--space-4) var(--space-4) var(--space-3); gap: var(--space-3); }
-.note-editor-tab .note-name { height: 34px; font-size: var(--text-xl); font-weight: var(--weight-semibold); padding: 0 var(--space-4); }
-.note-editor-tab .note-editor-tools { padding-bottom: var(--space-4); }
+.note-editor-tab { padding-top: var(--space-5); }
+.note-editor-tab .note-name { height: var(--control-h-lg); font-size: var(--text-xl); }
 .note-editor-tab:not(.mode-split) .note-body > * { max-width: 920px; }
 .note-editor-tab:not(.mode-split) .note-body { justify-content: center; }
 .note-editor-tab .text-code-editor .cm-editor { font-size: var(--text-md); }

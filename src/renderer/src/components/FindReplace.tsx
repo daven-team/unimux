@@ -171,10 +171,10 @@ export function FindReplaceModal({ projectId }: { projectId: string }) {
                   <Badge>{file.matches.length}</Badge>
                 </div>
                 <Button size="sm" variant="ghost" onClick={() => { leaveSettings(); void openFile(projectId, file.path, 'preview'); closeModal(); }}>{tr('Otwórz plik')}</Button>
-                <Button testId="find-file-replace" size="sm" disabled={!canReplace} onClick={() => void apply({ kind: 'file', path: file.path }, [file.path])}>{tr('Zamień w pliku')}</Button>
+                <Button testId="find-file-replace" size="sm" variant="ghost" disabled={!canReplace} onClick={() => void apply({ kind: 'file', path: file.path }, [file.path])}>{tr('Zamień w pliku')}</Button>
               </header>
               {shown.map((match) => (
-                <div key={`${match.line}:${match.column}`} data-testid="find-match" className="fr-match">
+                <div key={`${match.line}:${match.column}`} data-testid="find-match" className="ui-row fr-match">
                   <span className="fr-lineno">{match.line}</span>
                   <MatchLine match={match} options={found?.options ?? options} replacement={replacement} />
                   <Button testId="find-match-replace" size="sm" disabled={!canReplace} onClick={() => void apply({ kind: 'match', path: file.path, line: match.line, column: match.column, text: match.text }, [file.path])}>{tr('Zamień')}</Button>

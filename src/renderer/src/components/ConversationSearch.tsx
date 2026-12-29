@@ -13,7 +13,8 @@ import { machineLine, shownTitle } from '../agent/machineLine';
 import { copySessionId, focusedCellUse, openCellOf, resumeConversation, type FocusedUse } from '../conversationSearch';
 import { useI18n } from '../i18n';
 import { closeModal, setUi, useStore } from '../store';
-import { Badge, Button, Dialog, EmptyState, Input, PanelList, Select, Spinner } from '../ui';
+import { Button, Dialog, EmptyState, Input, PanelList, Select, Spinner } from '../ui';
+import { ProviderIcon } from './ProviderIcons';
 import './conversationSearch.css';
 
 type Range = 'any' | '1d' | '7d' | '30d' | '90d' | 'custom';
@@ -261,7 +262,6 @@ export function ConversationSearch({ restore = false }: { restore?: boolean }) {
       </div>
       <div className="conv-info">
         <span data-testid="conv-status" role="status">{status}</span>
-        <span>{tr('Wszystkie projekty, Claude Code i Codex')}</span>
       </div>
       <div data-testid="conv-search" className="conv-body" inert={isWaiting} data-waiting={isWaiting ? '' : undefined}>
         <div className="conv-results">
@@ -270,10 +270,10 @@ export function ConversationSearch({ restore = false }: { restore?: boolean }) {
           )}
           {hits.length > 0 && <PanelList ref={listRef} id={listId} role="listbox" ariaLabel={tr('Wyniki')} className="conv-list">
             {hits.map((h, i) => (
-              <div key={`${h.cli}:${h.id}`} id={`${listId}-${i}`} data-testid={`conv-search-result-${i}`} data-hit={i} role="option" aria-selected={h === current} className="conv-hit"
+              <div key={`${h.cli}:${h.id}`} id={`${listId}-${i}`} data-testid={`conv-search-result-${i}`} data-hit={i} role="option" aria-selected={h === current} className="ui-row conv-hit"
                 onMouseDown={() => { setSel(i); setFocusIndex(null); }} onDoubleClick={() => resume(h, 'newCell')}>
                 <div className="conv-hit-head">
-                  <Badge provider={h.cli}>{CLI_NAMES[h.cli]}</Badge>
+                  <span className="conv-who" title={CLI_NAMES[h.cli]}><ProviderIcon provider={h.cli} size={14} /><span className="sr-only">{CLI_NAMES[h.cli]}</span></span>
                   <span data-testid="conv-title" className="conv-title" title={shownTitle(h.title)}>{shownTitle(h.title) === h.title ? <Marked text={h.title} marks={h.titleMarks} /> : shownTitle(h.title)}</span>
                   <span className="conv-time" title={new Date(h.updatedAt).toLocaleString(language)}>{formatAgo(language, h.updatedAt)}</span>
                 </div>
@@ -298,7 +298,7 @@ export function ConversationSearch({ restore = false }: { restore?: boolean }) {
               <div className="conv-preview-head">
                 <div className="conv-preview-title" title={shownTitle(current.title)}>{shownTitle(current.title)}</div>
                 <div className="conv-preview-meta">
-                  <Badge provider={current.cli}>{CLI_NAMES[current.cli]}</Badge>
+                  <span>{CLI_NAMES[current.cli]}</span>
                   {current.model && <span title={current.model}>{modelNameOf(current.model)}</span>}
                   <span title={current.cwd}>{current.cwd}</span>
                   <span>{tr('Wiadomości: {count}', { count: current.messages })}</span>
@@ -314,8 +314,8 @@ export function ConversationSearch({ restore = false }: { restore?: boolean }) {
                         onClick={() => resume(current, 'cell')}>{tr('Wznów w aktywnej komórce')}</Button>
                     </>
                   )}
-                  <Button testId="conv-copy-id" size="sm" title={current.id} onClick={() => copySessionId(current)}>{tr('Kopiuj ID')}</Button>
-                  <Button testId="conv-export" size="sm" onClick={() => setUi({ modal: { kind: 'convExport', source: { file: current.file }, back: 'conversations' } })}>{tr('Eksportuj do Markdown…')}</Button>
+                  <Button testId="conv-copy-id" size="sm" variant="ghost" title={current.id} onClick={() => copySessionId(current)}>{tr('Kopiuj ID')}</Button>
+                  <Button testId="conv-export" size="sm" variant="ghost" onClick={() => setUi({ modal: { kind: 'convExport', source: { file: current.file }, back: 'conversations' } })}>{tr('Eksportuj do Markdown…')}</Button>
                 </div>
               </div>
               <div data-testid="conv-transcript" className="conv-transcript" ref={previewRef}>

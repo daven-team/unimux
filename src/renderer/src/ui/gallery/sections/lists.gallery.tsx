@@ -127,6 +127,8 @@ function Densities() {
       <PanelList ariaLabel="Densities">
         <Item title="One line" media={<Icon name="folder" size={16} />} meta="12:04" onClick={noop} />
         <Item density="two" title="Two lines beside a face" description="What it said last, or what it is doing" media={<span style={face} />} meta="12:04" onClick={noop} selected />
+        <Item swapsMeta title="A narrow panel" description="Its buttons take the place of the time under the pointer" media={<Icon name="file" size={16} />} meta="2 min ago" actions={rowActions('a narrow panel')} onClick={noop} />
+        <Item swapsMeta className="is-hover" title="The same, hovered" description="Its buttons take the place of the time under the pointer" media={<Icon name="file" size={16} />} meta="2 min ago" actions={rowActions('the same')} onClick={noop} />
         <Item density="setting" title="A setting" description="One sentence that says what it does; a long one wraps and is never cut." meta={<Switch label="A setting" checked={on} onChange={setOn} />} />
       </PanelList>
     </div>

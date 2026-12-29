@@ -1,48 +1,26 @@
-/* The Monitor panel (MonitorPanel.tsx): a summary with a meter, then one tree of Items: the cells (busiest first) as cards with
-   their processes, and the app's processes. */
-.monitor-panel { display: flex; flex: 1; flex-direction: column; min-height: 0; font-size: var(--text-sm); }
+/* The Monitor panel (MonitorPanel.tsx): a summary with a meter, then one tree of Items: the cells (busiest first) with their
+   processes, and the app's processes. */
+.monitor-panel { display: flex; flex: 1; flex-direction: column; min-height: 0; }
 .monitor-total {
-  display: flex; flex: none; flex-direction: column; gap: var(--space-3); padding: 0 var(--space-6) var(--space-4);
-  color: var(--text-secondary); font-variant-numeric: tabular-nums;
+  display: flex; flex: none; flex-direction: column; gap: var(--space-3); padding: var(--space-1) var(--space-6) var(--space-4);
+  color: var(--text-secondary); font-size: var(--text-md); font-variant-numeric: tabular-nums;
 }
 .monitor-stale { color: var(--status-danger); }
-.ui-panel-list.monitor-list { padding: 0 var(--space-4) var(--space-5); }
-.monitor-section { flex: none; padding: var(--space-3) var(--space-4) var(--space-2); color: var(--text-secondary); font-size: var(--text-xs); font-weight: var(--weight-semibold); }
 
-.monitor-cell { flex: none; margin-bottom: var(--space-3); padding-bottom: var(--space-2); }
-
-/* The rows: the numbers in two columns that line up from row to row, the names take the rest. */
-.monitor-panel .ui-item { flex: none; padding-right: var(--space-4); padding-left: var(--space-3); font-size: var(--text-sm); }
-.monitor-panel .ui-item-row { gap: var(--space-3); }
-/* The head of a cell: its name and its grid with the project over the whole width, then its CPU meter beside the numbers. */
-.monitor-head:not(.monitor-app-head) > .ui-item-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--space-1) var(--space-3); padding-bottom: var(--space-1); }
-.monitor-head:not(.monitor-app-head) :is(.ui-item-text, .ui-item-description) { display: contents; font-size: var(--text-xs); }
-.monitor-head:not(.monitor-app-head) .ui-item-title { grid-area: 1 / 2 / auto / -1; font-size: var(--text-sm); }
-.monitor-head .monitor-project { grid-area: 2 / 2 / auto / -1; }
-.monitor-head:not(.monitor-app-head) .ui-item-meta { grid-area: 3 / 3; }
-.monitor-head .ui-meter { grid-area: 3 / 2; align-self: center; }
+.monitor-cell { display: flex; flex: none; flex-direction: column; }
+/* The numbers stand in two columns that line up from row to row; the names take the rest. */
+.monitor-cell-label { font-weight: var(--weight-medium); }
 /* An agent that serves several chats has a line for each. */
-.monitor-project { overflow: hidden; text-overflow: ellipsis; white-space: pre; }
-.monitor-panel .monitor-row { min-height: 22px; padding-top: var(--space-1); padding-bottom: var(--space-1); padding-left: var(--space-7); }
-.monitor-row .ui-item-title { color: var(--text-secondary); }
-.monitor-cell-label { font-weight: var(--weight-semibold); }
-.monitor-app-head .ui-item-title { color: var(--text-secondary); font-size: var(--text-xs); font-weight: var(--weight-semibold); }
+.monitor-project { display: block; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+.monitor-row { margin-left: var(--space-7); }
+.monitor-proc { color: var(--text-secondary); font-size: var(--text-sm); }
 .monitor-cpu, .monitor-mem { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
-.monitor-cpu { min-width: 40px; color: var(--text-primary); }
+.monitor-cpu { min-width: 44px; color: var(--text-primary); }
 .monitor-mem { min-width: 52px; }
 .monitor-cpu.is-warm { color: var(--status-warning); }
 .monitor-cpu.is-hot { color: var(--status-danger); }
 
 .monitor-chevron { display: inline-flex; transition: transform var(--dur-fast) var(--ease-standard); }
 .monitor-chevron.is-folded { transform: rotate(-90deg); }
-
-/* The buttons cover the numbers while the row is hovered or reached with the keyboard, so the names get the whole width the rest
-   of the time; a click that folds a cell leaves the focus on its row, and that alone does not show them. */
-.monitor-panel .ui-item-actions {
-  position: absolute; top: 50%; right: var(--space-2); transform: translateY(-50%); padding-left: var(--space-3); border-radius: var(--radius-sm);
-  background: linear-gradient(var(--surface-hover), var(--surface-hover)), var(--surface-card);
-}
-.monitor-panel .ui-item:focus-within .ui-item-actions { opacity: 0; }
-.monitor-panel .ui-item:hover .ui-item-actions, .monitor-panel .ui-item:focus-visible .ui-item-actions, .monitor-panel .ui-item .ui-item-actions:focus-within { opacity: 1; }
 
 @media (prefers-reduced-motion: reduce) { .monitor-chevron { transition: none; } }

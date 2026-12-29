@@ -114,7 +114,7 @@ export function GitChanges({ projectId, status, busy, writable, programsNote, op
           key={`${id}:${file.path}`}
           data-testid={`git-change-${file.path}`}
           data-group={id}
-          className={`git-file git-row ${letter.letter === 'D' ? 'deleted' : ''}`}
+          className={`ui-row git-file git-row ${letter.letter === 'D' ? 'deleted' : ''}`}
           role="button"
           tabIndex={0}
           style={tree ? { paddingLeft: 20 + depth * 12 } : undefined}
@@ -144,7 +144,7 @@ export function GitChanges({ projectId, status, busy, writable, programsNote, op
       const open = !closed.has(key);
       return (
         <div key={key}>
-          <div data-testid="git-dir" className="git-file git-row git-dir" role="button" tabIndex={0} style={{ paddingLeft: 4 + depth * 12 }} aria-expanded={open} onClick={() => toggleDir(key)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleDir(key); } }}>
+          <div data-testid="git-dir" className="ui-row git-file git-row git-dir" role="button" tabIndex={0} style={{ paddingLeft: 4 + depth * 12 }} aria-expanded={open} onClick={() => toggleDir(key)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleDir(key); } }}>
             <Icon name={open ? 'chevron-down' : 'chevron-right'} size={12} />
             <span className="git-file-name">{node.name}</span>
           </div>
@@ -159,7 +159,7 @@ export function GitChanges({ projectId, status, busy, writable, programsNote, op
     // The whole row toggles the group (the button inside is its keyboard and screen reader handle); the actions stop the click.
     return (
       <div className="git-group" key={id}>
-        <div className="git-group-head" onClick={() => toggleGroup(id)}>
+        <div className="ui-row git-group-head" onClick={() => toggleGroup(id)}>
           <Button variant="ghost" size="sm" icon={shut ? 'chevron-right' : 'chevron-down'} className="git-row-toggle" aria-expanded={!shut}>{title}</Button>
           {writable && id !== 'conflict' && (
             <span className="git-row-actions">
@@ -184,11 +184,13 @@ export function GitChanges({ projectId, status, busy, writable, programsNote, op
     </div>
   ), [groups, status.truncated, status.files.length, view, sort, closed, folded, busy, writable, tr, onOpen, onMenu, editPath, run, projectId, opts]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Filled once there is something to send off: a message, or files put into the commit by hand.
+  const commitVariant = message.trim() || groups.staged.length > 0 ? 'primary' : 'secondary';
   const commitButton = (
     <div className="git-split">
-      <Button variant="primary" testId="git-submit" disabled={busy || !committable} onClick={() => void commitNow()} title={titleWithShortcut(takesAll ? tr('Zatwierdź wszystkie zmiany, także nowe pliki') : tr('Zatwierdź dodane pliki'), 'git.commit')}>{commitLabel}</Button>
+      <Button variant={commitVariant} testId="git-submit" disabled={busy || !committable} onClick={() => void commitNow()} title={titleWithShortcut(takesAll ? tr('Zatwierdź wszystkie zmiany, także nowe pliki') : tr('Zatwierdź dodane pliki'), 'git.commit')}>{commitLabel}</Button>
       {onPush && (
-        <Button variant="primary" icon="chevron-down" className="git-split-more" disabled={busy || !committable} onClick={(e) => openCommitMenu(e.currentTarget)} title={tr('Więcej opcji commita')} aria-label={tr('Więcej opcji commita')} aria-haspopup="menu" />
+        <Button variant={commitVariant} icon="chevron-down" className="git-split-more" disabled={busy || !committable} onClick={(e) => openCommitMenu(e.currentTarget)} title={tr('Więcej opcji commita')} aria-label={tr('Więcej opcji commita')} aria-haspopup="menu" />
       )}
     </div>
   );
