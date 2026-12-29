@@ -5,9 +5,9 @@
 pub type Rgba = (u8, u8, u8, u8);
 
 /// A window in the dark theme.
-pub const WINDOW_BG_DARK: Rgba = (0x12, 0x12, 0x12, 0xff);
+pub const WINDOW_BG_DARK: Rgba = (0x0e, 0x0e, 0x0e, 0xff);
 /// A window in the light theme.
-pub const WINDOW_BG_LIGHT: Rgba = (0xf7, 0xf7, 0xf7, 0xff);
+pub const WINDOW_BG_LIGHT: Rgba = (0xf5, 0xf5, 0xf5, 0xff);
 
 #[cfg(test)]
 mod tests {

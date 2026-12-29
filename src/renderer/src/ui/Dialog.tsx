@@ -17,6 +17,12 @@ export type DialogProps = CommonProps & {
   hideTitle?: boolean;
   /** Width: sm 400, md 520 (default), lg 720, xl 900 px, never wider than the window. */
   size?: DialogSize;
+  /**
+   * A column at the left, on the ground of what frames, under the title: the list whose chosen entry the body shows. The body has no
+   * padding then and does not scroll by itself: it begins with a head of its own, which leaves the corner to the close button. In a dialog
+   * under 680 px the column is gone; the body offers the list in another way there (`@container ui-dialog (max-width: 680px)`).
+   */
+  side?: ReactNode;
   /** Buttons under the body, right-aligned. */
   footer?: ReactNode;
   /** Esc, the close button and a press on the scrim close it (default true). */
@@ -42,11 +48,11 @@ export type DialogProps = CommonProps & {
 /**
  * A modal dialog: portal to the body, a scrim over the window, focus kept inside and given back on close, and Esc for the
  * top layer only. `role="dialog"`, `aria-modal="true"`, named by its title. With a `testId` its parts have ids too: `<testId>-title`,
- * `<testId>-close`, `<testId>-body` and `<testId>-foot`.
+ * `<testId>-close`, `<testId>-side`, `<testId>-body` and `<testId>-foot`.
  */
-export function Dialog({ open, onClose, title, hideTitle = false, size = 'md', footer, dismissable = true, onCloseButton, closeLabel, initialFocus, describedBy, onKeyDown, inline = false, children, testId, className }: DialogProps) {
+export function Dialog({ open, onClose, title, hideTitle = false, size = 'md', side, footer, dismissable = true, onCloseButton, closeLabel, initialFocus, describedBy, onKeyDown, inline = false, children, testId, className }: DialogProps) {
   const tr = useUiText();
-  const part = (name: 'title' | 'close' | 'body' | 'foot') => testId ? `${testId}-${name}` : undefined;
+  const part = (name: 'title' | 'close' | 'side' | 'body' | 'foot') => testId ? `${testId}-${name}` : undefined;
   const titleId = useId();
   const panel = useRef<HTMLDivElement | null>(null);
   const live = open && !inline;
@@ -57,6 +63,12 @@ export function Dialog({ open, onClose, title, hideTitle = false, size = 'md', f
   const [host, setHost] = useState<HTMLDivElement | null>(null);
   const panelRef = useCallback((el: HTMLDivElement | null) => { panel.current = el; setHost(el); }, []);
   if (!open) return null;
+  const heading = hideTitle ? null : <h2 id={titleId} className="ui-dialog__title" data-testid={part('title')}>{title}</h2>;
+  const close = dismissable || onCloseButton
+    ? <IconButton icon="close" label={closeLabel ?? tr('Zamknij')} size="sm" testId={part('close')} className="ui-dialog__close" data-ui-focus-skip="" onClick={onCloseButton ?? onClose} />
+    : null;
+  const content = <div className="ui-dialog__body" data-testid={part('body')}>{children}</div>;
+  const foot = footer ? <div className="ui-dialog__footer" data-keeps-clear="" data-testid={part('foot')}>{footer}</div> : null;
   const dialog = (
     <div
       ref={panelRef}
@@ -66,18 +78,16 @@ export function Dialog({ open, onClose, title, hideTitle = false, size = 'md', f
       aria-label={hideTitle ? title : undefined}
       aria-describedby={describedBy}
       tabIndex={-1}
-      className={cx('ui-dialog', `ui-dialog--${size}`, inline && 'is-inline', className)}
+      className={cx('ui-dialog', `ui-dialog--${size}`, side != null && 'ui-dialog--side', inline && 'is-inline', className)}
       data-testid={testId}
       onKeyDown={onKeyDown}
     >
-      {hideTitle ? null : (
-        <div className="ui-dialog__header">
-          <h2 id={titleId} className="ui-dialog__title" data-testid={part('title')}>{title}</h2>
-          {dismissable || onCloseButton ? <IconButton icon="close" label={closeLabel ?? tr('Zamknij')} size="sm" testId={part('close')} className="ui-dialog__close" data-ui-focus-skip="" onClick={onCloseButton ?? onClose} /> : null}
+      {side != null ? (
+        <div className="ui-dialog__columns">
+          <div className="ui-dialog__side" data-testid={part('side')}>{heading}{side}</div>
+          <div className="ui-dialog__main">{content}{foot}{close}</div>
         </div>
-      )}
-      <div className="ui-dialog__body" data-testid={part('body')}>{children}</div>
-      {footer ? <div className="ui-dialog__footer" data-keeps-clear="" data-testid={part('foot')}>{footer}</div> : null}
+      ) : <>{heading ? <div className="ui-dialog__header">{heading}{close}</div> : null}{content}{foot}</>}
     </div>
   );
   if (inline) return dialog;

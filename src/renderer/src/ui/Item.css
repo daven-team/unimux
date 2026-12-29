@@ -12,28 +12,35 @@
 .ui-row:focus-visible, .ui-row.is-focus { outline: 1px solid var(--focus-line); outline-offset: -1px; box-shadow: var(--focus-ring); }
 
 /* Item: the whole row is pressed; its trailing actions show on hover and focus-within, or always (.ui-item--keeps-actions).
-   ItemButton is the same row as one real button; its arrow turns while what it opened stands under it. The density says how high it is at least,
-   a description or a compact window (data-density='compact' on html; on a wrapper in the gallery) changes only the padding. A group
-   sets --item-step for the rows in it: their content moves to the right, their fill keeps the width of the list. */
-.ui-item { position: relative; display: flex; align-items: center; gap: var(--space-2); padding: var(--space-3) var(--space-4) var(--space-3) calc(var(--space-4) + var(--item-step, 0px)); transition: background-color var(--dur-fast) var(--ease-standard); }
+   ItemButton is the same row as one real button; its arrow turns while what it opened stands under it. The density says how high it is
+   at least; what a compact window changes are the tokens (--item-h-*, --item-pad). A group sets --item-step for the rows in it: their
+   content moves to the right, their fill keeps the width of the list. */
+.ui-item { position: relative; display: flex; align-items: center; gap: var(--space-2); padding: var(--item-pad) var(--space-4) var(--item-pad) calc(var(--space-4) + var(--item-step, 0px)); transition: background-color var(--dur-fast) var(--ease-standard); }
 .ui-item--line { min-height: var(--control-h-md); }
 .ui-item--two { min-height: var(--item-h-two); }
-.ui-item--setting { min-height: var(--item-h-setting); padding: var(--space-4) var(--space-5); font-size: var(--text-lg); }
+.ui-item--setting { min-height: var(--item-h-setting); padding: calc(var(--item-pad) + var(--space-1)) var(--space-5); font-size: var(--text-lg); }
 .ui-item--setting.ui-item--keeps-actions { gap: var(--space-4); }
+/* In a narrow card (RowCard.tsx): one line, its value at the end. */
+.ui-item--row { min-height: var(--item-h-row); --row-line-in: var(--space-4); }
+/* A card of its own, in a grid of them. The fill of a state lies over the surface of the card. */
+.ui-item--card { min-height: var(--item-h-card); padding: var(--item-pad) var(--space-5); }
+.ui-row.ui-item.ui-item--card { border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: linear-gradient(var(--card-fill, transparent), var(--card-fill, transparent)), var(--surface-card); }
+.ui-item--card:is(:hover, .is-hover):not(.is-plain) { --card-fill: var(--surface-hover); --glyph-fill: var(--surface-active); }
+.ui-item--card.is-clickable:is(:active, .is-active) { --card-fill: var(--surface-active); }
+.ui-item--card.is-selected { --card-fill: var(--surface-selected); }
 .ui-item--button { width: 100%; margin: 0; border: 0; text-align: start; }
 .ui-item--button:disabled { opacity: .45; cursor: default; }
 /* Under another row: in line with its name, its media in the middle of the column of the face. */
-.ui-item--sub { min-height: var(--row-h); padding-top: var(--space-1); padding-bottom: var(--space-1); font-size: var(--text-sm); }
+.ui-item--sub { min-height: var(--item-h-sub); padding-top: var(--space-1); padding-bottom: var(--space-1); font-size: var(--text-sm); }
 .ui-item--sub > .ui-item-row > .ui-item-media { width: var(--item-lead, var(--list-face)); }
 .ui-item--sub:not(.is-selected) .ui-item-title { color: var(--text-secondary); }
-[data-density='compact'] .ui-item:not(.ui-item--sub) { padding-top: var(--space-2); padding-bottom: var(--space-2); }
 .ui-item.is-clickable { cursor: pointer; }
 
 .ui-item-row {
   display: flex; align-items: center; gap: var(--space-4); flex: 1 1 auto; min-width: 0; align-self: stretch;
   border-radius: var(--radius-xs); outline: none;
 }
-.ui-item--setting > .ui-item-row { gap: var(--space-5); }
+.ui-item--setting > .ui-item-row, .ui-item--row > .ui-item-row, .ui-item--card > .ui-item-row { gap: var(--space-5); }
 .ui-item-media { display: inline-flex; align-items: center; justify-content: center; flex: none; color: var(--text-secondary); }
 .ui-item-text { display: flex; flex-direction: column; gap: var(--space-1); flex: 1 1 auto; min-width: 0; }
 .ui-item-title, .ui-item-description { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -43,10 +50,18 @@
 .ui-item[aria-current='true']:not(.is-selected) .ui-item-title { font-weight: var(--weight-semibold); }
 .ui-item-description { color: var(--text-secondary); font-size: var(--text-sm); }
 .ui-item--setting .ui-item-meta { font-size: var(--text-md); }
+/* It gives way before the name does, down to a letter and its dots; only then the name is cut too. */
+.ui-item-value { flex: 0 10000 auto; min-width: 2em; color: var(--text-secondary); font-size: var(--text-md); text-align: end; }
+.ui-item-value:empty { display: none; }
 .ui-item-arrow { flex: none; color: var(--text-muted); transition: transform var(--dur-fast) var(--ease-standard); }
 .ui-item--button[aria-expanded='true'] > .ui-item-row > .ui-item-arrow--turns { transform: rotate(90deg); }
 /* A setting says in whole sentences what it does. */
 .ui-item--setting .ui-item-title, .ui-item--setting .ui-item-description { overflow: visible; white-space: normal; overflow-wrap: anywhere; }
+/* A card has two lines for what it is. */
+.ui-item--card .ui-item-title { font-size: var(--text-lg); font-weight: var(--weight-medium); }
+.ui-item--card .ui-item-description { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
+/* In the place of a face, where a thing has none. */
+.ui-item-glyph { display: grid; place-items: center; width: var(--list-face); height: var(--list-face); border-radius: var(--radius-sm); background: var(--glyph-fill, var(--surface-field)); color: var(--text-primary); }
 .ui-item-meta {
   display: inline-flex; align-items: center; gap: var(--space-2); flex: none;
   color: var(--text-secondary); font-size: var(--text-sm); white-space: nowrap;
@@ -63,8 +78,7 @@
 /* swapsMeta: the meta ends the first line, and the actions lie over it while the row is hovered or reached with the keyboard. They
    take no room of their own and stay focusable, so the row never moves and Tab goes from it to its buttons. A click leaves the focus
    on the row, and that alone does not show them. */
-.ui-item--swaps { --swap-line: calc(1.35 * var(--text-md) + 2 * var(--space-3)); --swap-w: var(--control-h-xs); }
-[data-density='compact'] .ui-item--swaps { --swap-line: calc(1.35 * var(--text-md) + 2 * var(--space-2)); }
+.ui-item--swaps { --swap-line: calc(1.35 * var(--text-md) + 2 * var(--item-pad)); --swap-w: var(--control-h-xs); }
 .ui-item--swaps:has(> .ui-item-actions > :nth-child(2)) { --swap-w: calc(2 * var(--control-h-xs) + var(--space-1)); }
 .ui-item--swaps:is(:hover, .is-hover, .is-focus, :focus-visible, :has(> .ui-item-row:focus-visible, > .ui-item-actions :focus-visible)) { --swap-in: 1; --swap-press: auto; --swap-out: hidden; --swap-min: var(--swap-w); }
 .ui-item-head { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }

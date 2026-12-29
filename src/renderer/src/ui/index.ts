@@ -1,5 +1,5 @@
 // The design system primitives and their types. Charts and the gallery are never exported here: they stay lazy chunks. The
-// pieces of whole views (WorkHead, FootBar, TreeRow, DetailForm, Facts, ExampleList, ChoiceList, Problem, PageFrame, PageArt) neither: a
+// pieces of whole views (WorkHead, FootBar, TreeRow, DetailForm, Facts, ExampleList, ChoiceList, RowCard, Problem, PageFrame, PageArt) neither: a
 // view imports their files, so their styles load with it and not with the start of the app.
 export type { Action, CommonProps, IconButtonSize, IconName, MenuItem, ProviderId, Size, Tone } from './types';
 export { ICONS, type IconDef } from './icons/registry';
@@ -39,7 +39,7 @@ export { Skeleton, type SkeletonProps } from './Skeleton';
 export { BusyRing, RefreshIcon, Spinner, useHoldBusy, type SpinnerProps } from './Spinner';
 export { Kbd, kbdParts, type KbdProps } from './Kbd';
 export { PanelHeader, PanelToolbar, PanelList, PanelListContext, listTarget, type PanelHeaderProps, type PanelToolbarProps, type PanelListProps, type PanelListRole } from './Panel';
-export { Item, ItemButton, type ItemButtonProps, type ItemProps } from './Item';
+export { Item, ItemButton, ItemGlyph, type ItemButtonProps, type ItemProps } from './Item';
 export { WindowTabs, tabTarget, type WindowTab, type WindowTabsProps } from './WindowTabs';
 export { Meter, meterTone, type MeterProps } from './Meter';
 export { Ring, UsedRing, type RingProps, type UsedRingProps } from './Ring';

@@ -26,6 +26,9 @@ describe('the meaning of the colours', () => {
     expect(using(/background(-color)?: var\(--primary\)/, /ui-button--primary|ui-switch\.is-on|ui-checkbox__box\.is-checked|is-allow|\.actions \.primary/)).toHaveLength(5);
     expect(using(/--ui-tone: var\(--primary\)/)).toEqual(['ui/Meter.css .ui-meter', 'ui/Meter.css .ui-meter--neutral', 'ui/Ring.css .ui-ring--neutral']);
   });
+  it('writes no text in the colour of a level', () => {
+    expect(rules.filter((r) => /(^|[;{\s])color:[^;]*var\(--level-/.test(r.body)).map((r) => `${r.file} ${r.selector}`)).toEqual([]);
+  });
   it('writes in the colour for a coloured ground only on the marks of a state', () => {
     expect(using(/--text-on-accent/)).toEqual(['ui/Chip.css .ui-badge--solid', 'components/statusStyles.css .smark .smark__ink']);
   });
