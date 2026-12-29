@@ -668,7 +668,7 @@ mod tests {
         let said = |prompt: &str, steps: &Value| {
             let (mut d, mut vars) = (Recorder::default(), Vars::default());
             vars.set("prompt", prompt);
-            run(&scenario(steps.clone()).turn(1).unwrap().to_vec(), &vars, &mut None, &mut d).unwrap();
+            run(scenario(steps.clone()).turn(1).unwrap(), &vars, &mut None, &mut d).unwrap();
             d.seen.join(" ")
         };
         assert_eq!(said("do it slow\n", &steps), said("", &json!([{ "text": "a" }, { "end": {} }])));

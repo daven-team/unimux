@@ -887,7 +887,7 @@ async fn an_agent_with_a_command_for_it_compacts() {
     h.svc.close(&t).await.unwrap();
     h.svc.compact(&t).await.unwrap();
     assert_eq!(notice_of(&h.until_turn_end(&t).await), "chat.compacted 50 600");
-    assert_eq!((h.processes(), context()), (2, Some((50, 1_000))));
+    assert_eq!((h.processes(), context()), (2, Some((50, 200_000))));
     assert!(h.events(&t).iter().any(|e| matches!(e, ThreadEvent::Context { context: Some(c) } if c.used == 600)));
 }
 

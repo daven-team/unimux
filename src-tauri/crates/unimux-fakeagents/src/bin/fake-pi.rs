@@ -104,11 +104,14 @@ impl Pi {
             .and_then(|f| std::fs::read_to_string(f).ok())
             .map_or_else(Vec::new, |text| text.lines().filter_map(|line| serde_json::from_str(line).ok()).collect());
         // READ in its docs: after a summary it does not know the tokens before the next answer, also in a session it opens again.
-        let context = saved.iter().fold(Some(0), |context, line| match line["message"]["usage"]["totalTokens"].as_u64() {
-            _ if line["type"] == "compaction" => None,
-            Some(used) if used > 0 => Some(used),
-            _ => context,
-        });
+        let mut context = Some(0);
+        for line in &saved {
+            match line["message"]["usage"]["totalTokens"].as_u64() {
+                _ if line["type"] == "compaction" => context = None,
+                Some(used) if used > 0 => context = Some(used),
+                _ => {}
+            }
+        }
         let model = value("--model").unwrap_or_else(|| format!("{PROVIDER}/{}", MODELS[0].0));
         let script = Script::from_env(BINARY)?;
         let init = rpc::run_init(&script, &argv)?;

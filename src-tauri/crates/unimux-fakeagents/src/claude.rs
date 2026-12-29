@@ -369,7 +369,7 @@ pub fn saved_context(path: &Path) -> Option<u64> {
         Value::Object(_) => Some(conversation(&line["message"]["usage"])),
         _ => line["compact_metadata"]["post_tokens"].as_u64(),
     };
-    lines.filter_map(told).filter(|used| *used > 0).last()
+    lines.filter_map(told).rfind(|used| *used > 0)
 }
 
 /// CAPTURED from 2.1.358: how a `/compact` ends that finds no message.
