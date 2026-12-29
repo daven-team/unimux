@@ -3,6 +3,7 @@ import { useI18n } from '../../i18n';
 import { Badge } from '../../ui/Badge';
 import { Button } from '../../ui/Button';
 import { Card } from '../../ui/Card';
+import { CodeBox } from '../../ui/CodeBox';
 import { Spinner } from '../../ui/Spinner';
 import { formatDuration, OUTPUT_PREVIEW_LINES, plainOutput, tailLines } from '../chatText';
 import { itemKey, useExpanded, type CardProps } from './entries';
@@ -27,11 +28,11 @@ export function CommandCard({ entry: { item, streaming }, expanded, cwd }: CardP
           <div className="chat-command__text">{command}</div>
         </div>
         {streaming && <Spinner size={14} label={tr('pracuje')} />}
-        {exitCode !== null && <Badge tone={exitCode === 0 ? 'ok' : 'danger'}>{tr('Kod wyjścia {code}', { code: exitCode })}</Badge>}
+        {exitCode !== null && (exitCode === 0 ? <span className="chat-card__note">{tr('Kod wyjścia {code}', { code: exitCode })}</span> : <Badge tone="danger">{tr('Kod wyjścia {code}', { code: exitCode })}</Badge>)}
         {isError && exitCode === null && !isRefused && <Badge tone="danger">{tr('błąd')}</Badge>}
         {durationMs !== null && <span className="chat-card__note">{formatDuration(durationMs)}</span>}
       </div>
-      {output && <pre className="chat-output" tabIndex={0}>{open ? output : text}</pre>}
+      {output && <CodeBox flush className="chat-output" label={tr('Wynik polecenia')}>{open ? output : text}</CodeBox>}
       {cut > 0 && (
         <Button className="chat-card__more" variant="ghost" size="sm" icon={open ? 'collapse' : 'chevron-down'} aria-expanded={open} testId="chat-output-more" onClick={toggle}>
           {tr(open ? 'Pokaż mniej' : 'Pokaż więcej')}

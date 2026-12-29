@@ -21,7 +21,7 @@ function Quote({ id, text }: { id: string; text: string }) {
     <blockquote className="chat-quote">
       {isLong && !isOpen ? <div className="chat-quote__text is-folded">{plainQuote(text)}</div> : <QuotedText text={text} />}
       {isLong && (
-        <Button className="chat-quote__more" variant="ghost" size="sm" aria-expanded={isOpen} testId="chat-quote-more" onClick={toggle}>
+        <Button className="chat-quote__more" variant="ghost" size="sm" inline aria-expanded={isOpen} testId="chat-quote-more" onClick={toggle}>
           {tr(isOpen ? 'Zwiń' : 'Pokaż całość')}
         </Button>
       )}

@@ -338,7 +338,7 @@ function Queue({ threadId }: { threadId: string }) {
           return (
             <Fragment key={id}>
               <li
-                className={cx('chat-queue__item', drag?.id === id && 'is-dragged', drag !== null && drag.over === i && drag.id !== id && 'is-over')}
+                className={cx('ui-row chat-queue__item', drag?.id === id && 'is-dragged', drag !== null && drag.over === i && drag.id !== id && 'is-over')}
                 data-testid={`chat-queue-item-${id}`}
                 draggable
                 onContextMenu={(e) => openRow(e, item, isSendable, isMachine)}
@@ -362,7 +362,7 @@ function Queue({ threadId }: { threadId: string }) {
                 }}
               >
                 <Button
-                  variant="ghost" className={cx('chat-queue__row', isMachine && 'chat-queue__row--machine')} data-row={id}
+                  variant="ghost" className="chat-queue__row" data-row={id}
                   aria-keyshortcuts={items.length > 1 ? 'Alt+ArrowUp Alt+ArrowDown' : undefined} onKeyDown={(e) => onRowKey(e, id)}
                   {...(isMachine
                     ? { 'aria-haspopup': 'menu' as const, testId: `chat-queue-row-${id}`, onClick: (e: MouseEvent<HTMLButtonElement>) => openRow(e, item, isSendable, isMachine) }

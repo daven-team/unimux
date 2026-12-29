@@ -58,7 +58,7 @@ export function AskForm({ requests, projectId, label, placeholder = label, examp
             if (!e.repeat) send();
           }}
         />
-        <Button variant="primary" size="lg" icon="send" className="ask-form__send" disabled={isEmpty} aria-label={tr('Poproś agenta')} title={tr('Poproś agenta')} testId={sendTestId} onClick={send} />
+        <Button variant="primary" round icon="arrow-up" className="ask-form__send" disabled={isEmpty} aria-label={tr('Poproś agenta')} title={tr('Poproś agenta')} testId={sendTestId} onClick={send} />
       </div>
       <ExampleList
         examples={shown}

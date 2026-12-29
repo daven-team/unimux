@@ -3,7 +3,7 @@ import type { SubagentStatus } from '../../../../shared/chatEvents';
 import type { MessageKey } from '../../../../shared/i18n';
 import { useI18n } from '../../i18n';
 import { Card } from '../../ui/Card';
-import { Chip } from '../../ui/Chip';
+import { Badge } from '../../ui/Badge';
 import { Spinner } from '../../ui/Spinner';
 import type { Tone } from '../../ui/types';
 import type { CardProps } from './entries';
@@ -24,7 +24,7 @@ export function SubagentCard({ entry: { item, streaming } }: CardProps<'subagent
       <div className="chat-card__head">
         <span className="chat-subagent__name">{item.name}</span>
         {streaming && item.status === 'running' && <Spinner size={12} />}
-        {status && !isRefused && <Chip tone={status.tone}>{tr(status.text)}</Chip>}
+        {status && !isRefused && <Badge tone={status.tone}>{tr(status.text)}</Badge>}
       </div>
       {item.description && <div className="chat-subagent__text" tabIndex={0}>{item.description}</div>}
     </Card>

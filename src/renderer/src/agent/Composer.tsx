@@ -391,11 +391,12 @@ function MessageBox({ id, field, place, threadId, provider, caps = null, isInCha
       )}
       {sees === null && !isForMembers(content) && attachments.length > 0 && <div className="chat-composer__hint">{tr('Ten agent dostanie obraz, jeśli umie odczytywać obrazy.')}</div>}
       <div className="chat-composer__row">
-        <IconButton icon="plus" size="lg" className="chat-composer__round" label={tr('Dodaj')} aria-haspopup="menu" disabled={isLocked} testId="chat-add" onClick={(e) => openPlus(e.currentTarget)} />
+        <IconButton icon="plus" label={tr('Dodaj')} aria-haspopup="menu" disabled={isLocked} testId="chat-add" onClick={(e) => openPlus(e.currentTarget)} />
         <div className="chat-composer__text">
           <Textarea
             ref={fieldRef}
             className="chat-composer__field"
+            bare
             value={text}
             rows={1}
             maxRows={10}
@@ -417,16 +418,16 @@ function MessageBox({ id, field, place, threadId, provider, caps = null, isInCha
         <span className="sr-only" role="status">{stop?.isStopping && tr('Zatrzymuje się')}</span>
         {stop && !isStopMain && (
           <Button
-            key="quiet" variant="ghost" size="lg" icon="stop" className="chat-composer__round" aria-label={stopName} title={stopName} loading={stop.isStopping} testId="chat-stop" onClick={onStop}
+            key="quiet" variant="ghost" round icon="stop" aria-label={stopName} title={stopName} loading={stop.isStopping} testId="chat-stop" onClick={onStop}
           />
         )}
         {stop && isStopMain ? (
           <Button
-            key="stop" variant="secondary" size="lg" icon="stop" className="chat-composer__round" aria-label={stopName} title={stopName} loading={stop.isStopping} testId="chat-stop" onClick={onStop}
+            key="stop" variant="secondary" round icon="stop" aria-label={stopName} title={stopName} loading={stop.isStopping} testId="chat-stop" onClick={onStop}
           />
         ) : (
           <Button
-            key="send" variant="primary" size="lg" icon="arrow-up" className="chat-composer__round" aria-label={sendName} title={`${sendName} (${sendKeyText(sendKey)})`}
+            key="send" variant="primary" round icon="arrow-up" aria-label={sendName} title={`${sendName} (${sendKeyText(sendKey)})`}
             loading={isLocked} disabled={isEmpty} testId="chat-send" onClick={() => send()}
           />
         )}

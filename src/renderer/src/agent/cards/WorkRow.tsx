@@ -19,7 +19,7 @@ export function WorkRow({ turnId, isOpen, entries }: WorkOf & { entries: readonl
     <div className="chat-work">
       {/* The list keeps the row in its place by the class (`onClickCapture`). */}
       <Button
-        className="chat-work__toggle" variant="ghost" size="sm" iconRight={isOpen ? 'chevron-down' : 'chevron-right'}
+        className="chat-work__toggle" variant="ghost" size="sm" inline iconRight={isOpen ? 'chevron-down' : 'chevron-right'}
         aria-expanded={isOpen} title={time === null ? undefined : label} testId="chat-work-toggle" onClick={() => setTurnOpen(turnId, !isOpen)}
       >
         {visibleText([time === null ? label : tr('Zajęło {time}', { time }), ...programs].join(' · '))}

@@ -101,7 +101,7 @@ function ItemLine({ entry, expanded, cwd }: { entry: ItemEntry; expanded?: boole
   return (
     <div className={cx('chat-step-line', item.kind === 'reasoning' && 'chat-step-line--thought')} data-testid={`chat-step-${item.id}`}>
       {canOpen
-        ? <Button className="chat-step-line__toggle" variant="ghost" size="sm" aria-expanded={isOpen} testId={`chat-step-toggle-${item.id}`} onClick={toggle}><Icon name={iconOf(item)} size={14} />{words}</Button>
+        ? <Button className="chat-step-line__toggle" variant="ghost" size="sm" inline icon={iconOf(item)} aria-expanded={isOpen} testId={`chat-step-toggle-${item.id}`} onClick={toggle}>{words}</Button>
         : <div className="chat-step-line__toggle"><Icon name={iconOf(item)} size={14} />{words}</div>}
       {isOpen && <div className="chat-step-line__detail"><Detail entry={entry} cwd={cwd} expanded={expanded} /></div>}
       {!isOpen && 'media' in item && item.media && <div className="chat-step-line__detail"><StepPictures items={item.media} /></div>}

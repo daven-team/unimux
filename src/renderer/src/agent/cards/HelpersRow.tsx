@@ -37,7 +37,7 @@ function Helper({ id, name }: { id: string; name: string }) {
   const { status, word } = useDoing(thread);
   if (!thread) return null;
   return (
-    <Button className="chat-helper" variant="ghost" size="md" testId={`chat-helper-${id}`} onClick={() => chatHost().openThread(id)}>
+    <Button className="chat-helper" variant="ghost" inline testId={`chat-helper-${id}`} onClick={() => chatHost().openThread(id)}>
       <span className="chat-helper__name">{name}:</span>
       <span className="chat-helper__doing">{'text' in word ? word.text : tr(word.key, word.params)}</span>
       <StatusMark status={status} threads={[thread]} isSaid />
@@ -77,7 +77,7 @@ export function HelpersRow({ threads: ids }: { threads: readonly string[] }) {
       <AgentAvatarRow agents={agents.slice(0, shown).map((agent, i) => ({ ...agent, mood: moodOf([threads[i]], agent) }))} />
       <div className="chat-helpers__list">
         {threads.slice(0, shown).map(({ id }, i) => <Helper key={id} id={id} name={agents[i].name} />)}
-        {hidden > 0 && <Button className="chat-helper" variant="ghost" size="md" testId="chat-helpers-more" onClick={() => setWhole(true)}>{tr('i jeszcze {count}', { count: hidden })}</Button>}
+        {hidden > 0 && <Button className="chat-helper" variant="ghost" inline testId="chat-helpers-more" onClick={() => setWhole(true)}>{tr('i jeszcze {count}', { count: hidden })}</Button>}
       </div>
       <span className="sr-only" role="status" aria-live="polite">{news}</span>
     </div>

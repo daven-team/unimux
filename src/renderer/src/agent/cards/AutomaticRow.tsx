@@ -45,7 +45,7 @@ export function AutomaticRow({ entry: { id, text, attachments } }: { entry: Extr
   return (
     <div className="chat-automatic">
       {/* The list keeps the row in its place by the class (`onClickCapture`). */}
-      <Button className="chat-work__toggle chat-automatic__toggle" variant="ghost" size="sm" iconRight={isOpen ? 'chevron-down' : 'chevron-right'} aria-expanded={isOpen} title={line} testId="chat-automatic-toggle" onClick={toggle}>
+      <Button className="chat-work__toggle" variant="ghost" size="sm" inline iconRight={isOpen ? 'chevron-down' : 'chevron-right'} aria-expanded={isOpen} title={line} testId="chat-automatic-toggle" onClick={toggle}>
         {line}
       </Button>
       {isOpen && (

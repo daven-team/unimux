@@ -63,7 +63,7 @@ function Question({ question, draft, disabled, onDraft, onPick, onWrite }: Quest
             const about = Object.hasOwn(choiceDescriptions, label) ? choiceDescriptions[label] : undefined;
             const isPicked = draft.picked.includes(label);
             return (
-              <label key={i} className={cx('chat-question__choice', isPicked && 'is-picked')}>
+              <label key={i} className={cx('ui-row chat-question__choice', isPicked && 'is-selected')}>
                 {/* It lies over the whole row and is not seen. A click of the pointer counts its presses, one of a key has none. */}
                 <input
                   type={multiSelect ? 'checkbox' : 'radio'} name={name} checked={isPicked} disabled={disabled} data-testid={`question-choice-${id}-${i}`}
@@ -79,7 +79,7 @@ function Question({ question, draft, disabled, onDraft, onPick, onWrite }: Quest
             );
           })}
           {takesOwn(question) && !secret && (
-            <Button variant="ghost" className={cx('chat-question__choice', own && 'is-picked')} aria-pressed={multiSelect ? own !== '' : undefined} disabled={disabled} testId={`question-other-${id}`} onClick={onWrite}>
+            <Button variant="ghost" wraps className={cx('chat-question__choice', own && 'is-selected')} aria-pressed={multiSelect ? own !== '' : undefined} disabled={disabled} testId={`question-other-${id}`} onClick={onWrite}>
               <Mark at={choices.length} isPicked={own !== ''} />
               <span className="chat-question__words">
                 <span className="chat-question__label">{tr('Coś innego')}</span>

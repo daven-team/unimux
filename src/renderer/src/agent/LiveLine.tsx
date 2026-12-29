@@ -110,7 +110,7 @@ function Line({ threadId, turnId, isOpen, isWorking }: LineProps & { isWorking: 
         // The list keeps its end in sight by the class (`onClickCapture`). The clock is no part of the name, which would change with
         // every second under the focus.
         <Button
-          className="chat-live__toggle" variant="ghost" size="md" iconRight={isOpen ? 'chevron-down' : 'chevron-right'} aria-expanded={isOpen}
+          className="chat-live__toggle" variant="ghost" inline iconRight={isOpen ? 'chevron-down' : 'chevron-right'} aria-expanded={isOpen}
           aria-labelledby={`${id}-text ${id}-steps`} aria-describedby={live ? `${id}-clock` : undefined} title={tr(isOpen ? 'Ukryj kroki' : 'Pokaż kroki')} testId="chat-live-toggle" onClick={() => setTurnOpen(turnId, !isOpen)}
         >
           <span className="chat-live__words">{words}</span>

@@ -45,7 +45,7 @@ async function moveGroupChat(threadId: string, channel: ConductorChannel, projec
 
 function Told({ name }: { name: string }) {
   const { tr } = useI18n();
-  return <span className="chat-project" title={tr('Projekt: {name}', { name })} data-testid="chat-project-name"><Icon name="folder" size={14} /><span className="chat-project__name">{name}</span></span>;
+  return <span className="chat-project chat-project--told" title={tr('Projekt: {name}', { name })} data-testid="chat-project-name"><Icon name="folder" size={14} /><span className="chat-project__name">{name}</span></span>;
 }
 
 function Choice({ contentKey, projectId, name, onPick }: { contentKey: string; projectId: string; name: string; onPick: (projectId: string) => void }) {
@@ -62,7 +62,7 @@ function Choice({ contentKey, projectId, name, onPick }: { contentKey: string; p
       size="sm"
       icon="folder"
       iconRight="chevron-down"
-      className="chat-project is-choice"
+      className="chat-project"
       testId="chat-project"
       aria-haspopup="menu"
       aria-label={`${tr('Projekt: {name}', { name })}. ${tr('Wybierz projekt')}`}
