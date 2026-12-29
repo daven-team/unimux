@@ -209,11 +209,11 @@ try {
 
   // 7. Every ready one once.
   const offered = () => page.evaluate(`[...document.querySelectorAll('[data-testid^="starter-add-"]')].map((el) => el.dataset.testid.slice('starter-add-'.length))`);
-  const cards = (shelf) => page.evaluate(`[...document.querySelectorAll('${tid(shelf)} .ui-item')].map((el) => el.dataset.testid)`);
+  const cards = (shelf, row) => page.evaluate(`[...document.querySelectorAll('${tid(shelf)} [data-testid^="${row}"]')].map((el) => el.dataset.testid)`);
   /** Presses every "Add" of the half in front, then deletes what came of it. `row` and `menu` begin the test ids of the user's own cards. */
   const addAndDelete = async ({ kind, half, own, row, menu, item, fileOf }) => {
     const ids = await offered();
-    const before = await cards(own);
+    const before = await cards(own, row);
     for (const id of ids) {
       await click(`starter-add-${id}`);
       await until(isShown(`starter-has-${id}`), `${kind} ${id} to be added`);
@@ -223,8 +223,8 @@ try {
     await click('rail-more-skills');
     await until(`!(${isShown('skills-page')})`, 'the page to close');
     await openPage(half);
-    await until(`document.querySelectorAll('${tid(own)} .ui-item').length >= ${before.length + ids.length}`, `every ${kind} on top`);
-    const made = (await cards(own)).filter((card) => !before.includes(card));
+    await until(`document.querySelectorAll('${tid(own)} [data-testid^="${row}"]').length >= ${before.length + ids.length}`, `every ${kind} on top`);
+    const made = (await cards(own, row)).filter((card) => !before.includes(card));
     const files = await fileOf();
     assert(made.length >= ids.length && files.every((file) => existsSync(file)), `every ready ${kind} is added with one press (${ids.length})`, js(made));
     if (kind === 'agent') await shot('ready-agents');

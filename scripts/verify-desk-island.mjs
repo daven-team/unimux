@@ -184,7 +184,7 @@ async function ready(run) {
   await run.desk({ take: true });
   await sleep(3000);
   const { orders } = await run.desk({ take: true });
-  const small = await (await run.pill()).evaluate(`[document.querySelector(${js(PILL)}).ariaLabel, document.querySelectorAll('.who > .sign').length, document.getElementById('view').innerText]`);
+  const small = await (await run.pill()).evaluate(`[document.querySelector(${js(PILL)}).ariaLabel, document.querySelectorAll('[data-testid="desk-signed"]').length, document.getElementById('view').innerText]`);
   expect(small[0].includes('Done') && small[1] === 1 && small[2] === '', `nobody looked: it stands there small, with its sign (${js(small)})`);
   expect(!orders.some((order) => /hide|leave/.test(order)), `and a large program in front does not send it away (${js(orders)})`);
   await shot(await run.pill(), 'island-small.png');
