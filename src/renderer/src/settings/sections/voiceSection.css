@@ -1,0 +1,20 @@
+/* Settings, section "Głos". */
+/* Not a .setting-copy: the label in it belongs to a radio. */
+.voice-copy { flex: 1; min-width: 0; }
+/* Each one starts at the same height, with a badge and without. */
+.voice-radio { display: flex; flex-direction: column; align-items: flex-start; }
+/* Under the words of the radio, not under its ring. */
+.voice-under { padding-left: calc(var(--checkbox-size) + var(--space-4)); }
+.voice-name { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-4); font-size: var(--text-lg); line-height: 1.45; }
+/* A name with it is as high as one without. */
+.voice-best { margin-block: calc(-1 * var(--space-1)); }
+.voice-facts { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-5); margin-top: var(--space-1); color: var(--text-muted); font-size: var(--text-sm); line-height: 1.45; }
+.voice-shared { color: var(--text-secondary); font-size: var(--text-md); line-height: 1.45; }
+.voice-trouble { color: var(--text-primary); }
+.voice-state { flex: none; color: var(--text-secondary); font-size: var(--text-md); font-variant-numeric: tabular-nums; }
+.voice-meter { flex: none; width: 96px; }
+.voice-speakers { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: var(--space-2) var(--space-8); }
+.voice-speaker { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); min-width: 0; }
+.voice-microphone { min-width: 0; max-width: 100%; }
+/* What it says is short and never cut. */
+.setting-control.voice-control { flex: none; max-width: 100%; }

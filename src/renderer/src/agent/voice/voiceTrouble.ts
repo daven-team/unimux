@@ -1,0 +1,31 @@
+/** The one line the voice says under the field of a chat. */
+import { create } from 'zustand';
+import type { VoiceFault, VoiceUse } from '../../../../shared/voice';
+import type { MicFault } from './io';
+
+export type NoteWhy = VoiceFault | MicFault | 'noWords' | 'hidden';
+
+export interface VoiceNote {
+  /** The chat, by the key of its composer. */
+  key: string;
+  why: NoteWhy;
+  /** What the user wanted, and may try again; without it to dictate. */
+  use?: VoiceUse;
+  /** The files that did not fit, in bytes. */
+  bytes?: number;
+  /** The microphone nobody hears. */
+  name?: string;
+}
+
+export const useVoiceNote = create<{ note: VoiceNote | null }>(() => ({ note: null }));
+
+/** What only tells something goes by itself. */
+const HINT_MS = 8000;
+export const isHint = ({ why }: VoiceNote): boolean => why === 'noWords' || why === 'hidden';
+let timer: ReturnType<typeof setTimeout> | undefined;
+
+export function noteVoice(note: VoiceNote | null): void {
+  clearTimeout(timer);
+  useVoiceNote.setState({ note });
+  if (note && isHint(note)) timer = setTimeout(() => useVoiceNote.setState({ note: null }), HINT_MS);
+}

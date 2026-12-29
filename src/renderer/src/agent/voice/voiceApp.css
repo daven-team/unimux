@@ -1,0 +1,38 @@
+/* The voice in the composer: the line of the first download, and the one of dictation. Both stand where the two buttons were, and the
+   field beside them stays usable. A narrow composer (also the one of the small chat) shows less of them. */
+.chat-dock > .chat-composer { container-type: inline-size; }
+
+.voice-load, .voice-dictation { display: flex; flex: none; align-items: center; gap: var(--space-3); height: var(--control-h-md); color: var(--text-secondary); font-size: var(--text-sm); white-space: nowrap; }
+.voice-load { gap: var(--space-4); }
+.voice-load__words, .voice-load__short, .voice-dictation__time { font-variant-numeric: tabular-nums; }
+.voice-load__short { display: none; }
+.voice-load__meter { width: 96px; }
+
+/* 24 bars of 2px with 2px between them. */
+.voice-wave { display: flex; flex: none; align-items: center; justify-content: flex-end; width: 94px; overflow: hidden; }
+.voice-wave > svg { display: block; flex: none; width: 94px; height: 20px; fill: var(--text-primary); }
+.voice-dictation__still { display: none; }
+.voice-dictation__time { min-width: 4ch; color: var(--text-secondary); text-align: right; }
+
+@container (max-width: 560px) {
+  .voice-load__meter { display: none; }
+}
+@container (max-width: 419px) {
+  .voice-load { gap: var(--space-2); }
+  .voice-load:has(.voice-load__short) .voice-load__words { display: none; }
+  .voice-load__short { display: inline; }
+  /* The last 8 bars, and no time. */
+  .voice-wave { width: 30px; }
+  .voice-dictation__time { display: none; }
+  /* Half a word is worse than an empty field. */
+  .chat-composer__row:has(.voice-dictation) textarea::placeholder { color: transparent; }
+}
+
+/* One sentence that has to be read whole, also in a narrow chat. */
+.chat-dock > .chat-composer__hint.voice-hint { overflow: visible; white-space: normal; }
+
+/* Nothing moves: the state in words stands in place of the bars. */
+@media (prefers-reduced-motion: reduce) {
+  .voice-wave { display: none; }
+  .voice-dictation__still { display: inline; }
+}

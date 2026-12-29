@@ -36,8 +36,7 @@ const FILES: Record<string, { files: string[]; also?: string[]; own?: string[] }
   general: { files: ['settings/sections/GeneralSection.tsx'] },
   appearance: { files: ['settings/sections/AppearanceSection.tsx'] },
   chat: { files: ['settings/sections/ChatSection.tsx'] },
-  // Its rows, until all of them are drawn.
-  voice: { files: ['settings/sections/VoiceSection.tsx'], also: ['hearModel', 'speaker', 'talkMode', 'talkKey', 'pauseMs', 'speed', 'microphone'] },
+  voice: { files: ['settings/sections/VoiceSection.tsx'] },
   alerts: { files: ['components/AlertsSettings.tsx'], also: ['alert-done', 'alert-attention', 'alert-error'] },
   providers: { files: ['providers/ProvidersSection.tsx', 'components/AccountsSettings.tsx'] },
   behaviour: { files: ['settings/sections/BehaviourSection.tsx', 'settings/sections/ControlSection.tsx'] },

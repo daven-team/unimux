@@ -1,15 +1,31 @@
 //! `window.mc.voice`. Who may call what: the main window everything, a detached one nothing, the small chat what the guard
 //! lists, and there only to dictate.
 
+use std::future::Future;
 use std::sync::Arc;
 
+use futures::StreamExt;
+use futures::stream::FuturesUnordered;
 use serde_json::{Value, json};
-use unimux_ipc::RouterBuilder;
-use unimux_voice::Fault;
+use unimux_core::i18n::{is_language, translate};
+use unimux_ipc::{Call, IpcError, Reply, RouterBuilder, binary};
+use unimux_voice::{Fault, HearModel, MAX_SAY, Pack, PackState, SAMPLE, Say, Shelf, Sound, Speaker};
 
+use crate::commands::os::language;
 use crate::context::AppContext;
-use crate::voice::Voice;
-use crate::voice::session::{Ended, window_gone};
+use crate::voice::session::{self, Ended, Use, window_gone};
+use crate::voice::{Settings, Voice};
+use crate::windows::MAIN;
+
+/// Most bytes of one `voice:feed` (`MAX_FEED` in src/shared/voice.ts).
+const MAX_FEED: usize = 1024 * 1024;
+
+/// Where the system lets programs hear the microphone. Never an address of the page.
+const MICROPHONE_SETTINGS: &str = if cfg!(target_os = "macos") {
+    "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone"
+} else {
+    "ms-settings:privacy-microphone"
+};
 
 /// `VoiceResult` of a refusal.
 fn refused(fault: Fault) -> Value {
@@ -18,6 +34,230 @@ fn refused(fault: Fault) -> Value {
         answer["missingBytes"] = json!(missing);
     }
     answer
+}
+
+/// `VoiceResult`, with the fields of `more`.
+fn result<T>(answer: Result<T, Fault>, more: impl FnOnce(T) -> Value) -> Reply {
+    Reply::Json(match answer {
+        Ok(value) => {
+            let mut answer = more(value);
+            answer["ok"] = json!(true);
+            answer
+        }
+        Err(fault) => refused(fault),
+    })
+}
+
+fn sound(answer: Result<Sound, Fault>) -> Reply {
+    match answer {
+        Ok(Sound { rate, pcm }) => Reply::Binary {
+            value: json!({ "ok": true, "pcm": binary::part(0), "rate": rate }),
+            parts: vec![pcm.iter().flat_map(|sample| sample.to_le_bytes()).collect()],
+        },
+        Err(fault) => Reply::Json(refused(fault)),
+    }
+}
+
+/// Fetches what is missing of these at once. When one fails the others stop too: without it they are of no use.
+async fn fetch_all(shelf: &dyn Shelf, packs: &[Pack]) -> Result<(), Fault> {
+    let mut runs: FuturesUnordered<_> = packs.iter().map(|pack| shelf.fetch(*pack)).collect();
+    let mut answer = Ok(());
+    while let Some(done) = runs.next().await {
+        if answer.is_ok() && done.is_err() {
+            answer = done;
+            packs.iter().for_each(|pack| shelf.cancel(*pack));
+        }
+    }
+    answer
+}
+
+/// Those of `packs` that are not on the disk yet.
+fn missing(shelf: &dyn Shelf, packs: &[Pack]) -> Result<Vec<Pack>, Fault> {
+    let status = shelf.status();
+    if !status.is_there {
+        return Err(Fault::NoEngine);
+    }
+    let is_ready = |pack: &Pack| status.packs.iter().any(|p| p.id == *pack && p.state == PackState::Ready);
+    Ok(packs.iter().copied().filter(|pack| !is_ready(pack)).collect())
+}
+
+fn needed(what: Use, hear: HearModel) -> Vec<Pack> {
+    match what {
+        Use::Dictation => vec![hear.into()],
+        Use::Talk => vec![hear.into(), Pack::Supertonic],
+        Use::Microphones => Vec::new(),
+    }
+}
+
+async fn status(ctx: Arc<AppContext>, _: Call) -> Result<Reply, IpcError> {
+    Ok(json!(ctx.voice.shelf().status()).into())
+}
+
+async fn fetch(ctx: Arc<AppContext>, call: Call) -> Result<Reply, IpcError> {
+    let pack = call.arg_as::<Pack>(0)?;
+    let shelf = ctx.voice.shelf();
+    let answer = match missing(&*shelf, &[pack]) {
+        Ok(packs) => fetch_all(&*shelf, &packs).await,
+        Err(fault) => Err(fault),
+    };
+    Ok(result(answer, |()| json!({})))
+}
+
+async fn cancel_fetch(ctx: Arc<AppContext>, call: Call) -> Result<Reply, IpcError> {
+    ctx.voice.shelf().cancel(call.arg_as(0)?);
+    Ok(Value::Null.into())
+}
+
+async fn remove(ctx: Arc<AppContext>, call: Call) -> Result<Reply, IpcError> {
+    let pack = call.arg_as::<Pack>(0)?;
+    if ctx.voice.sessions.uses(pack) {
+        return Ok(refused(Fault::Busy).into());
+    }
+    let shelf = ctx.voice.shelf();
+    let answer = tokio::task::spawn_blocking(move || shelf.remove(pack)).await.unwrap_or(Err(Fault::Engine));
+    Ok(result(answer, |()| json!({})))
+}
+
+async fn prepare(ctx: Arc<AppContext>, call: Call) -> Result<Reply, IpcError> {
+    let what = call.arg_as::<Use>(0)?;
+    if what == Use::Microphones {
+        return Err(call.fail("nothing to prepare"));
+    }
+    let hear = Settings::of(&ctx).hear;
+    let shelf = ctx.voice.shelf();
+    let answer = async {
+        fetch_all(&*shelf, &missing(&*shelf, &needed(what, hear))?).await?;
+        ctx.voice.engine().warm(hear, what == Use::Talk).await
+    };
+    Ok(result(answer.await, |()| json!({})))
+}
+
+async fn open(ctx: Arc<AppContext>, call: Call) -> Result<Reply, IpcError> {
+    let what = call.arg_as::<Use>(0)?;
+    let label = &call.caller.label;
+    // The small chat closes when it loses the focus: no place for a conversation.
+    if label != MAIN && what != Use::Dictation {
+        return Err(IpcError::Refused { command: call.command });
+    }
+    let answer = match missing(&*ctx.voice.shelf(), &needed(what, Settings::of(&ctx).hear)) {
+        // The list of microphones needs no engine.
+        _ if what == Use::Microphones => session::open(&ctx, label, what).await,
+        Ok(packs) if packs.is_empty() => session::open(&ctx, label, what).await,
+        Ok(_) => Err(Fault::Missing),
+        Err(fault) => Err(fault),
+    };
+    Ok(result(answer, |(session, key)| json!({ "session": session, "key": key })))
+}
+
+/// The number of the session a call is about, when it is one of its window that hears.
+fn hearing(ctx: &AppContext, call: &Call) -> Result<Result<u64, Fault>, IpcError> {
+    let id = call.arg_as::<u64>(0)?;
+    Ok(match ctx.voice.sessions.of(id, &call.caller.label) {
+        Ok(Use::Microphones) => Err(Fault::Gone),
+        answer => answer.map(|_| id),
+    })
+}
+
+async fn feed(ctx: Arc<AppContext>, call: Call) -> Result<Reply, IpcError> {
+    let body = call.body.as_deref().unwrap_or_default();
+    if body.len() > MAX_FEED || !body.len().is_multiple_of(2) {
+        return Err(call.fail(format!("{} bytes of sound", body.len())));
+    }
+    let answer = match hearing(&ctx, &call)? {
+        Ok(id) => {
+            let pcm = body.as_chunks().0.iter().map(|b| i16::from_le_bytes(*b)).collect();
+            session::answered(&ctx, id, ctx.voice.engine().feed(id, pcm).await)
+        }
+        Err(fault) => Err(fault),
+    };
+    Ok(result(answer, |heard| json!(heard)))
+}
+
+async fn hear(ctx: Arc<AppContext>, call: Call) -> Result<Reply, IpcError> {
+    let answer = match hearing(&ctx, &call)? {
+        Ok(id) => session::answered(&ctx, id, ctx.voice.engine().hear(id).await),
+        Err(fault) => Err(fault),
+    };
+    Ok(result(answer, |text| json!({ "text": text })))
+}
+
+async fn forget(ctx: Arc<AppContext>, call: Call) -> Result<Reply, IpcError> {
+    if let Ok(id) = hearing(&ctx, &call)? {
+        ctx.voice.engine().forget(id);
+    }
+    Ok(Value::Null.into())
+}
+
+async fn say(ctx: Arc<AppContext>, call: Call) -> Result<Reply, IpcError> {
+    let part = call.arg(1);
+    let text = part["text"].as_str().unwrap_or_default().to_string();
+    let language = part["language"].as_str().unwrap_or_default().to_string();
+    if text.trim().is_empty() || text.chars().count() > MAX_SAY || !is_language(&language) {
+        return Err(call.fail("no text to say"));
+    }
+    let id = call.arg_as::<u64>(0)?;
+    if ctx.voice.sessions.of(id, &call.caller.label) != Ok(Use::Talk) {
+        return Ok(refused(Fault::Gone).into());
+    }
+    let Settings { speaker, speed, .. } = Settings::of(&ctx);
+    let say = Say { session: id, text, language, speaker, speed, is_first: part["isFirst"] == true };
+    Ok(sound(session::answered(&ctx, id, ctx.voice.engine().say(say).await)))
+}
+
+async fn hush(ctx: Arc<AppContext>, call: Call) -> Result<Reply, IpcError> {
+    if let Ok(id) = hearing(&ctx, &call)? {
+        ctx.voice.engine().hush(id);
+    }
+    Ok(Value::Null.into())
+}
+
+async fn sample(ctx: Arc<AppContext>, call: Call) -> Result<Reply, IpcError> {
+    let speaker = call.arg_as::<Speaker>(0)?;
+    match missing(&*ctx.voice.shelf(), &[Pack::Supertonic]) {
+        Ok(packs) if packs.is_empty() => {}
+        Ok(_) => return Ok(refused(Fault::Missing).into()),
+        Err(fault) => return Ok(refused(fault).into()),
+    }
+    let engine = ctx.voice.engine();
+    // Of two samples only the last one is wanted.
+    engine.hush(SAMPLE);
+    let language = language(&ctx.state.get());
+    let text = translate(&language, "Cześć! Tak będę czytać odpowiedzi agentów.", &[]);
+    let speed = Settings::of(&ctx).speed;
+    Ok(sound(engine.say(Say { session: SAMPLE, text, language, speaker, speed, is_first: true }).await))
+}
+
+async fn close(ctx: Arc<AppContext>, call: Call) -> Result<Reply, IpcError> {
+    session::close(&ctx, call.arg_as(0)?, &call.caller.label);
+    Ok(Value::Null.into())
+}
+
+async fn open_microphone_settings(ctx: Arc<AppContext>, _: Call) -> Result<Reply, IpcError> {
+    if let Some(os) = ctx.os.get() {
+        os.desktop.open_external(MICROPHONE_SETTINGS);
+    }
+    Ok(Value::Null.into())
+}
+
+/// A channel of the voice: never for a detached window, which has no chat.
+fn on<F, Fut>(r: &mut RouterBuilder, ctx: &Arc<AppContext>, channel: &str, run: F)
+where
+    F: Fn(Arc<AppContext>, Call) -> Fut + Copy + Send + Sync + 'static,
+    Fut: Future<Output = Result<Reply, IpcError>> + Send + 'static,
+{
+    let weak = Arc::downgrade(ctx);
+    r.invoke_reply(channel, move |call| {
+        let ctx = weak.upgrade();
+        async move {
+            if call.caller.label.starts_with("detached-") {
+                return Err(IpcError::Refused { command: call.command });
+            }
+            match ctx {
+                Some(ctx) => run(ctx, call).await,
+                None => Ok(Value::Null.into()),
+            }
+        }
+    });
 }
 
 pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
@@ -29,26 +269,22 @@ pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
         }
     });
     Voice::end_with(ctx);
-    let weak = Arc::downgrade(ctx);
-    r.invoke("voice:status", move |_| {
-        let ctx = weak.upgrade();
-        async move { Ok(ctx.map(|ctx| json!(ctx.voice.shelf().status())).unwrap_or_default()) }
-    });
-    for channel in ["fetch", "remove", "prepare", "open", "feed", "hear", "say", "sample"] {
-        r.invoke(&format!("voice:{channel}"), |_| async { Ok(refused(Fault::NoEngine)) });
-    }
-    for channel in ["cancelFetch", "forget", "hush", "close", "openMicrophoneSettings"] {
-        r.invoke(&format!("voice:{channel}"), |_| async { Ok(Value::Null) });
-    }
+    on(r, ctx, "voice:status", status);
+    on(r, ctx, "voice:fetch", fetch);
+    on(r, ctx, "voice:cancelFetch", cancel_fetch);
+    on(r, ctx, "voice:remove", remove);
+    on(r, ctx, "voice:prepare", prepare);
+    on(r, ctx, "voice:open", open);
+    on(r, ctx, "voice:feed", feed);
+    on(r, ctx, "voice:hear", hear);
+    on(r, ctx, "voice:forget", forget);
+    on(r, ctx, "voice:say", say);
+    on(r, ctx, "voice:hush", hush);
+    on(r, ctx, "voice:sample", sample);
+    on(r, ctx, "voice:close", close);
+    on(r, ctx, "voice:openMicrophoneSettings", open_microphone_settings);
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_refusal_says_how_much_the_disk_lacks() {
-        assert_eq!(refused(Fault::Disk { missing: 7 }), json!({ "ok": false, "fault": "disk", "missingBytes": 7 }));
-        assert_eq!(refused(Fault::NoEngine), json!({ "ok": false, "fault": "noEngine" }));
-    }
-}
+#[path = "voice_tests.rs"]
+mod tests;

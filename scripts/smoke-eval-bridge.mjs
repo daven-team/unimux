@@ -5,12 +5,13 @@
 // too (Chromium: no shims needed, no menu), which is how the bridge is tested without a Mac. Offscreen, nothing on the desktop.
 //
 //   npm run build:check && node scripts/smoke-eval-bridge.mjs          (--keep leaves the scratch dir)
-import { existsSync, mkdtempSync, mkdirSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { existsSync, mkdtempSync, mkdirSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { removeScratch } from './app-env.mjs';
 import { connectEval } from './eval-bridge.mjs';
-import { freePort, killTree, launchApp, realProfileMarkers, sleep, waitExit } from './tauri-app.mjs';
+import { appBinary, freePort, killTree, launchApp, realProfileMarkers, sleep, waitExit } from './tauri-app.mjs';
 
 const keep = process.argv.includes('--keep');
 const mac = process.platform === 'darwin';
@@ -19,6 +20,45 @@ const check = (name, ok, detail = '') => {
   results.push({ name, ok: !!ok });
   console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? `: ${typeof detail === 'string' ? detail : JSON.stringify(detail)}` : ''}`);
 };
+
+const notes = [];
+/** Like `check`, but the smoke stays green. */
+const note = (name, ok, detail = '') => {
+  if (!ok) notes.push(name);
+  console.log(`${ok ? 'PASS' : 'NOTE'} ${name}${detail ? `: ${typeof detail === 'string' ? detail : JSON.stringify(detail)}` : ''}`);
+};
+
+/** The worklet as the build named it. */
+function workletUrl() {
+  const file = readdirSync(join(import.meta.dirname, '..', 'out', 'tauri-renderer', 'assets')).find((name) => /^micWorklet.*\.js$/.test(name));
+  return `/assets/${file}`;
+}
+
+/** The program that hears and speaks lies beside the app. It ends as soon as nobody can ask it anything. */
+function helperStarts() {
+  const file = join(dirname(appBinary()), `unimux-voice${process.platform === 'win32' ? '.exe' : ''}`);
+  if (!existsSync(file)) return [false, `${file} is not there`];
+  return new Promise((resolve) => {
+    const helper = spawn(file, [], { stdio: ['pipe', 'ignore', 'pipe'], windowsHide: true });
+    let words = '';
+    helper.stderr.on('data', (chunk) => { words += chunk; });
+    const timer = setTimeout(() => {
+      helper.kill();
+      resolve([false, 'still there after 5 s']);
+    }, 5000);
+    helper.on('error', (error) => {
+      clearTimeout(timer);
+      resolve([false, error.message]);
+    });
+    helper.on('exit', (code, signal) => {
+      clearTimeout(timer);
+      resolve([code === 0, code === 0 ? '' : { code, signal, words: words.slice(-500) }]);
+    });
+    // A moment for the libraries it needs: the system ends a program that has one missing or not signed at once.
+    setTimeout(() => helper.stdin.end(), 500);
+    helper.stdin.on('error', () => undefined);
+  });
+}
 
 const scratch = mkdtempSync(join(tmpdir(), 'unimux-evalbridge-'));
 const dataDir = join(scratch, 'data');
@@ -83,6 +123,21 @@ try {
   } else {
     check('no app menu on Windows', os.menu === null, os.menu);
   }
+
+  // Voice. Nothing of it fails the smoke: what is missing here says that `voice` has to stay off on this system.
+  const sound = await page.evaluate(`(async () => {
+    const context = new AudioContext({ sampleRate: 16000 });
+    const worklet = await Promise.race([
+      context.audioWorklet.addModule(${JSON.stringify(workletUrl())}).then(() => { new AudioWorkletNode(context, 'microphone', { numberOfOutputs: 0 }); return ''; }),
+      new Promise((resolve) => setTimeout(() => resolve('no answer'), 5000)),
+    ]).catch(String);
+    void context.close();
+    return { isSecure: isSecureContext, devices: typeof navigator.mediaDevices?.getUserMedia, rate: context.sampleRate, worklet };
+  })()`, { timeoutMs: 15000 }).catch((error) => ({ error: error.message }));
+  note('voice: the page is a secure context', sound.isSecure === true, sound.error);
+  note('voice: the page may ask for a microphone', sound.devices === 'function', sound.devices);
+  note('voice: the worklet of the microphone loads', sound.worklet === '' && sound.rate === 16000, sound);
+  note('voice: unimux-voice starts, and ends with its input', ...await helperStarts());
 } catch (error) {
   check('smoke ran', false, error.stack ?? String(error));
 } finally {
@@ -98,4 +153,5 @@ try {
 
 const failed = results.filter((r) => !r.ok);
 console.log(`\n${results.length - failed.length}/${results.length} passed`);
+if (notes.length) console.log(`::warning title=Voice::voice stays off here until this works: ${notes.join('; ')}`);
 process.exit(failed.length ? 1 : 0);

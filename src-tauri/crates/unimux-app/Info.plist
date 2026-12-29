@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Tauri adds these keys to the Info.plist of the bundle. Without the first one macOS ends the app when it asks for the microphone. -->
+<plist version="1.0">
+  <dict>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>unimux listens only while you dictate or talk to an agent. Your voice stays on this computer.</string>
+  </dict>
+</plist>

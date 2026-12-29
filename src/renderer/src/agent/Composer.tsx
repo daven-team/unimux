@@ -53,6 +53,7 @@ import { useAgent } from './useAgent';
 import { DictationBar } from './voice/DictationBar';
 import { cancelDictation, finishDictation, useVoice } from './voice/start';
 import { VoiceButtons } from './voice/VoiceButtons';
+import { VoiceNote } from './voice/VoiceNote';
 import { chatWire } from './wire';
 import './composer.css';
 
@@ -613,6 +614,7 @@ function ThreadComposer({ threadId }: { threadId: string }) {
       <HeldHint threadId={threadId} card={card} />
       {Project && <Project threadId={threadId} />}
       {thread?.channelId === undefined ? <MessageBox {...box} /> : <GroupBox {...box} channelId={thread.channelId} agentRef={thread.agentRef} />}
+      <VoiceNote id={threadId} />
     </div>
   );
 }
@@ -688,6 +690,7 @@ function DraftComposer({ draft, onFirstSend }: DraftComposerProps) {
         placeholder={placeholder}
         onSend={(input) => void start(input)}
       />
+      <VoiceNote id={id} />
     </div>
   );
 }
