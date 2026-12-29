@@ -71,7 +71,7 @@ export function ChatRow({ thread, threads, question, hasTitle = false, project, 
     <ListRow
       testId={`thread-item-${thread.id}`}
       aria-level={1}
-      media={<AgentAvatar agent={agent} mood={moodOf([thread], agent)} size="lg" isStill mark={faceMark(line)} />}
+      media={<AgentAvatar agent={agent} mood={moodOf([thread], agent)} size="list" mark={faceMark(line)} />}
       name={agent.name}
       mark={[...(hasTitle ? [title] : []), ...(project ? [project] : [])].join(' · ') || null}
       about={title}
@@ -115,7 +115,7 @@ export function NeedChatRow({ row, threads, questions, now }: {
       aria-level={1}
       media={channel
         ? <span className="list-row__pair"><AgentAvatarPair agents={[lead, member]} size="lg" />{mark && <StatusMark kind={mark} className="list-row__state" />}</span>
-        : <AgentAvatar agent={agent} mood={moodOf([shown, opens], agent)} size="lg" isStill mark={mark} />}
+        : <AgentAvatar agent={agent} mood={moodOf([shown, opens], agent)} size="list" mark={mark} />}
       name={channel?.name ?? agent.name}
       about={title}
       line={{ text: inProject(projectId, said), tone: line?.tone }}

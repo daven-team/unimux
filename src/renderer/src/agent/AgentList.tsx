@@ -219,7 +219,7 @@ function AgentRows({ row: { agent, chats }, group, groups, drag, step, projectNa
         aria-keyshortcuts={step && MOVE_KEYS}
         aria-expanded={canFold || isSearch && shown.length > 0 ? isUnfolded : undefined}
         testId={`agent-item-${agentRefSlug(agentRef)}`}
-        media={<AgentAvatar agent={agent} mood={moodOf(answers.unread > 0 || answers.isUnseen ? open : open.map((t) => ({ ...t, unread: 0 })), agent)} size="lg" isStill mark={faceMark(spoken) ?? (broken ? 'error' : undefined)} />}
+        media={<AgentAvatar agent={agent} mood={moodOf(answers.unread > 0 || answers.isUnseen ? open : open.map((t) => ({ ...t, unread: 0 })), agent)} size="list" mark={faceMark(spoken) ?? (broken ? 'error' : undefined)} />}
         name={agent.name}
         mark={[...(mark ? [mark] : []), ...(project ? [project] : [])].join(' · ') || null}
         about={about}
@@ -428,7 +428,7 @@ function NewAgentRow({ now, onClick }: { now: number; onClick: () => void }) {
     <ListRow
       aria-level={1}
       testId="list-making-agent"
-      media={<AgentAvatar agent={{ provider: 'claude', builtin: false, face: form.face, color: form.color }} size="lg" isStill />}
+      media={<AgentAvatar agent={{ provider: 'claude', builtin: false, face: form.face, color: form.color }} size="list" />}
       name={displayNameOf(form.name, freeName, [])}
       line={form.purpose.trim() ? { text: form.purpose } : null}
       now={now}
