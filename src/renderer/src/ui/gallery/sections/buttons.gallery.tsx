@@ -3,7 +3,7 @@ import type { CSSProperties, ReactNode } from 'react';
 import { Button, type ButtonVariant } from '../../Button';
 import { IconButton } from '../../IconButton';
 import { Tooltip } from '../../Tooltip';
-import type { Size } from '../../types';
+import type { IconButtonSize, Size } from '../../types';
 import type { GallerySection } from '../types';
 
 const SIZES: Size[] = ['sm', 'md', 'lg'];
@@ -54,7 +54,7 @@ function ButtonGrid({ size }: { size: Size }) {
   );
 }
 
-function IconButtonGrid({ size }: { size: Size }) {
+function IconButtonGrid({ size }: { size: IconButtonSize }) {
   const states = [
     ...STATES.filter((s) => s.id !== 'loading'),
     { id: 'pressed', label: 'pressed', pressed: true } as const,
@@ -99,7 +99,7 @@ function ButtonsGallery() {
         <Button iconRight="external">Open</Button>
         <Button variant="ghost" icon="refresh">Refresh</Button>
       </div>
-      {SIZES.map((size) => (
+      {(['xs', ...SIZES] as const).map((size) => (
         <div key={size}>
           <h3 style={heading}>IconButton, size {size}</h3>
           <IconButtonGrid size={size} />

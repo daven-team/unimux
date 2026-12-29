@@ -1,6 +1,6 @@
 // Gallery: lists. A whole panel (PanelHeader with a subtitle and actions, PanelToolbar with a search field, a listbox of
 // Items with media, descriptions, meta badges and row actions) in normal and compact density, every row state pinned
-// (hover, focus, pressed, selected), a list and a tree, an empty list, and Tabs with icons, badges and pinned states.
+// (hover, focus, pressed, selected), a list and a tree, an empty list, the three densities, and the two kinds of tabs.
 import { useState, type CSSProperties, type ReactNode } from 'react';
 import { Badge } from '../../Badge';
 import { EmptyState } from '../../EmptyState';
@@ -9,7 +9,9 @@ import { IconButton } from '../../IconButton';
 import { Item } from '../../Item';
 import { PanelHeader, PanelList, PanelToolbar } from '../../Panel';
 import { SearchField } from '../../SearchField';
-import { Tabs } from '../../Tabs';
+import { SegmentedControl } from '../../SegmentedControl';
+import { Switch } from '../../Switch';
+import { WindowTabs } from '../../WindowTabs';
 import type { GallerySection } from '../types';
 
 const panels: CSSProperties = { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(var(--dialog-w-sm), 1fr))', alignItems: 'start', gap: 'var(--space-6)' };
@@ -18,6 +20,8 @@ const column: CSSProperties = { display: 'grid', gap: 'var(--space-5)', justifyI
 const sample: CSSProperties = { display: 'grid', gap: 'var(--space-2)' };
 const caption: CSSProperties = { color: 'var(--text-secondary)', fontSize: 'var(--text-xs)' };
 const heading: CSSProperties = { margin: 'var(--space-6) 0 var(--space-4)', color: 'var(--text-primary)', fontSize: 'var(--text-lg)', fontWeight: 'var(--weight-semibold)' };
+
+const face: CSSProperties = { width: 'var(--list-face)', height: 'var(--list-face)', borderRadius: 'var(--radius-pill)', background: 'var(--surface-track)' };
 
 const PROJECTS = [
   { id: 'atlas', name: 'Atlas', path: 'D:/work/atlas', cells: 4 },
@@ -114,27 +118,43 @@ function EmptyPanel() {
   );
 }
 
-const TAB_SETS = [
-  { label: 'text', tabs: [{ id: 'all', label: 'All' }, { id: 'open', label: 'Open' }, { id: 'done', label: 'Done' }] },
-  { label: 'icons and badges', tabs: [{ id: 'threads', label: 'Threads', icon: 'threads' as const, badge: '3' }, { id: 'agents', label: 'Agents', icon: 'agent' as const }, { id: 'usage', label: 'Usage', icon: 'usage' as const, badge: <Badge tone="warning" dot>limit</Badge> }] },
-  { label: 'many tabs (scrolls)', tabs: ['Overview', 'Sessions', 'Providers', 'Accounts', 'Limits', 'History', 'Exports', 'Advanced', 'Diagnostics'].map((l) => ({ id: l.toLowerCase(), label: l })) },
-];
+/** The three heights of a row. */
+function Densities() {
+  const [on, setOn] = useState(true);
+  return (
+    <div style={panel}>
+      <PanelHeader title="Densities" />
+      <PanelList ariaLabel="Densities">
+        <Item title="One line" media={<Icon name="folder" size={16} />} meta="12:04" onClick={noop} />
+        <Item density="two" title="Two lines beside a face" description="What it said last, or what it is doing" media={<span style={face} />} meta="12:04" onClick={noop} selected />
+        <Item density="setting" title="A setting" description="One sentence that says what it does; a long one wraps and is never cut." meta={<Switch label="A setting" checked={on} onChange={setOn} />} />
+      </PanelList>
+    </div>
+  );
+}
 
+const FILES = ['main.ts', 'server.config.ts', 'README.md', 'a-file-with-a-name-that-nobody-wants-to-read-to-its-end.test.ts', 'styles.css', 'index.html', 'package.json', 'tokens.css', 'migrate-2026-12-29.sql'];
+
+/** Views of one place are segments, open things are window tabs; there is no third kind. */
 function TabsSamples() {
-  const [values, setValues] = useState<string[]>(TAB_SETS.map((s) => s.tabs[0].id));
+  const [view, setView] = useState('all');
+  const [part, setPart] = useState('info');
+  const [file, setFile] = useState(FILES[0]);
   return (
     <div style={column}>
-      {TAB_SETS.map((set, i) => (
-        <Sample key={set.label} label={set.label}>
-          <Tabs ariaLabel={`Tabs: ${set.label}`} value={values[i]} tabs={set.tabs} onChange={(id) => setValues((v) => v.map((x, j) => (j === i ? id : x)))} />
-        </Sample>
-      ))}
+      <Sample label="SegmentedControl tabs: views of one place">
+        <div><SegmentedControl tabs ariaLabel="Chats" value={view} onChange={setView} options={[{ value: 'all', label: 'All' }, { value: 'unread', label: 'Unread', badge: 3 }]} /></div>
+        <div><SegmentedControl tabs size="sm" ariaLabel="Views of the server" value={part} onChange={setPart} options={[{ value: 'info', label: 'Info', icon: 'info' }, { value: 'slow', label: 'Slow commands', badge: 12 }, { value: 'clients', label: 'Clients', badge: <Badge tone="danger">error</Badge> }]} /></div>
+      </Sample>
+      <Sample label="WindowTabs: open things, any number of them; the row scrolls">
+        <WindowTabs ariaLabel="Open files" value={file} onChange={setFile} tabs={FILES.map((name, i) => ({ id: name, label: name, icon: 'file', badge: i === 2 ? 4 : i === 4 ? <Badge tone="danger">error</Badge> : undefined }))} />
+      </Sample>
       <Sample label="pinned states: hover, focus-visible, pressed">
         <div style={{ display: 'flex', gap: 'var(--space-6)' }}>
           {['is-hover', 'is-focus', 'is-active'].map((state) => (
-            <div key={state} role="tablist" aria-label={`Tab ${state}`} className="ui-tabs">
-              <button type="button" role="tab" aria-selected="false" tabIndex={-1} className={`ui-tabs__tab ${state}`}><span className="ui-tabs__label">{state.slice(3)}</span></button>
-              <button type="button" role="tab" aria-selected="true" tabIndex={-1} className={`ui-tabs__tab is-selected ${state}`}><span className="ui-tabs__label">selected</span></button>
+            <div key={state} role="tablist" aria-label={`Tab ${state}`} className="ui-window-tabs">
+              <button type="button" role="tab" aria-selected="false" tabIndex={-1} className={`ui-window-tabs__tab ${state}`}>{state.slice(3)}</button>
+              <button type="button" role="tab" aria-selected="true" tabIndex={-1} className={`ui-window-tabs__tab is-selected ${state}`}>selected</button>
             </div>
           ))}
         </div>
@@ -157,6 +177,7 @@ function ListsGallery() {
         <RowStates />
         <TreeSample />
         <EmptyPanel />
+        <Densities />
       </div>
 
       <h3 style={heading}>Tabs</h3>
