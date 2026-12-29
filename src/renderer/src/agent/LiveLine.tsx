@@ -76,10 +76,9 @@ interface LineProps {
   isOpen: boolean;
 }
 
-/** The one face of the window that moves. */
-function Face({ thread, isWaiting }: { thread: ChatThread; isWaiting: boolean }) {
+function Face({ thread, kind }: { thread: ChatThread; kind: Live['kind'] | undefined }) {
   const agent = useAgent(thread.agentRef, thread.provider);
-  return <AgentAvatar agent={agent} size="live" isLive mood={moodOf([thread], agent, isWaiting ? 'needsYou' : 'working')} />;
+  return <AgentAvatar agent={agent} size="live" mood={moodOf([thread], agent, kind === 'waiting' ? 'needsYou' : 'working')} life={kind === 'thinking' ? 'thinking' : null} />;
 }
 
 function Line({ threadId, turnId, isOpen, isWorking }: LineProps & { isWorking: boolean }) {
@@ -105,7 +104,7 @@ function Line({ threadId, turnId, isOpen, isWorking }: LineProps & { isWorking: 
   );
   return (
     <div className="chat-live" aria-live="off" data-testid="chat-live">
-      {thread && <Face thread={thread} isWaiting={live?.kind === 'waiting'} />}
+      {thread && <Face thread={thread} kind={live?.kind} />}
       {turnId === null ? <span className="chat-live__words">{words}</span> : (
         // The list keeps its end in sight by the class (`onClickCapture`). The clock is no part of the name, which would change with
         // every second under the focus.

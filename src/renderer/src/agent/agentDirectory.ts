@@ -1,12 +1,13 @@
 /** The agents of Agent mode and what their threads say about them: the list on the left, the tabs and the chat read it from here. */
 import { useMemo } from 'react';
 import { create } from 'zustand';
-import { builtInFace, FACE_COLORS, type FaceId, type FaceMood } from '../../../shared/agentFaces';
+import { builtInFace, FACE_COLORS, nearestTint, type FaceId, type FaceMood } from '../../../shared/agentFaces';
 import { parseAgentRef } from '../../../shared/catalog';
 import type { ChatThread, PermissionLevel } from '../../../shared/chat';
 import { agentName } from '../../../shared/conductor';
 import { providerDisplayName, type ProviderId, type ProviderNameSource, type ProviderView } from '../../../shared/providers';
 import { PROVIDER_REGISTRY } from '../../../shared/providers.gen';
+import { keepGuests, SEATS, type Guest } from '../bridge/openingFaces';
 import { faceColor, faceOf } from './agentFace';
 
 export interface AgentSummary {
@@ -157,6 +158,17 @@ export function goneAgents(
   const told = [...refs.map((agentRef) => ({ agentRef, provider: undefined })), ...threads];
   const lost = new Map(told.filter((t) => !known.has(t.agentRef)).map((t) => [t.agentRef, unlistedAgent(t.agentRef, t.provider, settings, activeProjectId)]));
   return [...lost.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** Those who were used last greet the user at the next start (bridge/openingPlay.ts). `threads`: the newest first. */
+export function keepLastFaces(threads: readonly ChatThread[], agents: readonly AgentSummary[]): void {
+  const last = new Map<string, Guest>();
+  for (const { agentRef } of threads) {
+    const agent = last.size < SEATS ? agents.find((one) => one.agentRef === agentRef) : undefined;
+    if (agent) last.set(`${agent.face} ${nearestTint(agent.color)}`, [agent.face, nearestTint(agent.color)]);
+  }
+  // Before the agents are read nobody is known, which says nothing about them.
+  if (last.size > 0) keepGuests([...last.values()]);
 }
 
 /** `cutOff`: the end of unimux cut its work off, and it waits for "Kontynuuj". `limit` passes by itself. */

@@ -173,6 +173,8 @@ describe('the live line', () => {
     await import(/* @vite-ignore */ `${src}agent/mainHost`);
   });
   beforeEach(async () => {
+    // Whether its face is in sight is told by the browser alone (face-moves.test.ts).
+    vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} });
     thread = `live${++nextThread}`;
     vi.useFakeTimers({ now: 1_000_000 });
     setAppMode('agent');
