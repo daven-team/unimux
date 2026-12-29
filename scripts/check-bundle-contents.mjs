@@ -3,7 +3,8 @@
 //   - a Node runtime (node.exe / node, libnode.*),
 //   - a native Node addon (*.node),
 //   - JavaScript outside the renderer bundle (*.js / *.mjs / *.cjs files, a node_modules folder, an Electron app.asar):
-//     the renderer's JS is embedded in the unimux binary by tauri::generate_context! and never ships as a file.
+//     the renderer's JS is embedded in the unimux binary by tauri::generate_context! and never ships as a file,
+//   - a missing `unimux-voice` beside the app: a build without `--features voice-engine` would have no voice and say nothing.
 //
 // What it reads, per bundle folder (src-tauri/target[/<triple>]/release/bundle, or the folders / files given):
 //   - Windows: every file the NSIS installer installs, from the installer script Tauri generated next to it
@@ -15,7 +16,7 @@
 //   npm run check:bundle -- --target <triple>  the bundle of one cross target (CI)
 //   npm run check:bundle -- <path> ...         a bundle folder, a .app or an installer.nsi
 //
-// Exit code 0: clean; 1: forbidden content (listed); 2: nothing to check.
+// Exit code 0: clean; 1: forbidden or missing content (listed); 2: nothing to check.
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -33,6 +34,12 @@ export function forbidden(path) {
   if (name === 'app.asar' || name.endsWith('.asar')) return 'an Electron app archive';
   if (parts.some((p) => p.toLowerCase() === 'node_modules')) return 'a node_modules folder';
   return null;
+}
+
+/** The programs without which the app is not whole, that are not among these installed files. */
+export function missing(files) {
+  const has = (path) => files.some((file) => file.toLowerCase() === path);
+  return has('unimux-voice.exe') || has('contents/macos/unimux-voice') ? [] : ['unimux-voice'];
 }
 
 /** Every file below `dir`, relative with forward slashes. */
@@ -84,12 +91,12 @@ function defaultBundles(triple) {
   return [...new Set(profiles)].map((p) => join(p, 'bundle')).filter((b) => existsSync(b) && statSync(b).isDirectory());
 }
 
-/** [{what, files: [install path]}] of one argument: a bundle folder, an .app, or an installer.nsi. */
+/** [{what, files: [install path], isApp: whether it is the whole app}] of one argument: a bundle folder, an .app, or an installer.nsi. */
 function inspect(path) {
   const out = [];
   const stat = statSync(path);
-  if (stat.isFile() && /\.nsi$/i.test(path)) return [{ what: path, files: nsisFiles(path) }];
-  if (stat.isDirectory() && /\.app$/i.test(path)) return [{ what: path, files: walk(path) }];
+  if (stat.isFile() && /\.nsi$/i.test(path)) return [{ what: path, files: nsisFiles(path), isApp: true }];
+  if (stat.isDirectory() && /\.app$/i.test(path)) return [{ what: path, files: walk(path), isApp: true }];
   if (!stat.isDirectory()) throw new Error(`${path}: give a bundle folder, a .app or an installer.nsi`);
   // A bundle folder: bundle/nsis/*.exe (with release/nsis/<arch>/installer.nsi), bundle/macos/*.app, bundle/dmg.
   const release = dirname(path);
@@ -98,12 +105,12 @@ function inspect(path) {
     const installers = readdirSync(nsisDir).filter((f) => /\.exe$/i.test(f));
     const scripts = existsSync(join(release, 'nsis')) ? readdirSync(join(release, 'nsis')).map((a) => join(release, 'nsis', a, 'installer.nsi')).filter(existsSync) : [];
     if (installers.length && !scripts.length) throw new Error(`${nsisDir}: no installer.nsi next to the installer (${join(release, 'nsis')}); rebuild the bundle`);
-    for (const script of scripts) out.push({ what: `${installers.map((i) => join(nsisDir, i)).join(', ') || nsisDir} (${script})`, files: nsisFiles(script) });
+    for (const script of scripts) out.push({ what: `${installers.map((i) => join(nsisDir, i)).join(', ') || nsisDir} (${script})`, files: nsisFiles(script), isApp: true });
     // What the installer packs from the release folder (bundle.resources are staged there).
     if (existsSync(join(release, 'resources'))) out.push({ what: join(release, 'resources'), files: walk(join(release, 'resources')).map((f) => `resources/${f}`) });
   }
   const macDir = join(path, 'macos');
-  if (existsSync(macDir)) for (const app of readdirSync(macDir).filter((f) => /\.app$/i.test(f))) out.push({ what: join(macDir, app), files: walk(join(macDir, app)) });
+  if (existsSync(macDir)) for (const app of readdirSync(macDir).filter((f) => /\.app$/i.test(f))) out.push({ what: join(macDir, app), files: walk(join(macDir, app)), isApp: true });
   if (!out.length) throw new Error(`${path}: no NSIS installer and no .app in this bundle folder`);
   return out;
 }
@@ -123,8 +130,9 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   for (const target of targets) {
     let parts;
     try { parts = inspect(target); } catch (error) { console.error(`FAIL ${error.message}`); bad++; continue; }
-    for (const { what, files } of parts) {
+    for (const { what, files, isApp } of parts) {
       const problems = files.map((f) => [f, forbidden(f)]).filter(([, why]) => why);
+      if (isApp) for (const name of missing(files)) problems.push([name, 'missing (build with --features voice-engine)']);
       checked += files.length;
       if (problems.length) {
         bad += problems.length;
@@ -134,7 +142,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     }
   }
   if (bad) {
-    console.error(`\n${bad} problem(s): the bundle must carry no Node runtime, no .node addon and no JS outside the renderer bundle`);
+    console.error(`\n${bad} problem(s): the bundle must carry the voice program, no Node runtime, no .node addon and no JS outside the renderer bundle`);
     process.exit(1);
   }
   console.log(`\nbundle contents clean: ${checked} files, no Node runtime, no .node addon, no JS outside the renderer bundle`);

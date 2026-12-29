@@ -134,9 +134,12 @@ jobs:
           workspaces: src-tauri
           shared-key: release-${{ matrix.target }}
       - run: npm ci --no-audit --no-fund
+      - uses: ./.github/actions/voice-lib
+        with:
+          target: ${{ matrix.target }}
       # The binary only: compiling is what the cache keeps, the bundles are thrown away.
       - name: Release build (fills the cache)
-        run: npx tauri build --ci --target ${{ matrix.target }} --no-bundle
+        run: npx tauri build --ci --target ${{ matrix.target }} --no-bundle --features voice-engine
 
   # Fails in seconds when a tag does not match the version files (package.json, Cargo.toml, Cargo.lock, tauri.conf.json)
   # or has no release notes.
@@ -177,11 +180,16 @@ jobs:
           workspaces: src-tauri
           shared-key: release-${{ matrix.target }}
       - run: npm ci --no-audit --no-fund
+      - uses: ./.github/actions/voice-lib
+        with:
+          target: ${{ matrix.target }}
+          check: true
       # beforeBuildCommand builds the renderer; the bundle targets come from tauri.conf.json (NSIS) and
       # tauri.macos.conf.json (app + dmg, ad-hoc signature). The updater archive and the signatures are made below.
       - name: Package application
-        run: npx tauri build --ci --target ${{ matrix.target }}
-      # No Node in the shipped app (PLAN R1): no node.exe, no .node addon, no JS outside the renderer bundle.
+        run: npx tauri build --ci --target ${{ matrix.target }} --features voice-engine
+      # No Node in the shipped app (PLAN R1): no node.exe, no .node addon, no JS outside the renderer bundle; the voice
+      # program is there.
       - name: Bundle carries no Node
         run: npm run check:bundle -- --target ${{ matrix.target }}
       - name: Release build has no dev overrides

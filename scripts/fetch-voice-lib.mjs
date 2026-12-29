@@ -3,12 +3,12 @@
 // with the feature `voice-engine` need it; scripts/msvc-run.mjs calls this for them.
 //
 // Where it goes: UNIMUX_SHERPA_DIR, else a folder of this computer outside of the repository (see `rootDir`):
-//   dl/<archive>          the archives (CI keeps this folder in its cache; they are checked in every run)
+//   dl/                   the archives and the pause detector, which is built into the program (CI keeps this folder in
+//                         its cache; they are checked in every run)
 //   <rust target>/lib     the unpacked library; `checked.json` beside it says from which archive
-//   silero_vad_v5.onnx    the pause detector, built into the program
 //
 //   node scripts/fetch-voice-lib.mjs [--target <rust target>] [--github-env]
-// --github-env hands SHERPA_ONNX_LIB_DIR and UNIMUX_SILERO on to the next steps of a CI job; else they are printed.
+// --github-env hands SHERPA_ONNX_LIB_DIR, UNIMUX_SILERO and the folder itself on to the next steps of a CI job.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { appendFileSync, createReadStream, createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -107,7 +107,7 @@ export async function voiceEnv(target = hostTarget()) {
   if (!wanted) throw new Error(`the voice engine has no library for ${target}`);
   const root = rootDir();
   mkdirSync(join(root, 'dl'), { recursive: true });
-  const [folder, silero] = [join(root, target), join(root, SILERO.file)];
+  const [folder, silero] = [join(root, target), join(root, 'dl', SILERO.file)];
   const checked = join(folder, 'checked.json');
   await fetchChecked(SILERO, silero);
   const isThere = existsSync(checked) && JSON.parse(readFileSync(checked, 'utf8')).sha256 === wanted.sha256;
@@ -133,7 +133,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const args = process.argv.slice(2);
   try {
     const lines = Object.entries(await voiceEnv(targetOf(args))).map(([name, value]) => `${name}=${value}`);
-    if (args.includes('--github-env')) appendFileSync(process.env.GITHUB_ENV, `${lines.join('\n')}\n`);
+    if (args.includes('--github-env')) appendFileSync(process.env.GITHUB_ENV, `${[...lines, `UNIMUX_SHERPA_DIR=${rootDir()}`].join('\n')}\n`);
     console.log(lines.join('\n'));
   } catch (error) {
     console.error(`fetch-voice-lib: ${error.message}`);

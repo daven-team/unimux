@@ -50,9 +50,12 @@ function installRelease() {
   const result = spawnSync(found[0], ['/S', `/D=${dir}`], { stdio: 'inherit', windowsHide: true, windowsVerbatimArguments: true, timeout: 300_000 });
   if (result.status !== 0) throw new Error(`The installer failed: exit ${result.status ?? result.error?.message}`);
   // The pty runtime travels as bundle resources (tauri.windows.conf.json): without them no terminal starts.
-  for (const file of ['unimux.exe', 'resources/conpty/x64/conpty.dll', 'resources/conpty/x64/OpenConsole.exe']) {
+  for (const file of ['unimux.exe', 'unimux-voice.exe', 'resources/conpty/x64/conpty.dll', 'resources/conpty/x64/OpenConsole.exe']) {
     if (!existsSync(join(dir, file))) throw new Error(`The installer did not write ${file}`);
   }
+  // It does what it is for only with models, but whether its library works on this Windows is seen without them.
+  const voice = spawnSync(join(dir, 'unimux-voice.exe'), ['--check'], { encoding: 'utf8', windowsHide: true, timeout: 60_000 });
+  if (voice.status !== 0) throw new Error(`The installed unimux-voice.exe does not work: exit ${voice.status ?? voice.error?.message}`);
   console.log(`Installed ${found[0]} into ${dir}`);
   return join(dir, 'unimux.exe');
 }

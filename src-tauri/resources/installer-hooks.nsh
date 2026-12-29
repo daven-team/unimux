@@ -19,6 +19,10 @@
 ; Only the product `unimux` runs them: the harness payloads (scripts/verify-update-*.mjs, productName unimux-u1 / unimux-u2)
 ; must never adopt the real Electron install or write into the real %APPDATA%.
 ;
+; Voice (1.3.0): `unimux-voice.exe` beside the app ends with it; PREINSTALL waits for that too, as its file is replaced. An
+; uninstall removes the downloaded voice models (%LOCALAPPDATA%\unimux-voice, up to 1.2 GB); an update and "uninstall before
+; installing" keep them.
+;
 ; Nothing here deletes user data: the data dir (%APPDATA%\unimux or the legacy %APPDATA%\ajzakomator) is never touched
 ; except for the `update\installer-done` marker, and the hand deletion only names files of the Electron runtime.
 
@@ -60,6 +64,17 @@ Var UnimuxMachineDesktop
     Sleep 500
     IntOp $R9 $R9 + 1
   ${Loop}
+!macroend
+
+; The voice program of an app that has ended ends with it (a job of Windows). One that is still there after 30 s hangs, and its
+; file could not be replaced or deleted.
+!macro UNIMUX_END_VOICE
+  !insertmacro UNIMUX_WAIT_FOR_EXIT "$INSTDIR\unimux-voice.exe"
+  ${If} $R8 = 1
+    nsis_tauri_utils::KillProcessCurrentUser "unimux-voice.exe"
+    Pop $0
+    Sleep 500
+  ${EndIf}
 !macroend
 
 ; The files an Electron 45 build of unimux 1.1.x installs. Only these go when its uninstaller could not run: the install dir
@@ -355,6 +370,10 @@ Var UnimuxMachineDesktop
     !insertmacro UNIMUX_WAIT_FOR_EXIT "$UnimuxMachineDir\${MAINBINARYNAME}.exe"
   ${EndIf}
   !insertmacro UNIMUX_WAIT_FOR_EXIT "$INSTDIR\${MAINBINARYNAME}.exe"
+  ; While the app still runs, the user has yet to answer the template's question about it, and their voice goes on.
+  ${If} $R8 = 0
+    !insertmacro UNIMUX_END_VOICE
+  ${EndIf}
 
   ; 3b. The all-users uninstaller, elevated, from a copy. Not `--updated`: it removes the all-users shortcuts it made. A
   ;     declined prompt leaves the old app installed; 1.2.x works anyway and the user can remove 1.1.x in Apps & features.
@@ -470,5 +489,19 @@ Var UnimuxMachineDesktop
 !if "${PRODUCTNAME}" == "unimux"
   ; After the files are gone (a cancelled uninstall keeps the registration): "Open with", Default apps and the context menu.
   !insertmacro UNIMUX_UNREGISTER_OPEN_WITH
+
+  ; The app was closed a moment ago: its voice program may have been a little later, and then its file is still here.
+  ${If} ${FileExists} "$INSTDIR\unimux-voice.exe"
+    !insertmacro UNIMUX_END_VOICE
+    Delete "$INSTDIR\unimux-voice.exe"
+    RMDir "$INSTDIR"
+  ${EndIf}
+  ; The models. The installer runs this uninstaller in place when the user chose "uninstall before installing" (a plain
+  ; uninstall runs from a copy in the temp folder): unimux stays, so they do.
+  ${If} $UpdateMode <> 1
+  ${AndIf} $EXEDIR != $INSTDIR
+    RMDir /r "$LOCALAPPDATA\unimux-voice"
+  ${EndIf}
+  ClearErrors
 !endif
 !macroend

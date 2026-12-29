@@ -3,7 +3,7 @@
 //
 //   node scripts/test-build.mjs [--root D:\Projekty\_unimux-test-130] [--no-build] [--fresh]
 //
-// It builds (`npm run build:check`, not with --no-build), copies the state once (`<root>\data` stays as the user left it;
+// It builds (`npm run build:check:voice`, not with --no-build), copies the state once (`<root>\data` stays as the user left it;
 // --fresh throws it away and copies again) and writes `<root>\start-unimux-1.3.0-test.cmd`. It starts nothing itself.
 //
 // Unlike the checks, the app the user starts then has their real folders, CLIs and sign-ins. So the copy keeps every name,
@@ -184,7 +184,7 @@ function main() {
   // The start file is written before the data: a data folder without it is someone else's.
   if (existsSync(data) && !existsSync(start)) throw new Error(`${data} was not made by this script: choose another --root`);
 
-  if (!values['no-build']) execSync('npm run build:check', { cwd: REPO, stdio: 'inherit' });
+  if (!values['no-build']) execSync('npm run build:check:voice', { cwd: REPO, stdio: 'inherit' });
   const exe = win32.join(REPO, 'src-tauri', 'target', 'check', 'release', 'unimux.exe');
   if (!existsSync(exe)) throw new Error('no check build found: run this without --no-build');
 
