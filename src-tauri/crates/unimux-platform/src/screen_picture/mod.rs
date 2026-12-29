@@ -3,13 +3,14 @@
 //!
 //! Our windows usually cover what the user asks about, so they are left out of the picture. There are two ways ([`Way`]), and
 //! [`FIRST`] says which one is tried first. Whatever happens, they come back: [`Out`] puts them back when it is dropped (also by
-//! a panic), a second thread does it when the picture takes longer than [`LIMIT`], and both ways are marks on the window itself,
-//! which end with it when the app does.
+//! a panic), a second thread does it when the picture takes longer than [`LIMIT`] (they may be in it then, so there is none),
+//! and both ways are marks on the window itself, which end with it when the app does.
 
 #[cfg(windows)]
 mod win;
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
 use std::time::Duration;
 
@@ -73,6 +74,8 @@ pub enum Failure {
     NoDisplay,
     /// Our windows could not be left out, or the screen could not be read.
     NoPicture,
+    /// It took so long that our windows came back meanwhile, so they may be in it.
+    Late,
     /// There was nothing where our windows are, so the user would get an empty picture.
     Empty,
     /// Not on this system.
@@ -100,24 +103,36 @@ struct Out<D: Desktop> {
     desktop: Arc<D>,
     windows: Vec<isize>,
     way: Way,
+    /// They are back although this still lives.
+    is_late: Arc<AtomicBool>,
     /// Ends the thread that watches the time when it goes.
     _over: Sender<()>,
 }
 
 impl<D: Desktop> Out<D> {
-    /// `None`: one of them cannot be left out that way, or nobody could watch the time. Then all of them are back.
-    fn new(desktop: &Arc<D>, windows: Vec<isize>, way: Way, limit: Duration) -> Option<Self> {
+    /// An error: one of them cannot be left out that way, or nobody could watch the time. Then all of them are back.
+    fn new(desktop: &Arc<D>, windows: Vec<isize>, way: Way, limit: Duration) -> Result<Self, Failure> {
         let (over, is_over) = channel::<()>();
         let (watched, all) = (desktop.clone(), windows.clone());
+        let is_late = Arc::new(AtomicBool::new(false));
+        let late = is_late.clone();
         let watch = move || {
             // Again and again: a call that hung may go on and take out another one.
             while is_over.recv_timeout(limit) == Err(RecvTimeoutError::Timeout) {
+                // Before the first one is back: a picture that does not see this mark has none of them.
+                late.store(true, Ordering::SeqCst);
                 all.iter().for_each(|window| watched.put_back(*window, way));
             }
         };
-        std::thread::Builder::new().name("screen-picture".into()).spawn(watch).ok()?;
-        let out = Self { desktop: desktop.clone(), windows, way, _over: over };
-        out.windows.iter().all(|window| desktop.put_out(*window, way)).then_some(out)
+        std::thread::Builder::new().name("screen-picture".into()).spawn(watch).map_err(|_| Failure::NoPicture)?;
+        let out = Self { desktop: desktop.clone(), windows, way, is_late, _over: over };
+        let are_out = out.windows.iter().all(|window| desktop.put_out(*window, way));
+        out.in_time()?;
+        if are_out { Ok(out) } else { Err(Failure::NoPicture) }
+    }
+
+    fn in_time(&self) -> Result<(), Failure> {
+        if self.is_late.load(Ordering::SeqCst) { Err(Failure::Late) } else { Ok(()) }
     }
 }
 
@@ -160,19 +175,27 @@ fn take_from<D: Desktop>(desktop: &Arc<D>, displays: &[Place], first: Way, limit
     }
     let (ours, places): (Vec<isize>, Vec<Place>) = desktop.own().into_iter().unzip();
     let others = desktop.others();
-    let picture = |way: Way| -> Option<Vec<Shot>> {
-        let _out = Out::new(desktop, ours.clone(), way, limit)?;
+    let picture = |way: Way| -> Result<Vec<Shot>, Failure> {
+        let out = Out::new(desktop, ours.clone(), way, limit)?;
         desktop.settle(way);
         let shot = |display: &Place| {
             let windows = others.iter().filter_map(|window| window.on(display)).collect();
-            desktop.copy(display).map(|rgba| Shot { display: *display, rgba, windows })
+            let rgba = desktop.copy(display).ok_or(Failure::NoPicture)?;
+            // Asked after the pixels, not before.
+            out.in_time()?;
+            Ok(Shot { display: *display, rgba, windows })
         };
         displays.iter().map(shot).collect()
     };
     let mut failure = Failure::NoPicture;
     let second = if first == Way::Exclude { Way::Cloak } else { Way::Exclude };
     for way in [first, second] {
-        let Some(shots) = picture(way) else { continue };
+        let shots = match picture(way) {
+            Ok(shots) => shots,
+            // The other way takes longer still, and the user waits.
+            Err(Failure::Late) => return Err(Failure::Late),
+            Err(_) => continue,
+        };
         // With our windows really gone, what is seen there is what is there.
         if !shots.iter().all(is_black) && (way == Way::Cloak || !has_hole(&shots, &places)) {
             return Ok(shots);
@@ -243,7 +266,6 @@ fn paint(display: Place, windows: &[Place]) -> Shot {
 mod tests {
     use super::*;
     use parking_lot::Mutex;
-    use std::sync::atomic::{AtomicBool, Ordering};
 
     const DISPLAY: Place = Place { x: -500, y: 0, width: 500, height: 450 };
     const OURS: Place = Place { x: -500, y: 0, width: 450, height: 420 };
@@ -351,7 +373,7 @@ mod tests {
     fn our_windows_are_back_in_time_when_the_picture_hangs() {
         let desktop = Arc::new(Made { hangs: AtomicBool::new(true), ..Default::default() });
         let hung = desktop.clone();
-        let picture = std::thread::spawn(move || take_from(&hung, &[DISPLAY], Way::Cloak, Duration::from_millis(60)));
+        let picture = std::thread::spawn(move || take_from(&hung, &[DISPLAY, DISPLAY], Way::Cloak, Duration::from_millis(60)));
         let end = std::time::Instant::now() + Duration::from_secs(10);
         while desktop.ways.lock().is_empty() || !desktop.out.lock().is_empty() {
             assert!(std::time::Instant::now() < end, "they stayed away");
@@ -361,7 +383,8 @@ mod tests {
         // The thread would wait forever.
         desktop.out.lock().extend([(1, Way::Cloak), (2, Way::Cloak)]);
         desktop.hangs.store(false, Ordering::SeqCst);
-        let _ = picture.join();
+        assert_eq!(picture.join().unwrap(), Err(Failure::Late), "unimux may be in what was read after that");
+        assert_eq!(*desktop.ways.lock(), [Way::Cloak], "and nobody waits for the other way too");
     }
 
     #[test]

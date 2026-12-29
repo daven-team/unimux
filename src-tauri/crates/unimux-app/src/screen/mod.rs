@@ -183,6 +183,18 @@ fn pictures(is_offscreen: bool, real: impl FnOnce() -> Result<Vec<Shot>, Failure
     if is_offscreen { Ok(made_up()) } else { real() }
 }
 
+/// Who has the keyboard, as far as it matters here.
+#[cfg_attr(not(windows), allow(dead_code, reason = "Windows only"))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Front {
+    /// One of the windows with the picture.
+    Picture,
+    /// Another window of unimux, or nobody for a moment: it may be taken from there.
+    Ours,
+    /// Another program. It is never taken from that.
+    Other,
+}
+
 /// What the watch over the windows sees.
 #[cfg_attr(not(windows), allow(dead_code, reason = "Windows only"))]
 #[derive(Debug, Clone, Copy)]
@@ -191,8 +203,10 @@ struct Look {
     is_shown: bool,
     /// The displays are where they were, and the window that asked is still there.
     is_same: bool,
-    /// How many looks in a row another program was in front; the first moment on the screen does not count.
+    /// How many looks in a row another window was in front; the first moment on the screen does not count.
     away: u32,
+    /// One of them had the keyboard at some time.
+    had_keys: bool,
 }
 
 /// Whether the windows go without a word of the user.
@@ -201,8 +215,12 @@ fn over(look: Look) -> Option<Taken> {
     if !look.is_shown {
         return (look.waited >= READY_IN).then_some(Taken::Failed);
     }
-    // One look may fall between two of our own windows.
-    (!look.is_same || look.away >= 2).then_some(Taken::Cancelled)
+    if !look.is_same {
+        return Some(Taken::Cancelled);
+    }
+    // One look may fall between two of our own windows. Whoever leaves knows why the picture went; when it never got the
+    // keyboard, it only flashed up, and that has to be said.
+    (look.away >= 2).then_some(if look.had_keys { Taken::Cancelled } else { Taken::Failed })
 }
 
 /// Takes the screens for `caller` and answers when the user is done.
@@ -310,11 +328,13 @@ mod tests {
 
     #[test]
     fn the_windows_never_stay_when_nobody_can_use_them() {
-        let good = Look { waited: Duration::from_secs(60), is_shown: true, is_same: true, away: 0 };
+        let good = Look { waited: Duration::from_secs(60), is_shown: true, is_same: true, away: 0, had_keys: true };
         assert_eq!(over(good), None, "the user may take their time");
         assert_eq!(over(Look { away: 1, ..good }), None);
         assert_eq!(over(Look { away: 2, ..good }), Some(Taken::Cancelled), "another program");
-        assert_eq!(over(Look { is_same: false, ..good }), Some(Taken::Cancelled), "a display went");
+        assert_eq!(over(Look { away: 2, had_keys: false, ..good }), Some(Taken::Failed), "it never had the keyboard: a word");
+        assert_eq!(over(Look { had_keys: false, ..good }), None, "it still comes up");
+        assert_eq!(over(Look { is_same: false, had_keys: false, ..good }), Some(Taken::Cancelled), "a display went");
         let waits = |seconds| over(Look { waited: Duration::from_secs(seconds), is_shown: false, away: 9, ..good });
         assert_eq!((waits(9), waits(10)), (None, Some(Taken::Failed)));
     }

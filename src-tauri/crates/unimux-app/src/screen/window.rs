@@ -14,11 +14,11 @@ use windows::Win32::Graphics::Dwm::{
     DWMWA_TRANSITIONS_FORCEDISABLED, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND, DwmSetWindowAttribute,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GWL_EXSTYLE, GetForegroundWindow, GetWindowLongPtrW, GetWindowThreadProcessId, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOSIZE,
-    SWP_NOZORDER, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, WS_EX_TOOLWINDOW,
+    GWL_EXSTYLE, GetForegroundWindow, GetWindowLongPtrW, GetWindowThreadProcessId, HWND_TOPMOST, IsWindowVisible, SWP_NOACTIVATE,
+    SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, WS_EX_TOOLWINDOW,
 };
 
-use super::{Look, Round, SCREENS, Taken, over};
+use super::{Front, Look, Round, SCREENS, Taken, over};
 use crate::context::{AppContext, app_origins};
 
 /// How often the watch looks.
@@ -112,7 +112,8 @@ fn build(ctx: &Arc<AppContext>, number: usize, place: Place) -> tauri::Result<()
     Ok(())
 }
 
-/// Brings up the window of a display whose page has drawn; the first one gets the keyboard.
+/// Brings up the window of a display whose page has drawn. The one under the pointer gets the keyboard, and the first that is
+/// there has it until then.
 pub fn show(ctx: &Arc<AppContext>, number: usize, place: Place) {
     crate::background::on_main(ctx, move |ctx| {
         // It may have ended since.
@@ -126,6 +127,10 @@ pub fn show(ctx: &Arc<AppContext>, number: usize, place: Place) {
         if ctx.overrides.offscreen {
             return crate::windows::show_offscreen(&window);
         }
+        // They went to another program while the picture was made: nothing may cover that one.
+        if front(ctx) == Front::Other {
+            return SCREENS.tell(Taken::Cancelled);
+        }
         // A palette and no window of its own to switch to; the dock and the island would take it for a film otherwise.
         // SAFETY: a live window of this app, on its thread.
         unsafe {
@@ -135,18 +140,50 @@ pub fn show(ctx: &Arc<AppContext>, number: usize, place: Place) {
         // SAFETY: as above.
         unsafe {
             let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), place.x, place.y, place.width, place.height, SWP_NOACTIVATE);
-            if number == 0 {
-                let _ = SetForegroundWindow(hwnd);
-            }
+        }
+        // The dock, the island and the small chat look for the top whenever another window comes to the front.
+        crate::desk::stay_behind(all(ctx).iter().filter_map(handle).collect());
+        if number == 0 || front(ctx) != Front::Picture {
+            take_keys(hwnd);
         }
     });
 }
 
-/// Whether one of these windows has the keyboard.
-fn is_in_front(ctx: &AppContext) -> bool {
-    // SAFETY: a plain query.
-    let front = unsafe { GetForegroundWindow() };
-    all(ctx).iter().filter_map(handle).any(|hwnd| hwnd == front)
+/// Whether it worked is seen by the next look at [`front`].
+fn take_keys(hwnd: HWND) {
+    // SAFETY: a window of this app; one that is gone answers with an error.
+    let _ = unsafe { SetForegroundWindow(hwnd) };
+}
+
+/// Asks for the keyboard once more, with the first window that is up.
+fn ask_for_keys(ctx: &Arc<AppContext>) {
+    crate::background::on_main(ctx, |ctx| {
+        let mut windows = all(ctx);
+        windows.sort_by_key(|window| super::number_of(window.label()));
+        // SAFETY: a plain query.
+        let shown = windows.iter().filter_map(handle).find(|hwnd| unsafe { IsWindowVisible(*hwnd) }.as_bool());
+        if let Some(hwnd) = shown.filter(|_| SCREENS.is_shown() && front(ctx) == Front::Ours) {
+            take_keys(hwnd);
+        }
+    });
+}
+
+/// Who has the keyboard.
+fn front(ctx: &AppContext) -> Front {
+    let mut process = 0;
+    // SAFETY: plain queries.
+    let front = unsafe {
+        let front = GetForegroundWindow();
+        GetWindowThreadProcessId(front, Some(&mut process));
+        front
+    };
+    if all(ctx).iter().filter_map(handle).any(|hwnd| hwnd == front) {
+        Front::Picture
+    } else if front.is_invalid() || process == std::process::id() {
+        Front::Ours
+    } else {
+        Front::Other
+    }
 }
 
 /// Builds the windows, the one under the pointer first, and waits for the end.
@@ -170,7 +207,7 @@ pub async fn run(ctx: &Arc<AppContext>, caller: &str, round: Round<'static>, mut
         }
     });
     let start = Instant::now();
-    let (mut shown_at, mut away) = (None::<Instant>, 0);
+    let (mut shown_at, mut away, mut had_keys) = (None::<Instant>, 0, false);
     let mut clock = tokio::time::interval(LOOKS);
     let taken = loop {
         tokio::select! {
@@ -181,11 +218,16 @@ pub async fn run(ctx: &Arc<AppContext>, caller: &str, round: Round<'static>, mut
                     shown_at.get_or_insert_with(Instant::now);
                 }
                 let has_come_up = shown_at.is_some_and(|at| at.elapsed() >= COMES_UP);
-                let is_away = has_come_up && !ctx.overrides.offscreen && !is_in_front(ctx);
-                away = if is_away { away + 1 } else { 0 };
+                // Off the screen nobody has the keyboard, and nothing takes it.
+                let front = if ctx.overrides.offscreen { Front::Picture } else { front(ctx) };
+                had_keys |= front == Front::Picture;
+                if is_shown && !had_keys && front == Front::Ours {
+                    ask_for_keys(ctx);
+                }
+                away = if has_come_up && front != Front::Picture { away + 1 } else { 0 };
                 let has_caller = ctx.app().is_some_and(|app| app.get_webview_window(caller).is_some());
                 let is_same = has_caller && (ctx.overrides.offscreen || is_as_before(&before));
-                if let Some(taken) = over(Look { waited: start.elapsed(), is_shown, is_same, away }) {
+                if let Some(taken) = over(Look { waited: start.elapsed(), is_shown, is_same, away, had_keys }) {
                     break taken;
                 }
             }
@@ -235,14 +277,8 @@ impl Drop for Windows {
 fn give_back(ctx: &AppContext, caller: &str) {
     let window = ctx.app().filter(|_| !ctx.overrides.offscreen).and_then(|app| app.get_webview_window(caller));
     let Some(hwnd) = window.as_ref().and_then(handle) else { return };
-    let mut process = 0;
-    // SAFETY: plain queries, and a window of this app.
-    unsafe {
-        let front = GetForegroundWindow();
-        GetWindowThreadProcessId(front, Some(&mut process));
-        if front.is_invalid() || process == std::process::id() {
-            let _ = SetForegroundWindow(hwnd);
-        }
+    if front(ctx) != Front::Other {
+        take_keys(hwnd);
     }
 }
 
@@ -252,6 +288,7 @@ fn close(ctx: &AppContext) {
         crate::windows::hide(&window);
         let _ = window.destroy();
     }
+    crate::desk::stay_behind(Vec::new());
 }
 
 #[cfg(test)]
