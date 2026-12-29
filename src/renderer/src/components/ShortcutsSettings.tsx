@@ -10,7 +10,7 @@ import {
 } from '../../../shared/shortcuts';
 import type { MessageKey } from '../../../shared/i18n';
 import { setShortcutRecording } from '../shortcuts';
-import { useFeatureFlags } from '../features';
+import { featureFlags, useFeatureFlags } from '../features';
 import { Badge, Button, Callout, Icon, IconButton, Kbd, SearchField } from '../ui';
 import { cx } from '../ui/cx';
 import { SettingsCard, SettingsSectionContext, settingsRowAttrs } from './SettingRow';
@@ -78,7 +78,9 @@ function Recorder({ def, resolution, onCommit, onCancel }: RecorderProps) {
         return;
       }
       setHeld('');
-      const check = checkAssignment(def.id, combo, current, platform());
+      // A fixed key of a switch that is off is taken by nothing the user could find; it gives way (resolveShortcuts).
+      const flags = featureFlags();
+      const check = checkAssignment(def.id, combo, current, platform(), SHORTCUT_DEFS.filter((d) => d.rebindable || !d.feature || flags[d.feature]));
       if (check.ok) { commit(combo); return; }
       if (check.kind === 'reserved') { setWarning(tr('Nie można użyć tego skrótu: {reason}', { reason: tr(check.reason) })); return; }
       if (check.kind === 'conflict') { setWarning(null); setConflict({ combo, check }); return; }

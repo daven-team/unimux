@@ -30,7 +30,7 @@ const PER_MS: usize = RATE as usize / 1000;
 
 /// `hears`: the text of every speech.
 pub fn fake(hears: &str) -> Voice {
-    let shelf = FakeShelf { packs: Mutex::new(Pack::ALL.map(absent).to_vec()), tell: Mutex::default() };
+    let shelf = FakeShelf { packs: Mutex::new(Pack::ALL.map(absent).to_vec()), runs: Mutex::default(), tell: Mutex::default() };
     (Arc::new(shelf), Arc::new(FakeEngine { hears: hears.to_string(), open: Mutex::default(), hushed: Mutex::default() }))
 }
 
@@ -42,12 +42,18 @@ type Tell = Arc<dyn Fn(VoiceStatus) + Send + Sync>;
 
 struct FakeShelf {
     packs: Mutex<Vec<PackStatus>>,
+    /// How often each pack was cancelled: a download of before never goes on in a new one.
+    runs: Mutex<HashMap<Pack, u64>>,
     tell: Mutex<Option<Tell>>,
 }
 
 impl FakeShelf {
     fn of(&self, pack: Pack) -> PackStatus {
         self.packs.lock().iter().find(|p| p.id == pack).expect("every pack is there").clone()
+    }
+
+    fn run_of(&self, pack: Pack) -> u64 {
+        self.runs.lock().get(&pack).copied().unwrap_or_default()
     }
 
     fn change(&self, pack: Pack, change: impl FnOnce(&mut PackStatus)) {
@@ -70,6 +76,7 @@ impl Shelf for FakeShelf {
 
     fn fetch(&self, pack: Pack) -> BoxFuture<'_, Result<(), Fault>> {
         Box::pin(async move {
+            let run = self.run_of(pack);
             // Two at once are one download: the second one waits for what comes of it.
             let is_first = {
                 let mut packs = self.packs.lock();
@@ -81,6 +88,9 @@ impl Shelf for FakeShelf {
                 is_first
             };
             loop {
+                if self.run_of(pack) != run {
+                    return Err(Fault::Cancelled);
+                }
                 let now = self.of(pack);
                 match now.state {
                     PackState::Ready => return Ok(()),
@@ -88,10 +98,9 @@ impl Shelf for FakeShelf {
                     _ => {}
                 }
                 sleep(STEP).await;
-                if !is_first {
+                if !is_first || self.run_of(pack) != run {
                     continue;
                 }
-                // `cancel` may have come meanwhile.
                 self.change(pack, |p| match p.state {
                     PackState::Checking => p.state = PackState::Ready,
                     PackState::Waiting | PackState::Loading => {
@@ -108,6 +117,7 @@ impl Shelf for FakeShelf {
     }
 
     fn cancel(&self, pack: Pack) {
+        *self.runs.lock().entry(pack).or_default() += 1;
         self.change(pack, |p| {
             if !matches!(p.state, PackState::Absent | PackState::Ready) {
                 (p.state, p.fault) = (PackState::Absent, None);
@@ -262,7 +272,16 @@ mod tests {
         assert_eq!(tokio::join!(fetch, cancel).0, Err(Fault::Cancelled));
         let kept = shelf.status().packs[1].clone();
         assert!(kept.state == PackState::Absent && kept.done > 0 && kept.done < kept.bytes, "{kept:?}");
-        assert_eq!(shelf.fetch(Pack::Redux).await, Ok(()));
+        // Broken off and begun again at once: the first call ends, and nothing counts twice.
+        let begun = tokio::time::Instant::now();
+        let first = shelf.fetch(Pack::Redux);
+        let second = async {
+            sleep(Duration::from_millis(100)).await;
+            shelf.cancel(Pack::Redux);
+            shelf.fetch(Pack::Redux).await
+        };
+        assert_eq!(tokio::join!(first, second), (Err(Fault::Cancelled), Ok(())));
+        assert!(begun.elapsed() > STEP * 5, "{:?}", begun.elapsed());
         shelf.remove(Pack::Redux).unwrap();
         assert_eq!(shelf.status().packs[1], absent(Pack::Redux));
     }

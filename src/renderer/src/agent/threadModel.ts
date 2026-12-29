@@ -1026,6 +1026,10 @@ export function heldMessage(m: ThreadModel): 'sent' | 'open' | null {
   return isHeld ? isSent ? 'sent' : 'open' : null;
 }
 
+/** Whether the agent said anything in the chat. What is not read yet (`hasOlder`) holds an answer too. */
+export const hasAnswered = (m: ThreadModel): boolean =>
+  m.hasOlder || [...m.entries.values()].some((entry) => entry.kind === 'item' && entry.item.kind === 'agentMessage');
+
 /** The keys of the approvals and open questions that wait for an answer, also of those outside the held part. */
 export function pendingApprovalKeys(m: ThreadModel): string[] {
   return [...m.entries].flatMap(([key, entry]) => (isPending(entry) ? [key] : []));

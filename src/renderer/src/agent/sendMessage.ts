@@ -35,14 +35,28 @@ export async function sendToThread(threadId: string, input: UserInput, mode: Sen
   return false;
 }
 
-/** Sends what the user said. An empty chat begins through its composer, which has to be there and empty; otherwise the text
- *  waits in its field. */
-export async function sendFromVoice(key: string, text: string): Promise<boolean> {
+/** Who waits for what becomes of the message that begins the chat of a draft, by the key of the draft. */
+const waiting = new Map<string, (threadId: string | null) => void>();
+
+/** The composer of a draft tells which thread it became; null: the message was refused and is in the field again. */
+export function noteBegun(key: string, threadId: string | null): void {
+  waiting.get(key)?.(threadId);
+  waiting.delete(key);
+}
+
+/** Sends what the user said. False: it did not go out, and the text is in its field. An empty chat begins through its composer,
+ *  which has to be there and empty; `onBegun` hears then which thread it became. */
+export async function sendFromVoice(key: string, text: string, onBegun?: (threadId: string) => void): Promise<boolean> {
   if (!isDraftKey(key)) return sendToThread(key, { text, attachments: [] });
   const target = getLibraryChatTarget();
   if (target?.threadId === key && isEmptyContent(key)) {
-    target.insert(text, { send: true });
-    return true;
+    return new Promise((resolve) => {
+      waiting.set(key, (threadId) => {
+        if (threadId !== null) onBegun?.(threadId);
+        resolve(threadId !== null);
+      });
+      target.insert(text, { send: true });
+    });
   }
   insertInto(key, text, null);
   return false;

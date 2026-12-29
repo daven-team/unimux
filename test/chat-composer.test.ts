@@ -10,6 +10,9 @@ import { chatWire } from '../src/renderer/src/agent/wire';
 import type { QueuedMessage, ThreadEvent } from '../src/shared/chatEvents';
 import { axeViolations, mount, press, typeInto, type Mounted } from './helpers/dom';
 
+const dictation = vi.hoisted(() => ({ startDictation: vi.fn(), finishDictation: vi.fn(async () => {}), cancelDictation: vi.fn() }));
+vi.mock('../src/renderer/src/agent/voice/dictation', () => dictation);
+
 const k = (key: string, shiftKey = false, isComposing = false) => ({ key, shiftKey, isComposing });
 const caps = { steer: true, interrupt: true, resume: true, fork: true, models: true, approvals: true, usage: true, limits: true, setMode: false };
 
@@ -88,7 +91,7 @@ describe('composer', () => {
 
 // A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
 const src = '../src/renderer/src/';
-let React: any; let ContextMenuHost: any; let MediaViewerHost: any; let Composer: any; let store: any; let chatTarget: any; let threadIndex: any; let toastRows: any; let archiveThread: any;
+let React: any; let ContextMenuHost: any; let MediaViewerHost: any; let Composer: any; let store: any; let chatTarget: any; let threadIndex: any; let voice: any; let speech: any; let toastRows: any; let archiveThread: any;
 let mounted: Mounted;
 let threadId = '';
 let threads = 0;
@@ -133,6 +136,8 @@ beforeAll(async () => {
   ({ archiveThread } = await load('agent/agentUi'));
   store = await load('store');
   chatTarget = await load('library/chatTarget');
+  voice = (await load('agent/voice/voiceState')).useVoice;
+  speech = { ...await load('agent/sendMessage'), ...await load('agent/composerInsert') };
   threadIndex = await load('agent/threadIndex');
   ({ toastRows } = await load('ui/Toast'));
   await (await load('features')).loadFeatures();
@@ -615,6 +620,43 @@ describe('composer of a thread', () => {
     chosen.length = 1;
     expect(field().value).toBe('@C:/p/a.ts @C:/p/b.ts ');
     expect(q('chat-attach-0').querySelector('img')).not.toBeNull();
+  });
+
+  it('ends the dictation with the button, Enter and Escape, also while nothing is written', async () => {
+    dictation.finishDictation.mockClear();
+    await work();
+    await act(async () => voice.setState({ dictation: threadId }));
+    // The agent works and the field is empty: the button sends what is said and does not stop the agent.
+    await click(q('chat-send'));
+    await press(field(), 'Enter', { shiftKey: true });
+    await press(field(), 'Enter');
+    expect(dictation.finishDictation.mock.calls).toEqual([[threadId, 'send'], [threadId, 'send']]);
+    await write('x');
+    // A message that waits for the agent is no way to end it.
+    expect((await plus()).some((row) => row?.startsWith('Send when'))).toBe(false);
+    await press(field(), 'Escape');
+    expect(dictation.cancelDictation.mock.calls).toEqual([[threadId]]);
+    await act(async () => voice.setState({ dictation: null }));
+    await press(field(), 'Escape');
+    expect([dictation.cancelDictation.mock.calls.length, send.mock.calls, interrupt.mock.calls]).toEqual([1, [], []]);
+  });
+
+  it('puts what was said behind a word, and of another chat into the field of that one', async () => {
+    await write('look');
+    await act(async () => speech.insertInto(threadId, 'at this', null));
+    expect(field().value).toBe('look at this');
+    await act(async () => speech.insertInto('elsewhere', 'at that', null));
+    expect([field().value, contentOf('elsewhere').text]).toEqual(['look at this', 'at that']);
+  });
+
+  it('sends what was said, and leaves what is written; a refused one is in the field', async () => {
+    await write('mine');
+    let isSent;
+    await act(async () => { isSent = await speech.sendFromVoice(threadId, 'said'); });
+    expect([isSent, field().value, send.mock.calls]).toEqual([true, 'mine', [[threadId, input('said'), 'steer']]]);
+    send.mockResolvedValueOnce({ ok: false, code: 'busy', message: 'x' });
+    await act(async () => { isSent = await speech.sendFromVoice(threadId, 'again'); });
+    expect([isSent, field().value.includes('again'), field().value.includes('mine')]).toEqual([false, true, true]);
   });
 
   it('sends an image alone and lets it be removed', async () => {
@@ -1439,6 +1481,23 @@ describe('library target', () => {
 
 describe('composer of a draft', () => {
   const draft = { agentRef: 'builtin:claude', projectId: 'p', model: null, permission: 'ask' };
+
+  it('begins a chat with what was said and tells which one it became', async () => {
+    const key = 'draft:builtin:claude:p';
+    const became = vi.fn();
+    const say = async (text: string) => { let is; await act(async () => { is = await speech.sendFromVoice(key, text, became); }); return is; };
+    // Its composer is not on the screen: the text waits there.
+    expect([await say('early'), contentOf(key).text, onFirstSend.mock.calls]).toEqual([false, 'early', []]);
+    await mounted.rerender(element({ draft }));
+    expect([await say('more'), field().value]).toEqual([false, 'early more']);
+    await write('');
+    onFirstSend.mockRejectedValueOnce(new ChatRequestError({ code: 'busy', message: 'x' }));
+    expect([await say('refused'), field().value, became.mock.calls]).toEqual([false, 'refused', []]);
+    await write('');
+    onFirstSend.mockImplementationOnce(async (_input: object, onOpen: (id: string) => void) => { onOpen('t-new'); return 't-new'; });
+    expect([await say('hello'), field().value, became.mock.calls]).toEqual([true, '', [['t-new']]]);
+    expect(onFirstSend.mock.lastCall![0]).toEqual(input('hello'));
+  });
 
   it('starts the thread once and has the message in the chat until it started', async () => {
     let started = (_: string) => {};

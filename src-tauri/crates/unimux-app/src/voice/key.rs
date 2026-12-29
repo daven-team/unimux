@@ -7,11 +7,11 @@ use crate::context::AppContext;
 
 /// Takes the key for the conversation of this window: `wanted` (a `TalkKey`), else the next one that is free. None: all are
 /// taken, or this run takes none.
-#[expect(dead_code, reason = "commands/voice.rs calls it when a conversation begins")]
+#[allow(dead_code, reason = "until commands/voice.rs calls it when a conversation begins")]
 pub fn take(_ctx: &Arc<AppContext>, _wanted: &str, _label: &str) -> Option<String> {
     None
 }
 
 /// The conversation is over.
-#[expect(dead_code, reason = "voice/session.rs calls it when the conversation ends")]
+#[allow(dead_code, reason = "until voice/session.rs calls it when the conversation ends")]
 pub fn give_back(_ctx: &Arc<AppContext>) {}

@@ -37,7 +37,7 @@ import { PictureList, UnseenPictures } from './ComposerPictures';
 import { ComposerQuotes } from './ComposerQuotes';
 import { isNotNow } from './firstSendCards';
 import { startNewChat } from './newChat';
-import { isJustSent, noteSend, sendToThread } from './sendMessage';
+import { isJustSent, noteBegun, noteSend, sendToThread } from './sendMessage';
 import { forgetStop, forgetStopAtRest, noteStop, useIsStopping } from './stopping';
 import { QueuePanel } from './QueuePanel';
 import { fieldCard, isConsent, takeText, useCardOfField, writesFor, writing, type FieldCard } from './questionAnswer';
@@ -45,7 +45,7 @@ import { sameQuotes, splitQuotes, withQuotes } from './quotes';
 import { enterChoice, SlashPrompts, slashPrompts, slashSkills, useSlashSkills, type SlashChoice } from './SlashPrompts';
 import { shownTitle } from './machineLine';
 import { isStarting, useThread } from './threadIndex';
-import { heldMessage } from './threadModel';
+import { hasAnswered, heldMessage } from './threadModel';
 import { useThreadValue } from './threadStore';
 import { modText, sendKeyText, useSendKey } from './sendKey';
 import { typedCommand, type TypedCommand } from './typedCommands';
@@ -77,9 +77,7 @@ function allSent(threadId: string): readonly string[] {
   return [...new Set([...before, ...now].map(sameQuotes).reverse())].reverse();
 }
 
-/** Whether the agent said anything in a chat yet. */
-const hasAnswered = (threadId: string): boolean =>
-  [...chatWire().store(threadId).get().entries.values()].some((entry) => entry.kind === 'item' && entry.item.kind === 'agentMessage');
+const isAnswered = (threadId: string): boolean => hasAnswered(chatWire().store(threadId).get());
 
 interface MessageBoxProps {
   /** The key of its content (`composerContent.ts`). */
@@ -174,7 +172,7 @@ function MessageBox({ id, field, place, threadId, provider, caps = null, isGroup
   }
 
   function run(command: TypedCommand, chat: string): void {
-    if (command.kind === 'aside' && !hasAnswered(chat)) return toast(say('Najpierw poczekaj na pierwszą odpowiedź agenta.'));
+    if (command.kind === 'aside' && !isAnswered(chat)) return toast(say('Najpierw poczekaj na pierwszą odpowiedź agenta.'));
     setSlash(false);
     changeContent(id, { text: '' });
     if (command.kind === 'aside') chatHost().openAside?.(chat, command.question || undefined);
@@ -244,7 +242,8 @@ function MessageBox({ id, field, place, threadId, provider, caps = null, isGroup
     if (e.key === 'Backspace' && !e.repeat && text === '' && quotes.length > 0) return removeQuote(id, quotes.length - 1);
     const history = threadId === null ? sentTexts(id) : allSent(threadId);
     const isMod = window.mc.platform === 'darwin' ? e.metaKey : e.ctrlKey;
-    const does = composerKey({ key: e.key, shiftKey: e.shiftKey, isComposing, isMod }, { text, quotes, history, attachments, isAdding: isAdding(contentOf(id)) }, sendKey);
+    // What was dictated is no text yet, so an empty field goes out too, like one that waits for its pictures.
+    const does = composerKey({ key: e.key, shiftKey: e.shiftKey, isComposing, isMod }, { text, quotes, history, attachments, isAdding: isDictated || isAdding(contentOf(id)) }, sendKey);
     if (e.key === 'Enter' && does !== 'newline') e.preventDefault();
     switch (does) {
       case 'send':
@@ -336,8 +335,8 @@ function MessageBox({ id, field, place, threadId, provider, caps = null, isGroup
     openMenuAt(at, plusItems({
       id, threadId, isGroup, sees, laterKey,
       canAside: canAskAside(transport, caps),
-      isAnswered: threadId !== null && hasAnswered(threadId),
-      canWait: canWait && !isEmpty,
+      isAnswered: threadId !== null && isAnswered(threadId),
+      canWait: canWait && !isEmpty && !isDictated,
       addFiles: () => void choose(),
       listSkills: () => setIsListed(true),
       sendLater: () => latestSend.current('queue'),
@@ -346,7 +345,7 @@ function MessageBox({ id, field, place, threadId, provider, caps = null, isGroup
 
   /** Drops what was dictated, wherever in the composer the focus is. */
   function onEscape(e: KeyboardEvent): void {
-    if (e.key !== 'Escape' || !isDictated) return;
+    if (e.key !== 'Escape' || !isDictated || e.nativeEvent.isComposing) return;
     e.preventDefault();
     e.stopPropagation();
     cancelDictation(id);
@@ -642,6 +641,7 @@ function DraftComposer({ draft, onFirstSend }: DraftComposerProps) {
       if (isTaken) return;
       isTaken = true;
       rememberSent(threadId, input.text);
+      noteBegun(id, threadId);
       changeContent(id, { sending: undefined, starting: false });
       // A text prepared for the draft meanwhile goes to the thread it became.
       const seed = takeSeed(id);
@@ -661,13 +661,17 @@ function DraftComposer({ draft, onFirstSend }: DraftComposerProps) {
       const text = [contentOf(id).text, takeSeed(id)].filter(Boolean).join('\n');
       const failure = failureOf(e);
       changeContent(id, { text, starting: false, failure: isNotNow(failure) ? undefined : failure });
+      noteBegun(id, null);
     }
   }
 
   useLibraryTarget(id, name, field, (text, now) => {
     if (now && isEmptyContent(id)) {
       void start({ text, attachments: [] });
-    } else insertText(id, text);
+      return;
+    }
+    insertText(id, text);
+    if (now) noteBegun(id, null);
   });
 
   const { Project } = chatHost();

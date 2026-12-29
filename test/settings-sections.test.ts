@@ -498,6 +498,27 @@ describe('Settings sections on the primitives, continued', () => {
     expect(palette().textContent).toContain('Własny');
   });
 
+  it('Skróty: the key of dictation is free while the voice is switched off', async () => {
+    const { loadFeatures } = await load('features');
+    const features = vi.spyOn(window.mc, 'features');
+    const record = async (on: object) => {
+      features.mockResolvedValueOnce(on as never);
+      await act(async () => loadFeatures());
+      await set({ shortcuts: undefined });
+      const box = await show('settings/sections/ShortcutsSection', 'ShortcutsSection', 'shortcuts');
+      const palette = () => box.querySelector<HTMLElement>('[data-settings-row="shortcuts.palette.open"]')!;
+      await click(palette().querySelector('[aria-label^="Zmień"]')!);
+      await press(document.activeElement!, 'Y', { code: 'KeyY', ctrlKey: true, shiftKey: true });
+      const said = [settings().shortcuts?.['palette.open'], palette().textContent!.includes('Ten skrót jest już używany przez: Dyktowanie')];
+      await view?.unmount();
+      view = null;
+      return said;
+    };
+    expect(await record({ voice: true })).toEqual([undefined, true]);
+    expect(await record({})).toEqual(['Ctrl+Shift+Y', false]);
+    features.mockRestore();
+  });
+
   it('Skróty: the mode switch says who has its default key instead of a restore that does nothing', async () => {
     const key = 'Ctrl+Shift+A';
     const taken = 'Ten skrót jest już używany przez:';

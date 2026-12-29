@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { applyEvents, applyPage, createThreadModel, MAX_HELD_ITEMS, pendingApprovalKeys, PROCESS_GONE, rowsOf, trimToTail } from '../src/renderer/src/agent/threadModel';
+import { applyEvents, applyPage, createThreadModel, hasAnswered, MAX_HELD_ITEMS, pendingApprovalKeys, PROCESS_GONE, rowsOf, trimToTail } from '../src/renderer/src/agent/threadModel';
 import type { ThreadEvent } from '../src/shared/chatEvents';
 import { madeAgentRef } from '../src/shared/madeAgent';
 import madeAgents from './fixtures/chat-events/made-agent.json';
@@ -25,6 +25,15 @@ describe('thread model', () => {
     m = applyEvents(m, [{ type: 'itemCompleted', item: msg('a1', 'Hello!', 2) }], vis);
     expect(m.entries.get('a1')).toMatchObject({ streaming: false, item: { text: 'Hello!' } });
     expect(m.entries.get('u1')).toBe(user);
+  });
+
+  it('has an answer once the agent wrote, also in the part that is not read yet', () => {
+    const user: ThreadEvent = { type: 'userMessage', itemId: 'u1', text: 'hi', attachments: [] };
+    const asked = applyEvents(createThreadModel('t1'), [user], vis);
+    expect([createThreadModel('t1'), asked].map(hasAnswered)).toEqual([false, false]);
+    expect(hasAnswered(applyEvents(asked, [{ type: 'itemStarted', item: msg('a1', '') }], vis))).toBe(true);
+    const newest = { threadId: 't1', events: [{ seq: 9, at: 1, event: user }], cursor: 'f:0', hasOlder: true };
+    expect(hasAnswered(applyPage(createThreadModel('t1'), newest, 'tail'))).toBe(true);
   });
 
   it('groups the steps that follow each other in a turn into one row', () => {
