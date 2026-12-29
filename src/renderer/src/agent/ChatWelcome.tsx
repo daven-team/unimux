@@ -1,7 +1,7 @@
 /** An empty chat: the agent says who it is and offers first steps to choose from. Then the first message with what the user is asked before it goes out. */
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { firstStepsOf } from '../../../shared/chat';
-import { firstSteps, type ProjectFacts } from '../../../shared/firstSteps';
+import { firstSteps, preparedSteps, type Example, type ProjectFacts } from '../../../shared/firstSteps';
 import type { MessageKey } from '../../../shared/i18n';
 import { providerDisplayName, providerSignInMethods, type ProviderId } from '../../../shared/providers';
 import { useI18n } from '../i18n';
@@ -32,14 +32,15 @@ import './cards/cards.css';
 import './cards/requests.css';
 import '../ui/ScrollEdges.css';
 
-const EXAMPLES: readonly MessageKey[] = ['Sprawdź moje zmiany i wskaż błędy', 'Oprowadź mnie po tym projekcie'];
-const OWN_EXAMPLE: MessageKey = 'Zapytaj mnie, jak masz pracować, i zapisz to w swoich instrukcjach';
-
 /** What the user can ask an agent first. An own agent without examples of its own also offers to be set up in a talk, where it has the tools for it. */
-export function examplesOf({ builtin, starters = [], scope, provider }: AgentSummary, tr: (key: MessageKey) => string): string[] {
-  if (!builtin && starters.length > 0) return starters.slice(0, MAX_STARTERS);
+function examplesOf({ builtin, starters = [], scope, provider }: AgentSummary, order: ProjectFacts | null, tr: (key: MessageKey) => string): Example[] {
+  if (!builtin && starters.length > 0) return starters.slice(0, MAX_STARTERS).map((text) => ({ text }));
   const canChangeItself = !builtin && scope !== undefined && scope !== 'project' && hasUnimuxTools(provider);
-  return [...EXAMPLES, ...(canChangeItself ? [OWN_EXAMPLE] : [])].map((key) => tr(key));
+  return [...preparedSteps(order).map((key) => ({ text: tr(key) })), ...(canChangeItself ? [{
+    text: tr('Zapytaj mnie, jak masz pracować, i zapisz to w swoich instrukcjach'),
+    label: tr('Ustal ze mną, jak masz pracować'),
+    about: tr('Zadam kilka pytań i zapamiętam odpowiedzi.'),
+  }] : [])];
 }
 
 export interface ChatWelcomeProps {
@@ -76,8 +77,8 @@ interface Known {
 }
 const NOTHING_KNOWN: Known = { order: null, now: null };
 
-/** By chat: what came too late to decide the order of its rows. They keep it until something else is known: who comes back finds the same number at the same step. */
-const cameLate = new Map<string, ProjectFacts>();
+/** By chat: what came too late to decide the order of its rows, and what decided it. They keep it until something else is known: who comes back finds the same number at the same step. */
+const cameLate = new Map<string, Known>();
 
 /** What is known of the project; null for the moment in which it may still decide the order. The small chat asks nobody. */
 function useKnown(projectId: string, key: string): Known | null {
@@ -85,23 +86,26 @@ function useKnown(projectId: string, key: string): Known | null {
     const { readFacts, lastFacts } = chatHost();
     if (!readFacts) return NOTHING_KNOWN;
     const now = lastFacts?.(projectId) ?? null;
-    return now && { order: cameLate.get(key) === now ? null : now, now };
+    const late = cameLate.get(key);
+    return now && (late?.now === now ? late : { order: now, now });
   });
   const isKnown = useRef(known !== null);
   useEffect(() => {
-    const { readFacts } = chatHost();
+    const { readFacts, readFiles } = chatHost();
     if (!readFacts) return undefined;
     let isGone = false;
     let isLate = false;
+    let files: ProjectFacts | null = null;
+    if (!isKnown.current) void readFiles?.(projectId).then((read) => { files = isLate ? files : read; }, () => undefined);
     const timer = setTimeout(() => {
       isLate = !isKnown.current;
-      setKnown((before) => before ?? NOTHING_KNOWN);
+      setKnown((before) => before ?? { order: files, now: null });
     }, ORDER_MS);
     void readFacts(projectId).then((now) => {
-      if (isLate && now) cameLate.set(key, now);
+      if (isLate && now) cameLate.set(key, { order: files, now });
       if (isGone) return;
       clearTimeout(timer);
-      setKnown((before) => ({ order: before ? before.order : now, now }));
+      setKnown((before) => ({ order: before ? before.order : now ?? files, now }));
     });
     return () => {
       isGone = true;
@@ -123,7 +127,7 @@ function FirstSteps({ agent, projectId, composerKey: key }: FirstStepsProps) {
   const titleId = useId();
   const known = useKnown(projectId, key);
   const { starting = false, due = false } = useComposerContent(key);
-  const steps = firstSteps(examplesOf(agent, tr), known?.now ?? null, known?.order ?? null, tr);
+  const steps = firstSteps(examplesOf(agent, known?.order ?? null, tr), known?.now ?? null, known?.order ?? null, tr);
   const isDictated = useVoice((voice) => voice.dictation === key);
   // What is written or spoken already is not sent along unseen, and not left behind: the sentence goes below it.
   const fillsOnly = isDictated || !isEmptyContent(key);

@@ -20,7 +20,7 @@ import { withFirstSteps } from './firstSend';
 import { withFolderTrust } from './folderTrust';
 import { openMediaViewer } from './MediaViewer';
 import { ProjectChip } from './ProjectChip';
-import { lastFacts, readFacts } from './projectFacts';
+import { lastFacts, readFacts, readFiles } from './projectFacts';
 import { onSignIn } from './providerNews';
 import { startTalk } from './voice/talk';
 
@@ -81,6 +81,7 @@ setChatHost({
   openAside,
   startTalk,
   readFacts,
+  readFiles,
   lastFacts,
   copyDiagnostics,
   useAccountSwitch() {

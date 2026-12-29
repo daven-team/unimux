@@ -3,6 +3,7 @@
 export const questionMessages = {
   'Pytanie {n} z {count}': ['Question {n} of {count}', 'Frage {n} von {count}', 'Pregunta {n} de {count}', 'Question {n} sur {count}', 'Pergunta {n} de {count}'],
   'Możesz zaznaczyć kilka.': ['You can pick more than one.', 'Du kannst mehrere auswählen.', 'Puedes elegir varias.', 'Vous pouvez en choisir plusieurs.', 'Pode escolher várias.'],
+  '(pominięte)': ['(skipped)', '(übersprungen)', '(omitida)', '(ignorée)', '(ignorada)'],
   'Wpisz odpowiedź': ['Type your answer', 'Antwort eingeben', 'Escribe tu respuesta', 'Saisissez votre réponse', 'Escreva a sua resposta'],
   'Odpowiedź trafi tylko do agenta. Nie zapisze się w rozmowie.': ['Only the agent gets the answer. It is not saved in the chat.', 'Nur der Agent erhält die Antwort. Sie wird nicht im Chat gespeichert.', 'Solo el agente recibe la respuesta. No se guarda en el chat.', 'Seul l’agent reçoit la réponse. Elle n’est pas enregistrée dans la conversation.', 'Só o agente recebe a resposta. Não fica guardada na conversa.'],
   'Bez odpowiedzi': ['No answer', 'Keine Antwort', 'Sin respuesta', 'Sans réponse', 'Sem resposta'],

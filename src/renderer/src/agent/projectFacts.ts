@@ -23,17 +23,29 @@ const README = /^readme(\.(md|markdown|txt|rst|adoc))?$/i;
 const shown = (text: string, max: number): string => visibleText(shortLine(text, max));
 const nameOf = (path: string): string => path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? '';
 
+/** What the list of files alone says, within milliseconds, while Git takes its time. Its words may only be shown once `readFacts` says so too. */
+export async function readFiles(projectId: string): Promise<ProjectFacts> {
+  const root = await window.mc.listProjectDirectory(projectId);
+  const readme = root.ok ? root.entries.find(({ name, kind }) => kind === 'file' && README.test(name)) : undefined;
+  return {
+    changed: null,
+    lastCommit: null,
+    readme: readme ? shown(readme.name, MAX_NAME) : null,
+    // The folder of Git and the like are no work of the user.
+    isEmpty: root.ok && root.entries.every(({ name }) => name.startsWith('.')),
+  };
+}
+
 async function read(projectId: string): Promise<ProjectFacts | null> {
   // The status runs the filters of the repository, so the backend refuses it in one the user did not trust; then nothing else is asked there.
-  const [status, root] = await Promise.all([window.mc.git.status(projectId, {}), window.mc.listProjectDirectory(projectId)]);
+  const [status, files] = await Promise.all([window.mc.git.status(projectId, {}), readFiles(projectId)]);
   if (!status.ok && status.code !== 'not-repo' && status.code !== 'no-git') return null;
   const log = status.ok ? await window.mc.git.log(projectId, { skip: 0, count: 1 }) : null;
   const commit = log?.ok ? log.data.commits[0]?.subject.trim() : undefined;
-  const readme = root.ok ? root.entries.find(({ name, kind }) => kind === 'file' && README.test(name)) : undefined;
   return {
+    ...files,
     changed: status.ok ? status.data.files.map(({ path }) => shown(nameOf(path), MAX_NAME)).filter(Boolean) : [],
     lastCommit: commit ? shown(commit, MAX_COMMIT) : null,
-    readme: readme ? shown(readme.name, MAX_NAME) : null,
   };
 }
 
