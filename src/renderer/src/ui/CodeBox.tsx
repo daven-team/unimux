@@ -16,10 +16,12 @@ export type CodeBoxProps = CommonProps & {
   onCopy?: () => void;
   /** It stands on the page itself, not on a card: it gets a hairline. */
   onPage?: boolean;
+  /** It fills a card without padding from edge to edge. */
+  flush?: boolean;
 };
 
 /** Code, a command or the raw words of a program: mono on --surface-code, one look everywhere. */
-export function CodeBox({ children, label, onCopy, onPage = false, testId, className }: CodeBoxProps) {
+export function CodeBox({ children, label, onCopy, onPage = false, flush = false, testId, className }: CodeBoxProps) {
   const tr = useUiText();
   const [isCopied, setCopied] = useState(false);
   const timer = useRef(0);
@@ -31,7 +33,7 @@ export function CodeBox({ children, label, onCopy, onPage = false, testId, class
     timer.current = window.setTimeout(() => setCopied(false), COPIED_MS);
   };
   return (
-    <div className={cx('ui-code-box', onPage && 'ui-code-box--page', onCopy && 'ui-code-box--copy', className)} data-testid={testId}>
+    <div className={cx('ui-code-box', onPage && 'ui-code-box--page', flush && 'ui-code-box--flush', onCopy && 'ui-code-box--copy', className)} data-testid={testId}>
       <pre className="ui-code-box__text" {...(label ? { tabIndex: 0, role: 'group', 'aria-label': label } : undefined)}>{children}</pre>
       {onCopy ? <IconButton icon={isCopied ? 'check' : 'copy'} label={isCopied ? tr('Skopiowano') : tr('Kopiuj')} size="sm" className="ui-code-box__copy" onClick={copy} /> : null}
       {onCopy ? <span className="sr-only" role="status">{isCopied ? tr('Skopiowano') : ''}</span> : null}

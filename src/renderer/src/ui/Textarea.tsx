@@ -16,6 +16,8 @@ export type TextareaProps = CommonProps & NativeTextareaProps & {
   /** The most lines autoGrow shows before it scrolls (8 by default). */
   maxRows?: number;
   placeholder?: string;
+  /** The box around it has the look of the field (the composer of a chat): only the text is drawn. */
+  bare?: boolean;
   /** Marks the field invalid; inside a Field with an error this is the default. */
   invalid?: boolean;
   onKeyDown?: (e: KeyboardEvent<HTMLTextAreaElement>) => void;
@@ -36,7 +38,7 @@ function setOverflow(el: HTMLTextAreaElement, { height, overflow }: { height: nu
 }
 
 /** A multi-line text field; `autoGrow` grows it with the text up to `maxRows` lines. */
-export function Textarea({ value, onChange, rows = 3, autoGrow = false, maxRows = 8, placeholder, invalid, onKeyDown, id, testId, className, ref, ...rest }: TextareaProps) {
+export function Textarea({ value, onChange, rows = 3, autoGrow = false, maxRows = 8, placeholder, bare = false, invalid, onKeyDown, id, testId, className, ref, ...rest }: TextareaProps) {
   const field = useFieldControl({ id, describedBy: rest['aria-describedby'], invalid });
   const own = useRef<HTMLTextAreaElement | null>(null);
   /** The height autoGrow asked for, and whether the text is longer than that. */
@@ -89,7 +91,7 @@ export function Textarea({ value, onChange, rows = 3, autoGrow = false, maxRows 
       {...rest}
       {...field}
       ref={setRef}
-      className={cx('ui-input', 'ui-textarea', autoGrow && 'ui-textarea--auto', className)}
+      className={cx(bare ? 'ui-textarea--bare' : 'ui-input', 'ui-textarea', autoGrow && 'ui-textarea--auto', className)}
       value={value}
       rows={rows}
       placeholder={placeholder}

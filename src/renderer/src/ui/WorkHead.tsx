@@ -1,4 +1,4 @@
-import { Fragment, isValidElement, useRef, useState, type HTMLAttributes, type ReactElement, type ReactNode, type Ref } from 'react';
+import { Fragment, isValidElement, useRef, useState, type HTMLAttributes, type MouseEvent, type ReactElement, type ReactNode, type Ref } from 'react';
 import { ActionButton } from './ActionButton';
 import { Clip } from './Clip';
 import { Icon } from './Icon';
@@ -15,12 +15,26 @@ type NativeDivProps = Omit<HTMLAttributes<HTMLDivElement>, 'className' | 'style'
 export type HeadMark = IconName | { dot: string } | ReactElement;
 
 /** One part of "where I am"; with `onClick` it leads back there. */
-export type HeadStep = string | { label: string; onClick?: () => void; testId?: string; /** More than the name says (a whole path); without it a cut name is its own tooltip. */ title?: string };
+export type HeadStep = string | {
+  label: string;
+  onClick?: (e: MouseEvent<HTMLButtonElement>) => void;
+  testId?: string;
+  /** More than the name says (a whole path); without it a cut name is its own tooltip. */
+  title?: string;
+  /** Before the name and pressed with it (the face of an agent). */
+  media?: ReactNode;
+  /** What a press opens is open. */
+  pressed?: boolean;
+  /** What a press does, where the name does not say it. */
+  ariaLabel?: string;
+};
 
 export type WorkHeadProps = CommonProps & NativeDivProps & {
   mark?: HeadMark;
   /** Where I am, the thing itself last. The parts before it give up their room first; in a narrow work a long path is the first, "..." and the last. */
   path: readonly HeadStep[];
+  /** Said quietly behind the name (the title of a chat); it gives up its room before the name. A field stands there while it is changed. */
+  detail?: ReactNode;
   /** One state, if there is one ("Tylko odczyt"). */
   state?: ReactNode;
   /** A field or a switch that belongs to the thing (a filter, preview or source), before the action. The head gives a field its width. */
@@ -45,13 +59,13 @@ function Mark({ mark }: { mark: HeadMark }) {
 function FoldedSteps({ steps }: { steps: readonly HeadStep[] }) {
   const items = steps.map((step, i): MenuItem => {
     const { label, onClick } = typeof step === 'string' ? { label: step, onClick: undefined } : step;
-    return { id: String(i), label, disabled: !onClick, onSelect: onClick };
+    return { id: String(i), label, disabled: !onClick, onSelect: onClick as (() => void) | undefined };
   });
   return <MoreButton items={items} label={steps.map((step) => (typeof step === 'string' ? step : step.label)).join(' / ')} size="sm" className="ui-work-head__folded" />;
 }
 
 /** The first row of the work: what it is and where, one state, one action, and "..." for the rest. */
-export function WorkHead({ mark, path, state, children, filter, action, more, moreTestId, testId, className, ref, ...rest }: WorkHeadProps) {
+export function WorkHead({ mark, path, detail, state, children, filter, action, more, moreTestId, testId, className, ref, ...rest }: WorkHeadProps) {
   // Whose the thing is always stays (production is never taken for the local one), so only what is between folds. Beside a field
   // even one part is too much for a narrow work; a filter is no such field, there it is a button.
   const between = path.length > 2 ? 1 : 0;
@@ -70,18 +84,20 @@ export function WorkHead({ mark, path, state, children, filter, action, more, mo
         {mark ? <span className="ui-work-head__mark" aria-hidden="true"><Mark mark={mark} /></span> : null}
         <h2 className="ui-work-head__path">
           {path.map((step, i) => {
-            const { label, onClick, testId: stepId, title } = typeof step === 'string' ? { label: step, onClick: undefined, testId: undefined, title: undefined } : step;
+            const { label, onClick, testId: stepId, title, media, pressed, ariaLabel }: Exclude<HeadStep, string> = typeof step === 'string' ? { label: step } : step;
             return (
               <Fragment key={i}>
                 {i > 0 ? <Icon name="chevron-right" size={12} className="ui-work-head__sep" /> : null}
                 {folds && i === between ? <FoldedSteps steps={path.slice(between, -1)} /> : null}
                 {onClick
-                  ? <button type="button" className="ui-work-head__step is-link" data-testid={stepId} onClick={onClick}><Clip>{label}</Clip></button>
-                  : <span className="ui-work-head__step" data-testid={stepId} title={title}>{title ? <span className="ui-clip">{label}</span> : <Clip>{label}</Clip>}</span>}
+                  ? <button type="button" className={cx('ui-work-head__step is-link', i === path.length - 1 && 'is-last', media != null && 'has-media')} aria-label={ariaLabel} aria-pressed={pressed} title={title} data-testid={stepId} onClick={onClick}>{media}<Clip>{label}</Clip></button>
+                  : <span className={cx('ui-work-head__step', i === path.length - 1 && 'is-last')} data-testid={stepId} title={title}>{title ? <span className="ui-clip">{label}</span> : <Clip>{label}</Clip>}</span>}
               </Fragment>
             );
           })}
+          {typeof detail === 'string' && detail ? <Clip className="ui-work-head__detail">{detail}</Clip> : null}
         </h2>
+        {typeof detail !== 'string' && detail ? <span className="ui-work-head__detail ui-work-head__detail--field">{detail}</span> : null}
         {state != null && state !== false && state !== '' ? <Clip className="ui-work-head__state">{state}</Clip> : null}
         <span className="ui-work-head__space" />
         {filter ? <>

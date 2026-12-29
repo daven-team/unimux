@@ -1,4 +1,4 @@
-import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useRef, type CSSProperties, type KeyboardEvent, type ReactNode, type Ref } from 'react';
 import { Icon } from './Icon';
 import { SectionLabel } from './SectionLabel';
 import type { CommonProps } from './types';
@@ -32,12 +32,22 @@ export type SuggestProps = CommonProps & {
   chosen?: string;
   /** Where it floats; without it it stands in its place. */
   style?: CSSProperties;
+  /** A part of a popover, whose frame it stands in: it draws none of its own. */
+  plain?: boolean;
+  /** Without a field it takes the focus and the keys itself. */
+  onKeyDown?: (e: KeyboardEvent<HTMLDivElement>) => void;
+  ref?: Ref<HTMLDivElement>;
 };
 
 /** The list under a field: the field keeps the focus and the keys, this draws the rows and takes the presses. */
-export function Suggest({ id, ariaLabel, items, active, onPick, onActive, chosen, style, testId, className }: SuggestProps) {
+export function Suggest({ id, ariaLabel, items, active, onPick, onActive, chosen, style, plain = false, onKeyDown, testId, className, ref }: SuggestProps) {
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => { list.current?.querySelector('.is-focused')?.scrollIntoView?.({ block: 'nearest' }); }, [active]);
+  const setList = (el: HTMLDivElement | null) => {
+    list.current = el;
+    if (typeof ref === 'function') ref(el);
+    else if (ref) ref.current = el;
+  };
   if (items.length === 0) return null;
   const row = (item: SuggestItem, index: number) => (
     <div
@@ -65,7 +75,10 @@ export function Suggest({ id, ariaLabel, items, active, onPick, onActive, chosen
   });
   return (
     // A press must not take the focus from the field.
-    <div ref={list} id={id} role="listbox" aria-label={ariaLabel} className={cx('ui-suggest', style && 'is-floating', className)} style={style} data-testid={testId} onMouseDown={(e) => e.preventDefault()}>
+    <div
+      ref={setList} id={id} role="listbox" aria-label={ariaLabel} className={cx('ui-suggest', plain && 'ui-suggest--plain', style && 'is-floating', className)} style={style} data-testid={testId}
+      {...(onKeyDown && { tabIndex: 0, 'aria-activedescendant': `${id}-${active}`, onKeyDown })} onMouseDown={(e) => e.preventDefault()}
+    >
       {groups.map((group, i) => group.name === undefined ? group.rows : (
         <div key={`group-${i}`} role="group" aria-label={group.name}><div aria-hidden="true"><SectionLabel>{group.name}</SectionLabel></div>{group.rows}</div>
       ))}

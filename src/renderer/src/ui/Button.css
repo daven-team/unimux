@@ -22,6 +22,14 @@
 .ui-button--danger { background-color: var(--status-danger-soft); color: var(--status-danger); }
 .ui-button--link { height: auto; padding: 0; border: 0; background-color: transparent; color: var(--accent-text); font-weight: var(--weight-regular); }
 
+/* Inline: the padding and the border lie outside the line of the text. */
+.ui-button--inline { justify-content: flex-start; max-width: 100%; margin-left: calc(-1 * var(--space-4) - 1px); padding: 0 var(--space-4); font-weight: var(--weight-regular); }
+.ui-button--wraps { max-width: 100%; height: auto; min-height: var(--control-h-md); padding-top: var(--space-2); padding-bottom: var(--space-2); white-space: normal; overflow-wrap: anywhere; }
+.ui-button--wraps.ui-button--sm { min-height: var(--control-h-sm); padding-top: var(--space-1); padding-bottom: var(--space-1); }
+.ui-button--round { flex: none; width: var(--control-h-md); padding: 0; border-radius: var(--radius-pill); }
+.ui-button--round.ui-button--sm { width: var(--control-h-sm); }
+.ui-button--round.ui-button--lg { width: var(--control-h-lg); }
+
 .ui-button--secondary:hover:not(:disabled), .ui-button--secondary.is-hover,
 .ui-button--danger:hover:not(:disabled), .ui-button--danger.is-hover {
   background-image: linear-gradient(var(--surface-hover), var(--surface-hover));

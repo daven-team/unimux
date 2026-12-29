@@ -38,6 +38,11 @@
 /* Textarea: several lines; autoGrow sets the height from the content up to maxRows, then it scrolls. */
 .ui-textarea { display: block; height: auto; padding: var(--space-3) var(--space-4); line-height: 1.45; resize: vertical; }
 .ui-textarea--auto { resize: none; overflow-y: hidden; }
+.ui-textarea--bare {
+  box-sizing: border-box; width: 100%; min-width: 0; margin: 0; padding: var(--space-3) var(--space-2); border: 0; background: transparent;
+  color: var(--text-primary); font-family: var(--font-ui); font-size: var(--text-lg); line-height: 20px; outline: none;
+}
+.ui-textarea--bare::placeholder { overflow: hidden; color: var(--text-muted); opacity: 1; text-overflow: ellipsis; white-space: nowrap; }
 
 /* NumberField: digits line up. */
 .ui-number-field .ui-input__native { font-variant-numeric: tabular-nums; }
