@@ -6,7 +6,7 @@ import { chosenLanguage, errorText, loadLanguage, tr } from '../../i18n';
 import { getS, toast, useStore } from '../../store';
 import { onWindowShown, isWindowShown } from '../../windowShown';
 import { useRightPanel } from '../../shell/rightPanelStore';
-import { useAgentUi } from '../agentUi';
+import { isThreadInFront, useAgentUi } from '../agentUi';
 import { chatError } from '../chatCall';
 import { isDraftKey } from '../composerContent';
 import { insertInto } from '../composerInsert';
@@ -32,6 +32,9 @@ type HearingMic = Mic & { drain?(): Promise<void> };
 
 /** A message that went out begins a turn within this time, or it began none. */
 const TURN_COMES_MS = 30_000;
+
+/** So long the card of a question on the screen may be away. */
+const CARD_COMES_MS = 1000;
 
 const BROKEN = { ok: false, fault: 'engine' } as const;
 const settingsNow = (): ResolvedVoice => resolveVoice(getS().settings.voice);
@@ -273,11 +276,21 @@ function converse(first: string): Conversation {
     return works || onTheWay > 0 || sentAt !== null;
   }
 
+  /** Until when a question without its card is none yet. */
+  let settling: number | undefined;
+  let settled: ReturnType<typeof setTimeout> | undefined;
+
   function look(): void {
     if (isOver) return;
     const model = modelNow();
     dispatch({ type: 'work', isWorking: isWorking(model) });
-    dispatch({ type: 'ask', ask: askOf(key, model) });
+    const ask = askOf(key, model);
+    // The card of a question comes a moment after it, and goes a moment before it: nothing to send the user to the chat for.
+    if (ask?.kind !== 'elsewhere' || !isThreadInFront(key)) settling = undefined;
+    else settling ??= Date.now() + CARD_COMES_MS;
+    clearTimeout(settled);
+    if (settling === undefined || Date.now() >= settling) dispatch({ type: 'ask', ask });
+    else settled = setTimeout(look, settling - Date.now());
     reader.look();
   }
 
@@ -365,6 +378,7 @@ function converse(first: string): Conversation {
     opens++;
     for (const stop of stops) stop();
     leaveThread();
+    clearTimeout(settled);
     setMic('off');
     reader.close();
     player.close();

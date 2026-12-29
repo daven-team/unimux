@@ -297,7 +297,7 @@ describe('a voice never decides', () => {
   it.each<[string, ThreadEvent]>([['a permission', asks({})], ['a plan', plan], ['the form of a program', form]])('about %s', async (_, card) => {
     await begin();
     await push(card);
-    expect([$('voice-bar')?.dataset.state, $('voice-hold')?.getAttribute('aria-disabled')]).toEqual(['needsYou', 'true']);
+    expect([$('voice-bar')?.dataset.state, $('voice-hold'), $('voice-needs-you')?.textContent]).toEqual(['needsYou', null, 'Czeka na Twoją decyzję']);
     expect(said()).toEqual(['Agent prosi o zgodę. Zdecyduj na ekranie.']);
     for (const word of ['tak', 'nie', 'true']) await speak(word);
     nothing();
@@ -330,7 +330,7 @@ describe('a voice never decides', () => {
   it('but answers a question that was on the screen when the user began', async () => {
     await begin();
     await push(question());
-    expect(said().join(' ')).toContain('Który kolor wybrać?');
+    expect(said()).toEqual(['Który kolor wybrać?', 'Czerwony.']);
     await speak('Zielony');
     expect(respond.mock.calls).toEqual([['r', { optionId: 'ans', answers: { a: 'Zielony' } }]]);
     expect(send).not.toHaveBeenCalled();

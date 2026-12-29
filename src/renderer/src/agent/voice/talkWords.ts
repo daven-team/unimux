@@ -5,8 +5,8 @@ import { phaseOf, type TalkFault, type TalkHint, type TalkState } from '../../..
 
 export interface TalkWords { key: MessageKey; params?: MessageParams }
 
-/** What goes on now; in a conversation in which a key is held, the button says how to speak. */
-export function stateWords(s: TalkState): MessageKey {
+/** What goes on now, or how to speak; null: the conversation stopped, and the line below says why. */
+export function stateWords(s: TalkState): MessageKey | null {
   switch (phaseOf(s)) {
     case 'opening': return 'Przygotowuję głos';
     case 'ready': return s.mode === 'hold' ? 'Przytrzymaj i mów' : s.isMuted ? 'Mikrofon wyciszony' : 'Słucham';
@@ -16,7 +16,7 @@ export function stateWords(s: TalkState): MessageKey {
     case 'thinking': return 'Myśli';
     case 'speaking': return 'Mówi';
     case 'needsYou': return 'Czeka na Twoją decyzję';
-    case 'stopped': return 'Rozmowa';
+    case 'stopped': return s.mode === 'hold' ? 'Przytrzymaj i mów' : null;
   }
 }
 

@@ -1,7 +1,7 @@
 /** The bar of a spoken conversation: whose it is, what goes on, and how to speak, to stop and to end it. */
 import { useEffect, useRef, type KeyboardEvent, type PointerEvent } from 'react';
 import { SPEEDS, type TalkMode, type VoiceSettings, resolveVoice } from '../../../../shared/voice';
-import { canStop, isBlocked, phaseOf, secondsLeft, type TalkState } from '../../../../shared/voiceTalk';
+import { canStop, phaseOf, secondsLeft, type TalkState } from '../../../../shared/voiceTalk';
 import { updateSettings } from '../../../../shared/state';
 import { useI18n } from '../../i18n';
 import { getS, setUi, update, useStore } from '../../store';
@@ -37,11 +37,15 @@ function Waveform() {
   );
 }
 
-/** Speaks while it is held, with the pointer or with Space and Enter. */
-function HoldButton({ isOff, isDown }: { isOff: boolean; isDown: boolean }) {
+/** Speaks while it is held, with the pointer or with Space and Enter, and says what goes on meanwhile. */
+function HoldButton({ state }: { state: TalkState }) {
   const { tr } = useI18n();
   const hotkey = useTalk((st) => st.hotkey);
   const button = useRef<HTMLButtonElement>(null);
+  const phase = phaseOf(state);
+  const isOff = phase === 'opening' || phase === 'stopped';
+  const isDown = phase === 'hearing';
+  const isLive = isDown && state.isLive;
   const isHeld = useRef(false);
   const press = (is: boolean): void => {
     if (is === isHeld.current || is && isOff) return;
@@ -57,8 +61,8 @@ function HoldButton({ isOff, isDown }: { isOff: boolean; isDown: boolean }) {
   const isKey = ({ key }: KeyboardEvent): boolean => key === ' ' || key === 'Enter';
   return (
     <Button
-      ref={button} icon="mic" className={cx('voice-bar__hold', isDown && 'is-down')} testId="voice-hold"
-      aria-disabled={isOff} aria-pressed={isDown} aria-keyshortcuts={hotkey?.replace('Ctrl', 'Control')}
+      ref={button} icon={isLive ? undefined : 'mic'} className={cx('voice-bar__speak', isDown && 'is-down')} testId="voice-hold"
+      aria-label={tr('Przytrzymaj i mów')} aria-disabled={isOff} aria-pressed={isDown} aria-keyshortcuts={hotkey?.replace('Ctrl', 'Control')}
       onPointerDown={(e: PointerEvent<HTMLButtonElement>) => {
         if (e.button !== 0) return;
         e.currentTarget.setPointerCapture?.(e.pointerId);
@@ -79,8 +83,11 @@ function HoldButton({ isOff, isDown }: { isOff: boolean; isDown: boolean }) {
       onBlur={() => press(false)}
       onContextMenu={(e) => e.preventDefault()}
     >
-      {tr('Przytrzymaj i mów')}
-      {hotkey && <Kbd combo={hotkey} className="voice-bar__key" />}
+      <span className="voice-bar__now">
+        {isLive && <Waveform />}
+        {tr(stateWords(state) ?? 'Przytrzymaj i mów')}
+        {phase === 'ready' && hotkey && <Kbd combo={hotkey} className="voice-bar__key" />}
+      </span>
     </Button>
   );
 }
@@ -117,16 +124,16 @@ function openChatOf(): void {
 
 export function VoiceBar() {
   const { tr, language } = useI18n();
-  const key = useTalk((st) => st.key);
+  const chat = useTalk((st) => st.key);
   const state = useTalk((st) => st.state);
   const agentRef = useTalk((st) => st.agentRef);
-  const agent = useAgent(agentRef, getThread(key ?? '')?.provider);
+  const agent = useAgent(agentRef, getThread(chat ?? '')?.provider);
   const speed = useStore((st) => resolveVoice(st.s.settings.voice).speed);
   if (!state) return null;
   const phase = phaseOf(state);
   const isHold = state.mode === 'hold';
-  // The button beside it says already how to speak.
-  const words = phase === 'ready' && isHold ? agent.name : tr(stateWords(state));
+  const key = stateWords(state);
+  const words = key ? tr(key) : agent.name;
   const times = (value: number): string => `${new Intl.NumberFormat(language).format(value)}x`;
   const dispatch = conversation()?.dispatch;
   const pickSpeed = (at: HTMLElement): void => openMenuAt(at, [
@@ -137,16 +144,21 @@ export function VoiceBar() {
     <section className="ui-popover voice-bar" aria-label={tr('Rozmowa: {name}', { name: agent.name })} data-testid="voice-bar" data-state={phase}>
       <div className="voice-bar__row">
         <IconButton icon={<AgentAvatar agent={agent} size="live" />} size="lg" label={`${agent.name} - ${tr('Otwórz czat')}`} testId="voice-chat" onClick={openChatOf} />
-        <span className="voice-bar__state" title={words}>
-          {phase === 'hearing' && state.isLive && <Waveform />}
-          <span className="voice-bar__words" role="status" data-testid="voice-state">{words}</span>
-        </span>
-        {isHold
-          ? <HoldButton isOff={!state.isOpen || state.fault !== null || isBlocked(state)} isDown={phase === 'hearing'} />
-          : <IconButton
+        <span className="sr-only" role="status" data-testid="voice-state">{words}</span>
+        {phase === 'needsYou' ? (
+          <Button icon="hand" className="voice-bar__speak" title={tr('Otwórz czat')} testId="voice-needs-you" onClick={openChatOf}>{words}</Button>
+        ) : isHold ? <HoldButton state={state} /> : (
+          <>
+            <span className="voice-bar__now voice-bar__state" title={words} aria-hidden="true">
+              {phase === 'hearing' && <Waveform />}
+              <span className="voice-bar__words">{words}</span>
+            </span>
+            <IconButton
               icon={state.isMuted ? 'mic-off' : 'mic'} label={tr(state.isMuted ? 'Włącz mikrofon' : 'Wycisz mikrofon')} disabled={state.fault !== null} testId="voice-mute"
               onClick={() => dispatch?.({ type: 'mute', isMuted: !state.isMuted })}
-            />}
+            />
+          </>
+        )}
         <SegmentedControl<TalkMode>
           value={state.mode} ariaLabel={tr('Sposób mówienia')} testId="voice-mode"
           options={[{ value: 'hold', label: tr('Przytrzymuję'), testId: 'voice-mode-hold' }, { value: 'free', label: tr('Ciągle'), testId: 'voice-mode-free' }]}
