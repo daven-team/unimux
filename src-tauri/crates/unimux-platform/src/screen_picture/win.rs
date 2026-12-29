@@ -25,6 +25,9 @@ const EXCLUDES: u32 = 19041;
 
 pub struct Screen;
 
+/// The same windows with the same marks, and painted pixels. For a run that must not read the screen.
+pub struct Painted;
+
 fn place_of(r: &RECT) -> Place {
     Place { x: r.left, y: r.top, width: r.right - r.left, height: r.bottom - r.top }
 }
@@ -211,6 +214,29 @@ impl Desktop for Screen {
             ReleaseDC(None, screen);
             pixels
         }
+    }
+}
+
+impl Desktop for Painted {
+    fn own(&self) -> Vec<(isize, Place)> {
+        Screen.own()
+    }
+    fn others(&self) -> Vec<Place> {
+        Screen.others()
+    }
+    fn put_out(&self, window: isize, way: Way) -> bool {
+        Screen.put_out(window, way)
+    }
+    fn put_back(&self, window: isize, way: Way) {
+        Screen.put_back(window, way);
+    }
+    fn settle(&self, way: Way) {
+        Screen.settle(way);
+    }
+    /// Every place has another colour than the ones beside it, so none of them looks like a hole.
+    fn copy(&self, place: &Place) -> Option<Vec<u8>> {
+        let row = |y: i32| (0..place.width).flat_map(move |x| [(x / 4) as u8, (y / 4) as u8, 128, 255]);
+        Some((0..place.height).flat_map(row).collect())
     }
 }
 

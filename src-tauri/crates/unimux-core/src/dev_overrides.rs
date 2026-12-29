@@ -60,10 +60,14 @@ pub struct DevOverrides {
     /// 1.3.0: `MC_FAKE_MIC`, a WAV file that every page hears as its microphone, once and without a sound from the speakers. The
     /// permission is still asked for.
     pub fake_mic: Option<PathBuf>,
+    /// 1.3.0: `MC_FAKE_SCREEN=1`: a picture of the screen has the displays and the windows that are really there, and painted
+    /// pixels: the screen is never read. For a run with its windows on a desktop of its own, where Windows tells nobody which
+    /// window is in front.
+    pub fake_screen: bool,
 }
 
 /// The names, for docs and the release check (a release binary must not read them).
-pub const OVERRIDE_NAMES: [&str; 30] = [
+pub const OVERRIDE_NAMES: [&str; 31] = [
     "MC_DATA_DIR",
     "MC_DEBUG_PORT",
     "MC_OFFSCREEN",
@@ -94,6 +98,7 @@ pub const OVERRIDE_NAMES: [&str; 30] = [
     "MC_OPENING",
     "MC_FAKE_VOICE",
     "MC_FAKE_MIC",
+    "MC_FAKE_SCREEN",
 ];
 
 impl DevOverrides {
@@ -120,6 +125,7 @@ impl DevOverrides {
             opening: flag("MC_OPENING"),
             fake_voice: s("MC_FAKE_VOICE"),
             fake_mic: s("MC_FAKE_MIC").map(PathBuf::from),
+            fake_screen: flag("MC_FAKE_SCREEN"),
             hook_debug: one("MC_HOOK_DEBUG"),
             ssh_debug: one("MC_SSH_DEBUG"),
             ssh_no_safestorage: one("MC_SSH_NO_SAFESTORAGE"),
@@ -232,6 +238,7 @@ mod tests {
             "MC_CLOCK_OFFSET_MS" => Some("-60000".into()),
             "MC_PROVIDER_BLOCKLIST_URL" => Some("http://127.0.0.1:9/b.json".into()),
             "MC_PROVIDER_VERSIONS_FILE" => Some("C:/v.json".into()),
+            "MC_FAKE_SCREEN" => Some("1".into()),
             "MC_CONTROL_ONLY" => std::env::join_paths(["/tmp/a", "/work/b"]).ok().and_then(|v| v.into_string().ok()),
             _ => None,
         });
@@ -242,7 +249,8 @@ mod tests {
         assert_eq!(o.provider_blocklist_url.as_deref(), Some("http://127.0.0.1:9/b.json"));
         assert_eq!(o.provider_versions_file, Some(PathBuf::from("C:/v.json")));
         assert_eq!(o.control_only, Some(vec![PathBuf::from("/tmp/a"), PathBuf::from("/work/b")]));
-        assert_eq!(OVERRIDE_NAMES.len(), 30);
+        assert!(o.fake_screen);
+        assert_eq!(OVERRIDE_NAMES.len(), 31);
     }
 
     #[test]

@@ -16,6 +16,8 @@
 //!
 //! On macOS there are no such windows: the store and the commands work, the rest answers "not available".
 
+#[cfg(all(test, windows))]
+pub(crate) mod alone;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod cells;
 pub mod chat_state;

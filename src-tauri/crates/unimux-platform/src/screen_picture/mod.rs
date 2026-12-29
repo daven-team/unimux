@@ -229,6 +229,18 @@ pub fn take() -> Result<Vec<Shot>, Failure> {
     }
 }
 
+/// Like [`take`], with painted pixels: the displays, the windows and the marks on ours are the real ones, the screen is not read.
+pub fn take_painted() -> Result<Vec<Shot>, Failure> {
+    #[cfg(windows)]
+    {
+        take_from(&Arc::new(win::Painted), &win::displays(), FIRST, LIMIT)
+    }
+    #[cfg(not(windows))]
+    {
+        Err(Failure::NotHere)
+    }
+}
+
 /// Two displays nobody has, for runs that must not look at the real ones: a desktop with a few windows in flat colours.
 pub fn made_up() -> Vec<Shot> {
     let first = [Place { x: 90, y: 70, width: 760, height: 520 }, Place { x: 620, y: 240, width: 700, height: 560 }];
@@ -393,6 +405,18 @@ mod tests {
         let at = |x, y, width, height| is_plain(shot, &Place { x, y, width, height });
         assert!(at(0, 0, 90, 880) && at(100, 75, 400, 20));
         assert!(!at(0, 0, 1400, 880) && !at(80, 60, 40, 40));
+    }
+
+    /// It paints the real displays, so the windows over them stand where they do for a user.
+    #[cfg(windows)]
+    #[test]
+    fn a_painted_picture_has_the_displays_that_are_there_and_no_hole() {
+        let place = Place { x: 7, y: 9, width: 640, height: 480 };
+        let shot = Shot { display: place, rgba: win::Painted.copy(&place).unwrap(), windows: vec![] };
+        assert_eq!(shot.rgba[..4], [0, 0, 128, 255], "painted, not read");
+        assert!(!has_hole(std::slice::from_ref(&shot), &[place]) && !is_black(&shot));
+        let shots = take_painted().map(|shots| shots.iter().map(|shot| shot.display).collect::<Vec<_>>());
+        assert_eq!(shots, if displays().is_empty() { Err(Failure::NoDisplay) } else { Ok(displays()) });
     }
 
     #[test]

@@ -14,8 +14,9 @@ use windows::Win32::Graphics::Dwm::{
     DWMWA_TRANSITIONS_FORCEDISABLED, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND, DwmSetWindowAttribute,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GWL_EXSTYLE, GetForegroundWindow, GetWindowLongPtrW, GetWindowThreadProcessId, HWND_TOPMOST, IsWindowVisible, SWP_NOACTIVATE,
-    SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, WS_EX_TOOLWINDOW,
+    GUITHREADINFO, GWL_EXSTYLE, GetForegroundWindow, GetGUIThreadInfo, GetWindowLongPtrW, GetWindowThreadProcessId, HWND_TOPMOST,
+    IsWindowVisible, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow, SetWindowLongPtrW,
+    SetWindowPos, ShowWindow, WS_EX_TOOLWINDOW,
 };
 
 use super::{Front, Look, Round, SCREENS, Taken, over};
@@ -61,7 +62,7 @@ fn put(ctx: &AppContext, hwnd: HWND, place: Place) {
 }
 
 /// Not on the UI thread: Tauri waits for the browser inside the call.
-fn build(ctx: &Arc<AppContext>, number: usize, place: Place) -> tauri::Result<()> {
+fn build(ctx: &Arc<AppContext>, round: u64, number: usize, place: Place) -> tauri::Result<()> {
     let Some(app) = ctx.app() else { return Ok(()) };
     let label = format!("{SCREEN_PREFIX}{number}");
     let page = WebviewUrl::App(address(&crate::lifecycle::language(ctx)).into());
@@ -98,7 +99,7 @@ fn build(ctx: &Arc<AppContext>, number: usize, place: Place) -> tauri::Result<()
         Arc::new(move |event| {
             // Also one that only hangs. The drawing process comes back by itself.
             if !matches!(event, crate::lifecycle::webview::ProcessEvent::GraphicsExited { .. }) {
-                SCREENS.gone(number);
+                SCREENS.gone(round, number);
             }
         }),
     );
@@ -131,22 +132,24 @@ pub fn show(ctx: &Arc<AppContext>, number: usize, place: Place) {
         if front(ctx) == Front::Other {
             return SCREENS.tell(Taken::Cancelled);
         }
-        // A palette and no window of its own to switch to; the dock and the island would take it for a film otherwise.
-        // SAFETY: a live window of this app, on its thread.
-        unsafe {
-            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, GetWindowLongPtrW(hwnd, GWL_EXSTYLE) | WS_EX_TOOLWINDOW.0 as isize);
-        }
-        crate::windows::show_without_focus(&window);
-        // SAFETY: as above.
-        unsafe {
-            let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), place.x, place.y, place.width, place.height, SWP_NOACTIVATE);
-        }
+        come_up(hwnd, place);
         // The dock, the island and the small chat look for the top whenever another window comes to the front.
         crate::desk::stay_behind(all(ctx).iter().filter_map(handle).collect());
         if number == 0 || front(ctx) != Front::Picture {
             take_keys(hwnd);
         }
     });
+}
+
+/// Over everything on its display, without the keyboard.
+fn come_up(hwnd: HWND, place: Place) {
+    // SAFETY: a live window of this app, on its thread.
+    unsafe {
+        // A palette and no window of its own to switch to; the dock and the island would take it for a film otherwise.
+        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, GetWindowLongPtrW(hwnd, GWL_EXSTYLE) | WS_EX_TOOLWINDOW.0 as isize);
+        let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), place.x, place.y, place.width, place.height, SWP_NOACTIVATE);
+    }
 }
 
 /// Whether it worked is seen by the next look at [`front`].
@@ -168,15 +171,28 @@ fn ask_for_keys(ctx: &Arc<AppContext>) {
     });
 }
 
+/// The window with the keyboard among those of the thread that has `window`.
+fn active_beside(window: HWND) -> HWND {
+    let mut info = GUITHREADINFO { cbSize: size_of::<GUITHREADINFO>() as u32, ..Default::default() };
+    // SAFETY: plain queries; a window that is gone leaves the answer empty.
+    let _ = unsafe { GetGUIThreadInfo(GetWindowThreadProcessId(window, None), &mut info) };
+    info.hwndActive
+}
+
 /// Who has the keyboard.
 fn front(ctx: &AppContext) -> Front {
     let mut process = 0;
     // SAFETY: plain queries.
-    let front = unsafe {
+    let mut front = unsafe {
         let front = GetForegroundWindow();
         GetWindowThreadProcessId(front, Some(&mut process));
         front
     };
+    // On a desktop of its own Windows tells nobody.
+    if ctx.overrides.fake_screen {
+        front = all(ctx).iter().find_map(handle).map(active_beside).unwrap_or_default();
+        process = std::process::id();
+    }
     if all(ctx).iter().filter_map(handle).any(|hwnd| hwnd == front) {
         Front::Picture
     } else if front.is_invalid() || process == std::process::id() {
@@ -200,9 +216,9 @@ pub async fn run(ctx: &Arc<AppContext>, caller: &str, round: Round<'static>, mut
             if !SCREENS.goes_on(number) {
                 return;
             }
-            if let Err(why) = build(&builds, i, place) {
+            if let Err(why) = build(&builds, number, i, place) {
                 builds.crash.warn(&format!("window over the screen: {why}"));
-                SCREENS.gone(i);
+                SCREENS.gone(number, i);
             }
         }
     });
@@ -278,6 +294,14 @@ fn give_back(ctx: &AppContext, caller: &str) {
     let window = ctx.app().filter(|_| !ctx.overrides.offscreen).and_then(|app| app.get_webview_window(caller));
     let Some(hwnd) = window.as_ref().and_then(handle) else { return };
     if front(ctx) != Front::Other {
+        hand_over(hwnd);
+    }
+}
+
+/// Not to one that was closed meanwhile, as the small chat may be: the user would type into a window nobody sees.
+fn hand_over(hwnd: HWND) {
+    // SAFETY: a plain query.
+    if unsafe { IsWindowVisible(hwnd) }.as_bool() {
         take_keys(hwnd);
     }
 }
@@ -293,7 +317,10 @@ fn close(ctx: &AppContext) {
 
 #[cfg(test)]
 mod tests {
+    use windows::Win32::UI::WindowsAndMessaging::SW_HIDE;
+
     use super::*;
+    use crate::desk::alone::{alone, made, order};
 
     #[test]
     fn the_page_stays_and_hears_its_language() {
@@ -303,6 +330,42 @@ mod tests {
             assert!(!at(other), "{other}");
         }
         assert_eq!(address("de"), "desk/screen.html?language=de");
+    }
+
+    /// Real windows, on a desktop of their own that nobody sees.
+    #[test]
+    fn it_lies_over_everything_with_the_keyboard_and_gives_that_back_to_a_window_that_is_seen() {
+        alone(|| {
+            let display = Place { x: 0, y: 0, width: 800, height: 600 };
+            let [main, small, film, first, second] = [(); 5].map(|()| made([10, 10, 100, 100]));
+            let all = [(main, "main"), (small, "small"), (film, "film"), (first, "first"), (second, "second")];
+            let hide = |window| {
+                // SAFETY: a live window of this test.
+                let _ = unsafe { ShowWindow(window, SW_HIDE) };
+            };
+            for window in [first, second] {
+                hide(window);
+            }
+            take_keys(small);
+            assert_eq!(active_beside(first), small);
+            come_up(first, display);
+            assert_eq!(active_beside(first), small, "it comes up without the keyboard");
+            take_keys(first);
+            come_up(second, Place { x: 800, ..display });
+            assert_eq!(active_beside(second), first, "the second one leaves it where it is");
+            assert_eq!(order(&all)[..2], ["second", "first"], "over a film that stays on top too");
+            let mut place = windows::Win32::Foundation::RECT::default();
+            // SAFETY: a plain query.
+            unsafe { windows::Win32::UI::WindowsAndMessaging::GetWindowRect(second, &mut place) }.unwrap();
+            assert_eq!([place.left, place.top, place.right, place.bottom], [800, 0, 1600, 600]);
+            hand_over(small);
+            assert_eq!(active_beside(first), small);
+            // The small chat was closed while the picture was up.
+            take_keys(first);
+            hide(small);
+            hand_over(small);
+            assert_ne!(active_beside(first), small, "nobody sees it");
+        });
     }
 
     #[test]
