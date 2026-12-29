@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { uiOf } from './chat-app.mjs';
 import { AGENTS, REASON, SAYS, checks, plain, same, startFour } from './chat-checks/four-agents.mjs';
+import { bridgeCall } from './real-app.mjs';
 import { connectPage, killTree, sleep, waitFor } from './tauri-app.mjs';
 import { tid } from './testids.mjs';
 
@@ -247,6 +248,8 @@ async function main() {
   if (process.platform === 'win32') {
     await check('the small chat has the ring, its card and /compact', async () => {
       await app.say(ids.claude, 'Coś jeszcze?');
+      // Without the dock on the desktop the chat opens in the window of the app.
+      await app.until(async () => (await bridgeCall(page.evaluate, 'desk', { look: true })).dock?.visible, 'the dock', 40000);
       await page.evaluate(`window.mc.desk.openAttention({ kind: 'thread', threadId: ${js(ids.claude)} }).then(() => 0)`);
       const target = await app.until(async () => (await (await fetch(`http://127.0.0.1:${app.port}/json/list`)).json()).find((t) => t.url.includes('desk-chat.html')), 'the small chat', 20000);
       const small = await connectPage(app.port, { match: target.id, timeoutMs: 5000 });

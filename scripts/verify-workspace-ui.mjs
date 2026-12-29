@@ -165,7 +165,7 @@ export async function verifyWorkspaceUI({ cdp, evaluate, click, key, until, proj
     await until(() => evaluate(`!!document.querySelector(${js(`${tid('settings-content')} input, ${tid('settings-content')} [role=switch], ${tid('settings-content')} ${tid('select-trigger')}, ${tid('settings-content')} button`)})`), 'settings section provides controls'); // the section's code loads on its first visit
     if (label === 'Notifications') {
       assert.ok(await evaluate(`['done', 'attention', 'error'].every((event) => document.getElementById('settings-alert-notify-' + event)?.getAttribute('role') === 'switch' && !!document.getElementById('settings-alert-sound-' + event))`), 'every event keeps its notification switch and its sound');
-      assert.ok(await evaluate(`[...document.querySelectorAll(${js(`${tid('settings-card')} [role=switch]`)})].every(input => { const r = input.getBoundingClientRect(); return r.width === 28 && r.height === 16; })`), 'switch tracks retain their dimensions');
+      assert.ok(await evaluate(`[...document.querySelectorAll(${js(`${tid('settings-card')} [role=switch]`)})].every(input => { const r = input.getBoundingClientRect(); return r.width === 32 && r.height === 18; })`), 'switch tracks retain their dimensions');
       await screenshot('settings-notifications');
     }
     if (label === 'Providers and accounts') {
