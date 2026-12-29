@@ -33,7 +33,7 @@ use crate::attention::is_for_the_user;
 use crate::caps::{LiveCounts, SessionOwner};
 use crate::claude::approval as tool_approval;
 use crate::consents::{Consent, ConsentStore};
-use crate::doing::Doing;
+use crate::doing::{Doing, Steps};
 use crate::event::{
     Answer, ApprovalOutcome, ApprovalQuestion, ChatItem, ChatMedia, ContextUse, FailKind, ItemBody, LimitWindow, NoticeLevel,
     QueuedMessage, ThreadEvent, TitleSource, TurnOrigin,
@@ -193,7 +193,7 @@ pub trait ChatDeps: Send + Sync {
     }
     fn session_ownership(&self) -> Arc<dyn SessionClaims>;
     fn settings(&self) -> AgentModeSettings;
-    /// The user lets this agent go on by itself once a limit is over (`settings.agentMode.agents`). Stub: nobody does.
+    /// The user lets this agent go on by itself once a limit is over (`settings.agentMode.agents`).
     fn resumes_by_itself(&self, _agent_ref: &str) -> bool {
         false
     }
@@ -323,6 +323,8 @@ pub(crate) struct Shared {
     pub agreed: Mutex<HashMap<String, PermissionLevel>>,
     /// The turn that runs in each thread.
     pub turns: Mutex<HashMap<ThreadId, TurnId>>,
+    /// The open steps of each running turn.
+    pub(crate) steps: Mutex<HashMap<ThreadId, Steps>>,
     /// An answer to another agent may be ready to go back ([`ChatService::answers_due`]).
     pub answers_changed: Arc<Notify>,
 }
@@ -1500,6 +1502,7 @@ impl ChatService {
                 watches_resumes: Mutex::default(),
                 agreed: Mutex::default(),
                 turns: Mutex::default(),
+                steps: Mutex::default(),
                 answers_changed: Arc::default(),
             }
         });
@@ -2559,9 +2562,9 @@ impl ChatService {
         self.shared.is_visible(thread)
     }
 
-    /// What the agent of `thread` does in the turn that runs; `None` without one. Stub: nobody knows yet.
-    pub fn doing(&self, _thread: &ThreadId) -> Option<Doing> {
-        None
+    /// What the agent of `thread` does in the turn that runs; `None` without one, and for a step nobody knows the kind of.
+    pub fn doing(&self, thread: &ThreadId) -> Option<Doing> {
+        self.shared.steps.lock().get(thread)?.now()
     }
 
     /// The newest limit windows each provider reported since its main account changed.

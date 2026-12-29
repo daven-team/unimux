@@ -326,6 +326,24 @@ async fn an_agent_gives_another_one_a_name_a_job_and_first_tasks() {
     assert!(!text.contains("displayName") && !text.contains("starters") && text.contains("title: Finds"), "{text}");
 }
 
+/// A ready agent made in English, read in a Polish app: the agent hears its name as the user sees it, and what it gives back
+/// unchanged is no change of the file.
+#[tokio::test]
+async fn an_agent_reads_a_ready_one_in_the_language_of_the_app() {
+    let lab = lab();
+    let organizer =
+        "---\nname: org\ndescription: Plans.\nunimux:\n  from: organizer\n  displayName: Organizer\n  title: Mine\n---\nPlan.\n";
+    write(&lab, "org", organizer);
+    let read = run(&lab, json!({ "action": "read", "agentRef": "unimux:org" })).await.unwrap();
+    assert_eq!((&read["displayName"], &read["title"]), (&json!("Organizator"), &json!("Mine")));
+    let update = |name: &str| json!({ "action": "update", "agentRef": "unimux:org", "displayName": name });
+    assert_eq!(run(&lab, update("Organizator")).await.unwrap()["displayName"], "Organizator");
+    assert!(last(&lab.sent, "mcp:confirm").is_none(), "nothing changes, so nobody is asked");
+    assert_eq!(text(&lab, "org"), organizer);
+    let (question, _) = asked(&lab, "plain", update("Planer"), false).await;
+    assert!(question["diff"].as_str().unwrap().contains("-  displayName: Organizer\n+  displayName: Planer\n"), "{question}");
+}
+
 #[tokio::test]
 async fn full_permission_is_refused_by_the_schema() {
     for action in ["create", "update"] {

@@ -4,6 +4,7 @@ use futures::future::BoxFuture;
 use serde::{Deserialize, Serialize};
 
 use crate::adapter::UserInput;
+use crate::doing::Doing;
 use crate::event::{TurnOrigin, TurnStatus};
 use crate::ids::{ThreadId, TurnId};
 use crate::thread::ChatThread;
@@ -102,6 +103,9 @@ pub trait ThreadObserver: Send + Sync {
     fn stop_ordered(&self, _thread: &ThreadId) {}
     /// The status or `needs_you` of the thread changed.
     fn status_changed(&self, _thread: &ChatThread) {}
+    /// [`crate::ChatService::doing`] answers something else for the thread: at every step of a turn, so whoever shows it takes its
+    /// time.
+    fn doing_changed(&self, _thread: &ThreadId, _doing: Option<Doing>) {}
 }
 
 #[cfg(test)]

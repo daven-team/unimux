@@ -265,6 +265,16 @@ pub fn emit_changed(ctx: &AppContext) {
     }
 }
 
+/// What the user chose for an agent or a group (`settings.agentMode.agents`) goes with it.
+pub fn forget_prefs(ctx: &AppContext, of: &str) {
+    let without = |state: &Value| {
+        let mut next = state.clone();
+        let all = next.pointer_mut("/settings/agentMode/agents").and_then(Value::as_object_mut);
+        all.and_then(|all| all.shift_remove(of)).map(|_| next).ok_or_else(|| "nothing was chosen".into())
+    };
+    let _ = ctx.state.change(without, None, false);
+}
+
 /// What the window calls an agent when its ref does not say it: a built-in one, and one whose file gives it a name for the
 /// user. Reads no file: such a name is known once the agents were listed.
 pub fn shown_name(ctx: &AppContext, agent_ref: &str) -> Option<String> {

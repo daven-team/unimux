@@ -383,3 +383,54 @@ async fn skill_folders_come_from_the_registry_and_the_codex_layout() {
     assert_eq!(targets, expected);
     assert_eq!(codex.map(|c| (c.codex_home, c.version)), Some((home.join(".codex"), None)));
 }
+
+/// Another language of the app: the ready agents have their texts in it everywhere at once, and their files stay as they are.
+#[tokio::test]
+async fn another_language_of_the_app_shows_a_ready_agent_in_it() {
+    let ctx = context(json!({ "language": "en" }));
+    let r = router(&ctx);
+    let mut organizer = definition("organizer");
+    organizer["unimux"] = json!({ "from": "organizer", "displayName": "Organizer", "title": "Mine", "icon": "sprout" });
+    let saved = invoke(&r, "catalog:save", vec![json!("unimux:organizer"), organizer, Value::Null]).await;
+    assert_eq!((&saved["ok"], &saved["entry"]["shown"]), (&json!(true), &Value::Null), "{saved}");
+    let file = ctx.data_dir.join("agents/organizer.md");
+    let written = std::fs::read(&file).unwrap();
+    assert_eq!(shown_name(&ctx, "unimux:organizer").as_deref(), Some("Organizer"));
+
+    let (tell, mut heard) = tokio::sync::mpsc::unbounded_channel();
+    ctx.events.on_event(move |event| {
+        let _ = tell.send(event.to_owned());
+    });
+    let mut settings = ctx.state.get()["settings"].clone();
+    settings["language"] = json!("pl");
+    set(&ctx, "settings", settings);
+    let changed = async {
+        loop {
+            if heard.recv().await.unwrap() == "catalog:changed" {
+                break;
+            }
+        }
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(20), changed).await.expect("the windows hear of it");
+    assert_eq!(shown_name(&ctx, "unimux:organizer").as_deref(), Some("Organizator"));
+    let read = invoke(&r, "catalog:read", vec![json!("unimux:organizer")]).await;
+    assert_eq!(read["entry"]["shown"], json!({ "name": "Organizator" }));
+    assert_eq!(read["entry"]["def"]["unimux"]["displayName"], "Organizer");
+
+    // The form shows the name in Polish: saved as it is, not a byte of the file changes.
+    let mut same = read["entry"]["def"].clone();
+    same["unimux"]["displayName"] = json!("Organizator");
+    let saved = invoke(&r, "catalog:save", vec![json!("unimux:organizer"), same, read["entry"]["hash"].clone()]).await;
+    assert_eq!((&saved["ok"], &saved["entry"]["hash"]), (&json!(true), &read["entry"]["hash"]));
+    assert_eq!(std::fs::read(&file).unwrap(), written);
+}
+
+#[tokio::test]
+async fn what_was_chosen_for_an_agent_goes_with_it() {
+    let chosen = json!({ "unimux:r": { "onLimit": "resume" }, "unimux:q": { "isQuiet": true } });
+    let ctx = context(json!({ "agentMode": { "agents": chosen } }));
+    let r = router(&ctx);
+    let saved = invoke(&r, "catalog:save", vec![json!("unimux:r"), definition("r"), Value::Null]).await;
+    invoke(&r, "catalog:remove", vec![json!("unimux:r"), saved["entry"]["hash"].clone(), json!(true)]).await;
+    assert_eq!(ctx.state.get()["settings"]["agentMode"]["agents"], json!({ "unimux:q": { "isQuiet": true } }));
+}

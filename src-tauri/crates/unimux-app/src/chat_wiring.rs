@@ -652,6 +652,11 @@ impl ChatDeps for AppChatDeps {
         .boxed()
     }
 
+    fn resumes_by_itself(&self, agent_ref: &str) -> bool {
+        self.read_settings(|s| s?.pointer("/agentMode/agents")?.get(agent_ref)?.get("onLimit").map(|then| then == "resume"))
+            .unwrap_or(false)
+    }
+
     /// The setting of the CLI cells' automatic "continue" (on unless turned off).
     fn auto_continue_after_login_change(&self) -> bool {
         self.read_settings(|s| s.and_then(|s| s.get("resumeAfterLoginChange")) != Some(&Value::Bool(false)))
