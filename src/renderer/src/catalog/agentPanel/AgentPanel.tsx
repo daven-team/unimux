@@ -255,7 +255,7 @@ export function AgentPanel({ thread, draft }: Chat) {
       {!isBroken && notice && <div className="agent-panel__notice">{notice}</div>}
       <PanelHead
         face={kind === 'own' ? (
-          <Button variant="ghost" className="agent-panel__face" aria-label={tr('Zmień wygląd')} title={tr('Zmień wygląd')} testId="agent-panel-face" onClick={(e) => open('look', e.currentTarget)}>
+          <Button variant="link" className="agent-panel__face" aria-label={tr('Zmień wygląd')} title={tr('Zmień wygląd')} testId="agent-panel-face" onClick={(e) => open('look', e.currentTarget)}>
             {avatar}
             <span className="agent-panel__pencil"><Icon name="edit" size={12} /></span>
           </Button>

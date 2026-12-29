@@ -76,7 +76,7 @@ export function FirstTasksPage({ agentRef, form, notice, isReadOnly, onBack }: O
           />
         </Field>
       ))}
-      <p className="agent-panel__note">{tr('Pusty czat z tym agentem pokaże je do kliknięcia.')}</p>
+      <p className="agent-panel__note is-edge">{tr('Pusty czat z tym agentem pokaże je do kliknięcia.')}</p>
     </PanelPage>
   );
 }

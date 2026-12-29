@@ -717,6 +717,9 @@ describe('an agent without a file to change', () => {
     expect(await axeViolations(q('agent-panel'))).toEqual([]);
     await click(q('agent-panel-own'));
     await vi.waitFor(async () => { await settle(); expect(field('agent-editor-name')?.value).toBe('claude-2'); });
+    // Its window would take the keys of the tests after it.
+    await click(q('agent-editor-cancel'));
+    await settle();
   });
 
   it('that is broken says what is wrong and shows no field', async () => {

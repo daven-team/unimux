@@ -56,7 +56,7 @@ const report = vi.fn<(q: { agentRef?: string }) => Promise<UsageReport>>();
 
 const thread = (id: string, o: object = {}) => ({ id, agentRef: 'builtin:claude', projectId: 'p', cwd: 'C:/p', title: id, titleSource: 'auto', provider: 'claude', model: null, permission: 'ask', status: 'idle', createdAt: 1, updatedAt: 1, archived: false, unread: 0, needsYou: false, ...o });
 const cost = (o: Partial<SessionCost> = {}): SessionCost => ({ usd: 1.5, source: 'estimate', tokens, cacheHitRate: 0.885, model: 'm', ...o });
-const today = (usd: number | null) => ({ toDay: '2026-12-22', series: [{ day: '2026-12-22', byProvider: { claude: { usd, tokens: 1 } } }] }) as unknown as UsageReport;
+const today = (usd: number | null) => ({ toDay: '2026-12-22', series: [{ day: '2026-12-22', byProvider: { claude: { usd, tokens: 1 } } }], totals: { tokens: 1 } }) as unknown as UsageReport;
 const q = (testId: string) => document.querySelector(`[data-testid="${testId}"]`) as HTMLElement;
 const emit = (channel: string, change: object) => act(async () => { for (const cb of [...listeners[channel] ?? []]) cb(change); });
 const ledgerChanged = (...threadIds: string[]) => emit('ledger:changed', { at: 1, sessionIds: threadIds.length > 0 ? ['s'] : [], threadIds });
@@ -71,6 +71,7 @@ beforeAll(async () => {
       on: (channel: string, cb: (change: unknown) => void) => { (listeners[channel] ??= []).push(cb); return () => { listeners[channel] = listeners[channel].filter((l) => l !== cb); }; },
       chat: { list: async () => [], models: async () => ({ source: 'none', models: [] }), visible: () => undefined, read: async (threadId: string) => ({ ok: true, page: { threadId, events: [], cursor: null, hasOlder: false, wireSeq: 0 } }) },
       ledger: { costs, report },
+      routines: { list: async () => [] },
       applyStateEdit: () => new Promise(() => undefined),
     },
   });

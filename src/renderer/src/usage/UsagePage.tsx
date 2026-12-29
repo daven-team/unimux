@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { providerDisplayName } from '../../../shared/providers';
 import type { LedgerStatus, ReportQuery, UsageReport } from '../../../shared/usageLedger';
 import { hasUsageFilter, isSameUsageQuery, usageFilterOptions, type UsageDim, type UsageFilterDim, type UsageFilterOptions, type UsageMetric } from '../../../shared/usageView';
+import { nameOfAgent } from '../agent/agentDirectory';
 import { openSettings } from '../settings/openSettings';
 import { useStore } from '../store';
 import { useUiText } from '../ui/text';
@@ -118,7 +119,7 @@ export default function UsagePage() {
     const label = (dim: UsageFilterDim, key: string): string | null => {
       if (dim === 'provider') return providerName(key);
       if (dim === 'project') return projects.find((p) => p.id === key)?.name ?? null;
-      return answer.unfiltered.byAgent.find((row) => row.key === key)?.label ?? key;
+      return answer.unfiltered.byAgent.find((row) => row.key === key)?.label ?? nameOfAgent(key);
     };
     return usageFilterOptions(answer.unfiltered, query, label);
   }, [answer, query, projects, providerName]);

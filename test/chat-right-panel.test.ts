@@ -19,6 +19,7 @@ beforeAll(async () => {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   const answers: Record<string, unknown> = {
     platform: 'win32', on: () => () => undefined, loadSnapshot: () => new Promise(() => undefined), applyStateEdit: () => new Promise(() => undefined),
+    ledger: { costs: async () => ({}), report: async () => ({ totals: { tokens: 0 } }) }, routines: { list: async () => [] },
   };
   vi.stubGlobal('mc', new Proxy(answers, { get: (t, key) => (key in t ? t[key as string] : async () => undefined) }));
   h = (await import('react')).createElement;

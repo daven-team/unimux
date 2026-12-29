@@ -42,11 +42,12 @@ export function ThreadCost({ thread }: { thread: ChatThread }) {
   const lines = useLines(thread);
   const tokens = thread.tokens ? formatTokenTotal(thread.tokens, language) : '';
   const total = [threadCostText(thread, language), tokens && tr('{tokens} tokenów', { tokens })].filter(Boolean).join(' · ');
+  const lastWord = total.lastIndexOf(' ') + 1;
   return (
     <div className="thread-cost" data-testid="chat-details-cost">
       {lines.length === 0 ? <span>{total}</span> : (
         <Button variant="link" className="thread-cost__total" aria-expanded={isOpen} aria-controls={isOpen ? id : undefined} testId="chat-usage" onClick={() => setOpen(!isOpen)}>
-          {total}<Icon name="chevron-right" size={12} className={cx('thread-cost__sign', isOpen && 'is-open')} />
+          {total.slice(0, lastWord)}<span className="thread-cost__end">{total.slice(lastWord)}<Icon name="chevron-right" size={12} className={cx('thread-cost__sign', isOpen && 'is-open')} /></span>
         </Button>
       )}
       {isOpen && lines.length > 0 && (

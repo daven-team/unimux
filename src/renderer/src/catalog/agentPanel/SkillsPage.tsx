@@ -55,9 +55,9 @@ export function SkillsPage({ agentRef, form, entry, notice, projectId, isReadOnl
           ? form.skills.length > 0 && <div className="agent-panel__chips">{form.skills.map((name) => <Chip key={name}>{nameOf(name)}</Chip>)}</div>
           : <NameChoice names={form.skills} options={options} nameOf={nameOf} ariaLabel={tr('Umiejętności')} testId="agent-panel-skill" onChange={choose} onEmptied={focusBack} />}
         {isFailed && <Problem testId="agent-panel-skills-error" action={{ label: tr('Spróbuj ponownie'), onClick: retry }}>{tr('Nie udało się odczytać ani zapisać plików umiejętności.')}</Problem>}
-        {isNone && <p className="agent-panel__note">{tr('Nie ma jeszcze umiejętności')}</p>}
+        {isNone && <p className="agent-panel__note is-edge">{tr('Nie ma jeszcze umiejętności')}</p>}
         {/* Until the list was read, none of them would seem to be here. */}
-        {skills && notes.map((note) => <p key={note} className="agent-panel__note">{note}</p>)}
+        {skills && notes.map((note) => <p key={note} className="agent-panel__note is-edge">{note}</p>)}
       </div>
     </PanelPage>
   );

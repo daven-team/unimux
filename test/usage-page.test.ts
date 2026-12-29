@@ -270,6 +270,8 @@ describe('UsagePage', () => {
     // The page may be open already.
     await act(async () => openUsagePage({ agentRef: 'unimux:bob' }));
     expect(asked()).toEqual(['unimux:bob', 'all']);
+    // Nothing of it was counted yet, so the report has no name for it.
+    expect(find('usage-filter-agent')!.textContent).toBe('bob');
     await mounted.unmount();
     mounted = await mount(h(UsagePage));
     expect(asked()).toEqual(['all']);

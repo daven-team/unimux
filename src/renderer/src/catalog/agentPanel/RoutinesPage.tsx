@@ -52,7 +52,7 @@ export function RoutinesPage({ agentRef, onBack }: { agentRef: string; onBack: (
       {routines && routines.length > 0 && (
         <RowCard><PanelList ariaLabel={tr('Automatyzacje')}>{routines.map((routine) => <RoutineItem key={routine.id} routine={routine} />)}</PanelList></RowCard>
       )}
-      {routines?.length === 0 && <p className="agent-panel__note">{tr('Ten agent nie ma jeszcze automatyzacji')}</p>}
+      {routines?.length === 0 && <p className="agent-panel__note is-edge">{tr('Ten agent nie ma jeszcze automatyzacji')}</p>}
       {!routines && failed && <Problem action={{ label: tr('Spróbuj ponownie'), onClick: reload }}>{tr('Coś poszło nie tak')}</Problem>}
       {isPaused && <p className="agent-panel__note"><Icon name="pause" size={12} /> {tr('Automatyzacje są wstrzymane.')}</p>}
       <Button icon="plus" testId="agent-panel-routine-new" onClick={() => openRoutineEditor({ agentRef })}>{tr('Nowa automatyzacja')}</Button>

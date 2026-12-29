@@ -2,12 +2,16 @@
 import { describe, expect, it } from 'vitest';
 import { isBestSpeaker, SPEAKERS, speakerWords } from '../src/shared/voice';
 import { translate } from '../src/shared/i18n';
-import type { PanelHas, PanelKind } from '../src/renderer/src/catalog/agentPanel/rows';
-import { rowsOf } from '../src/renderer/src/catalog/agentPanel/rows';
+
+// A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer.
+const src = '../src/renderer/src/';
+const { rowsOf } = await import(/* @vite-ignore */ `${src}catalog/agentPanel/rows`);
+type PanelKind = 'own' | 'project' | 'builtin' | 'plain' | 'group';
+interface PanelHas { limit: boolean; voice: boolean; usage: boolean }
 
 const ALL: PanelHas = { limit: true, voice: true, usage: true };
 const thread = { id: 't' };
-const shown = (kind: PanelKind, has = ALL, chat: typeof thread | null = thread, hasFacts = true) => rowsOf(kind, chat, has, hasFacts).map(({ label, rows }) => [label, rows.join(' ')]);
+const shown = (kind: PanelKind, has = ALL, chat: typeof thread | null = thread, hasFacts = true) => rowsOf(kind, chat, has, hasFacts).map(({ label, rows }: { label?: string; rows: string[] }) => [label, rows.join(' ')]);
 
 describe('the rows of the settings', () => {
   const work = ['Praca', 'model permission limit'];
