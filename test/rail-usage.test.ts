@@ -92,6 +92,8 @@ describe('RailUsage', () => {
     // Never what was used, no amount without a unit, and nothing to tell apart with one account.
     for (const part of ['75%', '92%', '24%', '3800', '5000', 'główne', 'w użyciu']) expect(text).not.toContain(part);
     expect([...document.querySelectorAll('[data-testid="usage-hovercard"] .ui-meter')].map((bar) => [bar.getAttribute('aria-valuenow'), /--(warning|danger)/.exec(bar.className)?.[1]])).toEqual([['25', 'warning'], ['60', undefined], ['8', 'danger'], ['76', undefined]]);
+    // With enough left a bar is as green as the ring, for every provider: its own colour would read as a warning.
+    expect(document.querySelectorAll('[data-testid="usage-hovercard"] .ui-meter--ok')).toHaveLength(2);
     // No Usage page: no link to it.
     expect(get('usage-open')).toBeNull();
     expect(get('usage-hovercard')!.contains(document.activeElement)).toBe(true);

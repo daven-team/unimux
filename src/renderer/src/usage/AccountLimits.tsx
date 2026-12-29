@@ -86,7 +86,7 @@ export function ProviderLimits({ ring, reported, place, tools, ...shared }: Prov
             {!first && isAccount && <MoreItems label={tr('Menu konta')} testId={`usage-card-menu-${provider}`} items={providerMenu(provider, actions, tr, onAway)} />}
           </Head>
           <div className="shell-usage-windows">
-            {windows.map((window) => <WindowRow key={`${window.kind}:${window.label ?? ''}`} provider={provider} window={window} now={now} isUnknown={window.resetsAt > 0 && window.resetsAt * 1000 <= now} />)}
+            {windows.map((window) => <WindowRow key={`${window.kind}:${window.label ?? ''}`} window={window} now={now} isUnknown={window.resetsAt > 0 && window.resetsAt * 1000 <= now} />)}
           </div>
           {!windows.length && <SignIn provider={provider} actions={actions} onClick={() => { onAway(); if (isAccount) openAuth(provider, { type: provider === 'claude' && window.mc.platform !== 'darwin' ? 'new' : 'main' }); }} />}
         </div>
@@ -177,10 +177,11 @@ function ProviderNotices({ provider, actions, onAway }: { provider: ProviderId; 
   );
 }
 
-/** One limit: what is left of it in words and as a bar; `left` is null while it is not known. */
-function LeftRow({ label, left, provider, title, children }: { label: string; left: number | null; provider: ProviderId; title?: string; children?: ReactNode }) {
+/** One limit: what is left of it in words and as a bar in the colours of the rings; `left` is null while it is not known. */
+function LeftRow({ label, left, title, children }: { label: string; left: number | null; title?: string; children?: ReactNode }) {
   const { tr } = useI18n();
   const words = left === null ? '?' : tr('Zostało {percent}%', { percent: percentLeft(100 - left) });
+  const tone = autoTone(left);
   return (
     <div className="shell-usage-row">
       <div className="shell-usage-words">
@@ -188,12 +189,12 @@ function LeftRow({ label, left, provider, title, children }: { label: string; le
         <span className="shell-usage-label">{label}</span>
         {children}
       </div>
-      <Meter value={left ?? 0} tone={autoTone(left)} provider={provider} size="sm" label={label} aria-valuetext={left === null ? title ?? '?' : words} />
+      <Meter value={left ?? 0} tone={tone === 'neutral' ? 'ok' : tone} size="sm" label={label} aria-valuetext={left === null ? title ?? '?' : words} />
     </div>
   );
 }
 
-function WindowRow({ provider, window: w, now, isUnknown }: { provider: ProviderId; window: LimitWindow; now: number; isUnknown: boolean }) {
+function WindowRow({ window: w, now, isUnknown }: { window: LimitWindow; now: number; isUnknown: boolean }) {
   const { tr, language } = useI18n();
   const isKnown = !isUnknown && Number.isFinite(w.usedPercent);
   const isAhead = w.resetsAt * 1000 > now;
@@ -202,7 +203,7 @@ function WindowRow({ provider, window: w, now, isUnknown }: { provider: Provider
     ? at.toLocaleTimeString(language, { hour: '2-digit', minute: '2-digit' })
     : at.toLocaleString(language, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   return (
-    <LeftRow label={w.label ?? tr(KIND_LABEL[w.kind])} provider={provider} title={isKnown ? undefined : tr(UNKNOWN_NOTE)}
+    <LeftRow label={w.label ?? tr(KIND_LABEL[w.kind])} title={isKnown ? undefined : tr(UNKNOWN_NOTE)}
       left={isKnown ? 100 - effectivePercent({ id: w.kind, usedPercent: w.usedPercent, resetsAt: w.resetsAt }, now) : null}>
       {isAhead && <span className="shell-usage-reset" title={tr('reset {time}', { time: clock })}>{tr('reset za {time}', { time: formatDuration(w.resetsAt - now / 1000) })}</span>}
     </LeftRow>
@@ -210,7 +211,7 @@ function WindowRow({ provider, window: w, now, isUnknown }: { provider: Provider
 }
 
 /** Claude's paid usage beyond the plan and Codex credits, in the units the endpoints send: a number without a unit shows only where no share is known. */
-function ExtraRows({ provider, extra }: { provider: ProviderId; extra: ExtraUsage }) {
+function ExtraRows({ extra }: { extra: ExtraUsage }) {
   const { tr, language } = useI18n();
   const number = (value: number) => value.toLocaleString(language, { maximumFractionDigits: 2 });
   const { overage, credits } = extra;
@@ -221,7 +222,7 @@ function ExtraRows({ provider, extra }: { provider: ProviderId; extra: ExtraUsag
   const line = (label: string, value: string) => <div className="shell-usage-line"><span className="shell-usage-label">{label}</span><span>{value}</span></div>;
   return (
     <>
-      {overage?.enabled && share !== null && <LeftRow label={tr('Dodatkowe użycie')} provider={provider} left={Math.min(100, Math.max(0, 100 - share))} />}
+      {overage?.enabled && share !== null && <LeftRow label={tr('Dodatkowe użycie')} left={Math.min(100, Math.max(0, 100 - share))} />}
       {overage?.enabled && share === null && used !== null && line(tr('Dodatkowe użycie'), number(used))}
       {balance !== null && line(tr('Kredyty'), balance)}
     </>
@@ -307,8 +308,8 @@ function Account({ usage, cards, actions, now, place, tools, isFirst = false, on
     // Whose copy this is (another program's, an outside switch) is only a tooltip: a card with valid limits looks like every other one.
     body = (
       <div className="shell-usage-windows" title={isOld ? undefined : heldTitle}>
-        {limitWindowsOf(usage).map((w) => <WindowRow key={w.kind} provider={provider} window={w} now={now} isUnknown={windowUnknown(usage, { id: w.kind, usedPercent: w.usedPercent, resetsAt: w.resetsAt }, now)} />)}
-        {usage.extra && <ExtraRows provider={provider} extra={usage.extra} />}
+        {limitWindowsOf(usage).map((w) => <WindowRow key={w.kind} window={w} now={now} isUnknown={windowUnknown(usage, { id: w.kind, usedPercent: w.usedPercent, resetsAt: w.resetsAt }, now)} />)}
+        {usage.extra && <ExtraRows extra={usage.extra} />}
       </div>
     );
   }
