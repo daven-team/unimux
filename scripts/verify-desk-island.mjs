@@ -96,6 +96,7 @@ class IslandRun extends DeskRun {
   turns() { return this.events().then((all) => all.filter((e) => e.type === 'turnEnded').length); }
   async ended(count) { return await until(() => this.turns(), (n) => n >= count, 30000) >= count; }
 
+  inside(script) { return this.desk({ run: 'island', script }); }
   /** The page of one of the islands, which all have the same address. */
   async pageOfIsland(name) {
     await this.desk({ run: name, script: `void (window.name = ${js(name)})` });
@@ -119,15 +120,14 @@ class IslandRun extends DeskRun {
   /** What the island says, or null while it is not on the screen. */
   async text() {
     if (!(await this.desk({ look: true })).island?.visible) return null;
-    const page = await this.pill();
-    return page.evaluate(`[document.querySelector(${js(PILL)})?.ariaLabel, document.getElementById('view').innerText].filter(Boolean).join(' | ')`).catch(() => null);
+    return this.inside(`[document.querySelector(${js(PILL)})?.ariaLabel, document.getElementById('view').innerText].filter(Boolean).join(' | ')`).catch(() => null);
   }
   says(words, timeoutMs = 20000) { return until(() => this.text(), (text) => (words instanceof RegExp ? words.test(text ?? '') : text?.includes(words)) ?? false, timeoutMs); }
   goes(timeoutMs = 20000) { return until(() => this.desk({ look: true }), (l) => !l.island?.visible, timeoutMs).then((l) => !l.island?.visible); }
   /** The pointer comes and moves on it, or goes. */
   async point(on) {
     const events = on ? [['mouseenter', 1], ['mousemove', 2], ['mousemove', 3]] : [['mouseleave', 0]];
-    await (await this.pill()).evaluate(`${js(events)}.forEach(([type, screenX]) => document.documentElement.dispatchEvent(new MouseEvent(type, { screenX })))`);
+    await this.inside(`${js(events)}.forEach(([type, screenX]) => document.documentElement.dispatchEvent(new MouseEvent(type, { screenX })))`);
   }
   /** The pointer goes, and with it the card of a request that is over. */
   async leave() {
@@ -354,10 +354,8 @@ async function away(run) {
   await run.ended(6);
 }
 
-async function menu(run) {
-  await run.desktop.ask('come');
-  await until(() => run.text(), Boolean, 15000);
-  // Every answer is looked at, so nothing is left to tell.
+/** Every answer is looked at, so nothing is left to tell. */
+async function looked(run) {
   const calm = await until(async () => {
     await run.point(true);
     await sleep(1000);
@@ -366,6 +364,12 @@ async function menu(run) {
     return run.text();
   }, (text) => text === 'Open unimux', 45000);
   expect(calm === 'Open unimux', `once the answers were seen it is at rest (${js(calm)})`);
+}
+
+async function menu(run) {
+  await run.desktop.ask('come');
+  await until(() => run.text(), Boolean, 15000);
+  await looked(run);
   await run.point(true);
   await waitFor(await run.pill(), `!!document.querySelector(${js(`${PILL} + ${MORE}`)})`, 5000, 'the button of the menu beside the pill');
   await shot(await run.pill(), 'island-touched.png');
@@ -620,8 +624,7 @@ async function numbers(run) {
   let before;
   const quiet = async (name, most, room = 25) => {
     await sleep(8000);
-    const page = await run.pill();
-    const moves = () => page.evaluate('document.getAnimations().length');
+    const moves = () => run.inside('document.getAnimations().length');
     console.log(`     ${js(await run.text())}`);
     await run.desk({ take: true });
     const [from, at] = [cost(run.app), Date.now()];
@@ -644,9 +647,7 @@ async function numbers(run) {
   await run.settle(await run.request(), 'allowOnce');
   await run.ended(1);
   await run.says('Done');
-  await run.click(PILL);
-  await run.leave();
-  await run.desktop.ask('come');
+  await looked(run);
   await sleep(12000);
   await quiet('at rest', 0.1);
   const [width, height] = await run.desktop.ask('come');
