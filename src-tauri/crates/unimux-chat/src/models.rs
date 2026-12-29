@@ -1,6 +1,7 @@
 //! The models the program of each provider told last, and who may ask for them. The app keeps the lists
-//! ([`ChatDeps::saved_models`]); a session that starts tells its own for free. Only a picker the user opened starts a program for
-//! a list, one at a time, and never for Claude: until its first session told more, its four names do.
+//! ([`ChatDeps::saved_models`]); a session that starts tells its own for free. A program starts for a list only when the user opens
+//! a picker, or once at the side when a chat that has not begun is on the screen and nobody knows its models ([`Start`]); one at a
+//! time. The four names Claude Code always takes are the last resort.
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -12,6 +13,7 @@ use unimux_providers::{AgentTransport, ProviderId};
 
 use crate::acp::client as acp;
 use crate::adapter::{ChatError, ChatErrorCode, EventSink};
+use crate::claude::session as claude;
 use crate::codex::session as codex;
 use crate::event::ThreadEvent;
 use crate::hosts::env_hash;
@@ -42,6 +44,16 @@ impl ModelsOf {
     }
 }
 
+/// When a program may start to tell its models.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Start {
+    Never,
+    /// At the side: only when this version never told them to this account, and once in a run, also when that fails.
+    IfUnknown,
+    /// The user looks at the list.
+    Asked,
+}
+
 /// A list as the app keeps it.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct SavedModels {
@@ -66,6 +78,8 @@ pub type ModelsListener = Arc<dyn Fn(&ProviderId) + Send + Sync>;
 pub(crate) struct ModelBook {
     /// Held while a program runs only to list its models.
     listing: tokio::sync::Mutex<()>,
+    /// By provider for whom a program last started to tell its models, and whether it did.
+    started: Mutex<HashMap<String, (ModelsOf, bool)>>,
     /// [`ModelsOf::changes`] by provider.
     changes: Mutex<HashMap<String, u64>>,
     pub listeners: Mutex<Vec<ModelsListener>>,
@@ -122,6 +136,11 @@ pub(crate) fn with_groups(mut models: Vec<ModelInfo>) -> Vec<ModelInfo> {
     models
 }
 
+/// Whether Claude's list says which model runs when nobody chose one. Those of its sessions do not, nor do lists of earlier builds.
+fn knows_own(models: &[ModelInfo]) -> bool {
+    models.iter().any(|model| model.default && model.id != claude::NO_MODEL)
+}
+
 /// [`ModelsOf::account`] now.
 fn account_of(deps: &dyn ChatDeps, provider: &ProviderId) -> String {
     let mut env = deps.spawn_env(provider);
@@ -159,8 +178,10 @@ impl Shared {
         let saved = self.deps.saved_models(provider, &of.account).map(|saved| saved.models).unwrap_or_default();
         // A session with a model of its own does not tell which one the program takes by itself, and an ACP agent tells the
         // efforts of the model it runs only.
-        let knows_default = models.iter().any(|m| m.default);
-        let is_acp = self.transport_of(provider) == Some(AgentTransport::Acp);
+        let transport = self.transport_of(provider);
+        let is_claude = transport == Some(AgentTransport::ClaudeStreamJson);
+        let knows_default = if is_claude { knows_own(&models) } else { models.iter().any(|m| m.default) };
+        let is_acp = transport == Some(AgentTransport::Acp);
         for model in &mut models {
             let Some(known) = saved.iter().find(|m| m.id == model.id) else { continue };
             model.default |= !knows_default && known.default;
@@ -188,6 +209,7 @@ impl Shared {
     pub fn forget_models(&self, provider: &ProviderId) {
         *self.models.changes.lock().entry(provider.as_str().to_string()).or_default() += 1;
         self.deps.forget_models(provider);
+        self.tell_models(provider);
     }
 
     fn transport_of(&self, provider: &ProviderId) -> Option<AgentTransport> {
@@ -195,32 +217,54 @@ impl Shared {
     }
 
     /// See [`crate::ChatService::models`].
-    pub async fn list_models(&self, provider: &ProviderId, may_start: bool) -> ModelList {
+    pub async fn list_models(&self, provider: &ProviderId, start: Start) -> ModelList {
         let Some(transport) = self.transport_of(provider) else { return ModelList::default() };
         let of = self.models_of(provider);
         let saved = || self.deps.saved_models(provider, &of.account);
-        let is_fresh =
-            |saved: &SavedModels| saved.version == of.version && (0..FRESH_MS).contains(&(self.deps.now_ms() - saved.at));
+        let is_claude = transport == AgentTransport::ClaudeStreamJson;
+        let started =
+            || self.models.started.lock().get(provider.as_str()).filter(|(whose, _)| *whose == of).map(|(_, told)| *told);
+        let is_whole = |saved: &SavedModels| {
+            saved.version == of.version && (!is_claude || knows_own(&saved.models) || started() == Some(true))
+        };
+        let is_fresh = |saved: &SavedModels| is_whole(saved) && (0..FRESH_MS).contains(&(self.deps.now_ms() - saved.at));
         if let Some(fresh) = saved().filter(is_fresh) {
             return told(fresh, true);
         }
-        let old = || saved().filter(|saved| !saved.models.is_empty()).map(|saved| told(saved, false));
-        if transport == AgentTransport::ClaudeStreamJson {
-            return old().unwrap_or_else(|| ModelList::known(policy::claude_models()));
-        }
+        let old = || {
+            let last = saved().filter(|saved| !saved.models.is_empty()).map(|saved| told(saved, false));
+            last.or_else(|| is_claude.then(|| ModelList::known(policy::claude_models()))).unwrap_or_default()
+        };
         let live = self.models_of_running(provider, transport, &of).await;
         if !live.is_empty() {
             return ModelList::live(live);
         }
-        if !may_start || self.shutting_down.load(Ordering::SeqCst) {
-            return old().unwrap_or_default();
+        // An ACP agent opens a session for its list: too much for something at the side.
+        let may_start = || match start {
+            Start::Never => false,
+            Start::IfUnknown => {
+                transport != AgentTransport::Acp
+                    && started().is_none()
+                    && !saved().is_some_and(|saved| is_whole(&saved))
+                    && self.deps.provider_binary(provider).is_some()
+            }
+            Start::Asked => true,
+        };
+        if !may_start() || self.shutting_down.load(Ordering::SeqCst) {
+            return old();
         }
         let _one = self.models.listing.lock().await;
-        // The picker before this one may have asked for the same.
+        // The one before this one may have asked for the same.
         if let Some(fresh) = saved().filter(is_fresh) {
             return told(fresh, true);
         }
-        let problem = match self.models_of_new(provider, transport).await {
+        if !may_start() || self.shutting_down.load(Ordering::SeqCst) {
+            return old();
+        }
+        let answer = self.models_of_new(provider, transport).await;
+        let has_told = matches!(&answer, Ok(Some(models)) if !models.is_empty());
+        self.models.started.lock().insert(provider.as_str().into(), (of.clone(), has_told));
+        let problem = match answer {
             // An answer too, and the same one tomorrow.
             Ok(None) => {
                 if of == self.models_of(provider) {
@@ -243,7 +287,7 @@ impl Shared {
             Ok(Some(_)) => ModelProblem::Failed,
             Err(e) => problem_of(&e),
         };
-        ModelList { problem: Some(problem), ..old().unwrap_or_default() }
+        ModelList { problem: Some(problem), ..old() }
     }
 
     /// The list of a process that runs for a thread now. It is kept only when the process has the environment of today.
@@ -290,7 +334,9 @@ impl Shared {
                 AgentTransport::Acp => {
                     acp::models_of_new(self.deps.as_ref(), &descriptor, provider, binary, base_env, env, dir).await
                 }
-                AgentTransport::ClaudeStreamJson => Ok(None),
+                AgentTransport::ClaudeStreamJson => {
+                    claude::models_of_new(&descriptor, &binary, &base_env, &env, dir).await.map(Some)
+                }
             }
         };
         let late = |_| ChatError::new(ChatErrorCode::Failed, "the program did not tell its models in time");

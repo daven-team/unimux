@@ -54,6 +54,11 @@ impl ChatDirs {
         self.root.join("claude-auto.json")
     }
 
+    /// `<data>/chat/claude-list.json`, the Claude `--settings` of a process that only tells its models.
+    pub fn claude_list(&self) -> PathBuf {
+        self.root.join("claude-list.json")
+    }
+
     /// `<data>/chat/threads`, the folder of the event logs.
     pub fn threads_dir(&self) -> PathBuf {
         self.root.join("threads")

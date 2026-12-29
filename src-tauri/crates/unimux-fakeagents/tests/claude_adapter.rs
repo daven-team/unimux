@@ -9,8 +9,8 @@ use serde_json::{Value, json};
 use support::{Harness, session_files};
 use unimux_chat::testing::{FakeDeps, input, pid};
 use unimux_chat::{
-    AdapterContext, AdapterFactory, DefaultAdapters, EventSink, FailKind, HostPools, McpGrant, ModelChoice, ModelSource,
-    PermissionLevel, SendMode, SessionSpec, ThreadEvent, ThreadId, TurnStatus, notices,
+    AdapterContext, AdapterFactory, ChatService, DefaultAdapters, EventSink, FailKind, HostPools, McpGrant, ModelChoice,
+    ModelList, ModelSource, PermissionLevel, SendMode, SessionSpec, ThreadEvent, ThreadId, TurnStatus, notices,
 };
 use unimux_providers::AgentTransport;
 
@@ -432,14 +432,76 @@ async fn an_effort_goes_to_the_command_line_and_a_choice_restarts_the_session_on
     assert_eq!((processes(), value(&h.argv(2), "--effort")), (3, None));
 }
 
+/// The ids of the models, with a star at those marked as the default.
+fn marked(list: &ModelList) -> Vec<String> {
+    list.models.iter().map(|m| format!("{}{}", m.id, if m.default { "*" } else { "" })).collect()
+}
+
+fn processes(h: &Harness) -> usize {
+    h.fake_log().iter().filter(|line| line.get("argv").is_some()).count()
+}
+
 #[tokio::test]
-async fn the_models_of_claude_are_four_names_until_a_session_tells_more_and_never_start_a_process() {
+async fn the_models_of_claude_are_read_without_a_message_once_for_a_chat_that_has_not_begun() {
     let h = Harness::claude("stream-text").await;
     let claude = pid("claude");
     let told = Arc::new(Mutex::new(0));
     let count = told.clone();
     h.svc.on_models(Arc::new(move |_| *count.lock().unwrap() += 1));
-    let known = h.svc.models(&claude, true).await;
+    assert_eq!((h.svc.models(&claude, false).await.source, processes(&h)), (ModelSource::Known, 0));
+    // Several windows ask at once.
+    let (first, second) = tokio::join!(h.svc.first_models(&claude), h.svc.first_models(&claude));
+    assert_eq!((first.source, marked(&first)), (ModelSource::Live, vec!["default*".into(), "opus[1m]*".into(), "haiku".into()]));
+    assert_eq!(first, second);
+    assert_eq!(h.svc.models(&claude, true).await, first);
+    assert_eq!((processes(&h), *told.lock().unwrap()), (1, 1));
+
+    let argv = h.argv(0);
+    for flag in ["--no-session-persistence", "--strict-mcp-config"] {
+        assert!(argv.iter().any(|arg| arg == flag), "{flag}");
+    }
+    assert_eq!((value(&argv, "--setting-sources"), value(&argv, "--mcp-config")), (Some("user"), None));
+    let settings = std::fs::read_to_string(value(&argv, "--settings").unwrap()).unwrap();
+    assert_eq!(serde_json::from_str::<Value>(&settings).unwrap(), json!({ "disableAllHooks": true }));
+    let log = h.fake_log();
+    let folder = log.iter().find_map(|line| line["cwd"].as_str()).unwrap();
+    assert_eq!(std::path::Path::new(folder).canonicalize().unwrap(), h.dir.path().join("data").canonicalize().unwrap());
+    // No message went to a model.
+    let sent: Vec<_> = log.iter().filter_map(|line| line.get("in")).map(|line| line["type"].clone()).collect();
+    assert_eq!(sent, ["control_request", "control_request"]);
+
+    // The list of a session does not say which one runs by itself: that stays known.
+    let t = h.thread().await;
+    h.say(&t, "x").await;
+    h.until_turn_end(&t).await;
+    assert_eq!(marked(&h.svc.models(&claude, false).await), marked(&first));
+    // Another account may have others.
+    h.svc.account_changed(&claude);
+    assert_eq!(h.svc.models(&claude, false).await.source, ModelSource::Known);
+    assert_eq!((marked(&h.svc.first_models(&claude).await), processes(&h)), (marked(&first), 3));
+}
+
+#[tokio::test]
+async fn a_claude_that_tells_no_models_is_asked_once_at_the_side_and_its_four_names_stay() {
+    let h = Harness::claude("no-such-scenario").await;
+    let claude = pid("claude");
+    for _ in 0..2 {
+        let list = h.svc.first_models(&claude).await;
+        assert_eq!((list.source, list.models.len(), processes(&h)), (ModelSource::Known, 5, 1));
+    }
+    // Who opens the picker asks again.
+    let list = h.svc.models(&claude, true).await;
+    assert_eq!((list.source, list.problem.is_some(), processes(&h)), (ModelSource::Known, true, 2));
+}
+
+#[tokio::test]
+async fn a_session_of_claude_tells_its_models_for_free() {
+    let h = Harness::claude("stream-text").await;
+    let claude = pid("claude");
+    let told = Arc::new(Mutex::new(0));
+    let count = told.clone();
+    h.svc.on_models(Arc::new(move |_| *count.lock().unwrap() += 1));
+    let known = h.svc.models(&claude, false).await;
     assert_eq!((known.source, known.models.len()), (ModelSource::Known, 5));
     assert!(h.fake_log().is_empty());
 
@@ -447,16 +509,37 @@ async fn the_models_of_claude_are_four_names_until_a_session_tells_more_and_neve
     h.say(&t, "x").await;
     let events = h.until_turn_end(&t).await;
     assert!(matches!(events.last(), Some(ThreadEvent::TurnEnded { status: TurnStatus::Completed, .. })));
-    let list = h.svc.models(&claude, true).await;
+    let list = h.svc.models(&claude, false).await;
     let models: Vec<_> = list.models.iter().map(|m| (m.id.as_str(), m.label.as_str(), m.default, m.efforts.len())).collect();
     assert_eq!(
         (list.source, models),
         (
-            ModelSource::Live,
-            vec![("default", "Default", true, 4), ("opus[1m]", "Opus 5.6 (1M context)", false, 4), ("haiku", "Haiku", false, 0)]
+            ModelSource::Saved,
+            vec![
+                ("default", "Default", true, 4),
+                ("opus[1m]", "Opus 5.6 (1M context)", false, 4),
+                ("haiku", "Haiku 5.5", false, 0)
+            ]
         )
     );
     h.say(&t, "y").await;
     h.until_turn_end(&t).await;
     assert_eq!(*told.lock().unwrap(), 1, "the same list is no news");
+}
+
+/// Against the user's own program, only by hand: it sends no message, so no model hears of it.
+#[tokio::test]
+#[ignore = "needs UNIMUX_REAL_CLAUDE, the path of an installed Claude Code"]
+async fn the_installed_claude_tells_its_models_without_a_message() {
+    let binary = std::env::var("UNIMUX_REAL_CLAUDE").expect("UNIMUX_REAL_CLAUDE is not set");
+    let dir = tempfile::tempdir().unwrap();
+    let svc = ChatService::new(Arc::new(FakeDeps::default().with_binary(binary)), dir.path().join("data"));
+    let start = std::time::Instant::now();
+    let list = svc.first_models(&pid("claude")).await;
+    println!("{:?} in {:?}, problem: {:?}", list.source, start.elapsed(), list.problem);
+    for model in &list.models {
+        println!("{} = {}{}", model.id, model.label, if model.default { " (default)" } else { "" });
+    }
+    assert_eq!(list.source, ModelSource::Live);
+    assert!(list.models.iter().any(|m| m.default && m.id != "default"));
 }

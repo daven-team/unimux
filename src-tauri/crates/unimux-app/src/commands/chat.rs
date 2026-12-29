@@ -705,11 +705,13 @@ fn register_turns(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
     });
 }
 
-/// `refresh`: the user opened a picker, so a program may start to tell its models.
+/// `refresh`: the user opened a picker, so a program may start to tell its models. `if_unknown`: a chat that has not begun is on
+/// the screen, so it may start once when nobody knows them.
 #[derive(Default, serde::Deserialize)]
-#[serde(default)]
+#[serde(default, rename_all = "camelCase")]
 struct ModelOptions {
     refresh: bool,
+    if_unknown: bool,
 }
 
 /// What the UI reads, and the thread a window shows.
@@ -736,8 +738,10 @@ fn register_reads(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
     read(r, ctx, "chat:models", |chat, call| async move {
         let provider: String = call.arg_as(0)?;
         let options: Option<ModelOptions> = call.arg_as(1)?;
+        let ModelOptions { refresh, if_unknown } = options.unwrap_or_default();
         Ok(match ProviderId::new(&provider) {
-            Some(provider) => chat.models(&provider, options.unwrap_or_default().refresh).await,
+            Some(provider) if if_unknown && !refresh => chat.first_models(&provider).await,
+            Some(provider) => chat.models(&provider, refresh).await,
             None => ModelList::default(),
         })
     });

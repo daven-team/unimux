@@ -7,6 +7,9 @@ export const modelMessages = {
   'Wybór modelu': ['Choice of the model', 'Modellauswahl', 'Elección del modelo', 'Choix du modèle', 'Escolha do modelo'],
   // Shown only while nobody knows which model the program takes by itself.
   'Model domyślny': ['Default model', 'Standardmodell', 'Modelo predeterminado', 'Modèle par défaut', 'Modelo predefinido'],
+  // The row that takes a choice back, with the model the program takes by itself.
+  'Model domyślny ({name})': ['Default model ({name})', 'Standardmodell ({name})', 'Modelo predeterminado ({name})', 'Modèle par défaut ({name})', 'Modelo predefinido ({name})'],
+  'Domyślny ({name})': ['Default ({name})', 'Standard ({name})', 'Predeterminado ({name})', 'Par défaut ({name})', 'Predefinido ({name})'],
   '{name}, kontekst 1M': ['{name}, 1M context', '{name}, 1M Kontext', '{name}, contexto 1M', '{name}, contexte 1M', '{name}, contexto 1M'],
   // Quiet words at the end of a row.
   'Darmowy': ['Free', 'Kostenlos', 'Gratis', 'Gratuit', 'Gratuito'],

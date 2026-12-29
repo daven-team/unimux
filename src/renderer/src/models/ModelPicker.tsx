@@ -25,7 +25,7 @@ import { useUsage } from '../usage';
 import { useWaitClock } from '../waitClock';
 import { effortOf, NO_CHOICE, rowOf, runningModel, useOwnDefault, withModel } from './choice';
 import { effortName, modelLook, modelName, withVersion, type ModelLook } from './modelNames';
-import { modelsOf, readModels, useModelList } from './useModelList';
+import { modelsOf, readModels, useModelList, type ModelListUse } from './useModelList';
 import './ModelPicker.css';
 
 /** Fewer models need no search. */
@@ -48,6 +48,8 @@ export interface ModelPickerProps {
   isReady?: boolean;
   /** The providers to offer beside `provider`; without it there is only that one. */
   offers?: (provider: ProviderId) => boolean;
+  /** No session said what it runs: the list is read at the side, so the button can say the real model. */
+  isNew?: boolean;
   /** The list starts with "Model domyślny": no model and no effort of the user. */
   canReset?: boolean;
   /** What the choice is for, said before the model: for a row that does not name it. */
@@ -61,9 +63,9 @@ export interface ModelPickerProps {
 }
 
 /** What runs, in the words of the button. */
-export function useModelWords(provider: ProviderId, choice: ModelChoice, reported?: string | null, isReady = false): { name: string; effort: string | null; running: string | null } {
+export function useModelWords(provider: ProviderId, choice: ModelChoice, reported?: string | null, use: ModelListUse = {}): { name: string; effort: string | null; running: string | null } {
   const { tr } = useI18n();
-  const models = modelsOf(useModelList(provider, { isReady }));
+  const models = modelsOf(useModelList(provider, use));
   const preset = useStore((st) => st.s.settings.providers?.[provider]?.defaultModel);
   const own = useOwnDefault(provider);
   const running = runningModel(models, { chosen: choice.model, preset, reported, own });
@@ -73,11 +75,11 @@ export function useModelWords(provider: ProviderId, choice: ModelChoice, reporte
   return { name: id === null ? tr('Model domyślny') : modelName(provider, id, label), effort: effort && effortName(effort), running };
 }
 
-export function ModelPicker({ form, provider, choice, reported = null, isReady = false, offers, canReset = false, owner, disabled = false, openKey, testId = 'chat-model', onChange }: ModelPickerProps) {
+export function ModelPicker({ form, provider, choice, reported = null, isReady = false, isNew = false, offers, canReset = false, owner, disabled = false, openKey, testId = 'chat-model', onChange }: ModelPickerProps) {
   const { tr } = useI18n();
   const trigger = useRef<HTMLButtonElement>(null);
   const [isOpen, setOpen] = useState(false);
-  const { name, effort, running } = useModelWords(provider, choice, reported, isReady);
+  const { name, effort, running } = useModelWords(provider, choice, reported, { isReady, isNew: isNew && !disabled });
   const isWanted = useModelPickerCall(({ key }) => key !== null && key === openKey);
   useEffect(() => {
     if (!isWanted) return;
@@ -228,6 +230,9 @@ function ModelList({ provider, choice, running, canReset, takesFocus, onChange, 
   const state = useModelList(provider, { isOpen: true });
   const { list, isReading } = state;
   const models = useMemo(() => realModels(list?.models ?? []), [list]);
+  const own = useOwnDefault(provider);
+  const byItself = runningModel(models, { chosen: null, own });
+  const noChoice = byItself === null ? tr('Model domyślny') : tr('Model domyślny ({name})', { name: modelName(provider, byItself, models.find((m) => m.id === byItself)?.label) });
   const [query, setQuery] = useState('');
   const id = useId();
   const listBox = useRef<HTMLDivElement>(null);
@@ -238,7 +243,7 @@ function ModelList({ provider, choice, running, canReset, takesFocus, onChange, 
   const chosen = rowOf(models, choice?.model ?? null, running);
   const wanted = foldText(query.trim());
   const { groups, rows, isCut } = useMemo(() => {
-    const own: Row[] = canReset ? [{ model: { id: NO_MODEL, label: '' }, look: { name: tr('Model domyślny'), house: null, isFree: false }, isLost: false }] : [];
+    const own: Row[] = canReset ? [{ model: { id: NO_MODEL, label: '' }, look: { name: noChoice, house: null, isFree: false }, isLost: false }] : [];
     // Never switched behind the back of the user: it stands first and stays chosen.
     if (choice?.model && !chosen) own.push(rowFor(provider, { id: choice.model, label: choice.model }, models.length > 0));
     const offered = models.filter((m) => !m.hidden || m === chosen).map((model) => rowFor(provider, model));
@@ -250,7 +255,7 @@ function ModelList({ provider, choice, running, canReset, takesFocus, onChange, 
     const all = houses.map((house) => ({ house, rows: found.filter(({ look }) => look.house === house) }));
     const rows = all.flatMap((group) => group.rows);
     return { groups: all, rows: rows.slice(0, MAX_ROWS), isCut: rows.length > MAX_ROWS };
-  }, [models, chosen, choice?.model, wanted, provider, canReset, tr]);
+  }, [models, chosen, choice?.model, wanted, provider, canReset, noChoice]);
   const isChosen = ({ model }: Row): boolean => (canReset && choice?.model === null ? model.id === NO_MODEL : chosen ? model === chosen : model.id === choice?.model);
   const typed = query.trim();
   const canType = typed !== '' && isChatModel(typed) && !rows.some(({ model }) => model.id === typed) && (isUnread || rows.length === 0);
@@ -443,7 +448,7 @@ function PickerNote({ provider, state: { list, isReading }, hasModels }: { provi
     return note(tr('{name} wymaga aktualizacji.', { name: providerDisplayName(provider, settings) }), <Button size="sm" testId="model-update" onClick={() => void update()}>{tr('Zaktualizuj')}</Button>);
   }
   if (isReading || list === null || (hasModels && !list.problem)) return null;
-  return note(tr('Nie udało się wczytać listy modeli.'), <Button size="sm" testId="model-retry" onClick={() => void readModels(provider, true)}>{tr('Spróbuj ponownie')}</Button>);
+  return note(tr('Nie udało się wczytać listy modeli.'), <Button size="sm" testId="model-retry" onClick={() => void readModels(provider, { refresh: true })}>{tr('Spróbuj ponownie')}</Button>);
 }
 
 /** Without an account the provider lists its free models only: the sign-in is an offer below them. */

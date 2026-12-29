@@ -11,6 +11,7 @@ import { modelChoices, PERMISSION_LABELS } from '../agent/headerLogic';
 import { LazyTextCodeEditor } from '../components/LazyTextCodeEditor';
 import { ProviderIcon } from '../components/ProviderIcons';
 import { tr as say, useI18n } from '../i18n';
+import { runningModel, useOwnDefault } from '../models/choice';
 import { modelName } from '../models/modelNames';
 import { modelsOf, useModelList } from '../models/useModelList';
 import { useUnsavedEdits } from '../shell/unsavedEdits';
@@ -47,14 +48,16 @@ export type AgentEditorProps = AgentEditorOptions & { onClose: () => void };
 /** A list of the provider's models, or a field for one that lists none. */
 function ModelField({ provider, model, onChange, testId }: { provider: ProviderId; model: string; onChange: (model: string) => void; testId: string }) {
   const { tr } = useI18n();
-  const models = modelsOf(useModelList(provider));
+  const models = modelsOf(useModelList(provider, { isNew: true }));
+  const preset = useStore((st) => st.s.settings.providers?.[provider]?.defaultModel);
+  const byItself = runningModel(models, { chosen: null, preset, own: useOwnDefault(provider) });
   return (
     <Field label={tr('Model')}>
       {models.length === 0
         ? <Input value={model} onChange={(text) => onChange(text.trim())} placeholder={tr('Domyślny')} testId={testId} />
         : (
           <Select value={model} onChange={(e) => onChange(e.target.value)} testId={testId}>
-            <option value="">{tr('Domyślny')}</option>
+            <option value="">{byItself === null ? tr('Domyślny') : tr('Domyślny ({name})', { name: modelName(provider, byItself, models.find((m) => m.id === byItself)?.label) })}</option>
             {modelChoices(models, model || null).map((m) => <option key={m.id} value={m.id}>{modelName(provider, m.id, m.label)}</option>)}
           </Select>
         )}

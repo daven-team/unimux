@@ -83,6 +83,7 @@ function ModelRow({ form, provider, views }: { form: NewAgent; provider: Provide
       form="field"
       provider={provider}
       choice={form.model ?? NO_CHOICE}
+      isNew
       offers={(id) => id === provider || offered.includes(id)}
       testId="agent-new-model"
       onChange={(choice, chosen) => changeNewAgent({ model: { provider: chosen, model: choice.model, effort: choice.effort } })}

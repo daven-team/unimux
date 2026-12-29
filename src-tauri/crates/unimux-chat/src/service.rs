@@ -43,7 +43,7 @@ use crate::handoff::{
 use crate::hosts::HostPools;
 use crate::ids::{ItemId, RequestId, ThreadId, TurnId};
 use crate::media::{MediaOwner, MediaPlace, MediaStore, Roots, ShowFolders, ShowPlace};
-use crate::models::{ModelBook, ModelsListener, ModelsOf, SavedModels};
+use crate::models::{ModelBook, ModelsListener, ModelsOf, SavedModels, Start};
 use crate::notices;
 use crate::orchestration::{AutomationOrigin, HandOut, SendDecision, SendInterceptor, ThreadObserver, Withdrawal};
 use crate::policy::{self, CapPick, IDLE_SWEEP_EVERY, LiveSessions, LiveState, PolicyState};
@@ -2471,10 +2471,16 @@ impl ChatService {
         checked.err()?.folder
     }
 
-    /// The models a thread of `provider` can pick: what its program told last, for Claude the names its CLI takes until a session
+    /// The models a thread of `provider` can pick: what its program told last, for Claude the names its CLI always takes until it
     /// told more. `may_start`: the user opened the picker, so without a list of today a program starts to tell it.
     pub async fn models(&self, provider: &ProviderId, may_start: bool) -> ModelList {
-        self.shared.list_models(provider, may_start).await
+        self.shared.list_models(provider, if may_start { Start::Asked } else { Start::Never }).await
+    }
+
+    /// The same for a chat that has not begun: a program starts at the side when nobody knows its models, once in a run for each
+    /// version and account.
+    pub async fn first_models(&self, provider: &ProviderId) -> ModelList {
+        self.shared.list_models(provider, Start::IfUnknown).await
     }
 
     /// Listens to the lists of models that change.

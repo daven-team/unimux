@@ -281,8 +281,11 @@ export interface ChatApi {
   openInTerminal(threadId: string): Promise<ChatResult<{ handoff: TerminalHandoff }>>;
   /** Goes on with the conversation of a stopped cell in a thread; the next start of the cell is a new conversation. */
   adoptCell(cellId: string): Promise<ChatResult<{ thread: ChatThread }>>;
-  /** `refresh` asks the program of the provider again. `chat:models` tells when a list changed. */
-  models(provider: ProviderId, options?: { refresh?: boolean }): Promise<ModelList>;
+  /**
+   * `refresh` asks the program of the provider again. `ifUnknown` asks it at the side, once in a run, when this version never told its models to this account.
+   * `chat:models` tells when a list changed.
+   */
+  models(provider: ProviderId, options?: { refresh?: boolean; ifUnknown?: boolean }): Promise<ModelList>;
   /** The user saw the answers and failures of these threads without opening them. A failure only they can clear (a sign-in, a version) stays until they open the thread. */
   markRead(threadIds: string[]): Promise<ChatResult<{}>>;
   /** Every thread with a text the user has not sent. */

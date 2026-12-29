@@ -267,12 +267,57 @@ describe('the picker', () => {
     expect(models).toHaveBeenCalledTimes(before);
   });
 
+  it('says the real model of a chat that has not begun, and asks for it once at the side', async () => {
+    const aliases = { source: 'known', models: [{ id: 'default', label: 'Default', default: true }, { id: 'opus', label: 'Opus' }] };
+    let isKnown = false;
+    models.mockImplementation(async (_: string, options?: { ifUnknown?: boolean }) => {
+      if (options?.ifUnknown) isKnown = true;
+      return isKnown ? { source: 'live', models: [{ id: 'default', label: 'Default', default: true }, { id: 'opus', label: 'Opus 5.6', default: true }] } : aliases;
+    });
+    ready.noteProviderViews([view(provider, { signedIn: false })]);
+    mounted = await mount(React.createElement(Picker, { form: 'pill', provider, choice: { model: null, effort: null }, isNew: true, canReset: true, onChange }));
+    await settle();
+    // Nothing can run yet, so nothing is started.
+    expect([q('chat-model').textContent, models.mock.calls]).toEqual(['Default model', [[provider, undefined]]]);
+    await act(async () => ready.noteProviderViews([view(provider)]));
+    await settle();
+    expect([q('chat-model').textContent, models.mock.calls.slice(1)]).toEqual(['Opus 5.6', [[provider, { ifUnknown: true }]]]);
+    await click(q('chat-model'));
+    await settle();
+    expect(options()).toEqual([['Default model (Opus 5.6)', true], ['Opus 5.6default', false]]);
+    // Somebody else is signed in: the models are asked for again.
+    isKnown = false;
+    const before = models.mock.calls.length;
+    await press(q('model-picker'), 'Escape');
+    await emit('chat:models', { provider });
+    await settle();
+    expect(models.mock.calls.slice(before)).toEqual([[provider, undefined], [provider, { ifUnknown: true }]]);
+  });
+
+  it('reads the list again when the program was updated', async () => {
+    list({}, { id: 'opus', label: 'Opus 5.6', default: true });
+    mounted = await mount(React.createElement(Picker, { form: 'pill', provider, choice: { model: null, effort: null }, isNew: true, onChange }));
+    await settle();
+    list({ source: 'saved' }, { id: 'opus', label: 'Opus 5.6', default: true });
+    await act(async () => ready.noteProviderViews([view(provider, { version: '9.1.0' })]));
+    await settle();
+    expect(models.mock.calls).toEqual([[provider, undefined], [provider, undefined], [provider, { ifUnknown: true }]]);
+  });
+
+  it('does not ask again at the side for a list that could not be had', async () => {
+    list({ source: 'known', problem: 'failed' }, { id: 'opus', label: 'Opus' });
+    mounted = await mount(React.createElement(Picker, { form: 'pill', provider, choice: { model: null, effort: null }, isNew: true, onChange }));
+    await settle();
+    await settle();
+    expect(models.mock.calls).toEqual([[provider, undefined], [provider, { ifUnknown: true }]]);
+  });
+
   it('drops an old answer that comes after a newer one', async () => {
     let old = (_: object) => {};
     models.mockReturnValueOnce(new Promise((resolve) => { old = resolve; }));
     const first = lists.readModels(provider);
     list({}, { id: 'new', label: 'New' });
-    await lists.readModels(provider, true);
+    await lists.readModels(provider, { refresh: true });
     old({ source: 'known', models: [{ id: 'old', label: 'Old' }] });
     await first;
     await show();

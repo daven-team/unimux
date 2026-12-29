@@ -23,7 +23,7 @@ use tokio::time::timeout;
 use unimux_core::json_file::{ensure_private_dir, write_private_file};
 use unimux_exec::{ChildHandle, LineReader, MAX_LINE, PipedChild, PipedOptions, spawn_piped};
 use unimux_providers::flavor::{AgentLaunch, agent_argv};
-use unimux_providers::{ProviderId, is_chat_model, is_effort, registry};
+use unimux_providers::{ProviderDescriptor, ProviderId, is_chat_model, is_effort, registry};
 use uuid::Uuid;
 
 use super::auto::{self, AutoMode};
@@ -55,6 +55,12 @@ const STDERR_WAIT: Duration = Duration::from_millis(50);
 
 /// The id of the request for what the CLI knows. Its answer is the only way to its models, and changes nothing in the session.
 const HELLO: &str = "unimux-hello";
+/// The id of the request for the model that runs when nobody chooses one.
+const OWN_MODEL: &str = "unimux-own-model";
+/// How long a CLI that told its models may take to say which one it runs by itself.
+const OWN_MODEL_WAIT: Duration = Duration::from_secs(2);
+/// The row of the CLI for no choice at all.
+pub(crate) const NO_MODEL: &str = "default";
 
 /// The session a process runs.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -282,29 +288,125 @@ struct Shared {
     auto: Mutex<AutoMode>,
 }
 
-/// The models in the answer to [`HELLO`], `None` when `line` is another one. A CLI that does not know the request tells none.
-fn hello_models(line: &str) -> Option<Vec<ModelInfo>> {
-    if !line.contains(HELLO) {
+fn control_request(id: &str, subtype: &str) -> String {
+    json!({ "type": "control_request", "request_id": id, "request": { "subtype": subtype } }).to_string()
+}
+
+/// The answer to the control request `id`, `None` when `line` is another one. It is null for a request the CLI does not know.
+fn answer_to(id: &str, line: &str) -> Option<Value> {
+    if !line.contains(id) {
         return None;
     }
-    let message = serde_json::from_str::<Value>(line).ok()?;
-    let response = &message["response"];
-    if message["type"] != "control_response" || response["request_id"] != HELLO {
-        return None;
+    let mut message = serde_json::from_str::<Value>(line).ok()?;
+    let is_it = message["type"] == "control_response" && message["response"]["request_id"] == id;
+    is_it.then(|| message["response"]["response"].take())
+}
+
+/// `claude-opus-5-6` without the mark of its long context.
+fn plain(model: &str) -> &str {
+    model.strip_suffix("[1m]").unwrap_or(model)
+}
+
+/// `name` with the version of the model it stands for: "Opus 5.6" of "Opus" and `claude-opus-5-6`.
+fn with_version(name: &str, resolved: &str) -> String {
+    let mut parts = plain(resolved).strip_prefix("claude-").unwrap_or_default().split('-');
+    let family = parts.next().unwrap_or_default();
+    let is_number = |part: &&str| (1..=2).contains(&part.len()) && part.bytes().all(|b| b.is_ascii_digit());
+    let version = parts.take_while(is_number).collect::<Vec<_>>().join(".");
+    match name.split_once(' ').unwrap_or((name, "")) {
+        (first, rest)
+            if !version.is_empty() && first.eq_ignore_ascii_case(family) && !rest.starts_with(|c: char| c.is_ascii_digit()) =>
+        {
+            format!("{first} {version} {rest}").trim_end().into()
+        }
+        _ => name.into(),
     }
-    let told = response["response"]["models"].as_array().into_iter().flatten().filter_map(|model| {
+}
+
+/// The models in the answer to [`HELLO`], each with the one it stands for. A CLI that does not know the request tells none.
+fn told_models(hello: &Value) -> Vec<(ModelInfo, String)> {
+    let told = hello["models"].as_array().into_iter().flatten().filter_map(|model| {
         let id = model["value"].as_str().filter(|id| is_chat_model(id))?;
+        let resolved = model["resolvedModel"].as_str().unwrap_or(id);
         let label = model["displayName"].as_str().map(|name| name.split(" (recommended)").next().unwrap_or(name).trim());
         let efforts = model["supportedEffortLevels"].as_array().into_iter().flatten().filter_map(Value::as_str);
-        Some(ModelInfo {
+        let info = ModelInfo {
             id: id.to_string(),
-            label: label.filter(|name| !name.is_empty()).unwrap_or(id).to_string(),
-            default: id == "default",
+            label: with_version(label.filter(|name| !name.is_empty()).unwrap_or(id), resolved),
+            default: id == NO_MODEL,
             efforts: efforts.filter(|e| is_effort(e)).map(str::to_string).collect(),
             ..ModelInfo::default()
-        })
+        };
+        Some((info, resolved.to_string()))
     });
-    Some(told.collect())
+    told.collect()
+}
+
+/// `models` with the mark on the one that runs when nobody chooses: what the settings and the variables of the user make of it
+/// (`own`, the answer to [`OWN_MODEL`]), else what the CLI takes for `default`.
+fn with_own(mut models: Vec<(ModelInfo, String)>, own: &Value) -> Vec<ModelInfo> {
+    let applied = own["applied"]["model"].as_str().map(str::to_string);
+    let own_id = applied.or_else(|| Some(models.iter().find(|(m, _)| m.id == NO_MODEL)?.1.clone()));
+    if let Some(own_id) = own_id {
+        let runs = |(model, resolved): &(ModelInfo, String)| model.id != NO_MODEL && plain(resolved) == plain(&own_id);
+        // `opus` and `opus[1m]` are one model: the settings name the row.
+        let named = own["effective"]["model"].as_str();
+        let at = models.iter().position(|row| runs(row) && Some(row.0.id.as_str()) == named);
+        if let Some(at) = at.or_else(|| models.iter().position(runs)) {
+            models[at].0.default = true;
+        }
+    }
+    models.into_iter().map(|(model, _)| model).collect()
+}
+
+/// The models a CLI started only to tell them lists; it gets no message, and it ends with the answer or with this future.
+///
+/// VERIFIED with 2.1.358: it answers both requests without a message, in under a second, and with these flags it runs no hook and
+/// no MCP server of the user and writes nothing below `projects`. The settings of the user are read, for they may name a model or
+/// a gateway; without that source some versions also clean up conversations the user wants to keep. A CLI that does not know one of
+/// the flags ends at once.
+pub(crate) async fn models_of_new(
+    descriptor: &ProviderDescriptor,
+    binary: &Path,
+    base_env: &[(String, String)],
+    env: &[(String, String)],
+    data_dir: &Path,
+) -> Result<Vec<ModelInfo>, ChatError> {
+    let settings = ChatDirs::in_data_dir(data_dir).claude_list();
+    ensure_private_dir(settings.parent().unwrap_or(data_dir))
+        .and_then(|()| write_private_file(&settings, &json!({ "disableAllHooks": true }).to_string()))
+        .map_err(|e| failed(format!("{}: {e}", settings.display())))?;
+    let launch = AgentLaunch { cwd: data_dir, model: None, resume: None, extra: &[] };
+    let base = agent_argv(descriptor, &launch).ok_or_else(|| failed("Claude has no Agent mode"))?;
+    let settings = settings.to_string_lossy();
+    let only_list = ["--no-session-persistence", "--setting-sources", "user", "--settings", &settings, "--strict-mcp-config"];
+    let argv: Vec<String> = base.into_iter().skip(1).chain(only_list.map(str::to_string)).collect();
+    let refused = || ChatError::new(ChatErrorCode::Refused, format!("{} cannot take the arguments", binary.display()));
+    let (program, extra_env) = piped_start(binary, &argv, base_env, env).ok_or_else(refused)?;
+    let options = PipedOptions { cwd: Some(data_dir.to_path_buf()), extra_env, ..PipedOptions::default() };
+    let child = spawn_piped(&program, &options).map_err(|e| failed(e.to_string()))?;
+    let (mut stdin, stdout, mut process) = child.split();
+    let requests = format!("{}\n{}\n", control_request(HELLO, "initialize"), control_request(OWN_MODEL, "get_settings"));
+    let _ = stdin.write_all(requests.as_bytes()).await;
+    let _ = stdin.flush().await;
+
+    let mut lines = LineReader::new(stdout, MAX_LINE);
+    let (mut models, mut own) = (None, None);
+    while models.is_none() || own.is_none() {
+        let wait = if models.is_some() { OWN_MODEL_WAIT } else { Duration::MAX };
+        let Ok(Some(Ok(line))) = timeout(wait, lines.next_line()).await else { break };
+        if let Some(hello) = answer_to(HELLO, &line) {
+            models = Some(told_models(&hello));
+        } else if let Some(answer) = answer_to(OWN_MODEL, &line) {
+            own = Some(answer);
+        }
+    }
+    drop(stdin);
+    let _ = timeout(STOP_WAIT, process.wait()).await;
+    // Also what it left running.
+    process.kill_tree();
+    let models = models.ok_or_else(|| failed("Claude did not tell its models"))?;
+    Ok(with_own(models, &own.unwrap_or_default()))
 }
 
 struct Process {
@@ -328,8 +430,8 @@ async fn write_lines(mut stdin: ChildStdin, mut lines: mpsc::UnboundedReceiver<S
 async fn read_lines(stdout: ChildStdout, shared: Arc<Shared>, thread: ThreadId, events: Arc<dyn EventSink>) {
     let mut lines = LineReader::with_gauge(stdout, MAX_LINE, shared.line_bytes.clone());
     while let Some(Ok(line)) = lines.next_line().await {
-        if let Some(models) = hello_models(&line) {
-            *shared.models.lock() = models;
+        if let Some(hello) = answer_to(HELLO, &line) {
+            *shared.models.lock() = told_models(&hello).into_iter().map(|(model, _)| model).collect();
             continue;
         }
         if shared.auto.lock().read(&line) {
@@ -462,8 +564,7 @@ impl ProviderAdapter for ClaudeAdapter {
             tokio::spawn(write_lines(stdin, queued));
             let reader = tokio::spawn(read_lines(stdout, shared.clone(), thread, events));
             self.process = Some(Process { shared, lines: Some(lines), reader, command });
-            let hello = json!({ "type": "control_request", "request_id": HELLO, "request": { "subtype": "initialize" } });
-            self.write(hello.to_string())?;
+            self.write(control_request(HELLO, "initialize"))?;
             for request in auto::requests().into_iter().filter(|_| is_auto) {
                 self.write(request)?;
             }
@@ -660,6 +761,52 @@ mod tests {
         let seen = Seen::new();
         read_lines(stdout, shared, ThreadId("t".into()), seen.clone()).await;
         seen
+    }
+
+    /// The rows of 2.1.358, without what nobody reads here.
+    fn hello() -> Value {
+        let row = |id: &str, resolved: &str, name: &str| json!({ "value": id, "resolvedModel": resolved, "displayName": name, "supportedEffortLevels": ["low", "max"] });
+        json!({ "models": [
+            row("default", "claude-opus-5-6", "Default (recommended)"), row("opus", "claude-opus-5-6", "Opus"),
+            row("fable", "claude-fable-5-2", "Fable"), row("sonnet", "claude-sonnet-5-6", "Sonnet"),
+            row("claude-opus-5-5[1m]", "claude-opus-5-5", "Opus 5.5"),
+        ] })
+    }
+
+    #[test]
+    fn a_name_without_a_version_gets_the_one_of_its_model() {
+        let named = |name, resolved| with_version(name, resolved);
+        assert_eq!(named("Opus", "claude-opus-5-6"), "Opus 5.6");
+        assert_eq!(named("Opus (1M context)", "claude-opus-5-6[1m]"), "Opus 5.6 (1M context)");
+        assert_eq!(named("Haiku", "claude-haiku-4-5-20251001"), "Haiku 4.5");
+        assert_eq!(named("Fable", "claude-fable-5"), "Fable 5");
+        for (name, resolved) in [("Opus 5.5", "claude-opus-5-5"), ("Default", "claude-opus-5-6"), ("Opus", "opus"), ("Mine", "")]
+        {
+            assert_eq!(named(name, resolved), name);
+        }
+    }
+
+    #[test]
+    fn the_model_that_runs_without_a_choice_is_marked() {
+        let marked = |own: Value| {
+            let models = with_own(told_models(&hello()), &own).into_iter();
+            models.filter(|m| m.default && m.id != NO_MODEL).map(|m| m.label).collect::<Vec<_>>()
+        };
+        // A CLI that does not say it: its default.
+        assert_eq!(marked(Value::Null), ["Opus 5.6"]);
+        assert_eq!(
+            marked(json!({ "effective": { "model": "sonnet" }, "applied": { "model": "claude-sonnet-5-6" } })),
+            ["Sonnet 5.6"]
+        );
+        let own = json!({ "effective": { "model": "claude-opus-5-5[1m]" }, "applied": { "model": "claude-opus-5-5" } });
+        assert_eq!(marked(own), ["Opus 5.5"]);
+        // A variable names another one than the settings.
+        assert_eq!(
+            marked(json!({ "effective": { "model": "sonnet" }, "applied": { "model": "claude-fable-5-2" } })),
+            ["Fable 5.2"]
+        );
+        // One that is not in the list is never called by the name of another.
+        assert!(marked(json!({ "effective": {}, "applied": { "model": "their-own" } })).is_empty());
     }
 
     #[tokio::test]
