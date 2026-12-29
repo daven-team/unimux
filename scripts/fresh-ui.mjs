@@ -16,6 +16,9 @@ export function uiFile(dir, url) {
   return file.startsWith(resolve(dir) + sep) && existsSync(file) && statSync(file).isFile() ? file : null;
 }
 
+/** The pages over the screen get their picture once: loaded again they would stay empty. They are always the ones of the build. */
+export const canLoadAgain = (url) => !/\/screen\.html$/.test(new URL(url).pathname);
+
 /** Gives the page behind `debuggerUrl` the interface of MC_UI_DIR (once for each page) and loads it again. Nothing without it. */
 export async function freshUi(debuggerUrl, dir = process.env.MC_UI_DIR) {
   if (!dir || done.has(debuggerUrl)) return;
@@ -39,7 +42,10 @@ export async function freshUi(debuggerUrl, dir = process.env.MC_UI_DIR) {
   };
   await send('Page.enable');
   // A reload before the first page is there would load about:blank.
-  for (let i = 0; i < 100 && (await send('Runtime.evaluate', { expression: 'location.href' })).result.value === 'about:blank'; i++) await new Promise((r) => setTimeout(r, 100));
+  const address = async () => (await send('Runtime.evaluate', { expression: 'location.href' })).result.value;
+  let url = await address();
+  for (let i = 0; i < 100 && url === 'about:blank'; i++) { await new Promise((r) => setTimeout(r, 100)); url = await address(); }
+  if (!canLoadAgain(url)) { socket.close(); return; }
   await send('Network.enable');
   await send('Network.setCacheDisabled', { cacheDisabled: true });
   await send('Fetch.enable', { patterns: [{ urlPattern: '*://tauri.localhost/*' }, { urlPattern: '*://desk.localhost/*' }, { urlPattern: 'tauri://localhost/*' }] });

@@ -45,6 +45,8 @@ export const SCRIPTS = [
   { file: 'verify-background.mjs', only: 'tauri', windowsOnly: true, timeout: 10 },
   // The start screen: the logo alone, half way, the app, and the starts that have none.
   { file: 'verify-opening.mjs', only: 'tauri', windowsOnly: true },
+  // The switches for what moves, and that no start shows an empty window.
+  { file: 'verify-motion.mjs', only: 'tauri', windowsOnly: true, timeout: 5 },
   // The theme in every window: at the start, on a change, and behind the pages.
   { file: 'verify-theme.mjs', only: 'tauri', windowsOnly: true },
   // W1: the caption buttons against 1.1.4's references (OS capture and hit tests through the wincap example).
@@ -57,6 +59,10 @@ export const SCRIPTS = [
   { file: 'verify-desk-base.mjs', only: 'tauri', windowsOnly: true, timeout: 10 },
   { file: 'verify-desk-chat.mjs', only: 'tauri', windowsOnly: true, timeout: 10 },
   { file: 'verify-screen-picture.mjs', only: 'tauri', windowsOnly: true, timeout: 5 },
+  // The marks as the agent gets them, ten pictures, the small chat, a chat that is gone when its picture comes.
+  { file: 'verify-screen-chats.mjs', only: 'tauri', windowsOnly: true, timeout: 5 },
+  // The windows over the screen as real ones, on a desktop nobody sees and with painted pixels.
+  { file: 'verify-screen-windows.mjs', only: 'tauri', windowsOnly: true, timeout: 5 },
   // The island with real chats and a cell: what it asks, what it takes for an answer, and the notifications beside it.
   { file: 'verify-desk-island.mjs', only: 'tauri', windowsOnly: true, timeout: 10 },
   // The dock with real chats, as the user meets it.
