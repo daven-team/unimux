@@ -341,14 +341,20 @@ describe('the rows', () => {
 describe('the group on top', () => {
   const run = { runId: 'r', workflowId: 'w', projectId: 'q', status: 'waitingApproval', currentStep: 's', startedAt: ago(1), log: [{ stepId: 's', status: 'running', startedAt: ago(1), output: 'Opublikować?' }] };
 
-  it('has the chats, the cells and the runs of every project, the longest wait first, five of them', async () => {
+  it('has the chats, the cells and the runs of every project, the longest wait first, three of them', async () => {
     await have(...['a', 'b', 'c', 'd'].map((id, i) => chat(id, { projectId: i < 2 ? 'p' : 'q', ...asks(`Pytanie ${id}`, 10 + i) })));
     await show(
       { projects: [project('p', 'sklep'), project('q', 'blog', grid('g', 'x', 'busy'))] },
       { statuses: { x: 'waiting', busy: 'working' }, waits: { x: { kind: 'permission', tool: 'Bash', since: ago(30) } } },
     );
-    expect(hidden()).toBe(5);
+    expect([hidden(), q('needs-count').textContent, q('needs-more').textContent]).toEqual([3, '5', 'jeszcze 2']);
+    await click(q('needs-more'));
     expect(rows().slice(0, 5)).toEqual(['need-cell-x', 'thread-item-d', 'thread-item-c', 'thread-item-b', 'thread-item-a']);
+    // In the place it has in the list of projects: over the search, which it does not move.
+    expect(q('needs-group').compareDocumentPosition(q('agent-search')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await click(q('list-tab-unread'));
+    expect(hidden()).toBe(5);
+    await click(q('list-tab-all'));
     expect(line('need-cell-x')).toBe('blog · Czeka na zgodę: polecenie');
     expect(line('thread-item-d')).toBe('blog · Pytanie d');
     expect(line('thread-item-a')).toBe('Pytanie a');
@@ -356,8 +362,6 @@ describe('the group on top', () => {
     await emit('workflows:run', run);
     await settle();
     expect(q('needs-count').textContent).toBe('6');
-    expect(q('needs-more').textContent).toBe('Pokaż wszystkie');
-    await click(q('needs-more'));
     expect([hidden(), line('need-run-r')]).toEqual([6, 'blog · Opublikować?']);
     expect(await axeViolations(q('agent-list'))).toEqual([]);
     await click(q('need-cell-x'));

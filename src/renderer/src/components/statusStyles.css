@@ -23,8 +23,6 @@
 
 /* ── the mark of a tab or a project (StatusBadges.tsx) ───────────────────────────────────────────────────────────────── */
 .status-badges { display: inline-flex; flex: none; align-items: center; }
-/* Always there in a grid's tab: a click that reads its cell must not move the tabs beside it. */
-.grid-tab .status-badges { width: var(--icon-sm); }
 
 html[data-window-shown='false'] .smark.working > svg { animation-play-state: paused; }
 @media (prefers-reduced-motion: reduce) {

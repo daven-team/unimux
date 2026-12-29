@@ -12,7 +12,7 @@ import { setUi, update, useStore } from '../store';
 import { openMenu, openMenuAt } from '../ui/ContextMenu';
 import { DbKindIcon } from './db/DbKindIcon';
 import { FileIcon } from './FileIcon';
-import { StatusBadges } from './StatusBadges';
+import { stateWords, StatusBadges } from './StatusBadges';
 import { Brand } from './Brand';
 import { UpdateChip } from './UpdateChip';
 import { openNewMenu } from './newMenu';
@@ -61,7 +61,7 @@ export const TitleBar = memo(function TitleBar() {
   const isRightShown = useFrame((frame) => frame.right > 0);
   return (
     <div data-testid="titlebar" className="titlebar">
-      <Brand collapsed={sidebarFolded} />
+      <Brand />
       <ModeSwitch />
       <div className="titlebar-spacer" />
       {/* Search, the panels (left, right), settings. History left the bar: the project list,
@@ -419,7 +419,7 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
                   e.preventDefault();
                   openMenu(e.clientX, e.clientY, gridTabMenu(project, t, () => setEditing(t.id)));
                 }}
-                title={[t.name, tr('Projekt: {name}', { name: project.name }), ...(t.cells.length > 1 ? [describeLayout(t.layout)] : [])].join('\n')}
+                title={[t.name, tr('Projekt: {name}', { name: project.name }), ...(t.cells.length > 1 ? [describeLayout(t.layout)] : []), stateWords(counts, tr)].filter(Boolean).join('\n')}
               >
                 <span data-testid="tab-type-icon" className={cx('tab-type-icon', color && 'is-tinted')} data-user-color={color ? '' : undefined} aria-hidden="true"><Icon name="grid" size={14} /></span>
                 {editing === t.id ? (
@@ -442,7 +442,7 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
                 ) : (
                   <span data-testid="tab-label" className="workspace-tab-label">{tabLabels.get(t.id) ?? t.name}</span>
                 )}
-                <StatusBadges counts={counts} isPlaceKept />
+                <StatusBadges counts={counts} />
                 {closeButton(() => void closeTab(project.id, t.id), true)}
               </div>
             );

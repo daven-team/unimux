@@ -10,20 +10,21 @@
 /* The icon of a project is smaller than a face: what stands under a project is in line with its name. */
 .projects-list { --item-lead: var(--space-8); }
 .projects-folder.is-dragging { opacity: .4; }
-.projects-row.is-missing { opacity: .5; }
+/* Its folder is gone: the icon fades, the name stays readable. */
+.projects-row.is-missing .projects-name { color: var(--text-secondary); }
+.projects-row.is-missing button { opacity: .5; }
 .projects-row.is-clickable:active { cursor: grabbing; }
 .projects-name { display: block; overflow: hidden; text-overflow: ellipsis; }
 /* The icon opens the project's editor. */
 .projects-row button { display: grid; place-items: center; margin: 0; padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; cursor: pointer; }
 .projects-row button:hover { outline: 2px solid var(--surface-track); }
 .projects-row button:focus-visible { outline: 1px solid var(--focus-line); outline-offset: 1px; box-shadow: var(--focus-ring); }
-.projects-sub-name.is-danger { color: var(--status-danger); }
+/* An error and its way out: never cut. */
+.projects-sub-name.is-danger { display: block; padding-block: var(--space-2); color: var(--status-danger); white-space: normal; }
 
-/* Folders: the icons of the first four projects in a tile. */
+/* Folders: an icon in the column of the icons of the projects. */
 .projects-folder { display: flex; flex: none; flex-direction: column; gap: var(--space-1); min-width: 0; }
-.projects-folder-tile {
-  display: grid; grid-template-columns: 11px 11px; grid-auto-rows: 11px; gap: 2px; place-content: center; flex: none; width: 24px; height: 24px;
-}
+.projects-folder-tile { display: grid; place-items: center; flex: none; width: 24px; height: 24px; }
 .projects-folder-chevron { flex: none; transition: transform var(--dur-fast) var(--ease-standard); }
 .projects-folder:not(.is-open) .projects-folder-chevron { transform: rotate(-90deg); }
 

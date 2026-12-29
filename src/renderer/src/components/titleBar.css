@@ -14,17 +14,14 @@
 html[data-platform="darwin"] .titlebar { padding-right: var(--space-4); }
 .titlebar-spacer { flex: 1; align-self: stretch; }
 
-/* The logo sits over the sidebar, as the first menu of the menu bar. The brand keeps the sidebar width (the strip starts where the
-   sidebar ends) and grows only when the menu bar needs more, as over the collapsed rail. */
+/* The logo is the first menu of the menu bar. The brand is as wide as its menus, whatever the left panel does, so the Agent / CLI
+   switch after it has one place. */
 .titlebar-brand {
-  position: relative; flex: none; display: flex; align-items: center; gap: var(--space-3);
-  width: var(--sidebar-width, 228px); min-width: max-content; padding: 0 var(--space-4) 0 var(--space-5);
-  font-weight: var(--weight-semibold);
+  position: relative; flex: none; display: flex; align-items: center;
+  padding: 0 var(--space-4) 0 var(--space-5); font-weight: var(--weight-semibold);
 }
-.titlebar-brand.is-collapsed { width: auto; min-width: 48px; }
 /* Room for the traffic lights of macOS. */
 html[data-platform="darwin"] .titlebar-brand { padding-left: calc(84px / var(--ui-zoom, 1)); }
-html[data-platform="darwin"] .titlebar-brand.is-collapsed { min-width: 112px; }
 
 /* The logo button (a ghost Button) opens the menu of the app: a press gives the mark a short pop. */
 .titlebar .brand-trigger { position: relative; margin-right: var(--space-2); padding: 0 var(--space-2); isolation: isolate; }
@@ -61,13 +58,17 @@ html[data-platform="darwin"] .titlebar-brand.is-collapsed { min-width: 112px; }
 .workspace-tab { position: relative; }
 .workspace-tabs .workspace-tab { min-width: 64px; max-width: min(230px, 100%); }
 .workspace-tabs .workspace-tab[draggable="true"] { cursor: grab; }
-.workspace-tab:has(> .workspace-tab-close) { padding-right: var(--space-2); }
+/* The end of a tab is one place of one width: the state of a grid or the unsaved mark, and over it the close button of the open tab
+   and of the one under the pointer. What comes and goes there moves no tab. */
+.workspace-tab:has(> .workspace-tab-close) { padding-right: var(--control-h-xs); }
+.workspace-tab > .workspace-tab-close, .workspace-tab:has(> .workspace-tab-close) > :is(.status-badges, .file-dirty) { position: absolute; top: 0; bottom: 0; margin-block: auto; }
+.workspace-tab > .workspace-tab-close { right: var(--space-1); }
+.workspace-tab:has(> .workspace-tab-close) > :is(.status-badges, .file-dirty) { right: 0; display: grid; place-items: center; width: var(--control-h-xs); }
 .workspace-tab[data-dragging] { opacity: .45; }
 /* Where a dragged tab lands: a thin accent line at the tab's edge. */
 .workspace-tab[data-drop]::after { content: ''; position: absolute; top: 0; bottom: 0; z-index: 1; width: 2px; background: var(--accent); pointer-events: none; }
 .workspace-tab[data-drop="before"]::after { left: 0; }
 .workspace-tab[data-drop="after"]::after { right: 0; }
-/* It takes the room a short name leaves, so the close button always ends the tab. */
 .workspace-tab-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .workspace-tab.is-preview .workspace-tab-label { font-style: italic; }
 .workspace-tab .workspace-tab-tag { max-width: 110px; }
@@ -75,9 +76,10 @@ html[data-platform="darwin"] .titlebar-brand.is-collapsed { min-width: 112px; }
   width: 130px; height: var(--badge-h); padding: 0 var(--space-2); border: 1px solid var(--focus-line); border-radius: var(--radius-xs);
   background: var(--surface-field); color: var(--text-primary); font: inherit; outline: none;
 }
-/* The close button shows on the active and the hovered tab. Its place is always there. */
+/* On the open tab a mark goes before the button, until the pointer or the focus comes. */
 .workspace-tab .workspace-tab-close { opacity: 0; }
-.workspace-tab:hover .workspace-tab-close, .workspace-tab.is-active .workspace-tab-close, .workspace-tab .workspace-tab-close:focus-visible { opacity: 1; }
+.workspace-tab:hover .workspace-tab-close, .workspace-tab.is-active:not(:has(> :is(.status-badges, .file-dirty))) .workspace-tab-close, .workspace-tab .workspace-tab-close:focus-visible { opacity: 1; }
+.workspace-tab:has(> .workspace-tab-close:is(:focus-visible, :hover)) > :is(.status-badges, .file-dirty), .workspace-tab:hover:has(> .workspace-tab-close) > :is(.status-badges, .file-dirty) { opacity: 0; }
 /* A tab that lives in its own window (1.0.6), as a dimmed chip at the end of the strip: a click brings the window up. */
 .workspace-tab.detached-chip { color: var(--text-muted); }
 

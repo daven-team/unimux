@@ -52,8 +52,6 @@ import { listThreads, initThreadIndex, useIndexState } from './threadIndex';
 import { useStill } from './useStill';
 import './agentList.css';
 
-/** So many of those that need the user show; the others are one click away. */
-const NEEDS_SHOWN = 5;
 
 type Folds = Readonly<Record<string, boolean>>;
 
@@ -542,13 +540,16 @@ function AllAgents({ activeProjectId }: { activeProjectId: string }) {
   }, [isSearchWanted]);
 
   const isMaking = useAgentUi((ui) => ui.newAgentIn !== null);
-  // The agent that is being made is the first row of the whole list.
+  // The agent that is being made is the first of the agents.
   useLayoutEffect(() => {
     if (!isMaking) return;
     setQuery('');
     setTab('all');
     if (scroll.current) scroll.current.scrollTop = 0;
   }, [isMaking]);
+  useLayoutEffect(() => {
+    if (isMaking && isAll) scroll.current?.querySelector('[data-testid="list-making-agent"]')?.scrollIntoView({ block: 'nearest' });
+  }, [isMaking, isAll]);
 
   const renaming = useAgentListUi((ui) => ui.renaming);
   // A new group shows with the field for its name, also after a search.
@@ -594,6 +595,12 @@ function AllAgents({ activeProjectId }: { activeProjectId: string }) {
 
   return (
     <div ref={scroll} className="agent-list__scroll" data-panel-scroll="" aria-busy={isReading} onDragLeave={drag.onDragLeave} {...stillProps}>
+      {/* Right under the button, where the list of projects has it too, and in every view of this list: what is under the pointer stays. */}
+      {needs.rows.length > 0 && (
+        <PanelList role="tree" ariaLabel={tr('Potrzebują Cię')} flows>
+          <NeedsGroup needs={needs} now={now} />
+        </PanelList>
+      )}
       {hasTools && (
         <>
           <PanelToolbar className="agent-list__tools">
@@ -634,10 +641,9 @@ function AllAgents({ activeProjectId }: { activeProjectId: string }) {
           {tr('Nie udało się wczytać czatów')}
         </Problem>
       )}
-      {isAll && (hasRows || isMaking) && (
+      {isAll && (rows.length > 0 || isMaking) && (
         <PanelList role="tree" ariaLabel={tr('Agenci')} flows>
           {isMaking && <NewAgentRow now={now} onClick={() => openNewAgent(activeProjectId)} />}
-          <NeedsGroup needs={needs} now={now} limit={NEEDS_SHOWN} more={() => tr('Pokaż wszystkie')} />
           {agentRows}
         </PanelList>
       )}

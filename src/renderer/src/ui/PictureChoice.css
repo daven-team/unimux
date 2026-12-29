@@ -1,5 +1,6 @@
 /* PictureChoice: pictures with their name under them. In a form four share the row and the chosen one has a ring; as cards of
-   128 px they stand alone, two in a row where there is no room for four. The .is-hover and .is-focus twins are the gallery's. */
+   128 px they stand alone, up to five in a row, and a name takes a second line. Two of them are wide, four or six never leave one
+   alone in the last row. The .is-hover and .is-focus twins are the gallery's. */
 .ui-picture-choice { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-4); }
 .ui-picture-choice__option {
   display: flex; flex-direction: column; align-items: center; gap: var(--space-4); box-sizing: border-box; min-width: 0; margin: 0; padding: var(--space-5) var(--space-3) var(--space-4);
@@ -12,12 +13,15 @@
 .ui-picture-choice__option:focus-visible, .ui-picture-choice__option.is-focus { outline: 1px solid var(--focus-line); box-shadow: var(--focus-ring); }
 .ui-picture-choice__option:disabled { opacity: .45; cursor: default; }
 
-.ui-picture-choice--cards { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-5); width: 100%; max-width: 548px; }
+.ui-picture-choice--cards { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-5); width: 100%; max-width: 688px; }
 .ui-picture-choice--cards > .ui-picture-choice__option { width: 128px; }
+.ui-picture-choice--cards > .ui-picture-choice__option:first-child:nth-last-child(2), .ui-picture-choice--cards > .ui-picture-choice__option:first-child:nth-last-child(2) ~ .ui-picture-choice__option { width: min(200px, 50% - var(--space-5)); }
+.ui-picture-choice--cards:has(> :nth-child(6):last-child) { max-width: 408px; }
+.ui-picture-choice--cards .ui-picture-choice__label { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; white-space: normal; }
 .ui-picture-choice--cards > .ui-picture-choice__option { gap: var(--space-6); padding: var(--space-8) var(--space-4) var(--space-6); border: 1px solid var(--border-subtle); background: var(--surface-card); color: var(--text-primary); font-size: var(--text-md); font-weight: var(--weight-medium); }
 .ui-picture-choice--cards > .ui-picture-choice__option:hover:not(:disabled), .ui-picture-choice--cards > .ui-picture-choice__option.is-hover { background: var(--surface-field); }
 @container (max-width: 547px) {
-  .ui-picture-choice--cards { max-width: 268px; gap: var(--space-4); }
+  .ui-picture-choice--cards:has(> :nth-child(4):last-child) { max-width: 268px; }
 }
 
 /* A low window: smaller pictures leave the room to the fields. */

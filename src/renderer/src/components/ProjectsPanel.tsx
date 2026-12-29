@@ -32,8 +32,6 @@ import { createPrompt, showLibrary } from '../library/libraryUi';
 import './projectsPanel.css';
 
 const INACTIVE_TABS = 3;
-/** So many of those that need the user show over the projects. */
-const NEEDS_SHOWN = 3;
 const PROJECT_MIME = 'application/x-mc-project';
 /** Files and folders dragged in from the system file manager (Explorer, Finder). */
 const osDrag = (e: React.DragEvent) => e.dataTransfer.types.includes('Files');
@@ -71,16 +69,7 @@ export function ProjectsPanelActions() {
 }
 const FOLDER_MIME = 'application/x-mc-project-folder';
 
-/** A folder's tile: the icons of its first four projects in a 2x2 grid (Discord-like). */
-function FolderTile({ projects }: { projects: Project[] }) {
-  return (
-    <span className="projects-folder-tile" aria-hidden="true">
-      {projects.slice(0, 4).map((p) => <ProjectIconView key={p.id} project={p} size="xs" />)}
-    </span>
-  );
-}
-
-/** A quieter row under a project (more grids, a missing folder): a small icon and one line. */
+/** A quieter row under a project (more grids, a missing folder): a small icon and a line, or two for what has to be read. */
 function SubRow({ icon, danger, label, onClick }: { icon?: IconName; danger?: boolean; label: string; onClick: () => void }) {
   return (
     <Item density="sub" className="list-sub projects-sub" media={icon ? <Icon name={icon} size={12} /> : null} onClick={onClick}
@@ -351,7 +340,7 @@ export function ProjectsPanel({ resize }: PanelProps) {
             className="projects-row"
             // A folded folder stands for the active project inside it.
             selected={folder.collapsed && holdsActive}
-            media={<FolderTile projects={inside} />}
+            media={<span className="projects-folder-tile"><Icon name="folder" size={16} /></span>}
             title={<span className="projects-name">{folder.name}</span>}
             meta={<>{folder.collapsed && <StatusBadges counts={counts} />}<Icon name="chevron-down" size={12} className="projects-folder-chevron" /></>}
             // 1.2.5: a click only folds it (a quick second click on the chevron no longer opens the rename); renaming is in its menu.
@@ -410,7 +399,7 @@ export function ProjectsPanel({ resize }: PanelProps) {
       >
         {needs.rows.length > 0 && (
           <PanelList role="tree" flows ariaLabel={tr('Potrzebują Cię')}>
-            <NeedsGroup needs={needs} now={now} limit={NEEDS_SHOWN} more={(n) => tr('jeszcze {n}', { n })} />
+            <NeedsGroup needs={needs} now={now} />
           </PanelList>
         )}
         {tree.length > 0 && (
