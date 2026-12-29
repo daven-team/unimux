@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use super::life::{Kind, Shape, Sight, Spot};
+use super::life::{Kind, Shape, Sight};
 use super::place::Place;
 
 /// As long as the pages take to draw the way back (`--dur-base`), and a moment.
@@ -36,10 +36,6 @@ pub struct Cuts {
     waiting: HashMap<Kind, Cut>,
 }
 
-fn is_inside([x, y, width, height]: Spot, [ox, oy, wide, high]: Spot) -> bool {
-    x >= ox && y >= oy && x + width <= ox + wide && y + height <= oy + high
-}
-
 /// Whether the page draws the way from the one to the other inside the region of the first: a chat goes back into it, or a card
 /// of the island. The dock is there at once when it only has fewer seats.
 fn shrinks(kind: Kind, from: &Region, to: &Region) -> bool {
@@ -48,7 +44,10 @@ fn shrinks(kind: Kind, from: &Region, to: &Region) -> bool {
     }
     match kind {
         Kind::Dock => from.has_chat,
-        Kind::Island => from.shape.spot != to.shape.spot && is_inside(to.shape.spot, from.shape.spot),
+        Kind::Island(_) => {
+            let ([_, _, width, height], [.., wide, high]) = (to.shape.spot, from.shape.spot);
+            from.shape.spot != to.shape.spot && width <= wide && height <= high
+        }
     }
 }
 
@@ -67,7 +66,9 @@ impl Cuts {
             None => (before, now + BACK_MS),
         };
         let Some(from) = from.filter(|from| shrinks(kind, from, &next)) else { return next.rects };
-        let seen = from.rects.clone();
+        // The line at the edge lies over the pill it was, and is there from the beginning.
+        let is_beside = kind.is_island() && next.shape.spot[1] < from.shape.spot[1];
+        let seen = if is_beside { Arc::new([&from.rects[..], &next.rects[..]].concat()) } else { from.rects.clone() };
         self.waiting.insert(kind, Cut { at, from, to: next.rects });
         seen
     }
@@ -95,6 +96,7 @@ mod tests {
     use serde_json::Value;
     use unimux_platform::screen::{Monitor, Rect};
 
+    use super::super::life::Spot;
     use super::super::{outline, place};
     use super::*;
 
@@ -109,7 +111,7 @@ mod tests {
         // The dock has another outline with a chat, and the spot of the dock alone.
         let drawn = chat.filter(|_| spot == DOCK).unwrap_or(spot);
         Sight {
-            place: place::island(&[screen], (440.0, 576.0)).unwrap(),
+            place: place::island(&screen, (440.0, 576.0)),
             shape: Shape { outline: outline::boxed((440.0, 576.0), drawn, 16.0), spot },
             strip: (0.0, 576.0),
             chat,
@@ -125,8 +127,8 @@ mod tests {
     fn a_window_that_gets_smaller_is_cut_when_the_way_back_is_drawn() {
         for (kind, open, closed) in [
             (Kind::Dock, sight(DOCK, Some(PANEL)), sight(DOCK, None)),
-            (Kind::Island, sight(PANEL, Some(PANEL)), sight(PILL, None)),
-            (Kind::Island, sight(PANEL, None), sight(PILL, None)),
+            (Kind::Island(0), sight(PANEL, Some(PANEL)), sight(PILL, None)),
+            (Kind::Island(0), sight(PANEL, None), sight(PILL, None)),
         ] {
             let mut cuts = Cuts::default();
             assert_eq!((cuts.show(kind, &open, 0), cuts.due()), (whole(&open), None));
@@ -140,7 +142,7 @@ mod tests {
         for (kind, one, other) in [
             (Kind::Dock, sight(DOCK, None), fewer),
             (Kind::Dock, sight(DOCK, None), sight(DOCK, Some(PANEL))),
-            (Kind::Island, sight(PILL, None), sight(PANEL, Some(PANEL))),
+            (Kind::Island(0), sight(PILL, None), sight(PANEL, Some(PANEL))),
         ] {
             let mut cuts = Cuts::default();
             cuts.show(kind, &one, 0);
@@ -153,23 +155,23 @@ mod tests {
     fn the_size_of_the_pill_does_not_end_the_way_back() {
         let mut cuts = Cuts::default();
         let (open, wide) = (sight(PANEL, Some(PANEL)), sight(WIDE_PILL, None));
-        cuts.show(Kind::Island, &open, 0);
-        cuts.show(Kind::Island, &sight(PILL, None), 1_000);
-        assert_eq!((cuts.show(Kind::Island, &wide, 1_016), cuts.due()), (whole(&open), Some(1_200)));
-        assert_eq!(cuts.take(1_200), [(Kind::Island, whole(&wide))]);
+        cuts.show(Kind::Island(0), &open, 0);
+        cuts.show(Kind::Island(0), &sight(PILL, None), 1_000);
+        assert_eq!((cuts.show(Kind::Island(0), &wide, 1_016), cuts.due()), (whole(&open), Some(1_200)));
+        assert_eq!(cuts.take(1_200), [(Kind::Island(0), whole(&wide))]);
         // Opened again on the way, it is whole and stays so.
-        cuts.show(Kind::Island, &open, 2_000);
-        cuts.show(Kind::Island, &wide, 3_000);
-        assert_eq!((cuts.show(Kind::Island, &open, 3_050), cuts.due()), (whole(&open), None));
+        cuts.show(Kind::Island(0), &open, 2_000);
+        cuts.show(Kind::Island(0), &wide, 3_000);
+        assert_eq!((cuts.show(Kind::Island(0), &open, 3_050), cuts.due()), (whole(&open), None));
     }
 
     #[test]
     fn a_window_that_was_away_comes_back_in_its_own_shape() {
         let mut cuts = Cuts::default();
-        cuts.show(Kind::Island, &sight(PANEL, Some(PANEL)), 0);
-        cuts.show(Kind::Island, &sight(PILL, None), 1_000);
-        cuts.gone(Kind::Island);
+        cuts.show(Kind::Island(0), &sight(PANEL, Some(PANEL)), 0);
+        cuts.show(Kind::Island(0), &sight(PILL, None), 1_000);
+        cuts.gone(Kind::Island(0));
         assert_eq!(cuts.due(), None);
-        assert_eq!((cuts.show(Kind::Island, &sight(PILL, None), 1_050), cuts.due()), (whole(&sight(PILL, None)), None));
+        assert_eq!((cuts.show(Kind::Island(0), &sight(PILL, None), 1_050), cuts.due()), (whole(&sight(PILL, None)), None));
     }
 }

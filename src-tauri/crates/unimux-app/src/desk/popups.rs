@@ -22,9 +22,9 @@ pub struct Offer {
 /// What is true now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Scene {
-    /// The island is there and may tell news.
+    /// The island of some display is there and may tell news.
     pub may_show: bool,
-    /// It is on the screen.
+    /// One is on its screen.
     pub is_shown: bool,
     /// Nobody typed or clicked for [`IDLE_MS`], or the computer is locked.
     pub is_alone: bool,
@@ -89,13 +89,15 @@ impl Held {
         if is_over && self.shown_at.is_none() {
             return End::Drop;
         }
-        if self.shown_at.is_some() && (scene.is_in_front || any(&|source| island.was_noticed(source, *class))) {
+        // Whoever sees unimux instead of the island came for it. In front on another display it says nothing.
+        let came = scene.is_in_front && !scene.may_show;
+        if self.shown_at.is_some() && (came || any(&|source| island.was_noticed(source, *class))) {
             return End::Drop;
         }
         if scene.is_alone || scene.has_reader {
             return End::Loud;
         }
-        if !scene.may_show || scene.is_in_front {
+        if !scene.may_show {
             let was_seen = self.shown_at.is_some_and(|at| now - at >= SEEN_MS);
             // A request that nobody shows any more still waits.
             let is_news_enough = was_seen && (is_over || *class != Class::Asks);

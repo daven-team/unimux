@@ -90,9 +90,8 @@ fn an_answer_nobody_looked_at_goes_quietly_into_the_centre() {
     desk.waits(None);
     desk.offer(Class::Ready);
     assert!(desk.go(7).is_empty(), "it stands on the island");
-    // Then small with a number, as long as its place is free.
-    desk.lab.spot.free = false;
-    desk.lab.spot.covered = true;
+    // Then small with its sign, until somebody saw it, and ten minutes at most.
+    assert!(desk.go(580).is_empty());
     assert_eq!(desk.go(30), ["quiet"]);
 }
 
@@ -102,16 +101,28 @@ fn whoever_comes_to_unimux_needs_no_notification() {
     desk.waits(None);
     desk.offer(Class::Ready);
     assert!(desk.go(4).is_empty());
-    desk.scene.is_in_front = true;
+    // It has the display of the island, which is gone.
+    (desk.scene.is_in_front, desk.scene.may_show, desk.scene.is_shown) = (true, false, false);
     assert!(desk.go(30).is_empty());
+}
+
+/// On two displays unimux fills one, and the island of the other tells it: in front it silences nothing.
+#[test]
+fn unimux_in_front_is_no_answer_while_an_island_tells_it() {
+    let mut desk = Desk::new();
+    desk.waits(Some("attention"));
+    desk.scene.is_in_front = true;
+    desk.offer(Class::Asks);
+    assert!(desk.go(30).is_empty(), "the island has it");
+    desk.scene.is_alone = true;
+    assert_eq!(desk.go(2), ["loud"], "and it was not taken for seen");
 }
 
 #[test]
 fn without_an_island_it_pops_up_as_ever() {
     type Case = (&'static str, fn(&mut Desk));
-    let cases: [Case; 3] = [
+    let cases: [Case; 2] = [
         ("off, hidden, a full screen, a dead page", |desk| desk.scene.may_show = false),
-        ("unimux is in front", |desk| desk.scene.is_in_front = true),
         ("its window does not come", |desk| desk.scene.is_shown = false),
     ];
     for (name, change) in cases {
@@ -132,8 +143,8 @@ fn what_a_popup_told_is_not_told_once_more() {
     desk.offer(Class::Ready);
     assert_eq!(desk.go(1), ["loud"]);
     desk.scene = Scene { may_show: true, is_shown: true, ..Scene::default() };
-    desk.lab.spot = super::super::life::Spotted { covered: true, ..Default::default() };
-    assert!(desk.lab.round(true).is_none(), "not over a window");
+    let view = desk.lab.round(true).unwrap();
+    assert!(view.title.is_empty() && view.faces[0].sign.is_some(), "small, with its sign: {view:?}");
 }
 
 #[test]

@@ -1,7 +1,7 @@
 /** The island: a small pill at rest or with one line of news, and the card it opens to under the pointer. */
 import type { DeskFace, IslandButton, IslandCard, IslandView, IslandWord } from '../../../shared/desk';
 import logo from '../../../../resources/icon-64.png';
-import { button, el, face, listen, mark, say } from './surface';
+import { button, el, face, listen, mark, say, sign } from './surface';
 import './island.css';
 
 const tell = (word: IslandWord): void => say(word);
@@ -15,9 +15,15 @@ function faceOf(one: DeskFace, size: number): HTMLElement {
   return face(`${who} ${placed.filter((other) => other === who).length}`, one, size);
 }
 
+const signed = (one: DeskFace, size: number): HTMLElement => {
+  const node = faceOf(one, size);
+  return one.sign ? el('span', 'who', node, sign(one.sign)) : node;
+};
+
 const faces = (view: IslandView, size: number): HTMLElement => {
-  const node = el('span', 'faces', ...view.faces.map((one) => faceOf(one, size)));
-  if (view.more) node.append(el('span', 'quiet', `+${view.more}`));
+  const node = el('span', view.faces.some((one) => one.sign) ? 'faces has-signs' : 'faces', ...view.faces.map((one) => signed(one, size)));
+  // Of news with a name it stands at the end.
+  if (view.more && !view.title) node.append(el('span', 'quiet', `+${view.more}`));
   return node;
 };
 
@@ -38,17 +44,18 @@ const more = (label: string): HTMLElement => {
 };
 
 function pill(view: IslandView): HTMLElement {
-  const { title, word, count, state, unread, kind, menu } = view;
+  const { title, word, state, kind, menu } = view;
   // Without words it is ours: the mark of unimux says whose faces they are.
   const parts = some(
     (!title || kind === 'rest' || kind === 'control') && own(),
     view.faces.length > 0 && faces(view, 24),
+    // A face has it beside it; a workflow has none.
+    state && !view.faces.some((one) => one.sign) && mark(state),
     title && el('span', word ? 'title' : 'title is-whole', title),
     word && el('span', 'word quiet', word),
-    count && el('span', 'of quiet', count),
-    state && mark(state, unread),
+    title && view.more > 0 && el('span', 'of quiet', `+${view.more}`),
   );
-  const label = view.label ?? [title, word, count].filter(Boolean).join(', ');
+  const label = view.label ?? [title, word].filter(Boolean).join(', ');
   const node = button('pill', label, () => tell({ what: 'open' }), ...parts);
   node.setAttribute('data-testid', 'desk-pill');
   // A line of its own, of a switch, and the end of a limit with its date: as wide as it needs.
@@ -93,7 +100,7 @@ function request(card: IslandCard): Node[] {
 }
 
 function open(view: IslandView): HTMLElement {
-  const { kind, title, place, count, card, rest, menu } = view;
+  const { kind, title, place, card, rest, menu } = view;
   const isMenu = kind === 'rest';
   // The menu of a pill without a name is only its rows.
   const isSmall = isMenu && !title;
@@ -101,12 +108,12 @@ function open(view: IslandView): HTMLElement {
     kind !== 'working' && view.faces.length > 0 && faces(view, 28),
     el('strong', 'title', title),
     place && el('span', 'place quiet', place),
-    count && el('span', 'of quiet', count),
     menu && more(menu),
   ));
-  const rows = (view.rows ?? []).map(({ row, face: one, title: name, line }) => {
-    const parts = some(one && faceOf(one, 24), el('span', 'title', name), line && el('span', 'line quiet', line));
-    const node = button('row', line ? `${name}: ${line}` : name, () => tell({ what: 'open', row }), ...parts);
+  const rows = (view.rows ?? []).map(({ row, face: one, title: name, line, word }) => {
+    const parts = some(one && faceOf(one, 24), el('span', 'title', name), line && el('span', 'line quiet', line), one?.sign && sign(one.sign));
+    const said = [line, word].filter(Boolean).join(', ');
+    const node = button('row', said ? `${name}: ${said}` : name, () => tell({ what: 'open', row }), ...parts);
     node.setAttribute('data-testid', 'desk-row');
     return node;
   });
@@ -142,6 +149,7 @@ listen<IslandView>('desk:island', (view, { box }) => {
   root.style.clipPath = `inset(${y}px ${window.innerWidth - x - width}px ${window.innerHeight - y - height}px ${x}px round ${Math.min(height / 2, 20)}px)`;
   // The window of the chat lies on it: here is only the shape, and above the chat who uses a program.
   document.body.classList.toggle('has-chat', view.chat === true);
+  page.classList.toggle('is-tucked', view.tucked === true);
   if (view.chat) {
     [drawn, node] = [view.v, undefined];
     root.replaceChildren(...some(view.kind === 'control' && pill(view)));
@@ -155,6 +163,8 @@ listen<IslandView>('desk:island', (view, { box }) => {
     node = view.open ? open(view) : pill(view);
     root.replaceChildren(node);
   }
+  // Behind a window only its handle is there, and nothing of the view.
+  if (view.tucked) return;
   changedAt = performance.now();
   const needs = node.getBoundingClientRect();
   const size = { width: Math.ceil(needs.width), height: Math.ceil(needs.height) };

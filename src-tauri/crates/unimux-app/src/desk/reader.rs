@@ -60,14 +60,13 @@ pub fn parts(kind: Kind, view: &Value) -> Vec<Part> {
             all.push(button(&open(NEW, &view.labels.plus), json!({ "what": "new" })));
             all.push(button(&view.labels.menu, json!({ "what": "menu" })));
         }
-        Kind::Island => {
+        Kind::Island(_) => {
             let Ok(view) = serde_json::from_value::<IslandView>(view.clone()) else { return all };
             // The window of the chat says itself what is in it; who uses a program stands above it.
             if view.chat && view.kind != IslandKind::Control {
                 return all;
             }
-            let words =
-                if view.open { [Some(view.title), view.place, view.count] } else { [Some(view.title), view.word, view.count] };
+            let words = [Some(view.title), if view.open { view.place } else { view.word }];
             let title = words.into_iter().flatten().filter(|t| !t.is_empty()).collect::<Vec<_>>().join(", ");
             if !view.open {
                 let title = view.label.unwrap_or(title);
@@ -99,6 +98,7 @@ pub fn parts(kind: Kind, view: &Value) -> Vec<Part> {
             }
             for row in &view.rows {
                 let name = row.line.as_ref().map_or_else(|| row.title.clone(), |line| format!("{}: {line}", row.title));
+                let name = row.word.as_ref().map_or_else(|| name.clone(), |word| format!("{name}, {word}"));
                 all.push(button(&name, json!({ "what": "open", "row": row.row })));
             }
             all.extend(view.rest.map(text));
@@ -350,32 +350,32 @@ mod tests {
     #[test]
     fn a_reader_hears_the_whole_request_and_answers_only_an_open_one() {
         let views = &fixture()["island"];
-        let all = parts(Kind::Island, &views["ask"]);
-        let words = ["Codex, sklep, 1 z 2", "Chce uruchomić polecenie", "npm run build", "Buduje sklep"];
+        let all = parts(Kind::Island(0), &views["ask"]);
+        let words = ["Codex, sklep", "Chce uruchomić polecenie", "npm run build", "Buduje sklep"];
         assert_eq!(names(&all), [words.as_slice(), &["Odmów", "Pokaż", "Zezwól", "Więcej"]].concat());
         assert_eq!(all[6].word, Some(json!({ "what": "click", "ticket": "t1", "n": 2 })));
         assert!(all.iter().filter_map(|part| part.word.as_ref()).all(|word| island_word(&word.to_string()).is_some()));
         // Somebody else answered: it can only be opened.
-        let over = parts(Kind::Island, &views["cut"]);
+        let over = parts(Kind::Island(0), &views["cut"]);
         assert_eq!(
             over.iter().filter(|part| part.word.is_some()).map(|part| &part.name).collect::<Vec<_>>(),
             ["Pokaż", "Więcej"]
         );
         assert!(names(&over).contains(&"Już odpowiedziano"));
-        assert_eq!(names(&parts(Kind::Island, &views["asks"])), ["Codex, Czeka na zgodę, 1 z 2"]);
-        let agents = ["Pracuje", "Claude Code: Eksport raportu", "Codex: Testy koszyka", "i jeszcze 3", "Więcej"];
-        assert_eq!(names(&parts(Kind::Island, &views["agents"])), agents);
-        assert!(parts(Kind::Island, &views["rest"]).is_empty());
-        assert!(parts(Kind::Island, &views["chat"]).is_empty(), "the window of the chat says what is in it");
-        let control = parts(Kind::Island, &views["control"]);
+        assert_eq!(names(&parts(Kind::Island(0), &views["asks"])), ["Codex, Czeka na zgodę, i jeszcze 2"]);
+        let agents = ["Pracuje", "Claude Code: Eksport raportu, Czyta pliki", "Codex: Limit do 18:30", "i jeszcze 3", "Więcej"];
+        assert_eq!(names(&parts(Kind::Island(0), &views["agents"])), agents);
+        assert!(parts(Kind::Island(0), &views["rest"]).is_empty());
+        assert!(parts(Kind::Island(0), &views["chat"]).is_empty(), "the window of the chat says what is in it");
+        let control = parts(Kind::Island(0), &views["control"]);
         assert_eq!(names(&control), ["Claude używa: Notatnik", "Zatrzymaj (Ctrl+Alt+Esc)"]);
         // The way to stop it is there above a chat too.
         let mut above = views["control"].clone();
         above["chat"] = json!(true);
-        assert_eq!(names(&parts(Kind::Island, &above)), ["Claude używa: Notatnik", "Zatrzymaj (Ctrl+Alt+Esc)"]);
-        let touched = parts(Kind::Island, &views["touched"]);
+        assert_eq!(names(&parts(Kind::Island(0), &above)), ["Claude używa: Notatnik", "Zatrzymaj (Ctrl+Alt+Esc)"]);
+        let touched = parts(Kind::Island(0), &views["touched"]);
         assert_eq!((names(&touched), &touched[1].word), (vec!["Otwórz unimux", "Więcej"], &Some(json!({ "what": "menu" }))));
-        assert_eq!(names(&parts(Kind::Island, &views["menu"])), ["Codex, sklep", "Otwórz unimux", "Ukryj na godzinę", "Więcej"]);
+        assert_eq!(names(&parts(Kind::Island(0), &views["menu"])), ["Codex, sklep", "Otwórz unimux", "Ukryj na godzinę", "Więcej"]);
     }
 
     #[test]

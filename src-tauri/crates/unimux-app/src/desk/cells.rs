@@ -9,11 +9,23 @@ use serde_json::Value;
 use unimux_agents::hooks::HookSignal;
 use unimux_agents::hooks::route::find_cell;
 use unimux_agents::sessions::state::{cell_cwd, find_cell_in};
+use unimux_chat::Doing;
 
 use crate::cells::{CellReport, PROMPT_SENT};
 
 /// The tools whose question is about a command and nothing else.
 const COMMAND_TOOLS: [&str; 2] = ["Bash", "PowerShell"];
+
+/// What a CLI does with this tool, by the kind alone: no name of a file or a command goes any further. `None`: nobody can say.
+fn doing_with(tool: &str) -> Option<Doing> {
+    Some(match tool {
+        "Bash" | "PowerShell" | "shell" | "local_shell" | "exec_command" => Doing::Run,
+        "Edit" | "Write" | "MultiEdit" | "NotebookEdit" | "apply_patch" => Doing::Write,
+        "Read" | "NotebookRead" | "Glob" | "Grep" | "LS" => Doing::Read,
+        "WebFetch" | "WebSearch" | "web_search" => Doing::Web,
+        _ => return None,
+    })
+}
 
 /// A cell with a CLI, as the island reads it.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -42,6 +54,8 @@ pub struct Cell {
     pub episode: u64,
     /// When it worked last, epoch ms.
     pub at: i64,
+    /// What it does now, while it works.
+    pub doing: Option<Doing>,
 }
 
 #[derive(Default)]
@@ -59,6 +73,7 @@ struct Known {
     episode: u64,
     at: i64,
     asked: Option<Asked>,
+    doing: Option<Doing>,
 }
 
 #[derive(Default)]
@@ -82,18 +97,32 @@ impl Cells {
         }
         if report.status == "working" {
             (known.has_worked, known.at) = (true, now);
+        } else {
+            known.doing = None;
         }
         known.report = Some(report.clone());
     }
 
-    /// A CLI asks for a permission.
-    pub fn hears(&self, signal: &HookSignal) {
-        let HookSignal::Ask { cell, tool, input, cwd } = signal else { return };
+    /// A CLI asks for a permission, or begins or ends the use of a tool. Whether what it does is something else now.
+    pub fn hears(&self, signal: &HookSignal) -> bool {
+        if let HookSignal::Hook { cell, event, info } = signal {
+            let tool = info.as_ref().and_then(|info| info["tool"].as_str());
+            let is_over = info.as_ref().is_some_and(|info| info["toolEnd"] == true);
+            if event != "busy" {
+                return false;
+            }
+            // Between two tools it thinks.
+            let doing = if is_over || tool.is_none() { Some(Doing::Think) } else { tool.and_then(doing_with) };
+            let mut cells = self.0.lock();
+            return std::mem::replace(&mut cells.entry(cell.clone()).or_default().doing, doing) != doing;
+        }
+        let HookSignal::Ask { cell, tool, input, cwd } = signal else { return false };
         let mut cells = self.0.lock();
         let known = cells.entry(cell.clone()).or_default();
         let is_double = known.asked.is_some();
         let input = if COMMAND_TOOLS.contains(&tool.as_str()) { input.clone() } else { Value::Null };
         known.asked = Some(Asked { input, cwd: cwd.clone(), is_double });
+        false
     }
 
     /// The cells whose process runs and that have a CLI.
@@ -143,6 +172,7 @@ fn one(state: &Value, id: &str, known: &Known) -> Option<Cell> {
         has_worked: known.has_worked,
         episode: known.episode,
         at: known.at,
+        doing: known.doing.filter(|_| report.status == "working"),
     })
 }
 
@@ -201,7 +231,7 @@ mod tests {
     fn a_command_that_may_be_another_one_is_not_told() {
         let told = |signals: &[HookSignal]| {
             let cells = Cells::default();
-            signals.iter().for_each(|signal| cells.hears(signal));
+            signals.iter().for_each(|signal| _ = cells.hears(signal));
             cells.report(&report("a", "waiting", Some("attention")), 9);
             read(&cells)[0].command.is_some()
         };
@@ -210,6 +240,32 @@ mod tests {
         assert!(!told(&[asks("Edit", "C:/atlas")]));
         assert!(!told(&[asks("Bash", "C:/else")]), "in another folder");
         assert!(!told(&[]));
+    }
+
+    /// The kind of the tool and nothing it is used on.
+    #[test]
+    fn a_cell_that_works_says_what_it_does() {
+        let cells = Cells::default();
+        let hook = |info: Value| HookSignal::Hook { cell: "a".into(), event: "busy".into(), info: Some(info) };
+        cells.report(&report("a", "working", None), 1);
+        assert_eq!(read(&cells)[0].doing, None, "nobody said");
+        for (tool, doing) in [
+            ("Bash", Some(Doing::Run)),
+            ("Edit", Some(Doing::Write)),
+            ("Grep", Some(Doing::Read)),
+            ("WebSearch", Some(Doing::Web)),
+            ("mcp__shop__order", None),
+        ] {
+            assert!(cells.hears(&hook(json!({ "tool": tool, "toolUseId": "t" }))));
+            assert_eq!(read(&cells)[0].doing, doing, "{tool}");
+            assert!(!cells.hears(&hook(json!({ "tool": tool }))), "the same again");
+            assert!(cells.hears(&hook(json!({ "tool": tool, "toolEnd": true }))));
+            assert_eq!(read(&cells)[0].doing, Some(Doing::Think), "after it");
+        }
+        cells.report(&report("a", "waiting", None), 2);
+        assert_eq!(read(&cells)[0].doing, None);
+        cells.report(&report("a", "working", None), 3);
+        assert_eq!(read(&cells)[0].doing, None, "the next turn is another one");
     }
 
     #[test]

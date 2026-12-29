@@ -850,7 +850,7 @@ fn the_seat_of_the_open_chat_is_marked_and_a_click_on_it_says_so() {
         }
     }
     // In the island it is no matter of the dock.
-    lab.facts.chat = Some(OpenChat { host: Kind::Island, target: at("b").unwrap(), asked: 1 });
+    lab.facts.chat = Some(OpenChat { host: Kind::Island(0), target: at("b").unwrap(), asked: 1 });
     assert_eq!(lab.view().open, None);
 }
 

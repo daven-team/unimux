@@ -213,7 +213,7 @@ fn the_window_of_the_chat_lies_inside_the_shape() {
                 }
             }
         }
-        let place = island(&[main_screen(scale)], (440.0, 576.0)).unwrap();
+        let place = island(&main_screen(scale), (440.0, 576.0));
         let shape = outline::boxed((440.0, 576.0), [20.0, 8.0, 400.0, 560.0], 20.0).touched(scale);
         let [x, y, w, h] = inside(&place, [20.0, 8.0, 400.0, 560.0]);
         let (x, y) = (x - place.x, y - place.y);

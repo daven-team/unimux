@@ -109,23 +109,47 @@
       ],
       "more": 2,
       "title": "",
-      "label": "Pracuje",
-      "state": "working"
+      "label": "Claude Code, Uruchamia polecenie; Codex, Szuka w internecie; Recenzent, Myśli; i jeszcze 2"
+    },
+    "one": {
+      "v": 12,
+      "kind": "working",
+      "faces": [{ "face": "cat", "color": "#a878e4", "mood": "working", "sign": "write" }],
+      "more": 0,
+      "title": "Claude Code",
+      "label": "Claude Code, Zmienia pliki"
+    },
+    "waits": {
+      "v": 13,
+      "kind": "ask",
+      "faces": [
+        { "face": "robot", "color": "#b4855d", "mood": "waiting", "sign": "ask" },
+        { "face": "owl", "color": "#d77433", "mood": "worried", "sign": "error" },
+        { "face": "cat", "color": "#a878e4", "mood": "done", "sign": "done" }
+      ],
+      "more": 1,
+      "title": "",
+      "label": "Codex, Czeka na zgodę; Recenzent, Błąd; Claude Code, Gotowe; i jeszcze 1"
+    },
+    "tucked": {
+      "v": 14,
+      "kind": "rest",
+      "tucked": true,
+      "faces": [{ "face": "cat", "color": "#a878e4", "mood": "asleep" }],
+      "more": 0,
+      "title": "",
+      "label": "Otwórz unimux"
     },
     "agents": {
       "v": 6,
       "kind": "working",
       "open": true,
-      "faces": [
-        { "face": "cat", "color": "#a878e4", "mood": "working" },
-        { "face": "robot", "color": "#b4855d", "mood": "working" }
-      ],
+      "faces": [],
       "more": 0,
       "title": "Pracuje",
-      "state": "working",
       "rows": [
-        { "row": 0, "face": { "face": "cat", "color": "#a878e4", "mood": "working", "sign": "read" }, "title": "Claude Code", "line": "Eksport raportu" },
-        { "row": 1, "face": { "face": "robot", "color": "#b4855d", "mood": "working", "sign": "limit" }, "title": "Codex", "line": "Testy koszyka" }
+        { "row": 0, "face": { "face": "cat", "color": "#a878e4", "mood": "working", "sign": "read" }, "title": "Claude Code", "line": "Eksport raportu", "word": "Czyta pliki" },
+        { "row": 1, "face": { "face": "robot", "color": "#b4855d", "mood": "working", "sign": "limit" }, "title": "Codex", "line": "Limit do 18:30" }
       ],
       "rest": "i jeszcze 3",
       "menu": "Więcej"
@@ -133,23 +157,22 @@
     "asks": {
       "v": 3,
       "kind": "ask",
-      "faces": [{ "face": "robot", "color": "#b4855d", "mood": "waiting" }],
-      "more": 0,
+      "faces": [{ "face": "robot", "color": "#b4855d", "mood": "waiting", "sign": "ask" }],
+      "more": 2,
       "title": "Codex",
       "word": "Czeka na zgodę",
-      "state": "permission",
-      "count": "1 z 2"
+      "label": "Codex, Czeka na zgodę, i jeszcze 2",
+      "state": "permission"
     },
     "ask": {
       "v": 3,
       "kind": "ask",
       "open": true,
-      "faces": [{ "face": "robot", "color": "#b4855d", "mood": "waiting", "sign": "error" }],
+      "faces": [{ "face": "robot", "color": "#b4855d", "mood": "waiting", "sign": "ask" }],
       "more": 0,
       "title": "Codex",
       "state": "permission",
       "place": "sklep",
-      "count": "1 z 2",
       "card": {
         "ticket": "t1",
         "lead": "Chce uruchomić polecenie",
@@ -169,7 +192,7 @@
       "v": 5,
       "kind": "ask",
       "open": true,
-      "faces": [{ "face": "cat", "color": "#a878e4", "mood": "waiting" }],
+      "faces": [{ "face": "cat", "color": "#a878e4", "mood": "waiting", "sign": "ask" }],
       "more": 0,
       "title": "Claude Code",
       "state": "question",
@@ -190,7 +213,7 @@
       "v": 4,
       "kind": "ask",
       "open": true,
-      "faces": [{ "face": "owl", "color": "#d77433", "mood": "waiting" }],
+      "faces": [{ "face": "owl", "color": "#d77433", "mood": "waiting", "sign": "ask" }],
       "more": 0,
       "title": "Recenzent",
       "state": "permission",
@@ -209,12 +232,11 @@
     "ready": {
       "v": 7,
       "kind": "ready",
-      "faces": [{ "face": "owl", "color": "#d77433", "mood": "done" }],
+      "faces": [{ "face": "owl", "color": "#d77433", "mood": "done", "sign": "done" }],
       "more": 0,
       "title": "Recenzent",
       "word": "Gotowe",
-      "state": "done",
-      "unread": 1
+      "state": "done"
     },
     "control": {
       "v": 8,

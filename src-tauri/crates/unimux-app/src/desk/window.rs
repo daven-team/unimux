@@ -28,7 +28,7 @@ use windows::core::{HSTRING, Interface, PCWSTR, PWSTR, w};
 
 use super::life::{Kind, Sight};
 use super::native_win;
-use super::place::Place;
+use super::place::{ISLANDS as ISLANDS_MOST, Place};
 use super::reader::{self, Part};
 
 /// Where the pages are. The address leads nowhere: every request is answered from the app.
@@ -119,7 +119,7 @@ const WM_MENU: u32 = WM_APP + 1;
 
 thread_local! {
     static DOCK: RefCell<Slot> = RefCell::default();
-    static ISLAND: RefCell<Slot> = RefCell::default();
+    static ISLANDS: [RefCell<Slot>; ISLANDS_MOST] = Default::default();
     /// A menu of a window is open. It is no higher than the windows on the desktop, so none of them is put on top meanwhile.
     static HAS_MENU: Cell<bool> = const { Cell::new(false) };
     /// The window of the small chat and the one of ours it lies in: it is always the higher one of the two.
@@ -132,11 +132,10 @@ const CLASS: PCWSTR = w!("UnimuxDesk");
 
 /// No borrow lasts while the browser or Windows is called: both come back into the window procedure.
 fn slot<T>(kind: Kind, f: impl FnOnce(&mut Slot) -> T) -> T {
-    let slot = match kind {
-        Kind::Dock => &DOCK,
-        Kind::Island => &ISLAND,
-    };
-    slot.with_borrow_mut(f)
+    match kind {
+        Kind::Dock => DOCK.with_borrow_mut(f),
+        Kind::Island(n) => ISLANDS.with(|all| f(&mut all[usize::from(n)].borrow_mut())),
+    }
 }
 
 fn parts(kind: Kind) -> Option<Rc<Parts>> {
@@ -334,8 +333,8 @@ fn beside(kind: Kind, window: HWND) -> (POINT, TRACK_POPUP_MENU_FLAGS) {
     if panel.left > all.left && panel.right >= all.right {
         return (POINT { x: panel.left, y: panel.top }, TPM_RIGHTALIGN);
     }
-    let y = if kind == Kind::Island { panel.bottom } else { panel.top };
-    (POINT { x: if kind == Kind::Island { panel.left } else { panel.right }, y }, TPM_LEFTALIGN)
+    let at = if kind.is_island() { (panel.left, panel.bottom) } else { (panel.right, panel.top) };
+    (POINT { x: at.0, y: at.1 }, TPM_LEFTALIGN)
 }
 
 fn close(parts: Option<Rc<Parts>>) {
@@ -467,7 +466,7 @@ fn fill(
 }
 
 fn page(kind: Kind) -> String {
-    format!("{ORIGIN}{}.html", kind.label())
+    format!("{ORIGIN}{}.html", kind.page())
 }
 
 /// How long the page may keep a file. The folder of the pictures of faces is named after what is in them, so those are kept for
@@ -665,6 +664,16 @@ pub fn above(chat: Option<(Kind, HWND)>) {
     }
 }
 
+/// The page draws its way out; [`hide`] follows.
+pub fn leave(kind: Kind) {
+    if let Some(parts) = parts(kind) {
+        // What comes next is another picture, also when it says the same.
+        parts.posted.take();
+        // SAFETY: the live page, on its thread.
+        let _ = unsafe { parts.core.PostWebMessageAsJson(w!(r#"{"event":"desk:leave"}"#)) };
+    }
+}
+
 /// The page stays as it is, without a frame to draw.
 pub fn hide(kind: Kind) {
     if let Some(parts) = parts(kind) {
@@ -738,7 +747,7 @@ mod tests {
             assert_eq!(order(&all), ["other", "chat", "dock"]);
             raise(Kind::Dock);
             assert_eq!(order(&all), ["chat", "dock", "other"]);
-            assert_eq!(below_of(Kind::Island), HWND_TOPMOST, "the other window has nothing to do with it");
+            assert_eq!(below_of(Kind::Island(0)), HWND_TOPMOST, "the other window has nothing to do with it");
             above(None);
             raise(Kind::Dock);
             assert_eq!(order(&all), ["dock", "chat", "other"]);
@@ -766,7 +775,7 @@ mod tests {
             // One that comes up meanwhile, as the island does with news.
             // SAFETY: a live window of this test.
             let _ = unsafe { ShowWindow(other, SW_HIDE) };
-            appear(other, Kind::Island);
+            appear(other, Kind::Island(0));
             assert_eq!(order(&all)[..2], ["second", "first"]);
             // A window of the picture that is not up yet covers nothing.
             // SAFETY: as above.

@@ -13,7 +13,7 @@ pub struct Face {
     /// `#rrggbb`.
     pub color: String,
     pub mood: Mood,
-    /// The small sign on it. Nothing gives one yet.
+    /// The small sign beside it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sign: Option<Sign>,
 }
@@ -214,6 +214,9 @@ pub struct Row {
     pub title: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub line: Option<String>,
+    /// The sign of the face in words, for a screen reader.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub word: Option<String>,
 }
 
 /// The button that stops the control.
@@ -236,7 +239,11 @@ pub struct IslandView {
     /// The card, not the pill.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub open: bool,
+    /// Asleep behind a window: only a line at the edge of the screen. Set by [`super::life`].
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub tucked: bool,
     pub faces: Vec<Face>,
+    /// Without a title the agents that are not among the faces, with one the other things there are to say.
     pub more: u32,
     /// Empty for faces and a mark alone.
     pub title: String,
@@ -246,17 +253,11 @@ pub struct IslandView {
     /// The state in words, after the title.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub word: Option<String>,
-    /// The mark at the end.
+    /// Its mark, drawn when no face has a sign.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub state: Option<State>,
-    /// Unread answers of a `done` one.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub unread: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub place: Option<String>,
-    /// "1 z 3".
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub count: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub card: Option<Card>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

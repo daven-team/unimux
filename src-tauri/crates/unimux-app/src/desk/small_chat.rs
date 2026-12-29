@@ -17,6 +17,7 @@ use unimux_ipc::Scope;
 use unimux_ipc::guard::DESK_CHAT;
 
 use super::life::Kind;
+use super::place::ISLANDS;
 use crate::chat_wiring::chat_if_running;
 use crate::commands::os::NoticeTarget;
 use crate::context::AppContext;
@@ -80,8 +81,8 @@ struct State {
 pub enum Ask {
     /// A notification, the tray or the window: the chat is there afterwards, always.
     Show,
-    /// The island.
-    Island,
+    /// The island of this display.
+    Island(u8),
     /// A row of a menu of the dock.
     Dock,
     /// A seat of the dock; a click on the one that is marked as open closes it.
@@ -93,7 +94,10 @@ pub enum Ask {
 struct Scene {
     is_main_in_front: bool,
     has_dock: bool,
-    has_island: bool,
+    /// The islands with room for a chat, by their numbers.
+    has_island: [bool; ISLANDS],
+    /// The one of them that is nearest to the user.
+    near: Option<u8>,
 }
 
 impl Scene {
@@ -106,21 +110,28 @@ impl Scene {
         };
         // One that was switched off only says where it went, and has no room for a chat.
         let has_dock = desk.is_dock_shown() && chosen.dock.on;
-        let has_island = desk.is_island_shown() && (chosen.island.on || is_controlled());
-        Self { is_main_in_front, has_dock, has_island }
+        #[cfg(windows)]
+        let pointer = Some(super::native_win::pointer());
+        #[cfg(not(windows))]
+        let pointer = None;
+        let shown = desk.islands_shown(pointer);
+        let shown = if chosen.island.on || is_controlled() { shown } else { Vec::new() };
+        let has_island = [0, 1, 2].map(|n| shown.contains(&n));
+        Self { is_main_in_front, has_dock, has_island, near: shown.first().copied() }
     }
 }
 
 /// The window that gets the chat; `None`: the main one. Whoever works there reads it there, but a click on the dock always
 /// opens it from the dock.
 fn host_of(ask: &Ask, scene: Scene) -> Option<Kind> {
-    let Scene { is_main_in_front, has_dock, has_island } = scene;
+    let Scene { is_main_in_front, has_dock, has_island, near } = scene;
     let dock = has_dock.then_some(Kind::Dock);
-    let island = has_island.then_some(Kind::Island);
+    let island = near.map(Kind::Island);
     match ask {
         Ask::Seat { .. } | Ask::Dock => Some(Kind::Dock),
         _ if is_main_in_front => None,
-        Ask::Island => island.or(dock),
+        Ask::Island(n) if has_island[usize::from(*n)] => Some(Kind::Island(*n)),
+        Ask::Island(_) => island.or(dock),
         Ask::Show => dock.or(island),
     }
 }
@@ -256,7 +267,7 @@ impl SmallChat {
     /// is.
     fn words(&self) -> Option<[Value; 4]> {
         let state = self.state.lock();
-        let at = if state.host == Some(Kind::Island) { "island" } else { "dock" };
+        let at = if state.host.is_some_and(Kind::is_island) { "island" } else { "dock" };
         Some([json!(state.target.as_ref()?), json!(at), json!(state.is_pinned), json!(state.round)])
     }
 
@@ -273,7 +284,7 @@ impl SmallChat {
         // A pin belongs to the dock, and the chat with it waits there while another one is open in the island.
         if !state.is_open {
             (state.is_pinned, state.pinned) = (false, None);
-        } else if state.host != Some(host) {
+        } else if state.host.is_none_or(|old| old.is_island() != host.is_island()) {
             let old = state.target.clone().filter(|_| state.is_pinned);
             state.is_pinned = state.pinned.take().is_some();
             state.pinned = old;
@@ -283,6 +294,12 @@ impl SmallChat {
         state.is_busy = false;
         state.target = Some(target.clone());
         state.clicked = None;
+    }
+
+    /// The window it lies in is gone, and `host` has it from now on. Its page stays as it is, with what was typed there.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub(super) fn moves(&self, host: Kind) {
+        self.state.lock().host = Some(host);
     }
 
     /// The round that begins with this closing; `None`: it was closed already. The chat that is pinned in the dock is open again
@@ -675,22 +692,40 @@ mod tests {
     /// Who asks, and what is on the screen: the dock grows only for whoever works on the desktop, except for a click on it.
     #[test]
     fn a_chat_opens_out_of_what_was_clicked() {
-        let scene = |main, dock, island| Scene { is_main_in_front: main, has_dock: dock, has_island: island };
-        for (ask, main, dock, island, host) in [
-            (seat("a", false), true, true, true, Some(Kind::Dock)),
-            (Ask::Dock, true, true, true, Some(Kind::Dock)),
-            (Ask::Island, false, true, true, Some(Kind::Island)),
-            // The island went in the meantime: the dock, or the main window.
-            (Ask::Island, false, true, false, Some(Kind::Dock)),
-            (Ask::Island, false, false, false, None),
-            (Ask::Island, true, true, true, None),
-            (Ask::Show, true, true, true, None),
-            (Ask::Show, false, true, true, Some(Kind::Dock)),
-            (Ask::Show, false, false, true, Some(Kind::Island)),
-            (Ask::Show, false, false, false, None),
+        let scene = |main, dock, islands: &[u8]| {
+            let has_island = [0, 1, 2].map(|n| islands.contains(&n));
+            Scene { is_main_in_front: main, has_dock: dock, has_island, near: islands.first().copied() }
+        };
+        let both: &[u8] = &[1, 0];
+        for (ask, main, dock, islands, host) in [
+            (seat("a", false), true, true, both, Some(Kind::Dock)),
+            (Ask::Dock, true, true, both, Some(Kind::Dock)),
+            // On the display it was clicked on.
+            (Ask::Island(0), false, true, both, Some(Kind::Island(0))),
+            (Ask::Island(1), false, true, both, Some(Kind::Island(1))),
+            // That island went in the meantime: the nearest one, the dock, or the main window.
+            (Ask::Island(0), false, true, &[2], Some(Kind::Island(2))),
+            (Ask::Island(0), false, true, &[], Some(Kind::Dock)),
+            (Ask::Island(0), false, false, &[], None),
+            (Ask::Island(0), true, true, both, None),
+            (Ask::Show, true, true, both, None),
+            (Ask::Show, false, true, both, Some(Kind::Dock)),
+            (Ask::Show, false, false, both, Some(Kind::Island(1))),
+            (Ask::Show, false, false, &[], None),
         ] {
-            assert_eq!(host_of(&ask, scene(main, dock, island)), host, "{ask:?} {main} {dock} {island}");
+            assert_eq!(host_of(&ask, scene(main, dock, islands)), host, "{ask:?} {main} {dock} {islands:?}");
         }
+    }
+
+    /// The display with the chat is unplugged: the page hears nothing of it, so what was typed there stays.
+    #[test]
+    fn a_chat_that_moves_to_another_display_is_the_same_opening() {
+        let chat = SmallChat::default();
+        chat.opened(&thread("a"), Kind::Island(1));
+        let (before, told) = (chat.now().unwrap(), chat.told());
+        chat.moves(Kind::Island(0));
+        assert_eq!(chat.now(), Some(OpenChat { host: Kind::Island(0), ..before }));
+        assert_eq!(chat.told(), told);
     }
 
     #[test]
@@ -759,9 +794,9 @@ mod tests {
         let told = json!({ "target": { "kind": "thread", "threadId": "a" }, "at": "dock", "pinned": true, "asked": first.asked });
         assert_eq!(chat.told(), told);
         chat.closed();
-        chat.opened(&thread("a"), Kind::Island);
+        chat.opened(&thread("a"), Kind::Island(0));
         let next = chat.now().unwrap();
-        assert!(next.host == Kind::Island && next.asked > first.asked, "asked for once more");
+        assert!(next.host == Kind::Island(0) && next.asked > first.asked, "asked for once more");
         assert_eq!((&chat.told()["at"], &chat.told()["pinned"]), (&json!("island"), &json!(false)));
         // The first message made a chat of the empty one: the same opening.
         says(&ctx, Says { shows: Some(thread("b")), asked: next.asked, ..Says::default() });
@@ -835,8 +870,8 @@ mod tests {
         assert_eq!(host(), Some(Kind::Dock));
         ctx.desk.store.set(&json!({ "dock": { "on": false } })).unwrap();
         assert_eq!(host(), None, "the main window shows it");
-        ctx.desk.window_is(Kind::Island, true);
-        assert_eq!(host(), Some(Kind::Island));
+        ctx.desk.window_is(Kind::Island(0), true);
+        assert_eq!(host(), Some(Kind::Island(0)));
         ctx.desk.store.set(&json!({ "island": { "on": false } })).unwrap();
         assert_eq!(host(), None);
     }
@@ -863,12 +898,12 @@ mod tests {
         let pinned = || {
             chat.opened(&thread("a"), Kind::Dock);
             chat.state.lock().is_pinned = true;
-            chat.opened(&thread("b"), Kind::Island);
+            chat.opened(&thread("b"), Kind::Island(0));
             assert!(!chat.state.lock().is_pinned, "the island has no pin");
-            assert_eq!(open(), Some((Kind::Island, thread("b"))));
+            assert_eq!(open(), Some((Kind::Island(0), thread("b"))));
         };
         pinned();
-        chat.opened(&thread("c"), Kind::Island);
+        chat.opened(&thread("c"), Kind::Island(0));
         let round = chat.closed().unwrap();
         assert_eq!(open(), Some((Kind::Dock, thread("a"))));
         assert!(chat.state.lock().is_pinned && !chat.state.lock().wants_keys && !chat.is_spent(round));

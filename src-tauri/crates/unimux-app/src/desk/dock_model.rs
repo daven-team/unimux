@@ -381,6 +381,11 @@ impl Dock {
         self.is_asked = true;
     }
 
+    /// They do just now, or it says where it went: it is there also where unimux has the display.
+    pub fn is_looked_for(&self) -> bool {
+        self.is_asked || self.asked.is_some() || self.goodbye.is_some()
+    }
+
     /// The first time waits for the user to go elsewhere: the windows of other programs are watched for that.
     pub fn waits(&self) -> bool {
         self.waits

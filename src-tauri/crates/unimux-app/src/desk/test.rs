@@ -4,6 +4,7 @@
 use parking_lot::Mutex;
 use serde_json::{Value, json};
 use unimux_ipc::IpcError;
+use unimux_platform::screen::{Monitor, Rect};
 
 use super::life::Kind;
 use super::life::{Order, Views};
@@ -25,32 +26,55 @@ impl Test {
         self.held.lock().clone()
     }
 
-    /// `{ dock?, island? }` as in src/shared/desk.ts, or null to give the word back to the models.
+    /// `{ dock?, island? }` as in src/shared/desk.ts, or null to give the word back to the models. `island`: that of the main
+    /// display, or a list with one for every display.
     pub fn hold(&self, views: &Value) -> Result<(), String> {
         let read = |key: &str| views.get(key).filter(|view| !view.is_null()).cloned();
         let views = if views.is_null() {
             None
         } else {
+            let islands = match read("island") {
+                Some(Value::Array(all)) => all,
+                one => one.into_iter().collect(),
+            };
+            let mut islands = islands.into_iter().map(|view| serde_json::from_value(view).map_err(|e| e.to_string()));
             Some(Views {
                 dock: read("dock").map(serde_json::from_value).transpose().map_err(|e| e.to_string())?,
-                island: read("island").map(serde_json::from_value).transpose().map_err(|e| e.to_string())?,
-                waits: false,
+                islands: [islands.next().transpose()?, islands.next().transpose()?, islands.next().transpose()?],
+                // One that sleeps is held to be asleep, so a script sees its line at the edge.
+                is_awake: views.get("asleep").is_none(),
+                ..Views::default()
             })
         };
         *self.held.lock() = views;
         Ok(())
     }
 
-    /// Changes what the desktop looks like: `scale` for every screen; `top`: the highest window is in front and nobody locked
+    /// Changes what the desktop looks like: `monitors`, each with `at`, `work` (`x, y, width, height`, the same without) and
+    /// `scale`, the first one the main one; `scale` for every screen; `top`: the highest window is in front and nobody locked
     /// the computer, for a run on a desktop of its own, where Windows says neither.
     pub fn paint(&self, sky: &mut super::life::Sky) {
         let told = self.sky.lock();
+        if let Some(all) = told["monitors"].as_array() {
+            let made = all.iter().enumerate().filter_map(|(n, one)| {
+                let rect = |key: &str| {
+                    let at = one[key].as_array()?;
+                    let [x, y, width, height] = [0, 1, 2, 3].map(|n| at.get(n).and_then(Value::as_f64).unwrap_or_default());
+                    Some(Rect::new(x, y, width, height))
+                };
+                let bounds = rect("at")?;
+                let scale = one["scale"].as_f64().unwrap_or(1.0);
+                let name = one["name"].as_str().map_or_else(|| format!("made-{n}"), str::to_string);
+                Some(Monitor { name, bounds, work_area: rect("work").unwrap_or(bounds), scale, primary: n == 0 })
+            });
+            sky.monitors = made.collect();
+        }
         if let Some(scale) = told["scale"].as_f64() {
             sky.monitors.iter_mut().for_each(|monitor| monitor.scale = scale);
         }
         if told["top"] == true {
             sky.front = sky.windows.first().copied();
-            (sky.away, sky.locked) = (false, false);
+            (sky.is_locked, sky.is_presenting, sky.is_game) = (false, false, false);
         }
     }
 
@@ -80,6 +104,7 @@ impl Test {
         let line = match order {
             Order::Build(kind, _) => format!("build {}", kind.label()),
             Order::Show(kind, _) => format!("show {}", kind.label()),
+            Order::Leave(kind) => format!("leave {}", kind.label()),
             Order::Hide(kind) => format!("hide {}", kind.label()),
             Order::Destroy(kind) => format!("destroy {}", kind.label()),
             Order::Watch(on) => format!("watch {on}"),
@@ -97,9 +122,9 @@ impl Test {
     }
 }
 
-/// `{ hold: views }`, `{ sky: { scale?, top?, mine?, idle? } }` (counts at the next look; `mine`:
+/// `{ hold: { dock?, island?, asleep? } }`, `{ sky: { monitors?, scale?, top?, mine?, idle? } }` (counts at the next look; `mine`:
 /// a window of unimux is in front), `{ pick: row | null }`
-/// (the next menu does not open: this row of it is picked, or none), `{ take: true }`, `{ look: true }`, `{ run: "dock" | "island", script }` and `{ chat: true | false }`.
+/// (the next menu does not open: this row of it is picked, or none), `{ take: true }`, `{ look: true }`, `{ run: "dock" | "island" | "island-1" | "island-2", script }` and `{ chat: true | false }`.
 pub async fn bridge(
     app: &tauri::AppHandle,
     ctx: &std::sync::Arc<crate::context::AppContext>,
@@ -133,7 +158,8 @@ pub async fn bridge(
         return Ok(ctx.desk.test.take());
     }
     if let Some(kind) = args.get("run").and_then(Value::as_str) {
-        let kind = if kind == "dock" { Kind::Dock } else { Kind::Island };
+        let is_named = |one: &Kind| one.label().strip_prefix("desk-") == Some(kind);
+        let Some(kind) = Kind::ALL.into_iter().find(is_named) else { return Err(fail(format!("no window {kind}"))) };
         let script = args.get("script").and_then(Value::as_str).unwrap_or("null").to_string();
         let answer = on_ui(app, move |tell| super::window::run(kind, &script, move |answer| drop(tell.send(answer)))).await;
         return Ok(answer.and_then(|answer| serde_json::from_str(&answer).ok()).unwrap_or_default());
@@ -150,7 +176,8 @@ pub async fn bridge(
         return Ok(Value::Null);
     }
     let look = |tell: tokio::sync::oneshot::Sender<Value>| {
-        let _ = tell.send(json!({ "dock": super::window::look(Kind::Dock), "island": super::window::look(Kind::Island) }));
+        let all = Kind::ALL.map(|kind| (kind.label().trim_start_matches("desk-").to_string(), super::window::look(kind)));
+        let _ = tell.send(all.into_iter().collect::<serde_json::Map<_, _>>().into());
     };
     Ok(on_ui(app, look).await.unwrap_or_default())
 }

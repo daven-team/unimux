@@ -1,5 +1,8 @@
 /* The window is as large as the largest card. Only the outline moves, once for every change. */
 #view { position: fixed; inset: 0; display: flex; justify-content: center; align-items: flex-start; padding-top: 8px; transition: clip-path var(--dur-base) var(--ease-standard); }
+/* It comes out of the edge above it and goes back there (surface.css has the rest of the way). */
+body { transform-origin: 50% 0; }
+body.is-away { transform: scale(.94); }
 #shape path { transition: d var(--dur-base) var(--ease-standard); }
 .quiet { color: var(--text-secondary); font-weight: var(--weight-regular); }
 .title { font-weight: var(--weight-semibold); }
@@ -8,13 +11,19 @@
 .faces { display: flex; align-items: center; }
 .faces > .face + .face { margin-left: calc(-1 * var(--space-3)); }
 .faces > .quiet { margin-left: var(--space-2); }
+/* A sign of 16 px beside every face: then they stand apart, so one sees whose it is. */
+.who { display: flex; align-items: center; gap: var(--space-2); }
+.faces.has-signs { gap: var(--space-5); }
+.faces.has-signs > * + * { margin-left: 0; }
+.faces.has-signs > .quiet { margin-left: calc(-1 * var(--space-1)); }
 
-.pill { flex: none; min-width: 120px; max-width: 360px; height: 32px; padding: 0 var(--space-5); display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); }
+.pill { flex: none; min-width: 80px; max-width: 360px; height: 32px; padding: 0 var(--space-5); display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); }
 .pill:has(> .of) { max-width: 400px; }
 /* The name stays; what it does gives way first. */
 .pill > .title { flex: 0 1 auto; max-width: 180px; }
 .pill > .word { flex: 0 1000 auto; }
 .pill > .mark { flex: none; }
+.row > .sign { margin-left: auto; }
 .pill > .is-whole { flex: 1; max-width: none; }
 .is-notice { max-width: 424px; }
 .with-more { position: relative; flex: none; display: flex; align-items: center; }
@@ -35,9 +44,7 @@
 .head { display: flex; align-items: center; gap: var(--space-4); min-height: 28px; font-size: var(--text-lg); }
 .head > .title { flex: none; max-width: 200px; }
 .head > .place { flex: 1; font-size: var(--text-md); }
-.head > .of { margin-left: auto; font-size: var(--text-md); }
 .more { flex: none; width: 28px; height: 28px; margin: 0 calc(-1 * var(--space-3)) 0 auto; border-radius: var(--radius-sm); }
-.of + .more { margin-left: 0; }
 .more:hover { background: var(--surface-hover); }
 .dots, .dots::before, .dots::after { width: 3px; height: 3px; border-radius: var(--radius-pill); background: var(--text-muted); }
 .dots { position: relative; display: block; }
@@ -79,6 +86,11 @@
 .is-small .rows { margin: 0; }
 .is-menu .row > .title { max-width: none; font-weight: var(--weight-regular); }
 
+/* Asleep behind a window: a line at the edge, as the dock has one. */
+.is-tucked #view { visibility: hidden; }
+.is-tucked #shape path { fill: var(--text-muted); stroke: none; }
+
 @media (prefers-reduced-motion: reduce) {
   #view, #shape path { transition: none; }
+  body.is-away { transform: none; }
 }

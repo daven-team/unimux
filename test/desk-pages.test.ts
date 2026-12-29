@@ -450,17 +450,69 @@ describe('the pages of the dock and the island', () => {
     expect(said).toEqual([{ what: 'click', ticket: 't1', n: 1 }] satisfies IslandWord[]);
   });
 
-  it('says the news in one line: who, what and how many', async () => {
+  it('says the news in one line: who, what and how many more', async () => {
     const page = await open('island');
     post(island(views.island.asks));
     const pill = by(page, 'desk-pill')[0];
-    expect(pill.getAttribute('aria-label')).toBe('Codex, Czeka na zgodę, 1 z 2');
-    expect(pill.querySelector('.mark')).not.toBeNull();
-    post(island(views.island.ready));
-    expect(page.querySelector('.count')?.textContent).toBe('1');
-    post(island(views.island.working));
-    expect(by(page, 'desk-pill')[0].getAttribute('aria-label')).toBe('Pracuje');
-    expect(by(page, 'desk-pill')[0].textContent).toBe('+2');
+    expect([pill.getAttribute('aria-label'), pill.textContent]).toEqual(['Codex, Czeka na zgodę, i jeszcze 2', 'CodexCzeka na zgodę+2']);
+    expect(pill.lastElementChild!.textContent).toBe('+2');
+    // The sign beside the face is the mark: there is no second one. What has no face has it alone.
+    expect([pill.querySelectorAll('.sign').length, pill.querySelector('.mark')]).toEqual([1, null]);
+    post(island({ ...views.island.asks, v: 20, faces: [] }));
+    expect(by(page, 'desk-pill')[0].querySelectorAll('.mark')).toHaveLength(1);
+  });
+
+  it('has a sign of its own beside every face of the small pill, and never on one', async () => {
+    const page = await open('island');
+    for (const view of [views.island.working, views.island.waits, views.island.one]) {
+      post(island(view));
+      const who = [...page.querySelectorAll('.who')];
+      expect(who.map((one) => [...one.children].map((part) => part.classList[0]))).toEqual(view.faces.map(() => ['face', 'sign']));
+      expect([page.querySelectorAll('.logo').length, by(page, 'desk-pill')[0].getAttribute('aria-label')]).toEqual([view.title ? 0 : 1, view.label]);
+      expect(by(page, 'desk-pill')[0].textContent).toBe(view.title || `+${view.more}`);
+    }
+    const css = read('src/renderer/src/desk/surface.css');
+    expect(css).toMatch(/\.sign \{ flex: none; display: block; width: 16px; height: 16px;/);
+  });
+
+  it('asleep behind a window it is only its line, and the pill again without being drawn anew', async () => {
+    const page = await open('island');
+    said = [];
+    post(island(views.island.tucked));
+    expect([page.documentElement.classList.contains('is-tucked'), said]).toEqual([true, []]);
+    const pill = by(page, 'desk-pill')[0];
+    post(island({ ...views.island.tucked, tucked: undefined }));
+    expect([page.documentElement.classList.contains('is-tucked'), by(page, 'desk-pill')[0] === pill]).toEqual([false, true]);
+    expect(said.at(-1)).toEqual({ what: 'drawn', v: 14 } satisfies IslandWord);
+  });
+
+  it.each(['dock', 'island'] as const)('%s: comes with its first view, goes with the word of Rust, and comes the same way again', async (page) => {
+    await open(page);
+    const { classList } = document.body;
+    const next = () => post(page === 'dock' ? dock(views.dock.agents) : island(views.island.rest));
+    expect(classList.contains('is-away')).toBe(true);
+    next();
+    expect([classList.contains('is-away'), classList.contains('is-new')]).toEqual([false, false]);
+    post({ event: 'desk:leave' });
+    expect(classList.contains('is-away')).toBe(true);
+    next();
+    expect(classList.contains('is-away')).toBe(false);
+  });
+
+  it('has one way in and out of 180 ms, and none for whoever wants no motion', () => {
+    const [surface, own] = ['surface', 'island'].map((file) => read(`src/renderer/src/desk/${file}.css`));
+    expect(surface).toContain('body { transition: opacity 180ms var(--ease-standard), transform 180ms var(--ease-standard); }');
+    expect(own).toContain('body.is-away { transform: scale(.94); }');
+    expect(surface).toContain('@media (prefers-reduced-motion: reduce) { body { transition: none; } }');
+    expect(own.slice(own.lastIndexOf('prefers-reduced-motion'))).toContain('body.is-away { transform: none; }');
+  });
+
+  it('says in a row what its sign means', async () => {
+    const page = await open('island');
+    post(island(views.island.agents));
+    expect(by(page, 'desk-row').map((node) => [node.getAttribute('aria-label'), node.querySelectorAll('.sign').length])).toEqual([
+      ['Claude Code: Eksport raportu, Czyta pliki', 1], ['Codex: Limit do 18:30', 1],
+    ]);
   });
 
   it('opens the agent whose row is clicked', async () => {
