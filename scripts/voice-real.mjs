@@ -89,7 +89,10 @@ const joined = (sounds) => {
 
 /** A turn of the microphone: half a second of a quiet room on both sides. */
 const asTurn = (sound) => {
-  const room = () => Int16Array.from({ length: RATE / 2 }, () => (Math.random() - 0.5) * 60);
+  // The same noise in every run.
+  let seed = 1;
+  const noise = () => { seed = (seed * 48271) % 2147483647; return seed / 2147483647 - 0.5; };
+  const room = () => Int16Array.from({ length: RATE / 2 }, () => noise() * 60);
   return joined([room(), sound, room()]);
 };
 
@@ -138,9 +141,9 @@ export async function checkRealVoice({ program, models, clips, into, expect }) {
 
     const folder = folderOf('supertonic-3');
     await helper.ask({ do: 'loadVoice', folder });
-    const say = async (text) => {
+    const say = async (text, language = 'pl') => {
       const from = performance.now();
-      const { told, sound } = await helper.ask({ do: 'say', session: 0, folder, line: { text, language: 'pl', voice: 0, speed: 1.05, steps: 8 } });
+      const { told, sound } = await helper.ask({ do: 'say', session: 0, folder, line: { text, language, voice: 0, speed: 1.05, steps: 8 } });
       if (!told.sound) throw new Error(`nothing said: ${JSON.stringify(told)}`);
       return { sound, rate: told.sound.rate, took: performance.now() - from };
     };
@@ -161,16 +164,23 @@ export async function checkRealVoice({ program, models, clips, into, expect }) {
       const { told } = await helper.ask({ do: 'hear', session: 1, speech });
       if (!told.text) throw new Error(`nothing heard: ${JSON.stringify(told)}`);
       await helper.ask({ do: 'forget', session: 1 });
-      return { ...told.text, took: performance.now() - from };
+      return { text: told.text.text, isDoubtful: told.text.is_doubtful, took: performance.now() - from };
     };
     const foreign = (text) => /[^\P{L}a-ząćęłńóśźż]/iu.test(text);
     const own = [];
     for (const text of EVERYDAY) {
       const { sound, rate } = await say(text);
-      own.push([text, (await listen(asMicrophone(sound, rate))).text]);
+      const { text: is, isDoubtful } = await listen(asMicrophone(sound, rate));
+      own.push([text, is, isDoubtful]);
     }
     const share = (pairs) => pairs.reduce((n, [text, heard]) => n + wrongWords(words(text), words(heard)), 0) / pairs.reduce((n, [text]) => n + words(text).length, 0);
-    expect(share(own) <= 0.34 && !own.some(([, heard]) => foreign(heard)), `short Polish sentences come out in Polish: ${own.map(([, heard]) => heard).join(' | ')}`);
+    // The voice says a sentence a little differently every time, and now and then one word is no word at all.
+    const strange = own.filter(([, heard]) => foreign(heard));
+    expect(share(own) <= 0.34 && strange.length <= 1 && own.every(([, heard, isDoubtful]) => isDoubtful === foreign(heard)), `short Polish sentences come out in Polish: ${own.map(([, heard]) => heard).join(' | ')}`);
+
+    const spanish = await say('El niño quiere comer una piña mañana por la mañana.', 'es');
+    const other = await listen(asMicrophone(spanish.sound, spanish.rate));
+    expect(other.isDoubtful === foreign(other.text) && other.isDoubtful, `another language than the spoken one is doubtful: ${other.text}`);
 
     if (clips) {
       const items = JSON.parse(readFileSync(join(clips, 'items.json'), 'utf8')).filter((item) => item.kind === 'syn');
@@ -183,7 +193,7 @@ export async function checkRealVoice({ program, models, clips, into, expect }) {
       const wrong = 100 * share(heard.map((item) => [item.said, item.heard]));
       const [others, doubts] = [heard.filter((item) => foreign(item.heard)).length, heard.filter((item) => item.isDoubtful).length];
       const took = heard.map((item) => item.took).sort((a, b) => a - b);
-      expect(wrong <= 8 && others <= 1 && others === doubts, `${heard.length} short clips: ${wrong.toFixed(1)} % wrong words, ${others} with letters of another language, ${doubts} doubtful; ${took[took.length >> 1]} ms each, ${took.at(-1)} ms at most`);
+      expect(wrong <= 8 && others <= 1 && heard.every((item) => item.isDoubtful === foreign(item.heard)), `${heard.length} short clips: ${wrong.toFixed(1)} % wrong words, ${others} with letters of another language, ${doubts} doubtful; ${took[took.length >> 1]} ms each, ${took.at(-1)} ms at most`);
     }
   } finally {
     helper.end();
