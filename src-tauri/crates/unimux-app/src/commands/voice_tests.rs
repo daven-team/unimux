@@ -20,10 +20,14 @@ struct App {
 }
 
 fn app(voice: Value) -> App {
+    app_that_hears("Popraw testy", voice)
+}
+
+fn app_that_hears(text: &str, voice: Value) -> App {
     let dir = tempfile::tempdir().unwrap();
     let ctx = AppContext::new(
         dir.path().to_path_buf(),
-        DevOverrides { fake_voice: Some("Popraw testy".into()), offscreen: true, ..DevOverrides::default() },
+        DevOverrides { fake_voice: Some(text.into()), offscreen: true, ..DevOverrides::default() },
         Arc::new(RollingLog::crash_log(dir.path())),
         Arc::new(StartupTimer::new(Instant::now())),
         Arc::new(StartupLog::new(dir.path().join("startup.log"), "")),
@@ -244,8 +248,21 @@ fn an_agent_speaks_with_its_own_voice_and_an_unknown_one_with_that_of_the_settin
 
 #[test]
 fn a_language_that_is_none_of_ours_is_left_to_the_model() {
-    assert_eq!(["pl", "auto", "uk", ""].map(|said| spoken(&json!(said))), ["pl", "auto", "auto", "auto"]);
-    assert_eq!(spoken(&Value::Null), "auto");
+    assert_eq!(["pl", "auto", "uk", ""].map(|said| spoken(&json!(said)).language), ["pl", "auto", "auto", "auto"]);
+    assert_eq!(spoken(&Value::Null).language, "auto");
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_page_knows_the_languages_of_windows_and_whether_a_text_is_doubtful() {
+    let app = app_that_hears("Ха купса клей.", Value::Null);
+    let languages = unimux_platform::languages();
+    let told = app.ask(MAIN, "status", vec![]).await["languages"].clone();
+    assert_eq!(told, if languages.is_empty() { Value::Null } else { json!(languages) });
+    let session = app.open(MAIN, "dictation").await["session"].clone();
+    app.feed(&session, 400).await;
+    let hear = async |language: &str| app.ask(MAIN, "hear", vec![session.clone(), json!(language)]).await;
+    assert_eq!(hear("pl").await, json!({ "ok": true, "text": "Ха купса клей.", "isDoubtful": true }));
+    assert_eq!(hear("auto").await, json!({ "ok": true, "text": "Ха купса клей." }));
 }
 
 #[tokio::test(start_paused = true)]

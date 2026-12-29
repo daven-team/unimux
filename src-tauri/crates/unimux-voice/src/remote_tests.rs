@@ -2,10 +2,10 @@ use std::path::Path;
 use std::time::Instant;
 
 use super::*;
+use crate::Shelf as _;
 use crate::models::{ModelFile, PackFiles};
 use crate::shelf::Source;
 use crate::system::pair;
-use crate::{AUTO, Shelf as _};
 use sha2::{Digest as _, Sha256};
 
 /// Every pack is one file with its own name in it.
@@ -87,27 +87,42 @@ async fn a_turn_is_heard_and_an_answer_spoken() {
     let w = World::new(60_000).await;
     let engine = &w.engine;
     assert!(engine.pid().is_none(), "nothing runs before it is needed");
-    engine.warm(HearModel::Ultra, true).await.unwrap();
+    engine.warm(HearModel::Ultra, true, Speech::auto()).await.unwrap();
     assert_eq!(engine.feed(1, loud(1)).await, Err(Fault::Gone));
-    engine.open(1, HearModel::Ultra, AUTO.into()).await.unwrap();
+    engine.open(1, HearModel::Ultra, Speech::auto()).await.unwrap();
     assert_eq!(engine.feed(1, vec![0; 16_000]).await, Ok(Heard::default()));
-    assert_eq!(engine.hear(1, AUTO.into()).await, Ok(String::new()));
+    assert_eq!(engine.hear(1, Speech::auto()).await, Ok(HeardText::default()));
     let heard = engine.feed(1, loud(2)).await.unwrap();
     assert!((1950..2050).contains(&heard.speech_ms) && heard.silence_ms == 0, "{heard:?}");
-    assert_eq!(engine.hear(1, AUTO.into()).await, Ok("2s".into()), "with a little of the silence before");
+    assert_eq!(engine.hear(1, Speech::auto()).await, Ok("2s".into()), "with a little of the silence before");
     engine.forget(1);
     assert_eq!(engine.feed(1, vec![0; 512]).await, Ok(Heard::default()));
-    assert_eq!(engine.hear(1, AUTO.into()).await, Ok(String::new()));
+    assert_eq!(engine.hear(1, Speech::auto()).await, Ok(HeardText::default()));
 
     let sound = engine.say(say(1, "0123456789")).await.unwrap();
-    assert_eq!((sound.rate, sound.pcm.len()), (1000, 10));
+    // With the rest after it.
+    const REST: usize = 200;
+    assert_eq!((sound.rate, sound.pcm.len()), (1000, 10 + REST));
     // Read as somebody would say it; nothing but signs is silence.
-    assert_eq!(engine.say(say(1, "1.3.0")).await.unwrap().pcm.len(), "jeden kropka trzy kropka zero".len());
+    assert_eq!(engine.say(say(1, "1.3.0")).await.unwrap().pcm.len(), "jeden kropka trzy kropka zero".len() + REST);
     assert!(engine.say(say(1, "***")).await.unwrap().pcm.is_empty());
     assert!(engine.say(say(SAMPLE, "abc")).await.is_ok(), "a sample needs no session");
     assert_eq!(engine.say(say(9, "abc")).await, Err(Fault::Gone));
     engine.close(1);
-    assert_eq!(engine.hear(1, AUTO.into()).await, Err(Fault::Gone));
+    assert_eq!(engine.hear(1, Speech::auto()).await, Err(Fault::Gone));
+}
+
+#[tokio::test]
+async fn a_text_in_another_language_than_the_spoken_one_is_doubtful() {
+    let w = World::new(60_000).await;
+    let polish = Speech { language: "pl".into(), system: Vec::new() };
+    w.engine.open(1, HearModel::Ultra, polish.clone()).await.unwrap();
+    w.engine.feed(1, vec![6666; 2 * RATE as usize]).await.unwrap();
+    assert_eq!(w.engine.hear(1, polish).await, Ok(HeardText { text: "так".into(), is_doubtful: true }));
+    // The language of now counts, from the next sentence on.
+    w.engine.forget(1);
+    w.engine.feed(1, vec![6666; 2 * RATE as usize]).await.unwrap();
+    assert_eq!(w.engine.hear(1, Speech::auto()).await, Ok("так".into()));
 }
 
 #[tokio::test]
@@ -121,7 +136,7 @@ async fn the_program_has_nothing_of_our_environment() {
 #[tokio::test]
 async fn hushed_it_ends_at_once_and_goes_on_with_the_next() {
     let w = World::new(60_000).await;
-    w.engine.open(1, HearModel::Ultra, AUTO.into()).await.unwrap();
+    w.engine.open(1, HearModel::Ultra, Speech::auto()).await.unwrap();
     // Some 40 pieces of 40 ms each.
     let long = "To jest zdanie numer jeden. ".repeat(230);
     let begun = Instant::now();
@@ -147,24 +162,24 @@ async fn hushed_it_ends_at_once_and_goes_on_with_the_next() {
 async fn after_a_crash_the_session_goes_on_in_a_new_program() {
     let w = World::new(60_000).await;
     let engine = &w.engine;
-    engine.open(1, HearModel::Ultra, AUTO.into()).await.unwrap();
+    engine.open(1, HearModel::Ultra, Speech::auto()).await.unwrap();
     let before = engine.pid().unwrap();
     engine.feed(1, loud(2)).await.unwrap();
     // The speech is lost: this is said at once, and by `hear` once more, as what follows is only half of it.
     assert_eq!(engine.feed(1, CRASH.to_vec()).await, Err(Fault::Engine));
     assert!(engine.feed(1, loud(1)).await.is_ok());
     assert_ne!(engine.pid().unwrap(), before);
-    assert_eq!(engine.hear(1, AUTO.into()).await, Err(Fault::Engine));
-    assert_eq!(engine.hear(1, AUTO.into()).await, Ok("1s".into()));
+    assert_eq!(engine.hear(1, Speech::auto()).await, Err(Fault::Engine));
+    assert_eq!(engine.hear(1, Speech::auto()).await, Ok("1s".into()));
     // Forgotten sound cannot be lost.
     engine.forget(1);
     engine.state.lock().link.as_ref().unwrap().kill();
     assert_eq!(engine.feed(1, loud(3)).await.unwrap().silence_ms, 0);
-    assert_eq!(engine.hear(1, AUTO.into()).await, Ok("3s".into()));
+    assert_eq!(engine.hear(1, Speech::auto()).await, Ok("3s".into()));
     // It died while nobody asked it anything.
     engine.state.lock().link.as_ref().unwrap().kill();
-    assert_eq!(engine.hear(1, AUTO.into()).await, Err(Fault::Engine));
-    assert_eq!(engine.hear(1, AUTO.into()).await, Ok(String::new()));
+    assert_eq!(engine.hear(1, Speech::auto()).await, Err(Fault::Engine));
+    assert_eq!(engine.hear(1, Speech::auto()).await, Ok(HeardText::default()));
     // Two in a row.
     assert_eq!(engine.feed(1, CRASH.to_vec()).await, Err(Fault::Engine));
     assert_eq!(engine.say(say(1, "crash")).await, Err(Fault::Engine));
@@ -175,11 +190,11 @@ async fn after_a_crash_the_session_goes_on_in_a_new_program() {
 async fn a_crash_while_it_loads_is_tried_once_more() {
     let w = World::new(60_000).await;
     w.put(Pack::Ultra, "crash-once");
-    assert_eq!(w.engine.warm(HearModel::Ultra, false).await, Ok(()));
+    assert_eq!(w.engine.warm(HearModel::Ultra, false, Speech::auto()).await, Ok(()));
     w.put(Pack::Supertonic, "crash");
-    assert_eq!(w.engine.warm(HearModel::Redux, true).await, Err(Fault::Engine));
+    assert_eq!(w.engine.warm(HearModel::Redux, true, Speech::auto()).await, Err(Fault::Engine));
     w.take(Pack::Supertonic, "crash");
-    assert_eq!(w.engine.warm(HearModel::Redux, true).await, Ok(()));
+    assert_eq!(w.engine.warm(HearModel::Redux, true, Speech::auto()).await, Ok(()));
 }
 
 #[tokio::test]
@@ -187,25 +202,25 @@ async fn a_model_that_gives_nothing_is_looked_at_again() {
     let w = World::new(60_000).await;
     w.put(Pack::Ultra, "broken");
     // Its files are what they should be.
-    assert_eq!(w.engine.warm(HearModel::Ultra, false).await, Err(Fault::Engine));
+    assert_eq!(w.engine.warm(HearModel::Ultra, false, Speech::auto()).await, Err(Fault::Engine));
     // The same size and time, another content.
     let model = w.folder.path().join("Ultra").join("model");
     let time = std::fs::metadata(&model).unwrap().modified().unwrap();
     std::fs::write(&model, "Ultrb").unwrap();
     std::fs::File::options().write(true).open(&model).unwrap().set_modified(time).unwrap();
     assert!(w.shelf.ready(Pack::Ultra).is_some());
-    assert_eq!(w.engine.warm(HearModel::Ultra, false).await, Err(Fault::Damaged));
+    assert_eq!(w.engine.warm(HearModel::Ultra, false, Speech::auto()).await, Err(Fault::Damaged));
     assert!(!model.exists());
-    assert_eq!(w.engine.warm(HearModel::Ultra, false).await, Err(Fault::Missing));
-    assert_eq!(w.engine.open(1, HearModel::Ultra, AUTO.into()).await, Err(Fault::Missing));
+    assert_eq!(w.engine.warm(HearModel::Ultra, false, Speech::auto()).await, Err(Fault::Missing));
+    assert_eq!(w.engine.open(1, HearModel::Ultra, Speech::auto()).await, Err(Fault::Missing));
 }
 
 #[tokio::test]
 async fn one_that_hangs_is_ended() {
     let mut w = World::new(60_000).await;
     let shelf = w.shelf.clone();
-    w.engine = Arc::new(Remote::new(program(), Vec::new(), shelf).with_patience(Duration::from_millis(300)));
-    w.engine.open(1, HearModel::Ultra, AUTO.into()).await.unwrap();
+    w.engine = Arc::new(Remote::new(program(), Vec::new(), shelf).with_patience(Duration::from_millis(1500)));
+    w.engine.open(1, HearModel::Ultra, Speech::auto()).await.unwrap();
     let pid = w.engine.pid().unwrap();
     assert_eq!(w.engine.say(say(1, "hang")).await, Err(Fault::Engine));
     assert!(is_gone(pid).await);
@@ -216,34 +231,34 @@ async fn one_that_hangs_is_ended() {
 async fn it_ends_when_idle_but_never_in_a_session() {
     let w = World::new(400).await;
     let engine = &w.engine;
-    engine.open(1, HearModel::Ultra, AUTO.into()).await.unwrap();
+    engine.open(1, HearModel::Ultra, Speech::auto()).await.unwrap();
     let pid = engine.pid().unwrap();
     tokio::time::sleep(Duration::from_millis(1200)).await;
     assert!(unimux_exec::process_alive(pid), "a session is open");
     engine.close(1);
     assert!(is_gone(pid).await);
     // The next one starts it again.
-    assert_eq!(engine.warm(HearModel::Ultra, false).await, Ok(()));
+    assert_eq!(engine.warm(HearModel::Ultra, false, Speech::auto()).await, Ok(()));
     assert_ne!(engine.pid(), None);
 }
 
 #[tokio::test]
 async fn it_ends_with_unimux_and_does_not_come_back() {
     let w = World::new(60_000).await;
-    w.engine.open(1, HearModel::Ultra, AUTO.into()).await.unwrap();
+    w.engine.open(1, HearModel::Ultra, Speech::auto()).await.unwrap();
     let pid = w.engine.pid().unwrap();
     w.engine.end();
     assert!(is_gone(pid).await);
     assert_eq!(w.engine.feed(1, loud(1)).await, Err(Fault::Gone));
-    assert_eq!(w.engine.warm(HearModel::Ultra, false).await, Err(Fault::Engine));
+    assert_eq!(w.engine.warm(HearModel::Ultra, false, Speech::auto()).await, Err(Fault::Engine));
     assert_eq!(w.engine.pid(), None);
 }
 
 #[tokio::test]
 async fn files_in_use_stay_and_others_are_let_go() {
     let w = World::new(60_000).await;
-    w.engine.warm(HearModel::Ultra, true).await.unwrap();
-    w.engine.open(1, HearModel::Ultra, AUTO.into()).await.unwrap();
+    w.engine.warm(HearModel::Ultra, true, Speech::auto()).await.unwrap();
+    w.engine.open(1, HearModel::Ultra, Speech::auto()).await.unwrap();
     assert_eq!(w.shelf.remove(Pack::Ultra), Err(Fault::Busy));
     assert_eq!(w.shelf.remove(Pack::Supertonic), Err(Fault::Busy));
     assert_eq!(w.shelf.remove(Pack::Redux), Ok(()));
@@ -252,5 +267,5 @@ async fn files_in_use_stay_and_others_are_let_go() {
     assert_eq!(w.shelf.remove(Pack::Ultra), Ok(()));
     assert!(is_gone(pid).await, "it may have them open");
     // Dictation does not need the voice.
-    w.engine.warm(HearModel::Redux, false).await.unwrap_err();
+    w.engine.warm(HearModel::Redux, false, Speech::auto()).await.unwrap_err();
 }

@@ -1,7 +1,7 @@
 //! What somebody says in one turn: which of the sound is kept, and where it is cut for the model that hears. Long pieces cost
 //! much memory and come out with more mistakes, so a part has 15 to 20 seconds and ends in a pause. Nothing here knows a model.
 
-use crate::{Heard, KEPT_BEFORE_MS, MAX_SPEECH_MS, RATE};
+use crate::{Heard, HeardText, KEPT_BEFORE_MS, MAX_SPEECH_MS, RATE};
 
 /// The samples the pause detector looks at together (32 ms).
 pub const WINDOW: usize = 512;
@@ -29,7 +29,7 @@ struct Look {
 struct Part {
     /// Its last sample + 1, in windows.
     end: usize,
-    text: Option<String>,
+    text: Option<HeardText>,
 }
 
 /// The sound of a turn.
@@ -136,7 +136,7 @@ impl Turn {
 
     /// Gives one complete part to `text`, if one waits: done while the user still speaks, so that the end comes quickly. A part
     /// that could not be heard waits on, and is tried again with the next one or by [`Turn::text`].
-    pub fn work<E>(&mut self, text: impl FnOnce(&[i16]) -> Result<String, E>) -> bool {
+    pub fn work<E>(&mut self, text: impl FnOnce(&[i16]) -> Result<HeardText, E>) -> bool {
         let waits = self.failed_at != Some(self.parts.len()) && self.parts.iter().any(|part| part.text.is_none());
         if waits && self.next(text).is_err() {
             self.failed_at = Some(self.parts.len());
@@ -145,7 +145,7 @@ impl Turn {
     }
 
     /// The first part without a text gets it. False: all have one.
-    fn next<E>(&mut self, text: impl FnOnce(&[i16]) -> Result<String, E>) -> Result<bool, E> {
+    fn next<E>(&mut self, text: impl FnOnce(&[i16]) -> Result<HeardText, E>) -> Result<bool, E> {
         let Some(next) = self.parts.iter().position(|part| part.text.is_none()) else { return Ok(false) };
         let from = if next == 0 { 0 } else { self.parts[next - 1].end };
         let heard = self.sound_of(from, self.parts[next].end).map(text).transpose()?;
@@ -153,10 +153,11 @@ impl Turn {
         Ok(true)
     }
 
-    /// The text of the whole turn so far. `text` is asked only about sound it has not heard yet; when it fails, nothing is lost.
-    pub fn text<E>(&mut self, mut text: impl FnMut(&[i16]) -> Result<String, E>) -> Result<String, E> {
+    /// The text of the whole turn so far, doubtful when a part of it is. `text` is asked only about sound it has not heard yet;
+    /// when it fails, nothing is lost.
+    pub fn text<E>(&mut self, mut text: impl FnMut(&[i16]) -> Result<HeardText, E>) -> Result<HeardText, E> {
         if self.speech == 0 {
-            return Ok(String::new());
+            return Ok(HeardText::default());
         }
         while self.next(&mut text)? {}
         let (from, end) = (self.open(), self.looks.len());
@@ -166,8 +167,9 @@ impl Turn {
             let heard = self.sound_of(from, end).map(text).transpose()?;
             self.last = Some(Part { end, text: Some(heard.unwrap_or_default()) });
         }
-        let texts = self.parts.iter().chain(&self.last).filter_map(|part| part.text.as_deref());
-        Ok(clean(&texts.collect::<Vec<_>>().join(" ")))
+        let heard: Vec<&HeardText> = self.parts.iter().chain(&self.last).filter_map(|part| part.text.as_ref()).collect();
+        let text = clean(&heard.iter().map(|heard| heard.text.as_str()).collect::<Vec<_>>().join(" "));
+        Ok(HeardText { text, is_doubtful: heard.iter().any(|heard| heard.is_doubtful) })
     }
 }
 
@@ -203,7 +205,7 @@ mod tests {
 
     const SECOND: usize = RATE as usize;
 
-    fn heard(text: &str) -> Result<String, ()> {
+    fn heard(text: &str) -> Result<HeardText, ()> {
         Ok(text.into())
     }
 
@@ -279,20 +281,28 @@ mod tests {
             heard.borrow_mut().push(sound.len());
             // Cut in a pause, a part begins and ends quietly.
             assert!(sound.len() < 2 * SECOND || (sound[0] == 1 || heard.borrow().len() == 1) && *sound.last().unwrap() == 1);
-            Ok::<_, ()>(format!("part{}", heard.borrow().len()))
+            Ok::<_, ()>(format!("part{}", heard.borrow().len()).as_str().into())
         };
         assert!(long.work(hear));
         let text = long.text(&mut hear).unwrap();
         let lengths = heard.borrow().clone();
         assert!(lengths[..lengths.len() - 1].iter().all(|len| (15 * SECOND..=20 * SECOND).contains(len)), "{lengths:?}");
         assert_eq!(lengths.iter().sum::<usize>(), long.sound.len());
-        assert_eq!(text, "part1 part2 part3 part4 part5");
+        assert_eq!(text, "part1 part2 part3 part4 part5".into());
         // The same again costs nothing; more speech only what is new.
         assert_eq!(long.text::<()>(|_| unreachable!("it was heard")).unwrap(), text);
         long.take(&vec![1; SECOND / 5], is_loud);
         assert_eq!(long.text::<()>(|_| unreachable!("only silence came")).unwrap(), text);
         long.take(&vec![2000; SECOND], is_loud);
-        assert_eq!(long.text(|_| self::heard("new")).unwrap(), "part1 part2 part3 part4 new");
+        assert_eq!(long.text(|_| self::heard("new")).unwrap(), "part1 part2 part3 part4 new".into());
+    }
+
+    #[test]
+    fn a_doubt_about_one_part_is_one_about_all_of_it() {
+        let mut long = turn(&[(true, 4000), (false, 400)].repeat(9));
+        let doubtful = |text: &str| Ok::<_, ()>(HeardText { text: text.into(), is_doubtful: true });
+        assert!(long.work(|_| doubtful("a")));
+        assert_eq!(long.text(|_| heard("b")), doubtful("a b b"));
     }
 
     #[test]
@@ -308,7 +318,7 @@ mod tests {
         let mut long = turn(&[(true, 13_000), (false, 160), (true, 10_000)]);
         let end = long.parts[0].end * WINDOW;
         assert!(end.abs_diff(13_080 * PER_MS) <= 2 * WINDOW, "{end}");
-        assert!(!long.text(|_| heard("x")).unwrap().is_empty());
+        assert!(!long.text(|_| heard("x")).unwrap().text.is_empty());
     }
 
     #[test]
@@ -322,7 +332,7 @@ mod tests {
         })
         .unwrap();
         assert_eq!(asked, 1);
-        assert_eq!(turn(&[(false, 3000)]).text::<()>(|_| unreachable!()).unwrap(), "");
+        assert_eq!(turn(&[(false, 3000)]).text::<()>(|_| unreachable!()).unwrap(), "".into());
     }
 
     #[test]
@@ -336,11 +346,11 @@ mod tests {
         let mut asked = 0;
         let text = long.text(|_| {
             asked += 1;
-            if asked == 2 { Err("no memory") } else { Ok("a".to_string()) }
+            if asked == 2 { Err("no memory") } else { Ok("a".into()) }
         });
         assert_eq!(text, Err("no memory"));
         // Only what is missing is asked about, and then all of it is there.
-        assert_eq!(long.text(|_| heard("b")).unwrap(), "a b b");
+        assert_eq!(long.text(|_| heard("b")).unwrap(), "a b b".into());
         // The next part tries once more.
         let mut long = turn(&[(true, 4000), (false, 400)].repeat(4));
         assert!(long.work(|_| Err("no memory")));

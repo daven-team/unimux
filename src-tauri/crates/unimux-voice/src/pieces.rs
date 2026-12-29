@@ -1,7 +1,8 @@
 //! A text cut where one takes a breath. The voice cannot be stopped inside of a piece, so none is long.
 
-/// The longest piece, in characters: some 10 seconds of speech, made in 2 or 3.
-const LONGEST: usize = 160;
+/// The longest piece, in characters: a part of an answer as the page cuts it, so that hardly any is cut again. Some 20 seconds of
+/// speech, made in 5 or 6.
+const LONGEST: usize = 300;
 
 /// Whole sentences together up to [`LONGEST`]; a longer sentence is cut at a comma, else between two words.
 pub(crate) fn chunks(text: &str) -> Vec<String> {
@@ -57,20 +58,23 @@ mod tests {
             ["Gotowe. Zmieniłem dwa pliki, np. ten z ustawieniami."]
         );
         let sentence = "To jest zdanie, które ma mniej więcej osiemdziesiąt znaków i mówi o niczym ważnym.";
-        assert_eq!(chunks(&[sentence; 3].join(" ")), [sentence; 3]);
+        let three = [sentence; 3].join(" ");
+        assert_eq!(chunks(&[sentence; 7].join(" ")), [&three, &three, sentence]);
         assert!(chunks("").is_empty() && chunks("  ").is_empty());
     }
 
     #[test]
     fn a_long_sentence_is_cut_at_a_comma_and_nothing_is_lost() {
         let long = "Zmieniłem sposób zapisu stanu, żeby plik nigdy nie był pusty, a po awarii program czyta kopię, która powstaje przy każdym zapisie, i mówi o tym na ekranie dopiero wtedy, gdy czegoś brakuje";
-        let parts = chunks(long);
+        assert_eq!(chunks(long), [long]);
+        let long = [long; 2].join(", ");
+        let parts = chunks(&long);
         assert!(parts.len() == 2 && parts[0].ends_with(','), "{parts:?}");
         assert_eq!(parts.join(" "), long);
         let words = "słowo ".repeat(100);
         let parts = chunks(&words);
         assert!(parts.iter().all(|part| part.chars().count() <= LONGEST && !part.contains("  ")));
         assert_eq!(parts.join(" "), words.trim());
-        assert_eq!(chunks(&"ź".repeat(400)).iter().map(|part| part.chars().count()).collect::<Vec<_>>(), [160, 160, 80]);
+        assert_eq!(chunks(&"ź".repeat(700)).iter().map(|part| part.chars().count()).collect::<Vec<_>>(), [300, 300, 100]);
     }
 }

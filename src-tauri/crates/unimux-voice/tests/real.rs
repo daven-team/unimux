@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
-use unimux_voice::{AUTO, Engine, Fault, HearModel, Pack, Say, Shelf, Speaker, system};
+use unimux_voice::{Engine, Fault, HearModel, Pack, Say, Shelf, Speaker, Speech, system};
 
 fn given(name: &str) -> PathBuf {
     std::env::var_os(name).unwrap_or_else(|| panic!("{name} is not set")).into()
@@ -85,18 +85,25 @@ fn as_microphone(rate: u32, pcm: &[i16]) -> Vec<i16> {
 async fn ready(shelf: &Arc<dyn Shelf>, packs: &[Pack]) {
     for pack in packs {
         let begun = Instant::now();
+        let status = shelf.status().packs.into_iter().find(|status| status.id == *pack).unwrap();
+        println!("{pack:?}: {} bytes to load", status.bytes - status.done);
         shelf.fetch(*pack).await.unwrap();
         println!("{pack:?} ready after {:.1} s", begun.elapsed().as_secs_f32());
     }
+}
+
+/// What the user of a Polish computer speaks.
+fn polish() -> Speech {
+    Speech { language: "pl".into(), system: vec!["pl".into()] }
 }
 
 async fn speech(engine: &Arc<dyn Engine>, hear: HearModel, clips: usize) -> f64 {
     let folder = given("UNIMUX_VOICE_SPEECH");
     let list = std::fs::read_to_string(folder.join("test.tsv")).unwrap();
     let begun = Instant::now();
-    engine.warm(hear, false).await.unwrap();
+    engine.warm(hear, false, polish()).await.unwrap();
     println!("{hear:?} loaded in {:.1} s", begun.elapsed().as_secs_f32());
-    engine.open(1, hear, AUTO.into()).await.unwrap();
+    engine.open(1, hear, polish()).await.unwrap();
     let (mut bad, mut all, mut long, mut worst) = (0, 0, 0.0, 0f32);
     let begun = Instant::now();
     for line in list.lines().take(clips) {
@@ -105,7 +112,7 @@ async fn speech(engine: &Arc<dyn Engine>, hear: HearModel, clips: usize) -> f64 
         long += sound.len() as f32 / 16_000.0;
         feed(engine, 1, &sound).await;
         let waits = Instant::now();
-        let text = engine.hear(1, AUTO.into()).await.unwrap();
+        let text = engine.hear(1, polish()).await.unwrap().text;
         worst = worst.max(waits.elapsed().as_secs_f32());
         engine.forget(1);
         let wanted = words(columns[3]);
@@ -132,8 +139,8 @@ async fn it_understands_polish_speech() {
     // A dictation of some minutes, without anything between the clips: cut in pauses, and most of it heard while it runs.
     let folder = given("UNIMUX_VOICE_SPEECH");
     let list = std::fs::read_to_string(folder.join("test.tsv")).unwrap();
-    engine.warm(HearModel::Ultra, false).await.unwrap();
-    engine.open(2, HearModel::Ultra, AUTO.into()).await.unwrap();
+    engine.warm(HearModel::Ultra, false, polish()).await.unwrap();
+    engine.open(2, HearModel::Ultra, polish()).await.unwrap();
     let (mut wanted, mut long) = (Vec::new(), 0);
     for line in list.lines().take(22) {
         let columns: Vec<&str> = line.split('\t').collect();
@@ -143,7 +150,7 @@ async fn it_understands_polish_speech() {
         feed(&engine, 2, &sound).await;
     }
     let begun = Instant::now();
-    let text = engine.hear(2, AUTO.into()).await.unwrap();
+    let text = engine.hear(2, polish()).await.unwrap().text;
     let bad = wrong(&wanted, &words(&text)) as f64 / wanted.len() as f64;
     println!(
         "{long} s in one turn: {:.1} % wrong words, {:.1} s after the end\n{text}",
@@ -160,9 +167,9 @@ async fn what_it_says_it_understands() {
     let (shelf, engine) = system(given("UNIMUX_VOICE_MODELS"), given("UNIMUX_VOICE_PROGRAM"));
     ready(&shelf, &[Pack::Ultra, Pack::Supertonic]).await;
     let begun = Instant::now();
-    engine.warm(HearModel::Ultra, true).await.unwrap();
+    engine.warm(HearModel::Ultra, true, Speech::auto()).await.unwrap();
     println!("both loaded in {:.1} s", begun.elapsed().as_secs_f32());
-    engine.open(1, HearModel::Ultra, AUTO.into()).await.unwrap();
+    engine.open(1, HearModel::Ultra, Speech::auto()).await.unwrap();
     let (mut bad, mut all) = (0, 0);
     for (language, text) in [
         ("pl", "Gotowe, wszystkie testy przeszły. Zmieniłem dwa pliki i dodałem nowy."),
@@ -178,7 +185,7 @@ async fn what_it_says_it_understands() {
             let sound = engine.say(say(1, language, text, speaker)).await.unwrap();
             let (took, long) = (begun.elapsed().as_secs_f32(), sound.pcm.len() as f32 / sound.rate as f32);
             feed(&engine, 1, &as_microphone(sound.rate, &sound.pcm)).await;
-            let heard = engine.hear(1, AUTO.into()).await.unwrap();
+            let heard = engine.hear(1, Speech::auto()).await.unwrap().text;
             engine.forget(1);
             let mistakes = wrong(&words(text), &words(&heard));
             println!("{language} {speaker:?} {long:.1} s in {took:.1} s, {mistakes} wrong: {heard}");
@@ -208,7 +215,7 @@ async fn what_it_says_it_understands() {
 async fn it_says_dates_and_hours_right() {
     let (shelf, engine) = system(given("UNIMUX_VOICE_MODELS"), given("UNIMUX_VOICE_PROGRAM"));
     ready(&shelf, &[Pack::Ultra, Pack::Supertonic]).await;
-    engine.open(1, HearModel::Ultra, AUTO.into()).await.unwrap();
+    engine.open(1, HearModel::Ultra, Speech::auto()).await.unwrap();
     let (mut bad, mut all) = (Vec::new(), 0);
     // The recogniser writes them in numbers again, the hour with a dot, a colon or "h", or as one number.
     for (language, text, wanted) in [
@@ -230,7 +237,7 @@ async fn it_says_dates_and_hours_right() {
         for speaker in [Speaker::F1, Speaker::F2, Speaker::M1, Speaker::M2] {
             let sound = engine.say(say(1, language, text, speaker)).await.unwrap();
             feed(&engine, 1, &as_microphone(sound.rate, &sound.pcm)).await;
-            let heard = engine.hear(1, AUTO.into()).await.unwrap();
+            let heard = engine.hear(1, Speech::auto()).await.unwrap().text;
             engine.forget(1);
             let bare = |text: &str| {
                 text.to_lowercase().replace("trzydzieści", "30").chars().filter(|c| c.is_alphanumeric()).collect::<String>()
@@ -277,8 +284,8 @@ fn kill(pid: &str) {
 async fn killed_it_comes_back_and_with_us_it_goes() {
     let (shelf, engine) = system(given("UNIMUX_VOICE_MODELS"), given("UNIMUX_VOICE_PROGRAM"));
     ready(&shelf, &[Pack::Ultra, Pack::Supertonic]).await;
-    engine.warm(HearModel::Ultra, true).await.unwrap();
-    engine.open(1, HearModel::Ultra, AUTO.into()).await.unwrap();
+    engine.warm(HearModel::Ultra, true, Speech::auto()).await.unwrap();
+    engine.open(1, HearModel::Ultra, Speech::auto()).await.unwrap();
     let first = children();
     assert_eq!(first.len(), 1);
     // In the middle of a sentence.
@@ -292,7 +299,7 @@ async fn killed_it_comes_back_and_with_us_it_goes() {
     let sound = engine.say(say(1, "pl", "Jestem z powrotem.", Speaker::F1)).await.unwrap();
     println!("speaks again after {:.1} s", begun.elapsed().as_secs_f32());
     feed(&engine, 1, &as_microphone(sound.rate, &sound.pcm)).await;
-    println!("hears again: {}", engine.hear(1, AUTO.into()).await.unwrap());
+    println!("hears again: {}", engine.hear(1, Speech::auto()).await.unwrap().text);
     let second = children();
     assert!(second.len() == 1 && second != first);
     // Ended in the middle of its work.
@@ -326,7 +333,7 @@ async fn killed_it_comes_back_and_with_us_it_goes() {
     let folder = given("UNIMUX_VOICE_MODELS").join("parakeet-ultra-4b0343ca").to_string_lossy().into_owned();
     let hear = unimux_voice::wire::HearAt { model: HearModel::Ultra, folder };
     let open =
-        unimux_voice::wire::Asked { id: 1, ask: unimux_voice::wire::Ask::Open { session: 1, hear, language: "auto".into() } };
+        unimux_voice::wire::Asked { id: 1, ask: unimux_voice::wire::Ask::Open { session: 1, hear, speech: Speech::auto() } };
     std::io::Write::write_all(&mut stdin, &unimux_voice::wire::frame(&open, &[])).unwrap();
     std::thread::sleep(std::time::Duration::from_millis(500));
     drop(stdin);
@@ -341,7 +348,7 @@ async fn killed_it_comes_back_and_with_us_it_goes() {
 async fn how_signs_and_short_forms_sound() {
     let (shelf, engine) = system(given("UNIMUX_VOICE_MODELS"), given("UNIMUX_VOICE_PROGRAM"));
     ready(&shelf, &[Pack::Ultra, Pack::Supertonic]).await;
-    engine.open(1, HearModel::Ultra, AUTO.into()).await.unwrap();
+    engine.open(1, HearModel::Ultra, Speech::auto()).await.unwrap();
     for (language, text) in [
         ("pl", "Wersja 1.3.0 jest gotowa, a testów jest 1250."),
         ("pl", "Zmieniłem plik src/shared/messages.ts i package.json."),
@@ -372,7 +379,7 @@ async fn how_signs_and_short_forms_sound() {
         println!(
             "{text}\n    {:.1} s: {}",
             sound.pcm.len() as f32 / sound.rate as f32,
-            engine.hear(1, AUTO.into()).await.unwrap()
+            engine.hear(1, Speech::auto()).await.unwrap().text
         );
         engine.forget(1);
     }
