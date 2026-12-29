@@ -22,6 +22,7 @@ where it says something. The model is shadcn/ui neutral; the parts are our own. 
 | One of two to four, all in sight | `SegmentedControl` | |
 | A row of a form that opens a choice of its own | `Button field` | The model, the permissions: the edges of a `Select` |
 | One of a few that need a sentence each | `Radio` | |
+| Rows with a number: answers to a question of an agent, first steps | `ChoiceList` | `mode`: `one` and `many` pick, `act` does it at once. A sentence to click elsewhere is an `ExampleList` |
 | On or off, at once | `Switch` | |
 | On or off, sent with a form | `Checkbox` | |
 | A value on a scale | `Slider` | `shown` is the value as text |

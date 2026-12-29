@@ -528,7 +528,7 @@ describe('pending approval cards', () => {
       'question-choice-db-0', 'question-choice-db-1', 'question-other-db', 'approval-option-deny',
     ]);
     expect(q('approval-option-deny').textContent).toBe('Skip');
-    expect([...card().querySelectorAll('.chat-question__mark')].map((el) => el.textContent)).toEqual(['A', 'B', 'C']);
+    expect([...card().querySelectorAll('.ui-choice__mark')].map((el) => el.textContent)).toEqual(['1', '2', '3']);
     await click(q('approval-option-deny'));
     expect(respond.mock.calls).toEqual([['r1', { optionId: 'deny' }]]);
   });

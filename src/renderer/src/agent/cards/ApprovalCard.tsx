@@ -302,7 +302,9 @@ export function QuestionRow({ item }: { item: OpenQuestion }) {
   return (
     <div className="chat-outcome">
       <span className="chat-outcome__state">{tr(item.state === 'answered' ? 'Odpowiedziano' : 'Bez odpowiedzi')}</span>
-      <span className="chat-outcome__what" title={what}>{what}</span>
+      {item.state === 'answered' && item.answers
+        ? <AnsweredQuestions questions={answersTo(item.questions, item.answers)} />
+        : <span className="chat-outcome__what" title={what}>{what}</span>}
     </div>
   );
 }

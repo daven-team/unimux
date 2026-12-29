@@ -252,19 +252,19 @@ describe('the card of a question and what is written for it', () => {
     expect(answers()).toEqual([{ m: ['a1'], db: 'sqlite' }]);
   });
 
-  it('knows a choice by the letter of its row and by its name', async () => {
+  it('knows a choice by its name alone, never by the number of its row', async () => {
     await askQuestion(which, some, { ...which, id: 'on' }, { ...which, id: 'lang' });
-    await write('b');
+    await write('2');
     await enter();
     await click(q('question-choice-m-0'));
-    await write('A');
+    await write('a');
     await enter();
     await write('Postgres');
     await enter();
-    // The row "something else" is no choice: this is a word of the user.
     await write('C');
     await enter();
-    expect(answers()).toEqual([{ db: 'postgres', m: ['a1'], on: 'postgres', lang: 'C' }]);
+    // "C" is a language and "2" may be a count: both are words of the user.
+    expect(answers()).toEqual([{ db: '2', m: ['a1', 'a'], on: 'postgres', lang: 'C' }]);
   });
 
   it('says when it skips a whole form, and else only the question on screen', async () => {
