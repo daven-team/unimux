@@ -18,6 +18,7 @@ mod shelf;
 mod system;
 pub mod turn;
 pub mod wire;
+mod words;
 
 pub use api::*;
 pub use system::system;

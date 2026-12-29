@@ -304,6 +304,16 @@ async fn how_signs_and_short_forms_sound() {
         ("es", "La versión 1.3.0 está lista y la API responde."),
         ("fr", "La version 1.3.0 est prête et l'API répond."),
         ("pt", "A versão 1.3.0 está pronta e a API responde."),
+        ("pl", "Pokażę ci wynik, a potem powiem ci więcej. Czy ci się podoba?"),
+        ("pl", "Przeszło 1 250 testów, czyli 95 %, a koszt to 20 € albo 5 $."),
+        ("pl", "Zmieniłem m.in. nagłówek, np. jego kolor, tzn. tło itd."),
+        ("pl", "Procesor ma 63 °C, a na dworze jest -7 °C."),
+        ("pl", "Wynik 5 + 3 = 8 trwał ok. 3,5 s, a 1250/1250 testów przeszło."),
+        ("en", "It passes 95 % of 1,250 tests, e.g. the slow ones, for $20 a month."),
+        ("de", "95 % der 1.250 Tests laufen, z. B. mit Redis, und es kostet 20 €."),
+        ("es", "El programa usa la base, el 95 % de 1250 pruebas pasa y cuesta 20 €."),
+        ("fr", "J'ai eu une erreur, 95 % des 1 250 tests passent, il fait 3 °C."),
+        ("pt", "Eu corrigi o erro. O app usa a API, 95% de 1.250 testes por R$ 20."),
     ] {
         let sound = engine.say(say(1, language, text, Speaker::F1)).await.unwrap();
         feed(&engine, 1, &as_microphone(sound.rate, &sound.pcm)).await;
