@@ -52,7 +52,7 @@ export interface VoiceSettings {
 export type ResolvedVoice = Required<Omit<VoiceSettings, 'microphone' | 'language'>> & Pick<VoiceSettings, 'microphone' | 'language'>;
 
 export const VOICE_DEFAULTS = {
-  hearModel: 'parakeet-ultra', speaker: 'f1', mode: 'hold', speed: 1, pauseMs: 1200, talkKey: 'Ctrl+Shift+Space',
+  hearModel: 'parakeet-ultra', speaker: 'f2', mode: 'hold', speed: 1, pauseMs: 1200, talkKey: 'Ctrl+Shift+Space',
 } as const satisfies ResolvedVoice;
 
 const isOneOf = <T>(list: readonly T[], v: unknown): v is T => (list as readonly unknown[]).includes(v);
