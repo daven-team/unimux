@@ -281,6 +281,22 @@ describe('page of the automations', () => {
     forgetWanted();
   });
 
+  it('opens a new task with the agent it was asked for, in its project, and waits for no list', async () => {
+    const { openRoutineEditor } = await import(/* @vite-ignore */ `${base}routines/openRuns`);
+    await enableAgentMode();
+    openRoutineEditor({ agentRef: 'builtin:codex' });
+    await show([], undefined, true);
+    expect($('dialog-routine')).not.toBeNull();
+    await typeInto(field('routine-prompt') as HTMLInputElement, 'Check the build.');
+    await click('routine-save');
+    await settle();
+    expect(routines.save).toHaveBeenCalledWith(expect.objectContaining({ prompt: 'Check the build.', target: { kind: 'agent', agentRef: 'builtin:codex', projectId: 'p' } }));
+    // An agent of a project works there alone, whichever project is in front.
+    await act(async () => openRoutineEditor({ agentRef: 'project:q:qa' }));
+    await settle();
+    expect($('routine-project')!.textContent).toContain('Site');
+  });
+
   it('names the agent of a routine as the user knows it, also in another project, and follows its file', async () => {
     const list = vi.spyOn(mc.catalog as { list: (id?: string) => Promise<AgentEntry[]> }, 'list');
     const own = (agentRef: string, displayName: string) => entry(agentRef, { scope: agentRef.split(':')[0], problems: [], editable: true, def: { name: 'x', unimux: { displayName } } });

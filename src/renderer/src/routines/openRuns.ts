@@ -18,14 +18,17 @@ interface Wanted {
   run: WantedRun | null;
   /** The field for a new one. */
   isNew: boolean;
+  /** The dialog of a new one that this agent does. */
+  newFor: string | null;
 }
 
-const NOTHING: Wanted = { routineId: null, run: null, isNew: false };
+const NOTHING: Wanted = { routineId: null, run: null, isNew: false, newFor: null };
 const useWanted = create<Wanted>(() => NOTHING);
 
 export const useWantedRoutine = (): string | null => useWanted((s) => s.routineId);
 export const useWantedRun = (): WantedRun | null => useWanted((s) => s.run);
 export const useWantsNew = (): boolean => useWanted((s) => s.isNew);
+export const useWantedNewFor = (): string | null => useWanted((s) => s.newFor);
 export const forgetWanted = (): void => useWanted.setState(NOTHING);
 
 const open = (wanted: Partial<Wanted>): void => { if (openRailPage('workflows')) useWanted.setState({ ...NOTHING, ...wanted }); };
@@ -34,6 +37,9 @@ export const openRoutine = (routineId: string): void => open({ routineId });
 
 /** The page with the field for a new automation. */
 export const openNewAutomation = (): void => open({ isNew: true });
+
+/** The page with the dialog of a new automation, the agent chosen already. */
+export const openRoutineEditor = ({ agentRef }: { agentRef: string }): void => open({ newFor: agentRef });
 
 export function openWorkflowRun(run: WantedRun): void {
   if (getS().projects.some((project) => project.id === run.projectId)) open({ run });

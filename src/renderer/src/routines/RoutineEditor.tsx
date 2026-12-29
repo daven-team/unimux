@@ -1,5 +1,6 @@
 /** The dialog of one task with a clock: what to do, who does it and when; the rest waits under "Więcej". */
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { homeOf } from '../../../shared/agentGroups';
 import type { MessageKey } from '../../../shared/i18n';
 import { ROUTINE_LIMITS, type CellMode, type LimitPolicy, type Routine } from '../../../shared/routines';
 import { LOCAL_ZONE, weekdayName } from '../../../shared/scheduleText';
@@ -42,7 +43,8 @@ function KeepAwake({ checked, onChange }: { checked: boolean; onChange: (checked
   return now && now.keepAwake !== 'always' ? <Checkbox checked={checked} label={tr('Nie usypiaj')} testId="routine-keep-awake" onChange={onChange} /> : null;
 }
 
-export function RoutineEditor({ routine, onClose }: { routine: Routine | null; onClose: () => void }) {
+/** `agentRef`: who does a new one, until the user chooses somebody else. */
+export function RoutineEditor({ routine, agentRef: maker, onClose }: { routine: Routine | null; agentRef?: string; onClose: () => void }) {
   const { tr, language, errorText } = useI18n();
   const confirm = useConfirm();
   const projects = useStore((st) => st.s.projects);
@@ -50,8 +52,12 @@ export function RoutineEditor({ routine, onClose }: { routine: Routine | null; o
   const settings = useStore((st) => st.s.settings);
   const flags = useFeatureFlags();
   const [openedAt] = useState(() => Date.now());
-  const [start] = useState(() =>
-    formFromRoutine(routine, { projectId: getS().activeProjectId ?? projects[0]?.id ?? '', profileId: usualProfile(), now: openedAt }));
+  const [start] = useState(() => {
+    // An agent of a project works there alone.
+    const projectId = (maker && homeOf(maker)) ?? getS().activeProjectId ?? projects[0]?.id ?? '';
+    const form = formFromRoutine(routine, { projectId, profileId: usualProfile(), now: openedAt });
+    return maker ? { ...form, agentRef: maker } : form;
+  });
   const [form, setForm] = useState(start);
   // As it was saved: a choice made now is in sight anyway, and one that is put back does not fold it.
   const [isUnusual] = useState(() => isMoreUnusual(start));

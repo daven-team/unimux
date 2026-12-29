@@ -230,14 +230,8 @@
     "agent/pictures.css": {
       "ownLine": 1
     },
-    "agent/threadCost.css": {
-      "uiOverride": 1
-    },
     "captionPaint.ts": {
       "themeOnly": 2
-    },
-    "catalog/agentSettingsPanel.css": {
-      "uiOverride": 3
     },
     "catalog/facePicker.css": {
       "ownLine": 1

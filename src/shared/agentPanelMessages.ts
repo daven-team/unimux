@@ -29,4 +29,10 @@ export const agentPanelMessages = {
   'Wznów, gdy limit się odnowi': ['Resume when the limit resets', 'Weitermachen, sobald das Limit zurückgesetzt ist', 'Seguir cuando se renueve el límite', 'Reprendre quand la limite se renouvelle', 'Retomar quando o limite se renovar'],
   'Tym głosem agent czyta odpowiedzi i mówi w rozmowie.': ['The agent reads its answers and talks in this voice.', 'Mit dieser Stimme liest der Agent seine Antworten vor und spricht in der Unterhaltung.', 'Con esta voz el agente lee sus respuestas y habla en la conversación.', 'Avec cette voix, l’agent lit ses réponses et parle dans la conversation.', 'Com esta voz, o agente lê as suas respostas e fala na conversa.'],
   'Ten agent nie ma jeszcze automatyzacji': ['This agent has no automations yet', 'Dieser Agent hat noch keine Automatisierungen', 'Este agente aún no tiene automatizaciones', 'Cet agent n’a pas encore d’automatisation', 'Este agente ainda não tem automações'],
+  // The first tasks.
+  'Pierwsze zadanie {n}': ['First task {n}', 'Erste Aufgabe {n}', 'Primera tarea {n}', 'Première tâche {n}', 'Primeira tarefa {n}'],
+  'Pusty czat z tym agentem pokaże je do kliknięcia.': ['An empty chat with this agent shows them to click.', 'Ein leerer Chat mit diesem Agenten zeigt sie zum Anklicken.', 'Un chat vacío con este agente las muestra para hacer clic.', 'Un chat vide avec cet agent les propose en un clic.', 'Um chat vazio com este agente mostra-as para clicar.'],
+  // A group.
+  '{count} agentów, prowadzi {name}': ['{count} agents, led by {name}', '{count} Agenten, Leitung: {name}', '{count} agentes, dirige {name}', '{count} agents, dirigés par {name}', '{count} agentes, lidera {name}'],
+  'Niech prowadzi': ['Make the lead', 'Leitung übergeben', 'Que dirija', 'Confier la direction', 'Passar a liderança'],
 } satisfies Record<string, readonly [string, string, string, string, string]>;
