@@ -55,7 +55,7 @@ pub fn default_state(platform: Platform) -> Value {
         "sidebarCollapsed": false,
         "snippetsOpen": false,
         "notesOpen": false,
-        "sidebarWidth": 228,
+        "sidebarWidth": 256,
         "snippetsWidth": 280,
         "libraryOpen": false,
     })
@@ -315,7 +315,7 @@ fn normalize_inner(raw: &Value, platform: Platform, env: &mut Env<'_>) -> Js<Opt
     js::spread_into(&mut out, Some(raw));
     out.insert("automation".into(), Value::Object(automation));
     out.insert("sidebarCollapsed".into(), Value::Bool(js::is_true(g("sidebarCollapsed"))));
-    out.insert("sidebarWidth".into(), settings::panel_width(g("sidebarWidth"), 200.0, 480.0, 228));
+    out.insert("sidebarWidth".into(), settings::panel_width(g("sidebarWidth"), 200.0, 480.0, 256));
     out.insert("snippetsWidth".into(), settings::panel_width(g("snippetsWidth"), 220.0, 520.0, 280));
     out.insert("profiles".into(), Value::Array(profiles));
     out.insert("presets".into(), grid::normalize_presets(g("presets")));
