@@ -424,3 +424,13 @@ async fn another_language_of_the_app_shows_a_ready_agent_in_it() {
     assert_eq!((&saved["ok"], &saved["entry"]["hash"]), (&json!(true), &read["entry"]["hash"]));
     assert_eq!(std::fs::read(&file).unwrap(), written);
 }
+
+#[tokio::test]
+async fn what_was_chosen_for_an_agent_goes_with_it() {
+    let chosen = json!({ "unimux:r": { "onLimit": "resume" }, "unimux:q": { "isQuiet": true } });
+    let ctx = context(json!({ "agentMode": { "agents": chosen } }));
+    let r = router(&ctx);
+    let saved = invoke(&r, "catalog:save", vec![json!("unimux:r"), definition("r"), Value::Null]).await;
+    invoke(&r, "catalog:remove", vec![json!("unimux:r"), saved["entry"]["hash"].clone(), json!(true)]).await;
+    assert_eq!(ctx.state.get()["settings"]["agentMode"]["agents"], json!({ "unimux:q": { "isQuiet": true } }));
+}

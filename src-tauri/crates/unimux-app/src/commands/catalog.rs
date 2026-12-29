@@ -13,7 +13,7 @@ use unimux_catalog::{AgentDefinition, AgentEntry, AgentScope, Bin, CatalogError,
 use unimux_ipc::{Call, IpcError, RouterBuilder};
 
 use crate::catalog_wiring::{
-    emit_changed, ensure_catalog, follow_changes, lock_file, refresh, refresh_skills, resolve_launch, sync_skills,
+    emit_changed, ensure_catalog, follow_changes, forget_prefs, lock_file, refresh, refresh_skills, resolve_launch, sync_skills,
 };
 use crate::context::AppContext;
 
@@ -185,6 +185,7 @@ pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
                 change(ctx, |store| {
                     with_bin(ctx, for_good == Some(true), |bin| store.delete_agent(&agent, &hash, bin))?;
                     ctx.desk.agent_deleted(&agent);
+                    forget_prefs(ctx, &agent);
                     Ok(json!({}))
                 })
             };

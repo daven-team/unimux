@@ -958,6 +958,9 @@ async fn remove_channel(ctx: &Weak<AppContext>, chat: &ChatService, id: String) 
     }
     let channel = id.clone();
     with_channels(ctx, move |ctx| channel_store(ctx).remove(&id).map_err(|e| read_only_channels(ctx, e))).await?;
+    if let Some(ctx) = ctx.upgrade() {
+        crate::catalog_wiring::forget_prefs(&ctx, &format!("channel:{channel}"));
+    }
     if let Some(conductor) = ctx.upgrade().and_then(|ctx| ctx.conductor.get().cloned()) {
         conductor.forget_channel(&channel).await;
     }
