@@ -18,8 +18,8 @@ const GAP = '\n\n[...]\n\n';
 export interface AnswerFeed {
   /** The next part, or null when there is none yet. `isFirst`: the voice waits for it, so it is short. */
   next(isFirst: boolean): SpokenPart | null;
-  /** From now on: what begins later is read, and nothing of before. */
-  begin(): void;
+  /** From now on: what begins later is read, and nothing of before. `since`: from this time on. */
+  begin(since?: number): void;
   /** Nothing of before is read any more, only what begins now. */
   skip(): void;
   /** Nothing more is read until `begin`. */
@@ -118,8 +118,8 @@ export function createAnswerFeed(read: () => ThreadModel | null, appLanguage: ()
       }
       return { text, language };
     },
-    begin() {
-      start(Date.now());
+    begin(at = Date.now()) {
+      start(at);
       said = new Set();
     },
     skip() {

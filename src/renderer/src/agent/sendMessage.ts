@@ -38,8 +38,13 @@ export async function sendToThread(threadId: string, input: UserInput, mode: Sen
 /** Who waits for what becomes of the message that begins the chat of a draft, by the key of the draft. */
 const waiting = new Map<string, (threadId: string | null) => void>();
 
+const followers = new Set<(key: string, threadId: string) => void>();
+/** `follow` hears of every draft that became a thread, whoever sent its first message. */
+export const onBegun = (follow: (key: string, threadId: string) => void): void => void followers.add(follow);
+
 /** The composer of a draft tells which thread it became; null: the message was refused and is in the field again. */
 export function noteBegun(key: string, threadId: string | null): void {
+  if (threadId !== null) for (const follow of followers) follow(key, threadId);
   waiting.get(key)?.(threadId);
   waiting.delete(key);
 }

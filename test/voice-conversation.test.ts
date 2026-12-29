@@ -17,7 +17,9 @@ interface MicEvents { level(rms: number): void; heard(heard: Heard): void; fault
 
 /** The microphone, the loudspeaker and the first download, as `voice/mic.ts`, `player.ts` and `prepare.ts` give them. */
 const fake = vi.hoisted(() => ({
-  mics: [] as { on: MicEvents; isMuted: boolean; isClosed: boolean }[],
+  mics: [] as { session: number; on: MicEvents; isMuted: boolean; isClosed: boolean }[],
+  /** The session that is open: the backend refuses the sound of every other one. */
+  session: 0,
   played: [] as { pcm: Uint8Array; end: () => void }[],
   isHeld: false,
   isReady: true,
@@ -25,9 +27,9 @@ const fake = vi.hoisted(() => ({
 }));
 vi.mock('../src/renderer/src/agent/voice/prepare', () => ({ prepareVoice: async () => fake.isReady }));
 vi.mock('../src/renderer/src/agent/voice/mic', () => ({
-  openMic: async (_session: number, on: MicEvents) => {
+  openMic: async (session: number, on: MicEvents) => {
     if (fake.micFault) { on.fault(fake.micFault); throw new Error(fake.micFault); }
-    const mic = { on, isMuted: false, isClosed: false };
+    const mic = { session, on, isMuted: false, isClosed: false };
     fake.mics.push(mic);
     return { label: 'Headset', setMuted: (is: boolean) => { mic.isMuted = is; }, close: () => { mic.isClosed = true; } };
   },
@@ -58,7 +60,7 @@ const emit = (channel: string, ...args: unknown[]) => act(() => { for (const fn 
 const respond = vi.fn(); const answerQuestion = vi.fn(); const send = vi.fn(); const interrupt = vi.fn();
 let words: VoiceResult<{ text: string }> = { ok: true, text: '' };
 const voice = {
-  open: vi.fn(), close: vi.fn(async () => undefined), hear: vi.fn(async () => words), forget: vi.fn(async () => undefined), hush: vi.fn(async () => undefined),
+  open: vi.fn(), close: vi.fn(async (session: number) => { if (fake.session === session) fake.session = 0; }), hear: vi.fn(async () => words), forget: vi.fn(async () => undefined), hush: vi.fn(async () => undefined),
   say: vi.fn(async (_session: number, _part: { text: string; language: string; isFirst: boolean }) => ({ ok: true, pcm: new Uint8Array(2), rate: 44100 })), openMicrophoneSettings: vi.fn(),
 };
 const said = () => voice.say.mock.calls.map(([, part]) => part.text);
@@ -98,14 +100,22 @@ const setVoice = (voiceSettings: object) => store.update((st: any) => ({ ...st, 
 const state = () => useTalk.getState().state;
 const $ = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
 const mic = () => fake.mics[fake.mics.length - 1];
-const loud = (rms = 0.1) => act(() => mic()?.on.level(rms));
-const hears = (speechMs: number, silenceMs = 0) => act(() => mic()?.on.heard({ speechMs, silenceMs }));
+/** What a microphone tells while it is open and not muted. */
+const tells = (what: (on: MicEvents) => void) => act(() => {
+  const now = mic();
+  if (!now || now.isClosed || now.isMuted) return;
+  if (now.session === fake.session) return what(now.on);
+  now.isClosed = true;
+  now.on.fault('gone');
+});
+const loud = (rms = 0.1) => tells((on) => on.level(rms));
+const hears = (speechMs: number, silenceMs = 0) => tells((on) => on.heard({ speechMs, silenceMs }));
 
 beforeEach(async () => {
   Object.assign(fake, { mics: [], played: [], isHeld: false, isReady: true, micFault: null });
   for (const fn of [respond, answerQuestion, send, interrupt]) fn.mockReset().mockResolvedValue({ ok: true });
   for (const fn of Object.values(voice)) fn.mockClear();
-  voice.open.mockImplementation(async () => ({ ok: true, session: ++sessions, key: 'Ctrl+Shift+Space' }));
+  voice.open.mockImplementation(async () => ({ ok: true, session: fake.session = ++sessions, key: 'Ctrl+Shift+Space' }));
   words = { ok: true, text: '' };
   front.id = threadId = `talk${++threads}`;
   setVoice({});
@@ -234,7 +244,7 @@ describe('a spoken conversation', () => {
 
   it('goes on in the thread that the first message of an empty chat began', async () => {
     const target = vi.fn((_text: string, _how: object) => undefined);
-    const key = 'draft:builtin:claude p';
+    const key = 'draft:builtin:claude:p';
     useAgentUi.setState({ visibleThreadId: null, draft: { agentRef: 'builtin:claude', projectId: 'p', model: null, permission: null } });
     const { setLibraryChatTarget } = await load('library/chatTarget');
     setLibraryChatTarget({ threadId: key, insert: target });
@@ -250,6 +260,54 @@ describe('a spoken conversation', () => {
     expect([useTalk.getState().key, useVoice.getState().talk]).toEqual([threadId, threadId]);
     await push(answer('m1', 'Zaczynam od testów.'));
     expect(said()).toEqual(['Zaczynam od testów.']);
+  });
+
+  describe('in an empty chat', () => {
+    const key = 'draft:builtin:claude:p';
+    const draft = { agentRef: 'builtin:claude', projectId: 'p', model: null, permission: null };
+    const start = async () => {
+      useAgentUi.setState({ visibleThreadId: null, draft });
+      talk.startTalk(key);
+      await settle();
+    };
+    const where = () => [useTalk.getState().key, useVoice.getState().talk, useTalk.getState().agentRef];
+
+    it('goes on in the thread of a first message that was typed or picked, and reads the answer', async () => {
+      const [{ changeContent }, { noteBegun }] = [await load('agent/composerContent'), await load('agent/sendMessage')];
+      await start();
+      act(() => changeContent(key, { starting: true }));
+      // The thread is on the screen a moment before its composer tells.
+      act(() => { useAgentUi.setState({ visibleThreadId: threadId, draft: null }); noteBegun(key, threadId); changeContent(key, { starting: false }); });
+      await pass();
+      expect(where()).toEqual([threadId, threadId, 'builtin:claude']);
+      await push(answer('m1', 'Oprowadzam po projekcie.'));
+      expect(said()).toEqual(['Oprowadzam po projekcie.']);
+      await speak('Dziękuję, dalej.');
+      expect([send.mock.calls.map(([id]) => id), contentOf(key).text]).toEqual([[threadId], '']);
+    });
+
+    it('goes along to another agent or project', async () => {
+      await start();
+      act(() => useAgentUi.setState({ draft: { ...draft, agentRef: 'builtin:codex' } }));
+      await pass();
+      expect([...where(), state().isOpen]).toEqual(['draft:builtin:codex:p', 'draft:builtin:codex:p', 'builtin:codex', true]);
+      act(() => useAgentUi.setState({ draft: { ...draft, projectId: 'q' } }));
+      await pass();
+      expect([useTalk.getState().key, useTalk.getState().projectId]).toEqual(['draft:builtin:claude:q', 'q']);
+    });
+
+    it('ends when the user leaves it, but not while its first message is on its way', async () => {
+      const { changeContent } = await load('agent/composerContent');
+      await start();
+      act(() => changeContent(key, { starting: true }));
+      act(() => useAgentUi.setState({ visibleThreadId: threadId, draft: null }));
+      await pass();
+      expect(useVoice.getState().talk).toBe(key);
+      // Refused: there is no chat to go on in.
+      act(() => changeContent(key, { starting: false }));
+      await pass();
+      expect([useVoice.getState().talk, $('voice-bar')]).toEqual([null, null]);
+    });
   });
 
   it('ends with its chat', async () => {
@@ -271,6 +329,37 @@ describe('a spoken conversation', () => {
     act(() => $('voice-retry')!.click());
     await pass();
     expect([state().fault, state().isOpen, voice.close.mock.calls.length, voice.open.mock.calls.length]).toEqual([null, true, 1, 2]);
+  });
+
+  describe('opens the microphone anew with every session', () => {
+    it('after a click on "Ciągle" while it is still warm', async () => {
+      await begin();
+      await speak('Sprawdź testy.');
+      act(() => $('voice-mode-free')!.click());
+      await settle();
+      expect([fake.mics.length, fake.mics[0].isClosed, mic().session === fake.session]).toEqual([2, true, true]);
+      words = { ok: true, text: 'Popraw wygląd.' };
+      hears(900);
+      hears(900, 1300);
+      await settle();
+      expect([state().fault, send.mock.calls.length]).toEqual([null, 2]);
+    });
+
+    it('after another key, and after the voice broke down', async () => {
+      await begin();
+      await speak('Raz.');
+      setVoice({ talkKey: 'Ctrl+Shift+F9' });
+      await settle();
+      await speak('Dwa.');
+      emit('voice:ended', fake.session, 'engine');
+      fake.session = 0;
+      await pass();
+      expect([state().fault, mic().isClosed]).toEqual(['engine', true]);
+      act(() => $('voice-retry')!.click());
+      await settle();
+      await speak('Trzy.');
+      expect([state().fault, send.mock.calls.map(([, { text }]) => text)]).toEqual([null, ['Raz.', 'Dwa.', 'Trzy.']]);
+    });
   });
 
   it('listens by itself in a continuous conversation, and hears its own voice for what it is', async () => {
@@ -318,7 +407,7 @@ describe('a voice never decides', () => {
     emit('voice:key', false);
     await pass(300);
     nothing();
-    expect([contentOf(threadId).text, mic().isClosed]).toEqual(['tak', true]);
+    expect([contentOf(threadId).text, mic().isClosed, $('voice-notice')?.textContent]).toEqual(['tak', true, 'Wiadomość nie wyszła. Jest w polu czatu.']);
   });
 
   it('about the trust in a folder', async () => {
@@ -338,6 +427,43 @@ describe('a voice never decides', () => {
     expect(send).not.toHaveBeenCalled();
   });
 
+  describe('and hears a choice that is named over the reading', () => {
+    const over = async (text: string) => {
+      words = { ok: true, text };
+      hears(500);
+      hears(600, 1300);
+      await settle();
+    };
+    const next = async (ms = 2000) => { act(() => fake.played[0].end()); await pass(ms); };
+    beforeEach(async () => {
+      setVoice({ mode: 'free' });
+      await begin();
+      await push(question());
+    });
+
+    it('that was not read yet, in the words of the card', async () => {
+      // Its sound is made, but the question still plays.
+      expect(said()).toEqual(['Który kolor wybrać?', 'Czerwony.']);
+      await over('Czerwony.');
+      expect([respond.mock.calls, fake.played]).toEqual([[['r', { optionId: 'ans', answers: { a: 'Czerwony' } }]], []]);
+    });
+
+    it('that was read before', async () => {
+      await next();
+      await next();
+      expect(said()).toEqual(['Który kolor wybrać?', 'Czerwony.', 'Zielony.']);
+      await over('Czerwony');
+      expect(respond.mock.calls).toEqual([['r', { optionId: 'ans', answers: { a: 'Czerwony' } }]]);
+    });
+
+    it('but not one that the microphone may have from the loudspeaker: the user hears about it', async () => {
+      await next();
+      await over('Czerwony');
+      nothing();
+      expect([state().isReading, $('voice-notice')?.textContent, contentOf(threadId).text]).toEqual([true, 'Nie usłyszałem słów. Powiedz to jeszcze raz.', '']);
+    });
+  });
+
   it('and one that is gone by then gets nothing: the words are in the field', async () => {
     await begin();
     await push(question());
@@ -348,7 +474,7 @@ describe('a voice never decides', () => {
     hear({ ok: true, text: 'Zielony' });
     await pass();
     nothing();
-    expect(contentOf(threadId).text).toBe('Zielony');
+    expect([contentOf(threadId).text, $('voice-notice')?.textContent]).toEqual(['Zielony', 'Wiadomość nie wyszła. Jest w polu czatu.']);
   });
 
   it('nor about a question that is not on the screen', async () => {

@@ -62,7 +62,7 @@ export type TalkEvent =
   /** The first sound since the microphone opened. */
   | { type: 'sound' }
   | { type: 'heard'; heard: Heard }
-  /** The words of a speech; `read`: what was read aloud just before. */
+  /** The words of a speech; `read`: what was read aloud just before, and so may be what the microphone heard. */
   | { type: 'text'; turn: number; text: string; read: readonly string[] }
   | { type: 'unheard'; turn: number; fault: VoiceFault }
   | { type: 'mic'; why: MicEnd | 'micSilent' | VoiceFault }
@@ -142,8 +142,10 @@ export function secondsLeft({ ear, speechMs }: TalkState): number | null {
 export const canStop = (s: TalkState): boolean => s.isReading || s.isWorking && s.fault === null;
 
 const isHearing = ({ ear }: TalkState): boolean => ear === 'hearing' || ear === 'closing';
+/** No microphone is open, not even a warm one: it belongs to a session, and would feed one that is gone. */
+const isShut = (s: TalkState): boolean => !s.isOpen || s.fault !== null || isBlocked(s);
 const wantsMic = (s: TalkState): boolean =>
-  s.isOpen && s.fault === null && !isBlocked(s) && (s.mode === 'free' ? !s.isMuted : isHearing(s));
+  !isShut(s) && (s.mode === 'free' ? !s.isMuted : isHearing(s));
 
 const NO_SPEECH = { ear: 'off', isLive: false, hasSound: false, isCut: false, isOver: false, speechMs: 0 } as const;
 const speaks = (s: TalkState): TalkState => ({ ...s, turn: s.turn + 1, ear: 'hearing', isCut: false, hint: null });
@@ -176,10 +178,14 @@ function heard(s: TalkState, { speechMs, silenceMs }: Heard): Step {
 
 function text(s: TalkState, words: string, read: readonly string[]): Step {
   const isOwn = s.isOver && isEcho(words, read);
-  if (!saysSomething(words) || isOwn) return drops(s, { breaks: 0, hint: s.mode === 'hold' && !isOwn ? 'noWords' : s.hint });
+  if (!saysSomething(words) || isOwn) {
+    // An answer often has only words of its question: whoever gave one hears that it did not count.
+    const isTold = isOwn ? s.ask?.kind === 'answer' : s.mode === 'hold';
+    return drops(s, { breaks: 0, hint: isTold ? 'noWords' : s.hint });
+  }
   const tell: TalkEffect[] = s.ask && s.isAskNew ? [{ do: 'tell', ask: s.ask }] : [];
   return [
-    { ...s, ...NO_SPEECH, breaks: 0, hint: null, isAskNew: false },
+    { ...s, ...NO_SPEECH, breaks: 0, hint: s.isCut ? 'notSent' : null, isAskNew: false },
     // What waits for the user on the screen is said, whatever they said meanwhile.
     [...isBlocked(s) ? [] : [{ do: 'drop' } as const], FORGET, { do: s.isCut ? 'keep' : 'send', text: words }, ...tell],
   ];
@@ -192,11 +198,16 @@ function breaksDown(s: TalkState, fault: VoiceFault): Step {
   return [{ ...s, ...NO_SPEECH, breaks, hint: 'engine' }, [FORGET]];
 }
 
+/** Words that stand in the field are still there in the next session. */
+const keptHint = ({ hint }: TalkState): TalkHint | null => (hint === 'notSent' ? hint : null);
+
 function reduce(s: TalkState, e: TalkEvent): Step {
   switch (e.type) {
-    case 'opened': return [{ ...s, ...NO_SPEECH, isOpen: true, fault: null, hint: null }, []];
+    case 'opened': return [{ ...s, ...NO_SPEECH, isOpen: true, fault: null, hint: keptHint(s) }, []];
     case 'down': {
-      if (s.mode !== 'hold' || !s.isOpen || s.fault !== null || isBlocked(s) || isHearing(s)) return [s, []];
+      if (s.mode !== 'hold' || isShut(s) || s.ear === 'hearing') return [s, []];
+      // Let go for a moment only: the microphone still hears, and the speech goes on.
+      if (s.ear === 'closing') return [{ ...speaks(s), hasSound: true }, []];
       const isMore = s.ear === 'writing';
       return [{ ...speaks(s), isLive: false, hasSound: isMore, speechMs: isMore ? s.speechMs : 0 }, isMore ? [] : [{ do: 'begin' }]];
     }
@@ -235,9 +246,9 @@ function reduce(s: TalkState, e: TalkEvent): Step {
     case 'notSent': return [{ ...s, hint: 'notSent' }, []];
     case 'stop': return [s, s.isReading ? [{ do: 'quiet' }] : canStop(s) ? [{ do: 'interrupt' }] : []];
     case 'mute': return e.isMuted && s.ear !== 'off' ? drops(s, { isMuted: true }) : [{ ...s, isMuted: e.isMuted }, []];
-    case 'mode': return [{ ...s, ...NO_SPEECH, mode: e.mode, isMuted: false, fault: null, isOpen: false, hint: null }, [{ do: 'reopen' }]];
+    case 'mode': return [{ ...s, ...NO_SPEECH, mode: e.mode, isMuted: false, fault: null, isOpen: false, hint: keptHint(s) }, [{ do: 'reopen' }]];
     case 'pause': return [{ ...s, pauseMs: e.pauseMs }, []];
-    case 'retry': return s.fault === null ? [s, []] : [{ ...s, ...NO_SPEECH, isOpen: false, isMuted: false, fault: null, hint: null, breaks: 0 }, [{ do: 'reopen' }]];
+    case 'retry': return s.fault === null ? [s, []] : [{ ...s, ...NO_SPEECH, isOpen: false, isMuted: false, fault: null, hint: keptHint(s), breaks: 0 }, [{ do: 'reopen' }]];
   }
 }
 
@@ -246,11 +257,11 @@ export function step(s: TalkState, e: TalkEvent): Step {
   const [next, effects] = reduce(s, e);
   const all = [...effects];
   const [had, wants] = [wantsMic(s), wantsMic(next)];
-  if (had && !wants) all.push({ do: 'mic', how: !next.isOpen || next.fault !== null || isBlocked(next) ? 'off' : 'warm' });
+  if (isShut(next) && !isShut(s)) all.push({ do: 'mic', how: 'off' });
+  else if (had && !wants) all.push({ do: 'mic', how: 'warm' });
   else if (!had && wants) all.push({ do: 'mic', how: 'on' });
   // A microphone whose feed broke down has closed itself.
   else if (wants && e.type === 'mic' && e.why !== 'micSilent') all.push({ do: 'mic', how: 'off' }, { do: 'mic', how: 'on' });
-  else if (isBlocked(next) && !isBlocked(s)) all.push({ do: 'mic', how: 'off' });
   if (s.ear === 'off' && next.ear !== 'off') all.unshift({ do: 'hold' });
   else if (s.ear !== 'off' && next.ear === 'off') all.push({ do: 'goOn' });
   return next === s && all.length === 0 ? [s, []] : [next, all];

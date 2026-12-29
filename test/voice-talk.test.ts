@@ -71,6 +71,15 @@ describe('a conversation in which a key is held', () => {
     expect(play('hold', [words('pół i reszta')], more.s).last).toContain('send pół i reszta');
   });
 
+  it('takes a key that is let go for a moment only for one speech', () => {
+    const { s, phases, all } = play('hold', [DOWN, SOUND, heard(500), UP, DOWN, tail(1), heard(1400)]);
+    expect(phases.at(-1)).toBe('hearing');
+    expect(all).toEqual(['hold', 'begin', 'mic on', 'tail']);
+    expect([s.isLive, s.speechMs]).toEqual([true, 1400]);
+    // However short the second press is.
+    expect(play('hold', [{ type: 'up', ms: 100 }, tail, words('pół i reszta')], s).last).toContain('send pół i reszta');
+  });
+
   it('hears nothing while the key is up', () => {
     const { s } = play('hold', []);
     expect(step(s, heard(900))).toEqual([s, []]);
@@ -157,6 +166,7 @@ describe('what waits for the user on the screen', () => {
     const { phases, last } = play('hold', [words('tak')], cut.s);
     expect(phases).toEqual(['needsYou']);
     expect(last).toEqual(['forget', 'keep tak', 'goOn']);
+    expect(play('hold', [words('tak')], cut.s).s.hint).toBe('notSent');
     // A press without a word yet leaves nothing.
     expect(play('hold', [DOWN, ask(DECIDE)]).phases.at(-1)).toBe('needsYou');
   });
@@ -185,6 +195,13 @@ describe('the buttons', () => {
     const idle = play('hold', [work(false)], silent).s;
     expect([canStop(s), canStop(silent), canStop(idle)]).toEqual([true, true, false]);
     expect(play('hold', [{ type: 'stop' }], idle).last).toEqual([]);
+  });
+
+  it.each<TalkEvent>([{ type: 'mode', mode: 'free' }, { type: 'broken', fault: 'engine' }, { type: 'mic', why: 'micGone' }, ask(DECIDE)])('close a microphone that is still warm: $type', (event) => {
+    const { s, last } = play('hold', [DOWN, SOUND, UP, tail, words('Popraw testy')]);
+    expect(last).not.toContain('mic off');
+    const { last: after } = play('hold', [event], s);
+    expect(after.filter((what) => what.startsWith('mic'))).toEqual(['mic off']);
   });
 
   it('change the way of speaking with another session, and go on reading', () => {
@@ -220,6 +237,6 @@ describe('what goes wrong', () => {
     expect(play('free', [heard(500), heard(500, 1200), breaks], well.s).phases.at(-1)).toBe('ready');
     // The feed of the microphone broke down: it is opened again.
     expect(play('free', [{ type: 'mic', why: 'engine' }]).last).toEqual(['forget', 'mic off', 'mic on']);
-    for (const fault of ['engine', 'gone'] as const) expect(play('hold', [reading(), { type: 'broken', fault }])).toMatchObject({ phases: ['speaking', 'stopped'], last: ['drop', 'mic off'].slice(0, 1) });
+    for (const fault of ['engine', 'gone'] as const) expect(play('hold', [reading(), { type: 'broken', fault }])).toMatchObject({ phases: ['speaking', 'stopped'], last: ['drop', 'mic off'] });
   });
 });

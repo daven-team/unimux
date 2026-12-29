@@ -1,5 +1,6 @@
 /** The spoken conversation with the agent of a chat: runs what `voiceTalk.ts` decides. One at a time in the whole window. */
 import { resolveVoice, type ResolvedVoice } from '../../../../shared/voice';
+import { isEcho } from '../../../../shared/spokenText';
 import { startOfTalk, step, TAIL_MS, WARM_MS, type TalkEffect, type TalkEvent, type TalkFault } from '../../../../shared/voiceTalk';
 import { translate } from '../../../../shared/i18n';
 import { chosenLanguage, errorText, loadLanguage, tr } from '../../i18n';
@@ -8,11 +9,11 @@ import { onWindowShown, isWindowShown } from '../../windowShown';
 import { useRightPanel } from '../../shell/rightPanelStore';
 import { isThreadInFront, useAgentUi } from '../agentUi';
 import { chatError } from '../chatCall';
-import { isDraftKey } from '../composerContent';
+import { contentOf, draftKey, isDraftKey, useContents } from '../composerContent';
 import { insertInto } from '../composerInsert';
 import { useFirstSendCards } from '../firstSendCards';
 import { onFieldCards, takeText } from '../questionAnswer';
-import { sendFromVoice } from '../sendMessage';
+import { onBegun, sendFromVoice } from '../sendMessage';
 import { forgetStop, noteStop } from '../stopping';
 import { getThread, whenThread } from '../threadIndex';
 import type { ThreadModel } from '../threadModel';
@@ -23,7 +24,7 @@ import { openMic } from './mic';
 import { openPlayer } from './player';
 import { createReader } from './reader';
 import { prepareVoice, useVoice } from './start';
-import { askOf, questionCardOf, wordsOfAsk } from './talkAsk';
+import { askOf, choiceNamed, questionCardOf, wordsOfAsk } from './talkAsk';
 import { NO_TALK, noteLevel, quietLevels, useTalk } from './talkState';
 import { faultKey } from './talkWords';
 
@@ -36,6 +37,9 @@ const TURN_COMES_MS = 30_000;
 /** So long the card of a question on the screen may be away. */
 const CARD_COMES_MS = 1000;
 
+/** What was read reaches the microphone this much later. */
+const ECHO_LAG_MS = 300;
+
 const BROKEN = { ok: false, fault: 'engine' } as const;
 const settingsNow = (): ResolvedVoice => resolveVoice(getS().settings.voice);
 
@@ -45,13 +49,14 @@ export interface Conversation {
   press(isDown: boolean): void;
   /** Another chat, page or window may be on the screen. */
   look(): void;
-  /** Whether a message is on its way, and with it perhaps a chat that begins. */
-  isSending(): boolean;
+  /** The first message of an empty chat made it a thread. */
+  began(draft: string, threadId: string): void;
   end(): void;
 }
 
 let now: Conversation | null = null;
 export const conversation = (): Conversation | null => now;
+onBegun((draft, threadId) => now?.began(draft, threadId));
 
 /** Why no conversation can begin now. */
 function isTaken(): boolean {
@@ -188,7 +193,12 @@ function converse(first: string): Conversation {
     draining = mic?.drain?.().catch(() => undefined) ?? Promise.resolve();
     await draining;
     const answer = session === null ? { ok: false, fault: 'cancelled' } as const : await window.mc.voice.hear(session).catch(() => BROKEN);
-    dispatch(answer.ok ? { type: 'text', turn, text: answer.text, read: reader.recent() } : { type: 'unheard', turn, fault: answer.fault });
+    if (!answer.ok) return dispatch({ type: 'unheard', turn, fault: answer.fault });
+    // The choices of a question are read aloud, so an answer has only words of ours: it is our own voice only when the microphone
+    // could hear just this choice.
+    const choice = choiceNamed(spokenTo, modelNow(), answer.text);
+    const isAnswer = choice !== null && !isEcho(choice, overheard);
+    dispatch({ type: 'text', turn, text: choice ?? answer.text, read: isAnswer ? [] : reader.recent() });
   }
 
   // ── the answer ──────────────────────────────────────────────────────────────
@@ -224,6 +234,8 @@ function converse(first: string): Conversation {
   let line: Promise<void> = Promise.resolve();
   /** The question on the screen when the user began to speak. */
   let spokenTo: string | null = null;
+  /** What was read aloud while the user began to speak. */
+  let overheard: readonly string[] = [];
 
   /** One after another: the first message of a draft makes the chat the next one is for. */
   function out(text: string, card: string | null): void {
@@ -240,10 +252,11 @@ function converse(first: string): Conversation {
     if (card !== null) {
       // Settled meanwhile, or not on the screen any more: nothing said to a question becomes a message.
       if (questionCardOf(key) === card && await takeText(key, text) === 'sent') return;
-      return keep(text, card);
+      keep(text, card);
+      return dispatch({ type: 'notSent' });
     }
     sentAt = Date.now();
-    if (await sendFromVoice(key, text, follow)) return;
+    if (await sendFromVoice(key, text)) return;
     sentAt = null;
     dispatch({ type: 'notSent' });
   }
@@ -288,16 +301,35 @@ function converse(first: string): Conversation {
     if (settling === undefined || Date.now() >= settling) dispatch({ type: 'ask', ask });
     else settled = setTimeout(look, settling - Date.now());
     reader.look();
+    // Whoever changes the chat on the screen may do it in several steps.
+    if (isDraftKey(key)) queueMicrotask(followDraft);
   }
 
-  /** The conversation belongs to this thread now. */
+  /** An empty chat may go to another agent, model or project, and it is over when the user leaves it before its first message. One
+   *  whose message is on its way becomes a thread, wherever the user is by then. */
+  function followDraft(): void {
+    if (isOver || !isDraftKey(key) || onTheWay > 0 || contentOf(key).starting) return;
+    const { draft } = useAgentUi.getState();
+    if (!draft) return end();
+    if (draftKey(draft) !== key) follow(draftKey(draft));
+  }
+
+  function began(draft: string, threadId: string): void {
+    if (draft !== key || isOver) return;
+    // Typed or picked: all of the new chat is an answer to it.
+    if (onTheWay === 0) feed.begin(0);
+    follow(threadId);
+  }
+
+  /** The conversation belongs to this chat now. */
   function follow(threadId: string): void {
     leaveThread();
+    leaveThread = () => undefined;
     key = threadId;
-    if (isOver) return;
     useVoice.setState({ talk: key });
-    useTalk.setState({ key });
-    if (isDraftKey(key)) return;
+    const { draft } = useAgentUi.getState();
+    useTalk.setState(isDraftKey(key) && draft ? { key, agentRef: draft.agentRef, projectId: draft.projectId } : { key });
+    if (isDraftKey(key)) return look();
     leaveThread = chatWire().store(key).subscribe(look);
     const isGone = (): Promise<void> => whenThread(key, (thread) => !thread || thread.archived);
     // A chat that has just begun may not be in the list yet.
@@ -345,6 +377,7 @@ function converse(first: string): Conversation {
       case 'hear': return void hear(effect.turn);
       case 'begin':
         spokenTo = questionCardOf(key);
+        overheard = reader.recent(state.speechMs + ECHO_LAG_MS);
         return undefined;
       case 'send': return out(effect.text, spokenTo);
       case 'keep': return keep(effect.text, null);
@@ -395,6 +428,7 @@ function converse(first: string): Conversation {
     onFieldCards(look),
     useFirstSendCards.subscribe(look),
     useAgentUi.subscribe(look),
+    useContents.subscribe((all, before) => { if (isDraftKey(key) && all[key]?.starting !== before[key]?.starting) look(); }),
     window.mc.on('voice:key', press),
     window.mc.on('voice:ended', (ended, why) => {
       if (ended !== session) return;
@@ -408,7 +442,7 @@ function converse(first: string): Conversation {
   useTalk.setState({ ...NO_TALK, key, agentRef, projectId: useAgentUi.getState().draft?.projectId, state });
   follow(key);
   open();
-  return { dispatch, press, look, isSending: () => onTheWay > 0, end };
+  return { dispatch, press, look, began, end };
 }
 
 /** Says it to somebody who can see it. */

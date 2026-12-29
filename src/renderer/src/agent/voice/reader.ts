@@ -28,13 +28,14 @@ export interface Reader {
   /** Says this before the answer goes on. */
   tell(parts: readonly SpokenPart[]): void;
   drop(): void;
-  /** What was read just now. */
-  recent(): string[];
+  /** What was heard of the reading in the last `ms`, and what plays now. */
+  recent(ms?: number): string[];
   close(): void;
 }
 
 interface Said {
   text: string;
+  /** Infinity until it was played. */
   endedAt: number;
 }
 
@@ -78,7 +79,7 @@ export function createReader({ player, say, wordsOf, next, onReading, onFault }:
       said = [...said.filter(({ endedAt }) => endedAt > Date.now() - ECHO_MS), mark];
       waiting++;
       void player.add(answer).then(() => {
-        mark.endedAt = Date.now();
+        mark.endedAt = Math.min(mark.endedAt, Date.now());
         if (mine !== run) return;
         waiting--;
         look();
@@ -98,8 +99,16 @@ export function createReader({ player, say, wordsOf, next, onReading, onFault }:
     if (isFirst && isReading) resting ??= setTimeout(() => note(false), REST_MS);
   }
 
+  /** What was played, and the part that plays: those behind it are only made. */
+  const heardOf = (): Said[] => {
+    const playing = said.findIndex(({ endedAt }) => endedAt === Infinity);
+    return playing < 0 ? said : said.slice(0, playing + 1);
+  };
+
   function drop(): void {
     run++;
+    said = heardOf();
+    for (const part of said) part.endedAt = Math.min(part.endedAt, Date.now());
     told = [];
     isMaking = false;
     waiting = 0;
@@ -114,7 +123,7 @@ export function createReader({ player, say, wordsOf, next, onReading, onFault }:
       look();
     },
     drop,
-    recent: () => said.filter(({ endedAt }) => endedAt > Date.now() - ECHO_MS).map(({ text }) => text),
+    recent: (ms = ECHO_MS) => heardOf().filter(({ endedAt }) => endedAt > Date.now() - ms).map(({ text }) => text),
     close() {
       isClosed = true;
       drop();

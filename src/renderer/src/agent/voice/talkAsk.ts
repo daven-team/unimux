@@ -2,7 +2,7 @@
  *  trust in a folder and the form of a program are answered on the screen alone. */
 import type { Language } from '../../../../shared/languages';
 import type { ApprovalQuestion, ApprovalRequest } from '../../../../shared/chatEvents';
-import { guessLanguage, spokenPieces } from '../../../../shared/spokenText';
+import { guessLanguage, saysOnly, spokenPieces } from '../../../../shared/spokenText';
 import type { Ask } from '../../../../shared/voiceTalk';
 import { visibleText } from '../../dashboard/scriptText';
 import { isThreadInFront } from '../agentUi';
@@ -48,6 +48,12 @@ function questionOf(card: string, model: ThreadModel): ApprovalQuestion | undefi
     if (at >= 0) return questions![at];
   }
   return undefined;
+}
+
+/** The choice of a question on the screen that somebody names, as the card has it; null when they say anything else. */
+export function choiceNamed(card: string | null, model: ThreadModel | null, words: string): string | null {
+  const question = card !== null && model ? questionOf(card, model) : undefined;
+  return question?.choices?.find((choice) => saysOnly(words, choice)) ?? null;
 }
 
 /** What is said of it. `language`: the one of the answers. */
