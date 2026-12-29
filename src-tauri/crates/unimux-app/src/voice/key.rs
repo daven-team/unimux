@@ -48,7 +48,6 @@ fn in_order(wanted: &str) -> Vec<&'static str> {
 
 /// Takes the key for the conversation of this window: `wanted` (a `TalkKey`), else the next one that is free. None: all are
 /// taken, or this run takes none.
-#[allow(dead_code, reason = "until commands/voice.rs calls it when a conversation begins")]
 pub fn take(ctx: &Arc<AppContext>, wanted: &str, label: &str) -> Option<String> {
     let (events, label) = (ctx.events.clone(), label.to_string());
     let told: Told = Arc::new(move |is_down| events.emit(Scope::Window(label.clone()), "voice:key", vec![json!(is_down)]));
@@ -56,7 +55,6 @@ pub fn take(ctx: &Arc<AppContext>, wanted: &str, label: &str) -> Option<String> 
 }
 
 /// The conversation is over.
-#[allow(dead_code, reason = "until voice/session.rs calls it when the conversation ends")]
 pub fn give_back(ctx: &Arc<AppContext>) {
     keys_of(ctx).give_back();
 }

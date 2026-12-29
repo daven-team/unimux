@@ -9,7 +9,7 @@ export const FEATURE_IDS: readonly FeatureId[] = ['agentMode', 'providers', 'usa
 
 export type FeatureFlags = Record<FeatureId, boolean>;
 
-/** The default of each switch (the Rust `DEFAULTS`, where `desk` is on only in Windows; the app tells the page). */
+/** The default of each switch (the Rust `DEFAULTS`, where `desk`, `voice` and `screenPicture` are on only in Windows; the app tells the page). */
 export const FEATURE_DEFAULTS: FeatureFlags = {
   agentMode: true,
   providers: true,
@@ -19,6 +19,6 @@ export const FEATURE_DEFAULTS: FeatureFlags = {
   htmlPages: true,
   desk: true,
   computerControl: false,
-  voice: false,
-  screenPicture: false,
+  voice: true,
+  screenPicture: true,
 };

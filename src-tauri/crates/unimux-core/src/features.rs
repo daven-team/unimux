@@ -59,7 +59,7 @@ impl FeatureId {
 }
 
 /// The default of each switch, indexed by `FeatureId as usize`.
-pub const DEFAULTS: [bool; 10] = [true, true, true, true, true, true, cfg!(windows), false, false, false];
+pub const DEFAULTS: [bool; 10] = [true, true, true, true, true, true, cfg!(windows), false, cfg!(windows), cfg!(windows)];
 
 /// The resolved switches of one run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -162,11 +162,8 @@ mod tests {
     fn what_is_not_ready_is_off_for_release() {
         let f = Features::defaults();
         let off: Vec<&str> = FeatureId::ALL.iter().filter(|id| !f.on(**id)).map(|id| id.as_str()).collect();
-        let expected: &[&str] = if cfg!(windows) {
-            &["computerControl", "voice", "screenPicture"]
-        } else {
-            &["desk", "computerControl", "voice", "screenPicture"]
-        };
+        let expected: &[&str] =
+            if cfg!(windows) { &["computerControl"] } else { &["desk", "computerControl", "voice", "screenPicture"] };
         assert_eq!(off, expected);
     }
 
