@@ -18,7 +18,6 @@ export const chatHeadMessages = {
   'Wpisuje do wiadomości.': ['Puts it into the message.', 'Setzt es in die Nachricht.', 'Lo pone en el mensaje.', 'Le met dans le message.', 'Coloca na mensagem.'],
   'Oprowadź mnie po tym projekcie': ['Show me around this project', 'Führe mich durch dieses Projekt', 'Enséñame este proyecto', 'Fais-moi visiter ce projet', 'Mostra-me este projeto'],
   'Sprawdź moje zmiany i wskaż błędy': ['Check my changes and point out mistakes', 'Prüfe meine Änderungen und zeige Fehler', 'Revisa mis cambios y señala los errores', 'Vérifie mes changements et signale les erreurs', 'Verifica as minhas alterações e aponta os erros'],
-  'Zaproponuj, co poprawić najpierw': ['Suggest what to improve first', 'Schlage vor, was zuerst verbessert werden soll', 'Propón qué mejorar primero', 'Propose ce qu’il faut améliorer en premier', 'Sugere o que melhorar primeiro'],
   'Zapytaj mnie, jak masz pracować, i zapisz to w swoich instrukcjach': ['Ask me how you should work and save it in your instructions', 'Frag mich, wie du arbeiten sollst, und speichere es in deinen Anweisungen', 'Pregúntame cómo debes trabajar y guárdalo en tus instrucciones', 'Demande-moi comment tu dois travailler et note-le dans tes instructions', 'Pergunta-me como deves trabalhar e guarda isso nas tuas instruções'],
 
   // Before the first answer.

@@ -1,5 +1,7 @@
-/** An empty chat: whose it is and up to three examples to send. Then the first message with what the user is asked before it goes out. */
-import { useEffect, useId, useRef, type KeyboardEvent, type MouseEvent } from 'react';
+/** An empty chat: the agent says who it is and offers first steps to choose from. Then the first message with what the user is asked before it goes out. */
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
+import { firstStepsOf } from '../../../shared/chat';
+import { firstSteps, type ProjectFacts } from '../../../shared/firstSteps';
 import type { MessageKey } from '../../../shared/i18n';
 import { providerDisplayName, providerSignInMethods, type ProviderId } from '../../../shared/providers';
 import { useI18n } from '../i18n';
@@ -7,7 +9,9 @@ import { getLibraryChatTarget } from '../library/chatTarget';
 import { useStore } from '../store';
 import { Button } from '../ui/Button';
 import { Chip } from '../ui/Chip';
-import { ExampleList, withStarter } from '../ui/ExampleList';
+import { ChoiceList } from '../ui/ChoiceList';
+import { cx } from '../ui/cx';
+import { isUnfinishedExample, withStarter } from '../ui/ExampleList';
 import { AgentAvatar } from './AgentAvatar';
 import { moodOf, type AgentSummary } from './agentDirectory';
 import { MAX_STARTERS } from './agentFace';
@@ -27,15 +31,14 @@ import './cards/cards.css';
 import './cards/requests.css';
 import '../ui/ScrollEdges.css';
 
-const BUILTIN_EXAMPLES: readonly MessageKey[] = ['Oprowadź mnie po tym projekcie', 'Sprawdź moje zmiany i wskaż błędy', 'Zaproponuj, co poprawić najpierw'];
+const EXAMPLES: readonly MessageKey[] = ['Sprawdź moje zmiany i wskaż błędy', 'Oprowadź mnie po tym projekcie'];
 const OWN_EXAMPLE: MessageKey = 'Zapytaj mnie, jak masz pracować, i zapisz to w swoich instrukcjach';
 
-/** What the user can ask an agent first; an own agent without examples offers to be set up in a talk, where it has the tools for it. */
-export function examplesOf({ builtin, starters = [], scope, provider, broken, gone, unknown }: AgentSummary, tr: (key: MessageKey) => string): string[] {
-  if (builtin) return BUILTIN_EXAMPLES.map((key) => tr(key));
-  if (starters.length > 0) return starters.slice(0, MAX_STARTERS);
-  const canChangeItself = scope !== undefined && scope !== 'project' && !broken && !gone && !unknown && hasUnimuxTools(provider);
-  return canChangeItself ? [tr(OWN_EXAMPLE)] : [];
+/** What the user can ask an agent first. An own agent without examples of its own also offers to be set up in a talk, where it has the tools for it. */
+export function examplesOf({ builtin, starters = [], scope, provider }: AgentSummary, tr: (key: MessageKey) => string): string[] {
+  if (!builtin && starters.length > 0) return starters.slice(0, MAX_STARTERS);
+  const canChangeItself = !builtin && scope !== undefined && scope !== 'project' && hasUnimuxTools(provider);
+  return [...EXAMPLES, ...(canChangeItself ? [OWN_EXAMPLE] : [])].map((key) => tr(key));
 }
 
 export interface ChatWelcomeProps {
@@ -43,6 +46,9 @@ export interface ChatWelcomeProps {
   provider?: ProviderId;
   /** The composer a first message goes to: a thread id or `draftKey`. */
   composerKey: string;
+  projectId: string;
+  /** Another agent, an automation or a group made the chat: the user did not come here to begin something. */
+  isMade?: boolean;
 }
 
 /** Before anything is written: the message would have to wait for the sign-in. */
@@ -59,34 +65,86 @@ function SignInLine({ provider }: { provider: ProviderId }) {
   );
 }
 
-export function ChatWelcome({ agentRef, provider, composerKey: key }: ChatWelcomeProps) {
+/** The rows wait this long for what is known of the project: then their order stands. */
+const ORDER_MS = 150;
+
+interface Known {
+  /** What was known when the rows came up, and what is known now. */
+  order: ProjectFacts | null;
+  now: ProjectFacts | null;
+}
+const NOTHING_KNOWN: Known = { order: null, now: null };
+
+/** What is known of the project; null for the moment in which it may still decide the order. The small chat asks nobody. */
+function useKnown(projectId: string): Known | null {
+  const [known, setKnown] = useState<Known | null>(() => (chatHost().readFacts ? null : NOTHING_KNOWN));
+  useEffect(() => {
+    const { readFacts } = chatHost();
+    if (!readFacts) return undefined;
+    let isGone = false;
+    const timer = setTimeout(() => setKnown((before) => before ?? NOTHING_KNOWN), ORDER_MS);
+    void readFacts(projectId).then((now) => {
+      if (isGone) return;
+      clearTimeout(timer);
+      setKnown((before) => ({ order: before ? before.order : now, now }));
+    });
+    return () => {
+      isGone = true;
+      clearTimeout(timer);
+    };
+  }, [projectId]);
+  return known;
+}
+
+interface FirstStepsProps {
+  agent: AgentSummary;
+  projectId: string;
+  composerKey: string;
+}
+
+/** The agent begins: what it could do first, as answers to choose from. Nothing starts, and nothing is used, before one is picked. */
+function FirstSteps({ agent, projectId, composerKey: key }: FirstStepsProps) {
   const { tr } = useI18n();
-  const agent = useAgent(agentRef, provider);
+  const titleId = useId();
+  const known = useKnown(projectId);
   const { starting = false, due = false } = useComposerContent(key);
-  const examples = examplesOf(agent, tr);
-  const fill = (text: string): void => useAgentUi.setState({ composerSeed: { key, text: withStarter(contentOf(key).text, text, examples) } });
-  const send = (text: string): void => {
+  const steps = firstSteps(examplesOf(agent, tr), known?.now ?? null, known?.order ?? null, tr);
+  // What is written already is not sent along unseen: the sentence goes below it.
+  const fillsOnly = !isEmptyContent(key);
+  const fills = (text: string): boolean => fillsOnly || isUnfinishedExample(text);
+  const textOf = (id: string): string => steps.find((step) => step.id === id)!.text;
+  const fill = (text: string): void => useAgentUi.setState({ composerSeed: { key, text: withStarter(contentOf(key).text, text, steps.map((step) => step.text)) } });
+  const pick = (id: string): void => {
+    const text = textOf(id);
     const target = getLibraryChatTarget();
-    if (target?.threadId === key && isEmptyContent(key)) target.insert(text, { send: true });
+    if (target?.threadId === key && isEmptyContent(key) && !fills(text)) target.insert(text, { send: true });
     else fill(text);
   };
   return (
+    <div className={cx('ui-card chat-first-steps', !known && 'is-waiting')} data-testid="chat-first-steps">
+      <div id={titleId} className="chat-first-steps__title">{tr('Od czego zaczynamy?')}</div>
+      <ChoiceList
+        mode="act" ariaLabel={tr('Od czego zaczynamy?')} arrives={known !== null} disabled={starting || due}
+        options={steps.map(({ id, label, about, hasFact, text }, i) => ({ id, testId: `chat-starter-${i}`, label, about, keepsRoom: hasFact, icon: fills(text) ? 'edit' : 'send' }))}
+        hint={tr(fillsOnly ? 'Wpisuje do wiadomości.' : 'Kliknięcie wysyła. Shift+Enter wpisuje do wiadomości.')}
+        onPick={pick} onOther={(id) => fill(textOf(id))}
+      />
+    </div>
+  );
+}
+
+export function ChatWelcome({ agentRef, provider, composerKey, projectId, isMade = false }: ChatWelcomeProps) {
+  const { tr } = useI18n();
+  const agent = useAgent(agentRef, provider);
+  const isWanted = useStore((st) => firstStepsOf(st.s.settings));
+  // An agent that cannot work, or that nobody read yet, offers nothing.
+  const greets = isWanted && !isMade && !agent.broken && (agent.builtin || !agent.gone && !agent.unknown);
+  return (
     <div className="chat-welcome" data-testid="chat-welcome">
       <AgentAvatar agent={agent} mood={moodOf([], agent)} size="start" isLive />
-      <h3 className="chat-welcome__name">{agent.name}</h3>
+      <h3 className="chat-welcome__name">{greets ? tr('Cześć, jestem {name}.', { name: agent.name }) : agent.name}</h3>
       {!agent.builtin && agent.job && <p className="chat-welcome__job">{agent.job}</p>}
-      <ExampleList
-        className="chat-welcome__examples"
-        examples={examples}
-        ariaLabel={tr('Przykłady')}
-        hints={{ send: tr('Kliknięcie wysyła. Shift+Enter wpisuje do wiadomości.'), fill: tr('Wpisuje do wiadomości.') }}
-        // What is written already is not sent along unseen: the example goes below it.
-        fillsOnly={!isEmptyContent(key)}
-        disabled={starting || due || agent.broken === true}
-        rowTestId={(i) => `chat-starter-${i}`}
-        onSend={send}
-        onFill={fill}
-      />
+      {greets && <FirstSteps agent={agent} projectId={projectId} composerKey={composerKey} />}
       {!chatHost().isSmall && <SignInLine provider={provider ?? agent.provider} />}
     </div>
   );
@@ -154,7 +212,7 @@ function BeforeFirstAnswer({ name, card: { folder, hasNotice, answer } }: { name
 }
 
 /** What a message waits for, in the place of a request of the agent; nothing while nothing is asked. `hasMessage`: with the message over it, below those of the chat. */
-export function FirstSendRequest({ agentRef, provider, composerKey, hasMessage = false }: ChatWelcomeProps & { hasMessage?: boolean }) {
+export function FirstSendRequest({ agentRef, provider, composerKey, hasMessage = false }: Pick<ChatWelcomeProps, 'agentRef' | 'provider' | 'composerKey'> & { hasMessage?: boolean }) {
   const { name } = useAgent(agentRef, provider);
   const card = useFirstSendCards((cards) => cards[composerKey]);
   const { sending, starting } = useComposerContent(composerKey);

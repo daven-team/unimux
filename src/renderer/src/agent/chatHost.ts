@@ -10,7 +10,7 @@ import type { ProviderUsage } from '../../../shared/usage';
 import type { Action } from '../ui/types';
 import type { DraftThread } from './composerContent';
 import type { FirstSend } from './firstSend';
-import type { ProjectFacts } from './projectFacts';
+import type { ProjectFacts } from '../../../shared/firstSteps';
 import type { Fix } from './providerNews';
 
 /** The switch to another account, with its question and its messages. */

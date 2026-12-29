@@ -130,12 +130,12 @@
 {"language":"es","key":"Pokaż agenta","params":{},"out":"Mostrar agente"}
 {"language":"fr","key":"Pokaż agenta","params":{},"out":"Afficher l’agent"}
 {"language":"pt","key":"Pokaż agenta","params":{},"out":"Mostrar agente"}
-{"language":"en","key":"Sprawdź moje zmiany i wskaż błędy","params":{},"out":"Check my changes and point out mistakes"}
-{"language":"pl","key":"Sprawdź moje zmiany i wskaż błędy","params":{},"out":"Sprawdź moje zmiany i wskaż błędy"}
-{"language":"de","key":"Sprawdź moje zmiany i wskaż błędy","params":{},"out":"Prüfe meine Änderungen und zeige Fehler"}
-{"language":"es","key":"Sprawdź moje zmiany i wskaż błędy","params":{},"out":"Revisa mis cambios y señala los errores"}
-{"language":"fr","key":"Sprawdź moje zmiany i wskaż błędy","params":{},"out":"Vérifie mes changements et signale les erreurs"}
-{"language":"pt","key":"Sprawdź moje zmiany i wskaż błędy","params":{},"out":"Verifica as minhas alterações e aponta os erros"}
+{"language":"en","key":"Oprowadź mnie po tym projekcie","params":{},"out":"Show me around this project"}
+{"language":"pl","key":"Oprowadź mnie po tym projekcie","params":{},"out":"Oprowadź mnie po tym projekcie"}
+{"language":"de","key":"Oprowadź mnie po tym projekcie","params":{},"out":"Führe mich durch dieses Projekt"}
+{"language":"es","key":"Oprowadź mnie po tym projekcie","params":{},"out":"Enséñame este proyecto"}
+{"language":"fr","key":"Oprowadź mnie po tym projekcie","params":{},"out":"Fais-moi visiter ce projet"}
+{"language":"pt","key":"Oprowadź mnie po tym projekcie","params":{},"out":"Mostra-me este projeto"}
 {"language":"en","key":"Ktoś czeka na Ciebie","params":{},"out":"Someone is waiting for you"}
 {"language":"pl","key":"Ktoś czeka na Ciebie","params":{},"out":"Ktoś czeka na Ciebie"}
 {"language":"de","key":"Ktoś czeka na Ciebie","params":{},"out":"Jemand wartet auf dich"}
@@ -808,12 +808,12 @@
 {"language":"es","key":"Plik lub folder nie istnieje","params":{},"out":"El archivo o la carpeta no existe"}
 {"language":"fr","key":"Plik lub folder nie istnieje","params":{},"out":"Le fichier ou le dossier n'existe pas"}
 {"language":"pt","key":"Plik lub folder nie istnieje","params":{},"out":"O ficheiro ou a pasta não existe"}
-{"language":"en","key":"Tej wersji unimuxa brakuje części, która obsługuje głos.","params":{},"out":"This version of unimux lacks the part that handles voice."}
-{"language":"pl","key":"Tej wersji unimuxa brakuje części, która obsługuje głos.","params":{},"out":"Tej wersji unimuxa brakuje części, która obsługuje głos."}
-{"language":"de","key":"Tej wersji unimuxa brakuje części, która obsługuje głos.","params":{},"out":"Dieser Version von unimux fehlt der Teil für die Sprache."}
-{"language":"es","key":"Tej wersji unimuxa brakuje części, która obsługuje głos.","params":{},"out":"A esta versión de unimux le falta la parte que maneja la voz."}
-{"language":"fr","key":"Tej wersji unimuxa brakuje części, która obsługuje głos.","params":{},"out":"Il manque à cette version d’unimux la partie qui gère la voix."}
-{"language":"pt","key":"Tej wersji unimuxa brakuje części, która obsługuje głos.","params":{},"out":"Falta a esta versão do unimux a parte que trata da voz."}
+{"language":"en","key":"Najpierw zakończ dyktowanie.","params":{},"out":"Finish dictating first."}
+{"language":"pl","key":"Najpierw zakończ dyktowanie.","params":{},"out":"Najpierw zakończ dyktowanie."}
+{"language":"de","key":"Najpierw zakończ dyktowanie.","params":{},"out":"Beende zuerst das Diktat."}
+{"language":"es","key":"Najpierw zakończ dyktowanie.","params":{},"out":"Termina primero el dictado."}
+{"language":"fr","key":"Najpierw zakończ dyktowanie.","params":{},"out":"Terminez d’abord la dictée."}
+{"language":"pt","key":"Najpierw zakończ dyktowanie.","params":{},"out":"Termine primeiro o ditado."}
 {"language":"en","key":"Anuluj zadania","params":{},"out":"Cancel tasks"}
 {"language":"pl","key":"Anuluj zadania","params":{},"out":"Anuluj zadania"}
 {"language":"de","key":"Anuluj zadania","params":{},"out":"Aufgaben abbrechen"}
@@ -1438,12 +1438,12 @@
 {"language":"es","key":"Chmurka","params":{},"out":"Nube"}
 {"language":"fr","key":"Chmurka","params":{},"out":"Nuage"}
 {"language":"pt","key":"Chmurka","params":{},"out":"Nuvem"}
-{"language":"en","key":"Dokładny","params":{},"out":"Accurate"}
-{"language":"pl","key":"Dokładny","params":{},"out":"Dokładny"}
-{"language":"de","key":"Dokładny","params":{},"out":"Genau"}
-{"language":"es","key":"Dokładny","params":{},"out":"Preciso"}
-{"language":"fr","key":"Dokładny","params":{},"out":"Précis"}
-{"language":"pt","key":"Dokładny","params":{},"out":"Preciso"}
+{"language":"en","key":"Rozpoznawanie mowy","params":{},"out":"Speech recognition"}
+{"language":"pl","key":"Rozpoznawanie mowy","params":{},"out":"Rozpoznawanie mowy"}
+{"language":"de","key":"Rozpoznawanie mowy","params":{},"out":"Spracherkennung"}
+{"language":"es","key":"Rozpoznawanie mowy","params":{},"out":"Reconocimiento de voz"}
+{"language":"fr","key":"Rozpoznawanie mowy","params":{},"out":"Reconnaissance vocale"}
+{"language":"pt","key":"Rozpoznawanie mowy","params":{},"out":"Reconhecimento de voz"}
 {"language":"en","key":"{row}: więcej komórek","params":{"row":"v241"},"out":"v241: more cells"}
 {"language":"pl","key":"{row}: więcej komórek","params":{"row":"v241"},"out":"v241: więcej komórek"}
 {"language":"de","key":"{row}: więcej komórek","params":{"row":"v241"},"out":"v241: mehr Zellen"}
@@ -1714,24 +1714,24 @@
 {"language":"es","key":"Pobieram {done} z {files}","params":{"done":"v285"},"out":"Descargando v285 de {files}"}
 {"language":"fr","key":"Pobieram {done} z {files}","params":{"done":"v285"},"out":"Téléchargement v285 sur {files}"}
 {"language":"pt","key":"Pobieram {done} z {files}","params":{"done":"v285"},"out":"A transferir v285 de {files}"}
-{"language":"en","key":"Wstaw tekst","params":{},"out":"Insert the text"}
-{"language":"pl","key":"Wstaw tekst","params":{},"out":"Wstaw tekst"}
-{"language":"de","key":"Wstaw tekst","params":{},"out":"Text einfügen"}
-{"language":"es","key":"Wstaw tekst","params":{},"out":"Insertar el texto"}
-{"language":"fr","key":"Wstaw tekst","params":{},"out":"Insérer le texte"}
-{"language":"pt","key":"Wstaw tekst","params":{},"out":"Inserir o texto"}
-{"language":"en","key":"błąd połączenia","params":{},"out":"connection error"}
-{"language":"pl","key":"błąd połączenia","params":{},"out":"błąd połączenia"}
-{"language":"de","key":"błąd połączenia","params":{},"out":"Verbindungsfehler"}
-{"language":"es","key":"błąd połączenia","params":{},"out":"error de conexión"}
-{"language":"fr","key":"błąd połączenia","params":{},"out":"erreur de connexion"}
-{"language":"pt","key":"błąd połączenia","params":{},"out":"erro de ligação"}
 {"language":"en","key":"Anuluj nagranie","params":{},"out":"Discard the recording"}
 {"language":"pl","key":"Anuluj nagranie","params":{},"out":"Anuluj nagranie"}
 {"language":"de","key":"Anuluj nagranie","params":{},"out":"Aufnahme verwerfen"}
 {"language":"es","key":"Anuluj nagranie","params":{},"out":"Descartar la grabación"}
 {"language":"fr","key":"Anuluj nagranie","params":{},"out":"Abandonner l’enregistrement"}
 {"language":"pt","key":"Anuluj nagranie","params":{},"out":"Descartar a gravação"}
+{"language":"en","key":"błąd połączenia","params":{},"out":"connection error"}
+{"language":"pl","key":"błąd połączenia","params":{},"out":"błąd połączenia"}
+{"language":"de","key":"błąd połączenia","params":{},"out":"Verbindungsfehler"}
+{"language":"es","key":"błąd połączenia","params":{},"out":"error de conexión"}
+{"language":"fr","key":"błąd połączenia","params":{},"out":"erreur de connexion"}
+{"language":"pt","key":"błąd połączenia","params":{},"out":"erro de ligação"}
+{"language":"en","key":"Zakończ rozmowę","params":{},"out":"End the conversation"}
+{"language":"pl","key":"Zakończ rozmowę","params":{},"out":"Zakończ rozmowę"}
+{"language":"de","key":"Zakończ rozmowę","params":{},"out":"Unterhaltung beenden"}
+{"language":"es","key":"Zakończ rozmowę","params":{},"out":"Terminar la conversación"}
+{"language":"fr","key":"Zakończ rozmowę","params":{},"out":"Terminer la conversation"}
+{"language":"pt","key":"Zakończ rozmowę","params":{},"out":"Terminar a conversa"}
 {"language":"en","key":"Dostawcy","params":{},"out":"Providers"}
 {"language":"pl","key":"Dostawcy","params":{},"out":"Dostawcy"}
 {"language":"de","key":"Dostawcy","params":{},"out":"Anbieter"}

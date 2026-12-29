@@ -130,7 +130,7 @@ describe('agent list', () => {
     const own = agent('Reviewer', { face: 'owl', job: 'Reads <b>changes</b>', starters: ['Check my changes', 'Check the last commit'] });
     await act(async () => setCatalogAgents([own, agent('Plain', { scope: 'project' }), agent('Mine', { agentRef: 'unimux:mine', scope: 'unimux' })]));
     await click(q('agent-item-project-p-reviewer'));
-    expect(q('chat-welcome').querySelector('h3')!.textContent).toBe('Reviewer');
+    expect(q('chat-welcome').querySelector('h3')!.textContent).toBe('Hi, I’m Reviewer.');
     expect(q('chat-welcome').textContent).toContain('Reads <b>changes</b>');
     expect(await axeViolations(q('chat-welcome'))).toEqual([]);
     const field = () => document.querySelector('[data-testid="chat-composer"]') as HTMLTextAreaElement;
@@ -145,21 +145,26 @@ describe('agent list', () => {
     expect(field().value).toBe('Be quick.\n\nCheck my changes');
     expect([start.mock.calls.length, send.mock.calls.length]).toEqual([0, 0]);
 
-    const examples = () => [...q('chat-welcome').querySelectorAll('button')].map((b) => b.textContent);
+    const examples = () => [...q('chat-welcome').querySelectorAll('.ui-choice__label')].map((b) => b.textContent);
+    const every = ['Check my changes and point out mistakes', 'Show me around this project'];
+    const look = 'Look around and suggest first tasks';
     // Only one that can change its own file offers to be set up in a talk.
     await act(async () => { ui.openDraft('project:p:plain'); });
-    expect(examples()).toEqual([]);
+    expect(examples()).toEqual([...every, look]);
     await click(q('agent-item-unimux-mine'));
-    expect(examples()).toEqual(['Ask me how you should work and save it in your instructions']);
+    expect(examples()).toEqual([...every, 'Ask me how you should work and save it in your instructions', look]);
     await act(async () => { ui.openDraft('builtin:claude'); });
-    expect(examples()).toEqual(['Show me around this project', 'Check my changes and point out mistakes', 'Suggest what to improve first']);
+    expect(examples()).toEqual([...every, look]);
   });
 
   it('sends an example with one click, which stands in the chat at once; what was written before stays', async () => {
     let answer = (_: object) => {};
     start.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
     await act(async () => { ui.openDraft('builtin:claude'); });
-    await click(q('chat-starter-1'));
+    // The second click of a double click, and one more, do nothing.
+    const row = q('chat-starter-0');
+    await click(row);
+    await click(row);
     expect(start.mock.calls.map(([r]) => r.initialMessage.text)).toEqual(['Check my changes and point out mistakes']);
     expect([q('chat-welcome'), q('chat-first-message').textContent]).toEqual([null, 'Check my changes and point out mistakes']);
     expect(document.querySelector<HTMLTextAreaElement>('[data-testid="chat-composer"]')!.readOnly).toBe(true);
@@ -168,7 +173,7 @@ describe('agent list', () => {
     await typeInto(document.querySelector('[data-testid="chat-composer"]')!, 'Only here.');
     await click(q('chat-starter-0'));
     expect(start).toHaveBeenCalledTimes(1);
-    expect(document.querySelector<HTMLTextAreaElement>('[data-testid="chat-composer"]')!.value).toBe('Only here.\n\nShow me around this project');
+    expect(document.querySelector<HTMLTextAreaElement>('[data-testid="chat-composer"]')!.value).toBe('Only here.\n\nCheck my changes and point out mistakes');
     await typeInto(document.querySelector('[data-testid="chat-composer"]')!, '');
     await act(async () => answer({ ok: false, code: 'failed' }));
     await act(async () => { ui.openDraft('builtin:claude'); });
@@ -189,17 +194,23 @@ describe('agent list', () => {
     await act(async () => setCatalogAgents([agent('Lead', { job: 'Splits the work', starters: ['Plan the release'] })]));
     let answer!: (page: object) => void;
     read.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
-    await have(t('empty', { agentRef: 'project:p:lead', channelId: 'c' }));
+    await have(t('empty', { agentRef: 'project:p:lead' }));
     await act(async () => { ui.openThread('empty'); });
     expect(q('chat-welcome')).toBeNull();
     await act(async () => answer({ ok: true, page: { threadId: 'empty', events: [], cursor: null, hasOlder: false, wireSeq: 0 } }));
-    expect(q('chat-welcome').textContent).toContain('LeadSplits the work');
+    expect(q('chat-welcome').textContent).toContain('Hi, I’m Lead.Splits the work');
     expect(await axeViolations(q('agent-main'))).toEqual([]);
     await click(q('chat-starter-0'));
     expect(send).toHaveBeenCalledWith('empty', { text: 'Plan the release', attachments: [] }, 'steer');
     const { chatWire } = await import(/* @vite-ignore */ `${src}agent/wire`);
     chatWire().push({ seq: 1, threads: [{ threadId: 'empty', events: [{ type: 'userMessage', itemId: 'u1', text: 'hi', attachments: [] }] }] });
     await vi.waitFor(async () => { await act(async () => undefined); expect(q('chat-welcome')).toBeNull(); });
+    // In one that an agent, an automation or a group made the user did not come to begin something.
+    for (const [i, by] of [{ spawn: { by: 'thread', parentThreadId: 'empty', depth: 1 } }, { automation: { kind: 'routine', id: 'r' } }, { channelId: 'c' }].entries()) {
+      await have(t(`made-${i}`, { agentRef: 'project:p:lead', ...by }));
+      await act(async () => { ui.openThread(`made-${i}`); });
+      expect([q('chat-welcome').querySelector('h3')!.textContent, q('chat-first-steps')]).toEqual(['Lead', null]);
+    }
     // An archived one takes no message.
     await have(t('old', { agentRef: 'project:p:lead', archived: true }));
     await act(async () => { ui.openThread('old'); });
