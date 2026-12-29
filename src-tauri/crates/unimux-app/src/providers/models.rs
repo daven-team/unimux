@@ -1,7 +1,8 @@
 //! `<data>/providers/models.json`: the last model list each provider's CLI reported,
-//! `{ "version": 1, "providers": { "<id>": { "at": <ms>, "version"?, "account"?, "models": [ModelInfo...] } } }`. `version` is that
-//! of the CLI, `account` a digest that tells one account and environment from the next. A file with `version > 1` is read but
-//! never written.
+//! `{ "version": 1, "providers": { "<id>": { "at": <ms>, "askedAt"?, "version"?, "account"?, "models": [ModelInfo...],
+//! "others"?: [...] } } }`. `version` is that of the CLI, `account` a digest that tells one account and environment from the next.
+//! `others` has the lists of the accounts before this one, the last first; earlier builds know only the first and drop them. A
+//! file with `version > 1` is read but never written.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -12,13 +13,28 @@ use unimux_chat::{ModelInfo, ModelsOf, SavedModels};
 use unimux_core::atomic_write::{AtomicWriteOptions, atomic_write};
 
 const FILE_NAME: &str = "models.json";
+/// Enough for the accounts a user moves between; a change of the settings makes one more.
+const MAX_OTHERS: usize = 7;
 
 #[derive(Default)]
 struct File {
     read_only: bool,
     providers: Map<String, Value>,
-    /// Whose list was told in this run.
-    told: HashSet<String>,
+    /// By provider and account whose list was told in this run.
+    told: HashSet<(String, String)>,
+}
+
+/// Takes the entry of `account` out of those of a provider.
+fn take_entry(entries: &mut Vec<Value>, account: &str) -> Option<Value> {
+    let at = entries.iter().position(|entry| entry["account"] == account)?;
+    Some(entries.remove(at))
+}
+
+/// The entries of a provider, that of its last account first.
+fn entries_of(mut entry: Value) -> Vec<Value> {
+    let others = entry.as_object_mut().and_then(|entry| entry.shift_remove("others"));
+    let others = others.and_then(|mut others| others.as_array_mut().map(std::mem::take)).unwrap_or_default();
+    std::iter::once(entry).chain(others).collect()
 }
 
 /// The file at `path`: missing or unreadable is an empty, writable one.
@@ -46,35 +62,47 @@ impl ModelStore {
     pub fn get(&self, id: &str, account: &str) -> Option<SavedModels> {
         let mut file = self.file.lock();
         let file = file.get_or_insert_with(|| load(&self.path));
-        let entry = file.providers.get(id).filter(|entry| entry["account"] == account)?;
+        let entry = take_entry(&mut entries_of(file.providers.get(id)?.clone()), account)?;
         // One model a newer version writes in another shape does not cost the others.
         let models = entry["models"].as_array()?.iter().filter_map(|m| serde_json::from_value(m.clone()).ok()).collect();
         Some(SavedModels {
             version: entry["version"].as_str().map(str::to_string),
             at: entry["at"].as_i64().unwrap_or(0),
-            is_of_this_run: file.told.contains(id),
+            asked_at: entry["askedAt"].as_i64(),
+            is_of_this_run: file.told.contains(&(id.into(), account.into())),
             models,
         })
     }
 
-    /// Replaces the list of a provider. A failed write keeps it for this run only.
-    pub fn store(&self, id: &str, of: &ModelsOf, models: &[ModelInfo], now_ms: i64) {
+    /// Replaces the list of a provider for one account. A failed write keeps it for this run only.
+    pub fn store(&self, id: &str, of: &ModelsOf, models: &[ModelInfo], now_ms: i64, asked_at: Option<i64>) {
         let mut entry = json!({ "at": now_ms, "account": of.account, "models": models });
         if let Some(version) = &of.version {
             entry["version"] = json!(version);
         }
+        if let Some(asked_at) = asked_at {
+            entry["askedAt"] = json!(asked_at);
+        }
         let mut file = self.file.lock();
         let file = file.get_or_insert_with(|| load(&self.path));
+        let mut others = file.providers.get(id).cloned().map(entries_of).unwrap_or_default();
+        take_entry(&mut others, &of.account);
+        // Written before the lists had an account: nobody gets it.
+        others.retain(|other| other["account"].is_string());
+        others.truncate(MAX_OTHERS);
+        if !others.is_empty() {
+            entry["others"] = json!(others);
+        }
         file.providers.insert(id.to_string(), entry);
-        file.told.insert(id.to_string());
+        file.told.insert((id.to_string(), of.account.clone()));
         self.write(file);
     }
 
-    /// Nobody can tell whether the list of a provider is still that of its user.
+    /// Nobody can tell whether the lists of a provider are still those of its user.
     pub fn forget(&self, id: &str) {
         let mut file = self.file.lock();
         let file = file.get_or_insert_with(|| load(&self.path));
-        file.told.remove(id);
+        file.told.retain(|(of, _)| of != id);
         if file.providers.shift_remove(id).is_some() {
             self.write(file);
         }
@@ -109,8 +137,9 @@ mod tests {
         let store = || ModelStore::new(dir.path().join("providers"));
         let first = store();
         assert_eq!(first.get("gemini", "a"), None);
-        first.store("gemini", &ModelsOf::new(Some("1.2.0"), "a"), &[model("m1")], 7);
-        let saved = SavedModels { version: Some("1.2.0".into()), at: 7, is_of_this_run: true, models: vec![model("m1")] };
+        first.store("gemini", &ModelsOf::new(Some("1.2.0"), "a"), &[model("m1")], 7, Some(6));
+        let (version, models) = (Some("1.2.0".to_string()), vec![model("m1")]);
+        let saved = SavedModels { version, at: 7, asked_at: Some(6), is_of_this_run: true, models };
         assert_eq!(first.get("gemini", "a"), Some(saved.clone()));
         assert_eq!(first.get("gemini", "b"), None, "another account has its own models");
         assert_eq!(store().get("gemini", "a"), Some(SavedModels { is_of_this_run: false, ..saved }));
@@ -123,8 +152,35 @@ mod tests {
         std::fs::write(&path, newer).unwrap();
         let store = store();
         assert_eq!(store.get("gemini", "a").unwrap().models.len(), 1);
-        store.store("gemini", &ModelsOf::default(), &[], 8);
+        store.store("gemini", &ModelsOf::default(), &[], 8, None);
         assert_eq!(std::fs::read_to_string(&path).unwrap(), newer);
+    }
+
+    #[test]
+    fn the_lists_of_the_accounts_before_stay_and_the_oldest_goes() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = || ModelStore::new(dir.path().into());
+        let first = store();
+        let save = |account: &str, id: &str, now| {
+            first.store("claude", &ModelsOf::new(None, account), &[model(id)], now, None);
+        };
+        save("a", "of-a", 1);
+        save("b", "of-b", 2);
+        save("a", "of-a2", 3);
+        let ids = |store: &ModelStore, account: &str| store.get("claude", account).map(|saved| saved.models[0].id.clone());
+        for store in [&first, &store()] {
+            assert_eq!((ids(store, "a").as_deref(), ids(store, "b").as_deref()), (Some("of-a2"), Some("of-b")));
+        }
+        for n in 0..MAX_OTHERS as i64 {
+            save(&format!("c{n}"), "of-c", 4 + n);
+        }
+        assert_eq!((ids(&first, "b"), ids(&first, "a").as_deref()), (None, Some("of-a2")));
+        // What an earlier build reads is the list of the last account.
+        let text = std::fs::read_to_string(dir.path().join(FILE_NAME)).unwrap();
+        let json: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(json["providers"]["claude"]["account"], format!("c{}", MAX_OTHERS - 1));
+        first.forget("claude");
+        assert_eq!((ids(&first, "a"), ids(&store(), "c0")), (None, None));
     }
 
     /// Written before the lists had an account: nobody knows whose it is.

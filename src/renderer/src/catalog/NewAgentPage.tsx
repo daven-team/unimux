@@ -73,7 +73,8 @@ function ProviderStep({ view, why }: { view: ProviderView; why: keyof typeof STE
   );
 }
 
-function ModelRow({ form, provider, views }: { form: NewAgent; provider: ProviderId; views: readonly ProviderView[] }) {
+/** Its first chat is in the project of `projectId`. */
+function ModelRow({ form, provider, views, projectId }: { form: NewAgent; provider: ProviderId; views: readonly ProviderView[]; projectId: string }) {
   const view = useProviderView(provider);
   const why = view && view.status !== 'connecting' ? whyNotReady(view) : null;
   if (view && why && !form.model) return <ProviderStep view={view} why={why} />;
@@ -84,6 +85,7 @@ function ModelRow({ form, provider, views }: { form: NewAgent; provider: Provide
       provider={provider}
       choice={form.model ?? NO_CHOICE}
       isNew
+      projectId={projectId}
       offers={(id) => id === provider || offered.includes(id)}
       testId="agent-new-model"
       onChange={(choice, chosen) => changeNewAgent({ model: { provider: chosen, model: choice.model, effort: choice.effort } })}
@@ -262,7 +264,7 @@ function NewAgentForm({ form, projectId }: { form: NewAgent; projectId: string }
           <Field label={tr('W czym ma pomagać?')}>
             <Textarea autoGrow rows={2} maxRows={6} value={form.purpose} onChange={(purpose) => changeNewAgent({ purpose })} placeholder={tr('Np. sprawdza moje zmiany, zanim zrobię commit')} readOnly={isMaking} testId="agent-new-purpose" />
           </Field>
-          <div inert={isMaking}><ModelRow form={form} provider={provider} views={views} /></div>
+          <div inert={isMaking}><ModelRow form={form} provider={provider} views={views} projectId={projectId} /></div>
           <div className="new-agent__foot" data-keeps-clear="">
             <Button variant="ghost" size="lg" iconRight={isMore ? 'chevron-down' : 'chevron-right'} aria-expanded={isMore} aria-controls={isMore ? 'agent-new-more' : undefined} disabled={isMaking} testId="agent-new-more-toggle" onClick={() => setMore(!isMore)}>{tr('Więcej')}</Button>
             {!isMore && level === 'full' && <Chip tone="warning" testId="agent-new-full">{tr('Pełny dostęp')}</Chip>}

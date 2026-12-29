@@ -158,6 +158,7 @@ export function ThreadModel({ thread, form, testId, openKey, offers, onChange }:
       reported={reported}
       isReady={isReady}
       isNew={!thread.providerSessionId}
+      projectId={thread.projectId}
       offers={offers}
       disabled={thread.archived || isStarting(thread)}
       openKey={openKey}
@@ -179,6 +180,8 @@ export function DraftModel({ draft, form, testId, onChange }: ModelProps & { dra
       provider={draft.provider ?? agent.provider}
       choice={{ model, effort }}
       isNew
+      projectId={draft.projectId}
+      chatKey={draftKey(draft)}
       offers={(provider) => mayGoTo(agent, provider)}
       disabled={starting || due}
       testId={testId}

@@ -13,7 +13,7 @@ import { ProviderIcon } from '../components/ProviderIcons';
 import { tr as say, useI18n } from '../i18n';
 import { runningModel, useOwnDefault } from '../models/choice';
 import { modelName } from '../models/modelNames';
-import { modelsOf, useModelList } from '../models/useModelList';
+import { modelsOf, useModelList, useProjectModel } from '../models/useModelList';
 import { useUnsavedEdits } from '../shell/unsavedEdits';
 import { matchesShortcut } from '../shortcuts';
 import { toast, useStore } from '../store';
@@ -45,12 +45,12 @@ import './AgentEditor.css';
 
 export type AgentEditorProps = AgentEditorOptions & { onClose: () => void };
 
-/** A list of the provider's models, or a field for one that lists none. */
-function ModelField({ provider, model, onChange, testId }: { provider: ProviderId; model: string; onChange: (model: string) => void; testId: string }) {
+/** A list of the provider's models, or a field for one that lists none. `projectId`: of an agent that works in one project only. */
+function ModelField({ provider, projectId, model, onChange, testId }: { provider: ProviderId; projectId?: string; model: string; onChange: (model: string) => void; testId: string }) {
   const { tr } = useI18n();
-  const models = modelsOf(useModelList(provider, { isNew: true }));
+  const models = modelsOf(useModelList(provider, { isNew: true, projectId }));
   const preset = useStore((st) => st.s.settings.providers?.[provider]?.defaultModel);
-  const byItself = runningModel(models, { chosen: null, preset, own: useOwnDefault(provider) });
+  const byItself = runningModel(models, { chosen: null, preset, project: useProjectModel(provider, projectId), own: useOwnDefault(provider) });
   return (
     <Field label={tr('Model')}>
       {models.length === 0
@@ -151,6 +151,7 @@ function EditorForm({ entries, skills, source, isNew, projectId, defaults, hold,
   const { tr } = useI18n();
   const confirm = useConfirm();
   const settings = useStore((st) => st.s.settings);
+  const ownProject = source.scope === 'project' && !isNew ? projectId : undefined;
   const taken = useMemo(() => (isNew ? entries.filter((e) => e.scope === 'unimux').map(agentName) : []), [entries, isNew]);
   const [initial] = useState<AgentForm>(() => {
     const form = formFromEntry(source, defaults);
@@ -336,7 +337,7 @@ function EditorForm({ entries, skills, source, isNew, projectId, defaults, hold,
                     {providers.map((id) => <option key={id} value={id}>{providerDisplayName(id, settings)}</option>)}
                   </Select>
                 </Field>
-                <ModelField provider={form.provider} model={agentModel(form)} onChange={(model) => setForm((now) => withModel(now, model))} testId="agent-editor-model" />
+                <ModelField provider={form.provider} projectId={ownProject} model={agentModel(form)} onChange={(model) => setForm((now) => withModel(now, model))} testId="agent-editor-model" />
               </div>
               <div className="catalog-editor__stack">
                 <span className="ui-field__label">{tr('Uprawnienia')}</span>
@@ -397,7 +398,7 @@ function EditorForm({ entries, skills, source, isNew, projectId, defaults, hold,
             <Field label={tr('Narzędzia')} hint={tr('Puste pole: wszystkie, []: żadne.')}>
               <Input value={form.tools} onChange={(tools) => change({ tools })} placeholder="Read, Grep, Bash(git log:*)" testId="agent-editor-tools" />
             </Field>
-            {!isClaude && <ModelField provider="claude" model={form.claudeModel} onChange={(claudeModel) => change({ claudeModel })} testId="agent-editor-claude-model" />}
+            {!isClaude && <ModelField provider="claude" projectId={ownProject} model={form.claudeModel} onChange={(claudeModel) => change({ claudeModel })} testId="agent-editor-claude-model" />}
           </details>
         </div>
         <div className="catalog-editor__text">

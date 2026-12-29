@@ -83,13 +83,15 @@ export interface RunningModel {
   preset?: string;
   /** What the session said. */
   reported?: string | null;
+  /** What the settings of its project name (`useProjectModel`). */
+  project?: string;
   /** What the program took by itself the last time (`useOwnDefault`). */
   own?: string;
 }
 
-/** The model that really runs: the chosen one, the one its session reported, the default of the user, the one the provider marks, the one it took last. */
-export function runningModel(models: readonly ModelInfo[], { chosen, preset, reported, own }: RunningModel): string | null {
-  return chosen ?? reported ?? preset ?? realModels(models).find((m) => m.default)?.id ?? own ?? null;
+/** The model that really runs: the chosen one, the one its session reported, the default of the user, that of the project, the one the provider marks, the one it took last. */
+export function runningModel(models: readonly ModelInfo[], { chosen, preset, reported, project, own }: RunningModel): string | null {
+  return chosen ?? reported ?? preset ?? project ?? realModels(models).find((m) => m.default)?.id ?? own ?? null;
 }
 
 /**

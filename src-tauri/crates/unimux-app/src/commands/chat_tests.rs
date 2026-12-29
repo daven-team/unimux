@@ -136,6 +136,20 @@ async fn chat_start_list_and_read_round_trip() {
     // Without `refresh`: that would start the Claude Code of this computer.
     let list = router.invoke_json("chat:models", vec![json!("claude")]).await.unwrap();
     assert_eq!((&list["source"], &list["models"][0]["id"]), (&json!("known"), &json!("default")));
+    // The project may name a model of its own.
+    let project = tempfile::tempdir().unwrap();
+    std::fs::create_dir(project.path().join(".claude")).unwrap();
+    std::fs::write(project.path().join(".claude/settings.json"), r#"{"model":"sonnet"}"#).unwrap();
+    let there = |state: &Value| {
+        let mut next = state.clone();
+        next["projects"][0]["path"] = json!(project.path().to_string_lossy());
+        Ok(next)
+    };
+    ctx.state.change(there, None, false).unwrap();
+    for (provider, named) in [("claude", json!("sonnet")), ("codex", Value::Null)] {
+        let list = router.invoke_json("chat:models", vec![json!(provider), json!({ "projectId": "p1" })]).await.unwrap();
+        assert_eq!(list["projectModel"], named, "{provider}");
+    }
 }
 
 #[tokio::test]

@@ -2481,7 +2481,7 @@ impl Actor {
         if !models.is_empty()
             && let Some(thread) = self.shared.index.get(&self.thread)
         {
-            self.shared.learn_models(&thread.provider, &session.models_of, models);
+            self.shared.learn_models(&thread.provider, &session.models_of, models, false);
         }
     }
 

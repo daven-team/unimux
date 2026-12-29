@@ -706,12 +706,13 @@ fn register_turns(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
 }
 
 /// `refresh`: the user opened a picker, so a program may start to tell its models. `if_unknown`: a chat that has not begun is on
-/// the screen, so it may start once when nobody knows them.
+/// the screen, so it may start once when nobody knows them. `project_id`: the answer also says which model that project names.
 #[derive(Default, serde::Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 struct ModelOptions {
     refresh: bool,
     if_unknown: bool,
+    project_id: Option<String>,
 }
 
 /// What the UI reads, and the thread a window shows.
@@ -738,12 +739,12 @@ fn register_reads(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
     read(r, ctx, "chat:models", |chat, call| async move {
         let provider: String = call.arg_as(0)?;
         let options: Option<ModelOptions> = call.arg_as(1)?;
-        let ModelOptions { refresh, if_unknown } = options.unwrap_or_default();
-        Ok(match ProviderId::new(&provider) {
-            Some(provider) if if_unknown && !refresh => chat.first_models(&provider).await,
-            Some(provider) => chat.models(&provider, refresh).await,
-            None => ModelList::default(),
-        })
+        let ModelOptions { refresh, if_unknown, project_id } = options.unwrap_or_default();
+        let Some(provider) = ProviderId::new(&provider) else { return Ok(ModelList::default()) };
+        let project_model = project_id.and_then(|project| chat.model_of_project(&provider, &project));
+        let list =
+            if if_unknown && !refresh { chat.first_models(&provider).await } else { chat.models(&provider, refresh).await };
+        Ok(ModelList { project_model, ..list })
     });
     read(r, ctx, "chat:limits", |chat, _| async move { Ok(chat.limits()) });
     read(r, ctx, "chat:diagnostics", |chat, call| async move {

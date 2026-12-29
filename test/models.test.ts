@@ -294,6 +294,58 @@ describe('the picker', () => {
     expect(models.mock.calls.slice(before)).toEqual([[provider, undefined], [provider, { ifUnknown: true }]]);
   });
 
+  it('asks again when another account took the place of one whose list was a saved one', async () => {
+    const row = (label: string, isDefault = true) => ({ id: 'opus', label, default: isDefault });
+    let account = 'one';
+    let hasTold = true;
+    models.mockImplementation(async (_: string, options?: { ifUnknown?: boolean }) => {
+      if (options?.ifUnknown) hasTold = true;
+      return hasTold ? { source: 'saved', models: [row(account === 'one' ? 'Opus 5.6' : 'Opus 5.5')] } : { source: 'known', models: [row('Opus', false)] };
+    });
+    mounted = await mount(React.createElement(Picker, { form: 'pill', provider, choice: { model: null, effort: null }, isNew: true, onChange }));
+    await settle();
+    expect(q('chat-model').textContent).toBe('Opus 5.6');
+    const before = models.mock.calls.length;
+    account = 'two';
+    hasTold = false;
+    await emit('chat:models', { provider });
+    await settle();
+    expect(q('chat-model').textContent).toBe('Opus 5.5');
+    await settle();
+    expect(models.mock.calls.slice(before)).toEqual([[provider, undefined], [provider, { ifUnknown: true }]]);
+  });
+
+  it('looks again for the next chat: the default may have changed in the settings of the program', async () => {
+    let own = 'Opus 5.6';
+    models.mockImplementation(async () => ({ source: 'saved', models: [{ id: 'own', label: own, default: true }] }));
+    const picker = (chatKey: string) => React.createElement(Picker, { form: 'pill', provider, choice: { model: null, effort: null }, isNew: true, chatKey, onChange });
+    mounted = await mount(picker('one'));
+    await settle();
+    own = 'Sonnet 5.6';
+    await mounted!.rerender(picker('two'));
+    await settle();
+    expect(q('chat-model').textContent).toBe('Sonnet 5.6');
+    expect(models.mock.calls.slice(-2)).toEqual([[provider, undefined], [provider, { ifUnknown: true }]]);
+  });
+
+  it('says the model that the settings of the project name, only in that project', async () => {
+    const rows = [{ id: 'opus', label: 'Opus 5.6', default: true }, { id: 'sonnet', label: 'Sonnet 5.6' }];
+    models.mockImplementation(async (_: string, options?: { projectId?: string }) => ({ source: 'live', models: rows, ...(options?.projectId === 'own' && { projectModel: 'sonnet' }) }));
+    const picker = (projectId: string, model: string | null = null) => React.createElement(Picker, { form: 'pill', provider, choice: { model, effort: null }, isNew: true, projectId, canReset: true, onChange });
+    mounted = await mount(picker('own'));
+    await settle();
+    expect(q('chat-model').textContent).toBe('Sonnet 5.6');
+    await click(q('chat-model'));
+    await settle();
+    expect(options()[0]).toEqual(['Default model (Sonnet 5.6)', true]);
+    await press(q('model-picker'), 'Escape');
+    await mounted!.rerender(picker('own', 'opus'));
+    expect(q('chat-model').textContent).toBe('Opus 5.6');
+    await mounted!.rerender(picker('other'));
+    await settle();
+    expect(q('chat-model').textContent).toBe('Opus 5.6');
+  });
+
   it('reads the list again when the program was updated', async () => {
     list({}, { id: 'opus', label: 'Opus 5.6', default: true });
     mounted = await mount(React.createElement(Picker, { form: 'pill', provider, choice: { model: null, effort: null }, isNew: true, onChange }));

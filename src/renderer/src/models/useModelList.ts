@@ -15,12 +15,17 @@ export interface ModelListState {
   list: ModelList | null;
   /** The program of the provider is being asked. */
   isReading: boolean;
+  /** How many answers came without asking the program: each may be of another account, version or default. */
+  looks: number;
 }
 
-const UNREAD: ModelListState = { list: null, isReading: false };
+const UNREAD: ModelListState = { list: null, isReading: false, looks: 0 };
 const NONE: ModelList = { source: 'none', models: [] };
 
 const useLists = create<Readonly<Record<ProviderId, ModelListState>>>(() => ({}));
+/** The models that the settings of a project name for its sessions, by provider and project. */
+const useProjectModels = create<Readonly<Record<string, string | null>>>(() => ({}));
+const inProject = (provider: ProviderId, projectId: string): string => `${provider} ${projectId}`;
 /** By provider the numbers of the last read and of the last one that was answered: an older answer that comes after it is dropped. */
 const reads = new Map<ProviderId, { last: number; answered: number }>();
 
@@ -29,7 +34,7 @@ const change = (provider: ProviderId, part: Partial<ModelListState>): void => {
 };
 
 /** Reads the list; the `options` say whether the program of the provider is asked for it (`window.mc.chat.models`). The rows that are there stay until the answer has some. */
-export async function readModels(provider: ProviderId, options?: { refresh?: boolean; ifUnknown?: boolean }): Promise<void> {
+export async function readModels(provider: ProviderId, options?: { refresh?: boolean; ifUnknown?: boolean; projectId?: string }): Promise<void> {
   const count = reads.get(provider) ?? { last: 0, answered: 0 };
   reads.set(provider, count);
   const read = ++count.last;
@@ -41,13 +46,15 @@ export async function readModels(provider: ProviderId, options?: { refresh?: boo
   } catch {
     list = { ...NONE, problem: 'failed' };
   }
+  if (options?.projectId !== undefined) useProjectModels.setState({ [inProject(provider, options.projectId)]: list.projectModel ?? null });
   if (read < count.answered) return;
   count.answered = read;
   const before = useLists.getState()[provider]?.list;
   // A list that could not be read again is no reason to take the last one away.
   if (list.models.length === 0 && before && before.models.length > 0) list = { ...before, source: before.source === 'live' ? 'saved' : before.source, problem: list.problem };
   rememberModels(provider, list.models);
-  change(provider, read === count.last ? { list, isReading: false } : { list });
+  const looks = (useLists.getState()[provider]?.looks ?? 0) + (options?.refresh || options?.ifUnknown ? 0 : 1);
+  change(provider, read === count.last ? { list, looks, isReading: false } : { list, looks });
 }
 
 /** Whose list a picker shows now. */
@@ -84,18 +91,22 @@ export interface ModelListUse {
   isReady?: boolean;
   /** What is on the screen has not begun, so nothing but the list says which model it gets. */
   isNew?: boolean;
+  /** Where it runs: the settings of a project may name a model of their own (`useProjectModel`). */
+  projectId?: string;
+  /** Which chat it is for: another one looks again, for the settings of the program may have changed meanwhile. */
+  chatKey?: string;
 }
 
 /** The list of `provider` (`null`: of none). */
-export function useModelList(provider: ProviderId | null, { isOpen = false, isReady = false, isNew = false }: ModelListUse = {}): ModelListState {
+export function useModelList(provider: ProviderId | null, { isOpen = false, isReady = false, isNew = false, projectId, chatKey }: ModelListUse = {}): ModelListState {
   const view = useProviderView(provider);
   // Another version may have others.
   const version = view?.version;
   useEffect(() => {
     if (provider === null) return;
     follow();
-    void readModels(provider);
-  }, [provider, isReady, version]);
+    void readModels(provider, projectId === undefined ? undefined : { projectId });
+  }, [provider, isReady, version, projectId, chatKey]);
   // The last list is there at once, and the program is asked again unless it told this one in this run.
   useEffect(() => {
     if (provider === null || !isOpen) return;
@@ -105,9 +116,13 @@ export function useModelList(provider: ProviderId | null, { isOpen = false, isRe
   }, [provider, isOpen]);
   const state = useLists((all) => (provider === null ? UNREAD : all[provider] ?? UNREAD));
   const isDue = isNew && state.list !== null && state.list.source !== 'live' && view !== undefined && whyNotReady(view) === null;
-  // An answer that is not live changes nothing here, so nobody asks in a loop.
-  useEffect(() => (provider !== null && isDue ? aside(() => void readModels(provider, { ifUnknown: true })) : undefined), [provider, isDue, version]);
+  // The answer to this counts as no look, so nobody asks in a loop.
+  useEffect(() => (provider !== null && isDue ? aside(() => void readModels(provider, { ifUnknown: true })) : undefined), [provider, isDue, version, state.looks]);
   return state;
 }
+
+/** The model that runs in a project when nobody chose one, if its own settings name one; `useModelList` with the project reads it. */
+export const useProjectModel = (provider: ProviderId, projectId?: string): string | undefined =>
+  useProjectModels((all) => (projectId === undefined ? undefined : all[inProject(provider, projectId)] ?? undefined));
 
 export const modelsOf = ({ list }: ModelListState): readonly ModelInfo[] => list?.models ?? NO_MODELS;

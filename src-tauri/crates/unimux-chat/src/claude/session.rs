@@ -17,6 +17,7 @@ use parking_lot::Mutex;
 use serde_json::{Map, Value, json};
 use tokio::io::AsyncWriteExt;
 use tokio::process::{ChildStdin, ChildStdout};
+use tokio::runtime::Handle;
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 use tokio::time::timeout;
@@ -37,6 +38,7 @@ use crate::event::{NoticeLevel, SessionEndReason, ThreadEvent};
 use crate::factory::AdapterContext;
 use crate::ids::{RequestId, ThreadId};
 use crate::mcp_inject;
+use crate::models::Leave;
 use crate::notices;
 use crate::service::ChatDeps;
 use crate::store::ChatDirs;
@@ -48,6 +50,8 @@ const PROMPT_TOOL: &str = "mcp__unimux__approval";
 const INTERRUPT_WAIT: Duration = Duration::from_secs(5);
 /// How long an idle process may take to end by itself. The quit gives every session 800 ms.
 const STOP_WAIT: Duration = Duration::from_millis(600);
+/// How long a process that told its models may take to end by itself: it may be writing a sign-in it renewed.
+const LIST_STOP_WAIT: Duration = Duration::from_secs(10);
 /// How long a process may run on after it closed its stdout.
 const EXIT_WAIT: Duration = Duration::from_secs(2);
 /// The last lines of stderr may arrive after the exit.
@@ -359,18 +363,57 @@ fn with_own(mut models: Vec<(ModelInfo, String)>, own: &Value) -> Vec<ModelInfo>
     models.into_iter().map(|(model, _)| model).collect()
 }
 
-/// The models a CLI started only to tell them lists; it gets no message, and it ends with the answer or with this future.
+/// A CLI that runs only to tell its models. It works with the sign-in of the user and may renew it, so once nobody waits for it
+/// any more its stdin closes, and it gets some time before it is killed.
+struct ListCli {
+    /// Taken by the drop.
+    open: Option<(ChildStdin, LineReader<ChildStdout>, ChildHandle, Leave)>,
+    runtime: Handle,
+}
+
+impl Drop for ListCli {
+    fn drop(&mut self) {
+        let Some((stdin, mut lines, mut process, mut leave)) = self.open.take() else { return };
+        // A runtime that ends drops this at once, and that kills it as well.
+        self.runtime.spawn(async move {
+            drop(stdin);
+            // Its stdout stays open: a write to a closed one could end it early.
+            let read_on = async {
+                while let Some(Ok(_)) = lines.next_line().await {}
+                std::future::pending::<()>().await;
+            };
+            let quit = async {
+                leave.quit().await;
+                tokio::time::sleep(STOP_WAIT).await;
+            };
+            tokio::select! {
+                _ = process.wait() => {}
+                () = read_on => {}
+                () = quit => {}
+                () = tokio::time::sleep(LIST_STOP_WAIT) => {}
+            }
+            // Also what it left running.
+            process.kill_tree();
+        });
+    }
+}
+
+/// The models a CLI started only to tell them lists; it gets no message, and it ends with the answer or with this future. None
+/// from one that ends or answers without telling any: it does not know a flag or the request, and asking again changes nothing.
 ///
 /// VERIFIED with 2.1.358: it answers both requests without a message, in under a second, and with these flags it runs no hook and
 /// no MCP server of the user and writes nothing below `projects`. The settings of the user are read, for they may name a model or
-/// a gateway; without that source some versions also clean up conversations the user wants to keep. A CLI that does not know one of
-/// the flags ends at once.
+/// a gateway; without that source some versions also clean up conversations the user wants to keep.
+///
+/// It relies on `--no-session-persistence`, `--setting-sources`, `--settings` and `--strict-mcp-config`. unimux asks for no
+/// version of Claude Code, and one that does not know a flag ends at once.
 pub(crate) async fn models_of_new(
     descriptor: &ProviderDescriptor,
     binary: &Path,
     base_env: &[(String, String)],
     env: &[(String, String)],
     data_dir: &Path,
+    leave: Leave,
 ) -> Result<Vec<ModelInfo>, ChatError> {
     let settings = ChatDirs::in_data_dir(data_dir).claude_list();
     ensure_private_dir(settings.parent().unwrap_or(data_dir))
@@ -385,28 +428,28 @@ pub(crate) async fn models_of_new(
     let (program, extra_env) = piped_start(binary, &argv, base_env, env).ok_or_else(refused)?;
     let options = PipedOptions { cwd: Some(data_dir.to_path_buf()), extra_env, ..PipedOptions::default() };
     let child = spawn_piped(&program, &options).map_err(|e| failed(e.to_string()))?;
-    let (mut stdin, stdout, mut process) = child.split();
+    let (stdin, stdout, process) = child.split();
+    let mut cli = ListCli { open: Some((stdin, LineReader::new(stdout, MAX_LINE), process, leave)), runtime: Handle::current() };
+    let Some((stdin, lines, ..)) = &mut cli.open else { return Ok(Vec::new()) };
     let requests = format!("{}\n{}\n", control_request(HELLO, "initialize"), control_request(OWN_MODEL, "get_settings"));
     let _ = stdin.write_all(requests.as_bytes()).await;
     let _ = stdin.flush().await;
 
-    let mut lines = LineReader::new(stdout, MAX_LINE);
     let (mut models, mut own) = (None, None);
     while models.is_none() || own.is_none() {
         let wait = if models.is_some() { OWN_MODEL_WAIT } else { Duration::MAX };
-        let Ok(Some(Ok(line))) = timeout(wait, lines.next_line()).await else { break };
+        let line = match timeout(wait, lines.next_line()).await {
+            Ok(Some(Ok(line))) => line,
+            Ok(Some(Err(e))) if models.is_none() => return Err(failed(e.to_string())),
+            _ => break,
+        };
         if let Some(hello) = answer_to(HELLO, &line) {
             models = Some(told_models(&hello));
         } else if let Some(answer) = answer_to(OWN_MODEL, &line) {
             own = Some(answer);
         }
     }
-    drop(stdin);
-    let _ = timeout(STOP_WAIT, process.wait()).await;
-    // Also what it left running.
-    process.kill_tree();
-    let models = models.ok_or_else(|| failed("Claude did not tell its models"))?;
-    Ok(with_own(models, &own.unwrap_or_default()))
+    Ok(with_own(models.unwrap_or_default(), &own.unwrap_or_default()))
 }
 
 struct Process {

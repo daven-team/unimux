@@ -481,17 +481,172 @@ async fn the_models_of_claude_are_read_without_a_message_once_for_a_chat_that_ha
     assert_eq!((marked(&h.svc.first_models(&claude).await), processes(&h)), (marked(&first), 3));
 }
 
+/// `fake-claude` running a scenario of `steps` after its start; the file can be written again for the next process.
+async fn claude_that_first(steps: &Value) -> (Harness, impl Fn(&Value) + use<>) {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("scenario.jsonl");
+    let write = move |steps: &Value| {
+        let turn = json!({ "phase": "turn", "n": "*", "steps": [{ "text": "ok" }, { "end": {} }] });
+        std::fs::write(dir.path().join("scenario.jsonl"), format!("{}\n{turn}\n", json!({ "phase": "init", "steps": steps })))
+            .unwrap();
+    };
+    write(steps);
+    (Harness::claude_with_scenario_file(&file).await, write)
+}
+
+const HOUR_MS: i64 = 60 * 60 * 1000;
+
 #[tokio::test]
-async fn a_claude_that_tells_no_models_is_asked_once_at_the_side_and_its_four_names_stay() {
-    let h = Harness::claude("no-such-scenario").await;
+async fn a_claude_that_knows_no_flag_of_the_list_is_asked_once_a_day_and_nothing_failed() {
+    let too_old = json!([{ "flag": "--no-session-persistence", "cases": { "present": [{ "stderr": "unknown option" }, { "exit": 1 }], "absent": [] } }]);
+    let (h, _scenario) = claude_that_first(&too_old).await;
     let claude = pid("claude");
-    for _ in 0..2 {
-        let list = h.svc.first_models(&claude).await;
-        assert_eq!((list.source, list.models.len(), processes(&h)), (ModelSource::Known, 5, 1));
+    // At the side, for a picker, and in the next run of the app.
+    for is_opened in [false, true, false, true] {
+        let list = if is_opened { h.svc.models(&claude, true).await } else { h.svc.first_models(&claude).await };
+        assert_eq!((list.source, list.models.len(), list.problem, processes(&h)), (ModelSource::Known, 5, None, 1));
+        h.deps.restart_models();
     }
-    // Who opens the picker asks again.
+    // What a session tells is there, and does not have the others asked again.
+    let t = h.thread().await;
+    h.say(&t, "x").await;
+    h.until_turn_end(&t).await;
     let list = h.svc.models(&claude, true).await;
-    assert_eq!((list.source, list.problem.is_some(), processes(&h)), (ModelSource::Known, true, 2));
+    assert_eq!((list.source, list.models.len(), list.problem, processes(&h)), (ModelSource::Live, 3, None, 2));
+    // A new version may know it.
+    h.deps.set_version("9.9.9");
+    h.svc.first_models(&claude).await;
+    assert_eq!(processes(&h), 3);
+}
+
+#[tokio::test]
+async fn a_model_outside_the_list_is_nobodys_and_the_account_is_not_asked_again() {
+    let (h, scenario) = claude_that_first(&json!([])).await;
+    let claude = pid("claude");
+    h.deps.set_account("one");
+    assert_eq!(marked(&h.svc.first_models(&claude).await), ["default*", "opus[1m]*", "haiku"]);
+    // The next day the user takes a model of a gateway: the mark of yesterday goes.
+    scenario(&json!([{ "ownModel": "their-own" }]));
+    h.deps.advance_clock(25 * HOUR_MS);
+    assert_eq!(
+        (marked(&h.svc.first_models(&claude).await), processes(&h)),
+        (vec!["default*".into(), "opus[1m]".into(), "haiku".into()], 2)
+    );
+    // Nothing is marked, and still nobody asks again: not in the next run, not after a way to another account and back.
+    h.deps.restart_models();
+    h.svc.first_models(&claude).await;
+    assert_eq!(processes(&h), 2);
+    for (account, asked) in [("two", 3), ("one", 3), ("two", 3)] {
+        h.deps.set_account(account);
+        h.svc.account_changed(&claude);
+        h.svc.first_models(&claude).await;
+        assert_eq!(processes(&h), asked, "{account}");
+    }
+}
+
+#[tokio::test]
+async fn the_model_claude_takes_by_itself_is_read_again_when_the_settings_change_and_after_a_day_of_sessions() {
+    let (h, scenario) = claude_that_first(&json!([])).await;
+    let claude = pid("claude");
+    let settings = |text: Value| {
+        std::fs::create_dir_all(h.home()).unwrap();
+        std::fs::write(h.home().join("settings.json"), text.to_string()).unwrap();
+    };
+    settings(json!({ "model": "opus" }));
+    assert_eq!(marked(&h.svc.first_models(&claude).await)[1..], ["opus[1m]*", "haiku"]);
+    // What has nothing to do with models changes nothing.
+    settings(json!({ "model": "opus", "theme": "dark" }));
+    h.svc.first_models(&claude).await;
+    assert_eq!(processes(&h), 1);
+    settings(json!({ "model": "haiku" }));
+    scenario(&json!([{ "ownModel": "claude-haiku-5-5" }]));
+    assert_eq!(
+        (marked(&h.svc.first_models(&claude).await)[1..].to_vec(), processes(&h)),
+        (vec!["opus[1m]".into(), "haiku*".into()], 2)
+    );
+    // Sessions tell the rows, but not this: it gets old all the same.
+    scenario(&json!([]));
+    h.deps.advance_clock(20 * HOUR_MS);
+    let t = h.thread().await;
+    h.say(&t, "x").await;
+    h.until_turn_end(&t).await;
+    h.deps.advance_clock(5 * HOUR_MS);
+    assert_eq!(
+        (marked(&h.svc.first_models(&claude).await)[1..].to_vec(), processes(&h)),
+        (vec!["opus[1m]*".into(), "haiku".into()], 4)
+    );
+}
+
+#[tokio::test]
+async fn a_session_of_a_newer_claude_does_not_keep_the_old_default() {
+    let h = Harness::claude("stream-text").await;
+    let claude = pid("claude");
+    h.svc.first_models(&claude).await;
+    h.deps.set_version("9.9.9");
+    let t = h.thread().await;
+    h.say(&t, "x").await;
+    h.until_turn_end(&t).await;
+    assert_eq!(marked(&h.svc.models(&claude, false).await), ["default*", "opus[1m]", "haiku"]);
+    assert_eq!((marked(&h.svc.first_models(&claude).await)[1].as_str(), processes(&h)), ("opus[1m]*", 3));
+}
+
+#[tokio::test]
+async fn nothing_starts_at_the_side_that_may_ask_for_a_sign_in_or_runs_code_of_the_user() {
+    let h = Harness::claude("stream-text").await;
+    let claude = pid("claude");
+    std::fs::create_dir_all(h.home()).unwrap();
+    std::fs::write(h.home().join("settings.json"), json!({ "awsAuthRefresh": "aws sso login" }).to_string()).unwrap();
+    assert_eq!((h.svc.first_models(&claude).await.source, processes(&h)), (ModelSource::Known, 0));
+    // Who opens the picker asks for it.
+    assert_eq!((h.svc.models(&claude, true).await.source, processes(&h)), (ModelSource::Live, 1));
+    // Pi loads the extensions of the user.
+    h.svc.first_models(&pid("pi")).await;
+    assert_eq!(processes(&h), 1);
+}
+
+#[tokio::test]
+async fn a_list_at_the_side_holds_up_no_picker_of_another_provider_and_ends_with_the_app() {
+    let (h, _scenario) = claude_that_first(&json!([{ "answersNothing": true }, { "sleepMs": 60_000 }])).await;
+    let start = |provider: &'static str| {
+        let svc = h.svc.clone();
+        tokio::spawn(async move {
+            if provider == "claude" { svc.first_models(&pid(provider)).await } else { svc.models(&pid(provider), true).await }
+        })
+    };
+    let started = std::time::Instant::now();
+    let runs = async |count: usize| {
+        while processes(&h) < count {
+            assert!(started.elapsed().as_secs() < 8, "the picker waits for the list at the side");
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    };
+    let aside = start("claude");
+    runs(1).await;
+    let picker = start("codex");
+    runs(2).await;
+    assert!(!aside.is_finished());
+
+    let quit = std::time::Instant::now();
+    h.svc.shutdown(std::time::Duration::ZERO).await;
+    assert!(quit.elapsed().as_secs() < 5, "{:?}", quit.elapsed());
+    assert_eq!(aside.await.unwrap().source, ModelSource::Known);
+    assert!(picker.await.unwrap().models.is_empty());
+    let before = processes(&h);
+    h.svc.models(&pid("claude"), true).await;
+    assert_eq!(processes(&h), before, "nothing starts once the app quits");
+}
+
+#[tokio::test]
+async fn a_claude_that_told_its_models_may_finish_what_it_writes() {
+    let (h, _scenario) = claude_that_first(&json!([{ "lingersMs": 1500 }])).await;
+    let asked = std::time::Instant::now();
+    assert_eq!(h.svc.first_models(&pid("claude")).await.source, ModelSource::Live);
+    let has_ended = || h.fake_log().iter().any(|line| line["ended"] == true);
+    assert!(!has_ended(), "nobody waits for it");
+    while !has_ended() {
+        assert!(asked.elapsed().as_secs() < 20, "it was killed");
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
 }
 
 #[tokio::test]

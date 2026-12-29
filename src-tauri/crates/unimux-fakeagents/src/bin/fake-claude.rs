@@ -90,6 +90,12 @@ struct Claude {
     interrupted: bool,
     /// `{"keepsQueued":true}`: an older CLI, whose queue an interrupt cannot empty.
     keeps_queued: bool,
+    /// `{"ownModel":"id"}`: the model the settings of the user name.
+    own_model: Option<Value>,
+    /// `{"lingersMs":n}`: it has that long to do after its stdin closed, and logs `ended` then.
+    lingers_ms: Option<u64>,
+    /// `{"answersNothing":true}`: it hangs, whatever it is asked.
+    answers_nothing: bool,
     session: Session,
     partial: bool,
     script: Script,
@@ -154,6 +160,9 @@ impl Claude {
             queue: VecDeque::new(),
             interrupted: false,
             keeps_queued: false,
+            own_model: None,
+            lingers_ms: None,
+            answers_nothing: false,
             script: Script::from_env(BINARY)?,
             mcp: None,
             turn: None,
@@ -193,6 +202,10 @@ impl Claude {
         }
         if self.results > 0 {
             self.write_transcript(&[claude::cost_state(&self.session.id, &self.totals)])?;
+        }
+        if let Some(ms) = self.lingers_ms {
+            std::thread::sleep(Duration::from_millis(ms));
+            self.log.write(&json!({ "ended": true }));
         }
         Ok(i32::from(self.last_failed))
     }
@@ -247,11 +260,16 @@ impl Claude {
     fn receive(&mut self, message: Value) {
         match message["type"].as_str() {
             Some("user") => self.queue.push_back(message),
+            Some("control_request") if self.answers_nothing => {}
             Some("control_request") => {
                 let queued: Vec<Value> = self.queue.iter().filter_map(|m| m.get("uuid").cloned()).collect();
                 let is_interrupt = message["request"]["subtype"] == "interrupt";
                 let cancels = is_interrupt && message["request"]["cancel_queued"] == true && !self.keeps_queued;
-                write_stdout(&claude::control_response(&message, &queued, cancels.then_some(queued.as_slice())));
+                let mut answer = claude::control_response(&message, &queued, cancels.then_some(queued.as_slice()));
+                if let (Some(own), true) = (&self.own_model, message["request"]["subtype"] == "get_settings") {
+                    answer["response"]["response"]["applied"]["model"] = own.clone();
+                }
+                write_stdout(&answer);
                 if cancels {
                     self.queue.clear();
                 }
@@ -516,6 +534,9 @@ impl Driver for Claude {
             "toolUse" => self.tool_use(value),
             "toolResult" => self.tool_result(value)?,
             "keepsQueued" => self.keeps_queued = true,
+            "ownModel" => self.own_model = Some(value.clone()),
+            "answersNothing" => self.answers_nothing = true,
+            "lingersMs" => self.lingers_ms = value.as_u64(),
             "rateLimit" => write_stdout(&self.session.rate_limit(value)),
             "apiError" => {
                 self.close_message(false);

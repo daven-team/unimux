@@ -56,6 +56,7 @@ impl WireSink for Window {
 
 pub struct Harness {
     pub svc: Arc<ChatService>,
+    pub deps: Arc<FakeDeps>,
     pub dir: TempDir,
     window: Arc<Window>,
     _server: Arc<McpServer>,
@@ -101,11 +102,12 @@ impl Harness {
                 token: issuer.issue_token(&thread_key(&thread.0)),
                 servers: Vec::new(),
             });
-        let svc = ChatService::new(Arc::new(deps), dir.path().join("data"));
+        let deps = Arc::new(deps);
+        let svc = ChatService::new(deps.clone(), dir.path().join("data"));
         let _ = bridge.0.set(Arc::downgrade(&svc));
         let window = Arc::new(Window::default());
         svc.attach_window("main", window.clone());
-        Harness { svc, dir, window, _server: server }
+        Harness { svc, deps, dir, window, _server: server }
     }
 
     /// A new thread, shown in the window.

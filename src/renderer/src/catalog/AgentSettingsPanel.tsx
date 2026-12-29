@@ -312,7 +312,7 @@ function NewChats({ agentRef, projectId, provider }: { agentRef: string; project
   const { tr } = useI18n();
   const settings = useStore((st) => st.s.settings);
   const agent = useAgent(agentRef);
-  const { name, effort } = useModelWords(agent.provider, useDraftChoice({ agentRef, projectId, model: null, permission: null }), null, { isNew: agent.provider !== provider });
+  const { name, effort } = useModelWords(agent.provider, useDraftChoice({ agentRef, projectId, model: null, permission: null }), null, { isNew: agent.provider !== provider, projectId });
   if (agent.provider === provider) return null;
   const model = [providerDisplayName(agent.provider, settings), name, effort].filter(Boolean).join(', ');
   return <p className="agent-panel__note" data-testid="agent-panel-new-chats">{tr('Nowe czaty z tym agentem: {model}', { model })}</p>;
