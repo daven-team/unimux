@@ -76,9 +76,10 @@ export function guardEnv(env, { realPrograms = [] } = {}) {
   out.MC_CLI_NO_REGISTRY = '1';
   // 1.2.8 takes `none` for the name of a script that is not there: it asks PowerShell too, but without the user's profile.
   if (!out.MC_CLI_PROBE_PROFILE || !isOurs(out.MC_CLI_PROBE_PROFILE)) out.MC_CLI_PROBE_PROFILE = 'none';
-  // Alerts play in the page, wherever its window is: nobody at this computer hears a check.
+  // Alerts play in the page, wherever its window is: nobody at this computer hears a check. And the page knows that a script drives it
+  // (`navigator.webdriver`): it opens nothing by itself over what the script wants to see (components/news/newsSeen.ts).
   const pageArgs = out.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS ?? '';
-  if (WINDOWS && !pageArgs.includes('--mute-audio')) out.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = `${pageArgs} --mute-audio`.trim();
+  if (WINDOWS) out.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = [pageArgs, ...['--mute-audio', '--enable-automation'].filter((arg) => !pageArgs.includes(arg))].join(' ').trim();
   out.MC_CLI_ROOTS = [...new Set([...ROOTS, ...onD, ...kept])].join(delimiter);
   return out;
 }

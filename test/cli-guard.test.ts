@@ -32,8 +32,8 @@ describe('guardEnv', () => {
   });
 
   it.runIf(windows)('keeps the app mute, whatever else its pages are started with', () => {
-    expect(guard({}).WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS).toBe('--mute-audio');
-    expect(guard({ WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--lang=pl' }).WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS).toBe('--lang=pl --mute-audio');
+    expect(guard({}).WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS).toBe('--mute-audio --enable-automation');
+    expect(guard({ WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--lang=pl' }).WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS).toBe('--lang=pl --mute-audio --enable-automation');
   });
 
   it('never leaves the real ~/.codex, also when a script takes CODEX_HOME out', () => {
