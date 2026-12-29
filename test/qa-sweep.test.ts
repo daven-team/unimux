@@ -12,6 +12,8 @@ const css = files(root).map((p) => ({ file: relative(root, p).replace(/\\/g, '/'
 const hits = (re: RegExp) => css.flatMap(({ file, lines }) => lines.flatMap((l, i) => (re.test(l) ? [`${file}:${i + 1}`] : [])));
 
 const IMPORTANT_ALLOWED: string[] = [
+  // The engine of the living face writes the size of its canvas as inline styles.
+  'agent/facePicture.css|width: var(--live-side) !important; height: var(--live-side) !important;',
   // xterm writes the place and the width of its scrollbar thumb as inline styles.
   'styles.css|.term-host .xterm-scrollable-element > .scrollbar.vertical > .slider',
   'styles.css|.term-host .xterm-scrollable-element > .scrollbar.vertical > .slider.active',
@@ -22,10 +24,12 @@ const IMPORTANT_ALLOWED: string[] = [
   'styles.css|html[data-window-shown="false"] *, html[data-window-shown="false"] *::before, html[data-window-shown="false"] *::after',
 ];
 /** Selectors of xterm and CodeMirror internals, and the message field of a chat: it has the focus nearly all the time, so its caret says it.
-    The rows of the waiting messages and the table of a database draw the line inside: what scrolls would cut or cover the ring. */
+    The rows of the waiting messages and the table of a database draw the line inside: what scrolls would cut or cover the ring.
+    The side of SFTP that Delete and F5 act on says so after a click of the mouse too. */
 const FOCUS_ALLOWED = [
   '.xterm', '.cm-', '.chat-composer:has(.chat-composer__field:focus-visible)',
   '.chat-queue__row.ui-button:focus-visible', '.db-grid-box:has(> .db-grid:focus-visible)::after',
+  ':where(.sftp-panes:not(.single)) .sftp-list:focus',
 ];
 
 interface Rule { selector: string; body: string; line: number }

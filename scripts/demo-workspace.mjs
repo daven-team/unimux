@@ -23,6 +23,7 @@ import { delimiter, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { Redis } from 'ioredis';
 import { scrubAppEnv } from './app-env.mjs';
+import { freshUi } from './fresh-ui.mjs';
 import { killTree, startTestServer, writeKnownHost } from './ssh-ui-lib.mjs';
 import { ROOT, freePort, isMainPage, quitApp, sleep, spawnApp } from './real-app.mjs';
 import { tid, tidStart } from './testids.mjs';
@@ -550,6 +551,7 @@ async function waitForTarget(port, match, proc, label, ms = 30000) {
 
 /** A DevTools connection to one page of the app with the helpers the capture scripts drive it with. */
 async function connectPage(target, proc, theme) {
+  await freshUi(target.webSocketDebuggerUrl);
   const socket = new WebSocket(target.webSocketDebuggerUrl);
   await new Promise((r, j) => { socket.addEventListener('open', r, { once: true }); socket.addEventListener('error', j, { once: true }); });
   const pending = new Map(), exceptions = [];

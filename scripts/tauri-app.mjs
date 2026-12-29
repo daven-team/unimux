@@ -1,6 +1,7 @@
 // Real-app harness of the Tauri build (1.2.0, PLAN F13): start the `check` build (release profile with the dev-overrides and
 // test-bridge features) on a scratch data dir and a scratch home, drive it over the WebView2 DevTools protocol, and end only
 // the processes it started. Never the real %APPDATA%\unimux, ~/.claude or ~/.codex.
+import { freshUi } from './fresh-ui.mjs';
 import { spawn, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
@@ -92,6 +93,7 @@ export async function connectPage(port, { timeoutMs = 30000, match } = {}) {
     } catch { /* not up yet */ }
     if (!target) await sleep(250);
   }
+  await freshUi(target.webSocketDebuggerUrl);
   const ws = new WebSocket(target.webSocketDebuggerUrl);
   await new Promise((res, rej) => { ws.onopen = res; ws.onerror = rej; });
   let id = 0;
