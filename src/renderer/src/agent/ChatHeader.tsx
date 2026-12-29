@@ -24,6 +24,7 @@ import { agentTransportOf } from './composerLogic';
 import { canHandOver, openInTerminal } from './handover';
 import { asksNobody, levelOn, PERMISSION_LABELS, permissionChoices, permissionNote } from './headerLogic';
 import { shownTitle } from './machineLine';
+import { askNewChat } from './newChat';
 import { RenameField } from './RenameField';
 import { isStarting, useThread } from './threadIndex';
 import { useThreadValue } from './threadStore';
@@ -196,6 +197,8 @@ function ThreadHeader({ thread }: { thread: ChatThread }) {
   const title = shownTitle(thread);
   const permission = usePermission(thread.provider, thread.permission, (level) => void setThreadPermission(thread, level));
   const menu: MenuItem[] = [
+    // In a group the agent is one of several.
+    ...(thread.channelId === undefined ? [{ id: 'new', label: tr('Nowy czat'), icon: 'chat-plus' as const, testId: 'chat-new', onSelect: () => void askNewChat(thread.id) }] : []),
     { id: 'rename', label: tr('Zmień nazwę czatu'), icon: 'edit', testId: 'chat-rename', onSelect: () => setRenaming(true) },
     permission.entry,
     ...(canHandOver(thread.provider)

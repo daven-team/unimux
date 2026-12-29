@@ -145,7 +145,7 @@ export function RightPanel({ resize }: { resize?: PanelResizeProps }) {
           </div>
         )}
         {detail && (
-          <div key={`${detail.owner}:${detail.kind}`} className="right-panel__content" data-testid="right-panel-detail">
+          <div key={`${detail.owner}:${detail.kind}`} className="right-panel__content" data-testid="right-panel-detail" data-detail-of={detail.owner}>
             <DetailContext.Provider value={detail}>
               <ErrorBoundary name={`right-${detail.kind}`} fallback={(retry) => <PanelFallback retry={retry} />}><Content entry={RIGHT_DETAILS[detail.kind]} slot={detail.owner} onEscape={onEscape} /></ErrorBoundary>
             </DetailContext.Provider>

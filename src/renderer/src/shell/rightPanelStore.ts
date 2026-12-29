@@ -32,12 +32,16 @@ import { leaveMainViews } from './railView';
 export interface DetailHooks {
   /** Whether something typed would be lost with it. */
   isDirty?: () => boolean;
+  /** Its own question before it is lost; without it the one about changes that were not saved. */
+  ask?: () => Promise<boolean>;
   /** It is gone. */
   onClose?: () => void;
 }
 
 interface RightPanelStore extends Omit<RightState, 'library'> {
   isChatOpen: boolean;
+  /** The thread in the chat; null: none, or one that has not begun. */
+  chatId: string | null;
   /** The panel opened last: the one that stays where there is room for one only. */
   last: PanelSide;
   /** The same beside a page, where both were called back for that page only. */
@@ -67,7 +71,7 @@ interface RightPanelStore extends Omit<RightState, 'library'> {
 export const HISTORY_SLOT = 'tab:history';
 
 export const useRightPanel = create<RightPanelStore>(() => ({
-  tab: null, details: {}, isChatOpen: false, last: 'left', pageLast: 'left', hidden: null, lastTab: null, teamOf: null, grown: null, available: window.innerWidth, live: {}, slots: {}, placed: {}, head: null, focusSeq: 0,
+  tab: null, details: {}, isChatOpen: false, chatId: null, last: 'left', pageLast: 'left', hidden: null, lastTab: null, teamOf: null, grown: null, available: window.innerWidth, live: {}, slots: {}, placed: {}, head: null, focusSeq: 0,
 }));
 
 const hooks = new Map<string, DetailHooks>();
@@ -124,7 +128,7 @@ export function frameNow(): FrameNow {
     team: mode === 'cli' && isMain && s.activeProjectId !== null && ((st.tab === 'team' && st.teamOf === s.activeProjectId) || hasTeamWork(s.automation, s.activeProjectId)),
     library: hasLibrary,
   };
-  const workKey = surface === 'file' || surface === 'split' ? fileKey(fileId!) : surface === 'form' ? `form:${form}` : surface;
+  const workKey = surface === 'file' || surface === 'split' ? fileKey(fileId!) : surface === 'form' ? `form:${form}` : surface === 'agent' && st.chatId !== null ? chatKey(st.chatId) : surface;
   const view = rightView({ tab: st.tab, details: st.details, library: s.libraryOpen || st.hidden?.library === true, isHidden: st.hidden !== null }, work, workKey, page, ui.pageRight);
   const isLeftOpen = !sidePanelFolded({ collapsed: s.sidebarCollapsed, page, pagePanel: ui.pagePanel });
   const fit = (isDivided: boolean, hasLeft = isLeftOpen, hasRight = view.isOpen): Frame => fitFrame({
@@ -190,6 +194,9 @@ export function useFrame<T>(select: (frame: FrameNow) => T): T {
 
 /** The work of a file, database or Redis tab. */
 export const fileKey = (id: string): string => `file:${id}`;
+
+/** The work of a chat that has begun: what belongs to it goes and comes back with it. */
+export const chatKey = (threadId: string): string => `chat:${threadId}`;
 
 /** Whether the panel shows this tab, with no detail over it. */
 export const isTabShown = ({ right, view }: FrameNow, tab: RightTab): boolean => right > 0 && view.tab === tab && view.detail === null;
@@ -314,8 +321,8 @@ export function toggleTeam(isByKey = false): void {
 /** The tab is on the screen with something in it: when the last of that is removed it stays. */
 export const keepTeam = (projectId: string): void => { if (useRightPanel.getState().teamOf !== projectId) useRightPanel.setState({ teamOf: projectId }); };
 
-/** Agent mode tells whether a chat is open. */
-export const setChatOpen = (isChatOpen: boolean): void => useRightPanel.setState({ isChatOpen });
+/** Agent mode tells whether a chat is open, and which one. */
+export const setChatOpen = (isChatOpen: boolean, chatId: string | null = null): void => useRightPanel.setState({ isChatOpen, chatId });
 
 // ── details ─────────────────────────────────────────────────────────────────
 
@@ -352,7 +359,7 @@ export function closeDetail(owner = frameNow().view.detail?.owner): boolean | Pr
   if (!hasUnsaved(detail.owner)) { close(); return true; }
   // The question is about something that can be seen.
   unhide();
-  return askToDrop().then((yes) => {
+  return (hooks.get(detail.owner)?.ask ?? askToDrop)().then((yes) => {
     // Another one took its place while the question was open.
     if (yes && useRightPanel.getState().details[detail.owner] === detail) close();
     return yes;
@@ -396,6 +403,14 @@ export function isRightTaken(): boolean {
   const { page, view } = frameNow();
   // Beside a page only the Library is opened.
   return isTypingInRight() || (view.detail !== null && page === null);
+}
+
+/** Before the work that came to the front asks whether the user is typing somewhere: a field in the detail of the work that
+ *  left goes with it, so it lets go of the focus. */
+export function leaveGoneDetail(): void {
+  const active = document.activeElement as HTMLElement | null;
+  const owner = active?.closest<HTMLElement>('[data-detail-of]')?.dataset.detailOf;
+  if (owner !== undefined && owner !== frameNow().view.detail?.owner) active!.blur();
 }
 
 /** Does what takes something out of the panel. A focus that goes with it returns to what opened it, else to what opened the panel, else to its button. */

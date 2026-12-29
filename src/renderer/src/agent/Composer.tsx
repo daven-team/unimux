@@ -44,7 +44,7 @@ import { fieldCard, isConsent, takeText, useCardOfField, writesFor, writing, typ
 import { sameQuotes, splitQuotes, withQuotes } from './quotes';
 import { enterChoice, SlashPrompts, slashPrompts, slashSkills, useSlashSkills, type SlashChoice } from './SlashPrompts';
 import { shownTitle } from './machineLine';
-import { isStarting, useThread } from './threadIndex';
+import { getThread, isStarting, useThread } from './threadIndex';
 import { hasAnswered, heldMessage } from './threadModel';
 import { useThreadValue } from './threadStore';
 import { modText, sendKeyText, useSendKey } from './sendKey';
@@ -173,6 +173,7 @@ function MessageBox({ id, field, place, threadId, provider, caps = null, isGroup
   }
 
   function run(command: TypedCommand, chat: string): void {
+    if (command.kind !== 'new' && getThread(chat)?.archived) return toast(say('Ten czat jest w archiwum. Najpierw go przywróć.'));
     if (command.kind === 'aside' && !isAnswered(chat)) return toast(say('Najpierw poczekaj na pierwszą odpowiedź agenta.'));
     setSlash(false);
     changeContent(id, { text: '' });
@@ -335,7 +336,7 @@ function MessageBox({ id, field, place, threadId, provider, caps = null, isGroup
   function openPlus(at: HTMLElement): void {
     openMenuAt(at, plusItems({
       id, threadId, isGroup, sees, laterKey,
-      canAside: canAskAside(transport, caps),
+      canAside: canAskAside(transport, caps) && !(threadId !== null && getThread(threadId)?.archived),
       isAnswered: threadId !== null && isAnswered(threadId),
       canWait: canWait && !isEmpty && !isDictated,
       addFiles: () => void choose(),

@@ -10,6 +10,10 @@ export const RING_STEP = 4.5;
 /** The default ring size, in px (the rail rings). */
 export const RING_SIZE = 34;
 
+/** The ring of what is used, which stands where an icon would: its size and its stroke, in px. */
+export const USED_RING_SIZE = 18;
+export const USED_RING_STROKE = 2;
+
 /** Remaining percent under which a window turns warning, and under which it turns danger. */
 export const WARNING_UNDER = 30;
 export const DANGER_UNDER = 10;
@@ -67,6 +71,9 @@ export function ringArcs(o: { outer: number | null; inner?: number | null; size:
   const pace = clampPercent(o.pace);
   return { outer: arc(radii.outer, o.outer), inner: arc(radii.inner, o.inner), paceAngle: pace == null ? null : pace * 3.6 };
 }
+
+/** The arc of what is used in a ring of `size` px; a value that is no number is nothing. */
+export const usedArc = (used: number, size: number): RingArc => arc((size - USED_RING_STROKE) / 2 - 1, clampPercent(used) ?? 0)!;
 
 /** The point at `angle` degrees clockwise from 12 o'clock on a circle of radius `r` around (`c`, `c`). */
 export function pointAt(c: number, r: number, angle: number): { x: number; y: number } {

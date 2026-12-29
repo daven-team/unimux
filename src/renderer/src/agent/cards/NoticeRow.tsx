@@ -11,6 +11,7 @@ import { chatFailure } from '../chatCall';
 import { chatHost } from '../chatHost';
 import { changeContent } from '../composerContent';
 import { composerField } from '../composerField';
+import { shortTokens } from '../context/tokens';
 import { START_REFUSALS, startNotice } from '../nextStep';
 import { fixOf, toldText, useProviderFix } from '../providerFix';
 import { useThread } from '../threadIndex';
@@ -30,8 +31,15 @@ const NOTICES: Readonly<Record<string, MessageKey>> = {
   'chat.compact.nothing': 'Nie ma jeszcze czego skracać.',
 };
 
+/** The numbers of a summary as the ring says them, and its reason in the language of the app when the service has a text for it. */
+function saidParams(key: string, params: Record<string, string>, { language, errorText }: ReturnType<typeof useI18n>): Record<string, string> {
+  if (key === 'chat.compacted') return Object.fromEntries(Object.entries(params).map(([name, value]) => [name, /^\d+$/.test(value) ? shortTokens(Number(value), language) : value]));
+  return key === 'chat.compact.failed' && params.reason !== undefined ? { ...params, reason: errorText(params.reason) } : params;
+}
+
 export function NoticeRow({ entry: { id, level, key, params, at } }: { entry: Extract<Entry, { kind: 'notice' }> }) {
-  const { tr } = useI18n();
+  const i18n = useI18n();
+  const { tr } = i18n;
   const threadId = useRowThread();
   const thread = useThread(threadId);
   const provider = thread?.provider;
@@ -70,7 +78,7 @@ export function NoticeRow({ entry: { id, level, key, params, at } }: { entry: Ex
   const fixes = fixOf(code);
   const fix = useProviderFix(isLast ? fixes : null, provider, { failedAt: at, onSignedIn: () => void sendFirst(), again: isWaiting ? again : undefined, model: { id: thread?.model ?? null, pick: () => chatHost().openModelPicker(threadId) } });
   // The service sends keys of the message tables; one it does not know yet shows as it is.
-  const text = key === WAITS_FOR_TEAM && !isHeld ? tr('Wiadomość czekała na wznowienie automatyzacji.') : tr(NOTICES[key] ?? (key as MessageKey), params);
+  const text = key === WAITS_FOR_TEAM && !isHeld ? tr('Wiadomość czekała na wznowienie automatyzacji.') : tr(NOTICES[key] ?? (key as MessageKey), saidParams(key, params, i18n));
   if (level === 'info') {
     const line = (
       <div className="chat-notice-line">
