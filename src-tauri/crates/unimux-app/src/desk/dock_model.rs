@@ -40,11 +40,11 @@ const GOODBYE_MS: i64 = 4_000;
 /// The dock the user has just asked for stays so long over a window, so they see where it goes.
 const ASKED_MS: i64 = 5_000;
 
-/// An agent that has something on the dock: its chats, and those of its helpers that wait for the user.
+/// An agent that has something on the dock: its chats, and those it started as copies of itself that wait for the user.
 struct Group<'a> {
     agent: &'a Agent,
     chats: Vec<&'a ChatThread>,
-    helpers: Vec<&'a ChatThread>,
+    copies: Vec<&'a ChatThread>,
     /// The user has worked with it: an automation alone does not make it one of those used last.
     is_used: bool,
 }
@@ -73,7 +73,7 @@ fn state_of(thread: &ChatThread) -> State {
         () if thread.missed.is_some() => State::Missed,
         () if is_limited || thread.resume_at.is_some() => State::Limit,
         () if thread.standstill.is_some() => State::CutOff,
-        () if thread.unread > 0 => State::Done,
+        () if thread.letters() > 0 => State::Done,
         () => State::Rest,
     }
 }
@@ -98,7 +98,7 @@ type News = (ThreadId, State, u32, i64);
 fn news_of(thread: &ChatThread) -> Option<News> {
     let state = state_of(thread);
     let since = if needs(thread, Seen::default()) { waits_since(thread) } else { 0 };
-    (!matches!(state, State::Rest | State::Limit)).then(|| (thread.id.clone(), state, thread.unread, since))
+    (!matches!(state, State::Rest | State::Limit)).then(|| (thread.id.clone(), state, thread.letters(), since))
 }
 
 fn mood_of(state: State) -> Mood {
@@ -116,7 +116,7 @@ impl<'a> Group<'a> {
     /// The chat of it that has waited for the user the longest.
     fn longest_wait(&self, watched: &HashSet<ThreadId>) -> Option<&'a ChatThread> {
         let waits = |thread: &&&ChatThread| needs(thread, Seen { shown: watched.contains(&thread.id), ..Seen::default() });
-        self.chats.iter().chain(&self.helpers).filter(waits).min_by_key(|thread| waits_since(thread)).copied()
+        self.chats.iter().chain(&self.copies).filter(waits).min_by_key(|thread| waits_since(thread)).copied()
     }
 
     /// The chat whose state is that of the agent.
@@ -131,42 +131,41 @@ impl<'a> Group<'a> {
 
     /// With something of it the agent is on the dock without a pin.
     fn news(&self) -> Vec<News> {
-        self.chats.iter().chain(&self.helpers).filter_map(|thread| news_of(thread)).collect()
+        self.chats.iter().chain(&self.copies).filter_map(|thread| news_of(thread)).collect()
     }
 
     fn unread(&self) -> u32 {
-        self.chats.iter().map(|thread| thread.unread).sum()
+        self.chats.iter().map(|thread| thread.letters()).sum()
     }
 
     fn used_at(&self) -> i64 {
         self.chats.iter().map(|thread| thread.ordered_at()).max().unwrap_or(0)
     }
 
-    fn first_at(&self) -> i64 {
-        self.chats.iter().map(|thread| thread.created_at).min().unwrap_or(0)
-    }
-
-    /// Which chat a click opens (`chatToOpen` of chatList.ts): the longest wait, else the newest news, else the one shown last
-    /// in this run, else the one used last. `shown`: the latest first.
+    /// Which chat a click opens (`chatToOpen` of chatList.ts): the longest wait, else the newest news, else the last words when
+    /// the user has not seen them (an answer to another agent), else the one shown last in this run, else the one used last. The
+    /// news come first here: they are the number on the seat, which says nothing of the last words. `shown`: the latest first.
     fn chat_to_open(&self, shown: &[ThreadId]) -> Option<&'a ChatThread> {
         let mut newest: Vec<&'a ChatThread> = self.chats.clone();
         newest.sort_by(|a, b| b.ordered_at().cmp(&a.ordered_at()).then_with(|| a.id.0.cmp(&b.id.0)));
         let failed = |t: &&&ChatThread| t.unseen_failure.is_some_and(|kind| kind != FailKind::Limit);
         self.longest_wait(&HashSet::new())
             .or_else(|| newest.iter().find(failed).copied())
-            .or_else(|| newest.iter().find(|t| t.unread > 0).copied())
+            .or_else(|| newest.iter().find(|t| t.letters() > 0).copied())
+            .or_else(|| newest.first().filter(|t| t.unread > 0).copied())
             .or_else(|| shown.iter().find_map(|id| newest.iter().find(|t| t.id == *id).copied()))
             .or_else(|| newest.first().copied())
     }
 }
 
-/// The chat that started a helper, or the chat that started that one.
+/// Where a chat stands (`makerOf` of chatList.ts): a copy of an agent that the user never wrote to with the chat that started it,
+/// or with the one that started that; every other chat by itself, whoever started it.
 fn host_of<'a>(thread: &'a ChatThread, threads: &HashMap<&str, &'a ChatThread>) -> &'a ChatThread {
     let mut host = thread;
     // As many steps as there can be; a circle ends too.
     for _ in 0..threads.len() {
         let parent = host.spawn.as_ref().filter(|_| !host.user_wrote).and_then(|spawn| spawn.by_thread_id.as_deref());
-        match parent.and_then(|id| threads.get(id)).filter(|parent| !parent.archived) {
+        match parent.and_then(|id| threads.get(id)).filter(|parent| !parent.archived && parent.agent_ref == host.agent_ref) {
             Some(parent) => host = parent,
             None => break,
         }
@@ -174,29 +173,45 @@ fn host_of<'a>(thread: &'a ChatThread, threads: &HashMap<&str, &'a ChatThread>) 
     host
 }
 
-/// The agents with chats, by the rules of the list: a helper the user never wrote to belongs to the chat that started it, and
-/// one that a machine started shows only what nobody else would tell.
+/// A copy of an agent whose first chat was put away: that brings no chat into the open that was in none before.
+fn lost_its_maker(facts: &Facts, thread: &ChatThread) -> bool {
+    let maker = thread.spawn.as_ref().and_then(|spawn| spawn.by_thread_id.as_ref());
+    maker.and_then(|id| facts.archived.get(id)).is_some_and(|agent_ref| *agent_ref == thread.agent_ref)
+}
+
+/// The user has worked in it: they began it or wrote in it.
+fn is_used(thread: &ChatThread) -> bool {
+    thread.user_wrote || thread.spawn.is_none() && thread.automation.is_none() && thread.channel_id.is_none()
+}
+
+/// The agents with chats, by the rules of the list (`isListed` of chatList.ts): a chat that another agent started is one of its
+/// own agent, and a copy or one of an automation or a group shows only what nobody else would tell.
 fn groups(facts: &Facts) -> Vec<Group<'_>> {
     let agents: HashMap<&str, &Agent> = facts.agents.iter().map(|agent| (agent.agent_ref.as_str(), agent)).collect();
     let threads: HashMap<&str, &ChatThread> = facts.threads.iter().map(|thread| (thread.id.0.as_str(), thread)).collect();
     let mut found: Vec<Group> = Vec::new();
     for thread in facts.threads.iter().filter(|thread| !thread.archived) {
         let host = host_of(thread, &threads);
-        let is_helper = host.id != thread.id;
-        let is_plain = thread.user_wrote || thread.automation.is_none() && thread.spawn.is_none() && thread.channel_id.is_none();
+        let is_copy = host.id != thread.id;
+        let is_by_itself = thread.automation.is_none() && thread.channel_id.is_none();
+        let is_used = is_used(thread);
         let waits = needs(thread, Seen::default());
-        let is_told = if is_helper { waits } else { is_plain || waits || thread.unseen_failure.is_some() };
+        let is_told = if is_copy {
+            waits
+        } else {
+            is_used || is_by_itself && !lost_its_maker(facts, thread) || waits || thread.unseen_failure.is_some()
+        };
         let Some(agent) = agents.get(host.agent_ref.as_str()).filter(|_| is_told) else { continue };
         let at = found.iter().position(|group| group.agent.agent_ref == agent.agent_ref).unwrap_or_else(|| {
-            found.push(Group { agent, chats: Vec::new(), helpers: Vec::new(), is_used: false });
+            found.push(Group { agent, chats: Vec::new(), copies: Vec::new(), is_used: false });
             found.len() - 1
         });
         let group = &mut found[at];
-        if is_helper {
-            group.helpers.push(thread);
+        if is_copy {
+            group.copies.push(thread);
         } else {
             group.chats.push(thread);
-            group.is_used |= is_plain;
+            group.is_used |= is_used;
         }
     }
     found
@@ -308,7 +323,7 @@ impl Dock {
         }
         self.open = open;
         let pins = pins_of(facts, &groups);
-        if !choice.on || groups.is_empty() && pins.is_empty() {
+        if !choice.on || !has_face(&groups, &pins) && !self.has_visitor(facts.now) {
             (self.all, self.seated, self.tuck) = (Vec::new(), Vec::new(), Tuck::New);
             return None;
         }
@@ -421,6 +436,17 @@ impl Dock {
         group.news().iter().any(|one| !known.is_some_and(|known| known.contains(one)))
     }
 
+    /// Nobody goes under the pointer.
+    fn is_held(&self) -> bool {
+        self.over.is_some() || !self.menu.is_empty() || self.is_dragged
+    }
+
+    /// Somebody without a pin still has a seat, for the last seconds or because their chat is open.
+    fn has_visitor(&self, now: i64) -> bool {
+        let stays = |held: &Held| !held.is_pinned && held.leaves.is_none_or(|at| now < at);
+        self.open.is_some() || !self.all.is_empty() && self.is_held() || self.all.iter().any(stays)
+    }
+
     /// Who has a seat now.
     fn settle(&mut self, facts: &Facts, groups: &[Group], pins: &[String], room: usize) {
         let now = facts.now;
@@ -432,7 +458,7 @@ impl Dock {
         });
         self.all.retain(|held| agent_of(facts, &held.key).is_some());
         self.seated.retain(|key| agent_of(facts, key).is_some());
-        let is_held = self.over.is_some() || !self.menu.is_empty() || self.is_dragged;
+        let is_held = self.is_held();
         let is_changed = std::mem::take(&mut self.is_changed);
         if is_held && !is_changed && !self.all.is_empty() {
             return;
@@ -657,7 +683,7 @@ impl Dock {
     fn seat(&self, facts: &Facts, key: String, target: NoticeTarget) -> Deed {
         let calls = |thread: &&ChatThread| {
             let failed = thread.unseen_failure.is_some_and(|kind| kind != FailKind::Limit);
-            needs(thread, Seen::default()) || failed || thread.unread > 0
+            needs(thread, Seen::default()) || failed || thread.letters() > 0
         };
         let other = match &target {
             NoticeTarget::Thread { thread_id } if facts.chat_in(Kind::Dock) != Some(&target) => {
@@ -764,12 +790,11 @@ impl Dock {
     }
 }
 
-/// The seat of the chat that is open beside the dock: that of its agent, of the one that started a helper, or the plus while
-/// an agent is still to be chosen.
+/// The seat of the chat that is open beside the dock: that of its agent, or the plus while an agent is still to be chosen.
 fn open_seat(facts: &Facts, groups: &[Group]) -> Option<String> {
     let agent = match facts.chat_in(Kind::Dock)? {
         NoticeTarget::Thread { thread_id } => {
-            let has = |group: &&Group| group.chats.iter().chain(&group.helpers).any(|thread| thread.id.0 == *thread_id);
+            let has = |group: &&Group| group.chats.iter().chain(&group.copies).any(|thread| thread.id.0 == *thread_id);
             let of_group = groups.iter().find(has).map(|group| group.agent.agent_ref.clone());
             let own = || facts.threads.iter().find(|thread| thread.id.0 == *thread_id).map(|thread| thread.agent_ref.clone());
             of_group.or_else(own)
@@ -794,7 +819,12 @@ fn new_chat(agent_ref: String, beside: Option<&ChatThread>) -> NoticeTarget {
 /// There is somebody to show: without a chat and without a pin there is no dock.
 pub fn has_somebody(facts: &Facts) -> bool {
     let groups = groups(facts);
-    !groups.is_empty() || !pins_of(facts, &groups).is_empty()
+    has_face(&groups, &pins_of(facts, &groups))
+}
+
+/// A chat that another agent started has a seat only while it has something to say: such chats alone bring no dock.
+fn has_face(groups: &[Group], pins: &[String]) -> bool {
+    !pins.is_empty() || groups.iter().any(|group| group.is_used || !group.news().is_empty())
 }
 
 /// Those with a fixed seat, in their order. The pin of an agent that is not there now waits for it.
@@ -802,12 +832,21 @@ fn pins_of(facts: &Facts, groups: &[Group]) -> Vec<String> {
     if let Some(pins) = &facts.behaviour.dock.pins {
         return pins.iter().filter(|key| agent_of(facts, key).is_some()).cloned().collect();
     }
-    let mut used: Vec<&Group> = groups.iter().filter(|group| group.is_used).collect();
-    used.sort_by_key(|group| std::cmp::Reverse(group.used_at()));
+    used_last(groups.iter().flat_map(|group| group.chats.iter().copied()))
+}
+
+/// Those the user worked with last, in the order they came into their life, so the next message moves nobody.
+pub(super) fn used_last<'a>(threads: impl Iterator<Item = &'a ChatThread>) -> Vec<String> {
+    let mut used: HashMap<&str, (i64, i64)> = HashMap::new();
+    for thread in threads.filter(|thread| !thread.archived && is_used(thread)) {
+        let (last, first) = used.entry(&thread.agent_ref).or_insert((i64::MIN, i64::MAX));
+        (*last, *first) = ((*last).max(thread.ordered_at()), (*first).min(thread.created_at));
+    }
+    let mut used: Vec<(&str, (i64, i64))> = used.into_iter().collect();
+    used.sort_by_key(|(agent_ref, (last, _))| (std::cmp::Reverse(*last), *agent_ref));
     used.truncate(USED_LAST);
-    // In the order they came into the user's life, so the next message moves nobody.
-    used.sort_by(|a, b| a.first_at().cmp(&b.first_at()).then_with(|| a.agent.agent_ref.cmp(&b.agent.agent_ref)));
-    used.iter().map(|group| group.agent.agent_ref.clone()).collect()
+    used.sort_by_key(|(agent_ref, (_, first))| (*first, *agent_ref));
+    used.into_iter().map(|(agent_ref, _)| agent_ref.to_string()).collect()
 }
 
 /// The name, and where the agent is from when another one there has the same (`agentLabel` of agentNames.ts).

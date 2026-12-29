@@ -160,7 +160,14 @@ describe('header of a thread', () => {
     expect(q('chat-parent')).toBeNull();
     await act(async () => noteThread({ ...thread(), id: 'boss', agentRef: 'builtin:codex', provider: 'codex', title: 'The plan' }));
     expect([q('chat-parent').textContent, q('chat-parent').getAttribute('aria-label')]).toEqual(['Codex', 'Back to the chat: Codex']);
-    expect(q('chat-header').querySelector('button')).toBe(q('chat-parent'));
+    // The chat is its own: who it is with comes first. Only a copy of an agent is a part of the chat that started it.
+    const first = () => q('chat-header').querySelector('button');
+    expect(first()).toBe(q('chat-agent'));
+    await show({ agentRef: 'builtin:codex', provider: 'codex', spawn: { byThreadId: 'boss', rootThreadId: 'boss', depth: 1 } });
+    expect(first()).toBe(q('chat-parent'));
+    await show({ agentRef: 'builtin:codex', provider: 'codex', userWrote: true, spawn: { byThreadId: 'boss', rootThreadId: 'boss', depth: 1 } });
+    expect([first(), q('chat-parent') !== null]).toEqual([q('chat-agent'), true]);
+    await show({ spawn: { byThreadId: 'boss', rootThreadId: 'boss', depth: 1 } });
     await click(q('chat-parent'));
     expect(ui.useAgentUi.getState().visibleThreadId).toBe('boss');
     ui.useAgentUi.setState({ visibleThreadId: null });

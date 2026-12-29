@@ -11,6 +11,9 @@
 .list-row__line.is-danger { color: var(--status-danger); }
 .list-row .ui-item-description > .smark { flex: none; width: var(--icon-sm); height: var(--icon-sm); }
 
+/* An answer to somebody else that the user has not seen: it calls for nothing. */
+.unseen-dot { flex: none; width: var(--badge-dot); height: var(--badge-dot); margin: 0 var(--space-2); border-radius: 50%; background: var(--text-secondary); }
+
 /* A cell or a run in the place of a face. */
 .list-row__tile {
   position: relative; display: grid; place-items: center; width: 32px; height: 32px; border-radius: var(--radius-sm);

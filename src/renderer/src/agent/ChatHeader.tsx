@@ -1,6 +1,7 @@
 /** The head of a chat: whose it is, what it is called, the model it runs, and behind one button what else can be done with it. */
 import { useEffect, useState, type JSX, type ReactNode } from 'react';
 import type { ChatThread, ModelChoice, PermissionLevel } from '../../../shared/chat';
+import { makerOf } from '../../../shared/chatList';
 import { providerDisplayName, type ProviderId } from '../../../shared/providers';
 import { useI18n } from '../i18n';
 import { rememberOwnDefault } from '../models/choice';
@@ -91,7 +92,7 @@ function MoreButton({ items }: { items: () => MenuItem[] }) {
   return <IconButton icon="more-horizontal" label={tr('Więcej')} aria-haspopup="menu" testId="chat-header-menu" onClick={(e) => openMenuAt(e.currentTarget, items())} />;
 }
 
-/** The chat of the agent that started this one. */
+/** The way back to the chat that started this one. */
 function ParentLink({ threadId }: { threadId: string }) {
   const { tr } = useI18n();
   const parent = useThread(threadId);
@@ -121,10 +122,13 @@ function Head({ agentRef, provider, thread, title, chip, model, menu, isCompact 
   const { tr } = useI18n();
   const agent = useAgent(agentRef, provider);
   const isOpen = useFrame((frame) => isTabShown(frame, 'agent'));
-  const parentId = thread?.spawn?.byThreadId;
+  const maker = useThread(thread?.spawn?.byThreadId ?? null);
+  const back = maker && <ParentLink threadId={maker.id} />;
+  // A copy of an agent is a part of the chat that started it until the user writes in it. Any other chat is its own: it begins with who that is.
+  const isPart = thread !== undefined && makerOf(thread, () => maker ?? undefined) !== undefined;
   const who = (
     <>
-      {parentId && <ParentLink threadId={parentId} />}
+      {isPart && back}
       <Button variant="ghost" size="sm" className="chat-head__who" testId="chat-agent" aria-label={tr('{name}: ustawienia i szczegóły', { name: agent.name })} aria-pressed={isOpen}
         title={agent.name} onClick={(e) => toggleRightTab('agent', e.detail === 0)}>
         <AgentAvatar agent={agent} mood={moodOf(thread ? [thread] : [], agent)} />
@@ -135,7 +139,7 @@ function Head({ agentRef, provider, thread, title, chip, model, menu, isCompact 
   // In a small window the agent and what can be done stand over the chat and its model.
   return (
     <header className={cx('chat-head', isCompact && 'chat-head--compact')} data-testid="chat-header">
-      {isCompact ? <><div className="chat-head__line">{who}{chip}{menu}</div><div className="chat-head__line">{title}{model}</div></> : <>{who}{title}<span className="chat-head__space" />{chip}{model}{menu}</>}
+      {isCompact ? <><div className="chat-head__line">{who}{!isPart && back}{chip}{menu}</div><div className="chat-head__line">{title}{model}</div></> : <>{who}{title}<span className="chat-head__space" />{!isPart && back}{chip}{model}{menu}</>}
     </header>
   );
 }

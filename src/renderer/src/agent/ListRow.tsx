@@ -31,9 +31,10 @@ export interface ListRowProps extends Pick<HTMLAttributes<HTMLDivElement>, 'aria
   now: number;
   /** It needs the user: a screen reader says so with the name. */
   asks?: boolean;
-  /** A number of unread answers, else the ring of work. */
+  /** A number of unread answers, else the ring of work, else a dot for an answer to somebody else that the user has not seen. */
   unread?: number;
   isWorking?: boolean;
+  isUnseen?: boolean;
   /** A button in the place of the second line. */
   action?: ReactNode;
   selected?: boolean;
@@ -60,7 +61,7 @@ export function useKeepFocus(): Ref<HTMLDivElement> & { current: HTMLDivElement 
   return row;
 }
 
-export function ListRow({ testId, media, name, nameField, fold, mark, about, line, at = 0, now, asks = false, unread = 0, isWorking = false, action, selected, className, onClick, onNewChat, ...rest }: ListRowProps) {
+export function ListRow({ testId, media, name, nameField, fold, mark, about, line, at = 0, now, asks = false, unread = 0, isWorking = false, isUnseen = false, action, selected, className, onClick, onNewChat, ...rest }: ListRowProps) {
   const { tr, language } = useI18n();
   const row = useKeepFocus();
   const hasTime = at > 0;
@@ -68,7 +69,7 @@ export function ListRow({ testId, media, name, nameField, fold, mark, about, lin
     asks ? tr('{name} czeka na Ciebie', { name }) : name,
     ...(mark ? [mark] : []),
     ...(line ? [line.text] : []),
-    ...(unread > 0 ? [tr('Nieprzeczytane: {count}', { count: unread })] : []),
+    ...(unread > 0 ? [tr('Nieprzeczytane: {count}', { count: unread })] : isUnseen ? [tr('Nowa odpowiedź')] : []),
     ...(hasTime ? [timeWords(at, now, language, tr)] : []),
   ].join(', ');
   return (
@@ -86,10 +87,10 @@ export function ListRow({ testId, media, name, nameField, fold, mark, about, lin
           {hasTime && <span data-testid="list-row-time" className="list-row__time" title={new Date(at).toLocaleString(language)}>{timeLabel(at, now, language, tr)}</span>}
         </>
       )}
-      description={line || action || unread > 0 || isWorking ? (
+      description={line || action || unread > 0 || isWorking || isUnseen ? (
         <>
           <span data-testid="list-row-line" className={cx('list-row__line', line?.tone && `is-${line.tone}`)} title={line?.text}>{action ?? line?.text}</span>
-          <RowState unread={unread} isWorking={isWorking} />
+          <RowState unread={unread} isWorking={isWorking} isUnseen={isUnseen} />
         </>
       ) : undefined}
       // The same as in the menu of the row, which the keyboard opens: a button of every row would be a stop of its own.
@@ -101,9 +102,14 @@ export function ListRow({ testId, media, name, nameField, fold, mark, about, lin
 }
 
 /** The one mark at the right of a row; the label of the row says it to screen readers. */
-export function RowState({ unread, isWorking }: { unread: number; isWorking: boolean }) {
+export function RowState({ unread, isWorking, isUnseen }: { unread: number; isWorking: boolean; isUnseen: boolean }) {
   if (unread > 0) return <span aria-hidden="true"><Badge testId="list-row-unread" className="list-row__unread">{unread > 99 ? '99+' : unread}</Badge></span>;
-  return isWorking ? <StatusMark kind="working" /> : null;
+  return isWorking ? <StatusMark kind="working" /> : isUnseen ? <UnseenDot /> : null;
+}
+
+/** An answer to somebody else that the user has not seen. `label`: where nothing beside it says so. */
+export function UnseenDot({ label }: { label?: string }) {
+  return <span data-testid="unseen-dot" className="unseen-dot" {...(label ? { role: 'img', 'aria-label': label, title: label } : { 'aria-hidden': true })} />;
 }
 
 /** The picture of what has no face (a cell, a run), with the mark of its state. */

@@ -280,7 +280,11 @@ describe('the keyboard', () => {
     expect([rows(), store.getS().settings.agentMode.listFolded]).toEqual(['#g c d', ['g']]);
     // It speaks for those inside.
     expect(q('channel-item-g').querySelector('[data-testid="list-row-unread"]')!.textContent).toBe('2');
+    // An answer to another agent has no number: a dot.
+    await have(chat('x', { agentRef: 'unimux:b', unread: 1, ...said(5), userWrote: undefined, spawn: { byThreadId: 'y', depth: 1, at: 1 } }));
+    expect([q('list-row-unread'), q('channel-item-g').querySelector('.unseen-dot') !== null]).toEqual([null, true]);
     await click(q('channel-fold-g'));
+    expect([q('channel-item-g'), row('b')].map((el) => el.querySelector('.unseen-dot') !== null)).toEqual([false, true]);
     expect([rows(), store.getS().settings.agentMode.listFolded ?? []]).toEqual(['#g (a) (b) c d', []]);
     expect(ui.useAgentUi.getState().visibleThreadId).toBeNull();
   });

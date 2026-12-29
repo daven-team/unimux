@@ -122,6 +122,9 @@ describe('where a new chat works', () => {
 
   it('is the project the agent worked in last, else the active one, and its own one for an agent of a project', () => {
     expect(projectForChat(ref('a'), [thread('p', 1), thread('q', 2), thread('gone', 3), thread('p', 9, { automation: { kind: 'routine' } })], projects, 'p')).toBe('q');
+    // The chat that another agent began counts once the user writes there.
+    const begun = thread('q', 9, { spawn: { byThreadId: 'x', depth: 1, at: 1 } });
+    expect([begun, { ...begun, userWrote: true as const }].map((t) => projectForChat(ref('a'), [thread('p', 1), t], projects, 'p'))).toEqual(['p', 'q']);
     expect(projectForChat(ref('b'), [thread('q', 2)], projects, 'p')).toBe('p');
     expect(projectForChat('project:q:x', [], projects, 'p')).toBe('q');
     expect(projectForChat('project:gone:x', [], projects, 'p')).toBeNull();
