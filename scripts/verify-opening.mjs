@@ -85,10 +85,10 @@ async function pictures() {
   check('nothing of the app shows', await covered(page) === 1);
   await waitFor(page, `document.querySelectorAll('#opening > div:first-child img').length === 4 && [...document.querySelectorAll('#opening > div:first-child img')].every((image) => image.naturalWidth > 0)`, 5000, 'four faces')
     .then(() => check('four faces have their pictures', true), () => check('four faces have their pictures', false));
-  await sleep(700 / SLOW);
+  // The logo goes when its time is over, however slowly the others come: so they stand at once where they are after 700 ms.
+  await page.evaluate(`document.getAnimations().forEach((move) => { if (!${mark('uncover')}) { move.pause(); move.currentTime = 700; } })`);
   await shoot(page, '1-logo');
-  await waitFor(page, mark('uncover'), 20000, 'the app coming in');
-  await sleep(210 / SLOW);
+  await waitFor(page, `performance.now() - ${mark('uncover')} > ${210 / SLOW}`, 20000, 'the app coming in');
   await shoot(page, '2-half');
   check('the app has the pointer while the logo still flies', await page.evaluate(`!!${SCREEN}`) && await covered(page) === 0);
   const at = await page.evaluate(`(() => { const r = document.querySelector(${js(tid('brand-trigger'))}).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
@@ -127,13 +127,17 @@ async function times() {
 /** Somebody types before the app is there. */
 async function hurried() {
   const page = await startWithLogo();
+  // Terminals start right after the app is ready, and as long as they hold the page nobody could use it: that time is not of the start screen.
+  // Only tasks of 50 ms and more are told; the shorter ones between them are why it may be 150 ms and not the 100 of an idle page.
+  await page.evaluate(`window.__held = []; new PerformanceObserver((list) => { for (const { startTime, duration } of list.getEntries()) window.__held.push([startTime, startTime + duration]); }).observe({ type: 'longtask', buffered: true })`);
   const isEarly = await page.evaluate(`!(${mark('ready')})`);
   for (const type of ['keyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, key: 'Shift', code: 'ShiftLeft', windowsVirtualKeyCode: 16 });
   const pressed = await page.evaluate('performance.now()');
   await waitFor(page, `!${SCREEN}`, 20000, 'the end of the start screen');
   const at = await page.evaluate(`({ logo: ${mark('logo')}, ready: ${mark('ready')}, uncover: ${mark('uncover')}, end: ${mark('end')} })`);
   const from = isEarly ? at.ready : Math.max(at.ready, pressed);
-  check('with a key the app comes as soon as it can', at.uncover - from <= 100 && at.end - at.uncover < 300, `${Math.round(at.uncover - from)} ms after ${isEarly ? 'it was ready' : 'the key'}, ${Math.round(at.end - at.uncover)} ms long, the key ${Math.round(pressed - at.logo)} ms after the logo`);
+  const held = (await page.evaluate('window.__held')).reduce((sum, [start, end]) => sum + Math.max(0, Math.min(end, at.uncover) - Math.max(start, from)), 0);
+  check('with a key the app comes as soon as it can', at.uncover - from - held <= 150 && at.end - at.uncover < 300, `${Math.round(at.uncover - from)} ms after ${isEarly ? 'it was ready' : 'the key'}, the page was held for ${Math.round(held)} of them, ${Math.round(at.end - at.uncover)} ms long, the key ${Math.round(pressed - at.logo)} ms after the logo`);
   await end(page);
 }
 
