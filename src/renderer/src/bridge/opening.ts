@@ -1,11 +1,18 @@
-// The start screen (1.3.0), from the page's side before the app: the logo of index.html alone in the middle of the window until
-// shell/opening.ts uncovers the app. It is part of the bridge script, which runs in <head> while the app itself still loads, so
-// the logo is on the screen in the first frame, and it goes away also when the app never comes.
+// The start screen (1.3.0), from the page's side before the app: the logo of index.html in the middle of the window with its name
+// and four faces (openingPlay.ts), until shell/opening.ts uncovers the app. It is part of the bridge script, which runs in <head>
+// while the app itself still loads, so the logo is on the screen in the first frame, and it goes away also when the app never comes.
+import { PLAY_MS, playOpening } from './openingPlay';
 import type { BootInfo } from './transport';
 
 export interface Opening {
   /** Since when the logo is on the screen (performance.now()); not yet drawn without it. */
   since?: number;
+  /** Somebody pressed a key or a button: no more waiting. */
+  isHurried?: boolean;
+  /** Called when that happens. */
+  onHurry?: () => void;
+  /** What stands around the logo goes; returns its moves. Without it the logo is alone. */
+  leave?: () => Animation[];
   /** Takes the start screen away, at any moment and as often as you like. Before the logo is drawn, it never is. */
   end(): void;
 }
@@ -33,14 +40,22 @@ export function startOpening(boot: BootInfo, onLogo: () => void): void {
     return;
   }
   let limit: ReturnType<typeof setTimeout> | undefined;
+  const ears = new AbortController();
   const opening: Opening = {
     end() {
       clearTimeout(limit);
+      ears.abort();
       document.getElementById('opening')?.remove();
       delete window.__MC_OPENING__;
     },
   };
   window.__MC_OPENING__ = opening;
+  for (const type of ['pointerdown', 'keydown']) {
+    window.addEventListener(type, () => {
+      opening.isHurried = true;
+      opening.onHurry?.();
+    }, { capture: true, signal: ears.signal });
+  }
   const draw = () => {
     // Drawn already, or the app was faster than the logo: nothing may cover it now.
     if (opening.since !== undefined || window.__MC_OPENING__ !== opening) return;
@@ -49,7 +64,9 @@ export function startOpening(boot: BootInfo, onLogo: () => void): void {
     if (!screen) { requestAnimationFrame(draw); return; }
     screen.style.display = 'grid';
     if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      screen.querySelector('img + div')?.animate(BLINK, { duration: 560, direction: 'alternate', iterations: Infinity });
+      const logo = screen.firstElementChild as HTMLElement;
+      opening.leave = playOpening(logo);
+      logo.querySelector('img + div')?.animate(BLINK, { delay: PLAY_MS, duration: 560, direction: 'alternate', iterations: Infinity });
     }
     limit = setTimeout(opening.end, OPENING_LIMIT_MS);
     opening.since = performance.now();
