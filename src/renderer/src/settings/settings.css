@@ -21,7 +21,7 @@
 
 /* The open section. It is positioned, so the hidden status lines of its rows (.sr-only) scroll with it: laid out against the
    window they would make the window itself scroll, and a search hit would push the title bar out of it. */
-.settings-content { position: relative; flex: 1; min-width: 0; padding: var(--space-7) var(--settings-side) var(--space-8) var(--space-8); overflow-y: auto; container-type: inline-size; }
+.settings-content { position: relative; flex: 1; min-width: 0; padding: var(--space-7) var(--settings-side) var(--space-8) var(--space-8); overflow-y: auto; scrollbar-gutter: stable; container-type: inline-size; }
 .settings-content[data-quiet-focus] { outline: none; }
 .settings-content:not([data-quiet-focus]):focus-visible { outline: 1px solid var(--focus-line); outline-offset: -1px; box-shadow: var(--focus-ring); }
 .settings-column { box-sizing: border-box; width: 100%; max-width: var(--page-w-list); margin: 0 auto; }
@@ -29,7 +29,7 @@
 .settings-groups { display: flex; flex-direction: column; gap: var(--space-8); }
 
 /* The hits of the search, in place of the section. */
-.settings-results { gap: var(--space-6); padding: 0; }
+.settings-results { gap: var(--space-6); margin-inline: calc(-1 * var(--space-5)); padding: 0; }
 .settings-results-group { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
 .settings-results-title { padding-inline: var(--space-5); }
 
@@ -95,10 +95,17 @@
   .settings-content { padding: var(--space-6); }
   .settings-head { margin-bottom: var(--space-5); }
 }
+/* A low window shows the whole list. */
+@media (max-height: 560px) {
+  .settings-nav { gap: var(--space-4); padding-block: var(--space-4); }
+  .settings-nav-list { gap: 0; }
+  .settings-nav-list > .ui-item { min-height: var(--control-h-md); }
+  .settings-nav-group { padding-top: var(--space-3); }
+}
 /* A long label of a single button, the quiet hours and a choice that can break into rows keep their width while the text
    beside them can wrap. */
 @container (min-width: 431px) {
-  .setting-control:has(> .ui-button:only-child), .setting-control:has(> .alert-quiet), .setting-control:has(> .ui-segmented--wrap) { flex-shrink: 0; max-width: 60%; }
+  .setting-control:has(> .ui-button:only-child), .setting-control:has(> .alert-quiet), .setting-control:has(> .ui-segmented), .setting-control:has(> .ui-slider), .setting-control:has(> .ui-segmented--wrap) { flex-shrink: 0; max-width: 60%; }
 }
 @container (max-width: 430px) {
   .setting-row { flex-wrap: wrap; gap: var(--space-4); }

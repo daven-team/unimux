@@ -61,3 +61,7 @@
 
 /* The sign-in window. */
 .providers-signin-methods { display: flex; flex-direction: column; align-items: stretch; gap: var(--space-4); }
+
+/* A choice of a form, under its name like a field. */
+.providers-choice { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); }
+.providers-choice-label { color: var(--text-secondary); font-size: var(--text-sm); font-weight: var(--weight-medium); }

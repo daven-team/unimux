@@ -57,3 +57,5 @@
 @media (prefers-reduced-motion: reduce) {
   .ui-item, .ui-item-actions, .ui-item-arrow { transition: none; }
 }
+/* An icon button at the end of a setting: its icon ends where the arrow of the other rows does. */
+.ui-item--setting.ui-item--keeps-actions > .ui-item-actions > .ui-icon-button:last-child { margin-right: calc(-1 * var(--space-4)); }

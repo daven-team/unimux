@@ -6,6 +6,9 @@
 }
 .ui-page > .ui-page__head, .ui-page__notice, .ui-page__body { position: relative; box-sizing: border-box; width: 100%; max-width: var(--page-w-wide); margin: 0 auto; }
 
+/* The room of the scrollbar is kept: a page that grows does not push its title aside. */
+:has(> .ui-page) { scrollbar-gutter: stable; }
+
 .ui-page__controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-4); min-width: 0; }
 .ui-page__buttons { display: flex; flex: 0 1 auto; align-items: center; gap: var(--space-4); min-width: 0; }
 .ui-page__buttons:empty { display: none; }
