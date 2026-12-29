@@ -142,10 +142,19 @@ export const sshThemeById = (id: unknown): SshTheme => SSH_THEMES.find((t) => t.
 /** What a picker calls a theme. */
 export const sshThemeName = (theme: SshTheme, tr: (key: 'Jak aplikacja') => string): string => theme.name ?? tr('Jak aplikacja');
 
+/**
+ * On a host the id of the default always was a choice (a host without one has no `theme`), made when it was the dark look: it stays
+ * that. The setting cannot tell the choice from none, so there it means "like the app".
+ */
+const hostThemeId = (theme: SshThemeId): SshThemeId => (theme === DEFAULT_SSH_THEME ? 'unimux-classic' : theme);
+
+/** The themes a host can choose; "like the app" is the setting's, which a host follows without a choice. */
+export const HOST_SSH_THEMES: readonly SshTheme[] = SSH_THEMES.filter((theme) => theme.id !== DEFAULT_SSH_THEME);
+
 /** The theme an SSH cell draws with: the host's own choice, else the one of Settings > SSH, else the default. */
 export const resolveSshTheme = (hostTheme: unknown, globalTheme: unknown): SshTheme =>
-  sshThemeById(isSshThemeId(hostTheme) ? hostTheme : normalizeSshThemeId(globalTheme));
+  sshThemeById(isSshThemeId(hostTheme) ? hostThemeId(hostTheme) : normalizeSshThemeId(globalTheme));
 
-/** The value of a host's theme picker: a theme id, or FOLLOW_GLOBAL_THEME; what it stores on the host (undefined = follow). */
-export const hostThemeValue = (theme: string | undefined): string => (isSshThemeId(theme) ? theme : FOLLOW_GLOBAL_THEME);
-export const hostThemeFromValue = (value: string): SshThemeId | undefined => (isSshThemeId(value) ? value : undefined);
+/** The value of a host's theme picker: a theme id, or FOLLOW_GLOBAL_THEME; what it stores on the host (undefined = follow; the dark look under the id that 1.2.8 knows). */
+export const hostThemeValue = (theme: string | undefined): string => (isSshThemeId(theme) ? hostThemeId(theme) : FOLLOW_GLOBAL_THEME);
+export const hostThemeFromValue = (value: string): SshThemeId | undefined => (value === 'unimux-classic' ? DEFAULT_SSH_THEME : isSshThemeId(value) ? value : undefined);

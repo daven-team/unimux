@@ -2,7 +2,7 @@
 // A choice applies at once: CellView hands the resolved theme to the open terminals.
 import { useId } from 'react';
 import {
-  FOLLOW_GLOBAL_THEME, hostThemeFromValue, hostThemeValue, SSH_THEMES, sshThemeById, sshThemeName, type SshThemeId, type TerminalPalette,
+  FOLLOW_GLOBAL_THEME, hostThemeFromValue, hostThemeValue, HOST_SSH_THEMES, sshThemeById, sshThemeName, type SshThemeId, type TerminalPalette,
 } from '../../../../shared/sshThemes';
 import { useI18n } from '../../i18n';
 import { useStore } from '../../store';
@@ -47,7 +47,7 @@ export function SshThemeSelect({ value, onChange }: { value: string | undefined;
       <div className="ssh-theme-select">
         <Select className="grow" aria-labelledby={labelId} value={hostThemeValue(value)} onChange={(e) => onChange(hostThemeFromValue(e.target.value))}>
           <option value={FOLLOW_GLOBAL_THEME} title={tr('Motyw dla wszystkich hostów zmienisz w Ustawienia > Terminal i SSH.')}>{tr('Jak w ustawieniach ({name})', { name: sshThemeName(sshThemeById(setting), tr) })}</option>
-          {SSH_THEMES.map((theme) => <option key={theme.id} value={theme.id}>{sshThemeName(theme, tr)}</option>)}
+          {HOST_SSH_THEMES.map((theme) => <option key={theme.id} value={theme.id}>{sshThemeName(theme, tr)}</option>)}
         </Select>
         <SshThemePreview colors={colors} compact />
       </div>

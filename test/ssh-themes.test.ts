@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { hostFormDirty, hostToDraft, validateHostDraft, type SshHost } from '../src/shared/ssh';
 import {
-  ANSI_KEYS, DEFAULT_SSH_THEME, FOLLOW_GLOBAL_THEME, hostThemeFromValue, hostThemeValue, isSshThemeId, normalizeSshThemeId, resolveSshTheme,
+  ANSI_KEYS, DEFAULT_SSH_THEME, FOLLOW_GLOBAL_THEME, HOST_SSH_THEMES, hostThemeFromValue, hostThemeValue, isSshThemeId, normalizeSshThemeId, resolveSshTheme,
   SSH_THEME_IDS, SSH_THEMES, sshThemeById, sshThemeName, type TerminalPalette,
 } from '../src/shared/sshThemes';
 import { defaultState, updateSshHost } from '../src/shared/state';
@@ -126,6 +126,13 @@ describe('SSH terminal theme choice', () => {
     expect(hostThemeValue('unimux-fjord')).toBe('unimux-fjord');
     expect(hostThemeFromValue(FOLLOW_GLOBAL_THEME)).toBeUndefined();
     expect(hostThemeFromValue('unimux-fjord')).toBe('unimux-fjord');
+  });
+
+  it('offers a host the dark theme under the id 1.2.8 knows, and "like the app" only through the setting', () => {
+    expect(HOST_SSH_THEMES.map((t) => t.id)).toEqual(SSH_THEME_IDS.filter((id) => id !== DEFAULT_SSH_THEME));
+    for (const { id } of HOST_SSH_THEMES) expect(hostThemeValue(hostThemeFromValue(id)), id).toBe(id);
+    expect(hostThemeFromValue('unimux-classic')).toBe('unimux-dark');
+    expect(hostThemeValue('unimux-classic')).toBe('unimux-classic');
   });
 
   it('edits the host theme through the host form (follow the setting = no field)', () => {
