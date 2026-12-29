@@ -4,21 +4,27 @@
 //   import { fakeProvidersDir } from './fake-providers.mjs';
 //   await launchApp({ extraEnv: { MC_FAKE_PROVIDERS: await fakeProvidersDir() } });
 //
-// Only missing binaries start a build: after a change in the crate, delete them or run the cargo command below.
+// Missing binaries and ones older than the crate start a build.
 import { spawn } from 'node:child_process';
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, readdirSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 const root = resolve(import.meta.dirname, '..');
 const TARGET = 'src-tauri/target/check';
 
-/** The fakes that are not built, one per file in the crate's `src/bin`. */
-function missing(dir) {
+const CRATE = join(root, 'src-tauri/crates/unimux-fakeagents');
+
+/** When a source or a scenario of the crate changed last. */
+const changedAt = () => Math.max(...['src', 'scenarios'].flatMap((part) => readdirSync(join(CRATE, part), { recursive: true, withFileTypes: true }))
+  .filter((entry) => entry.isFile()).map((entry) => statSync(join(entry.parentPath, entry.name)).mtimeMs));
+
+/** The fakes that are not built since `from`, one per file in the crate's `src/bin`. */
+function missing(dir, from = 0) {
   const suffix = process.platform === 'win32' ? '.exe' : '';
-  return readdirSync(join(root, 'src-tauri/crates/unimux-fakeagents/src/bin'))
+  return readdirSync(join(CRATE, 'src/bin'))
     .filter((file) => file.endsWith('.rs'))
     .map((file) => file.slice(0, -'.rs'.length) + suffix)
-    .filter((name) => !existsSync(join(dir, name)));
+    .filter((name) => !existsSync(join(dir, name)) || statSync(join(dir, name)).mtimeMs < from);
 }
 
 /** `npm run cargo -- build ...`, with its output on stderr: callers print results on stdout. */
@@ -31,10 +37,11 @@ function build() {
   });
 }
 
-/** The folder with every fake provider CLI, built when one is missing. */
+/** The folder with every fake provider CLI, built when one is missing or old. */
 export async function fakeProvidersDir() {
   const dir = join(root, TARGET, 'release');
-  if (missing(dir).length) await build();
+  // Cargo leaves a binary alone that a change does not concern, so one that is older after the build is right.
+  if (missing(dir, changedAt()).length) await build();
   const left = missing(dir);
   if (left.length) throw new Error(`cargo built no ${left.join(', ')} in ${dir}`);
   return dir;

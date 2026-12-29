@@ -39,8 +39,17 @@ export function seedClaudeLogin(home) {
   }));
 }
 
-/** Nobody answers here: the limits of the made-up login are never asked for at the vendor. */
-export const NO_LIMITS = { MC_USAGE_CLAUDE_URL: 'http://127.0.0.1:9/usage', MC_USAGE_CLAUDE_TOKEN_URL: 'http://127.0.0.1:9/token' };
+/** A made-up login of Codex in the scratch home; the app has to run with `NO_LIMITS`. */
+export function seedCodexLogin(home) {
+  mkdirSync(join(home, '.codex'), { recursive: true });
+  const jwt = (claims) => `h.${Buffer.from(js(claims)).toString('base64url')}.s`;
+  const claim = { 'https://api.openai.com/auth': { chatgpt_user_id: 'fake-user-chat', chatgpt_account_id: 'fake-ws-chat', chatgpt_plan_type: 'plus' } };
+  const tokens = { id_token: jwt({ email: 'chat@example.com', ...claim }), access_token: jwt({ exp: Math.floor(Date.now() / 1000) + 30 * 86_400, ...claim }), refresh_token: 'fake-refresh-chat', account_id: 'fake-ws-chat' };
+  writeFileSync(join(home, '.codex', 'auth.json'), js({ auth_mode: 'chatgpt', OPENAI_API_KEY: null, tokens, last_refresh: new Date().toISOString() }));
+}
+
+/** Nobody answers here: the limits of the made-up logins are never asked for at the vendor. */
+export const NO_LIMITS = { MC_USAGE_CLAUDE_URL: 'http://127.0.0.1:9/usage', MC_USAGE_CLAUDE_TOKEN_URL: 'http://127.0.0.1:9/token', MC_USAGE_CODEX_URL: 'http://127.0.0.1:9/codex' };
 
 /** The Markdown of the message at `index`; every tenth has a code block. */
 function answerText(index) {

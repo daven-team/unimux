@@ -11,6 +11,9 @@
 //! - `{"rate":150}` words per second for the `text` steps after it (in the init block: for every turn),
 //! - `{"sleepMs":n}`, `{"stderr":"..."}`, `{"exit":code}`,
 //! - `{"flag":"--resume","cases":{"present":[...],"absent":[...]}}` branches on a command line flag,
+//! - `{"prompt":"ends","cases":{"slow":[...],"*":[...]}}` runs the case the prompt ends with, else the case `*` if there is one,
+//! - `{"compactMs":n}` how long the summaries take that the client asks for later, `{"compactFails":"..."}` why there is none
+//!   (`null`: there is one),
 //! - `{"end":{...}}` the protocol's turn end, with its usage fields. A turn without one ends with an empty `end`.
 //!
 //! The steps only one fake knows are described where it runs them: in its binary, and for `signedOut` in [`rpc`].
@@ -58,7 +61,10 @@ pub fn known_steps(binary: &str) -> &'static [&'static str] {
             "stderr",
             "exit",
             "flag",
+            "prompt",
             "end",
+            "compactMs",
+            "compactFails",
             "mcp",
             "toolUse",
             "toolResult",
@@ -69,7 +75,6 @@ pub fn known_steps(binary: &str) -> &'static [&'static str] {
             "lingersMs",
             "answersNothing",
             "noAsides",
-            "compactMs",
         ],
         "fake-codex-app-server" => &[
             "emit",
@@ -79,7 +84,10 @@ pub fn known_steps(binary: &str) -> &'static [&'static str] {
             "stderr",
             "exit",
             "flag",
+            "prompt",
             "end",
+            "compactMs",
+            "compactFails",
             "request",
             "signedOut",
             "itemStart",
@@ -87,12 +95,25 @@ pub fn known_steps(binary: &str) -> &'static [&'static str] {
             "itemDone",
             "rateLimits",
             "ignoreStop",
-            "compactMs",
             "forkMs",
         ],
-        "fake-acp" => {
-            &["emit", "text", "rate", "sleepMs", "stderr", "exit", "flag", "end", "request", "signedOut", "update", "mcp"]
-        }
+        "fake-acp" => &[
+            "emit",
+            "text",
+            "rate",
+            "sleepMs",
+            "stderr",
+            "exit",
+            "flag",
+            "prompt",
+            "end",
+            "compactMs",
+            "compactFails",
+            "request",
+            "signedOut",
+            "update",
+            "mcp",
+        ],
         "fake-pi" => &[
             "emit",
             "text",
@@ -101,7 +122,10 @@ pub fn known_steps(binary: &str) -> &'static [&'static str] {
             "stderr",
             "exit",
             "flag",
+            "prompt",
             "end",
+            "compactMs",
+            "compactFails",
             "signedOut",
             "thinking",
             "toolStart",
@@ -109,7 +133,6 @@ pub fn known_steps(binary: &str) -> &'static [&'static str] {
             "toolEnd",
             "lateSteer",
             "summary",
-            "compactMs",
         ],
         _ => &[],
     }
@@ -199,7 +222,7 @@ fn parse_step(step: &Value) -> Result<Step, String> {
     let mut names = fields.iter().filter(|(k, _)| !MODIFIERS.contains(&k.as_str()));
     let (Some((name, value)), None) = (names.next(), names.next()) else { return fail("a step must have one name") };
     let valid = match name.as_str() {
-        "text" | "stderr" | "flag" => value.is_string(),
+        "text" | "stderr" | "flag" | "prompt" => value.is_string(),
         "rate" => value.as_f64().is_some_and(|r| r > 0.0),
         "sleepMs" => value.is_u64(),
         "exit" => value.as_i64().is_some_and(|c| i32::try_from(c).is_ok()),
@@ -231,7 +254,7 @@ fn parse_step(step: &Value) -> Result<Step, String> {
         Some(Value::String(b)) => Some(b.clone()),
         Some(_) => return fail("branch must be a JSON pointer"),
     };
-    if branch.is_some() == cases.is_empty() && name != "flag" {
+    if branch.is_some() == cases.is_empty() && !matches!(name.as_str(), "flag" | "prompt") {
         return fail("branch and cases go together");
     }
     Ok(Step { name: name.clone(), value: value.clone(), chunks, branch, cases })
@@ -296,6 +319,26 @@ pub struct Answer {
     pub text: Option<String>,
 }
 
+/// The summaries the client asks for, as the last `compactMs` and `compactFails` steps say.
+#[derive(Debug, Clone, Default)]
+pub struct Summaries {
+    pub lasts: Duration,
+    /// Why there is none.
+    pub fails: Option<String>,
+}
+
+impl Summaries {
+    /// Takes `step` when it is one of the two.
+    pub fn set(&mut self, step: &str, value: &Value) -> bool {
+        match step {
+            "compactMs" => self.lasts = Duration::from_millis(value.as_u64().unwrap_or(0)),
+            "compactFails" => self.fails = value.as_str().map(str::to_string),
+            _ => return false,
+        }
+        true
+    }
+}
+
 /// How a script ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Outcome {
@@ -354,6 +397,15 @@ pub fn run(steps: &[Step], vars: &Vars, rate: &mut Option<f64>, driver: &mut dyn
             "flag" => {
                 let key = if driver.has_flag(value.as_str().unwrap_or("")) { "present" } else { "absent" };
                 let case = step.cases.iter().find(|(k, _)| k == key).map_or(&[][..], |(_, s)| s);
+                match run(case, vars, rate, driver)? {
+                    Outcome::Done { ended: e } => ended |= e,
+                    other => return Ok(other),
+                }
+            }
+            "prompt" => {
+                let asked = vars.0.get("prompt").map_or("", |prompt| prompt.trim_end());
+                let named = step.cases.iter().find(|(end, _)| end != "*" && asked.ends_with(end.as_str()));
+                let case = named.or_else(|| step.cases.iter().find(|(end, _)| end == "*")).map_or(&[][..], |(_, s)| s);
                 match run(case, vars, rate, driver)? {
                     Outcome::Done { ended: e } => ended |= e,
                     other => return Ok(other),
@@ -608,6 +660,20 @@ mod tests {
             }
         }
         assert!(load("fake-claude", "nope").is_err());
+    }
+
+    #[test]
+    fn a_prompt_step_runs_the_case_the_prompt_ends_with() {
+        let steps = json!([{ "prompt": "ends", "cases": { "slow": [{ "text": "a" }], "*": [{ "text": "b" }] } }, { "end": {} }]);
+        let said = |prompt: &str, steps: &Value| {
+            let (mut d, mut vars) = (Recorder::default(), Vars::default());
+            vars.set("prompt", prompt);
+            run(&scenario(steps.clone()).turn(1).unwrap().to_vec(), &vars, &mut None, &mut d).unwrap();
+            d.seen.join(" ")
+        };
+        assert_eq!(said("do it slow\n", &steps), said("", &json!([{ "text": "a" }, { "end": {} }])));
+        assert_eq!(said("slow or not", &steps), said("", &json!([{ "text": "b" }, { "end": {} }])));
+        assert_eq!(said("x", &json!([{ "prompt": "ends", "cases": { "slow": [{ "text": "a" }] } }])), "");
     }
 
     #[test]

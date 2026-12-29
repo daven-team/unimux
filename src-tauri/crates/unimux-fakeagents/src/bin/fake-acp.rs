@@ -22,7 +22,9 @@ use std::time::Instant;
 use serde_json::{Value, json};
 use unimux_fakeagents::acp::{self, Profile};
 use unimux_fakeagents::rpc::{self, INVALID_PARAMS, INVALID_REQUEST, Incoming, Init, Link, RpcError, Signal, Wire};
-use unimux_fakeagents::{Answer, Driver, FakeLog, Flow, Outcome, PROVIDER_ENV, Script, Vars, random_uuid, stdin_messages};
+use unimux_fakeagents::{
+    Answer, Driver, FakeLog, Flow, Outcome, PROVIDER_ENV, Script, Summaries, Vars, random_uuid, stdin_messages,
+};
 
 const BINARY: &str = "fake-acp";
 
@@ -47,6 +49,9 @@ struct Session {
     state: Value,
     script: Script,
     turns: u64,
+    /// The window the agent told last.
+    window: Value,
+    summaries: Summaries,
     cost_usd: f64,
     active: Option<Sender<Signal>>,
 }
@@ -250,7 +255,40 @@ impl Server {
         let option = options.and_then(|o| o.iter().find(|o| o["id"] == "model")).map(|o| &o["currentValue"]);
         let model = option.unwrap_or(&state["models"]["currentModelId"]).as_str().unwrap_or("").to_string();
         let (script, servers) = (self.script.clone(), params["mcpServers"].clone());
-        Ok(Session { id, cwd, model, opened_by, servers, state, script, turns: 0, cost_usd: 0.0, active: None })
+        Ok(Session {
+            id,
+            cwd,
+            model,
+            opened_by,
+            servers,
+            state,
+            script,
+            turns: 0,
+            window: json!(acp::SUMMARY_WINDOW),
+            summaries: Summaries::default(),
+            cost_usd: 0.0,
+            active: None,
+        })
+    }
+
+    /// The turn of the prompt `id`: from now on the session is busy.
+    fn turn(&self, id: &Value, session: &mut Session, shared: &Arc<Mutex<Session>>) -> Turn {
+        let link = Link::new(self.wire.clone());
+        session.active = Some(link.sender());
+        Turn {
+            link,
+            session_id: session.id.clone(),
+            // Ids stay apart from those of an earlier process that had this session.
+            key: random_uuid()[..8].to_string(),
+            request: id.clone(),
+            messages: 0,
+            calls: 0,
+            last_call: None,
+            open_calls: Vec::new(),
+            flags: self.argv.iter().cloned().chain([session.opened_by.to_string()]).collect(),
+            session: shared.clone(),
+            done: false,
+        }
     }
 
     fn start_turn(&mut self, id: &Value, params: &Value) -> Result<(), RpcError> {
@@ -261,21 +299,16 @@ impl Server {
             return Err(acp::busy());
         }
         if self.commands.iter().any(|name| text.strip_prefix('/') == Some(name)) && matches!(&text[1..], "compact" | "compress") {
-            let works = std::env::var_os(acp::NO_SUMMARY_ENV).is_none();
-            if works {
-                let usage = json!({ "sessionUpdate": "usage_update", "used": 50, "size": acp::SUMMARY_WINDOW });
-                send_update(&self.wire, &session.id, &usage);
+            let mut summaries = session.summaries.clone();
+            if std::env::var_os(acp::NO_SUMMARY_ENV).is_some() {
+                summaries.fails = Some(acp::NO_SUMMARY.into());
             }
-            let text = if works { "The conversation is shorter now." } else { acp::NO_SUMMARY };
-            let content = json!({ "type": "text", "text": text });
-            send_update(&self.wire, &session.id, &json!({ "sessionUpdate": "agent_message_chunk", "content": content }));
-            self.wire.answer(id, Ok(json!({ "stopReason": "end_turn" })));
+            let turn = self.turn(id, &mut session, &shared);
+            rpc::spawn_turn(BINARY, Vec::new(), Vars::default(), None, turn, move |turn, _| turn.sum_up(&summaries));
             return Ok(());
         }
         let script = session.script.next_turn(&text).map_err(invalid)?;
         session.turns += 1;
-        let link = Link::new(self.wire.clone());
-        session.active = Some(link.sender());
         let resumed = if session.opened_by == "session/load" { session.id.clone() } else { String::new() };
         let mut vars = Vars::default();
         for (name, value) in [
@@ -291,20 +324,7 @@ impl Server {
         ] {
             vars.set(name, value);
         }
-        let turn = Turn {
-            link,
-            session_id: session.id.clone(),
-            // Ids stay apart from those of an earlier process that had this session.
-            key: random_uuid()[..8].to_string(),
-            request: id.clone(),
-            messages: 0,
-            calls: 0,
-            last_call: None,
-            open_calls: Vec::new(),
-            flags: self.argv.iter().cloned().chain([session.opened_by.to_string()]).collect(),
-            session: shared.clone(),
-            done: false,
-        };
+        let turn = self.turn(id, &mut session, &shared);
         rpc::spawn_turn(BINARY, script.steps, vars, self.init.rate, turn, |turn, outcome| match outcome {
             Outcome::Interrupted => turn.cancelled(),
             Outcome::Done { ended: false } => turn.finish(Ok(json!({ "stopReason": "end_turn" }))),
@@ -335,6 +355,22 @@ struct Turn {
 }
 
 impl Turn {
+    /// The `compact` or `compress` of the agent, which says in words how it went.
+    fn sum_up(&mut self, summaries: &Summaries) {
+        if self.wait(Instant::now() + summaries.lasts) == Flow::Interrupted {
+            return self.cancelled();
+        }
+        if summaries.fails.is_none() {
+            let size = self.session.lock().unwrap().window.clone();
+            let usage = json!({ "sessionUpdate": "usage_update", "used": 50, "size": size });
+            send_update(&self.link.wire, &self.session_id, &usage);
+        }
+        let text = summaries.fails.as_deref().unwrap_or("The conversation is shorter now.");
+        let content = json!({ "type": "text", "text": text });
+        send_update(&self.link.wire, &self.session_id, &json!({ "sessionUpdate": "agent_message_chunk", "content": content }));
+        self.finish(Ok(json!({ "stopReason": "end_turn" })));
+    }
+
     fn update(&mut self, value: &Value) -> Result<(), String> {
         let mut update = value.clone();
         match update["sessionUpdate"].as_str() {
@@ -407,6 +443,7 @@ impl Driver for Turn {
         let usage = &value["usage"];
         if usage.is_object() {
             let mut update = json!({ "sessionUpdate": "usage_update", "used": usage["used"], "size": usage["size"] });
+            self.session.lock().unwrap().window = usage["size"].clone();
             if let Some(cost) = usage["costUsd"].as_f64() {
                 let mut session = self.session.lock().unwrap();
                 session.cost_usd += cost;
@@ -446,6 +483,9 @@ impl Driver for Turn {
     }
 
     fn custom(&mut self, step: &str, value: &Value) -> Result<(), String> {
+        if self.session.lock().unwrap().summaries.set(step, value) {
+            return Ok(());
+        }
         if step != "update" {
             return Err(format!("unknown step \"{step}\""));
         }

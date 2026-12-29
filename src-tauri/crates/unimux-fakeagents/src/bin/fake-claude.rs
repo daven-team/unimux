@@ -12,7 +12,7 @@ use unimux_fakeagents::claude::{self, Parent, ResultKind, Session, Totals, TurnR
 use unimux_fakeagents::http::McpClient;
 use unimux_fakeagents::transcript::{append_jsonl, claude_transcript_path};
 use unimux_fakeagents::{
-    Answer, Driver, FakeLog, Flow, Outcome, Script, Step, Vars, random_uuid, run, stdin_messages, write_stdout,
+    Answer, Driver, FakeLog, Flow, Outcome, Script, Step, Summaries, Vars, random_uuid, run, stdin_messages, write_stdout,
 };
 
 const BINARY: &str = "fake-claude";
@@ -100,10 +100,11 @@ struct Claude {
     answers_nothing: bool,
     /// `{"noAsides":true}`: an older CLI, which answers no side questions.
     has_no_asides: bool,
-    /// `{"compactMs":n}`: how long a `/compact` takes.
-    compact_ms: u64,
+    summaries: Summaries,
     /// The tokens of the conversation.
     context: u64,
+    /// Nothing was said since the last summary.
+    is_summed_up: bool,
     /// The steps of the start say how it behaves: nothing is read between them, or a fast client would be answered too early.
     starting: bool,
     session: Session,
@@ -142,6 +143,8 @@ impl Claude {
             Some(path) if claude::RESUME_CONTINUES_TOTALS => Totals::saved(path),
             _ => Totals::default(),
         };
+        // CAPTURED from 2.1.358: it knows right after `--resume` how full the conversation is.
+        let context = before.as_deref().and_then(claude::saved_context).unwrap_or(claude::EMPTY_CONTEXT);
         // Turns go on counting in a resumed session, so its message ids do not repeat.
         let turns = transcript.as_ref().and_then(|t| std::fs::read_to_string(t).ok()).map_or(0, |text| {
             text.lines().filter(|l| serde_json::from_str::<Value>(l).is_ok_and(|l| l["type"] == "user")).count() as u64
@@ -174,8 +177,9 @@ impl Claude {
             lingers_ms: None,
             answers_nothing: false,
             has_no_asides: false,
-            compact_ms: 0,
-            context: claude::EMPTY_CONTEXT,
+            summaries: Summaries::default(),
+            context,
+            is_summed_up: false,
             starting: true,
             script: Script::from_env(BINARY)?,
             mcp: None,
@@ -234,6 +238,7 @@ impl Claude {
         }
         let turn = self.script.next_turn(&text)?;
         self.turns += 1;
+        self.is_summed_up = false;
         self.begin(&turn.steps);
         self.write_transcript(&[claude::transcript_user(&self.session, &text)])?;
         write_stdout(&self.session.init());
@@ -251,24 +256,33 @@ impl Claude {
         Ok(None)
     }
 
-    /// The user's own command: `/compact`. What it says comes in a turn, which the session file does not have here.
+    /// The user's own command: `/compact`. What it says comes in a turn, of which the session file has only the boundary here.
     fn compact(&mut self) {
         self.begin(&[]);
         write_stdout(&self.session.init());
-        if self.turns == 0 {
+        if self.turns == 0 || self.is_summed_up {
             let id = claude::message_id(&self.session.id, 0, self.results);
             let block = claude::text_block(claude::NOTHING_TO_COMPACT);
             write_stdout(&self.session.assistant(&id, &block, &claude::usage(&Value::Null), None, false));
             self.turn().last_text = claude::NOTHING_TO_COMPACT.into();
         } else {
             write_stdout(&self.session.compacting());
-            if self.wait(Instant::now() + Duration::from_millis(self.compact_ms)) == Flow::Interrupted {
+            if self.wait(Instant::now() + self.summaries.lasts) == Flow::Interrupted {
                 self.finish(None);
                 self.turn = None;
                 return;
             }
-            let before = std::mem::replace(&mut self.context, claude::EMPTY_CONTEXT);
-            write_stdout(&self.session.compact_boundary(before, claude::EMPTY_CONTEXT));
+            if let Some(why) = &self.summaries.fails {
+                write_stdout(&self.session.compact_failed(why));
+            } else {
+                let before = std::mem::replace(&mut self.context, claude::EMPTY_CONTEXT);
+                self.is_summed_up = true;
+                let boundary = self.session.compact_boundary(before, claude::EMPTY_CONTEXT);
+                write_stdout(&boundary);
+                if let Err(e) = self.write_transcript(&[boundary]) {
+                    eprintln!("{BINARY}: {e}");
+                }
+            }
         }
         self.finish(Some(&json!({})));
         self.turn = None;
@@ -414,8 +428,7 @@ impl Claude {
         if usage != claude::usage(&Value::Null) {
             let cost = end.and_then(|e| e["costUsd"].as_f64()).unwrap_or(0.0);
             self.totals.add(&self.session.model, &usage, cost);
-            let read = ["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens"];
-            self.context = read.iter().filter_map(|key| usage[key].as_u64()).sum();
+            self.context = claude::conversation(&usage);
         }
         let kind = match (end, &turn.api_error) {
             (None, _) => ResultKind::Interrupted(if turn.tool_open { "aborted_tools" } else { "aborted_streaming" }),
@@ -609,6 +622,9 @@ impl Driver for Claude {
     }
 
     fn custom(&mut self, step: &str, value: &Value) -> Result<(), String> {
+        if self.summaries.set(step, value) {
+            return Ok(());
+        }
         match step {
             "toolUse" => self.tool_use(value),
             "toolResult" => self.tool_result(value)?,
@@ -616,7 +632,6 @@ impl Driver for Claude {
             "ownModel" => self.own_model = Some(value.clone()),
             "answersNothing" => self.answers_nothing = true,
             "noAsides" => self.has_no_asides = true,
-            "compactMs" => self.compact_ms = value.as_u64().unwrap_or(0),
             "lingersMs" => self.lingers_ms = value.as_u64(),
             "rateLimit" => write_stdout(&self.session.rate_limit(value)),
             "apiError" => {

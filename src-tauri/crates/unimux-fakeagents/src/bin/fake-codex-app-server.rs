@@ -10,7 +10,6 @@
 //! - `{"rateLimits":{"primary","secondary"}}` reports new limits,
 //! - `{"ignoreStop":true}`: an interrupt is answered from here on, but the turn never ends; with
 //!   `"refused"` it is answered with an error,
-//! - `{"compactMs":n}`: how long the summaries take that the client asks for later,
 //! - `{"forkMs":n}`: how long the server takes for the copies of this thread that the client asks for later,
 //! - `{"end":{"usage"?,"error"?,"status"?}}` ends the turn: `failed` with an `error`, else `completed` or the given status.
 //!
@@ -32,7 +31,7 @@ use serde_json::{Value, json};
 use unimux_fakeagents::codex::{self, ThreadInfo, Tokens, refused, rollout};
 use unimux_fakeagents::rpc::{self, INVALID_PARAMS, Incoming, Init, Link, RpcError, Signal, Wire};
 use unimux_fakeagents::transcript::{append_jsonl, codex_rollout_path, find_codex_rollout};
-use unimux_fakeagents::{Answer, Driver, FakeLog, Flow, Outcome, Script, Vars, random_uuid, stdin_messages};
+use unimux_fakeagents::{Answer, Driver, FakeLog, Flow, Outcome, Script, Summaries, Vars, random_uuid, stdin_messages};
 
 const BINARY: &str = "fake-codex-app-server";
 
@@ -51,12 +50,14 @@ struct Thread {
     opened_by: &'static str,
     script: Script,
     turns: u64,
+    /// The last request, which is how full the conversation is.
+    last: Tokens,
     total: Tokens,
     /// The running turn.
     active: Option<(String, Sender<Signal>)>,
     /// An interrupt is refused (`ignoreStop`).
     refuses_stop: bool,
-    compact_ms: u64,
+    summaries: Summaries,
     fork_ms: u64,
 }
 
@@ -239,6 +240,11 @@ impl Server {
         self.wire.answer(id, Ok(thread.info.opened(false, resumed)));
         if !resumed {
             self.wire.notify("thread/started", json!({ "thread": thread.info.thread(false) }));
+        } else if thread.last != Tokens::default() {
+            // READ in the source of the CLI: a thread that is opened again tells its counts at once. ASSUMED: with an empty turn id.
+            let usage = codex::token_usage(thread.last, thread.total);
+            self.wire
+                .notify("thread/tokenUsage/updated", json!({ "threadId": thread.info.id, "turnId": "", "tokenUsage": usage }));
         }
         self.threads.insert(thread.info.id.clone(), Arc::new(Mutex::new(thread)));
         Ok(())
@@ -253,7 +259,7 @@ impl Server {
         thread.info.provider = saved.provider.unwrap_or_else(|| thread.info.provider.clone());
         thread.info.effort = saved.effort;
         thread.info.path = Some(path);
-        thread.total = saved.total;
+        (thread.last, thread.total) = (saved.last, saved.total);
         true
     }
 
@@ -311,10 +317,11 @@ impl Server {
             opened_by,
             script,
             turns: 0,
+            last: Tokens::default(),
             total: Tokens::default(),
             active: None,
             refuses_stop: false,
-            compact_ms: 0,
+            summaries: Summaries::default(),
             fork_ms: 0,
         }
     }
@@ -329,10 +336,10 @@ impl Server {
         let (link, turn_id) = (Link::new(self.wire.clone()), random_uuid());
         thread.active = Some((turn_id.clone(), link.sender()));
         let turn = self.turn(link, turn_id, &thread, &shared);
-        let until = Duration::from_millis(thread.compact_ms);
+        let summaries = thread.summaries.clone();
         drop(thread);
         self.wire.answer(id, Ok(json!({})));
-        rpc::spawn_turn(BINARY, Vec::new(), Vars::default(), None, turn, move |turn, _| turn.sum_up(until));
+        rpc::spawn_turn(BINARY, Vec::new(), Vars::default(), None, turn, move |turn, _| turn.sum_up(&summaries));
         Ok(())
     }
 
@@ -464,14 +471,22 @@ impl Turn {
         self.link.wire.notify("turn/started", json!({ "threadId": self.thread_id, "turn": turn }));
     }
 
-    fn sum_up(&mut self, lasts: Duration) {
+    fn sum_up(&mut self, summaries: &Summaries) {
         self.begun();
         self.start_item(&json!({ "type": "contextCompaction" }));
-        if self.wait(Instant::now() + lasts) == Flow::Interrupted {
+        if self.wait(Instant::now() + summaries.lasts) == Flow::Interrupted {
             return self.interrupted();
         }
-        let total = self.thread.lock().unwrap().total;
-        self.notify("thread/tokenUsage/updated", json!({ "tokenUsage": codex::token_usage_left(500, total) }));
+        if let Some(why) = &summaries.fails {
+            return self.finish("failed", &codex::turn_error(&json!({ "message": why })));
+        }
+        let (left, total) = {
+            let mut thread = self.thread.lock().unwrap();
+            thread.last = Tokens::left(500);
+            thread.write_rollout(rollout::token_count(thread.last, thread.total));
+            (thread.last, thread.total)
+        };
+        self.notify("thread/tokenUsage/updated", json!({ "tokenUsage": codex::token_usage(left, total) }));
         self.complete_item(&json!({}));
         self.finish("completed", &Value::Null);
     }
@@ -567,6 +582,7 @@ impl Driver for Turn {
             let last = Tokens::read(&value["usage"]);
             let total = {
                 let mut thread = self.thread.lock().unwrap();
+                thread.last = last;
                 thread.total.add(last);
                 thread.write_rollout(rollout::token_count(last, thread.total));
                 thread.total
@@ -599,13 +615,15 @@ impl Driver for Turn {
     }
 
     fn custom(&mut self, step: &str, value: &Value) -> Result<(), String> {
+        if self.thread.lock().unwrap().summaries.set(step, value) {
+            return Ok(());
+        }
         match step {
             "itemStart" => self.start_item(value),
             "ignoreStop" => {
                 self.is_deaf = true;
                 self.thread.lock().unwrap().refuses_stop = value == "refused";
             }
-            "compactMs" => self.thread.lock().unwrap().compact_ms = value.as_u64().unwrap_or(0),
             "forkMs" => self.thread.lock().unwrap().fork_ms = value.as_u64().unwrap_or(0),
             "itemDelta" => self.append(value.as_str().ok_or("an itemDelta needs a text")?)?,
             "itemDone" => {
