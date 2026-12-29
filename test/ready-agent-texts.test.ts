@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 // What stands for the texts of a ready agent in the language of the app (`AgentEntry.shown`): the list shows it, the file stays as it is.
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, createElement } from 'react';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { formFromEntry } from '../src/renderer/src/catalog/agentForm';
 import type { AgentDefinition, AgentEntry } from '../src/shared/catalog';
+import { mount, type Mounted } from './helpers/dom';
 
 const entry = (part: object = {}): AgentEntry => ({
   agentRef: 'unimux:reviewer', scope: 'unimux', projectId: null, path: 'C:/reviewer.md', hash: '1', readByClaude: false, problems: [], editable: true,
@@ -62,6 +64,13 @@ describe('the file of an agent that came ready', () => {
     await file.readAgentFile(REF);
   });
 
+  let now: any; let mounted: Mounted | null = null;
+  /** `now` is what a page of the file sees. */
+  async function watch(): Promise<void> {
+    mounted = await mount(createElement(() => { now = file.useAgentFile(REF); return null; }));
+  }
+  afterEach(async () => { await mounted?.unmount(); mounted = null; });
+
   it('gets what was changed, and every other text stays in its own words', async () => {
     await file.changeAgent(REF, (form: object) => ({ ...form, icon: 'owl' }));
     expect(written()).toEqual({ ...entry().def.unimux, icon: 'owl' });
@@ -77,6 +86,29 @@ describe('the file of an agent that came ready', () => {
       expect(await saveTyped()).toBe(true);
     }
     expect(save).not.toHaveBeenCalled();
+  });
+
+  it('follows each letter that is typed, also past the words of the file', async () => {
+    await watch();
+    const PLACES = [['name', 'displayName', 'Recenzent', 'Recenzent dnia'], ['purpose', 'title', 'Znajduje problemy', 'Znajduje problemy w kodzie']] as const;
+    for (const [field, key, own, text] of PLACES) {
+      await act(async () => file.readAgentFile(REF));
+      for (let end = 1; end <= text.length; end++) {
+        await act(async () => file.typeInto(REF, field, text.slice(0, end)));
+        expect(now.typed[field].text).toBe(text.slice(0, end));
+      }
+      await act(async () => { expect(await file.saveTyped(REF, field)).toBe(true); });
+      expect([text.startsWith(own), written()?.[key]]).toEqual([true, text]);
+    }
+  });
+
+  it('is no conflict any more once the text it had is typed again', async () => {
+    await watch();
+    await act(async () => file.typeInto(REF, 'name', 'Ada'));
+    onDisk({ def: { ...entry().def, unimux: { ...entry().def.unimux!, displayName: 'Theirs' } } });
+    await act(async () => file.readAgentFile(REF));
+    await act(async () => file.typeInto(REF, 'name', 'Recenzent'));
+    expect(now.typed).toEqual({});
   });
 
   it('is no conflict when only the language of the app changed while the user typed', async () => {

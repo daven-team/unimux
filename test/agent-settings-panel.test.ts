@@ -338,6 +338,26 @@ describe('the agent of the user', () => {
     }
   });
 
+  it('says why a text of a ready agent is not shown as it was typed', async () => {
+    const made = (displayName: string) => fields({ from: 'code-reviewer', displayName });
+    write(OWN, { unimux: made('Recenzent') }, 'h1');
+    // The catalog shows such a text in the language of the app, and keeps the one of the file when it is typed in another.
+    const shows = (e: AgentEntry): AgentEntry => ({ ...e, shown: e.def.unimux!.displayName === 'Recenzent' ? { name: 'Reviewer' } : undefined });
+    files = files.map((f) => (f.agentRef === OWN ? shows(f) : f));
+    const hint = () => q('agent-panel-page').querySelector('.ui-field__hint')?.textContent;
+    await chat(OWN);
+    await go('look');
+    for (const [text, said, isSaid] of [['Recenzent', 'Reviewer', true], ['Ada', 'Ada', false]] as const) {
+      await typeInto(field('agent-panel-name'), text);
+      expect([field('agent-panel-name').value, hint()]).toEqual([text, undefined]);
+      if (text === 'Ada') files = files.map((f) => ({ ...f, shown: undefined }));
+      await blur(q('agent-panel-name'));
+      await settle();
+      expect([field('agent-panel-name').value, hint()?.startsWith('This text belongs to the ready agent')]).toEqual([said, isSaid || undefined]);
+    }
+    expect(await axeViolations(q('agent-panel-page'))).toEqual([]);
+  });
+
   it('keeps the typed text on a conflict until the file is read again', async () => {
     await chat(OWN);
     await go('look');
@@ -800,6 +820,40 @@ describe('the pages of the panel', () => {
     await goOn();
     expect(disk().def.unimux!.starters).toEqual(['Two and a half', 'Three']);
     expect([1, 2, 3].map((n) => field(`agent-panel-starter-${n}`).value)).toEqual(['Two and a half', 'Three', '']);
+  });
+
+  it('keep a typed first task that the file does not take, until it does', async () => {
+    write(OWN, { unimux: fields({ starters: ['One'] }) }, 'h0');
+    await chat(OWN);
+    await go('starters');
+    await typeInto(field('agent-panel-starter-2'), 'A long task');
+    const good = files;
+    // Somebody breaks the file by hand.
+    files = files.map((f) => (f.agentRef === OWN ? { ...f, editable: false, problems: [{ code: 'invalidFrontmatter' as const, field: null, detail: '' }] } : f));
+    await changed();
+    expect([q('agent-panel-page'), unsaved.unsavedTexts().length]).toEqual([null, 1]);
+    files = good;
+    await changed();
+    await go('starters');
+    expect(field('agent-panel-starter-2').value).toBe('A long task');
+    save.mockResolvedValueOnce({ ok: false, code: 'io' });
+    await click(q('agent-panel-back'));
+    await settle();
+    await go('starters');
+    expect([!!q('agent-panel-error'), field('agent-panel-starter-2').value]).toEqual([true, 'A long task']);
+    await chat('builtin:claude');
+    expect([disk().def.unimux!.starters, unsaved.unsavedTexts()]).toEqual([['One', 'A long task'], []]);
+  });
+
+  it('write a new first task once, also when the page goes while it is being saved', async () => {
+    await chat(OWN);
+    await go('starters');
+    const letGo = holdSaves();
+    await typeInto(field('agent-panel-starter-1'), 'My long task');
+    await blur(q('agent-panel-starter-1'));
+    await click(q('agent-panel-back'));
+    await letGo();
+    expect([disk().def.unimux!.starters, save.mock.calls.length]).toEqual([['My long task'], 1]);
   });
 
   it('keep what is no part of the agent in the settings, and nothing where it is as usual', async () => {

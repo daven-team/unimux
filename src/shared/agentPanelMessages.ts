@@ -2,6 +2,13 @@
 // Each row: English, German, Spanish, French, Portuguese. Polish is the key.
 export const agentPanelMessages = {
   'W czym pomaga': ['What it helps with', 'Wobei er hilft', 'En qué ayuda', 'À quoi il sert', 'Em que ajuda'],
+  'Ten tekst należy do gotowego agenta, więc jest w języku aplikacji. Każdy inny zostanie tak, jak go wpiszesz.': [
+    'This text belongs to the ready agent, so it is in the language of the app. Any other one stays as you type it.',
+    'Dieser Text gehört zum fertigen Agenten und steht deshalb in der Sprache der App. Jeder andere bleibt so, wie du ihn eingibst.',
+    'Este texto es del agente ya preparado, por eso está en el idioma de la aplicación. Cualquier otro se queda como lo escribas.',
+    'Ce texte appartient à l’agent prêt à l’emploi, il est donc dans la langue de l’application. Tout autre texte reste tel que vous le saisissez.',
+    'Este texto pertence ao agente pronto, por isso está no idioma da aplicação. Qualquer outro fica como o escreveres.',
+  ],
   'Zmień wygląd': ['Change the look', 'Aussehen ändern', 'Cambiar el aspecto', 'Changer l\'apparence', 'Mudar o aspeto'],
   'Zrób własnego na tej podstawie': ['Make your own from this one', 'Eigenen daraus machen', 'Crear uno propio a partir de este', 'Créer le vôtre à partir de celui-ci', 'Criar o teu a partir deste'],
   'Ten czat': ['This chat', 'Dieser Chat', 'Este chat', 'Ce chat', 'Este chat'],
