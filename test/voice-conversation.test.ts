@@ -431,6 +431,7 @@ describe('a voice never decides', () => {
     const over = async (text: string) => {
       words = { ok: true, text };
       hears(500);
+      await pass(1400);
       hears(600, 1300);
       await settle();
     };
@@ -461,6 +462,109 @@ describe('a voice never decides', () => {
       await over('Czerwony');
       nothing();
       expect([state().isReading, $('voice-notice')?.textContent, contentOf(threadId).text]).toEqual([true, 'Nie usłyszałem słów. Powiedz to jeszcze raz.', '']);
+    });
+  });
+
+  describe('and never takes its own voice for the choice of the user', () => {
+    const YES = [['r', { optionId: 'ans', answers: { a: 'Tak' } }]];
+    /** The question is read up to its last choice, which plays. */
+    const upToTheLast = async (mode: 'free' | 'hold') => {
+      setVoice({ mode });
+      await begin();
+      await push(question({ questions: [{ id: 'a', text: 'Usunąć stary plik?', choices: ['Nie', 'Tak'] }] }));
+      for (let i = 0; i < 2; i++) {
+        act(() => fake.played[0].end());
+        await pass(1500);
+      }
+      expect([said().at(-1), fake.played.length]).toEqual(['Tak.', 1]);
+      words = { ok: true, text: 'Tak.' };
+    };
+    /** A speech of 300 ms that began this long after now. */
+    const says = async (after: number) => {
+      await pass(after + 700);
+      hears(300, 400);
+      await pass(900);
+      hears(300, 1300);
+      await settle();
+    };
+    const told = () => expect([$('voice-notice')?.textContent, contentOf(threadId).text]).toEqual(['Nie usłyszałem słów. Powiedz to jeszcze raz.', '']);
+
+    it('when the echo of a short last one is told after the reading', async () => {
+      await upToTheLast('free');
+      act(() => fake.played[0].end());
+      await says(50);
+      expect(state().isReading).toBe(false);
+      nothing();
+      told();
+      // Said again, it is the user.
+      await says(200);
+      expect(respond.mock.calls).toEqual(YES);
+    });
+
+    it('but the user may answer right after the reading, also with the last one', async () => {
+      await upToTheLast('free');
+      act(() => fake.played[0].end());
+      await says(1050);
+      expect(respond.mock.calls).toEqual(YES);
+    });
+
+    /** Holds the key, speaks after `silence` ms, and lets it go. */
+    const holds = async (silence: number) => {
+      emit('voice:key', true);
+      await pass(silence + 400);
+      loud();
+      hears(400);
+      emit('voice:key', false);
+      await pass(300);
+      await settle();
+    };
+
+    it('when the key is pressed while one is read', async () => {
+      await upToTheLast('hold');
+      await holds(100);
+      nothing();
+      told();
+      // The reading was silent for long enough.
+      await holds(1100);
+      expect(respond.mock.calls).toEqual(YES);
+    });
+
+    it('but takes a word of the question from whoever answers before it is read', async () => {
+      setVoice({ mode: 'hold' });
+      await begin();
+      let made: () => void = () => undefined;
+      voice.say.mockImplementationOnce(() => new Promise((resolve) => { made = () => resolve({ ok: true, pcm: new Uint8Array(2), rate: 44100 }); }));
+      await push(question({ questions: [{ id: 'a', text: 'Postgres czy SQLite?', choices: ['Postgres', 'SQLite'] }] }));
+      words = { ok: true, text: 'Postgres' };
+      emit('voice:key', true);
+      await act(async () => made());
+      await pass(500);
+      loud();
+      hears(400);
+      emit('voice:key', false);
+      await pass(300);
+      await settle();
+      expect(respond.mock.calls).toEqual([['r', { optionId: 'ans', answers: { a: 'Postgres' } }]]);
+    });
+
+    it('when nobody told where the speech began', async () => {
+      await upToTheLast('hold');
+      emit('voice:key', true);
+      await pass(400);
+      loud();
+      emit('voice:key', false);
+      await pass(300);
+      await settle();
+      nothing();
+      told();
+    });
+
+    it('and another choice ends the reading at once, with the key too', async () => {
+      await upToTheLast('hold');
+      words = { ok: true, text: 'Nie' };
+      await holds(100);
+      expect(respond.mock.calls).toEqual([['r', { optionId: 'ans', answers: { a: 'Nie' } }]]);
+      expect(fake.played).toEqual([]);
     });
   });
 

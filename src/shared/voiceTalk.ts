@@ -35,8 +35,6 @@ export interface TalkState {
   hasSound: boolean;
   /** Something came up in the middle of the speech: its words go into the field, not to the agent. */
   isCut: boolean;
-  /** It began over the reading, so it may be our own voice in the microphone. */
-  isOver: boolean;
   speechMs: number;
   isMuted: boolean;
   /** Something is read, or held while the user speaks. */
@@ -62,7 +60,7 @@ export type TalkEvent =
   /** The first sound since the microphone opened. */
   | { type: 'sound' }
   | { type: 'heard'; heard: Heard }
-  /** The words of a speech; `read`: what was read aloud just before, and so may be what the microphone heard. */
+  /** The words of a speech; `read`: what was read aloud over it or right before it, and so may be what the microphone heard. */
   | { type: 'text'; turn: number; text: string; read: readonly string[] }
   | { type: 'unheard'; turn: number; fault: VoiceFault }
   | { type: 'mic'; why: MicEnd | 'micSilent' | VoiceFault }
@@ -115,7 +113,7 @@ export const MAX_TALK_MS = 300_000;
 export const NEAR_END_MS = 15_000;
 
 export const startOfTalk = (mode: TalkMode, pauseMs: number): TalkState => ({
-  mode, pauseMs, isOpen: false, turn: 0, ear: 'off', isLive: false, hasSound: false, isCut: false, isOver: false, speechMs: 0, isMuted: false, isReading: false, isWorking: false,
+  mode, pauseMs, isOpen: false, turn: 0, ear: 'off', isLive: false, hasSound: false, isCut: false, speechMs: 0, isMuted: false, isReading: false, isWorking: false,
   ask: null, isAskNew: false, hint: null, fault: null, breaks: 0,
 });
 
@@ -147,7 +145,7 @@ const isShut = (s: TalkState): boolean => !s.isOpen || s.fault !== null || isBlo
 const wantsMic = (s: TalkState): boolean =>
   !isShut(s) && (s.mode === 'free' ? !s.isMuted : isHearing(s));
 
-const NO_SPEECH = { ear: 'off', isLive: false, hasSound: false, isCut: false, isOver: false, speechMs: 0 } as const;
+const NO_SPEECH = { ear: 'off', isLive: false, hasSound: false, isCut: false, speechMs: 0 } as const;
 const speaks = (s: TalkState): TalkState => ({ ...s, turn: s.turn + 1, ear: 'hearing', isCut: false, hint: null });
 
 type Step = readonly [TalkState, readonly TalkEffect[]];
@@ -172,15 +170,16 @@ function heard(s: TalkState, { speechMs, silenceMs }: Heard): Step {
   const isRunning = speechMs > 0 && silenceMs < Math.min(BLIP_MS, s.pauseMs);
   // The user goes on after a pause: the words of before are recognised once more, with the new ones.
   if (s.ear === 'writing') return isRunning && speechMs > s.speechMs ? [{ ...speaks(s), speechMs, hasSound: true }, []] : [s, []];
-  if (isRunning) return speechMs >= (s.isReading ? OVER_MS : 1) ? [{ ...speaks(s), isLive: true, isOver: s.isReading, speechMs }, []] : [s, []];
+  if (isRunning) return speechMs >= (s.isReading ? OVER_MS : 1) ? [{ ...speaks(s), isLive: true, speechMs }, []] : [s, []];
   return [s, speechMs > 0 ? [FORGET] : []];
 }
 
 function text(s: TalkState, words: string, read: readonly string[]): Step {
-  const isOwn = s.isOver && isEcho(words, read);
+  // Also when nothing was read any more as it began: the end of a reading comes back a moment later.
+  const isOwn = isEcho(words, read);
   if (!saysSomething(words) || isOwn) {
-    // An answer often has only words of its question: whoever gave one hears that it did not count.
-    const isTold = isOwn ? s.ask?.kind === 'answer' : s.mode === 'hold';
+    // Whoever held the key, or gave an answer in the words of the question, hears that it did not count.
+    const isTold = s.mode === 'hold' || isOwn && s.ask?.kind === 'answer';
     return drops(s, { breaks: 0, hint: isTold ? 'noWords' : s.hint });
   }
   const tell: TalkEffect[] = s.ask && s.isAskNew ? [{ do: 'tell', ask: s.ask }] : [];

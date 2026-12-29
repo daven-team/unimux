@@ -18,6 +18,39 @@ pub(super) const PERMISSIONS: &str = "item/permissions/requestApproval";
 pub(super) const USER_INPUT: &str = "item/tool/requestUserInput";
 pub(super) const ELICITATION: &str = "mcpServer/elicitation/request";
 
+/// How the id of the question begins with which Codex itself asks whether to call a tool of an MCP server, when it sends no
+/// elicitation for it (its feature `tool_call_mcp_elicitation` is off); the id of the call follows
+/// (`MCP_TOOL_APPROVAL_QUESTION_ID_PREFIX` in `core/src/mcp_tool_call.rs`).
+const CALL_QUESTION: &str = "mcp_tool_call_approval";
+/// The question whether to put the MCP servers that a skill needs into the user's config (`core/src/mcp_skill_dependencies.rs`).
+const INSTALL_QUESTION: &str = "skill_mcp_dependency_install";
+
+/// The step a request may ask about, as far as it is known.
+#[derive(Clone, Copy)]
+pub(super) enum Step<'a> {
+    /// `full`: the server's own list of the changes when a diff in `changes` is cut.
+    Edit {
+        changes: &'a [FileChangeEntry],
+        full: Option<&'a Value>,
+    },
+    /// A call to an MCP server.
+    Call {
+        server: &'a str,
+        tool: &'a str,
+        input: &'a Value,
+    },
+    Unknown,
+}
+
+/// The yes and the no of a question that is a permission in truth, in the words Codex compares; `None` for any other question.
+fn yes_and_no(question: &str) -> Option<(&'static str, &'static str)> {
+    if question.starts_with(CALL_QUESTION) {
+        Some(("Allow", "Cancel"))
+    } else {
+        (question == INSTALL_QUESTION).then_some(("Install", "Continue anyway"))
+    }
+}
+
 fn option(kind: OptionKind) -> ApprovalOption {
     let (id, label) = match kind {
         OptionKind::AllowOnce => ("allowOnce", notices::ALLOW_ONCE),
@@ -59,14 +92,8 @@ fn request(kind: ApprovalKind, summary: String, details: Value, options: &[Optio
     ApprovalRequest { request_id: RequestId::new(), kind, summary, details, options, questions: None, app: None }
 }
 
-/// The approval request for a server request; `changes` are those of the file change it asks about, `full` the server's own
-/// list of them when a diff in `changes` is cut. `None` for a method that asks the user nothing.
-pub(super) fn request_for(
-    method: &str,
-    params: &Value,
-    changes: &[FileChangeEntry],
-    full: Option<&Value>,
-) -> Option<ApprovalRequest> {
+/// The approval request for a server request about `step`. `None` for a method that asks the user nothing.
+pub(super) fn request_for(method: &str, params: &Value, step: Step) -> Option<ApprovalRequest> {
     use OptionKind::{AllowOnce, AllowSession, Answer, Cancel, Deny};
     let reason = params["reason"].as_str().unwrap_or("");
     Some(match method {
@@ -88,6 +115,7 @@ pub(super) fn request_for(
             for_session(asked, label, host)
         }
         FILE_CHANGE => {
+            let (changes, full) = if let Step::Edit { changes, full } = step { (changes, full) } else { (&[][..], None) };
             let paths: Vec<&str> = changes.iter().map(|c| c.path.as_str()).collect();
             let summary = if paths.is_empty() { reason.to_string() } else { paths.join(", ") };
             let mut details = json!({ "changes": changes, "reason": params["reason"], "grantRoot": params["grantRoot"] });
@@ -111,6 +139,9 @@ pub(super) fn request_for(
         USER_INPUT => {
             let questions: Vec<ApprovalQuestion> =
                 params["questions"].as_array().into_iter().flatten().filter_map(question).collect();
+            if questions.iter().any(|q| yes_and_no(&q.id).is_some()) {
+                return Some(permission_asked(&questions, params, step));
+            }
             let summary = questions.first().map(|q| q.text.clone()).unwrap_or_default();
             let mut out = request(ApprovalKind::Question, summary, Value::Null, &[Answer, Cancel]);
             out.questions = Some(questions);
@@ -125,7 +156,8 @@ pub(super) fn request_for(
 pub fn decision_result(method: &str, req: &ApprovalRequest, d: &ApprovalDecision) -> Value {
     let kind = match req.options.iter().find(|o| o.id == d.option_id) {
         Some(option) => option.kind,
-        None if d.answers.is_some() => OptionKind::Answer,
+        // An answer is no yes to a permission.
+        None if d.answers.is_some() && req.kind == ApprovalKind::Question => OptionKind::Answer,
         None => OptionKind::Deny,
     };
     let allowed = !matches!(kind, OptionKind::Deny | OptionKind::Cancel);
@@ -134,6 +166,13 @@ pub fn decision_result(method: &str, req: &ApprovalRequest, d: &ApprovalDecision
             let scope = if matches!(kind, OptionKind::AllowSession | OptionKind::AllowAlways) { "session" } else { "turn" };
             let granted = Some(&req.details["permissions"]).filter(|p| allowed && p.is_object());
             json!({ "permissions": granted.cloned().unwrap_or_else(|| json!({})), "scope": scope })
+        }
+        USER_INPUT if req.kind == ApprovalKind::Tool => {
+            let asked = req.details["questionIds"].as_array().into_iter().flatten().filter_map(Value::as_str);
+            let word = |(yes, no)| if allowed { yes } else { no };
+            let answers: Map<String, Value> =
+                asked.filter_map(|id| Some((id.to_string(), json!({ "answers": [word(yes_and_no(id)?)] })))).collect();
+            json!({ "answers": answers })
         }
         USER_INPUT => {
             // Its answers are free texts, so they can also say why there is none.
@@ -182,6 +221,32 @@ fn question(q: &Value) -> Option<ApprovalQuestion> {
     let text = q["question"].as_str().or(q["header"].as_str()).unwrap_or("");
     let read = ApprovalQuestion::with_options(q["id"].as_str()?, text, &q["options"]).with_header(&q["header"]);
     Some(ApprovalQuestion { allow_other: q["isOther"] != false, secret: q["isSecret"] == true, ..read })
+}
+
+/// The permission that Codex asks for by `questions`. The model can write any id for a question of its own, so the tool is named,
+/// and a consent can cover it, only when the call itself waits.
+fn permission_asked(questions: &[ApprovalQuestion], params: &Value, step: Step) -> ApprovalRequest {
+    let ids: Vec<&str> = questions.iter().map(|q| q.id.as_str()).collect();
+    let waits = |id: &str| params["itemId"].as_str().is_some_and(|call| id == format!("{CALL_QUESTION}_{call}"));
+    let (summary, details) = match step {
+        Step::Call { server, tool, input } if ids.len() == 1 && waits(ids[0]) => {
+            let mut details = json!({ "server": server, "input": input, "questionIds": ids });
+            // Codex may say more than the name, as where the tool runs: then its words stand, and no consent covers them.
+            if tool_named(&questions[0].text) == Some(tool) {
+                let named = format!("{server}: {tool}");
+                details["tool"] = named.as_str().into();
+                (named, details)
+            } else {
+                (questions[0].text.clone(), details)
+            }
+        }
+        _ => {
+            let texts: Vec<&str> = questions.iter().map(|q| q.text.as_str()).collect();
+            (texts.join(" "), json!({ "input": null, "questionIds": ids }))
+        }
+    };
+    // Codex knows one no; it ends the call and not the turn.
+    request(ApprovalKind::Tool, summary, details, &[OptionKind::AllowOnce, OptionKind::Deny])
 }
 
 /// The questions Codex writes with a message and does not wait for (`questions: [{ title, options: [text] }]`).
@@ -243,9 +308,15 @@ fn tool_call(params: &Value) -> Option<String> {
     if params["_meta"]["codex_approval_kind"] != "mcp_tool_call" || has_fields || params["url"].is_string() {
         return None;
     }
-    let tool = params["message"].as_str()?.strip_suffix("\"?")?.split_once(" to run tool \"")?.1;
+    let tool = tool_named(params["message"].as_str()?)?;
+    Some(format!("{}: {tool}", params["serverName"].as_str().unwrap_or_default()))
+}
+
+/// The tool in the sentence of Codex; `None` when it says anything else.
+fn tool_named(asked: &str) -> Option<&str> {
+    let tool = asked.strip_suffix("\"?")?.split_once(" to run tool \"")?.1;
     let is_name = !tool.is_empty() && tool.bytes().all(|b| b.is_ascii_alphanumeric() || b"_-./".contains(&b));
-    is_name.then(|| format!("{}: {tool}", params["serverName"].as_str().unwrap_or_default()))
+    is_name.then_some(tool)
 }
 
 /// The values a form field takes, of itself or (a list) of its entries.

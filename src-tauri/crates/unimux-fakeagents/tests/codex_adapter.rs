@@ -6,8 +6,8 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use unimux_chat::testing::{FakeDeps, input, pid, user_server};
 use unimux_chat::{
-    Activity, AdapterContext, AdapterFactory, ApprovalDecision, ApprovalRequest, ChatDeps, ChatErrorCode, ChatService,
-    ChatWireBatch, DefaultAdapters, EventSink, FailKind, HostPools, ItemBody, ModelChoice, ModelList, ModelSource,
+    Activity, AdapterContext, AdapterFactory, ApprovalDecision, ApprovalKind, ApprovalRequest, ChatDeps, ChatErrorCode,
+    ChatService, ChatWireBatch, DefaultAdapters, EventSink, FailKind, HostPools, ItemBody, ModelChoice, ModelList, ModelSource,
     PermissionLevel, RequestId, SendMode, SessionSpec, SessionStarted, StartThreadRequest, ThreadEvent, ThreadFilter, ThreadId,
     TurnStatus, WireSink, notices,
 };
@@ -833,6 +833,30 @@ async fn a_summary_of_codex_can_be_stopped() {
 }
 
 #[tokio::test]
+async fn codex_gets_the_answer_to_a_permission_that_it_asks_for_as_a_question() {
+    let h = Harness::codex("stream-text");
+    let id = "mcp_tool_call_approval_c1";
+    let question = json!({ "id": id, "header": "Approve app tool call?", "question": "Allow this app to run tool \"send\"?",
+        "options": [{ "label": "Allow", "description": "" }, { "label": "Cancel", "description": "" }] });
+    let steps = json!([
+        { "request": { "method": "item/tool/requestUserInput", "params": { "questions": [question] } },
+          "branch": format!("/answers/{id}/answers/0"), "cases": { "*": [{ "text": "Codex reads: $answer" }] } },
+        { "end": {} },
+    ]);
+    let file = own_scenario(&h, steps);
+    h.deps.set_env("UNIMUX_FAKE_SCENARIO_FILE", &file);
+    let t = h.thread().await;
+    for (option, word) in [("allowOnce", "Allow"), ("deny", "Cancel")] {
+        h.say(&t, "send it").await;
+        let request = h.until_approval(&t).await;
+        assert_eq!((request.kind, request.questions.is_none()), (ApprovalKind::Tool, true));
+        h.answer(&request.request_id, option).await;
+        let events = h.until_turn_end(&t).await;
+        assert!(serde_json::to_string(&events).unwrap().contains(&format!("Codex reads: {word}")), "{events:?}");
+    }
+}
+
+#[tokio::test]
 async fn a_side_question_to_codex_goes_to_a_fork_that_can_do_nothing() {
     let h = Harness::codex("stream-text");
     let file = own_scenario(&h, json!([{ "text": "Got: $prompt" }, { "end": { "usage": { "input_tokens": 70 } } }]));
@@ -862,6 +886,7 @@ async fn a_side_question_to_codex_goes_to_a_fork_that_can_do_nothing() {
             "config": {
                 "projects": { project.clone(): { "trust_level": "untrusted" } },
                 "mcp_servers": { "mine": { "enabled": false }, "a.b": { "enabled": false }, "c\"d": { "enabled": false } },
+                "features.plugins": false, "features.apps": false, "features.connectors": false, "web_search": "disabled",
             },
         })
     );

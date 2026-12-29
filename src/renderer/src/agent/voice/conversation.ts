@@ -1,6 +1,5 @@
 /** The spoken conversation with the agent of a chat: runs what `voiceTalk.ts` decides. One at a time in the whole window. */
-import { resolveVoice, type ResolvedVoice } from '../../../../shared/voice';
-import { isEcho } from '../../../../shared/spokenText';
+import { resolveVoice, type Heard, type ResolvedVoice } from '../../../../shared/voice';
 import { startOfTalk, step, TAIL_MS, WARM_MS, type TalkEffect, type TalkEvent, type TalkFault } from '../../../../shared/voiceTalk';
 import { translate } from '../../../../shared/i18n';
 import { chosenLanguage, errorText, loadLanguage, tr } from '../../i18n';
@@ -36,9 +35,6 @@ const TURN_COMES_MS = 30_000;
 
 /** So long the card of a question on the screen may be away. */
 const CARD_COMES_MS = 1000;
-
-/** What was read reaches the microphone this much later. */
-const ECHO_LAG_MS = 300;
 
 const BROKEN = { ok: false, fault: 'engine' } as const;
 const settingsNow = (): ResolvedVoice => resolveVoice(getS().settings.voice);
@@ -98,6 +94,7 @@ function converse(first: string): Conversation {
     const mine = ++opens;
     const before = session;
     session = null;
+    noteSpeech({ speechMs: 0, silenceMs: 0 });
     opening = opening.then(async () => {
       if (before !== null) await window.mc.voice.close(before).catch(() => undefined);
       if (isOver || mine !== opens) return;
@@ -165,7 +162,11 @@ function converse(first: string): Conversation {
           noteLevel(rms);
           dispatch({ type: 'sound' });
         },
-        heard(heard) { if (isMine()) dispatch({ type: 'heard', heard }); },
+        heard(heard) {
+          if (!isMine()) return;
+          noteSpeech(heard);
+          dispatch({ type: 'heard', heard });
+        },
         fault(why) {
           if (!isMine()) return;
           if (why === 'micSilent') return dispatch({ type: 'mic', why });
@@ -194,11 +195,8 @@ function converse(first: string): Conversation {
     await draining;
     const answer = session === null ? { ok: false, fault: 'cancelled' } as const : await window.mc.voice.hear(session).catch(() => BROKEN);
     if (!answer.ok) return dispatch({ type: 'unheard', turn, fault: answer.fault });
-    // The choices of a question are read aloud, so an answer has only words of ours: it is our own voice only when the microphone
-    // could hear just this choice.
-    const choice = choiceNamed(spokenTo, modelNow(), answer.text);
-    const isAnswer = choice !== null && !isEcho(choice, overheard);
-    dispatch({ type: 'text', turn, text: choice ?? answer.text, read: isAnswer ? [] : reader.recent() });
+    const text = choiceNamed(spokenTo, modelNow(), answer.text) ?? answer.text;
+    dispatch({ type: 'text', turn, text, read: spokenMs > 0 ? [...overheard] : readBefore });
   }
 
   // ── the answer ──────────────────────────────────────────────────────────────
@@ -234,8 +232,19 @@ function converse(first: string): Conversation {
   let line: Promise<void> = Promise.resolve();
   /** The question on the screen when the user began to speak. */
   let spokenTo: string | null = null;
-  /** What was read aloud while the user began to speak. */
-  let overheard: readonly string[] = [];
+  /** What our own voice may have put into the speech that runs. The choices of a question are read aloud, so an answer has only words
+   *  of ours: nothing else tells it from the echo of its own choice. */
+  let overheard: ReadonlySet<string> = new Set();
+  let spokenMs = 0;
+  /** The same for a speech whose begin nobody told. */
+  let readBefore: readonly string[] = [];
+
+  function noteSpeech({ speechMs, silenceMs }: Heard): void {
+    // Another speech, or none.
+    if (speechMs < spokenMs) overheard = new Set();
+    spokenMs = speechMs;
+    if (speechMs > 0) overheard = new Set([...overheard, ...reader.overheard(Date.now() - speechMs - silenceMs)]);
+  }
 
   /** One after another: the first message of a draft makes the chat the next one is for. */
   function out(text: string, card: string | null): void {
@@ -364,20 +373,22 @@ function converse(first: string): Conversation {
     if (isOver) return;
     switch (effect.do) {
       case 'mic': return setMic(effect.how);
-      case 'hold': return player.pause();
-      case 'goOn': return player.resume();
+      case 'hold': return reader.hold();
+      case 'goOn': return reader.goOn();
       case 'drop':
         feed.skip();
         return drop();
       case 'quiet':
         feed.silence();
         return drop();
-      case 'forget': return session === null ? undefined : void window.mc.voice.forget(session).catch(() => undefined);
+      case 'forget':
+        noteSpeech({ speechMs: 0, silenceMs: 0 });
+        return session === null ? undefined : void window.mc.voice.forget(session).catch(() => undefined);
       case 'tail': return void setTimeout(() => dispatch(effect.turn === state.turn ? { type: 'tail', turn: effect.turn } : { type: 'tail', turn: -1 }), TAIL_MS);
       case 'hear': return void hear(effect.turn);
       case 'begin':
         spokenTo = questionCardOf(key);
-        overheard = reader.recent(state.speechMs + ECHO_LAG_MS);
+        readBefore = reader.overheard(Date.now());
         return undefined;
       case 'send': return out(effect.text, spokenTo);
       case 'keep': return keep(effect.text, null);
