@@ -128,7 +128,10 @@ mod tests {
         assert_eq!((&read["activeProjectId"], &read["noticeDue"]), (&json!("p1"), &json!(true)));
         assert_eq!(read["projects"], json!([{ "id": "p1", "name": "sklep" }]));
         assert_eq!((&read["language"], &read["turnSteps"], &read["sendKey"]), (&json!("pl"), &json!("open"), &json!("modEnter")));
-        assert_eq!((&read["features"], &read["firstSteps"]), (&json!({ "voice": false, "screenPicture": false }), &json!(false)));
+        assert_eq!(
+            (&read["features"], &read["firstSteps"]),
+            (&json!({ "voice": cfg!(windows), "screenPicture": cfg!(windows) }), &json!(false))
+        );
         assert_eq!(read["microphone"], json!({ "id": "mic-1", "label": "Headset" }));
         let text = read.to_string();
         assert!(
