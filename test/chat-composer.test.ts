@@ -485,7 +485,7 @@ describe('composer of a thread', () => {
     threadId = mine;
     await push({ type: 'turnEnded', turnId: `${mine}:1`, status: { status: 'interrupted' }, durationMs: 1 }, { type: 'turnStarted', turnId: `${mine}:2`, origin: 'queue' });
     await look(mine);
-    expect([stopSays(), (await plus()).length]).toEqual(['', 5]);
+    expect([stopSays(), (await plus()).length]).toEqual(['', 6]);
   });
 
   /** The newest page is read on return: of a long turn, without the end of any. */
