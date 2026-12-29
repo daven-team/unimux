@@ -143,7 +143,7 @@ function Head({ agentRef, provider, thread, draft, title, chip, model, menu }: H
 }
 
 interface ModelProps {
-  form: 'pill' | 'field';
+  form: 'pill' | 'row';
   testId?: string;
   onChange: (choice: ModelChoice, provider: ProviderId) => void;
 }

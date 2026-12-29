@@ -17,7 +17,7 @@ import { archiveThreads, renameThread } from './agentUi';
 import { listChannels, readChannels, setChannels } from './channelIndex';
 import { listThreads } from './threadIndex';
 
-const MAX_NAME = 80;
+export const MAX_NAME = 80;
 
 let shownRows: readonly ListRow[] = [];
 /** The rows of the whole list, as it last showed them: a change starts from what the user sees. */
@@ -140,6 +140,9 @@ const change = (channel: ConductorChannel): Promise<boolean> => apply({ save: [c
 
 export const setLead = (channel: ConductorChannel, leadAgentRef: string): Promise<boolean> =>
   change({ ...channel, leadAgentRef, memberAgentRefs: agentsOf(channel).filter((ref) => ref !== leadAgentRef) });
+
+/** How many of a group work at the same time. */
+export const setAtOnce = (channel: ConductorChannel, maxParallel: number): Promise<boolean> => change({ ...channel, maxParallel });
 
 /** The chat that has the name of its group gets the new one too. */
 export function renameGroup(channel: ConductorChannel, name: string): void {

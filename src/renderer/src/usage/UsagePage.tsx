@@ -10,6 +10,7 @@ import { openSettings } from '../settings/openSettings';
 import { useStore } from '../store';
 import { useUiText } from '../ui/text';
 import { LimitsSection } from './LimitsSection';
+import { forgetUsageWish, useUsageWish } from './openUsagePage';
 import { readAgain, type Reader } from './readAgain';
 import { UsagePageView } from './UsagePageView';
 
@@ -27,7 +28,8 @@ export default function UsagePage() {
   const tr = useUiText();
   const settings = useStore((st) => st.s.settings);
   const projects = useStore((st) => st.s.projects);
-  const [query, setQuery] = useState<ReportQuery>({ days: 30 });
+  const wish = useUsageWish();
+  const [query, setQuery] = useState<ReportQuery>({ days: 30, ...wish });
   const [metric, setMetric] = useState<UsageMetric>('cost');
   /** The last answer of every query asked while the page is open, the newest last. A choice made before shows its numbers at once. */
   const [answers, setAnswers] = useState<readonly Answer[]>([]);
@@ -51,6 +53,13 @@ export default function UsagePage() {
     const off = window.mc.on('ledger:changed', () => current.again());
     return () => { current.stop(); off(); };
   }, [query]);
+
+  // Somebody came for one agent: at once with its numbers, also when the page was open already.
+  useEffect(() => {
+    if (!wish) return;
+    setQuery((now) => (isSameUsageQuery(now, { days: 30, ...wish }) ? now : { days: 30, ...wish }));
+    forgetUsageWish();
+  }, [wish]);
 
   const own = answers.find((a) => isSameUsageQuery(a.query, query));
   // Under a query not read yet the newest answer only holds the place: its numbers are not shown.

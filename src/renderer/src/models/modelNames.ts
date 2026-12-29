@@ -57,6 +57,12 @@ export function withVersion(id: string, reported: string | null): string {
   return reported.replace(/\[1m\]$/, '') + (alias[2] ?? '');
 }
 
+/** The name without how much the model can hold, for a place with room for a word. */
+export function shortModelName(name: string): string {
+  const size = tr('{name}, kontekst 1M', { name: '' });
+  return name.endsWith(size) ? name.slice(0, -size.length) : name;
+}
+
 export function modelLook(provider: ProviderId, { id, label = id, group, free }: Partial<NamedModel> & { id: string }): ModelLook {
   const isFree = free ?? isFreeModelId(id);
   const claude = provider === 'claude' ? claudeParts(id) : null;

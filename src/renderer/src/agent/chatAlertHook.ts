@@ -1,7 +1,7 @@
 /** Raises the alerts of chat threads from the `chat` stream, in either mode, and has the views of their folders read again after a turn. Loaded by `chatBoot` with the first thread. */
 import type { AlertItem } from '../../../shared/alertBurst';
 import { createAlertSoundThrottle, createTurnDedupe, type AlertDecision } from '../../../shared/alerts';
-import type { ChatThread } from '../../../shared/chat';
+import { agentModeSettingsOf, type ChatThread } from '../../../shared/chat';
 import { isAskedByAgent, owesTo, sentToThread } from '../../../shared/agentTalk';
 import { chatAlertOf, decideChatAlert, tellsDone, type ChatAlert } from '../../../shared/chatAlerts';
 import { raiseAgentAlert } from '../alerts';
@@ -81,14 +81,22 @@ async function raise(threadId: string, alert: ChatAlert, decision: AlertDecision
   const known = getThread(threadId);
   const naming = known && !isNameKnown(known.agentRef) ? readName(known.agentRef) : null;
   const thread = hasWords(known, alert.event) ? known : await threadWith(threadId, alert.event);
-  if (!thread || alert.event === 'done' && !tellsDone(thread)) return;
+  if (!thread || isQuiet(thread) || alert.event === 'done' && !tellsDone(thread)) return;
   if (naming) await naming;
   else if (!isNameKnown(thread.agentRef)) await readName(thread.agentRef);
   raiseAgentAlert(itemOf(thread, alert), decision);
 }
 
+/** The user wants to hear nothing of this agent or of its group. Its state still shows in the list. */
+function isQuiet({ agentRef, channelId }: ChatThread): boolean {
+  const { agents } = agentModeSettingsOf(getS().settings);
+  return [agentRef, channelId !== undefined && `channel:${channelId}`].some((of) => of && agents?.[of]?.isQuiet);
+}
+
 /** Alerts as the settings say; whether the user gets to see or hear it. */
 function alertFor(threadId: string, alert: ChatAlert): boolean {
+  const known = getThread(threadId);
+  if (known && isQuiet(known)) return false;
   const { event, turnId } = alert;
   const isRepeated = !firstOfTurn(`thread:${threadId}`, event, turnId ?? undefined);
   // The answer is read aloud, and the sound would come into the microphone.
