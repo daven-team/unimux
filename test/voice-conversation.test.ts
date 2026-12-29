@@ -78,7 +78,8 @@ beforeAll(async () => {
   React = await import('react');
   ({ PendingApprovals } = await load('agent/PendingApprovals'));
   ({ VoiceBarHost } = await load('agent/voice/VoiceBarHost'));
-  talk = await load('agent/voice/talk');
+  talk = { ...await load('agent/voice/talk'), ...await load('agent/voice/conversation') };
+  await load('agent/voice/VoiceBar');
   ({ useTalk } = await load('agent/voice/talkState'));
   ({ useVoice } = await load('agent/voice/voiceState'));
   ({ useAgentUi } = await load('agent/agentUi'));
@@ -122,7 +123,9 @@ afterEach(async () => {
   useFirstSendCards.setState({}, true);
 });
 
-const begin = async () => { talk.startTalk(threadId); await pass(); };
+/** Real modules are loaded on the way. */
+const settle = async () => { for (let i = 0; i < 20; i++) { await new Promise((resolve) => setImmediate(resolve)); await pass(); } };
+const begin = async () => { talk.startTalk(threadId); await settle(); };
 /** The whole press of the key. */
 async function speak(text: string) {
   words = { ok: true, text };
@@ -133,8 +136,7 @@ async function speak(text: string) {
   await pass(800);
   emit('voice:key', false);
   await pass(300);
-  // What comes before a first message is read with real files.
-  for (let i = 0; i < 20; i++) { await new Promise((resolve) => setImmediate(resolve)); await pass(); }
+  await settle();
 }
 const answer = (id: string, text: string, isWhole = true): ThreadEvent => {
   const at = Date.now();
@@ -237,7 +239,7 @@ describe('a spoken conversation', () => {
     const { setLibraryChatTarget } = await load('library/chatTarget');
     setLibraryChatTarget({ threadId: key, insert: target });
     talk.startTalk(key);
-    await pass();
+    await settle();
     expect([useTalk.getState().agentRef, useVoice.getState().talk]).toEqual(['builtin:claude', key]);
     await speak('Zacznijmy od testów.');
     expect(target.mock.calls).toEqual([['Zacznijmy od testów.', { send: true }]]);

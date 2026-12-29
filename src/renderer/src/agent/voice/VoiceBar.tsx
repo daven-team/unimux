@@ -17,7 +17,7 @@ import { isDraftKey } from '../composerContent';
 import { composerField } from '../composerField';
 import { getThread } from '../threadIndex';
 import { useAgent } from '../useAgent';
-import { conversation, endTalk } from './talk';
+import { conversation, endTalk } from './conversation';
 import { useTalk } from './talkState';
 import { faultKey, hintWords, stateWords } from './talkWords';
 import '../../ui/Popover.css';

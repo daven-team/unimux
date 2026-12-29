@@ -1,5 +1,5 @@
 // The spoken conversation as a state machine: what each event makes of it, and what has to be done then. Pure, no I/O; the page
-// runs it (`agent/voice/talk.ts`).
+// runs it (`agent/voice/conversation.ts`).
 //
 // Every speech of the user has a number (`turn`). What comes late for an earlier one is dropped.
 import { isEcho, saysSomething } from './spokenText';
