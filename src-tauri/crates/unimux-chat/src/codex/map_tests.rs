@@ -580,6 +580,63 @@ fn a_tool_of_a_server_is_named_only_when_codex_itself_asks_about_it() {
     }
 }
 
+/// What Codex 0.174.0 sends for a call to an MCP server while its elicitations are off.
+fn call_question(id: &str, call: &str) -> Value {
+    let options = ["Allow", "Allow for this session", "Cancel"].map(|label| json!({ "label": label, "description": "" }));
+    let question = json!({ "id": id, "header": "Approve app tool call?", "question": "Allow the db MCP server to run tool \"query\"?",
+        "isOther": false, "isSecret": false, "options": options });
+    json!({ "threadId": "t", "turnId": "u", "itemId": call, "isBlocking": true, "questions": [question] })
+}
+
+#[test]
+fn a_question_whether_a_tool_may_run_is_a_permission_for_that_tool() {
+    let mut m = mapper();
+    let call = |id: &str| json!({ "type": "mcpToolCall", "id": id, "server": "db", "tool": "query", "status": "inProgress", "arguments": { "sql": "select 1" } });
+    m.on_notification("item/started", &started(call("c1")));
+    let req = m.approval_for(USER_INPUT, &call_question("mcp_tool_call_approval_c1", "c1")).unwrap();
+    assert_eq!((req.kind, req.summary.as_str(), &req.questions), (ApprovalKind::Tool, "db: query", &None));
+    // As the elicitation for the same call has it.
+    assert_eq!((&req.details["server"], &req.details["tool"]), (&json!("db"), &json!("db: query")));
+    assert_eq!(req.details["input"], json!({ "sql": "select 1" }));
+    assert_eq!(req.options.iter().map(|o| o.kind).collect::<Vec<_>>(), [OptionKind::AllowOnce, OptionKind::Deny]);
+    let answer = |d: &ApprovalDecision| decision_result(USER_INPUT, &req, d);
+    let word = |word: &str| json!({ "answers": { "mcp_tool_call_approval_c1": { "answers": [word] } } });
+    assert_eq!(answer(&decision("allowOnce")), word("Allow"));
+    let late = ApprovalDecision { note: Some("nobody answered".into()), ..decision("deny") };
+    for no in [decision("deny"), decision("cancel"), late, answers("answer", &[("mcp_tool_call_approval_c1", "Allow")])] {
+        assert_eq!(answer(&no), word("Cancel"), "{no:?}");
+    }
+}
+
+#[test]
+fn a_permission_names_a_tool_only_when_its_call_waits() {
+    let mut m = mapper();
+    let call =
+        json!({ "type": "mcpToolCall", "id": "c1", "server": "db", "tool": "query", "status": "inProgress", "arguments": {} });
+    m.on_notification("item/started", &started(call));
+    // The model writes the ids of its own questions.
+    for (id, item) in [("mcp_tool_call_approval_c1", "q1"), ("mcp_tool_call_approval_x", "c1"), ("mcp_tool_call_approval", "c1")]
+    {
+        let req = m.approval_for(USER_INPUT, &call_question(id, item)).unwrap();
+        assert_eq!((req.kind, &req.details["tool"], &req.questions), (ApprovalKind::Tool, &Value::Null, &None), "{id} {item}");
+        assert_eq!(req.summary, "Allow the db MCP server to run tool \"query\"?");
+        let out = json!({ "answers": { id: { "answers": ["Allow"] } } });
+        assert_eq!(decision_result(USER_INPUT, &req, &decision("allowOnce")), out);
+    }
+}
+
+#[test]
+fn a_question_whether_to_install_servers_is_a_permission_too() {
+    let mut params = call_question("skill_mcp_dependency_install", "mcp-deps-1");
+    params["questions"][0]["question"] = "Install them now?".into();
+    let req = mapper().approval_for(USER_INPUT, &params).unwrap();
+    assert_eq!((req.kind, req.summary.as_str()), (ApprovalKind::Tool, "Install them now?"));
+    let answer = |option: &str| {
+        decision_result(USER_INPUT, &req, &decision(option))["answers"]["skill_mcp_dependency_install"]["answers"].clone()
+    };
+    assert_eq!((answer("allowOnce"), answer("deny")), (json!(["Install"]), json!(["Continue anyway"])));
+}
+
 #[test]
 fn a_form_says_what_may_stay_empty_and_who_asks() {
     let fields = json!({ "colour": { "enum": ["red"] }, "tags": { "type": "array", "items": { "enum": ["a", "b"] } } });

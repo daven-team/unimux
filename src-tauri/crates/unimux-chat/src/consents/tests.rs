@@ -2,6 +2,7 @@ use std::path::Path;
 
 use super::*;
 use crate::claude::approval::request_for_tool;
+use crate::codex::map::CodexMapper;
 
 fn package(build: &str) -> Value {
     json!({ "scripts": { "build": build, "test": "vitest", "a": "a", "x": "x", "deploy": "x", "db:reset": "x" } })
@@ -430,4 +431,28 @@ fn more_input_in_the_input_is_more_than_the_command() {
     assert!(lab.offer(&request, None, &[]).is_some());
     request.details["input"] = json!({ "input": "import os" });
     assert!(lab.offer(&request, None, &[]).is_none());
+}
+
+#[test]
+fn a_tool_that_codex_asks_about_by_a_question_is_kept_as_that_tool() {
+    let lab = lab();
+    let mut codex = CodexMapper::new();
+    let item = json!({ "type": "mcpToolCall", "id": "c1", "server": "docs", "tool": "search", "status": "inProgress", "arguments": { "page": 1 } });
+    codex.on_notification("item/started", &json!({ "threadId": "t", "turnId": "u", "item": item, "startedAtMs": 1 }));
+    let asked = |id: &str| {
+        let question = json!({ "id": id, "question": "Allow the docs MCP server to run tool \"search\"?" });
+        codex.approval_for("item/tool/requestUserInput", &json!({ "itemId": "c1", "questions": [question] })).unwrap()
+    };
+    let elicited = json!({ "serverName": "docs", "message": "Allow the docs MCP server to run tool \"search\"?",
+        "requestedSchema": { "type": "object", "properties": {} },
+        "_meta": { "codex_approval_kind": "mcp_tool_call", "tool_params": { "page": 1 } } });
+    let elicited = codex.approval_for("mcpServer/elicitation/request", &elicited).unwrap();
+    let offer = lab.offer(&asked("mcp_tool_call_approval_c1"), None, &[]).unwrap();
+    assert_eq!(Some(&offer), lab.offer(&elicited, None, &[]).as_ref());
+    assert!(!offer.is_ordinary);
+    let store = ConsentStore::open(lab.file());
+    say(&store, &offer, ALWAYS);
+    assert!(offer.is_allowed(&store, &project("p")));
+    // A question of the model with such an id is asked about every time.
+    assert_eq!(lab.offer(&asked("mcp_tool_call_approval_mine"), None, &[]), None);
 }

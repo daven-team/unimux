@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use unimux_core::usage::TokenCounts;
 use unimux_providers::ProviderId;
 
-use super::approval::{self, COMMAND, ELICITATION, FILE_CHANGE, PERMISSIONS, USER_INPUT};
+use super::approval::{self, COMMAND, ELICITATION, FILE_CHANGE, PERMISSIONS, Step, USER_INPUT};
 use super::patch;
 use crate::adapter::{AttachmentKind, ChatError, PermissionLevel, UserInput};
 use crate::aside::compacted;
@@ -97,7 +97,8 @@ struct OpenItem {
     item: ChatItem,
     /// The part of a reasoning summary the last delta belonged to.
     part: u64,
-    /// The server's list of a file change whose diffs are cut in `item`, for the approval that may ask about it.
+    /// What `item` has only a part of, for the approval that may ask about it: the server's list of a file change whose diffs
+    /// are cut, or the arguments of a call to an MCP server.
     full: Option<Value>,
 }
 
@@ -282,11 +283,15 @@ impl CodexMapper {
     pub fn approval_for(&self, method: &str, params: &Value) -> Option<ApprovalRequest> {
         let id = params["itemId"].as_str().unwrap_or("");
         let open = self.open.iter().find(|o| o.item.id.0 == id);
-        let changes = match open.map(|o| &o.item.body) {
-            Some(ItemBody::FileChange { changes }) => changes.as_slice(),
-            _ => &[],
+        let full = open.and_then(|o| o.full.as_ref());
+        let step = match (open.map(|o| &o.item.body), full) {
+            (Some(ItemBody::FileChange { changes }), full) => Step::Edit { changes, full },
+            (Some(ItemBody::ToolCall { server: Some(server), name, .. }), Some(input)) => {
+                Step::Call { server, tool: name, input }
+            }
+            _ => Step::Unknown,
         };
-        approval::request_for(method, params, changes, open.and_then(|o| o.full.as_ref()))
+        approval::request_for(method, params, step)
     }
 
     fn count_unknown(&mut self, name: String) {
@@ -357,6 +362,7 @@ impl CodexMapper {
         let Some((id, body, _)) = self.read_item(item, false) else { return self.agent_events(item, at) };
         let full = match &body {
             ItemBody::FileChange { changes } => when_cut(&item["changes"], changes),
+            _ if item["type"] == "mcpToolCall" => Some(item["arguments"].clone()),
             _ => None,
         };
         let item = ChatItem { id, turn_id: no_turn(), started_at: at, ended_at: None, body };
