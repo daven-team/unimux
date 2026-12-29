@@ -36,6 +36,15 @@ describe('what is read of an answer', () => {
     streamed('Wstęp\n~~~\nkod\n~~~\n* punkt * z gwiazdką. Drugi\n+ snake_case_name i ~5 min. A `` ` `` B.\nTytuł\n===\nKoniec.');
   });
 
+  it('leaves out the words of another script with the quotes around them, which no voice of ours can say', () => {
+    const STRANGE = 'Nie rozumiem tej wiadomości: „Ха купса клей\" nie układa mi się w żadne polecenie. Napisałeś „Ха, 2 клей!”. Słowo Привет znaczy cześć.';
+    expect(read(STRANGE)).toEqual(['Nie rozumiem tej wiadomości: nie układa mi się w żadne polecenie.', 'Napisałeś.', 'Słowo znaczy cześć.']);
+    streamed(`${STRANGE} Dalej. „Ха купса". Koniec`);
+    expect(read('Привет, как дела?\n\nDalej.')).toEqual(['Dalej.']);
+    // The letters of our languages stay, and so do signs and numbers.
+    expect(read('Zażółć „gęślą” jaźń, Größe, ñandú, œuvre, 5 µm.')).toEqual(['Zażółć „gęślą” jaźń, Größe, ñandú, œuvre, 5 µm.']);
+  });
+
   it('holds a sentence back until the next one has begun', () => {
     expect(read('Gotowe', false)).toEqual([]);
     expect(read('Gotowe. ', false)).toEqual([]);

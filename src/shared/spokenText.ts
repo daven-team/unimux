@@ -85,6 +85,16 @@ function codeName(code: string): string {
   return lastOf(name.replace(/(?::\d+)+$|#L\d+.*$/, ''));
 }
 
+/** Letters of another script than Latin; a sign like the one of micro belongs to none. */
+const STRANGE = String.raw`(?!\p{Script=Latin}|\p{Script=Common}|\p{Script=Inherited})\p{L}[\p{L}\p{M}'’]*`;
+const STRANGE_RUN = new RegExp(String.raw`["'„“”‚‘«»‹›]?${STRANGE}(?:[\s\p{N}.,:;!?…-]+${STRANGE})*(?:([.!?…]*)["'“”’«»‹›]([.!?…]?))?`, 'gu');
+/** A sentence without the words in another script, which no voice of ours can say, and without the quotes around them; '' without any
+ *  others. It is a whole one: in a text that grows, what goes would take the end of the sentence before with it. */
+function withoutStrange(sentence: string): string {
+  const text = sentence.replace(STRANGE_RUN, (_, inside = '', after = '') => ` ${after || inside}`);
+  return text === sentence ? text : saysSomething(text) ? text.replace(/\s+/g, ' ').replace(/ ([.,;:!?…)\]])/g, '$1').trim() : '';
+}
+
 const NOT_READ = /[\p{Extended_Pictographic}\p{Regional_Indicator}\u{1f3fb}-\u{1f3ff}\u{200d}\u{fe0f}\u{20e3}]/gu;
 /** `:)` and the like. */
 const SMILEY = /(?<=^|\s)[:;]-?[()DPp](?=\s|$)/g;
@@ -204,8 +214,9 @@ export function spokenPieces(markdown: string, isWhole: boolean): SpokenPiece[] 
   };
   const say = (isOpen: boolean): void => {
     const found = sentences(tidy(plain(paragraph.join(' '), isOpen)), isOpen);
-    found.forEach((text, i) => {
-      if (isFull()) return;
+    found.forEach((sentence, i) => {
+      const text = withoutStrange(sentence);
+      if (text === '' || isFull()) return;
       add({ text: `${i === 0 ? lead : ''}${isOpen ? text : i === found.length - 1 ? ended(text) : text}` });
     });
   };
