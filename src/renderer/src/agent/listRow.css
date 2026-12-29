@@ -11,6 +11,8 @@
 .list-row__line.is-attention { color: var(--status-waiting); }
 .list-row__line.is-danger { color: var(--status-danger); }
 .list-row__second > .smark { flex: none; width: var(--icon-sm); height: var(--icon-sm); }
+/* The number is higher than the line it stands in: the row is as high with it as without, also in a compact window. */
+.list-row__count { display: flex; flex: none; margin: calc(-1 * var(--space-1)) 0; }
 
 /* An answer to somebody else that the user has not seen: it calls for nothing. */
 .unseen-dot { flex: none; width: var(--badge-dot); height: var(--badge-dot); margin: 0 var(--space-2); border-radius: 50%; background: var(--text-secondary); }

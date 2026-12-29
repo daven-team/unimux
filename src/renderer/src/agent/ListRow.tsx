@@ -108,7 +108,7 @@ export function ListRow({ testId, media, name, nameField, fold, mark, about, lin
 
 /** The one mark at the right of a row; the label of the row says it to screen readers. */
 export function RowState({ unread, isWorking, isUnseen }: { unread: number; isWorking: boolean; isUnseen: boolean }) {
-  if (unread > 0) return <span aria-hidden="true"><Badge testId="list-row-unread" className="list-row__unread">{unread > 99 ? '99+' : unread}</Badge></span>;
+  if (unread > 0) return <span className="list-row__count" aria-hidden="true"><Badge testId="list-row-unread" className="list-row__unread">{unread > 99 ? '99+' : unread}</Badge></span>;
   return isWorking ? <StatusMark kind="working" /> : isUnseen ? <UnseenDot /> : null;
 }
 
