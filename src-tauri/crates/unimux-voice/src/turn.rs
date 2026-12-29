@@ -48,6 +48,8 @@ pub struct Turn {
     parts: Vec<Part>,
     /// The text of what comes after them, and up to which window it goes.
     last: Option<Part>,
+    /// How many parts there were when [`Turn::work`] could not hear one.
+    failed_at: Option<usize>,
 }
 
 impl Turn {
@@ -132,30 +134,40 @@ impl Turn {
         self.looks[from..end].iter().any(|look| look.is_speech).then(|| &self.sound[from * WINDOW..end * WINDOW])
     }
 
-    /// Gives one complete part to `text`, if one waits: done while the user still speaks, so that the end comes quickly.
-    pub fn work(&mut self, text: impl FnOnce(&[i16]) -> String) -> bool {
-        let Some(next) = self.parts.iter().position(|part| part.text.is_none()) else { return false };
-        let from = if next == 0 { 0 } else { self.parts[next - 1].end };
-        let heard = self.sound_of(from, self.parts[next].end).map(text).unwrap_or_default();
-        self.parts[next].text = Some(heard);
-        true
+    /// Gives one complete part to `text`, if one waits: done while the user still speaks, so that the end comes quickly. A part
+    /// that could not be heard waits on, and is tried again with the next one or by [`Turn::text`].
+    pub fn work<E>(&mut self, text: impl FnOnce(&[i16]) -> Result<String, E>) -> bool {
+        let waits = self.failed_at != Some(self.parts.len()) && self.parts.iter().any(|part| part.text.is_none());
+        if waits && self.next(text).is_err() {
+            self.failed_at = Some(self.parts.len());
+        }
+        waits
     }
 
-    /// The text of the whole turn so far. `text` is asked only about sound it has not heard yet.
-    pub fn text(&mut self, mut text: impl FnMut(&[i16]) -> String) -> String {
+    /// The first part without a text gets it. False: all have one.
+    fn next<E>(&mut self, text: impl FnOnce(&[i16]) -> Result<String, E>) -> Result<bool, E> {
+        let Some(next) = self.parts.iter().position(|part| part.text.is_none()) else { return Ok(false) };
+        let from = if next == 0 { 0 } else { self.parts[next - 1].end };
+        let heard = self.sound_of(from, self.parts[next].end).map(text).transpose()?;
+        self.parts[next].text = Some(heard.unwrap_or_default());
+        Ok(true)
+    }
+
+    /// The text of the whole turn so far. `text` is asked only about sound it has not heard yet; when it fails, nothing is lost.
+    pub fn text<E>(&mut self, mut text: impl FnMut(&[i16]) -> Result<String, E>) -> Result<String, E> {
         if self.speech == 0 {
-            return String::new();
+            return Ok(String::new());
         }
-        while self.work(&mut text) {}
+        while self.next(&mut text)? {}
         let (from, end) = (self.open(), self.looks.len());
         // Silence that came after it changes nothing.
         let is_new = |last: &Part| self.looks[last.end..end].iter().any(|look| look.is_speech);
         if self.last.as_ref().is_none_or(is_new) {
-            let heard = self.sound_of(from, end).map(text).unwrap_or_default();
-            self.last = Some(Part { end, text: Some(heard) });
+            let heard = self.sound_of(from, end).map(text).transpose()?;
+            self.last = Some(Part { end, text: Some(heard.unwrap_or_default()) });
         }
         let texts = self.parts.iter().chain(&self.last).filter_map(|part| part.text.as_deref());
-        clean(&texts.collect::<Vec<_>>().join(" "))
+        Ok(clean(&texts.collect::<Vec<_>>().join(" ")))
     }
 }
 
@@ -190,6 +202,10 @@ mod tests {
     use super::*;
 
     const SECOND: usize = RATE as usize;
+
+    fn heard(text: &str) -> Result<String, ()> {
+        Ok(text.into())
+    }
 
     /// `ms` of sound: speech is loud. Every sample tells the second it comes from.
     fn sound(from: &mut usize, ms: usize, is_loud: bool) -> Vec<i16> {
@@ -238,8 +254,9 @@ mod tests {
         let mut lengths = Vec::new();
         long.text(|sound| {
             lengths.push(sound.len());
-            "x".into()
-        });
+            heard("x")
+        })
+        .unwrap();
         assert_eq!(lengths, [long.sound.len()]);
     }
 
@@ -262,20 +279,20 @@ mod tests {
             heard.borrow_mut().push(sound.len());
             // Cut in a pause, a part begins and ends quietly.
             assert!(sound.len() < 2 * SECOND || (sound[0] == 1 || heard.borrow().len() == 1) && *sound.last().unwrap() == 1);
-            format!("part{}", heard.borrow().len())
+            Ok::<_, ()>(format!("part{}", heard.borrow().len()))
         };
         assert!(long.work(hear));
-        let text = long.text(&mut hear);
+        let text = long.text(&mut hear).unwrap();
         let lengths = heard.borrow().clone();
         assert!(lengths[..lengths.len() - 1].iter().all(|len| (15 * SECOND..=20 * SECOND).contains(len)), "{lengths:?}");
         assert_eq!(lengths.iter().sum::<usize>(), long.sound.len());
         assert_eq!(text, "part1 part2 part3 part4 part5");
         // The same again costs nothing; more speech only what is new.
-        assert_eq!(long.text(|_| unreachable!("it was heard")), text);
+        assert_eq!(long.text::<()>(|_| unreachable!("it was heard")).unwrap(), text);
         long.take(&vec![1; SECOND / 5], is_loud);
-        assert_eq!(long.text(|_| unreachable!("only silence came")), text);
+        assert_eq!(long.text::<()>(|_| unreachable!("only silence came")).unwrap(), text);
         long.take(&vec![2000; SECOND], is_loud);
-        assert_eq!(long.text(|_| "new".into()), "part1 part2 part3 part4 new");
+        assert_eq!(long.text(|_| self::heard("new")).unwrap(), "part1 part2 part3 part4 new");
     }
 
     #[test]
@@ -291,7 +308,7 @@ mod tests {
         let mut long = turn(&[(true, 13_000), (false, 160), (true, 10_000)]);
         let end = long.parts[0].end * WINDOW;
         assert!(end.abs_diff(13_080 * PER_MS) <= 2 * WINDOW, "{end}");
-        assert!(!long.text(|_| "x".into()).is_empty());
+        assert!(!long.text(|_| heard("x")).unwrap().is_empty());
     }
 
     #[test]
@@ -301,10 +318,36 @@ mod tests {
         let mut asked = 0;
         long.text(|_| {
             asked += 1;
-            "a".into()
-        });
+            heard("a")
+        })
+        .unwrap();
         assert_eq!(asked, 1);
-        assert_eq!(turn(&[(false, 3000)]).text(|_| unreachable!()), "");
+        assert_eq!(turn(&[(false, 3000)]).text::<()>(|_| unreachable!()).unwrap(), "");
+    }
+
+    #[test]
+    fn a_part_that_could_not_be_heard_is_tried_again_and_never_empty() {
+        let mut long = turn(&[(true, 4000), (false, 400)].repeat(9));
+        assert_eq!(long.parts.len(), 2);
+        assert!(long.work(|_| Err("no memory")));
+        // Not again and again without anything new.
+        assert!(!long.work::<()>(|_| unreachable!("it just failed")));
+        assert_eq!(long.text(|_| Err("no memory")), Err("no memory"));
+        let mut asked = 0;
+        let text = long.text(|_| {
+            asked += 1;
+            if asked == 2 { Err("no memory") } else { Ok("a".to_string()) }
+        });
+        assert_eq!(text, Err("no memory"));
+        // Only what is missing is asked about, and then all of it is there.
+        assert_eq!(long.text(|_| heard("b")).unwrap(), "a b b");
+        // The next part tries once more.
+        let mut long = turn(&[(true, 4000), (false, 400)].repeat(4));
+        assert!(long.work(|_| Err("no memory")));
+        long.take(&sound(&mut 0, 16_000, true), is_loud);
+        long.take(&vec![1; SECOND / 2], is_loud);
+        assert_eq!(long.parts.len(), 2);
+        assert!(long.work(|_| heard("a")) && long.work(|_| heard("b")) && !long.work::<()>(|_| unreachable!()));
     }
 
     #[test]

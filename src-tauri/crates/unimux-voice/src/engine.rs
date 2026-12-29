@@ -127,7 +127,7 @@ impl Ear for Hears {
         let stream = recognizer.create_stream();
         stream.accept_waveform(RATE as i32, &floats(sound));
         recognizer.decode(&stream);
-        Ok(stream.get_result().map(|heard| heard.text).unwrap_or_default())
+        stream.get_result().map(|heard| heard.text).ok_or(No::Failed)
     }
 }
 

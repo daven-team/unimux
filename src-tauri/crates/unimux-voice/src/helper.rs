@@ -2,7 +2,7 @@
 //! hears and one speaks, so that a user who interrupts does not wait until a sentence is made. It ends by itself when the app
 //! is gone (its stdin closes) and some minutes after the last session.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
@@ -55,7 +55,8 @@ impl<W: Write> Out<W> {
 
 /// What both threads and the clock know.
 struct Now {
-    open: HashSet<u64>,
+    /// The sessions that are open: only the thread that hears knows whether one could be opened.
+    open: usize,
     /// Requests that are not answered yet.
     busy: usize,
     last: Instant,
@@ -91,7 +92,7 @@ pub fn serve(
 ) {
     let out = Arc::new(Out(Mutex::new(out)));
     let shared = Arc::new(Shared {
-        now: Mutex::new(Now { open: HashSet::new(), busy: 0, last: Instant::now(), is_over: false }),
+        now: Mutex::new(Now { open: 0, busy: 0, last: Instant::now(), is_over: false }),
         changed: Condvar::new(),
         hushed: Mutex::default(),
     });
@@ -116,7 +117,7 @@ pub fn serve(
     let mut now = shared.now.lock();
     while !now.is_over {
         let left = idle.saturating_sub(now.last.elapsed());
-        let may_end = now.open.is_empty() && now.busy == 0;
+        let may_end = now.open == 0 && now.busy == 0;
         if may_end && left.is_zero() {
             return;
         }
@@ -134,15 +135,6 @@ fn take_all(mut input: impl Read, to_ear: &Sender<ForEar>, to_mouth: &Sender<For
         {
             let mut now = shared.now.lock();
             now.last = Instant::now();
-            match &asked.ask {
-                Ask::Open { session, .. } => {
-                    now.open.insert(*session);
-                }
-                Ask::Close { session } => {
-                    now.open.remove(session);
-                }
-                _ => {}
-            }
             if !matches!(asked.ask, Ask::Hush { .. }) {
                 now.busy += 1;
             }
@@ -174,9 +166,8 @@ fn hear_all(mut ear: impl Ear, asks: &Receiver<ForEar>, out: &Out<impl Write>, s
             Ok(next) => next,
             Err(TryRecvError::Disconnected) => return,
             Err(TryRecvError::Empty) => {
-                let worked = open
-                    .values_mut()
-                    .any(|(hear, _, turn)| turn.work(|sound| ear.load(hear).and_then(|()| ear.text(sound)).unwrap_or_default()));
+                let worked =
+                    open.values_mut().any(|(hear, _, turn)| turn.work(|sound| ear.load(hear).and_then(|()| ear.text(sound))));
                 if worked {
                     continue;
                 }
@@ -204,14 +195,7 @@ fn hear_all(mut ear: impl Ear, asks: &Receiver<ForEar>, out: &Out<impl Write>, s
             }),
             Ask::Hear { session } => open.get_mut(&session).ok_or(No::Gone).and_then(|(hear, _, turn)| {
                 ear.load(hear)?;
-                let mut no = None;
-                let text = turn.text(|sound| {
-                    ear.text(sound).unwrap_or_else(|why| {
-                        no = Some(why);
-                        String::new()
-                    })
-                });
-                no.map_or(Ok(Told::Text(text)), Err)
+                turn.text(|sound| ear.text(sound)).map(Told::Text)
             }),
             Ask::Forget { session } => {
                 if let Some((_, detector, turn)) = open.get_mut(&session) {
@@ -226,6 +210,7 @@ fn hear_all(mut ear: impl Ear, asks: &Receiver<ForEar>, out: &Out<impl Write>, s
             }
             Ask::LoadVoice { .. } | Ask::Say { .. } | Ask::Hush { .. } => Err(No::Failed),
         };
+        shared.now.lock().open = open.len();
         out.tell(id, told.unwrap_or_else(Told::No), &[]);
         shared.done();
     }
@@ -285,6 +270,104 @@ pub fn floats(sound: &[i16]) -> Vec<f32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An ear whose model and detector fail as often as they are told to.
+    struct Weak {
+        loads: Arc<Mutex<usize>>,
+        detectors: usize,
+    }
+
+    struct Loud;
+
+    impl Detector for Loud {
+        fn is_speech(&mut self, window: &[i16]) -> bool {
+            window[0] > 1000
+        }
+        fn reset(&mut self) {}
+    }
+
+    fn fails(times: &mut usize) -> Result<(), No> {
+        let is_failing = *times > 0;
+        *times = times.saturating_sub(1);
+        if is_failing { Err(No::Failed) } else { Ok(()) }
+    }
+
+    impl Ear for Weak {
+        fn load(&mut self, _: &HearAt) -> Result<(), No> {
+            fails(&mut self.loads.lock())
+        }
+        fn detector(&mut self) -> Result<Box<dyn Detector>, No> {
+            fails(&mut self.detectors).map(|()| Box::new(Loud) as Box<dyn Detector>)
+        }
+        fn text(&mut self, sound: &[i16]) -> Result<String, No> {
+            Ok(format!("{}s", sound.len() / RATE as usize))
+        }
+    }
+
+    struct Mute;
+
+    impl Mouth for Mute {
+        fn load(&mut self, _: &str) -> Result<(), No> {
+            Ok(())
+        }
+        fn say(&mut self, _: &Line) -> Result<(u32, Vec<f32>), No> {
+            Err(No::Failed)
+        }
+    }
+
+    struct Helper {
+        input: std::io::PipeWriter,
+        output: std::io::PipeReader,
+        runs: std::thread::JoinHandle<()>,
+    }
+
+    impl Helper {
+        fn new(ear: Weak, idle: u64) -> Helper {
+            let ((from, input), (output, to)) = (std::io::pipe().unwrap(), std::io::pipe().unwrap());
+            Helper { input, output, runs: std::thread::spawn(move || serve(from, to, ear, Mute, Duration::from_millis(idle))) }
+        }
+
+        fn ask(&mut self, ask: Ask, samples: &[i16]) -> Told {
+            self.input.write_all(&wire::frame(&Asked { id: 1, ask }, samples)).unwrap();
+            wire::read::<Answer>(&mut self.output).unwrap().0.told
+        }
+
+        fn open(&mut self, session: u64) -> Told {
+            self.ask(Ask::Open { session, hear: HearAt { model: crate::HearModel::Ultra, folder: String::new() } }, &[])
+        }
+    }
+
+    #[test]
+    fn a_model_that_does_not_load_while_somebody_speaks_leaves_no_hole_in_the_text() {
+        let loads = Arc::new(Mutex::new(usize::MAX));
+        let mut helper = Helper::new(Weak { loads: loads.clone(), detectors: 0 }, 60_000);
+        assert_eq!(helper.open(1), Told::Done);
+        // Two parts are complete, and something comes after them.
+        for _ in 0..45 {
+            helper.ask(Ask::Feed { session: 1 }, &vec![5000; RATE as usize]);
+        }
+        assert_eq!(helper.ask(Ask::Hear { session: 1 }, &[]), Told::No(No::Failed));
+        *loads.lock() = 0;
+        let Told::Text(text) = helper.ask(Ask::Hear { session: 1 }, &[]) else { panic!("no text") };
+        let seconds: Vec<usize> = text.split(' ').map(|part| part.trim_end_matches('s').parse().unwrap()).collect();
+        assert!(seconds.len() >= 3 && seconds.iter().sum::<usize>() >= 42, "{text}");
+    }
+
+    #[test]
+    fn a_session_that_could_not_be_opened_does_not_keep_it_running() {
+        let mut helper = Helper::new(Weak { loads: Arc::default(), detectors: 1 }, 300);
+        assert_eq!(helper.open(1), Told::No(No::Failed));
+        // One that is open does.
+        assert_eq!(helper.open(2), Told::Done);
+        std::thread::sleep(Duration::from_millis(900));
+        assert!(!helper.runs.is_finished());
+        assert_eq!(helper.ask(Ask::Close { session: 2 }, &[]), Told::Done);
+        let begun = Instant::now();
+        while !helper.runs.is_finished() {
+            assert!(begun.elapsed() < Duration::from_secs(5), "it runs on without a session");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
 
     #[test]
     fn a_quiet_voice_is_raised_a_little_and_a_loud_one_never_breaks_up() {
