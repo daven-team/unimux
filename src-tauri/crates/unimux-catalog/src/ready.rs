@@ -118,7 +118,7 @@ pub fn shown(def: &AgentDefinition, language: &str) -> Option<Shown> {
 pub fn keep_written(new: &mut AgentDefinition, old: &AgentDefinition) {
     let (Some(new), Some(old)) = (new.unimux.as_mut(), old.unimux.as_ref()) else { return };
     let Some(origin) = Origin::of(old).filter(|_| new.from == old.from) else { return };
-    fn keep<'t, K: PartialEq>(new: &mut Option<String>, old: &'t Option<String>, key: impl Fn(&str) -> Option<K>) {
+    fn keep<K: PartialEq>(new: &mut Option<String>, old: &Option<String>, key: impl Fn(&str) -> Option<K>) {
         let is_same = |(new, old): (&String, &String)| key(new).is_some_and(|new| key(old) == Some(new));
         if new.as_ref().zip(old.as_ref()).is_some_and(is_same) {
             new.clone_from(old);
