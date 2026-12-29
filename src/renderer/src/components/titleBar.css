@@ -1,5 +1,5 @@
 /* The title bar (TitleBar.tsx, Brand.tsx, MenuBar.tsx) and the workspace tabs strip below it (WorkspaceTabs in TitleBar.tsx):
-   with the rail and the list one surface, no line between them. The caption buttons (CaptionButtons.tsx) keep their native geometry and
+   the bar is the ground of the frame, the strip stands on the sheet (styles.css). The caption buttons (CaptionButtons.tsx) keep their native geometry and
    hit-testing, and this bar shows under them (captionPaint.ts). The detached windows
    (DetachedApp.tsx) and the language screen reuse `.titlebar`, `.tab-type-icon` and `.file-dirty`. */
 
@@ -43,7 +43,6 @@ html[data-platform="darwin"] .titlebar-brand { padding-left: calc(84px / var(--u
 .workspace-tabs {
   flex: none; display: flex; align-items: center; gap: var(--space-1); min-width: 0;
   height: var(--tab-strip-h); padding: 0 var(--space-3);
-  background: var(--surface-chrome);
 }
 /* Files dragged over the strip open as tabs. */
 .workspace-tabs.is-file-drop { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }

@@ -423,7 +423,7 @@
     },
     "settings/settings.css": {
       "uiOverride": 3,
-      "ownLine": 2
+      "ownLine": 1
     },
     "shell/rightPanel.css": {
       "ownLine": 1
@@ -433,12 +433,9 @@
       "ownLine": 1,
       "ownRow": 1
     },
-    "shell/toolStrip.css": {
-      "ownLine": 1
-    },
     "styles.css": {
       "accentFill": 1,
-      "ownLine": 1,
+      "ownLine": 2,
       "cardNoEdge": 1
     },
     "usage/usage.css": {
@@ -687,7 +684,7 @@
       "file": "shell/RailUsage.tsx",
       "counter": "nativeButton",
       "max": 1,
-      "reason": "the round 34 px button around a limit ring; no ui button primitive holds a Ring"
+      "reason": "the round 36 px button around a limit ring; no ui button primitive holds a Ring"
     },
     {
       "file": "components/InstallModal.tsx",

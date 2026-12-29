@@ -37,7 +37,7 @@ export function ToolStrip() {
     icons[target]?.focus();
   };
   return (
-    <div ref={list} data-testid="tool-strip" className={cx('tool-strip', right === 0 && 'is-edge')} role="tablist" aria-orientation="vertical" aria-label={tr('Panel po prawej')} style={{ width: strip }} onKeyDown={onKeyDown}>
+    <div ref={list} data-testid="tool-strip" className="tool-strip" role="tablist" aria-orientation="vertical" aria-label={tr('Panel po prawej')} style={{ width: strip }} onKeyDown={onKeyDown}>
       {tabs.map((tab) => {
         const { title, icon, badge: Count, unavailableReason } = RIGHT_TABS[tab];
         const isOn = tab === selected;

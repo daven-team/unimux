@@ -122,8 +122,31 @@ it('a waiting message shows its whole focus ring in the list that scrolls', () =
 
 it('the bar at the bottom has one height, so the terminals over it are fitted once, and a window without it has no strip there', () => {
   const css = sheet('styles.css');
-  expect(css).toContain('--statusbar: 24px;');
+  expect(css).toContain('--statusbar: 22px;');
   expect(rule(css, '.app')).toContain('grid-template-rows: var(--titlebar) minmax(0, 1fr) auto;');
   expect(rule(sheet('components/statusBar.css'), '.statusbar')).toContain(' height: var(--statusbar);');
   expect(sheet('components/DetachedApp.tsx')).not.toContain('StatusBar');
+});
+
+it('the list, the work and the right panel are one sheet: a line where two parts meet, round corners only at its ends', () => {
+  const work = sheet('styles.css');
+  const line = 'border: 1px solid var(--border-subtle);';
+  // The list draws the line it shares with the work, the panel the one it shares with it.
+  expect(rule(work, '.app-body > .main')).toMatch(/margin-right: -1px; border: 1px solid var\(--border-subtle\); border-left-width: 0; border-radius: 0 var\(--radius-lg\) var\(--radius-lg\) 0;.*overflow: hidden;/);
+  expect(rule(work, ".app-body[data-left='shut'] > .main")).toContain('border-left-width: 1px; border-top-left-radius: var(--radius-lg); border-bottom-left-radius: var(--radius-lg);');
+  expect(rule(work, ".app-body[data-right='open'] > .main")).toContain('margin-right: 0; border-right-width: 0; border-top-right-radius: 0; border-bottom-right-radius: 0;');
+  const list = /\.side-panel \{[^}]*\}/.exec(sheet('components/sidebar.css'))![0];
+  expect(list).toContain(line);
+  expect(list).toContain('border-radius: var(--radius-lg) 0 0 var(--radius-lg);');
+  const panel = sheet('shell/rightPanel.css');
+  expect(rule(panel, '.app-body .right-panel')).toContain('border-width: 1px; border-radius: 0 var(--radius-lg) var(--radius-lg) 0;');
+  // Over the work it covers the lines of the work instead of drawing a second one beside them.
+  expect(rule(panel, '.right-panel-place.is-over')).toContain('margin-right: -1px;');
+  expect(rule(panel, '.app-body .right-panel-place.is-over > .right-panel')).toContain('margin-left: -1px;');
+  expect(rule(panel, ".app-body[data-left='shut'] .right-panel-place.is-over > .right-panel")).toContain('border-radius: var(--radius-lg);');
+  // What frames is the ground, and has no line of its own.
+  for (const [file, selector] of [['components/sidebar.css', '.sidebar'], ['shell/toolStrip.css', '.tool-strip'], ['components/titleBar.css', '.workspace-tabs'], ['components/statusBar.css', '.statusbar']]) {
+    const frame = new RegExp(`\\n\\${selector} \\{[^}]*\\}`).exec(sheet(file))![0];
+    expect(frame, selector).not.toMatch(/border(-\w+)*:|--surface-(sidebar|page)/);
+  }
 });
