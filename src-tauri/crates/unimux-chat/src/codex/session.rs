@@ -327,17 +327,26 @@ struct Beside {
 
 /// The params of the fork that answers a side question. Nothing of [`open_params`]: with the servers of the thread and its token
 /// it could act in the name of the chat. The folder counts as not trusted, so that Codex reads no config of the project, and
-/// the user's own MCP servers (`servers`, by name) stay off.
+/// what else reaches out of the sandbox stays off: the user's own MCP servers (`servers`, by name), plugins, the apps of the
+/// account and the search on the web.
+///
+/// VERIFIED with 0.174.0 (`config/read` and `experimentalFeature/list`), without a sign-in: the settings join those of the
+/// user's config.toml and win over them. `connectors` is the old name of `apps`, read after it: one that stands in the config
+/// turns the apps on again. A `mcp_servers` table, also an empty one, takes the place of the servers on the command line.
 fn beside_params(thread: &str, beside: &Beside, servers: &[String], has_sandbox: bool) -> Value {
     let folder = beside.cwd.to_string_lossy();
     // Without a sandbox Codex asks before each command, and is refused.
     let approval_policy = if has_sandbox { "never" } else { "untrusted" };
-    let mut config = json!({ "projects": { folder.clone(): { "trust_level": "untrusted" } } });
     // By a table, not by a dotted path: a name may have a dot or a quote. Codex joins it with the user's own table.
     let off: Map<String, Value> = servers.iter().map(|name| (name.clone(), json!({ "enabled": false }))).collect();
-    if !off.is_empty() {
-        config["mcp_servers"] = off.into();
-    }
+    let mut config = json!({
+        "projects": { folder.clone(): { "trust_level": "untrusted" } },
+        "mcp_servers": off,
+        "features.plugins": false,
+        "features.apps": false,
+        "features.connectors": false,
+        "web_search": "disabled",
+    });
     if let Some(effort) = &beside.choice.effort {
         config["model_reasoning_effort"] = effort.as_str().into();
     }
@@ -936,6 +945,33 @@ mod tests {
             "mcp_servers.gh.enabled": true,
         });
         assert_eq!(open_params(&spec, 600, true)["config"], config);
+    }
+
+    #[test]
+    fn the_fork_of_a_side_question_reaches_nothing_whatever_else_its_config_says() {
+        let choice = ModelChoice { model: None, effort: Some("low".into()) };
+        let env = vec![("OPENAI_BASE_URL".to_string(), "https://gate.example/v1".to_string())];
+        let beside = Beside { cwd: "/work".into(), env, home: "/home".into(), choice };
+        let gateway = codex_gateway_config(&beside.env);
+        assert!(!gateway.is_empty());
+        for (servers, off) in [(vec![], json!({})), (vec!["a.b".to_string()], json!({ "a.b": { "enabled": false } }))] {
+            let mut params = beside_params("t", &beside, &servers, true);
+            set_config(&mut params, &gateway);
+            keep_model(&json!({ "model": "m", "reasoningEffort": "high" }), &mut params);
+            let mut config = json!({
+                "projects": { "/work": { "trust_level": "untrusted" } },
+                "mcp_servers": off,
+                "features.plugins": false,
+                "features.apps": false,
+                "features.connectors": false,
+                "web_search": "disabled",
+                "model_reasoning_effort": "low",
+            });
+            for (key, value) in &gateway {
+                config[key] = value.as_str().into();
+            }
+            assert_eq!(params["config"], config);
+        }
     }
 
     #[test]
