@@ -12,6 +12,12 @@ export const voiceMessages = {
   'Przestań czytać': ['Stop reading', 'Vorlesen beenden', 'Dejar de leer', 'Arrêter la lecture', 'Parar de ler'],
   'Otwórz ustawienia': ['Open settings', 'Einstellungen öffnen', 'Abrir los ajustes', 'Ouvrir les réglages', 'Abrir as definições'],
   'Ustawienia rozmowy': ['Conversation settings', 'Einstellungen der Unterhaltung', 'Ajustes de la conversación', 'Réglages de la conversation', 'Definições da conversa'],
+  // The language one speaks: its row in the settings and the small button where one speaks (PL, EN, or "Auto").
+  'Język mowy': ['Spoken language', 'Gesprochene Sprache', 'Idioma hablado', 'Langue parlée', 'Idioma falado'],
+  'Język mowy: {name}': ['Spoken language: {name}', 'Gesprochene Sprache: {name}', 'Idioma hablado: {name}', 'Langue parlée : {name}', 'Idioma falado: {name}'],
+  'W tym języku unimux słucha. Angielskie słowa w zdaniu też zrozumie.': ['unimux listens in this language and also understands English words in between.', 'unimux hört in dieser Sprache zu und versteht auch englische Wörter im Satz.', 'unimux escucha en este idioma y también entiende palabras en inglés dentro de la frase.', 'unimux écoute dans cette langue et comprend aussi les mots anglais dans la phrase.', 'O unimux ouve neste idioma e também entende palavras em inglês no meio da frase.'],
+  'Rozpoznaje język sam. Przy krótkich zdaniach częściej się myli.': ['Detects the language itself. Makes more mistakes with short sentences.', 'Erkennt die Sprache selbst. Bei kurzen Sätzen passieren mehr Fehler.', 'Detecta el idioma por sí solo. Con frases cortas se equivoca más.', 'Détecte la langue tout seul. Se trompe plus souvent sur les phrases courtes.', 'Deteta o idioma sozinho. Engana-se mais em frases curtas.'],
+  'Nie mam pewności, czy dobrze słyszę. Tekst jest w polu czatu.': ['I am not sure I heard that right. The text is in the chat field.', 'Ich bin nicht sicher, ob ich das richtig verstanden habe. Der Text steht im Feld des Chats.', 'No sé si te he oído bien. El texto está en el campo del chat.', 'Je ne suis pas sûr d’avoir bien entendu. Le texte est dans le champ de la discussion.', 'Não sei se ouvi bem. O texto está no campo da conversa.'],
   // What a conversation does now.
   'Rozmowa: {name}': ['Conversation: {name}', 'Unterhaltung: {name}', 'Conversación: {name}', 'Conversation : {name}', 'Conversa: {name}'],
   'Przytrzymaj i mów': ['Hold and speak', 'Halten und sprechen', 'Mantén pulsado y habla', 'Maintenez et parlez', 'Mantenha premido e fale'],

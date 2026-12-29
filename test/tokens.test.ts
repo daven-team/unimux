@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { globSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error plain ESM script without types
 import { TOKENS_CSS, blend, colourDistance, contrastRatio, parseTokens, resolveToken, tokenBlocks } from '../scripts/tokens-lib.mjs';
@@ -18,7 +18,7 @@ const of = (theme: Theme) => (name: string): string => resolveToken(maps[theme],
 const v = of('dark');
 const CONTRACT = ['surface-page', 'surface-chrome', 'surface-sidebar', 'surface-card', 'surface-field', 'surface-track', 'surface-popover', 'surface-code', 'surface-overlay', 'surface-hover', 'surface-active', 'surface-selected', 'surface-raised', 'surface-desk', 'veil', 'text-on-veil',
   'border-subtle', 'border-strong', 'text-primary', 'text-secondary', 'text-muted', 'text-on-accent', 'text-inverse', 'primary', 'primary-hover', 'primary-active', 'primary-text',
-  'accent', 'accent-soft', 'accent-text', 'focus-line', 'focus-ring', 'scroll-thumb', 'scroll-thumb-hover', 'find-match', 'find-current', 'text-on-find', 'ink-share',
+  'accent', 'accent-soft', 'accent-text', 'focus-line', 'focus-ring', 'scroll-thumb', 'scroll-thumb-hover', 'find-match', 'find-current', 'text-on-find', 'ink-share', 'level-ok', 'level-warning', 'level-danger', 'level-track',
   'status-ok', 'status-ok-soft', 'status-warning', 'status-warning-soft', 'status-danger', 'status-danger-soft', 'status-info', 'status-info-soft', 'status-working', 'status-waiting',
   ...PROVIDER_TOKEN_IDS.map((id: string) => `provider-${id}`), 'provider-custom', ...[1, 2, 3, 4, 5, 6, 7, 8].map((n) => `chart-${n}`),
   'radius-xs', 'radius-sm', 'radius-lg', 'radius-xl', 'radius-pill', ...[1, 2, 3, 4, 5, 6, 7, 8].map((n) => `space-${n}`),
@@ -37,14 +37,16 @@ describe('design tokens', () => {
   it('holds the values the owner chose', () => {
     const surfaces = ['chrome', 'page', 'sidebar', 'card', 'field', 'track', 'popover', 'code'].map((name) => `--surface-${name}`);
     const rest = ['--border-subtle', '--border-strong', '--text-primary', '--text-secondary', '--text-muted', '--primary', '--primary-text', '--accent', '--accent-text', '--focus-line'];
-    expect([...surfaces, ...rest].map(of('dark'))).toEqual(['#121212', '#161616', '#121212', '#1c1c1c', '#242424', '#333333', '#1f1f1f', '#121212',
+    expect([...surfaces, ...rest].map(of('dark'))).toEqual(['#0e0e0e', '#161616', '#161616', '#1c1c1c', '#242424', '#333333', '#1f1f1f', '#121212',
       '#2a2a2a', '#4a4a4a', '#f2f2f2', '#a8a8a8', '#8c8c8c', '#ededed', '#171717', '#3b82f6', '#7fb0ff', '#737373']);
-    expect([...surfaces, ...rest].map(of('light'))).toEqual(['#f7f7f7', '#ffffff', '#f7f7f7', '#ffffff', '#f0f0f0', '#dedede', '#ffffff', '#f7f7f7',
+    expect([...surfaces, ...rest].map(of('light'))).toEqual(['#f5f5f5', '#ffffff', '#ffffff', '#ffffff', '#f0f0f0', '#dedede', '#ffffff', '#f7f7f7',
       '#e6e6e6', '#b8b8b8', '#1a1a1a', '#5c5c5c', '#6b6b6b', '#1f1f1f', '#ffffff', '#2563eb', '#1d4ed8', '#737373']);
     expect([v('--radius-xs'), v('--radius-sm'), v('--radius-lg'), v('--radius-xl'), v('--radius-pill'), v('--text-md'), v('--cell-gap'), v('--grid-padding'), v('--cell-head-height')])
       .toEqual(['5px', '8px', '12px', '16px', '999px', '13px', '10px', '10px', '34px']);
-    // The frame is one surface: title bar, tabs, rail and lists have no line between them.
-    for (const t of THEMES.map(of)) expect(t('--surface-sidebar')).toBe(t('--surface-chrome'));
+    // The list, the work and the panel at the right are one sheet on the ground of the frame.
+    for (const t of THEMES.map(of)) expect(t('--surface-sidebar')).toBe(t('--surface-page'));
+    expect(['ok', 'warning', 'danger', 'track'].map((name) => THEMES.map((theme) => of(theme)(`--level-${name}`)))).toEqual([
+      ['#45c07a', '#1f9d57'], ['#f2b33d', '#cf7400'], ['#f0655c', '#dc3a32'], ['rgba(255,255,255,.13)', 'rgba(0,0,0,.1)']]);
     expect(['xs', 'sm', 'md', 'lg'].map((size) => v(`--control-h-${size}`))).toEqual(['22px', '28px', '32px', '36px']);
     expect(['count', 'xs', 'sm', 'md', 'lg'].map((size) => v(`--text-${size}`))).toEqual(['11px', '12px', '12px', '13px', '14px']);
     expect([v('--dur-fast'), v('--dur-base'), v('--dur-slow'), v('--ease-standard')]).toEqual(['100ms', '160ms', '200ms', 'cubic-bezier(.2,.8,.2,1)']);
@@ -53,6 +55,31 @@ describe('design tokens', () => {
     const { base, light } = tokenBlocks(css) as { base: Record<string, string>; light: Record<string, string> };
     const themed = Object.keys(base).filter((name) => (/#[0-9a-f]{3,8}\b|rgba?\(/i.test(base[name]) && !/^--(veil$|text-on-veil$)/.test(name)) || name === '--ink-share');
     expect(Object.keys(light).sort()).toEqual(themed.sort());
+  });
+  it('is compact by one block of heights and gaps, and leaves alone what virtual lists count with', () => {
+    const clean = css.replace(/\/\*[^]*?\*\//g, '');
+    const blocks = [...clean.matchAll(/\[data-density='compact'\] \{([^}]*)\}/g)];
+    expect(blocks).toHaveLength(1);
+    const compact = Object.fromEntries([...blocks[0][1].matchAll(/(--[\w-]+): ([^;]+);/g)].map((m) => [m[1], m[2]]));
+    const both = Object.fromEntries(Object.entries(compact).map(([name, value]) => [name, [v(name), resolveToken({ ...map, [name]: value }, name)]]));
+    expect(both).toEqual({
+      '--control-h-sm': ['28px', '24px'], '--control-h-md': ['32px', '28px'], '--control-h-lg': ['36px', '32px'],
+      '--item-h-two': ['56px', '44px'], '--list-face': ['40px', '30px'], '--item-h-setting': ['52px', '40px'], '--item-h-sub': ['26px', '22px'],
+      '--item-h-row': ['40px', '34px'], '--item-h-card': ['76px', '64px'], '--item-pad': ['6px', '4px'],
+      '--tab-strip-h': ['34px', '30px'], '--cell-head-height': ['34px', '28px'], '--text-lg': ['14px', '13px'], '--chat-gap': ['12px', '8px'], '--chat-field': ['48px', '44px'],
+    });
+    for (const name of ['--row-h', '--row-h-2', '--head-h', '--foot-h']) expect(name in compact, name).toBe(false);
+    // One block, no component that asks: a rule of its own somewhere else would be a second place.
+    const asking = globSync('src/renderer/src/**/*.css').filter((file) => /data-density/.test(readFileSync(file, 'utf8').replace(/\/\*[^]*?\*\//g, '')));
+    expect(asking.map((file) => file.replaceAll('\\', '/'))).toEqual(['src/renderer/src/theme/tokens.css']);
+  });
+  it('reads neither the compact sizes nor the flow of a theme as tokens of a theme', () => {
+    expect(css).toMatch(/@property --flow-r \{ syntax: '<length>'; inherits: true; initial-value: 0px; \}/);
+    expect(css).toContain('.is-theme-flowing::view-transition-new(root)');
+    for (const theme of THEMES) {
+      expect([maps[theme]['--control-h-md'], maps[theme]['--item-pad'], maps[theme]['--text-lg']], theme).toEqual(['32px', 'var(--space-3)', '14px']);
+      expect(['--flow-r', '--flow-at', 'initial-value'].filter((name) => name in maps[theme])).toEqual([]);
+    }
   });
   it('has greys without a hue', () => {
     for (const theme of THEMES) {
@@ -147,6 +174,10 @@ describe('design tokens', () => {
       for (const ground of GROUNDS) for (const mark of ['--focus-line', '--accent', '--primary']) reads(mark, ground, 3);
       for (let n = 1; n <= 8; n++) for (const ground of ['--surface-page', '--surface-card']) reads(`--chart-${n}`, ground, 3);
       reads('--text-secondary', '--surface-track', 3);
+    });
+    // Drawn, never written: a text takes --status-*.
+    it('of the levels on the ground, the sheet and a card', () => {
+      for (const level of ['ok', 'warning', 'danger']) for (const ground of ['--surface-chrome', '--surface-page', '--surface-sidebar', '--surface-card']) reads(`--level-${level}`, ground, 3);
     });
     it('between chart series that lie side by side, for colour blind people too', () => {
       for (let n = 1; n < 8; n++) {

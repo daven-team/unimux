@@ -1,9 +1,10 @@
 /* unimux design tokens: the only place with colour, size, radius, font, spacing, shadow and duration literals.
    The first block has the structure and the DARK colours, the second one the LIGHT colours: `prefers-color-scheme` is the theme the
    user chose (theme.ts). Every colour of the first block has its light value in the second (test/tokens.test.ts keeps the pair, the
-   contrast of both and the copies in tokens.ts). Greys carry no hue; blue means a link, news, a drop target or work that runs. */
+   contrast of both and the copies in tokens.ts). At the end the compact sizes and the rules of a theme that flows in. Greys carry no hue; blue means a link, news, a drop target or work that runs. */
 :root {
-  --surface-page: #161616; --surface-chrome: #121212; --surface-sidebar: #121212; --surface-card: #1c1c1c;
+  /* Three steps: chrome is the ground, what frames; page and sidebar are the sheet, what one works on; card is a group of things on it. */
+  --surface-page: #161616; --surface-chrome: #0e0e0e; --surface-sidebar: #161616; --surface-card: #1c1c1c;
   --surface-field: #242424; --surface-track: #333333; --surface-popover: #1f1f1f; --surface-code: #121212; --surface-overlay: rgba(0, 0, 0, .55);
   /* Desk: the dock, the island and the small chat, which lie on whatever is on the desktop. */
   --surface-desk: #121212;
@@ -24,6 +25,9 @@
   --status-ok: #86d4a0; --status-ok-soft: rgba(134, 212, 160, .14);
   --status-warning: #f5d36b; --status-warning-soft: rgba(250, 204, 21, .12);
   --status-danger: #f28b82; --status-danger-soft: rgba(242, 139, 130, .14);
+  /* Levels: how much is left or used, drawn (a ring, a bar). They need 3:1 only, so they are fresher than the texts in --status-*:
+     never one in the place of the other. */
+  --level-ok: #45c07a; --level-warning: #f2b33d; --level-danger: #f0655c; --level-track: rgba(255, 255, 255, .13);
   --status-info: var(--accent-text); --status-info-soft: var(--accent-soft);
   --status-working: var(--status-warning);
   /* "Needs you": blue, so it never reads as done (green) or working (yellow) at a glance in the grid. */
@@ -59,26 +63,33 @@
   --icon-sm: 12px; --icon-md: 14px; --icon-lg: 16px; --spinner-stroke: 1.5px; --tooltip-max-width: 380px;
   --switch-w: 32px; --switch-h: 18px; --switch-knob: 14px; --checkbox-size: 16px;
   --dialog-w-sm: 400px; --dialog-w-md: 520px; --dialog-w-lg: 720px; --dialog-w-xl: 900px;
+  /* A dialog with a column at its side. */
+  --dialog-side-w: 232px; --dialog-side-h: 720px;
   --menu-min-width: 220px; --menu-max-width: 420px; --swatch-size: 8px; --hovercard-max-width: 340px;
   --toast-max-width: 420px; --empty-state-max-width: 360px;
   --badge-h: 18px; --badge-dot: 6px; --chip-h: 24px; --settings-close: 32px; --panel-head-h: var(--head-h); --tab-strip-h: 34px;
-  /* One height for every row, head and foot. Code that lays rows out reads the same numbers (theme/sizes.gen.ts). */
+  /* One height for every row, head and foot, in both densities: code that lays rows out reads the same numbers (theme/sizes.gen.ts). */
   --row-h: 26px; --row-h-2: 48px; --head-h: 36px; --foot-h: 28px;
-  /* The rows of Item: two lines beside a face of --list-face, a setting. */
-  --item-h-two: 56px; --item-h-setting: 52px; --list-face: 40px;
+  /* The rows of Item: two lines beside a face of --list-face, a setting, a row under a row, a row of a narrow card, a card of its own;
+     and the room above and below what they hold. */
+  --item-h-two: 56px; --item-h-setting: 52px; --item-h-sub: 26px; --item-h-row: 40px; --item-h-card: 76px; --list-face: 40px;
+  --item-pad: var(--space-3);
   --form-w: 420px; --page-w-list: 760px; --page-w-wide: 1080px; --page-art-h: 160px; --page-art-h-sm: 96px; --page-art-fade: 240ms;
-  /* The column of a chat, one for its messages, cards and composer, and the least room at its sides. */
-  --chat-column: 960px; --chat-side: 32px;
+  /* The column of a chat, one for its messages, cards and composer, the least room at its sides, the gap between two messages and
+     the height of the message field. */
+  --chat-column: 960px; --chat-side: 32px; --chat-gap: 12px; --chat-field: 48px;
   --meter-h-sm: 4px; --meter-h-md: 6px; --meter-tick: 1px;
   --dur-fast: 100ms; --dur-base: 160ms; --dur-slow: 200ms; --ease-standard: cubic-bezier(.2, .8, .2, 1);
   --dur-spin: 1s; --dur-shimmer: 1.6s; --dur-dots: 2s;
+  /* The soft edge of a theme that flows in (theme/flow.ts). */
+  --flow-edge: 32px;
   --z-sticky: 10; --z-dropdown: 100; --z-popover: 200; --z-dialog: 300; --z-toast: 400; --z-tooltip: 500;
   --cell-gap: 10px; --grid-padding: 10px; --cell-head-height: 34px;
 }
 
 @media (prefers-color-scheme: light) {
   :root {
-    --surface-page: #ffffff; --surface-chrome: #f7f7f7; --surface-sidebar: #f7f7f7; --surface-card: #ffffff;
+    --surface-page: #ffffff; --surface-chrome: #f5f5f5; --surface-sidebar: #ffffff; --surface-card: #ffffff;
     --surface-field: #f0f0f0; --surface-track: #dedede; --surface-popover: #ffffff; --surface-code: #f7f7f7; --surface-overlay: rgba(0, 0, 0, .3);
     --surface-desk: #ffffff;
     --surface-hover: rgba(0, 0, 0, .05); --surface-active: rgba(0, 0, 0, .08);
@@ -92,6 +103,7 @@
     --status-ok: #14713a; --status-ok-soft: rgba(21, 128, 61, .11);
     --status-warning: #854d0e; --status-warning-soft: rgba(202, 138, 4, .14);
     --status-danger: #b91c1c; --status-danger-soft: rgba(220, 38, 38, .1);
+    --level-ok: #1f9d57; --level-warning: #cf7400; --level-danger: #dc3a32; --level-track: rgba(0, 0, 0, .1);
     --find-match: #fbe7a1; --find-current: #f0a92e; --text-on-find: #171717;
     --ink-share: 56%;
     --provider-claude: #b34a25; --provider-codex: #0f7a4a; --provider-opencode: #52525b; --provider-cursor: #4f46e5;
@@ -106,3 +118,18 @@
     --shadow-popover: 0 8px 28px rgba(0, 0, 0, .14), 0 1px 3px rgba(0, 0, 0, .08); --shadow-dialog: 0 16px 48px rgba(0, 0, 0, .18), 0 2px 8px rgba(0, 0, 0, .08);
   }
 }
+
+/* Compact (Settings > Appearance; appearance.ts sets it on html, the gallery on a wrapper): the same parts, closer together. Only
+   heights and gaps, and 13 where 14 stands. No component asks for the density. What code counts with (sizes.gen.ts) stays as it is. */
+[data-density='compact'] {
+  --control-h-sm: 24px; --control-h-md: 28px; --control-h-lg: 32px;
+  --item-h-two: 44px; --item-h-setting: 40px; --item-h-sub: 22px; --item-h-row: 34px; --item-h-card: 64px; --list-face: 30px;
+  --item-pad: var(--space-2);
+  --tab-strip-h: 30px; --cell-head-height: 28px;
+  --text-lg: 13px; --chat-gap: 8px; --chat-field: 44px;
+}
+
+/* A theme that flows in: the new picture shows in a circle that grows around --flow-at. theme/flow.ts sets both and the class. */
+@property --flow-r { syntax: '<length>'; inherits: true; initial-value: 0px; }
+.is-theme-flowing::view-transition-old(root), .is-theme-flowing::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+.is-theme-flowing::view-transition-new(root) { mask-image: radial-gradient(circle at var(--flow-at, 50% 50%), #000 calc(var(--flow-r, 0px) - var(--flow-edge)), transparent var(--flow-r, 0px)); }

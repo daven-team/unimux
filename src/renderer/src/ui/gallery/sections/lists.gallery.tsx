@@ -1,6 +1,7 @@
 // Gallery: lists. A whole panel (PanelHeader with a subtitle and actions, PanelToolbar with a search field, a listbox of
 // Items with media, descriptions, meta badges and row actions) in normal and compact density, every row state pinned
-// (hover, focus, pressed, selected), a list and a tree, an empty list, the three densities, and the two kinds of tabs.
+// (hover, focus, pressed, selected), a list and a tree, an empty list, the densities, cards of rows, cards in a grid, and the two
+// kinds of tabs.
 import { useState, type CSSProperties, type ReactNode } from 'react';
 import { Badge } from '../../Badge';
 import { Button } from '../../Button';
@@ -8,8 +9,9 @@ import { Card } from '../../Card';
 import { EmptyState } from '../../EmptyState';
 import { Icon } from '../../Icon';
 import { IconButton } from '../../IconButton';
-import { Item, ItemButton } from '../../Item';
+import { Item, ItemButton, ItemGlyph } from '../../Item';
 import { PanelHeader, PanelList, PanelToolbar } from '../../Panel';
+import { RowCard } from '../../RowCard';
 import { SearchField } from '../../SearchField';
 import { SegmentedControl } from '../../SegmentedControl';
 import { Switch } from '../../Switch';
@@ -195,6 +197,46 @@ function CardRows() {
   );
 }
 
+const NARROW = 262;
+
+/** The settings of a thing in a narrow panel: groups of rows, each row one line. */
+function NarrowRows({ density }: { density: 'normal' | 'compact' }) {
+  const [on, setOn] = useState(true);
+  return (
+    <div data-density={density} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)', boxSizing: 'border-box', width: NARROW }}>
+      <RowCard label="Work">
+        <ItemButton density="row" media={<Icon name="skills" size={16} />} title="Model" value="Opus 5.6" onClick={noop} />
+        <ItemButton density="row" media={<Icon name="shield" size={16} />} title="Berechtigungen" value="Voller Zugriff auf alles" onClick={noop} />
+        <ItemButton density="row" media={<Icon name="refresh" size={16} />} title="At the limit" value="Asks" onClick={noop} />
+      </RowCard>
+      <RowCard label="Day to day" count={3}>
+        <ItemButton density="row" className="is-hover" media={<Icon name="calendar" size={16} />} title="Automations" value={2} onClick={noop} />
+        <Item density="row" media={<Icon name="bell" size={16} />} title="Notifications" keepsActions actions={<Switch label={`Notifications (${density})`} checked={on} onChange={setOn} />} />
+        <ItemButton density="row" className="is-focus" media={<Icon name="chart" size={16} />} title="Benachrichtigungseinstellungen" value="2 von 12" onClick={noop} />
+        <Item density="row" media={<Icon name="folder" size={16} />} title="Folder" value="a-project-with-a-long-name" />
+      </RowCard>
+      <RowCard><ItemButton density="row" media={<Icon name="plus" size={16} />} title="A card without a name" iconRight={null} onClick={noop} /></RowCard>
+    </div>
+  );
+}
+
+const cards: CSSProperties = { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: 'var(--space-4) var(--space-5)' };
+
+/** Things to take, in a grid: one line, two lines and too many, what was just taken, and every state. */
+function CardGrid({ density }: { density: 'normal' | 'compact' }) {
+  const add = <Button size="sm">Add</Button>;
+  return (
+    <div data-density={density} style={cards}>
+      <Item density="card" title="Bug hunter" description="Finds the cause of a bug and fixes it" media={<span style={face} />} onClick={noop} keepsActions actions={add} />
+      <Item density="card" title="Security checker" description="Looks for holes in the defences of a project before somebody else does it" media={<ItemGlyph icon="shield" />} onClick={noop} keepsActions actions={add} />
+      <Item density="card" title="Ein Name, der nicht in die Karte passt" description="A text of three lines ends after two of them, because every card of a row is as high as the others and none of them grows" media={<ItemGlyph icon="search" />} onClick={noop} keepsActions actions={add} />
+      <Item density="card" className="is-hover" title="Hover" description="The fill lies over the card" media={<ItemGlyph icon="edit" />} onClick={noop} keepsActions actions={add} />
+      <Item density="card" className="is-focus" title="Focus" description="One line and a soft ring" media={<ItemGlyph icon="database" />} onClick={noop} keepsActions actions={add} />
+      <Item density="card" title="Just added" description="It stays where it was" media={<ItemGlyph icon="table" />} onClick={noop} meta={<><Icon name="check" size={14} />Added</>} />
+    </div>
+  );
+}
+
 function ListsGallery() {
   return (
     <div>
@@ -206,6 +248,18 @@ function ListsGallery() {
 
       <h3 style={heading}>Cards of rows, lists of a page</h3>
       <CardRows />
+
+      <h3 style={heading}>Rows with a value in a narrow panel (RowCard)</h3>
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'start', gap: 'var(--space-8)' }}>
+        <Sample label="normal density"><NarrowRows density="normal" /></Sample>
+        <Sample label="compact density"><NarrowRows density="compact" /></Sample>
+      </div>
+
+      <h3 style={heading}>Cards of a grid (Item density card)</h3>
+      <div style={column}>
+        <Sample label="normal density"><CardGrid density="normal" /></Sample>
+        <Sample label="compact density"><CardGrid density="compact" /></Sample>
+      </div>
 
       <h3 style={heading}>Rows</h3>
       <div style={panels}>
