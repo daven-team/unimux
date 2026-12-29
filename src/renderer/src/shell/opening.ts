@@ -9,6 +9,7 @@ export const UNCOVER_MS = 600;
 /** A part of the app whose code is still on its way holds the logo no longer than this. */
 export const CONTENT_WAIT_MS = 1500;
 const FADE_MS = 200;
+const FRAME_WAIT_MS = 250;
 /** The logo starts gently and lands softly; the parts of the app only land. */
 const GLIDE = 'cubic-bezier(.6, 0, .15, 1)';
 const LAND = 'cubic-bezier(.2, .8, .2, 1)';
@@ -33,12 +34,26 @@ export function contentLoads(): () => void {
   return () => { loading--; };
 }
 
+/** Without a start screen the window waits for the app: it comes up once this is drawn, never empty. */
+function tellDrawn(): void {
+  let isTold = false;
+  const tell = () => {
+    if (isTold) return;
+    isTold = true;
+    window.mc.startupMark?.('app-drawn');
+  };
+  requestAnimationFrame(() => requestAnimationFrame(tell));
+  // A window that draws no frames before it is on the screen.
+  setTimeout(tell, FRAME_WAIT_MS);
+}
+
 /** The app is on the page (or what stands in for it): the start screen goes, if there is one, once the screens in it are there. */
 export function uncoverApp(): void {
   const opening = window.__MC_OPENING__;
-  if (!opening || isUncovering) return;
+  if (isUncovering) return;
+  if (!opening) { tellDrawn(); return; }
   // The app was faster than the first frame: no logo.
-  if (opening.since === undefined) { opening.end(); return; }
+  if (opening.since === undefined) { opening.end(); tellDrawn(); return; }
   isUncovering = true;
   performance.mark('opening-ready');
   const waitsUntil = performance.now() + CONTENT_WAIT_MS;

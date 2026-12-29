@@ -185,7 +185,7 @@ fn main_builder<'a>(app: &'a AppHandle, ctx: &Arc<AppContext>) -> WebviewWindowB
             }
             if finished {
                 page_ctx.mark("page-loaded");
-                main_ready(&page_ctx);
+                main_loaded(&page_ctx);
             }
         })
         .devtools(cfg!(dev_overrides))
@@ -295,16 +295,33 @@ pub fn apply_chrome<'a, R: tauri::Runtime, M: Manager<R>>(
     }
 }
 
-/// The page of the main window is there (its first load, renderer-boot) or takes longer than 5 s. The first time says that
-/// this version runs, also of one that nobody sees; a window that was just built comes up, unless it is in the background.
+/// The first load of the page of the main window. The app draws a moment later: with the start screen the window is there by
+/// then, without one it waits for the app (`app-drawn`), or the user would see an empty window first.
+fn main_loaded(ctx: &Arc<AppContext>) {
+    let comes_up = has_opening(ctx, MAIN);
+    if runs(ctx) && comes_up {
+        crate::background::page_ready(ctx);
+    }
+}
+
+/// The app is in the main window (renderer-boot), or its page takes longer than 5 s: a window that was just built comes up,
+/// unless it is in the background.
 pub fn main_ready(ctx: &Arc<AppContext>) {
+    if runs(ctx) {
+        crate::background::page_ready(ctx);
+    }
+}
+
+/// The page of the main window is there, or late. The first time says that this version runs, also of one that nobody sees.
+/// False without a window.
+fn runs(ctx: &Arc<AppContext>) -> bool {
     if ctx.app().and_then(|a| a.get_webview_window(MAIN)).is_none() {
-        return;
+        return false;
     }
     if !ctx.main_shown.swap(true, Ordering::SeqCst) {
         this_version_runs(ctx);
     }
-    crate::background::page_ready(ctx);
+    true
 }
 
 /// signalUpdateReady (1.1.4 did it on ready-to-show): completes the update window's last step; clearGateFailureIfUpdated

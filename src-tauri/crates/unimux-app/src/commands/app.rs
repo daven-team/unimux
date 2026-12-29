@@ -63,8 +63,9 @@ pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
             }
             #[cfg(feature = "test-bridge")]
             c.test_marks.lock().push((call.caller.label.clone(), name.to_string(), crate::channel_bench::epoch_ms()));
-            // The start screen is drawn: the window comes up with it, long before the app has loaded.
-            if name == "logo" && call.caller.is_main() {
+            // The start screen is drawn: the window comes up with it, long before the app has loaded. Without one it comes up
+            // with the app.
+            if matches!(name, "logo" | "app-drawn") && call.caller.is_main() {
                 crate::background::page_ready(&c);
             }
             // The renderer booted: the page is up if the page-load event did not say so already.
