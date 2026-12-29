@@ -5,7 +5,8 @@
 //! - `island_card` says what a request looks like there and what may be answered, `island_tickets` which click counts,
 //!   `cells` what the terminals tell, `island_faces` who is who, `limits` when a limit is over. [`popups`] holds the notifications back while the island shows
 //!   the same.
-//! - [`life`] decides from that when a window is built, shown, hidden and destroyed; [`place`] says where. Both are pure.
+//! - [`life`] decides from that when a window is built, shown, hidden and destroyed, [`presence`] whether an island is on its
+//!   display; [`place`] says where. All of them are pure.
 //! - [`window`] is the window of the dock and the island: ours alone, without Tauri (ruling R1). [`outline`] is its shape,
 //!   [`joined`] the one it has with a chat beside the dock,
 //!   [`view`] what goes into its page and the words that come out, [`reader`] the same for a screen reader,
@@ -51,6 +52,8 @@ mod outline;
 mod place;
 #[cfg_attr(not(windows), allow(dead_code))]
 pub mod popups;
+#[cfg_attr(not(windows), allow(dead_code))]
+mod presence;
 #[cfg(windows)]
 mod reader;
 pub mod service;

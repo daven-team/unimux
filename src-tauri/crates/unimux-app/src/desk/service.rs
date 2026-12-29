@@ -12,10 +12,11 @@ use parking_lot::{Condvar, Mutex};
 use serde_json::{Value, json};
 use unimux_catalog::AgentScope;
 use unimux_chat::conductor::agent_name;
-use unimux_chat::{ApprovalNews, ApprovedBy, ChatThread, LimitWindow, OpenApproval, RequestId, ThreadId};
+use unimux_chat::{ApprovalNews, ApprovedBy, ChatThread, Doing, LimitWindow, OpenApproval, RequestId, ThreadId};
 use unimux_core::features::FeatureId;
 use unimux_ipc::Scope;
 use unimux_ipc::guard::DESK_CHAT;
+use unimux_platform::screen::Rect;
 use unimux_platform::taskbar::TaskbarCounts;
 
 use super::cells::{Cell, Cells};
@@ -98,6 +99,12 @@ pub struct Facts {
     pub projects: BTreeMap<String, String>,
     /// The notifications are off, or it is a quiet hour.
     pub is_quiet: bool,
+    /// The agents whose notifications the user switched off.
+    pub quiet_agents: HashSet<String>,
+    /// The user wants faces that stand still.
+    pub are_faces_still: bool,
+    /// What the chats do that work now.
+    pub doing: HashMap<ThreadId, Doing>,
     pub terminals: TaskbarCounts,
     /// What the providers told the chats about their limits.
     pub cells: Vec<BusyCell>,
@@ -119,12 +126,6 @@ impl Facts {
     /// What is open in this window.
     pub fn chat_in(&self, host: Kind) -> Option<&NoticeTarget> {
         self.chat.as_ref().filter(|chat| chat.host == host).map(|chat| &chat.target)
-    }
-
-    /// Whether the island can tell news: not while it says that a program is used, nor grown into a chat. They pop up then.
-    #[cfg_attr(not(windows), allow(dead_code))]
-    fn has_room_for_news(&self) -> bool {
-        self.control.is_none() && self.chat_in(Kind::Island).is_none()
     }
 }
 
@@ -200,7 +201,10 @@ pub struct DeskService {
     bell: Condvar,
     runs: AtomicBool,
     is_dock_shown: AtomicBool,
-    is_island_shown: AtomicBool,
+    /// It comes back as soon as unimux or a full screen leaves its display.
+    is_dock_waiting: AtomicBool,
+    /// The displays with an island on them now, the main one first: its number and where the display is.
+    islands: Mutex<Vec<(u8, Rect)>>,
     /// Epoch ms: a run that failed before is no news.
     since: i64,
     /// What the terminals say.
@@ -222,7 +226,8 @@ impl DeskService {
             bell: Condvar::new(),
             runs: AtomicBool::new(false),
             is_dock_shown: AtomicBool::new(false),
-            is_island_shown: AtomicBool::new(false),
+            is_dock_waiting: AtomicBool::new(false),
+            islands: Mutex::default(),
             since: unimux_core::time::now_ms(),
             cells: Cells::default(),
             offers: Mutex::default(),
@@ -279,16 +284,39 @@ impl DeskService {
         self.is_dock_shown.load(Ordering::Acquire)
     }
 
-    #[cfg_attr(not(windows), allow(dead_code))]
-    pub fn is_island_shown(&self) -> bool {
-        self.is_island_shown.load(Ordering::Acquire)
+    /// It is there, or only away because unimux is where it was: whoever closes the window finds it.
+    pub fn has_dock(&self) -> bool {
+        self.is_dock_shown() || self.is_dock_waiting.load(Ordering::Acquire)
     }
 
-    /// One of the windows came or went.
+    /// The numbers of the islands that are on the screen, the one that is nearest to the user first: on the display with the
+    /// pointer, else on the main one.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub(super) fn islands_shown(&self, pointer: Option<(f64, f64)>) -> Vec<u8> {
+        let mut all = self.islands.lock().clone();
+        let is_here = |r: &Rect| pointer.is_some_and(|(x, y)| x >= r.x && x < r.right() && y >= r.y && y < r.bottom());
+        all.sort_by_key(|(_, rect)| !is_here(rect));
+        all.into_iter().map(|(n, _)| n).collect()
+    }
+
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub(super) fn islands_are(&self, all: Vec<(u8, Rect)>) {
+        *self.islands.lock() = all;
+    }
+
+    /// One of the windows came or went. An island that came is told by [`DeskService::islands_are`].
     #[cfg_attr(not(windows), allow(dead_code))]
     pub(super) fn window_is(&self, kind: Kind, is_shown: bool) {
-        let known = if kind == Kind::Dock { &self.is_dock_shown } else { &self.is_island_shown };
-        known.store(is_shown, Ordering::Release);
+        match kind {
+            Kind::Dock => self.is_dock_shown.store(is_shown, Ordering::Release),
+            Kind::Island(own) if !is_shown => self.islands.lock().retain(|(n, _)| *n != own),
+            Kind::Island(_) => {}
+        }
+    }
+
+    /// A window of unimux was maximized, minimized or the like: the islands and the dock look at the displays at once.
+    pub fn own_window_changed(&self) {
+        self.note(Note::Front);
     }
 
     /// The user deleted this agent: its pin goes too. One that is only away keeps it.
@@ -393,8 +421,12 @@ fn collect(ctx: &AppContext, behaviour: Behaviour, is_in_front: bool, agents: Op
     let of_account = |hub| limited.into_iter().map(|one| (one.clone(), super::limits::of_account(hub, &one))).collect();
     let accounts = hub.as_ref().map(of_account).unwrap_or_default();
     let projects = state["projects"].as_array().into_iter().flatten();
+    let doing = chat.as_ref().map(|chat| threads.iter().filter_map(|t| Some((t.id.clone(), chat.doing(&t.id)?))).collect());
     Facts {
         now: unimux_core::time::now_ms(),
+        quiet_agents: quiet_agents(&state),
+        are_faces_still: state["settings"]["appearance"]["movingFaces"] == false,
+        doing: doing.unwrap_or_default(),
         threads,
         archived,
         agents,
@@ -415,6 +447,12 @@ fn collect(ctx: &AppContext, behaviour: Behaviour, is_in_front: bool, agents: Op
         control: None,
         chat: None,
     }
+}
+
+/// `isQuiet` of the agents in the settings.
+fn quiet_agents(state: &Value) -> HashSet<String> {
+    let all = state["settings"]["agentMode"]["agents"].as_object().into_iter().flatten();
+    all.filter(|(_, prefs)| prefs["isQuiet"] == true).map(|(agent, _)| agent.clone()).collect()
 }
 
 /// See [`Facts::archived`]. Only the chats that may be a copy ask for theirs: the archive has no end.
@@ -538,6 +576,9 @@ fn refresh<'a>(
     facts.is_in_front = is_in_front;
     facts.is_quiet = crate::commands::os::is_quiet(&ctx.state.get(), facts.now);
     facts.chat = ctx.desk.chat.now();
+    if let Some(chat) = crate::chat_wiring::chat_if_running(ctx) {
+        facts.watched = chat.watched();
+    }
     facts
 }
 
@@ -585,7 +626,11 @@ pub fn start(ctx: &Arc<AppContext>) {
         noted.note(Note::Changed);
     });
     let noted = desk.clone();
-    ctx.hooks.observe(move |signal| noted.cells.hears(signal));
+    ctx.hooks.observe(move |signal| {
+        if noted.cells.hears(signal) {
+            noted.note(Note::Changed);
+        }
+    });
     // The windows on the desktop go first: a service that stops must not leave a picture of itself.
     let stopped = desk.clone();
     ctx.lifecycle.wind_down.register(
@@ -663,9 +708,6 @@ fn send_chat_state(ctx: &Arc<AppContext>, last: &mut Value) {
 mod run {
     use std::sync::Weak;
 
-    use tauri::{AppHandle, Manager};
-    use unimux_platform::screen::Rect;
-
     use super::super::cuts::Cuts;
     use super::super::dock_model::Dock;
     use super::super::island_model::{self, Island};
@@ -677,6 +719,7 @@ mod run {
     use super::super::view::{DockWord, IslandWord, dock_word, island_word};
     use super::super::window::{self, Host, Tale};
     use super::*;
+    use tauri::{AppHandle, Manager};
 
     /// Where the windows of an off-screen run are (`MC_DESK`): right of every screen, and not where the main window of such
     /// a run lies.
@@ -710,7 +753,7 @@ mod run {
     fn after(order: &Order) -> Option<(Kind, bool)> {
         match order {
             Order::Show(kind, _) => Some((*kind, true)),
-            Order::Hide(kind) | Order::Destroy(kind) => Some((*kind, false)),
+            Order::Leave(kind) | Order::Hide(kind) | Order::Destroy(kind) => Some((*kind, false)),
             _ => None,
         }
     }
@@ -916,23 +959,23 @@ mod run {
                     }
                     word => word.and_then(|word| self.dock.act(facts, word)),
                 },
-                Kind::Island => match island_word(word) {
+                Kind::Island(n) => match island_word(word) {
                     Some(IslandWord::Ready) => {
                         self.life.ready(kind, now);
                         None
                     }
                     Some(IslandWord::Size { v, width, height }) => {
-                        self.life.sized(v, (width, height));
+                        self.life.sized(kind, v, (width, height));
                         None
                     }
                     Some(IslandWord::Drawn { v }) => {
                         // One for an older view says nothing about the buttons of this one.
-                        if self.life.drawn(v) {
+                        if self.life.drawn(kind, v) {
                             self.island.drawn(facts.now);
                         }
                         None
                     }
-                    word => word.and_then(|word| self.island.act(facts, word)),
+                    word => word.and_then(|word| self.island.act(facts, n, word)),
                 },
             };
             self.run_deed(ctx, kind, deed);
@@ -942,7 +985,11 @@ mod run {
             match deed {
                 // They ask the windows of the app, so not on this thread, which their events wait for.
                 Some(Deed::Open(target)) => {
-                    let (ctx, ask) = (ctx.clone(), if kind == Kind::Dock { Ask::Dock } else { Ask::Island });
+                    let ask = match kind {
+                        Kind::Dock => Ask::Dock,
+                        Kind::Island(n) => Ask::Island(n),
+                    };
+                    let ctx = ctx.clone();
                     tauri::async_runtime::spawn_blocking(move || small_chat::ask(&ctx, &target, &ask));
                 }
                 Some(Deed::Seat { key, is_open, target }) => {
@@ -1040,6 +1087,11 @@ mod run {
             let is_in_front = native_win::is_in_front();
             #[cfg(feature = "test-bridge")]
             let is_in_front = ctx.desk.test.is_in_front().unwrap_or(is_in_front);
+            self.life.follow(&sky);
+            // The display of its island is gone: the chat goes on in the one of the main display, with what was typed in it.
+            if let Some(main) = ctx.desk.chat.now().and_then(|chat| self.life.refuge(chat.host, &sky)) {
+                ctx.desk.chat.moves(main);
+            }
             let facts = refresh(&mut self.facts, ctx, reads, &behaviour, is_in_front);
             facts.control = crate::control::of(ctx).and_then(|control| control.pill(facts.now));
             if facts.control.is_some() {
@@ -1058,10 +1110,10 @@ mod run {
             behaviour.dock.on |= self.dock.says_goodbye(facts.now) && !is_control_only;
             let is_controlled = facts.control.is_some();
             // Whoever uses the computer is seen, whether the user wants an island or not. The models know only the choice.
-            let may_show_news = self.life.may_show_island(&behaviour, &sky) && facts.has_room_for_news();
             behaviour.island.on |= is_controlled;
             // Whoever writes there closes it themselves, and it goes as it came.
-            behaviour.island.on |= facts.chat_in(Kind::Island).is_some() || self.island.goes_back(facts.now);
+            behaviour.island.on |=
+                facts.chat.as_ref().is_some_and(|chat| chat.host.is_island()) || self.island.goes_back(facts.now);
             self.life.is_pulled = self.dock.is_pulled();
             let now = self.began.elapsed().as_millis() as i64;
             let since_input = native_win::since_input();
@@ -1071,32 +1123,41 @@ mod run {
             // Whether the window the chat is open in still has a place for it.
             let host = facts.chat.as_ref().map(|chat| chat.host);
             let mut has_place = true;
-            let (orders, mut next) = self.life.round(now, now - since_input, &behaviour, &sky, |place, island| {
+            let (orders, mut next) = self.life.round(now, now - since_input, &behaviour, &sky, |place, displays| {
                 #[cfg(all(windows, feature = "test-bridge"))]
                 if let Some(held) = ctx.desk.test.held() {
                     return held;
                 }
                 let view = dock.view(facts, place);
-                let island = model.view(facts, island);
+                let shows = model.views(facts, displays);
                 has_place = match host {
                     Some(Kind::Dock) => view.as_ref().is_some_and(|view| view.open.is_some()),
-                    Some(Kind::Island) => island.as_ref().is_some_and(|view| view.chat),
+                    Some(Kind::Island(n)) => shows.islands[usize::from(n)].as_ref().is_some_and(|view| view.chat),
                     None => true,
                 };
-                Views { dock: view, island, waits: dock.waits() || Island::waits(facts) }
+                Views {
+                    dock: view,
+                    keeps_dock: dock.is_looked_for(),
+                    islands: shows.islands,
+                    is_awake: shows.is_awake,
+                    is_news: shows.is_news,
+                    touched: shows.touched,
+                    waits: dock.waits() || Island::waits(facts),
+                    are_faces_still: facts.are_faces_still,
+                }
             });
             if !has_place {
                 small_chat::close(ctx, is_users_doing(host, &ctx.desk.store.behaviour()));
             }
             let epoch = facts.now;
-            let is_shown = self.life.is_island_shown();
-            self.island.on_screen(is_shown, epoch);
-            if !is_shown {
+            let pills = self.life.pills();
+            self.island.on_screen(pills, epoch);
+            if !self.life.is_island_shown(self.island.is_on()) {
                 self.island.left();
             }
             let scene = Scene {
-                may_show: Island::waits(facts) && !facts.is_quiet && may_show_news,
-                is_shown,
+                may_show: Island::waits(facts) && !facts.is_quiet && self.life.may_tell(),
+                is_shown: pills.contains(&true),
                 is_alone: sky.is_alone(since_input),
                 has_reader: native_win::has_reader(),
                 is_in_front: facts.is_in_front,
@@ -1112,6 +1173,8 @@ mod run {
             for order in orders {
                 self.order(ctx, order);
             }
+            ctx.desk.islands_are(self.life.islands_shown(&sky));
+            ctx.desk.is_dock_waiting.store(self.life.is_dock_waiting(), Ordering::Release);
             self.lay(ctx, now);
             next = next.into_iter().chain(self.lay.due()).min();
             if let Some(control) = crate::control::of(ctx) {
@@ -1158,6 +1221,7 @@ mod run {
                     let region = self.cuts.show(kind, &sight, self.now());
                     self.on_ui(move || window::show(kind, &sight, &region));
                 }
+                Order::Leave(kind) => self.on_ui(move || window::leave(kind)),
                 Order::Hide(kind) => {
                     self.cuts.gone(kind);
                     self.on_ui(move || window::hide(kind));
@@ -1402,20 +1466,38 @@ mod tests {
         };
         assert!(!dock_after(Kind::Dock, Tale::Died("crashed".into())));
         assert!(!dock_after(Kind::Dock, Tale::BrowserGone));
-        assert!(dock_after(Kind::Island, Tale::Died("crashed".into())), "the island is another window");
+        assert!(dock_after(Kind::Island(0), Tale::Died("crashed".into())), "the island is another window");
         assert!(dock_after(Kind::Dock, Tale::Screens));
     }
 
-    /// Somebody else asks while a reply is half typed in the chat on the island: a notification says so at once.
     #[test]
-    fn an_island_with_a_chat_in_it_tells_no_news() {
-        let chat = |host| {
-            let target = NoticeTarget::NewChat { agent_ref: None, project_id: None };
-            Facts { chat: Some(OpenChat { host, target, asked: 1 }), ..Facts::default() }
-        };
-        assert!(Facts::default().has_room_for_news() && chat(Kind::Dock).has_room_for_news());
-        assert!(!chat(Kind::Island).has_room_for_news());
-        assert!(!Facts { control: Some(Pill::Stopped { until: 1 }), ..Facts::default() }.has_room_for_news());
+    fn a_quiet_agent_is_known_by_its_settings() {
+        let agents = json!({ "a": { "isQuiet": true }, "b": { "isQuiet": false }, "c": {} });
+        let state = json!({ "settings": { "agentMode": { "agents": agents } } });
+        assert_eq!(quiet_agents(&state), HashSet::from(["a".to_string()]));
+        assert!(quiet_agents(&json!({})).is_empty());
+    }
+
+    /// Where the pointer is comes first, then the main display, whose island is the first of those that are there.
+    #[test]
+    fn the_nearest_island_is_that_of_the_display_with_the_pointer() {
+        let (_dir, ctx) = context(DevOverrides::default());
+        let display = |x: f64| Rect::new(x, 0.0, 1920.0, 1080.0);
+        ctx.desk.islands_are(vec![(1, display(0.0)), (0, display(1920.0))]);
+        assert_eq!(ctx.desk.islands_shown(Some((10.0, 10.0))), [1, 0]);
+        assert_eq!(ctx.desk.islands_shown(Some((1920.0, 10.0))), [0, 1]);
+        assert_eq!(ctx.desk.islands_shown(None), [1, 0]);
+        ctx.desk.window_is(Kind::Island(1), false);
+        assert_eq!(ctx.desk.islands_shown(Some((10.0, 10.0))), [0]);
+    }
+
+    /// Whoever closes the main window finds the dock again: it was away only because of that window.
+    #[test]
+    fn a_dock_that_waits_for_its_display_keeps_unimux_running() {
+        let (_dir, ctx) = context(DevOverrides::default());
+        assert!(!crate::background::alive(&ctx).dock);
+        ctx.desk.is_dock_waiting.store(true, Ordering::Release);
+        assert!(crate::background::alive(&ctx).dock);
     }
 
     /// The rest of a word that was meant for the chat must not go on in another program.
@@ -1424,7 +1506,7 @@ mod tests {
         let (mut on, mut off) = (Behaviour::default(), Behaviour::default());
         (on.dock.on, off.dock.on) = (true, false);
         assert!(is_users_doing(Some(Kind::Dock), &off));
-        assert!(!is_users_doing(Some(Kind::Dock), &on) && !is_users_doing(Some(Kind::Island), &off));
+        assert!(!is_users_doing(Some(Kind::Dock), &on) && !is_users_doing(Some(Kind::Island(0)), &off));
     }
 
     #[test]

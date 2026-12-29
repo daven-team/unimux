@@ -137,14 +137,14 @@ mod tests {
     fn it_goes_into_another_window_with_an_empty_page() {
         let mut lay = Lay::default();
         lay.round(0, open(1, Some(HERE)));
-        let island = Wish { place: Some((Kind::Island, THERE)), ..open(2, None) };
+        let island = Wish { place: Some((Kind::Island(0), THERE)), ..open(2, None) };
         assert_eq!((lay.round(1_000, island), lay.due()), (Some(Step::Empty), Some(1_050)));
         assert_eq!(lay.round(1_020, island), None);
-        assert_eq!((lay.round(1_050, island), lay.due()), (Some(Step::Show(Kind::Island, THERE)), None));
+        assert_eq!((lay.round(1_050, island), lay.due()), (Some(Step::Show(Kind::Island(0), THERE)), None));
         assert_eq!(lay.round(1_100, island), None);
         // Changed their mind on the way.
         lay.round(2_000, open(3, Some(HERE)));
-        assert_eq!((lay.round(2_010, island), lay.due()), (Some(Step::Show(Kind::Island, THERE)), None));
+        assert_eq!((lay.round(2_010, island), lay.due()), (Some(Step::Show(Kind::Island(0), THERE)), None));
     }
 
     /// Hidden, it would give the keyboard to another program in the middle of a word.

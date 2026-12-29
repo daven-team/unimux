@@ -42,9 +42,14 @@ export class DeskRun {
     await waitFor(this.page, 'window.__mc?.useStore?.getState?.().ready === true', 60000, 'the main window');
     if (this.desktop) {
       await this.desk({ sky: { top: true, mine: sees === null } });
-      if (sees !== null) await this.desktop.ask('come', sees);
+      if (sees !== null) {
+        await this.aside();
+        await this.desktop.ask('come', sees);
+      }
     }
   }
+  /** The main window goes to the lower left: at the top of a display it would send the island and the dock away. */
+  aside() { return bridgeCall(this.page.evaluate, 'window', { label: 'main', action: 'setBounds', x: 0, y: 240, width: 860, height: 560 }); }
   desk(args) { return bridgeCall(this.page.evaluate, 'desk', args); }
   hold(dock, island = null) { return this.desk({ hold: dock || island ? { dock, island } : null }); }
   look(ready, timeoutMs) { return until(() => this.desk({ look: true }), ready, timeoutMs); }

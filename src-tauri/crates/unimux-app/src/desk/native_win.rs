@@ -6,7 +6,7 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicIsize, Ordering};
 
 use unimux_platform::screen::{Monitor, Rect};
-use windows::Win32::Foundation::{HWND, LPARAM, RECT};
+use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
 use windows::Win32::Graphics::Dwm::{
     DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DWMWA_TRANSITIONS_FORCEDISABLED, DWMWA_WINDOW_CORNER_PREFERENCE,
     DWMWCP_DONOTROUND, DWMWINDOWATTRIBUTE, DwmGetWindowAttribute, DwmSetWindowAttribute,
@@ -26,7 +26,7 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MOVESIZEEND, EnumChildWindows,
-    EnumWindows, GWL_EXSTYLE, GWL_STYLE, GetClassNameW, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect,
+    EnumWindows, GWL_EXSTYLE, GWL_STYLE, GetClassNameW, GetCursorPos, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect,
     GetWindowThreadProcessId, IsIconic, IsWindowVisible, IsZoomed, MONITORINFOF_PRIMARY, SPI_GETSCREENREADER,
     SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW, WINEVENT_OUTOFCONTEXT, WS_CAPTION, WS_EX_NOACTIVATE,
     WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
@@ -136,7 +136,11 @@ fn seen(window: HWND) -> Option<Seen> {
         })?;
         let has_caption = GetWindowLongPtrW(window, GWL_STYLE) as u32 & WS_CAPTION.0 == WS_CAPTION.0;
         let is_empty = rect.right <= rect.left || rect.bottom <= rect.top;
-        (!is_empty).then(|| Seen { rect: rect_of(&rect), maximized: has_caption && IsZoomed(window).as_bool() })
+        (!is_empty).then(|| Seen {
+            rect: rect_of(&rect),
+            maximized: has_caption && IsZoomed(window).as_bool(),
+            is_ours: is_ours(window),
+        })
     }
 }
 
@@ -154,9 +158,15 @@ pub fn sky() -> Sky {
         let _ = EnumWindows(Some(each), LPARAM(&raw mut windows as isize));
         (GetForegroundWindow(), SHQueryUserNotificationState())
     };
-    let locked = state.as_ref().is_ok_and(|s| *s == QUNS_NOT_PRESENT);
-    let away = locked || state.is_ok_and(|s| s == QUNS_RUNNING_D3D_FULL_SCREEN || s == QUNS_PRESENTATION_MODE);
-    Sky { monitors: monitors(), windows, front: seen(front), away, locked }
+    let says = |what| state.as_ref().is_ok_and(|state| *state == what);
+    Sky {
+        monitors: monitors(),
+        windows,
+        front: seen(front),
+        is_locked: says(QUNS_NOT_PRESENT),
+        is_presenting: says(QUNS_PRESENTATION_MODE),
+        is_game: says(QUNS_RUNNING_D3D_FULL_SCREEN),
+    }
 }
 
 /// The lowest of these windows that can be seen.
@@ -177,14 +187,27 @@ pub fn lowest_shown(all: &[HWND]) -> Option<HWND> {
     found.1
 }
 
-/// Whether a window of this process has the keyboard.
-pub fn is_in_front() -> bool {
+fn is_ours(window: HWND) -> bool {
     let mut process = 0;
     // SAFETY: plain queries.
     unsafe {
-        GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut process));
+        GetWindowThreadProcessId(window, Some(&mut process));
         process == GetCurrentProcessId()
     }
+}
+
+/// Whether a window of this process has the keyboard.
+pub fn is_in_front() -> bool {
+    // SAFETY: a plain query.
+    is_ours(unsafe { GetForegroundWindow() })
+}
+
+/// Where the pointer is on the displays, in pixels.
+pub fn pointer() -> (f64, f64) {
+    let mut at = POINT::default();
+    // SAFETY: a value of this function.
+    let _ = unsafe { GetCursorPos(&mut at) };
+    (f64::from(at.x), f64::from(at.y))
 }
 
 /// How long ago the last key or click was, in ms.

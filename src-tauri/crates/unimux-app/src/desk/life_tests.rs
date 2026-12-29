@@ -10,11 +10,14 @@ fn sky() -> Sky {
     Sky { monitors: vec![Monitor { name: "A".into(), bounds, work_area, scale: 1.0, primary: true }], ..Sky::default() }
 }
 fn over(mut sky: Sky, rect: [f64; 4], is_front: bool) -> Sky {
-    let window = Seen { rect: Rect::new(rect[0], rect[1], rect[2], rect[3]), maximized: false };
+    let window = Seen { rect: Rect::new(rect[0], rect[1], rect[2], rect[3]), maximized: false, is_ours: false };
     sky.windows.push(window);
     sky.front = is_front.then_some(window);
     sky
 }
+/// How long an island takes to come, and to go with its way out.
+const IN_MS: i64 = 1_000;
+const OUT_MS: i64 = 150 + BACK_MS;
 const EVERYWHERE: [f64; 4] = [0.0, 0.0, 1920.0, 1080.0];
 
 fn dock_view(more: u32) -> DockView {
@@ -53,6 +56,16 @@ impl Lab {
             next: None,
         }
     }
+    /// Nothing on the desktop asks to be looked at again and again: whoever waits here waits for the island itself.
+    fn go(&mut self, ms: i64) -> Vec<String> {
+        let (end, mut all) = (self.now + ms, self.say());
+        while let Some(next) = self.next.filter(|next| *next <= end) {
+            self.now = next.max(self.now + 1);
+            all.extend(self.say());
+        }
+        self.now = end;
+        all
+    }
     /// The first window may be built.
     fn open() -> Self {
         let mut lab = Self::new();
@@ -63,10 +76,10 @@ impl Lab {
     }
     fn with_island() -> Self {
         let mut lab = Self::open();
-        lab.views.island = Some(pill(IslandKind::Rest, ""));
+        lab.views.islands[0] = Some(pill(IslandKind::Rest, ""));
         assert_eq!(lab.say(), ["build desk-island", "watch true"]);
-        lab.life.ready(Kind::Island, lab.now);
-        assert_eq!(lab.say(), ["show desk-island"]);
+        lab.life.ready(Kind::Island(0), lab.now);
+        assert_eq!(lab.go(IN_MS), ["show desk-island"]);
         lab
     }
     fn orders(&mut self) -> Vec<Order> {
@@ -79,6 +92,7 @@ impl Lab {
         let words = self.orders().into_iter().map(|order| match order {
             Order::Build(kind, _) => format!("build {}", kind.label()),
             Order::Show(kind, _) => format!("show {}", kind.label()),
+            Order::Leave(kind) => format!("leave {}", kind.label()),
             Order::Hide(kind) => format!("hide {}", kind.label()),
             Order::Destroy(kind) => format!("destroy {}", kind.label()),
             Order::Watch(on) => format!("watch {on}"),
@@ -164,7 +178,7 @@ fn a_start_without_a_window_waits_for_the_main_page() {
 #[test]
 fn one_window_is_built_at_a_time() {
     let mut lab = Lab::open();
-    lab.views = Views { dock: Some(dock_view(1)), island: Some(pill(IslandKind::Rest, "")), waits: false };
+    lab.views = Views { dock: Some(dock_view(1)), islands: [Some(pill(IslandKind::Rest, "")), None, None], ..Views::default() };
     assert_eq!(lab.say(), ["build desk-dock", "watch true"]);
     assert!(lab.say().is_empty());
     lab.life.ready(Kind::Dock, lab.now);
@@ -175,31 +189,41 @@ fn one_window_is_built_at_a_time() {
 fn a_view_is_sent_once_and_again_only_when_it_says_something_else() {
     let mut lab = Lab::with_island();
     assert!(lab.say().is_empty());
-    let first = lab.life.v;
-    lab.views.island = Some(pill(IslandKind::Working, "Claude Code"));
+    let first = lab.life.islands[0].v;
+    lab.views.islands[0] = Some(pill(IslandKind::Working, "Claude Code"));
     let orders = lab.orders();
-    let [Order::Show(Kind::Island, sight)] = &orders[..] else { panic!("{orders:?}") };
+    let [Order::Show(Kind::Island(0), sight)] = &orders[..] else { panic!("{orders:?}") };
     assert_eq!((&sight.post["event"], &sight.post["view"]["title"]), (&json!("desk:island"), &json!("Claude Code")));
     assert_eq!(sight.post["view"]["v"], json!(first + 1));
-    assert_eq!(sight.post["box"], json!({ "x": 160.0, "y": 8.0, "width": 120.0, "height": 32.0 }));
+    assert_eq!(sight.post["box"], json!({ "x": 180.0, "y": 8.0, "width": 80.0, "height": 32.0 }));
     assert!(sight.post["path"].as_str().unwrap().starts_with('M'));
     assert!(lab.say().is_empty());
 }
 
 #[test]
+fn a_page_hears_that_faces_stand_still_as_soon_as_the_user_says_so() {
+    let mut lab = Lab::with_island();
+    lab.views.are_faces_still = true;
+    assert_eq!(lab.sight().post["movingFaces"], json!(false));
+    assert!(lab.say().is_empty());
+    lab.views.are_faces_still = false;
+    assert!(lab.sight().post.get("movingFaces").is_none());
+}
+
+#[test]
 fn the_island_takes_the_size_its_page_asks_for() {
     let mut lab = Lab::with_island();
-    lab.views.island = Some(pill(IslandKind::Ask, "Codex"));
+    lab.views.islands[0] = Some(pill(IslandKind::Ask, "Codex"));
     lab.say();
-    let v = lab.life.v;
-    assert!(!lab.life.sized(v - 1, (300.0, 100.0)), "of the view before");
-    assert!(!lab.life.sized(v, (f64::NAN, 100.0)));
-    assert!(lab.life.sized(v, (331.0, 100.4)));
-    assert!(!lab.life.sized(v, (331.0, 100.4)), "nothing new");
+    let v = lab.life.islands[0].v;
+    assert!(!lab.life.sized(Kind::Island(0), v - 1, (300.0, 100.0)), "of the view before");
+    assert!(!lab.life.sized(Kind::Island(0), v, (f64::NAN, 100.0)));
+    assert!(lab.life.sized(Kind::Island(0), v, (331.0, 100.4)));
+    assert!(!lab.life.sized(Kind::Island(0), v, (331.0, 100.4)), "nothing new");
     let orders = lab.orders();
-    let [Order::Show(Kind::Island, sight)] = &orders[..] else { panic!("{orders:?}") };
+    let [Order::Show(Kind::Island(0), sight)] = &orders[..] else { panic!("{orders:?}") };
     assert_eq!(sight.shape.spot, [54.0, 8.0, 332.0, 101.0]);
-    assert!(lab.life.sized(v, (9_000.0, 9_000.0)));
+    assert!(lab.life.sized(Kind::Island(0), v, (9_000.0, 9_000.0)));
     let Some(Order::Show(_, sight)) = lab.orders().pop() else { panic!() };
     assert_eq!(sight.shape.spot, [8.0, 8.0, 424.0, 560.0], "never more than its window");
 }
@@ -207,19 +231,22 @@ fn the_island_takes_the_size_its_page_asks_for() {
 #[test]
 fn out_of_sight_for_a_minute_and_the_window_is_gone() {
     let mut lab = Lab::with_island();
-    lab.views.island = None;
-    assert_eq!(lab.say(), ["hide desk-island", "watch false"]);
+    lab.views.islands[0] = None;
+    assert_eq!(lab.say(), ["watch false"], "it goes when that holds for a moment");
+    assert_eq!(lab.wait(), ["leave desk-island"], "the page draws its way out");
+    assert_eq!(lab.wait(), ["hide desk-island"]);
+    assert_eq!(lab.now, 11_000 + OUT_MS);
     lab.now += 30_000;
     assert!(lab.say().is_empty());
     assert_eq!(lab.wait(), ["destroy desk-island"]);
-    assert_eq!((lab.now, lab.next), (10_000 + KEPT_MS, None), "and nothing wakes up any more");
+    assert_eq!((lab.now, lab.next), (11_000 + OUT_MS + KEPT_MS, None), "and nothing wakes up any more");
     // Back within the minute there is nothing to build.
     let mut lab = Lab::with_island();
-    let view = lab.views.island.take();
-    lab.say();
-    lab.now += 59_000;
-    lab.views.island = view;
-    assert_eq!(lab.say(), ["show desk-island", "watch true"]);
+    let view = lab.views.islands[0].take();
+    lab.go(OUT_MS);
+    lab.now += 50_000;
+    lab.views.islands[0] = view;
+    assert_eq!(lab.go(IN_MS), ["watch true", "show desk-island"]);
 }
 
 #[test]
@@ -230,70 +257,282 @@ fn switched_off_it_goes_at_once() {
     assert_eq!(lab.next, None);
 }
 
+const GONE: [&str; 2] = ["leave desk-island", "hide desk-island"];
+
 #[test]
-fn a_full_screen_and_a_locked_computer_hide_it() {
-    let mut lab = Lab::with_island();
-    lab.sky = over(sky(), EVERYWHERE, true);
-    assert_eq!(lab.say(), ["hide desk-island"]);
-    lab.sky = sky();
-    assert_eq!(lab.say(), ["show desk-island"]);
-    lab.sky.away = true;
-    let hidden = lab.now;
-    assert_eq!(lab.say(), ["hide desk-island"]);
-    while lab.now < hidden + KEPT_MS - LOOK_MS {
-        assert!(lab.wait().is_empty());
+fn a_full_screen_a_presentation_and_a_locked_computer_hide_it() {
+    let away: [fn(&mut Sky); 4] = [
+        |sky| *sky = over(sky.clone(), EVERYWHERE, true),
+        |sky| sky.is_game = true,
+        |sky| sky.is_locked = true,
+        |sky| sky.is_presenting = true,
+    ];
+    for change in away {
+        let mut lab = Lab::with_island();
+        lab.views.is_awake = true;
+        change(&mut lab.sky);
+        assert_eq!(lab.go(OUT_MS), GONE);
+        lab.sky = sky();
+        assert_eq!(lab.go(IN_MS), ["show desk-island"]);
     }
-    assert_eq!(lab.wait(), ["destroy desk-island"]);
+    let mut lab = Lab::with_island();
+    lab.sky.is_game = true;
+    assert_eq!(lab.go(OUT_MS + KEPT_MS), [GONE[0], GONE[1], "destroy desk-island"]);
     // The end of the film changes no window in front: it has to be looked for.
-    assert_eq!(lab.wait(), Vec::<String>::new());
+    assert!(lab.say().is_empty());
     assert_eq!(lab.next, Some(lab.now + LOOK_MS));
-    lab.sky.away = false;
+    lab.sky.is_game = false;
     assert_eq!(lab.wait(), ["build desk-island"]);
 }
 
-/// The film fills the main screen, the user types on the other one.
-#[test]
-fn a_film_hides_them_also_while_the_user_works_on_another_screen() {
-    let mut lab = Lab::with_island();
-    lab.views.dock = Some(dock_view(1));
-    let (free, film) = (sky(), Seen { rect: Rect::new(0.0, 0.0, 1920.0, 1080.0), maximized: false });
-    let editor = Seen { rect: Rect::new(2_000.0, 100.0, 900.0, 700.0), maximized: false };
-    let area = Rect::new(1920.0, 0.0, 1920.0, 1080.0);
-    let other = Monitor { name: "B".into(), bounds: area, work_area: area, scale: 1.0, primary: false };
-    let monitors = vec![free.monitors[0].clone(), other];
-    lab.sky = Sky { monitors: monitors.clone(), windows: vec![editor, film], front: Some(editor), ..Sky::default() };
-    assert_eq!(lab.say(), ["hide desk-island"], "and no dock is built");
-    assert_eq!(lab.next, Some(lab.now + LOOK_MS));
-    lab.sky = Sky { monitors, windows: vec![editor], front: Some(editor), ..Sky::default() };
-    assert_eq!(lab.say(), ["build desk-dock", "show desk-island"]);
+// ── several displays ─────────────────────────────────────────────────────────
+
+fn window(rect: [f64; 4]) -> Seen {
+    Seen { rect: Rect::new(rect[0], rect[1], rect[2], rect[3]), maximized: false, is_ours: false }
+}
+fn unimux(rect: [f64; 4]) -> Seen {
+    Seen { is_ours: true, ..window(rect) }
+}
+fn display(name: &str, x: f64, scale: f64) -> Monitor {
+    let bounds = Rect::new(x, 0.0, 1920.0, 1080.0);
+    Monitor { name: name.into(), bounds, work_area: Rect { height: 1032.0, ..bounds }, scale, primary: x == 0.0 }
+}
+/// The whole of the second display.
+const BESIDE: [f64; 4] = [1920.0, 0.0, 1920.0, 1080.0];
+/// Without the taskbar.
+const LARGE_THERE: [f64; 4] = [1920.0, 0.0, 1920.0, 1032.0];
+
+impl Lab {
+    /// Two displays with their islands on the screen.
+    fn with_two() -> Self {
+        let mut lab = Self::open();
+        lab.sky.monitors = vec![display("A", 0.0, 1.0), display("B", 1920.0, 1.5)];
+        lab.views.islands = [Some(pill(IslandKind::Rest, "")), Some(pill(IslandKind::Rest, "")), None];
+        lab.views.is_awake = true;
+        let mut orders = lab.say();
+        lab.life.ready(Kind::Island(0), lab.now);
+        orders.extend(lab.say());
+        lab.life.ready(Kind::Island(1), lab.now);
+        orders.extend(lab.go(IN_MS));
+        assert_eq!(orders.iter().filter(|order| order.starts_with("show")).count(), 2, "{orders:?}");
+        lab
+    }
+    fn has_pill(&self, n: usize) -> bool {
+        self.life.pills()[n]
+    }
 }
 
 #[test]
-fn a_covered_place_is_told_and_is_free_again_after_two_seconds() {
+fn every_display_has_its_island_at_the_top_in_the_middle() {
+    let mut lab = Lab::with_two();
+    let views = lab.views.clone();
+    lab.views.islands.iter_mut().flatten().for_each(|view| view.title = "x".into());
+    let place = |order: Order| {
+        let Order::Show(kind, sight) = order else { panic!("{order:?}") };
+        let [x, y, width, _] = sight.shape.spot;
+        let middle = f64::from(sight.place.x) + (x + width / 2.0) * sight.place.scale;
+        (kind, middle, f64::from(sight.place.y) + y * sight.place.scale)
+    };
+    let places: Vec<_> = lab.orders().into_iter().map(place).collect();
+    assert_eq!(places, [(Kind::Island(0), 960.0, 8.0), (Kind::Island(1), 2880.0, 12.0)]);
+    lab.views = views;
+    let shown = lab.life.islands_shown(&lab.sky);
+    assert_eq!(shown.iter().map(|(n, screen)| (*n, screen.x)).collect::<Vec<_>>(), [(0, 0.0), (1, 1920.0)]);
+}
+
+/// What the user asked for: there where unimux is not.
+#[test]
+fn unimux_takes_only_the_island_of_its_own_display() {
+    for rect in [EVERYWHERE, [0.0, 0.0, 1920.0, 1032.0], [600.0, 0.0, 800.0, 500.0]] {
+        let mut lab = Lab::with_two();
+        lab.sky.windows = vec![unimux(rect)];
+        lab.sky.front = lab.sky.windows.first().copied();
+        assert_eq!(lab.go(5_000), GONE, "{rect:?}");
+        assert!(!lab.has_pill(0) && lab.has_pill(1) && lab.life.may_tell());
+        // On the other one.
+        lab.sky.windows = vec![unimux([rect[0] + 1920.0, rect[1], rect[2], rect[3]])];
+        let orders = lab.go(5_000);
+        assert_eq!(orders.len(), 3, "{orders:?}");
+        assert!(lab.has_pill(0) && !lab.has_pill(1));
+    }
+}
+
+#[test]
+fn a_film_or_a_game_takes_only_its_own_display() {
+    // The user types on the first one while the film goes on beside it.
+    let film = |sky: &mut Sky| (sky.windows, sky.front) = (vec![window([100.0, 200.0, 900.0, 700.0]), window(BESIDE)], None);
+    // The game is in front.
+    let game = |sky: &mut Sky| (sky.is_game, sky.front) = (true, Some(window(BESIDE)));
+    for change in [film as fn(&mut Sky), game] {
+        let mut lab = Lab::with_two();
+        change(&mut lab.sky);
+        assert_eq!(lab.go(5_000), ["leave desk-island-1", "hide desk-island-1"]);
+        assert!(lab.has_pill(0) && lab.life.may_tell());
+        // On both: nothing here can tell anything.
+        lab.sky.windows.push(window(EVERYWHERE));
+        lab.go(5_000);
+        assert!(!lab.has_pill(0) && !lab.life.may_tell());
+    }
+}
+
+/// The remark was that it vanishes and appears. A program that comes to the front changes nothing for who works.
+#[test]
+fn a_window_over_the_island_of_who_works_changes_nothing() {
+    let mut lab = Lab::with_two();
+    for rect in [LARGE_THERE, [2_400.0, 0.0, 900.0, 600.0], [0.0; 4], LARGE_THERE] {
+        lab.sky.windows = vec![window(rect)];
+        assert!(lab.go(60_000).is_empty(), "{rect:?}");
+    }
+    // Asleep it is a line at the edge, once.
+    lab.views.is_awake = false;
+    assert_eq!(lab.go(5_000), ["show desk-island-1"]);
+    assert!(!lab.has_pill(1) && lab.life.is_island_shown(1));
+    for rect in [[0.0; 4], LARGE_THERE, [0.0; 4]] {
+        lab.sky.windows = vec![window(rect)];
+        assert!(lab.go(60_000).is_empty(), "{rect:?}");
+    }
+    lab.views.is_awake = true;
+    assert_eq!(lab.go(5_000), ["show desk-island-1"], "work brings it back");
+}
+
+#[test]
+fn the_line_at_the_edge_becomes_the_pill_under_the_pointer() {
+    let mut lab = Lab::with_two();
+    lab.views.is_awake = false;
+    lab.sky.windows = vec![window(EVERYWHERE), window(LARGE_THERE)];
+    lab.sky.windows[0].rect.height = 1032.0;
+    let line = |lab: &mut Lab| {
+        lab.now += 1_000;
+        lab.say();
+        lab.now += 150;
+        let orders = lab.orders();
+        orders.into_iter().find_map(|order| match order {
+            Order::Show(Kind::Island(1), sight) => Some(*sight),
+            _ => None,
+        })
+    };
+    let handle = line(&mut lab).unwrap();
+    assert_eq!((handle.shape.spot, &handle.post["view"]["tucked"]), ([200.0, 0.0, 40.0, 4.0], &json!(true)));
+    let holds = |sight: &Sight, x: f64, y: f64| {
+        let [left, top, width, height] = sight.shape.spot;
+        x >= left && x < left + width && y >= top && y < top + height
+            || sight.shape.outline.also.is_some() && y < 9.0 && x >= left && x < left + width
+    };
+    assert!(holds(&handle, 220.0, 1.0));
+    lab.views.touched = Some(1);
+    let pill = line(&mut lab).unwrap();
+    assert!(pill.shape.spot[1] == 8.0 && pill.post["view"].get("tucked").is_none());
+    assert!(holds(&pill, 220.0, 1.0), "the pointer at the edge is still on it");
+    lab.views.touched = None;
+    assert_eq!(line(&mut lab).unwrap().shape, handle.shape);
+}
+
+#[test]
+fn a_third_display_gets_one_a_fourth_does_not_and_each_keeps_its_own() {
+    let mut lab = Lab::with_two();
+    let all = ["A", "B", "C", "D"].into_iter().enumerate().map(|(n, name)| display(name, n as f64 * 1920.0, 1.0));
+    let all: Vec<Monitor> = all.collect();
+    lab.sky.monitors = all.clone();
+    lab.life.follow(&lab.sky);
+    let names = |lab: &Lab| lab.life.islands.each_ref().map(|isle| isle.screen.clone().unwrap_or_default());
+    assert_eq!(names(&lab), ["A", "B", "C"]);
+    // B goes: only its island does.
+    lab.sky.monitors = vec![all[0].clone(), all[2].clone()];
+    assert!(lab.say().contains(&"destroy desk-island-1".to_string()));
+    assert_eq!(names(&lab), ["A", "", "C"]);
+    // While the computer is locked Windows may name none at all.
+    lab.sky.monitors.clear();
+    lab.life.follow(&lab.sky);
+    assert_eq!(names(&lab), ["A", "", "C"]);
+    lab.sky.monitors = all;
+    lab.life.follow(&lab.sky);
+    assert_eq!(names(&lab), ["A", "B", "C"]);
+}
+
+#[test]
+fn the_chat_of_an_unplugged_display_goes_to_the_main_one() {
+    let mut lab = Lab::with_two();
+    lab.views.islands[1].as_mut().unwrap().chat = true;
+    lab.say();
+    assert_eq!(lab.life.chat_place().unwrap().0, Kind::Island(1));
+    assert_eq!(lab.life.refuge(Kind::Island(1), &lab.sky), None);
+    lab.sky.monitors.pop();
+    lab.life.follow(&lab.sky);
+    assert_eq!(lab.life.refuge(Kind::Island(1), &lab.sky), Some(Kind::Island(0)));
+    assert_eq!([Kind::Dock, Kind::Island(0)].map(|kind| lab.life.refuge(kind, &lab.sky)), [None, None]);
+    // The service gives it to that island before the round: there is no moment without a place.
+    lab.views.islands = [lab.views.islands[1].take(), None, None];
+    assert_eq!(lab.say(), ["destroy desk-island-1", "show desk-island"]);
+    assert_eq!(lab.life.chat_place().unwrap().0, Kind::Island(0));
+}
+
+/// An open chat stays where it is, over unimux too.
+#[test]
+fn an_open_chat_keeps_the_island_of_its_display() {
+    let mut lab = Lab::with_two();
+    lab.views.islands[1].as_mut().unwrap().chat = true;
+    lab.say();
+    lab.sky.windows = vec![unimux(LARGE_THERE)];
+    assert!(lab.go(60_000).is_empty());
+    // Never over a film. It is still open, and back at once.
+    lab.sky.windows = vec![window(BESIDE)];
+    assert_eq!(lab.go(OUT_MS), ["leave desk-island-1", "hide desk-island-1"]);
+    lab.sky.windows = vec![unimux(LARGE_THERE)];
+    assert_eq!(lab.say(), ["show desk-island-1"]);
+    lab.sky.is_locked = true;
+    assert_eq!(lab.go(OUT_MS).len(), 4);
+}
+
+const AWAY: [&str; 2] = ["leave desk-dock", "hide desk-dock"];
+
+/// The dock stays one. Where unimux has its display it is away, unless its chat is open or the user asks for it.
+#[test]
+fn the_dock_goes_where_unimux_or_a_film_has_its_display() {
+    for rect in [unimux(EVERYWHERE), unimux([600.0, 0.0, 800.0, 500.0]), window(EVERYWHERE)] {
+        let mut lab = Lab::with_dock();
+        lab.say();
+        lab.sky.windows = vec![rect];
+        assert_eq!(lab.go(OUT_MS), AWAY);
+        assert!(lab.life.is_dock_waiting());
+        lab.sky.windows.clear();
+        assert_eq!(lab.go(IN_MS), ["show desk-dock"]);
+        assert!(!lab.life.is_dock_waiting());
+        // On another display it stays.
+        lab.sky.monitors.push(display("B", 1920.0, 1.0));
+        lab.sky.windows = vec![Seen { rect: Rect { x: rect.rect.x + 1920.0, ..rect.rect }, ..rect }];
+        assert!(lab.go(5_000).is_empty());
+    }
+    let mut lab = Lab::with_dock();
+    lab.open_chat();
+    lab.sky.windows = vec![unimux(EVERYWHERE)];
+    assert!(lab.go(5_000).is_empty(), "its chat is open");
+    lab.views.dock.as_mut().unwrap().open = None;
+    lab.views.keeps_dock = true;
+    assert!(!lab.go(5_000).iter().any(|order| order.contains("hide")), "somebody looks for it");
+    lab.views.keeps_dock = false;
+    assert_eq!(lab.go(OUT_MS), AWAY);
+}
+
+#[test]
+fn a_covered_place_of_the_dock_is_told_and_is_free_again_after_two_seconds() {
     let mut lab = Lab::open();
     let ask = |lab: &mut Lab| {
         let mut told = Spotted::default();
-        let (.., next) = lab.life.round(lab.now, 0, &lab.behaviour.clone(), &lab.sky.clone(), |_, island| {
-            told = island;
+        let (_, next) = lab.life.round(lab.now, 0, &lab.behaviour.clone(), &lab.sky.clone(), |dock, _| {
+            told = dock;
             Views { waits: true, ..Views::default() }
         });
-        (told, next)
+        ((told.covered, told.free), next)
     };
     lab.sky = over(sky(), [0.0, 0.0, 1920.0, 700.0], true);
     let (told, next) = ask(&mut lab);
-    assert_eq!(told, Spotted { covered: true, ..Spotted::default() });
+    assert_eq!(told, (true, false));
     assert_eq!(next, Some(lab.now + LOOK_MS), "no event says that the window got smaller with its button");
     lab.now += 1;
     lab.sky = sky();
-    let (told, next) = ask(&mut lab);
-    assert_eq!(told, Spotted::default());
-    lab.now = next.unwrap();
-    assert_eq!(ask(&mut lab), (Spotted { free: true, ..Spotted::default() }, None));
-    assert_eq!(lab.now, 12_001);
-    // Switched off, nobody waits for its place.
-    lab.sky = over(sky(), [0.0, 0.0, 1920.0, 60.0], true);
-    lab.behaviour.island.on = false;
-    assert_eq!(ask(&mut lab).1, None);
+    assert_eq!(ask(&mut lab).0, (false, false));
+    lab.now += FREE_MS;
+    assert_eq!(ask(&mut lab).0, (false, true));
 }
 
 #[test]
@@ -301,18 +540,18 @@ fn a_page_that_dies_comes_back_three_times_a_minute_and_no_more() {
     let mut lab = Lab::with_island();
     for _ in 0..3 {
         lab.now += 1_000;
-        lab.life.died(Kind::Island);
+        lab.life.died(Kind::Island(0));
         assert_eq!(lab.say(), ["build desk-island"]);
-        lab.life.ready(Kind::Island, lab.now);
+        lab.life.ready(Kind::Island(0), lab.now);
         assert_eq!(lab.say(), ["show desk-island"]);
     }
-    lab.life.died(Kind::Island);
+    lab.life.died(Kind::Island(0));
     assert!(lab.say().is_empty());
     lab.now += 600_000;
     assert!(lab.say().is_empty(), "it gave up");
     let mut asked = Lab { life: std::mem::take(&mut lab.life), sky: sky(), ..Lab::open() };
-    asked.views.island = lab.views.island.clone();
-    asked.life.try_again(Kind::Island);
+    asked.views.islands[0] = lab.views.islands[0].clone();
+    asked.life.try_again(Kind::Island(0));
     assert_eq!(asked.say(), ["build desk-island"], "somebody who asks for it gets another try");
     lab = Lab::with_island();
     // The switch is the way back.
@@ -325,13 +564,10 @@ fn a_page_that_dies_comes_back_three_times_a_minute_and_no_more() {
 #[test]
 fn a_page_that_never_answers_is_a_dead_one() {
     let mut lab = Lab::open();
-    lab.views.island = Some(pill(IslandKind::Rest, ""));
+    lab.views.islands[0] = Some(pill(IslandKind::Rest, ""));
     lab.say();
-    lab.now += FREE_MS;
-    assert!(lab.say().is_empty());
-    assert_eq!(lab.wait(), ["destroy desk-island"]);
-    assert_eq!(lab.now, 10_000 + BUILD_MS);
-    assert_eq!(lab.wait(), ["build desk-island"]);
+    assert!(lab.go(BUILD_MS - 1).is_empty());
+    assert_eq!(lab.go(1), ["destroy desk-island", "build desk-island"]);
 }
 
 #[test]
@@ -350,7 +586,7 @@ fn another_scale_or_screen_shows_it_at_its_new_place() {
     let mut lab = Lab::with_island();
     lab.sky.monitors[0].scale = 1.5;
     let orders = lab.orders();
-    let [Order::Show(Kind::Island, sight)] = &orders[..] else { panic!("{orders:?}") };
+    let [Order::Show(Kind::Island(0), sight)] = &orders[..] else { panic!("{orders:?}") };
     assert_eq!((sight.place.width, sight.place.scale), (660, 1.5));
 }
 
@@ -505,8 +741,8 @@ fn a_dock_has_as_many_seats_as_its_screen_has_room_for() {
 fn nobody_is_at_a_locked_computer() {
     assert!(!sky().is_alone(0));
     assert!(sky().is_alone(super::super::popups::IDLE_MS));
-    assert!(Sky { away: true, locked: true, ..sky() }.is_alone(0));
-    assert!(!Sky { away: true, ..sky() }.is_alone(0), "a film or a game");
+    assert!(Sky { is_locked: true, ..sky() }.is_alone(0));
+    assert!(!Sky { is_game: true, ..sky() }.is_alone(0), "a film or a game");
 }
 
 // ── a chat in the dock and in the island ─────────────────────────────────────
@@ -647,12 +883,12 @@ fn a_chat_whose_dock_died_stands_alone_until_the_next_one_is_there() {
     lab.open_chat();
     let place = lab.life.chat_place();
     lab.life.died(Kind::Dock);
-    assert!(lab.life.is_chat_alone(Kind::Dock) && !lab.life.is_chat_alone(Kind::Island));
+    assert!(lab.life.is_chat_alone(Kind::Dock) && !lab.life.is_chat_alone(Kind::Island(0)));
     assert_eq!(lab.say(), ["build desk-dock"]);
     assert!(lab.life.is_chat_alone(Kind::Dock));
     // Never over a film.
     lab.sky = over(sky(), EVERYWHERE, true);
-    lab.say();
+    lab.go(OUT_MS);
     assert!(!lab.life.is_chat_alone(Kind::Dock));
     lab.sky = sky();
     lab.say();
@@ -667,7 +903,7 @@ fn a_chat_is_out_of_sight_with_its_dock_and_comes_back_with_it() {
     lab.open_chat();
     let place = lab.life.chat_place();
     lab.sky = over(sky(), EVERYWHERE, true);
-    assert_eq!((lab.say(), lab.life.chat_place()), (vec!["hide desk-dock".to_string()], None));
+    assert_eq!((lab.go(OUT_MS), lab.life.chat_place()), (AWAY.map(str::to_string).to_vec(), None));
     lab.sky = sky();
     assert_eq!((lab.say(), lab.life.chat_place()), (vec!["show desk-dock".to_string()], place));
     lab.life.died(Kind::Dock);
@@ -678,23 +914,23 @@ fn a_chat_is_out_of_sight_with_its_dock_and_comes_back_with_it() {
 #[test]
 fn the_island_grows_into_the_chat_and_back() {
     let mut lab = Lab::with_island();
-    lab.views.island = Some(IslandView { chat: true, ..pill(IslandKind::Rest, "") });
+    lab.views.islands[0] = Some(IslandView { chat: true, ..pill(IslandKind::Rest, "") });
     let sight = lab.sight();
     assert_eq!((sight.shape.spot, sight.chat), ([20.0, 8.0, 400.0, 560.0], Some([20.0, 8.0, 400.0, 560.0])));
-    let Some((Kind::Island, [_, y, width, height])) = lab.life.chat_place() else { panic!() };
+    let Some((Kind::Island(0), [_, y, width, height])) = lab.life.chat_place() else { panic!() };
     assert_eq!((y, width, height), (sight.place.y + 14, 388, 548));
     // The size of a view before counts for nothing, and neither does one its page says now.
-    lab.life.sized(lab.life.v, (200.0, 40.0));
+    lab.life.sized(Kind::Island(0), lab.life.islands[0].v, (200.0, 40.0));
     assert!(lab.say().is_empty());
-    lab.views.island = Some(pill(IslandKind::Rest, ""));
-    assert_eq!((lab.sight().shape.spot, lab.life.chat_place()), ([160.0, 8.0, 120.0, 32.0], None));
+    lab.views.islands[0] = Some(pill(IslandKind::Rest, ""));
+    assert_eq!((lab.sight().shape.spot, lab.life.chat_place()), ([180.0, 8.0, 80.0, 32.0], None));
     // While a program is used there is a line above the chat, and the field below stays where it is.
-    lab.views.island = Some(IslandView { chat: true, ..pill(IslandKind::Control, "Claude używa: Notatnik") });
+    lab.views.islands[0] = Some(IslandView { chat: true, ..pill(IslandKind::Control, "Claude używa: Notatnik") });
     let used = lab.sight();
     assert_eq!((used.shape, used.chat), (sight.shape, Some([20.0, 48.0, 400.0, 520.0])));
     // A low screen.
     lab.sky.monitors[0].work_area.height = 400.0;
-    lab.views.island = Some(IslandView { chat: true, ..pill(IslandKind::Rest, "") });
+    lab.views.islands[0] = Some(IslandView { chat: true, ..pill(IslandKind::Rest, "") });
     assert_eq!(lab.sight().shape.spot[3], 384.0);
 }
 
@@ -707,7 +943,7 @@ fn control() -> IslandView {
 impl Lab {
     /// The page drew what it was sent last.
     fn draws(&mut self) {
-        assert!(self.life.drawn(self.life.v));
+        assert!(self.life.drawn(Kind::Island(0), self.life.islands[0].v));
     }
     fn is_up(&self) -> bool {
         self.life.is_control_up(self.now)
@@ -717,7 +953,7 @@ impl Lab {
         let mut lab = Lab::with_island();
         lab.draws();
         assert!(!lab.is_up(), "another view is no pill of the control");
-        lab.views.island = Some(control());
+        lab.views.islands[0] = Some(control());
         assert_eq!(lab.say(), ["show desk-island"]);
         assert!(!lab.is_up(), "sent, and not drawn");
         lab.draws();
@@ -730,24 +966,24 @@ impl Lab {
 fn the_pill_of_the_control_is_up_while_the_user_can_see_it() {
     let mut lab = Lab::with_control();
     // The next step says something else: a moment without the picture of it is none without the pill.
-    lab.views.island = Some(pill(IslandKind::Control, "Claude używa: Paint"));
+    lab.views.islands[0] = Some(pill(IslandKind::Control, "Claude używa: Paint"));
     lab.say();
     assert!(lab.is_up());
-    assert!(!lab.life.drawn(0), "an older one");
+    assert!(!lab.life.drawn(Kind::Island(0), 0), "an older one");
     lab.now += DRAW_MS + 1;
     assert!(!lab.is_up(), "the page draws nothing any more");
     lab.draws();
     assert!(lab.is_up());
     // Hidden, and shown again: what the page drew before is not there any more.
-    lab.sky.away = true;
-    assert_eq!(lab.say(), ["hide desk-island"]);
+    lab.sky.is_game = true;
+    assert_eq!(lab.go(OUT_MS), GONE);
     assert!(!lab.is_up());
-    lab.sky.away = false;
+    lab.sky.is_game = false;
     assert_eq!(lab.say(), ["show desk-island"]);
     assert!(!lab.is_up());
     lab.draws();
     assert!(lab.is_up());
-    for dies in [|life: &mut Life| life.died(Kind::Island), Life::browser_gone, |life: &mut Life| _ = life.all_gone()] {
+    for dies in [|life: &mut Life| life.died(Kind::Island(0)), Life::browser_gone, |life: &mut Life| _ = life.all_gone()] {
         let mut lab = Lab::with_control();
         dies(&mut lab.life);
         assert!(!lab.is_up());
@@ -760,15 +996,14 @@ fn the_pill_of_the_next_control_is_drawn_before_it_counts() {
     for is_on in [false, true] {
         let mut lab = Lab::with_control();
         lab.behaviour.island.on = is_on;
-        lab.views.island = None;
+        lab.views.islands[0] = None;
         lab.say();
         // Long enough for a window without use to go.
-        lab.now += KEPT_MS + 1;
-        lab.say();
+        lab.go(OUT_MS + KEPT_MS);
         lab.behaviour.island.on = true;
-        lab.views.island = Some(control());
+        lab.views.islands[0] = Some(control());
         assert!(lab.say().contains(&"build desk-island".to_string()), "{is_on}");
-        lab.life.ready(Kind::Island, lab.now);
+        lab.life.ready(Kind::Island(0), lab.now);
         assert_eq!(lab.say(), ["show desk-island"], "{is_on}");
         assert!(!lab.is_up(), "{is_on}: sent, and not drawn");
         lab.draws();
@@ -781,7 +1016,7 @@ fn the_pill_of_the_next_control_is_drawn_before_it_counts() {
 fn over_a_full_screen_the_pill_of_the_control_is_not_up() {
     let mut lab = Lab::with_control();
     lab.sky = over(sky(), EVERYWHERE, true);
-    assert_eq!(lab.say(), ["hide desk-island"]);
+    assert_eq!(lab.go(OUT_MS), GONE);
     assert!(!lab.is_up());
     lab.sky = sky();
     assert_eq!(lab.say(), ["show desk-island"]);
@@ -792,13 +1027,13 @@ fn over_a_full_screen_the_pill_of_the_control_is_not_up() {
 #[test]
 fn the_control_waits_for_no_quiet_moment() {
     let mut lab = Lab::new();
-    lab.views.island = Some(control());
+    lab.views.islands[0] = Some(control());
     assert_eq!(lab.say(), ["watch true"], "nothing before the main window");
     lab.life.main_shown(lab.now);
     lab.last_input = lab.now;
     assert_eq!(lab.say(), ["build desk-island"]);
     // The dock still does.
-    lab.life.ready(Kind::Island, lab.now);
+    lab.life.ready(Kind::Island(0), lab.now);
     lab.views.dock = Some(dock_view(1));
     assert_eq!(lab.say(), ["show desk-island"]);
 }
@@ -808,13 +1043,13 @@ fn the_control_waits_for_no_quiet_moment() {
 fn the_control_gets_its_window_also_after_the_island_gave_up() {
     let mut lab = Lab::with_island();
     for _ in 0..10 {
-        lab.life.died(Kind::Island);
+        lab.life.died(Kind::Island(0));
         lab.say();
-        lab.life.ready(Kind::Island, lab.now);
+        lab.life.ready(Kind::Island(0), lab.now);
         lab.say();
     }
-    assert!(lab.life.island.gave_up);
-    lab.views.island = Some(control());
+    assert!(lab.life.islands[0].surface.gave_up);
+    lab.views.islands[0] = Some(control());
     let mut orders = lab.say();
     for _ in 0..60 {
         if !orders.is_empty() {

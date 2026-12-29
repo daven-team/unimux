@@ -8,7 +8,7 @@
 //! overlay; caption.rs puts the native hit-test children over them.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
@@ -428,6 +428,7 @@ pub fn forget_on_destroy(window: &WebviewWindow, ctx: Arc<AppContext>) {
 pub(crate) fn watch_window_state(window: &WebviewWindow, ctx: Arc<AppContext>) {
     let shown = Arc::new(AtomicBool::new(true));
     let maximized = Arc::new(AtomicBool::new(false));
+    let place = Arc::new(AtomicU8::new(0));
     let w = window.clone();
     window.on_window_event(move |event| {
         if !matches!(event, WindowEvent::Resized(_) | WindowEvent::Moved(_) | WindowEvent::Focused(_)) {
@@ -446,6 +447,13 @@ pub(crate) fn watch_window_state(window: &WebviewWindow, ctx: Arc<AppContext>) {
             }
         }
         let now_max = w.is_maximized().unwrap_or(false);
+        // The desktop hears at once who has the display now. A drag tells it by itself when it ends.
+        let whole = w.is_fullscreen().unwrap_or(false);
+        let hidden = w.is_minimized().unwrap_or(false);
+        let now_place = u8::from(now_max) | u8::from(whole) << 1 | u8::from(hidden) << 2;
+        if place.swap(now_place, Ordering::SeqCst) != now_place {
+            ctx.desk.own_window_changed();
+        }
         if maximized.swap(now_max, Ordering::SeqCst) != now_max {
             ctx.events.emit(Scope::Window(w.label().to_string()), "window:maximized", vec![Value::Bool(now_max)]);
         }

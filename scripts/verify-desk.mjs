@@ -49,6 +49,7 @@ async function firstTime(run) {
   await run.start({ sees: null });
   await sleep(9000);
   expect(!(await run.desk({ look: true })).dock?.visible, 'the first time it does not come into the window the user works in');
+  await run.aside();
   await run.desk({ sky: { top: true } });
   await run.desktop.ask('come');
   const { dock } = await run.look((l) => l.dock?.visible, 45000);
@@ -174,6 +175,7 @@ async function menus(run, page) {
   // Switched off, its window and page were gone.
   const next = await run.pageOf('desk-dock.html');
   await until(() => seatsOf(next), (all) => all.length === 2, 5000);
+  await waitFor(next, `!document.body.classList.contains('is-away') && document.getAnimations().length === 0`, 5000, 'the end of its way in');
   return next;
 }
 

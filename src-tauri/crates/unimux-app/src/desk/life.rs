@@ -2,20 +2,26 @@
 //! what is true now and answers with orders and the time it wants to be asked again.
 //!
 //! The rules (plan, section 4): no window before the main one has been shown with the app in it for 3 s and nobody typed or
-//! clicked for 3 s; one build at a time; nothing over a full screen or a locked computer; 60 s out of sight and the window is gone; a page that
+//! clicked for 3 s; one build at a time; nothing on a locked computer; 60 s out of sight and the window is gone; a page that
 //! dies is built again at most 3 times a minute.
 //!
+//! Every display has an island of its own, the main one and at most two more, and each is there or not by itself
+//! ([`super::presence`]). The dock is one, where the user put it. Where a full screen has the top of that display it is away like
+//! the island there, and where unimux has it too, unless its chat is open or the user looks for it.
+//!
 //! The pill of the control ([`IslandKind::Control`]) is stricter with itself: nobody uses the computer without it, so it waits
-//! for no quiet moment, and a page that keeps dying gets another try every time it may. A full screen hides it like the others:
-//! nobody could tell whether it shows over a game. [`Life::is_control_up`] says whether the user can see it.
+//! for no quiet moment, and a page that keeps dying gets another try every time it may. It is on the main display alone, also
+//! over unimux. A full screen hides it like the others: nobody could tell whether it shows over a game. [`Life::is_control_up`] says whether the user can see it.
 
 use serde_json::{Value, json};
 use unimux_platform::screen::{Monitor, Rect};
 
 use super::cuts::BACK_MS;
+use super::island_model::Display;
 use super::joined::{self, Stage};
 use super::outline::{self, Outline};
-use super::place::{self, Place, Seen};
+use super::place::{self, ISLANDS, Place, Seen};
+use super::presence::{self, Calm, Rest, Top};
 use super::store::{Behaviour, DockChoice, Edge};
 use super::view::{DockView, IslandKind, IslandView, TERMINALS};
 use crate::lifecycle::renderer::ReloadLimiter;
@@ -38,22 +44,35 @@ const DRAW_MS: i64 = 3_000;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Kind {
     Dock,
-    Island,
+    /// The island of one display, by its number here ([`Life::follow`]), below [`ISLANDS`].
+    Island(u8),
 }
 
 impl Kind {
-    pub const ALL: [Kind; 2] = [Kind::Dock, Kind::Island];
+    pub const ALL: [Kind; 1 + ISLANDS] = [Kind::Dock, Kind::Island(0), Kind::Island(1), Kind::Island(2)];
+
+    pub fn is_island(self) -> bool {
+        matches!(self, Kind::Island(_))
+    }
 
     pub fn label(self) -> &'static str {
         match self {
             Kind::Dock => "desk-dock",
-            Kind::Island => "desk-island",
+            Kind::Island(0) => "desk-island",
+            Kind::Island(1) => "desk-island-1",
+            Kind::Island(_) => "desk-island-2",
         }
+    }
+
+    /// The page in it: one for all islands.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub fn page(self) -> &'static str {
+        if self.is_island() { "desk-island" } else { "desk-dock" }
     }
     fn event(self) -> &'static str {
         match self {
             Kind::Dock => "desk:dock",
-            Kind::Island => "desk:island",
+            Kind::Island(_) => "desk:island",
         }
     }
 }
@@ -78,8 +97,10 @@ const NOTE_CORNER: f64 = 11.0;
 /// The window of the island: room for the largest card and for a chat. The rest of it is no part of the window for the mouse.
 const ISLAND: (f64, f64) = (440.0, 576.0);
 const ISLAND_TOP: f64 = 8.0;
-const PILL: (f64, f64) = (120.0, 32.0);
+const PILL: (f64, f64) = (80.0, 32.0);
 const CARD: (f64, f64) = (400.0, 172.0);
+/// What is left of one that sleeps behind a window.
+const LINE_OF_ISLAND: (f64, f64) = (40.0, 4.0);
 const CARD_CORNER: f64 = 20.0;
 /// The line above a chat on the island while a program is used: who uses it, and the way to stop that.
 const HEAD: f64 = 40.0;
@@ -191,6 +212,12 @@ fn grown_island(place: &Place) -> (f64, f64) {
     (CARD.0, joined::panel_height(place.work.height / place.scale))
 }
 
+fn island_handle() -> Shape {
+    let (width, height) = LINE_OF_ISLAND;
+    let spot = [(ISLAND.0 - width) / 2.0, 0.0, width, height];
+    Shape { outline: outline::boxed(ISLAND, spot, height / 2.0), spot }
+}
+
 fn island_shape((width, height): (f64, f64)) -> Shape {
     // Whole and even, so the middle of the window is a whole pixel at every scale.
     let width = 2.0 * (width.clamp(PILL.0, ISLAND.0 - 16.0) / 2.0).ceil();
@@ -219,16 +246,34 @@ pub struct Sky {
     /// The windows of all programs from the highest to the lowest, ours on the desktop left out.
     pub windows: Vec<Seen>,
     pub front: Option<Seen>,
-    /// The system says that a game or a presentation has the screen, or that nobody is there.
-    pub away: bool,
-    /// Of these, that nobody is there: the computer is locked, or shows its screen saver.
-    pub locked: bool,
+    /// The system says that nobody is there: the computer is locked, or shows its screen saver.
+    pub is_locked: bool,
+    /// It says that something is being shown to others.
+    pub is_presenting: bool,
+    /// It says that a game has the display of the window in front.
+    pub is_game: bool,
 }
 
 impl Sky {
+    /// Nobody is there, or others look at the screens too.
+    fn is_away(&self) -> bool {
+        self.is_locked || self.is_presenting
+    }
+
+    /// The game has this display. It is the one of the window in front, or the main one when Windows does not say which.
+    fn has_game(&self, place: &Place) -> bool {
+        let is_here = |front: &Seen| place::share(place, front) >= 0.5;
+        let is_main = || place::islands(&self.monitors).first().is_some_and(|main| main.bounds == place.screen);
+        self.is_game && self.front.as_ref().map_or_else(is_main, is_here)
+    }
+
+    fn top(&self, place: &Place) -> Top {
+        if self.has_game(place) { Top::Full } else { presence::top(place, &self.windows) }
+    }
+
     /// Nobody would see anything: whatever happens is for a notification.
     pub fn is_alone(&self, since_input: i64) -> bool {
-        self.locked || since_input >= super::popups::IDLE_MS
+        self.is_locked || since_input >= super::popups::IDLE_MS
     }
 }
 
@@ -236,9 +281,20 @@ impl Sky {
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Views {
     pub dock: Option<DockView>,
-    pub island: Option<IslandView>,
-    /// Something would show if its place were free, or if no window of unimux were in front.
+    /// By the numbers of the displays ([`Kind::Island`]).
+    pub islands: [Option<IslandView>; ISLANDS],
+    /// The user looks for the dock: it is there also where it would be away.
+    pub keeps_dock: bool,
+    /// An agent works, or there is something to tell on the islands.
+    pub is_awake: bool,
+    /// There is something new to tell.
+    pub is_news: bool,
+    /// The number of the display with the pointer on its island.
+    pub touched: Option<u8>,
+    /// Something would show if its display had room for it.
     pub waits: bool,
+    /// The user wants faces that stand still.
+    pub are_faces_still: bool,
 }
 
 /// What a window is to show, where and in which shape.
@@ -265,6 +321,8 @@ impl Sight {
 pub enum Order {
     Build(Kind, Place),
     Show(Kind, Box<Sight>),
+    /// Its page draws the way out; [`Order::Hide`] follows when that is over.
+    Leave(Kind),
     Hide(Kind),
     Destroy(Kind),
     /// Listen to changes of the windows of other programs, or stop.
@@ -290,6 +348,8 @@ struct Surface {
     free_since: Option<i64>,
     /// It has something to show now, and may.
     is_wanted: bool,
+    /// It is on its way out until then.
+    leaves: Option<i64>,
 }
 
 impl Surface {
@@ -302,11 +362,107 @@ impl Surface {
             shown: None,
             free_since: None,
             is_wanted: false,
+            leaves: None,
         }
+    }
+    /// On the screen.
+    fn is_up(&self) -> bool {
+        self.phase == Phase::Open { hidden_since: None } && self.leaves.is_none()
     }
     fn end(&mut self) {
         self.phase = Phase::Gone;
+        self.leaves = None;
         self.shown = None;
+    }
+}
+
+/// The island of one display.
+struct Isle {
+    /// The name of the display; `None`: there is none for it.
+    screen: Option<String>,
+    surface: Surface,
+    calm: Calm,
+    /// What was sent last, its number and the size its page asked for.
+    view: Option<IslandView>,
+    v: u64,
+    size: Option<(f64, f64)>,
+    /// What its page drew last is a view of the control.
+    drew_control: bool,
+    /// Since when the page has a view that it did not draw yet.
+    undrawn_since: Option<i64>,
+    /// The page shows nothing: also a view it had before gets a new number.
+    is_blank: bool,
+}
+
+impl Isle {
+    fn new() -> Self {
+        Self {
+            screen: None,
+            surface: Surface::new(),
+            calm: Calm::default(),
+            view: None,
+            v: 0,
+            size: None,
+            drew_control: false,
+            undrawn_since: None,
+            is_blank: false,
+        }
+    }
+
+    fn place(&self, sky: &Sky) -> Option<Place> {
+        let own = self.screen.as_ref()?;
+        sky.monitors.iter().find(|monitor| monitor.name == *own).map(|monitor| place::island(monitor, ISLAND))
+    }
+
+    /// It shows nothing any more; what comes next has to be drawn again.
+    fn blank(&mut self) {
+        self.is_blank = true;
+        self.drew_control = false;
+        self.undrawn_since = None;
+    }
+
+    /// It is about the control now.
+    fn is_control(&self) -> bool {
+        self.view.as_ref().is_some_and(|view| view.kind == IslandKind::Control)
+    }
+
+    /// A view that says something else gets the next number, and the size its page asks for then. Without a new one the last
+    /// stands there until the island is out of sight.
+    fn count_view(&mut self, view: Option<IslandView>, now: i64) {
+        let Some(mut view) = view else { return };
+        view.v = self.v;
+        if !std::mem::take(&mut self.is_blank) && self.view.as_ref() == Some(&view) {
+            return;
+        }
+        if self.view.as_ref().is_none_or(|old| (old.kind, old.open, old.chat) != (view.kind, view.open, view.chat)) {
+            self.size = None;
+        }
+        self.v += 1;
+        self.undrawn_since.get_or_insert(now);
+        view.v = self.v;
+        self.view = Some(view);
+    }
+
+    /// `is_touched`: the pointer brought it back, or is on it.
+    fn sight(&self, kind: Kind, place: Place, is_touched: bool) -> Option<Sight> {
+        let view = self.view.as_ref()?;
+        if self.calm.is() == Rest::Handle {
+            let shape = island_handle();
+            let post = post(kind, &shape, json!(IslandView { tucked: true, ..view.clone() }));
+            return Some(Sight { place, strip: (0.0, shape.outline.height), shape, chat: None, post });
+        }
+        let size = if view.chat { Some(grown_island(&place)) } else { self.size };
+        let mut shape = island_shape(size.unwrap_or(if view.open { CARD } else { PILL }));
+        let [x, y, width, height] = shape.spot;
+        if is_touched {
+            // The pointer that came to the line at the edge is still on the window.
+            shape.outline = shape.outline.with(outline::boxed(ISLAND, [x, 0.0, width, y + 1.0], 0.0));
+        }
+        let head = if view.kind == IslandKind::Control { HEAD } else { 0.0 };
+        let chat = view.chat.then_some([x, y + head, width, height - head]);
+        let strip = (0.0, shape.outline.height);
+        let post = post(kind, &shape, json!(view));
+        Some(Sight { place, shape, strip, chat, post })
     }
 }
 
@@ -335,10 +491,26 @@ struct Panel {
     until: Option<i64>,
 }
 
+/// What a round wants of one window.
+struct Wish {
+    /// The user's switch.
+    on: bool,
+    sight: Option<Sight>,
+    /// It is on the screen now, not only on its way.
+    is_up: bool,
+}
+
 pub struct Life {
     gate: Gate,
     dock: Surface,
-    island: Surface,
+    islands: [Isle; ISLANDS],
+    /// Whether the display of the dock has room for it.
+    dock_calm: Calm,
+    is_dock_waiting: bool,
+    /// What a display that is gone leaves to be done.
+    left: Vec<Order>,
+    /// Some island tells news, or would as soon as its window is there.
+    may_tell: bool,
     /// The height of the dock without a chat and of its part that never moves ([`dock_base`]), as it was shown last.
     height: f64,
     base: f64,
@@ -347,16 +519,6 @@ pub struct Life {
     stage: Option<Stage>,
     /// The pointer pulls the dock.
     pub is_pulled: bool,
-    /// The island as it was sent last, its number and the size its page asked for.
-    view: Option<IslandView>,
-    v: u64,
-    size: Option<(f64, f64)>,
-    /// What the page of the island drew last is a view of the control.
-    drew_control: bool,
-    /// Since when the page has a view that it did not draw yet.
-    undrawn_since: Option<i64>,
-    /// The page shows nothing: also a view it had before gets a new number.
-    is_blank: bool,
     watching: bool,
 }
 
@@ -365,18 +527,16 @@ impl Default for Life {
         Self {
             gate: Gate::Start { shown: None, booted: None },
             dock: Surface::new(),
-            island: Surface::new(),
+            islands: [(); ISLANDS].map(|()| Isle::new()),
+            dock_calm: Calm::out(),
+            is_dock_waiting: false,
+            left: Vec::new(),
+            may_tell: false,
             height: dock_size(None).1,
             base: dock_base(None),
             panel: None,
             stage: None,
             is_pulled: false,
-            view: None,
-            v: 0,
-            size: None,
-            drew_control: false,
-            undrawn_since: None,
-            is_blank: false,
             watching: false,
         }
     }
@@ -386,8 +546,74 @@ impl Life {
     fn surface(&mut self, kind: Kind) -> &mut Surface {
         match kind {
             Kind::Dock => &mut self.dock,
-            Kind::Island => &mut self.island,
+            Kind::Island(n) => &mut self.islands[usize::from(n)].surface,
         }
+    }
+
+    fn surfaces(&self) -> impl Iterator<Item = &Surface> {
+        [&self.dock].into_iter().chain(self.islands.iter().map(|isle| &isle.surface))
+    }
+
+    fn blank(&mut self, kind: Kind) {
+        if let Kind::Island(n) = kind {
+            self.islands[usize::from(n)].blank();
+        }
+    }
+
+    /// Every display keeps the island it has. One that is unplugged takes its island with it, and a new one gets the first that
+    /// is free. Without any display, as while the computer is locked, all wait.
+    pub fn follow(&mut self, sky: &Sky) {
+        let screens = place::islands(&sky.monitors);
+        if screens.is_empty() {
+            return;
+        }
+        for (kind, isle) in Kind::ALL.into_iter().skip(1).zip(&mut self.islands) {
+            let Some(own) = &isle.screen else { continue };
+            if !screens.iter().any(|screen| screen.name == *own) {
+                if isle.surface.phase != Phase::Gone {
+                    self.left.push(Order::Destroy(kind));
+                }
+                *isle = Isle::new();
+            }
+        }
+        for screen in screens {
+            if !self.islands.iter().any(|isle| isle.screen.as_ref() == Some(&screen.name))
+                && let Some(free) = self.islands.iter_mut().find(|isle| isle.screen.is_none())
+            {
+                free.screen = Some(screen.name.clone());
+            }
+        }
+    }
+
+    /// The displays by the numbers of their islands.
+    pub fn displays(&self, sky: &Sky) -> [Display; ISLANDS] {
+        let main = place::islands(&sky.monitors).first().map(|main| main.name.clone());
+        self.islands
+            .each_ref()
+            .map(|isle| Display { is_there: isle.screen.is_some(), is_main: isle.screen.is_some() && isle.screen == main })
+    }
+
+    /// The island of the main display, for a chat whose own display is gone.
+    pub fn refuge(&self, kind: Kind, sky: &Sky) -> Option<Kind> {
+        let Kind::Island(n) = kind else { return None };
+        let displays = self.displays(sky);
+        let main = (0..).zip(&displays).find(|(_, display)| display.is_main).map(|(n, _)| Kind::Island(n));
+        main.filter(|_| !displays[usize::from(n)].is_there)
+    }
+
+    /// Where the islands are that are on the screen as a pill, the main one first.
+    pub fn islands_shown(&self, sky: &Sky) -> Vec<(u8, Rect)> {
+        let is_out = |isle: &Isle| isle.surface.is_up() && isle.calm.is() == Rest::Pill;
+        let all = (0..).zip(&self.islands).filter(|(_, isle)| is_out(isle));
+        let mut all: Vec<(u8, Rect)> = all.filter_map(|(n, isle)| Some((n, isle.place(sky)?.screen))).collect();
+        let displays = self.displays(sky);
+        all.sort_by_key(|(n, _)| !displays[usize::from(*n)].is_main);
+        all
+    }
+
+    /// Whether the dock comes back by itself: unimux or a full screen has its display.
+    pub fn is_dock_waiting(&self) -> bool {
+        self.is_dock_waiting
     }
 
     pub fn main_shown(&mut self, now: i64) {
@@ -409,9 +635,10 @@ impl Life {
 
     /// The browser of all pages ended, and the desktop's windows with it.
     pub fn browser_gone(&mut self) {
-        self.dock.end();
-        self.island.end();
-        self.blank();
+        for kind in Kind::ALL {
+            self.surface(kind).end();
+            self.blank(kind);
+        }
         if self.gate == Gate::Open {
             self.gate = Gate::Browser;
         }
@@ -431,43 +658,36 @@ impl Life {
         let surface = self.surface(kind);
         surface.end();
         surface.crashed = true;
-        if kind == Kind::Island {
-            self.blank();
-        }
+        self.blank(kind);
     }
 
     /// The size the content of the island needs; one for an older view does not count. Whether it is another one.
-    pub fn sized(&mut self, v: u64, size: (f64, f64)) -> bool {
-        let fits = v == self.v && size.0.is_finite() && size.1.is_finite();
-        fits && self.size.replace(size) != Some(size)
+    pub fn sized(&mut self, kind: Kind, v: u64, size: (f64, f64)) -> bool {
+        let Kind::Island(n) = kind else { return false };
+        let isle = &mut self.islands[usize::from(n)];
+        let fits = v == isle.v && size.0.is_finite() && size.1.is_finite();
+        fits && isle.size.replace(size) != Some(size)
     }
 
     /// The page of the island drew the view `v`; one for an older view does not count. Whether it does.
-    pub fn drawn(&mut self, v: u64) -> bool {
-        let is_last = v == self.v;
+    pub fn drawn(&mut self, kind: Kind, v: u64) -> bool {
+        let Kind::Island(n) = kind else { return false };
+        let isle = &mut self.islands[usize::from(n)];
+        let is_last = v == isle.v;
         if is_last {
-            self.drew_control = self.is_control();
-            self.undrawn_since = None;
+            isle.drew_control = isle.is_control();
+            isle.undrawn_since = None;
         }
         is_last
     }
 
-    /// The island shows nothing any more; what comes next has to be drawn again.
-    fn blank(&mut self) {
-        self.is_blank = true;
-        self.drew_control = false;
-        self.undrawn_since = None;
-    }
-
-    /// The island is about the control now.
-    fn is_control(&self) -> bool {
-        self.view.as_ref().is_some_and(|view| view.kind == IslandKind::Control)
-    }
-
     /// Whether the user sees that the computer is used, and can stop it: the window is there and its page drew it.
     pub fn is_control_up(&self, now: i64) -> bool {
-        let is_late = self.undrawn_since.is_some_and(|since| now - since > DRAW_MS);
-        self.is_island_shown() && self.is_control() && self.drew_control && !is_late
+        let is_up = |isle: &Isle| {
+            let is_late = isle.undrawn_since.is_some_and(|since| now - since > DRAW_MS);
+            isle.surface.is_up() && isle.is_control() && isle.drew_control && !is_late
+        };
+        self.islands.iter().any(is_up)
     }
 
     /// The height of the dock that is on the screen and of its part that never moves, in DIP.
@@ -488,31 +708,36 @@ impl Life {
     /// The window a chat is open in now, and where on the screen the chat lies.
     pub fn chat_place(&self) -> Option<(Kind, [i32; 4])> {
         let of = |kind, surface: &Surface| Some((kind, surface.shown.as_ref()?.chat_place()?));
-        of(Kind::Dock, &self.dock).or_else(|| of(Kind::Island, &self.island))
+        let islands = || (0..).zip(&self.islands).find_map(|(n, isle)| of(Kind::Island(n), &isle.surface));
+        of(Kind::Dock, &self.dock).or_else(islands)
     }
 
     /// The window died that the chat lies in, and another one is on its way: until then the chat stands alone.
     pub fn is_chat_alone(&self, kind: Kind) -> bool {
-        let surface = if kind == Kind::Dock { &self.dock } else { &self.island };
+        let surface = match kind {
+            Kind::Dock => &self.dock,
+            Kind::Island(n) => &self.islands[usize::from(n)].surface,
+        };
         surface.is_wanted && surface.crashed && surface.shown.is_none()
     }
 
     pub fn is_shown(&self) -> bool {
-        [&self.dock, &self.island].iter().any(|s| s.phase == Phase::Open { hidden_since: None })
+        self.surfaces().any(Surface::is_up)
     }
 
-    pub fn is_island_shown(&self) -> bool {
-        self.island.phase == Phase::Open { hidden_since: None }
+    /// The windows with a pill or a card, and not only a line at the edge.
+    pub fn pills(&self) -> [bool; ISLANDS] {
+        self.islands.each_ref().map(|isle| isle.surface.is_up() && isle.calm.is() == Rest::Pill)
     }
 
-    /// Whether news on the island would be seen now, with a moment for its window to come.
-    pub fn may_show_island(&self, behaviour: &Behaviour, sky: &Sky) -> bool {
-        let Some(place) = place::island(&sky.monitors, ISLAND) else { return false };
-        let spot = island_shape(PILL).spot;
-        behaviour.island.on
-            && !self.island.gave_up
-            && !sky.away
-            && !place::full_screen(&place, spot, sky.front.as_ref(), &sky.windows)
+    /// Whether the pointer may still be on this island.
+    pub fn is_island_shown(&self, n: u8) -> bool {
+        self.islands[usize::from(n)].surface.is_up()
+    }
+
+    /// Whether news on some display would be seen now, with a moment for its window to come.
+    pub fn may_tell(&self) -> bool {
+        self.may_tell
     }
 
     /// `Err`: when to ask again; `None` there: when something happens.
@@ -539,30 +764,72 @@ impl Life {
         Ok(())
     }
 
-    /// The place of a surface and what lies on it. The last view counts, so a place that was covered is watched too.
-    fn spotted(&mut self, kind: Kind, now: i64, sky: &Sky, behaviour: &Behaviour) -> (Option<Place>, Spotted) {
-        let (place, spot) = match kind {
-            Kind::Dock => {
-                let is_known = self.dock.shown.is_some();
-                let size = if is_known { (joined::STAGE, self.height) } else { dock_size(None) };
-                let base = if is_known { self.base } else { dock_base(None) };
-                (place::dock(&sky.monitors, &behaviour.dock, size, base), dock_panel(size, behaviour.dock.edge))
-            }
-            Kind::Island => (place::island(&sky.monitors, ISLAND), island_shape(PILL).spot),
-        };
-        let room = match kind {
-            Kind::Dock => place::dock_height(&sky.monitors, &behaviour.dock).map_or(0, room_in),
-            Kind::Island => 0,
-        };
-        let shown = self.surface(kind).phase == Phase::Open { hidden_since: None };
+    /// What lies on the place of the dock. The last view counts, so a place that was covered is watched too.
+    fn spotted(&mut self, now: i64, sky: &Sky, behaviour: &Behaviour) -> Spotted {
+        let is_known = self.dock.shown.is_some();
+        let size = if is_known { (joined::STAGE, self.height) } else { dock_size(None) };
+        let base = if is_known { self.base } else { dock_base(None) };
+        let place = place::dock(&sky.monitors, &behaviour.dock, size, base);
+        let spot = dock_panel(size, behaviour.dock.edge);
+        let room = place::dock_height(&sky.monitors, &behaviour.dock).map_or(0, room_in);
+        let shown = self.dock.is_up();
         let covered = place.as_ref().is_some_and(|place| place::covered(place, spot, &sky.windows));
-        let free_since = &mut self.surface(kind).free_since;
         if covered {
-            *free_since = None;
-            return (place, Spotted { covered, free: false, shown, room });
+            self.dock.free_since = None;
+            return Spotted { covered, free: false, shown, room };
         }
-        let free = now - *free_since.get_or_insert(now) >= FREE_MS;
-        (place, Spotted { covered, free, shown, room })
+        let free = now - *self.dock.free_since.get_or_insert(now) >= FREE_MS;
+        Spotted { covered, free, shown, room }
+    }
+
+    /// Whether the dock may be on its display now, and when to ask again.
+    fn has_room_for_dock(&mut self, now: i64, sky: &Sky, behaviour: &Behaviour, is_kept: bool) -> (bool, Option<i64>) {
+        let Some(screen) = place::dock_screen(&sky.monitors, &behaviour.dock) else { return (false, None) };
+        let place = place::island(screen, ISLAND);
+        let state = presence::State { is_awake: true, has_chat: is_kept, ..presence::State::default() };
+        let next = self.dock_calm.step(now, presence::rest(sky.top(&place), false, state), state, false);
+        (self.dock_calm.is() != Rest::Away && !sky.is_away(), next)
+    }
+
+    /// The island of one display: what it is to show, and whether it is on the screen now or only on its way.
+    fn island(
+        &mut self,
+        n: usize,
+        now: i64,
+        sky: &Sky,
+        behaviour: &Behaviour,
+        views: &mut Views,
+        next: &mut Vec<i64>,
+    ) -> (Option<Sight>, bool) {
+        let kind = Kind::Island(n as u8);
+        let isle = &mut self.islands[n];
+        if !behaviour.island.on {
+            isle.calm.end();
+            return (None, false);
+        }
+        let Some(place) = isle.place(sky) else { return (None, false) };
+        let view = views.islands[n].take();
+        let is = |what: fn(&IslandView) -> bool| view.as_ref().is_some_and(what);
+        let (has_chat, is_control) = (is(|view| view.chat), is(|view| view.kind == IslandKind::Control));
+        let is_touched = views.touched == Some(n as u8);
+        let state = presence::State {
+            is_out: view.is_none() || sky.is_away(),
+            is_awake: views.is_awake,
+            is_touched,
+            has_chat,
+            is_control: is_control && !has_chat,
+        };
+        let is_ordinary = view.is_some() && !has_chat && !is_control;
+        isle.count_view(view, now);
+        let top = sky.top(&place);
+        let is_covered = place::covered(&place, island_shape(PILL).spot, &sky.windows);
+        let awake = presence::State { is_awake: true, ..state };
+        self.may_tell |= is_ordinary && !isle.surface.gave_up && presence::rest(top, is_covered, awake) == Rest::Pill;
+        let is_news = views.is_news && is_ordinary;
+        next.extend(isle.calm.step(now, presence::rest(top, is_covered, state), state, is_news));
+        let is_up = isle.calm.is() != Rest::Away;
+        let sight = if is_up || isle.calm.comes() { isle.sight(kind, place, is_touched) } else { None };
+        (sight, is_up)
     }
 
     /// The window around the dock at `strip`, which is as high as said last.
@@ -596,15 +863,18 @@ impl Life {
         last_input: i64,
         behaviour: &Behaviour,
         sky: &Sky,
-        views: impl FnOnce(Spotted, Spotted) -> Views,
+        views: impl FnOnce(Spotted, [Display; ISLANDS]) -> Views,
     ) -> (Vec<Order>, Option<i64>) {
-        let mut orders = Vec::new();
+        self.follow(sky);
+        let mut orders = std::mem::take(&mut self.left);
         let mut next: Vec<i64> = Vec::new();
-        let (_, dock_spot) = self.spotted(Kind::Dock, now, sky, behaviour);
-        let (island_place, island_spot) = self.spotted(Kind::Island, now, sky, behaviour);
-        let views = views(dock_spot, island_spot);
-        self.count_view(views.island, now);
-        let dock = views.dock.filter(|_| behaviour.dock.on).and_then(|view| {
+        let dock_spot = self.spotted(now, sky, behaviour);
+        let displays = self.displays(sky);
+        let mut views = views(dock_spot, displays);
+        let has_island = behaviour.island.on && views.islands.iter().any(Option::is_some);
+        let wanted = views.waits || has_island || behaviour.dock.on && views.dock.is_some();
+        let is_kept = views.keeps_dock || views.dock.as_ref().is_some_and(|view| view.open.is_some());
+        let dock = views.dock.take().filter(|_| behaviour.dock.on).and_then(|view| {
             let view = fitted(view, dock_spot.room.max(1));
             let size = dock_size(Some(&view));
             (self.height, self.base) = (size.1, dock_base(Some(&view)));
@@ -617,86 +887,51 @@ impl Life {
             (self.panel, self.stage) = (None, None);
         }
         next.extend(self.panel.as_ref().and_then(|panel| panel.until));
-        let island = self.view.as_ref().filter(|_| behaviour.island.on).zip(island_place).map(|(view, place)| {
-            let size = if view.chat { Some(grown_island(&place)) } else { self.size };
-            let shape = island_shape(size.unwrap_or(if view.open { CARD } else { PILL }));
-            let [x, y, width, height] = shape.spot;
-            let head = if view.kind == IslandKind::Control { HEAD } else { 0.0 };
-            let chat = view.chat.then_some([x, y + head, width, height - head]);
-            let strip = (0.0, shape.outline.height);
-            let post = post(Kind::Island, &shape, json!(view));
-            Sight { place, shape, strip, chat, post }
-        });
-        let wanted = dock.is_some() || island.is_some() || views.waits;
-        for (kind, on, sight) in [(Kind::Dock, behaviour.dock.on, dock), (Kind::Island, behaviour.island.on, island)] {
-            let had = sight.is_some();
-            let sight =
-                sight.filter(|s| !sky.away && !place::full_screen(&s.place, s.shape.spot, sky.front.as_ref(), &sky.windows));
-            // A program that leaves the full screen stays in front, so nothing says that it did.
-            if had && sight.is_none() && on {
-                next.push(now + LOOK_MS);
+        let (has_room, again) = self.has_room_for_dock(now, sky, behaviour, is_kept);
+        next.extend(again.filter(|_| dock.is_some()));
+        self.is_dock_waiting = dock.is_some() && !has_room;
+        let mut sights = vec![(Kind::Dock, Wish { on: behaviour.dock.on, sight: dock.filter(|_| has_room), is_up: has_room })];
+        self.may_tell = false;
+        let mut order: Vec<usize> = (0..ISLANDS).collect();
+        order.sort_by_key(|n| !displays[*n].is_main);
+        for n in order {
+            let (sight, is_up) = self.island(n, now, sky, behaviour, &mut views, &mut next);
+            sights.push((Kind::Island(n as u8), Wish { on: behaviour.island.on, sight, is_up }));
+        }
+        for (kind, mut wish) in sights {
+            if let Some(sight) = wish.sight.as_mut().filter(|_| views.are_faces_still) {
+                sight.post["movingFaces"] = json!(false);
             }
-            self.surface(kind).is_wanted = sight.is_some();
-            next.extend(self.step(kind, now, last_input, on, sight, &mut orders));
+            self.surface(kind).is_wanted = wish.is_up && wish.sight.is_some();
+            next.extend(self.step(kind, now, last_input, wish, &mut orders));
         }
         if self.watching != wanted {
             self.watching = wanted;
             orders.push(Order::Watch(wanted));
         }
-        // A window in front that gets smaller without a drag is no event either.
-        let is_covered = (behaviour.dock.on && dock_spot.covered) || (behaviour.island.on && island_spot.covered);
-        if self.is_shown() || (views.waits && is_covered) {
-            next.push(now + LOOK_MS);
-        }
-        // Somebody waits for a place to be free long enough.
+        // A window that gets larger or smaller without a drag is no event, nor is the end of a full screen.
         if wanted {
-            for surface in [&self.dock, &self.island] {
-                next.extend(surface.free_since.map(|since| since + FREE_MS).filter(|at| *at > now));
-            }
+            next.push(now + LOOK_MS);
+            // The dock waits for its place to be free long enough.
+            next.extend(self.dock.free_since.map(|since| since + FREE_MS).filter(|at| *at > now));
         }
         (orders, next.into_iter().min())
     }
 
-    /// A view that says something else gets the next number, and the size its page asks for then.
-    fn count_view(&mut self, view: Option<IslandView>, now: i64) {
-        let Some(mut view) = view else {
-            self.view = None;
-            return;
-        };
-        view.v = self.v;
-        if !std::mem::take(&mut self.is_blank) && self.view.as_ref() == Some(&view) {
-            return;
-        }
-        if self.view.as_ref().is_none_or(|old| (old.kind, old.open, old.chat) != (view.kind, view.open, view.chat)) {
-            self.size = None;
-        }
-        self.v += 1;
-        self.undrawn_since.get_or_insert(now);
-        view.v = self.v;
-        self.view = Some(view);
-    }
-
-    fn step(
-        &mut self,
-        kind: Kind,
-        now: i64,
-        last_input: i64,
-        on: bool,
-        sight: Option<Sight>,
-        orders: &mut Vec<Order>,
-    ) -> Option<i64> {
-        let is_control = kind == Kind::Island && self.is_control();
+    fn step(&mut self, kind: Kind, now: i64, last_input: i64, wish: Wish, orders: &mut Vec<Order>) -> Option<i64> {
+        let Wish { on, sight, is_up } = wish;
+        let is_control = matches!(kind, Kind::Island(n) if self.islands[usize::from(n)].is_control());
         if !on {
             let surface = self.surface(kind);
             if surface.phase != Phase::Gone {
                 orders.push(Order::Destroy(kind));
             }
             *surface = Surface::new();
-            if kind == Kind::Island {
-                self.blank();
-            }
+            self.blank(kind);
             return None;
         }
+        // On its way only the window is made.
+        let sight = sight.filter(|_| is_up || self.surface(kind).phase == Phase::Gone);
         match (self.surface(kind).phase, sight) {
             (Phase::Gone, None) => None,
             (Phase::Gone, Some(sight)) => {
@@ -724,7 +959,8 @@ impl Life {
             (Phase::Building { since }, _) => Some(since + BUILD_MS),
             (Phase::Open { .. }, Some(sight)) => {
                 let surface = self.surface(kind);
-                let is_new = surface.phase != Phase::Open { hidden_since: None };
+                let is_new = !surface.is_up();
+                surface.leaves = None;
                 surface.phase = Phase::Open { hidden_since: None };
                 if surface.shown.as_ref() != Some(&sight) {
                     orders.push(Order::Show(kind, Box::new(sight.clone())));
@@ -734,21 +970,26 @@ impl Life {
                 (is_new && kind == Kind::Dock).then_some(now)
             }
             (Phase::Open { hidden_since: None }, None) => {
-                orders.push(Order::Hide(kind));
                 let surface = self.surface(kind);
-                surface.phase = Phase::Open { hidden_since: Some(now) };
-                surface.shown = None;
-                if kind == Kind::Island {
-                    self.blank();
+                let Some(until) = surface.leaves else {
+                    orders.push(Order::Leave(kind));
+                    surface.leaves = Some(now + BACK_MS);
+                    surface.shown = None;
+                    self.blank(kind);
+                    return Some(now + BACK_MS);
+                };
+                if now < until {
+                    return Some(until);
                 }
+                orders.push(Order::Hide(kind));
+                surface.phase = Phase::Open { hidden_since: Some(now) };
+                surface.leaves = None;
                 Some(now + KEPT_MS)
             }
             (Phase::Open { hidden_since: Some(since) }, None) if now - since >= KEPT_MS => {
                 orders.push(Order::Destroy(kind));
                 self.surface(kind).end();
-                if kind == Kind::Island {
-                    self.blank();
-                }
+                self.blank(kind);
                 None
             }
             (Phase::Open { hidden_since: Some(since) }, None) => Some(since + KEPT_MS),
@@ -764,8 +1005,8 @@ impl Life {
                 orders.push(Order::Destroy(kind));
                 surface.end();
             }
+            self.blank(kind);
         }
-        self.blank();
         orders
     }
 }

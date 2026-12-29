@@ -14,7 +14,7 @@ import type { Microphone, SpeechLanguage } from './voice';
 
 /** What an agent does in a running turn (`unimux_chat::Doing`). */
 export type Doing = 'think' | 'read' | 'write' | 'run' | 'web';
-/** The small sign on a face. */
+/** The small sign beside a face, never on it. */
 export type DeskSign = Doing | 'ask' | 'done' | 'error' | 'limit';
 
 /** An agent in the dock or on the island. */
@@ -106,8 +106,11 @@ export interface IslandView {
   kind: IslandKind;
   /** The card, not the pill: only after the pointer rested on it. */
   open?: true;
+  /** Asleep behind a window: only a line at the edge of the screen. */
+  tucked?: true;
   /** At most 3. */
   faces: DeskFace[];
+  /** Without a title the agents that are not among the faces, with one the other things there are to say. */
   more: number;
   /** Empty for faces and a mark alone. */
   title: string;
@@ -115,16 +118,12 @@ export interface IslandView {
   label?: string;
   /** The state in words, after the title. */
   word?: string;
-  /** The mark at the end. */
+  /** Its mark, drawn when no face has a sign. */
   state?: AppState;
-  /** Unread answers of a `done` one. */
-  unread?: number;
   place?: string;
-  /** "1 z 3". */
-  count?: string;
   card?: IslandCard;
-  /** The agents that work, at most 4. */
-  rows?: { row: number; face?: DeskFace; title: string; line?: string }[];
+  /** Who else has something to say, and the agents that work, at most 4. `word`: the sign of the face, for a screen reader. */
+  rows?: { row: number; face?: DeskFace; title: string; line?: string; word?: string }[];
   /** How many rows are missing, in words. */
   rest?: string;
   /** The label of the button for the menu: of a card, and of a pill under the pointer that has no card. */
@@ -314,7 +313,8 @@ export interface DeskApi {
 
 /** What Rust posts into the page: a whole view and the outline to draw it on, or null to show nothing. */
 export interface DeskPost<View> {
-  event: 'desk:dock' | 'desk:island';
+  /** `desk:leave`, alone: the window goes out of sight in a moment. */
+  event: 'desk:dock' | 'desk:island' | 'desk:leave';
   view: View | null;
   /** The path of the panel in CSS px, the same outline the window is cut to. */
   path: string;

@@ -44,7 +44,7 @@ describe('the switch of the island in the menu and the palette', () => {
 
   it.each([
     [{ hasWorked: true }, { hasWorked: true, island: { on: false } }, 'Wyspa jest wyłączona. Włączysz ją w menu Widok.'],
-    [{ island: { on: false } }, { hasWorked: true }, 'Wyspa jest włączona. Zobaczysz ją u góry ekranu, gdy miejsce będzie wolne.'],
+    [{ island: { on: false } }, { hasWorked: true }, 'Wyspa jest włączona. Zobaczysz ją u góry ekranu.'],
     [{ island: { on: false } }, {}, 'Wyspa jest włączona. Pokaże się, gdy agent zacznie pracę.'],
   ] as [Behaviour, Behaviour, string][])('says what came of it', async (before, after, says) => {
     now = before;

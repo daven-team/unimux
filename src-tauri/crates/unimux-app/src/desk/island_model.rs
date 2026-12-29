@@ -1,8 +1,10 @@
-//! What the island shows (plan, section 2.8). Pure: [`Island::follow`] reads the app, [`Island::view`] says what stands at the
-//! top of the desktop now, the rest is what the user does there. The clock comes in with every call, in epoch ms.
+//! What the islands show. Pure: [`Island::follow`] reads the app, [`Island::views`] says what stands at the top of every display
+//! now, the rest is what the user does there. The clock comes in with every call, in epoch ms. Whether a display has its
+//! island now is no question of this module ([`super::presence`]).
 //!
-//! News are the four things that call for the user: a request, a failure, a limit, an answer. They come also over a window
-//! of another program, for their time. Work and rest show only on a free place. Nothing here opens by itself.
+//! All displays tell the same. News are the four things that call for the user: a request, a failure, a limit, an answer. One
+//! of them at a time is told in words, once; then it stands in the small row with its sign, before those who work. A card, a
+//! menu and a chat are only on the display with the pointer. Nothing here opens by itself.
 
 use std::collections::{HashMap, HashSet};
 
@@ -10,7 +12,7 @@ use serde_json::json;
 use unimux_accounts::localtime::{local_fields, local_to_utc, utc_fields};
 use unimux_chat::attention::{self, Seen, ThreadState};
 use unimux_chat::redact::mask;
-use unimux_chat::{ApprovedBy, AskKind, ChatThread, FailKind, RequestId, Speaker, Standstill, ThreadStatus};
+use unimux_chat::{ApprovedBy, AskKind, ChatThread, Doing, FailKind, RequestId, Speaker, Standstill, ThreadId, ThreadStatus};
 use unimux_core::i18n::translate;
 use unimux_mcp::approval::thread_of;
 
@@ -19,24 +21,28 @@ use super::cuts::BACK_MS;
 use super::island_card::{self, Drawn, Press, one_line};
 use super::island_faces as faces;
 use super::island_tickets::Tickets;
-use super::life::{Kind, Spotted};
+use super::life::Kind;
 use super::limits;
+use super::place::ISLANDS;
 use super::service::{Deed, Facts};
 use super::store::Behaviour;
-use super::view::{Button, ButtonKind, Card, CardState, Face, IslandKind, IslandView, IslandWord, Mood, Row, State, Stop};
+use super::view::{Button, ButtonKind, Card, CardState, Face, IslandKind, IslandView, IslandWord, Mood, Row, Sign, State, Stop};
 use crate::commands::os::NoticeTarget;
 use crate::control::Pill;
 
 /// The pointer rests so long before the card opens, and is away so long before it closes.
 const REST_MS: i64 = 300;
 const LEAVE_MS: i64 = 250;
-/// A window of unimux in front: whoever looks at it needs no news.
-const FRONT_MS: i64 = 300;
-/// How long the news stand over other windows.
+/// One that sleeps behind a window stays out so long after the pointer has left it.
+const TOUCHED_MS: i64 = 700;
+/// How long one of the news is told in words.
+const ASK_MS: i64 = 12_000;
 const READY_MS: i64 = 8_000;
-const LIMIT_MS: i64 = 10_000;
-/// A failure, an answer and a request nobody answered in time.
+const FAILED_MS: i64 = 10_000;
+/// A failure, an answer and a request nobody answered in time stand in the small row until somebody saw them, and no longer.
 const LATEST_MS: i64 = 10 * 60_000;
+/// The sign of what an agent does stays at least so long.
+const SIGN_MS: i64 = 2_000;
 /// A short turn is no work to show.
 const WORK_MS: i64 = 2_000;
 /// Without work the face falls asleep.
@@ -98,20 +104,60 @@ struct Signal {
     word: String,
     drawn: Drawn,
     target: NoticeTarget,
-    unread: Option<u32>,
     /// It lasts until somebody answers.
     stays: bool,
+    /// The user wants no notifications of this agent.
+    is_quiet: bool,
 }
 
 struct Item {
     signal: Signal,
     since: i64,
-    /// Since when it stands on the island for all to see.
-    shown_at: Option<i64>,
-    /// Its time over other windows is up, or it was there before anybody could tell.
-    is_old: bool,
-    /// The pointer was on it, or the user had unimux in front.
+    /// Since when it is told in words for all to see.
+    told_at: Option<i64>,
+    /// It is told no more: its time is up, something told more, or it was there before anybody could tell.
+    is_told: bool,
+    /// The pointer was on it, or the user has its chat in front of them.
     is_seen: bool,
+}
+
+impl Item {
+    /// How long it is told in words.
+    fn takes(&self) -> i64 {
+        match self.signal.kind {
+            IslandKind::Ask => ASK_MS,
+            IslandKind::Ready => READY_MS,
+            _ => FAILED_MS,
+        }
+    }
+    /// What stands first: a request before a failure, a failure before a limit, a limit before an answer.
+    fn rank(&self) -> u8 {
+        match self.signal.kind {
+            IslandKind::Ask => 0,
+            IslandKind::Failed => 1,
+            IslandKind::Limit => 2,
+            _ => 3,
+        }
+    }
+}
+
+/// A display, by its number in [`Island::views`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Display {
+    pub is_there: bool,
+    pub is_main: bool,
+}
+
+/// What the displays are to show, and what decides whether they do.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Shows {
+    pub islands: [Option<IslandView>; ISLANDS],
+    /// An agent works or did a moment ago, or there is something to tell.
+    pub is_awake: bool,
+    /// Something is told in words, or would be if anybody could see it.
+    pub is_news: bool,
+    /// The display with the pointer on its island.
+    pub touched: Option<u8>,
 }
 
 /// Something that called for the user a moment ago.
@@ -192,6 +238,12 @@ pub struct Island {
     opened: Option<Opened>,
     /// How the requests of the chats ended a moment ago, by the keys of their items.
     ends: Vec<(String, ApprovedBy, i64)>,
+    /// What every agent that works does, as its sign says it, and since when.
+    signs: Vec<(Source, Option<Doing>, i64)>,
+    /// The key of the item that is told in words.
+    wide: Option<String>,
+    /// The display the pointer is on, or was last.
+    on: usize,
     /// Since when the pointer is there.
     pointer: Option<i64>,
     /// Since when it rests on what the pill says now. One that lay there before the pill said it does not count.
@@ -199,21 +251,20 @@ pub struct Island {
     left_at: Option<i64>,
     /// What the pill is about.
     pill: Option<(IslandKind, Option<String>)>,
-    /// The last view, which the menu takes the place of.
-    last: Option<IslandView>,
+    /// The last view of every display, which the menu takes the place of.
+    last: [Option<IslandView>; ISLANDS],
     /// The user hid it until then.
     hidden_until: i64,
     /// After an answer the pointer has to leave before the card opens again.
     is_done: bool,
-    front_since: Option<i64>,
     goodbye: Option<i64>,
     /// Until when it says that the control was stopped.
     control_until: Option<i64>,
     /// Who used a program last while a chat was open here, and until when that still stands above it.
     head: Option<(IslandView, i64)>,
-    /// A chat is open in it. After that it goes back into the pill until then, also where there is no place for one.
-    is_grown: bool,
-    back_until: Option<i64>,
+    /// A chat is open in this one. After that it goes back into the pill until then, also when it is switched off.
+    grown_on: Option<usize>,
+    back_until: Option<(usize, i64)>,
     /// What the view shows, for the notifications.
     says: Vec<(Source, Class)>,
 }
@@ -375,8 +426,8 @@ fn of_thread(facts: &Facts, words: &Words, thread: &ChatThread) -> Vec<Signal> {
         word,
         drawn,
         target: NoticeTarget::Thread { thread_id: id.clone() },
-        unread: None,
         stays: true,
+        is_quiet: facts.quiet_agents.contains(&thread.agent_ref),
     };
     let open: Vec<_> = facts.asks.iter().filter(|ask| ask.thread == thread.id).collect();
     if !open.is_empty() {
@@ -444,7 +495,7 @@ fn of_thread(facts: &Facts, words: &Words, thread: &ChatThread) -> Vec<Signal> {
             let drawn = Drawn { text: one_line(&last.text, 150), ..Drawn::default() };
             let signal =
                 make(format!("ready:{id}:{}", last.at), IslandKind::Ready, State::Done, Mood::Done, words.say("Gotowe"), drawn);
-            vec![Signal { stays: false, unread: Some(letters), ..signal }]
+            vec![Signal { stays: false, ..signal }]
         }
         _ => vec![],
     }
@@ -487,8 +538,8 @@ fn of_cell(facts: &Facts, words: &Words, cell: &Cell) -> Option<Signal> {
         word,
         drawn,
         target: NoticeTarget::Cell { cell_id: cell.id.clone() },
-        unread: None,
         stays: kind == IslandKind::Ask,
+        is_quiet: cell.agent_ref.as_ref().is_some_and(|agent| facts.quiet_agents.contains(agent)),
     })
 }
 
@@ -536,8 +587,8 @@ fn signals(facts: &Facts) -> Vec<Signal> {
                 workflow_id: run.workflow_id.clone(),
                 run_id: Some(run.id.clone()),
             },
-            unread: None,
             stays: run.waits,
+            is_quiet: false,
         }
     }));
     all
@@ -550,6 +601,7 @@ struct Worker {
     name: String,
     line: String,
     target: NoticeTarget,
+    doing: Option<Doing>,
 }
 
 fn workers(facts: &Facts) -> Vec<Worker> {
@@ -560,6 +612,7 @@ fn workers(facts: &Facts) -> Vec<Worker> {
         name: name_of(facts, thread),
         line: one_line(unimux_chat::thread_rules::shown_title(thread), 90),
         target: NoticeTarget::Thread { thread_id: thread.id.0.clone() },
+        doing: facts.doing.get(&thread.id).copied(),
     });
     let cells = facts.clis.iter().filter(|cell| cell.status == "working").map(|cell| Worker {
         source: Source::Cell(cell.id.clone()),
@@ -567,6 +620,7 @@ fn workers(facts: &Facts) -> Vec<Worker> {
         name: one_line(&cell.name, 80),
         line: one_line(&cell.place, 60),
         target: NoticeTarget::Cell { cell_id: cell.id.clone() },
+        doing: cell.doing,
     });
     threads.chain(cells).collect()
 }
@@ -595,26 +649,37 @@ pub fn somebody_works(facts: &Facts) -> bool {
     facts.threads.iter().any(is_busy) || facts.clis.iter().any(|cell| cell.status == "working")
 }
 
-fn unread_of(ready: &[&Item]) -> u32 {
-    ready.iter().map(|item| item.signal.unread.unwrap_or(1)).sum()
-}
-
-/// Whose answers they are and how many: the pill shows faces and a number.
-fn ready_label(words: &Words, ready: &[&Item]) -> String {
-    let mut names: Vec<&str> = Vec::new();
-    for item in ready {
-        if !names.contains(&item.signal.name.as_str()) {
-            names.push(&item.signal.name);
-        }
+/// What an agent does, in words.
+fn doing_word(doing: Option<Doing>) -> &'static str {
+    match doing {
+        Some(Doing::Think) => "Myśli",
+        Some(Doing::Read) => "Czyta pliki",
+        Some(Doing::Write) => "Zmienia pliki",
+        Some(Doing::Run) => "Uruchamia polecenie",
+        Some(Doing::Web) => "Szuka w internecie",
+        None => "Pracuje",
     }
-    let hidden = names.len().saturating_sub(FACES);
-    let mut said: Vec<String> = names.into_iter().take(FACES).map(str::to_string).collect();
-    said.extend((hidden > 0).then(|| words.with("i jeszcze {n}", &[("n", &hidden.to_string())])));
-    said.push(words.say("Gotowe"));
-    said.extend(Some(unread_of(ready)).filter(|n| *n > 1).map(|n| n.to_string()));
-    said.join(", ")
 }
 
+/// The sign of something that calls for the user.
+fn sign_of(state: State) -> Option<Sign> {
+    match state {
+        State::Question | State::Permission | State::Missed | State::CutOff => Some(Sign::Ask),
+        State::Failed => Some(Sign::Error),
+        State::Limit => Some(Sign::Limit),
+        State::Done => Some(Sign::Done),
+        State::Working | State::Rest => None,
+    }
+}
+
+impl Signal {
+    /// Its face with the sign beside it.
+    fn signed(&self) -> Option<Face> {
+        self.face.clone().map(|face| Face { sign: sign_of(self.state), ..face })
+    }
+}
+
+/// Every agent once, as it stands first.
 fn different(all: impl Iterator<Item = Face>) -> Vec<Face> {
     let mut faces: Vec<Face> = Vec::new();
     for face in all {
@@ -630,7 +695,6 @@ impl Island {
     pub fn follow(&mut self, facts: &Facts) {
         let now = facts.now;
         let signals = signals(facts);
-        let is_front = self.front_since.is_some();
         let items = std::mem::take(&mut self.items);
         let mut old: HashMap<String, Item> = items.into_iter().map(|item| (item.signal.key.clone(), item)).collect();
         for signal in signals {
@@ -641,8 +705,8 @@ impl Island {
             let item = match old.remove(&signal.key) {
                 Some(item) => Item { signal, ..item },
                 None => {
-                    let is_old = is_first || (facts.is_quiet && !signal.stays);
-                    Item { signal, since: now, shown_at: None, is_old, is_seen: is_old || is_front }
+                    let is_told = is_first || facts.is_quiet || signal.is_quiet;
+                    Item { signal, since: now, told_at: None, is_told, is_seen: is_first }
                 }
             };
             self.items.push(item);
@@ -678,115 +742,124 @@ impl Island {
         self.gone.push(Gone { source: item.signal.source.clone(), class, at: now, is_seen: item.is_seen });
     }
 
-    /// Whether the user is in unimux, and has been for a moment.
-    fn is_front(&self, now: i64) -> bool {
-        self.front_since.is_some_and(|since| now - since >= FRONT_MS)
-    }
-
-    /// `None`: no island. The number of the view is given later.
-    pub fn view(&mut self, facts: &Facts, spot: Spotted) -> Option<IslandView> {
+    /// What every display shows. The numbers of the views are given later.
+    pub fn views(&mut self, facts: &Facts, displays: [Display; ISLANDS]) -> Shows {
         let now = facts.now;
-        let mut view = self.view_now(facts, spot);
-        let is_grown = view.as_ref().is_some_and(|view| view.chat);
-        if std::mem::replace(&mut self.is_grown, is_grown) && !is_grown {
-            self.back_until = Some(now + BACK_MS);
-        }
-        self.back_until = self.back_until.filter(|until| !is_grown && now < *until);
-        if view.is_none() && self.back_until.is_some() {
-            view = Some(self.at_rest(facts, &Words(&facts.language), false));
-        }
-        let view = view.map(|view| IslandView { lang: facts.language.clone(), ..view });
-        self.last = view.clone();
-        view
-    }
-
-    /// It has grown into the chat that is open in it: nothing else stands there until the user closes that, whatever an agent
-    /// does. While a program of the computer is used the pill of the control is the first line above the chat, with the way to
-    /// stop it. Between two steps of an agent it stays there, so the chat does not go up and down.
-    fn grown(&mut self, facts: &Facts) -> Option<IslandView> {
-        facts.chat_in(Kind::Island)?;
-        let now = facts.now;
-        self.says.clear();
-        self.close();
-        self.control_until = facts.control.as_ref().and_then(stopped_until);
-        // Then it is the pill again, also under a pointer that is there.
-        self.is_done = self.pointer.is_some();
-        match &facts.control {
-            Some(pill) => self.head = Some((control_view(facts, pill), now + HEAD_MS)),
-            None => self.head = self.head.take().filter(|(_, until)| now < *until),
-        }
-        let head = self.head.as_ref().map(|(view, _)| view.clone());
-        Some(IslandView { chat: true, ..head.unwrap_or_default() })
-    }
-
-    fn view_now(&mut self, facts: &Facts, spot: Spotted) -> Option<IslandView> {
-        let now = facts.now;
-        if let Some(view) = self.grown(facts) {
-            return Some(view);
-        }
-        if let Some(pill) = &facts.control {
-            // The news wait, and no card stays open below it.
-            self.says.clear();
-            self.close();
-            self.control_until = stopped_until(pill);
-            return Some(control_view(facts, pill));
-        }
-        self.control_until = None;
-        self.hidden_until = if facts.behaviour.island.on { facts.behaviour.island.hidden_until } else { 0 };
-        self.says.clear();
         let words = Words(&facts.language);
-        if let Some(until) = self.goodbye {
-            if now < until {
-                let title = words.say("Wyspa jest wyłączona. Włączysz ją w menu Widok.");
-                return Some(IslandView { title, ..IslandView::default() });
-            }
-            self.goodbye = None;
+        let is_there = |n: &usize| displays[*n].is_there;
+        let main = (0..ISLANDS).find(|n| displays[*n].is_there && displays[*n].is_main);
+        let chat_on = (0..ISLANDS).filter(is_there).find(|n| facts.chat_in(Kind::Island(*n as u8)).is_some());
+        // Whoever uses the computer is told on one display. With a chat open there it is a line above that.
+        let control = facts.control.as_ref();
+        self.control_until = control.and_then(stopped_until);
+        match control {
+            Some(pill) => self.head = chat_on.map(|_| (control_view(facts, pill), now + HEAD_MS)),
+            None => self.head = self.head.take().filter(|(_, until)| now < *until && chat_on.is_some()),
         }
-        self.follow_front(facts);
-        if !Self::waits(facts) {
+        let control_on = main.filter(|_| control.is_some());
+        let is_taken = |n: &usize| chat_on == Some(*n) || control_on == Some(*n);
+        if is_taken(&self.on) {
+            // No card stays open below it.
             self.close();
-            return None;
         }
-        self.expire(now);
-        let may_tell = !facts.is_quiet && !self.is_front(now);
-        if let Some(view) = self.card(facts, &words, may_tell) {
-            return Some(view);
+        if chat_on == Some(self.on) {
+            // Then it is the pill again, also under a pointer that is there.
+            self.is_done = self.pointer.is_some();
         }
-        if let Some(view) = may_tell.then(|| self.news(&words)).flatten() {
-            return self.opens(facts, &words, now, view);
+        if self.grown_on != chat_on {
+            self.back_until = self.grown_on.filter(|_| chat_on.is_none()).map(|on| (on, now + BACK_MS));
+            self.grown_on = chat_on;
         }
-        if !spot.free || spot.covered {
-            self.close();
-            return None;
+        self.back_until = self.back_until.filter(|(_, until)| now < *until);
+
+        self.says.clear();
+        let has_room = (0..ISLANDS).filter(is_there).any(|n| !is_taken(&n));
+        let pill = if has_room { self.pill(facts, &words) } else { None };
+        let mut shows = Shows {
+            is_awake: pill.is_some() && (!self.says.is_empty() || now - self.last_work < ASLEEP_MS),
+            is_news: self.wide.is_some(),
+            touched: self.touched(now),
+            ..Shows::default()
+        };
+        for n in (0..ISLANDS).filter(is_there) {
+            let view = if chat_on == Some(n) {
+                let head = self.head.as_ref().filter(|_| main == Some(n)).map(|(view, _)| view.clone());
+                Some(IslandView { chat: true, ..head.unwrap_or_default() })
+            } else if control_on == Some(n) {
+                control.map(|pill| control_view(facts, pill))
+            } else if let Some(pill) = &pill {
+                Some(if n == self.on { self.under_the_pointer(facts, &words, pill.clone()) } else { pill.clone() })
+            } else if self.says_goodbye(now) && n == self.on {
+                shows.is_awake = true;
+                Some(IslandView {
+                    title: words.say("Wyspa jest wyłączona. Włączysz ją w menu Widok."), ..IslandView::default()
+                })
+            } else if self.back_until.is_some_and(|(on, _)| on == n) {
+                Some(self.small(facts, &words))
+            } else {
+                None
+            };
+            shows.islands[n] = view.map(|view| IslandView { lang: facts.language.clone(), ..view });
         }
-        let quiet = self.at_rest(facts, &words, may_tell);
-        self.opens(facts, &words, now, quiet)
+        self.last = shows.islands.clone();
+        shows
     }
 
-    fn follow_front(&mut self, facts: &Facts) {
-        if !facts.is_in_front {
-            self.front_since = None;
-            return;
+    /// The pill all displays have; `None`: it is switched off, or no agent has ever worked.
+    fn pill(&mut self, facts: &Facts, words: &Words) -> Option<IslandView> {
+        let now = facts.now;
+        self.hidden_until = if facts.behaviour.island.on { facts.behaviour.island.hidden_until } else { 0 };
+        self.goodbye = self.goodbye.filter(|until| now < *until);
+        if self.goodbye.is_some() || !Self::waits(facts) {
+            self.wide = None;
+            self.close();
+            return None;
         }
-        self.front_since.get_or_insert(facts.now);
-        if self.is_front(facts.now) {
-            // The list and the cards are there: what ended was told, a request still waits.
-            for item in &mut self.items {
-                item.is_seen = true;
-                item.is_old |= item.signal.kind != IslandKind::Ask;
-            }
-        }
+        self.pace(facts);
+        self.expire(facts);
+        self.choose();
+        let calls = self.calls(now);
+        self.says = calls.iter().map(|at| &self.items[*at].signal).map(|s| (s.source.clone(), class_of(s.kind))).collect();
+        Some(self.news(words, &calls).unwrap_or_else(|| self.small(facts, words)))
+    }
+
+    /// The pointer is on this island, or was a moment ago; a card a screen reader opened counts too.
+    fn touched(&self, now: i64) -> Option<u8> {
+        let was = self.left_at.is_some_and(|left| now - left < TOUCHED_MS);
+        (self.pointer.is_some() || was || self.opened.is_some()).then_some(self.on as u8)
+    }
+
+    /// The signs of those who work. One stays for a moment, so nothing flickers while an agent goes from one thing to the next.
+    fn pace(&mut self, facts: &Facts) {
+        let now = facts.now;
+        let old = std::mem::take(&mut self.signs);
+        self.signs = workers(facts)
+            .into_iter()
+            .map(|Worker { source, doing, .. }| match old.iter().find(|(known, ..)| *known == source) {
+                Some((_, shown, since)) if *shown == doing || now - since < SIGN_MS && now >= *since => (source, *shown, *since),
+                _ => (source, doing, now),
+            })
+            .collect();
+    }
+
+    fn doing(&self, source: &Source) -> Option<Doing> {
+        self.signs.iter().find(|(known, ..)| known == source).and_then(|(_, doing, _)| *doing)
     }
 
     /// The time of the news.
-    fn expire(&mut self, now: i64) {
+    fn expire(&mut self, facts: &Facts) {
+        let now = facts.now;
         for item in &mut self.items {
-            let shown = |ms: i64| item.shown_at.is_some_and(|at| now - at >= ms);
-            item.is_old |= match item.signal.kind {
-                IslandKind::Ready => shown(READY_MS) || now - item.since >= LATEST_MS,
-                IslandKind::Limit => shown(LIMIT_MS) || now - item.since >= LATEST_MS,
-                _ => !item.signal.stays && now - item.since >= LATEST_MS,
-            };
+            // The chat in front of the user says it itself. Another window of unimux in front says nothing about it.
+            if matches!(&item.signal.source, Source::Thread(id) if facts.watched.contains(&ThreadId(id.clone()))) {
+                (item.is_seen, item.is_told) = (true, true);
+            }
+            item.is_told |= facts.is_quiet || !item.signal.stays && now - item.since >= LATEST_MS;
+        }
+        let is_over = |item: &Item| item.told_at.is_some_and(|at| now - at >= item.takes());
+        if self.items.iter().any(|item| self.wide.as_ref() == Some(&item.signal.key) && is_over(item)) {
+            // What came meanwhile was in its number: it is told with its sign.
+            self.items.iter_mut().for_each(|item| item.is_told = true);
         }
         if let Some(sending) = &mut self.sending
             && !sending.has_failed
@@ -797,186 +870,187 @@ impl Island {
         }
     }
 
-    /// The news that stands first: a request before a failure, a failure before a limit, a limit before an answer; the one
-    /// that waits longest first.
-    fn first(&self) -> Option<usize> {
-        let order = |kind: IslandKind| match kind {
-            IslandKind::Ask => 0,
-            IslandKind::Failed => 1,
-            IslandKind::Limit => 2,
-            _ => 3,
-        };
-        let live = self.items.iter().enumerate().filter(|(_, item)| !item.is_old);
-        live.min_by_key(|(at, item)| (order(item.signal.kind), item.since, *at)).map(|(at, _)| at)
+    /// What is told in words now: one at a time, and only something more urgent takes the place of another.
+    fn choose(&mut self) {
+        let is_wide = |item: &Item| self.wide.as_ref() == Some(&item.signal.key);
+        let new = self.items.iter().enumerate().filter(|(_, item)| !item.is_told && (!item.is_seen || is_wide(item)));
+        let best = new.min_by_key(|(at, item)| (item.rank(), !is_wide(item), item.since, *at)).map(|(at, _)| at);
+        let key = best.map(|at| self.items[at].signal.key.clone());
+        if self.wide != key {
+            for item in self.items.iter_mut().filter(|item| self.wide.as_ref() == Some(&item.signal.key)) {
+                item.is_told = true;
+            }
+            self.wide = key;
+        }
     }
 
-    /// All items of the kind of the first, in the order they came.
-    fn alike(&self, first: usize) -> Vec<usize> {
-        let kind = self.items[first].signal.kind;
+    /// Whatever calls for the user now, the first one first: what is told, then the most urgent, then what waits longest.
+    fn calls(&self, now: i64) -> Vec<usize> {
+        let calls = |item: &Item| item.signal.stays || !item.is_seen && now - item.since < LATEST_MS;
+        let is_wide = |item: &Item| self.wide.as_ref() == Some(&item.signal.key);
         let mut all: Vec<usize> =
-            (0..self.items.len()).filter(|at| self.items[*at].signal.kind == kind && !self.items[*at].is_old).collect();
-        all.sort_by_key(|at| self.items[*at].since);
+            (0..self.items.len()).filter(|at| calls(&self.items[*at]) || is_wide(&self.items[*at])).collect();
+        all.sort_by_key(|at| (!is_wide(&self.items[*at]), self.items[*at].rank(), self.items[*at].since));
         all
     }
 
-    /// The pill of the news.
-    fn news(&mut self, words: &Words) -> Option<IslandView> {
-        let first = self.first()?;
-        let alike = self.alike(first);
-        self.says = alike.iter().map(|at| &self.items[*at].signal).map(|s| (s.source.clone(), class_of(s.kind))).collect();
-        let Signal { kind, state, face, name, word, unread, .. } = &self.items[first].signal;
-        let mut view = IslandView {
-            kind: *kind,
-            faces: face.iter().cloned().collect(),
-            title: name.clone(),
-            word: Some(word.clone()),
-            state: Some(*state),
-            unread: *unread,
-            ..IslandView::default()
-        };
-        if *kind == IslandKind::Ready && alike.len() > 1 {
-            // Several answers are one line: who, and how many.
-            let all = different(alike.iter().filter_map(|at| self.items[*at].signal.face.clone()));
-            view.more = all.len().saturating_sub(FACES) as u32;
-            view.faces = all.into_iter().take(FACES).collect();
-            view.title = words.say("Gotowe");
-            view.word = None;
-            let ready: Vec<&Item> = alike.iter().map(|at| &self.items[*at]).collect();
-            view.unread = Some(unread_of(&ready));
-            view.label = Some(ready_label(words, &ready));
-        } else if *kind == IslandKind::Ready {
-            view.label = Some(ready_label(words, &[&self.items[first]]));
-        } else if alike.len() > 1 {
-            view.count = Some(words.with("{n} z {total}", &[("n", "1"), ("total", &alike.len().to_string())]));
-        }
-        Some(view)
+    /// Those who work long enough to show it.
+    fn busy(&self, facts: &Facts) -> Vec<Worker> {
+        let started = |source: &Source| self.works.iter().any(|(who, since)| who == source && facts.now - since >= WORK_MS);
+        workers(facts).into_iter().filter(|worker| started(&worker.source)).collect()
     }
 
-    /// The window with the last view is on the screen, or is not: the news have their time only from then on.
-    pub fn on_screen(&mut self, is_shown: bool, now: i64) {
-        if !is_shown {
+    /// The pill that tells something in words.
+    fn news(&mut self, words: &Words, calls: &[usize]) -> Option<IslandView> {
+        let first = calls.first().filter(|_| self.wide.is_some())?;
+        let signal = &self.items[*first].signal;
+        let more = calls.len() - 1;
+        let rest = (more > 0).then(|| words.with("i jeszcze {n}", &[("n", &more.to_string())]));
+        let said: Vec<&str> = [signal.name.as_str(), signal.word.as_str()].into_iter().chain(rest.as_deref()).collect();
+        Some(IslandView {
+            kind: signal.kind,
+            faces: signal.signed().into_iter().collect(),
+            more: more as u32,
+            title: signal.name.clone(),
+            word: Some(signal.word.clone()),
+            label: Some(said.join(", ")),
+            state: Some(signal.state),
+            ..IslandView::default()
+        })
+    }
+
+    /// An island is on the screen, or none is: what is told has its time only from then on.
+    pub fn on_screen(&mut self, is_shown: [bool; ISLANDS], now: i64) {
+        let tells = |view: &Option<IslandView>| view.as_ref().is_some_and(|view| view.kind != IslandKind::Control && !view.chat);
+        if !is_shown.into_iter().zip(&self.last).any(|(is_shown, view)| is_shown && tells(view)) {
             self.says.clear();
             return;
         }
-        for item in &mut self.items {
-            if self.says.contains(&(item.signal.source.clone(), class_of(item.signal.kind))) {
-                item.shown_at.get_or_insert(now);
-                // The pointer on the pill is on all it counts. A small one stays what it is until the pointer leaves, so a click
-                // still opens what it shows.
-                item.is_seen |= self.rests.is_some() && !item.is_old;
-            }
+        if let Some(item) = self.items.iter_mut().find(|item| self.wide.as_ref() == Some(&item.signal.key)) {
+            item.told_at.get_or_insert(now);
         }
     }
 
-    /// Nothing to tell: answers nobody read yet, work, or the agent used last.
-    fn at_rest(&mut self, facts: &Facts, words: &Words, may_tell: bool) -> IslandView {
-        let now = facts.now;
-        let unread = |item: &&Item| {
-            item.signal.kind == IslandKind::Ready && item.shown_at.is_some() && !item.is_seen && now - item.since < LATEST_MS
+    /// The pointer was on the island long enough to read it.
+    fn see_all(&mut self) {
+        for item in &mut self.items {
+            item.is_seen |= self.says.contains(&(item.signal.source.clone(), class_of(item.signal.kind)));
+        }
+    }
+
+    /// Nothing to tell in words: whoever has something to say, then those who work, else the agent used last.
+    fn small(&self, facts: &Facts, words: &Words) -> IslandView {
+        let calls: Vec<&Signal> = self.calls(facts.now).into_iter().map(|at| &self.items[at].signal).collect();
+        let busy = self.busy(facts);
+        let at_work = |worker: &Worker| {
+            let doing = self.doing(&worker.source);
+            (Face { sign: doing.map(Sign::Doing), ..worker.face.clone() }, words.say(doing_word(doing)))
         };
-        let unread: Vec<&Item> = self.items.iter().filter(unread).filter(|_| may_tell).collect();
-        if !unread.is_empty() {
-            let faces = different(unread.iter().filter_map(|item| item.signal.face.clone()));
-            self.says = unread.iter().map(|item| (item.signal.source.clone(), Class::Ready)).collect();
+        if calls.is_empty() && busy.is_empty() {
+            let mood = if facts.now - self.last_work >= ASLEEP_MS { Mood::Asleep } else { Mood::Idle };
             return IslandView {
-                kind: IslandKind::Ready,
-                more: faces.len().saturating_sub(FACES) as u32,
-                faces: faces.into_iter().take(FACES).collect(),
-                label: Some(ready_label(words, &unread)),
-                state: Some(State::Done),
-                unread: Some(unread_of(&unread)),
+                faces: last_used(facts, mood).into_iter().collect(),
+                label: Some(words.say("Otwórz unimux")),
                 ..IslandView::default()
             };
         }
-        let started = |source: &Source| self.works.iter().any(|(who, since)| who == source && now - since >= WORK_MS);
-        let busy: Vec<Worker> = workers(facts).into_iter().filter(|worker| started(&worker.source)).collect();
-        if !busy.is_empty() && !facts.is_quiet {
-            let faces = different(busy.into_iter().map(|worker| worker.face));
-            return IslandView {
-                kind: IslandKind::Working,
-                more: faces.len().saturating_sub(FACES) as u32,
-                faces: faces.into_iter().take(FACES).collect(),
-                label: Some(words.say("Pracuje")),
-                state: Some(State::Working),
-                ..IslandView::default()
-            };
+        let all = calls.iter().filter_map(|signal| signal.signed()).chain(busy.iter().map(|worker| at_work(worker).0));
+        let faces = different(all);
+        // Of a workflow, which has no face.
+        let without = calls.iter().filter(|signal| signal.face.is_none()).count();
+        let is_one = calls.is_empty() && faces.len() == 1;
+        let mut said: Vec<String> = Vec::new();
+        let who = calls.iter().map(|signal| (signal.name.clone(), signal.word.clone()));
+        for (name, word) in who.chain(busy.iter().map(|worker| (worker.name.clone(), at_work(worker).1))) {
+            said.push(format!("{name}, {word}"));
         }
-        let mood = if facts.is_quiet || now - self.last_work >= ASLEEP_MS { Mood::Asleep } else { Mood::Idle };
+        let hidden = said.len().saturating_sub(FACES);
+        said.truncate(FACES);
+        said.extend((hidden > 0).then(|| words.with("i jeszcze {n}", &[("n", &hidden.to_string())])));
         IslandView {
-            faces: last_used(facts, mood).into_iter().collect(),
-            label: Some(words.say("Otwórz unimux")),
+            kind: calls.first().map_or(IslandKind::Working, |signal| signal.kind),
+            more: (faces.len().saturating_sub(FACES) + if faces.is_empty() { without - 1 } else { without }) as u32,
+            title: if is_one { busy[0].name.clone() } else { String::new() },
+            state: calls.first().filter(|_| faces.is_empty()).map(|signal| signal.state),
+            faces: faces.into_iter().take(FACES).collect(),
+            label: Some(said.join("; ")),
             ..IslandView::default()
         }
     }
 
-    /// The pill, or the card when the pointer rested on it long enough.
-    fn opens(&mut self, facts: &Facts, words: &Words, now: i64, pill: IslandView) -> Option<IslandView> {
-        let is_news = !matches!(pill.kind, IslandKind::Rest | IslandKind::Working) && !pill.title.is_empty();
-        let about = is_news.then(|| self.first()).flatten().map(|at| self.items[at].signal.key.clone());
-        let about = Some((pill.kind, about));
+    /// The pill of the display with the pointer, or the card when the pointer rested on it long enough.
+    fn under_the_pointer(&mut self, facts: &Facts, words: &Words, pill: IslandView) -> IslandView {
+        let now = facts.now;
+        if let Some(view) = self.card(facts, words) {
+            return view;
+        }
+        let first = self.calls(now).first().map(|at| self.items[*at].signal.key.clone());
+        let about = Some((pill.kind, first));
         if self.pill != about {
             // Nothing opens under a pointer that only lies there.
             (self.pill, self.rests) = (about, None);
         }
         let has_rested = self.rests.is_some_and(|since| now - since >= REST_MS);
         if !has_rested || self.is_done {
-            return Some(pill);
+            return pill;
         }
-        if self.has_card(&pill) {
-            return Some(self.open(facts, words, pill, None));
+        if self.has_card(facts) {
+            return self.open(facts, words, None);
         }
         // The way to hide it.
-        Some(IslandView { menu: Some(words.say("Więcej")), ..pill })
+        IslandView { menu: Some(words.say("Więcej")), ..pill }
     }
 
-    /// Whether a card would say more than the pill. Where not, a click goes to unimux.
-    fn has_card(&self, pill: &IslandView) -> bool {
-        match pill.kind {
-            IslandKind::Rest => false,
-            IslandKind::Ready if pill.title.is_empty() => false,
-            IslandKind::Ready => {
-                self.first().is_some_and(|at| self.alike(at).len() > 1 || !self.items[at].signal.drawn.text.is_empty())
+    /// Whether a card would say more than the pill. Where not, a click goes to the chat or to unimux.
+    fn has_card(&self, facts: &Facts) -> bool {
+        let calls = self.calls(facts.now);
+        match calls[..] {
+            [] => !self.busy(facts).is_empty(),
+            [at] if self.items[at].signal.kind == IslandKind::Ready => {
+                !self.items[at].signal.drawn.text.is_empty() || !self.busy(facts).is_empty()
             }
             _ => true,
         }
     }
 
-    fn open(&mut self, facts: &Facts, words: &Words, pill: IslandView, until: Option<i64>) -> IslandView {
-        let first = (pill.kind != IslandKind::Working).then(|| self.first()).flatten();
-        let mut view = IslandView { open: true, word: None, label: None, menu: Some(words.say("Więcej")), ..pill };
-        if view.kind == IslandKind::Working {
-            view.title = words.say("Pracuje");
-        }
+    /// The first that calls for the user with what it says, and under it the others and those who work.
+    fn open(&mut self, facts: &Facts, words: &Words, until: Option<i64>) -> IslandView {
+        let calls = self.calls(facts.now);
+        let mut view = IslandView {
+            kind: IslandKind::Working,
+            open: true,
+            title: words.say("Pracuje"),
+            menu: Some(words.say("Więcej")),
+            ..IslandView::default()
+        };
         let (mut about, mut target, mut drawn, mut rows) = (None, None, Drawn::default(), Vec::new());
-        if let Some(at) = first {
-            let item = &mut self.items[at];
+        if let Some(at) = calls.first() {
+            let item = &mut self.items[*at];
             item.is_seen = true;
-            view.faces = item.signal.face.iter().cloned().collect();
-            view.more = 0;
+            view.kind = item.signal.kind;
+            view.state = Some(item.signal.state);
+            view.faces = item.signal.signed().into_iter().collect();
             view.title = item.signal.name.clone();
             view.place = Some(item.signal.place.clone()).filter(|place| !place.is_empty());
-            view.unread = item.signal.unread;
             about = Some(item.signal.key.clone());
             target = Some(item.signal.target.clone());
             drawn = item.signal.drawn.clone();
         }
-        let others: Vec<(Option<Face>, String, String, NoticeTarget)> = if view.kind == IslandKind::Working {
-            workers(facts).into_iter().map(|w| (Some(w.face), w.name, w.line, w.target)).collect()
-        } else if view.kind == IslandKind::Ready {
-            let ready = |at: &usize| self.items[*at].signal.kind == IslandKind::Ready && Some(*at) != first;
-            let live = (0..self.items.len()).filter(ready).filter(|at| !self.items[*at].is_old);
-            let row = |at: usize| {
-                let Signal { face, name, place, target, .. } = &self.items[at].signal;
-                (face.clone(), name.clone(), place.clone(), target.clone())
-            };
-            live.map(row).collect()
-        } else {
-            vec![]
-        };
+        let mut others: Vec<(Row, NoticeTarget)> = Vec::new();
+        for signal in calls.iter().skip(1).map(|at| &self.items[*at].signal) {
+            let (title, line) = (signal.name.clone(), Some(signal.word.clone()));
+            others.push((Row { row: 0, face: signal.signed(), title, line, word: None }, signal.target.clone()));
+        }
+        for Worker { source, face, name, line, target, .. } in self.busy(facts) {
+            let doing = self.doing(&source);
+            let face = Some(Face { sign: doing.map(Sign::Doing), ..face });
+            let word = doing.map(|_| words.say(doing_word(doing)));
+            others.push((Row { row: 0, face, title: name, line: Some(line).filter(|line| !line.is_empty()), word }, target));
+        }
         let hidden = others.len().saturating_sub(ROWS);
         view.rest = (hidden > 0).then(|| words.with("i jeszcze {n}", &[("n", &hidden.to_string())]));
-        for (n, (face, title, line, target)) in others.into_iter().take(ROWS).enumerate() {
-            view.rows.push(Row { row: n as u32, face, title, line: Some(line).filter(|line| !line.is_empty()) });
+        for (n, (row, target)) in others.into_iter().take(ROWS).enumerate() {
+            view.rows.push(Row { row: n as u32, ..row });
             rows.push(RowDeed::Open(target));
         }
         self.tickets.clear();
@@ -1021,7 +1095,7 @@ impl Island {
     }
 
     /// The open card while the pointer is on it. What it is about keeps its place, whatever comes meanwhile.
-    fn card(&mut self, facts: &Facts, words: &Words, may_tell: bool) -> Option<IslandView> {
+    fn card(&mut self, facts: &Facts, words: &Words) -> Option<IslandView> {
         let now = facts.now;
         let opened = self.opened.as_ref()?;
         let is_held = self.pointer.is_some()
@@ -1029,7 +1103,7 @@ impl Island {
                 (None, None) => true,
                 (until, left) => until.is_some_and(|until| now < until) || left.is_some_and(|left| now - left < LEAVE_MS),
             };
-        if !is_held || (!may_tell && opened.about.is_some()) {
+        if !is_held {
             self.close();
             return None;
         }
@@ -1040,10 +1114,9 @@ impl Island {
         {
             // Our answer went through: the next request takes its place, or the card closes.
             self.close();
-            let next = self.first().filter(|at| self.items[*at].signal.kind == IslandKind::Ask);
-            if self.pointer.is_some() && next.is_some() {
-                let pill = self.news(words)?;
-                return Some(self.open(facts, words, pill, Some(now + HOLD_MS)));
+            let next = self.calls(now).first().is_some_and(|at| self.items[*at].signal.kind == IslandKind::Ask);
+            if self.pointer.is_some() && next {
+                return Some(self.open(facts, words, Some(now + HOLD_MS)));
             }
             self.is_done = true;
             return None;
@@ -1051,11 +1124,6 @@ impl Island {
         if let Some(at) = item {
             // The agent words it otherwise now: a new ticket, and time to read it.
             let drawn = self.items[at].signal.drawn.clone();
-            // The others of its kind are next.
-            for other in self.alike(at).into_iter().chain([at]) {
-                let Item { signal, .. } = &self.items[other];
-                self.says.push((signal.source.clone(), class_of(signal.kind)));
-            }
             if let Some(opened) = &mut self.opened
                 && opened.drawn != drawn
             {
@@ -1079,16 +1147,29 @@ impl Island {
     }
 
     /// What the user did there.
-    pub fn act(&mut self, facts: &Facts, word: IslandWord) -> Option<Deed> {
-        let now = facts.now;
+    /// `on`: the number of the display.
+    pub fn act(&mut self, facts: &Facts, on: u8, word: IslandWord) -> Option<Deed> {
+        let (now, on) = (facts.now, usize::from(on));
+        let is = |what: fn(&IslandView) -> bool| self.last[on].as_ref().is_some_and(what);
         match word {
             // A button that is a moment too old stops whoever is there now.
             IslandWord::Stop => return Some(Deed::StopControl),
-            IslandWord::Open { .. } | IslandWord::Click { .. } | IslandWord::Menu if facts.control.is_some() => {
+            IslandWord::Open { .. } | IslandWord::Click { .. } | IslandWord::Menu
+                if facts.control.is_some() && is(|view| view.kind == IslandKind::Control) =>
+            {
                 return facts.control.as_ref().and_then(asked_at).map(Deed::Open);
             }
             // A line above the chat that is over.
-            IslandWord::Open { .. } | IslandWord::Click { .. } | IslandWord::Menu if self.is_grown => return None,
+            IslandWord::Open { .. } | IslandWord::Click { .. } | IslandWord::Menu if is(|view| view.chat) => return None,
+            // The pointer has left the other island, or its page will say so in a moment.
+            IslandWord::Hover { on: false, .. } if on != self.on => return None,
+            _ if on != self.on => {
+                self.left();
+                self.on = on;
+                // It has said this for as long as the other one.
+                let first = self.calls(now).first().map(|at| self.items[*at].signal.key.clone());
+                self.pill = self.last[on].as_ref().map(|view| (view.kind, first));
+            }
             _ => {}
         }
         match word {
@@ -1104,8 +1185,9 @@ impl Island {
                 None
             }
             IslandWord::Hover { on: false, .. } => {
-                for item in self.items.iter_mut().filter(|_| self.rests.is_some()) {
-                    item.is_seen |= self.says.contains(&(item.signal.source.clone(), class_of(item.signal.kind)));
+                // One that only crosses it on the way to a window has read nothing.
+                if self.rests.is_some_and(|since| now - since >= REST_MS) {
+                    self.see_all();
                 }
                 (self.pointer, self.rests) = (None, None);
                 self.is_done = false;
@@ -1135,36 +1217,24 @@ impl Island {
         if row.is_some() || self.goodbye.is_some() {
             return None;
         }
-        let first = self.first().filter(|_| !facts.is_quiet && !self.is_front(facts.now));
-        match first.map(|at| &self.items[at].signal) {
-            Some(signal) if signal.kind == IslandKind::Ready => Some(Deed::Open(signal.target.clone())),
-            Some(_) => {
-                let words = Words(&facts.language);
-                if let Some(pill) = self.news(&words) {
-                    self.open_now(facts, pill);
-                }
+        let calls = self.calls(facts.now);
+        let is_told = self.wide.is_some();
+        let has_one = calls.len() == 1 && self.busy(facts).is_empty();
+        match calls.first().map(|at| &self.items[*at].signal) {
+            Some(signal) if signal.kind == IslandKind::Ready && (is_told || has_one) => Some(Deed::Open(signal.target.clone())),
+            None if self.busy(facts).is_empty() => Some(Deed::Open(NoticeTarget::Window)),
+            _ => {
+                self.open_now(facts);
                 None
-            }
-            None => {
-                let unread = self.items.iter().rfind(|item| item.signal.kind == IslandKind::Ready && !item.is_seen);
-                if let Some(item) = unread {
-                    return Some(Deed::Open(item.signal.target.clone()));
-                }
-                let pill = self.at_rest(facts, &Words(&facts.language), false);
-                if pill.kind == IslandKind::Working {
-                    self.open_now(facts, pill);
-                    return None;
-                }
-                Some(Deed::Open(NoticeTarget::Window))
             }
         }
     }
 
     /// A click on the pill does not wait for the pointer to rest.
-    fn open_now(&mut self, facts: &Facts, pill: IslandView) {
+    fn open_now(&mut self, facts: &Facts) {
         self.is_done = false;
         let until = self.pointer.is_none().then_some(facts.now + READ_MS);
-        self.open(facts, &Words(&facts.language), pill, until);
+        self.open(facts, &Words(&facts.language), until);
     }
 
     fn click(&mut self, ticket: &str, n: u32, now: i64) -> Option<Deed> {
@@ -1207,12 +1277,13 @@ impl Island {
             face: None,
             title: translate(&facts.language, key, &[]),
             line: None,
+            word: None,
         };
         let mut view = IslandView { open: true, rows: MENU.iter().enumerate().map(row).collect(), ..IslandView::default() };
         // As wide as the card, so nothing gets away from the pointer, and with the button that opened it in its place.
-        if let Some(last) = self.last.take().filter(|last| !last.title.is_empty()) {
-            view.faces = if last.kind == IslandKind::Working { vec![] } else { last.faces };
-            (view.title, view.place, view.more) = (last.title, last.place, last.more);
+        if let Some(last) = self.last[self.on].take().filter(|last| !last.title.is_empty()) {
+            view.faces = if last.kind == IslandKind::Working && last.open { vec![] } else { last.faces };
+            (view.title, view.place) = (last.title, last.place);
             view.menu = Some(translate(&facts.language, "Więcej", &[]));
         }
         let rows = MENU.iter().map(|(item, _)| RowDeed::Menu(*item)).collect();
@@ -1236,8 +1307,12 @@ impl Island {
         }
     }
 
-    /// Whether it would show something if its place were free or no window of unimux were in front: then the windows of other
-    /// programs are watched.
+    /// The number of the display the pointer is on, or was last.
+    pub fn is_on(&self) -> u8 {
+        self.on as u8
+    }
+
+    /// Whether it has something to show, if only a face that sleeps: then the windows on the displays are watched.
     pub fn waits(facts: &Facts) -> bool {
         let Behaviour { has_worked, island, .. } = &facts.behaviour;
         *has_worked && island.on && island.hidden_until <= facts.now
@@ -1250,10 +1325,10 @@ impl Island {
 
     /// The chat in it was closed a moment ago, and the page still draws the way back.
     pub fn goes_back(&self, now: i64) -> bool {
-        self.is_grown || self.back_until.is_some_and(|until| now < until)
+        self.grown_on.is_some() || self.back_until.is_some_and(|(_, until)| now < until)
     }
 
-    /// The window is gone or out of sight: nothing is under the pointer.
+    /// The window with the pointer is gone or out of sight: nothing is under it.
     pub fn left(&mut self) {
         (self.pointer, self.rests, self.left_at) = (None, None, None);
         self.is_done = false;
@@ -1265,20 +1340,20 @@ impl Island {
         let mut at: Vec<i64> = Vec::new();
         at.extend(self.control_until);
         at.extend(self.head.as_ref().map(|(_, until)| *until));
-        at.extend(self.back_until);
+        at.extend(self.back_until.map(|(_, until)| until));
         at.extend(self.goodbye);
         at.push(self.hidden_until);
         at.extend(self.rests.map(|since| since + REST_MS));
         at.extend(self.left_at.filter(|_| self.opened.is_some()).map(|left| left + LEAVE_MS));
+        at.extend(self.left_at.map(|left| left + TOUCHED_MS));
         at.extend(self.opened.as_ref().and_then(|opened| opened.until));
-        at.extend(self.front_since.map(|since| since + FRONT_MS));
+        at.extend(self.signs.iter().map(|(_, _, since)| since + SIGN_MS));
         at.extend(self.sending.as_ref().map(|sending| sending.since + SENT_MS));
         at.extend(self.works.iter().map(|(_, since)| since + WORK_MS));
         at.push(self.last_work + ASLEEP_MS);
-        for item in self.items.iter().filter(|item| !item.is_old || !item.is_seen) {
+        for item in self.items.iter().filter(|item| !item.is_told || !item.is_seen) {
             at.push(item.since + LATEST_MS);
-            let ms = if item.signal.kind == IslandKind::Limit { LIMIT_MS } else { READY_MS };
-            at.extend(item.shown_at.map(|shown| shown + ms));
+            at.extend(item.told_at.map(|told| told + item.takes()));
         }
         at.into_iter().filter(|at| *at > now).min()
     }
@@ -1290,13 +1365,13 @@ impl Island {
         &self.says
     }
 
-    /// Whether it still has its time, though something else may stand on the island now.
+    /// Whether it is still to be told, though something else may stand on the island now.
     pub fn is_news(&self, source: &Source, class: Class) -> bool {
         let is = |item: &&Item| item.signal.source == *source && class_of(item.signal.kind) == class;
-        self.items.iter().filter(is).any(|item| !item.is_old)
+        self.items.iter().filter(is).any(|item| !item.is_told)
     }
 
-    /// Whether the user has noticed it: the pointer was on it, they answered here, or unimux came to the front.
+    /// Whether the user has noticed it: the pointer was on it, they answered here, or they have its chat in front of them.
     pub fn was_noticed(&self, source: &Source, class: Class) -> bool {
         let here = self.items.iter().filter(|item| item.signal.source == *source && class_of(item.signal.kind) == class);
         let gone = self.gone.iter().filter(|gone| gone.source == *source && gone.class == class).map(|gone| gone.is_seen);
@@ -1310,12 +1385,11 @@ impl Island {
             && !self.items.iter().any(|item| is(&item.signal.source, class_of(item.signal.kind)))
     }
 
-    /// A notification has told it: the island does not say it once more over other windows.
+    /// A notification has told it: the island does not tell it in words once more.
     pub fn was_told(&mut self, source: &Source, class: Class) {
         for item in self.items.iter_mut().filter(|item| item.signal.source == *source && class_of(item.signal.kind) == class) {
             if item.signal.kind != IslandKind::Ask {
-                item.is_old = true;
-                item.shown_at.get_or_insert(item.since);
+                item.is_told = true;
             }
         }
     }

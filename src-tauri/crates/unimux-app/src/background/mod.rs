@@ -364,7 +364,7 @@ fn reapply_taskbar(ctx: &AppContext) {
 pub fn alive(ctx: &AppContext) -> Alive {
     Alive {
         works: works(ctx),
-        dock: ctx.desk.is_dock_shown(),
+        dock: ctx.desk.has_dock(),
         schedule: next_routine(ctx).is_some(),
         resumes: !resumes(ctx).is_empty(),
     }
