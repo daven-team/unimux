@@ -18,7 +18,7 @@ section.voice-bar { top: calc(var(--titlebar) + var(--space-4)); left: 50%; padd
 
 @media (max-width: 960px) {
   .voice-bar__key { display: none; }
-  .voice-bar__speak { width: 224px; }
+  .voice-bar__speak { width: 256px; }
 }
 
 /* Nothing moves: the state stands there in words. */

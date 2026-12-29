@@ -149,7 +149,7 @@ export function VoiceBar() {
           <Button icon="hand" className="voice-bar__speak" title={tr('Otwórz czat')} testId="voice-needs-you" onClick={openChatOf}>{words}</Button>
         ) : isHold ? <HoldButton state={state} /> : (
           <>
-            <span className="voice-bar__now voice-bar__state" title={words} aria-hidden="true">
+            <span className="voice-bar__now voice-bar__state" aria-hidden="true">
               {phase === 'hearing' && <Waveform />}
               <span className="voice-bar__words">{words}</span>
             </span>
