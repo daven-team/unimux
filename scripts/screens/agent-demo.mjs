@@ -311,6 +311,11 @@ export async function openThread(app, id, agent = 'builtin-claude') {
   const row = tid(`thread-item-${id}`);
   const agentRow = tid(`agent-item-${agent}`);
   await app.until(has(`${row}, ${agentRow}`), 'the agent in the list');
+  // Of the ones that need the user only the first have a row until the rest is asked for.
+  if (!(await app.evaluate(has(row))) && await app.evaluate(has(tid('needs-more')))) {
+    await app.click(tid('needs-more'));
+    await sleep(200);
+  }
   if (!(await app.evaluate(has(row)))) await app.click(agentRow);
   if (await app.evaluate(has(row))) await app.click(row);
   await app.until(`${has(tidStart(`chat-row-${id}`))}`, 'the messages');
