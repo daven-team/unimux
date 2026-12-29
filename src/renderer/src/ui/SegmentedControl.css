@@ -30,7 +30,7 @@
 /* The segments share the width that is left, so the padding is only the least there is. */
 .ui-segmented--fill > .ui-segmented__option { flex: 1 1 auto; padding: 0 var(--space-2); }
 /* In a panel at its narrowest the counts go before a name is cut. */
-@container (max-width: 199px) { .ui-segmented--fill > .ui-segmented__option > .ui-badge { display: none; } }
+@container (max-width: 192px) { .ui-segmented--fill > .ui-segmented__option > .ui-badge { display: none; } }
 
 .ui-segmented__option:hover:not(:disabled), .ui-segmented__option.is-hover { background-color: var(--surface-hover); color: var(--text-primary); }
 .ui-segmented__option:active:not(:disabled), .ui-segmented__option.is-active { background-color: var(--surface-active); color: var(--text-primary); }
