@@ -85,6 +85,10 @@ pub const NOT_READ: &str = "Agent nie zdążył przeczytać Twojej ostatniej wia
 /// A step of a workflow that still waited when unimux was closed.
 pub const STEP_NOT_SENT: &str = "Usunięto z kolejki krok przepływu pracy: unimux zamknięto, zanim agent go dostał. Przepływ sam zdecyduje, czy wysłać go ponownie.";
 
+/// A message of another agent whose level nobody knows or that is higher now. In `src/shared/agentTalkMessages.ts`.
+pub const MESSAGE_DROPPED: &str =
+    "Usunięto wiadomość innego agenta, która tu czekała: uprawnienia tego czatu mogły się zmienić, odkąd ją wysłał.";
+
 /// Approval option labels the adapters create.
 pub const ALLOW_ONCE: &str = "Zezwól raz";
 pub const ALLOW: &str = "Zezwól";
@@ -169,6 +173,7 @@ pub const CHAT_KEYS: &[&str] = &[
     BRANCH_TITLE,
     BRANCH_KEEPS_FILES,
     STEP_NOT_SENT,
+    MESSAGE_DROPPED,
     ALLOW,
     NETWORK_ACCESS,
     ALLOW_ONCE,

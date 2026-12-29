@@ -220,6 +220,28 @@ async fn a_cell_gets_no_answer_by_itself_and_hears_where_to_look() {
     assert!(got(&lab).contains("from plain") && chats_of_bob(&lab)[0].talk.owed.is_empty());
 }
 
+/// It asks as it was told to and reads why its message is not there.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_cell_reads_in_the_chat_that_its_message_was_dropped() {
+    let lab = talkers().await;
+    let as_cell = async |group: &str, args: Value| lab.call_with(group, args, plain_ctx("plain", false)).await.unwrap().unwrap();
+    lab.factory.push_turn(vec![ScriptStep::Hold]);
+    let send = |message: &str| json!({ "action": "send", "agentRef": BOB, "message": message });
+    let bob = as_cell("agents", send("Look")).await["threadId"].clone();
+    let id = ThreadId(bob.as_str().unwrap().into());
+    until("it works", || lab.factory.turns_taken()).await;
+    as_cell("agents", send("Which colour?")).await;
+    lab.chat.set_permission(&id, PermissionLevel::Auto).await.unwrap();
+    // The first hold is the one of `MINE`.
+    lab.factory.release_hold(TurnStatus::Completed);
+    lab.factory.release_hold(TurnStatus::Completed);
+    until("it rests", || lab.chat.running_turn(&id).is_none()).await;
+    let read = as_cell("threads", json!({ "action": "read", "threadId": bob })).await;
+    let last = read["items"].as_array().unwrap().last().unwrap();
+    assert_eq!(last["role"], "unimux", "{read}");
+    assert!(last["text"].as_str().unwrap().contains("another agent that waited here was removed"), "{read}");
+}
+
 /// At Auto Claude shows no card about a message that gives nobody more than its sender has.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_chat_on_auto_writes_to_another_agent_without_a_question() {
@@ -232,6 +254,44 @@ async fn a_chat_on_auto_writes_to_another_agent_without_a_question() {
     assert!(lab.passes("agents", start).await, "nor about one that works beside it");
     lab.factory.push_turn(turn("Hello"));
     assert_eq!(send(&lab, "Hi").await["sent"], true);
+    // Nor the first one to an agent of another provider, which a start asks about.
+    lab.factory.push_turn(turn("Hello"));
+    let codex = json!({ "action": "send", "agentRef": "builtin:codex", "message": "Hi" });
+    assert_eq!(lab.call("agents", codex).await.unwrap().unwrap()["sent"], true);
+    assert!(lab.chat.pending_all().is_empty());
+}
+
+/// A message to an agent without a chat starts it, so what holds for starts holds for it. One to a chat that is there does not.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_message_that_would_start_an_agent_keeps_the_limits_of_a_start() {
+    let lab = talkers().await;
+    let caps = |caps: Value| lab.change(|s| s["settings"]["agentMode"]["caps"] = caps.clone());
+    let now = unimux_core::time::now_ms;
+    let refused = async || {
+        let args = json!({ "action": "send", "agentRef": BOB, "message": "Hi" });
+        lab.call("agents", args).await.unwrap().unwrap_err().describe()
+    };
+    caps(json!({ "maxDepth": 0 }));
+    let why = refused().await;
+    assert!(why.contains("at this depth") && why.contains("no chat for you here yet"), "{why}");
+    assert!(chats_of_bob(&lab).is_empty());
+    assert_eq!(lab.bridge.spawns.counts("p", now()), (0, 0));
+
+    caps(json!({ "perMinute": 1 }));
+    lab.factory.push_turn(turn("Blue"));
+    let bob = ThreadId(send(&lab, "Which colour?").await["threadId"].as_str().unwrap().into());
+    assert_eq!(lab.bridge.spawns.counts("p", now()), (1, 1), "it counts as a start");
+    until("it rests", || lab.chat.thread(&bob).unwrap().status == ThreadStatus::Idle).await;
+    caps(json!({ "perMinute": 1, "maxDepth": 0 }));
+    lab.factory.push_turn(turn("Red"));
+    assert_eq!(send(&lab, "And now?").await["threadId"], json!(bob), "nothing starts");
+    until("it rests", || lab.chat.thread(&bob).unwrap().status == ThreadStatus::Idle).await;
+
+    lab.chat.archive(&bob, true).await.unwrap();
+    caps(json!({ "perMinute": 1 }));
+    let why = refused().await;
+    assert!(why.contains("1 per minute"), "{why}");
+    assert_eq!(chats_of_bob(&lab).len(), 1);
 }
 
 async fn send_as(lab: &Lab, from: &ThreadId, agent: &str, message: &str) -> Value {
@@ -264,7 +324,7 @@ async fn the_asked_agent_writes_back_to_the_chat_that_asked_without_a_question()
         assert_eq!(send(&lab, "And?").await["threadId"], json!(bob));
     }
     let now = unimux_core::time::now_ms();
-    assert_eq!(lab.bridge.spawns.counts("p", now), (0, 0));
+    assert_eq!(lab.bridge.spawns.counts("p", now), (1, 1), "the first one started Bob");
     // They have an end of their own.
     let (sent, _) = lab.bridge.messages.counts("p", now);
     assert!(sent >= 10, "{sent}");

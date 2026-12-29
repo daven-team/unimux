@@ -133,15 +133,26 @@ pub fn decide(req: &SpawnRequest, live: &LiveCounts, caps: &SpawnCaps, paused: b
     if reasons.is_empty() { CapDecision::Allow } else { CapDecision::Confirm(reasons) }
 }
 
-/// So many messages of agents may go out in one project, per minute and per day. They are no starts, so they do not use up the
-/// caps of those; what ends a talk without the user is `talk::MAX_CHAIN`.
+/// [`decide`] for a message to an agent without a chat: it starts one, so every cap of a start holds. Only that the agent runs on
+/// another provider is no question: agents talk like people of one team.
+pub fn decide_first_message(req: &SpawnRequest, live: &LiveCounts, caps: &SpawnCaps, paused: bool) -> CapDecision {
+    match decide(req, live, caps, paused) {
+        CapDecision::Confirm(mut reasons) => {
+            reasons.retain(|reason| *reason != ConfirmReason::OtherProvider);
+            if reasons.is_empty() { CapDecision::Allow } else { CapDecision::Confirm(reasons) }
+        }
+        decided => decided,
+    }
+}
+
+/// So many messages of agents may go out in one project, per minute and per day. One to a chat that is there is no start, so it
+/// does not use up the caps of those; what ends a talk without the user is `talk::MAX_CHAIN`.
 pub const MESSAGES_PER_MINUTE: u32 = 30;
 pub const MESSAGES_PER_DAY: u32 = 1000;
 
-/// [`decide`] for a message to an agent of the user. Agents talk like people of one team, so who started them and their provider
-/// do not count: only what the message would give the sender beyond what it has. `is_new`: the agent has no chat yet and gets one.
-/// `live`: the messages of the project.
-pub fn decide_message(req: &SpawnRequest, live: &LiveCounts, is_new: bool, paused: bool) -> CapDecision {
+/// [`decide`] for a message to a chat that is there. Agents talk like people of one team, so who started them and their provider
+/// do not count: only what the message would give the sender beyond what it has. `live`: the messages of the project.
+pub fn decide_message(req: &SpawnRequest, live: &LiveCounts, paused: bool) -> CapDecision {
     use PermissionLevel::Full;
     if paused {
         return CapDecision::Refuse(RefuseReason::Paused);
@@ -149,8 +160,8 @@ pub fn decide_message(req: &SpawnRequest, live: &LiveCounts, is_new: bool, pause
     let Some(by) = &req.requester else {
         return CapDecision::Allow;
     };
-    // The chat that is there got its level from the user. A new one with full access only the user starts.
-    if req.target_permission == Full && (is_new || by.permission < Full) {
+    // The chat got its level from the user.
+    if req.target_permission == Full && by.permission < Full {
         return CapDecision::Refuse(RefuseReason::FullFromAgent);
     }
     if live.spawns_last_minute >= MESSAGES_PER_MINUTE {
@@ -221,22 +232,40 @@ mod tests {
     /// Whoever started the sender and whatever it runs on: colleagues write to each other without a question.
     #[test]
     fn a_message_is_only_about_what_it_would_give_the_sender() {
-        let r = |by, p, is_new| decide_message(&req(Some(by), "codex", p), &live(50, 29, 999), is_new, false);
+        let r = |by, p| decide_message(&req(Some(by), "codex", p), &live(50, 29, 999), false);
         for depth in [0, 1, 2, 5] {
-            assert_eq!(r(agent(depth, "claude", Auto), Auto, false), CapDecision::Allow, "{depth}");
-            assert_eq!(r(agent(depth, "claude", Auto), Ask, true), CapDecision::Allow, "{depth}");
+            assert_eq!(r(agent(depth, "claude", Auto), Auto), CapDecision::Allow, "{depth}");
         }
-        assert_eq!(r(agent(0, "claude", Ask), Auto, false), CapDecision::Confirm(vec![ConfirmReason::HigherPermission]));
-        assert_eq!(r(agent(0, "claude", Full), Full, false), CapDecision::Allow, "it gains nothing");
-        assert_eq!(r(agent(0, "claude", Auto), Full, false), CapDecision::Refuse(RefuseReason::FullFromAgent));
-        assert_eq!(r(agent(0, "claude", Full), Full, true), CapDecision::Refuse(RefuseReason::FullFromAgent));
+        assert_eq!(r(agent(0, "claude", Ask), Auto), CapDecision::Confirm(vec![ConfirmReason::HigherPermission]));
+        assert_eq!(r(agent(0, "claude", Full), Full), CapDecision::Allow, "it gains nothing");
+        assert_eq!(r(agent(0, "claude", Auto), Full), CapDecision::Refuse(RefuseReason::FullFromAgent));
         let elsewhere = Requester { project_id: Some("other".into()), ..agent(1, "claude", Auto) };
-        assert_eq!(r(elsewhere, Auto, false), CapDecision::Confirm(vec![ConfirmReason::OtherProject]));
-        let much =
-            |m, d, paused| decide_message(&req(Some(agent(0, "claude", Auto)), "claude", Auto), &live(0, m, d), false, paused);
+        assert_eq!(r(elsewhere, Auto), CapDecision::Confirm(vec![ConfirmReason::OtherProject]));
+        let much = |m, d, paused| decide_message(&req(Some(agent(0, "claude", Auto)), "claude", Auto), &live(0, m, d), paused);
         assert_eq!(much(30, 30, false), CapDecision::Refuse(RefuseReason::RateMinute));
         assert_eq!(much(0, 1000, false), CapDecision::Refuse(RefuseReason::RateDay));
         assert_eq!(much(0, 0, true), CapDecision::Refuse(RefuseReason::Paused));
+    }
+
+    /// It starts an agent: only another provider is no question.
+    #[test]
+    fn the_first_message_to_an_agent_keeps_the_caps_of_a_start() {
+        use ConfirmReason::*;
+        let r = |by, p, l| decide_first_message(&req(Some(by), "codex", p), &l, &caps(), false);
+        assert_eq!(r(agent(0, "claude", Auto), Auto, live(7, 5, 59)), CapDecision::Allow);
+        assert_eq!(r(agent(0, "claude", Ask), Auto, live(0, 0, 0)), CapDecision::Confirm(vec![HigherPermission]));
+        assert_eq!(r(agent(1, "claude", Auto), Auto, live(0, 0, 0)), CapDecision::Confirm(vec![NonRootRequester, DepthTwo]));
+        for (by, p, l, why) in [
+            (agent(2, "claude", Auto), Auto, live(0, 0, 0), RefuseReason::DepthLimit),
+            (agent(0, "claude", Auto), Auto, live(8, 0, 0), RefuseReason::ProjectCap),
+            (agent(0, "claude", Auto), Auto, live(0, 6, 6), RefuseReason::RateMinute),
+            (agent(0, "claude", Auto), Auto, live(0, 0, 60), RefuseReason::RateDay),
+            (agent(0, "claude", Full), Full, live(0, 0, 0), RefuseReason::FullFromAgent),
+        ] {
+            assert_eq!(r(by, p, l), CapDecision::Refuse(why));
+        }
+        let paused = decide_first_message(&req(Some(agent(0, "claude", Auto)), "codex", Auto), &live(0, 0, 0), &caps(), true);
+        assert_eq!(paused, CapDecision::Refuse(RefuseReason::Paused));
     }
 
     #[test]

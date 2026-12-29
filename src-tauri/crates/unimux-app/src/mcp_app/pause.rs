@@ -5,7 +5,7 @@
 //! Nobody is asked twice in a turn: not after a no, and not when the user paused everything while the agent worked. What a
 //! routine, a workflow or another agent started asks nothing: it hears that automation is paused.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Weak};
 
 use parking_lot::Mutex;
@@ -73,6 +73,10 @@ struct Book {
     last_turn: u64,
     /// The turns of the threads that work, and who began them.
     turns: HashMap<String, (u64, By)>,
+    /// Who began the last turn of each thread, also once it is over.
+    last: HashMap<String, By>,
+    /// The threads whose next turn unimux itself goes on with.
+    goes_on: HashSet<String>,
     /// The cells that got their prompt from an automation: the turn of it, and the id of the run.
     alone: HashMap<String, (u64, String)>,
     /// Who is not asked any more in this turn.
@@ -91,11 +95,17 @@ enum By {
 }
 
 impl Pauses {
-    fn begins(&self, thread: &str, by: By) {
+    /// `by`: `None` when nobody wrote for the turn, so it belongs to whoever began the one before it. `before` says that of a
+    /// turn of an earlier run.
+    fn begins(&self, thread: &str, by: Option<By>, before: impl FnOnce() -> By) {
         let mut book = self.book.lock();
+        let actor = thread_key(thread);
+        let goes_on = book.goes_on.remove(&actor);
+        let by = by.filter(|_| !goes_on).or_else(|| book.last.get(&actor).copied()).unwrap_or_else(before);
         book.last_turn += 1;
         let turn = book.last_turn;
-        book.turns.insert(thread_key(thread), (turn, by));
+        book.last.insert(actor.clone(), by);
+        book.turns.insert(actor, (turn, by));
     }
 
     fn ends(&self, thread: &str) {
@@ -181,15 +191,25 @@ impl TurnObserver {
 }
 
 impl ThreadObserver for TurnObserver {
+    fn begins_alone(&self, thread: &ThreadId) {
+        if let Some(ctx) = self.0.upgrade() {
+            ctx.pauses.book.lock().goes_on.insert(thread_key(&thread.0));
+        }
+    }
+
     fn turn_started(&self, thread: &ThreadId, origin: TurnOrigin, text: &str) {
         if let Some(ctx) = self.0.upgrade() {
             let by = match origin {
-                TurnOrigin::User | TurnOrigin::Queue => By::User,
+                TurnOrigin::User | TurnOrigin::Queue => Some(By::User),
                 // Without a text the CLI began the turn itself, after a command of the turn before.
-                TurnOrigin::Agent if !text.is_empty() => By::Agent,
-                _ => By::Other,
+                TurnOrigin::Agent => (!text.is_empty()).then_some(By::Agent),
+                _ => Some(By::Other),
             };
-            ctx.pauses.begins(&thread.0, by);
+            let before = || {
+                let thread = crate::chat_wiring::chat_if_running(&ctx).and_then(|chat| chat.thread(thread));
+                if thread.is_some_and(|t| t.talk.chain > 0) { By::Agent } else { By::Other }
+            };
+            ctx.pauses.begins(&thread.0, by, before);
         }
     }
 
