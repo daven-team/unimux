@@ -40,7 +40,7 @@ const saveSkill = vi.fn(async (ref: string, _text: string, _hash: string | null)
 const removeAgent = vi.fn(async (ref: string) => { agents = agents.filter(({ agentRef }) => agentRef !== ref); return { ok: true }; });
 
 let React: any; let store: any; let views: any; let agentUi: any; let pageStore: any; let toast: any; let parts: any[]; let page: Mounted;
-let READY: { id: string; title: string; category: string }[];
+let READY: { id: string; title: string; category: string; description: string }[];
 const q = (testId: string) => document.querySelector(`[data-testid="${testId}"]`) as HTMLElement;
 const click = (testId: string) => act(async () => { q(testId).click(); });
 const settle = (check: () => void) => vi.waitFor(async () => { await act(async () => { await Promise.resolve(); }); check(); }, 10_000);
@@ -142,6 +142,13 @@ describe('the page of the agents and skills', () => {
       await settle(() => expect(document.activeElement).toBe(q(next)));
     }
     expect([offered().includes('code-reviewer'), q('ready-own-agents')]).toEqual([true, null]);
+  });
+
+  it('knows one that was made before the files said where an agent comes from', async () => {
+    const { description } = READY.find(({ id }) => id === 'bug-hunter')!;
+    agents = [entryOf('unimux:stary', { description, instructions: 'The text of an earlier version.', unimux: { displayName: 'Tropiciel błędów' } as never })];
+    await open();
+    expect([offered().includes('bug-hunter'), offered().includes('code-reviewer')]).toEqual([false, true]);
   });
 
   it('gives a card back when what was added on this visit is deleted', async () => {
