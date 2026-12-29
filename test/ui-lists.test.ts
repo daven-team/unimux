@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 import { readFileSync } from 'node:fs';
+import { act } from 'react';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { axeViolations, mount, press } from './helpers/dom';
 
 // A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
 const uiBase = '../src/renderer/src/ui/';
 let ui: any; let h: any;
-beforeAll(async () => { vi.stubGlobal('mc', { platform: 'win32' }); ui = Object.assign({}, ...await Promise.all(['index', 'TreeRow', 'Facts'].map((file) => import(/* @vite-ignore */ `${uiBase}${file}`)))); h = (await import('react')).createElement; });
+beforeAll(async () => { vi.stubGlobal('mc', { platform: 'win32' }); ui = Object.assign({}, ...await Promise.all(['index', 'TreeRow', 'Facts', 'RowCard'].map((file) => import(/* @vite-ignore */ `${uiBase}${file}`)))); h = (await import('react')).createElement; });
 
 describe('lists', () => {
   it('TreeRow says its level, whether it is open and chosen; the chevron and the actions keep their clicks', async () => {
@@ -47,6 +48,11 @@ describe('lists', () => {
     const { ROW_H, ROW_H_2, HEAD_H, FOOT_H } = await import(/* @vite-ignore */ `${uiBase}../theme/tokens`);
     expect([ROW_H, ROW_H_2, HEAD_H, FOOT_H]).toEqual([26, 48, 36, 28]);
   });
+  it('rows of a list that is too long keep their height, and the line over a row gives way to its focus', () => {
+    const css = (name: string) => readFileSync(`src/renderer/src/ui/${name}.css`, 'utf8');
+    expect(css('Panel')).toMatch(/\.ui-panel-list > \.ui-item \{ flex: none; \}/);
+    expect(css('Card')).toMatch(/\.ui-item:is\(:focus-visible, [^{]*\{ --row-line: transparent; \}/);
+  });
   it('Facts pairs names with values and leaves out what is not known', async () => {
     const { container, rerender } = await mount(h(ui.Facts, { items: [{ label: 'Koszt', value: '0,42 $' }, { label: 'Gałąź', value: null }, { label: 'Zadania', value: 0 }] }));
     expect([...container.querySelectorAll('dt, dd')].map((el) => el.textContent)).toEqual(['Koszt', '0,42 $', 'Zadania', '0']);
@@ -64,6 +70,50 @@ describe('lists', () => {
     (container.querySelector('button[aria-label="Zamknij"]') as HTMLButtonElement).click();
     await press(row, 'Enter');
     expect([onClick.mock.calls.length, act.mock.calls.length]).toEqual([2, 1]);
+    expect(await axeViolations(container)).toEqual([]);
+  });
+  it('a value stands grey at the end of its row, gives way before the name and is said whole in a tooltip while it is cut', async () => {
+    const open = vi.fn();
+    const { container } = await mount(h(ui.RowCard, { label: 'Praca' },
+      h(ui.ItemButton, { density: 'row', title: 'Model', value: 'Opus 5.6, kontekst 1M', onClick: open }),
+      h(ui.ItemButton, { density: 'row', title: 'Umiejętności', value: 0 }),
+      h(ui.Item, { density: 'row', title: 'Folder', value: 'unimux' })));
+    const values = [...container.querySelectorAll<HTMLElement>('.ui-item-value')];
+    expect(values.map((el) => el.textContent)).toEqual(['Opus 5.6, kontekst 1M', '0', 'unimux']);
+    // The one that shows a fact opens nothing: no arrow, no place in the order of Tab.
+    expect([...container.querySelectorAll<HTMLElement>('.ui-item')].map((el) => [!!el.querySelector('.ui-item-arrow'), el.tabIndex])).toEqual([[true, 0], [true, 0], [false, -1]]);
+    const css = readFileSync('src/renderer/src/ui/Item.css', 'utf8');
+    const [, shrinks] = /\.ui-item-value \{ flex: 0 (\d+) auto; min-width: 2em;/.exec(css)!;
+    expect(Number(shrinks)).toBeGreaterThan(1000);
+    // jsdom has no layout: the text is wider than its box.
+    vi.spyOn(Range.prototype, 'getBoundingClientRect').mockReturnValue({ width: 140 } as DOMRect);
+    vi.spyOn(values[0], 'getBoundingClientRect').mockReturnValue({ width: 60 } as DOMRect);
+    await act(async () => { values[0].dispatchEvent(new MouseEvent('pointerover', { bubbles: true })); });
+    expect(values[0].title).toBe('Opus 5.6, kontekst 1M');
+    values[0].click();
+    expect(open).toHaveBeenCalledOnce();
+    vi.restoreAllMocks();
+    expect(await axeViolations(container)).toEqual([]);
+  });
+  it('RowCard names its group by a heading; one without a name is only a card', async () => {
+    const row = h(ui.ItemButton, { density: 'row', title: 'Głos' });
+    const { container, rerender } = await mount(h(ui.RowCard, { label: 'Na co dzień', count: 4, as: 'h4', testId: 'daily' }, row));
+    const group = container.querySelector('[data-testid="daily"]')!;
+    expect(group.getAttribute('role')).toBe('group');
+    const name = document.getElementById(group.getAttribute('aria-labelledby')!)!;
+    expect([name.tagName, name.textContent, group.querySelectorAll('.ui-card').length]).toEqual(['H4', 'Na co dzień4', 1]);
+    await rerender(h(ui.RowCard, { testId: 'daily' }, row));
+    expect([container.querySelector('[role="group"], h3, h4'), container.querySelectorAll('.ui-card .ui-item--row').length]).toEqual([null, 1]);
+  });
+  it('a card of density card is pressed as a whole, and its button does its own', async () => {
+    const [show, add] = [vi.fn(), vi.fn()];
+    const { container } = await mount(h(ui.PanelList, { ariaLabel: 'Kod' }, h(ui.Item, { density: 'card', title: 'Tropiciel błędów', description: 'Znajduje przyczynę błędu i ją naprawia',
+      media: h(ui.ItemGlyph, { icon: 'search' }), onClick: show, keepsActions: true, actions: h(ui.Button, { size: 'sm', onClick: add }, 'Dodaj') })));
+    const card = container.querySelector<HTMLElement>('.ui-item--card')!;
+    expect(card.querySelector('.ui-item-media .ui-item-glyph svg')).not.toBeNull();
+    card.querySelector('button')!.click();
+    await press(card, 'Enter');
+    expect([show.mock.calls.length, add.mock.calls.length]).toEqual([1, 1]);
     expect(await axeViolations(container)).toEqual([]);
   });
   it('Item swapsMeta: the actions stay in the row beside the meta, and only the style puts one in the place of the other', async () => {

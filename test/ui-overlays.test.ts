@@ -29,6 +29,23 @@ describe('Dialog', () => {
     expect(await axeViolations(document.body)).toEqual([]);
     await m.unmount();
   });
+  it('with a side has the title over it, the body beside it and the X last, and stays one dialog', async () => {
+    const onClose = vi.fn();
+    const list = h(ui.PanelList, { role: 'listbox', ariaLabel: 'Wersje' }, h(ui.Item, { title: '1.3.0', selected: true, onClick: vi.fn() }), h(ui.Item, { title: '1.2.8', onClick: vi.fn() }));
+    const m = await mount(h(ui.Dialog, { open: true, onClose, title: 'Co nowego', size: 'xl', side: list, testId: 'dialog-two' }, h('button', null, 'Aktualizuj')));
+    const part = (name: string) => document.querySelector(`[data-testid="dialog-two${name}"]`)!;
+    const dialog = part('');
+    expect(document.getElementById(dialog.getAttribute('aria-labelledby')!)).toBe(part('-title'));
+    expect([part('-side').firstElementChild === part('-title'), part('-side').contains(part('-body')), dialog.querySelectorAll('[role="dialog"]').length]).toEqual([true, false, 0]);
+    // The order of Tab is the order on the screen: the list, the content, the X.
+    expect([...dialog.querySelectorAll<HTMLElement>('[role="option"], button')].map((el) => el.textContent || el.getAttribute('aria-label'))).toEqual(['1.3.0', '1.2.8', 'Aktualizuj', 'Zamknij']);
+    expect(dialog.querySelector('[role="option"]')).toBe(document.activeElement);
+    // What opens inside goes to the panel itself: the columns cut what sticks out of them.
+    expect(await axeViolations(document.body)).toEqual([]);
+    (part('-close') as HTMLButtonElement).click();
+    expect(onClose).toHaveBeenCalledOnce();
+    await m.unmount();
+  });
   it('keeps its X with an action of its own when not dismissable', async () => {
     const onClose = vi.fn();
     const onCloseButton = vi.fn();

@@ -123,6 +123,12 @@ export const section: GallerySection = {
       <Group title="Scroll edges: a line where there is more">
         <div className="ui-scroll-edges" role="group" aria-label="A long text" tabIndex={0} style={{ width: 320, height: 72, overflowY: 'auto' }}>{Array.from({ length: 8 }, (_, i) => <div key={i}>Line {i + 1}</div>)}</div>
       </Group>
+      <Group title="Scroll edges, top only: the part ends at the edge of its window">
+        <div style={{ width: 320, height: 96, overflow: 'hidden', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-lg)', display: 'flex', flexDirection: 'column' }}>
+          <div style={{ padding: 'var(--space-3) var(--space-5)' }}>A head that stays</div>
+          <div ref={(el) => { if (el) el.scrollTop = 20; }} className="ui-scroll-edges ui-scroll-edges--top" role="group" aria-label="A long text to the edge" tabIndex={0} style={{ flex: 1, minHeight: 0, padding: '0 var(--space-5)', overflowY: 'auto' }}>{Array.from({ length: 8 }, (_, i) => <div key={i}>Line {i + 1}</div>)}</div>
+        </div>
+      </Group>
       <Group title="Radio, Slider, Swatches"><Choices /></Group>
     </>
   ),

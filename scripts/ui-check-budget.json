@@ -812,6 +812,10 @@
   ],
   "dynamicClasses": [
     {
+      "class": "is-theme-flowing",
+      "reason": "theme/flow.ts sets it on html while a new theme flows in"
+    },
+    {
       "class": "slider",
       "reason": "an element xterm builds itself (its VS Code scrollbar), styled under .term-host"
     },

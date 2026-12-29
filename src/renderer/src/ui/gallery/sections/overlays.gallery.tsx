@@ -2,13 +2,17 @@
 // samples are drawn in place (the `inline` path: no portal, scrim, focus trap or Esc layer); the buttons at the top open
 // the real ones over the page.
 import { useState, type CSSProperties, type ReactNode } from 'react';
+import { Badge } from '../../Badge';
 import { Button } from '../../Button';
 import { ConfirmDialog, useConfirm } from '../../ConfirmDialog';
 import { Dialog, type DialogSize } from '../../Dialog';
 import { Input } from '../../Input';
 import { Field } from '../../Field';
+import { Item } from '../../Item';
+import { PanelList } from '../../Panel';
 import { Popover, type Placement } from '../../Popover';
 import { Select } from '../../Select';
+import '../../ScrollEdges.css';
 import type { GallerySection } from '../types';
 
 const SIZES: DialogSize[] = ['sm', 'md', 'lg', 'xl'];
@@ -38,6 +42,7 @@ function LiveOverlays() {
   const [inner, setInner] = useState<HTMLElement | null>(null);
   const [popover, setPopover] = useState<HTMLElement | null>(null);
   const [answer, setAnswer] = useState('');
+  const [side, setSide] = useState(false);
   const confirm = useConfirm();
   const closeDialog = () => { setDialog(false); setInner(null); };
   const ask = async () => {
@@ -47,6 +52,8 @@ function LiveOverlays() {
   return (
     <div style={row}>
       <Button onClick={() => setDialog(true)}>Open dialog</Button>
+      <Button testId="gallery-open-side" onClick={() => setSide(true)}>Open dialog with a side</Button>
+      <SideDialog open={side} onClose={() => setSide(false)} name="live" />
       <Button onClick={() => void ask()}>Ask to confirm</Button>
       <Button onClick={(e) => { const el = e.currentTarget; setPopover((open) => (open ? null : el)); }} aria-expanded={popover !== null}>Toggle popover</Button>
       {answer ? <span style={caption}>Last confirm: {answer}</span> : null}
@@ -78,6 +85,40 @@ function LiveOverlays() {
   );
 }
 
+const VERSIONS = [
+  { id: '1.3.0', date: '30 Dec 2026', badge: <Badge tone="accent">New</Badge> },
+  { id: '1.2.8', date: '8 Dec 2026', badge: <Badge tone="ok">Installed</Badge> },
+  ...['1.2.7', '1.2.6', '1.2.5', '1.2.4', '1.2.3', '1.2.1', '1.2.0'].map((id) => ({ id, date: '10 Nov 2026', badge: null })),
+];
+
+/** A dialog with a side: a list on the ground, what is chosen on the sheet. The arrows choose at once. */
+function SideDialog({ inline = false, open = true, onClose = noop, name }: { inline?: boolean; open?: boolean; onClose?: () => void; name: string }) {
+  const [version, setVersion] = useState('1.3.0');
+  return (
+    <Dialog
+      inline={inline}
+      open={open}
+      onClose={onClose}
+      size="xl"
+      title="What is new"
+      testId={`gallery-side-${name}`}
+      side={(
+        <PanelList role="listbox" ariaLabel={`Versions (${name})`}>
+          {VERSIONS.map((v) => <Item key={v.id} title={v.id} description={v.date} meta={v.badge} selected={v.id === version} onFocus={() => setVersion(v.id)} onClick={() => setVersion(v.id)} />)}
+        </PanelList>
+      )}
+    >
+      <div style={{ padding: 'var(--space-7) calc(var(--space-8) + var(--control-h-lg)) var(--space-4) var(--space-8)' }}>
+        <h3 style={{ margin: 0, fontSize: 'var(--text-2xl)', fontWeight: 'var(--weight-semibold)' }}>Talking with agents</h3>
+        <p style={text}>unimux {version}</p>
+      </div>
+      <div className="ui-scroll-edges ui-scroll-edges--top" role="region" aria-label={`Notes (${name})`} tabIndex={0} style={{ flex: 1, minHeight: 0, padding: 'var(--space-4) var(--space-8) var(--space-8)', overflowY: 'auto' }}>
+        {Array.from({ length: 9 }, (_, i) => <p key={i} style={{ ...text, maxWidth: 580, marginBottom: 'var(--space-5)' }}>Next to the grid of terminals there is a second mode now: talking with agents that have a name and a face. Projects, grids and settings stay as they are.</p>)}
+      </div>
+    </Dialog>
+  );
+}
+
 function OverlaysGallery() {
   return (
     <div>
@@ -100,6 +141,8 @@ function OverlaysGallery() {
             </Dialog>
           </Sample>
         ))}
+        <Sample label="xl with a side"><div style={{ width: 'var(--dialog-w-xl)', height: 440 }}><SideDialog inline name="wide" /></div></Sample>
+        <Sample label="the same under 680 px: the side is gone, the body has to offer the list"><div style={{ width: 600, height: 240 }}><SideDialog inline name="narrow" /></div></Sample>
         <Sample label="not dismissable">
           <Dialog inline open onClose={noop} size="sm" title="Installing" dismissable={false}>
             <p style={text}>No close button, Esc and the scrim do nothing.</p>
