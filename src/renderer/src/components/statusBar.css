@@ -11,6 +11,8 @@
 .statusbar-dot { flex: none; display: grid; place-items: center; width: var(--icon-sm); height: var(--icon-sm); color: var(--text-muted); }
 .statusbar-dot::before { content: ''; width: var(--badge-dot); height: var(--badge-dot); border-radius: 50%; background: currentColor; }
 .statusbar-dot.is-ok { color: var(--status-ok); }
+/* News of an update nobody has looked at yet. */
+.statusbar-news { display: inline-block; width: var(--badge-dot); height: var(--badge-dot); margin-left: var(--space-3); border-radius: 50%; background: var(--accent); vertical-align: middle; }
 /* The bar of a spoken conversation stands in the middle of it, clear of its two buttons (agent/voice/voiceTalk.css). */
 :root[data-voice-bar='bottom'] .statusbar { height: var(--voice-foot); }
 /* It takes the room between the two buttons, also while it is empty. */

@@ -1689,15 +1689,15 @@ export const SURFACES = [
     check: (page) => checkDialog(page, 'dialog-conversation-search', 'conv-query'),
   },
   {
-    // Plan 02 DS-6.8: "What's new" with the release notes, or with its message when GitHub cannot be reached.
+    // "What's new": the versions, and beside them the notes of the one that runs, which are there without GitHub too. The keys are on its row.
     id: 'changelog',
     root: tid('dialog-changelog'),
     async open(page) {
       await openDialog(page, `{ modal: { kind: 'changelog' } }`, 'dialog-changelog');
-      await waitFor(page, `!!document.querySelector(${js(`${tid('dialog-changelog')} section, ${tid('dialog-changelog')} [role="alert"]`)}) && !document.querySelector(${js(`${tid('dialog-changelog')} .ui-spinner`)})`, 30000, 'the release notes');
+      await waitFor(page, `!!document.querySelector(${js(`${tid('news-page')} .news-text`)}) && !document.querySelector(${js(`${tid('dialog-changelog')} .ui-skeleton`)}) && !!document.activeElement?.closest(${js(tid('news-versions'))})`, 30000, 'the release notes');
       await settle(page);
     },
-    check: (page) => checkDialog(page, 'dialog-changelog', 'dialog-changelog'),
+    check: (page) => checkDialog(page, 'dialog-changelog'),
   },
   {
     // Plan 02 DS-6.8: the first screen of a new installation; the language list has the focus.

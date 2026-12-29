@@ -820,7 +820,7 @@ Rows keep the exact case name (the counter matches them). Rust tests are named `
 | changelog | removes the title, the download guide and housekeeping lines | unimux-files changelog::tests::removes_the_title_the_download_guide_and_housekeeping_lines; tests/golden_g8.rs::releases_match_the_ts_reference | ported |
 | changelog | lists published releases newest first and skips drafts and non-version tags | unimux-files changelog::tests::lists_published_releases_newest_first_and_skips_drafts_and_non_version_tags; tests/golden_g8.rs::releases_match_the_ts_reference | ported |
 | changelog | compares versions numerically | unimux-files changelog::tests::compares_versions_numerically | ported |
-| changelog | turns markdown into blocks without ever producing HTML | parseNotes / parseInline stay in src/shared/changelog.ts for the renderer | renderer-only |
+| changelog | turns markdown into blocks without ever producing HTML | parseInline (src/shared/changelog.ts) and parseNews (src/shared/news.ts) stay in TS for the renderer | renderer-only |
 | changelog | fetches once, serves the fresh copy and refetches when forced | unimux-files changelog::tests::fetches_once_serves_the_fresh_copy_and_refetches_when_forced | ported |
 | changelog | deduplicates concurrent requests | unimux-files changelog::tests::deduplicates_concurrent_requests | ported |
 | changelog | falls back to the saved copy offline and reports the error | unimux-files changelog::tests::falls_back_to_the_saved_copy_offline_and_reports_the_error | ported |

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// The sign-in, install, agent question, conversation search and changelog dialogs, the help card, the language screen and the
+// The sign-in, install, agent question and conversation search dialogs, the help card, the language screen and the
 // start and fallback screens on the design system (1.3.0): their hooks, keyboard, focus and layers.
 import { readFileSync } from 'node:fs';
 import { act } from 'react';
@@ -19,7 +19,7 @@ const hit = (id: string, title: string) => ({
 });
 const mc = {
   startLogin: vi.fn(), cancelLogin: vi.fn(), makeMainAccount: vi.fn(), installOptions: vi.fn(), startInstall: vi.fn(), cancelInstall: vi.fn(),
-  getChangelog: vi.fn(), answerConfirm: vi.fn(async () => true), search: vi.fn(), openExternal: vi.fn(),
+  answerConfirm: vi.fn(async () => true), search: vi.fn(), openExternal: vi.fn(),
   searchProject: vi.fn(), replaceInProject: vi.fn(),
 };
 const handlers = new Map<string, Set<(payload: unknown) => void>>();
@@ -60,7 +60,6 @@ beforeEach(() => {
   mc.startLogin.mockResolvedValue({ ok: true, sessionId: 's1', ptyId: 'login:s1' });
   mc.installOptions.mockResolvedValue({ cli: 'claude', options: [{ method: 'native', command: 'irm x' }, { method: 'npm', command: 'npm i -g y' }] });
   mc.startInstall.mockResolvedValue({ ok: true, sessionId: 'i1', ptyId: 'install:i1' });
-  mc.getChangelog.mockResolvedValue({ entries: [{ version: '1.2.9', date: '2026-12-10', notes: '### Added\n- **Bold** `code`' }], stale: false });
   mc.search.mockResolvedValue({ hits: [hit('a', 'First'), hit('b', 'Second')], total: 2, conversations: 2, projects: [], indexing: null, tookMs: 3 });
 });
 
@@ -176,6 +175,7 @@ describe('the question of an agent', () => {
   it('is the top layer over an open dialog', async () => {
     await show(h('div', null, h(Modals), h(McpAppDialog)));
     await act(async () => { store.setUi({ modal: { kind: 'changelog' } }); });
+    await vi.waitFor(() => expect(tid('dialog-changelog')).not.toBeNull());
     await ask('q3');
     await press(document.activeElement!, 'Escape');
     expect([mc.answerConfirm.mock.calls, tid('dialog-mcp-app'), !!tid('dialog-changelog')]).toEqual([[['q3', false]], null, true]);
@@ -339,26 +339,6 @@ describe('find and replace', () => {
     await asked(2);
     await answers[1](none);
     expect(tid('find-status')!.textContent).toBe('Brak wyników');
-  });
-});
-
-describe("what's new", () => {
-  it('shows the notes and loads them again', async () => {
-    await open({ modal: { kind: 'changelog' } });
-    await vi.waitFor(() => expect(tid('dialog-changelog')!.textContent).toContain('v1.2.9'));
-    expect([tid('dialog-changelog')!.querySelector('strong')!.textContent, isDialog('dialog-changelog')]).toEqual(['Bold', ['dialog', 'true']]);
-    expect(await axeViolations(tid('dialog-changelog')!)).toEqual([]);
-    await vi.waitFor(() => expect((tid('dialog-changelog-refresh') as HTMLButtonElement).disabled).toBe(false));
-    await click(tid('dialog-changelog-refresh'));
-    expect(mc.getChangelog.mock.calls).toEqual([[false], [true]]);
-    await click(tid('dialog-changelog-open-github'));
-    expect(mc.openExternal).toHaveBeenCalled();
-  });
-
-  it('says when the list could not be loaded', async () => {
-    mc.getChangelog.mockResolvedValue({ entries: [], stale: false, error: 'offline' });
-    await open({ modal: { kind: 'changelog' } });
-    await vi.waitFor(() => expect(tid('dialog-changelog')!.querySelector('[role="alert"]')?.textContent).toContain('Nie udało się pobrać listy zmian.'));
   });
 });
 
