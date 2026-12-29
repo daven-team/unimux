@@ -16,6 +16,7 @@ mod mac_notify;
 pub mod notify;
 pub mod power;
 pub mod screen;
+pub mod screen_picture;
 pub mod shell;
 pub mod sound;
 pub mod taskbar;
