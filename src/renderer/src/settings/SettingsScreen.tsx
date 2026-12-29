@@ -40,7 +40,8 @@ export function SettingsScreen() {
     if (isOpen) {
       isClosedByX.current = false;
       closeFloating();
-      screen.current?.focus({ preventScroll: true });
+      // The bar of a spoken conversation stands over them, and its button may be held.
+      if (!document.activeElement?.closest('.voice-box')) screen.current?.focus({ preventScroll: true });
     } else if (isClosedByX.current) {
       const el = opener.current?.isConnected ? opener.current : document.querySelector<HTMLElement>('[data-testid="titlebar-settings"]');
       el?.focus({ preventScroll: true });

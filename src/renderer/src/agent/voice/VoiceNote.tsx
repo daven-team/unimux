@@ -1,4 +1,4 @@
-/** The line under the field that says what the user has to know of the voice: once that all of it stays here, and what went wrong. */
+/** The line at the field that says what the user has to know of the voice: once that all of it stays here, and what went wrong. */
 import type { VoiceUse } from '../../../../shared/voice';
 import { useI18n } from '../../i18n';
 import { Problem } from '../../ui/Problem';

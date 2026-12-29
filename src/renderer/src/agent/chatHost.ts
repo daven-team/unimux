@@ -48,6 +48,8 @@ export interface ChatHost {
   openAside?(threadId: string, question?: string): void;
   /** Begins a spoken conversation; `key`: the one of the composer. Only in the main window, which can stay in view. */
   startTalk?(key: string): void;
+  /** Over the message field, the place of a conversation with this chat; `id`: the key of the composer. */
+  TalkPlace?: ComponentType<{ id: string }>;
   /** What Git and the files say of a project. The small chat may not ask. */
   readFacts?(projectId: string): Promise<ProjectFacts | null>;
   /** What the names of its files alone say, long before Git has answered. */

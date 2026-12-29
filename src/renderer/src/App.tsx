@@ -301,7 +301,7 @@ async function bootRest(mcpInfo: Awaited<ReturnType<typeof window.mc.getMcpInfo>
 // Parts without props, created once: when the app re-renders (a side panel edge dragged, a view switched) React skips them;
 // they follow the store through their own selectors.
 const titleBar = <TitleBar />;
-// The bar of a spoken conversation, over every page.
+// The bar of a spoken conversation: in its chat, and at the bottom of every other page.
 const VoiceBar = lazy(() => import('./agent/voice/VoiceBarHost').then((m) => ({ default: m.VoiceBarHost })));
 function VoiceBarPlace() {
   return useFeature('voice') ? <Suspense fallback={null}><VoiceBar /></Suspense> : null;
