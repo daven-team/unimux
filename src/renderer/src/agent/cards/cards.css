@@ -28,6 +28,8 @@
 
 .chat-command { flex: 1; min-width: 0; font-family: var(--font-mono); }
 .chat-command__cwd { display: block; overflow: hidden; color: var(--text-muted); font-size: var(--text-xs); text-overflow: ellipsis; white-space: nowrap; }
+/* Where a command would run is part of what the user agrees to: never cut there. */
+.chat-command__cwd--whole { overflow: visible; white-space: pre-wrap; overflow-wrap: anywhere; }
 .chat-command__text { max-height: 160px; overflow-y: auto; color: var(--text-primary); white-space: pre-wrap; overflow-wrap: anywhere; }
 /* A line of a program is not wrapped: its columns would fall apart. */
 .chat-output { max-height: 480px; }

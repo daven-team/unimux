@@ -55,7 +55,7 @@ function Command({ request, cwd }: RequestProps) {
   return (
     <>
       <CodeBox className="chat-request__code" label={tr('Polecenie')}>
-        {folder && folder !== '.' && <span className="chat-command__cwd">{visibleText(folder)}</span>}
+        {folder && folder !== '.' && <span className="chat-command__cwd chat-command__cwd--whole">{visibleText(folder)}</span>}
         {/* The summary may be cut. */}
         {visibleText(textOf(details.command) || request.summary)}
       </CodeBox>

@@ -7,6 +7,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { scrubAppEnv } from './app-env.mjs';
+import { freshUi } from './fresh-ui.mjs';
 import { bridgeCall, isMainPage, killAppTreeAndWait, mainControl, quitApp, requireBuild, spawnApp } from './real-app.mjs';
 import { tid } from './testids.mjs';
 
@@ -116,6 +117,7 @@ async function connectApp({ child, port, options, stderr }) {
   let next = 0;
   const pending = new Map();
   const connect = async (url) => {
+    await freshUi(url);
     ws = new WebSocket(url);
     await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject; });
     ws.onmessage = (e) => { const m = JSON.parse(e.data); pending.get(m.id)?.(m); pending.delete(m.id); };
