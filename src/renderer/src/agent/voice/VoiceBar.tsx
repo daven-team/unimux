@@ -30,6 +30,7 @@ import { LanguageButton } from './LanguageButton';
 import { useTalk } from './talkState';
 import { faultKey, hintWords, stateWords } from './talkWords';
 import { spokenLanguage } from './voiceStatus';
+import '../../ui/Card.css';
 import '../../ui/Popover.css';
 import './voiceTalk.css';
 
@@ -206,7 +207,7 @@ function Bar({ state }: { state: TalkState }) {
     );
   }
   return (
-    <section className={cx('voice-bar ui-popover', isSmall && 'is-small')} aria-label={tr('Rozmowa: {name}', { name: agent.name })} data-testid="voice-bar" data-state={phase} data-place={isSmall ? 'foot' : 'chat'} data-keeps-clear={isSmall ? '' : undefined}>
+    <section className={cx('voice-bar', isSmall ? 'ui-popover is-small' : 'ui-card')} aria-label={tr('Rozmowa: {name}', { name: agent.name })} data-testid="voice-bar" data-state={phase} data-place={isSmall ? 'foot' : 'chat'} data-keeps-clear={isSmall ? '' : undefined}>
       <div className="voice-bar__row">
         {isSmall && (
           <Button variant="ghost" size="sm" className="voice-bar__who" aria-label={`${agent.name} - ${tr('Otwórz czat')}`} title={tr('Otwórz czat')} testId="voice-chat" onClick={openChatOf}>

@@ -160,7 +160,7 @@ try {
   console.error(error);
 } finally {
   if (child) await killTree(child);
-  rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 });
 }
 console.log(problems.length ? `FAILED: ${problems.length}` : 'all good');
 process.exit(problems.length ? 1 : 0);

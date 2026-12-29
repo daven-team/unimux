@@ -4,10 +4,7 @@
 /* In its chat: a pill in the middle over the message field. Its corners stay when a line stands under the row. */
 .voice-place { flex: none; }
 .voice-place:not(:has(.voice-bar)) { display: none; }
-.voice-bar { box-sizing: border-box; width: 440px; max-width: 100%; margin: 0 auto; padding: 3px; border-radius: calc(var(--control-h-md) / 2 + 4px); }
-/* It has the ground of a popover but stands in the page, where it is part of the chat and needs no shadow. */
-.voice-bar.ui-popover { position: static; max-height: none; overflow: visible; }
-.voice-place .voice-bar { box-shadow: none; }
+.voice-bar { box-sizing: border-box; width: 440px; max-width: 100%; margin: 0 auto; padding: 3px; border-radius: calc(var(--control-h-md) / 2 + 4px); background: var(--surface-popover); }
 .voice-bar__row { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
 .voice-bar__row > :is(.ui-button, .ui-icon-button) { flex: none; border-radius: var(--radius-pill); }
 
@@ -34,7 +31,7 @@
    the longest language too, and gets narrower instead. Under the menus and the dialogs. */
 .voice-float { position: fixed; right: 0; bottom: 0; left: 0; z-index: calc(var(--z-sticky) + 1); display: flex; align-items: center; justify-content: center; box-sizing: border-box; height: var(--voice-foot); padding: 0 var(--voice-foot-side); pointer-events: none; }
 .voice-float > .voice-box { min-width: 0; }
-.voice-bar.is-small { width: 540px; border-radius: var(--radius-pill); pointer-events: auto; }
+.voice-bar.is-small { position: static; width: 540px; border-radius: var(--radius-pill); pointer-events: auto; }
 .voice-bar.is-small .voice-bar__row > .voice-bar__who { flex: 0 1 auto; min-width: 32px; max-width: 160px; padding: 0 var(--space-4) 0 var(--space-2); color: var(--text-primary); }
 .voice-bar__who > .ui-button__label { display: flex; min-width: 0; align-items: center; gap: var(--space-3); }
 /* What is wrong, in the place of what goes on: two lines at most. */
