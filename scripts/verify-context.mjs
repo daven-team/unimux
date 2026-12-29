@@ -24,7 +24,7 @@ const FULL = {
 };
 /** What the chat says after a summary, and the ring. */
 const SHORTER = { claude: ['162 tys. -> 18 tys.', 9], codex: ['162 tys. -> 500', 0], pi: ['85 tys. -> 900', 1], opencode: ['120 tys. -> 50', 0] };
-const shorter = (agent) => `Skrócono rozmowę: ${SHORTER[agent][0]} tokenów`;
+const shorter = (agent) => `Skompaktowano rozmowę: ${SHORTER[agent][0]} tokenów`;
 const COMPACT = tid('chat-context-compact');
 
 const ringOf = (ui, page) => page.evaluate(`document.querySelector(${js(tid('chat-context'))})?.getAttribute('aria-label') ?? null`);
@@ -115,7 +115,7 @@ async function main() {
   await check('claude: a second one says that there is nothing to do', async () => {
     await app.show(ids.claude);
     await command('/compact');
-    await says('Nie ma jeszcze czego skracać.');
+    await says('Nie ma jeszcze czego kompaktować.');
     return ringIs(9);
   });
   for (const agent of AGENTS) {
@@ -123,7 +123,7 @@ async function main() {
       await app.show(ids[agent]);
       await app.say(ids[agent], SAYS.fails);
       await command('/compact');
-      await says(agent === 'opencode' ? 'Odpowiedź agenta na prośbę o skrócenie rozmowy:' : 'Nie udało się skrócić rozmowy:');
+      await says(agent === 'opencode' ? 'Odpowiedź agenta na prośbę o skompaktowanie rozmowy:' : 'Nie udało się skompaktować rozmowy:');
       const words = await app.lastWords();
       if (!words.includes(REASON.slice(0, -1))) return words;
       const isRight = await ringIs(FULL[agent][0]);

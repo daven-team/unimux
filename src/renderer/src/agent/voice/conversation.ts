@@ -425,8 +425,9 @@ function converse(first: string): Conversation {
     if (session !== null) void window.mc.voice.close(session).catch(() => undefined);
     session = null;
     now = null;
-    useVoice.setState({ talk: null });
+    // The bar goes from where it stands.
     useTalk.setState(NO_TALK);
+    useVoice.setState({ talk: null });
   }
 
   stops.push(

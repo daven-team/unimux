@@ -610,15 +610,16 @@ function ThreadComposer({ threadId }: { threadId: string }) {
       void (taker ? answer(input) : sendToThread(threadId, input, mode));
     },
   };
-  const { Project } = chatHost();
+  const { Project, TalkPlace } = chatHost();
   return (
     <div className="chat-dock">
       <ChatFailureNote id={threadId} provider={thread?.provider} />
       <QueuePanel threadId={threadId} />
       <HeldHint threadId={threadId} card={card} />
       {Project && <Project threadId={threadId} />}
-      {thread?.channelId === undefined ? <MessageBox {...box} /> : <GroupBox {...box} channelId={thread.channelId} agentRef={thread.agentRef} />}
       <VoiceNote id={threadId} />
+      {TalkPlace && <TalkPlace id={threadId} />}
+      {thread?.channelId === undefined ? <MessageBox {...box} /> : <GroupBox {...box} channelId={thread.channelId} agentRef={thread.agentRef} />}
     </div>
   );
 }
@@ -680,11 +681,13 @@ function DraftComposer({ draft, onFirstSend }: DraftComposerProps) {
     if (now) noteBegun(id, null);
   });
 
-  const { Project } = chatHost();
+  const { Project, TalkPlace } = chatHost();
   return (
     <div className="chat-dock">
       <ChatFailureNote id={id} provider={provider} />
       {Project && <Project draft={draft} />}
+      <VoiceNote id={id} />
+      {TalkPlace && <TalkPlace id={id} />}
       <MessageBox
         id={id}
         field={field}
@@ -694,7 +697,6 @@ function DraftComposer({ draft, onFirstSend }: DraftComposerProps) {
         placeholder={placeholder}
         onSend={(input) => void start(input)}
       />
-      <VoiceNote id={id} />
     </div>
   );
 }

@@ -186,6 +186,12 @@ describe('the live line', () => {
     vi.useRealTimers();
   });
 
+  it('calls a compaction what its button calls it', async () => {
+    await stream(begin, compacting);
+    await wait(1000);
+    expect(text()).toBe('Compacting the conversation');
+  });
+
   it('comes after a moment, keeps its height until then, and goes with the turn', async () => {
     expect(q('chat-live')).toBeNull();
     await stream(begin);

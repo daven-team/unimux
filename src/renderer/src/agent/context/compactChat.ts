@@ -12,5 +12,5 @@ export async function compactChat(threadId: string): Promise<void> {
   const { code, key, message } = failure;
   // These two codes mean nothing without the words of the service.
   const reason = key === undefined && message && (code === 'failed' || code === 'refused') ? errorText(message) : null;
-  toast(reason === null ? tr(failureText(failure)) : tr('Nie udało się skrócić rozmowy: {reason}', { reason }), 'error');
+  toast(reason === null ? tr(failureText(failure)) : tr('Nie udało się skompaktować rozmowy: {reason}', { reason }), 'error');
 }

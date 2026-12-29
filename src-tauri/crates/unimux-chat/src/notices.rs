@@ -135,11 +135,11 @@ pub const CANCEL: &str = "Anuluj";
 
 /// In `src/shared/chatContextMessages.ts`. A summary of a chat without a conversation; the notice of one that found nothing says
 /// the same.
-pub const NOTHING_TO_COMPACT: &str = "Nie ma jeszcze czego skracać.";
+pub const NOTHING_TO_COMPACT: &str = "Nie ma jeszcze czego kompaktować.";
 /// `{said}`: all that is known of a summary, in the words of the agent. In the same table, like those up to `CODEX_CONFIG`.
-pub const COMPACT_SAID: &str = "Odpowiedź agenta na prośbę o skrócenie rozmowy: {said}";
+pub const COMPACT_SAID: &str = "Odpowiedź agenta na prośbę o skompaktowanie rozmowy: {said}";
 /// The agent said nothing.
-pub const COMPACT_UNSURE: &str = "Agent nie potwierdził, że skrócił rozmowę.";
+pub const COMPACT_UNSURE: &str = "Agent nie potwierdził, że skompaktował rozmowę.";
 pub const CLAUDE_NO_ASIDES: &str = "Ta wersja Claude Code nie odpowiada na pytania poboczne. Zaktualizuj ją.";
 pub const CLAUDE_STILL_STARTS: &str = "Claude Code jeszcze się uruchamia. Zadaj pytanie ponownie za chwilę.";
 /// The MCP servers that a side question must not start are not known.

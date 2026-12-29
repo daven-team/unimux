@@ -36,7 +36,7 @@ function textOf(live: Live, tr: Say): string {
       return live.max === null
         ? tr('Zapytanie się nie udało, próbuje ponownie ({attempt})', { attempt: live.attempt })
         : tr('Zapytanie się nie udało, próbuje ponownie ({attempt} z {max})', { attempt: live.attempt, max: live.max });
-    case 'compacting': return tr('Skraca rozmowę, żeby zmieściła się w modelu');
+    case 'compacting': return tr('Kompaktuje rozmowę');
     case 'step': return 'text' in live.label ? live.label.text : tr(live.label.key, live.label.params);
     case 'plan': return tr('Krok planu: {text}', { text: live.text });
     case 'writing': return tr('Pisze odpowiedź');

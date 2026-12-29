@@ -7,7 +7,7 @@ import type { ApprovalRequest, ThreadEvent } from '../src/shared/chatEvents';
 import type { Heard, VoiceResult } from '../src/shared/voice';
 import { axeViolations, mount, type Mounted } from './helpers/dom';
 
-vi.mock('../src/renderer/src/files', () => ({ openLocalFile: vi.fn(), openFile: vi.fn(), showTerminalTabs: vi.fn(), leaveMainViews: vi.fn() }));
+vi.mock('../src/renderer/src/files', async (original) => ({ ...await original<object>(), openLocalFile: vi.fn(), openFile: vi.fn(), showTerminalTabs: vi.fn(), leaveMainViews: vi.fn() }));
 /** The chat on the screen. */
 const front = vi.hoisted(() => ({ id: '' }));
 vi.mock('../src/renderer/src/agent/agentUi', async (original) => ({ ...await original<object>(), isThreadInFront: (id: string) => id === front.id }));
@@ -48,7 +48,7 @@ vi.mock('../src/renderer/src/agent/voice/player', () => ({
 // A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
 const src = '../src/renderer/src/';
 const load = (path: string) => import(/* @vite-ignore */ src + path);
-let React: any; let PendingApprovals: any; let VoiceBarHost: any; let talk: any; let useTalk: any; let useVoice: any; let useAgentUi: any; let store: any; let useFirstSendCards: any; let toastRows: any;
+let React: any; let PendingApprovals: any; let VoiceBarHost: any; let VoiceBarPlace: any; let talk: any; let useTalk: any; let useVoice: any; let useAgentUi: any; let store: any; let useFirstSendCards: any; let toastRows: any;
 let mounted: Mounted | null = null;
 let threadId = '';
 let threads = 0;
@@ -80,6 +80,7 @@ beforeAll(async () => {
   React = await import('react');
   ({ PendingApprovals } = await load('agent/PendingApprovals'));
   ({ VoiceBarHost } = await load('agent/voice/VoiceBarHost'));
+  ({ VoiceBarPlace } = await load('agent/voice/VoiceBarPlace'));
   talk = { ...await load('agent/voice/talk'), ...await load('agent/voice/conversation') };
   await load('agent/voice/VoiceBar');
   ({ useTalk } = await load('agent/voice/talkState'));
@@ -123,7 +124,7 @@ beforeEach(async () => {
   emit('chat:threads', { upserts: [{ id: threadId, projectId: 'p', provider: 'claude', agentRef: 'builtin:claude', title: 'T', status: 'idle', createdAt: 1, updatedAt: 1 }], removed: [] });
   vi.mocked(window.mc.chat.read).mockResolvedValue({ ok: true, page: { threadId, events: [], cursor: null, hasOlder: false, wireSeq: 0 } });
   await chatWire().setVisible(threadId);
-  mounted = await mount(React.createElement(React.Fragment, null, React.createElement(PendingApprovals, { threadId }), React.createElement(VoiceBarHost)));
+  mounted = await mount(React.createElement(React.Fragment, null, React.createElement(PendingApprovals, { threadId }), React.createElement(VoiceBarPlace, { id: threadId }), React.createElement(VoiceBarHost)));
 });
 afterEach(async () => {
   act(() => talk.endTalk());
@@ -203,8 +204,12 @@ describe('a spoken conversation', () => {
     await begin();
     await speak('Zrób to.');
     expect($('voice-stop')!.getAttribute('aria-label')).toBe('Zatrzymaj');
+    // In its chat the composer has the button for that.
+    expect(($('voice-stop') as HTMLButtonElement).disabled).toBe(true);
+    await act(async () => { store.setUi({ settingsActive: true }); });
     act(() => $('voice-stop')!.click());
     await pass();
+    await act(async () => { store.setUi({ settingsActive: false }); });
     expect(interrupt.mock.calls).toEqual([[threadId]]);
   });
 
@@ -388,7 +393,7 @@ describe('a voice never decides', () => {
   it.each<[string, ThreadEvent]>([['a permission', asks({})], ['a plan', plan], ['the form of a program', form]])('about %s', async (_, card) => {
     await begin();
     await push(card);
-    expect([$('voice-bar')?.dataset.state, $('voice-hold'), $('voice-needs-you')?.textContent]).toEqual(['needsYou', null, 'Czeka na Twoją decyzję']);
+    expect([$('voice-bar')?.dataset.state, $('voice-hold'), $('voice-state')?.textContent]).toEqual(['needsYou', null, 'Czeka na Twoją decyzję']);
     expect(said()).toEqual(['Agent prosi o zgodę. Zdecyduj na ekranie.']);
     for (const word of ['tak', 'nie', 'true']) await speak(word);
     nothing();
@@ -592,6 +597,56 @@ describe('a voice never decides', () => {
 });
 
 describe('the bar', () => {
+  const settings = (settingsActive: boolean) => act(async () => { store.setUi({ settingsActive }); });
+  const isAtFoot = () => document.documentElement.dataset.voiceBar === 'bottom';
+
+  it('goes from its chat to the foot of the other pages and back: the same bar, with its focus and the button still held', async () => {
+    await begin();
+    const [bar, hold] = [$('voice-bar')!, $('voice-hold')!];
+    expect([bar.closest('.voice-place') !== null, isAtFoot(), $('voice-chat'), document.activeElement === hold]).toEqual([true, false, null, true]);
+    await act(async () => { hold.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true })); });
+    await settings(true);
+    expect([$('voice-bar') === bar, bar.closest('.voice-float') !== null, isAtFoot(), document.activeElement === hold, state().ear]).toEqual([true, true, true, true, 'hearing']);
+    expect([$('voice-mode'), $('voice-speed')]).toEqual([null, null]);
+    // Whoever holds it with the keyboard lets go with the focus, so a page that opens leaves it there.
+    await settings(false);
+    expect([$('voice-bar') === bar, bar.closest('.voice-place') !== null, isAtFoot(), document.activeElement === hold, state().ear]).toEqual([true, true, false, true, 'hearing']);
+    expect([voice.open.mock.calls.length, voice.close.mock.calls.length, state().turn]).toEqual([1, 0, 1]);
+  });
+
+  it('leads to its chat by the name, from the settings and from CLI mode', async () => {
+    await begin();
+    await act(async () => { store.setUi({ settingsActive: true }); store.update((st: any) => ({ ...st, settings: { ...st.settings, appMode: 'cli' } })); });
+    act(() => $('voice-chat')!.click());
+    await pass();
+    expect([store.getUi().settingsActive, store.getS().settings.appMode, $('voice-bar')!.closest('.voice-place') !== null]).toEqual([false, 'agent', true]);
+  });
+
+  it('says at the foot of a page what is wrong in the place of what goes on, and has the way out there', async () => {
+    fake.micFault = 'micDenied';
+    await begin();
+    await settings(true);
+    emit('voice:key', true);
+    await settle();
+    expect([$('voice-notice')?.textContent, $('voice-hold'), $('voice-settings') !== null, $('voice-retry') !== null]).toEqual(['Windows nie pozwala używać mikrofonu. Włącz dostęp dla aplikacji klasycznych.', null, true, true]);
+    await settings(false);
+    emit('voice:key', false);
+  });
+
+  it('has the button that stops only while there is something to stop, and the focus goes on', async () => {
+    await begin();
+    const stop = () => $('voice-stop') as HTMLButtonElement;
+    expect(stop().disabled).toBe(true);
+    await speak('Sprawdź testy.');
+    await push({ type: 'turnStarted', turnId: 't' } as never, answer('a', 'Wszystko działa.'));
+    await settle();
+    expect([$('voice-bar')?.dataset.state, stop().disabled]).toEqual(['speaking', false]);
+    stop().focus();
+    act(() => stop().click());
+    await settle();
+    expect([stop().disabled, document.activeElement === $('voice-hold')]).toEqual([true, true]);
+  });
+
   it('speaks while it is held by the keyboard, and lets go with the focus', async () => {
     await begin();
     const hold = $('voice-hold')!;

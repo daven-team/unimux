@@ -180,7 +180,7 @@ describe('the ring of the context', () => {
       await act(async () => { await (await load('agent/context/compactChat')).compactChat(id); });
       toasts.push(last());
     }
-    expect(toasts).toEqual(['Agent jest zajęty', 'Nie udało się skrócić rozmowy: no such session']);
+    expect(toasts).toEqual(['Agent jest zajęty', 'Nie udało się skompaktować rozmowy: no such session']);
   });
 
   it('gives the focus to its first row, and back to the ring with Esc', async () => {
@@ -216,10 +216,10 @@ describe('what the chat says of a summary', () => {
     return text;
   };
   it('has the numbers as the ring says them, the reason, and never a key', async () => {
-    expect(await row('chat.compacted', { before: '167000', after: '18130' })).toBe('Skrócono rozmowę: 167\u00a0tys. -> 18,1\u00a0tys. tokenów');
-    expect(await row('chat.compacted.plain')).toBe('Skrócono rozmowę.');
-    expect(await row('chat.compact.nothing')).toBe('Nie ma jeszcze czego skracać.');
-    expect(await row('chat.compact.failed', { reason: 'too short' }, 'warning')).toContain('Nie udało się skrócić rozmowy: too short');
-    expect(await row('chat.compact.failed', { reason: 'Agent jest zajęty' }, 'warning')).toContain('Nie udało się skrócić rozmowy: Agent jest zajęty');
+    expect(await row('chat.compacted', { before: '167000', after: '18130' })).toBe('Skompaktowano rozmowę: 167\u00a0tys. -> 18,1\u00a0tys. tokenów');
+    expect(await row('chat.compacted.plain')).toBe('Skompaktowano rozmowę.');
+    expect(await row('chat.compact.nothing')).toBe('Nie ma jeszcze czego kompaktować.');
+    expect(await row('chat.compact.failed', { reason: 'too short' }, 'warning')).toContain('Nie udało się skompaktować rozmowy: too short');
+    expect(await row('chat.compact.failed', { reason: 'Agent jest zajęty' }, 'warning')).toContain('Nie udało się skompaktować rozmowy: Agent jest zajęty');
   });
 });
