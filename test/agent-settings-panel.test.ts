@@ -5,19 +5,20 @@ import type { AgentDefinition, AgentEntry, UnimuxAgentFields } from '../src/shar
 import type { SkillEntry } from '../src/shared/skills';
 import { axeViolations, blur, mount, press, typeInto, type Mounted } from './helpers/dom';
 
-// CodeMirror needs a layout; a plain field stands in for it.
+// CodeMirror needs a layout; a plain field stands in for it. Like the editor it shows its keys to its page first and takes Ctrl+Enter for a new line.
 vi.mock('../src/renderer/src/components/LazyTextCodeEditor', async () => {
   const { createElement, useEffect, useRef } = await import('react');
-  type Props = { value: string; onChange: (text: string) => void; ariaLabel: string; autoFocus?: boolean; onApi?: (api: { focus: () => void } | null) => void };
+  type Props = { value: string; onChange: (text: string) => void; ariaLabel: string; autoFocus?: boolean; onKeyDown?: (e: unknown) => void; onApi?: (api: { focus: () => void } | null) => void };
   return {
-    LazyTextCodeEditor: ({ value, onChange, ariaLabel, autoFocus, onApi }: Props) => {
+    LazyTextCodeEditor: ({ value, onChange, ariaLabel, autoFocus, onKeyDown, onApi }: Props) => {
       const field = useRef<HTMLTextAreaElement>(null);
       useEffect(() => {
         if (autoFocus) field.current!.focus();
         onApi?.({ focus: () => field.current!.focus() });
         return () => onApi?.(null);
       }, []);
-      return createElement('textarea', { ref: field, 'data-testid': 'instructions', value, 'aria-label': ariaLabel, onChange: (e: { target: { value: string } }) => onChange(e.target.value) });
+      return createElement('textarea', { ref: field, 'data-testid': 'instructions', value, 'aria-label': ariaLabel, onChange: (e: { target: { value: string } }) => onChange(e.target.value),
+        onKeyDownCapture: onKeyDown, onKeyDown: (e: { key: string; ctrlKey: boolean; preventDefault: () => void }) => { if (e.ctrlKey && e.key === 'Enter') { e.preventDefault(); onChange(`${value}\n`); } } });
     },
   };
 });
@@ -323,6 +324,18 @@ describe('the agent of the user', () => {
     await answerDrop('yes');
     await settle();
     expect([disk().def.instructions, q('agent-panel-writing')]).toEqual(['Read them twice.', null]);
+  });
+
+  it('saves the instructions with the key of every other window, and once', async () => {
+    await chat(OWN);
+    for (const [at, text] of [['instructions', 'By key'], ['agent-panel-save', 'By key again']]) {
+      await click(q('agent-panel-instructions'));
+      await typeInto(field('instructions'), text);
+      save.mockClear();
+      await press(q(at), 'Enter', { ctrlKey: true, code: 'Enter' });
+      await settle();
+      expect([disk().def.instructions, q('agent-panel-writing'), save.mock.calls.length]).toEqual([text, null, 1]);
+    }
   });
 
   it('keeps the typed text on a conflict until the file is read again', async () => {
