@@ -163,9 +163,11 @@ export function goneAgents(
 /** Those who were used last greet the user at the next start (bridge/openingPlay.ts). `threads`: the newest first. */
 export function keepLastFaces(threads: readonly ChatThread[], agents: readonly AgentSummary[]): void {
   const last = new Map<string, Guest>();
-  for (const { agentRef } of threads) {
-    const agent = last.size < SEATS ? agents.find((one) => one.agentRef === agentRef) : undefined;
+  // Each agent is looked for once: this runs with every change of a chat, and there may be thousands of them.
+  for (const ref of new Set(threads.map(({ agentRef }) => agentRef))) {
+    const agent = agents.find((one) => one.agentRef === ref);
     if (agent) last.set(`${agent.face} ${nearestTint(agent.color)}`, [agent.face, nearestTint(agent.color)]);
+    if (last.size === SEATS) break;
   }
   // Before the agents are read nobody is known, which says nothing about them.
   if (last.size > 0) keepGuests([...last.values()]);
