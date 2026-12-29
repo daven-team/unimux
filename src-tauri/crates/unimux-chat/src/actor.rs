@@ -44,6 +44,7 @@ use crate::approvals::WaitingRequest;
 use crate::caps::SessionOwner;
 use crate::consents::Offer;
 use crate::content::{Found, Keeper, Note};
+use crate::doing::{Doing, Steps};
 use crate::event::{
     Activity, ApprovalOutcome, ApprovalQuestion, ApprovalRequest, ApprovedBy, ChatItem, ChatMedia, FailKind, ItemBody,
     MediaOrigin, NoticeLevel, QueuedMessage, SessionEndReason, ThreadEvent, TitleSource, TurnOrigin, TurnStatus, refuses_model,
@@ -4241,7 +4242,35 @@ impl Actor {
         let mut open = self.open.lock();
         open.on_event(&event);
         open.note_activity(&event, now);
+        let doing = self.note_doing(&event);
         self.shared.wire.push(&self.thread, event, None);
+        // Whoever hears of it may read the thread.
+        drop(open);
+        if let Some(doing) = doing {
+            self.shared.notify(|observer| observer.doing_changed(&self.thread, doing));
+        }
+    }
+
+    /// What it does now, when `event` changed that.
+    fn note_doing(&self, event: &ThreadEvent) -> Option<Option<Doing>> {
+        let is_step = matches!(
+            event,
+            ThreadEvent::TurnStarted { .. }
+                | ThreadEvent::TurnEnded { .. }
+                | ThreadEvent::SessionEnded { .. }
+                | ThreadEvent::ItemStarted { .. }
+                | ThreadEvent::ItemCompleted { .. }
+        );
+        if !is_step {
+            return None;
+        }
+        let mut all = self.shared.steps.lock();
+        let mut own = all.remove(&self.thread);
+        let before = own.as_ref().and_then(Steps::now);
+        Steps::follow(&mut own, event);
+        let now = own.as_ref().and_then(Steps::now);
+        all.extend(own.map(|steps| (self.thread.clone(), steps)));
+        (now != before).then_some(now)
     }
 }
 
