@@ -299,14 +299,15 @@ export const fitsPart = (length: number, next: number, isFirst: boolean): boolea
 
 // ── the language ────────────────────────────────────────────────────────────
 
-/** Letters and small words that tell a language from the other five. */
+/** Letters and small words that tell a language from the other five. What several languages have stands with each of them: counted
+ *  for one alone it would take short sentences of the others. */
 const MARKS: Record<Language, { letters: RegExp; words: Set<string> }> = {
-  pl: { letters: /[ąęłńśźż]/g, words: new Set('i w z na do nie się jest to że oraz lub dla po jak przez od czy już tylko te ten ta są tak przy pod bez co aby może mam gotowe zmiany'.split(' ')) },
-  en: { letters: /(?!)/g, words: new Set('the and is of to it you with this for that are was not have be in on from can will your all has now if'.split(' ')) },
+  pl: { letters: /[ąęłńśźż]/g, words: new Set('i a o w z na do nie się jest to że oraz lub dla po jak przez od czy już tylko te ten ta są tak przy pod bez co aby może mam gotowe zmiany'.split(' ')) },
+  en: { letters: /(?!)/g, words: new Set('the a and is of to it you with this for that are was not have be in on from can will your all has now if'.split(' ')) },
   de: { letters: /[äöüß]/g, words: new Set('der die das und ist nicht ich ein eine mit für auf den dem zu von es im sind werden wird auch noch habe wurde'.split(' ')) },
-  es: { letters: /[ñ¿¡]/g, words: new Set('el la los las que y es en un una con para por del se no está son ya más pero como todo he'.split(' ')) },
-  fr: { letters: /[çèêœûîùë]/g, words: new Set('le la les et est des un une pour dans que vous je ce pas sur avec du au sont plus il nous tout'.split(' ')) },
-  pt: { letters: /[ãõ]/g, words: new Set('o a os as que e é não um uma com para por do da em no na está são mais mas como já foi você'.split(' ')) },
+  es: { letters: /[ñ¿¡]/g, words: new Set('el la los las que y a o no es en un una con para por del se no está son ya más pero como todo he'.split(' ')) },
+  fr: { letters: /[çèêœûîùë]/g, words: new Set('le la les a à en et est des un une pour dans que vous je ce pas sur avec du au sont plus il nous tout'.split(' ')) },
+  pt: { letters: /[ãõçê]/g, words: new Set('o a à os as que e é não um uma com para por do da em no na está são mais mas como já foi você ao seu sua'.split(' ')) },
 };
 
 /** The language of a text of an agent; `null` when it does not tell. */
@@ -329,6 +330,9 @@ const ECHO_SHARE = 0.7;
 
 /** Whether somebody said anything at all. */
 export const saysSomething = (heard: string): boolean => wordsOf(heard).length > 0;
+
+/** Whether somebody said these words and no others, whatever the signs and capitals. */
+export const saysOnly = (heard: string, words: string): boolean => saysSomething(words) && wordsOf(heard).join(' ') === wordsOf(words).join(' ');
 
 /** Whether the microphone heard the loudspeaker: `read` is what was read just now. */
 export function isEcho(heard: string, read: readonly string[]): boolean {

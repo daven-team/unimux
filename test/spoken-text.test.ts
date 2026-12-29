@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { messages } from '../src/shared/messages';
 import { firstWords, fitsPart, guessLanguage, isEcho, MAX_PIECE, MAX_READ, saysSomething, spokenPieces } from '../src/shared/spokenText';
 
 const read = (markdown: string, isWhole = true): string[] => spokenPieces(markdown, isWhole).map((piece) => ('text' in piece ? piece.text : `<${piece.note}>`));
@@ -113,6 +114,19 @@ describe('the parts of the voice', () => {
       'He corregido el error y ya está todo en el proyecto.', 'J’ai corrigé le bug et les tests sont verts dans le projet.', 'Corrigi o erro e já não há falhas em uma das telas, está tudo certo.',
     ].map(guessLanguage)).toEqual(['pl', 'en', 'de', 'es', 'fr', 'pt']);
     expect(['OK', 'App.tsx', ''].map(guessLanguage)).toEqual([null, null, null]);
+    // The small words of one language are often those of another one, too.
+    expect(['Chodzi o to, a nie o tamto.', 'To zmiana o 3 linie, a nie o 30.', 'Pytam o port, a nie o adres.', 'Zapytaj o nazwę, a potem o hasło.'].map(guessLanguage)).toEqual(['pl', 'pl', 'pl', 'pl']);
+    expect(guessLanguage('Wersja 1.2 idzie do sklepu, a 1.3 do testu.')).not.toBe('pt');
+  });
+
+  it('are seldom in another language than our own sentences', () => {
+    const rows = Object.entries(messages).filter(([key]) => key.length > 12);
+    (['pl', 'en', 'de', 'es', 'fr', 'pt'] as const).forEach((language, i) => {
+      const guesses = rows.map(([key, others]) => guessLanguage(i === 0 ? key : others[i - 1]));
+      const wrong = guesses.filter((guess) => guess !== null && guess !== language).length;
+      expect(wrong / rows.length, language).toBeLessThan(0.01);
+      expect(guesses.filter((guess) => guess === language).length / rows.length, language).toBeGreaterThan(0.4);
+    });
   });
 });
 
