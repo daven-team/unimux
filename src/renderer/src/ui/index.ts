@@ -42,5 +42,5 @@ export { PanelHeader, PanelToolbar, PanelList, PanelListContext, listTarget, typ
 export { Item, ItemButton, type ItemButtonProps, type ItemProps } from './Item';
 export { WindowTabs, tabTarget, type WindowTab, type WindowTabsProps } from './WindowTabs';
 export { Meter, meterTone, type MeterProps } from './Meter';
-export { Ring, type RingProps } from './Ring';
+export { Ring, UsedRing, type RingProps, type UsedRingProps } from './Ring';
 export { autoTone, clampPercent, pointAt, ringArcs, ringRadii, RING_SIZE, RING_STEP, RING_STROKE, type AutoTone, type RingArc, type RingArcs } from './ringGeometry';

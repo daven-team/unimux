@@ -41,9 +41,10 @@ where it says something. The model is shadcn/ui neutral; the parts are our own. 
 | Something failed | `Problem` | What happened, the way out, the raw text behind "Details" |
 | A note in the flow | `Callout` | |
 | Something happened just now | `toast` | |
+| How much of something is used | `Meter` | `pace` marks a point on it. In a small round place `Ring` (what is left, around a provider mark) or `UsedRing` (what is used, in the place of an icon) |
 | A state or a count | `Badge` | `solid`: a number over an icon |
 | Something chosen that can be taken off | `Chip` | |
-| Over the page | `Dialog`, `Popover`, `Menu`, `Tooltip`, `HoverCard` | They bring Esc, the focus and the layer |
+| Over the page | `Dialog`, `Popover`, `Menu`, `Tooltip`, `HoverCard` | They bring Esc, the focus and the layer. In a `Popover` the class `ui-popover__line` stands between what it says and its rows |
 | Waiting | `Skeleton` for what comes, `Spinner` for what runs | |
 
 ## Sizes

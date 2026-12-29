@@ -15,6 +15,12 @@
 /* It gives up height to a low window, and the buttons stay beside its last line. */
 .chat-composer__text { display: flex; flex: 1; flex-direction: column; align-self: stretch; justify-content: flex-end; min-width: 0; min-height: 0; }
 .chat-composer .chat-composer__field { flex: 0 1 auto; min-height: var(--control-h-md); }
+/* A narrow composer gives its room to the words: while the field is empty nothing can be sent, so that button waits until there is
+   something. */
+.chat-dock > .chat-composer { container-type: inline-size; }
+@container (max-width: 419px) {
+  .chat-composer__row:has(.chat-composer__field:placeholder-shown) > .ui-button--primary:disabled:not([aria-busy='true']) { display: none; }
+}
 /* In line with the queue over it and the project under it. */
 .chat-dock > .chat-composer__hint { padding: 0 var(--space-4); }
 /* The menu stays above the field, however many skills there are. */

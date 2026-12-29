@@ -203,6 +203,19 @@ describe('header of a thread', () => {
     expect([q('model-picker').querySelector('[role="listbox"]') !== null, q('model-provider-codex')]).toEqual([true, null]);
   });
 
+  it('begins a new chat with the same agent from "...", after a question; not in a group', async () => {
+    const { noteThread } = await import(/* @vite-ignore */ `${src}agent/threadIndex`);
+    await act(async () => noteThread(thread()));
+    await show();
+    await pick('chat-header-menu', 'chat-new');
+    expect(q('dialog-confirm').textContent).toContain('Start a new chat with Claude Code?');
+    await click(q('confirm-cancel'));
+    expect(ui.useAgentUi.getState().draft).toBeNull();
+    await show({ channelId: 'g' });
+    await click(q('chat-header-menu'));
+    expect([q('chat-new'), q('chat-rename') !== null]).toEqual([null, true]);
+  });
+
   it('opens the picker from the row of a model that was refused', async () => {
     const { openModelPicker } = await import(/* @vite-ignore */ `${src}models/ModelPicker`);
     await show();

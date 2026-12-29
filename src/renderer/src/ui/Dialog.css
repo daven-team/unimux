@@ -28,6 +28,9 @@
   flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   font-size: var(--text-xl); font-weight: var(--weight-semibold); color: var(--text-primary);
 }
+/* A small one asks something, with a name in it: the whole question can be read. */
+.ui-dialog--sm > .ui-dialog__header { align-items: flex-start; }
+.ui-dialog--sm > .ui-dialog__header > .ui-dialog__title { overflow-wrap: anywhere; white-space: normal; line-height: 1.35; }
 .ui-dialog__close { margin: calc(var(--space-2) * -1) calc(var(--space-2) * -1) calc(var(--space-2) * -1) 0; }
 .ui-dialog__body { flex: 1 1 auto; min-height: 0; overflow: auto; padding: var(--space-6) var(--space-7) var(--space-7); }
 /* Above a footer part of the padding stays in place, so scrolled content ends before the buttons, not at them. */

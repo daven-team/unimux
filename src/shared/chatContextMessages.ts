@@ -20,4 +20,6 @@ export const chatContextMessages = {
   'Nie udało się odpowiedzieć na to pytanie.': ['This question could not be answered.', 'Diese Frage konnte nicht beantwortet werden.', 'No se pudo responder a esta pregunta.', 'Impossible de répondre à cette question.', 'Não foi possível responder a esta pergunta.'],
   'Zamknąć pytanie poboczne?': ['Close the side question?', 'Nebenfrage schließen?', '¿Cerrar la pregunta aparte?', 'Fermer la question à part ?', 'Fechar a pergunta à parte?'],
   'Odpowiedzi stąd nie zostaną zapisane.': ['The answers here will not be saved.', 'Die Antworten von hier werden nicht gespeichert.', 'Las respuestas de aquí no se guardarán.', 'Les réponses d’ici ne seront pas enregistrées.', 'As respostas daqui não serão guardadas.'],
+  'Wpisany tekst zniknie.': ['The text you typed will be gone.', 'Der eingegebene Text geht verloren.', 'El texto escrito desaparecerá.', 'Le texte saisi disparaîtra.', 'O texto escrito vai desaparecer.'],
+  'Pytanie może mieć najwyżej {count} znaków.': ['A question can have at most {count} characters.', 'Eine Frage darf höchstens {count} Zeichen haben.', 'Una pregunta puede tener como máximo {count} caracteres.', 'Une question peut contenir au plus {count} caractères.', 'Uma pergunta pode ter no máximo {count} caracteres.'],
 } satisfies Record<string, readonly [string, string, string, string, string]>;

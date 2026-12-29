@@ -1,10 +1,12 @@
 // Gallery: Meter and Ring. Meters in every tone, the auto tone across its thresholds, both sizes and pace ticks; rings in
 // every tone at 26 and 34 px with the provider icon inside, unknown (null) windows, a ring without the inner window, the
-// clamped extremes and pace ticks. Neither primitive is interactive, so there are no hover or focus states to pin.
+// clamped extremes and pace ticks. Neither primitive is interactive, so there are no hover or focus states to pin. The ring of
+// what is used stands in a button, as an icon does.
 import type { CSSProperties, ReactNode } from 'react';
 import { ProviderIcon } from '../../../components/ProviderIcons';
+import { IconButton } from '../../IconButton';
 import { Meter } from '../../Meter';
-import { Ring } from '../../Ring';
+import { Ring, UsedRing } from '../../Ring';
 import type { Tone } from '../../types';
 import type { GallerySection } from '../types';
 
@@ -81,6 +83,17 @@ function RingStates() {
   );
 }
 
+function UsedRings() {
+  return (
+    <div style={row}>
+      {[0, 8, 50, 84, 100].map((used) => <LabelledRing key={used} text={`${used} % used`}><IconButton icon={<UsedRing used={used} />} label={`${used} % used`} /></LabelledRing>)}
+      <LabelledRing text="nearly full"><IconButton icon={<UsedRing used={92} tone="warning" />} label="92 % used" /></LabelledRing>
+      <LabelledRing text="full"><IconButton icon={<UsedRing used={100} tone="danger" />} label="100 % used" /></LabelledRing>
+      <LabelledRing text="its card is open"><IconButton icon={<UsedRing used={8} />} label="8 % used, open" pressed /></LabelledRing>
+    </div>
+  );
+}
+
 function MetersGallery() {
   return (
     <div>
@@ -90,6 +103,8 @@ function MetersGallery() {
       <RingTones />
       <h3 style={heading}>Ring states</h3>
       <RingStates />
+      <h3 style={heading}>What is used, in a button</h3>
+      <UsedRings />
     </div>
   );
 }

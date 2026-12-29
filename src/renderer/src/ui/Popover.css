@@ -10,3 +10,5 @@
 .ui-popover.is-measuring { visibility: hidden; }
 /* In place (the gallery). */
 .ui-popover.is-inline { position: relative; display: inline-block; max-width: none; max-height: none; }
+/* Between what it says and the rows of what can be done, from edge to edge. */
+.ui-popover__line { height: 1px; margin: var(--space-4) calc(var(--space-4) * -1); background: var(--border-subtle); }
