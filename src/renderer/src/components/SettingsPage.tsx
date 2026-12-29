@@ -9,7 +9,8 @@ import { leaveSettings } from '../settings/openSettings';
 import { opensPage, SETTINGS_PAGES, visibleSections, type SettingsPageId, type SettingsSectionId } from '../settings/registry';
 import { SettingsSearch } from '../settings/SettingsSearch';
 import { getS, useStore } from '../store';
-import { Icon, IconButton, Select, Skeleton } from '../ui';
+import { Icon, IconButton, ItemButton, SectionLabel, Select, Skeleton } from '../ui';
+import { PageHead } from '../ui/PageHead';
 import { SettingsHomeContext, SettingsPageContext, SettingsSectionContext, SettingsTargetContext } from './SettingRow';
 
 /** How long a deep link waits for its row: the section's code and the data behind the row may still load. */
@@ -191,8 +192,8 @@ export function SettingsPage() {
       </Select>
       <div role="tablist" className="settings-nav-list" aria-label={tr('Ustawienia')} aria-orientation="vertical">
         {sections.map((section, index) => <Fragment key={section.id}>
-          {section === ownSections[0] && <div role="presentation" className="settings-nav-group">{tr('Ten komputer')}</div>}
-          <button type="button" role="tab" data-testid={`settings-section-${section.id}`}
+          {section === ownSections[0] && <div role="presentation" className="settings-nav-group"><SectionLabel>{tr('Ten komputer')}</SectionLabel></div>}
+          <ItemButton role="tab" density="setting" iconRight={null} testId={`settings-section-${section.id}`} media={<Icon name={section.icon} size={16} />} title={tr(section.titleKey)}
             id={`${settingsId}-section-${section.id}`} aria-controls={`${settingsId}-content`} aria-selected={!searching && section === current}
             tabIndex={section === current ? 0 : -1} ref={(element) => { sectionRefs.current[index] = element; }}
             onClick={() => selectSection(section.id)}
@@ -204,7 +205,7 @@ export function SettingsPage() {
               event.preventDefault();
               selectSection(sections[next].id);
               sectionRefs.current[next]?.focus();
-            }}><Icon name={section.icon} size={16} /><span className="settings-nav-label">{tr(section.titleKey)}</span></button>
+            }} />
         </Fragment>)}
       </div>
     </nav>
@@ -212,10 +213,8 @@ export function SettingsPage() {
       aria-labelledby={searching ? undefined : `${settingsId}-section-${current.id}`} aria-label={searching ? tr('Wyniki wyszukiwania') : undefined} tabIndex={0}>
       {/* While searching, SettingsSearch renders its results here. */}
       {!searching && <div className="settings-column">
-        <div className="settings-head">
-          {page && <IconButton ref={back} icon="arrow-left" label={tr('Wstecz')} testId="settings-back" onClick={closePage} />}
-          <h2 data-testid="settings-content-title">{tr(page ? page.titleKey : current.titleKey)}</h2>
-        </div>
+        <PageHead as="h2" className="settings-head" title={tr(page ? page.titleKey : current.titleKey)} titleTestId="settings-content-title"
+          before={page && <IconButton ref={back} icon="arrow-left" label={tr('Wstecz')} testId="settings-back" onClick={closePage} />} />
         <Body key={`${current.id}.${place.page ?? ''}`} section={current.id} target={place} content={page ? page.component : current.component} onPage={openPage} onHome={focusHome} />
       </div>}
     </div>

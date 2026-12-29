@@ -24,7 +24,8 @@ export function StarterRow({ item, isAdded = false, isBusy = false, onShow, onAd
   const title = tr(item.title);
   return (
     <Item
-      className="starter-row"
+      density="two"
+      keepsActions
       testId={`starter-${item.id}`}
       title={<Clip>{title}</Clip>}
       description={<Clip>{tr(item.about)}</Clip>}

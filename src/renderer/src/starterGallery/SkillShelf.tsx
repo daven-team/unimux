@@ -58,8 +58,8 @@ export function useSkillShelf({ items, skills, query, projectId, onEdit }: Skill
 
   const shelf = found.length > 0 ? (
     <section className="starter-shelf" aria-labelledby={heading} data-testid="skills-ready">
-      <h2 id={heading} className="starter-shelf__title">{tr('Gotowe umiejętności')}</h2>
-      <PanelList ref={list} ariaLabel={tr('Gotowe umiejętności')} className="starter-list">
+      <h2 id={heading} className="ui-page__part">{tr('Gotowe umiejętności')}</h2>
+      <PanelList ref={list} ariaLabel={tr('Gotowe umiejętności')} onPage>
         {found.map((item, at) => (
           <StarterRow
             key={item.id}

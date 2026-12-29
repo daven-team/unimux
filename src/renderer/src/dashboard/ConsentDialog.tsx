@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { intervalText, type ConsentFile } from '../../../shared/dashboard';
 import { formatBytes } from '../../../shared/sftpView';
 import { useI18n } from '../i18n';
-import { Button, Callout, Dialog, Icon, WindowTabs } from '../ui';
+import { Button, Callout, CodeBox, Dialog, Icon, WindowTabs } from '../ui';
 import type { ConsentQuestion } from './consentQueue';
 import { commandText, visibleText } from './scriptText';
 import './dashboard.css';
@@ -106,11 +106,11 @@ export function ConsentDialog({ request, waiting = 0, onAnswer }: ConsentDialogP
         </p>
         <dl className="dash-consent-facts">
           <dt>{tr('Polecenie')}</dt>
-          <dd><code className="dash-consent-value" data-testid="consent-command">{commandText(request.argv)}</code></dd>
+          <dd><CodeBox className="dash-consent-value" label={tr('Polecenie')} testId="consent-command">{commandText(request.argv)}</CodeBox></dd>
           <dt>{tr('Interpreter')}</dt>
-          <dd><code className="dash-consent-value">{visibleText(request.interpreter)}</code></dd>
+          <dd><CodeBox className="dash-consent-value" label={tr('Interpreter')}>{visibleText(request.interpreter)}</CodeBox></dd>
           <dt>{tr('Folder projektu')}</dt>
-          <dd><code className="dash-consent-value">{visibleText(request.projectRoot)}</code></dd>
+          <dd><CodeBox className="dash-consent-value" label={tr('Folder projektu')}>{visibleText(request.projectRoot)}</CodeBox></dd>
           {files.length > 0 && <>
             <dt>{tr('Pliki skryptu')}</dt>
             <dd><ScriptFiles files={files} /></dd>

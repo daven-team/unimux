@@ -14,80 +14,55 @@
 }
 .settings-nav > * { flex: none; }
 .settings-title { margin: 0; padding: var(--space-2) var(--space-4); font-size: var(--text-xl); font-weight: var(--weight-semibold); line-height: 1.4; }
-.settings-nav [role=tab] {
-  display: flex; align-items: center; gap: var(--space-4); box-sizing: border-box; width: 100%; min-height: 36px;
-  margin: 0 0 var(--space-1); padding: var(--space-2) var(--space-4); border: 0; border-radius: var(--radius-sm); background: transparent;
-  color: var(--text-secondary); font-size: var(--text-md); text-align: left; cursor: pointer;
-}
-.settings-nav [role=tab]:hover { background: var(--surface-hover); color: var(--text-primary); }
-.settings-nav [role=tab][aria-selected="true"] { background: var(--surface-selected); color: var(--text-primary); }
-.settings-nav [role=tab]:focus-visible { outline: 1px solid var(--focus-line); outline-offset: -1px; box-shadow: var(--focus-ring); }
-.settings-nav-label { flex: 1; min-width: 0; line-height: 1.45; overflow-wrap: anywhere; }
-.settings-nav-group { padding: var(--space-6) var(--space-4) var(--space-3); color: var(--text-muted); font-size: var(--text-sm); }
+.settings-nav-list { display: flex; flex-direction: column; gap: var(--space-1); }
+.settings-nav-list > .ui-item { min-height: 36px; padding: var(--space-2) var(--space-4); }
+.settings-nav-group { padding-top: var(--space-5); }
 .settings-nav > .settings-nav-select { display: none; }
 
 /* The open section. It is positioned, so the hidden status lines of its rows (.sr-only) scroll with it: laid out against the
    window they would make the window itself scroll, and a search hit would push the title bar out of it. */
-.settings-content { position: relative; flex: 1; min-width: 0; padding: var(--space-8) var(--settings-side) var(--space-8) var(--space-8); overflow-y: auto; container-type: inline-size; }
+.settings-content { position: relative; flex: 1; min-width: 0; padding: var(--space-7) var(--settings-side) var(--space-8) var(--space-8); overflow-y: auto; container-type: inline-size; }
 .settings-content[data-quiet-focus] { outline: none; }
 .settings-content:not([data-quiet-focus]):focus-visible { outline: 1px solid var(--focus-line); outline-offset: -1px; box-shadow: var(--focus-ring); }
 .settings-column { box-sizing: border-box; width: 100%; max-width: var(--page-w-list); margin: 0 auto; }
-.settings-head { display: flex; align-items: center; gap: var(--space-4); min-height: var(--control-h-md); margin-bottom: var(--space-7); }
-.settings-head > h2 { min-width: 0; margin: 0; color: var(--text-primary); font-size: var(--text-2xl); font-weight: var(--weight-semibold); line-height: 1.4; overflow-wrap: break-word; }
+.settings-head { margin-bottom: var(--space-6); }
 .settings-groups { display: flex; flex-direction: column; gap: var(--space-8); }
 
 /* The hits of the search, in place of the section. */
 .settings-results { gap: var(--space-6); padding: 0; }
 .settings-results-group { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
-.settings-results-title { padding: 0 var(--space-4); color: var(--text-muted); font-size: var(--text-sm); }
+.settings-results-title { padding-inline: var(--space-5); }
 
 /* A titled group: the title and its text above one card of rows. */
 .settings-group { min-width: 0; margin: 0; }
-.settings-group-title { margin: 0 0 var(--space-4); color: var(--text-primary); font-size: var(--text-md); font-weight: var(--weight-semibold); }
+.settings-group-title { margin: 0 0 var(--space-4); color: var(--text-primary); font-size: var(--text-lg); font-weight: var(--weight-semibold); }
 .settings-group-desc { max-width: 720px; margin: 0 0 var(--space-4); color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.5; }
-.settings-rows { display: flex; flex-direction: column; min-width: 0; padding: var(--space-2) var(--space-6); }
-.settings-rows > * { margin: 0; padding: var(--space-4) 0; }
-.settings-rows > .ui-empty-state { margin-inline: auto; }
-.settings-rows > * + * { border-top: 1px solid var(--border-subtle); }
 .settings-note { margin: 0; color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.5; }
 
 /* One setting: the title and hint on the left, the control on the right. */
-.setting-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-8); box-sizing: border-box; min-height: 52px; }
+.setting-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-8); }
 .setting-copy { flex: 1; min-width: 0; }
-.setting-copy label { display: block; color: var(--text-primary); font-size: var(--text-md); line-height: 1.5; }
+.setting-copy label { display: block; color: var(--text-primary); font-size: var(--text-lg); line-height: 1.45; }
 .setting-hint { margin-top: var(--space-1); color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.45; }
 .setting-control { display: flex; flex: 0 1 auto; align-items: center; justify-content: flex-end; gap: var(--space-4); min-width: 0; max-width: 42%; }
 .setting-control > .ui-select { max-width: 250px; }
 .setting-control .setting-number { flex: none; width: 88px; }
-.setting-value { color: var(--text-secondary); font-size: var(--text-md); font-variant-numeric: tabular-nums; }
+.setting-value { flex: none; color: var(--text-secondary); font-size: var(--text-md); font-variant-numeric: tabular-nums; }
 
-/* A row that opens a page, and the closed list of the settings of an earlier version: the whole row is a button. It reaches out by
-   its padding and its line of 1px, so its name stands under the names of the other rows. */
-.settings-rows > .setting-link { padding: 0; }
-.setting-link > .ui-button {
-  justify-content: flex-start; gap: var(--space-4); width: calc(100% + 2 * var(--space-4)); height: auto; min-height: 52px; margin: 0 calc(-1 * var(--space-4)); padding: var(--space-4) calc(var(--space-4) - 1px);
-  color: var(--text-primary); font-weight: var(--weight-regular); text-align: left; white-space: normal;
-}
-.setting-link .ui-button__label { display: flex; flex: 1; align-items: center; justify-content: space-between; gap: var(--space-6); line-height: 1.5; }
-.setting-link-title { min-width: 0; }
-.setting-link-value { flex: none; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
-.setting-link .ui-icon { flex: none; color: var(--text-muted); }
-.setting-row > .setting-disclosure { height: auto; min-height: var(--control-h-md); margin-left: calc(-1 * var(--space-4)); padding: var(--space-2) calc(var(--space-4) - 1px); color: var(--text-primary); font-weight: var(--weight-regular); text-align: left; white-space: normal; }
-.setting-disclosure .ui-button__label { display: flex; align-items: center; gap: var(--space-4); line-height: 1.5; }
-.setting-disclosure .ui-icon { flex: none; color: var(--text-muted); }
-.settings-rows > .setting-leftovers { padding: 0 0 0 var(--space-7); }
+/* The closed list of the settings of an earlier version: a row that opens it, and the button that puts them back beside it. */
+.setting-disclosure { display: flex; align-items: center; gap: var(--space-4); padding-right: var(--space-5); }
+.setting-disclosure > .ui-item { flex: 1; width: auto; }
+.setting-leftovers { margin-left: var(--space-6); }
 
-/* One entry of a list page: a folder, an address. */
-.setting-entry { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); min-height: var(--control-h-md); font-size: var(--text-md); }
-.setting-entry > :first-child { min-width: 0; line-height: 1.5; overflow-wrap: anywhere; }
-.setting-entry > code { font-family: var(--font-mono); font-size: var(--text-sm); }
-.consent { display: flex; flex-direction: column; padding-block: var(--space-3); }
-.consent > code { font-family: var(--font-mono); font-size: var(--text-sm); white-space: pre-wrap; }
+.settings-content .ui-item-title code { font-family: var(--font-mono); font-size: var(--text-sm); }
+.consent { display: flex; flex-direction: column; }
+.consent > code { white-space: pre-wrap; }
 .consent__place { color: var(--text-secondary); font-size: var(--text-sm); }
 
-/* The row a hit opened, marked for a moment; the shadow gives the fill some room around the row. */
-.settings-content [data-settings-row] { transition: background-color var(--dur-base) var(--ease-standard), box-shadow var(--dur-base) var(--ease-standard); }
-.settings-content [data-search-match] { border-radius: var(--radius-sm); background-color: var(--accent-soft); box-shadow: 0 0 0 var(--space-2) var(--accent-soft); }
+/* The row a hit opened, marked for a moment. */
+.settings-content [data-settings-row] { border-radius: var(--radius-sm); transition: background-color var(--dur-base) var(--ease-standard); }
+/* On the fill the quiet words are a step stronger. */
+.settings-content [data-search-match] { --text-muted: var(--text-secondary); --focus-line: var(--text-secondary); background-color: var(--surface-selected); }
 @media (prefers-reduced-motion: reduce) {
   .settings-content [data-settings-row] { transition: none; }
 }
@@ -119,7 +94,6 @@
   .settings-nav > .settings-search { flex: 1 1 0; order: 1; min-width: 0; }
   .settings-content { padding: var(--space-6); }
   .settings-head { margin-bottom: var(--space-5); }
-  .settings-head > h2 { font-size: var(--text-xl); }
 }
 /* A long label of a single button, the quiet hours and a choice that can break into rows keep their width while the text
    beside them can wrap. */

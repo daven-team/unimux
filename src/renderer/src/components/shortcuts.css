@@ -1,13 +1,10 @@
 /* Settings > Skróty klawiszowe: the filter, the shortcuts by group and the recorder of a new combination. */
-.shortcuts-settings { display: flex; flex-direction: column; gap: var(--space-6); min-width: 0; }
+.shortcuts-settings { display: flex; flex-direction: column; gap: var(--space-8); min-width: 0; }
 .shortcuts-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); }
 .shortcuts-toolbar > .ui-search-field { flex: 1 1 220px; width: auto; }
-.shortcut-group { display: flex; flex-direction: column; }
-.shortcut-group-title { margin: 0 0 var(--space-2); color: var(--text-secondary); font-size: var(--text-sm); font-weight: var(--weight-semibold); }
-.shortcut-row { display: grid; grid-template-columns: minmax(150px, 1fr) auto minmax(130px, auto) auto; align-items: center; gap: var(--space-3) var(--space-5); padding: var(--space-3) 0; }
-.shortcut-row + .shortcut-row { border-top: 1px solid var(--border-subtle); }
+.shortcut-row { display: grid; grid-template-columns: minmax(150px, 1fr) auto minmax(130px, auto) auto; align-items: center; gap: var(--space-3) var(--space-5); }
 .shortcut-row > .shortcut-note { grid-column: 1 / -1; }
-.shortcut-name { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); min-width: 0; color: var(--text-primary); font-size: var(--text-md); }
+.shortcut-name { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); min-width: 0; color: var(--text-primary); font-size: var(--text-lg); }
 .shortcut-problem { display: inline-flex; color: var(--status-warning); }
 .shortcut-keys { display: flex; align-items: center; justify-content: flex-end; min-width: 0; }
 /* The recorder, or the keys of a fixed shortcut: no actions around them. */
@@ -21,7 +18,7 @@
 .shortcut-note { margin: 0; color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.5; }
 .shortcut-recorder {
   display: flex; flex-direction: column; align-items: flex-end; gap: var(--space-3); box-sizing: border-box; width: 100%; padding: var(--space-4);
-  border: 1px solid var(--focus-line); border-radius: var(--radius-sm); outline: none; background: var(--surface-field);
+  border-radius: var(--radius-sm); outline: none; background: var(--surface-field);
 }
 .shortcut-recorder:focus-visible { outline: 1px solid var(--focus-line); box-shadow: var(--focus-ring); }
 .shortcut-prompt { color: var(--text-primary); font-size: var(--text-sm); }

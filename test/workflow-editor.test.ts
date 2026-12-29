@@ -449,9 +449,8 @@ describe('flows on the page of the automations', () => {
     expect(row.querySelector('.ui-card')).toBeNull();
     // It goes on, so there is no other one to start.
     expect($('workflow-run-w')).toBeNull();
-    expect($('workflow-cancel-x')!.textContent).toBe('Stop');
     await click('workflow-menu-w');
-    expect([$('workflow-menu-run'), $('workflow-menu-edit') !== null]).toEqual([null, true]);
+    expect([$('workflow-menu-run'), $('workflow-menu-stop')!.textContent, $('workflow-menu-edit') !== null]).toEqual([null, 'Stop', true]);
     await press($('workflow-menu-edit')!, 'Escape');
     expect(step('never')).toBeNull();
     expect(step('n')!.dataset.status).toBe('pending');
@@ -560,7 +559,8 @@ describe('flows on the page of the automations', () => {
     await click('workflow-approve-x-q');
     expect(workflows.answerApproval).toHaveBeenCalledWith('x', 'q', true, undefined);
     expect(toasts.toastRows().at(-1).text).toBe(en('Ten krok nie czeka już na decyzję.'));
-    await click('workflow-cancel-x');
+    await click('workflow-menu-w');
+    await click('workflow-menu-stop');
     expect(workflows.cancel).toHaveBeenCalledWith('x');
   });
 
@@ -583,7 +583,8 @@ describe('flows on the page of the automations', () => {
     // Nobody works on the other one.
     expect($('workflow-row-v')!.querySelector('[data-testid="state-mark"]')).toBeNull();
     expect($('workflow-run-row-paused')!.textContent).toContain('Waiting for the automation pause to end');
-    await click('workflow-cancel-paused');
+    await click('workflow-menu-v');
+    await click('workflow-menu-stop');
     expect(workflows.cancel).toHaveBeenCalledWith('paused');
   });
 
@@ -618,7 +619,7 @@ describe('flows on the page of the automations', () => {
     expect($('workflow-run-row-x')).toBeNull();
     await click('workflow-open-w');
     expect($('workflow-approve-x-a')).toBeNull();
-    expect($('workflow-cancel-x')).toBeNull();
+    expect($('workflow-menu-stop')).toBeNull();
   });
 
   it('restores an older version, copies and deletes', async () => {

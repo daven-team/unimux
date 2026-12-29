@@ -15,8 +15,8 @@ export type CardProps = CommonProps & NativeDivProps & {
   actions?: ReactNode;
   /** Items of the kebab menu ("Więcej akcji") at the right of the header. */
   menu?: MenuItem[];
-  /** 'none' drops the body padding (a list or a chart that runs to the edges). */
-  padding?: 'none' | 'md';
+  /** 'none' drops the body padding (a chart that runs to the edges); 'rows' is for settings and the items of a list, with a line between two. */
+  padding?: 'none' | 'md' | 'rows';
   children?: ReactNode;
   ref?: Ref<HTMLDivElement>;
 };
@@ -29,7 +29,7 @@ export function Card({ title, actions, menu, padding = 'md', children, testId, c
   const hasMenu = !!menu && menu.length > 0;
   const header = title != null || actions != null || hasMenu;
   return (
-    <div {...rest} ref={ref} className={cx('ui-card', padding === 'none' && 'ui-card--flush', className)} data-testid={testId}>
+    <div {...rest} ref={ref} className={cx('ui-card', padding === 'none' && 'ui-card--flush', padding === 'rows' && 'ui-card--rows', className)} data-testid={testId}>
       {header ? (
         <div className="ui-card__header">
           <div className="ui-card__title">{title}</div>

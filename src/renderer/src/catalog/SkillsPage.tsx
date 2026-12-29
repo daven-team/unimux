@@ -88,9 +88,10 @@ function SkillRow({ skill, title, about, project, onOpen, onLook, onRemoved }: R
 
   return (
     <Item
-      className={skill.enabled ? 'skill-row' : 'skill-row is-off'}
+      density="two"
+      keepsActions
       testId={`skill-row-${slug}`}
-      title={<Clip>{title}</Clip>}
+      title={<Clip className={skill.enabled ? undefined : 'skill-row__off'}>{title}</Clip>}
       description={trouble ? <Clip className="skill-row__trouble">{trouble}</Clip> : about ? <Clip>{about}</Clip> : undefined}
       meta={marks.length > 0 ? marks.join(', ') : undefined}
       onClick={canEdit ? edit : undefined}
@@ -177,14 +178,13 @@ export function SkillsPage() {
     <>
       <PageFrame
         title={tr('Umiejętności')}
-        width="list"
         testId="skills-page"
         controls={canSearch ? <SearchField value={typed} onChange={setTyped} placeholder={tr('Szukaj')} aria-label={tr('Szukaj umiejętności')} testId="skills-search" /> : undefined}
         primary={create}
         state={state}
       >
         {found.length > 0 && (
-          <PanelList ariaLabel={tr('Umiejętności')} className="skill-list" testId="skills-list">
+          <PanelList ariaLabel={tr('Umiejętności')} onPage testId="skills-list">
             {found.map((skill, at) => (
               <SkillRow
                 key={skill.skillRef}

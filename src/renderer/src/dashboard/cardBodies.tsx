@@ -7,7 +7,8 @@ import { renderMarkdown } from '../components/markdown';
 import { useI18n } from '../i18n';
 import { confirmTerminalLink } from '../terminalLinks';
 import { ChartBlock, Sparkline, useChartWidth } from '../ui/charts';
-import { Chip } from '../ui/Chip';
+import { Badge } from '../ui/Badge';
+import { Icon } from '../ui/Icon';
 import type { IconName } from '../ui/icons/registry';
 import { Meter } from '../ui/Meter';
 import { Ring } from '../ui/Ring';
@@ -46,7 +47,7 @@ function StatBody({ body, rows }: { body: Body<'stat'>; rows: number }) {
   const percent = progress ? (progress.value / progress.max) * 100 : 0;
   const progressLabel = tr('Postęp: {percent}%', { percent: Math.round(percent) });
   const value = scalarText(body.value, language);
-  const changeChip = change ? <Chip tone={change.tone} icon={DIRECTION_ICON[change.direction]} className="dash-stat-change">{change.text}</Chip> : null;
+  const changeChip = change ? <Badge tone={change.tone} className="dash-stat-change"><Icon name={DIRECTION_ICON[change.direction]} size={12} />{change.text}</Badge> : null;
   const ring = progress?.shape === 'ring';
   const low = rows === 1;
   return (

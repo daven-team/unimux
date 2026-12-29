@@ -27,7 +27,7 @@ export function LimitsSection() {
   return (
     <section className="usage-part" data-testid="usage-limits" aria-labelledby="usage-limits-title">
       <div className="usage-part-head">
-        <h2 ref={title} tabIndex={-1} id="usage-limits-title" className="usage-part-title">{tr('Zostało')}</h2>
+        <h2 ref={title} tabIndex={-1} id="usage-limits-title" className="ui-page__part">{tr('Zostało')}</h2>
         {isOn && <IconButton icon="refresh" label={tr('Odśwież')} spinning={refreshing} aria-busy={refreshing || undefined} testId="usage-limits-refresh" onClick={() => { if (!refreshing) void actions.refresh(); }} />}
       </div>
       {!isOn ? <RingsOff className="usage-part-note" onTurnedOn={() => title.current?.focus()} /> : <Card className="usage-accounts">

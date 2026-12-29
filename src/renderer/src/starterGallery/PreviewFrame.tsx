@@ -3,6 +3,7 @@ import { useEffect, useRef, type ReactNode } from 'react';
 import type { MessageKey } from '../../../shared/i18n';
 import { useI18n } from '../i18n';
 import { Button, Callout, Dialog } from '../ui';
+import { Facts } from '../ui/Facts';
 import type { StarterItem } from './types';
 import './starterGallery.css';
 
@@ -57,9 +58,7 @@ export function PreviewFrame({ item, onClose, facts, children, choice, notice, a
         </div>
         {notice}
         {((!isAdded && children) || choice) && <div ref={form} className="starter-preview__form">{!isAdded && children}{choice}</div>}
-        <dl className="starter-preview__facts">
-          {facts.map(({ label, value }) => <div key={label} className="starter-preview__fact"><dt>{tr(label)}</dt><dd>{value}</dd></div>)}
-        </dl>
+        <Facts className="starter-preview__facts" items={facts.map(({ label, value }) => ({ label: tr(label), value: typeof value === 'string' ? <>{value}</> : value }))} />
         <section className="starter-preview__content" aria-label={tr(textTitle)} tabIndex={0} data-testid="gallery-text">
           <h3 className="starter-preview__heading">{tr(textTitle)}</h3>
           {text}

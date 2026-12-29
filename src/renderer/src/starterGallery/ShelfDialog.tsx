@@ -15,7 +15,7 @@ interface ShelfDialogProps<T extends StarterItem> {
 export function ShelfDialog<T extends StarterItem>({ title, items, isAdded, onShow, onAdd, onClose }: ShelfDialogProps<T>) {
   return (
     <Dialog open size="md" title={title} testId="shelf" initialFocus="dialog" onClose={onClose}>
-      <PanelList ariaLabel={title} className="starter-list">
+      <PanelList ariaLabel={title} onPage>
         {items.map((item) => (
           <StarterRow
             key={item.id}

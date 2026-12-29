@@ -493,7 +493,8 @@ function ServerRow({ def, nameOf, onOpen }: { def: McpServerDef; nameOf: ReturnT
   });
   return (
     <Item
-      className="catalog-mcp-server"
+      density="two"
+      keepsActions
       testId={`mcp-server-row-${def.id}`}
       media={<Icon name="server" />}
       title={def.name}
@@ -507,7 +508,7 @@ function ServerRow({ def, nameOf, onOpen }: { def: McpServerDef; nameOf: ReturnT
             testId={`mcp-server-enable-${def.id}`}
             onChange={(enabled) => setServerEnabled(def.id, enabled)}
           />
-          <IconButton icon="chevron-right" size="sm" label={tr('Edytuj {name}', { name: def.name })} testId={`mcp-server-open-${def.id}`} onClick={onOpen} />
+          <IconButton icon="chevron-right" label={tr('Edytuj {name}', { name: def.name })} testId={`mcp-server-open-${def.id}`} onClick={onOpen} />
         </>
       )}
       onClick={onOpen}
@@ -515,8 +516,8 @@ function ServerRow({ def, nameOf, onOpen }: { def: McpServerDef; nameOf: ReturnT
   );
 }
 
-/** Everything of the page but its title. Settings may stay mounted behind the page, so only one of them takes drafts. */
-export function McpServers({ takesDrafts = false }: { takesDrafts?: boolean }): ReactNode {
+/** The servers with their buttons: a part of Settings, or with `isPage` the page of the rail. Settings may stay mounted behind the page, so only the page takes drafts. */
+export function McpServers({ isPage = false }: { isPage?: boolean }): ReactNode {
   const { tr } = useI18n();
   const servers = useServers();
   const nameOf = useScopeNames(servers.flatMap((def) => def.scope.agents ?? []));
@@ -527,10 +528,10 @@ export function McpServers({ takesDrafts = false }: { takesDrafts?: boolean }): 
 
   // A draft waits until the form that is open is closed: what was typed there is not lost.
   useEffect(() => {
-    if (!takesDrafts || !draft || form) return;
+    if (!isPage || !draft || form) return;
     setForm(formFromDef(null, draft));
     clearMcpServerDraft();
-  }, [takesDrafts, draft, form]);
+  }, [isPage, draft, form]);
 
   async function read(source: ImportSource, projectId?: string): Promise<void> {
     setReading(true);
@@ -558,38 +559,33 @@ export function McpServers({ takesDrafts = false }: { takesDrafts?: boolean }): 
     ]);
   };
 
-  return (
+  const importButton = <Button icon="import" loading={isReading} aria-haspopup="menu" testId="mcp-server-import" onClick={(e) => openImport(e.currentTarget)}>{tr('Importuj')}</Button>;
+  const add = { label: tr('Dodaj serwer'), icon: 'plus' as const, testId: 'mcp-server-add', onClick: () => setForm(formFromDef(null)) };
+  const rows = (
+    <PanelList ariaLabel={tr('Własne narzędzia')} onPage={isPage}>
+      {servers.map((def) => <ServerRow key={def.id} def={def} nameOf={nameOf} onOpen={() => setForm(formFromDef(def))} />)}
+    </PanelList>
+  );
+  const content = (
     <div className="catalog-mcp">
       <SettingsRowSection rowId="import" className="catalog-mcp-head">
-        <p className="catalog-mcp-note">{tr('Serwery MCP dodają agentom narzędzia. Zmiany działają od następnego uruchomienia agenta.')}</p>
-        <div className="catalog-mcp-actions">
-          <Button icon="import" loading={isReading} aria-haspopup="menu" testId="mcp-server-import" onClick={(e) => openImport(e.currentTarget)}>{tr('Importuj')}</Button>
-          <Button variant="primary" icon="plus" testId="mcp-server-add" onClick={() => setForm(formFromDef(null))}>{tr('Dodaj serwer')}</Button>
-        </div>
+        <p className="catalog-mcp-note">
+          {tr('Serwery MCP dodają agentom narzędzia. Zmiany działają od następnego uruchomienia agenta.')} {tr('Agent może odczytać zmienne środowiskowe swojego procesu, także sekrety tych serwerów.')}
+        </p>
+        {!isPage && <div className="catalog-mcp-actions">{importButton}<Button icon="plus" testId={add.testId} onClick={add.onClick}>{add.label}</Button></div>}
       </SettingsRowSection>
-      <Callout tone="info">{tr('Agent może odczytać zmienne środowiskowe swojego procesu, także sekrety tych serwerów.')}</Callout>
       <SettingsRowSection rowId="list">
         {servers.length === 0
           ? <EmptyState icon="server" title={tr('Nie masz jeszcze własnych narzędzi')} testId="mcp-servers-empty" />
-          : (
-            <Card padding="none">
-              <PanelList ariaLabel={tr('Własne narzędzia')}>
-                {servers.map((def) => <ServerRow key={def.id} def={def} nameOf={nameOf} onOpen={() => setForm(formFromDef(def))} />)}
-              </PanelList>
-            </Card>
-          )}
+          : isPage ? rows : <Card padding="rows">{rows}</Card>}
       </SettingsRowSection>
       {form && <ServerForm key={form.id} start={form} onClose={() => setForm(null)} />}
       {found && <ImportDialog found={found} onClose={() => setFound(null)} />}
     </div>
   );
+  return isPage ? <PageFrame title={tr('Własne narzędzia')} testId="mcp-servers-page" controls={importButton} primary={add}>{content}</PageFrame> : content;
 }
 
 export default function McpServersPage() {
-  const { tr } = useI18n();
-  return (
-    <PageFrame title={tr('Własne narzędzia')} width="list" testId="mcp-servers-page">
-      <McpServers takesDrafts />
-    </PageFrame>
-  );
+  return <McpServers isPage />;
 }

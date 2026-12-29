@@ -12,7 +12,7 @@ import type { MessageKey } from '../../../shared/i18n';
 import { setShortcutRecording } from '../shortcuts';
 import { useFeatureFlags } from '../features';
 import { Badge, Button, Callout, Icon, Kbd, SearchField } from '../ui';
-import { SettingsSectionContext, settingsRowAttrs } from './SettingRow';
+import { SettingsCard, SettingsSectionContext, settingsRowAttrs } from './SettingRow';
 import './shortcuts.css';
 
 const platform = () => window.mc.platform;
@@ -188,9 +188,9 @@ export function ShortcutsSettings() {
       <div className="sr-only" role="status" aria-live="polite">{announce}</div>
       {!groups.length && <p className="settings-note">{tr('Nic nie znaleziono.')}</p>}
       {groups.map(({ group, defs }) => (
-        <section key={group} className="shortcut-group" aria-label={tr(GROUP_LABEL[group])}>
-          <h3 className="shortcut-group-title">{tr(GROUP_LABEL[group])}</h3>
-          {defs.map((def) => {
+        <section key={group} className="settings-group" aria-label={tr(GROUP_LABEL[group])}>
+          <h3 className="settings-group-title">{tr(GROUP_LABEL[group])}</h3>
+          <SettingsCard>{defs.map((def) => {
             const source = resolution.source[def.id];
             const problem = resolution.problems[def.id];
             const active = recording === def.id;
@@ -206,8 +206,8 @@ export function ShortcutsSettings() {
                 </div>
                 {def.rebindable && !active && (
                   <div className="shortcut-actions">
-                    <Button variant="ghost" size="sm" className="shortcut-optional shortcut-disable" aria-label={`${tr('Wyłącz')}: ${name}`} disabled={source === 'disabled'} onClick={() => commit(def, null)}>{tr('Wyłącz')}</Button>
-                    <Button variant="ghost" size="sm" className="shortcut-optional" aria-label={`${tr('Domyślny')}: ${name}`} disabled={(source === 'default' && !problem) || taken !== null} onClick={() => reset(def)}>{tr('Domyślny')}</Button>
+                    <Button variant="ghost" className="shortcut-optional shortcut-disable" aria-label={`${tr('Wyłącz')}: ${name}`} disabled={source === 'disabled'} onClick={() => commit(def, null)}>{tr('Wyłącz')}</Button>
+                    <Button variant="ghost" className="shortcut-optional" aria-label={`${tr('Domyślny')}: ${name}`} disabled={(source === 'default' && !problem) || taken !== null} onClick={() => reset(def)}>{tr('Domyślny')}</Button>
                   </div>
                 )}
                 <div className="shortcut-keys">
@@ -215,13 +215,13 @@ export function ShortcutsSettings() {
                     ? <Recorder def={def} resolution={resolution} onCommit={(next, swap) => commit(def, next, swap)} onCancel={() => finish(def, tr('Anulowano zmianę skrótu: {name}', { name }))} />
                     : keysOf(def) ? <Kbd combo={keysOf(def)} /> : <span className="shortcut-note">{tr('Brak skrótu')}</span>}
                 </div>
-                {def.rebindable && !active && <Button size="sm" aria-label={`${tr('Zmień')}: ${name}`} onClick={() => setRecording(def.id)}>{tr('Zmień')}</Button>}
+                {def.rebindable && !active && <Button aria-label={`${tr('Zmień')}: ${name}`} onClick={() => setRecording(def.id)}>{tr('Zmień')}</Button>}
                 {problem && !active && <div className="shortcut-note"><Callout tone="warning">{problemText(problem, labelOf, tr)}</Callout></div>}
                 {taken && !active && <div className="shortcut-note"><Kbd combo={comboText(taken.combo)} /> {tr('Ten skrót jest już używany przez: {name}', { name: taken.by.map((other) => tr(other.label)).join(', ') })}</div>}
                 {!def.rebindable && def.reason && <div className="shortcut-note">{tr('Tego skrótu nie można zmienić.')} {tr(def.reason)}</div>}
               </div>
             );
-          })}
+          })}</SettingsCard>
         </section>
       ))}
     </div>

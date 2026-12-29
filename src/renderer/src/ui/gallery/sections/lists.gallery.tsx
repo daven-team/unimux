@@ -3,10 +3,12 @@
 // (hover, focus, pressed, selected), a list and a tree, an empty list, the three densities, and the two kinds of tabs.
 import { useState, type CSSProperties, type ReactNode } from 'react';
 import { Badge } from '../../Badge';
+import { Button } from '../../Button';
+import { Card } from '../../Card';
 import { EmptyState } from '../../EmptyState';
 import { Icon } from '../../Icon';
 import { IconButton } from '../../IconButton';
-import { Item } from '../../Item';
+import { Item, ItemButton } from '../../Item';
 import { PanelHeader, PanelList, PanelToolbar } from '../../Panel';
 import { SearchField } from '../../SearchField';
 import { SegmentedControl } from '../../SegmentedControl';
@@ -163,6 +165,31 @@ function TabsSamples() {
   );
 }
 
+/** A card of rows: settings, a list with something to do in each row, and rows that are buttons. */
+function CardRows() {
+  const [isOpen, setOpen] = useState(true);
+  return (
+    <div style={column}>
+      <Sample label="Card rows: Item with keepsActions, ItemButton, rows under another one">
+        <Card padding="rows">
+          <Item density="setting" title="A setting" description="What it does." keepsActions actions={<Button>Change</Button>} />
+          <ItemButton title="A row that opens a page" meta="3" onClick={noop} />
+          <ItemButton title="A row that adds something" media={<Icon name="plus" size={20} />} iconRight={null} onClick={noop} />
+          <ItemButton title="Advanced" aria-expanded={isOpen} aria-controls="gallery-card-rows" onClick={() => setOpen(!isOpen)} />
+          {isOpen && <div id="gallery-card-rows" className="ui-card__rows"><Item density="setting" title="What stands under it" /><Item density="setting" title="And one more" /></div>}
+        </Card>
+      </Sample>
+      <Sample label="PanelList onPage: no box, the words in line with the title over them">
+        <h4 style={{ margin: 0 }}>A page</h4>
+        <PanelList ariaLabel="On a page" onPage>
+          <Item density="two" title="Review the changes" description="Finds real problems" onClick={noop} keepsActions actions={<Button size="sm">Add</Button>} />
+          <Item density="two" title="Write release notes" description="From the commits since the last tag" onClick={noop} />
+        </PanelList>
+      </Sample>
+    </div>
+  );
+}
+
 function ListsGallery() {
   return (
     <div>
@@ -171,6 +198,9 @@ function ListsGallery() {
         <Sample label="normal density"><ProjectsPanel density="normal" label="Projects" /></Sample>
         <Sample label="compact density"><ProjectsPanel density="compact" label="Projects (compact)" /></Sample>
       </div>
+
+      <h3 style={heading}>Cards of rows, lists of a page</h3>
+      <CardRows />
 
       <h3 style={heading}>Rows</h3>
       <div style={panels}>

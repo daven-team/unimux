@@ -155,7 +155,6 @@ export function DashboardBody({ dashboard }: { dashboard: Dashboard }) {
         className="dash-view"
         testId="dashboard-view"
         title={tr('Pulpit')}
-        width="full"
         tabs={{ value: tab, tabs, onChange: setTab, ariaLabel: tr('Pulpit') }}
         state={state}
         readOnly={readOnlyText}
@@ -190,7 +189,7 @@ function UnreadDashboard() {
   return (
     <>
       <div role="status" className="sr-only" data-testid="dashboard-status">{said}</div>
-      <PageFrame ref={pause.frame} className="dash-view" testId="dashboard-view" title={tr('Pulpit')} width="full" state={state} more={pause.item ? [pause.item] : undefined} moreTestId="dashboard-more" notice={pause.line ?? undefined} />
+      <PageFrame ref={pause.frame} className="dash-view" testId="dashboard-view" title={tr('Pulpit')} state={state} more={pause.item ? [pause.item] : undefined} moreTestId="dashboard-more" notice={pause.line ?? undefined} />
     </>
   );
 }

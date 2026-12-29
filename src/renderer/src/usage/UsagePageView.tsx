@@ -124,7 +124,7 @@ export function UsagePageView({ limits, report, isWaiting = false, onRetry, stat
       <section className="usage-part" aria-labelledby="usage-spent-title">
         {isNew ? null : (
           <div className="usage-part-head">
-            <h2 id="usage-spent-title" className="usage-part-title">{tr('Zużycie')}</h2>
+            <h2 id="usage-spent-title" className="ui-page__part">{tr('Zużycie')}</h2>
             <div title={historyFrom ? tr('Historia od {date}', { date: formatDay(historyFrom, uiLanguage()) }) : undefined} data-testid="usage-history">
               <SegmentedControl
                 ariaLabel={tr('Okres')}

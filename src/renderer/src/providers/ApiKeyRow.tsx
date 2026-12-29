@@ -53,10 +53,10 @@ export function ApiKeyRow({ isSaved, hasAccount, hasGateway, onStore }: { isSave
         note={error ?? (isTyping && hasGateway ? toGateway : null)}
         action={isTyping
           ? <>
-            <Button size="sm" variant="ghost" onClick={cancel}>{tr('Anuluj')}</Button>
-            <Button size="sm" type="submit" disabled={!typed.trim()} loading={isBusy} testId="provider-api-key-save">{tr('Zapisz')}</Button>
+            <Button variant="ghost" onClick={cancel}>{tr('Anuluj')}</Button>
+            <Button type="submit" disabled={!typed.trim()} loading={isBusy} testId="provider-api-key-save">{tr('Zapisz')}</Button>
           </>
-          : isSaved !== null && <Button ref={button} size="sm" loading={isBusy} keepsFocus testId={isThere ? 'provider-api-key-remove' : 'provider-api-key-add'} onClick={() => { if (isThere) void remove(); else setTyped(''); }}>{isThere ? tr('Usuń klucz') : tr('Dodaj klucz')}</Button>}
+          : isSaved !== null && <Button ref={button} loading={isBusy} keepsFocus testId={isThere ? 'provider-api-key-remove' : 'provider-api-key-add'} onClick={() => { if (isThere) void remove(); else setTyped(''); }}>{isThere ? tr('Usuń klucz') : tr('Dodaj klucz')}</Button>}
       >
         {isTyping
           ? <Input type="password" value={typed} maxLength={MAX_ENV_VALUE} autoComplete="off" autoFocus readOnly={isBusy} aria-label={tr('Klucz API')} testId="provider-api-key" onChange={(next) => { setTyped(next); setError(null); }}

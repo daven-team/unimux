@@ -5,7 +5,8 @@ import { createPortal } from 'react-dom';
 import { rankSettingsRows, searchText, type SettingsHit } from '../../../shared/settingsSearch';
 import { polishPlural } from '../../../shared/teamPanel';
 import { useI18n } from '../i18n';
-import { EmptyState, Item, PanelList, SearchField } from '../ui';
+import { EmptyState, Item, PanelList, SearchField, SectionLabel } from '../ui';
+import { PageHead } from '../ui/PageHead';
 import { searchableRows, type SettingsRowDef, type SettingsSectionDef } from './registry';
 
 export interface SettingsSearchProps {
@@ -71,10 +72,9 @@ export function SettingsSearch({ sections, query, onQuery, resultsIn, onOpen }: 
   const aboutRow = ({ descriptionKey, keywords }: SettingsRowDef) => { const key = descriptionKey ?? keywords?.[0]; return key && tr(key); };
 
   const results = <div className="settings-column">
-    <div className="settings-head">
-      <h2 data-testid="settings-content-title">{tr('Wyniki wyszukiwania')}</h2>
+    <PageHead as="h2" className="settings-head" title={tr('Wyniki wyszukiwania')} titleTestId="settings-content-title">
       <span role="status" className="sr-only">{tr(COUNT[polishPlural(shown.length)], { count: shown.length })}</span>
-    </div>
+    </PageHead>
     {shown.length === 0
       ? <EmptyState icon="search" title={tr('Nic nie znaleziono.')} />
       : <PanelList id={`${id}-results`} role="listbox" ariaLabel={tr('Wyniki wyszukiwania')} className="settings-results"
@@ -86,8 +86,8 @@ export function SettingsSearch({ sections, query, onQuery, resultsIn, onOpen }: 
             input.current?.focus();
           }}>
         {groups.map(({ section, hits }) => <div key={section.id} role="group" aria-labelledby={`${id}-${section.id}`} className="settings-results-group">
-          <div id={`${id}-${section.id}`} role="presentation" className="settings-results-title">{tr(section.titleKey)}</div>
-          {hits.map(({ hit, row, index }) => <Item key={row.id} id={optionId(index)} testId={`settings-hit-${section.id}.${row.id}`}
+          <SectionLabel id={`${id}-${section.id}`} className="settings-results-title">{tr(section.titleKey)}</SectionLabel>
+          {hits.map(({ hit, row, index }) => <Item key={row.id} id={optionId(index)} testId={`settings-hit-${section.id}.${row.id}`} density="setting"
             title={tr(row.titleKey)} description={shown.some((other) => other.row !== row && other.row.titleKey === row.titleKey) ? aboutRow(row) : undefined}
             selected={index === selected} onFocus={() => setPicked({ query, index })} onClick={() => onOpen(hit)} />)}
         </div>)}

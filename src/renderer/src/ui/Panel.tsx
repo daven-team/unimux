@@ -47,6 +47,8 @@ export type PanelListProps = CommonProps & NativeDivProps & {
   /** 'list' (default): rows are list items, each clickable row is a tab stop. 'listbox' and 'tree': one tab stop on the
    * focused, else the selected, else the first row; the arrows move between rows. */
   role?: PanelListRole;
+  /** It stands on the page itself: the words of its rows line up with the title, only their fill goes past it, and the page scrolls. */
+  onPage?: boolean;
   children?: ReactNode;
   ref?: Ref<HTMLDivElement>;
 };
@@ -81,7 +83,7 @@ function syncTabStop(list: HTMLElement, preferred?: HTMLElement): void {
  * A scrolling column of Items. As a 'listbox' or 'tree' it keeps one tab stop and moves focus with Up, Down, Home and
  * End; as a 'list' every clickable row is its own tab stop and the same keys move between rows too.
  */
-export function PanelList({ ariaLabel, role = 'list', children, testId, className, ref, onKeyDown, onFocus, ...rest }: PanelListProps) {
+export function PanelList({ ariaLabel, role = 'list', onPage = false, children, testId, className, ref, onKeyDown, onFocus, ...rest }: PanelListProps) {
   const own = useRef<HTMLDivElement | null>(null);
   const roving = role !== 'list';
   const setRef = useCallback((el: HTMLDivElement | null) => {
@@ -122,7 +124,7 @@ export function PanelList({ ariaLabel, role = 'list', children, testId, classNam
 
   return (
     <PanelListContext.Provider value={role}>
-      <div {...rest} ref={setRef} role={role} aria-label={ariaLabel} className={cx('ui-panel-list', className)} data-testid={testId} onKeyDown={handleKeyDown} onFocus={handleFocus}>
+      <div {...rest} ref={setRef} role={role} aria-label={ariaLabel} className={cx('ui-panel-list', onPage && 'ui-panel-list--page', className)} data-testid={testId} onKeyDown={handleKeyDown} onFocus={handleFocus}>
         {children}
       </div>
     </PanelListContext.Provider>

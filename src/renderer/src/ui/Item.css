@@ -11,12 +11,15 @@
 .ui-row.is-selected, .ui-row.is-selected:hover, .ui-row.is-selected.is-hover, .ui-row.is-selected:active, .ui-row.is-selected.is-active, .ui-row[aria-selected='true'], .ui-row[aria-selected='true']:hover { --text-muted: var(--text-secondary); --focus-line: var(--text-secondary); background-color: var(--surface-selected); }
 .ui-row:focus-visible, .ui-row.is-focus { outline: 1px solid var(--focus-line); outline-offset: -1px; box-shadow: var(--focus-ring); }
 
-/* Item: the whole row is pressed; its trailing actions show on hover and focus-within. The density says how high it is at least,
+/* Item: the whole row is pressed; its trailing actions show on hover and focus-within, or always (.ui-item--keeps-actions).
+   ItemButton is the same row as one real button; its arrow turns while what it opened stands under it. The density says how high it is at least,
    a description or a compact window (data-density='compact' on html; on a wrapper in the gallery) changes only the padding. */
 .ui-item { position: relative; display: flex; align-items: center; gap: var(--space-2); padding: var(--space-3) var(--space-4); transition: background-color var(--dur-fast) var(--ease-standard); }
 .ui-item--line { min-height: var(--control-h-md); }
 .ui-item--two { min-height: var(--item-h-two); }
-.ui-item--setting { min-height: var(--item-h-setting); padding: var(--space-4) var(--space-6); font-size: var(--text-lg); }
+.ui-item--setting { min-height: var(--item-h-setting); padding: var(--space-4) var(--space-5); font-size: var(--text-lg); }
+.ui-item--button { width: 100%; margin: 0; border: 0; text-align: start; }
+.ui-item--button:disabled { opacity: .45; cursor: default; }
 [data-density='compact'] .ui-item { padding-top: var(--space-2); padding-bottom: var(--space-2); }
 .ui-item.is-clickable { cursor: pointer; }
 
@@ -31,6 +34,9 @@
 .ui-item-title { color: var(--text-primary); }
 .ui-item--two .ui-item-title { font-weight: var(--weight-medium); }
 .ui-item-description { color: var(--text-secondary); font-size: var(--text-sm); }
+.ui-item--setting .ui-item-meta { font-size: var(--text-md); }
+.ui-item-arrow { flex: none; color: var(--text-muted); transition: transform var(--dur-fast) var(--ease-standard); }
+.ui-item--button[aria-expanded='true'] > .ui-item-row > .ui-item-arrow--turns { transform: rotate(90deg); }
 /* A setting says in whole sentences what it does. */
 .ui-item--setting .ui-item-title, .ui-item--setting .ui-item-description { overflow: visible; white-space: normal; overflow-wrap: anywhere; }
 .ui-item-meta {
@@ -41,12 +47,13 @@
   display: inline-flex; align-items: center; gap: var(--space-1); flex: none; opacity: 0;
   transition: opacity var(--dur-fast) var(--ease-standard);
 }
-.ui-item:hover .ui-item-actions, .ui-item.is-hover .ui-item-actions, .ui-item:focus-within .ui-item-actions,
+.ui-item--keeps-actions > .ui-item-actions { gap: var(--space-3); }
+.ui-item--keeps-actions > .ui-item-actions, .ui-item:hover .ui-item-actions, .ui-item.is-hover .ui-item-actions, .ui-item:focus-within .ui-item-actions,
 .ui-item.is-focus .ui-item-actions { opacity: 1; }
 
 /* The focus ring sits on the whole row, also when the focus is on its option inside a listbox. */
 .ui-item:has(> .ui-item-row:focus-visible) { outline: 1px solid var(--focus-line); outline-offset: -1px; box-shadow: var(--focus-ring); }
 
 @media (prefers-reduced-motion: reduce) {
-  .ui-item, .ui-item-actions { transition: none; }
+  .ui-item, .ui-item-actions, .ui-item-arrow { transition: none; }
 }

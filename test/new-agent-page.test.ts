@@ -133,7 +133,7 @@ describe('the page of a new agent', () => {
     expect(first().getAttribute('aria-label')).toBe('Mój kolega, Pilnuje testów');
     expect(pageStore.useNewAgent.getState().form).toMatchObject({ face: 'frog', color: FACE_COLORS[2] });
     // It says what is made here, once.
-    expect([...document.querySelectorAll('h2')].filter((el) => el.textContent === 'Nowy agent').map((el) => el.className)).toEqual(['new-agent__title']);
+    expect([...document.querySelectorAll('h2')].filter((el) => el.textContent === 'Nowy agent').map((el) => el.className)).toEqual(['ui-page__title']);
     expect(await axeViolations(mounted.container)).toEqual([]);
   });
 

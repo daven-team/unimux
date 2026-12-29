@@ -72,9 +72,9 @@ it('the list looks like the left panel and the content like a page', () => {
 });
 
 it('a long section name takes a second line and the hint of the search fits the list in every language', async () => {
-  const label = rule(sheet('settings/settings.css'), '.settings-nav-label');
-  expect(label).toContain('overflow-wrap: anywhere');
-  expect(label).not.toMatch(/nowrap|ellipsis/);
+  const tab = view.container.querySelector('[data-testid="settings-nav"] [role=tab]')!;
+  expect(tab.classList).toContain('ui-item--setting');
+  expect(sheet('ui/Item.css')).toMatch(/\.ui-item--setting \.ui-item-title[^}]*white-space: normal; overflow-wrap: anywhere/);
   const { LANGUAGES } = await import('../src/shared/languages');
   const { translate } = await import('../src/shared/i18n');
   const hints = LANGUAGES.map(({ code }) => translate(code, 'Szukaj'));

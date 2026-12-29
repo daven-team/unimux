@@ -84,8 +84,7 @@ function StepRow({ step, path, board }: { step: Step; path: StepPath; board: Boa
   return (
     <div
       ref={row}
-      className="workflow-step"
-      data-selected={step.id === board.selectedId || undefined}
+      className={step.id === board.selectedId ? 'ui-row workflow-step is-selected' : 'ui-row workflow-step'}
       data-dragged={step.id === board.draggedId || undefined}
       data-drop={samePlace(board.drop, path) || undefined}
       onDragOver={onDragOver}
