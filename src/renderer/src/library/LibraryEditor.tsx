@@ -4,7 +4,7 @@
 // blur, on Back and when the editor goes away, always by id through `editLibraryItem`, so a save lands on the item whatever
 // its kind is by then and never brings a deleted one back. A prompt adds its tags, the "send right away" flag, its variables
 // with the filled text, and sending to a cell or to an agent chat.
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { useI18n } from '../i18n';
 import { formatAgo } from '../../../shared/i18n';
 import type { Note, Snippet } from '../../../shared/types';
@@ -30,6 +30,7 @@ import { mayTakeFocus } from '../ui/layers';
 import { Input } from '../ui/Input';
 import { SegmentedControl } from '../ui/SegmentedControl';
 import { Select } from '../ui/Select';
+import { Swatches } from '../ui/Swatches';
 import { Switch } from '../ui/Switch';
 import { cx } from '../ui/cx';
 import { convertLibraryItemUi, libraryMenuItems, libraryTitle, openLibraryTab } from './libraryMenu';
@@ -255,14 +256,7 @@ export function LibraryEditor({ item, variant, rename = false, fresh = false, cu
         </Select>
         {f.projectId && <Badge>{tr('Projekt')}</Badge>}
         {variant === 'tab' && headTags.length > 0 && <span className="note-head-tags">{headTags.slice(0, 6).map((tag) => <span key={tag} className="note-tag">#{tag}</span>)}</span>}
-        <span className="lib-editor-swatches" role="group" aria-label={tr('Kolor')}>
-          {PROJECT_COLORS.map((color) => (
-            <button key={color} type="button" className={cx('lib-swatch', f.color === color && 'is-on')} style={{ '--lib-swatch': color } as CSSProperties}
-              aria-label={`${tr('Kolor')} ${color}`} aria-pressed={f.color === color} onClick={() => edit({ color })} />
-          ))}
-          <button type="button" className={cx('lib-swatch', 'lib-swatch-none', !f.color && 'is-on')} aria-label={tr('Bez koloru')} title={tr('Bez koloru')}
-            aria-pressed={!f.color} onClick={() => edit({ color: null })} />
-        </span>
+        <Swatches ariaLabel={tr('Kolor')} colors={PROJECT_COLORS} value={f.color ?? undefined} onPick={(color) => edit({ color })} onClear={() => edit({ color: null })} />
         <span className="lib-editor-grow" />
         <SegmentedControl testId="note-modes" size="sm" ariaLabel={tr('Widok notatki')} value={mode} options={modeOptions}
           onChange={(next) => setMode(next, next !== 'preview')} />

@@ -47,7 +47,7 @@
 
 /* Group, folder, file and commit rows. The buttons of a row show left of its count or letter while it is hovered or focused. */
 .git-row, .git-group-head, .git-commit { display: flex; align-items: center; box-sizing: border-box; height: var(--row-h); border-radius: var(--radius-sm); color: var(--text-primary); font-size: var(--text-md); line-height: 1.4; cursor: pointer; }
-.git-row:hover, .git-row:has(:focus-visible), .git-commit:hover { background: var(--surface-hover); }
+.git-row:hover, .git-row:has(:focus-visible), .git-commit:hover { --text-muted: var(--text-secondary); --focus-line: var(--text-secondary); background: var(--surface-hover); }
 .git-row:focus-visible, .git-commit:focus-visible { outline: 1px solid var(--focus-line); outline-offset: -1px; box-shadow: var(--focus-ring); }
 .git-row-actions { flex: none; display: none; align-items: center; gap: 1px; }
 :is(.git-row, .git-group-head):is(:hover, :focus-visible, :has(:focus-visible)) .git-row-actions { display: flex; }
@@ -108,7 +108,7 @@
 .git-commit-meta { color: var(--text-secondary); font-size: var(--text-xs); line-height: 1.45; overflow-wrap: anywhere; }
 .git-details-chips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding-top: var(--space-3); }
 .git-details-chips .git-ref { max-width: 100%; }
-.git-message { max-height: 160px; margin: var(--space-4) 0 0; padding: var(--space-4); overflow: auto; border-radius: var(--radius-sm); background: var(--surface-card); color: var(--text-secondary); font: inherit; font-size: var(--text-sm); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.git-details-body .git-message { max-height: 160px; margin: var(--space-4) 0 0; padding: var(--space-4); overflow: auto; color: var(--text-secondary); font: inherit; font-size: var(--text-sm); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .git-stats { padding: var(--space-4) 0 var(--space-2); color: var(--text-secondary); font-size: var(--text-xs); }
 /* The files reach out of the text column, so their icons line up with it. */
 .git-files { margin: 0 calc(var(--space-2) * -1); }

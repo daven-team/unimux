@@ -9,7 +9,7 @@
   display: flex; align-items: center; gap: var(--space-4); box-sizing: border-box; min-width: 0; min-height: var(--control-h-md); padding: var(--space-2) var(--space-4);
   border-radius: var(--radius-sm); color: var(--text-primary); cursor: pointer; user-select: none;
 }
-.ui-suggest__row.is-focused { background: var(--surface-selected); --text-muted: var(--text-secondary); }
+.ui-suggest__row.is-focused { --text-muted: var(--text-secondary); --focus-line: var(--text-secondary); background: var(--surface-selected); }
 .ui-suggest__row[aria-disabled='true'] { opacity: .45; cursor: default; }
 .ui-suggest__icon { display: grid; flex: none; place-items: center; min-width: var(--icon-lg); color: var(--text-secondary); }
 .ui-suggest__label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

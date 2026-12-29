@@ -196,7 +196,7 @@ describe('the editors', () => {
     // The initial in a colour, or a picture of the user: no wall of emoji.
     expect([dialog.querySelector('.modals-icons'), /\p{Extended_Pictographic}/u.test(dialog.textContent!)]).toEqual([null, false]);
     await typeInto(name, 'Beta');
-    const colors = dialog.querySelectorAll('.modals-colors > button');
+    const colors = dialog.querySelectorAll('.ui-swatch');
     await click(colors[1]);
     expect([...colors].filter((b) => b.getAttribute('aria-pressed') === 'true')).toEqual([colors[1]]);
     await press(colors[1], 'Enter', { ctrlKey: true, code: 'Enter' });

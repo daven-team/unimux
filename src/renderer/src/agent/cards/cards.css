@@ -1,5 +1,5 @@
 /* The rows of a chat: message bubbles, the lines of the steps and the cards they open, plans, subagents and what went wrong. */
-.chat-user { width: fit-content; max-width: 72%; margin-left: auto; padding: var(--space-4) var(--space-5); background: var(--surface-selected); border-radius: var(--radius-xl); color: var(--text-primary); font-size: var(--text-md); line-height: 1.55; }
+.chat-user { width: fit-content; max-width: 72%; margin-left: auto; padding: var(--space-4) var(--space-5); background: var(--surface-selected); border-radius: var(--radius-xl); color: var(--text-primary); font-size: var(--text-lg); line-height: 1.6; }
 .chat-user__text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .chat-user__files { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .chat-user > * + * { margin-top: var(--space-3); }
@@ -132,5 +132,6 @@ span.chat-file__path { padding-left: var(--space-4); }
 .chat-notice-line .ui-button { margin-left: var(--space-3); vertical-align: middle; }
 
 /* An agent made in the chat (MadeAgentCard.tsx). */
-.chat-made-agent { display: flex; align-items: center; gap: var(--space-5); box-sizing: border-box; width: fit-content; max-width: 100%; min-width: 260px; padding: var(--space-4) var(--space-5); border-radius: var(--radius-lg); background: var(--surface-card); }
+.chat-made-agent.ui-card { flex-direction: row; }
+.chat-made-agent { align-items: center; gap: var(--space-5); width: fit-content; max-width: 100%; min-width: 260px; padding: var(--space-4) var(--space-5); }
 .chat-made-agent__name { flex: 1; min-width: 0; overflow: hidden; font-size: var(--text-md); font-weight: var(--weight-semibold); text-overflow: ellipsis; white-space: nowrap; }

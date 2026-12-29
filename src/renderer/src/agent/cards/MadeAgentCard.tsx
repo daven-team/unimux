@@ -8,6 +8,7 @@ import { AgentAvatar } from '../AgentAvatar';
 import { chatHost } from '../chatHost';
 import { getThread, listThreads } from '../threadIndex';
 import { useAgent } from '../useAgent';
+import '../../ui/Card.css';
 
 export function MadeAgentCard({ agentRef, threadId }: { agentRef: string; threadId: string }) {
   const { tr } = useI18n();
@@ -22,7 +23,7 @@ export function MadeAgentCard({ agentRef, threadId }: { agentRef: string; thread
   }
 
   return (
-    <div className="chat-made-agent" data-testid="chat-made-agent">
+    <div className="ui-card chat-made-agent" data-testid="chat-made-agent">
       <AgentAvatar agent={agent} size="md" />
       <span className="chat-made-agent__name" title={agent.job}>{agent.name}</span>
       {!agent.gone && !agent.broken && <Button size="sm" aria-label={`${tr('Otwórz')}: ${agent.name}`} testId="chat-made-agent-open" onClick={open}>{tr('Otwórz')}</Button>}

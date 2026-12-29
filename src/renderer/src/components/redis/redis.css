@@ -37,8 +37,8 @@
 
 /* A name and what it holds, like the facts of a thing. */
 .redis-item { display: flex; align-items: center; gap: var(--space-5); box-sizing: border-box; height: 100%; padding: 0 var(--space-4); border-radius: var(--radius-sm); font-size: var(--text-md); cursor: default; }
-.redis-item:hover { background: var(--surface-hover); }
-.redis-item.current { background: var(--surface-selected); }
+.redis-item:hover { --text-muted: var(--text-secondary); --focus-line: var(--text-secondary); background: var(--surface-hover); }
+.redis-item.current { --text-muted: var(--text-secondary); --focus-line: var(--text-secondary); background: var(--surface-selected); }
 .redis-item-field, .redis-item-value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .redis-item-field { color: var(--text-secondary); }
 .redis-item-value { flex: 1; color: var(--text-primary); }
@@ -93,13 +93,7 @@
 .redis-console-input:has(.redis-console-line:focus-visible) { outline: 1px solid var(--focus-line); outline-offset: -1px; box-shadow: var(--focus-ring); }
 .redis-console-line { flex: 1; min-width: 0; padding: 0; border: 0; background: transparent; color: var(--text-primary); font-family: inherit; font-size: var(--text-md); outline: none; }
 .redis-console-line::placeholder { color: var(--text-muted); }
-.redis-suggest {
-  position: absolute; bottom: 100%; left: 60px; z-index: var(--z-dropdown); min-width: 200px; margin: 0 0 var(--space-2); padding: var(--space-2); list-style: none;
-  border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--surface-popover); box-shadow: var(--shadow-popover);
-}
-.redis-suggest li { padding: var(--space-2) var(--space-4); border-radius: var(--radius-xs); color: var(--text-secondary); cursor: pointer; }
-.redis-suggest li:hover { background: var(--surface-hover); color: var(--text-primary); }
-.redis-suggest li.on { background: var(--surface-selected); color: var(--text-primary); }
+.redis-console-input > .redis-suggest { position: absolute; bottom: calc(100% + var(--space-2)); left: 60px; z-index: var(--z-dropdown); min-width: 200px; }
 
 /* ── Pub/Sub ── */
 .redis-pubsub, .redis-server { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
@@ -112,8 +106,8 @@
 .redis-sub-chip { display: inline-flex; align-items: center; gap: var(--space-3); box-sizing: border-box; max-width: 100%; height: var(--control-h-sm); padding: 0 var(--space-1) 0 var(--space-4); border-radius: var(--radius-sm); background: var(--surface-field); font-size: var(--text-sm); }
 .redis-sub-chip .redis-data { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .redis-msg-row { display: grid; grid-template-columns: 88px minmax(80px, 22%) minmax(0, 1fr); gap: var(--space-5); align-items: center; box-sizing: border-box; height: 100%; padding: 0 var(--space-4); border-radius: var(--radius-sm); cursor: default; }
-.redis-msg-row:hover { background: var(--surface-hover); }
-.redis-msg-row.current { background: var(--surface-selected); }
+.redis-msg-row:hover { --text-muted: var(--text-secondary); --focus-line: var(--text-secondary); background: var(--surface-hover); }
+.redis-msg-row.current { --text-muted: var(--text-secondary); --focus-line: var(--text-secondary); background: var(--surface-selected); }
 .redis-msg-channel, .redis-msg-payload { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .redis-msg-channel { color: var(--text-secondary); }
 .redis-msg-pattern { margin-left: var(--space-3); color: var(--text-muted); font-size: var(--text-xs); }

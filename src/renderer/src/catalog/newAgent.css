@@ -33,7 +33,7 @@
 .new-agent__shelf-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-5); min-height: var(--control-h-sm); }
 .new-agent__shelf-head > .new-agent__quiet { flex: none; }
 .new-agent__cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: var(--space-4); }
-.new-agent__card.ui-button { justify-content: flex-start; height: 60px; padding: 0 var(--space-4); border-color: transparent; border-radius: var(--radius-lg); background-color: var(--surface-card); white-space: normal; }
+.new-agent__card.ui-button { justify-content: flex-start; height: 60px; padding: 0 var(--space-4); border-color: var(--border-subtle); border-radius: var(--radius-lg); background-color: var(--surface-card); white-space: normal; }
 .new-agent__card.ui-button[aria-pressed='true'] { border-color: var(--primary); }
 .new-agent__card > .ui-button__label { display: flex; align-items: center; gap: var(--space-4); text-align: start; }
 .new-agent__card-text { display: flex; flex-direction: column; min-width: 0; }

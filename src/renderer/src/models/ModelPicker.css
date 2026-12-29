@@ -31,7 +31,7 @@
 .model-picker__list { position: relative; flex: 0 1 auto; min-height: 0; padding: 0 var(--space-3) var(--space-3); overflow-y: auto; }
 .model-picker__house { padding: var(--space-4) var(--space-4) var(--space-2); color: var(--text-muted); font-size: var(--text-xs); }
 .model-option { display: flex; align-items: center; gap: var(--space-4); min-height: 32px; padding: var(--space-2) var(--space-4); border-radius: var(--radius-sm); font-size: var(--text-md); line-height: 1.35; cursor: pointer; }
-.model-option.is-active { background: var(--surface-hover); }
+.model-option.is-active { --text-muted: var(--text-secondary); --focus-line: var(--text-secondary); background: var(--surface-hover); }
 .model-option__mark { flex: none; box-sizing: border-box; width: 14px; height: 14px; border: 1.5px solid var(--text-muted); border-radius: 50%; }
 .model-option[aria-selected='true'] > .model-option__mark { border: 4px solid var(--primary); }
 .model-option__name { flex: 1; min-width: 0; overflow-wrap: anywhere; }

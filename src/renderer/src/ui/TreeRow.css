@@ -8,6 +8,8 @@
 .ui-tree-row__text { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; }
 .ui-tree-row__line { display: flex; align-items: baseline; gap: var(--space-4); min-width: 0; }
 .ui-tree-row__name { flex: 0 1 auto; }
+/* Open beside the list: a stronger name and no fill, which says what is picked. */
+.ui-tree-row[aria-current='true'] .ui-tree-row__name { font-weight: var(--weight-semibold); }
 .ui-tree-row__remark { flex: 0 1000 auto; min-width: 3em; color: var(--text-muted); font-size: var(--text-xs); }
 .ui-tree-row__second { color: var(--text-secondary); font-size: var(--text-sm); }
 .ui-tree-row__state { display: inline-flex; flex: none; align-items: center; gap: var(--space-4); color: var(--text-muted); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }

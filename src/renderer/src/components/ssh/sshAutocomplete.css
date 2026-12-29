@@ -2,8 +2,8 @@
    and size come from the terminal (set inline), so the suggestions line up with the typed command. */
 .ssh-ac { position: absolute; z-index: var(--z-sticky); box-sizing: border-box; min-width: 220px; max-width: min(640px, calc(100% - var(--space-4))); padding: var(--space-2); overflow-x: hidden; overflow-y: auto; border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--surface-popover); box-shadow: var(--shadow-popover); line-height: 1.45; }
 .ssh-ac-item { display: flex; align-items: center; gap: var(--space-4); padding: var(--space-1) var(--space-4); border-radius: var(--radius-xs); color: var(--text-primary); white-space: pre; cursor: pointer; }
-.ssh-ac-item:hover { background: var(--surface-hover); }
-.ssh-ac-item.sel, .ssh-ac-item.sel:hover { background: var(--surface-selected); }
+.ssh-ac-item:hover { --text-muted: var(--text-secondary); --focus-line: var(--text-secondary); background: var(--surface-hover); }
+.ssh-ac-item.sel, .ssh-ac-item.sel:hover { --text-muted: var(--text-secondary); --focus-line: var(--text-secondary); background: var(--surface-selected); }
 /* A folder on the server (path completion), told apart from the files like `ls` does it. */
 .ssh-ac-item.dir .ssh-ac-text { color: var(--status-waiting); }
 .ssh-ac-kind { flex: none; display: grid; place-items: center; width: var(--icon-sm); color: var(--text-secondary); }

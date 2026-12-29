@@ -45,7 +45,7 @@ export const LANGUAGE = process.env.SSH_CHECK_LANGUAGE ?? 'pl';
 export function sshState({ projectPath, hosts = [], cells = [] }) {
   const projectId = randomUUID();
   const tabs = cells.length ? [{ id: randomUUID(), name: 'SSH', color: '#60a5fa', layout: rowLayout(cells.length), cells: cells.map((hostId) => ({ id: randomUUID(), profileId: 'shell', ssh: { hostId } })) }] : [];
-  return { version: 1, settings: { language: LANGUAGE, agentModeIntroDismissed: true }, sshHosts: hosts, activeProjectId: projectId,
+  return { version: 1, settings: { language: LANGUAGE, appearance: { theme: 'dark' }, agentModeIntroDismissed: true }, sshHosts: hosts, activeProjectId: projectId,
     projects: [{ id: projectId, name: 'ssh-check', path: projectPath, color: '#3b82f6', tabs, archive: [], activeTabId: tabs[0]?.id ?? null }] };
 }
 

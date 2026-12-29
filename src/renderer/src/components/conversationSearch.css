@@ -16,15 +16,15 @@
 .conv-results { display: flex; min-width: 0; min-height: 0; border-right: 1px solid var(--border-subtle); }
 .conv-list { gap: var(--space-2); padding: var(--space-4); }
 .conv-hit { display: flex; flex: none; flex-direction: column; gap: var(--space-2); padding: var(--space-4); border: 1px solid transparent; border-radius: var(--radius-sm); cursor: default; }
-.conv-hit:hover { background: var(--surface-hover); }
-.conv-hit[aria-selected='true'] { border-color: var(--border-strong); background: var(--surface-selected); }
+.conv-hit:hover { --text-muted: var(--text-secondary); --focus-line: var(--text-secondary); background: var(--surface-hover); }
+.conv-hit[aria-selected='true'] { --text-muted: var(--text-secondary); --focus-line: var(--text-secondary); border-color: var(--border-strong); background: var(--surface-selected); }
 .conv-hit-head { display: flex; align-items: center; gap: var(--space-4); min-width: 0; }
 .conv-title { flex: 1; min-width: 0; overflow: hidden; font-weight: var(--weight-medium); text-overflow: ellipsis; white-space: nowrap; }
 .conv-time { flex: none; color: var(--text-secondary); font-size: var(--text-xs); }
 .conv-hit-meta { display: flex; gap: var(--space-5); min-width: 0; color: var(--text-secondary); font-size: var(--text-xs); }
 .conv-hit-meta span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .conv-snippet { display: flex; align-items: baseline; gap: var(--space-3); padding: var(--space-1) var(--space-2); border-radius: var(--radius-xs); color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.4; cursor: pointer; }
-.conv-snippet:hover { background: var(--surface-hover); }
+.conv-snippet:hover { --text-muted: var(--text-secondary); --focus-line: var(--text-secondary); background: var(--surface-hover); }
 .conv-snippet-text { display: -webkit-box; min-width: 0; overflow: hidden; word-break: break-word; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .conv-role { flex: none; color: var(--text-primary); font-size: var(--text-xs); font-weight: var(--weight-semibold); }
 .conv-role.assistant { color: var(--text-secondary); }

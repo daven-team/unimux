@@ -80,8 +80,8 @@ html[data-window-shown='false'] .brand-burst, html[data-window-shown='false'] .t
   font-size: var(--text-sm); white-space: nowrap; cursor: pointer;
   transition: background-color var(--dur-fast) var(--ease-standard), color var(--dur-fast) var(--ease-standard);
 }
-.workspace-tab:hover { background: var(--surface-hover); color: var(--text-primary); }
-.workspace-tab.is-active { background: var(--surface-card); color: var(--text-primary); }
+.workspace-tab:hover { --text-muted: var(--text-secondary); --focus-line: var(--text-secondary); background: var(--surface-hover); color: var(--text-primary); }
+.workspace-tab.is-active { background: var(--surface-selected); color: var(--text-primary); }
 .workspace-tab:focus-visible { outline: 1px solid var(--focus-line); outline-offset: -1px; box-shadow: var(--focus-ring); }
 .workspace-tab[draggable="true"] { cursor: grab; }
 .workspace-tab[data-dragging] { opacity: .45; }

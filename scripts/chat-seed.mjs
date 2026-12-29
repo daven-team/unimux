@@ -17,7 +17,7 @@ export function seedState(dataDir, { projectPath, settings = {} }) {
     }] }],
     profiles: [{ id: 'shell', name: 'Terminal', cli: 'shell', args: '', color: '#888888' }],
     snippets: [], presets: [],
-    settings: { language: 'en', fontSize: 13, shell: process.platform === 'win32' ? 'cmd' : 'zsh', lastProfileId: 'shell', backgroundLoad: 'off', ...settings },
+    settings: { language: 'en', appearance: { theme: 'dark' }, fontSize: 13, shell: process.platform === 'win32' ? 'cmd' : 'zsh', lastProfileId: 'shell', backgroundLoad: 'off', ...settings },
   }));
   return { projectId: PROJECT_ID };
 }

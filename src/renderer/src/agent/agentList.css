@@ -21,8 +21,8 @@
 /* The agents of a group stand a step to the right of its name. */
 .list-group { --list-step: var(--space-6); }
 .list-group .ui-item.list-row { padding-left: calc(var(--space-4) + var(--list-step)); }
-.list-group .ui-item.list-sub { padding-left: calc(2 * var(--space-4) + 32px + var(--list-step)); }
-.list-group__hint { margin: 0; padding: var(--space-2) var(--space-4) var(--space-3) calc(2 * var(--space-4) + 32px + var(--list-step)); color: var(--text-secondary); font-size: var(--text-sm); }
+.list-group .ui-item.list-sub { padding-left: calc(2 * var(--space-4) + var(--list-face) + var(--list-step)); }
+.list-group__hint { margin: 0; padding: var(--space-2) var(--space-4) var(--space-3) calc(2 * var(--space-4) + var(--list-face) + var(--list-step)); color: var(--text-secondary); font-size: var(--text-sm); }
 
 .agent-mark { display: inline-flex; flex: none; align-items: center; justify-content: center; width: var(--icon-sm); height: var(--icon-sm); }
 .agent-mark::before { content: ''; box-sizing: border-box; width: var(--space-4); height: var(--space-4); border: 1.5px solid currentColor; border-radius: 50%; background: transparent; }

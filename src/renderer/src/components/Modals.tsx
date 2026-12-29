@@ -28,7 +28,7 @@ import { formatAgo } from '../../../shared/i18n';
 import { fillSnippetVars } from '../../../shared/snippetVars';
 import { fillTokens } from './PanelEmpty';
 import {
-  Badge, Button, Callout, Checkbox, ConfirmDialog, Dialog as UiDialog, EmptyState, Field, Icon, IconButton, Input, Item, Kbd, PanelList, SegmentedControl,
+  Badge, Button, Callout, Checkbox, ConfirmDialog, Dialog as UiDialog, EmptyState, Field, Icon, IconButton, Input, Item, Kbd, PanelList, SegmentedControl, Swatches,
 } from '../ui';
 import './modals.css';
 import './updater.css';
@@ -435,11 +435,7 @@ function ProjectEditor({ projectId }: { projectId: string }) {
           </div>
         </Group>
         <Group label={tr("Kolor")}>
-          <div className="modals-colors">
-            {PROJECT_COLORS.map((c) => (
-              <button key={c} type="button" style={{ background: c }} title={c} aria-label={tr('Kolor {color}', { color: c })} aria-pressed={c === color} onClick={() => setColor(c)} />
-            ))}
-          </div>
+          <Swatches ariaLabel={tr("Kolor")} colors={PROJECT_COLORS} value={color} onPick={setColor} />
         </Group>
       </div>
     </UiDialog>

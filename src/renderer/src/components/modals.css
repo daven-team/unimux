@@ -39,15 +39,7 @@
 /* The actions are the point of a row here, so they do not wait for the pointer. */
 .modals-history-list .ui-item-actions { gap: var(--space-2); opacity: 1; }
 
-/* The colour and icon choices: one button per choice, the chosen one ringed. The swatches show the user's palette. */
-.modals-colors { display: flex; flex-wrap: wrap; gap: var(--space-4); }
-.modals-colors > button {
-  display: grid; place-items: center; box-sizing: border-box; margin: 0; padding: 0; border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm); background: var(--surface-field); color: var(--text-primary); font-family: var(--font-ui); cursor: pointer;
-}
-.modals-colors > button { width: var(--control-h-xs); height: var(--control-h-xs); }
-.modals-colors > button[aria-pressed='true'] { border: 2px solid var(--text-primary); }
-.modals-colors > button:focus-visible, .modals-avatar > button:focus-visible {
+.modals-avatar > button:focus-visible {
   outline: 1px solid var(--focus-line); outline-offset: 1px; box-shadow: var(--focus-ring);
 }
 

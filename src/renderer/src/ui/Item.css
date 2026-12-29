@@ -1,14 +1,14 @@
 /* The rows of every list. .ui-row is what they share: fill, radius, text, focus. Lists that place their rows themselves (files, Git,
    SFTP, Redis, tables) put it on their own markup; Item, TreeRow and the examples have it already. A row that is chosen has the
-   class .is-selected or says so in aria-selected. Every hover, focus and pressed rule has an .is-hover, .is-focus, .is-active twin
+   class .is-selected or says so in aria-selected. On a fill the quiet words and the focus line are a step stronger, or they could not be read. Every hover, focus and pressed rule has an .is-hover, .is-focus, .is-active twin
    for the gallery. */
 .ui-row {
   box-sizing: border-box; min-width: 0; border-radius: var(--radius-sm); background-color: transparent;
   color: var(--text-primary); font-family: var(--font-ui); font-size: var(--text-md); line-height: 1.35; user-select: none;
 }
-.ui-row:hover, .ui-row.is-hover { background-color: var(--surface-hover); }
-.ui-row.is-clickable:active, .ui-row.is-active { background-color: var(--surface-active); }
-.ui-row.is-selected, .ui-row.is-selected:hover, .ui-row.is-selected.is-hover, .ui-row.is-selected:active, .ui-row.is-selected.is-active, .ui-row[aria-selected='true'], .ui-row[aria-selected='true']:hover { background-color: var(--surface-selected); --text-muted: var(--text-secondary); }
+.ui-row:hover, .ui-row.is-hover { --text-muted: var(--text-secondary); --focus-line: var(--text-secondary); background-color: var(--surface-hover); }
+.ui-row.is-clickable:active, .ui-row.is-active { --text-muted: var(--text-secondary); --focus-line: var(--text-secondary); background-color: var(--surface-active); }
+.ui-row.is-selected, .ui-row.is-selected:hover, .ui-row.is-selected.is-hover, .ui-row.is-selected:active, .ui-row.is-selected.is-active, .ui-row[aria-selected='true'], .ui-row[aria-selected='true']:hover { --text-muted: var(--text-secondary); --focus-line: var(--text-secondary); background-color: var(--surface-selected); }
 .ui-row:focus-visible, .ui-row.is-focus { outline: 1px solid var(--focus-line); outline-offset: -1px; box-shadow: var(--focus-ring); }
 
 /* Item: the whole row is pressed; its trailing actions show on hover and focus-within. The density says how high it is at least,

@@ -25,8 +25,9 @@
   border: 0; border-radius: var(--radius-sm); background: transparent;
   color: var(--text-primary); font: inherit; text-align: left; cursor: pointer;
 }
-.ui-menu__item:hover, .ui-menu__item.is-hover, .ui-menu__item.is-open { background: var(--surface-hover); }
+.ui-menu__item:hover, .ui-menu__item.is-hover, .ui-menu__item.is-open { --text-muted: var(--text-secondary); --focus-line: var(--text-secondary); background: var(--surface-hover); }
 .ui-menu__item:focus-visible, .ui-menu__item.is-focus {
+  --text-muted: var(--text-secondary); --focus-line: var(--text-secondary);
   background: var(--surface-active); outline: 1px solid var(--focus-line); outline-offset: -1px; box-shadow: var(--focus-ring);
 }
 .ui-menu__item--danger { color: var(--status-danger); }

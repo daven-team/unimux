@@ -16,7 +16,7 @@ const maps: Record<Theme, Record<string, string>> = { dark: parseTokens(css, 'da
 const map = maps.dark;
 const of = (theme: Theme) => (name: string): string => resolveToken(maps[theme], name).replace(/\s+/g, '');
 const v = of('dark');
-const CONTRACT = ['surface-page', 'surface-chrome', 'surface-sidebar', 'surface-card', 'surface-field', 'surface-track', 'surface-popover', 'surface-code', 'surface-overlay', 'surface-hover', 'surface-active', 'surface-selected', 'surface-raised',
+const CONTRACT = ['surface-page', 'surface-chrome', 'surface-sidebar', 'surface-card', 'surface-field', 'surface-track', 'surface-popover', 'surface-code', 'surface-overlay', 'surface-hover', 'surface-active', 'surface-selected', 'surface-raised', 'surface-desk', 'veil', 'text-on-veil',
   'border-subtle', 'border-strong', 'text-primary', 'text-secondary', 'text-muted', 'text-on-accent', 'text-inverse', 'primary', 'primary-hover', 'primary-active', 'primary-text',
   'accent', 'accent-soft', 'accent-text', 'focus-line', 'focus-ring', 'scroll-thumb', 'scroll-thumb-hover', 'find-match', 'find-current', 'text-on-find', 'ink-share',
   'status-ok', 'status-ok-soft', 'status-warning', 'status-warning-soft', 'status-danger', 'status-danger-soft', 'status-info', 'status-info-soft', 'status-working', 'status-waiting',
@@ -51,7 +51,7 @@ describe('design tokens', () => {
   });
   it('gives every colour a light value, and the light block nothing else', () => {
     const { base, light } = tokenBlocks(css) as { base: Record<string, string>; light: Record<string, string> };
-    const themed = Object.keys(base).filter((name) => (/#[0-9a-f]{3,8}\b|rgba?\(/i.test(base[name]) && !name.startsWith('--face-')) || name === '--ink-share');
+    const themed = Object.keys(base).filter((name) => (/#[0-9a-f]{3,8}\b|rgba?\(/i.test(base[name]) && !/^--(face-|veil$|text-on-veil$)/.test(name)) || name === '--ink-share');
     expect(Object.keys(light).sort()).toEqual(themed.sort());
   });
   it('has greys without a hue', () => {
@@ -105,7 +105,7 @@ describe('design tokens', () => {
   });
   describe.each(THEMES)('contrast in %s', (theme) => {
     const t = of(theme);
-    const GROUNDS = ['chrome', 'page', 'sidebar', 'card', 'field', 'popover', 'code'].map((name) => `--surface-${name}`);
+    const GROUNDS = ['chrome', 'page', 'sidebar', 'card', 'field', 'popover', 'code', 'desk'].map((name) => `--surface-${name}`);
     const reads = (ink: string, ground: string, least: number, on?: string) => {
       const colour = on ? blend(t(ground), t(on)) : t(ground);
       expect(contrastRatio(t(ink), colour), `${ink} on ${ground}${on ? ` over ${on}` : ''}`).toBeGreaterThanOrEqual(least);
@@ -115,12 +115,16 @@ describe('design tokens', () => {
         ...[...PROVIDER_TOKEN_IDS, 'custom'].map((id) => `--provider-${id}`)];
       for (const ink of inks) for (const ground of GROUNDS) reads(ink, ground, 4.5);
     });
-    it('of text on a chosen row and one under the pointer (muted text turns secondary on a chosen one)', () => {
+    // --text-muted and --focus-line are not among them: a row with a fill makes both --text-secondary (test/token-meaning.test.ts).
+    it('of text on a chosen row and one under the pointer', () => {
       for (const under of ['--surface-chrome', '--surface-sidebar', '--surface-page', '--surface-card', '--surface-popover']) {
-        for (const ink of ['--text-primary', '--text-secondary', '--accent-text', '--status-ok', '--status-danger', '--status-waiting']) {
+        for (const ink of ['--text-primary', '--text-secondary', '--accent-text', '--status-ok', '--status-warning', '--status-danger', '--status-waiting']) {
           for (const fill of ['--surface-hover', '--surface-active', '--surface-selected']) reads(ink, fill, 4.5, under);
         }
       }
+    });
+    it('of a number on the veil over the lightest and the darkest picture', () => {
+      for (const picture of ['#ffffff', '#808080', '#000000']) expect(contrastRatio(t('--text-on-veil'), blend(t('--veil'), picture)), picture).toBeGreaterThanOrEqual(4.5);
     });
     it('of text on the soft fill of its own colour', () => {
       for (const under of ['--surface-page', '--surface-sidebar', '--surface-card', '--surface-field', '--surface-chrome']) {

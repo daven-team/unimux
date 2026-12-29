@@ -22,6 +22,7 @@ import { GridCellsTable } from './GridCellsTable';
 import { GridMergeBar, GridOwnLayout } from './GridOwnLayout';
 import { chooseWho, isAgentCell, isSameWho, WhoButton, WhoLabel, whoName, type GridCell, type WhoChoice } from './GridWho';
 import { LayoutDrawing } from './LayoutDrawing';
+import '../ui/Card.css';
 import './gridDialog.css';
 
 const COUNTS = ['1', '2', '3', '4', '6', '9'] as const;
@@ -214,7 +215,7 @@ export function GridDialog({ projectId }: { projectId: string }) {
           const number = tr('Komórka {number}', { number: i + 1 });
           const isMarked = marked?.has(i) ?? false;
           return (
-            <div key={i} className="grid-dialog-tile" data-marked={isMarked ? '' : undefined} data-pending={wanted[i] ? '' : undefined} style={{ gridColumn: `${area.col + 1} / span ${area.colSpan}`, gridRow: `${area.row + 1} / span ${area.rowSpan}` }}>
+            <div key={i} className="ui-card grid-dialog-tile" data-marked={isMarked ? '' : undefined} data-pending={wanted[i] ? '' : undefined} style={{ gridColumn: `${area.col + 1} / span ${area.colSpan}`, gridRow: `${area.row + 1} / span ${area.rowSpan}` }}>
               <Button variant="ghost" className="grid-dialog-cell" testId="dialog-grid-cell" aria-haspopup="menu" aria-label={`${number}: ${[cell.name, who].filter(Boolean).join(', ')}`} title={isAgentCell(cell) ? cell.prompt : undefined}
                 onClick={(e) => void chooseWho(e.currentTarget, cell, projectId, (choice) => setWho(i, choice))}>
                 <WhoLabel cell={cell} hosts={hosts} name={cell.name} />

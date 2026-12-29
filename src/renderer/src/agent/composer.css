@@ -29,7 +29,7 @@
 .chat-queue__fold > svg { transform: rotate(180deg); }
 .chat-queue__list { display: flex; flex-direction: column; max-height: 30vh; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
 .chat-queue__item { display: flex; flex: none; align-items: center; gap: var(--space-1); min-height: 34px; padding-right: var(--space-1); border-radius: var(--radius-sm); }
-.chat-queue__item:hover, .chat-queue__item:focus-within { background: var(--surface-hover); }
+.chat-queue__item:hover, .chat-queue__item:focus-within { --text-muted: var(--text-secondary); --focus-line: var(--text-secondary); background: var(--surface-hover); }
 .chat-queue__item.is-dragged { opacity: .5; }
 .chat-queue__item.is-over { background: var(--accent-soft); }
 .chat-queue__row.ui-button { flex: 1; justify-content: flex-start; height: auto; min-height: 34px; padding: 0 var(--space-4); color: var(--text-primary); font-weight: var(--weight-regular); text-align: left; cursor: text; }

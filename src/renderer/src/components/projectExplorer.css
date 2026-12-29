@@ -11,8 +11,8 @@
   display: flex; align-items: center; gap: var(--space-3); margin: 0; padding: 0 var(--space-4) 0 0; border: 0; border-radius: var(--radius-sm); background: transparent;
   color: var(--text-secondary); font-family: var(--font-ui); font-size: var(--text-md); text-align: left; cursor: pointer;
 }
-.file-entry:hover { background: var(--surface-hover); color: var(--text-primary); }
-.file-entry.selected { background: var(--surface-selected); color: var(--text-primary); }
+.file-entry:hover { --text-muted: var(--text-secondary); --focus-line: var(--text-secondary); background: var(--surface-hover); color: var(--text-primary); }
+.file-entry.selected { --text-muted: var(--text-secondary); --focus-line: var(--text-secondary); background: var(--surface-selected); color: var(--text-primary); }
 .file-entry:focus-visible { outline: 1px solid var(--focus-line); outline-offset: -1px; color: var(--text-primary); box-shadow: var(--focus-ring); }
 .file-entry.cut { opacity: .5; }
 .file-entry.drop-target { background: var(--accent-soft); outline: 1px dashed var(--accent); outline-offset: -2px; }

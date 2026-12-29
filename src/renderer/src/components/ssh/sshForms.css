@@ -24,14 +24,7 @@
 
 /* The identities that match the user name; the input keeps the focus. */
 .ssh-user > .ui-field__control { position: relative; }
-.ssh-suggest { position: absolute; z-index: var(--z-dropdown); top: calc(100% + var(--space-2)); left: 0; box-sizing: border-box; min-width: 100%; max-width: 320px; max-height: 240px; margin: 0; padding: var(--space-2); overflow: auto; border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--surface-popover); box-shadow: var(--shadow-popover); list-style: none; }
-.ssh-suggest > li { display: flex; align-items: center; gap: var(--space-4); min-height: 40px; padding: var(--space-2) var(--space-4); border-radius: var(--radius-xs); cursor: pointer; }
-.ssh-suggest > li[aria-selected='true'] { background: var(--surface-active); }
-.ssh-suggest .ui-icon { flex: none; color: var(--text-secondary); }
-.ssh-suggest-text { display: flex; flex-direction: column; min-width: 0; }
-.ssh-suggest-name, .ssh-suggest-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ssh-suggest-name { color: var(--text-primary); font-size: var(--text-md); }
-.ssh-suggest-meta { color: var(--text-secondary); font-size: var(--text-sm); }
+.ssh-user .ssh-suggest { position: absolute; z-index: var(--z-dropdown); top: calc(100% + var(--space-2)); left: 0; min-width: 100%; max-width: 320px; max-height: 240px; }
 
 /* The colour of a host: a circle as tall as the field beside it. */
 .ui-field > .color-swatch { width: var(--control-h-md); height: var(--control-h-md); }

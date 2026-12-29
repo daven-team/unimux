@@ -9,9 +9,9 @@
 .app-body[inert] { isolation: isolate; }
 .settings-screen-page { position: relative; display: flex; min-width: 0; min-height: 0; container-type: inline-size; animation: settings-rise var(--dur-base) var(--ease-standard); }
 
-/* The one way to close Settings: under the buttons of the window, clear of the scroll bar and of the rows. */
+/* The one way to close Settings: under the buttons of the window, clear of the scroll bar and of the rows. As large in a compact window. */
 .ui-icon-button.settings-close {
-  position: absolute; top: var(--space-6); right: var(--space-7); z-index: 1;
+  --control-h-md: var(--settings-close); position: absolute; top: var(--space-6); right: var(--space-7); z-index: 1;
 }
 
 /* The way out has frames of its own: the ones of the way in, played already, would not start again. */

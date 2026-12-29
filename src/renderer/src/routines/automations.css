@@ -19,10 +19,10 @@ html[data-window-shown='false'] .automation-art { animation-play-state: paused; 
 .automation-group { min-width: 0; }
 .automation-group__title { margin: var(--space-4) 0 var(--space-3); padding: 0 var(--space-5); color: var(--text-secondary); font-size: var(--text-sm); font-weight: var(--weight-medium); line-height: 1.5; overflow-wrap: anywhere; }
 
-.automation { min-width: 0; border-radius: var(--radius-lg); }
-.automation:has(> .automation__body) { background: var(--surface-card); }
+/* An open one is a card. The others keep the room of its line, so nothing moves. */
+.automation:not(:has(> .automation__body)) { border-color: transparent; background: none; }
 .automation__head { display: flex; align-items: center; gap: var(--space-2); padding-right: var(--space-4); border-radius: var(--radius-lg); }
-.automation__head:hover { background: var(--surface-hover); }
+.automation__head:hover { --text-muted: var(--text-secondary); --focus-line: var(--text-secondary); background: var(--surface-hover); }
 .automation__main {
   display: flex; flex: 1; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-5); min-width: 0; min-height: 52px; padding: var(--space-4) var(--space-4) var(--space-4) var(--space-5);
   border: 0; border-radius: var(--radius-lg); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
@@ -94,8 +94,8 @@ html[data-window-shown='false'] .automation-art { animation-play-state: paused; 
 }
 .workflow-steps { display: flex; flex-direction: column; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
 .workflow-step { position: relative; display: flex; align-items: center; gap: var(--space-1); padding-right: var(--space-2); border-radius: var(--radius-sm); }
-.workflow-step:hover { background: var(--surface-hover); }
-.workflow-step[data-selected] { background: var(--surface-selected); }
+.workflow-step:hover { --text-muted: var(--text-secondary); --focus-line: var(--text-secondary); background: var(--surface-hover); }
+.workflow-step[data-selected] { --text-muted: var(--text-secondary); --focus-line: var(--text-secondary); background: var(--surface-selected); }
 .workflow-step[data-dragged] { opacity: .5; }
 .workflow-step__grip { display: inline-flex; flex: none; padding: var(--space-3) var(--space-1); color: var(--text-secondary); cursor: grab; opacity: 0; }
 .workflow-step:hover .workflow-step__grip, .workflow-step:focus-within .workflow-step__grip { opacity: 1; }

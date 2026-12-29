@@ -35,7 +35,7 @@
   display: flex; align-items: flex-start; gap: var(--space-3); padding: var(--space-2);
   border-top: var(--space-1) solid transparent; border-radius: var(--radius-sm);
 }
-.queue-item:hover { background: var(--surface-hover); }
+.queue-item:hover { --text-muted: var(--text-secondary); --focus-line: var(--text-secondary); background: var(--surface-hover); }
 .queue-item.dragging { opacity: .45; }
 .queue-item.over { border-top-color: var(--accent); }
 .queue-grip { flex: none; padding-top: var(--space-2); color: var(--text-muted); cursor: grab; }

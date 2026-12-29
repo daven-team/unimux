@@ -9,6 +9,7 @@ import { Icon } from '../ui/Icon';
 import { IconButton } from '../ui/IconButton';
 import { Item } from '../ui/Item';
 import { Meter } from '../ui/Meter';
+import '../ui/Card.css';
 
 /** The open blocks, kept for the session (the panel unmounts when hidden, the set stays). Everything else is folded: the head
  * row says how much a block uses, its processes are for who looks closer. */
@@ -84,7 +85,7 @@ export function MonitorBlock({ cell, label, about, actions, canEnd, ownerText, f
     onChanged();
   };
   return (
-    <div data-testid={`monitor-cell-${cell.cellId}`} className="monitor-cell" data-cell={cell.cellId}>
+    <div data-testid={`monitor-cell-${cell.cellId}`} className="ui-card monitor-cell" data-cell={cell.cellId}>
       <Item
         {...foldProps(id, folded)}
         testId={`monitor-head-${cell.cellId}`}

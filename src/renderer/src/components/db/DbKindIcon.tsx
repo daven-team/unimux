@@ -3,6 +3,7 @@
 // by the connection rows of the "Bazy danych" panel and the database tabs of the strip. Path data from simple-icons (CC0).
 import type { DbKind, DbMysqlFlavor } from '../../../../shared/db';
 import { DB_KIND_COLORS } from '../../theme/brandColors';
+import { ink } from '../../theme/tokens';
 import './dbKindIcon.css';
 
 /** The elephant's outer contour: filled with the PostgreSQL blue under the white lines of the logo. */
@@ -20,8 +21,8 @@ const MARIADB = 'M23.157 4.412c-.676.284-.79.31-1.673.372-.65.045-.757.057-1.212
 function MysqlIcon({ size }: { size: number }) {
   return (
     <svg data-testid="db-kind-icon" data-kind="mysql" data-brand-color="" className="db-kind-icon" width={size} height={size} viewBox="11.3 1.9 13.1 13.1" aria-hidden="true">
-      {/* The dolphin is line art: a lighter shade of MySQL's blue and a stroke of its own colour keep it readable at 16px on the dark panel. */}
-      <path fill={DB_KIND_COLORS.mysql} stroke={DB_KIND_COLORS.mysql} strokeWidth="0.6" strokeLinejoin="round" d={MYSQL} />
+      {/* The dolphin is line art: a lighter shade of MySQL's blue and a stroke of its own colour keep it readable at 16px on the dark panel, the ink of the theme on the light one. */}
+      <path style={{ fill: ink(DB_KIND_COLORS.mysql), stroke: ink(DB_KIND_COLORS.mysql) }} strokeWidth="0.6" strokeLinejoin="round" d={MYSQL} />
     </svg>
   );
 }
@@ -29,7 +30,7 @@ function MysqlIcon({ size }: { size: number }) {
 function MariadbIcon({ size }: { size: number }) {
   return (
     <svg data-testid="db-kind-icon" data-kind="mariadb" data-brand-color="" className="db-kind-icon" width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
-      <path fill={DB_KIND_COLORS.mariadb} d={MARIADB} />
+      <path style={{ fill: ink(DB_KIND_COLORS.mariadb) }} d={MARIADB} />
     </svg>
   );
 }
@@ -37,7 +38,7 @@ function MariadbIcon({ size }: { size: number }) {
 function PostgresIcon({ size }: { size: number }) {
   return (
     <svg data-testid="db-kind-icon" data-kind="postgres" data-brand-color="" className="db-kind-icon" width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
-      <path fill={DB_KIND_COLORS.postgres} d={POSTGRES_BODY} />
+      <path style={{ fill: ink(DB_KIND_COLORS.postgres) }} d={POSTGRES_BODY} />
       <path fill={DB_KIND_COLORS['postgres-lines']} d={POSTGRES_LINES} />
     </svg>
   );
@@ -47,7 +48,7 @@ function SqliteIcon({ size }: { size: number }) {
   return (
     <svg data-testid="db-kind-icon" data-kind="sqlite" data-brand-color="" className="db-kind-icon" width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
       {/* SQLite's own navy is lost on the dark panel: a lighter shade of its blue keeps the feather readable. */}
-      <path fill={DB_KIND_COLORS.sqlite} d={SQLITE} />
+      <path style={{ fill: ink(DB_KIND_COLORS.sqlite) }} d={SQLITE} />
     </svg>
   );
 }
@@ -55,7 +56,7 @@ function SqliteIcon({ size }: { size: number }) {
 function RedisIcon({ size }: { size: number }) {
   return (
     <svg data-testid="db-kind-icon" data-kind="redis" data-brand-color="" className="db-kind-icon" width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
-      <path fill={DB_KIND_COLORS.redis} d={REDIS} />
+      <path style={{ fill: ink(DB_KIND_COLORS.redis) }} d={REDIS} />
     </svg>
   );
 }

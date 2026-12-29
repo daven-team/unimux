@@ -89,28 +89,6 @@
       "roleOutsideUi": 0,
       "nativeButton": 0
     },
-    "components/redis/RedisConsole.tsx": {
-      "color": 0,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 1,
-      "nativeButton": 0
-    },
-    "components/sftp/PathBar.tsx": {
-      "color": 0,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 1,
-      "nativeButton": 0
-    },
     "components/Sidebar.tsx": {
       "color": 0,
       "fontSize": 0,
@@ -121,17 +99,6 @@
       "modalMarkup": 0,
       "roleOutsideUi": 0,
       "nativeButton": 2
-    },
-    "components/ssh/CredentialFields.tsx": {
-      "color": 0,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 1,
-      "nativeButton": 0
     },
     "components/ssh/SshAutocomplete.tsx": {
       "color": 0,
@@ -164,7 +131,7 @@
       "zIndex": 0,
       "modalMarkup": 0,
       "roleOutsideUi": 0,
-      "nativeButton": 3
+      "nativeButton": 1
     },
     "models/ModelPicker.tsx": {
       "color": 0,
@@ -254,8 +221,7 @@
     },
     "agent/cards/cards.css": {
       "uiOverride": 5,
-      "ownLine": 4,
-      "cardNoEdge": 1
+      "ownLine": 4
     },
     "agent/cards/mediaCard.css": {
       "uiOverride": 4,
@@ -350,14 +316,10 @@
     "components/db/db.css": {
       "uiOverride": 3,
       "ownLine": 2,
-      "ownRow": 1,
-      "cardNoEdge": 1
+      "ownRow": 1
     },
     "components/db/dbForm.css": {
       "uiOverride": 3
-    },
-    "components/detached.css": {
-      "cardNoEdge": 1
     },
     "components/errorBoundary.css": {
       "ownLine": 1
@@ -389,7 +351,7 @@
       "uiOverride": 10,
       "accentFill": 1,
       "ownRow": 1,
-      "cardNoEdge": 2
+      "cardNoEdge": 1
     },
     "components/gitPublish.css": {
       "uiOverride": 1,
@@ -399,8 +361,7 @@
       "ownLine": 1
     },
     "components/gridDialog.css": {
-      "uiOverride": 1,
-      "cardNoEdge": 1
+      "uiOverride": 1
     },
     "components/markdown.css": {
       "ownLine": 6,
@@ -411,11 +372,11 @@
     },
     "components/modals.css": {
       "uiOverride": 2,
-      "ownLine": 4
+      "ownLine": 3
     },
     "components/monitorPanel.css": {
       "uiOverride": 7,
-      "cardNoEdge": 2
+      "cardNoEdge": 1
     },
     "components/notes.css": {
       "ownLine": 2,
@@ -445,8 +406,8 @@
       "cardNoEdge": 1
     },
     "components/redis/redis.css": {
-      "ownLine": 3,
-      "ownRow": 3
+      "ownLine": 2,
+      "ownRow": 2
     },
     "components/resizeHandles.css": {
       "uiOverride": 1
@@ -477,8 +438,8 @@
       "ownLine": 3
     },
     "components/ssh/sshForms.css": {
-      "uiOverride": 5,
-      "ownLine": 4
+      "uiOverride": 4,
+      "ownLine": 3
     },
     "components/ssh/sshPanel.css": {
       "uiOverride": 1,
@@ -498,8 +459,7 @@
       "uiOverride": 2
     },
     "components/teamPanel.css": {
-      "uiOverride": 1,
-      "cardNoEdge": 1
+      "uiOverride": 1
     },
     "components/terminalCell.css": {
       "ownLine": 4,
@@ -507,8 +467,7 @@
     },
     "components/titleBar.css": {
       "ownLine": 3,
-      "ownRow": 1,
-      "cardNoEdge": 1
+      "ownRow": 1
     },
     "components/updateChip.css": {
       "uiOverride": 1,
@@ -538,7 +497,7 @@
       "ownRow": 2
     },
     "library/library.css": {
-      "ownLine": 4
+      "ownLine": 3
     },
     "models/ModelPicker.css": {
       "uiOverride": 5,
@@ -546,14 +505,12 @@
     },
     "providers/providers.css": {
       "uiOverride": 3,
-      "ownLine": 1,
-      "cardNoEdge": 1
+      "ownLine": 1
     },
     "routines/automations.css": {
       "uiOverride": 3,
       "ownLine": 6,
-      "ownRow": 2,
-      "cardNoEdge": 1
+      "ownRow": 2
     },
     "routines/routines.css": {
       "uiOverride": 5,

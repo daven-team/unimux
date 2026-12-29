@@ -5,6 +5,10 @@
 :root {
   --surface-page: #161616; --surface-chrome: #121212; --surface-sidebar: #121212; --surface-card: #1c1c1c;
   --surface-field: #242424; --surface-track: #333333; --surface-popover: #1f1f1f; --surface-code: #121212; --surface-overlay: rgba(0, 0, 0, .55);
+  /* Desk: the dock, the island and the small chat, which lie on whatever is on the desktop. */
+  --surface-desk: #121212;
+  /* Over a picture, whose colours no theme knows: one pair for both. */
+  --veil: rgba(0, 0, 0, .55); --text-on-veil: #ffffff;
   --surface-hover: rgba(255, 255, 255, .06); --surface-active: rgba(255, 255, 255, .1);
   /* Selected: the chosen row, tab or tile. Raised: the chosen segment, which lies on a field. */
   --surface-selected: rgba(255, 255, 255, .1); --surface-raised: #3a3a3a;
@@ -78,6 +82,7 @@
   :root {
     --surface-page: #ffffff; --surface-chrome: #f7f7f7; --surface-sidebar: #f7f7f7; --surface-card: #ffffff;
     --surface-field: #f0f0f0; --surface-track: #dedede; --surface-popover: #ffffff; --surface-code: #f7f7f7; --surface-overlay: rgba(0, 0, 0, .3);
+    --surface-desk: #ffffff;
     --surface-hover: rgba(0, 0, 0, .05); --surface-active: rgba(0, 0, 0, .08);
     --surface-selected: rgba(0, 0, 0, .08); --surface-raised: #ffffff;
     --border-subtle: #e6e6e6; --border-strong: #b8b8b8;
@@ -90,7 +95,7 @@
     --status-warning: #854d0e; --status-warning-soft: rgba(202, 138, 4, .14);
     --status-danger: #b91c1c; --status-danger-soft: rgba(220, 38, 38, .1);
     --find-match: #fbe7a1; --find-current: #f0a92e; --text-on-find: #171717;
-    --ink-share: 58%;
+    --ink-share: 56%;
     --provider-claude: #b34a25; --provider-codex: #0f7a4a; --provider-opencode: #52525b; --provider-cursor: #4f46e5;
     --provider-grok: #27272a; --provider-gemini: #1a5fd0; --provider-antigravity: #48740e; --provider-copilot: #7c3aed;
     --provider-cline: #0369a1; --provider-kimi: #a21caf; --provider-mistral: #c2410c; --provider-devin: #0f766e;

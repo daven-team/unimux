@@ -15,6 +15,13 @@ describe('update window style', () => {
     expect(html.indexOf('href="splash-tokens.css"')).toBeGreaterThan(0);
     expect(html.indexOf('href="splash-tokens.css"')).toBeLessThan(html.indexOf('href="splash.css"'));
   });
+  it('has the font at hand before the first text', () => {
+    const html = readFileSync(join(dir, 'index.html'), 'utf8');
+    const loaded = [...html.matchAll(/<link rel="preload" href="(fonts\/[\w-]+\.woff2)" as="font" type="font\/woff2" crossorigin \/>/g)].map((m) => m[1]);
+    const used = [...readFileSync(join(__dirname, '../src/renderer/src/theme/fonts.css'), 'utf8').matchAll(/url\('\.\/(fonts\/[\w-]+\.woff2)'\)/g)].map((m) => m[1]);
+    expect(loaded.sort()).toEqual(used.sort());
+    expect(loaded).toHaveLength(2);
+  });
   it('has no raw style values', () => {
     const c = countText('splash.css', css);
     expect([c.color, c.fontSize, c.radius, c.transition, c.shadow, c.zIndex]).toEqual([0, 0, 0, 0, 0, 0]);

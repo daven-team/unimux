@@ -136,7 +136,7 @@ step('sftp', async () => {
   await until(`!!document.querySelector(${js(`${remotePane} ${tid('sftp-path-input')}`)})`, 'remote path field');
   await evaluate(`(() => { const i = document.querySelector(${js(`${remotePane} ${tid('sftp-path-input')}`)}); i.focus(); i.select(); })()`);
   await insertText('/home/alice/site/');
-  await until(`document.querySelectorAll(${js(`${remotePane} ${tid('sftp-path-suggestions')} li`)}).length >= 2`, 'path suggestions');
+  await until(`document.querySelectorAll(${js(`${remotePane} ${tid('sftp-path-suggestions')} [role="option"]`)}).length >= 2`, 'path suggestions');
   await screenshot('sftp');
   await cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x: x2, y: y2, button: 'left', clickCount: 1 });
   await press('Escape');

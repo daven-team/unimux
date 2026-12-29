@@ -28,7 +28,7 @@ export type SuggestProps = CommonProps & {
   onPick: (index: number) => void;
   /** The pointer came over a row. */
   onActive?: (index: number) => void;
-  /** The id of the item that is set now: it has a check. */
+  /** The id of the item that is set now: it has a check. Without it the row in use is the selected one for a screen reader. */
   chosen?: string;
   /** Where it floats; without it it stands in its place. */
   style?: CSSProperties;
@@ -44,7 +44,7 @@ export function Suggest({ id, ariaLabel, items, active, onPick, onActive, chosen
       key={item.id}
       id={`${id}-${index}`}
       role="option"
-      aria-selected={item.id === chosen}
+      aria-selected={chosen === undefined ? index === active : item.id === chosen}
       aria-disabled={item.disabled || undefined}
       className={cx('ui-suggest__row', index === active && 'is-focused')}
       title={item.title}

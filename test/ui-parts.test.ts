@@ -69,6 +69,10 @@ describe('Suggest', () => {
     expect(onPick.mock.calls).toEqual([[1]]);
     expect(await axeViolations(container)).toEqual([]);
   });
+  it('without a set item says the row in use as the selected one', async () => {
+    const { container } = await mount(h(ui.Suggest, { id: 'list', ariaLabel: 'Foldery', items, active: 1, onPick: vi.fn() }));
+    expect([...container.querySelectorAll('[role="option"]')].map((o) => o.getAttribute('aria-selected'))).toEqual(['false', 'true', 'false']);
+  });
   it('without items there is no list', async () => {
     const { container } = await mount(h(ui.Suggest, { id: 'none', ariaLabel: 'Nic', items: [], active: 0, onPick: vi.fn() }));
     expect(container.innerHTML).toBe('');
@@ -101,6 +105,14 @@ describe('Radio, Slider and Swatches', () => {
     await click(dots[1]);
     expect(onPick).toHaveBeenCalledWith('#00bb00');
     expect(await axeViolations(container)).toEqual([]);
+  });
+  it('Swatches offer no colour where it can be taken off', async () => {
+    const onClear = vi.fn();
+    const { container } = await mount(h(ui.Swatches, { ariaLabel: 'Kolor', colors: ['#aa0000'], onPick: vi.fn(), onClear }));
+    const none = [...container.querySelectorAll('button')][1];
+    expect([none.getAttribute('aria-label'), none.getAttribute('aria-pressed')]).toEqual(['Bez koloru', 'true']);
+    await click(none);
+    expect(onClear).toHaveBeenCalledTimes(1);
   });
 });
 

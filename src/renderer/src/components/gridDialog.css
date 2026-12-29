@@ -26,7 +26,8 @@
 .grid-who-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .grid-dialog-preview { display: grid; flex: none; gap: var(--space-3); height: 232px; }
-.grid-dialog-tile { position: relative; display: flex; min-width: 0; min-height: 0; border-radius: var(--radius-sm); background: var(--surface-card); }
+.grid-dialog-tile.ui-card { flex-direction: row; }
+.grid-dialog-tile { position: relative; min-height: 0; }
 .grid-dialog-tile[data-marked] { background: var(--surface-selected); }
 /* Its file is being read. */
 .grid-dialog-tile[data-pending] .grid-who { opacity: .6; }

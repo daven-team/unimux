@@ -30,6 +30,7 @@ import { TreeRow } from '../../ui/TreeRow';
 import { DbKindIcon } from './DbKindIcon';
 import { DbLogin } from './DbLogin';
 import { deleteConnection } from './deleteConnection';
+import '../../ui/Card.css';
 import './db.css';
 
 /** The space over a group. */
@@ -371,7 +372,7 @@ export const DbPanel = memo(function DbPanel() {
         </div>
       )}
       {promptSessions.map((s) => (
-        <div key={s.id} data-testid="db-panel-login" className="db-panel-login">
+        <div key={s.id} data-testid="db-panel-login" className="ui-card db-panel-login">
           <div className="db-panel-login-title">{connName(s.connectionId)}{s.database ? ` · ${s.database}` : ''}</div>
           <DbLogin sessionId={s.id} />
         </div>

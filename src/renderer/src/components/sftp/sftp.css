@@ -37,13 +37,9 @@
 .sftp-crumb > button:focus-visible { outline: 1px solid var(--focus-line); outline-offset: -1px; box-shadow: var(--focus-ring); }
 .sftp-crumbs-rest { flex: 1 0 12px; align-self: stretch; }
 .sftp-path-edit { position: relative; flex: 1; min-width: 0; margin: 0 var(--space-2); }
-.sftp-path-suggestions, .sftp-path-error { position: absolute; z-index: var(--z-dropdown); top: calc(100% + var(--space-2)); left: 0; right: 0; box-sizing: border-box; border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--surface-popover); box-shadow: var(--shadow-popover); }
-.sftp-path-suggestions { max-height: 260px; margin: 0; padding: var(--space-2); overflow-y: auto; list-style: none; }
-.sftp-path-suggestions li { display: flex; align-items: center; gap: var(--space-4); height: var(--control-h-md); padding: 0 var(--space-4); border-radius: var(--radius-xs); color: var(--text-primary); font-size: var(--text-sm); white-space: nowrap; cursor: pointer; }
-.sftp-path-suggestions li span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.sftp-path-suggestions li svg { flex: none; }
-.sftp-path-suggestions li[aria-selected='true'] { background: var(--surface-active); }
-.sftp-path-error { padding: var(--space-4) var(--space-5); border-color: var(--status-danger); color: var(--status-danger); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.sftp-path-suggestions, .sftp-path-error { position: absolute; z-index: var(--z-dropdown); top: calc(100% + var(--space-2)); left: 0; right: 0; }
+.sftp-path-suggestions { max-height: 260px; }
+.sftp-path-error { box-sizing: border-box; padding: var(--space-4) var(--space-5); border: 1px solid var(--status-danger); border-radius: var(--radius-lg); background: var(--surface-popover); box-shadow: var(--shadow-popover); color: var(--status-danger); font-size: var(--text-sm); overflow-wrap: anywhere; }
 
 /* ── the list ── */
 .sftp-table { display: flex; flex: 1; flex-direction: column; min-height: 0; }
@@ -64,11 +60,12 @@
 .sftp-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .sftp-link { display: inline-flex; flex: none; color: var(--text-secondary); }
 .sftp-list { position: relative; flex: 1; min-height: 0; overflow: auto; outline: none; }
-/* A background only for the selection, stronger while the list has the focus; the keyboard focus is a 1px line on its row,
-   shown only while the keyboard is used (on the list itself while no row has it). */
+/* Delete, F5 and the other keys act on the side with the focus, however it came there: that side has a line around its list and the
+   stronger fill on what is chosen. The row of the keyboard has a line of its own, shown only while the keyboard is used. */
+:where(.sftp-panes:not(.single)) .sftp-list:focus { outline: 1px solid var(--focus-line); outline-offset: -1px; }
 .sftp-list:focus-visible:not(:has(.sftp-row.focus)) { outline: 1px solid var(--focus-line); outline-offset: -1px; box-shadow: var(--focus-ring); }
-.sftp-list .sftp-row:hover, .sftp-list .sftp-uprow:hover { background: var(--surface-hover); }
-.sftp-list .sftp-row.on { background: var(--surface-hover); color: var(--text-primary); }
+.sftp-list .sftp-row:hover, .sftp-list .sftp-uprow:hover { --text-muted: var(--text-secondary); --focus-line: var(--text-secondary); background: var(--surface-hover); }
+.sftp-list .sftp-row.on { --text-muted: var(--text-secondary); --focus-line: var(--text-secondary); background: var(--surface-hover); color: var(--text-primary); }
 .sftp-list:focus .sftp-row.on { background: var(--surface-selected); }
 .sftp-list:focus-visible .sftp-row.focus { outline: 1px solid var(--focus-line); outline-offset: -1px; box-shadow: var(--focus-ring); }
 .sftp-list .sftp-row.unsafe { opacity: .45; }
@@ -120,7 +117,7 @@
 /* 40px: ROW in TransferPanel.tsx (the windowed list counts with it). */
 .sftp-transfer { display: flex; flex: none; align-items: center; gap: var(--space-4); box-sizing: border-box; height: 40px; padding: 0 var(--space-3); border-radius: var(--radius-sm); }
 .sftp-transfer.preparing { margin: 0 var(--space-3); color: var(--text-secondary); }
-.sftp-transfer:hover { background: var(--surface-hover); }
+.sftp-transfer:hover { --text-muted: var(--text-secondary); --focus-line: var(--text-secondary); background: var(--surface-hover); }
 .sftp-transfer-dir { display: inline-flex; flex: none; color: var(--text-secondary); }
 .sftp-transfer-main { display: flex; flex: 1; flex-direction: column; gap: var(--space-2); min-width: 0; }
 .sftp-transfer-line { display: flex; align-items: center; gap: var(--space-4); min-width: 0; font-size: var(--text-sm); }

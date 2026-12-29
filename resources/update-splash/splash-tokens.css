@@ -9,6 +9,8 @@
   --surface-popover: #1f1f1f;
   --surface-code: #121212;
   --surface-overlay: rgba(0, 0, 0, .55);
+  --surface-desk: #121212;
+  --text-on-veil: #ffffff;
   --surface-hover: rgba(255, 255, 255, .06);
   --surface-active: rgba(255, 255, 255, .1);
   --surface-selected: rgba(255, 255, 255, .1);
@@ -88,6 +90,7 @@
     --surface-popover: #ffffff;
     --surface-code: #f7f7f7;
     --surface-overlay: rgba(0, 0, 0, .3);
+    --surface-desk: #ffffff;
     --surface-hover: rgba(0, 0, 0, .05);
     --surface-active: rgba(0, 0, 0, .08);
     --surface-selected: rgba(0, 0, 0, .08);

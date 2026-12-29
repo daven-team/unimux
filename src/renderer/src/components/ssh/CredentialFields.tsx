@@ -8,7 +8,7 @@ import { NewFormContext } from '../../shell/formRegistry';
 import { openNewForm } from '../../shell/formStore';
 import { useSshStore } from '../../sshStore';
 import { detachedId } from '../../windowRole';
-import { Field, Icon, IconButton, Input, Select } from '../../ui';
+import { Field, Icon, IconButton, Input, Select, Suggest } from '../../ui';
 import { keyName } from './keyType';
 import type { NewKeyStart } from './NewKey';
 
@@ -94,19 +94,11 @@ export function UsernameField({ value, onChange, onPick, identities, error }: {
         onChange={(next) => { onChange(next); setOpen(true); setActive(-1); }}
         onFocus={() => setOpen(true)} onBlur={close} onKeyDown={onKeyDown} />
       {shown && (
-        <ul className="ssh-suggest" role="listbox" id={listId} aria-label={tr('Tożsamości')}>
-          {matches.map((identity, n) => (
-            <li key={identity.id} id={`${listId}-${n}`} role="option" aria-selected={n === active}
-              // The input keeps the focus (a blur would close the list before the click lands).
-              onMouseDown={(e) => e.preventDefault()} onMouseEnter={() => setActive(n)} onClick={() => pick(identity)}>
-              <Icon name="identity" size={14} />
-              <span className="ssh-suggest-text">
-                <span className="ssh-suggest-name">{identity.label}</span>
-                <span className="ssh-suggest-meta">{identity.username} · {tr(identityCredentialText(identityCredential(identity, saved ?? [], keyIds)))}</span>
-              </span>
-            </li>
-          ))}
-        </ul>
+        <Suggest id={listId} testId="ssh-suggest" className="ssh-suggest" ariaLabel={tr('Tożsamości')} active={active} onActive={setActive} onPick={(n) => pick(matches[n])}
+          items={matches.map((identity) => ({
+            id: identity.id, label: identity.label, icon: <Icon name="identity" size={14} />,
+            note: `${identity.username} · ${tr(identityCredentialText(identityCredential(identity, saved ?? [], keyIds)))}`,
+          }))} />
       )}
     </Field>
   );

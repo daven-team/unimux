@@ -50,7 +50,7 @@ export function seedState(ctx) {
       { id: 'look-claude', name: 'Claude', cli: 'claude', args: '', color: '#d97757' },
     ],
     snippets: [], presets: [],
-    settings: { language: 'en', agentModeIntroDismissed: true, fontSize: 12, shell: process.platform === 'win32' ? 'cmd' : 'bash', lastProfileId: 'shell', backgroundLoad: 'off' },
+    settings: { language: 'en', appearance: { theme: 'dark' }, agentModeIntroDismissed: true, fontSize: 12, shell: process.platform === 'win32' ? 'cmd' : 'bash', lastProfileId: 'shell', backgroundLoad: 'off' },
     sidebarCollapsed: false, snippetsOpen: false,
   };
 }
@@ -1131,7 +1131,7 @@ export const SURFACES = [
     // Plan 02 CL-2.6: the project editor. The project icons and the swatches show the user's own colours.
     id: 'dialog-project',
     root: tid('dialog-project'),
-    allow: ['.picon', '.modals-colors'],
+    allow: ['.picon'],
     async open(page) {
       await openDialog(page, `{ modal: { kind: 'project', projectId: 'look' } }`, 'dialog-project');
     },

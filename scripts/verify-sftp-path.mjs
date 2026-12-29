@@ -84,14 +84,14 @@ try {
   await keyIn('l', 'KeyL', 76, 2); // Ctrl+L from the list
   await app.until(`document.activeElement === document.querySelector('${field('local')}')`, 'Ctrl+L opens the field');
   await typeIn('local', 'Proj');
-  await app.until(`document.querySelectorAll('[data-testid="sftp-pane-local"] [data-testid="sftp-path-suggestions"] li').length === 1`, 'suggestion for Proj');
+  await app.until(`document.querySelectorAll('[data-testid="sftp-pane-local"] [data-testid="sftp-path-suggestions"] [role="option"]').length === 1`, 'suggestion for Proj');
   await keyIn('Tab', 'Tab', 9);
   st = await fieldState('local');
   if (st.value !== 'Projekty\\' || !st.focused) throw new Error(`Tab completion: ${JSON.stringify(st)}`);
-  await app.until(`[...document.querySelectorAll('[data-testid="sftp-pane-local"] [data-testid="sftp-path-suggestions"] li')].map((l) => l.textContent).join('|') === 'api|app'`, 'suggestions in Projekty');
+  await app.until(`[...document.querySelectorAll('[data-testid="sftp-pane-local"] [data-testid="sftp-path-suggestions"] [role="option"]')].map((l) => l.textContent).join('|') === 'api|app'`, 'suggestions in Projekty');
   await shot(app, 'local-suggestions');
   await app.insertText('ap');
-  await app.until(`document.querySelectorAll('[data-testid="sftp-pane-local"] [data-testid="sftp-path-suggestions"] li').length === 2`, 'two suggestions for ap');
+  await app.until(`document.querySelectorAll('[data-testid="sftp-pane-local"] [data-testid="sftp-path-suggestions"] [role="option"]').length === 2`, 'two suggestions for ap');
   await keyIn('ArrowDown', 'ArrowDown', 40);
   await keyIn('ArrowDown', 'ArrowDown', 40);
   await keyIn('Enter', 'Enter', 13);
@@ -169,10 +169,10 @@ try {
 
   // ~ and completion of an absolute path.
   await typeIn('remote', '~/si');
-  await app.until(`[...document.querySelectorAll('[data-testid="sftp-pane-remote"] [data-testid="sftp-path-suggestions"] li')].map((l) => l.textContent).join('|') === 'site'`, '~ suggestion');
+  await app.until(`[...document.querySelectorAll('[data-testid="sftp-pane-remote"] [data-testid="sftp-path-suggestions"] [role="option"]')].map((l) => l.textContent).join('|') === 'site'`, '~ suggestion');
   await keyIn('Tab', 'Tab', 9);
   if ((await fieldState('remote')).value !== '~/site/') throw new Error('remote Tab');
-  await app.until(`[...document.querySelectorAll('[data-testid="sftp-pane-remote"] [data-testid="sftp-path-suggestions"] li')].map((l) => l.textContent).join('|') === 'img|include'`, 'site suggestions');
+  await app.until(`[...document.querySelectorAll('[data-testid="sftp-pane-remote"] [data-testid="sftp-path-suggestions"] [role="option"]')].map((l) => l.textContent).join('|') === 'img|include'`, 'site suggestions');
   await app.insertText('i');
   await keyIn('Tab', 'Tab', 9);
   if ((await fieldState('remote')).value !== '~/site/i') throw new Error('Tab with two matches and no longer common start must keep the text');
