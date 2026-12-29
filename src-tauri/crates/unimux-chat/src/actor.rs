@@ -3238,6 +3238,9 @@ impl Actor {
         let known: HashSet<&String> = self.queue.iter().map(|message| &message.id).collect();
         self.alone.retain(|id| known.contains(id));
         if let Some(thread) = self.shared.index.get(&self.thread) {
+            if matches!(status, TurnStatus::Failed { kind: FailKind::Limit, .. }) && automation_origin(turn.origin).is_none() {
+                self.shared.arm_by_itself(&thread, turn.has_user);
+            }
             let end = TurnEnd { thread, turn_id: turn.id, origin: turn.origin, status, last_text: turn.last_text };
             self.shared.notify(|observer| observer.turn_ended(&end));
         }

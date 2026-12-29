@@ -193,7 +193,7 @@ pub trait ChatDeps: Send + Sync {
     }
     fn session_ownership(&self) -> Arc<dyn SessionClaims>;
     fn settings(&self) -> AgentModeSettings;
-    /// The user lets this agent go on by itself once a limit is over (`settings.agentMode.agents`). Stub: nobody does.
+    /// The user lets this agent go on by itself once a limit is over (`settings.agentMode.agents`).
     fn resumes_by_itself(&self, _agent_ref: &str) -> bool {
         false
     }

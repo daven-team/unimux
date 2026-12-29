@@ -406,6 +406,20 @@ async fn working_agents_count_as_sessions_and_changed_settings_reach_the_idle_on
     ctx.saver.stop();
 }
 
+#[test]
+fn only_an_agent_with_the_choice_goes_on_by_itself_after_a_limit() {
+    let agents =
+        json!({ "unimux:r": { "onLimit": "resume" }, "unimux:q": { "isQuiet": true }, "unimux:x": { "onLimit": "ask" } });
+    let ctx = test_context(json!({ "version": 1, "projects": [], "settings": { "agentMode": { "agents": agents } } }));
+    let deps = AppChatDeps::new(&ctx);
+    assert!(deps.resumes_by_itself("unimux:r"));
+    for other in ["unimux:q", "unimux:x", "unimux:other", "builtin:claude"] {
+        assert!(!deps.resumes_by_itself(other), "{other}");
+    }
+    let ctx = test_context(json!({ "version": 1, "projects": [] }));
+    assert!(!AppChatDeps::new(&ctx).resumes_by_itself("unimux:r"));
+}
+
 /// OpenCode 1 gives the messages of a session in the form of 2 to another model: it goes on only until that is known.
 #[tokio::test]
 async fn a_thread_that_started_as_the_wrong_opencode_starts_anew_once_the_version_is_known() {

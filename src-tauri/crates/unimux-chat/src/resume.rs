@@ -1,5 +1,6 @@
-//! The one timer that lets a chat go on by itself: the user arms it on the row of a turn that ended at a usage limit, and it
-//! sends once what their click would send, a minute after the limit is over (`ChatThread::resume_at` is all there is of it).
+//! The one timer that lets a chat go on by itself: the user arms it on the row of a turn that ended at a usage limit, or lets the
+//! agent do so at every limit (`ChatDeps::resumes_by_itself`), and it sends once what their click would send, a minute after the
+//! limit is over (`ChatThread::resume_at` is all there is of it).
 use std::sync::Arc;
 use std::sync::Weak;
 use std::sync::atomic::Ordering;
@@ -21,6 +22,11 @@ const AFTER_RESET_MS: i64 = 60_000;
 const TOO_LATE_MS: i64 = 12 * 60 * 60 * 1000;
 /// How often the clock of the computer is looked at: it stands still for the timers while the computer sleeps.
 const LOOK_EVERY: Duration = Duration::from_secs(30);
+/// A turn that unimux itself began and that met a limit again waits by itself only for an end this far away: a provider that says
+/// it is over, and refuses, is not asked again and again.
+const NEXT_END_MS: i64 = 10 * 60_000;
+/// After so many turns in a row that met a limit before the agent did anything, unimux asks the user instead of trying once more.
+const MAX_IN_VAIN: usize = 3;
 /// What a start of unimux gets first, before the chats go on.
 const START_FIRST: Duration = Duration::from_secs(5);
 
@@ -134,6 +140,27 @@ fn limited_turn(events: &[PersistedEvent]) -> Option<Limited> {
     Some(Limited { turn, input, model })
 }
 
+/// How many of the last turns ended at a limit before the agent did anything.
+fn tries_in_vain(events: &[PersistedEvent]) -> usize {
+    let (mut tries, mut last) = (0, None);
+    for event in events.iter().rev() {
+        match &event.event {
+            ThreadEvent::TurnEnded { turn_id, status: TurnStatus::Failed { kind: FailKind::Limit, .. }, .. } => {
+                last = Some(turn_id)
+            }
+            ThreadEvent::TurnEnded { .. } => break,
+            ThreadEvent::ItemStarted { item } | ThreadEvent::ItemCompleted { item }
+                if last == Some(&item.turn_id) && !matches!(item.body, ItemBody::Reasoning { .. }) =>
+            {
+                break;
+            }
+            ThreadEvent::TurnStarted { turn_id, .. } if last == Some(turn_id) => tries += 1,
+            _ => {}
+        }
+    }
+    tries
+}
+
 /// The refusal with the message key `why`.
 fn refused(why: &str) -> ChatError {
     ChatError::new(ChatErrorCode::Refused, why).with_key(why)
@@ -147,10 +174,20 @@ fn is_over(windows: &[LimitWindow], now: i64) -> bool {
 impl ChatService {
     /// The user lets `thread` go on by itself once the usage limit that ended its last turn is over.
     pub async fn resume_at_reset(&self, thread: &ThreadId) -> Result<(), ChatError> {
+        self.arm_at_reset(thread, false).await
+    }
+
+    /// `is_again`: unimux itself began the turn that met the limit, so this may be one try after another.
+    async fn arm_at_reset(&self, thread: &ThreadId, is_again: bool) -> Result<(), ChatError> {
         let known = self.thread(thread).ok_or_else(|| unknown_thread(thread))?;
-        let limited = self.limited(thread).await?.filter(|_| !known.archived);
+        let events = self.read(thread, None).await?.events;
+        let limited = limited_turn(&events).filter(|_| !known.archived);
         let limited = limited.ok_or_else(|| refused(notices::GOES_ON_ALREADY))?;
         let at = self.shared().reset_for(&known, limited.model.as_deref())?;
+        let is_near = || at - self.shared().deps.now_ms() < NEXT_END_MS;
+        if is_again && (is_near() || tries_in_vain(&events) >= MAX_IN_VAIN) {
+            return Err(refused(notices::LIMIT_IS_OVER));
+        }
         self.shared().arm(thread, at + AFTER_RESET_MS)
     }
 
@@ -175,6 +212,19 @@ impl ChatService {
 }
 
 impl Shared {
+    /// A turn in a chat of the user ended at a limit; `has_user`: they wrote into it. When they let its agent go on by itself, the
+    /// timer is armed as with their click.
+    pub(crate) fn arm_by_itself(self: &Arc<Self>, thread: &ChatThread, has_user: bool) {
+        if !thread.is_the_users() || !self.deps.resumes_by_itself(&thread.agent_ref) {
+            return;
+        }
+        let (service, thread) = (ChatService::over(self.clone()), thread.id.clone());
+        tokio::spawn(async move {
+            // Refused when nobody knows the end of the limit or the thread went on: the row asks, as without the choice.
+            let _ = service.arm_at_reset(&thread, !has_user).await;
+        });
+    }
+
     fn reset_for(&self, thread: &ChatThread, used: Option<&str>) -> Result<i64, ChatError> {
         let provider = &thread.provider;
         let (reported, heard_at) = self.limits_heard(provider);
