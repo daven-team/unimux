@@ -1,0 +1,17 @@
+/* The frozen picture of a display fills the window, and what lies on it is drawn for any ground: a light line in a dark one. */
+html, body, #root { margin: 0; height: 100%; overflow: clip; background: var(--surface-chrome); }
+.screen { position: fixed; inset: 0; overflow: clip; color: var(--text-primary); font-family: var(--font-ui); font-size: var(--text-md); user-select: none; }
+.screen__picture, .screen__stage, .screen__dim { position: absolute; inset: 0; width: 100%; height: 100%; }
+.screen__stage { touch-action: none; }
+.screen__dim { background: var(--surface-overlay); }
+.screen__frame { position: absolute; outline: 1px solid var(--text-on-veil); box-shadow: 0 0 0 2px var(--veil); }
+.screen__marks { position: absolute; }
+.screen__handle { position: absolute; width: var(--space-4); height: var(--space-4); margin: calc(var(--space-2) * -1) 0 0 calc(var(--space-2) * -1); background: var(--text-on-veil); box-shadow: 0 0 0 1px var(--veil); }
+/* As wide as any text, so it never scrolls under the words on the canvas. */
+.screen__text { position: absolute; width: 400vw; margin: 0; padding: 0; border: 0; outline: 0; background: transparent; color: transparent; transform: translateY(-50%); }
+.screen__text::selection { background: transparent; }
+.screen__hint { top: var(--space-8); left: 50%; width: max-content; box-sizing: border-box; max-width: calc(100vw - 2 * var(--space-8)); margin: 0; transform: translateX(-50%); text-align: center; pointer-events: none; }
+.screen__bar { display: flex; align-items: center; gap: var(--space-5); width: max-content; }
+.screen__group { display: flex; align-items: center; gap: var(--space-1); }
+.screen__color { width: var(--icon-lg); height: var(--icon-lg); border-radius: var(--radius-pill); box-shadow: inset 0 0 0 1px var(--border-strong); }
+.screen__said { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }
