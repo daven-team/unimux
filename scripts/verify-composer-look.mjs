@@ -102,7 +102,7 @@ async function main() {
   await ui.see(tid('library-panel'), 'the library');
   await page.evaluate(`window.__mc.useStore.setState((st) => ({ s: { ...st.s, notes: [{ id: 'n', name: 'N', text: 'T', updatedAt: 1 }] } })), true`);
   await ui.see(tid('library-new'), 'the plus of the library');
-  expect(await page.evaluate(`['library-new', 'library-sort'].every((id) => { const el = document.querySelector('[data-testid="' + id + '"]'); return el !== null && !el.closest(${js(tid('library-panel'))}); })`), 'the buttons of the library stand in its head');
+  expect(await page.evaluate(`${js([tid('library-new'), tid('library-sort')])}.every((selector) => { const el = document.querySelector(selector); return el !== null && !el.closest(${js(tid('library-panel'))}); })`), 'the buttons of the library stand in its head');
   await ui.click(tid('right-panel-close'));
 
   // The window buttons have no ground of their own.

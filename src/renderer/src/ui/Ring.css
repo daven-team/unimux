@@ -19,7 +19,7 @@
 .ui-ring__svg { position: absolute; inset: 0; display: block; overflow: visible; }
 .ui-ring__track { fill: none; stroke: var(--surface-track); }
 /* It also stands on the fill of a pressed button, where the grey of the other tracks is not seen. */
-.ui-ring--used .ui-ring__track { stroke: color-mix(in srgb, currentColor 26%, transparent); }
+.ui-ring--used .ui-ring__track { stroke: currentColor; stroke-opacity: .26; }
 .ui-ring__arc { fill: none; stroke: var(--ui-tone); }
 .ui-ring__pace { stroke: var(--text-primary); stroke-width: var(--meter-tick); }
 .ui-ring__content { position: relative; display: inline-flex; align-items: center; justify-content: center; line-height: 0; }
