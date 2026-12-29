@@ -27,6 +27,8 @@ pub(crate) struct ModelFile {
 pub(crate) struct PackFiles {
     pub folder: String,
     pub files: Vec<ModelFile>,
+    /// Files of an earlier version, which go once the pack is whole.
+    pub old: &'static [&'static str],
 }
 
 impl PackFiles {
@@ -48,8 +50,10 @@ const SUPERTONIC: Repo = Repo {
     revision: "cca5a0e6c96e1d2c720986bf7e75fcc81dee3ae4",
 };
 /// The licence of the weights (OpenRAIL-M) lies with their makers; the file `LICENSE` of the other one is about sample code.
-const SUPERTONIC_LICENCE: Repo = Repo { name: "Supertone/supertonic-3", revision: "3cadd1ee6394adea1bd021217a0e650ede09a323" };
+/// So does the last stage of the voice as they made it: the smaller one of the other repository sounds rougher.
+const SUPERTONIC_MAKERS: Repo = Repo { name: "Supertone/supertonic-3", revision: "3cadd1ee6394adea1bd021217a0e650ede09a323" };
 
+/// The path in the repository ends with the name the file has here.
 type Entry = (Repo, &'static str, u64, &'static str);
 
 const ULTRA_FILES: &[Entry] = &[
@@ -69,12 +73,12 @@ const REDUX_FILES: &[Entry] = &[
 const SUPERTONIC_FILES: &[Entry] = &[
     (SUPERTONIC, "vector_estimator.int8.onnx", 78_400_833, "20cd86fa5c6effedfda0e7cffe5b0569ca401c440a0c3a1d72bf39286c0db3fd"),
     (SUPERTONIC, "text_encoder.int8.onnx", 36_416_150, "c7befd5ea8c3119769e8a6c1486c4edc6a3bc8365c67621c881bbb774b9902ff"),
-    (SUPERTONIC, "vocoder.int8.onnx", 25_991_073, "e923d60f53f95eb1ce235f1dc33ec56d9c057823c96fa6f8acf98f32b0da6152"),
+    (SUPERTONIC_MAKERS, "onnx/vocoder.onnx", 101_424_195, "085de76dd8e8d5836d6ca66826601f615939218f90e519f70ee8a36ed2a4c4ba"),
     (SUPERTONIC, "duration_predictor.int8.onnx", 3_700_147, "c3eb91414d5ff8a7a239b7fe9e34e7e2bf8a8140d8375ffb14718b1c639325db"),
     (SUPERTONIC, "voice.bin", 517_168, "67d5209b0ee8ce6c74105ffbe12fe6a7628aea3b4ba2fcb308a4a67938a93ce8"),
     (SUPERTONIC, "unicode_indexer.bin", 262_144, "8402ca48e5189a8950138580b0fff64db6f072f24ac07cd54ba8b2fbb9883b30"),
     (SUPERTONIC, "tts.json", 8_253, "42078d3aef1cd43ab43021f3c54f47d2d75ceb4e75f627f118890128b06a0d09"),
-    (SUPERTONIC_LICENCE, "LICENSE", 15_007, "0d944a9110fed9a9602d60e0423a272903e7bd21ab060490774efc77c2275e9f"),
+    (SUPERTONIC_MAKERS, "LICENSE", 15_007, "0d944a9110fed9a9602d60e0423a272903e7bd21ab060490774efc77c2275e9f"),
 ];
 
 fn entries(pack: Pack) -> (&'static str, Repo, &'static [Entry]) {
@@ -93,13 +97,14 @@ pub(crate) fn bytes_of(pack: Pack) -> u64 {
 /// `<pack>-<first 8 of the revision>`: a newer model never mixes with the files of an older one.
 pub(crate) fn files_of(pack: Pack) -> PackFiles {
     let (name, repo, entries) = entries(pack);
-    let file = |(repo, name, bytes, sha256): &Entry| ModelFile {
-        name: name.to_string(),
-        path: format!("{}/resolve/{}/{name}", repo.name, repo.revision),
+    let old: &[&str] = if pack == Pack::Supertonic { &["vocoder.int8.onnx"] } else { &[] };
+    let file = |(repo, path, bytes, sha256): &Entry| ModelFile {
+        name: path.rsplit('/').next().unwrap_or(path).into(),
+        path: format!("{}/resolve/{}/{path}", repo.name, repo.revision),
         bytes: *bytes,
         sha256: sha256.to_string(),
     };
-    PackFiles { folder: format!("{name}-{}", &repo.revision[..8]), files: entries.iter().map(file).collect() }
+    PackFiles { folder: format!("{name}-{}", &repo.revision[..8]), files: entries.iter().map(file).collect(), old }
 }
 
 #[cfg(test)]
@@ -111,7 +116,7 @@ mod tests {
         assert_eq!(bytes_of(Pack::Ultra), 671_607_441);
         assert_eq!(bytes_of(Pack::Redux), 388_415_778);
         // The licence comes along.
-        assert_eq!(bytes_of(Pack::Supertonic), 145_295_768 + 15_007);
+        assert_eq!(bytes_of(Pack::Supertonic), 220_728_890 + 15_007);
         for pack in Pack::ALL {
             let files = files_of(pack);
             assert_eq!(files.bytes(), bytes_of(pack));
@@ -121,6 +126,7 @@ mod tests {
                 let revision = file.path.split("/resolve/").nth(1).and_then(|rest| rest.split('/').next()).unwrap();
                 assert!(revision.len() == 40 && revision.bytes().all(|b| b.is_ascii_hexdigit()), "{}", file.path);
                 assert!(file.path.ends_with(&format!("/{}", file.name)) && !file.name.contains(".."), "{}", file.path);
+                assert!(!file.name.contains('/') && !files.old.contains(&&*file.name), "{}", file.name);
             }
         }
         assert_eq!(files_of(Pack::Ultra).folder, "parakeet-ultra-4b0343ca");

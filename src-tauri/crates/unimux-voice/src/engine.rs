@@ -1,5 +1,6 @@
 //! The program `unimux-voice`: the models themselves (sherpa-onnx with ONNX Runtime, linked statically). It opens no network,
-//! reads only the folder of the models, and writes there what the library wants as files: its settings and the pause detector.
+//! reads only the folder of the models, and writes there what the library wants as files: its settings, the pause detector and the
+//! copy of [`mask`].
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -10,6 +11,8 @@ use sherpa_onnx::{
 };
 
 use crate::helper::{Detector, Ear, Mouth, floats, serve};
+use crate::mask::{self, JOINER, TOKENS};
+use crate::steer::{Said, Token};
 use crate::turn::WINDOW;
 use crate::wire::{HearAt, Line, No};
 use crate::{HearModel, RATE};
@@ -84,12 +87,17 @@ impl Detector for Silero {
 
 struct Hears {
     folder: PathBuf,
-    loaded: Option<(HearAt, OfflineRecognizer)>,
+    loaded: Option<(HearAt, bool, OfflineRecognizer)>,
 }
 
 impl Hears {
-    fn create(&self, hear: &HearAt) -> Result<OfflineRecognizer, No> {
+    fn create(&self, hear: &HearAt, is_masked: bool) -> Result<OfflineRecognizer, No> {
         let at = |name: &str| Some(Path::new(&hear.folder).join(name).to_string_lossy().into_owned());
+        let copy = if is_masked { mask::copy_in(Path::new(&hear.folder), mask::sum_of(hear.model)) } else { None };
+        if is_masked && copy.is_none() {
+            // Only for who runs the program by hand: the app reads no notes of it.
+            eprintln!("unimux-voice: no copy without foreign letters, the model is used as it came");
+        }
         let encoder = match hear.model {
             HearModel::Ultra => "encoder.int8.onnx",
             HearModel::Redux => "encoder.int4.onnx",
@@ -99,8 +107,8 @@ impl Hears {
         config.feat_config.feature_dim = 80;
         config.model_config.transducer.encoder = at(encoder);
         config.model_config.transducer.decoder = at("decoder.int8.onnx");
-        config.model_config.transducer.joiner = at("joiner.int8.onnx");
-        config.model_config.tokens = at("tokens.txt");
+        config.model_config.transducer.joiner = copy.map(|path| path.to_string_lossy().into_owned()).or_else(|| at(JOINER));
+        config.model_config.tokens = at(TOKENS);
         config.model_config.model_type = Some("nemo_transducer".into());
         config.model_config.num_threads = threads();
         config.model_config.provider = provider(&self.folder)?;
@@ -109,11 +117,11 @@ impl Hears {
 }
 
 impl Ear for Hears {
-    fn load(&mut self, hear: &HearAt) -> Result<(), No> {
-        if self.loaded.as_ref().is_none_or(|(is, _)| is != hear) {
+    fn load(&mut self, hear: &HearAt, is_masked: bool) -> Result<(), No> {
+        if self.loaded.as_ref().is_none_or(|(is, was_masked, _)| is != hear || *was_masked != is_masked) {
             // The old one goes first: both together would take too much memory.
             self.loaded = None;
-            self.loaded = Some((hear.clone(), self.create(hear)?));
+            self.loaded = Some((hear.clone(), is_masked, self.create(hear, is_masked)?));
         }
         Ok(())
     }
@@ -122,12 +130,17 @@ impl Ear for Hears {
         Ok(Box::new(Silero::new(&self.folder)?))
     }
 
-    fn text(&mut self, sound: &[i16]) -> Result<String, No> {
-        let (_, recognizer) = self.loaded.as_ref().ok_or(No::Failed)?;
+    fn listen(&mut self, sound: &[f32]) -> Result<Said, No> {
+        let (_, _, recognizer) = self.loaded.as_ref().ok_or(No::Failed)?;
         let stream = recognizer.create_stream();
-        stream.accept_waveform(RATE as i32, &floats(sound));
+        stream.accept_waveform(RATE as i32, sound);
         recognizer.decode(&stream);
-        stream.get_result().map(|heard| heard.text).ok_or(No::Failed)
+        let heard = stream.get_result().ok_or(No::Failed)?;
+        let (times, sure) = (heard.timestamps.unwrap_or_default(), heard.ys_log_probs);
+        // One without a time belongs to the start, and one without a probability is unsure.
+        let of = |list: &[f32], i: usize, else_: f32| list.get(i).copied().unwrap_or(else_);
+        let token = |(i, text)| Token { text, at: of(&times, i, 0.0), sure: of(&sure, i, f32::NEG_INFINITY) };
+        Ok(Said { text: heard.text, tokens: heard.tokens.into_iter().enumerate().map(token).collect() })
     }
 }
 
@@ -147,7 +160,7 @@ impl Mouth for Speaks {
             duration_predictor: at("duration_predictor.int8.onnx"),
             text_encoder: at("text_encoder.int8.onnx"),
             vector_estimator: at("vector_estimator.int8.onnx"),
-            vocoder: at("vocoder.int8.onnx"),
+            vocoder: at("vocoder.onnx"),
             tts_json: at("tts.json"),
             unicode_indexer: at("unicode_indexer.bin"),
             voice_style: at("voice.bin"),

@@ -20,7 +20,11 @@ fn small(pack: Pack) -> PackFiles {
         ModelFile { name: name.into(), path: format!("repo/{name}"), bytes: content.len() as u64, sha256 }
     };
     let names: &[&str] = if pack == Pack::Supertonic { &["tokens.txt"] } else { &["big.onnx", "tokens.txt"] };
-    PackFiles { folder: format!("{pack:?}-12345678").to_lowercase(), files: names.iter().map(|name| file(name)).collect() }
+    PackFiles {
+        folder: format!("{pack:?}-12345678").to_lowercase(),
+        files: names.iter().map(|name| file(name)).collect(),
+        old: &["old.onnx"],
+    }
 }
 
 /// What the host does wrong.
@@ -302,4 +306,38 @@ async fn removed_it_takes_no_room_and_the_engine_is_asked_first() {
     assert!(!folder.path().join("supertonic-12345678").exists());
     assert_eq!(shelf.remove(Pack::Supertonic), Ok(()), "what is gone may go again");
     loads.await.unwrap().unwrap();
+}
+
+#[tokio::test]
+async fn an_older_pack_gets_only_the_file_that_is_new_and_the_old_one_goes() {
+    let folder = tempfile::tempdir().unwrap();
+    let server = Arc::new(Host::default());
+    let shelf = shelf(folder.path(), &server).await;
+    let pack = folder.path().join("ultra-12345678");
+    std::fs::create_dir_all(&pack).unwrap();
+    std::fs::write(pack.join("tokens.txt"), content("tokens.txt")).unwrap();
+    std::fs::write(pack.join("old.onnx"), "old").unwrap();
+    server.wrong.store(true, Ordering::SeqCst);
+    assert_eq!(shelf.fetch(Pack::Ultra).await, Err(Fault::Damaged));
+    assert!(pack.join("old.onnx").exists(), "it stays as long as the new one is not there");
+    server.wrong.store(false, Ordering::SeqCst);
+    server.asked.lock().clear();
+    shelf.fetch(Pack::Ultra).await.unwrap();
+    assert!(server.asked.lock().iter().all(|head| head.contains("/big.onnx")), "{:?}", server.asked.lock());
+    assert!(!pack.join("old.onnx").exists() && shelf.ready(Pack::Ultra).is_some());
+}
+
+#[test]
+fn of_the_voice_of_the_test_builds_only_the_last_stage_is_missing() {
+    let folder = tempfile::tempdir().unwrap();
+    let voice = files_of(Pack::Supertonic);
+    let pack = folder.path().join(&voice.folder);
+    std::fs::create_dir_all(&pack).unwrap();
+    let there = voice.files.iter().filter(|file| file.name != "vocoder.onnx").map(|file| (file.name.as_str(), file.bytes));
+    for (name, bytes) in there.chain([("vocoder.int8.onnx", 25_991_073)]) {
+        File::create(pack.join(name)).unwrap().set_len(bytes).unwrap();
+    }
+    let status = DiskShelf::new(folder.path().into(), Source::default()).status_of(Pack::Supertonic);
+    // What the page says there is to load.
+    assert_eq!((status.state, status.bytes - status.done), (PackState::Absent, 101_424_195));
 }

@@ -150,6 +150,32 @@ pub fn os_locale() -> Option<String> {
     }
 }
 
+/// The languages the user of Windows reads (BCP 47), the preferred first, then the one of the region. Not the language unimux is
+/// shown in. Empty on macOS.
+pub fn languages() -> Vec<String> {
+    #[cfg(windows)]
+    {
+        in_order(win::preferred_languages(), win::user_locale())
+    }
+    #[cfg(not(windows))]
+    {
+        Vec::new()
+    }
+}
+
+/// `region` behind the others, unless it is one of them.
+#[cfg(any(windows, test))]
+fn in_order(mut languages: Vec<String>, region: Option<String>) -> Vec<String> {
+    languages.extend(region);
+    let mut all: Vec<String> = Vec::new();
+    for tag in languages {
+        if !tag.is_empty() && !all.iter().any(|known| known.eq_ignore_ascii_case(&tag)) {
+            all.push(tag);
+        }
+    }
+    all
+}
+
 /// A blocking native error box (startup failures before any window exists).
 pub fn error_box(title: &str, text: &str) {
     #[cfg(windows)]
@@ -166,6 +192,26 @@ pub fn error_box(title: &str, text: &str) {
 #[cfg(target_os = "macos")]
 fn applescript_string(s: &str) -> String {
     format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
+#[cfg(test)]
+mod language_tests {
+    use super::*;
+
+    #[test]
+    fn the_region_comes_after_the_preferred_languages() {
+        let of = |list: &[&str], region: Option<&str>| {
+            in_order(list.iter().map(ToString::to_string).collect(), region.map(str::to_string)).join(" ")
+        };
+        assert_eq!(of(&["uk", "pl"], Some("pl-PL")), "uk pl pl-PL");
+        assert_eq!(of(&["pl-PL", "en-US"], Some("pl-pl")), "pl-PL en-US");
+        assert_eq!(of(&[], Some("de-AT")), "de-AT");
+        assert_eq!(of(&["", "fr"], None), "fr");
+        // On a real computer there is at least the region.
+        assert_eq!(languages().is_empty(), !cfg!(windows));
+        #[cfg(windows)]
+        assert!(languages().iter().all(|tag| tag.len() >= 2 && !tag.contains('\0')), "{:?}", languages());
+    }
 }
 
 #[cfg(test)]

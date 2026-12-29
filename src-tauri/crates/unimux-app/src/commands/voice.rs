@@ -10,12 +10,12 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use unimux_core::i18n::{is_language, translate};
 use unimux_ipc::{Call, IpcError, Reply, RouterBuilder, binary};
-use unimux_voice::{AUTO, Fault, HearModel, MAX_SAY, Pack, PackState, SAMPLE, Say, Shelf, Sound, Speaker};
+use unimux_voice::{AUTO, Fault, HearModel, MAX_SAY, Pack, PackState, SAMPLE, Say, Shelf, Sound, Speaker, Speech};
 
 use crate::commands::os::language;
 use crate::context::AppContext;
 use crate::voice::session::{self, Use};
-use crate::voice::{Settings, Voice};
+use crate::voice::{Settings, Voice, speech};
 use crate::windows::MAIN;
 
 /// Most bytes of one `voice:feed` (`MAX_FEED` in src/shared/voice.ts).
@@ -94,7 +94,7 @@ fn needed(what: Use, hear: HearModel) -> Vec<Pack> {
 }
 
 async fn status(ctx: Arc<AppContext>, _: Call) -> Result<Reply, IpcError> {
-    Ok(json!(ctx.voice.shelf().status()).into())
+    Ok(json!(ctx.voice.status()).into())
 }
 
 async fn fetch(ctx: Arc<AppContext>, call: Call) -> Result<Reply, IpcError> {
@@ -127,18 +127,19 @@ async fn prepare(ctx: Arc<AppContext>, call: Call) -> Result<Reply, IpcError> {
     if what == Use::Microphones {
         return Err(call.fail("nothing to prepare"));
     }
-    let hear = Settings::of(&ctx).hear;
+    let settings = Settings::of(&ctx);
+    let hear = settings.hear;
     let shelf = ctx.voice.shelf();
     let answer = async {
         fetch_all(&*shelf, &missing(&*shelf, &needed(what, hear))?).await?;
-        ctx.voice.engine().warm(hear, what == Use::Talk).await
+        ctx.voice.engine().warm(hear, what == Use::Talk, settings.speech()).await
     };
     Ok(result(answer.await, |()| json!({})))
 }
 
 /// What the user speaks, as the page says it (`speechLanguage`).
-fn spoken(said: &Value) -> String {
-    said.as_str().filter(|code| is_language(code)).unwrap_or(AUTO).into()
+fn spoken(said: &Value) -> Speech {
+    speech(said.as_str().filter(|code| is_language(code)).unwrap_or(AUTO).into())
 }
 
 async fn open(ctx: Arc<AppContext>, call: Call) -> Result<Reply, IpcError> {
@@ -148,11 +149,11 @@ async fn open(ctx: Arc<AppContext>, call: Call) -> Result<Reply, IpcError> {
     if label != MAIN && what != Use::Dictation {
         return Err(IpcError::Refused { command: call.command });
     }
-    let language = spoken(call.arg(1));
+    let speech = spoken(call.arg(1));
     let answer = match missing(&*ctx.voice.shelf(), &needed(what, Settings::of(&ctx).hear)) {
         // The list of microphones needs no engine.
-        _ if what == Use::Microphones => session::open(&ctx, label, what, language).await,
-        Ok(packs) if packs.is_empty() => session::open(&ctx, label, what, language).await,
+        _ if what == Use::Microphones => session::open(&ctx, label, what, speech).await,
+        Ok(packs) if packs.is_empty() => session::open(&ctx, label, what, speech).await,
         Ok(_) => Err(Fault::Missing),
         Err(fault) => Err(fault),
     };
@@ -189,7 +190,9 @@ async fn hear(ctx: Arc<AppContext>, call: Call) -> Result<Reply, IpcError> {
         Ok(id) => session::answered(&ctx, id, ctx.voice.engine().hear(id, spoken(call.arg(1))).await),
         Err(fault) => Err(fault),
     };
-    Ok(result(answer, |text| json!({ "text": text })))
+    Ok(result(answer, |heard| {
+        if heard.is_doubtful { json!({ "text": heard.text, "isDoubtful": true }) } else { json!({ "text": heard.text }) }
+    }))
 }
 
 async fn forget(ctx: Arc<AppContext>, call: Call) -> Result<Reply, IpcError> {

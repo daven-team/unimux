@@ -82,6 +82,8 @@ The models of the voice are not part of unimux. It downloads them from Hugging F
 - Speech recognition: Parakeet TDT 0.6B v3 by NVIDIA, trained further by Moondream (Ultra and Redux) and converted and made
   smaller by the sherpa-onnx project. License: CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Changed as said here.
   Neither NVIDIA nor Moondream endorses unimux.
-- The voice that reads: Supertonic 3 by Supertone, made smaller by the sherpa-onnx project. License: OpenRAIL-M, with
-  restrictions on what it may be used for (its Attachment A), which hold for everyone who uses the voice. The license is
-  downloaded with the model and stays beside it: https://huggingface.co/Supertone/supertonic-3/blob/main/LICENSE
+- The voice that reads: Supertonic 3 by Supertone, made smaller by the sherpa-onnx project but for its last stage (the
+  vocoder), which comes from Supertone as it is. License: OpenRAIL-M, with restrictions on what it may be used for (its
+  Attachment A), which hold for everyone who uses the voice. The license is downloaded with the model and stays beside it:
+  https://huggingface.co/Supertone/supertonic-3/blob/main/LICENSE
+  The six short sentences in the program unimux-voice that keep speech recognition to a language were spoken by this voice.
