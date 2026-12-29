@@ -43,6 +43,7 @@ export interface Reader {
 
 interface Said {
   text: string;
+  addedAt: number;
   /** Infinity until it was played. */
   endedAt: number;
 }
@@ -85,7 +86,7 @@ export function createReader({ player, say, wordsOf, next, onReading, onFault }:
     if (mine !== run || !answer) return;
     isMaking = false;
     if (answer.ok) {
-      const mark: Said = { text, endedAt: Infinity };
+      const mark: Said = { text, addedAt: Date.now(), endedAt: Infinity };
       said = [...said.filter(({ endedAt }) => endedAt > Date.now() - KEPT_MS), mark];
       waiting++;
       void player.add(answer).then(() => {
@@ -109,10 +110,11 @@ export function createReader({ player, say, wordsOf, next, onReading, onFault }:
     if (isFirst && isReading) resting ??= setTimeout(() => note(false), REST_MS);
   }
 
-  /** What was played, and the part that plays: those behind it are only made. */
+  /** What was played, and the part that plays: those behind it are only made, and so is one that came while it stands still. */
   const heardOf = (): Said[] => {
     const playing = said.findIndex(({ endedAt }) => endedAt === Infinity);
-    return playing < 0 ? said : said.slice(0, playing + 1);
+    if (playing < 0) return said;
+    return said.slice(0, heldAt !== null && said[playing].addedAt >= heldAt ? playing : playing + 1);
   };
 
   /** When the last sound of a part was heard. */

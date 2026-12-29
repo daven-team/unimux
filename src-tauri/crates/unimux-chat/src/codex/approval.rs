@@ -229,10 +229,16 @@ fn permission_asked(questions: &[ApprovalQuestion], params: &Value, step: Step) 
     let ids: Vec<&str> = questions.iter().map(|q| q.id.as_str()).collect();
     let waits = |id: &str| params["itemId"].as_str().is_some_and(|call| id == format!("{CALL_QUESTION}_{call}"));
     let (summary, details) = match step {
-        Step::Call { server, tool, input } if ids.len() == 1 && waits(ids[0]) && is_tool_name(tool) => {
-            let named = format!("{server}: {tool}");
-            let details = json!({ "server": server, "tool": named, "input": input, "questionIds": ids });
-            (named, details)
+        Step::Call { server, tool, input } if ids.len() == 1 && waits(ids[0]) => {
+            let mut details = json!({ "server": server, "input": input, "questionIds": ids });
+            // Codex may say more than the name, as where the tool runs: then its words stand, and no consent covers them.
+            if tool_named(&questions[0].text) == Some(tool) {
+                let named = format!("{server}: {tool}");
+                details["tool"] = named.as_str().into();
+                (named, details)
+            } else {
+                (questions[0].text.clone(), details)
+            }
         }
         _ => {
             let texts: Vec<&str> = questions.iter().map(|q| q.text.as_str()).collect();
@@ -302,12 +308,15 @@ fn tool_call(params: &Value) -> Option<String> {
     if params["_meta"]["codex_approval_kind"] != "mcp_tool_call" || has_fields || params["url"].is_string() {
         return None;
     }
-    let tool = params["message"].as_str()?.strip_suffix("\"?")?.split_once(" to run tool \"")?.1;
-    is_tool_name(tool).then(|| format!("{}: {tool}", params["serverName"].as_str().unwrap_or_default()))
+    let tool = tool_named(params["message"].as_str()?)?;
+    Some(format!("{}: {tool}", params["serverName"].as_str().unwrap_or_default()))
 }
 
-fn is_tool_name(tool: &str) -> bool {
-    !tool.is_empty() && tool.bytes().all(|b| b.is_ascii_alphanumeric() || b"_-./".contains(&b))
+/// The tool in the sentence of Codex; `None` when it says anything else.
+fn tool_named(asked: &str) -> Option<&str> {
+    let tool = asked.strip_suffix("\"?")?.split_once(" to run tool \"")?.1;
+    let is_name = !tool.is_empty() && tool.bytes().all(|b| b.is_ascii_alphanumeric() || b"_-./".contains(&b));
+    is_name.then_some(tool)
 }
 
 /// The values a form field takes, of itself or (a list) of its entries.

@@ -167,6 +167,20 @@ describe('the reader', () => {
     reader.drop();
     expect(reader.overheard(Date.now())).toEqual([]);
   });
+  it('has not said what was made while it was held', async () => {
+    const { reader, parts, say, pass } = setup();
+    let made: (sound: VoiceResult<VoiceSound>) => void = () => undefined;
+    say.mockImplementationOnce(() => new Promise((resolve) => { made = resolve as never; }));
+    parts.push('a');
+    reader.look();
+    await pass();
+    reader.hold();
+    made({ ok: true, pcm: new Uint8Array(2) as never, rate: 44100 });
+    await pass(100);
+    expect(reader.overheard(Date.now())).toEqual([]);
+    reader.goOn();
+    expect(reader.overheard(Date.now())).toEqual(['a']);
+  });
   it('plays nothing that was made for an answer nobody wants any more', async () => {
     const { reader, parts, ends, say, onReading, pass } = setup();
     let made: (sound: VoiceResult<VoiceSound>) => void = () => undefined;

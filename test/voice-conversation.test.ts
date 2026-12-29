@@ -529,6 +529,24 @@ describe('a voice never decides', () => {
       expect(respond.mock.calls).toEqual(YES);
     });
 
+    it('but takes a word of the question from whoever answers before it is read', async () => {
+      setVoice({ mode: 'hold' });
+      await begin();
+      let made: () => void = () => undefined;
+      voice.say.mockImplementationOnce(() => new Promise((resolve) => { made = () => resolve({ ok: true, pcm: new Uint8Array(2), rate: 44100 }); }));
+      await push(question({ questions: [{ id: 'a', text: 'Postgres czy SQLite?', choices: ['Postgres', 'SQLite'] }] }));
+      words = { ok: true, text: 'Postgres' };
+      emit('voice:key', true);
+      await act(async () => made());
+      await pass(500);
+      loud();
+      hears(400);
+      emit('voice:key', false);
+      await pass(300);
+      await settle();
+      expect(respond.mock.calls).toEqual([['r', { optionId: 'ans', answers: { a: 'Postgres' } }]]);
+    });
+
     it('when nobody told where the speech began', async () => {
       await upToTheLast('hold');
       emit('voice:key', true);

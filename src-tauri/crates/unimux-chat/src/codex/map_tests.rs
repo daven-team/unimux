@@ -626,6 +626,24 @@ fn a_permission_names_a_tool_only_when_its_call_waits() {
 }
 
 #[test]
+fn a_permission_keeps_the_words_of_codex_when_they_say_more_than_the_tool() {
+    let mut m = mapper();
+    let call = json!({ "type": "mcpToolCall", "id": "c1", "server": "db", "tool": "query", "status": "inProgress", "arguments": { "sql": "select 1" } });
+    m.on_notification("item/started", &started(call));
+    for text in [
+        "Allow the db MCP server to run tool \"query\"? Environment: production.",
+        "Allow Mail to send this to everybody?",
+        "Allow the db MCP server to run tool \"drop\"?",
+    ] {
+        let mut params = call_question("mcp_tool_call_approval_c1", "c1");
+        params["questions"][0]["question"] = text.into();
+        let req = m.approval_for(USER_INPUT, &params).unwrap();
+        assert_eq!((req.kind, req.summary.as_str(), &req.details["tool"]), (ApprovalKind::Tool, text, &Value::Null));
+        assert_eq!(req.details["input"], json!({ "sql": "select 1" }));
+    }
+}
+
+#[test]
 fn a_question_whether_to_install_servers_is_a_permission_too() {
     let mut params = call_question("skill_mcp_dependency_install", "mcp-deps-1");
     params["questions"][0]["question"] = "Install them now?".into();
