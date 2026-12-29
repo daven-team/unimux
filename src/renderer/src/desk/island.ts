@@ -69,7 +69,7 @@ function pill(view: IslandView): HTMLElement {
     return el('div', 'with-stop', node, end);
   }
   if (!menu) return node;
-  // At rest the button lies between the logo and the face, so nothing moves when it comes.
+  // At rest the button lies between the logo and the face, which make room for it.
   return el('div', kind === 'rest' ? 'with-more is-rest' : 'with-more', node, more(menu));
 }
 
