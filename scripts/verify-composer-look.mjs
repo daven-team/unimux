@@ -44,16 +44,18 @@ async function main() {
     await ui.fill('chat-composer', '');
     await sleep(100);
   };
-  /** The ring, the microphone and the button at the end stay where they are when the first letter comes. */
+  /** The ring, the conversation, the microphone and the button at the end, in this order, stay where they are when the first letter comes. */
   async function writes(when, last) {
     for (const at of SIZES) {
       await size(at);
       const before = await row();
       await ui.write('S');
       const after = await row();
-      const kept = ['chat-add', 'chat-context', 'voice-dictate'].every((id) => before[id] !== undefined && before[id] === after[id]);
+      const kept = ['chat-add', 'chat-context', ...(at[0] === NARROW ? [] : ['voice-talk']), 'voice-dictate'].every((id) => before[id] !== undefined && before[id] === after[id]);
       expect(kept && before[last] !== undefined && before[last] === after['chat-send'], `${at[0]} px, ${when}: the first letter moves no button ${js(before)}`);
-      expect(after['voice-talk'] === undefined && (last === 'chat-send' || after['chat-stop'] < after['chat-context']), `${at[0]} px, ${when}: what comes and goes stands before them`);
+      const isFolded = after['voice-talk'] === undefined;
+      const inOrder = isFolded ? after['chat-context'] < after['voice-dictate'] : after['chat-context'] < after['voice-talk'] && after['voice-talk'] < after['voice-dictate'];
+      expect(isFolded === (at[0] === NARROW) && inOrder && after['voice-dictate'] < after['chat-send'] && (last === 'chat-send' || after['chat-stop'] < after['chat-context']), `${at[0]} px, ${when}: ring, conversation, microphone, send; what comes and goes stands before them`);
       await empty();
     }
   }

@@ -1,7 +1,7 @@
 // Settings, section "Głos": the models on the disk, the voice that reads, how a conversation goes and the microphone.
 import { useEffect, useLayoutEffect, useRef, useState, type SyntheticEvent } from 'react';
 import {
-  HEAR_MODELS, PAUSES, resolveVoice, SPEAKERS, SPEEDS, TALK_KEYS, TALK_MODES,
+  HEAR_MODELS, isBestSpeaker, PAUSES, resolveVoice, SPEAKERS, speakerWords, SPEEDS, TALK_KEYS, TALK_MODES,
   type HearModelId, type Microphone, type SpeakerId, type VoiceFault, type VoicePack, type VoicePackId,
 } from '../../../../shared/voice';
 import type { MessageKey } from '../../../../shared/i18n';
@@ -10,7 +10,7 @@ import { nameOfSpeech, saveVoice, SPEECH_LANGUAGES, useSpokenLanguage } from '..
 import { listMicrophones, MicError, openStream } from '../../agent/voice/mic';
 import { openPlayer } from '../../agent/voice/player';
 import { isComing, useVoicePacks, useVoiceStatus, watchVoiceStatus } from '../../agent/voice/voiceStatus';
-import { faultWords, isBestSpeaker, megabytes, speakerWords } from '../../agent/voice/voiceWords';
+import { faultWords, megabytes } from '../../agent/voice/voiceWords';
 import { SettingRow, SettingsGroup, SettingsRowSection } from '../../components/SettingRow';
 import { useI18n } from '../../i18n';
 import { keyLabel } from '../../platform';
