@@ -11,6 +11,7 @@ import { spawnSync, execFileSync } from 'node:child_process';
 import { existsSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { targetOf, voiceEnv, wantsEngine } from './fetch-voice-lib.mjs';
 
 export function findVcvars() {
   const roots = [process.env.ProgramFiles, process.env['ProgramFiles(x86)']].filter(Boolean).map((p) => join(p, 'Microsoft Visual Studio'));
@@ -124,6 +125,8 @@ if (process.argv[1] && process.argv[1].endsWith('msvc-run.mjs')) {
     console.error('usage: node scripts/msvc-run.mjs <command> [args...]');
     process.exit(2);
   }
+  // The library of the voice, fetched once and checked every time. Without it the build ends with a clear message.
+  if (wantsEngine(rest)) Object.assign(env, await voiceEnv(targetOf(rest)));
   const result = spawnSync(command, args, { stdio: 'inherit', env, shell: process.platform === 'win32' });
   process.exit(result.status ?? 1);
 }

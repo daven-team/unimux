@@ -1,0 +1,34 @@
+name: Voice library
+description: >-
+  The library of the voice (sherpa-onnx) for builds with the feature `voice-engine`: an archive of 23 to 130 MB, kept in the
+  cache of the repository and checked by its sha256 in every run. The next steps get SHERPA_ONNX_LIB_DIR and UNIMUX_SILERO.
+inputs:
+  target:
+    description: The Rust target
+    required: true
+  check:
+    description: >-
+      Whether to build and start the voice program at once. What does not link or start there is seen in minutes and not after
+      the whole build.
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/sherpa/dl
+        key: voice-lib-${{ inputs.target }}-${{ hashFiles('scripts/fetch-voice-lib.mjs') }}
+    - shell: bash
+      env:
+        UNIMUX_SHERPA_DIR: ${{ runner.temp }}/sherpa
+      run: node scripts/fetch-voice-lib.mjs --target ${{ inputs.target }} --github-env
+    - if: inputs.check == 'true'
+      shell: bash
+      working-directory: src-tauri
+      run: |
+        cargo build --release --target ${{ inputs.target }} -p unimux-voice --features engine --example voice
+        if [ "${{ inputs.target }}" = x86_64-apple-darwin ] && [ "$(uname -m)" = arm64 ] && ! arch -x86_64 /usr/bin/true; then
+          echo "::notice::no Rosetta on this machine: the Intel voice program is built but was not started"
+        else
+          target/${{ inputs.target }}/release/examples/voice --check
+        fi

@@ -25,6 +25,24 @@ tokio-util.workspace = true
 url.workspace = true
 sherpa-onnx = { workspace = true, optional = true }
 
+# The free space of a disk, and no error window when the engine breaks down.
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true, features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Diagnostics_Debug"] }
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+# The program of the engine with models made of nothing: what the tests of the link to it start.
+[[bin]]
+name = "unimux-voice-fake"
+path = "src/bin/unimux-voice-fake.rs"
+test = false
+
+# The program itself, without the app around it: `cargo run -p unimux-voice --features engine --example voice -- --check`.
+[[example]]
+name = "voice"
+required-features = ["engine"]
+
 [dev-dependencies]
 tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util", "net"] }

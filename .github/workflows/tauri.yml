@@ -100,9 +100,14 @@ jobs:
           workspaces: src-tauri
           key: ${{ matrix.target }}
       - run: npm ci --no-audit --no-fund
+      - uses: ./.github/actions/voice-lib
+        with:
+          target: ${{ matrix.target }}
+          check: true
       # Unsigned: the signed updater artifacts are made by ci.yml (scripts/release-build-assets.mjs).
-      - run: npx tauri build --target ${{ matrix.target }}
-      # No Node in the shipped app (PLAN R1): no node.exe, no .node addon, no JS outside the renderer bundle.
+      - run: npx tauri build --target ${{ matrix.target }} --features voice-engine
+      # No Node in the shipped app (PLAN R1): no node.exe, no .node addon, no JS outside the renderer bundle; the voice
+      # program is there.
       - name: Bundle carries no Node
         run: npm run check:bundle -- --target ${{ matrix.target }}
       - name: Release build has no dev overrides
@@ -222,6 +227,12 @@ jobs:
           workspaces: src-tauri -> target/check
           key: check
       - run: npm ci --no-audit --no-fund
-      - run: npm run build:check
+      - uses: ./.github/actions/voice-lib
+        with:
+          target: aarch64-apple-darwin
+      - run: npm run build:check:voice
+      # The program the app starts, with the library linked in.
+      - run: src-tauri/target/check/release/unimux-voice --check
+        timeout-minutes: 2
       - run: node scripts/smoke-eval-bridge.mjs
         timeout-minutes: 5

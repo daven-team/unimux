@@ -214,13 +214,9 @@ pub trait Shelf: Send + Sync {
 /// The two that belong together.
 pub type Voice = (Arc<dyn Shelf>, Arc<dyn Engine>);
 
-/// `bytes` of every pack: the files of [`Pack`] together.
+/// `bytes` of every pack: its files together.
 pub fn bytes_of(pack: Pack) -> u64 {
-    match pack {
-        Pack::Ultra => 671_607_441,
-        Pack::Redux => 388_415_778,
-        Pack::Supertonic => 145_295_768,
-    }
+    crate::models::bytes_of(pack)
 }
 
 #[cfg(test)]

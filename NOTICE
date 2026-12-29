@@ -38,3 +38,50 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+The program unimux-voice, which hears and speaks (1.3.0), has these parts linked into it:
+
+- sherpa-onnx (https://github.com/k2-fsa/sherpa-onnx, Copyright 2022-2026 Xiaomi Corporation and the authors of the project),
+  with kaldi-native-fbank, kaldi-decoder, kaldifst, OpenFst and SentencePiece: Apache License 2.0. Its text is in
+  resources/licenses/Apache-2.0.txt and ships with unimux as resources/LICENSE-Apache-2.0.txt.
+- ONNX Runtime (https://github.com/microsoft/onnxruntime, Copyright (c) Microsoft Corporation): MIT License, the text above.
+  The notices of its own parts: https://github.com/microsoft/onnxruntime/blob/main/ThirdPartyNotices.txt
+- the pause detector Silero VAD (https://github.com/snakers4/silero-vad, Copyright (c) 2020-present Silero Team): MIT
+  License, the text above.
+- utf8proc (Copyright (c) 2014-2021 by Steven G. Johnson, Jiahao Chen, Tony Kelman, Jonas Fonseca, and other contributors;
+  Copyright (c) 2009, 2013 Public Software Group e. V., Berlin, Germany): MIT License, the text above.
+- KISS FFT (Copyright (c) 2003-2010 Mark Borgerding. All rights reserved), under this license:
+
+Redistribution and use in source and binary forms, with or without modification,
+are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice,
+this list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice,
+this list of conditions and the following disclaimer in the documentation
+and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its contributors
+may be used to endorse or promote products derived from this software without
+specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
+LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE
+USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+The models of the voice are not part of unimux. It downloads them from Hugging Face when the user asks for them:
+
+- Speech recognition: Parakeet TDT 0.6B v3 by NVIDIA, trained further by Moondream (Ultra and Redux) and converted and made
+  smaller by the sherpa-onnx project. License: CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Changed as said here.
+  Neither NVIDIA nor Moondream endorses unimux.
+- The voice that reads: Supertonic 3 by Supertone, made smaller by the sherpa-onnx project. License: OpenRAIL-M, with
+  restrictions on what it may be used for (its Attachment A), which hold for everyone who uses the voice. The license is
+  downloaded with the model and stays beside it: https://huggingface.co/Supertone/supertonic-3/blob/main/LICENSE
