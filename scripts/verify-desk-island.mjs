@@ -365,6 +365,8 @@ async function end(run) {
   const isRunning = () => { try { process.kill(run.app, 0); return true; } catch { return false; } };
   // Closing the main window alone would leave it in the background, and a quit of the user asks about the cell that works.
   await bridgeCall(run.page.evaluate, 'quit').catch(() => undefined);
+  // An agent that is still at work makes it ask, as it should.
+  if (await until(isRunning, (is) => !is, 3000)) await run.page.evaluate(`window.mc.answerQuit('quit')`).catch(() => undefined);
   const isOver = await until(isRunning, (is) => !is, 20000) === false;
   const why = isOver ? '' : js(await bridgeCall(run.page.evaluate, 'lifecycle').catch(String));
   expect(isOver, `the app ends when it is told to (${why})`);
