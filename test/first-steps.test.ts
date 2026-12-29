@@ -43,19 +43,19 @@ describe('the first steps', () => {
 });
 
 describe('what is read of a project', () => {
-  const git = { probe: vi.fn(), trust: vi.fn(), status: vi.fn(), log: vi.fn() };
+  const git = { status: vi.fn(), log: vi.fn() };
   const listProjectDirectory = vi.fn();
   let readFacts: (id: string) => Promise<ProjectFacts | null>;
+  let lastFacts: (id: string) => ProjectFacts | null;
+  let useFactsAhead: () => void;
   beforeEach(async () => {
     vi.resetModules();
     for (const f of [...Object.values(git), listProjectDirectory]) f.mockReset();
-    git.probe.mockResolvedValue('repo');
-    git.trust.mockResolvedValue({ ok: true, data: { state: 'trusted' } });
     git.status.mockResolvedValue({ ok: true, data: { files: [{ path: 'src/a\u202eb.ts' }, { path: `x/${'y'.repeat(90)}` }] } });
     git.log.mockResolvedValue({ ok: true, data: { commits: [{ subject: 'One\nTwo' }] } });
     listProjectDirectory.mockResolvedValue({ ok: true, entries: [{ name: 'readme', kind: 'directory' }, { name: 'Readme.md', kind: 'file' }] });
-    vi.stubGlobal('mc', { git, listProjectDirectory });
-    ({ readFacts } = await load('agent/projectFacts'));
+    vi.stubGlobal('mc', { git, listProjectDirectory, platform: 'win32', on: () => () => undefined, applyStateEdit: () => new Promise(() => undefined) });
+    ({ readFacts, lastFacts, useFactsAhead } = await load('agent/projectFacts'));
   });
   afterEach(() => vi.unstubAllGlobals());
 
@@ -66,10 +66,16 @@ describe('what is read of a project', () => {
     expect(known.changed[1]!.length).toBeLessThanOrEqual(41);
   });
 
-  it('is nothing in a folder the user did not trust: Git is not started there', async () => {
-    git.trust.mockResolvedValue({ ok: true, data: { state: 'untrusted' } });
+  it('is nothing in a repository the user did not trust, and is there as soon as they do', async () => {
+    git.status.mockResolvedValueOnce({ ok: false, code: 'untrusted', error: '' });
+    expect([await readFacts('p'), lastFacts('p'), git.log.mock.calls.length]).toEqual([null, null, 0]);
+    expect(await readFacts('p')).toMatchObject({ lastCommit: 'One Two' });
+  });
+
+  it('is asked for again after a call that failed', async () => {
+    git.status.mockRejectedValueOnce(new Error('busy'));
     expect(await readFacts('p')).toBeNull();
-    expect([git.status.mock.calls.length, git.log.mock.calls.length]).toEqual([0, 0]);
+    expect(await readFacts('p')).not.toBeNull();
   });
 
   it('is asked for once for a project and a minute', async () => {
@@ -83,11 +89,39 @@ describe('what is read of a project', () => {
   });
 
   it('is only the files where there is no repository, and nothing where the question fails', async () => {
-    git.probe.mockResolvedValue('noRepo');
+    git.status.mockResolvedValue({ ok: false, code: 'not-repo', error: '' });
     expect(await readFacts('p')).toEqual({ changed: [], lastCommit: null, readme: 'Readme.md' });
-    expect(git.trust).not.toHaveBeenCalled();
+    expect(git.log).not.toHaveBeenCalled();
     listProjectDirectory.mockRejectedValue(new Error('gone'));
     expect(await readFacts('q')).toBeNull();
+  });
+
+  it('is read ahead in Agent mode, and after a turn of an agent once the minute is over', async () => {
+    const React = await import('react');
+    const store = await load('store');
+    const { noteThreadTurnEnd } = await load('turnRefresh');
+    const set = (appMode: string) => act(async () => store.update((s: any) => ({ ...s, activeProjectId: 'p', settings: { ...s.settings, appMode } })));
+    await set('cli');
+    vi.useFakeTimers();
+    const view = await mount(React.createElement(() => { useFactsAhead(); return null; }));
+    try {
+      expect(git.status).not.toHaveBeenCalled();
+      await set('agent');
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+      expect([git.status.mock.calls.length, lastFacts('p')?.readme]).toEqual([1, 'Readme.md']);
+      await vi.advanceTimersByTimeAsync(30_000);
+      git.status.mockResolvedValue({ ok: true, data: { files: [{ path: 'new.ts' }] } });
+      noteThreadTurnEnd('p', undefined);
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(git.status).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(11_000);
+      expect([git.status.mock.calls.length, lastFacts('p')?.changed]).toEqual([2, ['new.ts']]);
+      await vi.advanceTimersByTimeAsync(300_000);
+      expect(git.status).toHaveBeenCalledTimes(2);
+    } finally {
+      await view.unmount();
+      vi.useRealTimers();
+    }
   });
 });
 
@@ -147,6 +181,12 @@ describe('rows to choose from', () => {
     expect(await axeViolations(view.container)).toEqual([]);
   });
 
+  it('say of each row what a press does', async () => {
+    await show({ mode: 'act', options: [{ ...options[0]!, hint: 'Sends' }, { ...options[1]!, hint: 'Fills' }, options[2]!] });
+    const said = (id: string) => (row(id).getAttribute('aria-describedby') ?? '').split(' ').map((at) => document.getElementById(at)?.textContent);
+    expect([said('a'), said('b'), said('c')]).toEqual([['Sends'], ['Second', 'Fills'], [undefined]]);
+  });
+
   it('leave the digits of a question to the field: its rows are plain radio buttons', async () => {
     await show({ mode: 'one' });
     await press(row('a'), '2');
@@ -157,7 +197,7 @@ describe('rows to choose from', () => {
 
 describe('an agent that begins', () => {
   let React: any; let store: any; let ChatWelcome: any; let view: Mounted;
-  const readFacts = vi.fn();
+  const readFacts = vi.fn(); const lastFacts = vi.fn();
   const rows = () => [...view.container.querySelectorAll('.ui-choice__label')].map((el) => el.textContent);
   const abouts = () => [...view.container.querySelectorAll('.ui-choice__about')].map((el) => el.textContent);
   const show = async () => { view = await mount(React.createElement(ChatWelcome, { agentRef: 'builtin:claude', provider: 'claude', composerKey: 'k', projectId: 'p' })); };
@@ -169,7 +209,8 @@ describe('an agent that begins', () => {
     React = await import('react');
     store = await load('store');
     const { setChatHost } = await load('agent/chatHost');
-    setChatHost({ isSmall: true, readFacts });
+    setChatHost({ isSmall: true, readFacts, lastFacts });
+    lastFacts.mockReset().mockReturnValue(null);
     ({ ChatWelcome } = await load('agent/ChatWelcome'));
     await set({});
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
@@ -193,6 +234,51 @@ describe('an agent that begins', () => {
     expect([waits(), rows(), abouts().length]).toEqual([false, [CHANGES, TOUR, LOOK], 1]);
     await act(async () => answer(facts({ changed: [] })));
     expect([rows(), abouts()[0]]).toEqual([[CHANGES, TOUR, LOOK], 'Jest README.md']);
+  });
+
+  const later = <T>(value: T, ms: number) => new Promise<T>((resolve) => { setTimeout(() => resolve(value), ms); });
+
+  it('has its order at once from what was known last, while the facts of now take their time', async () => {
+    lastFacts.mockReturnValue(facts({ changed: [] }));
+    readFacts.mockImplementation(() => later(facts(), 450));
+    await show();
+    expect([waits(), rows(), abouts()[0]]).toEqual([false, [TOUR, CHANGES, LOOK], 'Jest README.md']);
+    await wait(450);
+    expect([rows(), abouts()[1]]).toEqual([[TOUR, CHANGES, LOOK], 'Zmienione pliki: 3, np. App.tsx, cart.ts']);
+  });
+
+  it('keeps its order for who comes back when the facts were too late for it, until they are read again', async () => {
+    const now = facts({ changed: [] });
+    readFacts.mockImplementation(() => later(now, 450));
+    await show();
+    await wait(450);
+    expect(rows()).toEqual([CHANGES, TOUR, LOOK]);
+    await view.unmount();
+    lastFacts.mockReturnValue(now);
+    readFacts.mockResolvedValue(now);
+    await show();
+    expect([rows(), abouts()[0]]).toEqual([[CHANGES, TOUR, LOOK], 'Jest README.md']);
+    await view.unmount();
+    lastFacts.mockReturnValue({ ...now });
+    await show();
+    expect(rows()).toEqual([TOUR, CHANGES, LOOK]);
+  });
+
+  it('sends a step at once, but writes it below what the user is just dictating', async () => {
+    readFacts.mockResolvedValue(null);
+    const { useVoice } = await load('agent/voice/voiceState');
+    const { useAgentUi } = await load('agent/chatUi');
+    const { setLibraryChatTarget } = await load('library/chatTarget');
+    const insert = vi.fn();
+    setLibraryChatTarget({ threadId: 'k', title: '', insert });
+    const choose = () => act(async () => view.container.querySelector<HTMLElement>('.ui-choice')!.click());
+    await show();
+    await act(async () => useVoice.setState({ dictation: 'k' }));
+    await choose();
+    expect([insert.mock.calls, useAgentUi.getState().composerSeed]).toEqual([[], { key: 'k', text: CHANGES }]);
+    await act(async () => useVoice.setState({ dictation: null }));
+    await choose();
+    expect(insert.mock.calls).toEqual([[CHANGES, { send: true }]]);
   });
 
   it('says only its name, and asks for nothing, when the user does not want proposals', async () => {

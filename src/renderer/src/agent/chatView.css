@@ -25,10 +25,12 @@
 .chat-welcome__name { max-width: 100%; margin: var(--space-3) 0 0; font-size: var(--text-xl); font-weight: var(--weight-semibold); line-height: 1.4; overflow-wrap: anywhere; }
 .chat-welcome__job { max-width: 100%; margin: 0; color: var(--text-secondary); font-size: var(--text-md); line-height: 1.5; overflow-wrap: anywhere; }
 @media (max-height: 600px) {
-  .chat-welcome { padding-block: var(--space-3); }
-  .chat-welcome > .agent-avatar { zoom: .6; }
-  .chat-welcome__name { margin-top: 0; }
-  .chat-welcome > .chat-first-steps { gap: var(--space-1); margin-top: var(--space-3); padding-top: var(--space-4); }
+  /* The face stands beside the name: all the first steps are in sight, also the last one with what it uses. */
+  .chat-welcome { flex-flow: row wrap; justify-content: center; gap: 0 var(--space-4); padding-block: var(--space-2); }
+  .chat-welcome > .agent-avatar { flex: none; zoom: .5; }
+  .chat-welcome__name { max-width: calc(100% - 48px); margin-top: 0; }
+  .chat-welcome__job { width: 100%; }
+  .chat-welcome > .chat-first-steps { gap: 0; margin-top: var(--space-2); padding-block: var(--space-3) var(--space-2); }
 }
 /* The same frame, title and rows as a question of an agent. */
 .chat-first-steps { gap: var(--space-3); width: 100%; margin-top: var(--space-6); padding: var(--space-5) var(--space-4) var(--space-4); text-align: start; }

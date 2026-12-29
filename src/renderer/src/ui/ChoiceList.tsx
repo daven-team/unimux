@@ -15,6 +15,8 @@ export interface ChoiceOption {
   keepsRoom?: boolean;
   /** What a press does, at the end of a row the pointer or the focus is on. */
   icon?: IconName;
+  /** The same for a screen reader. */
+  hint?: string;
   testId?: string;
 }
 
@@ -39,8 +41,6 @@ export type ChoiceListProps = CommonProps & {
   onPick: (id: string, isPointer: boolean) => void;
   /** `act`: Shift with a press, the right button or the menu key, for a second way to use the row. */
   onOther?: (id: string) => void;
-  /** `act`: what a press does, for a screen reader. */
-  hint?: string;
   /** The rows come in one after another. */
   arrives?: boolean;
   disabled?: boolean;
@@ -55,7 +55,7 @@ const Mark = ({ at, isPicked }: { at: number; isPicked: boolean }) => (
 );
 
 /** Rows to choose from, with numbers: the answers to a question of an agent, or the first steps it offers. It only tells what was pressed. */
-export function ChoiceList({ options, mode, ariaLabel, picked = [], own, onPick, onOther, hint, arrives = false, disabled = false, testId, className }: ChoiceListProps) {
+export function ChoiceList({ options, mode, ariaLabel, picked = [], own, onPick, onOther, arrives = false, disabled = false, testId, className }: ChoiceListProps) {
   const name = useId();
   const acts = mode === 'act';
 
@@ -87,14 +87,14 @@ export function ChoiceList({ options, mode, ariaLabel, picked = [], own, onPick,
       data-testid={testId} onKeyDown={acts ? onKeyDown : undefined}
     >
       {options.map((option, i) => {
-        const { id, about, icon } = option;
+        const { id, about, icon, hint } = option;
         const isPicked = picked.includes(id);
         const describedBy = about === undefined ? undefined : `${name}-${i}-about`;
         if (acts) {
           return (
             <button
               key={i} type="button" className={rowClass(option, isPicked)} disabled={disabled} data-testid={option.testId}
-              aria-labelledby={`${name}-${i}`} aria-describedby={[describedBy, hint && `${name}-hint`].filter(Boolean).join(' ') || undefined}
+              aria-labelledby={`${name}-${i}`} aria-describedby={[describedBy, hint && `${name}-${i}-hint`].filter(Boolean).join(' ') || undefined}
               // The second click of a double click would do it twice.
               onClick={(e: MouseEvent) => { if (e.detail <= 1) (e.shiftKey && onOther ? onOther(id) : onPick(id, e.detail > 0)); }}
               onContextMenu={onOther && ((e) => { e.preventDefault(); if (!disabled) onOther(id); })}
@@ -129,7 +129,7 @@ export function ChoiceList({ options, mode, ariaLabel, picked = [], own, onPick,
           </span>
         </button>
       )}
-      {acts && hint && <span id={`${name}-hint`} hidden>{hint}</span>}
+      {acts && options.map(({ hint }, i) => hint && <span key={i} id={`${name}-${i}-hint`} hidden>{hint}</span>)}
     </div>
   );
 }

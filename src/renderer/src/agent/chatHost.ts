@@ -50,6 +50,8 @@ export interface ChatHost {
   startTalk?(key: string): void;
   /** What Git and the files say of a project. The small chat may not ask. */
   readFacts?(projectId: string): Promise<ProjectFacts | null>;
+  /** What `readFacts` found last, at once. */
+  lastFacts?(projectId: string): ProjectFacts | null;
   /** Without it a failure has no button for its diagnostics. */
   copyDiagnostics?(threadId: string): Promise<void>;
   /** Without it a limit offers no other account. */

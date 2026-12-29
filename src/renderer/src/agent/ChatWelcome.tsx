@@ -27,6 +27,7 @@ import { FolderTrustQuestion } from './FolderTrustQuestion';
 import { hasUnimuxTools } from './headerLogic';
 import { useProviderView } from './providerReady';
 import { useAgent } from './useAgent';
+import { useVoice } from './voice/voiceState';
 import './cards/cards.css';
 import './cards/requests.css';
 import '../ui/ScrollEdges.css';
@@ -75,15 +76,29 @@ interface Known {
 }
 const NOTHING_KNOWN: Known = { order: null, now: null };
 
+/** By chat: what came too late to decide the order of its rows. They keep it until something else is known: who comes back finds the same number at the same step. */
+const cameLate = new Map<string, ProjectFacts>();
+
 /** What is known of the project; null for the moment in which it may still decide the order. The small chat asks nobody. */
-function useKnown(projectId: string): Known | null {
-  const [known, setKnown] = useState<Known | null>(() => (chatHost().readFacts ? null : NOTHING_KNOWN));
+function useKnown(projectId: string, key: string): Known | null {
+  const [known, setKnown] = useState<Known | null>(() => {
+    const { readFacts, lastFacts } = chatHost();
+    if (!readFacts) return NOTHING_KNOWN;
+    const now = lastFacts?.(projectId) ?? null;
+    return now && { order: cameLate.get(key) === now ? null : now, now };
+  });
+  const isKnown = useRef(known !== null);
   useEffect(() => {
     const { readFacts } = chatHost();
     if (!readFacts) return undefined;
     let isGone = false;
-    const timer = setTimeout(() => setKnown((before) => before ?? NOTHING_KNOWN), ORDER_MS);
+    let isLate = false;
+    const timer = setTimeout(() => {
+      isLate = !isKnown.current;
+      setKnown((before) => before ?? NOTHING_KNOWN);
+    }, ORDER_MS);
     void readFacts(projectId).then((now) => {
+      if (isLate && now) cameLate.set(key, now);
       if (isGone) return;
       clearTimeout(timer);
       setKnown((before) => ({ order: before ? before.order : now, now }));
@@ -92,7 +107,7 @@ function useKnown(projectId: string): Known | null {
       isGone = true;
       clearTimeout(timer);
     };
-  }, [projectId]);
+  }, [projectId, key]);
   return known;
 }
 
@@ -106,11 +121,12 @@ interface FirstStepsProps {
 function FirstSteps({ agent, projectId, composerKey: key }: FirstStepsProps) {
   const { tr } = useI18n();
   const titleId = useId();
-  const known = useKnown(projectId);
+  const known = useKnown(projectId, key);
   const { starting = false, due = false } = useComposerContent(key);
   const steps = firstSteps(examplesOf(agent, tr), known?.now ?? null, known?.order ?? null, tr);
-  // What is written already is not sent along unseen: the sentence goes below it.
-  const fillsOnly = !isEmptyContent(key);
+  const isDictated = useVoice((voice) => voice.dictation === key);
+  // What is written or spoken already is not sent along unseen, and not left behind: the sentence goes below it.
+  const fillsOnly = isDictated || !isEmptyContent(key);
   const fills = (text: string): boolean => fillsOnly || isUnfinishedExample(text);
   const textOf = (id: string): string => steps.find((step) => step.id === id)!.text;
   const fill = (text: string): void => useAgentUi.setState({ composerSeed: { key, text: withStarter(contentOf(key).text, text, steps.map((step) => step.text)) } });
@@ -125,8 +141,10 @@ function FirstSteps({ agent, projectId, composerKey: key }: FirstStepsProps) {
       <div id={titleId} className="chat-first-steps__title">{tr('Od czego zaczynamy?')}</div>
       <ChoiceList
         mode="act" ariaLabel={tr('Od czego zaczynamy?')} arrives={known !== null} disabled={starting || due}
-        options={steps.map(({ id, label, about, hasFact, text }, i) => ({ id, testId: `chat-starter-${i}`, label, about, keepsRoom: hasFact, icon: fills(text) ? 'edit' : 'send' }))}
-        hint={tr(fillsOnly ? 'Wpisuje do wiadomości.' : 'Kliknięcie wysyła. Shift+Enter wpisuje do wiadomości.')}
+        options={steps.map(({ id, label, about, hasFact, text }, i) => ({
+          id, testId: `chat-starter-${i}`, label, about, keepsRoom: hasFact, icon: fills(text) ? 'edit' : 'send',
+          hint: tr(fills(text) ? 'Wpisuje do wiadomości.' : 'Kliknięcie wysyła. Shift+Enter wpisuje do wiadomości.'),
+        }))}
         onPick={pick} onOther={(id) => fill(textOf(id))}
       />
     </div>
@@ -229,7 +247,7 @@ export function FirstSendRequest({ agentRef, provider, composerKey, hasMessage =
 /** A chat without messages: who it is with, and from the moment the first message is sent the message. */
 export function ChatStart(props: ChatWelcomeProps) {
   const { sending } = useComposerContent(props.composerKey);
-  if (!sending) return <div className="chat-view__blank"><ChatWelcome {...props} /></div>;
+  if (!sending) return <div className="chat-view__blank ui-scroll-edges"><ChatWelcome {...props} /></div>;
   return (
     <>
       <div className="chat-first"><div className="chat-first__row"><WaitingMessage id={props.composerKey} message={sending} /></div></div>
