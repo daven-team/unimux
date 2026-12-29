@@ -24,7 +24,7 @@ export interface ThemeColors {
 const COLORS: Readonly<Record<ThemeName, ThemeColors>> = {
   dark: {
     cardBg: '#1c1c1c',
-    windowBg: '#121212',
+    windowBg: '#0e0e0e',
     // That of Campbell, as terminals always had it.
     terminalText: '#cccccc',
     // The glyph grey of 1.1.4.
@@ -33,7 +33,7 @@ const COLORS: Readonly<Record<ThemeName, ThemeColors>> = {
   },
   light: {
     cardBg: '#ffffff',
-    windowBg: '#f7f7f7',
+    windowBg: '#f5f5f5',
     terminalText: '#1a1a1a',
     caption: { symbol: '#5c5c5c', shade: [0, 0, 0] },
     find: { match: '#fbe7a1', current: '#f0a92e', currentText: '#171717' },
