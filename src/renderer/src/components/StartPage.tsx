@@ -86,7 +86,7 @@ function ProjectStart({ project }: { project: Project }) {
     const isInstalled = profileAvailable(profile, cliStatus);
     return {
       value: `profile:${profile.id}`, label: name, title: hint ? `${name}\n${hint}` : name, testId: `start-tile-${profile.id}`,
-      picture: profileMark(profile, MARK_PX), note: isInstalled ? undefined : tr('Zainstaluj'),
+      picture: <span className="start-tile__mark">{profileMark(profile, MARK_PX)}</span>, note: isInstalled ? undefined : tr('Zainstaluj'),
       start: () => {
         if (isInstalled) quickTab(profile.id);
         else if (profile.cli !== 'shell') offerInstall(profile.cli);
@@ -97,7 +97,7 @@ function ProjectStart({ project }: { project: Project }) {
     ...cliProfiles().map(ofProfile),
     ...own.slice(0, OWN_SHOWN).map(({ agentRef, name, place }): Start => ({
       value: `agent:${agentRef}`, label: name, title: place ? `${name}\n${place}` : name, testId: 'start-tile-agent',
-      picture: agentFace(agentRef, MARK_PX), note: place && <span className="start-tile__place">{place}</span>,
+      picture: <span className="start-tile__mark">{agentFace(agentRef, MARK_PX)}</span>, note: place && <span className="start-tile__place">{place}</span>,
       start: () => void startAgentInCell(agentRef, project.id),
     })),
     ...profiles.filter((p) => p.cli === 'shell').map(ofProfile),

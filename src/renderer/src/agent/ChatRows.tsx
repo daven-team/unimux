@@ -7,7 +7,7 @@ import { markOf } from '../../../shared/stateMarks';
 import { useAgentLooks } from '../catalog/agentLooks';
 import { StatusMark, type StatusKind } from '../components/StatusMark';
 import { useI18n } from '../i18n';
-import { chooseAppMode } from '../shell/appModeActions';
+import { chooseAppMode, useAppMode } from '../shell/appModeActions';
 import { openMenu } from '../ui/ContextMenu';
 import { cx } from '../ui/cx';
 import { Item } from '../ui/Item';
@@ -102,7 +102,9 @@ export function NeedChatRow({ row, threads, questions, now }: {
   const opensTitle = useThreadTitle()(opens);
   const line = useSaid()(opens, threads, questions.get(opens.id));
   const inProject = useInProject();
-  const isSelected = useAgentUi((ui) => ui.visibleThreadId !== null && [host?.id, opens.id].includes(ui.visibleThreadId));
+  const isInFront = useAgentUi((ui) => ui.visibleThreadId !== null && [host?.id, opens.id].includes(ui.visibleThreadId));
+  // Over the projects no chat is open, whatever Agent mode has in front.
+  const isSelected = useAppMode() === 'agent' && isInFront;
   useAgentLooks([shown, opens]);
   const words = line?.words ?? opensTitle;
   const said = opens === host ? words : `${nameOfAgent(opens.agentRef)}: ${words}`;

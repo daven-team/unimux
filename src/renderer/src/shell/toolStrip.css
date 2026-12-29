@@ -1,10 +1,10 @@
 /* The strip of the tools at the right edge (ToolStrip.tsx): the tiles of the rail (components/sidebar.css). */
 .tool-strip {
   display: flex; flex: none; flex-direction: column; align-items: center; gap: 2px; box-sizing: border-box; min-height: 0; padding: 6px 0; overflow: hidden auto;
-  background: var(--surface-sidebar); scrollbar-width: none;
+  border-left: 1px solid var(--border-subtle); background: var(--surface-sidebar); scrollbar-width: none;
 }
-/* With the panel closed the strip is the edge of the work; an open one has the line, and is one surface with the strip. */
-.tool-strip.is-edge { border-left: 1px solid var(--border-subtle); }
+/* An open panel has the line and is one surface with the strip; the tiles stay where they are. */
+.tool-strip:not(.is-edge) { padding-left: 1px; border-left: 0; }
 .tool-strip .rail-tile, .tool-strip .rail-divider { flex: none; }
 /* How many tasks are open: a quiet number, unlike the count of what needs the user. The ring keeps it off the icon. */
-.tool-strip__count { position: absolute; top: 0; right: calc(-1 * var(--space-1)); outline: 1px solid var(--surface-sidebar); pointer-events: none; }
+.tool-strip__count { position: absolute; top: 0; right: 0; outline: 1px solid var(--surface-sidebar); pointer-events: none; }
