@@ -21,6 +21,7 @@ import { Popover } from '../ui/Popover';
 import { SearchField } from '../ui/SearchField';
 import { Select } from '../ui/Select';
 import { Skeleton } from '../ui/Skeleton';
+import { Suggest, type SuggestItem } from '../ui/Suggest';
 import { useUsage } from '../usage';
 import { useWaitClock } from '../waitClock';
 import { effortOf, NO_CHOICE, rowOf, runningModel, useOwnDefault, withModel } from './choice';
@@ -110,6 +111,7 @@ export function ModelPicker({ form, provider, choice, reported = null, isReady =
       <Button
         ref={trigger}
         variant={form === 'pill' ? 'ghost' : 'secondary'}
+        field={form === 'field'}
         className={form === 'pill' ? 'model-pill' : 'model-field'}
         iconRight="chevron-down"
         disabled={disabled}
@@ -170,22 +172,19 @@ function PickerBody({ provider, choice, running, projectId, offers, canReset = f
         <div className="model-picker__rail">
           <div className="model-picker__tabs" role="tablist" aria-orientation="vertical" aria-label={tr('Dostawca')} onKeyDown={walk}>
             {rail.map(({ id, name, isOff }, i) => (
-              <Button
+              <IconButton
                 key={id}
-                variant="ghost"
+                icon={<ProviderIcon provider={id} size={18} />}
+                label={name}
                 role="tab"
                 className={cx('model-picker__tab', isOff && 'is-off')}
                 aria-selected={id === shown}
                 aria-controls={panelId}
-                aria-label={name}
-                title={name}
                 tabIndex={i === at ? 0 : -1}
                 data-provider={id}
                 testId={`model-provider-${id}`}
                 onClick={() => setShown(id)}
-              >
-                <ProviderIcon provider={id} size={18} />
-              </Button>
+              />
             ))}
           </div>
           <IconButton icon="plus" label={tr('Dodaj dostawcę')} testId="model-provider-add" onClick={() => { onDone(); openSettings('providers'); }} />
@@ -217,6 +216,8 @@ interface Row {
 
 /** The id of the row that takes the choice back; no model has it. */
 const NO_MODEL = '';
+/** No row is the chosen one. */
+const NONE = '\n';
 const rowFor = (provider: ProviderId, model: ModelInfo, isLost = false): Row => ({ model, look: modelLook(provider, model), isLost });
 
 interface ModelListProps {
@@ -249,7 +250,7 @@ function ModelList({ provider, choice, running, projectId, canReset, takesFocus,
   const isUnread = !isLoading && models.length === 0;
   const chosen = rowOf(models, choice?.model ?? null, running);
   const wanted = foldText(query.trim());
-  const { groups, rows, isCut } = useMemo(() => {
+  const { rows, isCut } = useMemo(() => {
     const own: Row[] = canReset ? [{ model: { id: NO_MODEL, label: '' }, look: { name: noChoice, house: null, isFree: false }, isLost: false }] : [];
     // Never switched behind the back of the user: it stands first and stays chosen.
     if (choice?.model && !chosen) own.push(rowFor(provider, { id: choice.model, label: choice.model }, models.length > 0));
@@ -259,9 +260,8 @@ function ModelList({ provider, choice, running, projectId, canReset, takesFocus,
     const found = [...own, ...offered].filter(({ model, look }) => !wanted || [model.id, model.label, look.name].some((text) => foldText(text).includes(wanted)));
     // The models of one house stand together, the houses in the order of the provider.
     const houses = [...new Set(found.map(({ look }) => look.house))];
-    const all = houses.map((house) => ({ house, rows: found.filter(({ look }) => look.house === house) }));
-    const rows = all.flatMap((group) => group.rows);
-    return { groups: all, rows: rows.slice(0, MAX_ROWS), isCut: rows.length > MAX_ROWS };
+    const rows = houses.flatMap((house) => found.filter(({ look }) => look.house === house));
+    return { rows: rows.slice(0, MAX_ROWS), isCut: rows.length > MAX_ROWS };
   }, [models, chosen, choice?.model, wanted, provider, canReset, noChoice]);
   const isChosen = ({ model }: Row): boolean => (canReset && choice?.model === null ? model.id === NO_MODEL : chosen ? model === chosen : model.id === choice?.model);
   const typed = query.trim();
@@ -303,9 +303,7 @@ function ModelList({ provider, choice, running, projectId, canReset, takesFocus,
     const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
     if (step !== undefined && optionCount > 0) {
       e.preventDefault();
-      const next = (at + step + optionCount) % optionCount;
-      setActive(next);
-      document.getElementById(`${id}-${next}`)?.scrollIntoView({ block: 'nearest' });
+      setActive((at + step + optionCount) % optionCount);
     } else if (e.key === 'Enter' && optionCount > 0) {
       e.preventDefault();
       pick(at);
@@ -316,18 +314,13 @@ function ModelList({ provider, choice, running, projectId, canReset, takesFocus,
   const efforts = chosen?.efforts ?? [];
   const effort = effortOf(chosen, choice?.effort);
 
-  const option = (row: Row) => {
-    const { model, look: { name, isFree }, isLost } = row;
-    const index = rows.indexOf(row);
-    if (index < 0) return null;
-    const word = isLost ? tr('niedostępny na liście') : isFree ? tr('Darmowy') : model.default ? tr('domyślny') : null;
-    return (
-      <Option key={model.id} id={`${id}-${index}`} title={model.id || undefined} testId={`model-option-${model.id || 'default'}`} isChosen={isChosen(row)} isActive={index === at} onEnter={() => setActive(index)} onPick={() => { setActive(index); pick(index); }}>
-        <span className="model-option__name">{name}</span>
-        {word && <span className="model-option__word">{word}</span>}
-      </Option>
-    );
-  };
+  const hasHouses = new Set(rows.map(({ look }) => look.house)).size > 1;
+  const items = rows.map((row): SuggestItem => {
+    const { model, look: { name, house, isFree }, isLost } = row;
+    const word = isLost ? tr('niedostępny na liście') : isFree ? tr('Darmowy') : model.default ? tr('domyślny') : undefined;
+    return { id: model.id, label: name, note: word, group: hasHouses ? house ?? providerDisplayName(provider, settings) : undefined, title: model.id || undefined, testId: `model-option-${model.id || 'default'}` };
+  });
+  if (canType) items.push({ id: `typed:${typed}`, label: tr('Użyj „{name}”', { name: typed }), testId: 'model-typed' });
 
   return (
     <>
@@ -343,36 +336,26 @@ function ModelList({ provider, choice, running, projectId, canReset, takesFocus,
           role="combobox"
           aria-expanded={optionCount > 0}
           aria-controls={optionCount > 0 ? `${id}-list` : undefined}
-          aria-activedescendant={optionCount > 0 ? `${id}-${at}` : undefined}
+          aria-activedescendant={optionCount > 0 ? `${id}-list-${at}` : undefined}
           testId="model-search"
           onChange={(next) => { setQuery(next); setActive(next.trim() ? 0 : null); }}
           onKeyDown={onKeyDown}
         />
       )}
-      {optionCount > 0 && (
-        <div
-          ref={listBox}
-          id={`${id}-list`}
-          className="model-picker__list"
-          role="listbox"
-          aria-label={tr('Model')}
-          tabIndex={0}
-          aria-activedescendant={`${id}-${at}`}
-          onKeyDown={onKeyDown}
-        >
-          {groups.length < 2 ? rows.map(option) : groups.map(({ house, rows: own }) => own.some((row) => rows.includes(row)) && (
-            <div key={house ?? ''} role="group" aria-label={house ?? providerDisplayName(provider, settings)}>
-              {house && <div className="model-picker__house" aria-hidden="true">{house}</div>}
-              {own.map(option)}
-            </div>
-          ))}
-          {canType && (
-            <Option id={`${id}-${rows.length}`} testId="model-typed" isChosen={false} isActive={at === rows.length} onEnter={() => setActive(rows.length)} onPick={() => pick(rows.length)}>
-              <span className="model-option__name">{tr('Użyj „{name}”', { name: typed })}</span>
-            </Option>
-          )}
-        </div>
-      )}
+      <Suggest
+        ref={listBox}
+        id={`${id}-list`}
+        plain
+        wraps
+        className="model-picker__list"
+        ariaLabel={tr('Model')}
+        items={items}
+        active={at}
+        chosen={rows.find(isChosen)?.model.id ?? NONE}
+        onActive={setActive}
+        onPick={(index) => { setActive(index); pick(index); }}
+        onKeyDown={onKeyDown}
+      />
       {isLoading && <Loading />}
       {!isLoading && rows.length === 0 && wanted !== '' && !isUnread && <p className="model-picker__note" role="status">{tr('Brak modelu „{query}”', { query: typed })}</p>}
       {isCut && <p className="model-picker__note">{tr('Wpisz część nazwy, aby zawęzić listę')}</p>}
@@ -392,26 +375,6 @@ function ModelList({ provider, choice, running, projectId, canReset, takesFocus,
         </div>
       )}
     </>
-  );
-}
-
-interface OptionProps {
-  id: string;
-  title?: string;
-  testId: string;
-  isChosen: boolean;
-  isActive: boolean;
-  onEnter: () => void;
-  onPick: () => void;
-  children: ReactNode;
-}
-
-function Option({ id, title, testId, isChosen, isActive, onEnter, onPick, children }: OptionProps) {
-  return (
-    <div id={id} role="option" className={cx('model-option', isActive && 'is-active')} aria-selected={isChosen} title={title} data-testid={testId} onPointerMove={onEnter} onClick={onPick}>
-      <span className="model-option__mark" aria-hidden="true" />
-      {children}
-    </div>
   );
 }
 

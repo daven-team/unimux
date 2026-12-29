@@ -30,7 +30,7 @@ function Picture({ attachment, threadId, testId, onRemove }: PictureProps) {
       {media
         ? <MediaPicture owner={ownerOf(attachment, threadId)} items={[media]} at={0} />
         : <span className="chat-picture__blank" title={name}><Icon name="capture" size={16} /><span className="sr-only">{name}</span></span>}
-      <IconButton className="chat-picture__remove" icon="close" size="sm" variant="secondary" label={tr('Usuń obraz {name}', { name })} testId={`${testId}-remove`} onClick={onRemove} />
+      <IconButton className="chat-picture__remove" icon="close" size="xs" variant="secondary" label={tr('Usuń obraz {name}', { name })} testId={`${testId}-remove`} onClick={onRemove} />
     </li>
   );
 }

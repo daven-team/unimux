@@ -398,6 +398,15 @@ describe('the pages of the dock and the island', () => {
     expect(said).toEqual([{ what: 'open' }] satisfies IslandWord[]);
   });
 
+  it('gives the end of a limit the room its date needs, and leaves other lines short', async () => {
+    await open('island');
+    const line = (kind: string, word: string, v: number) => post(island({ ...views.island.asks, kind, state: kind, word, v }));
+    line('limit', 'Limit do 30 września, 23:00', 21);
+    expect(at('desk-pill')!.className).toContain('is-notice');
+    line('failed', 'Coś poszło nie tak', 22);
+    expect(at('desk-pill')!.className).not.toContain('is-notice');
+  });
+
   it('does not say that a card is on the screen while a part of it is cut off', async () => {
     await open('island');
     const size = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({ width: 400, height: 260 } as DOMRect);

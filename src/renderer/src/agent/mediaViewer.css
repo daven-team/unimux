@@ -1,7 +1,7 @@
 /* The viewer takes the window, so a picture gets all the room there is. */
 .ui-dialog.chat-viewer { width: 100%; max-width: 1400px; height: 100%; }
 .chat-viewer > .ui-dialog__header { padding-bottom: var(--space-4); }
-.chat-viewer > .ui-dialog__body { display: flex; padding: 0; overflow: hidden; border-block: 1px solid var(--border-subtle); background: var(--surface-chrome); }
+.chat-viewer > .ui-dialog__body { display: flex; padding: 0; overflow: hidden; background: var(--surface-chrome); }
 .chat-viewer > .ui-dialog__footer { gap: var(--space-2); padding: var(--space-4) var(--space-6); }
 /* The picture keeps its proportions and never starts larger than it is or than its place. */
 .chat-viewer__stage { position: relative; display: flex; flex: 1; min-width: 0; overflow: auto; outline: none; container-type: size; }

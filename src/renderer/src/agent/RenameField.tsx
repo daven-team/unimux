@@ -5,7 +5,7 @@ import { Input } from '../ui/Input';
 
 interface RenameFieldProps {
   title: string;
-  className: string;
+  className?: string;
   testId: string;
   /** `null`: the title stays as it was. `isByKey`: the field had the focus until now, so something else has to take it. */
   onDone: (title: string | null, isByKey: boolean) => void;

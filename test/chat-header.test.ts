@@ -127,7 +127,7 @@ afterEach(() => mounted.unmount());
 describe('header of a thread', () => {
   it('says the name of an agent once when its chat is called the same, as that of a member of a group is', async () => {
     await show({ title: 'Claude Code' });
-    expect(q('chat-header').querySelector('h2')).toBeNull();
+    expect(q('chat-header').querySelector('h2')!.textContent).toBe('Claude Code');
     await pick('chat-header-menu', 'chat-rename');
     expect((q('chat-rename-field') as HTMLInputElement).value).toBe('Claude Code');
   });
@@ -135,7 +135,7 @@ describe('header of a thread', () => {
   it('shows the face and the name of any agent, the title of the chat in grey behind it, and nothing technical', async () => {
     await show({ costUsd: 1.84 });
     expect(q('chat-agent').textContent).toBe('Claude Code');
-    expect(q('chat-header').querySelector('h2')!.textContent).toBe('Prices');
+    expect(q('chat-header').querySelector('.ui-work-head__detail')!.textContent).toBe('Prices');
     expect(await axeViolations(q('chat-header'))).toEqual([]);
     const buttons = () => [...q('chat-header').querySelectorAll('button')].map((b) => b.dataset.testid);
     expect(buttons()).toEqual(['chat-agent', 'chat-model', 'chat-header-menu']);
@@ -146,12 +146,7 @@ describe('header of a thread', () => {
     expect(buttons()).toEqual(['chat-agent', 'chat-model', 'chat-header-menu']);
     // Without a title there is none, and no word in its place.
     await show({ title: '' });
-    expect(q('chat-header').querySelector('h2')).toBeNull();
-  });
-
-  it('has two lines in a small window', async () => {
-    await mounted.rerender(React.createElement(Header, { thread: thread(), draft: null, isCompact: true, actions: React.createElement('i', null, 'x') }));
-    expect([...q('chat-header').children].map((line) => line.textContent)).toEqual(['Claude Codex', 'PricesDefault model']);
+    expect(q('chat-header').querySelector('.ui-work-head__detail')).toBeNull();
   });
 
   it('leads back to the chat of the agent that started it', async () => {
@@ -161,10 +156,12 @@ describe('header of a thread', () => {
     await act(async () => noteThread({ ...thread(), id: 'boss', agentRef: 'builtin:codex', provider: 'codex', title: 'The plan' }));
     expect([q('chat-parent').textContent, q('chat-parent').getAttribute('aria-label')]).toEqual(['Codex', 'Back to the chat: Codex']);
     // The chat is its own: who it is with comes first. Only a copy of an agent is a part of the chat that started it.
-    const first = () => q('chat-header').querySelector('button');
+    const first = () => q('chat-header').querySelector('button[data-testid]');
     expect(first()).toBe(q('chat-agent'));
     await show({ agentRef: 'builtin:codex', provider: 'codex', spawn: { byThreadId: 'boss', rootThreadId: 'boss', depth: 1 } });
     expect(first()).toBe(q('chat-parent'));
+    // It stays in sight in a narrow head too, not behind a second "...".
+    expect(q('chat-header').querySelectorAll('.ui-work-head__folded')).toHaveLength(0);
     await show({ agentRef: 'builtin:codex', provider: 'codex', userWrote: true, spawn: { byThreadId: 'boss', rootThreadId: 'boss', depth: 1 } });
     expect([first(), q('chat-parent') !== null]).toEqual([q('chat-agent'), true]);
     await show({ spawn: { byThreadId: 'boss', rootThreadId: 'boss', depth: 1 } });

@@ -7,16 +7,14 @@ html[data-window-shown='false'] #root { opacity: 0; transition: none; }
 
 .small-chat { display: flex; flex-direction: column; height: 100%; min-width: 0; background: var(--surface-page); color: var(--text-primary); }
 
-.small-chat__head { display: flex; flex: none; align-items: center; gap: var(--space-2); box-sizing: border-box; min-height: 60px; padding: var(--space-4) var(--space-4) var(--space-4) var(--space-5); border-bottom: 1px solid var(--border-subtle); cursor: default; user-select: none; }
+.small-chat__head { display: flex; flex: none; align-items: center; gap: var(--space-2); box-sizing: border-box; min-height: 60px; padding: var(--space-4) var(--space-4) var(--space-4) var(--space-5); cursor: default; user-select: none; }
 .small-chat__who { display: flex; flex: 1; flex-direction: column; align-items: flex-start; min-width: 0; margin-left: var(--space-3); }
 .small-chat__top { display: flex; align-items: center; gap: var(--space-3); max-width: 100%; min-width: 0; }
 /* Never squeezed and never without its words: it is the one state that has to be seen. */
-.small-chat__full.ui-button { flex: none; height: 20px; min-height: 20px; border-color: transparent; border-radius: var(--radius-pill); background: var(--status-warning-soft); color: var(--status-warning); }
-.small-chat__full.ui-button:hover:not(:disabled) { border-color: var(--status-warning); }
+.small-chat__full { flex: none; }
 .small-chat__name { min-width: 0; margin: 0; overflow: hidden; font-size: var(--text-lg); font-weight: var(--weight-semibold); line-height: 1.4; text-overflow: ellipsis; white-space: nowrap; }
-/* It stands under the name, so its text begins where the name does. */
-.small-chat__line.ui-button { max-width: 100%; height: 20px; min-height: 20px; margin-left: calc(-1 * var(--space-2)); padding: 0 var(--space-2); color: var(--text-secondary); font-weight: var(--weight-regular); }
-.small-chat__line > .ui-button__label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The line of the chat under the name: a little into its room, so both read as one. */
+.small-chat__line { margin-block: -2px; }
 
 .small-chat__chat { flex: 1; }
 /* A narrow window: the messages get its width, and end where the field ends; the scrollbar has its own 10px at the right. */

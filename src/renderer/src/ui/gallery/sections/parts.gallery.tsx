@@ -13,6 +13,7 @@ import { PanelHeader, PanelList } from '../../Panel';
 import { Radio } from '../../Radio';
 import { SectionLabel } from '../../SectionLabel';
 import { Slider } from '../../Slider';
+import '../../ScrollEdges.css';
 import { Suggest, type SuggestItem } from '../../Suggest';
 import { Swatches } from '../../Swatches';
 import type { MenuItem } from '../../types';
@@ -114,6 +115,14 @@ export const section: GallerySection = {
         <div style={{ width: NARROW }}><SectionLabel>Hosts</SectionLabel><SectionLabel count={12}>With a count</SectionLabel><SectionLabel as="h4">Ein sehr langer Gruppenname, der nicht in das Panel passt</SectionLabel></div>
       </Group>
       <Group title="Suggest: the list under a field"><Suggestions /></Group>
+      <Group title="CodeBox that fills a card, and Suggest without a frame, which takes the keys itself">
+        <div style={{ width: 420 }}><Card padding="none" title="npm test"><CodeBox flush label="Output">{'42 passed\n0 failed'}</CodeBox></Card></div>
+        <div style={{ width: 320, padding: 'var(--space-3) 0', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-lg)' }}><Suggest plain id="gallery-plain" ariaLabel="Branches in place" items={BRANCHES} active={0} chosen={BRANCHES[1].id} onActive={noop} onPick={noop} onKeyDown={noop} /></div>
+        <div style={{ width: 320, padding: 'var(--space-3) 0', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-lg)' }}><Suggest plain wraps id="gallery-wraps" ariaLabel="Branches with whole names" items={BRANCHES} active={2} chosen={BRANCHES[2].id} onActive={noop} onPick={noop} /></div>
+      </Group>
+      <Group title="Scroll edges: a line where there is more">
+        <div className="ui-scroll-edges" role="group" aria-label="A long text" tabIndex={0} style={{ width: 320, height: 72, overflowY: 'auto' }}>{Array.from({ length: 8 }, (_, i) => <div key={i}>Line {i + 1}</div>)}</div>
+      </Group>
       <Group title="Radio, Slider, Swatches"><Choices /></Group>
     </>
   ),

@@ -77,6 +77,12 @@ function RemovableChips() {
 function ChipsGallery() {
   return (
     <div>
+      <h3 style={heading}>A chip that is a button</h3>
+      <div style={row}>
+        <Chip tone="warning" onClick={noop}>Full access</Chip>
+        <Chip tone="neutral" icon="tag" onClick={noop}>with icon</Chip>
+        <Chip tone="warning" disabled onClick={noop}>disabled</Chip>
+      </div>
       <h3 style={heading}>Tones</h3>
       <ToneGrid />
 

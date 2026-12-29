@@ -1,6 +1,6 @@
 /* Chip and Badge: a label on a soft fill in one tone. Each tone sets --ui-tone (text, dot and icon) and --ui-tone-bg (fill);
-   'provider' gets --ui-tone inline from the provider's token and keeps the neutral field fill. Not interactive themselves:
-   the remove button is an IconButton with its own hover and focus rules. No motion. */
+   'provider' gets --ui-tone inline from the provider's token and keeps the neutral field fill. Not interactive themselves,
+   but for a chip with onClick; the remove button is an IconButton with its own hover and focus rules. No motion. */
 .ui-chip {
   --ui-tone: var(--text-secondary); --ui-tone-bg: var(--surface-field);
   display: inline-flex; align-items: center; gap: var(--space-2); flex: none; box-sizing: border-box;
@@ -23,6 +23,13 @@
 /* The remove button sits flush at the right end, a little smaller than the chip, in the chip's tone. */
 .ui-chip--removable { padding-right: var(--space-1); }
 .ui-chip .ui-chip__remove { width: var(--badge-h); height: var(--badge-h); border-radius: var(--radius-xs); color: inherit; }
+
+/* A button: a state that can be changed there. */
+.ui-chip--button { border: 0; cursor: pointer; }
+.ui-chip--button:hover:not(:disabled) { background-image: linear-gradient(var(--surface-hover), var(--surface-hover)); }
+.ui-chip--button:active:not(:disabled) { background-image: linear-gradient(var(--surface-active), var(--surface-active)); }
+.ui-chip--button:focus-visible { outline: 1px solid var(--focus-line); outline-offset: 0; box-shadow: var(--focus-ring); }
+.ui-chip--button:disabled { opacity: .45; cursor: default; }
 
 /* Badge: smaller and without the remove slot. */
 .ui-badge { gap: var(--space-2); height: var(--badge-h); padding: 0 var(--space-3); border-radius: var(--radius-xs); font-size: var(--text-count); font-variant-numeric: tabular-nums; }

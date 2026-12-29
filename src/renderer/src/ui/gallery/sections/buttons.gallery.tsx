@@ -101,6 +101,23 @@ function ButtonsGallery() {
       </div>
       <h3 style={heading}>Button, size xs (the bar at the bottom)</h3>
       <div style={row}><Button variant="ghost" size="xs">v1.3.0</Button><Button variant="ghost" size="xs" icon="changelog">What is new</Button><Button variant="ghost" size="xs" loading>v1.3.0</Button></div>
+      <h3 style={heading}>Inline, with words that wrap, and round</h3>
+      <div style={{ display: 'grid', gap: 'var(--space-3)', width: 320, justifyItems: 'start' }}>
+        <span>The words of the line below begin where these do.</span>
+        <Button variant="ghost" size="sm" inline iconRight="chevron-right">Took 2 min 14 s</Button>
+        <div style={{ width: 260 }}><Button field iconRight="chevron-down">A choice in a form</Button></div>
+        <Button variant="secondary" wraps>Immer erlauben, dass dieses Werkzeug in diesem Projekt Dateien liest</Button>
+        <div style={row}>
+          <Button variant="primary" round icon="arrow-up" aria-label="Send" />
+          <Button round icon="stop" aria-label="Stop" />
+          <Button variant="primary" round icon="arrow-up" aria-label="Send" disabled />
+        </div>
+      </div>
+      <h3 style={heading}>IconButton with a drawing, and as the tab that is shown</h3>
+      <div style={row}>
+        <IconButton icon={<span style={{ width: 16, height: 16, borderRadius: '50%', background: 'var(--chart-2)' }} />} label="A drawing" />
+        <span role="tablist" aria-label="Tabs"><IconButton icon="settings" label="The shown tab" role="tab" aria-selected /></span>
+      </div>
       {(['xs', ...SIZES] as const).map((size) => (
         <div key={size}>
           <h3 style={heading}>IconButton, size {size}</h3>

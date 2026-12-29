@@ -3,11 +3,12 @@ import { useId, useMemo, type ReactNode } from 'react';
 import type { ApprovalOption, ApprovalOutcome, ApprovalRequest, FileChangeEntry } from '../../../../shared/chatEvents';
 import type { MessageKey, MessageParams } from '../../../../shared/i18n';
 import { wordOf } from '../../../../shared/stateMarks';
-import { InputFields, LongText, type InputField } from '../../components/InputFields';
+import { InputFields, type InputField } from '../../components/InputFields';
 import { visibleText } from '../../dashboard/scriptText';
 import { useI18n } from '../../i18n';
 import { ActionButton } from '../../ui/ActionButton';
 import { Card } from '../../ui/Card';
+import { CodeBox } from '../../ui/CodeBox';
 import { decisionOf, defaultAllow, defaultDeny, planApproval, refusal } from '../approvalKeys';
 import { AssistantMarkdown } from '../AssistantMarkdown';
 import { chatHost } from '../chatHost';
@@ -53,11 +54,11 @@ function Command({ request, cwd }: RequestProps) {
   const told = ['reason', 'description'].filter((name) => typeof details[name] === 'string' && (textOf(details[name]) === said || request.summary.includes(textOf(details[name]))));
   return (
     <>
-      <div className="chat-request__code" role="group" aria-label={tr('Polecenie')} tabIndex={0}>
-        {folder && folder !== '.' && <div className="chat-command__cwd">{visibleText(folder)}</div>}
+      <CodeBox className="chat-request__code" label={tr('Polecenie')}>
+        {folder && folder !== '.' && <span className="chat-command__cwd">{visibleText(folder)}</span>}
         {/* The summary may be cut. */}
-        <div>{visibleText(textOf(details.command) || request.summary)}</div>
-      </div>
+        {visibleText(textOf(details.command) || request.summary)}
+      </CodeBox>
       <InputFields fields={otherFields(details, ['command', 'cwd', ...told])} />
     </>
   );
@@ -75,7 +76,7 @@ function Files({ request, cwd }: RequestProps) {
     files = <Card padding="none" className="chat-card chat-request__files"><ChangedFiles changes={changes as FileChangeEntry[]} id={request.requestId} cwd={cwd} expanded proposed /></Card>;
   } else {
     const names = Array.isArray(paths) ? paths.filter((p) => typeof p === 'string') : [];
-    files = <div className="chat-request__code" role="group" aria-label={tr('Pliki')} tabIndex={0}>{visibleText(names.length > 0 ? names.join('\n') : request.summary)}</div>;
+    files = <CodeBox className="chat-request__code" label={tr('Pliki')}>{visibleText(names.length > 0 ? names.join('\n') : request.summary)}</CodeBox>;
   }
   return (
     <>
@@ -106,7 +107,7 @@ function ToolInput({ request }: RequestProps) {
     <>
       {!shortTool(request) && <div className="chat-request__name">{visibleText(toolOf(request))}</div>}
       {lines && <InputLines lines={lines} />}
-      {text && <LongText className="chat-request__code" label={tr('Dane od agenta')} text={text} />}
+      {text && <CodeBox className="chat-request__code" label={tr('Dane od agenta')}>{visibleText(text)}</CodeBox>}
     </>
   );
 }
@@ -122,7 +123,7 @@ function Plan({ request, cwd }: RequestProps) {
       <div className="chat-request__plan" role="group" aria-label={tr('Plan')} tabIndex={0}><AssistantMarkdown text={visibleText(plan)} streaming={false} /></div>
       {UNDRAWN.test(plan) && <>
         <div className="input-cut">{tr('Część tekstu planu nie jest widoczna powyżej. Pełny tekst:')}</div>
-        <LongText className="chat-request__code" label={tr('Plan')} text={plan} />
+        <CodeBox className="chat-request__code" label={tr('Plan')}>{visibleText(plan)}</CodeBox>
       </>}
     </>
   );
@@ -146,7 +147,7 @@ function Permissions({ request, cwd }: RequestProps) {
   const here = shownPath(textOf(details.cwd), cwd) === '.';
   return (
     <>
-      <div className="chat-request__code" role="group" aria-label={tr('Uprawnienia')} tabIndex={0}>{visibleText(accessLines(request, tr).join('\n') || request.summary)}</div>
+      <CodeBox className="chat-request__code" label={tr('Uprawnienia')}>{visibleText(accessLines(request, tr).join('\n') || request.summary)}</CodeBox>
       <InputFields fields={otherFields(details, ['access', 'reason', ...(here ? ['cwd'] : [])])} />
     </>
   );
@@ -240,7 +241,7 @@ export function ApprovalCard({ request, cwd, isShown, takesReason }: ApprovalCar
   const button = (o: ApprovalOption) => <OptionButton key={o.id} option={o} options={options} label={label(o)} isCareful={isCareful} disabled={sending} onPick={pick} />;
   return (
     <RequestCard request={request} title={titleOf(request, tr)} describedBy={app && describedIds(app, moreId, tr)} isCareful={isCareful} onPick={pick}>
-      <div className="chat-request__body">
+      <div className="chat-request__body ui-scroll-edges">
         {app ? <AppQuestion app={app} moreId={moreId} /> : <Body request={request} cwd={cwd} />}
         {!app && reason && <div className="chat-request__text">{visibleText(reason)}</div>}
       </div>

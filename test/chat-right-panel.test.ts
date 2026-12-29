@@ -158,14 +158,16 @@ it('takes the focus when it lies over the work, and Esc closes it there alone', 
 });
 
 it('a head of the chat that keeps its buttons in a narrow view', () => {
-  const css = ['agent/chatView.css', 'agent/chatHeader.css'].map((file) => readFileSync(`src/renderer/src/${file}`, 'utf8')).join('');
-  expect(css).toMatch(/\n\.chat-head__agent \{ min-width: 0;[^}]*ellipsis/);
+  const css = ['ui/WorkHead.css', 'agent/chatHeader.css'].map((file) => readFileSync(`src/renderer/src/${file}`, 'utf8')).join('');
   // Full access keeps its words. The title goes first, then the effort, then the name of the agent.
   expect(css).toMatch(/\n\.chat-head \.chat-head__full \{ flex: none;/);
-  expect(css).toMatch(/\n\.chat-head__title \{ flex: 0 1000 auto; min-width: 0;/);
+  expect(css).toMatch(/\n\.ui-work-head__detail \{ flex: 0 1e15 auto; min-width: 0;/);
+  expect(css).toMatch(/\n\.ui-work-head__step\.is-last \{ flex-shrink: 1; min-width: 0;/);
+  // Between two panels the face says whose chat it is, and the title keeps its words.
+  expect(css).toMatch(/\n\.ui-work-head__detail \{[^}]*min-width: calc-size\(max-content, min\(size, 6em\)\);/);
+  expect(css).toMatch(/@container \(max-width: 440px\) \{\n  \.ui-work-head__row:has\([^{]*\.has-media > \.ui-clip \{ position: absolute; clip-path/);
   const at = (width: number) => css.slice(css.indexOf(`@container chat-view (max-width: ${width}px)`)).split('\n}')[0];
   expect(at(640)).toContain('.chat-head .model-pill__effort { display: none; }');
-  expect(at(440)).toMatch(/\.chat-head__agent,[^{]*\{ position: absolute; clip-path/);
 });
 
 it('has the ready prompts one step from an empty library and in its plus, and its order under "..."', async () => {

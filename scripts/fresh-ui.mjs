@@ -10,7 +10,8 @@ const done = new Set();
 /** The file of `dir` a page of the app asks for with `url`, or null when it is not one of the interface. */
 export function uiFile(dir, url) {
   const { hostname, pathname } = new URL(url);
-  if (!/^(tauri\.)?localhost$/.test(hostname)) return null;
+  if (hostname === 'desk.localhost') dir = join(dir, 'desk');
+  else if (!/^(tauri\.)?localhost$/.test(hostname)) return null;
   const file = normalize(join(resolve(dir), decodeURIComponent(pathname === '/' ? '/index.html' : pathname)));
   return file.startsWith(resolve(dir) + sep) && existsSync(file) && statSync(file).isFile() ? file : null;
 }
@@ -37,9 +38,11 @@ export async function freshUi(debuggerUrl, dir = process.env.MC_UI_DIR) {
     void send('Fetch.fulfillRequest', { requestId, responseCode: 200, responseHeaders: [{ name: 'Content-Type', value: TYPES[extname(file)] ?? 'application/octet-stream' }, { name: 'Cache-Control', value: 'no-store' }], body: readFileSync(file).toString('base64') });
   };
   await send('Page.enable');
+  // A reload before the first page is there would load about:blank.
+  for (let i = 0; i < 100 && (await send('Runtime.evaluate', { expression: 'location.href' })).result.value === 'about:blank'; i++) await new Promise((r) => setTimeout(r, 100));
   await send('Network.enable');
   await send('Network.setCacheDisabled', { cacheDisabled: true });
-  await send('Fetch.enable', { patterns: [{ urlPattern: '*://tauri.localhost/*' }, { urlPattern: 'tauri://localhost/*' }] });
+  await send('Fetch.enable', { patterns: [{ urlPattern: '*://tauri.localhost/*' }, { urlPattern: '*://desk.localhost/*' }, { urlPattern: 'tauri://localhost/*' }] });
   await send('Page.reload', { ignoreCache: true });
   await isLoaded;
 }

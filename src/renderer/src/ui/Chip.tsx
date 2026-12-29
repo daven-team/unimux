@@ -1,4 +1,4 @@
-import type { CSSProperties, HTMLAttributes, ReactNode, Ref } from 'react';
+import type { CSSProperties, HTMLAttributes, MouseEvent, ReactNode, Ref } from 'react';
 import { providerVar } from '../theme/tokens';
 import { useUiText } from './text';
 import { Icon } from './Icon';
@@ -8,7 +8,7 @@ import type { CommonProps, ProviderId, Tone } from './types';
 import { cx } from './cx';
 import './Chip.css';
 
-type NativeSpanProps = Omit<HTMLAttributes<HTMLSpanElement>, 'className' | 'style' | 'children'>;
+type NativeSpanProps = Omit<HTMLAttributes<HTMLSpanElement>, 'className' | 'style' | 'children' | 'onClick'>;
 
 export type ChipProps = CommonProps & NativeSpanProps & {
   /** The colour role; defaults to 'provider' when `provider` is set, else 'neutral'. */
@@ -21,6 +21,9 @@ export type ChipProps = CommonProps & NativeSpanProps & {
   onRemove?: () => void;
   /** The name of the remove button ("Usuń" by default); chips in a row name what each one removes. */
   removeLabel?: string;
+  /** The chip is a button (a state that can be changed); not together with `onRemove`. */
+  onClick?: (e: MouseEvent<HTMLElement>) => void;
+  disabled?: boolean;
   children?: ReactNode;
   ref?: Ref<HTMLSpanElement>;
 };
@@ -35,14 +38,23 @@ export function toneStyle(tone: Tone, provider: ProviderId | undefined): CSSProp
   return tone === 'provider' ? ({ '--ui-tone': providerVar(provider ?? 'custom') } as CSSProperties) : undefined;
 }
 
-/** A small label in a tone (a filter, a tag, a provider); with `onRemove` it gets a remove button. */
-export function Chip({ tone, provider, icon, onRemove, removeLabel, children, testId, className, ref, ...rest }: ChipProps) {
+/** A small label in a tone (a filter, a tag, a provider); with `onRemove` it gets a remove button, with `onClick` it is a button. */
+export function Chip({ tone, provider, icon, onRemove, removeLabel, onClick, disabled, children, testId, className, ref, ...rest }: ChipProps) {
   const tr = useUiText();
   const shown = chipTone(tone, provider);
+  const label = <span className="ui-chip__label">{children}</span>;
+  if (onClick) {
+    return (
+      <button {...rest} ref={ref as Ref<HTMLButtonElement>} type="button" disabled={disabled} className={cx('ui-chip', `ui-chip--${shown}`, 'ui-chip--button', className)} style={toneStyle(shown, provider)} data-testid={testId} onClick={onClick}>
+        {icon ? <Icon name={icon} size={12} /> : null}
+        {label}
+      </button>
+    );
+  }
   return (
     <span {...rest} ref={ref} className={cx('ui-chip', `ui-chip--${shown}`, onRemove && 'ui-chip--removable', className)} style={toneStyle(shown, provider)} data-testid={testId}>
       {icon ? <Icon name={icon} size={12} /> : shown === 'provider' ? <span className="ui-chip-dot" aria-hidden="true" /> : null}
-      <span className="ui-chip__label">{children}</span>
+      {label}
       {onRemove ? <IconButton className="ui-chip__remove" icon="close" label={removeLabel ?? tr('Usuń')} size="sm" onClick={(e) => { e.stopPropagation(); onRemove(); }} /> : null}
     </span>
   );

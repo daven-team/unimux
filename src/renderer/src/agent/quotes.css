@@ -5,7 +5,7 @@
 .chat-quote__text + .chat-quote, .chat-quote + .chat-quote__text { margin-top: var(--space-2); }
 .chat-quote__text.is-folded, .chat-quote--short { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
 .chat-quote--short { min-width: 0; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
-.chat-quote__more.ui-button { margin: var(--space-1) 0 0 calc(-1 * var(--space-3)); color: var(--accent-text); user-select: none; }
+.chat-quote__more { margin-top: var(--space-1); }
 
 .chat-quotes { display: flex; flex: 0 1 auto; flex-direction: column; gap: var(--space-2); min-height: 26px; max-height: min(25vh, 128px); padding: 0 var(--space-1) 0 var(--space-3); overflow-y: auto; }
 .chat-quotes__one { display: flex; flex: none; align-items: center; gap: var(--space-3); }

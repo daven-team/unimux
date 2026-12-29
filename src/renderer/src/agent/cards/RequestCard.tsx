@@ -14,6 +14,7 @@ import { failureText, type ChatFailure } from '../chatErrors';
 import { composerField } from '../composerField';
 import { noteAnswer } from '../questionAnswer';
 import { CardPlace, useRowThread } from './threadContext';
+import '../../ui/ScrollEdges.css';
 
 export interface RequestProps {
   request: ApprovalRequest;
@@ -194,7 +195,7 @@ export function OptionButton({ option, options, label, isCareful = false, disabl
   const isShortcut = isMain && !(isCareful && key === 'Enter');
   return (
     <Button
-      variant={key === 'Enter' ? 'primary' : isMain ? 'secondary' : 'ghost'} disabled={disabled} aria-keyshortcuts={isShortcut ? key : undefined} className={isMain ? undefined : 'chat-request__other'}
+      wraps variant={key === 'Enter' ? 'primary' : isMain ? 'secondary' : 'ghost'} disabled={disabled} aria-keyshortcuts={isShortcut ? key : undefined} className={isMain ? undefined : 'chat-request__other'}
       title={!isShortcut ? undefined : key === 'Enter' ? 'Enter' : 'Esc'} testId={`approval-option-${option.id}`} onClick={() => onPick(option.id)}
     >
       {labelOf(option, label)}

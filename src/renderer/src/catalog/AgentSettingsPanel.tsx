@@ -76,8 +76,8 @@ interface RowProps {
 /** A line with its value on the right, as the field of the model beside it. */
 function Row({ label, value, testId, popup, isOpen, controls, disabled, onClick, ref }: RowProps) {
   return (
-    <Button ref={ref} className="agent-row" iconRight={popup || isOpen !== undefined ? 'chevron-down' : 'chevron-right'} aria-haspopup={popup} aria-expanded={isOpen} aria-controls={controls} disabled={disabled} testId={testId} onClick={(e) => onClick(e.currentTarget)}>
-      <span className="agent-row__label">{label}</span>
+    <Button ref={ref} field className="model-field agent-row" iconRight={popup || isOpen !== undefined ? 'chevron-down' : 'chevron-right'} aria-haspopup={popup} aria-expanded={isOpen} aria-controls={controls} disabled={disabled} testId={testId} onClick={(e) => onClick(e.currentTarget)}>
+      <span className="model-field__label agent-row__label">{label}</span>
       {value && <span className="agent-row__value">{value}</span>}
     </Button>
   );

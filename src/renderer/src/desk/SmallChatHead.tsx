@@ -14,6 +14,7 @@ import { StatusMark, type StatusKind } from '../components/StatusMark';
 import { useI18n } from '../i18n';
 import { toast } from '../store';
 import { Button } from '../ui/Button';
+import { Chip } from '../ui/Chip';
 import { openMenuAt } from '../ui/ContextMenu';
 import { IconButton } from '../ui/IconButton';
 import type { MenuItem } from '../ui/types';
@@ -50,9 +51,9 @@ function FullAccess({ agent, thread }: { agent: AgentSummary; thread: ChatThread
   const provider = thread?.provider ?? draft?.provider ?? agent.provider;
   if (levelOn(agentTransportOf(provider), thread?.permission ?? agent.permission ?? 'ask') !== 'full') return null;
   return (
-    <Button size="sm" className="small-chat__full" aria-label={tr('Uprawnienia: {level}', { level: tr('Pełny dostęp') })} title={tr('Otwórz w głównym oknie')} testId="small-chat-full-access" onClick={openShownInMain}>
+    <Chip tone="warning" className="small-chat__full" aria-label={tr('Uprawnienia: {level}', { level: tr('Pełny dostęp') })} title={tr('Otwórz w głównym oknie')} testId="small-chat-full-access" onClick={openShownInMain}>
       {tr('Pełny dostęp')}
-    </Button>
+    </Chip>
   );
 }
 
@@ -118,7 +119,7 @@ export function SmallChatHead({ agent, title: name, thread, projectId }: SmallCh
           {agent && <FullAccess agent={agent} thread={thread} />}
         </div>
         {agent && (
-          <Button variant="ghost" size="sm" iconRight="chevron-down" className="small-chat__line" title={line} aria-haspopup="menu" testId="small-chat-chats" onClick={(e) => openMenuAt(e.currentTarget, chatMenu(agent.agentRef), { label: tr('Czaty') })}>
+          <Button variant="ghost" size="sm" inline iconRight="chevron-down" className="small-chat__line" title={line} aria-haspopup="menu" testId="small-chat-chats" onClick={(e) => openMenuAt(e.currentTarget, chatMenu(agent.agentRef), { label: tr('Czaty') })}>
             {line}
           </Button>
         )}

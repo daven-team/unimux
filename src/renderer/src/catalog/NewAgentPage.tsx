@@ -65,7 +65,7 @@ function ProviderStep({ view, why }: { view: ProviderView; why: keyof typeof STE
   }
 
   return (
-    <Button className="model-field" iconRight="chevron-right" testId="agent-new-sign-in" onClick={(e) => run(e.currentTarget)}>
+    <Button field className="model-field" iconRight="chevron-right" testId="agent-new-sign-in" onClick={(e) => run(e.currentTarget)}>
       <span className="model-field__label">{tr('Model')}</span>
       <ProviderIcon provider={provider} size={14} />
       <span>{tr(STEPS[why])}</span>

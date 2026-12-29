@@ -20,6 +20,7 @@ where it says something. The model is shadcn/ui neutral; the parts are our own. 
 | Text, a number, a search | `Input`, `Textarea`, `NumberField`, `SearchField` in a `Field` | `Field` has the label, the hint and the error |
 | One of many | `Select` | |
 | One of two to four, all in sight | `SegmentedControl` | |
+| A row of a form that opens a choice of its own | `Button field` | The model, the permissions: the edges of a `Select` |
 | One of a few that need a sentence each | `Radio` | |
 | On or off, at once | `Switch` | |
 | On or off, sent with a form | `Checkbox` | |
@@ -35,6 +36,7 @@ where it says something. The model is shadcn/ui neutral; the parts are our own. 
 | The head of a panel, of the work, of a page | `PanelHeader`, `WorkHead`, `PageFrame` | One of each in its place, never a line under it. `PanelHeader` takes a way back (`lead`) and words after the name (`extra`) |
 | A box of facts or settings | `Card` | One line, radius 12, no shadow, never a card in a card. Own markup takes the class `ui-card`: in light only the line shows it |
 | Code, a command, raw output | `CodeBox` | `onPage` where it stands on the page itself |
+| What scrolls between a title and buttons | the class `ui-scroll-edges` | A line where there is more |
 | Nothing here yet | `EmptyState`, on a page `PageFrame state` | A title, one sentence, one button |
 | Something failed | `Problem` | What happened, the way out, the raw text behind "Details" |
 | A note in the flow | `Callout` | |

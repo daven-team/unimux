@@ -6,9 +6,10 @@ import type { MessageKey, MessageParams } from '../../../../shared/i18n';
 import { toldHeading } from '../../../../shared/mcpApp';
 import { formatBytes } from '../../../../shared/sftpView';
 import { DiffLines, useUnifiedDiff } from '../../components/DiffLines';
-import { InputFields, LongText } from '../../components/InputFields';
+import { InputFields } from '../../components/InputFields';
 import { visibleText } from '../../dashboard/scriptText';
 import { useI18n } from '../../i18n';
+import { CodeBox } from '../../ui/CodeBox';
 import { InputLines, linesOf } from './InputLines';
 
 type Tr = (key: MessageKey, params?: MessageParams) => string;
@@ -93,7 +94,7 @@ function File({ file: { path, text, bytes, truncated, binary } }: { file: AppAsk
       <div className="chat-request__label">{name}</div>
       {binary && <div className="input-cut">{tr('Plik binarny, treść nie jest pokazana.')}</div>}
       {truncated && !binary && <div className="input-cut">{tr('Plik jest za duży, by pokazać go w całości (pokazano {shown} z {size}).', { shown: formatBytes(new TextEncoder().encode(text).length, language), size })}</div>}
-      {!binary && <LongText className="chat-request__code" label={name} text={text || tr('Pusty plik')} />}
+      {!binary && <CodeBox className="chat-request__code" label={name}>{visibleText(text || tr('Pusty plik'))}</CodeBox>}
     </div>
   );
 }
@@ -116,7 +117,7 @@ export function AppQuestion({ app, moreId }: { app: AppAsk; moreId?: string }) {
   return (
     <>
       {isLong(app, tr) && <div id={moreId && `${moreId}-question`} className="chat-request__text">{appQuestion(app, tr)}</div>}
-      {command && <LongText className="chat-request__code" label={tr('Polecenie')} text={command} />}
+      {command && <CodeBox className="chat-request__code" label={tr('Polecenie')}>{visibleText(command)}</CodeBox>}
       {lines.length > 0 && (
         <div id={moreId} role="alert">
           {lines.map((line, i) => <div key={i} className="chat-request__text">{visibleText(sentence(line, input, tr))}</div>)}
@@ -127,7 +128,7 @@ export function AppQuestion({ app, moreId }: { app: AppAsk; moreId?: string }) {
       {prompt && (
         <div>
           <div className="chat-request__label">{tr(toldHeading(titleKey))}</div>
-          <LongText className="chat-request__code" label={tr(toldHeading(titleKey))} text={prompt} />
+          <CodeBox className="chat-request__code" label={tr(toldHeading(titleKey))}>{visibleText(prompt)}</CodeBox>
         </div>
       )}
       {files.map((file) => <File key={file.path} file={file} />)}

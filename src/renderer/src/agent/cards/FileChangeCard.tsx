@@ -4,19 +4,21 @@ import type { MessageKey } from '../../../../shared/i18n';
 import { DiffLines, useUnifiedDiff } from '../../components/DiffLines';
 import { visibleText } from '../../dashboard/scriptText';
 import { useI18n } from '../../i18n';
+import { Badge } from '../../ui/Badge';
 import { Button } from '../../ui/Button';
 import { Card } from '../../ui/Card';
-import { Chip } from '../../ui/Chip';
+import { IconButton } from '../../ui/IconButton';
 import type { Tone } from '../../ui/types';
 import { chatHost } from '../chatHost';
 import { itemKey, useExpanded, type CardProps } from './entries';
 import { absolutePath, shownPath } from './paths';
 
-const KINDS: Record<FileChangeKind, { text: MessageKey; tone: Tone }> = {
+/** A new file and one that is gone are said aloud; a change is what everybody expects. */
+const KINDS: Record<FileChangeKind, { text: MessageKey; tone?: Tone }> = {
   add: { text: 'Dodany', tone: 'ok' },
-  edit: { text: 'Zmodyfikowany', tone: 'neutral' },
+  edit: { text: 'Zmodyfikowany' },
   delete: { text: 'Usunięty', tone: 'danger' },
-  rename: { text: 'Przeniesiony lub przemianowany', tone: 'neutral' },
+  rename: { text: 'Przeniesiony lub przemianowany' },
 };
 
 /** Lines drawn when a diff opens. */
@@ -67,13 +69,13 @@ function ChangedFile({ change, index, id, expanded, cwd, proposed }: Omit<FilesP
         {unifiedDiff
           ? <Button className="chat-file__path" variant="ghost" size="sm" icon={open ? 'chevron-down' : 'chevron-right'} title={title} aria-expanded={open} testId={`chat-diff-toggle-${index}`} onClick={toggle}>{label}</Button>
           : <span className="chat-file__path" title={title}>{label}</span>}
-        <Chip tone={kind?.tone}>{kind ? tr(kind.text) : change.kind}</Chip>
+        {kind?.tone ? <Badge tone={kind.tone}>{tr(kind.text)}</Badge> : <span className="chat-card__note">{kind ? tr(kind.text) : change.kind}</span>}
         <span className="chat-file__stats">
           <span className="chat-file__added">{`+${stats.added}`}</span> <span className="chat-file__removed">{`-${stats.removed}`}</span>
         </span>
         {truncated && <span className="chat-card__note">{tr('Diff przycięty')}</span>}
         {change.kind !== 'delete' && !(proposed && change.kind === 'add') && (
-          <Button variant="ghost" size="sm" icon="external" testId={`chat-open-file-${index}`} onClick={() => void chatHost().openFile(absolutePath(path, cwd))}>{tr('Otwórz plik')}</Button>
+          <IconButton size="sm" icon="external" label={tr('Otwórz plik')} testId={`chat-open-file-${index}`} onClick={() => void chatHost().openFile(absolutePath(path, cwd))} />
         )}
       </div>
       {open && unifiedDiff && <Diff text={unifiedDiff} index={index} proposed={proposed} />}
