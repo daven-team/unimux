@@ -4,7 +4,7 @@ import { useI18n } from '../i18n';
 import { isFileDirty, openFile, retryFile, useFileStore } from '../files';
 import { leaveSettings } from '../settings/openSettings';
 import { askChoice, closeModal, toast, useStore } from '../store';
-import { Badge, Button, Callout, Checkbox, Dialog, IconButton, Input, SearchField, useHoldBusy } from '../ui';
+import { Badge, Button, Callout, Checkbox, Dialog, EmptyState, IconButton, Input, SearchField, useHoldBusy } from '../ui';
 import './findReplace.css';
 
 const PAGE = 300;
@@ -82,6 +82,7 @@ export function FindReplaceModal({ projectId }: { projectId: string }) {
   const canReplace = !!found && found.options === options && !working;
   const files: SearchFile[] = result?.ok ? result.files : [];
   const total = result?.ok ? result.matches : 0;
+  const isNothing = !searching && !!result?.ok && !total;
 
   /** Files with unsaved editor changes must not be rewritten behind the editor's back. */
   const dirtyAmong = (paths: string[]): string[] => {
@@ -149,8 +150,8 @@ export function FindReplaceModal({ projectId }: { projectId: string }) {
         )}
       </div>
       <div data-testid="find-status" className="fr-status" role="status">
-        {searching ? tr('Wyszukiwanie…')
-          : result?.ok ? (total ? tr('Znaleziono {matches} w {files} plikach', { matches: total, files: files.length }) : tr('Brak wyników'))
+        {isNothing ? <span className="sr-only">{tr('Brak wyników')}</span> : searching ? tr('Wyszukiwanie…')
+          : result?.ok ? tr('Znaleziono {matches} w {files} plikach', { matches: total, files: files.length })
           : result && !result.ok ? <span data-testid="find-error" className="fr-error">{result.error}</span>
           : tr('Wpisz, czego szukać.')}
         {!searching && result?.ok && result.truncated && <span> · {tr('Wyniki ograniczono, zawęź wyszukiwanie.')}</span>}
@@ -158,6 +159,7 @@ export function FindReplaceModal({ projectId }: { projectId: string }) {
       </div>
       {problems.length > 0 && <Callout tone="danger" className="fr-problems"><ul>{problems.map((p) => <li key={p}>{p}</li>)}</ul></Callout>}
       <div data-testid="find-results" className="fr-results">
+        {isNothing && <EmptyState icon="search" title={tr('Brak wyników')} />}
         {files.map((file) => {
           if (budget <= 0) return null;
           const open = !closed.has(file.path);
@@ -171,10 +173,10 @@ export function FindReplaceModal({ projectId }: { projectId: string }) {
                   <Badge>{file.matches.length}</Badge>
                 </div>
                 <Button size="sm" variant="ghost" onClick={() => { leaveSettings(); void openFile(projectId, file.path, 'preview'); closeModal(); }}>{tr('Otwórz plik')}</Button>
-                <Button testId="find-file-replace" size="sm" disabled={!canReplace} onClick={() => void apply({ kind: 'file', path: file.path }, [file.path])}>{tr('Zamień w pliku')}</Button>
+                <Button testId="find-file-replace" size="sm" variant="ghost" disabled={!canReplace} onClick={() => void apply({ kind: 'file', path: file.path }, [file.path])}>{tr('Zamień w pliku')}</Button>
               </header>
               {shown.map((match) => (
-                <div key={`${match.line}:${match.column}`} data-testid="find-match" className="fr-match">
+                <div key={`${match.line}:${match.column}`} data-testid="find-match" className="ui-row fr-match">
                   <span className="fr-lineno">{match.line}</span>
                   <MatchLine match={match} options={found?.options ?? options} replacement={replacement} />
                   <Button testId="find-match-replace" size="sm" disabled={!canReplace} onClick={() => void apply({ kind: 'match', path: file.path, line: match.line, column: match.column, text: match.text }, [file.path])}>{tr('Zamień')}</Button>

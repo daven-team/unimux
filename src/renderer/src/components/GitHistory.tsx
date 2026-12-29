@@ -8,9 +8,8 @@ import { recallRepo, rememberRepo } from '../git/repoMemory';
 import { openDiffTab } from '../files';
 import { baseName, chipRefs, dirName, letterOf } from '../../../shared/gitUi';
 import { FileIcon } from './FileIcon';
-import { GitGraph, GRAPH_ROW, graphLanes } from './GitGraph';
-import { Badge, Button, Callout, Chip, Icon, IconButton, openMenu, SearchField } from '../ui';
-import '../ui/Card.css';
+import { branchLine, GitGraph, GRAPH_ROW, graphLanes } from './GitGraph';
+import { Badge, Button, Callout, EmptyState, Icon, IconButton, openMenu, SearchField } from '../ui';
 import './gitPanel.css';
 
 /** Loaded rows stop here: the list stays light, a filter or the search finds older commits. */
@@ -82,6 +81,7 @@ export function GitHistory({ projectId, folder, historyKey, initial, opts, nonce
 
   const rows = useMemo(() => layoutGraph(commits), [commits]);
   const lanes = useMemo(() => graphLanes(rows), [rows]);
+  const own = useMemo(() => branchLine(commits), [commits]);
   // Filters hide commits, so the graph of a filtered list would show lanes that do not connect: only the full history draws it.
   const graph = !query;
 
@@ -138,11 +138,13 @@ export function GitHistory({ projectId, folder, historyKey, initial, opts, nonce
         onScroll={(e) => { const el = e.currentTarget; measure(); if (el.scrollHeight - el.scrollTop - el.clientHeight < 240) loadMore(); }}
       >
         {error && <Callout tone="danger" className="git-callout">{errorText(error)}</Callout>}
-        {!error && !loading && !commits.length && <p className="git-note">{initial ? tr('Repozytorium nie ma jeszcze commitów.') : tr('Brak commitów.')}</p>}
+        {!error && !loading && !commits.length && (query
+          ? <EmptyState icon="search" title={tr('Nic nie znaleziono.')} />
+          : <EmptyState title={initial ? tr('Repozytorium nie ma jeszcze commitów.') : tr('Brak commitów.')} />)}
         <div ref={rowsRef} className="git-rows">
           {slots.map((slot) => slot.kind === 'gap'
             ? <div key={`gap:${slots.indexOf(slot)}`} style={{ height: slot.rows * GRAPH_ROW }} aria-hidden />
-            : <CommitRow key={commits[slot.index].hash} commit={commits[slot.index]} row={graph ? rows[slot.index] : undefined} lanes={lanes}
+            : <CommitRow key={commits[slot.index].hash} commit={commits[slot.index]} row={graph ? rows[slot.index] : undefined} lanes={lanes} own={own}
                 language={language} onSelect={setSelected} onFocusRow={setFocusedHash} />)}
         </div>
         {loading && !remembered && <p className="git-note">{tr('Wczytywanie…')}</p>}
@@ -171,8 +173,8 @@ function HistorySearch({ initial, onText, onQuery, onClose }: { initial: string;
 }
 
 /** One history row (memoized: scrolling renders only the rows that come into view). */
-const CommitRow = memo(function CommitRow({ commit, row, lanes, language, onSelect, onFocusRow }: {
-  commit: GitCommit; row: GraphRow | undefined; lanes: number; language: Language;
+const CommitRow = memo(function CommitRow({ commit, row, lanes, own, language, onSelect, onFocusRow }: {
+  commit: GitCommit; row: GraphRow | undefined; lanes: number; own: ReadonlySet<string>; language: Language;
   onSelect(commit: GitCommit): void; onFocusRow(hash: string | null): void;
 }) {
   const { tr } = useI18n();
@@ -180,7 +182,7 @@ const CommitRow = memo(function CommitRow({ commit, row, lanes, language, onSele
   return (
     <div
       data-testid={`git-commit-${commit.hash}`}
-      className="git-commit"
+      className="ui-row git-commit"
       role="button"
       tabIndex={0}
       // The tooltip is built when the pointer arrives, so its relative time is current although the row is memoized.
@@ -197,7 +199,7 @@ const CommitRow = memo(function CommitRow({ commit, row, lanes, language, onSele
         ]);
       }}
     >
-      {row && <GitGraph row={row} lanes={lanes} />}
+      {row && <GitGraph row={row} lanes={lanes} hash={commit.hash} own={own} />}
       <div className="git-commit-text">
         <div data-testid="git-subject" className="git-commit-subject">
           <span className="git-subject-text">{commit.subject}</span>
@@ -214,7 +216,7 @@ const CommitRow = memo(function CommitRow({ commit, row, lanes, language, onSele
 /** A branch or tag of a commit: local branches and tags show their name, remote ones only a cloud (the name is in the tooltip). */
 function RefChip({ gitRef }: { gitRef: GitRef }) {
   if (gitRef.kind === 'remote') return <Icon name="cloud" size={12} className="git-ref-remote" title={gitRef.name} />;
-  return <Chip tone={gitRef.current ? 'ok' : gitRef.kind === 'tag' ? 'warning' : 'neutral'} icon={gitRef.kind === 'tag' ? 'tag' : 'branch'} className={gitRef.current ? 'git-ref is-current' : 'git-ref'} title={gitRef.name}>{gitRef.name}</Chip>;
+  return <Badge icon={gitRef.kind === 'tag' ? 'tag' : 'branch'} className={gitRef.current ? 'git-ref is-current' : 'git-ref'} title={gitRef.name}>{gitRef.name}</Badge>;
 }
 
 /** One commit: message, stats and its files (a click on a file opens the diff). */
@@ -248,7 +250,7 @@ function GitCommitView({ projectId, commit, opts, sized, style, onBack }: {
         {!details && !error && <p className="git-note">{tr('Wczytywanie…')}</p>}
         {details && (
           <>
-            {details.message.includes('\n') && <pre className="ui-card git-message">{details.message.split('\n').slice(1).join('\n').trim()}</pre>}
+            {details.message.includes('\n') && <pre className="git-message">{details.message.split('\n').slice(1).join('\n').trim()}</pre>}
             <div className="git-stats">
               {tr('Pliki: {count}', { count: details.files.length + (details.filesTruncated ? 1 : 0) })}{details.filesTruncated ? '+' : ''}
               {' · '}<span className="git-added">+{details.added}</span> <span className="git-deleted">-{details.deleted}</span>
@@ -260,7 +262,7 @@ function GitCommitView({ projectId, commit, opts, sized, style, onBack }: {
                   <div
                     key={`${file.status}:${file.path}`}
                     data-testid="git-details-file"
-                    className={`git-file git-row ${letter.letter === 'D' ? 'deleted' : ''}`}
+                    className={`ui-row git-file git-row ${letter.letter === 'D' ? 'deleted' : ''}`}
                     role="button"
                     tabIndex={0}
                     title={file.origPath ? `${file.origPath} → ${file.path}` : file.path}

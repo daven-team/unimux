@@ -31,6 +31,11 @@ export type ItemProps = CommonProps & NativeDivProps & {
    * places its rows itself, draws them with the class `ui-row`.
    */
   density?: 'line' | 'two' | 'setting' | 'sub';
+  /**
+   * For narrow panels: `meta` stands at the end of the title, so the description has the whole row, and the actions (`IconButton`s of
+   * size `xs`) take its place while the row is under the pointer or reached with the keyboard. The row keeps its height.
+   */
+  swapsMeta?: boolean;
   selected?: boolean;
   /** Runs on a click anywhere on the row except the actions, and on Enter or Space on the focused row. */
   onClick?: (e: MouseEvent<HTMLElement> | KeyboardEvent<HTMLElement>) => void;
@@ -52,7 +57,7 @@ const FOCUSABLE = 'a[href], button, input, select, textarea, [tabindex]';
  * aria-current when selected; outside any PanelList a plain row. An `id` goes on the element with the role (inside a
  * listbox the option, so aria-activedescendant can name it).
  */
-export function Item({ title, media, description, meta, actions, keepsActions = false, density = 'line', selected = false, onClick, onKeyDown, onContextMenu, draggable, 'aria-current': current, id, testId, className, ref, ...rest }: ItemProps) {
+export function Item({ title, media, description, meta, actions, keepsActions = false, swapsMeta = false, density = 'line', selected = false, onClick, onKeyDown, onContextMenu, draggable, 'aria-current': current, id, testId, className, ref, ...rest }: ItemProps) {
   const listRole = useContext(PanelListContext);
   const actionsRef = useRef<HTMLDivElement | null>(null);
   const listbox = listRole === 'listbox';
@@ -81,14 +86,16 @@ export function Item({ title, media, description, meta, actions, keepsActions = 
     onClick(e);
   };
 
+  // With swapsMeta an empty one keeps the title clear of the actions.
+  const metaSlot = meta != null || (swapsMeta && actions != null) ? <span className="ui-item-meta">{meta}</span> : null;
   const body = (
     <>
       {media != null || density === 'sub' ? <span className="ui-item-media">{media}</span> : null}
       <span className="ui-item-text">
-        <span className="ui-item-title">{title}</span>
+        {swapsMeta ? <span className="ui-item-head"><span className="ui-item-title">{title}</span>{metaSlot}</span> : <span className="ui-item-title">{title}</span>}
         {description != null ? <span className="ui-item-description">{description}</span> : null}
       </span>
-      {meta != null ? <span className="ui-item-meta">{meta}</span> : null}
+      {swapsMeta ? null : metaSlot}
     </>
   );
   const focusProps = {
@@ -104,7 +111,7 @@ export function Item({ title, media, description, meta, actions, keepsActions = 
 
   if (listbox) {
     return (
-      <div {...rest} ref={ref} className={cx('ui-row', 'ui-item', `ui-item--${density}`, keepsActions && 'ui-item--keeps-actions', selected && 'is-selected', onClick && 'is-clickable', isPlain && 'is-plain', className)} data-testid={testId} draggable={draggable} onClick={handleClick} onContextMenu={onContextMenu}>
+      <div {...rest} ref={ref} className={cx('ui-row', 'ui-item', `ui-item--${density}`, keepsActions && 'ui-item--keeps-actions', swapsMeta && 'ui-item--swaps', selected && 'is-selected', onClick && 'is-clickable', isPlain && 'is-plain', className)} data-testid={testId} draggable={draggable} onClick={handleClick} onContextMenu={onContextMenu}>
         <div {...focusProps} id={id} role="option" aria-selected={selected} className="ui-item-row">{body}</div>
         {actionSlot}
       </div>
@@ -119,7 +126,7 @@ export function Item({ title, media, description, meta, actions, keepsActions = 
       role={rowRole}
       aria-selected={listRole === 'tree' ? selected : undefined}
       aria-current={listRole !== 'tree' && selected ? true : current}
-      className={cx('ui-row', 'ui-item', `ui-item--${density}`, keepsActions && 'ui-item--keeps-actions', selected && 'is-selected', onClick && 'is-clickable', isPlain && 'is-plain', className)}
+      className={cx('ui-row', 'ui-item', `ui-item--${density}`, keepsActions && 'ui-item--keeps-actions', swapsMeta && 'ui-item--swaps', selected && 'is-selected', onClick && 'is-clickable', isPlain && 'is-plain', className)}
       data-testid={testId}
       draggable={draggable}
       onClick={handleClick}

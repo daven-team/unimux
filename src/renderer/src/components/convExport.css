@@ -5,9 +5,4 @@
 .convx-summary { display: flex; flex: none; flex-direction: column; gap: var(--space-1); min-width: 0; }
 .convx-title { overflow: hidden; color: var(--text-primary); font-weight: var(--weight-semibold); text-overflow: ellipsis; white-space: nowrap; }
 .convx-note { color: var(--text-secondary); font-size: var(--text-sm); }
-.convx-preview {
-  flex: 1; min-height: 0; margin: 0; padding: var(--space-4) var(--space-5); overflow: auto;
-  border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--surface-field); color: var(--text-primary);
-  font-family: var(--font-mono); font-size: var(--text-sm); line-height: 1.45; white-space: pre-wrap; word-break: break-word;
-}
-.convx-preview:focus-visible { border-color: var(--focus-line); outline: 1px solid var(--focus-line); outline-offset: -1px; box-shadow: var(--focus-ring); }
+.convx-preview { flex: 1; min-height: 0; }

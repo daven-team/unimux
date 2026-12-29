@@ -683,6 +683,25 @@ describe('the Git panel', () => {
     expect(`${GRAPH_ROW}px`).toBe(parseTokens(readFileSync(TOKENS_CSS, 'utf8'))['--row-h']);
   });
 
+  it('draws only the line of the current branch in the accent, whatever was merged into it', async () => {
+    const { branchLine } = await import(/* @vite-ignore */ `${base}components/GitGraph`);
+    const list = [commit('x', ['b']), commit('m', ['b', 's'], [{ name: 'main', kind: 'branch', current: true }]), commit('s', ['a']), commit('b', ['a'])];
+    expect([...branchLine(list)]).toEqual(['m', 'b', 'a']);
+    expect(branchLine([commit('x', ['b'])]).size).toBe(0);
+  });
+
+  it('fills the Commit button once there is a message or something put into the commit', async () => {
+    const isFilled = () => tid('git-submit')!.classList.contains('ui-button--primary');
+    status = { ...status, files: [change('src/a.ts')] };
+    await openPanel();
+    await until(() => tid('git-submit'));
+    expect(isFilled()).toBe(false);
+    await typeInto(tid('git-message') as HTMLTextAreaElement, 'fix');
+    expect(isFilled()).toBe(true);
+    await typeInto(tid('git-message') as HTMLTextAreaElement, '');
+    expect(isFilled()).toBe(false);
+  });
+
   it('opens the search of the history from its icon, and Escape gives the keyboard back to it', async () => {
     await openPanel();
     await until(() => tid('git-search-open'));

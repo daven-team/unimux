@@ -402,7 +402,7 @@ function PaletteInner() {
               );
             })}
           </PanelList>
-        ) : <EmptyState title={tr('Nic nie znaleziono.')} />}
+        ) : <EmptyState icon="search" title={tr('Nic nie znaleziono.')} />}
       </div>
     </Dialog>
   );

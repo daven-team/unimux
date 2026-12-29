@@ -26,6 +26,7 @@ export const notesMessages = {
   'Ostatnio zmienione': ['Recently changed', 'Zuletzt geändert', 'Modificadas recientemente', 'Modifiées récemment', 'Alteradas recentemente'],
   'Pozostałe': ['Others', 'Weitere', 'Otras', 'Autres', 'Outras'],
   'Odepnij': ['Unpin', 'Lösen', 'Desfijar', 'Désépingler', 'Desafixar'],
+  'Przypięte': ['Pinned', 'Angeheftet', 'Fijado', 'Épinglé', 'Afixado'],
   'Przypnij na górze': ['Pin to the top', 'Oben anheften', 'Fijar arriba', 'Épingler en haut', 'Afixar no topo'],
   'Zadania: {done} z {total}': ['Tasks: {done} of {total}', 'Aufgaben: {done} von {total}', 'Tareas: {done} de {total}', 'Tâches : {done} sur {total}', 'Tarefas: {done} de {total}'],
   'Upuść pliki .md lub .txt, aby dodać je jako notatki': ['Drop .md or .txt files to add them as notes', '.md- oder .txt-Dateien ablegen, um sie als Notizen hinzuzufügen', 'Suelta archivos .md o .txt para añadirlos como notas', 'Déposez des fichiers .md ou .txt pour les ajouter comme notes', 'Largue ficheiros .md ou .txt para os adicionar como notas'],

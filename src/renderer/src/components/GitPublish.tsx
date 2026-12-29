@@ -10,7 +10,7 @@ import { newRequestId } from '../../../shared/gitUi';
 import { gitErrorText } from '../../../shared/gitSummary';
 import { useI18n } from '../i18n';
 import { toast } from '../store';
-import { Button, Callout, Dialog, Field, Icon, Input, SegmentedControl, Spinner, type MenuItem } from '../ui';
+import { Button, Callout, CodeBox, Dialog, Field, Icon, Input, SegmentedControl, Spinner, type MenuItem } from '../ui';
 import './gitPublish.css';
 
 /**
@@ -20,7 +20,7 @@ import './gitPublish.css';
 export function GitPublishButton({ disabled, onClick }: { disabled: boolean; onClick(): void }) {
   const { tr } = useI18n();
   return (
-    <Button variant="primary" icon="cloud-upload" disabled={disabled} onClick={onClick} title={tr('Utwórz repozytorium na GitHubie i wyślij do niego tę gałąź')}>{tr('Opublikuj na GitHubie')}</Button>
+    <Button icon="cloud-upload" disabled={disabled} onClick={onClick} title={tr('Utwórz repozytorium na GitHubie i wyślij do niego tę gałąź')}>{tr('Opublikuj na GitHubie')}</Button>
   );
 }
 
@@ -267,7 +267,7 @@ function PublishDialog({ projectId, defaultName, branch, opts, isHere, isReady, 
     body = (
       <div className="gh-publish-done">
         <strong><Icon name="ok" size={16} />{tr('Opublikowano na GitHubie: {name}', { name: result.fullName })}</strong>
-        <code className="gh-publish-url">{result.htmlUrl}</code>
+        <CodeBox>{result.htmlUrl}</CodeBox>
       </div>
     );
   } else {

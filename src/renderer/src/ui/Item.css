@@ -60,6 +60,18 @@
 .ui-item--keeps-actions > .ui-item-actions { gap: var(--space-3); }
 .ui-item--keeps-actions > .ui-item-actions, .ui-item:hover .ui-item-actions, .ui-item.is-hover .ui-item-actions, .ui-item:focus-within .ui-item-actions,
 .ui-item.is-focus .ui-item-actions { opacity: 1; }
+/* swapsMeta: the meta ends the first line, and the actions lie over it while the row is hovered or reached with the keyboard. They
+   take no room of their own and stay focusable, so the row never moves and Tab goes from it to its buttons. A click leaves the focus
+   on the row, and that alone does not show them. */
+.ui-item--swaps { --swap-line: calc(1.35 * var(--text-md) + 2 * var(--space-3)); --swap-w: var(--control-h-xs); }
+[data-density='compact'] .ui-item--swaps { --swap-line: calc(1.35 * var(--text-md) + 2 * var(--space-2)); }
+.ui-item--swaps:has(> .ui-item-actions > :nth-child(2)) { --swap-w: calc(2 * var(--control-h-xs) + var(--space-1)); }
+.ui-item--swaps:is(:hover, .is-hover, .is-focus, :focus-visible, :has(> .ui-item-row:focus-visible, > .ui-item-actions :focus-visible)) { --swap-in: 1; --swap-press: auto; --swap-out: hidden; --swap-min: var(--swap-w); }
+.ui-item-head { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
+.ui-item-head > .ui-item-title { flex: 1 1 auto; }
+.ui-item.ui-item--swaps > .ui-item-actions { position: absolute; top: 0; right: var(--space-3); height: var(--swap-line); opacity: var(--swap-in, 0); pointer-events: var(--swap-press, none); }
+.ui-item.ui-item--swaps:not(:has(.ui-item-description)) > .ui-item-actions { height: 100%; }
+.ui-item--swaps:has(> .ui-item-actions) .ui-item-meta { justify-content: flex-end; min-width: var(--swap-min, 0); visibility: var(--swap-out, visible); }
 
 /* The focus ring sits on the whole row, also when the focus is on its option inside a listbox. */
 .ui-item:has(> .ui-item-row:focus-visible) { outline: 1px solid var(--focus-line); outline-offset: -1px; box-shadow: var(--focus-ring); }

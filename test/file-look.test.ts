@@ -184,6 +184,17 @@ describe('a file tab', () => {
     expect(empty.querySelectorAll('button')).toHaveLength(2);
     expect(await axeViolations(tid('file-editor')!)).toEqual([]);
   });
+
+  it('says once that a file is gone, with the ways out beside it', async () => {
+    await tab({ relativePath: 'a.txt', name: 'a.txt', status: 'error', text: '', error: 'Plik lub folder już nie istnieje. Odśwież listę.' });
+    const editor = tid('file-editor')!;
+    expect(editor.querySelectorAll('[role="alert"]')).toHaveLength(1);
+    expect(editor.querySelector('.file-unshown')).toBeNull();
+    const problem = tid('remote-notice')!;
+    expect(problem.textContent).toContain('This file is no longer there.');
+    expect([...problem.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Try again', 'Close tab']);
+    expect(await axeViolations(editor)).toEqual([]);
+  });
 });
 
 describe('brand colours', () => {

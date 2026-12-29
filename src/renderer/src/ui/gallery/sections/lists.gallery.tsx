@@ -36,10 +36,10 @@ function Sample({ label, children }: { label: string; children: ReactNode }) {
   return <div style={sample}><span style={caption}>{label}</span>{children}</div>;
 }
 
-const rowActions = (name: string) => (
+const rowActions = (name: string, size: 'xs' | 'sm' = 'sm') => (
   <>
-    <IconButton icon="edit" label={`Rename ${name}`} size="sm" />
-    <IconButton icon="close" label={`Close ${name}`} size="sm" />
+    <IconButton icon="edit" label={`Rename ${name}`} size={size} />
+    <IconButton icon="close" label={`Close ${name}`} size={size} />
   </>
 );
 
@@ -131,6 +131,8 @@ function Densities() {
         <Item density="two" title="Two lines beside a face" description="What it said last, or what it is doing" media={<span style={face} />} meta="12:04" onClick={noop} aria-current="true" />
         <Item density="sub" title="Under it, in line with its name" meta="12:04" onClick={noop} selected />
         <Item density="sub" title="With an icon in the column of the face" media={<Icon name="grid" size={12} />} onClick={noop} />
+        <Item swapsMeta title="A narrow panel" description="Its buttons take the place of the time under the pointer" media={<Icon name="file" size={16} />} meta="2 min ago" actions={rowActions('a narrow panel', 'xs')} onClick={noop} />
+        <Item swapsMeta className="is-hover" title="The same, hovered" description="Its buttons take the place of the time under the pointer" media={<Icon name="file" size={16} />} meta="2 min ago" actions={rowActions('the same', 'xs')} onClick={noop} />
         <Item density="setting" title="A setting" description="One sentence that says what it does; a long one wraps and is never cut." meta={<Switch label="A setting" checked={on} onChange={setOn} />} />
       </PanelList>
     </div>

@@ -863,7 +863,7 @@ export const SURFACES = [
         return true;
       })()`);
       await openRight(page, 'monitor');
-      // The processes are folded until a click on their cell; `check` looks at both kinds of cards.
+      // The processes are folded until a click on their cell; `check` looks at both kinds of rows.
       for (const id of [`monitor-head-${SEED_CELLS[0]}`, 'monitor-head-app']) {
         const head = `document.querySelector(${js(tid(id))})`;
         await waitFor(page, `!!${head}`, 20000, `the row ${id}`);
@@ -883,12 +883,12 @@ export const SURFACES = [
         if (!tree) return ['the panel has no tree'];
         if (tree.scrollWidth > tree.clientWidth + 1) out.push('the tree scrolls sideways');
         const card = panel.querySelector(${js(tidStart('monitor-cell-'))});
-        if (getComputedStyle(card).backgroundColor !== token('--surface-card')) out.push('a cell block is ' + getComputedStyle(card).backgroundColor + ', not --surface-card');
+        if (getComputedStyle(card).backgroundColor !== 'rgba(0, 0, 0, 0)') out.push('a cell block has a ground of its own: ' + getComputedStyle(card).backgroundColor);
         // The numbers of every row end on the same line.
         const ends = [...card.querySelectorAll(${js(tid('monitor-mem'))})].map((m) => Math.round(m.getBoundingClientRect().right));
         if (new Set(ends).size !== 1) out.push('the memory column is not in line: ' + ends.join(', '));
-        const fill = panel.querySelector(${js(`${tidStart('monitor-cell-')} [role="meter"] > span`)});
-        if (getComputedStyle(fill).backgroundColor !== token('--status-danger')) out.push('the meter of the busy cell is ' + getComputedStyle(fill).backgroundColor + ', not --status-danger');
+        const busy = card.querySelector('.is-hot');
+        if (!busy || getComputedStyle(busy).color !== token('--status-danger')) out.push('the number of the busy cell is ' + (busy ? getComputedStyle(busy).color : 'missing') + ', not --status-danger');
         for (const name of panel.querySelectorAll(${js(`${tid('monitor-proc')}, ${tid('monitor-label')}`)})) {
           const cpu = name.closest('[role="treeitem"]').querySelector(${js(tid('monitor-cpu'))}).getBoundingClientRect(), box = name.parentElement.getBoundingClientRect();
           // The name of a cell has its own line, the numbers stand under it: only boxes on the same line can run into each other.

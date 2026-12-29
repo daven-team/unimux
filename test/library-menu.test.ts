@@ -208,7 +208,8 @@ describe('library editor', () => {
     expect(out).toContain('data-testid="library-send-cell"');
     expect(out).toContain('data-testid="library-back"');
     expect(out).toContain('data-testid="library-open-tab"');
-    expect(out).toContain('Change to note');
+    // One button to send with, the other places are in the menu beside it.
+    expect(out).toContain('data-testid="library-send-more"');
     // The chat button waits for the agent mode switch.
     expect(out).not.toContain('library-send-chat');
   });
@@ -219,7 +220,6 @@ describe('library editor', () => {
     expect(out).not.toContain('library-autosend');
     expect(out).not.toContain('library-vars');
     expect(out).not.toContain('library-back');
-    expect(out).toContain('Change to prompt');
     expect(out).toContain('aria-label="Show in the library"');
     expect(out).toContain('note-mode-split');
   });

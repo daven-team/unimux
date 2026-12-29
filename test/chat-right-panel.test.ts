@@ -196,16 +196,24 @@ it('has the ready prompts one step from an empty library and in its plus, and it
   expect(document.querySelector('[data-testid="library-list"]')).not.toBeNull();
 }, 30000);
 
-it('shows at most five tags in the library, and none when there is one to choose', async () => {
+it('offers at most five tags in the "..." of the library, which put them into the search, and none when there is one to choose', async () => {
   const note = (id: string, tags: string[]) => ({ id, name: id, text: tags.map((tag) => `#${tag}`).join(' '), updatedAt: 1 });
   store.useStore.setState((st: any) => ({ s: { ...st.s, snippets: [], notes: [note('a', ['one'])] } }));
   await open('library');
-  const tags = () => document.querySelectorAll('[data-testid^="library-tag-"]').length;
-  expect(tags()).toBe(0);
+  const tags = async () => {
+    await click('library-sort');
+    const count = document.querySelectorAll('[data-testid^="library-tag-"]').length;
+    await click('library-sort');
+    return count;
+  };
+  expect(await tags()).toBe(0);
   await run(() => store.update((s: any) => ({ ...s, notes: [note('a', ['one', 'two'])] })));
-  expect(tags()).toBe(2);
+  expect(await tags()).toBe(2);
   await run(() => store.update((s: any) => ({ ...s, notes: [note('a', ['one', 'two', 'three', 'four', 'five', 'six'])] })));
-  expect(tags()).toBe(5);
+  expect(await tags()).toBe(5);
+  await click('library-sort');
+  await click('library-tag-one');
+  expect([get('library-search')!.querySelector('input')?.value ?? (get('library-search') as HTMLInputElement).value, document.querySelector('[data-testid="library-list"]')!.getAttribute('data-total')]).toEqual(['#one ', '1']);
 });
 
 it('names the branch and the folder of an agent that works in a worktree of its own', async () => {

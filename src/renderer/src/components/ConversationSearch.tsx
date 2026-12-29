@@ -13,7 +13,9 @@ import { machineLine, shownTitle } from '../agent/machineLine';
 import { copySessionId, focusedCellUse, openCellOf, resumeConversation, type FocusedUse } from '../conversationSearch';
 import { useI18n } from '../i18n';
 import { closeModal, setUi, useStore } from '../store';
-import { Badge, Button, Dialog, EmptyState, Input, PanelList, Select, Spinner } from '../ui';
+import { Button, Dialog, EmptyState, Input, PanelList, Select, Spinner } from '../ui';
+import { MoreButton } from '../ui/MoreButton';
+import { ProviderIcon } from './ProviderIcons';
 import './conversationSearch.css';
 
 type Range = 'any' | '1d' | '7d' | '30d' | '90d' | 'custom';
@@ -214,6 +216,12 @@ export function ConversationSearch({ restore = false }: { restore?: boolean }) {
     return known ? known.name : baseName(cwd);
   };
 
+  /** Of the conversation on the right, the most telling first: one line, the whole of it in its tooltip. */
+  const facts = (hit: ConvHit): string[] => [
+    CLI_NAMES[hit.cli], ...(hit.model ? [modelNameOf(hit.model)] : []), tr('Wiadomości: {count}', { count: hit.messages }),
+    tr('Rozpoczęta {when}', { when: formatAgo(language, hit.startedAt) }), hit.cwd,
+  ];
+
   const status = (() => {
     if (!result || isWaiting) return tr('Wczytywanie…');
     if (result.error) return tr('Wyszukiwanie nie powiodło się: {error}', { error: result.error });
@@ -261,19 +269,18 @@ export function ConversationSearch({ restore = false }: { restore?: boolean }) {
       </div>
       <div className="conv-info">
         <span data-testid="conv-status" role="status">{status}</span>
-        <span>{tr('Wszystkie projekty, Claude Code i Codex')}</span>
       </div>
-      <div data-testid="conv-search" className="conv-body" inert={isWaiting} data-waiting={isWaiting ? '' : undefined}>
-        <div className="conv-results">
-          {result && !isWaiting && !hits.length && !result.indexing && !result.error && (
-            <EmptyState icon="search" title={result.conversations ? tr('Żadna rozmowa nie pasuje do zapytania.') : tr('Nie znaleziono jeszcze żadnych rozmów Claude Code ani Codex.')} />
-          )}
-          {hits.length > 0 && <PanelList ref={listRef} id={listId} role="listbox" ariaLabel={tr('Wyniki')} className="conv-list">
+      <div data-testid="conv-search" className={hits.length ? 'conv-body' : 'conv-body is-empty'} inert={isWaiting} data-waiting={isWaiting ? '' : undefined}>
+        {result && !isWaiting && !hits.length && !result.indexing && !result.error && (
+          <EmptyState icon="search" title={result.conversations ? tr('Żadna rozmowa nie pasuje do zapytania.') : tr('Nie znaleziono jeszcze żadnych rozmów Claude Code ani Codex.')} />
+        )}
+        {hits.length > 0 && <div className="conv-results">
+          <PanelList ref={listRef} id={listId} role="listbox" ariaLabel={tr('Wyniki')} className="conv-list">
             {hits.map((h, i) => (
-              <div key={`${h.cli}:${h.id}`} id={`${listId}-${i}`} data-testid={`conv-search-result-${i}`} data-hit={i} role="option" aria-selected={h === current} className="conv-hit"
+              <div key={`${h.cli}:${h.id}`} id={`${listId}-${i}`} data-testid={`conv-search-result-${i}`} data-hit={i} role="option" aria-selected={h === current} className="ui-row conv-hit"
                 onMouseDown={() => { setSel(i); setFocusIndex(null); }} onDoubleClick={() => resume(h, 'newCell')}>
                 <div className="conv-hit-head">
-                  <Badge provider={h.cli}>{CLI_NAMES[h.cli]}</Badge>
+                  <span className="conv-who" title={CLI_NAMES[h.cli]}><ProviderIcon provider={h.cli} size={14} /><span className="sr-only">{CLI_NAMES[h.cli]}</span></span>
                   <span data-testid="conv-title" className="conv-title" title={shownTitle(h.title)}>{shownTitle(h.title) === h.title ? <Marked text={h.title} marks={h.titleMarks} /> : shownTitle(h.title)}</span>
                   <span className="conv-time" title={new Date(h.updatedAt).toLocaleString(language)}>{formatAgo(language, h.updatedAt)}</span>
                 </div>
@@ -290,43 +297,37 @@ export function ConversationSearch({ restore = false }: { restore?: boolean }) {
                 ))}
               </div>
             ))}
-          </PanelList>}
-        </div>
-        <div className="conv-preview">
-          {current ? (
-            <>
-              <div className="conv-preview-head">
-                <div className="conv-preview-title" title={shownTitle(current.title)}>{shownTitle(current.title)}</div>
-                <div className="conv-preview-meta">
-                  <Badge provider={current.cli}>{CLI_NAMES[current.cli]}</Badge>
-                  {current.model && <span title={current.model}>{modelNameOf(current.model)}</span>}
-                  <span title={current.cwd}>{current.cwd}</span>
-                  <span>{tr('Wiadomości: {count}', { count: current.messages })}</span>
-                  <span title={new Date(current.startedAt).toLocaleString(language)}>{tr('Rozpoczęta {when}', { when: formatAgo(language, current.startedAt) })}</span>
-                </div>
-                <div data-testid="conv-actions" className="conv-actions">
-                  {openCell ? (
-                    <Button testId="conv-resume" size="sm" variant="primary" onClick={() => resume(current, 'newCell')}>{tr('Pokaż otwartą komórkę')}</Button>
-                  ) : (
-                    <>
-                      <Button testId="conv-resume" size="sm" variant="primary" title="Enter" onClick={() => resume(current, 'newCell')}>{tr('Wznów w nowej komórce')}</Button>
-                      <Button testId="conv-resume-focused" size="sm" disabled={!focused?.ok} title={focused && !focused.ok ? tr(FOCUSED_REASON[focused.reason]) : `${MOD}+Enter`}
-                        onClick={() => resume(current, 'cell')}>{tr('Wznów w aktywnej komórce')}</Button>
-                    </>
-                  )}
-                  <Button testId="conv-copy-id" size="sm" title={current.id} onClick={() => copySessionId(current)}>{tr('Kopiuj ID')}</Button>
-                  <Button testId="conv-export" size="sm" onClick={() => setUi({ modal: { kind: 'convExport', source: { file: current.file }, back: 'conversations' } })}>{tr('Eksportuj do Markdown…')}</Button>
-                </div>
+          </PanelList>
+        </div>}
+        {current && (
+          <div className="conv-preview">
+            <div className="conv-preview-head">
+              <div className="conv-preview-title" title={shownTitle(current.title)}>{shownTitle(current.title)}</div>
+              <div className="conv-preview-meta" title={[...facts(current), current.id].join('\n')}>{facts(current).join(' · ')}</div>
+              <div data-testid="conv-actions" className="conv-actions">
+                {openCell ? (
+                  <Button testId="conv-resume" size="sm" variant="primary" onClick={() => resume(current, 'newCell')}>{tr('Pokaż otwartą komórkę')}</Button>
+                ) : (
+                  <>
+                    <Button testId="conv-resume" size="sm" variant="primary" title="Enter" onClick={() => resume(current, 'newCell')}>{tr('Wznów w nowej komórce')}</Button>
+                    <Button testId="conv-resume-focused" size="sm" disabled={!focused?.ok} title={focused && !focused.ok ? tr(FOCUSED_REASON[focused.reason]) : `${MOD}+Enter`}
+                      onClick={() => resume(current, 'cell')}>{tr('Wznów w aktywnej komórce')}</Button>
+                  </>
+                )}
+                <MoreButton testId="conv-more" size="sm" items={[
+                  { id: 'copy-id', label: tr('Kopiuj ID'), icon: 'copy', testId: 'conv-copy-id', onSelect: () => copySessionId(current) },
+                  { id: 'export', label: tr('Eksportuj do Markdown…'), icon: 'download', testId: 'conv-export', onSelect: () => setUi({ modal: { kind: 'convExport', source: { file: current.file }, back: 'conversations' } }) },
+                ]} />
               </div>
-              <div data-testid="conv-transcript" className="conv-transcript" ref={previewRef}>
-                {transcript?.file !== current.file && <Spinner label={tr('Wczytywanie…')} />}
-                {transcript?.file === current.file && !transcript.data.ok && <div className="conv-note">{tr('Nie udało się odczytać tej rozmowy.')}</div>}
-                {transcript?.file === current.file && <Transcript messages={transcript.data.messages} terms={marked} target={target} />}
-                {transcript?.file === current.file && transcript.data.capped && <div className="conv-note">{tr('Dalsza część rozmowy jest za długa, żeby ją tu pokazać.')}</div>}
-              </div>
-            </>
-          ) : <EmptyState icon="chat" title={tr('Wybierz rozmowę, żeby zobaczyć jej przebieg.')} />}
-        </div>
+            </div>
+            <div data-testid="conv-transcript" className="conv-transcript" ref={previewRef}>
+              {transcript?.file !== current.file && <Spinner label={tr('Wczytywanie…')} />}
+              {transcript?.file === current.file && !transcript.data.ok && <div className="conv-note">{tr('Nie udało się odczytać tej rozmowy.')}</div>}
+              {transcript?.file === current.file && <Transcript messages={transcript.data.messages} terms={marked} target={target} />}
+              {transcript?.file === current.file && transcript.data.capped && <div className="conv-note">{tr('Dalsza część rozmowy jest za długa, żeby ją tu pokazać.')}</div>}
+            </div>
+          </div>
+        )}
       </div>
       <div className="conv-foot">{tr('↑↓ wybór · Enter wznawia w nowej komórce · {mod}+Enter w aktywnej komórce · Esc zamyka', { mod: MOD })}</div>
     </Dialog>

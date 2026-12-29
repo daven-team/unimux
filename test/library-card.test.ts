@@ -55,7 +55,7 @@ describe('LibraryCard', () => {
   it('draws a note with an excerpt, at most 4 tags and its task progress', () => {
     const out = card({ kind: 'note', note: { id: 'n1', name: 'Plan', text: '#a #b #c #d #e\n- [x] one\n- [ ] two', updatedAt: 1 } });
     expect(out).toContain('data-kind="note"');
-    expect(out.match(/lib-card-tag/g)).toHaveLength(4);
+    expect(out.match(/"lib-card-tag"/g)).toHaveLength(4);
     expect(out).toContain('1/2');
     expect(out).not.toContain('lib-card-edit');
   });
@@ -64,10 +64,9 @@ describe('LibraryCard', () => {
     expect(card({ kind: 'prompt', snippet: { id: 'p', name: 'Deploy', text: 'x', autoSend: false } }, { terms: ['dep'] })).toContain('<mark>Dep</mark>loy');
   });
 
-  it('is a keyboard button with the markup the panel and the scripts rely on', () => {
+  it('is one row to press with the markup the panel and the scripts rely on', () => {
     const out = card({ kind: 'prompt', snippet: { id: 'p2', name: 'Build', text: 'npm run build', autoSend: false } }, { dragging: true, drop: 'before' });
-    expect(out).toMatch(/^<div[^>]*class="lib-card[^"]*\bdragging\b[^"]*\bdrop-before\b/);
-    expect(out).toContain('role="button"');
+    expect(out).toMatch(/^<div[^>]*class="ui-row[^"]*\blib-card\b[^"]*\bdragging\b[^"]*\bdrop-before\b/);
     expect(out).toContain('tabindex="0"');
     expect(out).toContain('data-pinned="false"');
     expect(out).toContain('draggable="true"');
@@ -84,22 +83,6 @@ describe('LibraryCard', () => {
     expect(card({ kind: 'prompt', snippet: { id: 'p5', name: 'e', text: '', autoSend: false } })).toContain('Empty prompt');
   });
 
-  it('activates on Enter or Space with Shift passed on, and leaves other keys and inner buttons alone', () => {
-    const calls: boolean[] = [];
-    const el = mod.cardKeyDown((e: { shift: boolean }) => calls.push(e.shift));
-    const press = (key: string, shiftKey = false, inner = false) => {
-      let prevented = false;
-      const target = {};
-      el({ key, shiftKey, target: inner ? {} : target, currentTarget: target, preventDefault: () => { prevented = true; } });
-      return prevented;
-    };
-    expect(press('Enter')).toBe(true);
-    expect(press(' ', true)).toBe(true);
-    expect(press('Tab')).toBe(false);
-    expect(press('Enter', false, true)).toBe(false);
-    expect(calls).toEqual([false, true]);
-  });
-
   it('keeps its styles in library.css with the lib- prefix and the design tokens', () => {
     const css = readFileSync('src/renderer/src/library/library.css', 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
     expect(css).not.toMatch(/backdrop-filter/);
@@ -110,7 +93,11 @@ describe('LibraryCard', () => {
     expect(css).toMatch(/\.lib-card\.drop-before/);
     expect(css).toMatch(/\.lib-card\.drop-after/);
     expect(css).toContain('var(--lib-color)');
-    expect(css).toContain('var(--focus-ring)');
+    // The text of the second line gives way first, or no tag would be seen in a panel.
+    expect(css).toMatch(/\.lib-card-text \{ flex: 0 999 auto/);
+    expect(css).toMatch(/\.lib-card-tags \{ flex: none; max-width: 50%/);
+    // The look of a row is that of every list (ui/Item.css).
+    expect(css).not.toMatch(/\.lib-card\s*\{/);
     expect(css).not.toMatch(/\u2014|\u2013/);
   });
 });

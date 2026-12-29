@@ -14,7 +14,7 @@ import type { GallerySection } from '../types';
 const TONES: Tone[] = ['neutral', 'accent', 'ok', 'warning', 'danger', 'provider'];
 
 const row: CSSProperties = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 'var(--space-4)' };
-const grid: CSSProperties = { display: 'grid', gridTemplateColumns: 'max-content repeat(5, max-content)', alignItems: 'center', gap: 'var(--space-4) var(--space-6)' };
+const grid: CSSProperties = { display: 'grid', gridTemplateColumns: 'max-content repeat(6, max-content)', alignItems: 'center', gap: 'var(--space-4) var(--space-6)' };
 const cards: CSSProperties = { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(var(--dialog-w-sm), 1fr))', alignItems: 'start', gap: 'var(--space-6)' };
 const caption: CSSProperties = { color: 'var(--text-secondary)', fontSize: 'var(--text-xs)' };
 const heading: CSSProperties = { margin: 'var(--space-6) 0 var(--space-4)', color: 'var(--text-primary)', fontSize: 'var(--text-lg)', fontWeight: 'var(--weight-semibold)' };
@@ -43,6 +43,7 @@ function ToneGrid() {
       <Caption>removable</Caption>
       <Caption>badge</Caption>
       <Caption>badge with dot</Caption>
+      <Caption>badge with icon</Caption>
       {TONES.map((tone) => {
         const provider = tone === 'provider' ? 'claude' : undefined;
         return [
@@ -52,6 +53,7 @@ function ToneGrid() {
           <span key={`${tone}-remove`}><Chip tone={tone} provider={provider} onRemove={noop}>removable</Chip></span>,
           <span key={`${tone}-badge`}><Badge tone={tone} provider={provider}>{tone}</Badge></span>,
           <span key={`${tone}-dot`}><Badge tone={tone} provider={provider} dot>{tone}</Badge></span>,
+          <span key={`${tone}-badge-icon`}><Badge tone={tone} provider={provider} icon="branch">{tone}</Badge></span>,
         ];
       })}
     </div>

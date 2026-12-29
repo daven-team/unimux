@@ -1,8 +1,7 @@
 /* "What's new" (Changelog.tsx): the release notes, newest first, one section per version. */
-.changelog { display: flex; flex-direction: column; gap: var(--space-6); }
+.changelog { display: flex; flex-direction: column; gap: calc(2 * var(--space-6)); }
 .changelog-wait { display: flex; align-items: center; gap: var(--space-4); color: var(--text-secondary); }
-.changelog-entry { padding-bottom: var(--space-6); border-bottom: 1px solid var(--border-subtle); color: var(--text-secondary); line-height: 1.5; }
-.changelog-entry:last-child { padding-bottom: 0; border-bottom: 0; }
+.changelog-entry { color: var(--text-secondary); line-height: 1.5; }
 .changelog-entry header { display: flex; align-items: center; gap: var(--space-4); margin-bottom: var(--space-3); }
 .changelog-entry h3 { margin: 0; color: var(--text-primary); font-size: var(--text-lg); font-weight: var(--weight-semibold); font-variant-numeric: tabular-nums; }
 .changelog-date { margin-left: auto; font-size: var(--text-sm); }

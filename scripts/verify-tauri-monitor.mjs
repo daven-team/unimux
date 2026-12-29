@@ -86,8 +86,10 @@ try {
   const until = (expr, label, ms = 20000) => waitFor(page, expr, ms, label);
   const shot = async (name) => { await sleep(250); const { data } = await send('Page.captureScreenshot', { format: 'png' }); writeFileSync(join(shots, `${name}.png`), Buffer.from(data, 'base64')); };
   const click = async (selector) => {
+    // A move first: the buttons of a row take the place of its numbers only while the row is hovered (Item swapsMeta).
+    const row = await evaluate(`(() => { const e = document.querySelector(${JSON.stringify(selector)})?.closest('[role="treeitem"]'); if (!e) return null; e.scrollIntoView({ block: 'nearest' }); const r = e.getBoundingClientRect(); return { x: r.left + 40, y: r.top + r.height / 2 }; })()`);
+    if (row) { await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: row.x, y: row.y }); await sleep(100); }
     const box = await until(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; e.scrollIntoView({ block: 'nearest' }); const r = e.getBoundingClientRect(); return r.width ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null; })()`, selector);
-    // A move first: the row's buttons show only while the row is hovered (monitorPanel.css).
     await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: box.x, y: box.y });
     await sleep(250);
     for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x: box.x, y: box.y, button: 'left', clickCount: 1 });

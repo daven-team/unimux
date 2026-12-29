@@ -8,8 +8,6 @@ import { cx } from '../ui/cx';
 import { Icon } from '../ui/Icon';
 import { IconButton } from '../ui/IconButton';
 import { Item } from '../ui/Item';
-import { Meter } from '../ui/Meter';
-import '../ui/Card.css';
 
 /** The open blocks, kept for the session (the panel unmounts when hidden, the set stays). Everything else is folded: the head
  * row says how much a block uses, its processes are for who looks closer. */
@@ -22,7 +20,7 @@ function toggleOpened(id: string): void {
 /** What a block is remembered by. The process of an agent stays the same while the chats it serves come and go. */
 export const blockId = (cell: MonitorCell): string => (chatThreadsOf(cell.cellId) ? `:agent-${cell.pid}` : cell.cellId);
 
-/** From this CPU share on (100 is the whole machine) a number and a meter turn to the warning and the danger colour. */
+/** From this CPU share on (100 is the whole machine) a number and the meter turn to the warning and the danger colour. */
 const CPU_WARM = 5;
 const CPU_HOT = 25;
 export const cpuTone = (cpu: number) => (cpu >= CPU_HOT ? 'danger' : cpu >= CPU_WARM ? 'warning' : 'neutral');
@@ -85,19 +83,17 @@ export function MonitorBlock({ cell, label, about, actions, canEnd, ownerText, f
     onChanged();
   };
   return (
-    <div data-testid={`monitor-cell-${cell.cellId}`} className="ui-card monitor-cell" data-cell={cell.cellId}>
+    <div data-testid={`monitor-cell-${cell.cellId}`} className="monitor-cell" data-cell={cell.cellId}>
       <Item
         {...foldProps(id, folded)}
         testId={`monitor-head-${cell.cellId}`}
         className="monitor-head"
         media={<Chevron folded={folded} />}
         title={<span data-testid="monitor-label" className="monitor-cell-label" title={label}>{label}</span>}
-        description={<>
-          <span className="monitor-project" title={about}>{about}</span>
-          <Meter size="sm" value={cell.cpu} tone={cpuTone(cell.cpu)} label="CPU" />
-        </>}
+        description={<span className="monitor-project" title={about}>{about}</span>}
         meta={<Usage cpu={cell.cpu} mem={cell.mem} />}
         actions={actions}
+        swapsMeta
       />
       {!folded && cell.rows.map((row) => (
         <Item
@@ -107,7 +103,8 @@ export function MonitorBlock({ cell, label, about, actions, canEnd, ownerText, f
           aria-level={row.depth + 2}
           title={<span data-testid="monitor-proc" className="monitor-proc" title={`${row.name} · PID ${row.pid}`} style={{ paddingLeft: row.depth * 10 }}>{row.name}</span>}
           meta={<Usage cpu={row.cpu} mem={row.mem} />}
-          actions={canEnd(row) ? <IconButton icon="close" size="sm" disabled={ending === row.pid} label={`${tr('Zakończ proces')} ${row.name}`} onClick={() => void end(row)} /> : undefined}
+          actions={canEnd(row) ? <IconButton icon="close" size="xs" disabled={ending === row.pid} label={`${tr('Zakończ proces')} ${row.name}`} onClick={() => void end(row)} /> : undefined}
+          swapsMeta
         />
       ))}
     </div>

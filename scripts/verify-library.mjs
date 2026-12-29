@@ -249,6 +249,8 @@ try {
   // 7. A note turned into a prompt keeps its id.
   await click(CARD('n-project'));
   await until(`!!document.querySelector(${js(`${tid('library-panel')} ${tid('library-editor')}[data-kind="note"]`)})`, 'library-editor of n-project');
+  await click(tid('library-more'));
+  await until(`!!document.querySelector(${js(tid('library-convert'))})`, 'the menu of the note');
   await click(tid('library-convert'));
   await until(`!!document.querySelector(${js(`${tid('library-panel')} ${tid('library-editor')}[data-kind="prompt"]`)})`, 'n-project converted');
   await click(tid('library-back'));

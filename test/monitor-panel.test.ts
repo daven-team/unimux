@@ -87,7 +87,7 @@ describe('MonitorPanel', () => {
     }
   });
 
-  it('lists the cells, their processes and the app as one tree with a CPU meter per cell', async () => {
+  it('lists the cells, their processes and the app as one tree under one CPU meter', async () => {
     const box = await show();
     await unfold('c1', 'app');
     const tree = box.querySelector('[role="tree"]')!;
@@ -102,8 +102,8 @@ describe('MonitorPanel', () => {
     expect(get('monitor-cell-c1')!.querySelector('[data-testid="monitor-label"]')!.textContent).toBe('1. Api');
     expect(get('monitor-row-11')!.querySelector<HTMLElement>('[data-testid="monitor-proc"]')!.title).toBe('node.exe · PID 11');
     const meters = [...box.querySelectorAll('[role="meter"]')];
-    expect(meters.map((m) => m.getAttribute('aria-valuenow'))).toEqual(['38', '30', '1']);
-    expect(meters[1]!.classList.contains('ui-meter--danger')).toBe(true);
+    expect(meters.map((m) => m.getAttribute('aria-valuenow'))).toEqual(['38']);
+    expect(['c1', 'c2'].map((id) => get(`monitor-head-${id}`)!.querySelector('[data-testid="monitor-cpu"]')!.classList.contains('is-hot'))).toEqual([true, false]);
     expect(await axeViolations(box)).toEqual([]);
   });
 

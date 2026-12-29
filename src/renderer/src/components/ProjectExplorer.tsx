@@ -141,7 +141,7 @@ const TreeEntryRow = memo(function TreeEntryRow({ entry, depth, indent, open, po
   return (
     <button
       data-testid={pinned ? `explorer-pinned-${entry.path}` : `explorer-row-${entry.path}`}
-      className={`file-entry ${folder ? 'folder' : ''} ${selected ? 'selected' : ''} ${cut ? 'cut' : ''} ${dropTarget ? 'drop-target' : ''} ${ignored ? 'ignored' : ''}`}
+      className={`ui-row file-entry ${folder ? 'folder' : ''} ${selected ? 'is-selected' : ''} ${cut ? 'cut' : ''} ${dropTarget ? 'drop-target' : ''} ${ignored ? 'ignored' : ''}`}
       role={pinned ? undefined : 'treeitem'}
       aria-expanded={folder && !pinned ? open : undefined}
       aria-selected={pinned ? undefined : selected}

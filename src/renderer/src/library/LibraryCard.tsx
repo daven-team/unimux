@@ -1,7 +1,7 @@
-// The one card of the Library (1.3.0): a note and a prompt drawn the same way, with its kind, name (search hits marked),
-// project badge, pin, relative time, a short preview and up to 4 tags. The panel owns the actions and the drag and drop; the
-// card only reports them. Its markup (class, role, test id, data attributes) is what the panel and the real-app scripts use.
-import { memo, useMemo, type CSSProperties, type HTMLAttributes, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
+// The one row of the Library (1.3.0): a note and a prompt drawn the same way in two lines: its kind and name (search hits marked)
+// with the time, and under them a line of its text and its tags. The panel owns the actions and the drag and drop; the
+// row only reports them. Its markup (class, test id, data attributes) is what the panel and the real-app scripts use.
+import { memo, useMemo, type CSSProperties, type HTMLAttributes, type MouseEvent, type ReactNode } from 'react';
 import type { AppMode } from '../../../shared/appMode';
 import type { LibraryFields, LibraryItem } from '../../../shared/library';
 import type { DropEdge } from '../../../shared/state';
@@ -11,11 +11,9 @@ import { hitRanges, noteExcerpt, taskProgress } from '../../../shared/noteTools'
 import { snippetVarMatches } from '../../../shared/snippetVars';
 import { useI18n } from '../i18n';
 import { useAppMode } from '../shell/appModeActions';
-import { useCodeHighlight } from '../useCodeHighlight';
-import { Badge } from '../ui/Badge';
-import { Chip } from '../ui/Chip';
 import { Icon } from '../ui/Icon';
 import { IconButton } from '../ui/IconButton';
+import { Item } from '../ui/Item';
 import { cx } from '../ui/cx';
 import './library.css';
 
@@ -24,7 +22,7 @@ export interface LibraryCardProps {
   fields: LibraryFields;
   /** The search words (folded, as `parseLibraryQuery` gives them): marked in the name and the note's excerpt. */
   terms: readonly string[];
-  /** The tags the list is filtered by: their chips show as on. */
+  /** The tags the list is filtered by: those words are stronger. */
   activeTags: readonly string[];
   dragging: boolean;
   drop: DropEdge | null;
@@ -37,7 +35,7 @@ export interface LibraryCardProps {
   onTogglePin(): void;
   onTag(tag: string): void;
   onMenu(e: MouseEvent): void;
-  drag: Pick<HTMLAttributes<HTMLDivElement>, 'draggable' | 'onDragStart' | 'onDragEnd' | 'onDragOver' | 'onDrop'>;
+  drag: Pick<HTMLAttributes<HTMLDivElement>, 'onDragStart' | 'onDragEnd' | 'onDragOver' | 'onDrop'> & { draggable: boolean };
 }
 
 /** What a click on a prompt does. */
@@ -45,13 +43,13 @@ const promptHint = (mode: AppMode): MessageKey => (mode === 'agent'
   ? 'Klik: wyślij do czatu · Shift+klik: do wszystkich komórek'
   : 'Klik: wyślij do aktywnej komórki · Shift+klik: do wszystkich · przeciągnij na komórkę');
 
-/** Tags shown on a card. */
+/** Tags shown in a row. */
 const TAGS_SHOWN = 4;
-/** Lines of a prompt's preview, and the characters kept of each (the card clips them anyway). */
+/** Lines of a prompt that its row (as one line) and its tooltip have, and the characters kept of each. */
 const PREVIEW_LINES = 3;
 const PREVIEW_LINE_CHARS = 200;
 
-/** The first lines of a prompt for its card, a leading blank line skipped. */
+/** The first lines of a prompt, a leading blank line skipped. */
 export function promptPreview(text: string): string {
   return text.replace(/^\s*\n/, '').split(/\r?\n/, PREVIEW_LINES).map((line) => line.slice(0, PREVIEW_LINE_CHARS)).join('\n');
 }
@@ -82,7 +80,7 @@ function marked(text: string, terms: readonly string[]): ReactNode {
   return out;
 }
 
-/** A prompt's text with its `{{variables}}` marked, as plain text (before the highlighter loaded). */
+/** A prompt's text with its `{{variables}}` in mono. */
 function withVariables(text: string): ReactNode {
   const matches = snippetVarMatches(text);
   if (!matches.length) return text;
@@ -97,103 +95,67 @@ function withVariables(text: string): ReactNode {
   return out;
 }
 
-/** The card's keys: Enter or Space on the card itself (not on a button inside it) activates it, Shift passed on. */
-export function cardKeyDown(onActivate: (e: { shift: boolean }) => void) {
-  return (e: Pick<KeyboardEvent, 'key' | 'shiftKey' | 'target' | 'currentTarget' | 'preventDefault'>): void => {
-    if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return;
-    e.preventDefault();
-    onActivate({ shift: e.shiftKey });
-  };
-}
-
 const stop = (e: { stopPropagation(): void }) => e.stopPropagation();
-
-/** The first lines of a prompt, highlighted in its language once the highlighter loaded, variables marked. */
-const PromptPreview = memo(function PromptPreview({ text, language, empty }: { text: string; language: LibraryFields['language']; empty: string }) {
-  const highlighter = useCodeHighlight();
-  const preview = useMemo(() => promptPreview(text), [text]);
-  const html = useMemo(() => {
-    if (!highlighter || !preview) return null;
-    const marks = snippetVarMatches(preview).map((m) => ({ from: m.from, to: m.to, cls: 'lib-var' }));
-    return highlighter.highlightHtml(preview, language, marks);
-  }, [highlighter, preview, language]);
-  if (!preview.trim()) return <div className="lib-card-text lib-card-empty">{empty}</div>;
-  return html === null
-    ? <div className="lib-card-text lib-card-code">{withVariables(preview)}</div>
-    : <div className="lib-card-text lib-card-code code-hl" dangerouslySetInnerHTML={{ __html: html }} />;
-});
-
-/** The excerpt of a note and its task progress. */
-function NotePreview({ text, terms, empty, tasksLabel }: { text: string; terms: readonly string[]; empty: string; tasksLabel: (p: { done: number; total: number }) => string }) {
-  const progress = useMemo(() => taskProgress(text), [text]);
-  const excerpt = useMemo(() => noteExcerpt(text, terms, progress.total ? 1 : 2), [text, terms, progress.total]);
-  return (
-    <>
-      {progress.total > 0 && (
-        <div className={cx('lib-card-progress', progress.done === progress.total && 'is-done')} aria-label={tasksLabel(progress)}>
-          <span className="lib-card-bar"><i style={{ width: `${Math.round((progress.done / progress.total) * 100)}%` }} /></span>
-          <span className="lib-card-count"><Icon name="checklist" size={12} />{`${progress.done}/${progress.total}`}</span>
-        </div>
-      )}
-      {(excerpt || !progress.total) && (
-        <div className={cx('lib-card-text', !excerpt && 'lib-card-empty')}>{excerpt ? marked(excerpt, terms) : empty}</div>
-      )}
-    </>
-  );
-}
 
 /** One item of the Library list. */
 export const LibraryCard = memo(function LibraryCard(props: LibraryCardProps) {
   const { item, fields, terms, activeTags, dragging, drop, now, onActivate, onEdit, onTogglePin, onTag, onMenu, drag } = props;
   const { tr, language } = useI18n();
   const mode = useAppMode();
+  const { id, text } = fields;
   const prompt = item.kind === 'prompt';
   const title = fields.name.trim() || (prompt ? tr('Prompt bez nazwy') : tr('Notatka bez nazwy'));
   const emoji = prompt && typeof item.snippet.icon === 'string' && item.snippet.icon ? item.snippet.icon : null;
   const pinLabel = fields.pinned ? tr('Odepnij') : tr('Przypnij na górze');
+  const progress = useMemo(() => (prompt ? null : taskProgress(text)), [prompt, text]);
+  const preview = useMemo(() => (prompt ? promptPreview(text) : noteExcerpt(text, terms, 1)), [prompt, text, terms]);
+  const hint = prompt ? tr(promptHint(mode)) : tr('Klik: otwórz · przeciągnij na komórkę, aby wkleić');
+  const about = preview.trim() ? `${title}\n${preview}\n\n${hint}` : hint;
   return (
-    <div
+    <Item
       {...drag}
       className={cx('lib-card', dragging && 'dragging', drop && `drop-${drop}`)}
-      role="button"
-      tabIndex={0}
-      data-testid={`library-card-${fields.id}`}
+      testId={`library-card-${id}`}
       data-kind={fields.kind}
       data-pinned={String(fields.pinned)}
-      data-colored={fields.color ? '' : undefined}
-      style={fields.color ? ({ '--lib-color': fields.color } as CSSProperties) : undefined}
       aria-label={title}
-      title={prompt
-        ? tr(promptHint(mode))
-        : tr('Klik: otwórz · przeciągnij na komórkę, aby wkleić')}
+      swapsMeta
       onClick={(e) => onActivate({ shift: e.shiftKey })}
-      onKeyDown={cardKeyDown(onActivate)}
       onContextMenu={onMenu}
-    >
-      <div className="lib-card-head">
-        <Icon className="lib-card-kind" name={prompt ? 'snippet' : 'note'} size={14} title={prompt ? tr('Prompt') : tr('Notatka')} />
-        {emoji && <span className="lib-card-emoji" aria-hidden="true">{emoji}</span>}
-        <span className="lib-card-title">{marked(title, terms)}</span>
-        {fields.projectId && <Badge className="lib-card-project">{tr('Projekt')}</Badge>}
-        {fields.updatedAt > 0 && <span className="lib-card-time">{shortAgo(language, fields.updatedAt, now)}</span>}
-        {prompt && (
-          <IconButton className="lib-card-edit" testId={`library-edit-${fields.id}`} icon="edit" size="sm" label={tr('Edytuj prompt {name}', { name: title })}
-            onClick={(e) => { e.stopPropagation(); onEdit(); }} onKeyDown={stop} />
-        )}
-        <IconButton className="lib-card-pin" icon="pin" size="sm" label={pinLabel} pressed={fields.pinned}
-          onClick={(e) => { e.stopPropagation(); onTogglePin(); }} onKeyDown={stop} />
-      </div>
-      {prompt
-        ? <PromptPreview text={fields.text} language={fields.language} empty={tr('Pusty prompt')} />
-        : <NotePreview text={fields.text} terms={terms} empty={tr('Pusta notatka')} tasksLabel={(p) => tr('Zadania: {done} z {total}', p)} />}
-      {fields.tags.length > 0 && (
-        <div className="lib-card-chips">
-          {fields.tags.slice(0, TAGS_SHOWN).map((tag) => (
-            <Chip key={tag} className={cx('lib-card-tag', activeTags.includes(tag) && 'is-on')} tone={activeTags.includes(tag) ? 'accent' : 'neutral'}
-              onClick={(e) => { e.stopPropagation(); onTag(tag); }}>#{tag}</Chip>
-          ))}
-        </div>
+      media={(
+        <span className="lib-card-kind" data-colored={fields.color ? '' : undefined} style={fields.color ? ({ '--lib-color': fields.color } as CSSProperties) : undefined}>
+          {emoji ? <span className="lib-card-emoji" aria-hidden="true">{emoji}</span> : <Icon name={prompt ? 'snippet' : 'note'} size={16} title={prompt ? tr('Prompt') : tr('Notatka')} />}
+        </span>
       )}
-    </div>
+      title={<span className="lib-card-title" title={about}>{marked(title, terms)}</span>}
+      description={(
+        <span className="lib-card-line" title={about}>
+          {progress && progress.total > 0 && (
+            <span className={cx('lib-card-count', progress.done === progress.total && 'is-done')} aria-label={tr('Zadania: {done} z {total}', progress)}>
+              <Icon name="checklist" size={12} />{`${progress.done}/${progress.total}`}
+            </span>
+          )}
+          {(preview.trim() || !progress?.total) && (
+            <span className="lib-card-text">{!preview.trim() ? (prompt ? tr('Pusty prompt') : tr('Pusta notatka')) : prompt ? withVariables(preview) : marked(preview, terms)}</span>
+          )}
+          {fields.tags.length > 0 && (
+            <span className="lib-card-tags">
+              {fields.tags.slice(0, TAGS_SHOWN).map((tag) => (
+                <span key={tag} className={cx('lib-card-tag', activeTags.includes(tag) && 'is-on')} onClick={(e) => { e.stopPropagation(); onTag(tag); }}>#{tag}</span>
+              ))}
+            </span>
+          )}
+        </span>
+      )}
+      meta={<>
+        {fields.projectId && <Icon name="folder" size={12} className="lib-card-project" title={tr('Tylko w tym projekcie')} />}
+        {fields.pinned && <Icon name="pin" size={12} title={tr('Przypięte')} />}
+        {fields.updatedAt > 0 && <span>{shortAgo(language, fields.updatedAt, now)}</span>}
+      </>}
+      actions={<>
+        {prompt && <IconButton className="lib-card-edit" testId={`library-edit-${id}`} icon="edit" size="xs" label={tr('Edytuj prompt {name}', { name: title })} onClick={onEdit} onKeyDown={stop} />}
+        <IconButton icon="pin" size="xs" label={pinLabel} pressed={fields.pinned} onClick={onTogglePin} onKeyDown={stop} />
+      </>}
+    />
   );
 });

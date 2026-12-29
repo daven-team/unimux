@@ -19,6 +19,7 @@ import { IconButton } from '../ui/IconButton';
 import { Item } from '../ui/Item';
 import { Meter } from '../ui/Meter';
 import { PanelList } from '../ui/Panel';
+import { SectionLabel } from '../ui/SectionLabel';
 import { blockId, Chevron, cpuTone, foldProps, MonitorBlock, Usage, useOpened } from './MonitorBlock';
 import { useCellSays, useCellWord } from './CellState';
 import { PanelEmpty } from './PanelEmpty';
@@ -142,7 +143,7 @@ export function MonitorPanel() {
     ]);
   };
   const chatSection = <>
-    <div className="monitor-section">{tr('Agenci')}</div>
+    <SectionLabel className="monitor-section">{tr('Agenci')}</SectionLabel>
     {chats.length > 0
       ? <Suspense fallback={null}><MonitorChats cells={chats} onChanged={refresh} /></Suspense>
       : <PanelEmpty><p>{tr('Żaden agent nie jest uruchomiony.')}</p></PanelEmpty>}
@@ -159,7 +160,7 @@ export function MonitorPanel() {
       <PanelList role="tree" ariaLabel={tr('Monitor')} className="monitor-list">
         {mode === 'agent' && chatSection}
         {(mode === 'cli' || cells.length > 0) && <>
-          <div className="monitor-section">{tr('Komórki')}</div>
+          <SectionLabel className="monitor-section">{tr('Komórki')}</SectionLabel>
           {!cells.length && <PanelEmpty><p>{tr('Żadna komórka nie jest uruchomiona.')}</p></PanelEmpty>}
           {cells.map(({ cell, info }) => (
             <CellBlock key={cell.cellId} cell={cell} {...info} onChanged={refresh} />
@@ -169,10 +170,10 @@ export function MonitorPanel() {
         <Item
           {...foldProps(APP_SECTION, appCollapsed)}
           testId="monitor-head-app"
-          className="monitor-head monitor-app-head"
+          className="monitor-head"
           media={<Chevron folded={appCollapsed} />}
-          title={tr('Aplikacja')}
-          meta={appCollapsed ? <Usage cpu={appCpu} mem={appMem} /> : undefined}
+          title={<span className="monitor-cell-label">{tr('Aplikacja')}</span>}
+          meta={<Usage cpu={appCpu} mem={appMem} />}
         />
         {!appCollapsed && sample.app.map((row) => (
           <Item
