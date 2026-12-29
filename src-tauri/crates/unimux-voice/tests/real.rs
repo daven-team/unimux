@@ -4,7 +4,7 @@
 //!   npm run cargo -- test -p unimux-voice --test real --manifest-path src-tauri/Cargo.toml -- --ignored --nocapture
 //!
 //! `UNIMUX_VOICE_PROGRAM`: the program of the first line. `UNIMUX_VOICE_MODELS`: the folder of the models as unimux has it (what
-//! misses there is downloaded: 1.2 GB). `UNIMUX_VOICE_SPEECH`: a folder with `test.tsv` of FLEURS (Polish) and its WAV files.
+//! misses there is downloaded: 1.3 GB). `UNIMUX_VOICE_SPEECH`: a folder with `test.tsv` of FLEURS (Polish) and its WAV files.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
