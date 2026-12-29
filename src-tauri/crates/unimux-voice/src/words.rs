@@ -1,6 +1,8 @@
 //! How the languages say numbers, signs, letters and short forms, for `reading`. The voice reads the written forms wrong or not
 //! at all; the last test of `tests/real.rs` prints what is heard of them.
 
+use crate::dates::{self, Dates};
+
 /// When a written abbreviation means what the table says, and whether its dot can end the sentence too.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum When {
@@ -45,6 +47,7 @@ pub(crate) struct Words {
     pub letters: [&'static str; 26],
     /// Said in another way than its letters or its spelling: (in small letters, said).
     pub said: &'static [(&'static str, &'static str)],
+    pub dates: Dates,
 }
 
 const POLISH: Words = Words {
@@ -83,6 +86,31 @@ const POLISH: Words = Words {
         "u", "fał", "wu", "iks", "igrek", "zet",
     ],
     said: &[("npm", "en pi em"), ("ai", "ej aj"), ("json", "dżejson"), ("oauth", "o auf")],
+    dates: Dates {
+        months: [
+            "stycznia",
+            "lutego",
+            "marca",
+            "kwietnia",
+            "maja",
+            "czerwca",
+            "lipca",
+            "sierpnia",
+            "września",
+            "października",
+            "listopada",
+            "grudnia",
+        ],
+        is_month_first: false,
+        joins: ["o", "do"],
+        behind: ('.', &["dnia", "dniu"]),
+        lasts: &["trwa", "trwał", "trwała", "trwało", "zajmuje", "zajął", "zajęła", "zajęło"],
+        has_h: false,
+        bends: true,
+        seconds: ["sekunda", "sekundy", "sekund"],
+        date: dates::polish_date,
+        hour: dates::polish_hour,
+    },
 };
 const ENGLISH: Words = Words {
     dot: "dot",
@@ -140,6 +168,31 @@ const ENGLISH: Words = Words {
         "zee",
     ],
     said: &[("json", "jason"), ("oauth", "oh auth")],
+    dates: Dates {
+        months: [
+            "January",
+            "February",
+            "March",
+            "April",
+            "May",
+            "June",
+            "July",
+            "August",
+            "September",
+            "October",
+            "November",
+            "December",
+        ],
+        is_month_first: true,
+        joins: ["at", "to"],
+        behind: ('/', &[]),
+        lasts: &["lasts", "lasted", "takes", "took"],
+        has_h: false,
+        bends: false,
+        seconds: ["second", "seconds", "seconds"],
+        date: dates::english_date,
+        hour: dates::english_hour,
+    },
 };
 const GERMAN: Words = Words {
     dot: "Punkt",
@@ -182,6 +235,31 @@ const GERMAN: Words = Words {
         "err", "ess", "teh", "uh", "vau", "weh", "iks", "üpsilon", "zett",
     ],
     said: &[("oauth", "oh auth")],
+    dates: Dates {
+        months: [
+            "Januar",
+            "Februar",
+            "März",
+            "April",
+            "Mai",
+            "Juni",
+            "Juli",
+            "August",
+            "September",
+            "Oktober",
+            "November",
+            "Dezember",
+        ],
+        is_month_first: false,
+        joins: ["um", "bis"],
+        behind: ('.', &["am", "vom"]),
+        lasts: &["dauert", "dauerte"],
+        has_h: false,
+        bends: false,
+        seconds: ["Sekunde", "Sekunden", "Sekunden"],
+        date: dates::german_date,
+        hour: dates::german_hour,
+    },
 };
 const SPANISH: Words = Words {
     dot: "punto",
@@ -241,6 +319,31 @@ const SPANISH: Words = Words {
         "zeta",
     ],
     said: &[("oauth", "o auth")],
+    dates: Dates {
+        months: [
+            "enero",
+            "febrero",
+            "marzo",
+            "abril",
+            "mayo",
+            "junio",
+            "julio",
+            "agosto",
+            "septiembre",
+            "octubre",
+            "noviembre",
+            "diciembre",
+        ],
+        is_month_first: false,
+        joins: ["a las", "a"],
+        behind: ('/', &["el", "día"]),
+        lasts: &["dura", "duró", "tardó"],
+        has_h: false,
+        bends: false,
+        seconds: ["segundo", "segundos", "segundos"],
+        date: dates::spanish_date,
+        hour: dates::spanish_hour,
+    },
 };
 const FRENCH: Words = Words {
     dot: "point",
@@ -298,6 +401,31 @@ const FRENCH: Words = Words {
         "zède",
     ],
     said: &[("oauth", "o auth")],
+    dates: Dates {
+        months: [
+            "janvier",
+            "février",
+            "mars",
+            "avril",
+            "mai",
+            "juin",
+            "juillet",
+            "août",
+            "septembre",
+            "octobre",
+            "novembre",
+            "décembre",
+        ],
+        is_month_first: false,
+        joins: ["à", "à"],
+        behind: ('/', &["le"]),
+        lasts: &["dure", "duré", "pris"],
+        has_h: true,
+        bends: false,
+        seconds: ["seconde", "secondes", "secondes"],
+        date: dates::french_date,
+        hour: dates::french_hour,
+    },
 };
 const PORTUGUESE: Words = Words {
     dot: "ponto",
@@ -332,6 +460,31 @@ const PORTUGUESE: Words = Words {
         "tê", "u", "vê", "dáblio", "xis", "ípsilon", "zê",
     ],
     said: &[("oauth", "o auth")],
+    dates: Dates {
+        months: [
+            "janeiro",
+            "fevereiro",
+            "março",
+            "abril",
+            "maio",
+            "junho",
+            "julho",
+            "agosto",
+            "setembro",
+            "outubro",
+            "novembro",
+            "dezembro",
+        ],
+        is_month_first: false,
+        joins: ["às", "às"],
+        behind: ('/', &["dia"]),
+        lasts: &["dura", "durou", "levou"],
+        has_h: true,
+        bends: false,
+        seconds: ["segundo", "segundos", "segundos"],
+        date: dates::portuguese_date,
+        hour: dates::portuguese_hour,
+    },
 };
 
 pub(crate) fn words_of(language: &str) -> &'static Words {

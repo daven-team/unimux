@@ -202,6 +202,57 @@ async fn what_it_says_it_understands() {
     engine.end();
 }
 
+/// Dates and hours as an agent writes them, heard back with what the reading table makes of them.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the program and the models (see above)"]
+async fn it_says_dates_and_hours_right() {
+    let (shelf, engine) = system(given("UNIMUX_VOICE_MODELS"), given("UNIMUX_VOICE_PROGRAM"));
+    ready(&shelf, &[Pack::Ultra, Pack::Supertonic]).await;
+    engine.open(1, HearModel::Ultra).await.unwrap();
+    let (mut bad, mut all) = (Vec::new(), 0);
+    // The recogniser writes them in numbers again, the hour with a dot, a colon or "h", or as one number.
+    for (language, text, wanted) in [
+        ("pl", "Spotkanie jest 15.03.2026 o 14:30.", "15 marca 2026 1430"),
+        ("pl", "Kopia z 2026-03-15 09:05 jest cała.", "15 marca 2026 905"),
+        ("pl", "Test trwał od 9:00 do 17:45.", "1745"),
+        ("pl", "Wydanie z 3.11.2025 r. działa.", "3 listopada 2025"),
+        ("pl", "Dziś jest 22:10, a termin to 31.12.1999.", "2210 31 grudnia 1999"),
+        ("en", "The meeting is on 2026-03-15 at 14:30.", "march 15 2026 230 pm"),
+        ("en", "The copy of 2025-11-03 09:05 is complete.", "november 3 2025 905"),
+        ("en", "The office is open 8:15-17:00.", "815 5 pm"),
+        ("en", "It ends on 12/31/1999 at 10:10.", "december 31 1999 1010"),
+        ("de", "Er fehlt seit dem 21.12.2001, 9:05 Uhr.", "21 dezember 2001 905"),
+        ("de", "Das Treffen ist am 15.03.2026 um 14:30 Uhr.", "15 märz 2026 1430"),
+        ("es", "La reunión es el 15/03/2026 a las 14:30.", "15 de marzo de 2026 14 30"),
+        ("fr", "La réunion est le 15/03/2026 à 14:30.", "15 mars 2026 14h30"),
+        ("pt", "A reunião é em 15/03/2026 às 14:30.", "15 de março de 2026 14h 30"),
+    ] {
+        for speaker in [Speaker::F1, Speaker::F2, Speaker::M1, Speaker::M2] {
+            let sound = engine.say(say(1, language, text, speaker)).await.unwrap();
+            feed(&engine, 1, &as_microphone(sound.rate, &sound.pcm)).await;
+            let heard = engine.hear(1).await.unwrap();
+            engine.forget(1);
+            let bare = |text: &str| {
+                text.to_lowercase().replace("trzydzieści", "30").chars().filter(|c| c.is_alphanumeric()).collect::<String>()
+            };
+            let (found, mut from) = (bare(&heard), 0);
+            let is_right = wanted.split(' ').all(|word| {
+                let at = found[from..].find(word);
+                from += at.map_or(0, |at| at + word.len());
+                at.is_some()
+            });
+            println!("{} {language} {speaker:?} {text} => {heard}", if is_right { "ok " } else { "BAD" });
+            all += 1;
+            if !is_right {
+                bad.push(format!("{language} {speaker:?} {heard}"));
+            }
+        }
+    }
+    engine.end();
+    println!("{} of {all} wrong", bad.len());
+    assert!(bad.len() * 10 <= all, "{bad:#?}");
+}
+
 /// Our own programs, and no other of that name.
 fn children() -> Vec<String> {
     let me = std::process::id();

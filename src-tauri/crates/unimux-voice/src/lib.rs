@@ -4,6 +4,7 @@
 //! feature `engine`), and `remote` talks to it.
 
 mod api;
+mod dates;
 #[cfg(feature = "engine")]
 pub mod engine;
 pub mod fake;

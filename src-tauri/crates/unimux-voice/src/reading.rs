@@ -1,7 +1,8 @@
-//! How a text is written for the voice. It reads plain sentences well, with numbers, dates, prices and percents; names of
+//! How a text is written for the voice. It reads plain sentences well, with numbers, prices and percents; dates, names of
 //! files, versions and short forms like "JWT" come out as nonsense. So they are written here the way somebody would say
 //! them, in the language of the answer. What an answer leaves out as a whole (code, tables) is up to the page.
 
+use crate::dates::{Form, said_at};
 use crate::words::{Count, SPELLED, UNITS, When, Words, form_of, words_of};
 
 /// The whole number and the decimals of `written`; None for a date, an hour or whatever else is no single number.
@@ -29,7 +30,7 @@ fn parts<'a>(written: &'a str, words: &Words) -> Option<(u32, Option<&'a str>)> 
     digits.parse().ok().filter(|n| *n < most).map(|n| (n, part))
 }
 
-/// A number without letters. Prices, dates and hours are read well as they are, and so are years.
+/// A number without letters. Prices are read well as they are, and so are years.
 fn number(written: &str, words: &Words) -> String {
     let same = written.to_string();
     let Some((whole, part)) = parts(written, words) else { return same };
@@ -204,7 +205,12 @@ pub(crate) fn read(text: &str, language: &str) -> String {
     let is_loud = with_letters > 3 && tokens.iter().filter(is_shouted).count() * 3 > with_letters * 2;
     let mut out = String::new();
     let mut after_number = false;
+    let mut hour = Form::default();
+    let mut said_until = 0;
     for (i, token) in tokens.iter().enumerate() {
+        if i < said_until {
+            continue;
+        }
         if out.ends_with(char::is_alphanumeric)
             && let Some(sign) = sign_between(&tokens, i, words)
         {
@@ -220,7 +226,17 @@ pub(crate) fn read(text: &str, language: &str) -> String {
             "" if next.is_none() || can_end && !next.is_some_and(char::is_lowercase) => ".",
             end => end,
         };
-        let said = if let Some((said, can_end)) = short(core, rest, next.is_some_and(|c| c.is_ascii_digit()), words) {
+        let said = if let Some(said) = said_at(&tokens, i, core, rest, words, &mut hour) {
+            said_until = i + said.taken;
+            if said.taken > 1 {
+                end = stop(trim(&tokens[i + 1]).1);
+            }
+            // "am 15.03. um" and "2026 r. o": no sentence begins there.
+            if end == "." && tokens.get(said_until).is_some_and(|next| next.starts_with(char::is_lowercase)) {
+                end = "";
+            }
+            said.text
+        } else if let Some((said, can_end)) = short(core, rest, next.is_some_and(|c| c.is_ascii_digit()), words) {
             end = end_of_short(can_end);
             said.to_string()
         } else if rest.starts_with('.') && core.contains('.') && core.split('.').all(is_letter) {
@@ -255,7 +271,7 @@ pub(crate) fn read(text: &str, language: &str) -> String {
 }
 
 /// The word without the signs around it, and those after it.
-fn trim(token: &str) -> (&str, &str) {
+pub(crate) fn trim(token: &str) -> (&str, &str) {
     // `C++`, `C#`, `20%` and `3°C` keep their sign, `.env` its dot, `-5` its minus, a path its strokes.
     let is_kept = |c: char| {
         c.is_alphanumeric()
@@ -308,7 +324,7 @@ fn say(core: &str, words: &Words) -> String {
         let named = if name.is_empty() { String::new() } else { format!("{} {} ", say(name, words), words.at) };
         return named + &say(at, words);
     }
-    // `main.rs:42`, `127.0.0.1:8080`; "15:30" and "1:0" stay.
+    // `main.rs:42`, `127.0.0.1:8080`; "1:0" stays.
     if let Some((name, number)) = core.rsplit_once(':')
         && number.bytes().all(|b| b.is_ascii_digit())
         && !name.bytes().all(|b| b.is_ascii_digit() || b == b':')
@@ -361,7 +377,7 @@ fn slashes(core: &str, words: &Words) -> String {
     said.iter().map(|part| say(part, words)).collect::<Vec<_>>().join(" ")
 }
 
-/// "1.3.0", "v2.0.4-beta" and "127.0.0.1" with the dots said; None for a date, "3.14" or "1.250.000".
+/// "1.3.0", "v2.0.4-beta" and "127.0.0.1" with the dots said; None for "3.14" or "1.250.000".
 fn version(core: &str, words: &Words) -> Option<String> {
     let digits = core.strip_prefix(['v', 'V']).unwrap_or(core);
     let (digits, rest) = digits.find(|c: char| !c.is_ascii_digit() && c != '.').map_or((digits, ""), |at| digits.split_at(at));
@@ -369,9 +385,8 @@ fn version(core: &str, words: &Words) -> Option<String> {
     if groups.len() < 3 || groups.iter().any(|group| group.is_empty()) {
         return None;
     }
-    let is_date = groups.len() == 3 && groups[2].len() == 4 && groups[0].len() <= 2 && groups[1].len() <= 2;
     let is_thousands = groups[1..].iter().all(|group| group.len() == 3) && groups[0] != "0";
-    if is_date || is_thousands {
+    if is_thousands {
         return None;
     }
     let said: Vec<String> = groups
@@ -420,13 +435,13 @@ mod tests {
     fn plain_sentences_stay_as_they_are() {
         for (language, text) in [
             ("pl", "Gotowe, wszystkie 128 testów przeszło w 35 sekund."),
-            ("pl", "Spotkanie jest 14.01.2027 o 15:30, koszt to 49 zł i 20 rabatów."),
+            ("pl", "Koszt to 49 zł i 20 rabatów."),
             ("pl", "Czy zmienić to jeszcze dziś, na przykład po południu?"),
             ("en", "I've changed the file, and it's faster now."),
             ("de", "Das Ergebnis ist 250 Euro größer als früher."),
             ("es", "¿Quieres que siga con la siguiente tarea?"),
             ("fr", "C'est prêt : l'écran s'ouvre en moins d'une seconde."),
-            ("pt", "Não há mais erros, a compilação terminou às 10:05."),
+            ("pt", "Não há mais erros, a compilação terminou."),
         ] {
             let same = text.replace(" :", ":").replace('¿', "");
             assert_eq!(read(text, language), same, "{language}");
@@ -475,14 +490,75 @@ mod tests {
             "Jest tysiąc dwieście pięćdziesiąt testów na porcie localhost osiem tysięcy osiemdziesiąt."
         );
         assert_eq!(read("To 3,5 sekundy", "pl"), "To trzy przecinek pięć sekundy");
-        // A year, hours, a date, a long number, other signs.
-        for same in ["W 2026 roku", "o 14:30", "347 plików", "0048123456", "12345678", "1,2,3", "1.250", "2026-12-29"] {
+        // A year, a long number, other signs.
+        for same in ["W 2026 roku", "347 plików", "0048123456", "12345678", "1,2,3", "1.250", "2026-13-29", "1:0"] {
             assert_eq!(read(same, "pl"), same);
         }
         assert_eq!(
             read("49,05 i 1250,5", "pl"),
             "czterdzieści dziewięć przecinek zero pięć i tysiąc dwieście pięćdziesiąt przecinek pięć"
         );
+    }
+
+    #[test]
+    fn dates_and_hours_are_words_in_every_language() {
+        for (language, text, said) in [
+            (
+                "pl",
+                "Spotkanie jest 15.03.2026 o 14:30.",
+                "Spotkanie jest piętnastego marca dwa tysiące dwudziestego szóstego roku o czternastej trzydzieści.",
+            ),
+            (
+                "pl",
+                "Dnia 1.02 i 2000-10-23 r. o 7:05, a przed 3.12.1999 r. Potem 9:00.",
+                "Dnia pierwszego lutego i dwudziestego trzeciego października dwutysięcznego roku o siódmej zero pięć, \
+                 a przed trzecim grudnia tysiąc dziewięćset dziewięćdziesiątego dziewiątego roku. Potem dziewiąta.",
+            ),
+            ("pl", "od 9:00 do 17:00", "od dziewiątej do siedemnastej"),
+            ("pl", "otwarte 8:30-16:30", "otwarte od ósmej trzydzieści do szesnastej trzydzieści"),
+            ("pl", "między 13:00 a 22:15", "między trzynastą a dwudziestą drugą piętnaście"),
+            ("pl", "o 9:00 i 21:40", "o dziewiątej i dwudziestej pierwszej czterdzieści"),
+            ("pl", "Jest 0:00, zaraz 00:07.", "Jest północ, zaraz zerowa zero siedem."),
+            ("pl", "o godz. 14.30", "o godz. czternastej trzydzieści"),
+            ("pl", "To trwało 3:25", "To trwało trzy dwadzieścia pięć"),
+            (
+                "pl",
+                "2026-03-15T14:30:22.123Z",
+                "piętnastego marca dwa tysiące dwudziestego szóstego roku o czternastej trzydzieści i dwadzieścia dwie sekundy UTC",
+            ),
+            (
+                "pl",
+                "Kopia z 2026-03-15 14:30:01",
+                "Kopia z piętnastego marca dwa tysiące dwudziestego szóstego roku o czternastej trzydzieści i jedna sekunda",
+            ),
+            ("en", "On 2026-03-15 at 14:30.", "On March 15, 2026 at 2:30 PM."),
+            ("en", "3/15/2026 or 15/3/2026, 9:05 to 17:00", "March 15, 2026 or March 15, 2026, 9 oh 5 to 5 PM"),
+            ("en", "at 9:00 AM, 2:30pm or 0:15", "at 9 AM, 2:30 PM or 12:15 AM"),
+            ("en", "9:00-17:30", "9 o'clock to 5:30 PM"),
+            ("de", "Am 15.03.2026 um 14:30 Uhr.", "Am fünfzehnten März zweitausendsechsundzwanzig um 14 Uhr 30."),
+            (
+                "de",
+                "Der 21.12.2026, am 3.4. um 9:00",
+                "Der einundzwanzigste Dezember zweitausendsechsundzwanzig, am dritten April um 9 Uhr",
+            ),
+            ("de", "von 8.15 Uhr bis 1:00", "von 8 Uhr 15 bis ein Uhr"),
+            ("es", "El 15/03/2026 a las 14:30.", "El 15 de marzo de 2026 a las 14 y 30."),
+            ("es", "el 01/12, a la 1:20 y a las 17:00", "el 1 de diciembre, a la una y 20 y a las 17 horas"),
+            ("fr", "Le 01/03/2026 à 14h30, puis 9h.", "Le premier mars 2026 à quatorze heures 30, puis neuf heures."),
+            ("fr", "2026-03-15 21:05", "15 mars 2026 à vingt et une heures 5"),
+            ("pt", "Em 15/03/2026 às 14:30 e 2h.", "Em 15 de março de 2026 às 14 horas e 30 e duas horas."),
+            ("pt", "dia 01/08 das 9:00-10:15", "dia primeiro de agosto das 9 horas às 10 horas e 15"),
+        ] {
+            assert_eq!(read(text, language), said, "{language}");
+        }
+        // Versions, scores, parts, no days and no hours.
+        assert_eq!(read("2.10.2003.1 z 1.02", "pl"), "dwa kropka dziesięć kropka dwa tysiące trzy kropka jeden z 1.02");
+        for same in ["24/7", "1:0", "25:10", "12:60", "16:9", "1/3"] {
+            for language in ["pl", "en", "de", "es", "fr", "pt"] {
+                assert_eq!(read(same, language), same, "{language}");
+            }
+        }
+        assert_eq!(read("el 1/3", "es"), "el 1/3");
     }
 
     #[test]
@@ -673,6 +749,17 @@ mod tests {
             "a\u{301}b.",
             "ß//.",
             "?!",
+            "T",
+            "T:",
+            "2026-03-15T",
+            "9:3é",
+            "14:30:",
+            "14:30:1é",
+            "h",
+            "9h",
+            "14:30-",
+            "1.1.1é",
+            "2026-02-30",
         ] {
             for language in ["pl", "en", "de", "es", "fr", "pt", "xx"] {
                 read(text, language);
