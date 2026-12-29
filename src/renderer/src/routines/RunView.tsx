@@ -118,9 +118,10 @@ function StepLine({ run, step, depth, record }: ShownStep & { run: WorkflowRunSt
       <Item
         media={<Icon name={icon} size={16} />}
         title={step.title.trim() || tr(label)}
-        meta={!waits && <RunState look={isAsking ? { state: 'permission' } : stepLook(status)} status={status} />}
-        keepsActions
-        actions={record && <WorkerButton run={run} step={step} />}
+        meta={<>
+          {record && <WorkerButton run={run} step={step} />}
+          {!waits && <RunState look={isAsking ? { state: 'permission' } : stepLook(status)} status={status} />}
+        </>}
       />
       {output && !waits && <div className="workflow-run-step__text">{output}</div>}
       {record?.folder && <div className="workflow-run-step__text" data-testid={`workflow-run-folder-${run.runId}-${step.id}`}>{tr('Skrypt działał w folderze {path}.', { path: record.folder })}</div>}

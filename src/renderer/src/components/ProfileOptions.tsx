@@ -29,7 +29,10 @@ export function ProfileOptions({ profile, onChange }: { profile: Profile; onChan
       <Field label={tr('Własne argumenty')} htmlFor={argsId} hint={tr('Dopisywane do polecenia przy każdym starcie komórki, np. --model opus.')}>
         <Input id={argsId} className="profile-args" aria-label={tr('argumenty CLI')} placeholder={tr('argumenty CLI')} value={profile.args} onChange={onChange} />
       </Field>
-      <CodeBox label={tr('Tym poleceniem startuje komórka')}>{command}</CodeBox>
+      <div className="profile-command" title={tr('Tym poleceniem startuje komórka')}>
+        <span>{tr('Polecenie')}</span>
+        <CodeBox label={tr('Tym poleceniem startuje komórka')}>{command}</CodeBox>
+      </div>
     </div>
   );
 }

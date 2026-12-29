@@ -259,7 +259,7 @@ describe('the window around them', () => {
     const css = read('settings/settingsScreen.css');
     expect(Number(/--settings-close: (\d+)px/.exec(read('theme/tokens.css'))![1])).toBe(32);
     // It is a plain ghost button: its rule has only its place and its size, which a compact window (grid.css) does not take away.
-    expect(/\.settings-close \{([^}]*)\}/.exec(css)![1].trim()).toBe('--control-h-md: var(--settings-close); position: absolute; top: var(--space-6); right: var(--space-7); z-index: 1;');
+    expect(/\.settings-close \{([^}]*)\}/.exec(css)![1].trim()).toBe('--control-h-md: var(--settings-close); position: absolute; top: calc(var(--space-7) + (var(--control-h-lg) - var(--settings-close)) / 2); right: var(--space-7); z-index: 1;');
     expect(read('ui/IconButton.css')).toContain('.ui-icon-button--md { width: var(--control-h-md); height: var(--control-h-md); }');
     expect(css).toMatch(/\.settings-screen \{[^}]*position: fixed; inset: 0;[^}]*grid-template-rows: var\(--titlebar\) minmax\(0, 1fr\)/);
     expect(css.slice(css.indexOf('prefers-reduced-motion'))).toMatch(/\.settings-screen, .*\{ animation: none; \}/);

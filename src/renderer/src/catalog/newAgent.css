@@ -15,7 +15,7 @@
 .new-agent__skills > .new-agent__add { width: 140px; }
 /* The rows of "more" open between its button and the one that creates, so the first stays under the pointer. */
 .new-agent__foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-6) var(--space-4); }
-.new-agent__foot > .ui-button--ghost { margin-left: calc(-1 * var(--space-6)); }
+.new-agent__foot > .ui-form-more__toggle { align-self: center; }
 .new-agent__foot > .new-agent__more { flex: 0 0 100%; min-width: 0; }
 .new-agent__foot > .new-agent__create { margin-left: auto; }
 /* However long "more" is, the button that makes the agent stays in sight at the lower edge of the page. */

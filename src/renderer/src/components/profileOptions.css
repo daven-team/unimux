@@ -15,4 +15,6 @@
 .profile-preset-copy { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); min-width: 0; }
 .profile-preset-hint { flex-basis: 100%; color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.45; }
 .profile-preset code { color: var(--text-primary); font-family: var(--font-mono); font-size: var(--text-sm); }
+.profile-command { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; color: var(--text-secondary); font-size: var(--text-sm); }
+.profile-command > span { font-weight: var(--weight-medium); }
 .profile-options .profile-args { font-family: var(--font-mono); }

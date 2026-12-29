@@ -89,6 +89,16 @@ export function FormRow({ narrowLast = false, children, testId, className }: Com
   return <div className={cx('ui-form-row', narrowLast && 'ui-form-row--narrow-last', className)} data-testid={testId}>{children}</div>;
 }
 
+/** The button "Więcej" alone, for a form that places what it opens itself. `body` is the id of that. */
+export function MoreToggle({ isOpen, body, disabled, onToggle, testId, className }: CommonProps & { isOpen: boolean; body: string; disabled?: boolean; onToggle: () => void }) {
+  const tr = useUiText();
+  return (
+    <button type="button" className={cx('ui-form-more__toggle', className)} aria-expanded={isOpen} aria-controls={isOpen ? body : undefined} disabled={disabled} data-testid={testId} onClick={onToggle}>
+      <Icon name="chevron-right" size={12} className={isOpen ? 'is-open' : undefined} />{tr('Więcej')}
+    </button>
+  );
+}
+
 export type FormMoreProps = CommonProps & {
   /** A value inside differs from the default: what works differently must not be out of sight. */
   changed?: boolean;
@@ -99,7 +109,6 @@ export type FormMoreProps = CommonProps & {
 
 /** "Więcej": the fields that are seldom needed. It opens by itself when a value inside differs or is wrong. */
 export function FormMore({ changed = false, invalid = false, children, testId, className }: FormMoreProps) {
-  const tr = useUiText();
   const id = useId();
   const inside = useRef<HTMLDivElement>(null);
   const [wanted, setWanted] = useState(changed || invalid);
@@ -108,9 +117,7 @@ export function FormMore({ changed = false, invalid = false, children, testId, c
   const isOpen = wanted || invalid;
   return (
     <div className={cx('ui-form-more', className)}>
-      <button type="button" className="ui-form-more__toggle" aria-expanded={isOpen} aria-controls={isOpen ? id : undefined} data-testid={testId} onClick={() => { if (invalid) focusFirstWrong(inside.current); else setWanted(!wanted); }}>
-        <Icon name="chevron-right" size={12} className={isOpen ? 'is-open' : undefined} />{tr('Więcej')}
-      </button>
+      <MoreToggle isOpen={isOpen} body={id} testId={testId} onToggle={() => { if (invalid) focusFirstWrong(inside.current); else setWanted(!wanted); }} />
       {isOpen ? <div ref={inside} id={id} className="ui-form-more__body">{children}</div> : null}
     </div>
   );

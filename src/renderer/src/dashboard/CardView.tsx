@@ -43,7 +43,7 @@ export interface CardViewProps {
 const STALE_INTERVALS = 3;
 
 /**
- * Who added the card, and when it changed or how its refresh goes. A problem takes the whole line: small cards have no room. While all is
+ * Who added the card, and when it changed or how its refresh goes. A problem takes the whole line, with the reason alone: small cards have no room. While all is
  * well nobody asks: it shows for a card under the pointer or with the focus. A pause and an old number always show.
  */
 function CardFoot({ card, ownerLabel, ownerProvider, projectName, readOnly, now }: Omit<CardViewProps, 'last' | 'cols' | 'rows'>) {
@@ -62,11 +62,12 @@ function CardFoot({ card, ownerLabel, ownerProvider, projectName, readOnly, now 
         </div>
       );
     }
-    const text = tr('Ostatnie odświeżenie nie powiodło się: {reason}', { reason: tr(failReason(last)) });
+    const reason = tr(failReason(last));
+    const text = tr('Ostatnie odświeżenie nie powiodło się: {reason}', { reason });
     const details = [text, last.message, new Date(last.at).toLocaleString(language)].filter(Boolean).join('\n');
     return (
       <div className="dash-card-foot">
-        <span className="dash-refresh is-failed" title={details}><Icon name="warning" size={12} /><span className="dash-refresh-text">{text}</span></span>
+        <span className="dash-refresh is-failed" title={details}><Icon name="warning" size={12} /><span className="dash-refresh-text">{reason}</span></span>
       </div>
     );
   }

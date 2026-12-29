@@ -107,6 +107,8 @@ describe('CardView', () => {
     expect(foot({ refresh: undefined, lastRefresh: { at, ok: false, kind: 'exit' } })).toContain('Updated 5 minutes ago');
     expect(failed('exit')).toContain(lastFailed('skrypt zakończył się błędem'));
     expect(failed('timeout')).toContain(lastFailed('limit czasu'));
+    // Seen without a tooltip: the reason itself, which would be the part that is cut.
+    expect(new DOMParser().parseFromString(failed('timeout'), 'text/html').querySelector('.dash-refresh-text')!.textContent).toBe(en('limit czasu'));
     expect(failed('start', 'node was not found')).toContain(lastFailed('nie udało się uruchomić'));
     expect(failed('start', 'node was not found')).toContain('node was not found');
     expect(failed('output', 'the script printed more than 64 KB')).toContain(lastFailed('za dużo danych'));

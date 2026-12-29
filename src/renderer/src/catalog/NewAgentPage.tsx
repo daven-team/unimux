@@ -30,6 +30,7 @@ import { Button } from '../ui/Button';
 import { Callout } from '../ui/Callout';
 import { Chip } from '../ui/Chip';
 import { cx } from '../ui/cx';
+import { MoreToggle } from '../ui/DetailForm';
 import { useConfirm } from '../ui/ConfirmDialog';
 import { Field } from '../ui/Field';
 import { Input } from '../ui/Input';
@@ -264,7 +265,7 @@ function NewAgentForm({ form, projectId }: { form: NewAgent; projectId: string }
           </Field>
           <div inert={isMaking}><ModelRow form={form} provider={provider} views={views} projectId={projectId} /></div>
           <div className="new-agent__foot" data-keeps-clear="">
-            <Button variant="ghost" size="lg" iconRight={isMore ? 'chevron-down' : 'chevron-right'} aria-expanded={isMore} aria-controls={isMore ? 'agent-new-more' : undefined} disabled={isMaking} testId="agent-new-more-toggle" onClick={() => setMore(!isMore)}>{tr('Więcej')}</Button>
+            <MoreToggle isOpen={isMore} body="agent-new-more" disabled={isMaking} testId="agent-new-more-toggle" onToggle={() => setMore(!isMore)} />
             {!isMore && level === 'full' && <Chip tone="warning" testId="agent-new-full">{tr('Pełny dostęp')}</Chip>}
             {isMore && (
               <div id="agent-new-more" className="new-agent__more" inert={isMaking}>

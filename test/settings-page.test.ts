@@ -94,8 +94,8 @@ it('the quiet hours, the sliders and the shortcut buttons fit a narrow row', () 
   expect(alerts.indexOf('.alert-quiet { display: flex')).toBeLessThan(alerts.indexOf('.alert-quiet { display: grid'));
   expect(rule(sheet('ui/Slider.css'), '.ui-slider')).toContain('min-width: 0');
   const shortcuts = sheet('components/shortcuts.css');
-  expect(rule(narrowRules(shortcuts, 620), '.shortcut-name')).toContain('grid-column: 1 / -1');
-  expect(rule(narrowRules(shortcuts, 430), '.shortcut-actions')).toContain('grid-column: 1 / -1');
+  expect(rule(shortcuts, '.shortcut-row')).toContain('flex-wrap: wrap');
+  expect(rule(shortcuts, '.shortcut-optional:disabled')).toContain('display: none');
 });
 
 it('the rows of lists and the agent profiles keep their names in a narrow page', () => {

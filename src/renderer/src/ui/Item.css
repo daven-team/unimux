@@ -1,12 +1,12 @@
 /* The rows of every list. .ui-row is what they share: fill, radius, text, focus. Lists that place their rows themselves (files, Git,
    SFTP, Redis, tables) put it on their own markup; Item, TreeRow and the examples have it already. A row that is chosen has the
-   class .is-selected or says so in aria-selected. On a fill the quiet words and the focus line are a step stronger, or they could not be read. Every hover, focus and pressed rule has an .is-hover, .is-focus, .is-active twin
+   class .is-selected or says so in aria-selected. One that a click does nothing on (.is-plain) has no fill under the pointer. On a fill the quiet words and the focus line are a step stronger, or they could not be read. Every hover, focus and pressed rule has an .is-hover, .is-focus, .is-active twin
    for the gallery. */
 .ui-row {
   box-sizing: border-box; min-width: 0; border-radius: var(--radius-sm); background-color: transparent;
   color: var(--text-primary); font-family: var(--font-ui); font-size: var(--text-md); line-height: 1.35; user-select: none;
 }
-.ui-row:hover, .ui-row.is-hover { --text-muted: var(--text-secondary); --focus-line: var(--text-secondary); background-color: var(--surface-hover); }
+.ui-row:hover:not(:where(.is-plain)), .ui-row.is-hover { --text-muted: var(--text-secondary); --focus-line: var(--text-secondary); background-color: var(--surface-hover); }
 .ui-row.is-clickable:active, .ui-row.is-active { --text-muted: var(--text-secondary); --focus-line: var(--text-secondary); background-color: var(--surface-active); }
 .ui-row.is-selected, .ui-row.is-selected:hover, .ui-row.is-selected.is-hover, .ui-row.is-selected:active, .ui-row.is-selected.is-active, .ui-row[aria-selected='true'], .ui-row[aria-selected='true']:hover { --text-muted: var(--text-secondary); --focus-line: var(--text-secondary); background-color: var(--surface-selected); }
 .ui-row:focus-visible, .ui-row.is-focus { outline: 1px solid var(--focus-line); outline-offset: -1px; box-shadow: var(--focus-ring); }
@@ -18,6 +18,7 @@
 .ui-item--line { min-height: var(--control-h-md); }
 .ui-item--two { min-height: var(--item-h-two); }
 .ui-item--setting { min-height: var(--item-h-setting); padding: var(--space-4) var(--space-5); font-size: var(--text-lg); }
+.ui-item--setting.ui-item--keeps-actions { gap: var(--space-4); }
 .ui-item--button { width: 100%; margin: 0; border: 0; text-align: start; }
 .ui-item--button:disabled { opacity: .45; cursor: default; }
 [data-density='compact'] .ui-item { padding-top: var(--space-2); padding-bottom: var(--space-2); }

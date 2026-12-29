@@ -61,6 +61,9 @@ export function Item({ title, media, description, meta, actions, keepsActions = 
     for (const el of actionsRef.current.querySelectorAll<HTMLElement>(FOCUSABLE)) el.tabIndex = -1;
   });
 
+  // A fill under the pointer says that something can be pressed: the row, or the buttons that come with it.
+  const isPlain = !onClick && !rest.onMouseDown && (actions == null || keepsActions);
+
   const fromActions = (target: EventTarget) => target instanceof Node && !!actionsRef.current?.contains(target);
   const handleClick = (e: MouseEvent<HTMLDivElement>) => {
     if (!onClick || fromActions(e.target)) return;
@@ -97,7 +100,7 @@ export function Item({ title, media, description, meta, actions, keepsActions = 
 
   if (listbox) {
     return (
-      <div {...rest} ref={ref} className={cx('ui-row', 'ui-item', `ui-item--${density}`, keepsActions && 'ui-item--keeps-actions', selected && 'is-selected', onClick && 'is-clickable', className)} data-testid={testId} draggable={draggable} onClick={handleClick} onContextMenu={onContextMenu}>
+      <div {...rest} ref={ref} className={cx('ui-row', 'ui-item', `ui-item--${density}`, keepsActions && 'ui-item--keeps-actions', selected && 'is-selected', onClick && 'is-clickable', isPlain && 'is-plain', className)} data-testid={testId} draggable={draggable} onClick={handleClick} onContextMenu={onContextMenu}>
         <div {...focusProps} id={id} role="option" aria-selected={selected} className="ui-item-row">{body}</div>
         {actionSlot}
       </div>
@@ -112,7 +115,7 @@ export function Item({ title, media, description, meta, actions, keepsActions = 
       role={rowRole}
       aria-selected={listRole === 'tree' ? selected : undefined}
       aria-current={listRole !== 'tree' && selected ? true : undefined}
-      className={cx('ui-row', 'ui-item', `ui-item--${density}`, keepsActions && 'ui-item--keeps-actions', selected && 'is-selected', onClick && 'is-clickable', className)}
+      className={cx('ui-row', 'ui-item', `ui-item--${density}`, keepsActions && 'ui-item--keeps-actions', selected && 'is-selected', onClick && 'is-clickable', isPlain && 'is-plain', className)}
       data-testid={testId}
       draggable={draggable}
       onClick={handleClick}

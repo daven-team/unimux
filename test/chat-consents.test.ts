@@ -31,7 +31,7 @@ beforeAll(async () => {
 });
 afterEach(() => mounted.unmount());
 
-const rows = () => [...document.querySelectorAll('[data-testid="consent"]')].map((el) => [...el.firstElementChild!.children].map((part) => part.textContent));
+const rows = () => [...document.querySelectorAll('[data-testid="consent"]')].map((el) => [...el.querySelector('.consent')!.children].map((part) => part.textContent));
 const click = (el: Element) => act(async () => { (el as HTMLElement).click(); });
 
 describe('remembered permissions in the settings', () => {

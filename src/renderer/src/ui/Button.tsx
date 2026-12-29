@@ -33,6 +33,8 @@ export const ICON_SIZE: Record<IconButtonSize, IconSize> = { xs: 12, sm: 14, md:
 
 /** A text button: primary, secondary (default), ghost, danger or link, in three sizes, with an optional icon and loading state. */
 export function Button({ variant = 'secondary', size = 'md', icon, iconRight, loading = false, keepsFocus = false, disabled = false, type = 'button', title, onClick, children, testId, className, ref, ...rest }: ButtonProps) {
+  // The arrow of a button that opens something is that of a Select.
+  const isArrow = iconRight?.startsWith('chevron-');
   const isHeld = loading && keepsFocus && !disabled;
   return (
     <button
@@ -49,7 +51,7 @@ export function Button({ variant = 'secondary', size = 'md', icon, iconRight, lo
     >
       {loading ? <BusyRing className="ui-button__spinner" /> : icon ? <Icon name={icon} size={ICON_SIZE[size]} /> : null}
       {children !== undefined && children !== null && children !== false ? <span className="ui-button__label">{children}</span> : null}
-      {iconRight ? <Icon name={iconRight} size={ICON_SIZE[size]} /> : null}
+      {iconRight ? <Icon name={iconRight} size={isArrow ? ICON_SIZE.sm : ICON_SIZE[size]} className={isArrow ? 'ui-button__arrow' : undefined} /> : null}
     </button>
   );
 }

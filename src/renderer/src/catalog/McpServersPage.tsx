@@ -485,7 +485,7 @@ function ImportDialog({ found, onClose }: { found: McpServerImport[]; onClose: (
 
 // ---- the list --------------------------------------------------------------------------------------------------------
 
-function ServerRow({ def, nameOf, onOpen }: { def: McpServerDef; nameOf: ReturnType<typeof useScopeNames>; onOpen: () => void }) {
+function ServerRow({ def, density, nameOf, onOpen }: { def: McpServerDef; density: 'two' | 'setting'; nameOf: ReturnType<typeof useScopeNames>; onOpen: () => void }) {
   const { tr } = useI18n();
   const parts = SCOPE_KEYS.flatMap((key) => {
     const ids = def.scope[key] ?? [];
@@ -493,7 +493,7 @@ function ServerRow({ def, nameOf, onOpen }: { def: McpServerDef; nameOf: ReturnT
   });
   return (
     <Item
-      density="two"
+      density={density}
       keepsActions
       testId={`mcp-server-row-${def.id}`}
       media={<Icon name="server" />}
@@ -563,7 +563,7 @@ export function McpServers({ isPage = false }: { isPage?: boolean }): ReactNode 
   const add = { label: tr('Dodaj serwer'), icon: 'plus' as const, testId: 'mcp-server-add', onClick: () => setForm(formFromDef(null)) };
   const rows = (
     <PanelList ariaLabel={tr('Własne narzędzia')} onPage={isPage}>
-      {servers.map((def) => <ServerRow key={def.id} def={def} nameOf={nameOf} onOpen={() => setForm(formFromDef(def))} />)}
+      {servers.map((def) => <ServerRow key={def.id} def={def} density={isPage ? 'two' : 'setting'} nameOf={nameOf} onOpen={() => setForm(formFromDef(def))} />)}
     </PanelList>
   );
   const content = (

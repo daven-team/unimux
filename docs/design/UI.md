@@ -28,7 +28,7 @@ where it says something. The model is shadcn/ui neutral; the parts are our own. 
 | A list under a field | `Suggest` | The field keeps the focus and has `role="combobox"` |
 | Views of one place | `SegmentedControl tabs` | Grey track, raised segment, an optional `badge` |
 | Open things (files, grids, pages) | `WindowTabs` | Any number; the row scrolls. There is no third kind of tabs |
-| A list | `PanelList` with `Item` | `density`: `line`, `two` (beside a face), `setting` |
+| A list | `PanelList` with `Item` | `density`: `line`, `two` (beside a face), `setting`. A row that a click does nothing on has no fill under the pointer |
 | A tree, rows of data | `TreeRow` | `selected` fills it; `aria-current` (open beside the list) makes the name stronger, without a fill |
 | Rows a virtual list positions itself | the class `ui-row` | It has the hover, chosen and focus looks and no height |
 | The name of a group | `SectionLabel` | |

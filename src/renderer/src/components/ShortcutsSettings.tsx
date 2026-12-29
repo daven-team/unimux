@@ -11,7 +11,8 @@ import {
 import type { MessageKey } from '../../../shared/i18n';
 import { setShortcutRecording } from '../shortcuts';
 import { useFeatureFlags } from '../features';
-import { Badge, Button, Callout, Icon, Kbd, SearchField } from '../ui';
+import { Badge, Button, Callout, Icon, IconButton, Kbd, SearchField } from '../ui';
+import { cx } from '../ui/cx';
 import { SettingsCard, SettingsSectionContext, settingsRowAttrs } from './SettingRow';
 import './shortcuts.css';
 
@@ -204,18 +205,18 @@ export function ShortcutsSettings() {
                   {source === 'custom' && <Badge tone="accent">{tr('Własny')}</Badge>}
                   {source === 'disabled' && <Badge>{tr('Wyłączony')}</Badge>}
                 </div>
-                {def.rebindable && !active && (
-                  <div className="shortcut-actions">
-                    <Button variant="ghost" className="shortcut-optional shortcut-disable" aria-label={`${tr('Wyłącz')}: ${name}`} disabled={source === 'disabled'} onClick={() => commit(def, null)}>{tr('Wyłącz')}</Button>
+                <div className={cx('shortcut-end', active && 'is-recording')}>
+                  {def.rebindable && !active && <>
                     <Button variant="ghost" className="shortcut-optional" aria-label={`${tr('Domyślny')}: ${name}`} disabled={(source === 'default' && !problem) || taken !== null} onClick={() => reset(def)}>{tr('Domyślny')}</Button>
+                    <IconButton icon="close" className="shortcut-optional shortcut-disable" label={`${tr('Wyłącz')}: ${name}`} disabled={source === 'disabled'} onClick={() => commit(def, null)} />
+                  </>}
+                  <div className="shortcut-keys">
+                    {active
+                      ? <Recorder def={def} resolution={resolution} onCommit={(next, swap) => commit(def, next, swap)} onCancel={() => finish(def, tr('Anulowano zmianę skrótu: {name}', { name }))} />
+                      : keysOf(def) ? <Kbd combo={keysOf(def)} /> : <span className="shortcut-note">{tr('Brak skrótu')}</span>}
                   </div>
-                )}
-                <div className="shortcut-keys">
-                  {active
-                    ? <Recorder def={def} resolution={resolution} onCommit={(next, swap) => commit(def, next, swap)} onCancel={() => finish(def, tr('Anulowano zmianę skrótu: {name}', { name }))} />
-                    : keysOf(def) ? <Kbd combo={keysOf(def)} /> : <span className="shortcut-note">{tr('Brak skrótu')}</span>}
+                  {def.rebindable && !active && <Button aria-label={`${tr('Zmień')}: ${name}`} onClick={() => setRecording(def.id)}>{tr('Zmień')}</Button>}
                 </div>
-                {def.rebindable && !active && <Button aria-label={`${tr('Zmień')}: ${name}`} onClick={() => setRecording(def.id)}>{tr('Zmień')}</Button>}
                 {problem && !active && <div className="shortcut-note"><Callout tone="warning">{problemText(problem, labelOf, tr)}</Callout></div>}
                 {taken && !active && <div className="shortcut-note"><Kbd combo={comboText(taken.combo)} /> {tr('Ten skrót jest już używany przez: {name}', { name: taken.by.map((other) => tr(other.label)).join(', ') })}</div>}
                 {!def.rebindable && def.reason && <div className="shortcut-note">{tr('Tego skrótu nie można zmienić.')} {tr(def.reason)}</div>}

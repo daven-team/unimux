@@ -52,6 +52,8 @@
 .dash-refresh { display: inline-flex; flex: 0 1 auto; align-items: center; gap: var(--space-2); min-width: 0; color: var(--text-muted); }
 .dash-refresh > svg { flex: none; }
 .dash-refresh-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* The reason alone, which stands after a colon elsewhere. */
+.dash-refresh.is-failed > .dash-refresh-text::first-letter { text-transform: uppercase; }
 .dash-refresh.is-failed { color: var(--status-danger); }
 .dash-refresh.is-consent { color: var(--status-waiting); }
 @container dash-foot (max-width: 250px) {
@@ -166,8 +168,8 @@
 .dash-consent { display: flex; flex-direction: column; gap: var(--space-5); }
 .dash-consent-lead, .dash-consent-note, .dash-consent-more { margin: 0; overflow-wrap: anywhere; }
 .dash-consent-more { color: var(--text-secondary); font-size: var(--text-sm); }
-.dash-consent-facts { display: grid; grid-template-columns: minmax(80px, 118px) minmax(0, 1fr); align-items: start; gap: var(--space-4) var(--space-5); margin: 0; }
-.dash-consent-facts dt { padding-top: var(--space-2); color: var(--text-secondary); font-size: var(--text-sm); }
+.dash-consent-facts { display: grid; grid-template-columns: minmax(80px, 118px) minmax(0, 1fr); align-items: baseline; gap: var(--space-4) var(--space-5); margin: 0; }
+.dash-consent-facts dt { color: var(--text-secondary); font-size: var(--text-sm); }
 .dash-consent-facts dd { min-width: 0; margin: 0; }
 /* Wrapped, never cut: what the user does not see they cannot allow. */
 .dash-consent-value { max-height: 132px; }

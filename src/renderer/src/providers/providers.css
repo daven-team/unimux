@@ -11,7 +11,7 @@
 .provider-model .model-field.ui-button { width: auto; min-width: 0; max-width: 100%; min-height: var(--control-h-md); }
 .provider-model .model-field__label { display: none; }
 .provider-model .model-field .model-pill__name { max-width: none; }
-.providers-page .setting-control:has(> .provider-model) { flex-wrap: wrap; max-width: 65%; }
+.providers-page .setting-control:has(> .provider-model) { flex-wrap: wrap; max-width: 70%; }
 .providers-page .setting-control:has(> .provider-model) > .ui-select { width: auto; min-height: var(--control-h-md); }
 
 /* The page of one provider has the head of a page, with its mark and its menu, in the place of the name of the section. */
