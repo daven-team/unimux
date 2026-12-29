@@ -216,7 +216,9 @@ class Mover {
     this.step = loop && (isOther || life === 'working') ? upTo(loop.length) : 0;
     this.left = 0;
     if (isOther || !this.mayMove || !isStage()) { this.settle(); return; }
+    // The new eyes come with a blink, also where nothing else moves.
     this.lids = [...BLINK];
+    this.begin();
     if (life === 'worried') { this.jump(SHAKE); this.left = 2; } else if (loop) this.goOn(); else this.rest();
   }
 

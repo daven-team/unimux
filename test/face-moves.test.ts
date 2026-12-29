@@ -190,6 +190,17 @@ describe('what a face does', () => {
     expect(high(await seen(own, moves.BEAT_MS))).toBe(-8);
   });
 
+  it('blinks at once when it has something else to do, also when it stands as before', async () => {
+    const own = face('waiting');
+    own.setMoving(false);
+    own.setMoving(true);
+    own.show(view('idle'), 40);
+    const lids: string[] = [];
+    for (let i = 0; i < 5; i++) { await wait(moves.FRAME_MS); lids.push(eyes(own).style.transform.match(/scaleY\((.+)\)/)![1]); }
+    expect(lids).toContain('0.16');
+    expect(lids.at(-1)).toBe('1');
+  });
+
   it('shakes its head once when something failed', async () => {
     const own = face('working');
     own.show(view('worried'), 40);
