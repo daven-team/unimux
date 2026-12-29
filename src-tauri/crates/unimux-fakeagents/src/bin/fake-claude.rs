@@ -96,6 +96,8 @@ struct Claude {
     lingers_ms: Option<u64>,
     /// `{"answersNothing":true}`: it hangs, whatever it is asked.
     answers_nothing: bool,
+    /// The steps of the start say how it behaves: nothing is read between them, or a fast client would be answered too early.
+    starting: bool,
     session: Session,
     partial: bool,
     script: Script,
@@ -163,6 +165,7 @@ impl Claude {
             own_model: None,
             lingers_ms: None,
             answers_nothing: false,
+            starting: true,
             script: Script::from_env(BINARY)?,
             mcp: None,
             turn: None,
@@ -186,6 +189,7 @@ impl Claude {
         if let Outcome::Exit(code) = run(&self.script.init(), &self.vars.clone(), &mut rate, &mut self)? {
             return Ok(code);
         }
+        self.starting = false;
         loop {
             if let Some(message) = self.queue.pop_front() {
                 if let Some(code) = self.run_turn(&message, rate)? {
@@ -495,6 +499,9 @@ impl Driver for Claude {
     }
 
     fn wait(&mut self, until: Instant) -> Flow {
+        if self.starting && until <= Instant::now() {
+            return Flow::Go;
+        }
         loop {
             while let Ok(message) = self.input.try_recv() {
                 self.receive(message);

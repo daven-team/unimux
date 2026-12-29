@@ -3,7 +3,7 @@
 use unimux_core::i18n::translate;
 
 /// The accent of the renderer (`--accent`), for the mark on the icon.
-const ACCENT: [u8; 3] = [0x6d, 0x8d, 0xfa];
+const ACCENT: [u8; 3] = [0x3b, 0x82, 0xf6];
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Model {
