@@ -143,11 +143,34 @@ describe('the page of a new agent', () => {
     await click('agent-new-create');
     await settle(() => expect(uiNow().draft).toMatchObject({ agentRef: 'unimux:osmiorniczka', projectId: 'p' }));
     expect(save.mock.calls.map(([ref, , hash]) => [ref, hash])).toEqual([['unimux:osmiorniczka', null]]);
-    expect(written()).toMatchObject({ description: 'Ośmiorniczka', instructions: '', model: null, unimux: { displayName: 'Ośmiorniczka', icon: 'owl', provider: 'claude', model: null, effort: null, permission: null } });
+    expect(written()).toMatchObject({ description: 'Ośmiorniczka', instructions: '', model: null, unimux: { from: 'face', displayName: 'Ośmiorniczka', icon: 'owl', provider: 'claude', model: null, effort: null, permission: null } });
     expect([q('agent-new'), pageStore.useNewAgent.getState().form]).toEqual([null, null]);
     // The list has it before its files are read again, so its chat never says that it is gone.
     expect(useDirectory.getState().all.find((a) => a.agentRef === 'unimux:osmiorniczka')).toMatchObject({ name: 'Ośmiorniczka', face: 'owl', ready: true });
     expect(store.getUi().toasts ?? []).toEqual([]);
+  });
+
+  it('says what a ready agent filled in in the language the app has now, also while the page is closed', async () => {
+    const speak = (language: string) => act(async () => { store.update((s: any) => ({ ...s, settings: { ...s.settings, language } })); });
+    const form = () => pageStore.useNewAgent.getState().form;
+    await open();
+    await click('agent-new-ready-organizer');
+    expect(field('agent-new-name').value).toBe('Organizator');
+    await speak('en');
+    await settle(() => expect(field('agent-new-name').value).toBe('Organizer'));
+    const english = form().purpose;
+    await typeInto(field('agent-new-purpose'), 'Plans my week');
+    await act(async () => { ui.useAgentUi.setState({ newAgentIn: null }); });
+    expect(q('agent-new')).toBeNull();
+    await speak('pl');
+    await settle(() => expect(form().name).toBe('Organizator'));
+    expect([form().purpose, form().base.purpose === english]).toEqual(['Plans my week', false]);
+    await act(async () => { pageStore.openNewAgent('p'); });
+    await settle(() => expect(q('agent-new-create')).not.toBeNull());
+    await click('agent-new-create');
+    await settle(() => expect(save).toHaveBeenCalledTimes(1));
+    expect(written().unimux).toMatchObject({ from: 'organizer', displayName: 'Organizator' });
+    expect(written().description).toBe('Plans my week');
   });
 
   it('gives the next one without a name a number', async () => {

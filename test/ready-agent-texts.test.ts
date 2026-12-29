@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 // What stands for the texts of a ready agent in the language of the app (`AgentEntry.shown`): the list shows it, the file stays as it is.
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { formFromEntry } from '../src/renderer/src/catalog/agentForm';
-import type { AgentEntry } from '../src/shared/catalog';
+import type { AgentDefinition, AgentEntry } from '../src/shared/catalog';
 
 const entry = (part: object = {}): AgentEntry => ({
   agentRef: 'unimux:reviewer', scope: 'unimux', projectId: null, path: 'C:/reviewer.md', hash: '1', readByClaude: false, problems: [], editable: true,
@@ -32,12 +32,58 @@ describe('an agent that came ready', () => {
     expect(inList({ shown: { title: 'Finds problems', starters: ['Check my changes.'] } })).toEqual({ name: 'Recenzent', job: 'Finds problems', starters: ['Check my changes.'] });
   });
 
-  it('is edited with the texts of its file', () => {
-    const { displayName, title, starters } = formFromEntry(entry({ shown: { name: 'Reviewer', title: 'Finds problems', starters: ['Check.'] } }), { provider: 'claude', permission: 'ask' });
-    expect([displayName, title, starters]).toEqual(['Recenzent', 'Znajduje problemy', 'Sprawdź zmiany.']);
+  it('is edited with the texts that are shown', () => {
+    const { displayName, title, starters } = formFromEntry(entry({ shown: { name: 'Reviewer', starters: ['Check.'] } }), { provider: 'claude', permission: 'ask' });
+    expect([displayName, title, starters]).toEqual(['Reviewer', 'Znajduje problemy', 'Check.']);
   });
 
   it('has nothing to show for a file that cannot be read', () => {
     expect(inList({ shown: { name: 'Reviewer', title: 'Finds', starters: ['Check.'] }, problems: [{ code: 'invalidFrontmatter', field: null, detail: '' }] })).toEqual({ name: 'reviewer', job: '', starters: [] });
+  });
+});
+
+describe('the file of an agent that came ready', () => {
+  const REF = 'unimux:reviewer';
+  const ENGLISH = { name: 'Reviewer', title: 'Finds problems', starters: ['Check my changes.'] };
+  const save = vi.fn(); const read = vi.fn();
+  let file: any; let saveTyped: () => Promise<boolean>;
+  const onDisk = (part: object = {}) => read.mockResolvedValue({ ok: true, entry: entry(part) });
+  const written = () => (save.mock.calls.at(-1)?.[1] as AgentDefinition | undefined)?.unimux;
+  beforeAll(async () => {
+    const path = '../src/renderer/src/catalog/agentFile';
+    file = await import(/* @vite-ignore */ path);
+    saveTyped = () => file.saveTyped(REF, 'name');
+  });
+  beforeEach(async () => {
+    save.mockReset().mockImplementation(async (_ref: string, def: AgentDefinition) => ({ ok: true, entry: { ...entry(), def } }));
+    Object.assign((globalThis as any).mc, { catalog: { read, save } });
+    onDisk({ shown: ENGLISH });
+    file.forgetTyped(REF);
+    await file.readAgentFile(REF);
+  });
+
+  it('gets what was changed, and every other text stays in its own words', async () => {
+    await file.changeAgent(REF, (form: object) => ({ ...form, icon: 'owl' }));
+    expect(written()).toEqual({ ...entry().def.unimux, icon: 'owl' });
+    file.typeInto(REF, 'name', 'Ada');
+    expect(await saveTyped()).toBe(true);
+    expect(written()).toEqual({ ...entry().def.unimux, icon: 'owl', displayName: 'Ada' });
+  });
+
+  it('is not written for a text that is shown or that it has already', async () => {
+    for (const text of ['Reviewer', 'Recenzent']) {
+      file.typeInto(REF, 'name', 'Ada');
+      file.typeInto(REF, 'name', text);
+      expect(await saveTyped()).toBe(true);
+    }
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it('is no conflict when only the language of the app changed while the user typed', async () => {
+    file.typeInto(REF, 'name', 'Ada');
+    onDisk();
+    await file.readAgentFile(REF);
+    expect(await saveTyped()).toBe(true);
+    expect(written()?.displayName).toBe('Ada');
   });
 });
