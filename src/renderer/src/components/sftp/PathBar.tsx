@@ -50,7 +50,7 @@ interface PathBarProps {
 
 export function PathBar(p: PathBarProps) {
   const { tr } = useI18n();
-  const crumbBar = useRef<HTMLElement>(null);
+  const crumbBar = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLInputElement>(null);
   const [text, setText] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -68,12 +68,18 @@ export function PathBar(p: PathBarProps) {
   const editKey = useMemo(() => { const c = parseDefault('Mod+L', window.mc.platform); return c ? displayCombo(c, window.mc.platform) : 'Ctrl+L'; }, []);
   const copyable = shown !== '';
 
-  // The end of a long path stays in view; the cut start fades out instead of showing half a letter.
+  // The end of a long path stays in view, also when the pane changes its width; the cut start fades out instead of showing half a letter.
   useLayoutEffect(() => {
     const el = crumbBar.current;
     if (!el) return;
-    el.scrollLeft = el.scrollWidth;
-    el.classList.toggle('cut', el.scrollLeft > 0);
+    const showEnd = () => {
+      el.scrollLeft = el.scrollWidth;
+      el.classList.toggle('cut', el.scrollLeft > 0);
+    };
+    showEnd();
+    const observer = new ResizeObserver(showEnd);
+    observer.observe(el);
+    return () => observer.disconnect();
   }, [p.crumbs, p.editing]);
 
   // Each edit starts with the whole path selected.
@@ -198,16 +204,18 @@ export function PathBar(p: PathBarProps) {
     );
   }
   return (
-    <nav ref={crumbBar} data-testid="sftp-crumbs" onScroll={(e) => e.currentTarget.classList.toggle('cut', e.currentTarget.scrollLeft > 0)} className="sftp-crumbs" aria-label={`${tr('Ścieżka')}: ${p.label}`} title={tr('Kliknij, aby wpisać ścieżkę ({key})', { key: editKey })}
+    <nav data-testid="sftp-crumbs" className="sftp-crumbs" aria-label={`${tr('Ścieżka')}: ${p.label}`} title={tr('Kliknij, aby wpisać ścieżkę ({key})', { key: editKey })}
       onClick={(e) => { if (!(e.target as Element).closest('button')) p.onEditing(true); }}
       onContextMenu={(e) => { e.preventDefault(); barMenu(e.clientX, e.clientY); }}>
-      {p.crumbs.map((c, i) => (
-        <span key={c.path} className="sftp-crumb">
-          {i > 0 && c.label !== '/' && p.crumbs[i - 1].label !== '/' && <span className="sftp-crumb-sep">/</span>}
-          <button type="button" data-testid={`sftp-crumb-${p.side}-${i}`} aria-current={i === p.crumbs.length - 1 || undefined} data-state={p.over === c.path && c.path !== p.path ? 'drop' : undefined} title={c.path} data-folder-path={c.path} onClick={() => p.onOpen(c.path)}>{c.label}</button>
-        </span>
-      ))}
-      <span data-testid="sftp-crumbs-rest" className="sftp-crumbs-rest" aria-hidden />
+      <div ref={crumbBar} className="sftp-crumbs-line" onScroll={(e) => e.currentTarget.classList.toggle('cut', e.currentTarget.scrollLeft > 0)}>
+        {p.crumbs.map((c, i) => (
+          <span key={c.path} className="sftp-crumb">
+            {i > 0 && c.label !== '/' && p.crumbs[i - 1].label !== '/' && <span className="sftp-crumb-sep">/</span>}
+            <button type="button" data-testid={`sftp-crumb-${p.side}-${i}`} aria-current={i === p.crumbs.length - 1 || undefined} data-state={p.over === c.path && c.path !== p.path ? 'drop' : undefined} title={c.path} data-folder-path={c.path} onClick={() => p.onOpen(c.path)}>{c.label}</button>
+          </span>
+        ))}
+        <span data-testid="sftp-crumbs-rest" className="sftp-crumbs-rest" aria-hidden />
+      </div>
     </nav>
   );
 }

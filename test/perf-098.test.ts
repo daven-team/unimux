@@ -118,7 +118,7 @@ describe('shared blink', () => {
     expect(infinite.sort()).toEqual(['.ui-refresh-icon.is-spinning svg, .ui-busy-ring', '.ssh-mark.active::after', '.smark.working > svg', '.ui-skeleton__bar::after', '.command-bar::after', '.db-reading', '.chat-live__dots > i'].sort());
     // The three dots behind what an agent does now: only while it works, by opacity alone, and one jump in half a second.
     expect(dots).toEqual(['chat-live-dot-1 var(--dur-dots) step-end infinite']);
-    expect(shimmers.sort()).toEqual(['db-reading var(--dur-shimmer) .3s steps(96) infinite', ...Array(2).fill('ui-skeleton-shimmer var(--dur-shimmer) steps(96) infinite')]);
+    expect(shimmers.sort()).toEqual(['db-reading var(--dur-shimmer) .3s steps(96) infinite', 'command-bar var(--dur-shimmer) steps(96) infinite', 'ui-skeleton-shimmer var(--dur-shimmer) steps(96) infinite'].sort());
     const tokens = readFileSync(join(root, 'src/renderer/src/theme/tokens.css'), 'utf8');
     expect([/--dur-spin:\s*([^;]+);/.exec(tokens)?.[1], /--dur-shimmer:\s*([^;]+);/.exec(tokens)?.[1]]).toEqual(['1s', '1.6s']);
   });

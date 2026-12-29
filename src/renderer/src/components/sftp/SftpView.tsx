@@ -550,7 +550,7 @@ export function SftpView() {
           dropDisabled={!connected || !!remotePlaceholder} placeholder={remotePlaceholder} />
       </div>
       <span data-testid="sftp-transfers-said" className="sr-only" role="status">{said}</span>
-      <TransferPanel />
+      <TransferPanel isNarrow={width > 0 && width < 640} />
       {perms && sessionId && connected && (
         <PermissionsDialog sessionId={sessionId} entries={perms} sudo={session?.sudo === true} onClose={(changed) => { setPerms(null); if (changed) void remote.refresh(); }} />
       )}

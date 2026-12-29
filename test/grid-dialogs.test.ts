@@ -227,6 +227,19 @@ describe('the new grid dialog', () => {
     expect([numbers('.grid-cells-number'), numbers('.grid-dialog-number')]).toEqual([['1', '2', '3', '4'], ['1', '2', '3', '4']]);
   });
 
+  it('has a column for tasks only while an agent is in a cell', async () => {
+    const lastWas = (lastProfileId: string) => act(async () => { store.useStore.setState((st: any) => ({ s: { ...st.s, settings: { ...st.s.settings, lastProfileId } } })); });
+    const seen = () => [[...tid('dialog-grid-cells')!.querySelectorAll('.grid-dialog-label')].map((el) => el.textContent), all('[data-testid="dialog-grid-cell-prompt"]').length];
+    await lastWas('shell');
+    try {
+      await open();
+      await click(tid('dialog-grid-names')!);
+      expect(seen()).toEqual([['Who', 'Name'], 0]);
+      await click(tid('grid-template-chip')!);
+      expect(seen()).toEqual([['Who', 'Name', 'Task'], 1]);
+    } finally { await lastWas('claude'); }
+  });
+
   it('the rows and the merge of an own layout change the grid', async () => {
     const shown = vi.spyOn(Element.prototype, 'scrollIntoView');
     await open();

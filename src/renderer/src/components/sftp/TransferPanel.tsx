@@ -9,6 +9,7 @@ import { useI18n } from '../../i18n';
 import { askConflict, cancelBatch, cancelTransfer, clearFinishedTransfers, retryTransfer } from '../../sftp';
 import { useSftpStore } from '../../sftpStore';
 import { Button, Icon, IconButton, Meter, Spinner } from '../../ui';
+import { MoreButton } from '../../ui/MoreButton';
 
 const HEIGHT_KEY = 'mc-sftp-transfers-height-v1';
 export const MIN_PANEL = 110;
@@ -25,7 +26,8 @@ function readHeight(): number | null {
 
 const STATE_LABEL = { queued: 'w kolejce', running: 'przesyłanie', done: 'gotowe', failed: 'nieudane', cancelled: 'anulowano', conflict: 'konflikt' } as const;
 
-export function TransferPanel() {
+/** `isNarrow`: no room for the bytes, the meter of the whole and a button with words in the head (the rows: sftp.css). */
+export function TransferPanel({ isNarrow }: { isNarrow: boolean }) {
   const { tr, language } = useI18n();
   const items = useSftpStore((st) => st.transfers);
   const preparing = useSftpStore((st) => st.preparing);
@@ -57,11 +59,13 @@ export function TransferPanel() {
       <Splitter section={section} height={height} onChange={changeHeight} />
       <div data-testid="sftp-transfers-head" className="sftp-transfers-head">
         <strong>{tr('Transfery')}</strong>
-        <span className="sftp-transfers-sum">{tr('{finished} z {files} plików', { finished: total.finished, files: total.files })} · {formatBytes(total.done, language)} / {formatBytes(total.total, language)}</span>
-        <Meter size="sm" tone="accent" className="sftp-overall" label={tr('Postęp ogólny')} value={percent} />
+        <span className="sftp-transfers-sum">{tr('{finished} z {files} plików', { finished: total.finished, files: total.files })}{!isNarrow && <> · {formatBytes(total.done, language)} / {formatBytes(total.total, language)}</>}</span>
+        {!isNarrow && <Meter size="sm" tone="accent" className="sftp-overall" label={tr('Postęp ogólny')} value={percent} />}
         <span data-testid="sftp-percent" className="sftp-percent">{percent}%</span>
         <span className="grow" />
-        <Button size="sm" disabled={!finished} onClick={() => void clearFinishedTransfers()}>{tr('Wyczyść zakończone')}</Button>
+        {isNarrow
+          ? <MoreButton size="sm" items={[{ id: 'clear', label: tr('Wyczyść zakończone'), disabled: !finished, onSelect: () => void clearFinishedTransfers() }]} />
+          : <Button size="sm" disabled={!finished} onClick={() => void clearFinishedTransfers()}>{tr('Wyczyść zakończone')}</Button>}
         <IconButton icon="close" size="sm" testId="sftp-transfers-close" label={tr('Zamknij')} onClick={() => useSftpStore.setState({ transfersOpen: false })} />
       </div>
       {preparing.map((b) => (
@@ -94,12 +98,14 @@ function TransferRow({ item }: { item: TransferItem }) {
       <div className="sftp-transfer-main">
         <div className="sftp-transfer-line">
           <span className="sftp-transfer-name">{item.name}</span>
-          <span className="sftp-transfer-state">{item.skipped ? tr('pominięto') : tr(STATE_LABEL[item.state])}</span>
-          {error && item.state === 'failed' && <span className="sftp-error">{tr(error.key, error.params)}</span>}
+          {/* What went wrong says that it failed. */}
+          {error && item.state === 'failed'
+            ? <span className="sftp-error" title={tr(error.key, error.params)}>{tr(error.key, error.params)}</span>
+            : <span className="sftp-transfer-state">{item.skipped ? tr('pominięto') : tr(STATE_LABEL[item.state])}</span>}
           <span className="grow" />
-          <span className="sftp-transfer-bytes">{formatBytes(item.bytesDone, language)} / {formatBytes(item.bytesTotal, language)}</span>
+          {isRunning && item.speed > 0 && <span className="sftp-transfer-speed">{formatBytes(item.speed, language)}/s</span>}
           {isRunning && <span className="sftp-percent">{p}%</span>}
-          <span className="sftp-transfer-speed">{item.state === 'running' && item.speed > 0 ? `${formatBytes(item.speed, language)}/s` : ''}</span>
+          <span className="sftp-transfer-bytes">{formatBytes(item.bytesDone, language)} / {formatBytes(item.bytesTotal, language)}</span>
         </div>
         {isRunning && <Meter size="sm" tone="accent" label={item.name} value={p} />}
       </div>

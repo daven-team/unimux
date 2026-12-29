@@ -31,6 +31,8 @@ export function DbPasswordPrompt({ sessionId, prompt, respond, safeFocus = false
   const ref = useRef(value);
   ref.current = value;
   useEffect(() => () => { ref.current = ''; }, []);
+  // The question of an agent stands in a dialog, all others in a cell, a tab or a panel.
+  const size = safeFocus ? 'md' : 'sm';
   const send = respond ?? reply(sessionId);
   const submit = () => { send({ promptId: prompt.id, values: [value], remember }); setValue(''); };
   const cancel = () => { send({ promptId: prompt.id, cancel: true }); setValue(''); };
@@ -51,8 +53,8 @@ export function DbPasswordPrompt({ sessionId, prompt, respond, safeFocus = false
         <Checkbox checked={remember} onChange={setRemember} label={<>{tr('Zapisz hasło')}{storage === 'unavailable' && <span className="ssh-dim"> ({tr('do zakończenia unimux')})</span>}</>} />
       )}
       <div className="ssh-actions">
-        <Button size="sm" autoFocus={safeFocus} onClick={cancel}>{tr('Anuluj')}</Button>
-        <Button type="submit" variant="primary" size="sm">{tr('Połącz')}</Button>
+        <Button size={size} autoFocus={safeFocus} onClick={cancel}>{tr('Anuluj')}</Button>
+        <Button type="submit" variant="primary" size={size}>{tr('Połącz')}</Button>
       </div>
     </form>
   );

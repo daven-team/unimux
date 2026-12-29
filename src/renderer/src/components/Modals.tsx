@@ -196,7 +196,6 @@ function SnippetVarsDialog({ dialog }: { dialog: Extract<Dialog, { kind: 'snippe
       onClose={closeDialog}
       title={dialog.title}
       testId="dialog-snippet-vars"
-      className="modals-vars"
       footer={<>
         <Button onClick={closeDialog}>{tr("Anuluj")}</Button>
         <Button variant="primary" onClick={submit}>{tr("Wstaw")}</Button>
@@ -204,7 +203,7 @@ function SnippetVarsDialog({ dialog }: { dialog: Extract<Dialog, { kind: 'snippe
     >
       <div className="modals-form">
         {dialog.fields.map((field, i) => (
-          <Field key={field.name} label={field.name}>
+          <Field key={field.name} className="modals-vars-field" label={field.name}>
             <Input autoFocus={i === 0} value={values[field.name] ?? ''} data-var={field.name}
               placeholder={field.fallback ? tr('Domyślnie: {value}', { value: field.fallback }) : undefined}
               onFocus={(e) => e.target.select()}
@@ -264,7 +263,7 @@ function HistoryModal({ projectId }: { projectId: string }) {
           { value: 'archive', label: tr('Zamknięte siatki ({count})', { count: project.archive.length }) },
         ]}
       />
-      <SearchField autoFocus aria-label={tr("Szukaj")} placeholder={tr("Szukaj")} value={q} onChange={setQ} />
+      <SearchField className="modals-history-search" autoFocus aria-label={tr("Szukaj")} placeholder={tr("Szukaj")} value={q} onChange={setQ} />
       {view === 'archive' && archive.length > 0 && (
         <PanelList ariaLabel={tr('Historia')} className="modals-history-list">
           {archive.map((t) => (
@@ -314,6 +313,7 @@ function HistoryModal({ projectId }: { projectId: string }) {
         </PanelList>
       )}
       {view === 'sessions' && sessions && !sessions.length && <EmptyState icon="history" title={tr("Brak zapisanych rozmów Claude/Codex dla tego folderu.")} />}
+      {(view === 'archive' ? !archive.length && project.archive.length > 0 : !list.length && !!sessions?.length) && <p className="modals-note" role="status">{tr('Nic nie pasuje')}</p>}
     </UiDialog>
   );
 }

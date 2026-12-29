@@ -16,7 +16,7 @@ import { changeSshDetail, finishSshDetail, useSshDetail } from '../../sshDetails
 import { useSshStore } from '../../sshStore';
 import { toast, update, useStore } from '../../store';
 import { detachedId } from '../../windowRole';
-import { Button, Chip, Field, Input, Switch, Textarea } from '../../ui';
+import { Button, Chip, Field, IconButton, Input, Switch, Textarea } from '../../ui';
 import { DetailForm, FormMore, FormRow } from '../../ui/DetailForm';
 import { ColorPicker } from '../ColorPicker';
 import { IdentityChip, KeyField, PasswordField, UsernameField } from './CredentialFields';
@@ -107,7 +107,7 @@ function HostForm({ host, edit, password, isChanged = true, onEdit, onPassword, 
     <DetailForm testId="ssh-editor" className={host ? undefined : 'ssh-new'} aria-label={host?.label ?? tr('Nowy host')} submitLabel={tr('Połącz')} submitTestId="ssh-editor-connect" busy={isBusy} onSubmit={() => void save(true)}
       // The buttons keep their places and their words, whatever is typed.
       secondary={<>
-        {onFiles && <Button variant="ghost" testId="ssh-editor-files" disabled={isBusy} onClick={onFiles}>{tr('Pliki')}</Button>}
+        {onFiles && <IconButton icon="folder" className="ssh-editor-files" testId="ssh-editor-files" label={tr('Pliki')} disabled={isBusy} onClick={onFiles} />}
         <Button testId="ssh-editor-save" disabled={isBusy || !isChanged} onClick={() => void save(false)}>{tr('Zapisz')}</Button>
       </>}
       onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); e.currentTarget.requestSubmit(); } }}>

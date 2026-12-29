@@ -23,6 +23,8 @@ export function GridCellsTable({ cells, projectId, hosts, isRepo, onChange, onCh
   const all = useStore((st) => st.s.snippets);
   const snippets = all.filter((snippet) => !snippet.projectId || snippet.projectId === projectId);
   const [hasMore, setMore] = useState(false);
+  /** Terminals have no task: without an agent there is no column for it. */
+  const hasTasks = cells.some(isAgentCell);
   const local = cells.filter((cell) => !cell.sshHostId);
   const copies = local.filter((cell) => cell.worktree).length;
   const set = (index: number, patch: Partial<GridCell>) => onChange((_, i) => (i === index ? patch : {}));
@@ -35,11 +37,11 @@ export function GridCellsTable({ cells, projectId, hosts, isRepo, onChange, onCh
   };
   return (
     <div className="grid-cells">
-      <div data-testid="dialog-grid-cells" className={cx('grid-cells-table', hasMore && (isRepo ? 'has-copy' : 'has-folder'))}>
+      <div data-testid="dialog-grid-cells" className={cx('grid-cells-table', !hasTasks && 'no-tasks', hasMore && (isRepo ? 'has-copy' : 'has-folder'))}>
         <span />
         <span className="grid-dialog-label">{tr('Kto')}</span>
         <span className="grid-dialog-label">{tr('Nazwa')}</span>
-        <span className="grid-dialog-label grid-cells-task">
+        {hasTasks && <span className="grid-dialog-label grid-cells-task">
           <span>{tr('Zadanie')}</span>
           {snippets.length > 0 && cells.length > 1 && (
             <IconButton size="sm" icon="snippet" testId="dialog-grid-prompt-all" label={tr('Zadanie dla wszystkich')} aria-haspopup="menu" onClick={(e) => openMenuAt(e.currentTarget, [
@@ -49,7 +51,7 @@ export function GridCellsTable({ cells, projectId, hosts, isRepo, onChange, onCh
               { id: 'clear', label: tr('Wyczyść zadania'), onSelect: () => setTasks(undefined) },
             ])} />
           )}
-        </span>
+        </span>}
         {hasMore && <span className="grid-dialog-label">{tr('Folder')}</span>}
         {hasMore && isRepo && (
           <Checkbox className="grid-cells-copy" testId="dialog-grid-worktree-all" checked={copies === 0 ? false : copies === local.length ? true : 'mixed'} label={tr('Osobna kopia')}
@@ -74,7 +76,7 @@ export function GridCellsTable({ cells, projectId, hosts, isRepo, onChange, onCh
                     ])} />
                   )}
                 </span>
-              ) : <span />}
+              ) : hasTasks && <span />}
               {hasMore && (cell.sshHostId || cell.worktree ? <span /> : (
                 <Input testId="dialog-grid-cell-dir" aria-label={label(tr('Folder'))} placeholder={tr('katalog projektu')} value={cell.dir ?? ''}
                   title={tr('Folder startowy: względny do katalogu projektu albo ścieżka bezwzględna')} onChange={(dir) => set(i, { dir: dir || undefined })} onKeyDown={onKeyDown} />

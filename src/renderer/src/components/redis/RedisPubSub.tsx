@@ -69,7 +69,7 @@ export default function RedisPubSub({ tabId, sessionId, readOnly }: RedisViewPro
       />
       <form className="redis-bar" onSubmit={(e) => { e.preventDefault(); void subscribe(hasGlob ? 'patterns' : 'channels'); }}>
         <Input testId="redis-sub-input" className="redis-sub-input" value={target} placeholder={tr('Kanał lub wzorzec')} aria-label={tr('Kanał lub wzorzec')} onChange={setTarget} />
-        <Button testId="redis-sub" type="submit" disabled={!target.trim()}>{tr('Subskrybuj')}</Button>
+        <Button className="redis-bar-send" testId="redis-sub" type="submit" disabled={!target.trim()}>{tr('Subskrybuj')}</Button>
       </form>
       {(state?.channels.length || state?.patterns.length) ? (
         <div className="redis-chips" aria-label={tr('Subskrypcje')}>
@@ -86,7 +86,7 @@ export default function RedisPubSub({ tabId, sessionId, readOnly }: RedisViewPro
         <form className="redis-bar redis-publish" onSubmit={(e) => { e.preventDefault(); void publish(); }}>
           <Input testId="redis-pub-channel" className="redis-pub-channel" value={channel} placeholder={tr('Kanał')} aria-label={tr('Kanał')} onChange={setChannel} />
           <Input testId="redis-pub-message" className="redis-pub-message" value={message} placeholder={tr('Wiadomość')} aria-label={tr('Wiadomość')} onChange={setMessage} />
-          <Button testId="redis-publish-btn" type="submit" disabled={!channel}>{tr('Opublikuj')}</Button>
+          <Button className="redis-bar-send" testId="redis-publish-btn" type="submit" disabled={!channel}>{tr('Opublikuj')}</Button>
         </form>
       )}
       <FootBar testId="redis-foot" count={<>

@@ -6,6 +6,8 @@
 .mcp-app-dot { flex: none; width: var(--swatch-size); height: var(--swatch-size); border-radius: 50%; box-shadow: inset 0 0 0 1px var(--surface-active); background: var(--mcp-app-color, var(--text-muted)); }
 .mcp-app-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mcp-app-text { max-height: 50vh; margin: 0; overflow-y: auto; line-height: 1.5; overflow-wrap: anywhere; white-space: pre-wrap; }
+/* The buttons of a password or a host key stand like those in the foot of a dialog. */
+.mcp-app-body .ssh-actions { gap: var(--space-4); margin-top: var(--space-4); }
 .mcp-app-diff { overflow: hidden; border-radius: var(--radius-sm); background: var(--surface-code); }
 .mcp-app-diff .git-diff { max-height: 45vh; zoom: 1; }
 .mcp-app-diff .git-diff:focus-visible { outline: 1px solid var(--focus-line); outline-offset: -1px; box-shadow: var(--focus-ring); }

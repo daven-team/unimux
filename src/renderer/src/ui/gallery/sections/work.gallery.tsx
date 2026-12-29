@@ -104,6 +104,7 @@ export const section: GallerySection = {
       <div style={side}>
         <div style={{ width: 420 }}><Facts items={[{ label: 'Model', value: 'Sonnet, medium' }, { label: 'Cost', value: '$0.42' }, { label: 'Folder', value: 'D:/work/atlas' }, { label: 'Branch', value: 'main' }, { label: 'Left out', value: null }]} /></div>
         <div style={{ width: NARROW }}><Facts items={[{ label: 'Zuletzt verwendetes Arbeitsverzeichnis', value: 'D:/Projekte/kundenverwaltung/anwendung/quelltext' }, { label: 'Verschlüsselung', value: 'TLS 1.3' }, { label: 'Kosten', value: '0,42 $' }]} /></div>
+        <div style={{ width: NARROW }}><Facts longNames items={[{ label: 'total_connections_received', value: '1204' }, { label: 'role', value: 'master' }]} /></div>
       </div>
     </>
   ),

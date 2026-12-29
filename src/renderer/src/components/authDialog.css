@@ -16,17 +16,16 @@
 .command-head-text { display: flex; flex: 1; flex-direction: column; gap: var(--space-1); min-width: 0; font-size: var(--text-lg); overflow-wrap: anywhere; }
 .command-head-text strong { font-weight: var(--weight-semibold); }
 .command-small { margin: 0; color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.45; }
-/* A band that moves along the bar: it says that work goes on, not how much is left. Like the shimmer of a skeleton it moves by
-   transform alone, exists only while something runs and pauses while the window is hidden; a still band with reduced motion. */
+/* A band that moves along the bar: it says that work goes on, not how much is left. Like the line over a table that is being read it moves
+   by transform alone, exists only while something runs and pauses while the window is hidden; a still band with reduced motion. */
 .command-bar { position: relative; overflow: hidden; height: var(--meter-h-sm); border-radius: var(--radius-pill); background: var(--surface-track); }
 .command-bar::after {
-  content: ''; position: absolute; inset: 0;
-  background: linear-gradient(90deg, transparent, var(--accent), transparent);
-  transform: translateX(-100%); will-change: transform;
-  animation: ui-skeleton-shimmer var(--dur-shimmer) steps(96) infinite;
+  content: ''; position: absolute; inset: 0 auto 0 0; width: 28%; border-radius: inherit; background: var(--accent);
+  will-change: transform; animation: command-bar var(--dur-shimmer) steps(96) infinite;
 }
+@keyframes command-bar { from { transform: translateX(-100%); } to { transform: translateX(360%); } }
 @media (prefers-reduced-motion: reduce) {
-  .command-bar::after { animation: none; transform: none; opacity: .5; }
+  .command-bar::after { left: 36%; animation: none; }
 }
 html[data-window-shown='false'] .command-bar::after { animation-play-state: paused; }
 

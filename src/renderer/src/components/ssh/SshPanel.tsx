@@ -256,7 +256,7 @@ export const SshPanel = memo(function SshPanel() {
   return (
     <div data-testid="ssh-panel" className="sidebar-content ssh-panel">
       <div className="ssh-panel-top">
-        <SegmentedControl testId="ssh-sections" ariaLabel="SSH" value={section} options={[{ value: 'hosts', label: tr('Hosty'), testId: 'ssh-section-hosts' }, { value: 'keys', label: tr('Klucze'), testId: 'ssh-section-keys' }]}
+        <SegmentedControl testId="ssh-sections" className="ssh-sections" ariaLabel="SSH" value={section} options={[{ value: 'hosts', label: tr('Hosty'), testId: 'ssh-section-hosts' }, { value: 'keys', label: tr('Klucze'), testId: 'ssh-section-keys' }]}
           onChange={(next: SshSection) => { setQuery(''); setChosen([]); useSshStore.setState({ section: next }); }} />
         {!isEmpty && <SearchField testId="ssh-search" placeholder={tr('Szukaj')} aria-label={tr('Szukaj')} value={query} onChange={setQuery} />}
         {vault?.storage === 'unavailable' && <NotKept />}

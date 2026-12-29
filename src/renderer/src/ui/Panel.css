@@ -5,7 +5,7 @@
   min-height: var(--panel-head-h); padding: 0 var(--space-3) 0 var(--space-6);
   font-family: var(--font-ui);
 }
-.ui-panel-header--subtitle { padding-top: var(--space-2); padding-bottom: var(--space-2); }
+.ui-panel-header--subtitle { padding-top: var(--space-4); padding-bottom: var(--space-4); }
 .ui-panel-header__text { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; }
 .ui-panel-header__title {
   margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
