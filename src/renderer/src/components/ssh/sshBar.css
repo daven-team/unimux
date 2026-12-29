@@ -44,7 +44,7 @@
 .ssh-bar-cols thead th { padding-bottom: var(--space-1); font-size: var(--text-xs); }
 .ssh-bar-mount { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
 .ssh-bar-pct.full { color: var(--status-danger); }
-.ssh-bar-table tr.self td { color: var(--accent-text); }
+.ssh-bar-table tr.self td { color: var(--text-primary); font-weight: var(--weight-medium); }
 /* Your own session last, set off from the others above it. */
 .ssh-bar-table tbody tr.self:not(:first-child) td { padding-top: var(--space-1); border-top: 1px solid var(--border-subtle); }
 .ssh-bar-you { margin-left: var(--space-3); color: var(--text-secondary); }

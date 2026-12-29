@@ -61,9 +61,9 @@ html[data-window-shown='false'] .command-bar::after { animation-play-state: paus
   border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--surface-card);
 }
 .install-option:hover { border-color: var(--text-muted); }
-.install-option:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
-.install-option:has(input:focus-visible) { outline: 1px solid var(--accent); box-shadow: var(--focus-ring); }
-.install-option input { margin: var(--space-1) 0 0; accent-color: var(--accent); outline: none; }
+.install-option:has(input:checked) { border-color: var(--primary); background: var(--surface-selected); }
+.install-option:has(input:focus-visible) { outline: 1px solid var(--focus-line); box-shadow: var(--focus-ring); }
+.install-option input { margin: var(--space-1) 0 0; accent-color: var(--primary); outline: none; }
 .install-option-main { display: flex; flex: 1; flex-direction: column; gap: var(--space-2); min-width: 0; }
 .install-option-name { display: flex; align-items: center; gap: var(--space-4); font-weight: var(--weight-semibold); }
 .install-option-text { color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.4; }

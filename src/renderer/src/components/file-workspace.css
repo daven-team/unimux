@@ -23,7 +23,7 @@
 .tree-sticky-rows > .file-entry { right: var(--space-4); left: var(--space-4); z-index: 1; background: var(--surface-sidebar); }
 .tree-sticky-rows > .file-entry:last-child { z-index: 0; }
 .tree-sticky-rows > .file-entry:hover { background: linear-gradient(var(--surface-hover), var(--surface-hover)) var(--surface-sidebar); }
-.tree-sticky-rows > .file-entry.selected { background: linear-gradient(var(--accent-soft), var(--accent-soft)) var(--surface-sidebar); }
+.tree-sticky-rows > .file-entry.selected { background: linear-gradient(var(--surface-selected), var(--surface-selected)) var(--surface-sidebar); }
 /* Indent guides: one thin line per parent level under that level's chevron (deep levels are packed closer, see shared/treeRows.ts). */
 .tree-guides { position: absolute; top: 0; bottom: 0; left: 0; width: 0; pointer-events: none; }
 .tree-guides > span { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--border-subtle); }

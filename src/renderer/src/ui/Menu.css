@@ -27,7 +27,7 @@
 }
 .ui-menu__item:hover, .ui-menu__item.is-hover, .ui-menu__item.is-open { background: var(--surface-hover); }
 .ui-menu__item:focus-visible, .ui-menu__item.is-focus {
-  background: var(--surface-active); outline: 1px solid var(--accent); outline-offset: -1px; box-shadow: var(--focus-ring);
+  background: var(--surface-active); outline: 1px solid var(--focus-line); outline-offset: -1px; box-shadow: var(--focus-ring);
 }
 .ui-menu__item--danger { color: var(--status-danger); }
 .ui-menu__item[aria-disabled='true'] { opacity: .45; cursor: default; }
@@ -44,7 +44,7 @@
 .ui-menu__item:has(.ui-menu__description) { padding-top: var(--space-2); }
 .ui-menu__swatch {
   display: inline-block; width: var(--swatch-size); height: var(--swatch-size); margin-right: var(--space-4);
-  border-radius: var(--radius-pill); vertical-align: 0; box-shadow: inset 0 0 0 1px var(--surface-active);
+  border-radius: var(--radius-pill); vertical-align: 0; box-shadow: inset 0 0 0 1px var(--border-subtle);
 }
 .ui-menu__shortcut { flex: none; margin-left: var(--space-6); color: var(--text-secondary); font-size: var(--text-sm); white-space: nowrap; }
 .ui-menu__arrow { flex: none; display: grid; place-items: center; margin-left: var(--space-4); color: var(--text-secondary); }
@@ -57,9 +57,9 @@
 }
 .ui-menu__colors { display: flex; flex-wrap: wrap; gap: var(--space-3); padding: var(--space-2) var(--space-4) var(--space-3); }
 .ui-menu__color {
-  width: var(--icon-lg); height: var(--icon-lg); margin: 0; padding: 0; border: 0; border-radius: var(--radius-xs); cursor: pointer;
+  width: var(--icon-lg); height: var(--icon-lg); margin: 0; padding: 0; border: 0; border-radius: var(--radius-xs); box-shadow: inset 0 0 0 1px var(--border-subtle); cursor: pointer;
 }
 .ui-menu__color:hover, .ui-menu__color.is-hover { box-shadow: inset 0 0 0 1px var(--text-primary); }
-.ui-menu__color:focus-visible, .ui-menu__color.is-focus { outline: 1px solid var(--accent); outline-offset: 1px; box-shadow: var(--focus-ring); }
+.ui-menu__color:focus-visible, .ui-menu__color.is-focus { outline: 1px solid var(--focus-line); outline-offset: 1px; box-shadow: var(--focus-ring); }
 /* With a lead column, headers and colour rows line up with the labels. */
 .ui-menu--lead > .ui-menu__header, .ui-menu--lead > .ui-menu__colors { padding-left: calc(var(--space-4) * 2 + var(--icon-md)); }

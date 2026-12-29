@@ -58,7 +58,8 @@
 .answer { flex: none; height: var(--control-h-lg); padding: 0 var(--space-6); border-radius: var(--radius-pill); background: var(--surface-field); font-weight: var(--weight-semibold); }
 .answer:hover { background: var(--surface-track); }
 .is-deny { order: -1; margin-right: auto; }
-.is-allow, .is-allow:hover { background: var(--text-primary); color: var(--text-on-accent); }
+.is-allow { background: var(--primary); color: var(--primary-text); }
+.is-allow:hover { background: var(--primary-hover); }
 .answer[disabled], .choice[disabled] { opacity: .45; }
 .choices { display: grid; gap: var(--space-2); }
 .choice { display: block; place-items: normal; text-align: start; padding: var(--space-3) var(--space-5); border-radius: var(--radius-sm); background: var(--surface-field); }

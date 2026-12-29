@@ -15,7 +15,7 @@
 }
 .ui-gallery-nav-link:hover, .ui-gallery-nav-link.is-hover,
 .ui-gallery-nav-link:focus-visible, .ui-gallery-nav-link.is-focus { background: var(--surface-hover); color: var(--text-primary); }
-.ui-gallery-nav-link:focus-visible, .ui-gallery-nav-link.is-focus { outline: 1px solid var(--accent); box-shadow: var(--focus-ring); }
+.ui-gallery-nav-link:focus-visible, .ui-gallery-nav-link.is-focus { outline: 1px solid var(--focus-line); box-shadow: var(--focus-ring); }
 .ui-gallery-main { overflow: auto; padding: calc(var(--space-8) + var(--space-6)) var(--space-8) var(--space-8); }
 .ui-gallery-heading { margin: 0 0 var(--space-6); font-size: var(--text-2xl); font-weight: var(--weight-semibold); }
 .ui-gallery-section { padding: var(--space-6) 0; border-top: 1px solid var(--border-subtle); }

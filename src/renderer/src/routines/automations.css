@@ -6,7 +6,7 @@
 .automation-art > * { fill: none; stroke: var(--border-subtle); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .automation-art > .automation-art__tile { fill: var(--surface-card); }
 .automation-art > .automation-art__line { stroke: var(--text-muted); stroke-opacity: .6; stroke-width: 2; }
-.automation-art > .automation-art__touch { stroke: var(--accent); stroke-opacity: .5; }
+.automation-art > .automation-art__touch { stroke: var(--text-muted); stroke-opacity: .6; }
 @keyframes automation-art-in { from { opacity: 0; } }
 @media (max-height: 599px), (forced-colors: active) { .automation-art { display: none; } }
 @media (prefers-reduced-motion: reduce) { .automation-art { animation: none; } }
@@ -27,7 +27,7 @@ html[data-window-shown='false'] .automation-art { animation-play-state: paused; 
   display: flex; flex: 1; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-5); min-width: 0; min-height: 52px; padding: var(--space-4) var(--space-4) var(--space-4) var(--space-5);
   border: 0; border-radius: var(--radius-lg); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
 }
-.automation__main:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; box-shadow: var(--focus-ring); }
+.automation__main:focus-visible { outline: 1px solid var(--focus-line); outline-offset: -1px; box-shadow: var(--focus-ring); }
 .automation__main > .ui-icon { flex: none; color: var(--text-secondary); }
 .automation__text { display: flex; flex: 1 1 260px; flex-direction: column; min-width: 0; line-height: 1.5; }
 .automation__name { font-size: var(--text-lg); font-weight: var(--weight-medium); overflow-wrap: anywhere; }
@@ -95,7 +95,7 @@ html[data-window-shown='false'] .automation-art { animation-play-state: paused; 
 .workflow-steps { display: flex; flex-direction: column; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
 .workflow-step { position: relative; display: flex; align-items: center; gap: var(--space-1); padding-right: var(--space-2); border-radius: var(--radius-sm); }
 .workflow-step:hover { background: var(--surface-hover); }
-.workflow-step[data-selected] { background: var(--accent-soft); }
+.workflow-step[data-selected] { background: var(--surface-selected); }
 .workflow-step[data-dragged] { opacity: .5; }
 .workflow-step__grip { display: inline-flex; flex: none; padding: var(--space-3) var(--space-1); color: var(--text-secondary); cursor: grab; opacity: 0; }
 .workflow-step:hover .workflow-step__grip, .workflow-step:focus-within .workflow-step__grip { opacity: 1; }
@@ -103,7 +103,7 @@ html[data-window-shown='false'] .automation-art { animation-play-state: paused; 
   display: flex; flex: 1; align-items: center; gap: var(--space-4); min-width: 0; padding: var(--space-3) var(--space-2); border: 0; border-radius: var(--radius-xs);
   background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
 }
-.workflow-step__main:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; box-shadow: var(--focus-ring); }
+.workflow-step__main:focus-visible { outline: 1px solid var(--focus-line); outline-offset: -1px; box-shadow: var(--focus-ring); }
 .workflow-step__main > .ui-icon { flex: none; color: var(--text-secondary); }
 .workflow-step__text { display: flex; flex-direction: column; min-width: 0; line-height: 1.45; }
 .workflow-step__title, .workflow-step__summary { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -286,7 +286,7 @@ describe('primitive CSS', () => {
     const dir = join(__dirname, '../src/renderer/src/ui');
     for (const f of readdirSync(dir).filter((n) => n.endsWith('.css'))) {
       const css = readFileSync(join(dir, f), 'utf8');
-      for (const m of css.matchAll(/([^{}]*:focus-visible[^{]*)\{([^}]*)\}/g)) expect(m[2], `${f} ${m[1].trim()}`).toMatch(/outline\s*:\s*1px solid var\(--accent\)/);
+      for (const m of css.matchAll(/([^{}]*:focus-visible[^{]*)\{([^}]*)\}/g)) expect(m[2], `${f} ${m[1].trim()}`).toMatch(/outline\s*:\s*1px solid var\(--focus-line\)/);
     }
   });
   it('no renderer layer sits above the tooltip (--z-tooltip: 500) except the native caption strip', () => {

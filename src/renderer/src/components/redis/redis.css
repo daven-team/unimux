@@ -19,7 +19,7 @@
 .redis-vspace { position: relative; }
 .redis-vrow { position: absolute; right: 0; left: 0; }
 /* The keyboard row of a focused list (aria-activedescendant). */
-.redis-vlist:focus-visible .redis-vrow.active > * { outline: 1px solid var(--accent); box-shadow: var(--focus-ring); }
+.redis-vlist:focus-visible .redis-vrow.active > * { outline: 1px solid var(--focus-line); box-shadow: var(--focus-ring); }
 .redis-key-list { padding-bottom: 0; }
 .redis-vlist > .redis-load-more { display: flex; margin: var(--space-2) auto; }
 
@@ -38,7 +38,7 @@
 /* A name and what it holds, like the facts of a thing. */
 .redis-item { display: flex; align-items: center; gap: var(--space-5); box-sizing: border-box; height: 100%; padding: 0 var(--space-4); border-radius: var(--radius-sm); font-size: var(--text-md); cursor: default; }
 .redis-item:hover { background: var(--surface-hover); }
-.redis-item.current { background: var(--accent-soft); }
+.redis-item.current { background: var(--surface-selected); }
 .redis-item-field, .redis-item-value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .redis-item-field { color: var(--text-secondary); }
 .redis-item-value { flex: 1; color: var(--text-primary); }
@@ -86,11 +86,11 @@
 .rr.array .rr.array { padding-left: var(--space-7); }
 .rr-index { color: var(--text-secondary); }
 .rr.map { margin: var(--space-1) 0; border-collapse: collapse; }
-.rr.map th { padding: 1px var(--space-5) 1px 0; color: var(--accent-text); font-weight: var(--weight-regular); text-align: left; vertical-align: top; }
+.rr.map th { padding: 1px var(--space-5) 1px 0; color: var(--text-secondary); font-weight: var(--weight-regular); text-align: left; vertical-align: top; }
 .rr.map td { padding: 1px 0; }
 .redis-console .redis-show-more { margin: var(--space-1) 0 var(--space-1) var(--space-5); }
 .redis-console-input { position: relative; display: flex; flex: none; align-items: center; gap: var(--space-4); min-height: var(--control-h-lg); margin: 0 var(--space-4) var(--space-4); padding: 0 var(--space-4); border-radius: var(--radius-sm); background: var(--surface-field); }
-.redis-console-input:has(.redis-console-line:focus-visible) { outline: 1px solid var(--accent); outline-offset: -1px; box-shadow: var(--focus-ring); }
+.redis-console-input:has(.redis-console-line:focus-visible) { outline: 1px solid var(--focus-line); outline-offset: -1px; box-shadow: var(--focus-ring); }
 .redis-console-line { flex: 1; min-width: 0; padding: 0; border: 0; background: transparent; color: var(--text-primary); font-family: inherit; font-size: var(--text-md); outline: none; }
 .redis-console-line::placeholder { color: var(--text-muted); }
 .redis-suggest {
@@ -99,7 +99,7 @@
 }
 .redis-suggest li { padding: var(--space-2) var(--space-4); border-radius: var(--radius-xs); color: var(--text-secondary); cursor: pointer; }
 .redis-suggest li:hover { background: var(--surface-hover); color: var(--text-primary); }
-.redis-suggest li.on { background: var(--accent-soft); color: var(--accent-text); }
+.redis-suggest li.on { background: var(--surface-selected); color: var(--text-primary); }
 
 /* ── Pub/Sub ── */
 .redis-pubsub, .redis-server { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
@@ -113,7 +113,7 @@
 .redis-sub-chip .redis-data { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .redis-msg-row { display: grid; grid-template-columns: 88px minmax(80px, 22%) minmax(0, 1fr); gap: var(--space-5); align-items: center; box-sizing: border-box; height: 100%; padding: 0 var(--space-4); border-radius: var(--radius-sm); cursor: default; }
 .redis-msg-row:hover { background: var(--surface-hover); }
-.redis-msg-row.current { background: var(--accent-soft); }
+.redis-msg-row.current { background: var(--surface-selected); }
 .redis-msg-channel, .redis-msg-payload { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .redis-msg-channel { color: var(--text-secondary); }
 .redis-msg-pattern { margin-left: var(--space-3); color: var(--text-muted); font-size: var(--text-xs); }

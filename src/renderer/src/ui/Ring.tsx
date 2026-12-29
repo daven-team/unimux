@@ -39,7 +39,7 @@ export function Ring({ outer, inner, tone, provider, pace, size = RING_SIZE, lab
   const c = size / 2;
   const radii = ringRadii(size);
   const arcs = ringArcs({ outer, inner, size, pace });
-  const byProvider = tone === 'neutral' || tone === 'provider';
+  const byProvider = tone === 'provider' || (tone === 'neutral' && provider !== undefined);
   const style = { width: size, height: size, ...(byProvider ? { '--ui-tone': providerVar(provider ?? 'custom') } : null) } as CSSProperties;
   // The pace tick crosses the outer stroke and stays inside the box (the outer edge is half a pixel in).
   const tick = arcs.outer && arcs.paceAngle != null

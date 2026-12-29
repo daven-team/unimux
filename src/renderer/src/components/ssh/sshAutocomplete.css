@@ -3,13 +3,13 @@
 .ssh-ac { position: absolute; z-index: var(--z-sticky); box-sizing: border-box; min-width: 220px; max-width: min(640px, calc(100% - var(--space-4))); padding: var(--space-2); overflow-x: hidden; overflow-y: auto; border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--surface-popover); box-shadow: var(--shadow-popover); line-height: 1.45; }
 .ssh-ac-item { display: flex; align-items: center; gap: var(--space-4); padding: var(--space-1) var(--space-4); border-radius: var(--radius-xs); color: var(--text-primary); white-space: pre; cursor: pointer; }
 .ssh-ac-item:hover { background: var(--surface-hover); }
-.ssh-ac-item.sel, .ssh-ac-item.sel:hover { background: var(--accent-soft); }
+.ssh-ac-item.sel, .ssh-ac-item.sel:hover { background: var(--surface-selected); }
 /* A folder on the server (path completion), told apart from the files like `ls` does it. */
 .ssh-ac-item.dir .ssh-ac-text { color: var(--status-waiting); }
 .ssh-ac-kind { flex: none; display: grid; place-items: center; width: var(--icon-sm); color: var(--text-secondary); }
-.ssh-ac-item.sel .ssh-ac-kind { color: var(--accent-text); }
+.ssh-ac-item.sel .ssh-ac-kind { color: var(--text-primary); }
 .ssh-ac-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.ssh-ac-text mark { background: none; color: var(--accent-text); font-weight: var(--weight-semibold); }
+.ssh-ac-text mark { background: none; color: var(--text-primary); font-weight: var(--weight-semibold); }
 .ssh-ac-label { flex: 0 1 auto; max-width: 40%; overflow: hidden; color: var(--text-secondary); font-family: var(--font-ui); font-size: var(--text-xs); text-overflow: ellipsis; }
 .ssh-ac-foot { margin-top: var(--space-2); padding: var(--space-2) var(--space-4) 0; overflow: hidden; border-top: 1px solid var(--border-subtle); color: var(--text-muted); font-family: var(--font-ui); font-size: var(--text-xs); text-overflow: ellipsis; white-space: nowrap; }
 

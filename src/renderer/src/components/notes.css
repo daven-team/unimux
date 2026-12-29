@@ -15,7 +15,7 @@
   background: transparent; color: var(--text-primary); font-family: var(--font-ui); font-size: var(--text-md); font-weight: var(--weight-semibold);
 }
 .note-name:hover { border-color: var(--border-subtle); }
-.note-name:focus-visible { border-color: var(--accent); outline: 1px solid var(--accent); outline-offset: -1px; box-shadow: var(--focus-ring); }
+.note-name:focus-visible { border-color: var(--focus-line); outline: 1px solid var(--focus-line); outline-offset: -1px; box-shadow: var(--focus-ring); }
 .note-editor-foot { display: flex; align-items: center; gap: var(--space-5); flex-wrap: wrap; min-height: 22px; padding: var(--space-3) var(--space-5); font-size: var(--text-xs); }
 .note-editor-tools { flex-wrap: wrap; row-gap: var(--space-2); }
 .note-body { flex: 1; min-height: 0; display: flex; }
@@ -41,7 +41,7 @@
   display: inline-block; padding: 0 var(--space-3); border-radius: var(--radius-xs); background: var(--surface-field); color: var(--text-secondary); font-size: .88em; line-height: 1.55;
   cursor: pointer; transition: background-color var(--dur-fast) var(--ease-standard), color var(--dur-fast) var(--ease-standard);
 }
-.note-preview .markdown-preview .md-tag:hover { background: var(--accent-soft); color: var(--accent-text); }
+.note-preview .markdown-preview .md-tag:hover { background: var(--surface-selected); color: var(--text-primary); }
 .note-preview .markdown-preview li.md-task.done > .md-task-text,
 .note-preview .markdown-preview li.md-task.done > p > .md-task-text { color: var(--text-muted); text-decoration: line-through; }
 .note-preview .markdown-preview img.note-image { display: block; max-width: 100%; height: auto; margin: 6px 0; border-radius: var(--radius-sm); border: 1px solid var(--border-subtle); }

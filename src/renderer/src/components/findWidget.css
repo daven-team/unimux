@@ -29,13 +29,13 @@
 /* Matches in the rendered previews (CSS Custom Highlight API, see MarkdownPreview.tsx); the editor and the terminal have the same
    colours. */
 ::highlight(mc-find) { background-color: var(--find-match); }
-::highlight(mc-find-current) { background-color: var(--status-warning); color: var(--text-on-accent); }
+::highlight(mc-find-current) { background-color: var(--find-current); color: var(--text-on-find); }
 
 /* Matches drawn as <mark> by the windowed views (diffs, tables, large files: itemFind.tsx), in the same colours. */
 mark.find-mark { background-color: var(--find-match); color: inherit; }
-mark.find-mark.current { background-color: var(--status-warning); color: var(--text-on-accent); }
+mark.find-mark.current { background-color: var(--find-current); color: var(--text-on-find); }
 /* The table cell that holds the current match (its text may be cut off by the column width). */
-.data-cell.find-current { box-shadow: inset 0 0 0 1px var(--status-warning); background: var(--status-warning-soft); }
+.data-cell.find-current { box-shadow: inset 0 0 0 1px var(--find-current); background: var(--status-warning-soft); }
 .git-diff { outline: none; }
 
 /* A preview with find: the scroller fills it, the widget floats over the scroller's top right corner. */

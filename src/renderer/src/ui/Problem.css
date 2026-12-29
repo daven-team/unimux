@@ -14,7 +14,7 @@
   box-sizing: border-box; width: 100%; max-height: 160px; margin: 0; padding: var(--space-4) var(--space-5); overflow: auto; border-radius: var(--radius-sm);
   background: var(--surface-chrome); color: var(--text-secondary); font-family: var(--font-mono); font-size: var(--text-xs); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text;
 }
-.ui-problem__raw:focus-visible { outline: 1px solid var(--accent); outline-offset: 0; box-shadow: var(--focus-ring); }
+.ui-problem__raw:focus-visible { outline: 1px solid var(--focus-line); outline-offset: 0; box-shadow: var(--focus-ring); }
 
 @container (min-width: 480px) {
   .ui-problem__row { grid-template-columns: auto minmax(0, 1fr) auto; }

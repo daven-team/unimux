@@ -41,7 +41,7 @@ function rules(text: string): Rule[] {
 function focusDrawnOtherwise({ selector, body }: Rule): boolean {
   if (!/:focus/.test(selector) || FOCUS_ALLOWED.some((a) => selector.includes(a))) return false;
   if (!/(^|[;\s])(outline|border|box-shadow)[a-z-]*\s*:/.test(body)) return false;
-  return /:focus(?!-visible)/.test(selector) || !/outline:\s*1px solid var\(--accent\)/.test(body) || !/box-shadow:[^;]*var\(--focus-ring\)/.test(body);
+  return /:focus(?!-visible)/.test(selector) || !/outline:\s*1px solid var\(--focus-line\)/.test(body) || !/box-shadow:[^;]*var\(--focus-ring\)/.test(body);
 }
 
 describe('1.3.0 bug sweep: styles', () => {
@@ -61,11 +61,11 @@ describe('1.3.0 bug sweep: styles', () => {
     expect(IMPORTANT_ALLOWED.filter((f) => !found.includes(f)), 'allowed but gone').toEqual([]);
   });
   it('draws focus one way', () => {
-    const ring = 'outline: 1px solid var(--accent); box-shadow: var(--focus-ring);';
+    const ring = 'outline: 1px solid var(--focus-line); box-shadow: var(--focus-ring);';
     const drawnOtherwise = (text: string) => rules(text).some(focusDrawnOtherwise);
     expect(drawnOtherwise(`.a:focus-visible,\n.b:focus-visible {\n  ${ring}\n}`)).toBe(false);
     expect(drawnOtherwise('.a:hover .b, .b:focus-visible { opacity: 1; }')).toBe(false);
-    for (const bad of [`.a:focus { ${ring} }`, '.a:focus-visible { outline: none; }', '.a:focus-within { border-color: var(--accent); }', '@media print { .a:focus-visible { box-shadow: var(--focus-ring); } }']) {
+    for (const bad of [`.a:focus { ${ring} }`, '.a:focus-visible { outline: none; }', '.a:focus-within { border-color: var(--focus-line); }', '@media print { .a:focus-visible { box-shadow: var(--focus-ring); } }']) {
       expect(drawnOtherwise(bad), bad).toBe(true);
     }
     expect(css.flatMap(({ file, lines }) => rules(lines.join('\n')).filter(focusDrawnOtherwise).map((r) => `${file}:${r.line} ${r.selector}`))).toEqual([]);

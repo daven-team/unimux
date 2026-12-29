@@ -17,6 +17,6 @@ button { all: unset; box-sizing: border-box; display: grid; place-items: center;
 /* A number is no state: grey, not a colour that asks for something. */
 .count {
   width: auto; min-width: var(--icon-lg); padding: 0 var(--space-2); border-radius: var(--radius-sm);
-  background: var(--text-secondary); color: var(--text-on-accent);
+  background: var(--text-secondary); color: var(--text-inverse);
   font-size: var(--text-xs); font-weight: var(--weight-semibold); line-height: var(--icon-lg); text-align: center;
 }

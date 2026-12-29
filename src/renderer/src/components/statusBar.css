@@ -7,7 +7,7 @@
 }
 /* As high as the bar: the pointer finds them at the very edge of the screen, and a focus ring outside them would be cut there. */
 .statusbar .ui-button { flex: none; height: auto; border-radius: var(--radius-xs); font-size: var(--text-xs); font-weight: var(--weight-regular); font-variant-numeric: tabular-nums; }
-.statusbar .ui-button:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; box-shadow: var(--focus-ring); }
+.statusbar .ui-button:focus-visible { outline: 1px solid var(--focus-line); outline-offset: -1px; box-shadow: var(--focus-ring); }
 /* The dot stands in a box as large as the busy ring that takes its place, so the version does not move. */
 .statusbar-version .ui-button__label { display: flex; align-items: center; gap: var(--space-2); }
 .statusbar-dot { flex: none; display: grid; place-items: center; width: var(--icon-sm); height: var(--icon-sm); color: var(--text-muted); }

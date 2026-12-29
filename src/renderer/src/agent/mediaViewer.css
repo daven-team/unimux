@@ -5,7 +5,7 @@
 .chat-viewer > .ui-dialog__footer { gap: var(--space-2); padding: var(--space-4) var(--space-6); }
 /* The picture keeps its proportions and never starts larger than it is or than its place. */
 .chat-viewer__stage { position: relative; display: flex; flex: 1; min-width: 0; overflow: auto; outline: none; container-type: size; }
-.chat-viewer__stage:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; box-shadow: var(--focus-ring); }
+.chat-viewer__stage:focus-visible { outline: 1px solid var(--focus-line); outline-offset: -1px; box-shadow: var(--focus-ring); }
 .chat-viewer__stage > img {
   display: block; flex: none; margin: auto; aspect-ratio: var(--picture-w) / var(--picture-h);
   width: calc(min(100cqw, 100cqh * var(--picture-w) / var(--picture-h), var(--picture-w) * 1px) * var(--zoom));

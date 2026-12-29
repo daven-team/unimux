@@ -6,7 +6,7 @@
    The frame is one 1 px ring all around the card: the border of .cell-frame, an overlay with the card's radius that paints
    above the header, the xterm canvases and the cards over the terminal (1.0.8: a border snaps to whole device pixels, so the
    hairline stays one even line at 125 % and 150 % Windows scaling). It takes no room, so the terminal box of cellBodyBox()
-   stays exact. The focused card: the accent on the frame and the static focus ring outside it (never animated). The card
+   stays exact. The focused card: a stronger line on the frame and the static focus ring outside it (never animated). The card
    isolates its stacking, and so do its body (xterm's own layers) and the area under the header (the overlays), so the overlays
    only need the local layers 0 and 1 (the drop hints the sticky layer) and the frame stays on top. */
 .cell {
@@ -22,7 +22,7 @@
   position: absolute; inset: 0; z-index: 1; pointer-events: none;
   border: 1px solid var(--border-subtle); border-radius: inherit;
 }
-.terminal-cell.focused > .cell-frame,
+.terminal-cell.focused > .cell-frame { border-color: var(--border-strong); }
 .terminal-cell.drop > .cell-frame { border-color: var(--accent); }
 
 /* ── header ─────────────────────────────────────────────────────────────── */
@@ -58,7 +58,7 @@
 /* The number for Ctrl+1 to 9 while the key is held (cellNumbers.ts). */
 .terminal-cell .cell-number {
   position: absolute; inset: 0; display: none; place-items: center; border-radius: var(--radius-xs);
-  background: var(--accent); color: var(--text-on-accent); font-size: var(--text-md); font-weight: var(--weight-semibold);
+  background: var(--primary); color: var(--primary-text); font-size: var(--text-md); font-weight: var(--weight-semibold);
 }
 html[data-cell-numbers] .terminal-cell .cell-number { display: grid; }
 

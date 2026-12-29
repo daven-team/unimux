@@ -1,4 +1,4 @@
-/* Tabs: a row of text tabs over a subtle bottom border; the chosen tab is --text-primary with a --tab-indicator accent
+/* Tabs: a row of text tabs over a subtle bottom border; the chosen tab is --text-primary with a --tab-indicator
    underline (an inset shadow, never animated). Every hover, focus and pressed rule has an .is-hover, .is-focus,
    .is-active twin for the gallery. */
 .ui-tabs {
@@ -18,14 +18,14 @@
 
 .ui-tabs__tab:hover, .ui-tabs__tab.is-hover { background-color: var(--surface-hover); color: var(--text-primary); }
 .ui-tabs__tab:active, .ui-tabs__tab.is-active { background-color: var(--surface-active); color: var(--text-primary); }
-.ui-tabs__tab.is-selected { color: var(--text-primary); box-shadow: inset 0 calc(-1 * var(--tab-indicator)) 0 var(--accent); }
+.ui-tabs__tab.is-selected { color: var(--text-primary); box-shadow: inset 0 calc(-1 * var(--tab-indicator)) 0 var(--primary); }
 
 .ui-tabs__tab:focus-visible, .ui-tabs__tab.is-focus {
-  outline: 1px solid var(--accent); outline-offset: -1px; box-shadow: var(--focus-ring);
+  outline: 1px solid var(--focus-line); outline-offset: -1px; box-shadow: var(--focus-ring);
 }
 .ui-tabs__tab.is-selected:focus-visible, .ui-tabs__tab.is-selected.is-focus {
-  outline: 1px solid var(--accent); outline-offset: -1px;
-  box-shadow: inset 0 calc(-1 * var(--tab-indicator)) 0 var(--accent), var(--focus-ring);
+  outline: 1px solid var(--focus-line); outline-offset: -1px;
+  box-shadow: inset 0 calc(-1 * var(--tab-indicator)) 0 var(--primary), var(--focus-ring);
 }
 
 @media (prefers-reduced-motion: reduce) {

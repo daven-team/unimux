@@ -18,6 +18,7 @@ import { useI18n } from '../../i18n';
 import { dropBar, setBarActive, useSshBarStore } from '../../sshBar';
 import { useSshStore } from '../../sshStore';
 import { update, useStore } from '../../store';
+import { ink } from '../../theme/tokens';
 import { toast } from '../../ui/Toast';
 import { isWindowShown, onWindowShown } from '../../windowShown';
 import { openMenu } from '../../ui/ContextMenu';
@@ -180,7 +181,7 @@ function Bar({ cell }: { cell: Cell }) {
     switch (item) {
       case 'host': return <>
         {icon ? (
-          <svg data-testid="ssh-bar-logo" data-brand-color="" className="ssh-bar-logo" viewBox="0 0 24 24" aria-hidden="true" style={{ color: icon.color }}><path fill="currentColor" d={icon.path} /></svg>
+          <svg data-testid="ssh-bar-logo" data-brand-color="" className="ssh-bar-logo" viewBox="0 0 24 24" aria-hidden="true" style={{ color: ink(icon.color) }}><path fill="currentColor" d={icon.path} /></svg>
         ) : <IServer />}
         <span data-testid="ssh-bar-text" className="ssh-bar-text">{name}</span>
       </>;

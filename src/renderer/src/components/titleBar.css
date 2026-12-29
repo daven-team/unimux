@@ -33,10 +33,10 @@ html[data-platform="darwin"] .titlebar-brand.is-collapsed { min-width: 112px; }
 /* The mark grows a little during the moment: the label box must not clip it. */
 .titlebar .brand-trigger .ui-button__label { overflow: visible; }
 .titlebar-brand.brand-fx-aurora { --brand-fx: var(--chart-2); }
-.titlebar-brand.brand-fx-rainbow { --brand-fx: var(--chart-6); }
-.titlebar-brand.brand-fx-ocean { --brand-fx: var(--chart-3); }
-.titlebar-brand.brand-fx-sunset { --brand-fx: var(--chart-1); }
-.titlebar-brand.brand-fx-violet { --brand-fx: var(--chart-4); }
+.titlebar-brand.brand-fx-rainbow { --brand-fx: var(--chart-4); }
+.titlebar-brand.brand-fx-ocean { --brand-fx: var(--chart-1); }
+.titlebar-brand.brand-fx-sunset { --brand-fx: var(--chart-8); }
+.titlebar-brand.brand-fx-violet { --brand-fx: var(--chart-7); }
 .titlebar-brand.is-fx .brand-mark { animation: brand-pop 2.4s var(--ease-standard) both; }
 .brand-burst {
   position: absolute; inset: calc(var(--space-3) * -1) calc(var(--space-4) * -1); z-index: -1; pointer-events: none;
@@ -82,7 +82,7 @@ html[data-window-shown='false'] .brand-burst, html[data-window-shown='false'] .t
 }
 .workspace-tab:hover { background: var(--surface-hover); color: var(--text-primary); }
 .workspace-tab.is-active { background: var(--surface-card); color: var(--text-primary); }
-.workspace-tab:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; box-shadow: var(--focus-ring); }
+.workspace-tab:focus-visible { outline: 1px solid var(--focus-line); outline-offset: -1px; box-shadow: var(--focus-ring); }
 .workspace-tab[draggable="true"] { cursor: grab; }
 .workspace-tab[data-dragging] { opacity: .45; }
 /* Where a dragged tab lands: a thin accent line at the tab's edge. */
@@ -94,7 +94,7 @@ html[data-window-shown='false'] .brand-burst, html[data-window-shown='false'] .t
 .workspace-tab.is-preview .workspace-tab-label { font-style: italic; }
 .workspace-tab .workspace-tab-tag { max-width: 110px; }
 .workspace-tab-rename {
-  width: 130px; height: var(--badge-h); padding: 0 var(--space-2); border: 1px solid var(--accent); border-radius: var(--radius-xs);
+  width: 130px; height: var(--badge-h); padding: 0 var(--space-2); border: 1px solid var(--focus-line); border-radius: var(--radius-xs);
   background: var(--surface-field); color: var(--text-primary); font: inherit; outline: none;
 }
 /* The close button: smaller than the tab, shown on the active and the hovered tab. Its place is always there. */
@@ -107,9 +107,9 @@ html[data-window-shown='false'] .brand-burst, html[data-window-shown='false'] .t
 /* Shared with the detached window's tab (detached.css): the type icon and the unsaved mark. */
 .workspace-tabs .tab-type-icon { flex: none; display: grid; place-items: center; width: var(--icon-md); height: var(--icon-md); opacity: .8; }
 .workspace-tabs .tab-type-icon svg { width: var(--icon-md); height: var(--icon-md); }
-.workspace-tabs .tab-type-icon.is-tinted { color: var(--project-color); opacity: 1; }
+.workspace-tabs .tab-type-icon.is-tinted { color: color-mix(in srgb, var(--project-color) var(--ink-share), var(--text-primary)); opacity: 1; }
 /* The chip of a connection: a rounded square like the project swatches of the sidebar (status dots are round). */
-.workspace-tabs .tab-project { flex: none; width: var(--swatch-size); height: var(--swatch-size); border-radius: calc(var(--swatch-size) / 4); background: var(--project-color, transparent); pointer-events: none; }
+.workspace-tabs .tab-project { flex: none; width: var(--swatch-size); height: var(--swatch-size); border-radius: calc(var(--swatch-size) / 4); background: var(--project-color, transparent); box-shadow: inset 0 0 0 1px var(--border-subtle); pointer-events: none; }
 .file-dirty { color: var(--status-warning); font-size: var(--text-xs); line-height: 1; }
 
 /* The buttons at the strip's ends (two classes: the primitives' own `margin: 0` may load after this file). */

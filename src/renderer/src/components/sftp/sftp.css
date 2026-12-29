@@ -34,7 +34,7 @@
 .sftp-crumb > button:hover { background: var(--surface-active); color: var(--text-primary); }
 .sftp-crumb > button[aria-current='true'] { color: var(--text-primary); }
 .sftp-crumb > button[data-state='drop'] { outline: 1px solid var(--accent); outline-offset: -1px; background: var(--accent-soft); color: var(--text-primary); }
-.sftp-crumb > button:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; box-shadow: var(--focus-ring); }
+.sftp-crumb > button:focus-visible { outline: 1px solid var(--focus-line); outline-offset: -1px; box-shadow: var(--focus-ring); }
 .sftp-crumbs-rest { flex: 1 0 12px; align-self: stretch; }
 .sftp-path-edit { position: relative; flex: 1; min-width: 0; margin: 0 var(--space-2); }
 .sftp-path-suggestions, .sftp-path-error { position: absolute; z-index: var(--z-dropdown); top: calc(100% + var(--space-2)); left: 0; right: 0; box-sizing: border-box; border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--surface-popover); box-shadow: var(--shadow-popover); }
@@ -64,13 +64,13 @@
 .sftp-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .sftp-link { display: inline-flex; flex: none; color: var(--text-secondary); }
 .sftp-list { position: relative; flex: 1; min-height: 0; overflow: auto; outline: none; }
-/* A background only for the selection, tinted while the list has the focus; the keyboard focus is a 1px line on its row,
+/* A background only for the selection, stronger while the list has the focus; the keyboard focus is a 1px line on its row,
    shown only while the keyboard is used (on the list itself while no row has it). */
-.sftp-list:focus-visible:not(:has(.sftp-row.focus)) { outline: 1px solid var(--accent); outline-offset: -1px; box-shadow: var(--focus-ring); }
+.sftp-list:focus-visible:not(:has(.sftp-row.focus)) { outline: 1px solid var(--focus-line); outline-offset: -1px; box-shadow: var(--focus-ring); }
 .sftp-list .sftp-row:hover, .sftp-list .sftp-uprow:hover { background: var(--surface-hover); }
-.sftp-list .sftp-row.on { background: var(--surface-active); color: var(--text-primary); }
-.sftp-list:focus .sftp-row.on { background: var(--accent-soft); }
-.sftp-list:focus-visible .sftp-row.focus { outline: 1px solid var(--accent); outline-offset: -1px; box-shadow: var(--focus-ring); }
+.sftp-list .sftp-row.on { background: var(--surface-hover); color: var(--text-primary); }
+.sftp-list:focus .sftp-row.on { background: var(--surface-selected); }
+.sftp-list:focus-visible .sftp-row.focus { outline: 1px solid var(--focus-line); outline-offset: -1px; box-shadow: var(--focus-ring); }
 .sftp-list .sftp-row.unsafe { opacity: .45; }
 .sftp-list .sftp-row.drop, .sftp-list .sftp-uprow.drop, .sftp-list.drop { outline: 1px solid var(--accent); outline-offset: -1px; background: var(--accent-soft); }
 .sftp-uprow .sftp-name { color: var(--text-secondary); }
@@ -80,7 +80,7 @@
 /* A refresh in progress: the old rows stay, dimmed (no flash to an empty list). */
 .sftp-list.loading .sftp-row, .sftp-list.loading .sftp-uprow { opacity: .6; }
 /* The marquee (rubber band) of a drag over the list, in its content coordinates. */
-.sftp-marquee { position: absolute; z-index: 1; box-sizing: border-box; border: 1px solid var(--accent); border-radius: var(--radius-xs); background: var(--accent-soft); pointer-events: none; }
+.sftp-marquee { position: absolute; z-index: 1; box-sizing: border-box; border: 1px solid var(--text-muted); border-radius: var(--radius-xs); background: var(--surface-hover); pointer-events: none; }
 .sftp-empty-list { padding: var(--space-8) var(--space-5); color: var(--text-secondary); font-size: var(--text-sm); text-align: center; }
 .sftp-foot { border-top: 1px solid var(--border-subtle); margin: 0; padding: 0 var(--space-4) 0 var(--space-6); }
 .sftp-transfers-toggle.active { color: var(--accent-text); }
@@ -108,7 +108,7 @@
 .sftp-transfers { position: relative; display: flex; flex: 0 1 var(--sftp-transfers-height, 220px); flex-direction: column; min-height: 110px; border-top: 1px solid var(--border-subtle); background: var(--surface-card); }
 .sftp-splitter { position: absolute; left: 0; right: 0; top: -4px; z-index: 1; height: 7px; cursor: row-resize; touch-action: none; outline: none; }
 .sftp-splitter::after { content: ''; position: absolute; left: 0; right: 0; top: 2px; height: 3px; background: transparent; transition: background-color var(--dur-fast) var(--ease-standard); }
-.sftp-splitter:hover::after, .sftp-splitter:focus-visible::after, .sftp-splitter.dragging::after { background: var(--accent); }
+.sftp-splitter:hover::after, .sftp-splitter:focus-visible::after, .sftp-splitter.dragging::after { background: var(--focus-line); }
 @media (prefers-reduced-motion: reduce) { .sftp-splitter::after { transition: none; } }
 .sftp-transfers-head { display: flex; flex: none; align-items: center; gap: var(--space-5); box-sizing: border-box; min-width: 0; min-height: var(--panel-head-h); padding: 0 var(--space-5); font-size: var(--text-sm); }
 .sftp-transfers-head > strong { color: var(--text-primary); font-size: var(--text-md); font-weight: var(--weight-semibold); }

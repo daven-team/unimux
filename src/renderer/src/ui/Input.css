@@ -18,7 +18,7 @@
 .ui-input:hover:not(:disabled):not(.is-disabled), .ui-input.is-hover { border-color: var(--text-muted); }
 
 .ui-input:focus-visible, .ui-input--box:has(.ui-input__native:focus-visible), .ui-input.is-focus {
-  border-color: var(--accent); outline: 1px solid var(--accent); outline-offset: -1px; box-shadow: var(--focus-ring);
+  border-color: var(--focus-line); outline: 1px solid var(--focus-line); outline-offset: -1px; box-shadow: var(--focus-ring);
 }
 
 .ui-input[aria-invalid="true"] { border-color: var(--status-danger); }

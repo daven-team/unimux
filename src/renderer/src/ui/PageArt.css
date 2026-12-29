@@ -6,8 +6,8 @@
 .ui-page-art .ui-page-art__line { stroke: var(--text-muted); stroke-opacity: .6; }
 .ui-page-art .ui-page-art__text { stroke: var(--surface-track); stroke-width: 4; }
 .ui-page-art .ui-page-art__bar { stroke: var(--surface-track); stroke-width: 9; }
-.ui-page-art .ui-page-art__soft { stroke: var(--surface-field); stroke-width: 14; }
-.ui-page-art .ui-page-art__touch { stroke: var(--accent); stroke-opacity: .4; }
+.ui-page-art .ui-page-art__soft { stroke: var(--surface-track); stroke-width: 14; }
+.ui-page-art .ui-page-art__touch { stroke: var(--text-muted); stroke-opacity: .6; }
 
 @keyframes ui-page-art-in { from { opacity: 0; } }
 

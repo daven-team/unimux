@@ -10,8 +10,8 @@
 .ui-example-row__icon { color: var(--text-muted); }
 .ui-example-row:hover:not(:disabled), .ui-example-row.is-hover { background: var(--surface-field); }
 .ui-example-row:active:not(:disabled), .ui-example-row.is-active { background: var(--surface-track); }
-.ui-example-row:hover:not(:disabled) > .ui-example-row__icon, .ui-example-row.is-hover > .ui-example-row__icon { color: var(--accent-text); }
-.ui-example-row:focus-visible, .ui-example-row.is-focus { outline: 1px solid var(--accent); outline-offset: 0; box-shadow: var(--focus-ring); }
+.ui-example-row:hover:not(:disabled) > .ui-example-row__icon, .ui-example-row.is-hover > .ui-example-row__icon { color: var(--text-primary); }
+.ui-example-row:focus-visible, .ui-example-row.is-focus { outline: 1px solid var(--focus-line); outline-offset: 0; box-shadow: var(--focus-ring); }
 .ui-example-row:disabled { opacity: .45; cursor: default; }
 
 @media (prefers-reduced-motion: reduce) { .ui-example-row { transition: none; } }

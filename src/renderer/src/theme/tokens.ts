@@ -59,6 +59,9 @@ export const CHART_SERIES: readonly string[] = Object.freeze([1, 2, 3, 4, 5, 6, 
 /** The tints an agent's face can have (`--face-1` to `--face-8`). */
 export const FACE_COLORS: readonly string[] = Object.freeze(['#a9a4f0', '#cba4e6', '#e3a3c4', '#dda68c', '#cdbb95', '#a9c08f', '#6fbfc0', '#8cc0d6']);
 
+/** A colour of a brand or a user as ink (a letter, a glyph): the light theme mixes the colour of the text in, so it can be read. */
+export const ink = (color: string): string => `color-mix(in srgb, ${color} var(--ink-share), var(--text-primary))`;
+
 /** The ground a colour from a file is made readable on, the same here and in `desk/faces.rs` (`BACK`): test/golden/agent-looks.jsonl holds both. */
 export const FACE_GROUND = '#131416';
 
@@ -91,7 +94,7 @@ export interface ThemeColors {
 
 const THEME_COLORS: Readonly<Record<ThemeName, ThemeColors>> = Object.freeze({
   dark: { cardBg: CARD_BG, windowBg: WINDOW_BG, caption: CAPTION_COLORS, find: FIND_COLORS },
-  light: { cardBg: '#ffffff', windowBg: '#f1f1f1', caption: { background: '#f1f1f1', symbol: '#5c5c5c' }, find: { match: '#fde68a', current: '#f59e0b', currentText: '#1a1a1a' } },
+  light: { cardBg: '#ffffff', windowBg: '#f1f1f1', caption: { background: '#f1f1f1', symbol: '#5c5c5c' }, find: { match: '#fbe7a1', current: '#f0a92e', currentText: '#171717' } },
 });
 
 /** The colours of a theme for what is painted by code: terminals, the window buttons, find in a terminal. */

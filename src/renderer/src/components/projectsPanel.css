@@ -22,7 +22,7 @@
   display: grid; place-items: center; margin: 0; padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; cursor: pointer;
 }
 .projects-row > .ui-item-row > .ui-item-media > button:hover { outline: 2px solid var(--surface-track); }
-.projects-row > .ui-item-row > .ui-item-media > button:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; box-shadow: var(--focus-ring); }
+.projects-row > .ui-item-row > .ui-item-media > button:focus-visible { outline: 1px solid var(--focus-line); outline-offset: 1px; box-shadow: var(--focus-ring); }
 
 /* The rows under a project line up with its name. */
 .projects-list .projects-sub { padding-top: var(--space-2); padding-bottom: var(--space-2); padding-left: var(--space-8); font-size: var(--text-sm); }

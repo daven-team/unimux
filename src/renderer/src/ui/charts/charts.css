@@ -31,7 +31,7 @@
 .ui-chart-svg:focus-visible,
 .ui-chart-svg.is-focus {
   box-shadow: var(--focus-ring);
-  outline: 1px solid var(--accent);
+  outline: 1px solid var(--focus-line);
 }
 
 .ui-chart-grid {

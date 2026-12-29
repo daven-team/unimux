@@ -85,7 +85,7 @@
     --status-ok: #14713a; --status-ok-soft: rgba(21, 128, 61, .11);
     --status-warning: #854d0e; --status-warning-soft: rgba(202, 138, 4, .14);
     --status-danger: #b91c1c; --status-danger-soft: rgba(220, 38, 38, .1);
-    --find-match: #fde68a; --find-current: #f59e0b; --text-on-find: #1a1a1a;
+    --find-match: #fbe7a1; --find-current: #f0a92e; --text-on-find: #171717;
     --ink-share: 58%;
     --provider-claude: #b34a25; --provider-codex: #0f7a4a; --provider-opencode: #52525b; --provider-cursor: #4f46e5;
     --provider-grok: #27272a; --provider-gemini: #1a5fd0; --provider-antigravity: #48740e; --provider-copilot: #7c3aed;

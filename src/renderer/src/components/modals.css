@@ -47,7 +47,7 @@
 .modals-colors > button { width: var(--control-h-sm); height: var(--control-h-sm); }
 .modals-colors > button[aria-pressed='true'] { border: 2px solid var(--text-primary); }
 .modals-colors > button:focus-visible, .modals-avatar > button:focus-visible {
-  outline: 1px solid var(--accent); outline-offset: 1px; box-shadow: var(--focus-ring);
+  outline: 1px solid var(--focus-line); outline-offset: 1px; box-shadow: var(--focus-ring);
 }
 
 /* The project editor: the icon (a button that picks an image) beside the name, and the row as the project list shows it. */

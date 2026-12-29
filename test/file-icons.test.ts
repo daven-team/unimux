@@ -94,7 +94,7 @@ describe('pixelPath', () => {
 describe('FileIcon glyphs', () => {
   it.each(FILE_ICON_IDS)('%s is a 16 px SVG drawn at 1:1, without text', (id) => {
     const html = render(mod.FileTypeIcon, { id });
-    expect(html).toMatch(/^<span class="file-type-icon" data-icon="[a-z]+" style="color:#[0-9a-f]{6}" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 16 16"/);
+    expect(html).toMatch(/^<span class="file-type-icon" data-icon="[a-z]+" style="color:color-mix\(in srgb, #[0-9a-f]{6} var\(--ink-share\), var\(--text-primary\)\)" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 16 16"/);
     expect(html).toContain(`data-icon="${id}"`);
     expect(html).not.toMatch(/<text|<image|font-size/i);
     // The pixel-grid shapes use whole-pixel coordinates only.
