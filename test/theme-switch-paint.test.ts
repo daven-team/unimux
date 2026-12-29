@@ -51,10 +51,10 @@ it('paints the caption buttons in the theme on the screen, with the pointer nowh
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(context as never);
   mounted = await mount(h(CaptionButtons));
   const { dark, light } = { dark: themeColors('dark').caption, light: themeColors('light').caption };
-  expect([fills[0], fills.at(-1)]).toEqual([dark.background, dark.symbol]);
+  expect(new Set(fills)).toEqual(new Set([dark.symbol]));
   fills.length = 0;
   await turn(true);
-  expect([fills[0], fills.at(-1)]).toEqual([light.background, light.symbol]);
+  expect(new Set(fills)).toEqual(new Set([light.symbol]));
 });
 
 describe('the find in a terminal', () => {

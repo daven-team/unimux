@@ -75,7 +75,7 @@ describe('design tokens', () => {
         cardBg: t('--surface-card'), windowBg: t('--surface-chrome'),
         // Campbell and the glyphs of 1.1.4 in dark, the text of the app in light.
         terminalText: theme === 'dark' ? '#cccccc' : t('--text-primary'),
-        caption: { background: t('--surface-chrome'), symbol: theme === 'dark' ? '#8a8a8a' : t('--text-secondary'), shade: theme === 'dark' ? [255, 255, 255] : [0, 0, 0] },
+        caption: { symbol: theme === 'dark' ? '#8a8a8a' : t('--text-secondary'), shade: theme === 'dark' ? [255, 255, 255] : [0, 0, 0] },
         find: { match: t('--find-match'), current: t('--find-current'), currentText: t('--text-on-find') },
       });
     }

@@ -56,7 +56,7 @@ describe('caption layout (W1)', () => {
   });
 });
 
-const { background: BACKGROUND, symbol: SYMBOL } = themeColors('dark').caption;
+const BACKGROUND = themeColors('dark').windowBg;
 
 describe('caption painting (W1)', () => {
   /** Records the fills (enough to check colours and that nothing is drawn outside the container). */
@@ -80,45 +80,37 @@ describe('caption painting (W1)', () => {
     };
     return ctx;
   };
-  const paint = (state: { hover?: Partial<Record<CaptionButton, number>>; pressed?: CaptionButton; maximized?: boolean }, line?: number, theme: ThemeName = 'dark') => {
+  const paint = (state: { hover?: Partial<Record<CaptionButton, number>>; pressed?: CaptionButton; maximized?: boolean }, theme: ThemeName = 'dark') => {
     const layout = captionLayout({ scale: 1, clientWidth: 1100, maximized: !!state.maximized });
     const ctx = recorder();
-    paintCaption(ctx, layout, { hover: {}, pressed: null, maximized: false, ...state }, { originX: 0, originY: 0, width: 1100, height: 40, windows11: true, look: themeColors(theme).caption, line });
+    paintCaption(ctx, layout, { hover: {}, pressed: null, maximized: false, ...state }, { originX: 0, originY: 0, width: 1100, height: 40, windows11: true, look: themeColors(theme).caption });
     return ctx.fills;
   };
 
-  it('fills the container with the overlay colour and the glyphs with the symbol colour', () => {
-    const fills = paint({});
-    expect(fills[0]).toEqual({ style: BACKGROUND, x: 963, y: 1, w: 137, h: 35 });
-    expect(fills.some((f) => f.style === SYMBOL)).toBe(true);
-    for (const f of fills) expect(f.x).toBeGreaterThanOrEqual(963);
-  });
-
-  it('lies on the colour of the window, the one value of the title bar', () => {
-    for (const [theme, ground] of [['dark', '#121212'], ['light', '#f7f7f7']] as const) {
-      const { windowBg, caption } = themeColors(theme);
-      expect([windowBg, caption.background], theme).toEqual([ground, ground]);
+  it('draws nothing but the glyphs at rest: the title bar shows through, also under the shade of a dialog', () => {
+    for (const theme of ['dark', 'light'] as const) {
+      const fills = paint({}, theme);
+      expect(new Set(fills.map((f) => f.style)), theme).toEqual(new Set([themeColors(theme).caption.symbol]));
+      for (const f of fills) expect([f.x >= 963, f.w <= 10, f.h <= 10], theme).toEqual([true, true, true]);
     }
   });
 
-  it('leaves the bottom line of the title bar to the page, except under a hover fill', () => {
-    expect(paint({}, 1)[0]).toEqual({ style: BACKGROUND, x: 963, y: 1, w: 137, h: 34 });
-    expect(paint({ hover: { close: 1 } }, 1).some((f) => f.x === 1055 && f.y === 1 && f.h === 35)).toBe(true);
+  it('covers the whole height of the title bar under the pointer', () => {
+    expect(paint({ hover: { close: 1 } }).some((f) => f.x === 1055 && f.y === 1 && f.h === 35)).toBe(true);
   });
 
   it('shows the buttons on both grounds, at rest and under the pointer', () => {
     for (const theme of ['dark', 'light'] as const) {
-      const { background, symbol } = themeColors(theme).caption;
-      expect(contrastRatio(symbol, background), theme).toBeGreaterThanOrEqual(4.5);
-      expect([paint({}, undefined, theme)[0].style, paint({}, undefined, theme).at(-1)!.style]).toEqual([background, symbol]);
+      const { windowBg, caption: { symbol } } = themeColors(theme);
+      expect(contrastRatio(symbol, windowBg), theme).toBeGreaterThanOrEqual(4.5);
     }
-    const shade = (state: object) => paint(state, undefined, 'light').find((f) => f.w === 45 && f.h === 35)!.style;
+    const shade = (state: object) => paint(state, 'light').find((f) => f.w === 45 && f.h === 35)!.style;
     expect(shade({ hover: { max: 1 } })).toBe(`rgba(0, 0, 0, ${Math.round(0x1a * 1.3) / 255})`);
     expect(shade({ pressed: 'min' })).toBe(`rgba(0, 0, 0, ${Math.round(0x33 * 1.3) / 255})`);
     // The close button is the same in both, and its cross goes from the grey of the theme to white.
-    const close = paint({ hover: { close: 1 } }, undefined, 'light');
+    const close = paint({ hover: { close: 1 } }, 'light');
     expect([close.some((f) => f.style === 'rgba(232, 17, 35, 1)'), close.at(-1)!.style]).toEqual([true, '#ffffff']);
-    expect(paint({ hover: { close: 0.5 } }, undefined, 'light').at(-1)!.style).toBe('rgb(174, 174, 174)');
+    expect(paint({ hover: { close: 0.5 } }, 'light').at(-1)!.style).toBe('rgb(174, 174, 174)');
   });
 
   it('paints the close hover red with a white cross, the other buttons a light fill', () => {
