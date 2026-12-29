@@ -59,9 +59,11 @@ jobs:
           cat "docs/releases/${RELEASE_TAG#v}.md" docs/releases/DOWNLOADS.md | sed "s/<version>/${RELEASE_TAG#v}/g" > release-notes.md
       - name: Create draft with all platform packages
         run: |
+          # "unimux 1.3.0 - A chat with your agents": the first line of the notes. The app takes the title from there.
+          TITLE="$(head -n 1 "docs/releases/${RELEASE_TAG#v}.md" | tr -d '\r' | sed 's/^# //')"
           gh release create "$RELEASE_TAG" release-assets/publish/* \
             --repo "$RELEASE_REPOSITORY" --verify-tag --draft \
-            --title "unimux ${RELEASE_TAG#v}" \
+            --title "$TITLE" \
             --notes-file release-notes.md
       - name: Publish release
         run: gh release edit "$RELEASE_TAG" --repo "$RELEASE_REPOSITORY" --draft=false --latest
