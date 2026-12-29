@@ -352,27 +352,29 @@ function MessageBox({ id, field, place, threadId, provider, caps = null, isInCha
   const stopName = stop?.isStopping ? tr('Zatrzymuje się') : tr('Zatrzymaj');
   return (
     <div ref={box} className={cx('chat-composer', isDropTarget && 'is-drop-target')} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
-      <ComposerQuotes
-        id={quotesId}
-        quotes={quotes}
-        isLocked={isLocked}
-        onRemove={(index) => {
-          removeQuote(id, index);
-          field.current?.focus();
-        }}
-        testId="chat-composer-quotes"
-      />
-      <PictureList
-        attachments={attachments}
-        adding={adding}
-        threadId={threadId}
-        onRemove={(gone) => {
-          if (isLocked) return;
-          changeContent(id, { attachments: attachments.filter((a) => a !== gone) });
-          dropPictures([gone]);
-          field.current?.focus();
-        }}
-      />
+      <div className="chat-composer__held">
+        <ComposerQuotes
+          id={quotesId}
+          quotes={quotes}
+          isLocked={isLocked}
+          onRemove={(index) => {
+            removeQuote(id, index);
+            field.current?.focus();
+          }}
+          testId="chat-composer-quotes"
+        />
+        <PictureList
+          attachments={attachments}
+          adding={adding}
+          threadId={threadId}
+          onRemove={(gone) => {
+            if (isLocked) return;
+            changeContent(id, { attachments: attachments.filter((a) => a !== gone) });
+            dropPictures([gone]);
+            field.current?.focus();
+          }}
+        />
+      </div>
       {unseen.length > 0 && (
         <UnseenPictures
           unseen={unseen}

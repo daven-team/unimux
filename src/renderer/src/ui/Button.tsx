@@ -24,6 +24,8 @@ export type ButtonProps = CommonProps & NativeButtonProps & {
   inline?: boolean;
   /** Its words wrap and are never cut: an answer that says all that it allows. */
   wraps?: boolean;
+  /** A row of a form that opens a choice: as wide as the form, and its text stands where that of a `Select` does. */
+  field?: boolean;
   /** A circle with its icon alone: what sends and stops in a field, nothing else. */
   round?: boolean;
   disabled?: boolean;
@@ -38,14 +40,14 @@ export type ButtonProps = CommonProps & NativeButtonProps & {
 export const ICON_SIZE: Record<IconButtonSize, IconSize> = { xs: 12, sm: 14, md: 16, lg: 16 };
 
 /** A text button: primary, secondary (default), ghost, danger or link, in three sizes, with an optional icon and loading state. */
-export function Button({ variant = 'secondary', size = 'md', icon, iconRight, loading = false, keepsFocus = false, inline = false, wraps = false, round = false, disabled = false, type = 'button', title, onClick, children, testId, className, ref, ...rest }: ButtonProps) {
+export function Button({ variant = 'secondary', size = 'md', icon, iconRight, loading = false, keepsFocus = false, inline = false, wraps = false, field = false, round = false, disabled = false, type = 'button', title, onClick, children, testId, className, ref, ...rest }: ButtonProps) {
   const isHeld = loading && keepsFocus && !disabled;
   return (
     <button
       {...rest}
       ref={ref}
       type={type}
-      className={cx('ui-button', `ui-button--${variant}`, `ui-button--${size}`, inline && 'ui-button--inline', wraps && 'ui-button--wraps', round && 'ui-button--round', loading && 'is-loading', className)}
+      className={cx('ui-button', `ui-button--${variant}`, `ui-button--${size}`, inline && 'ui-button--inline', wraps && 'ui-button--wraps', field && 'ui-button--field', round && 'ui-button--round', loading && 'is-loading', className)}
       disabled={disabled || (loading && !isHeld)}
       aria-disabled={isHeld || rest['aria-disabled']}
       aria-busy={loading || undefined}
@@ -55,7 +57,7 @@ export function Button({ variant = 'secondary', size = 'md', icon, iconRight, lo
     >
       {loading ? <BusyRing className="ui-button__spinner" /> : icon ? <Icon name={icon} size={ICON_SIZE[size]} /> : null}
       {children !== undefined && children !== null && children !== false ? <span className="ui-button__label">{children}</span> : null}
-      {iconRight ? <Icon name={iconRight} size={ICON_SIZE[size]} /> : null}
+      {iconRight ? <Icon name={iconRight} size={field ? 14 : ICON_SIZE[size]} /> : null}
     </button>
   );
 }

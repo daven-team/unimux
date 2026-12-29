@@ -25,6 +25,7 @@ import { useProviderView } from './providerReady';
 import { useAgent } from './useAgent';
 import './cards/cards.css';
 import './cards/requests.css';
+import '../ui/ScrollEdges.css';
 
 const BUILTIN_EXAMPLES: readonly MessageKey[] = ['Oprowadź mnie po tym projekcie', 'Sprawdź moje zmiany i wskaż błędy', 'Zaproponuj, co poprawić najpierw'];
 const OWN_EXAMPLE: MessageKey = 'Zapytaj mnie, jak masz pracować, i zapisz to w swoich instrukcjach';
@@ -138,7 +139,7 @@ function BeforeFirstAnswer({ name, card: { folder, hasNotice, answer } }: { name
       <div className="chat-pending__card">
         <div ref={ref} className="chat-request" role="group" aria-label={title} aria-describedby={bodyId} tabIndex={-1} data-testid="first-send-card" onKeyDown={onKeyDown} onClickCapture={onClickCapture}>
           <div className="chat-request__title">{title}</div>
-          <div id={bodyId} className="chat-request__body">
+          <div id={bodyId} className="chat-request__body ui-scroll-edges">
             {folder && <FolderTrustQuestion folder={folder} />}
             {hasNotice && <div className="chat-first__notice" data-testid="first-send-notice">{tr('unimux używa Twojego konta Claude. Warunki Anthropic nie mówią o tym jasno.')}</div>}
           </div>

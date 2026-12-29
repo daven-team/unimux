@@ -111,6 +111,7 @@ function Head({ agentRef, provider, thread, title, chip, model, menu }: HeadProp
   const wayBack = maker && { label: tr('Wróć do czatu: {name}', { name: makerName }), title: shownTitle(maker) || makerName, run: () => openThread(maker.id) };
   const who: HeadStep = {
     label: agent.name,
+    title: agent.name,
     ariaLabel: tr('{name}: ustawienia i szczegóły', { name: agent.name }),
     media: <AgentAvatar agent={agent} mood={moodOf(thread ? [thread] : [], agent)} />,
     pressed: isOpen,
@@ -121,7 +122,7 @@ function Head({ agentRef, provider, thread, title, chip, model, menu }: HeadProp
     <WorkHead
       className="chat-head"
       testId="chat-header"
-      path={isPart && wayBack ? [{ label: makerName, ariaLabel: wayBack.label, title: wayBack.title, testId: 'chat-parent', onClick: wayBack.run }, who] : [who]}
+      path={isPart && wayBack ? [{ label: makerName, ariaLabel: wayBack.label, title: wayBack.title, stays: true, testId: 'chat-parent', onClick: wayBack.run }, who] : [who]}
       detail={title}
       more={menu}
       moreTestId="chat-header-menu"

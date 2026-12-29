@@ -11,7 +11,7 @@
 .markdown-preview.chat-markdown a { color: var(--accent-text); }
 .markdown-preview.chat-markdown a:hover { color: var(--accent-text); }
 .markdown-preview.chat-markdown :is(code, kbd) { padding: 0 var(--space-2); border-radius: var(--radius-xs); background: var(--surface-field); color: var(--text-primary); font-family: var(--font-mono); font-size: var(--text-sm); }
-.markdown-preview.chat-markdown .md-code { border-color: transparent; border-radius: var(--radius-sm); background: var(--surface-code); }
+.markdown-preview.chat-markdown .md-code { border-color: var(--border-subtle); border-radius: var(--radius-sm); background: var(--surface-code); }
 .markdown-preview.chat-markdown .md-code > pre { padding: var(--space-2) var(--space-5) var(--space-4); background: transparent; line-height: 1.6; }
 .markdown-preview.chat-markdown pre code { padding: 0; background: transparent; font-size: var(--text-sm); }
 .markdown-preview.chat-markdown table { font-size: var(--text-sm); }

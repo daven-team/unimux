@@ -34,13 +34,15 @@ export type SuggestProps = CommonProps & {
   style?: CSSProperties;
   /** A part of a popover, whose frame it stands in: it draws none of its own. */
   plain?: boolean;
+  /** A long name goes on in the next line, and no note is cut: names that differ only at their end. */
+  wraps?: boolean;
   /** Without a field it takes the focus and the keys itself. */
   onKeyDown?: (e: KeyboardEvent<HTMLDivElement>) => void;
   ref?: Ref<HTMLDivElement>;
 };
 
 /** The list under a field: the field keeps the focus and the keys, this draws the rows and takes the presses. */
-export function Suggest({ id, ariaLabel, items, active, onPick, onActive, chosen, style, plain = false, onKeyDown, testId, className, ref }: SuggestProps) {
+export function Suggest({ id, ariaLabel, items, active, onPick, onActive, chosen, style, plain = false, wraps = false, onKeyDown, testId, className, ref }: SuggestProps) {
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => { list.current?.querySelector('.is-focused')?.scrollIntoView?.({ block: 'nearest' }); }, [active]);
   const setList = (el: HTMLDivElement | null) => {
@@ -76,7 +78,7 @@ export function Suggest({ id, ariaLabel, items, active, onPick, onActive, chosen
   return (
     // A press must not take the focus from the field.
     <div
-      ref={setList} id={id} role="listbox" aria-label={ariaLabel} className={cx('ui-suggest', plain && 'ui-suggest--plain', style && 'is-floating', className)} style={style} data-testid={testId}
+      ref={setList} id={id} role="listbox" aria-label={ariaLabel} className={cx('ui-suggest', plain && 'ui-suggest--plain', wraps && 'ui-suggest--wraps', style && 'is-floating', className)} style={style} data-testid={testId}
       {...(onKeyDown && { tabIndex: 0, 'aria-activedescendant': `${id}-${active}`, onKeyDown })} onMouseDown={(e) => e.preventDefault()}
     >
       {groups.map((group, i) => group.name === undefined ? group.rows : (

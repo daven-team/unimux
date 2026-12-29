@@ -324,7 +324,7 @@ function QuestionsCard({ id, options, questions, summary, server, isShown, sendi
       from={server ? tr('Pytanie od {server}', { server: visibleText(server) }) : undefined}
     >
       <form ref={form} className="chat-question__form" onSubmit={submit}>
-        <div className="chat-request__body">
+        <div className="chat-request__body ui-scroll-edges">
           {server && question && summary && <div className="chat-request__text">{visibleText(summary)}</div>}
           {question && (
             <Question

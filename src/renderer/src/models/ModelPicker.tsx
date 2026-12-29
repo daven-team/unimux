@@ -111,7 +111,7 @@ export function ModelPicker({ form, provider, choice, reported = null, isReady =
       <Button
         ref={trigger}
         variant={form === 'pill' ? 'ghost' : 'secondary'}
-        size={form === 'pill' ? 'md' : 'lg'}
+        field={form === 'field'}
         className={form === 'pill' ? 'model-pill' : 'model-field'}
         iconRight="chevron-down"
         disabled={disabled}
@@ -346,6 +346,7 @@ function ModelList({ provider, choice, running, projectId, canReset, takesFocus,
         ref={listBox}
         id={`${id}-list`}
         plain
+        wraps
         className="model-picker__list"
         ariaLabel={tr('Model')}
         items={items}

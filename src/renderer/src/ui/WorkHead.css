@@ -14,6 +14,7 @@
 .ui-work-head__path { display: contents; font-size: var(--text-md); font-weight: var(--weight-regular); }
 /* A long part keeps two letters, a short one ("src") is no wider than its name; a browser without calc-size takes the first. */
 .ui-work-head__step { flex: 0 1e12 auto; box-sizing: border-box; min-width: 2.4em; min-width: calc-size(max-content, min(size, 2.4em)); color: var(--text-secondary); }
+.ui-work-head__step.is-kept { min-width: calc-size(max-content, min(size, 6em)); }
 .ui-work-head__step.is-link {
   margin: 0 calc(-1 * var(--space-2)); padding: var(--space-1) var(--space-2); border: 0; border-radius: var(--radius-xs); background: transparent;
   font: inherit; text-align: start; cursor: pointer;
@@ -25,7 +26,7 @@
 .ui-work-head__step.has-media { display: flex; align-items: center; gap: var(--space-4); }
 .ui-work-head__step.has-media > :not(.ui-clip) { flex: none; }
 .ui-work-head__step[aria-pressed='true'] { --text-muted: var(--text-secondary); --focus-line: var(--text-secondary); background: var(--surface-selected); }
-.ui-work-head__detail { flex: 0 1e15 auto; min-width: 0; color: var(--text-secondary); font-size: var(--text-md); }
+.ui-work-head__detail { flex: 0 1e15 auto; min-width: 0; min-width: calc-size(max-content, min(size, 6em)); color: var(--text-secondary); font-size: var(--text-md); }
 .ui-work-head__detail--field { display: flex; flex: 1 1 240px; min-width: 120px; max-width: 480px; }
 .ui-work-head__detail--field > * { flex: 1; min-width: 0; }
 /* Half of the gap of the row on both sides. */
@@ -46,6 +47,10 @@
 @container (max-width: 560px) {
   .ui-work-head__folded ~ .ui-work-head__step:not(.is-last), .ui-work-head__folded ~ .ui-work-head__sep:not(.is-last) { display: none; }
   .ui-work-head.ui-work-head--folds .ui-work-head__folded { display: inline-flex; }
+}
+/* The face says whose it is, so the words of the detail have the room; the name stays for a screen reader. */
+@container (max-width: 440px) {
+  .ui-work-head__row:has(> .ui-work-head__path > .ui-work-head__detail, > .ui-work-head__detail) .ui-work-head__step.has-media > .ui-clip { position: absolute; clip-path: inset(50%); }
 }
 @container (max-width: 559px) {
   .ui-work-head .ui-work-head__filter-button { display: inline-flex; }

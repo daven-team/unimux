@@ -8,12 +8,15 @@
 /* The caret says where the focus is; the border only answers it. */
 .chat-composer:has(.chat-composer__field:focus-visible) { border-color: color-mix(in srgb, var(--border-subtle) 72%, var(--text-secondary)); }
 .chat-composer.is-drop-target { border-color: var(--accent); background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--surface-card); }
-.chat-composer > .chat-quotes, .chat-composer > .chat-pictures, .chat-composer > .chat-composer__hint { margin: var(--space-2) var(--space-4) 0; }
+/* The quotes and the pictures stand under each other as parts of the field, but for a low window with a request. */
+.chat-composer__held { display: contents; }
+.chat-composer .chat-quotes, .chat-composer .chat-pictures, .chat-composer > .chat-composer__hint { margin: var(--space-2) var(--space-4) 0; }
 .chat-composer__row { display: flex; flex: 0 1 auto; align-items: flex-end; gap: var(--space-3); min-height: var(--control-h-md); }
 /* It gives up height to a low window, and the buttons stay beside its last line. */
 .chat-composer__text { display: flex; flex: 1; flex-direction: column; align-self: stretch; justify-content: flex-end; min-width: 0; min-height: 0; }
 .chat-composer .chat-composer__field { flex: 0 1 auto; min-height: var(--control-h-md); }
-.chat-dock > .chat-composer__hint { padding: 0 var(--space-5); }
+/* In line with the queue over it and the project under it. */
+.chat-dock > .chat-composer__hint { padding: 0 var(--space-4); }
 /* The menu stays above the field, however many skills there are. */
 .ui-menu.chat-slash { max-height: min(340px, 45vh); }
 
@@ -52,4 +55,12 @@
   /* In a narrow chat too the head of the queue is one line, so the height it keeps has room for a message. */
   .chat-queue__title, .chat-queue__wait { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .chat-pending:not(:empty) ~ .chat-dock .chat-composer__field.ui-textarea { max-height: max(var(--control-h-md), calc(100vh - 430px)); }
+}
+/* What waits in the field is one line then: the quotes, and beside them the pictures. */
+@media (max-height: 600px) {
+  .chat-pending:not(:empty) ~ .chat-dock:has(.chat-quotes, .chat-pictures) > .chat-project { display: none; }
+  .chat-pending:not(:empty) ~ .chat-dock .chat-composer__held { display: flex; flex: 0 1 auto; align-items: center; min-height: 0; }
+  .chat-pending:not(:empty) ~ .chat-dock .chat-quotes { flex: 1; min-width: 0; max-height: 40px; }
+  .chat-pending:not(:empty) ~ .chat-dock .chat-pictures { flex: 0 1 auto; flex-wrap: nowrap; min-width: 44px; padding-top: 0; }
+  .chat-pending:not(:empty) ~ .chat-dock .chat-picture { --tile: 40px; width: 40px; height: 40px; }
 }

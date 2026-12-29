@@ -14,6 +14,7 @@ import { failureText, type ChatFailure } from '../chatErrors';
 import { composerField } from '../composerField';
 import { noteAnswer } from '../questionAnswer';
 import { CardPlace, useRowThread } from './threadContext';
+import '../../ui/ScrollEdges.css';
 
 export interface RequestProps {
   request: ApprovalRequest;

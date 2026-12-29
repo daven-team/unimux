@@ -1,0 +1,11 @@
+/* .ui-scroll-edges, for a part that scrolls between two that stand still: a line at its top and at its end while there is more that
+   way. Its room is always kept, so nothing moves. Driven by the scroll itself and no motion; a browser without it draws no line. */
+.ui-scroll-edges { border-block: 1px solid transparent; }
+@supports (animation-timeline: scroll()) {
+  .ui-scroll-edges { animation-name: ui-scroll-edges; animation-timing-function: linear; animation-fill-mode: both; animation-timeline: scroll(self); }
+}
+@keyframes ui-scroll-edges {
+  0% { border-top-color: transparent; border-bottom-color: var(--border-strong); }
+  1%, 99% { border-top-color: var(--border-strong); border-bottom-color: var(--border-strong); }
+  100% { border-top-color: var(--border-strong); border-bottom-color: transparent; }
+}

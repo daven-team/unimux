@@ -52,6 +52,8 @@ it('a request in a low window has smaller gaps, so that its buttons stay in the 
   const low = css.slice(css.indexOf('@media (max-height: 600px) {\n')).split('\n}')[0];
   expect(low).toMatch(/\.chat-pending \{ max-height: 200px; padding-block: var\(--space-2\); \}/);
   expect(low).toMatch(/\.chat-request \{ gap: var\(--space-2\); padding: var\(--space-4\) var\(--space-5\); \}/);
+  // The title, two lines and two rows of buttons: a full composer never takes the answers out of sight.
+  expect(low).toMatch(/\.chat-pending \{ min-height: 162px; \}/);
   // As strong as the rules it changes, so it comes after them.
   expect(css.indexOf(low)).toBeGreaterThan(Math.max(css.indexOf('\n.chat-pending {'), css.indexOf('\n.chat-request {')));
 });

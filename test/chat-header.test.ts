@@ -160,6 +160,8 @@ describe('header of a thread', () => {
     expect(first()).toBe(q('chat-agent'));
     await show({ agentRef: 'builtin:codex', provider: 'codex', spawn: { byThreadId: 'boss', rootThreadId: 'boss', depth: 1 } });
     expect(first()).toBe(q('chat-parent'));
+    // It stays in sight in a narrow head too, not behind a second "...".
+    expect(q('chat-header').querySelectorAll('.ui-work-head__folded')).toHaveLength(0);
     await show({ agentRef: 'builtin:codex', provider: 'codex', userWrote: true, spawn: { byThreadId: 'boss', rootThreadId: 'boss', depth: 1 } });
     expect([first(), q('chat-parent') !== null]).toEqual([q('chat-agent'), true]);
     await show({ spawn: { byThreadId: 'boss', rootThreadId: 'boss', depth: 1 } });

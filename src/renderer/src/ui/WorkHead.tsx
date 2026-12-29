@@ -25,6 +25,8 @@ export type HeadStep = string | {
   media?: ReactNode;
   /** What a press opens is open. */
   pressed?: boolean;
+  /** The way back that a narrow work keeps in sight too, never behind "...". */
+  stays?: boolean;
   /** What a press does, where the name does not say it. */
   ariaLabel?: string;
 };
@@ -33,7 +35,7 @@ export type WorkHeadProps = CommonProps & NativeDivProps & {
   mark?: HeadMark;
   /** Where I am, the thing itself last. The parts before it give up their room first; in a narrow work a long path is the first, "..." and the last. */
   path: readonly HeadStep[];
-  /** Said quietly behind the name (the title of a chat); it gives up its room before the name. A field stands there while it is changed. */
+  /** Said quietly behind the name (the title of a chat); it gives up its room before the name, down to a few letters, and in a narrow work a name with a face is its face alone. A field stands there while it is changed. */
   detail?: ReactNode;
   /** One state, if there is one ("Tylko odczyt"). */
   state?: ReactNode;
@@ -69,7 +71,7 @@ export function WorkHead({ mark, path, detail, state, children, filter, action, 
   // Whose the thing is always stays (production is never taken for the local one), so only what is between folds. Beside a field
   // even one part is too much for a narrow work; a filter is no such field, there it is a button.
   const between = path.length > 2 ? 1 : 0;
-  const folds = between > 0 || (path.length > 1 && children != null && children !== false);
+  const folds = between > 0 || (path.length > 1 && children != null && children !== false && !(typeof path[0] === 'object' && path[0].stays));
   const [isOpen, setOpen] = useState(false);
   const field = useRef<HTMLSpanElement>(null);
   const shows = isOpen || filter?.isSet === true;
@@ -84,13 +86,13 @@ export function WorkHead({ mark, path, detail, state, children, filter, action, 
         {mark ? <span className="ui-work-head__mark" aria-hidden="true"><Mark mark={mark} /></span> : null}
         <h2 className="ui-work-head__path">
           {path.map((step, i) => {
-            const { label, onClick, testId: stepId, title, media, pressed, ariaLabel }: Exclude<HeadStep, string> = typeof step === 'string' ? { label: step } : step;
+            const { label, onClick, testId: stepId, title, media, pressed, stays, ariaLabel }: Exclude<HeadStep, string> = typeof step === 'string' ? { label: step } : step;
             return (
               <Fragment key={i}>
                 {i > 0 ? <Icon name="chevron-right" size={12} className={cx('ui-work-head__sep', i === path.length - 1 && 'is-last')} /> : null}
                 {folds && i === between ? <FoldedSteps steps={path.slice(between, -1)} /> : null}
                 {onClick
-                  ? <button type="button" className={cx('ui-work-head__step is-link', i === path.length - 1 && 'is-last', media != null && 'has-media')} aria-label={ariaLabel} aria-pressed={pressed} title={title} data-testid={stepId} onClick={onClick}>{media}<Clip>{label}</Clip></button>
+                  ? <button type="button" className={cx('ui-work-head__step is-link', i === path.length - 1 && 'is-last', media != null && 'has-media', stays && 'is-kept')} aria-label={ariaLabel} aria-pressed={pressed} title={title} data-testid={stepId} onClick={onClick}>{media}<Clip>{label}</Clip></button>
                   : <span className={cx('ui-work-head__step', i === path.length - 1 && 'is-last')} data-testid={stepId} title={title}>{title ? <span className="ui-clip">{label}</span> : <Clip>{label}</Clip>}</span>}
               </Fragment>
             );

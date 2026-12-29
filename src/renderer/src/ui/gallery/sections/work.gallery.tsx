@@ -54,6 +54,7 @@ function Heads() {
       <Frame width={NARROW}>
         <WorkHead mark="file" path={['Benutzereinstellungen.de.json']} />
         <WorkHead path={[{ label: 'Prüferin der Änderungen', media: face, onClick: noop }]} detail="Die Preise des Frühjahrskatalogs" more={more}><Chip tone="warning" onClick={noop}>Voller Zugriff</Chip></WorkHead>
+        <WorkHead path={[{ label: 'Codex', onClick: noop, stays: true }, { label: 'Prüferin', media: face, onClick: noop }]} detail="Die Preise des Katalogs" more={more}><Chip onClick={noop}>Opus</Chip></WorkHead>
         <div style={{ height: 40 }} />
         <FootBar tall count="3 nicht gespeicherte Änderungen"><Button variant="ghost">Rückgängig</Button><Button variant="primary">Änderungen speichern</Button></FootBar>
       </Frame>

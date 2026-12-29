@@ -163,6 +163,9 @@ it('a head of the chat that keeps its buttons in a narrow view', () => {
   expect(css).toMatch(/\n\.chat-head \.chat-head__full \{ flex: none;/);
   expect(css).toMatch(/\n\.ui-work-head__detail \{ flex: 0 1e15 auto; min-width: 0;/);
   expect(css).toMatch(/\n\.ui-work-head__step\.is-last \{ flex-shrink: 1; min-width: 0;/);
+  // Between two panels the face says whose chat it is, and the title keeps its words.
+  expect(css).toMatch(/\n\.ui-work-head__detail \{[^}]*min-width: calc-size\(max-content, min\(size, 6em\)\);/);
+  expect(css).toMatch(/@container \(max-width: 440px\) \{\n  \.ui-work-head__row:has\([^{]*\.has-media > \.ui-clip \{ position: absolute; clip-path/);
   const at = (width: number) => css.slice(css.indexOf(`@container chat-view (max-width: ${width}px)`)).split('\n}')[0];
   expect(at(640)).toContain('.chat-head .model-pill__effort { display: none; }');
 });

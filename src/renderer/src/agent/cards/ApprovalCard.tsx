@@ -241,7 +241,7 @@ export function ApprovalCard({ request, cwd, isShown, takesReason }: ApprovalCar
   const button = (o: ApprovalOption) => <OptionButton key={o.id} option={o} options={options} label={label(o)} isCareful={isCareful} disabled={sending} onPick={pick} />;
   return (
     <RequestCard request={request} title={titleOf(request, tr)} describedBy={app && describedIds(app, moreId, tr)} isCareful={isCareful} onPick={pick}>
-      <div className="chat-request__body">
+      <div className="chat-request__body ui-scroll-edges">
         {app ? <AppQuestion app={app} moreId={moreId} /> : <Body request={request} cwd={cwd} />}
         {!app && reason && <div className="chat-request__text">{visibleText(reason)}</div>}
       </div>

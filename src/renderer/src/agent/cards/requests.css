@@ -18,6 +18,9 @@
 /* The parts that never get lower need all the height there is. */
 @media (max-height: 600px) {
   .chat-pending { max-height: 200px; padding-block: var(--space-2); }
+  /* A title, two lines of what is asked and two rows of buttons. */
+  .chat-pending { min-height: 162px; }
+  .chat-view .chat-list:has(~ .chat-pending:not(:empty)) { min-height: 46px; }
   .chat-request { gap: var(--space-2); padding: var(--space-4) var(--space-5); }
 }
 .chat-request:focus-visible { outline: 1px solid var(--focus-line); outline-offset: -1px; box-shadow: var(--focus-ring); }
@@ -26,7 +29,7 @@
 .chat-request__title { flex: none; max-height: 4.5em; overflow-y: auto; color: var(--text-primary); font-size: var(--text-lg); font-weight: var(--weight-semibold); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 /* The room around it is for the focus rings of what stands in it. It never gives up all its height: nobody allows what they
    cannot see. It is the only part that scrolls: a box that scrolls in a box hides what is at its end. */
-.chat-request__body { display: flex; flex: 0 1 auto; flex-direction: column; gap: var(--space-4); min-height: 44px; margin: calc(-1 * var(--space-2)); padding: var(--space-2); overflow-y: auto; }
+.chat-request__body { display: flex; flex: 0 1 auto; flex-direction: column; gap: var(--space-4); min-height: 44px; margin: calc(-1 * var(--space-2)) calc(-1 * var(--space-2)) 0; padding: var(--space-2); overflow-y: auto; }
 .chat-request__body:empty { display: none; }
 .chat-request__body > * { flex: none; }
 .chat-request__text { color: var(--text-secondary); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -49,6 +52,7 @@
 .chat-request__other { text-align: left; }
 .chat-request__other:first-child { margin-left: calc(-1 * var(--space-5) - 1px); }
 @media (max-height: 600px) {
+  .chat-request__body { margin-bottom: var(--space-1); }
   .chat-request__options { gap: var(--space-2) var(--space-3); }
   .chat-request__options .ui-button { min-height: var(--control-h-sm); padding-block: var(--space-1); }
 }
