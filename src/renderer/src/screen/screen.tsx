@@ -23,8 +23,8 @@ async function start(): Promise<void> {
   const [image] = await Promise.all([
     window.mc.screen.image(),
     isLanguage(language) ? loadLanguageTable(language).then(() => { document.documentElement.lang = language; }, () => undefined) : undefined,
-    // A canvas does not wait for its font.
-    document.fonts.load(fontOf(1)).catch(() => undefined),
+    // A canvas does not wait for its font, and the letters beyond the English ones are in a file of their own.
+    document.fonts.load(fontOf(1), 'Aą').catch(() => undefined),
   ]);
   const onDrawn = (): void => { void drawn().then(() => window.mc.screen.ready()); };
   createRoot(document.getElementById('root')!).render(<ScreenPage image={image} onDrawn={onDrawn} />);

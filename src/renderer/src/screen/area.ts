@@ -8,7 +8,7 @@ export type Area = Point & Size;
 /** Smaller is no choice but a hand that shook. */
 export const LEAST = 8;
 
-const clamp = (value: number, from: number, to: number): number => Math.min(Math.max(value, from), Math.max(from, to));
+export const clamp = (value: number, from: number, to: number): number => Math.min(Math.max(value, from), Math.max(from, to));
 
 /** A place on the page as one in the picture. The size of the page says how much a pixel is, not the scale the browser tells: that
  *  one has the text size of Windows in it. */

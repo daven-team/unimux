@@ -9,9 +9,9 @@ import { IconButton } from '../ui/IconButton';
 import type { IconName } from '../ui/icons/registry';
 import { useUiText } from '../ui/text';
 import { TooltipHost } from '../ui/Tooltip';
-import { areaOf, gripAt, placeBar, pullArea, toPage, toPicture, windowAt, type Area, type Grip, type Point, type Size } from './area';
-import { drawMarks, fontOf, markOf, TEXT_SIZE, TOOLS, unitOf, type Mark, type Tool } from './marks';
-import { BEGIN, isFixed, onKey, put, undo, type Work } from './steps';
+import { areaOf, gripAt, placeBar, toPage, toPicture, windowAt, type Area, type Grip, type Point, type Size } from './area';
+import { drawMarks, fontOf, markOf, TEXT_SIZE, TOOLS, unitOf, type Mark, type Measure, type Tool } from './marks';
+import { BEGIN, isFixed, move, onKey, press, put, REACH, release, undo, write, type Ground, type Work } from './steps';
 import '../ui/Popover.css';
 import './screen.css';
 
@@ -22,15 +22,13 @@ const TOOL_LOOK: Record<Tool, { icon: IconName; label: MessageKey }> = {
   text: { icon: 'text-tool', label: 'Tekst' },
 };
 const COLOR_NAMES: Record<MarkColor, MessageKey> = { red: 'Czerwony', yellow: 'Żółty', black: 'Czarny' };
-/** Pixels of the page: as far as a click may slip, and how near to a line of the area the pointer has it. */
-const SLIPS = 4;
-const REACH = 8;
 const HANDLES: Grip[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
 
-type Pull =
-  | { does: 'choose'; from: Point }
-  | { does: 'size'; grip: Grip; from: Point; area: Area }
-  | { does: 'draw'; points: Point[] };
+const ruler = document.createElement('canvas').getContext('2d')!;
+const measure: Measure = (text, unit) => {
+  ruler.font = fontOf(unit);
+  return ruler.measureText(text).width;
+};
 
 function useView(): Size {
   const now = (): Size => ({ width: window.innerWidth, height: window.innerHeight });
@@ -62,7 +60,6 @@ export function ScreenPage({ image, onDrawn }: { image: ScreenImage; onDrawn: ()
   const view = useView();
   const [work, setWork] = useState<Work>(BEGIN);
   const [pointer, setPointer] = useState<Point | null>(null);
-  const [pull, setPull] = useState<Pull | null>(null);
   const [isAdding, setIsAdding] = useState(false);
   const picture = useRef<HTMLCanvasElement>(null);
   const paper = useRef<HTMLCanvasElement>(null);
@@ -70,8 +67,9 @@ export function ScreenPage({ image, onDrawn }: { image: ScreenImage; onDrawn: ()
   const bar = useRef<HTMLDivElement>(null);
   const [barAt, setBarAt] = useState<Point | null>(null);
 
-  const { area, marks, tool, color, typed } = work;
+  const { area, marks, tool, color, typed, pull } = work;
   const perPagePixel = image.width / view.width;
+  const ground: Ground = { picture: image, perPagePixel };
   const under = windowAt(pointer, image.windows, image);
   const drawn = pull?.does === 'choose' && pointer ? areaOf(pull.from, pointer) : null;
   const shown = drawn ?? area ?? (pointer ? under : null);
@@ -93,7 +91,7 @@ export function ScreenPage({ image, onDrawn }: { image: ScreenImage; onDrawn: ()
     pen.clearRect(0, 0, canvas.width, canvas.height);
     pen.translate(-area.x, -area.y);
     const now = pull?.does === 'draw' ? markOf(tool, color, pull.points, unit) : null;
-    const text: Mark | null = typed && { tool: 'text', color, at: typed.at, text: typed.text };
+    const text: Mark | null = typed && { tool: 'text', color, at: typed.at, scale: typed.scale, text: typed.text };
     drawMarks(pen, [...marks, ...[now, text].filter((mark) => mark !== null)], unit);
   }, [area, marks, pull, tool, color, typed, unit]);
 
@@ -103,7 +101,7 @@ export function ScreenPage({ image, onDrawn }: { image: ScreenImage; onDrawn: ()
     setBarAt(placeBar(toPage(area, view, image), { width, height }, view));
   }, [area, view, image]);
 
-  useEffect(() => { if (typed) field.current?.focus(); }, [typed?.at]);
+  useEffect(() => { if (typed) field.current?.focus(); }, [typed?.from]);
 
   async function add(from: Work): Promise<void> {
     const { area: part, marks: all } = put(from);
@@ -134,7 +132,7 @@ export function ScreenPage({ image, onDrawn }: { image: ScreenImage; onDrawn: ()
       else setWork(next);
     };
     // What was typed stays when the user goes to the other display.
-    const onBlur = (): void => { setPull(null); setWork(put); };
+    const onBlur = (): void => setWork((now) => put({ ...now, pull: null }));
     window.addEventListener('keydown', onDown);
     window.addEventListener('blur', onBlur);
     return () => {
@@ -152,36 +150,20 @@ export function ScreenPage({ image, onDrawn }: { image: ScreenImage; onDrawn: ()
     e.preventDefault();
     const from = at(e);
     setPointer(from);
-    if (typed) return setWork(put);
-    const where = area ? gripAt(area, from, REACH * perPagePixel) : 'out';
-    const canChange = !isFixed(work);
-    if (where === 'out' && !canChange) return;
-    if (where === 'out') setPull({ does: 'choose', from });
-    else if (where !== 'in' && canChange) setPull({ does: 'size', grip: where, from, area: area! });
-    else if (tool === 'text') return setWork({ ...work, typed: { at: from, text: '' } });
-    else setPull({ does: 'draw', points: [from] });
-    e.currentTarget.setPointerCapture(e.pointerId);
+    const next = press(work, from, ground);
+    setWork(next);
+    if (next.pull) e.currentTarget.setPointerCapture(e.pointerId);
   }
 
   function onPointerMove(e: PointerEvent<HTMLDivElement>): void {
     const to = at(e);
     setPointer(to);
-    if (pull?.does === 'size') setWork({ ...work, area: pullArea(pull.area, pull.grip, { x: to.x - pull.from.x, y: to.y - pull.from.y }, image) });
-    if (pull?.does === 'draw') setPull({ does: 'draw', points: [...pull.points, to] });
+    setWork((now) => move(now, to, ground));
   }
 
   function onPointerUp(e: PointerEvent<HTMLDivElement>): void {
-    if (!pull) return;
     const to = at(e);
-    setPull(null);
-    if (pull.does === 'choose') {
-      const isClick = Math.hypot(to.x - pull.from.x, to.y - pull.from.y) < SLIPS * perPagePixel;
-      const next = isClick ? windowAt(to, image.windows, image) : areaOf(pull.from, to);
-      if (next) setWork({ ...work, area: next });
-    } else if (pull.does === 'draw') {
-      const mark = markOf(tool, color, pull.points, unit);
-      if (mark) setWork({ ...work, marks: [...marks, mark] });
-    }
+    setWork((now) => release(now, to, ground));
   }
 
   const hole = shown && toPage(shown, view, image);
@@ -221,7 +203,7 @@ export function ScreenPage({ image, onDrawn }: { image: ScreenImage; onDrawn: ()
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
-        onPointerCancel={() => setPull(null)}
+        onPointerCancel={() => setWork((now) => ({ ...now, pull: null }))}
         onPointerLeave={() => { if (!pull) setPointer(null); }}
       />
       {typed ? (
@@ -235,8 +217,8 @@ export function ScreenPage({ image, onDrawn }: { image: ScreenImage; onDrawn: ()
           spellCheck={false}
           value={typed.text}
           // The words are drawn on the canvas; the field has only the caret, in the same font and place.
-          style={{ left: typed.at.x / perPagePixel, top: typed.at.y / perPagePixel, font: fontOf(unit / perPagePixel), height: TEXT_SIZE * 1.5 * unit / perPagePixel, caretColor: MARK_INK[color].ink }}
-          onChange={(e) => setWork({ ...work, typed: { ...typed, text: e.target.value } })}
+          style={{ left: typed.at.x / perPagePixel, top: typed.at.y / perPagePixel, font: fontOf(typed.scale * unit / perPagePixel), height: TEXT_SIZE * 1.5 * typed.scale * unit / perPagePixel, caretColor: MARK_INK[color].ink }}
+          onChange={(e) => setWork(write(work, e.target.value, ground, measure))}
         />
       ) : null}
       {area || drawn ? null : <p className="ui-popover screen__hint" data-testid="screen-hint">{tr('Zaznacz fragment ekranu albo kliknij okno. Esc zamyka.')}</p>}

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { areaOf, gripAt, moveArea, placeBar, pullArea, toPage, toPicture, windowAt } from '../src/renderer/src/screen/area';
-import { drawMarks, fontOf, markOf, unitOf, type Mark } from '../src/renderer/src/screen/marks';
-import { BEGIN, isFixed, onKey, put, undo, type Work } from '../src/renderer/src/screen/steps';
+import { drawMarks, fontOf, markOf, placeText, unitOf, type Mark } from '../src/renderer/src/screen/marks';
+import { BEGIN, isFixed, move, onKey, press, put, release, undo, write, type Ground, type Work } from '../src/renderer/src/screen/steps';
 import { MARK_INK } from '../src/shared/screenPicture';
 
 const picture = { width: 2400, height: 1500 };
@@ -57,7 +57,7 @@ describe('the keys', () => {
   const under = { x: 5, y: 5, width: 50, height: 40 };
   const key = (work: Work, name: string, more: object = {}) => onKey(work, { key: name, isMod: false, isShift: false, ...more }, under, picture);
   const chosen: Work = { ...BEGIN, area: { x: 100, y: 100, width: 200, height: 100 } };
-  const typing: Work = { ...chosen, marks: [box], typed: { at: { x: 1, y: 2 }, text: ' Tu błąd ' } };
+  const typing: Work = { ...chosen, marks: [box], typed: { from: { x: 1, y: 2 }, at: { x: 1, y: 2 }, scale: 1, text: ' Tu błąd ' } };
 
   it('Esc goes back one step at a time: the text, the area, the picture', () => {
     const typed = key(typing, 'Escape') as Work;
@@ -88,9 +88,75 @@ describe('the keys', () => {
   });
 
   it('an empty text leaves nothing, and to undo while typing drops only that text', () => {
-    expect(put({ ...typing, typed: { at: { x: 1, y: 2 }, text: '  ' } })).toMatchObject({ typed: null, marks: [box] });
+    expect(put({ ...typing, typed: { ...typing.typed!, text: '  ' } })).toMatchObject({ typed: null, marks: [box] });
     expect(undo(typing)).toMatchObject({ typed: null, marks: [box] });
     expect([isFixed(chosen), isFixed({ ...chosen, typed: typing.typed }), isFixed(typing)]).toEqual([false, true, true]);
+  });
+});
+
+describe('the pointer', () => {
+  const ground: Ground = { picture: { ...picture, windows: [{ x: 1000, y: 700, width: 600, height: 400 }] }, perPagePixel: 1 };
+  const chosen: Work = { ...BEGIN, area: { x: 100, y: 100, width: 200, height: 100 } };
+  const [inside, further, outside] = [{ x: 150, y: 150 }, { x: 220, y: 170 }, { x: 1200, y: 800 }];
+  const pulled = (work: Work, from: { x: number; y: number }, to: { x: number; y: number }) => move(press(work, from, ground), to, ground);
+  const esc = (work: Work) => onKey(work, { key: 'Escape', isMod: false, isShift: false }, chosen.area!, picture) as Work;
+
+  it('chooses with a pull or a click, changes the area at its lines and draws in it', () => {
+    expect(release(pulled(BEGIN, inside, further), further, ground)).toEqual({ ...BEGIN, area: { x: 150, y: 150, width: 70, height: 20 } });
+    expect(release(press(chosen, outside, ground), outside, ground).area, 'the window there').toEqual(ground.picture.windows[0]);
+    expect(release(pulled(chosen, { x: 300, y: 150 }, { x: 340, y: 150 }), { x: 340, y: 150 }, ground)).toEqual({ ...chosen, area: { x: 100, y: 100, width: 240, height: 100 } });
+    const drawn = release(pulled(chosen, inside, further), further, ground);
+    expect(drawn).toEqual({ ...chosen, marks: [{ tool: 'arrow', color: 'red', from: inside, to: further }] });
+    expect(press(drawn, outside, ground), 'the area stays with what is in it').toBe(drawn);
+  });
+
+  it('Esc drops only what is being pulled, and the picture can still be used', () => {
+    const stroke = esc(pulled(chosen, inside, further));
+    expect(stroke).toEqual(chosen);
+    expect(release(move(stroke, outside, ground), outside, ground), 'the button comes up later').toEqual(chosen);
+    const other = { ...BEGIN, area: { x: 1000, y: 700, width: 200, height: 100 } };
+    expect(release(pulled(esc(stroke), { x: 1000, y: 700 }, outside), outside, ground)).toEqual(other);
+    expect(esc(pulled(chosen, { x: 300, y: 150 }, { x: 340, y: 150 })), 'a side goes back').toEqual(chosen);
+    expect(esc(pulled(BEGIN, inside, further))).toEqual(BEGIN);
+  });
+
+  it('other keys wait until its button is up', () => {
+    const work = pulled({ ...chosen, marks: [box] }, inside, further);
+    for (const [key, isMod] of [['Enter', false], ['z', true], ['ArrowLeft', false]] as const) {
+      expect(onKey(work, { key, isMod, isShift: false }, chosen.area!, picture), key).toBeNull();
+    }
+  });
+});
+
+describe('a text', () => {
+  const area = { x: 100, y: 100, width: 208, height: 100 };
+  /** Ten pixels a letter; the room is 200. */
+  const measure = (text: string, unit: number) => text.length * 10 * unit;
+  const place = (text: string, x = 150, y = 150) => placeText(text, { x, y }, area, 1, measure);
+
+  it('begins where the user clicked and moves to the left when it would leave the area', () => {
+    expect(place('Tu')).toEqual({ at: { x: 150, y: 150 }, scale: 1 });
+    expect(place('Tu', 300)).toEqual({ at: { x: 284, y: 150 }, scale: 1 });
+    expect(place('Tu', 100, 199)).toEqual({ at: { x: 104, y: 185 }, scale: 1 });
+  });
+
+  it('gets smaller once it has the whole width, and never too small to read', () => {
+    const { at, scale } = place('x'.repeat(25))!;
+    expect(at.x).toBeGreaterThanOrEqual(104);
+    expect(at.x + 250 * scale).toBeLessThanOrEqual(304);
+    expect(scale).toBeGreaterThan(0.75);
+    expect(place('x'.repeat(40))).toBeNull();
+  });
+
+  it('takes as much as has room, and never pushes out what stands there', () => {
+    const ground: Ground = { picture: { ...picture, windows: [] }, perPagePixel: 1 };
+    const begun = press({ ...BEGIN, area, tool: 'text' }, { x: 290, y: 150 }, ground);
+    expect(begun.typed).toEqual({ from: { x: 290, y: 150 }, at: { x: 290, y: 150 }, scale: 1, text: '' });
+    const full = write(begun, 'x'.repeat(40), ground, measure);
+    expect(full.typed!.text).toBe('x'.repeat(33));
+    expect(write(full, `y${full.typed!.text}`, ground, measure), 'in front of it').toBe(full);
+    expect(write(full, 'Tu', ground, measure).typed, 'back towards the click').toMatchObject({ at: { x: 284, y: 150 }, scale: 1 });
+    expect(put(full).marks).toEqual([{ tool: 'text', color: 'red', at: full.typed!.at, scale: full.typed!.scale, text: 'x'.repeat(33) }]);
   });
 });
 
@@ -115,7 +181,8 @@ describe('the marks', () => {
     const { ink, edge } = MARK_INK.red;
     expect(drawnWith([{ ...box, from: box.to, to: box.from } as Mark], 1)).toEqual(['rect 1,1,89,59', `line ${edge} 5`, 'rect 1,1,89,59', `line ${ink} 3`]);
     expect(drawnWith([{ ...box, tool: 'arrow' } as Mark], 2)).toEqual([`line ${edge} 10`, `fill ${edge}`, `line ${ink} 6`, `fill ${ink}`]);
-    expect(drawnWith([{ tool: 'text', color: 'yellow', at: { x: 0, y: 0 }, text: 'Tu' }], 1)).toEqual([`edge Tu ${MARK_INK.yellow.edge}`, `text Tu ${MARK_INK.yellow.ink} ${fontOf(1)}`]);
+    expect(drawnWith([{ tool: 'text', color: 'yellow', at: { x: 0, y: 0 }, scale: 1, text: 'Tu' }], 1)).toEqual([`edge Tu ${MARK_INK.yellow.edge}`, `text Tu ${MARK_INK.yellow.ink} ${fontOf(1)}`]);
+    expect(drawnWith([{ tool: 'text', color: 'yellow', at: { x: 0, y: 0 }, scale: 0.75, text: 'Tu' }], 2)[1]).toContain(fontOf(1.5));
   });
 
   it('are as thick as the display and the later size of the picture need', () => {

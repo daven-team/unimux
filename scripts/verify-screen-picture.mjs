@@ -61,7 +61,13 @@ async function main() {
   writeFileSync(join(ensureShots(), 'screen-picture.png'), Buffer.from(data, 'base64'));
   const [width, height] = await screen.evaluate('[innerWidth, innerHeight]');
   await drag(screen, [[width * 0.2, height * 0.2], [width * 0.4, height * 0.4], [width * 0.7, height * 0.6]]);
-  const [, , w, h] = (await screen.evaluate(`document.querySelector(${js(tid('screen-page'))}).dataset.area`)).split(',').map(Number);
+  const area = await screen.evaluate(`document.querySelector(${js(tid('screen-page'))}).dataset.area`);
+  const [, , w, h] = area.split(',').map(Number);
+  await mouse(screen, 'mousePressed', [width * 0.3, height * 0.3], 1);
+  await mouse(screen, 'mouseMoved', [width * 0.4, height * 0.4], 1);
+  await press(screen, 'Escape', 27);
+  await mouse(screen, 'mouseReleased', [width * 0.4, height * 0.4], 0);
+  expect(await screen.evaluate(`document.querySelector(${js(tid('screen-page'))}).dataset.area === '${area}' && document.querySelector(${js(tid('screen-undo'))}).disabled`), 'Esc in the middle of a stroke drops only the stroke');
   await drag(screen, [[width * 0.3, height * 0.3], [width * 0.35, height * 0.4], [width * 0.5, height * 0.5]]);
   await press(screen, 'Enter', 13);
   expect(await until(0), 'all of them go when the picture is added');

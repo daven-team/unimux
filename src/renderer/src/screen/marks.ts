@@ -1,6 +1,6 @@
 /** What the user drew on the picture, in its pixels. One function draws it, for the page and for the picture that goes out. */
 import { MARK_INK, type MarkColor } from '../../../shared/screenPicture';
-import type { Point, Size } from './area';
+import { clamp, type Area, type Point, type Size } from './area';
 
 export const TOOLS = ['arrow', 'box', 'pen', 'text'] as const;
 export type Tool = (typeof TOOLS)[number];
@@ -8,8 +8,10 @@ export type Tool = (typeof TOOLS)[number];
 export type Mark =
   | { tool: 'arrow' | 'box'; color: MarkColor; from: Point; to: Point }
   | { tool: 'pen'; color: MarkColor; points: readonly Point[] }
-  /** `at`: the left end of the line, in the middle of its height. */
-  | { tool: 'text'; color: MarkColor; at: Point; text: string };
+  | { tool: 'text'; color: MarkColor; text: string } & Placed;
+
+/** Where a text stands. `at`: the left end of the line, in the middle of its height. `scale`: 1 unless it had to be made smaller. */
+export interface Placed { at: Point; scale: number }
 
 /** The font size of a text, for a unit of 1. */
 export const TEXT_SIZE = 20;
@@ -20,6 +22,33 @@ const SEEN_SIDE = 1600;
 
 /** How large everything is drawn: by the pixels of the page, and by how much the picture is made smaller later. */
 export const unitOf = (area: Size, perPagePixel: number): number => Math.max(perPagePixel, Math.max(area.width, area.height) / SEEN_SIDE);
+
+/** Smaller than this nobody reads it. */
+const LEAST_SCALE = 0.6;
+/** How wide a text is in the font of a unit. */
+export type Measure = (text: string, unit: number) => number;
+
+/** The place of a text that was begun at `from`, as a whole in the area: it moves to the left as it grows, and gets smaller once it
+ *  has the whole width. Null: there is no room for it. */
+export function placeText(text: string, from: Point, area: Area, unit: number, measure: Measure): Placed | null {
+  const margin = 4 * unit;
+  const room = Math.max(0, area.width - 2 * margin);
+  let [scale, width] = [1, measure(text, unit)];
+  while (width > room) {
+    if (scale <= LEAST_SCALE) return null;
+    // A little less than what is right, or it could miss by a hair for ever.
+    scale = Math.max(LEAST_SCALE, scale * room / width * 0.99);
+    width = measure(text, unit * scale);
+  }
+  const half = TEXT_SIZE * 0.75 * unit * scale;
+  return {
+    at: {
+      x: clamp(from.x, area.x + margin, area.x + area.width - margin - width),
+      y: clamp(from.y, area.y + half, area.y + area.height - half),
+    },
+    scale,
+  };
+}
 
 const distance = (a: Point, b: Point): number => Math.hypot(b.x - a.x, b.y - a.y);
 
@@ -79,10 +108,10 @@ export function drawMarks(pen: Pen, marks: readonly Mark[], unit: number): void 
   for (const mark of marks) {
     const { ink, edge: around } = MARK_INK[mark.color];
     if (mark.tool === 'text') {
-      pen.font = fontOf(unit);
+      pen.font = fontOf(unit * mark.scale);
       pen.textBaseline = 'middle';
       pen.strokeStyle = around;
-      pen.lineWidth = 2 * edge;
+      pen.lineWidth = 2 * edge * mark.scale;
       pen.strokeText(mark.text, mark.at.x, mark.at.y);
       pen.fillStyle = ink;
       pen.fillText(mark.text, mark.at.x, mark.at.y);
