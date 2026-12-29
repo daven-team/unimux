@@ -3,7 +3,7 @@
  *  what goes on. */
 import { useEffect, useLayoutEffect, useRef, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { SPEEDS, type TalkMode, resolveVoice } from '../../../../shared/voice';
-import { canStop, phaseOf, secondsLeft, type TalkState } from '../../../../shared/voiceTalk';
+import { canStop, lifeOf, phaseOf, secondsLeft, type TalkState } from '../../../../shared/voiceTalk';
 import { useI18n } from '../../i18n';
 import { getS, setUi } from '../../store';
 import { Button } from '../../ui/Button';
@@ -211,7 +211,7 @@ function Bar({ state }: { state: TalkState }) {
       <div className="voice-bar__row">
         {isSmall && (
           <Button variant="ghost" size="sm" className="voice-bar__who" aria-label={`${agent.name} - ${tr('Otwórz czat')}`} title={tr('Otwórz czat')} testId="voice-chat" onClick={openChatOf}>
-            <AgentAvatar agent={agent} />
+            <AgentAvatar agent={agent} life={lifeOf(state)} />
             <span className="voice-bar__words">{agent.name}</span>
           </Button>
         )}
