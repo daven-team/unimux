@@ -350,19 +350,52 @@ pub(crate) fn english_date(day: u32, month: &str, year: Option<u32>, _: &str) ->
     year.map_or_else(|| format!("{month} {day}"), |year| format!("{month} {day}, {year}"))
 }
 
-/// "2:30 PM": of "17:00" the voice makes no word.
+/// Below sixty.
+fn english_number(number: u32) -> String {
+    const SMALL: [&str; 20] = [
+        "zero",
+        "one",
+        "two",
+        "three",
+        "four",
+        "five",
+        "six",
+        "seven",
+        "eight",
+        "nine",
+        "ten",
+        "eleven",
+        "twelve",
+        "thirteen",
+        "fourteen",
+        "fifteen",
+        "sixteen",
+        "seventeen",
+        "eighteen",
+        "nineteen",
+    ];
+    const TENS: [&str; 6] = ["", "", "twenty", "thirty", "forty", "fifty"];
+    match (number / 10, number % 10) {
+        (0 | 1, _) => SMALL[number as usize].into(),
+        (tens, 0) => TENS[tens as usize].into(),
+        (tens, ones) => format!("{}-{}", TENS[tens as usize], SMALL[ones as usize]),
+    }
+}
+
+/// "two thirty PM": of "17:00" the voice makes no word, and of "2:30 PM" it swallows the hour now and then.
 pub(crate) fn english_hour(hour: u32, minute: u32) -> String {
     let (said, half) = match hour {
         0 => (12, " AM"),
         1..=12 => (hour, ""),
         _ => (hour - 12, " PM"),
     };
+    let said = english_number(said);
     match (hour, minute) {
         (0, 0) => "midnight".into(),
         (1..=12, 0) => format!("{said} o'clock"),
         (_, 0) => format!("{said}{half}"),
-        (_, 1..=9) => format!("{said} oh {minute}{half}"),
-        _ => format!("{said}:{minute}{half}"),
+        (_, 1..=9) => format!("{said} oh {}{half}", english_number(minute)),
+        _ => format!("{said} {}{half}", english_number(minute)),
     }
 }
 
