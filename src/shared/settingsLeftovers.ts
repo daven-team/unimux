@@ -2,7 +2,7 @@
 // Zaawansowane behind one closed row until the user puts the defaults back; nothing is reset by itself. No key is deleted: 1.2.8
 // reads its own. What still has its switch where it works is none of them: whose tabs the strip shows (the list of all tabs) and
 // the items of the SSH bar (its menu). The bar itself is: hidden, it has no menu to bring it back.
-import { APPEARANCE_DEFAULTS, resolveAppearance } from './appearance';
+import { defaultCellGap } from './appearance';
 import { defaultAlerts, type AlertSettings } from './alerts';
 import { DEFAULT_BACKGROUND_LOAD } from './backgroundLoad';
 import { AGENT_MODE_DEFAULTS, agentModeSettingsOf, normalizeAgentModeSettings, type AgentModeCaps, type AgentModeSettings } from './chat';
@@ -79,8 +79,13 @@ export const LEFTOVERS: readonly Leftover[] = [
   setting('updates', 'Sposób instalowania aktualizacji', 'updateMode', (s) => s.updateMode !== DEFAULT_UPDATE_MODE),
   {
     id: 'cellGap', titleKey: 'Odstęp między komórkami',
-    isChanged: ({ settings }) => resolveAppearance(settings.appearance).cellGap !== APPEARANCE_DEFAULTS.cellGap,
-    take: (s, from) => updateSettings(s, { appearance: { ...s.settings.appearance, cellGap: resolveAppearance(from.settings.appearance).cellGap } }),
+    isChanged: ({ settings: { appearance: a } }) => a?.cellGap !== undefined && a.cellGap !== defaultCellGap(a.density),
+    // An absent gap stays absent: it follows the density.
+    take: (s, from) => {
+      const { cellGap: _own, ...rest } = s.settings.appearance ?? {};
+      const cellGap = from.settings.appearance?.cellGap;
+      return updateSettings(s, { appearance: cellGap === undefined ? rest : { ...rest, cellGap } });
+    },
   },
   setting('background-load', 'Wczytywanie sesji w tle po uruchomieniu', 'backgroundLoad', (s) => s.backgroundLoad !== DEFAULT_BACKGROUND_LOAD),
   alert('alert-focused', 'Powiadamiaj i graj dźwięk także w aktywnym oknie', 'notifyWhenFocused'),

@@ -79,6 +79,15 @@ describe('the changed settings without a row', () => {
     expect(restoreLeftovers(later, before, 'win32')).toEqual(updateSettings(before, { fontSize: 20 }));
   });
 
+  it('the gap of compact is no change of the user, and the reset gives the gap back to the density', () => {
+    const compact = updateSettings(fresh, { appearance: { density: 'compact' } });
+    expect(ids(compact)).toEqual([]);
+    const own = updateSettings(fresh, { appearance: { density: 'compact', cellGap: 10 } });
+    expect(ids(own)).toEqual(['cellGap']);
+    expect(resetLeftovers(own, 'win32').settings.appearance).toEqual({ density: 'compact' });
+    expect(restoreLeftovers(resetLeftovers(own, 'win32'), own, 'win32')).toEqual(own);
+  });
+
   it('what has its switch where it works is none of them', () => {
     expect(ids(updateSettings(fresh, { stripScope: 'project', sshStatusBarItems: { cpu: false } }))).toEqual([]);
   });

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { applyAppearance } from '../src/renderer/src/appearance';
 import { APPEARANCE_DEFAULTS, normalizeAppearance, resolveAppearance } from '../src/shared/appearance';
 import { defaultState, normalizeState } from '../src/shared/state';
 
@@ -16,7 +17,18 @@ describe('appearance setting', () => {
   });
   it('resolves defaults', () => {
     expect(resolveAppearance(undefined)).toEqual({ cellGap: 10, density: 'comfortable', theme: 'system', startAnimation: true, movingFaces: true });
-    expect(resolveAppearance({ density: 'compact' })).toEqual({ ...APPEARANCE_DEFAULTS, density: 'compact' });
+    expect(resolveAppearance({ density: 'compact' })).toEqual({ ...APPEARANCE_DEFAULTS, density: 'compact', cellGap: 6 });
+  });
+  it('takes the gap of the density until the user saves one, which then wins in both', () => {
+    const gap = (a: Parameters<typeof resolveAppearance>[0]) => {
+      const set: Record<string, string> = {};
+      const root = { style: { setProperty: (name: string, value: string) => { set[name] = value; } }, dataset: {} as Record<string, string | undefined> };
+      applyAppearance(root, a);
+      expect(set).toEqual({ '--cell-gap': `${resolveAppearance(a).cellGap}px`, '--grid-padding': `${resolveAppearance(a).cellGap}px` });
+      return resolveAppearance(a).cellGap;
+    };
+    expect([gap(undefined), gap({ density: 'comfortable' }), gap({ density: 'compact' }), gap({ density: 'compact', cellGap: undefined })]).toEqual([10, 10, 6, 6]);
+    expect([gap({ cellGap: 14 }), gap({ density: 'compact', cellGap: 14 }), gap({ density: 'compact', cellGap: 10 })]).toEqual([14, 14, 10]);
   });
   it('survives normalizeState and stays absent by default', () => {
     const s = defaultState('win32');
