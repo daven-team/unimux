@@ -31,7 +31,7 @@ export function AttachedFiles({ attachments }: Pick<Extract<Entry, { kind: 'user
 export function UserMessageRow({ entry: { id, text, attachments } }: { entry: Extract<Entry, { kind: 'user' }> }) {
   const threadId = useRowThread();
   return (
-    <div className="chat-user">
+    <div className="chat-user" data-testid="chat-user">
       {text && <UserText id={`${threadId}/${id}`} text={text} />}
       <AttachedFiles attachments={attachments} />
     </div>

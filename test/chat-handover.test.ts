@@ -26,6 +26,7 @@ const settle = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
 const tell = (extra: object) => emitThreads({ upserts: [thread(extra)], removed: [] });
 
 beforeAll(async () => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   Object.assign(window, {
     mc: {
       platform: 'win32',
