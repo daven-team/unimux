@@ -133,17 +133,6 @@
       "roleOutsideUi": 0,
       "nativeButton": 1
     },
-    "models/ModelPicker.tsx": {
-      "color": 0,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 1,
-      "nativeButton": 0
-    },
     "routines/AutomationRow.tsx": {
       "color": 0,
       "fontSize": 0,
@@ -216,52 +205,36 @@
       "uiOverride": 2
     },
     "agent/assistantMarkdown.css": {
-      "ownLine": 2,
-      "cardNoEdge": 1
+      "ownLine": 2
     },
     "agent/cards/cards.css": {
-      "uiOverride": 5,
-      "ownLine": 4
+      "uiOverride": 2
     },
     "agent/cards/mediaCard.css": {
-      "uiOverride": 4,
-      "ownLine": 1
+      "uiOverride": 4
     },
     "agent/cards/requests.css": {
-      "uiOverride": 4,
-      "ownLine": 1,
-      "ownRow": 1
-    },
-    "agent/chatHeader.css": {
-      "ownLine": 1
-    },
-    "agent/chatView.css": {
+      "uiOverride": 2,
       "ownLine": 1
     },
     "agent/composer.css": {
-      "uiOverride": 6,
-      "ownLine": 2,
-      "ownRow": 1
+      "uiOverride": 5,
+      "ownLine": 2
     },
     "agent/listRow.css": {
       "uiOverride": 6
     },
     "agent/mediaViewer.css": {
-      "uiOverride": 4,
-      "ownLine": 1
+      "uiOverride": 4
     },
     "agent/messageList.css": {
-      "uiOverride": 1,
       "ownLine": 1
     },
     "agent/pageRequests.css": {
-      "uiOverride": 2
+      "uiOverride": 1
     },
     "agent/pictures.css": {
       "ownLine": 1
-    },
-    "agent/quotes.css": {
-      "uiOverride": 1
     },
     "agent/threadCost.css": {
       "uiOverride": 1
@@ -486,8 +459,8 @@
       "cardNoEdge": 2
     },
     "desk/chat.css": {
-      "uiOverride": 4,
-      "ownLine": 2
+      "uiOverride": 1,
+      "ownLine": 1
     },
     "desk/dock.css": {
       "ownLine": 1,
@@ -500,8 +473,8 @@
       "ownLine": 3
     },
     "models/ModelPicker.css": {
-      "uiOverride": 5,
-      "ownLine": 2
+      "uiOverride": 1,
+      "ownLine": 1
     },
     "providers/providers.css": {
       "uiOverride": 3,
