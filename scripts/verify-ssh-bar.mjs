@@ -3,7 +3,7 @@
 // --bar windows (a server without sh): the bar fills in, the CPU, user and disk cards, the right-click menu, no runs while
 // the grid is hidden, hiding it in one cell and showing it again from Settings, narrow cells, and the back-off.
 // 1.0.8: the uptime item, the user item ("root+2", the cell's own session last in its card), and the layout at cells of
-// 1600/1100/800/600/450/350 px: one row from the left with even gaps, short forms before dropped items, no item hidden while
+// 1600 to 250 px: one row from the left with even gaps, short forms before dropped items, no item hidden while
 // a roomier layout would fit, and back to everything when the cell grows again (screenshots ssh-bar-width-<px>.png).
 // Optional: SSH_BAR_REAL='[{"label":"alpine","port":2222,"user":"root","password":"...","keys":["<base64 host key blob>"]}]'
 // checks real servers on 127.0.0.1 too (throwaway Linux containers): the bar fills in from their /proc, the cards, the cadence.
@@ -200,7 +200,20 @@ await run('debian', ['--bar', 'debian'], async (app) => {
 
   // 1.0.8: cells of several widths (the window sized so the cell gets it): one row from the left with even gaps, short forms
   // before dropped items, and no item shortened or dropped while the roomier layout would fit.
-  const offset = await app.evaluate(`window.innerWidth - document.querySelector('[data-testid="ssh-bar"]').closest('[data-testid^="cell-"][data-cell-id]').getBoundingClientRect().width`);
+  // Without the panels at the sides, which a narrow window puts away on its own: the cell would get their room and be wider than asked.
+  for (const panel of ['titlebar-sidebar', 'titlebar-right-panel']) {
+    if (await app.evaluate(`document.querySelector('[data-testid="${panel}"]').getAttribute('aria-pressed') === 'true'`)) await app.click(`[data-testid="${panel}"]`);
+    await app.until(`document.querySelector('[data-testid="${panel}"]').getAttribute('aria-pressed') === 'false'`, `${panel} off`);
+  }
+  await sleep(500);
+  const cellWidth = `document.querySelector('[data-testid="ssh-bar"]').closest('[data-testid^="cell-"][data-cell-id]').getBoundingClientRect().width`;
+  const offset = await app.evaluate(`window.innerWidth - ${cellWidth}`);
+  /** Sizes the window so that the cell has this width; false when it has another one. */
+  const sizeCell = async (width, pause) => {
+    await app.cdp('Emulation.setDeviceMetricsOverride', { width: Math.round(width + offset), height: 700, deviceScaleFactor: 1, mobile: false });
+    await sleep(pause);
+    return Math.abs(await app.evaluate(cellWidth) - width) <= 1;
+  };
   const stageWidth = await app.evaluate(LAYOUT);
   console.log(`     window minus cell: ${Math.round(offset)}px; widths ${JSON.stringify(stageWidth.widths)}`);
   const layoutChecks = (width, l) => {
@@ -210,23 +223,22 @@ await run('debian', ['--bar', 'debian'], async (app) => {
     check(!l.missed.length, `${width}px: nothing shortened or dropped while it would fit (${JSON.stringify(l.missed)}, free ${l.free})`);
     check(l.free >= -1, `${width}px: everything within the bar (${l.free})`);
   };
-  for (const width of [1600, 1100, 800, 600, 520, 450, 400, 350, 300, 250, 1600]) {
-    await app.cdp('Emulation.setDeviceMetricsOverride', { width: Math.round(width + offset), height: 700, deviceScaleFactor: 1, mobile: false });
-    await sleep(500);
+  for (const width of [1600, 1100, 800, 700, 600, 520, 450, 400, 350, 300, 250, 1600]) {
+    check(await sizeCell(width, 500), `${width}px: the cell has this width`);
     const l = await app.evaluate(LAYOUT);
     console.log(`     ${width}px cell (bar ${l.bar}px, room ${l.room}): stage ${l.stage}${l.compact ? ' short' : ''}${l.spark ? ' spark' : ''} ${JSON.stringify(l.texts)}, gaps ${JSON.stringify(l.gaps)}, free ${l.free}${l.hostCut ? ', host cut' : ''}`);
     layoutChecks(width, l);
-    if (width >= 600) check(l.stage === 0 && l.texts.length === 7, `${width}px: every item in full`);
+    if (width >= 700) check(l.stage === 0 && l.texts.length === 7, `${width}px: every item in full`);
+    else if (width >= 600) check(l.stage <= 1 && l.texts.length === 7 && l.spark, `${width}px: every item with the curve, at most in short`);
     check(l.texts.some((t) => t.startsWith('host:')) && (width < 300 || l.texts.some((t) => t.startsWith('disk:'))), `${width}px: the host and a disk that runs out of room kept`);
     await shotBar(app, `ssh-bar-width-${width}.png`, -120);
   }
   // A cell dragged narrower and wider pixel by pixel: the layout follows without gaps or clipping either way.
   let sweepBad = 0;
   for (const width of [...Array.from({ length: 41 }, (_, i) => 640 - i * 10), ...Array.from({ length: 41 }, (_, i) => 240 + i * 10)]) {
-    await app.cdp('Emulation.setDeviceMetricsOverride', { width: Math.round(width + offset), height: 700, deviceScaleFactor: 1, mobile: false });
-    await sleep(60);
+    const isSized = await sizeCell(width, 60);
     const l = await app.evaluate(LAYOUT);
-    if (l.overflow > 0 || l.free < -1 || l.missed.length || !l.gaps.every((g) => Math.abs(g - 12) <= 1)) { sweepBad++; console.log(`     sweep ${width}px: ${JSON.stringify(l)}`); }
+    if (!isSized || l.overflow > 0 || l.free < -1 || l.missed.length || !l.gaps.every((g) => Math.abs(g - 12) <= 1)) { sweepBad++; console.log(`     sweep ${width}px: ${JSON.stringify(l)}`); }
   }
   check(sweepBad === 0, `dragging the cell from 640 to 240 px and back: always fitted (${sweepBad} bad)`);
   await app.cdp('Emulation.setDeviceMetricsOverride', { width: 1500, height: 800, deviceScaleFactor: 1, mobile: false });

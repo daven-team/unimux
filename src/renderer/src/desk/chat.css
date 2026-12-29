@@ -1,6 +1,7 @@
 /* The small chat lies in the shape that the dock or the island draws under its window, and has the colour of that shape. */
 :root { --toast-lift: 72px; --surface-page: var(--surface-desk); }
-html, body, #root { background: transparent; }
+/* `:root`, not `html`: styles.css paints it there too, and would cover the shape until the chat is drawn. */
+:root, body, #root { background: transparent; }
 /* Its words come once the shape has grown, and are gone before it goes back. */
 #root { opacity: 1; transition: opacity 80ms linear var(--dur-base); }
 html[data-window-shown='false'] #root { opacity: 0; transition: none; }

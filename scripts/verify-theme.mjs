@@ -12,6 +12,8 @@
 // they open only where somebody works.
 // Pictures: theme-<window>-<theme>.png in the shots folder.
 //
+// Always the interface of the build itself: MC_UI_DIR loads a page a second time, which has no start screen and no first frame.
+//
 //   npm run build:check && node scripts/verify-theme.mjs
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
@@ -28,11 +30,12 @@ import { TOKENS_CSS, parseTokens, resolveToken } from './tokens-lib.mjs';
 if (process.platform !== 'win32') throw new Error('verify-theme is Windows only');
 const js = JSON.stringify;
 const shots = ensureShots();
+delete process.env.MC_UI_DIR;
 let failed = false;
 const check = (name, ok, detail = '') => { failed ||= !ok; console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${!ok && detail ? ` - ${detail}` : ''}`); };
 
 /** The colours each window is asked for, per theme. */
-const NAMES = ['--surface-chrome', '--surface-card', '--surface-field', '--border-subtle', '--border-strong', '--text-primary', '--text-secondary', '--accent'];
+const NAMES = ['--surface-chrome', '--surface-desk', '--surface-card', '--surface-field', '--border-subtle', '--border-strong', '--text-primary', '--text-secondary', '--accent'];
 const TOKENS = Object.fromEntries(['dark', 'light'].map((theme) => {
   const all = parseTokens(readFileSync(TOKENS_CSS, 'utf8'), theme);
   return [theme, Object.fromEntries(NAMES.map((name) => [name, resolveToken(all, name)]))];
@@ -89,15 +92,16 @@ const picture = async (page) => {
 };
 const hex = (rgb) => `#${rgb.map((v) => v.toString(16).padStart(2, '0')).join('')}`;
 
-/** What stands on the ground of the window, and what on the card surface: the panels on the desktop. */
+/** What stands on the ground of the window, and what on the surface of the panels on the desktop. */
 const ROOT = { surface: '--surface-chrome' };
-const PANEL = { surface: '--surface-card' };
+const PANEL = { surface: '--surface-desk' };
 const SHAPE = { ...PANEL, edge: '--border-strong' };
 
 /**
  * Notes in every frame of a page which theme it has: the media query, `--surface-chrome`, what is painted behind everything (the
  * shape of a panel, the small chat or the page), the edge of a panel, the start screen and a card of the settings. An empty
- * word is something that is not there (yet). `isFromStart`: nothing was on the screen before the first note.
+ * word is something that is not there (yet) or that nothing is painted on: the start screen while the app comes in under its logo
+ * (shell/opening.ts), and the small chat before its first words. `isFromStart`: nothing was on the screen before the first note.
  */
 const RECORD = `(() => {
   if (window.__theme) return;
@@ -114,7 +118,7 @@ const RECORD = `(() => {
         opening: of('#opening', 'backgroundColor'),
         card: of(${js(tid('settings-card'))}, 'backgroundColor'),
       };
-      if (now.painted === 'rgba(0, 0, 0, 0)') now.painted = '';
+      for (const part of ['painted', 'opening']) if (now[part] === 'rgba(0, 0, 0, 0)') now[part] = '';
       if (JSON.stringify(now) !== JSON.stringify(all.frames.at(-1))) all.frames.push(now);
     }
     requestAnimationFrame(look);
@@ -217,12 +221,12 @@ async function allAre(theme, { main }, windows, when) {
 }
 /**
  * The two grounds behind a page: of the browser, for a page that is slow, and of the window, for its edge while it grows. The small
- * chat has none of its own. `isMinimized`: the main window, which has no inside then that could be filled.
+ * chat has none of its own.
  */
-async function behind(theme, main, when, isMinimized = false) {
+async function behind(theme, main, when) {
   const all = await bridgeCall(main.evaluate, 'theme');
   const chrome = TOKENS[theme]['--surface-chrome'];
-  const grounds = (label) => (label === 'desk-chat' ? ['transparent', null] : [chrome, label === 'main' && isMinimized ? null : chrome]);
+  const grounds = (label) => (label === 'desk-chat' ? ['transparent', null] : [chrome, chrome]);
   const bad = Object.entries(all).filter(([label, look]) => look.theme !== theme || js([look.behind, look.ground]) !== js(grounds(label)));
   check(`${when}: behind the pages it is ${theme} too`, bad.length === 0 && 'main' in all, js(bad));
 }
@@ -281,7 +285,8 @@ async function light() {
   await bridgeCall(app.main.evaluate, 'window', { action: 'sysMinimize' });
   await choose(app.main, 'light');
   await waitFor(app.main, has('light'), 5000, 'the minimized window in light').catch((e) => check(e.message, false));
-  await behind('light', app.main, 'minimized', true);
+  check('the window is minimized', (await bridgeCall(app.main.evaluate, 'windows')).find((window) => window.label === 'main')?.minimized === true);
+  await behind('light', app.main, 'minimized');
   await recordAgain(app.main);
   await bridgeCall(app.main.evaluate, 'window', { action: 'sysRestore' });
   await waitFor(app.main, 'window.__theme.frames.length > 0', 5000, 'a frame of the window that came back').catch((e) => check(e.message, false));

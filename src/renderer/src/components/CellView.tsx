@@ -25,13 +25,13 @@ import { getUi, setUi, toast, useStore } from '../store';
 import { terminals } from '../terminals/TerminalManager';
 import { TerminalFind } from '../terminals/terminalFind';
 import { openMenu, openMenuAt } from '../ui/ContextMenu';
-import { Button } from '../ui/Button';
 import { Icon } from '../ui/Icon';
 import { IconButton } from '../ui/IconButton';
 import { Input } from '../ui/Input';
 import type { MenuItem } from '../ui/types';
 import { CellAvatar } from './CellAvatar';
 import { CellFoot } from './CellFoot';
+import { CellNote } from './CellNote';
 import { cellMenu, changeAgentMenu, sshCellItems } from './cellMenus';
 import { CellState, useCellSays, useCellWord } from './CellState';
 import { CellCost } from '../usage/CellCost';
@@ -278,24 +278,9 @@ export const CellView = memo(function CellView({ cell, index, style, maximized, 
         {ssh && <SshCellCard cellId={cell.id} host={host} session={sshSession} prompt={sshPrompt} />}
         {ssh && <SshAutocomplete cellId={cell.id} />}
         {(error || floodHint || notice) && <div className="cell-notes">
-          {floodHint && !error && (
-            <div data-testid="cell-hint" className="cell-hint" role="status">
-              <span className="cell-note-text">{tr("Terminal wysyłał zdarzenia myszy do powłoki - zresetowano tryb")}</span>
-              <Button size="sm" onClick={() => setFloodHint(false)}>{tr("Zamknij")}</Button>
-            </div>
-          )}
-          {notice && !error && !floodHint && (
-            <div data-testid="cell-notice" className="cell-hint" role="status">
-              <span className="cell-note-text">{notice}</span>
-              <Button size="sm" onClick={() => setUi((ui) => { const { [cell.id]: _, ...rest } = ui.cellNotices; return { cellNotices: rest }; })}>{tr("Zamknij")}</Button>
-            </div>
-          )}
-          {error && (
-            <div data-testid="cell-error" className="cell-error">
-              <span className="cell-note-text">{errorText(error)}</span>
-              <Button size="sm" onClick={restart}>{tr("Spróbuj ponownie")}</Button>
-            </div>
-          )}
+          {floodHint && !error && <CellNote testId="cell-hint" text={tr("Terminal wysyłał zdarzenia myszy do powłoki - zresetowano tryb")} icon="close" action={tr("Zamknij")} onAction={() => setFloodHint(false)} />}
+          {notice && !error && !floodHint && <CellNote testId="cell-notice" text={notice} icon="close" action={tr("Zamknij")} onAction={() => setUi((ui) => { const { [cell.id]: _, ...rest } = ui.cellNotices; return { cellNotices: rest }; })} />}
+          {error && <CellNote failed testId="cell-error" text={errorText(error)} icon="refresh" action={tr("Spróbuj ponownie")} onAction={restart} />}
         </div>}
         {pathDrop && <div data-testid="cell-path-drop" className={`cell-path-drop ${pathDrop.blocked ? 'is-blocked' : ''}`} role="status">{pathDrop.blocked ? tr(ssh ? 'Ścieżki lokalne nie działają w sesji SSH' : 'Komórka nie jest uruchomiona') : dropLabel(pathDrop.target)}</div>}
         {drop && !pathDrop && <div data-testid="cell-snippet-drop" className="cell-snippet-drop" role="status">{tr('Upuść, aby wkleić')}</div>}
