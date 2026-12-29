@@ -32,6 +32,18 @@ export interface AdapterCaps {
   setMode: boolean;
   /** Whether the agent takes pictures. Missing: nobody knows, as in what an earlier build wrote. */
   images?: boolean;
+  /** Whether it makes the conversation shorter when it is told to. Missing: what its kind can do decides (`canCompact`). */
+  compact?: boolean;
+  /** Whether it answers a question beside the conversation. Missing: as above (`canAskAside`). */
+  side?: boolean;
+}
+
+/** How much of what the model can read at once the conversation takes, in tokens as the provider counts them. */
+export interface ContextUse {
+  used: number;
+  window: number;
+  /** Where the provider compacts by itself; missing: it does not say. */
+  compactAt?: number;
 }
 
 export type TurnOrigin = 'user' | 'queue' | 'routine' | 'workflow' | 'agent' | 'conductor' | 'wait';
@@ -219,6 +231,8 @@ export type ThreadEvent =
   | { type: 'starting'; message: QueuedMessage | null; origin?: TurnOrigin }
   /** What the provider does between its items. The next item and the end of the turn end it too. Never in the log. */
   | { type: 'activity'; activity: Activity }
+  /** How full the conversation is; `null`: not known any more. The thread keeps the last one (`ChatThread.context`). Never in the log. */
+  | { type: 'context'; context: ContextUse | null }
   | { type: 'titleChanged'; title: string; source: TitleSource }
   | { type: 'notice'; level: NoticeLevel; key: string; params: Record<string, string> }
   | { type: 'sessionEnded'; reason: SessionEndReason };
@@ -245,6 +259,7 @@ const EVENT_FIELDS: Record<ThreadEventType, Record<string, FieldCheck>> = {
   queueChanged: { items: 'a' },
   starting: { message: 'on' },
   activity: { activity: 'o' },
+  context: { context: 'on' },
   titleChanged: { title: 's', source: 's' },
   notice: { level: 's', key: 's', params: 'o' },
   sessionEnded: { reason: 's' },
@@ -294,6 +309,10 @@ export function isThreadEvent(v: unknown): v is ThreadEvent {
     }
     case 'activity':
       return typeof (v.activity as Record<string, unknown>).kind === 'string';
+    case 'context': {
+      const c = v.context as Record<string, unknown> | null;
+      return c === null || (typeof c.used === 'number' && typeof c.window === 'number');
+    }
     case 'turnEnded':
       return typeof (v.status as Record<string, unknown>).status === 'string';
     default:

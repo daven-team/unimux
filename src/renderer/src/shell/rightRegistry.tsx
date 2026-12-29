@@ -60,4 +60,6 @@ export const RIGHT_DETAILS: Record<RightDetailKind, RightDetailEntry> = {
   sshKey: { load: () => import('../components/ssh/KeyDetail').then((m) => ({ default: m.KeyDetail })) },
   sshIdentity: { load: () => import('../components/ssh/IdentityForms').then((m) => ({ default: m.IdentityDetail })) },
   sshKnownHosts: { load: () => import('../components/ssh/KnownHostsDetail').then((m) => ({ default: m.KnownHostsDetail })) },
+  // A side question: `owner` is the work of the chat, `id` its thread.
+  aside: { load: () => import('../agent/aside/AsidePanel') },
 };

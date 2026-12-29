@@ -33,6 +33,8 @@ pub const CAPS: AdapterCaps = AdapterCaps {
     limits: true,
     set_mode: false,
     images: Some(true),
+    compact: None,
+    side: None,
 };
 
 /// The end of a command's output that is kept.

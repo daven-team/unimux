@@ -17,10 +17,14 @@ pub enum FeatureId {
     Desk,
     /// Control of the programs of this computer by an agent.
     ComputerControl,
+    /// Dictation and the spoken conversation.
+    Voice,
+    /// A picture of the screen in a message.
+    ScreenPicture,
 }
 
 impl FeatureId {
-    pub const ALL: [FeatureId; 8] = [
+    pub const ALL: [FeatureId; 10] = [
         FeatureId::AgentMode,
         FeatureId::Providers,
         FeatureId::UsageLedger,
@@ -29,6 +33,8 @@ impl FeatureId {
         FeatureId::HtmlPages,
         FeatureId::Desk,
         FeatureId::ComputerControl,
+        FeatureId::Voice,
+        FeatureId::ScreenPicture,
     ];
 
     /// The id as TS and `MC_FEATURES` spell it.
@@ -42,6 +48,8 @@ impl FeatureId {
             FeatureId::HtmlPages => "htmlPages",
             FeatureId::Desk => "desk",
             FeatureId::ComputerControl => "computerControl",
+            FeatureId::Voice => "voice",
+            FeatureId::ScreenPicture => "screenPicture",
         }
     }
 
@@ -51,12 +59,12 @@ impl FeatureId {
 }
 
 /// The default of each switch, indexed by `FeatureId as usize`.
-pub const DEFAULTS: [bool; 8] = [true, true, true, true, true, true, cfg!(windows), false];
+pub const DEFAULTS: [bool; 10] = [true, true, true, true, true, true, cfg!(windows), false, false, false];
 
 /// The resolved switches of one run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Features {
-    on: [bool; 8],
+    on: [bool; 10],
 }
 
 impl Default for Features {
@@ -117,7 +125,18 @@ mod tests {
         assert_eq!(FeatureId::parse("htmlPages"), Some(FeatureId::HtmlPages));
         assert_eq!(
             FeatureId::ALL.iter().map(|f| f.as_str()).collect::<Vec<_>>(),
-            ["agentMode", "providers", "usageLedger", "dashboard", "library", "htmlPages", "desk", "computerControl"]
+            [
+                "agentMode",
+                "providers",
+                "usageLedger",
+                "dashboard",
+                "library",
+                "htmlPages",
+                "desk",
+                "computerControl",
+                "voice",
+                "screenPicture"
+            ]
         );
     }
 
@@ -135,15 +154,19 @@ mod tests {
         let off = Features::parse(Some("providers=1,providers=0"));
         assert!(!off.on(FeatureId::Providers));
         let json = f.to_json();
-        assert_eq!(json.as_object().unwrap().len(), 8);
+        assert_eq!(json.as_object().unwrap().len(), 10);
         assert_eq!(json["providers"], serde_json::json!(true));
     }
 
     #[test]
-    fn all_but_computer_control_on_for_release() {
+    fn what_is_not_ready_is_off_for_release() {
         let f = Features::defaults();
         let off: Vec<&str> = FeatureId::ALL.iter().filter(|id| !f.on(**id)).map(|id| id.as_str()).collect();
-        let expected: &[&str] = if cfg!(windows) { &["computerControl"] } else { &["desk", "computerControl"] };
+        let expected: &[&str] = if cfg!(windows) {
+            &["computerControl", "voice", "screenPicture"]
+        } else {
+            &["desk", "computerControl", "voice", "screenPicture"]
+        };
         assert_eq!(off, expected);
     }
 

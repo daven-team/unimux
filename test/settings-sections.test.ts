@@ -3,6 +3,7 @@
 // ids, labels and saved values. Mounted over the real store and a stub of the bridge.
 import { act } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { normalizeAppearance } from '../src/shared/appearance';
 import { axeViolations, blur, mount, press, typeInto, type Mounted } from './helpers/dom';
 
 const { setFontSize, previewSound } = vi.hoisted(() => ({ setFontSize: vi.fn(), previewSound: vi.fn(async () => true) }));
@@ -45,10 +46,10 @@ afterEach(async () => { await view?.unmount(); view = null; });
 describe('Settings sections on the primitives', () => {
   const rows = (box: HTMLElement) => [...box.querySelectorAll('[data-settings-row]')].map((r) => r.getAttribute('data-settings-row')!.split('.')[1]);
 
-  it('Wygląd: the theme, the density and the size of the text', async () => {
+  it('Wygląd: the theme, the density, the size of the text and what moves', async () => {
     await set({ appearance: { cellGap: 12 }, fontSize: 13 });
     const box = await show('settings/sections/AppearanceSection', 'default', 'appearance');
-    expect(rows(box)).toEqual(['theme', 'density', 'fontSize']);
+    expect(rows(box)).toEqual(['theme', 'density', 'fontSize', 'startAnimation', 'movingFaces']);
     const radio = (text: string) => [...box.querySelectorAll('[role=radio]')].find((r) => r.textContent === text)!;
     expect(radio('Systemowy').getAttribute('aria-checked')).toBe('true');
     await click(radio('Zwarta'));
@@ -60,6 +61,12 @@ describe('Settings sections on the primitives', () => {
     expect([settings().appearance.theme, radio('Ciemny').getAttribute('aria-checked')]).toEqual(['dark', 'true']);
     await click(radio('Systemowy'));
     expect(settings().appearance.theme).toBe('system');
+    const moves = [...box.querySelectorAll('[role=switch]')];
+    expect(moves.map((one) => one.getAttribute('aria-checked'))).toEqual(['true', 'true']);
+    await click(moves[1]);
+    expect(normalizeAppearance(settings().appearance)).toEqual({ cellGap: 12, density: 'compact', theme: 'system', movingFaces: false });
+    await click(moves[1]);
+    expect(normalizeAppearance(settings().appearance)).toEqual({ cellGap: 12, density: 'compact', theme: 'system' });
     await press(el('#settings-font-size'), 'ArrowDown');
     expect(settings().fontSize).toBe(12);
     expect(await axeViolations(box)).toEqual([]);
@@ -489,6 +496,27 @@ describe('Settings sections on the primitives, continued', () => {
     await press(document.activeElement!, 'F7', { code: 'F7' });
     expect(palette().textContent).toContain('F7');
     expect(palette().textContent).toContain('Własny');
+  });
+
+  it('Skróty: the key of dictation is free while the voice is switched off', async () => {
+    const { loadFeatures } = await load('features');
+    const features = vi.spyOn(window.mc, 'features');
+    const record = async (on: object) => {
+      features.mockResolvedValueOnce(on as never);
+      await act(async () => loadFeatures());
+      await set({ shortcuts: undefined });
+      const box = await show('settings/sections/ShortcutsSection', 'ShortcutsSection', 'shortcuts');
+      const palette = () => box.querySelector<HTMLElement>('[data-settings-row="shortcuts.palette.open"]')!;
+      await click(palette().querySelector('[aria-label^="Zmień"]')!);
+      await press(document.activeElement!, 'Y', { code: 'KeyY', ctrlKey: true, shiftKey: true });
+      const said = [settings().shortcuts?.['palette.open'], palette().textContent!.includes('Ten skrót jest już używany przez: Dyktowanie')];
+      await view?.unmount();
+      view = null;
+      return said;
+    };
+    expect(await record({ voice: true })).toEqual([undefined, true]);
+    expect(await record({})).toEqual(['Ctrl+Shift+Y', false]);
+    features.mockRestore();
   });
 
   it('Skróty: the mode switch says who has its default key instead of a restore that does nothing', async () => {

@@ -6,8 +6,8 @@ import { useConsents } from '../../agent/useServiceList';
 import { SettingLink, SettingRow, SettingsGroup } from '../../components/SettingRow';
 import { useI18n } from '../../i18n';
 import { update, useStore } from '../../store';
-import { SegmentedControl } from '../../ui';
-import { agentModeSettingsOf, turnStepsOf, type AgentModeSettings } from '../../../../shared/chat';
+import { SegmentedControl, Switch } from '../../ui';
+import { agentModeSettingsOf, firstStepsOf, turnStepsOf, type AgentModeSettings } from '../../../../shared/chat';
 
 export function ChatSection() {
   const { tr } = useI18n();
@@ -32,6 +32,9 @@ export function ChatSection() {
       <SegmentedControl wrap ariaLabel={tr('Kroki agenta')} testId="settings-turn-steps" value={turnStepsOf(settings)}
         options={[{ value: 'folded', label: tr('Zwinięte') }, { value: 'open', label: tr('Rozwinięte') }]}
         onChange={(turnSteps) => save('turnSteps', turnSteps)} />
+    </SettingRow>
+    <SettingRow rowId="firstSteps" title={tr('Propozycje na start')}>
+      <Switch label={tr('Propozycje na start')} testId="settings-first-steps" checked={firstStepsOf(settings)} onChange={(isOn) => save('firstSteps', isOn ? undefined : false)} />
     </SettingRow>
   </SettingsGroup>;
 }

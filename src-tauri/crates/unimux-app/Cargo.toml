@@ -11,11 +11,19 @@ default-run = "unimux"
 name = "unimux"
 path = "src/main.rs"
 
+# 1.3.0: the program that hears and speaks, beside the app. Only builds with the engine have it.
+[[bin]]
+name = "unimux-voice"
+path = "src/bin/unimux-voice.rs"
+required-features = ["voice-engine"]
+
 [features]
 # Electron's `!app.isPackaged`: MC_* overrides, the CDP port, devtools. On in the dev and check flavours, off in release.
 dev-overrides = ["unimux-core/dev-overrides", "tauri/devtools"]
 # Debug-only commands for the real-app harness (state peek, emit, panic injection, capability probe). Never in release.
 test-bridge = ["unimux-mcp/fake-automation", "unimux-chat/footprint"]
+# 1.3.0: the engine of the voice. Its library unpacks to 1.2 GB, so only `build` and the CI builds have it.
+voice-engine = ["unimux-voice/engine"]
 
 [build-dependencies]
 tauri-build.workspace = true
@@ -51,6 +59,8 @@ unimux-catalog.workspace = true
 unimux-routines.workspace = true
 # 1.3.0: an agent uses a program of this computer.
 unimux-control.workspace = true
+# 1.3.0: dictation and the spoken conversation.
+unimux-voice.workspace = true
 base64.workspace = true
 unicode-normalization.workspace = true
 tauri.workspace = true
@@ -68,6 +78,7 @@ toml.workspace = true
 
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]
 rfd.workspace = true
+global-hotkey.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 webview2-com.workspace = true

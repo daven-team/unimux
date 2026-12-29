@@ -282,6 +282,7 @@ pub(crate) mod test_support {
             model: None,
             effort: None,
             effort_due: false,
+            context: None,
             provider_session_id: None,
             permission: PermissionLevel::Ask,
             status: ThreadStatus::Idle,

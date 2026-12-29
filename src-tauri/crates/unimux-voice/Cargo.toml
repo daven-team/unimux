@@ -1,0 +1,30 @@
+[package]
+name = "unimux-voice"
+description = "Voice on this computer: the models on the disk, the engine that hears and speaks (a program of its own), and a fake of both"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[features]
+# The engine itself, for the program `unimux-voice` alone. Its library unpacks to 1.2 GB, so the app, clippy and the tests do
+# without it.
+engine = ["dep:sherpa-onnx"]
+
+[dependencies]
+unimux-core.workspace = true
+unimux-exec.workspace = true
+unimux-net.workspace = true
+futures.workspace = true
+parking_lot.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+url.workspace = true
+sherpa-onnx = { workspace = true, optional = true }
+
+[dev-dependencies]
+tempfile.workspace = true
+tokio = { workspace = true, features = ["test-util", "net"] }

@@ -10,6 +10,7 @@ import type { NoticeTarget } from './noticeTarget';
 import type { ProviderId, ProviderView } from './providers';
 import type { AppState } from './stateMarks';
 import type { Attachment, TurnSteps } from './chat';
+import type { Microphone } from './voice';
 
 /** An agent in the dock or on the island. */
 export interface DeskFace {
@@ -214,6 +215,12 @@ export interface DeskChatState {
   noticeDue: boolean;
   /** The agents with a place in the dock; null without a dock. */
   pins: string[] | null;
+  /** The switches the chat asks about; it does not get the others. */
+  features: { voice: boolean; screenPicture: boolean };
+  /** The microphone the user chose, the one part of `settings.voice` it needs. */
+  microphone?: Microphone;
+  /** The user turned off what a new chat offers to begin with. */
+  firstSteps?: false;
 }
 
 /** A chat, an empty chat with an agent, or the list to choose one from. */

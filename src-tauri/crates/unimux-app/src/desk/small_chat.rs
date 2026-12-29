@@ -20,6 +20,7 @@ use super::life::Kind;
 use crate::chat_wiring::chat_if_running;
 use crate::commands::os::NoticeTarget;
 use crate::context::AppContext;
+use crate::voice::session::{Ended, window_gone};
 
 /// How long a closed one is kept.
 const KEPT: Duration = Duration::from_secs(5 * 60);
@@ -338,6 +339,7 @@ pub fn says(ctx: &AppContext, says: Says) {
 /// would go on there.
 pub fn close(ctx: &Arc<AppContext>, gives_back: bool) {
     let Some(round) = ctx.desk.chat.closed() else { return };
+    window_gone(ctx, DESK_CHAT, Ended::Hidden);
     let news = ctx.desk.chat.state.lock().news();
     tell_watched(ctx, news);
     #[cfg(windows)]

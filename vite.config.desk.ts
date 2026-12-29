@@ -9,7 +9,7 @@ import { CLAUDE_MARK, CODEX_MARK, PROVIDER_MARKS } from './src/renderer/src/comp
 // @ts-expect-error plain ESM script without types
 import { TOKENS_CSS, parseTokens, resolveToken } from './scripts/tokens-lib.mjs';
 import { markVar } from './src/renderer/src/theme/tokens';
-import { tauriBridge } from './vite.bridge';
+import { inlineLimit, tauriBridge } from './vite.bridge';
 import { facePictures } from './vite.faces';
 import { splitMessages } from './vite.messages';
 
@@ -38,7 +38,11 @@ const providerPictures = (): Plugin => ({
 export default defineConfig({
   root,
   base: './',
-  plugins: [react(), splitMessages(), providerPictures(), facePictures(), tauriBridge({ bridge: 'deskChat.ts', entry: 'desk/chat.tsx', page: 'desk-chat.html', keepsPolicy: true })],
+  plugins: [
+    react(), splitMessages(), providerPictures(), facePictures(),
+    tauriBridge({ bridge: 'deskChat.ts', entry: 'desk/chat.tsx', page: 'desk-chat.html', keepsPolicy: true }),
+    tauriBridge({ bridge: 'screen.ts', entry: 'screen/screen.tsx', page: 'screen.html', keepsPolicy: true, file: 'screen-bridge.js' }),
+  ],
   // The small chat shows the pictures alone, like the dock beside it: the engine of the living face stays out of its files.
   resolve: { alias: [{ find: /^.*\/shared\/faceEngine$/, replacement: resolve(root, 'src/desk/noFaceEngine.ts') }] },
   clearScreen: false,
@@ -49,9 +53,10 @@ export default defineConfig({
     emptyOutDir: false,
     minify: process.env.MC_NOMINIFY ? false : 'oxc',
     cssMinify: true,
+    assetsInlineLimit: inlineLimit,
     // Its helper would be an inline script.
     modulePreload: { polyfill: false },
     target: ['chrome120', 'safari15'],
-    rolldownOptions: { input: ['desk-dock', 'desk-island', 'desk-chat'].map((page) => resolve(root, `${page}.html`)) },
+    rolldownOptions: { input: ['desk-dock', 'desk-island', 'desk-chat', 'screen'].map((page) => resolve(root, `${page}.html`)) },
   },
 });

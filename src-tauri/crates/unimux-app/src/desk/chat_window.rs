@@ -8,10 +8,14 @@ use std::sync::Arc;
 use serde_json::Value;
 use tauri::Manager;
 #[cfg(windows)]
+use tauri::webview::PageLoadEvent;
+#[cfg(windows)]
 use tauri::{WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use unimux_ipc::guard::{DESK_CHAT, DESK_CHAT_PAGE, origin_of};
 
 use crate::context::{AppContext, app_origins};
+#[cfg(windows)]
+use crate::voice::session::{Ended, window_gone};
 
 /// The page of the small chat may load itself again and nothing else; a link opens in the browser like in the other windows.
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -64,9 +68,16 @@ pub fn ensure(app: &tauri::AppHandle, ctx: &Arc<AppContext>) -> tauri::Result<We
         .disable_drag_drop_handler()
         .additional_browser_args(&crate::windows::browser_args(ctx.overrides.debug_port))
         .data_directory(crate::windows::webview_dir(ctx));
+    let page = ctx.clone();
+    let builder = builder.on_page_load(move |_, payload| {
+        if payload.event() == PageLoadEvent::Started {
+            window_gone(&page, DESK_CHAT, Ended::Hidden);
+        }
+    });
     let window = builder.build()?;
     crate::windows::apply_webview_settings(&window);
     crate::windows::forget_on_destroy(&window, ctx.clone());
+    crate::voice::permission::install(&window, ctx.clone());
     // The paths of dropped and pasted files, and a page that dies.
     crate::file_drop::install(&window, ctx.clone());
     crate::lifecycle::watch_renderer(&window, ctx);

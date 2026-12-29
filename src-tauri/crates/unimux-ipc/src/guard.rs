@@ -69,9 +69,9 @@ pub const DESK_CHAT: &str = "desk-chat";
 /// The page of the small chat, under one of the app origins.
 pub const DESK_CHAT_PAGE: &str = "/desk/desk-chat.html";
 
-/// Everything the small chat may call: one conversation with an agent, its own window, and handing over to the main one. A
-/// copied text and a link that the user said yes to go out like in the other windows, and an error of the page into the
-/// log. Not here, so refused: the permission level and the model of a chat, the trusted folders, the channels, stopping
+/// Everything the small chat may call: one conversation with an agent, dictation into it, its own window, and handing over to
+/// the main one. A copied text and a link that the user said yes to go out like in the other windows, and an error of the page
+/// into the log. Not here, so refused: the permission level and the model of a chat, the trusted folders, the channels, stopping
 /// everything, the project's files, the state of the app and its settings.
 pub const DESK_CHAT_COMMANDS: &[&str] = &[
     "chat:start",
@@ -92,6 +92,7 @@ pub const DESK_CHAT_COMMANDS: &[&str] = &[
     "chat:markRead",
     "chat:visible",
     "chat:draftThreads",
+    "chat:compact",
     "chat:link:resolve",
     "chat:media:add",
     "chat:media:addPath",
@@ -102,6 +103,17 @@ pub const DESK_CHAT_COMMANDS: &[&str] = &[
     "chat:media:saveAs",
     "chat:media:removed",
     "dialog:openFile",
+    "dialog:openFiles",
+    "screen:take",
+    "voice:status",
+    "voice:prepare",
+    "voice:cancelFetch",
+    "voice:open",
+    "voice:feed",
+    "voice:hear",
+    "voice:forget",
+    "voice:close",
+    "voice:openMicrophoneSettings",
     "clipboard:write",
     "shell:openExternal",
     "app:reportError",
@@ -118,11 +130,35 @@ pub const DESK_CHAT_COMMANDS: &[&str] = &[
 /// The ports of the small chat.
 pub const DESK_CHAT_PORTS: &[&str] = &["chat"];
 
+/// Labels of the windows that lie over the displays while the user marks a part of the screen: `screen-0`, `screen-1`...
+pub const SCREEN_PREFIX: &str = "screen-";
+/// Their page, under one of the app origins.
+pub const SCREEN_PAGE: &str = "/desk/screen.html";
+/// What only that page may call, and beside [`SCREEN_ERROR`] all it may call.
+pub const SCREEN_COMMANDS: &[&str] = &["screen:image", "screen:ready", "screen:done", "screen:cancel"];
+const SCREEN_ERROR: &str = "app:reportError";
+
+/// Whether a channel that begins with `screen:` or the page over a display is asked for by the right window. `None`: neither.
+fn screen_allowed(caller: &Caller, target: Target<'_>) -> Option<bool> {
+    let Target::Command(name) = target else { return caller.label.starts_with(SCREEN_PREFIX).then_some(false) };
+    let is_own = SCREEN_COMMANDS.contains(&name);
+    if let Some(number) = caller.label.strip_prefix(SCREEN_PREFIX) {
+        let is_number = !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit());
+        return Some(is_number && is_at(caller, SCREEN_PAGE) && (is_own || name == SCREEN_ERROR));
+    }
+    // A picture of the screen begins in the main window or the small chat (whose list has it).
+    (is_own || (name == "screen:take" && caller.label != "main" && caller.label != DESK_CHAT)).then_some(false)
+}
+
+/// Whether the caller shows the page `path` of the app.
+fn is_at(caller: &Caller, path: &str) -> bool {
+    caller.url[caller.origin().len()..].split(['?', '#']).next() == Some(path)
+}
+
 /// What a window on the desktop may ask for. The dock and the island may ask for nothing: their pages have no bridge, and
 /// this is the second lock should one ever get it.
 fn desk_allowed(caller: &Caller, target: Target<'_>) -> bool {
-    let page = &caller.url[caller.origin().len()..];
-    if caller.label != DESK_CHAT || page.split(['?', '#']).next() != Some(DESK_CHAT_PAGE) {
+    if caller.label != DESK_CHAT || !is_at(caller, DESK_CHAT_PAGE) {
         return false;
     }
     match target {
@@ -132,7 +168,7 @@ fn desk_allowed(caller: &Caller, target: Target<'_>) -> bool {
 }
 
 /// Read-only channels open to any window that can reach mc_invoke at all (OPEN_IPC_CHANNELS of 1.1.4, with the reason). Not
-/// to the windows on the desktop: the router asks the guard for those too.
+/// to the windows on the desktop or over a display: the router asks the guard for those too ([`has_own_list`]).
 pub const OPEN_COMMANDS: &[(&str, &str)] = &[
     ("state:load", "reads the state in memory"),
     ("state:snapshot", "reads the state in memory"),
@@ -168,6 +204,11 @@ pub fn is_open(command: &str) -> bool {
     OPEN_COMMANDS.iter().any(|(c, _)| *c == command)
 }
 
+/// Whether a window may call only what a list of its own names: then nothing is open to it.
+pub fn has_own_list(label: &str) -> bool {
+    label.starts_with(DESK_PREFIX) || label.starts_with(SCREEN_PREFIX)
+}
+
 /// The production guard: `main` or a registered detached window, page and request from one of the app origins.
 #[derive(Debug)]
 pub struct WindowGuard {
@@ -200,6 +241,9 @@ impl Guard for WindowGuard {
             && !origin_of(request).eq_ignore_ascii_case(origin)
         {
             return false;
+        }
+        if let Some(is_allowed) = screen_allowed(caller, target) {
+            return is_allowed;
         }
         if caller.label.starts_with(DESK_PREFIX) {
             return desk_allowed(caller, target);
@@ -330,6 +374,12 @@ mod tests {
             "chat:media:keepDrafts",
             "behaviour:set",
             "desk:takeHandover",
+            "chat:askAside",
+            "voice:fetch",
+            "voice:remove",
+            "voice:say",
+            "voice:sample",
+            "screen:image",
         ] {
             assert!(contract.channel(refused).is_some(), "{refused}");
             assert!(!g.allowed(&small_chat(), Target::Command(refused)), "{refused}");
@@ -363,12 +413,38 @@ mod tests {
     }
 
     #[test]
-    fn the_main_window_and_the_detached_ones_have_everything() {
+    fn the_main_window_and_the_detached_ones_have_everything_but_the_picture_of_the_screen() {
         let (g, contract) = (guard(), crate::Contract::embedded());
         g.register_detached("detached-abc");
-        for label in ["main", "detached-abc"] {
+        let refused = |label: &str| -> Vec<Target> {
             let caller = Caller::new(label, "http://tauri.localhost/index.html");
-            assert!(everything(contract).into_iter().all(|target| g.allowed(&caller, target)), "{label}");
+            everything(contract).into_iter().filter(|target| !g.allowed(&caller, *target)).collect()
+        };
+        let own = ["screen:cancel", "screen:done", "screen:image", "screen:ready"].map(Target::Command);
+        assert_eq!(refused("main"), own);
+        assert_eq!(refused("detached-abc"), [&own[..], &[Target::Command("screen:take")]].concat());
+    }
+
+    #[test]
+    fn the_page_over_a_display_has_its_four_calls_and_nothing_else() {
+        let (g, contract) = (guard(), crate::Contract::embedded());
+        let got = |label: &str, url: &str| -> Vec<Target> {
+            let caller = Caller::new(label, url);
+            everything(contract).into_iter().filter(|target| g.allowed(&caller, *target)).collect()
+        };
+        let page = "http://tauri.localhost/desk/screen.html";
+        let its = ["app:reportError", "screen:cancel", "screen:done", "screen:image", "screen:ready"].map(Target::Command);
+        assert_eq!(got("screen-0", page), its);
+        assert_eq!(got("screen-12", "tauri://localhost/desk/screen.html?a#b"), its);
+        for (label, url) in [
+            ("screen-", page),
+            ("screen-x", page),
+            ("screen-0", "http://tauri.localhost/index.html"),
+            ("screen-0", "http://tauri.localhost/desk/desk-chat.html"),
+            ("screen-0", "https://example.com/desk/screen.html"),
+        ] {
+            assert_eq!(got(label, url), [], "{label} at {url}");
         }
+        assert!(has_own_list("screen-0") && has_own_list("desk-chat") && !has_own_list("main") && !has_own_list("detached-abc"));
     }
 }

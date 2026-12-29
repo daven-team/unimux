@@ -1275,6 +1275,8 @@ impl ProviderAdapter for AcpAdapter {
             limits: flavor.is_some_and(|f| f.ext_limits.is_some()),
             set_mode: offers("mode"),
             images: self.session.as_ref().map(|s| s.host.capability(TAKES_IMAGES)),
+            compact: None,
+            side: None,
         }
     }
 

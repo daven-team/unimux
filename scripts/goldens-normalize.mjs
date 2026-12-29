@@ -459,6 +459,22 @@ function libraryStates() {
   return out;
 }
 
+/** Voice settings, the two switches of motion and `agentMode.firstSteps`, which the normalizer leaves as it is. */
+function voiceStates() {
+  const base = () => ({ version: 1, projects: [] });
+  const out = [];
+  const whole = { hearModel: 'parakeet-redux', speaker: 'm2', mode: 'free', speed: 1.25, pauseMs: 800, microphone: { id: 'mic', label: 'Słuchawki' }, talkKey: 'Ctrl+Shift+F9' };
+  const some = [
+    undefined, null, 'x', [], {}, whole, { ...whole, later: 1 }, { talkKey: 'Ctrl+Shift+F10', speaker: 'f1' }, { speed: 3, pauseMs: 801, speaker: 'f3', mode: true, hearModel: 7, talkKey: 'Ctrl+A' },
+    { speed: '1', pauseMs: 1200 }, { speed: 1.0 }, { speed: 0.75, mode: 'hold' },
+    ...[null, [], {}, { id: 'a' }, { id: '', label: 'a' }, { id: 5, label: 'a' }, { id: 'a', label: null }, { id: 'a'.repeat(200), label: '' }, { id: 'a'.repeat(201), label: 'b' }, { id: 'a', label: 'ż'.repeat(130), kind: 'audioinput' }, { id: 'a', label: `${'b'.repeat(119)}😀` }].map((microphone) => ({ microphone })),
+  ];
+  for (const voice of some) out.push({ ...base(), settings: { voice } });
+  for (const appearance of [{ startAnimation: false }, { movingFaces: false, theme: 'dark' }, { startAnimation: true, movingFaces: 0 }, { startAnimation: 'false', cellGap: 8 }]) out.push({ ...base(), settings: { appearance } });
+  for (const firstSteps of [false, true, null]) out.push({ ...base(), settings: { agentMode: { firstSteps } } });
+  return out;
+}
+
 export function normalizeRows({ normalizeState, root }) {
   const seeds = readFileSync(`${root}/test/golden/normalize-seeds.jsonl`, 'utf8').split('\n').filter((l) => l.trim()).map((l) => JSON.parse(l));
   const inputs = [];
@@ -478,6 +494,7 @@ export function normalizeRows({ normalizeState, root }) {
   // retention comparator answers NaN and only V8's TimSort order gives the 1.1.4 result.
   retentionStates().forEach((input, i) => inputs.push({ platform: i % 2 ? 'darwin' : 'win32', input }));
   libraryStates().forEach((input, i) => inputs.push({ platform: i % 2 ? 'darwin' : 'win32', input }));
+  voiceStates().forEach((input, i) => inputs.push({ platform: i % 2 ? 'darwin' : 'win32', input }));
   return inputs.map(({ platform, input }, i) => {
     const now = NOW + i * 1000;
     const text = JSON.stringify(input);

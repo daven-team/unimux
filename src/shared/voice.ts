@@ -1,0 +1,136 @@
+// Voice: dictation into a chat and the spoken conversation with an agent. The settings (`settings.voice`, additive: absent means
+// the defaults and it is never written in defaultState; Rust twin: unimux-state `normalize::voice::normalize_voice`), what the
+// backend says about its models, and the calls of `window.mc.voice`. Pure, no I/O.
+import type { Language } from './languages';
+
+/** The models that hear, and the one that speaks. */
+export type HearModelId = 'parakeet-ultra' | 'parakeet-redux';
+export type SpeakerId = 'f1' | 'f2' | 'm1' | 'm2';
+export type VoicePackId = HearModelId | 'supertonic-3';
+/** The global key of a conversation in which the user holds a key to speak. */
+export type TalkKey = 'Ctrl+Shift+Space' | 'Ctrl+Shift+F9' | 'Ctrl+Shift+F10';
+/** `hold`: speaks while the button or the key is down; `free`: the microphone listens all the time. */
+export type TalkMode = 'hold' | 'free';
+
+export const HEAR_MODELS: readonly HearModelId[] = ['parakeet-ultra', 'parakeet-redux'];
+export const SPEAKERS: readonly SpeakerId[] = ['f1', 'f2', 'm1', 'm2'];
+export const TALK_KEYS: readonly TalkKey[] = ['Ctrl+Shift+Space', 'Ctrl+Shift+F9', 'Ctrl+Shift+F10'];
+export const TALK_MODES: readonly TalkMode[] = ['hold', 'free'];
+export const SPEEDS = [0.75, 1, 1.25, 1.5, 2] as const;
+/** The silence in ms after which a sentence of a `free` conversation is sent. */
+export const PAUSES = [800, 1200, 2000] as const;
+
+/** Longest id and name of a chosen microphone. */
+export const MAX_MICROPHONE_ID = 200;
+export const MAX_MICROPHONE_LABEL = 120;
+export interface Microphone { id: string; label: string }
+
+export interface VoiceSettings {
+  hearModel?: HearModelId;
+  speaker?: SpeakerId;
+  mode?: TalkMode;
+  speed?: (typeof SPEEDS)[number];
+  pauseMs?: (typeof PAUSES)[number];
+  /** Absent: the one of the system. */
+  microphone?: Microphone;
+  talkKey?: TalkKey;
+}
+
+export type ResolvedVoice = Required<Omit<VoiceSettings, 'microphone'>> & Pick<VoiceSettings, 'microphone'>;
+
+export const VOICE_DEFAULTS = {
+  hearModel: 'parakeet-ultra', speaker: 'f1', mode: 'hold', speed: 1, pauseMs: 1200, talkKey: 'Ctrl+Shift+Space',
+} as const satisfies ResolvedVoice;
+
+const isOneOf = <T>(list: readonly T[], v: unknown): v is T => (list as readonly unknown[]).includes(v);
+
+/** A chosen microphone: an id of 1 to 200 characters and a name, cut to 120. */
+function normalizeMicrophone(v: unknown): Microphone | undefined {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return undefined;
+  const { id, label } = v as Record<string, unknown>;
+  if (typeof id !== 'string' || id === '' || id.length > MAX_MICROPHONE_ID || typeof label !== 'string') return undefined;
+  return { id, label: label.slice(0, MAX_MICROPHONE_LABEL) };
+}
+
+/** A saved `settings.voice`: only known keys with one of their values. Not an object, or nothing valid, is undefined (the key stays absent). */
+export function normalizeVoice(v: unknown): VoiceSettings | undefined {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return undefined;
+  const r = v as Record<string, unknown>;
+  const out: VoiceSettings = {};
+  if (isOneOf(HEAR_MODELS, r.hearModel)) out.hearModel = r.hearModel;
+  if (isOneOf(SPEAKERS, r.speaker)) out.speaker = r.speaker;
+  if (isOneOf(TALK_MODES, r.mode)) out.mode = r.mode;
+  if (isOneOf(SPEEDS, r.speed)) out.speed = r.speed;
+  if (isOneOf(PAUSES, r.pauseMs)) out.pauseMs = r.pauseMs;
+  const microphone = normalizeMicrophone(r.microphone);
+  if (microphone) out.microphone = microphone;
+  if (isOneOf(TALK_KEYS, r.talkKey)) out.talkKey = r.talkKey;
+  return Object.keys(out).length ? out : undefined;
+}
+
+/** The voice settings in effect: the saved values over the defaults. */
+export function resolveVoice(v: VoiceSettings | undefined): ResolvedVoice {
+  return { ...VOICE_DEFAULTS, ...v };
+}
+
+// ── what the backend says ───────────────────────────────────────────────────
+
+/** `dictation` needs the model that hears, `talk` also the one that speaks. */
+export type VoiceUse = 'dictation' | 'talk';
+/** `missing`: a model is not there. `noEngine`: this build has no `unimux-voice`. `gone`: the session has ended. */
+export type VoiceFault = 'network' | 'disk' | 'damaged' | 'missing' | 'engine' | 'noEngine' | 'cancelled' | 'busy' | 'gone';
+
+export interface VoicePack {
+  id: VoicePackId;
+  /** The size on the disk. */
+  bytes: number;
+  done: number;
+  /** `absent` with `done` over 0: a download that was broken off and goes on from there. */
+  state: 'absent' | 'waiting' | 'loading' | 'checking' | 'ready';
+  fault?: VoiceFault;
+}
+
+export interface VoiceStatus {
+  packs: VoicePack[];
+  /** The program `unimux-voice` is installed. */
+  isThere: boolean;
+}
+
+export type VoiceResult<T = {}> = ({ ok: true } & T) | { ok: false; fault: VoiceFault; missingBytes?: number };
+
+/** The speech that runs now (0: none) and the silence after it. */
+export interface Heard { speechMs: number; silenceMs: number }
+
+export interface VoiceSound { pcm: Uint8Array; rate: number }
+
+/** Longest text of one `say`. */
+export const MAX_SAY = 600;
+/** Most bytes of one `feed`. */
+export const MAX_FEED = 1024 * 1024;
+
+/** `window.mc.voice`. Which window may call what is checked in Rust (`commands/voice.rs`). */
+export interface VoiceApi {
+  status(): Promise<VoiceStatus>;
+  /** Ends when the pack is ready, failed or cancelled. */
+  fetch(pack: VoicePackId): Promise<VoiceResult>;
+  /** Keeps the part that is there; a `prepare` that needs the pack answers `cancelled`. */
+  cancelFetch(pack: VoicePackId): Promise<void>;
+  /** `busy` while a session uses it. */
+  remove(pack: VoicePackId): Promise<VoiceResult>;
+  /** Fetches what is missing, then loads the models. */
+  prepare(use: VoiceUse): Promise<VoiceResult>;
+  /** Only after a click; `busy`: another one runs. `microphones` allows the microphone and takes no sound. */
+  open(use: VoiceUse | 'microphones'): Promise<VoiceResult<{ session: number; key: TalkKey | null }>>;
+  /** Sound of the microphone: 16 kHz, mono, i16 LE. */
+  feed(session: number, pcm: Uint8Array): Promise<VoiceResult<Heard>>;
+  /** The text of all sound since the last `forget`; keeps it. */
+  hear(session: number): Promise<VoiceResult<{ text: string }>>;
+  forget(session: number): Promise<void>;
+  say(session: number, part: { text: string; language: Language; isFirst: boolean }): Promise<VoiceResult<VoiceSound>>;
+  /** A `say` under way answers `cancelled`. */
+  hush(session: number): Promise<void>;
+  /** A fixed sentence in the language of the app. */
+  sample(speaker: SpeakerId): Promise<VoiceResult<VoiceSound>>;
+  close(session: number): Promise<void>;
+  openMicrophoneSettings(): Promise<void>;
+}

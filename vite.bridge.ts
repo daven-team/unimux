@@ -1,12 +1,11 @@
 // window.mc of a page of the Tauri build: a script of its own that runs in <head> before the app, like 1.1.4's Electron preload.
 // The bundler may evaluate hoisted shared chunks before any entry code, and several modules read window.mc at load time, so it
-// is bundled apart as a classic script (`mc-bridge.js`). The dev server serves unbundled modules: there it is a module script
+// is bundled apart as a classic script (`mc-bridge.js`; pages built into one folder need names of their own). The dev server serves unbundled modules: there it is a module script
 // in front of the entry.
 import { resolve } from 'node:path';
 import { rolldown } from 'rolldown';
 import type { Plugin } from 'vite';
 
-const BRIDGE_FILE = 'mc-bridge.js';
 const META_POLICY = /\s*<meta http-equiv="Content-Security-Policy"[^>]*>/;
 
 interface Bridge {
@@ -21,9 +20,14 @@ interface Bridge {
    * it would stop. Otherwise Tauri's `app.security.csp` counts alone.
    */
   keepsPolicy?: true;
+  /** The name of the built script. */
+  file?: string;
 }
 
-export function tauriBridge({ bridge, entry, page, keepsPolicy }: Bridge): Plugin {
+/** Vite puts small files into the script that names them; a worklet has to stay a file, which the policies of the pages allow. */
+export const inlineLimit = (path: string): false | undefined => (/Worklet\.js$/.test(path) ? false : undefined);
+
+export function tauriBridge({ bridge, entry, page, keepsPolicy, file = 'mc-bridge.js' }: Bridge): Plugin {
   let command: 'build' | 'serve' = 'build';
   let base = '/';
   const script = `<script type="module" src="/src/${entry}"></script>`;
@@ -35,7 +39,7 @@ export function tauriBridge({ bridge, entry, page, keepsPolicy }: Bridge): Plugi
       handler(html, { path }) {
         if (!path.endsWith(page)) return html;
         if (!html.includes(script)) throw new Error(`vite.bridge.ts: the entry script of ${path} was not found`);
-        const own = command === 'build' ? `<script src="${base}${BRIDGE_FILE}"></script>` : `<script type="module" src="/src/bridge/${bridge}"></script>`;
+        const own = command === 'build' ? `<script src="${base}${file}"></script>` : `<script type="module" src="/src/bridge/${bridge}"></script>`;
         return (keepsPolicy && command === 'build' ? html : html.replace(META_POLICY, '')).replace('</head>', `    ${own}\n  </head>`);
       },
     },
@@ -43,7 +47,7 @@ export function tauriBridge({ bridge, entry, page, keepsPolicy }: Bridge): Plugi
       const bundle = await rolldown({ input: resolve(__dirname, 'src/renderer/src/bridge', bridge), platform: 'browser', logLevel: 'silent' });
       const { output } = await bundle.generate({ format: 'iife', minify: !process.env.MC_NOMINIFY });
       await bundle.close();
-      this.emitFile({ type: 'asset', fileName: BRIDGE_FILE, source: output[0].code });
+      this.emitFile({ type: 'asset', fileName: file, source: output[0].code });
     },
   };
 }

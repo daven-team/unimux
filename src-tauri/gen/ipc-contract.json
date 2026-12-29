@@ -6,14 +6,14 @@
   "test/contract/preload-channels.json"
  ],
  "summary": {
-  "methods": 400,
-  "invokeMethods": 346,
+  "methods": 424,
+  "invokeMethods": 370,
   "sendMethods": 51,
   "syncMembers": 3,
-  "channels": 366,
-  "invokeChannels": 316,
+  "channels": 390,
+  "invokeChannels": 340,
   "sendChannels": 50,
-  "events": 73
+  "events": 76
  },
  "ports": [
   "mc:pty-port",
@@ -352,6 +352,13 @@
     "chat.archive"
    ]
   },
+  "chat:askAside": {
+   "kind": "invoke",
+   "domain": "chat",
+   "methods": [
+    "chat.askAside"
+   ]
+  },
   "chat:branch": {
    "kind": "invoke",
    "domain": "chat",
@@ -413,6 +420,20 @@
    "domain": "chat",
    "methods": [
     "chat.close"
+   ]
+  },
+  "chat:closeAside": {
+   "kind": "invoke",
+   "domain": "chat",
+   "methods": [
+    "chat.closeAside"
+   ]
+  },
+  "chat:compact": {
+   "kind": "invoke",
+   "domain": "chat",
+   "methods": [
+    "chat.compact"
    ]
   },
   "chat:consents:list": {
@@ -679,6 +700,13 @@
    "domain": "chat",
    "methods": [
     "chat.stopAgentStarted"
+   ]
+  },
+  "chat:stopAside": {
+   "kind": "invoke",
+   "domain": "chat",
+   "methods": [
+    "chat.stopAside"
    ]
   },
   "chat:trust:add": {
@@ -1227,6 +1255,13 @@
    "domain": "os",
    "methods": [
     "openFileDialog"
+   ]
+  },
+  "dialog:openFiles": {
+   "kind": "invoke",
+   "domain": "os",
+   "methods": [
+    "openFilesDialog"
    ]
   },
   "dialog:pickFolder": {
@@ -1922,6 +1957,41 @@
     "routines.save"
    ]
   },
+  "screen:cancel": {
+   "kind": "invoke",
+   "domain": "screen",
+   "methods": [
+    "screen.cancel"
+   ]
+  },
+  "screen:done": {
+   "kind": "invoke",
+   "domain": "screen",
+   "methods": [
+    "screen.done"
+   ]
+  },
+  "screen:image": {
+   "kind": "invoke",
+   "domain": "screen",
+   "methods": [
+    "screen.image"
+   ]
+  },
+  "screen:ready": {
+   "kind": "invoke",
+   "domain": "screen",
+   "methods": [
+    "screen.ready"
+   ]
+  },
+  "screen:take": {
+   "kind": "invoke",
+   "domain": "screen",
+   "methods": [
+    "takeScreen"
+   ]
+  },
   "sessions:list": {
    "kind": "invoke",
    "domain": "agents",
@@ -2487,6 +2557,104 @@
    "domain": "accounts",
    "methods": [
     "refreshUsage"
+   ]
+  },
+  "voice:cancelFetch": {
+   "kind": "invoke",
+   "domain": "voice",
+   "methods": [
+    "voice.cancelFetch"
+   ]
+  },
+  "voice:close": {
+   "kind": "invoke",
+   "domain": "voice",
+   "methods": [
+    "voice.close"
+   ]
+  },
+  "voice:feed": {
+   "kind": "invoke",
+   "domain": "voice",
+   "methods": [
+    "voice.feed"
+   ]
+  },
+  "voice:fetch": {
+   "kind": "invoke",
+   "domain": "voice",
+   "methods": [
+    "voice.fetch"
+   ]
+  },
+  "voice:forget": {
+   "kind": "invoke",
+   "domain": "voice",
+   "methods": [
+    "voice.forget"
+   ]
+  },
+  "voice:hear": {
+   "kind": "invoke",
+   "domain": "voice",
+   "methods": [
+    "voice.hear"
+   ]
+  },
+  "voice:hush": {
+   "kind": "invoke",
+   "domain": "voice",
+   "methods": [
+    "voice.hush"
+   ]
+  },
+  "voice:open": {
+   "kind": "invoke",
+   "domain": "voice",
+   "methods": [
+    "voice.open"
+   ]
+  },
+  "voice:openMicrophoneSettings": {
+   "kind": "invoke",
+   "domain": "voice",
+   "methods": [
+    "voice.openMicrophoneSettings"
+   ]
+  },
+  "voice:prepare": {
+   "kind": "invoke",
+   "domain": "voice",
+   "methods": [
+    "voice.prepare"
+   ]
+  },
+  "voice:remove": {
+   "kind": "invoke",
+   "domain": "voice",
+   "methods": [
+    "voice.remove"
+   ]
+  },
+  "voice:sample": {
+   "kind": "invoke",
+   "domain": "voice",
+   "methods": [
+    "voice.sample"
+   ]
+  },
+  "voice:say": {
+   "kind": "invoke",
+   "domain": "voice",
+   "methods": [
+    "voice.say"
+   ]
+  },
+  "voice:status": {
+   "kind": "invoke",
+   "domain": "voice",
+   "methods": [
+    "voice.status"
    ]
   },
   "waits:close": {
@@ -3458,6 +3626,44 @@
      "optional": false
     }
    ]
+  },
+  {
+   "name": "voice:status",
+   "domain": "voice",
+   "params": [
+    {
+     "name": "status",
+     "type": "VoiceStatus",
+     "optional": false
+    }
+   ]
+  },
+  {
+   "name": "voice:key",
+   "domain": "voice",
+   "params": [
+    {
+     "name": "down",
+     "type": "boolean",
+     "optional": false
+    }
+   ]
+  },
+  {
+   "name": "voice:ended",
+   "domain": "voice",
+   "params": [
+    {
+     "name": "session",
+     "type": "number",
+     "optional": false
+    },
+    {
+     "name": "why",
+     "type": "'engine' | 'hidden'",
+     "optional": false
+    }
+   ]
   }
  ],
  "methods": [
@@ -4403,6 +4609,71 @@
    "params": [],
    "returns": "Promise<Record<ProviderId, LimitWindow[]>>",
    "call": "t.invoke('chat:limits')"
+  },
+  {
+   "path": "chat.compact",
+   "kind": "invoke",
+   "channel": "chat:compact",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "threadId",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<ChatResult<{}>>",
+   "call": "t.invoke('chat:compact', threadId)"
+  },
+  {
+   "path": "chat.askAside",
+   "kind": "invoke",
+   "channel": "chat:askAside",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "threadId",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "question",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<ChatResult<{ answer: string }>>",
+   "call": "t.invoke('chat:askAside', threadId, question)"
+  },
+  {
+   "path": "chat.stopAside",
+   "kind": "invoke",
+   "channel": "chat:stopAside",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "threadId",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<ChatResult<{}>>",
+   "call": "t.invoke('chat:stopAside', threadId)"
+  },
+  {
+   "path": "chat.closeAside",
+   "kind": "invoke",
+   "channel": "chat:closeAside",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "threadId",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<ChatResult<{}>>",
+   "call": "t.invoke('chat:closeAside', threadId)"
   },
   {
    "path": "chat.diagnostics",
@@ -5954,6 +6225,15 @@
    "params": [],
    "returns": "Promise<string | null>",
    "call": "t.invoke('dialog:openFile')"
+  },
+  {
+   "path": "openFilesDialog",
+   "kind": "invoke",
+   "channel": "dialog:openFiles",
+   "domain": "os",
+   "params": [],
+   "returns": "Promise<string[]>",
+   "call": "t.invoke('dialog:openFiles')"
   },
   {
    "path": "pickSoundFile",
@@ -9659,6 +9939,265 @@
    "params": [],
    "returns": "Promise<void>",
    "call": "t.invoke('computer:restart')"
+  },
+  {
+   "path": "voice.status",
+   "kind": "invoke",
+   "channel": "voice:status",
+   "domain": "voice",
+   "params": [],
+   "returns": "Promise<VoiceStatus>",
+   "call": "t.invoke('voice:status')"
+  },
+  {
+   "path": "voice.fetch",
+   "kind": "invoke",
+   "channel": "voice:fetch",
+   "domain": "voice",
+   "params": [
+    {
+     "name": "pack",
+     "type": "VoicePackId",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<VoiceResult>",
+   "call": "t.invoke('voice:fetch', pack)"
+  },
+  {
+   "path": "voice.cancelFetch",
+   "kind": "invoke",
+   "channel": "voice:cancelFetch",
+   "domain": "voice",
+   "params": [
+    {
+     "name": "pack",
+     "type": "VoicePackId",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<void>",
+   "call": "t.invoke('voice:cancelFetch', pack)"
+  },
+  {
+   "path": "voice.remove",
+   "kind": "invoke",
+   "channel": "voice:remove",
+   "domain": "voice",
+   "params": [
+    {
+     "name": "pack",
+     "type": "VoicePackId",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<VoiceResult>",
+   "call": "t.invoke('voice:remove', pack)"
+  },
+  {
+   "path": "voice.prepare",
+   "kind": "invoke",
+   "channel": "voice:prepare",
+   "domain": "voice",
+   "params": [
+    {
+     "name": "use",
+     "type": "VoiceUse",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<VoiceResult>",
+   "call": "t.invoke('voice:prepare', use)"
+  },
+  {
+   "path": "voice.open",
+   "kind": "invoke",
+   "channel": "voice:open",
+   "domain": "voice",
+   "params": [
+    {
+     "name": "use",
+     "type": "VoiceUse | 'microphones'",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<VoiceResult<{ session: number; key: TalkKey | null }>>",
+   "call": "t.invoke('voice:open', use)"
+  },
+  {
+   "path": "voice.feed",
+   "kind": "invoke",
+   "channel": "voice:feed",
+   "domain": "voice",
+   "params": [
+    {
+     "name": "session",
+     "type": "number",
+     "optional": false
+    },
+    {
+     "name": "pcm",
+     "type": "Uint8Array",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<VoiceResult<Heard>>",
+   "call": "t.invoke('voice:feed', session, pcm)"
+  },
+  {
+   "path": "voice.hear",
+   "kind": "invoke",
+   "channel": "voice:hear",
+   "domain": "voice",
+   "params": [
+    {
+     "name": "session",
+     "type": "number",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<VoiceResult<{ text: string }>>",
+   "call": "t.invoke('voice:hear', session)"
+  },
+  {
+   "path": "voice.forget",
+   "kind": "invoke",
+   "channel": "voice:forget",
+   "domain": "voice",
+   "params": [
+    {
+     "name": "session",
+     "type": "number",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<void>",
+   "call": "t.invoke('voice:forget', session)"
+  },
+  {
+   "path": "voice.say",
+   "kind": "invoke",
+   "channel": "voice:say",
+   "domain": "voice",
+   "params": [
+    {
+     "name": "session",
+     "type": "number",
+     "optional": false
+    },
+    {
+     "name": "part",
+     "type": "{ text: string; language: Language; isFirst: boolean }",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<VoiceResult<VoiceSound>>",
+   "call": "t.invoke('voice:say', session, part)"
+  },
+  {
+   "path": "voice.hush",
+   "kind": "invoke",
+   "channel": "voice:hush",
+   "domain": "voice",
+   "params": [
+    {
+     "name": "session",
+     "type": "number",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<void>",
+   "call": "t.invoke('voice:hush', session)"
+  },
+  {
+   "path": "voice.sample",
+   "kind": "invoke",
+   "channel": "voice:sample",
+   "domain": "voice",
+   "params": [
+    {
+     "name": "speaker",
+     "type": "SpeakerId",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<VoiceResult<VoiceSound>>",
+   "call": "t.invoke('voice:sample', speaker)"
+  },
+  {
+   "path": "voice.close",
+   "kind": "invoke",
+   "channel": "voice:close",
+   "domain": "voice",
+   "params": [
+    {
+     "name": "session",
+     "type": "number",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<void>",
+   "call": "t.invoke('voice:close', session)"
+  },
+  {
+   "path": "voice.openMicrophoneSettings",
+   "kind": "invoke",
+   "channel": "voice:openMicrophoneSettings",
+   "domain": "voice",
+   "params": [],
+   "returns": "Promise<void>",
+   "call": "t.invoke('voice:openMicrophoneSettings')"
+  },
+  {
+   "path": "takeScreen",
+   "kind": "invoke",
+   "channel": "screen:take",
+   "domain": "screen",
+   "params": [],
+   "returns": "Promise<ScreenTaken>",
+   "call": "t.invoke('screen:take')"
+  },
+  {
+   "path": "screen.image",
+   "kind": "invoke",
+   "channel": "screen:image",
+   "domain": "screen",
+   "params": [],
+   "returns": "Promise<ScreenImage>",
+   "call": "t.invoke('screen:image')"
+  },
+  {
+   "path": "screen.ready",
+   "kind": "invoke",
+   "channel": "screen:ready",
+   "domain": "screen",
+   "params": [],
+   "returns": "Promise<void>",
+   "call": "t.invoke('screen:ready')"
+  },
+  {
+   "path": "screen.done",
+   "kind": "invoke",
+   "channel": "screen:done",
+   "domain": "screen",
+   "params": [
+    {
+     "name": "png",
+     "type": "Uint8Array",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<void>",
+   "call": "t.invoke('screen:done', png)"
+  },
+  {
+   "path": "screen.cancel",
+   "kind": "invoke",
+   "channel": "screen:cancel",
+   "domain": "screen",
+   "params": [],
+   "returns": "Promise<void>",
+   "call": "t.invoke('screen:cancel')"
   },
   {
    "path": "windowControls.minimize",

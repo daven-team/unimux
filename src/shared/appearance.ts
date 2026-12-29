@@ -14,9 +14,19 @@ export interface Appearance {
   cellGap?: number;
   density?: Density;
   theme?: ThemeChoice;
+  /** The user turned off the picture that opens the app. Only `false` is kept. */
+  startAnimation?: false;
+  /** The user turned off the faces that move. Only `false` is kept. */
+  movingFaces?: false;
 }
 
-export const APPEARANCE_DEFAULTS: Required<Appearance> = { cellGap: 10, density: 'comfortable', theme: 'system' };
+/** The appearance in effect, with every switch as a boolean. */
+export interface ResolvedAppearance extends Required<Omit<Appearance, 'startAnimation' | 'movingFaces'>> {
+  startAnimation: boolean;
+  movingFaces: boolean;
+}
+
+export const APPEARANCE_DEFAULTS: ResolvedAppearance = { cellGap: 10, density: 'comfortable', theme: 'system', startAnimation: true, movingFaces: true };
 
 const DENSITIES: readonly Density[] = ['comfortable', 'compact'];
 const THEMES: readonly ThemeChoice[] = ['system', 'light', 'dark'];
@@ -25,7 +35,7 @@ export const MIN_CELL_GAP = 6;
 export const MAX_CELL_GAP = 16;
 
 /** A saved `settings.appearance`: `cellGap` only when a finite number, rounded to the nearest even integer (halves up) and
- *  clamped to 6..16; `density` and `theme` only when one of their values; other keys dropped. Not an object, or nothing valid, is
+ *  clamped to 6..16; `density` and `theme` only when one of their values; the two switches only when false; other keys dropped. Not an object, or nothing valid, is
  *  undefined (the key stays absent). */
 export function normalizeAppearance(v: unknown): Appearance | undefined {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return undefined;
@@ -34,10 +44,16 @@ export function normalizeAppearance(v: unknown): Appearance | undefined {
   if (typeof r.cellGap === 'number' && Number.isFinite(r.cellGap)) out.cellGap = Math.min(MAX_CELL_GAP, Math.max(MIN_CELL_GAP, Math.round(r.cellGap / 2) * 2));
   if (DENSITIES.includes(r.density as Density)) out.density = r.density as Density;
   if (THEMES.includes(r.theme as ThemeChoice)) out.theme = r.theme as ThemeChoice;
+  if (r.startAnimation === false) out.startAnimation = false;
+  if (r.movingFaces === false) out.movingFaces = false;
   return Object.keys(out).length ? out : undefined;
 }
 
 /** The appearance in effect: the saved values over the defaults. */
-export function resolveAppearance(a: Appearance | undefined): Required<Appearance> {
-  return { cellGap: a?.cellGap ?? APPEARANCE_DEFAULTS.cellGap, density: a?.density ?? APPEARANCE_DEFAULTS.density, theme: a?.theme ?? APPEARANCE_DEFAULTS.theme };
+export function resolveAppearance(a: Appearance | undefined): ResolvedAppearance {
+  const d = APPEARANCE_DEFAULTS;
+  return {
+    cellGap: a?.cellGap ?? d.cellGap, density: a?.density ?? d.density, theme: a?.theme ?? d.theme,
+    startAnimation: a?.startAnimation ?? d.startAnimation, movingFaces: a?.movingFaces ?? d.movingFaces,
+  };
 }

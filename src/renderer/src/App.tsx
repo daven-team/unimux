@@ -1,5 +1,5 @@
 import { adoptSystemLanguage, chosenLanguage, loadLanguage, tr, useI18n } from './i18n';
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { normalizePanelWidth, RAIL_WIDTH, WORK_MIN, type Panel } from '../../shared/panels';
 import { activeProject, findCell, getProfile, updateCell } from '../../shared/state';
 import { cellOwners, ownsCell } from '../../shared/detached';
@@ -24,6 +24,7 @@ import { CommandPalette } from './components/CommandPalette';
 import { ContextMenuHost } from './ui/ContextMenu';
 import { ErrorBoundary, PanelFallback, WindowFallback } from './components/ErrorBoundary';
 import { reportError } from './errorReport';
+import { useFeature } from './features';
 import { GridView } from './components/GridView';
 import { LanguageSetup } from './components/LanguageSetup';
 import { LazyScreen } from './components/LazyScreen';
@@ -300,6 +301,12 @@ async function bootRest(mcpInfo: Awaited<ReturnType<typeof window.mc.getMcpInfo>
 // Parts without props, created once: when the app re-renders (a side panel edge dragged, a view switched) React skips them;
 // they follow the store through their own selectors.
 const titleBar = <TitleBar />;
+// The bar of a spoken conversation, over every page.
+const VoiceBar = lazy(() => import('./agent/voice/VoiceBarHost').then((m) => ({ default: m.VoiceBarHost })));
+function VoiceBarPlace() {
+  return useFeature('voice') ? <Suspense fallback={null}><VoiceBar /></Suspense> : null;
+}
+const voiceBar = <ErrorBoundary name="voice" fallback={() => null}><VoiceBarPlace /></ErrorBoundary>;
 const workspaceTabs = <WorkspaceTabs />;
 const gridView = <GridView />;
 // Files dragged over the grid: the zone at its edge opens them beside the grid (main window only; cells keep their own drops).
@@ -399,6 +406,7 @@ export function App() {
   return (
     <div className="app">
       <div className="app-width-scope" data-under-settings inert={isUnderSettings}>{titleBar}</div>
+      {voiceBar}
       <div className="app-body" ref={body} data-under-settings inert={isUnderSettings}>
         <div className="app-width-scope" style={{ ...sidebarWidthVar, '--sidebar-open-width': `${RAIL_WIDTH + openLeft}px` } as CSSProperties}>
           <ErrorBoundary name="sidebar" fallback={(retry) => <PanelFallback retry={retry} className="sidebar" />}><Sidebar resize={resizeProps('sidebar')} /></ErrorBoundary>

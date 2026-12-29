@@ -13,13 +13,16 @@ import { revealWork } from '../shell/rightPanelStore';
 import { useAccountActions } from '../shell/usageActions';
 import { getS, toast, useStore } from '../store';
 import { confirmTerminalLink } from '../terminalLinks';
+import { openAside } from './aside/openAside';
 import { branchThread, openDraft, openThread, useSeenThreadId } from './agentUi';
 import { setChatHost } from './chatHost';
 import { withFirstSteps } from './firstSend';
 import { withFolderTrust } from './folderTrust';
 import { openMediaViewer } from './MediaViewer';
 import { ProjectChip } from './ProjectChip';
+import { readFacts } from './projectFacts';
 import { onSignIn } from './providerNews';
+import { startTalk } from './voice/talk';
 
 /** Signs in, and calls `then` once when that worked, before the window closes. One the user gave up tells nothing, however they sign in later. */
 function signInThen(el: HTMLElement, provider: ProviderId, methods: readonly ProviderSignInMethod[], then: () => void): void {
@@ -75,6 +78,9 @@ setChatHost({
   withFirstSteps,
   withFolderTrust,
   Project: ProjectChip,
+  openAside,
+  startTalk,
+  readFacts,
   copyDiagnostics,
   useAccountSwitch() {
     const { makeMain, swapping } = useAccountActions();

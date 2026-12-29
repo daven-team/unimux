@@ -28,7 +28,7 @@ const state = (more: Partial<DeskChatState> = {}): DeskChatState => ({
     { id: 'claude', name: 'Claude Code', status: 'connected', version: '2.0.0', agentReady: true, signedIn: true },
     { id: 'codex', name: 'Codex', status: 'connected', version: '1.0.0', agentReady: true, signedIn: true },
   ],
-  turnSteps: 'folded', noticeDue: false, pins: ['unimux:tester'], ...more,
+  turnSteps: 'folded', noticeDue: false, pins: ['unimux:tester'], features: { voice: false, screenPicture: false }, ...more,
 });
 
 const on: Record<string, ((...args: any[]) => void)[]> = {};

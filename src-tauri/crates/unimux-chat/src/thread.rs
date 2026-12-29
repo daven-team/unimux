@@ -8,7 +8,7 @@ use unimux_core::usage::TokenCounts;
 use unimux_providers::ProviderId;
 
 use crate::adapter::{PermissionLevel, UserInput};
-use crate::event::{FailKind, ThreadEvent, TitleSource, TurnOrigin};
+use crate::event::{ContextUse, FailKind, ThreadEvent, TitleSource, TurnOrigin};
 use crate::ids::ThreadId;
 use crate::orchestration::AutomationOrigin;
 use crate::talk::{Owed, Talk};
@@ -94,6 +94,9 @@ pub struct ChatThread {
     pub cost_partial: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tokens: Option<TokenCounts>,
+    /// How full its conversation is; `None`: nobody knows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context: Option<ContextUse>,
     /// The last thing said in it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_message: Option<LastMessage>,
@@ -588,6 +591,7 @@ mod tests {
             model: None,
             effort: None,
             effort_due: false,
+            context: None,
             provider_session_id: None,
             permission: PermissionLevel::Ask,
             status: ThreadStatus::NeedsYou,

@@ -10,7 +10,7 @@ use serde_json::Value;
 
 use crate::contract::{ChannelKind, Contract};
 use crate::error::IpcError;
-use crate::guard::{Caller, DESK_PREFIX, Guard, Target, is_open};
+use crate::guard::{Caller, Guard, Target, has_own_list, is_open};
 
 /// One call: who made it and its positional arguments (as `ipcRenderer.invoke(channel, ...args)` passed them).
 #[derive(Debug, Clone)]
@@ -218,7 +218,7 @@ impl Router {
             Some(info) if info.kind == kind => {}
             _ => return Err(IpcError::Unknown { command: command.to_string() }),
         }
-        let is_open = is_open(command) && !caller.label.starts_with(DESK_PREFIX);
+        let is_open = is_open(command) && !has_own_list(&caller.label);
         if !is_open && !self.guard.allowed(caller, Target::Command(command)) {
             return Err(IpcError::Refused { command: command.to_string() });
         }
@@ -339,7 +339,7 @@ mod tests {
         b.invoke("chat:list", |_| async { Ok(json!("chats")) });
         let r = b.build(guard());
         let page = |label: &str| Caller::new(label, format!("http://tauri.localhost/desk/{label}.html"));
-        for label in ["desk-chat", "desk-dock", "desk-island"] {
+        for label in ["desk-chat", "desk-dock", "desk-island", "screen-0"] {
             for command in ["state:load", "fs:readProjectFile"] {
                 let refused = r.invoke(Call::new(command, page(label), vec![])).await.unwrap_err();
                 assert_eq!(refused.code(), "MC_REFUSED", "{label} {command}");
@@ -399,6 +399,6 @@ mod tests {
         assert_eq!(r.status("cell:alive"), Status::Fallback);
         assert_eq!(r.status("state:snapshot"), Status::Implemented);
         assert_eq!(r.status("db:connect"), Status::NotYet);
-        assert_eq!(r.report().len(), 366);
+        assert_eq!(r.report().len(), 390);
     }
 }

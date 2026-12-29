@@ -19,8 +19,10 @@ import { noteProviderViews } from '../agent/providerReady';
 import { useBegunCards } from '../agent/questionAnswer';
 import { draftsOf, takeBackDrafts } from '../agent/questionDraft';
 import { listThreads } from '../agent/threadIndex';
+import { useVoice } from '../agent/voice/voiceState';
 import { applyAppearance } from '../appearance';
 import { hexColor } from '../catalog/agentForm';
+import { takeFeatures } from '../features';
 import { tr } from '../i18n';
 import { toast, useStore } from '../store';
 
@@ -59,7 +61,7 @@ const viewOf = ({ name, version, ...rest }: DeskProvider): ProviderView =>
 
 /** Gives the parts of the chat what they ask the state of the app for. */
 export function takeState(state: DeskChatState): void {
-  const { language, appearance, projects, activeProjectId, agents, providers, sendKey, turnSteps } = state;
+  const { language, appearance, projects, activeProjectId, agents, providers, sendKey, turnSteps, features, microphone, firstSteps } = state;
   const { s } = useStore.getState();
   useStore.setState({
     ready: true,
@@ -69,12 +71,14 @@ export function takeState(state: DeskChatState): void {
       projects: projects.map(({ id, name }) => ({ id, name, path: '', color: '', tabs: [], archive: [], activeTabId: null })),
       settings: {
         ...s.settings, language, appearance,
-        agentMode: { ...agentModeSettingsOf({}), sendKey, turnSteps },
+        voice: microphone && { microphone },
+        agentMode: { ...agentModeSettingsOf({}), sendKey, turnSteps, firstSteps },
         customProviders: providers.filter(({ id }) => id.startsWith('custom-')).map(({ id, name }) => ({ id: id as `custom-${string}`, name, command: '', args: [], env: [], mode: 'acp' })),
         endpoints: providers.filter(({ id }) => id.startsWith('endpoint-')).map(({ id, name }) => ({ id: id as `endpoint-${string}`, name, baseUrl: '', api: 'openai', model: '', runsIn: 'opencode', secretEnv: [] })),
       },
     },
   });
+  takeFeatures(features);
   applyAppearance(document.documentElement, appearance);
   const views = providers.map(viewOf);
   setProviderViews(views);
@@ -164,7 +168,7 @@ export function sayNow(): void {
   if (steps > 0) return;
   const { target, isPinned, asked } = useSmallChat.getState();
   const key = shownKey();
-  const says = { shows: target, asked, pinned: isPinned, busy: key !== null && (!isEmptyContent(key) || useBegunCards.getState().keys.length > 0) };
+  const says = { shows: target, asked, pinned: isPinned, busy: key !== null && (!isEmptyContent(key) || useVoice.getState().dictation === key || useBegunCards.getState().keys.length > 0) };
   const text = JSON.stringify(says);
   if (text === said) return;
   said = text;

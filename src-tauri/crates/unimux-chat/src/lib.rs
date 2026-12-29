@@ -4,6 +4,7 @@ mod actor;
 pub mod adapter;
 mod answer_media;
 pub mod approvals;
+mod aside;
 pub mod attention;
 pub mod caps;
 pub mod claude;

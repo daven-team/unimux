@@ -255,6 +255,8 @@ export const SHORTCUTS = [
   },
   // 1.3.0: the Agent / CLI mode switch of the title bar (shell/appModeActions.ts); last, and its default gives way to a user's key (resolveShortcuts).
   { id: 'mode.toggle', label: 'Przełącz tryb Agent / CLI', group: 'general', scope: 'global', default: 'Mod+Shift+A', rebindable: true, feature: 'agentMode' },
+  // Fixed: 1.2.8 would drop a key of the user. It gives way to a user's key on another action too.
+  { id: 'voice.dictate', label: 'Dyktowanie: zacznij albo zakończ', group: 'general', scope: 'global', default: 'Mod+Shift+Y', rebindable: false, feature: 'voice', reason: 'Zaczyna i kończy dyktowanie w czacie, który widzisz.' },
 ] as const satisfies readonly ShortcutDef[];
 
 export type ShortcutId = typeof SHORTCUTS[number]['id'];
@@ -412,18 +414,18 @@ export function resolveShortcuts(raw: unknown, platform: AppPlatform, defs: read
     const list = current();
     let victim: ShortcutDef | null = null;
     let other = '';
-    let isModeKeyDropped = false;
+    let isNewKeyDropped = false;
     search: for (let j = 1; j < list.length; j++) {
       for (let i = 0; i < j; i++) {
         const [a, ca] = list[i], [b, cb] = list[j];
         if (!ca || !cb || !sameCombo(ca, cb) || !scopesOverlap(a.scope, b.scope)) continue;
-        if (b.id === MODE_SHORTCUT && candidates.has(a.id) && !candidates.has(b.id)) { candidates.set(b.id, null); isModeKeyDropped = true; break search; }
+        if (GIVES_WAY.has(b.id) && candidates.has(a.id) && !candidates.has(b.id)) { candidates.set(b.id, null); isNewKeyDropped = true; break search; }
         victim = candidates.has(b.id) ? b : candidates.has(a.id) ? a : null;
         other = victim === b ? a.id : b.id;
         if (victim) break search;
       }
     }
-    if (isModeKeyDropped) continue; // `list` still has its key
+    if (isNewKeyDropped) continue; // `list` still has its key
     if (!victim) break;
     problems[victim.id] = { kind: 'conflict', stored: formatCombo(candidates.get(victim.id)!), with: other };
     candidates.delete(victim.id);
@@ -434,7 +436,7 @@ export function resolveShortcuts(raw: unknown, platform: AppPlatform, defs: read
   for (const [def, combo] of current()) {
     combos[def.id] = combo;
     source[def.id] = !candidates.has(def.id) ? 'default' : combo ? 'custom' : 'disabled';
-    if (candidates.has(def.id)) overrides[def.id] = combo ? formatCombo(combo) : null;
+    if (candidates.has(def.id) && def.rebindable) overrides[def.id] = combo ? formatCombo(combo) : null;
   }
   const aliases: ShortcutResolution['aliases'] = {};
   for (const def of defs) {
@@ -478,6 +480,8 @@ export const normalizeShortcutOverrides = (raw: unknown, platform: AppPlatform):
 
 /** The key of the Agent / CLI mode switch (1.3.0). */
 export const MODE_SHORTCUT = 'mode.toggle';
+/** New in 1.3.0: a key that a user of 1.2.8 chose for something else stays, and these have none then. */
+const GIVES_WAY: ReadonlySet<string> = new Set([MODE_SHORTCUT, 'voice.dictate']);
 
 /** What the settings hold for these overrides: 1.2.8 drops the mode key from them, so `modeToggleKey` has a copy of it. */
 export const shortcutSettings = (overrides: Overrides): { shortcuts: Overrides; modeToggleKey: string | null | undefined } =>

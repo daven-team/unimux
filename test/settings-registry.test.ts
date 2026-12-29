@@ -36,6 +36,8 @@ const FILES: Record<string, { files: string[]; also?: string[]; own?: string[] }
   general: { files: ['settings/sections/GeneralSection.tsx'] },
   appearance: { files: ['settings/sections/AppearanceSection.tsx'] },
   chat: { files: ['settings/sections/ChatSection.tsx'] },
+  // Its rows, until all of them are drawn.
+  voice: { files: ['settings/sections/VoiceSection.tsx'], also: ['hearModel', 'speaker', 'talkMode', 'talkKey', 'pauseMs', 'speed', 'microphone'] },
   alerts: { files: ['components/AlertsSettings.tsx'], also: ['alert-done', 'alert-attention', 'alert-error'] },
   providers: { files: ['providers/ProvidersSection.tsx', 'components/AccountsSettings.tsx'] },
   behaviour: { files: ['settings/sections/BehaviourSection.tsx', 'settings/sections/ControlSection.tsx'] },
@@ -49,9 +51,9 @@ const FILES: Record<string, { files: string[]; also?: string[]; own?: string[] }
 };
 
 describe('settings registry', () => {
-  it('lists nine sections at most, five about unimux and the rest about this computer', () => {
+  it('lists ten sections at most, seven about unimux and the rest about this computer', () => {
     expect(SETTINGS_SECTIONS.map((s) => [s.id, s.group])).toEqual([
-      ['general', 'app'], ['appearance', 'app'], ['chat', 'app'], ['alerts', 'app'], ['shortcuts', 'app'], ['providers', 'app'],
+      ['general', 'app'], ['appearance', 'app'], ['chat', 'app'], ['voice', 'app'], ['alerts', 'app'], ['shortcuts', 'app'], ['providers', 'app'],
       ['behaviour', 'computer'], ['terminal', 'computer'], ['advanced', 'computer'],
     ]);
     for (const s of SETTINGS_SECTIONS) {
@@ -73,9 +75,9 @@ describe('settings registry', () => {
     }
   });
 
-  it('about forty settings without the shortcuts and the accounts, and hints of at most twelve words', () => {
+  it('about fifty settings without the shortcuts and the accounts, and hints of at most twelve words', () => {
     const declared = SETTINGS_SECTIONS.filter((s) => s.id !== 'shortcuts' && s.id !== 'providers').flatMap((s) => s.rows);
-    expect(declared.length).toBeLessThanOrEqual(46);
+    expect(declared.length).toBeLessThanOrEqual(56);
     const hints = declared.map((r) => r.descriptionKey ?? '');
     expect(hints.filter((hint) => hint.split(/\s+/).length > 12)).toEqual([]);
     // Every sentence of the sections, not only what the search knows.

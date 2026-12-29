@@ -13,7 +13,7 @@ use unimux_exec::Program;
 use unimux_providers::ProviderId;
 
 use crate::content::Found;
-use crate::event::{Answer, ApprovedBy, ChatMedia, ThreadEvent};
+use crate::event::{Answer, ApprovedBy, ChatMedia, ContextUse, ThreadEvent};
 use crate::ids::{RequestId, ThreadId};
 use crate::thread::{ModelChoice, ModelInfo};
 use crate::trust::UntrustedFolder;
@@ -34,6 +34,13 @@ pub struct AdapterCaps {
     /// Whether the agent takes pictures. `None`: nobody knows yet, as in what an earlier build wrote.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub images: Option<bool>,
+    /// Whether the agent makes the conversation shorter when it is told to ([`ProviderAdapter::compact`]). `None`: what its
+    /// kind can do decides (`canCompact` of src/shared/contextUse.ts).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compact: Option<bool>,
+    /// Whether it answers a question beside the conversation ([`ProviderAdapter::ask_aside`]). `None`: as above (`canAskAside`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub side: Option<bool>,
 }
 
 impl AdapterCaps {
@@ -50,6 +57,8 @@ impl AdapterCaps {
             limits: true,
             set_mode: true,
             images: Some(true),
+            compact: Some(true),
+            side: Some(true),
         }
     }
 }
@@ -271,6 +280,22 @@ pub trait ProviderAdapter: Send {
     fn set_permission(&mut self, _level: PermissionLevel) -> BoxFuture<'_, Result<bool, ChatError>> {
         Box::pin(std::future::ready(Ok(false)))
     }
+    /// Makes the conversation shorter to fit the model. It runs as a turn of its own; the answer comes once the provider took it.
+    fn compact(&mut self) -> BoxFuture<'_, Result<(), ChatError>> {
+        Box::pin(std::future::ready(Err(ChatError::new(ChatErrorCode::Refused, "this agent does not compact by itself"))))
+    }
+    /// How full the conversation is, when that is new since the last call; `Some(None)`: not known any more. The actor asks after
+    /// the start, every turn and a compaction.
+    fn take_context(&mut self) -> Option<Option<ContextUse>> {
+        None
+    }
+    /// Asks about the conversation beside it: nothing of it goes into the conversation and no tool runs. `before`: the earlier
+    /// questions and answers of the same panel, oldest first.
+    fn ask_aside(&mut self, _question: String, _before: Vec<(String, String)>) -> BoxFuture<'static, Result<String, ChatError>> {
+        Box::pin(std::future::ready(Err(ChatError::new(ChatErrorCode::Refused, "this agent takes no side question"))))
+    }
+    /// Ends the side question under way.
+    fn stop_aside(&mut self) {}
     /// Whether the user's answer stands for what the agent asks about on the Auto level because it decides itself, or because the
     /// user told it to ask: unimux then lets nothing through by its own rules ([`crate::consents`]).
     fn asks_on_purpose(&self) -> bool {
@@ -362,7 +387,7 @@ mod tests {
         );
         let all = serde_json::to_value(AdapterCaps::all()).unwrap();
         assert!(all.as_object().unwrap().values().all(|v| v == true));
-        assert_eq!(all.as_object().unwrap().len(), 10);
+        assert_eq!(all.as_object().unwrap().len(), 12);
     }
 
     #[test]

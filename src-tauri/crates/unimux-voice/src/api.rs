@@ -1,0 +1,262 @@
+//! What the app asks of the voice, and the types it shares with the page (`src/shared/voice.ts` is their twin).
+
+use std::sync::Arc;
+
+use futures::future::BoxFuture;
+use serde::{Deserialize, Serialize};
+
+/// The samples of the microphone in a second: mono, i16.
+pub const RATE: u32 = 16_000;
+/// The longest speech of one turn; what comes after it is dropped.
+pub const MAX_SPEECH_MS: u32 = 5 * 60 * 1000;
+/// What is kept of the sound before somebody speaks.
+pub const KEPT_BEFORE_MS: u32 = 500;
+/// The longest text of one [`Say`], in characters.
+pub const MAX_SAY: usize = 600;
+/// The session of a sample of a voice: it is never opened.
+pub const SAMPLE: u64 = 0;
+
+/// A model that hears.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum HearModel {
+    #[default]
+    #[serde(rename = "parakeet-ultra")]
+    Ultra,
+    #[serde(rename = "parakeet-redux")]
+    Redux,
+}
+
+/// A voice of the model that speaks.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Speaker {
+    #[default]
+    F1,
+    F2,
+    M1,
+    M2,
+}
+
+impl Speaker {
+    /// Its number in the model.
+    pub fn number(self) -> i32 {
+        match self {
+            Speaker::F1 => 4,
+            Speaker::F2 => 0,
+            Speaker::M1 => 8,
+            Speaker::M2 => 5,
+        }
+    }
+}
+
+/// What is fetched as one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Pack {
+    #[serde(rename = "parakeet-ultra")]
+    Ultra,
+    #[serde(rename = "parakeet-redux")]
+    Redux,
+    #[serde(rename = "supertonic-3")]
+    Supertonic,
+}
+
+impl Pack {
+    pub const ALL: [Pack; 3] = [Pack::Ultra, Pack::Redux, Pack::Supertonic];
+}
+
+impl From<HearModel> for Pack {
+    fn from(model: HearModel) -> Pack {
+        match model {
+            HearModel::Ultra => Pack::Ultra,
+            HearModel::Redux => Pack::Redux,
+        }
+    }
+}
+
+/// Why something did not work (`VoiceFault`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fault {
+    Network,
+    /// `missing`: the bytes the disk lacks.
+    Disk {
+        missing: u64,
+    },
+    Damaged,
+    /// A model is not there.
+    Missing,
+    /// The engine broke down or takes too long.
+    Engine,
+    /// This build has no engine.
+    NoEngine,
+    Cancelled,
+    /// Another session runs, or a session uses it.
+    Busy,
+    /// The session has ended.
+    Gone,
+}
+
+impl Fault {
+    /// As the page has it.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Fault::Network => "network",
+            Fault::Disk { .. } => "disk",
+            Fault::Damaged => "damaged",
+            Fault::Missing => "missing",
+            Fault::Engine => "engine",
+            Fault::NoEngine => "noEngine",
+            Fault::Cancelled => "cancelled",
+            Fault::Busy => "busy",
+            Fault::Gone => "gone",
+        }
+    }
+}
+
+impl Serialize for Fault {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PackState {
+    /// With `done` over 0: a download that was broken off and goes on from there.
+    Absent,
+    Waiting,
+    Loading,
+    Checking,
+    Ready,
+}
+
+/// `VoicePack`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PackStatus {
+    pub id: Pack,
+    /// The size on the disk.
+    pub bytes: u64,
+    pub done: u64,
+    pub state: PackState,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fault: Option<Fault>,
+}
+
+/// `VoiceStatus`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VoiceStatus {
+    pub packs: Vec<PackStatus>,
+    /// The program `unimux-voice` is installed.
+    pub is_there: bool,
+}
+
+/// The speech that runs now (0: none), from its first sound to its last, and the silence after it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Heard {
+    pub speech_ms: u32,
+    pub silence_ms: u32,
+}
+
+/// Mono.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Sound {
+    pub rate: u32,
+    pub pcm: Vec<i16>,
+}
+
+/// A part of an answer to speak.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Say {
+    /// [`SAMPLE`]: of no session.
+    pub session: u64,
+    pub text: String,
+    /// `pl`, `en`, `de`, `es`, `fr` or `pt`.
+    pub language: String,
+    pub speaker: Speaker,
+    /// 0.75 to 2; 1 is the pace of the model.
+    pub speed: f32,
+    /// The first part of an answer: made faster, so that the user waits less.
+    pub is_first: bool,
+}
+
+/// Hears and speaks. Numbers of sessions come from the app and never come again.
+pub trait Engine: Send + Sync {
+    /// Loads the models, so that the first word is quick.
+    fn warm(&self, hear: HearModel, speaks: bool) -> BoxFuture<'_, Result<(), Fault>>;
+    fn open(&self, session: u64, hear: HearModel) -> BoxFuture<'_, Result<(), Fault>>;
+    /// Sound of the microphone at [`RATE`].
+    fn feed(&self, session: u64, pcm: Vec<i16>) -> BoxFuture<'_, Result<Heard, Fault>>;
+    /// The text of all sound since the last [`Engine::forget`]; keeps the sound.
+    fn hear(&self, session: u64) -> BoxFuture<'_, Result<String, Fault>>;
+    fn forget(&self, session: u64);
+    fn say(&self, say: Say) -> BoxFuture<'_, Result<Sound, Fault>>;
+    /// A [`Engine::say`] under way answers [`Fault::Cancelled`].
+    fn hush(&self, session: u64);
+    fn close(&self, session: u64);
+    /// unimux ends, also for an update that replaces the program: nothing of it may run on.
+    fn end(&self) {}
+}
+
+/// The models on the disk.
+pub trait Shelf: Send + Sync {
+    fn status(&self) -> VoiceStatus;
+    /// Who is told of every change, at most 5 times a second. The one before is told no more.
+    fn watch(&self, tell: Arc<dyn Fn(VoiceStatus) + Send + Sync>);
+    /// Ends when the pack is ready, failed or cancelled. Two at once for the same pack are one download.
+    fn fetch(&self, pack: Pack) -> BoxFuture<'_, Result<(), Fault>>;
+    /// Keeps the part that is there.
+    fn cancel(&self, pack: Pack);
+    fn remove(&self, pack: Pack) -> Result<(), Fault>;
+}
+
+/// The two that belong together.
+pub type Voice = (Arc<dyn Shelf>, Arc<dyn Engine>);
+
+/// `bytes` of every pack: the files of [`Pack`] together.
+pub fn bytes_of(pack: Pack) -> u64 {
+    match pack {
+        Pack::Ultra => 671_607_441,
+        Pack::Redux => 388_415_778,
+        Pack::Supertonic => 145_295_768,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn the_page_reads_the_status() {
+        let pack = |state, done, fault| PackStatus { id: Pack::Ultra, bytes: 10, done, state, fault };
+        let status = VoiceStatus {
+            packs: vec![pack(PackState::Ready, 10, None), pack(PackState::Absent, 4, Some(Fault::Disk { missing: 7 }))],
+            is_there: true,
+        };
+        let ready = json!({ "id": "parakeet-ultra", "bytes": 10, "done": 10, "state": "ready" });
+        let broken = json!({ "id": "parakeet-ultra", "bytes": 10, "done": 4, "state": "absent", "fault": "disk" });
+        assert_eq!(serde_json::to_value(status).unwrap(), json!({ "packs": [ready, broken], "isThere": true }));
+        assert_eq!(
+            serde_json::to_value(Heard { speech_ms: 1, silence_ms: 2 }).unwrap(),
+            json!({ "speechMs": 1, "silenceMs": 2 })
+        );
+    }
+
+    #[test]
+    fn the_names_are_those_of_the_settings() {
+        let of = |text: &str| -> (Option<HearModel>, Option<Speaker>, Option<Pack>) {
+            let value = json!(text);
+            (
+                serde_json::from_value(value.clone()).ok(),
+                serde_json::from_value(value.clone()).ok(),
+                serde_json::from_value(value).ok(),
+            )
+        };
+        assert_eq!(of("parakeet-ultra"), (Some(HearModel::Ultra), None, Some(Pack::Ultra)));
+        assert_eq!(of("parakeet-redux"), (Some(HearModel::Redux), None, Some(Pack::Redux)));
+        assert_eq!(of("supertonic-3"), (None, None, Some(Pack::Supertonic)));
+        assert_eq!(["f1", "f2", "m1", "m2"].map(|name| of(name).1.unwrap().number()), [4, 0, 8, 5]);
+    }
+}

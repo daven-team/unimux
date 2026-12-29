@@ -210,6 +210,7 @@ pub fn hide(ctx: &Arc<AppContext>) {
         ctx.background.presence.lock().is_away = true;
         if update_icon(ctx) {
             crate::windows::hide(&window);
+            crate::voice::session::window_gone(ctx, crate::windows::MAIN, crate::voice::session::Ended::Hidden);
         } else {
             ctx.background.presence.lock().is_away = false;
             let _ = window.minimize();

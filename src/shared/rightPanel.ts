@@ -3,7 +3,7 @@
 // and which of them and which detail show. Pure; the state is kept by shell/rightPanelStore.ts.
 
 export type RightTab = 'agent' | HomeTool | 'history' | 'library' | 'team';
-export type RightDetailKind = 'dbValue' | 'dbConnection' | 'redisKey' | 'sshHost' | 'sshKey' | 'sshIdentity' | 'sshKnownHosts';
+export type RightDetailKind = 'dbValue' | 'dbConnection' | 'redisKey' | 'sshHost' | 'sshKey' | 'sshIdentity' | 'sshKnownHosts' | 'aside';
 /** A thing that is new is made in the work, in a tab of the strip (shell/formRegistry.tsx). */
 export type NewFormKind = 'dbConnection' | 'sshHost' | 'sshKey' | 'sshIdentity';
 

@@ -132,6 +132,16 @@ fn every_action_is_unique_and_documented_by_its_group() {
     assert!(super::find("git", "push").unwrap().idempotent && super::find("ssh", "addHost").unwrap().idempotent);
 }
 
+/// The microphone, the speaker and the picture of the screen are the user's alone.
+#[test]
+fn no_tool_hears_speaks_or_takes_the_picture_of_the_screen() {
+    let actions = APP_ACTIONS.iter().filter(|d| d.group != COMPUTER_GROUP).flat_map(|d| [d.group, d.action]);
+    for name in catalog::definitions_all().iter().map(|tool| tool.name).chain(actions) {
+        let name = name.to_ascii_lowercase();
+        assert!(!["voice", "screen", "microphone", "dictat"].iter().any(|word| name.starts_with(word)), "{name}");
+    }
+}
+
 /// Agents draw cards and pages of their own: what they read about the tool says how a state looks in unimux.
 #[test]
 fn the_dashboard_tool_says_how_to_show_a_state() {

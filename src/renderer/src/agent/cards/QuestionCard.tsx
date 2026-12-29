@@ -269,7 +269,7 @@ function QuestionsCard({ id, options, questions, summary, server, isShown, sendi
     answerInField(threadId);
   }
 
-  useFieldCard(threadId, isShown && question && isWritten(question) ? { id: cardId, kind: 'question', allow: null } : null, async (text) => {
+  useFieldCard(threadId, isShown && question && isWritten(question) ? { id: cardId, kind: 'question', allow: null, isForm } : null, async (text) => {
     if (!question) return 'failed';
     return await goOnWith({ step, answers: { ...draft.answers, [question.id]: inWords(question, answer, text) } }) ? 'sent' : 'failed';
   });

@@ -3,10 +3,10 @@ import { FEATURE_DEFAULTS, FEATURE_IDS } from '../src/shared/features';
 
 describe('feature switches', () => {
   it('lists the switches in the Rust order', () => {
-    expect(FEATURE_IDS).toEqual(['agentMode', 'providers', 'usageLedger', 'dashboard', 'library', 'htmlPages', 'desk', 'computerControl']);
+    expect(FEATURE_IDS).toEqual(['agentMode', 'providers', 'usageLedger', 'dashboard', 'library', 'htmlPages', 'desk', 'computerControl', 'voice', 'screenPicture']);
   });
-  it('all features but the control of the computer are on for release', () => {
-    expect(FEATURE_IDS.filter((id) => !FEATURE_DEFAULTS[id])).toEqual(['computerControl']);
+  it('all features but those that are not ready are on for release', () => {
+    expect(FEATURE_IDS.filter((id) => !FEATURE_DEFAULTS[id])).toEqual(['computerControl', 'voice', 'screenPicture']);
   });
   it('has a default for every id and nothing else', () => {
     expect(Object.keys(FEATURE_DEFAULTS).sort()).toEqual([...FEATURE_IDS].sort());
