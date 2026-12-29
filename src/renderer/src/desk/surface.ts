@@ -5,6 +5,7 @@
 import { faceSvg } from '../../../shared/agentFaces';
 import { MARK_BOX, MARK_COLORS, MARK_PARTS, markOf, type AppState, type MarkKind } from '../../../shared/stateMarks';
 import type { DeskFace, DeskPost } from '../../../shared/desk';
+import '../theme/fonts.css';
 import '../theme/tokens.css';
 import './surface.css';
 

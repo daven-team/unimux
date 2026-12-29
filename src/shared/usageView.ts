@@ -2,7 +2,7 @@
 // the sums, the notes, the filter lists, the chart data and the rows of the breakdown tables. Money is always written by `formatUsd`; an unknown value is `null`
 // here and the translated word "nieznane" on screen, never zero.
 
-import { providerColor } from '../renderer/src/theme/tokens';
+import { providerVar } from '../renderer/src/theme/tokens';
 import type { ChartSeries } from './chartFormat';
 import type { MessageKey, MessageParams } from './i18n';
 import type { ProviderId } from './providers';
@@ -237,7 +237,7 @@ export function chartData(report: UsageReport, metric: UsageMetric, label: (prov
     series: providers.map((id) => ({
       id,
       label: label(id),
-      color: providerColor(id),
+      color: providerVar(id),
       values: report.series.map((row) => {
         const used = row.byProvider[id];
         if (!used) return 0;

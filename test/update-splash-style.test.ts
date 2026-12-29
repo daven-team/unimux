@@ -3,6 +3,8 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error plain ESM script without types
 import { countText } from '../scripts/ui-check.mjs';
+// @ts-expect-error plain ESM script without types
+import { TOKENS_CSS, parseTokens } from '../scripts/tokens-lib.mjs';
 
 const dir = join(__dirname, '../resources/update-splash');
 const css = readFileSync(join(dir, 'splash.css'), 'utf8');
@@ -22,6 +24,12 @@ describe('update window style', () => {
   it('uses only variables the splash tokens define', () => {
     const defined = new Set([...readFileSync(join(dir, 'splash-tokens.css'), 'utf8').matchAll(/(--[a-z0-9-]+)\s*:/g)].map((m) => m[1]));
     expect([...css.matchAll(/var\((--[a-z0-9-]+)\)/g)].map((m) => m[1]).filter((n) => !defined.has(n))).toEqual([]);
+  });
+  it('follows the theme: both sets of colours, and controls that match them', () => {
+    const tokens = readFileSync(join(dir, 'splash-tokens.css'), 'utf8');
+    expect(css).toMatch(/color-scheme: light dark;/);
+    for (const theme of ['dark', 'light']) expect(parseTokens(tokens, theme)['--surface-chrome'], theme).toBe(parseTokens(readFileSync(TOKENS_CSS, 'utf8'), theme)['--surface-chrome']);
+    expect(css).toMatch(/\.actions \.primary \{[^}]*background-color: var\(--primary\); color: var\(--primary-text\)/);
   });
   it('stops the indeterminate bar and the transitions under reduced motion', () => {
     const at = css.indexOf('@media (prefers-reduced-motion: reduce)');

@@ -11,6 +11,7 @@ import { CaptionButtons } from './components/CaptionButtons';
 import { installErrorReporting } from './errorReport';
 import './agent/chatPort';
 import './agent/chatBoot';
+import './theme/fonts.css';
 import './theme/tokens.css';
 import './styles.css';
 import './components/statusStyles.css';

@@ -2,7 +2,7 @@
 import { FACE_IDS, faceHash, isFaceId, OLD_ICON_FACES, type FaceId } from '../../../shared/agentFaces';
 import { MAX_DISPLAY_NAME, shortLine } from '../../../shared/agentNames';
 import { foldText } from '../../../shared/noteTools';
-import { CLAUDE_FACE_COLORS, FACE_COLORS, WINDOW_BG } from '../theme/tokens';
+import { CLAUDE_FACE_COLORS, FACE_COLORS, FACE_GROUND } from '../theme/tokens';
 
 export { MAX_DISPLAY_NAME, shortLine };
 export const MAX_TITLE = 80;
@@ -50,7 +50,7 @@ function luminance(rgb: readonly number[]): number {
 export function readableColor(hex: string): string {
   const colour = parts(hex);
   // The page and its cards are a little lighter than this.
-  const back = luminance(parts(WINDOW_BG)) + 0.05;
+  const back = luminance(parts(FACE_GROUND)) + 0.05;
   for (let white = 0; white <= 1; white += 0.05) {
     const mixed = colour.map((part) => Math.round(part + (255 - part) * white));
     if ((luminance(mixed) + 0.05) / back >= CONTRAST + 0.5) return `#${mixed.map((part) => part.toString(16).padStart(2, '0')).join('')}`;

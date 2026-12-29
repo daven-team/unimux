@@ -27,6 +27,7 @@
 .picture > .mark { right: -2px; }
 .picture > .count { border-radius: var(--radius-sm); background-color: var(--text-secondary); }
 .provider { left: -2px; width: 12px; height: 12px; }
+.provider > img { display: block; width: 100%; height: 100%; }
 
 .tool { color: var(--text-secondary); font-weight: var(--weight-semibold); }
 .tool:hover { color: var(--text-primary); }

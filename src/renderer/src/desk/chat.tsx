@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import type { DeskChatOpen, DeskChatState } from '../../../shared/desk';
 import { watchSpinners } from '../../../shared/spinSync';
 import '../agent/chatPort';
+import '../theme/fonts.css';
 import '../theme/tokens.css';
 import '../styles.css';
 import '../components/statusStyles.css';
