@@ -11,9 +11,13 @@ const SILENCE_PART: f32 = 0.012;
 const KEPT_BEFORE: Duration = Duration::from_millis(40);
 const KEPT_AFTER: Duration = Duration::from_millis(60);
 const FADE: Duration = Duration::from_millis(5);
+/// Between two sentences of a piece the model rests for a quarter to a third of a second. Longer is a hole, and is cut to this.
+const LONGEST_PAUSE: Duration = Duration::from_millis(400);
 /// How loud speech is, and how loud its loudest sample may be.
 const LOUDNESS: f32 = 0.12;
 const PEAK: f32 = 0.89;
+/// From here on a sample is rounded towards [`PEAK`]. Only a hard T or K gets there: it would hold down all of a short piece.
+const KNEE: f32 = 0.7;
 
 fn samples(rate: u32, long: Duration) -> usize {
     (rate as f32 * long.as_secs_f32()) as usize
@@ -28,27 +32,41 @@ fn loudest(windows: &[f32]) -> f32 {
     windows.iter().fold(0.0, |most, w| most.max(*w))
 }
 
-/// The speech with a breath of the silence around it. Nothing when all of it is silent.
+/// The speech with a breath of the silence around it, and without the holes the model makes in the middle now and then. Nothing
+/// when all of it is silent.
 pub fn trim(sound: &[f32], rate: u32) -> Vec<f32> {
     let long = samples(rate, Duration::from_millis(5)).max(1);
     let windows = windows(sound, long);
     let least = SILENCE.max(loudest(&windows) * SILENCE_PART);
-    let is_loud = |w: &f32| *w > least;
-    let (Some(first), Some(last)) = (windows.iter().position(is_loud), windows.iter().rposition(is_loud)) else {
-        return Vec::new();
-    };
-    let from = (first * long).saturating_sub(samples(rate, KEPT_BEFORE));
-    let to = ((last + 1) * long + samples(rate, KEPT_AFTER)).min(sound.len());
-    let mut kept = sound[from..to].to_vec();
-    // It would click where it is cut.
-    let fade = samples(rate, FADE).min(kept.len() / 2);
-    let end = kept.len();
-    for i in 0..fade {
-        let part = i as f32 / fade as f32;
-        kept[i] *= part;
-        kept[end - 1 - i] *= part;
+    // From the first to the last loud window of what lies between two holes.
+    let mut spoken: Vec<(usize, usize)> = Vec::new();
+    for at in windows.iter().enumerate().filter(|(_, w)| **w > least).map(|(at, _)| at) {
+        match spoken.last_mut() {
+            Some((_, last)) if (at - *last - 1) * long <= samples(rate, LONGEST_PAUSE) => *last = at,
+            _ => spoken.push((at, at)),
+        }
+    }
+    let half = samples(rate, LONGEST_PAUSE / 2);
+    let mut kept = Vec::with_capacity(sound.len());
+    for (i, (first, last)) in spoken.iter().enumerate() {
+        let before = if i == 0 { samples(rate, KEPT_BEFORE) } else { half };
+        let after = if i + 1 == spoken.len() { samples(rate, KEPT_AFTER) } else { half };
+        let from = kept.len();
+        kept.extend_from_slice(&sound[(first * long).saturating_sub(before)..((last + 1) * long + after).min(sound.len())]);
+        fade(&mut kept[from..], samples(rate, FADE));
     }
     kept
+}
+
+/// It would click where it is cut.
+fn fade(sound: &mut [f32], long: usize) {
+    let long = long.min(sound.len() / 2);
+    let end = sound.len();
+    for i in 0..long {
+        let part = i as f32 / long as f32;
+        sound[i] *= part;
+        sound[end - 1 - i] *= part;
+    }
 }
 
 /// Speech as loud as all other speech.
@@ -59,9 +77,14 @@ pub fn level(sound: &mut [f32], rate: u32) {
     let peak = sound.iter().fold(0f32, |peak, s| peak.max(s.abs()));
     if peak > 0.0 {
         let loud = if voiced.is_empty() { peak } else { root_mean_square(&voiced) };
-        let gain = (LOUDNESS / loud).min(PEAK / peak);
-        sound.iter_mut().for_each(|s| *s *= gain);
+        let gain = LOUDNESS / loud;
+        sound.iter_mut().for_each(|s| *s = rounded(*s * gain));
     }
+}
+
+fn rounded(sample: f32) -> f32 {
+    let over = sample.abs() - KNEE;
+    if over <= 0.0 { sample } else { (KNEE + (PEAK - KNEE) * (over / (PEAK - KNEE)).tanh()).copysign(sample) }
 }
 
 /// The silence after a piece, by its last sign.
@@ -109,6 +132,18 @@ mod tests {
     }
 
     #[test]
+    fn a_hole_in_the_middle_becomes_a_pause_and_a_pause_stays() {
+        let with = |pause: usize| {
+            // A faint noise in the middle of it is no speech.
+            let hole = [tone(pause / 2, 0.0), tone(20, 0.004), tone(pause - pause / 2 - 20, 0.0)].concat();
+            [tone(100, 0.0), tone(600, 0.6), hole, tone(600, 0.6), tone(300, 0.0)].concat()
+        };
+        let long = |pause: usize| ms(&trim(&with(pause), RATE)).abs_diff(40 + 600 + 600 + 60);
+        assert!(long(1100).abs_diff(400) <= 15 && long(700).abs_diff(400) <= 15, "{} {}", long(1100), long(700));
+        assert!(long(350).abs_diff(350) <= 15, "{}", long(350));
+    }
+
+    #[test]
     fn a_quiet_piece_is_as_loud_as_a_loud_one_and_none_breaks_up() {
         let loud = |mut sound: Vec<f32>| {
             level(&mut sound, RATE);
@@ -121,10 +156,11 @@ mod tests {
         // A pause does not make the rest louder.
         let (with_pause, _) = loud([tone(400, 0.3), tone(400, 0.0)].concat());
         assert!((with_pause - LOUDNESS / 2f32.sqrt()).abs() < 0.003, "{with_pause}");
-        // One click among quiet speech.
-        let mut click = tone(800, 0.05);
-        click[5000] = 1.0;
-        assert!((loud(click).1 - PEAK).abs() < 1e-4);
+        // A hard sound does not hold down the speech around it.
+        let mut hard = tone(800, 0.05);
+        hard[5000] = 0.6;
+        let (is, peak) = loud(hard);
+        assert!((is - LOUDNESS).abs() < 0.01 && (KNEE..=PEAK).contains(&peak), "{is} {peak}");
         assert_eq!(loud(vec![0.0; 100]), (0.0, 0.0));
     }
 

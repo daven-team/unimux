@@ -193,7 +193,8 @@ export async function checkRealVoice({ program, models, clips, into, expect }) {
       const wrong = 100 * share(heard.map((item) => [item.said, item.heard]));
       const [others, doubts] = [heard.filter((item) => foreign(item.heard)).length, heard.filter((item) => item.isDoubtful).length];
       const took = heard.map((item) => item.took).sort((a, b) => a - b);
-      expect(wrong <= 8 && others <= 1 && heard.every((item) => item.isDoubtful === foreign(item.heard)), `${heard.length} short clips: ${wrong.toFixed(1)} % wrong words, ${others} with letters of another language, ${doubts} doubtful; ${took[took.length >> 1]} ms each, ${took.at(-1)} ms at most`);
+      // With other noise in the room the same clips gave 7.0 to 8.7 %; without the opener and the mask 10 to 11 %.
+      expect(wrong <= 9 && others <= 1 && heard.every((item) => item.isDoubtful === foreign(item.heard)), `${heard.length} short clips: ${wrong.toFixed(1)} % wrong words, ${others} with letters of another language, ${doubts} doubtful; ${took[took.length >> 1]} ms each, ${took.at(-1)} ms at most`);
     }
   } finally {
     helper.end();
