@@ -46,6 +46,23 @@ describe('what of an answer is read', () => {
     put('m', 'To jest pierwsze zdanie. A to jest drugie zdanie. I koniec.');
     expect(all()).toEqual(['I koniec.']);
   });
+  it('in parts that grow, so that each one is made while the one before it plays', () => {
+    const { put, feed } = chat();
+    feed.begin();
+    const sentence = 'To zdanie ma około sześćdziesięciu znaków, i takie są wszystkie.';
+    put('m', Array(15).fill(sentence).join(' '));
+    const lengths: number[] = [];
+    for (let part = feed.next(true); part; part = feed.next(false)) lengths.push(textOf(part)!.length);
+    expect(lengths[0]).toBe(sentence.length);
+    lengths.slice(1).forEach((length, i) => expect(length).toBeLessThanOrEqual(lengths[i] * 2.5));
+    expect(Math.max(...lengths)).toBeGreaterThan(200);
+    // A long sentence behind a short one begins with its first words.
+    vi.advanceTimersByTime(10);
+    feed.begin();
+    put('n', `Gotowe. ${'Zmieniłem nazwę funkcji w pliku, a potem sprawdziłem, '.repeat(4)}i to wszystko.`);
+    const [first, second, third] = [feed.next(true), feed.next(false), feed.next(false)].map((part) => textOf(part)!);
+    expect([first, second.length < 120, third.endsWith('i to wszystko.')]).toEqual(['Gotowe.', true, true]);
+  });
   it('up to what this window never got, and the rest with the whole text', () => {
     const { put, feed, all } = chat();
     feed.begin();
