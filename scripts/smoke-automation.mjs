@@ -275,7 +275,25 @@ try {
   await until(() => evaluate(`!!document.querySelector(${js(tid('select-popup'))})`), 'shell dropdown');
   assert.equal(await evaluate(`getComputedStyle(document.querySelector("#settings-shell")).outlineStyle`), 'none');
   assert.ok(await evaluate(`[...document.querySelectorAll(${js(tid('select-label'))})].every(label => getComputedStyle(label).whiteSpace === "nowrap" && label.scrollWidth <= label.clientWidth)`), 'shell names fit on one line');
-  assert.equal(await evaluate(`getComputedStyle(document.querySelector(${js(`${tidStart('select-option-')}[aria-selected="true"]`)})).backgroundColor`), 'rgba(0, 0, 0, 0)');
+  // The grey fill is the row the keys are on, which is the set one while the list opens; the set one alone has a check and no fill.
+  const setRow = `document.querySelector(${js(`${tid('select-popup')} ${tidStart('select-option-')}[aria-selected="true"]`)})`;
+  const keyRow = `document.querySelector(${js(`${tid('select-popup')} [data-state="focused"]`)})`;
+  const fillOf = (row) => evaluate(`getComputedStyle(${row}).backgroundColor`);
+  const selectedFill = await evaluate(`(() => {
+    const probe = document.body.appendChild(document.createElement('div'));
+    probe.style.background = 'var(--surface-selected)';
+    const fill = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    return fill;
+  })()`);
+  assert.match(selectedFill, /^rgba\((\d+), \1, \1, 0\.\d+\)$/, 'the fill of a chosen row is a quiet grey');
+  assert.equal(await evaluate(`${setRow} === ${keyRow}`), true, 'the list opens with the keys on the set shell');
+  assert.equal(await fillOf(setRow), selectedFill);
+  await evaluate(`document.querySelector(${js(tid('select-popup'))}).dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }))`);
+  await until(() => evaluate(`${setRow} !== ${keyRow}`), 'the keys on another shell');
+  assert.equal(await fillOf(keyRow), selectedFill);
+  assert.equal(await fillOf(setRow), 'rgba(0, 0, 0, 0)', 'the set shell has no fill of its own');
+  assert.deepEqual(await evaluate(`[...document.querySelectorAll(${js(`${tid('select-popup')} [role=option]`)})].filter((row) => row.querySelector('svg')).map((row) => row.getAttribute('aria-selected'))`), ['true'], 'only the set shell has the check');
   await screenshot('shell-dropdown');
   await evaluate(`document.querySelector(${js(tid('select-popup'))}).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
   assert.deepEqual(exceptions, []);
