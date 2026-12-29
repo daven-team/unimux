@@ -175,6 +175,7 @@ async function menus(run, page) {
   // Switched off, its window and page were gone.
   const next = await run.pageOf('desk-dock.html');
   await until(() => seatsOf(next), (all) => all.length === 2, 5000);
+  await waitFor(next, `!document.body.classList.contains('is-away') && document.getAnimations().length === 0`, 5000, 'the end of its way in');
   return next;
 }
 
