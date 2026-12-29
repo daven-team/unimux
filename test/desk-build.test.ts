@@ -72,11 +72,10 @@ describe('the built pages of the desktop', () => {
     }
   });
 
-  it('has every picture of a face once, with the licence of what drew them, and not the engine that makes them move', () => {
+  it('has every picture of a face once, and not the engine that makes them move', () => {
     const files = readdirSync(join(out, 'faces', FACE_PICTURES));
     expect(files).toHaveLength(FACE_IDS.length * FACE_COLORS.length * FACE_MOODS.length);
     expect(files).toContain(basename(facePicture({ face: 'cat', color: FACE_COLORS[1], mood: 'waiting' })));
-    expect(readFileSync(join(out, 'faces/NOTICE.txt'), 'utf8')).toContain('Permission is hereby granted, free of charge');
     expect(read('node_modules/@meowsora/bloub-core/dist/webgl/program.js')).toContain(OF_THE_ENGINE);
     for (const file of readdirSync(join(out, 'assets'))) expect(readFileSync(join(out, 'assets', file), 'utf8'), file).not.toContain(OF_THE_ENGINE);
   });

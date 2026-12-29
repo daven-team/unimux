@@ -26,6 +26,13 @@ describe('license', () => {
     expect(own.match(/^Copyright/gm)).toHaveLength(2);
     expect(read('NOTICE').replaceAll('\r', '')).toContain(own);
   });
+  it('both come with the app as files, on every system', () => {
+    const app = 'src-tauri/crates/unimux-app';
+    const resources = (file: string) => JSON.parse(read(`${app}/${file}`)).bundle.resources ?? {};
+    expect(resources('tauri.conf.json')).toEqual({ '../../../LICENSE': 'resources/LICENSE.txt', '../../../NOTICE': 'resources/NOTICE.txt' });
+    // A system adds its own to these: Tauri merges two objects, a list in one of them would take the place of ours.
+    for (const system of ['windows', 'macos']) expect(Array.isArray(resources(`tauri.${system}.conf.json`)), system).toBe(false);
+  });
   it('every manifest names the SPDX id', () => {
     expect(JSON.parse(read('package.json')).license).toBe(SPDX);
     expect(JSON.parse(read('package-lock.json')).packages[''].license).toBe(SPDX);

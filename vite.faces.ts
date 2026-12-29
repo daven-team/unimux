@@ -10,8 +10,6 @@ const dir = resolve(__dirname, 'resources/faces');
 export const facePictures = (): Plugin => ({
   name: 'mc-face-pictures',
   generateBundle() {
-    // The licence of what drew them has to come with them.
-    this.emitFile({ type: 'asset', fileName: 'faces/NOTICE.txt', source: readFileSync(resolve(__dirname, 'NOTICE')) });
     for (const file of readdirSync(dir)) {
       if (file.endsWith('.webp')) this.emitFile({ type: 'asset', fileName: `faces/${FACE_PICTURES}/${file}`, source: readFileSync(resolve(dir, file)) });
     }
