@@ -87,7 +87,7 @@ export function WorkHead({ mark, path, detail, state, children, filter, action, 
             const { label, onClick, testId: stepId, title, media, pressed, ariaLabel }: Exclude<HeadStep, string> = typeof step === 'string' ? { label: step } : step;
             return (
               <Fragment key={i}>
-                {i > 0 ? <Icon name="chevron-right" size={12} className="ui-work-head__sep" /> : null}
+                {i > 0 ? <Icon name="chevron-right" size={12} className={cx('ui-work-head__sep', i === path.length - 1 && 'is-last')} /> : null}
                 {folds && i === between ? <FoldedSteps steps={path.slice(between, -1)} /> : null}
                 {onClick
                   ? <button type="button" className={cx('ui-work-head__step is-link', i === path.length - 1 && 'is-last', media != null && 'has-media')} aria-label={ariaLabel} aria-pressed={pressed} title={title} data-testid={stepId} onClick={onClick}>{media}<Clip>{label}</Clip></button>

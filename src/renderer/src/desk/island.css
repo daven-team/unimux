@@ -55,10 +55,12 @@
 
 /* The two that answer stand together at the right, the yes last, as in the chat. */
 .answers { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-4); }
-.says { flex: 1; order: -2; }
+.says { flex: 1; order: -3; }
 .answer { flex: none; height: var(--control-h-md); padding: 0 var(--space-6); border-radius: var(--radius-sm); background: var(--surface-field); box-shadow: inset 0 0 0 1px var(--border-subtle); font-weight: var(--weight-medium); }
 .answer:hover { background: var(--surface-track); }
 .is-deny { order: -1; }
+/* What only leads on stands apart from them, at the left. */
+.answers:has(.is-allow) > [data-kind='show'] { order: -2; margin-right: auto; }
 .is-allow { background: var(--primary); box-shadow: none; color: var(--primary-text); }
 .is-allow:hover { background: var(--primary-hover); }
 .answer[disabled], .choice[disabled] { opacity: .45; }

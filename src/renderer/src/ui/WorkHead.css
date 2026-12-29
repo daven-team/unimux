@@ -14,11 +14,11 @@
 .ui-work-head__path { display: contents; font-size: var(--text-md); font-weight: var(--weight-regular); }
 /* A long part keeps two letters, a short one ("src") is no wider than its name; a browser without calc-size takes the first. */
 .ui-work-head__step { flex: 0 1e12 auto; box-sizing: border-box; min-width: 2.4em; min-width: calc-size(max-content, min(size, 2.4em)); color: var(--text-secondary); }
-.ui-work-head__step.is-last { flex-shrink: 1; min-width: 0; color: var(--text-primary); font-size: var(--text-lg); font-weight: var(--weight-semibold); }
 .ui-work-head__step.is-link {
   margin: 0 calc(-1 * var(--space-2)); padding: var(--space-1) var(--space-2); border: 0; border-radius: var(--radius-xs); background: transparent;
   font: inherit; text-align: start; cursor: pointer;
 }
+.ui-work-head__step.is-last { flex-shrink: 1; min-width: 0; color: var(--text-primary); font-size: var(--text-lg); font-weight: var(--weight-semibold); }
 .ui-work-head__step.is-link:hover, .ui-work-head__step.is-link.is-hover { background: var(--surface-hover); color: var(--text-primary); }
 .ui-work-head__step.is-link:focus-visible, .ui-work-head__step.is-link.is-focus { outline: 1px solid var(--focus-line); outline-offset: 0; box-shadow: var(--focus-ring); }
 /* The face counts as the mark of the head: it stands where a mark would. */
@@ -44,7 +44,7 @@
 .ui-work-head__row > .ui-action-collapses { flex: none; min-width: 0; }
 
 @container (max-width: 560px) {
-  .ui-work-head__folded ~ .ui-work-head__step:not(:last-child), .ui-work-head__folded ~ .ui-work-head__sep:not(:nth-last-child(2)) { display: none; }
+  .ui-work-head__folded ~ .ui-work-head__step:not(.is-last), .ui-work-head__folded ~ .ui-work-head__sep:not(.is-last) { display: none; }
   .ui-work-head.ui-work-head--folds .ui-work-head__folded { display: inline-flex; }
 }
 @container (max-width: 559px) {

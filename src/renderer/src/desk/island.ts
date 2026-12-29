@@ -51,8 +51,8 @@ function pill(view: IslandView): HTMLElement {
   const label = view.label ?? [title, word, count].filter(Boolean).join(', ');
   const node = button('pill', label, () => tell({ what: 'open' }), ...parts);
   node.setAttribute('data-testid', 'desk-pill');
-  // A line of its own, of a switch: as wide as it needs.
-  node.classList.toggle('is-notice', kind === 'control' || kind === 'rest' && title !== '');
+  // A line of its own, of a switch, and the end of a limit with its date: as wide as it needs.
+  node.classList.toggle('is-notice', kind === 'control' || kind === 'limit' || kind === 'rest' && title !== '');
   if (kind === 'control') {
     node.setAttribute('data-testid', 'control-pill');
     if (!view.stop) return node;

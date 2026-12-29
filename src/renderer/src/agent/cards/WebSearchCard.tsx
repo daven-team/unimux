@@ -1,6 +1,5 @@
 import { externalMarkdownUrl } from '../../components/markdown';
 import { useI18n } from '../../i18n';
-import { Icon } from '../../ui/Icon';
 import { Spinner } from '../../ui/Spinner';
 import { handleMarkdownClick } from '../markdownClick';
 import type { CardProps } from './entries';
@@ -11,7 +10,6 @@ export function WebSearchCard({ entry: { item, streaming } }: CardProps<'webSear
   return (
     <div className="chat-step">
       <div className="chat-step__head">
-        <Icon name="search" size={12} />
         <span className="chat-step__query">{item.query}</span>
         {streaming && <Spinner size={12} label={tr('pracuje')} />}
       </div>
