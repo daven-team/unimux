@@ -335,6 +335,22 @@ describe('composer of a thread', () => {
     expect(buttons()).toEqual(['chat-send']);
   });
 
+  it('moves nothing under the pointer when the first letter is written: what comes and goes stands before the rest', async () => {
+    const row = () => [...q('chat-composer').closest('.chat-composer__row')!.querySelectorAll<HTMLElement>('button')].map((b) => b.dataset.testid);
+    const behind = () => row().slice(row().indexOf('chat-context'));
+    await push({ type: 'context', context: { used: 1000, window: 200_000 } });
+    const isSame = async (last: string) => {
+      const before = behind();
+      await write('a');
+      expect([before.slice(0, -1), before.at(-1), behind()]).toEqual([['chat-context', 'voice-dictate'], last, ['chat-context', 'voice-dictate', 'chat-send']]);
+    };
+    await isSame('chat-send');
+    await write('');
+    await work();
+    await isSame('chat-stop');
+    expect(row().slice(0, 2)).toEqual(['chat-add', 'chat-stop']);
+  });
+
   it('sends into the conversation while the agent works, or later when the user says so', async () => {
     const rows = ['Attach files', 'Ask about your screen', 'Use a skill', 'Side questionWait for the agent’s first answer.', 'New chat'];
     await write('x');
@@ -402,7 +418,7 @@ describe('composer of a thread', () => {
     Object.assign(window.mc.chat, { channels: { list: async () => [{ id: 'ch', name: 'Team', projectId: 'p', leadAgentRef: 'builtin:claude', memberAgentRefs: ['project:p:reviewer'], maxParallel: 1, maxAutoAssignmentsPerRequest: 1 }] } });
     await mounted.unmount();
     mounted = await mount(element({ threadId }));
-    await vi.waitFor(() => expect(field().placeholder).toBe('Write to the group or to one of them: @reviewer'));
+    await vi.waitFor(() => expect(field().placeholder).toBe('Write to the group or @reviewer'));
   });
 
   it('writes to the member alone in the chat of a member of a group', async () => {
@@ -970,6 +986,18 @@ describe('prompts behind "/"', () => {
     await click(q('chat-add-prompt'));
     await press(q('chat-prompt-s1'), 'Escape');
     expect([shown(), document.activeElement]).toEqual([[], field()]);
+  });
+
+  it('stay over the composer when the window changes its size', async () => {
+    const box = vi.spyOn(q('chat-composer').closest<HTMLElement>('.chat-composer')!, 'getBoundingClientRect');
+    const at = (left: number) => box.mockReturnValue(new DOMRect(left, 500, 400, 48));
+    at(300);
+    await slash();
+    const left = () => document.querySelector<HTMLElement>('.chat-slash')!.style.left;
+    expect(left()).toBe('300px');
+    at(120);
+    await act(async () => { window.dispatchEvent(new Event('resize')); });
+    expect(left()).toBe('120px');
   });
 
   it('do not come up from the menu of the plus once the user writes or sends', async () => {

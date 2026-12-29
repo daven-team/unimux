@@ -15,13 +15,13 @@
 /* It gives up height to a low window, and the buttons stay beside its last line. */
 .chat-composer__text { display: flex; flex: 1; flex-direction: column; align-self: stretch; justify-content: flex-end; min-width: 0; min-height: 0; }
 .chat-composer .chat-composer__field { flex: 0 1 auto; min-height: var(--control-h-md); }
-/* A narrow composer gives its room to the words: while the field is empty nothing can be sent, so that button waits until there is
-   something. */
+/* A narrow composer gives its room to the words: the conversation is offered by the menu of the plus, and beside the line of a
+   download there is no ring. What is left keeps its place while the user writes. */
 .chat-dock > .chat-composer { container-type: inline-size; }
 @container (max-width: 419px) {
-  .chat-composer__row:has(.chat-composer__field:placeholder-shown) > .ui-button--primary:disabled:not([aria-busy='true']) { display: none; }
+  .chat-composer__row > .voice-talk, .chat-composer__row > .ui-icon-button:has(+ .voice-load) { display: none; }
 }
-/* In line with the queue over it and the project under it. */
+/* In line with the queue over it. */
 .chat-dock > .chat-composer__hint { padding: 0 var(--space-4); }
 /* The menu stays above the field, however many skills there are. */
 .ui-menu.chat-slash { max-height: min(340px, 45vh); }

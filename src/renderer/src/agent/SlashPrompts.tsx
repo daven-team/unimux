@@ -1,6 +1,6 @@
 /** The prompts of the Library and the skills of the agent over a composer that starts with "/": its field keeps the focus, and
  *  what follows "/" narrows them. */
-import { useEffect, useMemo, useState, type KeyboardEvent, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useState, type KeyboardEvent, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { foldText } from '../../../shared/noteTools';
 import { libraryItems, visibleLibrary } from '../../../shared/library';
@@ -85,8 +85,19 @@ export function SlashPrompts({ choices, picked, anchor, ref, onPick, onClose, on
   const { tr } = useI18n();
   const host = usePortalHost();
   const [focused, setFocused] = useState(false);
-  // A shorter list is placed again, right above the composer.
-  const rect = useMemo(() => anchor.getBoundingClientRect(), [anchor, choices.length]);
+  const [rect, setRect] = useState(() => anchor.getBoundingClientRect());
+  // Right above the composer, also of a shorter list and in another window size.
+  useLayoutEffect(() => {
+    const place = () => setRect(anchor.getBoundingClientRect());
+    place();
+    window.addEventListener('resize', place);
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(place);
+    observer?.observe(anchor);
+    return () => {
+      window.removeEventListener('resize', place);
+      observer?.disconnect();
+    };
+  }, [anchor, choices.length]);
 
   useEffect(() => {
     const onPress = (e: PointerEvent) => {

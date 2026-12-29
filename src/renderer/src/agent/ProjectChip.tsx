@@ -1,4 +1,4 @@
-/** Where a chat works: a quiet button over the composer of one that has not begun, a word over that of one that has. */
+/** Where a chat works: a quiet button over the composer of one that can still go elsewhere, words in the head of any other. */
 import type { ChatThread } from '../../../shared/chat';
 import { homeOf } from '../../../shared/agentGroups';
 import { agentsOf, type ConductorChannel } from '../../../shared/conductor';
@@ -9,7 +9,6 @@ import { useChannel } from '../routines/memberNames';
 import { useStore } from '../store';
 import { Button } from '../ui/Button';
 import { openMenuAt } from '../ui/ContextMenu';
-import { Icon } from '../ui/Icon';
 import { isGroupBegun, moveGroup } from './agentGroups';
 import { listChannels } from './channelIndex';
 import { useAgentUi } from './chatUi';
@@ -41,11 +40,6 @@ async function moveGroupChat(threadId: string, channel: ConductorChannel, projec
   await openChannel(moved);
   const next = listThreads({ projectId, agentRef: moved.leadAgentRef }).find((t) => t.channelId === moved.id);
   if (next) moveContent(threadId, next.id);
-}
-
-function Told({ name }: { name: string }) {
-  const { tr } = useI18n();
-  return <span className="chat-project chat-project--told" title={tr('Projekt: {name}', { name })} data-testid="chat-project-name"><Icon name="folder" size={14} /><span className="chat-project__name">{name}</span></span>;
 }
 
 function Choice({ contentKey, projectId, name, onPick }: { contentKey: string; projectId: string; name: string; onPick: (projectId: string) => void }) {
@@ -83,25 +77,35 @@ const useProjectName = (id: string | undefined): string | undefined => useStore(
 
 function DraftProject({ draft }: { draft: DraftThread }) {
   const name = useProjectName(draft.projectId);
-  if (name === undefined) return null;
   // An agent of a project works nowhere else.
-  if (homeOf(draft.agentRef) !== undefined) return <Told name={name} />;
+  if (name === undefined || homeOf(draft.agentRef) !== undefined) return null;
   return <Choice contentKey={draftKey(draft)} projectId={draft.projectId} name={name} onPick={(id) => moveDraft(draft, id)} />;
 }
 
 const canMove = (thread: ChatThread, channel: ConductorChannel | null): channel is ConductorChannel =>
   channel !== null && channel.leadAgentRef === thread.agentRef && !agentsOf(channel).some((ref) => homeOf(ref) !== undefined) && !isGroupBegun(channel);
 
+/** The group of a chat that can still go to another project: it has begun once anything was said in one of its chats. */
+function useMovable(thread: ChatThread | undefined): ConductorChannel | null {
+  const channel = useChannel(thread?.channelId);
+  useThreads();
+  return thread && canMove(thread, channel) ? channel : null;
+}
+
 function ThreadProject({ threadId }: { threadId: string }) {
   const thread = useThread(threadId);
-  const channel = useChannel(thread?.channelId);
-  // A group has begun once anything was said in one of its chats.
-  useThreads();
+  const channel = useMovable(thread);
   const name = useProjectName(thread?.projectId);
+  if (!thread || !channel || name === undefined) return null;
+  return <Choice contentKey={threadId} projectId={thread.projectId} name={name} onPick={(id) => void moveGroupChat(threadId, channel, id)} />;
+}
+
+/** The project the head of a chat names: with one project there is nothing to tell, and where it can be chosen the button says it. */
+export function useToldProject(thread?: ChatThread, draft?: DraftThread): string | null {
+  const isMovable = useMovable(thread) !== null || (draft !== undefined && homeOf(draft.agentRef) === undefined);
+  const name = useProjectName(thread?.projectId ?? draft?.projectId);
   const hasSeveral = useStore((st) => st.s.projects.length > 1);
-  if (!thread || name === undefined) return null;
-  if (canMove(thread, channel)) return <Choice contentKey={threadId} projectId={thread.projectId} name={name} onPick={(id) => void moveGroupChat(threadId, channel, id)} />;
-  return hasSeveral ? <Told name={name} /> : null;
+  return hasSeveral && !isMovable ? name ?? null : null;
 }
 
 /** For the main window alone (`ChatHost.Project`): the small one has no projects to choose from. */

@@ -2,7 +2,7 @@
 // Each row: English, German, Spanish, French, Portuguese. Polish is the key.
 export const chatAskMessages = {
   'Napisz do: {name}': ['Write to {name}', 'Schreib an {name}', 'Escribe a {name}', 'Écrivez à {name}', 'Escreva a {name}'],
-  'Napisz do grupy albo do jednej osoby: @{name}': ['Write to the group or to one of them: @{name}', 'Schreib der Gruppe oder nur einem: @{name}', 'Escribe al grupo o solo a uno: @{name}', 'Écrivez au groupe ou à un seul : @{name}', 'Escreva ao grupo ou só a um: @{name}'],
+  'Napisz do grupy lub @{name}': ['Write to the group or @{name}', 'Schreib der Gruppe oder @{name}', 'Escribe al grupo o a @{name}', 'Écrivez au groupe ou à @{name}', 'Escreva ao grupo ou a @{name}'],
   'Napisz, co zrobić inaczej': ['Say what to do instead', 'Schreib, was stattdessen passieren soll', 'Escribe qué hacer en su lugar', 'Dites quoi faire à la place', 'Escreva o que fazer em vez disso'],
   'Odmów i wyślij': ['Deny and send', 'Ablehnen und senden', 'Denegar y enviar', 'Refuser et envoyer', 'Recusar e enviar'],
   'Wyślesz to jako odmowę': ['This will be sent as a refusal', 'Das wird als Ablehnung gesendet', 'Se enviará como un rechazo', 'Ce sera envoyé comme un refus', 'Será enviado como uma recusa'],
