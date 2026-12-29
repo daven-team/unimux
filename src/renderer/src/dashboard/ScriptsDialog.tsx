@@ -42,6 +42,8 @@ function ScriptItem({ script, readOnly, now }: { script: ScriptInfo; readOnly: b
   const allowed = script.consent === 'allowed';
   return (
     <Item
+      density="two"
+      keepsActions
       testId={`dashboard-script-${cardId}`}
       title={<span title={script.cardTitle}>{script.cardTitle}</span>}
       description={<>
@@ -73,7 +75,7 @@ export function DashboardScriptsList({ scripts, readOnly = false }: { scripts: r
   }, [scripts]);
   if (scripts.length === 0) return <EmptyState icon="terminal" title={tr('Żaden agent nie dodał jeszcze skryptu odświeżania.')} />;
   return (
-    <PanelList ariaLabel={tr('Skrypty odświeżania')} className="dash-script-list">
+    <PanelList ariaLabel={tr('Skrypty odświeżania')} onPage>
       {scripts.map((script) => <ScriptItem key={script.cardId} script={script} readOnly={readOnly} now={now} />)}
     </PanelList>
   );

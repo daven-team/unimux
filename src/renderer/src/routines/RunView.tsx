@@ -4,7 +4,7 @@ import type { Step, WorkflowRunState, WorkflowStepRecord } from '../../../shared
 import { findCell } from '../../../shared/state';
 import { useI18n } from '../i18n';
 import { useStore } from '../store';
-import { Button, Callout, Field, Icon, IconButton, Textarea } from '../ui';
+import { Button, Callout, Field, Icon, IconButton, Item, Textarea } from '../ui';
 import { showCellAnywhere } from '../waiting';
 import { useBroughtUp } from './openRuns';
 import { pageWords } from './pageWords';
@@ -114,13 +114,15 @@ function StepLine({ run, step, depth, record }: ShownStep & { run: WorkflowRunSt
   const waits = isAsking && !run.readOnly;
   return (
     <li className="workflow-run-step" data-testid={`workflow-run-step-${run.runId}-${step.id}`} data-status={status} data-depth={depth || undefined}>
-      <div className="workflow-run-step__head">
-        <Icon name={icon} size={14} />
-        <span className="workflow-run-step__title">{step.title.trim() || tr(label)}</span>
-        {/* That it waits for the user is said on the row, whose question stands above. */}
-        {!waits && <RunState look={isAsking ? { state: 'permission' } : stepLook(status)} status={status} />}
-        {record && <WorkerButton run={run} step={step} />}
-      </div>
+      {/* That it waits for the user is said on the row, whose question stands above. */}
+      <Item
+        media={<Icon name={icon} size={16} />}
+        title={step.title.trim() || tr(label)}
+        meta={<>
+          {record && <WorkerButton run={run} step={step} />}
+          {!waits && <RunState look={isAsking ? { state: 'permission' } : stepLook(status)} status={status} />}
+        </>}
+      />
       {output && !waits && <div className="workflow-run-step__text">{output}</div>}
       {record?.folder && <div className="workflow-run-step__text" data-testid={`workflow-run-folder-${run.runId}-${step.id}`}>{tr('Skrypt działał w folderze {path}.', { path: record.folder })}</div>}
       {!run.readOnly && <CellNote run={run} step={step} />}

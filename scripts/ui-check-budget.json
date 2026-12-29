@@ -243,10 +243,7 @@
       "ownLine": 1
     },
     "catalog/newAgent.css": {
-      "uiOverride": 4
-    },
-    "catalog/SkillsPage.css": {
-      "uiOverride": 3
+      "uiOverride": 1
     },
     "components/agentPrompt.css": {
       "ownRow": 1
@@ -352,9 +349,6 @@
     "components/panelEmpty.css": {
       "uiOverride": 1
     },
-    "components/profileOptions.css": {
-      "ownLine": 2
-    },
     "components/projectExplorer.css": {
       "ownLine": 3,
       "ownRow": 1
@@ -380,9 +374,6 @@
       "accentFill": 1,
       "ownLine": 9,
       "ownRow": 2
-    },
-    "components/shortcuts.css": {
-      "ownLine": 2
     },
     "components/sidebar.css": {
       "ownLine": 1,
@@ -435,10 +426,10 @@
       "ownLine": 1
     },
     "dashboard/dashboard.css": {
-      "uiOverride": 11,
-      "ownLine": 10,
+      "uiOverride": 6,
+      "ownLine": 3,
       "ownRow": 1,
-      "cardNoEdge": 2
+      "cardNoEdge": 1
     },
     "desk/chat.css": {
       "uiOverride": 1,
@@ -459,23 +450,19 @@
       "ownLine": 1
     },
     "providers/providers.css": {
-      "uiOverride": 3,
-      "ownLine": 1
+      "uiOverride": 2
     },
     "routines/automations.css": {
       "uiOverride": 3,
-      "ownLine": 6,
-      "ownRow": 2
+      "ownLine": 2
     },
     "routines/routines.css": {
       "uiOverride": 5,
       "ownLine": 1
     },
     "settings/settings.css": {
-      "uiOverride": 4,
-      "accentFill": 1,
-      "ownLine": 3,
-      "ownRow": 1
+      "uiOverride": 3,
+      "ownLine": 2
     },
     "shell/rightPanel.css": {
       "ownLine": 1
@@ -488,17 +475,12 @@
     "shell/toolStrip.css": {
       "ownLine": 1
     },
-    "starterGallery/starterGallery.css": {
-      "uiOverride": 2,
-      "ownLine": 1
-    },
     "styles.css": {
       "accentFill": 1,
       "ownLine": 1,
       "cardNoEdge": 1
     },
     "usage/usage.css": {
-      "ownLine": 1,
       "cardNoEdge": 1
     }
   },

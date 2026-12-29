@@ -13,10 +13,11 @@ import { offerInstall } from '../actions';
 import { hasChat } from '../agent/providerReady';
 import { AccountsSettings } from '../components/AccountsSettings';
 import { ProviderIcon } from '../components/ProviderIcons';
-import { SettingsCard } from '../components/SettingRow';
+import { SettingDisclosure, SettingsCard } from '../components/SettingRow';
 import { useI18n } from '../i18n';
 import { update, useStore } from '../store';
-import { Button, Callout, Icon, IconButton, SegmentedControl, toast, useConfirm, type MenuItem } from '../ui';
+import { Button, Callout, IconButton, SegmentedControl, toast, useConfirm, type MenuItem } from '../ui';
+import { PageHead } from '../ui/PageHead';
 import { MoreButton } from '../ui/MoreButton';
 import { useUsage } from '../usage';
 import { ApiKeyRow } from './ApiKeyRow';
@@ -60,12 +61,9 @@ function Advanced({ id, secrets, isOpenFirst, children }: { id: ProviderId; secr
   const bodyId = useId();
   const count = secrets + (prefs?.env?.length ?? 0) + (prefs?.binaryPath ? 1 : 0) + (updatesByOf(id, prefs) === updatesByOf(id, undefined) ? 0 : 1);
   return <>
-    <div className="setting-row">
-      <Button variant="ghost" className="setting-disclosure" aria-expanded={isOpen} aria-controls={isOpen ? bodyId : undefined} testId="provider-advanced" onClick={() => setChosen(!isOpen)}>
-        <Icon name={isOpen ? 'chevron-down' : 'chevron-right'} size={14} />{tr('Zaawansowane')}
-      </Button>
+    <SettingDisclosure title={tr('Zaawansowane')} isOpen={isOpen} body={bodyId} testId="provider-advanced" onToggle={() => setChosen(!isOpen)}>
       {count > 0 && <span className="setting-value">{tr('ustawiono {count}', { count })}</span>}
-    </div>
+    </SettingDisclosure>
     {isOpen && <div id={bodyId} className="provider-advanced">{children}</div>}
   </>;
 }
@@ -106,9 +104,9 @@ function AccountRow({ view, isAsked, isQuiet, methods, hasKeyRow, isKeySaved, on
   let action: ReactNode = null;
   if (signedIn && !isKeySaved) {
     // Only some programs can be told to sign out.
-    if (PROVIDER_REGISTRY.find((d) => d.id === id)?.hasSignOut) action = <Button size="sm" loading={leaving} keepsFocus testId={`provider-signout-${id}`} onClick={() => void signOut()}>{tr('Wyloguj')}</Button>;
+    if (PROVIDER_REGISTRY.find((d) => d.id === id)?.hasSignOut) action = <Button loading={leaving} keepsFocus testId={`provider-signout-${id}`} onClick={() => void signOut()}>{tr('Wyloguj')}</Button>;
   } else if (!isKeySaved) {
-    action = <Button size="sm" variant={signedIn === null || isOptional ? 'ghost' : isQuiet ? undefined : 'primary'} testId={`provider-signin-${id}`} onClick={(e) => startProviderSignIn(e.currentTarget, id, methods, undefined, hasKeyRow)}>{tr('Zaloguj się')}</Button>;
+    action = <Button variant={signedIn === null || isOptional ? 'ghost' : isQuiet ? undefined : 'primary'} testId={`provider-signin-${id}`} onClick={(e) => startProviderSignIn(e.currentTarget, id, methods, undefined, hasKeyRow)}>{tr('Zaloguj się')}</Button>;
   }
   const words = isKeySaved ? tr('Nieużywane') : signedIn ? tr('Zalogowano') : isOptional ? tr('Darmowe modele działają bez konta') : signedIn === false ? tr(STATUS_LABEL_KEYS.signInNeeded) : isAsked ? tr('Stan logowania nieznany') : tr('Sprawdzam…');
   return <DetailRow title={tr('Konto')} testId="provider-account" action={action}>{words}</DetailRow>;
@@ -118,7 +116,7 @@ function AccountRow({ view, isAsked, isQuiet, methods, hasKeyRow, isKeySaved, on
 function MainAccountRow({ id, isQuiet, saved }: { id: 'claude' | 'codex'; isQuiet: boolean; saved: readonly string[] }) {
   const { tr } = useI18n();
   return (
-    <DetailRow title={tr('Konto')} testId="provider-account" note={saved.length > 0 ? tr('Zapisane konta: {emails}', { emails: saved.join(', ') }) : null} action={<Button size="sm" variant={isQuiet ? undefined : 'primary'} testId={`provider-signin-${id}`} onClick={(e) => startProviderSignIn(e.currentTarget, id, [])}>{tr('Zaloguj się')}</Button>}>
+    <DetailRow title={tr('Konto')} testId="provider-account" note={saved.length > 0 ? tr('Zapisane konta: {emails}', { emails: saved.join(', ') }) : null} action={<Button variant={isQuiet ? undefined : 'primary'} testId={`provider-signin-${id}`} onClick={(e) => startProviderSignIn(e.currentTarget, id, [])}>{tr('Zaloguj się')}</Button>}>
       {tr(STATUS_LABEL_KEYS.signInNeeded)}
     </DetailRow>
   );
@@ -331,22 +329,22 @@ export function ProviderDetail({ view, onDisk, onBack, onChecked }: {
 
   const mustUpdate = isReady && view.status === 'updateRequired';
   const updateButton = canUpdate && (next || hasUpdate(view)) && (
-    <Button size="sm" variant={mustUpdate || !(hasSignIn || isClaudeOrCodex(id)) || view.signedIn !== false ? 'primary' : undefined} loading={updating} keepsFocus testId={`provider-update-${id}`} onClick={() => void startUpdate()}>
+    <Button variant={mustUpdate || !(hasSignIn || isClaudeOrCodex(id)) || view.signedIn !== false ? 'primary' : undefined} loading={updating} keepsFocus testId={`provider-update-${id}`} onClick={() => void startUpdate()}>
       {next ? tr('Zaktualizuj do {version}', { version: next }) : tr('Zaktualizuj')}
     </Button>
   );
 
-  const checkButton = (label: MessageKey) => <Button size="sm" variant={isUnfound ? 'ghost' : undefined} loading={checking} keepsFocus testId="provider-check" onClick={() => void check()}>{tr(label)}</Button>;
+  const checkButton = (label: MessageKey) => <Button variant={isUnfound ? 'ghost' : undefined} loading={checking} keepsFocus testId="provider-check" onClick={() => void check()}>{tr(label)}</Button>;
   let versionAction: ReactNode = null;
   if (isUnfound) {
     versionAction = <>
       {checkButton('Sprawdź ponownie')}
       {/* The user's own command has no installer: its address is what can be wrong. */}
-      {custom ? <Button size="sm" testId="provider-edit-command" onClick={() => setEditing(true)}>{tr('Edytuj')}</Button>
-        : <Button size="sm" variant="primary" testId={`provider-install-${id}`} onClick={() => void install()}>{tr('Zainstaluj')}</Button>}
+      {custom ? <Button testId="provider-edit-command" onClick={() => setEditing(true)}>{tr('Edytuj')}</Button>
+        : <Button variant="primary" testId={`provider-install-${id}`} onClick={() => void install()}>{tr('Zainstaluj')}</Button>}
     </>;
   } else if (isOff) {
-    versionAction = <Button size="sm" variant="primary" testId={`provider-use-${id}`} onClick={() => void turnOn(view)}>{tr('Użyj')}</Button>;
+    versionAction = <Button variant="primary" testId={`provider-use-${id}`} onClick={() => void turnOn(view)}>{tr('Użyj')}</Button>;
   } else if (updateButton && !mustUpdate) versionAction = updateButton;
   else if (!isUnread && !isSearching) versionAction = checkButton('Sprawdź');
 
@@ -373,12 +371,10 @@ export function ProviderDetail({ view, onDisk, onBack, onChecked }: {
 
   return (
     <div className="provider-page" data-testid={`provider-detail-${id}`}>
-      <header ref={head} className="provider-head">
+      <PageHead ref={head} as="h2" title={view.displayName} end={<MoreButton items={menu} testId="provider-more" />} before={<>
         <IconButton ref={back} icon="arrow-left" label={tr('Wróć do listy dostawców')} autoFocus testId="provider-back" onClick={onBack} />
-        <ProviderIcon provider={id} size={24} />
-        <h2 className="provider-head__name">{view.displayName}</h2>
-        <MoreButton items={menu} testId="provider-more" />
-      </header>
+        <ProviderIcon provider={id} size={20} />
+      </>} />
       {mustUpdate && <UpdateRequired view={view} action={updateButton || null} />}
       <SettingsCard>
         {isReady && isClaudeOrCodex(id) && <div ref={accountRow} onClickCapture={() => { acted.current = accountRow; }}>

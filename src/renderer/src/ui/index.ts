@@ -39,7 +39,7 @@ export { Skeleton, type SkeletonProps } from './Skeleton';
 export { BusyRing, RefreshIcon, Spinner, useHoldBusy, type SpinnerProps } from './Spinner';
 export { Kbd, kbdParts, type KbdProps } from './Kbd';
 export { PanelHeader, PanelToolbar, PanelList, PanelListContext, listTarget, type PanelHeaderProps, type PanelToolbarProps, type PanelListProps, type PanelListRole } from './Panel';
-export { Item, type ItemProps } from './Item';
+export { Item, ItemButton, type ItemButtonProps, type ItemProps } from './Item';
 export { WindowTabs, tabTarget, type WindowTab, type WindowTabsProps } from './WindowTabs';
 export { Meter, meterTone, type MeterProps } from './Meter';
 export { Ring, type RingProps } from './Ring';

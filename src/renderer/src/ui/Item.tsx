@@ -1,4 +1,6 @@
-import { useContext, useLayoutEffect, useRef, type HTMLAttributes, type KeyboardEvent, type MouseEvent, type ReactNode, type Ref } from 'react';
+import { useContext, useLayoutEffect, useRef, type ButtonHTMLAttributes, type HTMLAttributes, type KeyboardEvent, type MouseEvent, type ReactNode, type Ref } from 'react';
+import { Icon } from './Icon';
+import type { IconName } from './icons/registry';
 import { ITEM_FOCUS_ATTR, PanelListContext } from './Panel';
 import type { CommonProps } from './types';
 import { cx } from './cx';
@@ -20,6 +22,8 @@ export type ItemProps = CommonProps & NativeDivProps & {
    * offer the same commands in `onContextMenu` (Shift+F10 and the menu key open it on the focused row).
    */
   actions?: ReactNode;
+  /** The actions are the state of the row or the one thing to do with it: they show without a pointer over it. */
+  keepsActions?: boolean;
   /**
    * How high the row is at least: one `line` (--control-h-md, the default), `two` beside a face (--item-h-two), a `setting` with its
    * control at the end (--item-h-setting), `sub` under another row (--row-h): its text stands under the name of that row, its media
@@ -48,7 +52,7 @@ const FOCUSABLE = 'a[href], button, input, select, textarea, [tabindex]';
  * aria-current when selected; outside any PanelList a plain row. An `id` goes on the element with the role (inside a
  * listbox the option, so aria-activedescendant can name it).
  */
-export function Item({ title, media, description, meta, actions, density = 'line', selected = false, onClick, onKeyDown, onContextMenu, draggable, 'aria-current': current, id, testId, className, ref, ...rest }: ItemProps) {
+export function Item({ title, media, description, meta, actions, keepsActions = false, density = 'line', selected = false, onClick, onKeyDown, onContextMenu, draggable, 'aria-current': current, id, testId, className, ref, ...rest }: ItemProps) {
   const listRole = useContext(PanelListContext);
   const actionsRef = useRef<HTMLDivElement | null>(null);
   const listbox = listRole === 'listbox';
@@ -60,6 +64,9 @@ export function Item({ title, media, description, meta, actions, density = 'line
     if (!listbox || !actionsRef.current) return;
     for (const el of actionsRef.current.querySelectorAll<HTMLElement>(FOCUSABLE)) el.tabIndex = -1;
   });
+
+  // A fill under the pointer says that something can be pressed: the row, or the buttons that come with it.
+  const isPlain = !onClick && !rest.onMouseDown && (actions == null || keepsActions);
 
   const fromActions = (target: EventTarget) => target instanceof Node && !!actionsRef.current?.contains(target);
   const handleClick = (e: MouseEvent<HTMLDivElement>) => {
@@ -97,7 +104,7 @@ export function Item({ title, media, description, meta, actions, density = 'line
 
   if (listbox) {
     return (
-      <div {...rest} ref={ref} className={cx('ui-row', 'ui-item', `ui-item--${density}`, selected && 'is-selected', onClick && 'is-clickable', className)} data-testid={testId} draggable={draggable} onClick={handleClick} onContextMenu={onContextMenu}>
+      <div {...rest} ref={ref} className={cx('ui-row', 'ui-item', `ui-item--${density}`, keepsActions && 'ui-item--keeps-actions', selected && 'is-selected', onClick && 'is-clickable', isPlain && 'is-plain', className)} data-testid={testId} draggable={draggable} onClick={handleClick} onContextMenu={onContextMenu}>
         <div {...focusProps} id={id} role="option" aria-selected={selected} className="ui-item-row">{body}</div>
         {actionSlot}
       </div>
@@ -112,7 +119,7 @@ export function Item({ title, media, description, meta, actions, density = 'line
       role={rowRole}
       aria-selected={listRole === 'tree' ? selected : undefined}
       aria-current={listRole !== 'tree' && selected ? true : current}
-      className={cx('ui-row', 'ui-item', `ui-item--${density}`, selected && 'is-selected', onClick && 'is-clickable', className)}
+      className={cx('ui-row', 'ui-item', `ui-item--${density}`, keepsActions && 'ui-item--keeps-actions', selected && 'is-selected', onClick && 'is-clickable', isPlain && 'is-plain', className)}
       data-testid={testId}
       draggable={draggable}
       onClick={handleClick}
@@ -121,5 +128,30 @@ export function Item({ title, media, description, meta, actions, density = 'line
       <span className="ui-item-row">{body}</span>
       {actionSlot}
     </div>
+  );
+}
+
+type NativeButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'className' | 'style' | 'children' | 'title' | 'type'>;
+
+export type ItemButtonProps = CommonProps & NativeButtonProps & Pick<ItemProps, 'title' | 'media' | 'description' | 'meta' | 'density'> & {
+  /** What a press brings: another page (the default), a menu or a window; `null` for a row that only does something. */
+  iconRight?: IconName | null;
+  ref?: Ref<HTMLButtonElement>;
+};
+
+/** A row that is one button: it opens a page, a menu, or with `aria-expanded` what stands under it. One with buttons of its own is an `Item`. */
+export function ItemButton({ title, media, description, meta, density = 'setting', iconRight = 'chevron-right', testId, className, ref, ...rest }: ItemButtonProps) {
+  return (
+    <button {...rest} ref={ref} type="button" className={cx('ui-row', 'ui-item', 'ui-item--button', `ui-item--${density}`, 'is-clickable', className)} data-testid={testId}>
+      <span className="ui-item-row">
+        {media != null ? <span className="ui-item-media">{media}</span> : null}
+        <span className="ui-item-text">
+          <span className="ui-item-title">{title}</span>
+          {description != null ? <span className="ui-item-description">{description}</span> : null}
+        </span>
+        {meta != null ? <span className="ui-item-meta">{meta}</span> : null}
+        {iconRight ? <Icon name={iconRight} size={14} className={cx('ui-item-arrow', iconRight === 'chevron-right' && 'ui-item-arrow--turns')} /> : null}
+      </span>
+    </button>
   );
 }

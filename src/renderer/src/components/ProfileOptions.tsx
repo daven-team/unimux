@@ -2,7 +2,7 @@
 import type { Profile } from '../../../shared/types';
 import { commandPreview, hasFlag, presetsFor, toggleFlag } from '../../../shared/agentPresets';
 import { useI18n } from '../i18n';
-import { Badge, Field, Input, Switch } from '../ui';
+import { Badge, CodeBox, Field, Input, Switch } from '../ui';
 import './profileOptions.css';
 
 export function ProfileOptions({ profile, onChange }: { profile: Profile; onChange(args: string): void }) {
@@ -13,8 +13,7 @@ export function ProfileOptions({ profile, onChange }: { profile: Profile; onChan
   const argsId = `settings-profile-args-${profile.id}`;
   return (
     <div className="profile-options">
-      <div className="profile-options-title">{tr('Opcje startowe')}</div>
-      <div className="profile-preset-list">
+      <div className="profile-preset-list" role="group" aria-label={tr('Opcje startowe')}>
         {presets.map((preset) => (
           <label key={preset.flag} className="profile-preset">
             <span className="profile-preset-copy">
@@ -30,7 +29,10 @@ export function ProfileOptions({ profile, onChange }: { profile: Profile; onChan
       <Field label={tr('Własne argumenty')} htmlFor={argsId} hint={tr('Dopisywane do polecenia przy każdym starcie komórki, np. --model opus.')}>
         <Input id={argsId} className="profile-args" aria-label={tr('argumenty CLI')} placeholder={tr('argumenty CLI')} value={profile.args} onChange={onChange} />
       </Field>
-      <div className="profile-command" title={tr('Tym poleceniem startuje komórka')}><span>{tr('Polecenie')}</span><code>{command}</code></div>
+      <div className="profile-command" title={tr('Tym poleceniem startuje komórka')}>
+        <span>{tr('Polecenie')}</span>
+        <CodeBox label={tr('Tym poleceniem startuje komórka')}>{command}</CodeBox>
+      </div>
     </div>
   );
 }

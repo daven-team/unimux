@@ -30,3 +30,4 @@
   flex: 1 1 auto; padding: var(--space-2); overflow-y: auto;
 }
 .ui-panel-list--flows { flex: none; padding: 0 var(--space-4); overflow: visible; }
+.ui-panel-list--page { flex: none; margin-inline: calc(-1 * var(--space-4)); padding: 0; overflow: visible; }

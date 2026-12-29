@@ -1,5 +1,5 @@
 import { createContext, useContext, type ReactNode } from 'react';
-import { Button, Card } from '../ui';
+import { Card, ItemButton } from '../ui';
 import { leaveSettings } from '../settings/openSettings';
 import type { SettingsPageId } from '../settings/registry';
 import '../settings/settings.css';
@@ -54,17 +54,23 @@ export const SettingsHomeContext = createContext<() => void>(() => undefined);
 export function SettingLink({ rowId, title, value, page, onOpen }: { rowId: string; title: string; value?: ReactNode; page?: SettingsPageId; onOpen?: () => void }) {
   const marks = useSettingsRowAttrs(rowId);
   const openPage = useContext(SettingsPageContext);
-  return <div {...marks} className="setting-link">
-    <Button variant="ghost" iconRight="chevron-right" onClick={() => { if (page) { openPage(page); return; } leaveSettings(); onOpen?.(); }}>
-      <span data-testid="setting-name" className="setting-link-title">{title}</span>
-      {value !== undefined && value !== '' && <span className="setting-link-value">{value}</span>}
-    </Button>
+  return <div {...marks}>
+    <ItemButton title={<span data-testid="setting-name">{title}</span>} meta={value === '' ? undefined : value}
+      onClick={() => { if (page) { openPage(page); return; } leaveSettings(); onOpen?.(); }} />
+  </div>;
+}
+
+/** A row that opens what stands under it; `children` stand beside it at the right (a button, a count). `body` is the id of what it opens. */
+export function SettingDisclosure({ title, isOpen, body, onToggle, testId, marks, children }: { title: string; isOpen: boolean; body: string; onToggle: () => void; testId?: string; marks?: ReturnType<typeof settingsRowAttrs>; children?: ReactNode }) {
+  return <div {...marks} className="setting-disclosure">
+    <ItemButton title={title} aria-expanded={isOpen} aria-controls={isOpen ? body : undefined} testId={testId} onClick={onToggle} />
+    {children}
   </div>;
 }
 
 /** The card of settings rows, one under another with a line between them. */
 export function SettingsCard({ children }: { children: ReactNode }) {
-  return <Card padding="none" testId="settings-card"><div className="settings-rows">{children}</div></Card>;
+  return <Card padding="rows" testId="settings-card">{children}</Card>;
 }
 
 /** A titled card of settings; a page with several topics shows several of them. */

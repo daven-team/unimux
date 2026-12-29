@@ -238,7 +238,6 @@ export function AutomationsPage() {
       <PageFrame
         ref={content}
         title={tr('Automatyzacje')}
-        width="list"
         testId="automations-page"
         state={state}
         controls={controls()}
@@ -256,7 +255,7 @@ export function AutomationsPage() {
         <RequestRows onWords={setSaid} />
         {groups.map(({ projectId: groupId, items: inside }) => (
           <section key={groupId ?? ''} className="automation-group">
-            {groupId !== null && <h2 className="automation-group__title">{projectName(groupId)}</h2>}
+            {groupId !== null && <h2 className="ui-page__part automation-group__title">{projectName(groupId)}</h2>}
             <ul className="automation-list" aria-label={groupId === null ? tr('Automatyzacje') : projectName(groupId)}>{inside.map((item) => row(item, groupId !== null))}</ul>
           </section>
         ))}

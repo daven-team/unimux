@@ -34,9 +34,11 @@
 /* The grip in the corner: out of sight until the card is under the pointer or the grip has the focus. */
 .ui-icon-button.dash-grip { position: absolute; right: 0; bottom: 0; width: 18px; height: 18px; border: 0; border-radius: var(--radius-sm) 0 var(--radius-lg) 0; opacity: 0; cursor: nwse-resize; touch-action: none; }
 .dash-card:hover > .ui-card__body > .dash-grip, .dash-slot[data-held='size'] .dash-grip, .ui-icon-button.dash-grip:focus-visible { opacity: 1; }
-.ui-chip.dash-script { height: var(--badge-h); font-size: var(--text-xs); }
 .dash-card-content { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
 .dash-card-foot { container: dash-foot / inline-size; display: flex; flex: none; align-items: center; gap: var(--space-4); min-width: 0; height: var(--space-6); margin-top: var(--space-2); color: var(--text-secondary); font-size: var(--text-xs); line-height: 1.45; white-space: nowrap; }
+.dash-card-foot.is-quiet { opacity: 0; transition: opacity var(--dur-fast) var(--ease-standard); }
+.dash-card:is(:hover, :focus-within) .dash-card-foot.is-quiet, .dash-slot[data-held] .dash-card-foot.is-quiet { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .dash-card-foot.is-quiet { transition: none; } }
 /* Room runs out for the owner's name first: it shrinks before the time does, then only the mark (with its tooltip) stays. */
 .dash-owner { display: inline-flex; flex: 0 1000 auto; align-items: center; gap: var(--space-2); min-width: 0; }
 .dash-owner > .provider-icon, .dash-owner > svg { flex: none; }
@@ -50,6 +52,8 @@
 .dash-refresh { display: inline-flex; flex: 0 1 auto; align-items: center; gap: var(--space-2); min-width: 0; color: var(--text-muted); }
 .dash-refresh > svg { flex: none; }
 .dash-refresh-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* The reason alone, which stands after a colon elsewhere. */
+.dash-refresh.is-failed > .dash-refresh-text::first-letter { text-transform: uppercase; }
 .dash-refresh.is-failed { color: var(--status-danger); }
 .dash-refresh.is-consent { color: var(--status-waiting); }
 @container dash-foot (max-width: 250px) {
@@ -63,11 +67,6 @@
 }
 .ui-button.dash-consent-show { flex: none; margin-left: auto; font-size: var(--text-xs); line-height: 1.45; }
 
-/* The dialog of the scripts: the buttons are always there, and the command keeps a line of its own. */
-.ui-panel-list.dash-script-list { padding: var(--space-2) 0; overflow: visible; }
-.dash-script-list .ui-item { padding-inline: 0; user-select: auto; }
-.dash-script-list .ui-item:hover { background-color: transparent; }
-.dash-script-list .ui-item-actions { opacity: 1; }
 .dash-script-line { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.5; }
 .dash-script-line.is-failed { color: var(--status-danger); white-space: normal; overflow-wrap: anywhere; }
 .dash-script-command { font-family: var(--font-mono); user-select: text; }
@@ -83,18 +82,17 @@
 .dash-stat { display: flex; flex: 1; flex-direction: column; justify-content: space-between; gap: var(--space-1); min-width: 0; min-height: 0; }
 .dash-stat-text { min-width: 0; }
 .dash-stat-row { display: flex; align-items: center; gap: var(--space-4); min-width: 0; }
-.ui-chip.dash-stat-change { flex: 0 1 auto; min-width: 0; height: var(--badge-h); font-size: var(--text-xs); }
+.dash-stat-change { flex: 0 1 auto; min-width: 0; }
+.dash-stat-change .ui-icon { margin-right: var(--space-1); vertical-align: -2px; }
 .dash-stat-trend { flex: none; min-width: 0; }
 .dash-stat--ring { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: var(--space-1) var(--space-5); }
 .dash-stat--ring > .dash-stat-text { flex: 1; }
 .dash-stat--ring > .dash-stat-trend { flex-basis: 100%; }
 
-.dash-numbers { display: grid; flex: 1; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); align-content: center; min-height: 0; margin: 0; }
+.dash-numbers { display: grid; flex: 1; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); align-content: center; gap: var(--space-5); min-height: 0; margin: 0; }
 .dash-numbers dd { margin: 0; }
-.dash-number { min-width: 0; padding: 0 var(--space-5); border-left: 1px solid var(--border-subtle); }
-.dash-number:first-child { padding-left: 0; border-left: 0; }
-.dash-numbers--stacked { grid-auto-flow: row; align-content: space-evenly; overflow: auto; }
-.dash-numbers--stacked > .dash-number { padding: 0; border-left: 0; }
+.dash-number { min-width: 0; }
+.dash-numbers--stacked { grid-auto-flow: row; align-content: space-evenly; gap: 0; overflow: auto; }
 
 .dash-chart { flex: 1; min-width: 0; min-height: 0; overflow: auto; }
 /* One row: the legend stands next to the plot. The table of the numbers needs a larger card. */
@@ -112,10 +110,9 @@
 
 .dash-table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
 .dash-table th { position: sticky; top: 0; z-index: 1; background: var(--surface-card); color: var(--text-secondary); font-size: var(--text-xs); font-weight: var(--weight-medium); }
-.dash-table th, .dash-table td { max-width: 240px; padding: var(--space-1) var(--space-2); overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; line-height: 1.5; }
+.dash-table th, .dash-table td { max-width: 240px; padding: 3px var(--space-4); overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; line-height: 1.5; }
 .dash-table tr > :first-child { padding-left: 0; }
 .dash-table tr > :last-child { padding-right: 0; }
-.dash-table tbody tr + tr > td { border-top: 1px solid var(--border-subtle); }
 .dash-table .is-number { text-align: right; }
 
 .dash-plain { color: var(--text-secondary); font-family: var(--font-mono); font-size: var(--text-sm); line-height: 1.5; white-space: pre-wrap; }
@@ -129,11 +126,11 @@
 .dash-text a { color: var(--accent-text); text-underline-offset: 2px; }
 .dash-text a:focus-visible { outline: 1px solid var(--focus-line); outline-offset: 1px; border-radius: var(--radius-xs); box-shadow: var(--focus-ring); }
 .dash-text :is(code, kbd) { padding: 0 var(--space-2); border-radius: var(--radius-xs); background: var(--surface-field); font-family: var(--font-mono); font-size: var(--text-sm); }
-.dash-text pre { padding: var(--space-3) var(--space-4); overflow-x: auto; border-radius: var(--radius-sm); background: var(--surface-field); }
-.dash-text pre code { padding: 0; }
+.dash-text pre { padding: var(--space-3) var(--space-4); overflow-x: auto; border-radius: var(--radius-sm); background: var(--surface-code); }
+.dash-text pre code { padding: 0; background: none; }
 .dash-text blockquote { padding-left: var(--space-5); border-left: 2px solid var(--border-subtle); color: var(--text-secondary); }
 .dash-text table { border-collapse: collapse; font-size: var(--text-sm); }
-.dash-text :is(th, td) { padding: var(--space-1) var(--space-4); border: 1px solid var(--border-subtle); text-align: left; }
+.dash-text :is(th, td) { padding: 3px var(--space-6) 3px 0; text-align: left; }
 
 /* A page: the look of every Markdown preview, a little smaller and without its own scroll. */
 .dash-page { display: flex; flex: none; flex-direction: column; gap: var(--space-5); width: 100%; max-width: 820px; min-width: 0; }
@@ -171,19 +168,19 @@
 .dash-consent { display: flex; flex-direction: column; gap: var(--space-5); }
 .dash-consent-lead, .dash-consent-note, .dash-consent-more { margin: 0; overflow-wrap: anywhere; }
 .dash-consent-more { color: var(--text-secondary); font-size: var(--text-sm); }
-.dash-consent-facts { display: grid; grid-template-columns: minmax(80px, 118px) minmax(0, 1fr); align-items: start; gap: var(--space-4) var(--space-5); margin: 0; }
-.dash-consent-facts dt { padding-top: var(--space-2); color: var(--text-secondary); font-size: var(--text-sm); }
+.dash-consent-facts { display: grid; grid-template-columns: minmax(80px, 118px) minmax(0, 1fr); align-items: baseline; gap: var(--space-4) var(--space-5); margin: 0; }
+.dash-consent-facts dt { color: var(--text-secondary); font-size: var(--text-sm); }
 .dash-consent-facts dd { min-width: 0; margin: 0; }
 /* Wrapped, never cut: what the user does not see they cannot allow. */
-.dash-consent-value { display: block; box-sizing: border-box; max-height: 132px; padding: var(--space-2) var(--space-4); overflow: auto; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--surface-field); font-family: var(--font-mono); font-size: var(--text-sm); line-height: 1.5; overflow-wrap: anywhere; white-space: pre-wrap; user-select: text; }
-.dash-file { overflow: hidden; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--surface-card); }
-.dash-file-tabs { padding: 0 var(--space-2); border-bottom: 1px solid var(--border-subtle); }
-.dash-file-head { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--border-subtle); font-size: var(--text-xs); line-height: 1.45; }
+.dash-consent-value { max-height: 132px; }
+.dash-file { overflow: hidden; border-radius: var(--radius-sm); background: var(--surface-code); }
+.dash-file-tabs { padding: 0 var(--space-2); }
+.dash-file-head { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4) 0; font-size: var(--text-xs); line-height: 1.45; }
 .dash-file-path { flex: 1; min-width: 0; font-family: var(--font-mono); overflow-wrap: anywhere; user-select: text; }
 .dash-file-size { flex: none; color: var(--text-secondary); }
 .dash-file-note { margin: 0; padding: var(--space-3) var(--space-4); color: var(--status-warning); font-size: var(--text-sm); }
 .dash-code { display: flex; max-height: 32vh; overflow: auto; }
 .dash-code:focus-visible { outline: 1px solid var(--focus-line); outline-offset: -1px; box-shadow: var(--focus-ring); }
 .dash-code > pre { margin: 0; padding: var(--space-3) var(--space-4); font-family: var(--font-mono); font-size: var(--text-sm); line-height: 1.5; tab-size: 4; }
-.dash-code > .dash-code-lines { position: sticky; left: 0; flex: none; height: fit-content; background: var(--surface-card); color: var(--text-muted); text-align: right; user-select: none; }
+.dash-code > .dash-code-lines { position: sticky; left: 0; flex: none; height: fit-content; background: var(--surface-code); color: var(--text-muted); text-align: right; user-select: none; }
 .dash-code > .dash-code-text { flex: 1 0 auto; user-select: text; }

@@ -5,6 +5,7 @@ import type { HTMLAttributes, ReactNode, Ref } from 'react';
 import { ActionButton } from './ActionButton';
 import { Icon } from './Icon';
 import { MoreButton } from './MoreButton';
+import { PageHead } from './PageHead';
 import { Problem } from './Problem';
 import { Skeleton } from './Skeleton';
 import { useUiText } from './text';
@@ -57,8 +58,6 @@ export type PageFrameProps = CommonProps & NativeSectionProps & {
   readOnly?: string | null;
   /** Lines about the page over whatever it shows, in every state: that something is paused, with the way back. */
   notice?: ReactNode;
-  /** `list` 760 px, `wide` 1080 px, `full` as wide as the work. */
-  width?: 'list' | 'wide' | 'full';
   /** Without a state the page shows its children. */
   state?: PageState | null;
   children?: ReactNode;
@@ -76,27 +75,25 @@ function Loading({ shape }: { shape?: ReactNode }) {
   );
 }
 
-export function PageFrame({ title, tabs, controls, primary, more, moreTestId, readOnly, notice, width = 'wide', state, children, testId, className, ref, ...rest }: PageFrameProps) {
+export function PageFrame({ title, tabs, controls, primary, more, moreTestId, readOnly, notice, state, children, testId, className, ref, ...rest }: PageFrameProps) {
   const tr = useUiText();
   const empty = state && state.kind !== 'loading' && state.kind !== 'error' ? state : null;
   const isBlocked = state?.kind === 'noProject' || state?.kind === 'signedOut';
   const action = readOnly && !isBlocked ? undefined : empty?.action;
   const content = readOnly ? null : empty?.content;
   return (
-    <section {...rest} ref={ref} className={cx('ui-page', className)} data-width={width} data-page-state={state?.kind ?? 'ready'} data-testid={testId}>
+    <section {...rest} ref={ref} className={cx('ui-page', className)} data-page-state={state?.kind ?? 'ready'} data-testid={testId}>
       {empty?.behind != null ? <div className="ui-page__behind" aria-hidden="true">{empty.behind}</div> : null}
-      <header className="ui-page__head">
-        <h1 className="ui-page__title">{title}</h1>
-        <div className="ui-page__end">
-          {controls != null && !isBlocked ? <div className="ui-page__controls">{controls}</div> : null}
-          <div className="ui-page__buttons">
-            {primary && !state && !readOnly ? <ActionButton action={primary} variant="primary" collapses /> : null}
-            <MoreButton items={more} testId={moreTestId} />
-          </div>
+      <PageHead title={title} end={<>
+        {controls != null && !isBlocked ? <div className="ui-page__controls">{controls}</div> : null}
+        <div className="ui-page__buttons">
+          {primary && !state && !readOnly ? <ActionButton action={primary} variant="primary" collapses /> : null}
+          <MoreButton items={more} testId={moreTestId} />
         </div>
+      </>}>
         {tabs && tabs.tabs.length > 1 ? <WindowTabs {...tabs} className="ui-page__tabs" /> : null}
         {readOnly ? <p className="ui-page__note"><Icon name="info" size={14} />{readOnly}</p> : null}
-      </header>
+      </PageHead>
       {notice != null ? <div className="ui-page__notice">{notice}</div> : null}
       {empty ? (
         <div className={cx('ui-page__empty', content != null && 'has-content')}>

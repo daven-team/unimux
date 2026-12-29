@@ -17,3 +17,12 @@
 .ui-card__body { min-width: 0; padding: var(--space-5) var(--space-6) var(--space-6); }
 .ui-card--flush > .ui-card__body { padding: 0; }
 .ui-card--flush > .ui-card__header { padding-bottom: var(--space-4); }
+
+/* Rows: settings, or the items of a list, one under another. The line between two stands in line with their words, and the fill of a
+   row stays inside the card. What is no Item gets the padding of one. Rows that open under another one stand in .ui-card__rows. */
+.ui-card--rows > .ui-card__body, .ui-card--rows > .ui-card__body > :is(.ui-panel-list, .ui-card__rows) { display: flex; flex: none; flex-direction: column; gap: 0; overflow: visible; }
+.ui-card--rows > .ui-card__body { padding: var(--space-2); }
+.ui-card--rows > .ui-card__body > :is(.ui-panel-list, .ui-card__rows) { padding: 0; }
+.ui-card--rows :is(.ui-card__body, .ui-card__rows) > *, .ui-card--rows .ui-panel-list > * { position: relative; }
+.ui-card--rows :is(.ui-card__body, .ui-card__rows) > :not(.ui-item, .ui-panel-list, .ui-card__rows, :has(> .ui-item)) { box-sizing: border-box; min-height: var(--item-h-setting); padding: var(--space-4) var(--space-5); }
+.ui-card--rows :is(.ui-card__body, .ui-card__rows, .ui-panel-list) > * + *::before { position: absolute; top: 0; right: var(--space-5); left: var(--space-5); height: 1px; background: var(--border-subtle); content: ''; }

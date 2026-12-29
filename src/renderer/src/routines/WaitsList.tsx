@@ -49,7 +49,7 @@ export function WaitsList({ waits }: { waits: readonly Wait[] | null }) {
   if (!waits?.length) return null;
   return (
     <section className="automation-group">
-    <h2 className="automation-group__title">{tr('Czekają na zdarzenie')}</h2>
+    <h2 className="ui-page__part automation-group__title">{tr('Czekają na zdarzenie')}</h2>
       <PanelList testId="waits-list" ariaLabel={tr('Czekają na zdarzenie')}>
         {waits.map((wait) => (
           <Item

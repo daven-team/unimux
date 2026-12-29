@@ -1,0 +1,13 @@
+/* PageHead: the title of a page, one size everywhere, and what is done with the page at the right. */
+.ui-page__head { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: var(--space-4); min-height: var(--control-h-lg); }
+.ui-page__title { flex: 0 1 auto; min-width: 0; margin: 0; font-size: var(--text-2xl); font-weight: var(--weight-semibold); line-height: 1.4; overflow-wrap: break-word; }
+/* The least height is that of the first line: with tabs under it the head is higher anyway, and the title would move. */
+.ui-page__end { display: flex; flex: 0 1 auto; flex-wrap: wrap; min-height: var(--control-h-lg); align-items: center; justify-content: flex-end; gap: var(--space-3) var(--space-4); min-width: 0; margin-left: auto; }
+/* Beside the way back a long title wraps in its place, not under it. */
+.ui-page__head > * + .ui-page__title { flex: 1 1 0; }
+
+/* Narrow: the words of a title may wrap beside the controls and buttons, but no word breaks for them: they go under it then,
+   in the order the keys walk them. */
+@container (max-width: 560px) {
+  .ui-page__title:first-child { flex: 1 1 min-content; }
+}

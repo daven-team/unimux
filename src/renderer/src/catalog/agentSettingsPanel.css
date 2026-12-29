@@ -28,12 +28,9 @@
 .agent-panel__chat { display: flex; flex-direction: column; gap: var(--space-4); padding-top: var(--space-4); }
 .agent-panel__title { min-width: 0; margin: 0; font-size: var(--text-md); font-weight: var(--weight-semibold); line-height: 1.4; }
 
-.agent-panel__toggle.ui-button { margin-left: calc(-1 * var(--space-4)); }
-.agent-panel__toggle .ui-icon { margin-right: var(--space-3); }
-.agent-panel__toggle .ui-icon.is-open { transform: rotate(90deg); }
+.agent-panel__advanced { margin-inline: calc(-1 * var(--space-4)); }
 .agent-panel__more, .agent-panel__open { scroll-margin-bottom: var(--space-5); }
-.agent-panel__more { display: flex; flex-direction: column; align-items: flex-start; padding-top: var(--space-2); }
-.agent-panel__more > .ui-button { max-width: 100%; margin-left: calc(-1 * var(--space-4)); }
+.agent-panel__more { display: flex; flex-direction: column; }
 
 /* The instructions have all of it. */
 .agent-panel--writing { gap: var(--space-4); padding: var(--space-4) 0 var(--space-5); overflow: hidden; }

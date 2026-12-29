@@ -2,11 +2,11 @@
 // in an earlier version. Closed by default; open, it shows the controls. One button puts the defaults back.
 import { useContext, useId, useState, type ReactNode } from 'react';
 import { AGENT_MODE_RANGES, setAgentModeField } from '../../agent/agentModeSettings';
-import { SettingRow, SettingsCard, SettingsHomeContext, SettingsTargetContext, useSettingsRowAttrs } from '../../components/SettingRow';
+import { SettingDisclosure, SettingRow, SettingsCard, SettingsHomeContext, SettingsTargetContext, useSettingsRowAttrs } from '../../components/SettingRow';
 import { showBarEverywhere } from '../../components/ssh/SshStatusBar';
 import { useI18n } from '../../i18n';
 import { getS, update, useStore } from '../../store';
-import { Button, Icon, NumberField, Select, Switch, toast } from '../../ui';
+import { Button, NumberField, Select, Switch, toast } from '../../ui';
 import { MAX_CELL_GAP, MIN_CELL_GAP, resolveAppearance } from '../../../../shared/appearance';
 import type { AlertSettings } from '../../../../shared/alerts';
 import { BACKGROUND_LOAD_MODES, normalizeBackgroundLoad, type BackgroundLoadMode } from '../../../../shared/backgroundLoad';
@@ -120,15 +120,12 @@ export function Leftovers() {
   };
 
   return <SettingsCard>
-    <div {...marks} className="setting-row">
-      <Button variant="ghost" className="setting-disclosure" aria-expanded={isOpen} aria-controls={isOpen ? listId : undefined} onClick={toggle}>
-        <Icon name={isOpen ? 'chevron-down' : 'chevron-right'} size={14} />
-        {/* As many as stand under it: open, that is also a row that was put back by hand. */}
-        {changed.length > 0 ? tr('Inne zmienione ustawienia ({n})', { n: isOpen ? shown.length : changed.length }) : tr('Inne zmienione ustawienia')}
-      </Button>
-      {changed.length > 0 && <div className="setting-control"><Button testId="settings-leftovers-reset" onClick={reset}>{tr('Przywróć domyślne')}</Button></div>}
-    </div>
-    {isOpen && <div id={listId} className="settings-rows setting-leftovers">
+    {/* As many as stand under it: open, that is also a row that was put back by hand. */}
+    <SettingDisclosure marks={marks} isOpen={isOpen} body={listId} onToggle={toggle}
+      title={changed.length > 0 ? tr('Inne zmienione ustawienia ({n})', { n: isOpen ? shown.length : changed.length }) : tr('Inne zmienione ustawienia')}>
+      {changed.length > 0 && <Button testId="settings-leftovers-reset" onClick={reset}>{tr('Przywróć domyślne')}</Button>}
+    </SettingDisclosure>
+    {isOpen && <div id={listId} className="ui-card__rows setting-leftovers">
       {shown.map(({ id, titleKey }) => (
         <SettingRow key={id} rowId={id} title={tr(titleKey)} htmlFor={id === 'cells-with-the-bar-hidden' ? undefined : `settings-${id}`}>
           <LeftoverControl id={id} title={tr(titleKey)} />

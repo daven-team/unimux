@@ -16,7 +16,6 @@ import { RunState } from './RunState';
 import { cellWaitText, comingTime, isOpenRun, routineRunLook, routineRunNote, runTime, workflowRunLook, type RunLook } from './runText';
 import { Approval, askingStep, RunView } from './RunView';
 import { cancelRun, duplicateWorkflow, removeWorkflow } from './workflowActions';
-import '../ui/Card.css';
 
 export interface RowProps {
   /** The project, where the row stands beside those of another one. */
@@ -52,8 +51,8 @@ function RowFrame({ kind, id, icon, name, line, note, wantedFocus = '[aria-expan
   const bodyId = `automation-body-${id}`;
   useBroughtUp(row, isWanted, wantedFocus, isOpen);
   return (
-    <li ref={row} className="ui-card automation" data-testid={kind === 'routine' ? `routine-row-${id}` : `workflow-row-${id}`} data-paused={isPaused || undefined}>
-      <div className="automation__head">
+    <li ref={row} className="automation" data-testid={kind === 'routine' ? `routine-row-${id}` : `workflow-row-${id}`} data-paused={isPaused || undefined}>
+      <div className="ui-row automation__head">
         <button type="button" className="automation__main" aria-expanded={isOpen} aria-controls={isOpen ? bodyId : undefined} data-testid={kind === 'routine' ? `routine-open-${id}` : `workflow-open-${id}`} onClick={onToggle}>
           <Icon name={icon} size={16} />
           <span className="automation__text">
@@ -77,17 +76,10 @@ function LastState({ look, status, at, testId }: { look: RunLook; status: string
   return <RunState look={look} status={status} at={isOver ? at : undefined} testId={testId} />;
 }
 
-/** The two buttons of an open row. `openRunId`: one that goes on, so there is no other to start. */
-function RowButtons({ kind, id, isStarting, openRunId, onRun, onEdit }: { kind: FrameProps['kind']; id: string; isStarting: boolean; openRunId?: string; onRun: () => void; onEdit: () => void }) {
+/** The one button of an open row; the rest is in its "...". */
+function RunButton({ kind, id, isStarting, onRun }: { kind: FrameProps['kind']; id: string; isStarting: boolean; onRun: () => void }) {
   const { tr } = useI18n();
-  return (
-    <div className="automation__buttons">
-      {openRunId !== undefined
-        ? <Button icon="stop" testId={`workflow-cancel-${openRunId}`} onClick={() => void cancelRun(openRunId)}>{tr('Zatrzymaj')}</Button>
-        : <Button icon="play" loading={isStarting} testId={kind === 'routine' ? `routine-run-${id}` : `workflow-run-${id}`} onClick={onRun}>{tr('Uruchom teraz')}</Button>}
-      <Button icon="edit" testId={kind === 'routine' ? `routine-edit-${id}` : `workflow-edit-${id}`} onClick={onEdit}>{tr('Edytuj')}</Button>
-    </div>
-  );
+  return <Button icon="play" className="automation__run" loading={isStarting} testId={kind === 'routine' ? `routine-run-${id}` : `workflow-run-${id}`} onClick={onRun}>{tr('Uruchom teraz')}</Button>;
 }
 
 function useStart(run: () => Promise<unknown>): { isStarting: boolean; start: () => void } {
@@ -181,7 +173,7 @@ export function TaskRow({ routine, who, place, now, isHeld, onEdit, onResume, ..
         : look && lastRun && <LastState look={look} status={lastRun.status} at={lastRun.dueAt} testId={`routine-status-${id}`} />}
       menu={menu}
     >
-      <RowButtons kind="routine" id={id} isStarting={isStarting} onRun={start} onEdit={onEdit} />
+      <RunButton kind="routine" id={id} isStarting={isStarting} onRun={start} />
       <History routine={routine} />
     </RowFrame>
   );
@@ -211,7 +203,8 @@ export function StepsRow({ workflow, trigger, runs, place, wantedRunId, onRun, o
     })) await removeWorkflow(id);
   }
   const menu: MenuItem[] = [
-    ...(openRun ? [] : [{ id: 'run', label: tr('Uruchom teraz'), icon: 'play', testId: 'workflow-menu-run', onSelect: start } satisfies MenuItem]),
+    openRun ? { id: 'stop', label: tr('Zatrzymaj'), icon: 'stop', testId: 'workflow-menu-stop', onSelect: () => void cancelRun(openRun.runId) }
+      : { id: 'run', label: tr('Uruchom teraz'), icon: 'play', testId: 'workflow-menu-run', onSelect: start },
     { id: 'edit', label: tr('Edytuj'), icon: 'edit', testId: 'workflow-menu-edit', onSelect: onEdit },
     { id: 'duplicate', label: tr('Duplikuj'), icon: 'duplicate', testId: 'workflow-menu-duplicate', onSelect: () => void duplicateWorkflow(workflow) },
     ...(version > 1 ? [{ id: 'versions', label: tr('Starsze wersje'), icon: 'history', testId: 'workflow-menu-versions', onSelect: onVersions } satisfies MenuItem] : []),
@@ -232,7 +225,7 @@ export function StepsRow({ workflow, trigger, runs, place, wantedRunId, onRun, o
       menu={menu}
     >
       {openRun && asking && <Approval key={asking.step.id} run={openRun} {...asking} />}
-      <RowButtons kind="workflow" id={id} isStarting={isStarting} openRunId={openRun?.runId} onRun={start} onEdit={onEdit} />
+      {!openRun && <RunButton kind="workflow" id={id} isStarting={isStarting} onRun={start} />}
       {!runs?.length
         ? <p className="automation-quiet">{tr(runs ? 'Nie ma jeszcze uruchomień' : 'Nie udało się wczytać uruchomień.')}</p>
         : <ul className="automation-runs" aria-label={tr('Historia: {name}', { name })}>{runs.map((run, i) => <RunView key={run.runId} run={run} isNewest={i === 0} isWanted={run.runId === wantedRunId && !isAskWanted} />)}</ul>}

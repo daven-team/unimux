@@ -14,18 +14,16 @@ html[data-window-shown='false'] .automation-art { animation-play-state: paused; 
 
 .automation-notice { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-5); color: var(--text-secondary); }
 
-.automation-list { display: flex; flex-direction: column; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
+.automation-list { display: flex; flex-direction: column; gap: var(--space-1); margin: 0 calc(-1 * var(--space-4)); padding: 0; list-style: none; }
 
-.automation-group { min-width: 0; }
-.automation-group__title { margin: var(--space-4) 0 var(--space-3); padding: 0 var(--space-5); color: var(--text-secondary); font-size: var(--text-sm); font-weight: var(--weight-medium); line-height: 1.5; overflow-wrap: anywhere; }
+.automation-group { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
+.automation-group + .automation-group { margin-top: var(--space-4); }
 
-/* An open one is a card. The others keep the room of its line, so nothing moves. */
-.automation:not(:has(> .automation__body)) { border-color: transparent; background: none; }
-.automation__head { display: flex; align-items: center; gap: var(--space-2); padding-right: var(--space-4); border-radius: var(--radius-lg); }
-.automation__head:hover { --text-muted: var(--text-secondary); --focus-line: var(--text-secondary); background: var(--surface-hover); }
+/* A row like those of every page: its words stand in line with the title. What an open one has stands under its name. */
+.automation__head { display: flex; align-items: center; gap: var(--space-2); padding-right: var(--space-4); }
 .automation__main {
-  display: flex; flex: 1; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-5); min-width: 0; min-height: 52px; padding: var(--space-4) var(--space-4) var(--space-4) var(--space-5);
-  border: 0; border-radius: var(--radius-lg); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
+  display: flex; flex: 1; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-5); min-width: 0; min-height: var(--item-h-two); padding: var(--space-4);
+  border: 0; border-radius: inherit; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer;
 }
 .automation__main:focus-visible { outline: 1px solid var(--focus-line); outline-offset: -1px; box-shadow: var(--focus-ring); }
 .automation__main > .ui-icon { flex: none; color: var(--text-secondary); }
@@ -35,9 +33,8 @@ html[data-window-shown='false'] .automation-art { animation-play-state: paused; 
 .automation[data-paused] .automation__name { color: var(--text-secondary); }
 .automation-state { display: inline-flex; flex: none; align-items: center; gap: var(--space-3); max-width: 100%; color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.5; }
 .automation-state__time { font-variant-numeric: tabular-nums; }
-/* Under the name, not under the icon. */
-.automation__body { display: flex; flex-direction: column; gap: var(--space-5); min-width: 0; padding: var(--space-2) var(--space-5) var(--space-6) calc(var(--space-5) * 2 + 16px); }
-.automation__buttons { display: flex; flex-wrap: wrap; gap: var(--space-4); }
+.automation__body { display: flex; flex-direction: column; gap: var(--space-5); min-width: 0; padding: var(--space-2) var(--space-4) var(--space-7) calc(var(--space-4) + var(--space-5) + 16px); }
+.automation__run { align-self: flex-start; }
 .automation-history { display: flex; flex-direction: column; gap: var(--space-2); max-height: 280px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
 .automation-history__run { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-4); min-height: var(--control-h-sm); font-size: var(--text-sm); line-height: 1.5; }
 .automation-history__note { flex: 1 1 160px; min-width: 0; color: var(--text-secondary); overflow-wrap: anywhere; }
@@ -45,7 +42,6 @@ html[data-window-shown='false'] .automation-art { animation-play-state: paused; 
 
 .automation-versions { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
 .automation-versions__row { display: flex; align-items: center; gap: var(--space-5); padding: var(--space-4) 0; line-height: 1.5; }
-.automation-versions__row + .automation-versions__row { border-top: 1px solid var(--border-subtle); }
 .automation-versions__text { display: flex; flex: 1; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
 
 .automation-form { display: flex; flex-direction: column; gap: var(--space-6); min-width: 0; }
@@ -59,19 +55,19 @@ html[data-window-shown='false'] .automation-art { animation-play-state: paused; 
 
 .workflow-run { min-width: 0; }
 .workflow-run__head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); min-height: var(--control-h-md); line-height: 1.5; }
+/* Its arrow stands over the icons of the steps, its time over their names. */
+.workflow-run__head > .ui-icon-button { margin-inline: calc(-1 * var(--space-3)); }
 .workflow-run__note { flex: 1 1 auto; color: var(--text-secondary); font-size: var(--text-sm); }
-.workflow-run__body { display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-3) 0 var(--space-3) var(--space-6); }
-.workflow-run__steps { display: flex; flex-direction: column; gap: var(--space-4); margin: 0; padding: 0; list-style: none; }
-.workflow-run-step { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; line-height: 1.5; }
-.workflow-run-step[data-status='pending'], .workflow-run-step[data-status='skipped'] { color: var(--text-secondary); }
-/* Branches go at most four deep. */
-.workflow-run-step[data-depth] { margin-left: var(--space-6); padding-left: var(--space-5); border-left: 1px solid var(--border-subtle); }
-.workflow-run-step[data-depth='2'] { margin-left: calc(var(--space-6) * 2); }
-.workflow-run-step[data-depth='3'] { margin-left: calc(var(--space-6) * 3); }
-.workflow-run-step[data-depth='4'] { margin-left: calc(var(--space-6) * 4); }
-.workflow-run-step__head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-4); min-height: var(--control-h-sm); }
-.workflow-run-step__title { min-width: 0; font-weight: var(--weight-medium); overflow-wrap: anywhere; }
-.workflow-run-step__text { color: var(--text-secondary); font-size: var(--text-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
+.workflow-run__body { display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-2) 0; }
+.workflow-run__steps { display: flex; flex-direction: column; gap: var(--space-1); margin: 0 calc(-1 * var(--space-4)); padding: 0; list-style: none; }
+.workflow-run-step { min-width: 0; line-height: 1.5; }
+.workflow-run-step:is([data-status='pending'], [data-status='skipped']) .ui-item-title { opacity: .7; }
+/* The steps of a branch stand under its name; branches go at most four deep. */
+.workflow-run-step[data-depth='1'] { margin-left: var(--space-8); }
+.workflow-run-step[data-depth='2'] { margin-left: calc(var(--space-8) * 2); }
+.workflow-run-step[data-depth='3'] { margin-left: calc(var(--space-8) * 3); }
+.workflow-run-step[data-depth='4'] { margin-left: calc(var(--space-8) * 4); }
+.workflow-run-step__text { padding: 0 var(--space-4) var(--space-2) calc(var(--space-4) * 2 + 16px); color: var(--text-secondary); font-size: var(--text-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
 .workflow-approval__text { margin: 0 0 var(--space-5); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .workflow-approval__actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-4); margin-top: var(--space-5); }
 
@@ -81,8 +77,9 @@ html[data-window-shown='false'] .automation-art { animation-play-state: paused; 
 .workflow-editor > .ui-dialog__body { display: flex; flex-direction: column; overflow: hidden; }
 .workflow-editor__body { display: flex; flex: 1 1 auto; flex-direction: column; gap: var(--space-6); min-height: 0; }
 .workflow-editor__head { display: flex; flex: none; flex-direction: column; gap: var(--space-5); }
-.workflow-editor__columns { display: grid; flex: 1 1 auto; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); min-height: 0; border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); }
-.workflow-editor__steps, .workflow-editor__form { min-height: 0; padding: var(--space-5); overflow-y: auto; }
+.workflow-editor__columns { display: grid; flex: 1 1 auto; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); min-height: 0; }
+.workflow-editor__steps, .workflow-editor__form { min-height: 0; padding: var(--space-1) var(--space-6); overflow-y: auto; }
+.workflow-editor__steps { padding-left: 0; }
 .workflow-editor__form { display: flex; flex-direction: column; gap: var(--space-6); border-left: 1px solid var(--border-subtle); }
 .workflow-editor__form > * { flex: none; }
 .workflow-editor__remove.ui-button { align-self: flex-start; }
@@ -93,9 +90,7 @@ html[data-window-shown='false'] .automation-art { animation-play-state: paused; 
   .workflow-editor__form { border-top: 1px solid var(--border-subtle); border-left: 0; }
 }
 .workflow-steps { display: flex; flex-direction: column; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
-.workflow-step { position: relative; display: flex; align-items: center; gap: var(--space-1); padding-right: var(--space-2); border-radius: var(--radius-sm); }
-.workflow-step:hover { --text-muted: var(--text-secondary); --focus-line: var(--text-secondary); background: var(--surface-hover); }
-.workflow-step[data-selected] { --text-muted: var(--text-secondary); --focus-line: var(--text-secondary); background: var(--surface-selected); }
+.workflow-step { position: relative; display: flex; align-items: center; gap: var(--space-1); padding-right: var(--space-2); }
 .workflow-step[data-dragged] { opacity: .5; }
 .workflow-step__grip { display: inline-flex; flex: none; padding: var(--space-3) var(--space-1); color: var(--text-secondary); cursor: grab; opacity: 0; }
 .workflow-step:hover .workflow-step__grip, .workflow-step:focus-within .workflow-step__grip { opacity: 1; }
@@ -111,5 +106,5 @@ html[data-window-shown='false'] .automation-art { animation-play-state: paused; 
 .workflow-steps__end { position: relative; }
 /* The line where the dragged step goes. */
 .workflow-step[data-drop]::before, .workflow-steps__end[data-drop]::before { position: absolute; top: -2px; right: 0; left: 0; height: 2px; background: var(--accent); content: ''; pointer-events: none; }
-.workflow-block { margin-left: var(--space-5); padding: var(--space-2) 0 0 var(--space-4); border-left: 1px solid var(--border-subtle); }
+.workflow-block { margin-left: var(--space-8); padding-top: var(--space-2); }
 .workflow-block__label { color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.5; }

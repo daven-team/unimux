@@ -6,10 +6,11 @@ import type { ProviderId } from '../../../shared/providers';
 import { ProviderIcon } from '../components/ProviderIcons';
 import { useI18n } from '../i18n';
 import { usePaused } from '../pause';
+import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
-import { Chip } from '../ui/Chip';
 import { useConfirm } from '../ui/ConfirmDialog';
+import { cx } from '../ui/cx';
 import { Icon } from '../ui/Icon';
 import { IconButton } from '../ui/IconButton';
 import type { MenuItem } from '../ui/types';
@@ -38,7 +39,13 @@ export interface CardViewProps {
   now?: number;
 }
 
-/** Who added the card, and when it changed or how its refresh goes. A problem takes the whole line: small cards have no room. */
+/** So many intervals without a refresh, and the numbers of a card may be wrong. */
+const STALE_INTERVALS = 3;
+
+/**
+ * Who added the card, and when it changed or how its refresh goes. A problem takes the whole line, with the reason alone: small cards have no room. While all is
+ * well nobody asks: it shows for a card under the pointer or with the focus. A pause and an old number always show.
+ */
 function CardFoot({ card, ownerLabel, ownerProvider, projectName, readOnly, now }: Omit<CardViewProps, 'last' | 'cols' | 'rows'>) {
   const { tr, language } = useI18n();
   const allPaused = usePaused();
@@ -55,11 +62,12 @@ function CardFoot({ card, ownerLabel, ownerProvider, projectName, readOnly, now 
         </div>
       );
     }
-    const text = tr('Ostatnie odświeżenie nie powiodło się: {reason}', { reason: tr(failReason(last)) });
+    const reason = tr(failReason(last));
+    const text = tr('Ostatnie odświeżenie nie powiodło się: {reason}', { reason });
     const details = [text, last.message, new Date(last.at).toLocaleString(language)].filter(Boolean).join('\n');
     return (
       <div className="dash-card-foot">
-        <span className="dash-refresh is-failed" title={details}><Icon name="warning" size={12} /><span className="dash-refresh-text">{text}</span></span>
+        <span className="dash-refresh is-failed" title={details}><Icon name="warning" size={12} /><span className="dash-refresh-text">{reason}</span></span>
       </div>
     );
   }
@@ -67,8 +75,9 @@ function CardFoot({ card, ownerLabel, ownerProvider, projectName, readOnly, now 
   const at = refreshed ? last.at : card.updatedAt;
   const time = formatAgo(language, at, now);
   const refreshing = refreshed ? tr('Odświeżono {time}', { time }) : tr('Zaktualizowano {time}', { time });
+  const isStale = refresh !== undefined && (now ?? Date.now()) - at > refresh.everySeconds * 1000 * STALE_INTERVALS;
   return (
-    <div className="dash-card-foot">
+    <div className={cx('dash-card-foot', !(refresh && refreshPaused) && !isStale && 'is-quiet')}>
       <span className="dash-owner" title={tr('Dodane przez {owner}', { owner: ownerLabel })}>
         {/* On a narrow card only this mark is left of the owner (dashboard.css). */}
         {ownerProvider ? <ProviderIcon provider={ownerProvider} size={12} /> : <Icon name="agent" size={12} />}
@@ -127,7 +136,7 @@ export const CardView = memo(function CardView({ card, ownerLabel, ownerProvider
       role="group"
       aria-label={card.title}
       menu={menu}
-      actions={fromScript && card.body.kind === 'text' ? <Chip icon="terminal" className="dash-script" title={tr('Treść z wyniku skryptu: zwykły tekst, linki nie działają')}>{tr('ze skryptu')}</Chip> : undefined}
+      actions={fromScript && card.body.kind === 'text' ? <Badge title={tr('Treść z wyniku skryptu: zwykły tekst, linki nie działają')}>{tr('ze skryptu')}</Badge> : undefined}
       title={<div className="dash-card-title" title={projectName ? `${card.title}\n${projectName}` : card.title}>{card.title}</div>}
     >
       <div className="dash-card-content"><CardBodyView body={card.body} plain={fromScript} cols={cols} rows={rows} label={card.title} /></div>

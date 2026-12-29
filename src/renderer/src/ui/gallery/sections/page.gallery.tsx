@@ -3,9 +3,11 @@
 import { useState, type CSSProperties, type ReactNode } from 'react';
 import { ExampleList } from '../../ExampleList';
 import { Icon } from '../../Icon';
+import { IconButton } from '../../IconButton';
 import { Item } from '../../Item';
 import { PageArt } from '../../PageArt';
 import { PageFrame, type PageState } from '../../PageFrame';
+import { PageHead } from '../../PageHead';
 import { PanelList } from '../../Panel';
 import { SegmentedControl } from '../../SegmentedControl';
 import type { MenuItem } from '../../types';
@@ -26,7 +28,7 @@ function Usage() {
   const [tab, setTab] = useState('model');
   return (
     <PageFrame
-      title="Usage" width="list" more={more} primary={{ label: 'Add', icon: 'plus', onClick: noop }}
+      title="Usage" more={more} primary={{ label: 'Add', icon: 'plus', onClick: noop }}
       controls={<SegmentedControl ariaLabel="Period" value={days} onChange={setDays} options={[{ value: '7', label: '7 days' }, { value: '30', label: '30 days' }]} />}
       tabs={{ value: tab, onChange: setTab, ariaLabel: 'Pages', tabs: [{ id: 'model', label: 'This week' }, { id: 'project', label: 'Releases' }] }}
     >
@@ -51,6 +53,11 @@ export const section: GallerySection = {
     <>
       <h3 className="ui-gallery-group-title">PageArt</h3>
       <div style={grid}><PageArt name="dashboard" /><PageArt name="skills" /><PageArt name="usage" /></div>
+      <h3 className="ui-gallery-group-title">PageHead</h3>
+      <div style={grid}>
+        <Sample label="a page over the work, with its X" height={80}><PageHead title="New agent" close={{ onClose: noop }} /></Sample>
+        <Sample label="a page inside another one: the way back and a mark" height={80}><PageHead as="h2" title="Providers" before={<><IconButton icon="arrow-left" label="Back" /><Icon name="plug" size={20} /></>} /></Sample>
+      </div>
       <h3 className="ui-gallery-group-title">PageFrame</h3>
       <div style={grid}>
         <Sample label="content, controls and tabs"><Usage /></Sample>

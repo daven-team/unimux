@@ -1,6 +1,6 @@
 import { useContext, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { SettingsGroup, SettingsHomeContext } from '../components/SettingRow';
-import { EmptyState, IconButton, type IconName } from '../ui';
+import { EmptyState, IconButton, Item, type IconName } from '../ui';
 
 interface EntryListProps {
   entries: readonly string[];
@@ -33,10 +33,8 @@ export function EntryList({ entries, testId, empty, removeLabel, onRemove, child
   return <div ref={list}>
     <SettingsGroup>
       {entries.map((entry, index) => (
-        <div key={entry} className="setting-entry" data-testid={testId}>
-          {children(entry)}
-          <IconButton icon="trash" size="sm" label={removeLabel(entry)} onClick={() => { removed.current = { entry, index }; onRemove(entry); }} />
-        </div>
+        <Item key={entry} density="setting" testId={testId} title={children(entry)} keepsActions
+          actions={<IconButton icon="trash" label={removeLabel(entry)} onClick={() => { removed.current = { entry, index }; onRemove(entry); }} />} />
       ))}
     </SettingsGroup>
   </div>;

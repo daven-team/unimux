@@ -1,7 +1,7 @@
 // The accounts of Claude and Codex: the page "Konta i limity" of Settings, and the list on the page of a provider. The settings
 // keep how much of a limit was used; what is left shows, like everywhere (percentLeft).
 import { useContext, useId, useState, type ReactNode } from 'react';
-import { SettingRow, SettingsCard, SettingsGroup, SettingsHomeContext, SettingsTargetContext } from './SettingRow';
+import { SettingDisclosure, SettingRow, SettingsCard, SettingsGroup, SettingsHomeContext, SettingsTargetContext } from './SettingRow';
 import { PercentSlider } from './PercentSlider';
 import { THRESHOLD_MAX, THRESHOLD_MIN, type LimitAlertSettings, type LimitWindowAlert } from '../../../shared/alerts';
 import { AUTO_SWITCH_COOLDOWNS, enableAutoSwitch, isCodexLeftOut, strategyOf, type AutoSwitchSettings } from '../../../shared/autoSwitch';
@@ -20,7 +20,7 @@ import { openSettings } from '../settings/openSettings';
 import { useAccountActions } from '../shell/usageActions';
 import { setUi, update, useStore } from '../store';
 import { useWaitClock } from '../waitClock';
-import { Badge, Button, Icon, Item, PanelList, Select, Switch } from '../ui';
+import { Badge, Button, Item, PanelList, Select, Switch } from '../ui';
 import { MoreButton } from '../ui/MoreButton';
 
 type Window = 'fiveHour' | 'sevenDay';
@@ -52,13 +52,7 @@ function Advanced({ children }: { children: ReactNode }) {
     if (target?.row && target.row !== 'accounts' && !OPEN_ROWS.includes(target.row)) setOpen(true);
   }
   return <>
-    <SettingsCard>
-      <div className="setting-row">
-        <Button variant="ghost" className="setting-disclosure" aria-expanded={isOpen} aria-controls={isOpen ? bodyId : undefined} testId="accounts-advanced" onClick={() => setOpen(!isOpen)}>
-          <Icon name={isOpen ? 'chevron-down' : 'chevron-right'} size={14} />{tr('Zaawansowane')}
-        </Button>
-      </div>
-    </SettingsCard>
+    <SettingsCard><SettingDisclosure title={tr('Zaawansowane')} isOpen={isOpen} body={bodyId} testId="accounts-advanced" onToggle={() => setOpen(!isOpen)} /></SettingsCard>
     {isOpen && <div id={bodyId} className="settings-groups">{children}</div>}
   </>;
 }
@@ -191,7 +185,7 @@ function AllAccountsSettings() {
         <SettingRow rowId="limits-resets" title={tr('Powiadom, gdy limit znowu jest dostępny')} htmlFor="settings-limits-resets">
           <Switch id="settings-limits-resets" label={tr('Powiadom, gdy limit znowu jest dostępny')} checked={limits.resets} onChange={(resets) => setLimits(() => ({ resets }))} />
         </SettingRow>
-        <div className="setting-row"><Button size="sm" testId="alert-test" disabled={!isWarning || !alertsOn} onClick={() => window.mc.testLimitAlert()}>{tr('Pokaż przykładowe ostrzeżenie')}</Button></div>
+        <div className="setting-row"><Button testId="alert-test" disabled={!isWarning || !alertsOn} onClick={() => window.mc.testLimitAlert()}>{tr('Pokaż przykładowe ostrzeżenie')}</Button></div>
       </SettingsGroup>
       <SettingsGroup title={tr('Pierścienie limitów')}>
         <SettingRow rowId="ai-usage" title={tr('Pokazuj pierścienie limitów')} htmlFor="settings-ai-usage">
@@ -245,7 +239,7 @@ function ProviderAccounts({ provider }: { provider: UsageProvider }) {
   };
 
   const addAccount = login && isOn && (
-    <Button size="sm" icon="plus" testId="provider-account-add" disabled={!!accountsReadOnly && login === 'new'} onClick={() => setUi({ modal: { kind: 'auth', provider, target: { type: login } } })}>{tr('Dodaj konto')}</Button>
+    <Button icon="plus" testId="provider-account-add" disabled={!!accountsReadOnly && login === 'new'} onClick={() => setUi({ modal: { kind: 'auth', provider, target: { type: login } } })}>{tr('Dodaj konto')}</Button>
   );
   return (
     <DetailRow title={tr('Konta')} action={addAccount || undefined} testId="provider-accounts">
@@ -257,11 +251,11 @@ function ProviderAccounts({ provider }: { provider: UsageProvider }) {
             {accounts.map((usage) => (
               <Item
                 key={usage.accountId}
-                className="provider-account"
                 testId={`provider-account-${usage.accountId}`}
                 title={usage.email || (provider === 'claude' ? 'Claude' : 'Codex')}
                 description={[wordsOf(usage), orgTag(usage, accounts), planName(usage.plan)].filter(Boolean).join(' · ') || undefined}
                 meta={usage.active && accounts.length > 1 ? <Badge>{tr('w użyciu')}</Badge> : undefined}
+                keepsActions
                 actions={<>
                   {buttonOf(usage)}
                   <MoreButton size="sm" label={`${tr('Menu konta')}: ${usage.email ?? ''}`} testId={`provider-account-menu-${usage.accountId}`} items={accountMenu(usage, actions, tr, now, nothing)} />

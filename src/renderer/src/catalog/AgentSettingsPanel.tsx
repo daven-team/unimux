@@ -32,12 +32,12 @@ import { toast, useStore } from '../store';
 import { Button } from '../ui/Button';
 import { useConfirm } from '../ui/ConfirmDialog';
 import { openMenuAt } from '../ui/ContextMenu';
-import { cx } from '../ui/cx';
 import { Facts } from '../ui/Facts';
 import { Field } from '../ui/Field';
 import { Icon } from '../ui/Icon';
 import { IconButton } from '../ui/IconButton';
 import { Input } from '../ui/Input';
+import { ItemButton } from '../ui/Item';
 import { Problem } from '../ui/Problem';
 import { Textarea } from '../ui/Textarea';
 import { agentMenu, copyAgent } from './agentActions';
@@ -282,9 +282,7 @@ function Advanced({ children }: { children: ReactNode }) {
   const part = useInView(isOpen);
   return (
     <div className="agent-panel__advanced">
-      <Button variant="ghost" size="sm" className="agent-panel__toggle" aria-expanded={isOpen} aria-controls={isOpen ? id : undefined} testId="agent-panel-advanced" onClick={() => setOpen(!isOpen)}>
-        <Icon name="chevron-right" size={12} className={cx(isOpen && 'is-open')} />{tr('Zaawansowane')}
-      </Button>
+      <ItemButton density="line" title={tr('Zaawansowane')} aria-expanded={isOpen} aria-controls={isOpen ? id : undefined} testId="agent-panel-advanced" onClick={() => setOpen(!isOpen)} />
       {isOpen && <div ref={part} id={id} className="agent-panel__more">{children}</div>}
     </div>
   );
@@ -481,9 +479,9 @@ function AgentPanel({ thread, draft }: Chat) {
       )}
       {(form || thread) && (
         <Advanced>
-          {form && <Button variant="ghost" size="sm" icon="edit" testId="agent-panel-editor" onClick={() => openAgentEditor({ agentRef, projectId })}>{tr('Otwórz edytor agenta')}</Button>}
-          {thread && <Button variant="ghost" size="sm" icon="copy" testId="chat-diagnostics" onClick={() => void copyDiagnostics(thread.id)}>{tr('Kopiuj diagnostykę')}</Button>}
-          {thread && <Button variant="ghost" size="sm" icon="trash" testId="chat-delete-media" onClick={() => void deleteMedia(thread.id)}>{tr('Usuń obrazy i pliki tego czatu')}</Button>}
+          {form && <ItemButton density="line" iconRight={null} media={<Icon name="edit" size={16} />} title={tr('Otwórz edytor agenta')} testId="agent-panel-editor" onClick={() => openAgentEditor({ agentRef, projectId })} />}
+          {thread && <ItemButton density="line" iconRight={null} media={<Icon name="copy" size={16} />} title={tr('Kopiuj diagnostykę')} testId="chat-diagnostics" onClick={() => void copyDiagnostics(thread.id)} />}
+          {thread && <ItemButton density="line" iconRight={null} media={<Icon name="trash" size={16} />} title={tr('Usuń obrazy i pliki tego czatu')} testId="chat-delete-media" onClick={() => void deleteMedia(thread.id)} />}
         </Advanced>
       )}
     </div>

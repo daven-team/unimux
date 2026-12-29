@@ -30,10 +30,12 @@ import { Button } from '../ui/Button';
 import { Callout } from '../ui/Callout';
 import { Chip } from '../ui/Chip';
 import { cx } from '../ui/cx';
+import { MoreToggle } from '../ui/DetailForm';
 import { useConfirm } from '../ui/ConfirmDialog';
 import { Field } from '../ui/Field';
-import { IconButton } from '../ui/IconButton';
 import { Input } from '../ui/Input';
+import { ItemButton } from '../ui/Item';
+import { PageHead } from '../ui/PageHead';
 import { SegmentedControl } from '../ui/SegmentedControl';
 import { Select } from '../ui/Select';
 import { Textarea } from '../ui/Textarea';
@@ -162,25 +164,23 @@ function ReadyAgents({ form, own }: { form: NewAgent; own: OwnItems }) {
   return (
     <section className="new-agent__shelf" aria-labelledby="agent-new-ready">
       <div className="new-agent__shelf-head">
-        <h3 id="agent-new-ready" className="new-agent__quiet">{tr('Gotowi agenci')}</h3>
+        <h3 id="agent-new-ready" className="new-agent__shelf-title">{tr('Gotowi agenci')}</h3>
         {base && <Chip testId="agent-new-base" removeLabel={tr('Usuń: {name}', { name: base.name })} onRemove={leaveBase}>{tr('Na podstawie: {name}', { name: base.name })}</Chip>}
       </div>
       <div ref={cards} className="new-agent__cards">
         {items.map((item) => (
-          <Button
+          <ItemButton
             key={item.id}
-            className="new-agent__card"
+            density="two"
+            iconRight={null}
+            className={cx('new-agent__card', item.id === base?.id && 'is-selected')}
             aria-pressed={item.id === base?.id}
-            title={tr(item.about)}
+            media={<AgentAvatar agent={{ ...item, provider: 'claude', builtin: false }} size="md" />}
+            title={tr(item.title)}
+            description={<span title={tr(item.about)}>{tr(item.job)}</span>}
             testId={`agent-new-ready-${item.id}`}
             onClick={() => (item.id === base?.id ? leaveBase() : changeNewAgent(withBase(form, item, language)))}
-          >
-            <AgentAvatar agent={{ ...item, provider: 'claude', builtin: false }} size="md" />
-            <span className="new-agent__card-text">
-              <span className="new-agent__card-name">{tr(item.title)}</span>
-              <span className="new-agent__card-job">{tr(item.job)}</span>
-            </span>
-          </Button>
+          />
         ))}
       </div>
     </section>
@@ -251,8 +251,7 @@ function NewAgentForm({ form, projectId }: { form: NewAgent; projectId: string }
           create();
         }}
       >
-        <h2 id="agent-new-title" className="new-agent__title">{tr('Nowy agent')}</h2>
-        <IconButton className="new-agent__close" icon="close" label={tr('Zamknij')} disabled={isMaking} testId="agent-new-close" onClick={leaveNewAgent} />
+        <PageHead as="h2" className="new-agent__head" title={tr('Nowy agent')} titleId="agent-new-title" close={{ onClose: leaveNewAgent, disabled: isMaking, testId: 'agent-new-close' }} />
         <div className="new-agent__form">
           <div className="new-agent__look" inert={isMaking}>
             <AgentAvatar agent={{ provider, builtin: false, face: form.face, color: form.color }} size="xl" isLive />
@@ -266,7 +265,7 @@ function NewAgentForm({ form, projectId }: { form: NewAgent; projectId: string }
           </Field>
           <div inert={isMaking}><ModelRow form={form} provider={provider} views={views} projectId={projectId} /></div>
           <div className="new-agent__foot" data-keeps-clear="">
-            <Button variant="ghost" size="lg" iconRight={isMore ? 'chevron-down' : 'chevron-right'} aria-expanded={isMore} aria-controls={isMore ? 'agent-new-more' : undefined} disabled={isMaking} testId="agent-new-more-toggle" onClick={() => setMore(!isMore)}>{tr('Więcej')}</Button>
+            <MoreToggle isOpen={isMore} body="agent-new-more" disabled={isMaking} testId="agent-new-more-toggle" onToggle={() => setMore(!isMore)} />
             {!isMore && level === 'full' && <Chip tone="warning" testId="agent-new-full">{tr('Pełny dostęp')}</Chip>}
             {isMore && (
               <div id="agent-new-more" className="new-agent__more" inert={isMaking}>

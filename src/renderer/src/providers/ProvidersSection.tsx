@@ -14,7 +14,7 @@ import { SettingLink, SettingRow, SettingsCard } from '../components/SettingRow'
 import { useFeature } from '../features';
 import { useI18n } from '../i18n';
 import { update, useStore } from '../store';
-import { Button, Card, EmptyState, IconButton, Item, PanelList, SearchField, Select, Skeleton, toast } from '../ui';
+import { Button, Card, EmptyState, Icon, IconButton, Item, ItemButton, PanelList, SearchField, Select, Skeleton, toast } from '../ui';
 import { useUsage } from '../usage';
 import { CustomProviderForm } from './CustomProviderForm';
 import { EndpointForm } from './EndpointForm';
@@ -25,7 +25,6 @@ import { turnOn } from './turnOn';
 import { runningWords, startProviderUpdate, useUpdateAll } from './updates';
 import { useFocusBack } from './useFocusBack';
 import { useOnDisk, useProviders } from './useProviders';
-import '../ui/Card.css';
 import './providers.css';
 
 /** The `data-settings-row` and test id of one searchable row (settings/registry.ts). */
@@ -92,29 +91,30 @@ function ProviderRow({ view, email, onOpen, onAct, onChecked, openRef }: { view:
   if (status === 'notInstalled') {
     const isCustom = id.startsWith('custom-');
     words = isCustom ? tr('Nie znaleziono programu') : tr(STATUS_LABEL_KEYS[status]);
-    if (!isCustom) action = <Button size="sm" aria-label={nameOf(tr('Zainstaluj'))} testId={`provider-install-${id}`} onClick={() => { onAct(); offerInstall(id); }}>{tr('Zainstaluj')}</Button>;
+    if (!isCustom) action = <Button aria-label={nameOf(tr('Zainstaluj'))} testId={`provider-install-${id}`} onClick={() => { onAct(); offerInstall(id); }}>{tr('Zainstaluj')}</Button>;
   } else if (status === 'signInNeeded') {
     words = tr(STATUS_LABEL_KEYS[status]);
-    if (methods.length || !isCustomOrEndpointKey(id)) action = <Button size="sm" aria-label={nameOf(tr('Zaloguj się'))} testId={`provider-signin-${id}`} onClick={(e) => { onAct(); startProviderSignIn(e.currentTarget, id, methods); }}>{tr('Zaloguj się')}</Button>;
+    if (methods.length || !isCustomOrEndpointKey(id)) action = <Button aria-label={nameOf(tr('Zaloguj się'))} testId={`provider-signin-${id}`} onClick={(e) => { onAct(); startProviderSignIn(e.currentTarget, id, methods); }}>{tr('Zaloguj się')}</Button>;
   } else if (hasUpdate(view)) {
     words = tr(STATUS_LABEL_KEYS[status]);
-    if (view.updatable) action = <Button size="sm" aria-label={nameOf(tr('Zaktualizuj'))} loading={isStarting} keepsFocus testId={`provider-update-${id}`} onClick={() => void startUpdate()}>{tr('Zaktualizuj')}</Button>;
+    if (view.updatable) action = <Button aria-label={nameOf(tr('Zaktualizuj'))} loading={isStarting} keepsFocus testId={`provider-update-${id}`} onClick={() => void startUpdate()}>{tr('Zaktualizuj')}</Button>;
   } else if (status === 'connecting') words = tr(STATUS_LABEL_KEYS[status]);
   else if (status === 'error') {
     words = tr(STATUS_LABEL_KEYS[status]);
-    action = <Button size="sm" aria-label={nameOf(tr('Sprawdź'))} loading={isStarting} keepsFocus testId={`provider-check-${id}`} onClick={() => void check()}>{tr('Sprawdź')}</Button>;
+    action = <Button aria-label={nameOf(tr('Sprawdź'))} loading={isStarting} keepsFocus testId={`provider-check-${id}`} onClick={() => void check()}>{tr('Sprawdź')}</Button>;
   }
 
   return (
     <Item
-      className="providers-row"
+      density="setting"
+      keepsActions
       testId={`provider-row-${id}`}
       media={<ProviderIcon provider={id} size={20} />}
       title={view.displayName}
       description={words}
       actions={<>
         {action}
-        <IconButton ref={openRef} icon="chevron-right" label={nameOf(tr('Szczegóły'))} size="sm" testId={`provider-open-${id}`} onClick={onOpen} />
+        <IconButton ref={openRef} icon="chevron-right" label={nameOf(tr('Szczegóły'))} testId={`provider-open-${id}`} onClick={onOpen} />
       </>}
       onClick={onOpen}
     />
@@ -122,16 +122,21 @@ function ProviderRow({ view, email, onOpen, onAct, onChecked, openRef }: { view:
 }
 
 /** A provider that can be added: the click opens its page, and one that is on this disk is used at once. */
-function ProviderTile({ view, isHere, onOpen, onUse, openRef }: { view: ProviderView; isHere: boolean; onOpen: () => void; onUse: () => void; openRef?: Ref<HTMLButtonElement> }) {
+function ProviderToAdd({ view, isHere, onOpen, onUse, openRef }: { view: ProviderView; isHere: boolean; onOpen: () => void; onUse: () => void; openRef?: Ref<HTMLButtonElement> }) {
   const { tr } = useI18n();
   return (
-    <li className="ui-card provider-tile" data-testid={`provider-row-${view.id}`}>
-      <Button ref={openRef} variant="ghost" className="provider-tile__open" testId={`provider-open-${view.id}`} onClick={onOpen}>
-        <ProviderIcon provider={view.id} size={20} />
-        <span className="provider-tile__name">{view.displayName}</span>
-      </Button>
-      {isHere && <Button size="sm" aria-label={`${tr('Użyj')}: ${view.displayName}`} testId={`provider-use-${view.id}`} onClick={onUse}>{tr('Użyj')}</Button>}
-    </li>
+    <Item
+      density="setting"
+      keepsActions
+      testId={`provider-row-${view.id}`}
+      media={<ProviderIcon provider={view.id} size={20} />}
+      title={view.displayName}
+      actions={<>
+        {isHere && <Button aria-label={`${tr('Użyj')}: ${view.displayName}`} testId={`provider-use-${view.id}`} onClick={onUse}>{tr('Użyj')}</Button>}
+        <IconButton ref={openRef} icon="chevron-right" label={`${tr('Szczegóły')}: ${view.displayName}`} testId={`provider-open-${view.id}`} onClick={onOpen} />
+      </>}
+      onClick={onOpen}
+    />
   );
 }
 
@@ -201,7 +206,7 @@ export default function ProvidersSection() {
     }
     if (!inUse.length) return <EmptyState icon="plug" title={tr('Nie ma tu jeszcze żadnego dostawcy')} />;
     return (
-      <Card padding="none">
+      <Card padding="rows">
         <PanelList ariaLabel={tr('Twoi dostawcy')}>
           {inUse.map((view) => (
             <ProviderRow
@@ -224,30 +229,34 @@ export default function ProvidersSection() {
       {(loading || inUse.length > 0) && <SettingsCard><DefaultRow inUse={inUse} /></SettingsCard>}
       <section className="providers-group" aria-labelledby={`${headingId}-connected`} {...settingsRow('connected')}>
         <div className="providers-head">
-          <h3 id={`${headingId}-connected`} className="providers-title">{tr('Twoi dostawcy')}</h3>
-          {inUse.filter(hasUpdate).length > 1 && <Button size="sm" loading={startingAll} keepsFocus testId="provider-update-all" onClick={() => void startAll()}>{tr('Zaktualizuj wszystkie')}</Button>}
+          <h3 id={`${headingId}-connected`} className="settings-group-title">{tr('Twoi dostawcy')}</h3>
+          {inUse.filter(hasUpdate).length > 1 && <Button loading={startingAll} keepsFocus testId="provider-update-all" onClick={() => void startAll()}>{tr('Zaktualizuj wszystkie')}</Button>}
         </div>
         {inUseBody()}
       </section>
       {!loading && (
         <section className="providers-group" aria-labelledby={`${headingId}-others`} {...settingsRow('others')}>
           <div className="providers-head">
-            <h3 id={`${headingId}-others`} className="providers-title">{tr('Dodaj dostawcę')}</h3>
+            <h3 id={`${headingId}-others`} className="settings-group-title">{tr('Dodaj dostawcę')}</h3>
             {canSearch && <SearchField className="providers-search" value={query} placeholder={tr('Szukaj')} aria-label={tr('Szukaj dostawcy')} testId="provider-search" onChange={setQuery} />}
           </div>
-          {toAdd.length > 0 && (
-            <ul className="provider-tiles">
-              {toAdd.map((view) => (
-                <ProviderTile key={view.id} view={view} isHere={found.includes(view.id) || isCustomOrEndpointKey(view.id)} onOpen={() => open(view.id)} onUse={() => use(view)} openRef={refOf(view.id)} />
-              ))}
-            </ul>
-          )}
           {!toAdd.length && searched !== '' && <p className="providers-note" role="status">{tr('Brak wyników dla „{query}”', { query: searched })}</p>}
-          {ownOn && (
-            <div className="providers-actions" {...settingsRow('custom')}>
-              <Button variant="ghost" icon="plus" testId="provider-add-custom" onClick={() => setAdding('custom')}>{tr('Własne polecenie')}</Button>
-              <Button variant="ghost" icon="plus" testId="provider-add-endpoint" onClick={() => setAdding('endpoint')}>{tr('Własny adres API')}</Button>
-            </div>
+          {(toAdd.length > 0 || ownOn) && (
+            <Card padding="rows">
+              {toAdd.length > 0 && (
+                <PanelList ariaLabel={tr('Dodaj dostawcę')}>
+                  {toAdd.map((view) => (
+                    <ProviderToAdd key={view.id} view={view} isHere={found.includes(view.id) || isCustomOrEndpointKey(view.id)} onOpen={() => open(view.id)} onUse={() => use(view)} openRef={refOf(view.id)} />
+                  ))}
+                </PanelList>
+              )}
+              {ownOn && (
+                <div className="ui-card__rows" {...settingsRow('custom')}>
+                  <ItemButton media={<Icon name="plus" size={20} />} title={tr('Własne polecenie')} iconRight={null} testId="provider-add-custom" onClick={() => setAdding('custom')} />
+                  <ItemButton media={<Icon name="plus" size={20} />} title={tr('Własny adres API')} iconRight={null} testId="provider-add-endpoint" onClick={() => setAdding('endpoint')} />
+                </div>
+              )}
+            </Card>
           )}
         </section>
       )}
