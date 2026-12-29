@@ -149,6 +149,7 @@ export function SubChatRow({ thread, now, level = 2, isAlone = false, project }:
   return (
     <Item
       ref={row}
+      density="sub"
       className={cx('list-sub', (hasNews(thread) || isNew) && 'is-news')}
       aria-level={level}
       aria-label={isRenaming ? undefined : label}
@@ -169,14 +170,14 @@ export function SubChatRow({ thread, now, level = 2, isAlone = false, project }:
             />
           </span>
         )
-        : <span title={shownTitle}>{shownTitle}</span>}
+        : <span className="list-sub__name" title={shownTitle}>{shownTitle}</span>}
       meta={isRenaming ? undefined
         : (
           <>
             {project && <span className="list-sub__project" title={project} data-testid="list-sub-project">{project}</span>}
             {mark ? <StatusMark kind={mark} />
               : unread > 0 || isWorking || isNew ? <RowState unread={unread} isWorking={isWorking} isUnseen={isNew} />
-                : <span>{timeLabel(at, now, language, tr)}</span>}
+                : <span className="list-sub__time">{timeLabel(at, now, language, tr)}</span>}
           </>
         )}
       selected={isSelected}

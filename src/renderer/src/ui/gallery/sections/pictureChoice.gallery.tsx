@@ -26,6 +26,7 @@ export const section: GallerySection = {
       <div style={{ width: 288 }}><InForm name="Kind in a panel" /></div>
       <PictureChoice ariaLabel="Off" options={options} value="server" disabled onChange={() => {}} />
       <PictureChoice ariaLabel="Start" options={options} onChange={() => {}} />
+      <PictureChoice ariaLabel="Two of them, with a note" options={options.slice(0, 2).map((option) => ({ ...option, note: 'Install' }))} onChange={() => {}} />
       <div style={{ width: 320 }}><PictureChoice ariaLabel="Start in a narrow work" options={options} onChange={() => {}} /></div>
     </div>
   ),

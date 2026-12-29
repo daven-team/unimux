@@ -12,12 +12,17 @@
 .ui-row:focus-visible, .ui-row.is-focus { outline: 1px solid var(--focus-line); outline-offset: -1px; box-shadow: var(--focus-ring); }
 
 /* Item: the whole row is pressed; its trailing actions show on hover and focus-within. The density says how high it is at least,
-   a description or a compact window (data-density='compact' on html; on a wrapper in the gallery) changes only the padding. */
-.ui-item { position: relative; display: flex; align-items: center; gap: var(--space-2); padding: var(--space-3) var(--space-4); transition: background-color var(--dur-fast) var(--ease-standard); }
+   a description or a compact window (data-density='compact' on html; on a wrapper in the gallery) changes only the padding. A group
+   sets --item-step for the rows in it: their content moves to the right, their fill keeps the width of the list. */
+.ui-item { position: relative; display: flex; align-items: center; gap: var(--space-2); padding: var(--space-3) var(--space-4) var(--space-3) calc(var(--space-4) + var(--item-step, 0px)); transition: background-color var(--dur-fast) var(--ease-standard); }
 .ui-item--line { min-height: var(--control-h-md); }
 .ui-item--two { min-height: var(--item-h-two); }
 .ui-item--setting { min-height: var(--item-h-setting); padding: var(--space-4) var(--space-6); font-size: var(--text-lg); }
-[data-density='compact'] .ui-item { padding-top: var(--space-2); padding-bottom: var(--space-2); }
+/* Under another row: in line with its name, its media in the middle of the column of the face. */
+.ui-item--sub { min-height: var(--row-h); padding-top: var(--space-1); padding-bottom: var(--space-1); font-size: var(--text-sm); }
+.ui-item--sub > .ui-item-row > .ui-item-media { width: var(--item-lead, var(--list-face)); }
+.ui-item--sub:not(.is-selected) .ui-item-title { color: var(--text-secondary); }
+[data-density='compact'] .ui-item:not(.ui-item--sub) { padding-top: var(--space-2); padding-bottom: var(--space-2); }
 .ui-item.is-clickable { cursor: pointer; }
 
 .ui-item-row {
@@ -30,6 +35,8 @@
 .ui-item-title, .ui-item-description { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ui-item-title { color: var(--text-primary); }
 .ui-item--two .ui-item-title { font-weight: var(--weight-medium); }
+/* Where the user is, with the fill on a row under it. */
+.ui-item[aria-current='true']:not(.is-selected) .ui-item-title { font-weight: var(--weight-semibold); }
 .ui-item-description { color: var(--text-secondary); font-size: var(--text-sm); }
 /* A setting says in whole sentences what it does. */
 .ui-item--setting .ui-item-title, .ui-item--setting .ui-item-description { overflow: visible; white-space: normal; overflow-wrap: anywhere; }
@@ -37,6 +44,8 @@
   display: inline-flex; align-items: center; gap: var(--space-2); flex: none;
   color: var(--text-secondary); font-size: var(--text-sm); white-space: nowrap;
 }
+/* A state that has nothing to say takes no room. */
+.ui-item-meta:empty { display: none; }
 .ui-item-actions {
   display: inline-flex; align-items: center; gap: var(--space-1); flex: none; opacity: 0;
   transition: opacity var(--dur-fast) var(--ease-standard);

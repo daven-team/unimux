@@ -6,16 +6,18 @@
   border: 0; border-radius: var(--radius-lg); background: transparent; color: var(--text-secondary); font-family: var(--font-ui); font-size: var(--text-sm); line-height: 1.4; cursor: pointer;
 }
 .ui-picture-choice__label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ui-picture-choice__note { max-width: 100%; margin-top: calc(-1 * var(--space-4)); overflow: hidden; color: var(--text-muted); font-size: var(--text-sm); font-weight: var(--weight-regular); text-overflow: ellipsis; white-space: nowrap; }
 .ui-picture-choice__option:hover:not(:disabled), .ui-picture-choice__option.is-hover { background: var(--surface-hover); color: var(--text-primary); }
 .ui-picture-choice__option.is-chosen, .ui-picture-choice__option.is-chosen:hover:not(:disabled) { outline: var(--spinner-stroke) solid var(--primary); background: var(--surface-selected); color: var(--text-primary); }
 .ui-picture-choice__option:focus-visible, .ui-picture-choice__option.is-focus { outline: 1px solid var(--focus-line); box-shadow: var(--focus-ring); }
 .ui-picture-choice__option:disabled { opacity: .45; cursor: default; }
 
-.ui-picture-choice--cards { grid-template-columns: repeat(4, 128px); justify-content: center; gap: var(--space-5); width: 100%; max-width: 548px; }
+.ui-picture-choice--cards { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-5); width: 100%; max-width: 548px; }
+.ui-picture-choice--cards > .ui-picture-choice__option { width: 128px; }
 .ui-picture-choice--cards > .ui-picture-choice__option { gap: var(--space-6); padding: var(--space-8) var(--space-4) var(--space-6); border: 1px solid var(--border-subtle); background: var(--surface-card); color: var(--text-primary); font-size: var(--text-md); font-weight: var(--weight-medium); }
 .ui-picture-choice--cards > .ui-picture-choice__option:hover:not(:disabled), .ui-picture-choice--cards > .ui-picture-choice__option.is-hover { background: var(--surface-field); }
 @container (max-width: 547px) {
-  .ui-picture-choice--cards { grid-template-columns: repeat(2, 128px); gap: var(--space-4); }
+  .ui-picture-choice--cards { max-width: 268px; gap: var(--space-4); }
 }
 
 /* A low window: smaller pictures leave the room to the fields. */

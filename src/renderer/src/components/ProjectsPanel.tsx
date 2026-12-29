@@ -83,7 +83,7 @@ function FolderTile({ projects }: { projects: Project[] }) {
 /** A quieter row under a project (more grids, a missing folder): a small icon and one line. */
 function SubRow({ icon, danger, label, onClick }: { icon?: IconName; danger?: boolean; label: string; onClick: () => void }) {
   return (
-    <Item className="projects-sub" media={icon ? <Icon name={icon} size={12} /> : <span className="projects-sub-gap" />} onClick={onClick}
+    <Item density="sub" className="list-sub projects-sub" media={icon ? <Icon name={icon} size={12} /> : null} onClick={onClick}
       title={<span className={cx('projects-sub-name', danger && 'is-danger')}>{label}</span>} />
   );
 }
@@ -105,10 +105,11 @@ function TabList({ project, active, countsOf }: { project: Project; active: bool
           <Item
             key={t.id}
             testId={`project-grid-${t.id}`}
-            className="projects-sub"
+            density="sub"
+            className="list-sub projects-sub"
             selected={on}
             media={<Icon name="grid" size={12} />}
-            title={<span data-testid="grid-name" className={cx('projects-sub-name', on && 'is-current')} title={`${t.name} · ${describeLayout(t.layout)}`}>{t.name}</span>}
+            title={<span data-testid="grid-name" className="projects-sub-name" title={`${t.name} · ${describeLayout(t.layout)}`}>{t.name}</span>}
             meta={<StatusBadges counts={counts} />}
             onContextMenu={(e) => {
               e.preventDefault();
@@ -245,7 +246,7 @@ export function ProjectsPanel({ resize }: PanelProps) {
     const rowOf = (e: React.DragEvent) => e.currentTarget.querySelector<HTMLElement>('.projects-row')!;
     const editIcon = tr('Edytuj ikonę projektu {name}', { name: p.name });
     return (
-      <div key={p.id} data-project-id={p.id} className={cx('projects-group', dragId === p.id && 'is-dragging', zone && `is-drop-${zone}`)}
+      <div key={p.id} data-project-id={p.id} className={cx('list-block projects-group', dragId === p.id && 'is-dragging', zone && `is-drop-${zone}`)}
         onDragOver={(e) => {
           if (!dragging(e)) return;
           e.preventDefault();
@@ -264,7 +265,9 @@ export function ProjectsPanel({ resize }: PanelProps) {
         <Item
           testId={`project-item-${p.id}`}
           className={cx('projects-row', gone && 'is-missing')}
-          selected={active}
+          // The grid on the screen has the fill, not the project over it too.
+          selected={active && !p.tabs.some((t) => t.id === p.activeTabId)}
+          aria-current={active ? 'true' : undefined}
           media={
             <button type="button" title={editIcon} aria-label={editIcon} draggable={false} onDoubleClick={(e) => e.stopPropagation()}
               onClick={(e) => { e.stopPropagation(); setUi({ modal: { kind: 'project', projectId: p.id } }); }}>
@@ -313,7 +316,7 @@ export function ProjectsPanel({ resize }: PanelProps) {
     const zone = over?.id === folder.id && dragId !== folder.id ? over.zone : null;
     return (
       <div key={folder.id} data-folder-id={folder.id} className={cx('projects-folder', !folder.collapsed && 'is-open', dragId === folder.id && 'is-dragging')}>
-        <div className={cx('projects-group', 'projects-folder-head', zone && `is-drop-${zone}`, osOver === folder.id && 'is-os-over')}
+        <div className={cx('list-block projects-group projects-folder-head', zone && `is-drop-${zone}`, osOver === folder.id && 'is-os-over')}
           onDragOver={(e) => {
             if (osDrag(e)) {
               e.preventDefault();
@@ -364,9 +367,9 @@ export function ProjectsPanel({ resize }: PanelProps) {
           />
         </div>
         {!folder.collapsed && (
-          <div className="projects-folder-body">
+          <div className="list-group">
             {inside.map((p) => renderProject(p, folder.id))}
-            {!inside.length && <div className="projects-folder-empty">{tr("Przeciągnij tu projekt")}</div>}
+            {!inside.length && <p className="list-group__hint">{tr("Przeciągnij tu projekt")}</p>}
           </div>
         )}
       </div>
@@ -406,16 +409,16 @@ export function ProjectsPanel({ resize }: PanelProps) {
         }}
       >
         {needs.rows.length > 0 && (
-          <PanelList role="tree" ariaLabel={tr('Potrzebują Cię')} className="projects-needs">
+          <PanelList role="tree" flows ariaLabel={tr('Potrzebują Cię')}>
             <NeedsGroup needs={needs} now={now} limit={NEEDS_SHOWN} more={(n) => tr('jeszcze {n}', { n })} />
           </PanelList>
         )}
         {tree.length > 0 && (
-          <PanelList ariaLabel={tr('Projekty')} className="projects-list">
+          <PanelList flows ariaLabel={tr('Projekty')} className="projects-list">
             {tree.map((item) => item.kind === 'project' ? renderProject(item.project, null) : renderFolder(item))}
           </PanelList>
         )}
-        {projects.length > 0 && <div className={cx('projects-drop-space', over?.id === null && 'is-drop-end')} aria-hidden="true" />}
+        {projects.length > 0 && <div className={cx('list-drop-space', over?.id === null && 'is-drop-end')} aria-hidden="true" />}
       </div>
       {osOver !== null && <div className="projects-os-drop" aria-hidden="true">{osOver ? tr('Upuść, aby dodać do folderu') : tr('Upuść folder, aby dodać go jako projekt')}</div>}
     </div>

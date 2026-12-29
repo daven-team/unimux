@@ -6,7 +6,7 @@ import './SectionLabel.css';
 export type SectionLabelProps = CommonProps & {
   children: ReactNode;
   /** How many there are, said quietly after the name. */
-  count?: number | string;
+  count?: ReactNode;
   /** A heading where the group is a part of the page; a plain line (default) in a list that names its groups itself. */
   as?: 'div' | 'h3' | 'h4';
   id?: string;
@@ -17,7 +17,7 @@ export function SectionLabel({ children, count, as: Tag = 'div', id, testId, cla
   return (
     <Tag id={id} className={cx('ui-section-label', className)} data-testid={testId}>
       <span className="ui-section-label__name">{children}</span>
-      {count !== undefined ? <span className="ui-section-label__count">{count}</span> : null}
+      {count != null ? <span className="ui-section-label__count">{count}</span> : null}
     </Tag>
   );
 }

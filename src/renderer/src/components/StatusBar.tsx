@@ -39,7 +39,7 @@ export function StatusBar() {
   return (
     <footer className="statusbar" data-testid="statusbar" data-keeps-clear="">
       {currentVersion && (
-        <Button variant="ghost" size="sm" testId="status-version" className="statusbar-version" loading={isBusy} keepsFocus onClick={() => void look()}
+        <Button variant="ghost" size="xs" testId="status-version" className="statusbar-version" loading={isBusy} keepsFocus onClick={() => void look()}
           aria-label={[`v${currentVersion}`, ...hints].join('. ')} title={hints.join('\n')}>
           {!isBusy && <span className={cx('statusbar-dot', isUpToDate(known, currentVersion) && 'is-ok')} aria-hidden="true" />}v{currentVersion}
         </Button>
@@ -49,7 +49,7 @@ export function StatusBar() {
         <span role="status">{!isTold && <Clip>{text}</Clip>}</span>
         {isTold && <span aria-hidden="true"><Clip>{text}</Clip></span>}
       </span>
-      <Button variant="ghost" size="sm" icon="changelog" testId="status-news" onClick={() => setUi({ modal: { kind: 'changelog' } })}>{tr('Co nowego')}</Button>
+      <Button variant="ghost" size="xs" icon="changelog" testId="status-news" onClick={() => setUi({ modal: { kind: 'changelog' } })}>{tr('Co nowego')}</Button>
     </footer>
   );
 }

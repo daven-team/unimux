@@ -9,13 +9,13 @@
 .shell-rail-view { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; overflow: auto; background: var(--surface-page); }
 
 /* SH-2.1: the rail's "..." menu (the tile menu is the window's context menu). */
-.ui-popover.shell-rail-more { width: 240px; padding: var(--space-2); }
+.shell-rail-more { width: 240px; }
 .shell-rail-more .ui-item-media svg { width: 16px; height: 16px; }
-.shell-rail-more .ui-panel-list { padding: 0; overflow: visible; }
+.shell-rail-more .ui-panel-list { margin: calc(-1 * var(--space-2)); overflow: visible; }
 /* The hint in the row of what is open: all of it, on two lines when it is long. */
 .shell-rail-more .ui-item-description { white-space: normal; }
 /* The count of a page stands in its row, not over its icon. */
-.shell-rail-more .ui-badge.rail-badge { position: static; }
+.shell-rail-more .rail-badge { position: static; }
 /* A pinned page keeps its pin button on screen, so the menu tells at a glance which pages have a tile. */
 .shell-rail-more .ui-item.is-pinned .ui-item-actions { opacity: 1; }
 
@@ -32,7 +32,6 @@
 .shell-usage-card { gap: var(--space-6); }
 .shell-usage-card > .shell-usage-provider + .shell-usage-provider { padding-top: var(--space-5); border-top: 1px solid var(--border-subtle); }
 .shell-usage-provider, .shell-usage-account { gap: var(--space-4); }
-.shell-usage-card .shell-usage-account + .shell-usage-account { padding-top: var(--space-3); border-top: 1px solid var(--border-subtle); }
 .shell-usage-head { display: flex; align-items: center; gap: var(--space-4); min-width: 0; min-height: var(--control-h-sm); }
 .shell-usage-head > .provider-icon { flex: none; }
 .shell-usage-names { flex: 1; }

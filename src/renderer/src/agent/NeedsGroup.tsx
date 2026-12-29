@@ -9,9 +9,9 @@ import { useI18n } from '../i18n';
 import { openWorkflowRun } from '../routines/openRuns';
 import { setAppMode } from '../shell/appModeActions';
 import { useStore } from '../store';
-import { Badge } from '../ui/Badge';
 import { Icon } from '../ui/Icon';
 import { Item } from '../ui/Item';
+import { SectionLabel } from '../ui/SectionLabel';
 import { revealWaiting } from '../waiting';
 import { ListRow, RowTile } from './ListRow';
 import type { Needs } from './needsFeed';
@@ -107,7 +107,7 @@ export function NeedsGroup({ needs: { rows, count, threads, questions }, now, li
   }
   return (
     <div ref={box} role="group" aria-label={tr('Potrzebują Cię')} className="needs-group" data-testid="needs-group">
-      <div className="needs-group__head" aria-hidden="true">{tr('Potrzebują Cię')}{count > 0 && <Badge testId="needs-count">{count}</Badge>}</div>
+      <div aria-hidden="true"><SectionLabel count={count > 0 ? <span data-testid="needs-count">{count}</span> : null}>{tr('Potrzebują Cię')}</SectionLabel></div>
       <Suspense fallback={null}>
         {shown.map((row) => {
           switch (row.kind) {
@@ -119,7 +119,7 @@ export function NeedsGroup({ needs: { rows, count, threads, questions }, now, li
         })}
       </Suspense>
       {shown.length < rows.length && (
-        <Item className="list-sub" testId="needs-more" title={more(rows.length - shown.length)} onClick={showAll} />
+        <Item density="sub" className="list-sub" testId="needs-more" title={more(rows.length - shown.length)} onClick={showAll} />
       )}
     </div>
   );

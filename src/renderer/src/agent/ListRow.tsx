@@ -75,23 +75,24 @@ export function ListRow({ testId, media, name, nameField, fold, mark, about, lin
   return (
     <Item
       {...rest}
+      density="two"
       ref={row}
       className={cx('list-row', onNewChat && 'has-plus', className)}
       testId={testId}
       aria-label={nameField ? undefined : label}
       media={media}
       title={(
-        <>
+        <span className="list-row__first">
           {fold && <span className="list-row__fold" aria-hidden="true">{fold}</span>}
           {nameField ?? <span data-testid="list-row-name" className="list-row__name" title={about}>{name}{mark && <span className="list-row__mark"> {mark}</span>}</span>}
           {hasTime && <span data-testid="list-row-time" className="list-row__time" title={new Date(at).toLocaleString(language)}>{timeLabel(at, now, language, tr)}</span>}
-        </>
+        </span>
       )}
       description={line || action || unread > 0 || isWorking || isUnseen ? (
-        <>
+        <span className="list-row__second">
           <span data-testid="list-row-line" className={cx('list-row__line', line?.tone && `is-${line.tone}`)} title={line?.text}>{action ?? line?.text}</span>
           <RowState unread={unread} isWorking={isWorking} isUnseen={isUnseen} />
-        </>
+        </span>
       ) : undefined}
       // The same as in the menu of the row, which the keyboard opens: a button of every row would be a stop of its own.
       actions={onNewChat && <span aria-hidden="true"><IconButton icon="compose" size="sm" label={tr('Nowy czat')} tabIndex={-1} testId={`${testId}-plus`} onClick={onNewChat} /></span>}

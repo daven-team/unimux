@@ -2,7 +2,7 @@ import type { ButtonHTMLAttributes, MouseEvent, ReactNode, Ref } from 'react';
 import { BusyRing } from './Spinner';
 import { Icon, type IconSize } from './Icon';
 import type { IconName } from './icons/registry';
-import type { CommonProps, IconButtonSize, Size } from './types';
+import type { CommonProps, IconButtonSize } from './types';
 import { cx } from './cx';
 import './Button.css';
 
@@ -13,7 +13,7 @@ type NativeButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'type' | 
 
 export type ButtonProps = CommonProps & NativeButtonProps & {
   variant?: ButtonVariant;
-  size?: Size;
+  size?: IconButtonSize;
   icon?: IconName;
   iconRight?: IconName;
   /** Shows the busy ring instead of the icon and blocks clicks until the work is done. */
@@ -31,7 +31,7 @@ export type ButtonProps = CommonProps & NativeButtonProps & {
 /** The icon size that goes with a control size. */
 export const ICON_SIZE: Record<IconButtonSize, IconSize> = { xs: 12, sm: 14, md: 16, lg: 16 };
 
-/** A text button: primary, secondary (default), ghost, danger or link, in three sizes, with an optional icon and loading state. */
+/** A text button: primary, secondary (default), ghost, danger or link, in three sizes (and `xs` for the bar at the bottom), with an optional icon and loading state. */
 export function Button({ variant = 'secondary', size = 'md', icon, iconRight, loading = false, keepsFocus = false, disabled = false, type = 'button', title, onClick, children, testId, className, ref, ...rest }: ButtonProps) {
   const isHeld = loading && keepsFocus && !disabled;
   return (

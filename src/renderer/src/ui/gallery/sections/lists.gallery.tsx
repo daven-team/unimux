@@ -118,7 +118,7 @@ function EmptyPanel() {
   );
 }
 
-/** The three heights of a row. */
+/** The heights of a row, and rows under a row. */
 function Densities() {
   const [on, setOn] = useState(true);
   return (
@@ -126,7 +126,9 @@ function Densities() {
       <PanelHeader title="Densities" />
       <PanelList ariaLabel="Densities">
         <Item title="One line" media={<Icon name="folder" size={16} />} meta="12:04" onClick={noop} />
-        <Item density="two" title="Two lines beside a face" description="What it said last, or what it is doing" media={<span style={face} />} meta="12:04" onClick={noop} selected />
+        <Item density="two" title="Two lines beside a face" description="What it said last, or what it is doing" media={<span style={face} />} meta="12:04" onClick={noop} aria-current="true" />
+        <Item density="sub" title="Under it, in line with its name" meta="12:04" onClick={noop} selected />
+        <Item density="sub" title="With an icon in the column of the face" media={<Icon name="grid" size={12} />} onClick={noop} />
         <Item density="setting" title="A setting" description="One sentence that says what it does; a long one wraps and is never cut." meta={<Switch label="A setting" checked={on} onChange={setOn} />} />
       </PanelList>
     </div>
@@ -144,6 +146,7 @@ function TabsSamples() {
     <div style={column}>
       <Sample label="SegmentedControl tabs: views of one place">
         <div><SegmentedControl tabs ariaLabel="Chats" value={view} onChange={setView} options={[{ value: 'all', label: 'All' }, { value: 'unread', label: 'Unread', badge: 3 }]} /></div>
+        <div><SegmentedControl tabs fill size="sm" ariaLabel="Agents" value={view} onChange={setView} options={[{ value: 'all', label: 'All (fill)' }, { value: 'unread', label: 'Unread', badge: 3 }]} /></div>
         <div><SegmentedControl tabs size="sm" ariaLabel="Views of the server" value={part} onChange={setPart} options={[{ value: 'info', label: 'Info', icon: 'info' }, { value: 'slow', label: 'Slow commands', badge: 12 }, { value: 'clients', label: 'Clients', badge: <Badge tone="danger">error</Badge> }]} /></div>
       </Sample>
       <Sample label="WindowTabs: open things, any number of them; the row scrolls">

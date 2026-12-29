@@ -684,7 +684,7 @@ export const SURFACES = [
     },
   },
   {
-    // Plan 02 CL-2.4: the title bar (logo, menu bar, the panel toggles) on the chrome surface with its subtle bottom line; the
+    // Plan 02 CL-2.4: the title bar (logo, menu bar, the panel toggles) on the chrome surface, one with the tabs and the list, so without a line; the
     // buttons keep the title bar height of the controls (--control-h-md).
     id: 'titlebar',
     root: tid('titlebar'),
@@ -699,7 +699,7 @@ export const SURFACES = [
         if (!bar) return ['the title bar is missing'];
         const css = getComputedStyle(bar);
         if (css.backgroundColor !== token('--surface-chrome')) out.push('the title bar is ' + css.backgroundColor + ', --surface-chrome is ' + token('--surface-chrome'));
-        if (css.borderBottomColor !== token('--border-subtle')) out.push('the title bar line is ' + css.borderBottomColor + ', --border-subtle is ' + token('--border-subtle'));
+        if (css.borderBottomWidth !== '0px') out.push('the title bar has a line under it');
         const height = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--control-h-md'));
         for (const id of ['titlebar-search', 'titlebar-sidebar', 'titlebar-settings']) {
           const h = [...bar.querySelectorAll('[data-testid]')].find((el) => el.dataset.testid === id)?.getBoundingClientRect().height;
@@ -712,8 +712,8 @@ export const SURFACES = [
     },
   },
   {
-    // Plan 02 CL-2.4: the workspace tabs strip on the chrome surface: tabs without pills (--radius-sm), the active one on
-    // --surface-card in --text-primary, the others in --text-secondary. The icon of a grid may show the user's own colour; the
+    // Plan 02 CL-2.4: the workspace tabs strip on the chrome surface: tabs as in ui/WindowTabs.css (--radius-sm), the active one on
+    // --surface-selected in --text-primary, the others in --text-secondary. The icon of a grid may show the user's own colour; the
     // masks of the status marks hold luminance, not paint (as in the `cell` surface).
     id: 'workspace-tabs',
     root: tid('workspace-tabs'),
@@ -733,7 +733,7 @@ export const SURFACES = [
         if (!active) out.push('no active tab');
         else {
           const css = getComputedStyle(active);
-          if (css.backgroundColor !== token('--surface-card')) out.push('the active tab is ' + css.backgroundColor + ', not --surface-card');
+          if (css.backgroundColor !== token('--surface-selected')) out.push('the active tab is ' + css.backgroundColor + ', not --surface-selected');
           if (css.color !== token('--text-primary')) out.push('the active tab text is ' + css.color + ', not --text-primary');
           const radius = getComputedStyle(document.documentElement).getPropertyValue('--radius-sm').trim();
           if (css.borderTopLeftRadius !== radius) out.push('the active tab radius is ' + css.borderTopLeftRadius + ', not --radius-sm ' + radius);
@@ -747,7 +747,7 @@ export const SURFACES = [
     },
   },
   {
-    // The bar at the bottom (the version, "What's new") on the chrome surface with its subtle top line.
+    // The bar at the bottom (the version, "What's new") on the chrome surface, without a line over it.
     id: 'statusbar',
     root: tid('statusbar'),
     async open(page) {
@@ -763,7 +763,7 @@ export const SURFACES = [
         if (!bar) return ['the status bar is missing'];
         const css = getComputedStyle(bar);
         if (css.backgroundColor !== token('--surface-chrome')) out.push('the status bar is ' + css.backgroundColor + ', --surface-chrome is ' + token('--surface-chrome'));
-        if (css.borderTopColor !== token('--border-subtle')) out.push('the status bar line is ' + css.borderTopColor + ', --border-subtle is ' + token('--border-subtle'));
+        if (css.borderTopWidth !== '0px') out.push('the status bar has a line over it');
         const { bottom, height } = bar.getBoundingClientRect();
         if (Math.abs(height - 24) > 0.5) out.push('the status bar is ' + height + 'px high, not 24px');
         if (Math.abs(bottom - innerHeight) > 0.5) out.push('the status bar does not end at the bottom of the window');
@@ -803,7 +803,10 @@ export const SURFACES = [
         if (css.borderRightColor !== token('--border-subtle') || css.borderRightWidth !== '1px') out.push('the divider is ' + css.borderRightWidth + ' ' + css.borderRightColor + ', not 1px --border-subtle');
         const row = document.querySelector(${js(tid('project-item-look'))});
         if (row?.getAttribute('aria-current') !== 'true') out.push('the active project is not current');
-        else if (getComputedStyle(row).backgroundColor !== token('--surface-selected')) out.push('the active project is ' + getComputedStyle(row).backgroundColor + ', not --surface-selected');
+        // Its grid that is open has the fill, not both of them.
+        const grid = document.querySelector(${js(tid('project-grid-look-grid'))});
+        if (row && getComputedStyle(row).backgroundColor !== 'rgba(0, 0, 0, 0)') out.push('the project of the open grid is filled too: ' + getComputedStyle(row).backgroundColor);
+        if (grid && getComputedStyle(grid).backgroundColor !== token('--surface-selected')) out.push('the open grid is ' + getComputedStyle(grid).backgroundColor + ', not --surface-selected');
         for (const name of sidebar.querySelectorAll('[data-testid="project-name"], [data-testid="grid-name"]')) {
           const box = name.getBoundingClientRect(), panel = sidebar.getBoundingClientRect();
           if (!box.width || box.right > panel.right) out.push('the name ' + name.textContent + ' leaves the panel');
@@ -1757,8 +1760,8 @@ export const SURFACES = [
         if (!bar || !tab || !attach) return ['the title bar, its tab or "attach back" is missing'];
         const bars = getComputedStyle(bar), tabs = getComputedStyle(tab);
         if (bars.backgroundColor !== token('--surface-chrome')) out.push('the title bar is ' + bars.backgroundColor + ', not --surface-chrome');
-        if (bars.borderBottomColor !== token('--border-subtle')) out.push('the title bar line is ' + bars.borderBottomColor + ', not --border-subtle');
-        if (tabs.backgroundColor !== token('--surface-card')) out.push('the tab is ' + tabs.backgroundColor + ', not --surface-card');
+        if (bars.borderBottomWidth !== '0px') out.push('the title bar has a line under it');
+        if (tabs.backgroundColor !== token('--surface-selected')) out.push('the tab is ' + tabs.backgroundColor + ', not --surface-selected');
         const height = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--control-h-sm'));
         for (const [name, el] of [['the tab', tab], ['"attach back"', attach]]) {
           const box = el.getBoundingClientRect(), b = bar.getBoundingClientRect();

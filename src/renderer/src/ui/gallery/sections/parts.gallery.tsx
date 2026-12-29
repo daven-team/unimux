@@ -42,6 +42,7 @@ function Heads() {
         <WorkHead mark="database" path={['atlas (local)', 'products']} state="Read only" action={{ label: 'Run', icon: 'play', primary: true, onClick: noop }} more={more} />
       </div>
       <div style={{ flex: 'none', width: 240, background: 'var(--surface-sidebar)' }}>
+        <PanelHeader lead={<IconButton icon="chevron-left" label="Back" size="sm" />} title="user:1" extra={<span style={{ flex: 1, color: 'var(--text-muted)', fontSize: 'var(--text-xs)' }}>hash</span>} actions={<IconButton icon="more-horizontal" label="More for the key" size="sm" />} />
         <PanelHeader title="Library" subtitle="24 notes and prompts" actions={<IconButton icon="plus" label="Add a note" size="sm" />} />
         <PanelList ariaLabel="Library"><SectionLabel count={1}>Pinned</SectionLabel><Item title="Release checklist" media={<Icon name="note" size={16} />} onClick={noop} /></PanelList>
       </div>

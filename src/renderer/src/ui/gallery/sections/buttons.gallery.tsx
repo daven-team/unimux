@@ -99,6 +99,8 @@ function ButtonsGallery() {
         <Button iconRight="external">Open</Button>
         <Button variant="ghost" icon="refresh">Refresh</Button>
       </div>
+      <h3 style={heading}>Button, size xs (the bar at the bottom)</h3>
+      <div style={row}><Button variant="ghost" size="xs">v1.3.0</Button><Button variant="ghost" size="xs" icon="changelog">What is new</Button><Button variant="ghost" size="xs" loading>v1.3.0</Button></div>
       {(['xs', ...SIZES] as const).map((size) => (
         <div key={size}>
           <h3 style={heading}>IconButton, size {size}</h3>

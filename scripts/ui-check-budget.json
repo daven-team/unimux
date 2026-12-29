@@ -212,9 +212,6 @@
     }
   },
   "rules": {
-    "agent/agentList.css": {
-      "uiOverride": 2
-    },
     "agent/assistantMarkdown.css": {
       "ownLine": 2,
       "cardNoEdge": 1
@@ -242,9 +239,6 @@
       "uiOverride": 6,
       "ownLine": 2,
       "ownRow": 1
-    },
-    "agent/listRow.css": {
-      "uiOverride": 6
     },
     "agent/mediaViewer.css": {
       "uiOverride": 4,
@@ -395,10 +389,6 @@
     "components/projectIcon.css": {
       "ownLine": 1
     },
-    "components/projectsPanel.css": {
-      "uiOverride": 2,
-      "ownLine": 1
-    },
     "components/promptQueue.css": {
       "uiOverride": 1,
       "ownLine": 2,
@@ -422,7 +412,7 @@
       "ownLine": 2
     },
     "components/sidebar.css": {
-      "ownLine": 2,
+      "ownLine": 1,
       "ownRow": 1
     },
     "components/ssh/ssh.css": {
@@ -448,12 +438,8 @@
     "components/ssh/sshTheme.css": {
       "ownLine": 1
     },
-    "components/startScreen.css": {
-      "uiOverride": 2
-    },
     "components/statusBar.css": {
-      "uiOverride": 2,
-      "ownLine": 1
+      "uiOverride": 1
     },
     "components/tabSwitcher.css": {
       "uiOverride": 2
@@ -466,8 +452,7 @@
       "cardNoEdge": 2
     },
     "components/titleBar.css": {
-      "ownLine": 3,
-      "ownRow": 1
+      "ownLine": 1
     },
     "components/updateChip.css": {
       "uiOverride": 1,
@@ -475,9 +460,6 @@
     },
     "components/updater.css": {
       "ownLine": 1
-    },
-    "components/waitingPanel.css": {
-      "uiOverride": 1
     },
     "dashboard/dashboard.css": {
       "uiOverride": 11,
@@ -526,12 +508,11 @@
       "ownLine": 1
     },
     "shell/shell.css": {
-      "uiOverride": 5,
-      "ownLine": 2,
+      "uiOverride": 3,
+      "ownLine": 1,
       "ownRow": 1
     },
     "shell/toolStrip.css": {
-      "uiOverride": 1,
       "ownLine": 1
     },
     "starterGallery/starterGallery.css": {
@@ -993,10 +974,6 @@
     {
       "class": "edge-snippets",
       "reason": "the panel whose edge is dragged (PanelResizeHandle.tsx: edge-${panel})"
-    },
-    {
-      "class": "brand-fx-*",
-      "reason": "the colour theme of the logo effect (Brand.tsx)"
     },
     {
       "class": "uw-kept",

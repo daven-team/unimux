@@ -11,6 +11,7 @@ import { useI18n } from '../i18n';
 import { toast } from '../store';
 import { cx } from '../ui/cx';
 import { IconButton } from '../ui/IconButton';
+import { PanelHeader } from '../ui/Panel';
 import { DetailContext } from './detailContext';
 import { closeDetail, closeRight, dropDetailsOf, fileKey, HISTORY_SLOT, setPlaced, useFrame, useRightPanel } from './rightPanelStore';
 import { RIGHT_DETAILS, RIGHT_TABS, type RightTabEntry } from './rightRegistry';
@@ -126,17 +127,18 @@ export function RightPanel({ resize }: { resize?: PanelResizeProps }) {
       {resize && !over && <PanelResizeHandle {...resize} />}
       <aside ref={panel} className="right-panel" data-testid="right-panel" aria-label={name}
         onKeyDown={(e) => { if (e.key === 'Escape') onEscape(e); }}>
-        <header className="right-panel__head">
-          {isOverTab && <IconButton className="right-panel__back" icon="chevron-left" size="sm" testId="right-panel-back" label={tr('Wróć')} onClick={() => void closeDetail()} />}
-          <h2 className="right-panel__title" data-testid="right-panel-title" title={entry?.head ? undefined : name}>{entry?.head ? <entry.head /> : name}</h2>
-          <span ref={setHead} className="right-panel__extra" />
-          {detail && RIGHT_DETAILS[detail.kind].canGrow && (
-            <IconButton icon="width" size="sm" testId="right-panel-grow" label={isGrown ? tr('Mniejszy') : tr('Większy')} onClick={() => useRightPanel.setState({ grown: isGrown ? null : detail.owner })} />
-          )}
-          {entry?.actions && <entry.actions />}
-          {/* Over a tab the way back closes the detail. */}
-          {!isOverTab && <IconButton className="right-panel__close" icon="close" size="sm" testId="right-panel-close" label={tr('Zamknij')} onClick={closeRight} />}
-        </header>
+        <PanelHeader className="right-panel__head"
+          lead={isOverTab && <IconButton className="right-panel__back" icon="chevron-left" size="sm" testId="right-panel-back" label={tr('Wróć')} onClick={() => void closeDetail()} />}
+          title={<span data-testid="right-panel-title" title={entry?.head ? undefined : name}>{entry?.head ? <entry.head /> : name}</span>}
+          extra={<span ref={setHead} className="right-panel__extra" />}
+          actions={<>
+            {detail && RIGHT_DETAILS[detail.kind].canGrow && (
+              <IconButton icon="width" size="sm" testId="right-panel-grow" label={isGrown ? tr('Mniejszy') : tr('Większy')} onClick={() => useRightPanel.setState({ grown: isGrown ? null : detail.owner })} />
+            )}
+            {entry?.actions && <entry.actions />}
+            {/* Over a tab the way back closes the detail. */}
+            {!isOverTab && <IconButton className="right-panel__close" icon="close" size="sm" testId="right-panel-close" label={tr('Zamknij')} onClick={closeRight} />}
+          </>} />
         {tab && (
           <div key={tab} id={RIGHT_PANEL_ID} className="right-panel__content" role="tabpanel" aria-label={tr(RIGHT_TABS[tab].title)} hidden={detail !== null}>
             <ErrorBoundary name={`right-${tab}`} fallback={(retry) => <PanelFallback retry={retry} />}><Content entry={RIGHT_TABS[tab]} slot={HISTORY_SLOT} onEscape={onEscape} /></ErrorBoundary>

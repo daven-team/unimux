@@ -22,15 +22,19 @@ export type ItemProps = CommonProps & NativeDivProps & {
   actions?: ReactNode;
   /**
    * How high the row is at least: one `line` (--control-h-md, the default), `two` beside a face (--item-h-two), a `setting` with its
-   * control at the end (--item-h-setting). A virtual list, which places its rows itself, draws them with the class `ui-row`.
+   * control at the end (--item-h-setting), `sub` under another row (--row-h): its text stands under the name of that row, its media
+   * in the column of the face, which is --item-lead wide (--list-face, unless the list says otherwise). A virtual list, which
+   * places its rows itself, draws them with the class `ui-row`.
    */
-  density?: 'line' | 'two' | 'setting';
+  density?: 'line' | 'two' | 'setting' | 'sub';
   selected?: boolean;
   /** Runs on a click anywhere on the row except the actions, and on Enter or Space on the focused row. */
   onClick?: (e: MouseEvent<HTMLElement> | KeyboardEvent<HTMLElement>) => void;
   /** Inside a listbox the id goes to the option itself, so a search field can name it in aria-activedescendant. */
   id?: string;
   onKeyDown?: (e: KeyboardEvent<HTMLElement>) => void;
+  /** Where the user is, without the fill: a row under this one has it. The name is a step stronger. */
+  'aria-current'?: 'true';
   draggable?: boolean;
   ref?: Ref<HTMLDivElement>;
 };
@@ -44,7 +48,7 @@ const FOCUSABLE = 'a[href], button, input, select, textarea, [tabindex]';
  * aria-current when selected; outside any PanelList a plain row. An `id` goes on the element with the role (inside a
  * listbox the option, so aria-activedescendant can name it).
  */
-export function Item({ title, media, description, meta, actions, density = 'line', selected = false, onClick, onKeyDown, onContextMenu, draggable, id, testId, className, ref, ...rest }: ItemProps) {
+export function Item({ title, media, description, meta, actions, density = 'line', selected = false, onClick, onKeyDown, onContextMenu, draggable, 'aria-current': current, id, testId, className, ref, ...rest }: ItemProps) {
   const listRole = useContext(PanelListContext);
   const actionsRef = useRef<HTMLDivElement | null>(null);
   const listbox = listRole === 'listbox';
@@ -72,7 +76,7 @@ export function Item({ title, media, description, meta, actions, density = 'line
 
   const body = (
     <>
-      {media != null ? <span className="ui-item-media">{media}</span> : null}
+      {media != null || density === 'sub' ? <span className="ui-item-media">{media}</span> : null}
       <span className="ui-item-text">
         <span className="ui-item-title">{title}</span>
         {description != null ? <span className="ui-item-description">{description}</span> : null}
@@ -107,7 +111,7 @@ export function Item({ title, media, description, meta, actions, density = 'line
       ref={ref}
       role={rowRole}
       aria-selected={listRole === 'tree' ? selected : undefined}
-      aria-current={listRole !== 'tree' && selected ? true : undefined}
+      aria-current={listRole !== 'tree' && selected ? true : current}
       className={cx('ui-row', 'ui-item', `ui-item--${density}`, selected && 'is-selected', onClick && 'is-clickable', className)}
       data-testid={testId}
       draggable={draggable}

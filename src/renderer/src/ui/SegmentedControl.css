@@ -26,6 +26,9 @@
 .ui-segmented--wrap > .ui-segmented__option { height: calc(var(--control-h-md) - 2 * var(--space-1) - 2px); }
 .ui-segmented--wrap.ui-segmented--sm > .ui-segmented__option { height: calc(var(--control-h-sm) - 2 * var(--space-1) - 2px); }
 
+.ui-segmented--fill { display: flex; }
+.ui-segmented--fill > .ui-segmented__option { flex: 1 1 auto; }
+
 .ui-segmented__option:hover:not(:disabled), .ui-segmented__option.is-hover { background-color: var(--surface-hover); color: var(--text-primary); }
 .ui-segmented__option:active:not(:disabled), .ui-segmented__option.is-active { background-color: var(--surface-active); color: var(--text-primary); }
 .ui-segmented__option.is-selected, .ui-segmented__option.is-selected:hover:not(:disabled), .ui-segmented__option.is-selected.is-hover { background-color: var(--surface-raised); color: var(--text-primary); box-shadow: 0 0 0 1px var(--border-subtle); }
