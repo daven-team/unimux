@@ -288,7 +288,8 @@ describe('Settings > Zaawansowane', () => {
     expect(rowOf('ssh-bar')).not.toBeNull();
     expect(await axeViolations(box)).toEqual([]);
     await click(el('[data-testid="settings-leftovers-reset"]'));
-    expect(settings().appearance.cellGap).toBe(10);
+    // Not kept as a number: the default is that of the density.
+    expect(settings().appearance.cellGap).toBeUndefined();
     expect(rowOf('leftovers')).toBeNull();
     await act(async () => toastRows().at(-1).action.onClick());
     expect(settings().appearance.cellGap).toBe(6);

@@ -48,7 +48,7 @@
 .note-preview .markdown-preview img.note-image.missing { min-width: 120px; min-height: 28px; background: var(--surface-field); }
 
 /* ── a note as a tab ─────────────────────────────────────────────────────── */
-.note-tab { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--surface-card); }
+.note-tab { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--surface-page); }
 .note-editor-tab { padding-top: var(--space-5); }
 .note-editor-tab .note-name { height: var(--control-h-lg); font-size: var(--text-xl); }
 .note-editor-tab:not(.mode-split) .note-body > * { max-width: 920px; }

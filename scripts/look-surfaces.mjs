@@ -561,7 +561,8 @@ const checkSettings = (page, section) => page.evaluate(`(() => {
   const expectFill = (selector, tokens) => {
     for (const el of root.querySelectorAll(selector)) if (!tokens.some((name) => fill(el) === token(name))) out.push((el.id || el.dataset.testid || selector) + ' is ' + fill(el) + ', not ' + tokens.join(' or '));
   };
-  if (fill(root) !== token('--surface-page')) out.push('the page is ' + fill(root) + ', not --surface-page');
+  if (fill(root) !== token('--surface-chrome')) out.push('the ground of the page is ' + fill(root) + ', not --surface-chrome');
+  expectFill(${js(tid('settings-content'))}, ['--surface-page']);
   expectFill(${js(tid('settings-card'))}, ['--surface-card']);
   expectFill('[class~="ui-input"], [class~="ui-select"]', ['--surface-field']);
   expectFill('[role="switch"][aria-checked="true"]', ['--primary']);
@@ -684,7 +685,7 @@ export const SURFACES = [
     },
   },
   {
-    // Plan 02 CL-2.4: the title bar (logo, menu bar, the panel toggles) on the chrome surface, one with the tabs and the list, so without a line; the
+    // Plan 02 CL-2.4: the title bar (logo, menu bar, the panel toggles) on the ground of the frame, the line under it is that of the sheet; the
     // buttons keep the title bar height of the controls (--control-h-md).
     id: 'titlebar',
     root: tid('titlebar'),
@@ -712,7 +713,7 @@ export const SURFACES = [
     },
   },
   {
-    // Plan 02 CL-2.4: the workspace tabs strip on the chrome surface: tabs as in ui/WindowTabs.css (--radius-sm), the active one on
+    // Plan 02 CL-2.4: the workspace tabs strip on the sheet of the work, whose ground shows through: tabs as in ui/WindowTabs.css (--radius-sm), the active one on
     // --surface-selected in --text-primary, the others in --text-secondary. The icon of a grid may show the user's own colour; the
     // masks of the status marks hold luminance, not paint (as in the `cell` surface).
     id: 'workspace-tabs',
@@ -727,7 +728,11 @@ export const SURFACES = [
         const out = [];
         const strip = document.querySelector('[data-testid="workspace-tabs"]');
         if (!strip) return ['the workspace tabs strip is missing'];
-        if (getComputedStyle(strip).backgroundColor !== token('--surface-chrome')) out.push('the strip is ' + getComputedStyle(strip).backgroundColor + ', not --surface-chrome');
+        if (getComputedStyle(strip).backgroundColor !== 'rgba(0, 0, 0, 0)') out.push('the strip has a ground of its own: ' + getComputedStyle(strip).backgroundColor);
+        const sheet = getComputedStyle(document.querySelector('[data-testid="app-main"]'));
+        if (sheet.backgroundColor !== token('--surface-page')) out.push('the sheet of the work is ' + sheet.backgroundColor + ', not --surface-page');
+        if (sheet.borderTopWidth !== '1px' || sheet.borderTopColor !== token('--border-subtle')) out.push('the line of the sheet is ' + sheet.borderTopWidth + ' ' + sheet.borderTopColor + ', not 1px --border-subtle');
+        if (sheet.borderBottomRightRadius !== '12px') out.push('the outer corner of the sheet is ' + sheet.borderBottomRightRadius + ', not 12px');
         const tabs = [...strip.querySelectorAll('[data-workspace-id]')];
         const active = tabs.find((t) => t.getAttribute('aria-selected') === 'true');
         if (!active) out.push('no active tab');
@@ -747,7 +752,7 @@ export const SURFACES = [
     },
   },
   {
-    // The bar at the bottom (the version, "What's new") on the chrome surface, without a line over it.
+    // The bar at the bottom (the version, "What's new") on the ground of the frame, without a line of its own.
     id: 'statusbar',
     root: tid('statusbar'),
     async open(page) {
@@ -765,7 +770,7 @@ export const SURFACES = [
         if (css.backgroundColor !== token('--surface-chrome')) out.push('the status bar is ' + css.backgroundColor + ', --surface-chrome is ' + token('--surface-chrome'));
         if (css.borderTopWidth !== '0px') out.push('the status bar has a line over it');
         const { bottom, height } = bar.getBoundingClientRect();
-        if (Math.abs(height - 24) > 0.5) out.push('the status bar is ' + height + 'px high, not 24px');
+        if (Math.abs(height - 22) > 0.5) out.push('the status bar is ' + height + 'px high, not 22px');
         if (Math.abs(bottom - innerHeight) > 0.5) out.push('the status bar does not end at the bottom of the window');
         return out;
       })()`);
@@ -798,7 +803,8 @@ export const SURFACES = [
         ${TOKEN_PROBE}
         const out = [];
         const sidebar = document.querySelector(${js(tid('sidebar'))});
-        const css = getComputedStyle(sidebar);
+        const css = getComputedStyle(sidebar.querySelector('[data-testid^="side-panel-"]'));
+        if (getComputedStyle(sidebar).backgroundColor !== token('--surface-chrome')) out.push('the rail is ' + getComputedStyle(sidebar).backgroundColor + ', not --surface-chrome');
         if (css.backgroundColor !== token('--surface-sidebar')) out.push('the side panel is ' + css.backgroundColor + ', not --surface-sidebar');
         if (css.borderRightColor !== token('--border-subtle') || css.borderRightWidth !== '1px') out.push('the divider is ' + css.borderRightWidth + ' ' + css.borderRightColor + ', not 1px --border-subtle');
         const row = document.querySelector(${js(tid('project-item-look'))});
@@ -1281,7 +1287,7 @@ export const SURFACES = [
     },
   },
   {
-    // Plan 02 DS-6.2: a code file in its tab: toolbar and editor on the card surface, the highlighting in the syntax colours.
+    // Plan 02 DS-6.2: a code file in its tab: toolbar and editor on the sheet, the highlighting in the syntax colours.
     id: 'file-editor',
     root: tid('file-editor'),
     allow: FILE_MARKS,
@@ -1294,7 +1300,7 @@ export const SURFACES = [
         const out = [];
         const tab = document.querySelector(${js(tid('file-editor'))});
         const editor = tab.querySelector('.cm-editor');
-        if (getComputedStyle(editor).backgroundColor !== token('--surface-card')) out.push('the editor is ' + getComputedStyle(editor).backgroundColor + ', not --surface-card');
+        if (getComputedStyle(editor).backgroundColor !== token('--surface-page')) out.push('the editor is ' + getComputedStyle(editor).backgroundColor + ', not --surface-page');
         const colours = new Set([...tab.querySelectorAll('.cm-line span')].map((el) => getComputedStyle(el).color));
         for (const name of ['--syntax-keyword', '--syntax-string', '--syntax-literal', '--syntax-comment', '--syntax-type']) if (!colours.has(token(name))) out.push('no text in ' + name);
         const bar = tab.querySelector(${js(tid('file-editor-toolbar'))});
