@@ -9,16 +9,17 @@
 // agent may also paint the shades that facePalette makes of a face token (shared/agentFaces.ts), and nothing else. A surface in
 // another window of the app (a detached window) returns the page of that window from `open` and is read and shot there.
 //
-//   npm run build:check && node scripts/verify-look.mjs [--only id,id] [--features <MC_FEATURES value>] [--keep]
+//   npm run build:check && node scripts/verify-look.mjs [--only id,id] [--theme light|dark] [--features <MC_FEATURES value>] [--keep]
 //
 // Prints `look: <n> surfaces ok`, or every offender as `<surface> <selector> <colour>` (colour as `r,g,b,a`) and exits 1.
-// Screenshots: <shots>/look/<id>.png, <id>-failed.png of one that did not open (scripts/real-app.mjs ensureShots()). --keep leaves the scratch dir. Never touches the
+// The palette is the one of the theme the surface is shown in: --theme chooses it, without it the app has the theme of Windows.
+// Screenshots: <shots>/look/<id>.png (look-<theme> with --theme), <id>-failed.png of one that did not open (scripts/real-app.mjs ensureShots()). --keep leaves the scratch dir. Never touches the
 // real profile; ends only the processes it started.
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { TOKENS_CSS, parseTokens, resolveToken } from './tokens-lib.mjs';
+import { TOKENS_CSS, parseTokens, resolveToken, showTheme, themeArg, themeOf } from './tokens-lib.mjs';
 
 /** Elements under these (and the elements themselves) may paint any colour: vendor marks, brand colours, user colours. */
 export const GLOBAL_ALLOW = Object.freeze(['.provider-icon', '[data-brand-color]', '[data-user-color]']);
@@ -172,7 +173,7 @@ export function offendersOf(surfaceId, entries, palette, faces = new Set()) {
   return [...lines];
 }
 
-/** `--only a,b`, `--features <value>` (or `=value`), `--keep`. */
+/** `--only a,b`, `--theme light|dark`, `--features <value>` (or `=value`), `--keep`. */
 export function parseArgs(argv) {
   let only = null;
   let features = null;
@@ -185,7 +186,7 @@ export function parseArgs(argv) {
   }
   const ids = only === null ? null : only.split(',').map((s) => s.trim()).filter(Boolean);
   if (ids && !ids.length) throw new Error('--only needs at least one surface id');
-  return { only: ids, features: features || null, keep: argv.includes('--keep') };
+  return { only: ids, theme: themeArg(argv), features: features || null, keep: argv.includes('--keep') };
 }
 
 /** The surfaces to run, in SURFACES order; unknown ids are an error. */
@@ -209,19 +210,20 @@ async function screenshot(page, root, file) {
   writeFileSync(file, Buffer.from(shot.data, 'base64'));
 }
 
-async function run({ only, features, keep }) {
+async function run({ only, theme, features, keep }) {
   const { runnerImport } = await import('vite');
   const { SURFACES, initProjectRepo, lookEnv, seedState } = await import('./look-surfaces.mjs');
   const { ensureShots } = await import('./real-app.mjs');
   const { removeScratch } = await import('./app-env.mjs');
-  const { connectPage, freePort, killTree, launchApp, waitExit } = await import('./tauri-app.mjs');
+  const { connectPage, freePort, killTree, launchApp, sleep, waitExit } = await import('./tauri-app.mjs');
   const surfaces = pickSurfaces(SURFACES, only);
-  const palette = paletteOf(parseTokens(readFileSync(TOKENS_CSS, 'utf8')));
+  const css = readFileSync(TOKENS_CSS, 'utf8');
+  const palettes = { dark: paletteOf(parseTokens(css, 'dark')), light: paletteOf(parseTokens(css, 'light')) };
   const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
   const load = async (file) => (await runnerImport(join(root, file), { configFile: false, logLevel: 'silent', root })).module;
   const [{ facePalette }, { FACE_COLORS }] = await Promise.all([load('src/shared/agentFaces.ts'), load('src/renderer/src/theme/tokens.ts')]);
   const faces = facesOf(FACE_COLORS, facePalette);
-  const shots = join(ensureShots(), 'look');
+  const shots = join(ensureShots(), theme ? `look-${theme}` : 'look');
   mkdirSync(shots, { recursive: true });
 
   const scratch = mkdtempSync(join(tmpdir(), 'unimux-look-'));
@@ -237,13 +239,19 @@ async function run({ only, features, keep }) {
   const offenders = [];
   try {
     page = await connectPage(port, { timeoutMs: 60000 });
+    await showTheme(page, theme);
     for (const surface of surfaces) {
       let shown = page;
       try {
         shown = await surface.open(page, ctx) ?? page;
+        // A window of its own is a page of its own. The colours are read once nothing fades to them any more.
+        if (shown !== page && theme) {
+          await showTheme(shown, theme);
+          await sleep(300);
+        }
         const skip = [...SKIP, ...GLOBAL_ALLOW, ...(surface.allow ?? [])].join(',');
         const entries = await shown.evaluate(`(${collectColours.toString()})(${JSON.stringify(surface.root)}, ${JSON.stringify(skip)}, ${JSON.stringify(FACE)})`);
-        offenders.push(...offendersOf(surface.id, entries, palette, faces));
+        offenders.push(...offendersOf(surface.id, entries, palettes[await themeOf(shown)], faces));
         if (surface.check) for (const line of await surface.check(shown)) offenders.push(`${surface.id} ${line}`);
         await screenshot(shown, surface.root, join(shots, `${surface.id}.png`));
       } catch (error) {

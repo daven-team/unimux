@@ -2,7 +2,7 @@
 
 The PNGs in this folder come from the real application (the Tauri check build) in English. `scripts/capture-readme.mjs` builds all of its demo data in a temporary folder and never loads an installed app's data:
 
-- an **Atlas storefront** project (plus two more project entries) that is a scratch git repository with a few commits, a merged branch and staged, modified and untracked files, three grids (**Agents**, **Development**, **Servers**), notes, prompts with variables and a review-team preset;
+- an **Atlas storefront** project (plus two more project entries) that is a scratch git repository with a few commits, a merged branch and staged, modified and untracked files, three grids (**Agents**, **Development**, **Logs**), notes, prompts with variables and a review-team preset;
 - scripted stand-ins for the `claude` and `codex` commands in the scratch home: they print a fixed demo session, post the status hooks a real Claude Code would (so the cells show "working: Edit" and "needs approval: Bash") and never contact a model; demo transcripts with token counts only give the context meter its numbers;
 - demo AI accounts for the limit rings: fake Claude logins (one signed in, two saved) and a fake Codex login, whose limits come from a local stand-in for the usage endpoints (`MC_USAGE_CLAUDE_URL`, `MC_USAGE_CLAUDE_TOKEN_URL`, `MC_USAGE_CODEX_URL`), so nothing reaches Anthropic or OpenAI;
 - SSH hosts on the local test server `scripts/ssh-test-server.mjs` (status bar answers of a Debian server, SFTP and a small shell over a demo folder) and a second test server whose host key is not trusted yet, for the connect card; a few more hosts that are never contacted;

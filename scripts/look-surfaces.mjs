@@ -210,7 +210,7 @@ const CUT_OFF = `const cutOff = (root) => [...root.querySelectorAll('span, stron
 
 /**
  * Page-side checks shared by the two top-anchored dialogs: the dialog `selector` starts 12 vh from the top and stays in the window, its
- * listbox has rows and exactly one selected option, painted --accent-soft. Pushes the problems onto `out`.
+ * listbox has rows and exactly one selected option, painted --surface-selected. Pushes the problems onto `out`.
  */
 const TOP_DIALOG_CHECK = `const checkTopDialog = (name, selector, out) => {
   const dialog = document.querySelector(selector);
@@ -224,7 +224,7 @@ const TOP_DIALOG_CHECK = `const checkTopDialog = (name, selector, out) => {
   if (selected.length !== 1) out.push(name + ' has ' + selected.length + ' selected rows');
   else {
     const fill = getComputedStyle(selected[0].parentElement).backgroundColor;
-    if (fill !== token('--accent-soft')) out.push('the selected row of ' + name + ' is ' + fill + ', not --accent-soft');
+    if (fill !== token('--surface-selected')) out.push('the selected row of ' + name + ' is ' + fill + ', not --surface-selected');
   }
 };`;
 
@@ -549,7 +549,7 @@ async function openSettings(page, section) {
 
 /**
  * Page-side checks shared by the Settings sections: the page on --surface-page, every card on --surface-card, fields and selects
- * on --surface-field, switches on the accent or the track, no 1.2.8 control left, no setting wider than its card and the names of
+ * on --surface-field, switches on --primary or the track, no 1.2.8 control left, no setting wider than its card and the names of
  * the settings of a card in one line. A row that is one button reaches into the padding of its card, never over its edge.
  */
 const checkSettings = (page, section) => page.evaluate(`(() => {
@@ -564,7 +564,7 @@ const checkSettings = (page, section) => page.evaluate(`(() => {
   if (fill(root) !== token('--surface-page')) out.push('the page is ' + fill(root) + ', not --surface-page');
   expectFill(${js(tid('settings-card'))}, ['--surface-card']);
   expectFill('[class~="ui-input"], [class~="ui-select"]', ['--surface-field']);
-  expectFill('[role="switch"][aria-checked="true"]', ['--accent']);
+  expectFill('[role="switch"][aria-checked="true"]', ['--primary']);
   expectFill('[role="switch"][aria-checked="false"]', ['--surface-track']);
   for (const el of root.querySelectorAll('[class~="btn"], [class~="setting-switch"], [class~="input"], [class~="textarea"]')) out.push('a 1.2.8 control: ' + (el.id || el.textContent.trim() || el.className));
   for (const row of root.querySelectorAll('[data-settings-row^="${section}."]')) {
@@ -658,15 +658,15 @@ export const SURFACES = [
         if (!card || !head) return ['the focused cell card or its header is missing'];
         const h = head.getBoundingClientRect().height;
         if (Math.abs(h - 34) > 0.5) out.push(head.dataset.testid + ' is ' + h + 'px high, not 34px');
-        // The resolved --accent: a probe element takes it as its colour.
+        // The resolved --border-strong: a probe element takes it as its colour.
         const probe = document.createElement('span');
-        probe.style.color = 'var(--accent)';
+        probe.style.color = 'var(--border-strong)';
         document.body.appendChild(probe);
-        const accent = getComputedStyle(probe).color;
+        const strong = getComputedStyle(probe).color;
         probe.remove();
         const frame = card.querySelector('[data-testid="cell-frame"]');
         const border = frame ? getComputedStyle(frame).borderTopColor : 'none';
-        if (border !== accent) out.push('the focused card border is ' + border + ', --accent is ' + accent);
+        if (border !== strong) out.push('the focused card border is ' + border + ', --border-strong is ' + strong);
         return out;
       })()`);
     },
@@ -803,7 +803,7 @@ export const SURFACES = [
         if (css.borderRightColor !== token('--border-subtle') || css.borderRightWidth !== '1px') out.push('the divider is ' + css.borderRightWidth + ' ' + css.borderRightColor + ', not 1px --border-subtle');
         const row = document.querySelector(${js(tid('project-item-look'))});
         if (row?.getAttribute('aria-current') !== 'true') out.push('the active project is not current');
-        else if (getComputedStyle(row).backgroundColor !== token('--accent-soft')) out.push('the active project is ' + getComputedStyle(row).backgroundColor + ', not --accent-soft');
+        else if (getComputedStyle(row).backgroundColor !== token('--surface-selected')) out.push('the active project is ' + getComputedStyle(row).backgroundColor + ', not --surface-selected');
         for (const name of sidebar.querySelectorAll('[data-testid="project-name"], [data-testid="grid-name"]')) {
           const box = name.getBoundingClientRect(), panel = sidebar.getBoundingClientRect();
           if (!box.width || box.right > panel.right) out.push('the name ' + name.textContent + ' leaves the panel');
@@ -1268,7 +1268,7 @@ export const SURFACES = [
         const out = [];
         const row = document.querySelector(${js(tid('explorer-row-look-files'))});
         const fill = getComputedStyle(row).backgroundColor;
-        if (fill !== token('--accent-soft')) out.push('the selected folder is ' + fill + ', not --accent-soft');
+        if (fill !== token('--surface-selected')) out.push('the selected folder is ' + fill + ', not --surface-selected');
         for (const name of document.querySelectorAll(${js(`${tid('files-view')} ${tid('explorer-name')}`)})) {
           const height = name.getBoundingClientRect().height, text = parseFloat(getComputedStyle(name).fontSize);
           if (height < text * 1.3) out.push(name.textContent + ' is cut off at ' + height + 'px');

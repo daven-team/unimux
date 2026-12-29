@@ -73,8 +73,8 @@ export async function verifyWorkspaceUI({ cdp, evaluate, click, key, until, proj
   await cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x: handle.x + 45, y: handle.y, button: 'left', clickCount: 1 });
   await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 500, y: 200 });
   await until(() => evaluate(`!document.documentElement.classList.contains("panel-resizing") && !document.querySelector(${js(`${tidStart('panel-resize-')}[data-state="dragging"]`)})`), 'resize cleanup');
-  // 1.3.0: the resize line is the accent of the design system (resizeHandles.css).
-  assert.equal(await evaluate(`getComputedStyle(document.querySelector(${js(tidStart('panel-resize-'))}), "::after").backgroundColor`), await evaluate(`(() => { const probe = document.createElement('span'); probe.style.color = 'var(--accent)'; document.body.appendChild(probe); const c = getComputedStyle(probe).color; probe.remove(); return c; })()`), 'the resize line is the accent');
+  // 1.3.0: the resize line is grey like every handle (resizeHandles.css).
+  assert.equal(await evaluate(`getComputedStyle(document.querySelector(${js(tidStart('panel-resize-'))}), "::after").backgroundColor`), await evaluate(`(() => { const probe = document.createElement('span'); probe.style.color = 'var(--text-muted)'; document.body.appendChild(probe); const c = getComputedStyle(probe).color; probe.remove(); return c; })()`), 'the resize line is grey');
   await openFilesPanel();
   await until(() => evaluate(`!!document.querySelector(${js(tid('explorer-row-src'))})`), 'file tree');
   assert.equal(await evaluate(`!!document.querySelector(${js(`${tid('files-view')} ${tid('project-add')}`)})`), false, 'Files panel omits Add project');

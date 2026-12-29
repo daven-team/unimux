@@ -26,6 +26,7 @@ import { scrubAppEnv } from './app-env.mjs';
 import { killTree, startTestServer, writeKnownHost } from './ssh-ui-lib.mjs';
 import { ROOT, freePort, isMainPage, quitApp, sleep, spawnApp } from './real-app.mjs';
 import { tid, tidStart } from './testids.mjs';
+import { showTheme } from './tokens-lib.mjs';
 
 const js = JSON.stringify;
 export const isMac = process.platform === 'darwin';
@@ -463,7 +464,7 @@ INSERT INTO orders (customer_id, product_id, quantity, status, ordered_at) SELEC
     { id: 'agents', name: 'Agents', layout: agentsLayout, cells: agentCells },
     { id: 'development', name: 'Development', layout: layout2x2, cells },
     // SSH sessions: one connected with its status bar, one on a server whose host key is not trusted yet (the connect card).
-    { id: 'servers', name: 'Servers', layout: grid(2, 1, [[0, 0], [1, 0]]), cells: [
+    { id: 'logs', name: 'Logs', layout: grid(2, 1, [[0, 0], [1, 0]]), cells: [
       { id: randomUUID(), profileId: 'shell', ssh: { hostId: hosts.web2.id } },
       { id: randomUUID(), profileId: 'shell', ssh: { hostId: hosts.backup.id } },
     ] },
@@ -548,7 +549,7 @@ async function waitForTarget(port, match, proc, label, ms = 30000) {
 }
 
 /** A DevTools connection to one page of the app with the helpers the capture scripts drive it with. */
-async function connectPage(target, proc) {
+async function connectPage(target, proc, theme) {
   const socket = new WebSocket(target.webSocketDebuggerUrl);
   await new Promise((r, j) => { socket.addEventListener('open', r, { once: true }); socket.addEventListener('error', j, { once: true }); });
   const pending = new Map(), exceptions = [];
@@ -622,6 +623,7 @@ async function connectPage(target, proc) {
     currentScale = scale;
     await cdp('Emulation.setDeviceMetricsOverride', { ...viewport, deviceScaleFactor: scale, mobile: false });
   }
+  await showTheme({ send: cdp }, theme);
   const close = () => { try { socket.close(); } catch { /* closed */ } };
   return { socket, url: target.url, exceptions, cdp, evaluate, until, click, key, keydown, insertText, setValue, center, hover, contextMenu, menuItem, parkMouse, screenshot, setScale, close, viewport: () => viewport, scale: () => currentScale };
 }
@@ -629,7 +631,7 @@ async function connectPage(target, proc) {
 /**
  * Starts the check build on the demo workspace (off screen, its own debug port) and connects to its main window at
  * 1600 x 1000. `extraEnv` adds or overrides variables (a key set to null removes one), for example a second empty data dir
- * (MC_DATA_DIR) or feature switches (MC_FEATURES).
+ * (MC_DATA_DIR) or feature switches (MC_FEATURES). `theme` (dark or light): every page of the app shows that one.
  * @returns {Promise<DemoApp>}
  */
 export async function launchDemoApp(ws, opts = {}) {
@@ -642,7 +644,7 @@ export async function launchDemoApp(ws, opts = {}) {
   const proc = { exited: () => exited, log: () => log };
   let main;
   try {
-    main = await connectPage(await waitForTarget(port, isMainPage, proc, 'debugger'), proc);
+    main = await connectPage(await waitForTarget(port, isMainPage, proc, 'debugger'), proc, opts.theme);
     await main.cdp('Runtime.enable');
     await main.cdp('Page.enable');
     // The page viewport is set over CDP; the window itself stays off screen (MC_OFFSCREEN).
@@ -656,7 +658,7 @@ export async function launchDemoApp(ws, opts = {}) {
     ...main, port, child, log: () => log, exited: () => exited,
     /** Another page of the app (a detached window): the first target `match` accepts, with the same helpers. */
     async page(match, label = 'page') {
-      return connectPage(await waitForTarget(port, (t) => t.type === 'page' && match(t), proc, label), proc);
+      return connectPage(await waitForTarget(port, (t) => t.type === 'page' && match(t), proc, label), proc, opts.theme);
     },
     /** A normal quit through the test bridge, then our own tree kill. An agent of the demo works: the app asks first. */
     async quit() {

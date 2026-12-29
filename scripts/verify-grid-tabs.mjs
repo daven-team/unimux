@@ -97,7 +97,9 @@ try {
   if (byId[T.betaBuild].project !== P.beta || byId[T.alphaNotes].project !== P.alpha) fail(`project ids: ${JSON.stringify(tabs)}`);
   if (byId[T.alphaMain].label !== 'Alpha · Main' || byId[T.betaMain].label !== 'Beta · Main' || byId[T.betaBuild].label !== 'Build') fail(`labels: ${JSON.stringify(tabs)}`);
   if (!byId[T.betaBuild].title.includes('Project: Beta')) fail(`tooltip: ${byId[T.betaBuild].title}`);
-  if (byId[T.alphaNotes].icon !== 'rgb(59, 130, 246)' || byId[T.betaBuild].icon !== 'rgb(34, 197, 94)') fail(`icon colours: ${JSON.stringify(tabs)}`);
+  // The colour of the project as ink (theme/tokens.ts): the light theme mixes the colour of the text in.
+  const [blue, green] = await app.evaluate(`['#3b82f6', '#22c55e'].map((c) => { const p = document.createElement('span'); p.style.color = 'color-mix(in srgb, ' + c + ' var(--ink-share), var(--text-primary))'; document.body.appendChild(p); const own = getComputedStyle(p).color; p.remove(); return own; })`);
+  if (byId[T.alphaNotes].icon !== blue || byId[T.betaBuild].icon !== green) fail(`icon colours: ${JSON.stringify(tabs)}`);
   ok('the grids of both projects are tabs of one strip with the project colour, tooltip and a prefix for the shared name');
 
   // Every grid once so its shell starts (only shown cells start), ending on Alpha / Main.
