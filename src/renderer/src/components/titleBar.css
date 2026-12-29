@@ -109,7 +109,7 @@ html[data-window-shown='false'] .brand-burst, html[data-window-shown='false'] .t
 .workspace-tabs .tab-type-icon svg { width: var(--icon-md); height: var(--icon-md); }
 .workspace-tabs .tab-type-icon.is-tinted { color: color-mix(in srgb, var(--project-color) var(--ink-share), var(--text-primary)); opacity: 1; }
 /* The chip of a connection: a rounded square like the project swatches of the sidebar (status dots are round). */
-.workspace-tabs .tab-project { flex: none; width: var(--swatch-size); height: var(--swatch-size); border-radius: calc(var(--swatch-size) / 4); background: var(--project-color, transparent); box-shadow: inset 0 0 0 1px var(--border-subtle); pointer-events: none; }
+.workspace-tabs .tab-project { flex: none; width: var(--swatch-size); height: var(--swatch-size); border-radius: calc(var(--swatch-size) / 4); background: var(--project-color, transparent); box-shadow: inset 0 0 0 1px var(--surface-active); pointer-events: none; }
 .file-dirty { color: var(--status-warning); font-size: var(--text-xs); line-height: 1; }
 
 /* The buttons at the strip's ends (two classes: the primitives' own `margin: 0` may load after this file). */

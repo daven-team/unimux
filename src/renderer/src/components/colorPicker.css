@@ -6,7 +6,7 @@
 /* Sized by its content (8 dots of 18px), so no column is cut off wherever the picker is used. */
 .color-pop { display: flex; flex-direction: column; gap: var(--space-4); width: max-content; padding: var(--space-1); }
 .color-grid { display: grid; grid-template-columns: repeat(8, 18px); gap: var(--space-3); }
-.color-dot { box-sizing: border-box; width: 18px; height: 18px; margin: 0; padding: 0; border: 2px solid transparent; border-radius: var(--radius-pill); box-shadow: inset 0 0 0 1px var(--border-subtle); cursor: pointer; }
+.color-dot { box-sizing: border-box; width: 18px; height: 18px; margin: 0; padding: 0; border: 2px solid transparent; border-radius: var(--radius-pill); box-shadow: inset 0 0 0 1px var(--surface-active); cursor: pointer; }
 .color-dot:hover { border-color: var(--text-secondary); }
 .color-dot[aria-pressed="true"] { border-color: var(--text-primary); box-shadow: inset 0 0 0 1px var(--surface-popover); }
 .color-dot:focus-visible { outline: 1px solid var(--focus-line); outline-offset: 2px; box-shadow: var(--focus-ring); }

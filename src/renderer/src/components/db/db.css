@@ -21,7 +21,7 @@
 .db-group > .ui-tree-row__chevron { order: 2; }
 .db-group > .ui-tree-row__icon { min-width: 0; }
 .db-group > .ui-tree-row__text { flex: 0 1 auto; }
-.db-group-color { width: 8px; height: 8px; border-radius: calc(var(--radius-xs) / 2); box-shadow: inset 0 0 0 1px var(--border-subtle); }
+.db-group-color { width: 8px; height: 8px; border-radius: calc(var(--radius-xs) / 2); box-shadow: inset 0 0 0 1px var(--surface-active); }
 .db-group:not(:hover, .is-focus)[aria-expanded='true'] > .ui-tree-row__chevron > .ui-icon,
 /* The columns of a table are a seldom wish: its chevron shows where the pointer or the choice is. */
 .db-object:not(:hover, .is-focus, .is-selected)[aria-expanded='false'] > .ui-tree-row__chevron > .ui-icon { visibility: hidden; }

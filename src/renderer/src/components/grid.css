@@ -37,7 +37,7 @@ html[data-density='compact'] { --control-h-sm: 22px; --control-h-md: 24px; --con
   background: var(--surface-popover); border: 1px solid var(--accent); color: var(--text-primary); font-size: var(--text-sm);
   box-shadow: var(--shadow-popover);
 }
-.cell-ghost-chip { width: var(--swatch-size); height: var(--swatch-size); border-radius: calc(var(--swatch-size) / 4); box-shadow: inset 0 0 0 1px var(--border-subtle); flex: none; }
+.cell-ghost-chip { width: var(--swatch-size); height: var(--swatch-size); border-radius: calc(var(--swatch-size) / 4); box-shadow: inset 0 0 0 1px var(--surface-active); flex: none; }
 .cell-ghost-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ── the empty grid's start buttons (GridView.tsx) ─────────────────────── */

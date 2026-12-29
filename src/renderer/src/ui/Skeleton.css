@@ -1,4 +1,4 @@
-/* Skeleton: track-coloured bars in the shape of the content that is loading. A slow shimmer (a lighter band moving across
+/* Skeleton: bars in the colour of a field in the shape of the content that is loading. A slow shimmer (a band moving across
    each bar) says it is alive; it moves by transform alone in 96 steps (60 frames a second at most), exists only while a
    skeleton is shown, stops under reduced motion and pauses while the window is hidden (windowShown.ts). The label is for
    screen readers only. */
@@ -9,7 +9,7 @@
 }
 .ui-skeleton__bar {
   position: relative; display: block; width: 100%; height: var(--space-5); overflow: hidden;
-  border-radius: var(--radius-xs); background: var(--surface-track);
+  border-radius: var(--radius-xs); background: var(--surface-field);
 }
 .ui-skeleton__bar::after {
   content: ''; position: absolute; inset: 0;

@@ -3,7 +3,7 @@
 .ui-dialog-scrim:has(> .mcp-app-dialog) { z-index: var(--z-toast); }
 .mcp-app-body { display: flex; flex-direction: column; gap: var(--space-5); }
 .mcp-app-who { display: flex; align-items: center; gap: var(--space-4); min-width: 0; font-weight: var(--weight-semibold); }
-.mcp-app-dot { flex: none; width: var(--swatch-size); height: var(--swatch-size); border-radius: 50%; box-shadow: inset 0 0 0 1px var(--border-subtle); background: var(--mcp-app-color, var(--text-muted)); }
+.mcp-app-dot { flex: none; width: var(--swatch-size); height: var(--swatch-size); border-radius: 50%; box-shadow: inset 0 0 0 1px var(--surface-active); background: var(--mcp-app-color, var(--text-muted)); }
 .mcp-app-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mcp-app-text { max-height: 50vh; margin: 0; overflow-y: auto; line-height: 1.5; overflow-wrap: anywhere; white-space: pre-wrap; }
 .mcp-app-diff { overflow: hidden; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--surface-card); }

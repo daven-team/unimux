@@ -9,7 +9,7 @@
 .ui-callout--info { --ui-tone: var(--status-info); --ui-tone-bg: var(--status-info-soft); }
 .ui-callout--ok { --ui-tone: var(--status-ok); --ui-tone-bg: var(--status-ok-soft); }
 /* Amber belongs to full access alone: a warning is its icon and its words. */
-.ui-callout--warning { --ui-tone: var(--text-primary); --ui-tone-bg: var(--surface-track); }
+.ui-callout--warning { --ui-tone: var(--text-primary); --ui-tone-bg: var(--surface-field); }
 .ui-callout--danger { --ui-tone: var(--status-danger); --ui-tone-bg: var(--status-danger-soft); }
 
 .ui-callout__icon { display: flex; flex: none; align-items: center; height: calc(var(--text-md) * 1.45); color: var(--ui-tone); }
