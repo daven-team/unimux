@@ -125,6 +125,13 @@ class IslandRun extends DeskRun {
     return page.evaluate(`({ text: document.querySelector(${js(tid('desk-text'))})?.textContent, buttons: [...document.querySelectorAll(${js(tid('desk-answer'))})].map((n) => n.textContent) })`);
   }
   async click(selector, n = 0, button = '') {
+    // Where it stands once it stands still: the island grows under its menu, on a busy computer for longer.
+    let at = '';
+    for (const end = Date.now() + 3000; Date.now() < end; await sleep(120)) {
+      const now = js([(await this.desk({ look: true })).island?.rect, await (await this.pill()).evaluate(middle(selector, n))]);
+      if (now === at) break;
+      at = now;
+    }
     const { island } = await this.desk({ look: true });
     return this.desktop.ask('click', island.window, ...await (await this.pill()).evaluate(middle(selector, n)), button);
   }
@@ -358,7 +365,9 @@ async function end(run) {
   const isRunning = () => { try { process.kill(run.app, 0); return true; } catch { return false; } };
   // Closing the main window alone would leave it in the background, and a quit of the user asks about the cell that works.
   await bridgeCall(run.page.evaluate, 'quit').catch(() => undefined);
-  expect(await until(isRunning, (is) => !is, 20000) === false, 'the app ends when it is told to');
+  const isOver = await until(isRunning, (is) => !is, 20000) === false;
+  const why = isOver ? '' : js(await bridgeCall(run.page.evaluate, 'lifecycle').catch(String));
+  expect(isOver, `the app ends when it is told to (${why})`);
 }
 
 const REST = 60000;
