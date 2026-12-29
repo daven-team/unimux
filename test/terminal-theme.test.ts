@@ -141,8 +141,32 @@ describe('a program that asks for the colours', () => {
     const e = open('c');
     terminals.writeReplay(e, '\x1b[?996n\x1b[?2031h', undefined);
     await vi.waitFor(() => expect(e.replaying).toBe(0));
-    expect(said()).toEqual([]);
+    expect(said()).toEqual(['\x1b[?997;1n']);
     turn(true);
     expect(said()).toEqual(['\x1b[?997;2n']);
+  });
+
+  it('hears once, after the history, of a change that came during it or before this page had the terminal', async () => {
+    const e = open('c');
+    const history = '\x1b[?2031h' + 'line\r\n'.repeat(50);
+    terminals.writeReplay(e, history, undefined);
+    terminals.writeReplay(e, history, undefined);
+    turn(true);
+    expect(said()).toEqual([]);
+    await vi.waitFor(() => expect(e.replaying).toBe(0));
+    expect(said()).toEqual(['\x1b[?997;2n']);
+    terminals.writeReplay(e, '\x1b[?2031l', undefined);
+    await vi.waitFor(() => expect(e.replaying).toBe(0));
+    expect(said()).toEqual([]);
+  });
+
+  it('is forgotten when the terminal is reset, by a program or for a new SSH session', async () => {
+    open('c');
+    for (const reset of [() => print('c', '\x1bc'), () => terminals.prepareReconnect('c')]) {
+      await print('c', '\x1b[?2031h');
+      await reset();
+      turn(!isLight);
+      expect(said()).toEqual([]);
+    }
   });
 });

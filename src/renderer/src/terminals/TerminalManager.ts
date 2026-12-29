@@ -498,6 +498,8 @@ class TerminalManager {
         e.refitAfterReplay = false;
         if (this.fitHolds > 0) this.heldFits.add(e); else this.refit(e);
       }
+      // The theme may have changed while the history was read, or before this window had the terminal.
+      if (e.followsGround) this.tellGround(e);
     });
   }
 
@@ -743,6 +745,8 @@ class TerminalManager {
     };
     term.parser.registerCsiHandler({ prefix: '?', final: 'h' }, setFollows(true));
     term.parser.registerCsiHandler({ prefix: '?', final: 'l' }, setFollows(false));
+    // A full reset (`reset` after a program that crashed) ends the wish too.
+    term.parser.registerEscHandler({ final: 'c' }, () => { entry.followsGround = false; return false; });
     term.parser.registerCsiHandler({ prefix: '?', final: 'n' }, (params) => {
       if (params[0] !== 996) return false;
       if (entry.replaying === 0) this.tellGround(entry);
@@ -1754,6 +1758,7 @@ class TerminalManager {
     e.guard.reset();
     // I2: a TUI that ran when the old session went away must not leave its modes in the new one (reset() clears them too).
     e.term.reset();
+    e.followsGround = false;
     e.scanner.reset();
     e.infer.exited();
     this.startStep(e, e.start.stop());
