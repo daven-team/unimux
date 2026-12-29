@@ -18,12 +18,17 @@ vi.stubGlobal('matchMedia', (query: string) => ({
 const mc = { platform: 'win32', on: (channel: string, cb: (value: never) => void) => { if (channel === 'window:shown') shown = cb as never; return () => undefined; } };
 vi.stubGlobal('mc', mc);
 
+function later() {
+  let resolve!: () => void;
+  let reject!: (error: Error) => void;
+  return { promise: new Promise<void>((yes, no) => { resolve = yes; reject = no; }), resolve: () => resolve(), reject: (error: Error) => reject(error) };
+}
 /** A view transition whose steps the test takes itself. */
 interface Fake { callback(): void; ready(): void; finish(): void; refuse(): void; isSkipped: boolean }
 let flows: Fake[] = [];
 function startViewTransition(callback: () => void): ViewTransition {
-  const ready = Promise.withResolvers<void>();
-  const finished = Promise.withResolvers<void>();
+  const ready = later();
+  const finished = later();
   ready.promise.catch(() => undefined);
   const fake: Fake = {
     callback, isSkipped: false, ready: () => ready.resolve(), finish: () => finished.resolve(),
