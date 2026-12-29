@@ -1,4 +1,7 @@
-/** The bar of a conversation, over every page of the main window. */
+/** The place of the bar of a conversation, over every page of the main window. */
+import { useTalk } from './talkState';
+import { VoiceBar } from './VoiceBar';
+
 export function VoiceBarHost() {
-  return null;
+  return useTalk(({ key }) => key !== null) ? <VoiceBar /> : null;
 }

@@ -36,6 +36,9 @@ interface State {
 const NOTHING: State = { card: null, bound: null, answered: null, shown: null };
 const useCards = create<Readonly<Record<string, State>>>(() => ({}));
 
+/** Hears of every change of a card on the screen, outside React. */
+export const onFieldCards = (heard: () => void): (() => void) => useCards.subscribe(heard);
+
 const stateOf = (threadId: string): State => useCards.getState()[threadId] ?? NOTHING;
 const change = (threadId: string, next: Partial<State>): void =>
   useCards.setState((all) => ({ ...all, [threadId]: { ...(all[threadId] ?? NOTHING), ...next } }));

@@ -12,6 +12,7 @@ import { isNameKnown, nameOfAgent } from './agentDirectory';
 import { isThreadInFront } from './agentUi';
 import { shownTitle } from './machineLine';
 import { getThread, initThreadIndex, isThreadOnDesk, listThreads, whenThread } from './threadIndex';
+import { useVoice } from './voice/voiceState';
 import { chatWire, startChatWire } from './wire';
 
 const allowSound = createAlertSoundThrottle();
@@ -90,8 +91,10 @@ async function raise(threadId: string, alert: ChatAlert, decision: AlertDecision
 function alertFor(threadId: string, alert: ChatAlert): boolean {
   const { event, turnId } = alert;
   const isRepeated = !firstOfTurn(`thread:${threadId}`, event, turnId ?? undefined);
+  // The answer is read aloud, and the sound would come into the microphone.
+  const isRead = event === 'done' && useVoice.getState().talk === threadId;
   const decision = decideChatAlert(getS().settings.alerts, {
-    event, looking: isLookingAt(threadId), duplicate: isRepeated || event === 'done' && hasJustAsked(turnId), now: new Date(), allowSound,
+    event, looking: isLookingAt(threadId), duplicate: isRepeated || event === 'done' && hasJustAsked(turnId), now: new Date(), allowSound: isRead ? () => false : allowSound,
   });
   if (!decision.notify && !decision.sound) return false;
   void raise(threadId, alert, decision);

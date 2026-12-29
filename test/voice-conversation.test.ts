@@ -1,0 +1,396 @@
+// @vitest-environment jsdom
+import { act } from 'react';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { contentOf } from '../src/renderer/src/agent/composerContent';
+import { chatWire } from '../src/renderer/src/agent/wire';
+import type { ApprovalRequest, ThreadEvent } from '../src/shared/chatEvents';
+import type { Heard, VoiceResult } from '../src/shared/voice';
+import { axeViolations, mount, type Mounted } from './helpers/dom';
+
+vi.mock('../src/renderer/src/files', () => ({ openLocalFile: vi.fn(), openFile: vi.fn(), showTerminalTabs: vi.fn(), leaveMainViews: vi.fn() }));
+/** The chat on the screen. */
+const front = vi.hoisted(() => ({ id: '' }));
+vi.mock('../src/renderer/src/agent/agentUi', async (original) => ({ ...await original<object>(), isThreadInFront: (id: string) => id === front.id }));
+vi.mock('../src/renderer/src/terminalLinks', () => ({ confirmTerminalLink: vi.fn() }));
+
+interface MicEvents { level(rms: number): void; heard(heard: Heard): void; fault(why: string): void }
+
+/** The microphone, the loudspeaker and the first download, as `voice/mic.ts`, `player.ts` and `prepare.ts` give them. */
+const fake = vi.hoisted(() => ({
+  mics: [] as { on: MicEvents; isMuted: boolean; isClosed: boolean }[],
+  played: [] as { pcm: Uint8Array; end: () => void }[],
+  isHeld: false,
+  isReady: true,
+  micFault: null as string | null,
+}));
+vi.mock('../src/renderer/src/agent/voice/prepare', () => ({ prepareVoice: async () => fake.isReady }));
+vi.mock('../src/renderer/src/agent/voice/mic', () => ({
+  openMic: async (_session: number, on: MicEvents) => {
+    if (fake.micFault) { on.fault(fake.micFault); throw new Error(fake.micFault); }
+    const mic = { on, isMuted: false, isClosed: false };
+    fake.mics.push(mic);
+    return { label: 'Headset', setMuted: (is: boolean) => { mic.isMuted = is; }, close: () => { mic.isClosed = true; } };
+  },
+}));
+vi.mock('../src/renderer/src/agent/voice/player', () => ({
+  openPlayer: () => ({
+    add: (sound: { pcm: Uint8Array }) => new Promise<void>((resolve) => {
+      const now = { pcm: sound.pcm, end: () => { fake.played = fake.played.filter((p) => p !== now); resolve(); } };
+      fake.played.push(now);
+    }),
+    pause: () => { fake.isHeld = true; }, resume: () => { fake.isHeld = false; },
+    stop: () => { for (const { end } of [...fake.played]) end(); }, close: () => undefined,
+  }),
+}));
+
+// A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
+const src = '../src/renderer/src/';
+const load = (path: string) => import(/* @vite-ignore */ src + path);
+let React: any; let PendingApprovals: any; let VoiceBarHost: any; let talk: any; let useTalk: any; let useVoice: any; let useAgentUi: any; let store: any; let useFirstSendCards: any; let toastRows: any;
+let mounted: Mounted | null = null;
+let threadId = '';
+let threads = 0;
+let seq = 0;
+let sessions = 0;
+const frames: (() => void)[] = [];
+const heardBy: Record<string, ((...args: any[]) => void)[]> = {};
+const emit = (channel: string, ...args: unknown[]) => act(() => { for (const fn of heardBy[channel] ?? []) fn(...args); });
+const respond = vi.fn(); const answerQuestion = vi.fn(); const send = vi.fn(); const interrupt = vi.fn();
+let words: VoiceResult<{ text: string }> = { ok: true, text: '' };
+const voice = {
+  open: vi.fn(), close: vi.fn(async () => undefined), hear: vi.fn(async () => words), forget: vi.fn(async () => undefined), hush: vi.fn(async () => undefined),
+  say: vi.fn(async (_session: number, _part: { text: string; language: string; isFirst: boolean }) => ({ ok: true, pcm: new Uint8Array(2), rate: 44100 })), openMicrophoneSettings: vi.fn(),
+};
+const said = () => voice.say.mock.calls.map(([, part]) => part.text);
+
+beforeAll(async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date', 'performance'] });
+  Object.assign(window, { mc: {
+    platform: 'win32',
+    on: (channel: string, cb: () => void) => { (heardBy[channel] ??= []).push(cb); return () => { heardBy[channel] = heardBy[channel].filter((f) => f !== cb); }; },
+    chat: { respond, answerQuestion, send, interrupt, visible: vi.fn(), read: vi.fn(), list: async () => [], folderToTrust: async () => null },
+    providers: { secretNames: async () => [] },
+    voice, applyStateEdit: () => new Promise(() => undefined),
+  } });
+  vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} });
+  vi.stubGlobal('requestAnimationFrame', (cb: () => void) => frames.push(cb));
+  HTMLElement.prototype.scrollIntoView = vi.fn();
+  React = await import('react');
+  ({ PendingApprovals } = await load('agent/PendingApprovals'));
+  ({ VoiceBarHost } = await load('agent/voice/VoiceBarHost'));
+  talk = await load('agent/voice/talk');
+  ({ useTalk } = await load('agent/voice/talkState'));
+  ({ useVoice } = await load('agent/voice/voiceState'));
+  ({ useAgentUi } = await load('agent/agentUi'));
+  store = await load('store');
+  ({ useFirstSendCards } = await load('agent/firstSendCards'));
+  ({ toastRows } = await load('ui/Toast'));
+  await (await load('agent/threadIndex')).initThreadIndex();
+  await load('agent/mainHost');
+  store.update((st: any) => ({ ...st, settings: { ...st.settings, language: 'pl', agentModeNoticeSeen: true, appMode: 'agent' } }));
+  await (await load('i18n')).loadLanguage('pl');
+});
+
+const pass = (ms = 0) => act(async () => { await vi.advanceTimersByTimeAsync(ms); for (const f of frames.splice(0)) f(); await vi.advanceTimersByTimeAsync(0); });
+const push = async (...events: ThreadEvent[]) => { chatWire().push({ seq: ++seq, threads: [{ threadId, events }] }); await pass(); };
+const setVoice = (voiceSettings: object) => store.update((st: any) => ({ ...st, settings: { ...st.settings, voice: voiceSettings } }));
+const state = () => useTalk.getState().state;
+const $ = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+const mic = () => fake.mics[fake.mics.length - 1];
+const loud = (rms = 0.1) => act(() => mic()?.on.level(rms));
+const hears = (speechMs: number, silenceMs = 0) => act(() => mic()?.on.heard({ speechMs, silenceMs }));
+
+beforeEach(async () => {
+  Object.assign(fake, { mics: [], played: [], isHeld: false, isReady: true, micFault: null });
+  for (const fn of [respond, answerQuestion, send, interrupt]) fn.mockReset().mockResolvedValue({ ok: true });
+  for (const fn of Object.values(voice)) fn.mockClear();
+  voice.open.mockImplementation(async () => ({ ok: true, session: ++sessions, key: 'Ctrl+Shift+Space' }));
+  words = { ok: true, text: '' };
+  front.id = threadId = `talk${++threads}`;
+  setVoice({});
+  useAgentUi.setState({ visibleThreadId: threadId, draft: null });
+  emit('chat:threads', { upserts: [{ id: threadId, projectId: 'p', provider: 'claude', agentRef: 'builtin:claude', title: 'T', status: 'idle', createdAt: 1, updatedAt: 1 }], removed: [] });
+  vi.mocked(window.mc.chat.read).mockResolvedValue({ ok: true, page: { threadId, events: [], cursor: null, hasOlder: false, wireSeq: 0 } });
+  await chatWire().setVisible(threadId);
+  mounted = await mount(React.createElement(React.Fragment, null, React.createElement(PendingApprovals, { threadId }), React.createElement(VoiceBarHost)));
+});
+afterEach(async () => {
+  act(() => talk.endTalk());
+  await pass(1000);
+  await mounted?.unmount();
+  mounted = null;
+  useFirstSendCards.setState({}, true);
+});
+
+const begin = async () => { talk.startTalk(threadId); await pass(); };
+/** The whole press of the key. */
+async function speak(text: string) {
+  words = { ok: true, text };
+  emit('voice:key', true);
+  await pass();
+  loud();
+  hears(800);
+  await pass(800);
+  emit('voice:key', false);
+  await pass(300);
+  // What comes before a first message is read with real files.
+  for (let i = 0; i < 20; i++) { await new Promise((resolve) => setImmediate(resolve)); await pass(); }
+}
+const answer = (id: string, text: string, isWhole = true): ThreadEvent => {
+  const at = Date.now();
+  return { type: isWhole ? 'itemCompleted' : 'itemStarted', item: { id, turnId: 't', startedAt: at, endedAt: isWhole ? at : null, kind: 'agentMessage', text } } as never;
+};
+const asks = (request: Partial<ApprovalRequest>): ThreadEvent => ({ type: 'approval', request: {
+  requestId: 'r', kind: 'command', summary: 'npm test', details: { command: 'npm test' },
+  options: [{ id: 'once', label: 'Allow once', kind: 'allowOnce' }, { id: 'no', label: 'Deny', kind: 'deny' }], ...request,
+} }) as never;
+const question = (extra: object = {}): ThreadEvent => asks({
+  kind: 'question', summary: '', details: null, options: [{ id: 'ans', label: 'Answer', kind: 'answer' }], questions: [{ id: 'a', text: 'Który kolor wybrać?', choices: ['Czerwony', 'Zielony'] }], ...extra,
+} as never);
+
+describe('a spoken conversation', () => {
+  it('sends what was said while the key was held and reads the answer', async () => {
+    await begin();
+    expect([useVoice.getState().talk, state().isOpen, $('voice-bar')?.dataset.state]).toEqual([threadId, true, 'ready']);
+    expect(fake.mics).toHaveLength(0);
+    await speak('Sprawdź moje zmiany.');
+    expect(send.mock.calls.map(([id, input, mode]) => [id, input, mode])).toEqual([[threadId, { text: 'Sprawdź moje zmiany.', attachments: [] }, 'steer']]);
+    expect(mic().isMuted).toBe(true);
+    expect($('voice-bar')?.dataset.state).toBe('thinking');
+    await push(answer('m1', 'Wszystko działa.\n\n```\nnpm test\n```'));
+    expect([said(), $('voice-bar')?.dataset.state]).toEqual([['Wszystko działa.', 'Kod jest na czacie.'], 'speaking']);
+    act(() => { for (const { end } of [...fake.played]) end(); });
+    await pass(1000);
+    expect(state().isReading).toBe(false);
+    // The microphone is given back when nobody speaks.
+    await pass(20_000);
+    expect(mic().isClosed).toBe(true);
+  });
+
+  it('is interrupted by the next press, and "stop" ends the reading before it ends the work', async () => {
+    await begin();
+    await speak('Opowiedz mi o projekcie.');
+    await push(answer('m1', 'To jest pierwsze zdanie. To jest drugie zdanie, trochę dłuższe. A to jest trzecie zdanie.'));
+    emit('voice:key', true);
+    await pass();
+    expect([fake.isHeld, fake.played.length > 0]).toEqual([true, true]);
+    loud();
+    words = { ok: true, text: 'Wystarczy, zrób testy.' };
+    await pass(700);
+    emit('voice:key', false);
+    await pass(300);
+    expect([fake.played, fake.isHeld, send.mock.calls.length]).toEqual([[], false, 2]);
+    await push(answer('m2', 'Robię testy teraz.'));
+    expect(state().isReading).toBe(true);
+    act(() => $('voice-stop')!.click());
+    await pass();
+    expect([state().isReading, interrupt.mock.calls.length]).toEqual([false, 0]);
+  });
+
+  it('interrupts the work when nothing is read', async () => {
+    await begin();
+    await speak('Zrób to.');
+    expect($('voice-stop')!.getAttribute('aria-label')).toBe('Zatrzymaj');
+    act(() => $('voice-stop')!.click());
+    await pass();
+    expect(interrupt.mock.calls).toEqual([[threadId]]);
+  });
+
+  it('puts a message that did not go out into its field', async () => {
+    send.mockResolvedValue({ ok: false, code: 'failed', message: 'x' });
+    await begin();
+    await speak('Zapisz to.');
+    expect([contentOf(threadId).text, state().hint, $('voice-notice')?.textContent]).toEqual(['Zapisz to.', 'notSent', 'Wiadomość nie wyszła. Jest w polu czatu.']);
+  });
+
+  it('begins only one at a time, never while somebody dictates, and not without its files', async () => {
+    fake.isReady = false;
+    await begin();
+    expect(voice.open).not.toHaveBeenCalled();
+    fake.isReady = true;
+    useVoice.setState({ dictation: threadId });
+    await begin();
+    useVoice.setState({ dictation: null });
+    expect(voice.open).not.toHaveBeenCalled();
+    await begin();
+    await begin();
+    expect(voice.open).toHaveBeenCalledTimes(1);
+  });
+
+  it('drops the words of a session that has ended, and ends with the window', async () => {
+    await begin();
+    let hear: (words: VoiceResult<{ text: string }>) => void = () => undefined;
+    voice.hear.mockImplementationOnce(() => new Promise((resolve) => { hear = resolve; }));
+    await speak('Za późno.');
+    emit('voice:ended', sessions, 'hidden');
+    hear({ ok: true, text: 'Za późno.' });
+    await pass();
+    expect([send.mock.calls.length, useVoice.getState().talk, useTalk.getState().key, mic().isClosed, $('voice-bar')]).toEqual([0, null, null, true, null]);
+    expect(voice.close).not.toHaveBeenCalled();
+    expect(toastRows().map(({ text }: { text: string }) => text)).toContain('Rozmowa skończyła się, bo okno jest ukryte.');
+  });
+
+  it('goes on in the thread that the first message of an empty chat began', async () => {
+    const target = vi.fn((_text: string, _how: object) => undefined);
+    const key = 'draft:builtin:claude p';
+    useAgentUi.setState({ visibleThreadId: null, draft: { agentRef: 'builtin:claude', projectId: 'p', model: null, permission: null } });
+    const { setLibraryChatTarget } = await load('library/chatTarget');
+    setLibraryChatTarget({ threadId: key, insert: target });
+    talk.startTalk(key);
+    await pass();
+    expect([useTalk.getState().agentRef, useVoice.getState().talk]).toEqual(['builtin:claude', key]);
+    await speak('Zacznijmy od testów.');
+    expect(target.mock.calls).toEqual([['Zacznijmy od testów.', { send: true }]]);
+    const { noteBegun } = await load('agent/sendMessage');
+    act(() => noteBegun(key, threadId));
+    await pass();
+    setLibraryChatTarget(null);
+    expect([useTalk.getState().key, useVoice.getState().talk]).toEqual([threadId, threadId]);
+    await push(answer('m1', 'Zaczynam od testów.'));
+    expect(said()).toEqual(['Zaczynam od testów.']);
+  });
+
+  it('ends with its chat', async () => {
+    await begin();
+    emit('chat:threads', { upserts: [], removed: [threadId] });
+    await pass();
+    expect(useVoice.getState().talk).toBe(null);
+  });
+
+  it('says why there is no microphone and begins again', async () => {
+    await begin();
+    fake.micFault = 'micDenied';
+    emit('voice:key', true);
+    await pass();
+    expect([state().fault, $('voice-bar')?.dataset.state]).toEqual(['micDenied', 'stopped']);
+    act(() => $('voice-settings')!.click());
+    expect(voice.openMicrophoneSettings).toHaveBeenCalledOnce();
+    fake.micFault = null;
+    act(() => $('voice-retry')!.click());
+    await pass();
+    expect([state().fault, state().isOpen, voice.close.mock.calls.length, voice.open.mock.calls.length]).toEqual([null, true, 1, 2]);
+  });
+
+  it('listens by itself in a continuous conversation, and hears its own voice for what it is', async () => {
+    setVoice({ mode: 'free' });
+    await begin();
+    words = { ok: true, text: 'Sprawdź testy.' };
+    hears(900);
+    hears(900, 1300);
+    await pass();
+    expect(send).toHaveBeenCalledTimes(1);
+    await push(answer('m1', 'Wszystkie testy przeszły bez błędów.'));
+    words = { ok: true, text: 'wszystkie testy przeszły bez błędów' };
+    hears(600);
+    expect(fake.isHeld).toBe(true);
+    hears(600, 1300);
+    await pass();
+    expect([send.mock.calls.length, fake.isHeld, fake.played.length]).toEqual([1, false, 1]);
+  });
+});
+
+describe('a voice never decides', () => {
+  const plan = asks({ kind: 'plan', summary: '', details: '1. x', options: [{ id: 'ok', label: 'Approve', kind: 'allowOnce' }, { id: 'no', label: 'Reject', kind: 'deny' }] } as never);
+  const form = question({ details: { server: 'shop' }, questions: [{ id: 'a', text: 'Delete all?' }] });
+  const nothing = () => expect([respond.mock.calls, answerQuestion.mock.calls, send.mock.calls]).toEqual([[], [], []]);
+
+  it.each<[string, ThreadEvent]>([['a permission', asks({})], ['a plan', plan], ['the form of a program', form]])('about %s', async (_, card) => {
+    await begin();
+    await push(card);
+    expect([$('voice-bar')?.dataset.state, $('voice-hold')?.getAttribute('aria-disabled')]).toEqual(['needsYou', 'true']);
+    expect(said()).toEqual(['Agent prosi o zgodę. Zdecyduj na ekranie.']);
+    for (const word of ['tak', 'nie', 'true']) await speak(word);
+    nothing();
+    expect(fake.mics).toHaveLength(0);
+  });
+
+  it('about a permission that comes up while the user speaks: the words go into the field', async () => {
+    await begin();
+    words = { ok: true, text: 'tak' };
+    emit('voice:key', true);
+    await pass();
+    loud();
+    hears(800);
+    await push(asks({}));
+    await pass(300);
+    emit('voice:key', false);
+    await pass(300);
+    nothing();
+    expect([contentOf(threadId).text, mic().isClosed]).toEqual(['tak', true]);
+  });
+
+  it('about the trust in a folder', async () => {
+    await begin();
+    act(() => useFirstSendCards.setState({ [threadId]: { folder: null, hasNotice: true, answer: () => { throw new Error('answered'); }, answered: new Promise(() => undefined) } }));
+    await pass();
+    for (const word of ['tak', 'nie', 'true']) await speak(word);
+    nothing();
+  });
+
+  it('but answers a question that was on the screen when the user began', async () => {
+    await begin();
+    await push(question());
+    expect(said().join(' ')).toContain('Który kolor wybrać?');
+    await speak('Zielony');
+    expect(respond.mock.calls).toEqual([['r', { optionId: 'ans', answers: { a: 'Zielony' } }]]);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('and one that is gone by then gets nothing: the words are in the field', async () => {
+    await begin();
+    await push(question());
+    let hear: (words: VoiceResult<{ text: string }>) => void = () => undefined;
+    voice.hear.mockImplementationOnce(() => new Promise((resolve) => { hear = resolve; }));
+    await speak('Zielony');
+    await push({ type: 'approvalDone', requestId: 'r', decision: { optionId: 'deny', kind: 'deny', by: 'timeout' } } as never);
+    hear({ ok: true, text: 'Zielony' });
+    await pass();
+    nothing();
+    expect(contentOf(threadId).text).toBe('Zielony');
+  });
+
+  it('nor about a question that is not on the screen', async () => {
+    await begin();
+    front.id = 'another';
+    await push(question());
+    expect(said()).toEqual(['Agent ma pytanie. Odpowiedz na czacie.']);
+    await speak('Zielony');
+    nothing();
+  });
+});
+
+describe('the bar', () => {
+  it('speaks while it is held by the keyboard, and lets go with the focus', async () => {
+    await begin();
+    const hold = $('voice-hold')!;
+    const key = (type: string, more: object = {}) => act(async () => { hold.dispatchEvent(new KeyboardEvent(type, { key: ' ', bubbles: true, cancelable: true, ...more })); });
+    await key('keydown');
+    await key('keydown', { repeat: true });
+    expect([state().ear, state().turn]).toEqual(['hearing', 1]);
+    await key('keyup');
+    expect(state().ear).toBe('off');
+    await key('keydown');
+    await act(async () => { hold.dispatchEvent(new FocusEvent('focusout', { bubbles: true })); });
+    expect([state().ear, state().turn]).toEqual(['off', 2]);
+  });
+
+  it('names everything, changes the way of speaking, and ends the conversation but not the work', async () => {
+    await begin();
+    let found: string[] | null = null;
+    void axeViolations($('voice-bar')!).then((all) => { found = all; });
+    while (found === null) {
+      await new Promise((resolve) => setImmediate(resolve));
+      await pass(1);
+    }
+    expect(found).toEqual([]);
+    expect($('voice-bar')!.textContent).toContain('Space');
+    act(() => $('voice-mode-free')!.click());
+    await pass();
+    expect([store.getS().settings.voice, state().mode, voice.open.mock.calls.length, $('voice-hold'), $('voice-mute')?.getAttribute('aria-label')]).toEqual([{ mode: 'free' }, 'free', 2, null, 'Wycisz mikrofon']);
+    act(() => $('voice-mute')!.click());
+    expect([state().isMuted, $('voice-state')?.textContent]).toEqual([true, 'Mikrofon wyciszony']);
+    act(() => $('voice-end')!.click());
+    await pass();
+    expect([$('voice-bar'), useVoice.getState().talk, voice.close.mock.calls.length, interrupt.mock.calls.length]).toEqual([null, null, 2, 0]);
+  });
+});
