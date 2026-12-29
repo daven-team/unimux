@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 use unimux_core::usage::TokenCounts;
 
 use crate::adapter::{Attachment, AttachmentKind, ChatError, UserInput};
+use crate::aside::{compact_failed, compacted};
 use crate::codex::patch;
 use crate::content::{self, Content, DroppedLines, Finds, Found, Note, stem_of};
 use crate::diff::unified_diff;
@@ -62,6 +63,9 @@ pub enum PiCommand {
     SetModel(String),
     SetThinkingLevel(String),
     GetModels,
+    /// Answered only once the conversation is a summary, or could not become one.
+    Compact,
+    GetSessionStats,
 }
 
 /// `cmd` as its JSON line, without the line end.
@@ -82,7 +86,14 @@ pub(super) fn command_value(cmd: PiCommand) -> Value {
         }
         PiCommand::SetThinkingLevel(level) => json!({ "type": "set_thinking_level", "level": level }),
         PiCommand::GetModels => json!({ "type": "get_available_models" }),
+        PiCommand::Compact => json!({ "type": "compact" }),
+        PiCommand::GetSessionStats => json!({ "type": "get_session_stats" }),
     }
+}
+
+/// The notice about a summary by its result; Pi only estimates what is left.
+pub(super) fn summary_told(result: &Value) -> ThreadEvent {
+    compacted(result["tokensBefore"].as_u64(), result["estimatedTokensAfter"].as_u64())
 }
 
 /// The thinking levels a model takes, the lowest first. The highest are only for those that name them.
@@ -186,6 +197,8 @@ pub struct PiMapper {
     running: bool,
     /// From `compaction_start` to `compaction_end`.
     compacting: bool,
+    /// The user asked for the next summary: the answer to that says how it went.
+    pub(super) is_asked_to_compact: bool,
     /// Assistant messages so far; the ids of the items carry it.
     message: u64,
     /// Whether the message `message` is still being written.
@@ -210,6 +223,7 @@ impl PiMapper {
             cwd,
             running: false,
             compacting: false,
+            is_asked_to_compact: false,
             message: 0,
             in_message: false,
             texts: Vec::new(),
@@ -293,7 +307,8 @@ impl PiMapper {
             }
             kind @ ("compaction_start" | "compaction_end") => {
                 self.compacting = kind == "compaction_start";
-                self.activity(if self.compacting { Activity::Compacting } else { Activity::None })
+                let activity = self.activity(if self.compacting { Activity::Compacting } else { Activity::None });
+                activity.into_iter().chain(self.own_summary(event)).collect()
             }
             other => {
                 if !IGNORED_EVENTS.contains(&other) {
@@ -310,6 +325,17 @@ impl PiMapper {
 
     fn activity(&self, activity: Activity) -> Vec<ThreadEvent> {
         vec![ThreadEvent::Activity { activity }]
+    }
+
+    /// How a summary went that Pi made by itself.
+    fn own_summary(&self, event: &Value) -> Option<ThreadEvent> {
+        if self.compacting || self.is_asked_to_compact || event["aborted"] == true {
+            return None;
+        }
+        match event["errorMessage"].as_str() {
+            Some(why) => Some(compact_failed(why)),
+            None => event["result"].is_object().then(|| summary_told(&event["result"])),
+        }
     }
 
     fn retry(&self, event: &Value) -> Activity {

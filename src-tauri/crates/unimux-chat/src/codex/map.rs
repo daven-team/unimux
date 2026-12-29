@@ -14,11 +14,12 @@ use unimux_providers::ProviderId;
 use super::approval::{self, COMMAND, ELICITATION, FILE_CHANGE, PERMISSIONS, USER_INPUT};
 use super::patch;
 use crate::adapter::{AttachmentKind, ChatError, PermissionLevel, UserInput};
+use crate::aside::compacted;
 use crate::content::{self, Finds, Found, NewPicture, Note, PictureSource};
 use crate::event::refuses_model;
 use crate::event::{
-    Activity, ApprovalRequest, ChatItem, FailKind, FileChangeEntry, ItemBody, LimitWindow, MediaOrigin, PlanStep, PlanStepStatus,
-    SubagentStatus, ThreadEvent, TurnOrigin, TurnStatus, UsageEventSource, WebSearchResult,
+    Activity, ApprovalRequest, ChatItem, ContextUse, FailKind, FileChangeEntry, ItemBody, LimitWindow, MediaOrigin, PlanStep,
+    PlanStepStatus, SubagentStatus, ThreadEvent, TurnOrigin, TurnStatus, UsageEventSource, WebSearchResult,
 };
 use crate::footprint;
 use crate::ids::{ItemId, TurnId};
@@ -36,6 +37,7 @@ pub const USED_METHODS: &[&str] = &[
     "thread/read",
     "thread/fork",
     "thread/unsubscribe",
+    "thread/compact/start",
     "turn/start",
     "turn/steer",
     "turn/interrupt",
@@ -153,6 +155,10 @@ pub struct CodexMapper {
     usage_total: Option<Tokens>,
     /// The usage the server repeats for a resumed thread belongs to earlier turns.
     usage_is_history: bool,
+    /// How full the conversation is, as the server said last.
+    context: Option<ContextUse>,
+    /// The same as the summary began that runs.
+    before_summary: Option<u64>,
     /// The last `error` notification of the turn, for a turn that fails without one of its own.
     last_error: Value,
     /// The failed requests since the last item.
@@ -181,6 +187,8 @@ impl CodexMapper {
             agents: HashMap::new(),
             usage_total: None,
             usage_is_history: false,
+            context: None,
+            before_summary: None,
             last_error: Value::Null,
             retries: 0,
             limits: [None, None],
@@ -342,6 +350,7 @@ impl CodexMapper {
     fn item_started(&mut self, item: &Value, at: &Value) -> Vec<ThreadEvent> {
         self.retries = 0;
         if item["type"] == COMPACTION {
+            self.before_summary = self.context.map(|context| context.used);
             return vec![ThreadEvent::Activity { activity: Activity::Compacting }];
         }
         let at = at.as_i64().unwrap_or_else(self.clock);
@@ -358,7 +367,10 @@ impl CodexMapper {
 
     fn item_completed(&mut self, item: &Value, at: &Value) -> Vec<ThreadEvent> {
         if item["type"] == COMPACTION {
-            return vec![ThreadEvent::Activity { activity: Activity::None }];
+            // The server counts what is left before it says that the summary is done, if it does at all.
+            let after = self.context.map(|context| context.used).filter(|after| self.before_summary > Some(*after));
+            let told = compacted(self.before_summary.take(), after);
+            return vec![ThreadEvent::Activity { activity: Activity::None }, told];
         }
         let at = at.as_i64().unwrap_or_else(self.clock);
         let Some((id, mut body, found)) = self.read_item(item, true) else { return self.agent_events(item, at) };
@@ -605,6 +617,18 @@ impl CodexMapper {
     /// The tokens since the last report. The totals decide, not `last`: the server repeats a report whose counts have not
     /// changed, and `last` is only needed for the first one of a thread.
     fn usage(&mut self, usage: &Value) -> Vec<ThreadEvent> {
+        self.context_of(usage).into_iter().chain(self.used(usage)).collect()
+    }
+
+    /// What the last request held is the conversation. The server says nowhere at how much it compacts by itself.
+    fn context_of(&mut self, usage: &Value) -> Option<ThreadEvent> {
+        let window = usage["modelContextWindow"].as_u64().filter(|n| *n > 0)?;
+        let context = ContextUse { used: usage["last"]["totalTokens"].as_u64()?, window, compact_at: None };
+        let is_new = self.context.replace(context) != Some(context);
+        is_new.then_some(ThreadEvent::Context { context: Some(context) })
+    }
+
+    fn used(&mut self, usage: &Value) -> Vec<ThreadEvent> {
         let (last, total) = (Tokens::read(&usage["last"]), Tokens::read(&usage["total"]));
         let before = self.usage_total;
         self.usage_total = total.or(before);

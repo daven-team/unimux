@@ -68,6 +68,8 @@ pub fn known_steps(binary: &str) -> &'static [&'static str] {
             "ownModel",
             "lingersMs",
             "answersNothing",
+            "noAsides",
+            "compactMs",
         ],
         "fake-codex-app-server" => &[
             "emit",
@@ -85,6 +87,8 @@ pub fn known_steps(binary: &str) -> &'static [&'static str] {
             "itemDone",
             "rateLimits",
             "ignoreStop",
+            "compactMs",
+            "forkMs",
         ],
         "fake-acp" => {
             &["emit", "text", "rate", "sleepMs", "stderr", "exit", "flag", "end", "request", "signedOut", "update", "mcp"]
@@ -104,6 +108,8 @@ pub fn known_steps(binary: &str) -> &'static [&'static str] {
             "toolOutput",
             "toolEnd",
             "lateSteer",
+            "summary",
+            "compactMs",
         ],
         _ => &[],
     }

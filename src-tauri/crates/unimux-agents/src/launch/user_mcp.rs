@@ -330,11 +330,21 @@ pub fn split_for_codex(servers: Vec<ResolvedMcpServer>) -> (Vec<ResolvedMcpServe
 
 /// The MCP servers of the `config.toml` in `dir`.
 fn codex_config_servers(dir: &Path) -> toml::Table {
-    let text = std::fs::read_to_string(dir.join("config.toml")).unwrap_or_default();
-    let mut config = text.trim_start_matches('\u{feff}').parse::<toml::Table>().unwrap_or_default();
-    match config.remove("mcp_servers") {
-        Some(toml::Value::Table(servers)) => servers,
-        _ => toml::Table::new(),
+    read_codex_config_servers(dir).unwrap_or_default()
+}
+
+/// The same, or why nobody can tell. Without the file there are none.
+pub fn read_codex_config_servers(dir: &Path) -> Result<toml::Table, String> {
+    let text = match std::fs::read_to_string(dir.join("config.toml")) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(format!("config.toml: {e}")),
+        text => text.unwrap_or_default(),
+    };
+    // Without the words of the parser, which quote the file.
+    let config = text.trim_start_matches('\u{feff}').parse::<toml::Table>();
+    match config.map_err(|_| "config.toml is no valid TOML")?.remove("mcp_servers") {
+        None => Ok(toml::Table::new()),
+        Some(toml::Value::Table(servers)) => Ok(servers),
+        Some(_) => Err("mcp_servers in config.toml is no table".into()),
     }
 }
 
@@ -687,6 +697,23 @@ mod tests {
             ..Default::default()
         };
         ResolvedMcpServer { def, secret_values: pairs(secrets) }
+    }
+
+    #[test]
+    fn a_codex_config_that_cannot_be_read_is_not_one_without_servers() {
+        let dir = tempfile::tempdir().unwrap();
+        let read = || read_codex_config_servers(dir.path()).map(|servers| servers.keys().cloned().collect::<Vec<_>>());
+        assert_eq!(read(), Ok(vec![]));
+        let file = dir.path().join("config.toml");
+        std::fs::write(&file, "\u{feff}model = \"x\"\n[mcp_servers.\"a.b\"]\ncommand = \"x\"\n").unwrap();
+        assert_eq!(read(), Ok(vec!["a.b".to_string()]));
+        std::fs::write(&file, "token = \"s3cr3t\" oops").unwrap();
+        assert!(read().is_err_and(|e| !e.contains("s3cr3t")));
+        std::fs::write(&file, "mcp_servers = 1").unwrap();
+        assert!(read().is_err());
+        std::fs::remove_file(&file).unwrap();
+        std::fs::create_dir(&file).unwrap();
+        assert!(read().is_err());
     }
 
     /// Every header reads the secret of its variable; all have the value `secret`.

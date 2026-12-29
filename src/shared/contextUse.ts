@@ -15,6 +15,9 @@ export const canCompact = (transport: AgentTransport | null, caps: AdapterCaps |
 /** Whether a side question can be asked. */
 export const canAskAside = (transport: AgentTransport | null, caps: AdapterCaps | null): boolean => caps?.side ?? canByKind(transport);
 
+/** Whether the turn only sums the conversation up (`begin_compaction` in `unimux-chat/src/actor/aside.rs`): it is live alone, and no turn of the conversation. */
+export const isSummaryTurn = (turnId: string): boolean => turnId.includes(':compact:');
+
 /** The part that is taken, a whole number from 0 to 100. */
 export const usedPercent = ({ used, window }: ContextUse): number =>
   (window > 0 ? Math.min(100, Math.max(0, Math.round((used / window) * 100))) : 0);

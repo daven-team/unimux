@@ -11,7 +11,9 @@ use serde_json::{Value, json};
 use unimux_fakeagents::claude::{self, Parent, ResultKind, Session, Totals, TurnResult, event};
 use unimux_fakeagents::http::McpClient;
 use unimux_fakeagents::transcript::{append_jsonl, claude_transcript_path};
-use unimux_fakeagents::{Answer, Driver, FakeLog, Flow, Outcome, Script, Vars, random_uuid, run, stdin_messages, write_stdout};
+use unimux_fakeagents::{
+    Answer, Driver, FakeLog, Flow, Outcome, Script, Step, Vars, random_uuid, run, stdin_messages, write_stdout,
+};
 
 const BINARY: &str = "fake-claude";
 /// How long the fake waits between two looks at a running approval call.
@@ -96,6 +98,12 @@ struct Claude {
     lingers_ms: Option<u64>,
     /// `{"answersNothing":true}`: it hangs, whatever it is asked.
     answers_nothing: bool,
+    /// `{"noAsides":true}`: an older CLI, which answers no side questions.
+    has_no_asides: bool,
+    /// `{"compactMs":n}`: how long a `/compact` takes.
+    compact_ms: u64,
+    /// The tokens of the conversation.
+    context: u64,
     /// The steps of the start say how it behaves: nothing is read between them, or a fast client would be answered too early.
     starting: bool,
     session: Session,
@@ -165,6 +173,9 @@ impl Claude {
             own_model: None,
             lingers_ms: None,
             answers_nothing: false,
+            has_no_asides: false,
+            compact_ms: 0,
+            context: claude::EMPTY_CONTEXT,
             starting: true,
             script: Script::from_env(BINARY)?,
             mcp: None,
@@ -217,25 +228,13 @@ impl Claude {
     /// Runs the turn of a user message; returns the exit code when the script ends the process.
     fn run_turn(&mut self, message: &Value, mut rate: Option<f64>) -> Result<Option<i32>, String> {
         let text = prompt_text(message);
+        if text == "/compact" {
+            self.compact();
+            return Ok(None);
+        }
         let turn = self.script.next_turn(&text)?;
         self.turns += 1;
-        self.interrupted = false;
-        self.turn = Some(TurnState {
-            number: self.turns,
-            started: Instant::now(),
-            messages: 0,
-            open: None,
-            shown_usage: claude::usage(find_end(&turn.steps).map_or(&Value::Null, |end| &end["usage"])),
-            last_text: String::new(),
-            api_error: None,
-            tool: None,
-            tools: 0,
-            tool_open: false,
-            agent: None,
-            denials: Vec::new(),
-            written: Vec::new(),
-            done: false,
-        });
+        self.begin(&turn.steps);
         self.write_transcript(&[claude::transcript_user(&self.session, &text)])?;
         write_stdout(&self.session.init());
         write_stdout(&self.session.requesting());
@@ -250,6 +249,61 @@ impl Claude {
         }
         self.turn = None;
         Ok(None)
+    }
+
+    /// The user's own command: `/compact`. What it says comes in a turn, which the session file does not have here.
+    fn compact(&mut self) {
+        self.begin(&[]);
+        write_stdout(&self.session.init());
+        if self.turns == 0 {
+            let id = claude::message_id(&self.session.id, 0, self.results);
+            let block = claude::text_block(claude::NOTHING_TO_COMPACT);
+            write_stdout(&self.session.assistant(&id, &block, &claude::usage(&Value::Null), None, false));
+            self.turn().last_text = claude::NOTHING_TO_COMPACT.into();
+        } else {
+            write_stdout(&self.session.compacting());
+            if self.wait(Instant::now() + Duration::from_millis(self.compact_ms)) == Flow::Interrupted {
+                self.finish(None);
+                self.turn = None;
+                return;
+            }
+            let before = std::mem::replace(&mut self.context, claude::EMPTY_CONTEXT);
+            write_stdout(&self.session.compact_boundary(before, claude::EMPTY_CONTEXT));
+        }
+        self.finish(Some(&json!({})));
+        self.turn = None;
+    }
+
+    fn begin(&mut self, steps: &[Step]) {
+        self.interrupted = false;
+        self.turn = Some(TurnState {
+            number: self.turns,
+            started: Instant::now(),
+            messages: 0,
+            open: None,
+            shown_usage: claude::usage(find_end(steps).map_or(&Value::Null, |end| &end["usage"])),
+            last_text: String::new(),
+            api_error: None,
+            tool: None,
+            tools: 0,
+            tool_open: false,
+            agent: None,
+            denials: Vec::new(),
+            written: Vec::new(),
+            done: false,
+        });
+    }
+
+    /// The answer to a side question: the question again and how many came before it. "wait" gets none, "break" the error of
+    /// an API that is not there.
+    fn side_answer(&self, request: &Value) -> Option<Value> {
+        let question = request["question"].as_str().unwrap_or_default();
+        let before = request["history"].as_array().map_or(0, Vec::len);
+        match question {
+            "wait" => None,
+            "break" => Some(claude::side_answer("(API error: 500)", true)),
+            _ => Some(claude::side_answer(&format!("aside after {before}: {question}"), false)),
+        }
     }
 
     fn turn(&mut self) -> &mut TurnState {
@@ -272,6 +326,22 @@ impl Claude {
                 let mut answer = claude::control_response(&message, &queued, cancels.then_some(queued.as_slice()));
                 if let (Some(own), true) = (&self.own_model, message["request"]["subtype"] == "get_settings") {
                     answer["response"]["response"]["applied"]["model"] = own.clone();
+                }
+                let told = match message["request"]["subtype"].as_str() {
+                    Some("initialize") if self.has_no_asides => {
+                        answer["response"]["response"]["capabilities"] = json!([]);
+                        None
+                    }
+                    Some("get_context_usage") => Some(claude::context_usage(self.context)),
+                    Some("side_question") if !self.has_no_asides => match self.side_answer(&message["request"]) {
+                        Some(told) => Some(told),
+                        None => return,
+                    },
+                    _ => None,
+                };
+                if let Some(told) = told {
+                    let id = &message["request_id"];
+                    answer["response"] = json!({ "subtype": "success", "request_id": id, "response": told });
                 }
                 write_stdout(&answer);
                 if cancels {
@@ -344,6 +414,8 @@ impl Claude {
         if usage != claude::usage(&Value::Null) {
             let cost = end.and_then(|e| e["costUsd"].as_f64()).unwrap_or(0.0);
             self.totals.add(&self.session.model, &usage, cost);
+            let read = ["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens"];
+            self.context = read.iter().filter_map(|key| usage[key].as_u64()).sum();
         }
         let kind = match (end, &turn.api_error) {
             (None, _) => ResultKind::Interrupted(if turn.tool_open { "aborted_tools" } else { "aborted_streaming" }),
@@ -543,6 +615,8 @@ impl Driver for Claude {
             "keepsQueued" => self.keeps_queued = true,
             "ownModel" => self.own_model = Some(value.clone()),
             "answersNothing" => self.answers_nothing = true,
+            "noAsides" => self.has_no_asides = true,
+            "compactMs" => self.compact_ms = value.as_u64().unwrap_or(0),
             "lingersMs" => self.lingers_ms = value.as_u64(),
             "rateLimit" => write_stdout(&self.session.rate_limit(value)),
             "apiError" => {

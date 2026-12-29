@@ -72,6 +72,12 @@ pub(super) enum Frame<'a> {
     ToolResults(Vec<ToolResult<'a>>),
     /// What the CLI does besides its messages.
     Activity(Activity),
+    /// The conversation is a summary from here on: the tokens before and after, as far as the CLI says.
+    Compacted {
+        before: Option<u64>,
+        after: Option<u64>,
+    },
+    CompactFailed(&'a str),
     RateLimit(&'a Value),
     Result(&'a Value),
     /// The answer to a stop: the messages the CLI took out of its queue, by their ids. None from a CLI that keeps them.
@@ -100,6 +106,8 @@ pub(super) struct Assistant<'a> {
     pub parent: Option<&'a str>,
     /// The kind of a failed API request; the message is then the CLI's own error text.
     pub error: Option<&'a str>,
+    /// The tokens the model read for it: everything it knows of the conversation. `None` for a text of the CLI itself.
+    pub read: Option<u64>,
 }
 
 pub(super) enum Block<'a> {
@@ -156,7 +164,10 @@ pub(super) fn frame<'a>(v: &'a Value) -> Frame<'a> {
                 Value::String(text) => vec![Block::Text { kind: TextKind::Text, text }],
                 content => items(content).iter().map(block).collect(),
             };
-            Frame::Assistant(Assistant { message_id: text(message, "id"), blocks, parent, error: text(v, "error") })
+            let usage = &message["usage"];
+            let read = ["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"];
+            let read = Some(read.iter().filter_map(|key| number(&usage[key])).sum()).filter(|n| *n > 0);
+            Frame::Assistant(Assistant { message_id: text(message, "id"), blocks, parent, error: text(v, "error"), read })
         }
         // A message with anything but tool results is a prompt.
         "user" => {
@@ -209,7 +220,14 @@ fn system(v: &Value) -> Frame<'_> {
         }
         // `requesting` and `null` say that the CLI goes on.
         ("status", ..) if v["status"] == "compacting" => Frame::Activity(Activity::Compacting),
-        ("status" | "compact_boundary", ..) => Frame::Activity(Activity::None),
+        ("status", ..) if v["compact_result"] == "failed" || text(v, "compact_error").is_some() => {
+            Frame::CompactFailed(text(v, "compact_error").unwrap_or_default())
+        }
+        ("status", ..) => Frame::Activity(Activity::None),
+        ("compact_boundary", ..) => {
+            let told = |key: &str| number(&v["compact_metadata"][key]);
+            Frame::Compacted { before: told("pre_tokens"), after: told("post_tokens") }
+        }
         (quiet, ..) if QUIET_SYSTEM.contains(&quiet) => Frame::Quiet,
         (other, ..) => Frame::Unknown(format!("system/{other}")),
     }

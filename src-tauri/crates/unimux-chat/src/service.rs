@@ -28,13 +28,14 @@ use unimux_providers::{AgentTransport, ProviderDescriptor, ProviderId, is_effort
 use crate::actor::{self, ActorHandle, Before, Cmd, Kept, StopWhy, TailSnapshot, ToolVerdict};
 use crate::adapter::{ApprovalDecision, ChatError, ChatErrorCode, McpGrant, PermissionLevel, SendMode, UserInput};
 use crate::approvals::{AppAnswer, ApprovalBroker, ApprovalNews, OpenApproval};
+use crate::aside::Asides;
 use crate::attention::is_for_the_user;
 use crate::caps::{LiveCounts, SessionOwner};
 use crate::claude::approval as tool_approval;
 use crate::consents::{Consent, ConsentStore};
 use crate::event::{
-    Answer, ApprovalOutcome, ApprovalQuestion, ChatItem, ChatMedia, FailKind, ItemBody, LimitWindow, NoticeLevel, QueuedMessage,
-    ThreadEvent, TitleSource, TurnOrigin,
+    Answer, ApprovalOutcome, ApprovalQuestion, ChatItem, ChatMedia, ContextUse, FailKind, ItemBody, LimitWindow, NoticeLevel,
+    QueuedMessage, ThreadEvent, TitleSource, TurnOrigin,
 };
 use crate::factory::{AdapterContext, AdapterFactory, DefaultAdapters};
 use crate::handoff::{
@@ -274,6 +275,9 @@ pub(crate) struct Shared {
     next_actor: AtomicU64,
     /// The threads whose level the user chose since their last session started (`SessionSpec::is_level_new`).
     pub new_levels: Mutex<HashSet<ThreadId>>,
+    pub asides: Asides,
+    /// How full each conversation is in the windows of the models it does not run with now, as told since its last turn began.
+    contexts: Mutex<HashMap<ThreadId, HashMap<Option<String>, ContextUse>>>,
     /// The threads `start` is still making: they count as open.
     starting: Mutex<Vec<Starting>>,
     next_place: AtomicU64,
@@ -1021,8 +1025,50 @@ impl Shared {
         }
         self.release_session(thread);
         self.deps.revoke_mcp(thread);
+        self.asides.forget(thread);
+        self.forget_contexts(thread);
         self.diag.lock().remove(thread);
         self.policy.lock().forget(thread);
+    }
+
+    /// How full the conversation of `thread` is, `None` when nobody knows any more. No use of the thread: it keeps its place in
+    /// the lists.
+    pub fn set_context(&self, thread: &ThreadId, context: Option<ContextUse>) {
+        if context.is_none() {
+            self.forget_contexts(thread);
+        }
+        self.show_context(thread, context);
+    }
+
+    /// The same, told by a session that still runs with `model`, while the user has chosen another one.
+    pub fn keep_context(&self, thread: &ThreadId, model: Option<String>, context: ContextUse) {
+        self.contexts.lock().entry(thread.clone()).or_default().insert(model, context);
+    }
+
+    /// The conversation goes on: what the other models said of it is over.
+    pub fn forget_contexts(&self, thread: &ThreadId) {
+        self.contexts.lock().remove(thread);
+    }
+
+    /// The user chose the model `to` after `from`: each has a window of its own.
+    fn switch_context(&self, thread: &ThreadId, from: Option<String>, to: &Option<String>) {
+        let now = self.index.get(thread).and_then(|t| t.context);
+        let known = {
+            let mut contexts = self.contexts.lock();
+            let known = contexts.entry(thread.clone()).or_default();
+            known.extend(now.map(|now| (from, now)));
+            known.get(to).copied()
+        };
+        self.show_context(thread, known);
+    }
+
+    fn show_context(&self, thread: &ThreadId, context: Option<ContextUse>) {
+        if self.index.get(thread).is_none_or(|t| t.context == context) {
+            return;
+        }
+        self.index.update(thread, |t| t.context = context);
+        self.index.schedule_save();
+        self.wire.push(thread, ThreadEvent::Context { context }, None);
     }
 
     /// The threads that the windows with the focus show.
@@ -1425,6 +1471,8 @@ impl ChatService {
                 actors: Mutex::new(HashMap::new()),
                 next_actor: AtomicU64::new(1),
                 new_levels: Mutex::default(),
+                asides: Asides::default(),
+                contexts: Mutex::default(),
                 starting: Mutex::new(Vec::new()),
                 next_place: AtomicU64::new(1),
                 git_works: Mutex::default(),
@@ -2175,6 +2223,9 @@ impl ChatService {
     /// counts as none: the model's own.
     pub async fn set_model(&self, thread: &ThreadId, choice: ModelChoice) -> Result<(), ChatError> {
         let choice = ModelChoice { effort: choice.effort.filter(|e| is_effort(e)), ..choice };
+        if let Some(before) = self.shared.index.get(thread).filter(|t| t.model != choice.model) {
+            self.shared.switch_context(thread, before.model, &choice.model);
+        }
         self.update_index(thread, |t| {
             t.effort_due = choice.effort.is_none() && (t.effort_due || t.effort.is_some());
             (t.model, t.effort) = (choice.model.clone(), choice.effort.clone());
@@ -2307,7 +2358,16 @@ impl ChatService {
                 None => {
                     let (unflushed, standing, running) = (Vec::new(), Vec::new(), Vec::new());
                     let wire_seq = shared.wire.cut();
-                    TailSnapshot { next_seq: u64::MAX, unflushed, standing, running, starting: None, activity: None, wire_seq }
+                    TailSnapshot {
+                        next_seq: u64::MAX,
+                        unflushed,
+                        standing,
+                        running,
+                        starting: None,
+                        activity: None,
+                        compaction: None,
+                        wire_seq,
+                    }
                 }
             };
             let (dirs, id) = (shared.dirs.clone(), thread.clone());
@@ -2327,6 +2387,12 @@ impl ChatService {
             fold_standing(&mut page.events, tail.standing);
             fold_running(&mut page.events, [tail.running, questions].concat(), tail.next_seq);
             fold_starting(&mut page.events, tail.starting, tail.next_seq);
+            let begun = |(at, turn_id)| PersistedEvent {
+                seq: tail.next_seq,
+                at,
+                event: ThreadEvent::TurnStarted { turn_id, origin: TurnOrigin::User },
+            };
+            page.events.extend(tail.compaction.map(begun));
             // After every item: the next one would end it.
             let activity = |(at, activity)| PersistedEvent { seq: tail.next_seq, at, event: ThreadEvent::Activity { activity } };
             page.events.extend(tail.activity.map(activity));
@@ -2755,7 +2821,7 @@ impl ChatService {
     }
 
     /// Sends a command with a reply channel to the thread's actor and waits for the reply.
-    async fn ask<T>(&self, thread: &ThreadId, make: impl FnOnce(oneshot::Sender<T>) -> Cmd) -> Result<T, ChatError> {
+    pub(crate) async fn ask<T>(&self, thread: &ThreadId, make: impl FnOnce(oneshot::Sender<T>) -> Cmd) -> Result<T, ChatError> {
         let (reply, answer) = oneshot::channel();
         self.shared.dispatch(thread, make(reply))?;
         answer.await.map_err(|_| ChatError::new(ChatErrorCode::Failed, "the thread actor stopped"))

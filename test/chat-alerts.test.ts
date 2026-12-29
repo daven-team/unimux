@@ -19,6 +19,7 @@ describe('chat alerts', () => {
     const asked = (state: string) => ({ type: 'itemStarted', item: { id: 'i', turnId: 't', startedAt: 1, endedAt: null, kind: 'question', questions: [], state } }) as never;
     expect([chatAlertOf(asked('open'))?.event, chatAlertOf(asked('answered'))]).toEqual(['attention', null]);
     expect(chatAlertOf(ended('t:1', { status: 'completed' }))).toEqual({ event: 'done', turnId: 't:1', tookMs: 4000 });
+    expect(chatAlertOf(ended('t:compact:1', { status: 'completed' }))).toBeNull();
     expect(chatAlertOf(ended('t:2', { status: 'failed', kind: 'limit', message: 'x' }))).toEqual({ event: 'error', turnId: 't:2', errorCode: 'rate_limit' });
     expect(chatAlertOf(ended('t:3', { status: 'interrupted' }))).toBeNull();
     expect(chatAlertOf({ type: 'textDelta', itemId: 'i', text: 'x' } as never)).toBeNull();

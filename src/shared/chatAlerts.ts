@@ -2,6 +2,7 @@
 import { decideEvent, type AlertDecision, type AlertEventId, type AlertSettings } from './alerts';
 import type { ChatThread } from './chat';
 import type { FailKind, ThreadEvent } from './chatEvents';
+import { isSummaryTurn } from './contextUse';
 
 export type ChatAlert = {
   event: AlertEventId;
@@ -29,6 +30,8 @@ export function chatAlertOf(e: ThreadEvent): ChatAlert | null {
   if (e.type === 'itemStarted' && e.item.kind === 'question' && e.item.state === 'open') return { event: 'attention', turnId: null };
   if (e.type !== 'turnEnded') return null;
   const { turnId, status, durationMs } = e;
+  // The user asked for a summary of the chat: that is no answer, and a notice in the chat says how it went.
+  if (isSummaryTurn(turnId)) return null;
   switch (status.status) {
     case 'completed': return { event: 'done', turnId, tookMs: durationMs };
     case 'failed': return { event: 'error', turnId, errorCode: FAIL_CODES[status.kind] };

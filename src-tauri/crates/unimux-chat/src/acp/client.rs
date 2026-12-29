@@ -58,6 +58,10 @@ const LAST_WORDS: Duration = Duration::from_millis(500);
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
 /// How long a cancelled prompt may take to end before the session is stopped instead.
 const CANCEL_GRACE: Duration = Duration::from_secs(10);
+/// How long an agent that just started gets to name its commands.
+const COMMANDS_WAIT: Duration = Duration::from_secs(3);
+/// The commands that make a conversation shorter, as the agents call them.
+const COMPACT_COMMANDS: [&str; 2] = ["compact", "compress"];
 /// Where an agent says whether it takes pictures.
 const TAKES_IMAGES: &str = "/promptCapabilities/image";
 
@@ -160,10 +164,37 @@ struct Route {
     options: Mutex<Option<Value>>,
     /// A prompt runs.
     prompting: watch::Sender<bool>,
+    commands: watch::Sender<Commands>,
+}
+
+/// What the commands of an agent say about summaries.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Commands {
+    /// It has not named any yet.
+    Unknown,
+    /// The one that makes the conversation shorter, if it has one.
+    Known(Option<&'static str>),
+}
+
+impl Commands {
+    fn read(list: &[Value]) -> Commands {
+        let is_listed = |name: &&str| list.iter().any(|c| c["name"].as_str().is_some_and(|n| n.trim_start_matches('/') == *name));
+        Commands::Known(COMPACT_COMMANDS.into_iter().find(is_listed))
+    }
+
+    /// [`AdapterCaps::compact`].
+    fn can_compact(self) -> Option<bool> {
+        match self {
+            Commands::Unknown => None,
+            Commands::Known(command) => Some(command.is_some()),
+        }
+    }
 }
 
 struct RouteState {
     mapper: AcpMapper,
+    /// What the thread was told of its session, once it is open.
+    told: Option<Told>,
     /// The adapter still wants events.
     live: bool,
     /// `session/load` replays the past, which the thread has already.
@@ -173,6 +204,12 @@ struct RouteState {
     /// Permission requests on screen.
     pending: HashMap<RequestId, Pending>,
     next_request: u64,
+}
+
+struct Told {
+    id: String,
+    cwd: String,
+    caps: AdapterCaps,
 }
 
 struct Pending {
@@ -320,6 +357,7 @@ impl Route {
             long_lines,
             state: Mutex::new(RouteState {
                 mapper: AcpMapper::with_clock(unimux_core::time::now_ms),
+                told: None,
                 live: true,
                 replaying,
                 cancelled: false,
@@ -328,6 +366,7 @@ impl Route {
             }),
             options: Mutex::default(),
             prompting: watch::channel(false).0,
+            commands: watch::channel(Commands::Unknown).0,
         })
     }
 
@@ -365,12 +404,32 @@ impl Route {
         if params["update"]["sessionUpdate"] == "config_option_update" && params["update"]["configOptions"].is_array() {
             *self.options.lock() = Some(params["update"]["configOptions"].clone());
         }
+        if params["update"]["sessionUpdate"] == "available_commands_update"
+            && let Some(list) = params["update"]["availableCommands"].as_array()
+        {
+            self.commands.send_replace(Commands::read(list));
+            self.tell_caps(&mut state);
+        }
         if state.replaying {
             state.mapper.on_replayed(params);
         } else if state.live {
             let events = state.mapper.on_notification(method, params);
             self.emit_mapped(&mut state.mapper, events);
         }
+    }
+
+    /// Tells the thread what its agent can do, when the commands change that. Agents name them only after the session is open.
+    fn tell_caps(&self, state: &mut RouteState) {
+        let compact = self.commands.borrow().can_compact();
+        let model = Some(state.mapper.model().to_string()).filter(|model| !model.is_empty());
+        let Some(told) = state.told.as_mut().filter(|told| state.live && told.caps.compact != compact) else { return };
+        told.caps.compact = compact;
+        self.emit(vec![ThreadEvent::SessionReady {
+            provider_session_id: told.id.clone(),
+            model,
+            cwd: told.cwd.clone(),
+            capabilities: told.caps,
+        }]);
     }
 
     /// Puts a permission request on screen; the answer comes through [`Route::answer`].
@@ -663,7 +722,8 @@ impl AcpHost {
             .client_capabilities(
                 schema::ClientCapabilities::new()
                     .fs(schema::FileSystemCapabilities::new().read_text_file(true).write_text_file(true))
-                    .terminal(false),
+                    .terminal(false)
+                    .session(schema::ClientSessionCapabilities::new().compaction(schema::CompactionCapabilities::new())),
             )
             .client_info(schema::Implementation::new("unimux", env!("CARGO_PKG_VERSION")).title("unimux".to_string()));
         let answer = tokio::time::timeout(HANDSHAKE_TIMEOUT, cx.send_request(message("initialize", hello)?).block_task());
@@ -1207,9 +1267,38 @@ impl AcpAdapter {
             let deps = self.ctx.deps.clone();
             session.think(spec.effort, |model| own_effort(&*deps, &spec.provider, model)).await;
         }
-        session.route.state.lock().mapper.set_model(model.as_deref().unwrap_or_default());
+        let caps = self.caps();
+        let session = self.session()?;
         let provider_session_id = session.id.clone();
-        Ok(SessionStarted { provider_session_id, model, caps: self.caps() })
+        let mut state = session.route.state.lock();
+        state.mapper.set_model(model.as_deref().unwrap_or_default());
+        // What the history said about it reached nobody.
+        if let Some(context) = state.mapper.context().filter(|_| resumed) {
+            session.route.emit(vec![ThreadEvent::Context { context: Some(context) }]);
+        }
+        let told = Told { id: provider_session_id.clone(), cwd: session.cwd.to_string_lossy().into_owned(), caps };
+        state.told = Some(told);
+        // The commands may have come since `caps` was made.
+        session.route.tell_caps(&mut state);
+        drop(state);
+        Ok(SessionStarted { provider_session_id, model, caps })
+    }
+
+    /// The agent sums up in a turn that its own command starts.
+    async fn sum_up(&self) -> Result<(), ChatError> {
+        let session = self.session()?;
+        let mut commands = session.route.commands.subscribe();
+        let named = commands.wait_for(|commands| *commands != Commands::Unknown);
+        let command = match tokio::time::timeout(COMMANDS_WAIT, named).await {
+            Ok(Ok(commands)) => *commands,
+            _ => Commands::Unknown,
+        };
+        let Commands::Known(Some(command)) = command else {
+            return Err(ChatError::new(ChatErrorCode::Refused, "the agent has no command that makes the conversation shorter"));
+        };
+        let prompt = vec![schema::ContentBlock::Text(schema::TextContent::new(format!("/{command}")))];
+        let request = message("session/prompt", schema::PromptRequest::new(session.id.clone(), prompt))?;
+        session.route.prompt(&session.host.cx, request)
     }
 
     /// Leaves the session: no more events, open requests answered, a running prompt cancelled. The process ends with its
@@ -1275,8 +1364,9 @@ impl ProviderAdapter for AcpAdapter {
             limits: flavor.is_some_and(|f| f.ext_limits.is_some()),
             set_mode: offers("mode"),
             images: self.session.as_ref().map(|s| s.host.capability(TAKES_IMAGES)),
-            compact: None,
-            side: None,
+            compact: self.session.as_ref().and_then(|s| s.route.commands.borrow().can_compact()),
+            // Nobody can promise that such a question changes nothing.
+            side: Some(false),
         }
     }
 
@@ -1317,6 +1407,10 @@ impl ProviderAdapter for AcpAdapter {
                 Err(_) => Err(no_reply("session/cancel")),
             }
         })
+    }
+
+    fn compact(&mut self) -> BoxFuture<'_, Result<(), ChatError>> {
+        Box::pin(self.sum_up())
     }
 
     fn respond(&mut self, request: RequestId, decision: ApprovalDecision) -> BoxFuture<'_, Result<(), ChatError>> {
@@ -1547,6 +1641,7 @@ mod tests {
             long_lines: Arc::default(),
             state: Mutex::new(RouteState {
                 mapper: AcpMapper::new(),
+                told: None,
                 live: true,
                 replaying: false,
                 cancelled: false,
@@ -1555,6 +1650,7 @@ mod tests {
             }),
             options: Mutex::default(),
             prompting: watch::channel(false).0,
+            commands: watch::channel(Commands::Unknown).0,
         });
         host.shared.routes.lock().insert("s".into(), route.clone());
         let session = Session {

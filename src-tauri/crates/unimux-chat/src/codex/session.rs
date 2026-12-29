@@ -9,8 +9,10 @@ use std::time::Duration;
 use futures::future::BoxFuture;
 use parking_lot::Mutex;
 use serde_json::{Map, Value, json};
-use tokio::sync::Notify;
+use tokio::runtime::Handle;
+use tokio::sync::{Notify, oneshot};
 use tokio::task::JoinHandle;
+use unimux_agents::launch::user_mcp;
 use unimux_providers::flavor::{CODEX_GATEWAY, codex_gateway_config};
 use unimux_providers::{ProviderDescriptor, ProviderId};
 use uuid::Uuid;
@@ -22,6 +24,7 @@ use crate::adapter::{
     SessionSpec, SessionStarted, UserInput,
 };
 use crate::approvals::question_minutes;
+use crate::aside::{Listener, as_message, stopped, until_stopped};
 use crate::event::{ApprovalRequest, NoticeLevel, SessionEndReason, ThreadEvent};
 use crate::factory::AdapterContext;
 use crate::footprint::serialized;
@@ -44,6 +47,8 @@ fn tool_timeout(approval_minutes: u32) -> u64 {
 const STOP_WAIT: Duration = Duration::from_millis(300);
 /// How long a turn may take to end after Codex took the stop. One that does not end keeps its thread working for good.
 const END_WAIT: Duration = Duration::from_secs(5);
+/// How long the two calls that end a side question may take.
+const BESIDE_WAIT: Duration = Duration::from_secs(10);
 
 /// The models a Codex thread can pick, from a process that runs now, at best one with the env of the hash `env`; empty
 /// without one. The flag tells whether it has that env.
@@ -120,14 +125,16 @@ pub(super) struct Session {
     thread: ThreadId,
     sink: Arc<dyn EventSink>,
     state: Mutex<State>,
-    /// A turn ended, or the process did.
+    /// A turn began or ended, or the process ended.
     turn_over: Notify,
+    /// The session of a side question: nobody is asked for it, so what it wants to do is refused.
+    is_beside: bool,
 }
 
 impl Session {
     pub(super) fn new(thread: ThreadId, sink: Arc<dyn EventSink>, mapper: CodexMapper) -> Session {
         let state = State { mapper, busy: false, started: None, ended: None, pending: HashMap::new(), unread: VecDeque::new() };
-        Session { thread, sink, state: Mutex::new(state), turn_over: Notify::new() }
+        Session { thread, sink, state: Mutex::new(state), turn_over: Notify::new(), is_beside: false }
     }
 
     pub(super) fn notification(&self, method: &str, params: &Value) {
@@ -159,13 +166,16 @@ impl Session {
             let found = state.mapper.take_found(&event);
             self.sink.emit_with(&self.thread, event, found);
         }
-        if method == "turn/completed" {
+        if matches!(method, "turn/started" | "turn/completed") {
             self.turn_over.notify_waiters();
         }
     }
 
-    /// Asks the user; `false` when `method` is no question.
+    /// Asks the user; `false` when `method` is no question, or none for them.
     pub(super) fn ask(&self, id: &Value, method: &str, params: &Value) -> bool {
+        if self.is_beside {
+            return false;
+        }
         let mut state = self.state.lock();
         let Some(request) = state.mapper.approval_for(method, params) else { return false };
         let pending = Pending { id: id.clone(), method: method.to_string(), request: request.clone() };
@@ -180,6 +190,23 @@ impl Session {
         state.ended = state.started.clone();
         self.sink.emit(&self.thread, ThreadEvent::SessionEnded { reason });
         self.turn_over.notify_waiters();
+    }
+
+    /// The turn that runs. The one of a summary is known only once the server tells of it.
+    async fn running_turn(&self) -> Option<String> {
+        let begun = async {
+            loop {
+                let over = self.turn_over.notified();
+                tokio::pin!(over);
+                over.as_mut().enable();
+                if !self.state.lock().busy || self.active_turn().is_some() {
+                    return;
+                }
+                over.await;
+            }
+        };
+        let _ = tokio::time::timeout(END_WAIT, begun).await;
+        self.active_turn()
     }
 
     /// Waits until `turn` no longer runs.
@@ -267,12 +294,102 @@ impl Drop for Live {
     }
 }
 
+/// The copy of a thread that answers one side question. The server keeps it in memory alone, and forgets it once this is gone.
+struct Fork {
+    live: Option<Live>,
+    runtime: Handle,
+}
+
+impl Drop for Fork {
+    fn drop(&mut self) {
+        let Some(live) = self.live.take() else { return };
+        self.runtime.spawn(async move {
+            let calls = async {
+                if let Some(turn) = live.session.running_turn().await {
+                    let _ = live.host.call("turn/interrupt", json!({ "threadId": live.id, "turnId": turn })).await;
+                }
+                let _ = live.host.call("thread/unsubscribe", json!({ "threadId": live.id })).await;
+            };
+            let _ = tokio::time::timeout(BESIDE_WAIT, calls).await;
+        });
+    }
+}
+
+/// What a side question needs of its thread.
+#[derive(Clone)]
+struct Beside {
+    cwd: PathBuf,
+    env: Vec<(String, String)>,
+    home: PathBuf,
+    /// The model and the effort of the thread as far as the user chose them.
+    choice: ModelChoice,
+}
+
+/// The params of the fork that answers a side question. Nothing of [`open_params`]: with the servers of the thread and its token
+/// it could act in the name of the chat. The folder counts as not trusted, so that Codex reads no config of the project, and
+/// the user's own MCP servers (`servers`, by name) stay off.
+fn beside_params(thread: &str, beside: &Beside, servers: &[String], has_sandbox: bool) -> Value {
+    let folder = beside.cwd.to_string_lossy();
+    // Without a sandbox Codex asks before each command, and is refused.
+    let approval_policy = if has_sandbox { "never" } else { "untrusted" };
+    let mut config = json!({ "projects": { folder.clone(): { "trust_level": "untrusted" } } });
+    // By a table, not by a dotted path: a name may have a dot or a quote. Codex joins it with the user's own table.
+    let off: Map<String, Value> = servers.iter().map(|name| (name.clone(), json!({ "enabled": false }))).collect();
+    if !off.is_empty() {
+        config["mcp_servers"] = off.into();
+    }
+    if let Some(effort) = &beside.choice.effort {
+        config["model_reasoning_effort"] = effort.as_str().into();
+    }
+    json!({
+        "threadId": thread, "ephemeral": true, "excludeTurns": true, "cwd": folder, "sandbox": "read-only",
+        "approvalPolicy": approval_policy, "approvalsReviewer": "user", "disableImplicitProjectTrust": true, "config": config,
+    })
+}
+
+/// Asks `question` in a new fork of the thread `id`. One for each question: a fork that is kept would not know what was said in
+/// the chat since.
+async fn ask_beside(host: Arc<CodexHost>, id: String, beside: Beside, question: String) -> Result<String, ChatError> {
+    let home = beside.home.clone();
+    let servers = tokio::task::spawn_blocking(move || user_mcp::read_codex_config_servers(&home));
+    // One that nobody switched off could act.
+    let unread = |why: String| ChatError::new(ChatErrorCode::Refused, why).with_key(notices::CODEX_CONFIG);
+    let servers = servers.await.map_err(|e| unread(e.to_string()))?.map_err(unread)?;
+    let servers: Vec<String> = servers.keys().cloned().collect();
+    let mut params = beside_params(&id, &beside, &servers, host.has_sandbox().await);
+    set_config(&mut params, &host.gateway_config(&beside.env));
+    // A fork takes the model and the effort of its config, not those of the thread.
+    keep_model(&saved_thread(&host, &id).await, &mut params);
+    if let Some(model) = &beside.choice.model {
+        params["model"] = model.as_str().into();
+    }
+    let (listener, answer) = Listener::new();
+    let mut session = Session::new(ThreadId(String::new()), listener, CodexMapper::resumed());
+    session.is_beside = true;
+    // In a task of its own, which goes on when nobody waits any more: the server makes the copy all the same, and it goes with
+    // the drop of what the task gives back.
+    let opened = tokio::spawn(async move {
+        let opened = host.call("thread/fork", params).await?;
+        let (live, _) = attach_opened(&host, Arc::new(session), &opened)?;
+        Ok::<_, RpcError>(Fork { live: Some(live), runtime: Handle::current() })
+    });
+    let fork = opened.await.map_err(|e| ChatError::new(ChatErrorCode::Failed, e.to_string()))?.map_err(chat_error)?;
+    let input = turn_input(&UserInput { text: question, attachments: Vec::new() })?;
+    if let Some(live) = &fork.live {
+        live.start_turn(&input, None).await.map_err(chat_error)?;
+    }
+    answer.await.map_err(|_| stopped())?
+}
+
 /// The adapter of one Codex thread.
 pub struct CodexAdapter {
     ctx: AdapterContext,
     live: Option<Live>,
     /// The model and the effort the next turn switches to.
     next: Option<ModelChoice>,
+    beside: Option<Beside>,
+    /// Ends the side question under way with its drop.
+    aside: Option<oneshot::Sender<()>>,
     /// Reads the limits and the models of the account.
     limits: Option<JoinHandle<()>>,
     /// The models the server listed, until the actor takes them.
@@ -283,7 +400,16 @@ pub struct CodexAdapter {
 
 impl CodexAdapter {
     pub fn new(ctx: &AdapterContext) -> CodexAdapter {
-        CodexAdapter { ctx: ctx.clone(), live: None, next: None, limits: None, told: Arc::default(), last: String::new() }
+        CodexAdapter {
+            ctx: ctx.clone(),
+            live: None,
+            next: None,
+            beside: None,
+            aside: None,
+            limits: None,
+            told: Arc::default(),
+            last: String::new(),
+        }
     }
 
     fn live(&self) -> Result<&Live, ChatError> {
@@ -312,6 +438,12 @@ impl CodexAdapter {
             match open_thread(&host, spec, tool_timeout_sec, sink).await {
                 Ok((live, started)) => {
                     self.live = Some(live);
+                    self.beside = Some(Beside {
+                        cwd: spec.cwd.clone(),
+                        env: spec.env.clone(),
+                        home: codex_home(spec),
+                        choice: ModelChoice { model: spec.model.clone(), effort: spec.effort.clone() },
+                    });
                     // Once for each time it is chosen: "Auto" promises work without questions.
                     let is_news = spec.resume.is_none() || spec.is_level_new;
                     if spec.permission == PermissionLevel::Auto && is_news && !host.has_sandbox().await {
@@ -364,7 +496,9 @@ impl CodexAdapter {
             }
         }
         live.start_turn(&input, self.next.as_ref()).await.map_err(chat_error)?;
-        self.next = None;
+        if let (Some(choice), Some(beside)) = (self.next.take(), self.beside.as_mut()) {
+            beside.choice = choice;
+        }
         Ok(())
     }
 
@@ -375,7 +509,7 @@ impl CodexAdapter {
         let live = self.live().map(|live| (live.is_shared(), live.host.clone(), live.id.clone(), live.session.clone()));
         Box::pin(async move {
             let (is_shared, host, id, session) = live?;
-            let Some(turn) = session.active_turn() else { return Ok(()) };
+            let Some(turn) = session.running_turn().await else { return Ok(()) };
             let unconfirmed = |error: ChatError| if is_shared { error.with_key(notices::STOP_NOT_CONFIRMED) } else { error };
             match host.call("turn/interrupt", json!({ "threadId": id, "turnId": turn })).await {
                 Err(e) if session.active_turn().as_ref() == Some(&turn) => {
@@ -389,7 +523,20 @@ impl CodexAdapter {
         })
     }
 
+    /// The answer comes with the end of a turn that the server starts by itself.
+    async fn sum_up(&self) -> Result<(), ChatError> {
+        let live = self.live()?;
+        live.session.state.lock().busy = true;
+        let answer = live.host.call("thread/compact/start", json!({ "threadId": live.id })).await;
+        if let Err(e) = answer {
+            live.session.state.lock().busy = matches!(e.code, RpcError::TIMEOUT | RpcError::CLOSED);
+            return Err(chat_error(e));
+        }
+        Ok(())
+    }
+
     async fn leave(&mut self) {
+        self.aside = None;
         if let Some(limits) = self.limits.take() {
             limits.abort();
         }
@@ -667,6 +814,26 @@ impl ProviderAdapter for CodexAdapter {
 
     fn take_models(&mut self) -> Vec<ModelInfo> {
         std::mem::take(&mut *self.told.lock())
+    }
+
+    fn compact(&mut self) -> BoxFuture<'_, Result<(), ChatError>> {
+        Box::pin(self.sum_up())
+    }
+
+    fn ask_aside(&mut self, question: String, before: Vec<(String, String)>) -> BoxFuture<'static, Result<String, ChatError>> {
+        let live = self.live().map(|live| (live.host.clone(), live.id.clone()));
+        let (host, id) = match live {
+            Ok(live) => live,
+            Err(e) => return Box::pin(std::future::ready(Err(e))),
+        };
+        let Some(beside) = self.beside.clone() else { return Box::pin(std::future::ready(Err(stopped()))) };
+        let (hold, answer) = until_stopped(ask_beside(host, id, beside, as_message(&question, &before)));
+        self.aside = Some(hold);
+        answer
+    }
+
+    fn stop_aside(&mut self) {
+        self.aside = None;
     }
 
     /// It asks when a command needs more than its sandbox gives, or has none: that is never ordinary.

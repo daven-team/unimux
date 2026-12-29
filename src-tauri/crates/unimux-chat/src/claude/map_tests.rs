@@ -908,8 +908,24 @@ fn retries_and_compaction_show_until_the_cli_goes_on() {
         feed(&mut m, system("status", json!({ "status": "compacting" }))),
         [ThreadEvent::Activity { activity: Activity::Compacting }]
     );
-    assert_eq!(feed(&mut m, system("compact_boundary", json!({ "compact_metadata": { "trigger": "auto" } }))), none);
+    let [quiet] = none;
+    let over = |notice| [quiet.clone(), notice];
+    let boundary = |metadata: Value| system("compact_boundary", json!({ "compact_metadata": metadata }));
+    assert_eq!(feed(&mut m, boundary(json!({ "trigger": "auto" }))), over(crate::aside::compacted(None, None)));
+    feed(&mut m, system("status", json!({ "status": "compacting" })));
+    let counted = json!({ "trigger": "manual", "pre_tokens": 900, "post_tokens": 80 });
+    assert_eq!(feed(&mut m, boundary(counted)), over(crate::aside::compacted(Some(900), Some(80))));
+    feed(&mut m, system("status", json!({ "status": "compacting" })));
+    let failed = json!({ "status": null, "compact_result": "failed", "compact_error": "overloaded" });
+    assert_eq!(feed(&mut m, system("status", failed)), over(crate::aside::compact_failed("overloaded")));
     assert_eq!(feed(&mut m, system("status", json!({ "status": null }))), []);
+    // The user's own ends well without a boundary: only the words of the CLI tell how it went, and nothing is claimed.
+    let mut asked = |text: &str| {
+        m.compacting();
+        feed(&mut m, json!({ "type": "result", "subtype": "success", "is_error": false, "result": text })).remove(0)
+    };
+    assert_eq!(asked("Compaction canceled."), crate::aside::compact_unsure("Compaction canceled."));
+    assert_eq!(asked("Error: No messages to compact"), crate::aside::compact_failed("No messages to compact"));
     // A frame without its numbers is no error.
     let odd = feed(&mut m, system("api_retry", json!({})));
     assert_eq!(odd, [ThreadEvent::Activity { activity: Activity::Retry { attempt: 1, max: None, next_at: None } }]);

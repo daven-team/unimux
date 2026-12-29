@@ -133,6 +133,18 @@ pub const SUBAGENT_SKILLS_TOO_LONG: &str =
 /// In `src/shared/messages.ts`.
 pub const CANCEL: &str = "Anuluj";
 
+/// In `src/shared/chatContextMessages.ts`. A summary of a chat without a conversation; the notice of one that found nothing says
+/// the same.
+pub const NOTHING_TO_COMPACT: &str = "Nie ma jeszcze czego skracać.";
+/// `{said}`: all that is known of a summary, in the words of the agent. In the same table, like those up to `CODEX_CONFIG`.
+pub const COMPACT_SAID: &str = "Odpowiedź agenta na prośbę o skrócenie rozmowy: {said}";
+/// The agent said nothing.
+pub const COMPACT_UNSURE: &str = "Agent nie potwierdził, że skrócił rozmowę.";
+pub const CLAUDE_NO_ASIDES: &str = "Ta wersja Claude Code nie odpowiada na pytania poboczne. Zaktualizuj ją.";
+pub const CLAUDE_STILL_STARTS: &str = "Claude Code jeszcze się uruchamia. Zadaj pytanie ponownie za chwilę.";
+/// The MCP servers that a side question must not start are not known.
+pub const CODEX_CONFIG: &str = "Nie udało się odczytać pliku config.toml Codexa. Popraw go i zadaj pytanie ponownie.";
+
 /// In `src/shared/nextStepMessages.ts`.
 pub const STOP_NOT_CONFIRMED: &str =
     "Codex nie potwierdził zatrzymania i może dalej pracować w tle, dopóki działają inne czaty Codex.";
@@ -143,6 +155,12 @@ pub const CHAT_KEYS: &[&str] = &[
     CAP_STOPPED,
     IDLE_STOPPED,
     CRASHED,
+    NOTHING_TO_COMPACT,
+    COMPACT_SAID,
+    COMPACT_UNSURE,
+    CLAUDE_NO_ASIDES,
+    CLAUDE_STILL_STARTS,
+    CODEX_CONFIG,
     CRASH_LOOP,
     VERSION_BLOCKED,
     VERSION_TOO_OLD,

@@ -59,6 +59,8 @@ struct Server {
     profile: Profile,
     /// [`acp::EFFORTS_ENV`].
     efforts: Option<String>,
+    /// [`acp::COMMANDS_ENV`].
+    commands: Vec<String>,
     sessions: HashMap<String, Arc<Mutex<Session>>>,
 }
 
@@ -83,7 +85,9 @@ fn serve(log: FakeLog) -> Result<(), String> {
     }
     let script = Script::from_env(BINARY)?;
     let init = rpc::run_init(&script, &argv)?;
-    let mut server = Server { argv, wire: Wire::new(true), script, init, profile, efforts, sessions: HashMap::new() };
+    let commands = std::env::var(acp::COMMANDS_ENV).unwrap_or_default();
+    let commands = commands.split(',').filter(|name| !name.is_empty()).map(str::to_string).collect();
+    let mut server = Server { argv, wire: Wire::new(true), script, init, profile, efforts, commands, sessions: HashMap::new() };
     for message in stdin_messages(log) {
         match Incoming::parse(message) {
             Incoming::Request { id, method, params } => {
@@ -125,6 +129,7 @@ fn send_update(wire: &Wire, session: &str, update: &Value) {
 impl Server {
     /// Answers a call, or returns the error to answer it with.
     fn request(&mut self, id: &Value, method: &str, params: &Value) -> Result<(), RpcError> {
+        let mut opened = None;
         let result = match method {
             "initialize" => self.profile.initialize.clone(),
             "authenticate" => {
@@ -146,6 +151,7 @@ impl Server {
                 }
                 let mut result = json!({ "sessionId": session.id });
                 result.as_object_mut().unwrap().extend(session.state.as_object_mut().unwrap().clone());
+                opened = Some(session.id.clone());
                 self.sessions.insert(session.id.clone(), Arc::new(Mutex::new(session)));
                 result
             }
@@ -163,7 +169,12 @@ impl Server {
                 for update in acp::replay() {
                     send_update(&self.wire, &session.id, &update);
                 }
+                if !self.commands.is_empty() {
+                    let usage = json!({ "sessionUpdate": "usage_update", "used": 600, "size": acp::SUMMARY_WINDOW });
+                    send_update(&self.wire, &session.id, &usage);
+                }
                 let state = session.state.clone();
+                opened = Some(session.id.clone());
                 self.sessions.insert(session.id.clone(), Arc::new(Mutex::new(session)));
                 state
             }
@@ -200,6 +211,12 @@ impl Server {
             _ => return Err(RpcError::unknown_method(method)),
         };
         self.wire.answer(id, Ok(result));
+        if let Some(session) = opened.filter(|_| !self.commands.is_empty()) {
+            let list: Vec<Value> =
+                self.commands.iter().map(|name| json!({ "name": name, "description": "A command." })).collect();
+            let update = json!({ "sessionUpdate": "available_commands_update", "availableCommands": list });
+            send_update(&self.wire, &session, &update);
+        }
         Ok(())
     }
 
@@ -242,6 +259,18 @@ impl Server {
         let text = acp::prompt_text(&params["prompt"]).ok_or_else(|| invalid("prompt"))?;
         if session.active.is_some() {
             return Err(acp::busy());
+        }
+        if self.commands.iter().any(|name| text.strip_prefix('/') == Some(name)) && matches!(&text[1..], "compact" | "compress") {
+            let works = std::env::var_os(acp::NO_SUMMARY_ENV).is_none();
+            if works {
+                let usage = json!({ "sessionUpdate": "usage_update", "used": 50, "size": acp::SUMMARY_WINDOW });
+                send_update(&self.wire, &session.id, &usage);
+            }
+            let text = if works { "The conversation is shorter now." } else { acp::NO_SUMMARY };
+            let content = json!({ "type": "text", "text": text });
+            send_update(&self.wire, &session.id, &json!({ "sessionUpdate": "agent_message_chunk", "content": content }));
+            self.wire.answer(id, Ok(json!({ "stopReason": "end_turn" })));
+            return Ok(());
         }
         let script = session.script.next_turn(&text).map_err(invalid)?;
         session.turns += 1;

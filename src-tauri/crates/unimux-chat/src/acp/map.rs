@@ -5,11 +5,12 @@ use std::collections::BTreeMap;
 use serde_json::{Map, Value, json};
 use unimux_core::usage::TokenCounts;
 
+use crate::aside::{compact_failed, compacted};
 use crate::content::{self, Content, DroppedLines, Finds, Found, Note, stem_of};
 use crate::diff::unified_diff;
 use crate::event::{
-    ApprovalKind, ApprovalOption, ApprovalRequest, ChatItem, FileChangeEntry, FileChangeKind, ItemBody, MediaOrigin, OptionKind,
-    PlanStep, PlanStepStatus, ThreadEvent, ToolAction, UsageEventSource,
+    Activity, ApprovalKind, ApprovalOption, ApprovalRequest, ChatItem, ContextUse, FileChangeEntry, FileChangeKind, ItemBody,
+    MediaOrigin, OptionKind, PlanStep, PlanStepStatus, ThreadEvent, ToolAction, UsageEventSource,
 };
 use crate::footprint;
 use crate::ids::{ItemId, RequestId, TurnId};
@@ -90,6 +91,15 @@ struct Call {
     bytes: usize,
 }
 
+/// The last time the agent made the conversation shorter by itself (`compaction_update`).
+#[derive(Default)]
+struct Summary {
+    id: String,
+    /// What the conversation held as it began.
+    before: Option<u64>,
+    is_over: bool,
+}
+
 /// Turns an agent's session updates into thread events.
 pub struct AcpMapper {
     now: fn() -> i64,
@@ -101,6 +111,9 @@ pub struct AcpMapper {
     plan_started_at: Option<i64>,
     /// The session's cost so far, as the agent last reported it.
     cost_usd: f64,
+    /// How full the conversation is, as the agent said last.
+    context: Option<ContextUse>,
+    summary: Summary,
     finds: Finds,
     dropped: DroppedLines,
     counts: BTreeMap<String, u64>,
@@ -375,6 +388,8 @@ impl AcpMapper {
             next_id: 0,
             plan_started_at: None,
             cost_usd: 0.0,
+            context: None,
+            summary: Summary::default(),
             finds: Finds::default(),
             dropped: DroppedLines::default(),
             counts: BTreeMap::new(),
@@ -427,6 +442,7 @@ impl AcpMapper {
             "tool_call" | "tool_call_update" => self.on_tool(update),
             "plan" => self.on_plan(update),
             "usage_update" => self.on_usage(update),
+            "compaction_update" => self.on_compaction(update),
             // `available_commands_update`, `current_mode_update`, the user's own message and whatever comes next.
             other => {
                 self.count(other);
@@ -435,7 +451,35 @@ impl AcpMapper {
         }
     }
 
-    /// One message of the history `session/load` replays: the thread has it already, only the session's cost so far counts.
+    /// How full the conversation is, when the agent said it.
+    pub fn context(&self) -> Option<ContextUse> {
+        self.context
+    }
+
+    /// The agent may patch a summary that is over; how it went is told once.
+    fn on_compaction(&mut self, update: &Value) -> Vec<ThreadEvent> {
+        let id = update["compactionId"].as_str().unwrap_or_default();
+        let used = self.context.map(|context| context.used);
+        if self.summary.id != id {
+            self.summary = Summary { id: id.to_string(), before: used, is_over: false };
+        }
+        let status = update["status"].as_str().unwrap_or_default();
+        let Summary { before, is_over, .. } = &mut self.summary;
+        if *is_over {
+            return Vec::new();
+        }
+        *is_over = matches!(status, "completed" | "failed" | "cancelled");
+        let quiet = ThreadEvent::Activity { activity: Activity::None };
+        match status {
+            "completed" => vec![quiet, compacted(*before, used.filter(|after| *before > Some(*after)))],
+            "failed" => vec![quiet, compact_failed(update["error"].as_str().unwrap_or_default())],
+            "cancelled" => vec![quiet],
+            _ => vec![ThreadEvent::Activity { activity: Activity::Compacting }],
+        }
+    }
+
+    /// One message of the history `session/load` replays: the thread has it already, only the session's cost so far and how
+    /// full the conversation is count.
     pub fn on_replayed(&mut self, params: &Value) {
         if params["update"]["sessionUpdate"] == "usage_update" {
             self.on_usage(&params["update"]);
@@ -580,7 +624,22 @@ impl AcpMapper {
     /// `cost.amount` is the session's running total, so an event carries the difference; a lower total means the agent
     /// started counting again. `used` and `size` describe the context window, not tokens spent.
     fn on_usage(&mut self, update: &Value) -> Vec<ThreadEvent> {
+        let context = self.context_of(update);
+        context.into_iter().chain(self.spent(update)).collect()
+    }
+
+    fn context_of(&mut self, update: &Value) -> Option<ThreadEvent> {
+        let window = update["size"].as_u64().filter(|size| *size > 0)?;
+        let context = ContextUse { used: update["used"].as_u64()?, window, compact_at: None };
+        let is_new = self.context.replace(context) != Some(context);
+        is_new.then_some(ThreadEvent::Context { context: Some(context) })
+    }
+
+    fn spent(&mut self, update: &Value) -> Vec<ThreadEvent> {
         let cost = &update["cost"];
+        if cost.is_null() && update["used"].is_u64() {
+            return Vec::new();
+        }
         let Some(total) = cost["amount"].as_f64().filter(|a| a.is_finite() && cost["currency"] == "USD") else {
             self.count("usage_update-without-usd");
             return Vec::new();
@@ -1148,6 +1207,54 @@ mod tests {
         }
         assert_eq!(spent, [0.5, 0.25]);
         assert_eq!(m.counts()["usage_update-without-usd"], 1);
+    }
+
+    #[test]
+    fn the_size_of_the_conversation_comes_with_and_without_a_cost() {
+        let mut m = AcpMapper::new();
+        let told = |events: Vec<ThreadEvent>| -> Vec<(u64, u64)> {
+            let of = |e| match e {
+                ThreadEvent::Context { context: Some(c) } => (c.used, c.window),
+                e => panic!("{e:?}"),
+            };
+            events.into_iter().map(of).collect()
+        };
+        let usage = |used: u64, size: u64| json!({ "sessionUpdate": "usage_update", "used": used, "size": size });
+        m.on_replayed(&json!({ "update": usage(5, 100) }));
+        assert_eq!(m.context(), Some(ContextUse { used: 5, window: 100, compact_at: None }));
+        assert_eq!(told(update(&mut m, usage(5, 100))), []);
+        assert_eq!(told(update(&mut m, usage(7, 100))), [(7, 100)]);
+        // An agent that does not know the window says nothing.
+        assert_eq!(told(update(&mut m, usage(9, 0))), []);
+        assert_eq!(told(update(&mut m, json!({ "sessionUpdate": "usage_update", "used": -1, "size": "x" }))), []);
+        assert_eq!(m.context().map(|c| c.used), Some(7));
+    }
+
+    #[test]
+    fn a_summary_the_agent_makes_by_itself_is_told_once() {
+        let mut m = AcpMapper::new();
+        let keys = |events: Vec<ThreadEvent>| -> Vec<String> {
+            let of = |e| match e {
+                ThreadEvent::Notice { key, params, .. } => {
+                    [key].into_iter().chain(params.into_values()).collect::<Vec<_>>().join(" ")
+                }
+                ThreadEvent::Activity { activity } => format!("{activity:?}"),
+                e => panic!("{e:?}"),
+            };
+            events.into_iter().map(of).collect()
+        };
+        let step = |id: &str, status: &str| json!({ "sessionUpdate": "compaction_update", "compactionId": id, "status": status });
+        let usage = |used: u64| json!({ "sessionUpdate": "usage_update", "used": used, "size": 100 });
+        update(&mut m, usage(90));
+        assert_eq!(keys(update(&mut m, step("a", "in_progress"))), ["Compacting"]);
+        update(&mut m, usage(10));
+        assert_eq!(keys(update(&mut m, step("a", "completed"))), ["None", "chat.compacted 10 90"]);
+        assert_eq!(keys(update(&mut m, step("a", "completed"))), [""; 0]);
+        assert_eq!(keys(update(&mut m, step("b", "completed"))), ["None", "chat.compacted.plain"]);
+        let mut failed = step("c", "failed");
+        failed["error"] = json!("no room");
+        assert_eq!(keys(update(&mut m, failed)), ["None", "chat.compact.failed no room"]);
+        assert_eq!(keys(update(&mut m, step("d", "cancelled"))), ["None"]);
     }
 
     #[test]

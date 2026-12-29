@@ -59,6 +59,24 @@ describe('what the user can do after a turn', () => {
     expect(nextInput(model(begin(1), end(1, { status: 'completed' }), { type: 'turnStarted', turnId: 't:2', origin: 'user' }, end(2, failed())), 't:2')).toEqual(goOn);
   });
 
+  it('keeps the step of a failed turn after a summary of the chat', () => {
+    const summary: ThreadEvent[] = [
+      { type: 'turnStarted', turnId: 't:compact:1', origin: 'user' },
+      { type: 'activity', activity: { kind: 'compacting' } },
+      { type: 'notice', level: 'info', key: 'chat.compacted', params: { before: '900', after: '100' } },
+      { type: 'turnEnded', turnId: 't:compact:1', status: { status: 'completed' }, durationMs: 5 },
+    ];
+    const before = [...begin(1), did(1), end(1, failed()), queueOf('next')];
+    expect(model(before, summary.slice(0, 2)).working).toBe(true);
+    const after = model(before, summary);
+    expect([after.working, after.activity]).toEqual([false, null]);
+    expect(nextInput(after, 't:1')).toEqual({ step: 'goOn', input: { text: 'continue', attachments: [] } });
+    expect(queueWait(after)).toBe(queueWait(model(before)));
+    // As it is read again: the log has only the notice.
+    const kinds = (m: ThreadModel) => rowsOf(m).map(({ key, kind }) => [key, kind]);
+    expect(kinds(after)).toEqual(kinds(model(before, summary.slice(2, 3))));
+  });
+
   it('goes on after a turn that got as far as a question, also one that opened behind its end', () => {
     const asks = (state: 'open' | 'closed'): ThreadEvent => ({
       type: state === 'open' ? 'itemStarted' : 'itemCompleted',

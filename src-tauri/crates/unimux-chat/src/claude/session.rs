@@ -18,7 +18,7 @@ use serde_json::{Map, Value, json};
 use tokio::io::AsyncWriteExt;
 use tokio::process::{ChildStdin, ChildStdout};
 use tokio::runtime::Handle;
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 use tokio::time::timeout;
 use unimux_core::json_file::{ensure_private_dir, write_private_file};
@@ -34,7 +34,8 @@ use crate::adapter::{
     SessionSpec, SessionStarted, UserInput, piped_start,
 };
 use crate::approvals::question_minutes;
-use crate::event::{NoticeLevel, SessionEndReason, ThreadEvent};
+use crate::aside::{is_compact_notice, stopped};
+use crate::event::{ContextUse, NoticeLevel, SessionEndReason, ThreadEvent};
 use crate::factory::AdapterContext;
 use crate::ids::{RequestId, ThreadId};
 use crate::mcp_inject;
@@ -63,6 +64,14 @@ const HELLO: &str = "unimux-hello";
 const OWN_MODEL: &str = "unimux-own-model";
 /// How long a CLI that told its models may take to say which one it runs by itself.
 const OWN_MODEL_WAIT: Duration = Duration::from_secs(2);
+/// The id of the request for how full the conversation is.
+const CONTEXT: &str = "unimux-context";
+/// The ids of the side questions begin with it.
+const ASIDE: &str = "unimux-aside-";
+/// What a CLI that answers side questions with the earlier ones in mind says of itself.
+const SIDE_CAPABILITY: &str = "side_question_message_v1";
+/// How long a side question waits for a CLI that just started to say what it can do. One that ends is not waited for.
+const SIDE_WAIT: Duration = Duration::from_secs(30);
 /// The row of the CLI for no choice at all.
 pub(crate) const NO_MODEL: &str = "default";
 
@@ -275,6 +284,33 @@ struct Turns {
     ended: u64,
 }
 
+/// Whether the CLI answers side questions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Side {
+    /// It has not said it yet.
+    Unknown,
+    Can,
+    Cannot,
+    /// Its process ended or is about to.
+    Ended,
+}
+
+/// Waits until the CLI of `shared` says that it answers side questions; else the error.
+async fn takes_asides(side: &watch::Sender<Side>, ended: impl Fn() -> ChatError) -> Result<(), ChatError> {
+    let refused = |message: &str, key| ChatError::new(ChatErrorCode::Refused, message).with_key(key);
+    let mut side = side.subscribe();
+    let told = timeout(SIDE_WAIT, side.wait_for(|side| *side != Side::Unknown)).await.map(|told| told.map(|side| *side));
+    match told {
+        Ok(Ok(Side::Can)) => Ok(()),
+        Ok(Ok(Side::Cannot)) => Err(refused("this version of Claude Code answers no side questions", notices::CLAUDE_NO_ASIDES)),
+        Ok(_) => Err(ended()),
+        Err(_) => Err(refused("Claude Code has not said yet what it can do", notices::CLAUDE_STILL_STARTS)),
+    }
+}
+
+/// Who waits for the answer to a side question.
+type AnswerTo = oneshot::Sender<Result<String, ChatError>>;
+
 /// What the adapter and the task reading stdout share.
 struct Shared {
     mapper: Mutex<ClaudeMapper>,
@@ -290,10 +326,114 @@ struct Shared {
     /// The models the CLI told, until the actor takes them.
     models: Mutex<Vec<ModelInfo>>,
     auto: Mutex<AutoMode>,
+    /// The id and the model of the session as it started.
+    started: (String, Option<String>),
+    side: watch::Sender<Side>,
+    /// The side question under way: the id of its request, and who waits for the answer.
+    aside: Mutex<Option<(String, AnswerTo)>>,
+}
+
+impl Shared {
+    fn new(mapper: ClaudeMapper, process: ChildHandle, started: (String, Option<String>)) -> Shared {
+        Shared {
+            mapper: Mutex::new(mapper),
+            process: tokio::sync::Mutex::new(process),
+            turns: watch::Sender::new(Turns::default()),
+            exit: Mutex::new(None),
+            skipped: AtomicU64::new(0),
+            line_bytes: Arc::default(),
+            stopping: AtomicBool::new(false),
+            models: Mutex::default(),
+            auto: Mutex::default(),
+            started,
+            side: watch::Sender::new(Side::Unknown),
+            aside: Mutex::default(),
+        }
+    }
+
+    /// No side question gets an answer any more: whoever waits for one hears why ([`Self::aside_error`]).
+    fn no_asides(&self) {
+        self.side.send_replace(Side::Ended);
+        drop(self.aside.lock().take());
+    }
+
+    /// Why a side question got no answer: the process ended, or somebody stopped it.
+    fn aside_error(&self) -> ChatError {
+        match *self.exit.lock() {
+            Some(_) => ChatError::new(ChatErrorCode::ProcessExited, "the Claude process ended"),
+            None => stopped(),
+        }
+    }
+
+    /// Reads the answer to one of our own requests: the events it makes, `None` for any other line.
+    fn on_answer(&self, line: &str) -> Option<Vec<ThreadEvent>> {
+        if let Some(hello) = answer_to(HELLO, line) {
+            *self.models.lock() = told_models(&hello).into_iter().map(|(model, _)| model).collect();
+            let can = hello["capabilities"].as_array().is_some_and(|all| all.iter().any(|one| one == SIDE_CAPABILITY));
+            self.side.send_replace(if can { Side::Can } else { Side::Cannot });
+            return Some(if can { Vec::new() } else { vec![self.mapper.lock().has_no_side(&self.started)] });
+        }
+        if let Some(told) = answer_to(CONTEXT, line) {
+            return Some(told_context(&told).map(|context| self.mapper.lock().context_told(context)).into_iter().collect());
+        }
+        if self.auto.lock().read(line) {
+            return Some(Vec::new());
+        }
+        let mut aside = self.aside.lock();
+        let answer = answer_to_aside(&aside.as_ref()?.0, line)?;
+        if let Some((_, asked)) = aside.take() {
+            let _ = asked.send(answer);
+        }
+        Some(Vec::new())
+    }
 }
 
 fn control_request(id: &str, subtype: &str) -> String {
     json!({ "type": "control_request", "request_id": id, "request": { "subtype": subtype } }).to_string()
+}
+
+/// Without the lists of what fills the conversation, which take the CLI longer.
+fn context_request() -> String {
+    let request = json!({ "subtype": "get_context_usage", "detail": "summary" });
+    json!({ "type": "control_request", "request_id": CONTEXT, "request": request }).to_string()
+}
+
+/// How full the conversation is by the answer to [`context_request`]; `None` from a CLI that does not know the request.
+/// VERIFIED with 2.1.358, which counts the window without the part it keeps free as `maxTokens` and the whole as `rawMaxTokens`.
+fn told_context(told: &Value) -> Option<ContextUse> {
+    let number = |key: &str| told[key].as_u64();
+    let window = number("rawMaxTokens").or_else(|| number("maxTokens")).filter(|n| *n > 0)?;
+    let compact_at = number("autoCompactThreshold").filter(|_| told["isAutoCompactEnabled"] == true);
+    Some(ContextUse { used: number("totalTokens")?, window, compact_at })
+}
+
+/// What `line` answers to the side question `id`, `None` when it is another line. VERIFIED with 2.1.358: an error of the API
+/// comes as an answer the CLI made up itself.
+fn answer_to_aside(id: &str, line: &str) -> Option<Result<String, ChatError>> {
+    if !line.contains(id) {
+        return None;
+    }
+    let message = serde_json::from_str::<Value>(line).ok()?;
+    let response = &message["response"];
+    if message["type"] != "control_response" || response["request_id"] != id {
+        return None;
+    }
+    if response["subtype"] == "error" {
+        let why = response["error"].as_str().unwrap_or("Claude refused the side question");
+        let code = match response["error_code"].as_str() {
+            Some("side_question_busy") => ChatErrorCode::Busy,
+            Some("unsupported_request") => ChatErrorCode::Refused,
+            _ => ChatErrorCode::Failed,
+        };
+        return Some(Err(ChatError::new(code, why)));
+    }
+    let told = &response["response"];
+    let text = told["response"].as_str().map(str::trim).filter(|text| !text.is_empty());
+    Some(match text {
+        Some(text) if told["synthetic"] == true => Err(failed(text)),
+        Some(text) => Ok(text.to_string()),
+        None => Err(failed("Claude gave no answer to the side question")),
+    })
 }
 
 /// The answer to the control request `id`, `None` when `line` is another one. It is null for a request the CLI does not know.
@@ -470,14 +610,18 @@ async fn write_lines(mut stdin: ChildStdin, mut lines: mpsc::UnboundedReceiver<S
     }
 }
 
-async fn read_lines(stdout: ChildStdout, shared: Arc<Shared>, thread: ThreadId, events: Arc<dyn EventSink>) {
+/// `ask` writes to the CLI without keeping its stdin open.
+async fn read_lines(
+    stdout: ChildStdout,
+    shared: Arc<Shared>,
+    thread: ThreadId,
+    events: Arc<dyn EventSink>,
+    ask: mpsc::WeakUnboundedSender<String>,
+) {
     let mut lines = LineReader::with_gauge(stdout, MAX_LINE, shared.line_bytes.clone());
     while let Some(Ok(line)) = lines.next_line().await {
-        if let Some(hello) = answer_to(HELLO, &line) {
-            *shared.models.lock() = told_models(&hello).into_iter().map(|(model, _)| model).collect();
-            continue;
-        }
-        if shared.auto.lock().read(&line) {
+        if let Some(told) = shared.on_answer(&line) {
+            told.into_iter().for_each(|event| events.emit(&thread, event));
             continue;
         }
         let mapped: Vec<_> = {
@@ -492,7 +636,13 @@ async fn read_lines(stdout: ChildStdout, shared: Arc<Shared>, thread: ThreadId, 
                 ThreadEvent::TurnEnded { .. } => Some(false),
                 _ => None,
             };
+            let is_shorter = matches!(&event, ThreadEvent::Notice { key, .. } if is_compact_notice(key));
             events.emit_with(&thread, event, found);
+            if (running == Some(false) || is_shorter)
+                && let Some(ask) = ask.upgrade()
+            {
+                let _ = ask.send(context_request());
+            }
             if let Some(running) = running {
                 shared.turns.send_modify(|t| {
                     t.running = running;
@@ -519,6 +669,8 @@ async fn read_lines(stdout: ChildStdout, shared: Arc<Shared>, thread: ThreadId, 
         let reason = if code == Some(0) { SessionEndReason::Exit } else { SessionEndReason::Crashed };
         events.emit(&thread, ThreadEvent::SessionEnded { reason });
     }
+    // After it, so that the thread still knows of the question when it hears of the end.
+    shared.no_asides();
     shared.turns.send_modify(|t| t.running = false);
 }
 
@@ -592,25 +744,16 @@ impl ProviderAdapter for ClaudeAdapter {
                 mapper.resumed();
             }
             let (stdin, stdout, handle) = child.split();
-            let shared = Arc::new(Shared {
-                mapper: Mutex::new(mapper),
-                process: tokio::sync::Mutex::new(handle),
-                turns: watch::Sender::new(Turns::default()),
-                exit: Mutex::new(None),
-                skipped: AtomicU64::new(0),
-                line_bytes: Arc::default(),
-                stopping: AtomicBool::new(false),
-                models: Mutex::default(),
-                auto: Mutex::default(),
-            });
+            let shared = Arc::new(Shared::new(mapper, handle, (session_id.clone(), model.clone())));
             let (lines, queued) = mpsc::unbounded_channel();
             tokio::spawn(write_lines(stdin, queued));
-            let reader = tokio::spawn(read_lines(stdout, shared.clone(), thread, events));
+            let reader = tokio::spawn(read_lines(stdout, shared.clone(), thread, events, lines.downgrade()));
             self.process = Some(Process { shared, lines: Some(lines), reader, command });
             self.write(control_request(HELLO, "initialize"))?;
             for request in auto::requests().into_iter().filter(|_| is_auto) {
                 self.write(request)?;
             }
+            self.write(context_request())?;
             Ok(SessionStarted { provider_session_id: session_id, model, caps: CAPS })
         }
         .boxed()
@@ -676,6 +819,51 @@ impl ProviderAdapter for ClaudeAdapter {
         self.process.as_ref().map(|p| std::mem::take(&mut *p.shared.models.lock())).unwrap_or_default()
     }
 
+    /// The command of the CLI itself. How it went comes in its lines, and `/compact` starts no turn it would be asked about.
+    fn compact(&mut self) -> BoxFuture<'_, Result<(), ChatError>> {
+        let write = || {
+            let line = encode_user(&UserInput { text: "/compact".into(), attachments: Vec::new() }, None)?;
+            let shared = &self.live()?.0.shared;
+            // Under the lock: what the CLI says to it is read after it is noted.
+            let mut mapper = shared.mapper.lock();
+            self.write(line)?;
+            mapper.compacting();
+            shared.turns.send_modify(|t| t.running = true);
+            Ok(())
+        };
+        std::future::ready(write()).boxed()
+    }
+
+    /// The CLI answers beside its turn and with the conversation it has in its cache.
+    fn ask_aside(&mut self, question: String, before: Vec<(String, String)>) -> BoxFuture<'static, Result<String, ChatError>> {
+        let live = self.live().map(|(process, lines)| (process.shared.clone(), lines.downgrade()));
+        async move {
+            let (shared, lines) = live?;
+            takes_asides(&shared.side, || shared.aside_error()).await?;
+            let id = format!("{ASIDE}{}", Uuid::new_v4());
+            let history: Vec<Value> = before.iter().map(|(q, a)| json!({ "question": q, "response": a })).collect();
+            let request = json!({ "subtype": "side_question", "question": question, "history": history });
+            let line = json!({ "type": "control_request", "request_id": id, "request": request }).to_string();
+            let (reply, answer) = oneshot::channel();
+            // The one before it, if any, was stopped.
+            *shared.aside.lock() = Some((id, reply));
+            // One that ended meanwhile let go of the question before this one.
+            let lines = lines.upgrade().filter(|_| *shared.side.borrow() != Side::Ended).ok_or_else(|| shared.aside_error())?;
+            lines.send(line).map_err(|_| shared.aside_error())?;
+            drop(lines);
+            answer.await.map_err(|_| shared.aside_error())?
+        }
+        .boxed()
+    }
+
+    fn stop_aside(&mut self) {
+        let Some(process) = &self.process else { return };
+        let asked = process.shared.aside.lock().take();
+        if let Some((id, _)) = asked {
+            let _ = self.write(json!({ "type": "control_cancel_request", "request_id": id }).to_string());
+        }
+    }
+
     fn asks_on_purpose(&self) -> bool {
         self.process.as_ref().is_none_or(|p| p.shared.auto.lock().asks_on_purpose())
     }
@@ -693,6 +881,7 @@ impl ProviderAdapter for ClaudeAdapter {
             }
             let shared = &process.shared;
             shared.stopping.store(true, Ordering::SeqCst);
+            shared.no_asides();
             let idle = !shared.turns.borrow().running;
             if !idle || timeout(STOP_WAIT, &mut process.reader).await.is_err() {
                 process.reader.abort();
@@ -735,6 +924,7 @@ impl ProviderAdapter for ClaudeAdapter {
 impl Drop for ClaudeAdapter {
     fn drop(&mut self) {
         let Some(process) = &self.process else { return };
+        process.shared.no_asides();
         process.reader.abort();
         if let Ok(mut child) = process.shared.process.try_lock() {
             child.kill_tree();
@@ -780,6 +970,28 @@ mod tests {
         }
     }
 
+    #[tokio::test(start_paused = true)]
+    async fn a_side_question_waits_for_what_the_cli_can_and_says_why_it_cannot() {
+        let key = async |side: &watch::Sender<Side>| match takes_asides(side, stopped).await {
+            Ok(()) => "can".to_string(),
+            Err(e) => e.key.unwrap_or(e.message),
+        };
+        let of = |side: Side| watch::Sender::new(side);
+        assert_eq!(key(&of(Side::Can)).await, "can");
+        assert_eq!(key(&of(Side::Cannot)).await, notices::CLAUDE_NO_ASIDES);
+        assert_eq!(key(&of(Side::Ended)).await, stopped().message);
+        // A CLI that is slow is not an old one.
+        assert_eq!(key(&of(Side::Unknown)).await, notices::CLAUDE_STILL_STARTS);
+        // One that ends is not waited for.
+        let (side, begun) = (of(Side::Unknown), tokio::time::Instant::now());
+        let end = async {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            side.send_replace(Side::Ended);
+        };
+        assert_eq!(tokio::join!(key(&side), end).0, stopped().message);
+        assert_eq!(begun.elapsed(), Duration::from_secs(1));
+    }
+
     /// What a process that only prints `lines` tells.
     async fn seen_of(lines: &[Value]) -> Arc<Seen> {
         let dir = tempfile::tempdir().unwrap();
@@ -790,19 +1002,10 @@ mod tests {
         let args = print.1.into_iter().chain([file.into_os_string()]).collect();
         let program = unimux_exec::Program::Args { program: print.0.into(), args };
         let (_stdin, stdout, handle) = spawn_piped(&program, &PipedOptions::default()).unwrap().split();
-        let shared = Arc::new(Shared {
-            mapper: Mutex::new(ClaudeMapper::new("/p".into())),
-            process: tokio::sync::Mutex::new(handle),
-            turns: watch::Sender::new(Turns::default()),
-            exit: Mutex::new(None),
-            skipped: AtomicU64::new(0),
-            line_bytes: Arc::default(),
-            stopping: AtomicBool::new(false),
-            models: Mutex::default(),
-            auto: Mutex::default(),
-        });
+        let shared = Arc::new(Shared::new(ClaudeMapper::new("/p".into()), handle, ("s".into(), None)));
         let seen = Seen::new();
-        read_lines(stdout, shared, ThreadId("t".into()), seen.clone()).await;
+        let (ask, _) = mpsc::unbounded_channel();
+        read_lines(stdout, shared, ThreadId("t".into()), seen.clone(), ask.downgrade()).await;
         seen
     }
 

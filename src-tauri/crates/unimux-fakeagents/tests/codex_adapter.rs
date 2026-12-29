@@ -6,9 +6,10 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use unimux_chat::testing::{FakeDeps, input, pid, user_server};
 use unimux_chat::{
-    AdapterContext, AdapterFactory, ApprovalDecision, ApprovalRequest, ChatDeps, ChatService, ChatWireBatch, DefaultAdapters,
-    EventSink, FailKind, HostPools, ItemBody, ModelChoice, ModelList, ModelSource, PermissionLevel, RequestId, SendMode,
-    SessionSpec, SessionStarted, StartThreadRequest, ThreadEvent, ThreadFilter, ThreadId, TurnStatus, WireSink,
+    Activity, AdapterContext, AdapterFactory, ApprovalDecision, ApprovalRequest, ChatDeps, ChatErrorCode, ChatService,
+    ChatWireBatch, DefaultAdapters, EventSink, FailKind, HostPools, ItemBody, ModelChoice, ModelList, ModelSource,
+    PermissionLevel, RequestId, SendMode, SessionSpec, SessionStarted, StartThreadRequest, ThreadEvent, ThreadFilter, ThreadId,
+    TurnStatus, WireSink, notices,
 };
 use unimux_fakeagents::transcript::{append_jsonl, find_codex_rollout};
 use unimux_mcp::catalog::McpClientKind;
@@ -767,4 +768,172 @@ async fn a_list_is_of_one_version_and_account_and_of_a_day() {
     // Nothing of one account is shown to the next.
     h.deps.set_account("two");
     assert_eq!((h.svc.models(&codex, false).await, h.processes()), (ModelList::default(), 3));
+}
+
+fn notices_of(events: &[ThreadEvent]) -> Vec<String> {
+    let told = |e: &ThreadEvent| match e {
+        ThreadEvent::Notice { key, params, .. } => {
+            Some([key.as_str()].into_iter().chain(params.values().map(String::as_str)).collect::<Vec<_>>().join(" "))
+        }
+        _ => None,
+    };
+    events.iter().filter_map(told).collect()
+}
+
+/// A scenario file whose turns run `steps`.
+fn own_scenario(h: &Harness, steps: Value) -> String {
+    let file = h.dir.path().join("own.jsonl");
+    std::fs::write(&file, json!({ "phase": "turn", "n": "*", "steps": steps }).to_string()).unwrap();
+    file.to_string_lossy().into_owned()
+}
+
+#[tokio::test]
+async fn codex_tells_how_full_the_conversation_is_and_compacts_it() {
+    let h = Harness::codex("stream-text");
+    let t = h.thread().await;
+    h.say(&t, "one").await;
+    let events = h.until_turn_end(&t).await;
+    let used = events.iter().rev().find_map(|e| match e {
+        ThreadEvent::Context { context } => *context,
+        _ => None,
+    });
+    let used = used.expect("a context");
+    assert_eq!((used.window, used.compact_at, h.svc.thread(&t).unwrap().context), (272_000, None, Some(used)));
+
+    h.svc.compact(&t).await.unwrap();
+    let events = h.until_turn_end(&t).await;
+    assert_eq!(notices_of(&events), [format!("chat.compacted 500 {}", used.used)]);
+    // One turn alone, the one of the actor.
+    assert_eq!(events.iter().filter(|e| matches!(e, ThreadEvent::TurnStarted { .. })).count(), 1, "{events:?}");
+    assert!(events.iter().any(|e| matches!(e, ThreadEvent::Activity { activity: Activity::Compacting })));
+    assert_eq!(h.svc.thread(&t).unwrap().context.map(|c| c.used), Some(500));
+    assert_eq!(h.params("thread/compact/start"), [json!({ "threadId": h.provider_session(&t) })]);
+
+    // A new process resumes the thread and says the same again.
+    h.svc.close(&t).await.unwrap();
+    h.say(&t, "two").await;
+    assert_eq!(status(&h.until_turn_end(&t).await), &TurnStatus::Completed);
+}
+
+#[tokio::test]
+async fn a_summary_of_codex_can_be_stopped() {
+    let h = Harness::codex("stream-text");
+    let file = own_scenario(&h, json!([{ "compactMs": 60_000 }, { "text": "a" }, { "end": {} }]));
+    h.deps.set_env("UNIMUX_FAKE_SCENARIO_FILE", &file);
+    let t = h.thread().await;
+    h.say(&t, "one").await;
+    h.until_turn_end(&t).await;
+    h.svc.compact(&t).await.unwrap();
+    h.svc.stop_turn(&t).await.unwrap();
+    let events = h.until_turn_end(&t).await;
+    assert_eq!(notices_of(&events), [""; 0]);
+    h.say(&t, "two").await;
+    assert_eq!(status(&h.until_turn_end(&t).await), &TurnStatus::Completed);
+    assert_eq!(h.processes(), 1);
+}
+
+#[tokio::test]
+async fn a_side_question_to_codex_goes_to_a_fork_that_can_do_nothing() {
+    let h = Harness::codex("stream-text");
+    let file = own_scenario(&h, json!([{ "text": "Got: $prompt" }, { "end": { "usage": { "input_tokens": 70 } } }]));
+    h.deps.set_env("UNIMUX_FAKE_SCENARIO_FILE", &file);
+    let config = h.dir.path().join("codex-home/config.toml");
+    let servers =
+        r#"mcp_servers = { mine = { command = "x" }, "a.b" = { command = "x" }, 'c"d' = { url = "https://x.example" } }"#;
+    std::fs::write(&config, servers).unwrap();
+    let t = h.thread().await;
+    h.say(&t, "one").await;
+    h.until_turn_end(&t).await;
+    let before = h.svc.thread(&t).unwrap();
+    let answer = h.svc.ask_aside(&t, "which word?".into()).await.unwrap();
+    assert!(answer.starts_with("Got: This is a side question") && answer.ends_with("Side question: which word?"), "{answer}");
+    let next = h.svc.ask_aside(&t, "sure?".into()).await.unwrap();
+    assert!(next.contains("Earlier side question: which word?"), "{next}");
+
+    let session = h.provider_session(&t);
+    let fork = h.params("thread/fork")[0].clone();
+    let project = h.dir.path().join("project").to_string_lossy().into_owned();
+    let policy = if fork["approvalPolicy"] == "never" { "never" } else { "untrusted" };
+    assert_eq!(
+        fork,
+        json!({
+            "threadId": session, "ephemeral": true, "excludeTurns": true, "cwd": project, "sandbox": "read-only",
+            "approvalPolicy": policy, "approvalsReviewer": "user", "disableImplicitProjectTrust": true, "model": "gpt-fake",
+            "config": {
+                "projects": { project.clone(): { "trust_level": "untrusted" } },
+                "mcp_servers": { "mine": { "enabled": false }, "a.b": { "enabled": false }, "c\"d": { "enabled": false } },
+            },
+        })
+    );
+    // Which servers there are nobody can tell: one of them could act.
+    std::fs::write(&config, "[mcp_servers").unwrap();
+    let e = h.svc.ask_aside(&t, "still?".into()).await.unwrap_err();
+    assert_eq!((e.code, e.key.as_deref()), (ChatErrorCode::Refused, Some(notices::CODEX_CONFIG)));
+    assert_eq!(h.params("thread/fork").len(), 2);
+    h.wait("both forks closed", || h.params("thread/unsubscribe").len() == 2).await;
+    assert!(!h.params("thread/unsubscribe").iter().any(|p| p["threadId"] == session.as_str()));
+    // Nothing of it is in the chat.
+    let after = h.svc.thread(&t).unwrap();
+    assert_eq!((after.updated_at, after.unread, after.cost_usd), (before.updated_at, before.unread, before.cost_usd));
+    assert!(!serde_json::to_string(&h.svc.read(&t, None).await.unwrap().events).unwrap().contains("side question"));
+    h.say(&t, "two").await;
+    assert_eq!(status(&h.until_turn_end(&t).await), &TurnStatus::Completed);
+    assert_eq!(h.processes(), 1);
+}
+
+#[tokio::test]
+async fn what_a_side_question_wants_to_run_is_refused() {
+    let h = Harness::codex("approval");
+    let t = h.thread().await;
+    h.say(&t, "one").await;
+    let request = h.until_approval(&t).await;
+    // While the agent waits for the user, the question goes beside it.
+    assert_eq!(h.svc.ask_aside(&t, "and?".into()).await.unwrap(), "I left the build folder in place.");
+    assert_eq!(h.events(&t).iter().filter(|e| matches!(e, ThreadEvent::Approval { .. })).count(), 1);
+    h.answer(&request.request_id, "allowOnce").await;
+    assert_eq!(status(&h.until_turn_end(&t).await), &TurnStatus::Completed);
+}
+
+#[tokio::test]
+async fn a_side_question_that_is_stopped_while_codex_copies_the_chat_leaves_no_copy() {
+    let h = Harness::codex("stream-text");
+    let file = own_scenario(&h, json!([{ "forkMs": 700 }, { "text": "a" }, { "end": {} }]));
+    h.deps.set_env("UNIMUX_FAKE_SCENARIO_FILE", &file);
+    let t = h.thread().await;
+    h.say(&t, "one").await;
+    h.until_turn_end(&t).await;
+    let waiting = tokio::spawn({
+        let (svc, t) = (h.svc.clone(), t.clone());
+        async move { svc.ask_aside(&t, "slow".into()).await }
+    });
+    h.wait("the copy", || h.params("thread/fork").len() == 1).await;
+    h.svc.close_aside(&t).await.unwrap();
+    assert_eq!(waiting.await.unwrap().unwrap_err().code, ChatErrorCode::Refused);
+    assert_eq!(h.params("thread/unsubscribe").len(), 0);
+    h.wait("the end of the copy", || h.params("thread/unsubscribe").len() == 1).await;
+    assert_ne!(h.params("thread/unsubscribe")[0]["threadId"], h.provider_session(&t).as_str());
+    assert_eq!(h.params("turn/start").len(), 1);
+    h.say(&t, "two").await;
+    assert_eq!(status(&h.until_turn_end(&t).await), &TurnStatus::Completed);
+}
+
+#[tokio::test]
+async fn a_side_question_to_codex_is_stopped_with_its_turn() {
+    let h = Harness::codex("stream-text");
+    let cases = json!({ "present": [{ "sleepMs": 60_000 }], "absent": [{ "text": "a" }] });
+    let file = own_scenario(&h, json!([{ "flag": "thread/fork", "cases": cases }, { "end": {} }]));
+    h.deps.set_env("UNIMUX_FAKE_SCENARIO_FILE", &file);
+    let t = h.thread().await;
+    h.say(&t, "one").await;
+    h.until_turn_end(&t).await;
+    let waiting = tokio::spawn({
+        let (svc, t) = (h.svc.clone(), t.clone());
+        async move { svc.ask_aside(&t, "slow".into()).await }
+    });
+    h.wait("the turn of the fork", || h.params("turn/start").len() == 2).await;
+    h.svc.stop_aside(&t).await.unwrap();
+    assert_eq!(waiting.await.unwrap().unwrap_err().code, ChatErrorCode::Refused);
+    h.wait("the end of the fork", || h.params("thread/unsubscribe").len() == 1).await;
+    let fork = &h.params("thread/unsubscribe")[0]["threadId"];
+    assert!(h.params("turn/interrupt").iter().all(|p| p["threadId"] == *fork));
 }

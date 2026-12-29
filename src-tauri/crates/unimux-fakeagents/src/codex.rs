@@ -66,6 +66,8 @@ pub struct ThreadInfo {
     pub sandbox: String,
     pub created_at: u64,
     pub path: Option<PathBuf>,
+    /// It is in memory alone.
+    pub ephemeral: bool,
 }
 
 impl ThreadInfo {
@@ -87,7 +89,7 @@ impl ThreadInfo {
     pub fn thread(&self, active: bool) -> Value {
         json!({
             "id": self.id, "sessionId": self.session_id, "forkedFromId": self.forked_from, "parentThreadId": null,
-            "preview": self.preview, "ephemeral": false, "section": null, "sectionEnteredAt": null, "projectId": null,
+            "preview": self.preview, "ephemeral": self.ephemeral, "section": null, "sectionEnteredAt": null, "projectId": null,
             "historyMode": "legacy", "modelProvider": self.provider, "model": self.model, "reasoningEffort": self.effort,
             "createdAt": self.created_at, "updatedAt": unix_secs(), "recencyAt": null, "status": thread_status(active),
             "path": self.path, "cwd": self.cwd, "cliVersion": VERSION, "originator": null, "source": "vscode",
@@ -292,6 +294,11 @@ impl Tokens {
 /// one model call).
 pub fn token_usage(last: Tokens, total: Tokens) -> Value {
     json!({ "last": last.wire(), "total": total.wire(), "modelContextWindow": CONTEXT_WINDOW })
+}
+
+/// The `tokenUsage` after a summary: the total stays, and the last request is what the server reckons is left.
+pub fn token_usage_left(left: u64, total: Tokens) -> Value {
+    token_usage(Tokens([0, 0, 0, 0, left]), total)
 }
 
 /// A rate limit snapshot from the scenario's `{"primary","secondary"}` windows, each
