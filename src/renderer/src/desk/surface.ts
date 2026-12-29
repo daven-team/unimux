@@ -32,14 +32,14 @@ export function listen<View>(event: DeskPost<View>['event'], draw: (view: View, 
     const { classList } = document.body;
     if (post.event === 'desk:leave') classList.add(AWAY);
     if (post.event !== event || !post.view) return;
-    movesFaces = post.movingFaces !== false;
+    letMove(post.movingFaces !== false);
     // Nobody saw the shape it had before: it comes in its new one.
     const comes = classList.contains(AWAY);
     classList.toggle('is-new', comes);
     before?.(post, post.view);
     outline.setAttribute('d', post.path);
     draw(post.view, post);
-    for (const [place, own] of faces) {
+    for (const [place, { own }] of faces) {
       if (own.node.isConnected) continue;
       own.end();
       faces.delete(place);
@@ -70,21 +70,37 @@ function picture(className: string, svg: string): HTMLElement {
 // The pages of the desktop have an origin of their own, with the pictures beside them.
 facesIn('./');
 
-/** The faces on the page, by the place each stands in. */
-const faces = new Map<string, FaceNode>();
+/** The faces on the page, by the place each stands in, with what each shows. */
+const faces = new Map<string, { own: FaceNode; shows: Parameters<FaceNode['show']> }>();
 
 /** The user lets faces move. */
 let movesFaces = true;
 
+function freshFace(): FaceNode {
+  const own = makeFace({ pace: 3, moves: movesFaces });
+  own.node.classList.add('face');
+  return own;
+}
+
+/** Another word of the user counts at once for the faces that are there, though their view may be the same. */
+function letMove(may: boolean): void {
+  if (may === movesFaces) return;
+  movesFaces = may;
+  for (const one of faces.values()) {
+    const next = freshFace();
+    next.show(...one.shows);
+    one.own.node.replaceWith(next.node);
+    one.own.end();
+    one.own = next;
+  }
+}
+
 /** The face in a place, whose view may be drawn anew around it: it stays the same element. */
 export function face(place: string, { face: id, color, mood, sign }: DeskFace, size: number): HTMLElement {
-  let own = faces.get(place);
-  if (!own) {
-    own = makeFace({ pace: 3, moves: movesFaces });
-    own.node.classList.add('face');
-    faces.set(place, own);
-  }
-  own.show({ face: id, color, life: sign === 'think' && mood === 'working' ? 'thinking' : mood }, size);
+  const own = faces.get(place)?.own ?? freshFace();
+  const shows: Parameters<FaceNode['show']> = [{ face: id, color, life: sign === 'think' && mood === 'working' ? 'thinking' : mood }, size];
+  faces.set(place, { own, shows });
+  own.show(...shows);
   return own.node;
 }
 

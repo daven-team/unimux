@@ -499,6 +499,21 @@ describe('the pages of the dock and the island', () => {
     expect(classList.contains('is-away')).toBe(false);
   });
 
+  it('tells the faces that are there at once whether they may move', async () => {
+    const page = await open('dock');
+    const first = () => page.querySelector('.seat .face');
+    post(dock(views.dock.agents));
+    const before = first();
+    post(dock(views.dock.agents));
+    expect(first()).toBe(before);
+    post({ ...dock(views.dock.agents), movingFaces: false });
+    const still = first();
+    expect(still).not.toBe(before);
+    expect(still?.querySelector('img')?.getAttribute('src')).toBe(before?.querySelector('img')?.getAttribute('src'));
+    post({ ...dock(views.dock.agents), movingFaces: false });
+    expect(first()).toBe(still);
+  });
+
   it('has one way in and out of 180 ms, and none for whoever wants no motion', () => {
     const [surface, own] = ['surface', 'island'].map((file) => read(`src/renderer/src/desk/${file}.css`));
     expect(surface).toContain('body { transition: opacity 180ms var(--ease-standard), transform 180ms var(--ease-standard); }');
