@@ -24,16 +24,16 @@ where it says something. The model is shadcn/ui neutral; the parts are our own. 
 | On or off, at once | `Switch` | |
 | On or off, sent with a form | `Checkbox` | |
 | A value on a scale | `Slider` | `shown` is the value as text |
-| A colour | `Swatches` | |
+| A colour | `Swatches` | `onClear` offers no colour too |
 | A list under a field | `Suggest` | The field keeps the focus and has `role="combobox"` |
 | Views of one place | `SegmentedControl tabs` | Grey track, raised segment, an optional `badge` |
 | Open things (files, grids, pages) | `WindowTabs` | Any number; the row scrolls. There is no third kind of tabs |
 | A list | `PanelList` with `Item` | `density`: `line`, `two` (beside a face), `setting` |
-| A tree, rows of data | `TreeRow` | |
+| A tree, rows of data | `TreeRow` | `selected` fills it; `aria-current` (open beside the list) makes the name stronger, without a fill |
 | Rows a virtual list positions itself | the class `ui-row` | It has the hover, chosen and focus looks and no height |
 | The name of a group | `SectionLabel` | |
 | The head of a panel, of the work, of a page | `PanelHeader`, `WorkHead`, `PageFrame` | One of each in its place, never a line under it |
-| A box of facts or settings | `Card` | One line, radius 12, no shadow, never a card in a card |
+| A box of facts or settings | `Card` | One line, radius 12, no shadow, never a card in a card. Own markup takes the class `ui-card`: in light only the line shows it |
 | Code, a command, raw output | `CodeBox` | `onPage` where it stands on the page itself |
 | Nothing here yet | `EmptyState`, on a page `PageFrame state` | A title, one sentence, one button |
 | Something failed | `Problem` | What happened, the way out, the raw text behind "Details" |
@@ -56,6 +56,9 @@ where it says something. The model is shadcn/ui neutral; the parts are our own. 
 - Chosen is grey (`--surface-selected`), the chosen segment is raised (`--surface-raised`). Never blue.
 - Blue is for links, "needs you", unread, running work, information and the place where something may be dropped.
 - Green, amber and red are states. A brand or a user's colour marks its own thing and never fills a surface.
+- On a filled row the quiet words and the focus line are `--text-secondary`, or they could not be read. `.ui-row` does it.
+- The side that the keys act on has a line around it, not only a stronger grey (the two sides of SFTP).
+- Over a picture: `--veil` with `--text-on-veil`, the same in both themes. Dock, island and small chat stand on `--surface-desk`.
 - Focus is one line and a soft ring (`--focus-line`, `--focus-ring`), the same everywhere.
 
 ## Motion
