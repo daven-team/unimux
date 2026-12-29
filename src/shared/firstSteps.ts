@@ -3,11 +3,21 @@ import type { MessageKey, MessageParams } from './i18n';
 
 /** What the first steps of an empty chat know of its project. The texts are ready to be shown: one line, cut, nothing invisible. */
 export interface ProjectFacts {
-  /** The names of the files that Git says have changed. */
-  changed: readonly string[];
+  /** The names of the files that Git says have changed; null while nobody asked it. */
+  changed: readonly string[] | null;
   lastCommit: string | null;
   /** A file that tells about the project. */
   readme: string | null;
+  /** Nothing is in the folder yet. */
+  isEmpty: boolean;
+}
+
+/** A sentence that an agent offers. */
+export interface Example {
+  text: string;
+  /** What stands on its row, where the sentence is too long for one. */
+  label?: string;
+  about?: string;
 }
 
 export interface FirstStep {
@@ -38,6 +48,17 @@ const FACT_OF: Partial<Record<MessageKey, Fact>> = {
   'Opisz dla nowej osoby, z czego składa się ten projekt.': 'readme',
 };
 
+/**
+ * What an agent without examples of its own offers, as far as it fits the project: nothing is there to check where nothing changed,
+ * and nothing to show in an empty folder.
+ */
+export function preparedSteps(order: ProjectFacts | null): MessageKey[] {
+  if (order?.isEmpty) return [];
+  const tour: MessageKey = 'Oprowadź mnie po tym projekcie';
+  if (order?.changed?.length !== 0) return ['Sprawdź moje zmiany i wskaż błędy', tour];
+  return order.lastCommit === null ? [tour] : ['Sprawdź ostatni commit: czy mógł coś zepsuć?', tour];
+}
+
 const factOf = (text: string, tr: Tr): Fact | undefined =>
   (Object.keys(FACT_OF) as MessageKey[]).filter((key) => tr(key) === text).map((key) => FACT_OF[key])[0];
 
@@ -46,12 +67,12 @@ const NAMES = 2;
 
 function wordsOf(fact: Fact, { changed, lastCommit, readme }: ProjectFacts, tr: Tr): string | undefined {
   if (fact === 'changes') {
-    if (changed.length === 0) return undefined;
+    if (!changed?.length) return undefined;
     const names = changed.slice(0, NAMES).join(', ');
     return changed.length <= NAMES ? tr('Zmienione: {names}', { names }) : tr('Zmienione pliki: {count}, np. {names}', { count: changed.length, names });
   }
   if (fact === 'lastCommit') return lastCommit === null ? undefined : tr('Ostatni commit: {title}', { title: lastCommit });
-  return readme === null ? undefined : tr('Jest {file}', { file: readme });
+  return readme === null ? undefined : tr('W projekcie jest {file}', { file: readme });
 }
 
 /** What fits the project stands first, a step that the project has nothing for stands last. */
@@ -59,21 +80,34 @@ const RANK: Record<Fact, number> = { changes: 0, lastCommit: 1, readme: 2 };
 const ANY = 3;
 const NOTHING_FOR_IT = 4;
 
-/**
- * The rows for `examples`, the sentences an agent offers, and after them the one that lets the agent itself look around.
- * `order`: the facts that were there when the rows came up. What comes later fills a row and moves none.
- */
-export function firstSteps(examples: readonly string[], facts: ProjectFacts | null, order: ProjectFacts | null, tr: Tr): FirstStep[] {
-  const steps = examples.map((text, i) => {
-    const fact = factOf(text, tr);
-    const rank = fact === undefined || order === null ? ANY : wordsOf(fact, order, tr) === undefined ? NOTHING_FOR_IT : RANK[fact];
-    const step: FirstStep = { id: String(i), label: text, text, ...(fact !== undefined && { hasFact: true, about: facts ? wordsOf(fact, facts, tr) : undefined }) };
-    return { rank, step };
-  });
-  return [...steps.sort((a, b) => a.rank - b.rank).map(({ step }) => step), {
+/** The agent itself looks for a first task; in an empty folder it asks what the user wants to begin there. */
+const lastStep = (isEmpty: boolean, tr: Tr): FirstStep => isEmpty
+  ? {
+    id: 'begin',
+    label: tr('Pomóż mi zacząć nowy projekt'),
+    text: tr('Ten folder jest jeszcze pusty. Zapytaj mnie, co chcę w nim zrobić, i zaproponuj krótki plan. Niczego jeszcze nie twórz.'),
+    about: tr('Zapytam, co chcesz zrobić, i ułożę krótki plan.'),
+  }
+  : {
     id: 'look',
     label: tr('Rozejrzyj się i zaproponuj pierwsze zadania'),
     text: tr('Rozejrzyj się po projekcie, niczego nie zmieniaj, i zaproponuj trzy pierwsze zadania. Zapytaj mnie, które wybrać, i podaj je jako opcje do wyboru.'),
-    about: tr('Agent przeczyta projekt. To zwykła wiadomość, zużyje trochę limitu.'),
-  }];
+    about: tr('Przeczytam projekt, zużyje to trochę limitu.'),
+  };
+
+/**
+ * The rows for `examples`, the sentences an agent offers, and after them the one that lets the agent itself begin.
+ * `order`: the facts that were there when the rows came up. What comes later fills a row and moves none.
+ */
+export function firstSteps(examples: readonly Example[], facts: ProjectFacts | null, order: ProjectFacts | null, tr: Tr): FirstStep[] {
+  const steps = examples.map(({ text, label = text, about }, i) => {
+    const fact = factOf(text, tr);
+    const hasWords = fact !== undefined && order !== null && wordsOf(fact, order, tr) !== undefined;
+    const rank = fact === undefined || order === null ? ANY : hasWords ? RANK[fact] : NOTHING_FOR_IT;
+    // Once Git has answered, a row without a word gets none later: it needs no room for it.
+    const hasFact = hasWords || fact !== undefined && !order?.changed;
+    const step: FirstStep = { id: String(i), label, text, about, ...(hasFact && { hasFact, about: facts ? wordsOf(fact, facts, tr) : undefined }) };
+    return { rank, step };
+  });
+  return [...steps.sort((a, b) => a.rank - b.rank).map(({ step }) => step), lastStep(order?.isEmpty === true, tr)];
 }

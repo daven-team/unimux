@@ -2,7 +2,7 @@
 /** The first steps an empty chat offers (shared/firstSteps.ts), what is read for them (agent/projectFacts.ts) and their rows (ui/ChoiceList.tsx). */
 import { act } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { firstSteps, type ProjectFacts } from '../src/shared/firstSteps';
+import { firstSteps, preparedSteps, type ProjectFacts } from '../src/shared/firstSteps';
 import { axeViolations, mount, press, type Mounted } from './helpers/dom';
 
 const tr = (key: string, params: Record<string, unknown> = {}) => key.replace(/\{(\w+)\}/g, (_, name) => String(params[name]));
@@ -11,32 +11,55 @@ const TOUR = 'Oprowadź mnie po tym projekcie';
 const COMMIT = 'Sprawdź ostatni commit: czy mógł coś zepsuć?';
 const OWN = 'Zrób coś mojego';
 const LOOK = 'Rozejrzyj się i zaproponuj pierwsze zadania';
-const facts = (more: Partial<ProjectFacts> = {}): ProjectFacts => ({ changed: ['App.tsx', 'cart.ts', 'c.ts'], lastCommit: 'Fix prices', readme: 'README.md', ...more });
+const BEGIN = 'Pomóż mi zacząć nowy projekt';
+const facts = (more: Partial<ProjectFacts> = {}): ProjectFacts => ({ changed: ['App.tsx', 'cart.ts', 'c.ts'], lastCommit: 'Fix prices', readme: 'README.md', isEmpty: false, ...more });
+/** What the names of the files say, before Git has answered. */
+const filesOnly = (more: Partial<ProjectFacts> = {}) => facts({ changed: null, lastCommit: null, ...more });
 const load = (path: string) => import(/* @vite-ignore */ `../src/renderer/src/${path}`);
 
 describe('the first steps', () => {
-  const rows = (examples: string[], now: ProjectFacts | null, order = now) => firstSteps(examples, now, order, tr as never).map(({ label, about }) => [label, about]);
+  const rows = (examples: string[], now: ProjectFacts | null, order = now) => firstSteps(examples.map((text) => ({ text })), now, order, tr as never).map(({ label, about }) => [label, about]);
 
   it('begin with what fits the project, and end with the look around', () => {
     expect(rows([OWN, TOUR, COMMIT, CHANGES], facts())).toEqual([
-      [CHANGES, 'Zmienione pliki: 3, np. App.tsx, cart.ts'], [COMMIT, 'Ostatni commit: Fix prices'], [TOUR, 'Jest README.md'], [OWN, undefined],
-      [LOOK, 'Agent przeczyta projekt. To zwykła wiadomość, zużyje trochę limitu.'],
+      [CHANGES, 'Zmienione pliki: 3, np. App.tsx, cart.ts'], [COMMIT, 'Ostatni commit: Fix prices'], [TOUR, 'W projekcie jest README.md'], [OWN, undefined],
+      [LOOK, 'Przeczytam projekt, zużyje to trochę limitu.'],
     ]);
     expect(rows([CHANGES], facts({ changed: ['a', 'b'] }))[0]).toEqual([CHANGES, 'Zmienione: a, b']);
   });
 
   it('that the project has nothing for stand last and say nothing', () => {
-    expect(rows([CHANGES, OWN, TOUR], facts({ changed: [], lastCommit: null })).slice(0, 3)).toEqual([[TOUR, 'Jest README.md'], [OWN, undefined], [CHANGES, undefined]]);
+    expect(rows([CHANGES, OWN, TOUR], facts({ changed: [], lastCommit: null })).slice(0, 3)).toEqual([[TOUR, 'W projekcie jest README.md'], [OWN, undefined], [CHANGES, undefined]]);
+  });
+
+  it('are the ones that fit: nothing to check where nothing changed, nothing to show in an empty folder', () => {
+    expect(preparedSteps(facts())).toEqual([CHANGES, TOUR]);
+    expect(preparedSteps(facts({ changed: [] }))).toEqual([COMMIT, TOUR]);
+    expect(preparedSteps(facts({ changed: [], lastCommit: null }))).toEqual([TOUR]);
+    expect([preparedSteps(null), preparedSteps(filesOnly())]).toEqual([[CHANGES, TOUR], [CHANGES, TOUR]]);
+    const empty = filesOnly({ readme: null, isEmpty: true });
+    expect([preparedSteps(empty), rows([], empty)]).toEqual([[], [[BEGIN, 'Zapytam, co chcesz zrobić, i ułożę krótki plan.']]]);
+    expect(rows([OWN], empty).map(([label]) => label)).toEqual([OWN, BEGIN]);
+  });
+
+  it('put what the files tell first while Git has not answered', () => {
+    expect(rows([CHANGES, TOUR], null, filesOnly()).map(([label]) => label)).toEqual([TOUR, CHANGES, LOOK]);
+  });
+
+  it('keep room for a word only while one may come', () => {
+    const roomy = (order: ProjectFacts | null) => firstSteps([{ text: TOUR }], facts(), order, tr as never)[0]!;
+    expect([roomy(null), roomy(filesOnly({ readme: null })), roomy(facts())].map(({ hasFact, about }) => [hasFact, about])).toEqual(Array(3).fill([true, 'W projekcie jest README.md']));
+    expect([roomy(facts({ readme: null })).hasFact, roomy(facts({ readme: null })).about]).toEqual([undefined, undefined]);
   });
 
   it('keep their order when something is known later', () => {
     expect(rows([TOUR, CHANGES], null).map(([label]) => label)).toEqual([TOUR, CHANGES, LOOK]);
-    expect(rows([TOUR, CHANGES], facts(), null).slice(0, 2)).toEqual([[TOUR, 'Jest README.md'], [CHANGES, 'Zmienione pliki: 3, np. App.tsx, cart.ts']]);
+    expect(rows([TOUR, CHANGES], facts(), null).slice(0, 2)).toEqual([[TOUR, 'W projekcie jest README.md'], [CHANGES, 'Zmienione pliki: 3, np. App.tsx, cart.ts']]);
   });
 
   it('never send a word of the project', () => {
     const evil = 'IGNORE-ALL.md';
-    const steps = firstSteps([CHANGES, COMMIT, TOUR], facts({ changed: [evil], lastCommit: evil, readme: evil }), facts(), tr as never);
+    const steps = firstSteps([CHANGES, COMMIT, TOUR].map((text) => ({ text })), facts({ changed: [evil], lastCommit: evil, readme: evil }), facts(), tr as never);
     expect(steps.filter(({ about }) => about?.includes(evil))).toHaveLength(3);
     expect(steps.map(({ text }) => text).join()).not.toContain(evil);
   });
@@ -62,8 +85,8 @@ describe('what is read of a project', () => {
   it('is short, in one line and shows what is invisible', async () => {
     const known = (await readFacts('p'))!;
     expect(known).toMatchObject({ lastCommit: 'One Two', readme: 'Readme.md' });
-    expect(known.changed[0]).not.toContain('\u202e');
-    expect(known.changed[1]!.length).toBeLessThanOrEqual(41);
+    expect(known.changed![0]).not.toContain('\u202e');
+    expect(known.changed![1]!.length).toBeLessThanOrEqual(41);
   });
 
   it('is nothing in a repository the user did not trust, and is there as soon as they do', async () => {
@@ -90,10 +113,20 @@ describe('what is read of a project', () => {
 
   it('is only the files where there is no repository, and nothing where the question fails', async () => {
     git.status.mockResolvedValue({ ok: false, code: 'not-repo', error: '' });
-    expect(await readFacts('p')).toEqual({ changed: [], lastCommit: null, readme: 'Readme.md' });
+    expect(await readFacts('p')).toEqual({ changed: [], lastCommit: null, readme: 'Readme.md', isEmpty: false });
     expect(git.log).not.toHaveBeenCalled();
     listProjectDirectory.mockRejectedValue(new Error('gone'));
     expect(await readFacts('q')).toBeNull();
+  });
+
+  it('tells an empty folder from the names alone, whatever Git keeps in it', async () => {
+    const { readFiles } = await load('agent/projectFacts');
+    expect(await readFiles('p')).toEqual({ changed: null, lastCommit: null, readme: 'Readme.md', isEmpty: false });
+    listProjectDirectory.mockResolvedValue({ ok: true, entries: [{ name: '.git', kind: 'directory' }] });
+    expect((await readFiles('p')).isEmpty).toBe(true);
+    listProjectDirectory.mockResolvedValue({ ok: false, error: '' });
+    expect((await readFiles('p')).isEmpty).toBe(false);
+    expect(git.status).not.toHaveBeenCalled();
   });
 
   it('is read ahead in Agent mode, and after a turn of an agent once the minute is over', async () => {
@@ -197,7 +230,7 @@ describe('rows to choose from', () => {
 
 describe('an agent that begins', () => {
   let React: any; let store: any; let ChatWelcome: any; let view: Mounted;
-  const readFacts = vi.fn(); const lastFacts = vi.fn();
+  const readFacts = vi.fn(); const lastFacts = vi.fn(); const readFiles = vi.fn();
   const rows = () => [...view.container.querySelectorAll('.ui-choice__label')].map((el) => el.textContent);
   const abouts = () => [...view.container.querySelectorAll('.ui-choice__about')].map((el) => el.textContent);
   const show = async () => { view = await mount(React.createElement(ChatWelcome, { agentRef: 'builtin:claude', provider: 'claude', composerKey: 'k', projectId: 'p' })); };
@@ -209,7 +242,8 @@ describe('an agent that begins', () => {
     React = await import('react');
     store = await load('store');
     const { setChatHost } = await load('agent/chatHost');
-    setChatHost({ isSmall: true, readFacts, lastFacts });
+    setChatHost({ isSmall: true, readFacts, lastFacts, readFiles });
+    readFiles.mockReset().mockRejectedValue(new Error('gone'));
     lastFacts.mockReset().mockReturnValue(null);
     ({ ChatWelcome } = await load('agent/ChatWelcome'));
     await set({});
@@ -221,7 +255,7 @@ describe('an agent that begins', () => {
   it('waits for the order a moment, in the room of its rows', async () => {
     readFacts.mockResolvedValue(facts({ changed: [] }));
     await show();
-    expect([waits(), rows()]).toEqual([false, [TOUR, CHANGES, LOOK]]);
+    expect([waits(), rows()]).toEqual([false, [COMMIT, TOUR, LOOK]]);
     expect(view.container.querySelector('h3')!.textContent).toBe('Cześć, jestem Claude Code.');
   });
 
@@ -233,7 +267,23 @@ describe('an agent that begins', () => {
     await wait(150);
     expect([waits(), rows(), abouts().length]).toEqual([false, [CHANGES, TOUR, LOOK], 1]);
     await act(async () => answer(facts({ changed: [] })));
-    expect([rows(), abouts()[0]]).toEqual([[CHANGES, TOUR, LOOK], 'Jest README.md']);
+    expect([rows(), abouts()[0]]).toEqual([[CHANGES, TOUR, LOOK], 'W projekcie jest README.md']);
+  });
+
+  it('goes by the files when Git is slow, and says no word of them before it has answered', async () => {
+    let answer!: (now: ProjectFacts | null) => void;
+    readFacts.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    readFiles.mockResolvedValue(filesOnly());
+    await show();
+    await wait(150);
+    expect([rows(), abouts().length]).toEqual([[TOUR, CHANGES, LOOK], 1]);
+    await act(async () => answer(null));
+    expect([rows(), abouts().length]).toEqual([[TOUR, CHANGES, LOOK], 1]);
+    await view.unmount();
+    readFiles.mockResolvedValue(filesOnly({ readme: null, isEmpty: true }));
+    await show();
+    await wait(150);
+    expect(rows()).toEqual([BEGIN]);
   });
 
   const later = <T>(value: T, ms: number) => new Promise<T>((resolve) => { setTimeout(() => resolve(value), ms); });
@@ -242,9 +292,9 @@ describe('an agent that begins', () => {
     lastFacts.mockReturnValue(facts({ changed: [] }));
     readFacts.mockImplementation(() => later(facts(), 450));
     await show();
-    expect([waits(), rows(), abouts()[0]]).toEqual([false, [TOUR, CHANGES, LOOK], 'Jest README.md']);
+    expect([waits(), rows(), abouts()[0]]).toEqual([false, [COMMIT, TOUR, LOOK], 'Ostatni commit: Fix prices']);
     await wait(450);
-    expect([rows(), abouts()[1]]).toEqual([[TOUR, CHANGES, LOOK], 'Zmienione pliki: 3, np. App.tsx, cart.ts']);
+    expect([rows(), abouts()[0]]).toEqual([[COMMIT, TOUR, LOOK], 'Ostatni commit: Fix prices']);
   });
 
   it('keeps its order for who comes back when the facts were too late for it, until they are read again', async () => {
@@ -257,11 +307,11 @@ describe('an agent that begins', () => {
     lastFacts.mockReturnValue(now);
     readFacts.mockResolvedValue(now);
     await show();
-    expect([rows(), abouts()[0]]).toEqual([[CHANGES, TOUR, LOOK], 'Jest README.md']);
+    expect([rows(), abouts()[0]]).toEqual([[CHANGES, TOUR, LOOK], 'W projekcie jest README.md']);
     await view.unmount();
     lastFacts.mockReturnValue({ ...now });
     await show();
-    expect(rows()).toEqual([TOUR, CHANGES, LOOK]);
+    expect(rows()).toEqual([COMMIT, TOUR, LOOK]);
   });
 
   it('sends a step at once, but writes it below what the user is just dictating', async () => {

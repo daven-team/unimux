@@ -152,7 +152,7 @@ describe('agent list', () => {
     await act(async () => { ui.openDraft('project:p:plain'); });
     expect(examples()).toEqual([...every, look]);
     await click(q('agent-item-unimux-mine'));
-    expect(examples()).toEqual([...every, 'Ask me how you should work and save it in your instructions', look]);
+    expect(examples()).toEqual([...every, 'Let’s settle how you should work', look]);
     await act(async () => { ui.openDraft('builtin:claude'); });
     expect(examples()).toEqual([...every, look]);
   });

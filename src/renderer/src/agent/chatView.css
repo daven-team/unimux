@@ -34,8 +34,8 @@
 }
 /* The same frame, title and rows as a question of an agent. */
 .chat-first-steps { gap: var(--space-3); width: 100%; margin-top: var(--space-6); padding: var(--space-5) var(--space-4) var(--space-4); text-align: start; }
-/* Its place is there while the order of the rows is not. */
-.chat-first-steps.is-waiting { visibility: hidden; }
+/* For the moment in which the rows are not decided the agent is not there yet: how many they are moves what stands over them. */
+.chat-welcome:has(> .chat-first-steps.is-waiting) { visibility: hidden; }
 .chat-first-steps__title { padding: 0 var(--space-4); color: var(--text-primary); font-size: var(--text-lg); font-weight: var(--weight-semibold); line-height: 1.5; }
 .chat-welcome__sign-in { display: flex; align-items: center; justify-content: space-between; gap: var(--space-5); box-sizing: border-box; width: 100%; margin-top: var(--space-6); padding: 0 var(--space-2); font-size: var(--text-md); line-height: 1.45; text-align: start; }
 .chat-welcome__sign-in > .ui-button { flex: none; }

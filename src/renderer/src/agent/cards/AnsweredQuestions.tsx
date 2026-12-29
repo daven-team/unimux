@@ -1,15 +1,18 @@
 import type { Answers } from '../../../../shared/chatEvents';
 import { visibleText } from '../../dashboard/scriptText';
+import { useI18n } from '../../i18n';
 
 export interface AnsweredQuestion {
   text: string;
   answer?: string;
+  /** The user left this one out and answered others. */
+  isSkipped?: boolean;
 }
 
 export function answersTo(questions: readonly { id: string; text: string }[], answers: Answers): AnsweredQuestion[] {
   return questions.map(({ id, text }) => {
     const answer = Object.hasOwn(answers, id) ? answers[id] : undefined;
-    return { text, answer: Array.isArray(answer) ? answer.join(', ') : answer };
+    return answer === undefined ? { text, isSkipped: true } : { text, answer: Array.isArray(answer) ? answer.join(', ') : answer };
   });
 }
 
@@ -34,11 +37,12 @@ export function questionsOfCall({ server, name, inputSummary, resultSummary }: {
 }
 
 export function AnsweredQuestions({ questions }: { questions: readonly AnsweredQuestion[] }) {
+  const { tr } = useI18n();
   if (questions.length === 0) return null;
   return (
-    <div className="chat-answers">
-      {questions.map(({ text, answer }, i) => (
-        <div key={i}>{visibleText(text)}{answer !== undefined && <> <span className="chat-answers__answer">{visibleText(answer)}</span></>}</div>
+    <div className="chat-answers" data-testid="chat-answers">
+      {questions.map(({ text, answer, isSkipped }, i) => (
+        <div key={i}>{visibleText(text)}{answer !== undefined && <> <span className="chat-answers__answer">{visibleText(answer)}</span></>}{isSkipped && ` ${tr('(pominięte)')}`}</div>
       ))}
     </div>
   );

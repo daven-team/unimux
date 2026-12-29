@@ -50,6 +50,8 @@ export interface ChatHost {
   startTalk?(key: string): void;
   /** What Git and the files say of a project. The small chat may not ask. */
   readFacts?(projectId: string): Promise<ProjectFacts | null>;
+  /** What the names of its files alone say, long before Git has answered. */
+  readFiles?(projectId: string): Promise<ProjectFacts>;
   /** What `readFacts` found last, at once. */
   lastFacts?(projectId: string): ProjectFacts | null;
   /** Without it a failure has no button for its diagnostics. */

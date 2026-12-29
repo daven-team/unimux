@@ -55,9 +55,11 @@ it('shows the question and the answer of one that was asked in the chat, and say
   const item = { id: 'i', turnId: 't', startedAt: 1, endedAt: 2, kind: 'question', questions: [{ id: '1', text: 'Which base?', choices: ['SQLite', 'Postgres'] }, { id: '2', text: 'Why?' }] };
   const view = await mount(React.createElement('div', null,
     React.createElement(QuestionRow, { item: { ...item, state: 'answered', answers: { 1: 'Postgres', 2: 'It is there' } } }),
-    React.createElement(QuestionRow, { item: { ...item, state: 'closed' } })));
-  const [answered, closed] = view.container.querySelectorAll('.chat-outcome');
+    React.createElement(QuestionRow, { item: { ...item, state: 'closed' } }),
+    React.createElement(QuestionRow, { item: { ...item, state: 'answered', answers: { 1: 'Postgres' } } })));
+  const [answered, closed, skipped] = view.container.querySelectorAll('.chat-outcome');
   expect(answered!.textContent).toMatch(/^AnsweredWhich base\?\s*PostgresWhy\?\s*It is there$/);
   expect(closed!.textContent).toMatch(/Which base\? Why\?$/);
+  expect(skipped!.textContent).toMatch(/Why\? \(skipped\)$/);
   await view.unmount();
 });

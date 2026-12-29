@@ -579,7 +579,7 @@ describe('pending approval cards', () => {
     await push({ type: 'approvalDone', requestId: 'r1', decision: { optionId: 'answer', kind: 'answer', by: 'user', answers: { a: 'CSV', b: ['here', 'there'] } } });
     const [row] = rowsOf(chatWire().store(threadId).get());
     await mounted!.rerender(React.createElement(ChatRowView, { threadId, row }));
-    expect([...mounted!.container.querySelectorAll('.chat-answers > div')].map((el) => el.textContent)).toEqual(['Which? CSV', 'Where? here, there', 'Why?']);
+    expect([...mounted!.container.querySelectorAll('.chat-answers > div')].map((el) => el.textContent)).toEqual(['Which? CSV', 'Where? here, there', 'Why? (skipped)']);
   });
 
   const askQuestion = (question: object, requestId = 'r1') => ask({ requestId, kind: 'question', summary: 'x', details: null, options: answering, questions: [question as never] });
