@@ -9,9 +9,9 @@ An automatic checker finds only a part of the problems. Run it if the project ha
 
 ## 1. Put the mouse away
 
-- Tab reaches everything that can be pressed, in the order one reads, and nothing else.
+- Tab reaches every control, in the order one reads, and nothing else. A menu, a tab list or a group of options is one stop, and arrows move inside it.
 - You always see where you are. A focus line that was removed without another in its place is an error.
-- Enter and Space press, arrows move inside menus, tabs and lists, Escape closes what lies on top.
+- Enter and Space press, Escape closes what lies on top.
 - A dialog takes the focus, keeps it, and gives it back to where it came from.
 - Nothing works only by hovering or dragging.
 

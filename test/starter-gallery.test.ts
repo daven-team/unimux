@@ -53,6 +53,12 @@ describe('the content of the gallery', () => {
     expect(new Set(all.map(({ title }) => title)).size).toBe(all.length);
   });
 
+  it('never promises that data stays here: what an agent reads goes to its model', () => {
+    const texts = [...STARTER_AGENTS.map(({ id, instructions }) => [id, instructions]), ...STARTER_SKILLS.map(({ id, text }) => [id, text])];
+    for (const [id, text] of texts) expect(text, id).not.toMatch(/stays? (?:on|in) (?:this|the|your) (?:computer|machine)|no data anywhere|never leaves?\b/i);
+    for (const id of ['spending-checker', 'sheet-cleanup']) expect(texts.find((item) => item[0] === id)![1]).toMatch(/goes to the model you run on/);
+  });
+
   it('puts every ready agent and skill into a group, and gives no two skills the same picture', () => {
     // Every group has something to show in both tabs, but for the one of each that the other does not have.
     const kinds = (items: readonly { category: string }[]) => [...new Set(items.map(({ category }) => category))];

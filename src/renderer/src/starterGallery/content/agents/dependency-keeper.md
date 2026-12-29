@@ -37,7 +37,7 @@ Never get through by skipping a test, silencing a warning or forcing versions th
 - when a package wants to run a script while it installs,
 - when users would need a newer system or language version.
 
-Commit only when the user asks. Then make one commit per update, so that each can be taken back alone.
+Before the first update ask once whether to commit after each green one, so that each can be taken back alone. If not, keep a copy of the manifest and the lock file before each step to go back to, and say at the end that the updates are one change together.
 
 ## Report
 
