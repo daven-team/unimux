@@ -151,6 +151,10 @@ struct State {
     unread: VecDeque<Steered>,
     /// The tokens the model takes, as Pi said last.
     window: Option<u64>,
+    /// What Pi reckons is left after its last summary. It counts again only with the next answer.
+    left: Option<u64>,
+    /// Pi answered something or summed up since it started: what was known of the conversation before is old.
+    has_moved: bool,
     next_id: u64,
     /// Our end is closed: the process is about to end and says nothing more.
     closing: bool,
@@ -232,6 +236,8 @@ impl Process {
             waiting: HashMap::new(),
             unread: VecDeque::new(),
             window: None,
+            left: None,
+            has_moved: false,
             next_id: 1,
             closing: false,
             closed: false,
@@ -322,7 +328,11 @@ impl Process {
                     let found = state.mapper.take_found(&event);
                     self.sink.emit_with(&self.thread, event, found);
                 }
+                if kind == "compaction_end" && message["result"].is_object() {
+                    (state.left, state.has_moved) = (message["result"]["estimatedTokensAfter"].as_u64(), true);
+                }
                 if kind == "agent_settled" {
+                    state.has_moved = true;
                     self.ask_stats(&mut state);
                 }
             }
@@ -367,7 +377,14 @@ impl Process {
             (Waiting::Stats, answer) => {
                 if let Some(use_) = answer.ok().map(|data| &data["contextUsage"]).filter(|told| told.is_object()) {
                     state.window = use_["contextWindow"].as_u64().filter(|n| *n > 0);
-                    self.context(state, use_["tokens"].as_u64());
+                    let used = use_["tokens"].as_u64();
+                    if used.is_some() {
+                        state.left = None;
+                    }
+                    // A session that was summed up before it was opened again knows nothing yet: what the chat kept still holds.
+                    if used.is_some() || state.has_moved {
+                        self.context(state, used.or(state.left));
+                    }
                 }
             }
             // Empty: the run took it before it ended.
@@ -937,6 +954,8 @@ mod tests {
                 waiting: HashMap::new(),
                 unread: VecDeque::new(),
                 window: None,
+                left: None,
+                has_moved: false,
                 next_id: 1,
                 closing: false,
                 closed: false,
