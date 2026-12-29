@@ -147,7 +147,7 @@ impl Mouth for Speaks {
             duration_predictor: at("duration_predictor.int8.onnx"),
             text_encoder: at("text_encoder.int8.onnx"),
             vector_estimator: at("vector_estimator.int8.onnx"),
-            vocoder: at("vocoder.int8.onnx"),
+            vocoder: at("vocoder.onnx"),
             tts_json: at("tts.json"),
             unicode_indexer: at("unicode_indexer.bin"),
             voice_style: at("voice.bin"),

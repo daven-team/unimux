@@ -353,6 +353,13 @@ impl DiskShelf {
             }
             before += file.bytes;
         }
+        for name in files.old {
+            // One that is still open somewhere only takes room.
+            let _ = std::fs::remove_file(folder.join(name));
+            if marks.remove(*name).is_some() {
+                let _ = write_marks(&folder, &marks);
+            }
+        }
         Ok(())
     }
 

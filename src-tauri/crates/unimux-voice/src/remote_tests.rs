@@ -13,7 +13,7 @@ fn tiny(pack: Pack) -> PackFiles {
     let name = format!("{pack:?}");
     let sha256 = Sha256::digest(&name).iter().map(|byte| format!("{byte:02x}")).collect();
     let file = ModelFile { name: "model".into(), path: "none".into(), bytes: name.len() as u64, sha256 };
-    PackFiles { folder: name, files: vec![file] }
+    PackFiles { folder: name, files: vec![file], old: &[] }
 }
 
 struct World {
