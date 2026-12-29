@@ -6,7 +6,7 @@ import { parseRedisKeyspace, redisDataDisplay, type RedisClientInfo, type RedisI
 import { formatBytes, formatTtl, formatUptime, hitRatio, infoGroups, infoValue } from '../../../../shared/redisView';
 import { useI18n } from '../../i18n';
 import { onForgetTab, resultText, withTab } from '../../redis/redisClient';
-import { Button, Skeleton, Tabs } from '../../ui';
+import { Button, SegmentedControl, Skeleton } from '../../ui';
 import { Facts } from '../../ui/Facts';
 import { FootBar } from '../../ui/FootBar';
 import { Problem } from '../../ui/Problem';
@@ -60,10 +60,10 @@ export default function RedisServer({ tabId }: RedisViewProps) {
   return (
     <div data-testid="redis-server" className="redis-server" onKeyDown={(e) => { if (e.key === 'F5') { e.preventDefault(); void load(tabId); } }}>
       <RedisHead more={[{ id: 'refresh', label: tr('Odśwież'), shortcut: 'F5', disabled: data.loading, onSelect: () => void load(tabId) }]} />
-      <Tabs testId="redis-seg" className="redis-tabs" ariaLabel={tr('Widoki serwera')} value={section} onChange={(id) => setSection(id as Section)} tabs={[
-        { id: 'info', label: tr('Informacje') },
-        { id: 'slowlog', label: tr('Wolne polecenia'), badge: data.slowlog?.length },
-        { id: 'clients', label: tr('Klienci'), badge: data.clients?.length },
+      <SegmentedControl tabs testId="redis-seg" className="redis-tabs" ariaLabel={tr('Widoki serwera')} value={section} onChange={setSection} options={[
+        { value: 'info', label: tr('Informacje') },
+        { value: 'slowlog', label: tr('Wolne polecenia'), badge: data.slowlog?.length },
+        { value: 'clients', label: tr('Klienci'), badge: data.clients?.length },
       ]} />
       {data.error && <Problem className="db-problem" action={{ id: 'retry', label: tr('Spróbuj ponownie'), onClick: () => void load(tabId) }}>{data.error}</Problem>}
       <div className="redis-server-body">

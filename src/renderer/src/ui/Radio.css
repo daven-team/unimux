@@ -1,0 +1,20 @@
+/* Radio: the native one, drawn as a ring; chosen it is --primary with a dot. The .is-hover and .is-focus twins are the gallery's. */
+.ui-radio { min-width: 0; color: var(--text-primary); font-family: var(--font-ui); font-size: var(--text-md); line-height: 1.45; }
+.ui-radio.is-disabled { opacity: .45; }
+.ui-radio__line { display: inline-flex; align-items: flex-start; gap: var(--space-4); min-width: 0; cursor: pointer; }
+.ui-radio.is-disabled > .ui-radio__line { cursor: default; }
+.ui-radio__label { min-width: 0; overflow-wrap: anywhere; }
+.ui-radio__description { padding-left: calc(var(--checkbox-size) + var(--space-4)); color: var(--text-secondary); font-size: var(--text-sm); }
+
+.ui-radio__dot {
+  appearance: none; -webkit-appearance: none; display: inline-grid; flex: none; place-content: center; box-sizing: border-box; width: var(--checkbox-size); height: var(--checkbox-size);
+  margin: 0; border: 1px solid var(--text-muted); border-radius: 50%; background-color: transparent; cursor: inherit;
+  transition: background-color var(--dur-fast) var(--ease-standard), border-color var(--dur-fast) var(--ease-standard);
+}
+.ui-radio__line > .ui-radio__dot { margin-top: calc((1.45em - var(--checkbox-size)) / 2); }
+.ui-radio__dot:checked { border-color: var(--primary); background-color: var(--primary); }
+.ui-radio__dot:checked::before { content: ''; width: var(--space-3); height: var(--space-3); border-radius: 50%; background: var(--primary-text); }
+.ui-radio__dot:hover:not(:checked, :disabled), .ui-radio__line:hover > .ui-radio__dot:not(:checked, :disabled), .ui-radio__dot.is-hover:not(:checked) { border-color: var(--text-primary); }
+.ui-radio__dot:focus-visible, .ui-radio__dot.is-focus { outline: 1px solid var(--focus-line); outline-offset: 1px; box-shadow: var(--focus-ring); }
+
+@media (prefers-reduced-motion: reduce) { .ui-radio__dot { transition: none; } }

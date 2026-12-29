@@ -1,4 +1,5 @@
-/* Button: heights from --control-h-*, radius --radius-sm. Hover and pressed tint the soft variants with a translucent
+/* Button: heights from --control-h-*, radius --radius-sm. Primary is black on light and white on dark; .ui-button--link is a link in a
+   sentence, in the text around it. Hover and pressed tint the soft variants with a translucent
    layer (background-image over the colour), so no colour is mixed by hand. Every hover, focus and pressed rule
    has an .is-hover, .is-focus, .is-active twin for the gallery. */
 .ui-button {
@@ -13,7 +14,7 @@
 
 .ui-button--sm { height: var(--control-h-sm); padding: 0 var(--space-4); gap: var(--space-2); font-size: var(--text-sm); }
 .ui-button--md { height: var(--control-h-md); padding: 0 var(--space-5); }
-.ui-button--lg { height: var(--control-h-lg); padding: 0 var(--space-6); gap: var(--space-4); }
+.ui-button--lg { height: var(--control-h-lg); padding: 0 var(--space-6); gap: var(--space-4); font-size: var(--text-lg); }
 
 .ui-button--primary { background-color: var(--primary); color: var(--primary-text); }
 .ui-button--secondary { background-color: var(--surface-field); border-color: var(--border-subtle); color: var(--text-primary); }
@@ -30,8 +31,8 @@
   background-image: linear-gradient(var(--surface-active), var(--surface-active));
 }
 /* A layer does not show on black or white: the main button has a shade of its own. */
-.ui-button--primary:hover:not(:disabled), .ui-button--primary.is-hover,
-.ui-button--primary:active:not(:disabled), .ui-button--primary.is-active { background-color: var(--primary-hover); }
+.ui-button--primary:hover:not(:disabled), .ui-button--primary.is-hover { background-color: var(--primary-hover); }
+.ui-button--primary:active:not(:disabled), .ui-button--primary.is-active { background-color: var(--primary-active); }
 .ui-button--ghost:hover:not(:disabled), .ui-button--ghost.is-hover { background-color: var(--surface-hover); color: var(--text-primary); }
 .ui-button--ghost:active:not(:disabled), .ui-button--ghost.is-active { background-color: var(--surface-active); color: var(--text-primary); }
 .ui-button--link:hover:not(:disabled), .ui-button--link.is-hover { text-decoration: underline; }
@@ -44,8 +45,8 @@
 .ui-button.is-loading[aria-disabled='true'] { background-image: none; }
 
 /* The busy ring of a loading button: turns with the shared spinner animation (Spinner.css: reduced motion and hidden window). */
-.ui-button__spinner { box-sizing: border-box; width: var(--icon-sm); height: var(--icon-sm); border: var(--spinner-stroke) solid currentColor; border-top-color: transparent; border-radius: var(--radius-pill); }
-.ui-button--lg .ui-button__spinner { width: var(--icon-md); height: var(--icon-md); }
+.ui-button__spinner { box-sizing: border-box; width: var(--icon-md); height: var(--icon-md); border: var(--spinner-stroke) solid currentColor; border-top-color: transparent; border-radius: var(--radius-pill); }
+.ui-button--md .ui-button__spinner, .ui-button--lg .ui-button__spinner { width: var(--icon-lg); height: var(--icon-lg); }
 
 @media (prefers-reduced-motion: reduce) {
   .ui-button { transition: none; }

@@ -445,7 +445,7 @@ describe('Settings sections on the primitives, continued', () => {
     const palette = () => document.querySelector('[data-testid="color-picker"]');
     swatch.focus();
     await click(swatch);
-    await vi.waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toBe('#22c55e'));
+    await vi.waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toBe('Kolor #22c55e'));
     expect(document.activeElement?.getAttribute('aria-pressed')).toBe('true');
     expect(await axeViolations(palette()!)).toEqual([]);
     await typeInto(palette()!.querySelector('input')!, '#ABCDEF');
@@ -455,7 +455,7 @@ describe('Settings sections on the primitives, continued', () => {
     expect(palette()).toBeNull();
     expect(document.activeElement).toBe(swatch);
     await click(swatch);
-    await click(palette()!.querySelector('[aria-label="#3b82f6"]')!);
+    await click(palette()!.querySelector('[aria-label="Kolor #3b82f6"]')!);
     expect(picked).toEqual(['#abcdef', '#3b82f6']);
     expect(palette()).toBeNull();
   });

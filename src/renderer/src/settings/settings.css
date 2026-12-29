@@ -32,7 +32,7 @@
 .settings-content[data-quiet-focus] { outline: none; }
 .settings-content:not([data-quiet-focus]):focus-visible { outline: 1px solid var(--focus-line); outline-offset: -1px; box-shadow: var(--focus-ring); }
 .settings-column { box-sizing: border-box; width: 100%; max-width: var(--page-w-list); margin: 0 auto; }
-.settings-head { display: flex; align-items: center; gap: var(--space-4); min-height: var(--control-h-lg); margin-bottom: var(--space-7); }
+.settings-head { display: flex; align-items: center; gap: var(--space-4); min-height: var(--control-h-md); margin-bottom: var(--space-7); }
 .settings-head > h2 { min-width: 0; margin: 0; color: var(--text-primary); font-size: var(--text-2xl); font-weight: var(--weight-semibold); line-height: 1.4; overflow-wrap: break-word; }
 .settings-groups { display: flex; flex-direction: column; gap: var(--space-8); }
 
@@ -72,13 +72,13 @@
 .setting-link-title { min-width: 0; }
 .setting-link-value { flex: none; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
 .setting-link .ui-icon { flex: none; color: var(--text-muted); }
-.setting-row > .setting-disclosure { height: auto; min-height: var(--control-h-lg); margin-left: calc(-1 * var(--space-4)); padding: var(--space-2) calc(var(--space-4) - 1px); color: var(--text-primary); font-weight: var(--weight-regular); text-align: left; white-space: normal; }
+.setting-row > .setting-disclosure { height: auto; min-height: var(--control-h-md); margin-left: calc(-1 * var(--space-4)); padding: var(--space-2) calc(var(--space-4) - 1px); color: var(--text-primary); font-weight: var(--weight-regular); text-align: left; white-space: normal; }
 .setting-disclosure .ui-button__label { display: flex; align-items: center; gap: var(--space-4); line-height: 1.5; }
 .setting-disclosure .ui-icon { flex: none; color: var(--text-muted); }
 .settings-rows > .setting-leftovers { padding: 0 0 0 var(--space-7); }
 
 /* One entry of a list page: a folder, an address. */
-.setting-entry { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); min-height: var(--control-h-lg); font-size: var(--text-md); }
+.setting-entry { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); min-height: var(--control-h-md); font-size: var(--text-md); }
 .setting-entry > :first-child { min-width: 0; line-height: 1.5; overflow-wrap: anywhere; }
 .setting-entry > code { font-family: var(--font-mono); font-size: var(--text-sm); }
 .consent { display: flex; flex-direction: column; padding-block: var(--space-3); }

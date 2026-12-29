@@ -304,7 +304,7 @@ export const DbPanel = memo(function DbPanel() {
             {c.readOnly && <Icon name="lock" size={14} title={tr('Tylko do odczytu')} />}
             {state === 'connecting' ? <Spinner size={12} label={tr('łączenie…')} /> : state === 'connected' && <span className="db-live" role="img" aria-label={tr('połączono')} />}
           </>,
-          actions: <IconButton icon="edit" size="sm" label={`${tr('Edytuj')}: ${c.name}`} testId={`db-edit-${c.id}`} tabIndex={-1} onClick={() => void editConnection(c.id)} />,
+          actions: <IconButton icon="edit" size="xs" label={`${tr('Edytuj')}: ${c.name}`} testId={`db-edit-${c.id}`} tabIndex={-1} onClick={() => void editConnection(c.id)} />,
         };
       }
       case 'database': return { name: row.database, icon: <Icon name="database" size={14} />, isDim: row.info.system };

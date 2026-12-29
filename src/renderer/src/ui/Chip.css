@@ -4,7 +4,7 @@
 .ui-chip {
   --ui-tone: var(--text-secondary); --ui-tone-bg: var(--surface-field);
   display: inline-flex; align-items: center; gap: var(--space-2); flex: none; box-sizing: border-box;
-  max-width: 100%; height: var(--control-h-sm); margin: 0; padding: 0 var(--space-4);
+  max-width: 100%; height: var(--chip-h); margin: 0; padding: 0 var(--space-4);
   border-radius: var(--radius-sm); background: var(--ui-tone-bg); color: var(--ui-tone);
   font-family: var(--font-ui); font-size: var(--text-sm); font-weight: var(--weight-medium); line-height: 1.4;
   white-space: nowrap; vertical-align: middle;
@@ -25,4 +25,4 @@
 .ui-chip .ui-chip__remove { width: var(--badge-h); height: var(--badge-h); border-radius: var(--radius-xs); color: inherit; }
 
 /* Badge: smaller and without the remove slot. */
-.ui-badge { gap: var(--space-2); height: var(--badge-h); padding: 0 var(--space-3); border-radius: var(--radius-xs); font-size: var(--text-xs); }
+.ui-badge { gap: var(--space-2); height: var(--badge-h); padding: 0 var(--space-3); border-radius: var(--radius-xs); font-size: var(--text-count); font-variant-numeric: tabular-nums; }

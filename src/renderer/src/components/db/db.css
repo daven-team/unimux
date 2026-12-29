@@ -118,7 +118,7 @@ html[data-window-shown='false'] .db-reading { animation-play-state: paused; }
 .db-cell-input option { background: var(--surface-popover); color: var(--text-primary); }
 .db-cell-input.num { text-align: right; }
 .db-cell-input.db-input-null::placeholder { color: var(--text-secondary); }
-.db-null-btn { flex: none; }
+.db-null-btn { flex: none; height: 100%; }
 .db-cell-error { position: absolute; top: 30px; left: 0; padding: var(--space-2) var(--space-4); border-radius: var(--radius-xs); background: var(--surface-popover); box-shadow: var(--shadow-popover); color: var(--status-danger); font-size: var(--text-xs); white-space: nowrap; }
 
 /* ── SQL editor ── */

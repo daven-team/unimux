@@ -4,6 +4,7 @@ import { Clip } from './Clip';
 import { Icon } from './Icon';
 import type { CommonProps } from './types';
 import { cx } from './cx';
+import './Item.css';
 import './TreeRow.css';
 
 type NativeDivProps = Omit<HTMLAttributes<HTMLDivElement>, 'className' | 'children' | 'title'>;
@@ -54,7 +55,7 @@ export function TreeRow({ name, depth, open, onToggle, toggleTestId, icon, remar
       aria-selected={selected}
       {...rest}
       ref={ref}
-      className={cx('ui-tree-row', second != null && 'ui-tree-row--two', selected && 'is-selected', focused && 'is-focus', dimmed && 'is-dimmed', className)}
+      className={cx('ui-row', 'ui-tree-row', second != null && 'ui-tree-row--two', selected && 'is-selected', focused && 'is-focus', dimmed && 'is-dimmed', className)}
       style={depth === undefined ? style : { ...style, paddingLeft: indentFor(depth, LEVELS) }}
       data-testid={testId}
     >

@@ -6,7 +6,7 @@
 .grid.resizing { user-select: none; }
 
 /* Compact density (Settings > Wygląd): smaller controls everywhere; ui/Item.css tightens its rows the same way. */
-html[data-density='compact'] { --control-h-sm: 22px; --control-h-md: 24px; --control-h-lg: 28px; }
+html[data-density='compact'] { --control-h-sm: 24px; --control-h-md: 28px; --control-h-lg: 32px; }
 
 /* ── dividers ──────────────────────────────────────────────────────────── */
 /* The handle is the gap plus a little of each card's edge; its line shows in the middle of the gap on hover, focus and drag,

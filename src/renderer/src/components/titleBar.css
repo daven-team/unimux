@@ -60,7 +60,7 @@ html[data-window-shown='false'] .brand-burst, html[data-window-shown='false'] .t
    Tabs have no pill: the active one sits on the card surface in the primary text, the others are secondary text on the chrome. */
 .workspace-tabs {
   flex: none; display: flex; align-items: center; gap: var(--space-1); min-width: 0;
-  height: calc(var(--control-h-md) + var(--space-3)); padding: 0 var(--space-3);
+  height: var(--tab-strip-h); padding: 0 var(--space-3);
   border-bottom: 1px solid var(--border-subtle); background: var(--surface-chrome);
 }
 /* Files dragged over the strip open as tabs. */

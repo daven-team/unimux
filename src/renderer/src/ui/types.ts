@@ -8,6 +8,9 @@ export type { IconName, ProviderId };
 /** Control size: heights come from --control-h-sm|md|lg. */
 export type Size = 'sm' | 'md' | 'lg';
 
+/** Of an icon button: `xs` stands in a row of data (--row-h), where a control of another size would reach over the rows beside it. */
+export type IconButtonSize = Size | 'xs';
+
 /** Colour role of chips, badges, meters and toasts; 'provider' takes the provider's own colour. */
 export type Tone = 'neutral' | 'accent' | 'ok' | 'warning' | 'danger' | 'provider';
 

@@ -1,5 +1,4 @@
 /* The Dashboard page: the grid of cards and what the cards show; the page is a PageFrame, cards, chips, tabs, menus and charts come from ui/. */
-.dash-view > .ui-page__head > .ui-page__tabs > .ui-tabs__tab { max-width: 240px; }
 .dash-note { margin: 0; color: var(--text-secondary); }
 
 .dash-grid {
@@ -26,7 +25,7 @@
 .dash-slot[data-held] > .dash-card { box-shadow: var(--shadow-popover); }
 .dash-slot[data-held='move'] > .dash-card > .ui-card__header { cursor: grabbing; }
 
-/* A card fills its place in the grid. Its head, foot and paddings take 68 px (CHROME_PX in cardBodies.tsx). */
+/* A card fills its place in the grid. Its head, foot and paddings take 72 px (CHROME_PX in cardBodies.tsx). */
 .dash-card { position: relative; height: 100%; }
 .dash-card > .ui-card__header { flex: none; padding-left: var(--space-5); }
 .dash-card > .ui-card__body { display: flex; flex: 1; flex-direction: column; min-height: 0; padding: var(--space-2) var(--space-5) var(--space-4); }
@@ -177,7 +176,7 @@
 /* Wrapped, never cut: what the user does not see they cannot allow. */
 .dash-consent-value { display: block; box-sizing: border-box; max-height: 132px; padding: var(--space-2) var(--space-4); overflow: auto; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--surface-field); font-family: var(--font-mono); font-size: var(--text-sm); line-height: 1.5; overflow-wrap: anywhere; white-space: pre-wrap; user-select: text; }
 .dash-file { overflow: hidden; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--surface-card); }
-.dash-file-tabs { overflow-x: auto; }
+.dash-file-tabs { padding: 0 var(--space-2); border-bottom: 1px solid var(--border-subtle); }
 .dash-file-head { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--border-subtle); font-size: var(--text-xs); line-height: 1.45; }
 .dash-file-path { flex: 1; min-width: 0; font-family: var(--font-mono); overflow-wrap: anywhere; user-select: text; }
 .dash-file-size { flex: none; color: var(--text-secondary); }

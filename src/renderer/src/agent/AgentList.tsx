@@ -30,7 +30,7 @@ import { PanelList, PanelToolbar } from '../ui/Panel';
 import { Problem } from '../ui/Problem';
 import { SearchField } from '../ui/SearchField';
 import { Skeleton } from '../ui/Skeleton';
-import { Tabs } from '../ui/Tabs';
+import { SegmentedControl } from '../ui/SegmentedControl';
 import type { MenuItem } from '../ui/types';
 import { useWaitClock } from '../waitClock';
 import { AgentAvatar, AgentAvatarPair, useAgentJob } from './AgentAvatar';
@@ -604,16 +604,18 @@ function AllAgents({ activeProjectId }: { activeProjectId: string }) {
                 }]);
               }}
             >
-              <Tabs
+              <SegmentedControl
+                tabs
+                size="sm"
                 ariaLabel={tr('Czaty')}
                 value={tab}
-                onChange={(id) => {
+                onChange={(next) => {
                   kept.current = new Set();
-                  setTab(id === 'unread' ? 'unread' : 'all');
+                  setTab(next);
                 }}
-                tabs={[
-                  { id: 'all', label: tr('Wszystkie'), testId: 'list-tab-all' },
-                  { id: 'unread', label: tr('Nieprzeczytane'), badge: unread.length > 0 ? unread.length : undefined, testId: 'list-tab-unread' },
+                options={[
+                  { value: 'all', label: tr('Wszystkie'), testId: 'list-tab-all' },
+                  { value: 'unread', label: tr('Nieprzeczytane'), badge: unread.length > 0 ? unread.length : undefined, testId: 'list-tab-unread' },
                 ]}
               />
             </div>

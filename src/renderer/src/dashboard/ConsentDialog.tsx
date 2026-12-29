@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { intervalText, type ConsentFile } from '../../../shared/dashboard';
 import { formatBytes } from '../../../shared/sftpView';
 import { useI18n } from '../i18n';
-import { Button, Callout, Dialog, Icon, Tabs } from '../ui';
+import { Button, Callout, Dialog, Icon, WindowTabs } from '../ui';
 import type { ConsentQuestion } from './consentQueue';
 import { commandText, visibleText } from './scriptText';
 import './dashboard.css';
@@ -36,7 +36,7 @@ function ScriptFiles({ files }: { files: readonly ConsentFile[] }) {
   return (
     <div className="dash-file">
       {files.length > 1 && (
-        <Tabs className="dash-file-tabs" ariaLabel={tr('Pliki skryptu')} value={file.path} onChange={setPath}
+        <WindowTabs className="dash-file-tabs" ariaLabel={tr('Pliki skryptu')} value={file.path} onChange={setPath}
           tabs={files.map((f) => ({ id: f.path, label: visibleText(fileName(f.path)), badge: f.truncated || f.binary ? <Icon name="warning" size={12} /> : undefined }))} />
       )}
       <div className="dash-file-head">

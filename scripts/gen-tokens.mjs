@@ -21,6 +21,7 @@ const SIZES = {
   ROW_H_2: ['--row-h-2', 'A row with two lines.'],
   HEAD_H: ['--head-h', 'The head of a panel or of the work.'],
   FOOT_H: ['--foot-h', 'The foot of the work.'],
+  CONTROL_H: ['--control-h-md', 'A control, and a row of a menu or a list to choose from.'],
 };
 
 /** sizes.gen.ts for a tokens.css text: the heights in pixels. */

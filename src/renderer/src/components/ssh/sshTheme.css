@@ -6,7 +6,7 @@
 .ssh-theme-palette { position: absolute; left: 0; right: 0; bottom: 0; display: flex; height: 7px; }
 .ssh-theme-palette > span { flex: 1; }
 /* The host form: a small preview next to the select. */
-.ssh-theme-preview.compact { flex: none; width: 64px; height: var(--control-h-md); gap: var(--space-2); padding: var(--space-2) var(--space-3) 0; }
+.ssh-theme-preview.compact { flex: none; width: 64px; height: var(--control-h-sm); gap: var(--space-2); padding: var(--space-2) var(--space-3) 0; }
 .ssh-theme-preview.compact .ssh-theme-palette { height: 5px; }
 .ssh-theme-select { display: flex; align-items: center; gap: var(--space-4); }
 .ssh-theme-select > .grow { flex: 1; min-width: 0; }

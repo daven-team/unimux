@@ -60,7 +60,7 @@ export function SettingsScreen() {
       {/* The window is dragged here, and its own buttons stay free. */}
       <div data-testid="settings-drag" className="titlebar" />
       <div className="settings-screen-page">
-        <IconButton icon="close" size="lg" variant="secondary" testId="settings-close" className="settings-close" label={tr('Zamknij ustawienia')}
+        <IconButton icon="close" testId="settings-close" className="settings-close" label={tr('Zamknij ustawienia')}
           onClick={() => { isClosedByX.current = true; closeSettings(); }} />
         <LazyScreen load={loadSettingsPage} />
       </div>

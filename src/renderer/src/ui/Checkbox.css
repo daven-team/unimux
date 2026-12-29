@@ -1,4 +1,4 @@
-/* Checkbox: a small box (--surface-field with --border-subtle; --primary with a check or a dash when on) and its label.
+/* Checkbox: a small box (a ring in --text-muted; --primary with a check or a dash when on) and its label.
    Every hover, focus and pressed rule has an .is-hover, .is-focus, .is-active twin for the gallery. */
 .ui-checkbox {
   display: inline-flex; align-items: center; gap: var(--space-4); min-width: 0;
@@ -10,7 +10,7 @@
 .ui-checkbox__box {
   display: inline-flex; align-items: center; justify-content: center; flex: none; box-sizing: border-box;
   width: var(--checkbox-size); height: var(--checkbox-size); margin: 0; padding: 0;
-  border: 1px solid var(--text-muted); border-radius: var(--radius-xs); background-color: var(--surface-field); background-image: none;
+  border: 1px solid var(--text-muted); border-radius: var(--radius-xs); background-color: transparent;
   color: var(--primary-text); cursor: inherit;
   transition: background-color var(--dur-fast) var(--ease-standard), border-color var(--dur-fast) var(--ease-standard);
 }
@@ -20,7 +20,8 @@
 .ui-checkbox__box.is-checked:hover:not(:disabled), .ui-checkbox:hover .ui-checkbox__box.is-checked:not(:disabled), .ui-checkbox__box.is-checked.is-hover {
   border-color: var(--primary-hover); background-color: var(--primary-hover);
 }
-.ui-checkbox__box:active:not(:disabled), .ui-checkbox__box.is-active { background-image: linear-gradient(var(--surface-active), var(--surface-active)); }
+.ui-checkbox__box:active:not(:disabled), .ui-checkbox__box.is-active { background-color: var(--surface-active); }
+.ui-checkbox__box.is-checked:active:not(:disabled), .ui-checkbox__box.is-checked.is-active { border-color: var(--primary-active); background-color: var(--primary-active); }
 
 .ui-checkbox__box:focus-visible, .ui-checkbox__box.is-focus { outline: 1px solid var(--focus-line); outline-offset: 1px; box-shadow: var(--focus-ring); }
 

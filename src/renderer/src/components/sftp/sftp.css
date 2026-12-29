@@ -49,7 +49,7 @@
 .sftp-table { display: flex; flex: 1; flex-direction: column; min-height: 0; }
 /* 26px: ROW_HEIGHT in FilePane.tsx (the windowed list counts with it). Its columns come from there too (fitColumns). */
 .sftp-row, .sftp-uprow { display: grid; align-items: center; box-sizing: border-box; height: 26px; padding: 0 var(--space-4) 0 var(--space-6); color: var(--text-secondary); font-size: var(--text-sm); cursor: default; user-select: none; }
-.sftp-row.sftp-columns { flex: none; height: var(--control-h-md); border-bottom: 1px solid var(--border-subtle); }
+.sftp-row.sftp-columns { flex: none; height: var(--control-h-sm); border-bottom: 1px solid var(--border-subtle); }
 /* The button's own padding and border hang out of the column, so the titles line up with the values under them. */
 .sftp-columns > span { display: flex; min-width: 0; }
 .sftp-columns .ui-button { margin: 0 0 0 calc(-1 * var(--space-1) - 1px); padding: 0 var(--space-1); color: var(--text-muted); }

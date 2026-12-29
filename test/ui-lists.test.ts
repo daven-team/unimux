@@ -100,7 +100,7 @@ describe('lists', () => {
       return { left, right: left + (isTab ? tabWidth : rowWidth) } as DOMRect;
     });
     try {
-      const row = (value: string) => h(ui.Tabs, { value, onChange: () => undefined, ariaLabel: 'Widok', tabs: ['a', 'b', 'c'].map((id) => ({ id, label: id })) });
+      const row = (value: string) => h(ui.WindowTabs, { value, onChange: () => undefined, ariaLabel: 'Widok', tabs: ['a', 'b', 'c'].map((id) => ({ id, label: id })) });
       const { container, rerender } = await mount(row('a'));
       const list = container.querySelector('[role="tablist"]')!;
       expect(list.scrollLeft).toBe(0);
@@ -126,9 +126,9 @@ describe('lists', () => {
       expect(list.scrollLeft).toBe(0);
     } finally { box.mockRestore(); vi.stubGlobal('ResizeObserver', undefined); }
   });
-  it('Tabs move with arrows', async () => {
+  it('WindowTabs move with arrows', async () => {
     const onChange = vi.fn();
-    const { container } = await mount(h(ui.Tabs, { value: 'a', onChange, ariaLabel: 'Widok', tabs: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B', badge: '3' }] }));
+    const { container } = await mount(h(ui.WindowTabs, { value: 'a', onChange, ariaLabel: 'Widok', tabs: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B', badge: '3' }] }));
     await press(container.querySelector('[role="tab"][aria-selected="true"]')!, 'ArrowRight');
     expect(onChange).toHaveBeenLastCalledWith('b');
     expect(await axeViolations(container)).toEqual([]);

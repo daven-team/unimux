@@ -3,7 +3,7 @@ import { useRef } from 'react';
 import type { MessageKey } from '../../../shared/i18n';
 import { useI18n } from '../i18n';
 import { Button } from '../ui/Button';
-import { ExampleList, withStarter } from '../ui/ExampleRow';
+import { ExampleList, withStarter } from '../ui/ExampleList';
 import { Textarea } from '../ui/Textarea';
 import type { PageRequests } from './pageRequests';
 import './pageRequests.css';

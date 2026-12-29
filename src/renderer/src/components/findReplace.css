@@ -19,7 +19,7 @@
 /* The file name folds its matches; its button takes the free width, the text starts at the left. */
 .fr-file-head { display: flex; flex: 1; align-items: center; gap: var(--space-3); min-width: 0; }
 .ui-button.fr-file-name { min-width: 0; justify-content: flex-start; }
-.fr-match { display: flex; align-items: center; gap: var(--space-4); min-height: var(--control-h-md); padding: 0 var(--space-6) 0 var(--space-8); }
+.fr-match { display: flex; align-items: center; gap: var(--space-4); min-height: var(--control-h-sm); padding: 0 var(--space-6) 0 var(--space-8); }
 .fr-match:hover { background: var(--surface-hover); }
 .fr-match > .ui-button { flex: none; opacity: 0; }
 .fr-match:hover > .ui-button, .fr-match:focus-within > .ui-button { opacity: 1; }

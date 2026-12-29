@@ -1,6 +1,7 @@
 import { useId, useState, type ReactNode } from 'react';
 import { ActionButton } from './ActionButton';
 import { Button } from './Button';
+import { CodeBox } from './CodeBox';
 import { Icon } from './Icon';
 import { IconButton } from './IconButton';
 import { useUiText } from './text';
@@ -50,7 +51,7 @@ export function Problem({ children, action, second, onDismiss, raw, onCopyDiagno
       </div>
       {isOpen && hasDetails ? (
         <div id={id} className="ui-problem__details">
-          {words ? <pre className="ui-problem__raw" tabIndex={0} aria-label={tr('Szczegóły')} role="group">{words}</pre> : null}
+          {words ? <CodeBox className="ui-problem__raw" label={tr('Szczegóły')}>{words}</CodeBox> : null}
           {onCopyDiagnostics ? <Button variant="ghost" size="sm" icon="copy" onClick={onCopyDiagnostics}>{tr('Kopiuj diagnostykę')}</Button> : null}
         </div>
       ) : null}

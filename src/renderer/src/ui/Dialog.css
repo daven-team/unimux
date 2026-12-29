@@ -22,19 +22,19 @@
 
 .ui-dialog__header {
   display: flex; align-items: center; gap: var(--space-4); flex: none;
-  padding: var(--space-6) var(--space-6) 0;
+  padding: var(--space-7) var(--space-7) 0;
 }
 .ui-dialog__title {
   flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   font-size: var(--text-xl); font-weight: var(--weight-semibold); color: var(--text-primary);
 }
 .ui-dialog__close { margin: calc(var(--space-2) * -1) calc(var(--space-2) * -1) calc(var(--space-2) * -1) 0; }
-.ui-dialog__body { flex: 1 1 auto; min-height: 0; overflow: auto; padding: var(--space-6); }
+.ui-dialog__body { flex: 1 1 auto; min-height: 0; overflow: auto; padding: var(--space-6) var(--space-7) var(--space-7); }
 /* Above a footer part of the padding stays in place, so scrolled content ends before the buttons, not at them. */
 .ui-dialog__body:where(:has(+ .ui-dialog__footer)) { padding-bottom: var(--space-2); }
 .ui-dialog__footer {
   display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: var(--space-4); flex: none;
-  padding: var(--space-5) var(--space-6) var(--space-6);
+  padding: var(--space-5) var(--space-7) var(--space-7);
 }
 
 /* ConfirmDialog: the message in the body. */

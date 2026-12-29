@@ -218,7 +218,7 @@ describe('the page "Konta i limity"', () => {
   it('two thresholds of the warnings that differ both show in words, and one move makes them one', async () => {
     await page();
     const slider = field('settings-limits-percent');
-    const shown = () => slider.closest('.threshold-slider')!.textContent!.replace(/\s/g, ' ');
+    const shown = () => slider.closest('.ui-slider')!.textContent!.replace(/\s/g, ' ');
     expect([shown(), slider.getAttribute('aria-valuetext')]).toEqual(['20% (5 godzin), 10% (7 dni)', 'Limit 5 godzin: 20%, Limit 7 dni: 10%']);
     expect([settings().alerts.limits.fiveHour.percent, settings().alerts.limits.sevenDay.percent]).toEqual([80, 90]);
     await slide(slider, '15');
@@ -277,7 +277,7 @@ describe('the page "Konta i limity"', () => {
     await set({ accountSwitch: { ...defaultAutoSwitch(), enabled: true, ...LIMITS_OFF(false, true) }, alerts: { ...defaultAlerts(), limits: { enabled: true, resets: false, ...LIMITS_OFF(false, true) } } });
     await page();
     const slider = field('settings-limits-percent');
-    expect([isOn('settings-switch-enabled'), isOn('settings-limits-enabled'), slider.closest('.threshold-slider')!.textContent, slider.getAttribute('aria-valuetext')]).toEqual([true, true, '10%', '10%']);
+    expect([isOn('settings-switch-enabled'), isOn('settings-limits-enabled'), slider.closest('.ui-slider')!.textContent, slider.getAttribute('aria-valuetext')]).toEqual([true, true, '10%', '10%']);
     await slide(slider, '25');
     expect(settings().alerts.limits).toMatchObject({ fiveHour: { enabled: false, percent: 50 }, sevenDay: { enabled: true, percent: 75 } });
   });

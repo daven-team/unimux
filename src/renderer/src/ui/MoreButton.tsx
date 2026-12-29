@@ -2,14 +2,14 @@ import { useId, useRef } from 'react';
 import { menuOwner, openMenuAt, useMenuOwner } from './ContextMenu';
 import { IconButton } from './IconButton';
 import { useUiText } from './text';
-import type { CommonProps, MenuItem, Size } from './types';
+import type { CommonProps, IconButtonSize, MenuItem } from './types';
 
 export type MoreButtonProps = CommonProps & {
   /** Nothing is drawn without items. */
   items: readonly MenuItem[] | undefined;
   /** "Więcej" by default; name the thing where several stand on one screen. */
   label?: string;
-  size?: Size;
+  size?: IconButtonSize;
 };
 
 /** The "..." of a head, a page or a row: opens its menu (drawn by the window's ContextMenuHost), a second click closes it. */

@@ -16,14 +16,14 @@ const maps: Record<Theme, Record<string, string>> = { dark: parseTokens(css, 'da
 const map = maps.dark;
 const of = (theme: Theme) => (name: string): string => resolveToken(maps[theme], name).replace(/\s+/g, '');
 const v = of('dark');
-const CONTRACT = ['surface-page', 'surface-chrome', 'surface-sidebar', 'surface-card', 'surface-field', 'surface-track', 'surface-popover', 'surface-code', 'surface-overlay', 'surface-hover', 'surface-active', 'surface-selected',
-  'border-subtle', 'border-strong', 'text-primary', 'text-secondary', 'text-muted', 'text-on-accent', 'text-inverse', 'primary', 'primary-hover', 'primary-text',
+const CONTRACT = ['surface-page', 'surface-chrome', 'surface-sidebar', 'surface-card', 'surface-field', 'surface-track', 'surface-popover', 'surface-code', 'surface-overlay', 'surface-hover', 'surface-active', 'surface-selected', 'surface-raised',
+  'border-subtle', 'border-strong', 'text-primary', 'text-secondary', 'text-muted', 'text-on-accent', 'text-inverse', 'primary', 'primary-hover', 'primary-active', 'primary-text',
   'accent', 'accent-soft', 'accent-text', 'focus-line', 'focus-ring', 'scroll-thumb', 'scroll-thumb-hover', 'find-match', 'find-current', 'text-on-find', 'ink-share',
   'status-ok', 'status-ok-soft', 'status-warning', 'status-warning-soft', 'status-danger', 'status-danger-soft', 'status-info', 'status-info-soft', 'status-working', 'status-waiting',
   ...PROVIDER_TOKEN_IDS.map((id: string) => `provider-${id}`), 'provider-custom', ...[1, 2, 3, 4, 5, 6, 7, 8].map((n) => `chart-${n}`),
   'radius-xs', 'radius-sm', 'radius-lg', 'radius-xl', 'radius-pill', ...[1, 2, 3, 4, 5, 6, 7, 8].map((n) => `space-${n}`),
-  'text-xs', 'text-sm', 'text-md', 'text-lg', 'text-xl', 'text-2xl', 'weight-regular', 'weight-medium', 'weight-semibold', 'font-ui', 'font-mono',
-  'control-h-sm', 'control-h-md', 'control-h-lg', 'dur-fast', 'dur-base', 'dur-slow', 'ease-standard', 'shadow-popover', 'shadow-dialog',
+  'text-count', 'text-xs', 'text-sm', 'text-md', 'text-lg', 'text-xl', 'text-2xl', 'weight-regular', 'weight-medium', 'weight-semibold', 'font-ui', 'font-mono',
+  'control-h-xs', 'control-h-sm', 'control-h-md', 'control-h-lg', 'dur-fast', 'dur-base', 'dur-slow', 'ease-standard', 'shadow-popover', 'shadow-dialog',
   'z-sticky', 'z-dropdown', 'z-popover', 'z-dialog', 'z-toast', 'z-tooltip', 'cell-gap', 'grid-padding', 'cell-head-height'];
 
 describe('design tokens', () => {
@@ -37,12 +37,16 @@ describe('design tokens', () => {
   it('holds the values the owner chose', () => {
     const surfaces = ['chrome', 'page', 'sidebar', 'card', 'field', 'track', 'popover', 'code'].map((name) => `--surface-${name}`);
     const rest = ['--border-subtle', '--border-strong', '--text-primary', '--text-secondary', '--text-muted', '--primary', '--primary-text', '--accent', '--accent-text', '--focus-line'];
-    expect([...surfaces, ...rest].map(of('dark'))).toEqual(['#0f0f0f', '#161616', '#131313', '#1c1c1c', '#242424', '#333333', '#1f1f1f', '#121212',
+    expect([...surfaces, ...rest].map(of('dark'))).toEqual(['#121212', '#161616', '#121212', '#1c1c1c', '#242424', '#333333', '#1f1f1f', '#121212',
       '#2a2a2a', '#4a4a4a', '#f2f2f2', '#a8a8a8', '#8c8c8c', '#ededed', '#171717', '#3b82f6', '#7fb0ff', '#737373']);
-    expect([...surfaces, ...rest].map(of('light'))).toEqual(['#f1f1f1', '#ffffff', '#f7f7f7', '#ffffff', '#f3f3f3', '#dedede', '#ffffff', '#f7f7f7',
+    expect([...surfaces, ...rest].map(of('light'))).toEqual(['#f7f7f7', '#ffffff', '#f7f7f7', '#ffffff', '#f0f0f0', '#dedede', '#ffffff', '#f7f7f7',
       '#e6e6e6', '#b8b8b8', '#1a1a1a', '#5c5c5c', '#6b6b6b', '#1f1f1f', '#ffffff', '#2563eb', '#1d4ed8', '#737373']);
     expect([v('--radius-xs'), v('--radius-sm'), v('--radius-lg'), v('--radius-xl'), v('--radius-pill'), v('--text-md'), v('--cell-gap'), v('--grid-padding'), v('--cell-head-height')])
       .toEqual(['5px', '8px', '12px', '16px', '999px', '13px', '10px', '10px', '34px']);
+    // The frame is one surface: title bar, tabs, rail and lists have no line between them.
+    for (const t of THEMES.map(of)) expect(t('--surface-sidebar')).toBe(t('--surface-chrome'));
+    expect(['xs', 'sm', 'md', 'lg'].map((size) => v(`--control-h-${size}`))).toEqual(['22px', '28px', '32px', '36px']);
+    expect(['count', 'xs', 'sm', 'md', 'lg'].map((size) => v(`--text-${size}`))).toEqual(['11px', '12px', '12px', '13px', '14px']);
     expect([v('--dur-fast'), v('--dur-base'), v('--dur-slow'), v('--ease-standard')]).toEqual(['100ms', '160ms', '200ms', 'cubic-bezier(.2,.8,.2,1)']);
   });
   it('gives every colour a light value, and the light block nothing else', () => {
@@ -126,7 +130,8 @@ describe('design tokens', () => {
       }
     });
     it('of text on a filled ground', () => {
-      for (const ground of ['--primary', '--primary-hover']) reads('--primary-text', ground, 4.5);
+      for (const ground of ['--primary', '--primary-hover', '--primary-active']) reads('--primary-text', ground, 4.5);
+      for (const ink of ['--text-primary', '--accent-text']) reads(ink, '--surface-raised', 4.5);
       for (const ground of ['--text-primary', '--text-secondary']) reads('--text-inverse', ground, 4.5);
       for (const ground of ['--accent', '--status-waiting', '--status-ok', '--status-danger', '--text-secondary']) reads('--text-on-accent', ground, 4.5);
       reads('--text-on-find', '--find-current', 4.5);

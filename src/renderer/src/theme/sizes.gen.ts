@@ -7,3 +7,5 @@ export const ROW_H_2 = 48;
 export const HEAD_H = 36;
 /** The foot of the work. (--foot-h) */
 export const FOOT_H = 28;
+/** A control, and a row of a menu or a list to choose from. (--control-h-md) */
+export const CONTROL_H = 32;

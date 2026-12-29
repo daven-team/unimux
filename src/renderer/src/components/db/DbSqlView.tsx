@@ -13,7 +13,7 @@ import { useI18n } from '../../i18n';
 import { HistorySlot } from '../../shell/DetailSlot';
 import { isTabShown, toggleRightTab, useFrame } from '../../shell/rightPanelStore';
 import { askChoice } from '../../store';
-import { Badge, Button, Tabs } from '../../ui';
+import { Badge, Button, WindowTabs } from '../../ui';
 import { FootBar } from '../../ui/FootBar';
 import { Problem } from '../../ui/Problem';
 import { DbGrid, type GridCell, type GridColumn } from './DbGrid';
@@ -195,7 +195,7 @@ export function DbSqlView({ doc, tab }: { doc: FileDocument; tab: Extract<DbTabR
             {isTabbed && (
               // A click on the shown result of a failed statement marks its error in the editor again.
               <div className="db-result-tabs" onClick={(e) => { if (shown?.error && (e.target as HTMLElement).closest('[role=tab][aria-selected=true]')) showError(shown); }}>
-                <Tabs ariaLabel={tr('Wyniki')} value={shown ? String(shown.index) : 'messages'} onChange={showResult} tabs={[
+                <WindowTabs ariaLabel={tr('Wyniki')} value={shown ? String(shown.index) : 'messages'} onChange={showResult} tabs={[
                   ...st.results.map((r, i) => ({
                     id: String(r.index), label: tr('Wynik {n}', { n: i + 1 }), testId: 'db-result-tab',
                     badge: r.error && !r.stopped ? <Badge tone="danger">{tr('błąd')}</Badge> : r.set ? <span className="db-meta" title={tr('Kolejny zestaw wyników tej samej instrukcji')}>#{r.set}</span> : undefined,

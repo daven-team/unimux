@@ -16,7 +16,7 @@ import { GAP_PX, ROW_PX } from './cardGrid';
 type Body<K extends CardBody['kind']> = Extract<CardBody, { kind: K }>;
 
 /** What the head, the foot and the paddings of a card take. */
-const CHROME_PX = 68;
+const CHROME_PX = 72;
 /** The legend and the data switch under a chart that has more than one row. */
 const CHART_FOOT_PX = 36;
 /** Less than this a plot has no room for its axis (a card on its way from one row to two). */

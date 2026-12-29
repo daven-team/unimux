@@ -3,17 +3,17 @@
    user chose (theme.ts). Every colour of the first block has its light value in the second (test/tokens.test.ts keeps the pair, the
    contrast of both and the copies in tokens.ts). Greys carry no hue; blue means a link, news, a drop target or work that runs. */
 :root {
-  --surface-page: #161616; --surface-chrome: #0f0f0f; --surface-sidebar: #131313; --surface-card: #1c1c1c;
+  --surface-page: #161616; --surface-chrome: #121212; --surface-sidebar: #121212; --surface-card: #1c1c1c;
   --surface-field: #242424; --surface-track: #333333; --surface-popover: #1f1f1f; --surface-code: #121212; --surface-overlay: rgba(0, 0, 0, .55);
   --surface-hover: rgba(255, 255, 255, .06); --surface-active: rgba(255, 255, 255, .1);
-  /* The chosen row, tab or tile. */
-  --surface-selected: rgba(255, 255, 255, .1);
+  /* Selected: the chosen row, tab or tile. Raised: the chosen segment, which lies on a field. */
+  --surface-selected: rgba(255, 255, 255, .1); --surface-raised: #3a3a3a;
   /* Strong: the windows on the desktop and the cell in use. */
   --border-subtle: #2a2a2a; --border-strong: #4a4a4a;
   /* On accent: on --accent and on the marks of states. Inverse: on a ground in a text colour. */
   --text-primary: #f2f2f2; --text-secondary: #a8a8a8; --text-muted: #8c8c8c; --text-on-accent: #171717; --text-inverse: #171717;
   /* The main button, and a switch, a checkbox or a radio that is on. */
-  --primary: #ededed; --primary-hover: #d4d4d4; --primary-text: #171717;
+  --primary: #ededed; --primary-hover: #ffffff; --primary-active: #d4d4d4; --primary-text: #171717;
   --accent: #3b82f6; --accent-soft: rgba(59, 130, 246, .16); --accent-text: #7fb0ff;
   --focus-line: #737373; --focus-ring: 0 0 0 3px rgba(255, 255, 255, .12);
   --scroll-thumb: rgba(255, 255, 255, .18); --scroll-thumb-hover: rgba(255, 255, 255, .3);
@@ -47,19 +47,23 @@
 
   --radius-xs: 5px; --radius-sm: 8px; --radius-lg: 12px; --radius-xl: 16px; --radius-pill: 999px;
   --space-1: 2px; --space-2: 4px; --space-3: 6px; --space-4: 8px; --space-5: 12px; --space-6: 16px; --space-7: 20px; --space-8: 24px;
-  --text-xs: 11px; --text-sm: 12px; --text-md: 13px; --text-lg: 14px; --text-xl: 16px; --text-2xl: 20px;
+  /* Count: the number in a badge, nothing else is smaller than 12. */
+  --text-count: 11px; --text-xs: 12px; --text-sm: 12px; --text-md: 13px; --text-lg: 14px; --text-xl: 16px; --text-2xl: 20px;
   --weight-regular: 400; --weight-medium: 500; --weight-semibold: 600;
   --font-ui: 'Inter Variable', 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, sans-serif;
   --font-mono: 'Cascadia Mono', 'Cascadia Code', Consolas, ui-monospace, Menlo, 'SF Mono', monospace;
-  --control-h-sm: 24px; --control-h-md: 28px; --control-h-lg: 32px;
+  /* xs: a button in a row of data. */
+  --control-h-xs: 22px; --control-h-sm: 28px; --control-h-md: 32px; --control-h-lg: 36px;
   --icon-sm: 12px; --icon-md: 14px; --icon-lg: 16px; --spinner-stroke: 1.5px; --tooltip-max-width: 380px;
-  --switch-w: 28px; --switch-h: 16px; --switch-knob: 12px; --checkbox-size: 14px;
+  --switch-w: 32px; --switch-h: 18px; --switch-knob: 14px; --checkbox-size: 16px;
   --dialog-w-sm: 400px; --dialog-w-md: 520px; --dialog-w-lg: 720px; --dialog-w-xl: 900px;
   --menu-min-width: 220px; --menu-max-width: 420px; --swatch-size: 8px; --hovercard-max-width: 340px;
   --toast-max-width: 420px; --empty-state-max-width: 360px;
-  --badge-h: 18px; --badge-dot: 6px; --settings-close: 40px; --panel-head-h: var(--head-h); --tab-indicator: 2px;
+  --badge-h: 18px; --badge-dot: 6px; --chip-h: 24px; --settings-close: 32px; --panel-head-h: var(--head-h); --tab-strip-h: 34px;
   /* One height for every row, head and foot. Code that lays rows out reads the same numbers (theme/sizes.gen.ts). */
   --row-h: 26px; --row-h-2: 48px; --head-h: 36px; --foot-h: 28px;
+  /* The rows of Item: two lines beside a face of --list-face, a setting. */
+  --item-h-two: 56px; --item-h-setting: 52px; --list-face: 40px;
   --form-w: 420px; --page-w-list: 760px; --page-w-wide: 1080px; --page-art-h: 160px; --page-art-h-sm: 96px; --page-art-fade: 240ms;
   /* The column of a chat, one for its messages, cards and composer, and the least room at its sides. */
   --chat-column: 960px; --chat-side: 32px;
@@ -72,13 +76,13 @@
 
 @media (prefers-color-scheme: light) {
   :root {
-    --surface-page: #ffffff; --surface-chrome: #f1f1f1; --surface-sidebar: #f7f7f7; --surface-card: #ffffff;
-    --surface-field: #f3f3f3; --surface-track: #dedede; --surface-popover: #ffffff; --surface-code: #f7f7f7; --surface-overlay: rgba(0, 0, 0, .3);
+    --surface-page: #ffffff; --surface-chrome: #f7f7f7; --surface-sidebar: #f7f7f7; --surface-card: #ffffff;
+    --surface-field: #f0f0f0; --surface-track: #dedede; --surface-popover: #ffffff; --surface-code: #f7f7f7; --surface-overlay: rgba(0, 0, 0, .3);
     --surface-hover: rgba(0, 0, 0, .05); --surface-active: rgba(0, 0, 0, .08);
-    --surface-selected: rgba(0, 0, 0, .08);
+    --surface-selected: rgba(0, 0, 0, .08); --surface-raised: #ffffff;
     --border-subtle: #e6e6e6; --border-strong: #b8b8b8;
     --text-primary: #1a1a1a; --text-secondary: #5c5c5c; --text-muted: #6b6b6b; --text-on-accent: #ffffff; --text-inverse: #ffffff;
-    --primary: #1f1f1f; --primary-hover: #383838; --primary-text: #ffffff;
+    --primary: #1f1f1f; --primary-hover: #333333; --primary-active: #000000; --primary-text: #ffffff;
     --accent: #2563eb; --accent-soft: rgba(37, 99, 235, .1); --accent-text: #1d4ed8;
     --focus-line: #737373; --focus-ring: 0 0 0 3px rgba(0, 0, 0, .08);
     --scroll-thumb: rgba(0, 0, 0, .2); --scroll-thumb-hover: rgba(0, 0, 0, .35);
@@ -93,7 +97,7 @@
     --provider-pi: #be123c; --provider-qwen: #6d28d9; --provider-goose: #925607; --provider-custom: #686870;
     --chart-1: #5b8bd6; --chart-2: #08826b; --chart-3: #94690c; --chart-4: #c0588a;
     --chart-5: #5c9440; --chart-6: #ae3a40; --chart-7: #8a62c9; --chart-8: #cc6a35;
-    --syntax-keyword: #7c3aed; --syntax-string: #14713a; --syntax-literal: #a84e08; --syntax-comment: #66707c;
+    --syntax-keyword: #7c3aed; --syntax-string: #14713a; --syntax-literal: #a84e08; --syntax-comment: #616b77;
     --syntax-function: #854d0e; --syntax-type: #0f766e; --syntax-property: #1d4ed8; --syntax-tag: #b91c1c;
     --syntax-punctuation: #525252; --syntax-invalid: #c81e1e;
     --shadow-popover: 0 8px 28px rgba(0, 0, 0, .14), 0 1px 3px rgba(0, 0, 0, .08); --shadow-dialog: 0 16px 48px rgba(0, 0, 0, .18), 0 2px 8px rgba(0, 0, 0, .08);

@@ -39,7 +39,7 @@
 /* Code blocks of a Markdown preview with code tools: a bar with the language and a copy button above the code. */
 .markdown-preview .md-code { margin: 0 0 1.25em; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--surface-chrome); overflow: hidden; }
 .markdown-preview .md-code > pre { margin: 0; border: 0; border-radius: 0; padding-top: var(--space-1); }
-.markdown-preview .md-code-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: var(--control-h-md); padding: var(--space-2) var(--space-2) 0 var(--space-5); }
+.markdown-preview .md-code-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: var(--control-h-sm); padding: var(--space-2) var(--space-2) 0 var(--space-5); }
 .markdown-preview .md-code-lang { color: var(--text-secondary); font-family: var(--font-mono); font-size: var(--text-xs); user-select: none; }
 .markdown-preview .md-code-copy {
   display: inline-flex; align-items: center; justify-content: center; width: var(--control-h-sm); height: var(--control-h-sm); padding: 0;

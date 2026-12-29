@@ -1,17 +1,20 @@
-import { useRef, type KeyboardEvent } from 'react';
+import { useRef, type KeyboardEvent, type ReactNode } from 'react';
+import { Badge } from './Badge';
 import { Icon } from './Icon';
 import type { IconName } from './icons/registry';
 import type { CommonProps } from './types';
 import { cx } from './cx';
 import './SegmentedControl.css';
 
-export type SegmentedOption<T extends string> = { value: T; label: string; icon?: IconName; testId?: string; /** What a dot on the option says; without a text there is none. */ news?: string };
+export type SegmentedOption<T extends string> = { value: T; label: string; icon?: IconName; testId?: string; /** A count or a state after the label; text and numbers are drawn as a Badge. */ badge?: ReactNode; /** What a dot on the option says; without a text there is none. */ news?: string };
 
 export type SegmentedControlProps<T extends string> = CommonProps & {
   value: T;
   options: readonly SegmentedOption<T>[];
   onChange: (v: T) => void;
   ariaLabel: string;
+  /** The options are views of one place: the roles are those of tabs, not of radios. */
+  tabs?: boolean;
   size?: 'sm' | 'md';
   /** Greys the whole row out: no option takes a press, a key or focus. */
   disabled?: boolean;
@@ -30,10 +33,11 @@ export function segmentTarget(key: string, index: number, count: number): number
 }
 
 /**
- * A row of exclusive options (role="radiogroup" of role="radio" buttons). One tab stop, on the chosen option; the arrows
+ * A few exclusive options with short names: values (role="radiogroup") or, with `tabs`, the views of one place (role="tablist").
+ * One tab stop, on the chosen option; the arrows
  * move and choose, Home and End jump to the ends.
  */
-export function SegmentedControl<T extends string>({ value, options, onChange, ariaLabel, size = 'md', disabled = false, wrap = false, testId, className }: SegmentedControlProps<T>) {
+export function SegmentedControl<T extends string>({ value, options, onChange, ariaLabel, tabs = false, size = 'md', disabled = false, wrap = false, testId, className }: SegmentedControlProps<T>) {
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
   const selected = options.findIndex((o) => o.value === value);
   const tabStop = selected >= 0 ? selected : 0;
@@ -50,14 +54,15 @@ export function SegmentedControl<T extends string>({ value, options, onChange, a
     choose(next);
   };
   return (
-    <div role="radiogroup" aria-label={ariaLabel} aria-disabled={disabled || undefined} className={cx('ui-segmented', `ui-segmented--${size}`, wrap && 'ui-segmented--wrap', className)} data-testid={testId}>
+    <div role={tabs ? 'tablist' : 'radiogroup'} aria-label={ariaLabel} aria-disabled={disabled || undefined} className={cx('ui-segmented', `ui-segmented--${size}`, wrap && 'ui-segmented--wrap', className)} data-testid={testId}>
       {options.map((option, index) => (
         <button
           key={option.value}
           ref={(el) => { buttons.current[index] = el; }}
           type="button"
-          role="radio"
-          aria-checked={index === selected}
+          role={tabs ? 'tab' : 'radio'}
+          aria-checked={tabs ? undefined : index === selected}
+          aria-selected={tabs ? index === selected : undefined}
           tabIndex={index === tabStop ? 0 : -1}
           className={cx('ui-segmented__option', index === selected && 'is-selected')}
           disabled={disabled}
@@ -67,6 +72,7 @@ export function SegmentedControl<T extends string>({ value, options, onChange, a
         >
           {option.icon ? <Icon name={option.icon} size={size === 'sm' ? 12 : 14} /> : null}
           <span className="ui-segmented__label">{option.label}</span>
+          {option.badge == null ? null : typeof option.badge === 'string' || typeof option.badge === 'number' ? <Badge>{option.badge}</Badge> : option.badge}
           {option.news ? <span className="ui-segmented__dot" role="img" aria-label={option.news} title={option.news} /> : null}
         </button>
       ))}

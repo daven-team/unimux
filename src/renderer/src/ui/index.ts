@@ -1,7 +1,7 @@
 // The design system primitives and their types. Charts and the gallery are never exported here: they stay lazy chunks. The
-// pieces of whole views (WorkHead, FootBar, TreeRow, DetailForm, Facts, ExampleRow, Problem, PageFrame, PageArt) neither: a
+// pieces of whole views (WorkHead, FootBar, TreeRow, DetailForm, Facts, ExampleList, Problem, PageFrame, PageArt) neither: a
 // view imports their files, so their styles load with it and not with the start of the app.
-export type { Action, CommonProps, IconName, MenuItem, ProviderId, Size, Tone } from './types';
+export type { Action, CommonProps, IconButtonSize, IconName, MenuItem, ProviderId, Size, Tone } from './types';
 export { ICONS, type IconDef } from './icons/registry';
 export { Icon, type IconProps, type IconSize } from './Icon';
 export { Button, ICON_SIZE, type ButtonProps, type ButtonVariant } from './Button';
@@ -15,9 +15,15 @@ export { NumberField, type NumberFieldProps } from './NumberField';
 export { Select, type SelectProps } from './Select';
 export { Switch, type SwitchProps } from './Switch';
 export { Checkbox, type CheckboxProps } from './Checkbox';
+export { Radio, type RadioProps } from './Radio';
+export { Slider, type SliderProps } from './Slider';
+export { Swatches, type SwatchesProps } from './Swatches';
+export { Suggest, type SuggestItem, type SuggestProps } from './Suggest';
 export { SegmentedControl, type SegmentedControlProps, type SegmentedOption } from './SegmentedControl';
 export { Chip, type ChipProps } from './Chip';
 export { Badge, type BadgeProps } from './Badge';
+export { CodeBox, type CodeBoxProps } from './CodeBox';
+export { SectionLabel, type SectionLabelProps } from './SectionLabel';
 export { Card, type CardProps } from './Card';
 export { useLayer, useFocusTrap } from './layers';
 export { Dialog, type DialogProps, type DialogSize } from './Dialog';
@@ -34,7 +40,7 @@ export { BusyRing, RefreshIcon, Spinner, useHoldBusy, type SpinnerProps } from '
 export { Kbd, kbdParts, type KbdProps } from './Kbd';
 export { PanelHeader, PanelToolbar, PanelList, PanelListContext, listTarget, type PanelHeaderProps, type PanelToolbarProps, type PanelListProps, type PanelListRole } from './Panel';
 export { Item, type ItemProps } from './Item';
-export { Tabs, tabTarget, type TabDef, type TabsProps } from './Tabs';
+export { WindowTabs, tabTarget, type WindowTab, type WindowTabsProps } from './WindowTabs';
 export { Meter, meterTone, type MeterProps } from './Meter';
 export { Ring, type RingProps } from './Ring';
 export { autoTone, clampPercent, pointAt, ringArcs, ringRadii, RING_SIZE, RING_STEP, RING_STROKE, type AutoTone, type RingArc, type RingArcs } from './ringGeometry';

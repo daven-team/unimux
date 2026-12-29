@@ -1,10 +1,6 @@
-/* TreeRow: --row-h high, --row-h-2 with a second line; the list around it brings its inset of 8 px. The remark gives up its room
-   before the name does, down to a few letters whose tooltip has the whole of it. No motion. */
-.ui-tree-row {
-  display: flex; align-items: center; gap: var(--space-3); box-sizing: border-box; min-width: 0; height: var(--row-h); padding: 0 var(--space-4);
-  border-radius: var(--radius-sm); color: var(--text-primary); font-family: var(--font-ui); font-size: var(--text-md); line-height: 1.35;
-  cursor: default; user-select: none;
-}
+/* TreeRow: --row-h high, --row-h-2 with a second line; the list around it brings its inset of 8 px. Fill, radius and focus are
+   those of .ui-row (Item.css). The remark gives up its room before the name does, down to a few letters whose tooltip has the whole of it. No motion. */
+.ui-tree-row { display: flex; align-items: center; gap: var(--space-3); height: var(--row-h); padding: 0 var(--space-4); cursor: default; }
 .ui-tree-row--two { gap: var(--space-4); height: var(--row-h-2); }
 .ui-tree-row__chevron { display: grid; flex: none; place-items: center; align-self: stretch; width: var(--icon-sm); color: var(--text-muted); }
 .ui-tree-row__chevron > .is-open { transform: rotate(90deg); }
@@ -18,7 +14,4 @@
 .ui-tree-row__actions { display: none; flex: none; align-items: center; gap: var(--space-1); }
 .ui-tree-row.is-dimmed .ui-tree-row__name, .ui-tree-row.is-dimmed .ui-tree-row__icon { color: var(--text-muted); }
 
-.ui-tree-row:hover, .ui-tree-row.is-hover { background: var(--surface-hover); }
-.ui-tree-row.is-selected, .ui-tree-row.is-selected:hover, .ui-tree-row.is-selected.is-hover { background: var(--surface-selected); --text-muted: var(--text-secondary); }
 .ui-tree-row:hover > .ui-tree-row__actions, .ui-tree-row.is-hover > .ui-tree-row__actions, .ui-tree-row:focus-within > .ui-tree-row__actions, .ui-tree-row.is-focus > .ui-tree-row__actions { display: inline-flex; }
-.ui-tree-row:focus-visible, .ui-tree-row.is-focus { outline: 1px solid var(--focus-line); outline-offset: -1px; box-shadow: var(--focus-ring); }

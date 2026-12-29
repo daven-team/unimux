@@ -53,7 +53,7 @@
 
 /* What is open under the rows: the chosen item, or a new one. */
 .redis-editor { display: flex; flex: none; flex-direction: column; gap: var(--space-3); max-height: 60%; box-sizing: border-box; padding: var(--space-3) var(--space-5) var(--space-4); overflow: auto; border-top: 1px solid var(--border-subtle); }
-.redis-editor-head { display: flex; align-items: center; gap: var(--space-2); min-width: 0; min-height: var(--control-h-md); margin-right: calc(-1 * var(--space-3)); }
+.redis-editor-head { display: flex; align-items: center; gap: var(--space-2); min-width: 0; min-height: var(--control-h-sm); margin-right: calc(-1 * var(--space-3)); }
 .redis-editor-body { display: flex; flex-direction: column; gap: var(--space-4); min-height: 0; }
 .redis-editor-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2) var(--space-3); }
 .redis-editor-foot > .redis-error-text { flex: 1; font-size: var(--text-sm); }
@@ -89,7 +89,7 @@
 .rr.map th { padding: 1px var(--space-5) 1px 0; color: var(--text-secondary); font-weight: var(--weight-regular); text-align: left; vertical-align: top; }
 .rr.map td { padding: 1px 0; }
 .redis-console .redis-show-more { margin: var(--space-1) 0 var(--space-1) var(--space-5); }
-.redis-console-input { position: relative; display: flex; flex: none; align-items: center; gap: var(--space-4); min-height: var(--control-h-lg); margin: 0 var(--space-4) var(--space-4); padding: 0 var(--space-4); border-radius: var(--radius-sm); background: var(--surface-field); }
+.redis-console-input { position: relative; display: flex; flex: none; align-items: center; gap: var(--space-4); min-height: var(--control-h-md); margin: 0 var(--space-4) var(--space-4); padding: 0 var(--space-4); border-radius: var(--radius-sm); background: var(--surface-field); }
 .redis-console-input:has(.redis-console-line:focus-visible) { outline: 1px solid var(--focus-line); outline-offset: -1px; box-shadow: var(--focus-ring); }
 .redis-console-line { flex: 1; min-width: 0; padding: 0; border: 0; background: transparent; color: var(--text-primary); font-family: inherit; font-size: var(--text-md); outline: none; }
 .redis-console-line::placeholder { color: var(--text-muted); }
@@ -109,7 +109,7 @@
 .redis-bar .redis-pub-message { flex: 1; width: auto; min-width: 0; }
 .redis-publish { padding-top: var(--space-4); }
 .redis-chips { display: flex; flex: none; flex-wrap: wrap; gap: var(--space-3); padding: 0 var(--space-6) var(--space-4); }
-.redis-sub-chip { display: inline-flex; align-items: center; gap: var(--space-3); box-sizing: border-box; max-width: 100%; height: var(--control-h-md); padding: 0 var(--space-1) 0 var(--space-4); border-radius: var(--radius-sm); background: var(--surface-field); font-size: var(--text-sm); }
+.redis-sub-chip { display: inline-flex; align-items: center; gap: var(--space-3); box-sizing: border-box; max-width: 100%; height: var(--control-h-sm); padding: 0 var(--space-1) 0 var(--space-4); border-radius: var(--radius-sm); background: var(--surface-field); font-size: var(--text-sm); }
 .redis-sub-chip .redis-data { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .redis-msg-row { display: grid; grid-template-columns: 88px minmax(80px, 22%) minmax(0, 1fr); gap: var(--space-5); align-items: center; box-sizing: border-box; height: 100%; padding: 0 var(--space-4); border-radius: var(--radius-sm); cursor: default; }
 .redis-msg-row:hover { background: var(--surface-hover); }
@@ -120,7 +120,7 @@
 .redis-msg-body { max-height: 220px; margin: 0; overflow: auto; font-family: var(--font-mono); font-size: var(--text-sm); user-select: text; white-space: pre-wrap; word-break: break-all; }
 
 /* ── the server ── */
-.redis-tabs { flex: none; padding: 0 var(--space-6); }
+.redis-tabs { flex: none; align-self: flex-start; max-width: calc(100% - 2 * var(--space-6)); margin: 0 var(--space-6) var(--space-4); }
 .redis-server-body { display: flex; flex: 1; flex-direction: column; align-items: stretch; gap: var(--space-7); min-height: 0; padding: var(--space-6); overflow: auto; }
 .redis-info-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: var(--space-7); }
 .redis-info { min-width: 0; }

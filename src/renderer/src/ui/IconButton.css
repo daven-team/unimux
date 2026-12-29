@@ -1,4 +1,5 @@
-/* IconButton: a square control (side = control height) holding one icon. Every hover, focus and pressed rule
+/* IconButton: a square (side = control height, radius --radius-sm) with one icon and no fill of its own; --secondary has one, for a
+   button that lies on a picture. xs fits into a row of data. Every hover, focus and pressed rule
    has an .is-hover, .is-focus, .is-active twin for the gallery. */
 .ui-icon-button {
   display: inline-flex; align-items: center; justify-content: center; flex: none;
@@ -7,6 +8,7 @@
   color: var(--text-secondary); cursor: pointer; user-select: none;
   transition: background-color var(--dur-fast) var(--ease-standard), border-color var(--dur-fast) var(--ease-standard), color var(--dur-fast) var(--ease-standard);
 }
+.ui-icon-button--xs { width: var(--control-h-xs); height: var(--control-h-xs); border-radius: var(--radius-xs); }
 .ui-icon-button--sm { width: var(--control-h-sm); height: var(--control-h-sm); }
 .ui-icon-button--md { width: var(--control-h-md); height: var(--control-h-md); }
 .ui-icon-button--lg { width: var(--control-h-lg); height: var(--control-h-lg); }

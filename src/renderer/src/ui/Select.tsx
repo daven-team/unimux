@@ -1,9 +1,12 @@
 import { Children, Fragment, isValidElement, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type SelectHTMLAttributes } from 'react';
 import { createPortal } from 'react-dom';
 import { useFieldControl } from './Field';
+import { CONTROL_H } from '../theme/sizes.gen';
 import { Icon } from './Icon';
 import { useLayer, usePortalHost } from './layers';
 import { cx } from './cx';
+import './SectionLabel.css';
+import './Suggest.css';
 import './Select.css';
 
 export type SelectProps = Omit<SelectHTMLAttributes<HTMLSelectElement>, 'onChange'> & {
@@ -17,8 +20,8 @@ export type SelectProps = Omit<SelectHTMLAttributes<HTMLSelectElement>, 'onChang
 };
 type Option = { value: string; label: ReactNode; disabled?: boolean; title?: string; lang?: string; group?: string };
 
-/** Height of one option row (--control-h-md), for the first placement guess before the list is measured. */
-const OPTION_H = 28;
+/** Height of one option row (--control-h-md; a compact window has less), for the first placement guess before the list is measured. */
+const OPTION_H = CONTROL_H;
 /** The tallest the list gets before it scrolls. */
 const LIST_MAX_H = 260;
 
@@ -63,7 +66,7 @@ export function Select({ children, value, onChange, className, disabled, autoFoc
   useLayoutEffect(() => {
     if (!open || !host) return;
     const bounds = trigger.current!.getBoundingClientRect();
-    const longest = Math.max(0, ...Array.from(popup.current?.querySelectorAll<HTMLElement>('.ui-select__option-label') ?? []).map((label) => label.scrollWidth));
+    const longest = Math.max(0, ...Array.from(popup.current?.querySelectorAll<HTMLElement>('.ui-suggest__label') ?? []).map((label) => label.scrollWidth));
     const width = Math.min(Math.max(bounds.width, 200, longest + 60), window.innerWidth - 16);
     const height = Math.min(LIST_MAX_H, (options.length + (heading ? 1 : 0) + groups.filter((group) => group.label).length) * OPTION_H + 12);
     const below = window.innerHeight - bounds.bottom - 12;
@@ -90,9 +93,9 @@ export function Select({ children, value, onChange, className, disabled, autoFoc
       aria-haspopup="listbox" aria-expanded={open} aria-controls={open ? listId : undefined}
       onClick={() => open ? close() : show()}
       onKeyDown={(event) => { if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) { event.preventDefault(); show(); } }}>
-      <span className="ui-select__value">{chosenLabel ?? options[selected]?.label ?? options[0]?.label}</span><Icon name="chevron-down" size={12} className="ui-select__chevron" />
+      <span className="ui-select__value">{chosenLabel ?? options[selected]?.label ?? options[0]?.label}</span><Icon name="chevron-down" size={14} className="ui-select__chevron" />
     </button>
-    {open && host && createPortal(<div ref={popup} id={listId} role="listbox" tabIndex={-1} data-testid="select-popup" className="ui-select-popup" style={position}
+    {open && host && createPortal(<div ref={popup} id={listId} role="listbox" tabIndex={-1} data-testid="select-popup" className="ui-suggest is-floating" style={position}
       aria-label={heading ?? props['aria-label']} aria-labelledby={props['aria-labelledby'] ?? (heading ? undefined : id)} aria-activedescendant={`${listId}-${active}`}
       onKeyDown={(event) => {
         event.stopPropagation();
@@ -115,18 +118,18 @@ export function Select({ children, value, onChange, className, disabled, autoFoc
           if (index >= 0) setActive(index);
         }
       }}>
-      {heading && <div className="ui-select__heading" aria-hidden="true">{heading}</div>}
+      {heading && <div className="ui-section-label" aria-hidden="true">{heading}</div>}
       {groups.map((group) => {
         const rows = group.options.map((option, i) => {
           const index = group.from + i;
           return <div key={option.value} id={`${listId}-${index}`} data-testid={`select-option-${option.value}`} role="option" data-index={index} aria-selected={index === selected} aria-disabled={option.disabled || undefined} data-state={index === active ? 'focused' : undefined}
-            className={cx('ui-select__option', index === active && 'is-focused')} title={option.title} lang={option.lang}
+            className={cx('ui-suggest__row', index === active && 'is-focused')} title={option.title} lang={option.lang}
             onPointerMove={() => { if (!option.disabled) setActive(index); }} onClick={() => choose(index)}>
-            <span data-testid="select-label" className="ui-select__option-label">{option.label}</span><span className="ui-select__check" aria-hidden="true">{index === selected ? <Icon name="check" size={12} /> : null}</span>
+            <span data-testid="select-label" className="ui-suggest__label">{option.label}</span><span className="ui-suggest__check" aria-hidden="true">{index === selected ? <Icon name="check" size={14} /> : null}</span>
           </div>;
         });
         if (!group.label) return <Fragment key={group.from}>{rows}</Fragment>;
-        return <div key={group.from} role="group" aria-label={group.label}><div className="ui-select__heading" aria-hidden="true">{group.label}</div>{rows}</div>;
+        return <div key={group.from} role="group" aria-label={group.label}><div className="ui-section-label" aria-hidden="true">{group.label}</div>{rows}</div>;
       })}
     </div>, host)}
   </>;

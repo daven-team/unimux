@@ -7,8 +7,8 @@ import { Icon } from './Icon';
 import { MoreButton } from './MoreButton';
 import { Problem } from './Problem';
 import { Skeleton } from './Skeleton';
-import { Tabs, type TabDef } from './Tabs';
 import { useUiText } from './text';
+import { WindowTabs, type WindowTab } from './WindowTabs';
 import type { Action, CommonProps, MenuItem } from './types';
 import { cx } from './cx';
 import './PageFrame.css';
@@ -39,8 +39,8 @@ type NativeSectionProps = Omit<HTMLAttributes<HTMLElement>, 'className' | 'style
 
 export type PageFrameProps = CommonProps & NativeSectionProps & {
   title: string;
-  /** Only with two or more. */
-  tabs?: { value: string; tabs: readonly TabDef[]; onChange: (id: string) => void; ariaLabel: string; testId?: string };
+  /** The open things of the page (its cards and each page an agent made), only with two or more. */
+  tabs?: { value: string; tabs: readonly WindowTab[]; onChange: (id: string) => void; ariaLabel: string; testId?: string };
   /**
    * Filters and periods, between the title and the main button. They stay on an `empty` page, else a filter that finds
    * nothing would take the way back with it: leave them out while there is nothing to filter at all.
@@ -94,7 +94,7 @@ export function PageFrame({ title, tabs, controls, primary, more, moreTestId, re
             <MoreButton items={more} testId={moreTestId} />
           </div>
         </div>
-        {tabs && tabs.tabs.length > 1 ? <Tabs {...tabs} className="ui-page__tabs" /> : null}
+        {tabs && tabs.tabs.length > 1 ? <WindowTabs {...tabs} className="ui-page__tabs" /> : null}
         {readOnly ? <p className="ui-page__note"><Icon name="info" size={14} />{readOnly}</p> : null}
       </header>
       {notice != null ? <div className="ui-page__notice">{notice}</div> : null}

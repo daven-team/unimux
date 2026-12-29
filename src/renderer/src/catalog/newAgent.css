@@ -12,7 +12,7 @@
 .new-agent__look .face-picker__faces { grid-template-columns: repeat(8, 44px); }
 .new-agent__more { display: flex; flex-direction: column; gap: var(--space-6); }
 .new-agent__levels { align-self: flex-start; }
-.new-agent__skills { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); min-height: var(--control-h-md); }
+.new-agent__skills { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); min-height: var(--control-h-sm); }
 .new-agent__skills > .new-agent__add { width: 140px; }
 /* The rows of "more" open between its button and the one that creates, so the first stays under the pointer. */
 .new-agent__foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-6) var(--space-4); }
@@ -22,7 +22,7 @@
 /* However long "more" is, the button that makes the agent stays in sight at the lower edge of the page. */
 .new-agent__foot > .new-agent__create.is-under-more { position: sticky; bottom: 0; z-index: 1; display: flex; flex: 0 0 100%; justify-content: flex-end; margin: 0; padding-block: var(--space-4); background: var(--surface-page); }
 /* A field that gets the focus does not stop under it. */
-.new-agent-page:has(.is-under-more) { scroll-padding-bottom: calc(var(--control-h-lg) + 2 * var(--space-5)); }
+.new-agent-page:has(.is-under-more) { scroll-padding-bottom: calc(var(--control-h-md) + 2 * var(--space-5)); }
 .new-agent__quiet { margin: 0; color: var(--text-secondary); font-size: var(--text-sm); font-weight: var(--weight-regular); line-height: 1.5; }
 /* Its place is there without it, two lines in every language (one in a low window), so that a click on a card does not move the cards. */
 .new-agent__brings { min-height: 3em; margin-top: calc(-1 * var(--space-4)); text-align: end; }
@@ -56,13 +56,13 @@
   .new-agent__look .face-picker__faces .face-picker__option { width: 40px; height: 40px; }
   .new-agent__form textarea { max-height: 72px; }
   .new-agent__form .ui-field { display: grid; grid-template-columns: 128px minmax(0, 1fr); align-items: center; gap: var(--space-4); }
-  .new-agent__form .model-field.ui-button { min-height: var(--control-h-lg); }
+  .new-agent__form .model-field.ui-button { min-height: var(--control-h-md); }
   .new-agent__more { gap: var(--space-4); }
   /* One line here; what is cut is in its tooltip. */
   .new-agent__brings { min-height: 1.5em; margin-top: calc(-1 * var(--space-3)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .new-agent__shelf { gap: var(--space-2); }
   .new-agent__cards { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-  .new-agent__card.ui-button { height: var(--control-h-md); padding: 0 var(--space-4); border-radius: var(--radius-sm); }
+  .new-agent__card.ui-button { height: var(--control-h-sm); padding: 0 var(--space-4); border-radius: var(--radius-sm); }
   .new-agent__card > .ui-button__label { gap: var(--space-3); }
   .new-agent__card .agent-avatar--md, .new-agent__card .agent-avatar--md > .agent-face { width: 20px; height: 20px; }
   .new-agent__card-name { font-size: var(--text-sm); }

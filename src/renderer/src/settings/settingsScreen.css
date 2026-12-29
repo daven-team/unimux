@@ -11,7 +11,7 @@
 
 /* The one way to close Settings: under the buttons of the window, clear of the scroll bar and of the rows. */
 .ui-icon-button.settings-close {
-  position: absolute; top: var(--space-6); right: var(--space-7); z-index: 1; width: var(--settings-close); height: var(--settings-close); border-radius: var(--radius-pill);
+  position: absolute; top: var(--space-6); right: var(--space-7); z-index: 1;
 }
 
 /* The way out has frames of its own: the ones of the way in, played already, would not start again. */

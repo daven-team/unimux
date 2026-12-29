@@ -55,7 +55,7 @@
 
 .answers { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-4); }
 .says { flex: 1; }
-.answer { flex: none; height: var(--control-h-lg); padding: 0 var(--space-6); border-radius: var(--radius-pill); background: var(--surface-field); font-weight: var(--weight-semibold); }
+.answer { flex: none; height: var(--control-h-md); padding: 0 var(--space-6); border-radius: var(--radius-pill); background: var(--surface-field); font-weight: var(--weight-semibold); }
 .answer:hover { background: var(--surface-track); }
 .is-deny { order: -1; margin-right: auto; }
 .is-allow { background: var(--primary); color: var(--primary-text); }

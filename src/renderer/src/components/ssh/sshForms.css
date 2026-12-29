@@ -13,8 +13,8 @@
 .ssh-tags { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); box-sizing: border-box; min-height: var(--control-h-md); padding: var(--space-1) var(--space-4); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--surface-field); }
 .ssh-tags:hover { border-color: var(--text-muted); }
 .ssh-tags:has(> input:focus-visible) { border-color: var(--focus-line); outline: 1px solid var(--focus-line); outline-offset: -1px; box-shadow: var(--focus-ring); }
-.ssh-tags > .ui-chip { height: calc(var(--control-h-sm) - var(--space-1)); background: var(--surface-track); }
-.ssh-tags > input { flex: 1; box-sizing: border-box; min-width: 80px; height: calc(var(--control-h-sm) - var(--space-1)); margin: 0; padding: 0; border: 0; outline: none; background: transparent; color: var(--text-primary); font-family: var(--font-ui); font-size: var(--text-md); }
+.ssh-tags > .ui-chip { height: var(--chip-h); background: var(--surface-track); }
+.ssh-tags > input { flex: 1; box-sizing: border-box; min-width: 80px; height: var(--chip-h); margin: 0; padding: 0; border: 0; outline: none; background: transparent; color: var(--text-primary); font-family: var(--font-ui); font-size: var(--text-md); }
 
 /* A picked identity in the place of the user name, the password and the key. */
 .ssh-chosen { display: flex; align-items: center; gap: var(--space-4); box-sizing: border-box; min-height: var(--control-h-md); padding: 0 var(--space-1) 0 var(--space-4); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--surface-field); }

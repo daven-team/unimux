@@ -12,7 +12,7 @@ import { Callout } from '../ui/Callout';
 import { PageArt } from '../ui/PageArt';
 import { PageFrame, type PageState } from '../ui/PageFrame';
 import { Skeleton } from '../ui/Skeleton';
-import type { TabDef } from '../ui/Tabs';
+import type { WindowTab } from '../ui/WindowTabs';
 import type { MenuItem } from '../ui/types';
 import { AddCard, AddCardDialog } from './AddCard';
 import { CardView } from './CardView';
@@ -133,9 +133,9 @@ export function DashboardBody({ dashboard }: { dashboard: Dashboard }) {
     ...(pause.item ? [pause.item] : []),
   ];
 
-  const tabs: TabDef[] = [
+  const tabs: WindowTab[] = [
     { id: CARDS_TAB, label: tr('Karty'), icon: 'dashboard', badge: cards.length > 0 ? cards.length : undefined, testId: pageTab(CARDS_TAB) },
-    ...pages.map((p): TabDef => ({ id: p.id, label: p.title, icon: p.kind === 'html' ? 'code-editor' : 'file', testId: pageTab(p.id) })),
+    ...pages.map((p): WindowTab => ({ id: p.id, label: p.title, icon: p.kind === 'html' ? 'code-editor' : 'file', testId: pageTab(p.id) })),
   ];
 
   let state: PageState | null = null;

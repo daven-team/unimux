@@ -43,7 +43,7 @@ it('one waiting message has no empty strip under it, with a reason or without on
   const css = sheet('agent/composer.css');
   // The head, one row, the padding and the border.
   expect(rule(css, '.chat-queue')).toContain('min-height: 70px');
-  expect(rule(css, '.chat-queue__head')).toContain('min-height: var(--control-h-md)');
+  expect(rule(css, '.chat-queue__head')).toContain('min-height: var(--control-h-sm)');
   expect(css.match(/^\.chat-queue(?=[ :.])[^{]*\{[^}]*min-height/gm)).toHaveLength(1);
 });
 

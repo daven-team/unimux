@@ -6,7 +6,7 @@
 }
 .cell-start-output { display: flex; flex-direction: column; align-items: center; gap: var(--space-3); width: 100%; min-width: 0; }
 .cell-start-tail {
-  box-sizing: border-box; width: 100%; max-height: calc(var(--control-h-lg) * 6); margin: 0; padding: var(--space-4); overflow: auto;
+  box-sizing: border-box; width: 100%; max-height: calc(var(--control-h-md) * 6); margin: 0; padding: var(--space-4); overflow: auto;
   border-radius: var(--radius-sm); background: var(--surface-field); color: var(--text-secondary);
   font-family: var(--font-mono); font-size: var(--text-xs); line-height: 1.45; text-align: left; white-space: pre-wrap; overflow-wrap: anywhere;
   user-select: text; cursor: text;

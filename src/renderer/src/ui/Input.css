@@ -15,7 +15,7 @@
 .ui-input--md { height: var(--control-h-md); }
 .ui-input--lg { height: var(--control-h-lg); padding: 0 var(--space-5); }
 
-.ui-input:hover:not(:disabled):not(.is-disabled), .ui-input.is-hover { border-color: var(--text-muted); }
+.ui-input:hover:not(:disabled):not(.is-disabled), .ui-input.is-hover { border-color: var(--border-strong); }
 
 .ui-input:focus-visible, .ui-input--box:has(.ui-input__native:focus-visible), .ui-input.is-focus {
   border-color: var(--focus-line); outline: 1px solid var(--focus-line); outline-offset: -1px; box-shadow: var(--focus-ring);

@@ -4,11 +4,11 @@
 import type { ThemeName } from '../../../shared/appearance';
 import type { BuiltinProviderId } from '../../../shared/providers.gen';
 
-export { FOOT_H, HEAD_H, ROW_H, ROW_H_2 } from './sizes.gen';
+export { CONTROL_H, FOOT_H, HEAD_H, ROW_H, ROW_H_2 } from './sizes.gen';
 
 /** The values of the dark theme; `themeColors` has those of both. */
 export const CARD_BG = '#1c1c1c';
-export const WINDOW_BG = '#0f0f0f';
+export const WINDOW_BG = '#121212';
 
 /** The built-in provider ids with a `--provider-<id>` token, in registry order (test/tokens.test.ts keeps it equal to the registry). */
 export const PROVIDER_TOKEN_IDS: readonly BuiltinProviderId[] = ['claude', 'codex', 'opencode', 'cursor', 'grok', 'gemini', 'antigravity', 'copilot', 'cline', 'kimi', 'mistral', 'devin', 'pi', 'qwen', 'goose'];
@@ -94,7 +94,7 @@ export interface ThemeColors {
 
 const THEME_COLORS: Readonly<Record<ThemeName, ThemeColors>> = Object.freeze({
   dark: { cardBg: CARD_BG, windowBg: WINDOW_BG, caption: CAPTION_COLORS, find: FIND_COLORS },
-  light: { cardBg: '#ffffff', windowBg: '#f1f1f1', caption: { background: '#f1f1f1', symbol: '#5c5c5c' }, find: { match: '#fbe7a1', current: '#f0a92e', currentText: '#171717' } },
+  light: { cardBg: '#ffffff', windowBg: '#f7f7f7', caption: { background: '#f7f7f7', symbol: '#5c5c5c' }, find: { match: '#fbe7a1', current: '#f0a92e', currentText: '#171717' } },
 });
 
 /** The colours of a theme for what is painted by code: terminals, the window buttons, find in a terminal. */
