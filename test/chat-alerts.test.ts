@@ -156,6 +156,21 @@ describe('the alerts of the chat stream', () => {
       expect.objectContaining({ event: 'done', notify: true }),
     ]]);
   });
+  it('makes no sound for an answer that is read aloud, but says that it is there', async () => {
+    const { useVoice } = await load('agent/voice/voiceState');
+    const decided = () => raised.mock.calls.splice(0).map(([, { event, notify, sound }]) => [event, notify, sound !== null]);
+    // Sounds that follow each other closely are left out for another reason.
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 60_000 });
+    useVoice.setState({ talk: 'another' });
+    stream('a', done('a:50'));
+    expect(decided()).toEqual([['done', true, true]]);
+    useVoice.setState({ talk: 'a' });
+    vi.setSystemTime(Date.now() + 60_000);
+    stream('a', done('a:51'));
+    useVoice.setState({ talk: null });
+    vi.useRealTimers();
+    expect(decided()).toEqual([['done', true, false]]);
+  });
   it('says nothing of an answer that goes back to another agent, unless the user wrote into its turn', () => {
     const asked: ThreadEvent = { type: 'userMessage', itemId: 'u', text: talk.message, attachments: [] };
     const heard = () => raised.mock.calls.splice(0).map(([item]) => item.event);
@@ -238,7 +253,7 @@ describe('the alerts of the chat stream', () => {
       stream('a', closed, asks('q9', 'a:34'), done('a:34'));
       expect(heard()).toEqual(['attention', 'done']);
     } finally {
-      clock.mockRestore();
+      vi.useRealTimers();
     }
   });
   it('is silent only while the thread itself is in front of the user', () => {
