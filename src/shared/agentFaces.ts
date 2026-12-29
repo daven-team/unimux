@@ -13,9 +13,12 @@ export type FaceId = (typeof FACE_IDS)[number];
 export const FACE_MOODS = ['idle', 'working', 'waiting', 'done', 'worried', 'asleep'] as const;
 export type FaceMood = (typeof FACE_MOODS)[number];
 
-/** The tints of the plush, by their number from 1: periwinkle, violet, pink, orange, amber, green, teal, blue, coral, brown. */
+/**
+ * The tints of the plush, by their number from 1: periwinkle, violet, pink, orange, amber, green, teal, blue, coral, brown.
+ * Mid tones for the light and the dark theme alike: 3:1 on white and on near-black, amber 2.7 on white, where 3 would be a brown.
+ */
 export const FACE_COLORS: readonly string[] = Object.freeze([
-  '#7888f0', '#ab7be8', '#e88fbd', '#f08a4b', '#e8b04a', '#6fbf73', '#45b8b4', '#54a8ea', '#e0626c', '#b98a62',
+  '#7686ee', '#a878e4', '#cf6fa2', '#d77433', '#c89224', '#509f55', '#219e9b', '#3f94d5', '#e0626c', '#b4855d',
 ]);
 
 /** The words Claude Code writes for a colour, as the number of a tint. */
@@ -72,6 +75,9 @@ export function faceHash(text: string): number {
   return sum;
 }
 
+/** Out of this many comes what a file leaves open, the character and the tint: as many as there were at first, so nobody changes when more come. */
+export const DEFAULTS = 8;
+
 const FREE_FACES = FACE_IDS.flatMap((face) => FACE_COLORS.map((_, i) => ({ face, tint: i + 1 })))
   .filter(({ face, tint }) => !Object.values(BUILT_IN_FACES).some((own) => own.face === face && own.tint === tint));
 
@@ -116,6 +122,11 @@ export function nearestTint(hex: string): number {
 }
 
 // ---- the pictures ----
+
+/** What shows where a picture does not come: a plain round face in its tint. */
+export const plainFace = (color: string): string => `data:image/svg+xml,${encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><circle cx="20" cy="20" r="18" fill="${FACE_COLORS[nearestTint(color) - 1]}"/><ellipse cx="15" cy="20" rx="2" ry="4"/><ellipse cx="25" cy="20" rx="2" ry="4"/></svg>`,
+)}`;
 
 /** The picture of a face, under the folder of the pages of the desktop (`/desk/` for the window). Its folder has another name when the pictures change, so it can be kept for good. */
 export const facePicture = ({ face, color, mood = 'idle' }: { face: FaceId; color: string; mood?: FaceMood }): string =>

@@ -40,7 +40,8 @@ export async function readTables() {
     look: looks.LOOK_PX,
     shapes: Object.fromEntries(faces.FACE_IDS.map((id) => [id, looks.FACE_SHAPES[id]])),
     tints: [...faces.FACE_COLORS],
-    moods: Object.fromEntries(faces.FACE_MOODS.map((mood) => [mood, [looks.MOOD_LOOKS[mood].state, looks.MOOD_LOOKS[mood].expression]])),
+    moods: Object.fromEntries(faces.FACE_MOODS.map((mood) => [mood, [looks.MOOD_LOOKS[mood].state, looks.MOOD_LOOKS[mood].expression, looks.MOOD_LOOKS[mood].view]])),
+    sleep: looks.SLEEP,
   };
 }
 
@@ -100,11 +101,11 @@ function browserPath() {
 
 /** Runs in the page: one avatar that stands still, drawn again for every look. */
 const STUDIO = `
-import { mountAvatar } from '@meowsora/bloub-core/player';
+import { mountAvatar, stateOf } from './src/shared/faceEngine.ts';
 const frame = () => new Promise((done) => requestAnimationFrame(done));
 document.body.style.margin = '0';
 const canvas = document.body.appendChild(document.createElement('canvas'));
-const options = ({ shape, color, state, expression }, size) => ({ shape, color, state, expression, size, material: 'plush', paused: true });
+const options = ({ shape, color, state, expression, view }, size) => ({ shape, color, state: stateOf(state), expression, view, size, material: 'plush', paused: true });
 let avatar;
 async function draw(look, size) {
   if (!avatar) await new Promise((done, failed) => {
@@ -206,7 +207,7 @@ export function cropOf(boxes) {
 async function draw(sheet) {
   const tables = await readTables();
   const { shapes, tints, moods, look: size } = tables;
-  const look = (face, tint, [state, expression]) => ({ shape: shapes[face], color: tints[tint], state, expression });
+  const look = (face, tint, [state, expression, view]) => ({ shape: shapes[face], color: tints[tint], state, expression, view });
   const pictures = new Map();
   const crops = {};
   const { page, close } = await openStudio();

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 // The large face that comes to life (agent/LiveFace.tsx, agent/faceLife.ts), with an engine that only writes down what it is told.
+import { readFileSync } from 'node:fs';
 import { act, createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AvatarOptions } from '@meowsora/bloub-core/player';
@@ -10,9 +11,10 @@ import { mount, type Mounted } from './helpers/dom';
 
 interface Fake { canvas: HTMLCanvasElement; options: AvatarOptions; gestures: unknown[]; rewinds: number; isDestroyed: boolean }
 const engine = vi.hoisted(() => ({ loads: 0, fails: 0, avatars: [] as any[] }));
-vi.mock('@meowsora/bloub-core/player', () => {
+vi.mock('../src/shared/faceEngine', () => {
   engine.loads += 1;
   return {
+    stateOf: (state: string) => state,
     mountAvatar(canvas: HTMLCanvasElement, options: AvatarOptions) {
       if (engine.fails > 0) { engine.fails -= 1; throw new Error('no memory'); }
       const own: Fake = { canvas, options, gestures: [], rewinds: 0, isDestroyed: false };
@@ -43,7 +45,7 @@ const status = (value: string, of = last()) => act(async () => { of.options.onRe
 /** Time goes by, and what was waiting for it (the engine is a module that loads) is done. */
 const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 const start = async () => { await wait(1000); await wait(1000); };
-const faces = (...props: object[]) => createElement('div', null, ...props.map((own, key) => createElement(AgentAvatar, { key, agent, size: 'xl', ...own })));
+const faces = (...props: object[]) => createElement('div', null, ...props.map((own, key) => createElement(AgentAvatar, { key, agent, size: 'xl', isLive: true, ...own })));
 const show = async (...props: object[]) => { mounted = await mount(faces(...props)); await start(); return mounted.container; };
 const isCovered = (box: Element) => box.querySelector('.agent-face')!.classList.contains('is-covered');
 
@@ -73,8 +75,8 @@ afterEach(async () => {
 });
 
 describe('the face that is alive', () => {
-  it('is a picture first, and the engine is asked for only by a large one', async () => {
-    const box = await show({ size: 'xs' }, { size: 'sm' }, { size: 'md' }, { size: 'list' }, { size: 'lg' }, { size: 'xl', isStill: true });
+  it('is a picture first, and the engine is asked for only by one that is said to live, whatever its size', async () => {
+    const box = await show(...['xs', 'sm', 'live', 'md', 'start', 'xl'].map((size) => ({ size, isLive: undefined })));
     expect([engine.loads, box.querySelectorAll('img').length, box.querySelector('canvas')]).toEqual([0, 6, null]);
     await mounted!.rerender(faces({ size: 'start' }));
     expect([engine.loads, box.querySelectorAll('img').length, box.querySelector('canvas')]).toEqual([0, 1, null]);
@@ -90,7 +92,7 @@ describe('the face that is alive', () => {
     // The part of the drawing the picture shows begins at the corner of the box.
     expect(place('--live-left') + left * place('--live-side')).toBeCloseTo(0, 3);
     expect(place('--live-top') + top * place('--live-side')).toBeCloseTo(0, 3);
-    expect(last().options).toMatchObject({ shape: FACE_SHAPES.cat, color: FACE_COLORS[1], material: { type: 'plush', brush: true }, state: 'idle', paused: false });
+    expect(last().options).toMatchObject({ shape: FACE_SHAPES.cat, color: FACE_COLORS[1], material: { type: 'plush', brush: true }, state: 'idle', view: 'center', paused: false });
     expect(isCovered(box)).toBe(false);
     await status('ready');
     expect(isCovered(box)).toBe(true);
@@ -178,6 +180,28 @@ describe('the face that is alive', () => {
     expect(last().options).toMatchObject({ paused: true, expression: 'smile' });
     await act(async () => tellShown(true));
     expect(last().options.paused).toBe(false);
+  });
+
+  it('comes to life after the window was put away before it began, and once', async () => {
+    mounted = await mount(faces({ mood: 'working' }));
+    await wait(100);
+    await act(async () => tellShown(false));
+    await wait(5000);
+    expect(engine.loads).toBe(0);
+    await act(async () => tellShown(true));
+    await act(async () => tellShown(true));
+    await start();
+    expect([avatars().length, last().options.paused]).toEqual([1, false]);
+  });
+
+  it('hears the pointer on the face alone: its canvas is larger and takes no click', async () => {
+    const box = await show({});
+    const heard: string[] = [];
+    for (const type of ['pointermove', 'pointerdown']) last().canvas.addEventListener(type, (event) => heard.push(`${type} ${(event as PointerEvent).clientX}`));
+    const stage = box.querySelector('.live-face')!;
+    for (const type of ['pointermove', 'pointerdown']) stage.dispatchEvent(new PointerEvent(type, { bubbles: true, clientX: 7 }));
+    expect(heard).toEqual(['pointermove 7', 'pointerdown 7']);
+    expect(readFileSync('src/renderer/src/agent/facePicture.css', 'utf8')).toMatch(/\.live-face > canvas \{[^}]*pointer-events: none/);
   });
 
   it('is one in a window: the newest, and the one before it again after that', async () => {

@@ -1,5 +1,5 @@
 /** What stands for an agent in the window: its face and colour, its job and its first tasks. What its file leaves open gets a default that fits. */
-import { CLAUDE_TINTS, FACE_COLORS, FACE_IDS, faceHash, isFaceId, nearestTint, OLD_ICON_FACES, type FaceId } from '../../../shared/agentFaces';
+import { CLAUDE_TINTS, DEFAULTS, FACE_COLORS, FACE_IDS, faceHash, isFaceId, nearestTint, OLD_ICON_FACES, type FaceId } from '../../../shared/agentFaces';
 import { MAX_DISPLAY_NAME, shortLine } from '../../../shared/agentNames';
 import { foldText } from '../../../shared/noteTools';
 
@@ -33,14 +33,14 @@ export function faceOf(written: string | null | undefined, name: string, descrip
     if (found) return found[0];
   }
   // Not the part of the number that chooses the colour, or every face of a kind would have the same one.
-  return FACE_IDS[Math.floor(faceHash(name) / 8) % FACE_IDS.length];
+  return FACE_IDS[Math.floor(faceHash(name) / DEFAULTS) % DEFAULTS];
 }
 
-/** The tint nearest to the colour of the file (`written` as `#rrggbb`), else to what Claude Code calls it, else one of the tints, always the same for a name. */
+/** The tint nearest to the colour of the file (`written` as `#rrggbb`), else to what Claude Code calls it, else one of the first eight, always the same for a name. */
 export function faceColor(written: string | null, claudeColor: string | null | undefined, name: string): string {
   if (written) return FACE_COLORS[nearestTint(written) - 1];
   if (claudeColor && Object.hasOwn(CLAUDE_TINTS, claudeColor)) return FACE_COLORS[CLAUDE_TINTS[claudeColor] - 1];
-  return FACE_COLORS[faceHash(name) % FACE_COLORS.length];
+  return FACE_COLORS[faceHash(name) % DEFAULTS];
 }
 
 /** The job as the file says it, else the first sentence of its description. */

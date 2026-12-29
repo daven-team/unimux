@@ -30,7 +30,7 @@ export default defineConfig({
   base: './',
   plugins: [react(), splitMessages(), providerPictures(), facePictures(), tauriBridge({ bridge: 'deskChat.ts', entry: 'desk/chat.tsx', page: 'desk-chat.html', keepsPolicy: true })],
   // The small chat shows the pictures alone, like the dock beside it: the engine of the living face stays out of its files.
-  resolve: { alias: { '@meowsora/bloub-core/player': resolve(root, 'src/desk/noFaceEngine.ts') } },
+  resolve: { alias: [{ find: /^.*\/shared\/faceEngine$/, replacement: resolve(root, 'src/desk/noFaceEngine.ts') }] },
   clearScreen: false,
   envPrefix: ['VITE_'],
   build: {

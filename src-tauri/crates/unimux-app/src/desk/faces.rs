@@ -9,7 +9,10 @@ const FACES: [&str; 8] = ["owl", "cat", "bear", "robot", "sprout", "hedgehog", "
 
 /// `FACE_COLORS`.
 const TINTS: [&str; 10] =
-    ["#7888f0", "#ab7be8", "#e88fbd", "#f08a4b", "#e8b04a", "#6fbf73", "#45b8b4", "#54a8ea", "#e0626c", "#b98a62"];
+    ["#7686ee", "#a878e4", "#cf6fa2", "#d77433", "#c89224", "#509f55", "#219e9b", "#3f94d5", "#e0626c", "#b4855d"];
+
+/// `DEFAULTS`: what a file leaves open is one of the first eight characters and tints.
+const DEFAULTS: usize = 8;
 
 /// `BUILT_IN_FACES`: the character and the number of the tint, from 1.
 const BUILT_IN: [(&str, &str, usize); 15] = [
@@ -119,7 +122,7 @@ fn face_of(file: &Written) -> &'static str {
             let text = folded(text);
             WORDS.iter().find(|(_, words)| words.split('|').any(|word| has_word(&text, word))).map(|(face, _)| *face)
         })
-        .unwrap_or_else(|| FACES[hash(file.name) / 8 % FACES.len()])
+        .unwrap_or_else(|| FACES[hash(file.name) / DEFAULTS % DEFAULTS])
 }
 
 /// Whether a word of `text` starts with `word`.
@@ -144,7 +147,7 @@ fn color_of(file: &Written) -> String {
         return nearest(rgb).into();
     }
     let tint = file.claude_color.and_then(|color| known(&CLAUDE_COLORS, color));
-    TINTS[tint.map_or_else(|| hash(file.name) % TINTS.len(), |tint| tint - 1)].into()
+    TINTS[tint.map_or_else(|| hash(file.name) % DEFAULTS, |tint| tint - 1)].into()
 }
 
 /// `#rrggbb` as shares of 1.

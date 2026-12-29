@@ -33,9 +33,9 @@ const BREATHER_MS = 8800;
 /** The last avatar is kept this long after its place is gone: with it the next one is there in a few milliseconds, without it the shaders are made anew. */
 const KEEP_MS = 120_000;
 
-type Mount = (canvas: HTMLCanvasElement, options: AvatarOptions) => MountedAvatar;
-/** Undefined on the desktop pages (desk/noFaceEngine.ts). */
-let engine: Promise<Mount | undefined> | null = null;
+/** Its `mountAvatar` is undefined on the desktop pages (desk/noFaceEngine.ts). */
+type Engine = typeof import('../../../shared/faceEngine');
+let engine: Promise<Engine> | null = null;
 /** No WebGL 2 here, or none that is drawn by a graphics card: the pictures stay, and nobody asks again. */
 let isUnavailable = false;
 let isCardKnown = false;
@@ -53,8 +53,8 @@ function hasCard(): boolean {
   return !/basic render|swiftshader|llvmpipe/i.test(name);
 }
 
-function loadEngine(): Promise<Mount | undefined> {
-  engine ??= import('@meowsora/bloub-core/player').then(({ mountAvatar }) => mountAvatar, (error: unknown) => {
+function loadEngine(): Promise<Engine> {
+  engine ??= import('../../../shared/faceEngine').catch((error: unknown) => {
     engine = null;
     throw error;
   });
@@ -71,20 +71,26 @@ function keep(avatar: MountedAvatar | null): void {
   if (avatar) keepTimer = setTimeout(() => keep(null), KEEP_MS);
 }
 
+/** What the engine hears of a pointer. */
+const POINTER = ['pointerenter', 'pointermove', 'pointerdown', 'pointerup', 'pointerleave', 'pointercancel'] as const;
+
 const percent = (share: number): string => `${Math.round(share * 10000) / 100}%`;
 
 /** Brings a face to life in `stage`, which lies over its picture. `onLive`: whether it is drawn; until then, and whenever it is not, the picture shows. */
 export function startLiveFace(stage: HTMLElement, first: LiveLook, onLive: (isLive: boolean) => void): LiveFaceControl {
   let look = first;
   let avatar: MountedAvatar | null = null;
+  let stateOf: Engine['stateOf'];
+  /** It did not begin yet: no engine was asked for. */
+  let isDue = !isUnavailable;
   let isPaused = false;
   let isNear = false;
   let isOver = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   const options = (): AvatarOptions => {
-    const { state, expression } = MOOD_LOOKS[look.mood];
-    return { shape: FACE_SHAPES[look.face], color: FACE_COLORS[nearestTint(look.color) - 1] as `#${string}`, material: { type: 'plush', brush: look.isLarge }, state, expression, size: LOOK_PX, follow: look.isLarge, paused: isPaused, onRenderStatus };
+    const { state, expression, view } = MOOD_LOOKS[look.mood];
+    return { shape: FACE_SHAPES[look.face], color: FACE_COLORS[nearestTint(look.color) - 1] as `#${string}`, material: { type: 'plush', brush: look.isLarge }, state: stateOf(state), expression, view, size: LOOK_PX, follow: look.isLarge, paused: isPaused, onRenderStatus };
   };
 
   function place(): void {
@@ -134,15 +140,16 @@ export function startLiveFace(stage: HTMLElement, first: LiveLook, onLive: (isLi
   }
 
   async function start(): Promise<void> {
-    const mount = await loadEngine();
-    if (isOver || !mount) return;
+    const loaded = await loadEngine();
+    if (isOver || !loaded.mountAvatar) return;
+    ({ stateOf } = loaded);
     if (!isCardKnown) [isCardKnown, isUnavailable] = [true, !hasCard()];
     if (isUnavailable) return;
     const canvas = document.createElement('canvas');
     stage.append(canvas);
     place();
     isPaused = !isWindowShown();
-    try { avatar = mount(canvas, options()); } catch (error) { canvas.remove(); throw error; }
+    try { avatar = loaded.mountAvatar(canvas, options()); } catch (error) { canvas.remove(); throw error; }
     // What it had goes to this one: the engine shares its shaders among the avatars there are.
     keep(null);
     play();
@@ -152,15 +159,34 @@ export function startLiveFace(stage: HTMLElement, first: LiveLook, onLive: (isLi
     const wait = kept ? 0 : lastKeyAt + QUIET_MS - performance.now();
     if (wait > 0) { timer = setTimeout(startWhenQuiet, wait); return; }
     const idle = window.requestIdleCallback ?? ((run: () => void) => setTimeout(run, 0));
-    idle(() => { if (!isOver) start().catch((error: unknown) => console.warn('the living face did not start', error)); });
+    idle(() => {
+      if (isOver || !isDue || !isWindowShown()) return;
+      isDue = false;
+      start().catch((error: unknown) => console.warn('the living face did not start', error));
+    });
   }
 
-  if (!isUnavailable) timer = setTimeout(startWhenQuiet, START_MS);
+  function comeSoon(): void {
+    clearTimeout(timer);
+    timer = setTimeout(startWhenQuiet, START_MS);
+  }
+
+  if (isDue) comeSoon();
   const offShown = onWindowShown((isShown) => {
-    if (isShown) { play(); return; }
+    if (isShown) { if (isDue) comeSoon(); else play(); return; }
     clearTimeout(timer);
     pause();
   });
+
+  // The canvas is larger than the face and would take clicks from what lies beside it, so it takes none: the stage, as large as
+  // the face, passes on what the pointer does there.
+  const ears = new AbortController();
+  for (const type of POINTER) {
+    stage.addEventListener(type, (event) => {
+      const { clientX, clientY, pointerId, pointerType, isPrimary, buttons } = event;
+      if (event.target === stage) avatar?.canvas.dispatchEvent(new PointerEvent(type, { clientX, clientY, pointerId, pointerType, isPrimary, buttons }));
+    }, { signal: ears.signal });
+  }
 
   return {
     show(next) {
@@ -180,6 +206,7 @@ export function startLiveFace(stage: HTMLElement, first: LiveLook, onLive: (isLi
       isOver = true;
       clearTimeout(timer);
       offShown();
+      ears.abort();
       if (!avatar) return;
       pause();
       avatar.canvas.remove();

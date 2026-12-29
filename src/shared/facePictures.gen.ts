@@ -2,16 +2,16 @@
 import type { FaceId } from './agentFaces';
 
 /** The folder of the pictures, named after what is in them. */
-export const FACE_PICTURES = 'cd00a319';
+export const FACE_PICTURES = 'f0262f41';
 
 /** What of the square drawing of the engine a picture shows, as shares of its side: from the left, from the top, how much. */
 export const FACE_CROPS: Readonly<Record<FaceId, readonly [left: number, top: number, side: number]>> = {
-  owl: [0.1016, 0.0872, 0.8047],
-  cat: [0.1364, 0.1164, 0.736],
-  bear: [0.1302, 0.1419, 0.7135],
-  robot: [0.1068, 0.1159, 0.7656],
+  owl: [0.0729, 0.0703, 0.8385],
+  cat: [0.1276, 0.1146, 0.7396],
+  bear: [0.1432, 0.1419, 0.7135],
+  robot: [0.1094, 0.1081, 0.7813],
   sprout: [0.0785, 0.0628, 0.8379],
-  hedgehog: [0.1042, 0.0703, 0.8021],
-  frog: [0.0625, 0.0651, 0.8438],
-  rabbit: [0.0859, 0.0938, 0.8047],
+  hedgehog: [0.0807, 0.0534, 0.8359],
+  frog: [0.0781, 0.0625, 0.849],
+  rabbit: [0.0807, 0.0794, 0.8333],
 };

@@ -31,17 +31,19 @@ describe('the face of an agent', () => {
     for (const other of ['rocket', '../x', 'constructor', 'trash']) expect(faceOf(other, 'code-reviewer', '')).toBe('owl');
   });
 
-  it('gives an agent whose job says nothing a face by its name, in any of the colours', () => {
+  it('gives an agent whose job says nothing a face by its name, in any of the first eight colours', () => {
     const names = Array.from({ length: 400 }, (_, i) => `ala${i}`);
     expect(new Set(names.map((name) => faceOf(null, name, ''))).size).toBe(FACE_IDS.length);
-    expect(new Set(names.map((name) => `${faceOf(null, name, '')} ${faceColor(null, null, name)}`)).size).toBe(FACE_IDS.length * FACE_COLORS.length);
+    expect(new Set(names.map((name) => `${faceOf(null, name, '')} ${faceColor(null, null, name)}`)).size).toBe(FACE_IDS.length * 8);
     expect(faceOf(null, 'ala7', '')).toBe(faceOf(undefined, 'ala7', ''));
   });
 
   it('keeps the colour of an agent', () => {
     expect(faceColor(null, null, 'reviewer')).toBe(faceColor(null, null, 'reviewer'));
     const names = Array.from({ length: 60 }, (_, i) => faceColor(null, null, `agent-${i}`));
-    expect(new Set(names).size).toBe(FACE_COLORS.length);
+    expect(new Set(names)).toEqual(new Set(FACE_COLORS.slice(0, 8)));
+    // The number of its tint when there were eight, for names without a colour in their file.
+    expect(['docs', 'tester', 'architect', 'reviewer', 'anna', 'secure-ops'].map((name) => FACE_COLORS.indexOf(faceColor(null, null, name)) + 1)).toEqual([5, 5, 3, 6, 4, 3]);
     expect(['purple', 'pink', 'red', 'orange', 'yellow', 'green', 'cyan', 'blue'].map((word) => FACE_COLORS.indexOf(faceColor(null, word, 'x')) + 1)).toEqual([2, 3, 9, 4, 5, 6, 7, 8]);
     expect(faceColor(null, 'toString', 'x')).toBe(faceColor(null, null, 'x'));
   });

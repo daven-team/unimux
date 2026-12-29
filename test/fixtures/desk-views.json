@@ -4,9 +4,9 @@
       "edge": "right",
       "tucked": false,
       "seats": [
-        { "key": "1", "face": "cat", "color": "#ab7be8", "mood": "working", "name": "Claude Code", "provider": "claude", "pinned": true, "state": "working", "label": "Claude Code, pracuje" },
-        { "key": "2", "face": "robot", "color": "#b98a62", "mood": "waiting", "name": "Codex", "provider": "codex", "state": "permission", "label": "Codex, czeka na zgodę" },
-        { "key": "3", "face": "owl", "color": "#f08a4b", "mood": "done", "name": "Recenzent", "state": "done", "count": 2, "label": "Recenzent, 2 nowe odpowiedzi" }
+        { "key": "1", "face": "cat", "color": "#a878e4", "mood": "working", "name": "Claude Code", "provider": "claude", "pinned": true, "state": "working", "label": "Claude Code, pracuje" },
+        { "key": "2", "face": "robot", "color": "#b4855d", "mood": "waiting", "name": "Codex", "provider": "codex", "state": "permission", "label": "Codex, czeka na zgodę" },
+        { "key": "3", "face": "owl", "color": "#d77433", "mood": "done", "name": "Recenzent", "state": "done", "count": 2, "label": "Recenzent, 2 nowe odpowiedzi" }
       ],
       "more": 0,
       "terminals": { "waiting": 1, "working": 2, "label": "Terminale: 1 czeka, 2 pracują" },
@@ -18,8 +18,8 @@
       "tucked": true,
       "peek": "2",
       "seats": [
-        { "key": "1", "face": "cat", "color": "#ab7be8", "mood": "idle", "name": "Claude Code", "provider": "claude", "pinned": true, "state": "rest", "label": "Claude Code" },
-        { "key": "2", "face": "owl", "color": "#f08a4b", "mood": "waiting", "name": "Recenzent", "state": "question", "label": "Recenzent czeka na Ciebie, +1" }
+        { "key": "1", "face": "cat", "color": "#a878e4", "mood": "idle", "name": "Claude Code", "provider": "claude", "pinned": true, "state": "rest", "label": "Claude Code" },
+        { "key": "2", "face": "owl", "color": "#d77433", "mood": "waiting", "name": "Recenzent", "state": "question", "label": "Recenzent czeka na Ciebie, +1" }
       ],
       "more": 0,
       "terminals": null,
@@ -29,7 +29,7 @@
       "edge": "right",
       "tucked": true,
       "peek": "terminals",
-      "seats": [{ "key": "1", "face": "cat", "color": "#ab7be8", "mood": "idle", "name": "Claude Code", "provider": "claude", "pinned": true, "state": "rest", "label": "Claude Code" }],
+      "seats": [{ "key": "1", "face": "cat", "color": "#a878e4", "mood": "idle", "name": "Claude Code", "provider": "claude", "pinned": true, "state": "rest", "label": "Claude Code" }],
       "more": 0,
       "terminals": { "waiting": 1, "working": 0, "label": "Terminale czekają na Ciebie: 1" },
       "labels": { "plus": "Nowy czat", "menu": "Więcej" }
@@ -38,7 +38,7 @@
       "edge": "left",
       "tucked": true,
       "leaving": true,
-      "seats": [{ "key": "1", "face": "cat", "color": "#ab7be8", "mood": "idle", "name": "Claude Code", "pinned": true, "state": "rest", "label": "Claude Code" }],
+      "seats": [{ "key": "1", "face": "cat", "color": "#a878e4", "mood": "idle", "name": "Claude Code", "pinned": true, "state": "rest", "label": "Claude Code" }],
       "more": 0,
       "terminals": null,
       "labels": { "plus": "Nowy czat", "menu": "Więcej" }
@@ -46,7 +46,7 @@
     "first": {
       "edge": "right",
       "tucked": false,
-      "seats": [{ "key": "1", "face": "cat", "color": "#ab7be8", "mood": "idle", "name": "Claude Code", "pinned": true, "state": "rest", "label": "Claude Code" }],
+      "seats": [{ "key": "1", "face": "cat", "color": "#a878e4", "mood": "idle", "name": "Claude Code", "pinned": true, "state": "rest", "label": "Claude Code" }],
       "more": 0,
       "terminals": null,
       "note": { "text": "Twoi agenci są też tutaj", "hide": "Ukryj dok" },
@@ -65,8 +65,8 @@
       "edge": "right",
       "tucked": false,
       "seats": [
-        { "key": "1", "face": "cat", "color": "#ab7be8", "mood": "idle", "name": "Claude Code", "provider": "claude", "pinned": true, "state": "rest", "label": "Claude Code" },
-        { "key": "2", "face": "owl", "color": "#f08a4b", "mood": "waiting", "name": "Recenzent", "state": "question", "label": "Recenzent czeka na Ciebie" }
+        { "key": "1", "face": "cat", "color": "#a878e4", "mood": "idle", "name": "Claude Code", "provider": "claude", "pinned": true, "state": "rest", "label": "Claude Code" },
+        { "key": "2", "face": "owl", "color": "#d77433", "mood": "waiting", "name": "Recenzent", "state": "question", "label": "Recenzent czeka na Ciebie" }
       ],
       "more": 0,
       "terminals": null,
@@ -76,12 +76,12 @@
   },
   "island": {
     "chat": { "v": 11, "lang": "pl", "kind": "rest", "faces": [], "more": 0, "title": "", "chat": true },
-    "rest": { "v": 1, "lang": "pl", "kind": "rest", "faces": [{ "face": "cat", "color": "#ab7be8", "mood": "idle" }], "more": 0, "title": "" },
+    "rest": { "v": 1, "lang": "pl", "kind": "rest", "faces": [{ "face": "cat", "color": "#a878e4", "mood": "idle" }], "more": 0, "title": "" },
     "touched": {
       "v": 8,
       "lang": "pl",
       "kind": "rest",
-      "faces": [{ "face": "cat", "color": "#ab7be8", "mood": "idle" }],
+      "faces": [{ "face": "cat", "color": "#a878e4", "mood": "idle" }],
       "more": 0,
       "title": "",
       "label": "Otwórz unimux",
@@ -92,7 +92,7 @@
       "lang": "pl",
       "kind": "rest",
       "open": true,
-      "faces": [{ "face": "robot", "color": "#b98a62", "mood": "waiting" }],
+      "faces": [{ "face": "robot", "color": "#b4855d", "mood": "waiting" }],
       "more": 0,
       "title": "Codex",
       "place": "sklep",
@@ -103,9 +103,9 @@
       "v": 2,
       "kind": "working",
       "faces": [
-        { "face": "cat", "color": "#ab7be8", "mood": "working" },
-        { "face": "robot", "color": "#b98a62", "mood": "working" },
-        { "face": "owl", "color": "#f08a4b", "mood": "working" }
+        { "face": "cat", "color": "#a878e4", "mood": "working" },
+        { "face": "robot", "color": "#b4855d", "mood": "working" },
+        { "face": "owl", "color": "#d77433", "mood": "working" }
       ],
       "more": 2,
       "title": "",
@@ -117,15 +117,15 @@
       "kind": "working",
       "open": true,
       "faces": [
-        { "face": "cat", "color": "#ab7be8", "mood": "working" },
-        { "face": "robot", "color": "#b98a62", "mood": "working" }
+        { "face": "cat", "color": "#a878e4", "mood": "working" },
+        { "face": "robot", "color": "#b4855d", "mood": "working" }
       ],
       "more": 0,
       "title": "Pracuje",
       "state": "working",
       "rows": [
-        { "row": 0, "face": { "face": "cat", "color": "#ab7be8", "mood": "working" }, "title": "Claude Code", "line": "Eksport raportu" },
-        { "row": 1, "face": { "face": "robot", "color": "#b98a62", "mood": "working" }, "title": "Codex", "line": "Testy koszyka" }
+        { "row": 0, "face": { "face": "cat", "color": "#a878e4", "mood": "working" }, "title": "Claude Code", "line": "Eksport raportu" },
+        { "row": 1, "face": { "face": "robot", "color": "#b4855d", "mood": "working" }, "title": "Codex", "line": "Testy koszyka" }
       ],
       "rest": "i jeszcze 3",
       "menu": "Więcej"
@@ -133,7 +133,7 @@
     "asks": {
       "v": 3,
       "kind": "ask",
-      "faces": [{ "face": "robot", "color": "#b98a62", "mood": "waiting" }],
+      "faces": [{ "face": "robot", "color": "#b4855d", "mood": "waiting" }],
       "more": 0,
       "title": "Codex",
       "word": "Czeka na zgodę",
@@ -144,7 +144,7 @@
       "v": 3,
       "kind": "ask",
       "open": true,
-      "faces": [{ "face": "robot", "color": "#b98a62", "mood": "waiting" }],
+      "faces": [{ "face": "robot", "color": "#b4855d", "mood": "waiting" }],
       "more": 0,
       "title": "Codex",
       "state": "permission",
@@ -169,7 +169,7 @@
       "v": 5,
       "kind": "ask",
       "open": true,
-      "faces": [{ "face": "cat", "color": "#ab7be8", "mood": "waiting" }],
+      "faces": [{ "face": "cat", "color": "#a878e4", "mood": "waiting" }],
       "more": 0,
       "title": "Claude Code",
       "state": "question",
@@ -190,7 +190,7 @@
       "v": 4,
       "kind": "ask",
       "open": true,
-      "faces": [{ "face": "owl", "color": "#f08a4b", "mood": "waiting" }],
+      "faces": [{ "face": "owl", "color": "#d77433", "mood": "waiting" }],
       "more": 0,
       "title": "Recenzent",
       "state": "permission",
@@ -209,7 +209,7 @@
     "ready": {
       "v": 7,
       "kind": "ready",
-      "faces": [{ "face": "owl", "color": "#f08a4b", "mood": "done" }],
+      "faces": [{ "face": "owl", "color": "#d77433", "mood": "done" }],
       "more": 0,
       "title": "Recenzent",
       "word": "Gotowe",

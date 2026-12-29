@@ -13,63 +13,84 @@
     "rabbit": "cloud"
   },
   "tints": [
-    "#7888f0",
-    "#ab7be8",
-    "#e88fbd",
-    "#f08a4b",
-    "#e8b04a",
-    "#6fbf73",
-    "#45b8b4",
-    "#54a8ea",
+    "#7686ee",
+    "#a878e4",
+    "#cf6fa2",
+    "#d77433",
+    "#c89224",
+    "#509f55",
+    "#219e9b",
+    "#3f94d5",
     "#e0626c",
-    "#b98a62"
+    "#b4855d"
   ],
   "moods": {
     "idle": [
       "idle",
-      "natural"
+      "natural",
+      "center"
     ],
     "working": [
       "work",
-      "natural"
+      "natural",
+      "auto"
     ],
     "waiting": [
       "idle",
-      "surprise"
+      "surprise",
+      "auto"
     ],
     "done": [
       "idle",
-      "smile"
+      "smile",
+      "auto"
     ],
     "worried": [
       "idle",
-      "concern"
+      "concern",
+      "auto"
     ],
     "asleep": [
       "sleep",
-      "natural"
+      "natural",
+      "center"
     ]
+  },
+  "sleep": {
+    "seconds": 4.4,
+    "enter": 0.46,
+    "squash": 0.142,
+    "breath": 0.059,
+    "gap": 0.582,
+    "lids": {
+      "width": 0.433,
+      "height": 0.106,
+      "tilt": 0,
+      "bend": -0.097,
+      "dy": 0.018,
+      "oval": 0
+    }
   },
   "crops": {
     "owl": [
-      0.1016,
-      0.0872,
-      0.8047
+      0.0729,
+      0.0703,
+      0.8385
     ],
     "cat": [
-      0.1364,
-      0.1164,
-      0.736
+      0.1276,
+      0.1146,
+      0.7396
     ],
     "bear": [
-      0.1302,
+      0.1432,
       0.1419,
       0.7135
     ],
     "robot": [
-      0.1068,
-      0.1159,
-      0.7656
+      0.1094,
+      0.1081,
+      0.7813
     ],
     "sprout": [
       0.0785,
@@ -77,20 +98,20 @@
       0.8379
     ],
     "hedgehog": [
-      0.1042,
-      0.0703,
-      0.8021
+      0.0807,
+      0.0534,
+      0.8359
     ],
     "frog": [
+      0.0781,
       0.0625,
-      0.0651,
-      0.8438
+      0.849
     ],
     "rabbit": [
-      0.0859,
-      0.0938,
-      0.8047
+      0.0807,
+      0.0794,
+      0.8333
     ]
   },
-  "version": "cd00a319"
+  "version": "f0262f41"
 }
