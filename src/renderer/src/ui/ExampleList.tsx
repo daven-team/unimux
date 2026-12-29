@@ -2,7 +2,8 @@ import { useId, type KeyboardEvent, type MouseEvent } from 'react';
 import { Icon } from './Icon';
 import type { CommonProps } from './types';
 import { cx } from './cx';
-import './ExampleRow.css';
+import './Item.css';
+import './ExampleList.css';
 
 /**
  * Whether an example is only the beginning of a message: it ends with a colon, or has a `{{placeholder}}` to fill in. It goes
@@ -21,7 +22,7 @@ export function withStarter(text: string, starter: string, starters: readonly st
   return own ? `${own}\n\n${starter}` : starter;
 }
 
-export type ExampleRowProps = CommonProps & {
+type ExampleProps = Pick<CommonProps, 'testId'> & {
   /** The sentence, which is exactly what is sent. */
   text: string;
   /** A click, Enter or Space. */
@@ -39,7 +40,7 @@ export type ExampleRowProps = CommonProps & {
 };
 
 /** One example to click: the sentence and a small arrow that says a click sends it (a pencil on one that goes to the field). */
-export function ExampleRow({ text, onSend, onFill, hints, fillsOnly = false, disabled = false, testId, className }: ExampleRowProps) {
+function Example({ text, onSend, onFill, hints, fillsOnly = false, disabled = false, testId }: ExampleProps) {
   const hintId = useId();
   const fills = fillsOnly || isUnfinishedExample(text);
   const onClick = (e: MouseEvent) => {
@@ -51,7 +52,7 @@ export function ExampleRow({ text, onSend, onFill, hints, fillsOnly = false, dis
     <>
       <button
         type="button"
-        className={cx('ui-example-row', className)}
+        className="ui-row ui-example"
         disabled={disabled}
         aria-describedby={hintId}
         data-testid={testId}
@@ -61,15 +62,15 @@ export function ExampleRow({ text, onSend, onFill, hints, fillsOnly = false, dis
         onKeyDown={(e: KeyboardEvent) => { if (e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault(); }}
         onContextMenu={(e) => { e.preventDefault(); if (!disabled) onFill(text); }}
       >
-        <span className="ui-example-row__text">{text}</span>
-        <Icon name={fills ? 'edit' : 'send'} size={14} className="ui-example-row__icon" />
+        <span className="ui-example__text">{text}</span>
+        <Icon name={fills ? 'edit' : 'send'} size={14} className="ui-example__icon" />
       </button>
       <span id={hintId} hidden>{fills ? hints.fill : hints.send}</span>
     </>
   );
 }
 
-export type ExampleListProps = CommonProps & Pick<ExampleRowProps, 'onSend' | 'onFill' | 'hints' | 'fillsOnly' | 'disabled'> & {
+export type ExampleListProps = CommonProps & Pick<ExampleProps, 'onSend' | 'onFill' | 'hints' | 'fillsOnly' | 'disabled'> & {
   examples: readonly string[];
   ariaLabel: string;
   /** The test id of a row by its place. */
@@ -81,7 +82,7 @@ export function ExampleList({ examples, ariaLabel, rowTestId, testId, className,
   if (!examples.length) return null;
   return (
     <ul aria-label={ariaLabel} className={cx('ui-example-list', className)} data-testid={testId}>
-      {examples.map((text, i) => <li key={i}><ExampleRow {...row} text={text} testId={rowTestId?.(i)} /></li>)}
+      {examples.map((text, i) => <li key={i}><Example {...row} text={text} testId={rowTestId?.(i)} /></li>)}
     </ul>
   );
 }

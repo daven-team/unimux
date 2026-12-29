@@ -26,7 +26,7 @@ const clipboardWrite = vi.fn();
 beforeAll(async () => {
   vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => undefined, removeItem: () => undefined });
   vi.stubGlobal('navigator', { languages: ['en-US'], language: 'en-US' });
-  vi.stubGlobal('document', { activeElement: null, querySelector: () => null });
+  vi.stubGlobal('document', { activeElement: null, documentElement: { lang: 'pl' }, querySelector: () => null });
   vi.stubGlobal('window', { addEventListener: () => undefined,
     mc: {
       platform: 'linux',

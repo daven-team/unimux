@@ -30,6 +30,7 @@
     "src/renderer/src/bridge/ptyPort.ts",
     "src/renderer/src/bridge/dbPort.ts",
     "src/renderer/src/bridge/contract.gen.ts",
+    "src/renderer/src/theme/brandColors.ts",
     "src/renderer/src/theme/tokens.ts",
     "src/renderer/src/theme/theme.ts",
     "src/renderer/src/components/providerMarks.ts",

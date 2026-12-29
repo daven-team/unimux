@@ -1,0 +1,9 @@
+/* Swatches: round dots that go on in the next line; a row of a Menu has the same dots. The ring of the one in use is cut off
+   from its colour by the surface under it. The .is-hover and .is-focus twins are the gallery's. */
+.ui-swatches { display: flex; flex-wrap: wrap; gap: var(--space-3); min-width: 0; }
+.ui-swatch { box-sizing: border-box; flex: none; width: var(--switch-h); height: var(--switch-h); margin: 0; padding: 0; border: 0; border-radius: var(--radius-pill); box-shadow: inset 0 0 0 1px var(--surface-active); cursor: pointer; }
+/* No colour: an empty dot, struck out. */
+.ui-swatch--none { box-shadow: inset 0 0 0 1px var(--text-muted); background: linear-gradient(135deg, transparent 47%, var(--text-muted) 47%, var(--text-muted) 53%, transparent 53%); }
+.ui-swatch:hover, .ui-swatch.is-hover { box-shadow: inset 0 0 0 1px var(--surface-active), 0 0 0 1px var(--text-secondary); }
+.ui-swatch[aria-pressed='true'] { box-shadow: 0 0 0 1px var(--surface-popover), 0 0 0 var(--space-1) var(--text-primary); }
+.ui-swatch:focus-visible, .ui-swatch.is-focus { outline: 1px solid var(--focus-line); outline-offset: 2px; box-shadow: var(--focus-ring); }

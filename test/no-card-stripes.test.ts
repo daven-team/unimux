@@ -15,8 +15,6 @@ const PAGES = ['src/renderer', 'resources/update-splash'];
 const SCRIPTS = ['src/renderer/src', 'src/shared', 'resources/update-splash'];
 /** Handles that are dragged and the line where a dragged thing lands. */
 const LINES = /resize|divider|\[data-drop\]|\.drop-/;
-/** The mark of the open tile in the rail: navigation at the edge of the window, no card. */
-const RAIL = /^\.rail-tile\.on::before$/;
 /** The caret of the code editor is the left border of its element. */
 const CARET = /'\.cm-cursor[^{]*\{[^}]*\}/g;
 const QUOTE = /blockquote|quote/;
@@ -65,7 +63,7 @@ function stripe(selector: string, raw: string): boolean {
   if (all(`border-${SIDE}(?:-width)?`).some(isWideBorder) || all(`border-${SIDE}-color`).length || all('border-width').some(sideWidths)) return !(QUOTE.test(selector) && !isFilled);
   if (all('box-shadow').some(insetSide)) return true;
   if (/linear-gradient\(\s*(?:90deg|270deg|to (?:left|right)),[^,]*?\s[2-9]px\s*,/.test(body.replace(/\([^()]*\)/g, (inner) => inner.replace(/,/g, ' ')))) return true;
-  return isFilled && isBar(px('width', 'inline-size'), px('height', 'block-size')) && !LINES.test(selector) && !RAIL.test(selector);
+  return isFilled && isBar(px('width', 'inline-size'), px('height', 'block-size')) && !LINES.test(selector);
 }
 
 /** The stripes written in code: React styles, `element.style`, SVG, and CSS inside a string or a `style` attribute. */
@@ -94,7 +92,7 @@ describe('cards have no coloured side stripe', () => {
     expect(stripe('.toast', 'border: 1px solid var(--a); border-left: var(--space-1) solid var(--b);')).toBe(true);
     expect(stripe('.card', 'border-inline-start-width: 3px;')).toBe(true);
     expect(stripe('.card::before', "content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: 3px; background: red;")).toBe(true);
-    expect(stripe('.row::before', "content: ''; position: absolute; inset: 0 auto 0 0; width: var(--tab-indicator); background: red;")).toBe(true);
+    expect(stripe('.row::before', "content: ''; position: absolute; inset: 0 auto 0 0; width: var(--space-1); background: red;")).toBe(true);
     expect(stripe('.card', 'box-shadow: inset 3px 0 0 var(--b);')).toBe(true);
     expect(stripe('.card', 'background: linear-gradient(90deg, rgba(1, 2, 3, .5) 3px, transparent 3px);')).toBe(true);
     expect(stripe('blockquote', 'border-left: 2px solid var(--b); background: var(--c);')).toBe(true);

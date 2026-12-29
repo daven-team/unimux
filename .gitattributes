@@ -3,3 +3,6 @@
 # Bundled binaries (src-tauri/resources/conpty/x64)
 *.dll binary
 *.exe binary
+
+# The font of the app
+*.woff2 binary

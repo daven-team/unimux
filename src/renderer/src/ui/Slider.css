@@ -1,0 +1,18 @@
+/* Slider: a thin track filled with --primary up to the value, a round thumb, the value as a tabular number. --fill is the share of
+   the range (0..1); the fill ends under the centre of the thumb. The .is-hover and .is-focus twins are the gallery's. */
+.ui-slider { display: inline-flex; align-items: center; gap: var(--space-4); min-width: 0; color: var(--text-secondary); font-family: var(--font-ui); font-size: var(--text-sm); }
+.ui-slider.is-disabled { opacity: .45; }
+.ui-slider__input { -webkit-appearance: none; appearance: none; flex-shrink: 100; width: 160px; min-width: 48px; height: var(--switch-h); margin: 0; padding: 0; background: transparent; outline: none; cursor: pointer; }
+.ui-slider__input:disabled { cursor: default; }
+.ui-slider__input::-webkit-slider-runnable-track {
+  --at: calc(var(--switch-knob) / 2 + (100% - var(--switch-knob)) * var(--fill, 0));
+  height: var(--meter-h-sm); border-radius: var(--radius-pill); background: linear-gradient(to right, var(--primary) 0 var(--at), var(--surface-track) var(--at) 100%);
+}
+.ui-slider__input::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none; box-sizing: border-box; width: var(--switch-knob); height: var(--switch-knob); margin-top: calc((var(--meter-h-sm) - var(--switch-knob)) / 2);
+  border: 0; border-radius: var(--radius-pill); background: var(--primary);
+}
+.ui-slider__input:hover:not(:disabled)::-webkit-slider-thumb, .ui-slider__input.is-hover::-webkit-slider-thumb { box-shadow: 0 0 0 var(--space-2) var(--surface-active); }
+.ui-slider__input:focus-visible::-webkit-slider-thumb, .ui-slider__input.is-focus::-webkit-slider-thumb { outline: 1px solid var(--focus-line); outline-offset: 2px; box-shadow: var(--focus-ring); }
+/* Two numbers stand one under the other: each keeps its unit with no-break spaces. */
+.ui-slider__value { flex: none; width: min-content; min-width: 36px; font-variant-numeric: tabular-nums; text-align: right; }

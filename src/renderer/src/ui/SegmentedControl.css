@@ -1,15 +1,15 @@
-/* SegmentedControl: a --surface-field pill holding pill segments; the chosen one is --accent-soft with --accent-text.
-   Every hover, focus and pressed rule has an .is-hover, .is-focus, .is-active twin for the gallery. */
+/* SegmentedControl: a track on --surface-field with radius 8; the chosen segment is raised (--surface-raised) with a hairline
+   round it. Every hover, focus and pressed rule has an .is-hover, .is-focus, .is-active twin for the gallery. */
 .ui-segmented {
   display: inline-flex; align-items: stretch; gap: var(--space-1); box-sizing: border-box; min-width: 0;
   height: var(--control-h-md); padding: var(--space-1);
-  border: 1px solid var(--border-subtle); border-radius: var(--radius-pill); background: var(--surface-field);
+  border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--surface-field);
 }
 .ui-segmented--sm { height: var(--control-h-sm); }
 
 .ui-segmented__option {
   display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); min-width: 0; margin: 0;
-  padding: 0 var(--space-5); border: 0; border-radius: var(--radius-pill); background: transparent;
+  padding: 0 var(--space-5); border: 0; border-radius: var(--radius-xs); background: transparent;
   color: var(--text-secondary); font-family: var(--font-ui); font-size: var(--text-md); font-weight: var(--weight-medium);
   line-height: 1.4; white-space: nowrap; cursor: pointer; user-select: none;
   transition: background-color var(--dur-fast) var(--ease-standard), color var(--dur-fast) var(--ease-standard);
@@ -17,17 +17,20 @@
 .ui-segmented--sm .ui-segmented__option { padding: 0 var(--space-4); font-size: var(--text-sm); }
 .ui-segmented__dot { flex: none; width: var(--space-3); height: var(--space-3); border-radius: 50%; background: var(--status-waiting); }
 .ui-segmented__label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* A count beside a name is words in the track, not a box in a box. */
+.ui-segmented__option .ui-badge { padding: 0 var(--space-1); }
+.ui-segmented__option .ui-chip--neutral { background: transparent; }
 
 /* `wrap`: options that do not fit one line take another one, no label is cut. One line looks as without it. */
-.ui-segmented--wrap { flex-wrap: wrap; max-width: 100%; height: auto; border-radius: calc(var(--control-h-md) / 2); }
+.ui-segmented--wrap { flex-wrap: wrap; max-width: 100%; height: auto; }
 .ui-segmented--wrap > .ui-segmented__option { height: calc(var(--control-h-md) - 2 * var(--space-1) - 2px); }
 .ui-segmented--wrap.ui-segmented--sm > .ui-segmented__option { height: calc(var(--control-h-sm) - 2 * var(--space-1) - 2px); }
 
 .ui-segmented__option:hover:not(:disabled), .ui-segmented__option.is-hover { background-color: var(--surface-hover); color: var(--text-primary); }
 .ui-segmented__option:active:not(:disabled), .ui-segmented__option.is-active { background-color: var(--surface-active); color: var(--text-primary); }
-.ui-segmented__option.is-selected, .ui-segmented__option.is-selected:hover:not(:disabled), .ui-segmented__option.is-selected.is-hover { background-color: var(--accent-soft); color: var(--accent-text); }
+.ui-segmented__option.is-selected, .ui-segmented__option.is-selected:hover:not(:disabled), .ui-segmented__option.is-selected.is-hover { background-color: var(--surface-raised); color: var(--text-primary); box-shadow: 0 0 0 1px var(--border-subtle); }
 
-.ui-segmented__option:focus-visible, .ui-segmented__option.is-focus { outline: 1px solid var(--accent); outline-offset: 0; box-shadow: var(--focus-ring); }
+.ui-segmented__option:focus-visible, .ui-segmented__option.is-focus, .ui-segmented__option.is-selected:focus-visible, .ui-segmented__option.is-selected.is-focus { outline: 1px solid var(--focus-line); outline-offset: 0; box-shadow: var(--focus-ring); }
 
 .ui-segmented[aria-disabled='true'] { opacity: .45; }
 .ui-segmented__option:disabled { cursor: default; }

@@ -1,0 +1,17 @@
+/* Suggest: the surface and the rows of every list one chooses from, under a field and in a Select. A row is as high as one of a
+   Menu. The row the keys or the pointer are on is .is-focused; the one that is set has a check, no fill. */
+.ui-suggest {
+  box-sizing: border-box; min-width: 0; padding: var(--space-2); overflow-y: auto; border: 1px solid var(--border-subtle); border-radius: var(--radius-lg);
+  background: var(--surface-popover); color: var(--text-primary); box-shadow: var(--shadow-popover); outline: none; font-family: var(--font-ui); font-size: var(--text-md); line-height: 1.35;
+}
+.ui-suggest.is-floating { position: fixed; z-index: var(--z-dropdown); }
+.ui-suggest__row {
+  display: flex; align-items: center; gap: var(--space-4); box-sizing: border-box; min-width: 0; min-height: var(--control-h-md); padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-sm); color: var(--text-primary); cursor: pointer; user-select: none;
+}
+.ui-suggest__row.is-focused { --text-muted: var(--text-secondary); --focus-line: var(--text-secondary); background: var(--surface-selected); }
+.ui-suggest__row[aria-disabled='true'] { opacity: .45; cursor: default; }
+.ui-suggest__icon { display: grid; flex: none; place-items: center; min-width: var(--icon-lg); color: var(--text-secondary); }
+.ui-suggest__label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ui-suggest__note { flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--text-muted); font-size: var(--text-sm); text-overflow: ellipsis; white-space: nowrap; }
+.ui-suggest__check { display: inline-flex; flex: none; width: var(--icon-md); color: var(--text-primary); }

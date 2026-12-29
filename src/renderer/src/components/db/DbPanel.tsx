@@ -30,6 +30,7 @@ import { TreeRow } from '../../ui/TreeRow';
 import { DbKindIcon } from './DbKindIcon';
 import { DbLogin } from './DbLogin';
 import { deleteConnection } from './deleteConnection';
+import '../../ui/Card.css';
 import './db.css';
 
 /** The space over a group. */
@@ -304,7 +305,7 @@ export const DbPanel = memo(function DbPanel() {
             {c.readOnly && <Icon name="lock" size={14} title={tr('Tylko do odczytu')} />}
             {state === 'connecting' ? <Spinner size={12} label={tr('łączenie…')} /> : state === 'connected' && <span className="db-live" role="img" aria-label={tr('połączono')} />}
           </>,
-          actions: <IconButton icon="edit" size="sm" label={`${tr('Edytuj')}: ${c.name}`} testId={`db-edit-${c.id}`} tabIndex={-1} onClick={() => void editConnection(c.id)} />,
+          actions: <IconButton icon="edit" size="xs" label={`${tr('Edytuj')}: ${c.name}`} testId={`db-edit-${c.id}`} tabIndex={-1} onClick={() => void editConnection(c.id)} />,
         };
       }
       case 'database': return { name: row.database, icon: <Icon name="database" size={14} />, isDim: row.info.system };
@@ -371,7 +372,7 @@ export const DbPanel = memo(function DbPanel() {
         </div>
       )}
       {promptSessions.map((s) => (
-        <div key={s.id} data-testid="db-panel-login" className="db-panel-login">
+        <div key={s.id} data-testid="db-panel-login" className="ui-card db-panel-login">
           <div className="db-panel-login-title">{connName(s.connectionId)}{s.database ? ` · ${s.database}` : ''}</div>
           <DbLogin sessionId={s.id} />
         </div>

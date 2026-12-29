@@ -127,9 +127,9 @@ export function GitChanges({ projectId, status, busy, writable, programsNote, op
           <span className="git-file-name"><span className="git-file-base">{baseName(file.path)}</span>{!tree && <span className="git-file-dir">{dirName(file.path)}</span>}</span>
           {(editable || writable) && (
             <span className="git-row-actions">
-              {editable && <IconButton size="sm" icon="code-editor" label={tr('Otwórz w edytorze')} onClick={(e) => { e.stopPropagation(); void openFile(projectId, editable); }} />}
+              {editable && <IconButton size="xs" icon="code-editor" label={tr('Otwórz w edytorze')} onClick={(e) => { e.stopPropagation(); void openFile(projectId, editable); }} />}
               {writable && <IconButton
-                size="sm" icon={stageIcon} label={stageLabel} disabled={busy}
+                size="xs" icon={stageIcon} label={stageLabel} disabled={busy}
                 onClick={(e) => { e.stopPropagation(); if (id === 'staged') unstage(pathsOf([file])); else stage(pathsOf([file])); }}
               />}
             </span>
@@ -163,7 +163,7 @@ export function GitChanges({ projectId, status, busy, writable, programsNote, op
           <Button variant="ghost" size="sm" icon={shut ? 'chevron-right' : 'chevron-down'} className="git-row-toggle" aria-expanded={!shut}>{title}</Button>
           {writable && id !== 'conflict' && (
             <span className="git-row-actions">
-              <IconButton size="sm" icon={stageIcon} label={bulk.label} disabled={busy} onClick={(e) => { e.stopPropagation(); bulk.onClick(); }} />
+              <IconButton size="xs" icon={stageIcon} label={bulk.label} disabled={busy} onClick={(e) => { e.stopPropagation(); bulk.onClick(); }} />
             </span>
           )}
           <span className={id === 'conflict' ? 'git-count is-danger' : 'git-count'}>{files.length}</span>

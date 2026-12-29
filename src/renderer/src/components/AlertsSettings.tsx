@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ALERT_EVENTS, isTime, normalizeVolume, type AlertEventId, type AlertSettings, type SoundChoice } from '../../../shared/alerts';
 import { SOUND_PRESETS, getPreset } from '../../../shared/soundPresets';
 import { updateSettings } from '../../../shared/state';
@@ -6,10 +6,9 @@ import type { MessageKey } from '../../../shared/i18n';
 import { previewSound, previewVolume } from '../alerts';
 import { useI18n } from '../i18n';
 import { toast, update, useStore } from '../store';
-import { Input, Select, Switch } from '../ui';
+import { Input, Select, Slider, Switch } from '../ui';
 import { SettingRow, SettingsGroup } from './SettingRow';
 import './alertsSettings.css';
-import './percentSlider.css';
 
 const EVENT_LABELS: Record<AlertEventId, MessageKey> = {
   done: 'Gotowe',
@@ -92,23 +91,18 @@ export function AlertsSettings() {
         </SettingRow>;
       })}
       <SettingRow rowId="alert-volume" title={tr('Głośność')} htmlFor="settings-alert-volume">
-        <span className="threshold-slider">
-        <input id="settings-alert-volume" type="range" min={0} max={100} value={volumePercent} aria-valuetext={`${volumePercent}%`}
-          style={{ '--fill': volumePercent / 100 } as CSSProperties}
+        <Slider id="settings-alert-volume" min={0} max={100} value={volumePercent} shown={`${volumePercent}%`}
           onPointerDown={() => { dragging.current = true; }}
           onPointerUp={(e) => commitVolume(Number(e.currentTarget.value))}
           onPointerCancel={(e) => commitVolume(Number(e.currentTarget.value))}
           onKeyUp={(e) => commitVolume(Number(e.currentTarget.value))}
           onBlur={(e) => commitVolume(Number(e.currentTarget.value))}
-          onChange={(e) => {
-            const percent = Number(e.target.value);
+          onChange={(percent) => {
             setDraft(percent);
             window.clearTimeout(timer.current);
             // Changes that come with no pointer or key release (assistive technology) are committed after a short pause.
             if (!dragging.current) timer.current = window.setTimeout(() => commitVolume(percent), 300);
           }} />
-        <span className="threshold-slider-value" aria-hidden="true">{volumePercent}%</span>
-        </span>
         <span className="sr-only" role="status">{announce}</span>
       </SettingRow>
       <SettingRow rowId="quiet-enabled" title={tr('Godziny ciszy')} htmlFor="settings-quiet-enabled">

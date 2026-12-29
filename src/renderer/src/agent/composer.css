@@ -9,27 +9,27 @@
 .chat-composer:has(.chat-composer__field:focus-visible) { border-color: color-mix(in srgb, var(--border-subtle) 72%, var(--text-secondary)); }
 .chat-composer.is-drop-target { border-color: var(--accent); background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--surface-card); }
 .chat-composer > .chat-quotes, .chat-composer > .chat-pictures, .chat-composer > .chat-composer__hint { margin: var(--space-2) var(--space-4) 0; }
-.chat-composer__row { display: flex; flex: 0 1 auto; align-items: flex-end; gap: var(--space-3); min-height: var(--control-h-lg); }
+.chat-composer__row { display: flex; flex: 0 1 auto; align-items: flex-end; gap: var(--space-3); min-height: var(--control-h-md); }
 /* It gives up height to a low window, and the buttons stay beside its last line. */
 .chat-composer__text { display: flex; flex: 1; flex-direction: column; align-self: stretch; justify-content: flex-end; min-width: 0; min-height: 0; }
 /* The box around the field has its look. */
-.chat-composer .chat-composer__field.ui-textarea { flex: 0 1 auto; width: 100%; min-height: var(--control-h-lg); padding: var(--space-3) var(--space-2); border: 0; outline: none; background: transparent; box-shadow: none; font-size: var(--text-lg); line-height: 20px; }
+.chat-composer .chat-composer__field.ui-textarea { flex: 0 1 auto; width: 100%; min-height: var(--control-h-md); padding: var(--space-3) var(--space-2); border: 0; outline: none; background: transparent; box-shadow: none; font-size: var(--text-lg); line-height: 20px; }
 .chat-composer .chat-composer__field.ui-textarea::placeholder { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.chat-composer .chat-composer__round { flex: none; width: var(--control-h-lg); padding: 0; border-radius: var(--radius-pill); }
+.chat-composer .chat-composer__round { flex: none; width: var(--control-h-md); padding: 0; border-radius: var(--radius-pill); }
 .chat-dock > .chat-composer__hint { padding: 0 var(--space-5); }
 /* The menu stays above the field, however many skills there are. */
 .ui-menu.chat-slash { max-height: min(340px, 45vh); }
 
 /* The head and one message always stay. */
 .chat-queue { display: flex; flex: 0 1000 auto; flex-direction: column; box-sizing: border-box; min-height: 70px; padding: var(--space-2); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); font-size: var(--text-md); }
-.chat-queue__head { display: flex; flex: none; align-items: center; gap: var(--space-4); min-height: var(--control-h-md); padding: 0 var(--space-1) 0 var(--space-4); color: var(--text-secondary); font-size: var(--text-sm); }
+.chat-queue__head { display: flex; flex: none; align-items: center; gap: var(--space-4); min-height: var(--control-h-sm); padding: 0 var(--space-1) 0 var(--space-4); color: var(--text-secondary); font-size: var(--text-sm); }
 .chat-queue__title { min-width: 0; }
 .chat-queue__wait { flex: 1; min-width: 0; }
 /* It turns the arrow of the line that opened the queue. */
 .chat-queue__fold > svg { transform: rotate(180deg); }
 .chat-queue__list { display: flex; flex-direction: column; max-height: 30vh; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
 .chat-queue__item { display: flex; flex: none; align-items: center; gap: var(--space-1); min-height: 34px; padding-right: var(--space-1); border-radius: var(--radius-sm); }
-.chat-queue__item:hover, .chat-queue__item:focus-within { background: var(--surface-hover); }
+.chat-queue__item:hover, .chat-queue__item:focus-within { --text-muted: var(--text-secondary); --focus-line: var(--text-secondary); background: var(--surface-hover); }
 .chat-queue__item.is-dragged { opacity: .5; }
 .chat-queue__item.is-over { background: var(--accent-soft); }
 .chat-queue__row.ui-button { flex: 1; justify-content: flex-start; height: auto; min-height: 34px; padding: 0 var(--space-4); color: var(--text-primary); font-weight: var(--weight-regular); text-align: left; cursor: text; }
@@ -57,5 +57,5 @@
   .chat-dock > .chat-composer__hint { flex: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* In a narrow chat too the head of the queue is one line, so the height it keeps has room for a message. */
   .chat-queue__title, .chat-queue__wait { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .chat-pending:not(:empty) ~ .chat-dock .chat-composer__field.ui-textarea { max-height: max(var(--control-h-lg), calc(100vh - 430px)); }
+  .chat-pending:not(:empty) ~ .chat-dock .chat-composer__field.ui-textarea { max-height: max(var(--control-h-md), calc(100vh - 430px)); }
 }

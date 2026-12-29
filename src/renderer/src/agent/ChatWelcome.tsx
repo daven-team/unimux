@@ -7,7 +7,7 @@ import { getLibraryChatTarget } from '../library/chatTarget';
 import { useStore } from '../store';
 import { Button } from '../ui/Button';
 import { Chip } from '../ui/Chip';
-import { ExampleList, withStarter } from '../ui/ExampleRow';
+import { ExampleList, withStarter } from '../ui/ExampleList';
 import { AgentAvatar } from './AgentAvatar';
 import { moodOf, type AgentSummary } from './agentDirectory';
 import { MAX_STARTERS } from './agentFace';

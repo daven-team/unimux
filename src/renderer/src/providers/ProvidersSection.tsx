@@ -25,6 +25,7 @@ import { turnOn } from './turnOn';
 import { runningWords, startProviderUpdate, useUpdateAll } from './updates';
 import { useFocusBack } from './useFocusBack';
 import { useOnDisk, useProviders } from './useProviders';
+import '../ui/Card.css';
 import './providers.css';
 
 /** The `data-settings-row` and test id of one searchable row (settings/registry.ts). */
@@ -124,7 +125,7 @@ function ProviderRow({ view, email, onOpen, onAct, onChecked, openRef }: { view:
 function ProviderTile({ view, isHere, onOpen, onUse, openRef }: { view: ProviderView; isHere: boolean; onOpen: () => void; onUse: () => void; openRef?: Ref<HTMLButtonElement> }) {
   const { tr } = useI18n();
   return (
-    <li className="provider-tile" data-testid={`provider-row-${view.id}`}>
+    <li className="ui-card provider-tile" data-testid={`provider-row-${view.id}`}>
       <Button ref={openRef} variant="ghost" className="provider-tile__open" testId={`provider-open-${view.id}`} onClick={onOpen}>
         <ProviderIcon provider={view.id} size={20} />
         <span className="provider-tile__name">{view.displayName}</span>

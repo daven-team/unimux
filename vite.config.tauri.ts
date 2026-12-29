@@ -2,7 +2,7 @@
 // the same React UI from src/renderer, with
 // - window.mc over Tauri (src/renderer/src/bridge/mc.ts) loaded BEFORE the app (vite.bridge.ts);
 // - the meta CSP removed (Tauri applies `app.security.csp` from tauri.conf.json and adds its IPC sources);
-// - the update splash page (resources/update-splash) copied in for the update windows;
+// - the update splash page (resources/update-splash) copied in for the update windows, with the font of the app;
 // - output in out/tauri-renderer (frontendDist), dev server on 5174 (devUrl).
 import { cpSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -18,7 +18,9 @@ function updateSplash(): Plugin {
     name: 'mc-update-splash',
     apply: 'build',
     closeBundle() {
-      cpSync(resolve(__dirname, 'resources/update-splash'), resolve(outDir, 'update-splash'), { recursive: true });
+      const page = resolve(outDir, 'update-splash');
+      cpSync(resolve(__dirname, 'resources/update-splash'), page, { recursive: true });
+      for (const part of ['fonts.css', 'fonts']) cpSync(resolve(__dirname, 'src/renderer/src/theme', part), resolve(page, part), { recursive: true });
     },
   };
 }

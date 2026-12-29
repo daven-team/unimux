@@ -32,6 +32,8 @@ export const CHART_HEIGHT = 160;
 const TICK_STEPS = [1, 2, 2.5, 5, 10];
 /** Rough width of one character of the 11 px axis text, used to size the value gutter and thin the labels. */
 const CHAR_W = 6.4;
+/** The length of an axis text in characters; a percent sign takes the room of two. */
+const axisChars = (text: string): number => text.length + (text.includes('%') ? 1 : 0);
 /** The least distance of two axis values, in px. */
 const TICK_GAP = 24;
 
@@ -170,7 +172,7 @@ export function cartesianLayout(o: { width: number; height: number; count: numbe
   const bottom = Math.max(top + 1, o.height - 22);
   // A low plot (a small dashboard card) has room for fewer values, or they would overlap.
   const ticks = niceTicks(o.min, o.max, Math.min(4, Math.max(1, Math.floor((bottom - top) / TICK_GAP))));
-  const gutter = Math.max(...ticks.map((t) => (o.tickText ? o.tickText(t) : formatValue(t, o.unit)).length)) * CHAR_W + 10;
+  const gutter = Math.max(...ticks.map((t) => axisChars(o.tickText ? o.tickText(t) : formatValue(t, o.unit)))) * CHAR_W + 10;
   const left = Math.round(gutter);
   const right = Math.max(left + 1, o.width - 6);
   const lo = ticks[0];

@@ -369,7 +369,7 @@ describe('the tasks of the agents', () => {
 
   it('open from the menu before there is one, in the project they were opened in, and are gone once they are closed', async () => {
     await run(() => right.toggleTeam());
-    expect(right.frameNow()).toMatchObject({ left: 228, right: 280, view: { tab: 'team' } });
+    expect(right.frameNow()).toMatchObject({ left: 256, right: 280, view: { tab: 'team' } });
     await run(() => store.update((s: any) => ({ ...s, projects: [...s.projects, { ...s.projects[0], id: 'q' }], activeProjectId: 'q' })));
     expect(tabs()).not.toContain('team');
     await run(() => store.update((s: any) => ({ ...s, activeProjectId: 'p' })));
@@ -427,7 +427,7 @@ describe('the button of the right panel', () => {
 describe('a window with room for both panels', () => {
   it('has the projects and the files side by side', async () => {
     await click('right-tab-files');
-    expect(right.frameNow()).toMatchObject({ left: 228, right: 280, aside: null, over: false, surface: 'grid' });
+    expect(right.frameNow()).toMatchObject({ left: 256, right: 280, aside: null, over: false, surface: 'grid' });
     expect(shownPanel()).toBe('projects');
   });
 });
@@ -438,16 +438,16 @@ describe('a window with room for one panel', () => {
     await click('titlebar-right-panel');
     await click('titlebar-sidebar');
     const before = right.frameNow();
-    expect(before).toMatchObject({ left: 228, right: 0, aside: 'right' });
+    expect(before).toMatchObject({ left: 256, right: 0, aside: 'right' });
     await click('rail-tile-usage');
     await click('titlebar-right-panel');
     expect(right.frameNow()).toMatchObject({ left: 0, right: 280 });
     await click('titlebar-sidebar');
-    expect(right.frameNow()).toMatchObject({ left: 228, right: 0 });
+    expect(right.frameNow()).toMatchObject({ left: 256, right: 0 });
     await click('titlebar-right-panel');
     await click('titlebar-right-panel');
     await click('rail-tile-usage');
-    expect(right.frameNow()).toMatchObject({ left: 228, right: 0, aside: 'right' });
+    expect(right.frameNow()).toMatchObject({ left: 256, right: 0, aside: 'right' });
   });
 
   it('shows the one opened last, and the other one again when that one closes', async () => {

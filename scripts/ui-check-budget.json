@@ -12,17 +12,6 @@
       "roleOutsideUi": 0,
       "nativeButton": 0
     },
-    "components/AuthModal.tsx": {
-      "color": 0,
-      "fontSize": 1,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 0
-    },
     "components/ColorPicker.tsx": {
       "color": 0,
       "fontSize": 0,
@@ -32,7 +21,7 @@
       "zIndex": 0,
       "modalMarkup": 0,
       "roleOutsideUi": 0,
-      "nativeButton": 2
+      "nativeButton": 1
     },
     "components/CommandPalette.tsx": {
       "color": 0,
@@ -67,17 +56,6 @@
       "roleOutsideUi": 0,
       "nativeButton": 0
     },
-    "components/InstallModal.tsx": {
-      "color": 0,
-      "fontSize": 3,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 0,
-      "nativeButton": 0
-    },
     "components/notes.css": {
       "color": 0,
       "fontSize": 1,
@@ -101,7 +79,7 @@
       "nativeButton": 1
     },
     "components/providerMarks.ts": {
-      "color": 2,
+      "color": 1,
       "fontSize": 0,
       "radius": 0,
       "transition": 0,
@@ -109,39 +87,6 @@
       "zIndex": 0,
       "modalMarkup": 0,
       "roleOutsideUi": 0,
-      "nativeButton": 0
-    },
-    "components/redis/common.tsx": {
-      "color": 0,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 1,
-      "nativeButton": 0
-    },
-    "components/redis/RedisConsole.tsx": {
-      "color": 0,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 1,
-      "nativeButton": 0
-    },
-    "components/sftp/PathBar.tsx": {
-      "color": 0,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 1,
       "nativeButton": 0
     },
     "components/Sidebar.tsx": {
@@ -154,17 +99,6 @@
       "modalMarkup": 0,
       "roleOutsideUi": 0,
       "nativeButton": 2
-    },
-    "components/ssh/CredentialFields.tsx": {
-      "color": 0,
-      "fontSize": 0,
-      "radius": 0,
-      "transition": 0,
-      "shadow": 0,
-      "zIndex": 0,
-      "modalMarkup": 0,
-      "roleOutsideUi": 1,
-      "nativeButton": 0
     },
     "components/ssh/SshAutocomplete.tsx": {
       "color": 0,
@@ -197,20 +131,20 @@
       "zIndex": 0,
       "modalMarkup": 0,
       "roleOutsideUi": 0,
-      "nativeButton": 3
+      "nativeButton": 1
     },
-    "providers/SignInDialog.tsx": {
+    "models/ModelPicker.tsx": {
       "color": 0,
-      "fontSize": 1,
+      "fontSize": 0,
       "radius": 0,
       "transition": 0,
       "shadow": 0,
       "zIndex": 0,
       "modalMarkup": 0,
-      "roleOutsideUi": 0,
+      "roleOutsideUi": 1,
       "nativeButton": 0
     },
-    "routines/WorkflowEditor.tsx": {
+    "routines/AutomationRow.tsx": {
       "color": 0,
       "fontSize": 0,
       "radius": 0,
@@ -221,7 +155,7 @@
       "roleOutsideUi": 0,
       "nativeButton": 1
     },
-    "routines/AutomationRow.tsx": {
+    "routines/WorkflowEditor.tsx": {
       "color": 0,
       "fontSize": 0,
       "radius": 0,
@@ -254,6 +188,17 @@
       "roleOutsideUi": 0,
       "nativeButton": 1
     },
+    "shell/ToolStrip.tsx": {
+      "color": 0,
+      "fontSize": 0,
+      "radius": 0,
+      "transition": 0,
+      "shadow": 0,
+      "zIndex": 0,
+      "modalMarkup": 0,
+      "roleOutsideUi": 0,
+      "nativeButton": 1
+    },
     "styles.css": {
       "color": 0,
       "fontSize": 0,
@@ -264,6 +209,343 @@
       "modalMarkup": 0,
       "roleOutsideUi": 0,
       "nativeButton": 0
+    }
+  },
+  "rules": {
+    "agent/agentList.css": {
+      "uiOverride": 2
+    },
+    "agent/assistantMarkdown.css": {
+      "ownLine": 2,
+      "cardNoEdge": 1
+    },
+    "agent/cards/cards.css": {
+      "uiOverride": 5,
+      "ownLine": 4
+    },
+    "agent/cards/mediaCard.css": {
+      "uiOverride": 4,
+      "ownLine": 1
+    },
+    "agent/cards/requests.css": {
+      "uiOverride": 4,
+      "ownLine": 1,
+      "ownRow": 1
+    },
+    "agent/chatHeader.css": {
+      "ownLine": 1
+    },
+    "agent/chatView.css": {
+      "ownLine": 1
+    },
+    "agent/composer.css": {
+      "uiOverride": 6,
+      "ownLine": 2,
+      "ownRow": 1
+    },
+    "agent/listRow.css": {
+      "uiOverride": 6
+    },
+    "agent/mediaViewer.css": {
+      "uiOverride": 4,
+      "ownLine": 1
+    },
+    "agent/messageList.css": {
+      "uiOverride": 1,
+      "ownLine": 1
+    },
+    "agent/pageRequests.css": {
+      "uiOverride": 2
+    },
+    "agent/pictures.css": {
+      "ownLine": 1
+    },
+    "agent/quotes.css": {
+      "uiOverride": 1
+    },
+    "agent/threadCost.css": {
+      "uiOverride": 1
+    },
+    "captionPaint.ts": {
+      "themeOnly": 2
+    },
+    "catalog/agentSettingsPanel.css": {
+      "uiOverride": 4
+    },
+    "catalog/facePicker.css": {
+      "ownLine": 1
+    },
+    "catalog/newAgent.css": {
+      "uiOverride": 4
+    },
+    "catalog/SkillsPage.css": {
+      "uiOverride": 3
+    },
+    "components/agentPrompt.css": {
+      "ownRow": 1
+    },
+    "components/authDialog.css": {
+      "ownLine": 4
+    },
+    "components/cellCard.css": {
+      "cardNoEdge": 1
+    },
+    "components/changelog.css": {
+      "ownLine": 1
+    },
+    "components/CodeEditor.tsx": {
+      "accentFill": 2
+    },
+    "components/codeText.css": {
+      "ownLine": 4
+    },
+    "components/colorPicker.css": {
+      "uiOverride": 1
+    },
+    "components/commandPalette.css": {
+      "uiOverride": 2
+    },
+    "components/conversationSearch.css": {
+      "uiOverride": 2,
+      "ownLine": 6,
+      "ownRow": 2
+    },
+    "components/convExport.css": {
+      "ownLine": 1
+    },
+    "components/db/db.css": {
+      "uiOverride": 3,
+      "ownLine": 2,
+      "ownRow": 1
+    },
+    "components/db/dbForm.css": {
+      "uiOverride": 3
+    },
+    "components/errorBoundary.css": {
+      "ownLine": 1
+    },
+    "components/file-workspace.css": {
+      "uiOverride": 4,
+      "ownLine": 6,
+      "ownRow": 1,
+      "cardNoEdge": 1
+    },
+    "components/FileIcon.tsx": {
+      "themeOnly": 2
+    },
+    "components/fileViews.css": {
+      "ownLine": 2,
+      "ownRow": 1,
+      "cardNoEdge": 3
+    },
+    "components/findReplace.css": {
+      "uiOverride": 2,
+      "ownLine": 1,
+      "ownRow": 1
+    },
+    "components/findWidget.css": {
+      "uiOverride": 2,
+      "ownLine": 1
+    },
+    "components/gitPanel.css": {
+      "uiOverride": 10,
+      "accentFill": 1,
+      "ownRow": 1,
+      "cardNoEdge": 1
+    },
+    "components/gitPublish.css": {
+      "uiOverride": 1,
+      "ownLine": 1
+    },
+    "components/grid.css": {
+      "ownLine": 1
+    },
+    "components/gridDialog.css": {
+      "uiOverride": 1
+    },
+    "components/markdown.css": {
+      "ownLine": 6,
+      "cardNoEdge": 1
+    },
+    "components/mcpAppDialog.css": {
+      "ownLine": 5
+    },
+    "components/modals.css": {
+      "uiOverride": 2,
+      "ownLine": 3
+    },
+    "components/monitorPanel.css": {
+      "uiOverride": 7,
+      "cardNoEdge": 1
+    },
+    "components/notes.css": {
+      "ownLine": 2,
+      "cardNoEdge": 1
+    },
+    "components/panelEmpty.css": {
+      "uiOverride": 1
+    },
+    "components/profileOptions.css": {
+      "ownLine": 2
+    },
+    "components/projectExplorer.css": {
+      "ownLine": 3,
+      "ownRow": 1
+    },
+    "components/projectIcon.css": {
+      "ownLine": 1
+    },
+    "components/projectsPanel.css": {
+      "uiOverride": 2,
+      "ownLine": 1
+    },
+    "components/promptQueue.css": {
+      "uiOverride": 1,
+      "ownLine": 2,
+      "ownRow": 1,
+      "cardNoEdge": 1
+    },
+    "components/redis/redis.css": {
+      "ownLine": 2,
+      "ownRow": 2
+    },
+    "components/resizeHandles.css": {
+      "uiOverride": 1
+    },
+    "components/sftp/sftp.css": {
+      "uiOverride": 2,
+      "accentFill": 1,
+      "ownLine": 9,
+      "ownRow": 2
+    },
+    "components/shortcuts.css": {
+      "ownLine": 2
+    },
+    "components/sidebar.css": {
+      "ownLine": 2,
+      "ownRow": 1
+    },
+    "components/ssh/ssh.css": {
+      "uiOverride": 1,
+      "ownRow": 1,
+      "cardNoEdge": 1
+    },
+    "components/ssh/sshAutocomplete.css": {
+      "ownLine": 2,
+      "ownRow": 1
+    },
+    "components/ssh/sshBar.css": {
+      "ownLine": 3
+    },
+    "components/ssh/sshForms.css": {
+      "uiOverride": 4,
+      "ownLine": 3
+    },
+    "components/ssh/sshPanel.css": {
+      "uiOverride": 1,
+      "ownLine": 1
+    },
+    "components/ssh/sshTheme.css": {
+      "ownLine": 1
+    },
+    "components/startScreen.css": {
+      "uiOverride": 2
+    },
+    "components/statusBar.css": {
+      "uiOverride": 2,
+      "ownLine": 1
+    },
+    "components/tabSwitcher.css": {
+      "uiOverride": 2
+    },
+    "components/teamPanel.css": {
+      "uiOverride": 1
+    },
+    "components/terminalCell.css": {
+      "ownLine": 4,
+      "cardNoEdge": 2
+    },
+    "components/titleBar.css": {
+      "ownLine": 3,
+      "ownRow": 1
+    },
+    "components/updateChip.css": {
+      "uiOverride": 1,
+      "accentFill": 1
+    },
+    "components/updater.css": {
+      "ownLine": 1
+    },
+    "components/waitingPanel.css": {
+      "uiOverride": 1
+    },
+    "dashboard/dashboard.css": {
+      "uiOverride": 11,
+      "ownLine": 10,
+      "ownRow": 1,
+      "cardNoEdge": 2
+    },
+    "desk/chat.css": {
+      "uiOverride": 4,
+      "ownLine": 2
+    },
+    "desk/dock.css": {
+      "ownLine": 1,
+      "ownRow": 2
+    },
+    "desk/island.css": {
+      "ownRow": 2
+    },
+    "library/library.css": {
+      "ownLine": 3
+    },
+    "models/ModelPicker.css": {
+      "uiOverride": 5,
+      "ownLine": 2
+    },
+    "providers/providers.css": {
+      "uiOverride": 3,
+      "ownLine": 1
+    },
+    "routines/automations.css": {
+      "uiOverride": 3,
+      "ownLine": 6,
+      "ownRow": 2
+    },
+    "routines/routines.css": {
+      "uiOverride": 5,
+      "ownLine": 1
+    },
+    "settings/settings.css": {
+      "uiOverride": 4,
+      "accentFill": 1,
+      "ownLine": 3,
+      "ownRow": 1
+    },
+    "shell/rightPanel.css": {
+      "ownLine": 1
+    },
+    "shell/shell.css": {
+      "uiOverride": 5,
+      "ownLine": 2,
+      "ownRow": 1
+    },
+    "shell/toolStrip.css": {
+      "uiOverride": 1,
+      "ownLine": 1
+    },
+    "starterGallery/starterGallery.css": {
+      "uiOverride": 2,
+      "ownLine": 1
+    },
+    "styles.css": {
+      "accentFill": 1,
+      "ownLine": 1,
+      "cardNoEdge": 1
+    },
+    "usage/usage.css": {
+      "ownLine": 1,
+      "cardNoEdge": 1
     }
   },
   "migrated": [
@@ -296,7 +578,6 @@
     "components/convExport.css",
     "components/ConvExportDialog.tsx",
     "components/db/db.css",
-    "components/db/DbConnectionEditor.tsx",
     "components/db/DbGrid.tsx",
     "components/db/dbKindIcon.css",
     "components/db/DbKindIcon.tsx",
@@ -358,7 +639,6 @@
     "components/panelEmpty.css",
     "components/PanelEmpty.tsx",
     "components/PanelResizeHandle.tsx",
-    "components/percentSlider.css",
     "components/PercentSlider.tsx",
     "components/previewFind.tsx",
     "components/profileOptions.css",
@@ -413,9 +693,7 @@
     "components/ssh/ssh.css",
     "components/ssh/sshAutocomplete.css",
     "components/ssh/SshAutocomplete.tsx",
-    "components/ssh/SshAutocompleteSettings.tsx",
     "components/ssh/sshBar.css",
-    "components/ssh/SshBarSettings.tsx",
     "components/ssh/SshCellCard.tsx",
     "components/ssh/sshConnect.css",
     "components/ssh/SshConnectCard.tsx",
@@ -423,7 +701,6 @@
     "components/ssh/sshPanel.css",
     "components/ssh/SshPanel.tsx",
     "components/ssh/SshPanelActions.tsx",
-    "components/ssh/SshSettings.tsx",
     "components/ssh/SshStatusBar.tsx",
     "components/ssh/sshTheme.css",
     "components/ssh/SshThemePicker.tsx",
@@ -449,7 +726,6 @@
     "components/updater.css",
     "components/waitingPanel.css",
     "settings/registry.ts",
-    "settings/sections/AgentsSection.tsx",
     "settings/sections/AppearanceSection.tsx",
     "settings/sections/GeneralSection.tsx",
     "settings/sections/ShortcutsSection.tsx",
@@ -769,6 +1045,10 @@
     {
       "class": "ui-input--*",
       "reason": "the size of the ui primitive, from its props"
+    },
+    {
+      "class": "ui-item--*",
+      "reason": "the density of the ui primitive, from its props"
     },
     {
       "class": "ui-meter--*",

@@ -10,7 +10,7 @@ import { useI18n } from '../i18n';
 import { askChoice, getUi, setUi, toast, useStore } from '../store';
 import { terminals } from '../terminals/TerminalManager';
 import { useUsage } from '../usage';
-import { Badge, Button, Callout, Dialog, Spinner } from '../ui';
+import { Badge, Button, Callout, Dialog, Radio, Spinner } from '../ui';
 import { CopyButton } from './CopyButton';
 import { AskNote, ScreenHead, TerminalDetails, useAfter, useDetails, useScreen, WorkingBar } from './CommandScreen';
 import './authDialog.css';
@@ -297,7 +297,7 @@ export function InstallModal({ cli }: { cli: ProviderId }) {
               <div className="install-options" role="radiogroup" aria-label={tr('Wybierz sposób')}>
                 {options.options.map((option) => (
                   <label key={option.method} className="install-option" data-method={option.method}>
-                    <input type="radio" name="install-method" checked={option.method === method} onChange={() => setMethod(option.method)} />
+                    <Radio name="install-method" checked={option.method === method} onChange={() => setMethod(option.method)} />
                     <span className="install-option-main">
                       <span className="install-option-name">{methodLabel(option.method)}{option.method === 'native' && <Badge tone="accent">{tr('zalecany')}</Badge>}</span>
                       <span className="install-option-text">{methodText(option.method)}</span>

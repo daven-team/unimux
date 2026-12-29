@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { PICKER_COLORS } from '../../../shared/state';
 import { useI18n } from '../i18n';
-import { Button, Input, Popover, useFocusTrap } from '../ui';
+import { Button, Input, Popover, Swatches, useFocusTrap } from '../ui';
 import { cx } from '../ui/cx';
 import './colorPicker.css';
 
@@ -38,11 +38,7 @@ export function ColorPicker({ value: chosen, onChange, label, onClear }: {
     <button type="button" ref={setTrigger} className={cx('color-swatch', !chosen && 'is-empty')} style={chosen ? { background: chosen } : undefined} data-user-color={chosen ? '' : undefined} aria-label={label ?? tr('Wybierz kolor')} title={chosen ?? label} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((v) => !v)} />
     <Popover open={open} anchor={trigger} onClose={close} ariaLabel={tr('Wybierz kolor')} testId="color-picker">
       <div className="color-pop" ref={palette}>
-        <div className="color-grid">
-          {PICKER_COLORS.map((color) => (
-            <button key={color} type="button" className="color-dot" style={{ background: color }} data-user-color="" aria-label={color} aria-pressed={color.toLowerCase() === chosen?.toLowerCase()} title={color} onClick={() => { onChange(color); close(); }} />
-          ))}
-        </div>
+        <Swatches ariaLabel={tr('Wybierz kolor')} className="color-grid" colors={PICKER_COLORS} value={chosen} onPick={(color) => { onChange(color); close(); }} />
         <label className="color-custom">
           <span>{tr('Własny kolor')}</span>
           <Input size="sm" value={draft} maxLength={7} onChange={type} onBlur={() => setDraft(value)} />

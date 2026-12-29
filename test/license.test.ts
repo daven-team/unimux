@@ -21,6 +21,12 @@ describe('license', () => {
     expect(n).toMatch(/up to and including 1\.2\.8[^\n]*MIT License/);
     expect(n).toMatch(/third-party/i);
   });
+  it('the font of the app comes with its license, in the repo and in the build', () => {
+    expect(read('NOTICE')).toMatch(/Inter[^]*SIL Open Font License 1\.1/);
+    expect(read('src/renderer/src/theme/fonts/OFL.txt')).toMatch(/^Copyright 2020 The Inter Project Authors[^]*SIL OPEN FONT LICENSE Version 1\.1/);
+    // The page of the update window takes the whole folder along.
+    expect(read('vite.config.tauri.ts')).toContain("['fonts.css', 'fonts']");
+  });
   it('every manifest names the SPDX id', () => {
     expect(JSON.parse(read('package.json')).license).toBe(SPDX);
     expect(JSON.parse(read('package-lock.json')).packages[''].license).toBe(SPDX);

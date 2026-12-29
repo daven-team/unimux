@@ -10,6 +10,8 @@ import { placePopover, type Placement } from './Popover';
 import { useUiText } from './text';
 import type { CommonProps, MenuItem } from './types';
 import { cx } from './cx';
+import './SectionLabel.css';
+import './Swatches.css';
 import './Menu.css';
 
 /** Why a menu closes: an item was chosen, or Esc (the opener then gets the focus back). */
@@ -133,7 +135,7 @@ export function Menu({ items, onClose, ariaLabel, anchor = null, placement = 'bo
 
   const row = (item: MenuItem, index: number): ReactNode => {
     if ('separator' in item) return <div key={index} role="separator" className="ui-menu__separator" />;
-    if ('header' in item) return <div key={index} role="presentation" className="ui-menu__header" data-testid={contextTestIds ? 'context-menu-header' : undefined}>{item.header}</div>;
+    if ('header' in item) return <div key={index} role="presentation" className="ui-section-label ui-menu__header" data-testid={contextTestIds ? 'context-menu-header' : undefined}>{item.header}</div>;
     if ('colors' in item) {
       return (
         <div key={index} role="group" aria-label={tr('Kolor')} className="ui-menu__colors" onMouseEnter={() => setSub(null)}>
@@ -143,7 +145,7 @@ export function Menu({ items, onClose, ariaLabel, anchor = null, placement = 'bo
               type="button"
               role="menuitem"
               tabIndex={-1}
-              className="ui-menu__color"
+              className="ui-swatch ui-menu__color"
               aria-label={tr('Kolor {color}', { color })}
               title={color}
               style={{ background: color }}
@@ -187,7 +189,7 @@ export function Menu({ items, onClose, ariaLabel, anchor = null, placement = 'bo
       >
         {lead ? (
           <span className="ui-menu__lead" aria-hidden="true">
-            {checkbox ? (item.checked ? <Icon name="check" size={14} /> : null) : item.media ?? (item.icon ? <Icon name={item.icon} size={14} /> : null)}
+            {checkbox ? (item.checked ? <Icon name="check" size={16} /> : null) : item.media ?? (item.icon ? <Icon name={item.icon} size={16} /> : null)}
           </span>
         ) : null}
         <span className="ui-menu__label">
@@ -196,7 +198,7 @@ export function Menu({ items, onClose, ariaLabel, anchor = null, placement = 'bo
           {item.description ? <span id={`${id}-${index}-description`} className="ui-menu__description">{item.description}</span> : null}
         </span>
         {item.shortcut ? <span className="ui-menu__shortcut" data-testid={contextTestIds ? 'context-menu-hint' : undefined}>{item.shortcut}</span> : null}
-        {hasSub ? <span className="ui-menu__arrow" aria-hidden="true"><Icon name="chevron-right" size={12} /></span> : null}
+        {hasSub ? <span className="ui-menu__arrow" aria-hidden="true"><Icon name="chevron-right" size={14} /></span> : null}
       </button>
     );
   };

@@ -2,7 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { FACE_COLORS } from '../src/renderer/src/theme/tokens';
 import { facePalette } from '../src/shared/agentFaces';
 // @ts-expect-error plain ESM script without types
-import { colourKey, facesOf, offendersOf, paletteOf } from '../scripts/verify-look.mjs';
+import { colourKey, facesOf, offendersOf, paletteOf, parseArgs } from '../scripts/verify-look.mjs';
+// @ts-expect-error plain ESM script without types
+import { parseArgs as galleryArgs } from '../scripts/capture-gallery.mjs';
+// @ts-expect-error plain ESM script without types
+import { showTheme, themeOf } from '../scripts/tokens-lib.mjs';
 // @ts-expect-error plain ESM script without types
 import { SURFACES } from '../scripts/look-surfaces.mjs';
 
@@ -29,5 +33,20 @@ describe('palette check', () => {
     const ids = SURFACES.map((s: { id: string }) => s.id);
     expect(ids[0]).toBe('gallery');
     expect(new Set(ids).size).toBe(ids.length);
+  });
+  it('runs in the theme it is told, else in the one the app has', async () => {
+    expect(parseArgs(['--only', 'gallery,settings', '--theme', 'light', '--keep'])).toEqual({ only: ['gallery', 'settings'], theme: 'light', features: null, keep: true });
+    expect(parseArgs(['--theme=dark']).theme).toBe('dark');
+    expect(parseArgs([]).theme).toBeNull();
+    expect(galleryArgs(['--scale=1', '--theme', 'light'])).toEqual({ scales: [1], out: null, theme: 'light', keep: false });
+    for (const bad of [['--theme'], ['--theme', 'blue'], ['--theme=']]) expect(() => parseArgs(bad), bad.join(' ')).toThrow('--theme needs dark or light');
+
+    const sent: unknown[] = [];
+    const page = { send: async (method: string, params: unknown) => { sent.push([method, params]); }, evaluate: async () => true };
+    await showTheme(page, null);
+    expect(sent).toEqual([]);
+    await showTheme(page, 'light');
+    expect(sent).toEqual([['Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] }]]);
+    expect(await themeOf(page)).toBe('light');
   });
 });

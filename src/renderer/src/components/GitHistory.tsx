@@ -10,6 +10,7 @@ import { baseName, chipRefs, dirName, letterOf } from '../../../shared/gitUi';
 import { FileIcon } from './FileIcon';
 import { GitGraph, GRAPH_ROW, graphLanes } from './GitGraph';
 import { Badge, Button, Callout, Chip, Icon, IconButton, openMenu, SearchField } from '../ui';
+import '../ui/Card.css';
 import './gitPanel.css';
 
 /** Loaded rows stop here: the list stays light, a filter or the search finds older commits. */
@@ -247,7 +248,7 @@ function GitCommitView({ projectId, commit, opts, sized, style, onBack }: {
         {!details && !error && <p className="git-note">{tr('Wczytywanie…')}</p>}
         {details && (
           <>
-            {details.message.includes('\n') && <pre className="git-message">{details.message.split('\n').slice(1).join('\n').trim()}</pre>}
+            {details.message.includes('\n') && <pre className="ui-card git-message">{details.message.split('\n').slice(1).join('\n').trim()}</pre>}
             <div className="git-stats">
               {tr('Pliki: {count}', { count: details.files.length + (details.filesTruncated ? 1 : 0) })}{details.filesTruncated ? '+' : ''}
               {' · '}<span className="git-added">+{details.added}</span> <span className="git-deleted">-{details.deleted}</span>

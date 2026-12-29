@@ -16,6 +16,7 @@ import { RunState } from './RunState';
 import { cellWaitText, comingTime, isOpenRun, routineRunLook, routineRunNote, runTime, workflowRunLook, type RunLook } from './runText';
 import { Approval, askingStep, RunView } from './RunView';
 import { cancelRun, duplicateWorkflow, removeWorkflow } from './workflowActions';
+import '../ui/Card.css';
 
 export interface RowProps {
   /** The project, where the row stands beside those of another one. */
@@ -51,7 +52,7 @@ function RowFrame({ kind, id, icon, name, line, note, wantedFocus = '[aria-expan
   const bodyId = `automation-body-${id}`;
   useBroughtUp(row, isWanted, wantedFocus, isOpen);
   return (
-    <li ref={row} className="automation" data-testid={kind === 'routine' ? `routine-row-${id}` : `workflow-row-${id}`} data-paused={isPaused || undefined}>
+    <li ref={row} className="ui-card automation" data-testid={kind === 'routine' ? `routine-row-${id}` : `workflow-row-${id}`} data-paused={isPaused || undefined}>
       <div className="automation__head">
         <button type="button" className="automation__main" aria-expanded={isOpen} aria-controls={isOpen ? bodyId : undefined} data-testid={kind === 'routine' ? `routine-open-${id}` : `workflow-open-${id}`} onClick={onToggle}>
           <Icon name={icon} size={16} />

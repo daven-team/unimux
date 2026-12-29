@@ -215,7 +215,7 @@ export const SshPanel = memo(function SshPanel() {
       case 'heading': return { role: 'presentation', 'aria-selected': undefined, className: 'ssh-panel-group', name: tr(row.name) };
       case 'group': return {
         className: 'ssh-panel-group', testId: 'ssh-group-head', depth: 0, open: row.isOpen, name: <span data-testid="ssh-group-name">{row.name ?? tr('Bez grupy')}</span>,
-        actions: <IconButton icon="grid" size="sm" testId="ssh-group-open" tabIndex={-1} label={`${tr('Otwórz jako siatkę')}: ${row.name ?? tr('Bez grupy')}`} onClick={() => openGrid(row.hosts.map((h) => h.id))} />,
+        actions: <IconButton icon="grid" size="xs" testId="ssh-group-open" tabIndex={-1} label={`${tr('Otwórz jako siatkę')}: ${row.name ?? tr('Bez grupy')}`} onClick={() => openGrid(row.hosts.map((h) => h.id))} />,
       };
       case 'host': {
         const { host } = row;

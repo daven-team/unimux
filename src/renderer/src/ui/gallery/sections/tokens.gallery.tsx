@@ -1,39 +1,44 @@
 // The design tokens of theme/tokens.css: every colour token as a named swatch, the type scale, radii, spacing, control
-// heights and shadows. Read from the stylesheet itself, so a token added there shows up here without an edit.
+// heights and shadows. Read from the stylesheet itself, so a token added there shows up here without an edit; the values are
+// those of the theme on screen.
+import { useTheme } from '../../../theme/theme';
 import tokensCss from '../../../theme/tokens.css?raw';
 import type { GallerySection } from '../types';
 
-/** `--name: value` pairs of the `:root` blocks, in file order, comments stripped. */
-export function parseTokenList(css: string): Array<[string, string]> {
-  const out: Array<[string, string]> = [];
-  const clean = css.replace(/\/\*[\s\S]*?\*\//g, '');
-  for (const block of clean.matchAll(/:root\s*\{([^}]*)\}/g)) {
-    for (const decl of block[1].matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) out.push([decl[1], decl[2].trim()]);
+/** `--name: value` pairs in file order, comments stripped: the first `:root` is the structure and the dark colours, the second what the light theme changes. */
+export function parseTokenList(css: string, theme: 'dark' | 'light' = 'dark'): Array<[string, string]> {
+  const out = new Map<string, string>();
+  const [base = '', light = ''] = [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/:root\s*\{([^}]*)\}/g)].map((m) => m[1]);
+  for (const block of theme === 'light' ? [base, light] : [base]) {
+    for (const decl of block.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) out.set(decl[1], decl[2].trim());
   }
-  return out;
+  return [...out];
 }
 
-const TOKENS = parseTokenList(tokensCss);
-const VALUES = new Map(TOKENS);
 
 /** The value with every `var(--x)` replaced (unknown names and cycles stay as they are). */
-function resolved(value: string, depth = 0): string {
+function resolved(values: Map<string, string>, value: string, depth = 0): string {
   if (depth > 8) return value;
   return value.replace(/var\(\s*(--[\w-]+)\s*\)/g, (whole, ref: string) => {
-    const next = VALUES.get(ref);
-    return next === undefined ? whole : resolved(next, depth + 1);
+    const next = values.get(ref);
+    return next === undefined ? whole : resolved(values, next, depth + 1);
   });
 }
 
-const isColour = (value: string) => /^(#[0-9a-f]{3,8}|rgba?\(|hsla?\()/i.test(resolved(value));
-const named = (prefix: string) => TOKENS.filter(([name]) => name.startsWith(prefix));
-
-const COLOURS = TOKENS.filter(([, value]) => isColour(value));
-const TYPE_SCALE = TOKENS.filter(([name, value]) => name.startsWith('--text-') && /^\d+px$/.test(value));
-const RADII = named('--radius-');
-const SPACES = named('--space-');
-const CONTROLS = named('--control-h-');
-const SHADOWS = TOKENS.filter(([name]) => name.startsWith('--shadow-') || name === '--focus-ring');
+/** The lists of a theme. */
+function listsOf(theme: 'dark' | 'light') {
+  const tokens = parseTokenList(tokensCss, theme);
+  const values = new Map(tokens);
+  const named = (prefix: string) => tokens.filter(([name]) => name.startsWith(prefix));
+  return {
+    COLOURS: tokens.filter(([, value]) => /^(#[0-9a-f]{3,8}|rgba?\(|hsla?\()/i.test(resolved(values, value))),
+    TYPE_SCALE: tokens.filter(([name, value]) => name.startsWith('--text-') && /^\d+px$/.test(value)),
+    RADII: named('--radius-'),
+    SPACES: named('--space-'),
+    CONTROLS: named('--control-h-'),
+    SHADOWS: tokens.filter(([name]) => name.startsWith('--shadow-') || name === '--focus-ring'),
+  };
+}
 
 function TokenText({ name, value }: { name: string; value: string }) {
   return (
@@ -45,6 +50,7 @@ function TokenText({ name, value }: { name: string; value: string }) {
 }
 
 function Tokens() {
+  const { COLOURS, TYPE_SCALE, RADII, SPACES, CONTROLS, SHADOWS } = listsOf(useTheme());
   return (
     <>
       <h3 className="ui-gallery-group-title">Colours</h3>

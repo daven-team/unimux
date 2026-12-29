@@ -19,7 +19,7 @@
   transition: border-color var(--dur-fast) var(--ease-standard);
 }
 .lib-card:hover { background-image: linear-gradient(var(--surface-hover), var(--surface-hover)); }
-.lib-card:focus-visible { border-color: var(--accent); outline: 1px solid var(--accent); outline-offset: -1px; box-shadow: var(--focus-ring); }
+.lib-card:focus-visible { border-color: var(--focus-line); outline: 1px solid var(--focus-line); outline-offset: -1px; box-shadow: var(--focus-ring); }
 .lib-card.dragging { opacity: .45; }
 
 /* Where a dragged card lands: a 2 px accent line above or below. */
@@ -39,9 +39,9 @@
 
 .lib-card-head { container: lib-card-head / inline-size; display: flex; align-items: center; gap: var(--space-2); min-width: 0; min-height: var(--control-h-sm); }
 .lib-card-kind { flex: none; color: var(--text-muted); }
-.lib-card[data-kind="prompt"] .lib-card-kind { color: var(--accent-text); }
+.lib-card[data-kind="prompt"] .lib-card-kind { color: var(--text-secondary); }
 /* The colour of an item is the colour of its icon. */
-.lib-card[data-colored] .lib-card-kind { color: var(--lib-color); }
+.lib-card[data-colored] .lib-card-kind { color: color-mix(in srgb, var(--lib-color) var(--ink-share), var(--text-primary)); }
 .lib-card-emoji { flex: none; font-size: var(--text-md); line-height: 1; }
 .lib-card-title {
   flex: 1;
@@ -52,7 +52,7 @@
   font-weight: var(--weight-medium);
 }
 .lib-card-title mark,
-.lib-card-text mark { border-radius: var(--radius-xs); background: var(--accent-soft); color: var(--accent-text); }
+.lib-card-text mark { border-radius: var(--radius-xs); background: var(--find-match); color: inherit; }
 .lib-card-project { flex: none; }
 .lib-card-time { flex: none; color: var(--text-muted); font-size: var(--text-xs); white-space: nowrap; }
 /* In a narrow panel the name needs the room more than the age does. */
@@ -66,7 +66,7 @@
 .lib-card:hover .lib-card-pin,
 .lib-card:focus-within .lib-card-edit,
 .lib-card:focus-within .lib-card-pin { opacity: 1; }
-.lib-card-pin.is-pressed { color: var(--accent-text); }
+.lib-card-pin.is-pressed { color: var(--text-primary); }
 
 .lib-card-text {
   display: -webkit-box;
@@ -92,7 +92,7 @@
 
 .lib-card-progress { display: flex; align-items: center; gap: var(--space-3); color: var(--text-muted); font-size: var(--text-xs); }
 .lib-card-bar { flex: 1; height: 4px; overflow: hidden; border-radius: var(--radius-pill); background: var(--surface-track); }
-.lib-card-bar > i { display: block; height: 100%; background: var(--accent); }
+.lib-card-bar > i { display: block; height: 100%; background: var(--primary); }
 .lib-card-progress.is-done .lib-card-bar > i { background: var(--status-ok); }
 .lib-card-count { display: inline-flex; flex: none; align-items: center; gap: var(--space-1); }
 
@@ -102,21 +102,6 @@
 /* The one editor (LB-2.3): the note editor's layout plus the kind, the colour swatches and the prompt's own rows. */
 .lib-editor-kind { flex: none; }
 .lib-editor-grow { flex: 1; }
-.lib-editor-swatches { display: inline-flex; flex: none; align-items: center; gap: var(--space-1); }
-.lib-swatch {
-  width: 14px;
-  height: 14px;
-  padding: 0;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-pill);
-  background: var(--lib-swatch, transparent);
-  cursor: pointer;
-}
-.lib-swatch:hover { border-color: var(--text-secondary); }
-.lib-swatch:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; box-shadow: var(--focus-ring); }
-.lib-swatch.is-on { border-color: var(--text-primary); box-shadow: 0 0 0 1px var(--text-primary); }
-.lib-swatch-none { background: linear-gradient(135deg, transparent 45%, var(--text-muted) 45%, var(--text-muted) 55%, transparent 55%); }
-
 .lib-editor-prompt { display: flex; align-items: center; gap: var(--space-4); padding: 0 var(--space-5) var(--space-3); }
 .lib-editor-tags { flex: 1; min-width: 0; }
 .lib-editor-switch { display: inline-flex; flex: none; align-items: center; gap: var(--space-2); color: var(--text-secondary); font-size: var(--text-sm); cursor: pointer; }
@@ -156,7 +141,7 @@
 }
 .lib-tags { display: flex; flex: none; flex-wrap: wrap; gap: var(--space-1); padding: 0 var(--space-5) var(--space-3); }
 .lib-tag { cursor: pointer; }
-.lib-tag:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; box-shadow: var(--focus-ring); }
+.lib-tag:focus-visible { outline: 1px solid var(--focus-line); outline-offset: 1px; box-shadow: var(--focus-ring); }
 .lib-list {
   display: flex;
   flex: 1;

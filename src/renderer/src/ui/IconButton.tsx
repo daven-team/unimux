@@ -2,7 +2,7 @@ import type { ButtonHTMLAttributes, MouseEvent, Ref } from 'react';
 import { Icon } from './Icon';
 import { ICON_SIZE } from './Button';
 import type { IconName } from './icons/registry';
-import type { CommonProps, Size } from './types';
+import type { CommonProps, IconButtonSize } from './types';
 import { cx } from './cx';
 import './Spinner.css';
 import './IconButton.css';
@@ -13,7 +13,7 @@ export type IconButtonProps = CommonProps & NativeButtonProps & {
   icon: IconName;
   /** Required: the accessible name and the tooltip (TooltipHost turns the title into the styled bubble). */
   label: string;
-  size?: Size;
+  size?: IconButtonSize;
   variant?: 'ghost' | 'secondary' | 'danger';
   /** A toggle button: renders aria-pressed and the pressed look. */
   pressed?: boolean;

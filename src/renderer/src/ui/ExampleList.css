@@ -1,0 +1,12 @@
+/* ExampleList: the whole sentence is always readable (it wraps), because it is what gets sent. A row with a hairline: it is pressed
+   like a button. */
+.ui-example-list { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; margin: 0; padding: 0; list-style: none; }
+.ui-example {
+  display: flex; align-items: center; gap: var(--space-5); width: 100%; min-height: var(--control-h-lg); margin: 0; padding: var(--space-3) var(--space-5);
+  border: 1px solid var(--border-subtle); line-height: 1.45; text-align: start; cursor: pointer;
+}
+.ui-example__text { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.ui-example__icon { color: var(--text-muted); }
+.ui-example:hover:not(:disabled) > .ui-example__icon { color: var(--text-primary); }
+.ui-example:disabled { opacity: .45; cursor: default; }
+.ui-example:disabled:hover { background-color: transparent; }

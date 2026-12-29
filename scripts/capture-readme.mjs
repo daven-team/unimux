@@ -90,13 +90,13 @@ step('ssh', async () => {
 });
 
 step('ssh-session', async () => {
-  await selectGrid(app, 'servers');
+  await selectGrid(app, 'logs');
   await until(`${visibleSshCells}.length === 2 && ${visibleSshCells}.every(c => !!c.querySelector(${js(SSH_CARD)}))`, 'two SSH cells');
   await evaluate(`${visibleSshCells}.forEach(c => c.querySelector(${js(SSH_CONNECT)})?.click())`);
   // web-2 connects (its key is trusted); backup-1 is a new server: the card asks to trust its host key.
   await until(`${visibleSshCells}.some(c => !c.querySelector(${js(SSH_CARD)})) && !!document.querySelector(${js(SSH_MEM)})`, 'web-2 connected');
   await until(`${visibleSshCells}.some(c => /SHA256/.test(c.querySelector(${js(SSH_CARD)})?.textContent ?? ''))`, 'host key question');
-  const web2 = appState.projects[0].tabs.find(t => t.id === 'servers').cells[0].id;
+  const web2 = appState.projects[0].tabs.find(t => t.id === 'logs').cells[0].id;
   for (const command of ['cd site', 'ls', 'cd ..', 'ls']) { await evaluate(`window.__mc.terminals.paste(${JSON.stringify(web2)}, ${JSON.stringify(command)}, true)`); await sleep(250); }
   await until(`!!document.querySelector(${js(SSH_SPARK)})`, 'status bar graph', 20000);
   await sleep(3500);
@@ -136,7 +136,7 @@ step('sftp', async () => {
   await until(`!!document.querySelector(${js(`${remotePane} ${tid('sftp-path-input')}`)})`, 'remote path field');
   await evaluate(`(() => { const i = document.querySelector(${js(`${remotePane} ${tid('sftp-path-input')}`)}); i.focus(); i.select(); })()`);
   await insertText('/home/alice/site/');
-  await until(`document.querySelectorAll(${js(`${remotePane} ${tid('sftp-path-suggestions')} li`)}).length >= 2`, 'path suggestions');
+  await until(`document.querySelectorAll(${js(`${remotePane} ${tid('sftp-path-suggestions')} [role="option"]`)}).length >= 2`, 'path suggestions');
   await screenshot('sftp');
   await cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x: x2, y: y2, button: 'left', clickCount: 1 });
   await press('Escape');

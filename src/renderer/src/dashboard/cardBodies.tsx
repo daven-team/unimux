@@ -16,7 +16,7 @@ import { GAP_PX, ROW_PX } from './cardGrid';
 type Body<K extends CardBody['kind']> = Extract<CardBody, { kind: K }>;
 
 /** What the head, the foot and the paddings of a card take. */
-const CHROME_PX = 68;
+const CHROME_PX = 72;
 /** The legend and the data switch under a chart that has more than one row. */
 const CHART_FOOT_PX = 36;
 /** Less than this a plot has no room for its axis (a card on its way from one row to two). */
@@ -35,7 +35,7 @@ export function scalarText(value: Scalar, language: Language): string {
 
 const DIRECTION_ICON: Readonly<Record<StatChange['direction'], IconName>> = { up: 'move-up', down: 'move-down', flat: 'minus' };
 
-function Trend({ values, tone, height }: { values: readonly number[]; tone: StatChange['tone'] | 'accent'; height: number }) {
+function Trend({ values, tone, height }: { values: readonly number[]; tone: StatChange['tone']; height: number }) {
   const [ref, width] = useChartWidth<HTMLDivElement>();
   return <div ref={ref} className="dash-stat-trend"><Sparkline values={values} tone={tone} width={width} height={height} /></div>;
 }
@@ -51,7 +51,7 @@ function StatBody({ body, rows }: { body: Body<'stat'>; rows: number }) {
   const low = rows === 1;
   return (
     <div className={ring ? 'dash-stat dash-stat--ring' : 'dash-stat'}>
-      {ring ? <Ring outer={percent} tone="accent" size={RING_PX} label={progressLabel} /> : null}
+      {ring ? <Ring outer={percent} tone="neutral" size={RING_PX} label={progressLabel} /> : null}
       <div className="dash-stat-text">
         <div className="dash-stat-row">
           <span className="dash-value" title={value}>{value}</span>
@@ -60,9 +60,9 @@ function StatBody({ body, rows }: { body: Body<'stat'>; rows: number }) {
         {body.caption ? <div className="dash-caption" title={body.caption}>{body.caption}</div> : null}
         {ring && changeChip ? <div className="dash-stat-row">{changeChip}</div> : null}
       </div>
-      {progress && !ring ? <Meter value={percent} tone="accent" size="sm" label={progressLabel} /> : null}
+      {progress && !ring ? <Meter value={percent} tone="neutral" size="sm" label={progressLabel} /> : null}
       {/* Next to a ring a small card has no room left for the trend. */}
-      {trend && !(ring && low) ? <Trend values={trend} tone={change?.tone ?? 'accent'} height={!low ? 64 + bodyHeight(rows) - bodyHeight(2) : progress ? 12 : 20} /> : null}
+      {trend && !(ring && low) ? <Trend values={trend} tone={change?.tone ?? 'neutral'} height={!low ? 64 + bodyHeight(rows) - bodyHeight(2) : progress ? 12 : 20} /> : null}
     </div>
   );
 }

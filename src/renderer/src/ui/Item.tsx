@@ -20,6 +20,11 @@ export type ItemProps = CommonProps & NativeDivProps & {
    * offer the same commands in `onContextMenu` (Shift+F10 and the menu key open it on the focused row).
    */
   actions?: ReactNode;
+  /**
+   * How high the row is at least: one `line` (--control-h-md, the default), `two` beside a face (--item-h-two), a `setting` with its
+   * control at the end (--item-h-setting). A virtual list, which places its rows itself, draws them with the class `ui-row`.
+   */
+  density?: 'line' | 'two' | 'setting';
   selected?: boolean;
   /** Runs on a click anywhere on the row except the actions, and on Enter or Space on the focused row. */
   onClick?: (e: MouseEvent<HTMLElement> | KeyboardEvent<HTMLElement>) => void;
@@ -39,7 +44,7 @@ const FOCUSABLE = 'a[href], button, input, select, textarea, [tabindex]';
  * aria-current when selected; outside any PanelList a plain row. An `id` goes on the element with the role (inside a
  * listbox the option, so aria-activedescendant can name it).
  */
-export function Item({ title, media, description, meta, actions, selected = false, onClick, onKeyDown, onContextMenu, draggable, id, testId, className, ref, ...rest }: ItemProps) {
+export function Item({ title, media, description, meta, actions, density = 'line', selected = false, onClick, onKeyDown, onContextMenu, draggable, id, testId, className, ref, ...rest }: ItemProps) {
   const listRole = useContext(PanelListContext);
   const actionsRef = useRef<HTMLDivElement | null>(null);
   const listbox = listRole === 'listbox';
@@ -88,7 +93,7 @@ export function Item({ title, media, description, meta, actions, selected = fals
 
   if (listbox) {
     return (
-      <div {...rest} ref={ref} className={cx('ui-item', selected && 'is-selected', onClick && 'is-clickable', className)} data-testid={testId} draggable={draggable} onClick={handleClick} onContextMenu={onContextMenu}>
+      <div {...rest} ref={ref} className={cx('ui-row', 'ui-item', `ui-item--${density}`, selected && 'is-selected', onClick && 'is-clickable', className)} data-testid={testId} draggable={draggable} onClick={handleClick} onContextMenu={onContextMenu}>
         <div {...focusProps} id={id} role="option" aria-selected={selected} className="ui-item-row">{body}</div>
         {actionSlot}
       </div>
@@ -103,7 +108,7 @@ export function Item({ title, media, description, meta, actions, selected = fals
       role={rowRole}
       aria-selected={listRole === 'tree' ? selected : undefined}
       aria-current={listRole !== 'tree' && selected ? true : undefined}
-      className={cx('ui-item', selected && 'is-selected', onClick && 'is-clickable', className)}
+      className={cx('ui-row', 'ui-item', `ui-item--${density}`, selected && 'is-selected', onClick && 'is-clickable', className)}
       data-testid={testId}
       draggable={draggable}
       onClick={handleClick}

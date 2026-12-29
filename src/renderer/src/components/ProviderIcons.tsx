@@ -2,7 +2,7 @@ import type { ProviderId } from '../../../shared/providers';
 import { ICONS } from '../ui/icons/registry';
 import { CLAUDE_MARK, CODEX_MARK, PROVIDER_MARKS } from './providerMarks';
 import type { BuiltinProviderId } from '../../../shared/providers.gen';
-import { providerVar } from '../theme/tokens';
+import { markVar, providerVar } from '../theme/tokens';
 
 /** Every built-in provider that has a mark of its own (test/providers-page.test.ts keeps it equal to the registry). */
 export const PROVIDER_ICON_IDS: readonly BuiltinProviderId[] = ['claude', 'codex', ...(Object.keys(PROVIDER_MARKS) as (keyof typeof PROVIDER_MARKS)[])];
@@ -12,8 +12,8 @@ function hasMark(id: string): id is keyof typeof PROVIDER_MARKS {
 }
 
 /**
- * One mark per built-in provider: Claude's orange spark, Codex's light cloud with a ">_" prompt and the provider's
- * own mark in its provider colour for the other built-ins; custom (`custom-*`), endpoint (`endpoint-*`) and unknown ids get the generic agent mark in the
+ * One mark per built-in provider: Claude's orange spark, and the provider's own mark for the others: in the colour of the
+ * text when the mark has none of its own (Codex, OpenCode, Cursor, Grok ...), else in its provider colour; custom (`custom-*`), endpoint (`endpoint-*`) and unknown ids get the generic agent mark in the
  * custom provider colour. Decoration only (`aria-hidden`); one component for every view.
  */
 export function ProviderIcon({ provider, size = 16 }: { provider: ProviderId; size?: number }) {
@@ -36,14 +36,14 @@ export function ProviderIcon({ provider, size = 16 }: { provider: ProviderId; si
   }
   if (provider === 'codex') {
     return (
-      <svg {...svg('codex', 24)}>
-        <path d={CODEX_MARK.d} fill={CODEX_MARK.fill} fillRule="evenodd" clipRule="evenodd" />
+      <svg {...svg('codex', 24)} style={{ fill: markVar('codex') }}>
+        <path d={CODEX_MARK.d} fillRule="evenodd" clipRule="evenodd" />
       </svg>
     );
   }
   if (hasMark(provider)) {
     return (
-      <svg {...svg(provider, 24)} fillRule="evenodd" style={{ fill: providerVar(provider) }}>
+      <svg {...svg(provider, 24)} fillRule="evenodd" style={{ fill: markVar(provider) }}>
         {PROVIDER_MARKS[provider].map((d, i) => <path key={i} d={d} clipRule="evenodd" />)}
       </svg>
     );

@@ -40,7 +40,7 @@ describe('PanelEmpty', () => {
     const css = readFileSync('src/renderer/src/components/panelEmpty.css', 'utf8');
     // Full width, but never a very long bar in a widened panel (Cursor caps it at 300px too).
     expect(css).toMatch(/\.ui-empty-state__description > button \{ width: 100%; max-width: 300px; \}/);
-    expect(css).toMatch(/\.panel-empty-link:focus-visible \{ outline: 1px solid var\(--accent\)/);
+    expect(css).toMatch(/\.panel-empty-link:focus-visible \{ outline: 1px solid var\(--focus-line\)/);
     // The links take the link colour of the design system.
     expect(css).toMatch(/\.panel-empty-link \{[^}]*color: var\(--accent-text\)/);
     // At the top of the panel and left-aligned, not the centred block of a page.

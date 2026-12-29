@@ -7,7 +7,7 @@ import { axeViolations, blur, mount, press, typeInto } from './helpers/dom';
 // A non-literal path keeps the renderer's .tsx out of the node typecheck project (as in ui-basics.test.ts).
 const base = '../src/renderer/src/ui/';
 let ui: any; let h: any;
-beforeAll(async () => { vi.stubGlobal('mc', { platform: 'win32' }); ui = Object.assign({}, ...await Promise.all(['index', 'DetailForm', 'ExampleRow'].map((file) => import(/* @vite-ignore */ `${base}${file}`)))); h = (await import('react')).createElement; });
+beforeAll(async () => { vi.stubGlobal('mc', { platform: 'win32' }); ui = Object.assign({}, ...await Promise.all(['index', 'DetailForm', 'ExampleList'].map((file) => import(/* @vite-ignore */ `${base}${file}`)))); h = (await import('react')).createElement; });
 
 describe('form controls', () => {
   it('Field ties label, hint and error to its control', async () => {
@@ -183,7 +183,7 @@ describe('DetailForm', () => {
   });
 });
 
-describe('ExampleRow', () => {
+describe('ExampleList', () => {
   it('knows the beginning of a message from a whole one', () => {
     expect(['Napisz test do:', 'Napisz test do: \n', 'Streść {{plik}}'].map(ui.isUnfinishedExample)).toEqual([true, true, true]);
     expect(['Sprawdź moje zmiany', 'Zapisz notatkę: co zostało do zrobienia', 'Użyj { }'].map(ui.isUnfinishedExample)).toEqual([false, false, false]);

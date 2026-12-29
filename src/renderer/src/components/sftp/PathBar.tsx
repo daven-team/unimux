@@ -10,7 +10,7 @@ import { useI18n } from '../../i18n';
 import { toast } from '../../store';
 import { openMenu } from '../../ui/ContextMenu';
 import { FolderIcon } from '../FileIcon';
-import { Input } from '../../ui';
+import { Input, Suggest } from '../../ui';
 
 /** What Enter in the field did: the folder is shown (and `select` names the file to select in it), or why it is not. */
 export type PathSubmit = { ok: true; select?: string } | { ok: false; error: string };
@@ -190,14 +190,8 @@ export function PathBar(p: PathBarProps) {
           onKeyDown={onKeyDown}
           onBlur={() => { if (!busyRef.current) close(false); }} />
         {open && (
-          <ul id={listId} data-testid="sftp-path-suggestions" className="sftp-path-suggestions" role="listbox" aria-label={tr('Pasujące foldery')}>
-            {matches.map((name, i) => (
-              <li key={name} id={`${listId}-${i}`} role="option" aria-selected={i === active}
-                onMouseDown={(e) => e.preventDefault()} onMouseEnter={() => setActive(i)} onClick={() => pick(name)}>
-                <FolderIcon /><span>{name}</span>
-              </li>
-            ))}
-          </ul>
+          <Suggest id={listId} testId="sftp-path-suggestions" className="sftp-path-suggestions" ariaLabel={tr('Pasujące foldery')} active={active} onActive={setActive}
+            items={matches.map((name) => ({ id: name, label: name, icon: <FolderIcon /> }))} onPick={(i) => pick(matches[i])} />
         )}
         {error && !open && <div data-testid="sftp-path-error" className="sftp-path-error" role="alert">{error}</div>}
       </div>

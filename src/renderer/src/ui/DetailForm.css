@@ -1,6 +1,5 @@
-/* DetailForm and its parts. Its controls are a size larger than in the rows around it. The body scrolls, the foot stays. */
+/* DetailForm and its parts. The body scrolls, the foot stays. */
 .ui-detail-form {
-  --control-h-md: var(--control-h-lg);
   container-type: inline-size; display: flex; flex: 1 1 auto; flex-direction: column; box-sizing: border-box; width: 100%; min-width: 0; min-height: 0; margin: 0;
   color: var(--text-primary); font-family: var(--font-ui); font-size: var(--text-md);
 }
@@ -29,7 +28,7 @@
   border: 0; border-radius: var(--radius-xs); background: transparent; color: var(--text-secondary); font: inherit; font-weight: var(--weight-medium); cursor: pointer;
 }
 .ui-form-more__toggle:hover, .ui-form-more__toggle.is-hover { color: var(--text-primary); }
-.ui-form-more__toggle:focus-visible, .ui-form-more__toggle.is-focus { outline: 1px solid var(--accent); outline-offset: 0; box-shadow: var(--focus-ring); }
+.ui-form-more__toggle:focus-visible, .ui-form-more__toggle.is-focus { outline: 1px solid var(--focus-line); outline-offset: 0; box-shadow: var(--focus-ring); }
 .ui-form-more__toggle > .is-open { transform: rotate(90deg); }
 .ui-form-more__body { display: flex; flex-direction: column; gap: var(--space-5); min-width: 0; }
 
@@ -40,6 +39,6 @@
   .ui-detail-form__buttons { justify-content: flex-end; }
   .ui-detail-form__submit { margin-left: 0; }
   /* A closed "Więcej" at the end stands in one row with the buttons. */
-  .ui-detail-form__body:has(> .ui-form-more:last-child > .ui-form-more__toggle:last-child) + .ui-detail-form__foot:not(:has(> .ui-detail-form__problem)) { margin-top: calc(-1 * (var(--control-h-lg) + var(--space-5) + var(--space-2))); pointer-events: none; }
+  .ui-detail-form__body:has(> .ui-form-more:last-child > .ui-form-more__toggle:last-child) + .ui-detail-form__foot:not(:has(> .ui-detail-form__problem)) { margin-top: calc(-1 * (var(--control-h-md) + var(--space-5) + var(--space-2))); pointer-events: none; }
   .ui-detail-form__buttons > * { pointer-events: auto; }
 }

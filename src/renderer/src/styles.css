@@ -6,7 +6,7 @@
   font-size: var(--text-md);
   color: var(--text-primary);
   background: var(--surface-chrome);
-  color-scheme: dark;
+  color-scheme: light dark;
 }
 
 * { box-sizing: border-box; }
@@ -14,8 +14,8 @@ html, body, #root { margin: 0; height: 100%; overflow: hidden; background: var(-
 button, input, select, textarea { font: inherit; color: inherit; }
 ::selection { background: var(--accent-soft); }
 ::-webkit-scrollbar { width: 10px; height: 10px; }
-::-webkit-scrollbar-thumb { background: var(--border-subtle); border-radius: var(--radius-xs); border: 2px solid transparent; background-clip: padding-box; }
-::-webkit-scrollbar-thumb:hover { background: var(--surface-track); background-clip: padding-box; border: 2px solid transparent; }
+::-webkit-scrollbar-thumb { background: var(--scroll-thumb); border-radius: var(--radius-xs); border: 2px solid transparent; background-clip: padding-box; }
+::-webkit-scrollbar-thumb:hover { background: var(--scroll-thumb-hover); background-clip: padding-box; border: 2px solid transparent; }
 ::-webkit-scrollbar-track { background: transparent; }
 /* Where a horizontal and a vertical bar meet (tables): no white square. */
 ::-webkit-scrollbar-corner { background: transparent; }
@@ -56,21 +56,21 @@ button, input, select, textarea { font: inherit; color: inherit; }
 /* The native checkbox (task lists in Markdown), drawn like ui/Checkbox. The check is a mask, so it takes a token colour. */
 input[type='checkbox'] {
   appearance: none; -webkit-appearance: none; box-sizing: border-box; margin: 0; flex: none;
-  width: var(--checkbox-size); height: var(--checkbox-size); border: 1px solid var(--text-muted); border-radius: var(--radius-xs); background: var(--surface-field);
+  width: var(--checkbox-size); height: var(--checkbox-size); border: 1px solid var(--text-muted); border-radius: var(--radius-xs); background: transparent;
   color: var(--text-primary); display: inline-grid; place-content: center; cursor: pointer; vertical-align: middle;
   transition: background-color var(--dur-fast) var(--ease-standard), border-color var(--dur-fast) var(--ease-standard);
 }
 input[type='checkbox']:disabled { cursor: default; }
 input[type='checkbox']:hover:not(:disabled) { border-color: var(--text-secondary); }
-input[type='checkbox']:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; box-shadow: var(--focus-ring); }
-input[type='checkbox']:checked, input[type='checkbox']:checked:hover:not(:disabled) { border-color: var(--accent); background: var(--accent); }
+input[type='checkbox']:focus-visible { outline: 1px solid var(--focus-line); outline-offset: 1px; box-shadow: var(--focus-ring); }
+input[type='checkbox']:checked, input[type='checkbox']:checked:hover:not(:disabled) { border-color: var(--primary); background: var(--primary); }
 input[type='checkbox']:checked::before {
-  content: ""; width: var(--icon-sm); height: var(--icon-sm); background: var(--text-on-accent);
+  content: ""; width: var(--icon-sm); height: var(--icon-sm); background: var(--primary-text);
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='currentColor' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 8.5l3 3 6-7'/%3E%3C/svg%3E") center / contain no-repeat;
 }
 
 .panel-resizing, .panel-resizing * { cursor: col-resize !important; user-select: none !important; }
-button:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; box-shadow: var(--focus-ring); }
+button:focus-visible { outline: 1px solid var(--focus-line); outline-offset: 2px; box-shadow: var(--focus-ring); }
 
 /* The shown tab: the grid, a file, SFTP. */
 .workspace-content, .terminal-workspace { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; overflow: hidden; }

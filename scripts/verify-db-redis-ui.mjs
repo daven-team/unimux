@@ -352,7 +352,7 @@ try {
     await evaluate(`document.querySelector('[data-testid="redis-console-line"]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })), true`);
   };
   await setValue('[data-testid="redis-console-line"]', 'hge');
-  await until(`[...document.querySelectorAll('[data-testid="redis-suggest"] li')].map((e) => e.textContent).join() === 'HGET,HGETALL'`, 'completion');
+  await until(`[...document.querySelectorAll('[data-testid="redis-suggest"] [role="option"]')].map((e) => e.textContent).join() === 'HGET,HGETALL'`, 'completion');
   check(true, 'the console completes command names');
   await run('SET greeting hello');
   await until(`[...document.querySelectorAll('[data-testid="redis-reply"][data-kind="simple"]')].some((e) => e.textContent === 'OK')`, 'OK reply');

@@ -92,7 +92,7 @@ it('the quiet hours, the sliders and the shortcut buttons fit a narrow row', () 
   const alerts = sheet('components/alertsSettings.css');
   expect(rule(narrowRules(alerts, 600), '.alert-quiet')).toMatch(/display: grid; grid-template-columns: auto auto/);
   expect(alerts.indexOf('.alert-quiet { display: flex')).toBeLessThan(alerts.indexOf('.alert-quiet { display: grid'));
-  expect(rule(sheet('components/percentSlider.css'), '.threshold-slider')).toContain('min-width: 0');
+  expect(rule(sheet('ui/Slider.css'), '.ui-slider')).toContain('min-width: 0');
   const shortcuts = sheet('components/shortcuts.css');
   expect(rule(narrowRules(shortcuts, 620), '.shortcut-name')).toContain('grid-column: 1 / -1');
   expect(rule(narrowRules(shortcuts, 430), '.shortcut-actions')).toContain('grid-column: 1 / -1');

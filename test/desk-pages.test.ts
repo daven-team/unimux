@@ -68,11 +68,15 @@ describe('the pages of the dock and the island', () => {
   it('shows the mark of the provider beside the face of a built-in agent, and the line after those that are pinned', async () => {
     const page = await open('dock');
     post(dock(views.dock.agents));
-    expect([...page.querySelectorAll('.seat')].map((seat) => seat.querySelector('.provider')?.getAttribute('src'))).toEqual(['./provider-claude.svg', './provider-codex.svg', undefined]);
+    expect([...page.querySelectorAll('.seat')].map((seat) => seat.querySelector('.provider > img')?.getAttribute('src'))).toEqual(['./provider-claude.svg', './provider-codex.svg', undefined]);
     expect([...page.querySelector('#view')!.children].map((node) => node.className)).toEqual(['grip', 'seat', 'line', 'seat', 'seat', 'tool terminals', 'tool new', 'tool menu']);
     // A provider without a picture of ours has none.
-    page.querySelector('.provider')!.dispatchEvent(new Event('error'));
-    expect(page.querySelector('.seat .provider')?.getAttribute('src')).toBe('./provider-codex.svg');
+    page.querySelector('.provider > img')!.dispatchEvent(new Event('error'));
+    expect(page.querySelectorAll('.provider')).toHaveLength(1);
+    expect(page.querySelector('.seat .provider > img')?.getAttribute('src')).toBe('./provider-codex.svg');
+    // In the light theme the same mark in its other colour.
+    const light = page.querySelector('.seat .provider > source')!;
+    expect([light.getAttribute('media'), light.getAttribute('srcset')]).toEqual(['(prefers-color-scheme: light)', './provider-codex-light.svg']);
   });
 
   it('keeps the element of a face through every view, so its tooltip and its click stay', async () => {

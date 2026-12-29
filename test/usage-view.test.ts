@@ -104,7 +104,7 @@ describe('usage view', () => {
     const row = (key: string) => ({ key, label: key, usd: 1, share: 0.25, tokens: 1, cacheHitRate: null });
     const d = chartData({ ...report, byProvider: ['custom-x', 'gemini', 'codex', 'claude'].map(row) }, 'cost', (p) => p.toUpperCase(), 'pl');
     expect(d.series.map((s) => s.id)).toEqual(['claude', 'codex', 'gemini', 'custom-x']);
-    expect(d.series[0]).toMatchObject({ label: 'CLAUDE', color: '#e8916b' });
+    expect(d.series[0]).toMatchObject({ label: 'CLAUDE', color: 'var(--provider-claude)' });
     expect(d.labels.at(-1)).toBe('21 gru');
   });
   it('writes axis amounts without empty cents', () => {

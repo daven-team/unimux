@@ -1,20 +1,19 @@
 import { useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
 import { Badge } from './Badge';
+import { Clip } from './Clip';
 import { Icon } from './Icon';
 import type { IconName } from './icons/registry';
 import type { CommonProps } from './types';
 import { cx } from './cx';
-import './Tabs.css';
+import './WindowTabs.css';
 
-export type TabDef = { id: string; label: string; icon?: IconName; badge?: ReactNode; testId?: string };
+export type WindowTab = { id: string; label: string; icon?: IconName; badge?: ReactNode; testId?: string };
 
-export type TabsProps = CommonProps & {
+export type WindowTabsProps = CommonProps & {
   value: string;
-  tabs: readonly TabDef[];
+  tabs: readonly WindowTab[];
   onChange: (id: string) => void;
   ariaLabel: string;
-  /** Only the icons: the label is the tooltip and the name for a screen reader. */
-  isIconOnly?: boolean;
 };
 
 /** The tab a key moves to from `index` (Left back, Right on, both wrapping; Home and End), or null for other keys. */
@@ -28,11 +27,11 @@ export function tabTarget(key: string, index: number, count: number): number | n
 }
 
 /**
- * A row of tabs (role="tablist" of role="tab" buttons) with an accent underline on the chosen one. One tab stop, on the
- * chosen tab; Left and Right move and activate, Home and End jump to the ends. The chosen tab scrolls into view, also when the
- * row gets narrower or the tabs before it wider. A string or number badge is drawn as a Badge, any other node as given.
+ * Open things: files, results, pages, any number of them. (Views of one place are a SegmentedControl with `tabs`.) One tab stop,
+ * on the chosen tab; Left and Right move and activate, Home and End jump to the ends. The row scrolls and keeps the chosen tab
+ * in view, also when it gets narrower or the tabs before it wider. A string or number badge is drawn as a Badge.
  */
-export function Tabs({ value, tabs, onChange, ariaLabel, isIconOnly = false, testId, className }: TabsProps) {
+export function WindowTabs({ value, tabs, onChange, ariaLabel, testId, className }: WindowTabsProps) {
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
   const selected = tabs.findIndex((t) => t.id === value);
   const tabStop = selected >= 0 ? selected : 0;
@@ -69,7 +68,7 @@ export function Tabs({ value, tabs, onChange, ariaLabel, isIconOnly = false, tes
     choose(next);
   };
   return (
-    <div role="tablist" aria-label={ariaLabel} aria-orientation="horizontal" className={cx('ui-tabs', className)} data-testid={testId}>
+    <div role="tablist" aria-label={ariaLabel} aria-orientation="horizontal" className={cx('ui-window-tabs', className)} data-testid={testId}>
       {tabs.map((tab, index) => (
         <button
           key={tab.id}
@@ -78,15 +77,13 @@ export function Tabs({ value, tabs, onChange, ariaLabel, isIconOnly = false, tes
           role="tab"
           aria-selected={index === selected}
           tabIndex={index === tabStop ? 0 : -1}
-          className={cx('ui-tabs__tab', index === selected && 'is-selected')}
-          aria-label={isIconOnly ? tab.label : undefined}
-          title={isIconOnly ? tab.label : undefined}
+          className={cx('ui-window-tabs__tab', index === selected && 'is-selected')}
           data-testid={tab.testId}
           onClick={() => choose(index)}
           onKeyDown={(e) => onKeyDown(e, index)}
         >
-          {tab.icon ? <Icon name={tab.icon} size={isIconOnly ? 16 : 14} /> : null}
-          {isIconOnly ? null : <span className="ui-tabs__label">{tab.label}</span>}
+          {tab.icon ? <Icon name={tab.icon} size={14} /> : null}
+          <Clip>{tab.label}</Clip>
           {tab.badge == null ? null : typeof tab.badge === 'string' || typeof tab.badge === 'number' ? <Badge>{tab.badge}</Badge> : tab.badge}
         </button>
       ))}

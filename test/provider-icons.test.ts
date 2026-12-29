@@ -16,6 +16,15 @@ describe('provider icons', () => {
     }
     expect(marks.size).toBe(PROVIDER_TOKEN_IDS.length);
   });
+  it('draws a mark of one colour in the colour of the text, so it shows in both themes', async () => {
+    const fill = async (id: string) => (await mount(h(icons.ProviderIcon, { provider: id }))).container.querySelector('svg')!.outerHTML;
+    for (const id of ['codex', 'opencode', 'grok', 'cursor']) {
+      expect(await fill(id)).toContain('fill: var(--text-primary)');
+      expect(await fill(id)).not.toMatch(/#[0-9a-f]{6}/i);
+    }
+    expect(await fill('gemini')).toContain('fill: var(--provider-gemini)');
+    expect(await fill('claude')).toContain('#d97757');
+  });
   it('falls back to a generic mark', async () => {
     for (const id of ['custom-foo', 'endpoint-bar', 'nope']) {
       const svg = (await mount(h(icons.ProviderIcon, { provider: id }))).container.querySelector('svg')!;

@@ -57,15 +57,30 @@ describe('the built pages of the desktop', () => {
     expect(readdirSync(out)).toContain('mc-bridge.js');
   });
 
-  it('the dock finds a picture of every provider that has a mark, in its own colours', () => {
+  it('every page brings the font of the app and asks for it at once', () => {
+    for (const name of ['desk-dock', 'desk-island', 'desk-chat']) {
+      const fonts = [...page(name).matchAll(/<link rel="preload" href="\.\/(assets\/inter-latin(?:-ext)?-[\w-]+\.woff2)" as="font" type="font\/woff2" crossorigin/g)].map((m) => m[1]);
+      expect(fonts, name).toHaveLength(2);
+      const styles = loaded(page(name)).join('\n');
+      for (const font of fonts) {
+        expect(readFileSync(join(out, font)).subarray(0, 4).toString()).toBe('wOF2');
+        expect(styles, name).toContain(font.slice('assets/'.length));
+      }
+    }
+  });
+
+  it('the dock finds a picture of every provider that has a mark for both themes, in its own colours', () => {
     const pictures = readdirSync(out).filter((file) => /^provider-.*\.svg$/.test(file));
-    expect(pictures.sort()).toEqual(BUILTIN_PROVIDER_IDS.map((id) => `provider-${id}.svg`).sort());
+    expect(pictures.sort()).toEqual(BUILTIN_PROVIDER_IDS.flatMap((id) => [`provider-${id}.svg`, `provider-${id}-light.svg`]).sort());
     for (const file of pictures) {
       const svg = readFileSync(join(out, file), 'utf8');
       expect(svg, file).toMatch(/^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg"/);
       expect(svg, file).toMatch(/fill="#[0-9a-f]{3,6}"/i);
       expect(svg, file).not.toMatch(/var\(|style=/);
     }
+    // A mark of one colour is light on dark and dark on light.
+    const fill = (file: string) => /fill="([^"]+)"/.exec(readFileSync(join(out, file), 'utf8'))![1];
+    expect(['provider-codex.svg', 'provider-codex-light.svg', 'provider-claude.svg', 'provider-claude-light.svg'].map(fill)).toEqual(['#f2f2f2', '#1a1a1a', '#d97757', '#d97757']);
   });
 
   it('the main window is built without them, before them, and keeps its files', async () => {

@@ -2,7 +2,7 @@
    scripts/gen-tokens.mjs writes from the app's tokens.css. The card is --surface-chrome like the native window behind it,
    so nothing flashes before the page paints. */
 :root {
-  color-scheme: dark; background: var(--surface-chrome); color: var(--text-primary);
+  color-scheme: light dark; background: var(--surface-chrome); color: var(--text-primary);
   font-family: var(--font-ui); font-size: var(--text-sm); line-height: 1.4;
 }
 * { box-sizing: border-box; }
@@ -21,7 +21,7 @@ button {
   font-family: var(--font-ui); line-height: 1.4; white-space: nowrap; cursor: pointer; -webkit-app-region: no-drag;
   transition: background-color var(--dur-fast) var(--ease-standard), color var(--dur-fast) var(--ease-standard);
 }
-button:focus-visible { outline: 1px solid var(--accent); outline-offset: 0; box-shadow: var(--focus-ring); }
+button:focus-visible { outline: 1px solid var(--focus-line); outline-offset: 0; box-shadow: var(--focus-ring); }
 
 .dismiss { display: inline-flex; align-items: center; justify-content: center; flex: none; width: var(--control-h-sm); height: var(--control-h-sm); margin-left: auto; padding: 0; border-radius: var(--radius-xs); color: var(--text-secondary); font-size: var(--text-sm); }
 .dismiss:hover { background: var(--surface-hover); color: var(--text-primary); }
@@ -40,9 +40,10 @@ h1 { margin: 0 0 var(--space-4); font-size: var(--text-lg); font-weight: var(--w
 .foot p { margin: 0; min-width: 0; overflow-wrap: anywhere; color: var(--text-secondary); font-size: var(--text-xs); }
 .actions { display: flex; flex: none; gap: var(--space-4); }
 .actions button { height: var(--control-h-md); padding: 0 var(--space-5); border-color: var(--border-subtle); border-radius: var(--radius-sm); background-color: var(--surface-field); font-size: var(--text-md); font-weight: var(--weight-medium); }
-.actions .primary { border-color: transparent; background-color: var(--accent); color: var(--text-on-accent); }
+.actions .primary { border-color: transparent; background-color: var(--primary); color: var(--primary-text); }
 .actions button:hover { background-image: linear-gradient(var(--surface-hover), var(--surface-hover)); }
 .actions button:active { background-image: linear-gradient(var(--surface-active), var(--surface-active)); }
+.actions .primary:hover, .actions .primary:active { background-color: var(--primary-hover); background-image: none; }
 
 /* Checking has no percentage: a 35 % piece slides from edge to edge (185 % of its own width). splash.js sets the width
    inline at every stage, so the piece is sized with min-width and max-width. */

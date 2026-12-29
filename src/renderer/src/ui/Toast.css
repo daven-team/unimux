@@ -16,7 +16,7 @@
 .ui-toast {
   display: flex; align-items: center; gap: var(--space-4); box-sizing: border-box;
   max-width: min(var(--toast-max-width), 100%); min-height: var(--control-h-lg); padding: var(--space-3) var(--space-5);
-  border: 1px solid var(--border-subtle); border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle); border-radius: var(--radius-lg);
   background: var(--surface-popover); box-shadow: var(--shadow-popover);
   color: var(--text-primary); font-family: var(--font-ui); font-size: var(--text-md); line-height: 1.4;
   pointer-events: auto; overflow-wrap: anywhere;

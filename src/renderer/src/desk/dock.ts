@@ -36,10 +36,14 @@ const TERMINAL = 'M3 4.5L6.5 8L3 11.5M8.5 11.5H13';
 const DOTS = 'M3.5 8H3.51M8 8H8.01M12.5 8H12.51';
 
 function provider(id: string): HTMLElement {
-  const own = el('img', 'provider');
-  own.src = `./provider-${id}.svg`;
-  own.alt = '';
-  own.addEventListener('error', () => own.remove());
+  const light = document.createElement('source');
+  light.media = '(prefers-color-scheme: light)';
+  light.srcset = `./provider-${id}-light.svg`;
+  const mark = document.createElement('img');
+  mark.src = `./provider-${id}.svg`;
+  mark.alt = '';
+  const own = el('picture', 'provider', light, mark);
+  mark.addEventListener('error', () => own.remove());
   return own;
 }
 

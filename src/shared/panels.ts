@@ -1,5 +1,5 @@
 export const PANEL_LIMITS = {
-  sidebar: { default: 228, min: 200, max: 480 },
+  sidebar: { default: 256, min: 200, max: 480 },
   snippets: { default: 280, min: 220, max: 520 },
 } as const;
 

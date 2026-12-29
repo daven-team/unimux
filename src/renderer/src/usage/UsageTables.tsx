@@ -7,7 +7,7 @@ import { ProviderIcon } from '../components/ProviderIcons';
 import { modelNameOf } from '../models/modelNames';
 import { Card } from '../ui/Card';
 import { Meter } from '../ui/Meter';
-import { Tabs } from '../ui/Tabs';
+import { SegmentedControl } from '../ui/SegmentedControl';
 import { uiLanguage, useUiText } from '../ui/text';
 
 export interface UsageTablesProps {
@@ -86,13 +86,9 @@ export function UsageTables({ hasMore, ...props }: UsageTablesProps) {
   const title = (d: UsageDim) => tr(d === 'day' && props.report.bucket === 'week' ? 'Tydzień' : DIM_LABELS[d]);
   return (
     <Card padding="none" testId="usage-tables">
-      <Tabs
-        className="usage-breakdown-tabs"
-        ariaLabel={tr('Użycie według')}
-        value={dim}
-        tabs={dims.map((d) => ({ id: d, label: title(d), testId: `usage-tab-${d}` }))}
-        onChange={(id) => { const next = dims.find((d) => d === id); if (next) setDim(next); }}
-      />
+      <div className="usage-breakdown-tabs">
+        <SegmentedControl tabs wrap ariaLabel={tr('Użycie według')} value={dim} options={dims.map((d) => ({ value: d, label: title(d), testId: `usage-tab-${d}` }))} onChange={setDim} />
+      </div>
       {dims.map((d) => (
         <div key={d} className="usage-scroll" role="tabpanel" aria-label={title(d)} tabIndex={0} hidden={d !== dim} data-testid={`usage-table-${d}`}>
           {d === dim ? (

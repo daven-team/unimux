@@ -11,7 +11,7 @@ html[data-platform="darwin"] .titlebar.detached-titlebar { padding-left: calc(84
 /* The tab looks like the active tab of the main window's strip (.workspace-tab.is-active). */
 .detached-tab {
   display: flex; align-items: center; gap: var(--space-3); min-width: 0; max-width: 46%; height: var(--control-h-sm);
-  padding: 0 var(--space-4); overflow: hidden; border-radius: var(--radius-sm); background: var(--surface-card);
+  padding: 0 var(--space-4); overflow: hidden; border-radius: var(--radius-sm); background: var(--surface-selected);
   color: var(--text-primary); font-size: var(--text-sm); white-space: nowrap; cursor: grab;
 }
 .detached-tab:active { cursor: grabbing; }

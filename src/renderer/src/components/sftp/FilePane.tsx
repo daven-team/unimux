@@ -494,7 +494,7 @@ export function FilePane(p: PaneProps) {
                   })}
                   {p.send && !e.unsafeName && (
                     <span role="gridcell" className="sftp-row-send" onClick={(ev) => ev.stopPropagation()} onDoubleClick={(ev) => ev.stopPropagation()} onMouseDown={(ev) => ev.stopPropagation()}>
-                      <IconButton icon={p.send.icon} size="sm" tabIndex={-1} testId="sftp-row-send" label={`${p.send.hint}: ${e.name}`} onClick={() => p.send!.run(on ? selected : [e])} />
+                      <IconButton icon={p.send.icon} size="xs" tabIndex={-1} testId="sftp-row-send" label={`${p.send.hint}: ${e.name}`} onClick={() => p.send!.run(on ? selected : [e])} />
                     </span>
                   )}
                 </div>

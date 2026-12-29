@@ -1,6 +1,6 @@
 /* Notes and prompts with code (1.0.6): their CodeMirror editor, highlighting and code blocks of a note preview. */
 .text-code-editor { position: relative; min-height: 0; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); overflow: hidden; }
-.text-code-editor:has(.cm-content:focus-visible) { border-color: var(--accent); outline: 1px solid var(--accent); outline-offset: -1px; box-shadow: var(--focus-ring); }
+.text-code-editor:has(.cm-content:focus-visible) { border-color: var(--focus-line); outline: 1px solid var(--focus-line); outline-offset: -1px; box-shadow: var(--focus-ring); }
 .text-code-editor .cm-editor { height: 100%; }
 .text-code-editor.loading { background: transparent; }
 .note-editor .text-code-editor { flex: 1; margin: 0 var(--space-5); }
@@ -39,7 +39,7 @@
 /* Code blocks of a Markdown preview with code tools: a bar with the language and a copy button above the code. */
 .markdown-preview .md-code { margin: 0 0 1.25em; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--surface-chrome); overflow: hidden; }
 .markdown-preview .md-code > pre { margin: 0; border: 0; border-radius: 0; padding-top: var(--space-1); }
-.markdown-preview .md-code-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: var(--control-h-md); padding: var(--space-2) var(--space-2) 0 var(--space-5); }
+.markdown-preview .md-code-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: var(--control-h-sm); padding: var(--space-2) var(--space-2) 0 var(--space-5); }
 .markdown-preview .md-code-lang { color: var(--text-secondary); font-family: var(--font-mono); font-size: var(--text-xs); user-select: none; }
 .markdown-preview .md-code-copy {
   display: inline-flex; align-items: center; justify-content: center; width: var(--control-h-sm); height: var(--control-h-sm); padding: 0;
@@ -48,7 +48,7 @@
 }
 .markdown-preview .md-code:hover .md-code-copy, .markdown-preview .md-code-copy:focus-visible { opacity: 1; }
 .markdown-preview .md-code-copy:hover { background: var(--surface-track); color: var(--text-primary); }
-.markdown-preview .md-code-copy:focus-visible { outline: 1px solid var(--accent); outline-offset: 0; box-shadow: var(--focus-ring); }
+.markdown-preview .md-code-copy:focus-visible { outline: 1px solid var(--focus-line); outline-offset: 0; box-shadow: var(--focus-ring); }
 .markdown-preview .md-code-copy.copied { border-color: var(--status-ok); color: var(--status-ok); }
 .markdown-preview .md-code-copy svg { width: var(--icon-md); height: var(--icon-md); pointer-events: none; }
 @media (prefers-reduced-motion: reduce) { .markdown-preview .md-code-copy { transition: none; } }

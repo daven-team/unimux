@@ -3,6 +3,8 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error plain ESM script without types
 import { sizesModule, splashTokens } from '../scripts/gen-tokens.mjs';
+// @ts-expect-error plain ESM script without types
+import { parseTokens } from '../scripts/tokens-lib.mjs';
 
 describe('splash tokens', () => {
   it('keeps the splash subset and drops the rest', () => {
@@ -13,6 +15,13 @@ describe('splash tokens', () => {
     expect(out).toContain('--status-info: var(--accent);');
     expect(out).not.toContain('--chart-1');
     expect(out).not.toContain('--z-dialog');
+  });
+  it('has the light values in a block of their own, after the dark ones', () => {
+    const out: string = splashTokens(':root { --accent: #3b82f6; --radius-sm: 8px; }\n@media (prefers-color-scheme: light) {\n  :root { --accent: #2563eb; --chart-1: #5b8bd6; }\n}\n');
+    expect(out).toMatch(/:root \{\n  --accent: #3b82f6;\n  --radius-sm: 8px;\n\}\n@media \(prefers-color-scheme: light\) \{\n  :root \{\n    --accent: #2563eb;\n  \}\n\}\n$/);
+    expect(parseTokens(out, 'dark')['--accent']).toBe('#3b82f6');
+    expect(parseTokens(out, 'light')).toEqual({ '--accent': '#2563eb', '--radius-sm': '8px' });
+    expect(() => parseTokens(out, 'sepia')).toThrow('sepia');
   });
   it('the checked-in file is current', () => {
     const root = join(__dirname, '..');

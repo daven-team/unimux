@@ -28,7 +28,7 @@ import { formatAgo } from '../../../shared/i18n';
 import { fillSnippetVars } from '../../../shared/snippetVars';
 import { fillTokens } from './PanelEmpty';
 import {
-  Badge, Button, Callout, Checkbox, ConfirmDialog, Dialog as UiDialog, EmptyState, Field, Icon, IconButton, Input, Item, Kbd, PanelList, Tabs,
+  Badge, Button, Callout, Checkbox, ConfirmDialog, Dialog as UiDialog, EmptyState, Field, Icon, IconButton, Input, Item, Kbd, PanelList, SegmentedControl, Swatches,
 } from '../ui';
 import './modals.css';
 import './updater.css';
@@ -252,13 +252,16 @@ function HistoryModal({ projectId }: { projectId: string }) {
 
   return (
     <UiDialog open onClose={closeModal} title={`${tr('Historia')} · ${project.name}`} size="xl" testId="dialog-history" className="modals-history">
-      <Tabs
+      <SegmentedControl
+        tabs
+        wrap
+        className="modals-history-tabs"
         ariaLabel={tr('Historia')}
         value={view}
-        onChange={(id) => setView(id as typeof view)}
-        tabs={[
-          { id: 'sessions', label: `${tr("Czaty Claude / Codex")}${sessions ? ` (${sessions.length})` : ''}` },
-          { id: 'archive', label: tr('Zamknięte siatki ({count})', { count: project.archive.length }) },
+        onChange={setView}
+        options={[
+          { value: 'sessions', label: `${tr("Czaty Claude / Codex")}${sessions ? ` (${sessions.length})` : ''}` },
+          { value: 'archive', label: tr('Zamknięte siatki ({count})', { count: project.archive.length }) },
         ]}
       />
       <Input autoFocus aria-label={tr("Szukaj")} placeholder={tr("Szukaj")} value={q} onChange={setQ} />
@@ -432,11 +435,7 @@ function ProjectEditor({ projectId }: { projectId: string }) {
           </div>
         </Group>
         <Group label={tr("Kolor")}>
-          <div className="modals-colors">
-            {PROJECT_COLORS.map((c) => (
-              <button key={c} type="button" style={{ background: c }} title={c} aria-label={tr('Kolor {color}', { color: c })} aria-pressed={c === color} onClick={() => setColor(c)} />
-            ))}
-          </div>
+          <Swatches ariaLabel={tr("Kolor")} colors={PROJECT_COLORS} value={color} onPick={setColor} />
         </Group>
       </div>
     </UiDialog>

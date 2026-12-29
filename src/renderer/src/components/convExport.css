@@ -10,4 +10,4 @@
   border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--surface-field); color: var(--text-primary);
   font-family: var(--font-mono); font-size: var(--text-sm); line-height: 1.45; white-space: pre-wrap; word-break: break-word;
 }
-.convx-preview:focus-visible { border-color: var(--accent); outline: 1px solid var(--accent); outline-offset: -1px; box-shadow: var(--focus-ring); }
+.convx-preview:focus-visible { border-color: var(--focus-line); outline: 1px solid var(--focus-line); outline-offset: -1px; box-shadow: var(--focus-ring); }

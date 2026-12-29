@@ -378,7 +378,7 @@ describe('MessageList', () => {
 
     it('takes nothing away from the user who reads its steps', async () => {
       await run();
-      await scrollTo(4430);
+      await scrollTo(4610);
       const before = { ...reading(), drawn: drawn() };
       expect(before.key).toMatch(/^steps:c/);
       await stream(end());

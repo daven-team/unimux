@@ -12,9 +12,9 @@
 /* Tags: the chips and the input share one field that grows a line at a time. */
 .ssh-tags { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); box-sizing: border-box; min-height: var(--control-h-md); padding: var(--space-1) var(--space-4); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--surface-field); }
 .ssh-tags:hover { border-color: var(--text-muted); }
-.ssh-tags:has(> input:focus-visible) { border-color: var(--accent); outline: 1px solid var(--accent); outline-offset: -1px; box-shadow: var(--focus-ring); }
-.ssh-tags > .ui-chip { height: calc(var(--control-h-sm) - var(--space-1)); background: var(--surface-track); }
-.ssh-tags > input { flex: 1; box-sizing: border-box; min-width: 80px; height: calc(var(--control-h-sm) - var(--space-1)); margin: 0; padding: 0; border: 0; outline: none; background: transparent; color: var(--text-primary); font-family: var(--font-ui); font-size: var(--text-md); }
+.ssh-tags:has(> input:focus-visible) { border-color: var(--focus-line); outline: 1px solid var(--focus-line); outline-offset: -1px; box-shadow: var(--focus-ring); }
+.ssh-tags > .ui-chip { height: var(--chip-h); background: var(--surface-track); }
+.ssh-tags > input { flex: 1; box-sizing: border-box; min-width: 80px; height: var(--chip-h); margin: 0; padding: 0; border: 0; outline: none; background: transparent; color: var(--text-primary); font-family: var(--font-ui); font-size: var(--text-md); }
 
 /* A picked identity in the place of the user name, the password and the key. */
 .ssh-chosen { display: flex; align-items: center; gap: var(--space-4); box-sizing: border-box; min-height: var(--control-h-md); padding: 0 var(--space-1) 0 var(--space-4); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--surface-field); }
@@ -24,14 +24,7 @@
 
 /* The identities that match the user name; the input keeps the focus. */
 .ssh-user > .ui-field__control { position: relative; }
-.ssh-suggest { position: absolute; z-index: var(--z-dropdown); top: calc(100% + var(--space-2)); left: 0; box-sizing: border-box; min-width: 100%; max-width: 320px; max-height: 240px; margin: 0; padding: var(--space-2); overflow: auto; border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--surface-popover); box-shadow: var(--shadow-popover); list-style: none; }
-.ssh-suggest > li { display: flex; align-items: center; gap: var(--space-4); min-height: 40px; padding: var(--space-2) var(--space-4); border-radius: var(--radius-xs); cursor: pointer; }
-.ssh-suggest > li[aria-selected='true'] { background: var(--surface-active); }
-.ssh-suggest .ui-icon { flex: none; color: var(--text-secondary); }
-.ssh-suggest-text { display: flex; flex-direction: column; min-width: 0; }
-.ssh-suggest-name, .ssh-suggest-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ssh-suggest-name { color: var(--text-primary); font-size: var(--text-md); }
-.ssh-suggest-meta { color: var(--text-secondary); font-size: var(--text-sm); }
+.ssh-user .ssh-suggest { position: absolute; z-index: var(--z-dropdown); top: calc(100% + var(--space-2)); left: 0; min-width: 100%; max-width: 320px; max-height: 240px; }
 
 /* The colour of a host: a circle as tall as the field beside it. */
 .ui-field > .color-swatch { width: var(--control-h-md); height: var(--control-h-md); }

@@ -193,7 +193,9 @@ describe('brand colours', () => {
     const { DbKindIcon } = await import(/* @vite-ignore */ `${base}components/db/DbKindIcon`);
     for (const props of [{ kind: 'postgres' }, { kind: 'mysql' }, { kind: 'mysql', flavor: 'mariadb' }, { kind: 'sqlite' }, { kind: 'redis' }]) {
       const view = await mount(h(DbKindIcon, props));
-      for (const path of view.container.querySelectorAll('path')) expect(path.getAttribute('fill'), JSON.stringify(props)).toMatch(/^#[0-9a-f]{6}$/);
+      const [mark, lines] = view.container.querySelectorAll('path');
+      expect(mark.getAttribute('style'), JSON.stringify(props)).toMatch(/fill: color-mix\(in srgb, #[0-9a-f]{6} var\(--ink-share\), var\(--text-primary\)\)/);
+      if (lines) expect(lines.getAttribute('fill')).toBe('#ffffff');
       await view.unmount();
     }
   });

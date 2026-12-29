@@ -1,11 +1,11 @@
 // Screenshots of every screen of the app (scripts/screens/tour.mjs) on the demo workspace (scripts/demo-workspace.mjs), at
 // each scale: the before and after screenshots of 1.3.0. Never uses an installed app's data or AI models.
 //
-//   npm run build:check && node scripts/capture-screens.mjs [--label <name>] [--out <dir>] [--only a,b] [--scales 1,1.5] [--lang <app language>] [--size 1600x1000]
+//   npm run build:check && node scripts/capture-screens.mjs [--label <name>] [--out <dir>] [--only a,b] [--scales 1,1.5] [--lang <app language>] [--theme light|dark] [--size 1600x1000]
 //
-// Defaults: label `run`, out `<SHOTS>/screens`, scales `1,1.5`, lang `pl`, size `1600x1000` (CSS pixels at scale 1; the window
+// Defaults: label `run` (`run-<theme>` with --theme, else the app has the theme of Windows), out `<SHOTS>/screens`, scales `1,1.5`, lang `pl`, size `1600x1000` (CSS pixels at scale 1; the window
 // itself is at least 800x500). Writes `<out>/<label>/<scale*100>/<name>.png` and
-// `<out>/<label>/manifest.json` = { label, commit, scales, screens: [{ name, mode, files, error? }] } (files relative to
+// `<out>/<label>/manifest.json` = { label, commit, scales, theme, screens: [{ name, mode, files, error? }] } (files relative to
 // `<out>/<label>`). A screen that needs a development feature switch runs with MC_FEATURES (its `feature`); a `fresh` screen
 // runs on a second app over an empty data dir, the Agent mode screens on one with seeded threads. Exit code 1 when any screen has an error, 2 on bad arguments.
 import { execFileSync } from 'node:child_process';
@@ -15,12 +15,15 @@ import { CELL, createDemoWorkspace, launchDemoApp, resetView, STORE } from './de
 import { ROOT, SHOTS, requireBuild } from './real-app.mjs';
 import { resetAgentView } from './screens/agent-demo.mjs';
 import { SCREENS } from './screens/tour.mjs';
+import { themeArg } from './tokens-lib.mjs';
 
 const argv = process.argv.slice(2);
 const flag = (name, fallback) => { const i = argv.indexOf(name); return i >= 0 && argv[i + 1] !== undefined ? argv[i + 1] : fallback; };
-const usage = (message) => { console.error(`${message}\nusage: node scripts/capture-screens.mjs [--label <name>] [--out <dir>] [--only a,b] [--scales 1,1.5] [--lang <app language>] [--size 1600x1000]`); process.exit(2); };
+const usage = (message) => { console.error(`${message}\nusage: node scripts/capture-screens.mjs [--label <name>] [--out <dir>] [--only a,b] [--scales 1,1.5] [--lang <app language>] [--theme light|dark] [--size 1600x1000]`); process.exit(2); };
 
-const label = flag('--label', 'run');
+let theme = null;
+try { theme = themeArg(argv); } catch (error) { usage(error.message); }
+const label = flag('--label', theme ? `run-${theme}` : 'run');
 const out = resolve(flag('--out', join(SHOTS, 'screens')));
 const lang = flag('--lang', 'pl');
 const scales = flag('--scales', '1,1.5').split(',').map((s) => Number(s.trim()));
@@ -50,7 +53,7 @@ async function launch(ws, group) {
   if (features.length) extraEnv.MC_FEATURES = features.map((f) => `${f}=on`).join(',');
   if (group[0].prepare) Object.assign(extraEnv, await group[0].prepare(ws));
   if (group[0].fresh) extraEnv.MC_DATA_DIR = mkdtempSync(join(ws.root, 'fresh-'));
-  const app = await launchDemoApp(ws, { extraEnv });
+  const app = await launchDemoApp(ws, { extraEnv, theme });
   try {
     if (group[0].mode === 'agent') await app.until(`!!window.__mc && ${STORE}.ready === true`, 'the app', 60000);
     else if (!group[0].fresh) await app.until(`!!window.mc && !!window.__mc && document.querySelectorAll(${JSON.stringify(CELL)}).length === 5`, 'the Agents grid', 60000);
@@ -114,7 +117,7 @@ try {
 }
 
 const manifest = {
-  label, commit, scales,
+  label, commit, scales, theme,
   screens: [...results.values()].map(({ name, mode, files, errors }) => ({ name, mode, files, ...(errors.length ? { error: errors.join('; ') } : {}) })),
 };
 writeFileSync(join(labelDir, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);

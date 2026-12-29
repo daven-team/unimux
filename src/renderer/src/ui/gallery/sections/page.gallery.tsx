@@ -1,7 +1,7 @@
 // Gallery: page. PageFrame with its content and in each of its states, the drawings of PageArt, and an empty page with long
 // German texts at 320 px.
 import { useState, type CSSProperties, type ReactNode } from 'react';
-import { ExampleList } from '../../ExampleRow';
+import { ExampleList } from '../../ExampleList';
 import { Icon } from '../../Icon';
 import { Item } from '../../Item';
 import { PageArt } from '../../PageArt';
@@ -28,7 +28,7 @@ function Usage() {
     <PageFrame
       title="Usage" width="list" more={more} primary={{ label: 'Add', icon: 'plus', onClick: noop }}
       controls={<SegmentedControl ariaLabel="Period" value={days} onChange={setDays} options={[{ value: '7', label: '7 days' }, { value: '30', label: '30 days' }]} />}
-      tabs={{ value: tab, onChange: setTab, ariaLabel: 'Split by', tabs: [{ id: 'model', label: 'Model' }, { id: 'project', label: 'Project' }] }}
+      tabs={{ value: tab, onChange: setTab, ariaLabel: 'Pages', tabs: [{ id: 'model', label: 'This week' }, { id: 'project', label: 'Releases' }] }}
     >
       <PanelList ariaLabel="Models"><Item title="Sonnet" meta="$8.10" /><Item title="Codex" meta="$4.75" /></PanelList>
     </PageFrame>

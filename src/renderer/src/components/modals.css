@@ -30,24 +30,17 @@
   font-family: var(--font-mono); font-size: var(--text-sm); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere;
 }
 
-/* The history: the tabs and the search stay, the list scrolls. */
+/* The history: the views and the search stay, the list scrolls. */
 .modals-history > .ui-dialog__body { display: flex; flex-direction: column; gap: var(--space-4); overflow: hidden; }
-.modals-history .ui-tabs, .modals-history .ui-input { flex: none; }
+.modals-history .ui-input { flex: none; }
+.modals-history-tabs { flex: none; align-self: flex-start; }
 .modals-history-list { padding: 0; }
 .modals-history-list > .ui-item { flex: none; }
 /* The actions are the point of a row here, so they do not wait for the pointer. */
 .modals-history-list .ui-item-actions { gap: var(--space-2); opacity: 1; }
 
-/* The colour and icon choices: one button per choice, the chosen one ringed. The swatches show the user's palette. */
-.modals-colors { display: flex; flex-wrap: wrap; gap: var(--space-4); }
-.modals-colors > button {
-  display: grid; place-items: center; box-sizing: border-box; margin: 0; padding: 0; border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm); background: var(--surface-field); color: var(--text-primary); font-family: var(--font-ui); cursor: pointer;
-}
-.modals-colors > button { width: var(--control-h-sm); height: var(--control-h-sm); }
-.modals-colors > button[aria-pressed='true'] { border: 2px solid var(--text-primary); }
-.modals-colors > button:focus-visible, .modals-avatar > button:focus-visible {
-  outline: 1px solid var(--accent); outline-offset: 1px; box-shadow: var(--focus-ring);
+.modals-avatar > button:focus-visible {
+  outline: 1px solid var(--focus-line); outline-offset: 1px; box-shadow: var(--focus-ring);
 }
 
 /* The project editor: the icon (a button that picks an image) beside the name, and the row as the project list shows it. */
@@ -59,7 +52,7 @@
 .modals-avatar > button { position: relative; display: block; margin: 0; padding: 0; border: 0; border-radius: var(--radius-lg); background: transparent; cursor: pointer; }
 .modals-avatar-edit {
   position: absolute; right: calc(var(--space-2) * -1); bottom: calc(var(--space-2) * -1); display: grid; place-items: center;
-  width: var(--control-h-sm); height: var(--control-h-sm); box-sizing: border-box; border: 1px solid var(--border-subtle);
+  width: var(--control-h-xs); height: var(--control-h-xs); box-sizing: border-box; border: 1px solid var(--border-subtle);
   border-radius: var(--radius-sm); background: var(--surface-field); color: var(--text-primary);
 }
 .modals-project-sample { max-width: 100%; }

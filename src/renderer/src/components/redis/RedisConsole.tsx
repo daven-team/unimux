@@ -2,7 +2,7 @@
 // completion (Tab), replies rendered by type (simple, error, integer, bulk with a binary marker, nested arrays, nil, maps; big
 // replies shown in parts with "show more"), dangerous commands asked about first (the command and where it runs shown), refusals
 // of blocking and subscribe commands with a hint, read-only refusals with an explicit override, Ctrl+L clears.
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { create } from 'zustand';
 import { dbEndpoint } from '../../../../shared/db';
 import { parseRedisCommandLine, redisCommandName, redisDataDisplay, type RedisData, type RedisReply } from '../../../../shared/dbRedis';
@@ -11,7 +11,7 @@ import { useI18n } from '../../i18n';
 import { askChoice, toast } from '../../store';
 import { CopyButton } from '../CopyButton';
 import { connectionOf, onCarryTab, onForgetTab, openRedisTab, resultText, whereText, withTab } from '../../redis/redisClient';
-import { Button } from '../../ui';
+import { Button, Suggest } from '../../ui';
 import { RedisHead } from './RedisHead';
 import type { RedisViewProps } from './RedisTabView';
 
@@ -59,6 +59,7 @@ export default function RedisConsole({ tabId, ref }: RedisViewProps) {
   const [pick, setPick] = useState(0);
   const input = useRef<HTMLInputElement>(null);
   const log = useRef<HTMLDivElement>(null);
+  const listId = useId();
   const suggestions = useMemo(() => completeCommand(line), [line]);
   useEffect(() => { input.current?.focus(); }, []);
   useEffect(() => { const el = log.current; if (el) el.scrollTop = el.scrollHeight; }, [output.length]);
@@ -151,12 +152,12 @@ export default function RedisConsole({ tabId, ref }: RedisViewProps) {
       </div>
       <div className="redis-console-input">
         {suggestions.length > 0 && (
-          <ul data-testid="redis-suggest" className="redis-suggest" role="listbox" aria-label={tr('Podpowiedzi')}>
-            {suggestions.map((s, i) => <li key={s} role="option" aria-selected={i === pick} className={i === pick ? 'on' : ''} onMouseDown={(e) => { e.preventDefault(); setLine(`${s} `); input.current?.focus(); }}>{s}</li>)}
-          </ul>
+          <Suggest id={listId} testId="redis-suggest" className="redis-suggest" ariaLabel={tr('Podpowiedzi')} active={pick} onActive={setPick}
+            items={suggestions.map((s) => ({ id: s, label: s }))} onPick={(i) => { setLine(`${suggestions[i]} `); input.current?.focus(); }} />
         )}
         <span className="redis-prompt" data-user-color="">db{ref.db}&gt;</span>
-        <input ref={input} data-testid="redis-console-line" className="redis-console-line" value={line} spellCheck={false} autoComplete="off" aria-label={tr('Polecenie Redis')} readOnly={busy} aria-busy={busy}
+        <input ref={input} data-testid="redis-console-line" className="redis-console-line" value={line} spellCheck={false}
+          role="combobox" aria-autocomplete="list" aria-expanded={suggestions.length > 0} aria-controls={suggestions.length > 0 ? listId : undefined} aria-activedescendant={suggestions.length > 0 ? `${listId}-${pick}` : undefined} autoComplete="off" aria-label={tr('Polecenie Redis')} readOnly={busy} aria-busy={busy}
           placeholder={output.length ? '' : 'GET user:1'} onChange={(e) => { setLine(e.target.value); setAt(null); }} onKeyDown={onKey} />
         {busy && <span className="redis-dim">{tr('Wykonywanie…')}</span>}
       </div>

@@ -299,7 +299,7 @@ export const SCREENS = [
   {
     name: 'ssh-session', mode: 'cli',
     async open(app) {
-      await selectGrid(app, 'servers');
+      await selectGrid(app, 'logs');
       await app.until(`${visibleSshCells}.length === 2`, 'two SSH cells');
       if (await app.evaluate(`${visibleSshCells}.some((c) => !!c.querySelector(${js(tid('ssh-card-connect'))}))`)) await connectSshCells(app, 'ssh-session');
       await app.until(`${visibleSshCells}.some((c) => !c.querySelector(${js(SSH_CARD)})) && ${has(`${tid('ssh-bar')} ${tid('ssh-bar-mem')}`)}`, 'web-2 connected');

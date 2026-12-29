@@ -30,7 +30,7 @@ import { PanelList, PanelToolbar } from '../ui/Panel';
 import { Problem } from '../ui/Problem';
 import { SearchField } from '../ui/SearchField';
 import { Skeleton } from '../ui/Skeleton';
-import { Tabs } from '../ui/Tabs';
+import { SegmentedControl } from '../ui/SegmentedControl';
 import type { MenuItem } from '../ui/types';
 import { useWaitClock } from '../waitClock';
 import { AgentAvatar, AgentAvatarPair, useAgentJob } from './AgentAvatar';
@@ -219,7 +219,7 @@ function AgentRows({ row: { agent, chats }, group, groups, drag, step, projectNa
         aria-keyshortcuts={step && MOVE_KEYS}
         aria-expanded={canFold || isSearch && shown.length > 0 ? isUnfolded : undefined}
         testId={`agent-item-${agentRefSlug(agentRef)}`}
-        media={<AgentAvatar agent={agent} mood={moodOf(answers.unread > 0 || answers.isUnseen ? open : open.map((t) => ({ ...t, unread: 0 })), agent)} size="md" mark={faceMark(spoken) ?? (broken ? 'error' : undefined)} />}
+        media={<AgentAvatar agent={agent} mood={moodOf(answers.unread > 0 || answers.isUnseen ? open : open.map((t) => ({ ...t, unread: 0 })), agent)} size="lg" isStill mark={faceMark(spoken) ?? (broken ? 'error' : undefined)} />}
         name={agent.name}
         mark={[...(mark ? [mark] : []), ...(project ? [project] : [])].join(' · ') || null}
         about={about}
@@ -363,7 +363,7 @@ function GroupRow({ row, agents, drag, step, projectName, isFolded, threads, now
         aria-keyshortcuts={step && MOVE_KEYS}
         aria-expanded={canFold ? !isFolded : undefined}
         testId={`channel-item-${channel.id}`}
-        media={<AgentAvatarPair agents={[lead, member]} size="md" />}
+        media={<AgentAvatarPair agents={[lead, member]} size="lg" />}
         name={name}
         nameField={isRenaming ? (
           // A click into the field does not open the chat, and its menu is the one for text.
@@ -428,7 +428,7 @@ function NewAgentRow({ now, onClick }: { now: number; onClick: () => void }) {
     <ListRow
       aria-level={1}
       testId="list-making-agent"
-      media={<AgentAvatar agent={{ provider: 'claude', builtin: false, face: form.face, color: form.color }} size="md" />}
+      media={<AgentAvatar agent={{ provider: 'claude', builtin: false, face: form.face, color: form.color }} size="lg" isStill />}
       name={displayNameOf(form.name, freeName, [])}
       line={form.purpose.trim() ? { text: form.purpose } : null}
       now={now}
@@ -610,16 +610,18 @@ function AllAgents({ activeProjectId }: { activeProjectId: string }) {
                 }]);
               }}
             >
-              <Tabs
+              <SegmentedControl
+                tabs
+                size="sm"
                 ariaLabel={tr('Czaty')}
                 value={tab}
-                onChange={(id) => {
+                onChange={(next) => {
                   kept.current = new Set();
-                  setTab(id === 'unread' ? 'unread' : 'all');
+                  setTab(next);
                 }}
-                tabs={[
-                  { id: 'all', label: tr('Wszystkie'), testId: 'list-tab-all' },
-                  { id: 'unread', label: tr('Nieprzeczytane'), badge: unread.length > 0 ? unread.length : undefined, testId: 'list-tab-unread' },
+                options={[
+                  { value: 'all', label: tr('Wszystkie'), testId: 'list-tab-all' },
+                  { value: 'unread', label: tr('Nieprzeczytane'), badge: unread.length > 0 ? unread.length : undefined, testId: 'list-tab-unread' },
                 ]}
               />
             </div>

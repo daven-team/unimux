@@ -24,5 +24,5 @@ describe('what the small chat loads', () => {
   });
 });
 
-/** Modules of the renderer; the main window has more than a thousand. The last one is the way out of the start screen, which the card of a crash needs. */
-const LIMIT = 213;
+/** Modules of the renderer; the main window has more than a thousand. The last ones are the way out of the start screen, which the card of a crash needs, and the six new parts of `ui/index.ts` (code, group names, suggestions, radios, sliders, colours). */
+const LIMIT = 219;

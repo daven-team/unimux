@@ -5,7 +5,6 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { WINDOW_BG } from '../src/renderer/src/theme/tokens';
 import { mount } from './helpers/dom';
 
 const renderer = resolve(__dirname, '../src/renderer');
@@ -199,7 +198,8 @@ describe('the page of the start screen', () => {
   it('carries the logo inside it, on the colour of the window', () => {
     const logo = /<div id="opening"[\s\S]*?src="data:image\/webp;base64,([^"]+)"/.exec(html)![1];
     expect(Buffer.from(logo, 'base64').equals(readFileSync(resolve(__dirname, '../resources/icon-256.webp')))).toBe(true);
-    expect(/<div id="opening"[^>]*>/.exec(html)![0]).toContain(`background: ${WINDOW_BG}`);
+    // The page is drawn once its styles are there, so the token follows the theme from the first frame on.
+    expect(/<div id="opening"[^>]*>/.exec(html)![0]).toContain('background: var(--surface-chrome)');
   });
 
   // Tauri gives a style element a nonce and puts it into the policy: 'unsafe-inline' no longer counts, and xterm and CodeMirror

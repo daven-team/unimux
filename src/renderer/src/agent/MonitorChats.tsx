@@ -69,8 +69,8 @@ export default function MonitorChats({ cells, onChanged }: { cells: readonly Mon
         // Its own process ends with its chat; what it started can be ended here.
         canEnd={(row) => row.pid !== cell.pid && row.depth > 0}
         onChanged={onChanged}
-        actions={several ? <MoreButton size="sm" testId={`monitor-chats-${cell.pid}`} items={chats.flatMap((thread) => [{ header: titleOf(thread) }, ...itemsOf(thread)])} />
-          : itemsOf(chats[0]).map(({ id, ...item }) => <IconButton key={id} size="sm" testId={`monitor-${id}`} disabled={item.disabled} icon={item.icon} label={item.label} onClick={item.onSelect} />)}
+        actions={several ? <MoreButton size="xs" testId={`monitor-chats-${cell.pid}`} items={chats.flatMap((thread) => [{ header: titleOf(thread) }, ...itemsOf(thread)])} />
+          : itemsOf(chats[0]).map(({ id, ...item }) => <IconButton key={id} size="xs" testId={`monitor-${id}`} disabled={item.disabled} icon={item.icon} label={item.label} onClick={item.onSelect} />)}
       />
     );
   });

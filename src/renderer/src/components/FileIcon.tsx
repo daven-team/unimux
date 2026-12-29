@@ -1,6 +1,7 @@
 import { useId, type ReactNode } from 'react';
 import { fileIconId, pixelPath, type FileIconId } from '../../../shared/fileIcons';
 import { FILE_TYPE_COLORS } from '../theme/brandColors';
+import { ink } from '../theme/tokens';
 import './file-workspace.css';
 
 // Every glyph is drawn for a 16 px box at 1:1 (never scaled): fills sit on whole pixels and 1 px outlines on half
@@ -167,10 +168,10 @@ const GLYPHS: Record<FileIconId, Glyph> = {
   tsconfig: { body: () => pixels(word('TS', 0) + GEAR_BADGE) },
   jsconfig: { body: () => pixels(word('JS', 0) + GEAR_BADGE) },
   vite: {
-    body: () => <>{strokes('M1.5 2.5h13L8 14.5z')}<path d="M9 4 6 8.5h2.2L7.3 12l2.9-4.5H8z" fill={FILE_TYPE_COLORS['vite-bolt']} /></>,
+    body: () => <>{strokes('M1.5 2.5h13L8 14.5z')}<path d="M9 4 6 8.5h2.2L7.3 12l2.9-4.5H8z" style={{ fill: ink(FILE_TYPE_COLORS['vite-bolt']) }} /></>,
   },
   vitest: {
-    body: () => <><path d="M1 3h3.5L8 9l3.5-6H15L8 14z" /><path d="M8.8 1.5 6 6.5h2l-.8 3.5 3.3-5h-2z" fill={FILE_TYPE_COLORS['vite-bolt']} /></>,
+    body: () => <><path d="M1 3h3.5L8 9l3.5-6H15L8 14z" /><path d="M8.8 1.5 6 6.5h2l-.8 3.5 3.3-5h-2z" style={{ fill: ink(FILE_TYPE_COLORS['vite-bolt']) }} /></>,
   },
   vue: { body: () => <path d="M1 2h3.2L8 8.5 11.8 2H15L8 14z" /> },
   svelte: { body: letters('S') },
@@ -181,7 +182,7 @@ export function FileTypeIcon({ id }: { id: FileIconId }) {
   const maskId = `fi${useId().replace(/[^\w-]/g, '')}`;
   const glyph = GLYPHS[id];
   return (
-    <span className="file-type-icon" data-icon={id} style={{ color: FILE_TYPE_COLORS[id] }} aria-hidden="true">
+    <span className="file-type-icon" data-icon={id} style={{ color: ink(FILE_TYPE_COLORS[id]) }} aria-hidden="true">
       <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" fillRule="evenodd">{glyph.body(maskId)}</svg>
     </span>
   );

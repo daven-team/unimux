@@ -7,26 +7,23 @@
 /* The rail: the tile of the list and the tiles of the pages, always visible; the list sits to its right. */
 .rail { display: flex; flex: none; flex-direction: column; width: 48px; min-height: 0; border-right: 1px solid var(--border-subtle); }
 .sidebar.collapsed .rail { border-right: 0; }
-/* The tile height, gap and padding are what shared/railLayout.ts counts with. No tile backgrounds: hovering only brightens the
-   icon; the open panel's tile has a bright icon and a thin bar at the rail's edge. */
-.rail-tiles { display: flex; flex-direction: column; align-items: stretch; gap: 2px; padding: 6px 0; }
+/* The tile height, gap and padding are what shared/railLayout.ts counts with. A tile is a square in the middle of the rail; the
+   open one has the grey of what is chosen. */
+.rail-tiles { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 0; }
 /* The pages are a named group of their own, under a thin line (RAIL_DIVIDER_PX counts it). */
-.rail-group { display: flex; flex-direction: column; gap: 2px; }
-.rail-divider { flex: none; height: 1px; margin: var(--space-2) var(--space-5); background: var(--border-subtle); }
+.rail-group { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.rail-divider { flex: none; align-self: stretch; height: 1px; margin: var(--space-2) var(--space-5); background: var(--border-subtle); }
 .rail-tile {
-  position: relative; display: grid; place-items: center; width: 100%; height: 36px; margin: 0; padding: 0; border: 0; border-radius: 0;
-  background: transparent; color: var(--text-secondary); cursor: pointer; transition: color var(--dur-fast) var(--ease-standard);
+  position: relative; display: grid; flex: none; place-items: center; width: 36px; height: 36px; margin: 0; padding: 0; border: 0; border-radius: var(--radius-sm);
+  background: transparent; color: var(--text-secondary); cursor: pointer; transition: background-color var(--dur-fast) var(--ease-standard), color var(--dur-fast) var(--ease-standard);
 }
 .rail-tile svg { width: 20px; height: 20px; stroke-width: 1.5; shape-rendering: geometricPrecision; }
 /* What describes the tile to a screen reader: its badge, which has a place of its own. */
 .rail-count { display: contents; }
-.rail-tile:hover, .rail-tile.on { color: var(--text-primary); }
-.rail-tile.on::before {
-  content: ''; position: absolute; top: var(--space-4); bottom: var(--space-4); left: 0; width: var(--tab-indicator);
-  border-radius: 0 var(--space-1) var(--space-1) 0; background: var(--accent);
-}
-.rail-tile:focus-visible { border-radius: var(--radius-sm); outline: 1px solid var(--accent); outline-offset: -4px; box-shadow: var(--focus-ring); }
-.rail-tile[aria-disabled="true"], .rail-tile[aria-disabled="true"]:hover { color: var(--text-secondary); opacity: .4; cursor: default; }
+.rail-tile:hover { background: var(--surface-hover); color: var(--text-primary); }
+.rail-tile.on { background: var(--surface-selected); color: var(--text-primary); }
+.rail-tile:focus-visible { outline: 1px solid var(--focus-line); outline-offset: -1px; box-shadow: var(--focus-ring); }
+.rail-tile[aria-disabled="true"], .rail-tile[aria-disabled="true"]:hover { background: transparent; color: var(--text-secondary); opacity: .4; cursor: default; }
 
 /* The open panel, and the box a list fills it with (ProjectsPanel, LazyScreen). */
 .side-panel { position: relative; display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }

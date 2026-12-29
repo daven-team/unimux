@@ -3,7 +3,7 @@
 import { useState, type CSSProperties, type ReactNode } from 'react';
 import { Button } from '../../Button';
 import { DetailForm, FormGroup, FormMore, FormRow } from '../../DetailForm';
-import { ExampleList, ExampleRow } from '../../ExampleRow';
+import { ExampleList } from '../../ExampleList';
 import { Field } from '../../Field';
 import { Icon } from '../../Icon';
 import { Input } from '../../Input';
@@ -78,15 +78,13 @@ export const section: GallerySection = {
         <div style={{ ...box, width: NARROW, height: 480, background: 'var(--surface-sidebar)' }}><Connection name="Connection in the panel" /></div>
         <div style={{ ...box, width: NARROW, height: 520, background: 'var(--surface-sidebar)' }}><Connection name="Verbindung" german wrongMore problem={<Problem raw={RAW}>Der Server hat die Verbindung abgelehnt.</Problem>} /></div>
       </div>
-      <h3 className="ui-gallery-group-title">ExampleRow</h3>
+      <h3 className="ui-gallery-group-title">ExampleList</h3>
       <div style={side}>
         <Examples />
-        <div style={{ ...column, gap: 'var(--space-2)', width: NARROW }}>
-          <ExampleRow className="is-hover" text="Zeig mir in einem Diagramm meine Commits der letzten vierzehn Tage" onSend={noop} onFill={noop} hints={hints} />
-          <ExampleRow className="is-focus" text="Zeichenkettenverkettungsoperatorüberladungsbeispiel erklären" onSend={noop} onFill={noop} hints={hints} />
-          <ExampleRow text="Fasse die Datei {{Datei}} zusammen" onSend={noop} onFill={noop} hints={hints} />
-          <ExampleRow disabled text="Prüfe meine Änderungen" onSend={noop} onFill={noop} hints={hints} />
+        <div style={{ width: NARROW }}>
+          <ExampleList ariaLabel="Beispiele" examples={['Zeig mir in einem Diagramm meine Commits der letzten vierzehn Tage', 'Zeichenkettenverkettungsoperatorüberladungsbeispiel erklären', 'Fasse die Datei {{Datei}} zusammen']} onSend={noop} onFill={noop} hints={hints} />
         </div>
+        <div style={{ width: NARROW }}><ExampleList disabled ariaLabel="Examples while it works" examples={['Prüfe meine Änderungen']} onSend={noop} onFill={noop} hints={hints} /></div>
       </div>
       <h3 className="ui-gallery-group-title">Problem</h3>
       <div style={side}>

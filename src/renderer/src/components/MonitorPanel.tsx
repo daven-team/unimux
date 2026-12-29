@@ -81,8 +81,8 @@ function CellBlock({ cell, of, label, project, onChanged }: { cell: MonitorCell;
       canEnd={(row) => !CONSOLE_HOST.test(row.name)}
       onChanged={onChanged}
       actions={<>
-        <IconButton icon="eye" size="sm" label={tr('Pokaż komórkę')} onClick={() => focusCell(cell.cellId)} />
-        <IconButton icon="refresh" size="sm" label={tr('Uruchom ponownie')} onClick={() => { restartCell(cell.cellId, of.session ? 'resume' : 'new'); onChanged(); }} />
+        <IconButton icon="eye" size="xs" label={tr('Pokaż komórkę')} onClick={() => focusCell(cell.cellId)} />
+        <IconButton icon="refresh" size="xs" label={tr('Uruchom ponownie')} onClick={() => { restartCell(cell.cellId, of.session ? 'resume' : 'new'); onChanged(); }} />
       </>}
     />
   );

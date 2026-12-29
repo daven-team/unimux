@@ -1,5 +1,5 @@
 /* The small chat lies in the shape that the dock or the island draws under its window, and has the colour of that shape. */
-:root { --toast-lift: 72px; --surface-page: var(--surface-chrome); }
+:root { --toast-lift: 72px; --surface-page: var(--surface-desk); }
 html, body, #root { background: transparent; }
 /* Its words come once the shape has grown, and are gone before it goes back. */
 #root { opacity: 1; transition: opacity 80ms linear var(--dur-base); }

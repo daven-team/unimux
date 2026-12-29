@@ -83,13 +83,13 @@ describe('caption painting (W1)', () => {
 
   it('fills the container with the overlay colour and the glyphs with the symbol colour', () => {
     const fills = paint({});
-    expect(fills[0]).toEqual({ style: '#131416', x: 963, y: 1, w: 137, h: 35 });
+    expect(fills[0]).toEqual({ style: '#121212', x: 963, y: 1, w: 137, h: 35 });
     expect(fills.some((f) => f.style === '#8a8a8a')).toBe(true);
     for (const f of fills) expect(f.x).toBeGreaterThanOrEqual(963);
   });
 
   it('leaves the bottom line of the title bar to the page, except under a hover fill', () => {
-    expect(paint({}, 1)[0]).toEqual({ style: '#131416', x: 963, y: 1, w: 137, h: 34 });
+    expect(paint({}, 1)[0]).toEqual({ style: '#121212', x: 963, y: 1, w: 137, h: 34 });
     expect(paint({ hover: { close: 1 } }, 1).some((f) => f.x === 1055 && f.y === 1 && f.h === 35)).toBe(true);
   });
 
@@ -126,7 +126,7 @@ describe('caption hover fade (W1)', () => {
 
 describe('foreground comparison of verify-caption (1.3.0)', () => {
   const REF_BG = [0x0d, 0x0d, 0x0d];
-  const OUR_BG: number[] = hexRgb('#131416');
+  const OUR_BG: number[] = hexRgb('#121212');
   const GLYPH = 0x8a;
   const isRed = (d: Buffer, i: number) => d[i] - d[i + 1] > 100;
   /** The reference as 1.3.0 paints it: grey pixels are the glyph colour blended over the new background, the rest is opaque. */

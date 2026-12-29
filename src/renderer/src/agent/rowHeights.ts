@@ -12,7 +12,7 @@ const OTHER_ESTIMATE = 48;
 /** The space under a row and inside a bubble (`messageList.css`, `cards.css`). */
 const ROW_GAP = 12;
 /** One step, and the line above a message that says when it was written. */
-const STEP_LINE = 24;
+const STEP_LINE = 28;
 const STAMP = 28;
 const BUBBLE_SIDES = 24;
 /** Each request more in the row of those nobody answered. */
