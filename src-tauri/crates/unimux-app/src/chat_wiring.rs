@@ -95,6 +95,7 @@ fn ensure_made(ctx: &Arc<AppContext>, make: impl FnOnce() -> Arc<ChatService>) -
         tokio::spawn(async move { conductor.tasks_changed().await });
     }
     if is_new {
+        crate::orchestration::talk::install(ctx, &chat);
         // Its chats of the last run are there now, and nothing about them changes.
         ctx.desk.app_changed();
     }

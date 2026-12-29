@@ -878,7 +878,7 @@ async fn work(
     };
     let target = text.target.clone();
     // The app writes its own record of a start that the pause held.
-    let is_start = (def.group, def.action) == ("agents", "start");
+    let is_start = def.group == "agents" && matches!(def.action, "start" | "send");
     // Before the question of the action: a yes to that would be for nothing.
     if held && let Err(e) = app.resume(&call).await {
         if !is_start {

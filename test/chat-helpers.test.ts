@@ -86,6 +86,12 @@ describe('where the agents a turn started stand', () => {
     const held = applyPage(createThreadModel('t'), { ...pageOf('t', turn(3).slice(1)), cursor: 'c', hasOlder: true }, 'tail');
     expect(place(held, [{ id: 'x', at: 250, isActive: false }])[1]).toEqual(['x']);
   });
+  it('has one place for an agent that the chat started and wrote to again', () => {
+    const m = model(1, 2);
+    const sent = { key: 'sent:k', kind: 'helpers', entryIds: [], version: 0, threads: ['x'] } as ChatRow;
+    const shown = (id: string) => withHelpers([...rowsOf(m, folding), sent], m, [{ id, at: 250, isActive: true }]).rows.includes(sent);
+    expect([shown('x'), shown('y')]).toEqual([false, true]);
+  });
   it('is nowhere for one of a turn that is not held, unless it still works', () => {
     expect(place(model(2, 3), [{ id: 'x', at: 150, isActive: false }])).toEqual([['t:2:0', 'a2', 't:3:0', 'a3'], []]);
     expect(place(model(2, 3), [{ id: 'x', at: 150, isActive: true }])[1]).toEqual(['x']);

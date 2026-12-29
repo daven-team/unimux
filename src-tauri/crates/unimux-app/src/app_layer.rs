@@ -79,6 +79,9 @@ pub fn compose(facts: &Facts) -> String {
         "Numbers worth a look can be a chart: a fenced block with the language chart, first lines like type: bar (or line, area, donut, stackedBar) and title: ..., then an empty line and CSV with a header."
             .to_string(),
     );
+    if facts.has_tools && !facts.is_run {
+        lines.push("The user's other agents work with you: write to one with the unimux tool agents, {action:\"send\", agentRef, message}, found like chat. Its answer comes back as your next message.".to_string());
+    }
     lines.push(if facts.is_run {
         "An automatic run started this chat and nobody waits at the screen: do not ask, decide what is easy to undo yourself and say what you assumed. This holds until the user writes to you here; then the user is there and you may ask."
             .to_string()

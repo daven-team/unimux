@@ -2,7 +2,7 @@
 use std::time::Duration;
 
 use unimux_chat::testing::ScriptStep;
-use unimux_chat::{ApprovalOption, StartThreadRequest, TurnStatus, UserInput};
+use unimux_chat::{ApprovalOption, SendMode, StartThreadRequest, TurnStatus, UserInput};
 use unimux_mcp::apptools::AppTools;
 use unimux_mcp::host::plain_ctx;
 use unimux_providers::ProviderId;
@@ -348,6 +348,27 @@ async fn an_agent_of_a_run_changes_nothing_until_the_user_writes_to_it() {
     assert_eq!(asked_of(&open)["actionKey"], RESUME_ASK);
     answer(&lab.chat, &open, true, None).await;
     starting.await.unwrap().unwrap();
+}
+
+/// The words of another agent are none of the user's, also in a chat that the user started.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_turn_that_another_agent_began_asks_nobody_to_end_a_pause() {
+    let lab = lab().await;
+    let key = thread_key(MINE);
+    lab.factory.release_hold(TurnStatus::Completed);
+    until("the end of the first turn", || lab.ctx.pauses.turn_of(&key, None).is_none()).await;
+    lab.factory.push_turn(vec![ScriptStep::Hold]);
+    let mine = ThreadId(MINE.into());
+    lab.chat.send_from_agent(&mine, "Start it".into(), None).await.unwrap();
+    until("the turn", || lab.ctx.pauses.turn_of(&key, None).is_some()).await;
+    assert_eq!(lab.call("agents", start()).await.unwrap().unwrap_err().describe(), PAUSED);
+    let word = UserInput { text: "Yes, start it".into(), ..Default::default() };
+    lab.chat.send(&mine, word, SendMode::Steer).await.unwrap();
+    let starting = lab.call("agents", start());
+    let open = card(&lab.chat).await;
+    assert_eq!(asked_of(&open)["actionKey"], RESUME_ASK);
+    answer(&lab.chat, &open, false, None).await;
+    assert_eq!(starting.await.unwrap().unwrap_err().describe(), KEPT);
 }
 
 /// A cell that works when the user pauses everything is not to ask at once; after its rest it may.

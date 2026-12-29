@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import talk from './fixtures/agent-talk.json';
 import { ANSWERS_HEADERS, ANSWERS_KEY, isMachineText, machineTextOf, machineTitle } from '../src/shared/machineText';
 import { translate } from '../src/shared/i18n';
 import { LANGUAGES } from '../src/shared/languages';
@@ -39,6 +40,19 @@ describe('what unimux writes to an agent', () => {
         { name: 'Quiet', text: '', isAnswer: true },
       ],
     });
+  });
+
+  it('reads what other agents wrote, and which of them did not answer', () => {
+    const members = (text: string) => (machineTextOf(text) as { members: object[] }).members;
+    expect(machineTextOf(talk.message)).toEqual({ kind: 'talk', members: [{ from: 'thread:t1', name: 'Ann', text: 'Which colour?\n\n```\ncss\n```', isAnswer: true }] });
+    expect(members(talk.answers)).toEqual([
+      { from: 'thread:t2', name: 'Bob', text: '**Blue**\nand white', isAnswer: true },
+      { from: 'thread:t3', name: 'Cid', text: 'it ran into its usage limit.', isAnswer: false },
+      { from: 'thread:t4', name: 'Dan', text: 'Red', isAnswer: true },
+    ]);
+    expect(members(talk.none)).toEqual([{ from: 'thread:t3', name: 'Cid', text: 'its turn failed: no model', isAnswer: false }]);
+    // Cut off anywhere it still is no text of the user.
+    for (const end of [200, 260, 330]) expect(isMachineText(talk.answers.slice(0, end), true), String(end)).toBe(true);
   });
 
   it('reads that an agent goes on after a restart', () => {

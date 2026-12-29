@@ -71,8 +71,8 @@ pub struct Pauses {
 #[derive(Default)]
 struct Book {
     last_turn: u64,
-    /// The turns of the threads that work, and whether the user began them.
-    turns: HashMap<String, (u64, bool)>,
+    /// The turns of the threads that work, and who began them.
+    turns: HashMap<String, (u64, By)>,
     /// The cells that got their prompt from an automation: the turn of it, and the id of the run.
     alone: HashMap<String, (u64, String)>,
     /// Who is not asked any more in this turn.
@@ -81,12 +81,21 @@ struct Book {
     asking: HashMap<String, Arc<tokio::sync::Mutex<()>>>,
 }
 
+/// Who began a turn, or wrote into it last.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum By {
+    User,
+    /// Another agent, whose words are none of the user, also in a chat of theirs.
+    Agent,
+    Other,
+}
+
 impl Pauses {
-    fn begins(&self, thread: &str, by_user: bool) {
+    fn begins(&self, thread: &str, by: By) {
         let mut book = self.book.lock();
         book.last_turn += 1;
         let turn = book.last_turn;
-        book.turns.insert(thread_key(thread), (turn, by_user));
+        book.turns.insert(thread_key(thread), (turn, by));
     }
 
     fn ends(&self, thread: &str) {
@@ -105,7 +114,11 @@ impl Pauses {
     }
 
     pub(crate) fn is_by_user(&self, actor: &str) -> bool {
-        self.book.lock().turns.get(actor).is_some_and(|(_, by_user)| *by_user)
+        self.is_by(actor, By::User)
+    }
+
+    fn is_by(&self, actor: &str, by: By) -> bool {
+        self.book.lock().turns.get(actor).is_some_and(|(_, began)| *began == by)
     }
 
     /// The CLI of a cell took the prompt of a run: until its turn ends, or the user writes there, it works for that run.
@@ -170,7 +183,12 @@ impl TurnObserver {
 impl ThreadObserver for TurnObserver {
     fn turn_started(&self, thread: &ThreadId, origin: TurnOrigin, _text: &str) {
         if let Some(ctx) = self.0.upgrade() {
-            ctx.pauses.begins(&thread.0, matches!(origin, TurnOrigin::User | TurnOrigin::Queue));
+            let by = match origin {
+                TurnOrigin::User | TurnOrigin::Queue => By::User,
+                TurnOrigin::Agent => By::Agent,
+                _ => By::Other,
+            };
+            ctx.pauses.begins(&thread.0, by);
         }
     }
 
@@ -264,7 +282,8 @@ async fn is_users(bridge: &AppBridge, actor: &str) -> bool {
     match caller.kind {
         CallerKind::Thread => {
             let by_user = || bridge.ctx().is_ok_and(|ctx| ctx.pauses.is_by_user(actor));
-            caller.user_started && !caller.automated || by_user()
+            let by_agent = || bridge.ctx().is_ok_and(|ctx| ctx.pauses.is_by(actor, By::Agent));
+            caller.user_started && !caller.automated && !by_agent() || by_user()
         }
         CallerKind::Cell => {
             model::stand_in(&bridge.state(), actor) != Some(Stand::Started) && run_in_cell(bridge, actor).is_none()

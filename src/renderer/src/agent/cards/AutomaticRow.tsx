@@ -5,7 +5,7 @@ import { useI18n } from '../../i18n';
 import { useStore } from '../../store';
 import { Button } from '../../ui/Button';
 import { AssistantMarkdown } from '../AssistantMarkdown';
-import { useAnswerName, useMachineLine } from '../machineLine';
+import { namedWords, useAnswerName, useMachineLine } from '../machineLine';
 import { useThread } from '../threadIndex';
 import type { Entry } from '../threadModel';
 import { useExpanded } from './entries';
@@ -22,11 +22,18 @@ function Answers({ members, nameOf }: { members: readonly MemberAnswer[]; nameOf
   ));
 }
 
+/** What other agents wrote; the line above names the one that is alone. */
+function Talk({ members }: { members: readonly MemberAnswer[] }) {
+  const [{ text, isAnswer }, ...more] = members;
+  if (more.length > 0) return <Answers members={members} nameOf={(name) => name} />;
+  return isAnswer ? <AssistantMarkdown text={text} streaming={false} /> : <p className="chat-automatic__none">{text}</p>;
+}
+
 /** The words of the tasks and messages a notice tells about, while unimux still has them; else the notice itself. */
 function useFullText(text: string, told: MachineText | null): { text: string; isRaw: boolean } {
   const automation = useStore((st) => st.s.automation);
   if (!told) return { text, isRaw: false };
-  if (told.kind === 'answers') return { text: '', isRaw: false };
+  if (told.kind === 'answers' || told.kind === 'talk') return { text: '', isRaw: false };
   if (told.body) return { text: told.body, isRaw: false };
   const words = told.kind !== 'inbox' ? [] : told.items.flatMap(({ what, id }) => (
     what === 'task' ? automation.tasks.find((t) => t.id === id)?.prompt : automation.messages.find((m) => m.id === id)?.text) ?? []);
@@ -51,6 +58,7 @@ export function AutomaticRow({ entry: { id, text, attachments } }: { entry: Extr
       {isOpen && (
         <div className="chat-automatic__text">
           {told?.kind === 'answers' ? <Answers members={told.members} nameOf={nameOf} />
+            : told?.kind === 'talk' ? <Talk members={told.members.map(namedWords)} />
             : full.isRaw ? <p className="chat-automatic__none">{full.text}</p> : <AssistantMarkdown text={full.text} streaming={false} />}
           <AttachedFiles attachments={attachments} />
         </div>

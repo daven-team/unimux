@@ -72,6 +72,7 @@ use crate::usage_feed::{self, LedgerRoute, TurnUsage, add_thread_cost, add_token
 
 mod consent;
 mod listed;
+mod owed;
 mod questions;
 
 use questions::{Answering, Answers};
@@ -237,6 +238,10 @@ pub(crate) enum Cmd {
     IsUserTurn {
         reply: Reply<bool>,
     },
+    /// The thread took the message `id` of another agent ([`crate::talk::OwedState::Sending`]).
+    OwedSent {
+        id: String,
+    },
     /// What the newest page of the thread needs besides the log on disk.
     Tail {
         reply: Reply<TailSnapshot>,
@@ -309,7 +314,9 @@ pub(crate) enum Cmd {
 impl Cmd {
     /// Whether nobody notices when the command waits for the pictures of an answer. All others the user or the app waits for.
     fn has_time(&self) -> bool {
-        use Cmd::{ApprovalDone, AskApp, ConsentGiven, Decided, EditOver, Event, LateMedia, Notice, Stop, ToolApproval};
+        use Cmd::{
+            ApprovalDone, AskApp, ConsentGiven, Decided, EditOver, Event, LateMedia, Notice, OwedSent, Stop, ToolApproval,
+        };
         matches!(
             self,
             Event { .. }
@@ -320,6 +327,7 @@ impl Cmd {
                 | EditOver
                 | LateMedia { .. }
                 | Notice { .. }
+                | OwedSent { .. }
                 | Stop { .. }
                 | ToolApproval { .. }
         )
@@ -610,6 +618,8 @@ struct OpenTurn {
     last_text: Option<String>,
     /// The agent handed files over, so none is looked for in its answer.
     has_handed_over: bool,
+    /// The messages of other agents it answers, by id ([`crate::talk::Owed`]).
+    owes: Vec<String>,
     /// The pictures and files the turn shows.
     shown: Shown,
     next_item: u32,
@@ -1164,6 +1174,7 @@ impl Actor {
             Cmd::IsUserTurn { reply } => {
                 let _ = reply.send(self.turn.as_ref().is_some_and(|turn| turn.has_user));
             }
+            Cmd::OwedSent { id } => self.owed_sent(&id),
             Cmd::Tail { reply } => {
                 let _ = reply.send(self.tail());
             }
@@ -1358,6 +1369,7 @@ impl Actor {
                 let _ = reply.send(self.footprint());
             }
             Cmd::Notice { level, key, params } => self.post_notice(level, key, params),
+            Cmd::OwedSent { id } => self.owed_sent(&id),
             // It goes on.
             Cmd::NotResumed { .. } => {}
             Cmd::ApprovalDone { id, outcome } => self.on_approval_done(id, outcome),
@@ -1438,6 +1450,7 @@ impl Actor {
             | Cmd::KeepForOthers { .. }
             | Cmd::Record { .. }
             | Cmd::Unqueue { .. }
+            | Cmd::OwedSent { .. }
             | Cmd::Rename { .. }
             | Cmd::Tail { .. }
             | Cmd::Footprint { .. } => self.handle_while_starting(cmd),
@@ -1808,6 +1821,7 @@ impl Actor {
             let item_id = turn.next_id();
             if self.is_users(&message) {
                 self.shared.notify(|observer| observer.message_joined(&self.thread, &text));
+                self.owed_heard_user();
             }
             self.name_after(&text);
             self.note_user_message(&text, &attachments, origin);
@@ -2812,6 +2826,7 @@ impl Actor {
         let had_session = self.adapter.is_some();
         self.stop_session().await;
         self.shared.release_session(&self.thread);
+        self.owed_closed();
         if !self.queue.is_empty() {
             self.change_queue(Vec::new());
         }
@@ -2912,7 +2927,11 @@ impl Actor {
         if is_alone {
             self.shared.notify(|observer| observer.begins_alone(&self.thread));
         }
-        let turn_id = self.begin_turn(origin);
+        let turn_id = self.begin_turn(origin, is_alone);
+        let owes = self.owed_begins(origin, &input.text, is_alone);
+        if let Some(turn) = self.turn.as_mut() {
+            turn.owes = owes;
+        }
         self.shared.notify(|observer| observer.turn_started(&self.thread, origin, &input.text));
         self.emit(ThreadEvent::UserMessage {
             item_id: ItemId::of(&turn_id, 0),
@@ -3012,7 +3031,8 @@ impl Actor {
         }
     }
 
-    fn begin_turn(&mut self, origin: TurnOrigin) -> TurnId {
+    /// `is_alone`: nobody wrote the message, or it is none of the user, whatever `origin` says.
+    fn begin_turn(&mut self, origin: TurnOrigin, is_alone: bool) -> TurnId {
         self.end_late_texts();
         self.shown_pictures.clear();
         self.is_counted = false;
@@ -3021,16 +3041,18 @@ impl Actor {
         self.turn = Some(OpenTurn {
             id: id.clone(),
             origin,
-            has_user: automation_origin(origin).is_none(),
+            has_user: automation_origin(origin).is_none() && !is_alone,
             is_stopping: false,
             started_ms: self.now(),
             last_text: None,
             has_handed_over: false,
+            owes: Vec::new(),
             shown: Shown::default(),
             next_item: 1,
             locals: HashMap::new(),
         });
         self.last_turn = Some(id.clone());
+        self.shared.turns.lock().insert(self.thread.clone(), id.clone());
         self.emit(ThreadEvent::TurnStarted { turn_id: id.clone(), origin });
         self.refresh_status();
         id
@@ -3073,6 +3095,8 @@ impl Actor {
         if let Some(after) = self.stopped.take() {
             self.park(&after);
         }
+        self.shared.turns.lock().remove(&self.thread);
+        self.owed_ends(&turn, &status);
         self.count_answer(&turn);
         self.refresh_status();
         self.snapshot_diagnostics();
@@ -3084,6 +3108,8 @@ impl Actor {
             let end = TurnEnd { thread, turn_id: turn.id, origin: turn.origin, status, last_text: turn.last_text };
             self.shared.notify(|observer| observer.turn_ended(&end));
         }
+        // The answers to what it asked may wait for its end.
+        self.shared.answers_changed.notify_one();
     }
 
     /// `input` as a queued message. A message of the user starts its turn as `queue`, every other one keeps its origin.
@@ -3343,6 +3369,7 @@ impl Actor {
     fn emit_queue(&mut self) {
         self.show_queue();
         self.save_queue();
+        self.owed_queue();
     }
 
     fn show_queue(&mut self) {
@@ -3676,10 +3703,11 @@ impl Actor {
                     if self.adapter.as_ref().is_none_or(|adapter| adapter.unsent() == 0) {
                         self.joined_by_user = None;
                     }
-                    if origin == TurnOrigin::Queue && !is_users {
+                    let is_alone = origin == TurnOrigin::Queue && !is_users;
+                    if is_alone {
                         self.shared.notify(|observer| observer.begins_alone(&self.thread));
                     }
-                    self.begin_turn(origin);
+                    self.begin_turn(origin, is_alone);
                     self.shared.notify(|observer| observer.turn_started(&self.thread, origin, ""));
                 }
             }

@@ -56,6 +56,7 @@ use crate::store::{
     ChatDirs, IndexDamage, ThreadIndex, cleanup_orphans, is_live, names_files, open_questions, read_page, read_tail,
     recover_open_turns,
 };
+use crate::talk::Talk;
 use crate::thread::{
     AgentLaunchSpec, AppAsk, ChatThread, DueWorktree, LastMessage, ModelChoice, ModelInfo, ModelList, PersistedEvent,
     StartThreadRequest, ThreadFilter, ThreadPage, ThreadSpawn, ThreadStatus, WorktreeRef,
@@ -303,6 +304,10 @@ pub(crate) struct Shared {
     pub models: ModelBook,
     /// Whether somebody looks at the clock for [`ChatThread::resume_at`].
     pub watches_resumes: Mutex<bool>,
+    /// The turn that runs in each thread.
+    pub turns: Mutex<HashMap<ThreadId, TurnId>>,
+    /// An answer to another agent may be ready to go back ([`ChatService::answers_due`]).
+    pub answers_changed: Arc<Notify>,
 }
 
 /// A thread that `start` is making, or an archived one that gets a new worktree.
@@ -1389,6 +1394,7 @@ impl ChatService {
         let index = ThreadIndex::load(&dirs);
         recover_open_turns(&dirs, &index, deps.now_ms());
         recover_queues(&dirs, &index, deps.now_ms());
+        crate::owing::recover(&dirs, &index);
         let shared = Arc::new_cyclic(|me: &Weak<Shared>| {
             let weak = me.clone();
             let broker = ApprovalBroker::new(Arc::new(move |thread: &ThreadId, id: &RequestId, outcome: &ApprovalOutcome| {
@@ -1431,6 +1437,8 @@ impl ChatService {
                 shutting_down: AtomicBool::new(false),
                 models: ModelBook::default(),
                 watches_resumes: Mutex::default(),
+                turns: Mutex::default(),
+                answers_changed: Arc::default(),
             }
         });
         Arc::new(ChatService { shared })
@@ -1602,6 +1610,7 @@ impl ChatService {
             missed: None,
             user_wrote: false,
             resume_at: None,
+            talk: Talk { chain: 0, owed: req.owed.clone().into_iter().collect() },
         };
         self.shared.index.upsert(thread.clone());
         if req.worktree {
@@ -1615,6 +1624,9 @@ impl ChatService {
                 (Ok(()), TurnOrigin::User) => self.send(&id, message, SendMode::Queue).await,
                 (Ok(()), origin) => self.send_as(&id, message, SendMode::Queue, origin).await,
             };
+            if let Some(owed) = req.owed.filter(|_| sent.is_ok()) {
+                let _ = self.shared.dispatch(&id, Cmd::OwedSent { id: owed.id });
+            }
             if let Err(refused) = sent {
                 self.undo_start(&thread, made_in.as_deref()).await;
                 return Err(refused);
@@ -1762,6 +1774,7 @@ impl ChatService {
             missed: None,
             user_wrote: false,
             resume_at: None,
+            talk: Default::default(),
             ..parent
         };
         shared.index.upsert(thread.clone());
@@ -1856,6 +1869,7 @@ impl ChatService {
             missed: None,
             user_wrote: false,
             resume_at: None,
+            talk: Default::default(),
         };
         shared.index.upsert(thread.clone());
         drop(place);

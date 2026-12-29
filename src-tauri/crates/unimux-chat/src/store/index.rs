@@ -22,6 +22,7 @@ use unimux_core::atomic_write::{AtomicWriteOptions, atomic_write};
 
 use super::{ChatDirs, has_files_of_unknown, is_live, retry_transient};
 use crate::ids::ThreadId;
+use crate::talk::Talk;
 use crate::thread::{AskKind, ChatThread, ThreadAsk, ThreadFilter, ThreadStatus};
 
 /// The debounce of `schedule_save`.
@@ -152,6 +153,23 @@ impl ThreadIndex {
         Some(changed)
     }
 
+    /// Changes what a thread owes to other agents, in one step: its actor and the service both do. Whether that changed it;
+    /// only then the listeners hear of it.
+    pub fn change_talk(&self, id: &ThreadId, change: impl FnOnce(&mut Talk)) -> bool {
+        let changed = {
+            let mut threads = self.inner.threads.lock();
+            let Some(thread) = threads.get_mut(&id.0) else { return false };
+            let before = thread.talk.clone();
+            change(&mut thread.talk);
+            if thread.talk == before {
+                return false;
+            }
+            thread.clone()
+        };
+        self.notify(std::slice::from_ref(&changed), &[]);
+        true
+    }
+
     /// Drops a thread from the index and tells the listeners.
     pub fn remove(&self, id: &ThreadId) -> Option<ChatThread> {
         let removed = self.inner.threads.lock().remove(&id.0)?;
@@ -178,6 +196,11 @@ impl ThreadIndex {
     /// Every thread, archived ones included, most recently updated first.
     pub fn all(&self) -> Vec<ChatThread> {
         self.list(&ThreadFilter { include_archived: true, ..ThreadFilter::default() })
+    }
+
+    /// The threads that owe an answer to another agent ([`crate::talk`]), archived ones included.
+    pub fn owing(&self) -> Vec<ChatThread> {
+        self.inner.threads.lock().values().filter(|t| !t.talk.owed.is_empty()).cloned().collect()
     }
 
     /// The ids of every thread, archived ones included.

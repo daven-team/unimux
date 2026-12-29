@@ -6,14 +6,18 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::{Value, json};
+use unimux_chat::adapter::PermissionLevel;
 use unimux_chat::testing::{FakeDeps, ScriptStep, ScriptedFactory};
-use unimux_chat::{AdapterCaps, ApprovalDecision, ChatService, OpenApproval, SendMode, ThreadStatus, TurnOrigin, UserInput};
+use unimux_chat::{
+    AdapterCaps, AgentLaunchSpec, ApprovalDecision, ChatService, OpenApproval, SendMode, ThreadStatus, TurnOrigin, UserInput,
+};
 use unimux_core::dev_overrides::DevOverrides;
 use unimux_mcp::approval::{WithApproval, thread_key};
 use unimux_mcp::apptools::{AppTools, NO_ANSWER};
 use unimux_mcp::host::plain_ctx;
 use unimux_mcp::tools::{NoTools, ToolHost};
 use unimux_mcp::{AppActions, AppCall, OpError};
+use unimux_providers::ProviderId;
 
 use super::*;
 use crate::chat_wiring::ChatApprovalBridge;
@@ -132,7 +136,24 @@ pub(crate) async fn lab(mut settings: Value) -> Lab {
     )
     .unwrap();
     let factory = ScriptedFactory::new(AdapterCaps::all());
-    let deps = Arc::new(FakeDeps::default().with_project_root("p", &project));
+    // Another agent of the user; the tests that need its file write one.
+    let bob = AgentLaunchSpec {
+        agent_ref: "unimux:bob".into(),
+        provider: ProviderId::new(ProviderId::CLAUDE).unwrap(),
+        model: None,
+        effort: None,
+        permission: PermissionLevel::Ask,
+        is_default_permission: true,
+        instructions: "Look.".into(),
+        skills: Vec::new(),
+        skills_block: None,
+        skill_files: Vec::new(),
+        mcp_servers: Vec::new(),
+        agents_json: None,
+        subagents_without_skills: Vec::new(),
+        strict_mcp: false,
+    };
+    let deps = Arc::new(FakeDeps::default().with_project_root("p", &project).with_agent(bob));
     let chat = ChatService::with_factory(deps, ctx.data_dir.clone(), factory.clone());
     assert!(ctx.chat.set(chat.clone()).is_ok());
     chat.observe(crate::mcp_app::pause::TurnObserver::new(&ctx));
@@ -175,7 +196,7 @@ impl Lab {
     }
 
     /// Whether Claude may use the tool without its own card.
-    async fn passes(&self, tool: &str, input: Value) -> bool {
+    pub(crate) async fn passes(&self, tool: &str, input: Value) -> bool {
         let host = WithApproval::new(Arc::new(NoTools), ChatApprovalBridge::new(&self.ctx, &self.bridge));
         let args = json!({ "tool_name": format!("mcp__unimux__{tool}"), "input": input });
         let asking = tokio::spawn(host.call("approval".into(), Some(args), plain_ctx(&thread_key(MINE), false)));
@@ -668,6 +689,7 @@ async fn every_action_that_asks_sometimes_asks_when_it_owes_a_question() {
         ("skills", json!({ "action": "enable", "skillRef": "project:p:lint" })),
         ("agents", json!({ "action": "update", "agentRef": "unimux:tester", "description": "Tests." })),
         ("agents", json!({ "action": "start", "agentRef": "builtin:claude", "prompt": "Go." })),
+        ("agents", json!({ "action": "send", "agentRef": "unimux:tester", "message": "Go." })),
         ("git", json!({ "action": "clone", "url": "https://x.example/a.git", "dir": empty })),
         ("git", json!({ "action": "init", "dir": new })),
         ("waits", json!({ "action": "create", "name": "ci", "timeoutMinutes": 5 })),

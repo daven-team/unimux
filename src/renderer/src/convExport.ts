@@ -8,7 +8,7 @@ import { NOTE_LIMITS } from '../../shared/notes';
 import { isCliId } from '../../shared/cliStatus';
 import { exportFileName } from '../../shared/noteTools';
 import { findCell, getProfile } from '../../shared/state';
-import { machineLine } from './agent/machineLine';
+import { machineLine, namedWords } from './agent/machineLine';
 import { tr } from './i18n';
 import { addNoteOrTell, openNoteInPanel } from './notesUi';
 import { getS, setUi, toast } from './store';
@@ -44,7 +44,8 @@ export const markdownLabels = (): MarkdownLabels => ({
   machine: (text) => {
     const told = machineTextOf(text);
     if (!told) return null;
-    return { line: machineLine(text), body: told.kind === 'answers' ? told.members.map((m) => `### ${m.name}\n\n${m.text}`).join('\n\n') : told.body };
+    const members = told.kind === 'answers' ? told.members : told.kind === 'talk' ? told.members.map(namedWords) : null;
+    return { line: machineLine(text), body: members ? members.map((m) => `### ${m.name}\n\n${m.text}`).join('\n\n') : 'body' in told ? told.body : '' };
   },
 });
 

@@ -1,4 +1,5 @@
 /** What unimux or another agent wrote to an agent, in one line for a person: in the conversation, in a title and in the queue. */
+import { noAnswerReason, type AgentWords } from '../../../shared/agentTalk';
 import type { ChatThread } from '../../../shared/chat';
 import { agentName } from '../../../shared/conductor';
 import { FROM_LEAD, FROM_USER, machineTextOf, machineTitle, type MachineText, type MemberAnswer } from '../../../shared/machineText';
@@ -40,6 +41,15 @@ function noticeLine({ items: [item, ...more] }: Extract<MachineText, { kind: 'in
   return name ? tr('Zadanie od {name}: {title}', { name, title }) : tr('Nowe zadanie: {title}', { title });
 }
 
+/** What another agent wrote, with the name it goes by now and the words of the window for why it did not answer. */
+export const namedWords = ({ from, name, text, isAnswer }: AgentWords): MemberAnswer => ({ name: senderName(from, undefined) ?? name, text: isAnswer ? text : noAnswerReason(text, tr), isAnswer });
+
+function talkLine(members: readonly MemberAnswer[]): string {
+  if (members.length > 1) return answersLine(members, (name) => name);
+  const [{ name, text }] = members;
+  return tr('Od {name}: {text}', { name, text: text.trim().split('\n', 1)[0] });
+}
+
 /** Who of a group answered, and who did not. */
 function answersLine(members: readonly MemberAnswer[], nameOf: NameOf): string {
   const named = (isAnswer: boolean) => members.filter((m) => m.isAnswer === isAnswer).map(({ name }) => nameOf(name)).join(', ');
@@ -68,6 +78,7 @@ export function machineLine(text: string, thread?: ChatThread, lead?: string, na
     case 'wait': return told.isOver ? tr('Minął czas czekania: {name}', { name: told.name }) : tr('Koniec czekania: {name}', { name: told.name });
     case 'restart': return tr('Agent uruchomiony ponownie wraca do swoich zadań');
     case 'answers': return answersLine(told.members, nameOf);
+    case 'talk': return talkLine(told.members.map(namedWords));
     default: return automaticLine(text, thread);
   }
 }

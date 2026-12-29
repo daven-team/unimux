@@ -54,7 +54,9 @@ impl Actor {
     pub(super) fn count_answer(&mut self, turn: &OpenTurn) {
         self.is_counted = true;
         let has_answer = turn.has_handed_over || turn.last_text.as_ref().is_some_and(|text| !text.trim().is_empty());
-        if has_answer && !self.shared.is_watched(&self.thread) {
+        // An answer that goes back to another agent is no news for the user, unless they wrote into its turn.
+        let is_for_agent = !turn.owes.is_empty() && !turn.has_user;
+        if has_answer && !is_for_agent && !self.shared.is_watched(&self.thread) {
             self.update_thread(|t| t.unread += 1);
         }
     }

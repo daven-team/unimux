@@ -180,7 +180,7 @@ static TABLE: &[Row] = &[
     ),
     row("agents", &["list", "read", "status"], NOTHING, Passes, &[]),
     row("agents", &["create", "update"], "what an agent is told and may do", Sometimes, &[STARTED]),
-    row("agents", &["start"], "an agent with a prompt", Sometimes, &[]),
+    row("agents", &["start", "send"], "an agent with a prompt", Sometimes, &[]),
     row("agents", &["stop"], "ends the work of an agent", Passes, &[]),
     row("agents", &["delete"], "takes away", Asks, &[]),
     row("dashboard", &["list"], NOTHING, Passes, &[]),

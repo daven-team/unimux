@@ -3,7 +3,7 @@ import { parseAgentRef } from './catalog';
 import type { ChatItem } from './chatEvents';
 
 /** A tool of unimux as its server names it, or in the words of a program that has only a title for a call. The one that makes agents mostly stands behind `unimux_more`. */
-const isOurTool = (server: string | null, name: string): boolean => (server === null ? /unimux/i.test(name) : server === 'unimux' && (name === 'agents' || name === 'unimux_more'));
+export const isOurTool = (server: string | null, name: string): boolean => (server === null ? /unimux/i.test(name) : server === 'unimux' && (name === 'agents' || name === 'unimux_more'));
 
 /**
  * How the answer to `agents create` begins (`mcp_app/agents.rs`), and no other one. A chat keeps only the first part of an input,

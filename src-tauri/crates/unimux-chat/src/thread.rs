@@ -11,6 +11,7 @@ use crate::adapter::{PermissionLevel, UserInput};
 use crate::event::{FailKind, ThreadEvent, TitleSource, TurnOrigin};
 use crate::ids::ThreadId;
 use crate::orchestration::AutomationOrigin;
+use crate::talk::{Owed, Talk};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -110,6 +111,9 @@ pub struct ChatThread {
     /// When it goes on by itself after a usage limit, as the user asked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resume_at: Option<i64>,
+    /// What it owes to other agents, and how far their messages go.
+    #[serde(default, skip_serializing_if = "Talk::is_empty")]
+    pub talk: Talk,
 }
 
 impl ChatThread {
@@ -370,6 +374,9 @@ pub struct StartThreadRequest {
     /// The agent that asks for the thread.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spawn: Option<SpawnInfo>,
+    /// Its first message comes from another agent that gets the answer. Only the app itself asks for it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owed: Option<Owed>,
 }
 
 /// Which agent asks for a thread, and the depth the thread gets; the service keeps it as `ChatThread::spawn`.
@@ -580,6 +587,7 @@ mod tests {
             missed: None,
             user_wrote: false,
             resume_at: None,
+            talk: Default::default(),
         };
         let v = serde_json::to_value(&t).unwrap();
         assert_eq!(

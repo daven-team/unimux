@@ -518,7 +518,7 @@ impl AppActions for AppBridge {
     fn resume(&self, call: &AppCall) -> BoxFuture<'static, Result<(), OpError>> {
         let (me, call) = (self.arc(), call.clone());
         Box::pin(async move {
-            let is_start = (call.group.as_str(), call.action.as_str()) == ("agents", "start");
+            let is_start = call.group == "agents" && matches!(call.action.as_str(), "start" | "send");
             if is_start {
                 agents::check_start(&me, &call).await?;
             }

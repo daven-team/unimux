@@ -61,6 +61,9 @@ function turnStarts(m: ThreadModel): { turnId: string; at: number; key: string }
  */
 export function withHelpers(rows: readonly ChatRow[], m: ThreadModel, helpers: readonly Helper[]): { rows: readonly ChatRow[]; last: readonly string[] } {
   if (helpers.length === 0) return { rows, last: [] };
+  // One that the chat started and wrote to again has its place already.
+  const own = new Set(helpers.map(({ id }) => id));
+  rows = rows.filter((row) => row.kind !== 'helpers' || !row.threads?.some((id) => own.has(id)));
   const starts = turnStarts(m);
   // Of a long turn only the end may be held: what it started came before that.
   if (m.hasOlder && starts.length > 0 && starts[0].key !== `${starts[0].turnId}:0`) starts[0].at = -Infinity;
@@ -81,8 +84,8 @@ export function withHelpers(rows: readonly ChatRow[], m: ThreadModel, helpers: r
   }
   if (before.size === 0) return { rows, last };
   const all = rows.flatMap((row): ChatRow[] => {
-    const own = row.entryIds.map((id) => before.get(id)).find((found) => found);
-    return own ? [{ key: `helpers:${own.turnId}`, kind: 'helpers', entryIds: [], version: 0, threads: own.threads }, row] : [row];
+    const started = row.entryIds.map((id) => before.get(id)).find((found) => found);
+    return started ? [{ key: `helpers:${started.turnId}`, kind: 'helpers', entryIds: [], version: 0, threads: started.threads }, row] : [row];
   });
   return { rows: all, last };
 }

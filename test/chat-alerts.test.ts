@@ -4,6 +4,7 @@ import { alertNotice, groupAlerts } from '../src/shared/alertBurst';
 import { defaultAlerts, type AlertDecision, type AlertSettings } from '../src/shared/alerts';
 import type { ChatThread, ChatWireBatch, ThreadsChange } from '../src/shared/chat';
 import type { ThreadEvent } from '../src/shared/chatEvents';
+import talk from './fixtures/agent-talk.json';
 import { chatAlertOf, decideChatAlert, tellsDone } from '../src/shared/chatAlerts';
 import { translate } from '../src/shared/i18n';
 
@@ -153,6 +154,18 @@ describe('the alerts of the chat stream', () => {
       },
       expect.objectContaining({ event: 'done', notify: true }),
     ]]);
+  });
+  it('says nothing of an answer that goes back to another agent, unless the user wrote into its turn', () => {
+    const asked: ThreadEvent = { type: 'userMessage', itemId: 'u', text: talk.message, attachments: [] };
+    const heard = () => raised.mock.calls.splice(0).map(([item]) => item.event);
+    stream('a', asked, done('a:30'));
+    stream('a', done('a:31'));
+    expect(heard()).toEqual(['done']);
+    stream('a', asked, { ...asked, text: 'Light blue, please' }, done('a:32'));
+    // The answers themselves are for the user again.
+    stream('a', { ...asked, text: talk.answers }, done('a:33'));
+    stream('a', asked, { type: 'turnEnded', turnId: 'a:34', status: { status: 'failed', kind: 'provider', message: 'x' }, durationMs: 1 } as never);
+    expect(heard()).toEqual(['done', 'done', 'error']);
   });
   it('tells of a question the agent leaves open, but not again of one whose request ran out', () => {
     const question = { type: 'itemStarted', item: { id: 'q', turnId: 't', startedAt: 1, endedAt: null, kind: 'question', questions: [], state: 'open' } } as never;

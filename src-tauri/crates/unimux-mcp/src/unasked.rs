@@ -116,7 +116,12 @@ static UNASKED: &[Unasked] = &[
     row("grids", &["restore"], Pass::MayAsk, "the agents that start again"),
     row("library", &["update", "send"], Pass::MayAsk, "a prompt that is replaced, or the text that goes to an agent"),
     row("skills", &["create", "update", "enable"], Pass::MayAsk, "the text that agents will follow, unless nothing changes"),
-    row("agents", &["create", "update", "start"], Pass::MayAsk, "what an agent is told and may do, and the limits for one"),
+    row(
+        "agents",
+        &["create", "update", "start", "send"],
+        Pass::MayAsk,
+        "what an agent is told and may do, and the limits for one",
+    ),
     row("routines", &["runNow"], Pass::MayAsk, "an agent with full access"),
     row("workflows", &["run"], Pass::MayAsk, "an agent with full access"),
     row("waits", &["create"], Pass::MayAsk, "a workflow with full access that starts after the wait"),
