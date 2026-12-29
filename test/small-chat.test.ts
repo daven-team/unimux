@@ -165,6 +165,13 @@ describe('the small chat', () => {
     await emit('chat:threads', { upserts: [thread('b', { projectId: 'p2', unread: 3 })], removed: [] });
     await click('small-chat-chats');
     expect(by('small-chat-thread-b')!.textContent).toContain('Nieprzeczytane: 3 · blog');
+    // One that another agent began is among them, and its answer was not for the user; a copy of the agent stands with its first chat.
+    const begunBy = (threadId: string) => ({ spawn: { byThreadId: threadId, depth: 1, at: 1 }, unread: 1 });
+    await press(document.activeElement!, 'Escape');
+    await emit('chat:threads', { upserts: [thread('boss', { agentRef: 'builtin:claude' }), thread('asked', begunBy('boss')), thread('copy', begunBy('b'))], removed: [] });
+    await click('small-chat-chats');
+    expect([by('small-chat-thread-asked')!.textContent, by('small-chat-thread-copy')]).toEqual(['Czat askedsklep', null]);
+    await emit('chat:threads', { upserts: [], removed: ['boss', 'asked', 'copy'] });
     await click('small-chat-thread-b');
     await settle();
     expect(document.activeElement).toBe(field());

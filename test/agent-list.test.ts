@@ -261,18 +261,33 @@ describe('the rows', () => {
     expect(line('agent-item-unimux-tester')).toBe(`Limit do ${at.toLocaleDateString('pl', { day: 'numeric', month: 'long' })}, ${at.toLocaleTimeString('pl', { hour: '2-digit', minute: '2-digit' })}`);
   });
 
-  it('says of the one that started helpers how many work, and lifts it when one of them asks', async () => {
+  it('has the chat that another agent started in the row of its own agent, and says so when it needs the user', async () => {
     const helper = (id: string, o: object = {}) => chat(id, { agentRef: 'unimux:recenzent', spawn: { byThreadId: 'boss', depth: 1, at: 1 }, status: 'working', ...o });
     await have(chat('boss', { ...said('Dzielę pracę', 1), status: 'working' }), helper('h1'), helper('h2'));
     await show();
     expect(line('agent-item-unimux-tester')).toBe('Pracuje z 2 agentami');
-    // They are in no row of their own.
-    expect(rows().filter((id) => id.includes('h1') || id.includes('h2'))).toEqual([]);
+    expect(line('agent-item-unimux-recenzent')).toBe('Pracuje');
     await have(helper('h1', asks('Usunąć plik?')));
-    expect(line('thread-item-boss')).toBe('recenzent: Usunąć plik?');
-    expect(rows().filter((id) => id.startsWith('thread-item-'))).toEqual(['thread-item-boss']);
-    await click(q('thread-item-boss'));
+    expect([line('thread-item-h1'), q('thread-item-h1').querySelector('.list-row__name')!.textContent]).toEqual(['Usunąć plik?', 'recenzent']);
+    expect(rows().filter((id) => id.startsWith('thread-item-'))).toEqual(['thread-item-h1']);
+    // Both are done: the row has the last answer, and a click opens that chat. The answer was for the one that asked.
+    await have(helper('h1', { ...said('test', 5), status: 'idle', unread: 1 }), helper('h2', { ...said('Starsze', 9), status: 'idle', unread: 1 }));
+    await gone('thread-item-h1');
+    expect(q('agent-item-unimux-recenzent').getAttribute('aria-label')).toMatch(/^recenzent, test, \d minut\S* temu$/);
+    expect(q('list-tab-unread').textContent).toBe('Nieprzeczytane');
+    await click(q('agent-item-unimux-recenzent'));
     expect(shown()).toBe('h1');
+  });
+
+  it('lifts the chat that started a copy of its agent when the copy asks', async () => {
+    const copy = (o: object) => chat('copy', { spawn: { byThreadId: 'boss', depth: 1, at: 1 }, ...o });
+    await have(chat('boss', said('Dzielę pracę', 1)), copy({ status: 'working' }));
+    await show();
+    expect(rows().filter((id) => id.includes('copy'))).toEqual([]);
+    await have(copy(asks('Usunąć plik?')));
+    expect(line('thread-item-boss')).toBe('tester: Usunąć plik?');
+    await click(q('thread-item-boss'));
+    expect(shown()).toBe('copy');
   });
 
   it('has every one of 40 agents once, and shows a file that cannot be used', async () => {

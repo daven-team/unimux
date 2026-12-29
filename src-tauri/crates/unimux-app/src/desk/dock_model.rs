@@ -40,11 +40,11 @@ const GOODBYE_MS: i64 = 4_000;
 /// The dock the user has just asked for stays so long over a window, so they see where it goes.
 const ASKED_MS: i64 = 5_000;
 
-/// An agent that has something on the dock: its chats, and those of its helpers that wait for the user.
+/// An agent that has something on the dock: its chats, and those it started as copies of itself that wait for the user.
 struct Group<'a> {
     agent: &'a Agent,
     chats: Vec<&'a ChatThread>,
-    helpers: Vec<&'a ChatThread>,
+    copies: Vec<&'a ChatThread>,
     /// The user has worked with it: an automation alone does not make it one of those used last.
     is_used: bool,
 }
@@ -73,7 +73,7 @@ fn state_of(thread: &ChatThread) -> State {
         () if thread.missed.is_some() => State::Missed,
         () if is_limited || thread.resume_at.is_some() => State::Limit,
         () if thread.standstill.is_some() => State::CutOff,
-        () if thread.unread > 0 => State::Done,
+        () if thread.letters() > 0 => State::Done,
         () => State::Rest,
     }
 }
@@ -98,7 +98,7 @@ type News = (ThreadId, State, u32, i64);
 fn news_of(thread: &ChatThread) -> Option<News> {
     let state = state_of(thread);
     let since = if needs(thread, Seen::default()) { waits_since(thread) } else { 0 };
-    (!matches!(state, State::Rest | State::Limit)).then(|| (thread.id.clone(), state, thread.unread, since))
+    (!matches!(state, State::Rest | State::Limit)).then(|| (thread.id.clone(), state, thread.letters(), since))
 }
 
 fn mood_of(state: State) -> Mood {
@@ -116,7 +116,7 @@ impl<'a> Group<'a> {
     /// The chat of it that has waited for the user the longest.
     fn longest_wait(&self, watched: &HashSet<ThreadId>) -> Option<&'a ChatThread> {
         let waits = |thread: &&&ChatThread| needs(thread, Seen { shown: watched.contains(&thread.id), ..Seen::default() });
-        self.chats.iter().chain(&self.helpers).filter(waits).min_by_key(|thread| waits_since(thread)).copied()
+        self.chats.iter().chain(&self.copies).filter(waits).min_by_key(|thread| waits_since(thread)).copied()
     }
 
     /// The chat whose state is that of the agent.
@@ -131,11 +131,11 @@ impl<'a> Group<'a> {
 
     /// With something of it the agent is on the dock without a pin.
     fn news(&self) -> Vec<News> {
-        self.chats.iter().chain(&self.helpers).filter_map(|thread| news_of(thread)).collect()
+        self.chats.iter().chain(&self.copies).filter_map(|thread| news_of(thread)).collect()
     }
 
     fn unread(&self) -> u32 {
-        self.chats.iter().map(|thread| thread.unread).sum()
+        self.chats.iter().map(|thread| thread.letters()).sum()
     }
 
     fn used_at(&self) -> i64 {
@@ -154,19 +154,20 @@ impl<'a> Group<'a> {
         let failed = |t: &&&ChatThread| t.unseen_failure.is_some_and(|kind| kind != FailKind::Limit);
         self.longest_wait(&HashSet::new())
             .or_else(|| newest.iter().find(failed).copied())
-            .or_else(|| newest.iter().find(|t| t.unread > 0).copied())
+            .or_else(|| newest.iter().find(|t| t.letters() > 0).copied())
             .or_else(|| shown.iter().find_map(|id| newest.iter().find(|t| t.id == *id).copied()))
             .or_else(|| newest.first().copied())
     }
 }
 
-/// The chat that started a helper, or the chat that started that one.
+/// Where a chat stands (`makerOf` of chatList.ts): a copy of an agent that the user never wrote to with the chat that started it,
+/// or with the one that started that; every other chat by itself, whoever started it.
 fn host_of<'a>(thread: &'a ChatThread, threads: &HashMap<&str, &'a ChatThread>) -> &'a ChatThread {
     let mut host = thread;
     // As many steps as there can be; a circle ends too.
     for _ in 0..threads.len() {
         let parent = host.spawn.as_ref().filter(|_| !host.user_wrote).and_then(|spawn| spawn.by_thread_id.as_deref());
-        match parent.and_then(|id| threads.get(id)).filter(|parent| !parent.archived) {
+        match parent.and_then(|id| threads.get(id)).filter(|parent| !parent.archived && parent.agent_ref == host.agent_ref) {
             Some(parent) => host = parent,
             None => break,
         }
@@ -174,29 +175,40 @@ fn host_of<'a>(thread: &'a ChatThread, threads: &HashMap<&str, &'a ChatThread>) 
     host
 }
 
-/// The agents with chats, by the rules of the list: a helper the user never wrote to belongs to the chat that started it, and
-/// one that a machine started shows only what nobody else would tell.
+/// A copy of an agent whose first chat was put away: that brings no chat into the open that was in none before.
+fn lost_its_maker(facts: &Facts, thread: &ChatThread) -> bool {
+    let maker = thread.spawn.as_ref().and_then(|spawn| spawn.by_thread_id.as_ref());
+    maker.and_then(|id| facts.archived.get(id)).is_some_and(|agent_ref| *agent_ref == thread.agent_ref)
+}
+
+/// The agents with chats, by the rules of the list (`isListed` of chatList.ts): a chat that another agent started is one of its
+/// own agent, and a copy or one of an automation or a group shows only what nobody else would tell.
 fn groups(facts: &Facts) -> Vec<Group<'_>> {
     let agents: HashMap<&str, &Agent> = facts.agents.iter().map(|agent| (agent.agent_ref.as_str(), agent)).collect();
     let threads: HashMap<&str, &ChatThread> = facts.threads.iter().map(|thread| (thread.id.0.as_str(), thread)).collect();
     let mut found: Vec<Group> = Vec::new();
     for thread in facts.threads.iter().filter(|thread| !thread.archived) {
         let host = host_of(thread, &threads);
-        let is_helper = host.id != thread.id;
-        let is_plain = thread.user_wrote || thread.automation.is_none() && thread.spawn.is_none() && thread.channel_id.is_none();
+        let is_copy = host.id != thread.id;
+        let is_by_itself = thread.automation.is_none() && thread.channel_id.is_none();
+        let is_used = thread.user_wrote || is_by_itself && thread.spawn.is_none();
         let waits = needs(thread, Seen::default());
-        let is_told = if is_helper { waits } else { is_plain || waits || thread.unseen_failure.is_some() };
+        let is_told = if is_copy {
+            waits
+        } else {
+            is_used || is_by_itself && !lost_its_maker(facts, thread) || waits || thread.unseen_failure.is_some()
+        };
         let Some(agent) = agents.get(host.agent_ref.as_str()).filter(|_| is_told) else { continue };
         let at = found.iter().position(|group| group.agent.agent_ref == agent.agent_ref).unwrap_or_else(|| {
-            found.push(Group { agent, chats: Vec::new(), helpers: Vec::new(), is_used: false });
+            found.push(Group { agent, chats: Vec::new(), copies: Vec::new(), is_used: false });
             found.len() - 1
         });
         let group = &mut found[at];
-        if is_helper {
-            group.helpers.push(thread);
+        if is_copy {
+            group.copies.push(thread);
         } else {
             group.chats.push(thread);
-            group.is_used |= is_plain;
+            group.is_used |= is_used;
         }
     }
     found
@@ -657,7 +669,7 @@ impl Dock {
     fn seat(&self, facts: &Facts, key: String, target: NoticeTarget) -> Deed {
         let calls = |thread: &&ChatThread| {
             let failed = thread.unseen_failure.is_some_and(|kind| kind != FailKind::Limit);
-            needs(thread, Seen::default()) || failed || thread.unread > 0
+            needs(thread, Seen::default()) || failed || thread.letters() > 0
         };
         let other = match &target {
             NoticeTarget::Thread { thread_id } if facts.chat_in(Kind::Dock) != Some(&target) => {
@@ -764,12 +776,11 @@ impl Dock {
     }
 }
 
-/// The seat of the chat that is open beside the dock: that of its agent, of the one that started a helper, or the plus while
-/// an agent is still to be chosen.
+/// The seat of the chat that is open beside the dock: that of its agent, or the plus while an agent is still to be chosen.
 fn open_seat(facts: &Facts, groups: &[Group]) -> Option<String> {
     let agent = match facts.chat_in(Kind::Dock)? {
         NoticeTarget::Thread { thread_id } => {
-            let has = |group: &&Group| group.chats.iter().chain(&group.helpers).any(|thread| thread.id.0 == *thread_id);
+            let has = |group: &&Group| group.chats.iter().chain(&group.copies).any(|thread| thread.id.0 == *thread_id);
             let of_group = groups.iter().find(has).map(|group| group.agent.agent_ref.clone());
             let own = || facts.threads.iter().find(|thread| thread.id.0 == *thread_id).map(|thread| thread.agent_ref.clone());
             of_group.or_else(own)

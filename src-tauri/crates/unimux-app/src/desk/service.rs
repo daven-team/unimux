@@ -2,7 +2,7 @@
 //! limits at most every 100 ms, asks the models what the dock and the island show, gives that to [`super::life`] and runs the
 //! orders it gets back. It never starts the chat service, and makes nothing while there is nothing to show.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -12,7 +12,7 @@ use parking_lot::{Condvar, Mutex};
 use serde_json::{Value, json};
 use unimux_catalog::AgentScope;
 use unimux_chat::conductor::agent_name;
-use unimux_chat::{ApprovalNews, ApprovedBy, ChatThread, LimitWindow, OpenApproval, RequestId, ThreadId};
+use unimux_chat::{ApprovalNews, ApprovedBy, ChatThread, LimitWindow, OpenApproval, RequestId, ThreadFilter, ThreadId};
 use unimux_core::features::FeatureId;
 use unimux_ipc::Scope;
 use unimux_ipc::guard::DESK_CHAT;
@@ -84,6 +84,8 @@ pub struct Facts {
     pub language: String,
     /// None before anything used the chats in this run.
     pub threads: Vec<ChatThread>,
+    /// Whose the chats are that were put away, by their ids.
+    pub archived: HashMap<String, String>,
     pub agents: Vec<Agent>,
     /// The names of the agents of the chats that are not in the list.
     pub names: BTreeMap<String, String>,
@@ -378,7 +380,9 @@ fn collect(ctx: &AppContext, behaviour: Behaviour, is_in_front: bool, agents: Op
     let agent = |entry| agent_from(ctx, &state, &language, entry);
     let taskbar = ctx.os.get().map(|os| &os.taskbar);
     let cells = taskbar.map(|taskbar| taskbar.busy_cells()).unwrap_or_default();
-    let threads = chat.as_ref().map(|chat| chat.list(&Default::default())).unwrap_or_default();
+    let every = ThreadFilter { include_archived: true, ..ThreadFilter::default() };
+    let threads = chat.as_ref().map(|chat| chat.list(&every)).unwrap_or_default();
+    let (archived, threads): (Vec<_>, Vec<_>) = threads.into_iter().partition(|thread| thread.archived);
     let agents = agents
         .unwrap_or_else(|| ctx.catalog.get().map(|c| c.list_every_agent().into_iter().map(agent).collect()).unwrap_or_default());
     let unknown = threads.iter().map(|t| &t.agent_ref).filter(|own| !agents.iter().any(|agent| agent.agent_ref == **own));
@@ -393,6 +397,7 @@ fn collect(ctx: &AppContext, behaviour: Behaviour, is_in_front: bool, agents: Op
     Facts {
         now: unimux_core::time::now_ms(),
         threads,
+        archived: archived.into_iter().map(|thread| (thread.id.0, thread.agent_ref)).collect(),
         agents,
         names,
         asks: chat.as_ref().map(|chat| chat.pending_all()).unwrap_or_default(),

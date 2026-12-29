@@ -6,6 +6,7 @@
  */
 import { RESUME_RESERVE_MS } from './limitReset';
 import type { ChatThread } from './chat';
+import { tellsDone } from './chatAlerts';
 import type { FailKind } from './chatEvents';
 import { parseAgentRef } from './catalog';
 import { agentName, agentsOf, type ConductorChannel } from './conductor';
@@ -125,8 +126,8 @@ export type Places = ReadonlyMap<string, Place>;
 
 export type NeedRow =
   /**
-   * A chat: its row, and the chat with the question, which may be one of its helpers or of the members of its group. `host` is
-   * null for a group whose lead has no chat.
+   * A chat: its row, and the chat with the question, which may be one of a copy that its agent started, or of a member of its
+   * group. `host` is null for a group whose lead has no chat.
    */
   | { kind: 'chat'; id: string; projectId: string; host: ChatThread | null; channel?: ConductorChannel; opens: ChatThread; at: number }
   | { kind: 'cell'; id: string; projectId: string; cell: ListedCell; at: number }
@@ -181,16 +182,25 @@ function channelOf(t: ChatThread, channels: Channels): ConductorChannel | undefi
   return channel && agentsOf(channel).includes(t.agentRef) ? channel : undefined;
 }
 
-/** Where a chat stands in the lists: a member in its group, a helper that the user never wrote to with the chat that started it. */
+/**
+ * The chat that started this one, when both are of the same agent: a copy of itself that the user never wrote to stands with it.
+ * Every other chat stands with its own agent, whoever started it (`host_of` in `dock_model.rs` is the same rule).
+ */
+export function makerOf(t: ChatThread, getThread: (id: string) => ChatThread | undefined): ChatThread | undefined {
+  const maker = t.userWrote ? undefined : getThread(t.spawn?.byThreadId ?? '');
+  return maker?.agentRef === t.agentRef ? maker : undefined;
+}
+
+/** Where a chat stands in the lists: a member in its group, a copy of an agent with the chat that started it, any other by itself. */
 function hostOf(thread: ChatThread, threads: Threads, channels: Channels): { host: ChatThread | null; channel?: ConductorChannel } {
   let host = thread;
   for (const seen = new Set([host.id]); ;) {
     const channel = channelOf(host, channels);
     if (channel) return { host: leadOf(channel, threads.values()), channel };
-    const parent = host.userWrote ? undefined : threads.get(host.spawn?.byThreadId ?? '');
-    if (!parent || parent.archived || seen.has(parent.id)) return { host };
-    seen.add(parent.id);
-    host = parent;
+    const maker = makerOf(host, (id) => threads.get(id));
+    if (!maker || maker.archived || seen.has(maker.id)) return { host };
+    seen.add(maker.id);
+    host = maker;
   }
 }
 
@@ -238,7 +248,7 @@ export function needsGroup({ threads, cells, runs, channels, isShown, places, no
     const { host, channel } = hostOf(thread, threadsById, channelsById);
     const id = channel ? channelKey(channel.id) : threadKey(host!.id);
     const known = rows.get(id);
-    // Two helpers of one chat are one row, with the longer wait; one that was answered gives way to the other.
+    // Two copies that one chat started are one row, with the longer wait; one that was answered gives way to the other.
     if (known && (known.place.over === null || place.over !== null)) continue;
     rows.set(id, { id, row: { kind: 'chat', id, projectId: thread.projectId, host, channel, opens: thread, at: waitsSince(thread) }, place: { ...place, at: known?.place.at ?? place.at } });
   }
@@ -262,13 +272,20 @@ export function needsGroup({ threads, cells, runs, channels, isShown, places, no
 
 // ── who is in the list ───────────────────────────────────────────────────────
 
-/** Whether a chat stands in the list by itself. One that a machine started has a home elsewhere until the user writes in it; without that home it shows what nobody else would tell. */
-export function isListed(t: ChatThread, hasHome = false): boolean {
+/** A chat of its agent like any other: the user began it or wrote in it, or another agent did. `maker`: see `makerOf`. */
+const isOwn = (t: ChatThread, maker: ChatThread | undefined): boolean => t.userWrote === true || !t.automation && !t.channelId && !maker;
+
+/** Whether a chat stands in the list by itself. One of a routine, a workflow or a group and a copy of an agent (`maker`) have a home elsewhere until the user writes in them; without that home they show what nobody else would tell. */
+export function isListed(t: ChatThread, maker?: ChatThread): boolean {
   if (t.archived) return false;
-  if (t.userWrote) return true;
-  if (!t.automation && !t.spawn && !t.channelId) return true;
-  return !hasHome && (factsOfThread(t).needs || t.unseenFailure !== undefined);
+  return isOwn(t, maker) || (!maker || maker.archived) && (factsOfThread(t).needs || t.unseenFailure !== undefined);
 }
+
+/**
+ * A chat as the lists show it. An answer that a program or another agent asked for is theirs to read: it is no news to the user
+ * until they write there themselves (`ChatThread::letters` in Rust), so finished chats of that kind do not pile up as unread.
+ */
+export const asListed = (t: ChatThread): ChatThread => (t.unread > 0 && !tellsDone(t) ? { ...t, unread: 0 } : t);
 
 /** When something was last said in it; what a program noted in it is no reason to move its row. */
 export const saidAt = (t: ChatThread): number => t.lastMessage?.at ?? t.updatedAt;
@@ -345,13 +362,15 @@ export function listedChats(threads: readonly ChatThread[], channels: readonly C
   const [threadsById, channelsById] = [byId(threads), byId(channels)];
   return threads.filter((t) => {
     if (t.archived || channelOf(t, channelsById)) return false;
-    return isListed(t, hostOf(t, threadsById, channelsById).host !== t);
+    return isListed(t, makerOf(t, (id) => threadsById.get(id)));
   }).sort(bySaid);
 }
 
 /** The chats of an agent that were put away, the last said first. */
-export const archivedChats = (agentRef: string, threads: readonly ChatThread[]): ChatThread[] =>
-  threads.filter((t) => t.archived && t.agentRef === agentRef && isListed({ ...t, archived: false }, true)).sort(bySaid);
+export function archivedChats(agentRef: string, threads: readonly ChatThread[]): ChatThread[] {
+  const mine = byId(threads.filter((t) => t.agentRef === agentRef));
+  return [...mine.values()].filter((t) => t.archived && isOwn(t, makerOf(t, (id) => mine.get(id)))).sort(bySaid);
+}
 
 /** The project a new chat with an agent works in: its own one, else the one the user last talked to it in, else the active one. Null when there is none. */
 export function projectForChat(agentRef: string, threads: readonly ChatThread[], projects: readonly { id: string }[], activeProjectId: string | null): string | null {

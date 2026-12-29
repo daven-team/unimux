@@ -60,12 +60,10 @@ impl<'a> From<&'a ChatThread> for ThreadFacts<'a> {
     }
 }
 
-/// Whether something in the thread waits for the user. An answer that a program or another agent asked for is no letter to the
-/// user, so it does not keep the thread, unless they wrote in it themselves.
+/// Whether something in the thread waits for the user. An answer that a program or another agent asked for does not keep it.
 fn is_waiting(t: &ChatThread) -> bool {
-    let is_theirs = t.user_wrote || t.spawn.is_none() && t.automation.is_none();
     let stands = matches!(t.standstill, Some(Standstill::Queue | Standstill::CutOff));
-    t.unread > 0 && is_theirs || t.unseen_failure.is_some() || t.missed.is_some() || t.resume_at.is_some() || stands
+    t.letters() > 0 || t.unseen_failure.is_some() || t.missed.is_some() || t.resume_at.is_some() || stands
 }
 
 /// Whether a thread belongs to a routine or a workflow. Such threads neither count for the open limit of their agent nor stop at

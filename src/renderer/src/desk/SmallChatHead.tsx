@@ -1,6 +1,6 @@
 /** The head of the small chat: whose chat it is, which one, and the buttons of the window. */
 import type { ChatThread } from '../../../shared/chat';
-import { isListed, saidAt } from '../../../shared/chatList';
+import { asListed, isListed, makerOf, saidAt } from '../../../shared/chatList';
 import { markOf } from '../../../shared/stateMarks';
 import { AgentAvatar } from '../agent/AgentAvatar';
 import { agentStatus, moodOf, type AgentSummary } from '../agent/agentDirectory';
@@ -8,7 +8,7 @@ import { useAgentUi } from '../agent/chatUi';
 import { agentTransportOf } from '../agent/composerLogic';
 import { levelOn } from '../agent/headerLogic';
 import { helperWord } from '../agent/helpers';
-import { listThreads } from '../agent/threadIndex';
+import { getThread, listThreads } from '../agent/threadIndex';
 import { statusState, useThreadTitle } from '../agent/threadMarks';
 import { StatusMark, type StatusKind } from '../components/StatusMark';
 import { useI18n } from '../i18n';
@@ -29,7 +29,7 @@ function markOfChat(thread: ChatThread): StatusKind | undefined {
 
 /** The last chats with an agent, the one on the screen among them. */
 export function lastChats(agentRef: string, shownId: string | null): ChatThread[] {
-  const all = listThreads({ agentRef }).filter((t) => isListed(t) || t.id === shownId).sort((a, b) => saidAt(b) - saidAt(a));
+  const all = listThreads({ agentRef }).filter((t) => isListed(t, makerOf(t, getThread)) || t.id === shownId).map(asListed).sort((a, b) => saidAt(b) - saidAt(a));
   const last = all.slice(0, MAX_CHATS);
   const shown = all.find((t) => t.id === shownId);
   return !shown || last.includes(shown) ? last : [...last.slice(0, -1), shown];
