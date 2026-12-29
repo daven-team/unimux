@@ -20,9 +20,13 @@ const api = {
 };
 const openExternal = vi.fn();
 const startTalk = vi.fn();
+const endTalk = vi.fn();
+const openAttention = vi.fn(async () => {});
+/** Longer than the two clicks of a double one. */
+const pause = () => new Promise((resolve) => setTimeout(resolve, 520));
 
 beforeAll(async () => {
-  Object.assign(window, { mc: new Proxy({ platform: 'win32', on: () => () => {}, voice: api, openExternal, applyStateEdit: () => new Promise(() => {}), features: async () => ({ voice: true }), chat: { list: async () => [] } } as Record<string, unknown>, { get: (target, key: string) => target[key] ?? (() => new Promise(() => {})) }) });
+  Object.assign(window, { mc: new Proxy({ platform: 'win32', on: () => () => {}, voice: api, desk: { openAttention }, openExternal, applyStateEdit: () => new Promise(() => {}), features: async () => ({ voice: true }), chat: { list: async () => [] } } as Record<string, unknown>, { get: (target, key: string) => target[key] ?? (() => new Promise(() => {})) }) });
   Element.prototype.scrollIntoView = () => {};
   react = await import('react');
   store = await load('store');
@@ -38,18 +42,18 @@ beforeAll(async () => {
   // What it is told at the start is not what these tests show.
   (await load('agent/voice/voiceStatus')).watchVoiceStatus();
   parts = {
-    ...await load('agent/voice/VoiceButtons'), ...await load('agent/voice/VoiceNote'), ...await load('agent/voice/DictationBar'), ...await load('settings/sections/VoiceSection'), ...await load('ui/ConfirmDialog'),
+    ...await load('agent/voice/VoiceButtons'), ...await load('agent/voice/VoiceNote'), ...await load('agent/voice/DictationBar'), ...await load('settings/sections/VoiceSection'), ...await load('ui/ConfirmDialog'), ...await load('ui/ContextMenu'),
   };
 }, 60_000);
 beforeEach(() => {
-  for (const f of [...Object.values(api), ...Object.values(dictation), openExternal, startTalk, sound.play, sound.stop]) f.mockClear();
+  for (const f of [...Object.values(api), ...Object.values(dictation), openExternal, startTalk, endTalk, openAttention, sound.play, sound.stop]) f.mockClear();
   api.sample.mockReset().mockResolvedValue({ ok: true, pcm: new Uint8Array(2), rate: 24000 });
   sound.open.mockReset().mockImplementation(async () => ({ getTracks: () => [{ stop: sound.stop }] }));
   store.update((s: any) => ({ ...s, settings: { ...s.settings, language: 'pl', voice: undefined } }));
   voice.setState({ dictation: null, talk: null, loading: null });
   status.setState({ status: { isThere: true, packs: packs() } });
   trouble.noteVoice(null);
-  host.setChatHost({ ...host.chatHost(), startTalk });
+  host.setChatHost({ ...host.chatHost(), startTalk, endTalk });
 });
 afterEach(async () => { await view?.unmount(); view = null; });
 
@@ -61,7 +65,7 @@ const q = <T extends HTMLElement = HTMLButtonElement>(id: string) => document.qu
 const text = (id: string) => q(id)?.textContent?.replaceAll('\u00a0', ' ') ?? null;
 const click = (id: string) => act(async () => q(id).click());
 const settings = (): VoiceSettings => store.getS().settings.voice ?? {};
-const show = async (name: string, props: object = {}) => { view = await mount(react.createElement(react.Fragment, null, react.createElement(parts[name], props), react.createElement(parts.ConfirmHost))); };
+const show = async (name: string, props: object = {}) => { view = await mount(react.createElement(react.Fragment, null, react.createElement(parts[name], props), react.createElement(parts.ConfirmHost), react.createElement(parts.ContextMenuHost))); };
 
 describe('the buttons', () => {
   it('begin a conversation or dictation in this chat', async () => {
@@ -71,17 +75,53 @@ describe('the buttons', () => {
     await click('voice-dictate');
     expect([startTalk.mock.calls, dictation.startDictation.mock.calls]).toEqual([[['t']], [['t']]]);
     await view!.rerender(react.createElement(parts.VoiceButtons, { id: 't', isEmpty: false }));
-    expect([q('voice-talk'), q('voice-dictate').disabled]).toEqual([null, false]);
+    expect([q('voice-talk').disabled, q('voice-dictate').disabled]).toEqual([true, false]);
   });
 
-  it('keep what stands before the microphone in its place when the conversation goes, and show it without the voice too', async () => {
+  it('end the conversation of this chat, but not with the second of two clicks that began it', async () => {
+    await show('VoiceButtons', { id: 't', isEmpty: true });
+    await pause();
+    await click('voice-talk');
+    await act(async () => voice.setState({ talk: 't' }));
+    expect(['aria-label', 'aria-pressed'].map((name) => q('voice-talk').getAttribute(name))).toEqual(['Zakończ rozmowę', 'true']);
+    await click('voice-talk');
+    expect(endTalk).not.toHaveBeenCalled();
+    await pause();
+    await view!.rerender(react.createElement(parts.VoiceButtons, { id: 't', isEmpty: false }));
+    await click('voice-talk');
+    expect([startTalk.mock.calls.length, endTalk.mock.calls.length, q('voice-dictate').disabled]).toEqual([1, 1, true]);
+  });
+
+  it('put in what was dictated with the button of the microphone', async () => {
+    const mic = async () => { await show('VoiceButtons', { id: 't', isEmpty: true }); return q('voice-dictate'); };
+    const before = await mic();
+    before.focus();
+    await pause();
+    line.useDictation.setState({ phase: 'recording' });
+    await act(async () => voice.setState({ dictation: 't' }));
+    expect([q('voice-insert') === before, document.activeElement === before, q('voice-insert').getAttribute('aria-label'), q('voice-talk').disabled]).toEqual([true, true, 'Wstaw tekst', true]);
+    await click('voice-insert');
+    expect(dictation.finishDictation.mock.calls).toEqual([['t', 'write']]);
+    await act(async () => line.useDictation.setState({ phase: 'writing' }));
+    expect(q('voice-insert').disabled).toBe(true);
+  });
+
+  it('keep their places in every state, and what comes stands before them', async () => {
     const props = (isEmpty: boolean) => ({ id: 't', isEmpty, children: react.createElement('i', { 'data-testid': 'ring' }) });
     const order = () => [...view!.container.querySelectorAll('[data-testid]')].map((el) => el.getAttribute('data-testid'));
     await show('VoiceButtons', props(true));
     const ring = q('ring');
-    expect(order()).toEqual(['voice-talk', 'ring', 'voice-dictate']);
+    const three = ['ring', 'voice-talk', 'voice-dictate'];
+    expect(order()).toEqual(three);
     await view!.rerender(react.createElement(react.Fragment, null, react.createElement(parts.VoiceButtons, props(false)), react.createElement(parts.ConfirmHost)));
-    expect([order(), q('ring') === ring]).toEqual([['ring', 'voice-dictate'], true]);
+    expect([order(), q('ring') === ring]).toEqual([three, true]);
+    for (const talk of ['t', 'other']) {
+      await act(async () => voice.setState({ talk }));
+      expect(order()).toEqual(three);
+    }
+    await act(async () => voice.setState({ talk: null, loading: { key: 't', use: 'dictation' } }));
+    await have({ 'parakeet-ultra': { state: 'loading', done: 1 } });
+    expect([order().slice(-3), order()[0]]).toEqual([three, 'voice-load']);
   });
 
   it('have no conversation in a group, and no dictation while one runs', async () => {
@@ -90,10 +130,10 @@ describe('the buttons', () => {
     expect([q('voice-talk'), q('voice-dictate').disabled]).toEqual([null, false]);
     await act(async () => voice.setState({ talk: 'x' }));
     await view!.rerender(react.createElement(parts.VoiceButtons, { id: 't', isEmpty: true }));
-    expect([q('voice-talk'), q('voice-dictate').disabled, q('voice-dictate').getAttribute('aria-label')]).toEqual([null, true, 'Najpierw zakończ rozmowę głosową.']);
+    expect([q('voice-talk').disabled, q('voice-dictate').disabled, q('voice-dictate').getAttribute('aria-label')]).toEqual([true, true, 'Najpierw zakończ rozmowę głosową.']);
   });
 
-  it('give their place to the download, which can be cancelled', async () => {
+  it('wait beside the download, which can be cancelled', async () => {
     voice.setState({ loading: { key: 't', use: 'dictation' } });
     await have({ 'parakeet-ultra': { state: 'loading', done: 210_400_000 } });
     await show('VoiceButtons', { id: 't', isEmpty: true });
@@ -103,7 +143,7 @@ describe('the buttons', () => {
     await have({ 'parakeet-ultra': { state: 'loading', done: 300e6 } });
     // A screen reader is not told every step.
     expect([text('voice-load')!.includes('300 z 672 MB'), said()]).toEqual([true, 'Pobieram głos: 210 z 672 MB']);
-    expect(q('voice-dictate')).toBeNull();
+    expect([q('voice-talk').disabled, q('voice-dictate').disabled]).toEqual([true, true]);
     expect(await axeViolations(view!.container)).toEqual([]);
     await have({ 'parakeet-ultra': { state: 'checking', done: 671607441 } });
     expect(text('voice-load')).toContain('Sprawdzam pliki');
@@ -135,16 +175,49 @@ describe('the buttons', () => {
 });
 
 describe('the line of dictation', () => {
-  it('shows how loud and how long it is, and ends it', async () => {
+  it('shows how loud and how long it is and in which language, and drops it', async () => {
     line.useDictation.setState({ phase: 'recording', levels: Array(24).fill(0.5), seconds: 67, secondsLeft: null });
     await show('DictationBar', { id: 't' });
     expect([document.querySelectorAll('.voice-wave rect').length, document.querySelector('.voice-dictation__time')!.textContent, q('voice-dictation').querySelector('[role=status]')!.textContent]).toEqual([24, '1:07', 'Słucham']);
     expect(await axeViolations(view!.container)).toEqual([]);
-    await click('voice-insert');
+    expect([...view!.container.querySelectorAll('button')].map((b) => b.dataset.testid)).toEqual(['voice-language', 'voice-cancel']);
     await click('voice-cancel');
-    expect([dictation.finishDictation.mock.calls, dictation.cancelDictation.mock.calls]).toEqual([[['t', 'write']], [['t']]]);
-    await act(async () => line.useDictation.setState({ phase: 'writing' }));
-    expect([q('voice-insert').disabled, q('voice-cancel').disabled]).toEqual([true, false]);
+    expect(dictation.cancelDictation.mock.calls).toEqual([['t']]);
+  });
+});
+
+describe('the language the user speaks', () => {
+  const now = () => [q('voice-language').textContent, q('voice-language').getAttribute('aria-label')];
+
+  it('stands in two letters where one speaks, and changes there', async () => {
+    await act(async () => status.setState({ status: { isThere: true, packs: packs(), languages: ['uk', 'pl-PL'] } }));
+    await show('DictationBar', { id: 't' });
+    expect(now()).toEqual(['PL', 'Język mowy: Polski']);
+    await click('voice-language');
+    expect([...document.querySelectorAll('[role="menu"] [role^="menuitem"]')].map((row) => row.textContent)).toEqual(['Automatycznie', 'English', 'Polski', 'Deutsch', 'Español', 'Français', 'Português']);
+    await click('voice-language-auto');
+    expect([settings(), now()]).toEqual([{ language: 'auto' }, ['Auto', 'Język mowy: Automatycznie']]);
+  });
+
+  it('opens its row in the main window from the small chat, which writes no settings', async () => {
+    const before = host.chatHost();
+    host.setChatHost({ ...before, isSmall: true });
+    await show('DictationBar', { id: 't' });
+    await click('voice-language');
+    host.setChatHost(before);
+    expect([openAttention.mock.calls, document.querySelector('[role="menu"]'), settings()]).toEqual([[[{ kind: 'settings', row: 'voice-language' }]], null, {}]);
+    (await load('openNotice')).openNotice({ kind: 'settings', row: 'voice-language' });
+    expect(store.getUi()).toMatchObject({ settingsActive: true, settingsSection: { section: 'voice', row: 'voice-language' } });
+  });
+
+  it('is the first row of the section', async () => {
+    await act(async () => status.setState({ status: { isThere: true, packs: packs(), languages: ['pl-PL'] } }));
+    await show('VoiceSection');
+    const row = () => view!.container.querySelector('.setting-row')!.textContent;
+    expect(row()).toContain('Język mowyW tym języku unimux słucha.');
+    await click('settings-voice-language');
+    await click('select-option-auto');
+    expect([settings(), row()!.includes('Rozpoznaje język sam.')]).toEqual([{ language: 'auto' }, true]);
   });
 });
 
@@ -177,6 +250,8 @@ describe('the line under the field', () => {
     expect(api.openMicrophoneSettings).toHaveBeenCalledTimes(1);
     await says({ why: 'noEngine' });
     expect([q('voice-retry'), text('voice-problem')]).toEqual([null, 'Tej wersji unimuxa brakuje części, która obsługuje głos.']);
+    await says({ why: 'doubtful' });
+    expect([text('voice-hint'), q('voice-problem')]).toEqual(['Nie mam pewności, czy dobrze słyszę. Tekst jest w polu czatu.', null]);
     await says({ why: 'micSilent', name: 'Desk' });
     expect(text('voice-hint')).toBe('Z mikrofonu „Desk” nic nie słychać. Sprawdź, czy nie jest wyciszony.');
   });
@@ -203,6 +278,14 @@ describe('Settings > Głos', () => {
     expect([api.cancelFetch.mock.calls, api.fetch.mock.calls]).toEqual([[['supertonic-3']], [['parakeet-redux']]]);
     await click('voice-licence-supertonic-3');
     expect(openExternal.mock.calls[0][0]).toContain('Supertone/supertonic-3');
+  });
+
+  it('offers the two best voices first, and says how much is still to come', async () => {
+    status.setState({ status: { isThere: true, packs: packs({ 'supertonic-3': { fault: 'disk', done: 45_295_768 } }) } });
+    await show('VoiceSection');
+    const speakers = [...document.querySelectorAll('.voice-speaker')].map((row) => [row.querySelector('.voice-name')!.textContent, row.querySelector('input')!.checked]);
+    expect(speakers).toEqual([['Kobiecy 1Zalecany', true], ['Męski 1Zalecany', false], ['Kobiecy 2', false], ['Męski 2', false]]);
+    expect(text('voice-model-supertonic-3')).toContain('Głos potrzebuje 100 MB.');
   });
 
   it('downloads nothing for a choice', async () => {

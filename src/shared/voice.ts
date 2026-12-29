@@ -15,7 +15,8 @@ export type TalkMode = 'hold' | 'free';
 export type SpeechLanguage = 'auto' | Language;
 
 export const HEAR_MODELS: readonly HearModelId[] = ['parakeet-ultra', 'parakeet-redux'];
-export const SPEAKERS: readonly SpeakerId[] = ['f1', 'f2', 'm1', 'm2'];
+/** As they are offered: the two best ones first. */
+export const SPEAKERS: readonly SpeakerId[] = ['f2', 'm2', 'f1', 'm1'];
 export const TALK_KEYS: readonly TalkKey[] = ['Ctrl+Shift+Space', 'Ctrl+Shift+F9', 'Ctrl+Shift+F10'];
 export const TALK_MODES: readonly TalkMode[] = ['hold', 'free'];
 export const SPEEDS = [0.75, 1, 1.25, 1.5, 2] as const;
@@ -43,7 +44,7 @@ export interface VoiceSettings {
 export type ResolvedVoice = Required<Omit<VoiceSettings, 'microphone' | 'language'>> & Pick<VoiceSettings, 'microphone' | 'language'>;
 
 export const VOICE_DEFAULTS = {
-  hearModel: 'parakeet-ultra', speaker: 'f1', mode: 'hold', speed: 1, pauseMs: 1200, talkKey: 'Ctrl+Shift+Space',
+  hearModel: 'parakeet-ultra', speaker: 'f2', mode: 'hold', speed: 1, pauseMs: 1200, talkKey: 'Ctrl+Shift+Space',
 } as const satisfies ResolvedVoice;
 
 const isOneOf = <T>(list: readonly T[], v: unknown): v is T => (list as readonly unknown[]).includes(v);

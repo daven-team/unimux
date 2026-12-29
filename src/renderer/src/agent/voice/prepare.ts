@@ -28,14 +28,14 @@ export function packsOf(use: VoiceUse): VoicePackId[] | null {
   return use === 'talk' ? [hearModel, 'supertonic-3'] : [hearModel];
 }
 
-/** How much room the files of a use take. The answer of `prepare` may be here before the status that goes with it, so it is asked. */
+/** How much of the files of a use is still to come: only that needs room. The answer of `prepare` may be here before the status that goes with it, so it is asked. */
 async function sizeOf(use: VoiceUse): Promise<number> {
   const status = await window.mc.voice.status().catch(() => useVoiceStatus.getState().status);
   const packs = status?.packs ?? [];
   const wanted = packsOf(use);
-  if (wanted) return packs.reduce((sum, { id, state, bytes }) => sum + (wanted.includes(id) && state !== 'ready' ? bytes : 0), 0);
+  if (wanted) return packs.reduce((sum, { id, state, bytes, done }) => sum + (wanted.includes(id) && state !== 'ready' ? bytes - done : 0), 0);
   // The small chat only dictates, and that takes one model.
-  return Math.max(0, ...packs.map(({ fault, bytes }) => (fault === 'disk' ? bytes : 0)));
+  return Math.max(0, ...packs.map(({ fault, bytes, done }) => (fault === 'disk' ? bytes - done : 0)));
 }
 
 /** Grows with every start and every cancel: only the last one counts. */

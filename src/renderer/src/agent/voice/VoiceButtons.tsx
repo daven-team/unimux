@@ -1,8 +1,9 @@
-/** The buttons of the composer that listen: a conversation and dictation, or the line of the first download in their place. */
+/** The buttons of the composer that listen, a conversation and dictation, and the line of the first download. */
 import { useEffect, useState, type ReactNode } from 'react';
 import type { VoiceUse } from '../../../../shared/voice';
 import { useFeature } from '../../features';
 import { useI18n } from '../../i18n';
+import { TWICE_MS } from '../../twice';
 import { Button } from '../../ui/Button';
 import { IconButton } from '../../ui/IconButton';
 import { Meter } from '../../ui/Meter';
@@ -12,8 +13,9 @@ import { useComposerContent } from '../composerContent';
 import { composerFieldOf } from '../composerField';
 import { isJustSent } from '../sendMessage';
 import { useThread } from '../threadIndex';
+import { useDictation } from './dictationState';
 import { cancelPrepare } from './prepare';
-import { startDictation, useVoice } from './start';
+import { finishDictation, startDictation, useVoice } from './start';
 import { useVoiceLoad } from './voiceLoad';
 import { isComing, useVoicePacks } from './voiceStatus';
 import './voiceApp.css';
@@ -21,9 +23,9 @@ import './voiceApp.css';
 export interface VoiceButtonsProps {
   /** The key of the composer. */
   id: string;
-  /** Nothing is written: only then a conversation is offered. */
+  /** Nothing is written: only then a conversation can begin. */
   isEmpty: boolean;
-  /** Stands before the microphone. The conversation comes and goes on the other side of it, so nothing here moves under the pointer. */
+  /** Stands before the two buttons. */
   children?: ReactNode;
 }
 
@@ -53,11 +55,27 @@ function VoiceDownload({ id, use }: { id: string; use: VoiceUse }) {
   );
 }
 
+type Act = 'begin' | 'end' | 'dictate' | 'insert';
+let last: { act: Act; at: number } | null = null;
+
+/** What a button does. The second click of two is not about what the button became meanwhile. */
+const once = (act: Act, run: () => void) => (): void => {
+  const now = performance.now();
+  if (last && last.act !== act && now - last.at < TWICE_MS && isSameButton(last.act, act)) return;
+  last = { act, at: now };
+  run();
+};
+const isTalkAct = (act: Act): boolean => act === 'begin' || act === 'end';
+const isSameButton = (a: Act, b: Act): boolean => isTalkAct(a) === isTalkAct(b);
+
+/** What one waits for stands before the buttons, which keep their places in every state: one that can do nothing now is disabled. */
 function Buttons({ id, isEmpty, children }: VoiceButtonsProps) {
   const { tr } = useI18n();
   const { starting = false, due = false } = useComposerContent(id);
   const isGroup = useThread(id)?.channelId !== undefined;
-  const isTalking = useVoice((voice) => voice.talk !== null);
+  const talk = useVoice((voice) => voice.talk);
+  const isDictated = useVoice((voice) => voice.dictation === id);
+  const isRecording = useDictation((st) => st.phase === 'recording');
   const use = useVoice(({ loading }) => (loading?.key === id ? loading.use : null));
   const isComingNow = useVoicePacks().some(isComing);
   const [isLate, setIsLate] = useState(false);
@@ -67,23 +85,31 @@ function Buttons({ id, isEmpty, children }: VoiceButtonsProps) {
     const timer = setTimeout(() => setIsLate(true), LINE_AFTER_MS);
     return () => clearTimeout(timer);
   }, [use]);
-  // The line stays until the end: between the last file and the models the buttons would be back for a moment.
+  // The line stays until the end: between the last file and the models it would be gone for a moment.
   useEffect(() => { if (use !== null && isComingNow) setIsLate(true); }, [use, isComingNow]);
   const line = use !== null && (isLate || isComingNow) ? use : null;
-  const isOff = use !== null || starting || due;
-  const { startTalk } = chatHost();
-  /** Not on the second click of two on the button that sent, which stood here a moment ago. */
-  const press = (begin: (key: string) => void) => () => { if (!isJustSent()) begin(id); };
+  const isTalkHere = talk === id;
+  const isOff = use !== null || starting || due || talk !== null;
+  const { isSmall, startTalk, endTalk } = chatHost();
+  /** Not on the second click of two on the button that sent, whose place this one may have taken. */
+  const begin = (run: (key: string) => void) => (): void => { if (!isJustSent()) run(id); };
   return (
     <>
-      {line === null && startTalk && isEmpty && !isGroup && !isTalking && (
-        <IconButton icon="audio-lines" label={tr('Rozpocznij rozmowę głosową')} disabled={isOff} className="voice-talk" testId="voice-talk" onClick={press(startTalk)} />
-      )}
+      {line !== null && <VoiceDownload id={id} use={line} />}
       {children}
-      {line !== null ? <VoiceDownload id={id} use={line} /> : (
+      {startTalk && !isGroup && (
         <IconButton
-          icon="mic" label={tr(isTalking ? 'Najpierw zakończ rozmowę głosową.' : 'Dyktuj')} disabled={isOff || isTalking} aria-keyshortcuts={chatHost().isSmall ? undefined : 'Control+Shift+Y'}
-          testId="voice-dictate" onClick={press(startDictation)}
+          icon="audio-lines" label={tr(isTalkHere ? 'Zakończ rozmowę' : 'Rozpocznij rozmowę głosową')} pressed={isTalkHere}
+          disabled={!isTalkHere && (isOff || isDictated || !isEmpty)} className="voice-talk" testId="voice-talk"
+          onClick={isTalkHere ? once('end', () => endTalk?.()) : once('begin', begin(startTalk))}
+        />
+      )}
+      {isDictated ? (
+        <IconButton key="mic" icon="check" label={tr('Wstaw tekst')} disabled={!isRecording} testId="voice-insert" onClick={once('insert', () => void finishDictation(id, 'write'))} />
+      ) : (
+        <IconButton
+          key="mic" icon="mic" label={tr(talk !== null ? 'Najpierw zakończ rozmowę głosową.' : 'Dyktuj')} disabled={isOff} aria-keyshortcuts={isSmall ? undefined : 'Control+Shift+Y'}
+          testId="voice-dictate" onClick={once('dictate', begin(startDictation))}
         />
       )}
     </>

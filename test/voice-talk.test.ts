@@ -31,6 +31,25 @@ const name = (e: TalkEffect): string => (e.do === 'mic' ? `mic ${e.how}` : e.do 
 const tail = (turn: number): TalkEvent => ({ type: 'tail', turn });
 const words = (text: string, read: string[] = []) => (turn: number): TalkEvent => ({ type: 'text', turn, text, read });
 
+describe('words that may have been heard wrong', () => {
+  const doubtful = (text: string, read: string[] = []) => (turn: number): TalkEvent => ({ type: 'text', turn, text, read, isDoubtful: true });
+
+  it('go into the field and never out, and the conversation goes on', () => {
+    const { s, last } = play('free', [SOUND, heard(500), heard(500, 1300), doubtful('Ха купса')]);
+    expect([last, s.hint, s.fault, phaseOf(s)]).toEqual([['forget', 'keep Ха купса', 'goOn'], 'doubtful', null, 'ready']);
+    // It stays until the next words, and is gone with them.
+    const next = play('free', [SOUND, heard(500), heard(500, 1300), words('Kup klej')], s);
+    expect([next.last.includes('send Kup klej'), next.s.hint]).toEqual([true, null]);
+  });
+
+  it('leave what is read alone, and are nothing when they are its echo', () => {
+    const over = [reading(), SOUND, heard(900), heard(900, 1300)];
+    const { s, all } = play('free', [...over, doubtful('Ха купса')]);
+    expect([s.isReading, all.includes('drop'), all.at(-1)]).toEqual([true, false, 'goOn']);
+    expect(play('free', [...over, doubtful('Wszystko działa', ['Wszystko działa.'])]).all.some((what) => what.startsWith('keep'))).toBe(false);
+  });
+});
+
 describe('a conversation in which a key is held', () => {
   it('goes from the press to the answer', () => {
     const { phases, all, s } = play('hold', [DOWN, SOUND, heard(500), UP, tail, words('Popraw testy'), work(), reading(), reading(false), work(false)]);

@@ -23,8 +23,8 @@ export interface PlusContext {
   canWait: boolean;
   /** The keys of that. */
   laterKey: string;
-  /** A narrow composer has no room for the button of the conversation: it is offered here. */
-  talk?: () => void;
+  /** A narrow composer has no room for the button of the conversation: it is offered here. `isOn`: one runs in this chat. */
+  talk?: { isOn: boolean; run(): void };
   addFiles(): void;
   listSkills(): void;
   sendLater(): void;
@@ -40,7 +40,7 @@ export function plusItems({ id, threadId, isGroup, sees, canAside, isAnswered, c
     });
   }
   if (!isSmall) adds.push({ id: 'prompt', icon: 'skills', label: tr('Użyj umiejętności'), testId: 'chat-add-prompt', onSelect: listSkills });
-  if (talk) adds.push({ id: 'talk', icon: 'audio-lines', label: tr('Rozpocznij rozmowę głosową'), testId: 'chat-add-talk', onSelect: talk });
+  if (talk) adds.push({ id: 'talk', icon: 'audio-lines', label: tr(talk.isOn ? 'Zakończ rozmowę' : 'Rozpocznij rozmowę głosową'), testId: 'chat-add-talk', onSelect: talk.run });
   const beside: MenuItem[] = [];
   if (threadId !== null && !isGroup) {
     if (openAside && canAside) {

@@ -48,7 +48,7 @@ vi.mock('../src/renderer/src/agent/voice/player', () => ({
 // A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
 const src = '../src/renderer/src/';
 const load = (path: string) => import(/* @vite-ignore */ src + path);
-let React: any; let PendingApprovals: any; let VoiceBarHost: any; let VoiceBarPlace: any; let talk: any; let useTalk: any; let useVoice: any; let useAgentUi: any; let store: any; let useFirstSendCards: any; let toastRows: any;
+let React: any; let PendingApprovals: any; let VoiceBarHost: any; let VoiceBarPlace: any; let ContextMenuHost: any; let talk: any; let useTalk: any; let useVoice: any; let useAgentUi: any; let store: any; let useFirstSendCards: any; let toastRows: any;
 let mounted: Mounted | null = null;
 let threadId = '';
 let threads = 0;
@@ -58,7 +58,7 @@ const frames: (() => void)[] = [];
 const heardBy: Record<string, ((...args: any[]) => void)[]> = {};
 const emit = (channel: string, ...args: unknown[]) => act(() => { for (const fn of heardBy[channel] ?? []) fn(...args); });
 const respond = vi.fn(); const answerQuestion = vi.fn(); const send = vi.fn(); const interrupt = vi.fn();
-let words: VoiceResult<{ text: string }> = { ok: true, text: '' };
+let words: VoiceResult<{ text: string; isDoubtful?: true }> = { ok: true, text: '' };
 const voice = {
   open: vi.fn(), close: vi.fn(async (session: number) => { if (fake.session === session) fake.session = 0; }), hear: vi.fn(async () => words), forget: vi.fn(async () => undefined), hush: vi.fn(async () => undefined),
   say: vi.fn(async (_session: number, _part: { text: string; language: string }) => ({ ok: true, pcm: new Uint8Array(2), rate: 44100 })), openMicrophoneSettings: vi.fn(),
@@ -74,12 +74,15 @@ beforeAll(async () => {
     providers: { secretNames: async () => [] },
     voice, applyStateEdit: () => new Promise(() => undefined),
   } });
+  // What the user speaks, while Windows tells nothing of its languages.
+  vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['pl-PL']);
   vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} });
   vi.stubGlobal('requestAnimationFrame', (cb: () => void) => frames.push(cb));
   HTMLElement.prototype.scrollIntoView = vi.fn();
   React = await import('react');
   ({ PendingApprovals } = await load('agent/PendingApprovals'));
   ({ VoiceBarHost } = await load('agent/voice/VoiceBarHost'));
+  ({ ContextMenuHost } = await load('ui/ContextMenu'));
   ({ VoiceBarPlace } = await load('agent/voice/VoiceBarPlace'));
   talk = { ...await load('agent/voice/talk'), ...await load('agent/voice/conversation') };
   await load('agent/voice/VoiceBar');
@@ -100,6 +103,11 @@ const push = async (...events: ThreadEvent[]) => { chatWire().push({ seq: ++seq,
 const setVoice = (voiceSettings: object) => store.update((st: any) => ({ ...st, settings: { ...st.settings, voice: voiceSettings } }));
 const state = () => useTalk.getState().state;
 const $ = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+/** A row of the menu of the bar. */
+const choose = (id: string) => {
+  act(() => $('voice-options')!.click());
+  act(() => $(id)!.click());
+};
 const mic = () => fake.mics[fake.mics.length - 1];
 /** What a microphone tells while it is open and not muted. */
 const tells = (what: (on: MicEvents) => void) => act(() => {
@@ -124,7 +132,7 @@ beforeEach(async () => {
   emit('chat:threads', { upserts: [{ id: threadId, projectId: 'p', provider: 'claude', agentRef: 'builtin:claude', title: 'T', status: 'idle', createdAt: 1, updatedAt: 1 }], removed: [] });
   vi.mocked(window.mc.chat.read).mockResolvedValue({ ok: true, page: { threadId, events: [], cursor: null, hasOlder: false, wireSeq: 0 } });
   await chatWire().setVisible(threadId);
-  mounted = await mount(React.createElement(React.Fragment, null, React.createElement(PendingApprovals, { threadId }), React.createElement(VoiceBarPlace, { id: threadId }), React.createElement(VoiceBarHost)));
+  mounted = await mount(React.createElement(React.Fragment, null, React.createElement(PendingApprovals, { threadId }), React.createElement(VoiceBarPlace, { id: threadId }), React.createElement(VoiceBarHost), React.createElement(ContextMenuHost)));
 });
 afterEach(async () => {
   act(() => talk.endTalk());
@@ -203,10 +211,10 @@ describe('a spoken conversation', () => {
   it('interrupts the work when nothing is read', async () => {
     await begin();
     await speak('Zrób to.');
-    expect($('voice-stop')!.getAttribute('aria-label')).toBe('Zatrzymaj');
     // In its chat the composer has the button for that.
-    expect(($('voice-stop') as HTMLButtonElement).disabled).toBe(true);
+    expect($('voice-stop')).toBeNull();
     await act(async () => { store.setUi({ settingsActive: true }); });
+    expect($('voice-stop')!.getAttribute('aria-label')).toBe('Zatrzymaj');
     act(() => $('voice-stop')!.click());
     await pass();
     await act(async () => { store.setUi({ settingsActive: false }); });
@@ -232,7 +240,7 @@ describe('a spoken conversation', () => {
     await begin();
     await begin();
     // Without the list of Windows the first language of the browser is what the user speaks.
-    expect(voice.open.mock.calls).toEqual([['talk', 'en']]);
+    expect(voice.open.mock.calls).toEqual([['talk', 'pl']]);
   });
 
   it('drops the words of a session that has ended, and ends with the window', async () => {
@@ -341,7 +349,7 @@ describe('a spoken conversation', () => {
     it('after a click on "Ciągle" while it is still warm', async () => {
       await begin();
       await speak('Sprawdź testy.');
-      act(() => $('voice-mode-free')!.click());
+      choose('voice-mode-free');
       await settle();
       expect([fake.mics.length, fake.mics[0].isClosed, mic().session === fake.session]).toEqual([2, true, true]);
       words = { ok: true, text: 'Popraw wygląd.' };
@@ -384,6 +392,77 @@ describe('a spoken conversation', () => {
     await pass();
     expect([send.mock.calls.length, fake.isHeld, fake.played.length]).toEqual([1, false, 1]);
   });
+});
+
+describe('the language the user speaks', () => {
+  it('counts from the next sentence, and for what does not tell its own', async () => {
+    setVoice({ language: 'de' });
+    await begin();
+    await speak('Prüfe das.');
+    expect([voice.open.mock.calls[0], (voice.hear.mock.calls as unknown[][])[0][1]]).toEqual([['talk', 'de'], 'de']);
+    setVoice({ language: 'auto' });
+    await speak('Prüfe das.');
+    expect((voice.hear.mock.calls as unknown[][])[1][1]).toBe('auto');
+    setVoice({ language: 'de' });
+    await push(answer('m1', '12.'));
+    expect(voice.say.mock.calls.at(-1)![1]).toMatchObject({ text: '12.', language: 'de' });
+  });
+
+  it('is not the one of an answer that tells its own', async () => {
+    setVoice({ language: 'de' });
+    await begin();
+    await speak('Sprawdź to.');
+    await push(answer('m1', 'Wszystko działa i nie ma żadnych błędów.'));
+    expect(voice.say.mock.calls.at(-1)![1]).toMatchObject({ language: 'pl' });
+  });
+});
+
+describe('what may have been heard wrong', () => {
+  const NOTE = 'Nie mam pewności, czy dobrze słyszę. Tekst jest w polu czatu.';
+
+  it('is never sent: it stands in the field, and the conversation goes on', async () => {
+    await begin();
+    await push(answer('m0', 'x'));
+    words = { ok: true, text: 'Ха купса клей', isDoubtful: true };
+    emit('voice:key', true);
+    await pass();
+    loud();
+    await pass(700);
+    emit('voice:key', false);
+    await pass(300);
+    expect([send.mock.calls, contentOf(threadId).text, $('voice-notice')?.textContent, state().fault]).toEqual([[], 'Ха купса клей', NOTE, null]);
+    words = { ok: true, text: '' };
+    await speak('Kup klej.');
+    expect(send.mock.calls.map(([, input]) => input.text)).toEqual(['Kup klej.']);
+    expect($('voice-notice')).toBeNull();
+  });
+
+  it('answers no question by itself', async () => {
+    await begin();
+    await push(question());
+    words = { ok: true, text: 'Zielony', isDoubtful: true };
+    emit('voice:key', true);
+    await pass();
+    loud();
+    await pass(700);
+    emit('voice:key', false);
+    await pass(300);
+    expect([respond.mock.calls, send.mock.calls, contentOf(threadId).text]).toEqual([[], [], 'Zielony']);
+  });
+});
+
+it('an agent with a voice of its own is read with it, every other one with the one of the settings', async () => {
+  const agents = (value: object) => store.update((st: any) => ({ ...st, settings: { ...st.settings, agentMode: { ...st.settings.agentMode, agents: value } } }));
+  agents({ 'builtin:claude': { speaker: 'm1' } });
+  await begin();
+  await speak('Sprawdź to.');
+  await push(answer('m1', 'Wszystko działa.'));
+  expect(voice.say.mock.calls.at(-1)![1]).toMatchObject({ speaker: 'm1' });
+  agents({ 'user:other': { speaker: 'm1' } });
+  await speak('Sprawdź to.');
+  await push(answer('m2', 'Nadal wszystko działa.'));
+  expect(voice.say.mock.calls.at(-1)![1]).not.toHaveProperty('speaker');
+  agents({});
 });
 
 describe('a voice never decides', () => {
@@ -608,7 +687,6 @@ describe('the bar', () => {
     await act(async () => { hold.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true })); });
     await settings(true);
     expect([$('voice-bar') === bar, bar.closest('.voice-float') !== null, isAtFoot(), document.activeElement === hold, state().ear]).toEqual([true, true, true, true, 'hearing']);
-    expect([$('voice-mode'), $('voice-speed')]).toEqual([null, null]);
     // Whoever holds it with the keyboard lets go with the focus, so a page that opens leaves it there.
     await settings(false);
     expect([$('voice-bar') === bar, bar.closest('.voice-place') !== null, isAtFoot(), document.activeElement === hold, state().ear]).toEqual([true, true, false, true, 'hearing']);
@@ -637,15 +715,46 @@ describe('the bar', () => {
   it('has the button that stops only while there is something to stop, and the focus goes on', async () => {
     await begin();
     const stop = () => $('voice-stop') as HTMLButtonElement;
-    expect(stop().disabled).toBe(true);
+    expect(stop()).toBeNull();
     await speak('Sprawdź testy.');
     await push({ type: 'turnStarted', turnId: 't' } as never, answer('a', 'Wszystko działa.'));
     await settle();
-    expect([$('voice-bar')?.dataset.state, stop().disabled]).toEqual(['speaking', false]);
+    expect([$('voice-bar')?.dataset.state, stop().getAttribute('aria-label')]).toEqual(['speaking', 'Przestań czytać']);
     stop().focus();
     act(() => stop().click());
     await settle();
-    expect([stop().disabled, document.activeElement === $('voice-hold')]).toEqual([true, true]);
+    expect([stop(), document.activeElement === $('voice-hold')]).toEqual([null, true]);
+  });
+
+  it('has its buttons in one order in every place, and all there is to set in one menu', async () => {
+    setVoice({ mode: 'free' });
+    await begin();
+    const order = () => [...$('voice-bar')!.querySelectorAll('button')].map((b) => b.dataset.testid);
+    const always = ['voice-language', 'voice-mute', 'voice-options', 'voice-end'];
+    expect(order()).toEqual(always);
+    hears(900);
+    words = { ok: true, text: 'Sprawdź testy.' };
+    hears(900, 1300);
+    await settle();
+    await push(answer('a', 'Wszystko działa.'));
+    expect(order()).toEqual(['voice-stop', ...always]);
+    await settings(true);
+    expect(order()).toEqual(['voice-chat', 'voice-stop', ...always]);
+    act(() => $('voice-options')!.click());
+    const menu = document.querySelector('[role="menu"]')!;
+    expect([...menu.querySelectorAll('[aria-checked="true"]')].map((row) => row.textContent)).toEqual(['Polski', 'Ciągle', '1x']);
+    act(() => $('voice-speed-1.25')!.click());
+    choose('voice-language-de');
+    expect([store.getS().settings.voice, $('voice-language')?.textContent, $('voice-language')?.getAttribute('aria-label')]).toEqual([{ mode: 'free', speed: 1.25, language: 'de' }, 'DE', 'Język mowy: Deutsch']);
+    await settings(false);
+  });
+
+  it('gives the focus of the button that began to the one that speaks', async () => {
+    const began = document.body.appendChild(Object.assign(document.createElement('button'), { className: 'voice-talk' }));
+    began.focus();
+    await begin();
+    expect(document.activeElement === $('voice-hold')).toBe(true);
+    began.remove();
   });
 
   it('speaks while it is held by the keyboard, and lets go with the focus', async () => {
@@ -672,7 +781,7 @@ describe('the bar', () => {
     }
     expect(found).toEqual([]);
     expect($('voice-bar')!.textContent).toContain('Space');
-    act(() => $('voice-mode-free')!.click());
+    choose('voice-mode-free');
     await pass();
     expect([store.getS().settings.voice, state().mode, voice.open.mock.calls.length, $('voice-hold'), $('voice-mute')?.getAttribute('aria-label')]).toEqual([{ mode: 'free' }, 'free', 2, null, 'Wycisz mikrofon']);
     act(() => $('voice-mute')!.click());

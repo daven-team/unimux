@@ -107,6 +107,13 @@ describe('dictation', () => {
     expect([content.contentOf(key).text, goes()]).toEqual(['look at this', true]);
   });
 
+  it('never sends what may have been heard wrong, and says so', async () => {
+    api.hear.mockResolvedValueOnce({ ok: true, text: 'Ха купса', isDoubtful: true });
+    await start();
+    await end('send');
+    expect([content.contentOf(key).text, goes(), why()]).toEqual(['Ха купса', false, 'doubtful']);
+  });
+
   it('puts the text into the chat it was begun for when the user leaves it, and does not send it', async () => {
     await start();
     const other = `${key}-other`;
@@ -333,12 +340,12 @@ describe('the first use', () => {
     expect([toasts().at(-1)?.text, api.open.mock.calls.length]).toEqual(['Voice is ready.', 0]);
   });
 
-  it.each([[false, 672], [true, 400]])('says how much room it needs, also before the status tells the fault (small chat: %s)', async (isSmall, bytes) => {
+  it.each([[false, 672], [true, 400]])('says how much room it still needs, also before the status tells the fault (small chat: %s)', async (isSmall, bytes) => {
     const before = host.chatHost();
     host.setChatHost({ ...before, isSmall });
     api.prepare.mockResolvedValue({ ok: false, fault: 'disk', missingBytes: 5 });
     api.status.mockResolvedValue({ isThere: true, packs: [
-      { id: 'parakeet-ultra', state: 'absent', bytes: 672, done: 0 }, { id: 'parakeet-redux', state: 'absent', bytes: 400, done: 0, fault: 'disk' }, { id: 'supertonic-3', state: 'absent', bytes: 145, done: 0 },
+      { id: 'parakeet-ultra', state: 'absent', bytes: 1000, done: 328 }, { id: 'parakeet-redux', state: 'absent', bytes: 500, done: 100, fault: 'disk' }, { id: 'supertonic-3', state: 'absent', bytes: 145, done: 0 },
     ] });
     await start();
     host.setChatHost(before);

@@ -1,10 +1,12 @@
-/** What the composer shows while it is dictated to: how loud it is, how long, and the two ways to end it. Send and Enter end it too. */
+/** What the composer shows while it is dictated to: how loud it is, how long, in which language, and the way to drop it. The text goes
+ *  into the field with the button of the microphone (VoiceButtons.tsx); send and Enter end it too. */
 import { useI18n } from '../../i18n';
 import { IconButton } from '../../ui/IconButton';
 import { Spinner } from '../../ui/Spinner';
 import { composerFieldOf } from '../composerField';
 import { useDictation } from './dictationState';
-import { cancelDictation, finishDictation } from './start';
+import { LanguageButton } from './LanguageButton';
+import { cancelDictation } from './start';
 import './voiceApp.css';
 
 const clock = (seconds: number): string => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
@@ -34,6 +36,7 @@ export function DictationBar({ id }: { id: string }) {
       {phase === 'recording' ? <Waveform /> : <span className="voice-wave" title={state}><Spinner /></span>}
       <span className="voice-dictation__still" aria-hidden="true">{state}</span>
       <span className="voice-dictation__time" aria-hidden="true">{clock(seconds)}</span>
+      <LanguageButton />
       <IconButton
         icon="close" label={tr('Anuluj nagranie')} testId="voice-cancel"
         onClick={() => {
@@ -41,7 +44,6 @@ export function DictationBar({ id }: { id: string }) {
           composerFieldOf(id)?.focus();
         }}
       />
-      <IconButton icon="check" label={tr('Wstaw tekst')} disabled={phase !== 'recording'} testId="voice-insert" onClick={() => void finishDictation(id, 'write')} />
     </div>
   );
 }

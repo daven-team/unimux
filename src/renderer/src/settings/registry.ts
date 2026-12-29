@@ -107,6 +107,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionDef[] = [
     id: 'voice', titleKey: 'Głos', icon: 'audio-lines', group: 'app', feature: 'voice',
     component: lazy(() => import('./sections/VoiceSection').then((m) => ({ default: m.VoiceSection }))),
     rows: [
+      { id: 'voice-language', titleKey: 'Język mowy', keywords: ['Dyktuj', 'Rozmowa'] },
       { id: 'hearModel', titleKey: 'Rozpoznawanie mowy', keywords: ['Dyktuj', 'Pobierz model'] },
       { id: 'speaker', titleKey: 'Głos, który czyta odpowiedzi', keywords: ['Pobierz głos'] },
       { id: 'talkMode', titleKey: 'Sposób mówienia', keywords: ['Rozmowa', 'Przytrzymuję', 'Ciągle'] },

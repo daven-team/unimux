@@ -1,6 +1,6 @@
 /** What the voice says of its downloads and of what goes wrong. */
 import type { MessageKey, MessageParams } from '../../../../shared/i18n';
-import type { VoiceFault } from '../../../../shared/voice';
+import type { SpeakerId, VoiceFault } from '../../../../shared/voice';
 import type { MicFault } from './io';
 
 /** A size in whole megabytes, as shops for apps count them. */
@@ -15,6 +15,15 @@ export function progressOf(done: number, bytes: number, language: string): { don
 }
 
 export interface Words { key: MessageKey; params?: MessageParams }
+
+/** The ids are the ones of the model; the numbers follow the order the voices are offered in. */
+const SPEAKER: Record<SpeakerId, Words> = {
+  f2: { key: 'Kobiecy {n}', params: { n: 1 } }, m2: { key: 'Męski {n}', params: { n: 1 } }, f1: { key: 'Kobiecy {n}', params: { n: 2 } }, m1: { key: 'Męski {n}', params: { n: 2 } },
+};
+/** The name of a voice, wherever one is chosen. */
+export const speakerWords = (id: SpeakerId): Words => SPEAKER[id];
+/** One of the two that read best. */
+export const isBestSpeaker = (id: SpeakerId): boolean => id === 'f2' || id === 'm2';
 
 /** What went wrong, for the user. `size`: what the files need; `name`: the microphone. */
 export function faultWords(fault: VoiceFault | MicFault, { size = '', name = '' }: { size?: string; name?: string } = {}): Words {

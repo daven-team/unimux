@@ -194,8 +194,9 @@ export async function finishDictation(begunIn: string, how: 'write' | 'send'): P
   const { key } = mine;
   if (!heard.ok) mine.fault ??= heard.fault;
   const text = heard.ok ? heard.text.trim() : '';
+  const isDoubtful = heard.ok && heard.isDoubtful === true;
   const isShown = isComposerShown(key);
-  const goes = how === 'send' && text !== '' && mine.fault === null && isShown && !isDecisionOpen(key);
+  const goes = how === 'send' && text !== '' && !isDoubtful && mine.fault === null && isShown && !isDecisionOpen(key);
   // Behind another page the caret stays where the user is now.
   if (text && isShown) insertInto(key, text, mine.card);
   else if (text) writing(mine.card, () => appendToComposer(key, text));
@@ -203,7 +204,7 @@ export async function finishDictation(begunIn: string, how: 'write' | 'send'): P
   // The button that ended it is gone.
   if (!text && isShown) composerFieldOf(key)?.focus();
   if (mine.fault) noteVoice({ key, why: mine.fault });
-  else if (!text) noteVoice({ key, why: 'noWords' });
+  else if (!text || isDoubtful) noteVoice({ key, why: text ? 'doubtful' : 'noWords' });
   else if (useVoiceNote.getState().note?.key === key) noteVoice(null);
   if (goes) changeContent(key, { goes: true });
 }
