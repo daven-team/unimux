@@ -1,11 +1,10 @@
-/** What a chat used so far: one line with the cost and the tokens, and under it what explains them. */
+/** What a chat used so far: a row with its cost, and under it what explains that. */
 import { useId, useState } from 'react';
 import type { ChatThread } from '../../../shared/chat';
 import { formatRate, formatUsd } from '../../../shared/usageView';
 import { useI18n } from '../i18n';
-import { Button } from '../ui/Button';
-import { cx } from '../ui/cx';
 import { Icon } from '../ui/Icon';
+import { Item, ItemButton } from '../ui/Item';
 import { formatTokens, formatTokenTotal } from './chatText';
 import { COST_SOURCES, threadCostText } from './costText';
 import { useThreadCost } from './ledgerCosts';
@@ -35,20 +34,22 @@ function useLines({ id, costUsd, costPartial, tokens }: ChatThread): Line[] {
   ].filter(({ label }) => label !== '');
 }
 
+/** A row of a `RowCard`. */
 export function ThreadCost({ thread }: { thread: ChatThread }) {
   const { tr, language } = useI18n();
   const id = useId();
   const [isOpen, setOpen] = useState(false);
-  const lines = useLines(thread);
-  const tokens = thread.tokens ? formatTokenTotal(thread.tokens, language) : '';
-  const total = [threadCostText(thread, language), tokens && tr('{tokens} tokenów', { tokens })].filter(Boolean).join(' · ');
-  const lastWord = total.lastIndexOf(' ') + 1;
+  const known = useLines(thread);
+  const cost = threadCostText(thread, language);
+  const count = thread.tokens ? formatTokenTotal(thread.tokens, language) : '';
+  const tokens = count && tr('{tokens} tokenów', { tokens: count });
+  // There is room for one number: the tokens are said beside the arrow only while there is no cost.
+  const lines = cost && tokens ? [{ label: tokens }, ...known] : known;
+  const row = { density: 'row', media: <Icon name="chart" size={16} />, title: tr('Zużycie'), value: cost || tokens } as const;
   return (
     <div className="thread-cost" data-testid="chat-details-cost">
-      {lines.length === 0 ? <span>{total}</span> : (
-        <Button variant="link" className="thread-cost__total" aria-expanded={isOpen} aria-controls={isOpen ? id : undefined} testId="chat-usage" onClick={() => setOpen(!isOpen)}>
-          {total.slice(0, lastWord)}<span className="thread-cost__end">{total.slice(lastWord)}<Icon name="chevron-right" size={12} className={cx('thread-cost__sign', isOpen && 'is-open')} /></span>
-        </Button>
+      {lines.length === 0 ? <Item {...row} /> : (
+        <ItemButton {...row} aria-expanded={isOpen} aria-controls={isOpen ? id : undefined} testId="chat-usage" onClick={() => setOpen(!isOpen)} />
       )}
       {isOpen && lines.length > 0 && (
         <div id={id} className="thread-cost__lines">

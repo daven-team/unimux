@@ -142,9 +142,11 @@ describe('cost of a thread', () => {
     const tell = (o: object) => emit('chat:threads', { upserts: [thread('main', o)], removed: [] });
     await tell({ costUsd: 1.84, costPartial: true });
     useAgentUi.setState({ visibleThreadId: 'main' });
+    const said = () => ['title', 'value'].map((part) => q('chat-details-cost').querySelector(`.ui-item-${part}`)!.textContent);
     mounted = await mount(React.createElement(AgentTab));
-    // One line until the user wants to know more.
-    expect(q('chat-details-cost').textContent).toBe('≥ $1.84');
+    // One row until the user wants to know more: its value alone, and the arrow at the end of it as in every other row.
+    expect(said()).toEqual(['Usage', '≥ $1.84']);
+    expect(q('chat-usage').querySelector('.ui-item-row')!.lastElementChild!.classList.contains('ui-item-arrow')).toBe(true);
     await act(async () => q('chat-usage').click());
     const told = () => [...document.querySelectorAll('.thread-cost__lines > div')].map((el) => [...el.children].map((c) => c.textContent).join(' '));
     expect(told()).toEqual(['API price estimate $1.50', 'Cache hit rate: 89%', 'Some answers have no price']);
@@ -153,9 +155,14 @@ describe('cost of a thread', () => {
     costs.mockResolvedValue({ main: cost({ usd: null, cacheHitRate: null, source: 'mixed' }) });
     await tell({ costUsd: 1.84 });
     await ledgerChanged('main');
-    expect([q('chat-details-cost').textContent, q('chat-usage')]).toEqual(['$1.84', null]);
+    expect([said()[1], q('chat-usage')]).toEqual(['$1.84', null]);
     await tell({ costUsd: 1.84, tokens });
-    expect(q('chat-usage').textContent).toMatch(/^\$1\.84 · \S+ tokens$/);
+    expect(said()[1]).toBe('$1.84');
+    expect(told()).toHaveLength(2);
+    expect(told()[0]).toMatch(/^\S+ tokens$/);
+    // Without a cost the tokens are the value, and are not said twice.
+    await tell({ costUsd: null, tokens });
+    expect(said()[1]).toMatch(/^\S+ tokens$/);
     expect(told()).toHaveLength(1);
     await tell({ costUsd: null });
     expect(q('chat-details-cost')).toBeNull();
