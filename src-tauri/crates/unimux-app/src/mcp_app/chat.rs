@@ -2,6 +2,7 @@
 //! (`ask`). `unimux_chat::media` finds each file and says whether the user is asked first; what is shown is a copy that unimux
 //! keeps, so the agent may delete the file. All of a call or none.
 //! It works while automation is paused too: the user chats on.
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use serde_json::{Value, json};
@@ -27,7 +28,7 @@ pub const SHOW_LATER: &str = "Tell the user the path and offer to show the file 
 pub const CHANGED: &str = "The file changed while the user was asked. Nothing was shown.";
 /// What an agent hears after `ask`.
 pub const ASKED: &str = "The question is open in the chat and nothing waits for it. End your turn now: the answer comes as the next message of the user.";
-pub const QUESTIONS: &str = "questions must be 1 to 4 of {text, header?, choices?, multiSelect?}: text up to 2000 characters, header up to 40, choices up to 6 different texts of up to 200 characters.";
+pub const QUESTIONS: &str = "questions must be 1 to 4 of {text, header?, options?, multiSelect?}: text up to 2000 characters, header up to 40, options up to 6 of {label, description?} with different labels of up to 200 characters and descriptions of up to 300. choices, a list of plain labels, may stand in place of options, never beside them.";
 /// Claude waits for the answer to its own tool, which is better than none.
 pub const OWN_TOOL: &str =
     "Use your own tool AskUserQuestion: a question nobody answers in time stays open in the chat by itself.";
@@ -133,16 +134,31 @@ fn questions(call: &AppCall) -> Option<Vec<ApprovalQuestion>> {
     let asked = call.args.get("questions")?.as_array().filter(|asked| (1..=4).contains(&asked.len()))?;
     let read = |(n, question): (usize, &Value)| {
         let fields = question.as_object()?;
-        if fields.keys().any(|key| !["text", "header", "choices", "multiSelect"].contains(&key.as_str())) {
+        if fields.keys().any(|key| !["text", "header", "options", "choices", "multiSelect"].contains(&key.as_str())) {
             return None;
         }
         let text = |value: &Value, max: usize| {
             let text = value.as_str()?.trim();
             (!text.is_empty() && text.chars().count() <= max).then(|| text.to_string())
         };
+        let list = |key: &str| optional(fields.get(key)).map_or(Some(&[][..]), |list| list.as_array().map(Vec::as_slice));
+        let (plain, told) = (list("choices")?, list("options")?);
+        (plain.is_empty() || told.is_empty()).then_some(())?;
         let mut choices: Vec<String> = Vec::new();
-        for choice in optional(fields.get("choices")).map_or(Some(&[][..]), |list| list.as_array().map(Vec::as_slice))? {
-            choices.push(text(choice, 200).filter(|choice| !choices.contains(choice))?);
+        let mut choice_descriptions = BTreeMap::new();
+        for choice in plain.iter().chain(told) {
+            let (label, about) = if told.is_empty() {
+                (choice, None)
+            } else {
+                let option = choice.as_object()?;
+                option.keys().all(|key| ["label", "description"].contains(&key.as_str())).then_some(())?;
+                (option.get("label")?, optional(option.get("description")))
+            };
+            let label = text(label, 200).filter(|label| !choices.contains(label))?;
+            if let Some(about) = about.filter(|about| about.as_str().is_none_or(|about| !about.trim().is_empty())) {
+                choice_descriptions.insert(label.clone(), text(about, 300)?);
+            }
+            choices.push(label);
         }
         let header = optional(fields.get("header")).map_or(Some(None), |header| text(header, 40).map(Some))?;
         let several = optional(fields.get("multiSelect")).map_or(Some(false), Value::as_bool)?;
@@ -151,6 +167,7 @@ fn questions(call: &AppCall) -> Option<Vec<ApprovalQuestion>> {
             header,
             multi_select: several && !choices.is_empty(),
             choices: Some(choices).filter(|choices| !choices.is_empty()),
+            choice_descriptions,
             ..ApprovalQuestion::new(&(n + 1).to_string(), &text(fields.get("text")?, 2000)?)
         })
     };

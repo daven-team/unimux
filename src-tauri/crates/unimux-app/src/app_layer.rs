@@ -19,7 +19,7 @@ pub struct Facts {
     pub has_tools: bool,
     /// A routine or a workflow started the thread: nobody waits at the screen until the user writes there.
     pub is_run: bool,
-    /// It has no way of its own to ask the user (ACP): the tool of unimux leaves the question open.
+    /// It has no way of its own to ask the user that always works (ACP, Codex): the tool of unimux leaves the question open.
     pub asks_with_tool: bool,
 }
 
@@ -86,10 +86,11 @@ pub fn compose(facts: &Facts) -> String {
         "An automatic run started this chat and nobody waits at the screen: do not ask, decide what is easy to undo yourself and say what you assumed. This holds until the user writes to you here; then the user is there and you may ask."
             .to_string()
     } else {
-        "Ask only when a decision is really missing. Otherwise do the work and say what you assumed.".to_string()
+        "Ask only when a decision is really missing. Otherwise do the work and say what you assumed. When it ends at a real fork, offer 2 to 4 next steps as a question with options, the recommended one first; never ask only to be polite."
+            .to_string()
     });
     if facts.has_tools && facts.asks_with_tool && !facts.is_run {
-        lines.push("To ask, call the same tool with {action:\"ask\", questions:[{text, choices}]} and end your turn: the answer is the next message of the user.".to_string());
+        lines.push("To ask, call the unimux tool chat with {action:\"ask\", questions:[{text, options:[{label, description}]}]} and end your turn: the answer is the next message of the user.".to_string());
     }
     lines.join("\n")
 }
@@ -129,6 +130,8 @@ mod tests {
         assert!(with.contains("displayName") && with.contains("{action:\"send\"") && !without.contains("team"), "{with}");
         // An agent with a question tool of its own hears of no second one.
         let asking = compose(&Facts { asks_with_tool: true, ..facts() });
+        assert!(with.contains("offer 2 to 4 next steps") && !without.contains("next steps"), "{with}");
+        assert!(asking.contains("options:[{label, description}]"), "{asking}");
         assert!(asking.contains("{action:\"ask\"") && !with.contains("\"ask\"") && !without.contains("\"ask\""), "{asking}");
         for text in [&with, &without, &asking] {
             assert!(text.lines().count() <= 12 && text.len() < 2200, "{}", text.len());

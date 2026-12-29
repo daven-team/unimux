@@ -495,7 +495,8 @@ impl ChatDeps for AppChatDeps {
             language: app_layer::language_of(&state),
             has_tools,
             is_run: app_layer::is_run(thread),
-            asks_with_tool: transport == AgentTransport::Acp,
+            // Claude waits for the answer to a tool of its own.
+            asks_with_tool: transport != AgentTransport::ClaudeStreamJson,
         }))
     }
 

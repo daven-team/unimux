@@ -9101,6 +9101,23 @@
          "header": {
           "type": "string"
          },
+         "options": {
+          "type": "array",
+          "items": {
+           "type": "object",
+           "properties": {
+            "label": {
+             "type": "string"
+            },
+            "description": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "label"
+           ]
+          }
+         },
          "choices": {
           "type": "array",
           "items": {
@@ -11470,6 +11487,23 @@
          "header": {
           "type": "string"
          },
+         "options": {
+          "type": "array",
+          "items": {
+           "type": "object",
+           "properties": {
+            "label": {
+             "type": "string"
+            },
+            "description": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "label"
+           ]
+          }
+         },
          "choices": {
           "type": "array",
           "items": {
@@ -13835,6 +13869,23 @@
          },
          "header": {
           "type": "string"
+         },
+         "options": {
+          "type": "array",
+          "items": {
+           "type": "object",
+           "properties": {
+            "label": {
+             "type": "string"
+            },
+            "description": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "label"
+           ]
+          }
          },
          "choices": {
           "type": "array",
