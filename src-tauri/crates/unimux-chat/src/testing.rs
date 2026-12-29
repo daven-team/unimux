@@ -26,7 +26,8 @@ use crate::adapter::{
 use crate::caps::SessionOwner;
 use crate::content::Found;
 use crate::event::{
-    ApprovalKind, ApprovalOption, ApprovalRequest, ChatItem, ItemBody, OptionKind, SessionEndReason, ThreadEvent, TurnStatus,
+    ApprovalKind, ApprovalOption, ApprovalRequest, ChatItem, ContextUse, ItemBody, OptionKind, SessionEndReason, ThreadEvent,
+    TurnStatus,
 };
 use crate::factory::{AdapterContext, AdapterFactory};
 use crate::ids::{ItemId, RequestId, ThreadId, TurnId};
@@ -618,6 +619,11 @@ struct ScriptShared {
     pid: Mutex<Option<u32>>,
     calls: Mutex<Vec<String>>,
     turns: Mutex<VecDeque<Vec<ScriptStep>>>,
+    /// What the next summary does; none is refused.
+    summaries: Mutex<VecDeque<Vec<ScriptStep>>>,
+    context: Mutex<Option<Option<ContextUse>>>,
+    /// The side questions get no answer.
+    asides_wait: AtomicBool,
     hold_tx: mpsc::UnboundedSender<TurnStatus>,
     hold_rx: tokio::sync::Mutex<mpsc::UnboundedReceiver<TurnStatus>>,
     set_model_result: AtomicBool,
@@ -659,6 +665,9 @@ impl ScriptedFactory {
                 pid: Mutex::new(None),
                 calls: Mutex::new(Vec::new()),
                 turns: Mutex::new(VecDeque::new()),
+                summaries: Mutex::default(),
+                context: Mutex::default(),
+                asides_wait: AtomicBool::new(false),
                 hold_tx,
                 hold_rx: tokio::sync::Mutex::new(hold_rx),
                 set_model_result: AtomicBool::new(true),
@@ -681,6 +690,21 @@ impl ScriptedFactory {
     /// The script of the next turn (a turn without one completes at once).
     pub fn push_turn(&self, steps: Vec<ScriptStep>) {
         self.shared.turns.lock().push_back(steps);
+    }
+
+    /// The next `compact` is taken and does this; one without steps is refused.
+    pub fn push_summary(&self, steps: Vec<ScriptStep>) {
+        self.shared.summaries.lock().push_back(steps);
+    }
+
+    /// The next `take_context` answers this.
+    pub fn tell_context(&self, context: Option<ContextUse>) {
+        *self.shared.context.lock() = Some(context);
+    }
+
+    /// Whether side questions stay without an answer until somebody stops them.
+    pub fn hold_asides(&self, on: bool) {
+        self.shared.asides_wait.store(on, Ordering::Relaxed);
     }
 
     /// Whether every turn of [`Self::push_turn`] has begun. Sessions take them in the order they come, so a test with more
@@ -972,6 +996,41 @@ impl ProviderAdapter for ScriptedAdapter {
 
     fn take_models(&mut self) -> Vec<ModelInfo> {
         std::mem::take(&mut self.shared.models.lock())
+    }
+
+    fn compact(&mut self) -> BoxFuture<'_, Result<(), ChatError>> {
+        self.shared.log("compact".into());
+        let steps = self.shared.summaries.lock().pop_front();
+        let started = self.thread.clone().zip(self.sink.clone());
+        let taken = match (steps, started) {
+            (Some(steps), Some((thread, sink))) => {
+                self.abort();
+                self.task = Some(tokio::spawn(play(steps, thread, sink, self.shared.clone(), self.respond_rx.clone())));
+                Ok(())
+            }
+            _ => Err(ChatError::new(crate::adapter::ChatErrorCode::Failed, "no summary now")),
+        };
+        Box::pin(std::future::ready(taken))
+    }
+
+    fn take_context(&mut self) -> Option<Option<ContextUse>> {
+        self.shared.context.lock().take()
+    }
+
+    /// Answers with the question and how many it had before it.
+    fn ask_aside(&mut self, question: String, before: Vec<(String, String)>) -> BoxFuture<'static, Result<String, ChatError>> {
+        self.shared.log(format!("aside:{question}"));
+        let waits = self.shared.asides_wait.load(Ordering::Relaxed);
+        Box::pin(async move {
+            if waits {
+                std::future::pending::<()>().await;
+            }
+            Ok(format!("{question} after {}", before.len()))
+        })
+    }
+
+    fn stop_aside(&mut self) {
+        self.shared.log("stop_aside".into());
     }
 
     fn stop(&mut self) -> BoxFuture<'_, ()> {

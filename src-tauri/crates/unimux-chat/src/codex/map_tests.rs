@@ -135,12 +135,39 @@ fn token_usage_splits_cached_input() {
     let mut m = CodexMapper::new();
     m.set_model("gpt-x");
     let ev = m.on_notification("thread/tokenUsage/updated", &token_usage_params(1_000, 800, 50, 20));
-    let ThreadEvent::Usage { tokens, source, model, .. } = &ev[0] else { panic!() };
+    let [ThreadEvent::Context { .. }, ThreadEvent::Usage { tokens, source, model, .. }] = &ev[..] else { panic!("{ev:?}") };
     assert_eq!(
         (tokens.input_uncached, tokens.input_cached, tokens.output, tokens.reasoning),
         (Some(200), Some(800), Some(50), Some(20))
     );
     assert_eq!((*source, model.as_str()), (UsageEventSource::ProviderEvent, "gpt-x"));
+}
+
+#[test]
+fn the_last_request_says_how_full_the_conversation_is() {
+    let report = |used: Value, window: Value| {
+        let (last, total) = (json!({ "totalTokens": used, "inputTokens": 1 }), breakdown(100, 0, 10, 0));
+        json!({ "tokenUsage": { "last": last, "total": total, "modelContextWindow": window } })
+    };
+    // Also when the server repeats what a resumed thread used before.
+    let mut m = CodexMapper::resumed();
+    let mut context = |params: &Value| {
+        let events = m.on_notification("thread/tokenUsage/updated", params);
+        let of = |e: &ThreadEvent| if let ThreadEvent::Context { context } = e { *context } else { panic!("{e:?}") };
+        events.iter().filter_map(of).map(|c| (c.used, c.window, c.compact_at)).collect::<Vec<_>>()
+    };
+    assert_eq!(context(&report(json!(40), json!(1_000))), [(40, 1_000, None)]);
+    assert_eq!(context(&report(json!(40), json!(1_000))), []);
+    // A model whose window nobody knows.
+    assert_eq!(context(&report(json!(50), Value::Null)), []);
+    assert_eq!(context(&report(json!(50), json!(0))), []);
+    assert_eq!(context(&report(json!(60), json!(1_000))), [(60, 1_000, None)]);
+
+    // A summary has both numbers when the server counts again before its end.
+    let item = json!({ "item": { "type": "contextCompaction", "id": "c" } });
+    m.on_notification("item/started", &item);
+    m.on_notification("thread/tokenUsage/updated", &report(json!(5), json!(1_000)));
+    assert_eq!(m.on_notification("item/completed", &item)[1], compacted(Some(60), Some(5)));
 }
 
 #[test]
@@ -736,7 +763,8 @@ fn retries_and_compaction_show_as_an_activity() {
     let item = json!({ "item": { "type": "contextCompaction", "id": "c" } });
     let compacting = m.on_notification("item/started", &item);
     assert_eq!(compacting, [ThreadEvent::Activity { activity: Activity::Compacting }]);
-    assert_eq!(m.on_notification("item/completed", &item), [ThreadEvent::Activity { activity: Activity::None }]);
+    let over = [ThreadEvent::Activity { activity: Activity::None }, compacted(None, None)];
+    assert_eq!(m.on_notification("item/completed", &item), over);
     assert!(m.unknown_counts().is_empty());
 }
 

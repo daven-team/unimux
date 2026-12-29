@@ -48,6 +48,13 @@
     "text": ", nice to meet you."
   },
   {
+    "type": "context",
+    "context": {
+      "used": 1834,
+      "window": 200000
+    }
+  },
+  {
     "type": "usage",
     "turnId": "",
     "model": "",

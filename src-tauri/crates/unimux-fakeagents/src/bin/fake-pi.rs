@@ -8,6 +8,8 @@
 //! - `{"toolEnd":{"text"?,"output"?,"exitCode"?,"details"?,"isError"?}}` its result; `output` and `exitCode` are those of a
 //!   command, which fails with a code other than 0,
 //! - `{"lateSteer":true}` ends the turn after the client has steered it and before Pi has read that message,
+//! - `{"summary":{"tokensBefore","estimatedTokensAfter"}}` Pi sums the conversation up by itself, `{"compactMs":n}` how long
+//!   the summary takes that the client asks for later,
 //! - `{"end":{"usage"?,"error"?}}` ends the turn, with the usage of the last message or the error of its request.
 //!
 //! The first model thinks, with the levels of Pi up to `high`. The second one takes no level; an answer to its choice is an
@@ -18,7 +20,7 @@
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Value, json};
 use unimux_fakeagents::rpc::{self, Init};
@@ -76,6 +78,9 @@ struct Pi {
     /// The session file; without `PI_CODING_AGENT_DIR` nothing is written.
     file: Option<PathBuf>,
     messages: usize,
+    /// The tokens of the conversation; `None` after a summary, until the next answer.
+    context: Option<u64>,
+    compact_ms: u64,
     model: String,
     level: String,
     turn: Turn,
@@ -91,7 +96,8 @@ impl Pi {
         }
         let session = value("--session-id").unwrap_or_else(random_uuid);
         let home = std::env::var_os("PI_CODING_AGENT_DIR").filter(|d| !d.is_empty()).map(PathBuf::from);
-        let file = home.map(|home| home.join("sessions").join(format!("{session}.jsonl")));
+        let is_kept = !argv.iter().any(|a| a == "--no-session");
+        let file = home.filter(|_| is_kept).map(|home| home.join("sessions").join(format!("{session}.jsonl")));
         let model = value("--model").unwrap_or_else(|| format!("{PROVIDER}/{}", MODELS[0].0));
         let script = Script::from_env(BINARY)?;
         let init = rpc::run_init(&script, &argv)?;
@@ -112,6 +118,8 @@ impl Pi {
             messages: file.as_ref().and_then(|f| std::fs::read_to_string(f).ok()).map_or(0, |text| text.lines().count()),
             session,
             file,
+            context: Some(0),
+            compact_ms: 0,
             model: model.strip_prefix("fake/").unwrap_or(&model).to_string(),
             level: "medium".into(),
             turn: Turn::default(),
@@ -204,10 +212,30 @@ impl Pi {
                     Err(format!("Thinking level not supported: {level}"))
                 }
             }
+            // READ in its docs, no recording: the answer comes at the end, and an `abort` does not stop it.
+            "compact" if self.messages == 0 => Err("Nothing to compact (session too small)".into()),
+            "compact" => {
+                let result =
+                    json!({ "summary": "s", "firstKeptEntryId": "e", "tokensBefore": self.context, "estimatedTokensAfter": 900 });
+                write_stdout(&json!({ "type": "compaction_start", "reason": "manual" }));
+                std::thread::sleep(Duration::from_millis(self.compact_ms));
+                self.summed_up("manual", &result);
+                Ok(result)
+            }
+            "get_session_stats" => {
+                Ok(json!({ "contextUsage": { "tokens": self.context, "contextWindow": 100_000, "percent": null } }))
+            }
             "extension_ui_response" => return,
             other => Err(format!("Unknown command: {other}")),
         };
         self.respond(&command, answer);
+    }
+
+    fn summed_up(&mut self, reason: &str, result: &Value) {
+        self.context = None;
+        write_stdout(
+            &json!({ "type": "compaction_end", "reason": reason, "result": result, "aborted": false, "willRetry": false }),
+        );
     }
 
     fn queue_update(&self) {
@@ -295,6 +323,7 @@ impl Pi {
             message["errorMessage"] = error.into();
         }
         write_stdout(&json!({ "type": "message_end", "message": message }));
+        self.context = usage["totalTokens"].as_u64().filter(|n| *n > 0).or(self.context);
         self.save(&message);
     }
 
@@ -448,6 +477,11 @@ impl Driver for Pi {
                     result["details"] = details.clone();
                 }
                 self.tool_result(result, is_error);
+            }
+            "compactMs" => self.compact_ms = value.as_u64().unwrap_or(0),
+            "summary" => {
+                write_stdout(&json!({ "type": "compaction_start", "reason": "threshold" }));
+                self.summed_up("threshold", value);
             }
             "lateSteer" => {
                 while let Ok(message) = self.input.recv() {

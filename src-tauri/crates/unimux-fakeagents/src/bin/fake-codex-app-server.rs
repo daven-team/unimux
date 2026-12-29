@@ -10,6 +10,7 @@
 //! - `{"rateLimits":{"primary","secondary"}}` reports new limits,
 //! - `{"ignoreStop":true}`: an interrupt is answered from here on, but the turn never ends; with
 //!   `"refused"` it is answered with an error,
+//! - `{"compactMs":n}`: how long the summaries take that the client asks for later,
 //! - `{"end":{"usage"?,"error"?,"status"?}}` ends the turn: `failed` with an `error`, else `completed` or the given status.
 //!
 //! ASSUMED, no recording yet: the order of the messages around a turn, that a refused start of a second turn is an error, that
@@ -24,7 +25,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
-use std::time::{Instant, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use serde_json::{Value, json};
 use unimux_fakeagents::codex::{self, ThreadInfo, Tokens, refused, rollout};
@@ -54,6 +55,7 @@ struct Thread {
     active: Option<(String, Sender<Signal>)>,
     /// An interrupt is refused (`ignoreStop`).
     refuses_stop: bool,
+    compact_ms: u64,
 }
 
 impl Thread {
@@ -117,6 +119,7 @@ impl Server {
             }
             "thread/start" | "thread/resume" | "thread/fork" => return self.open_thread(id, method, params),
             "turn/start" => return self.start_turn(id, params),
+            "thread/compact/start" => return self.start_summary(id, params),
             "turn/steer" => json!({ "turnId": self.active_turn(params, "expectedTurnId")?.0 }),
             "turn/interrupt" => {
                 let (_, turn) = self.active_turn(params, "turnId")?;
@@ -204,13 +207,17 @@ impl Server {
                 let mut thread = self.new_thread("thread/fork", random_uuid());
                 if let Some(parent) = self.threads.get(&source) {
                     let (id, path, created_at) = (thread.info.id, thread.info.path, thread.info.created_at);
+                    let ephemeral = false;
                     let (provider, model, effort) = (thread.info.provider, thread.info.model, thread.info.effort);
                     let parent = parent.lock().unwrap().info.clone();
-                    thread.info = ThreadInfo { id, path, created_at, provider, model, effort, ..parent };
+                    thread.info = ThreadInfo { id, path, created_at, provider, model, effort, ephemeral, ..parent };
                 } else {
                     thread.info.session_id = source.clone();
                 }
                 thread.info.forked_from = Some(source);
+                if params["ephemeral"] == true {
+                    (thread.info.ephemeral, thread.info.path) = (true, None);
+                }
                 thread
             }
         };
@@ -290,9 +297,44 @@ impl Server {
             sandbox: "workspace-write".into(),
             created_at: codex::unix_secs(),
             path,
+            ephemeral: false,
         };
         let script = self.script.clone();
-        Thread { info, opened_by, script, turns: 0, total: Tokens::default(), active: None, refuses_stop: false }
+        Thread { info, opened_by, script, turns: 0, total: Tokens::default(), active: None, refuses_stop: false, compact_ms: 0 }
+    }
+
+    /// PROVED with 0.174.0 for the answer; ASSUMED: the server counts what is left before it completes the item.
+    fn start_summary(&mut self, id: &Value, params: &Value) -> Result<(), RpcError> {
+        let shared = self.thread(params)?;
+        let mut thread = shared.lock().unwrap();
+        if thread.active.is_some() {
+            return Err(refused("the thread already has an active turn"));
+        }
+        let (link, turn_id) = (Link::new(self.wire.clone()), random_uuid());
+        thread.active = Some((turn_id.clone(), link.sender()));
+        let turn = self.turn(link, turn_id, &thread, &shared);
+        let until = Duration::from_millis(thread.compact_ms);
+        drop(thread);
+        self.wire.answer(id, Ok(json!({})));
+        rpc::spawn_turn(BINARY, Vec::new(), Vars::default(), None, turn, move |turn, _| turn.sum_up(until));
+        Ok(())
+    }
+
+    fn turn(&self, link: Link, id: String, thread: &Thread, shared: &Arc<Mutex<Thread>>) -> Turn {
+        Turn {
+            link,
+            thread_id: thread.info.id.clone(),
+            cwd: thread.info.cwd.clone(),
+            id,
+            started: Instant::now(),
+            started_at: codex::unix_secs(),
+            items: 0,
+            open: None,
+            flags: self.argv.iter().cloned().chain([thread.opened_by.to_string()]).collect(),
+            thread: shared.clone(),
+            done: false,
+            is_deaf: false,
+        }
     }
 
     fn start_turn(&mut self, id: &Value, params: &Value) -> Result<(), RpcError> {
@@ -335,20 +377,7 @@ impl Server {
         ] {
             vars.set(name, value);
         }
-        let mut turn = Turn {
-            link,
-            thread_id: thread.info.id.clone(),
-            cwd: thread.info.cwd.clone(),
-            id: turn_id,
-            started: Instant::now(),
-            started_at: codex::unix_secs(),
-            items: 0,
-            open: None,
-            flags: self.argv.iter().cloned().chain([thread.opened_by.to_string()]).collect(),
-            thread: shared.clone(),
-            done: false,
-            is_deaf: false,
-        };
+        let mut turn = self.turn(link, turn_id, &thread, &shared);
         drop(thread);
         self.wire.answer(id, Ok(json!({ "turn": turn.turn("inProgress", &Value::Null, None) })));
         turn.begin(params);
@@ -413,10 +442,26 @@ impl Turn {
         self.link.wire.notify("thread/status/changed", json!({ "threadId": self.thread_id, "status": status }));
     }
 
-    fn begin(&mut self, params: &Value) {
+    fn begun(&self) {
         self.status_changed(true);
         let turn = self.turn("inProgress", &Value::Null, None);
         self.link.wire.notify("turn/started", json!({ "threadId": self.thread_id, "turn": turn }));
+    }
+
+    fn sum_up(&mut self, lasts: Duration) {
+        self.begun();
+        self.start_item(&json!({ "type": "contextCompaction" }));
+        if self.wait(Instant::now() + lasts) == Flow::Interrupted {
+            return self.interrupted();
+        }
+        let total = self.thread.lock().unwrap().total;
+        self.notify("thread/tokenUsage/updated", json!({ "tokenUsage": codex::token_usage_left(500, total) }));
+        self.complete_item(&json!({}));
+        self.finish("completed", &Value::Null);
+    }
+
+    fn begin(&mut self, params: &Value) {
+        self.begun();
         let content = codex::user_content(&params["input"]);
         let message = json!({ "type": "userMessage", "clientId": params["clientUserMessageId"], "content": content });
         self.start_item(&message);
@@ -544,6 +589,7 @@ impl Driver for Turn {
                 self.is_deaf = true;
                 self.thread.lock().unwrap().refuses_stop = value == "refused";
             }
+            "compactMs" => self.thread.lock().unwrap().compact_ms = value.as_u64().unwrap_or(0),
             "itemDelta" => self.append(value.as_str().ok_or("an itemDelta needs a text")?)?,
             "itemDone" => {
                 if !self.complete_item(value) {

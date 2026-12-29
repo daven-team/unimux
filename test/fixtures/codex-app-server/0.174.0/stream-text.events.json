@@ -57,6 +57,13 @@
     }
   },
   {
+    "type": "context",
+    "context": {
+      "used": 2785,
+      "window": 272000
+    }
+  },
+  {
     "type": "usage",
     "turnId": "",
     "model": "gpt-fake",

@@ -13,6 +13,7 @@ use unimux_providers::ProviderId;
 
 use super::shapes::{self, Assistant, Block, Edit, FileOutput, Frame, StreamEvent, TaskChange, TextKind, Tool, ToolResult};
 use crate::adapter::{AdapterCaps, Attachment, AttachmentKind, ChatError, UserInput};
+use crate::aside::{compact_failed, compacted};
 use crate::content::{DroppedLines, Finds, Found, Note, stem_of};
 use crate::diff;
 use crate::event::{refuses_model, *};
@@ -143,6 +144,11 @@ pub struct ClaudeMapper {
     limits: Vec<LimitWindow>,
     /// The thread was told of an activity and not of its end.
     is_active: bool,
+    caps: AdapterCaps,
+    /// How full the conversation is, as the CLI said last. Its window and its limit stay for the messages of the next turn.
+    context: Option<ContextUse>,
+    /// The turn is the summary the user asked for, and the CLI has not said how it went.
+    is_compacting: bool,
     finds: Finds,
     dropped: DroppedLines,
     unknown: BTreeMap<String, u64>,
@@ -174,6 +180,9 @@ impl ClaudeMapper {
             goes_on: false,
             limits: Vec::new(),
             is_active: false,
+            caps: CAPS,
+            context: None,
+            is_compacting: false,
             finds: Finds::default(),
             dropped: DroppedLines::default(),
             unknown: BTreeMap::new(),
@@ -231,6 +240,32 @@ impl ClaudeMapper {
         self.is_stopping
     }
 
+    /// The next turn is the summary the user asked for.
+    pub(super) fn compacting(&mut self) {
+        self.is_compacting = true;
+    }
+
+    /// The CLI answers no side questions: the session, which `started` as that, says so.
+    pub(super) fn has_no_side(&mut self, started: &(String, Option<String>)) -> ThreadEvent {
+        self.caps.side = Some(false);
+        let (id, model) = match &self.session_id {
+            Some(id) => (id, &self.model),
+            None => (&started.0, &started.1),
+        };
+        ThreadEvent::SessionReady {
+            provider_session_id: id.clone(),
+            model: model.clone(),
+            cwd: self.cwd.to_string_lossy().into_owned(),
+            capabilities: self.caps,
+        }
+    }
+
+    /// The CLI said how full the conversation is.
+    pub(super) fn context_told(&mut self, context: ContextUse) -> ThreadEvent {
+        self.context = Some(context);
+        ThreadEvent::Context { context: Some(context) }
+    }
+
     /// Whether the CLI goes on with a message after the stop, as one does that knows no way to give it back.
     pub(super) fn goes_on(&self) -> bool {
         self.goes_on
@@ -275,12 +310,9 @@ impl ClaudeMapper {
             Frame::Assistant(message) => self.on_assistant(message),
             Frame::ToolResults(results) => results.into_iter().filter_map(|r| self.on_tool_result(r)).collect(),
             Frame::TaskEnded { tool_use_id, failed } => self.on_task_ended(tool_use_id, failed),
-            Frame::Activity(activity) => {
-                let is_active = activity != Activity::None;
-                // Every request has a status line; only the end of something is worth an event.
-                let is_news = std::mem::replace(&mut self.is_active, is_active) || is_active;
-                is_news.then_some(ThreadEvent::Activity { activity }).into_iter().collect()
-            }
+            Frame::Activity(activity) => self.on_activity(activity).into_iter().collect(),
+            Frame::Compacted { before, after } => self.compact_told(compacted(before, after)),
+            Frame::CompactFailed(why) => self.compact_told(compact_failed(why)),
             Frame::RateLimit(info) => self.on_limit(info),
             Frame::Result(result) => self.on_result(result),
             Frame::Stopped(cancelled) => {
@@ -297,6 +329,19 @@ impl ClaudeMapper {
         }
     }
 
+    fn on_activity(&mut self, activity: Activity) -> Option<ThreadEvent> {
+        let is_active = activity != Activity::None;
+        // Every request has a status line; only the end of something is worth an event.
+        let is_news = std::mem::replace(&mut self.is_active, is_active) || is_active;
+        is_news.then_some(ThreadEvent::Activity { activity })
+    }
+
+    /// The CLI said how a summary went, one the user asked for or its own.
+    fn compact_told(&mut self, notice: ThreadEvent) -> Vec<ThreadEvent> {
+        self.is_compacting = false;
+        self.on_activity(Activity::None).into_iter().chain([notice]).collect()
+    }
+
     /// `init` starts every turn. The first one follows a turn of the actor; after a `result` the CLI may have started this
     /// turn itself (a steered message it had queued, a background task that ended), so it is announced. An actor with an open
     /// turn ignores that.
@@ -310,7 +355,7 @@ impl ClaudeMapper {
                 provider_session_id: session_id.to_string(),
                 model: self.model.clone(),
                 cwd: cwd.map_or_else(|| self.cwd.to_string_lossy().into_owned(), str::to_string),
-                capabilities: CAPS,
+                capabilities: self.caps,
             });
         }
         if let Some(origin) = self.next_origin.take() {
@@ -381,6 +426,13 @@ impl ClaudeMapper {
             self.open_message(message.message_id);
         }
         let mut out = Vec::new();
+        // A subagent has a conversation of its own.
+        if !nested
+            && let Some(used) = message.read
+            && let Some(known) = self.context.filter(|known| known.used != used)
+        {
+            out.push(self.context_told(ContextUse { used, ..known }));
+        }
         for block in &message.blocks {
             match *block {
                 // What a subagent says stays inside it: its card shows the task, the main session the outcome.
@@ -598,6 +650,13 @@ impl ClaudeMapper {
 
         let turn = shapes::turn_result(result);
         let status = classify(&turn, self.api_error.take().as_deref());
+        // VERIFIED with 2.1.358: with nothing to sum up the turn ends well, and its text says "Error: No messages to compact".
+        if std::mem::take(&mut self.is_compacting)
+            && status == TurnStatus::Completed
+            && let Some(why) = turn.text.strip_prefix("Error:")
+        {
+            out.push(compact_failed(why));
+        }
         out.push(ThreadEvent::TurnEnded { turn_id: no_turn(), status, duration_ms: turn.duration_ms });
         // The CLI says how many it still has.
         let read = self.unread.len().saturating_sub(usize::try_from(turn.queued).unwrap_or(usize::MAX));

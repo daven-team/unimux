@@ -20,6 +20,13 @@ pub const HTTP_ENV: &str = "UNIMUX_FAKE_ACP_HTTP";
 /// The text of an error that answers every `session/new`, for agents that refuse the folder.
 pub const REFUSE_ENV: &str = "UNIMUX_FAKE_ACP_REFUSE";
 
+/// The names of the commands the agent tells of once a session is open, with commas between. With some it also knows how full
+/// the conversation is, and `compact` or `compress` among them makes it shorter. ASSUMED: that this is a turn like others.
+pub const COMMANDS_ENV: &str = "UNIMUX_FAKE_ACP_COMMANDS";
+
+/// The window that goes with [`COMMANDS_ENV`].
+pub const SUMMARY_WINDOW: u64 = 1_000;
+
 /// `1`: the generic agent has its models as an option, the first of them with one for its efforts.
 /// `kept`: the same, and a session that is loaded has the effort `high` from before.
 pub const EFFORTS_ENV: &str = "UNIMUX_FAKE_ACP_EFFORTS";

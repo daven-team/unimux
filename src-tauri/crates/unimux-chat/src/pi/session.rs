@@ -20,13 +20,15 @@ use unimux_exec::{ChildHandle, LineReader, MAX_LINE, PipedOptions, spawn_piped};
 use unimux_providers::flavor::{AgentLaunch, agent_argv};
 use unimux_providers::{ProviderDescriptor, ProviderId};
 
-use super::map::{PiCommand, PiMapper, command_value, failure, message_parts, model_name, thinking_levels};
+use super::map::{PiCommand, PiMapper, command_value, failure, message_parts, model_name, summary_told, thinking_levels};
 use crate::adapter::{
     AdapterCaps, ApprovalDecision, ChatError, ChatErrorCode, EventSink, McpGrant, PermissionLevel, ProviderAdapter, SendMode,
     SessionSpec, SessionStarted, UserInput, piped_start,
 };
-use crate::event::{NoticeLevel, SessionEndReason, ThreadEvent, TurnStatus};
+use crate::aside::{Listener, as_message, stopped, until_stopped};
+use crate::event::{ContextUse, NoticeLevel, SessionEndReason, ThreadEvent, TurnStatus};
 use crate::factory::AdapterContext;
+use crate::handoff::packet_of;
 use crate::hosts::{HostKey, HostPools, env_hash};
 use crate::ids::{RequestId, ThreadId, TurnId};
 use crate::models::{Unheard, own_effort, with_groups};
@@ -47,6 +49,11 @@ const ACCEPT_WAIT: Duration = Duration::from_secs(5);
 const ABORT_WAIT: Duration = Duration::from_secs(10);
 /// How long a stop waits for each of its steps; the app's exit gives all sessions 800 ms.
 const STOP_WAIT: Duration = Duration::from_millis(300);
+/// How long the end of a summary may take after its stop. Pi names no command for that, so after it the session stops.
+const COMPACT_STOP_WAIT: Duration = Duration::from_secs(1);
+/// What a process for a side question gets besides `--mode rpc`: it saves nothing, runs nothing, and leaves out what the user
+/// added to Pi. The text of the chat comes with the question.
+const ASIDE_ARGS: [&str; 3] = ["--no-session", "--no-tools", "--no-extensions"];
 /// How much of stderr an error message carries, from its end.
 const ERROR_TAIL_CHARS: usize = 400;
 
@@ -114,6 +121,10 @@ enum Waiting {
     Late(Value),
     /// What Pi had not read when the user stopped it.
     Unread,
+    /// The summary the user asked for.
+    Compact,
+    /// How full the conversation is.
+    Stats,
 }
 
 /// A steered message that Pi has not read yet.
@@ -138,6 +149,8 @@ struct State {
     waiting: HashMap<String, Waiting>,
     /// The oldest first.
     unread: VecDeque<Steered>,
+    /// The tokens the model takes, as Pi said last.
+    window: Option<u64>,
     next_id: u64,
     /// Our end is closed: the process is about to end and says nothing more.
     closing: bool,
@@ -148,6 +161,11 @@ struct State {
 impl State {
     fn busy(&self) -> bool {
         self.prompt.is_some() || self.mapper.running()
+    }
+
+    /// The summary the user asked for is not done.
+    fn compacting(&self) -> bool {
+        self.waiting.values().any(|waiting| matches!(waiting, Waiting::Compact))
     }
 
     /// Pi read the message `text` of the user.
@@ -213,6 +231,7 @@ impl Process {
             prompt: None,
             waiting: HashMap::new(),
             unread: VecDeque::new(),
+            window: None,
             next_id: 1,
             closing: false,
             closed: false,
@@ -251,9 +270,10 @@ impl Process {
         self.child.lock().kill_tree();
         let mut state = self.state.lock();
         state.closed = true;
+        let compacts = state.compacting();
         state.waiting.clear();
         if !state.closing {
-            let reason = if state.busy() { SessionEndReason::Crashed } else { SessionEndReason::Exit };
+            let reason = if state.busy() || compacts { SessionEndReason::Crashed } else { SessionEndReason::Exit };
             self.emit(ThreadEvent::SessionEnded { reason });
         }
         drop(state);
@@ -302,6 +322,9 @@ impl Process {
                     let found = state.mapper.take_found(&event);
                     self.sink.emit_with(&self.thread, event, found);
                 }
+                if kind == "agent_settled" {
+                    self.ask_stats(&mut state);
+                }
             }
         }
         drop(state);
@@ -339,6 +362,14 @@ impl Process {
                     self.request(state, command_value(PiCommand::ClearQueue), Waiting::Late(prompt));
                 }
             }
+            (Waiting::Compact, answer) => self.compacted(state, answer),
+            // An error: a Pi that does not know the command, or one without a model.
+            (Waiting::Stats, answer) => {
+                if let Some(use_) = answer.ok().map(|data| &data["contextUsage"]).filter(|told| told.is_object()) {
+                    state.window = use_["contextWindow"].as_u64().filter(|n| *n > 0);
+                    self.context(state, use_["tokens"].as_u64());
+                }
+            }
             // Empty: the run took it before it ended.
             (Waiting::Late(prompt), Ok(data)) => {
                 if data["steering"].as_array().is_some_and(|s| !s.is_empty()) {
@@ -360,6 +391,46 @@ impl Process {
                 self.emit(ThreadEvent::Notice { level: NoticeLevel::Error, key: message, params: Default::default() });
             }
         }
+    }
+
+    /// The summary the user asked for is there, or `Err` says why not.
+    fn compacted(&self, state: &mut State, answer: Result<&Value, String>) {
+        state.mapper.is_asked_to_compact = false;
+        let status = match answer {
+            Ok(result) => {
+                self.emit(summary_told(result));
+                // Pi counts again only with the next answer.
+                match result["estimatedTokensAfter"].as_u64().filter(|_| state.window.is_some()) {
+                    Some(after) => self.context(state, Some(after)),
+                    None => self.ask_stats(state),
+                }
+                TurnStatus::Completed
+            }
+            Err(why) if why.to_lowercase().contains("cancel") || why.to_lowercase().contains("abort") => TurnStatus::Interrupted,
+            Err(why) => failure(&why),
+        };
+        self.emit(ThreadEvent::TurnEnded { turn_id: TurnId(String::new()), status, duration_ms: 0 });
+    }
+
+    /// Tells how full the conversation is; without `used` nobody knows until the next answer.
+    fn context(&self, state: &State, used: Option<u64>) {
+        let context = used.zip(state.window).map(|(used, window)| ContextUse { used, window, compact_at: None });
+        self.emit(ThreadEvent::Context { context });
+    }
+
+    fn ask_stats(&self, state: &mut State) {
+        self.request(state, command_value(PiCommand::GetSessionStats), Waiting::Stats);
+    }
+
+    /// Asks for a summary. How it went comes with the answer, in [`Self::compacted`].
+    fn compact(&self) -> Result<(), ChatError> {
+        let mut state = self.state.lock();
+        if state.closing || state.closed {
+            return Err(ended(""));
+        }
+        state.mapper.is_asked_to_compact = true;
+        self.request(&mut state, command_value(PiCommand::Compact), Waiting::Compact);
+        Ok(())
     }
 
     /// Ends the turn of a prompt that started no run.
@@ -453,6 +524,11 @@ impl Process {
 
     /// Ends the running turn; nothing to do when it has just ended by itself.
     async fn interrupt(&self) -> Result<(), ChatError> {
+        if self.state.lock().compacting() {
+            self.write(&command_value(PiCommand::Abort));
+            let has_ended = self.wait(COMPACT_STOP_WAIT, |s| s.closed || !s.compacting()).await;
+            return if has_ended { Ok(()) } else { Err(ChatError::new(ChatErrorCode::Failed, "Pi did not stop the summary")) };
+        }
         self.wait(ACCEPT_WAIT, |s| s.closed || s.prompt.as_ref().is_none_or(|p| p.accepted)).await;
         {
             let mut state = self.state.lock();
@@ -579,6 +655,10 @@ pub struct PiAdapter {
     /// Of the session that was opened last.
     provider: Option<ProviderId>,
     live: Option<Live>,
+    /// How that session started, with the model it has now: a side question gets a process like it.
+    spec: Option<SessionSpec>,
+    /// Ends the side question under way with its drop.
+    aside: Option<oneshot::Sender<()>>,
     /// The models Pi listed, until the actor takes them.
     told: Arc<Mutex<Vec<ModelInfo>>>,
     /// The diagnostics of the session that ended.
@@ -587,7 +667,15 @@ pub struct PiAdapter {
 
 impl PiAdapter {
     pub fn new(ctx: &AdapterContext) -> PiAdapter {
-        PiAdapter { ctx: ctx.clone(), provider: None, live: None, told: Arc::default(), last: String::new() }
+        PiAdapter {
+            ctx: ctx.clone(),
+            provider: None,
+            live: None,
+            spec: None,
+            aside: None,
+            told: Arc::default(),
+            last: String::new(),
+        }
     }
 
     fn process(&self) -> Result<&Process, ChatError> {
@@ -623,6 +711,9 @@ impl PiAdapter {
             process.think(spec.effort.clone(), || self.saved_level(&spec.provider, model.as_deref()?)).await;
         }
         self.provider = Some(spec.provider.clone());
+        process.ask_stats(&mut process.state.lock());
+        // Without the token of the chat: nothing that answers beside it acts in its name.
+        self.spec = Some(SessionSpec { mcp: McpGrant::default(), instructions: None, resume: None, ..spec.clone() });
         let told = self.told.clone();
         tokio::spawn(async move { *told.lock() = process.models().await.unwrap_or_default() });
         // Pi makes a new session when it has none with this id. One whose prompts were all refused was never saved, and
@@ -674,11 +765,46 @@ impl PiAdapter {
         if process.call(PiCommand::SetModel(model.clone()), CALL_TIMEOUT).await.is_err() {
             return false;
         }
-        process.think(choice.effort, || self.saved_level(self.provider.as_ref()?, &model)).await;
+        process.think(choice.effort.clone(), || self.saved_level(self.provider.as_ref()?, &model)).await;
+        process.ask_stats(&mut process.state.lock());
+        if let Some(spec) = self.spec.as_mut() {
+            (spec.model, spec.effort) = (Some(model), choice.effort);
+        }
         true
     }
 
+    /// The answer of a Pi that runs only for this question and gets the text of the chat with it.
+    fn beside(
+        &self,
+        question: &str,
+        before: &[(String, String)],
+    ) -> Result<impl Future<Output = Result<String, ChatError>> + Send + 'static, ChatError> {
+        let spec = self.spec.clone().filter(|_| self.live.is_some()).ok_or_else(|| ended(""))?;
+        let descriptor = self.ctx.deps.descriptor(&spec.provider);
+        let descriptor = descriptor.ok_or_else(|| ChatError::new(ChatErrorCode::NotInstalled, "unknown provider"))?;
+        let mut args: Vec<String> = ASIDE_ARGS.map(str::to_string).into();
+        args.extend(spec.model.iter().flat_map(|model| ["--model".to_string(), model.clone()]));
+        let (dirs, question) = (ChatDirs::in_data_dir(&self.ctx.data_dir), as_message(question, before));
+        Ok(async move {
+            let failed = |e: String| ChatError::new(ChatErrorCode::Failed, e);
+            let thread = spec.thread.clone();
+            let packet = tokio::task::spawn_blocking(move || packet_of(&dirs, &thread)).await;
+            let packet = packet.map_err(|e| failed(e.to_string()))?.map_err(|e| failed(e.to_string()))?;
+            let (listener, answer) = Listener::new();
+            let sink: Arc<dyn EventSink> = listener;
+            // Ends with this future.
+            let live = Live(Process::spawn(&descriptor, &spec, &args, &sink)?);
+            if let Some(effort) = spec.effort.clone() {
+                live.0.think(Some(effort), || None).await;
+            }
+            let text = format!("{packet}\n{question}");
+            live.0.deliver(&UserInput { text, attachments: Vec::new() }, SendMode::Queue)?;
+            answer.await.map_err(|_| stopped())?
+        })
+    }
+
     async fn leave(&mut self) {
+        self.aside = None;
         let Some(live) = self.live.take() else { return };
         let process = &live.0;
         let _ = tokio::time::timeout(STOP_WAIT, process.interrupt()).await;
@@ -740,6 +866,26 @@ impl ProviderAdapter for PiAdapter {
         Box::pin(async move { Ok(self.switch_model(choice).await) })
     }
 
+    /// Pi sums up outside of a turn: the end of the actor's own one comes with the answer.
+    fn compact(&mut self) -> BoxFuture<'_, Result<(), ChatError>> {
+        Box::pin(std::future::ready(self.process().and_then(Process::compact)))
+    }
+
+    fn ask_aside(&mut self, question: String, before: Vec<(String, String)>) -> BoxFuture<'static, Result<String, ChatError>> {
+        match self.beside(&question, &before) {
+            Ok(work) => {
+                let (hold, answer) = until_stopped(work);
+                self.aside = Some(hold);
+                answer
+            }
+            Err(e) => Box::pin(std::future::ready(Err(e))),
+        }
+    }
+
+    fn stop_aside(&mut self) {
+        self.aside = None;
+    }
+
     fn take_models(&mut self) -> Vec<ModelInfo> {
         std::mem::take(&mut *self.told.lock())
     }
@@ -790,6 +936,7 @@ mod tests {
                 prompt: None,
                 waiting: HashMap::new(),
                 unread: VecDeque::new(),
+                window: None,
                 next_id: 1,
                 closing: false,
                 closed: false,

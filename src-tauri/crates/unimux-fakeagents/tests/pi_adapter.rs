@@ -5,7 +5,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use unimux_chat::testing::{FakeDeps, input, pid};
 use unimux_chat::{
-    Attachment, AttachmentKind, CapDecision, ChatDeps, ChatService, ChatWireBatch, FailKind, FileChangeKind, ItemBody,
+    Activity, Attachment, AttachmentKind, CapDecision, ChatDeps, ChatService, ChatWireBatch, FailKind, FileChangeKind, ItemBody,
     LiveCounts, ModelChoice, ModelList, ModelSource, PermissionLevel, RefuseReason, Requester, SendMode, SessionOwner, SpawnCaps,
     SpawnRequest, StartThreadRequest, ThreadEvent, ThreadFilter, ThreadId, ThreadStatus, TurnStatus, UserInput, WireSink,
     notices, policy,
@@ -151,10 +151,10 @@ impl Harness {
         self.fake_log().iter_mut().filter_map(|l| l.get_mut("in").map(Value::take)).collect()
     }
 
-    /// Without the question for the models: a session asks it at the side, whenever it has the time.
+    /// Without the questions for the models and for the context: a session asks them at the side, whenever it has the time.
     fn sent_types(&self) -> Vec<String> {
         let types = self.sent().into_iter().map(|m| m["type"].as_str().unwrap().to_string());
-        types.filter(|name| name != "get_available_models").collect()
+        types.filter(|name| name != "get_available_models" && name != "get_session_stats").collect()
     }
 
     fn session(&self, t: &ThreadId) -> String {
@@ -500,4 +500,77 @@ async fn pi_tells_its_models_without_a_session() {
     assert_eq!(models, [("fake/pi-large", 5, Some("medium")), ("fake/org/pi-mini", 0, None)]);
     assert!(!h.sent_types().contains(&"prompt".to_string()));
     assert_eq!((list.source, h.argvs().len()), (ModelSource::Live, 1));
+}
+
+fn is_context(used: Option<u64>) -> impl Fn(&ThreadEvent) -> bool {
+    move |e| matches!(e, ThreadEvent::Context { context } if context.map(|c| (c.used, c.window)) == used.map(|used| (used, 100_000)))
+}
+
+fn notices_of(events: &[ThreadEvent]) -> Vec<String> {
+    let told = |e: &ThreadEvent| match e {
+        ThreadEvent::Notice { key, params, .. } => {
+            Some([key.as_str()].into_iter().chain(params.values().map(String::as_str)).collect::<Vec<_>>().join(" "))
+        }
+        _ => None,
+    };
+    events.iter().filter_map(told).collect()
+}
+
+#[tokio::test]
+async fn pi_tells_how_full_the_conversation_is_and_compacts_it() {
+    let h = Harness::pi("stream-text");
+    let t = h.thread().await;
+    h.say(&t, "one").await;
+    h.until(&t, "context", is_context(Some(1280))).await;
+    assert_eq!(h.svc.thread(&t).unwrap().context.map(|c| c.used), Some(1280));
+    h.svc.compact(&t).await.unwrap();
+    let events = h.until_turn_end(&t).await;
+    assert_eq!(notices_of(&events), ["chat.compacted 900 1280"]);
+    assert!(events.iter().any(|e| matches!(e, ThreadEvent::Activity { activity: Activity::Compacting })), "{events:?}");
+    assert!(events.iter().any(is_context(Some(900))));
+    h.say(&t, "two").await;
+    h.until(&t, "context", is_context(Some(1280))).await;
+}
+
+#[tokio::test]
+async fn a_summary_pi_makes_by_itself_is_a_notice() {
+    let h = Harness::steps(
+        json!([]),
+        json!([{ "text": "a" }, { "end": {} }, { "summary": { "tokensBefore": 90_000, "estimatedTokensAfter": 5_000 } }]),
+    );
+    let t = h.thread().await;
+    h.say(&t, "one").await;
+    h.until(&t, "notice", |e| matches!(e, ThreadEvent::Notice { key, .. } if key == "chat.compacted")).await;
+}
+
+#[tokio::test]
+async fn a_summary_of_pi_that_does_not_end_is_stopped_with_the_session() {
+    let h = Harness::steps(json!([]), json!([{ "compactMs": 60_000 }, { "text": "a" }, { "end": {} }]));
+    let t = h.thread().await;
+    h.say(&t, "one").await;
+    h.until_turn_end(&t).await;
+    h.svc.compact(&t).await.unwrap();
+    h.until(&t, "compaction", |e| matches!(e, ThreadEvent::Activity { activity: Activity::Compacting })).await;
+    h.svc.stop_turn(&t).await.unwrap();
+    let events = h.until_turn_end(&t).await;
+    assert_eq!(notices_of(&events), [""; 0]);
+    let resumed = h.stop_and_resume(&t).await;
+    assert_eq!(status(&resumed), &TurnStatus::Completed);
+}
+
+#[tokio::test]
+async fn a_side_question_to_pi_runs_apart_with_the_text_of_the_chat_and_no_tools() {
+    let h = Harness::steps(json!([]), json!([{ "text": "Got: $prompt" }, { "end": {} }]));
+    let t = h.thread().await;
+    h.say(&t, "the word is plum").await;
+    h.until_turn_end(&t).await;
+    let answer = h.svc.ask_aside(&t, "which word?".into()).await.unwrap();
+    assert!(answer.contains("User: the word is plum") && answer.ends_with("Side question: which word?"), "{answer}");
+    let next = h.svc.ask_aside(&t, "sure?".into()).await.unwrap();
+    assert!(next.contains("Earlier side question: which word?"), "{next}");
+    let argvs = h.argvs();
+    assert_eq!(argvs[1][1..], ["--mode", "rpc", "--no-session", "--no-tools", "--no-extensions"]);
+    assert_eq!(std::fs::read_dir(h.dir.path().join("pi-home/sessions")).unwrap().count(), 1);
+    let log = serde_json::to_string(&h.svc.read(&t, None).await.unwrap().events).unwrap();
+    assert!(!log.contains("Side question") && log.contains("plum"));
 }

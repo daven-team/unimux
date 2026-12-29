@@ -289,21 +289,44 @@ pub(crate) fn branch_point(
     if !cut_after(&mut events, &item.0) {
         return Ok(None);
     }
+    let of = |thread: &ChatThread| thread.parent_thread_id.clone().map(ThreadId).zip(thread.branch_from_item_id.clone());
+    let events = with_ancestors(dirs, events, of(parent), |id| index.get(id).and_then(|thread| of(&thread)))?;
+    Ok(Some(BranchPoint { item, is_last, events }))
+}
+
+/// `events` of a thread behind what it was branched from: `begins` is its parent and the item it leaves it at, `of` tells the
+/// same about the others.
+fn with_ancestors(
+    dirs: &ChatDirs,
+    events: Vec<PersistedEvent>,
+    mut begins: Option<(ThreadId, String)>,
+    of: impl Fn(&ThreadId) -> Option<(ThreadId, String)>,
+) -> io::Result<Vec<PersistedEvent>> {
     let mut parts = vec![events];
-    let mut child = parent.clone();
     while parts.len() <= MAX_ANCESTORS
-        && let (Some(id), Some(at)) = (child.parent_thread_id.take().map(ThreadId), child.branch_from_item_id.take())
+        && let Some((id, at)) = begins.take()
     {
-        let mut older = whole(&id)?;
+        let mut older = read_page(dirs, &id, None, usize::MAX)?.events;
         if !cut_after(&mut older, &at) {
             break;
         }
         parts.push(older);
-        let Some(next) = index.get(&id) else { break };
-        child = next;
+        begins = of(&id);
     }
-    let events = parts.into_iter().rev().flatten().collect();
-    Ok(Some(BranchPoint { item, is_last, events }))
+    Ok(parts.into_iter().rev().flatten().collect())
+}
+
+/// The conversation of `thread` for an agent that does not know it. For an adapter, which has the files alone.
+pub(crate) fn packet_of(dirs: &ChatDirs, thread: &ThreadId) -> io::Result<String> {
+    let threads: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(dirs.threads_json()).unwrap_or_default()).unwrap_or_default();
+    let of = |id: &ThreadId| {
+        let known = threads["threads"].as_array()?.iter().find(|t| t["id"] == id.0.as_str())?;
+        let text = |key: &str| known[key].as_str().map(str::to_string);
+        Some((ThreadId(text("parentThreadId")?), text("branchFromItemId")?))
+    };
+    let events = with_ancestors(dirs, read_page(dirs, thread, None, usize::MAX)?.events, of(thread), of)?;
+    Ok(handoff_packet(&events, "", &Roots::default()))
 }
 
 /// Drops what follows `item`; false when `item` is not there.

@@ -122,6 +122,17 @@ impl Session {
         self.frame("system", json!({ "subtype": "status", "status": "requesting" }))
     }
 
+    /// DOCUMENTED, like the next one: the CLI sums the conversation up.
+    pub fn compacting(&self) -> Value {
+        self.frame("system", json!({ "subtype": "status", "status": "compacting" }))
+    }
+
+    /// The conversation is a summary from here on.
+    pub fn compact_boundary(&self, before: u64, after: u64) -> Value {
+        let metadata = json!({ "trigger": "manual", "pre_tokens": before, "post_tokens": after });
+        self.frame("system", json!({ "subtype": "compact_boundary", "compact_metadata": metadata }))
+    }
+
     /// DOCUMENTED: one Messages API streaming event; only the main session streams.
     pub fn stream_event(&self, event: Value) -> Value {
         self.frame("stream_event", json!({ "event": event, "parent_tool_use_id": null }))
@@ -271,6 +282,7 @@ pub fn control_response(message: &Value, still_queued: &[Value], cancelled: Opti
         "initialize" => success(json!({
             "commands": [], "agents": [], "output_style": "default", "available_output_styles": ["default"], "models": hello_models(),
             "account": { "tokenSource": "none", "apiProvider": "firstParty" }, "pid": std::process::id(), "claude_code_version": VERSION,
+            "capabilities": ["side_question_message_v1", "side_question_hooks_v1"],
         })),
         "set_permission_mode" => success(json!({ "mode": message["request"]["mode"] })),
         "get_settings" => success(json!({ "effective": {}, "applied": { "model": "claude-opus-5-6", "effort": "medium" } })),
@@ -321,6 +333,25 @@ pub mod event {
         json!({ "type": "message_stop" })
     }
 }
+
+/// CAPTURED from 2.1.358: the counts of the answer to `get_context_usage`, without what fills the conversation.
+pub fn context_usage(used: u64) -> Value {
+    json!({
+        "totalTokens": used, "maxTokens": 180_000, "rawMaxTokens": 200_000, "autoCompactThreshold": 167_000,
+        "isAutoCompactEnabled": true, "percentage": used / 2000,
+    })
+}
+
+/// CAPTURED from 2.1.358: the answer to a `side_question`. An error of the API comes as an answer the CLI made up itself.
+pub fn side_answer(text: &str, synthetic: bool) -> Value {
+    json!({ "response": text, "synthetic": synthetic })
+}
+
+/// ASSUMED: the tokens of the instructions and the tools, before any message and after a summary.
+pub const EMPTY_CONTEXT: u64 = 18_000;
+
+/// CAPTURED from 2.1.358: how a `/compact` ends that finds no message.
+pub const NOTHING_TO_COMPACT: &str = "Error: No messages to compact";
 
 /// A content block of a message.
 pub fn text_block(text: &str) -> Value {

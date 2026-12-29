@@ -9,8 +9,9 @@ use serde_json::{Value, json};
 use support::{Harness, session_files};
 use unimux_chat::testing::{FakeDeps, input, pid};
 use unimux_chat::{
-    AdapterContext, AdapterFactory, ChatService, DefaultAdapters, EventSink, FailKind, HostPools, McpGrant, ModelChoice,
-    ModelList, ModelSource, PermissionLevel, SendMode, SessionSpec, ThreadEvent, ThreadId, TurnStatus, notices,
+    Activity, AdapterContext, AdapterFactory, ChatErrorCode, ChatService, DefaultAdapters, EventSink, FailKind, HostPools,
+    McpGrant, ModelChoice, ModelList, ModelSource, PermissionLevel, SendMode, SessionSpec, ThreadEvent, ThreadId, TurnStatus,
+    notices,
 };
 use unimux_providers::AgentTransport;
 
@@ -697,4 +698,126 @@ async fn the_installed_claude_tells_its_models_without_a_message() {
     }
     assert_eq!(list.source, ModelSource::Live);
     assert!(list.models.iter().any(|m| m.default && m.id != "default"));
+}
+
+/// The compaction notices and the contexts among `events`.
+fn told_of_context(events: &[ThreadEvent]) -> Vec<String> {
+    let told = |e: &ThreadEvent| match e {
+        ThreadEvent::Notice { key, params, .. } => {
+            Some([key.as_str()].into_iter().chain(params.values().map(String::as_str)).collect::<Vec<_>>().join(" "))
+        }
+        ThreadEvent::Context { context } => Some(context.map_or("unknown".into(), |c| format!("{}/{}", c.used, c.window))),
+        _ => None,
+    };
+    events.iter().filter_map(told).collect()
+}
+
+#[tokio::test]
+async fn claude_tells_how_full_the_conversation_is_and_compacts_it() {
+    let turn = json!({ "phase": "turn", "n": "*", "steps": [
+        { "text": "done" }, { "end": { "usage": { "input_tokens": 90_000, "output_tokens": 1_000 } } },
+    ] });
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("full.jsonl");
+    std::fs::write(&file, turn.to_string()).unwrap();
+    let h = Harness::claude_with_scenario_file(&file).await;
+    let t = h.thread().await;
+    let is_context = |used: u64| move |e: &ThreadEvent| matches!(e, ThreadEvent::Context { context: Some(c) } if c.used == used);
+    h.say(&t, "one").await;
+    h.until(&t, is_context(91_000)).await;
+    let context = h.svc.thread(&t).unwrap().context.unwrap();
+    assert_eq!((context.used, context.window, context.compact_at), (91_000, 200_000, Some(167_000)));
+
+    h.svc.compact(&t).await.unwrap();
+    let events = h.until_turn_end(&t).await;
+    assert_eq!(told_of_context(&events), ["chat.compacted 18000 91000"]);
+    assert!(!events.iter().any(|e| matches!(e, ThreadEvent::ItemCompleted { .. })), "{events:?}");
+    h.until(&t, is_context(18_000)).await;
+    assert!(h.fake_log().iter().any(|l| l["in"]["message"]["content"][0]["text"] == "/compact"));
+
+    // The next process goes on with the summary, and the log holds no turn for it.
+    h.svc.close(&t).await.unwrap();
+    h.say(&t, "two").await;
+    h.until_turn_end(&t).await;
+    let page = h.svc.read(&t, None).await.unwrap().events;
+    let turns = page.iter().filter(|e| matches!(e.event, ThreadEvent::TurnStarted { .. })).count();
+    assert_eq!(turns, 2);
+    assert!(!page.iter().any(|e| matches!(e.event, ThreadEvent::Context { .. })));
+}
+
+#[tokio::test]
+async fn a_summary_of_claude_can_be_stopped() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("slow.jsonl");
+    let lines = [
+        json!({ "phase": "init", "steps": [{ "compactMs": 60_000 }] }),
+        json!({ "phase": "turn", "n": "*", "steps": [{ "text": "done" }] }),
+    ];
+    std::fs::write(&file, lines.map(|line| line.to_string()).join("\n")).unwrap();
+    let h = Harness::claude_with_scenario_file(&file).await;
+    let t = h.thread().await;
+    h.say(&t, "one").await;
+    h.until_turn_end(&t).await;
+    h.svc.compact(&t).await.unwrap();
+    h.until(&t, |e| matches!(e, ThreadEvent::Activity { activity: Activity::Compacting })).await;
+    h.svc.interrupt(&t).await.unwrap();
+    let events = h.until_turn_end(&t).await;
+    assert!(!told_of_context(&events).iter().any(|told| told.starts_with("chat.")), "{events:?}");
+    // The same process goes on.
+    h.say(&t, "two").await;
+    h.until_turn_end(&t).await;
+    assert_eq!(h.fake_log().iter().filter(|l| l["argv"].is_array()).count(), 1);
+}
+
+#[tokio::test]
+async fn a_side_question_to_claude_leaves_the_chat_as_it_is() {
+    let h = Harness::claude("stream-text").await;
+    let t = h.thread().await;
+    let cannot = h.svc.ask_aside(&t, "before all".into()).await.unwrap_err();
+    assert_eq!(cannot.code, ChatErrorCode::Refused);
+    h.say(&t, "one").await;
+    h.until_turn_end(&t).await;
+    assert_eq!(h.svc.ask_aside(&t, " why? ".into()).await.unwrap(), "aside after 0: why?");
+    assert_eq!(h.svc.ask_aside(&t, "and?".into()).await.unwrap(), "aside after 1: and?");
+    // The CLI made this answer up: it is an error.
+    let broken = h.svc.ask_aside(&t, "break".into()).await.unwrap_err();
+    assert_eq!((broken.code, broken.message.as_str()), (ChatErrorCode::Failed, "(API error: 500)"));
+
+    let waiting = tokio::spawn({
+        let (svc, t) = (h.svc.clone(), t.clone());
+        async move { svc.ask_aside(&t, "wait".into()).await }
+    });
+    let asked = |log: &[Value], what: &str| log.iter().any(|l| l["in"]["request"]["question"] == what);
+    while !asked(&h.fake_log(), "wait") {
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    assert_eq!(h.svc.ask_aside(&t, "two at once".into()).await.unwrap_err().code, ChatErrorCode::Busy);
+    h.svc.stop_aside(&t).await.unwrap();
+    assert_eq!(waiting.await.unwrap().unwrap_err().code, ChatErrorCode::Refused);
+    while !h.fake_log().iter().any(|l| l["in"]["type"] == "control_cancel_request") {
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    // Closed, the panel forgets what was asked.
+    h.svc.close_aside(&t).await.unwrap();
+    assert_eq!(h.svc.ask_aside(&t, "again".into()).await.unwrap(), "aside after 0: again");
+    let log = serde_json::to_string(&h.svc.read(&t, None).await.unwrap().events).unwrap();
+    assert!(!log.contains("aside after") && !log.contains("why?"));
+}
+
+#[tokio::test]
+async fn an_older_claude_says_that_it_takes_no_side_question() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("old.jsonl");
+    let lines = [
+        json!({ "phase": "init", "steps": [{ "noAsides": true }] }),
+        json!({ "phase": "turn", "n": "*", "steps": [{ "text": "done" }] }),
+    ];
+    std::fs::write(&file, lines.map(|line| line.to_string()).join("\n")).unwrap();
+    let h = Harness::claude_with_scenario_file(&file).await;
+    let t = h.thread().await;
+    h.say(&t, "one").await;
+    h.until(&t, |e| matches!(e, ThreadEvent::SessionReady { capabilities, .. } if capabilities.side == Some(false))).await;
+    h.until_turn_end(&t).await;
+    assert_eq!(h.svc.ask_aside(&t, "why?".into()).await.unwrap_err().code, ChatErrorCode::Refused);
+    assert!(!h.fake_log().iter().any(|l| l["in"]["request"]["subtype"] == "side_question"));
 }

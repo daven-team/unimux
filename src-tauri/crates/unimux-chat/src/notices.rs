@@ -133,6 +133,10 @@ pub const SUBAGENT_SKILLS_TOO_LONG: &str =
 /// In `src/shared/messages.ts`.
 pub const CANCEL: &str = "Anuluj";
 
+/// In `src/shared/chatContextMessages.ts`. A summary of a chat without a conversation; the notice of one that found nothing says
+/// the same.
+pub const NOTHING_TO_COMPACT: &str = "Nie ma jeszcze czego skracać.";
+
 /// In `src/shared/nextStepMessages.ts`.
 pub const STOP_NOT_CONFIRMED: &str =
     "Codex nie potwierdził zatrzymania i może dalej pracować w tle, dopóki działają inne czaty Codex.";
@@ -143,6 +147,7 @@ pub const CHAT_KEYS: &[&str] = &[
     CAP_STOPPED,
     IDLE_STOPPED,
     CRASHED,
+    NOTHING_TO_COMPACT,
     CRASH_LOOP,
     VERSION_BLOCKED,
     VERSION_TOO_OLD,

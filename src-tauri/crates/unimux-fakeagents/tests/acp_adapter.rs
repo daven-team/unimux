@@ -837,3 +837,66 @@ async fn a_program_that_does_not_tell_its_models_ends_with_its_children() {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
 }
+
+fn with_commands(commands: &'static str) -> Harness {
+    Harness::with("opencode", "stream-text", |deps, _| deps.with_env("UNIMUX_FAKE_ACP_COMMANDS", commands))
+}
+
+fn can_compact(h: &Harness, t: &ThreadId) -> Option<bool> {
+    let caps = h.events(t).into_iter().rev().find_map(|e| match e {
+        ThreadEvent::SessionReady { capabilities, .. } => Some(capabilities),
+        _ => None,
+    });
+    let caps = caps.expect("a session");
+    assert_eq!(caps.side, Some(false));
+    caps.compact
+}
+
+#[tokio::test]
+async fn an_agent_with_a_command_for_it_compacts() {
+    let h = with_commands("help,compress");
+    let t = h.thread().await;
+    h.say(&t, "one").await;
+    h.until_turn_end(&t).await;
+    assert_eq!(can_compact(&h, &t), Some(true));
+    assert_eq!(h.sent("initialize")[0]["params"]["clientCapabilities"]["session"], json!({ "compaction": {} }));
+
+    h.svc.compact(&t).await.unwrap();
+    let events = h.until_turn_end(&t).await;
+    assert_eq!(h.sent("session/prompt")[1]["params"]["prompt"], json!([{ "type": "text", "text": "/compress" }]));
+    // What the agent says about it is no message.
+    assert_eq!(completed(&events), Vec::<&ItemBody>::new());
+    assert!(events.iter().any(|e| matches!(e, ThreadEvent::Notice { key, .. } if key == "chat.compacted.plain")), "{events:?}");
+    let context = || h.svc.thread(&t).unwrap().context.map(|c| (c.used, c.window));
+    assert_eq!(context(), Some((50, 1_000)));
+
+    // The history a new process replays says how full it is, and a sleeping chat waits for the commands.
+    h.svc.close(&t).await.unwrap();
+    h.svc.compact(&t).await.unwrap();
+    h.until_turn_end(&t).await;
+    assert_eq!((h.processes(), context()), (2, Some((50, 1_000))));
+    assert!(h.events(&t).iter().any(|e| matches!(e, ThreadEvent::Context { context: Some(c) } if c.used == 600)));
+}
+
+#[tokio::test]
+async fn an_agent_without_such_a_command_does_not_compact() {
+    let h = with_commands("help");
+    let t = h.thread().await;
+    h.say(&t, "one").await;
+    h.until_turn_end(&t).await;
+    assert_eq!(can_compact(&h, &t), Some(false));
+    assert_eq!(h.svc.compact(&t).await.unwrap_err().code, ChatErrorCode::Refused);
+    // Nobody can promise that a question at the side changes nothing.
+    assert_eq!(h.svc.ask_aside(&t, "why?".into()).await.unwrap_err().code, ChatErrorCode::Refused);
+    assert_eq!(h.sent("session/prompt").len(), 1);
+
+    // One that names no commands may still have it, so the user is told only when they ask.
+    let h = Harness::acp("opencode", "stream-text").await;
+    let t = h.thread().await;
+    h.say(&t, "one").await;
+    h.until_turn_end(&t).await;
+    assert_eq!(can_compact(&h, &t), None);
+    assert_eq!(h.svc.compact(&t).await.unwrap_err().code, ChatErrorCode::Refused);
+    h.say(&t, "two").await;
+    assert_eq!(status(&h.until_turn_end(&t).await), &TurnStatus::Completed);
+}

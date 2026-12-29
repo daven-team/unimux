@@ -57,7 +57,7 @@ use crate::media::{MediaOwner, MediaPlace, MediaStore, NO_PICTURES, for_agent, w
 use crate::models::ModelsOf;
 use crate::notices;
 use crate::orchestration::{HandOut, TurnEnd, Withdrawal};
-use crate::policy::{self, CONTINUE_TEXT, CRASH_LIMIT, LiveState, VersionGate};
+use crate::policy::{self, CONTINUE_TEXT, CRASH_LIMIT, VersionGate};
 use crate::redact::redact;
 use crate::said;
 use crate::service::{
@@ -71,11 +71,14 @@ use crate::thread_rules::{is_command, next_title, title_from_message};
 use crate::typed;
 use crate::usage_feed::{self, LedgerRoute, TurnUsage, add_thread_cost, add_tokens, ledger_route, turn_cost};
 
+mod aside;
 mod consent;
 mod listed;
 mod owed;
 mod questions;
 
+pub(crate) use aside::AsideAnswer;
+use aside::Waking;
 use questions::{Answering, Answers};
 
 /// The open streaming text kept per thread for a window's catch-up.
@@ -212,6 +215,19 @@ pub(crate) enum Cmd {
         title: String,
         reply: Reply<()>,
     },
+    /// See [`crate::service::ChatService::compact`].
+    Compact {
+        reply: Reply<Result<(), ChatError>>,
+    },
+    /// See [`crate::service::ChatService::ask_aside`]. The reply is the answer on its way: the thread does not wait for it.
+    AskAside {
+        question: String,
+        /// The earlier questions of the panel and their answers, the oldest first.
+        before: Vec<(String, String)>,
+        reply: Reply<Result<AsideAnswer, ChatError>>,
+    },
+    /// The side question ended, however it did.
+    AsideOver,
     /// See [`crate::service::ChatService::show_media`].
     ShowMedia {
         items: Vec<ChatMedia>,
@@ -321,12 +337,14 @@ impl Cmd {
     /// Whether nobody notices when the command waits for the pictures of an answer. All others the user or the app waits for.
     fn has_time(&self) -> bool {
         use Cmd::{
-            ApprovalDone, AskApp, ConsentGiven, Decided, EditOver, Event, LateMedia, Notice, OwedSent, Stop, ToolApproval,
+            ApprovalDone, AsideOver, AskApp, ConsentGiven, Decided, EditOver, Event, LateMedia, Notice, OwedSent, Stop,
+            ToolApproval,
         };
         matches!(
             self,
             Event { .. }
                 | ApprovalDone { .. }
+                | AsideOver
                 | AskApp { .. }
                 | ConsentGiven
                 | Decided { .. }
@@ -362,6 +380,8 @@ pub(crate) struct TailSnapshot {
     pub starting: Option<WaitingMessage>,
     /// What the provider does between its items, and since when.
     pub activity: Option<(i64, Activity)>,
+    /// The turn that only sums the conversation up, and since when: the log does not have it.
+    pub compaction: Option<(i64, TurnId)>,
     /// The last `ChatWireBatch` that brings something from before this point.
     pub wire_seq: u64,
 }
@@ -632,6 +652,8 @@ struct OpenTurn {
     shown: Shown,
     next_item: u32,
     locals: HashMap<String, ItemId>,
+    /// The provider only sums the conversation up; whether it has told how that went. `None` for a turn of the conversation.
+    compaction: Option<bool>,
 }
 
 impl OpenTurn {
@@ -666,6 +688,13 @@ struct Prepared {
     claimed: Option<String>,
     /// See [`policy::cannot_ask`].
     cannot_ask: bool,
+}
+
+/// What just ended, for the rules that run after it.
+enum Ended {
+    Turn(TurnStatus),
+    /// A summary or a side question, which are no turns of the conversation.
+    Beside,
 }
 
 /// Why a queued message waits for the user.
@@ -795,7 +824,7 @@ struct Actor {
     /// Why the status is `error`.
     failure: Option<FailKind>,
     /// The turn that just ended, for the rules that run after it (sign-in, account change).
-    just_ended: Option<TurnStatus>,
+    just_ended: Option<Ended>,
     /// The app quits and nothing worked here: what still changes is no use of the thread.
     is_closing: bool,
     /// The account changed while a turn ran: stop the session once it ends.
@@ -804,6 +833,14 @@ struct Actor {
     last_turn_limited: bool,
     /// A refused start is not written into the thread: it was before.
     quiet: bool,
+    /// The session starts without a message ([`Actor::wake`]).
+    waking: Option<Waking>,
+    /// It started so and no turn began since: its end needs no word in the thread.
+    woke_alone: bool,
+    /// What changes now is no use of the thread, as with `is_closing`.
+    keeps_place: bool,
+    /// A side question waits for its answer.
+    has_aside: bool,
     /// How many [`Cmd::LateMedia`] are still to come.
     late_media: usize,
 }
@@ -909,6 +946,10 @@ pub(crate) fn spawn(shared: Arc<Shared>, thread: ThreadId, id: u64) -> ActorHand
         restart: None,
         last_turn_limited: false,
         quiet: false,
+        waking: None,
+        woke_alone: false,
+        keeps_place: false,
+        has_aside: false,
         late_media: 0,
     };
     tokio::spawn(actor.run(open_questions));
@@ -989,6 +1030,7 @@ impl Actor {
         self.adapter.is_none()
             && !matches!(self.phase, Phase::Starting { .. })
             && self.turn.is_none()
+            && !self.has_aside
             && self.queue.is_empty()
             && self.approvals.is_empty()
             && self.deferred.is_empty()
@@ -1057,6 +1099,7 @@ impl Actor {
             running: open.running().into_iter().chain(self.questions.iter().cloned()).collect(),
             starting: self.held.as_ref().filter(|_| self.shows_held).cloned(),
             activity: open.activity.clone(),
+            compaction: self.turn.as_ref().filter(|t| t.compaction.is_some()).map(|t| (t.started_ms, t.id.clone())),
             wire_seq: self.shared.wire.cut(),
         }
     }
@@ -1184,6 +1227,11 @@ impl Actor {
                 self.rename(title);
                 let _ = reply.send(());
             }
+            Cmd::Compact { reply } => {
+                let _ = reply.send(self.on_compact().await);
+            }
+            Cmd::AskAside { question, before, reply } => self.on_ask_aside(question, before, reply).await,
+            Cmd::AsideOver => self.aside_over(),
             Cmd::ShowMedia { items, caption, reply } => {
                 let _ = reply.send(self.hand_over(items, caption));
             }
@@ -1315,6 +1363,7 @@ impl Actor {
             }
             Cmd::Send { input, mode, origin, by_agent, before, reply, .. } => {
                 self.note_before(before);
+                self.wakes_for_message();
                 self.shared.touch(&self.thread);
                 self.release_queue(origin);
                 if origin == TurnOrigin::User {
@@ -1328,11 +1377,12 @@ impl Actor {
             }
             Cmd::AnswerQuestion { item, answers, before, reply } => {
                 self.note_before(before);
+                self.wakes_for_message();
                 self.answer_while_starting(item, answers, reply);
             }
             Cmd::RecountQuestions { open } => self.recount_questions(open),
             // The turn it is about is no longer the last word: a message is on its way.
-            Cmd::GoOn { reply, .. } => {
+            Cmd::GoOn { reply, .. } if self.waking.is_none() => {
                 let _ = reply.send(Ok(()));
             }
             Cmd::HoldQueued { id, reply } => {
@@ -1358,6 +1408,7 @@ impl Actor {
             }
             Cmd::SendQueued { id, before, reply } => {
                 self.sent_by_user(&id, before);
+                self.wakes_for_message();
                 self.shared.forget_missed(&self.thread);
                 self.resume_queue();
                 // One for others needs no session, only a thread that is back.
@@ -1381,6 +1432,9 @@ impl Actor {
             Cmd::HandOver { reply } => {
                 let _ = reply.send(Err(working()));
             }
+            Cmd::Compact { reply } if self.waking.is_none() => {
+                let _ = reply.send(Err(working()));
+            }
             Cmd::StopByUser { reply, .. } => self.deferred.push_back(Cmd::StopByUser { starting: true, reply }),
             Cmd::Rename { title, reply } => {
                 self.rename(title);
@@ -1395,7 +1449,7 @@ impl Actor {
             Cmd::Notice { level, key, params } => self.post_notice(level, key, params),
             Cmd::OwedSent { id } => self.owed_sent(&id),
             // It goes on.
-            Cmd::NotResumed { .. } => {}
+            Cmd::NotResumed { .. } if self.waking.is_none() => {}
             Cmd::ApprovalDone { id, outcome } => self.on_approval_done(id, outcome),
             Cmd::LateMedia { turn_id, items } => self.show_late_media(turn_id, items),
             other => self.deferred.push_back(other),
@@ -1789,9 +1843,9 @@ impl Actor {
         }
     }
 
-    /// Whether a message can go into the running turn. Not into one that stops: it would end with it.
+    /// Whether a message can go into the running turn. Not into one that stops: it would end with it, nor into a summary.
     fn can_steer(&self) -> bool {
-        self.turn.as_ref().is_some_and(|turn| !turn.is_stopping)
+        self.turn.as_ref().is_some_and(|turn| !turn.is_stopping && turn.compaction.is_none())
             && self.adapter.is_some()
             && self.session.as_ref().is_some_and(|s| s.caps.steer)
     }
@@ -2043,9 +2097,16 @@ impl Actor {
     /// After a command: the rules of a turn that just ended, then the queue (a turn may end at once and queue more).
     async fn after_command(&mut self) {
         loop {
-            if let Some(status) = self.just_ended.take() {
-                self.after_turn(status).await;
-                continue;
+            match self.just_ended.take() {
+                Some(Ended::Turn(status)) => {
+                    self.after_turn(status).await;
+                    continue;
+                }
+                Some(Ended::Beside) => {
+                    self.restart_if_due(self.last_turn_limited).await;
+                    continue;
+                }
+                None => {}
             }
             if !self.pump_one().await {
                 break;
@@ -2407,6 +2468,7 @@ impl Actor {
     /// Starts a session; a start that fails leaves its notice.
     async fn run_start(&mut self, prepared: Prepared) -> Result<(), ()> {
         let forks = prepared.spec.fork;
+        self.woke_alone = false;
         let mut result = self.try_start(prepared).await;
         if forks
             && result.as_ref().is_err_and(|e| e.code == ChatErrorCode::Failed)
@@ -2426,6 +2488,9 @@ impl Actor {
     /// thread and the quit of the app end the start: the message it was for does not go out.
     async fn try_start(&mut self, prepared: Prepared) -> Result<(), ChatError> {
         let Prepared { mut adapter, spec, claimed, cannot_ask } = prepared;
+        if spec.resume.is_none() || spec.fork {
+            self.shared.set_context(&self.thread, None);
+        }
         self.generation += 1;
         self.ready_sent = None;
         self.died_while_starting = false;
@@ -2443,7 +2508,7 @@ impl Actor {
             }
             other => other,
         };
-        let started = match result {
+        let mut started = match result {
             Ok(started) => started,
             Err(e) => {
                 drop(adapter);
@@ -2467,8 +2532,16 @@ impl Actor {
                 self.generation += 1;
                 return Err(self.owned_elsewhere(&started.provider_session_id, &holder));
             }
+            // Another session than the one it was about.
+            self.shared.set_context(&self.thread, None);
         }
         let model = started.model.clone().or(model);
+        let ready = (started.provider_session_id.clone(), model.clone());
+        let is_told = self.ready_sent.as_ref() == Some(&ready);
+        if is_told && let Some(ThreadEvent::SessionReady { capabilities, .. }) = &self.ready {
+            // What the adapter learned since its start.
+            started.caps = *capabilities;
+        }
         self.effort_is_set(&asked);
         self.shared.set_live_pid(&self.thread, adapter.pid());
         self.adapter = Some(adapter);
@@ -2489,8 +2562,8 @@ impl Actor {
         self.show_unseen();
         let session_id = started.provider_session_id.clone();
         self.update_thread(|t| t.provider_session_id = Some(session_id));
-        if self.ready_sent.as_ref() != Some(&(started.provider_session_id.clone(), model.clone())) {
-            self.ready_sent = Some((started.provider_session_id.clone(), model.clone()));
+        if !is_told {
+            self.ready_sent = Some(ready);
             self.emit(ThreadEvent::SessionReady {
                 provider_session_id: started.provider_session_id,
                 model,
@@ -2504,6 +2577,7 @@ impl Actor {
         self.refresh_status();
         self.snapshot_diagnostics();
         self.note_models();
+        self.take_context();
         Ok(())
     }
 
@@ -2594,6 +2668,9 @@ impl Actor {
 
     /// The provider answered with a protocol version this build does not speak (the gates only know its CLI version).
     fn version_refused(&mut self, e: &ChatError) {
+        if self.waking.is_some() {
+            return;
+        }
         let provider = self.shared.index.get(&self.thread).map(|t| t.provider);
         let version = provider.and_then(|p| self.shared.deps.provider_version(&p)).unwrap_or_default();
         let params = [("version", version), ("provider", self.provider_name()), ("reason", e.message.clone())];
@@ -2643,6 +2720,7 @@ impl Actor {
         self.pending_model = None;
         self.pending_permission = None;
         self.restart = None;
+        self.has_aside = false;
         if !self.approvals.is_empty() {
             self.shared.broker.deny_all(&self.thread, "the session stopped");
         }
@@ -2661,6 +2739,8 @@ impl Actor {
         self.generation += 1;
         self.session_gone(ThreadStatus::Stopped);
         let mid_turn = self.turn.is_some();
+        // Its notice says that the process ended.
+        let was_compacting = self.is_compacting();
         if mid_turn {
             self.end_turn(TurnStatus::Failed {
                 kind: FailKind::ProcessExited,
@@ -2677,7 +2757,7 @@ impl Actor {
                 self.failure = Some(FailKind::ProcessExited);
                 self.notice(NoticeLevel::Error, notices::CRASH_LOOP);
                 self.refresh_status();
-            } else {
+            } else if !was_compacting {
                 self.notice(NoticeLevel::Warning, notices::CRASHED);
             }
         }
@@ -2693,19 +2773,24 @@ impl Actor {
         if self.adapter.is_none() {
             return;
         }
-        if self.turn.is_some() || !self.approvals.is_empty() {
+        if self.is_busy() {
             self.shared.keep_live(&self.thread);
             return;
         }
+        let is_silent = self.woke_alone;
         self.stop_session().await;
         match why {
             StopWhy::Cap => {
                 self.emit(ThreadEvent::SessionEnded { reason: SessionEndReason::Cap });
-                self.notice(NoticeLevel::Info, notices::CAP_STOPPED);
+                if !is_silent {
+                    self.notice(NoticeLevel::Info, notices::CAP_STOPPED);
+                }
             }
             StopWhy::Idle { minutes } => {
                 self.emit(ThreadEvent::SessionEnded { reason: SessionEndReason::IdleStop });
-                self.notice_with(NoticeLevel::Info, notices::IDLE_STOPPED, &[("minutes", minutes.to_string())]);
+                if !is_silent {
+                    self.notice_with(NoticeLevel::Info, notices::IDLE_STOPPED, &[("minutes", minutes.to_string())]);
+                }
             }
         }
         self.flush();
@@ -2716,7 +2801,7 @@ impl Actor {
         if self.adapter.is_none() {
             return;
         }
-        if self.turn.is_none() && self.approvals.is_empty() {
+        if !self.is_busy() {
             self.restart_session(why, self.last_turn_limited).await;
         } else {
             self.restart = self.restart.max(Some(why));
@@ -2778,9 +2863,14 @@ impl Actor {
             self.flush();
             return;
         }
+        self.restart_if_due(limited).await;
+    }
+
+    async fn restart_if_due(&mut self, limited: bool) {
         if let Some(why) = self.restart
             && self.adapter.is_some()
             && self.turn.is_none()
+            && !self.has_aside
         {
             self.restart_session(why, limited).await;
         }
@@ -2796,7 +2886,7 @@ impl Actor {
         self.pump = false;
         let live = self.adapter.is_some();
         // The log says of a turn that is cut off here what it says after a hard stop (`recover_open_turns`).
-        let is_cut_off = live && self.turn.is_some();
+        let is_cut_off = live && self.turn.is_some() && !self.is_compacting();
         let reason = if is_cut_off { SessionEndReason::Crashed } else { SessionEndReason::Exit };
         self.stop_session().await;
         self.end_turn(TurnStatus::Interrupted);
@@ -2891,7 +2981,8 @@ impl Actor {
         }
         self.claims.release(&session_id, &self.owner);
         self.phase = Phase::Down(ThreadStatus::Stopped);
-        // The conversation goes on there.
+        // The conversation goes on there, and nobody tells how full it gets.
+        self.shared.set_context(&self.thread, None);
         self.hold_answers();
         self.close_questions();
         self.shared.forget_resume(&self.thread);
@@ -3067,6 +3158,7 @@ impl Actor {
         self.end_late_texts();
         self.shown_pictures.clear();
         self.is_counted = false;
+        (self.woke_alone, self.keeps_place) = (false, false);
         self.turn_seq += 1;
         let id = TurnId::of(&self.thread, self.turn_seq);
         self.turn = Some(OpenTurn {
@@ -3082,6 +3174,7 @@ impl Actor {
             shown: Shown::default(),
             next_item: 1,
             locals: HashMap::new(),
+            compaction: None,
         });
         self.last_turn = Some(id.clone());
         self.shared.turns.lock().insert(self.thread.clone(), id.clone());
@@ -3093,6 +3186,9 @@ impl Actor {
     /// Ends the open turn with `status` (the actor's own end: interrupt without the capability, a failed send).
     fn end_turn(&mut self, status: TurnStatus) {
         let Some(mut turn) = self.turn.take() else { return };
+        if turn.compaction.is_some() {
+            return self.compaction_over(turn, status);
+        }
         let duration_ms = u64::try_from(self.now() - turn.started_ms).unwrap_or(0);
         self.end_texts(&mut turn);
         self.emit(ThreadEvent::TurnEnded { turn_id: turn.id.clone(), status: status.clone(), duration_ms });
@@ -3133,7 +3229,8 @@ impl Actor {
         self.refresh_status();
         self.snapshot_diagnostics();
         self.note_models();
-        self.just_ended = Some(status.clone());
+        self.take_context();
+        self.just_ended = Some(Ended::Turn(status.clone()));
         let known: HashSet<&String> = self.queue.iter().map(|message| &message.id).collect();
         self.alone.retain(|id| known.contains(id));
         if let Some(thread) = self.shared.index.get(&self.thread) {
@@ -3710,10 +3807,17 @@ impl Actor {
     }
 
     fn on_adapter_event(&mut self, event: ThreadEvent) {
+        if self.is_said_in_compaction(&event) {
+            return;
+        }
         match event {
             ThreadEvent::SessionReady { provider_session_id, model, cwd, capabilities } => {
                 let ready = (provider_session_id.clone(), model.clone());
-                if self.ready_sent.as_ref() == Some(&ready) {
+                let known = match &self.ready {
+                    Some(ThreadEvent::SessionReady { capabilities, .. }) => Some(*capabilities),
+                    _ => None,
+                };
+                if self.ready_sent.as_ref() == Some(&ready) && known == Some(capabilities) {
                     return;
                 }
                 if let Some(session) = self.session.as_mut() {
@@ -3727,8 +3831,12 @@ impl Actor {
                     self.show_unseen();
                 }
                 self.ready_sent = Some(ready);
-                let id = provider_session_id.clone();
-                self.update_thread(|t| t.provider_session_id = Some(id));
+                let before = self.shared.index.get(&self.thread).and_then(|t| t.provider_session_id);
+                if before.as_ref() != Some(&provider_session_id) {
+                    let id = provider_session_id.clone();
+                    self.update_thread(|t| t.provider_session_id = Some(id));
+                    self.shared.set_context(&self.thread, None);
+                }
                 self.emit(ThreadEvent::SessionReady { provider_session_id, model, cwd, capabilities });
             }
             ThreadEvent::TurnStarted { origin, .. } => {
@@ -3754,6 +3862,9 @@ impl Actor {
                     self.branch_taken();
                 }
                 let Some(mut turn) = self.turn.take() else { return };
+                if turn.compaction.is_some() {
+                    return self.compaction_over(turn, status);
+                }
                 let duration_ms =
                     if duration_ms > 0 { duration_ms } else { u64::try_from(self.now() - turn.started_ms).unwrap_or(0) };
                 self.end_texts(&mut turn);
@@ -3765,6 +3876,8 @@ impl Actor {
                 self.turn_done(turn, status);
             }
             ThreadEvent::Approval { request } => self.open_approval(request),
+            ThreadEvent::Notice { .. } => self.on_notice(event),
+            ThreadEvent::Context { context } => self.note_context(context),
             // The broker reports settled requests; the actor owns the queue.
             ThreadEvent::ApprovalDone { .. } | ThreadEvent::QueueChanged { .. } | ThreadEvent::Starting { .. } => {
                 self.shared.diag(&self.thread, |d| d.dropped += 1);
@@ -3922,6 +4035,7 @@ impl Actor {
     fn current_status(&self) -> ThreadStatus {
         match self.phase {
             Phase::Down(status) => status,
+            Phase::Searching { .. } | Phase::Starting { .. } if self.waking == Some(Waking::Hidden) => self.status,
             Phase::Searching { resume: false } | Phase::Starting { resume: false } => ThreadStatus::Starting,
             Phase::Searching { resume: true } | Phase::Starting { resume: true } => ThreadStatus::Resuming,
             Phase::Live if !self.approvals.is_empty() => ThreadStatus::NeedsYou,
@@ -3937,14 +4051,7 @@ impl Actor {
         let needs_you = is_asked || self.has_unseen || open_questions > 0;
         let failure = self.failure.filter(|_| status == ThreadStatus::Error);
         let asks = self.asks_now();
-        let live = match self.phase {
-            // A search has no session slot yet.
-            Phase::Down(_) | Phase::Searching { .. } => None,
-            Phase::Starting { .. } => Some(LiveState::Starting),
-            Phase::Live if self.turn.is_some() || is_asked => Some(LiveState::Busy),
-            Phase::Live => Some(LiveState::Idle { since: Instant::now() }),
-        };
-        self.shared.set_live_state(&self.thread, live);
+        self.shared.set_live_state(&self.thread, self.live_state());
         let changed = status != self.status
             || self.shared.index.get(&self.thread).is_some_and(|t| {
                 (t.status, t.failure, t.needs_you, t.open_questions) != (status, failure, needs_you, open_questions)
@@ -3975,9 +4082,9 @@ impl Actor {
     }
 
     /// Changes the thread in the index and schedules a save. A use of the thread moves its `updated_at`; the quit of the app
-    /// is none (`is_closing`).
+    /// is none (`is_closing`), and neither is what `keeps_place` covers.
     fn update_thread(&self, change: impl FnOnce(&mut ChatThread)) {
-        let now = (!self.is_closing).then(|| self.now());
+        let now = (!self.is_closing && !self.keeps_place).then(|| self.now());
         self.mark_thread(|t| {
             change(t);
             t.updated_at = now.unwrap_or(t.updated_at);
@@ -4121,6 +4228,12 @@ impl Actor {
             _ => {}
         }
         self.feed_ledger(&event, observation, now);
+        self.show(event);
+    }
+
+    /// Sends an event to the windows alone.
+    fn show(&self, event: ThreadEvent) {
+        let now = self.now();
         // Under the stream lock, so `set_visible` sees either the catch-up with this text or this delta on the wire.
         let mut open = self.open.lock();
         open.on_event(&event);

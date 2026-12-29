@@ -329,7 +329,7 @@ pub fn split_for_codex(servers: Vec<ResolvedMcpServer>) -> (Vec<ResolvedMcpServe
 }
 
 /// The MCP servers of the `config.toml` in `dir`.
-fn codex_config_servers(dir: &Path) -> toml::Table {
+pub fn codex_config_servers(dir: &Path) -> toml::Table {
     let text = std::fs::read_to_string(dir.join("config.toml")).unwrap_or_default();
     let mut config = text.trim_start_matches('\u{feff}').parse::<toml::Table>().unwrap_or_default();
     match config.remove("mcp_servers") {
