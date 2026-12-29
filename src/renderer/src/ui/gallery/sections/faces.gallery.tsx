@@ -27,7 +27,7 @@ function Picker() {
   const [color, setColor] = useState(FACE_COLORS[0]);
   return (
     <div style={{ ...row, alignItems: 'flex-start' }}>
-      <AgentAvatar agent={{ provider: 'claude', face, color, builtin: false }} size="xl" />
+      <AgentAvatar agent={{ provider: 'claude', face, color, builtin: false }} size="xl" isLive />
       <FacePicker face={face} color={color} onFace={setFace} onColor={setColor} />
     </div>
   );

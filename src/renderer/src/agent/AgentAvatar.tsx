@@ -16,9 +16,6 @@ import './agentAvatar.css';
 export const AVATAR_PX = { xs: 18, sm: 20, live: 32, md: 32, list: 40, lg: 40, start: 72, xl: 96 } as const;
 export type AvatarSize = keyof typeof AVATAR_PX;
 
-/** Where a face may be alive; everywhere else it is its picture. */
-const LIVE: readonly AvatarSize[] = ['live', 'start', 'xl'];
-
 export type AvatarAgent = Pick<AgentSummary, 'provider' | 'color' | 'face' | 'builtin'>;
 
 export interface AgentAvatarProps {
@@ -28,14 +25,14 @@ export interface AgentAvatarProps {
   mood?: FaceMood;
   /** The mark of a state at the lower right, where no text beside it has one. */
   mark?: StatusKind;
-  /** It is never alive: the face that may be is another one on the screen. */
-  isStill?: boolean;
+  /** It may come to life (LiveFace.tsx): only for the one large face of a view. Everywhere else a face is its picture. */
+  isLive?: boolean;
 }
 
 /** Decoration: the name of the agent always stands next to it. */
-export function AgentAvatar({ agent: { provider, color, face, builtin }, size = 'sm', mood = 'idle', mark, isStill = false }: AgentAvatarProps) {
+export function AgentAvatar({ agent: { provider, color, face, builtin }, size = 'sm', mood = 'idle', mark, isLive = false }: AgentAvatarProps) {
   const px = AVATAR_PX[size];
-  const Face = LIVE.includes(size) && !isStill ? LiveFace : FacePicture;
+  const Face = isLive ? LiveFace : FacePicture;
   return (
     <span className={cx('agent-avatar', `agent-avatar--${size}`)} data-agent-icon={face} data-mood={mood} data-user-color="" aria-hidden="true">
       <Face face={face} color={color} mood={mood} size={px} />
