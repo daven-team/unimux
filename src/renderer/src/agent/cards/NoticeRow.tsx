@@ -22,6 +22,14 @@ import { RoutedRequests, useRowThread } from './threadContext';
 /** The message of a group waits for the end of the pause (`WAITS_FOR_TEAM` in `orchestration/conductor.rs`). */
 const WAITS_FOR_TEAM = 'Automatyzacja jest wstrzymana. Ta wiadomość czeka, aż ją wznowisz.';
 
+/** What stands for the keys that are no sentence. */
+const NOTICES: Readonly<Record<string, MessageKey>> = {
+  'chat.compacted': 'Skrócono rozmowę: {before} -> {after} tokenów',
+  'chat.compacted.plain': 'Skrócono rozmowę.',
+  'chat.compact.failed': 'Nie udało się skrócić rozmowy: {reason}',
+  'chat.compact.nothing': 'Nie ma jeszcze czego skracać.',
+};
+
 export function NoticeRow({ entry: { id, level, key, params, at } }: { entry: Extract<Entry, { kind: 'notice' }> }) {
   const { tr } = useI18n();
   const threadId = useRowThread();
@@ -62,7 +70,7 @@ export function NoticeRow({ entry: { id, level, key, params, at } }: { entry: Ex
   const fixes = fixOf(code);
   const fix = useProviderFix(isLast ? fixes : null, provider, { failedAt: at, onSignedIn: () => void sendFirst(), again: isWaiting ? again : undefined, model: { id: thread?.model ?? null, pick: () => chatHost().openModelPicker(threadId) } });
   // The service sends keys of the message tables; one it does not know yet shows as it is.
-  const text = key === WAITS_FOR_TEAM && !isHeld ? tr('Wiadomość czekała na wznowienie automatyzacji.') : tr(key as MessageKey, params);
+  const text = key === WAITS_FOR_TEAM && !isHeld ? tr('Wiadomość czekała na wznowienie automatyzacji.') : tr(NOTICES[key] ?? (key as MessageKey), params);
   if (level === 'info') {
     const line = (
       <div className="chat-notice-line">

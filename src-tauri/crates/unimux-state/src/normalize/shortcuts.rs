@@ -29,7 +29,7 @@ const fn def(id: &'static str, scope: Scope, default: Option<&'static str>, rebi
 }
 
 use Scope::*;
-const DEFS: [Def; 59] = [
+const DEFS: [Def; 60] = [
     def("palette.open", Global, Some("Mod+K"), true),
     def("palette.openAlt", Global, Some("Mod+Shift+P"), true),
     def("modal.save", Modal, Some("Mod+Enter"), true),
@@ -91,6 +91,7 @@ const DEFS: [Def; 59] = [
     def("terminal.zoom", TerminalPassthrough, None, false),
     // 1.3.0: the Agent / CLI mode switch of the title bar; last, as in SHORTCUTS.
     def("mode.toggle", Global, Some("Mod+Shift+A"), true),
+    def("voice.dictate", Global, Some("Mod+Shift+Y"), false),
 ];
 
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -409,8 +410,8 @@ pub fn normalize_overrides(raw: Option<&Value>, platform: Platform) -> Value {
                 if ca != cb || !scopes_overlap(defs[i].scope, defs[j].scope) {
                     continue;
                 }
-                // The mode key is new in 1.3.0: a user's key from 1.2.8 stays and the mode switch has none.
-                if defs[j].id == MODE_SHORTCUT && candidates[i].is_some() && candidates[j].is_none() {
+                // New keys of 1.3.0: a user's key from 1.2.8 stays, and the new action has none.
+                if matches!(defs[j].id, MODE_SHORTCUT | "voice.dictate") && candidates[i].is_some() && candidates[j].is_none() {
                     victim = Some((j, Some(None)));
                     break 'search;
                 }
@@ -434,7 +435,7 @@ pub fn normalize_overrides(raw: Option<&Value>, platform: Platform) -> Value {
     }
     let mut out = Map::new();
     for (i, d) in defs.iter().enumerate() {
-        if let Some(c) = &candidates[i] {
+        if let Some(c) = candidates[i].as_ref().filter(|_| d.rebindable) {
             out.insert(d.id.into(), c.as_ref().map_or(Value::Null, |c| Value::from(format_combo(c))));
         }
     }
@@ -525,6 +526,15 @@ mod tests {
                 saved(json!({ "modal.save": key, "git.commit": key })),
                 json!({ "modal.save": key, "git.commit": key, "mode.toggle": null })
             );
+        }
+    }
+
+    #[test]
+    fn dictation_gives_way_to_a_users_key_and_is_never_saved() {
+        let saved = |shortcuts: Value| normalize_saved(Some(&shortcuts), None, Platform::Win32);
+        assert_eq!(saved(json!({ "terminal.new": "Ctrl+Shift+Y" })), json!({ "terminal.new": "Ctrl+Shift+Y" }));
+        for of_its_own in [json!("Ctrl+Shift+J"), Value::Null] {
+            assert_eq!(saved(json!({ "voice.dictate": of_its_own })), json!({}));
         }
     }
 

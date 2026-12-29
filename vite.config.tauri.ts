@@ -8,7 +8,7 @@ import { cpSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
-import { tauriBridge } from './vite.bridge';
+import { inlineLimit, tauriBridge } from './vite.bridge';
 import { facePace, facePictures } from './vite.faces';
 import { splitMessages } from './vite.messages';
 
@@ -26,14 +26,14 @@ function updateSplash(): Plugin {
   };
 }
 
-/** The dev server has the small chat where the build puts it (`desk/`): the guard in Rust knows the page by that path. */
+/** The dev server has the small chat and the picture of the screen where the build puts them (`desk/`): the guard in Rust knows the pages by that path. */
 function deskPage(): Plugin {
   return {
     name: 'mc-desk-page',
     apply: 'serve',
     configureServer(server) {
       server.middlewares.use((request, _response, next) => {
-        request.url = request.url?.replace(/^\/desk\/(?=desk-chat\.html)/, '/');
+        request.url = request.url?.replace(/^\/desk\/(?=(?:desk-chat|screen)\.html)/, '/');
         next();
       });
     },
@@ -48,6 +48,7 @@ export default defineConfig({
     tauriBridge({ bridge: 'mc.ts', entry: 'main.tsx', page: 'index.html' }),
     // In a build vite.config.desk.ts makes the pages of the desktop.
     { ...tauriBridge({ bridge: 'deskChat.ts', entry: 'desk/chat.tsx', page: 'desk-chat.html', keepsPolicy: true }), apply: 'serve' },
+    { ...tauriBridge({ bridge: 'screen.ts', entry: 'screen/screen.tsx', page: 'screen.html', keepsPolicy: true }), apply: 'serve' },
     deskPage(),
     { ...facePictures(), apply: 'serve' },
     facePace(),
@@ -61,6 +62,7 @@ export default defineConfig({
     emptyOutDir: true,
     minify: process.env.MC_NOMINIFY ? false : 'oxc',
     cssMinify: true,
+    assetsInlineLimit: inlineLimit,
     // WebView2 (Chromium 156) and WKWebView of macOS 12+.
     target: ['chrome120', 'safari15'],
   },

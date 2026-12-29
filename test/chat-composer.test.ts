@@ -97,10 +97,11 @@ const frames: Array<() => void> = [];
 const listeners: Record<string, (change: unknown) => void> = {};
 const send = vi.fn(); const setQueue = vi.fn(); const sendQueued = vi.fn(); const holdQueued = vi.fn(); const interrupt = vi.fn(); const onFirstSend = vi.fn(); const branches = vi.fn(); const archive = vi.fn();
 const media = { add: vi.fn(), addPath: vi.fn(), remove: vi.fn(), read: vi.fn(), saveToProject: vi.fn() };
-const skills = vi.fn();
+const skills = vi.fn(); const compact = vi.fn();
 /** A picture as the message has it. */
 const picture = (path: string, more: object = {}) => ({ kind: 'image', path, mime: 'image/png', media: expect.objectContaining({ kind: 'image' }), draft: expect.any(String), ...more });
 let pictures = 0;
+const chosen = ['C:\\p\\chosen.png'];
 const kept = (name: string, more: object = {}) => ({
   ok: true, media: { id: `m${++pictures}`, name, mime: 'image/png', size: 10, sha256: '0', width: 4, height: 3, kind: 'image', origin: 'user', ...more },
 });
@@ -111,11 +112,11 @@ beforeAll(async () => {
       platform: 'win32',
       features: async () => ({ agentMode: true }),
       on: (channel: string, cb: (change: unknown) => void) => { listeners[channel] = cb; return () => {}; },
-      chat: { media, send, setQueue, sendQueued, holdQueued, interrupt, archive, visible: vi.fn(), read: vi.fn(), list: async () => [] },
+      chat: { media, compact, send, setQueue, sendQueued, holdQueued, interrupt, archive, visible: vi.fn(), read: vi.fn(), list: async () => [] },
       applyStateEdit: () => new Promise(() => undefined),
       git: { branches },
       skills: { list: skills },
-      openFileDialog: async () => 'C:\\p\\chosen.png',
+      openFilesDialog: async () => chosen,
       pathsForFiles: async (files: File[]) => files.map((f) => `C:\\p\\${f.name}`),
       pathKinds: async (paths: string[]) => paths.map((p) => (p.endsWith('gone.ts') ? null : p.endsWith('docs') ? 'dir' : 'file')),
     },
@@ -175,6 +176,7 @@ beforeEach(async () => {
   media.read.mockReset().mockResolvedValue({ ok: true, media: {}, data: new Uint8Array([1]) });
   media.saveToProject.mockReset().mockImplementation(async (_owner, id) => ({ ok: true, path: `C:\\wt\\${id}.png` }));
   skills.mockReset().mockResolvedValue([]);
+  compact.mockReset().mockResolvedValue({ ok: true });
   await show(`c${++threads}`);
   mounted = await mount(element({ threadId }));
 });
@@ -329,14 +331,14 @@ describe('composer of a thread', () => {
   });
 
   it('sends into the conversation while the agent works, or later when the user says so', async () => {
-    const two = ['Add a file or an image', 'Use a skill or a prompt'];
+    const rows = ['Attach files', 'Use a skill', 'Side questionWait for the agent’s first answer.', 'New chat'];
     await write('x');
-    expect(await plus()).toEqual(two);
+    expect(await plus()).toEqual(rows);
     await work();
-    expect(await plus()).toEqual([...two, 'Send when the agent is doneCtrl+Enter']);
+    expect(await plus()).toEqual([...rows, 'Send when the agent is doneCtrl+Enter']);
     await write('');
     // Nothing is written that could wait.
-    expect(await plus()).toEqual(two);
+    expect(await plus()).toEqual(rows);
     await write('a');
     await press(field(), 'Enter');
     await write('b');
@@ -466,7 +468,7 @@ describe('composer of a thread', () => {
     await work();
     await click(q('chat-stop'));
     await write('x');
-    expect([stopSays(), (await plus()).length]).toEqual(['Stopping', 2]);
+    expect([stopSays(), (await plus()).length]).toEqual(['Stopping', 4]);
     await show(`c${++threads}`);
     const other = threadId;
     await look(other);
@@ -478,7 +480,7 @@ describe('composer of a thread', () => {
     threadId = mine;
     await push({ type: 'turnEnded', turnId: `${mine}:1`, status: { status: 'interrupted' }, durationMs: 1 }, { type: 'turnStarted', turnId: `${mine}:2`, origin: 'queue' });
     await look(mine);
-    expect([stopSays(), (await plus()).length]).toEqual(['', 3]);
+    expect([stopSays(), (await plus()).length]).toEqual(['', 5]);
   });
 
   /** The newest page is read on return: of a long turn, without the end of any. */
@@ -574,7 +576,7 @@ describe('composer of a thread', () => {
       const title = () => q('chat-queue').getAttribute('aria-label');
       await work(false);
       await write('x');
-      expect([(await plus()).length, q('chat-send').title]).toEqual([2, 'Send message (Enter)']);
+      expect([(await plus()).length, q('chat-send').title]).toEqual([4, 'Send message (Enter)']);
       await queued('a');
       expect([title(), q('chat-queue-send-a')]).toEqual(['Goes out when the agent is done', null]);
       await queued('a', 'b');
@@ -604,6 +606,15 @@ describe('composer of a thread', () => {
     expect(toastRows().at(-1).text).toBe('Skipped items that could not be added: 1');
     await press(field(), 'Enter');
     expect(send).toHaveBeenCalledWith(threadId, input('look at @C:/p/fake.png @C:/p/a.ts', [picture('C:\\p\\ok.png')]), 'steer');
+  });
+
+  it('takes several files at once', async () => {
+    chosen.push('C:\\p\\a.ts', 'C:\\p\\b.ts');
+    await click(q('chat-add'));
+    await click(q('chat-add-file'));
+    chosen.length = 1;
+    expect(field().value).toBe('@C:/p/a.ts @C:/p/b.ts ');
+    expect(q('chat-attach-0').querySelector('img')).not.toBeNull();
   });
 
   it('sends an image alone and lets it be removed', async () => {
@@ -942,10 +953,25 @@ describe('prompts behind "/"', () => {
   });
 
   it('lets a command of the agent through', async () => {
-    await slash('compact');
+    await slash('init');
     expect(shown()).toEqual([]);
     await press(field(), 'Enter');
-    expect(send).toHaveBeenCalledWith(threadId, input('/compact'), 'steer');
+    expect(send).toHaveBeenCalledWith(threadId, input('/init'), 'steer');
+  });
+
+  it('runs a command of unimux itself, unless something else is in the message', async () => {
+    await slash('compact');
+    await press(field(), 'Enter');
+    expect([compact.mock.calls, field().value]).toEqual([[[threadId]], '']);
+    expect(send).not.toHaveBeenCalled();
+    // Nothing was answered yet, so there is nothing to ask about: the question stays.
+    await write('/btw why?');
+    await press(field(), 'Enter');
+    expect([field().value, toastRows().at(-1).text]).toEqual(['/btw why?', 'Wait for the agent’s first answer.']);
+    await write('/compact');
+    await drop([file('ok.png')]);
+    await press(field(), 'Enter');
+    expect(send).toHaveBeenCalledWith(threadId, input('/compact', [picture('C:\\p\\ok.png')]), 'steer');
   });
 
   it('offers the skills the agent reads and names the picked one in the text', async () => {
@@ -984,7 +1010,7 @@ describe('prompts behind "/"', () => {
     await slash('compact');
     expect(q('chat-skill-user:strategic-compact')).not.toBeNull();
     await press(field(), 'Enter');
-    expect(send).toHaveBeenLastCalledWith(threadId, input('/compact'), 'steer');
+    expect([compact.mock.calls, send.mock.calls]).toEqual([[[threadId]], []]);
     // What begins with the text goes first, and Enter picks it.
     await slash('check');
     expect([...document.querySelectorAll('[data-testid^="chat-skill-"]')].map((el) => el.textContent)).toEqual(['check-api', 'a-check']);

@@ -3,12 +3,12 @@ import { decideShortcut, type DispatchContext } from '../src/shared/shortcutDisp
 import { defaultCombo, resolveShortcuts, shortcutDef, SHORTCUT_DEFS, sameCombo, scopesOverlap } from '../src/shared/shortcuts';
 
 describe('mode switch shortcut', () => {
-  it('is Ctrl+Shift+A on Windows and Cmd+Shift+A on macOS, last in the table', () => {
+  it('is Ctrl+Shift+A on Windows and Cmd+Shift+A on macOS, before dictation at the end of the table', () => {
     const def = shortcutDef('mode.toggle')!;
     expect(def).toMatchObject({ group: 'general', scope: 'global', rebindable: true, feature: 'agentMode' });
     expect(defaultCombo(def, 'win32')).toEqual({ key: 'A', ctrl: true, alt: false, shift: true, meta: false });
     expect(defaultCombo(def, 'darwin')).toEqual({ key: 'A', ctrl: false, alt: false, shift: true, meta: true });
-    expect(SHORTCUT_DEFS.at(-1)!.id).toBe('mode.toggle');
+    expect(SHORTCUT_DEFS.slice(-2).map((d) => d.id)).toEqual(['mode.toggle', 'voice.dictate']);
   });
   it('collides with no other default in an overlapping scope', () => {
     for (const platform of ['win32', 'darwin'] as const) {

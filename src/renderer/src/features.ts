@@ -13,11 +13,20 @@ export async function loadFeatures(): Promise<void> {
     for (const id of FEATURE_IDS) {
       if (typeof answer?.[id] === 'boolean') next[id] = answer[id] as boolean;
     }
-    flags = next;
+    set(next);
   } catch {
-    flags = { ...FEATURE_DEFAULTS };
+    set({ ...FEATURE_DEFAULTS });
   }
+}
+
+function set(next: FeatureFlags): void {
+  flags = next;
   for (const listener of listeners) listener();
+}
+
+/** The switches as somebody else told them: the small chat, which may not ask, has them from Rust. */
+export function takeFeatures(told: Partial<FeatureFlags>): void {
+  if (FEATURE_IDS.some((id) => told[id] !== undefined && told[id] !== flags[id])) set({ ...flags, ...told });
 }
 
 export function featureOn(id: FeatureId): boolean {

@@ -2,7 +2,7 @@
 // scripts and in what agents say still land on the right place. No React here.
 import type { LeftoverId } from './settingsLeftovers';
 
-export type SettingsSectionId = 'general' | 'appearance' | 'chat' | 'alerts' | 'shortcuts' | 'providers' | 'behaviour' | 'terminal' | 'advanced';
+export type SettingsSectionId = 'general' | 'appearance' | 'chat' | 'voice' | 'alerts' | 'shortcuts' | 'providers' | 'behaviour' | 'terminal' | 'advanced';
 
 /** The sections that are gone: their rows stand in others. */
 export type OldSettingsSectionId = 'agents' | 'agentMode' | 'skills' | 'mcpServers' | 'dashboard' | 'schedule' | 'usage' | 'ssh' | 'island' | 'dock' | 'control';

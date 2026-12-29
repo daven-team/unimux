@@ -54,6 +54,8 @@ pub trait Desktop: Send + Sync {
     fn clipboard(&self) -> Arc<dyn ClipboardIo>;
     /// A native open dialog over `parent` (free-standing without one); the chosen path or None.
     fn pick(&self, parent: Option<WebviewWindow>, request: PickRequest) -> BoxFuture<'static, Option<String>>;
+    /// The same for several files at once; none when it was cancelled.
+    fn pick_many(&self, parent: Option<WebviewWindow>, request: PickRequest) -> BoxFuture<'static, Vec<String>>;
     /// A native save dialog over `parent`; the chosen path or None.
     fn save(&self, parent: Option<WebviewWindow>, request: SaveRequest) -> BoxFuture<'static, Option<String>>;
     /// `flashFrame(true)` / `(false)` on the window.
@@ -67,6 +69,21 @@ pub trait Desktop: Send + Sync {
 /// filter list becomes no filters at all. Windows (rfd turns "*" into `*.*`) keeps them.
 pub fn dialog_filters(filters: Vec<(String, Vec<String>)>, macos: bool) -> Vec<(String, Vec<String>)> {
     if macos && filters.iter().any(|(_, ext)| ext.iter().any(|e| e == "*")) { Vec::new() } else { filters }
+}
+
+fn open_dialog(parent: Option<&WebviewWindow>, request: PickRequest) -> rfd::AsyncFileDialog {
+    let mut dialog = rfd::AsyncFileDialog::new().set_title(&request.title);
+    let filters: Vec<_> = request.filter.iter().chain(&request.more_filters).cloned().collect();
+    for (name, extensions) in dialog_filters(filters, cfg!(target_os = "macos")) {
+        dialog = dialog.add_filter(name, &extensions);
+    }
+    if let Some(directory) = &request.directory {
+        dialog = dialog.set_directory(directory);
+    }
+    match parent {
+        Some(parent) => dialog.set_parent(parent),
+        None => dialog,
+    }
 }
 
 /// The desktop of a normal run.
@@ -129,19 +146,17 @@ impl Desktop for RealDesktop {
 
     fn pick(&self, parent: Option<WebviewWindow>, request: PickRequest) -> BoxFuture<'static, Option<String>> {
         Box::pin(async move {
-            let mut dialog = rfd::AsyncFileDialog::new().set_title(&request.title);
-            let filters: Vec<_> = request.filter.iter().chain(&request.more_filters).cloned().collect();
-            for (name, extensions) in dialog_filters(filters, cfg!(target_os = "macos")) {
-                dialog = dialog.add_filter(name, &extensions);
-            }
-            if let Some(directory) = &request.directory {
-                dialog = dialog.set_directory(directory);
-            }
-            if let Some(parent) = &parent {
-                dialog = dialog.set_parent(parent);
-            }
-            let picked = if request.folder { dialog.pick_folder().await } else { dialog.pick_file().await };
+            let is_folder = request.folder;
+            let dialog = open_dialog(parent.as_ref(), request);
+            let picked = if is_folder { dialog.pick_folder().await } else { dialog.pick_file().await };
             picked.map(|f| f.path().to_string_lossy().into_owned())
+        })
+    }
+
+    fn pick_many(&self, parent: Option<WebviewWindow>, request: PickRequest) -> BoxFuture<'static, Vec<String>> {
+        Box::pin(async move {
+            let picked = open_dialog(parent.as_ref(), request).pick_files().await.unwrap_or_default();
+            picked.iter().map(|f| f.path().to_string_lossy().into_owned()).collect()
         })
     }
 
@@ -314,6 +329,12 @@ impl Desktop for Recorder {
             "answer": answer,
         }));
         Box::pin(async move { answer })
+    }
+
+    /// The answer of the test has a file on every line.
+    fn pick_many(&self, parent: Option<WebviewWindow>, request: PickRequest) -> BoxFuture<'static, Vec<String>> {
+        let answer = self.pick(parent, request);
+        Box::pin(async move { answer.await.map(|files| files.lines().map(str::to_string).collect()).unwrap_or_default() })
     }
 
     fn save(&self, parent: Option<WebviewWindow>, request: SaveRequest) -> BoxFuture<'static, Option<String>> {

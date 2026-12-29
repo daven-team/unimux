@@ -100,6 +100,8 @@ export const useContents = create<Readonly<Record<string, ComposerContent>>>(
 const sent = new Map<string, readonly string[]>();
 
 export const draftKey = ({ agentRef, projectId }: Pick<DraftThread, 'agentRef' | 'projectId'>): string => `draft:${agentRef}:${projectId}`;
+/** Whether a composer is the one of an empty chat. */
+export const isDraftKey = (key: string): boolean => key.startsWith('draft:');
 
 export const contentOf = (key: string): ComposerContent => useContents.getState()[key] ?? EMPTY;
 

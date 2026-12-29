@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use serde_json::{Map, Value, json};
+use unimux_core::features::FeatureId;
 
 use crate::catalog_wiring::ensure_catalog;
 use crate::context::AppContext;
@@ -25,6 +26,12 @@ fn of_state(state: &Value) -> Map<String, Value> {
     if let Some(key) = settings["agentMode"].get("sendKey") {
         out.insert("sendKey".into(), key.clone());
     }
+    if let Some(microphone) = settings["voice"].get("microphone") {
+        out.insert("microphone".into(), microphone.clone());
+    }
+    if settings["agentMode"]["firstSteps"] == false {
+        out.insert("firstSteps".into(), json!(false));
+    }
     out
 }
 
@@ -32,6 +39,8 @@ fn of_state(state: &Value) -> Map<String, Value> {
 pub fn read(ctx: &Arc<AppContext>) -> Value {
     let state = ctx.state.get();
     let mut out = of_state(&state);
+    let is_on = |id| ctx.features.on(id);
+    out.insert("features".into(), json!({ "voice": is_on(FeatureId::Voice), "screenPicture": is_on(FeatureId::ScreenPicture) }));
     let agents = ensure_catalog(ctx).list_every_agent();
     let agents: Vec<Value> = agents.iter().map(|agent| agent_json(ctx, agent)).collect();
     out.insert("agents".into(), json!(agents));
@@ -107,19 +116,25 @@ mod tests {
             "settings": {
                 "language": "pl",
                 "appearance": { "density": "compact" },
-                "agentMode": { "turnSteps": "open", "sendKey": "modEnter", "defaultPermission": "full" },
+                "agentMode": { "turnSteps": "open", "sendKey": "modEnter", "defaultPermission": "full", "firstSteps": false },
+                "voice": { "speaker": "m1", "microphone": { "id": "mic-1", "label": "Headset" } },
                 "trustedLinkHosts": ["a.example"],
             },
         });
         let (dir, ctx, _router) = crate::cells::test_ctx_with(Default::default(), state);
         let read = read(&ctx);
         let keys: Vec<&String> = read.as_object().unwrap().keys().collect();
-        assert_eq!(keys.len(), 10, "{keys:?}");
+        assert_eq!(keys.len(), 13, "{keys:?}");
         assert_eq!((&read["activeProjectId"], &read["noticeDue"]), (&json!("p1"), &json!(true)));
         assert_eq!(read["projects"], json!([{ "id": "p1", "name": "sklep" }]));
         assert_eq!((&read["language"], &read["turnSteps"], &read["sendKey"]), (&json!("pl"), &json!("open"), &json!("modEnter")));
+        assert_eq!((&read["features"], &read["firstSteps"]), (&json!({ "voice": false, "screenPicture": false }), &json!(false)));
+        assert_eq!(read["microphone"], json!({ "id": "mic-1", "label": "Headset" }));
         let text = read.to_string();
-        assert!(!["D:/sklep", "10.0.0.1", "defaultPermission", "a.example"].iter().any(|secret| text.contains(secret)), "{text}");
+        assert!(
+            !["D:/sklep", "10.0.0.1", "defaultPermission", "a.example", "speaker"].iter().any(|secret| text.contains(secret)),
+            "{text}"
+        );
         let agents = read["agents"].as_array().unwrap();
         assert!(agents.iter().any(|a| a["agentRef"] == "builtin:claude" && a["provider"] == "claude"), "{agents:?}");
         let providers = read["providers"].as_array().unwrap();

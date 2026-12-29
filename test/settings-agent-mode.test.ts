@@ -56,7 +56,7 @@ describe('Settings > Czaty', { timeout: 60_000 }, () => {
   afterEach(() => view.unmount());
 
   it('the choices with the defaults, the remembered permissions and no accessibility errors', async () => {
-    expect([...view.container.querySelectorAll('[data-settings-row]')].map((el) => el.getAttribute('data-settings-row'))).toEqual(['chat.send-key', 'chat.defaultPermission', 'chat.consents', 'chat.turnSteps']);
+    expect([...view.container.querySelectorAll('[data-settings-row]')].map((el) => el.getAttribute('data-settings-row'))).toEqual(['chat.send-key', 'chat.defaultPermission', 'chat.consents', 'chat.turnSteps', 'chat.firstSteps']);
     expect(['send-key', 'defaultPermission', 'turnSteps'].map(picked)).toEqual(['Enter', 'Auto', 'Folded']);
     expect(await axeViolations(view.container)).toEqual([]);
   });
@@ -69,6 +69,15 @@ describe('Settings > Czaty', { timeout: 60_000 }, () => {
     expect(saved().agentMode).toMatchObject({ ...AGENT_MODE_DEFAULTS, sendKey: 'modEnter', defaultPermission: 'ask', permissionChosen: true, turnSteps: 'open' });
     await click(radios('send-key')[0]);
     expect(saved().agentMode?.sendKey).toBeUndefined();
+  });
+  it('offers the first steps until the user turns them off', async () => {
+    const { firstStepsOf } = await import('../src/shared/chat');
+    const first = view.container.querySelector('[data-settings-row="chat.firstSteps"] [role=switch]')!;
+    expect(first.getAttribute('aria-checked')).toBe('true');
+    await click(first);
+    expect(firstStepsOf(saved())).toBe(false);
+    await click(first);
+    expect(firstStepsOf(saved())).toBe(true);
   });
   it('folds the steps of a finished turn until the user wants them open', async () => {
     const { turnStepsOf } = await import('../src/shared/chat');

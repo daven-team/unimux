@@ -93,6 +93,11 @@ pub enum ThreadEvent {
     Activity {
         activity: Activity,
     },
+    /// How full the conversation is; `None`: not known any more. The thread keeps the last one (`ChatThread::context`). Never in
+    /// the log.
+    Context {
+        context: Option<ContextUse>,
+    },
     TitleChanged {
         title: String,
         source: TitleSource,
@@ -127,6 +132,7 @@ impl ThreadEvent {
             ThreadEvent::QueueChanged { .. } => "queueChanged",
             ThreadEvent::Starting { .. } => "starting",
             ThreadEvent::Activity { .. } => "activity",
+            ThreadEvent::Context { .. } => "context",
             ThreadEvent::TitleChanged { .. } => "titleChanged",
             ThreadEvent::Notice { .. } => "notice",
             ThreadEvent::SessionEnded { .. } => "sessionEnded",
@@ -140,8 +146,20 @@ impl ThreadEvent {
 
     /// Whether the log keeps it.
     pub fn is_persisted(&self) -> bool {
-        !self.is_delta() && !matches!(self, ThreadEvent::Starting { .. } | ThreadEvent::Activity { .. })
+        !self.is_delta()
+            && !matches!(self, ThreadEvent::Starting { .. } | ThreadEvent::Activity { .. } | ThreadEvent::Context { .. })
     }
+}
+
+/// How much of what the model can read at once the conversation takes, in tokens as the provider counts them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ContextUse {
+    pub used: u64,
+    pub window: u64,
+    /// Where the provider compacts by itself; `None`: it does not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compact_at: Option<u64>,
 }
 
 /// Work of the provider that no item shows.
@@ -740,7 +758,7 @@ mod tests {
         let events: Vec<ThreadEvent> = serde_json::from_value(original.clone()).unwrap();
         assert_eq!(serde_json::to_value(&events).unwrap(), original);
         let types: std::collections::BTreeSet<_> = events.iter().map(ThreadEvent::type_name).collect();
-        assert_eq!(types.len(), 19);
+        assert_eq!(types.len(), 20);
         let kinds: std::collections::BTreeSet<_> = events
             .iter()
             .filter_map(|e| match e {

@@ -10,6 +10,7 @@ import type { ProviderUsage } from '../../../shared/usage';
 import type { Action } from '../ui/types';
 import type { DraftThread } from './composerContent';
 import type { FirstSend } from './firstSend';
+import type { ProjectFacts } from './projectFacts';
 import type { Fix } from './providerNews';
 
 /** The switch to another account, with its question and its messages. */
@@ -43,6 +44,12 @@ export interface ChatHost {
   toMain?(key: string, goes?: boolean): Omit<Action, 'onClick'> & { onClick(): void };
   /** Tells in which project a chat works, and changes it for one that has not begun. */
   Project?: ComponentType<{ threadId?: string; draft?: DraftThread }>;
+  /** Asks something about a chat that leaves nothing in it, at once when there is a `question`. The small chat has no room for it. */
+  openAside?(threadId: string, question?: string): void;
+  /** Begins a spoken conversation; `key`: the one of the composer. Only in the main window, which can stay in view. */
+  startTalk?(key: string): void;
+  /** What Git and the files say of a project. The small chat may not ask. */
+  readFacts?(projectId: string): Promise<ProjectFacts | null>;
   /** Without it a failure has no button for its diagnostics. */
   copyDiagnostics?(threadId: string): Promise<void>;
   /** Without it a limit offers no other account. */

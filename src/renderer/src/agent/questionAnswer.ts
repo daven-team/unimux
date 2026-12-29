@@ -18,6 +18,8 @@ export interface FieldCard {
   kind: 'question' | 'permission';
   /** What stands on the button of a permission that says yes, since a text never does; `null` without one. */
   allow: string | null;
+  /** The form of a program: there "true" may mean "do it", so only what the user typed fills it in. */
+  isForm?: boolean;
 }
 
 interface State {
@@ -71,15 +73,15 @@ useContents.subscribe((all, before) => {
 export function useFieldCard(threadId: string, card: FieldCard | null, take: (text: string) => Promise<Taken>): void {
   const latest = useRef(take);
   latest.current = take;
-  const { id, kind, allow } = card ?? {};
+  const { id, kind, allow, isForm = false } = card ?? {};
   useLayoutEffect(() => {
     if (id === undefined || kind === undefined) return undefined;
     const { bound } = stateOf(threadId);
     change(threadId, {
-      card: { id, kind, allow: allow ?? null, take: (text) => latest.current(text) }, bound: isBlank(threadId) ? id : bound, answered: null,
+      card: { id, kind, allow: allow ?? null, isForm, take: (text) => latest.current(text) }, bound: isBlank(threadId) ? id : bound, answered: null,
     });
     return () => { if (stateOf(threadId).card?.id === id) change(threadId, { card: null, answered: null }); };
-  }, [threadId, id, kind, allow]);
+  }, [threadId, id, kind, allow, isForm]);
 }
 
 const cardIn = ({ card, bound, answered }: State): State['card'] => (card && card.id === bound && card.id !== answered ? card : null);

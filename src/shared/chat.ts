@@ -3,7 +3,7 @@
  * of Rust `unimux_chat::{adapter, thread}` (contract 5.3 and 7.2). Optional fields (`?`) may be absent; `T | null` fields
  * are always present.
  */
-import type { Answers, FailKind, LimitWindow, QueuedMessage, ThreadEvent, TitleSource, TokenCounts, TurnOrigin } from './chatEvents';
+import type { Answers, ContextUse, FailKind, LimitWindow, QueuedMessage, ThreadEvent, TitleSource, TokenCounts, TurnOrigin } from './chatEvents';
 import type { ChatMedia, ChatMediaApi, LinkTarget } from './chatMedia';
 import type { ConductorChannel, ConductorRequestView } from './conductor';
 import type { AutomationOrigin } from './orchestration';
@@ -102,6 +102,8 @@ export interface ChatThread {
   /** Some turns had no price, so `costUsd` is less than the thread cost. */
   costPartial?: boolean;
   tokens?: TokenCounts;
+  /** How full its conversation is; absent: nobody knows. */
+  context?: ContextUse;
   /** The last thing said in it, as one line of at most 160 characters, secrets masked; `kind`: a message without text. */
   lastMessage?: { from: 'user' | 'agent'; text: string; at: number; kind?: 'picture' | 'file' };
   /** What it waits for the user with, in short. Absent also when the answer is a secret; `text` is empty when the program does not say what it wants. */
@@ -299,6 +301,17 @@ export interface ChatApi {
   cancelResume(threadId: string): Promise<ChatResult<{}>>;
   /** The newest limit windows each provider reported. */
   limits(): Promise<Record<ProviderId, LimitWindow[]>>;
+  /** Makes the conversation shorter to fit the model, as a turn of its own. `busy` while a turn runs, `refused` when the agent cannot. */
+  compact(threadId: string): Promise<ChatResult<{}>>;
+  /**
+   * A question beside the conversation: nothing of it goes into the chat. One at a time (`busy`), at most `MAX_ASIDE` characters.
+   * The earlier pairs of the thread go with it until `closeAside`.
+   */
+  askAside(threadId: string, question: string): Promise<ChatResult<{ answer: string }>>;
+  /** The question under way answers `refused`. */
+  stopAside(threadId: string): Promise<ChatResult<{}>>;
+  /** Stops it and forgets all pairs. */
+  closeAside(threadId: string): Promise<ChatResult<{}>>;
   /** The text of a bug report about a thread, secrets masked; empty for an unknown thread. */
   diagnostics(threadId: string): Promise<string>;
   /** The thread this window shows (`null`: none): its text streams to this window and it counts as read. */
@@ -382,6 +395,8 @@ export interface AgentModeSettings {
   listOrder?: string[];
   /** The ids of the groups that are folded there. */
   listFolded?: string[];
+  /** The user turned off what a new chat offers to begin with. An older version leaves it as it is. */
+  firstSteps?: false;
 }
 
 /** `base`: what the file of the agent said when the user chose. The choice ends once the file says something else. */
@@ -482,6 +497,9 @@ export function normalizeAgentModeSettings(v: unknown): AgentModeSettings {
 
 /** Read without the normalizer: the chat asks with every change of the state. */
 export const turnStepsOf = ({ agentMode }: { agentMode?: unknown }): TurnSteps => (isRecord(agentMode) && agentMode.turnSteps === 'open' ? 'open' : 'folded');
+
+/** Whether a new chat offers what to begin with; also without the field. */
+export const firstStepsOf = ({ agentMode }: { agentMode?: unknown }): boolean => !(isRecord(agentMode) && agentMode.firstSteps === false);
 
 /** `shownThreads` as saved, only its texts. */
 export const shownThreadsOf = ({ shownThreads }: { shownThreads?: unknown }): string[] =>

@@ -5,6 +5,7 @@ import { build, createServer, resolveConfig } from 'vite';
 import { FACE_COLORS, FACE_IDS, FACE_MOODS, facePicture } from '../src/shared/agentFaces';
 import { FACE_PICTURES } from '../src/shared/facePictures.gen';
 import { BUILTIN_PROVIDER_IDS } from '../src/shared/providers.gen';
+import { inlineLimit } from '../vite.bridge';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 const root = join(__dirname, '..');
@@ -38,7 +39,7 @@ describe('the built pages of the desktop', () => {
   afterAll(() => rmSync(out, { recursive: true, force: true }));
 
   it('every page keeps its own policy, and it lets nothing in from outside', () => {
-    for (const name of ['desk-dock', 'desk-island', 'desk-chat']) {
+    for (const name of ['desk-dock', 'desk-island', 'desk-chat', 'screen']) {
       const rules = policy(page(name));
       expect(rules, name).toBe(policy(read(`src/renderer/${name}.html`)));
       expect(rules).toMatch(/^default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self';/);
@@ -47,7 +48,8 @@ describe('the built pages of the desktop', () => {
       expect(page(name)).not.toMatch(/<script(?![^>]*\ssrc=)|<style|\sstyle=/);
     }
     for (const name of ['desk-dock', 'desk-island']) expect(policy(page(name))).toContain("connect-src 'none'");
-    expect(policy(page('desk-chat'))).toContain('connect-src ipc: http://ipc.localhost;');
+    for (const name of ['desk-chat', 'screen']) expect(policy(page(name))).toContain('connect-src ipc: http://ipc.localhost;');
+    expect(policy(page('screen'))).not.toContain('unimux-media');
   });
 
   it('the dock and the island have no bridge and stay under 30 KB each, the small chat gets its bridge first', () => {
@@ -61,8 +63,25 @@ describe('the built pages of the desktop', () => {
     expect(readdirSync(out)).toContain('mc-bridge.js');
   });
 
+  it('the picture of the screen has a bridge of its own', () => {
+    expect([...page('screen').matchAll(/<script[^>]*src="([^"]+)"/g)].map((m) => m[1])).toEqual(['./screen-bridge.js', expect.stringMatching(/^\.\/assets\/screen-/)]);
+    const [own, other] = ['screen-bridge.js', 'mc-bridge.js'].map((file) => readFileSync(join(out, file), 'utf8'));
+    expect(own).toContain('screen:image');
+    expect(own).not.toBe(other);
+  });
+
+  it('the small chat loads neither the side question nor the conversation', () => {
+    const source = ['desk/chat.tsx', 'desk/SmallChatView.tsx', 'desk/smallChatHost.ts', 'agent/Composer.tsx', 'agent/composer/plusMenu.ts', 'agent/voice/start.ts'].map((file) => read(`src/renderer/src/${file}`)).join('\n');
+    expect(source).not.toMatch(/from '[^']*(?:aside\/|voice\/talk|\/talk'|projectFacts|mainHost)/);
+  });
+
+  it('a worklet stays a file of its own, however small', () => {
+    expect(inlineLimit('/src/agent/voice/micWorklet.js')).toBe(false);
+    expect(inlineLimit('/src/a.svg')).toBeUndefined();
+  });
+
   it('every page brings the font of the app and asks for it at once', () => {
-    for (const name of ['desk-dock', 'desk-island', 'desk-chat']) {
+    for (const name of ['desk-dock', 'desk-island', 'desk-chat', 'screen']) {
       const fonts = [...page(name).matchAll(/<link rel="preload" href="\.\/(assets\/inter-latin(?:-ext)?-[\w-]+\.woff2)" as="font" type="font\/woff2" crossorigin/g)].map((m) => m[1]);
       expect(fonts, name).toHaveLength(2);
       const styles = loaded(page(name)).join('\n');
@@ -111,13 +130,15 @@ describe('the built pages of the desktop', () => {
   });
 });
 
-it('the dev server serves the small chat without the policy that would stop its styles and its refresh', async () => {
+it('the dev server serves the small chat and the picture of the screen without the policy that would stop their styles and their refresh', async () => {
   const server = await createServer({ configFile: join(root, 'vite.config.tauri.ts'), logLevel: 'silent', server: { middlewareMode: true, ws: false, watch: null }, optimizeDeps: { noDiscovery: true, include: [] } });
   try {
-    const html = await server.transformIndexHtml('/desk-chat.html', read('src/renderer/desk-chat.html'));
-    expect(html).toContain('/@vite/client');
-    expect(html).toContain('/src/bridge/deskChat.ts');
-    expect(policy(html)).toBeUndefined();
+    for (const [name, bridge] of [['desk-chat', 'deskChat'], ['screen', 'screen']]) {
+      const html = await server.transformIndexHtml(`/${name}.html`, read(`src/renderer/${name}.html`));
+      expect(html).toContain('/@vite/client');
+      expect(html).toContain(`/src/bridge/${bridge}.ts`);
+      expect(policy(html)).toBeUndefined();
+    }
   } finally {
     await server.close();
   }
@@ -134,6 +155,9 @@ describe('the windows of the desktop', () => {
       'core:event:allow-listen', 'core:event:allow-unlisten',
       'allow-mc-invoke', 'allow-mc-send', 'allow-mc-invoke-raw', 'allow-mc-port-attach', 'allow-mc-port-post',
     ]);
+    // The picture of the screen: calls, no events and no port.
+    const screen = files.filter(({ windows }) => windows.some((name) => name.startsWith('screen')));
+    expect(screen.map(({ windows, permissions }) => [windows, permissions])).toEqual([[['screen-*'], ['allow-mc-invoke', 'allow-mc-send', 'allow-mc-invoke-raw']]]);
   });
 
   it('the small chat is built with its own guards, the dock and the island never as a Tauri page', () => {

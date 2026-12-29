@@ -10,7 +10,7 @@ const MAX_GAP: f64 = 16.0;
 
 /// `settings.appearance`: `cellGap` only when a finite number, rounded to the nearest even integer (halves up,
 /// `Math.round(n / 2) * 2`) and clamped to 6..16; `density` only when `"comfortable"` or `"compact"`,
-/// `theme` only when `"system"`, `"light"` or `"dark"`; other keys dropped.
+/// `theme` only when `"system"`, `"light"` or `"dark"`; `startAnimation` and `movingFaces` only when `false`; other keys dropped.
 /// Not an object, or nothing valid, is `None` (the key stays absent).
 pub fn normalize_appearance(v: Option<&Value>) -> Option<Value> {
     let r = js::record(v)?;
@@ -23,6 +23,11 @@ pub fn normalize_appearance(v: Option<&Value>) -> Option<Value> {
     }
     if let Some(t) = js::string(r.get("theme")).filter(|t| ["system", "light", "dark"].contains(t)) {
         out.insert("theme".into(), Value::from(t));
+    }
+    for key in ["startAnimation", "movingFaces"] {
+        if js::boolean(r.get(key)) == Some(false) {
+            out.insert(key.into(), Value::Bool(false));
+        }
     }
     (!out.is_empty()).then_some(Value::Object(out))
 }
@@ -45,6 +50,11 @@ mod tests {
             (json!({"cellGap": 9.4}), Some(json!({"cellGap": 10}))),
             (json!({"theme": "light"}), Some(json!({"theme": "light"}))),
             (json!({"theme": "navy"}), None),
+            (
+                json!({"startAnimation": false, "movingFaces": false}),
+                Some(json!({"startAnimation": false, "movingFaces": false})),
+            ),
+            (json!({"startAnimation": true, "movingFaces": 0}), None),
             (json!({"cellGap": 8, "extra": 1}), Some(json!({"cellGap": 8}))),
         ] {
             assert_eq!(normalize_appearance(Some(&input)), out, "{input}");

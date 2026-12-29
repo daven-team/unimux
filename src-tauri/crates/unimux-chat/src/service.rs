@@ -1614,6 +1614,7 @@ impl ChatService {
             cost_usd: None,
             cost_partial: false,
             tokens: None,
+            context: None,
             last_message: None,
             asks: None,
             missed: None,
@@ -1784,6 +1785,7 @@ impl ChatService {
             cost_usd: None,
             cost_partial: false,
             tokens: None,
+            context: None,
             // Said long ago, and the branch is new: it stands on top.
             last_message: last_message.map(|last| LastMessage { at: now, ..last }),
             asks: None,
@@ -1880,6 +1882,7 @@ impl ChatService {
             cost_usd: None,
             cost_partial: false,
             tokens: None,
+            context: None,
             last_message: None,
             asks: None,
             missed: None,

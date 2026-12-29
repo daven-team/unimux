@@ -5,7 +5,7 @@
 import type { Attachment, PersistedEvent, ThreadPage } from '../../../shared/chat';
 import type { ChatMedia } from '../../../shared/chatMedia';
 import type {
-  Activity, AdapterCaps, ApprovalOutcome, ApprovalRequest, ChatItem, NoticeLevel, QueuedMessage, ThreadEvent, TokenCounts, TurnOrigin, TurnStatus,
+  Activity, AdapterCaps, ApprovalOutcome, ApprovalRequest, ChatItem, ContextUse, NoticeLevel, QueuedMessage, ThreadEvent, TokenCounts, TurnOrigin, TurnStatus,
   UsageEventSource,
 } from '../../../shared/chatEvents';
 import { machineTextOf } from '../../../shared/machineText';
@@ -68,6 +68,8 @@ export interface ThreadModel {
   /** The message whose session starts first: in no queue, and no entry before its turn begins. */
   starting: StartingMessage | null;
   caps: AdapterCaps | null;
+  /** How full the conversation is, as the session said; `undefined`: it said nothing here yet, so `ChatThread.context` counts. */
+  context: ContextUse | null | undefined;
   model: string | null;
   working: boolean;
   activity: LiveActivity | null;
@@ -317,6 +319,7 @@ class Draft {
   queue: readonly QueuedMessage[];
   starting: StartingMessage | null;
   caps: AdapterCaps | null;
+  context: ContextUse | null | undefined;
   model: string | null;
   working: boolean;
   activity: LiveActivity | null;
@@ -339,6 +342,7 @@ class Draft {
     this.queue = base.queue;
     this.starting = base.starting;
     this.caps = base.caps;
+    this.context = base.context;
     this.model = base.model;
     this.working = base.working;
     this.activity = base.activity;
@@ -356,6 +360,7 @@ class Draft {
       queue: this.queue,
       starting: this.starting,
       caps: this.caps,
+      context: this.context,
       model: this.model,
       working: this.working,
       activity: this.activity,
@@ -449,6 +454,9 @@ class Draft {
       case 'activity':
         if (e.activity.kind === 'none') this.endActivity(at);
         else this.activity = { ...e.activity, at };
+        break;
+      case 'context':
+        this.context = e.context;
         break;
       case 'notice': {
         if (e.key === CRASHED_KEY && this.tellsCrash()) return;
@@ -609,7 +617,7 @@ class Draft {
 
 export function createThreadModel(threadId: string): ThreadModel {
   const m: Model = {
-    threadId, loaded: false, order: [], entries: new Map(), queue: [], starting: null, caps: null, model: null, working: false, activity: null, resumedAt: null, stale: false, hasOlder: false,
+    threadId, loaded: false, order: [], entries: new Map(), queue: [], starting: null, caps: null, context: undefined, model: null, working: false, activity: null, resumedAt: null, stale: false, hasOlder: false,
     cursor: null, hasNewer: false, readFailure: null, version: 0, memory: NO_MEMORY,
   };
   return m;

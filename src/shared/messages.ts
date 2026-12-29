@@ -99,6 +99,11 @@ import { agentRemovalMessages } from './agentRemovalMessages';
 import { calmCommonMessages } from './calmCommonMessages';
 import { frameMessages } from './frameMessages';
 import { chatRowsMessages } from './chatRowsMessages';
+import { plusMessages } from './plusMessages';
+import { chatContextMessages } from './chatContextMessages';
+import { screenMessages } from './screenMessages';
+import { firstStepMessages } from './firstStepMessages';
+import { voiceMessages } from './voiceMessages';
 import { chatAskMessages } from './chatAskMessages';
 import { chatHeadMessages } from './chatHeadMessages';
 import { modelMessages } from './modelMessages';
@@ -212,7 +217,7 @@ const agentAppMessages = {
   ...calmCommonMessages,
   ...frameMessages,
   ...chatRowsMessages,
-  ...chatAskMessages,
+  ...plusMessages, ...chatContextMessages, ...screenMessages, ...firstStepMessages, ...voiceMessages, ...chatAskMessages,
   ...chatHeadMessages,
   ...modelMessages,
   ...freeModelMessages,

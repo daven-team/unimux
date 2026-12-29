@@ -19,7 +19,8 @@ use crate::route::{RouteTarget, detached_label, route_message};
 
 /// What the small chat on the desktop hears beside the app windows, while it is open. Nothing about cells, terminals, files
 /// or the state of the app; `desk:chatState` stands in for `state:changed` and goes to it alone.
-pub const DESK_CHAT_EVENTS: &[&str] = &["chat:threads", "chat:limits", "chat:mediaRemoved", "chat:models", "app:before-quit"];
+pub const DESK_CHAT_EVENTS: &[&str] =
+    &["chat:threads", "chat:limits", "chat:mediaRemoved", "chat:models", "voice:status", "app:before-quit"];
 
 /// Where an event goes.
 #[derive(Debug, Clone, PartialEq, Eq)]

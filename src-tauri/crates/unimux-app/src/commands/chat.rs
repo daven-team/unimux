@@ -670,6 +670,22 @@ fn register_turns(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
         let thread: ThreadId = call.arg_as(0)?;
         Ok(chat.stop_turn(&thread).await.map(empty))
     });
+    action(r, ctx, "chat:compact", |chat, call| async move {
+        let thread: ThreadId = call.arg_as(0)?;
+        Ok(chat.compact(&thread).await.map(empty))
+    });
+    action(r, ctx, "chat:askAside", |chat, call| async move {
+        let (thread, question): (ThreadId, String) = (call.arg_as(0)?, call.arg_as(1)?);
+        Ok(chat.ask_aside(&thread, question).await.map(|answer| json!({ "answer": answer })))
+    });
+    action(r, ctx, "chat:stopAside", |chat, call| async move {
+        let thread: ThreadId = call.arg_as(0)?;
+        Ok(chat.stop_aside(&thread).await.map(empty))
+    });
+    action(r, ctx, "chat:closeAside", |chat, call| async move {
+        let thread: ThreadId = call.arg_as(0)?;
+        Ok(chat.close_aside(&thread).await.map(empty))
+    });
     let weak = Arc::downgrade(ctx);
     action(r, ctx, "chat:goOn", move |chat, call| {
         let ctx = weak.clone();

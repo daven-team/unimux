@@ -1,7 +1,7 @@
 /** What is written in the composers survives a restart: it lies in the storage of the window. Of a picture only its name in the
  *  app (`Attachment.media`, `draft`) is saved. A message that the service has is not saved: it would come back after it was sent. */
 import { getS, useStore } from '../store';
-import { joinMessages, lastDrafts, otherDrafts, useContents, type ComposerContent, type ComposerMessage, type Drafts, type SavedDraft } from './composerContent';
+import { isDraftKey, joinMessages, lastDrafts, otherDrafts, useContents, type ComposerContent, type ComposerMessage, type Drafts, type SavedDraft } from './composerContent';
 import { DRAFTS_KEY } from './draftsPlace';
 import { dropPictures } from './pictureCopy';
 import { useTrustQuestion } from './trustQuestion';
@@ -19,7 +19,7 @@ let timer: number | undefined;
 /** The threads with something written, as the service knows them. */
 let told: string | undefined;
 
-const threadsOf = (drafts: object): string[] => Object.keys(drafts).filter((key) => !key.startsWith('draft:'));
+const threadsOf = (drafts: object): string[] => Object.keys(drafts).filter((key) => !isDraftKey(key));
 
 /** The newest drafts that fit. */
 export function fitDrafts(drafts: Drafts): Drafts {
@@ -93,7 +93,7 @@ function follow(): void {
   useStore.subscribe((now, before) => {
     if (now.s.projects === before.s.projects || !before.s.projects.length) return;
     const gone = before.s.projects.filter(({ id }) => !getS().projects.some((p) => p.id === id)).map(({ id }) => `:${id}`);
-    if (gone.length > 0) forgetComposer((key) => key.startsWith('draft:') && gone.some((end) => key.endsWith(end)));
+    if (gone.length > 0) forgetComposer((key) => isDraftKey(key) && gone.some((end) => key.endsWith(end)));
   });
 }
 

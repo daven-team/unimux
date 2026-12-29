@@ -36,6 +36,23 @@ pub fn do_without_graphics() {
     WITHOUT_GRAPHICS.store(true, Ordering::SeqCst);
 }
 
+/// `MC_FAKE_MIC` (dev overrides): every page hears this wav file in place of a microphone, once. Before the first webview. The
+/// question whether a page may hear stays ours: the switch that would answer it is never given.
+#[cfg(dev_overrides)]
+static FAKE_MICROPHONE: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+
+#[cfg(dev_overrides)]
+pub fn use_fake_microphone(wav: Option<&std::path::Path>) {
+    if let Some(wav) = wav {
+        let _ = FAKE_MICROPHONE.set(wav.to_path_buf());
+    }
+}
+
+#[cfg(dev_overrides)]
+fn fake_microphone(wav: &std::path::Path) -> String {
+    format!(" --use-fake-device-for-media-stream \"--use-file-for-fake-audio-capture={}%noloop\" --mute-audio", wav.display())
+}
+
 /// Whether this run draws with the graphics card: the setting counts from the next start.
 pub fn graphics_at_start() -> &'static str {
     if WITHOUT_GRAPHICS.load(Ordering::SeqCst) { "off" } else { "on" }
@@ -51,6 +68,10 @@ fn args_of(without_graphics: bool, debug_port: Option<u16>) -> String {
         args.push_str(" --disable-gpu");
     }
     // The DevTools port exists only in builds with dev-overrides: a release binary does not even contain the switch.
+    #[cfg(dev_overrides)]
+    if let Some(wav) = FAKE_MICROPHONE.get() {
+        args.push_str(&fake_microphone(wav));
+    }
     #[cfg(dev_overrides)]
     if let Some(port) = debug_port {
         return format!("{args} --remote-debugging-port={port}");
@@ -181,6 +202,11 @@ fn main_builder<'a>(app: &'a AppHandle, ctx: &Arc<AppContext>) -> WebviewWindowB
     {
         builder = builder.additional_browser_args(&browser_args(ctx.overrides.debug_port)).data_directory(webview_dir(ctx));
     }
+    #[cfg(target_os = "macos")]
+    {
+        let asked = ctx.clone();
+        builder = builder.on_permission_request(move |webview, kind| crate::voice::permission::answer(&asked, &webview, kind));
+    }
     // No system title bar on Windows (W1), the traffic lights of 1.1.4 on macOS (W2).
     builder = apply_chrome(builder, crate::mac_chrome::WindowKind::Main);
     if offscreen {
@@ -217,6 +243,7 @@ pub fn create_main(app: &AppHandle, ctx: &Arc<AppContext>) -> tauri::Result<Webv
     apply_webview_settings(&window);
     crate::file_drop::install(&window, ctx.clone());
     crate::port_message::install(&window, ctx.clone());
+    crate::voice::permission::install(&window, ctx.clone());
     watch_window_state(&window, ctx.clone());
     forget_on_destroy(&window, ctx.clone());
     // Close and quit, session end, renderer crash and hang (W6).
@@ -371,6 +398,7 @@ pub fn forget_on_destroy(window: &WebviewWindow, ctx: Arc<AppContext>) {
     let label = window.label().to_string();
     window.on_window_event(move |event| {
         if matches!(event, WindowEvent::Destroyed) {
+            crate::voice::session::window_gone(&ctx, &label, crate::voice::session::Ended::Hidden);
             ctx.window_destroyed(&label);
         }
     });
@@ -481,6 +509,12 @@ mod tests {
         #[cfg(not(dev_overrides))]
         assert_eq!(args_of(false, Some(9333)), a);
         assert_eq!(args_of(true, None), format!("{a} --disable-gpu"));
+        assert!(!a.contains("media-stream"));
+        #[cfg(dev_overrides)]
+        assert_eq!(
+            fake_microphone(std::path::Path::new("C:/a b/x.wav")),
+            " --use-fake-device-for-media-stream \"--use-file-for-fake-audio-capture=C:/a b/x.wav%noloop\" --mute-audio"
+        );
     }
 
     /// A start with the system after an update: the page is up and nobody sees it.

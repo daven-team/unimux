@@ -10,7 +10,7 @@ const EXACT = {
   'app:features': 'F5', 'app:reportError': 'F5', 'app:startupMark': 'F11', 'app:claimStart': 'F11',
   'app:quit': 'W6', 'app:quitAnswer': 'W6', 'app:quitGuard': 'W6', 'app:takeOpenFiles': 'W4', 'app:takeNotices': 'W7',
   // OS integration
-  'attention:flash': 'W4', 'notify': 'W4', 'notify:show': 'W4', 'dialog:pickFolder': 'W4', 'dialog:openFile': 'W4',
+  'attention:flash': 'W4', 'notify': 'W4', 'notify:show': 'W4', 'dialog:pickFolder': 'W4', 'dialog:openFile': 'W4', 'dialog:openFiles': 'W4',
   'clipboard:read': 'W4', 'clipboard:write': 'W4', 'clipboard:writeSecret': 'W4',
   'shell:openExternal': 'W4', 'shell:openDataFolder': 'W4', 'shell:openInEditor': 'W4', 'shell:openPath': 'W4', 'shell:revealPath': 'W4',
   'sound:beep': 'W4', 'sound:load': 'W4', 'sound:pick': 'W4',
@@ -77,6 +77,8 @@ const PREFIXES = [
   ['routines:', 'M3'], ['workflows:', 'M3'], ['waits:', 'M3'],
   // 1.3.0: the agent definitions and skills that chat threads start with, and the user's MCP servers (the cell MCP config files)
   ['catalog:', 'H4'], ['skills:', 'H4'], ['mcpServers:', 'M4'],
+  // 1.3.0: speaking with an agent and the picture of the screen, both for the message of a chat
+  ['voice:', 'H4'], ['screen:', 'W5'],
   // 1.3.0: the windows on the desktop
   ['desk:', 'W5'], ['behaviour:', 'W5'], ['computer:', 'W5'], ['control:', 'W5'],
 ];

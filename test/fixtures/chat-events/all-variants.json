@@ -484,6 +484,14 @@
     "activity": { "kind": "none" }
   },
   {
+    "type": "context",
+    "context": { "used": 15400, "window": 200000, "compactAt": 167000 }
+  },
+  {
+    "type": "context",
+    "context": null
+  },
+  {
     "type": "titleChanged",
     "title": "Fix the sort test",
     "source": "agent"

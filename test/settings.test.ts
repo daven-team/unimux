@@ -72,13 +72,13 @@ describe('PostgreSQL functions that always ask (1.2.8)', () => {
 });
 
 describe('Settings > Wygląd (1.3.0)', () => {
-  it('has the theme, the density and the size of the terminal text, declared nowhere else', async () => {
+  it('has the theme, the density, the size of the terminal text and what moves, declared nowhere else', async () => {
     // A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's lazy .tsx section components.
     const registryPath = '../src/renderer/src/settings/registry';
     const { SETTINGS_SECTIONS } = (await import(/* @vite-ignore */ registryPath)) as { SETTINGS_SECTIONS: Array<{ id: string; titleKey: string; icon: string; group: string; rows: Array<{ id: string; titleKey: string }> }> };
     const appearance = SETTINGS_SECTIONS.find((s) => s.id === 'appearance');
     expect(appearance).toMatchObject({ titleKey: 'Wygląd', icon: 'palette', group: 'app' });
-    expect(appearance!.rows.map((r) => r.id)).toEqual(['theme', 'density', 'fontSize']);
+    expect(appearance!.rows.map((r) => r.id)).toEqual(['theme', 'density', 'fontSize', 'startAnimation', 'movingFaces']);
     const others = SETTINGS_SECTIONS.filter((s) => s.id !== 'appearance').flatMap((s) => s.rows);
     expect(others.filter((r) => ['fontSize', 'font-size'].includes(r.id) || r.titleKey === appearance!.rows[2].titleKey)).toEqual([]);
   });

@@ -30,10 +30,12 @@ pub mod os;
 pub mod providers;
 pub mod pty;
 pub mod routines;
+pub mod screen;
 pub mod sftp;
 pub mod ssh;
 pub mod state;
 pub mod update;
+pub mod voice;
 pub mod window;
 
 /// Tests that register a domain run one at a time: `register` replaces process-wide handles (agents' conversation search).
@@ -67,6 +69,8 @@ pub fn register_all(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
     dashboard::register(r, ctx);
     routines::register(r, ctx);
     desk::register(r, ctx);
+    voice::register(r, ctx);
+    screen::register(r, ctx);
 }
 
 #[cfg(test)]
@@ -97,7 +101,7 @@ mod tests {
         assert!(builder.errors().is_empty(), "{:?}", builder.errors());
         let router = builder.build(ctx.guard.clone());
         let report = router.report();
-        assert_eq!(report.len(), 366);
+        assert_eq!(report.len(), 390);
         // The background (1.3.0).
         for channel in ["computer:get", "computer:setStartWithSystem", "computer:restart", "app:quit", "window:isShown"] {
             assert_eq!(report[channel], Status::Implemented, "{channel}");

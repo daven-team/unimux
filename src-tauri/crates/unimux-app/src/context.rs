@@ -122,6 +122,8 @@ pub struct AppContext {
     pub main_shown: AtomicBool,
     /// 1.3.0: unimux without its window: the icon, the start with the system, the computer kept awake.
     pub background: crate::background::Background,
+    /// 1.3.0: dictation and the spoken conversation.
+    pub voice: crate::voice::Voice,
     /// What runs when the main window gets the focus, whichever window that is by then.
     main_focus_hooks: Mutex<Vec<Arc<dyn Fn() + Send + Sync>>>,
     /// W4: notifications, the copied secret, shell, dialogs, Dock badge (set by commands::os::register).
@@ -291,6 +293,7 @@ impl AppContext {
         let features = unimux_core::features::Features::from_overrides(&overrides);
         let desk = crate::desk::DeskService::new(&data_dir);
         let background = crate::background::Background::new(overrides.offscreen || cfg!(test));
+        let voice = crate::voice::Voice::new(&overrides, events.clone());
         Arc::new(Self {
             data_dir,
             overrides,
@@ -316,6 +319,7 @@ impl AppContext {
             report_limiter: Mutex::new(ReportLimiter::default()),
             main_shown: AtomicBool::new(false),
             background,
+            voice,
             main_focus_hooks: Mutex::default(),
             os: OnceLock::new(),
             update: OnceLock::new(),

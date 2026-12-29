@@ -14,6 +14,7 @@ import type { SettingsSectionId } from '../../../shared/settingsPlaces';
 import type { SearchableRow } from '../../../shared/settingsSearch';
 import { SHORTCUT_DEFS } from '../../../shared/shortcuts';
 import type { AppState } from '../../../shared/types';
+import { resolveVoice } from '../../../shared/voice';
 import type { IconName } from '../ui/icons/registry';
 import { serviceShown, type ServiceId } from './services';
 
@@ -87,6 +88,8 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionDef[] = [
       { id: 'theme', titleKey: 'Motyw', keywords: ['Jasny', 'Ciemny'] },
       { id: 'density', titleKey: 'Gęstość', keywords: ['Gęstość interfejsu'] },
       { id: 'fontSize', titleKey: 'Rozmiar tekstu terminala', keywords: ['czcionka', 'Rozmiar czcionki terminala (nowe komórki)'] },
+      { id: 'startAnimation', titleKey: 'Animacja przy starcie' },
+      { id: 'movingFaces', titleKey: 'Ruchome awatary', feature: 'agentMode' },
     ],
   },
   {
@@ -97,6 +100,20 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionDef[] = [
       { id: 'defaultPermission', titleKey: 'Nowe czaty', keywords: ['uprawnienia', 'Domyślne uprawnienia nowych czatów'] },
       { id: 'consents', page: 'consents', titleKey: 'Zapamiętane zgody', keywords: ['uprawnienia', 'Zawsze zezwalaj'] },
       { id: 'turnSteps', titleKey: 'Kroki agenta', keywords: ['Kroki zakończonej tury'] },
+      { id: 'firstSteps', titleKey: 'Propozycje na start' },
+    ],
+  },
+  {
+    id: 'voice', titleKey: 'Głos', icon: 'audio-lines', group: 'app', feature: 'voice',
+    component: lazy(() => import('./sections/VoiceSection').then((m) => ({ default: m.VoiceSection }))),
+    rows: [
+      { id: 'hearModel', titleKey: 'Rozpoznawanie mowy', keywords: ['Dyktuj', 'Pobierz model'] },
+      { id: 'speaker', titleKey: 'Głos, który czyta odpowiedzi', keywords: ['Pobierz głos'] },
+      { id: 'talkMode', titleKey: 'Sposób mówienia', keywords: ['Rozmowa', 'Przytrzymuję', 'Ciągle'] },
+      { id: 'talkKey', titleKey: 'Klawisz mówienia', keywords: ['Rozmowa'], isShown: ({ state }) => resolveVoice(state.settings.voice).mode === 'hold' },
+      { id: 'pauseMs', titleKey: 'Wyślij po ciszy', keywords: ['Rozmowa'], isShown: ({ state }) => resolveVoice(state.settings.voice).mode === 'free' },
+      { id: 'speed', titleKey: 'Szybkość czytania', keywords: ['Rozmowa'] },
+      { id: 'microphone', titleKey: 'Mikrofon' },
     ],
   },
   {

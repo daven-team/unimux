@@ -39,6 +39,8 @@ use crate::desk::island_model::{Class, Source};
 use crate::desk::popups::Offer;
 pub use desktop::{Desktop, PickRequest, RealDesktop, Recorder, SaveRequest};
 
+/// Files of one `dialog:openFiles`.
+const MAX_PICKED: usize = 200;
 /// The editor lookup (`where cursor`, `where code`) is repeated at most every 5 minutes.
 const EDITOR_LOOKUP: Duration = Duration::from_secs(5 * 60);
 
@@ -700,6 +702,22 @@ pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
         }
     });
 
+    // The files of a message, several at once ([]: cancelled).
+    let s = os.clone();
+    r.invoke("dialog:openFiles", move |call| {
+        let s = s.clone();
+        async move {
+            let Some(ctx) = s.ctx() else { return Ok(json!([])) };
+            let title = translate(&language(&ctx.state.get()), "Załącz pliki", &[]);
+            let request = PickRequest { folder: false, title, filter: None, more_filters: Vec::new(), directory: None };
+            let mut picked = s.desktop.pick_many(s.dialog_parent(&call.caller.label), request).await;
+            // The page takes fewer anyway, and what it is told here it may read.
+            picked.truncate(MAX_PICKED);
+            ctx.given_paths.give(&picked);
+            Ok(json!(picked))
+        }
+    });
+
     let s = os.clone();
     r.invoke("sound:pick", move |call| {
         let s = s.clone();
@@ -1006,6 +1024,27 @@ pub(crate) mod tests {
         ctx.saver.stop();
     }
 
+    #[test]
+    fn the_window_for_files_answers_all_of_them_and_only_those_may_be_read() {
+        let overrides = unimux_core::dev_overrides::DevOverrides { offscreen: true, ..Default::default() };
+        let state = json!({ "version": 1, "projects": [], "settings": {} });
+        let (_dir, ctx, router) = crate::cells::test_ctx_with(overrides, state);
+        let ask = |answer: Option<String>| {
+            recording(&ctx).recorder.as_ref().unwrap().queue_answer(answer);
+            let caller = unimux_ipc::Caller::new("main", "http://tauri.localhost/index.html");
+            let call = unimux_ipc::Call::new("dialog:openFiles", caller, vec![]);
+            match tauri::async_runtime::block_on(router.invoke(call)).unwrap() {
+                unimux_ipc::Reply::Json(files) => files,
+                other => panic!("{other:?}"),
+            }
+        };
+        assert_eq!(ask(None), json!([]));
+        assert_eq!(ask(Some("C:\\a.png\nC:\\b.txt".into())), json!(["C:\\a.png", "C:\\b.txt"]));
+        let many = (0..MAX_PICKED + 5).map(|n| format!("C:\\{n}")).collect::<Vec<_>>();
+        assert_eq!(ask(Some(many.join("\n"))).as_array().unwrap().len(), MAX_PICKED);
+        ctx.saver.stop();
+    }
+
     /// The W4 channels of the contract are implemented (and A5's alerts:testLimit).
     #[test]
     fn w4_channels_are_implemented() {
@@ -1033,6 +1072,7 @@ pub(crate) mod tests {
             "attention:flash",
             "dialog:pickFolder",
             "dialog:openFile",
+            "dialog:openFiles",
             "sound:pick",
             "sound:load",
             "sound:beep",

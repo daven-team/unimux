@@ -14,6 +14,7 @@ use super::settings;
 use super::shell;
 use super::shortcuts;
 use super::usage_plans;
+use super::voice;
 use super::windows;
 use serde_json::{Map, Value, json};
 
@@ -224,6 +225,8 @@ fn normalize_settings(rs: Option<&Value>, d: &Map<String, Value>, platform: Plat
     put_opt(&mut s, "usagePlans", usage_plans::normalize_usage_plans(g("usagePlans")));
     // 1.3.0: cell gap and density (absent = the defaults; an empty or invalid value leaves no key).
     put_opt(&mut s, "appearance", appearance::normalize_appearance(g("appearance")));
+    // 1.3.0: dictation and conversations (absent = the defaults; an empty or invalid value leaves no key).
+    put_opt(&mut s, "voice", voice::normalize_voice(g("voice")));
     // 1.3.0: the user's own MCP servers (an empty or invalid list leaves no key).
     put_opt(&mut s, "mcpServers", mcp_servers::normalize_mcp_servers(g("mcpServers")));
     // 1.3.0: a git worktree of their own for helper agents (written only when false).

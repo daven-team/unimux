@@ -1,0 +1,44 @@
+import { describe, expect, it } from 'vitest';
+import { resolveAppearance, normalizeAppearance } from '../src/shared/appearance';
+import { firstStepsOf } from '../src/shared/chat';
+import { normalizeState } from '../src/shared/state';
+import { normalizeVoice, resolveVoice, VOICE_DEFAULTS } from '../src/shared/voice';
+
+describe('the settings of the voice', () => {
+  it('fall back one by one', () => {
+    expect(normalizeVoice({ hearModel: 'parakeet-redux', speaker: 'f9', mode: 'free', speed: 3, pauseMs: 800, talkKey: 'F5', more: 1 })).toEqual({ hearModel: 'parakeet-redux', mode: 'free', pauseMs: 800 });
+    for (const nothing of [undefined, null, 5, [], {}, { speaker: 'x' }]) expect(normalizeVoice(nothing)).toBeUndefined();
+  });
+
+  it('keep a microphone with an id, and its name as far as it goes', () => {
+    expect(normalizeVoice({ microphone: { id: 'a', label: 'b'.repeat(200), more: 1 } })).toEqual({ microphone: { id: 'a', label: 'b'.repeat(120) } });
+    for (const microphone of [{ id: '', label: 'b' }, { id: 'a'.repeat(201), label: 'b' }, { label: 'b' }, 'a']) expect(normalizeVoice({ microphone })).toBeUndefined();
+  });
+
+  it('have the defaults for what is not there', () => {
+    expect(resolveVoice(undefined)).toEqual(VOICE_DEFAULTS);
+    expect(resolveVoice({ speed: 1.5, microphone: { id: 'a', label: 'b' } })).toEqual({ ...VOICE_DEFAULTS, speed: 1.5, microphone: { id: 'a', label: 'b' } });
+  });
+
+  it('are saved with the state', () => {
+    const saved = (settings: object) => normalizeState({ version: 1, projects: [], settings }, 'win32')!.settings;
+    expect(saved({ voice: { speaker: 'm2', speed: 9 } }).voice).toEqual({ speaker: 'm2' });
+    expect('voice' in saved({})).toBe(false);
+  });
+
+  it('survive a save of 1.2.8, which spreads the settings it does not know', () => {
+    const voice = { speaker: 'm2', mode: 'free' };
+    // As `normalize_settings` of v1.2.8 does: everything saved first, its own fields over it.
+    const by128 = { ...{ voice, appearance: { theme: 'dark', startAnimation: false } }, language: 'pl', fontSize: 14 };
+    expect(normalizeState({ version: 1, projects: [], settings: by128 }, 'win32')!.settings.voice).toEqual(voice);
+  });
+});
+
+describe('the switches for what moves and for the first steps', () => {
+  it('are on until they are turned off', () => {
+    expect(normalizeAppearance({ startAnimation: true, movingFaces: false })).toEqual({ movingFaces: false });
+    expect(resolveAppearance(undefined)).toMatchObject({ startAnimation: true, movingFaces: true });
+    expect(resolveAppearance({ startAnimation: false })).toMatchObject({ startAnimation: false, movingFaces: true });
+    expect([undefined, {}, { firstSteps: true }, { firstSteps: false }].map((agentMode) => firstStepsOf({ agentMode }))).toEqual([true, true, true, false]);
+  });
+});

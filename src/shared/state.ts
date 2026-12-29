@@ -35,6 +35,7 @@ import { mergeStateEdit } from './stateEdits';
 import { normalizeUsagePlans } from './usageLedger';
 import { normalizeMcpServers } from './mcpServers';
 import { normalizeAppearance } from './appearance';
+import { normalizeVoice } from './voice';
 import { fixLibraryIds, libraryOpenOf, normalizeSnippetLibraryFields } from './library';
 import { worktreeUser } from './worktreeUse';
 import type {
@@ -654,6 +655,8 @@ export function normalizeState(raw: unknown, platform: AppPlatform = 'win32'): A
       usagePlans: normalizeUsagePlans(r.settings?.usagePlans),
       // 1.3.0: cell gap and density (shared/appearance.ts); absent = the defaults.
       appearance: normalizeAppearance(r.settings?.appearance),
+      // 1.3.0: dictation and conversations (shared/voice.ts); absent = the defaults.
+      voice: normalizeVoice(r.settings?.voice),
       // 1.3.0: the user's own MCP servers (shared/mcpServers.ts); absent until the first one is added.
       mcpServers: normalizeMcpServers(r.settings?.mcpServers),
       // 1.3.0: a git worktree of their own for helper agents (written only when false).
@@ -676,6 +679,7 @@ export function normalizeState(raw: unknown, platform: AppPlatform = 'win32'): A
   if (normalized.settings.usagePlans === undefined) delete normalized.settings.usagePlans;
   // The same for an empty or invalid appearance (absent = the defaults).
   if (normalized.settings.appearance === undefined) delete normalized.settings.appearance;
+  if (normalized.settings.voice === undefined) delete normalized.settings.voice;
   // The same for an empty or invalid list of MCP servers.
   if (normalized.settings.mcpServers === undefined) delete normalized.settings.mcpServers;
   // Grid ids are unique across all projects (the strip keys grids by id): a repeated id (open or archived, a hand-edited or merged

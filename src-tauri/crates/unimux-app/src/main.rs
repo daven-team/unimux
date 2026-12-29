@@ -44,6 +44,7 @@ mod providers;
 mod pty_transport;
 mod routines;
 mod saved_data;
+mod screen;
 #[cfg(feature = "test-bridge")]
 mod spike_pty;
 #[cfg(feature = "test-bridge")]
@@ -58,6 +59,7 @@ mod update;
 mod update_gate;
 mod update_window;
 mod vault;
+mod voice;
 mod webview_import;
 mod windows;
 
@@ -254,6 +256,8 @@ fn main() {
     if ctx.desk.store.behaviour().graphics.as_deref() == Some("off") {
         windows::do_without_graphics();
     }
+    #[cfg(dev_overrides)]
+    windows::use_fake_microphone(ctx.overrides.fake_mic.as_deref());
     let builder = build_router(&ctx);
     for error in builder.errors() {
         crash.error(&format!("ipc registration: {error}"));

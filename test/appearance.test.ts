@@ -15,7 +15,7 @@ describe('appearance setting', () => {
     expect(normalizeAppearance({ theme: 'navy' })).toBeUndefined();
   });
   it('resolves defaults', () => {
-    expect(resolveAppearance(undefined)).toEqual({ cellGap: 10, density: 'comfortable', theme: 'system' });
+    expect(resolveAppearance(undefined)).toEqual({ cellGap: 10, density: 'comfortable', theme: 'system', startAnimation: true, movingFaces: true });
     expect(resolveAppearance({ density: 'compact' })).toEqual({ ...APPEARANCE_DEFAULTS, density: 'compact' });
   });
   it('survives normalizeState and stays absent by default', () => {

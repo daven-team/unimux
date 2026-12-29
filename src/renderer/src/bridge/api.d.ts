@@ -42,6 +42,8 @@ import type { ComputerApi } from '../../../shared/computer';
 import type { ChatWork, CloseQuestion } from '../../../shared/agentWork';
 import type { LimitWindow } from '../../../shared/usage';
 import type { NoticeTarget } from '../../../shared/noticeTarget';
+import type { VoiceApi, VoiceStatus } from '../../../shared/voice';
+import type { ScreenApi, ScreenTaken } from '../../../shared/screenPicture';
 import type { BlockEntry, LatestVersion, ProviderId, ProviderSignInStart, ProviderSignInState, ProviderUpdateSkip, ProviderView } from '../../../shared/providers';
 
 export type DetachResult = { ok: true; id: string } | { ok: false; error: string };
@@ -153,6 +155,8 @@ export interface McApi {
   pickFolder(): Promise<string | null>;
   /** Native open dialog for any file (File > Open file); null when cancelled. */
   openFileDialog(): Promise<string | null>;
+  /** The same for several files at once; [] when cancelled. */
+  openFilesDialog(): Promise<string[]>;
   /** Native dialog for an own alert sound; null when cancelled. */
   pickSoundFile(): Promise<string | null>;
   /** Bytes of the saved own sound of an alert event (main reads the path from settings); `data` is null when `knownKey` is still current. */
@@ -550,6 +554,22 @@ export interface McApi {
   on(channel: 'behaviour:changed', cb: (behaviour: Behaviour) => void): () => void;
   /** What the system keeps: the start with the system, the battery, the restart. Answered with the part that brings them. */
   computer: ComputerApi;
+
+  // ---- voice (1.3.0) ----
+  /** Dictation and the spoken conversation (unimux-app src/voice). */
+  voice: VoiceApi;
+  /** At most 5 times a second. */
+  on(channel: 'voice:status', cb: (status: VoiceStatus) => void): () => void;
+  /** The global key of the conversation; only to the window of the session. */
+  on(channel: 'voice:key', cb: (down: boolean) => void): () => void;
+  /** `hidden`: the window of the session is not on the screen any more. */
+  on(channel: 'voice:ended', cb: (session: number, why: 'engine' | 'hidden') => void): () => void;
+
+  // ---- screen (1.3.0) ----
+  /** The user marks a part of the screen; only after a click of theirs. */
+  takeScreen(): Promise<ScreenTaken>;
+  /** Only for the page over a display. */
+  screen: ScreenApi;
 }
 
 declare global {

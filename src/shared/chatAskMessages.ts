@@ -8,8 +8,6 @@ export const chatAskMessages = {
   'Wyślesz to jako odmowę': ['This will be sent as a refusal', 'Das wird als Ablehnung gesendet', 'Se enviará como un rechazo', 'Ce sera envoyé comme un refus', 'Será enviado como uma recusa'],
   'Pomiń wszystkie': ['Skip all', 'Alle überspringen', 'Omitir todas', 'Tout ignorer', 'Ignorar todas'],
   'Żeby się zgodzić, kliknij {button}': ['To agree, click {button}', 'Zum Zustimmen auf {button} klicken', 'Para aceptar, haz clic en {button}', 'Pour accepter, cliquez sur {button}', 'Para aceitar, clique em {button}'],
-  'Dodaj plik lub obraz': ['Add a file or an image', 'Datei oder Bild hinzufügen', 'Añadir un archivo o una imagen', 'Ajouter un fichier ou une image', 'Adicionar um ficheiro ou uma imagem'],
-  'Użyj umiejętności lub promptu': ['Use a skill or a prompt', 'Skill oder Prompt verwenden', 'Usar una habilidad o un prompt', 'Utiliser une compétence ou un prompt', 'Usar uma habilidade ou um prompt'],
   'Nie masz jeszcze umiejętności ani promptów': ['You have no skills or prompts yet', 'Du hast noch keine Skills oder Prompts', 'Aún no tienes habilidades ni prompts', 'Vous n\'avez pas encore de compétences ni de prompts', 'Ainda não tem habilidades nem prompts'],
   'Coś innego': ['Something else', 'Etwas anderes', 'Otra cosa', 'Autre chose', 'Outra coisa'],
   'Pytanie od {server}': ['Question from {server}', 'Frage von {server}', 'Pregunta de {server}', 'Question de {server}', 'Pergunta de {server}'],

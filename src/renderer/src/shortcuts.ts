@@ -118,6 +118,7 @@ export function runShortcut(id: string, e?: KeyboardEvent): void {
     case 'waiting.prev': stepToWaiting(-1); break;
     // 1.3.0: the Agent / CLI mode switch (the key is not taken while Agent mode is switched off; the palette entry is hidden too).
     case 'mode.toggle': toggleAppMode(); break;
+    case 'voice.dictate': void import('./agent/voice/toggleDictation').then(({ toggleDictation }) => toggleDictation()); break;
     default: {
       // cell.goto.1 .. cell.goto.9: cell N of the grid on screen.
       const goto = /^cell\.goto\.([1-9])$/.exec(id);

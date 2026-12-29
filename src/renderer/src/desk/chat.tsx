@@ -16,6 +16,7 @@ import { flushComposerDrafts } from '../agent/composerDrafts';
 import { focusComposer } from '../agent/focusComposer';
 import { useBegunCards } from '../agent/questionAnswer';
 import { initThreadIndex } from '../agent/threadIndex';
+import { useVoice } from '../agent/voice/voiceState';
 import { chatWire, startChatWire } from '../agent/wire';
 import { ErrorBoundary, WindowFallback } from '../components/ErrorBoundary';
 import { installErrorReporting } from '../errorReport';
@@ -109,6 +110,7 @@ async function start(): Promise<void> {
   useSmallChat.subscribe(sayNow);
   useContents.subscribe(sayNow);
   useBegunCards.subscribe(sayNow);
+  useVoice.subscribe(sayNow);
   for (const type of ['dragover', 'drop'] as const) {
     window.addEventListener(type, (e) => { if (!e.defaultPrevented && e.dataTransfer?.types.includes('Files')) e.preventDefault(); });
   }
