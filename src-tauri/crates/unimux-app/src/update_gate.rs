@@ -367,7 +367,6 @@ fn create(gate: &Arc<GateWindow>) -> tauri::Result<()> {
         .always_on_top(false)
         .focused(false)
         .visible(false)
-        .background_color(crate::windows::WINDOW_BACKGROUND)
         .initialization_script(crate::update_window::BRIDGE)
         .on_navigation(|url| {
             let origin = unimux_ipc::guard::origin_of(url.as_str());
@@ -400,6 +399,7 @@ fn create(gate: &Arc<GateWindow>) -> tauri::Result<()> {
         builder = builder.center();
     }
     let window = builder.build()?;
+    crate::theme::dress(&window);
     let events = gate.clone();
     window.on_window_event(move |event| match event {
         // X, Escape and Alt+F4 while the gate may still be cancelled: the gate decides (the window stays until it hides it).

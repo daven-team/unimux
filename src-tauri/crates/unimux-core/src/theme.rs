@@ -1,30 +1,28 @@
-//! The window background shared by the native window, the update window and the `--surface-chrome` token of the renderer,
-//! so the window never flashes another colour before the WebView paints.
+//! The background of the native windows, one per theme: the `--surface-chrome` token of the renderer, so a window never flashes
+//! another colour before its page paints or while it is resized.
 
-/// The window background as CSS hex.
-pub const WINDOW_BG: &str = "#131416";
+/// RGBA.
+pub type Rgba = (u8, u8, u8, u8);
 
-/// `WINDOW_BG` as RGBA for the native window.
-pub const WINDOW_BG_RGBA: (u8, u8, u8, u8) = (0x13, 0x14, 0x16, 0xff);
+/// A window in the dark theme.
+pub const WINDOW_BG_DARK: Rgba = (0x0f, 0x0f, 0x0f, 0xff);
+/// A window in the light theme.
+pub const WINDOW_BG_LIGHT: Rgba = (0xf1, 0xf1, 0xf1, 0xff);
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    /// tokens.css has the dark colours in its `:root` and the light ones in the block for `prefers-color-scheme: light`.
     #[test]
-    fn rgba_matches_hex() {
-        let (r, g, b, a) = WINDOW_BG_RGBA;
-        assert_eq!(format!("#{r:02x}{g:02x}{b:02x}"), WINDOW_BG);
-        assert_eq!(a, 0xff);
-    }
-
-    #[test]
-    fn window_bg_matches_tokens_css() {
+    fn the_windows_have_the_chrome_colour_of_their_theme() {
         let css =
             std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../src/renderer/src/theme/tokens.css")).unwrap();
-        let value = css.split(';').find_map(|d| d.trim().strip_prefix("--surface-chrome:")).expect("--surface-chrome").trim();
-        assert_eq!(value, WINDOW_BG);
-        let hex = u32::from_str_radix(&WINDOW_BG[1..], 16).unwrap();
-        assert_eq!(WINDOW_BG_RGBA, ((hex >> 16) as u8, (hex >> 8) as u8, hex as u8, 0xff));
+        let (dark, light) = css.split_once("(prefers-color-scheme: light)").expect("the light block");
+        for (block, (r, g, b, a)) in [(dark, WINDOW_BG_DARK), (light, WINDOW_BG_LIGHT)] {
+            let (_, rest) = block.split_once("--surface-chrome:").expect("--surface-chrome");
+            assert_eq!(rest.split(';').next().unwrap().trim(), format!("#{r:02x}{g:02x}{b:02x}"));
+            assert_eq!(a, 0xff);
+        }
     }
 }

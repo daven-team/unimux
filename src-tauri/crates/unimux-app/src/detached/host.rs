@@ -350,7 +350,6 @@ impl Host for TauriHost {
             .title(title)
             .inner_size(bounds.width, bounds.height)
             .min_inner_size(MIN_SIZE.width, MIN_SIZE.height)
-            .background_color(windows::WINDOW_BACKGROUND)
             .visible(false)
             .focused(false)
             .initialization_script(windows::boot_script(&ctx, &label))
@@ -398,6 +397,7 @@ impl Host for TauriHost {
                 return Err(e.to_string());
             }
         };
+        crate::theme::dress(&window);
         windows::apply_webview_settings(&window);
         windows::watch_window_state(&window, ctx.clone());
         windows::forget_on_destroy(&window, ctx.clone());

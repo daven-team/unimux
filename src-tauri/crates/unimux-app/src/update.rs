@@ -373,6 +373,7 @@ impl UpdateService {
             updater_root: uw::updater_root(),
             app_exe,
             language: language(&ctx),
+            theme: crate::theme::saved(&ctx.state.get()).map(String::from),
             timeout_ms: uw::INSTALL_TIMEOUT_MS,
             env: None,
             webview_dir: None,

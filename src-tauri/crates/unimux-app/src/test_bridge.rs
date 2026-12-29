@@ -150,6 +150,9 @@ pub async fn test_bridge(
         // The windows on the desktop (desk/test.rs): `hold` gives them views, `take` what they said, `look` what they are now.
         #[cfg(windows)]
         "desk" => crate::desk::test::bridge(tauri::Manager::app_handle(&webview), &ctx, &args).await,
+        // The theme of every window and the colour behind its page.
+        #[cfg(windows)]
+        "theme" => Ok(crate::theme::probe(tauri::Manager::app_handle(&webview)).await),
         // The app without its window: what the icon, the computer that stays awake and the start with the system were asked for
         // (a check run only records them). `choose` is an entry of the icon's menu, `mains` pulls or puts back the plug, `place`
         // takes away the place for the icon.
@@ -471,7 +474,7 @@ pub async fn test_bridge(
             Ok(serde_json::to_value(staged).unwrap_or(Value::Null))
         }
         // SP6: the update window hand-over with a local installer (U1/U2 call it after the download and the wind-down), then
-        // the app exits like an update does. Args: {installer, updaterRoot, version?, fromVersion?, language?, timeoutMs?,
+        // the app exits like an update does. Args: {installer, updaterRoot, version?, fromVersion?, language?, theme?, timeoutMs?,
         // env? (extra environment of the window), webviewDir?, windDownMs?, swap? (U5: a bundle swap plan instead of the
         // installer)}.
         "update-handover" => {
@@ -488,6 +491,7 @@ pub async fn test_bridge(
                 updater_root,
                 app_exe: std::env::current_exe().map_err(|e| fail(&e.to_string()))?,
                 language: args.get("language").and_then(Value::as_str).unwrap_or("en").to_string(),
+                theme: args.get("theme").and_then(Value::as_str).map(String::from),
                 timeout_ms: args.get("timeoutMs").and_then(Value::as_u64).unwrap_or(unimux_update::window::INSTALL_TIMEOUT_MS),
                 env: args
                     .get("env")

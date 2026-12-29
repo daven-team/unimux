@@ -125,6 +125,9 @@ pub struct UpdateSplashConfig {
     /// the installed `.app` and `appExe` the executable inside it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub swap: Option<crate::mac::BundleSwapPlan>,
+    /// The theme of the app that is updated (`settings.appearance.theme`); absent: that of the system.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub theme: Option<String>,
 }
 
 impl UpdateSplashConfig {
@@ -192,6 +195,8 @@ pub struct HandOver {
     /// The running app's executable (copied) and its folder (the install dir the installer replaces).
     pub app_exe: PathBuf,
     pub language: String,
+    /// `settings.appearance.theme` as it is saved.
+    pub theme: Option<String>,
     pub timeout_ms: u64,
     /// Extra environment for the window (None: this process's cleaned environment).
     pub env: Option<Vec<(OsString, OsString)>>,
@@ -393,6 +398,7 @@ pub fn build_config(h: &HandOver, runtime_dir: &Path) -> UpdateSplashConfig {
         installer_args: installer.as_ref().map(|_| installer_args(&install_dir)),
         installer,
         swap: h.swap.clone(),
+        theme: h.theme.clone(),
         webview_dir: Some(
             h.webview_dir.clone().unwrap_or_else(|| h.updater_root.join(format!("webview2-{}", unimux_core::time::now_ms()))),
         ),
@@ -608,6 +614,7 @@ mod tests {
             updater_root: root.join("unimux-updater"),
             app_exe: root.join("Install Dir").join("unimux.exe"),
             language: "en".into(),
+            theme: None,
             timeout_ms: INSTALL_TIMEOUT_MS,
             env: None,
             webview_dir: None,
@@ -654,6 +661,21 @@ mod tests {
         h.swap = None;
         let value = serde_json::to_value(build_config(&h, &h.updater_root.join("runtime-1.2.1"))).unwrap();
         assert!(value.get("swap").is_none());
+    }
+
+    #[test]
+    fn the_window_gets_the_theme_of_the_app() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut h = sample(&tmp.path().join("data"), tmp.path());
+        h.theme = Some("light".into());
+        let value = serde_json::to_value(build_config(&h, tmp.path())).unwrap();
+        assert_eq!(value["theme"], "light");
+        assert_eq!(serde_json::from_value::<UpdateSplashConfig>(value).unwrap().theme.as_deref(), Some("light"));
+        // Without a choice there is no key, and a config without one is read.
+        h.theme = None;
+        let value = serde_json::to_value(build_config(&h, tmp.path())).unwrap();
+        assert!(value.get("theme").is_none());
+        assert_eq!(serde_json::from_value::<UpdateSplashConfig>(value).unwrap().theme, None);
     }
 
     #[test]

@@ -37,7 +37,6 @@ pub async fn open_window(ctx: &Arc<AppContext>, args: &Value) -> Result<Value, I
     let mut builder = WebviewWindowBuilder::new(&app, &label, WebviewUrl::App(url.clone().into()))
         .title("unimux")
         .inner_size(1100.0, 700.0)
-        .background_color(crate::windows::WINDOW_BACKGROUND)
         // An off-screen run shows it only after parking it off every monitor (show_offscreen below).
         .visible(visible && !ctx.overrides.offscreen)
         .initialization_script(crate::windows::boot_script(ctx, &label))
@@ -61,6 +60,7 @@ pub async fn open_window(ctx: &Arc<AppContext>, args: &Value) -> Result<Value, I
     let started = std::time::Instant::now();
     match builder.build() {
         Ok(window) => {
+            crate::theme::dress(&window);
             crate::windows::apply_webview_settings(&window);
             crate::windows::watch_window_state(&window, ctx.clone());
             crate::caption::install(&window, ctx);
