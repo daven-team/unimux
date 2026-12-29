@@ -171,7 +171,7 @@ for (const type of ['pointermove', 'pointerdown', 'wheel', 'keydown'] as const) 
   }, { capture: true, passive: true });
 }
 onWindowShown(look);
-document.addEventListener('visibilitychange', look);
+if (typeof document !== 'undefined') document.addEventListener('visibilitychange', look);
 calm?.addEventListener?.('change', look);
 
 /** The moving part of a face: `node` stays where it is, `body` moves in it and `eyes` over that. */

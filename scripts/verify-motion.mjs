@@ -147,7 +147,7 @@ async function switches() {
     await bridgeCall(page.evaluate, 'emit', { event: 'chat:threads', args: [{ upserts: [{ ...thread, id: 'at-work', status: 'working', title: 'Work', titleSource: 'user', updatedAt: at, unread: 0, needsYou: false, lastMessage: { from: 'agent', text: 'Reads the files.', at } }], removed: [] }] });
     await waitFor(page, `!!${FACE}`, 10000, 'the row of who works');
   };
-  const FACE = `document.querySelector('.agent-list__scroll [data-mood="working"]')`;
+  const FACE = `document.querySelector('[data-testid^="agent-item-"] [data-mood="working"]')`;
   /** Pictures of that face within two seconds: how many of them are different, and whether an arc turns beside it. */
   const look = async (page) => {
     const clip = await page.evaluate(`(() => { const { x, y, width, height } = ${FACE}.getBoundingClientRect(); return { x, y, width, height, scale: 1 }; })()`);
@@ -156,7 +156,7 @@ async function switches() {
       pictures.add((await page.send('Page.captureScreenshot', { format: 'png', clip })).data);
       await sleep(220);
     }
-    return { count: pictures.size, hasArc: await page.evaluate(`!!${FACE}.closest('.list-row').querySelector('.list-row__second [data-state="working"]')`) };
+    return { count: pictures.size, hasArc: await page.evaluate(`!!${FACE}.closest('[data-testid^="agent-item-"]').querySelector('[data-state="working"]')`) };
   };
   const inList = async (page, moves, when) => {
     const { count, hasArc } = await look(page);
