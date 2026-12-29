@@ -1,0 +1,86 @@
+{
+  "agents": {
+    "code-reviewer": {
+      "title": "Recenzent kodu",
+      "job": "Znajduje prawdziwe problemy w zmianach",
+      "starters": [
+        "Sprawdź moje zmiany, zanim zrobię commit.",
+        "Porównaj tę gałąź z główną i wskaż ryzykowne miejsca.",
+        "Sprawdź ostatni commit: czy mógł coś zepsuć?"
+      ]
+    },
+    "organizer": {
+      "title": "Organizator",
+      "job": "Układa notatki i zadania w krótki plan",
+      "starters": [
+        "Wkleję Ci notatki. Zrób z nich krótki plan.",
+        "Zapytaj mnie, co mam do zrobienia, i ułóż to po kolei.",
+        "Znajdź w tym projekcie notatki i listy zadań i zbierz z nich plan."
+      ]
+    },
+    "bug-hunter": {
+      "title": "Tropiciel błędów",
+      "job": "Znajduje przyczynę błędu i ją naprawia",
+      "starters": [
+        "Uruchom testy i wyjaśnij, dlaczego nie przechodzą.",
+        "Coś przestało działać po ostatnich zmianach. Znajdź przyczynę.",
+        "Zapytaj mnie o błąd, a potem znajdź jego przyczynę."
+      ]
+    },
+    "writing-helper": {
+      "title": "Pomocnik pisania",
+      "job": "Pisze i poprawia maile i teksty",
+      "starters": [
+        "Popraw tekst, który wkleję, ale zachowaj mój styl.",
+        "Napisz maila z kilku moich punktów.",
+        "Wkleję wiadomość. Zaproponuj krótką odpowiedź."
+      ]
+    },
+    "test-writer": {
+      "title": "Autor testów",
+      "job": "Pisze testy, które naprawdę coś chronią",
+      "starters": [
+        "Znajdź najważniejszy kod bez testów i dopisz je.",
+        "Napisz testy do moich ostatnich zmian.",
+        "Wskaż testy, które niczego nie sprawdzają."
+      ]
+    },
+    "docs-writer": {
+      "title": "Autor dokumentacji",
+      "job": "Pisze dokumentację zgodną z kodem",
+      "starters": [
+        "Sprawdź, czy README zgadza się z kodem, i popraw je.",
+        "Opisz, jak uruchomić projekt od zera.",
+        "Opisz dla nowej osoby, z czego składa się ten projekt."
+      ]
+    },
+    "release-assistant": {
+      "title": "Asystent wydania",
+      "job": "Przygotowuje wydanie krok po kroku",
+      "starters": [
+        "Sprawdź, czy projekt jest gotowy do wydania.",
+        "Napisz notatki wydania od ostatniego tagu.",
+        "Powiedz, jaki numer powinna mieć następna wersja i dlaczego."
+      ]
+    },
+    "dashboard-builder": {
+      "title": "Autor pulpitu",
+      "job": "Pokazuje liczby projektu na pulpicie",
+      "starters": [
+        "Zrób pulpit z najważniejszymi liczbami tego projektu.",
+        "Pokaż na wykresie commity z ostatnich 30 dni.",
+        "Zaproponuj, co warto śledzić w tym projekcie."
+      ]
+    }
+  },
+  "faces": {
+    "owl": "Ośmiorniczka",
+    "cat": "Duszek",
+    "bear": "Kostka",
+    "robot": "Kulka",
+    "sprout": "Kropelka",
+    "hedgehog": "Piramidka",
+    "frog": "Gwiazdka",
+    "rabbit": "Chmurka"
+  }
+}

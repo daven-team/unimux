@@ -13,4 +13,20 @@ export const agentPanelMessages = {
   'Nowe czaty z tym agentem: {model}': ['New chats with this agent: {model}', 'Neue Chats mit diesem Agenten: {model}', 'Chats nuevos con este agente: {model}', 'Nouveaux chats avec cet agent : {model}', 'Novos chats com este agente: {model}'],
   'Nowe czaty z tym agentem zaczną z {next}. Ten czat zostaje przy {provider}.': ['New chats with this agent will start with {next}. This chat stays with {provider}.', 'Neue Chats mit diesem Agenten beginnen mit {next}. Dieser Chat bleibt bei {provider}.', 'Los chats nuevos con este agente empezarán con {next}. Este chat sigue con {provider}.', 'Les nouveaux chats avec cet agent commenceront avec {next}. Ce chat reste avec {provider}.', 'Os novos chats com este agente começarão com {next}. Este chat continua com {provider}.'],
   'Dotyczy też nowych czatów z tym agentem i jego automatyzacji.': ['It also applies to new chats with this agent and to its automations.', 'Das gilt auch für neue Chats mit diesem Agenten und für seine Automatisierungen.', 'También se aplica a los chats nuevos con este agente y a sus automatizaciones.', 'Cela vaut aussi pour les nouveaux chats avec cet agent et pour ses automatisations.', 'Também se aplica aos novos chats com este agente e às suas automatizações.'],
+  // The headings of its groups. 'Na co dzień' is also a kind of ready agents.
+  'Praca': ['Work', 'Arbeit', 'Trabajo', 'Travail', 'Trabalho'],
+  'Kim jest i co umie': ['Who it is', 'Wer er ist und was er kann', 'Quién es y qué sabe hacer', 'Qui il est et ce qu’il sait faire', 'Quem é e o que sabe fazer'],
+  'Na co dzień': ['Day to day', 'Im Alltag', 'El día a día', 'Au quotidien', 'No dia a dia'],
+  // Its rows and their values; a value has little room.
+  'Nazwa i wygląd': ['Name and look', 'Name und Aussehen', 'Nombre y aspecto', 'Nom et apparence', 'Nome e aspeto'],
+  'Przy limicie': ['At the limit', 'Beim Limit', 'En el límite', 'Limite atteinte', 'No limite'],
+  'Zapyta': ['Asks', 'Fragt', 'Pregunta', 'Demande', 'Pergunta'],
+  'Wznowi sam': ['Resumes', 'Macht weiter', 'Sigue solo', 'Reprend', 'Retoma'],
+  'Użycie, 30 dni': ['Usage, 30 days', 'Nutzung, 30 Tage', 'Uso, 30 días', 'Utilisation, 30 jours', 'Uso, 30 dias'],
+  'Ilu naraz': ['At the same time', 'Gleichzeitig', 'A la vez', 'En même temps', 'Em simultâneo'],
+  // Its pages.
+  'Zatrzymaj się i zapytaj': ['Stop and ask', 'Anhalten und fragen', 'Parar y preguntar', 'S’arrêter et demander', 'Parar e perguntar'],
+  'Wznów, gdy limit się odnowi': ['Resume when the limit resets', 'Weitermachen, sobald das Limit zurückgesetzt ist', 'Seguir cuando se renueve el límite', 'Reprendre quand la limite se renouvelle', 'Retomar quando o limite se renovar'],
+  'Tym głosem agent czyta odpowiedzi i mówi w rozmowie.': ['The agent reads its answers and talks in this voice.', 'Mit dieser Stimme liest der Agent seine Antworten vor und spricht in der Unterhaltung.', 'Con esta voz el agente lee sus respuestas y habla en la conversación.', 'Avec cette voix, l’agent lit ses réponses et parle dans la conversation.', 'Com esta voz, o agente lê as suas respostas e fala na conversa.'],
+  'Ten agent nie ma jeszcze automatyzacji': ['This agent has no automations yet', 'Dieser Agent hat noch keine Automatisierungen', 'Este agente aún no tiene automatizaciones', 'Cet agent n’a pas encore d’automatisation', 'Este agente ainda não tem automações'],
 } satisfies Record<string, readonly [string, string, string, string, string]>;
