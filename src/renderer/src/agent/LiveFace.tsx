@@ -44,7 +44,8 @@ export function LiveFace({ face, color, mood, size }: { face: FaceId; color: str
   const [isLive, setLive] = useState(false);
   const stage = useRef<HTMLSpanElement>(null);
   const control = useRef<LiveFaceControl | null>(null);
-  const look = useRef({ face, color, mood });
+  const isLarge = size >= LOOKS_FROM_PX;
+  const look = useRef({ face, color, mood, isLarge });
   useEffect(() => {
     if (!mayLive) return undefined;
     const own = startLiveFace(stage.current!, look.current, setLive);
@@ -56,20 +57,19 @@ export function LiveFace({ face, color, mood, size }: { face: FaceId; color: str
     };
   }, [mayLive]);
   useEffect(() => {
-    const next = { face, color, mood };
+    const next = { face, color, mood, isLarge };
     const { current: last } = look;
     look.current = next;
     if (last.face !== face || last.color !== color || last.mood !== mood) control.current?.show(next);
-  }, [face, color, mood]);
-  const canLook = size >= LOOKS_FROM_PX;
+  }, [face, color, mood, isLarge]);
   return (
     <>
       <FacePicture face={face} color={color} mood={mood} size={size} isCovered={isLive} />
       <span
         ref={stage}
-        className={cx('live-face', isLive && 'is-live', !canLook && 'live-face--small')}
-        onPointerEnter={canLook ? () => control.current?.setNear(true) : undefined}
-        onPointerLeave={canLook ? () => control.current?.setNear(false) : undefined}
+        className={cx('live-face', isLive && 'is-live', !isLarge && 'live-face--small')}
+        onPointerEnter={isLarge ? () => control.current?.setNear(true) : undefined}
+        onPointerLeave={isLarge ? () => control.current?.setNear(false) : undefined}
       />
     </>
   );

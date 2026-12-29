@@ -12,6 +12,8 @@ export interface LiveLook {
   face: FaceId;
   color: string;
   mood: FaceMood;
+  /** Large enough to look at the pointer and to have its fur combed by it. */
+  isLarge: boolean;
 }
 
 export interface LiveFaceControl {
@@ -22,18 +24,34 @@ export interface LiveFaceControl {
 
 /** First the picture and the view around it: the engine starts once nothing else is to do. */
 const START_MS = 300;
-/** Whole turns of what the engine does in a state, so a face stops where it began. */
-const ROUND_MS = { idle: 7600, work: 6400, sleep: 4400 } as const;
+/** The first start holds the page for up to half a second: not while somebody types. */
+const QUIET_MS = 1500;
+/** One turn of what the engine does in a state. */
+const ROUND_MS = { idle: 7600, work: 3200, sleep: 4400 } as const;
 /** Between two rounds of one that works. */
-const BREATHER_MS = 5000;
+const BREATHER_MS = 8800;
 /** The last avatar is kept this long after its place is gone: with it the next one is there in a few milliseconds, without it the shaders are made anew. */
 const KEEP_MS = 120_000;
 
 type Mount = (canvas: HTMLCanvasElement, options: AvatarOptions) => MountedAvatar;
 /** Undefined on the desktop pages (desk/noFaceEngine.ts). */
 let engine: Promise<Mount | undefined> | null = null;
-/** No WebGL 2 here: the pictures stay, and nobody asks again. */
+/** No WebGL 2 here, or none that is drawn by a graphics card: the pictures stay, and nobody asks again. */
 let isUnavailable = false;
+let isCardKnown = false;
+
+let lastKeyAt = -Infinity;
+window.addEventListener('keydown', () => { lastKeyAt = performance.now(); }, true);
+
+/** A processor that has to do the work of the card (remote desktop, a virtual machine, graphics switched off) is too slow for fur. */
+function hasCard(): boolean {
+  const gl = document.createElement('canvas').getContext('webgl2', { failIfMajorPerformanceCaveat: true });
+  if (!gl) return false;
+  const info = gl.getExtension('WEBGL_debug_renderer_info');
+  const name = String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+  gl.getExtension('WEBGL_lose_context')?.loseContext();
+  return !/basic render|swiftshader|llvmpipe/i.test(name);
+}
 
 function loadEngine(): Promise<Mount | undefined> {
   engine ??= import('@meowsora/bloub-core/player').then(({ mountAvatar }) => mountAvatar, (error: unknown) => {
@@ -66,7 +84,7 @@ export function startLiveFace(stage: HTMLElement, first: LiveLook, onLive: (isLi
 
   const options = (): AvatarOptions => {
     const { state, expression } = MOOD_LOOKS[look.mood];
-    return { shape: FACE_SHAPES[look.face], color: FACE_COLORS[nearestTint(look.color) - 1] as `#${string}`, material: 'plush', state, expression, size: LOOK_PX, follow: true, paused: isPaused, onRenderStatus };
+    return { shape: FACE_SHAPES[look.face], color: FACE_COLORS[nearestTint(look.color) - 1] as `#${string}`, material: { type: 'plush', brush: look.isLarge }, state, expression, size: LOOK_PX, follow: look.isLarge, paused: isPaused, onRenderStatus };
   };
 
   function place(): void {
@@ -93,9 +111,11 @@ export function startLiveFace(stage: HTMLElement, first: LiveLook, onLive: (isLi
     own?.destroy();
   }
 
+  /** Held where it is it might stand there with its eyes half shut; from its beginning it looks like its picture. */
   function pause(): void {
     isPaused = true;
     avatar?.update(options());
+    avatar?.replay();
   }
 
   /** One round from now on. */
@@ -116,6 +136,8 @@ export function startLiveFace(stage: HTMLElement, first: LiveLook, onLive: (isLi
   async function start(): Promise<void> {
     const mount = await loadEngine();
     if (isOver || !mount) return;
+    if (!isCardKnown) [isCardKnown, isUnavailable] = [true, !hasCard()];
+    if (isUnavailable) return;
     const canvas = document.createElement('canvas');
     stage.append(canvas);
     place();
@@ -126,13 +148,14 @@ export function startLiveFace(stage: HTMLElement, first: LiveLook, onLive: (isLi
     play();
   }
 
-  if (!isUnavailable) {
-    timer = setTimeout(() => {
-      // Making the shaders takes the page for a moment, once.
-      const idle = window.requestIdleCallback ?? ((run: () => void) => setTimeout(run, 0));
-      idle(() => { if (!isOver) start().catch((error: unknown) => console.warn('the living face did not start', error)); }, { timeout: 3000 });
-    }, START_MS);
+  function startWhenQuiet(): void {
+    const wait = kept ? 0 : lastKeyAt + QUIET_MS - performance.now();
+    if (wait > 0) { timer = setTimeout(startWhenQuiet, wait); return; }
+    const idle = window.requestIdleCallback ?? ((run: () => void) => setTimeout(run, 0));
+    idle(() => { if (!isOver) start().catch((error: unknown) => console.warn('the living face did not start', error)); });
   }
+
+  if (!isUnavailable) timer = setTimeout(startWhenQuiet, START_MS);
   const offShown = onWindowShown((isShown) => {
     if (isShown) { play(); return; }
     clearTimeout(timer);

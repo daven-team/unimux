@@ -14,7 +14,7 @@ export const MOOD_LOOKS = {
   working: { state: 'work', expression: 'natural' },
   waiting: { state: 'idle', expression: 'surprise', gesture: 'hop' },
   done: { state: 'idle', expression: 'smile', gesture: 'hop' },
-  worried: { state: 'idle', expression: 'concern' },
+  worried: { state: 'idle', expression: 'concern', gesture: 'shake' },
   asleep: { state: 'sleep', expression: 'natural' },
 } as const satisfies Record<FaceMood, { state: string; expression: string; gesture?: string }>;
 

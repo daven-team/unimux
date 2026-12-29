@@ -8,20 +8,20 @@ import { FACE_SHAPES } from '../src/shared/faceLooks';
 import { FACE_CROPS } from '../src/shared/facePictures.gen';
 import { mount, type Mounted } from './helpers/dom';
 
-interface Fake { canvas: HTMLCanvasElement; options: AvatarOptions; gestures: unknown[]; isDestroyed: boolean }
+interface Fake { canvas: HTMLCanvasElement; options: AvatarOptions; gestures: unknown[]; rewinds: number; isDestroyed: boolean }
 const engine = vi.hoisted(() => ({ loads: 0, fails: 0, avatars: [] as any[] }));
 vi.mock('@meowsora/bloub-core/player', () => {
   engine.loads += 1;
   return {
     mountAvatar(canvas: HTMLCanvasElement, options: AvatarOptions) {
       if (engine.fails > 0) { engine.fails -= 1; throw new Error('no memory'); }
-      const own: Fake = { canvas, options, gestures: [], isDestroyed: false };
+      const own: Fake = { canvas, options, gestures: [], rewinds: 0, isDestroyed: false };
       engine.avatars.push(own);
       return {
         canvas,
         update: (next: AvatarOptions) => { own.options = { ...own.options, ...next }; },
         play: (gesture: unknown) => { if (!own.options.paused) own.gestures.push(gesture); },
-        replay: () => undefined,
+        replay: () => { own.rewinds += 1; },
         destroy: () => { own.isDestroyed = true; },
       };
     },
@@ -31,6 +31,8 @@ vi.mock('@meowsora/bloub-core/player', () => {
 const agent = { provider: 'claude', face: 'cat', color: FACE_COLORS[1], builtin: false };
 let AgentAvatar: any;
 let isReduced: boolean;
+/** What draws WebGL 2; null: nothing does. */
+let renderer: string | null;
 let tellReduced: () => void;
 let tellShown: (shown: boolean) => void;
 let mounted: Mounted | null = null;
@@ -46,7 +48,9 @@ const show = async (...props: object[]) => { mounted = await mount(faces(...prop
 const isCovered = (box: Element) => box.querySelector('.agent-face')!.classList.contains('is-covered');
 
 beforeEach(async () => {
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+  renderer = 'ANGLE (NVIDIA GeForce)';
+  HTMLCanvasElement.prototype.getContext = (() => renderer && { RENDERER: 1, getExtension: () => null, getParameter: () => renderer }) as never;
   vi.resetModules();
   Object.assign(engine, { loads: 0, fails: 0, avatars: [] });
   isReduced = false;
@@ -86,7 +90,7 @@ describe('the face that is alive', () => {
     // The part of the drawing the picture shows begins at the corner of the box.
     expect(place('--live-left') + left * place('--live-side')).toBeCloseTo(0, 3);
     expect(place('--live-top') + top * place('--live-side')).toBeCloseTo(0, 3);
-    expect(last().options).toMatchObject({ shape: FACE_SHAPES.cat, color: FACE_COLORS[1], material: 'plush', state: 'idle', paused: false });
+    expect(last().options).toMatchObject({ shape: FACE_SHAPES.cat, color: FACE_COLORS[1], material: { type: 'plush', brush: true }, state: 'idle', paused: false });
     expect(isCovered(box)).toBe(false);
     await status('ready');
     expect(isCovered(box)).toBe(true);
@@ -122,7 +126,8 @@ describe('the face that is alive', () => {
     await wait(5000);
     expect(last().options.paused).toBe(false);
     await wait(4000);
-    expect(last().options).toMatchObject({ paused: true, follow: true });
+    // From its beginning, not in the middle of a blink.
+    expect([last().options.paused, last().options.follow, last().rewinds]).toEqual([true, true, 1]);
     await wait(60_000);
     expect(last().options.paused).toBe(true);
     const point = (type: string) => act(async () => { box.querySelector('.live-face')!.dispatchEvent(new MouseEvent(type, { bubbles: true })); });
@@ -138,21 +143,22 @@ describe('the face that is alive', () => {
   it('works in rounds with a rest between them, and sleeps for one', async () => {
     await show({ mood: 'working' });
     const states: unknown[] = [];
-    for (let i = 0; i < 24; i++) { states.push(last().options.paused); await wait(1000); }
+    for (let i = 0; i < 48; i++) { states.push(last().options.paused); await wait(1000); }
     expect([states.includes(true), states.lastIndexOf(false) > states.indexOf(true)]).toEqual([true, true]);
+    expect(states.filter((isPaused) => !isPaused).length).toBeLessThan(18);
     await mounted!.rerender(faces({ mood: 'asleep' }));
     expect(last().options).toMatchObject({ state: 'sleep', paused: false });
     await wait(60_000);
     expect(last().options.paused).toBe(true);
   });
 
-  it('hops when it starts to need the user or is done, also from rest, and says no more after that', async () => {
+  it('hops when it starts to need the user or is done and shakes its head when something failed, once and also from rest', async () => {
     await show({ mood: 'working' });
     for (const mood of ['waiting', 'waiting', 'done', 'idle', 'worried']) {
       await wait(60_000);
       await mounted!.rerender(faces({ mood }));
     }
-    expect(last().gestures).toEqual(['hop', 'hop']);
+    expect(last().gestures).toEqual(['hop', 'hop', 'shake']);
     expect(last().options).toMatchObject({ expression: 'concern', paused: false });
   });
 
@@ -208,6 +214,25 @@ describe('the face that is alive', () => {
     await mounted!.rerender(faces());
     await wait(121_000);
     expect(avatars().map((one) => one.isDestroyed)).toEqual([true, true]);
+  });
+
+  it.each([null, 'ANGLE (Microsoft Basic Render Driver)', 'Google SwiftShader'])('leaves the picture where no graphics card draws (%s)', async (name) => {
+    renderer = name;
+    const box = await show({});
+    expect([avatars().length, box.querySelector('canvas'), isCovered(box)]).toEqual([0, null, false]);
+  });
+
+  it('waits with its first start until nobody types', async () => {
+    mounted = await mount(faces({ size: 'live', mood: 'working' }));
+    for (let i = 0; i < 10; i++) {
+      await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'a' })); });
+      await wait(500);
+    }
+    expect(avatars()).toHaveLength(0);
+    await start();
+    expect(avatars()).toHaveLength(1);
+    // In a line of text it has no eyes for the pointer.
+    expect(last().options).toMatchObject({ follow: false, material: { brush: false } });
   });
 
   it('does not begin when its place is gone before the engine is there', async () => {
