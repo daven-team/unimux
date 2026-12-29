@@ -133,7 +133,8 @@ async fn chat_start_list_and_read_round_trip() {
     assert_eq!(router.invoke_json("chat:setModel", vec![json!(id), choice]).await.unwrap(), json!({ "ok": true }));
     let thread = router.invoke_json("chat:list", vec![]).await.unwrap()[0].take();
     assert_eq!((&thread["model"], &thread["effort"]), (&json!("opus"), &json!("high")));
-    let list = router.invoke_json("chat:models", vec![json!("claude"), json!({ "refresh": true })]).await.unwrap();
+    // Without `refresh`: that would start the Claude Code of this computer.
+    let list = router.invoke_json("chat:models", vec![json!("claude")]).await.unwrap();
     assert_eq!((&list["source"], &list["models"][0]["id"]), (&json!("known"), &json!("default")));
 }
 
