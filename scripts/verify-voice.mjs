@@ -4,13 +4,19 @@
 //
 //   npm run build:check
 //   node scripts/verify-voice.mjs
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+//
+// With the real models as well (voice-real.mjs), also without an app and still without a sound: how an answer is spoken and how
+// Polish is heard. UNIMUX_VOICE_MODELS is the folder of the models as unimux has it; a file is added to it.
+// UNIMUX_VOICE_PROGRAM: `unimux-voice`, else the one beside the check build with voice. UNIMUX_VOICE_CLIPS: a folder with
+// everyday sentences and their `items.json`. `--real`: only this.
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { seedChatApp, startChatApp, uiOf } from './chat-app.mjs';
-import { bridgeCall, ensureShots } from './real-app.mjs';
+import { SHOTS, appBinary, bridgeCall, ensureShots } from './real-app.mjs';
 import { connectPage, killTree, sleep, waitFor } from './tauri-app.mjs';
 import { tid } from './testids.mjs';
+import { checkRealVoice } from './voice-real.mjs';
 
 const js = JSON.stringify;
 const problems = [];
@@ -471,9 +477,19 @@ async function main() {
   expect(log.length === 0, `nothing in crash.log (${log.slice(0, 3).join(' | ')})`);
 }
 
+/** The parts with the real models, where they are. */
+async function realVoice() {
+  const { UNIMUX_VOICE_MODELS: models, UNIMUX_VOICE_CLIPS: clips } = process.env;
+  if (!models) return void console.log('     the real models are not checked: UNIMUX_VOICE_MODELS is not set');
+  const program = process.env.UNIMUX_VOICE_PROGRAM ?? join(dirname(appBinary()), 'unimux-voice.exe');
+  expect(existsSync(program), `the program of the voice: ${program}`);
+  await checkRealVoice({ program, models, clips, into: SHOTS, expect });
+}
+
 try {
   ensureShots();
-  await main();
+  if (!process.argv.includes('--real')) await main();
+  await realVoice();
 } catch (error) {
   console.log(`FAIL ${error.stack}`);
   problems.push(error.message);
