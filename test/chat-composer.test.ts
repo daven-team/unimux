@@ -645,6 +645,10 @@ describe('composer of a thread', () => {
     await write('look');
     await act(async () => speech.insertInto(threadId, 'at this', null));
     expect(field().value).toBe('look at this');
+    field().setSelectionRange(0, 0);
+    await act(async () => speech.insertInto(threadId, 'please', null));
+    expect(field().value).toBe('please look at this');
+    await write('look at this');
     await act(async () => speech.insertInto('elsewhere', 'at that', null));
     expect([field().value, contentOf('elsewhere').text]).toEqual(['look at this', 'at that']);
   });
