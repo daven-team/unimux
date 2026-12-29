@@ -9,8 +9,8 @@ const mic = vi.hoisted(() => ({ open: vi.fn(), on: null as unknown, closed: 0, d
 vi.mock('../src/renderer/src/agent/voice/mic', () => ({ MicError: class extends Error { why: string; constructor(why: string) { super(why); this.why = why; } }, openMic: mic.open }));
 
 let voice: any; let state: any; let line: any; let trouble: any; let prep: any;
-let content: any; let place: any; let answers: any; let target: any; let store: any;
-let wire: any;
+let host: any; let content: any; let place: any; let answers: any; let target: any; let store: any;
+let wire: any; let sending: any;
 let toasts: () => { text: string }[];
 const listeners: Record<string, (...args: any[]) => void> = {};
 const api = { status: vi.fn(), prepare: vi.fn(), open: vi.fn(), hear: vi.fn(), close: vi.fn(), cancelFetch: vi.fn() };
@@ -35,8 +35,10 @@ beforeAll(async () => {
   target = await load('library/chatTarget');
   store = await load('store');
   wire = await load('agent/wire');
+  sending = await load('agent/sendMessage');
   toasts = (await load('ui/Toast')).toastRows;
   await load('agent/mainHost');
+  host = await load('agent/chatHost');
 }, 60_000);
 
 /** The chat on the screen; null: none. */
@@ -174,10 +176,18 @@ describe('dictation', () => {
     expect([why(), state.useVoice.getState().dictation, api.close.mock.calls.length]).toEqual(['micDenied', null, 1]);
   });
 
-  it('ends after five minutes of speech, not of silence, and says so shortly before', async () => {
+  it('ends after five minutes in which nobody spoke', async () => {
+    api.hear.mockResolvedValue(heard(''));
     await start();
-    await vi.advanceTimersByTimeAsync(6 * 60_000);
-    expect(state.useVoice.getState().dictation).toBe(key);
+    await vi.advanceTimersByTimeAsync(5 * 60_000 - 5000);
+    expect([state.useVoice.getState().dictation, line.useDictation.getState().secondsLeft]).toEqual([key, 5]);
+    await vi.advanceTimersByTimeAsync(5500);
+    expect([state.useVoice.getState().dictation, mic.closed, why()]).toEqual([null, 1, 'noWords']);
+  });
+
+  it('ends after five minutes of speech, however late it began, and says so shortly before', async () => {
+    await start();
+    await vi.advanceTimersByTimeAsync(4 * 60_000);
     events().heard({ speechMs: 100, silenceMs: 0 });
     await vi.advanceTimersByTimeAsync(5 * 60_000 - 10_000);
     expect(line.useDictation.getState().secondsLeft).toBeGreaterThan(8);
@@ -185,12 +195,66 @@ describe('dictation', () => {
     expect([state.useVoice.getState().dictation, content.contentOf(key).text]).toEqual([null, 'look at this']);
   });
 
-  it('that the backend ended says why, and writes nothing', async () => {
+  it('that the engine ended says why, and writes nothing', async () => {
+    await start();
+    listeners['voice:ended'](session, 'engine');
+    expect([state.useVoice.getState().dictation, why(), mic.closed]).toEqual([null, 'engine', 1]);
+    listeners['voice:ended'](session, 'hidden');
+    expect(why()).toBe('engine');
+  });
+
+  it('writes what was said before the window was hidden, and says so until the user could read it', async () => {
     await start();
     listeners['voice:ended'](session, 'hidden');
-    expect([state.useVoice.getState().dictation, why(), mic.closed]).toEqual([null, 'hidden', 1]);
-    listeners['voice:ended'](session, 'engine');
+    listeners['window:shown'](false);
+    expect(mic.closed).toBe(1);
+    await settle();
+    expect([content.contentOf(key).text, goes(), state.useVoice.getState().dictation, api.close.mock.calls, why()]).toEqual(['look at this', false, null, [[session]], 'hidden']);
+    await vi.advanceTimersByTimeAsync(60_000);
+    listeners['window:shown'](true);
+    await vi.advanceTimersByTimeAsync(5000);
     expect(why()).toBe('hidden');
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(why()).toBeNull();
+  });
+
+  it('says that the window was hidden also when the last sound was refused first, or no session came', async () => {
+    await start();
+    events().fault('gone');
+    listeners['voice:ended'](session, 'hidden');
+    await settle();
+    expect([content.contentOf(key).text, why()]).toEqual(['look at this', 'hidden']);
+    api.open.mockResolvedValue({ ok: false, fault: 'gone' });
+    await start();
+    expect([why(), state.useVoice.getState().dictation]).toEqual(['hidden', null]);
+  });
+
+  it('sends what is typed while the microphone still opens, and with an empty field goes on opening', async () => {
+    let answer: (value: unknown) => void = () => {};
+    mic.open.mockImplementation(() => new Promise((resolve) => { answer = resolve; }));
+    await start();
+    await end('send');
+    expect([state.useVoice.getState().dictation, goes()]).toEqual([key, false]);
+    content.changeContent(key, { text: 'typed before' });
+    await end('send');
+    expect([state.useVoice.getState().dictation, content.contentOf(key).text, goes(), api.hear.mock.calls.length]).toEqual([null, 'typed before', true, 0]);
+    answer({ label: '', drain: mic.drain, close: () => { mic.closed = 1; } });
+    await settle();
+    expect(mic.closed).toBe(1);
+  });
+
+  it('goes on in the chat that an example began, and leaves nothing in the next new one', async () => {
+    const draft = key = `draft:a:${chats}`;
+    show(draft);
+    await start();
+    const thread = `began-${chats}`;
+    show(thread);
+    sending.noteBegun(draft, thread);
+    await vi.advanceTimersByTimeAsync(300);
+    expect([state.useVoice.getState().dictation, line.useDictation.getState().phase]).toEqual([thread, 'recording']);
+    key = thread;
+    await end();
+    expect([content.contentOf(thread).text, content.contentOf(draft).text]).toEqual(['look at this', '']);
   });
 
   it('does not begin while a conversation or another dictation runs', async () => {
@@ -244,6 +308,32 @@ describe('the first use', () => {
     ready({ ok: true });
     await settle();
     expect([toasts().at(-1)?.text, api.open.mock.calls.length]).toEqual(['Voice is ready.', 0]);
+  });
+
+  it('says that it is ready only once the window is shown', async () => {
+    let ready: (value: unknown) => void = () => {};
+    api.prepare.mockImplementation(() => new Promise((resolve) => { ready = resolve; }));
+    await start();
+    listeners['window:shown'](false);
+    await vi.advanceTimersByTimeAsync(5000);
+    const before = toasts().length;
+    ready({ ok: true });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(toasts()).toHaveLength(before);
+    listeners['window:shown'](true);
+    expect([toasts().at(-1)?.text, api.open.mock.calls.length]).toEqual(['Voice is ready.', 0]);
+  });
+
+  it.each([[false, 672], [true, 400]])('says how much room it needs, also before the status tells the fault (small chat: %s)', async (isSmall, bytes) => {
+    const before = host.chatHost();
+    host.setChatHost({ ...before, isSmall });
+    api.prepare.mockResolvedValue({ ok: false, fault: 'disk', missingBytes: 5 });
+    api.status.mockResolvedValue({ isThere: true, packs: [
+      { id: 'parakeet-ultra', state: 'absent', bytes: 672, done: 0 }, { id: 'parakeet-redux', state: 'absent', bytes: 400, done: 0, fault: 'disk' }, { id: 'supertonic-3', state: 'absent', bytes: 145, done: 0 },
+    ] });
+    await start();
+    host.setChatHost(before);
+    expect(trouble.useVoiceNote.getState().note).toMatchObject({ why: 'disk', bytes });
   });
 
   it('cancelled stops the files it waits for and never begins', async () => {

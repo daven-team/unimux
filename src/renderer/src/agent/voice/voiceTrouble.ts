@@ -2,6 +2,7 @@
 import { create } from 'zustand';
 import type { VoiceFault, VoiceUse } from '../../../../shared/voice';
 import type { MicFault } from './io';
+import { afterShownFor } from './whenShown';
 
 export type NoteWhy = VoiceFault | MicFault | 'noWords' | 'hidden';
 
@@ -19,13 +20,14 @@ export interface VoiceNote {
 
 export const useVoiceNote = create<{ note: VoiceNote | null }>(() => ({ note: null }));
 
-/** What only tells something goes by itself. */
+/** What only tells something goes by itself, once the user could read it. */
 const HINT_MS = 8000;
 export const isHint = ({ why }: VoiceNote): boolean => why === 'noWords' || why === 'hidden';
-let timer: ReturnType<typeof setTimeout> | undefined;
+let stop = (): void => {};
 
 export function noteVoice(note: VoiceNote | null): void {
-  clearTimeout(timer);
+  stop();
+  stop = () => {};
   useVoiceNote.setState({ note });
-  if (note && isHint(note)) timer = setTimeout(() => useVoiceNote.setState({ note: null }), HINT_MS);
+  if (note && isHint(note)) stop = afterShownFor(HINT_MS, () => useVoiceNote.setState({ note: null }));
 }

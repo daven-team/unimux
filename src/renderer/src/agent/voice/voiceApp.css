@@ -3,7 +3,7 @@
 .chat-dock > .chat-composer { container-type: inline-size; }
 
 .voice-load, .voice-dictation { display: flex; flex: none; align-items: center; gap: var(--space-3); height: var(--control-h-md); color: var(--text-secondary); font-size: var(--text-sm); white-space: nowrap; }
-.voice-load { gap: var(--space-4); }
+.voice-load { position: relative; gap: var(--space-4); }
 .voice-load__words, .voice-load__short, .voice-dictation__time { font-variant-numeric: tabular-nums; }
 .voice-load__short { display: none; }
 .voice-load__meter { width: 96px; }
@@ -15,11 +15,12 @@
 .voice-dictation__time { min-width: 4ch; color: var(--text-secondary); text-align: right; }
 
 @container (max-width: 560px) {
-  .voice-load__meter { display: none; }
+  .voice-load > .voice-load__meter { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
 @container (max-width: 419px) {
   .voice-load { gap: var(--space-2); }
-  .voice-load:has(.voice-load__short) .voice-load__words { display: none; }
+  /* For the eye the size stands in the line under the field; a screen reader still finds it here. */
+  .voice-load:has(.voice-load__short) .voice-load__words { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .voice-load__short { display: inline; }
   /* The last 8 bars, and no time. */
   .voice-wave { width: 30px; }
@@ -30,6 +31,12 @@
 
 /* One sentence that has to be read whole, also in a narrow chat. */
 .chat-dock > .chat-composer__hint.voice-hint { overflow: visible; white-space: normal; }
+/* As wide as the composer above it, so both change at the same width. */
+.voice-first { container-type: inline-size; }
+.voice-first__size { display: none; font-variant-numeric: tabular-nums; }
+@container (max-width: 419px) {
+  .voice-first__size { display: block; }
+}
 
 /* Nothing moves: the state in words stands in place of the bars. */
 @media (prefers-reduced-motion: reduce) {

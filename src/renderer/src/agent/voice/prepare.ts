@@ -9,6 +9,7 @@ import { chatHost } from '../chatHost';
 import { composerFieldOf } from '../composerField';
 import { noteVoice } from './voiceTrouble';
 import { useVoice } from './voiceState';
+import { whenShown } from './whenShown';
 import { isComing, useVoiceStatus, watchVoiceStatus } from './voiceStatus';
 
 /** After so long a "ready" is news for a user who went elsewhere. */
@@ -27,6 +28,16 @@ export function packsOf(use: VoiceUse): VoicePackId[] | null {
   return use === 'talk' ? [hearModel, 'supertonic-3'] : [hearModel];
 }
 
+/** How much room the files of a use take. The answer of `prepare` may be here before the status that goes with it, so it is asked. */
+async function sizeOf(use: VoiceUse): Promise<number> {
+  const status = await window.mc.voice.status().catch(() => useVoiceStatus.getState().status);
+  const packs = status?.packs ?? [];
+  const wanted = packsOf(use);
+  if (wanted) return packs.reduce((sum, { id, state, bytes }) => sum + (wanted.includes(id) && state !== 'ready' ? bytes : 0), 0);
+  // The small chat only dictates, and that takes one model.
+  return Math.max(0, ...packs.map(({ fault, bytes }) => (fault === 'disk' ? bytes : 0)));
+}
+
 /** Grows with every start and every cancel: only the last one counts. */
 let round = 0;
 
@@ -38,16 +49,15 @@ export async function prepareVoice(use: VoiceUse, key: string): Promise<boolean>
   noteVoice(null);
   useVoice.setState({ loading: { key, use } });
   const answer = await window.mc.voice.prepare(use).catch(() => ({ ok: false, fault: 'engine' }) as const);
+  const bytes = !answer.ok && answer.fault === 'disk' ? await sizeOf(use) || answer.missingBytes : undefined;
   if (mine !== round) return false;
   useVoice.setState({ loading: null });
   if (!answer.ok) {
-    const { fault } = answer;
-    const short = useVoiceStatus.getState().status?.packs.filter((pack) => pack.fault === 'disk') ?? [];
-    if (fault !== 'cancelled') noteVoice({ key, why: fault, use, bytes: short.reduce((sum, { bytes }) => sum + bytes, 0) });
+    if (answer.fault !== 'cancelled') noteVoice({ key, why: answer.fault, use, bytes });
     return false;
   }
   if (isComposerShown(key) && isWindowShown()) return true;
-  if (performance.now() - began > LONG_MS) toast(tr('Głos jest gotowy.'));
+  if (performance.now() - began > LONG_MS) whenShown(() => toast(tr('Głos jest gotowy.')));
   return false;
 }
 

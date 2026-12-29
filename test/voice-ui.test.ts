@@ -88,6 +88,11 @@ describe('the buttons', () => {
     await have({ 'parakeet-ultra': { state: 'loading', done: 210_400_000 } });
     await show('VoiceButtons', { id: 't', isEmpty: true });
     expect(text('voice-load')).toContain('Pobieram głos: 210 z 672 MB');
+    const said = () => q('voice-load').querySelector('[role=status]')!.textContent!.replaceAll('\u00a0', ' ');
+    expect(said()).toBe('Pobieram głos: 210 z 672 MB');
+    await have({ 'parakeet-ultra': { state: 'loading', done: 300e6 } });
+    // A screen reader is not told every step.
+    expect([text('voice-load')!.includes('300 z 672 MB'), said()]).toEqual([true, 'Pobieram głos: 210 z 672 MB']);
     expect(q('voice-dictate')).toBeNull();
     expect(await axeViolations(view!.container)).toEqual([]);
     await have({ 'parakeet-ultra': { state: 'checking', done: 671607441 } });
@@ -138,9 +143,11 @@ describe('the line under the field', () => {
 
   it('says of the first download that nothing leaves the computer, in the chat that asked', async () => {
     voice.setState({ loading: { key: 't', use: 'dictation' } });
-    await have({ 'parakeet-ultra': { state: 'loading' } });
+    await have({ 'parakeet-ultra': { state: 'loading', done: 210e6 } });
     await show('VoiceNote', { id: 't' });
-    expect(text('voice-hint')).toBe('Głos działa na tym komputerze. Nagrania nigdzie nie trafiają.');
+    // The size is for a narrow composer, which has no room for it (voiceApp.css).
+    expect(document.querySelector('.voice-first__size')!.textContent!.replaceAll('\u00a0', ' ')).toBe('Pobieram głos: 210 z 672 MB');
+    expect(q('voice-hint').querySelector('[role=status]')!.textContent).toBe('Głos działa na tym komputerze. Nagrania nigdzie nie trafiają.');
     await view!.rerender(react.createElement(parts.VoiceNote, { id: 'other' }));
     expect(q('voice-hint')).toBeNull();
   });
@@ -211,6 +218,8 @@ describe('Settings > Głos', () => {
     status.setState({ status: { isThere: true, packs: packs({ 'parakeet-ultra': { fault: 'damaged' } }) } });
     await show('VoiceSection');
     expect([text('voice-fetch-parakeet-ultra'), text('voice-model-parakeet-ultra')!.includes('Pobrany plik jest uszkodzony.')]).toEqual(['Pobierz jeszcze raz', true]);
+    await have({ 'parakeet-ultra': { fault: 'network' } });
+    expect([text('voice-fetch-parakeet-ultra'), text('voice-model-parakeet-ultra')!.includes('Sprawdź internet')]).toEqual(['Spróbuj ponownie', true]);
   });
 
   it('loads a voice before it plays it', async () => {
