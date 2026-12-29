@@ -30,7 +30,7 @@ const away = option('away') !== undefined;
 const before = option('before');
 if (before && !existsSync(before)) throw new Error(`no build at ${before}`);
 // Electron and Tauri marks (startup.log of either build); a mark one of them does not write is left out.
-const SHOWN = ['modules-loaded', 'instance-lock', 'state-loaded', 'app-ready', 'update-gate-done', 'window-created', 'ready-to-show', 'page-loaded', 'cli-detected-claude', 'cli-detected-codex', 'keyboard-ready', 'renderer-boot', 'first-spawn', 'first-output'];
+const SHOWN = ['modules-loaded', 'instance-lock', 'state-loaded', 'app-ready', 'update-gate-done', 'window-created', 'ready-to-show', 'page-loaded', 'app-drawn', 'window-shown', 'cli-detected-claude', 'cli-detected-codex', 'keyboard-ready', 'renderer-boot', 'first-spawn', 'first-output'];
 /** Marks that may come after the first output; an older build has only some of them. */
 const LATE = ['renderer-boot', 'keyboard-ready', ...(agents ? ['cli-detected-claude', 'cli-detected-codex'] : [])];
 const LATE_WAIT_MS = 6000;

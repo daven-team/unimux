@@ -716,69 +716,11 @@ pub fn run(kind: Kind, script: &str, done: impl FnOnce(String) + 'static) {
 /// Real windows, on a desktop of their own that nobody sees.
 #[cfg(test)]
 mod tests {
-    use windows::Win32::Graphics::Gdi::HBRUSH;
-
+    use super::super::alone::{alone, made, order};
     use super::super::joined::{self, STAGE};
     use super::super::life::{Life, Order, Sky, Views};
     use super::super::store::Behaviour;
     use super::*;
-
-    #[link(name = "user32")]
-    unsafe extern "system" {
-        fn CreateDesktopW(name: PCWSTR, device: usize, mode: usize, flags: u32, access: u32, security: usize) -> isize;
-        fn SetThreadDesktop(desktop: isize) -> i32;
-        fn CloseDesktop(desktop: isize) -> i32;
-    }
-
-    fn alone(test: impl FnOnce() + Send + 'static) {
-        let run = move || {
-            let name = HSTRING::from(format!("unimux-test-{}-{:?}", std::process::id(), std::thread::current().id()));
-            // SAFETY: a new thread without windows; the desktop goes with its last window and handle.
-            unsafe {
-                const GENERIC_ALL: u32 = 0x1000_0000;
-                let desktop = CreateDesktopW(PCWSTR(name.as_ptr()), 0, 0, 0, GENERIC_ALL, 0);
-                assert!(desktop != 0 && SetThreadDesktop(desktop) != 0, "no desktop of its own");
-                test();
-                CloseDesktop(desktop);
-            }
-        };
-        std::thread::spawn(run).join().unwrap();
-    }
-
-    /// A visible window that knows nothing of the others, high above the usual ones.
-    fn made([x, y, width, height]: [i32; 4]) -> HWND {
-        // SAFETY: plain calls with a class of this test; one that is there already stays.
-        unsafe {
-            unsafe extern "system" fn plain(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
-                // SAFETY: what Windows gave.
-                unsafe { DefWindowProcW(window, message, w, l) }
-            }
-            let class = w!("UnimuxTest");
-            let info = WNDCLASSW {
-                lpfnWndProc: Some(plain),
-                lpszClassName: class,
-                hbrBackground: HBRUSH::default(),
-                ..Default::default()
-            };
-            RegisterClassW(&info);
-            let styles = WS_POPUP | WS_VISIBLE;
-            CreateWindowExW(WS_EX_TOPMOST, class, w!(""), styles, x, y, width, height, None, None, None, None).unwrap()
-        }
-    }
-
-    /// Ours from the highest to the lowest.
-    fn order(all: &[(HWND, &'static str)]) -> Vec<&'static str> {
-        let mut found = Vec::new();
-        // SAFETY: plain queries.
-        unsafe {
-            let mut next = GetTopWindow(None);
-            while let Ok(window) = next {
-                found.extend(all.iter().filter(|(own, _)| *own == window).map(|(_, name)| *name));
-                next = GetWindow(window, GW_HWNDNEXT);
-            }
-        }
-        found
-    }
 
     #[test]
     fn the_chat_stays_in_front_of_the_window_it_lies_in() {

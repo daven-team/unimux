@@ -47,6 +47,14 @@ public static class OwnDesktop {
   [DllImport("user32")] static extern bool IsWindowEnabled(IntPtr window);
   [DllImport("user32")] static extern bool IsWindowVisible(IntPtr window);
   [DllImport("user32")] static extern void NotifyWinEvent(int kind, IntPtr window, int o, int c);
+  [DllImport("user32")] static extern bool EnumWindows(Each each, IntPtr data);
+  [DllImport("user32")] static extern int GetWindowThreadProcessId(IntPtr window, out int process);
+  [DllImport("user32", EntryPoint = "GetWindowLongPtrW")] static extern IntPtr GetWindowLong(IntPtr window, int index);
+  [DllImport("user32")] static extern bool GetWindowDisplayAffinity(IntPtr window, out int affinity);
+  [DllImport("user32")] static extern IntPtr GetForegroundWindow();
+  [DllImport("user32")] static extern bool GetGUIThreadInfo(int thread, ref ThreadInfo info);
+  [DllImport("dwmapi")] static extern int DwmGetWindowAttribute(IntPtr window, int attribute, out int value, int size);
+  [StructLayout(LayoutKind.Sequential)] struct ThreadInfo { public int size, flags; public IntPtr active, focus, capture, menu, move, caret; public Box caretBox; }
 
   static IntPtr desktop;
   static Program program;
@@ -169,6 +177,36 @@ public static class OwnDesktop {
     OnDesktop(delegate { EnumChildWindows((IntPtr)window, delegate(IntPtr w, IntPtr d) { all.Add(new object[] { Name(w), IsWindowEnabled(w), IsWindowVisible(w) }); return true; }, IntPtr.Zero); });
     return all;
   }
+  /// Every window that is shown there, the top one first: number, process, class, place, whether it stays on top, whether it is left
+  /// out of pictures and whether it is cloaked. No pixel of the screen is read.
+  public static List<object[]> Windows() {
+    var all = new List<object[]>();
+    OnDesktop(delegate { EnumWindows(delegate(IntPtr w, IntPtr d) {
+      if (!IsWindowVisible(w)) return true;
+      int process, affinity, cloaked;
+      Box box;
+      GetWindowThreadProcessId(w, out process);
+      GetWindowRect(w, out box);
+      if (!GetWindowDisplayAffinity(w, out affinity)) affinity = 0;
+      if (DwmGetWindowAttribute(w, 14, out cloaked, 4) != 0) cloaked = 0;
+      all.Add(new object[] { w.ToInt64(), process, Name(w), new int[] { box.left, box.top, box.right - box.left, box.bottom - box.top }, (GetWindowLong(w, -20).ToInt64() & 8) != 0, affinity, cloaked != 0 });
+      return true;
+    }, IntPtr.Zero); });
+    return all;
+  }
+  /// The window of the thread of `window` that has the keyboard, and the one in front as Windows tells programs there (0: it tells none).
+  public static long[] Keys(long window) {
+    long[] answer = null;
+    OnDesktop(delegate {
+      int process;
+      var info = new ThreadInfo();
+      info.size = Marshal.SizeOf(typeof(ThreadInfo));
+      bool isThere = GetGUIThreadInfo(GetWindowThreadProcessId((IntPtr)window, out process), ref info);
+      answer = new long[] { isThere ? info.active.ToInt64() : 0, isThere ? info.focus.ToInt64() : 0, GetForegroundWindow().ToInt64() };
+    });
+    return answer;
+  }
+  public static long Mine() { return (long)program.Invoke((Func<long>)delegate { return program.Handle.ToInt64(); }); }
   /// What a screen reader finds in the window: the names of its buttons.
   public static List<string> Buttons(long window) {
     var all = new List<string>();
@@ -203,6 +241,9 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
       'click' { Send-Answer ([OwnDesktop]::Click($a[1], $a[2], $a[3], ($a[4] -eq 'right'))) }
       'post' { [OwnDesktop]::Post($a[1], $a[2], $a[3], $a[4]); Send-Answer $true }
       'children' { Send-Answer @([OwnDesktop]::Children($a[1]) | ForEach-Object { @{ class = $_[0]; enabled = $_[1]; visible = $_[2] } }) }
+      'windows' { Send-Answer @([OwnDesktop]::Windows() | ForEach-Object { @{ window = $_[0]; process = $_[1]; class = $_[2]; place = $_[3]; onTop = $_[4]; affinity = $_[5]; cloaked = $_[6] } }) }
+      'keys' { $k = [OwnDesktop]::Keys($a[1]); Send-Answer @{ active = $k[0]; focus = $k[1]; front = $k[2] } }
+      'mine' { Send-Answer ([OwnDesktop]::Mine()) }
       'buttons' { Send-Answer @([OwnDesktop]::Buttons($a[1])) }
       'press' { [OwnDesktop]::Press($a[1], $a[2]); Send-Answer $true }
       default { throw "unknown command $($a[0])" }

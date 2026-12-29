@@ -58,7 +58,8 @@ export class DeskRun {
     const list = await until(async () => (await fetch(`http://127.0.0.1:${this.port}/json/list`)).json(), (all) => all.some((t) => t.url.includes(name)));
     return list.find((t) => t.url.includes(name));
   }
-  async pageOf(name) { return connectPage(this.port, { match: (await this.target(name))?.id, timeoutMs: 10000 }); }
+  async pageOf(name) { return this.pageAt((await this.target(name))?.id); }
+  pageAt(id) { return connectPage(this.port, { match: id, timeoutMs: 10000 }); }
   async end() {
     this.page?.close();
     this.desktop?.close();

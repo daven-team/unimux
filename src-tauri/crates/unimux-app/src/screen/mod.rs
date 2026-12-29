@@ -14,15 +14,18 @@ use std::time::Duration;
 
 use parking_lot::Mutex;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+use unimux_core::dev_overrides::DevOverrides;
 use unimux_core::features::FeatureId;
 use unimux_ipc::guard::DESK_CHAT;
-use unimux_platform::screen_picture::{Failure, Place, Shot, made_up};
+use unimux_platform::screen_picture::{Failure, Place, Shot, made_up, take as read_screen, take_painted};
 
 use crate::context::AppContext;
 
 /// How long the page of the first display may take, from its window on.
 #[cfg_attr(not(windows), allow(dead_code, reason = "Windows only"))]
 const READY_IN: Duration = Duration::from_secs(10);
+/// How long a new picture waits for the windows of the one before: both waits of its end.
+const GONE_IN: Duration = Duration::from_secs(10);
 /// How long the screens may take. Our own windows are back before that, whatever happens.
 const TAKEN_IN: Duration = Duration::from_secs(6);
 
@@ -43,6 +46,8 @@ struct Open {
     places: Vec<Place>,
     /// Which of the windows can be seen.
     shown: Vec<bool>,
+    /// The user is done with it; only its windows are still going.
+    is_ending: bool,
     tell: UnboundedSender<Taken>,
 }
 
@@ -80,8 +85,21 @@ impl Screens {
         let mut number = self.rounds.lock();
         *number += 1;
         let (tell, told) = unbounded_channel();
-        *open = Some(Open { round: *number, shots: Vec::new(), places: Vec::new(), shown: Vec::new(), tell });
+        *open = Some(Open { round: *number, shots: Vec::new(), places: Vec::new(), shown: Vec::new(), is_ending: false, tell });
         Some((Round { screens: self, number: *number }, told))
+    }
+
+    /// Like [`Self::begin`], but one that is already over is waited for: for the user it is gone.
+    async fn begin_after(&self) -> Option<(Round<'_>, UnboundedReceiver<Taken>)> {
+        let end = tokio::time::Instant::now() + GONE_IN;
+        loop {
+            let begun = self.begin();
+            let is_ending = self.open.lock().as_ref().is_some_and(|open| open.is_ending);
+            if begun.is_some() || !is_ending || tokio::time::Instant::now() >= end {
+                return begun;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
     }
 
     /// Whether the windows of a round may be there: from its pictures to its end.
@@ -95,6 +113,9 @@ impl Screens {
     #[cfg_attr(not(windows), allow(dead_code, reason = "Windows only"))]
     fn finish(&self) {
         self.give(Vec::new());
+        if let Some(open) = self.open.lock().as_mut() {
+            open.is_ending = true;
+        }
     }
 
     fn give(&self, shots: Vec<Shot>) {
@@ -124,10 +145,14 @@ impl Screens {
         }
     }
 
-    /// The page of a display cannot go on. One that nobody sees yet is only missing, but for the first.
-    fn gone(&self, number: usize) {
-        let counts =
-            self.open.lock().as_ref().is_some_and(|open| number == 0 || open.shown.get(number).copied().unwrap_or(false));
+    /// The page of a display cannot go on. One that nobody sees yet is only missing, but for the first. The end of a page may be
+    /// told late: that of an earlier round says nothing about this one.
+    fn gone(&self, round: u64, number: usize) {
+        let counts = self
+            .open
+            .lock()
+            .as_ref()
+            .is_some_and(|open| open.round == round && (number == 0 || open.shown.get(number).copied().unwrap_or(false)));
         if counts {
             self.tell(Taken::Failed);
         }
@@ -137,7 +162,10 @@ impl Screens {
         if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
             self.tell(Taken::Png(bytes));
         } else {
-            self.gone(number);
+            let round = self.open.lock().as_ref().map(|open| open.round);
+            if let Some(round) = round {
+                self.gone(round, number);
+            }
         }
     }
 
@@ -178,9 +206,14 @@ pub fn cancel() {
     SCREENS.tell(Taken::Cancelled);
 }
 
-/// A run that is not on the screen never looks at it: what its scripts save would be a picture of the user's desktop.
-fn pictures(is_offscreen: bool, real: impl FnOnce() -> Result<Vec<Shot>, Failure>) -> Result<Vec<Shot>, Failure> {
-    if is_offscreen { Ok(made_up()) } else { real() }
+/// A run that is not on the screen never looks at it: what its scripts save would be a picture of the user's desktop. Nor does
+/// one with `MC_FAKE_SCREEN`.
+fn pictures(overrides: &DevOverrides, real: impl FnOnce() -> Result<Vec<Shot>, Failure>) -> Result<Vec<Shot>, Failure> {
+    match (overrides.offscreen, overrides.fake_screen) {
+        (true, _) => Ok(made_up()),
+        (false, true) => take_painted(),
+        (false, false) => real(),
+    }
 }
 
 /// Who has the keyboard, as far as it matters here.
@@ -228,11 +261,11 @@ pub async fn take(ctx: &Arc<AppContext>, caller: &str) -> Taken {
     if !ctx.features.on(FeatureId::ScreenPicture) {
         return Taken::Failed;
     }
-    let Some((round, told)) = SCREENS.begin() else { return Taken::Busy };
+    let Some((round, told)) = SCREENS.begin_after().await else { return Taken::Busy };
     // Its window loses the keyboard to ours, and stays.
     let _held = (caller == DESK_CHAT).then(|| Held::new(ctx));
-    let is_offscreen = ctx.overrides.offscreen;
-    let work = tokio::task::spawn_blocking(move || pictures(is_offscreen, unimux_platform::screen_picture::take));
+    let overrides = ctx.overrides.clone();
+    let work = tokio::task::spawn_blocking(move || pictures(&overrides, read_screen));
     let shots = match tokio::time::timeout(TAKEN_IN, work).await {
         Ok(Ok(Ok(shots))) => shots,
         // Only the step, nothing of what was on the screen.
@@ -281,9 +314,13 @@ mod tests {
 
     #[test]
     fn a_run_off_the_screen_never_looks_at_it() {
-        let shots = pictures(true, || panic!("it looked at the screen")).unwrap();
-        assert_eq!(shots, made_up());
-        assert_eq!(pictures(false, || Err(Failure::NoPicture)), Err(Failure::NoPicture));
+        let run = |offscreen, fake_screen| DevOverrides { offscreen, fake_screen, ..Default::default() };
+        let never = || panic!("it looked at the screen");
+        assert_eq!(pictures(&run(true, false), never).unwrap(), made_up());
+        assert_eq!(pictures(&run(true, true), never).unwrap(), made_up());
+        let painted = pictures(&run(false, true), never).unwrap_or_default();
+        assert!(painted.iter().map(|shot| shot.display).eq(unimux_platform::screen_picture::displays()));
+        assert_eq!(pictures(&run(false, false), || Err(Failure::NoPicture)), Err(Failure::NoPicture));
     }
 
     #[test]
@@ -305,10 +342,26 @@ mod tests {
         assert!(next.number > number);
     }
 
+    #[tokio::test]
+    async fn the_next_one_waits_for_the_windows_of_one_that_is_over_and_for_nothing_else() {
+        let screens = Screens::default();
+        let (round, _told) = screens.begin().unwrap();
+        assert!(screens.begin_after().await.is_none(), "one is being taken");
+        screens.give(made_up());
+        assert!(screens.begin_after().await.is_none(), "one is open");
+        screens.finish();
+        let gone = async {
+            tokio::time::sleep(Duration::from_millis(60)).await;
+            drop(round);
+        };
+        let (next, ()) = tokio::join!(screens.begin_after(), gone);
+        assert!(next.is_some(), "the user closed it: it is not open any more");
+    }
+
     #[test]
     fn a_window_shows_once_and_what_its_page_says_ends_all_of_them() {
         let screens = Screens::default();
-        let (_round, mut told) = screens.begin().unwrap();
+        let (round, mut told) = screens.begin().unwrap();
         screens.give(made_up());
         // The second display is not there yet: the first one goes on without it.
         screens.done(1, Vec::new());
@@ -316,7 +369,9 @@ mod tests {
         assert_eq!(screens.ready(1), Some(made_up()[1].display));
         assert_eq!(screens.ready(1), None);
         assert!(screens.is_shown());
-        screens.gone(1);
+        screens.gone(round.number - 1, 0);
+        assert!(told.try_recv().is_err(), "a page of the picture before this one");
+        screens.gone(round.number, 1);
         assert_eq!(told.try_recv(), Ok(Taken::Failed), "now it lies over the screen");
         screens.done(0, PNG.to_vec());
         assert_eq!(told.try_recv(), Ok(Taken::Png(PNG.to_vec())));

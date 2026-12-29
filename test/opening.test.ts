@@ -17,6 +17,7 @@ let moves: Move[] = [];
 let isCalm = false;
 let hear: ((shown: boolean) => void) | undefined;
 const onLogo = vi.fn();
+const startupMark = vi.fn();
 const opening = () => (window as { __MC_OPENING__?: { end(): void } }).__MC_OPENING__;
 const screen = () => document.getElementById('opening');
 const moved = (selector: string) => moves.filter((m) => m.el.matches(selector));
@@ -46,9 +47,9 @@ function appears(app: { uncoverApp(): void }, markup = APP) {
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame', 'performance'] });
-  moves = []; isCalm = false; hear = undefined; onLogo.mockClear();
+  moves = []; isCalm = false; hear = undefined; onLogo.mockClear(); startupMark.mockClear();
   vi.stubGlobal('matchMedia', () => ({ matches: isCalm }));
-  vi.stubGlobal('mc', { on: (_: string, cb: (shown: boolean) => void) => { hear = cb; return () => undefined; } });
+  vi.stubGlobal('mc', { startupMark, on: (_: string, cb: (shown: boolean) => void) => { hear = cb; return () => undefined; } });
   Element.prototype.getBoundingClientRect = function box() {
     const [x, width] = this.closest('#opening') ? [400, 120] : [10, 20];
     return { left: x, top: x, width, height: width } as DOMRect;
@@ -191,6 +192,41 @@ describe('the start screen', () => {
     vi.spyOn(performance, 'getEntriesByType').mockReturnValue([{ type: 'reload' } as unknown as PerformanceEntry]);
     await start();
     expect(screen()).toBeNull();
+  });
+});
+
+describe('a start without the start screen', () => {
+  it('brings the window up once the app is drawn, not before', async () => {
+    const { app } = await start({ opening: false, shown: true });
+    await tick(1000);
+    expect(startupMark, 'there is nothing to see yet').not.toHaveBeenCalled();
+    appears(app);
+    expect(startupMark).not.toHaveBeenCalled();
+    await tick(40);
+    expect(startupMark.mock.calls).toEqual([['app-drawn']]);
+    await tick(1000);
+    expect(startupMark).toHaveBeenCalledTimes(1);
+  });
+
+  it('brings it up also where a hidden window draws no frames', async () => {
+    vi.stubGlobal('requestAnimationFrame', () => 0);
+    const { app } = await start({ opening: false, shown: true });
+    appears(app, '<div class="app window-failed"></div>');
+    await tick(300);
+    expect(startupMark.mock.calls).toEqual([['app-drawn']]);
+  });
+
+  it('is what an app gets that was faster than the logo, and no other', async () => {
+    const slow = await start();
+    appears(slow.app);
+    await tick(slow.min + 400);
+    expect(startupMark, 'the logo brought it up').not.toHaveBeenCalled();
+    opening()?.end();
+    vi.stubGlobal('requestAnimationFrame', () => 0);
+    const fast = await start();
+    appears(fast.app);
+    await tick(300);
+    expect([startupMark.mock.calls, onLogo.mock.calls.length]).toEqual([[['app-drawn']], 1]);
   });
 });
 
