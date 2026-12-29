@@ -159,6 +159,24 @@ pub fn sky() -> Sky {
     Sky { monitors: monitors(), windows, front: seen(front), away, locked }
 }
 
+/// The lowest of these windows that can be seen.
+pub fn lowest_shown(all: &[HWND]) -> Option<HWND> {
+    unsafe extern "system" fn each(window: HWND, out: LPARAM) -> BOOL {
+        // SAFETY: `out` is the pair of `lowest_shown` below, which waits for this call; a plain query.
+        unsafe {
+            let (all, lowest) = &mut *(out.0 as *mut (&[HWND], Option<HWND>));
+            if all.contains(&window) && IsWindowVisible(window).as_bool() {
+                *lowest = Some(window);
+            }
+        }
+        true.into()
+    }
+    let mut found = (all, None);
+    // SAFETY: the callback runs before this returns, from the highest window to the lowest.
+    let _ = unsafe { EnumWindows(Some(each), LPARAM(&raw mut found as isize)) };
+    found.1
+}
+
 /// Whether a window of this process has the keyboard.
 pub fn is_in_front() -> bool {
     let mut process = 0;

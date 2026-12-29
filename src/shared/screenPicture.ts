@@ -22,3 +22,14 @@ export interface ScreenApi {
   done(png: Uint8Array): Promise<void>;
   cancel(): Promise<void>;
 }
+
+export const MARK_COLORS = ['red', 'yellow', 'black'] as const;
+export type MarkColor = (typeof MARK_COLORS)[number];
+
+/** The colours of the marks. They become a part of the picture that the agent gets, so no theme changes them. `edge`: a thin line
+ *  around a mark, or it would be lost on a ground of its own colour. */
+export const MARK_INK: Record<MarkColor, { ink: string; edge: string }> = {
+  red: { ink: '#e5322d', edge: '#ffffff' },
+  yellow: { ink: '#ffd21f', edge: '#1a1a1a' },
+  black: { ink: '#1a1a1a', edge: '#ffffff' },
+};

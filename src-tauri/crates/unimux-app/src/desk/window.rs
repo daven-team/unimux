@@ -124,6 +124,8 @@ thread_local! {
     static HAS_MENU: Cell<bool> = const { Cell::new(false) };
     /// The window of the small chat and the one of ours it lies in: it is always the higher one of the two.
     static CHAT: Cell<Option<(Kind, HWND)>> = const { Cell::new(None) };
+    /// The windows with the frozen picture of the screen, while there are some (`crate::screen`): all of ours stay behind them.
+    static PICTURE: RefCell<Vec<HWND>> = const { RefCell::new(Vec::new()) };
 }
 
 const CLASS: PCWSTR = w!("UnimuxDesk");
@@ -595,8 +597,17 @@ pub fn show(kind: Kind, sight: &Sight, region: &[[i32; 4]]) {
             let _ = parts.core.PostWebMessageAsJson(&HSTRING::from(post));
         }
         if !is_visible {
-            let _ = ShowWindow(parts.window, SW_SHOWNOACTIVATE);
+            appear(parts.window, kind);
         }
+    }
+}
+
+/// Shows a window that has its place in the order already. Windows may put it on top of all when it comes up.
+fn appear(window: HWND, kind: Kind) {
+    // SAFETY: a live window of this app, on its thread.
+    let _ = unsafe { ShowWindow(window, SW_SHOWNOACTIVATE) };
+    if highest() != HWND_TOPMOST {
+        put_below(window, below_of(kind));
     }
 }
 
@@ -623,11 +634,27 @@ fn put_below(window: HWND, below: HWND) {
 fn below_of(kind: Kind) -> HWND {
     match CHAT.get().filter(|(host, _)| *host == kind && !HAS_MENU.get()) {
         Some((_, chat)) => {
-            put_below(chat, HWND_TOPMOST);
+            put_below(chat, highest());
             chat
         }
-        None => HWND_TOPMOST,
+        None => highest(),
     }
+}
+
+/// The highest place a window of ours may have: over all others, but behind every window of the picture of the screen. Those lie
+/// on different displays, and the dock may be on any of them, so the lowest one counts.
+fn highest() -> HWND {
+    let picture = PICTURE.with_borrow(Clone::clone);
+    if picture.is_empty() {
+        return HWND_TOPMOST;
+    }
+    native_win::lowest_shown(&picture).unwrap_or(HWND_TOPMOST)
+}
+
+/// The windows of the picture of the screen that are up now; empty: it is over. On the UI thread.
+pub fn stay_behind(picture: Vec<HWND>) {
+    PICTURE.set(picture);
+    Kind::ALL.into_iter().for_each(raise);
 }
 
 /// The small chat lies in this window from now on, in front of it; `None`: in none.
@@ -773,6 +800,43 @@ mod tests {
             above(None);
             raise(Kind::Dock);
             assert_eq!(order(&all), ["dock", "chat", "other"]);
+        });
+    }
+
+    /// Every window that comes to the front makes them look for the top again, those of the picture too.
+    #[test]
+    fn nothing_of_the_desktop_comes_over_the_picture_of_the_screen() {
+        alone(|| {
+            let [first, second, dock, chat, other] = [(); 5].map(|()| made([0, 0, 100, 100]));
+            let all = [(first, "first"), (second, "second"), (dock, "dock"), (chat, "chat"), (other, "other")];
+            let raise = |kind| put_below(dock, below_of(kind));
+            CHAT.set(Some((Kind::Dock, chat)));
+            for window in [second, first] {
+                put_below(window, HWND_TOPMOST);
+            }
+            stay_behind(vec![first, second]);
+            raise(Kind::Dock);
+            assert_eq!(order(&all), ["first", "second", "chat", "dock", "other"]);
+            // The user goes to the other display.
+            put_below(second, HWND_TOPMOST);
+            raise(Kind::Dock);
+            assert_eq!(order(&all), ["second", "first", "chat", "dock", "other"]);
+            // One that comes up meanwhile, as the island does with news.
+            // SAFETY: a live window of this test.
+            let _ = unsafe { ShowWindow(other, SW_HIDE) };
+            appear(other, Kind::Island);
+            assert_eq!(order(&all)[..2], ["second", "first"]);
+            // A window of the picture that is not up yet covers nothing.
+            // SAFETY: as above.
+            let _ = unsafe { ShowWindow(first, SW_HIDE) };
+            raise(Kind::Dock);
+            assert_eq!(order(&all)[..3], ["second", "chat", "dock"]);
+            stay_behind(Vec::new());
+            raise(Kind::Dock);
+            assert_eq!(order(&all)[..2], ["chat", "dock"], "it is over");
+            // SAFETY: a plain query.
+            let extended = unsafe { GetWindowLongPtrW(dock, GWL_EXSTYLE) } as u32;
+            assert!(extended & WS_EX_TOPMOST.0 != 0, "still over the other programs");
         });
     }
 

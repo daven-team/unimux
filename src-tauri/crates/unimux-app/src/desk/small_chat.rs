@@ -60,6 +60,8 @@ struct State {
     /// The chat that is pinned in the dock while another one is open in the island: it comes back after that.
     pinned: Option<NoticeTarget>,
     is_busy: bool,
+    /// A picture of the screen is taken for it: the windows of that have the keyboard meanwhile.
+    is_held: bool,
     has_keys: bool,
     /// The chat the user has in front of them there, as the main window knows it.
     told: Option<String>,
@@ -153,7 +155,7 @@ impl State {
     /// Whether a click elsewhere closes it. One that was asked for and is not on the screen yet had no keyboard to lose, and
     /// while it is shown that may go and come back within a moment.
     fn goes(&self) -> bool {
-        self.is_open && !self.wants_keys && !self.has_keys && !self.is_pinned && !self.is_busy
+        self.is_open && !self.wants_keys && !self.has_keys && !self.is_pinned && !self.is_busy && !self.is_held
     }
 
     /// The chat the user has in front of them there; `None` also while nothing changed.
@@ -331,6 +333,15 @@ pub fn says(ctx: &AppContext, says: Says) {
     tell_watched(ctx, news);
     if is_other {
         ctx.desk.chat_changed();
+    }
+}
+
+/// Keeps it open while a picture of the screen is taken for it. Afterwards it is as before: gone when the user went elsewhere.
+pub fn hold(ctx: &Arc<AppContext>, on: bool) {
+    ctx.desk.chat.state.lock().is_held = on;
+    #[cfg(windows)]
+    if !on {
+        look_again(ctx);
     }
 }
 
@@ -776,6 +787,10 @@ mod tests {
         ctx.desk.chat.state.lock().has_keys = false;
         assert!(!goes(true, false), "pinned");
         assert!(!goes(false, true), "typed or on its way");
+        ctx.desk.chat.state.lock().is_held = true;
+        assert!(!goes(false, false), "a picture of the screen is taken for it");
+        ctx.desk.chat.state.lock().is_held = false;
+        assert!(goes(false, false));
         ctx.desk.chat.closed();
         assert!(!ctx.desk.chat.state.lock().goes(), "closed already");
     }

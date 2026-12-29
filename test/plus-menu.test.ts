@@ -7,6 +7,7 @@ vi.mock('../src/renderer/src/agent/chatHost', () => ({ chatHost: () => host }));
 vi.mock('../src/renderer/src/features', () => ({ featureOn: (id: 'screenPicture') => on[id] }));
 vi.mock('../src/renderer/src/i18n', () => ({ tr: (key: string) => key }));
 vi.mock('../src/renderer/src/agent/newChat', () => ({ askNewChat: vi.fn() }));
+vi.mock('../src/renderer/src/agent/screenPicture', () => ({ askScreen: vi.fn() }));
 // Computed paths keep tsc (tsconfig.node.json, no jsx) out of the renderer.
 const load = (path: string) => import(/* @vite-ignore */ `../src/renderer/src/agent/${path}`);
 const { plusItems }: { plusItems: (context: Context) => Item[] } = await load('composer/plusMenu');

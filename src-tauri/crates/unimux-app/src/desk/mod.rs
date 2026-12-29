@@ -64,3 +64,5 @@ mod window;
 
 pub(crate) use service::shade_of;
 pub use service::{DeskService, open_attention};
+#[cfg(windows)]
+pub(crate) use window::stay_behind;
