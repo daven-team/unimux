@@ -293,7 +293,7 @@ export function ConversationSearch({ restore = false }: { restore?: boolean }) {
           </PanelList>}
         </div>
         <div className="conv-preview">
-          {current ? (
+          {current && (
             <>
               <div className="conv-preview-head">
                 <div className="conv-preview-title" title={shownTitle(current.title)}>{shownTitle(current.title)}</div>
@@ -325,7 +325,7 @@ export function ConversationSearch({ restore = false }: { restore?: boolean }) {
                 {transcript?.file === current.file && transcript.data.capped && <div className="conv-note">{tr('Dalsza część rozmowy jest za długa, żeby ją tu pokazać.')}</div>}
               </div>
             </>
-          ) : <EmptyState icon="chat" title={tr('Wybierz rozmowę, żeby zobaczyć jej przebieg.')} />}
+          )}
         </div>
       </div>
       <div className="conv-foot">{tr('↑↓ wybór · Enter wznawia w nowej komórce · {mod}+Enter w aktywnej komórce · Esc zamyka', { mod: MOD })}</div>

@@ -12,6 +12,8 @@
 .note-editor-foot { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-4); padding: var(--space-4) var(--space-6); color: var(--text-muted); font-size: var(--text-xs); }
 .note-body { flex: 1; min-height: 0; display: flex; }
 .note-body > .text-code-editor, .note-body > .note-preview { flex: 1 1 0; min-width: 0; }
+/* The text lies on the ground of the panel or tab around it, without a band on the line of the cursor. */
+.note-body :is(.cm-editor, .cm-gutters, .cm-activeLine, .cm-activeLineGutter, .markdown-preview-scroll) { background: transparent; }
 .mode-split .note-body > .note-preview { border-left: 1px solid var(--border-subtle); }
 .note-preview-empty {
   flex: 1; margin: 0; border: 0; background: transparent; color: var(--text-muted); font-family: var(--font-ui); font-style: italic; font-size: var(--text-sm); cursor: text;
@@ -32,6 +34,7 @@
   display: inline-block; padding: 0 var(--space-3); border-radius: var(--radius-xs); background: var(--surface-field); color: var(--text-secondary); font-size: .88em; line-height: 1.55;
   cursor: pointer; transition: background-color var(--dur-fast) var(--ease-standard), color var(--dur-fast) var(--ease-standard);
 }
+.note-preview .markdown-preview :is(h1, h2, h3) .md-tag { font-size: var(--text-sm); font-weight: var(--weight-regular); vertical-align: middle; }
 .note-preview .markdown-preview .md-tag:hover { background: var(--surface-selected); color: var(--text-primary); }
 .note-preview .markdown-preview li.md-task.done > .md-task-text,
 .note-preview .markdown-preview li.md-task.done > p > .md-task-text { color: var(--text-muted); text-decoration: line-through; }
@@ -43,6 +46,5 @@
 .note-editor-tab { padding-top: var(--space-5); }
 .note-editor-tab .note-name { height: var(--control-h-lg); font-size: var(--text-xl); }
 .note-editor-tab:not(.mode-split) .note-body > * { max-width: 920px; }
-.note-editor-tab:not(.mode-split) .note-body { justify-content: center; }
 .note-editor-tab .text-code-editor .cm-editor { font-size: var(--text-md); }
-.note-editor-tab .note-preview .markdown-preview { --md-size: var(--text-lg); padding: 18px 24px 48px; }
+.note-editor-tab .note-preview .markdown-preview { --md-size: var(--text-lg); margin: 0; padding: var(--space-5) var(--space-6) 48px; }

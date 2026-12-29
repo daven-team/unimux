@@ -45,9 +45,10 @@
 .ui-item.is-focus .ui-item-actions { opacity: 1; }
 /* swapsMeta: the actions take the place of the meta while the row is hovered or reached with the keyboard, so the words have the
    whole row the rest of the time. A click leaves the focus on the row, and that alone does not show them. */
-.ui-item--swaps > .ui-item-actions { display: none; }
-.ui-item--swaps:is(:hover, :focus-visible, .is-hover, .is-focus) > .ui-item-actions, .ui-item--swaps:has(> .ui-item-row:focus-visible) > .ui-item-actions, .ui-item--swaps > .ui-item-actions:focus-within { display: inline-flex; opacity: 1; }
-.ui-item--swaps:is(:hover, :focus-visible, .is-hover, .is-focus, :has(> .ui-item-row:focus-visible), :has(> .ui-item-actions:focus-within)):has(> .ui-item-actions) > .ui-item-row > .ui-item-meta { display: none; }
+.ui-item--swaps > .ui-item-actions { display: var(--swap-in, none); }
+.ui-item--swaps:has(> .ui-item-actions) > .ui-item-row > .ui-item-meta { display: var(--swap-out, flex); }
+.ui-item--swaps:is(:hover, .is-hover, .is-focus, :has(> .ui-item-actions:focus-within)) { --swap-in: inline-flex; --swap-out: none; }
+.ui-item--swaps:focus-visible, .ui-item--swaps:has(> .ui-item-row:focus-visible) { --swap-in: inline-flex; --swap-out: none; outline: 1px solid var(--focus-line); }
 
 /* The focus ring sits on the whole row, also when the focus is on its option inside a listbox. */
 .ui-item:has(> .ui-item-row:focus-visible) { outline: 1px solid var(--focus-line); outline-offset: -1px; box-shadow: var(--focus-ring); }

@@ -57,7 +57,7 @@ export function ChangelogModal() {
       initialFocus="dialog"
       testId="dialog-changelog"
       footer={<>
-        <Button testId="dialog-changelog-refresh" icon="refresh" loading={spinning} onClick={() => load(true)}>{tr('Odśwież')}</Button>
+        {!result?.error && <Button testId="dialog-changelog-refresh" icon="refresh" loading={spinning} onClick={() => load(true)}>{tr('Odśwież')}</Button>}
         <Button testId="dialog-changelog-open-github" icon="external" onClick={() => window.mc.openExternal(RELEASES_PAGE)}>{tr('Otwórz na GitHubie')}</Button>
       </>}
     >

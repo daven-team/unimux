@@ -66,6 +66,15 @@ describe('lists', () => {
     expect([onClick.mock.calls.length, act.mock.calls.length]).toEqual([2, 1]);
     expect(await axeViolations(container)).toEqual([]);
   });
+  it('Item swapsMeta: the actions stay in the row beside the meta, and only the style puts one in the place of the other', async () => {
+    const act = vi.fn();
+    const { container } = await mount(h(ui.PanelList, { ariaLabel: 'Notatki' },
+      h(ui.Item, { title: 'Plan', meta: '2 min', swapsMeta: true, onClick: vi.fn(), actions: h(ui.IconButton, { icon: 'pin', label: 'Przypnij', onClick: act }) })));
+    expect(container.querySelector('.ui-item--swaps .ui-item-meta')!.textContent).toBe('2 min');
+    (container.querySelector('button[aria-label="Przypnij"]') as HTMLButtonElement).click();
+    expect(act).toHaveBeenCalledOnce();
+    expect(await axeViolations(container)).toEqual([]);
+  });
   it('a listbox keeps one tab stop that follows the arrows; list rows carry aria-current and keep their actions', async () => {
     const onClick = vi.fn(); const act = vi.fn();
     const box = await mount(h(ui.PanelList, { ariaLabel: 'Projekty', role: 'listbox' },

@@ -290,14 +290,11 @@
     "components/cellCard.css": {
       "cardNoEdge": 1
     },
-    "components/changelog.css": {
-      "ownLine": 1
-    },
     "components/CodeEditor.tsx": {
       "accentFill": 2
     },
     "components/codeText.css": {
-      "ownLine": 4
+      "ownLine": 2
     },
     "components/colorPicker.css": {
       "uiOverride": 1
@@ -307,10 +304,6 @@
     },
     "components/conversationSearch.css": {
       "uiOverride": 2,
-      "ownLine": 6,
-      "ownRow": 2
-    },
-    "components/convExport.css": {
       "ownLine": 1
     },
     "components/db/db.css": {
@@ -325,37 +318,30 @@
       "ownLine": 1
     },
     "components/file-workspace.css": {
-      "uiOverride": 4,
-      "ownLine": 6,
-      "ownRow": 1,
+      "uiOverride": 3,
       "cardNoEdge": 1
     },
     "components/FileIcon.tsx": {
       "themeOnly": 2
     },
     "components/fileViews.css": {
-      "ownLine": 2,
+      "ownLine": 1,
       "ownRow": 1,
       "cardNoEdge": 3
     },
     "components/findReplace.css": {
-      "uiOverride": 2,
-      "ownLine": 1,
-      "ownRow": 1
+      "uiOverride": 2
     },
     "components/findWidget.css": {
       "uiOverride": 2,
       "ownLine": 1
     },
     "components/gitPanel.css": {
-      "uiOverride": 10,
-      "accentFill": 1,
-      "ownRow": 1,
+      "uiOverride": 9,
       "cardNoEdge": 1
     },
     "components/gitPublish.css": {
-      "uiOverride": 1,
-      "ownLine": 1
+      "uiOverride": 1
     },
     "components/grid.css": {
       "ownLine": 1
@@ -364,7 +350,7 @@
       "uiOverride": 1
     },
     "components/markdown.css": {
-      "ownLine": 6,
+      "ownLine": 4,
       "cardNoEdge": 1
     },
     "components/mcpAppDialog.css": {
@@ -373,10 +359,6 @@
     "components/modals.css": {
       "uiOverride": 2,
       "ownLine": 3
-    },
-    "components/monitorPanel.css": {
-      "uiOverride": 7,
-      "cardNoEdge": 1
     },
     "components/notes.css": {
       "ownLine": 2,
@@ -389,8 +371,7 @@
       "ownLine": 2
     },
     "components/projectExplorer.css": {
-      "ownLine": 3,
-      "ownRow": 1
+      "ownLine": 2
     },
     "components/projectIcon.css": {
       "ownLine": 1
@@ -497,7 +478,7 @@
       "ownRow": 2
     },
     "library/library.css": {
-      "ownLine": 3
+      "ownLine": 1
     },
     "models/ModelPicker.css": {
       "uiOverride": 5,
