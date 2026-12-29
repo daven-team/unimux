@@ -902,6 +902,31 @@ describe('the row of the list', () => {
     expect(inFront()).toBe(PROJECT);
   });
 
+  it('opens the settings of the agent that leads a group, not those of the group', async () => {
+    channels = [{ id: 'g', name: 'Release', projectId: 'p', leadAgentRef: OWN, memberAgentRefs: ['builtin:claude'], maxParallel: 3, maxAutoAssignmentsPerRequest: 8 }];
+    await act(async () => { await (await load('agent/channelIndex')).readChannels(); });
+    const ask = async () => { await act(async () => openAgentSettings(OWN, 'p')); await settle(); return [inFront(), q('agent-panel').dataset.kind]; };
+    const group = await chat(OWN, { channelId: 'g', title: 'Release' });
+    expect(q('agent-panel').dataset.kind).toBe('group');
+    // Its row in the panel of the group, then "Edit" in the list while another chat is in front.
+    expect(await ask()).toEqual([OWN, undefined]);
+    await chat('builtin:claude');
+    expect(await ask()).toEqual([OWN, undefined]);
+    const own = await chat(OWN);
+    await tell({ ...group, updatedAt: ++count });
+    await act(async () => ui.useAgentUi.setState({ visibleThreadId: group.id, draft: null }));
+    await settle();
+    expect(await ask()).toEqual([own.id, undefined]);
+    // Where it does its part in the group of another one, the chat is about the agent.
+    channels = [{ ...channels[0], leadAgentRef: 'builtin:claude', memberAgentRefs: [OWN] }];
+    await act(async () => { await (await load('agent/channelIndex')).readChannels(); });
+    await act(async () => ui.useAgentUi.setState({ visibleThreadId: group.id, draft: null }));
+    await settle();
+    expect(await ask()).toEqual([group.id, undefined]);
+    channels = [];
+    await act(async () => { await (await load('agent/channelIndex')).readChannels(); });
+  });
+
   it('leaves an archived chat, where nothing can be changed', async () => {
     await chat(OWN, { archived: true });
     await act(async () => openAgentSettings(OWN, 'p'));

@@ -4,6 +4,7 @@ import { createAlertSoundThrottle, createTurnDedupe, type AlertDecision } from '
 import { agentModeSettingsOf, type ChatThread } from '../../../shared/chat';
 import { isAskedByAgent, owesTo, sentToThread } from '../../../shared/agentTalk';
 import { chatAlertOf, decideChatAlert, tellsDone, type ChatAlert } from '../../../shared/chatAlerts';
+import { isGroupChat } from '../../../shared/conductor';
 import { raiseAgentAlert } from '../alerts';
 import { readAgentLooks } from '../catalog/agentLooks';
 import { getS } from '../store';
@@ -92,11 +93,11 @@ async function raise(threadId: string, alert: ChatAlert, decision: AlertDecision
  * The user wants to hear nothing of this chat; its state still shows in the list. The conversation of a group goes by the switch of
  * the group alone, as its settings show no other; the chat in which a member does its part goes by both.
  */
-function isQuiet({ agentRef, channelId }: ChatThread): boolean {
+function isQuiet(thread: ChatThread): boolean {
+  const { agentRef, channelId } = thread;
   const { agents } = agentModeSettingsOf(getS().settings);
   if (channelId !== undefined && agents?.[`channel:${channelId}`]?.isQuiet) return true;
-  const isOfGroup = channelId !== undefined && listChannels().some((channel) => channel.id === channelId && channel.leadAgentRef === agentRef);
-  return !isOfGroup && agents?.[agentRef]?.isQuiet === true;
+  return agents?.[agentRef]?.isQuiet === true && !listChannels().some((channel) => isGroupChat(thread, channel));
 }
 
 /** Alerts as the settings say; whether the user gets to see or hear it. */

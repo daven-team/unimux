@@ -1,7 +1,7 @@
 /** Where a chat works: a quiet button over the composer of one that can still go elsewhere, words in the head of any other. */
 import type { ChatThread } from '../../../shared/chat';
 import { homeOf } from '../../../shared/agentGroups';
-import { agentsOf, type ConductorChannel } from '../../../shared/conductor';
+import { agentsOf, isGroupChat, type ConductorChannel } from '../../../shared/conductor';
 import { addProjectFolder, switchProject } from '../actions';
 import { useI18n } from '../i18n';
 import { openChannel } from '../routines/conductorStore';
@@ -38,7 +38,7 @@ async function moveGroupChat(threadId: string, channel: ConductorChannel, projec
   const moved = listChannels().find((c) => c.id === channel.id);
   if (!moved) return;
   await openChannel(moved);
-  const next = listThreads({ projectId, agentRef: moved.leadAgentRef }).find((t) => t.channelId === moved.id);
+  const next = listThreads({ projectId, agentRef: moved.leadAgentRef }).find((t) => isGroupChat(t, moved));
   if (next) moveContent(threadId, next.id);
 }
 
@@ -83,7 +83,7 @@ function DraftProject({ draft }: { draft: DraftThread }) {
 }
 
 const canMove = (thread: ChatThread, channel: ConductorChannel | null): channel is ConductorChannel =>
-  channel !== null && channel.leadAgentRef === thread.agentRef && !agentsOf(channel).some((ref) => homeOf(ref) !== undefined) && !isGroupBegun(channel);
+  isGroupChat(thread, channel) && !agentsOf(channel).some((ref) => homeOf(ref) !== undefined) && !isGroupBegun(channel);
 
 /** The group of a chat that can still go to another project: it has begun once anything was said in one of its chats. */
 function useMovable(thread: ChatThread | undefined): ConductorChannel | null {

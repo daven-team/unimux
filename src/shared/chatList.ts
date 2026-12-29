@@ -10,7 +10,7 @@ import type { ChatThread } from './chat';
 import { tellsDone } from './chatAlerts';
 import type { FailKind } from './chatEvents';
 import { parseAgentRef } from './catalog';
-import { agentName, agentsOf, type ConductorChannel } from './conductor';
+import { agentName, agentsOf, isGroupChat, type ConductorChannel } from './conductor';
 import type { MessageKey, MessageParams } from './i18n';
 import { foldText } from './noteTools';
 import { wordOf, type AppState } from './stateMarks';
@@ -175,7 +175,7 @@ type Threads = ReadonlyMap<string, ChatThread>;
 const byId = <T extends { id: string }>(all: readonly T[]): ReadonlyMap<string, T> => new Map(all.map((one) => [one.id, one]));
 
 const leadOf = (channel: ConductorChannel, threads: Iterable<ChatThread>): ChatThread | null =>
-  [...threads].find((t) => t.channelId === channel.id && t.agentRef === channel.leadAgentRef && !t.archived) ?? null;
+  [...threads].find((t) => isGroupChat(t, channel) && !t.archived) ?? null;
 
 /** The group a chat belongs to. Whoever left it took their chats along. */
 function channelOf(t: ChatThread, channels: Channels): ConductorChannel | undefined {

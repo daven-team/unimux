@@ -1,20 +1,23 @@
 /** Opens the settings of an agent from its row in the list: the tab of its settings beside a chat with it. */
+import type { ChatThread } from '../../../shared/chat';
+import { isGroupChat } from '../../../shared/conductor';
 import { openAgentEditor } from '../catalog/agentEditorHost';
 import { openRight } from '../shell/rightPanelStore';
 import { showTerminalTabs } from '../files';
 import { findAgent } from './agentDirectory';
 import { openDraft, openThread, useAgentUi } from './agentUi';
+import { listChannels } from './channelIndex';
 import { getThread, listThreads } from './threadIndex';
 
-/** Its chat in front stays there, else its last one comes, else an empty one. */
+/** Its chat in front stays there, else its last one comes, else an empty one. Beside the conversation of a group stand the settings of the group. */
 function showChatWith(agentRef: string): void {
-  const isIts = (chat: { agentRef: string } | null | undefined): boolean => chat?.agentRef === agentRef;
+  const isIts = (chat: ChatThread): boolean => chat.agentRef === agentRef && !listChannels().some((channel) => isGroupChat(chat, channel));
   const { visibleThreadId, draft } = useAgentUi.getState();
   const front = visibleThreadId ? getThread(visibleThreadId) : undefined;
   // A page may cover it. In an archived one the model cannot be changed.
   if (front && isIts(front) && !front.archived) return openThread(front.id);
-  if (isIts(draft)) return showTerminalTabs();
-  const [last] = listThreads({ agentRef });
+  if (draft?.agentRef === agentRef) return showTerminalTabs();
+  const last = listThreads({ agentRef }).find(isIts);
   if (last) openThread(last.id);
   else openDraft(agentRef);
 }
