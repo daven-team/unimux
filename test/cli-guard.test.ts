@@ -31,6 +31,11 @@ describe('guardEnv', () => {
     expect(roots.some((root) => homedir() === root)).toBe(false);
   });
 
+  it.runIf(windows)('keeps the app mute, whatever else its pages are started with', () => {
+    expect(guard({}).WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS).toBe('--mute-audio');
+    expect(guard({ WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--lang=pl' }).WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS).toBe('--lang=pl --mute-audio');
+  });
+
   it('never leaves the real ~/.codex, also when a script takes CODEX_HOME out', () => {
     expect(guard({ CODEX_HOME: null }).CODEX_HOME).toBe(join(scratch, 'home', '.codex'));
     expect(guard({ CODEX_HOME: at('.codex') }).CODEX_HOME).toBe(join(scratch, 'home', '.codex'));

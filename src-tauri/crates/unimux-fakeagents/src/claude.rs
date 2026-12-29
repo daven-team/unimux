@@ -127,6 +127,11 @@ impl Session {
         self.frame("system", json!({ "subtype": "status", "status": "compacting" }))
     }
 
+    /// ASSUMED from the CLI's own schema, no recording: the end of a `/compact` that did not work.
+    pub fn compact_failed(&self, why: &str) -> Value {
+        self.frame("system", json!({ "subtype": "status", "status": null, "compact_result": "failed", "compact_error": why }))
+    }
+
     /// The conversation is a summary from here on.
     pub fn compact_boundary(&self, before: u64, after: u64) -> Value {
         let metadata = json!({ "trigger": "manual", "pre_tokens": before, "post_tokens": after });
@@ -349,6 +354,23 @@ pub fn side_answer(text: &str, synthetic: bool) -> Value {
 
 /// ASSUMED: the tokens of the instructions and the tools, before any message and after a summary.
 pub const EMPTY_CONTEXT: u64 = 18_000;
+
+/// The tokens of the conversation after an answer with `usage`.
+pub fn conversation(usage: &Value) -> u64 {
+    let read = ["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens"];
+    read.iter().filter_map(|key| usage[key].as_u64()).sum()
+}
+
+/// The tokens of the conversation in the session file `path`: after its last answer or summary.
+pub fn saved_context(path: &Path) -> Option<u64> {
+    let text = std::fs::read_to_string(path).ok()?;
+    let lines = text.lines().filter_map(|line| serde_json::from_str::<Value>(line).ok());
+    let told = |line: Value| match &line["message"]["usage"] {
+        Value::Object(_) => Some(conversation(&line["message"]["usage"])),
+        _ => line["compact_metadata"]["post_tokens"].as_u64(),
+    };
+    lines.filter_map(told).rfind(|used| *used > 0)
+}
 
 /// CAPTURED from 2.1.358: how a `/compact` ends that finds no message.
 pub const NOTHING_TO_COMPACT: &str = "Error: No messages to compact";

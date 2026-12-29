@@ -528,6 +528,10 @@ async fn pi_tells_how_full_the_conversation_is_and_compacts_it() {
     assert_eq!(notices_of(&events), ["chat.compacted 900 1280"]);
     assert!(events.iter().any(|e| matches!(e, ThreadEvent::Activity { activity: Activity::Compacting })), "{events:?}");
     assert!(events.iter().any(is_context(Some(900))));
+    // Opened again, Pi does not know the number before its next answer: the one of the summary still holds.
+    h.svc.close(&t).await.unwrap();
+    h.svc.ask_aside(&t, "still there?".into()).await.unwrap();
+    assert_eq!(h.svc.thread(&t).unwrap().context.map(|c| c.used), Some(900));
     h.say(&t, "two").await;
     h.until(&t, "context", is_context(Some(1280))).await;
 }
@@ -541,6 +545,8 @@ async fn a_summary_pi_makes_by_itself_is_a_notice() {
     let t = h.thread().await;
     h.say(&t, "one").await;
     h.until(&t, "notice", |e| matches!(e, ThreadEvent::Notice { key, .. } if key == "chat.compacted")).await;
+    // Asked after it, Pi knows no number: the ring shows what the summary left.
+    h.until(&t, "context", is_context(Some(5_000))).await;
 }
 
 #[tokio::test]

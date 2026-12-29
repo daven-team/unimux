@@ -275,6 +275,11 @@ impl Tokens {
         Tokens(counts)
     }
 
+    /// After a summary: the last request is what the server reckons is left, without its parts.
+    pub fn left(tokens: u64) -> Tokens {
+        Tokens([0, 0, 0, 0, tokens])
+    }
+
     pub fn add(&mut self, other: Tokens) {
         self.0.iter_mut().zip(other.0).for_each(|(sum, n)| *sum += n);
     }
@@ -294,11 +299,6 @@ impl Tokens {
 /// one model call).
 pub fn token_usage(last: Tokens, total: Tokens) -> Value {
     json!({ "last": last.wire(), "total": total.wire(), "modelContextWindow": CONTEXT_WINDOW })
-}
-
-/// The `tokenUsage` after a summary: the total stays, and the last request is what the server reckons is left.
-pub fn token_usage_left(left: u64, total: Tokens) -> Value {
-    token_usage(Tokens([0, 0, 0, 0, left]), total)
 }
 
 /// A rate limit snapshot from the scenario's `{"primary","secondary"}` windows, each
@@ -380,6 +380,7 @@ pub mod rollout {
         pub provider: Option<String>,
         pub model: Option<String>,
         pub effort: Value,
+        pub last: Tokens,
         pub total: Tokens,
     }
 
@@ -396,6 +397,7 @@ pub mod rollout {
                 saved.effort = payload["effort"].clone();
             }
             if payload["type"] == "token_count" {
+                saved.last = Tokens::read(&payload["info"]["last_token_usage"]);
                 saved.total = Tokens::read(&payload["info"]["total_token_usage"]);
             }
         }

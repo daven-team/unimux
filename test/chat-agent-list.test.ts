@@ -251,6 +251,21 @@ describe('agent list', () => {
     expect(await axeViolations(q('agent-list'))).toEqual([]);
   });
 
+  it('goes back from an empty chat to the one chat of the agent, which has no row but that of the agent', async () => {
+    await have(t('kept'));
+    await click(q('agent-item-builtin-claude'));
+    await act(async () => { ui.openDraft('builtin:claude'); });
+    expect(items('thread-item-')).toEqual([]);
+    await click(q('agent-item-builtin-claude'));
+    expect([ui.useAgentUi.getState().visibleThreadId, ui.useAgentUi.getState().draft]).toEqual(['kept', null]);
+    // With more of them each has its row, and the empty chat stays.
+    await have(t('second', { createdAt: 2, updatedAt: 2 }));
+    await act(async () => { ui.openDraft('builtin:claude'); });
+    await click(q('agent-item-builtin-claude'));
+    expect(ui.useAgentUi.getState().draft).not.toBeNull();
+    expect(items('thread-item-').sort()).toEqual(['kept', 'second']);
+  });
+
   it('renames a thread in its row from its menu, without opening it', async () => {
     await have(t('Prices'), t('Docs', { createdAt: 2 }));
     await press(q('agent-item-builtin-claude'), 'ArrowRight');

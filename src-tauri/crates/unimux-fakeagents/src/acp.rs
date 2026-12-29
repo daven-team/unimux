@@ -30,7 +30,7 @@ pub const NO_SUMMARY_ENV: &str = "UNIMUX_FAKE_ACP_NO_SUMMARY";
 pub const NO_SUMMARY: &str = "Compression failed: the model is overloaded.";
 
 /// The window that goes with [`COMMANDS_ENV`].
-pub const SUMMARY_WINDOW: u64 = 1_000;
+pub const SUMMARY_WINDOW: u64 = 200_000;
 
 /// `1`: the generic agent has its models as an option, the first of them with one for its efforts.
 /// `kept`: the same, and a session that is loaded has the effort `high` from before.

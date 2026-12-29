@@ -8,8 +8,7 @@
 //! - `{"toolEnd":{"text"?,"output"?,"exitCode"?,"details"?,"isError"?}}` its result; `output` and `exitCode` are those of a
 //!   command, which fails with a code other than 0,
 //! - `{"lateSteer":true}` ends the turn after the client has steered it and before Pi has read that message,
-//! - `{"summary":{"tokensBefore","estimatedTokensAfter"}}` Pi sums the conversation up by itself, `{"compactMs":n}` how long
-//!   the summary takes that the client asks for later,
+//! - `{"summary":{"tokensBefore","estimatedTokensAfter"}}` Pi sums the conversation up by itself,
 //! - `{"end":{"usage"?,"error"?}}` ends the turn, with the usage of the last message or the error of its request.
 //!
 //! The first model thinks, with the levels of Pi up to `high`. The second one takes no level; an answer to its choice is an
@@ -20,12 +19,14 @@
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Value, json};
 use unimux_fakeagents::rpc::{self, Init};
 use unimux_fakeagents::transcript::append_jsonl;
-use unimux_fakeagents::{Answer, Driver, FakeLog, Flow, Outcome, Script, Vars, random_uuid, run, stdin_messages, write_stdout};
+use unimux_fakeagents::{
+    Answer, Driver, FakeLog, Flow, Outcome, Script, Summaries, Vars, random_uuid, run, stdin_messages, write_stdout,
+};
 
 const BINARY: &str = "fake-pi";
 /// The provider of every model of the fake, and the ids of its models: one with a slash, as several providers have them.
@@ -80,7 +81,7 @@ struct Pi {
     messages: usize,
     /// The tokens of the conversation; `None` after a summary, until the next answer.
     context: Option<u64>,
-    compact_ms: u64,
+    summaries: Summaries,
     model: String,
     level: String,
     turn: Turn,
@@ -98,6 +99,19 @@ impl Pi {
         let home = std::env::var_os("PI_CODING_AGENT_DIR").filter(|d| !d.is_empty()).map(PathBuf::from);
         let is_kept = !argv.iter().any(|a| a == "--no-session");
         let file = home.filter(|_| is_kept).map(|home| home.join("sessions").join(format!("{session}.jsonl")));
+        let saved: Vec<Value> = file
+            .as_ref()
+            .and_then(|f| std::fs::read_to_string(f).ok())
+            .map_or_else(Vec::new, |text| text.lines().filter_map(|line| serde_json::from_str(line).ok()).collect());
+        // READ in its docs: after a summary it does not know the tokens before the next answer, also in a session it opens again.
+        let mut context = Some(0);
+        for line in &saved {
+            match line["message"]["usage"]["totalTokens"].as_u64() {
+                _ if line["type"] == "compaction" => context = None,
+                Some(used) if used > 0 => context = Some(used),
+                _ => {}
+            }
+        }
         let model = value("--model").unwrap_or_else(|| format!("{PROVIDER}/{}", MODELS[0].0));
         let script = Script::from_env(BINARY)?;
         let init = rpc::run_init(&script, &argv)?;
@@ -115,11 +129,11 @@ impl Pi {
             init,
             script,
             vars,
-            messages: file.as_ref().and_then(|f| std::fs::read_to_string(f).ok()).map_or(0, |text| text.lines().count()),
+            messages: saved.iter().filter(|line| line["type"] == "message").count(),
             session,
             file,
-            context: Some(0),
-            compact_ms: 0,
+            context,
+            summaries: Summaries::default(),
             model: model.strip_prefix("fake/").unwrap_or(&model).to_string(),
             level: "medium".into(),
             turn: Turn::default(),
@@ -214,13 +228,22 @@ impl Pi {
             }
             // READ in its docs, no recording: the answer comes at the end, and an `abort` does not stop it.
             "compact" if self.messages == 0 => Err("Nothing to compact (session too small)".into()),
+            "compact" if self.context.is_none() => Err("Already compacted".into()),
             "compact" => {
                 let result =
                     json!({ "summary": "s", "firstKeptEntryId": "e", "tokensBefore": self.context, "estimatedTokensAfter": 900 });
                 write_stdout(&json!({ "type": "compaction_start", "reason": "manual" }));
-                std::thread::sleep(Duration::from_millis(self.compact_ms));
-                self.summed_up("manual", &result);
-                Ok(result)
+                std::thread::sleep(self.summaries.lasts);
+                if let Some(why) = self.summaries.fails.clone() {
+                    // ASSUMED: it ends as one that worked, with the reason in place of the result.
+                    write_stdout(
+                        &json!({ "type": "compaction_end", "reason": "manual", "errorMessage": why, "aborted": false, "willRetry": false }),
+                    );
+                    Err(why)
+                } else {
+                    self.summed_up("manual", &result);
+                    Ok(result)
+                }
             }
             "get_session_stats" => {
                 Ok(json!({ "contextUsage": { "tokens": self.context, "contextWindow": 100_000, "percent": null } }))
@@ -233,6 +256,9 @@ impl Pi {
 
     fn summed_up(&mut self, reason: &str, result: &Value) {
         self.context = None;
+        self.write_session(
+            &json!({ "type": "compaction", "summary": result["summary"], "tokensBefore": result["tokensBefore"] }),
+        );
         write_stdout(
             &json!({ "type": "compaction_end", "reason": reason, "result": result, "aborted": false, "willRetry": false }),
         );
@@ -286,8 +312,12 @@ impl Pi {
 
     fn save(&mut self, message: &Value) {
         self.messages += 1;
+        self.write_session(&json!({ "type": "message", "message": message }));
+    }
+
+    fn write_session(&self, line: &Value) {
         if let Some(file) = &self.file
-            && let Err(e) = append_jsonl(file, &[json!({ "type": "message", "message": message })])
+            && let Err(e) = append_jsonl(file, std::slice::from_ref(line))
         {
             eprintln!("{BINARY}: {}: {e}", file.display());
         }
@@ -436,6 +466,9 @@ impl Driver for Pi {
     }
 
     fn custom(&mut self, step: &str, value: &Value) -> Result<(), String> {
+        if self.summaries.set(step, value) {
+            return Ok(());
+        }
         match step {
             "thinking" => {
                 let index = self.block_index();
@@ -478,7 +511,6 @@ impl Driver for Pi {
                 }
                 self.tool_result(result, is_error);
             }
-            "compactMs" => self.compact_ms = value.as_u64().unwrap_or(0),
             "summary" => {
                 write_stdout(&json!({ "type": "compaction_start", "reason": "threshold" }));
                 self.summed_up("threshold", value);

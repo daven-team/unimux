@@ -66,6 +66,9 @@ export const SCRIPTS = [
   // Agent mode against the fake providers (fake-providers.mjs builds them once): `window.mc.chat`, and the chat on the screen.
   { file: 'verify-chat-backend.mjs', timeout: 15 },
   { file: 'verify-chat.mjs', timeout: 20 },
+  // The context of a chat (ring, "Kompaktuj", "Nowy czat") and the question at its side, with each of the four agents.
+  { file: 'verify-context.mjs', timeout: 5 },
+  { file: 'verify-aside.mjs', timeout: 5 },
   // The limits for agents starting agents and "Stop all agents", with the same fake providers.
   { file: 'verify-agent-caps.mjs', timeout: 15 },
   // The conductor: channels, routing, member worktrees and their removal, with the same fake providers.

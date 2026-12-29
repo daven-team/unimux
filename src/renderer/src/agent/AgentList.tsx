@@ -146,11 +146,11 @@ function AgentRows({ row: { agent, chats }, group, groups, drag, step, projectNa
     ...(today === null ? [] : [tr('Dzisiaj: {cost}', { cost: today })]),
   ].join('\n') || undefined;
 
-  /** A second click on the agent whose chat is open changes nothing. */
+  /** A second click on the agent whose chat is open changes nothing. An empty chat hides no way back: one chat alone has no row but this. */
   function openAgent(): void {
     onOpen();
-    if (isDraft || chats.some((t) => t.id === visibleId)) return chooseAppMode('agent');
     const chat = chatToOpen(chats, shownThreadsOf(agentModeSettingsOf(getS().settings)));
+    if (isDraft && (canFold || !chat) || chats.some((t) => t.id === visibleId)) return chooseAppMode('agent');
     if (chat) goToThread(chat.id);
     else if (broken) openAgentEditor({ agentRef, projectId });
     else if (!gone) newChat(agentRef);
