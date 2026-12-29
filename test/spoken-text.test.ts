@@ -116,6 +116,7 @@ describe('the parts of the voice', () => {
     expect(['OK', 'App.tsx', ''].map(guessLanguage)).toEqual([null, null, null]);
     // The small words of one language are often those of another one, too.
     expect(['Chodzi o to, a nie o tamto.', 'To zmiana o 3 linie, a nie o 30.', 'Pytam o port, a nie o adres.', 'Zapytaj o nazwę, a potem o hasło.'].map(guessLanguage)).toEqual(['pl', 'pl', 'pl', 'pl']);
+    expect(guessLanguage('Which database should I use?')).toBe('en');
     expect(guessLanguage('Wersja 1.2 idzie do sklepu, a 1.3 do testu.')).not.toBe('pt');
   });
 

@@ -303,7 +303,7 @@ export const fitsPart = (length: number, next: number, isFirst: boolean): boolea
  *  for one alone it would take short sentences of the others. */
 const MARKS: Record<Language, { letters: RegExp; words: Set<string> }> = {
   pl: { letters: /[ąęłńśźż]/g, words: new Set('i a o w z na do nie się jest to że oraz lub dla po jak przez od czy już tylko te ten ta są tak przy pod bez co aby może mam gotowe zmiany'.split(' ')) },
-  en: { letters: /(?!)/g, words: new Set('the a and is of to it you with this for that are was not have be in on from can will your all has now if'.split(' ')) },
+  en: { letters: /(?!)/g, words: new Set('the a i do which what how should and is of to it you with this for that are was not have be in on from can will your all has now if'.split(' ')) },
   de: { letters: /[äöüß]/g, words: new Set('der die das und ist nicht ich ein eine mit für auf den dem zu von es im sind werden wird auch noch habe wurde'.split(' ')) },
   es: { letters: /[ñ¿¡]/g, words: new Set('el la los las que y a o no es en un una con para por del se no está son ya más pero como todo he'.split(' ')) },
   fr: { letters: /[çèêœûîùë]/g, words: new Set('le la les a à en et est des un une pour dans que vous je ce pas sur avec du au sont plus il nous tout'.split(' ')) },
