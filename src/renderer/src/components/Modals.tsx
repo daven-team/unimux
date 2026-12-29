@@ -4,7 +4,6 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'rea
 import { describeLayout } from '../../../shared/layout';
 import { deleteArchived, getProfile, PROJECT_COLORS, updateProject } from '../../../shared/state';
 import { fuzzyFilter } from '../../../shared/fuzzy';
-import { normalizePanelWidth } from '../../../shared/panels';
 import { providerDisplayName } from '../../../shared/providers';
 import { splitAddress } from '../../../shared/linkTrust';
 import type { ProjectIcon, SessionInfo } from '../../../shared/types';
@@ -28,7 +27,7 @@ import { formatAgo } from '../../../shared/i18n';
 import { fillSnippetVars } from '../../../shared/snippetVars';
 import { fillTokens } from './PanelEmpty';
 import {
-  Badge, Button, Callout, Checkbox, CodeBox, ConfirmDialog, Dialog as UiDialog, EmptyState, Field, Icon, IconButton, Input, Item, Kbd, PanelList, SearchField, SegmentedControl, Swatches,
+  Badge, Button, Callout, Checkbox, CodeBox, ConfirmDialog, Dialog as UiDialog, EmptyState, Field, Icon, Input, Item, Kbd, PanelList, SearchField, SegmentedControl, Swatches,
 } from '../ui';
 import { MoreButton } from '../ui/MoreButton';
 import './modals.css';
@@ -166,7 +165,7 @@ function ChoiceDialog({ dialog }: { dialog: ConfirmState }) {
         ))}
       </>}
     >
-      {address && <CodeBox className="modals-confirm-url">{address.before}<b>{address.host}</b>{address.after}</CodeBox>}
+      {address && <CodeBox className="modals-confirm-url"><span className="modals-quiet">{address.before}</span><b>{address.host}</b><span className="modals-quiet">{address.after}</span></CodeBox>}
       {dialog.body && <div id={textId} className="modals-confirm-text">{dialog.body}</div>}
       {dialog.groups && dialog.groups.length > 0 && (
         <ul data-testid="uw-groups" className="uw-groups">
@@ -279,10 +278,11 @@ function HistoryModal({ projectId }: { projectId: string }) {
                 {t.cells.length > 6 && <span>+{t.cells.length - 6}</span>}
                 <span>{formatAgo(language, t.closedAt)}</span>
               </>}
-              actions={<>
-                <Button size="sm" onClick={() => go(() => restoreArchived(projectId, t.id))}>{tr("Przywróć")}</Button>
-                <IconButton size="sm" icon="close" label={tr("Usuń z historii")} onClick={() => update((st) => deleteArchived(st, projectId, t.id))} />
-              </>}
+              actions={<MoreButton size="sm" label={`${tr('Więcej')}: ${t.name}`} items={[
+                { id: 'restore', label: tr("Przywróć"), onSelect: () => go(() => restoreArchived(projectId, t.id)) },
+                { separator: true },
+                { id: 'forget', label: tr("Usuń z historii"), danger: true, onSelect: () => update((st) => deleteArchived(st, projectId, t.id)) },
+              ]} />}
             />
           ))}
         </PanelList>
@@ -304,13 +304,11 @@ function HistoryModal({ projectId }: { projectId: string }) {
                 {openIds.has(x.id) && <Badge tone="accent">{tr("otwarta")}</Badge>}
                 <span>{formatAgo(language, x.updatedAt)}</span>
               </>}
-              actions={isActive && <>
-                <Button size="sm" onClick={() => go(() => resumeSession(x, 'newTab'))}>{tr("Nowa zakładka")}</Button>
-                <MoreButton size="sm" items={[
-                  { id: 'newCell', label: tr("Nowa komórka"), onSelect: () => go(() => resumeSession(x, 'newCell')) },
-                  ...(focused ? [{ id: 'cell', label: tr("W aktywnej"), onSelect: () => go(() => resumeSession(x, 'cell')) }] : []),
-                ]} />
-              </>}
+              actions={isActive && <MoreButton size="sm" label={`${tr('Więcej')}: ${x.title}`} items={[
+                { id: 'newTab', label: tr("Nowa zakładka"), onSelect: () => go(() => resumeSession(x, 'newTab')) },
+                { id: 'newCell', label: tr("Nowa komórka"), onSelect: () => go(() => resumeSession(x, 'newCell')) },
+                ...(focused ? [{ id: 'cell', label: tr("W aktywnej"), onSelect: () => go(() => resumeSession(x, 'cell')) }] : []),
+              ]} />}
             />
           ))}
         </PanelList>
@@ -359,7 +357,6 @@ function readIcon(file: File): Promise<string> {
 function ProjectEditor({ projectId }: { projectId: string }) {
   const { tr } = useI18n();
   const project = useStore((st) => st.s.projects.find((p) => p.id === projectId));
-  const listWidth = useStore((st) => normalizePanelWidth(st.s.sidebarWidth, 'sidebar'));
   const [name, setName] = useState(project?.name ?? '');
   const [color, setColor] = useState(project?.color ?? PROJECT_COLORS[0]);
   const [icon, setIcon] = useState<ProjectIcon | undefined>(project?.icon);
@@ -433,12 +430,6 @@ function ProjectEditor({ projectId }: { projectId: string }) {
           </div>
         </div>
         {error && <Callout tone="danger">{error}</Callout>}
-        <Group label={tr("Podgląd na liście projektów")}>
-          {/* As wide as the list of the sidebar (the dialog renders outside the parts that carry its width). */}
-          <div className="modals-project-sample" style={{ width: listWidth }}>
-            <Item selected media={<><Icon name="grip" size={12} /><ProjectIconView project={preview} /></>} title={name.trim() || tr("Nazwa projektu")} />
-          </div>
-        </Group>
         <Group label={tr("Kolor")}>
           <Swatches ariaLabel={tr("Kolor")} colors={PROJECT_COLORS} value={color} onPick={setColor} />
         </Group>

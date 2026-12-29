@@ -328,8 +328,8 @@ function NewKeyDialog({ tabId, onClose, onCreated }: { tabId: string; onClose: (
   };
   return (
     <RedisDialog title={tr('Nowy klucz')} onClose={onClose} actions={<>
-      <Button size="sm" onClick={onClose}>{tr('Anuluj')}</Button>
-      <Button testId="redis-create" variant="primary" size="sm" disabled={busy} onClick={() => void create()}>{tr('Utwórz')}</Button>
+      <Button onClick={onClose}>{tr('Anuluj')}</Button>
+      <Button testId="redis-create" variant="primary" disabled={busy} onClick={() => void create()}>{tr('Utwórz')}</Button>
     </>}>
       <Field label={tr('Nazwa klucza')}><Input testId="redis-new-name" autoFocus value={key} onChange={setKey} /></Field>
       <div className="ui-field"><span className="ui-field__label">{tr('Typ')}</span>
@@ -393,8 +393,8 @@ function PatternDeleteDialog({ tabId, initial, type, where, onClose, onDeleted }
   const countText = ready ? (count.complete ? String(count.count) : tr('co najmniej {count}', { count: count.count })) : '';
   return (
     <RedisDialog title={tr('Usuń klucze wg wzorca')} onClose={cancel} actions={<>
-      <Button size="sm" onClick={cancel}>{step === 'idle' ? tr('Anuluj') : tr('Przerwij')}</Button>
-      <Button testId="redis-pattern-run" variant={ready ? 'danger' : 'primary'} size="sm" disabled={step !== 'idle' || offline || empty === effective} onClick={() => void run()}>
+      <Button onClick={cancel}>{step === 'idle' ? tr('Anuluj') : tr('Przerwij')}</Button>
+      <Button testId="redis-pattern-run" variant={ready ? 'danger' : 'primary'} disabled={step !== 'idle' || offline || empty === effective} onClick={() => void run()}>
         {!ready ? tr('Policz klucze') : tr('Usuń {count} kluczy', { count: countText })}
       </Button>
     </>}>

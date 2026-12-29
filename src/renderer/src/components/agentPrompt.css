@@ -2,7 +2,7 @@
 .agent-prompt > .ui-dialog__body { display: flex; flex-direction: column; gap: var(--space-5); }
 .agent-prompt-text { flex: none; min-height: 96px; }
 .agent-prompt-options { display: flex; flex-wrap: wrap; gap: var(--space-3) var(--space-6); }
-.agent-prompt-quick { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.agent-prompt-quick { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-left: calc(-1 * var(--space-4)); }
 .agent-prompt-targets { display: flex; flex-direction: column; gap: var(--space-1); max-height: 300px; margin: 0; padding: 0; overflow: auto; list-style: none; }
 .agent-prompt-row {
   display: grid; flex: none; grid-template-columns: minmax(0, 1fr) auto minmax(84px, max-content); align-items: center; gap: var(--space-5);

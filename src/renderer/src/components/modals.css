@@ -5,11 +5,13 @@
 .modals-form { display: flex; flex-direction: column; gap: var(--space-5); }
 .modals-note { margin: 0; color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.6; }
 .modals-note code { color: var(--syntax-literal); font-family: var(--font-mono); font-size: var(--text-xs); }
-.modals-foot-left { margin-right: auto; }
+/* A quiet button at the start of the foot: its words in line with the text over it. */
+.modals-foot-left { margin: 0 auto 0 calc(-1 * var(--space-5)); }
 
 /* The confirm: its text, the address of the link question and the check under both. */
 .modals-confirm-text { color: var(--text-secondary); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
 .modals-confirm-url { margin-bottom: var(--space-5); }
+.modals-quiet { color: var(--text-secondary); }
 .modals-confirm-url b { font-weight: var(--weight-semibold); }
 .modals-confirm-check { margin-top: var(--space-5); }
 /* A long answer ("remove anyway: ...") names what is lost, so it wraps instead of being cut. */
@@ -29,11 +31,11 @@
   outline: 1px solid var(--focus-line); outline-offset: 1px; box-shadow: var(--focus-ring);
 }
 
-/* The project editor: the icon (a button that picks an image) beside the name, and the row as the project list shows it. */
+/* The project editor: the icon (a button that picks an image) beside the name. */
 .modals-project-head { display: flex; align-items: flex-start; gap: var(--space-6); }
 .modals-project-main { display: flex; flex: 1; flex-direction: column; gap: var(--space-2); min-width: 0; }
 .modals-project-path { overflow: hidden; color: var(--text-secondary); font-size: var(--text-xs); text-overflow: ellipsis; white-space: nowrap; }
-.modals-project-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.modals-project-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-2); }
 .modals-avatar { flex: none; margin-top: var(--space-7); }
 .modals-avatar > button { position: relative; display: block; margin: 0; padding: 0; border: 0; border-radius: var(--radius-lg); background: transparent; cursor: pointer; }
 .modals-avatar-edit {
@@ -41,5 +43,3 @@
   width: var(--control-h-xs); height: var(--control-h-xs); box-sizing: border-box; border: 1px solid var(--border-subtle);
   border-radius: var(--radius-sm); background: var(--surface-field); color: var(--text-primary);
 }
-.modals-project-sample { max-width: 100%; }
-.modals-project-sample .ui-item-media { gap: var(--space-3); }

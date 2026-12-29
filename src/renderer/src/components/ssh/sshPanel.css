@@ -8,7 +8,7 @@
 .ssh-tree [data-host-id].is-selected > .ui-tree-row__actions { display: inline-flex; }
 
 /* The chevron of a group stands after its name and shows under the pointer and while the group is folded. */
-.ssh-tree .ssh-panel-group { background: none; color: var(--text-muted); font-size: var(--text-xs); font-weight: var(--weight-medium); }
+.ssh-tree .ssh-panel-group { background: none; color: var(--text-secondary); font-size: var(--text-xs); font-weight: var(--weight-medium); }
 .ssh-tree .ssh-panel-group:not(:first-child) { margin-top: var(--space-4); }
 .ssh-panel-group > .ui-tree-row__chevron { order: 2; }
 .ssh-panel-group > .ui-tree-row__text { flex: 0 1 auto; padding-left: var(--space-2); }

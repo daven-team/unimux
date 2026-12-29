@@ -95,10 +95,10 @@ function SecretBody({ dialog }: { dialog: Extract<McpDialog, { kind: 'secret' }>
   return <>
     <Asker dialog={dialog} />
     <p className="mcp-app-text">{tr(secretHeading(prompt.kind), { target: visibleText(dialog.target), name })}</p>
+    <p className="mcp-app-hint">{tr('unimux nie przekazuje haseł agentowi.')}</p>
     {prompt.kind === 'hostKey' ? <HostKeyPrompt key={prompt.id} cellId={dialog.cell} prompt={prompt} respond={respond} safeFocus />
       : prompt.kind === 'dbPassword' ? <DbPasswordPrompt key={prompt.id} sessionId={dialog.cell} prompt={prompt} respond={respond} safeFocus />
         : <AuthPrompt key={prompt.id} cellId={dialog.cell} prompt={prompt} storage={storage} respond={respond} safeFocus />}
-    <p className="mcp-app-hint">{tr('unimux nie przekazuje haseł agentowi.')}</p>
   </>;
 }
 

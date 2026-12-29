@@ -180,7 +180,7 @@ describe('the history', () => {
     await act(async () => { store.setUi({ settingsActive: true, modal: { kind: 'history', projectId: 'p' } }); });
     await click(tid('dialog-history')!.querySelectorAll('[role="tab"]')[1]);
     expect(store.getUi().settingsActive).toBe(true);
-    await click(tid('dialog-history')!.querySelector('[role="listitem"] button')!);
+    await click(tid('dialog-history')!.querySelector('[role="listitem"]')!);
     expect(store.getUi()).toMatchObject({ settingsActive: false, modal: null });
     expect(store.getS().projects[0].tabs).toHaveLength(1);
   });

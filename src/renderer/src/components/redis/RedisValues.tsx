@@ -824,8 +824,8 @@ function StreamAddDialog({ p, slot, onClose, onDone }: { p: ValueProps; slot: st
   };
   return (
     <RedisDialog title={tr('Nowy wpis strumienia')} onClose={onClose} actions={<>
-      <Button size="sm" onClick={onClose}>{tr('Anuluj')}</Button>
-      <Button testId="redis-xadd" variant="primary" size="sm" disabled={offline} onClick={() => void submit()}>{tr('Dodaj')}</Button>
+      <Button onClick={onClose}>{tr('Anuluj')}</Button>
+      <Button testId="redis-xadd" variant="primary" disabled={offline} onClick={() => void submit()}>{tr('Dodaj')}</Button>
     </>}>
       <Field label={tr('Identyfikator (* = nadany przez serwer)')}><Input className="redis-mono" value={id} onChange={setId} /></Field>
       {fields.map(([f, v], i) => (
@@ -857,8 +857,8 @@ function StreamTrimDialog({ p, length, onClose, onDone }: { p: ValueProps; lengt
   };
   return (
     <RedisDialog title={tr('Przytnij strumień')} onClose={onClose} actions={<>
-      <Button size="sm" onClick={onClose}>{tr('Anuluj')}</Button>
-      <Button variant="danger" size="sm" disabled={offline} onClick={() => void submit()}>{tr('Przytnij…')}</Button>
+      <Button onClick={onClose}>{tr('Anuluj')}</Button>
+      <Button variant="danger" disabled={offline} onClick={() => void submit()}>{tr('Przytnij…')}</Button>
     </>}>
       <SegmentedControl testId="redis-seg" className="redis-seg" size="sm" ariaLabel={tr('Przytnij strumień')} value={strategy} onChange={setStrategy}
         options={[{ value: 'maxlen', label: tr('Zostaw N najnowszych') }, { value: 'minid', label: tr('Usuń starsze niż id') }]} />

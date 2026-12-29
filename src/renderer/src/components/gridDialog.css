@@ -1,7 +1,7 @@
 /* The window of a new grid (GridDialog.tsx): how many cells, who, the preview that is the form, and what is folded: the table of
    the cells and the own layout. In a low window the preview gives way, so the buttons stay in sight. */
 .grid-dialog > .ui-dialog__body { display: flex; flex-direction: column; gap: var(--space-6); }
-.grid-dialog-more { margin-right: auto; }
+.grid-dialog-more { margin: 0 auto 0 calc(-1 * var(--space-4)); }
 .grid-dialog-label { color: var(--text-secondary); font-size: var(--text-sm); }
 
 .layout-drawing { flex: none; }

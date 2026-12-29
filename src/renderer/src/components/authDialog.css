@@ -8,7 +8,7 @@
 .auth-row > :first-child { flex: 1; min-width: 0; }
 .auth-row > .ui-button { flex: none; }
 .auth-wait { display: flex; align-items: center; gap: var(--space-4); color: var(--text-secondary); }
-.auth-foot-left { margin-right: auto; }
+.auth-foot-left { margin: 0 auto 0 calc(-1 * var(--space-5)); }
 
 /* What happens now: the mark of the provider, the line and a smaller one under it. */
 .command-head { display: flex; align-items: center; gap: var(--space-5); }
