@@ -80,6 +80,20 @@ describe('the find in a terminal', () => {
     expect(painted).toEqual(looks('light'));
   });
 
+  it('leaves the view where the user scrolled to when only the theme changes', async () => {
+    await marks();
+    const { term } = terminals.ensure('c', { fontSize: 13, agent: false });
+    await act(async () => { await new Promise<void>((done) => term.write('\r\n'.repeat(100), done)); });
+    const scroll = vi.spyOn(term, 'scrollToLine');
+    // The search has two matches: a step goes to the other one and scrolls to it.
+    await act(async () => { document.querySelector<HTMLElement>('.terminal-find input')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
+    expect(scroll).toHaveBeenCalledTimes(1);
+    term.scrollToBottom();
+    scroll.mockClear();
+    await turn(true);
+    expect(scroll).not.toHaveBeenCalled();
+  });
+
   it('marks by the ground of the terminal where it has a theme of its own', async () => {
     isLight = true;
     expect(await marks('unimux-fjord')).toEqual(looks('dark'));
@@ -87,6 +101,21 @@ describe('the find in a terminal', () => {
 });
 
 describe('an editor', () => {
+  it('lays selected code on the token of a selection, without the fill of the current line under it', async () => {
+    mounted = await mount(editors.query);
+    const { EditorView } = await import('@codemirror/view');
+    const view = EditorView.findFromDOM(document.querySelector<HTMLElement>('.cm-editor')!)!;
+    const rules = [...document.querySelectorAll('style')].flatMap((style) => (style.textContent ?? '').split('\n')).filter((rule) => rule.includes('.cm-selectionBackground') && rule.includes('var('));
+    expect(rules.length).toBeGreaterThan(0);
+    for (const rule of rules) expect(rule).toContain('{background-color: var(--accent-soft);}');
+    const selecting = () => view.dom.classList.contains('cm-selecting');
+    expect(selecting()).toBe(false);
+    await act(async () => view.dispatch({ selection: { anchor: 0, head: 6 } }));
+    expect(selecting()).toBe(true);
+    await act(async () => view.dispatch({ selection: { anchor: 2 } }));
+    expect(selecting()).toBe(false);
+  });
+
   it.each(['file', 'query', 'note'])('tells CodeMirror which theme it is, and changes no text (%s)', async (kind) => {
     mounted = await mount(editors[kind]);
     const { EditorView } = await import('@codemirror/view');

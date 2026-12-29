@@ -116,10 +116,12 @@ const LOOK: Parameters<typeof EditorView.theme>[0] = {
   '.cm-lineNumbers .cm-gutterElement': { minWidth: '42px', padding: '0 var(--space-5) 0 var(--space-4)' },
   '.cm-activeLineGutter': { backgroundColor: 'var(--surface-hover)', color: 'var(--text-secondary)' },
   '.cm-activeLine': { backgroundColor: 'var(--surface-hover)' },
+  // Two fills on top of each other would leave the code in them too little contrast.
+  '&.cm-selecting .cm-activeLine': { backgroundColor: 'transparent' },
   '.cm-cursor': { borderLeftColor: 'var(--text-primary)' },
   '&.cm-focused': { outline: 'none' },
   // The first selector is as specific as CodeMirror's own rule for a focused editor.
-  '&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection': { backgroundColor: 'color-mix(in srgb, var(--accent) 24%, transparent)' },
+  '&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection': { backgroundColor: 'var(--accent-soft)' },
   '&.cm-focused .cm-matchingBracket, .cm-matchingBracket': { backgroundColor: 'var(--surface-active)', outline: '1px solid var(--text-muted)' },
   '&.cm-focused .cm-nonmatchingBracket, .cm-nonmatchingBracket': { backgroundColor: 'var(--status-danger-soft)' },
   '.cm-panels, .cm-tooltip': { backgroundColor: 'var(--surface-popover)', color: 'var(--text-primary)', borderColor: 'var(--border-subtle)' },
@@ -141,9 +143,12 @@ const LOOK: Parameters<typeof EditorView.theme>[0] = {
 const looks = { dark: EditorView.theme(LOOK, { dark: true }), light: EditorView.theme(LOOK, { dark: false }) };
 const scheme = new Compartment();
 const followTheme = ViewPlugin.define((view) => ({ destroy: onThemeChange(() => view.dispatch({ effects: scheme.reconfigure(looks[currentTheme()]) })) }));
+const SELECTING = { class: 'cm-selecting' };
+const NOT_SELECTING = {};
+const selecting = EditorView.editorAttributes.compute(['selection'], ({ selection }) => (selection.ranges.some((range) => !range.empty) ? SELECTING : NOT_SELECTING));
 
 /** The look of every editor, for the extensions of a new one. */
-export const editorLook = (): Extension => [scheme.of(looks[currentTheme()]), followTheme, colors];
+export const editorLook = (): Extension => [scheme.of(looks[currentTheme()]), followTheme, selecting, colors];
 
 export function CodeEditor({ id, path, text, wrap, onChange, finder }: { id: string; path: string; text: string; wrap: boolean; onChange: (text: string) => void; finder?: FileFinder }) {
   const host = useRef<HTMLDivElement>(null);

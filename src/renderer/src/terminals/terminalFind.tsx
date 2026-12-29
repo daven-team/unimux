@@ -92,6 +92,7 @@ function TerminalFindBox({ cellId, focus }: { cellId: string; focus: number }) {
   const decorations = useRef<Array<IDecoration | IMarker>>([]);
   /** The next paint scrolls to the current match: after typing, a toggle or a step, not after new output (the user may be reading elsewhere). */
   const reveal = useRef(true);
+  const paintedTheme = useRef(theme);
   /** The view followed the output (scrolled to the bottom) when the find opened; read at the first render, before any scroll. */
   const [openedAtBottom] = useState(() => {
     const buffer = terminals.xterm(cellId)?.buffer.active;
@@ -143,6 +144,8 @@ function TerminalFindBox({ cellId, focus }: { cellId: string; focus: number }) {
   // Paint the matches and scroll to the current one; xterm keeps the colours of a mark, so another theme paints them again.
   useEffect(() => {
     const term = terminals.xterm(cellId);
+    if (paintedTheme.current !== theme) reveal.current = false; // only the colours changed: the view stays where the user is reading
+    paintedTheme.current = theme;
     clearPaint();
     if (!term) return;
     const buffer = term.buffer.active;
