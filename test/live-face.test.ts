@@ -1,0 +1,219 @@
+// @vitest-environment jsdom
+// The large face that comes to life (agent/LiveFace.tsx, agent/faceLife.ts), with an engine that only writes down what it is told.
+import { act, createElement } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AvatarOptions } from '@meowsora/bloub-core/player';
+import { FACE_COLORS } from '../src/shared/agentFaces';
+import { FACE_SHAPES } from '../src/shared/faceLooks';
+import { FACE_CROPS } from '../src/shared/facePictures.gen';
+import { mount, type Mounted } from './helpers/dom';
+
+interface Fake { canvas: HTMLCanvasElement; options: AvatarOptions; gestures: unknown[]; isDestroyed: boolean }
+const engine = vi.hoisted(() => ({ loads: 0, fails: 0, avatars: [] as any[] }));
+vi.mock('@meowsora/bloub-core/player', () => {
+  engine.loads += 1;
+  return {
+    mountAvatar(canvas: HTMLCanvasElement, options: AvatarOptions) {
+      if (engine.fails > 0) { engine.fails -= 1; throw new Error('no memory'); }
+      const own: Fake = { canvas, options, gestures: [], isDestroyed: false };
+      engine.avatars.push(own);
+      return {
+        canvas,
+        update: (next: AvatarOptions) => { own.options = { ...own.options, ...next }; },
+        play: (gesture: unknown) => { if (!own.options.paused) own.gestures.push(gesture); },
+        replay: () => undefined,
+        destroy: () => { own.isDestroyed = true; },
+      };
+    },
+  };
+});
+
+const agent = { provider: 'claude', face: 'cat', color: FACE_COLORS[1], builtin: false };
+let AgentAvatar: any;
+let isReduced: boolean;
+let tellReduced: () => void;
+let tellShown: (shown: boolean) => void;
+let mounted: Mounted | null = null;
+
+const avatars = () => engine.avatars as Fake[];
+const last = () => avatars().at(-1)!;
+const status = (value: string, of = last()) => act(async () => { of.options.onRenderStatus!(value as 'ready'); });
+/** Time goes by, and what was waiting for it (the engine is a module that loads) is done. */
+const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+const start = async () => { await wait(1000); await wait(1000); };
+const faces = (...props: object[]) => createElement('div', null, ...props.map((own, key) => createElement(AgentAvatar, { key, agent, size: 'xl', ...own })));
+const show = async (...props: object[]) => { mounted = await mount(faces(...props)); await start(); return mounted.container; };
+const isCovered = (box: Element) => box.querySelector('.agent-face')!.classList.contains('is-covered');
+
+beforeEach(async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  vi.resetModules();
+  Object.assign(engine, { loads: 0, fails: 0, avatars: [] });
+  isReduced = false;
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    get matches() { return query.includes('reduced-motion') && isReduced; },
+    addEventListener: (_: string, listener: () => void) => { tellReduced = listener; },
+    removeEventListener: () => undefined,
+  }));
+  vi.stubGlobal('mc', new Proxy({ platform: 'win32', on: (event: string, listener: (shown: boolean) => void) => { if (event === 'window:shown') tellShown = listener; return () => undefined; } }, {
+    get: (target: Record<string, unknown>, key: string) => target[key] ?? (() => new Promise(() => undefined)),
+  }));
+  const path = '../src/renderer/src/agent/AgentAvatar';
+  ({ AgentAvatar } = await import(/* @vite-ignore */ path));
+}, 60000);
+afterEach(async () => {
+  await mounted?.unmount();
+  mounted = null;
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+describe('the face that is alive', () => {
+  it('is a picture first, and the engine is asked for only by a large one', async () => {
+    const box = await show({ size: 'xs' }, { size: 'sm' }, { size: 'md' }, { size: 'list' }, { size: 'lg' }, { size: 'xl', isStill: true });
+    expect([engine.loads, box.querySelectorAll('img').length, box.querySelector('canvas')]).toEqual([0, 6, null]);
+    await mounted!.rerender(faces({ size: 'start' }));
+    expect([engine.loads, box.querySelectorAll('img').length, box.querySelector('canvas')]).toEqual([0, 1, null]);
+    await start();
+    expect([engine.loads, avatars().length]).toEqual([1, 1]);
+  });
+
+  it('lies where its picture is, and covers it only while it is drawn', async () => {
+    const box = await show({});
+    const [left, top, side] = FACE_CROPS.cat;
+    const place = (name: string) => parseFloat(box.querySelector<HTMLElement>('.live-face')!.style.getPropertyValue(name)) / 100;
+    expect(place('--live-side')).toBeCloseTo(1 / side, 3);
+    // The part of the drawing the picture shows begins at the corner of the box.
+    expect(place('--live-left') + left * place('--live-side')).toBeCloseTo(0, 3);
+    expect(place('--live-top') + top * place('--live-side')).toBeCloseTo(0, 3);
+    expect(last().options).toMatchObject({ shape: FACE_SHAPES.cat, color: FACE_COLORS[1], material: 'plush', state: 'idle', paused: false });
+    expect(isCovered(box)).toBe(false);
+    await status('ready');
+    expect(isCovered(box)).toBe(true);
+    await status('lost');
+    expect(isCovered(box)).toBe(false);
+    await status('ready');
+    expect([isCovered(box), last().isDestroyed]).toEqual([true, false]);
+  });
+
+  it.each(['unavailable', 'error'])('leaves the picture when the engine says %s', async (word) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const box = await show({});
+    await status('ready');
+    await status(word);
+    expect([isCovered(box), box.querySelector('canvas'), last().isDestroyed]).toEqual([false, null, true]);
+    // Without WebGL 2 nobody asks again; after an error the next face does.
+    await mounted!.rerender(faces());
+    await mounted!.rerender(faces({}));
+    await start();
+    expect(avatars()).toHaveLength(word === 'unavailable' ? 1 : 2);
+  });
+
+  it('leaves the picture and no canvas when the engine cannot start', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    engine.fails = 1;
+    const box = await show({});
+    expect([avatars().length, box.querySelector('canvas'), isCovered(box), warn.mock.calls.length]).toEqual([0, null, false, 1]);
+  });
+
+  it('stands still after a round, moves again for a pointer, and looks at it', async () => {
+    const box = await show({});
+    await status('ready');
+    await wait(5000);
+    expect(last().options.paused).toBe(false);
+    await wait(4000);
+    expect(last().options).toMatchObject({ paused: true, follow: true });
+    await wait(60_000);
+    expect(last().options.paused).toBe(true);
+    const point = (type: string) => act(async () => { box.querySelector('.live-face')!.dispatchEvent(new MouseEvent(type, { bubbles: true })); });
+    await point('pointerover');
+    expect(last().options.paused).toBe(false);
+    await wait(20_000);
+    expect(last().options.paused).toBe(false);
+    await point('pointerout');
+    await wait(8000);
+    expect(last().options.paused).toBe(true);
+  });
+
+  it('works in rounds with a rest between them, and sleeps for one', async () => {
+    await show({ mood: 'working' });
+    const states: unknown[] = [];
+    for (let i = 0; i < 24; i++) { states.push(last().options.paused); await wait(1000); }
+    expect([states.includes(true), states.lastIndexOf(false) > states.indexOf(true)]).toEqual([true, true]);
+    await mounted!.rerender(faces({ mood: 'asleep' }));
+    expect(last().options).toMatchObject({ state: 'sleep', paused: false });
+    await wait(60_000);
+    expect(last().options.paused).toBe(true);
+  });
+
+  it('hops when it starts to need the user or is done, also from rest, and says no more after that', async () => {
+    await show({ mood: 'working' });
+    for (const mood of ['waiting', 'waiting', 'done', 'idle', 'worried']) {
+      await wait(60_000);
+      await mounted!.rerender(faces({ mood }));
+    }
+    expect(last().gestures).toEqual(['hop', 'hop']);
+    expect(last().options).toMatchObject({ expression: 'concern', paused: false });
+  });
+
+  it('follows another shape and colour with the same canvas', async () => {
+    await show({});
+    await mounted!.rerender(faces({ agent: { ...agent, face: 'rabbit', color: FACE_COLORS[3] } }));
+    expect(avatars()).toHaveLength(1);
+    expect(last().options).toMatchObject({ shape: FACE_SHAPES.rabbit, color: FACE_COLORS[3] });
+  });
+
+  it('stands still while nobody can see the window, and nothing wakes it there', async () => {
+    await show({ mood: 'working' });
+    await act(async () => tellShown(false));
+    expect(last().options.paused).toBe(true);
+    await wait(60_000);
+    await mounted!.rerender(faces({ mood: 'done' }));
+    expect(last().options).toMatchObject({ paused: true, expression: 'smile' });
+    await act(async () => tellShown(true));
+    expect(last().options.paused).toBe(false);
+  });
+
+  it('is one in a window: the newest, and the one before it again after that', async () => {
+    const box = await show({ size: 'live' }, { size: 'xl' });
+    const canvases = () => [...box.querySelectorAll('.agent-avatar')].map((el) => el.querySelectorAll('canvas').length);
+    expect(canvases()).toEqual([0, 1]);
+    await mounted!.rerender(faces({ size: 'live' }));
+    await start();
+    expect(canvases()).toEqual([1]);
+  });
+
+  it('never moves with reduced motion, and stops when that is switched on', async () => {
+    isReduced = true;
+    const box = await show({});
+    expect([engine.loads, box.querySelector('canvas')]).toEqual([0, null]);
+    isReduced = false;
+    await act(async () => tellReduced());
+    await start();
+    await status('ready');
+    expect(isCovered(box)).toBe(true);
+    isReduced = true;
+    await act(async () => tellReduced());
+    expect([box.querySelector('canvas'), isCovered(box), last().options.paused]).toEqual([null, false, true]);
+  });
+
+  it('is destroyed after its place is gone: soon by the next one, else by itself, and there are never two', async () => {
+    await show({});
+    const [first] = avatars();
+    await mounted!.rerender(faces());
+    expect([first.options.paused, first.isDestroyed, first.canvas.isConnected]).toEqual([true, false, false]);
+    await mounted!.rerender(faces({ size: 'start' }));
+    await start();
+    expect(avatars().map((one) => one.isDestroyed)).toEqual([true, false]);
+    await mounted!.rerender(faces());
+    await wait(121_000);
+    expect(avatars().map((one) => one.isDestroyed)).toEqual([true, true]);
+  });
+
+  it('does not begin when its place is gone before the engine is there', async () => {
+    mounted = await mount(faces({}));
+    await mounted.rerender(faces());
+    await start();
+    expect([engine.loads, avatars().length]).toEqual([0, 0]);
+  });
+});

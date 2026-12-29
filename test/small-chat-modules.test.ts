@@ -24,5 +24,5 @@ describe('what the small chat loads', () => {
   });
 });
 
-/** Modules of the renderer; the main window has more than a thousand. The last one is the way out of the start screen, which the card of a crash needs. */
-const LIMIT = 213;
+/** Modules of the renderer; the main window has more than a thousand. The last two are the living face (LiveFace.tsx, faceLife.ts), whose engine the pages of the desktop are built without. */
+const LIMIT = 215;

@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FACE_COLORS } from '../src/renderer/src/theme/tokens';
-import { facePalette } from '../src/shared/agentFaces';
+import { FACE_COLORS } from '../src/shared/agentFaces';
 // @ts-expect-error plain ESM script without types
 import { colourKey, facesOf, offendersOf, paletteOf } from '../scripts/verify-look.mjs';
 // @ts-expect-error plain ESM script without types
@@ -17,12 +16,11 @@ describe('palette check', () => {
     const p: Set<string> = paletteOf({ '--surface-page': '#17181b', '--accent-soft': 'rgba(109,141,250,.16)', '--focus-ring': '0 0 0 3px rgba(109,141,250,.15)', '--space-1': '2px' });
     expect([...p].sort()).toEqual(['109,141,250,0.15', '109,141,250,0.16', '23,24,27,1']);
   });
-  it('lets a face paint the shades of the face tokens, and only a face', () => {
-    const faces = facesOf(FACE_COLORS, facePalette);
-    const deep = facePalette(FACE_COLORS[0]).deep;
+  it('lets the picker of a face paint the tints, and nothing else', () => {
+    const faces = facesOf(FACE_COLORS);
     const entry = (value: string, isFace: boolean) => ({ selector: 'path', prop: 'fill', value, isFace });
-    expect(offendersOf('a', [entry(deep, true)], new Set(), faces)).toEqual([]);
-    expect(offendersOf('a', [entry(deep, false)], new Set(), faces)).toHaveLength(1);
+    expect(offendersOf('a', [entry(FACE_COLORS[0], true)], new Set(), faces)).toEqual([]);
+    expect(offendersOf('a', [entry(FACE_COLORS[0], false)], new Set(), faces)).toHaveLength(1);
     expect(offendersOf('a', [entry('#123456', true)], new Set(), faces)).toEqual(['a path 18,52,86,1']);
   });
   it('has unique surface ids, gallery first', () => {

@@ -1,9 +1,8 @@
 // What becomes of the page of a new agent: the face, the names and the file.
 import { describe, expect, it } from 'vitest';
-import { FACE_IDS } from '../src/shared/agentFaces';
+import { FACE_COLORS, FACE_IDS } from '../src/shared/agentFaces';
 import { parseAgentRef, type AgentDefinition } from '../src/shared/catalog';
 import { formFromEntry, formProblems } from '../src/renderer/src/catalog/agentForm';
-import { FACE_COLORS } from '../src/renderer/src/theme/tokens';
 
 /** Outside the node TypeScript project, so it is imported through a computed path. */
 const src = '../src/renderer/src/';
@@ -55,7 +54,7 @@ describe('the name people read', () => {
 describe('the look a new agent starts with', () => {
   it('is a face and a colour that no agent of the list has', () => {
     const agents = FACE_IDS.slice(0, 7).map((face, i) => ({ face, color: FACE_COLORS[i] }));
-    for (const chance of [0, 0.5, 0.999]) expect(freeLook(agents, () => chance)).toEqual({ face: FACE_IDS[7], color: FACE_COLORS[7] });
+    for (const chance of [0, 0.5, 0.999]) expect(freeLook(agents, () => chance)).toEqual({ face: FACE_IDS[7], color: expect.toBeOneOf(FACE_COLORS.slice(7)) });
   });
 
   it('is a pair nobody has when every face is in use, and any one when all are', () => {

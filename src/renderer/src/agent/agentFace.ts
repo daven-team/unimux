@@ -1,8 +1,7 @@
 /** What stands for an agent in the window: its face and colour, its job and its first tasks. What its file leaves open gets a default that fits. */
-import { FACE_IDS, faceHash, isFaceId, OLD_ICON_FACES, type FaceId } from '../../../shared/agentFaces';
+import { CLAUDE_TINTS, FACE_COLORS, FACE_IDS, faceHash, isFaceId, nearestTint, OLD_ICON_FACES, type FaceId } from '../../../shared/agentFaces';
 import { MAX_DISPLAY_NAME, shortLine } from '../../../shared/agentNames';
 import { foldText } from '../../../shared/noteTools';
-import { CLAUDE_FACE_COLORS, FACE_COLORS, WINDOW_BG } from '../theme/tokens';
 
 export { MAX_DISPLAY_NAME, shortLine };
 export const MAX_TITLE = 80;
@@ -33,35 +32,14 @@ export function faceOf(written: string | null | undefined, name: string, descrip
     const found = FACE_RULES.find(([, words]) => words.test(foldText(text)));
     if (found) return found[0];
   }
-  // Not the part of the number that chooses the colour, or every owl would have the same one.
-  return FACE_IDS[Math.floor(faceHash(name) / FACE_COLORS.length) % FACE_IDS.length];
+  // Not the part of the number that chooses the colour, or every face of a kind would have the same one.
+  return FACE_IDS[Math.floor(faceHash(name) / 8) % FACE_IDS.length];
 }
 
-const CONTRAST = 4.5;
-
-const parts = (hex: string): number[] => [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16));
-
-function luminance(rgb: readonly number[]): number {
-  const [r, g, b] = rgb.map((part) => (part / 255 <= 0.04045 ? part / 255 / 12.92 : ((part / 255 + 0.055) / 1.055) ** 2.4));
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-}
-
-/** `#rrggbb`, made lighter until it can be read on the surfaces of the app: a file may name any colour. */
-export function readableColor(hex: string): string {
-  const colour = parts(hex);
-  // The page and its cards are a little lighter than this.
-  const back = luminance(parts(WINDOW_BG)) + 0.05;
-  for (let white = 0; white <= 1; white += 0.05) {
-    const mixed = colour.map((part) => Math.round(part + (255 - part) * white));
-    if ((luminance(mixed) + 0.05) / back >= CONTRAST + 0.5) return `#${mixed.map((part) => part.toString(16).padStart(2, '0')).join('')}`;
-  }
-  return hex;
-}
-
-/** The colour of the file (`written` as `#rrggbb`), else what Claude Code calls it, else one of the tints, always the same for a name. */
+/** The tint nearest to the colour of the file (`written` as `#rrggbb`), else to what Claude Code calls it, else one of the tints, always the same for a name. */
 export function faceColor(written: string | null, claudeColor: string | null | undefined, name: string): string {
-  if (written) return readableColor(written);
-  if (claudeColor && Object.hasOwn(CLAUDE_FACE_COLORS, claudeColor)) return CLAUDE_FACE_COLORS[claudeColor];
+  if (written) return FACE_COLORS[nearestTint(written) - 1];
+  if (claudeColor && Object.hasOwn(CLAUDE_TINTS, claudeColor)) return FACE_COLORS[CLAUDE_TINTS[claudeColor] - 1];
   return FACE_COLORS[faceHash(name) % FACE_COLORS.length];
 }
 

@@ -1,9 +1,8 @@
 /** Choosing the face of an agent: which character, and in which colour. The big face it makes stands beside it. */
-import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { FACE_IDS, type FaceId } from '../../../shared/agentFaces';
-import { AgentFace } from '../agent/FaceSvg';
+import { useRef, type KeyboardEvent, type ReactNode } from 'react';
+import { FACE_COLORS, FACE_IDS, type FaceId } from '../../../shared/agentFaces';
+import { FacePicture } from '../agent/FacePicture';
 import { useI18n } from '../i18n';
-import { FACE_COLORS } from '../theme/tokens';
 import { Button } from '../ui/Button';
 import { cx } from '../ui/cx';
 import { segmentTarget } from '../ui/SegmentedControl';
@@ -57,7 +56,7 @@ function Choices<T extends string>({ label, value, options, className, onPick }:
 
 export interface FacePickerProps {
   face: FaceId;
-  /** `#rrggbb`; one that is not among the eight tints is offered after them. */
+  /** One of `FACE_COLORS`. A file with another one keeps it until the user picks a tint. */
   color: string;
   onFace: (face: FaceId) => void;
   onColor: (color: string) => void;
@@ -65,24 +64,20 @@ export interface FacePickerProps {
 
 export function FacePicker({ face, color, onFace, onColor }: FacePickerProps) {
   const { tr } = useI18n();
-  /** The colour of the file stays to choose when the user walks on from it. */
-  const [own, setOwn] = useState<string | null>(null);
-  if (color !== own && !FACE_COLORS.includes(color)) setOwn(color);
-  const colors = own === null ? FACE_COLORS : [...FACE_COLORS, own];
   return (
     <div className="face-picker" data-testid="face-picker">
       <Choices
         label={tr('Postać')}
         value={face}
         className="face-picker__faces"
-        options={FACE_IDS.map((id) => ({ value: id, label: tr(FACE_LABELS[id]), picture: <AgentFace face={id} color={color} size={32} />, testId: `face-${id}` }))}
+        options={FACE_IDS.map((id) => ({ value: id, label: tr(FACE_LABELS[id]), picture: <FacePicture face={id} color={color} size={36} />, testId: `face-${id}` }))}
         onPick={onFace}
       />
       <Choices
         label={tr('Kolor')}
         value={color}
         className="face-picker__colors"
-        options={colors.map((value, i) => ({
+        options={FACE_COLORS.map((value, i) => ({
           value,
           label: tr('Kolor {n}', { n: i + 1 }),
           picture: <svg className="face-picker__dot" viewBox="0 0 16 16" width={16} height={16} aria-hidden="true"><circle cx={8} cy={8} r={8} fill={value} /></svg>,

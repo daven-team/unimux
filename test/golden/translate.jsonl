@@ -28,12 +28,12 @@
 {"language":"es","key":"Więcej akcji","params":{},"out":"Más acciones"}
 {"language":"fr","key":"Więcej akcji","params":{},"out":"Plus d'actions"}
 {"language":"pt","key":"Więcej akcji","params":{},"out":"Mais ações"}
-{"language":"en","key":"Żabka","params":{},"out":"Frog"}
-{"language":"pl","key":"Żabka","params":{},"out":"Żabka"}
-{"language":"de","key":"Żabka","params":{},"out":"Frosch"}
-{"language":"es","key":"Żabka","params":{},"out":"Rana"}
-{"language":"fr","key":"Żabka","params":{},"out":"Grenouille"}
-{"language":"pt","key":"Żabka","params":{},"out":"Rã"}
+{"language":"en","key":"Gwiazdka","params":{},"out":"Star"}
+{"language":"pl","key":"Gwiazdka","params":{},"out":"Gwiazdka"}
+{"language":"de","key":"Gwiazdka","params":{},"out":"Stern"}
+{"language":"es","key":"Gwiazdka","params":{},"out":"Estrella"}
+{"language":"fr","key":"Gwiazdka","params":{},"out":"Étoile"}
+{"language":"pt","key":"Gwiazdka","params":{},"out":"Estrela"}
 {"language":"en","key":"Wyślij do wybranych","params":{},"out":"Send to the chosen ones"}
 {"language":"pl","key":"Wyślij do wybranych","params":{},"out":"Wyślij do wybranych"}
 {"language":"de","key":"Wyślij do wybranych","params":{},"out":"An die Ausgewählten senden"}
@@ -664,12 +664,12 @@
 {"language":"es","key":"organizacja bez dostępu","params":{},"out":"organización sin acceso"}
 {"language":"fr","key":"organizacja bez dostępu","params":{},"out":"organisation non autorisée"}
 {"language":"pt","key":"organizacja bez dostępu","params":{},"out":"organização sem acesso"}
-{"language":"en","key":"Miś","params":{},"out":"Bear"}
-{"language":"pl","key":"Miś","params":{},"out":"Miś"}
-{"language":"de","key":"Miś","params":{},"out":"Bär"}
-{"language":"es","key":"Miś","params":{},"out":"Oso"}
-{"language":"fr","key":"Miś","params":{},"out":"Ours"}
-{"language":"pt","key":"Miś","params":{},"out":"Urso"}
+{"language":"en","key":"Kostka","params":{},"out":"Cube"}
+{"language":"pl","key":"Kostka","params":{},"out":"Kostka"}
+{"language":"de","key":"Kostka","params":{},"out":"Würfel"}
+{"language":"es","key":"Kostka","params":{},"out":"Cubo"}
+{"language":"fr","key":"Kostka","params":{},"out":"Cube"}
+{"language":"pt","key":"Kostka","params":{},"out":"Cubo"}
 {"language":"en","key":"Brak połączenia z {host} - zawartość może być nieaktualna.","params":{"host":"v112"},"out":"No connection to v112 - the content may be outdated."}
 {"language":"pl","key":"Brak połączenia z {host} - zawartość może być nieaktualna.","params":{"host":"v112"},"out":"Brak połączenia z v112 - zawartość może być nieaktualna."}
 {"language":"de","key":"Brak połączenia z {host} - zawartość może być nieaktualna.","params":{"host":"v112"},"out":"Keine Verbindung mit v112 - der Inhalt ist eventuell veraltet."}
@@ -1414,12 +1414,12 @@
 {"language":"es","key":"Przeglądarka (WebView2)","params":{},"out":"Navegador (WebView2)"}
 {"language":"fr","key":"Przeglądarka (WebView2)","params":{},"out":"Navigateur (WebView2)"}
 {"language":"pt","key":"Przeglądarka (WebView2)","params":{},"out":"Navegador (WebView2)"}
-{"language":"en","key":"Kiełek","params":{},"out":"Sprout"}
-{"language":"pl","key":"Kiełek","params":{},"out":"Kiełek"}
-{"language":"de","key":"Kiełek","params":{},"out":"Keimling"}
-{"language":"es","key":"Kiełek","params":{},"out":"Brote"}
-{"language":"fr","key":"Kiełek","params":{},"out":"Pousse"}
-{"language":"pt","key":"Kiełek","params":{},"out":"Rebento"}
+{"language":"en","key":"Kropelka","params":{},"out":"Droplet"}
+{"language":"pl","key":"Kropelka","params":{},"out":"Kropelka"}
+{"language":"de","key":"Kropelka","params":{},"out":"Tropfen"}
+{"language":"es","key":"Kropelka","params":{},"out":"Gota"}
+{"language":"fr","key":"Kropelka","params":{},"out":"Goutte"}
+{"language":"pt","key":"Kropelka","params":{},"out":"Gota"}
 {"language":"en","key":"Pokaż pozostałe sekcje ({count})","params":{"count":"v237"},"out":"Show the other sections (v237)"}
 {"language":"pl","key":"Pokaż pozostałe sekcje ({count})","params":{"count":"v237"},"out":"Pokaż pozostałe sekcje (v237)"}
 {"language":"de","key":"Pokaż pozostałe sekcje ({count})","params":{"count":"v237"},"out":"Übrige Abschnitte zeigen (v237)"}
