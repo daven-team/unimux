@@ -3,7 +3,7 @@
 export const agentPanelMessages = {
   'W czym pomaga': ['What it helps with', 'Wobei er hilft', 'En qué ayuda', 'À quoi il sert', 'Em que ajuda'],
   'Zmień wygląd': ['Change the look', 'Aussehen ändern', 'Cambiar el aspecto', 'Changer l\'apparence', 'Mudar o aspeto'],
-  'Zrób własnego na tej podstawie': ['Make your own from this one', 'Eigenen daraus machen', 'Crear uno propio a partir de este', 'Créer le vôtre à partir de celui-ci', 'Criar o teu a partir deste'],
+  'Zrób własnego na tej podstawie': ['Make your own from this one', 'Eigenen daraus machen', 'Crear uno propio a partir de este', 'Créer le vôtre à partir de celui-ci', 'Criar o seu a partir deste'],
   'Ten czat': ['This chat', 'Dieser Chat', 'Este chat', 'Ce chat', 'Este chat'],
   'Zużycie': ['Usage', 'Verbrauch', 'Consumo', 'Consommation', 'Consumo'],
   '{tokens} tokenów': ['{tokens} tokens', '{tokens} Tokens', '{tokens} tokens', '{tokens} tokens', '{tokens} tokens'],
@@ -21,7 +21,7 @@ export const agentPanelMessages = {
   'Nazwa i wygląd': ['Name and look', 'Name und Aussehen', 'Nombre y aspecto', 'Nom et apparence', 'Nome e aspeto'],
   'Przy limicie': ['At the limit', 'Beim Limit', 'En el límite', 'Limite atteinte', 'No limite'],
   'Zapyta': ['Asks', 'Fragt', 'Pregunta', 'Demande', 'Pergunta'],
-  'Wznowi sam': ['Resumes', 'Macht weiter', 'Sigue solo', 'Reprend', 'Retoma'],
+  'Wznowi sam': ['Resumes by itself', 'Macht von selbst weiter', 'Sigue solo', 'Reprend tout seul', 'Retoma sozinho'],
   'Użycie, 30 dni': ['Usage, 30 days', 'Nutzung, 30 Tage', 'Uso, 30 días', 'Utilisation, 30 jours', 'Uso, 30 dias'],
   'Ilu naraz': ['At the same time', 'Gleichzeitig', 'A la vez', 'En même temps', 'Em simultâneo'],
   // Its pages.
