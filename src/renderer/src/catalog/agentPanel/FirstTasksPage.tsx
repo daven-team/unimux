@@ -55,7 +55,7 @@ export function FirstTasksPage({ agentRef, form, notice, isReadOnly, onBack }: O
   if (isReadOnly) {
     return (
       <PanelPage title={tr('Pierwsze zadania')} notice={notice} onBack={onBack}>
-        <ol className="agent-panel__tasks">{tasks.map((task) => <li key={task}>{task}</li>)}</ol>
+        <ol className="agent-panel__tasks">{tasks.map((task, at) => <li key={at}>{task}</li>)}</ol>
       </PanelPage>
     );
   }
