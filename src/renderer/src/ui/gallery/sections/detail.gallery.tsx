@@ -1,7 +1,8 @@
 // Gallery: detail. DetailForm in the right panel and in the work, "Więcej" closed and opened by an error, the examples (one is
-// only the start of a message) and Problem, with long German texts at 320 px.
+// only the start of a message), the rows to choose from in their three modes and Problem, with long German texts at 320 px.
 import { useState, type CSSProperties, type ReactNode } from 'react';
 import { Button } from '../../Button';
+import { ChoiceList, type ChoiceListProps } from '../../ChoiceList';
 import { DetailForm, FormGroup, FormMore, FormRow } from '../../DetailForm';
 import { ExampleList } from '../../ExampleList';
 import { Field } from '../../Field';
@@ -64,6 +65,24 @@ function Examples() {
   );
 }
 
+const NEXT = [
+  { id: 'bugs', label: 'Check my changes and point out mistakes', about: 'Changed files: 3, e.g. App.tsx', keepsRoom: true },
+  { id: 'tour', label: 'Show me around this project', keepsRoom: true },
+  { id: 'look', label: 'Look around and suggest first tasks', about: 'The agent reads the project. It is a normal message and uses a bit of your limit.' },
+];
+const BASES = [{ id: 'pg', label: 'PostgreSQL', about: 'Ein eigener Server, für mehrere Benutzer gleichzeitig' }, { id: 'lite', label: 'SQLite' }];
+
+function Choices({ german = false, start = [], ...rest }: { german?: boolean; start?: readonly string[] } & Partial<ChoiceListProps> & Pick<ChoiceListProps, 'mode'>) {
+  const [picked, setPicked] = useState(start);
+  const toggle = (id: string) => setPicked((all) => (rest.mode === 'one' ? [id] : all.includes(id) ? all.filter((one) => one !== id) : [...all, id]));
+  return (
+    <ChoiceList
+      ariaLabel={german ? 'Welche Datenbank?' : 'What next?'} options={german ? BASES : NEXT.map((option) => ({ ...option, icon: rest.mode === 'act' ? 'send' : undefined }))}
+      picked={picked} onPick={rest.mode === 'act' ? noop : toggle} {...rest}
+    />
+  );
+}
+
 const RAW = 'Error: connect ECONNREFUSED 127.0.0.1:5432\n    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1611:16)\n    code: ECONNREFUSED';
 
 export const section: GallerySection = {
@@ -85,6 +104,13 @@ export const section: GallerySection = {
           <ExampleList ariaLabel="Beispiele" examples={['Zeig mir in einem Diagramm meine Commits der letzten vierzehn Tage', 'Zeichenkettenverkettungsoperatorüberladungsbeispiel erklären', 'Fasse die Datei {{Datei}} zusammen']} onSend={noop} onFill={noop} hints={hints} />
         </div>
         <div style={{ width: NARROW }}><ExampleList disabled ariaLabel="Examples while it works" examples={['Prüfe meine Änderungen']} onSend={noop} onFill={noop} hints={hints} /></div>
+      </div>
+      <h3 className="ui-gallery-group-title">ChoiceList</h3>
+      <div style={side}>
+        <div style={{ width: 520 }}><Choices mode="act" /></div>
+        <div style={{ width: NARROW }}><Choices mode="one" german start={['pg']} own={{ label: 'Etwas anderes', words: '', onWrite: noop }} /></div>
+        <div style={{ width: NARROW }}><Choices mode="many" german start={['lite']} own={{ label: 'Etwas anderes', words: 'MySQL, weil der Kunde es so will', onWrite: noop }} /></div>
+        <div style={{ width: NARROW }}><Choices mode="act" disabled /></div>
       </div>
       <h3 className="ui-gallery-group-title">Problem</h3>
       <div style={side}>

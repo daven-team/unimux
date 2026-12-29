@@ -16,6 +16,7 @@ import { followProject, useAgentUi, useIsChatSeen, useSeenThreadId } from './age
 import { ChatTabs } from './chatTabs';
 import { ChatView } from './ChatView';
 import { NoAgentReady, useNoAgent } from './NoAgentReady';
+import { useFactsAhead } from './projectFacts';
 import { noteProviders } from './providerNews';
 import { noteProviderViews } from './providerReady';
 import './mainHost';
@@ -59,6 +60,7 @@ export function AgentMain() {
   const { tr } = useI18n();
   useThreadFeed();
   useCatalogFeed(useProviderFeed());
+  useFactsAhead();
   const thread = useThread(useAgentUi((ui) => ui.visibleThreadId)) ?? null;
   const draft = useAgentUi((ui) => ui.draft);
   const isMaking = useAgentUi((ui) => ui.newAgentIn !== null);

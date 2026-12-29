@@ -1,0 +1,45 @@
+/* ChoiceList: rows with a number, a label and what it means under it. The row is the button or the label of its hidden radio button.
+   In a low window the two lines are one, so more rows are in sight. */
+.ui-choices { container-type: inline-size; display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.ui-choice {
+  position: relative; display: flex; flex: none; align-items: center; gap: var(--space-5); width: 100%; min-height: var(--control-h-lg); margin: 0; padding: var(--space-3) var(--space-4);
+  border: 0; font-size: var(--text-lg); line-height: 1.45; text-align: start; cursor: pointer;
+}
+.ui-choice:has(.ui-choice__about), .ui-choice--keeps-room { min-height: var(--item-h-setting); }
+.ui-choice > input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.ui-choice:has(> input:focus-visible) { outline: 1px solid var(--focus-line); outline-offset: -1px; box-shadow: var(--focus-ring); }
+button.ui-choice:disabled { opacity: .45; cursor: default; }
+button.ui-choice:disabled:hover { background-color: transparent; }
+
+.ui-choice__mark {
+  display: inline-flex; flex: none; align-items: center; justify-content: center; width: var(--control-h-xs); height: var(--control-h-xs); border-radius: var(--radius-xs);
+  background: var(--surface-active); color: var(--text-secondary); font-size: var(--text-sm); font-variant-numeric: tabular-nums;
+}
+.ui-choice.is-selected > .ui-choice__mark { background: var(--primary); color: var(--primary-text); }
+.ui-choice__words { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.ui-choice__label { min-width: 0; color: var(--text-primary); font-weight: var(--weight-medium); }
+.ui-choice__about { min-width: 0; color: var(--text-secondary); font-size: var(--text-md); }
+.ui-choice--keeps-room .ui-choice__about { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; animation: ui-choice-fact var(--dur-base) var(--ease-standard); }
+.ui-choice__icon { flex: none; color: var(--text-secondary); opacity: 0; transition: opacity var(--dur-fast) var(--ease-standard); }
+.ui-choice:is(:hover, :focus, .is-hover, .is-focus) > .ui-choice__icon { opacity: 1; }
+
+.ui-choices--arrives > .ui-choice { animation: ui-choice-arrives var(--dur-slow) var(--ease-standard) backwards; }
+.ui-choices--arrives > .ui-choice:nth-child(2) { animation-delay: 50ms; }
+.ui-choices--arrives > .ui-choice:nth-child(3) { animation-delay: 100ms; }
+.ui-choices--arrives > .ui-choice:nth-child(n + 4) { animation-delay: 150ms; }
+@keyframes ui-choice-arrives { from { opacity: 0; transform: translateY(var(--space-2)); } }
+@keyframes ui-choice-fact { from { opacity: 0; } }
+
+html[data-window-shown='false'] :is(.ui-choice, .ui-choice__about) { animation: none; }
+@media (max-height: 600px) {
+  .ui-choice, .ui-choice:has(.ui-choice__about), .ui-choice--keeps-room { min-height: var(--control-h-md); padding-block: var(--space-2); }
+  .ui-choice__words { flex-flow: row wrap; align-items: baseline; gap: 0 var(--space-5); }
+  .ui-choice--keeps-room .ui-choice__words { flex-wrap: nowrap; }
+  .ui-choice--keeps-room .ui-choice__about { flex: 1 1 0; }
+  /* Cut to a word or two it says nothing. */
+  @container (max-width: 480px) { .ui-choice--keeps-room .ui-choice__about { display: none; } }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ui-choices--arrives > .ui-choice, .ui-choice--keeps-room .ui-choice__about { animation: none; }
+  .ui-choice__icon { transition: none; }
+}

@@ -84,6 +84,14 @@ describe('the face that is alive', () => {
     expect([engine.loads, avatars().length]).toEqual([1, 1]);
   });
 
+  it('stays a picture, and the engine is never loaded, when the user wants no moving faces', async () => {
+    const path = '../src/renderer/src/store';
+    const { update } = await import(/* @vite-ignore */ path);
+    update((s: any) => ({ ...s, settings: { ...s.settings, appearance: { movingFaces: false } } }));
+    const box = await show({});
+    expect([engine.loads, box.querySelectorAll('img').length, box.querySelector('canvas')]).toEqual([0, 1, null]);
+  });
+
   it('lies where its picture is, and covers it only while it is drawn', async () => {
     const box = await show({});
     const [left, top, side] = FACE_CROPS.cat;

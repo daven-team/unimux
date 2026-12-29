@@ -305,12 +305,12 @@ describe('an example', () => {
     store.update((s: any) => ({ ...s, settings: { ...s.settings, agentModeNoticeSeen: true } }));
     ui.openDraft('builtin:claude', 'p');
     mounted = await mount(React.createElement(Conversation, { thread: null, draft: ui.useAgentUi.getState().draft, onFirstSend: ui.startFromDraft }));
-    const row = () => { const el = q('chat-starter-0'); return [el.dataset.example, document.getElementById(el.getAttribute('aria-describedby')!)!.textContent]; };
+    const row = () => { const el = q('chat-starter-0'); return [el.querySelector('.ui-choice__icon')!.getAttribute('data-icon'), document.getElementById(el.getAttribute('aria-describedby')!)!.textContent]; };
     expect(row()).toEqual(['send', 'A click sends it. Shift+Enter puts it into the message.']);
     await act(async () => contents.changeContent(KEY, { text: 'begun' }));
-    expect(row()).toEqual(['fill', 'Puts it into the message.']);
+    expect(row()).toEqual(['edit', 'Puts it into the message.']);
     await click(q('chat-starter-0'));
-    expect([field().value, start.mock.calls]).toEqual(['begun\n\nShow me around this project', []]);
+    expect([field().value, start.mock.calls]).toEqual(['begun\n\nCheck my changes and point out mistakes', []]);
   });
 });
 

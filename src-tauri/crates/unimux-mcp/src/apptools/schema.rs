@@ -27,7 +27,7 @@ pub const TEXT_MAX: f64 = 200_000.0;
 pub const DOC_MAX: f64 = 524_288.0;
 
 const CHAT_HELP: &str = "PNG, JPG, GIF and WebP are drawn in the chat (up to 20 MB), every other file is a card the user opens or saves (up to 100 MB); make an SVG a PNG to have it drawn. unimux keeps its own copy, so you may delete the file. All files or none: an error names the path and the reason. A file from outside your folder, worktree and project, or one that may hold passwords, asks the user once. Your client may ask on its own as well.
-ask leaves 1-4 questions open in the chat: questions:[{text, header?, choices?, multiSelect?}], choices are up to 6 short texts, and the user can always write an answer of their own. It does not wait: end your turn after it, the answer comes as the next message of the user, maybe much later. One set at a time. Never ask for passwords or keys this way.";
+ask leaves 1-4 questions open in the chat: questions:[{text, header?, options?, multiSelect?}], options are up to 6 of {label, description?}, the one you recommend first, and the user can always write an answer of their own. choices: the same as plain texts. It does not wait: end your turn after it, the answer comes as the next message of the user, maybe much later. One set at a time. Never ask for passwords or keys this way.";
 
 fn zod_of(kind: FieldKind) -> Schema {
     match kind {
@@ -59,6 +59,11 @@ fn json_of(kind: FieldKind) -> Map<String, Value> {
             "properties": {
                 "text": { "type": "string" },
                 "header": { "type": "string" },
+                "options": { "type": "array", "items": {
+                    "type": "object",
+                    "properties": { "label": { "type": "string" }, "description": { "type": "string" } },
+                    "required": ["label"],
+                } },
                 "choices": { "type": "array", "items": { "type": "string" } },
                 "multiSelect": { "type": "boolean" },
             },

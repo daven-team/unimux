@@ -45,3 +45,19 @@ it('shows the result and no JSON for a call of an older log whose input was cut'
     await mounted.unmount();
   }
 });
+
+it('shows the question and the answer of one that was asked in the chat, and says when there was none', async () => {
+  const React = await import('react');
+  const card = '../src/renderer/src/agent/cards/ApprovalCard';
+  const { QuestionRow } = await import(/* @vite-ignore */ card);
+  const { update } = await import(/* @vite-ignore */ storeFile);
+  update((s: any) => ({ ...s, settings: { ...s.settings, language: 'en' } }));
+  const item = { id: 'i', turnId: 't', startedAt: 1, endedAt: 2, kind: 'question', questions: [{ id: '1', text: 'Which base?', choices: ['SQLite', 'Postgres'] }, { id: '2', text: 'Why?' }] };
+  const view = await mount(React.createElement('div', null,
+    React.createElement(QuestionRow, { item: { ...item, state: 'answered', answers: { 1: 'Postgres', 2: 'It is there' } } }),
+    React.createElement(QuestionRow, { item: { ...item, state: 'closed' } })));
+  const [answered, closed] = view.container.querySelectorAll('.chat-outcome');
+  expect(answered!.textContent).toMatch(/^AnsweredWhich base\?\s*PostgresWhy\?\s*It is there$/);
+  expect(closed!.textContent).toMatch(/Which base\? Why\?$/);
+  await view.unmount();
+});

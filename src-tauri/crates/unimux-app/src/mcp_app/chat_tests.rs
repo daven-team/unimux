@@ -343,9 +343,39 @@ async fn a_question_stays_open_in_the_chat_and_holds_nobody() {
     let question = shown.unwrap().remove(0);
     assert_eq!((question.text.as_str(), question.multi_select, question.allow_other), ("Which one?", true, true));
     assert_eq!(question.choices.unwrap(), ["a", "b, c"]);
+    assert!(question.choice_descriptions.is_empty());
     let second = error(lab.ask_as(&mine, json!([{ "text": "And this?" }])).await);
     assert!(second.contains("still open"), "{second}");
     assert!(!lab.was_asked());
+}
+
+#[test]
+fn the_options_of_a_question_say_what_they_mean() {
+    let read = |question: Value| {
+        questions(&crate::mcp_app::tests::call("chat", "ask", json!({ "action": "ask", "questions": [question] })))
+    };
+    let options = json!([{ "label": " Tests ", "description": "Two are missing" }, { "label": "Docs", "description": " " }, { "label": "Stop", "description": null }]);
+    let question = read(json!({ "text": "What next?", "options": options, "choices": [] })).unwrap().remove(0);
+    assert_eq!(question.choices.unwrap(), ["Tests", "Docs", "Stop"]);
+    assert_eq!(question.choice_descriptions, [("Tests".to_string(), "Two are missing".to_string())].into());
+    let many = |n: usize| (0..n).map(|i| json!({ "label": i.to_string() })).collect::<Vec<_>>();
+    assert!(read(json!({ "text": "Which?", "options": many(6), "multiSelect": true })).unwrap()[0].multi_select);
+    for bad in [
+        json!({ "options": many(7) }),
+        json!({ "options": [{ "label": "a" }, { "label": "a " }] }),
+        json!({ "options": ["a"] }),
+        json!({ "options": [{ "description": "no label" }] }),
+        json!({ "options": [{ "label": "a", "preview": "b" }] }),
+        json!({ "options": [{ "label": "a", "description": 1 }] }),
+        json!({ "options": [{ "label": "x".repeat(201) }] }),
+        json!({ "options": [{ "label": "a", "description": "x".repeat(301) }] }),
+        json!({ "options": [{ "label": "a" }], "choices": ["b"] }),
+        json!({ "choices": [{ "label": "a" }] }),
+    ] {
+        let mut question = bad.clone();
+        question["text"] = json!("Which?");
+        assert!(read(question).is_none(), "{bad}");
+    }
 }
 
 #[tokio::test]

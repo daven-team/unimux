@@ -142,12 +142,12 @@
 {"language":"es","key":"Przydziel komu","params":{},"out":"Asignar a"}
 {"language":"fr","key":"Przydziel komu","params":{},"out":"Attribuer à"}
 {"language":"pt","key":"Przydziel komu","params":{},"out":"Atribuir a"}
-{"language":"en","key":"Wpisuje do wiadomości.","params":{},"out":"Puts it into the message."}
-{"language":"pl","key":"Wpisuje do wiadomości.","params":{},"out":"Wpisuje do wiadomości."}
-{"language":"de","key":"Wpisuje do wiadomości.","params":{},"out":"Setzt es in die Nachricht."}
-{"language":"es","key":"Wpisuje do wiadomości.","params":{},"out":"Lo pone en el mensaje."}
-{"language":"fr","key":"Wpisuje do wiadomości.","params":{},"out":"Le met dans le message."}
-{"language":"pt","key":"Wpisuje do wiadomości.","params":{},"out":"Coloca na mensagem."}
+{"language":"en","key":"Kliknięcie wysyła. Shift+Enter wpisuje do wiadomości.","params":{},"out":"A click sends it. Shift+Enter puts it into the message."}
+{"language":"pl","key":"Kliknięcie wysyła. Shift+Enter wpisuje do wiadomości.","params":{},"out":"Kliknięcie wysyła. Shift+Enter wpisuje do wiadomości."}
+{"language":"de","key":"Kliknięcie wysyła. Shift+Enter wpisuje do wiadomości.","params":{},"out":"Ein Klick sendet es. Umschalt+Enter setzt es in die Nachricht."}
+{"language":"es","key":"Kliknięcie wysyła. Shift+Enter wpisuje do wiadomości.","params":{},"out":"Un clic lo envía. Mayús+Enter lo pone en el mensaje."}
+{"language":"fr","key":"Kliknięcie wysyła. Shift+Enter wpisuje do wiadomości.","params":{},"out":"Un clic l’envoie. Maj+Entrée le met dans le message."}
+{"language":"pt","key":"Kliknięcie wysyła. Shift+Enter wpisuje do wiadomości.","params":{},"out":"Um clique envia. Shift+Enter coloca na mensagem."}
 {"language":"en","key":"Twoje czaty i komórki pracują dalej.","params":{},"out":"Your own chats and cells keep working."}
 {"language":"pl","key":"Twoje czaty i komórki pracują dalej.","params":{},"out":"Twoje czaty i komórki pracują dalej."}
 {"language":"de","key":"Twoje czaty i komórki pracują dalej.","params":{},"out":"Deine eigenen Chats und Zellen arbeiten weiter."}
@@ -814,12 +814,12 @@
 {"language":"es","key":"Element o tej nazwie już istnieje","params":{},"out":"Ya existe un elemento con este nombre"}
 {"language":"fr","key":"Element o tej nazwie już istnieje","params":{},"out":"Un élément portant ce nom existe déjà"}
 {"language":"pt","key":"Element o tej nazwie już istnieje","params":{},"out":"Já existe um item com este nome"}
-{"language":"en","key":"Najpierw zakończ rozmowę głosową.","params":{},"out":"End the voice conversation first."}
-{"language":"pl","key":"Najpierw zakończ rozmowę głosową.","params":{},"out":"Najpierw zakończ rozmowę głosową."}
-{"language":"de","key":"Najpierw zakończ rozmowę głosową.","params":{},"out":"Beende zuerst die Sprachunterhaltung."}
-{"language":"es","key":"Najpierw zakończ rozmowę głosową.","params":{},"out":"Termina primero la conversación por voz."}
-{"language":"fr","key":"Najpierw zakończ rozmowę głosową.","params":{},"out":"Terminez d’abord la conversation vocale."}
-{"language":"pt","key":"Najpierw zakończ rozmowę głosową.","params":{},"out":"Termine primeiro a conversa por voz."}
+{"language":"en","key":"Głos przestał działać. Spróbuj ponownie.","params":{},"out":"Voice stopped working. Try again."}
+{"language":"pl","key":"Głos przestał działać. Spróbuj ponownie.","params":{},"out":"Głos przestał działać. Spróbuj ponownie."}
+{"language":"de","key":"Głos przestał działać. Spróbuj ponownie.","params":{},"out":"Die Sprache funktioniert nicht mehr. Versuche es erneut."}
+{"language":"es","key":"Głos przestał działać. Spróbuj ponownie.","params":{},"out":"La voz dejó de funcionar. Inténtalo de nuevo."}
+{"language":"fr","key":"Głos przestał działać. Spróbuj ponownie.","params":{},"out":"La voix a cessé de fonctionner. Réessayez."}
+{"language":"pt","key":"Głos przestał działać. Spróbuj ponownie.","params":{},"out":"A voz deixou de funcionar. Tente novamente."}
 {"language":"en","key":"Przydzielono: {name}","params":{"name":"v137"},"out":"Assigned to v137"}
 {"language":"pl","key":"Przydzielono: {name}","params":{"name":"v137"},"out":"Przydzielono: v137"}
 {"language":"de","key":"Przydzielono: {name}","params":{"name":"v137"},"out":"Zugewiesen an v137"}
@@ -1714,24 +1714,24 @@
 {"language":"es","key":"szacunek","params":{},"out":"estimación"}
 {"language":"fr","key":"szacunek","params":{},"out":"estimation"}
 {"language":"pt","key":"szacunek","params":{},"out":"estimativa"}
-{"language":"en","key":"Zakończ rozmowę","params":{},"out":"End the conversation"}
-{"language":"pl","key":"Zakończ rozmowę","params":{},"out":"Zakończ rozmowę"}
-{"language":"de","key":"Zakończ rozmowę","params":{},"out":"Unterhaltung beenden"}
-{"language":"es","key":"Zakończ rozmowę","params":{},"out":"Terminar la conversación"}
-{"language":"fr","key":"Zakończ rozmowę","params":{},"out":"Terminer la conversation"}
-{"language":"pt","key":"Zakończ rozmowę","params":{},"out":"Terminar a conversa"}
-{"language":"en","key":"SSH: hosty i klucze","params":{},"out":"SSH: hosts and keys"}
-{"language":"pl","key":"SSH: hosty i klucze","params":{},"out":"SSH: hosty i klucze"}
-{"language":"de","key":"SSH: hosty i klucze","params":{},"out":"SSH: Hosts und Schlüssel"}
-{"language":"es","key":"SSH: hosty i klucze","params":{},"out":"SSH: hosts y claves"}
-{"language":"fr","key":"SSH: hosty i klucze","params":{},"out":"SSH : hôtes et clés"}
-{"language":"pt","key":"SSH: hosty i klucze","params":{},"out":"SSH: hosts e chaves"}
 {"language":"en","key":"Rozpocznij rozmowę głosową","params":{},"out":"Start a voice conversation"}
 {"language":"pl","key":"Rozpocznij rozmowę głosową","params":{},"out":"Rozpocznij rozmowę głosową"}
 {"language":"de","key":"Rozpocznij rozmowę głosową","params":{},"out":"Sprachunterhaltung beginnen"}
 {"language":"es","key":"Rozpocznij rozmowę głosową","params":{},"out":"Empezar una conversación por voz"}
 {"language":"fr","key":"Rozpocznij rozmowę głosową","params":{},"out":"Commencer une conversation vocale"}
 {"language":"pt","key":"Rozpocznij rozmowę głosową","params":{},"out":"Começar uma conversa por voz"}
+{"language":"en","key":"SSH: hosty i klucze","params":{},"out":"SSH: hosts and keys"}
+{"language":"pl","key":"SSH: hosty i klucze","params":{},"out":"SSH: hosty i klucze"}
+{"language":"de","key":"SSH: hosty i klucze","params":{},"out":"SSH: Hosts und Schlüssel"}
+{"language":"es","key":"SSH: hosty i klucze","params":{},"out":"SSH: hosts y claves"}
+{"language":"fr","key":"SSH: hosty i klucze","params":{},"out":"SSH : hôtes et clés"}
+{"language":"pt","key":"SSH: hosty i klucze","params":{},"out":"SSH: hosts e chaves"}
+{"language":"en","key":"Dyktuj","params":{},"out":"Dictate"}
+{"language":"pl","key":"Dyktuj","params":{},"out":"Dyktuj"}
+{"language":"de","key":"Dyktuj","params":{},"out":"Diktieren"}
+{"language":"es","key":"Dyktuj","params":{},"out":"Dictar"}
+{"language":"fr","key":"Dyktuj","params":{},"out":"Dicter"}
+{"language":"pt","key":"Dyktuj","params":{},"out":"Ditar"}
 {"language":"en","key":"Logowanie kodem w przeglądarce","params":{},"out":"Sign in with a code in the browser"}
 {"language":"pl","key":"Logowanie kodem w przeglądarce","params":{},"out":"Logowanie kodem w przeglądarce"}
 {"language":"de","key":"Logowanie kodem w przeglądarce","params":{},"out":"Anmeldung mit einem Code im Browser"}

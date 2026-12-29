@@ -24,7 +24,10 @@ function ThreadMessages({ thread }: { thread: ChatThread }) {
     return (
       <>
         <ReadFailureNote threadId={threadId} />
-        <ChatStart key={threadId} agentRef={thread.agentRef} provider={thread.provider} composerKey={threadId} />
+        <ChatStart
+          key={threadId} agentRef={thread.agentRef} provider={thread.provider} composerKey={threadId} projectId={thread.projectId}
+          isMade={thread.spawn !== undefined || thread.automation !== undefined || thread.channelId !== undefined}
+        />
       </>
     );
   }
@@ -55,7 +58,7 @@ export function ChatConversation({ thread, draft, onFirstSend, isCompact = false
   return (
     <CompactChat value={isCompact}>
       <div className={isCompact ? 'chat-conversation chat-conversation--compact' : 'chat-conversation'}>
-        {thread ? <ThreadMessages thread={thread} /> : draft && <ChatStart key={draftKey(draft)} agentRef={draft.agentRef} provider={draft.provider} composerKey={draftKey(draft)} />}
+        {thread ? <ThreadMessages thread={thread} /> : draft && <ChatStart key={draftKey(draft)} agentRef={draft.agentRef} provider={draft.provider} composerKey={draftKey(draft)} projectId={draft.projectId} />}
         {closed ?? <Composer threadId={threadId} draft={draft} onFirstSend={(input, onOpen) => onFirstSend(draft!, input, onOpen)} />}
       </div>
     </CompactChat>

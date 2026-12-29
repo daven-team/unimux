@@ -10,7 +10,7 @@ import type { ProviderUsage } from '../../../shared/usage';
 import type { Action } from '../ui/types';
 import type { DraftThread } from './composerContent';
 import type { FirstSend } from './firstSend';
-import type { ProjectFacts } from './projectFacts';
+import type { ProjectFacts } from '../../../shared/firstSteps';
 import type { Fix } from './providerNews';
 
 /** The switch to another account, with its question and its messages. */
@@ -50,6 +50,8 @@ export interface ChatHost {
   startTalk?(key: string): void;
   /** What Git and the files say of a project. The small chat may not ask. */
   readFacts?(projectId: string): Promise<ProjectFacts | null>;
+  /** What `readFacts` found last, at once. */
+  lastFacts?(projectId: string): ProjectFacts | null;
   /** Without it a failure has no button for its diagnostics. */
   copyDiagnostics?(threadId: string): Promise<void>;
   /** Without it a limit offers no other account. */

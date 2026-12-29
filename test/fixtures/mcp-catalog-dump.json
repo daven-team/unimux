@@ -4,9 +4,9 @@
   "variants": {
     "acp/agentSession": {
       "tools": 8,
-      "toolsChars": 5617,
+      "toolsChars": 5764,
       "instructionsChars": 938,
-      "tokens": 1821
+      "tokens": 1862
     },
     "acp/coordinator": {
       "tools": 19,
@@ -28,9 +28,9 @@
     },
     "claude/agentSession": {
       "tools": 12,
-      "toolsChars": 11043,
+      "toolsChars": 11190,
       "instructionsChars": 938,
-      "tokens": 3328
+      "tokens": 3369
     },
     "claude/coordinator": {
       "tools": 23,
@@ -52,9 +52,9 @@
     },
     "codex/agentSession": {
       "tools": 8,
-      "toolsChars": 5617,
+      "toolsChars": 5764,
       "instructionsChars": 938,
-      "tokens": 1821
+      "tokens": 1862
     },
     "codex/coordinator": {
       "tools": 19,

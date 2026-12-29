@@ -23,7 +23,6 @@ html[data-window-shown='false'] #root { opacity: 0; transition: none; }
 .small-chat .chat-dock { padding: 0 var(--space-5) var(--space-5); }
 .small-chat .chat-first { padding: var(--space-5) var(--space-1) var(--space-5) var(--space-5); }
 .small-chat .chat-welcome { padding: var(--space-6) var(--space-5); }
-.small-chat .chat-welcome__examples { margin-top: var(--space-6); }
 .small-chat .chat-view > .chat-notice, .small-chat .chat-conversation > .chat-notice { margin-inline: var(--space-5); }
 /* What is allowed is read whole: the card takes the room of the messages, also in a low window. */
 .small-chat .chat-pending { flex-shrink: 1; max-height: none; padding: var(--space-3) var(--space-1) var(--space-3) var(--space-5); }

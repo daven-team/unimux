@@ -1,5 +1,5 @@
 // The design system primitives and their types. Charts and the gallery are never exported here: they stay lazy chunks. The
-// pieces of whole views (WorkHead, FootBar, TreeRow, DetailForm, Facts, ExampleList, Problem, PageFrame, PageArt) neither: a
+// pieces of whole views (WorkHead, FootBar, TreeRow, DetailForm, Facts, ExampleList, ChoiceList, Problem, PageFrame, PageArt) neither: a
 // view imports their files, so their styles load with it and not with the start of the app.
 export type { Action, CommonProps, IconButtonSize, IconName, MenuItem, ProviderId, Size, Tone } from './types';
 export { ICONS, type IconDef } from './icons/registry';

@@ -39,13 +39,10 @@ export function choosingOwn(q: ApprovalQuestion, draft: AnswerDraft, isOwn: bool
 /** Whether the composer may take the answer: never a secret, which is written only in its card. */
 export const isWritten = (q: ApprovalQuestion): boolean => q.secret !== true && (!hasChoices(q) || takesOwn(q));
 
-/** A, B, C. More choices than letters go on with numbers. */
-export const letterOf = (at: number): string => (at < 26 ? String.fromCharCode(65 + at) : String(at + 1));
-
-/** The choice a text names: by its own words or by the letter of its row. */
+/** The choice a text names, by its own words. Never by the number of its row: "3" may be the answer to "How many?". */
 function namedChoice({ choices = [] }: ApprovalQuestion, text: string): string | undefined {
   const said = text.toLowerCase();
-  return choices.find((choice) => choice.toLowerCase() === said) ?? (/^[a-z]$/.test(said) ? choices.find((_, at) => letterOf(at).toLowerCase() === said) : undefined);
+  return choices.find((choice) => choice.toLowerCase() === said);
 }
 
 /** The draft once the user wrote their answer: it stands beside the picked choices where several count, else in their place. */

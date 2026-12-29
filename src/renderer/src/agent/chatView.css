@@ -24,7 +24,19 @@
 .chat-welcome { display: flex; flex: none; flex-direction: column; align-items: center; gap: var(--space-2); box-sizing: border-box; width: 100%; max-width: 560px; margin: auto auto 0; padding: var(--space-6) var(--space-7); text-align: center; }
 .chat-welcome__name { max-width: 100%; margin: var(--space-3) 0 0; font-size: var(--text-xl); font-weight: var(--weight-semibold); line-height: 1.4; overflow-wrap: anywhere; }
 .chat-welcome__job { max-width: 100%; margin: 0; color: var(--text-secondary); font-size: var(--text-md); line-height: 1.5; overflow-wrap: anywhere; }
-.chat-welcome__examples { width: 100%; margin-top: var(--space-6); }
+@media (max-height: 600px) {
+  /* The face stands beside the name: all the first steps are in sight, also the last one with what it uses. */
+  .chat-welcome { flex-flow: row wrap; justify-content: center; gap: 0 var(--space-4); padding-block: var(--space-2); }
+  .chat-welcome > .agent-avatar { flex: none; zoom: .5; }
+  .chat-welcome__name { max-width: calc(100% - 48px); margin-top: 0; }
+  .chat-welcome__job { width: 100%; }
+  .chat-welcome > .chat-first-steps { gap: 0; margin-top: var(--space-2); padding-block: var(--space-3) var(--space-2); }
+}
+/* The same frame, title and rows as a question of an agent. */
+.chat-first-steps { gap: var(--space-3); width: 100%; margin-top: var(--space-6); padding: var(--space-5) var(--space-4) var(--space-4); text-align: start; }
+/* Its place is there while the order of the rows is not. */
+.chat-first-steps.is-waiting { visibility: hidden; }
+.chat-first-steps__title { padding: 0 var(--space-4); color: var(--text-primary); font-size: var(--text-lg); font-weight: var(--weight-semibold); line-height: 1.5; }
 .chat-welcome__sign-in { display: flex; align-items: center; justify-content: space-between; gap: var(--space-5); box-sizing: border-box; width: 100%; margin-top: var(--space-6); padding: 0 var(--space-2); font-size: var(--text-md); line-height: 1.45; text-align: start; }
 .chat-welcome__sign-in > .ui-button { flex: none; }
 

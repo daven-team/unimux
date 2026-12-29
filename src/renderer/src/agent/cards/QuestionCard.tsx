@@ -1,12 +1,11 @@
 /** Questions of an agent, one at a time: the choices are rows to click, an answer in the user's own words is written in the composer. */
-import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import type { Answers, ApprovalOption, ApprovalQuestion } from '../../../../shared/chatEvents';
 import { visibleText } from '../../dashboard/scriptText';
 import { useI18n } from '../../i18n';
 import { Button } from '../../ui/Button';
-import { cx } from '../../ui/cx';
+import { ChoiceList } from '../../ui/ChoiceList';
 import { Field } from '../../ui/Field';
-import { Icon } from '../../ui/Icon';
 import { Input } from '../../ui/Input';
 import { defaultDeny, questionDecision } from '../approvalKeys';
 import { chatHost } from '../chatHost';
@@ -14,7 +13,7 @@ import { changeContent, contentOf, returnToContent } from '../composerContent';
 import { composerField } from '../composerField';
 import { answerInField, setWordsAside, useFieldCard, useHasWords, useNoteBegun, wordsFor, writing } from '../questionAnswer';
 import {
-  answersOf, choosingOwn, digitPick, draftFor, draftKey, dropDraft, hasAnswer, hasChoices, inWords, isDone, isWritten, keepDraft, letterOf, NO_ANSWER, onDraft, picking, takesOwn,
+  answersOf, choosingOwn, digitPick, draftFor, draftKey, dropDraft, hasAnswer, hasChoices, inWords, isDone, isWritten, keepDraft, NO_ANSWER, onDraft, picking, takesOwn,
   type AnswerDraft, type QuestionsDraft,
 } from '../questionDraft';
 import type { OpenQuestion } from '../threadStore';
@@ -26,18 +25,8 @@ export const CHOICE_MS = 250;
 
 /** The field for a secret: the only answer in words that is written in the card. */
 const SECRET_FIELD = 'chat-question__secret';
-const CHOICE = '.chat-question__choice input';
+const CHOICE = '.chat-question__choices input';
 const PICKED = `${CHOICE}:checked`;
-
-interface MarkProps {
-  at: number;
-  isPicked: boolean;
-}
-
-/** The letter of a row; the tick stands in its place once it is picked. */
-const Mark = ({ at, isPicked }: MarkProps) => (
-  <span className="chat-question__mark" aria-hidden="true">{isPicked ? <Icon name="check" size={12} /> : letterOf(at)}</span>
-);
 
 interface QuestionProps {
   question: ApprovalQuestion;
@@ -51,43 +40,20 @@ interface QuestionProps {
 
 function Question({ question, draft, disabled, onDraft, onPick, onWrite }: QuestionProps) {
   const { tr } = useI18n();
-  const name = useId();
   const { id, choices = [], choiceDescriptions = {}, multiSelect = false, secret = false } = question;
   const isChoice = hasChoices(question);
   const own = draft.isOwn || !isChoice ? draft.own.trim() : '';
   return (
     <>
       {isChoice && (
-        <div className="chat-question__choices" role={multiSelect ? 'group' : 'radiogroup'} aria-label={visibleText(question.text)}>
-          {choices.map((label, i) => {
-            const about = Object.hasOwn(choiceDescriptions, label) ? choiceDescriptions[label] : undefined;
-            const isPicked = draft.picked.includes(label);
-            return (
-              <label key={i} className={cx('ui-row chat-question__choice', isPicked && 'is-selected')}>
-                {/* It lies over the whole row and is not seen. A click of the pointer counts its presses, one of a key has none. */}
-                <input
-                  type={multiSelect ? 'checkbox' : 'radio'} name={name} checked={isPicked} disabled={disabled} data-testid={`question-choice-${id}-${i}`}
-                  aria-labelledby={`${name}-${i}`} aria-describedby={about === undefined ? undefined : `${name}-${i}-about`}
-                  onClick={(e) => onPick(label, e.detail > 0)} onChange={() => undefined}
-                />
-                <Mark at={i} isPicked={isPicked} />
-                <span className="chat-question__words">
-                  <span id={`${name}-${i}`} className="chat-question__label">{visibleText(label)}</span>
-                  {about !== undefined && <span id={`${name}-${i}-about`} className="chat-question__about">{visibleText(about)}</span>}
-                </span>
-              </label>
-            );
-          })}
-          {takesOwn(question) && !secret && (
-            <Button variant="ghost" wraps className={cx('chat-question__choice', own && 'is-selected')} aria-pressed={multiSelect ? own !== '' : undefined} disabled={disabled} testId={`question-other-${id}`} onClick={onWrite}>
-              <Mark at={choices.length} isPicked={own !== ''} />
-              <span className="chat-question__words">
-                <span className="chat-question__label">{tr('Coś innego')}</span>
-                {own && <span className="chat-question__about">{visibleText(own)}</span>}
-              </span>
-            </Button>
-          )}
-        </div>
+        <ChoiceList
+          className="chat-question__choices" mode={multiSelect ? 'many' : 'one'} ariaLabel={visibleText(question.text)}
+          options={choices.map((choice, i) => ({
+            id: choice, testId: `question-choice-${id}-${i}`, label: visibleText(choice), about: Object.hasOwn(choiceDescriptions, choice) ? visibleText(choiceDescriptions[choice]) : undefined,
+          }))}
+          picked={draft.picked} own={takesOwn(question) && !secret ? { label: tr('Coś innego'), words: visibleText(own), onWrite, testId: `question-other-${id}` } : undefined}
+          onPick={onPick} disabled={disabled}
+        />
       )}
       {!isChoice && !secret && own && <div className="chat-question__given">{visibleText(own)}</div>}
       {secret && takesSecret(question) && (
@@ -297,7 +263,7 @@ function QuestionsCard({ id, options, questions, summary, server, isShown, sendi
       else write();
     } else {
       pick(digit.choice, false);
-      card.querySelectorAll('.chat-question__choice')[Number(e.key) - 1]?.scrollIntoView?.({ block: 'nearest' });
+      card.querySelectorAll('.chat-question__choices .ui-choice')[Number(e.key) - 1]?.scrollIntoView?.({ block: 'nearest' });
     }
     return true;
   }
