@@ -3,10 +3,10 @@
 //   drop overlay;
 // - the limit rings stay at the bottom of the rail, inside a short window and clear of the tiles, and their card fits it;
 // - a long cell hint scrolls inside its box like a long error;
-// - a long cell error keeps its "Try again" button inside the cell (the error box is injected into a real cell with the markup
-//   of CellView, because a spawn error with a long message cannot be produced without a broken CLI);
+// - a long cell error keeps its "Try again" button inside the cell (the words are put into the store of the app, because a spawn
+//   error with a long message cannot be produced without a broken CLI; the cell draws them itself);
 // - an error in a narrow cell can be read: the text has the width of the box, the button stands under it; in the low cells of a
-//   grid of 4 rows at least one line of the text is left and the button stays inside the box;
+//   grid of 4 rows all of it or three whole lines are in sight and the button, with its name, stays beside them, down to the lowest cell;
 // - the sign-in terminal of the auth dialog fits a short window without scrolling the dialog (the dialog markup of AuthModal is
 //   injected, because a real sign-in would start a CLI).
 // VERIFY_TAG=before only takes screenshots and prints the measurements (for a build of the old code).
@@ -96,70 +96,57 @@ try {
     await app.evaluate(`window.__mc.setProviderLimits('claude', []), true`);
   }
 
-  // V7: a long hint (same markup as CellView's mouse flood hint) scrolls and keeps its button visible.
-  const hint = await app.evaluate(`(() => {
-    const cell = document.querySelectorAll(${js(CELL)})[2];
-    const div = document.createElement('div');
-    div.className = 'cell-hint';
-    div.innerHTML = '<span class="cell-note-text"></span><button type="button" class="ui-button ui-button--secondary ui-button--sm"><span class="ui-button__label">Close</span></button>';
-    div.firstChild.textContent = Array.from({ length: 30 }, () => 'The terminal sent mouse events to the shell - the mode was reset.').join(' ');
-    const layer = document.createElement('div');
-    layer.className = 'cell-notes';
-    layer.appendChild(div);
-    cell.querySelector(${js(tidStart('cell-body-'))}).parentElement.appendChild(layer);
-    const c = cell.getBoundingClientRect(), h = cell.querySelector(${js(tidStart('cell-head-'))}).getBoundingClientRect(), b = div.querySelector('button').getBoundingClientRect(), e = div.getBoundingClientRect(), g = div.firstChild;
-    const r = { cell: [Math.round(c.top), Math.round(c.bottom)], head: Math.round(h.bottom), box: [Math.round(e.top), Math.round(e.bottom)], button: [Math.round(b.top), Math.round(b.bottom)], textScrolls: g.scrollHeight > g.clientHeight, textInside: g.getBoundingClientRect().bottom <= e.bottom + 1 };
-    layer.remove();
-    return r;
+  /** The words of a hint or an error in the cell `index`, drawn by the cell itself; '' takes them away. The button gets its longest name (Polish). */
+  const TEXT = { 'cell-notice': 'cellNotices', 'cell-error': 'cellErrors' };
+  const say = async (index, kind, words) => {
+    await app.evaluate(`(() => { const { ui } = window.__mc.useStore.getState(), id = document.querySelectorAll(${js(CELL)})[${index}].dataset.cellId;
+      const { [id]: _, ...rest } = ui[${js(TEXT[kind])}];
+      window.__mc.useStore.setState({ ui: { ...ui, [${js(TEXT[kind])}]: ${js(words)} ? { ...rest, [id]: ${js(words)} } : rest } }); return true; })()`);
+    await app.until(`!!document.querySelectorAll(${js(CELL)})[${index}].querySelector(${js(tid(kind))}) === ${!!words}`, `${kind} ${words ? 'drawn' : 'gone'}`, 5000);
+  };
+  const measure = (index, kind) => app.evaluate(`(() => {
+    const cell = document.querySelectorAll(${js(CELL)})[${index}], div = cell.querySelector(${js(tid(kind))}), text = div.querySelector(${js(tid('cell-note-text'))});
+    for (const label of div.querySelectorAll('button:not([aria-label]) > span')) label.textContent = 'Spr\u00f3buj ponownie';
+    const buttons = [...div.querySelectorAll('button')].filter((b) => b.getClientRects().length);
+    const c = cell.getBoundingClientRect(), h = cell.querySelector(${js(tidStart('cell-head-'))}).getBoundingClientRect(), e = div.getBoundingClientRect(), t = text.getBoundingClientRect(), b = buttons[0].getBoundingClientRect();
+    const range = document.createRange(); range.selectNodeContents(text);
+    const lines = [...new Set([...range.getClientRects()].filter((l) => l.top >= Math.max(t.top, e.top) - 1 && l.bottom <= Math.min(t.bottom, e.bottom) + 1).map((l) => Math.round(l.top)))].length;
+    const at = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+    return { cell: [Math.round(c.width), Math.round(c.height)], text: [Math.round(t.width), text.clientHeight], lines, hidden: text.scrollHeight - text.clientHeight, boxScrolls: div.scrollHeight - div.clientHeight,
+      under: b.top >= t.bottom, beside: b.left >= t.right, button: [Math.round(b.width), Math.round(b.height)], buttons: buttons.length, name: (buttons[0].getAttribute('aria-label') ?? buttons[0].textContent).length > 0,
+      buttonInside: b.left >= e.left && b.right <= e.right && b.top >= e.top && b.bottom <= e.bottom && buttons[0].contains(at), boxInside: e.top >= h.bottom && e.bottom <= c.bottom };
   })()`);
-  console.log('long cell hint', JSON.stringify(hint));
-  expect(hint.box[0] >= hint.head && hint.box[1] <= hint.cell[1], 'the hint box leaves the cell body', hint);
-  expect(hint.button[0] >= hint.box[0] && hint.button[1] <= hint.box[1], 'the hint button is not visible', hint);
-  expect(hint.textScrolls && hint.textInside, 'the long hint does not scroll inside its box', hint);
 
-  // V7: a long error in a small cell (injected with the markup of CellView) keeps its button inside the cell.
+  // V7: a long hint and a long error in a small cell scroll inside their box and keep the button inside it.
   await size(900, 560);
-  const error = await app.evaluate(`(() => {
-    const cell = document.querySelectorAll(${js(CELL)})[3];
-    const div = document.createElement('div');
-    div.className = 'cell-error';
-    div.dataset.testid = 'cell-error';
-    div.innerHTML = '<span class="cell-note-text"></span><button type="button" class="ui-button ui-button--secondary ui-button--sm"><span class="ui-button__label">Try again</span></button>';
-    div.firstChild.textContent = Array.from({ length: 30 }, (_, i) => 'spawn failed: the command could not be started in C:\\\\some\\\\very\\\\long\\\\path\\\\number-' + i).join(' ');
-    const layer = document.createElement('div');
-    layer.className = 'cell-notes';
-    layer.appendChild(div);
-    cell.querySelector(${js(tidStart('cell-body-'))}).parentElement.appendChild(layer);
-    const c = cell.getBoundingClientRect(), h = cell.querySelector(${js(tidStart('cell-head-'))}).getBoundingClientRect(), b = div.querySelector('button').getBoundingClientRect(), e = div.getBoundingClientRect(), g = div.firstChild;
-    return { cell: [Math.round(c.top), Math.round(c.bottom)], head: Math.round(h.bottom), box: [Math.round(e.top), Math.round(e.bottom)], button: [Math.round(b.top), Math.round(b.bottom)], textScrolls: g.scrollHeight > g.clientHeight };
-  })()`);
-  await app.screenshot(`097-cell-error-${TAG}.png`);
-  console.log('long cell error', JSON.stringify(error));
-  expect(error.box[0] >= error.head && error.box[1] <= error.cell[1], 'the error box leaves the cell body', error);
-  expect(error.button[0] >= error.box[0] && error.button[1] <= error.box[1], 'the Try again button is not visible', error);
-  expect(error.textScrolls, 'the long text does not scroll inside the box', error);
-  await app.evaluate(`document.querySelectorAll(${js(tid('cell-error'))}).forEach((e) => e.parentElement.remove()), true`);
+  for (const [kind, index, words] of [
+    ['cell-notice', 2, Array.from({ length: 30 }, () => 'The terminal sent mouse events to the shell - the mode was reset.').join(' ')],
+    ['cell-error', 3, Array.from({ length: 30 }, (_, i) => `spawn failed: the command could not be started in C:\\some\\very\\long\\path\\number-${i}`).join(' ')],
+  ]) {
+    await say(index, kind, words);
+    const long = await measure(index, kind);
+    await app.screenshot(`097-${kind}-${TAG}.png`);
+    console.log(`long ${kind}`, js(long));
+    expect(long.boxInside, `the long ${kind} leaves the cell body`, long);
+    expect(long.buttonInside && long.buttons === 1, `the button of the long ${kind} is not visible`, long);
+    expect(long.hidden > 0 && long.boxScrolls <= 0, `the long ${kind} does not scroll inside its box`, long);
+    await say(index, kind, '');
+  }
 
   // An error and a hint in the narrow cells of a small window, with the longest button text (Polish).
-  const note = (index, kind) => app.evaluate(`(() => {
-    const cell = document.querySelectorAll(${js(CELL)})[${index}];
-    const layer = document.createElement('div');
-    layer.className = 'cell-notes';
-    layer.innerHTML = '<div class="${kind}"><span class="cell-note-text">Folder nie istnieje: C:\\\\Users\\\\someone\\\\Projects\\\\gone</span><button type="button" class="ui-button ui-button--secondary ui-button--sm"><span class="ui-button__label">Spr\u00f3buj ponownie</span></button></div>';
-    cell.querySelector(${js(tidStart('cell-body-'))}).parentElement.appendChild(layer);
-    const div = layer.firstChild, text = div.firstChild;
-    const c = cell.getBoundingClientRect(), e = div.getBoundingClientRect(), t = text.getBoundingClientRect(), b = div.lastChild.getBoundingClientRect(), h = cell.querySelector(${js(tidStart('cell-head-'))}).getBoundingClientRect();
-    const r = { cell: [Math.round(c.width), Math.round(c.height)], text: [Math.round(t.width), text.clientHeight], hidden: text.scrollHeight - text.clientHeight,
-      under: b.top >= t.bottom, buttonInside: b.left >= e.left && b.right <= e.right && b.top >= e.top && b.bottom <= e.bottom, boxInside: e.top >= h.bottom && e.bottom <= c.bottom };
-    layer.remove();
+  const GONE = 'Folder nie istnieje: C:\\Users\\someone\\Projects\\gone';
+  const note = async (index, kind) => {
+    await say(index, kind, GONE);
+    const r = await measure(index, kind);
+    await say(index, kind, '');
     return r;
-  })()`);
+  };
   for (const [width, height] of [[800, 500], [900, 560]]) {
     await size(width, height);
-    for (const kind of ['cell-error', 'cell-hint']) {
+    for (const kind of ['cell-error', 'cell-notice']) {
       const narrow = await note(3, kind);
-      console.log(`narrow ${kind} at ${width}x${height}`, JSON.stringify(narrow));
-      expect(narrow.buttonInside && narrow.boxInside, `the button leaves the narrow ${kind}`, narrow);
+      console.log(`narrow ${kind} at ${width}x${height}`, js(narrow));
+      expect(narrow.buttonInside && narrow.boxInside && narrow.buttons === 1, `the button leaves the narrow ${kind}`, narrow);
       expect(narrow.text[0] >= 80 && narrow.under && narrow.hidden <= 0, `the narrow ${kind} cannot be read`, narrow);
     }
   }
@@ -175,12 +162,19 @@ try {
     await setLayout(layout);
     for (const [width, height] of [[800, 500], [900, 560]]) {
       await size(width, height);
-      for (const kind of ['cell-error', 'cell-hint']) {
-        const low = await note(0, kind);
-        console.log(`low ${kind}, ${layout.cols} columns at ${width}x${height}`, JSON.stringify(low));
+      for (const kind of ['cell-error', 'cell-notice']) {
+        await say(0, kind, GONE);
+        const low = await measure(0, kind);
+        if (kind === 'cell-error') await app.screenshot(`097-low-${layout.cols}x4-${width}-${TAG}.png`);
+        if (kind === 'cell-notice') {
+          // The icon does what the button does.
+          await app.evaluate(`[...document.querySelectorAll(${js(CELL)})[0].querySelectorAll(${js(`${tid(kind)} button`)})].find((b) => b.getClientRects().length).click()`);
+          await app.until(`!document.querySelector(${js(tid(kind))})`, 'the notice closed by its button', 5000);
+        } else await say(0, kind, '');
+        console.log(`low ${kind}, ${layout.cols} columns at ${width}x${height}`, js(low));
         expect(low.cell[1] < 125, 'the cell of the 4-row grid is not low', low);
-        expect(low.buttonInside && low.boxInside, `the button leaves the low ${kind}`, low);
-        expect(low.text[0] >= 60 && low.text[1] >= 16, `the low ${kind} cannot be read`, low);
+        expect(low.buttonInside && low.boxInside && low.buttons === 1 && low.name, `the button leaves the low ${kind}`, low);
+        expect(low.text[0] >= 60 && (low.lines >= 3 || low.hidden <= 0) && low.boxScrolls <= 0, `the low ${kind} cannot be read`, low);
       }
     }
   }
