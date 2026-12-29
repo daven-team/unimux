@@ -12,9 +12,9 @@
 .chat-composer__held { display: contents; }
 .chat-composer .chat-quotes, .chat-composer .chat-pictures, .chat-composer > .chat-composer__hint { margin: var(--space-2) var(--space-4) 0; }
 .chat-composer__row { display: flex; flex: 0 1 auto; align-items: flex-end; gap: var(--space-3); min-height: var(--control-h-md); }
-/* It gives up height to a low window, and the buttons stay beside its last line. */
+/* It gives up height to a low window, and the buttons stay beside its last line. One line of it is as high as they are. */
 .chat-composer__text { display: flex; flex: 1; flex-direction: column; align-self: stretch; justify-content: flex-end; min-width: 0; min-height: 0; }
-.chat-composer .chat-composer__field { flex: 0 1 auto; min-height: var(--control-h-md); }
+.chat-composer .chat-composer__field { flex: 0 1 auto; min-height: var(--control-h-md); padding-block: calc((var(--control-h-md) - 20px) / 2); }
 /* A narrow composer gives its room to the words: the conversation is offered by the menu of the plus, and beside the line of a
    download there is no ring. What is left keeps its place while the user writes. */
 .chat-dock > .chat-composer { container-type: inline-size; }

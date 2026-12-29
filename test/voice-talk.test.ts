@@ -40,6 +40,8 @@ describe('words that may have been heard wrong', () => {
     // It stays until the next words, and is gone with them.
     const next = play('free', [SOUND, heard(500), heard(500, 1300), words('Kup klej')], s);
     expect([next.last.includes('send Kup klej'), next.s.hint]).toEqual([true, null]);
+    // Or once the user corrected and sent them.
+    expect(play('free', [work()], s).s.hint).toBe(null);
   });
 
   it('leave what is read alone, and are nothing when they are its echo', () => {

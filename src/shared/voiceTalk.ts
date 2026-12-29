@@ -249,7 +249,8 @@ function reduce(s: TalkState, e: TalkEvent): Step {
     }
     case 'broken': return breaksDown({ ...s, breaks: 1 }, e.fault);
     case 'reading': return [e.isReading === s.isReading ? s : { ...s, isReading: e.isReading }, []];
-    case 'work': return [e.isWorking === s.isWorking ? s : { ...s, isWorking: e.isWorking }, []];
+    // It begins with a message, so what stood in the field has gone out.
+    case 'work': return [e.isWorking === s.isWorking ? s : { ...s, isWorking: e.isWorking, hint: e.isWorking && keptHint(s) ? null : s.hint }, []];
     case 'ask': {
       if (e.ask?.id === s.ask?.id && e.ask?.kind === s.ask?.kind) return [s, []];
       const now = { ...s, ask: e.ask, isAskNew: false };

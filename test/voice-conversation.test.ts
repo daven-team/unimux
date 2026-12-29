@@ -742,9 +742,13 @@ describe('the bar', () => {
     expect(order()).toEqual(['voice-chat', 'voice-stop', ...always]);
     act(() => $('voice-options')!.click());
     const menu = document.querySelector('[role="menu"]')!;
-    expect([...menu.querySelectorAll('[aria-checked="true"]')].map((row) => row.textContent)).toEqual(['Polski', 'Ciągle', '1x']);
+    expect([...menu.querySelectorAll('[aria-checked="true"]')].map((row) => row.textContent)).toEqual(['Ciągle', '1x']);
+    expect($('voice-options-language')?.textContent).toBe('Język mowy: Polski');
     act(() => $('voice-speed-1.25')!.click());
-    choose('voice-language-de');
+    act(() => $('voice-options')!.click());
+    act(() => $('voice-options-language')!.click());
+    expect([...document.querySelectorAll('[data-testid^="voice-language-"][aria-checked="true"]')].map((row) => row.textContent)).toEqual(['Polski']);
+    act(() => $('voice-language-de')!.click());
     expect([store.getS().settings.voice, $('voice-language')?.textContent, $('voice-language')?.getAttribute('aria-label')]).toEqual([{ mode: 'free', speed: 1.25, language: 'de' }, 'DE', 'Język mowy: Deutsch']);
     await settings(false);
   });

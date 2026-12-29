@@ -25,10 +25,11 @@ import { getThread } from '../threadIndex';
 import { useAgent } from '../useAgent';
 import { isBarMoving, useBarPlace } from './barPlace';
 import { conversation, endTalk } from './conversation';
-import { languageItems, saveVoice } from './language';
+import { languageItems, nameOfSpeech, saveVoice } from './language';
 import { LanguageButton } from './LanguageButton';
 import { useTalk } from './talkState';
 import { faultKey, hintWords, stateWords } from './talkWords';
+import { spokenLanguage } from './voiceStatus';
 import '../../ui/Popover.css';
 import './voiceTalk.css';
 
@@ -80,7 +81,7 @@ function HoldButton({ state, note, isSmall }: { state: TalkState; note: string; 
   return (
     <Button
       ref={button} size={isSmall ? 'sm' : 'md'} icon={isLive ? undefined : 'mic'} className={cx('voice-bar__speak', isDown && 'is-down')} testId="voice-hold"
-      title={note || (isSmall && hotkey ? `${tr('Przytrzymaj i mów')} (${hotkey})` : undefined)}
+      title={note || (hotkey ? `${tr('Przytrzymaj i mów')} (${hotkey})` : undefined)}
       aria-label={tr('Przytrzymaj i mów')} aria-disabled={isOff} aria-pressed={isDown} aria-keyshortcuts={hotkey?.replace('Ctrl', 'Control')}
       onPointerDown={(e: PointerEvent<HTMLButtonElement>) => {
         if (e.button !== 0) return;
@@ -179,7 +180,8 @@ function Bar({ state }: { state: TalkState }) {
     const now = resolveVoice(getS().settings.voice);
     const modes: [TalkMode, string][] = [['hold', tr('Przytrzymuję')], ['free', tr('Ciągle')]];
     const items: MenuItem[] = [
-      ...languageItems(),
+      // In a menu of its own: with it this one would be higher than a low window.
+      { id: 'language', label: tr('Język mowy: {name}', { name: nameOfSpeech(spokenLanguage()) }), testId: 'voice-options-language', submenu: languageItems() },
       { header: tr('Sposób mówienia') },
       ...modes.map(([value, label]) => ({ id: `mode-${value}`, label, checked: value === mode, testId: `voice-mode-${value}`, onSelect: () => saveVoice({ mode: value }) })),
       { header: tr('Szybkość czytania') },

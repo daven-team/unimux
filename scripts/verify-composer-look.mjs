@@ -30,7 +30,13 @@ async function main() {
   state.projects.push({ ...state.projects[0], id: 'second', name: 'Second', tabs: [], activeTabId: null });
   writeFileSync(file, js(state));
   const slow = pacedScenario(root, 'slow-stream', 40).file;
-  const app = await startChatApp(seed, { env: { UNIMUX_FAKE_SCENARIO_FILE: slow, MC_FEATURES: 'voice=on,screenPicture=on' }, onChild: (c) => { child = c; } });
+  // A microphone that hears nothing: a second of silence.
+  const microphone = join(root, 'silence.wav');
+  const wav = Buffer.alloc(44 + 32000);
+  wav.write('RIFF', 0); wav.writeUInt32LE(36 + 32000, 4); wav.write('WAVEfmt ', 8); wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(16000, 24); wav.writeUInt32LE(32000, 28); wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34); wav.write('data', 36); wav.writeUInt32LE(32000, 40);
+  writeFileSync(microphone, wav);
+  const app = await startChatApp(seed, { env: { UNIMUX_FAKE_SCENARIO_FILE: slow, MC_FEATURES: 'voice=on,screenPicture=on', MC_FAKE_VOICE: 'Hello', MC_FAKE_MIC: microphone }, onChild: (c) => { child = c; } });
   const { page, ui } = app;
 
   const size = async ([width, height]) => {
@@ -81,7 +87,23 @@ async function main() {
     await ui.gone(tid('chat-add-file'), 'menu of the plus');
   }
 
+  // A conversation: its pill stands in the middle over the field, and the four buttons stay.
   await size(SIZES[0]);
+  const rest = await row();
+  await ui.click(tid('voice-talk'));
+  await ui.see(tid('voice-bar'), 'the pill of the conversation', 20000);
+  await waitFor(page, `document.querySelector(${js(tid('voice-talk'))})?.getAttribute('aria-pressed') === 'true'`, 20000, 'the pressed button of the conversation');
+  for (const at of SIZES) {
+    await size(at);
+    const [pill, field] = await page.evaluate(`[document.querySelector(${js(tid('voice-bar'))}), ${ROW}.parentElement].map((el) => { const r = el.getBoundingClientRect(); return [r.left, r.right, r.top, r.bottom]; })`);
+    const isOver = pill[3] <= field[2] && field[2] - pill[3] < 20 && Math.abs(pill[0] + pill[1] - field[0] - field[1]) < 2 && pill[1] - pill[0] <= Math.min(440, field[1] - field[0]) + 1;
+    expect(isOver, `${at[0]} px: the pill stands in the middle over the field ${js([pill, field])}`);
+  }
+  await size(SIZES[0]);
+  expect(js(await row()) === js(rest), 'the conversation moves no button of the composer');
+  await ui.click(tid('voice-talk'));
+  await ui.gone(tid('voice-bar'), 'pill');
+
   const { name } = state.projects[0];
   expect((await ui.text(tid('chat-header'))).includes(name), 'the head names the project');
   expect(!(await page.evaluate(`${ROW}.parentElement.parentElement.textContent.includes(${js(name)})`)), 'and no line over the field does');
