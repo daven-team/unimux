@@ -30,7 +30,8 @@ export class OwnDesktop {
   #next() { return new Promise((resolve, reject) => { this.#answers.push({ resolve, reject }); }); }
 
   /**
-   * `come [wide|full]`: a window with a text field comes to the front (over the edges of the screen, or filling it); `front`: has it still the keyboard,
+   * `come [wide|full|x y width height]`: a window with a text field comes to the front (over the edges of the screen, filling it, or
+   * without a frame at this place) and the answer is the size of the screen; `front`: has it still the keyboard,
    * and how often did it lose it; `hit x y`: the window there, `over x y`: its class; `stir`: as if another one came; `click window x y [right]` (3: no activation); `post window message w l`;
    * `children window`; `buttons window`: as a screen reader finds them, and `press window index`.
    * `windows`: all that can be seen, the top one first; `keys window`: which windows of its thread are active and have the focus (Windows

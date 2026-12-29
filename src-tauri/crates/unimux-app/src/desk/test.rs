@@ -52,7 +52,8 @@ impl Test {
 
     /// Changes what the desktop looks like: `monitors`, each with `at`, `work` (`x, y, width, height`, the same without) and
     /// `scale`, the first one the main one; `scale` for every screen; `top`: the highest window is in front and nobody locked
-    /// the computer, for a run on a desktop of its own, where Windows says neither.
+    /// the computer, for a run on a desktop of its own, where Windows says neither. Without `monitors` such a run has the main
+    /// display alone, whatever stands on the desk.
     pub fn paint(&self, sky: &mut super::life::Sky) {
         let told = self.sky.lock();
         if let Some(all) = told["monitors"].as_array() {
@@ -68,6 +69,8 @@ impl Test {
                 Some(Monitor { name, bounds, work_area: rect("work").unwrap_or(bounds), scale, primary: n == 0 })
             });
             sky.monitors = made.collect();
+        } else if told["top"] == true {
+            sky.monitors.retain(|monitor| monitor.primary);
         }
         if let Some(scale) = told["scale"].as_f64() {
             sky.monitors.iter_mut().for_each(|monitor| monitor.scale = scale);

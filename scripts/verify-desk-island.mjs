@@ -1,11 +1,17 @@
 // The island in the real app (Windows) with chats of the fake Claude and a cell whose CLI is a stand-in: when it comes, what it
-// asks, which answers it takes and where they go, and that an event is told once: there or by a notification. The app runs on a
+// asks, which answers it takes and where they go, that an event is told once, there or by a notification, and what two displays
+// (made up of the halves of the one that is there) show while unimux or a film has one of them. The app runs on a
 // Win32 desktop of its own (own-desktop.mjs), so nothing shows up, clicks or takes the keyboard where somebody works.
 // The windows themselves: verify-desk-base.mjs.
 //
 //   npm run build:check
 //   node scripts/verify-desk-island.mjs
-//   node scripts/verify-desk-island.mjs --numbers    what it costs while an agent works and at rest, and how fast it says something
+//   node scripts/verify-desk-island.mjs --displays   only the two displays
+//   node scripts/verify-desk-island.mjs --table      only who has the top of a display: every case on two displays of two scales
+//   node scripts/verify-desk-island.mjs --menu       only the menu of the pill
+//   node scripts/verify-desk-island.mjs --quarter    a quarter of an hour of swapped windows: no island comes or goes by itself
+//   node scripts/verify-desk-island.mjs --numbers    what it costs while an agent works and at rest, with one display and with two,
+//                                                    and how fast it says something
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { standInClis } from './app-env.mjs';
@@ -72,7 +78,7 @@ class IslandRun extends DeskRun {
     this.thread = (await this.chat('start', { projectId: this.seed.projectId, provider: 'claude', permission: 'ask' })).thread.id;
   }
   /** What is true of the desktop; `idle`: for how long nobody touched the computer. Its windows wait for a pause. */
-  at({ idle = 5000 }) { return this.desk({ sky: { top: true, idle } }); }
+  at({ idle = 5000, mine = false }) { return this.desk({ sky: { top: true, idle, mine, monitors: this.monitors } }); }
   async chat(method, ...args) {
     const answer = await this.page.evaluate(`window.mc.chat.${method}(...${js(args)})`);
     if (answer?.ok === false) throw new Error(`chat.${method}: ${js(answer)}`);
@@ -90,12 +96,24 @@ class IslandRun extends DeskRun {
   turns() { return this.events().then((all) => all.filter((e) => e.type === 'turnEnded').length); }
   async ended(count) { return await until(() => this.turns(), (n) => n >= count, 30000) >= count; }
 
+  /** The page of one of the islands, which all have the same address. */
+  async pageOfIsland(name) {
+    await this.desk({ run: name, script: `void (window.name = ${js(name)})` });
+    const list = await (await fetch(`http://127.0.0.1:${this.port}/json/list`)).json();
+    for (const { id } of list.filter(({ url }) => url.includes('desk-island.html'))) {
+      const page = await this.pageAt(id);
+      if (await page.evaluate('window.name').catch(() => '') === name) return page;
+      page.close();
+    }
+    throw new Error(`no page of ${name}`);
+  }
+  /** That of the main display. */
   async pill() {
     if (this.island && await this.island.evaluate('1').catch(() => 0) !== 1) {
       this.island.close();
       this.island = null;
     }
-    this.island ??= await this.pageOf('desk-island.html');
+    this.island ??= await this.pageOfIsland('island');
     return this.island;
   }
   /** What the island says, or null while it is not on the screen. */
@@ -104,7 +122,7 @@ class IslandRun extends DeskRun {
     const page = await this.pill();
     return page.evaluate(`[document.querySelector(${js(PILL)})?.ariaLabel, document.getElementById('view').innerText].filter(Boolean).join(' | ')`).catch(() => null);
   }
-  says(words, timeoutMs = 20000) { return until(() => this.text(), (text) => text?.includes(words) ?? false, timeoutMs); }
+  says(words, timeoutMs = 20000) { return until(() => this.text(), (text) => (words instanceof RegExp ? words.test(text ?? '') : text?.includes(words)) ?? false, timeoutMs); }
   goes(timeoutMs = 20000) { return until(() => this.desk({ look: true }), (l) => !l.island?.visible, timeoutMs).then((l) => !l.island?.visible); }
   /** The pointer comes and moves on it, or goes. */
   async point(on) {
@@ -144,11 +162,14 @@ class IslandRun extends DeskRun {
   }
 }
 
+/** An agent works, whatever its sign says. */
+const WORKS = /Working|Thinking|Reading|Changing|Editing|Running|Searching/;
+
 async function firstTime(run) {
   await sleep(6000);
   expect(!(await run.desk({ look: true })).island, 'before an agent has worked there is no island');
   await run.play('slow-stream');
-  expect((await run.says('Working', 45000))?.includes('Working'), `an agent works: it comes and says so (${js(await run.text())})`);
+  expect(WORKS.test(await run.says(WORKS, 45000)), `an agent works: it comes and says so (${js(await run.text())})`);
   await shot(await run.pill(), 'island-working.png');
   expect((await run.page.evaluate('window.mc.behaviour.get()')).hasWorked === true, 'and will be there from now on');
 }
@@ -160,9 +181,14 @@ async function ready(run) {
   expect(js(await run.popups()) === '[]', 'and no notification pops up beside it');
   await sleep(9000);
   await run.desktop.ask('come', 'wide');
-  expect(await run.goes(), 'nobody looked: it goes with the free place');
-  expect(js(await until(() => run.main.toasts().then((all) => all.map((t) => t.quiet)), (all) => all.length > 0)) === '[true]', 'and waits in the notification centre without popping up');
-  await run.popups();
+  await run.desk({ take: true });
+  await sleep(3000);
+  const { orders } = await run.desk({ take: true });
+  const small = await (await run.pill()).evaluate(`[document.querySelector(${js(PILL)}).ariaLabel, document.querySelectorAll('.who > .sign').length, document.getElementById('view').innerText]`);
+  expect(small[0].includes('Done') && small[1] === 1 && small[2] === '', `nobody looked: it stands there small, with its sign (${js(small)})`);
+  expect(!orders.some((order) => /hide|leave/.test(order)), `and a large program in front does not send it away (${js(orders)})`);
+  await shot(await run.pill(), 'island-small.png');
+  expect(js(await run.popups()) === '[]', 'and nothing pops up');
 }
 
 async function consent(run) {
@@ -181,7 +207,8 @@ async function consent(run) {
   const open = await until(() => page.evaluate(`!!document.querySelector(${js(tid('desk-card'))})`).catch(() => false), (is) => !is, 5000);
   expect(!open, 'and the card closes by itself');
   await run.leave();
-  expect(js(await run.popups()) === '[]', 'without a notification');
+  const told = await run.popups();
+  expect(!told.includes('loud'), `and nothing pops up: only the answer before, which nobody looked at, went into the notification centre (${js(told)})`);
 }
 
 async function question(run) {
@@ -223,9 +250,9 @@ async function widths(run) {
     const time = `${late.toLocaleDateString(lang, { day: 'numeric', month: 'long' })}, ${late.toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit' })}`;
     const lines = [
       { ...rest, faces: [], title: text('Wyspa jest wyłączona. Włączysz ją w menu Widok.', n) },
-      { ...asks, title: 'Recenzent', word: text('Czeka na zgodę', n), count: text('{n} z {total}', n).replace('{n}', '1').replace('{total}', '12') },
-      { ...asks, title: 'Recenzent', word: text('Nie doczekał się zgody', n), state: 'missed', count: undefined },
-      { ...asks, title: 'Recenzent', kind: 'limit', state: 'limit', word: text('Limit do {time}', n, time), count: undefined },
+      { ...asks, title: 'Recenzent', word: text('Czeka na zgodę', n), more: 12 },
+      { ...asks, title: 'Recenzent', word: text('Nie doczekał się zgody', n), state: 'missed' },
+      { ...asks, title: 'Recenzent', kind: 'limit', state: 'limit', word: text('Limit do {time}', n, time) },
     ];
     for (const line of lines) {
       const view = { ...line, lang, v: ++v };
@@ -355,7 +382,6 @@ async function menu(run) {
   await run.play('approval');
   expect(js(await until(() => run.main.toasts().then((all) => all.slice(run.told).map((t) => t.quiet)), (all) => all.length > 0)) === '[false]', 'then the notifications pop up as ever');
   await run.settle(await run.request(), 'deny');
-  await run.ended(7);
   await run.page.evaluate('window.mc.behaviour.set({ island: { hiddenUntil: null } })');
   expect(await until(() => run.text(), Boolean, 20000) !== null, 'and it comes back');
 }
@@ -372,6 +398,216 @@ async function end(run) {
   expect(isOver, `the app ends when it is told to (${why})`);
 }
 
+/** Two displays, side by side: what one shows does not depend on the other. */
+async function displays(run) {
+  const [width, height] = await run.desktop.ask('come');
+  const half = Math.floor(width / 2);
+  const { scale } = (await run.look((l) => l.island?.visible, 45000)).island;
+  const place = (n) => [n * half, 0, half, height];
+  run.monitors = [0, 1].map((n) => ({ at: place(n), work: [n * half, 0, half, height - 48], scale }));
+  const both = [...run.monitors];
+  const beside = [half + 40, 200, 500, 300];
+  /** Only these are on the screen, after a moment. */
+  const shown = (all) => ['island', 'island-1'].filter((name) => all[name]?.visible).join(' ');
+  const only = async (names, what) => {
+    const seen = shown(await run.look((all) => shown(all) === names, 8000));
+    expect(seen === names, `${what} (${seen || 'none'})`);
+  };
+  const on = (name, script) => run.desk({ run: name, script });
+  const label = (name) => on(name, `document.querySelector(${js(PILL)})?.ariaLabel ?? ''`);
+  const picture = async (name, file) => {
+    const page = await run.pageOfIsland(name);
+    await shot(page, file);
+    page.close();
+  };
+  /** The window of unimux fills a display, or stands where it covers no island. */
+  const fills = async (n) => {
+    await run.main.setBounds(n === null ? { x: 0, y: 240, width: 860, height: 500 } : { x: (n * half) / scale, y: 0, width: half / scale, height: (height - 48) / scale });
+    await run.at({ mine: n !== null });
+  };
+
+  await run.desktop.ask('come', ...beside);
+  await fills(null);
+  await run.at({});
+  await only('island island-1', 'two displays: an island on both');
+  const { island, 'island-1': second } = await run.desk({ look: true });
+  const middles = [island, second].map(({ rect }) => rect[0] + rect[2] / 2);
+  expect(middles.every((x, n) => Math.abs(x - (n * half + half / 2)) <= 1), `each at the top in the middle of its own (${js(middles)})`);
+
+  await fills(0);
+  await only('island-1', 'unimux fills the first one: only the second has its island');
+  await picture('island-1', 'displays-second.png');
+  await run.popups();
+  await run.play('approval');
+  const told = await until(() => label('island-1'), (text) => text?.includes('approval'), 20000);
+  expect(told?.includes('approval'), `an agent asks while unimux is in front: the second one tells it (${js(told)})`);
+  // The answer before it, which nobody looked at, may go quietly into the notification centre.
+  const still = [shown(await run.desk({ look: true })), (await run.popups()).filter((how) => how === 'loud')];
+  expect(js(still) === '["island-1",[]]', `the first one stays away, and nothing pops up beside it (${js(still)})`);
+  await run.settle(await run.request(), 'deny');
+
+  await run.desktop.ask('come', half, 0, half, height - 60);
+  await sleep(1000);
+  await run.desk({ take: true });
+  await sleep(60000);
+  const { orders } = await run.desk({ take: true });
+  expect(!orders.some((order) => /^(hide|leave|destroy) desk-island-1$/.test(order)), `a program fills the second one for a minute: its island never goes (${js(orders)})`);
+
+  await fills(null);
+  await run.desktop.ask('come', ...place(1));
+  await only('island', 'a film on the second one: only the first has its island');
+  await run.desktop.ask('come', ...beside);
+  await only('island island-1', 'after it both are back');
+
+  // The chat of a display that is unplugged goes on in the main one, with what was typed there.
+  await run.play('approval');
+  await until(() => label('island-1'), (text) => text?.includes('approval'), 20000);
+  await on('island-1', `['mouseenter', 'mousemove', 'mousemove'].forEach((type, n) => document.documentElement.dispatchEvent(new MouseEvent(type, { screenX: n + 1 })))`);
+  await until(() => on('island-1', `!!document.querySelector(${js(answer('show'))})`), Boolean, 8000);
+  expect(await on('island', `!!document.querySelector(${js(tid('desk-card'))})`) === false, 'a card opens only where the pointer is');
+  await picture('island-1', 'displays-card.png');
+  await sleep(1200);
+  await on('island-1', `document.querySelector(${js(answer('show'))}).click()`);
+  const chat = await run.pageOf('desk-chat.html');
+  const field = `document.querySelector(${js(tid('chat-composer'))})`;
+  await waitFor(chat, `!!${field}`, 15000, 'the chat on the second display');
+  await sleep(1000);
+  await chat.evaluate(`${field}.focus()`);
+  await chat.send('Input.insertText', { text: 'Half a sentence' });
+  const chatAt = async () => (await run.desktop.ask('hit', ...(await middleOfChat())));
+  const middleOfChat = async () => { const { rect } = (await run.desk({ look: true }))['island-1'] ?? (await run.desk({ look: true })).island; return [Math.round(rect[0] + rect[2] / 2), 300]; };
+  const window = await chatAt();
+  run.monitors = both.slice(0, 1);
+  await run.at({});
+  await only('island', 'the second one is unplugged: its island is gone');
+  await sleep(1500);
+  expect(await chat.evaluate(`${field}?.value`) === 'Half a sentence', 'what was typed in the chat there is still in it');
+  expect(await run.desktop.ask('hit', Math.round(half / 2), 300) === window, 'and the chat lies in the island of the first one');
+  await chat.evaluate(`document.querySelector(${js(tid('small-chat-close'))}).click()`);
+  chat.close();
+  await run.settle(await run.request(), 'deny');
+  run.monitors = undefined;
+  await run.main.setBounds({ x: 0, y: 240, width: 860, height: 560 });
+  await run.desktop.ask('come');
+  await run.at({});
+}
+
+/** Whoever has the top of a display decides alone what its island does: every case on both, awake and asleep. */
+async function table(run) {
+  const [width, height] = await run.desktop.ask('come', 0, 0, 100, 100);
+  const half = Math.floor(width / 2);
+  await run.desk({ hold: { island: [views.island.asks, views.island.asks] } });
+  const { scale } = (await run.look((l) => l.island?.visible, 45000)).island;
+  const scales = [scale, 1.5 * scale];
+  run.monitors = scales.map((own, n) => ({ at: [n * half, 0, half, height], work: [n * half, 0, half, height - 48], scale: own }));
+  await run.at({});
+  await run.look((all) => all['island-1']?.visible, 20000);
+  const NAMES = ['island', 'island-1'];
+  /** Away, the pill or the line at the edge, as the pointer finds it. */
+  const stands = async (n) => {
+    const { [NAMES[n]]: island } = await run.desk({ look: true });
+    if (!island?.visible) return 'away';
+    const at = (y) => run.desktop.ask('hit', Math.round((n + 0.5) * half), Math.round(y * scales[n]));
+    const [edge, middleOfPill] = [await at(2), await at(24)];
+    if (middleOfPill === island.window) return edge === island.window ? 'both' : 'pill';
+    return edge === island.window ? 'line' : 'nowhere';
+  };
+  const program = (n, x, y, w, h) => () => run.desktop.ask('come', n * half + x, y, w, h);
+  const unimux = (n, x, y, w, h) => () => run.main.setBounds({ x: (n * half + x) / scale, y: y / scale, width: w / scale, height: h / scale });
+  /** Where neither is in the way of anything. */
+  const clear = async (n) => {
+    await run.main.setBounds({ x: ((1 - n) * half) / scale, y: 300 / scale, width: 860 / scale, height: 500 / scale });
+    await run.desktop.ask('come', n * half + 100, 500, 300, 200);
+  };
+  const cases = (n) => [
+    ['nothing', async () => {}, 'pill', 'pill'],
+    ['a small window over its place', program(n, 250, 0, 460, 300), 'pill', 'line'],
+    ['a large program', program(n, 0, 0, half, height - 48), 'pill', 'line'],
+    ['a film', program(n, 0, 0, half, height), 'away', 'away'],
+    ['unimux, maximized', unimux(n, 0, 0, half, height - 48), 'away', 'away'],
+    ['unimux in full screen', unimux(n, 0, 0, half, height), 'away', 'away'],
+    ['unimux under its place', unimux(n, 40, 0, 860, 500), 'away', 'away'],
+  ];
+  const wrong = [];
+  for (const n of [0, 1]) {
+    for (const [what, comes, awake, asleep] of cases(n)) {
+      for (const [is, view, wanted] of [['awake', views.island.asks, awake], ['asleep', views.island.rest, asleep]]) {
+        // A line at the edge becomes a pill only when something wakes it.
+        await clear(n);
+        await run.desk({ hold: { island: [views.island.asks, views.island.asks] } });
+        await until(async () => `${await stands(n)} ${await stands(1 - n)}`, (now) => now === 'pill pill', 8000);
+        await run.desk({ hold: { island: [view, view], ...(is === 'asleep' ? { asleep: true } : {}) } });
+        await comes();
+        const seen = await until(() => stands(n), (now) => now === wanted, 6000);
+        const other = await stands(1 - n);
+        if (seen !== wanted || other !== 'pill') wrong.push([scales[n], what, is, seen, other]);
+        console.log(`     display ${n + 1} at ${scales[n] * 100} %, ${what}, ${is}: ${seen}, the other one: ${other}`);
+      }
+    }
+  }
+  expect(wrong.length === 0, `28 cases on two displays, and the other one never changes (${js(wrong)})`);
+  await run.desk({ hold: null });
+  run.monitors = undefined;
+  await run.main.setBounds({ x: 0, y: 240, width: 860, height: 560 });
+  await run.at({});
+  await run.look((all) => !all['island-1'] && all.island?.visible);
+}
+
+const QUARTER_MS = 15 * 60000;
+/** From a window that changed to the order for the island: the look every 2 s, the time until it comes, and a busy computer. */
+const ANSWER_MS = 4500;
+
+/** Windows are swapped at random for a quarter of an hour while an agent works, asks and is ready. */
+async function quarter(run) {
+  const [width, height] = await run.desktop.ask('come');
+  const half = Math.floor(width / 2);
+  await run.say('Write the report.');
+  const { scale } = (await run.look((l) => l.island?.visible, 45000)).island;
+  run.monitors = [0, 1].map((n) => ({ at: [n * half, 0, half, height], work: [n * half, 0, half, height - 48], scale }));
+  await run.at({});
+  await run.look((all) => all['island-1']?.visible, 20000);
+  let seed = 7;
+  const random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  const at = { swap: 0, cross: 0, ask: 30000 };
+  let [fills, swaps, crossings, asks, swapped] = [false, 0, 0, 0, 0];
+  const changes = [];
+  await run.desk({ take: true });
+  for (const began = Date.now(); Date.now() - began < QUARTER_MS; await sleep(150)) {
+    const now = Date.now() - began;
+    if (now >= at.swap) {
+      // Half of the visits are short.
+      at.swap = now + (random() < 0.5 ? 1000 + random() * 5000 : 10000 + random() * 40000);
+      fills = !fills;
+      await run.main.setBounds(fills ? { x: 0, y: 0, width: half / scale, height: (height - 48) / scale } : { x: 0, y: 240, width: 860, height: 500 });
+      await run.at({ mine: fills });
+      [swaps, swapped] = [swaps + 1, now];
+    }
+    if (now >= at.cross) {
+      at.cross = now + 4000 + random() * 20000;
+      const place = random() < 0.4 ? [half, 0, half, height - 48] : random() < 0.6 ? [half + 200, 0, 500, 400] : [half + 40, 500, 500, 300];
+      await run.desktop.ask('come', ...place);
+      crossings++;
+    }
+    if (now >= at.ask) {
+      at.ask = now + 60000 + random() * 60000;
+      const status = await run.page.evaluate(`window.mc.chat.list().then((all) => all.find((t) => t.id === ${js(run.thread)})?.status)`);
+      if (status === 'needsYou') await run.settle(await run.request(), 'deny');
+      else if (status === 'working') await run.chat('interrupt', run.thread);
+      else if (asks++ % 2) await run.say('Write the report.');
+      else await run.play('approval');
+    }
+    for (const order of (await run.desk({ take: true })).orders) {
+      if (/^(leave|hide|destroy|build) /.test(order)) changes.push({ at: now, order, after: now - swapped });
+    }
+  }
+  const of = (name) => changes.filter(({ order }) => order.endsWith(` ${name}`));
+  const leaves = of('desk-island').filter(({ order }) => order.startsWith('leave'));
+  const late = leaves.filter(({ after }) => after > ANSWER_MS);
+  console.log(`     ${swaps} swaps, ${crossings} windows on the second display, ${asks} turns, ${leaves.length} times away on the first`);
+  expect(of('desk-island-1').length === 0, `the second display: its island never goes (${js(of('desk-island-1'))})`);
+  expect(late.length === 0 && leaves.length <= Math.ceil(swaps / 2), `the first one: it goes only when unimux comes (${js(late)})`);
+}
+
 const REST = 60000;
 
 /** The budget of the plan: the page and its processes, at work and at rest. */
@@ -381,7 +617,8 @@ async function numbers(run) {
   // The sound of a notification has a process of its own, which is no part of the island.
   const own = (all) => [...all].filter(([pid, row]) => !without.has(pid) && !row.what.includes('audio')).map(([, row]) => row);
   const sum = (rows, key) => rows.reduce((total, row) => total + row[key], 0);
-  const quiet = async (name, most) => {
+  let before;
+  const quiet = async (name, most, room = 25) => {
     await sleep(8000);
     const page = await run.pill();
     const moves = () => page.evaluate('document.getAnimations().length');
@@ -394,7 +631,13 @@ async function numbers(run) {
     const { orders, words } = await run.desk({ take: true });
     expect(share <= most, `${name}: ${share.toFixed(3)} percent of a core (at most ${most})`);
     expect(await moves() === 0 && orders.length === 0 && words.length === 0, `${name}: nothing moves and nobody says anything in a minute (${js(orders)}, ${js(words)})`);
-    expect(sum(own(to), 'memory') <= 25, `${name}: ${sum(own(to), 'memory').toFixed(1)} MiB of 25 (${[...to].filter(([pid]) => !without.has(pid)).map(([pid, row]) => `${row.what} ${row.memory.toFixed(1)} MiB ${Math.round(row.time - (from.get(pid)?.time ?? 0))} ms`).join(', ')})`);
+    const now = { share, memory: sum(own(to), 'memory') };
+    if (before) {
+      const more = { share: now.share - before.share, memory: now.memory - before.memory };
+      expect(more.share <= 0.1 && more.memory <= 25, `one more island: ${more.share.toFixed(3)} percent of a core and ${more.memory.toFixed(1)} MiB (at most 0.1 and 25)`);
+    }
+    before = now;
+    expect(now.memory <= room, `${name}: ${now.memory.toFixed(1)} MiB of ${room} (${[...to].filter(([pid]) => !without.has(pid)).map(([pid, row]) => `${row.what} ${row.memory.toFixed(1)} MiB ${Math.round(row.time - (from.get(pid)?.time ?? 0))} ms`).join(', ')})`);
   };
   await run.play('approval');
   await run.says('approval', 45000);
@@ -406,21 +649,32 @@ async function numbers(run) {
   await run.desktop.ask('come');
   await sleep(12000);
   await quiet('at rest', 0.1);
+  const [width, height] = await run.desktop.ask('come');
+  const half = Math.floor(width / 2);
+  const { scale } = (await run.desk({ look: true })).island;
+  run.monitors = [0, 1].map((n) => ({ at: [n * half, 0, half, height], scale }));
+  await run.at({});
+  await run.look((all) => all.island?.visible && all['island-1']?.visible, 20000);
+  await sleep(12000);
+  await quiet('at rest on two displays', 0.2, 50);
+  run.monitors = undefined;
+  await run.at({});
+  await run.look((all) => !all['island-1']);
+  before = undefined;
   await run.say('Write the report.');
-  await run.says('Working');
+  await run.says(WORKS);
   await quiet('while an agent works', 0.5);
   await run.chat('interrupt', run.thread);
   await run.ended(2);
 
   const times = [];
   for (let n = 0; n < 5; n++) {
-    await run.desktop.ask('come', 'wide');
-    await run.goes();
+    await until(() => run.text(), (text) => !text?.includes('approval'));
     await run.play('approval');
     let asked;
     const shown = await until(async () => {
       asked ??= (await run.page.evaluate(`window.mc.chat.list().then((all) => all.some((t) => t.status === 'needsYou'))`)) ? Date.now() : undefined;
-      return (await run.desk({ look: true })).island?.visible;
+      return (await run.text())?.includes('approval');
     }, Boolean, 10000) ? Date.now() : Infinity;
     times.push(shown - (asked ?? shown));
     await run.settle(await run.request(), 'deny');
@@ -434,9 +688,18 @@ async function main() {
   try {
     await run.open();
     if (process.argv.includes('--numbers')) return await numbers(run);
+    const parts = [displays, table, menu, quarter].filter(({ name }) => process.argv.includes(`--${name}`));
+    if (parts.length > 0) {
+      await run.play('approval');
+      await run.settle(await run.request(), 'deny');
+      for (const part of parts) await part(run);
+      return;
+    }
     for (const step of [firstTime, ready, consent, question, onlyShow, answeredElsewhere, cell, away]) await step(run);
     const front = await run.desktop.ask('front');
     expect(front.hasFocus && front.lost === 0, `the program in front kept the keyboard all the time (${js(front)})`);
+    await displays(run);
+    await table(run);
     await menu(run);
     await widths(run);
     await grows(run);

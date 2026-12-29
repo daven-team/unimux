@@ -119,14 +119,14 @@ public static class OwnDesktop {
   }
   static IntPtr At(int x, int y) { return (IntPtr)((y << 16) | (x & 0xffff)); }
 
-  /// The program comes to the front: beside the edges, over them ("wide") or filling the whole screen ("full"); every other
-  /// command must leave it there.
-  public static void Come(string how) {
-    bool full = how == "full";
+  /// The program comes to the front: beside the edges, over them ("wide"), filling the whole screen ("full") or at a place of
+  /// its own; every other command must leave it there. Answers with the size of the screen.
+  public static int[] Come(string how, int[] at) {
+    bool full = how == "full" || at != null;
     var screen = Screen.PrimaryScreen.Bounds;
     program.Invoke((Action)delegate {
       program.FormBorderStyle = full ? FormBorderStyle.None : FormBorderStyle.Sizable;
-      program.Bounds = full ? screen : how == "wide" ? new System.Drawing.Rectangle(0, 0, screen.Width, screen.Height - 100) : new System.Drawing.Rectangle(0, 0, 900, 700);
+      program.Bounds = at != null ? new System.Drawing.Rectangle(at[0], at[1], at[2], at[3]) : full ? screen : how == "wide" ? new System.Drawing.Rectangle(0, 0, screen.Width, screen.Height - 100) : new System.Drawing.Rectangle(0, 0, 900, 700);
       program.TopMost = full;
       program.Activate();
       SetForegroundWindow(program.Handle);
@@ -135,6 +135,7 @@ public static class OwnDesktop {
       // Only the desktop a person sees tells of another window in front.
       NotifyWinEvent(3, program.Handle, 0, 0);
     });
+    return new int[] { screen.Width, screen.Height };
   }
   public static object[] Front() {
     object[] answer = null;
@@ -233,7 +234,10 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
   try {
     $a = @($line -split ' ')
     switch ($a[0]) {
-      'come' { [OwnDesktop]::Come("$($a[1])"); Send-Answer $true }
+      'come' {
+        $at = if ($a.Count -eq 5) { [int[]]$a[1..4] } else { $null }
+        Send-Answer @([OwnDesktop]::Come("$($a[1])", $at))
+      }
       'front' { $f = [OwnDesktop]::Front(); Send-Answer @{ hasFocus = $f[0]; lost = $f[1] } }
       'hit' { Send-Answer ([OwnDesktop]::Hit($a[1], $a[2])) }
       'over' { Send-Answer ([OwnDesktop]::Over($a[1], $a[2])) }

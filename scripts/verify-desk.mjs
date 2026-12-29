@@ -49,6 +49,7 @@ async function firstTime(run) {
   await run.start({ sees: null });
   await sleep(9000);
   expect(!(await run.desk({ look: true })).dock?.visible, 'the first time it does not come into the window the user works in');
+  await run.aside();
   await run.desk({ sky: { top: true } });
   await run.desktop.ask('come');
   const { dock } = await run.look((l) => l.dock?.visible, 45000);
