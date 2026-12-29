@@ -9,7 +9,8 @@ import { findInTerminal, terminalScrollFor, terminalStartMatch, type TerminalFin
 import { FindWidget, type FindToggles } from '../components/FindWidget';
 import { useI18n } from '../i18n';
 import { matchesShortcut } from '../shortcuts';
-import { FIND_COLORS } from '../theme/tokens';
+import { useTheme } from '../theme/theme';
+import { themeColors } from '../theme/themeColors';
 import { terminals } from './TerminalManager';
 
 /** Open widgets: cell id -> a counter bumped by every Ctrl+Shift+F (moves the keyboard back into the field). */
@@ -76,6 +77,7 @@ export function TerminalFind({ cellId }: { cellId: string }) {
 
 function TerminalFindBox({ cellId, focus }: { cellId: string; focus: number }) {
   const { tr } = useI18n();
+  const theme = useTheme();
   const [query, setQuery] = useState(() => {
     const selected = terminals.xterm(cellId)?.getSelection() ?? '';
     return selected.length <= 200 && !/[\r\n]/.test(selected) ? selected : '';
@@ -138,7 +140,7 @@ function TerminalFindBox({ cellId, focus }: { cellId: string; focus: number }) {
     setCurrent(index);
   }, [cellId, query, toggles, output]);
 
-  // Paint the matches and scroll to the current one.
+  // Paint the matches and scroll to the current one; xterm keeps the colours of a mark, so another theme paints them again.
   useEffect(() => {
     const term = terminals.xterm(cellId);
     clearPaint();
@@ -146,6 +148,7 @@ function TerminalFindBox({ cellId, focus }: { cellId: string; focus: number }) {
     const buffer = term.buffer.active;
     const cursor = buffer.baseY + buffer.cursorY;
     const at = current === null ? null : result.matches[current];
+    const { find } = themeColors(terminals.ground(cellId));
     result.matches.forEach((match, index) => {
       const own = index === current;
       for (const span of match.spans) {
@@ -154,7 +157,7 @@ function TerminalFindBox({ cellId, focus }: { cellId: string; focus: number }) {
         decorations.current.push(marker);
         const decoration = term.registerDecoration({
           marker, x: span.col, width: span.width, layer: own ? 'top' : 'bottom',
-          backgroundColor: own ? FIND_COLORS.current : FIND_COLORS.match, ...(own ? { foregroundColor: FIND_COLORS.currentText } : {}),
+          backgroundColor: own ? find.current : find.match, ...(own ? { foregroundColor: find.currentText } : {}),
         });
         if (decoration) decorations.current.push(decoration);
       }
@@ -167,7 +170,7 @@ function TerminalFindBox({ cellId, focus }: { cellId: string; focus: number }) {
       const top = terminalScrollFor(at.row, buffer.viewportY, term.rows, buffer.baseY);
       if (top !== null && reveal.current) term.scrollToLine(top);
     }
-  }, [cellId, result, current, clearPaint]);
+  }, [cellId, result, current, theme, clearPaint]);
 
   useEffect(() => () => { clearPaint(); anchor.current?.marker.dispose(); anchor.current = null; }, [clearPaint]);
 

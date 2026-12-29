@@ -8,7 +8,7 @@ import { forgetHistory } from '../../terminals/sshAutocomplete';
 import { Button, openMenuAt, Select, Switch } from '../../ui';
 import type { SshHistoryStatus } from '../../../../shared/commandHistory';
 import { shellsForPlatform } from '../../../../shared/platform';
-import { SSH_THEMES, sshThemeById, type SshThemeId } from '../../../../shared/sshThemes';
+import { SSH_THEMES, sshThemeById, sshThemeName, type SshThemeId } from '../../../../shared/sshThemes';
 import { updateSettings } from '../../../../shared/state';
 import type { Settings, ShellKind } from '../../../../shared/types';
 
@@ -61,7 +61,7 @@ export function TerminalSection() {
     </SettingRow>
     <SettingRow rowId="ssh-theme" title={tr('Motyw terminala SSH')} htmlFor="settings-ssh-theme">
       <Select id="settings-ssh-theme" value={sshThemeById(settings.sshTheme).id} onChange={(e) => setSetting({ sshTheme: e.target.value as SshThemeId })}>
-        {SSH_THEMES.map((theme) => <option key={theme.id} value={theme.id}>{theme.name}</option>)}
+        {SSH_THEMES.map((theme) => <option key={theme.id} value={theme.id}>{sshThemeName(theme, tr)}</option>)}
       </Select>
     </SettingRow>
     <SettingRow rowId="ssh-restore" title={tr('Przywracaj połączenia SSH')} htmlFor="settings-ssh-restore" hint={tr('Po ponownym uruchomieniu unimux.')}>

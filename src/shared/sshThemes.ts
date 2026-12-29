@@ -1,5 +1,5 @@
 // Colour themes of SSH terminals (Settings > SSH, and per host): the registry, validation and which theme a cell draws with.
-// Local shells and agent cells always keep the app look (THEME in TerminalManager.ts). No Node, DOM or xterm imports: the
+// Local shells and agent cells always keep the app look (terminals/terminalLook.ts). No Node, DOM or xterm imports: the
 // palette has the shape of xterm's ITheme, so the renderer hands it to `term.options.theme` as it is.
 
 /** The xterm colours of one theme (`#rrggbb`, or `#rrggbbaa` for the selection). */
@@ -38,14 +38,14 @@ export const ANSI_KEYS = [
 
 /** Stored in the settings and on hosts: never rename an id (a saved one that is no longer known reads as the default). */
 export const SSH_THEME_IDS = [
-  'unimux-dark', 'unimux-midnight', 'unimux-cyberpunk', 'unimux-fjord', 'unimux-lagoon', 'unimux-nightshade', 'unimux-daylight',
+  'unimux-dark', 'unimux-classic', 'unimux-midnight', 'unimux-cyberpunk', 'unimux-fjord', 'unimux-lagoon', 'unimux-nightshade', 'unimux-daylight',
 ] as const;
 export type SshThemeId = (typeof SSH_THEME_IDS)[number];
 
 export interface SshTheme {
   id: SshThemeId;
-  /** A product name, the same in every language. */
-  name: string;
+  /** A product name, the same in every language; the default has none, it is called by what it does (`sshThemeName`). */
+  name?: string;
   colors: TerminalPalette;
   /**
    * xterm's `minimumContrastRatio` while the theme is on (1, xterm's default, when missing): at draw time every text colour
@@ -55,21 +55,25 @@ export interface SshTheme {
   minimumContrastRatio?: number;
 }
 
+/** Like the app: such a cell looks as the cells beside it, light or dark (sshCellTheme.ts). The id is older than the light theme. */
 export const DEFAULT_SSH_THEME: SshThemeId = 'unimux-dark';
 
 /** The value of a host's theme choice that follows Settings > SSH (never stored: such a host has no `theme`). */
 export const FOLLOW_GLOBAL_THEME = 'default';
 
+/** The 16 colours of Windows Terminal and PowerShell. */
+const CAMPBELL: TerminalPalette = {
+  background: '#0d0d0d', foreground: '#cccccc', cursor: '#cccccc', cursorAccent: '#0d0d0d',
+  selectionBackground: '#264f78', selectionInactiveBackground: '#264f7880',
+  black: '#0c0c0c', red: '#c50f1f', green: '#13a10e', yellow: '#c19c00', blue: '#0037da', magenta: '#881798', cyan: '#3a96dd', white: '#cccccc',
+  brightBlack: '#767676', brightRed: '#e74856', brightGreen: '#16c60c', brightYellow: '#f9f1a5', brightBlue: '#3b78ff', brightMagenta: '#b4009e', brightCyan: '#61d6d6', brightWhite: '#f2f2f2',
+};
+
 export const SSH_THEMES: readonly SshTheme[] = [
-  {
-    // The look every terminal had before themes (Campbell on the app background): the default.
-    id: 'unimux-dark', name: 'Unimux Dark', colors: {
-      background: '#0d0d0d', foreground: '#cccccc', cursor: '#cccccc', cursorAccent: '#0d0d0d',
-      selectionBackground: '#264f78', selectionInactiveBackground: '#264f7880',
-      black: '#0c0c0c', red: '#c50f1f', green: '#13a10e', yellow: '#c19c00', blue: '#0037da', magenta: '#881798', cyan: '#3a96dd', white: '#cccccc',
-      brightBlack: '#767676', brightRed: '#e74856', brightGreen: '#16c60c', brightYellow: '#f9f1a5', brightBlue: '#3b78ff', brightMagenta: '#b4009e', brightCyan: '#61d6d6', brightWhite: '#f2f2f2',
-    },
-  },
+  // Like the app; these are its colours on a dark card.
+  { id: 'unimux-dark', colors: CAMPBELL },
+  // The look every terminal had before themes, dark whatever the app shows.
+  { id: 'unimux-classic', name: 'Unimux Dark', colors: CAMPBELL },
   {
     // Deep navy with soft pastels.
     id: 'unimux-midnight', name: 'Unimux Midnight', colors: {
@@ -134,6 +138,9 @@ export const isSshThemeId = (value: unknown): value is SshThemeId => typeof valu
 export const normalizeSshThemeId = (value: unknown): SshThemeId => (isSshThemeId(value) ? value : DEFAULT_SSH_THEME);
 
 export const sshThemeById = (id: unknown): SshTheme => SSH_THEMES.find((t) => t.id === id) ?? SSH_THEMES.find((t) => t.id === DEFAULT_SSH_THEME)!;
+
+/** What a picker calls a theme. */
+export const sshThemeName = (theme: SshTheme, tr: (key: 'Jak aplikacja') => string): string => theme.name ?? tr('Jak aplikacja');
 
 /** The theme an SSH cell draws with: the host's own choice, else the one of Settings > SSH, else the default. */
 export const resolveSshTheme = (hostTheme: unknown, globalTheme: unknown): SshTheme =>

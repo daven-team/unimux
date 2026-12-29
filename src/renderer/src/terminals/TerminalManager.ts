@@ -3,7 +3,7 @@
 import { FitAddon } from '@xterm/addon-fit';
 import { Unicode11Addon } from '@xterm/addon-unicode11';
 import { WebglAddon } from '@xterm/addon-webgl';
-import { Terminal, type ITheme } from '@xterm/xterm';
+import { Terminal } from '@xterm/xterm';
 import '@xterm/xterm/css/xterm.css';
 import { unpackHostMessage, type HostToRenderer, type HostToRendererPort, type RendererToHost } from '../../../shared/ipc';
 import { PtyFrameDecoder } from '../../../shared/ptyFrames';
@@ -16,7 +16,6 @@ import { hookDetail, StatusLog, type StatusTrigger } from '../../../shared/statu
 import { titleBusy, tuiActivity } from '../../../shared/tuiStatus';
 import { parseShellMark, type ShellMarkKind } from '../../../shared/shellIntegration';
 import { sshModeReset } from '../../../shared/ssh';
-import { DEFAULT_SSH_THEME, sshThemeById } from '../../../shared/sshThemes';
 import type { RemoteListResult } from '../../../shared/remotePaths';
 import type { SshStatsRun } from '../../../shared/sshBar';
 import { EMPTY_CWD, parseOsc7, parseOsc99, trackOsc7, trackOsc99, type CwdTrack } from '../../../shared/remoteCwd';
@@ -38,8 +37,10 @@ import { AGENT_START_OSC, AGENT_START_PAYLOAD, showsLaunchLine, StartWatch, type
 import type { ScreenRow, ScreenText } from '../../../shared/commandScreen';
 import { messageChannelPost, StagedQueue } from '../../../shared/stagedQueue';
 import { RestartMute } from '../../../shared/restartMute';
-// The background of a cell card (--surface-card): a local terminal draws on the card itself (1.0.7).
-import { CARD_BG } from '../theme/tokens';
+import type { SshTheme } from '../../../shared/sshThemes';
+import type { ThemeName } from '../../../shared/appearance';
+import { currentTheme, onThemeChange } from '../theme/theme';
+import { groundOf, groundReport, terminalLook, type TerminalLook } from './terminalLook';
 
 /** Time one frame may spend fitting terminals to resized cells (see TerminalManager.runFits). */
 const FIT_BUDGET_MS = 8;
@@ -55,10 +56,6 @@ const CURSOR_IDLE_MS = 30_000;
 function loseGl(gl: WebGL2RenderingContext | null): void {
   try { if (gl && !gl.isContextLost()) gl.getExtension('WEBGL_lose_context')?.loseContext(); } catch { /* already gone */ }
 }
-
-// Campbell (Windows Terminal / PowerShell default), the colours of the default SSH theme, on the card's background: every
-// local terminal. SSH cells keep their theme's own background (CellView paints the card body with it).
-export const THEME: ITheme = { ...sshThemeById(DEFAULT_SSH_THEME).colors, background: CARD_BG, cursorAccent: CARD_BG };
 
 const FONT = '"Cascadia Mono", "Cascadia Code", Consolas, Menlo, "SFMono-Regular", "Courier New", monospace';
 
@@ -142,6 +139,12 @@ interface Entry {
   /** Selection redraw that arrived while the terminal was parked (see `deferParkedSelection`). */
   parkedSelection: unknown[] | null;
   applySelection: ((args: unknown[]) => void) | null;
+  /** The colours the user chose for this SSH terminal; without them it looks like the app and follows its theme. */
+  own?: TerminalLook;
+  /** The look xterm has: a parked terminal may be a change of the theme behind (see repaint). */
+  look: TerminalLook;
+  /** Its program wants to hear when the ground turns light or dark (`CSI ? 2031 h`). */
+  followsGround?: boolean;
   /** An SSH session: no ConPTY hints, no win32-input-mode, no local exit line (spec 6.2). */
   remote: boolean;
   /** The add-on of an SSH terminal (command autocomplete), see setRemoteAddon. */
@@ -262,6 +265,7 @@ class TerminalManager {
     window.addEventListener('focus', environment);
     window.addEventListener('blur', environment);
     onWindowShown((shown) => { this.setWindowShown(shown); environment(); });
+    onThemeChange(() => this.repaintAll());
     // A shown terminal on the DOM renderer (the pool was short, or its context was lost) asks again once a second; the
     // plan itself limits how often a context moves between cells on screen. Without terminals there is nothing to release,
     // balance or prewarm; the tick stays, as the limit recovers one step per tick (WebglLimit.recover).
@@ -317,6 +321,7 @@ class TerminalManager {
     for (const e of this.entries.values()) {
       e.host.style.display = '';
       if (!e.attachedTo) continue; // a parked one resumes when attached
+      this.repaint(e);
       this.refit(e);
       e.unsyncViewport?.resume();
     }
@@ -424,6 +429,7 @@ class TerminalManager {
     if (m.t === 'replay') {
       this.startStep(e, e.start.stop());
       e.term.reset();
+      e.followsGround = false;
       e.guard.reset();
       this.writeReplay(e, m.data, m.sizes);
     } else {
@@ -667,8 +673,9 @@ class TerminalManager {
     host.className = 'term-host';
     this.staging.appendChild(host);
 
+    const look = terminalLook(currentTheme());
     const term = new Terminal({
-      theme: THEME,
+      theme: look.colors,
       linkHandler: { activate: (event, address) => { event.preventDefault(); void confirmTerminalLink(address); } },
       fontFamily: FONT,
       fontSize: opts.fontSize,
@@ -682,7 +689,7 @@ class TerminalManager {
       ...(opts.cols && opts.rows ? { cols: opts.cols, rows: opts.rows } : {}),
       rightClickSelectsWord: false,
       drawBoldTextInBrightColors: false,
-      minimumContrastRatio: 1,
+      minimumContrastRatio: look.contrast,
     });
     const fit = new FitAddon();
     term.loadAddon(fit);
@@ -696,7 +703,7 @@ class TerminalManager {
     snapCharWidth(term);
 
     const entry: Entry = {
-      id: cellId, term, fit, webgl: null, shownAt: 0, createdAt: performance.now(), outputAt: undefined, webglChangedAt: undefined, webglBlockedUntil: undefined, webglGl: null, webglGrantedAt: -Infinity, webglLosses: 0, host, tracker: new StatusTracker(), win32: false, agent: opts.agent,
+      id: cellId, term, fit, look, webgl: null, shownAt: 0, createdAt: performance.now(), outputAt: undefined, webglChangedAt: undefined, webglBlockedUntil: undefined, webglGl: null, webglGrantedAt: -Infinity, webglLosses: 0, host, tracker: new StatusTracker(), win32: false, agent: opts.agent,
       codex: opts.codex === true, approximate: opts.approximate === true, idleMs: opts.idleMs, scanner: new FailureScanner(), guard: new MouseFloodGuard(), infer: new AgentInference(window.mc.platform === 'win32' && opts.remote !== true), attachedTo: null, resizeObs: null, replaying: 0, replayMarks: null, refitAfterReplay: false, ptyLive: false, lastSize: { cols: term.cols, rows: term.rows },
       parkedSelection: null, applySelection: null, remote: opts.remote === true, addon: null, askEpoch: 0,
       // No scrollbar syncs (and no frames for them) while nobody sees it: a minimized window or a terminal parked off any cell
@@ -728,6 +735,19 @@ class TerminalManager {
     };
     term.parser.registerCsiHandler({ prefix: '?', final: 'h' }, setW32(true));
     term.parser.registerCsiHandler({ prefix: '?', final: 'l' }, setW32(false));
+    // xterm does not know these: a program that wants to be told when the ground turns light or dark, and one that asks now. A
+    // replay is history: a mode it switched on still counts, a question in it had its answer.
+    const setFollows = (on: boolean) => (params: (number | number[])[]) => {
+      if (params.includes(2031)) entry.followsGround = on;
+      return false;
+    };
+    term.parser.registerCsiHandler({ prefix: '?', final: 'h' }, setFollows(true));
+    term.parser.registerCsiHandler({ prefix: '?', final: 'l' }, setFollows(false));
+    term.parser.registerCsiHandler({ prefix: '?', final: 'n' }, (params) => {
+      if (params[0] !== 996) return false;
+      if (entry.replaying === 0) this.tellGround(entry);
+      return true;
+    });
     // A program that switches mouse tracking on again is alive and wants the reports: lift a flood mute.
     term.parser.registerCsiHandler({ prefix: '?', final: 'h' }, (params) => {
       if (params.some((p) => typeof p === 'number' && p >= 1000 && p <= 1003)) entry.guard.reset();
@@ -768,6 +788,8 @@ class TerminalManager {
     // prompt, the exit code, and an agent CLI that ended back to its shell (shellIntegration.ts). A replay is history, not news.
     const shellMark = (payload: string) => {
       const mark = parseShellMark(payload);
+      // The program that wanted to hear of the ground is gone, maybe without a word: a prompt would print the report.
+      if (mark?.kind === 'D') entry.followsGround = false;
       if (mark && entry.replaying === 0) {
         this.setStatus(entry, () => entry.tracker.shellMark(mark.kind, performance.now(), mark.code), 'shell');
         // The shell's prompt back during a start: the CLI ended (the lines are read before the prompt is drawn).
@@ -974,6 +996,7 @@ class TerminalManager {
     if (!e || e.attachedTo === el) return;
     el.appendChild(e.host);
     e.attachedTo = el;
+    this.repaint(e);
     e.shownAt = performance.now();
     e.host.style.display = this.windowShown ? '' : 'none';
     // The context first, then the fit below: the first frame and the first fit are WebGL's (see grantOnAttach).
@@ -1550,16 +1573,56 @@ class TerminalManager {
     this.scrollback = applyScrollback([...this.entries.values()].map((e) => e.term), lines);
   }
 
-  /**
-   * The colours of a terminal: SSH cells draw in their theme (shared/sshThemes.ts), every other terminal in THEME, with the
-   * theme's contrast floor (1 = none). xterm repaints by itself, the WebGL renderer included (it rebuilds its glyph atlas);
-   * a parked terminal repaints when shown.
-   */
-  setTheme(cellId: string, theme: ITheme = THEME, minimumContrastRatio = 1): void {
+  /** The colours of an SSH terminal (shared/sshThemes.ts); without a theme it looks like the app, as every other terminal does. */
+  setTheme(cellId: string, theme?: SshTheme): void {
     const e = this.entries.get(cellId);
-    if (!e) return;
-    if (e.term.options.theme !== theme) e.term.options.theme = theme;
-    if (e.term.options.minimumContrastRatio !== minimumContrastRatio) e.term.options.minimumContrastRatio = minimumContrastRatio;
+    if (!e || e.own?.colors === theme?.colors) return;
+    e.own = theme && { colors: theme.colors, contrast: theme.minimumContrastRatio ?? 1, ground: groundOf(theme.colors.background) };
+    this.repaint(e);
+  }
+
+  /** Whether the ground of a terminal is light or dark (what is painted on it has to read there). */
+  ground(cellId: string): ThemeName {
+    return (this.entries.get(cellId)?.own ?? terminalLook(currentTheme())).ground;
+  }
+
+  /**
+   * Gives a terminal the look it should have. xterm draws again by itself, the WebGL renderer included (it rebuilds its glyph
+   * atlas), a parked terminal when it is shown. The program hears of a ground that turned, once the new colours are the answer to its
+   * next question for them.
+   */
+  private repaint(e: Entry): void {
+    const look = e.own ?? terminalLook(currentTheme());
+    if (e.look === look) return;
+    const turned = e.look.ground !== look.ground;
+    e.look = look;
+    e.term.options.minimumContrastRatio = look.contrast;
+    e.term.options.theme = look.colors;
+    if (turned && e.followsGround && e.replaying === 0) this.tellGround(e);
+  }
+
+  private tellGround(e: Entry): void {
+    this.post({ t: 'write', id: e.id, data: groundReport(e.look.ground), reply: true });
+  }
+
+  /** The theme of the app changed: the terminals on screen change with the page, the others one by one in idle time. */
+  private repaintAll(): void {
+    for (const e of this.entries.values()) if (e.attachedTo && this.windowShown) this.repaint(e);
+    this.repaintParked();
+  }
+
+  private repaintQueued = false;
+
+  private repaintParked(): void {
+    if (this.repaintQueued) return;
+    const look = terminalLook(currentTheme());
+    const next = [...this.entries.values()].find((e) => e.look !== (e.own ?? look));
+    if (!next) return;
+    this.repaintQueued = true;
+    const run = () => { this.repaintQueued = false; if (this.entries.get(next.id) === next) this.repaint(next); this.repaintParked(); };
+    // WebKit has no idle time to ask for. A program that wants to know hears it soon in a busy window too.
+    if (typeof requestIdleCallback === 'function') requestIdleCallback(run, { timeout: 500 });
+    else setTimeout(run, 16);
   }
 
   setFontSize(cellId: string, size: number): void {
@@ -1579,6 +1642,7 @@ class TerminalManager {
     const e = this.entries.get(cellId);
     if (!e) return;
     e.guard.reset();
+    e.followsGround = false;
     e.term.write(terminalModeReset(this.inAlternate(e), this.conpty(e)));
   }
 
@@ -1588,6 +1652,7 @@ class TerminalManager {
   }
 
   private mouseFlood(e: Entry): void {
+    e.followsGround = false;
     e.term.write(inputModesOff(this.conpty(e)));
     this.floodListeners.forEach((l) => l(e.id));
   }
@@ -1658,6 +1723,7 @@ class TerminalManager {
       e.unknown = false; // that its process is gone is all there is to know
       e.held = undefined;
       e.infer.exited();
+      e.followsGround = false;
       e.term.write(inputModesOff(this.conpty(e)));
       if (!e.remote) e.term.write(`\r\n\x1b[90m[${tr('Terminal')} · ${tr('zakończony')}]\x1b[0m\r\n`);
       this.setStatus(e, () => e.tracker.exited(code), 'exit');
@@ -1669,7 +1735,9 @@ class TerminalManager {
   /** An SSH session ended: the modes its remote programs switched on are switched off, the alternate screen is left (I2). */
   resetSshModes(cellId: string): void {
     const e = this.entries.get(cellId);
-    if (e) e.term.write(sshModeReset(this.inAlternate(e)));
+    if (!e) return;
+    e.followsGround = false;
+    e.term.write(sshModeReset(this.inAlternate(e)));
   }
 
   /**
@@ -1708,6 +1776,7 @@ class TerminalManager {
     e.scanner.reset();
     e.infer.exited();
     e.term.reset();
+    e.followsGround = false;
     this.setStatus(e, () => e.tracker.reset(), 'restore');
     // A new process: this window hears all of it.
     e.unknown = false;

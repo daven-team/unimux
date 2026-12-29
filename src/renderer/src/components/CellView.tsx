@@ -104,7 +104,7 @@ export const CellView = memo(function CellView({ cell, index, style, maximized, 
     // Attach (and fit) before starting so the pty is spawned with the cell's real size.
     const show = () => {
       ensureTerminal(cell.id);
-      terminals.setTheme(cell.id, themeRef.current?.colors, themeRef.current?.minimumContrastRatio);
+      terminals.setTheme(cell.id, themeRef.current);
       terminals.attach(cell.id, el);
       ensureStarted(cell.id, true);
     };
@@ -116,7 +116,7 @@ export const CellView = memo(function CellView({ cell, index, style, maximized, 
   }, [cell.id, epoch]);
 
   // After the attach above (or before it: the staged start applies the theme itself); a theme changed in the settings or on the host repaints at once.
-  useEffect(() => { terminals.setTheme(cell.id, sshTheme?.colors, sshTheme?.minimumContrastRatio); }, [cell.id, epoch, sshTheme]);
+  useEffect(() => { terminals.setTheme(cell.id, sshTheme); }, [cell.id, epoch, sshTheme]);
 
   const markFocused = () => {
     setUi({ focusedCellId: cell.id });
