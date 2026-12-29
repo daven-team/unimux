@@ -1,6 +1,6 @@
 // The voice in the real app (Windows) with stand-ins for the models: the first download, dictation, a spoken conversation on hold
-// and on continuous mode, where its bar stands on every page, the settings and the small chat. The engine hears one text in every speech and says a tone, the
-// microphone is a tone of this script, and the app is mute. No model, no network, no microphone.
+// and on continuous mode, where its bar stands on every page, the settings and the small chat. The engine hears one text in every
+// speech and says a tone, the microphone is a tone of this script, and the app is mute. No model, no network, no microphone.
 //
 //   npm run build:check
 //   node scripts/verify-voice.mjs
@@ -285,7 +285,7 @@ const BAR = `(() => {
     }
     return { left, top, right, bottom };
   };
-  const covered = [...document.querySelectorAll('button, input, textarea, a[href], [role="tab"], ${tid('toast')}, ${tid('workspace-content')}')]
+  const covered = [...document.querySelectorAll('button, input, textarea, a[href], [role="tab"], ${tid('status-answer')} > *, ${tid('toast')}, ${tid('workspace-content')}')]
     .filter((el) => !bar.contains(el) && !el.contains(bar) && !el.closest('[inert]') && el.checkVisibility({ visibilityProperty: true }))
     .filter((el) => {
       const r = shown(el);
@@ -356,6 +356,36 @@ async function pages({ page, ui }, voice) {
   same((await voice.asked()).filter((what) => what === 'open' || what === 'close'), [], 'and the conversation never began again');
   await voice.click('voice-end');
   await voice.talk(null);
+
+  // The widest pill: what is wrong and the way out, in every language of the app and in the smallest window.
+  const speakIn = (language) => page.evaluate(`(window.__mc.useStore.getState().update((st) => ({ ...st, settings: { ...st.settings, language: ${js(language)} } })), true)`);
+  await voice.click('voice-talk');
+  await voice.talk('ready');
+  await page.evaluate(`(window.__mic = navigator.mediaDevices.getUserMedia, navigator.mediaDevices.getUserMedia = () => Promise.reject(new DOMException('no', 'NotAllowedError')), true)`);
+  await size([800, 500]);
+  await PAGES.dashboard();
+  await ui.see(tid('voice-chat'), 'the pill');
+  await voice.hold(true);
+  await voice.talk('stopped');
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 400, y: 300, button: 'left', buttons: 0, clickCount: 1 });
+  await voice.click('status-version');
+  await voice.until(`document.querySelector(${js(tid('status-answer'))}).innerText.trim() !== ''`, 'the answer about updates');
+  for (const language of ['en', 'de', 'es', 'fr', 'pt', 'pl']) {
+    await speakIn(language);
+    await sleep(600);
+    const { covered, isAtFoot, isWhole } = await page.evaluate(BAR);
+    const isRead = await page.evaluate(`(() => { const { scrollHeight, clientHeight } = document.querySelector(${js(tid('voice-notice'))}); const label = document.querySelector(${js(`${tid('voice-settings')} .ui-button__label`)}); return scrollHeight <= clientHeight && label.scrollWidth <= label.clientWidth; })()`);
+    same([isAtFoot, isWhole, isRead, covered], [true, true, true, []], `${language}, 800 px: what is wrong is read whole and lies on nothing`);
+  }
+  await speakIn('de');
+  await size([640, 400]);
+  const { covered, isAtFoot, isWhole } = await page.evaluate(BAR);
+  same([isAtFoot, isWhole, covered], [true, true, []], 'and in that window at 125% the pill is narrower and still lies on nothing');
+  await speakIn('pl');
+  await page.evaluate('(navigator.mediaDevices.getUserMedia = window.__mic, true)');
+  await voice.click('voice-end');
+  await voice.talk(null);
+  await PAGES.chat();
   await page.send('Emulation.clearDeviceMetricsOverride');
 }
 

@@ -1114,12 +1114,12 @@
 {"language":"es","key":"Upuść: @ścieżka (Claude)","params":{},"out":"Suelta: @ruta (Claude)"}
 {"language":"fr","key":"Upuść: @ścieżka (Claude)","params":{},"out":"Déposer : @chemin (Claude)"}
 {"language":"pt","key":"Upuść: @ścieżka (Claude)","params":{},"out":"Largar: @caminho (Claude)"}
-{"language":"en","key":"Skraca rozmowę, żeby zmieściła się w modelu","params":{},"out":"Shortening the conversation so it fits the model"}
-{"language":"pl","key":"Skraca rozmowę, żeby zmieściła się w modelu","params":{},"out":"Skraca rozmowę, żeby zmieściła się w modelu"}
-{"language":"de","key":"Skraca rozmowę, żeby zmieściła się w modelu","params":{},"out":"Kürzt das Gespräch, damit es ins Modell passt"}
-{"language":"es","key":"Skraca rozmowę, żeby zmieściła się w modelu","params":{},"out":"Acortando la conversación para que quepa en el modelo"}
-{"language":"fr","key":"Skraca rozmowę, żeby zmieściła się w modelu","params":{},"out":"Raccourcit la conversation pour qu'elle tienne dans le modèle"}
-{"language":"pt","key":"Skraca rozmowę, żeby zmieściła się w modelu","params":{},"out":"A encurtar a conversa para caber no modelo"}
+{"language":"en","key":"Kompaktuje rozmowę","params":{},"out":"Compacting the conversation"}
+{"language":"pl","key":"Kompaktuje rozmowę","params":{},"out":"Kompaktuje rozmowę"}
+{"language":"de","key":"Kompaktuje rozmowę","params":{},"out":"Komprimiert die Unterhaltung"}
+{"language":"es","key":"Kompaktuje rozmowę","params":{},"out":"Compactando la conversación"}
+{"language":"fr","key":"Kompaktuje rozmowę","params":{},"out":"Compacte la conversation"}
+{"language":"pt","key":"Kompaktuje rozmowę","params":{},"out":"A compactar a conversa"}
 {"language":"en","key":"{email} zostało przełączone poza aplikacją. Na macOS logowanie jest w pęku kluczy, więc aplikacja nie ma jego kopii - limity wrócą, gdy konto znów będzie zalogowane w Claude Code.","params":{"email":"v187"},"out":"v187 was switched out outside the app. On macOS the sign-in lives in the Keychain, so the app has no copy of it - the limits come back when the account is signed in to Claude Code again."}
 {"language":"pl","key":"{email} zostało przełączone poza aplikacją. Na macOS logowanie jest w pęku kluczy, więc aplikacja nie ma jego kopii - limity wrócą, gdy konto znów będzie zalogowane w Claude Code.","params":{"email":"v187"},"out":"v187 zostało przełączone poza aplikacją. Na macOS logowanie jest w pęku kluczy, więc aplikacja nie ma jego kopii - limity wrócą, gdy konto znów będzie zalogowane w Claude Code."}
 {"language":"de","key":"{email} zostało przełączone poza aplikacją. Na macOS logowanie jest w pęku kluczy, więc aplikacja nie ma jego kopii - limity wrócą, gdy konto znów będzie zalogowane w Claude Code.","params":{"email":"v187"},"out":"v187 wurde außerhalb der App gewechselt. Unter macOS liegt die Anmeldung im Schlüsselbund, daher hat die App keine Kopie davon - die Limits kommen zurück, wenn das Konto wieder in Claude Code angemeldet ist."}

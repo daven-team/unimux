@@ -3,7 +3,7 @@
 export const liveLineMessages = {
   'Myśli': ['Thinking', 'Denkt nach', 'Pensando', 'Réfléchit', 'A pensar'],
   'Pisze odpowiedź': ['Writing the answer', 'Schreibt die Antwort', 'Escribiendo la respuesta', 'Écrit la réponse', 'A escrever a resposta'],
-  'Skraca rozmowę, żeby zmieściła się w modelu': ['Shortening the conversation so it fits the model', 'Kürzt das Gespräch, damit es ins Modell passt', 'Acortando la conversación para que quepa en el modelo', 'Raccourcit la conversation pour qu\'elle tienne dans le modèle', 'A encurtar a conversa para caber no modelo'],
+  'Kompaktuje rozmowę': ['Compacting the conversation', 'Komprimiert die Unterhaltung', 'Compactando la conversación', 'Compacte la conversation', 'A compactar a conversa'],
   'Zapytanie się nie udało, próbuje ponownie ({attempt} z {max})': ['The request failed, trying again ({attempt} of {max})', 'Die Anfrage ist fehlgeschlagen, neuer Versuch ({attempt} von {max})', 'La solicitud ha fallado, reintentando ({attempt} de {max})', 'La requête a échoué, nouvel essai ({attempt} sur {max})', 'O pedido falhou, a tentar de novo ({attempt} de {max})'],
   'Zapytanie się nie udało, próbuje ponownie ({attempt})': ['The request failed, trying again ({attempt})', 'Die Anfrage ist fehlgeschlagen, neuer Versuch ({attempt})', 'La solicitud ha fallado, reintentando ({attempt})', 'La requête a échoué, nouvel essai ({attempt})', 'O pedido falhou, a tentar de novo ({attempt})'],
   'Uruchamia testy': ['Running tests', 'Führt Tests aus', 'Ejecutando pruebas', 'Lance les tests', 'A executar testes'],

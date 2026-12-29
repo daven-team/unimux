@@ -214,11 +214,13 @@ function Bar({ state }: { state: TalkState }) {
         {now}
         {isSmall && toSettings}
         {isSmall && canRetry && <IconButton icon="refresh" size="sm" label={tr('Spróbuj ponownie')} testId="voice-retry" onClick={retry} />}
-        {/* It keeps its room, so what stands beside it does not move. */}
-        <IconButton
-          ref={stop} icon="stop" size={size} label={tr(state.isReading ? 'Przestań czytać' : 'Zatrzymaj')} disabled={!isStoppable} className="voice-bar__stop" testId="voice-stop"
-          onClick={() => dispatch?.({ type: 'stop' })}
-        />
+        {/* It keeps its room, so what stands beside it does not move. A pill that says what is wrong needs that room. */}
+        {(isStoppable || !isSmall || !fault) && (
+          <IconButton
+            ref={stop} icon="stop" size={size} label={tr(state.isReading ? 'Przestań czytać' : 'Zatrzymaj')} disabled={!isStoppable} className="voice-bar__stop" testId="voice-stop"
+            onClick={() => dispatch?.({ type: 'stop' })}
+          />
+        )}
         {mode === 'free' && phase !== 'needsYou' && !(fault && isSmall) && (
           <IconButton
             icon={state.isMuted ? 'mic-off' : 'mic'} size={size} label={tr(state.isMuted ? 'Włącz mikrofon' : 'Wycisz mikrofon')} disabled={fault !== null} className="voice-bar__mute" testId="voice-mute"

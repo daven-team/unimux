@@ -16,3 +16,8 @@
 /* It takes the room between the two buttons, also while it is empty. */
 .statusbar-answer { flex: 1 1 0; min-width: 0; align-self: center; padding: 0 var(--space-2); }
 .statusbar-answer > span { display: block; }
+/* With the conversation in the middle: beside it, on two lines if it must. */
+:root[data-voice-bar='bottom'] .statusbar-answer { flex: 0 1 calc(50vw - 312px); margin-right: auto; }
+/* A pill that says what is wrong is wider. */
+:root[data-voice-bar='bottom']:has(.voice-bar[data-state='stopped']) .statusbar-answer { flex-basis: calc(50vw - 460px); }
+:root[data-voice-bar='bottom'] .statusbar-answer .ui-clip { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; line-height: 1.3; white-space: normal; }

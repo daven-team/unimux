@@ -1,5 +1,5 @@
 /* The bar of a spoken conversation (VoiceBar.tsx). What it says changes; the buttons beside that keep their places. */
-:root { --voice-foot: 44px; }
+:root { --voice-foot: 44px; --voice-foot-side: 108px; }
 
 /* In its chat: a line over the message field, as wide as the field and with the frame of the queue. */
 .voice-place { flex: none; container-type: inline-size; }
@@ -36,16 +36,23 @@
 }
 
 /* On every other page: a small pill at the foot of the window. The bar of the window is as high as its room there, and Settings end
-   over it (statusBar.css, settingsScreen.css), so it lies on nothing. Under the menus and the dialogs. */
-.voice-float { position: fixed; right: 0; bottom: 0; left: 0; z-index: calc(var(--z-sticky) + 1); display: flex; align-items: center; justify-content: center; height: var(--voice-foot); pointer-events: none; }
-.voice-bar.is-small { position: static; padding: 3px; border-radius: var(--radius-pill); pointer-events: auto; }
+   over it (statusBar.css, settingsScreen.css), so it lies on nothing. On both sides it leaves room for the buttons of that bar, in
+   the longest language too, and gets narrower instead. Under the menus and the dialogs. */
+.voice-float { position: fixed; right: 0; bottom: 0; left: 0; z-index: calc(var(--z-sticky) + 1); display: flex; align-items: center; justify-content: center; box-sizing: border-box; height: var(--voice-foot); padding: 0 var(--voice-foot-side); pointer-events: none; }
+.voice-float > .voice-box { min-width: 0; }
+.voice-bar.is-small { position: static; box-sizing: border-box; min-width: 0; padding: 3px; border-radius: var(--radius-pill); pointer-events: auto; }
 .voice-bar.is-small .voice-bar__row { gap: var(--space-2); }
 .voice-bar.is-small :is(.ui-button, .ui-icon-button) { border-radius: var(--radius-pill); }
-.voice-bar.is-small :is(.voice-bar__speak, .voice-bar__state) { flex: none; width: 248px; }
-.voice-bar__who { flex: none; max-width: 160px; padding: 0 var(--space-4) 0 var(--space-2); color: var(--text-primary); }
-.voice-bar__who > .ui-button__label { display: flex; align-items: center; gap: var(--space-3); }
+.voice-bar.is-small .voice-bar__row > :is(.ui-button, .ui-icon-button) { flex: none; }
+.voice-bar.is-small .voice-bar__row > :is(.voice-bar__speak, .voice-bar__state) { flex: 0 1 auto; width: 248px; min-width: 0; }
+.voice-bar.is-small .voice-bar__row > .voice-bar__who { flex: 0 1 auto; min-width: 32px; max-width: 160px; padding: 0 var(--space-4) 0 var(--space-2); color: var(--text-primary); }
+.voice-bar__who > .ui-button__label { display: flex; min-width: 0; align-items: center; gap: var(--space-3); }
 /* What is wrong, in the place of what goes on: two lines at most. */
 .voice-bar__note { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; font-size: var(--text-xs); font-weight: var(--weight-regular); line-height: 1.15; text-align: start; white-space: normal; }
+.voice-bar.is-small[data-state='stopped'] .voice-bar__row > .voice-bar__state { width: 340px; }
+/* The face says whose it is, and what is wrong has the room. */
+@media (max-width: 960px) { .voice-bar.is-small[data-state='stopped'] .voice-bar__who > .ui-button__label > .voice-bar__words { display: none; } }
+@media (max-width: 640px) { .voice-bar.is-small .voice-bar__who > .ui-button__label > .voice-bar__words { display: none; } }
 
 /* Nothing moves: the state stands there in words. */
 @media (prefers-reduced-motion: reduce) {
