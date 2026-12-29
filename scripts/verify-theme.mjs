@@ -1,9 +1,11 @@
 // The theme in the real app (check build, scratch data and home; Windows; about a minute): every window has the colours of the
-// theme the user chose, from its first picture on, and all of them change together. The app runs on a Win32 desktop of its own
+// theme the user chose, from its first picture on, and a change flows over the windows of the app (theme/flow.ts) while those on the
+// desktop follow at once: the colours of a page are the old ones, then the new ones, never mixed. The app runs on a Win32 desktop of its own
 // (own-desktop.mjs), so nothing shows up where somebody works.
 //   A. A start in light: the start screen, then the main window, the settings, a window of its own, the dock, the island and the
-//      small chat. The user picks Dark in the settings while the windows change their size: all of them follow at once and no
-//      frame mixes the two themes. A change while the window is minimized, and a page that loads again.
+//      small chat. The user picks Dark in the settings while nine terminals run and the windows change their size: all of them are
+//      dark within 1.2 s and no frame mixes the two themes. Three fast changes, one with reduced motion, one while the window is
+//      minimized, and a page that loads again.
 //   B. A start in dark, with every window too, then the theme of the system.
 // Every page is recorded from before its own first line on (`recordFromTheStart`), so a flash of the other theme cannot be over
 // before the script looks. The colours come from tokens.css; those behind the pages from the browser and from the window itself
@@ -57,10 +59,13 @@ let recorder = null;
 async function start(theme) {
   const dataDir = join(scratch, `data-${theme}`);
   mkdirSync(dataDir, { recursive: true });
-  const grid = (id) => ({ id, name: id, layout: { cols: 1, rows: 1, areas: [{ col: 0, row: 0, colSpan: 1, rowSpan: 1 }] }, cells: [{ id: `cell-${id}`, profileId: 'shell' }] });
+  const grid = (id, side) => {
+    const areas = Array.from({ length: side * side }, (_, i) => ({ col: i % side, row: Math.floor(i / side), colSpan: 1, rowSpan: 1 }));
+    return { id, name: id, layout: { cols: side, rows: side, areas }, cells: areas.map((_, i) => ({ id: `cell-${id}-${i}`, profileId: 'shell' })) };
+  };
   writeFileSync(join(dataDir, 'state.json'), js({
     version: 1, activeProjectId: 'p', settings: { language: 'en', appMode: 'cli', agentModeIntroDismissed: true, appearance: { theme } },
-    projects: [{ id: 'p', name: 'theme', path: project, color: '#3b82f6', archive: [], activeTabId: 'stays', tabs: [grid('stays'), grid('goes')] }],
+    projects: [{ id: 'p', name: 'theme', path: project, color: '#3b82f6', archive: [], activeTabId: 'stays', tabs: [grid('stays', 3), grid('goes', 1)] }],
   }));
   const port = await freePort();
   desktop = new OwnDesktop();
@@ -152,11 +157,13 @@ async function recordFromTheStart(port) {
 }
 const recorded = (page) => page.evaluate('window.__theme');
 const recordAgain = (page) => page.evaluate('void (window.__theme.frames = [])');
-/** Is all there is in this frame of one theme? `look`: ROOT, PANEL or SHAPE. */
-const isAll = (theme, look) => (frame) => frame.theme === theme && [
+/** Is all that is drawn in this frame of one theme? `look`: ROOT, PANEL or SHAPE. */
+const isDrawn = (theme, look) => (frame) => [
   [frame.chrome, TOKENS[theme]['--surface-chrome']], [frame.painted, rgb(theme, look.surface)], [frame.edge, look.edge && rgb(theme, look.edge)],
   [frame.opening, rgb(theme, '--surface-chrome')], [frame.card, rgb(theme, '--surface-card')],
 ].every(([drawn, wanted]) => drawn === '' || drawn === wanted);
+/** The same, and the browser has that theme too: while a new theme waits for its flow the page still shows the old one. */
+const isAll = (theme, look) => (frame) => frame.theme === theme && isDrawn(theme, look)(frame);
 
 /** Every frame since the page began, or since `recordAgain`, has the theme, and there was one with something in it. */
 async function onlyEver(theme, page, look, name) {
@@ -255,6 +262,25 @@ function resize({ main }) {
   return () => { isOn = false; return done; };
 }
 const choose = (main, theme) => main.evaluate(`window.__mc.useStore.getState().update((s) => ({ ...s, settings: { ...s.settings, appearance: { ...s.settings.appearance, theme: ${js(theme)} } } })), 0`);
+/** The new theme is over the whole of the page. */
+const isThere = (theme) => `!document.documentElement.classList.contains('is-theme-flowing') && getComputedStyle(document.documentElement).getPropertyValue('--surface-chrome').trim() === ${js(TOKENS[theme]['--surface-chrome'])}`;
+const FOLLOWS_MS = 1200;
+/** All windows are in `theme`, from now on at the latest after `FOLLOWS_MS`. */
+async function follow(theme, windows, when) {
+  const from = Date.now();
+  await Promise.all(windows.map(([name, page]) => waitFor(page, isThere(theme), 5000, `${name} in ${theme}`).catch((e) => check(e.message, false))));
+  const took = Date.now() - from;
+  check(`${when}: every window is ${theme} within ${FOLLOWS_MS} ms (${took})`, took <= FOLLOWS_MS);
+}
+/** The frames since `recordAgain`: the old theme, then the new one; `isAtOnce`: with the browser in the same frame. */
+async function oneStep(from, to, [name, page, look], when, isAtOnce) {
+  const { frames } = await recorded(page);
+  const is = isAtOnce ? isAll : isDrawn;
+  const at = frames.findIndex(is(to, look));
+  check(`${when}: ${name} goes from ${from} to ${to} ${isAtOnce ? 'at once' : 'in one step'}`, at > 0 && frames.slice(0, at).every(is(from, look)) && frames.slice(at).every(is(to, look)), js(frames));
+}
+const flows = (page) => page.evaluate(`performance.getEntriesByName('theme-flow').length`);
+const isOfApp = (name) => ['main', 'detached'].includes(name);
 const has = (theme) => `matchMedia('(prefers-color-scheme: light)').matches === ${theme === 'light'}`;
 
 async function light() {
@@ -268,23 +294,38 @@ async function light() {
   for (const [, page] of windows) await recordAgain(page);
   await sleep(100);
   await app.main.evaluate(`document.querySelectorAll(${js(`${tid('settings-theme')} [role="radio"]`)})[2].click()`);
-  const from = Date.now();
-  for (const [name, page] of windows) await waitFor(page, has('dark'), 5000, `${name} in dark`).catch((e) => check(e.message, false));
-  console.log(`     all windows follow within ${Date.now() - from} ms`);
+  await follow('dark', windows, 'the choice');
   await sleep(300);
   await stopResize();
-  for (const [name, page, look] of windows) {
-    const { frames } = await recorded(page);
-    const at = frames.findIndex(isAll('dark', look));
-    check(`${name} goes from light to dark in one step`, at > 0 && frames.slice(0, at).every(isAll('light', look)) && frames.slice(at).every(isAll('dark', look)), js(frames));
-  }
+  for (const window of windows) await oneStep('light', 'dark', window, 'the choice', !isOfApp(window[0]));
+  for (const [name, page] of windows) check(`the new theme ${isOfApp(name) ? 'flows over' : 'does not flow over'} ${name}`, (await flows(page) > 0) === isOfApp(name));
   await allAre('dark', app, windows, 'after the choice');
   const { snapshot } = await bridgeCall(app.main.evaluate, 'state');
   check('the choice is saved', snapshot.state.settings.appearance?.theme === 'dark', js(snapshot.state.settings.appearance ?? null));
 
+  // Faster than one flow takes: the last choice wins, and no frame has a bit of each theme.
+  for (const [, page] of windows) await recordAgain(page);
+  for (const theme of ['light', 'dark', 'light']) { await choose(app.main, theme); await sleep(120); }
+  await follow('light', windows, 'three fast changes');
+  await sleep(300);
+  for (const [name, page, look] of windows) {
+    const { frames } = await recorded(page);
+    check(`three fast changes: ${name} is never mixed and ends in light`, frames.every((frame) => isDrawn('light', look)(frame) || isDrawn('dark', look)(frame)) && isAll('light', look)(frames.at(-1)), js(frames));
+  }
+
+  await app.main.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+  const before = await flows(app.main);
+  await recordAgain(app.main);
+  await sleep(100);
+  await choose(app.main, 'dark');
+  await follow('dark', windows, 'with reduced motion');
+  await oneStep('light', 'dark', windows[0], 'with reduced motion', true);
+  check('with reduced motion nothing flows', await flows(app.main) === before);
+  await app.main.send('Emulation.setEmulatedMedia', { features: [] });
+
   await bridgeCall(app.main.evaluate, 'window', { action: 'sysMinimize' });
   await choose(app.main, 'light');
-  await waitFor(app.main, has('light'), 5000, 'the minimized window in light').catch((e) => check(e.message, false));
+  await waitFor(app.main, isThere('light'), 5000, 'the minimized window in light').catch((e) => check(e.message, false));
   check('the window is minimized', (await bridgeCall(app.main.evaluate, 'windows')).find((window) => window.label === 'main')?.minimized === true);
   await behind('light', app.main, 'minimized');
   await recordAgain(app.main);
