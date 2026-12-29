@@ -617,6 +617,8 @@ struct ScriptShared {
     /// What the next adapter that is asked says its program lists.
     models: Mutex<Vec<ModelInfo>>,
     forks_fail: AtomicBool,
+    /// Why the next start fails.
+    start_failure: Mutex<Option<String>>,
     /// The process dies while it takes the next steered message.
     steer_kills: AtomicBool,
     /// A steered message waits in the adapter for the end of the turn.
@@ -655,6 +657,7 @@ impl ScriptedFactory {
                 set_model_result: AtomicBool::new(true),
                 models: Mutex::default(),
                 forks_fail: AtomicBool::new(false),
+                start_failure: Mutex::default(),
                 steer_kills: AtomicBool::new(false),
                 steer_defers: AtomicBool::new(false),
                 start_delay: Mutex::new(Duration::ZERO),
@@ -692,6 +695,11 @@ impl ScriptedFactory {
     /// The program tells these models once.
     pub fn tell_models(&self, models: Vec<ModelInfo>) {
         *self.shared.models.lock() = models;
+    }
+
+    /// The next start fails, because of `why`.
+    pub fn fail_start(&self, why: &str) {
+        *self.shared.start_failure.lock() = Some(why.to_string());
     }
 
     /// Every start that forks a session fails.
@@ -852,6 +860,9 @@ impl ProviderAdapter for ScriptedAdapter {
             let delay = *self.shared.start_delay.lock();
             if !delay.is_zero() {
                 tokio::time::sleep(delay).await;
+            }
+            if let Some(why) = self.shared.start_failure.lock().take() {
+                return Err(ChatError::new(crate::adapter::ChatErrorCode::Failed, why));
             }
             if spec.fork && self.shared.forks_fail.load(Ordering::Relaxed) {
                 return Err(ChatError::new(crate::adapter::ChatErrorCode::Failed, "no such session"));

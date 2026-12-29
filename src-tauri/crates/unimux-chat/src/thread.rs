@@ -125,8 +125,24 @@ impl ChatThread {
     /// The answers for the user that they have not read. What a program or another agent asked for is theirs to read, unless the
     /// user wrote there too (`asListed` of chatList.ts).
     pub fn letters(&self) -> u32 {
-        let is_theirs = self.user_wrote || self.spawn.is_none() && self.automation.is_none();
-        if is_theirs { self.unread } else { 0 }
+        if self.is_the_users() { self.unread } else { 0 }
+    }
+
+    /// Whether the user talks here: they began it or wrote there.
+    pub fn is_the_users(&self) -> bool {
+        self.user_wrote || self.spawn.is_none() && self.automation.is_none()
+    }
+
+    /// Whether the answers it asked other agents for may start it now. Not while the user has stopped it, nor in place of a turn
+    /// that a limit or the end of unimux cut off: that one goes on first.
+    pub fn takes_answers(&self) -> bool {
+        let is_cut = matches!(self.standstill, Some(Standstill::Limit | Standstill::CutOff));
+        !self.talk.is_held && !is_cut && self.resume_at.is_none()
+    }
+
+    /// Whether a message of another agent would take away what the user still has to go on with here.
+    pub fn is_kept_for_the_user(&self) -> bool {
+        self.standstill == Some(Standstill::CutOff) || self.resume_at.is_some()
     }
 }
 

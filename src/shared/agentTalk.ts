@@ -2,6 +2,7 @@
  * Agents that write to each other (Rust `unimux-chat/src/talk.rs`): what one of them reads from another, and the chat a message
  * went to. Pure and free of the window.
  */
+import type { ChatThread } from './chat';
 import type { ChatItem } from './chatEvents';
 import type { MessageKey, MessageParams } from './i18n';
 import { isOurTool } from './madeAgent';
@@ -43,6 +44,7 @@ const REASONS: Readonly<Record<string, MessageKey>> = {
   'it was stopped.': 'Praca agenta została zatrzymana.',
   'it ran into its usage limit.': 'Agent trafił na limit użycia.',
   'the message was taken out of its queue.': 'Wiadomość usunięto z kolejki agenta.',
+  'the user raised the permission level of its chat meanwhile, so it did not get the message.': 'Uprawnienia czatu zostały podniesione, więc agent nie dostał wiadomości.',
   'unimux was closed before it answered.': 'Unimux zamknięto, zanim agent odpowiedział.',
 };
 const FAILED = 'its turn failed: ';
@@ -52,6 +54,10 @@ export function noAnswerReason(text: string, tr: (key: MessageKey, params?: Mess
   if (text.startsWith(FAILED)) return tr('Agent nie dokończył odpowiedzi: {reason}', { reason: text.slice(FAILED.length) });
   return Object.hasOwn(REASONS, text) ? tr(REASONS[text]) : text;
 }
+
+/** Whether the chat `threadId` still has to hear from `t`; with `turnId` of something it asked in that turn, also when the answer is ready. */
+export const owesTo = (t: Pick<ChatThread, 'talk'>, threadId: string, turnId?: string): boolean =>
+  t.talk?.owed?.some((o) => o.to === threadId && (turnId === undefined ? o.state.kind !== 'ended' : o.batch === turnId)) ?? false;
 
 /** How the answer to `agents send` begins (`mcp_app/agents/send.rs`), cut or quoted once more like that of `madeAgent.ts`. */
 const SENT = /\\?"sent\\?"\s*:\s*true\s*,(?:\s|\\n)*\\?"threadId\\?"\s*:\s*\\?"([\da-f-]{36})\\?"\s*,(?:\s|\\n)*\\?"agentRef\\?"/;

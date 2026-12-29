@@ -48,7 +48,9 @@ pub mod wire;
 
 pub use adapter::*;
 pub use approvals::{AppAnswer, ApprovalBroker, ApprovalDone, ApprovalNews, OpenApproval};
-pub use caps::{CapDecision, ConfirmReason, LiveCounts, RefuseReason, Requester, SessionOwner, SpawnRequest, decide};
+pub use caps::{
+    CapDecision, ConfirmReason, LiveCounts, RefuseReason, Requester, SessionOwner, SpawnRequest, decide, decide_message,
+};
 pub use conductor::{
     ChannelStore, ConductorChannel, ConductorRequest, OpenTask, RequestStore, RouteDecision, normalize_channel, route_message,
 };

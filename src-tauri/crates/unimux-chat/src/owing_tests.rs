@@ -2,7 +2,8 @@
 use std::time::Duration;
 
 use super::*;
-use crate::adapter::{AdapterCaps, ChatErrorCode, UserInput};
+use crate::adapter::PermissionLevel::{Ask, Auto};
+use crate::adapter::{AdapterCaps, ChatErrorCode};
 use crate::event::{FailKind, TurnStatus};
 use crate::talk::{Answer, answers_text, message_text};
 use crate::testing::{Harness, ScriptStep, agent_message_local, harness, input, pid};
@@ -16,13 +17,13 @@ fn says(text: &str) -> ScriptStep {
 }
 
 fn owed(id: &str, to: &ThreadId, batch: &str) -> Owed {
-    Owed { id: id.into(), to: to.clone(), batch: batch.into(), at: 1, chain: 3, is_start: false, state: OwedState::Sending }
+    Owed { id: id.into(), to: to.clone(), batch: batch.into(), at: 1, chain: 3, state: OwedState::Sending }
 }
 
 async fn ask(h: &Harness, asked: &ThreadId, by: &ThreadId, id: &str) {
     let text = message_text(id, &format!("thread:{}", by.0), "Ann", true, "Which colour?");
     let batch = h.svc.running_turn(by).map_or_else(|| id.to_string(), |turn| turn.0);
-    h.svc.send_from_agent(asked, text, Some(owed(id, by, &batch))).await.unwrap();
+    h.svc.send_from_agent(asked, text, Some(owed(id, by, &batch)), Ask).await.unwrap();
     h.settle().await;
 }
 
@@ -62,7 +63,8 @@ async fn the_last_text_of_the_turn_that_took_a_message_is_owed_once() {
     h.svc.send(&b, input("and now?"), SendMode::Queue).await.unwrap();
     h.settle().await;
     assert!(h.svc.answers_due().is_empty());
-    assert_eq!((h.thread(&b).unread, h.thread(&b).talk), (1, Talk::default()));
+    let talk = Talk { partners: vec![a], ..Talk::default() };
+    assert_eq!((h.thread(&b).unread, h.thread(&b).talk), (1, talk));
 }
 
 #[tokio::test(start_paused = true)]
@@ -164,10 +166,10 @@ async fn a_refused_message_is_owed_nothing() {
     let (a, b) = two(&h).await;
     h.deps.set_binary(None);
     let text = message_text("m1", "thread:a", "Ann", true, "Hi");
-    let refused = h.svc.send_from_agent(&b, text, Some(owed("m1", &a, "x"))).await.unwrap_err();
+    let refused = h.svc.send_from_agent(&b, text, Some(owed("m1", &a, "x")), Ask).await.unwrap_err();
     assert_eq!(refused.code, ChatErrorCode::NotInstalled);
     h.settle().await;
-    assert!(h.thread(&b).talk.is_empty() && h.svc.answers_due().is_empty());
+    assert!(h.thread(&b).talk.owed.is_empty() && h.svc.answers_due().is_empty());
 }
 
 #[tokio::test(start_paused = true)]
@@ -195,7 +197,7 @@ async fn an_answer_is_owed_no_answer_and_counts_in_the_chain() {
     let answer = Answer { id: "m1".into(), from: b.clone(), name: "Bob".into(), how: first.answers[0].2.clone() };
     h.svc.answers_told(&first).await;
     h.factory.push_turn(vec![says("Thanks"), ScriptStep::Hold]);
-    h.svc.send_from_agent(&a, answers_text(&[answer]), None).await.unwrap();
+    h.svc.send_from_agent(&a, answers_text(&[answer]), None, Ask).await.unwrap();
     h.settle().await;
     assert!(!h.svc.is_user_turn(&a).await);
     assert_eq!(h.thread(&a).talk.chain, 2, "the message and its answer");
@@ -205,7 +207,7 @@ async fn an_answer_is_owed_no_answer_and_counts_in_the_chain() {
     assert_eq!((h.thread(&a).unread, h.thread(&b).talk.owed.len()), (1, 0), "the last word for the user");
 }
 
-/// The first turn of a thread that an agent started answers, whatever its text; what comes later does not.
+/// The first turn of a thread that an agent started answers; what comes later does not.
 #[tokio::test(start_paused = true)]
 async fn a_started_thread_owes_the_answer_to_its_task() {
     let h = harness(AdapterCaps::all());
@@ -216,16 +218,22 @@ async fn a_started_thread_owes_the_answer_to_its_task() {
         provider: Some(pid("claude")),
         origin: Some(TurnOrigin::Agent),
         spawn: Some(SpawnInfo { by_thread_id: Some(a.0.clone()), by_cell_id: None, depth: 1 }),
-        initial_message: Some(UserInput { text: "Review it".into(), ..Default::default() }),
-        owed: Some(Owed { is_start: true, ..owed("s1", &a, "x") }),
+        initial_message: Some(input(&message_text("s1", "thread:a", "Ann", true, "Review it"))),
+        owed: Some(owed("s1", &a, "x")),
         ..Default::default()
     };
-    h.svc.start(request).await.unwrap();
+    h.svc.set_visible("main", None);
+    let started = h.svc.start(request).await.unwrap().id;
     h.settle().await;
-    assert_eq!(due(&h.svc), [(a, vec![("s1".into(), answered("Reviewed"))])]);
+    assert_eq!(due(&h.svc), [(a.clone(), vec![("s1".into(), answered("Reviewed"))])]);
+    // The lists show that something is new there, without a number.
+    let started = h.thread(&started);
+    assert_eq!((started.unread, started.letters(), started.title.as_str()), (1, 0, "Review it"));
+    assert_eq!((started.talk.partners, h.thread(&a).talk.partners), (vec![a], vec![started.id]));
 }
 
-/// The turn that unimux cut off owes its answer until it goes on, or until the thread is closed.
+/// The turn that unimux cut off owes its answer until it goes on, or until the thread is closed. A message that no turn took is
+/// not waited for: its queue waits for the user now.
 #[tokio::test(start_paused = true)]
 async fn what_is_owed_survives_a_restart() {
     for closes in [false, true] {
@@ -240,22 +248,20 @@ async fn what_is_owed_survives_a_restart() {
 
         let svc = ChatService::with_factory(h.deps.clone(), h.dir.path().to_path_buf(), h.factory.clone());
         let h = Harness { svc, ..h };
-        assert_eq!(states(&h, &b), [OwedState::Working, OwedState::Waiting]);
+        let ended = |how| OwedState::Ended { how };
+        assert_eq!(states(&h, &b), [OwedState::Working, ended(Ending::Lost)]);
+        assert!(!h.svc.has_queued(&b).await && h.svc.answers_due().len() == 1);
         if closes {
             h.svc.close(&b).await.unwrap();
             h.settle().await;
-            assert_eq!(states(&h, &b), [(); 2].map(|()| OwedState::Ended { how: Ending::Stopped }));
+            assert_eq!(states(&h, &b), [ended(Ending::Stopped), ended(Ending::Lost)]);
             continue;
         }
         h.factory.push_turn(vec![says("Blue"), ScriptStep::EndTurn(DONE)]);
-        h.factory.push_turn(vec![says("Red"), ScriptStep::EndTurn(DONE)]);
         h.svc.send(&b, input("continue"), SendMode::Queue).await.unwrap();
         h.settle().await;
         let ends: Vec<_> = due(&h.svc).into_iter().flat_map(|(_, ends)| ends).collect();
-        // What waited goes out before the word of the user.
-        assert_eq!(ends.len(), 2, "{ends:?}");
-        assert!(ends.iter().all(|(_, how)| matches!(how, Ending::Answered { .. })), "{ends:?}");
-        assert_ne!(ends[0].1, ends[1].1, "each its own turn");
+        assert_eq!(ends, [("m1".into(), answered("Blue")), ("m2".into(), Ending::Lost)]);
     }
 }
 
@@ -269,4 +275,170 @@ async fn an_answer_that_was_ready_is_still_due_after_a_restart_and_the_chat_know
     let svc = ChatService::with_factory(h.deps.clone(), h.dir.path().to_path_buf(), h.factory.clone());
     assert_eq!(due(&svc), [(a.clone(), vec![("m1".into(), answered("Blue"))])]);
     assert!(svc.has_message(&b, "unimux: new message m1 from ") && !svc.has_message(&a, "unimux: new message m1 from "));
+}
+
+fn limit() -> TurnStatus {
+    TurnStatus::Failed { kind: FailKind::Limit, message: "limit".into(), model_refused: false }
+}
+
+/// The queue stands after a failure until somebody writes: the one that asked hears why, and its other answers do not wait.
+#[tokio::test(start_paused = true)]
+async fn a_message_behind_a_turn_that_failed_or_a_start_that_failed_has_its_end() {
+    let broken = TurnStatus::Failed { kind: FailKind::Provider, message: "boom".into(), model_refused: false };
+    for (status, how) in [(limit(), Ending::Limit), (broken, Ending::Failed { why: "boom".into() })] {
+        let h = harness(AdapterCaps::all());
+        let (a, b) = two(&h).await;
+        h.factory.push_turn(vec![ScriptStep::Hold]);
+        h.svc.send(&b, input("work"), SendMode::Queue).await.unwrap();
+        h.svc.send(&b, input("and this"), SendMode::Queue).await.unwrap();
+        h.settle().await;
+        ask(&h, &b, &a, "m1").await;
+        h.factory.release_hold(status);
+        h.settle().await;
+        assert_eq!(due(&h.svc), [(a, vec![("m1".into(), how)])]);
+        // What the user queued stays.
+        h.svc.send(&b, input("go on"), SendMode::Queue).await.unwrap();
+        h.settle().await;
+        let sent: Vec<String> = h.factory.inputs().into_iter().map(|input| input.text).collect();
+        assert_eq!(sent, ["work", "and this", "go on"]);
+    }
+    let h = harness(AdapterCaps::all());
+    let (a, b) = two(&h).await;
+    h.factory.fail_start("no start");
+    ask(&h, &b, &a, "m1").await;
+    assert_eq!(due(&h.svc), [(a, vec![("m1".into(), Ending::Failed { why: "no start".into() })])]);
+    assert!(!h.svc.has_queued(&b).await);
+}
+
+/// A Stop holds: an answer starts the chat again only after the user wrote there, or another agent gave it new work.
+#[tokio::test(start_paused = true)]
+async fn an_answer_waits_while_the_user_has_stopped_the_chat_that_asked() {
+    for how in ["stop", "close"] {
+        let h = harness(AdapterCaps::all());
+        let (a, b) = two(&h).await;
+        h.factory.push_turn(vec![ScriptStep::Hold]);
+        h.svc.send(&a, input("ask them"), SendMode::Queue).await.unwrap();
+        h.settle().await;
+        h.factory.push_turn(vec![says("Blue"), ScriptStep::EndTurn(DONE)]);
+        ask(&h, &b, &a, "m1").await;
+        match how {
+            "stop" => h.svc.stop_turn(&a).await.unwrap(),
+            _ => h.svc.close(&a).await.unwrap(),
+        }
+        h.settle().await;
+        assert_eq!(states(&h, &b), [OwedState::Ended { how: answered("Blue") }], "{how}");
+        assert!(h.svc.answers_due().is_empty(), "{how}");
+        h.factory.push_turn(vec![says("Well"), ScriptStep::Hold]);
+        h.svc.send(&a, input("only blue or red"), SendMode::Queue).await.unwrap();
+        h.settle().await;
+        assert!(h.svc.answers_due().is_empty(), "{how}: it works, and a stop of this turn has to hold too");
+        h.factory.release_hold(DONE);
+        h.settle().await;
+        assert_eq!(due(&h.svc), [(a, vec![("m1".into(), answered("Blue"))])], "{how}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_answer_waits_while_the_chat_that_asked_stands_at_a_limit() {
+    let h = harness(AdapterCaps::all());
+    let (a, b) = two(&h).await;
+    h.factory.push_turn(vec![ScriptStep::Hold]);
+    h.svc.send(&a, input("ask them"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    h.factory.push_turn(vec![says("Blue"), ScriptStep::EndTurn(DONE)]);
+    ask(&h, &b, &a, "m1").await;
+    h.factory.release_hold(limit());
+    h.settle().await;
+    assert!(h.svc.answers_due().is_empty(), "it would take the place of the turn that goes on after the limit");
+    h.factory.push_turn(vec![says("Well"), ScriptStep::EndTurn(DONE)]);
+    h.svc.send(&a, input("continue"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    assert_eq!(due(&h.svc).len(), 1);
+}
+
+/// "Stop all agents": nobody hears of it, for that would start the next agent. The user's own work goes on.
+#[tokio::test(start_paused = true)]
+async fn stop_all_agents_ends_the_messages_and_starts_nobody() {
+    let h = harness(AdapterCaps::all());
+    let (a, b) = two(&h).await;
+    let c = h.started_thread().await.id;
+    let request = StartThreadRequest {
+        project_id: "p1".into(),
+        provider: Some(pid("claude")),
+        origin: Some(TurnOrigin::Agent),
+        spawn: Some(SpawnInfo { by_thread_id: Some(a.0.clone()), by_cell_id: None, depth: 1 }),
+        initial_message: Some(input(&message_text("s1", "thread:a", "Ann", true, "Review it"))),
+        owed: Some(owed("s1", &a, "x")),
+        ..Default::default()
+    };
+    h.factory.push_turn(vec![ScriptStep::Hold]);
+    let helper = h.svc.start(request).await.unwrap().id;
+    h.settle().await;
+    // A chat of the user works for the helper, and another one has a message behind the work of the user.
+    h.factory.push_turn(vec![ScriptStep::Hold]);
+    ask(&h, &b, &helper, "m1").await;
+    h.factory.push_turn(vec![says("Mine"), ScriptStep::Hold]);
+    h.svc.send(&c, input("work"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    ask(&h, &c, &helper, "m2").await;
+    let turns = h.factory.inputs().len();
+    assert_eq!(h.svc.asked_by_agents().len(), 2);
+
+    assert_eq!(h.svc.stop_agent_started().await, 3);
+    h.settle().await;
+    assert!(h.svc.running_turn(&b).is_none() && h.svc.running_turn(&helper).is_none());
+    assert!(h.svc.running_turn(&c).is_some() && !h.svc.has_queued(&c).await, "the work of the user goes on");
+    for thread in [&b, &c, &helper] {
+        assert!(states(&h, thread).is_empty());
+    }
+    assert!(h.svc.answers_due().is_empty());
+    assert_eq!(h.factory.inputs().len(), turns);
+}
+
+/// B asked C, and C was done before B ended its turn: what B says then is still not its last word.
+#[tokio::test(start_paused = true)]
+async fn a_turn_that_asked_an_agent_that_was_quick_says_that_there_is_more_and_is_no_news_yet() {
+    let h = harness(AdapterCaps::all());
+    let (a, b) = two(&h).await;
+    let c = h.started_thread().await.id;
+    h.svc.set_visible("main", None);
+    h.factory.push_turn(vec![says("I asked Cid"), ScriptStep::Hold]);
+    ask(&h, &b, &a, "m1").await;
+    h.factory.push_turn(vec![says("Red"), ScriptStep::EndTurn(DONE)]);
+    ask(&h, &c, &b, "m2").await;
+    h.factory.release_hold(DONE);
+    h.settle().await;
+    let all = due(&h.svc);
+    let how = Ending::Answered { text: "I asked Cid".into(), asks_on: true };
+    assert!(all.contains(&(a.clone(), vec![("m1".into(), how)])), "{all:?}");
+    assert!(all.contains(&(b, vec![("m2".into(), answered("Red"))])), "{all:?}");
+
+    // The user hears of the last answer, not of "I asked".
+    h.factory.push_turn(vec![says("I asked Cid"), ScriptStep::Hold]);
+    h.svc.send(&a, input("ask Cid"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    h.factory.push_turn(vec![says("Red"), ScriptStep::EndTurn(DONE)]);
+    ask(&h, &c, &a, "m3").await;
+    h.factory.release_hold(DONE);
+    h.settle().await;
+    assert_eq!(h.thread(&a).unread, 0);
+}
+
+/// A message was let through for the level the chat had. With a higher one it does not run.
+#[tokio::test(start_paused = true)]
+async fn a_message_that_waited_while_the_user_raised_the_level_does_not_run() {
+    let h = harness(AdapterCaps::all());
+    let (a, b) = two(&h).await;
+    h.factory.push_turn(vec![ScriptStep::Hold]);
+    h.svc.send(&b, input("work"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    ask(&h, &b, &a, "m1").await;
+    // One of a terminal cell, which is owed nothing.
+    h.svc.send_from_agent(&b, message_text("m2", "cell-1", "Ann", false, "Hi"), None, Ask).await.unwrap();
+    h.svc.set_permission(&b, Auto).await.unwrap();
+    h.factory.release_hold(DONE);
+    h.settle().await;
+    assert_eq!(due(&h.svc), [(a, vec![("m1".into(), Ending::Raised)])]);
+    assert_eq!(h.factory.inputs().len(), 1);
+    assert!(!h.svc.has_queued(&b).await);
 }

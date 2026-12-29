@@ -1,8 +1,9 @@
-//! `agents send`: a message to the chat of another agent. Limits, questions and the pause are those of a start
-//! ([`super::order_work`]); here is which chat gets it, how it goes out and whose answer comes back.
+//! `agents send`: a message to the chat of another agent. It goes the way of a start ([`super::order_work`]) with limits of its
+//! own (`caps::decide_message`); here is which chat gets it, how it goes out and whose answer comes back.
 use std::sync::Arc;
 
 use serde_json::{Value, json};
+use unimux_chat::caps::{MESSAGES_PER_DAY, MESSAGES_PER_MINUTE, RefuseReason};
 use unimux_chat::talk::{MAX_CHAIN, Owed, OwedState, message_text};
 use unimux_chat::{ChatError, ChatService, ChatThread, ThreadId};
 use unimux_core::time::now_ms;
@@ -11,13 +12,14 @@ use unimux_mcp::{AppCall, OpError};
 
 use super::super::AppBridge;
 use super::super::caller::{Caller, CallerKind, threads};
-use super::{chat_answer, thread_view};
+use super::{chat_answer, is_in_project, thread_view};
 use crate::catalog_wiring::name_of_agent;
 use crate::chat_wiring::ensure_chat;
 
 pub(super) const NO_MESSAGE: &str = "message must not be empty.";
 pub(super) const FULL_CHAT: &str =
     "The chat of this agent has full access, so only the user writes there. start gives the agent a chat of its own for you.";
+const CUT_CHAT: &str = "Your chat with this agent was cut off, or it waits for the end of a usage limit, and the user goes on with it there. Nothing was sent. Go on without it and tell the user.";
 const ITSELF: &str = "This is you: an agent does not write to itself. To work beside this chat, use start.";
 /// What the caller hears about the answer.
 const COMES_BACK: &str = "The answer comes to this chat by itself, as your next message. End your turn when you have nothing else to do; do not wait, ask for the status or send it again.";
@@ -43,8 +45,9 @@ fn thread_of_caller(bridge: &AppBridge, caller: &Caller) -> Option<(Arc<ChatServ
     Some((chat, thread))
 }
 
-/// The chat of `agent` that a message goes to: the newest open one of the project, unless a routine, a workflow or a group
-/// made it. `None`: the agent gets a new one.
+/// The chat of `agent` that a message goes to: the one that the caller works for or talked to last, else the newest open one of
+/// the project. Not the copy that another agent started for work of its own, nor one that a routine, a workflow or a group made or
+/// that works in another folder. `None`: the agent gets a new one.
 pub(super) async fn receiver(
     bridge: &AppBridge,
     caller: &Caller,
@@ -56,12 +59,38 @@ pub(super) async fn receiver(
     }
     let is_open = |t: &ChatThread| !t.archived && t.automation.is_none() && t.channel_id.is_none();
     let is_it = |t: &ChatThread| t.agent_ref == agent && is_open(t) && t.id.0 != caller.id;
-    Ok(threads(bridge, Some(project)).await.into_iter().find(is_it))
+    let chats: Vec<ChatThread> = threads(bridge, Some(project)).await.into_iter().filter(is_it).collect();
+    let talk = thread_of_caller(bridge, caller).map(|(_, thread)| thread.talk).unwrap_or_default();
+    for known in talk.likely().filter_map(|id| chats.iter().find(|t| t.id == *id)) {
+        if is_in_project(bridge, project, &known.cwd).await {
+            let is_cut = known.is_kept_for_the_user();
+            return if is_cut { Err(OpError::message(CUT_CHAT)) } else { Ok(Some(known.clone())) };
+        }
+    }
+    let is_copy = |t: &ChatThread| t.worktree.is_some() && t.spawn.is_some() && !t.user_wrote;
+    for chat in chats.into_iter().filter(|t| !is_copy(t) && !t.is_kept_for_the_user()) {
+        if is_in_project(bridge, project, &chat.cwd).await {
+            return Ok(Some(chat));
+        }
+    }
+    Ok(None)
+}
+
+/// Why no more messages go out now.
+pub(super) fn too_many(reason: RefuseReason) -> Option<OpError> {
+    let (most, time) = match reason {
+        RefuseReason::RateMinute => (MESSAGES_PER_MINUTE, "minute"),
+        RefuseReason::RateDay => (MESSAGES_PER_DAY, "day"),
+        _ => return None,
+    };
+    Some(OpError::message(format!(
+        "The agents of this project sent {most} messages this {time}, which is the most, so nothing was sent."
+    )))
 }
 
 /// The answer to what the caller asks now goes back to it. Not to a cell, nor to the chat of a routine, a workflow or a group:
 /// those have a course of their own.
-pub(super) fn owed_to(bridge: &AppBridge, caller: &Caller, is_start: bool) -> Option<Owed> {
+pub(super) fn owed_to(bridge: &AppBridge, caller: &Caller) -> Option<Owed> {
     let (chat, thread) = thread_of_caller(bridge, caller).filter(|(_, t)| t.automation.is_none() && t.channel_id.is_none())?;
     let id = uid();
     Some(Owed {
@@ -71,7 +100,6 @@ pub(super) fn owed_to(bridge: &AppBridge, caller: &Caller, is_start: bool) -> Op
         at: now_ms(),
         chain: thread.talk.chain + 1,
         to: thread.id,
-        is_start,
         state: OwedState::Sending,
     })
 }
@@ -109,11 +137,11 @@ pub(super) async fn send_now(
     text: &str,
 ) -> Result<Value, OpError> {
     let chat = ensure_chat(&bridge.ctx()?);
-    let owed = owed_to(bridge, caller, false);
+    let owed = owed_to(bridge, caller);
     let id = owed.as_ref().map(|owed| owed.id.clone());
     let text = text_for(bridge, caller, &call.cell, text, owed.as_ref());
-    chat.send_from_agent(&to.id, text, owed).await.map_err(refused)?;
-    bridge.spawns.record(&to.project_id, now_ms());
+    chat.send_from_agent(&to.id, text, owed, to.permission).await.map_err(refused)?;
+    bridge.messages.record(&to.project_id, now_ms());
     let thread = chat.thread(&to.id).unwrap_or_else(|| to.clone());
     Ok(with_answer(thread_view(&thread), id.as_deref(), true))
 }

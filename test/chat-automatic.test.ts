@@ -94,7 +94,11 @@ describe('a text no person wrote', () => {
 
   it('shows what another agent wrote under its name, folded, and why one did not answer', async () => {
     expect(line.machineLine(talk.message)).toBe('Od Ann: Which colour?');
+    const says = (text: string) => line.machineLine(talk.message.replace('Which colour?', text));
+    expect([says('## Ocena\n\nDobrze'), says('**Blue** and `white`'), says('```ts\nconst a = 1;\n```')]).toEqual(['Od Ann: Ocena', 'Od Ann: Blue and white', 'Od Ann: const a = 1;']);
     expect(line.machineLine(talk.none)).toBe('Od Cid: Agent nie dokończył odpowiedzi: no model');
+    expect(line.machineLine(talk.none.replace('its turn failed: no model', 'the user raised the permission level of its chat meanwhile, so it did not get the message.')))
+      .toBe('Od Cid: Uprawnienia czatu zostały podniesione, więc agent nie dostał wiadomości.');
     expect(rowsOf(model({ type: 'turnStarted', turnId: 'a', origin: 'agent' }, said('a:0', talk.answers))).map((r) => r.kind)).toEqual(['automatic']);
     await show(talk.answers);
     expect(q('chat-automatic-toggle').textContent).toBe('Odpowiedzi: Bob, Dan. Bez odpowiedzi: Cid');

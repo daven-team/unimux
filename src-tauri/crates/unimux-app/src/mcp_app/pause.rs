@@ -181,11 +181,12 @@ impl TurnObserver {
 }
 
 impl ThreadObserver for TurnObserver {
-    fn turn_started(&self, thread: &ThreadId, origin: TurnOrigin, _text: &str) {
+    fn turn_started(&self, thread: &ThreadId, origin: TurnOrigin, text: &str) {
         if let Some(ctx) = self.0.upgrade() {
             let by = match origin {
                 TurnOrigin::User | TurnOrigin::Queue => By::User,
-                TurnOrigin::Agent => By::Agent,
+                // Without a text the CLI began the turn itself, after a command of the turn before.
+                TurnOrigin::Agent if !text.is_empty() => By::Agent,
                 _ => By::Other,
             };
             ctx.pauses.begins(&thread.0, by);

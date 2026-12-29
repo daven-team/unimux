@@ -65,6 +65,7 @@ use crate::service::{
 };
 use crate::store::queue::{SavedQueue, WaitingMessage};
 use crate::store::{EventLog, FLUSH_EVERY, expired_requests, last_turn_seq};
+use crate::talk::message_id;
 use crate::thread::{AppAsk, ChatThread, ModelChoice, PersistedEvent, Standstill, ThreadAsk, ThreadStatus};
 use crate::thread_rules::{is_command, next_title, title_from_message};
 use crate::typed;
@@ -236,6 +237,11 @@ pub(crate) enum Cmd {
     },
     /// See [`crate::service::ChatService::is_user_turn`].
     IsUserTurn {
+        reply: Reply<bool>,
+    },
+    /// "Stop all agents" in a thread that no agent started: what it does for others ends ([`Actor::drops_messages`]). The reply:
+    /// whether there was something.
+    StopForAgents {
         reply: Reply<bool>,
     },
     /// The thread took the message `id` of another agent ([`crate::talk::OwedState::Sending`]).
@@ -620,6 +626,8 @@ struct OpenTurn {
     has_handed_over: bool,
     /// The messages of other agents it answers, by id ([`crate::talk::Owed`]).
     owes: Vec<String>,
+    /// A message of another agent began it, not an answer to this one.
+    is_for_agent: bool,
     /// The pictures and files the turn shows.
     shown: Shown,
     next_item: u32,
@@ -1144,8 +1152,21 @@ impl Actor {
             }
             Cmd::StopByUser { starting, reply } => {
                 let live = starting || self.adapter.is_some();
+                // Whoever waits for it hears nothing: that would only start the next agent.
+                self.drops_messages();
                 self.on_close("stopped by the user").await;
                 let _ = reply.send(live);
+            }
+            Cmd::StopForAgents { reply } => {
+                let (had_messages, works) = self.drops_messages();
+                let mut replies = Vec::new();
+                if works {
+                    self.on_interrupt(false, &mut replies).await;
+                }
+                for reply in replies {
+                    let _ = reply.send(Ok(()));
+                }
+                let _ = reply.send(had_messages || works);
             }
             Cmd::Stop { why } => self.on_stop(why).await,
             Cmd::Restart { why, reply } => {
@@ -2006,7 +2027,7 @@ impl Actor {
 
     /// Whether a turn may still begin with a message; one that may not is dropped.
     fn may_begin(&mut self, input: &UserInput, origin: TurnOrigin) -> bool {
-        let may = self.shared.may_begin(&self.thread, origin, &input.text);
+        let may = self.shared.may_begin(&self.thread, origin, &input.text) && !self.is_raised_for(origin, &input.text);
         if !may {
             self.held = None;
             self.hide_held();
@@ -2026,6 +2047,7 @@ impl Actor {
                 break;
             }
         }
+        self.give_up_owed();
         self.join_turn().await;
         if self.mark_parked() {
             self.emit_queue();
@@ -2513,6 +2535,8 @@ impl Actor {
             _ => Phase::Down(ThreadStatus::Error),
         };
         self.pump = false;
+        // What keeps the queue now is this, not a limit of the turn before.
+        self.last_turn_limited &= stopped;
         if stopped {
             // Nothing went wrong.
             self.halted = None;
@@ -2786,6 +2810,7 @@ impl Actor {
     async fn on_interrupt(&mut self, by_user: bool, replies: &mut Vec<Reply<Result<(), ChatError>>>) {
         if by_user {
             self.shared.forget_resume(&self.thread);
+            self.hold_answers();
         }
         let Some(turn) = self.turn.as_mut() else {
             // The start that this ended left its messages in the queue.
@@ -2863,6 +2888,7 @@ impl Actor {
         self.claims.release(&session_id, &self.owner);
         self.phase = Phase::Down(ThreadStatus::Stopped);
         // The conversation goes on there.
+        self.hold_answers();
         self.close_questions();
         self.shared.forget_resume(&self.thread);
         self.refresh_status();
@@ -2931,6 +2957,7 @@ impl Actor {
         let owes = self.owed_begins(origin, &input.text, is_alone);
         if let Some(turn) = self.turn.as_mut() {
             turn.owes = owes;
+            turn.is_for_agent = origin == TurnOrigin::Agent && message_id(&input.text).is_some();
         }
         self.shared.notify(|observer| observer.turn_started(&self.thread, origin, &input.text));
         self.emit(ThreadEvent::UserMessage {
@@ -3047,6 +3074,7 @@ impl Actor {
             last_text: None,
             has_handed_over: false,
             owes: Vec::new(),
+            is_for_agent: false,
             shown: Shown::default(),
             next_item: 1,
             locals: HashMap::new(),

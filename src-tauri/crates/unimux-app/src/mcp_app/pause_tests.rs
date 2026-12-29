@@ -1,6 +1,7 @@
 //! The question about the pause over a real chat service whose provider is a script: once, where the user talks to the agent.
 use std::time::Duration;
 
+use unimux_chat::adapter::PermissionLevel;
 use unimux_chat::testing::ScriptStep;
 use unimux_chat::{ApprovalOption, SendMode, StartThreadRequest, TurnStatus, UserInput};
 use unimux_mcp::apptools::AppTools;
@@ -359,7 +360,7 @@ async fn a_turn_that_another_agent_began_asks_nobody_to_end_a_pause() {
     until("the end of the first turn", || lab.ctx.pauses.turn_of(&key, None).is_none()).await;
     lab.factory.push_turn(vec![ScriptStep::Hold]);
     let mine = ThreadId(MINE.into());
-    lab.chat.send_from_agent(&mine, "Start it".into(), None).await.unwrap();
+    lab.chat.send_from_agent(&mine, "Start it".into(), None, PermissionLevel::Ask).await.unwrap();
     until("the turn", || lab.ctx.pauses.turn_of(&key, None).is_some()).await;
     assert_eq!(lab.call("agents", start()).await.unwrap().unwrap_err().describe(), PAUSED);
     let word = UserInput { text: "Yes, start it".into(), ..Default::default() };
@@ -369,6 +370,17 @@ async fn a_turn_that_another_agent_began_asks_nobody_to_end_a_pause() {
     assert_eq!(asked_of(&open)["actionKey"], RESUME_ASK);
     answer(&lab.chat, &open, false, None).await;
     assert_eq!(starting.await.unwrap().unwrap_err().describe(), KEPT);
+}
+
+/// After a command in the background ended the CLI begins a turn itself: in a chat of the user it goes on with their work.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_turn_that_the_cli_began_itself_is_still_the_users() {
+    let lab = lab().await;
+    lab.change(|s| s["automation"]["paused"] = json!(true));
+    TurnObserver::new(&lab.ctx).turn_started(&ThreadId(MINE.into()), TurnOrigin::Agent, "");
+    assert!(is_attended(&lab.bridge, &thread_key(MINE)).await);
+    TurnObserver::new(&lab.ctx).turn_started(&ThreadId(MINE.into()), TurnOrigin::Agent, "Start it");
+    assert!(!is_attended(&lab.bridge, &thread_key(MINE)).await);
 }
 
 /// A cell that works when the user pauses everything is not to ask at once; after its rest it may.

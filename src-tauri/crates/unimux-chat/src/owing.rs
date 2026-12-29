@@ -6,13 +6,13 @@ use std::sync::Arc;
 use tokio::sync::Notify;
 
 use crate::actor::Cmd;
-use crate::adapter::{ChatError, SendMode, UserInput};
+use crate::adapter::{ChatError, PermissionLevel, SendMode, UserInput};
 use crate::event::{ThreadEvent, TurnOrigin};
 use crate::ids::{ThreadId, TurnId};
 use crate::service::{ChatService, PAGE_EVENTS, Shared};
 use crate::store::queue::SavedQueue;
-use crate::store::{ChatDirs, ThreadIndex, read_page};
-use crate::talk::{Ending, Owed, OwedState, Talk};
+use crate::store::{ThreadIndex, read_page};
+use crate::talk::{Ending, Owed, OwedState, Talk, message_id};
 use crate::thread::{ChatThread, Standstill};
 
 /// The answers to what a chat asked in one turn: they go back together.
@@ -32,10 +32,18 @@ impl Shared {
         }
     }
 
-    /// Whether an answer to what `thread` asked in `turn` is still to come.
+    /// Whether `thread` still has to hear of something it asked in `turn`: an answer that is ready waits for the end of the turn.
     pub fn is_owed(&self, thread: &ThreadId, turn: &TurnId) -> bool {
-        let is_open = |o: &Owed| o.to == *thread && o.batch == turn.0 && o.is_open();
-        self.index.owing().iter().any(|t| t.talk.owed.iter().any(is_open))
+        let is_it = |o: &Owed| o.to == *thread && o.batch == turn.0;
+        self.index.owing().iter().any(|t| t.talk.owed.iter().any(is_it))
+    }
+
+    /// A message goes between two threads.
+    pub fn met(&self, one: &ThreadId, other: &ThreadId) {
+        for (thread, with) in [(one, other), (other, one)] {
+            self.index.change_talk(thread, |talk| talk.met(with));
+        }
+        self.index.schedule_save();
     }
 }
 
@@ -45,10 +53,21 @@ impl ChatService {
         self.shared().turns.lock().get(thread).cloned()
     }
 
-    /// Sends a message of another agent, in a turn of its own. `owed`: the answer to it goes back.
-    pub async fn send_from_agent(&self, thread: &ThreadId, text: String, owed: Option<Owed>) -> Result<(), ChatError> {
+    /// Sends a message of another agent ([`crate::talk::message_text`]), in a turn of its own. `owed`: the answer to it goes back.
+    /// `level`: what the thread may do as far as whoever let the message through knows; with more it does not run.
+    pub async fn send_from_agent(
+        &self,
+        thread: &ThreadId,
+        text: String,
+        owed: Option<Owed>,
+        level: PermissionLevel,
+    ) -> Result<(), ChatError> {
         // Noted before: the turn may begin before the send is done.
+        if let Some(id) = message_id(&text) {
+            self.shared().agreed.lock().insert(id.to_string(), level);
+        }
         if let Some(owed) = owed.clone() {
+            self.shared().met(thread, &owed.to);
             self.shared().change_talk(thread, |talk| talk.owed.push(owed));
         }
         let input = UserInput { text, attachments: Vec::new() };
@@ -67,7 +86,8 @@ impl ChatService {
         self.shared().answers_changed.clone()
     }
 
-    /// What may go back now: every message of the turn has its end, and that turn is over.
+    /// What may go back now: every message of the turn has its end, and the chat that asked is at rest and takes it
+    /// ([`ChatThread::takes_answers`]). One that works hears of it after its turn, so a stop of that turn holds.
     pub fn answers_due(&self) -> Vec<AnswersDue> {
         /// Who owes what, by the chat that asked and the turn it asked in.
         type Turns = BTreeMap<(ThreadId, String), Vec<(ChatThread, Owed)>>;
@@ -78,8 +98,9 @@ impl ChatService {
             }
         }
         let running = self.shared().turns.lock().clone();
-        let is_over = |to: &ThreadId, batch: &str| running.get(to).is_none_or(|turn| turn.0 != batch);
-        let due = turns.into_iter().filter(|((to, batch), all)| all.iter().all(|(_, o)| !o.is_open()) && is_over(to, batch));
+        // Of one that is gone or archived the answers are struck off.
+        let takes = |to: &ThreadId| self.thread(to).is_none_or(|t| t.archived || t.takes_answers() && !running.contains_key(to));
+        let due = turns.into_iter().filter(|((to, _), all)| all.iter().all(|(_, o)| !o.is_open()) && takes(to));
         due.map(|((to, batch), mut all)| {
             all.sort_by_key(|(_, owed)| owed.at);
             let answers = all.into_iter().filter_map(|(thread, owed)| match owed.state {
@@ -114,23 +135,33 @@ impl ChatService {
     }
 }
 
-/// What the end of the last run made of the messages that are still owed an answer, once the queues are back: one that waits
-/// still waits, one whose turn was cut off is owed until that goes on, nothing comes of the others.
-pub(crate) fn recover(dirs: &ChatDirs, index: &ThreadIndex) {
+/// Whether `text`, which waits in the queue of the last run, goes with that run: a message of another agent that no turn took.
+/// The queue waits for the user now, and the one that asked must not wait for them too.
+pub(crate) fn ends_with_the_run(index: &ThreadIndex, thread: &ThreadId, text: &str) -> bool {
+    let is_changed = index.change_talk(thread, |talk| {
+        let waited = talk.owed.iter_mut().filter(|o| matches!(o.state, OwedState::Sending | OwedState::Waiting) && o.is_in(text));
+        waited.for_each(|o| o.ends(Ending::Lost));
+    });
+    if is_changed {
+        index.schedule_save();
+    }
+    is_changed
+}
+
+/// What the end of the last run made of the messages that are still owed an answer, once the queues are back: one whose turn was
+/// cut off is owed until that goes on, nothing comes of the others.
+pub(crate) fn recover(index: &ThreadIndex) {
     for thread in index.owing() {
-        let queue = SavedQueue::load(dirs, &thread.id).unwrap_or_default().items;
-        let mut talk = thread.talk.clone();
-        for owed in talk.owed.iter_mut().filter(|o| o.is_open()) {
-            let waits = queue.iter().any(|m| owed.is_in(m.origin, &m.message.text));
-            let was_taken = owed.state != OwedState::Sending;
-            owed.state = match () {
-                () if waits => OwedState::Waiting,
-                () if was_taken && thread.standstill == Some(Standstill::CutOff) => OwedState::Working,
-                () => OwedState::Ended { how: Ending::Lost },
-            };
-        }
-        if talk != thread.talk {
-            index.update(&thread.id, |t| t.talk = talk);
+        let is_cut_off = thread.standstill == Some(Standstill::CutOff);
+        let is_changed = index.change_talk(&thread.id, |talk| {
+            for owed in talk.owed.iter_mut().filter(|o| o.is_open()) {
+                owed.state = match owed.state {
+                    OwedState::Waiting | OwedState::Working if is_cut_off => OwedState::Working,
+                    _ => OwedState::Ended { how: Ending::Lost },
+                };
+            }
+        });
+        if is_changed {
             index.schedule_save();
         }
     }

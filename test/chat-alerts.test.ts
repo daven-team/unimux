@@ -167,6 +167,14 @@ describe('the alerts of the chat stream', () => {
     stream('a', asked, { type: 'turnEnded', turnId: 'a:34', status: { status: 'failed', kind: 'provider', message: 'x' }, durationMs: 1 } as never);
     expect(heard()).toEqual(['done', 'done', 'error']);
   });
+  it('says nothing of a turn that ended to wait for other agents', () => {
+    const summary = JSON.stringify({ sent: true, threadId: '9f988b78-cee9-4a21-8b79-e5b26388a4e6', agentRef: 'unimux:bob' });
+    const sent = { type: 'itemCompleted', item: { id: 's', turnId: 'a:40', startedAt: 1, endedAt: 2, kind: 'toolCall', server: 'unimux', name: 'agents', isError: false, resultSummary: summary } } as never;
+    stream('a', sent, done('a:40'));
+    expect(raised).not.toHaveBeenCalled();
+    stream('a', done('a:41'));
+    expect(raised.mock.calls.map(([item]) => item.event)).toEqual(['done']);
+  });
   it('tells of a question the agent leaves open, but not again of one whose request ran out', () => {
     const question = { type: 'itemStarted', item: { id: 'q', turnId: 't', startedAt: 1, endedAt: null, kind: 'question', questions: [], state: 'open' } } as never;
     stream('a', question);

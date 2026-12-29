@@ -3,6 +3,7 @@ import { noAnswerReason, type AgentWords } from '../../../shared/agentTalk';
 import type { ChatThread } from '../../../shared/chat';
 import { agentName } from '../../../shared/conductor';
 import { FROM_LEAD, FROM_USER, machineTextOf, machineTitle, type MachineText, type MemberAnswer } from '../../../shared/machineText';
+import { plainLine } from '../../../shared/noteTools';
 import { findCell } from '../../../shared/state';
 import { nameOfAgent } from './agentDirectory';
 import { getThread } from './threadIndex';
@@ -44,10 +45,21 @@ function noticeLine({ items: [item, ...more] }: Extract<MachineText, { kind: 'in
 /** What another agent wrote, with the name it goes by now and the words of the window for why it did not answer. */
 export const namedWords = ({ from, name, text, isAnswer }: AgentWords): MemberAnswer => ({ name: senderName(from, undefined) ?? name, text: isAnswer ? text : noAnswerReason(text, tr), isAnswer });
 
+const FENCE = /^\s*(?:`{3,}|~{3,})/u;
+
+/** The first words of a Markdown text, without its marks. */
+function firstLine(text: string): string {
+  for (const line of text.split('\n')) {
+    const plain = FENCE.test(line) ? '' : plainLine(line);
+    if (plain) return plain;
+  }
+  return text.trim().split('\n', 1)[0];
+}
+
 function talkLine(members: readonly MemberAnswer[]): string {
   if (members.length > 1) return answersLine(members, (name) => name);
-  const [{ name, text }] = members;
-  return tr('Od {name}: {text}', { name, text: text.trim().split('\n', 1)[0] });
+  const [{ name, text, isAnswer }] = members;
+  return tr('Od {name}: {text}', { name, text: isAnswer ? firstLine(text) : text });
 }
 
 /** Who of a group answered, and who did not. */

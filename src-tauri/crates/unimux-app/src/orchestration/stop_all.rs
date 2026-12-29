@@ -1,5 +1,5 @@
 //! Stopping every agent another agent started, threads and cells (`chat:stopAll`), also one that is only about to start. What
-//! the user started goes on.
+//! the user started goes on, without the messages that agents sent there.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -34,7 +34,8 @@ async fn stop(
     let threads = async {
         let Some(chat) = chat else { return (0, Vec::new()) };
         let starting = chat.agent_starting();
-        let projects: Vec<String> = chat.agent_started().into_iter().map(|t| t.project_id).chain(starting).collect();
+        let projects: Vec<String> =
+            chat.agent_started().into_iter().chain(chat.asked_by_agents()).map(|t| t.project_id).chain(starting).collect();
         (chat.stop_agent_started().await, projects)
     };
     let cells = async {

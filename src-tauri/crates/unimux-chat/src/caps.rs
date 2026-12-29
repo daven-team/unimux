@@ -133,6 +133,42 @@ pub fn decide(req: &SpawnRequest, live: &LiveCounts, caps: &SpawnCaps, paused: b
     if reasons.is_empty() { CapDecision::Allow } else { CapDecision::Confirm(reasons) }
 }
 
+/// So many messages of agents may go out in one project, per minute and per day. They are no starts, so they do not use up the
+/// caps of those; what ends a talk without the user is `talk::MAX_CHAIN`.
+pub const MESSAGES_PER_MINUTE: u32 = 30;
+pub const MESSAGES_PER_DAY: u32 = 1000;
+
+/// [`decide`] for a message to an agent of the user. Agents talk like people of one team, so who started them and their provider
+/// do not count: only what the message would give the sender beyond what it has. `is_new`: the agent has no chat yet and gets one.
+/// `live`: the messages of the project.
+pub fn decide_message(req: &SpawnRequest, live: &LiveCounts, is_new: bool, paused: bool) -> CapDecision {
+    use PermissionLevel::Full;
+    if paused {
+        return CapDecision::Refuse(RefuseReason::Paused);
+    }
+    let Some(by) = &req.requester else {
+        return CapDecision::Allow;
+    };
+    // The chat that is there got its level from the user. A new one with full access only the user starts.
+    if req.target_permission == Full && (is_new || by.permission < Full) {
+        return CapDecision::Refuse(RefuseReason::FullFromAgent);
+    }
+    if live.spawns_last_minute >= MESSAGES_PER_MINUTE {
+        return CapDecision::Refuse(RefuseReason::RateMinute);
+    }
+    if live.spawns_today >= MESSAGES_PER_DAY {
+        return CapDecision::Refuse(RefuseReason::RateDay);
+    }
+    let mut reasons = Vec::new();
+    if req.target_permission > by.permission {
+        reasons.push(ConfirmReason::HigherPermission);
+    }
+    if by.project_id.as_deref() != Some(&req.project_id) {
+        reasons.push(ConfirmReason::OtherProject);
+    }
+    if reasons.is_empty() { CapDecision::Allow } else { CapDecision::Confirm(reasons) }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -180,6 +216,27 @@ mod tests {
         assert_eq!(r(agent(0, "claude", Ask), Ask, live(8, 0, 0), caps()), CapDecision::Refuse(RefuseReason::ProjectCap));
         assert_eq!(r(agent(0, "claude", Ask), Ask, live(0, 6, 6), caps()), CapDecision::Refuse(RefuseReason::RateMinute));
         assert_eq!(r(agent(0, "claude", Ask), Ask, live(0, 0, 60), caps()), CapDecision::Refuse(RefuseReason::RateDay));
+    }
+
+    /// Whoever started the sender and whatever it runs on: colleagues write to each other without a question.
+    #[test]
+    fn a_message_is_only_about_what_it_would_give_the_sender() {
+        let r = |by, p, is_new| decide_message(&req(Some(by), "codex", p), &live(50, 29, 999), is_new, false);
+        for depth in [0, 1, 2, 5] {
+            assert_eq!(r(agent(depth, "claude", Auto), Auto, false), CapDecision::Allow, "{depth}");
+            assert_eq!(r(agent(depth, "claude", Auto), Ask, true), CapDecision::Allow, "{depth}");
+        }
+        assert_eq!(r(agent(0, "claude", Ask), Auto, false), CapDecision::Confirm(vec![ConfirmReason::HigherPermission]));
+        assert_eq!(r(agent(0, "claude", Full), Full, false), CapDecision::Allow, "it gains nothing");
+        assert_eq!(r(agent(0, "claude", Auto), Full, false), CapDecision::Refuse(RefuseReason::FullFromAgent));
+        assert_eq!(r(agent(0, "claude", Full), Full, true), CapDecision::Refuse(RefuseReason::FullFromAgent));
+        let elsewhere = Requester { project_id: Some("other".into()), ..agent(1, "claude", Auto) };
+        assert_eq!(r(elsewhere, Auto, false), CapDecision::Confirm(vec![ConfirmReason::OtherProject]));
+        let much =
+            |m, d, paused| decide_message(&req(Some(agent(0, "claude", Auto)), "claude", Auto), &live(0, m, d), false, paused);
+        assert_eq!(much(30, 30, false), CapDecision::Refuse(RefuseReason::RateMinute));
+        assert_eq!(much(0, 1000, false), CapDecision::Refuse(RefuseReason::RateDay));
+        assert_eq!(much(0, 0, true), CapDecision::Refuse(RefuseReason::Paused));
     }
 
     #[test]

@@ -391,6 +391,11 @@ describe('the second line', () => {
     expect(workingHelpers('a', [helper('1', { status: 'working' }), helper('2', { status: 'starting' }), helper('3', {}), thread('4', { status: 'working' })])).toBe(2);
   });
 
+  it('counts an agent the chat wrote to while its answer is to come', () => {
+    const asked = (kind: 'working' | 'ended') => thread('b', { status: 'working', talk: { owed: [{ to: 'a', batch: 'a:1', state: { kind } }] } });
+    expect([workingHelpers('a', [asked('working')]), workingHelpers('a', [asked('ended')]), workingHelpers('c', [asked('working')])]).toEqual([1, 0, 0]);
+  });
+
   it('has one word for a chat in French and Portuguese', () => {
     expect(Object.values(chatListMessages).flatMap(([, , , fr, pt]) => [fr, pt]).filter((text) => /discussion|conversa/i.test(text))).toEqual([]);
   });

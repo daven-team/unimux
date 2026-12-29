@@ -72,12 +72,13 @@ async fn a_message_goes_to_the_one_chat_of_an_agent_and_its_answer_comes_back_on
     ends_turn(&lab).await;
     until("the answer went back", || got(&lab).contains("Answer of the agent")).await;
     assert!(got(&lab).contains("```text\nBlue\n```") && got(&lab).contains("no consent of the user"), "{}", got(&lab));
-    until("nothing is owed", || lab.chat.thread(&bob.id).unwrap().talk.is_empty() || lab.chat.answers_due().is_empty()).await;
+    until("nothing is owed", || lab.chat.thread(&bob.id).unwrap().talk.owed.is_empty()).await;
     until("the last turn", || lab.chat.running_turn(&mine()).is_none()).await;
     let calls = lab.factory.inputs().len();
     tokio::time::sleep(std::time::Duration::from_millis(300)).await;
     assert_eq!(lab.factory.inputs().len(), calls, "nobody answers an answer");
-    assert_eq!((lab.chat.thread(&bob.id).unwrap().unread, lab.chat.thread(&mine()).unwrap().unread), (0, 1));
+    assert_eq!((lab.chat.thread(&bob.id).unwrap().unread, lab.chat.thread(&mine()).unwrap().unread), (1, 1));
+    assert_eq!(lab.chat.thread(&bob.id).unwrap().letters(), 0, "new there, and no letter to the user");
 
     // The next message goes to the same chat.
     crate::mcp_app::in_chat::tests::works(&lab.chat, &lab.factory, MINE).await;
@@ -93,7 +94,9 @@ async fn the_answer_to_a_start_comes_back_too_and_one_the_caller_stopped_says_no
     lab.factory.push_turn(turn("Reviewed"));
     let started = lab.call("agents", start.clone()).await.unwrap().unwrap();
     assert!(started["messageId"].is_string() && started.get("sent").is_none(), "{started}");
-    until("the task, as it was written", || lab.factory.inputs().iter().any(|input| input.text == "Review it")).await;
+    let is_marked =
+        |input: &UserInput| input.text.contains("no consent of the user") && input.text.contains("```text\nReview it\n```");
+    until("the task, marked as the words of an agent", || lab.factory.inputs().iter().any(is_marked)).await;
     let first = ThreadId(started["threadId"].as_str().unwrap().into());
     until("its end", || lab.chat.running_turn(&first).is_none()).await;
     // Another one that waits for the script, and that the caller stops itself.
@@ -176,6 +179,13 @@ async fn what_an_agent_may_not_send_is_refused_and_a_freer_one_is_asked_about() 
     let full = refused(json!({ "action": "send", "agentRef": BOB, "message": "Do it" })).await;
     assert!(full.contains("full access") && full.contains("only the user"), "{full}");
 
+    // One that has it too gains nothing there.
+    lab.chat.set_permission(&mine(), PermissionLevel::Full).await.unwrap();
+    lab.factory.push_turn(turn("Done"));
+    assert_eq!(send(&lab, "Do it").await["sent"], true);
+    lab.chat.set_permission(&mine(), PermissionLevel::Ask).await.unwrap();
+    until("it rests", || lab.chat.thread(&bob).unwrap().status == ThreadStatus::Idle).await;
+
     // The words of agents in a row have an end; one word of the user starts the count again.
     lab.chat.set_permission(&bob, PermissionLevel::Ask).await.unwrap();
     ends_turn(&lab).await;
@@ -184,9 +194,9 @@ async fn what_an_agent_may_not_send_is_refused_and_a_freer_one_is_asked_about() 
     lab.factory.push_turn(vec![ScriptStep::Hold]);
     let id = "44444444-4444-4444-8444-444444444444";
     let (to, batch, state) = (bob.clone(), "x".into(), OwedState::Sending);
-    let owed = Owed { id: id.into(), to, batch, at: 1, chain: MAX_CHAIN, is_start: false, state };
+    let owed = Owed { id: id.into(), to, batch, at: 1, chain: MAX_CHAIN, state };
     let text = message_text(id, &format!("thread:{}", bob.0), "Bob", true, "And you?");
-    lab.chat.send_from_agent(&mine(), text, Some(owed)).await.unwrap();
+    lab.chat.send_from_agent(&mine(), text, Some(owed), PermissionLevel::Ask).await.unwrap();
     until("the turn", || lab.factory.turns_taken()).await;
     let long = refused(json!({ "action": "send", "agentRef": BOB, "message": "Hi" })).await;
     assert!(long.contains("without a word of the user"), "{long}");
@@ -218,6 +228,89 @@ async fn a_chat_on_auto_writes_to_another_agent_without_a_question() {
     assert!(!lab.passes("agents", args.clone()).await, "at Ask the card of Claude asks");
     lab.chat.set_permission(&mine(), PermissionLevel::Auto).await.unwrap();
     assert!(lab.passes("agents", args).await);
+    let start = json!({ "action": "start", "agentRef": BOB, "prompt": "Hi" });
+    assert!(lab.passes("agents", start).await, "nor about one that works beside it");
     lab.factory.push_turn(turn("Hello"));
     assert_eq!(send(&lab, "Hi").await["sent"], true);
+}
+
+async fn send_as(lab: &Lab, from: &ThreadId, agent: &str, message: &str) -> Value {
+    let args = json!({ "action": "send", "agentRef": agent, "message": message });
+    let ctx = plain_ctx(&format!("thread:{}", from.0), false);
+    lab.call_with("agents", args, ctx).await.unwrap().unwrap()
+}
+
+/// Bob was started by an agent and asks the one that asked him: no card, and the question comes to the chat that knows of it,
+/// not to a newer one of the same agent.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_asked_agent_writes_back_to_the_chat_that_asked_without_a_question() {
+    let lab = talkers().await;
+    lab.factory.push_turn(vec![ScriptStep::Hold]);
+    let bob = ThreadId(send(&lab, "Which colour?").await["threadId"].as_str().unwrap().into());
+    until("it works", || lab.factory.turns_taken()).await;
+    assert_eq!(lab.chat.thread(&bob).unwrap().spawn.unwrap().depth, 1);
+    // The user goes on in another chat of the first agent.
+    let other = ThreadId(crate::mcp_app::in_chat::tests::OTHER.into());
+    let word = UserInput { text: "Hi".into(), ..Default::default() };
+    lab.factory.push_turn(turn("Hello"));
+    lab.chat.send(&other, word, SendMode::Queue).await.unwrap();
+    until("the other chat", || lab.chat.thread(&other).unwrap().last_message.is_some_and(|m| m.text == "Hello")).await;
+
+    let back = send_as(&lab, &bob, "builtin:claude", "Light or dark?").await;
+    assert_eq!((&back["sent"], &back["threadId"]), (&json!(true), &json!(MINE)), "{back}");
+    assert!(lab.chat.pending_all().is_empty());
+    // Messages are no starts: however many went out, an agent may still be started.
+    for _ in 0..8 {
+        assert_eq!(send(&lab, "And?").await["threadId"], json!(bob));
+    }
+    let now = unimux_core::time::now_ms();
+    assert_eq!(lab.bridge.spawns.counts("p", now), (0, 0));
+    // They have an end of their own.
+    let (sent, _) = lab.bridge.messages.counts("p", now);
+    assert!(sent >= 10, "{sent}");
+    (sent..unimux_chat::caps::MESSAGES_PER_MINUTE).for_each(|_| lab.bridge.messages.record("p", now));
+    let args = json!({ "action": "send", "agentRef": BOB, "message": "And?" });
+    let refused = lab.call("agents", args).await.unwrap().unwrap_err().describe();
+    assert!(refused.contains("nothing was sent"), "{refused}");
+}
+
+/// A message goes neither into the copy that somebody started for other work, nor into another folder, nor into a chat that the
+/// user has to go on with.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_message_passes_by_the_chats_that_are_not_for_it() {
+    let lab = talkers().await;
+    lab.factory.push_turn(turn("Blue"));
+    let first = send_as(&lab, &ThreadId(crate::mcp_app::in_chat::tests::OTHER.into()), BOB, "Hi").await;
+    let first = ThreadId(first["threadId"].as_str().unwrap().into());
+    until("it rests", || lab.chat.thread(&first).unwrap().status == ThreadStatus::Idle).await;
+    let known = lab.chat.thread(&first).unwrap();
+    let elsewhere = lab.ctx.data_dir.to_string_lossy().to_string();
+    let blocked: [(&str, Value); 3] = [
+        ("copy", json!({ "worktree": { "path": known.cwd, "branch": "b" } })),
+        ("elsewhere", json!({ "cwd": elsewhere })),
+        ("cut off", json!({ "standstill": "cut-off" })),
+    ];
+    for (what, change) in blocked {
+        let mut thread = json!(known);
+        thread.as_object_mut().unwrap().extend(change.as_object().unwrap().clone());
+        let thread: ChatThread = serde_json::from_value(thread).unwrap();
+        lab.chat.put_thread(thread);
+        lab.factory.push_turn(turn("Red"));
+        let sent = send(&lab, "Which colour?").await;
+        assert_ne!(sent["threadId"], json!(first), "{what}");
+        let new = ThreadId(sent["threadId"].as_str().unwrap().into());
+        until("it rests", || lab.chat.thread(&new).unwrap().status == ThreadStatus::Idle).await;
+        lab.chat.archive(&new, true).await.unwrap();
+    }
+    // The chat it talked to itself is not swapped for another one.
+    lab.chat.put_thread(known.clone());
+    lab.factory.push_turn(turn("Red"));
+    assert_eq!(send(&lab, "Which colour?").await["threadId"], json!(first));
+    until("it rests", || lab.chat.thread(&first).unwrap().status == ThreadStatus::Idle).await;
+    let armed = ChatThread { resume_at: Some(i64::MAX), ..lab.chat.thread(&first).unwrap() };
+    lab.chat.put_thread(armed);
+    let args = json!({ "action": "send", "agentRef": BOB, "message": "And?" });
+    let refused = lab.call("agents", args).await.unwrap().unwrap_err().describe();
+    assert!(refused.contains("Nothing was sent"), "{refused}");
+    assert!(lab.chat.thread(&first).unwrap().resume_at.is_some());
 }

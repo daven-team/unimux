@@ -166,6 +166,8 @@ pub struct AppBridge {
     pub dialogs: confirm::Dialogs,
     /// The agents that agents started.
     pub spawns: spawn_ledger::SpawnLedger,
+    /// The messages that agents sent to each other.
+    pub messages: spawn_ledger::SpawnLedger,
     /// Held while the caps of an `agents start` are checked and the thread is made.
     pub starts: tokio::sync::Mutex<()>,
     promised: Mutex<Vec<Promised>>,
@@ -203,6 +205,7 @@ impl AppBridge {
             dialogs: confirm::Dialogs::new(emit.clone(), attention),
             emit,
             spawns: spawn_ledger::SpawnLedger::default(),
+            messages: spawn_ledger::SpawnLedger::default(),
             starts: tokio::sync::Mutex::new(()),
             promised: Mutex::default(),
         })
