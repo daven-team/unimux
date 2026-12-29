@@ -8,7 +8,7 @@ import { Decoration, EditorView, keymap, type DecorationSet } from '@codemirror/
 import { indentWithTab } from '@codemirror/commands';
 import { indentUnit } from '@codemirror/language';
 import { MariaSQL, MySQL, PostgreSQL, SQLite, sql, type SQLDialect, type SQLNamespace } from '@codemirror/lang-sql';
-import { colors, theme } from '../CodeEditor';
+import { editorLook } from '../CodeEditor';
 import { mayTakeFocus } from '../../ui/layers';
 import { minimalChange } from '../../../../shared/textDiff';
 
@@ -63,7 +63,7 @@ export function SqlEditor({ text, onChange, onRun, readOnly = false, schema, lab
       ]),
       // Long statements wrap: a narrow editor (the History panel open, a small cell) never hides the start of a line behind
       // a horizontal scroll after an insert.
-      basicSetup, theme, colors, indentUnit.of('  '), keymap.of([indentWithTab]), errorField, EditorView.lineWrapping,
+      basicSetup, editorLook(), indentUnit.of('  '), keymap.of([indentWithTab]), errorField, EditorView.lineWrapping,
       language.current.of(sql({ dialect: DIALECTS[dialect], upperCaseKeywords: true, ...(schema ? { schema } : {}) })),
       EditorState.readOnly.of(readOnly), EditorView.editable.of(!readOnly),
       EditorView.contentAttributes.of({ 'aria-label': label, spellcheck: 'false' }),

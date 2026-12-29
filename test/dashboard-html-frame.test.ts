@@ -105,7 +105,26 @@ describe('the frame of an HTML page', () => {
     const { type, vars } = message as { type: string; vars: Record<string, string> };
     expect(type).toBe('unimux-theme');
     expect(vars['--accent']).toBe('#123456');
-    expect(Object.keys(vars)).toHaveLength(22);
+    expect(Object.keys(vars)).toHaveLength(23);
+  });
+
+  it('tells a running page of another theme, and a static one nothing', async () => {
+    let isLight = false;
+    const listeners = new Set<() => void>();
+    vi.stubGlobal('matchMedia', () => ({ get matches() { return isLight; }, addEventListener: (_: string, l: () => void) => listeners.add(l), removeEventListener: (_: string, l: () => void) => listeners.delete(l) }));
+    const turn = (light: boolean) => {
+      const post = vi.spyOn(iframe()!.contentWindow!, 'postMessage');
+      isLight = light;
+      document.documentElement.style.setProperty('--accent', light ? '#abcdef' : '#123456');
+      for (const l of [...listeners]) l();
+      return post.mock.calls.map(([message]) => (message as { vars: Record<string, string> }).vars);
+    };
+    mounted = await mount(view());
+    expect(turn(true)).toEqual([]);
+    await click('dashboard-page-run');
+    expect(turn(false).map((vars) => [vars['color-scheme'], vars['--accent']])).toEqual([['dark', '#123456']]);
+    await click('dashboard-page-stop');
+    expect(turn(true)).toEqual([]);
   });
 
   it('says so when HTML pages are off, and offers another try after an error', async () => {

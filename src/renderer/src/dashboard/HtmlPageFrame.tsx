@@ -1,9 +1,10 @@
 // An HTML page of the Dashboard in a frame of its own origin (the `unimux-page` scheme). An agent wrote it, so it is a picture
 // until the user runs it, and then it runs without a network, without storage and without a way to the app: the frame gets
 // the colours of the theme and nothing it says is ever read.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Page } from '../../../shared/dashboard';
 import { useI18n } from '../i18n';
+import { currentTheme, onThemeChange } from '../theme/theme';
 import { Button } from '../ui/Button';
 import { Callout } from '../ui/Callout';
 
@@ -22,7 +23,9 @@ export function pageFrameSandbox(run: boolean): '' | 'allow-scripts' {
 
 function sendTheme(frame: HTMLIFrameElement): void {
   const style = getComputedStyle(document.documentElement);
-  const vars = Object.fromEntries(THEME_VARS.map((name) => [name, style.getPropertyValue(name).trim()]));
+  const vars: Record<string, string> = Object.fromEntries(THEME_VARS.map((name) => [name, style.getPropertyValue(name).trim()]));
+  // A page sets what it gets on its root: with the scheme its fields, scroll bars and unstyled text fit the colours too.
+  vars['color-scheme'] = currentTheme();
   // A sandboxed page has no origin to name here.
   frame.contentWindow?.postMessage({ type: 'unimux-theme', vars }, '*');
 }
@@ -39,6 +42,9 @@ interface FrameViewProps {
 /** The bar with the state of the page, and the frame. */
 export function HtmlPageFrameView({ url, run, title, onRun, onStop }: FrameViewProps) {
   const { tr } = useI18n();
+  const frame = useRef<HTMLIFrameElement>(null);
+  // A running page keeps what it was told on load: another theme is told again.
+  useEffect(() => (run ? onThemeChange(() => { if (frame.current) sendTheme(frame.current); }) : undefined), [run]);
   return (
     <div className="dash-html">
       <div className="dash-html-bar">
@@ -53,6 +59,7 @@ export function HtmlPageFrameView({ url, run, title, onRun, onStop }: FrameViewP
       {url ? (
         <iframe
           key={url}
+          ref={frame}
           className="dash-html-frame"
           title={title}
           sandbox={pageFrameSandbox(run)}

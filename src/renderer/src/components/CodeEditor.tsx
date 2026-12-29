@@ -1,9 +1,10 @@
 import { useEffect, useRef } from 'react';
 import { registerEditorFocus, treeOpen } from '../files';
+import { currentTheme, onThemeChange } from '../theme/theme';
 import { mayTakeFocus } from '../ui/layers';
 import { basicSetup } from 'codemirror';
 import { Compartment, EditorState, type Extension } from '@codemirror/state';
-import { EditorView, keymap } from '@codemirror/view';
+import { EditorView, keymap, ViewPlugin } from '@codemirror/view';
 import { indentWithTab } from '@codemirror/commands';
 import { HighlightStyle, indentUnit, StreamLanguage, syntaxHighlighting } from '@codemirror/language';
 import { styleTags, tags } from '@lezer/highlight';
@@ -91,7 +92,7 @@ function languageForFile(path: string): Extension {
   }
 }
 
-export const colors = syntaxHighlighting(HighlightStyle.define([
+const colors = syntaxHighlighting(HighlightStyle.define([
   { tag: [tags.keyword, tags.modifier, tags.operatorKeyword], color: 'var(--syntax-keyword)' },
   { tag: [tags.string, tags.regexp], color: 'var(--syntax-string)' },
   { tag: [tags.number, tags.bool, tags.null], color: 'var(--syntax-literal)' },
@@ -105,7 +106,7 @@ export const colors = syntaxHighlighting(HighlightStyle.define([
   { tag: [tags.link, tags.url], color: 'var(--syntax-type)', textDecoration: 'underline' },
   { tag: [tags.invalid], color: 'var(--syntax-invalid)' },
 ]));
-export const theme = EditorView.theme({
+const LOOK: Parameters<typeof EditorView.theme>[0] = {
   '&': { height: '100%', backgroundColor: 'var(--surface-card)', color: 'var(--text-primary)', fontSize: 'calc(var(--text-md) * var(--file-zoom, 1))' },
   '.cm-scroller': { overflow: 'auto', fontFamily: 'var(--font-mono)', lineHeight: '1.7' },
   '.cm-content': { padding: 'var(--space-5) 0', caretColor: 'var(--text-primary)' },
@@ -117,8 +118,8 @@ export const theme = EditorView.theme({
   '.cm-activeLine': { backgroundColor: 'var(--surface-hover)' },
   '.cm-cursor': { borderLeftColor: 'var(--text-primary)' },
   '&.cm-focused': { outline: 'none' },
-  // The first selector is as specific as CodeMirror's own rule for a focused dark editor.
-  '&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection': { backgroundColor: 'var(--accent-soft)' },
+  // The first selector is as specific as CodeMirror's own rule for a focused editor.
+  '&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection': { backgroundColor: 'color-mix(in srgb, var(--accent) 24%, transparent)' },
   '&.cm-focused .cm-matchingBracket, .cm-matchingBracket': { backgroundColor: 'var(--surface-active)', outline: '1px solid var(--text-muted)' },
   '&.cm-focused .cm-nonmatchingBracket, .cm-nonmatchingBracket': { backgroundColor: 'var(--status-danger-soft)' },
   '.cm-panels, .cm-tooltip': { backgroundColor: 'var(--surface-popover)', color: 'var(--text-primary)', borderColor: 'var(--border-subtle)' },
@@ -128,14 +129,21 @@ export const theme = EditorView.theme({
   '.cm-panels.cm-panels-top': { position: 'absolute', top: '0', left: 'auto', right: '0', maxWidth: '100%', zIndex: 'var(--z-sticky)', backgroundColor: 'transparent', border: 'none' },
   '.cm-find-panel .find-widget': { position: 'relative', top: 'auto', right: 'auto', maxWidth: 'none', margin: 'var(--space-3) var(--space-7) 0 var(--space-4)' },
   '.cm-searchMatch': { backgroundColor: 'var(--find-match)' },
-  '.cm-searchMatch.cm-searchMatch-selected, .cm-searchMatch-selected .cm-searchMatch': { backgroundColor: 'var(--status-warning)', color: 'var(--text-on-accent)' },
-  '.cm-searchMatch-selected *': { color: 'var(--text-on-accent)' },
+  '.cm-searchMatch.cm-searchMatch-selected, .cm-searchMatch-selected .cm-searchMatch': { backgroundColor: 'var(--find-current, var(--status-warning))', color: 'var(--text-on-find, var(--text-on-accent))' },
+  '.cm-searchMatch-selected *': { color: 'var(--text-on-find, var(--text-on-accent))' },
   // The other places of the selected word (basicSetup's highlightSelectionMatches): a faint fill with a frame instead of CodeMirror's
   // green, so comments and strings stay readable; hidden while the find widget reports an invalid expression (editorFind.tsx).
   '.cm-selectionMatch': { backgroundColor: 'var(--surface-active)', outline: '1px solid var(--border-subtle)' },
   '.cm-searchMatch .cm-selectionMatch': { backgroundColor: 'transparent', outline: 'none' },
   '&.cm-find-invalid .cm-selectionMatch': { backgroundColor: 'transparent', outline: 'none' },
-}, { dark: true });
+};
+// Our colours are variables and follow the theme by themselves; CodeMirror's own, for what we do not style, are told which one it is.
+const looks = { dark: EditorView.theme(LOOK, { dark: true }), light: EditorView.theme(LOOK, { dark: false }) };
+const scheme = new Compartment();
+const followTheme = ViewPlugin.define((view) => ({ destroy: onThemeChange(() => view.dispatch({ effects: scheme.reconfigure(looks[currentTheme()]) })) }));
+
+/** The look of every editor, for the extensions of a new one. */
+export const editorLook = (): Extension => [scheme.of(looks[currentTheme()]), followTheme, colors];
 
 export function CodeEditor({ id, path, text, wrap, onChange, finder }: { id: string; path: string; text: string; wrap: boolean; onChange: (text: string) => void; finder?: FileFinder }) {
   const host = useRef<HTMLDivElement>(null);
@@ -148,7 +156,7 @@ export function CodeEditor({ id, path, text, wrap, onChange, finder }: { id: str
   useEffect(() => {
     emitted.current = null;
     const editor = new EditorView({ parent: host.current!, state: EditorState.create({ doc: text, extensions: [
-      editorFind(), basicSetup, theme, colors, languageForFile(path), indentUnit.of('  '), keymap.of([indentWithTab]),
+      editorFind(), basicSetup, editorLook(), languageForFile(path), indentUnit.of('  '), keymap.of([indentWithTab]),
       EditorView.contentAttributes.of({ 'aria-label': path, spellcheck: 'false' }),
       wrapping.current.of(wrap ? EditorView.lineWrapping : []),
       EditorView.updateListener.of(update => { if (update.docChanged) { const value = update.state.doc.toString(); emitted.current = value; changed.current(value); } }),

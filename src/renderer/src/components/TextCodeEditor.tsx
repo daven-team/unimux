@@ -15,7 +15,7 @@ import { snippetVarPattern } from '../../../shared/snippetVars';
 import { minimalChange } from '../../../shared/textDiff';
 import { codeLanguage } from '../codeHighlight';
 import { mayTakeFocus } from '../ui/layers';
-import { colors, theme } from './CodeEditor';
+import { editorLook } from './CodeEditor';
 
 const varMarks = new MatchDecorator({ regexp: snippetVarPattern(), decoration: Decoration.mark({ class: 'snip-var' }) });
 const variables = ViewPlugin.fromClass(class {
@@ -86,7 +86,7 @@ export default function TextCodeEditor({ value, language, onChange, onBlur, aria
       highlightSpecialChars(), history(), drawSelection(), dropCursor(), indentOnInput(), bracketMatching(), highlightActiveLine(),
       keymap.of([{ key: 'Mod-Enter', run: (v) => toggleLines(v, toggleLine.current) }, ...defaultKeymap, ...historyKeymap, ...(tabIndents ? [indentWithTab] : [])]),
       EditorView.domEventHandlers({ paste: (event, v) => pasteImageInto(event, v, pasteImage.current) }),
-      theme, compact, colors, indentUnit.of('  '), EditorView.lineWrapping,
+      editorLook(), compact, indentUnit.of('  '), EditorView.lineWrapping,
       lang.current.of(languageOf ?? []),
       listKeys.current.of(listKeysOf(language)),
       ...(markVariables ? [variables] : []),
