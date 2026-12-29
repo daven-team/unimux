@@ -140,11 +140,7 @@ pub fn share(place: &Place, window: &Seen) -> f64 {
 /// full screen.
 pub fn covers(place: &Place, window: &Seen) -> bool {
     let (is, screen) = (&window.rect, &place.screen);
-    !window.maximized
-        && is.x <= screen.x
-        && is.y <= screen.y
-        && is.right() >= screen.right()
-        && is.bottom() >= screen.bottom()
+    !window.maximized && is.x <= screen.x && is.y <= screen.y && is.right() >= screen.right() && is.bottom() >= screen.bottom()
 }
 
 #[cfg(test)]

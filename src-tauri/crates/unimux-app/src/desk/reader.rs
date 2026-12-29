@@ -375,7 +375,10 @@ mod tests {
         assert_eq!(names(&parts(Kind::Island(0), &above)), ["Claude używa: Notatnik", "Zatrzymaj (Ctrl+Alt+Esc)"]);
         let touched = parts(Kind::Island(0), &views["touched"]);
         assert_eq!((names(&touched), &touched[1].word), (vec!["Otwórz unimux", "Więcej"], &Some(json!({ "what": "menu" }))));
-        assert_eq!(names(&parts(Kind::Island(0), &views["menu"])), ["Codex, sklep", "Otwórz unimux", "Ukryj na godzinę", "Więcej"]);
+        assert_eq!(
+            names(&parts(Kind::Island(0), &views["menu"])),
+            ["Codex, sklep", "Otwórz unimux", "Ukryj na godzinę", "Więcej"]
+        );
     }
 
     #[test]

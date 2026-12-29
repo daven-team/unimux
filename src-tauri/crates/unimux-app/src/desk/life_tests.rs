@@ -474,19 +474,25 @@ fn an_open_chat_keeps_the_island_of_its_display() {
     lab.say();
     lab.sky.windows = vec![unimux(LARGE_THERE)];
     assert!(lab.go(60_000).is_empty());
+    // Never over a film. It is still open, and back at once.
     lab.sky.windows = vec![window(BESIDE)];
-    assert!(lab.go(60_000).is_empty(), "a film the user began beside it");
+    assert_eq!(lab.go(OUT_MS), ["leave desk-island-1", "hide desk-island-1"]);
+    lab.sky.windows = vec![unimux(LARGE_THERE)];
+    assert_eq!(lab.say(), ["show desk-island-1"]);
     lab.sky.is_locked = true;
     assert_eq!(lab.go(OUT_MS).len(), 4);
 }
+
+const AWAY: [&str; 2] = ["leave desk-dock", "hide desk-dock"];
 
 /// The dock stays one. Where unimux has its display it is away, unless its chat is open or the user asks for it.
 #[test]
 fn the_dock_goes_where_unimux_or_a_film_has_its_display() {
     for rect in [unimux(EVERYWHERE), unimux([600.0, 0.0, 800.0, 500.0]), window(EVERYWHERE)] {
         let mut lab = Lab::with_dock();
+        lab.say();
         lab.sky.windows = vec![rect];
-        assert_eq!(lab.go(OUT_MS), ["leave desk-dock", "hide desk-dock"]);
+        assert_eq!(lab.go(OUT_MS), AWAY);
         assert!(lab.life.is_dock_waiting());
         lab.sky.windows.clear();
         assert_eq!(lab.go(IN_MS), ["show desk-dock"]);
@@ -504,7 +510,7 @@ fn the_dock_goes_where_unimux_or_a_film_has_its_display() {
     lab.views.keeps_dock = true;
     assert!(!lab.go(5_000).iter().any(|order| order.contains("hide")), "somebody looks for it");
     lab.views.keeps_dock = false;
-    assert_eq!(lab.go(OUT_MS), ["leave desk-dock", "hide desk-dock"]);
+    assert_eq!(lab.go(OUT_MS), AWAY);
 }
 
 #[test]
@@ -560,11 +566,8 @@ fn a_page_that_never_answers_is_a_dead_one() {
     let mut lab = Lab::open();
     lab.views.islands[0] = Some(pill(IslandKind::Rest, ""));
     lab.say();
-    lab.now += FREE_MS;
-    assert!(lab.say().is_empty());
-    assert_eq!(lab.wait(), ["destroy desk-island"]);
-    assert_eq!(lab.now, 10_000 + BUILD_MS);
-    assert_eq!(lab.wait(), ["build desk-island"]);
+    assert!(lab.go(BUILD_MS - 1).is_empty());
+    assert_eq!(lab.go(1), ["destroy desk-island", "build desk-island"]);
 }
 
 #[test]
@@ -885,7 +888,7 @@ fn a_chat_whose_dock_died_stands_alone_until_the_next_one_is_there() {
     assert!(lab.life.is_chat_alone(Kind::Dock));
     // Never over a film.
     lab.sky = over(sky(), EVERYWHERE, true);
-    lab.say();
+    lab.go(OUT_MS);
     assert!(!lab.life.is_chat_alone(Kind::Dock));
     lab.sky = sky();
     lab.say();
@@ -900,7 +903,7 @@ fn a_chat_is_out_of_sight_with_its_dock_and_comes_back_with_it() {
     lab.open_chat();
     let place = lab.life.chat_place();
     lab.sky = over(sky(), EVERYWHERE, true);
-    assert_eq!((lab.say(), lab.life.chat_place()), (vec!["hide desk-dock".to_string()], None));
+    assert_eq!((lab.go(OUT_MS), lab.life.chat_place()), (AWAY.map(str::to_string).to_vec(), None));
     lab.sky = sky();
     assert_eq!((lab.say(), lab.life.chat_place()), (vec!["show desk-dock".to_string()], place));
     lab.life.died(Kind::Dock);
@@ -920,7 +923,7 @@ fn the_island_grows_into_the_chat_and_back() {
     lab.life.sized(Kind::Island(0), lab.life.islands[0].v, (200.0, 40.0));
     assert!(lab.say().is_empty());
     lab.views.islands[0] = Some(pill(IslandKind::Rest, ""));
-    assert_eq!((lab.sight().shape.spot, lab.life.chat_place()), ([160.0, 8.0, 120.0, 32.0], None));
+    assert_eq!((lab.sight().shape.spot, lab.life.chat_place()), ([180.0, 8.0, 80.0, 32.0], None));
     // While a program is used there is a line above the chat, and the field below stays where it is.
     lab.views.islands[0] = Some(IslandView { chat: true, ..pill(IslandKind::Control, "Claude używa: Notatnik") });
     let used = lab.sight();
@@ -973,7 +976,7 @@ fn the_pill_of_the_control_is_up_while_the_user_can_see_it() {
     assert!(lab.is_up());
     // Hidden, and shown again: what the page drew before is not there any more.
     lab.sky.is_game = true;
-    assert_eq!(lab.say(), ["hide desk-island"]);
+    assert_eq!(lab.go(OUT_MS), GONE);
     assert!(!lab.is_up());
     lab.sky.is_game = false;
     assert_eq!(lab.say(), ["show desk-island"]);
@@ -996,8 +999,7 @@ fn the_pill_of_the_next_control_is_drawn_before_it_counts() {
         lab.views.islands[0] = None;
         lab.say();
         // Long enough for a window without use to go.
-        lab.now += KEPT_MS + 1;
-        lab.say();
+        lab.go(OUT_MS + KEPT_MS);
         lab.behaviour.island.on = true;
         lab.views.islands[0] = Some(control());
         assert!(lab.say().contains(&"build desk-island".to_string()), "{is_on}");
@@ -1014,7 +1016,7 @@ fn the_pill_of_the_next_control_is_drawn_before_it_counts() {
 fn over_a_full_screen_the_pill_of_the_control_is_not_up() {
     let mut lab = Lab::with_control();
     lab.sky = over(sky(), EVERYWHERE, true);
-    assert_eq!(lab.say(), ["hide desk-island"]);
+    assert_eq!(lab.go(OUT_MS), GONE);
     assert!(!lab.is_up());
     lab.sky = sky();
     assert_eq!(lab.say(), ["show desk-island"]);

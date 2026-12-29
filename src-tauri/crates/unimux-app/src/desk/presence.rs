@@ -71,8 +71,8 @@ pub struct State {
 pub fn rest(top: Top, is_covered: bool, state: State) -> Rest {
     match top {
         _ if state.is_out => Rest::Away,
-        _ if state.has_chat => Rest::Pill,
         Top::Full => Rest::Away,
+        _ if state.has_chat => Rest::Pill,
         _ if state.is_control => Rest::Pill,
         Top::Ours => Rest::Away,
         _ if state.is_awake || state.is_touched => Rest::Pill,
@@ -107,7 +107,8 @@ impl Calm {
         let is_woken = state.is_awake || state.is_touched || state.has_chat || state.is_control;
         let wants = if self.is == Rest::Handle && wants == Rest::Pill && !is_woken { Rest::Handle } else { wants };
         // What it comes as may change on its way: it is on its way all the same.
-        let is_same = if self.is == Rest::Away { (wants == Rest::Away) == (self.wants == Rest::Away) } else { wants == self.wants };
+        let is_same =
+            if self.is == Rest::Away { (wants == Rest::Away) == (self.wants == Rest::Away) } else { wants == self.wants };
         if !is_same || now < self.since {
             self.since = now;
         }
@@ -237,9 +238,11 @@ mod tests {
         for top in [Top::Free, Top::Program, Top::Ours, Top::Full] {
             let all = State { is_out: true, has_chat: true, is_control: true, is_touched: true, is_awake: true };
             assert_eq!(rest(top, false, all), Rest::Away, "{top:?}");
-            assert_eq!(rest(top, true, State { has_chat: true, ..ASLEEP }), Rest::Pill, "an open chat keeps it: {top:?}");
+            let not_over_a_film = if top == Top::Full { Rest::Away } else { Rest::Pill };
+            let chat = rest(top, true, State { has_chat: true, ..ASLEEP });
+            assert_eq!(chat, not_over_a_film, "an open chat keeps it: {top:?}");
             let control = rest(top, true, State { is_control: true, ..ASLEEP });
-            assert_eq!(control, if top == Top::Full { Rest::Away } else { Rest::Pill }, "the control: {top:?}");
+            assert_eq!(control, not_over_a_film, "the control: {top:?}");
         }
     }
 

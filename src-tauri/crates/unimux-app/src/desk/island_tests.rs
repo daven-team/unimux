@@ -209,7 +209,8 @@ fn the_small_pill_says_who_does_what() {
     let doing = |facts: &mut Facts, all: &[Doing]| {
         facts.doing = agents.iter().zip(all).map(|(agent, doing)| (ThreadId((*agent).into()), *doing)).collect();
     };
-    lab.facts.names.extend([("user:d".into(), "Dorota".into()), ("user:e".into(), "Ewa".into())]);
+    let names = [("builtin:codex", "Codex"), ("user:d", "Dorota"), ("user:e", "Ewa")];
+    lab.facts.names.extend(names.map(|(agent, name)| (agent.into(), name.into())));
     lab.hears(|facts| {
         busy(facts, &agents[..1]);
         doing(facts, &[Doing::Think]);
@@ -433,7 +434,8 @@ fn what_is_told_gives_way_only_to_something_more_urgent() {
     // Its time is over, and that of the other one with it.
     let small = lab.after(READY_MS - 3_000).unwrap();
     assert_eq!((small.title.as_str(), row(&small)), ("", (vec![Some(Sign::Done); 2], 0)));
-    // A request comes at once.
+    // A failure comes at once, and a request takes its place.
+    lab.hears(|facts| facts.clis = vec![cell("working", None)]);
     lab.hears(|facts| facts.clis = vec![cell("waiting", Some("error"))]);
     assert_eq!(lab.round(true).unwrap().kind, IslandKind::Failed);
     let asks = Cell { id: "d".into(), ..cell("waiting", Some("attention")) };
@@ -541,13 +543,9 @@ fn requests_come_before_failures_limits_and_answers_and_the_oldest_first() {
 /// No words then: the pill stays small, and only its sign says that something waits.
 #[test]
 fn it_is_quiet_when_the_notifications_are() {
-    let quiet: [(&str, fn(&mut Facts)); 2] = [
-        ("off, or a quiet hour", |facts| facts.is_quiet = true),
-        ("of this agent", |facts| facts.quiet_agents = ["user:recenzent".to_string()].into()),
-    ];
-    for (name, change) in quiet {
+    for (name, is_quiet, agents) in [("off, or a quiet hour", true, None), ("of this agent", false, Some("user:recenzent"))] {
         let mut lab = Lab::new();
-        change(&mut lab.facts);
+        (lab.facts.is_quiet, lab.facts.quiet_agents) = (is_quiet, agents.map(str::to_string).into_iter().collect());
         lab.hears(|facts| facts.threads = vec![thread("t", "working")]);
         let view = lab.hears(|facts| asking(facts, vec![ask("t", "1", "ls")])).unwrap();
         assert_eq!((view.kind, view.title.as_str(), row(&view)), (IslandKind::Ask, "", (vec![Some(Sign::Ask)], 0)), "{name}");
@@ -616,6 +614,21 @@ fn all_displays_tell_the_same_and_only_the_one_with_the_pointer_opens() {
     assert!(lab.look(true).islands.iter().flatten().all(|view| !view.open && view.kind != IslandKind::Ask));
 }
 
+/// The display the pointer was on last is unplugged, and something happens before it comes to the other one.
+#[test]
+fn the_first_touch_of_another_display_opens_its_card() {
+    let mut lab = Lab::new().with_two();
+    lab.look(true);
+    for on in [true, false] {
+        lab.act_on(1, IslandWord::Hover { on, moved: on });
+        lab.look(true);
+    }
+    lab.displays[1] = Display::default();
+    lab.hears(|facts| asking(facts, vec![ask("a", "1", "npm test")]));
+    lab.after(ASK_MS);
+    assert!(lab.opened().card.is_some());
+}
+
 #[test]
 fn the_time_of_the_news_goes_on_when_one_display_shows_them() {
     let mut lab = Lab::new().with_two();
@@ -642,7 +655,11 @@ fn a_chat_and_the_control_have_one_display() {
     assert_eq!((main, beside), (Some((IslandKind::Working, false)), Some((IslandKind::Rest, true))));
     lab.facts.control = Some(uses("Paint"));
     let [main, beside, _] = lab.look(true).islands.map(|view| view.map(|view| (view.kind, view.chat)));
-    assert_eq!((main, beside), (Some((IslandKind::Control, false)), Some((IslandKind::Rest, true))), "the line is on the main one");
+    assert_eq!(
+        (main, beside),
+        (Some((IslandKind::Control, false)), Some((IslandKind::Rest, true))),
+        "the line is on the main one"
+    );
     lab.facts.chat = None;
     let shows = lab.look(true);
     assert_eq!(shows.islands[1].as_ref().map(|view| view.kind), Some(IslandKind::Working));

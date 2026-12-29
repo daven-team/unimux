@@ -708,7 +708,6 @@ fn send_chat_state(ctx: &Arc<AppContext>, last: &mut Value) {
 mod run {
     use std::sync::Weak;
 
-    use tauri::{AppHandle, Manager};
     use super::super::cuts::Cuts;
     use super::super::dock_model::Dock;
     use super::super::island_model::{self, Island};
@@ -720,6 +719,7 @@ mod run {
     use super::super::view::{DockWord, IslandWord, dock_word, island_word};
     use super::super::window::{self, Host, Tale};
     use super::*;
+    use tauri::{AppHandle, Manager};
 
     /// Where the windows of an off-screen run are (`MC_DESK`): right of every screen, and not where the main window of such
     /// a run lies.
@@ -1112,7 +1112,8 @@ mod run {
             // Whoever uses the computer is seen, whether the user wants an island or not. The models know only the choice.
             behaviour.island.on |= is_controlled;
             // Whoever writes there closes it themselves, and it goes as it came.
-            behaviour.island.on |= facts.chat.as_ref().is_some_and(|chat| chat.host.is_island()) || self.island.goes_back(facts.now);
+            behaviour.island.on |=
+                facts.chat.as_ref().is_some_and(|chat| chat.host.is_island()) || self.island.goes_back(facts.now);
             self.life.is_pulled = self.dock.is_pulled();
             let now = self.began.elapsed().as_millis() as i64;
             let since_input = native_win::since_input();

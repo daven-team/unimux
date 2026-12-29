@@ -870,7 +870,7 @@ mod tests {
         assert_eq!(host(), Some(Kind::Dock));
         ctx.desk.store.set(&json!({ "dock": { "on": false } })).unwrap();
         assert_eq!(host(), None, "the main window shows it");
-        ctx.desk.window_is(Kind::Island(0), true);
+        ctx.desk.islands_are(vec![(0, unimux_platform::screen::Rect::new(0.0, 0.0, 1920.0, 1080.0))]);
         assert_eq!(host(), Some(Kind::Island(0)));
         ctx.desk.store.set(&json!({ "island": { "on": false } })).unwrap();
         assert_eq!(host(), None);

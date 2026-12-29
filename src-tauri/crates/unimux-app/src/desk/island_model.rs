@@ -26,9 +26,7 @@ use super::limits;
 use super::place::ISLANDS;
 use super::service::{Deed, Facts};
 use super::store::Behaviour;
-use super::view::{
-    Button, ButtonKind, Card, CardState, Face, IslandKind, IslandView, IslandWord, Mood, Row, Sign, State, Stop,
-};
+use super::view::{Button, ButtonKind, Card, CardState, Face, IslandKind, IslandView, IslandWord, Mood, Row, Sign, State, Stop};
 use crate::commands::os::NoticeTarget;
 use crate::control::Pill;
 
@@ -755,7 +753,7 @@ impl Island {
         let control = facts.control.as_ref();
         self.control_until = control.and_then(stopped_until);
         match control {
-            Some(pill) => self.head = Some((control_view(facts, pill), now + HEAD_MS)),
+            Some(pill) => self.head = chat_on.map(|_| (control_view(facts, pill), now + HEAD_MS)),
             None => self.head = self.head.take().filter(|(_, until)| now < *until && chat_on.is_some()),
         }
         let control_on = main.filter(|_| control.is_some());
@@ -793,7 +791,9 @@ impl Island {
                 Some(if n == self.on { self.under_the_pointer(facts, &words, pill.clone()) } else { pill.clone() })
             } else if self.says_goodbye(now) && n == self.on {
                 shows.is_awake = true;
-                Some(IslandView { title: words.say("Wyspa jest wyłączona. Włączysz ją w menu Widok."), ..IslandView::default() })
+                Some(IslandView {
+                    title: words.say("Wyspa jest wyłączona. Włączysz ją w menu Widok."), ..IslandView::default()
+                })
             } else if self.back_until.is_some_and(|(on, _)| on == n) {
                 Some(self.small(facts, &words))
             } else {
@@ -888,7 +888,8 @@ impl Island {
     fn calls(&self, now: i64) -> Vec<usize> {
         let calls = |item: &Item| item.signal.stays || !item.is_seen && now - item.since < LATEST_MS;
         let is_wide = |item: &Item| self.wide.as_ref() == Some(&item.signal.key);
-        let mut all: Vec<usize> = (0..self.items.len()).filter(|at| calls(&self.items[*at]) || is_wide(&self.items[*at])).collect();
+        let mut all: Vec<usize> =
+            (0..self.items.len()).filter(|at| calls(&self.items[*at]) || is_wide(&self.items[*at])).collect();
         all.sort_by_key(|at| (!is_wide(&self.items[*at]), self.items[*at].rank(), self.items[*at].since));
         all
     }
@@ -1165,6 +1166,9 @@ impl Island {
             _ if on != self.on => {
                 self.left();
                 self.on = on;
+                // It has said this for as long as the other one.
+                let first = self.calls(now).first().map(|at| self.items[*at].signal.key.clone());
+                self.pill = self.last[on].as_ref().map(|view| (view.kind, first));
             }
             _ => {}
         }
