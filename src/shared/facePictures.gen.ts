@@ -16,6 +16,9 @@ export const FACE_CROPS: Readonly<Record<FaceId, readonly [left: number, top: nu
   rabbit: [0.1011, 0.0998, 0.7926],
 };
 
+/** The eyes are of one colour on every body, in both themes. */
+export const EYE_COLOR = '#17151a';
+
 /** The open eyes as two upright pills in hundredths of a picture, and how far they look aside: for the start screen, which has no room for the whole of faceEyes.gen.ts. */
 export const EYE_SPOTS: Readonly<Record<FaceId, readonly [left: number, right: number, top: number, width: number, height: number, aside: number]>> = {
   owl: [33.5, 57.1, 37.5, 11.1, 22.7, 10.6],

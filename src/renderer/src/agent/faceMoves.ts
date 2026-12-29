@@ -8,6 +8,7 @@
  */
 import { faceBody, plainFace, type FaceId, type Life } from '../../../shared/agentFaces';
 import { FACE_EYES, type EyeLook, type Way } from '../../../shared/faceEyes.gen';
+import { EYE_COLOR } from '../../../shared/facePictures.gen';
 import { isWindowShown, onWindowShown } from '../windowShown';
 
 export interface FaceView {
@@ -329,7 +330,7 @@ export function makeFace({ pace, moves }: { pace: 1 | 3; moves: boolean }): Face
   body.style.cssText = `${FILLS} transform-origin: 50% 92%;`;
   const eyes = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   eyes.setAttribute('viewBox', '0 0 100 100');
-  eyes.style.cssText = `${FILLS} overflow: visible; fill: #17151a;`;
+  eyes.style.cssText = `${FILLS} overflow: visible; fill: ${EYE_COLOR};`;
   eyes.append(document.createElementNS('http://www.w3.org/2000/svg', 'path'));
   node.append(body);
   const mover = new Mover(node, body, eyes, pace, moves);

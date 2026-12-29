@@ -1,7 +1,7 @@
 // What happens on the start screen: the logo springs up, the name comes under it, and four plush faces look out from behind it,
 // blink and look at the logo. When it leaves, they look after it, hop and are gone. The browser moves all of it by itself, by
 // transform and opacity: meanwhile the page loads the app and has no time to draw.
-import { EYE_SPOTS, FACE_PICTURES } from '../../../shared/facePictures.gen';
+import { EYE_COLOR, EYE_SPOTS, FACE_PICTURES } from '../../../shared/facePictures.gen';
 import { guests } from './openingFaces';
 
 /** Beside the logo, in its widths from middle to middle; how far it leans; when it comes. */
@@ -57,7 +57,7 @@ export function playOpening(place: HTMLElement): () => Animation[] {
     const [left, right, top, width, height, aside] = EYE_SPOTS[face];
     const gaze = box(FILLS, body);
     const lids = box(`${FILLS} transform-origin: 50% ${top + height / 2}%`, gaze);
-    for (const from of [left, right]) box(`position: absolute; left: ${from}%; top: ${top}%; width: ${width}%; height: ${height}%; border-radius: 99px; background: #17151a`, lids);
+    for (const from of [left, right]) box(`position: absolute; left: ${from}%; top: ${top}%; width: ${width}%; height: ${height}%; border-radius: 99px; background: ${EYE_COLOR}`, lids);
     const to = (sideways: number, down: number): string => `translate(${sideways * aside}%, ${down * aside * .75}%)`;
     const [side, isAbove] = [Math.sign(x), y < -.3];
     const away = to(side * .8, isAbove ? -.8 : 0);

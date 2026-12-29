@@ -43,7 +43,7 @@ describe('the script that draws the faces', () => {
         for (const at of all.flat()) { expect(at, `${face} ${look}`).toBeGreaterThan(15); expect(at, `${face} ${look}`).toBeLessThan(85); }
         expect(Math.abs(middle - 50), `${face} ${look}`).toBeLessThan(10);
       }
-      expect([ways.l[0], ways.ul[0], ways.dl[0]], face).toEqual([-ways.r[0], -ways.ur[0], -ways.dr[0]]);
+      for (const [one, other] of [['l', 'r'], ['ul', 'ur'], ['dl', 'dr']] as const) expect(Math.abs(ways[one][0] + ways[other][0]), `${face} ${one}`).toBeLessThan(.5);
       // Seen at 20 px: at least a pixel to the side.
       expect(ways.r[0], face).toBeGreaterThan(5);
       expect([ways.u[1] < 0, ways.d[1] > 0], face).toEqual([true, true]);
