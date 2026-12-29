@@ -2,11 +2,14 @@
 // theme the user chose, from its first picture on, and all of them change together. The app runs on a Win32 desktop of its own
 // (own-desktop.mjs), so nothing shows up where somebody works.
 //   A. A start in light: the start screen, then the main window, the settings, a window of its own, the dock, the island and the
-//      small chat. The user picks Dark in the settings: all of them follow at once and no frame mixes the two themes. A change
-//      while the window is minimized, and a page that loads again.
-//   B. A start in dark, then the theme of the system.
-// The colours come from tokens.css, those behind the pages from the browser itself (`theme` of the test bridge). The native menus
-// of the dock and the icon next to the clock are not looked at: they open only where somebody works.
+//      small chat. The user picks Dark in the settings while the windows change their size: all of them follow at once and no
+//      frame mixes the two themes. A change while the window is minimized, and a page that loads again.
+//   B. A start in dark, with every window too, then the theme of the system.
+// Every page is recorded from before its own first line on (`recordFromTheStart`), so a flash of the other theme cannot be over
+// before the script looks. The colours come from tokens.css; those behind the pages from the browser and from the window itself
+// (`theme` of the test bridge). No picture shows the edge of a window while it grows: pictures come from the browser, and nothing
+// can be taken from a desktop nobody sees. The native menus of the dock and the icon next to the clock are not looked at either:
+// they open only where somebody works.
 // Pictures: theme-<window>-<theme>.png in the shots folder.
 //
 //   npm run build:check && node scripts/verify-theme.mjs
@@ -15,12 +18,12 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { noPrograms, removeScratch } from './app-env.mjs';
-import { decodePng, pixel } from './caption-lib.mjs';
+import { decodePng, hexRgb, pixel } from './caption-lib.mjs';
 import { OwnDesktop } from './own-desktop.mjs';
 import { bridgeCall, ensureShots } from './real-app.mjs';
 import { connectPage, freePort, killTree, launchApp, sleep, waitExit, waitFor } from './tauri-app.mjs';
 import { tid } from './testids.mjs';
-import { TOKENS_CSS } from './tokens-lib.mjs';
+import { TOKENS_CSS, parseTokens, resolveToken } from './tokens-lib.mjs';
 
 if (process.platform !== 'win32') throw new Error('verify-theme is Windows only');
 const js = JSON.stringify;
@@ -29,11 +32,14 @@ let failed = false;
 const check = (name, ok, detail = '') => { failed ||= !ok; console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${!ok && detail ? ` - ${detail}` : ''}`); };
 
 /** The colours each window is asked for, per theme. */
-const NAMES = ['--surface-chrome', '--surface-card', '--surface-field', '--border-subtle', '--text-primary', '--text-secondary', '--accent'];
-const [darkCss, lightCss] = readFileSync(TOKENS_CSS, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').split('(prefers-color-scheme: light)');
-if (!lightCss) throw new Error('tokens.css has no light colours');
-const TOKENS = Object.fromEntries([['dark', darkCss], ['light', lightCss]].map(([theme, css]) => [theme,
-  Object.fromEntries(NAMES.map((name) => [name, new RegExp(`${name}\\s*:\\s*([^;]+);`).exec(css)?.[1].trim()]))]));
+const NAMES = ['--surface-chrome', '--surface-card', '--surface-field', '--border-subtle', '--border-strong', '--text-primary', '--text-secondary', '--accent'];
+const TOKENS = Object.fromEntries(['dark', 'light'].map((theme) => {
+  const all = parseTokens(readFileSync(TOKENS_CSS, 'utf8'), theme);
+  return [theme, Object.fromEntries(NAMES.map((name) => [name, resolveToken(all, name)]))];
+}));
+if (TOKENS.light['--surface-chrome'] === TOKENS.dark['--surface-chrome']) throw new Error('tokens.css has no light colours');
+/** A colour of tokens.css as a page answers it. */
+const rgb = (theme, name) => `rgb(${hexRgb(TOKENS[theme][name]).join(', ')})`;
 const other = (theme) => (theme === 'light' ? 'dark' : 'light');
 const VIEWS = JSON.parse(readFileSync(join(import.meta.dirname, '../test/fixtures/desk-views.json'), 'utf8'));
 
@@ -42,6 +48,7 @@ const project = join(scratch, 'project');
 mkdirSync(project, { recursive: true });
 let child = null;
 let desktop = null;
+let recorder = null;
 
 /** Starts the app with `theme` saved and takes its page as early as it is there. */
 async function start(theme) {
@@ -55,17 +62,14 @@ async function start(theme) {
   const port = await freePort();
   desktop = new OwnDesktop();
   child = launchApp({ dataDir, scratch, port, offscreen: false, extraEnv: noPrograms(), ownDesktop: desktop.spawn });
-  for (let i = 0; i < 2000; i++) {
-    const pages = await fetch(`http://127.0.0.1:${port}/json/list`).then((r) => r.json()).catch(() => []);
-    if (pages.some((page) => page.url.includes('tauri.localhost'))) break;
-    await sleep(10);
-  }
+  recorder = await recordFromTheStart(port);
   return { port, main: await connectPage(port, { timeoutMs: 45000 }) };
 }
 async function stop() {
+  recorder?.close();
   desktop?.close();
   if (child && await waitExit(child, 5000) === null) killTree(child);
-  child = desktop = null;
+  child = desktop = recorder = null;
 }
 async function end({ main }) {
   main.close();
@@ -85,35 +89,94 @@ const picture = async (page) => {
 };
 const hex = (rgb) => `#${rgb.map((v) => v.toString(16).padStart(2, '0')).join('')}`;
 
-/** What of the page is not as `theme` has it: the media query, the tokens, and the colour that is really painted (`painted`: its CSS value). */
-const wrong = (page, theme, painted) => page.evaluate(`(() => {
-  const probe = document.body.appendChild(document.createElement('i'));
-  const rgb = (value) => { probe.style.color = ''; probe.style.color = value; return getComputedStyle(probe).color; };
-  const bad = matchMedia('(prefers-color-scheme: light)').matches === ${theme === 'light'} ? [] : ['the media query'];
-  for (const [name, value] of Object.entries(${js(TOKENS[theme])})) if (rgb('var(' + name + ')') !== rgb(value)) bad.push(name + ' ' + rgb('var(' + name + ')') + ' for ' + value);
-  const chrome = rgb(${js(TOKENS[theme]['--surface-chrome'])});
-  probe.remove();
-  const drawn = ${painted};
-  if (drawn !== chrome) bad.push('painted ' + drawn + ' for ' + chrome);
-  return bad;
-})()`);
+/** What stands on the ground of the window, and what on the card surface: the panels on the desktop. */
+const ROOT = { surface: '--surface-chrome' };
+const PANEL = { surface: '--surface-card' };
+const SHAPE = { ...PANEL, edge: '--border-strong' };
 
-/** Notes, frame by frame, which theme the media query and the colours have, until `window.__themes` is read. */
-const WATCH = `(() => {
-  window.__themes = [];
+/**
+ * Notes in every frame of a page which theme it has: the media query, `--surface-chrome`, what is painted behind everything (the
+ * shape of a panel, the small chat or the page), the edge of a panel, the start screen and a card of the settings. An empty
+ * word is something that is not there (yet). `isFromStart`: nothing was on the screen before the first note.
+ */
+const RECORD = `(() => {
+  if (window.__theme) return;
+  const all = window.__theme = { isFromStart: !performance.getEntriesByType('paint').length, frames: [] };
+  const of = (selector, what) => { const at = document.querySelector(selector); const style = at && getComputedStyle(at); return style && style.display !== 'none' ? style[what] : ''; };
   const look = () => {
-    const now = (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') + ' ' + getComputedStyle(document.documentElement).getPropertyValue('--surface-chrome').trim();
-    if (window.__themes.at(-1) !== now) window.__themes.push(now);
+    const root = document.documentElement;
+    if (root) {
+      const now = {
+        theme: matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark',
+        chrome: getComputedStyle(root).getPropertyValue('--surface-chrome').trim(),
+        painted: of('#shape path', 'fill') || of(${js(tid('desk-chat'))}, 'backgroundColor') || getComputedStyle(root).backgroundColor,
+        edge: of('#shape path', 'stroke'),
+        opening: of('#opening', 'backgroundColor'),
+        card: of(${js(tid('settings-card'))}, 'backgroundColor'),
+      };
+      if (now.painted === 'rgba(0, 0, 0, 0)') now.painted = '';
+      if (JSON.stringify(now) !== JSON.stringify(all.frames.at(-1))) all.frames.push(now);
+    }
     requestAnimationFrame(look);
   };
-  look();
+  requestAnimationFrame(look);
 })()`;
 
-const ROOT = `getComputedStyle(document.documentElement).backgroundColor`;
-const SHAPE = `getComputedStyle(document.querySelector('#shape path')).fill`;
-const CHAT = `getComputedStyle(document.querySelector(${js(tid('desk-chat'))})).backgroundColor`;
+/** From now on every page of the app waits before its first line until `RECORD` is in it. Ends with `close()`. */
+async function recordFromTheStart(port) {
+  let browser = null;
+  for (const until = Date.now() + 45000; !browser; await sleep(5)) {
+    if (Date.now() > until) throw new Error('the browser of the app never came');
+    browser = await fetch(`http://127.0.0.1:${port}/json/version`).then((r) => r.json()).catch(() => null);
+  }
+  const socket = new WebSocket(browser.webSocketDebuggerUrl);
+  await new Promise((done, failed) => { socket.onopen = done; socket.onerror = () => failed(new Error('no way into the browser of the app')); });
+  let id = 0;
+  const send = (method, params = {}, sessionId = undefined) => socket.send(js({ id: ++id, method, params, sessionId }));
+  socket.onmessage = ({ data }) => {
+    const { method, params } = JSON.parse(data);
+    if (method !== 'Target.attachedToTarget') return;
+    if (params.targetInfo.type === 'page') {
+      send('Page.enable', {}, params.sessionId);
+      send('Page.addScriptToEvaluateOnNewDocument', { source: RECORD }, params.sessionId);
+      send('Runtime.evaluate', { expression: RECORD }, params.sessionId);
+    }
+    send('Runtime.runIfWaitingForDebugger', {}, params.sessionId);
+  };
+  send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true });
+  return socket;
+}
+const recorded = (page) => page.evaluate('window.__theme');
+const recordAgain = (page) => page.evaluate('void (window.__theme.frames = [])');
+/** Is all there is in this frame of one theme? `look`: ROOT, PANEL or SHAPE. */
+const isAll = (theme, look) => (frame) => frame.theme === theme && [
+  [frame.chrome, TOKENS[theme]['--surface-chrome']], [frame.painted, rgb(theme, look.surface)], [frame.edge, look.edge && rgb(theme, look.edge)],
+  [frame.opening, rgb(theme, '--surface-chrome')], [frame.card, rgb(theme, '--surface-card')],
+].every(([drawn, wanted]) => drawn === '' || drawn === wanted);
 
-/** Every window of the app: [name, page, what is painted in the chrome colour]. */
+/** Every frame since the page began, or since `recordAgain`, has the theme, and there was one with something in it. */
+async function onlyEver(theme, page, look, name) {
+  const { isFromStart, frames } = await recorded(page);
+  const bad = frames.filter((frame) => !isAll(theme, look)(frame));
+  check(name, isFromStart && bad.length === 0 && frames.some((frame) => frame.painted), isFromStart ? js(bad.length ? bad : frames) : 'its first frames came before the recorder');
+}
+
+/** What of the page is not as `theme` has it: the media query, the tokens, and the colours that are really painted. */
+async function wrong(page, theme, look) {
+  const bad = await page.evaluate(`(() => {
+    const probe = document.body.appendChild(document.createElement('i'));
+    const rgb = (value) => { probe.style.color = ''; probe.style.color = value; return getComputedStyle(probe).color; };
+    const bad = [];
+    for (const [name, value] of Object.entries(${js(TOKENS[theme])})) if (rgb('var(' + name + ')') !== rgb(value)) bad.push(name + ' ' + rgb('var(' + name + ')') + ' for ' + value);
+    probe.remove();
+    return bad;
+  })()`);
+  const frame = (await recorded(page)).frames.at(-1);
+  if (!frame?.painted || !isAll(theme, look)(frame)) bad.push(`drawn ${js(frame ?? null)} for ${look.surface} ${rgb(theme, look.surface)}${look.edge ? ` and ${look.edge} ${rgb(theme, look.edge)}` : ''}`);
+  return bad;
+}
+
+/** Every window of the app: [name, page, where it stands]. */
 async function openAll({ port, main }) {
   await waitFor(main, 'window.__mc?.useStore?.getState?.().ready === true', 45000, 'the app');
   await waitFor(main, `!document.getElementById('opening')`, 15000, 'the end of the start screen');
@@ -124,8 +187,6 @@ async function openAll({ port, main }) {
   await bridgeCall(main.evaluate, 'desk', { hold: { dock: VIEWS.dock.agents, island: VIEWS.island.rest } });
   await bridgeCall(main.evaluate, 'desk', { chat: true });
   const detached = await pageOf(port, 'detached=');
-  // As early as the script can look: its first picture.
-  const first = decodePng(await picture(detached));
   await waitFor(detached, 'window.__mc?.useStore?.getState?.().ready === true', 30000, 'the window of its own');
   const [dock, island, chat] = [await pageOf(port, 'desk-dock.html'), await pageOf(port, 'desk-island.html'), await pageOf(port, 'desk-chat.html')];
   for (const page of [dock, island]) await waitFor(page, `!!document.querySelector('#shape path')?.getAttribute('d')`, 15000, 'the panel on the desktop');
@@ -134,36 +195,60 @@ async function openAll({ port, main }) {
   await waitFor(main, `!!document.querySelector(${js(tid('settings-section-appearance'))})`, 15000, 'the settings');
   await main.evaluate(`document.querySelector(${js(tid('settings-section-appearance'))}).click()`);
   await waitFor(main, `!!document.querySelector(${js(tid('settings-theme'))})`, 15000, 'the choice of the theme');
-  return { first, windows: [['main', main, ROOT], ['detached', detached, ROOT], ['dock', dock, SHAPE], ['island', island, SHAPE], ['chat', chat, CHAT]] };
+  return [['main', main, ROOT], ['detached', detached, ROOT], ['dock', dock, SHAPE], ['island', island, SHAPE], ['chat', chat, PANEL]];
 }
 
+/** After `openAll`: no window had the other theme in any frame so far; those of the main window have the start and the settings in them. */
+async function neverOther(theme, windows, when) {
+  for (const [name, page, look] of windows) await onlyEver(theme, page, look, `${when}: ${name} is ${theme} from its first frame on`);
+  const { frames } = await recorded(windows[0][1]);
+  check(`${when}: the settings are ${theme} from their first frame on`, frames.some((frame) => frame.card) && frames.every((frame) => ['', rgb(theme, '--surface-card')].includes(frame.card)), js(frames.map((frame) => frame.card)));
+}
 async function allAre(theme, { main }, windows, when) {
-  for (const [name, page, painted] of windows) {
-    const bad = await wrong(page, theme, painted);
+  for (const [name, page, look] of windows) {
+    const bad = await wrong(page, theme, look);
     check(`${when}: ${name} is ${theme}`, bad.length === 0, bad.join(', '));
     writeFileSync(join(shots, `theme-${name}-${theme}.png`), await picture(page));
   }
-  const card = `getComputedStyle(document.querySelector(${js(tid('settings-card'))})).backgroundColor`;
-  const scheme = await main.evaluate(`[${card}, getComputedStyle(document.documentElement).colorScheme]`);
-  const wanted = await main.evaluate(`(() => { const i = document.body.appendChild(document.createElement('i')); i.style.color = ${js(TOKENS[theme]['--surface-card'])}; const c = getComputedStyle(i).color; i.remove(); return c; })()`);
-  check(`${when}: the settings are ${theme}`, scheme[0] === wanted, `${scheme[0]} for ${wanted}`);
-  check(`${when}: fields and scrollbars of the browser are ${theme}`, scheme[1].split(' ').includes(theme), scheme[1]);
+  const scheme = await main.evaluate('getComputedStyle(document.documentElement).colorScheme');
+  check(`${when}: the settings are ${theme}`, (await recorded(main)).frames.at(-1)?.card === rgb(theme, '--surface-card'), js((await recorded(main)).frames.at(-1)));
+  check(`${when}: fields and scrollbars of the browser are ${theme}`, scheme.split(' ').includes(theme), scheme);
   await behind(theme, main, when);
 }
-/** The colour behind the pages, which a resize or a slow page shows. */
-async function behind(theme, main, when) {
+/**
+ * The two grounds behind a page: of the browser, for a page that is slow, and of the window, for its edge while it grows. The small
+ * chat has none of its own. `isMinimized`: the main window, which has no inside then that could be filled.
+ */
+async function behind(theme, main, when, isMinimized = false) {
   const all = await bridgeCall(main.evaluate, 'theme');
   const chrome = TOKENS[theme]['--surface-chrome'];
-  const bad = Object.entries(all).filter(([label, look]) => look.theme !== theme || look.behind !== (label === 'desk-chat' ? 'transparent' : chrome));
-  check(`${when}: behind the pages it is ${theme} too`, bad.length === 0 && Object.keys(all).length >= 1, js(bad));
+  const grounds = (label) => (label === 'desk-chat' ? ['transparent', null] : [chrome, label === 'main' && isMinimized ? null : chrome]);
+  const bad = Object.entries(all).filter(([label, look]) => look.theme !== theme || js([look.behind, look.ground]) !== js(grounds(label)));
+  check(`${when}: behind the pages it is ${theme} too`, bad.length === 0 && 'main' in all, js(bad));
 }
-/** The start screen while the logo is alone: the corner of the picture is the window's own colour. */
+/** The start screen, in the frames of the page and in a picture that is taken as early as the script can. */
 async function startScreen(theme, { main }) {
-  const isThere = await main.evaluate(`new Promise((done) => { const at = Date.now(); const look = () => window.__MC_OPENING__?.since !== undefined ? done(true) : Date.now() - at > 5000 ? done(false) : setTimeout(look, 5); look(); })`).catch(() => false);
   const file = await picture(main);
   writeFileSync(join(shots, `theme-start-${theme}.png`), file);
   const shown = hex(pixel(decodePng(file), 3, 3));
-  check(`the first picture of the main window is ${theme}`, shown === TOKENS[theme]['--surface-chrome'], `${shown}${isThere ? '' : ', the logo was not seen'}`);
+  check(`the first picture of the main window is ${theme}`, shown === TOKENS[theme]['--surface-chrome'], shown);
+  await waitFor(main, 'window.__mc?.useStore?.getState?.().ready === true', 45000, 'the app');
+  await waitFor(main, `!document.getElementById('opening')`, 15000, 'the end of the start screen');
+  const { isFromStart, frames } = await recorded(main);
+  const seen = frames.map((frame) => frame.opening).filter(Boolean);
+  check(`the start screen was there and is ${theme}`, isFromStart && seen.length > 0 && seen.every((color) => color === rgb(theme, '--surface-chrome')), js({ isFromStart, seen }));
+}
+/** The windows of the user change their size, step by step, until `stop()`. */
+function resize({ main }) {
+  let isOn = true;
+  const done = (async () => {
+    const windows = (await bridgeCall(main.evaluate, 'windows')).map((window) => window.label);
+    for (let step = 0; isOn || step % 20; step++) {
+      for (const label of windows) await bridgeCall(main.evaluate, 'window', { action: 'setBounds', label, width: 1000 + 20 * (step % 20), height: 700 + 10 * (step % 20), settle: false });
+      await sleep(16);
+    }
+  })();
+  return () => { isOn = false; return done; };
 }
 const choose = (main, theme) => main.evaluate(`window.__mc.useStore.getState().update((s) => ({ ...s, settings: { ...s.settings, appearance: { ...s.settings.appearance, theme: ${js(theme)} } } })), 0`);
 const has = (theme) => `matchMedia('(prefers-color-scheme: light)').matches === ${theme === 'light'}`;
@@ -171,19 +256,23 @@ const has = (theme) => `matchMedia('(prefers-color-scheme: light)').matches === 
 async function light() {
   const app = await start('light');
   await startScreen('light', app);
-  const { first, windows } = await openAll(app);
-  check('the first picture of a window of its own is light', hex(pixel(first, 3, 3)) === TOKENS.light['--surface-chrome'], hex(pixel(first, 3, 3)));
+  const windows = await openAll(app);
+  await neverOther('light', windows, 'a start in light');
   await allAre('light', app, windows, 'after the start');
 
-  for (const [, page] of windows) await page.evaluate(WATCH);
+  const stopResize = resize(app);
+  for (const [, page] of windows) await recordAgain(page);
+  await sleep(100);
   await app.main.evaluate(`document.querySelectorAll(${js(`${tid('settings-theme')} [role="radio"]`)})[2].click()`);
   const from = Date.now();
   for (const [name, page] of windows) await waitFor(page, has('dark'), 5000, `${name} in dark`).catch((e) => check(e.message, false));
   console.log(`     all windows follow within ${Date.now() - from} ms`);
   await sleep(300);
-  for (const [name, page] of windows) {
-    const seen = await page.evaluate('window.__themes');
-    check(`${name} goes from light to dark in one step`, seen.length === 2 && seen[0].startsWith('light') && seen[1].startsWith('dark') && seen[0].slice(6) !== seen[1].slice(5), js(seen));
+  await stopResize();
+  for (const [name, page, look] of windows) {
+    const { frames } = await recorded(page);
+    const at = frames.findIndex(isAll('dark', look));
+    check(`${name} goes from light to dark in one step`, at > 0 && frames.slice(0, at).every(isAll('light', look)) && frames.slice(at).every(isAll('dark', look)), js(frames));
   }
   await allAre('dark', app, windows, 'after the choice');
   const { snapshot } = await bridgeCall(app.main.evaluate, 'state');
@@ -192,8 +281,11 @@ async function light() {
   await bridgeCall(app.main.evaluate, 'window', { action: 'sysMinimize' });
   await choose(app.main, 'light');
   await waitFor(app.main, has('light'), 5000, 'the minimized window in light').catch((e) => check(e.message, false));
-  await behind('light', app.main, 'minimized');
+  await behind('light', app.main, 'minimized', true);
+  await recordAgain(app.main);
   await bridgeCall(app.main.evaluate, 'window', { action: 'sysRestore' });
+  await waitFor(app.main, 'window.__theme.frames.length > 0', 5000, 'a frame of the window that came back').catch((e) => check(e.message, false));
+  await onlyEver('light', app.main, ROOT, 'the window that comes back is light from its first frame on');
   await allAre('light', app, windows, 'after it came back');
 
   // A page that loads again never has the other theme, also not in its first frame.
@@ -202,6 +294,7 @@ async function light() {
   await app.main.send('Page.reload');
   await waitFor(app.main, 'window.__first !== undefined && window.__mc?.useStore?.getState?.().ready === true', 45000, 'the page again');
   check('a page that loads again is light from its first line', await app.main.evaluate('window.__first && window.__changes === 0'));
+  await onlyEver('light', app.main, ROOT, 'and in every frame');
   for (const [name, page] of windows) if (name !== 'main') page.close();
   await end(app);
 }
@@ -209,10 +302,9 @@ async function light() {
 async function dark() {
   const app = await start('dark');
   await startScreen('dark', app);
-  await waitFor(app.main, 'window.__mc?.useStore?.getState?.().ready === true', 45000, 'the app');
-  const bad = await wrong(app.main, 'dark', ROOT);
-  check('a start in dark: main is dark', bad.length === 0, bad.join(', '));
-  await behind('dark', app.main, 'a start in dark');
+  const windows = await openAll(app);
+  await neverOther('dark', windows, 'a start in dark');
+  await allAre('dark', app, windows, 'a start in dark');
 
   const asked = (() => {
     try {
@@ -226,6 +318,7 @@ async function dark() {
   await choose(app.main, 'system');
   await waitFor(app.main, has(asked), 5000, 'the theme of the system').then(() => check(`System is ${asked}, as Windows has it`, true), (e) => check(e.message, false));
   await behind(asked, app.main, 'System');
+  for (const [name, page] of windows) if (name !== 'main') page.close();
   await end(app);
 }
 

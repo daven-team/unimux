@@ -79,8 +79,9 @@ pub fn apply(app: &AppHandle, theme: Option<Theme>) {
     }
 }
 
-/// Check build: every window as it is behind its page (scripts/verify-theme.mjs): the theme it has, and the colour the browser shows
-/// where the page has drawn nothing yet.
+/// Check build: every window as it is behind its page (scripts/verify-theme.mjs): the theme it has, the colour the browser shows
+/// where the page has drawn nothing yet (`behind`), and the one Windows fills the window with, which shows at the edge while it
+/// grows faster than the browser (`ground`).
 #[cfg(all(windows, feature = "test-bridge"))]
 pub async fn probe(app: &AppHandle) -> Value {
     use webview2_com::Microsoft::Web::WebView2::Win32::{COREWEBVIEW2_COLOR, ICoreWebView2Controller2};
@@ -88,22 +89,117 @@ pub async fn probe(app: &AppHandle) -> Value {
     let mut all = serde_json::Map::new();
     for (label, window) in tauri::Manager::webview_windows(app) {
         let (tell, told) = tokio::sync::oneshot::channel();
+        let handle = window.hwnd().map(|hwnd| hwnd.0 as isize).unwrap_or_default();
         let _ = window.with_webview(move |webview| {
             let mut color = COREWEBVIEW2_COLOR::default();
             // SAFETY: a COM getter on the live controller, on the thread Tauri runs this closure on.
             let read = unsafe {
                 webview.controller().cast::<ICoreWebView2Controller2>().and_then(|c| c.DefaultBackgroundColor(&mut color))
             };
-            let _ = tell.send(read.is_ok().then(|| {
+            let behind = read.is_ok().then(|| {
                 let COREWEBVIEW2_COLOR { A: a, R: r, G: g, B: b } = color;
                 if a == 0 { "transparent".to_string() } else { format!("#{r:02x}{g:02x}{b:02x}") }
-            }));
+            });
+            let _ = tell.send((behind, ground::of(windows::Win32::Foundation::HWND(handle as *mut _))));
         });
-        let behind = tokio::time::timeout(std::time::Duration::from_secs(5), told).await.ok().and_then(Result::ok).flatten();
+        let (behind, ground) =
+            tokio::time::timeout(std::time::Duration::from_secs(5), told).await.ok().and_then(Result::ok).unwrap_or_default();
         let theme = window.theme().map(|theme| theme.to_string()).unwrap_or_default();
-        all.insert(label, serde_json::json!({ "theme": theme, "behind": behind }));
+        all.insert(label, serde_json::json!({ "theme": theme, "behind": behind, "ground": ground }));
     }
     Value::Object(all)
+}
+
+#[cfg(all(windows, any(test, feature = "test-bridge")))]
+mod ground {
+    use windows::Win32::Foundation::{HWND, LPARAM, RECT, WPARAM};
+    use windows::Win32::Graphics::Gdi::{
+        CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC, GetPixel, ReleaseDC, SelectObject,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{GetClientRect, SendMessageW, WM_ERASEBKGND};
+
+    /// The colour the window fills itself with when Windows asks for its background: it is asked the same, for a picture of one
+    /// pixel. `None` when it fills nothing, also because it is minimized and has no inside. On the thread of the window.
+    pub fn of(window: HWND) -> Option<String> {
+        let mut inside = RECT::default();
+        // SAFETY: a window of this process, and drawing things made and freed here.
+        unsafe {
+            GetClientRect(window, &mut inside).ok()?;
+            if inside.right <= 0 || inside.bottom <= 0 {
+                return None;
+            }
+            let screen = GetDC(None);
+            let paper = CreateCompatibleDC(Some(screen));
+            let pixel = CreateCompatibleBitmap(screen, 1, 1);
+            let before = SelectObject(paper, pixel.into());
+            let is_filled = SendMessageW(window, WM_ERASEBKGND, Some(WPARAM(paper.0 as usize)), Some(LPARAM(0))).0 != 0;
+            let color = GetPixel(paper, 0, 0).0;
+            SelectObject(paper, before);
+            let _ = DeleteObject(pixel.into());
+            let _ = DeleteDC(paper);
+            ReleaseDC(None, screen);
+            is_filled.then(|| format!("#{:02x}{:02x}{:02x}", color & 0xff, color >> 8 & 0xff, color >> 16 & 0xff))
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use windows::Win32::Foundation::{COLORREF, LRESULT};
+        use windows::Win32::Graphics::Gdi::{CreateSolidBrush, HBRUSH};
+        use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+        use windows::Win32::UI::WindowsAndMessaging::{
+            CreateWindowExW, DefWindowProcW, DestroyWindow, RegisterClassW, WINDOW_EX_STYLE, WNDCLASSW, WS_POPUP,
+        };
+        use windows::core::{PCWSTR, w};
+
+        unsafe extern "system" fn plain(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+            // SAFETY: passes on what Windows gave.
+            unsafe { DefWindowProcW(window, message, w, l) }
+        }
+
+        fn hidden(class: PCWSTR, brush: HBRUSH, size: i32) -> Option<String> {
+            // SAFETY: a class and a window of this test, which nobody sees.
+            unsafe {
+                let instance = GetModuleHandleW(None).unwrap().into();
+                let class_of = WNDCLASSW {
+                    lpfnWndProc: Some(plain),
+                    hInstance: instance,
+                    lpszClassName: class,
+                    hbrBackground: brush,
+                    ..Default::default()
+                };
+                RegisterClassW(&class_of);
+                let window = CreateWindowExW(
+                    WINDOW_EX_STYLE(0),
+                    class,
+                    w!(""),
+                    WS_POPUP,
+                    0,
+                    0,
+                    size,
+                    size,
+                    None,
+                    None,
+                    Some(instance),
+                    None,
+                )
+                .unwrap();
+                let color = of(window);
+                DestroyWindow(window).unwrap();
+                color
+            }
+        }
+
+        #[test]
+        fn the_ground_of_a_window_is_read_from_the_window_itself() {
+            // SAFETY: a brush that lives as long as the test.
+            let brush = unsafe { CreateSolidBrush(COLORREF(0x0056_3412)) };
+            assert_eq!(hidden(w!("unimux-ground"), brush, 20).as_deref(), Some("#123456"));
+            assert_eq!(hidden(w!("unimux-ground"), brush, 0), None);
+            assert_eq!(hidden(w!("unimux-no-ground"), HBRUSH::default(), 20), None);
+        }
+    }
 }
 
 /// The menus the system draws (of the dock, the island and the icon next to the clock). They follow Windows, whatever the app
@@ -191,8 +287,9 @@ mod tests {
 
     #[test]
     fn a_window_has_the_colour_of_its_theme() {
-        assert_eq!(background(Theme::Light), Color(0xf1, 0xf1, 0xf1, 0xff));
-        assert_eq!(background(Theme::Dark), Color(0x0f, 0x0f, 0x0f, 0xff));
+        use unimux_core::theme::{WINDOW_BG_DARK, WINDOW_BG_LIGHT};
+        assert_eq!(background(Theme::Light), Color::from(WINDOW_BG_LIGHT));
+        assert_eq!(background(Theme::Dark), Color::from(WINDOW_BG_DARK));
     }
 
     /// A window that is built without [`dress`] flashes white or keeps the old colour at its edge.
