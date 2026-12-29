@@ -9,7 +9,8 @@ const MIN_GAP: f64 = 6.0;
 const MAX_GAP: f64 = 16.0;
 
 /// `settings.appearance`: `cellGap` only when a finite number, rounded to the nearest even integer (halves up,
-/// `Math.round(n / 2) * 2`) and clamped to 6..16; `density` only when `"comfortable"` or `"compact"`; other keys dropped.
+/// `Math.round(n / 2) * 2`) and clamped to 6..16; `density` only when `"comfortable"` or `"compact"`,
+/// `theme` only when `"system"`, `"light"` or `"dark"`; other keys dropped.
 /// Not an object, or nothing valid, is `None` (the key stays absent).
 pub fn normalize_appearance(v: Option<&Value>) -> Option<Value> {
     let r = js::record(v)?;
@@ -19,6 +20,9 @@ pub fn normalize_appearance(v: Option<&Value>) -> Option<Value> {
     }
     if let Some(d) = js::string(r.get("density")).filter(|d| *d == "comfortable" || *d == "compact") {
         out.insert("density".into(), Value::from(d));
+    }
+    if let Some(t) = js::string(r.get("theme")).filter(|t| ["system", "light", "dark"].contains(t)) {
+        out.insert("theme".into(), Value::from(t));
     }
     (!out.is_empty()).then_some(Value::Object(out))
 }
@@ -39,6 +43,8 @@ mod tests {
             (json!({"cellGap": 40.6}), Some(json!({"cellGap": 16}))),
             (json!({"cellGap": 11}), Some(json!({"cellGap": 12}))),
             (json!({"cellGap": 9.4}), Some(json!({"cellGap": 10}))),
+            (json!({"theme": "light"}), Some(json!({"theme": "light"}))),
+            (json!({"theme": "navy"}), None),
             (json!({"cellGap": 8, "extra": 1}), Some(json!({"cellGap": 8}))),
         ] {
             assert_eq!(normalize_appearance(Some(&input)), out, "{input}");

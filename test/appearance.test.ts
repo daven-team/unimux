@@ -10,8 +10,12 @@ describe('appearance setting', () => {
   ])('normalizes %j', (input, out) => {
     expect(normalizeAppearance(input)).toEqual(out);
   });
+  it('keeps only a known theme', () => {
+    expect(normalizeAppearance({ theme: 'light' })).toEqual({ theme: 'light' });
+    expect(normalizeAppearance({ theme: 'navy' })).toBeUndefined();
+  });
   it('resolves defaults', () => {
-    expect(resolveAppearance(undefined)).toEqual({ cellGap: 10, density: 'comfortable' });
+    expect(resolveAppearance(undefined)).toEqual({ cellGap: 10, density: 'comfortable', theme: 'system' });
     expect(resolveAppearance({ density: 'compact' })).toEqual({ ...APPEARANCE_DEFAULTS, density: 'compact' });
   });
   it('survives normalizeState and stays absent by default', () => {
