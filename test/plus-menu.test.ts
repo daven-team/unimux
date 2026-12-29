@@ -13,10 +13,10 @@ const load = (path: string) => import(/* @vite-ignore */ `../src/renderer/src/ag
 const { plusItems }: { plusItems: (context: Context) => Item[] } = await load('composer/plusMenu');
 const { typedCommand }: { typedCommand: (text: string) => object | null } = await load('typedCommands');
 
-type Item = { separator: true } | { id: string; disabled?: boolean; description?: string };
+type Item = { separator: true } | { id: string; label?: string; testId?: string; disabled?: boolean; description?: string };
 interface Context {
   id: string; threadId: string | null; isGroup: boolean; sees: boolean | null; canAside: boolean; isAnswered: boolean; canWait: boolean; laterKey: string;
-  talk?(): void; addFiles(): void; listSkills(): void; sendLater(): void;
+  talk?: { isOn: boolean; run(): void }; addFiles(): void; listSkills(): void; sendLater(): void;
 }
 const context = (more: Partial<Context> = {}): Context => ({
   id: 't1', threadId: 't1', isGroup: false, sees: true, canAside: true, isAnswered: true, canWait: false, laterKey: 'Ctrl+Enter', addFiles: vi.fn(), listSkills: vi.fn(), sendLater: vi.fn(), ...more,
@@ -49,7 +49,10 @@ describe('the menu of the plus', () => {
   });
 
   it('offers the conversation where the composer has no room for its button', () => {
-    expect(rows({ talk: vi.fn() })).toBe('file screen prompt talk | aside new');
+    const run = vi.fn();
+    expect(rows({ talk: { isOn: false, run } })).toBe('file screen prompt talk | aside new');
+    const label = (isOn: boolean) => plusItems(context({ talk: { isOn, run } })).flatMap((item) => ('id' in item && item.testId === 'chat-add-talk' ? [item.label] : []));
+    expect([label(false), label(true)]).toEqual([['Rozpocznij rozmowę głosową'], ['Zakończ rozmowę']]);
   });
 
   it('says why a row cannot be picked', () => {

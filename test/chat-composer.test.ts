@@ -342,13 +342,19 @@ describe('composer of a thread', () => {
     const isSame = async (last: string) => {
       const before = behind();
       await write('a');
-      expect([before.slice(0, -1), before.at(-1), behind()]).toEqual([['chat-context', 'voice-dictate'], last, ['chat-context', 'voice-dictate', 'chat-send']]);
+      expect([before.slice(0, -1), before.at(-1), behind()]).toEqual([['chat-context', 'voice-talk', 'voice-dictate'], last, ['chat-context', 'voice-talk', 'voice-dictate', 'chat-send']]);
     };
     await isSame('chat-send');
     await write('');
     await work();
     await isSame('chat-stop');
     expect(row().slice(0, 2)).toEqual(['chat-add', 'chat-stop']);
+    // Nor by what is spoken: its line stands before the same four.
+    await act(async () => voice.setState({ dictation: threadId }));
+    expect(row()).toEqual(['chat-add', 'chat-stop', 'voice-language', 'voice-cancel', 'chat-context', 'voice-talk', 'voice-insert', 'chat-send']);
+    await act(async () => voice.setState({ dictation: null, talk: threadId }));
+    expect([behind(), q('voice-talk').getAttribute('aria-pressed')]).toEqual([['chat-context', 'voice-talk', 'voice-dictate', 'chat-send'], 'true']);
+    await act(async () => voice.setState({ talk: null }));
   });
 
   it('sends into the conversation while the agent works, or later when the user says so', async () => {

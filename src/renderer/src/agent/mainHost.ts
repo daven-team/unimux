@@ -22,7 +22,7 @@ import { openMediaViewer } from './MediaViewer';
 import { ProjectChip } from './ProjectChip';
 import { lastFacts, readFacts, readFiles } from './projectFacts';
 import { onSignIn } from './providerNews';
-import { startTalk } from './voice/talk';
+import { endTalk, startTalk } from './voice/talk';
 import { VoiceBarPlace } from './voice/VoiceBarPlace';
 
 /** Signs in, and calls `then` once when that worked, before the window closes. One the user gave up tells nothing, however they sign in later. */
@@ -81,6 +81,7 @@ setChatHost({
   Project: ProjectChip,
   openAside,
   startTalk,
+  endTalk,
   TalkPlace: VoiceBarPlace,
   readFacts,
   readFiles,

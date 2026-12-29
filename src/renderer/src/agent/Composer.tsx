@@ -336,12 +336,13 @@ function MessageBox({ id, field, place, threadId, provider, caps = null, isGroup
   function openPlus(at: HTMLElement): void {
     const talk = box.current?.querySelector<HTMLButtonElement>('.voice-talk');
     const isFolded = talk != null && !talk.disabled && getComputedStyle(talk).display === 'none';
+    const isTalking = useVoice.getState().talk === id;
     openMenuAt(at, plusItems({
       id, threadId, isGroup, sees, laterKey,
       canAside: canAskAside(transport, caps) && !(threadId !== null && getThread(threadId)?.archived),
       isAnswered: threadId !== null && isAnswered(threadId),
       canWait: canWait && !isEmpty && !isDictated,
-      talk: isFolded ? () => chatHost().startTalk?.(id) : undefined,
+      talk: isFolded ? { isOn: isTalking, run: () => (isTalking ? chatHost().endTalk?.() : chatHost().startTalk?.(id)) } : undefined,
       addFiles: () => void choose(),
       listSkills: () => setIsListed(true),
       sendLater: () => latestSend.current('queue'),
@@ -444,17 +445,16 @@ function MessageBox({ id, field, place, threadId, provider, caps = null, isGroup
           />
         </div>
         <span className="sr-only" role="status">{stop?.isStopping && tr('Zatrzymuje się')}</span>
-        {/* It comes with the first letter, where the button of the conversation was: what stands after it keeps its place. */}
+        {/* What comes and goes stands here, before the four buttons at the end: ring, conversation, microphone and send never move. */}
         {stop && !isStopMain && (
           <Button
             key="quiet" variant="ghost" round icon="stop" aria-label={stopName} title={stopName} loading={stop.isStopping} testId="chat-stop" onClick={onStop}
           />
         )}
-        {isDictated ? <DictationBar id={id} /> : (
-          <VoiceButtons id={id} isEmpty={!text.trim() && attachments.length === 0 && !waits}>
-            <ContextRing id={id} threadId={threadId} />
-          </VoiceButtons>
-        )}
+        {isDictated && <DictationBar id={id} />}
+        <VoiceButtons id={id} isEmpty={!text.trim() && attachments.length === 0 && !waits}>
+          <ContextRing id={id} threadId={threadId} />
+        </VoiceButtons>
         {stop && isStopMain ? (
           <Button
             key="stop" variant="secondary" round icon="stop" aria-label={stopName} title={stopName} loading={stop.isStopping} testId="chat-stop" onClick={onStop}

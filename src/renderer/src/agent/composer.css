@@ -4,7 +4,7 @@
 .chat-dock { display: flex; flex: 0 1 auto; flex-direction: column; gap: var(--space-3); box-sizing: border-box; width: 100%; min-height: 0; max-width: calc(var(--chat-column) + 10px + 2 * var(--chat-side)); margin: 0 auto; padding: 0 calc(var(--chat-side) + 10px) var(--space-5) var(--chat-side); }
 
 /* One line of text makes a round field: its height is --chat-field, and it keeps the corners when it grows. */
-.chat-composer { --chat-field: 48px; display: flex; flex: 0 1 auto; flex-direction: column; box-sizing: border-box; min-height: var(--chat-field); gap: var(--space-2); padding: 7px; border: 1px solid var(--border-subtle); border-radius: calc(var(--chat-field) / 2); background: var(--surface-card); }
+.chat-composer { display: flex; flex: 0 1 auto; flex-direction: column; box-sizing: border-box; min-height: var(--chat-field); gap: var(--space-2); padding: calc((var(--chat-field) - var(--control-h-md)) / 2 - 1px); border: 1px solid var(--border-subtle); border-radius: calc(var(--chat-field) / 2); background: var(--surface-card); }
 /* The caret says where the focus is; the border only answers it. */
 .chat-composer:has(.chat-composer__field:focus-visible) { border-color: color-mix(in srgb, var(--border-subtle) 72%, var(--text-secondary)); }
 .chat-composer.is-drop-target { border-color: var(--accent); background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--surface-card); }
@@ -12,14 +12,14 @@
 .chat-composer__held { display: contents; }
 .chat-composer .chat-quotes, .chat-composer .chat-pictures, .chat-composer > .chat-composer__hint { margin: var(--space-2) var(--space-4) 0; }
 .chat-composer__row { display: flex; flex: 0 1 auto; align-items: flex-end; gap: var(--space-3); min-height: var(--control-h-md); }
-/* It gives up height to a low window, and the buttons stay beside its last line. */
+/* It gives up height to a low window, and the buttons stay beside its last line. One line of it is as high as they are. */
 .chat-composer__text { display: flex; flex: 1; flex-direction: column; align-self: stretch; justify-content: flex-end; min-width: 0; min-height: 0; }
-.chat-composer .chat-composer__field { flex: 0 1 auto; min-height: var(--control-h-md); }
+.chat-composer .chat-composer__field { flex: 0 1 auto; min-height: var(--control-h-md); padding-block: calc((var(--control-h-md) - 20px) / 2); }
 /* A narrow composer gives its room to the words: the conversation is offered by the menu of the plus, and beside the line of a
    download there is no ring. What is left keeps its place while the user writes. */
 .chat-dock > .chat-composer { container-type: inline-size; }
 @container (max-width: 419px) {
-  .chat-composer__row > .voice-talk, .chat-composer__row > .ui-icon-button:has(+ .voice-load) { display: none; }
+  .chat-composer__row > .voice-talk, .chat-composer__row > .voice-load ~ .chat-ring { display: none; }
 }
 /* In line with the queue over it. */
 .chat-dock > .chat-composer__hint { padding: 0 var(--space-4); }

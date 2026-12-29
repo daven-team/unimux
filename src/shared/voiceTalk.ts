@@ -20,8 +20,8 @@ export type Ear = 'off' | 'hearing' | 'closing' | 'writing';
 export type MicEnd = 'micDenied' | 'micNone' | 'micBusy' | 'micGone';
 export type TalkFault = MicEnd | VoiceFault;
 /** `noWords`: nothing was understood. `micSilent`: the microphone gives no sound. `engine`: the voice broke down once and goes on.
- *  `notSent`: the message did not go out and stands in its field. */
-export type TalkHint = 'noWords' | 'micSilent' | 'engine' | 'notSent';
+ *  `notSent`: the message did not go out and stands in its field. `doubtful`: so does what may have been heard wrong. */
+export type TalkHint = 'noWords' | 'micSilent' | 'engine' | 'notSent' | 'doubtful';
 
 export interface TalkState {
   mode: TalkMode;
@@ -61,8 +61,9 @@ export type TalkEvent =
   /** The first sound since the microphone opened. */
   | { type: 'sound' }
   | { type: 'heard'; heard: Heard }
-  /** The words of a speech; `read`: what was read aloud over it or right before it, and so may be what the microphone heard. */
-  | { type: 'text'; turn: number; text: string; read: readonly string[] }
+  /** The words of a speech; `read`: what was read aloud over it or right before it, and so may be what the microphone heard.
+   *  `isDoubtful`: they may well be wrong. */
+  | { type: 'text'; turn: number; text: string; read: readonly string[]; isDoubtful?: true }
   | { type: 'unheard'; turn: number; fault: VoiceFault }
   | { type: 'mic'; why: MicEnd | 'micSilent' | VoiceFault }
   /** The voice that reads broke down, also at its second try, or the session is gone. */
@@ -86,8 +87,10 @@ export type TalkEffect =
   | { do: 'forget' }
   | { do: 'tail'; turn: number }
   | { do: 'hear'; turn: number }
-  /** `send`: to the agent, or to the question the user spoke to. `keep`: into the field. */
-  | { do: 'send' | 'keep'; text: string }
+  /** To the agent, or to the question the user spoke to. */
+  | { do: 'send'; text: string }
+  /** Into the field. `isReply`: still for the question the user spoke to, once they send it. */
+  | { do: 'keep'; text: string; isReply?: true }
   | { do: 'begin' }
   /** Says what waits for the user. */
   | { do: 'tell'; ask: Ask }
@@ -186,7 +189,7 @@ function heard(s: TalkState, { speechMs, silenceMs }: Heard): Step {
   return [s, speechMs > 0 ? [FORGET] : []];
 }
 
-function text(s: TalkState, words: string, read: readonly string[]): Step {
+function text(s: TalkState, words: string, read: readonly string[], isDoubtful: boolean): Step {
   // Also when nothing was read any more as it began: the end of a reading comes back a moment later.
   const isOwn = isEcho(words, read);
   if (!saysSomething(words) || isOwn) {
@@ -195,6 +198,8 @@ function text(s: TalkState, words: string, read: readonly string[]): Step {
     return drops(s, { breaks: 0, hint: isTold ? 'noWords' : s.hint });
   }
   const tell: TalkEffect[] = s.ask && s.isAskNew ? [{ do: 'tell', ask: s.ask }] : [];
+  // Nothing that may be wrong goes out by itself. The agent heard no new word, so what is read goes on.
+  if (isDoubtful) return [{ ...s, ...NO_SPEECH, breaks: 0, hint: 'doubtful', isAskNew: false }, [FORGET, { do: 'keep', text: words, ...!s.isCut && { isReply: true } }, ...tell]];
   return [
     { ...s, ...NO_SPEECH, breaks: 0, hint: s.isCut ? 'notSent' : null, isAskNew: false },
     // What waits for the user on the screen is said, whatever they said meanwhile.
@@ -210,7 +215,7 @@ function breaksDown(s: TalkState, fault: VoiceFault): Step {
 }
 
 /** Words that stand in the field are still there in the next session. */
-const keptHint = ({ hint }: TalkState): TalkHint | null => (hint === 'notSent' ? hint : null);
+const keptHint = ({ hint }: TalkState): TalkHint | null => (hint === 'notSent' || hint === 'doubtful' ? hint : null);
 
 function reduce(s: TalkState, e: TalkEvent): Step {
   switch (e.type) {
@@ -232,7 +237,7 @@ function reduce(s: TalkState, e: TalkEvent): Step {
       const [next, effects] = heard(s, e.heard);
       return [next, next.mode === 'free' && next.ear === 'hearing' && s.ear === 'off' ? [{ do: 'begin' }, ...effects] : effects];
     }
-    case 'text': return e.turn === s.turn && s.ear === 'writing' ? text(s, e.text, e.read) : [s, []];
+    case 'text': return e.turn === s.turn && s.ear === 'writing' ? text(s, e.text, e.read, e.isDoubtful === true) : [s, []];
     case 'unheard':
       if (e.turn !== s.turn || s.ear !== 'writing') return [s, []];
       return e.fault === 'cancelled' ? drops(s) : breaksDown(s, e.fault);
@@ -244,7 +249,8 @@ function reduce(s: TalkState, e: TalkEvent): Step {
     }
     case 'broken': return breaksDown({ ...s, breaks: 1 }, e.fault);
     case 'reading': return [e.isReading === s.isReading ? s : { ...s, isReading: e.isReading }, []];
-    case 'work': return [e.isWorking === s.isWorking ? s : { ...s, isWorking: e.isWorking }, []];
+    // It begins with a message, so what stood in the field has gone out.
+    case 'work': return [e.isWorking === s.isWorking ? s : { ...s, isWorking: e.isWorking, hint: e.isWorking && keptHint(s) ? null : s.hint }, []];
     case 'ask': {
       if (e.ask?.id === s.ask?.id && e.ask?.kind === s.ask?.kind) return [s, []];
       const now = { ...s, ask: e.ask, isAskNew: false };

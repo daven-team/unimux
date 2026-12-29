@@ -53,6 +53,7 @@ export function VoiceNote({ id }: { id: string }) {
   let hint = '';
   if (isEnding) hint = tr('Nagranie zatrzyma się za {seconds} s', { seconds });
   else if (note?.why === 'noWords') hint = tr('Nie usłyszałem słów. Powiedz to jeszcze raz.');
+  else if (note?.why === 'doubtful') hint = tr('Nie mam pewności, czy dobrze słyszę. Tekst jest w polu czatu.');
   else if (note?.why === 'hidden') hint = tr('Dyktowanie skończyło się, bo okno było ukryte.');
   else if (note?.why === 'micSilent') {
     const { key, params } = faultWords('micSilent', { name: note.name });

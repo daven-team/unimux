@@ -1,55 +1,45 @@
 /* The bar of a spoken conversation (VoiceBar.tsx). What it says changes; the buttons beside that keep their places. */
 :root { --voice-foot: 44px; --voice-foot-side: 108px; }
 
-/* In its chat: a line over the message field, as wide as the field and with the frame of the queue. */
-.voice-place { flex: none; container-type: inline-size; }
+/* In its chat: a pill in the middle over the message field. Its corners stay when a line stands under the row. */
+.voice-place { flex: none; }
 .voice-place:not(:has(.voice-bar)) { display: none; }
-.voice-bar { padding: var(--space-2); }
-.voice-bar__row { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
+.voice-bar { box-sizing: border-box; width: 440px; max-width: 100%; margin: 0 auto; padding: 3px; border-radius: calc(var(--control-h-md) / 2 + 4px); background: var(--surface-popover); }
+.voice-bar__row { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.voice-bar__row > :is(.ui-button, .ui-icon-button) { flex: none; border-radius: var(--radius-pill); }
 
-/* What goes on, and the button that is held to speak. */
-.voice-bar__speak { flex: 0 1 312px; justify-content: flex-start; min-width: 0; touch-action: none; user-select: none; }
+/* What goes on, and the button that is held to speak: they have all the room the buttons beside them leave. */
+.voice-bar__row > :is(.voice-bar__speak, .voice-bar__state) { flex: 1; min-width: 0; }
+.voice-bar__speak { justify-content: flex-start; touch-action: none; user-select: none; }
 .voice-bar__speak.is-down { background: var(--surface-selected); }
 .voice-bar__speak[aria-disabled='true'] { opacity: .5; cursor: default; }
 .voice-bar__now { display: flex; align-items: center; gap: var(--space-4); min-width: 0; }
-.voice-bar__state { flex: 1; padding-left: var(--space-4); }
+.voice-bar__state { padding-left: var(--space-5); }
 .voice-bar__state > .ui-icon { flex: none; }
 .voice-bar__words { min-width: 0; overflow: hidden; font-weight: var(--weight-medium); text-overflow: ellipsis; white-space: nowrap; }
 .voice-bar__wave { display: block; flex: none; width: 38px; height: 16px; fill: var(--text-primary); }
 .voice-bar__key { flex: none; }
+/* The words go before the keys: without room for both, the keys are on a second line that is not seen. */
+.voice-bar__now:has(> .voice-bar__key) { flex-wrap: wrap; align-content: flex-start; row-gap: var(--space-4); height: 20px; overflow: hidden; }
+.voice-bar__now > .voice-bar__words:not(:last-child) { line-height: 20px; }
 
-/* All the room there is stands before it. While there is nothing to stop it is not there, and its room is. */
-.voice-bar__stop { margin-left: auto; }
-.voice-bar__stop:disabled { visibility: hidden; }
-.voice-bar__speed { min-width: 52px; font-variant-numeric: tabular-nums; }
-.voice-bar__narrow { display: none; }
-
-.voice-bar__notice { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-1) var(--space-1) var(--space-4); color: var(--text-secondary); font-size: var(--text-sm); }
-.voice-bar__notice > span { flex: 1 1 200px; min-width: 0; }
-
-@container (max-width: 600px) {
-  .voice-bar__speak { flex-basis: 0; flex-grow: 1; }
-  .voice-bar__key, .voice-bar__wide { display: none; }
-  .voice-bar__narrow { display: inline-flex; }
-  .voice-bar__notice { justify-content: flex-end; }
-  .voice-bar__notice > span { flex-basis: 100%; }
-}
+.voice-bar__notice { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2) var(--space-3); padding: var(--space-2) var(--space-3) var(--space-2) var(--space-5); color: var(--text-secondary); font-size: var(--text-sm); }
+.voice-bar__notice > span { flex: 1 1 100%; min-width: 0; }
 
 /* On every other page: a small pill at the foot of the window. The bar of the window is as high as its room there, and Settings end
    over it (statusBar.css, settingsScreen.css), so it lies on nothing. On both sides it leaves room for the buttons of that bar, in
    the longest language too, and gets narrower instead. Under the menus and the dialogs. */
 .voice-float { position: fixed; right: 0; bottom: 0; left: 0; z-index: calc(var(--z-sticky) + 1); display: flex; align-items: center; justify-content: center; box-sizing: border-box; height: var(--voice-foot); padding: 0 var(--voice-foot-side); pointer-events: none; }
 .voice-float > .voice-box { min-width: 0; }
-.voice-bar.is-small { position: static; box-sizing: border-box; min-width: 0; padding: 3px; border-radius: var(--radius-pill); pointer-events: auto; }
-.voice-bar.is-small .voice-bar__row { gap: var(--space-2); }
-.voice-bar.is-small :is(.ui-button, .ui-icon-button) { border-radius: var(--radius-pill); }
-.voice-bar.is-small .voice-bar__row > :is(.ui-button, .ui-icon-button) { flex: none; }
-.voice-bar.is-small .voice-bar__row > :is(.voice-bar__speak, .voice-bar__state) { flex: 0 1 auto; width: 248px; min-width: 0; }
+.voice-bar.is-small { position: static; width: 540px; border-radius: var(--radius-pill); pointer-events: auto; }
 .voice-bar.is-small .voice-bar__row > .voice-bar__who { flex: 0 1 auto; min-width: 32px; max-width: 160px; padding: 0 var(--space-4) 0 var(--space-2); color: var(--text-primary); }
 .voice-bar__who > .ui-button__label { display: flex; min-width: 0; align-items: center; gap: var(--space-3); }
 /* What is wrong, in the place of what goes on: two lines at most. */
 .voice-bar__note { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; font-size: var(--text-xs); font-weight: var(--weight-regular); line-height: 1.15; text-align: start; white-space: normal; }
-.voice-bar.is-small[data-state='stopped'] .voice-bar__row > .voice-bar__state { width: 340px; }
+.voice-bar.is-small[data-state='stopped'] { width: auto; }
+.voice-bar.is-small[data-state='stopped'] .voice-bar__row > .voice-bar__state { flex: 0 1 340px; }
+/* The language is in the menu too. */
+@media (max-width: 959px) { .voice-bar.is-small .voice-language { display: none; } }
 /* The face says whose it is, and what is wrong has the room. */
 @media (max-width: 960px) { .voice-bar.is-small[data-state='stopped'] .voice-bar__who > .ui-button__label > .voice-bar__words { display: none; } }
 @media (max-width: 640px) { .voice-bar.is-small .voice-bar__who > .ui-button__label > .voice-bar__words { display: none; } }
