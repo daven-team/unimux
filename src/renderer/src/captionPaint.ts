@@ -9,10 +9,10 @@
 //   the close cross without anti-aliasing (a pixel is drawn when its centre is inside), the Windows 11 rounded squares with it
 //   (the canvas is Skia as well); symbol size round(10 x scale), stroke round(scale).
 // Pure: it draws on any CanvasRenderingContext2D-like target (the vitest cases use a recording one).
-// 1.3.0: only the background changed: the buttons sit on the chrome colour of the title bar (CAPTION_COLORS.background, the
-// window colour) and leave the title bar's bottom line to the page (`line`), so it runs on under them; geometry, glyphs and hit-testing stay those of 1.1.4 (verify-caption.mjs compares the foreground).
+// 1.3.0: only the colours changed (a `CaptionLook` for each theme, theme/themeColors.ts): on dark the glyphs and the shades of 1.1.4
+// on the chrome colour of the title bar, on light their dark counterparts. The buttons leave the title bar's bottom line to the page (`line`), so it runs on under them; geometry, glyphs and hit-testing stay those of 1.1.4 (verify-caption.mjs compares the foreground).
 
-import { CAPTION_COLORS } from './theme/tokens';
+import type { CaptionLook } from './theme/themeColors';
 
 export type CaptionButton = 'min' | 'max' | 'close';
 
@@ -53,11 +53,8 @@ export interface CaptionLayout {
 
 export const CAPTION_HEIGHT_DIP = 36;
 export const CONTAINER_WIDTH_DIP = 137;
-/** The glyph grey of 1.1.4 and, since 1.3.0, the chrome surface behind the buttons (the window colour, tokens.ts). */
-export const SYMBOL_COLOR = CAPTION_COLORS.symbol;
-export const BG_COLOR = CAPTION_COLORS.background;
 export const CLOSE_RED: [number, number, number] = [0xe8, 0x11, 0x23];
-/** Non-close buttons: white at 0x1A / 0x33, times 1.3 because the overlay colour is opaque (win_caption_button.cc). */
+/** Non-close buttons: the shade of the look (white in 1.1.4) at 0x1A / 0x33, times 1.3 because the overlay colour is opaque (win_caption_button.cc). */
 export const HOVER_ALPHA = Math.round(0x1a * 1.3);
 export const PRESSED_ALPHA = Math.round(0x33 * 1.3);
 export const CLOSE_PRESSED_ALPHA = 0x98;
@@ -139,7 +136,8 @@ const mix = (a: number, b: number, t: number) => Math.round(a + (b - a) * t);
  * cleared (the page shows through, as around the native overlay), like the last `line` rows of its background: the bottom line of the
  * title bar (a hover or press fill still covers it).
  */
-export function paintCaption(ctx: Paint2D, layout: CaptionLayout, state: CaptionState, opts: { originX: number; originY: number; width: number; height: number; windows11: boolean; line?: number }): void {
+export function paintCaption(ctx: Paint2D, layout: CaptionLayout, state: CaptionState, opts: { originX: number; originY: number; width: number; height: number; windows11: boolean; look: CaptionLook; line?: number }): void {
+  const { look } = opts;
   const s = layout.scale;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, opts.width, opts.height);
@@ -148,7 +146,7 @@ export function paintCaption(ctx: Paint2D, layout: CaptionLayout, state: Caption
   const layerW = layout.right - layout.left;
   const layerH = layout.bottom - layout.top;
   // The container's own background (the overlay colour), over its whole layer.
-  ctx.fillStyle = BG_COLOR;
+  ctx.fillStyle = look.background;
   ctx.fillRect(ox, oy, layerW, layerH - (opts.line ?? 0));
   ctx.save();
   ctx.beginPath();
@@ -172,13 +170,13 @@ export function paintCaption(ctx: Paint2D, layout: CaptionLayout, state: Caption
     if (pressed) alpha = isClose ? CLOSE_PRESSED_ALPHA : PRESSED_ALPHA;
     else alpha = Math.round((isClose ? 255 : HOVER_ALPHA) * hoverT);
     if (alpha > 0) {
-      ctx.fillStyle = isClose ? rgba(...CLOSE_RED, alpha) : rgba(255, 255, 255, alpha);
+      ctx.fillStyle = isClose ? rgba(...CLOSE_RED, alpha) : rgba(...look.shade, alpha);
       fillPx(tx + b.spacing * s, 0, tx + b.dipWidth * s, layout.heightDip * s);
     }
     // Symbol colour: the close cross turns white while hovered or pressed (and fades with the hover).
-    let symbol = SYMBOL_COLOR;
+    let symbol = look.symbol;
     if (isClose && (pressed || hoverT >= 1)) symbol = '#ffffff';
-    else if (isClose && hoverT > 0) symbol = `rgb(${mix(0x8a, 255, hoverT)}, ${mix(0x8a, 255, hoverT)}, ${mix(0x8a, 255, hoverT)})`;
+    else if (isClose && hoverT > 0) symbol = `rgb(${[1, 3, 5].map((at) => mix(parseInt(look.symbol.slice(at, at + 2), 16), 255, hoverT)).join(', ')})`;
     // symbol_rect: the button's contents bounds (with the gap) in pixels, enclosed, then a centred square.
     const boundsW = Math.ceil(b.dipWidth * s - 1e-9);
     const boundsH = Math.ceil(layout.heightDip * s - 1e-9);
