@@ -16,6 +16,7 @@
   },
   "include": [
     "vite.messages.ts",
+    "vite.news.ts",
     "vite.bridge.ts",
     "vite.faces.ts",
     "vite.config.desk.ts",
@@ -35,6 +36,8 @@
     "src/renderer/src/theme/brandColors.ts",
     "src/renderer/src/theme/tokens.ts",
     "src/renderer/src/theme/theme.ts",
+    "src/renderer/src/theme/flow.ts",
+    "src/renderer/src/windowShown.ts",
     "src/renderer/src/theme/themeColors.ts",
     "src/renderer/src/components/providerMarks.ts",
     "src/renderer/src/appearance.ts",

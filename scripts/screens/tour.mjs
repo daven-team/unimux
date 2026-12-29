@@ -514,7 +514,7 @@ export const SCREENS = [
     name: 'changelog', mode: 'cli',
     async open(app) {
       await setUi(app, `{ modal: { kind: 'changelog' } }`);
-      await app.until(has(tid('dialog-changelog')), 'changelog');
+      await app.until(has(`${tid('news-page')} .news-text`), 'changelog');
       await sleep(1000);
     },
   },

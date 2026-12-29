@@ -18,11 +18,13 @@ import './components/statusStyles.css';
 import { watchSpinners } from '../../shared/spinSync';
 import { onWindowShown } from './windowShown';
 import { initUiZoom } from './uiZoom';
+import { flowThemes } from './theme/flow';
 import { loadFeatures } from './features';
 import { galleryRequested } from './ui/gallery/galleryGate';
 
 installErrorReporting();
 initUiZoom();
+flowThemes();
 watchSpinners(document, requestAnimationFrame, onWindowShown);
 // The last resort: a render error no inner boundary caught leaves a "reload the window" card, not a blank window.
 // The tooltip host sits beside the app: titles get the styled bubble on the boot and language screens and the fallback too.

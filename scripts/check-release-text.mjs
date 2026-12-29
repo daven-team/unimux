@@ -2,7 +2,8 @@
 //
 //   node scripts/check-release-text.mjs [--notes <version>] [--stdin] [--tracked] [files...]
 //
-//   --notes <version>  docs/releases/<version>.md has the layout the release needs (and is scanned like a file)
+//   --notes <version>  docs/releases/<version>.md has the layout the release needs, and its translations say as much as it does
+//                      (docs/releases/<version>.<language>.md; a missing one is only told, the app shows the English one then)
 //   --stdin            scans standard input (commit messages, branch names)
 //   --tracked          scans every tracked text file and path for protected names, and docs, sources, scripts and
 //                      top-level tests also for dashes
@@ -15,7 +16,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ROOT, VERSION, notesProblems, rootPath } from './release-lib.mjs';
+import { NOTES_LANGUAGES, ROOT, VERSION, notesProblems, rootPath, translationProblems } from './release-lib.mjs';
 
 /** Tracked files that may keep a dash; every entry needs a comment with the reason. None today. */
 export const DASH_ALLOWED = [];
@@ -128,8 +129,16 @@ function main(argv) {
   const files = new Map(options.files.map((file) => [resolve(file), file]));
   if (options.notes) {
     const file = `docs/releases/${options.notes}.md`;
-    problems = notesProblems(readFileSync(rootPath(file), 'utf8'), options.notes).map((problem) => `${file}: ${problem}`);
-    if (!files.has(resolve(rootPath(file)))) files.set(resolve(rootPath(file)), file);
+    const english = readFileSync(rootPath(file), 'utf8');
+    const add = (path) => { if (!files.has(resolve(rootPath(path)))) files.set(resolve(rootPath(path)), path); };
+    problems = notesProblems(english, options.notes).map((problem) => `${file}: ${problem}`);
+    add(file);
+    for (const language of NOTES_LANGUAGES) {
+      const other = `docs/releases/${options.notes}.${language}.md`;
+      if (!existsSync(rootPath(other))) { console.log(`no ${other}: in this language the app shows the English notes`); continue; }
+      problems.push(...translationProblems(english, readFileSync(rootPath(other), 'utf8'), options.notes).map((problem) => `${other}: ${problem}`));
+      add(other);
+    }
   }
   for (const [path, source] of files) findings.push(...scan(readFileSync(path, 'utf8'), source));
   if (options.stdin) findings.push(...scan(readFileSync(0, 'utf8'), 'stdin'));

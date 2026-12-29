@@ -58,10 +58,6 @@ export function parseReleases(json: unknown): ChangelogEntry[] {
 }
 
 export type Inline = { type: 'text' | 'bold' | 'code'; text: string };
-export type Block =
-  | { type: 'heading'; level: number; inlines: Inline[] }
-  | { type: 'list'; items: Inline[][] }
-  | { type: 'paragraph'; inlines: Inline[] };
 
 /** Splits `**bold**` and `` `code` `` out of a line; everything else is plain text. */
 export function parseInline(text: string): Inline[] {
@@ -75,33 +71,4 @@ export function parseInline(text: string): Inline[] {
   }
   if (last < text.length) out.push({ type: 'text', text: text.slice(last) });
   return out;
-}
-
-/** A small markdown subset (headings, bullet lists, paragraphs) rendered as React elements, never as HTML. */
-export function parseNotes(markdown: string): Block[] {
-  const blocks: Block[] = [];
-  let list: Inline[][] | null = null;
-  let paragraph: string[] = [];
-  const flush = () => {
-    if (paragraph.length) blocks.push({ type: 'paragraph', inlines: parseInline(paragraph.join(' ')) });
-    paragraph = []; list = null;
-  };
-  for (const raw of markdown.replace(/\r\n/g, '\n').split('\n')) {
-    const line = raw.trimEnd();
-    const bullet = /^\s*[-*]\s+(.*)$/.exec(line);
-    const heading = /^(#{1,6})\s+(.*)$/.exec(line);
-    if (!line.trim()) { flush(); continue; }
-    if (heading) { flush(); blocks.push({ type: 'heading', level: heading[1].length, inlines: parseInline(heading[2]) }); continue; }
-    if (bullet) {
-      if (paragraph.length) flush();
-      if (!list) { list = []; blocks.push({ type: 'list', items: list }); }
-      list.push(parseInline(bullet[1]));
-      continue;
-    }
-    if (list && /^\s{2,}\S/.test(line)) { list[list.length - 1].push(...parseInline(` ${line.trim()}`)); continue; }
-    list = null;
-    paragraph.push(line.trim());
-  }
-  flush();
-  return blocks;
 }

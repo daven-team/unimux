@@ -120,6 +120,7 @@ describe('layers', () => {
   it('Esc closes a question over the install over the sign-in one by one, and never a running install', async () => {
     await start();
     await act(async () => { store.setUi({ modal: { kind: 'changelog' } }); });
+    await vi.waitFor(() => expect(tid('dialog-changelog')).not.toBeNull());
     await act(async () => { store.setUi({ install: { cli: 'claude', locked: false } }); });
     expect([!!tid('dialog-changelog'), !!tid('dialog-install')]).toEqual([true, true]);
     await ask(() => store.askChoice('Stop?', '', [{ label: 'Stop', value: 'stop', danger: true }]));

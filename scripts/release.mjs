@@ -13,7 +13,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import {
-  CARGO_LOCK, CARGO_TOML, TAURI_CONF, readVersions, setCargoLockVersions, setCargoWorkspaceVersion, setTauriConfVersion, versionMismatches,
+  CARGO_LOCK, CARGO_TOML, NOTES_LANGUAGES, TAURI_CONF, readVersions, setCargoLockVersions, setCargoWorkspaceVersion, setTauriConfVersion, versionMismatches,
   workspaceCrateNames,
 } from './release-lib.mjs';
 
@@ -56,7 +56,8 @@ const next = (() => {
 const tag = `v${next}`;
 const notes = `docs/releases/${next}.md`;
 // Every file that carries the version (scripts/check-release-tag.mjs checks the same list on the tag).
-const releaseFiles = ['package.json', 'package-lock.json', CARGO_TOML, CARGO_LOCK, TAURI_CONF, notes];
+const translations = NOTES_LANGUAGES.map((language) => `docs/releases/${next}.${language}.md`).filter((file) => existsSync(file));
+const releaseFiles = ['package.json', 'package-lock.json', CARGO_TOML, CARGO_LOCK, TAURI_CONF, notes, ...translations];
 
 if (!existsSync(notes)) fail(`Write the release notes first: ${notes}`);
 if (out('git', ['tag', '--list', tag])) fail(`Tag ${tag} already exists. Never reuse or move a published tag; release the next version.`);

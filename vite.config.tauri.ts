@@ -11,6 +11,7 @@ import react from '@vitejs/plugin-react';
 import { inlineLimit, tauriBridge } from './vite.bridge';
 import { facePace, facePictures } from './vite.faces';
 import { splitMessages } from './vite.messages';
+import { newsNotes } from './vite.news';
 
 const outDir = resolve(__dirname, 'out/tauri-renderer');
 
@@ -45,6 +46,7 @@ export default defineConfig({
   plugins: [
     react(),
     splitMessages(),
+    newsNotes(),
     tauriBridge({ bridge: 'mc.ts', entry: 'main.tsx', page: 'index.html' }),
     // In a build vite.config.desk.ts makes the pages of the desktop.
     { ...tauriBridge({ bridge: 'deskChat.ts', entry: 'desk/chat.tsx', page: 'desk-chat.html', keepsPolicy: true }), apply: 'serve' },
