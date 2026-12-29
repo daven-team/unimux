@@ -1,7 +1,6 @@
-// Gallery: Meter and Ring. Meters in every tone, the auto tone across its thresholds, both sizes and pace ticks; rings in
-// every tone at 26 and 34 px with the provider icon inside, unknown (null) windows, a ring without the inner window, the
-// clamped extremes and pace ticks. Neither primitive is interactive, so there are no hover or focus states to pin. The ring of
-// what is used stands in a button, as an icon does.
+// Gallery: Meter and Ring. Meters in every tone, the auto tone across its thresholds, both sizes and pace ticks; the ring in
+// every tone and with the numbers where its drawing changes: full, nearly full, nearly empty, empty, not known. Neither is
+// interactive, so there are no hover or focus states to pin. The ring of what is used stands in a button, as an icon does.
 import type { CSSProperties, ReactNode } from 'react';
 import { ProviderIcon } from '../../../components/ProviderIcons';
 import { IconButton } from '../../IconButton';
@@ -11,12 +10,10 @@ import type { Tone } from '../../types';
 import type { GallerySection } from '../types';
 
 const TONES: Tone[] = ['neutral', 'accent', 'ok', 'warning', 'danger', 'provider'];
-const SIZES = [26, 34] as const;
 
 const heading: CSSProperties = { margin: 'var(--space-6) 0 var(--space-4)', color: 'var(--text-primary)', fontSize: 'var(--text-lg)', fontWeight: 'var(--weight-semibold)' };
 const caption: CSSProperties = { color: 'var(--text-secondary)', fontSize: 'var(--text-xs)' };
 const meters: CSSProperties = { display: 'grid', gridTemplateColumns: 'max-content minmax(0, var(--dialog-w-sm))', alignItems: 'center', gap: 'var(--space-4) var(--space-6)' };
-const rings: CSSProperties = { display: 'grid', gridTemplateColumns: 'max-content repeat(6, max-content)', alignItems: 'center', gap: 'var(--space-4) var(--space-6)' };
 const row: CSSProperties = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 'var(--space-6)' };
 const cell: CSSProperties = { display: 'inline-flex', flexDirection: 'column', alignItems: 'center', gap: 'var(--space-2)' };
 
@@ -50,17 +47,8 @@ function MeterRows() {
 
 function RingTones() {
   return (
-    <div style={rings}>
-      <span />
-      {TONES.map((tone) => <Caption key={tone}>{tone}</Caption>)}
-      {SIZES.flatMap((size) => [
-        <Caption key={`${size}-name`}>{size} px</Caption>,
-        ...TONES.map((tone) => (
-          <Ring key={`${size}-${tone}`} size={size} outer={tone === 'danger' ? 6 : tone === 'warning' ? 22 : 64} inner={48} tone={tone} provider="claude" label={`${tone} ${size} px`}>
-            <ProviderIcon provider="claude" size={size > 30 ? 14 : 12} />
-          </Ring>
-        )),
-      ])}
+    <div style={row}>
+      {TONES.map((tone) => <LabelledRing key={tone} text={tone}><Ring left={tone === 'danger' ? 6 : tone === 'warning' ? 22 : 64} tone={tone} label={tone}><ProviderIcon provider="claude" size={18} /></Ring></LabelledRing>)}
     </div>
   );
 }
@@ -68,17 +56,12 @@ function RingTones() {
 function RingStates() {
   return (
     <div style={row}>
-      {SIZES.map((size) => (
-        <span key={size} style={row}>
-          <LabelledRing text={`${size}: both unknown`}><Ring size={size} outer={null} inner={null} tone="neutral" provider="codex" label="both unknown" /></LabelledRing>
-          <LabelledRing text={`${size}: weekly unknown`}><Ring size={size} outer={58} inner={null} tone="neutral" provider="codex" label="weekly unknown" /></LabelledRing>
-          <LabelledRing text={`${size}: no weekly window`}><Ring size={size} outer={58} tone="neutral" provider="gemini" label="no weekly window" /></LabelledRing>
-          <LabelledRing text={`${size}: 0 and 100`}><Ring size={size} outer={0} inner={100} tone="danger" provider="claude" label="0 and 100" /></LabelledRing>
-          <LabelledRing text={`${size}: pace 25`}><Ring size={size} outer={70} inner={40} pace={25} tone="neutral" provider="claude" label="pace 25" /></LabelledRing>
-          <LabelledRing text={`${size}: pace 80, warning`}><Ring size={size} outer={18} inner={30} pace={80} tone="warning" provider="codex" label="pace 80" /></LabelledRing>
-          <LabelledRing text={`${size}: custom provider`}><Ring size={size} outer={45} inner={75} tone="provider" provider="endpoint-local" label="custom provider"><ProviderIcon provider="endpoint-local" size={12} /></Ring></LabelledRing>
-        </span>
+      {[100, 98, 64, 27, 5, 1, 0, null].map((left) => (
+        <LabelledRing key={left} text={left === null ? 'not known' : `${left} % left`}>
+          <Ring left={left} tone={left === null || left >= 30 ? 'provider' : left < 10 ? 'danger' : 'warning'} label={left === null ? 'not known' : `${left} % left`}><ProviderIcon provider="codex" size={18} /></Ring>
+        </LabelledRing>
       ))}
+      <LabelledRing text="60, a count"><Ring size={60} left={64} tone="neutral" label="64 %" /></LabelledRing>
     </div>
   );
 }

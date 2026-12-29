@@ -46,7 +46,7 @@ export function RailUsage({ slots, onCount }: RailUsageProps) {
   const show = useStore((st) => st.s.settings.showAiUsage);
   const actions = useAccountActions();
   const extra = useProviderLimits();
-  // "Now" for the reset times and the pace: refreshed every 30 s while the rings are on and the window is shown.
+  // "Now" for the reset times: refreshed every 30 s while the rings are on and the window is shown.
   const now = useWaitClock(show);
   const { usage, swapPending } = actions;
   const rings = useMemo(() => (show ? withAttentionRing(buildRings({ usage, extra, nowMs: now }), attentionCount(usage, 'claude', swapPending)) : []), [show, usage, extra, now, swapPending]);
@@ -114,10 +114,7 @@ function RailRing({ shared, label, rings, front, actions, extra, now }: {
         <button type="button" className="shell-usage-ring" data-testid={shared ? 'usage-ring-overflow' : `usage-ring-${top.provider}`} data-state={top.tone} aria-label={label}
           onClick={(e) => { if (getUi().railView === 'usage') { closeRailPage(); close(); } else if (openRailPage('usage')) close(); else if (e.detail === 0) enter(); else card.current?.open(); }}
           onKeyDown={(e) => { if (e.key === 'ArrowRight') { e.preventDefault(); enter(); } }}>
-          <Ring size={34} outer={shared ? top.critical : top.outer} inner={shared || top.innerKind === null ? undefined : top.inner}
-            pace={shared ? undefined : top.pace ?? undefined} tone={top.tone} provider={top.provider} label={label}>
-            <ProviderIcon provider={top.provider} size={14} />
-          </Ring>
+          <Ring left={shownLeft(top.critical)} tone={top.tone} label={label}><ProviderIcon provider={top.provider} size={18} /></Ring>
           {attention > 0 && <Badge tone="warning" className="shell-usage-attention" testId={shared ? 'usage-ring-overflow-attention' : `usage-ring-${top.provider}-attention`} aria-hidden="true">{attention}</Badge>}
         </button>
       )}

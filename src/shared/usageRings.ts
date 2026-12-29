@@ -1,45 +1,28 @@
 /**
- * 1.3.0: the limit rings at the bottom of the rail, as a pure model. One ring per provider that reports limits: the outer arc
- * is the remaining percent of the shortest window, the inner arc the weekly one. An unknown reading is `null` (the ring shows
- * "?" in the provider colour), never 0 % or 100 %.
+ * 1.3.0: the limit rings at the bottom of the rail, as a pure model. One ring per provider that reports limits, with one number:
+ * what is left of the limit with the least left. An unknown reading is `null` (a plain track), never 0 % or 100 %.
  */
 import { PROVIDER_REGISTRY } from './providers.gen';
 import type { ProviderId } from './providers';
-import { cardState, clampPercent, effectivePercent, limitWindowsOf, percentLeft, WINDOW_MINUTES, windowUnknown, type LimitWindow, type ProviderUsage, type UsageState, type UsageWindowKind } from './usage';
+import { cardState, clampPercent, effectivePercent, limitWindowsOf, percentLeft, WINDOW_MINUTES, windowUnknown, type LimitWindow, type ProviderUsage, type UsageState } from './usage';
 
-/** Maps onto the Ring primitive's `Tone` (`provider` draws in the provider colour). */
+/** Maps onto the Ring primitive's `Tone` (`provider`: enough is left, or it is not known). */
 export type RingTone = 'provider' | 'warning' | 'danger';
 
 export interface RingModel {
   provider: ProviderId;
   /** The account the ring reads; null when no card is eligible (the numbers then come from Agent-mode sessions, or are unknown). */
   accountId: string | null;
-  /** Remaining percent of the shortest window, or of the credits when nothing else is reported; null = unknown. */
-  outer: number | null;
-  /** Remaining percent of the week (else of the next longer window); of several weeks the one with the least left; null = unknown or none. */
-  inner: number | null;
-  outerKind: UsageWindowKind | null;
-  innerKind: UsageWindowKind | null;
   tone: RingTone;
-  /** Where the outer arc would be at an even rate until the reset, 0 to 100; null without a length or a reset. */
-  pace: number | null;
   /** The lowest of all windows with a length, or the credits when nothing else is reported; null when none is known. */
   critical: number | null;
   notices: number;
 }
 
-/** Tone from the remaining percent: provider colour at 30 % and above (and when unknown), warning under 30 %, danger under 10 %. */
+/** Tone from the remaining percent: plain at 30 % and above (and when unknown), warning under 30 %, danger under 10 %. */
 export function ringTone(remaining: number | null): RingTone {
   if (remaining === null || !Number.isFinite(remaining) || remaining >= 30) return 'provider';
   return remaining < 10 ? 'danger' : 'warning';
-}
-
-/** The share of the window still ahead: `(time left / window length) * 100`, clamped 0..100; null without a length or a reset. */
-export function paceRemaining(w: LimitWindow, nowMs: number): number | null {
-  const minutes = WINDOW_MINUTES[w.kind];
-  if (!minutes || !Number.isFinite(w.resetsAt) || w.resetsAt <= 0 || !Number.isFinite(nowMs)) return null;
-  const pace = ((w.resetsAt * 1000 - nowMs) / (minutes * 60_000)) * 100;
-  return Number.isFinite(pace) ? Math.min(100, Math.max(0, pace)) : null;
 }
 
 const timedWindows = (windows: readonly LimitWindow[]): LimitWindow[] => windows.filter((w) => WINDOW_MINUTES[w.kind] !== undefined);
@@ -81,27 +64,18 @@ function remainingOf(w: LimitWindow, card: ProviderUsage | null, nowMs: number):
   return 100 - effectivePercent(asWindow, nowMs);
 }
 
-/**
- * The numbers of a ring: what is left of the shortest window and of the week (else of the next longer one), and the lowest of all.
- * Of windows with the same length (the weeks of single models) the one with the least left counts. Without a length: the credits.
- */
-function readWindows(windows: readonly LimitWindow[], card: ProviderUsage | null, nowMs: number) {
+/** What is left of the window with the least left, null when none is known. Windows without a length (the credits) count only when no other is reported. */
+function leastLeft(windows: readonly LimitWindow[], card: ProviderUsage | null, nowMs: number): number | null {
   const timed = timedWindows(windows);
-  const counted = (timed.length ? timed : windows.filter((w) => w.kind === 'credits').slice(0, 1)).map((window) => ({ window, minutes: WINDOW_MINUTES[window.kind] ?? 0, left: remainingOf(window, card, nowMs) }));
-  const least = (rows: typeof counted) => rows.reduce<(typeof counted)[number] | null>((low, row) => (low === null || (row.left ?? Infinity) < (low.left ?? Infinity) ? row : low), null);
-  const lengths = [...new Set(counted.map((row) => row.minutes))].sort((a, b) => a - b);
-  const longer = lengths.slice(1);
-  const second = longer.find((minutes) => minutes === WINDOW_MINUTES['7d']) ?? longer[0];
-  const outer = least(counted.filter((row) => row.minutes === lengths[0]));
-  const inner = least(counted.filter((row) => row.minutes === second));
-  return { outer: outer?.window ?? null, inner: inner?.window ?? null, outerLeft: outer?.left ?? null, innerLeft: inner?.left ?? null, critical: least(counted)?.left ?? null };
+  const counted = timed.length ? timed : windows.filter((w) => w.kind === 'credits').slice(0, 1);
+  return counted.map((w) => remainingOf(w, card, nowMs)).reduce((least, left) => (left === null || (least !== null && least <= left) ? least : left), null);
 }
 
 /** The whole percent a ring or an account in one line names, from its lowest remaining percent; null = unknown. */
 export const shownLeft = (critical: number | null): number | null => (critical === null ? null : percentLeft(100 - critical));
 
 /** The lowest percent left on an account, the number its ring has; null = unknown. */
-export const accountLeft = (card: ProviderUsage, nowMs: number): number | null => shownLeft(readWindows(limitWindowsOf(card), card, nowMs).critical);
+export const accountLeft = (card: ProviderUsage, nowMs: number): number | null => shownLeft(leastLeft(limitWindowsOf(card), card, nowMs));
 
 const signedIn = (c: ProviderUsage): boolean => c.status !== 'signedOut' && c.status !== 'apiKey';
 
@@ -120,16 +94,11 @@ export function buildRings(i: { usage: UsageState; extra: Readonly<Record<string
     if (!hasCard && reported.length === 0) continue;
     const account = descriptor.limitsKind !== 'none' ? ringAccount(cards) : null;
     const windows = account ? limitWindowsOf(account) : reported;
-    const { outer, inner, outerLeft, innerLeft, critical } = readWindows(windows, account, i.nowMs);
+    const critical = leastLeft(windows, account, i.nowMs);
     rings.push({
       provider: id,
       accountId: account?.accountId ?? null,
-      outer: outerLeft,
-      inner: innerLeft,
-      outerKind: outer?.kind ?? null,
-      innerKind: inner?.kind ?? null,
       tone: ringTone(critical),
-      pace: outer && outerLeft !== null ? paceRemaining(outer, i.nowMs) : null,
       critical,
       notices: id === 'claude' ? (i.usage.notices?.length ?? 0) : 0,
     });
@@ -168,5 +137,5 @@ export function attentionCount(usage: UsageState, provider: ProviderId, swapPend
 /** The rings with an unknown one for Claude when no Claude account has a ring but its accounts have something to say. */
 export function withAttentionRing(rings: readonly RingModel[], attention: number): RingModel[] {
   if (attention === 0 || rings.some((r) => r.provider === 'claude')) return [...rings];
-  return [{ provider: 'claude', accountId: null, outer: null, inner: null, outerKind: null, innerKind: null, tone: 'provider', pace: null, critical: null, notices: 0 }, ...rings];
+  return [{ provider: 'claude', accountId: null, tone: 'provider', critical: null, notices: 0 }, ...rings];
 }
