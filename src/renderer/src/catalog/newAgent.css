@@ -33,6 +33,7 @@
 .new-agent__shelf-title { flex: none; margin: 0 auto 0 0; font-size: var(--text-lg); font-weight: var(--weight-semibold); line-height: 1.4; }
 /* The chip gives way before it. */
 .new-agent__all { flex: none; }
+.new-agent__shelf-head > .new-agent__base { flex: 0 1 auto; min-width: 0; }
 .new-agent__cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: var(--space-4) var(--space-5); }
 
 @container new-agent (max-width: 449px) {

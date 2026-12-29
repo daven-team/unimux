@@ -990,7 +990,7 @@
 {"language":"pt","key":"{n} s","params":{"n":"v164"},"out":"v164 s"}
 {"language":"en","key":"Instrukcje dla agenta","params":{},"out":"Instructions for an agent"}
 {"language":"pl","key":"Instrukcje dla agenta","params":{},"out":"Instrukcje dla agenta"}
-{"language":"de","key":"Instrukcje dla agenta","params":{},"out":"Anweisungen für einen Agenten"}
+{"language":"de","key":"Instrukcje dla agenta","params":{},"out":"Agenten anweisen"}
 {"language":"es","key":"Instrukcje dla agenta","params":{},"out":"Instrucciones para un agente"}
 {"language":"fr","key":"Instrukcje dla agenta","params":{},"out":"Instructions pour un agent"}
 {"language":"pt","key":"Instrukcje dla agenta","params":{},"out":"Instruções para um agente"}

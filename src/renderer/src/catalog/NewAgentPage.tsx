@@ -185,7 +185,7 @@ function ReadyAgents({ form, own }: { form: NewAgent; own: OwnItems }) {
     <section className="new-agent__shelf" aria-labelledby="agent-new-ready">
       <div className="new-agent__shelf-head">
         <h3 id="agent-new-ready" className="new-agent__shelf-title">{tr('Gotowi agenci')}</h3>
-        {base && <Chip testId="agent-new-base" removeLabel={tr('Usuń: {name}', { name: tr(base.title) })} onRemove={leaveBase}>{tr('Na podstawie: {name}', { name: tr(base.title) })}</Chip>}
+        {base && <Chip className="new-agent__base" testId="agent-new-base" removeLabel={tr('Usuń: {name}', { name: tr(base.title) })} onRemove={leaveBase}>{tr('Na podstawie: {name}', { name: tr(base.title) })}</Chip>}
         <Button size="sm" variant="ghost" className="new-agent__all" testId="agent-new-all" onClick={() => openReadyPage('agents')}>{tr('Zobacz wszystkich')}</Button>
       </div>
       <div ref={cards} className="new-agent__cards">
