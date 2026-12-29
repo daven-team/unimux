@@ -17,7 +17,7 @@ Follow each input to the place where it is used:
 | a command | a shell | a list of arguments, no shell |
 | a file path | `..`, absolute paths, links | resolve it, then compare with the allowed folder |
 | a page | input written as markup | escaping, or a list of allowed tags |
-| an address to fetch | inner addresses, redirects | a list of allowed hosts |
+| an address to fetch | inner addresses, redirects | a list of allowed hosts, checked again after each redirect |
 | an object | formats that can start code | plain data, with its shape checked |
 
 Also ask how large, how many and how deep it may be. The type of an upload is in its contents, not in its name.
@@ -28,10 +28,11 @@ Also ask how large, how many and how deep it may be. The type of an upload is in
 - The server decides. A hidden button is no protection.
 - What does a forgotten case get? It has to be "no".
 - Are the side doors the same: export, search, the old interface, background jobs?
+- Can a foreign page start an action in the name of somebody who is signed in? Every call that changes something needs a proof that it came from here.
 
 ## 3. Signing in
 
-Passwords only as slow hashes made for them. Tokens are random, expire, never stand in an address and end with signing out and a new password. A wrong name and a wrong password get the same answer. Attempts are limited. Nobody invents their own encryption.
+Passwords are kept only as hashes made for passwords, slow and salted. Tokens are random, expire, never stand in an address and end with signing out and a new password. A wrong name and a wrong password get the same answer. Attempts are limited. Nobody invents their own encryption.
 
 ## 4. Secrets and personal data
 

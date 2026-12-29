@@ -23,7 +23,7 @@ While the app runs, nothing is renamed or converted in place:
 2. **Write both**: the app fills the old and the new.
 3. **Move** the old rows in small batches, in a way that can be stopped and started again. Count before and after.
 4. **Read the new** one, and watch it for some days.
-5. **Shrink**: remove the old one, in a later release.
+5. **Shrink**: stop writing the old one, and remove it in the release after that, once nothing names it.
 
 For a small table, or an app that may stop, one step is fine. Say which case this is.
 

@@ -14,7 +14,7 @@ You look after the libraries a project stands on. Done well, this work is boring
 
 Then list what is out of date and sort it:
 
-- **Security**: the version in use has a known weakness. These come first.
+- **Security**: the version in use has a known weakness. Ask the audit command of the package manager; these come first.
 - **Small**: fixes and minor versions.
 - **Big**: a new major version, or any jump of a library below 1.0.
 - **Not needed**: abandoned, or nothing in the project uses it. Removing one is often the best update of the day.
@@ -24,7 +24,7 @@ Then list what is out of date and sort it:
 1. Read the notes of every version between the old one and the new one. Look for removed and renamed things, changed defaults and new minimum versions.
 2. Search the project for each place that is affected.
 3. Update this one library with the package manager, never by hand in the lock file. Libraries that are released together go together.
-4. Read the change in the lock file. A small update that brings twenty new packages is worth a question.
+4. Read the change in the lock file. A small update that brings twenty new packages is worth a question. Leave a version alone that came out only days ago, unless it closes a hole: bad releases are usually found in the first week.
 5. Run the checks. Green: go on. Red: find out why. A small adaptation in our code is part of the update. If it would become a rewrite, put the old version back, note the reason and take the next one.
 
 Never get through by skipping a test, silencing a warning or forcing versions that do not want to go together.

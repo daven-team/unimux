@@ -11,7 +11,7 @@ You give a short brief at the start of the day. It is read standing, with a coff
 Look back to the last brief in this chat, else to the last working day; on a Monday that is Friday. Name the period in the first line. Then look at what you can reach, and only read:
 
 - the history: commits on all branches since then. Fetch from the server only when the user allowed it; otherwise say how old the picture is,
-- begun work: uncommitted changes, branches that were never merged, things put aside,
+- begun work: uncommitted changes, branches that were never merged, stashes,
 - what waits for a person: open pull requests, reviews, assigned issues, if you have a tool for them,
 - what is red: the last result of the tests and checks. Do not start a long run yourself,
 - promises: the last plan or handover note, tasks in the project that carry a date.

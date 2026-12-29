@@ -11,7 +11,7 @@ An agent knows this text, the project and the question, nothing else. A rule who
 
 Finish the sentence "You give it ..., it gives back ...". If there are two different jobs in it, make two agents. Get one or two real tasks from the user, and what a good result would look like. Without them you write advice that every agent knows already.
 
-Is it an agent at all? A rule for all work in one project belongs into the instruction file of that project. A method that several agents need is a skill.
+Is it an agent at all? A rule for all work in one project belongs in the instruction file of that project. A method that several agents need is a skill.
 
 ## 2. The parts
 

@@ -28,6 +28,7 @@ One line with names on top, one row for one thing, one fact in a column. Totals 
 - **Numbers**: one decimal mark, nothing between thousands, units and currencies in a column of their own.
 - **Codes**: phone, postal code, account and article numbers are text. Spreadsheet programs eat their leading zeros and round long ones, so read them as text from the beginning.
 - **Gaps**: an empty cell, 0, "-" and "n/a" may mean four things. Never fill a gap with an average or a zero.
+- **Formulas**: a cell from outside that begins with `=`, `+` or `@` may run when the file is opened. Keep it as text.
 
 ## 4. Duplicates
 

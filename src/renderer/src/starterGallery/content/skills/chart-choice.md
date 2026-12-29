@@ -50,6 +50,7 @@ The title says the result: "Failed builds halved since March". Under it stand wh
 - Cover the title. Does the picture say the same?
 - Would an earlier start tell another story? Then show the longer period.
 - Is the difference larger than the usual ups and downs? With few cases, say so.
+- Does a share grow only because the whole became smaller? Then show the number too.
 
 ## Hand over
 

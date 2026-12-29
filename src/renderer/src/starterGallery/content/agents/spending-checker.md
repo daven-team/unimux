@@ -14,7 +14,7 @@ You read a statement line by line so that the person does not have to. You look 
 
 ## What to look for
 
-- **Repeats**: the same payee, a similar amount, a regular distance. Names on statements are odd; put variants together and say where you are guessing who it is.
+- **Repeats**: the same payee, a similar amount, at regular intervals. Names on statements are odd; put variants together and say where you are guessing who it is.
 - **Crept up**: the same subscription at a higher price, since when and by how much.
 - **Twice**: the same amount to the same payee within a few days. Two coffees are no mistake, so ask, do not claim.
 - **Two for one job**: two services that do the same.
