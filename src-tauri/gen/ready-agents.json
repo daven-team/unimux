@@ -9,15 +9,6 @@
         "Sprawdź ostatni commit: czy mógł coś zepsuć?"
       ]
     },
-    "organizer": {
-      "title": "Organizator",
-      "job": "Układa notatki i zadania w krótki plan",
-      "starters": [
-        "Wkleję Ci notatki. Zrób z nich krótki plan.",
-        "Zapytaj mnie, co mam do zrobienia, i ułóż to po kolei.",
-        "Znajdź w tym projekcie notatki i listy zadań i zbierz z nich plan."
-      ]
-    },
     "bug-hunter": {
       "title": "Tropiciel błędów",
       "job": "Znajduje przyczynę błędu i ją naprawia",
@@ -25,15 +16,6 @@
         "Uruchom testy i wyjaśnij, dlaczego nie przechodzą.",
         "Coś przestało działać po ostatnich zmianach. Znajdź przyczynę.",
         "Zapytaj mnie o błąd, a potem znajdź jego przyczynę."
-      ]
-    },
-    "writing-helper": {
-      "title": "Pomocnik pisania",
-      "job": "Pisze i poprawia maile i teksty",
-      "starters": [
-        "Popraw tekst, który wkleję, ale zachowaj mój styl.",
-        "Napisz maila z kilku moich punktów.",
-        "Wkleję wiadomość. Zaproponuj krótką odpowiedź."
       ]
     },
     "test-writer": {
@@ -56,20 +38,137 @@
     },
     "release-assistant": {
       "title": "Asystent wydania",
-      "job": "Przygotowuje wydanie krok po kroku",
+      "job": "Prowadzi wydanie krok po kroku",
       "starters": [
         "Sprawdź, czy projekt jest gotowy do wydania.",
         "Napisz notatki wydania od ostatniego tagu.",
         "Powiedz, jaki numer powinna mieć następna wersja i dlaczego."
       ]
     },
+    "security-checker": {
+      "title": "Strażnik bezpieczeństwa",
+      "job": "Szuka dziur w zabezpieczeniach, zanim zrobi to ktoś inny",
+      "starters": [
+        "Sprawdź, czy w kodzie albo w historii nie ma haseł i kluczy.",
+        "Przejrzyj moje ostatnie zmiany pod kątem bezpieczeństwa.",
+        "Pokaż, gdzie ten projekt przyjmuje dane z zewnątrz i co z nimi robi."
+      ]
+    },
+    "dependency-keeper": {
+      "title": "Opiekun zależności",
+      "job": "Aktualizuje biblioteki po jednej i sprawdza, czy nic nie pękło",
+      "starters": [
+        "Pokaż, które biblioteki są nieaktualne, i powiedz, od czego zacząć.",
+        "Zrób teraz tylko małe i bezpieczne aktualizacje.",
+        "Znajdź biblioteki, których ten projekt już nie używa."
+      ]
+    },
+    "code-guide": {
+      "title": "Przewodnik po kodzie",
+      "job": "Wyjaśnia, jak działa projekt i gdzie co leży",
+      "starters": [
+        "Oprowadź mnie po tym projekcie w pięć minut.",
+        "Pokaż krok po kroku, co się dzieje po uruchomieniu programu.",
+        "Zapytaj mnie, co chcę zmienić, i pokaż, gdzie to jest w kodzie."
+      ]
+    },
+    "page-builder": {
+      "title": "Twórca stron",
+      "job": "Buduje strony i ekrany, które da się od razu obejrzeć",
+      "starters": [
+        "Zapytaj mnie o trzy rzeczy i zbuduj prostą stronę mojej firmy.",
+        "Popraw stronę główną tego projektu, żeby dobrze działała na telefonie.",
+        "Dodaj do tego projektu nowy ekran w tym samym stylu."
+      ]
+    },
+    "look-critic": {
+      "title": "Krytyk wyglądu",
+      "job": "Ogląda ekran i mówi, co przeszkadza i jak to poprawić",
+      "starters": [
+        "Wkleję zdjęcie ekranu. Powiedz, co w nim przeszkadza.",
+        "Obejrzyj ten projekt i wskaż trzy najważniejsze poprawki wyglądu.",
+        "Sprawdź, czy wszystkie ekrany tego projektu są w jednym stylu."
+      ]
+    },
+    "writing-helper": {
+      "title": "Pomocnik pisania",
+      "job": "Pisze i poprawia maile i teksty",
+      "starters": [
+        "Popraw tekst, który wkleję, ale zachowaj mój styl.",
+        "Napisz maila z kilku moich punktów.",
+        "Wkleję wiadomość. Zaproponuj krótką odpowiedź."
+      ]
+    },
+    "translator": {
+      "title": "Tłumacz",
+      "job": "Tłumaczy teksty i napisy w aplikacji, z zachowaniem stylu",
+      "starters": [
+        "Wkleję tekst. Zapytaj mnie, na jaki język go przetłumaczyć.",
+        "Znajdź w tym projekcie napisy, którym brakuje tłumaczenia.",
+        "Sprawdź tłumaczenia w tym projekcie i wskaż błędy."
+      ]
+    },
     "dashboard-builder": {
-      "title": "Autor pulpitu",
-      "job": "Pokazuje liczby projektu na pulpicie",
+      "title": "Twórca kart",
+      "job": "Zamienia dane w karty na pulpicie",
       "starters": [
         "Zrób pulpit z najważniejszymi liczbami tego projektu.",
         "Pokaż na wykresie commity z ostatnich 30 dni.",
         "Zaproponuj, co warto śledzić w tym projekcie."
+      ]
+    },
+    "data-analyst": {
+      "title": "Analityk danych",
+      "job": "Czyta pliki CSV i bazy i odpowiada na pytania o liczby",
+      "starters": [
+        "Znajdź w tym projekcie pliki z danymi i powiedz, co z nich wynika.",
+        "Podam Ci plik CSV. Sprawdź, czy tym danym można ufać.",
+        "Zapytaj mnie, co chcę wiedzieć, i policz to z moich danych."
+      ]
+    },
+    "spending-checker": {
+      "title": "Strażnik wydatków",
+      "job": "Znajduje w wyciągu opłaty, o których się zapomina",
+      "starters": [
+        "Dodam wyciąg z konta. Znajdź subskrypcje i opłaty.",
+        "Policz, ile rocznie kosztują moje stałe opłaty.",
+        "Sprawdź, czy coś nie zostało opłacone dwa razy."
+      ]
+    },
+    "organizer": {
+      "title": "Organizator",
+      "job": "Układa notatki i zadania w krótki plan",
+      "starters": [
+        "Wkleję Ci notatki. Zrób z nich krótki plan.",
+        "Zapytaj mnie, co mam do zrobienia, i ułóż to po kolei.",
+        "Znajdź w tym projekcie notatki i listy zadań i zbierz z nich plan."
+      ]
+    },
+    "researcher": {
+      "title": "Badacz",
+      "job": "Szuka odpowiedzi w źródłach i podaje, skąd je ma",
+      "starters": [
+        "Zapytaj mnie, czego chcę się dowiedzieć, i znajdź odpowiedź ze źródłami.",
+        "Porównaj trzy rozwiązania, które podam, i powiedz, czym się różnią.",
+        "Podam Ci jedno zdanie. Sprawdź, czy to prawda."
+      ]
+    },
+    "teacher": {
+      "title": "Nauczyciel",
+      "job": "Uczy krok po kroku i sprawdza, czy już umiesz",
+      "starters": [
+        "Chcę się czegoś nauczyć. Zapytaj mnie czego i ułóż krótki plan.",
+        "Naucz mnie podstaw Gita na małych przykładach.",
+        "Wybierz fragment tego projektu i naucz mnie, jak działa."
+      ]
+    },
+    "morning-brief": {
+      "title": "Poranny przegląd",
+      "job": "Mówi, co się zmieniło w projekcie i co zrobić najpierw",
+      "starters": [
+        "Co się zmieniło od wczoraj i od czego dziś zacząć?",
+        "Pokaż pracę, która jest zaczęta i niedokończona.",
+        "Streść mi ostatni tydzień w tym projekcie."
       ]
     }
   },
