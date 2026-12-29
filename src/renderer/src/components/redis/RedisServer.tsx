@@ -126,7 +126,7 @@ function InfoSection({ title, section }: { title: string; section: RedisInfoSect
   return (
     <section data-testid="redis-info-card" className="redis-info">
       <h3>{title}</h3>
-      <Facts items={section.entries.map(([label, value]) => ({ label, value }))} />
+      <Facts longNames items={section.entries.map(([label, value]) => ({ label, value }))} />
     </section>
   );
 }

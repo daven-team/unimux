@@ -98,7 +98,7 @@ export function SqlHistoryPanel({ connectionId, onInsert, onRun }: { connectionI
         {found.slice(0, SHOWN).map((e) => {
           const sql = e.sql.replace(/\s+/g, ' ').slice(0, 400);
           return (
-            <div key={e.id} data-testid="db-history-item" data-state={hasFailedInHistory(e) ? 'error' : undefined} className="db-history-item" role="listitem" tabIndex={0} data-history-id={e.id}
+            <div key={e.id} data-testid="db-history-item" data-state={hasFailedInHistory(e) ? 'error' : undefined} className="ui-row db-history-item" role="listitem" tabIndex={0} data-history-id={e.id}
               title={`${e.sql}${e.error ? `\n\n${e.error}` : ''}`}
               onClick={(ev) => { if (ev.detail <= 1) onInsert(e.sql); }} onDoubleClick={(ev) => { ev.preventDefault(); onRun(e.sql); }}
               onKeyDown={(ev) => { if (ev.key === 'Enter' && ev.target === ev.currentTarget) { ev.preventDefault(); if (ev.shiftKey) onRun(e.sql); else onInsert(e.sql); } }}>

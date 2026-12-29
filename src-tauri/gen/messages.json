@@ -4385,7 +4385,6 @@
 "Nie udało się wczytać ikony.":["Could not load the icon.","Symbol konnte nicht geladen werden.","No se pudo cargar el icono.","Impossible de charger l’icône.","Não foi possível carregar o ícone."],
 "Nie udało się wczytać obrazka. Wybierz plik PNG, JPG, GIF, WebP lub SVG.":["Could not load the image. Choose a PNG, JPG, GIF, WebP or SVG file.","Bild konnte nicht geladen werden. Wähle eine PNG-, JPG-, GIF-, WebP- oder SVG-Datei.","No se pudo cargar la imagen. Elige un archivo PNG, JPG, GIF, WebP o SVG.","Impossible de charger l’image. Choisissez un fichier PNG, JPG, GIF, WebP ou SVG.","Não foi possível carregar a imagem. Escolha um ficheiro PNG, JPG, GIF, WebP ou SVG."],
 "Użyj inicjału":["Use initial","Initiale verwenden","Usar inicial","Utiliser l’initiale","Usar inicial"],
-"Podgląd na liście projektów":["Preview in projects list","Vorschau in der Projektliste","Vista previa en la lista de proyectos","Aperçu dans la liste des projets","Pré-visualização na lista de projetos"],
 "Kolor {color}":["Color {color}","Farbe {color}","Color {color}","Couleur {color}","Cor {color}"],
 "Nie udało się otworzyć wyboru folderu.":["Could not open the folder picker.","Ordnerauswahl konnte nicht geöffnet werden.","No se pudo abrir el selector de carpetas.","Impossible d’ouvrir le sélecteur de dossier.","Não foi possível abrir o seletor de pastas."],
 "Zwiń folder":["Collapse folder","Ordner zuklappen","Contraer carpeta","Replier le dossier","Recolher pasta"],

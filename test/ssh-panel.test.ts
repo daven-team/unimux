@@ -188,7 +188,7 @@ describe('hosts', () => {
     await click($('ssh-tile-w1')!.querySelector<HTMLElement>('[data-testid="ssh-host-edit"]'));
     await vi.waitFor(() => act(async () => expect($('ssh-editor')).not.toBeNull()));
     expect([$('right-panel')!.getAttribute('aria-label'), document.querySelector<HTMLInputElement>('[data-field="address"]')!.value]).toEqual(['web-1', '10.0.0.4']);
-    const buttons = () => [...$('ssh-editor')!.querySelectorAll<HTMLButtonElement>('.ui-detail-form__buttons button')].map((el) => [el.textContent, el.classList.contains('ui-button--primary')]);
+    const buttons = () => [...$('ssh-editor')!.querySelectorAll<HTMLButtonElement>('.ui-detail-form__buttons button')].map((el) => [el.getAttribute('aria-label') ?? el.textContent, el.classList.contains('ui-button--primary')]);
     const FOOT = [['Pliki', false], ['Zapisz', false], ['Połącz', true]];
     const isOff = () => ($('ssh-editor-save') as HTMLButtonElement).disabled || $('ssh-editor-save')!.getAttribute('aria-disabled') === 'true';
     expect([buttons(), isOff()]).toEqual([FOOT, true]);

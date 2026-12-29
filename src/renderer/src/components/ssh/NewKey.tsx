@@ -150,7 +150,7 @@ export function NewKey() {
       secondary={draft && <Button disabled={isBusy} onClick={cancelDraft}>{tr('Anuluj')}</Button>}>
       {isForNow && <NotKept />}
       {!draft && (
-        <SegmentedControl wrap testId="ssh-segmented" ariaLabel={tr('Nowy klucz')} value={way}
+        <SegmentedControl wrap testId="ssh-segmented" className="ssh-new-ways" ariaLabel={tr('Nowy klucz')} value={way}
           options={[{ value: 'generate', label: tr('Wygeneruj klucz') }, { value: 'file', label: tr('Importuj z pliku') }, { value: 'paste', label: tr('Wklej klucz') }]}
           onChange={(next) => { if (isBusy) return; if (next !== 'paste') setPrivateText(''); setWay(next as Way); setProblem(null); setWrong(null); }} />
       )}

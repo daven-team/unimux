@@ -24,7 +24,7 @@ function Message({ team, message }: { team: Team; message: AgentMessage }) {
       : { id: 'read', label: tr('Oznacz jako przeczytane'), disabled: busy, onSelect: () => void team.run('acknowledge_message', { messageId: id }) },
   ];
   return (
-    <article className="ui-card team-msg" data-testid={`team-message-${id}`}>
+    <article className="team-msg" data-testid={`team-message-${id}`}>
       <header>
         <Direction team={team} from={message.fromCellId} to={message.toCellId} />
         <time className="team-age" title={new Date(message.createdAt).toLocaleString(team.language)}>{clock(message.createdAt, team.language)}</time>

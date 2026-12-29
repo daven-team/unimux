@@ -12,6 +12,8 @@ import { promptReply, type PromptReply } from './promptReply';
 export function HostKeyPrompt({ cellId, prompt, respond, safeFocus = false }: { cellId: string; prompt: Extract<SshPrompt, { kind: 'hostKey' }>; respond?: (reply: PromptReply) => void; safeFocus?: boolean }) {
   const { tr } = useI18n();
   const [checked, setChecked] = useState(false);
+  // The question of an agent stands in a dialog, all others in a cell, a tab or a panel.
+  const size = safeFocus ? 'md' : 'sm';
   const send = respond ?? promptReply(cellId);
   const answer = (hostKey: 'once' | 'save' | 'replace') => send({ promptId: prompt.id, hostKey });
   const cancel = () => send({ promptId: prompt.id, cancel: true });
@@ -25,8 +27,8 @@ export function HostKeyPrompt({ cellId, prompt, respond, safeFocus = false }: { 
         <div className="ssh-kv"><span>{tr('Nowy odcisk')}</span>{fingerprint}</div>
         <Checkbox testId="ssh-prompt-confirm" checked={checked} onChange={setChecked} label={tr('Sprawdziłem nowy odcisk z administratorem serwera')} />
         <div className="ssh-actions">
-          <Button variant="primary" size="sm" autoFocus onClick={cancel}>{tr('Rozłącz')}</Button>
-          <Button testId="ssh-hostkey-replace" variant="danger" size="sm" disabled={!checked} onClick={() => answer('replace')}>{tr('Zastąp zapisany klucz')}</Button>
+          <Button variant="primary" size={size} autoFocus onClick={cancel}>{tr('Rozłącz')}</Button>
+          <Button testId="ssh-hostkey-replace" variant="danger" size={size} disabled={!checked} onClick={() => answer('replace')}>{tr('Zastąp zapisany klucz')}</Button>
         </div>
       </div>
     );
@@ -37,9 +39,9 @@ export function HostKeyPrompt({ cellId, prompt, respond, safeFocus = false }: { 
       {prompt.reason === 'newType' && <p className="ssh-card-text">{tr('Ten host ma już zapisany klucz innego typu ({types})', { types: prompt.knownTypes.join(', ') })}</p>}
       {fingerprint}
       <div className="ssh-actions">
-        <Button testId="ssh-hostkey-save" variant="primary" size="sm" autoFocus={!safeFocus} onClick={() => answer('save')}>{tr('Zaufaj i zapisz')}</Button>
-        <Button testId="ssh-hostkey-once" size="sm" onClick={() => answer('once')}>{tr('Tylko tym razem')}</Button>
-        <Button size="sm" autoFocus={safeFocus} onClick={cancel}>{tr('Anuluj')}</Button>
+        <Button size={size} autoFocus={safeFocus} onClick={cancel}>{tr('Anuluj')}</Button>
+        <Button testId="ssh-hostkey-once" size={size} onClick={() => answer('once')}>{tr('Tylko tym razem')}</Button>
+        <Button testId="ssh-hostkey-save" variant="primary" size={size} autoFocus={!safeFocus} onClick={() => answer('save')}>{tr('Zaufaj i zapisz')}</Button>
       </div>
     </div>
   );

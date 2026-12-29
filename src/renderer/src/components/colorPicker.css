@@ -8,3 +8,4 @@
 .color-grid { grid-template-columns: repeat(8, var(--switch-h)); }
 .color-custom { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); color: var(--text-secondary); font-size: var(--text-sm); white-space: nowrap; }
 .color-custom > .ui-input { width: 88px; font-family: var(--font-mono); }
+.color-pop > .ui-button { align-self: flex-start; margin-left: calc(-1 * var(--space-4)); }

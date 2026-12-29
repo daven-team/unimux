@@ -458,7 +458,7 @@ export function FilePane(p: PaneProps) {
             onContextMenu={(e) => { if (onEmptyPart(e)) onRowMenu(e, null); }}
             onMouseDown={onListMouseDown} onClickCapture={(e) => { if (swallowClick.current) { swallowClick.current = false; e.stopPropagation(); } }}>
             {upRow && (
-              <div data-testid="sftp-uprow" className={`sftp-uprow${over !== null && over === f.parentPath ? ' drop' : ''}`} role="row" title={tr('Folder nadrzędny')}
+              <div data-testid="sftp-uprow" className={`ui-row sftp-uprow${over !== null && over === f.parentPath ? ' drop' : ''}`} role="row" title={tr('Folder nadrzędny')}
                 {...(f.parentPath ? { 'data-folder-path': f.parentPath } : {})}
                 onDoubleClick={p.onUp} onContextMenu={(ev) => { ev.preventDefault(); ev.stopPropagation(); }}>
                 <span role="gridcell" className="sftp-col sftp-col-name"><span className="sftp-icon"><FolderIcon /></span><span className="sftp-name">..</span></span>
@@ -472,7 +472,7 @@ export function FilePane(p: PaneProps) {
               const kind = kindLabel(e);
               return (
                 <div key={e.path || `unsafe-${slot.index}`} id={`${id}-${slot.index}`} data-testid={`sftp-row-${p.side}-${e.name}`} data-state={p.cutPaths?.has(e.path) ? 'cut' : undefined} role="row" aria-rowindex={slot.index + 1} aria-selected={on}
-                  style={tracksStyle} className={`sftp-row${on ? ' on' : ''}${sel.focus === e.path ? ' focus' : ''}${e.unsafeName ? ' unsafe' : ''}${over === e.path && folder ? ' drop' : ''}${p.cutPaths?.has(e.path) ? ' cut' : ''}`}
+                  style={tracksStyle} className={`ui-row sftp-row${on ? ' on' : ''}${sel.focus === e.path ? ' focus' : ''}${e.unsafeName ? ' unsafe' : ''}${over === e.path && folder ? ' drop' : ''}${p.cutPaths?.has(e.path) ? ' cut' : ''}`}
                   data-path={e.path} data-name={e.name} {...(folder ? { 'data-folder-path': e.path } : {})}
                   draggable={!e.unsafeName} onDragStart={(ev) => onDragStart(ev, e)} onDragEnd={() => { activeDrag = null; setOver(null); }}
                   onClick={(ev) => onRowClick(ev, e)} onDoubleClick={() => open(e)} onContextMenu={(ev) => { ev.stopPropagation(); onRowMenu(ev, e); }}
@@ -503,7 +503,7 @@ export function FilePane(p: PaneProps) {
             {empty && <div className="sftp-empty-list">{filter ? tr('Brak wyników dla filtra') : tr('Folder jest pusty')}</div>}
             {marquee && <div className="sftp-marquee" style={marquee} aria-hidden />}
           </div>
-          <FootBar testId="sftp-status" className="sftp-foot"
+          <FootBar testId="sftp-status"
             count={<span role="status">{f.error ? <span data-testid="sftp-error" className="sftp-error">{f.error}</span>
               : f.loading ? tr('Wczytywanie…')
                 : [say(itemsText(rows.length)), ...(selected.length ? [say(selectedText(selected.length))] : []), ...(f.truncated ? [tr('Lista jest niepełna (za dużo elementów)')] : [])].join(' · ')}</span>}>

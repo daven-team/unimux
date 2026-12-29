@@ -14,6 +14,8 @@ type AuthKind = Extract<SshPrompt, { kind: 'passphrase' | 'password' | 'keyboard
  */
 export function AuthPrompt({ cellId, prompt, storage, respond, safeFocus = false }: { cellId: string; prompt: AuthKind; storage: SshVaultInfo['storage']; respond?: (reply: PromptReply) => void; safeFocus?: boolean }) {
   const { tr } = useI18n();
+  // The question of an agent stands in a dialog, all others in a cell, a tab or a panel.
+  const size = safeFocus ? 'md' : 'sm';
   const send = respond ?? promptReply(cellId);
   const fields = prompt.kind === 'keyboard' ? prompt.fields : [{ text: '', echo: false }];
   const [values, setValues] = useState<string[]>(() => fields.map(() => ''));
@@ -66,10 +68,11 @@ export function AuthPrompt({ cellId, prompt, storage, respond, safeFocus = false
         </span>
       )}
       {prompt.kind === 'sudo' && <p className="ssh-card-hint">{tr('Hasło sudo nie jest zapisywane.')}</p>}
+      {/* Instead of typing: under the field, so the answers fit one row in every language. */}
+      {prompt.kind === 'sudo' && prompt.canUseSaved && <Button size="sm" className="ssh-prompt-saved" onClick={useSaved}>{tr('Użyj zapisanego hasła logowania')}</Button>}
       <div className="ssh-actions">
-        <Button type="submit" variant="primary" size="sm">{tr('Połącz')}</Button>
-        {prompt.kind === 'sudo' && prompt.canUseSaved && <Button size="sm" onClick={useSaved}>{tr('Użyj zapisanego hasła logowania')}</Button>}
-        <Button size="sm" autoFocus={safeFocus} onClick={cancel}>{tr('Anuluj')}</Button>
+        <Button size={size} autoFocus={safeFocus} onClick={cancel}>{tr('Anuluj')}</Button>
+        <Button type="submit" variant="primary" size={size}>{tr('Połącz')}</Button>
       </div>
     </form>
   );

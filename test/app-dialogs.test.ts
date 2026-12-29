@@ -152,7 +152,7 @@ describe('the snippet variables', () => {
 });
 
 describe('the history', () => {
-  it('lists the conversations and the closed grids, and Esc closes it with a query typed in', async () => {
+  it('lists the conversations and the closed grids, and Esc clears the query, then closes it', async () => {
     await seedProject();
     await start();
     await act(async () => { store.setUi({ modal: { kind: 'history', projectId: 'p' } }); });
@@ -167,6 +167,9 @@ describe('the history', () => {
     expect(badges()).toEqual(['Terminal']);
     expect(await axeViolations(dialog)).toEqual([]);
     await typeInto(dialog.querySelector('input')!, 'zzz');
+    // Like in every search field: the first Esc clears it, the next one closes.
+    await press(dialog.querySelector('input')!, 'Escape');
+    expect([dialog.querySelector('input')!.value, store.getUi().modal?.kind]).toEqual(['', 'history']);
     await press(dialog.querySelector('input')!, 'Escape');
     expect(store.getUi().modal).toBeNull();
   });
@@ -177,7 +180,7 @@ describe('the history', () => {
     await act(async () => { store.setUi({ settingsActive: true, modal: { kind: 'history', projectId: 'p' } }); });
     await click(tid('dialog-history')!.querySelectorAll('[role="tab"]')[1]);
     expect(store.getUi().settingsActive).toBe(true);
-    await click(tid('dialog-history')!.querySelector('[role="listitem"] button')!);
+    await click(tid('dialog-history')!.querySelector('[role="listitem"]')!);
     expect(store.getUi()).toMatchObject({ settingsActive: false, modal: null });
     expect(store.getS().projects[0].tabs).toHaveLength(1);
   });

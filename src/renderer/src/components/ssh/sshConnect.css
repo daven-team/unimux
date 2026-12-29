@@ -48,12 +48,10 @@ html[data-window-shown='false'] .ssh-mark.active::after { animation-play-state: 
 .ssh-panel-status.failed .ssh-connect-error { color: var(--status-danger); }
 .ssh-clock { flex: none; color: var(--text-secondary); font-family: var(--font-mono); font-size: var(--text-xs); font-variant-numeric: tabular-nums; line-height: 18px; }
 
-.ssh-banner { max-height: 96px; margin: 0; padding: var(--space-4) var(--space-5); overflow: auto; background: var(--surface-sidebar); color: var(--text-secondary); font-family: var(--font-mono); font-size: var(--text-xs); white-space: pre-wrap; }
+.ssh-banner { width: auto; max-height: 96px; margin: var(--space-2) var(--space-5); }
 .ssh-connect-prompt { padding: var(--space-5); }
-/* The buttons of a login or host key question sit at the right end, like those of the footer bar below. */
-.ssh-connect-prompt .ssh-actions { justify-content: flex-end; }
 .ssh-connect.danger .ssh-connect-prompt { border-radius: var(--radius-lg); background: var(--status-danger-soft); }
-.ssh-connect-log { display: flex; flex-direction: column; gap: var(--space-1); max-height: 140px; margin: 0; padding: var(--space-4) var(--space-5); overflow: auto; background: var(--surface-sidebar); font-family: var(--font-mono); font-size: var(--text-xs); line-height: 1.5; list-style: none; user-select: text; }
+.ssh-connect-log { display: flex; flex-direction: column; gap: var(--space-1); max-height: 140px; margin: var(--space-2) var(--space-5); padding: var(--space-4) var(--space-5); overflow: auto; border-radius: var(--radius-sm); background: var(--surface-code); font-family: var(--font-mono); font-size: var(--text-xs); line-height: 1.5; list-style: none; user-select: text; }
 .ssh-connect-log li { display: flex; gap: var(--space-4); min-width: 0; color: var(--text-secondary); }
 .ssh-connect-log li span { min-width: 0; overflow-wrap: anywhere; }
 .ssh-connect-log time { flex: none; color: var(--text-muted); }
@@ -70,9 +68,9 @@ html[data-window-shown='false'] .ssh-mark.active::after { animation-play-state: 
   .ssh-phases, .ssh-panel-status { padding: var(--space-3) var(--space-4); }
   .ssh-phase { gap: var(--space-3); min-height: 20px; }
   .ssh-connect-prompt { padding: var(--space-4); }
-  .ssh-connect-log { max-height: 80px; padding: var(--space-3) var(--space-4); }
+  .ssh-connect-log { max-height: 80px; margin: var(--space-2) var(--space-4); padding: var(--space-3) var(--space-4); }
   .ssh-connect-log time { display: none; }
-  .ssh-banner { max-height: 48px; padding: var(--space-3) var(--space-4); }
+  .ssh-banner { max-height: 48px; margin: var(--space-2) var(--space-4); }
   .ssh-connect-actions { padding: var(--space-3) var(--space-4); }
 }
 /* A short cell: the checklist becomes one row of marks (the status line below names the phase). */
@@ -102,7 +100,7 @@ html[data-window-shown='false'] .ssh-mark.active::after { animation-play-state: 
   .ssh-phase, .ssh-panel-status-text strong { font-size: var(--text-md); }
   .ssh-panel-status { padding: var(--space-5) var(--space-6); }
   .ssh-connect-prompt { padding: var(--space-5) var(--space-6); }
-  .ssh-connect-log { max-height: 220px; padding: var(--space-4) var(--space-6); }
+  .ssh-connect-log { max-height: 220px; margin: var(--space-2) var(--space-6); }
   .ssh-connect-actions { padding: var(--space-4) var(--space-6); }
 }
 /* A host key or login question needs the room in a grid cell: the checklist steps aside while it is open (the status line stays). */

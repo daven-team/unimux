@@ -256,7 +256,7 @@ export const SshPanel = memo(function SshPanel() {
   return (
     <div data-testid="ssh-panel" className="sidebar-content ssh-panel">
       <div className="ssh-panel-top">
-        <SegmentedControl testId="ssh-sections" ariaLabel="SSH" value={section} options={[{ value: 'hosts', label: tr('Hosty'), testId: 'ssh-section-hosts' }, { value: 'keys', label: tr('Klucze'), testId: 'ssh-section-keys' }]}
+        <SegmentedControl testId="ssh-sections" className="ssh-sections" ariaLabel="SSH" value={section} options={[{ value: 'hosts', label: tr('Hosty'), testId: 'ssh-section-hosts' }, { value: 'keys', label: tr('Klucze'), testId: 'ssh-section-keys' }]}
           onChange={(next: SshSection) => { setQuery(''); setChosen([]); useSshStore.setState({ section: next }); }} />
         {!isEmpty && <SearchField testId="ssh-search" placeholder={tr('Szukaj')} aria-label={tr('Szukaj')} value={query} onChange={setQuery} />}
         {vault?.storage === 'unavailable' && <NotKept />}
@@ -277,7 +277,7 @@ export const SshPanel = memo(function SshPanel() {
         </div>
       )}
       {selected.length > 0 && (
-        <FootBar testId="ssh-panel-selection" className="ssh-panel-foot" count={selectedCount}>
+        <FootBar testId="ssh-panel-selection" count={selectedCount}>
           <Button variant="primary" size="sm" testId="ssh-open-grid" onClick={() => openGrid(selected)}>{tr('Otwórz siatkę')}</Button>
           <IconButton icon="close" size="sm" label={tr('Wyczyść zaznaczenie')} onClick={() => setChosen([])} />
         </FootBar>

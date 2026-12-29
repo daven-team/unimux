@@ -5,7 +5,7 @@ import { userAtEndpoint, type SshHost } from '../../../../shared/ssh';
 import { hostRows, type HostRow } from '../../../../shared/sshView';
 import { useI18n } from '../../i18n';
 import { openNewForm } from '../../shell/formStore';
-import { Button, EmptyState, SearchField } from '../../ui';
+import { Button, EmptyState, SearchField, SectionLabel } from '../../ui';
 import { TreeRow } from '../../ui/TreeRow';
 import { HostIcon } from '../ssh/HostIcon';
 
@@ -46,7 +46,7 @@ export function HostPicker({ hosts, currentHostId, onPick, onCancel }: { hosts: 
           const name = group.head ? group.head.name ?? tr('Bez grupy') : undefined;
           return (
             <div key={group.head?.key ?? ''} role={name ? 'group' : 'presentation'} aria-label={name}>
-              {name && <div data-testid="sftp-picker-group-name" className="sftp-picker-group-name" aria-hidden>{name}</div>}
+              {name && <div aria-hidden><SectionLabel testId="sftp-picker-group-name">{name}</SectionLabel></div>}
               {group.hosts.map(option)}
             </div>
           );

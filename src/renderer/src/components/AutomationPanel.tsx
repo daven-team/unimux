@@ -24,6 +24,7 @@ import { Button } from '../ui/Button';
 import { Item } from '../ui/Item';
 import { ITEM_FOCUS_ATTR, PanelList } from '../ui/Panel';
 import { Problem } from '../ui/Problem';
+import { SectionLabel } from '../ui/SectionLabel';
 import type { MenuItem } from '../ui/types';
 import { PanelEmpty } from './PanelEmpty';
 import './teamPanel.css';
@@ -58,7 +59,7 @@ function Messages({ team, onOpen }: { team: Team; onOpen(cellId: string): void }
   if (threads.length === 0) return null;
   return (
     <section>
-      <h3 className="team-heading">{tr('Wiadomości')}</h3>
+      <SectionLabel as="h3">{tr('Wiadomości')}</SectionLabel>
       <PanelList ariaLabel={tr('Wiadomości')} className="team-rows">
         {threads.map(({ cellId, last }) => (
           <Item key={cellId} testId={`team-thread-${cellId}`} className="team-row" onClick={() => onOpen(cellId)} media={<Mark team={team} cellId={last.fromCellId} size={16} />}

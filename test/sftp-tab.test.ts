@@ -291,6 +291,32 @@ describe('both sides', () => {
 });
 
 describe('one side at a time under 640 px', () => {
+  it('the head of the transfers keeps their count and clears the finished ones from its menu', async () => {
+    const finished = () => [...$('sftp-transfers-head')!.querySelectorAll('button')].map((b) => b.textContent);
+    const shown = { transfers: [transfer('done'), transfer('running', 't2')], transfersOpen: true };
+    await show({ ...connected, ...shown }, 900);
+    expect([finished(), !!$('sftp-transfers-head')!.querySelector('[role="meter"]')]).toEqual([['Wyczyść zakończone', ''], true]);
+    await mounted.unmount();
+    await show({ ...connected, ...shown }, 560);
+    expect([finished(), !!$('sftp-transfers-head')!.querySelector('[role="meter"]'), $('sftp-transfers-head')!.textContent]).toEqual([['', ''], false, expect.stringContaining('1 z 2 plików')]);
+    await click($('sftp-transfers-head')!.querySelector('[aria-haspopup="menu"]'));
+    expect(menu()).toEqual(['Wyczyść zakończone']);
+  });
+
+  it('a path shows its end again when the pane changes its width', async () => {
+    const observed = new Map<Element, () => void>();
+    const Real = globalThis.ResizeObserver;
+    vi.stubGlobal('ResizeObserver', class { constructor(private readonly call: () => void) {} observe(el: Element) { observed.set(el, this.call); } unobserve() {} disconnect() {} });
+    try {
+      await show(connected, 900);
+      const line = $('sftp-crumbs', pane('remote'))!.firstElementChild as HTMLElement;
+      Object.defineProperty(line, 'scrollWidth', { value: 400, configurable: true });
+      line.scrollLeft = 0;
+      await run(() => observed.get(line)!());
+      expect([line.scrollLeft, line.classList.contains('cut')]).toEqual([400, true]);
+    } finally { vi.stubGlobal('ResizeObserver', Real); }
+  });
+
   it('shows the server first, turns with the switch and sends with a button', async () => {
     await show(connected, 560);
     const isAway = (side: 'local' | 'remote') => pane(side).classList.contains('away');

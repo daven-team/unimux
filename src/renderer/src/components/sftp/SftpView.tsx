@@ -494,8 +494,8 @@ export function SftpView() {
         <h3>{session.state === 'error' ? tr('Nie udało się połączyć') : tr('Rozłączono')}</h3>
         {sessionError && <p data-testid="sftp-error" className="sftp-error">{tr(sessionError.key, sessionError.params)}</p>}
         <div className="ssh-actions">
-          {host && <Button variant="primary" onClick={() => void connectSftp(host.id)}>{tr('Połącz ponownie')}</Button>}
           <Button onClick={openHostPicker}>{tr('Wybierz host')}</Button>
+          {host && <Button variant="primary" onClick={() => void connectSftp(host.id)}>{tr('Połącz ponownie')}</Button>}
         </div>
       </div>
     );
@@ -550,7 +550,7 @@ export function SftpView() {
           dropDisabled={!connected || !!remotePlaceholder} placeholder={remotePlaceholder} />
       </div>
       <span data-testid="sftp-transfers-said" className="sr-only" role="status">{said}</span>
-      <TransferPanel />
+      <TransferPanel isNarrow={width > 0 && width < 640} />
       {perms && sessionId && connected && (
         <PermissionsDialog sessionId={sessionId} entries={perms} sudo={session?.sudo === true} onClose={(changed) => { setPerms(null); if (changed) void remote.refresh(); }} />
       )}

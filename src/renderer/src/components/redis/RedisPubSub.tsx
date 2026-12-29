@@ -8,7 +8,8 @@ import { useI18n } from '../../i18n';
 import { toast } from '../../store';
 import { CopyButton } from '../CopyButton';
 import { pubsubOf, resultText, setPaused, updatePubSub, useRedisStore, withTab } from '../../redis/redisClient';
-import { Button, Checkbox, IconButton, Input, SearchField } from '../../ui';
+import { Button, Checkbox, Chip, IconButton, Input, SearchField } from '../../ui';
+import { cx } from '../../ui/cx';
 import { FootBar } from '../../ui/FootBar';
 import { Problem } from '../../ui/Problem';
 import { DataText, preview, VirtualList } from './common';
@@ -68,12 +69,12 @@ export default function RedisPubSub({ tabId, sessionId, readOnly }: RedisViewPro
       />
       <form className="redis-bar" onSubmit={(e) => { e.preventDefault(); void subscribe(hasGlob ? 'patterns' : 'channels'); }}>
         <Input testId="redis-sub-input" className="redis-sub-input" value={target} placeholder={tr('Kanał lub wzorzec')} aria-label={tr('Kanał lub wzorzec')} onChange={setTarget} />
-        <Button testId="redis-sub" type="submit" disabled={!target.trim()}>{tr('Subskrybuj')}</Button>
+        <Button className="redis-bar-send" testId="redis-sub" type="submit" disabled={!target.trim()}>{tr('Subskrybuj')}</Button>
       </form>
       {(state?.channels.length || state?.patterns.length) ? (
         <div className="redis-chips" aria-label={tr('Subskrypcje')}>
-          {state.channels.map((c) => <Chip key={`c${redisDataKey(c)}`} data={c} kind={tr('kanał')} onRemove={() => void unsubscribe('channels', c)} />)}
-          {state.patterns.map((p) => <Chip key={`p${redisDataKey(p)}`} data={p} kind={tr('wzorzec')} onRemove={() => void unsubscribe('patterns', p)} />)}
+          {state.channels.map((c) => <Subscription key={`c${redisDataKey(c)}`} data={c} kind={tr('kanał')} onRemove={() => void unsubscribe('channels', c)} />)}
+          {state.patterns.map((p) => <Subscription key={`p${redisDataKey(p)}`} data={p} kind={tr('wzorzec')} onRemove={() => void unsubscribe('patterns', p)} />)}
         </div>
       ) : null}
       {state?.error && <Problem className="db-problem">{state.error}</Problem>}
@@ -85,7 +86,7 @@ export default function RedisPubSub({ tabId, sessionId, readOnly }: RedisViewPro
         <form className="redis-bar redis-publish" onSubmit={(e) => { e.preventDefault(); void publish(); }}>
           <Input testId="redis-pub-channel" className="redis-pub-channel" value={channel} placeholder={tr('Kanał')} aria-label={tr('Kanał')} onChange={setChannel} />
           <Input testId="redis-pub-message" className="redis-pub-message" value={message} placeholder={tr('Wiadomość')} aria-label={tr('Wiadomość')} onChange={setMessage} />
-          <Button testId="redis-publish-btn" type="submit" disabled={!channel}>{tr('Opublikuj')}</Button>
+          <Button className="redis-bar-send" testId="redis-publish-btn" type="submit" disabled={!channel}>{tr('Opublikuj')}</Button>
         </form>
       )}
       <FootBar testId="redis-foot" count={<>
@@ -101,19 +102,14 @@ export default function RedisPubSub({ tabId, sessionId, readOnly }: RedisViewPro
   );
 }
 
-function Chip({ data, kind, onRemove }: { data: RedisData; kind: string; onRemove: () => void }) {
+function Subscription({ data, kind, onRemove }: { data: RedisData; kind: string; onRemove: () => void }) {
   const { tr } = useI18n();
-  return (
-    <span data-testid="redis-sub-chip" className="redis-sub-chip" title={kind}>
-      <span className="redis-dim">{kind}</span> <DataText data={data} />
-      <IconButton size="sm" icon="close" label={tr('Anuluj subskrypcję {name}', { name: redisDataDisplay(data) })} onClick={onRemove} />
-    </span>
-  );
+  return <Chip testId="redis-sub-chip" title={kind} onRemove={onRemove} removeLabel={tr('Anuluj subskrypcję {name}', { name: redisDataDisplay(data) })}>{kind} <DataText data={data} className="redis-strong" /></Chip>;
 }
 
 function MessageRow({ index, m, current, onPick }: { index: number; m: RedisPubSubRow; current: boolean; onPick: () => void }) {
   return (
-    <div data-testid={`redis-msg-${index}`} className={`redis-msg-row ${current ? 'current' : ''}`} onClick={onPick}>
+    <div data-testid={`redis-msg-${index}`} className={cx('ui-row redis-msg-row', current && 'is-selected')} onClick={onPick}>
       <span className="redis-mono redis-dim">{clockTime(m.time)}</span>
       <span className="redis-msg-channel"><DataText data={m.channel} />{m.pattern !== undefined && <span className="redis-msg-pattern">{redisDataDisplay(m.pattern)}</span>}</span>
       <span className="redis-msg-payload">{isBinaryData(m.payload.data) && <span data-testid="redis-bin" className="redis-bin">bin</span>}{preview(m.payload.data, 400)}</span>

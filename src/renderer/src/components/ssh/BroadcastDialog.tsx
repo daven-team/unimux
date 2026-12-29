@@ -72,7 +72,7 @@ export function BroadcastDialog({ projectId, tabId }: { projectId: string; tabId
           </div>
           <ul data-testid="ssh-targets" className="ssh-targets">
             {rows.map((r) => (
-              <li key={r.cellId} data-state={r.enabled ? undefined : 'disabled'}>
+              <li key={r.cellId} className="ui-row" data-state={r.enabled ? undefined : 'disabled'}>
                 <Checkbox className="ssh-target" disabled={!r.enabled} checked={r.enabled && !unchecked.has(r.cellId)}
                   onChange={(on) => setUnchecked((u) => { const n = new Set(u); if (on) n.delete(r.cellId); else n.add(r.cellId); return n; })}
                   label={<span className="ssh-target-text"><span className="ssh-target-name">{r.label}</span><span className="ssh-target-endpoint">{r.endpoint}</span></span>} />
