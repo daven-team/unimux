@@ -170,7 +170,7 @@ describe('the small chat', () => {
     await press(document.activeElement!, 'Escape');
     await emit('chat:threads', { upserts: [thread('boss', { agentRef: 'builtin:claude' }), thread('asked', begunBy('boss')), thread('copy', begunBy('b'))], removed: [] });
     await click('small-chat-chats');
-    expect([by('small-chat-thread-asked')!.textContent, by('small-chat-thread-copy')]).toEqual(['Czat askedsklep', null]);
+    expect([by('small-chat-thread-asked')!.textContent, by('small-chat-thread-copy')]).toEqual(['Czat askedNowa odpowiedź · sklep', null]);
     await emit('chat:threads', { upserts: [], removed: ['boss', 'asked', 'copy'] });
     await click('small-chat-thread-b');
     await settle();

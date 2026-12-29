@@ -1,6 +1,7 @@
 /** The head of a chat: whose it is, what it is called, the model it runs, and behind one button what else can be done with it. */
 import { useEffect, useState, type JSX, type ReactNode } from 'react';
 import type { ChatThread, ModelChoice, PermissionLevel } from '../../../shared/chat';
+import { makerOf } from '../../../shared/chatList';
 import { providerDisplayName, type ProviderId } from '../../../shared/providers';
 import { useI18n } from '../i18n';
 import { rememberOwnDefault } from '../models/choice';
@@ -123,8 +124,8 @@ function Head({ agentRef, provider, thread, title, chip, model, menu, isCompact 
   const isOpen = useFrame((frame) => isTabShown(frame, 'agent'));
   const maker = useThread(thread?.spawn?.byThreadId ?? null);
   const back = maker && <ParentLink threadId={maker.id} />;
-  // A copy of an agent is a part of the chat that started it. The chat of another agent is its own: it begins with who that is.
-  const isPart = maker?.agentRef === agentRef;
+  // A copy of an agent is a part of the chat that started it until the user writes in it. Any other chat is its own: it begins with who that is.
+  const isPart = thread !== undefined && makerOf(thread, () => maker ?? undefined) !== undefined;
   const who = (
     <>
       {isPart && back}

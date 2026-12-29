@@ -165,6 +165,8 @@ describe('header of a thread', () => {
     expect(first()).toBe(q('chat-agent'));
     await show({ agentRef: 'builtin:codex', provider: 'codex', spawn: { byThreadId: 'boss', rootThreadId: 'boss', depth: 1 } });
     expect(first()).toBe(q('chat-parent'));
+    await show({ agentRef: 'builtin:codex', provider: 'codex', userWrote: true, spawn: { byThreadId: 'boss', rootThreadId: 'boss', depth: 1 } });
+    expect([first(), q('chat-parent') !== null]).toEqual([q('chat-agent'), true]);
     await show({ spawn: { byThreadId: 'boss', rootThreadId: 'boss', depth: 1 } });
     await click(q('chat-parent'));
     expect(ui.useAgentUi.getState().visibleThreadId).toBe('boss');

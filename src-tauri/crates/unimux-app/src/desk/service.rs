@@ -12,7 +12,7 @@ use parking_lot::{Condvar, Mutex};
 use serde_json::{Value, json};
 use unimux_catalog::AgentScope;
 use unimux_chat::conductor::agent_name;
-use unimux_chat::{ApprovalNews, ApprovedBy, ChatThread, LimitWindow, OpenApproval, RequestId, ThreadFilter, ThreadId};
+use unimux_chat::{ApprovalNews, ApprovedBy, ChatThread, LimitWindow, OpenApproval, RequestId, ThreadId};
 use unimux_core::features::FeatureId;
 use unimux_ipc::Scope;
 use unimux_ipc::guard::DESK_CHAT;
@@ -84,7 +84,7 @@ pub struct Facts {
     pub language: String,
     /// None before anything used the chats in this run.
     pub threads: Vec<ChatThread>,
-    /// Whose the chats are that were put away, by their ids.
+    /// Whose the chats are that were put away and that started an open one, by their ids.
     pub archived: HashMap<String, String>,
     pub agents: Vec<Agent>,
     /// The names of the agents of the chats that are not in the list.
@@ -380,9 +380,8 @@ fn collect(ctx: &AppContext, behaviour: Behaviour, is_in_front: bool, agents: Op
     let agent = |entry| agent_from(ctx, &state, &language, entry);
     let taskbar = ctx.os.get().map(|os| &os.taskbar);
     let cells = taskbar.map(|taskbar| taskbar.busy_cells()).unwrap_or_default();
-    let every = ThreadFilter { include_archived: true, ..ThreadFilter::default() };
-    let threads = chat.as_ref().map(|chat| chat.list(&every)).unwrap_or_default();
-    let (archived, threads): (Vec<_>, Vec<_>) = threads.into_iter().partition(|thread| thread.archived);
+    let threads = chat.as_ref().map(|chat| chat.list(&Default::default())).unwrap_or_default();
+    let archived = archived_makers(&threads, |id| chat.as_ref()?.thread(id));
     let agents = agents
         .unwrap_or_else(|| ctx.catalog.get().map(|c| c.list_every_agent().into_iter().map(agent).collect()).unwrap_or_default());
     let unknown = threads.iter().map(|t| &t.agent_ref).filter(|own| !agents.iter().any(|agent| agent.agent_ref == **own));
@@ -397,7 +396,7 @@ fn collect(ctx: &AppContext, behaviour: Behaviour, is_in_front: bool, agents: Op
     Facts {
         now: unimux_core::time::now_ms(),
         threads,
-        archived: archived.into_iter().map(|thread| (thread.id.0, thread.agent_ref)).collect(),
+        archived,
         agents,
         names,
         asks: chat.as_ref().map(|chat| chat.pending_all()).unwrap_or_default(),
@@ -416,6 +415,16 @@ fn collect(ctx: &AppContext, behaviour: Behaviour, is_in_front: bool, agents: Op
         control: None,
         chat: None,
     }
+}
+
+/// See [`Facts::archived`]. Only the chats that may be a copy ask for theirs: the archive has no end.
+fn archived_makers(threads: &[ChatThread], find: impl Fn(&ThreadId) -> Option<ChatThread>) -> HashMap<String, String> {
+    let open: HashSet<&str> = threads.iter().map(|thread| thread.id.0.as_str()).collect();
+    let spawned = threads.iter().filter(|thread| !thread.user_wrote).filter_map(|thread| thread.spawn.as_ref());
+    let makers: HashSet<&str> =
+        spawned.filter_map(|spawn| spawn.by_thread_id.as_deref()).filter(|id| !open.contains(id)).collect();
+    let found = makers.into_iter().filter_map(|id| find(&ThreadId(id.into())));
+    found.filter(|maker| maker.archived).map(|maker| (maker.id.0, maker.agent_ref)).collect()
 }
 
 /// The colour of an agent, `#rrggbb`; `None` while nobody has read the agents.
@@ -1184,6 +1193,37 @@ mod tests {
         assert!(!run(true, false, "desk=on"));
         assert_eq!(run(true, true, "desk=on"), cfg!(windows));
         assert!(!run(false, false, "desk=off"));
+    }
+
+    #[test]
+    fn only_the_makers_of_open_chats_are_looked_up_in_the_archive() {
+        let thread = |id: &str, more: Value| -> ChatThread {
+            let mut thread = json!({
+                "id": id, "agentRef": "builtin:claude", "projectId": "p", "cwd": "C:/p", "title": id, "titleSource": "auto",
+                "provider": "claude", "model": null, "permission": "ask", "status": "idle", "createdAt": 1, "updatedAt": 1,
+            });
+            thread.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            serde_json::from_value(thread).unwrap()
+        };
+        let by = |id: &str, by: &str, wrote: bool| {
+            thread(id, json!({ "userWrote": wrote, "spawn": { "byThreadId": by, "depth": 1, "at": 1 } }))
+        };
+        let open = [
+            thread("a", json!({})),
+            by("b", "a", false),
+            by("c", "old", false),
+            by("d", "old", false),
+            by("e", "talked", true),
+            by("f", "gone", false),
+        ];
+        let asked = std::cell::RefCell::new(Vec::new());
+        let found = archived_makers(&open, |id| {
+            asked.borrow_mut().push(id.0.clone());
+            (id.0 == "old").then(|| thread("old", json!({ "archived": true })))
+        });
+        asked.borrow_mut().sort();
+        assert_eq!(*asked.borrow(), ["gone", "old"]);
+        assert_eq!(found, HashMap::from([("old".to_string(), "builtin:claude".to_string())]));
     }
 
     /// The pill of the control is there without the dock and the island, and only with its switch.

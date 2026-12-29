@@ -1,7 +1,7 @@
 /** The rows of single chats: with the face of their agent and what is going on, or as one line under their agent. */
 import { useRef, useState, type MouseEvent } from 'react';
 import type { ChatThread } from '../../../shared/chat';
-import { factsOfThread, hasNews, lineOf, saidAt, timeLabel, timeWords, workingHelpers, type ListLine, type NeedRow } from '../../../shared/chatList';
+import { factsOfThread, hasNews, isUnseen, letters, lineOf, saidAt, timeLabel, timeWords, workingHelpers, type ListLine, type NeedRow } from '../../../shared/chatList';
 import { limitTimeText } from '../../../shared/limitReset';
 import { markOf } from '../../../shared/stateMarks';
 import { useAgentLooks } from '../catalog/agentLooks';
@@ -79,7 +79,8 @@ export function ChatRow({ thread, threads, question, hasTitle = false, project, 
       at={saidAt(thread)}
       now={now}
       asks={line?.tone === 'attention'}
-      unread={thread.unread}
+      unread={letters(thread)}
+      isUnseen={isUnseen(thread)}
       isWorking={line?.state === 'working'}
       selected={isSelected}
       onClick={() => goToThread(thread.id)}
@@ -142,11 +143,13 @@ export function SubChatRow({ thread, now, level = 2, isAlone = false, project }:
   const mark = faceMark(line);
   const at = saidAt(thread);
   const isWorking = line?.state === 'working';
-  const label = [shownTitle, ...(project ? [project] : []), ...(line && (mark || isWorking) ? [line.words] : []), ...(thread.unread > 0 ? [tr('Nieprzeczytane: {count}', { count: thread.unread })] : []), timeWords(at, now, language, tr)].join(', ');
+  const unread = letters(thread);
+  const isNew = isUnseen(thread);
+  const label = [shownTitle, ...(project ? [project] : []), ...(line && (mark || isWorking) ? [line.words] : []), ...(unread > 0 ? [tr('Nieprzeczytane: {count}', { count: unread })] : isNew ? [tr('Nowa odpowiedź')] : []), timeWords(at, now, language, tr)].join(', ');
   return (
     <Item
       ref={row}
-      className={cx('list-sub', hasNews(thread) && 'is-news')}
+      className={cx('list-sub', (hasNews(thread) || isNew) && 'is-news')}
       aria-level={level}
       aria-label={isRenaming ? undefined : label}
       testId={`thread-item-${thread.id}`}
@@ -172,7 +175,7 @@ export function SubChatRow({ thread, now, level = 2, isAlone = false, project }:
           <>
             {project && <span className="list-sub__project" title={project} data-testid="list-sub-project">{project}</span>}
             {mark ? <StatusMark kind={mark} />
-              : thread.unread > 0 || isWorking ? <RowState unread={thread.unread} isWorking={isWorking} />
+              : unread > 0 || isWorking || isNew ? <RowState unread={unread} isWorking={isWorking} isUnseen={isNew} />
                 : <span>{timeLabel(at, now, language, tr)}</span>}
           </>
         )}

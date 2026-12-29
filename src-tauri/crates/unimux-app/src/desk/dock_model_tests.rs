@@ -287,6 +287,64 @@ fn a_chat_that_another_agent_started_is_one_of_its_own_agent() {
 }
 
 #[test]
+fn a_click_opens_the_last_words_nobody_saw_but_first_the_letter_the_seat_counts() {
+    let who = ALL[0];
+    let quiet = |id, at| chat(id, who, at, started_by("gone", json!({ "unread": 1 })));
+    let mut lab = Lab::new(vec![chat("own", who, 5, json!({})), quiet("answer", 9)]);
+    lab.facts.watched = [ThreadId("own".into())].into();
+    lab.view();
+    lab.facts.watched.clear();
+    let click = json!({ "what": "open", "key": who });
+    assert_eq!(thread_of(lab.act(click.clone())), "answer");
+    lab.set(chat("own", who, 5, json!({ "unread": 1 })));
+    assert_eq!((lab.view().seats[0].count, thread_of(lab.act(click.clone()))), (Some(1), "own".into()));
+    // An old one stands under a newer chat.
+    lab.set(chat("own", who, 10, json!({})));
+    assert_eq!(thread_of(lab.act(click)), "own");
+}
+
+#[test]
+fn chats_of_other_agents_alone_bring_a_dock_only_while_they_have_something_to_say() {
+    let who = "unimux:ola";
+    let of = |more| chat("h", who, 2, started_by("gone", more));
+    let mut lab = Lab::new(vec![of(json!({ "unread": 1 }))]);
+    assert!(lab.none() && !has_somebody(&lab.facts));
+    lab.set(of(works()));
+    assert!(has_somebody(&lab.facts));
+    assert_eq!(lab.keys(), [who]);
+    lab.set(of(json!({ "unread": 1 })));
+    assert_eq!(lab.keys(), [who], "it goes after its last seconds");
+    lab.hover(true);
+    lab.wait(LEAVES_MS);
+    assert_eq!(lab.keys(), [who], "and never under the pointer");
+    lab.hover(false);
+    assert!(lab.none());
+    // Its chat is open beside the dock.
+    lab.set(of(works()));
+    lab.view();
+    lab.set(of(json!({})));
+    lab.talks(at("h"));
+    lab.wait(2 * LEAVES_MS);
+    assert_eq!(lab.keys(), [who]);
+    // Whoever takes everybody off keeps the dock for a chat of their own.
+    lab.talks(None);
+    lab.view();
+    lab.wait(LEAVES_MS);
+    lab.facts.behaviour.dock.pins = Some(vec![]);
+    lab.set(chat("mine", ALL[0], 3, json!({})));
+    assert_eq!(lab.keys().len(), 0);
+}
+
+#[test]
+fn whoever_the_user_writes_to_is_used_whoever_began_the_chat() {
+    let talked = |by: Value| chat("h", "unimux:ola", 9, json!({ "spawn": by }));
+    let by = json!({ "byThreadId": "a", "depth": 1, "at": 1 });
+    let threads = [chat("a", ALL[0], 1, json!({})), talked(by), chat("q", ALL[1], 99, started_by("a", json!({})))];
+    assert_eq!(used_last(threads.iter()), [ALL[0], "unimux:ola"]);
+    assert_eq!(Lab::new(threads.into()).keys(), [ALL[0], "unimux:ola"]);
+}
+
+#[test]
 fn a_copy_of_an_agent_stays_with_the_chat_that_started_it() {
     let mut lab = Lab::new(vec![chat("a", ALL[0], 1, json!({})), chat("copy", ALL[0], 9, started_by("a", works()))]);
     let click = json!({ "what": "open", "key": ALL[0] });

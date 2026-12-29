@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEve
 import { groupRowOf, homeOf, stepTarget, type RowTarget } from '../../../shared/agentGroups';
 import { agentLabel, agentMark } from '../../../shared/agentNames';
 import { agentModeSettingsOf, shownThreadsOf, type ChatThread } from '../../../shared/chat';
-import { archivedChats, channelKey, chatsUnder, chatToOpen, listRows, saidAt, searchRows, spokenFor, unreadChats, type AgentRow, type ListRow as Row, type SubChats } from '../../../shared/chatList';
+import { answersOf, archivedChats, channelKey, chatsUnder, chatToOpen, isUnseen, letters, listedChats, listRows, saidAt, searchRows, spokenFor, unreadChats, type AgentRow, type ListRow as Row, type SubChats } from '../../../shared/chatList';
 import { agentsOf, type ConductorChannel } from '../../../shared/conductor';
 import { providerDisplayName } from '../../../shared/providers';
 import { formatUsd } from '../../../shared/usageView';
@@ -128,6 +128,7 @@ function AgentRows({ row: { agent, chats }, group, groups, drag, step, projectNa
 
   const open = chats.filter((t) => !t.archived);
   const speaker = spokenFor(open);
+  const answers = answersOf(open);
   const spoken = speaker && said(speaker, threads);
   const state = broken ? 'Nie można użyć pliku agenta' : gone ? builtin ? 'Dostawca wyłączony' : 'Nie ma już tego agenta' : null;
   const line = spoken?.tone ? { text: spoken.words, tone: spoken.tone }
@@ -218,7 +219,7 @@ function AgentRows({ row: { agent, chats }, group, groups, drag, step, projectNa
         aria-keyshortcuts={step && MOVE_KEYS}
         aria-expanded={canFold || isSearch && shown.length > 0 ? isUnfolded : undefined}
         testId={`agent-item-${agentRefSlug(agentRef)}`}
-        media={<AgentAvatar agent={agent} mood={moodOf(open, agent)} size="md" mark={faceMark(spoken) ?? (broken ? 'error' : undefined)} />}
+        media={<AgentAvatar agent={agent} mood={moodOf(answers.unread > 0 || answers.isUnseen ? open : open.map((t) => ({ ...t, unread: 0 })), agent)} size="md" mark={faceMark(spoken) ?? (broken ? 'error' : undefined)} />}
         name={agent.name}
         mark={[...(mark ? [mark] : []), ...(project ? [project] : [])].join(' · ') || null}
         about={about}
@@ -226,7 +227,7 @@ function AgentRows({ row: { agent, chats }, group, groups, drag, step, projectNa
         at={speaker ? saidAt(speaker) : 0}
         now={now}
         asks={spoken?.tone === 'attention'}
-        unread={open.reduce((sum, t) => sum + t.unread, 0)}
+        {...answers}
         isWorking={spoken?.state === 'working'}
         selected={isDraft || isVisibleHidden}
         onClick={openAgent}
@@ -296,7 +297,9 @@ function GroupRow({ row, agents, drag, step, projectName, isFolded, threads, now
   const words = !spoken ? inside.map(nameOfAgent).join(', ')
     : spoken.isMine || speaker.agentRef === leadAgentRef && 'key' in spoken ? spoken.words : `${nameOfAgent(speaker.agentRef)}: ${spoken.words}`;
   const text = lost.length > 0 && !spoken?.tone ? tr('Niedostępni agenci: {names}', { names: lost.map(nameOfAgent).join(', ') }) : words;
-  const unread = (chats.find((t) => t.agentRef === leadAgentRef)?.unread ?? 0) + (isFolded ? row.agents.reduce((sum, agent) => sum + agent.chats.reduce((n, t) => n + t.unread, 0), 0) : 0);
+  const ofLead = chats.find((t) => t.agentRef === leadAgentRef);
+  const inFold = isFolded ? row.agents.map((agent) => answersOf(agent.chats)) : [];
+  const unread = (ofLead ? letters(ofLead) : 0) + inFold.reduce((sum, answers) => sum + answers.unread, 0);
   const canFold = row.agents.length > 0;
 
   const leads = inside.filter((ref) => ref === leadAgentRef || canLead(ref));
@@ -396,6 +399,7 @@ function GroupRow({ row, agents, drag, step, projectName, isFolded, threads, now
         now={now}
         asks={spoken?.tone === 'attention'}
         unread={unread}
+        isUnseen={unread === 0 && inFold.some((answers) => answers.isUnseen)}
         isWorking={spokenIn.some((t) => said(t, threads)?.state === 'working')}
         selected={isShown}
         onClick={(e) => void open(e.currentTarget)}
@@ -496,6 +500,8 @@ function AllAgents({ activeProjectId }: { activeProjectId: string }) {
   const rows = isSearch ? searchRows({ agents: listed, threads, channels }, query)
     : listRows({ agents: listed, threads, channels, needs: needs.rows, draftRef, order: isStill ? order.current : null, placed });
   const unread = unreadChats(threads, channels);
+  /** With the answers to somebody else, which have only a dot. */
+  const unseen = [...unread, ...listedChats(threads, channels).filter(isUnseen)];
   const inTab = tab === 'unread' ? unreadChats(threads, channels, kept.current, isStill) : [];
   useLayoutEffect(() => {
     if (isAll) {
@@ -599,8 +605,8 @@ function AllAgents({ activeProjectId }: { activeProjectId: string }) {
               onContextMenu={(e: MouseEvent) => {
                 e.preventDefault();
                 openMenu(e.clientX, e.clientY, [{
-                  id: 'read', label: tr('Oznacz wszystkie jako przeczytane'), disabled: unread.length === 0, testId: 'list-mark-read',
-                  onSelect: () => void window.mc.chat.markRead(unread.map((t) => t.id)).catch(() => toast(tr('Coś poszło nie tak'), 'error')),
+                  id: 'read', label: tr('Oznacz wszystkie jako przeczytane'), disabled: unseen.length === 0, testId: 'list-mark-read',
+                  onSelect: () => void window.mc.chat.markRead(unseen.map((t) => t.id)).catch(() => toast(tr('Coś poszło nie tak'), 'error')),
                 }]);
               }}
             >

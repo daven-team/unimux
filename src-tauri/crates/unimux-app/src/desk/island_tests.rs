@@ -340,7 +340,29 @@ fn only_the_user_s_own_chats_say_that_they_are_ready() {
         let Some(before) = of(thread("t", "working")) else { panic!("{key} looks different now") };
         lab.hears(|facts| facts.threads = vec![before]);
         assert!(lab.hears(|facts| facts.threads = vec![of(answered("t", NOON)).unwrap()]).is_none(), "{key}");
+        // Once the user writes there its answers are for them.
+        let theirs = |thread| ChatThread { user_wrote: true, ..of(thread).unwrap() };
+        lab.hears(|facts| facts.threads = vec![theirs(thread("t", "working"))]);
+        let view = lab.hears(|facts| facts.threads = vec![theirs(answered("t", NOON + 1))]).unwrap();
+        assert_eq!((view.kind, view.unread), (IslandKind::Ready, Some(1)), "{key}");
     }
+}
+
+#[test]
+fn the_face_at_rest_is_that_of_the_agent_the_user_wrote_to_last() {
+    let mut lab = Lab::new();
+    let spawn = json!({ "byThreadId": "own", "depth": 1, "at": 1 });
+    let of = |id, agent: &str, wrote| {
+        let mut thread = ChatThread { agent_ref: agent.into(), user_wrote: wrote, ..answered(id, NOON + i64::from(id != "own")) };
+        thread.spawn = (id != "own").then(|| serde_json::from_value(spawn.clone()).unwrap());
+        thread
+    };
+    let face = |lab: &Lab| last_used(&lab.facts, Mood::Idle).unwrap();
+    let theirs = |lab: &Lab, agent| faces::face(&lab.facts.agents, agent, Mood::Idle);
+    lab.facts.threads = vec![of("own", "builtin:claude", true), of("h", "builtin:codex", false)];
+    assert_eq!(face(&lab), theirs(&lab, "builtin:claude"));
+    lab.facts.threads[1].user_wrote = true;
+    assert_eq!(face(&lab), theirs(&lab, "builtin:codex"));
 }
 
 #[test]

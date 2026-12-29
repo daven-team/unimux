@@ -1,6 +1,6 @@
 /** The head of the small chat: whose chat it is, which one, and the buttons of the window. */
 import type { ChatThread } from '../../../shared/chat';
-import { asListed, isListed, makerOf, saidAt } from '../../../shared/chatList';
+import { isListed, isUnseen, letters, makerOf, saidAt } from '../../../shared/chatList';
 import { markOf } from '../../../shared/stateMarks';
 import { AgentAvatar } from '../agent/AgentAvatar';
 import { agentStatus, moodOf, type AgentSummary } from '../agent/agentDirectory';
@@ -29,7 +29,7 @@ function markOfChat(thread: ChatThread): StatusKind | undefined {
 
 /** The last chats with an agent, the one on the screen among them. */
 export function lastChats(agentRef: string, shownId: string | null): ChatThread[] {
-  const all = listThreads({ agentRef }).filter((t) => isListed(t, makerOf(t, getThread)) || t.id === shownId).map(asListed).sort((a, b) => saidAt(b) - saidAt(a));
+  const all = listThreads({ agentRef }).filter((t) => isListed(t, makerOf(t, getThread)) || t.id === shownId).sort((a, b) => saidAt(b) - saidAt(a));
   const last = all.slice(0, MAX_CHATS);
   const shown = all.find((t) => t.id === shownId);
   return !shown || last.includes(shown) ? last : [...last.slice(0, -1), shown];
@@ -86,7 +86,7 @@ export function SmallChatHead({ agent, title: name, thread, projectId }: SmallCh
       ...chats.map((chat): MenuItem => {
         const mark = markOfChat(chat);
         const isHere = chat.id === thread?.id;
-        const word = chat.unread > 0 && !mark ? tr('Nieprzeczytane: {count}', { count: chat.unread }) : mark && tr(helperWord(chat));
+        const word = mark ? tr(helperWord(chat)) : letters(chat) > 0 ? tr('Nieprzeczytane: {count}', { count: letters(chat) }) : isUnseen(chat) && tr('Nowa odpowiedź');
         return {
           // The tick stands where the mark does: the state of the one on the screen is in its words.
           id: chat.id, label: titleOf(chat), description: [word, nameOf(chat.projectId)].filter(Boolean).join(' · ') || undefined, checked: isHere || undefined,

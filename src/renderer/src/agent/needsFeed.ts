@@ -1,7 +1,7 @@
 /** Who needs the user now (shared/chatList.ts), for the group on top of the lists, the counts on the rail and the dots of the mode switch. It sits in the main bundle. */
 import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useSyncExternalStore } from 'react';
 import { agentModeSettingsOf, shownThreadsOf, type ChatThread } from '../../../shared/chat';
-import { asListed, cellKey, factsOfCell, needsGroup, threadKey, type ListedCell, type NeedsGroup, type Places } from '../../../shared/chatList';
+import { cellKey, factsOfCell, needsGroup, threadKey, type ListedCell, type NeedsGroup, type Places } from '../../../shared/chatList';
 import { threadIdOf } from '../../../shared/conductor';
 import { cellOwners } from '../../../shared/detached';
 import { getProfile } from '../../../shared/state';
@@ -91,12 +91,12 @@ export function useQuestions(): ReadonlyMap<string, string> {
   }).reverse()), [dialogs, tr]);
 }
 
-/** The chats that can be opened, the archived ones too, as the lists show them. One whose agent asks in a dialog waits for the user as well. */
+/** The chats that can be opened, the archived ones too. One whose agent asks in a dialog waits for the user as well. */
 export function useOpenableThreads(questions: ReadonlyMap<string, string>): readonly ChatThread[] {
   const projects = useStore((st) => st.s.projects);
   const all = useThreads(ALL);
   return useMemo(() => (
-    all.filter((t) => projects.some((p) => p.id === t.projectId)).map(asListed).map((t) => (questions.has(t.id) ? { ...t, needsYou: true } : t))
+    all.filter((t) => projects.some((p) => p.id === t.projectId)).map((t) => (questions.has(t.id) ? { ...t, needsYou: true } : t))
   ), [all, projects, questions]);
 }
 const ALL = { includeArchived: true };

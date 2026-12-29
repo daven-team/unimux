@@ -424,16 +424,8 @@ pub fn pins(ctx: &AppContext) -> Vec<String> {
     if let Some(pins) = chosen["dock"]["pins"].as_array() {
         return pins.iter().filter_map(|pin| pin.as_str().map(str::to_string)).collect();
     }
-    let mut threads = chat_if_running(ctx).map(|chat| chat.list(&Default::default())).unwrap_or_default();
-    threads.retain(|thread| thread.automation.is_none() && thread.spawn.is_none());
-    threads.sort_by_key(|thread| std::cmp::Reverse(thread.updated_at));
-    let mut used: Vec<String> = Vec::new();
-    for thread in threads {
-        if used.len() < 3 && !used.contains(&thread.agent_ref) {
-            used.push(thread.agent_ref);
-        }
-    }
-    used
+    let threads = chat_if_running(ctx).map(|chat| chat.list(&Default::default())).unwrap_or_default();
+    super::dock_model::used_last(threads.iter())
 }
 
 pub fn pin(ctx: &AppContext, agent_ref: &str, on: bool) -> Result<(), String> {

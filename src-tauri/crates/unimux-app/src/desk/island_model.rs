@@ -437,14 +437,14 @@ fn of_thread(facts: &Facts, words: &Words, thread: &ChatThread) -> Vec<Signal> {
         let signal = make(format!("failed:{id}"), IslandKind::Failed, State::Failed, Mood::Worried, words.say("Błąd"), drawn);
         return vec![Signal { stays: false, ..signal }];
     }
-    // Only an answer to the user: what an agent or an automation started tells whoever started it.
-    let is_own = thread.spawn.is_none() && thread.automation.is_none() && thread.channel_id.is_none();
+    // Only an answer to the user: what an agent or an automation started tells whoever started it, until the user writes there.
+    let letters = if thread.channel_id.is_none() { thread.letters() } else { 0 };
     match &thread.last_message {
-        Some(last) if is_own && thread.unread > 0 && last.from == Speaker::Agent => {
+        Some(last) if letters > 0 && last.from == Speaker::Agent => {
             let drawn = Drawn { text: one_line(&last.text, 150), ..Drawn::default() };
             let signal =
                 make(format!("ready:{id}:{}", last.at), IslandKind::Ready, State::Done, Mood::Done, words.say("Gotowe"), drawn);
-            vec![Signal { stays: false, unread: Some(thread.unread), ..signal }]
+            vec![Signal { stays: false, unread: Some(letters), ..signal }]
         }
         _ => vec![],
     }
@@ -1350,7 +1350,7 @@ fn tomorrow(now: i64) -> i64 {
 
 /// The face of the agent the user worked with last.
 fn last_used(facts: &Facts, mood: Mood) -> Option<Face> {
-    let thread = facts.threads.iter().filter(|t| t.spawn.is_none()).max_by_key(|t| t.ordered_at());
+    let thread = facts.threads.iter().filter(|t| t.user_wrote || t.spawn.is_none()).max_by_key(|t| t.ordered_at());
     let cell = facts.clis.iter().filter(|cell| cell.at > 0).max_by_key(|cell| cell.at);
     match (thread, cell) {
         (Some(thread), Some(cell)) if cell.at > thread.ordered_at() => Some(cell_face(facts, cell, mood)),

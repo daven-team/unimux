@@ -127,6 +127,7 @@ beforeEach(() => {
   directory.setCatalogAgents([agent('tester'), agent('recenzent'), agent('autor')]);
 });
 afterEach(async () => {
+  vi.useRealTimers();
   await mounted?.unmount();
   mounted = null;
   await emit('chat:threads', { upserts: [], removed: [...known] });
@@ -246,6 +247,8 @@ describe('the rows', () => {
   });
 
   it('tells of a failure with its time, and the click opens that chat', async () => {
+    // Noon: two hours before a time after midnight are yesterday.
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 5, 10, 12, 0) });
     await have(chat('bad', { ...said('Zaczynam', 120), unseenFailure: 'provider' }), chat('good', said('Gotowe', 1)));
     await show();
     expect(q('agent-item-unimux-tester').getAttribute('aria-label')).toBe('tester, Błąd dostawcy, 2 godziny temu');
@@ -273,10 +276,32 @@ describe('the rows', () => {
     // Both are done: the row has the last answer, and a click opens that chat. The answer was for the one that asked.
     await have(helper('h1', { ...said('test', 5), status: 'idle', unread: 1 }), helper('h2', { ...said('Starsze', 9), status: 'idle', unread: 1 }));
     await gone('thread-item-h1');
-    expect(q('agent-item-unimux-recenzent').getAttribute('aria-label')).toMatch(/^recenzent, test, \d minut\S* temu$/);
+    expect(q('agent-item-unimux-recenzent').getAttribute('aria-label')).toMatch(/^recenzent, test, Nowa odpowiedź, \d minut\S* temu$/);
+    expect([q('agent-item-unimux-recenzent').querySelector('.unseen-dot') !== null, q('list-row-unread')]).toEqual([true, null]);
     expect(q('list-tab-unread').textContent).toBe('Nieprzeczytane');
     await click(q('agent-item-unimux-recenzent'));
     expect(shown()).toBe('h1');
+    // The dots go one by one when the chats are opened, or all at once.
+    await have(helper('h1', { ...said('test', 5), status: 'idle' }));
+    expect(['agent-item-unimux-recenzent', 'thread-item-h1', 'thread-item-h2'].map((id) => q(id).querySelector('.unseen-dot') !== null)).toEqual([false, false, true]);
+    expect(q('thread-item-h2').getAttribute('aria-label')).toMatch(/Nowa odpowiedź/);
+    await menuOf(q('list-tab-unread'));
+    await click(q('list-mark-read'));
+    expect(markRead).toHaveBeenLastCalledWith(['h2']);
+  });
+
+  it('marks the tab of a chat as its row does', async () => {
+    const [{ ChatTabs }, { useOpenChats }] = [await load('agent/chatTabs'), await load('shell/openChats')];
+    const asked = (o: object = {}) => chat('h', { ...said('test', 5), agentRef: 'unimux:recenzent', unread: 1, spawn: { byThreadId: 'boss', depth: 1, at: 1 }, ...o });
+    await have(asked());
+    const tabs = await mount(h(ChatTabs));
+    const { Mark } = useOpenChats.getState().parts;
+    await tabs.unmount();
+    mounted = await mount(h(Mark, { chatKey: 'chat:h' }));
+    const mark = () => mounted!.container.querySelector('[role="img"]')!.getAttribute('aria-label');
+    expect(mark()).toBe('Nowa odpowiedź');
+    await have(asked({ userWrote: true }));
+    expect(mark()).toBe('Nieprzeczytane: 1');
   });
 
   it('lifts the chat that started a copy of its agent when the copy asks', async () => {
