@@ -120,9 +120,16 @@ const openEditor = async (row) => {
 };
 const valueOf = (testId) => `document.querySelector(${js(tid(testId))})?.value`;
 const textOf = (testId) => page.evaluate(`document.querySelector(${js(tid(testId))})?.textContent ?? ''`);
-/** The instructions the stand-in `claude` was started with, start by start. */
-const starts = () => read(STARTS).split('\n').filter(Boolean).map((line) => JSON.parse(line))
-  .map(({ cell, args }) => ({ cell, instructions: args[args.indexOf('--append-system-prompt') + 1] ?? null }));
+/** Every start of the stand-in `claude`. */
+const allStarts = () => read(STARTS).split('\n').filter(Boolean).map((line) => JSON.parse(line));
+/** The composer of a chat asks `claude` once, in the background and in no cell, which models it has. */
+const isModelRead = ({ cell, args }) => cell === undefined && args[0] === '-p' && args.includes('--no-session-persistence')
+  && args.some((arg) => arg.endsWith('claude-list.json')) && !args.some((arg) => arg.startsWith('--append-system-prompt'));
+/** The instructions `claude` was started with, start by start, but for the reads of the model list. */
+const starts = () => allStarts().filter((start) => !isModelRead(start)).map(({ cell, args }) => {
+  const at = args.indexOf('--append-system-prompt');
+  return { cell, instructions: at < 0 ? null : args[at + 1] ?? null, args };
+});
 const nextStart = async (count) => {
   for (const t0 = Date.now(); starts().length < count;) {
     if (Date.now() - t0 > 30000) throw new Error(`FAIL claude was started ${starts().length} times, expected ${count}`);
@@ -227,7 +234,7 @@ try {
   await menuOf('agent-item-unimux-reviewer');
   await click('agent-menu-cell');
   const first = await nextStart(1);
-  assert(first.instructions === 'Reviews diffs before merge.', 'the cell started with the sentence of the agent as --append-system-prompt', js(first));
+  assert(!!first.cell && first.instructions === 'Reviews diffs before merge.', 'the cell started with the sentence of the agent as --append-system-prompt', js(first));
   await until(isShown(`cell-menu-${first.cell}`), 'the cell in CLI mode');
   ok('the window shows the new cell');
   const lines = 'Line one.\n\n\tSay "hi there" to $HOME, 100% of the time; don\u2019t stop\\';
@@ -239,6 +246,7 @@ try {
   await page.evaluate(`(${item}.click(), true)`);
   const second = await nextStart(2);
   assert(second.cell === first.cell && second.instructions === lines, 'instructions of several lines arrive whole', js(second));
+  assert(starts().length === 2, 'claude started only for the cell, twice', js(starts()));
   await shot('agent-cell');
 
   // 7. The `agents` tool, with the token of that cell (it has no role).

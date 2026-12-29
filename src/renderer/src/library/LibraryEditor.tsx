@@ -23,7 +23,7 @@ import { LazyTextCodeEditor } from '../components/LazyTextCodeEditor';
 import type { TextCodeEditorApi } from '../components/TextCodeEditor';
 import { Button } from '../ui/Button';
 import { CodeBox } from '../ui/CodeBox';
-import { openMenu, openMenuAt } from '../ui/ContextMenu';
+import { openMenuAt } from '../ui/ContextMenu';
 import { Field } from '../ui/Field';
 import { Icon } from '../ui/Icon';
 import { IconButton } from '../ui/IconButton';
@@ -194,11 +194,12 @@ export function LibraryEditor({ item, variant, rename = false, fresh = false, cu
     const now = flushed();
     if (now) void sendLibraryItemToChat(now, variables?.values);
   };
-  const menu = (e: MouseEvent) => {
+  /** Under its button: a click made with the keyboard has no place of its own. */
+  const menu = (e: MouseEvent<HTMLElement>) => {
     e.preventDefault();
     e.stopPropagation();
     flush();
-    openMenu(e.clientX, e.clientY, libraryMenuItems(live, { place: variant, onRename: () => nameInput.current?.select() }));
+    openMenuAt(e.currentTarget, libraryMenuItems(live, { place: variant, onRename: () => nameInput.current?.select() }));
   };
   const title = libraryTitle({ name, kind: live.kind });
 
