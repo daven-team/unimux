@@ -85,6 +85,7 @@ const OFF = [
   [[DETACHED], (n) => `Osobne okna z plikiem z serwera albo z tabelą bazy (${n}): usunięte z kopii, bo łączyłyby się od razu. Otwórz je na nowo z panelu „SFTP” albo „Bazy danych”.`],
   [['settings.accountSwitch.enabled', 'settings.accountSwitch.codex'], () => 'Switcher kont: wyłączony. Włączenie: Ustawienia > Dostawcy i konta > „Przełączaj konta, gdy skończy się limit”.'],
   [['settings.resumeAfterLoginChange'], () => 'Wznawianie sesji po zmianie konta: wyłączone. Włączenie: Ustawienia > Dostawcy i konta > „Po zmianie konta wznawiaj sesje wstrzymane przez Claude Code”.'],
+  [['settings.agentMode.agents{}.onLimit'], (n) => `Agenci, którzy po limicie wracają do pracy sami (${n}): w kopii najpierw zapytają. Włączenie: panel agenta > „Przy limicie”.`],
   [['settings.routinesEnabled'], () => 'Automatyzacje: jeszcze nie działają same. Włącza je zapisanie pierwszej z porą albo „Wznów” na ich stronie.'],
   [['settings.mcpServers[].enabled'], (n) => `Własne narzędzia (${n}): wyłączone. Włączenie: Ustawienia > Zaawansowane > „Własne narzędzia”.`],
   [['settings.backgroundLoad'], () => 'Wczytywanie siatek w tle: tylko widoczna siatka. Zmiana: Ustawienia > Zaawansowane > Inne zmienione ustawienia > „Wczytywanie sesji w tle po uruchomieniu”.'],
