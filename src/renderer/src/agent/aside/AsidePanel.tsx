@@ -54,15 +54,20 @@ function AsideOf({ threadId }: { threadId: string }) {
   const talk = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   const hintId = useId();
+  /** The question that was scrolled to, and where that was. */
+  const followed = useRef({ id: 0, top: 0 });
   const last = pairs.at(-1);
   // The panel gave the focus to its own button when this took long to load. In the chat, or in another field, it stays.
   useLayoutEffect(() => {
     if (document.activeElement?.closest('.right-panel__head')) field.current?.focus({ preventScroll: true });
   }, []);
-  // A new question, and the beginning of its answer: the rest is read by scrolling down.
+  // A new question, and the beginning of its answer unless the user reads elsewhere by then: the rest is read by scrolling down.
   useLayoutEffect(() => {
-    const row = talk.current?.lastElementChild as HTMLElement | null;
-    if (last && row) talk.current!.scrollTop = row.offsetTop - talk.current!.offsetTop - ROOM_ABOVE;
+    const box = talk.current!;
+    if (!last || followed.current.id === last.id && Math.abs(box.scrollTop - followed.current.top) > 1) return;
+    box.scrollTop = (box.lastElementChild as HTMLElement).offsetTop - box.offsetTop - ROOM_ABOVE;
+    // Not further than the talk goes, so it is read back.
+    followed.current = { id: last.id, top: box.scrollTop };
   }, [last?.id, last?.state]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const isRunning = isAsking(aside);

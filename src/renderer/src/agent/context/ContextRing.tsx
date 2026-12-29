@@ -1,5 +1,5 @@
 /** How full the conversation is: a small ring in the composer, and behind it a card with the numbers and the two ways to get room. */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { ContextUse } from '../../../../shared/chatEvents';
 import { canCompact, usedPercent } from '../../../../shared/contextUse';
 import { useI18n } from '../../i18n';
@@ -7,6 +7,7 @@ import { Icon } from '../../ui/Icon';
 import { IconButton } from '../../ui/IconButton';
 import { ItemButton } from '../../ui/Item';
 import { Meter } from '../../ui/Meter';
+import { focusableIn } from '../../ui/layers';
 import { Popover } from '../../ui/Popover';
 import { UsedRing } from '../../ui/Ring';
 import { agentTransportOf } from '../composerLogic';
@@ -76,13 +77,29 @@ function ContextCard({ id, threadId, context, anchor, onClose }: CardProps) {
   const isWorking = useThreadValue(threadId, (m) => m.working || m.starting !== null) || isStarting(thread);
   // A frame later: the card is hidden while it is measured, and what is hidden takes no focus.
   useEffect(() => {
-    const frame = requestAnimationFrame(() => box.current?.querySelector<HTMLElement>('button:not(:disabled)')?.focus({ preventScroll: true }));
+    const frame = requestAnimationFrame(() => {
+      if (box.current) (focusableIn(box.current)[0] ?? box.current).focus({ preventScroll: true });
+    });
     return () => cancelAnimationFrame(frame);
   }, []);
 
   function close(): void {
-    if (box.current?.contains(document.activeElement)) anchor?.focus({ preventScroll: true });
+    // A row that cannot be used any more has lost it to the page.
+    if (document.activeElement === document.body || box.current?.contains(document.activeElement)) anchor?.focus({ preventScroll: true });
     onClose();
+  }
+
+  /** The arrows go round the rows. Tab leaves the card, which stands at the end of the page: back to the ring it belongs to. */
+  function onKeyDown(e: KeyboardEvent): void {
+    const rows = focusableIn(box.current!);
+    const at = rows.indexOf(document.activeElement as HTMLElement);
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (rows.length > 0) rows[e.key === 'ArrowDown' ? (at + 1) % rows.length : (at > 0 ? at : rows.length) - 1].focus();
+    } else if (e.key === 'Tab' && rows[at + (e.shiftKey ? -1 : 1)] === undefined) {
+      e.preventDefault();
+      close();
+    }
   }
 
   function compact(): void {
@@ -102,10 +119,10 @@ function ContextCard({ id, threadId, context, anchor, onClose }: CardProps) {
   const point = compactAt === undefined ? undefined : usedPercent({ used: compactAt, window });
   // In a group the agent is one of several: it has no chat of its own to begin, and the group goes on.
   const isGroup = thread === undefined || thread.channelId !== undefined;
-  const canMakeRoom = !isGroup && canCompact(agentTransportOf(thread.provider), caps);
+  const canMakeRoom = !isGroup && !thread.archived && canCompact(agentTransportOf(thread.provider), caps);
   return (
     <Popover open anchor={anchor} placement="top-end" ariaLabel={tr('Kontekst')} className="chat-context" testId="chat-context-card" onClose={close}>
-      <div ref={box}>
+      <div ref={box} tabIndex={-1} onKeyDown={onKeyDown}>
         <div className="chat-context__head">
           <strong>{tr('Kontekst')}</strong>
           <span>{tr('Zapełniono {n}%', { n: percent })}</span>

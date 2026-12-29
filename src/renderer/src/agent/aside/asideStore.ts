@@ -39,8 +39,11 @@ function change(threadId: string, next: Partial<Aside>): void {
   useStore.setState({ [threadId]: { ...asideOf(threadId), ...next } });
 }
 
-/** The panel is open. */
-export const beginAside = (threadId: string): void => change(threadId, {});
+/** The panel is open, with nothing in it: the service may still know what was asked before the page loaded again. */
+export function beginAside(threadId: string): void {
+  change(threadId, {});
+  if (!forgetting.has(threadId)) forgetInService(threadId);
+}
 export const isAsideOpen = (threadId: string): boolean => threadId in useStore.getState();
 export const typeAside = (threadId: string, text: string): void => change(threadId, { text });
 
@@ -67,12 +70,22 @@ export function askAside(threadId: string, question: string): boolean {
   return true;
 }
 
+/** The user wants the answer no more: the panel is closed (or was opened again), or they stopped it. */
+const isUnwanted = (threadId: string, id: number): boolean => asideOf(threadId).pairs.find((pair) => pair.id === id)?.state !== 'waiting';
+const NOT_ASKED = { ok: false, code: 'refused' } as const;
+
 async function answer(threadId: string, id: number, question: string): Promise<void> {
   let result: ChatResult<{ answer: string }>;
   try {
     await forgetting.get(threadId);
     // An agent that sleeps starts for it, and it starts only in a folder the user trusts.
-    result = await chatHost().withFolderTrust(() => window.mc.chat.askAside(threadId, question));
+    result = await chatHost().withFolderTrust(async () => {
+      // All that comes before it takes its time.
+      if (isUnwanted(threadId, id)) return NOT_ASKED;
+      const said = await window.mc.chat.askAside(threadId, question);
+      // Nor is anything asked about the folder then.
+      return !said.ok && isUnwanted(threadId, id) ? NOT_ASKED : said;
+    });
   } catch (e) {
     result = { ok: false, ...failureOf(e) };
   }
@@ -108,6 +121,10 @@ export function stopAside(threadId: string): void {
 /** The panel is gone, and with it all that was asked. */
 export function forgetAside(threadId: string): void {
   useStore.setState(({ [threadId]: _gone, ...others }) => others, true);
+  forgetInService(threadId);
+}
+
+function forgetInService(threadId: string): void {
   const done: Promise<unknown> = window.mc.chat.closeAside(threadId).catch(() => {}).finally(() => { if (forgetting.get(threadId) === done) forgetting.delete(threadId); });
   forgetting.set(threadId, done);
 }

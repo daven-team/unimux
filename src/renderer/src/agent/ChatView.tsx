@@ -4,6 +4,7 @@ import type { ChatThread } from '../../../shared/chat';
 import { ConductorHeader } from '../routines/ConductorView';
 import { GroupChat } from '../routines/GroupRequests';
 import { WorktreeCard } from '../routines/WorktreeCard';
+import { leaveGoneDetail } from '../shell/rightPanelStore';
 import { useStore } from '../store';
 import { startFromDraft, type DraftThread } from './agentUi';
 import { ChatConversation } from './ChatConversation';
@@ -20,7 +21,10 @@ export function ChatView({ thread, draft }: { thread: ChatThread | null; draft: 
   const projectPath = useStore((st) => st.s.projects.find((p) => p.id === thread?.projectId)?.path);
 
   const view = useRef<HTMLElement>(null);
-  useEffect(focusComposer, [shown]);
+  useEffect(() => {
+    leaveGoneDetail();
+    focusComposer();
+  }, [shown]);
   useToastLift(view);
 
   return (

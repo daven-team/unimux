@@ -18,7 +18,7 @@ let id = '';
 let count = 0;
 let seq = 0;
 const listeners: Record<string, (change: unknown) => void> = {};
-const compact = vi.fn();
+const compact = vi.fn(); const askAside = vi.fn();
 
 const caps = { steer: true, interrupt: true, resume: true, fork: true, models: true, approvals: true, usage: true, limits: true, setMode: false };
 const thread = (more: object = {}) => ({ id, agentRef: 'builtin:claude', projectId: 'p', cwd: 'C:/p', title: 'Prices', provider: 'claude', model: null, permission: 'ask', status: 'idle', createdAt: 1, updatedAt: 1, archived: false, unread: 0, needsYou: false, ...more });
@@ -44,7 +44,7 @@ beforeAll(async () => {
   const answers: Record<string, unknown> = {
     platform: 'win32', applyStateEdit: () => new Promise(() => undefined),
     on: (channel: string, cb: (change: unknown) => void) => { listeners[channel] = cb; return () => undefined; },
-    chat: { compact, visible: async () => undefined, list: async () => [], read: async (threadId: string) => ({ ok: true, page: { threadId, events: [], cursor: null, hasOlder: false, wireSeq: 0 } }) },
+    chat: { compact, askAside, visible: async () => undefined, list: async () => [], read: async (threadId: string) => ({ ok: true, page: { threadId, events: [], cursor: null, hasOlder: false, wireSeq: 0 } }) },
   };
   vi.stubGlobal('mc', new Proxy(answers, { get: (t, key) => (key in t ? t[key as string] : async () => undefined) }));
   h = (await import('react')).createElement;
@@ -126,6 +126,49 @@ describe('the ring of the context', () => {
     await tell({ channelId: 'g' });
     await click('chat-context');
     expect([q('chat-context-compact'), q('chat-context-new'), q('chat-context-card') !== null]).toEqual([null, null, true]);
+    // The card itself has the focus then, and Tab leaves it too.
+    expect(q('chat-context-card')!.contains(document.activeElement)).toBe(true);
+    await press(document.activeElement!, 'Tab');
+    expect([q('chat-context-card'), document.activeElement]).toEqual([null, q('chat-context')]);
+  });
+
+  it('offers no summary and no side question in the archive, and says why to who types the command', async () => {
+    await push(...answered);
+    await full({ used: 1, window: 2 });
+    await tell({ archived: true });
+    await click('chat-context');
+    expect([q('chat-context-compact'), q('chat-context-new') !== null]).toEqual([null, true]);
+    await press(document.activeElement!, 'Escape');
+    const { changeContent, contentOf } = await load('agent/composerContent');
+    const { toastRows } = await load('ui/Toast');
+    for (const command of ['/compact', '/btw what is this?']) {
+      await act(async () => changeContent(id, { text: command }));
+      await press(q('chat-composer')!, 'Enter');
+      expect([contentOf(id).text, toastRows().at(-1)?.text]).toEqual([command, 'Ten czat jest w archiwum. Najpierw go przywróć.']);
+    }
+    expect([compact.mock.calls, askAside.mock.calls]).toEqual([[], []]);
+    await act(async () => changeContent(id, { text: '' }));
+  });
+
+  it('is left by Tab for the ring, and the arrows go round its rows', async () => {
+    await push(...answered);
+    await full({ used: 1, window: 2 });
+    const at = () => (document.activeElement as HTMLElement).dataset.testid;
+    const key = (name: string, init = {}) => press(document.activeElement!, name, init);
+    await click('chat-context');
+    const way = [at()];
+    for (const name of ['ArrowDown', 'ArrowDown', 'ArrowUp']) { await key(name); way.push(at()); }
+    expect(way).toEqual(['chat-context-compact', 'chat-context-new', 'chat-context-compact', 'chat-context-new']);
+    await key('Tab');
+    expect([q('chat-context-card'), at()]).toEqual([null, 'chat-context']);
+    await click('chat-context');
+    await key('Tab', { shiftKey: true });
+    expect([q('chat-context-card'), at()]).toEqual([null, 'chat-context']);
+    // The focus went to the page with a row that cannot be used any more.
+    await click('chat-context');
+    await act(async () => (document.activeElement as HTMLElement).blur());
+    await press(document.body, 'Escape');
+    expect([q('chat-context-card'), at()]).toEqual([null, 'chat-context']);
   });
 
   it('says in words why it could not begin', async () => {

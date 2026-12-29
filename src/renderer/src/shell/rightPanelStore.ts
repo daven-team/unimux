@@ -405,6 +405,14 @@ export function isRightTaken(): boolean {
   return isTypingInRight() || (view.detail !== null && page === null);
 }
 
+/** Before the work that came to the front asks whether the user is typing somewhere: a field in the detail of the work that
+ *  left goes with it, so it lets go of the focus. */
+export function leaveGoneDetail(): void {
+  const active = document.activeElement as HTMLElement | null;
+  const owner = active?.closest<HTMLElement>('[data-detail-of]')?.dataset.detailOf;
+  if (owner !== undefined && owner !== frameNow().view.detail?.owner) active!.blur();
+}
+
 /** Does what takes something out of the panel. A focus that goes with it returns to what opened it, else to what opened the panel, else to its button. */
 function keepFocus(change: () => void): void {
   const isInPanel = document.activeElement?.closest('.right-panel') != null;
