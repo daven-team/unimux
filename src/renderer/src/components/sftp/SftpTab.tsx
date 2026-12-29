@@ -10,9 +10,9 @@ export function SftpTab({ isActive, order }: { isActive: boolean; order: number 
   const title = useSftpTitle();
   return (
     <div data-workspace-id={SFTP_TAB} data-testid="workspace-tab-sftp" data-kind="sftp" aria-selected={isActive} title={title} style={{ order }}
-      className={cx('workspace-tab', isActive && 'is-active')} onClick={() => openSftp()} onAuxClick={(e) => { if (e.button === 1) void closeSftp(); }}>
+      className={cx('workspace-tab ui-window-tabs__tab', isActive && 'is-active is-selected')} onClick={() => openSftp()} onAuxClick={(e) => { if (e.button === 1) void closeSftp(); }}>
       <span data-testid="tab-type-icon" className="tab-type-icon"><Icon name="server" size={14} /></span><span data-testid="tab-label" className="workspace-tab-label">{title}</span>
-      <IconButton icon="close" size="sm" testId="tab-close" className="workspace-tab-close" label={tr('Zamknij')} onClick={(e) => { e.stopPropagation(); void closeSftp(); }} />
+      <IconButton icon="close" size="xs" testId="tab-close" className="workspace-tab-close" label={tr('Zamknij')} onClick={(e) => { e.stopPropagation(); void closeSftp(); }} />
     </div>
   );
 }

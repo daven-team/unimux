@@ -5,8 +5,7 @@
 }
 .sidebar.collapsed { width: 48px; }
 /* The rail: the tile of the list and the tiles of the pages, always visible; the list sits to its right. */
-.rail { display: flex; flex: none; flex-direction: column; width: 48px; min-height: 0; border-right: 1px solid var(--border-subtle); }
-.sidebar.collapsed .rail { border-right: 0; }
+.rail { display: flex; flex: none; flex-direction: column; width: 48px; min-height: 0; }
 /* The tile height, gap and padding are what shared/railLayout.ts counts with. A tile is a square in the middle of the rail; the
    open one has the grey of what is chosen. */
 .rail-tiles { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 0; }

@@ -398,7 +398,7 @@ export function App() {
   const sidebarWidthVar = { '--sidebar-width': `${RAIL_WIDTH + left}px` } as CSSProperties;
   return (
     <div className="app">
-      <div className="app-width-scope" style={sidebarWidthVar} data-under-settings inert={isUnderSettings}>{titleBar}</div>
+      <div className="app-width-scope" data-under-settings inert={isUnderSettings}>{titleBar}</div>
       <div className="app-body" ref={body} data-under-settings inert={isUnderSettings}>
         <div className="app-width-scope" style={{ ...sidebarWidthVar, '--sidebar-open-width': `${RAIL_WIDTH + openLeft}px` } as CSSProperties}>
           <ErrorBoundary name="sidebar" fallback={(retry) => <PanelFallback retry={retry} className="sidebar" />}><Sidebar resize={resizeProps('sidebar')} /></ErrorBoundary>

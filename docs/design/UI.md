@@ -26,27 +26,27 @@ where it says something. The model is shadcn/ui neutral; the parts are our own. 
 | A value on a scale | `Slider` | `shown` is the value as text |
 | A colour | `Swatches` | `onClear` offers no colour too |
 | A list under a field | `Suggest` | The field keeps the focus and has `role="combobox"` |
-| Views of one place | `SegmentedControl tabs` | Grey track, raised segment, an optional `badge` |
+| Views of one place | `SegmentedControl tabs` | Grey track, raised segment, an optional `badge`; `fill`: as wide as its list |
 | Open things (files, grids, pages) | `WindowTabs` | Any number; the row scrolls. There is no third kind of tabs |
-| A list | `PanelList` with `Item` | `density`: `line`, `two` (beside a face), `setting` |
+| A list | `PanelList` with `Item` | `density`: `line`, `two` (beside a face), `sub` (a row under a row), `setting`. One row is filled: what is open; the row it belongs to has `aria-current` |
 | A tree, rows of data | `TreeRow` | `selected` fills it; `aria-current` (open beside the list) makes the name stronger, without a fill |
 | Rows a virtual list positions itself | the class `ui-row` | It has the hover, chosen and focus looks and no height |
 | The name of a group | `SectionLabel` | |
-| The head of a panel, of the work, of a page | `PanelHeader`, `WorkHead`, `PageFrame` | One of each in its place, never a line under it |
+| The head of a panel, of the work, of a page | `PanelHeader`, `WorkHead`, `PageFrame` | One of each in its place, never a line under it. `PanelHeader` takes a way back (`lead`) and words after the name (`extra`) |
 | A box of facts or settings | `Card` | One line, radius 12, no shadow, never a card in a card. Own markup takes the class `ui-card`: in light only the line shows it |
 | Code, a command, raw output | `CodeBox` | `onPage` where it stands on the page itself |
 | Nothing here yet | `EmptyState`, on a page `PageFrame state` | A title, one sentence, one button |
 | Something failed | `Problem` | What happened, the way out, the raw text behind "Details" |
 | A note in the flow | `Callout` | |
 | Something happened just now | `toast` | |
-| A state or a count | `Badge` | |
+| A state or a count | `Badge` | `solid`: a number over an icon |
 | Something chosen that can be taken off | `Chip` | |
 | Over the page | `Dialog`, `Popover`, `Menu`, `Tooltip`, `HoverCard` | They bring Esc, the focus and the layer |
 | Waiting | `Skeleton` for what comes, `Spinner` for what runs | |
 
 ## Sizes
 
-- Controls: `sm` 28, `md` 32 (the default), `lg` 36; `IconButton size="xs"` 22 only inside a row of data. Compact makes them 24, 28, 32.
+- Controls: `sm` 28, `md` 32 (the default), `lg` 36; `IconButton size="xs"` 22 only inside a row of data or a tab, `Button size="xs"` 22 only in the status bar. Compact makes them 24, 28, 32.
 - Text: 12 is the smallest, 11 only for counts in badges. Tools 13, chat and settings rows 14, the title of a page 20.
 - Rows: data 26, two lines 48, two lines beside a face 56, a setting 52. Heads 36, the head of a cell 34, a tab strip 34.
 - Radius: 8 for controls and rows, 12 for cards and floating things.

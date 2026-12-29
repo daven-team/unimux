@@ -9,9 +9,9 @@ import { useI18n } from '../i18n';
 import { openWorkflowRun } from '../routines/openRuns';
 import { setAppMode } from '../shell/appModeActions';
 import { useStore } from '../store';
-import { Badge } from '../ui/Badge';
 import { Icon } from '../ui/Icon';
 import { Item } from '../ui/Item';
+import { SectionLabel } from '../ui/SectionLabel';
 import { revealWaiting } from '../waiting';
 import { ListRow, RowTile } from './ListRow';
 import type { Needs } from './needsFeed';
@@ -83,23 +83,17 @@ function RunRow({ row: { run, at }, now }: { row: Extract<NeedRow, { kind: 'run'
   );
 }
 
-interface NeedsGroupProps {
-  needs: Needs;
-  now: number;
-  /** So many rows show; the others wait behind a button. */
-  limit: number;
-  /** What that button says. */
-  more: (hidden: number) => string;
-}
+/** So many rows show; the others wait behind a button. */
+const LIMIT = 3;
 
-export function NeedsGroup({ needs: { rows, count, threads, questions }, now, limit, more }: NeedsGroupProps) {
+export function NeedsGroup({ needs: { rows, count, threads, questions }, now }: { needs: Needs; now: number }) {
   const { tr } = useI18n();
   const [isAll, setAll] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   // Those who come after them are again behind the button.
-  if (isAll && rows.length <= limit) setAll(false);
+  if (isAll && rows.length <= LIMIT) setAll(false);
   if (rows.length === 0) return null;
-  const shown = isAll ? rows : rows.slice(0, limit);
+  const shown = isAll ? rows : rows.slice(0, LIMIT);
   /** The keyboard goes on with the first of the others. */
   function showAll(): void {
     setAll(true);
@@ -107,7 +101,7 @@ export function NeedsGroup({ needs: { rows, count, threads, questions }, now, li
   }
   return (
     <div ref={box} role="group" aria-label={tr('Potrzebują Cię')} className="needs-group" data-testid="needs-group">
-      <div className="needs-group__head" aria-hidden="true">{tr('Potrzebują Cię')}{count > 0 && <Badge testId="needs-count">{count}</Badge>}</div>
+      <div aria-hidden="true"><SectionLabel count={count > 0 ? <span data-testid="needs-count">{count}</span> : null}>{tr('Potrzebują Cię')}</SectionLabel></div>
       <Suspense fallback={null}>
         {shown.map((row) => {
           switch (row.kind) {
@@ -119,7 +113,7 @@ export function NeedsGroup({ needs: { rows, count, threads, questions }, now, li
         })}
       </Suspense>
       {shown.length < rows.length && (
-        <Item className="list-sub" testId="needs-more" title={more(rows.length - shown.length)} onClick={showAll} />
+        <Item density="sub" className="list-sub" testId="needs-more" title={tr('jeszcze {n}', { n: rows.length - shown.length })} onClick={showAll} />
       )}
     </div>
   );

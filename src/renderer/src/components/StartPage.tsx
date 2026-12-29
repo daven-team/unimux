@@ -12,12 +12,15 @@ import { setUi, useStore } from '../store';
 import { Button } from '../ui/Button';
 import { EmptyState } from '../ui/EmptyState';
 import { Icon } from '../ui/Icon';
+import { PictureChoice, type PictureOption } from '../ui/PictureChoice';
 import { ProjectIconView } from './ProjectIcon';
 import { agentFace, cliProfiles, profileLabel, profileMark } from './starters';
 import './startScreen.css';
 
 const OWN_SHOWN = 4;
 const MARK_PX = 28;
+
+interface Start extends PictureOption<string> { start: () => void }
 
 export function NoProject() {
   const { tr } = useI18n();
@@ -46,32 +49,11 @@ function FirstChoice({ project }: { project: Project }) {
   const { tr } = useI18n();
   return (
     <Screen project={project}>
-      <div className="start-tiles">
-        <Button testId="first-choice-chat" className="start-tile start-tile--large" onClick={() => chooseChat(project.id)}>
-          <Icon name="chat" size={20} /><span className="start-tile__name">{tr('Porozmawiaj z agentem')}</span>
-        </Button>
-        <Button testId="first-choice-terminal" className="start-tile start-tile--large" onClick={chooseTerminal}>
-          <Icon name="terminal" size={20} /><span className="start-tile__name">{tr('Pracuj w terminalu')}</span>
-        </Button>
-      </div>
+      <PictureChoice ariaLabel={project.name} onChange={(place) => { if (place === 'chat') chooseChat(project.id); else chooseTerminal(); }} options={[
+        { value: 'chat', label: tr('Porozmawiaj z agentem'), picture: <Icon name="chat" size={20} />, testId: 'first-choice-chat' },
+        { value: 'terminal', label: tr('Pracuj w terminalu'), picture: <Icon name="terminal" size={20} />, testId: 'first-choice-terminal' },
+      ]} />
     </Screen>
-  );
-}
-
-function ProfileTile({ profile }: { profile: Profile }) {
-  const { tr } = useI18n();
-  const isInstalled = useStore((st) => profileAvailable(profile, st.ui.cliStatus));
-  const start = () => {
-    if (isInstalled) quickTab(profile.id);
-    else if (profile.cli !== 'shell') offerInstall(profile.cli);
-  };
-  const { name, hint } = profileLabel(profile, tr);
-  return (
-    <Button testId={`start-tile-${profile.id}`} className="start-tile" title={hint ? `${name}\n${hint}` : name} onClick={start}>
-      <span className="start-tile__mark">{profileMark(profile, MARK_PX)}</span>
-      <span className="start-tile__name">{name}</span>
-      {!isInstalled && <span className="start-tile__step">{tr('Zainstaluj')}</span>}
-    </Button>
   );
 }
 
@@ -94,23 +76,35 @@ function useOwnAgents(projectId: string): readonly CellAgent[] | null {
 function ProjectStart({ project }: { project: Project }) {
   const { tr } = useI18n();
   const profiles = useStore((st) => st.s.profiles);
+  const cliStatus = useStore((st) => st.ui.cliStatus);
   const own = useOwnAgents(project.id);
   // Nothing moves when they arrive a moment later.
   if (own === null) return <div data-testid="start-screen" className="start-screen" />;
   const last = project.archive[0];
+  const ofProfile = (profile: Profile): Start => {
+    const { name, hint } = profileLabel(profile, tr);
+    const isInstalled = profileAvailable(profile, cliStatus);
+    return {
+      value: `profile:${profile.id}`, label: name, title: hint ? `${name}\n${hint}` : name, testId: `start-tile-${profile.id}`,
+      picture: <span className="start-tile__mark">{profileMark(profile, MARK_PX)}</span>, note: isInstalled ? undefined : tr('Zainstaluj'),
+      start: () => {
+        if (isInstalled) quickTab(profile.id);
+        else if (profile.cli !== 'shell') offerInstall(profile.cli);
+      },
+    };
+  };
+  const starts: Start[] = [
+    ...cliProfiles().map(ofProfile),
+    ...own.slice(0, OWN_SHOWN).map(({ agentRef, name, place }): Start => ({
+      value: `agent:${agentRef}`, label: name, title: place ? `${name}\n${place}` : name, testId: 'start-tile-agent',
+      picture: <span className="start-tile__mark">{agentFace(agentRef, MARK_PX)}</span>, note: place && <span className="start-tile__place">{place}</span>,
+      start: () => void startAgentInCell(agentRef, project.id),
+    })),
+    ...profiles.filter((p) => p.cli === 'shell').map(ofProfile),
+  ];
   return (
     <Screen project={project}>
-      <div className="start-tiles">
-        {cliProfiles().map((profile) => <ProfileTile key={profile.id} profile={profile} />)}
-        {own.slice(0, OWN_SHOWN).map(({ agentRef, name, place }) => (
-          <Button key={agentRef} testId="start-tile-agent" className="start-tile" title={place ? `${name}\n${place}` : name} onClick={() => void startAgentInCell(agentRef, project.id)}>
-            <span className="start-tile__mark">{agentFace(agentRef, MARK_PX)}</span>
-            <span className="start-tile__name">{name}</span>
-            {place && <span className="start-tile__place">{place}</span>}
-          </Button>
-        ))}
-        {profiles.filter((p) => p.cli === 'shell').map((profile) => <ProfileTile key={profile.id} profile={profile} />)}
-      </div>
+      <PictureChoice ariaLabel={project.name} options={starts} onChange={(value) => starts.find((s) => s.value === value)?.start()} />
       <div className="start-screen-more">
         <Button variant="ghost" icon="grid" testId="start-new-grid" onClick={() => setUi({ modal: { kind: 'grid', projectId: project.id } })}>{`${tr('Nowa siatka')}…`}</Button>
         {last && <Button variant="ghost" icon="history" testId="start-back-to" onClick={() => restoreArchived(project.id, last.id)}>{tr('Wróć do: {name}', { name: last.name })}</Button>}

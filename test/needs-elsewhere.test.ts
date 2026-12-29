@@ -129,6 +129,14 @@ describe('the Projects panel', () => {
     list.mockResolvedValue([thread]);
     await show('ProjectsPanel', 'cli', {}, {}, { openThreads: ['t'] });
     expect(q('thread-item-t')!.querySelector('.list-row__line')!.textContent).toBe('Project q · Która gałąź?');
+    // The chat that Agent mode has in front is not what is open here: only the grid is.
+    const { useAgentUi } = await load('agent/agentUi');
+    await act(async () => useAgentUi.setState({ visibleThreadId: 't' }));
+    const current = () => [...document.querySelectorAll<HTMLElement>('.is-selected')].map((el) => el.dataset.testid);
+    expect(current()).toEqual(['project-grid-g']);
+    await act(async () => store.update((s: any) => ({ ...s, settings: { ...s.settings, appMode: 'agent' } })));
+    expect(current()).toContain('thread-item-t');
+    await act(async () => useAgentUi.setState({ visibleThreadId: null }));
     // The user reads it in the small chat on the desktop.
     const { noteThreadOnDesk } = await load('agent/threadIndex');
     await mounted!.unmount();

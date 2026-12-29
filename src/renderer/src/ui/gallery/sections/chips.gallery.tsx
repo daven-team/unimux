@@ -111,6 +111,9 @@ function ChipsGallery() {
         {PROVIDER_TOKEN_IDS.map((id) => <Badge key={id} provider={id} dot>{id}</Badge>)}
       </div>
 
+      <h3 style={heading}>Badge over an icon (solid)</h3>
+      <div style={row}><Badge solid tone="accent">2</Badge><Badge solid tone="accent">99+</Badge></div>
+
       <h3 style={heading}>Cards</h3>
       <div style={cards}>
         <Card><p style={text}>A card without a header: only the padded body.</p></Card>

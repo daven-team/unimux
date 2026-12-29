@@ -12,7 +12,7 @@ import { setUi, update, useStore } from '../store';
 import { openMenu, openMenuAt } from '../ui/ContextMenu';
 import { DbKindIcon } from './db/DbKindIcon';
 import { FileIcon } from './FileIcon';
-import { StatusBadges } from './StatusBadges';
+import { stateWords, StatusBadges } from './StatusBadges';
 import { Brand } from './Brand';
 import { UpdateChip } from './UpdateChip';
 import { openNewMenu } from './newMenu';
@@ -47,6 +47,7 @@ import { Badge } from '../ui/Badge';
 import { Icon } from '../ui/Icon';
 import { IconButton } from '../ui/IconButton';
 import { cx } from '../ui/cx';
+import '../ui/WindowTabs.css';
 import './titleBar.css';
 import { isServerGridFront, toggleRightPanel, useFrame } from '../shell/rightPanelStore';
 import { closeForm, openNewForm, useForms } from '../shell/formStore';
@@ -60,23 +61,24 @@ export const TitleBar = memo(function TitleBar() {
   const isRightShown = useFrame((frame) => frame.right > 0);
   return (
     <div data-testid="titlebar" className="titlebar">
-      <Brand collapsed={sidebarFolded} />
+      <Brand />
       <ModeSwitch />
       <div className="titlebar-spacer" />
-      {/* Three groups: search, the panels (left, right), settings. History left the bar: the project list,
+      {/* Search, the panels (left, right), settings. History left the bar: the project list,
           the project menu, the palette and Ctrl+Shift+H open it. */}
       <UpdateChip />
       <div className="titlebar-actions no-drag">
         <IconButton icon="search" testId="titlebar-search" label={titleWithShortcut(tr("Szukaj wszędzie"), 'palette.open')} onClick={() => setUi({ palette: true })} />
-        <span className="titlebar-sep" aria-hidden="true" />
         <IconButton icon="sidebar" testId="titlebar-sidebar" label={titleWithShortcut(tr('Panel po lewej'), 'sidebar.toggle')} pressed={!sidebarFolded} onClick={toggleSidePanel} />
         <IconButton icon="panel-right" testId="titlebar-right-panel" label={titleWithShortcut(tr('Panel po prawej'), 'rightPanel.toggle')} pressed={isRightShown} onClick={() => toggleRightPanel()} />
-        <span className="titlebar-sep" aria-hidden="true" />
         <IconButton icon="settings" testId="titlebar-settings" label={tr("Ustawienia")} onClick={() => openSettings()} />
       </div>
     </div>
   );
 });
+
+/** A tab of the strip has the look of the shared window tabs; the markup is its own, for the dragging, the new name and the marks. */
+const TAB = 'workspace-tab ui-window-tabs__tab';
 
 /** What a file tab shows (not the text): typing in the editor changes none of it except `dirty`. */
 interface FileTab { id: string; projectId: string; name: string; relativePath: string; diff: boolean; dirty: boolean; source: FileSource | null; db: DbTabRef | null; redis: RedisTabRef | null; preview: boolean; untitled: boolean }
@@ -353,7 +355,7 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
 
   // The close button of a tab: a click there closes the tab and never selects it (grid tabs select on the press, so it stops that too).
   const closeButton = (onClose: () => void, stopPress = false) => (
-    <IconButton icon="close" size="sm" testId="tab-close" className="workspace-tab-close" label={tr('Zamknij')}
+    <IconButton icon="close" size="xs" testId="tab-close" className="workspace-tab-close" label={tr('Zamknij')}
       onMouseDown={stopPress ? (e) => e.stopPropagation() : undefined}
       onClick={(e) => { e.stopPropagation(); onClose(); }} />
   );
@@ -391,7 +393,7 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
         const key = formTabKey(kind);
         return (
           <div key={key} data-workspace-id={key} data-testid={`workspace-tab-${key}`} data-kind="form" aria-selected={activeKey === key} style={{ order: order.length }}
-            className={cx('workspace-tab form-tab', activeKey === key && 'is-active')} onClick={() => openNewForm(kind)} onAuxClick={(e) => { if (e.button === 1) void closeForm(kind); }}>
+            className={cx(TAB, 'form-tab', activeKey === key && 'is-active is-selected')} onClick={() => openNewForm(kind)} onAuxClick={(e) => { if (e.button === 1) void closeForm(kind); }}>
             <span data-testid="tab-type-icon" className="tab-type-icon"><Icon name="plus" size={14} /></span><span data-testid="tab-label" className="workspace-tab-label">{tr(NEW_FORMS[kind].title)}</span>
             {closeButton(() => void closeForm(kind))}
           </div>
@@ -408,7 +410,7 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
                 {...dragProps(`grid:${t.id}`)}
                 data-project-id={project.id}
                 data-testid={`workspace-tab-${t.id}`} data-kind="grid" aria-selected={activeKey === `grid:${t.id}`}
-                className={cx('workspace-tab grid-tab', activeKey === `grid:${t.id}` && 'is-active')}
+                className={cx(TAB, 'grid-tab', activeKey === `grid:${t.id}` && 'is-active is-selected')}
                 style={stripTabStyle(order.indexOf(`grid:${t.id}`), color)}
                 onMouseDown={(e) => e.button === 0 && selectTab(project.id, t)}
                 onAuxClick={(e) => e.button === 1 && void closeTab(project.id, t.id)}
@@ -417,7 +419,7 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
                   e.preventDefault();
                   openMenu(e.clientX, e.clientY, gridTabMenu(project, t, () => setEditing(t.id)));
                 }}
-                title={[t.name, tr('Projekt: {name}', { name: project.name }), ...(t.cells.length > 1 ? [describeLayout(t.layout)] : [])].join('\n')}
+                title={[t.name, tr('Projekt: {name}', { name: project.name }), ...(t.cells.length > 1 ? [describeLayout(t.layout)] : []), stateWords(counts, tr)].filter(Boolean).join('\n')}
               >
                 <span data-testid="tab-type-icon" className={cx('tab-type-icon', color && 'is-tinted')} data-user-color={color ? '' : undefined} aria-hidden="true"><Icon name="grid" size={14} /></span>
                 {editing === t.id ? (
@@ -440,7 +442,7 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
                 ) : (
                   <span data-testid="tab-label" className="workspace-tab-label">{tabLabels.get(t.id) ?? t.name}</span>
                 )}
-                <StatusBadges counts={counts} isPlaceKept />
+                <StatusBadges counts={counts} />
                 {closeButton(() => void closeTab(project.id, t.id), true)}
               </div>
             );
@@ -454,7 +456,7 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
               return (
                 <div key={doc.id} {...dragProps(`file:${doc.id}`)} style={stripTabStyle(order.indexOf(`file:${doc.id}`), color)}
                   data-testid={`workspace-tab-${doc.id}`} data-kind="db" data-db-kind="redis" aria-selected={activeKey === `file:${doc.id}`}
-                  className={cx('workspace-tab file-tab redis-strip-tab', activeKey === `file:${doc.id}` && 'is-active')} title={doc.relativePath}
+                  className={cx(TAB, 'file-tab redis-strip-tab', activeKey === `file:${doc.id}` && 'is-active is-selected')} title={doc.relativePath}
                   onClick={() => activateFile(doc.id)} onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); void closeFile(doc.id); } }}
                   onMouseDown={(e) => { if (e.button === 1) e.preventDefault(); }}
                   onContextMenu={(e) => { e.preventDefault(); fileTabMenu(e.clientX, e.clientY, doc); }}>
@@ -472,7 +474,7 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
               return (
                 <div key={doc.id} {...dragProps(`file:${doc.id}`)} data-project-id={owner?.id} style={stripTabStyle(order.indexOf(`file:${doc.id}`), color)}
                   data-testid={`workspace-tab-${doc.id}`} data-kind="note" aria-selected={activeKey === `file:${doc.id}`}
-                  className={cx('workspace-tab file-tab note-strip-tab', activeKey === `file:${doc.id}` && 'is-active')} title={[`${tr('Notatka')}: ${doc.name}`, ...(owner ? [tr('Projekt: {name}', { name: owner.name })] : [])].join('\n')}
+                  className={cx(TAB, 'file-tab note-strip-tab', activeKey === `file:${doc.id}` && 'is-active is-selected')} title={[`${tr('Notatka')}: ${doc.name}`, ...(owner ? [tr('Projekt: {name}', { name: owner.name })] : [])].join('\n')}
                   onClick={() => activateFile(doc.id)} onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); void closeFile(doc.id); } }}
                   onMouseDown={(e) => { if (e.button === 1) e.preventDefault(); }}
                   onContextMenu={(e) => { e.preventDefault(); fileTabMenu(e.clientX, e.clientY, doc); }}>
@@ -488,7 +490,7 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
                 <div key={doc.id} {...dragProps(`file:${doc.id}`)}
                   style={stripTabStyle(order.indexOf(`file:${doc.id}`), color)}
                   data-testid={`workspace-tab-${doc.id}`} data-kind="db" aria-selected={activeKey === `file:${doc.id}`}
-                  className={cx('workspace-tab file-tab db-tab-strip', activeKey === `file:${doc.id}` && 'is-active', doc.preview && 'is-preview')}
+                  className={cx(TAB, 'file-tab db-tab-strip', activeKey === `file:${doc.id}` && 'is-active is-selected', doc.preview && 'is-preview')}
                   title={doc.relativePath}
                   onClick={() => activateFile(doc.id)} onDoubleClick={() => { if (firstClick.current === `file:${doc.id}`) keepFile(doc.id); }} onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); void closeFile(doc.id); } }}
                   onMouseDown={(e) => { if (e.button === 1) e.preventDefault(); }}
@@ -506,7 +508,7 @@ export const WorkspaceTabs = memo(function WorkspaceTabs() {
             <div key={doc.id} {...dragProps(`file:${doc.id}`)} data-project-id={owner?.id}
               style={{ order: order.indexOf(`file:${doc.id}`) }}
               data-testid={`workspace-tab-${doc.id}`} data-kind="file" aria-selected={activeKey === `file:${doc.id}`}
-              className={cx('workspace-tab file-tab', activeKey === `file:${doc.id}` && 'is-active', doc.preview && 'is-preview')}
+              className={cx(TAB, 'file-tab', activeKey === `file:${doc.id}` && 'is-active is-selected', doc.preview && 'is-preview')}
               title={(doc.source ? sourceTitle(doc.source, doc.source.kind === 'remote' ? hostLabel(doc.source.hostId) : undefined) : `${doc.relativePath}${owner ? `
 ${tr('Projekt: {name}', { name: owner.name })}` : ''}`)
                 + (doc.preview ? `
@@ -525,7 +527,7 @@ ${tr('Podgląd: następny kliknięty plik zastąpi tę kartę. Dwuklik zachowuje
           {away.map(({ id, name, grid }, i) => {
             const show = () => window.mc.detach.focus(id);
             return (
-              <div key={`detached:${id}`} data-testid={`workspace-tab-detached-${id}`} data-kind="detached" className="workspace-tab detached-chip" style={{ order: 1_000_000 + i }}
+              <div key={`detached:${id}`} data-testid={`workspace-tab-detached-${id}`} data-kind="detached" className={cx(TAB, 'detached-chip')} style={{ order: 1_000_000 + i }}
                 title={tr('{name} - w osobnym oknie. Kliknij, aby je pokazać.', { name })}
                 onClick={show}
                 onContextMenu={(e) => { e.preventDefault(); openMenu(e.clientX, e.clientY, [

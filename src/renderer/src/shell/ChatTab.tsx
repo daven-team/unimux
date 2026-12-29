@@ -12,7 +12,7 @@ export function ChatTab() {
   const isInFront = useFrame((frame) => frame.surface === 'agent');
   return (
     <div data-testid="workspace-tab-chat" data-kind="chat" role="button" tabIndex={0} aria-current={isInFront ? 'page' : undefined} title={frontName ?? undefined}
-      className={cx('workspace-tab', isInFront && 'is-active')} onClick={showTerminalTabs}
+      className={cx('workspace-tab ui-window-tabs__tab', isInFront && 'is-active is-selected')} onClick={showTerminalTabs}
       onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); showTerminalTabs(); } }}>
       <span data-testid="tab-type-icon" className="tab-type-icon" aria-hidden="true">
         {front !== null && parts ? <parts.Face chatKey={front} /> : <Icon name="chat" size={14} />}

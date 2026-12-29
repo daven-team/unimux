@@ -1,9 +1,5 @@
 /* The count on the rail tile, in the colour of "needs you". */
-.ui-badge.rail-badge {
-  position: absolute; top: 0; right: calc(-1 * var(--space-1)); justify-content: center; min-width: var(--space-6); height: var(--space-6);
-  padding: 0 var(--space-2); border-radius: var(--radius-pill); background: var(--status-waiting); color: var(--text-on-accent);
-  font-weight: var(--weight-semibold); font-variant-numeric: tabular-nums; pointer-events: none;
-}
+.rail-badge { position: absolute; top: 0; right: 0; pointer-events: none; }
 
 /* A cell shown from the list (or a notification): a ring over its card fades out once. Only the opacity changes. */
 .cell.wait-flash > .cell-frame::after {

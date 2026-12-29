@@ -1,5 +1,5 @@
-/* WindowTabs: open things (files, results, pages) in a row that scrolls. The chosen one has the grey of what is chosen, no line
-   under it. Every hover, focus and pressed rule has an .is-hover, .is-focus, .is-active twin for the gallery. */
+/* WindowTabs: open things (files, results, pages) in a row that scrolls. The chosen one has the grey of what is chosen and the
+   strong name, no line under it; under the pointer a tab has the lighter fill alone. Every hover, focus and pressed rule has an .is-hover, .is-focus, .is-active twin for the gallery. */
 .ui-window-tabs { display: flex; align-items: center; gap: var(--space-1); box-sizing: border-box; min-width: 0; height: var(--tab-strip-h); overflow-x: auto; scrollbar-width: none; }
 
 .ui-window-tabs__tab {
@@ -10,7 +10,7 @@
   transition: background-color var(--dur-fast) var(--ease-standard), color var(--dur-fast) var(--ease-standard);
 }
 
-.ui-window-tabs__tab:hover, .ui-window-tabs__tab.is-hover { background-color: var(--surface-hover); color: var(--text-primary); }
+.ui-window-tabs__tab:hover, .ui-window-tabs__tab.is-hover { background-color: var(--surface-hover); }
 .ui-window-tabs__tab:active, .ui-window-tabs__tab.is-active { background-color: var(--surface-active); color: var(--text-primary); }
 .ui-window-tabs__tab.is-selected, .ui-window-tabs__tab.is-selected:hover, .ui-window-tabs__tab.is-selected.is-hover { background-color: var(--surface-selected); color: var(--text-primary); }
 

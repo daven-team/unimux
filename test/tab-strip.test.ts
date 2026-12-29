@@ -68,6 +68,13 @@ describe('a tab', () => {
     expect(get('workspace-tab-a')!.querySelector('.workspace-tab-close')).not.toBeNull();
   });
 
+  it('says its state in its tooltip, as the cross lies over the mark while the pointer is there', async () => {
+    await show([project('p', 'Shop', '#3b82f6', [grid('a')])]);
+    await run(() => store.setUi({ statuses: { 'a-c': 'working' } }));
+    expect([get('badge-working') !== null, get('workspace-tab-a')!.title]).toEqual([true, 'Grid a\nProjekt: Shop\nPracuje']);
+    await run(() => store.setUi({ statuses: {} }));
+  });
+
   it('wears the colour of its project only next to the grids of another one', async () => {
     const icons = () => [...document.querySelectorAll('[data-testid="tab-type-icon"].is-tinted')].length;
     const shop = project('p', 'Shop', '#3b82f6', [grid('a'), grid('b')]);

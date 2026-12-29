@@ -13,15 +13,17 @@ export type BadgeProps = CommonProps & NativeSpanProps & {
   provider?: ProviderId;
   /** A 6 px dot in the tone's colour before the text (a state: working, waiting, failed). */
   dot?: boolean;
+  /** A number over an icon: round and filled with the tone, so it is seen at the size it has there. */
+  solid?: boolean;
   children?: ReactNode;
   ref?: Ref<HTMLSpanElement>;
 };
 
 /** A smaller, read-only chip for a state or a count; never removable. */
-export function Badge({ tone, provider, dot = false, children, testId, className, ref, ...rest }: BadgeProps) {
+export function Badge({ tone, provider, dot = false, solid = false, children, testId, className, ref, ...rest }: BadgeProps) {
   const shown = chipTone(tone, provider);
   return (
-    <span {...rest} ref={ref} className={cx('ui-chip', `ui-chip--${shown}`, 'ui-badge', className)} style={toneStyle(shown, provider)} data-testid={testId}>
+    <span {...rest} ref={ref} className={cx('ui-chip', `ui-chip--${shown}`, 'ui-badge', solid && 'ui-badge--solid', className)} style={toneStyle(shown, provider)} data-testid={testId}>
       {dot ? <span className="ui-chip-dot ui-badge-dot" aria-hidden="true" /> : null}
       <span className="ui-chip__label">{children}</span>
     </span>

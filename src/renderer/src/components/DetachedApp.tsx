@@ -48,6 +48,7 @@ import { RightPanel } from '../shell/RightPanel';
 import { useFrame, useRightPanel } from '../shell/rightPanelStore';
 import { hasUnsavedEdits, unsavedTexts, useUnsavedForms } from '../shell/unsavedEdits';
 import { Button, EmptyState, Icon, IconButton } from '../ui';
+import '../ui/WindowTabs.css';
 import './detached.css';
 
 const loadFileEditor = () => import('./FileEditor').then((m) => ({ default: m.FileEditor }));
@@ -281,7 +282,7 @@ function DetachedTitleBar() {
   };
   return (
     <div data-testid="detached-titlebar" className="titlebar detached-titlebar">
-      <div data-testid="detached-tab" className="detached-tab no-drag" {...dragProps}
+      <div data-testid="detached-tab" className="detached-tab ui-window-tabs__tab is-selected no-drag" {...dragProps}
         title={tr('Przeciągnij na główne okno, aby przypiąć z powrotem')}>
         <span className="tab-type-icon" aria-hidden="true">{icon}</span>
         <span className="detached-tab-label">{name}</span>

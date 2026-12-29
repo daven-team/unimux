@@ -9,7 +9,6 @@ export const chatListMessages = {
   // The name of a row for screen readers.
   'Starsze ({count})': ['Older ({count})', 'Ältere ({count})', 'Anteriores ({count})', 'Plus anciens ({count})', 'Mais antigos ({count})'],
   'Archiwum ({count})': ['Archive ({count})', 'Archiv ({count})', 'Archivo ({count})', 'Archives ({count})', 'Arquivo ({count})'],
-  'Pokaż wszystkie': ['Show all', 'Alle anzeigen', 'Mostrar todos', 'Tout afficher', 'Mostrar todos'],
   'jeszcze {n}': ['{n} more', '{n} weitere', '{n} más', '{n} de plus', 'mais {n}'],
   'Nowa odpowiedź': ['New answer', 'Neue Antwort', 'Respuesta nueva', 'Nouvelle réponse', 'Nova resposta'],
   'Wszystko przeczytane': ['All caught up', 'Alles gelesen', 'Todo leído', 'Tout est lu', 'Tudo lido'],

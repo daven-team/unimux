@@ -71,7 +71,7 @@ export function RailMore({ open, anchor, mode, ctx, current = null, onClose }: R
                 actions={(
                   <IconButton
                     icon="pin"
-                    size="sm"
+                    size="xs"
                     pressed={pinned}
                     label={tr(pinned ? 'Odepnij: {page}' : 'Przypnij: {page}', { page: label })}
                     testId={`rail-more-${page.id}-pin`}

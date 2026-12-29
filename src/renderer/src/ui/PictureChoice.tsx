@@ -4,7 +4,7 @@ import type { CommonProps } from './types';
 import { cx } from './cx';
 import './PictureChoice.css';
 
-export type PictureOption<T extends string> = { value: T; label: string; picture: ReactNode; testId?: string };
+export type PictureOption<T extends string> = { value: T; label: string; picture: ReactNode; testId?: string; title?: string; /** A small line under the name. */ note?: ReactNode };
 
 export type PictureChoiceProps<T extends string> = CommonProps & {
   options: readonly PictureOption<T>[];
@@ -39,12 +39,14 @@ export function PictureChoice<T extends string>({ options, onChange, ariaLabel, 
           tabIndex={!isForm || i === Math.max(0, chosen) ? 0 : -1}
           className={cx('ui-picture-choice__option', i === chosen && 'is-chosen')}
           disabled={disabled}
+          title={option.title}
           data-testid={option.testId}
           onClick={() => { if (i !== chosen) onChange(option.value); }}
           onKeyDown={(e) => onKeyDown(e, i)}
         >
           {option.picture}
           <span className="ui-picture-choice__label">{option.label}</span>
+          {option.note && <span className="ui-picture-choice__note">{option.note}</span>}
         </button>
       ))}
     </div>

@@ -27,7 +27,7 @@ describe('the meaning of the colours', () => {
     expect(using(/--ui-tone: var\(--primary\)/)).toEqual(['ui/Meter.css .ui-meter', 'ui/Meter.css .ui-meter--neutral', 'ui/Ring.css .ui-ring--neutral']);
   });
   it('writes in the colour for a coloured ground only on the marks of a state', () => {
-    expect(using(/--text-on-accent/)).toEqual(['components/statusStyles.css .smark .smark__ink', expect.stringMatching(/^components\/waitingPanel\.css /)]);
+    expect(using(/--text-on-accent/)).toEqual(['ui/Chip.css .ui-badge--solid', 'components/statusStyles.css .smark .smark__ink']);
   });
   it('asks for the theme in the tokens alone, and draws the controls of the browser in it', () => {
     expect(files.filter((file) => /prefers-color-scheme/.test(readFileSync(file, 'utf8')))).toEqual([]);

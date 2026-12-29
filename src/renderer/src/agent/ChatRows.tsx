@@ -7,7 +7,7 @@ import { markOf } from '../../../shared/stateMarks';
 import { useAgentLooks } from '../catalog/agentLooks';
 import { StatusMark, type StatusKind } from '../components/StatusMark';
 import { useI18n } from '../i18n';
-import { chooseAppMode } from '../shell/appModeActions';
+import { chooseAppMode, useAppMode } from '../shell/appModeActions';
 import { openMenu } from '../ui/ContextMenu';
 import { cx } from '../ui/cx';
 import { Item } from '../ui/Item';
@@ -102,7 +102,9 @@ export function NeedChatRow({ row, threads, questions, now }: {
   const opensTitle = useThreadTitle()(opens);
   const line = useSaid()(opens, threads, questions.get(opens.id));
   const inProject = useInProject();
-  const isSelected = useAgentUi((ui) => ui.visibleThreadId !== null && [host?.id, opens.id].includes(ui.visibleThreadId));
+  const isInFront = useAgentUi((ui) => ui.visibleThreadId !== null && [host?.id, opens.id].includes(ui.visibleThreadId));
+  // Over the projects no chat is open, whatever Agent mode has in front.
+  const isSelected = useAppMode() === 'agent' && isInFront;
   useAgentLooks([shown, opens]);
   const words = line?.words ?? opensTitle;
   const said = opens === host ? words : `${nameOfAgent(opens.agentRef)}: ${words}`;
@@ -149,6 +151,7 @@ export function SubChatRow({ thread, now, level = 2, isAlone = false, project }:
   return (
     <Item
       ref={row}
+      density="sub"
       className={cx('list-sub', (hasNews(thread) || isNew) && 'is-news')}
       aria-level={level}
       aria-label={isRenaming ? undefined : label}
@@ -169,14 +172,14 @@ export function SubChatRow({ thread, now, level = 2, isAlone = false, project }:
             />
           </span>
         )
-        : <span title={shownTitle}>{shownTitle}</span>}
+        : <span className="list-sub__name" title={shownTitle}>{shownTitle}</span>}
       meta={isRenaming ? undefined
         : (
           <>
             {project && <span className="list-sub__project" title={project} data-testid="list-sub-project">{project}</span>}
             {mark ? <StatusMark kind={mark} />
               : unread > 0 || isWorking || isNew ? <RowState unread={unread} isWorking={isWorking} isUnseen={isNew} />
-                : <span>{timeLabel(at, now, language, tr)}</span>}
+                : <span className="list-sub__time">{timeLabel(at, now, language, tr)}</span>}
           </>
         )}
       selected={isSelected}

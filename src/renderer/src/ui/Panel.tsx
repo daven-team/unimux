@@ -11,17 +11,23 @@ export type PanelHeaderProps = CommonProps & NativeDivProps & {
   subtitle?: ReactNode;
   /** Icon buttons on the right. */
   actions?: ReactNode;
+  /** The way back, before the title. */
+  lead?: ReactNode;
+  /** What the content says after the title (a type, a count); it takes the room between the title and the actions. */
+  extra?: ReactNode;
   ref?: Ref<HTMLDivElement>;
 };
 
 /** The 36 px head of a side panel or a page section: the title and an optional subtitle on the left, actions on the right. */
-export function PanelHeader({ title, subtitle, actions, testId, className, ref, ...rest }: PanelHeaderProps) {
+export function PanelHeader({ title, subtitle, actions, lead, extra, testId, className, ref, ...rest }: PanelHeaderProps) {
   return (
-    <div {...rest} ref={ref} className={cx('ui-panel-header', subtitle != null && 'ui-panel-header--subtitle', className)} data-testid={testId}>
+    <div {...rest} ref={ref} className={cx('ui-panel-header', subtitle != null && 'ui-panel-header--subtitle', !!lead && 'ui-panel-header--lead', extra != null && 'ui-panel-header--extra', className)} data-testid={testId}>
+      {lead}
       <div className="ui-panel-header__text">
         <h2 className="ui-panel-header__title">{title}</h2>
         {subtitle != null ? <div className="ui-panel-header__subtitle">{subtitle}</div> : null}
       </div>
+      {extra}
       {actions != null ? <div className="ui-panel-header__actions">{actions}</div> : null}
     </div>
   );
@@ -47,6 +53,8 @@ export type PanelListProps = CommonProps & NativeDivProps & {
   /** 'list' (default): rows are list items, each clickable row is a tab stop. 'listbox' and 'tree': one tab stop on the
    * focused, else the selected, else the first row; the arrows move between rows. */
   role?: PanelListRole;
+  /** The panel scrolls as a whole: the list is as high as its rows, and they stand 8 px from its edges as what is over them. */
+  flows?: boolean;
   children?: ReactNode;
   ref?: Ref<HTMLDivElement>;
 };
@@ -81,7 +89,7 @@ function syncTabStop(list: HTMLElement, preferred?: HTMLElement): void {
  * A scrolling column of Items. As a 'listbox' or 'tree' it keeps one tab stop and moves focus with Up, Down, Home and
  * End; as a 'list' every clickable row is its own tab stop and the same keys move between rows too.
  */
-export function PanelList({ ariaLabel, role = 'list', children, testId, className, ref, onKeyDown, onFocus, ...rest }: PanelListProps) {
+export function PanelList({ ariaLabel, role = 'list', flows = false, children, testId, className, ref, onKeyDown, onFocus, ...rest }: PanelListProps) {
   const own = useRef<HTMLDivElement | null>(null);
   const roving = role !== 'list';
   const setRef = useCallback((el: HTMLDivElement | null) => {
@@ -122,7 +130,7 @@ export function PanelList({ ariaLabel, role = 'list', children, testId, classNam
 
   return (
     <PanelListContext.Provider value={role}>
-      <div {...rest} ref={setRef} role={role} aria-label={ariaLabel} className={cx('ui-panel-list', className)} data-testid={testId} onKeyDown={handleKeyDown} onFocus={handleFocus}>
+      <div {...rest} ref={setRef} role={role} aria-label={ariaLabel} className={cx('ui-panel-list', flows && 'ui-panel-list--flows', className)} data-testid={testId} onKeyDown={handleKeyDown} onFocus={handleFocus}>
         {children}
       </div>
     </PanelListContext.Provider>

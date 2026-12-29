@@ -3,7 +3,7 @@ import { ink } from '../theme/tokens';
 import './projectIcon.css';
 
 /** The editor and every project list use the same icon, including its color treatment (the user's own colour, so no token). */
-export function ProjectIconView({ project, size = 'md' }: { project: Pick<Project, 'name' | 'color' | 'icon'>; size?: 'xs' | 'sm' | 'md' | 'xl' }) {
+export function ProjectIconView({ project, size = 'md' }: { project: Pick<Project, 'name' | 'color' | 'icon'>; size?: 'sm' | 'md' | 'xl' }) {
   const icon = project.icon;
   const cls = `picon ${size}`;
   if (icon?.kind === 'image') return <span className={cls}><img src={icon.dataUrl} alt="" draggable={false} /></span>;

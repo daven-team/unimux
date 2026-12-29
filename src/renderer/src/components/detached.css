@@ -8,12 +8,8 @@
 /* Room for the traffic lights of macOS. */
 html[data-platform="darwin"] .titlebar.detached-titlebar { padding-left: calc(84px / var(--ui-zoom, 1)); }
 
-/* The tab looks like the active tab of the main window's strip (.workspace-tab.is-active). */
-.detached-tab {
-  display: flex; align-items: center; gap: var(--space-3); min-width: 0; max-width: 46%; height: var(--control-h-sm);
-  padding: 0 var(--space-4); overflow: hidden; border-radius: var(--radius-sm); background: var(--surface-selected);
-  color: var(--text-primary); font-size: var(--text-sm); white-space: nowrap; cursor: grab;
-}
+/* The tab looks as the chosen one of the main window's strip (ui/WindowTabs.css). */
+.detached-tab { overflow: hidden; cursor: grab; }
 .detached-tab:active { cursor: grabbing; }
 /* The icons keep the size they are drawn for: 14px for the line icons, 16px for file types and database logos. */
 .detached-tab .tab-type-icon { flex: none; display: grid; place-items: center; color: var(--text-secondary); }

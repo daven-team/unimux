@@ -3,9 +3,8 @@
   display: flex; flex: none; flex-direction: column; align-items: center; gap: 2px; box-sizing: border-box; min-height: 0; padding: 6px 0; overflow: hidden auto;
   border-left: 1px solid var(--border-subtle); background: var(--surface-sidebar); scrollbar-width: none;
 }
+/* An open panel has the line and is one surface with the strip; the tiles stay where they are. */
+.tool-strip:not(.is-edge) { padding-left: 1px; border-left: 0; }
 .tool-strip .rail-tile, .tool-strip .rail-divider { flex: none; }
 /* How many tasks are open: a quiet number, unlike the count of what needs the user. The ring keeps it off the icon. */
-.tool-strip__count.ui-badge {
-  position: absolute; top: 0; right: calc(-1 * var(--space-1)); height: var(--space-6); padding: 0 var(--space-2); outline: 1px solid var(--surface-sidebar);
-  background: var(--surface-field); color: var(--text-primary); font-variant-numeric: tabular-nums; pointer-events: none;
-}
+.tool-strip__count { position: absolute; top: 0; right: 0; outline: 1px solid var(--surface-sidebar); pointer-events: none; }

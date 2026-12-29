@@ -20,6 +20,8 @@ export type SegmentedControlProps<T extends string> = CommonProps & {
   disabled?: boolean;
   /** Options that do not fit one line go to the next one instead of being cut: for forms, not for bars of a fixed height. */
   wrap?: boolean;
+  /** As wide as its place, the options share it: over a list, in line with the field and the button there. */
+  fill?: boolean;
 };
 
 /** The option a key moves to from `index` (Left/Up back, Right/Down on, both wrapping; Home and End), or null for other keys. */
@@ -37,7 +39,7 @@ export function segmentTarget(key: string, index: number, count: number): number
  * One tab stop, on the chosen option; the arrows
  * move and choose, Home and End jump to the ends.
  */
-export function SegmentedControl<T extends string>({ value, options, onChange, ariaLabel, tabs = false, size = 'md', disabled = false, wrap = false, testId, className }: SegmentedControlProps<T>) {
+export function SegmentedControl<T extends string>({ value, options, onChange, ariaLabel, tabs = false, size = 'md', disabled = false, wrap = false, fill = false, testId, className }: SegmentedControlProps<T>) {
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
   const selected = options.findIndex((o) => o.value === value);
   const tabStop = selected >= 0 ? selected : 0;
@@ -54,7 +56,7 @@ export function SegmentedControl<T extends string>({ value, options, onChange, a
     choose(next);
   };
   return (
-    <div role={tabs ? 'tablist' : 'radiogroup'} aria-label={ariaLabel} aria-disabled={disabled || undefined} className={cx('ui-segmented', `ui-segmented--${size}`, wrap && 'ui-segmented--wrap', className)} data-testid={testId}>
+    <div role={tabs ? 'tablist' : 'radiogroup'} aria-label={ariaLabel} aria-disabled={disabled || undefined} className={cx('ui-segmented', `ui-segmented--${size}`, wrap && 'ui-segmented--wrap', fill && 'ui-segmented--fill', className)} data-testid={testId}>
       {options.map((option, index) => (
         <button
           key={option.value}
