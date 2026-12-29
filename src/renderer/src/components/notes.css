@@ -1,7 +1,7 @@
 /* The Library editor of a note or prompt (column and tab) and a note as a tab; the Notes panel's own rules left with it in 1.3.0. */
 
 /* ── the editor (column and tab) ──────────────────────────────────────────── */
-.note-editor { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.note-editor { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; }
 .note-editor-head { display: flex; flex: none; align-items: center; gap: var(--space-1); padding: 0 var(--space-3) var(--space-3) var(--space-4); }
 .note-name {
   flex: 1; min-width: 0; height: var(--control-h-md); padding: 0 var(--space-3); border: 0; border-radius: var(--radius-sm); outline: none;
@@ -10,7 +10,8 @@
 .note-name:focus-visible { outline: 1px solid var(--focus-line); outline-offset: -1px; box-shadow: var(--focus-ring); }
 .note-editor-tools { display: flex; flex: none; align-items: center; gap: var(--space-4); padding: 0 var(--space-3) var(--space-3) var(--space-6); }
 .note-editor-foot { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-4); padding: var(--space-4) var(--space-6); color: var(--text-muted); font-size: var(--text-xs); }
-.note-body { flex: 1; min-height: 0; display: flex; }
+/* In a low window with everything open the whole editor scrolls: the text never goes away. */
+.note-body { flex: 1 0 0; min-height: 96px; display: flex; }
 .note-body > .text-code-editor, .note-body > .note-preview { flex: 1 1 0; min-width: 0; }
 /* The text lies on the ground of the panel or tab around it, without a band on the line of the cursor. */
 .note-body :is(.cm-editor, .cm-gutters, .cm-activeLine, .cm-activeLineGutter, .markdown-preview-scroll) { background: transparent; }

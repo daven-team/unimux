@@ -3,7 +3,7 @@
 
 /* The one row (LB-2.2): a note and a prompt drawn the same way. */
 /* A low window scrolls the list, it does not press the two lines of a row together. */
-.lib-list > .ui-item { flex: none; }
+.lib-list > * { flex: none; }
 .lib-card.dragging { opacity: .45; }
 /* Where a dragged row lands: a 2 px accent line above or below. */
 .lib-card.drop-before::after, .lib-card.drop-after::after, .lib-list-end.is-drop::after {
