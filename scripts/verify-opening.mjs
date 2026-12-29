@@ -1,7 +1,9 @@
-// The start screen in the real app (check build, off screen, scratch data and home, MC_OPENING=1; 1.3.0): the logo alone, half way
-// and the app, with a grid of 16 terminals behind it. The animations run slowly for the pictures and at full speed for the times.
-//   A. Logo alone, half way (a menu opens by a click while the logo still flies), the app; nothing is left in the page.
-//   B. The times: the window comes up before the page has loaded, the logo is no flash, from ready to usable, the longest frame.
+// The start screen in the real app (check build, off screen, scratch data and home, MC_OPENING=1; 1.3.0): the logo with its name and
+// four faces, half way and the app, with a grid of 16 terminals behind it. The animations run slowly for the pictures and at full
+// speed for the times.
+//   A. Nothing of the app shows, half way (the app has the pointer while the logo still flies), the app; nothing is left in the page.
+//   B. The times: the window comes up before the page has loaded, the logo is no flash, from ready to usable, the longest frame. With
+//      a key early on the app comes as soon as it can, and a click on the way ends the start and opens what it hit.
 //   C. The window goes to the background while the logo is up: nothing is left for when it comes back.
 //   D. A start with --background and an off-screen run without the switch have no start screen.
 // Pictures: opening-1-logo.png, opening-2-half.png, opening-3-app.png in the shots folder.
@@ -55,7 +57,7 @@ async function end(page) {
   await waitExit(child, 10000);
   await sleep(1000);
 }
-/** A start whose logo is still alone when the script gets to it. */
+/** A start whose app is still covered when the script gets to it. */
 async function startWithLogo() {
   for (let i = 0; i < 4; i++) {
     const page = await start();
@@ -80,20 +82,22 @@ async function pictures() {
   const page = await startWithLogo();
   await page.send('Animation.enable');
   await page.send('Animation.setPlaybackRate', { playbackRate: SLOW });
-  check('the logo is alone in the window', await covered(page) === 1);
+  check('nothing of the app shows', await covered(page) === 1);
+  await waitFor(page, `document.querySelectorAll('#opening > div:first-child img').length === 4 && [...document.querySelectorAll('#opening > div:first-child img')].every((image) => image.naturalWidth > 0)`, 5000, 'four faces')
+    .then(() => check('four faces have their pictures', true), () => check('four faces have their pictures', false));
+  // The logo goes when its time is over, however slowly the others come: so they stand at once where they are after 700 ms.
+  await page.evaluate(`document.getAnimations().forEach((move) => { if (!${mark('uncover')}) { move.pause(); move.currentTime = 700; } })`);
   await shoot(page, '1-logo');
-  await waitFor(page, mark('uncover'), 20000, 'the app coming in');
-  await sleep(280 / SLOW);
+  await waitFor(page, `performance.now() - ${mark('uncover')} > ${210 / SLOW}`, 20000, 'the app coming in');
   await shoot(page, '2-half');
   check('the app has the pointer while the logo still flies', await page.evaluate(`!!${SCREEN}`) && await covered(page) === 0);
   const at = await page.evaluate(`(() => { const r = document.querySelector(${js(tid('brand-trigger'))}).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
   for (const type of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: 1 });
-  check('a click works half way', await page.evaluate(`!!document.querySelector(${js(tid('context-menu'))}) && !!${SCREEN}`));
+  check('a click half way ends the start and opens what it hit', await page.evaluate(`!!document.querySelector(${js(tid('context-menu'))}) && !${SCREEN}`));
   for (const type of ['keyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
-  await waitFor(page, `!${SCREEN}`, 15000, 'the end of the start screen');
   await page.send('Animation.setPlaybackRate', { playbackRate: 1 });
   check('the keyboard works too', await page.evaluate(`!document.querySelector(${js(tid('context-menu'))})`));
-  const left = await page.evaluate(`[${js(tid('brand-mark'))} + ' img', ${js(tid('sidebar'))}, ${js(tid('app-main'))}, ${js(tid('tool-strip'))}].flatMap((name) => {
+  const left = await page.evaluate(`[${js(tid('brand-mark'))} + ' img', '.rail', '.side-panel', '.titlebar', '.statusbar', ${js(tid('app-main'))}, ${js(tid('tool-strip'))}].flatMap((name) => {
     const el = document.querySelector(name); const css = el && getComputedStyle(el);
     return !el || css.opacity === '1' && css.transform === 'none' && el.getAnimations().length === 0 ? [] : [name + ' ' + css.opacity + ' ' + css.transform]; })`);
   check('nothing of it is left', left.length === 0 && await page.evaluate('window.__MC_OPENING__ === undefined'), js(left));
@@ -114,9 +118,26 @@ async function times() {
   const [logo, shown, loaded] = ['logo', 'window-shown', 'page-loaded'].map((name) => Number(new RegExp(` ${name}=(\\d+)`).exec(boot)?.[1]));
   // Both ask for the window, whichever comes first: a page that loads as fast as the logo is drawn is as good.
   check('the window comes up with the logo and does not wait for the page', Math.abs(shown - logo) <= 100 && shown <= loaded + 100, `logo ${logo} ms, window ${shown} ms, page ${loaded} ms after the start of the process`);
-  check('the logo is no flash', at.uncover - at.logo >= 550, `${at.uncover - at.logo} ms alone`);
-  check('the app is uncovered in about 600 ms', at.end - at.uncover < 900, `${at.end - at.uncover} ms`);
+  check('the logo is no flash', at.uncover - at.logo >= 750, `${at.uncover - at.logo} ms`);
+  check('the app is uncovered in about half a second', at.end - at.uncover < 700, `${at.end - at.uncover} ms`);
   console.log(`     from ready to usable: ${at.uncover - at.ready} ms; frames while the app comes in: ${count}, the longest ${longest} ms`);
+  await end(page);
+}
+
+/** Somebody types before the app is there. */
+async function hurried() {
+  const page = await startWithLogo();
+  // Terminals start right after the app is ready, and as long as they hold the page nobody could use it: that time is not of the start screen.
+  // Only tasks of 50 ms and more are told; the shorter ones between them are why it may be 150 ms and not the 100 of an idle page.
+  await page.evaluate(`window.__held = []; new PerformanceObserver((list) => { for (const { startTime, duration } of list.getEntries()) window.__held.push([startTime, startTime + duration]); }).observe({ type: 'longtask', buffered: true })`);
+  const isEarly = await page.evaluate(`!(${mark('ready')})`);
+  for (const type of ['keyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, key: 'Shift', code: 'ShiftLeft', windowsVirtualKeyCode: 16 });
+  const pressed = await page.evaluate('performance.now()');
+  await waitFor(page, `!${SCREEN}`, 20000, 'the end of the start screen');
+  const at = await page.evaluate(`({ logo: ${mark('logo')}, ready: ${mark('ready')}, uncover: ${mark('uncover')}, end: ${mark('end')} })`);
+  const from = isEarly ? at.ready : Math.max(at.ready, pressed);
+  const held = (await page.evaluate('window.__held')).reduce((sum, [start, end]) => sum + Math.max(0, Math.min(end, at.uncover) - Math.max(start, from)), 0);
+  check('with a key the app comes as soon as it can', at.uncover - from - held <= 150 && at.end - at.uncover < 300, `${Math.round(at.uncover - from)} ms after ${isEarly ? 'it was ready' : 'the key'}, the page was held for ${Math.round(held)} of them, ${Math.round(at.end - at.uncover)} ms long, the key ${Math.round(pressed - at.logo)} ms after the logo`);
   await end(page);
 }
 
@@ -151,6 +172,7 @@ async function withoutIt() {
 try {
   await pictures();
   await times();
+  await hurried();
   await hiddenMeanwhile();
   await withoutIt();
 } catch (error) {

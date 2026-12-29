@@ -2,7 +2,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { build, createServer, resolveConfig } from 'vite';
-import { FACE_COLORS, FACE_IDS, FACE_MOODS, facePicture } from '../src/shared/agentFaces';
+import { FACE_COLORS, FACE_IDS, faceBody } from '../src/shared/agentFaces';
 import { FACE_PICTURES } from '../src/shared/facePictures.gen';
 import { BUILTIN_PROVIDER_IDS } from '../src/shared/providers.gen';
 import { inlineLimit } from '../vite.bridge';
@@ -52,11 +52,12 @@ describe('the built pages of the desktop', () => {
     expect(policy(page('screen'))).not.toContain('unimux-media');
   });
 
-  it('the dock and the island have no bridge and stay under 30 KB each, the small chat gets its bridge first', () => {
+  it('the dock and the island have no bridge and stay under 48 KB each, the small chat gets its bridge first', () => {
     for (const name of ['desk-dock', 'desk-island']) {
       const files = loaded(page(name));
       expect(files.length, name).toBeGreaterThan(2);
-      expect(files.reduce((sum, file) => sum + file.length, 0), name).toBeLessThanOrEqual(30 * 1024);
+      // A third of it are the eyes of the faces (shared/faceEyes.gen.ts), which came for 400 pictures less.
+      expect(files.reduce((sum, file) => sum + file.length, 0), name).toBeLessThanOrEqual(48 * 1024);
       expect(files.join('\n')).not.toMatch(/__TAURI|createRoot/);
     }
     expect([...page('desk-chat').matchAll(/<script[^>]*src="([^"]+)"/g)].map((m) => m[1])).toEqual(['./mc-bridge.js', expect.stringMatching(/^\.\/assets\/desk-chat-/)]);
@@ -106,10 +107,10 @@ describe('the built pages of the desktop', () => {
     expect(['provider-codex.svg', 'provider-codex-light.svg', 'provider-claude.svg', 'provider-claude-light.svg'].map(fill)).toEqual(['#f2f2f2', '#1a1a1a', '#d97757', '#d97757']);
   });
 
-  it('has every picture of a face once, and not the engine that makes them move', () => {
+  it('has the body of every face once, and not the engine of the fur that moves', () => {
     const files = readdirSync(join(out, 'faces', FACE_PICTURES));
-    expect(files).toHaveLength(FACE_IDS.length * FACE_COLORS.length * FACE_MOODS.length);
-    expect(files).toContain(basename(facePicture({ face: 'cat', color: FACE_COLORS[1], mood: 'waiting' })));
+    expect(files).toHaveLength(FACE_IDS.length * FACE_COLORS.length);
+    expect(files).toContain(basename(faceBody({ face: 'cat', color: FACE_COLORS[1] })));
     expect(read('node_modules/@meowsora/bloub-core/dist/webgl/program.js')).toContain(OF_THE_ENGINE);
     for (const file of readdirSync(join(out, 'assets'))) expect(readFileSync(join(out, 'assets', file), 'utf8'), file).not.toContain(OF_THE_ENGINE);
   });

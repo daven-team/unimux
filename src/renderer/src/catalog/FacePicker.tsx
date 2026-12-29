@@ -1,7 +1,7 @@
 /** Choosing the face of an agent: which character, and in which colour. The big face it makes stands beside it. */
 import { useRef, type KeyboardEvent, type ReactNode } from 'react';
 import { FACE_COLORS, FACE_IDS, type FaceId } from '../../../shared/agentFaces';
-import { FacePicture } from '../agent/FacePicture';
+import { Face } from '../agent/Face';
 import { useI18n } from '../i18n';
 import { Button } from '../ui/Button';
 import { cx } from '../ui/cx';
@@ -70,7 +70,7 @@ export function FacePicker({ face, color, onFace, onColor }: FacePickerProps) {
         label={tr('Postać')}
         value={face}
         className="face-picker__faces"
-        options={FACE_IDS.map((id) => ({ value: id, label: tr(FACE_LABELS[id]), picture: <FacePicture face={id} color={color} size={36} />, testId: `face-${id}` }))}
+        options={FACE_IDS.map((id) => ({ value: id, label: tr(FACE_LABELS[id]), picture: <Face face={id} color={color} size={36} />, testId: `face-${id}` }))}
         onPick={onFace}
       />
       <Choices

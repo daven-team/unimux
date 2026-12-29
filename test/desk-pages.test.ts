@@ -3,7 +3,8 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import views from './fixtures/desk-views.json';
-import { facePicture, plainFace, type FaceMood } from '../src/shared/agentFaces';
+import { faceBody } from '../src/shared/agentFaces';
+import { FACE_EYES } from '../src/shared/faceEyes.gen';
 import type { DeskDock, DeskPost, DockWord, IslandView, IslandWord } from '../src/shared/desk';
 
 const root = join(__dirname, '..');
@@ -54,7 +55,7 @@ describe('the pages of the dock and the island', () => {
     post(dock(views.dock.agents));
     const seats = [...page.querySelectorAll('.seat')];
     expect(seats.map((seat) => seat.getAttribute('aria-label'))).toEqual(views.dock.agents.seats.map((seat) => seat.label));
-    expect(seats.map((seat) => seat.querySelector('.face img')?.getAttribute('src'))).toEqual(views.dock.agents.seats.map((seat) => `./${facePicture(seat as DeskDock['seats'][number])}`));
+    expect(seats.map((seat) => seat.querySelector('.face img')?.getAttribute('src'))).toEqual(views.dock.agents.seats.map((seat) => `./${faceBody(seat as DeskDock['seats'][number])}`));
     expect(seats[2].querySelector('.count')?.textContent).toBe('2');
     said = [];
     click(seats[1]);
@@ -95,70 +96,19 @@ describe('the pages of the dock and the island', () => {
     expect(after[1].querySelector('.count')?.textContent).toBe('4');
   });
 
-  const [seat] = views.dock.agents.seats;
-  let v = 100;
-  const moods = (page: 'dock' | 'island', mood: string, color = seat.color) => post(page === 'dock'
-    ? dock({ ...views.dock.agents, seats: [{ ...seat, mood, color, label: mood }] })
-    : island({ ...views.island.rest, v: v++, faces: [{ face: seat.face, color, mood }], title: mood }));
-  const shown = () => document.querySelector('.face img')!.getAttribute('src');
-  const pictureOf = (mood: string, color = seat.color) => `./${facePicture({ face: 'cat', color, mood: mood as FaceMood })}`;
-  /** The pictures asked for so far are there, in this order. */
-  const arrive = async (...order: number[]) => { for (const at of order) decoding[at](); await Promise.resolve(); await Promise.resolve(); };
-
-  it.each(['dock', 'island'] as const)('%s: a face stays the same element, and its next picture comes only once it can be drawn', async (page) => {
+  it.each(['dock', 'island'] as const)('%s: a face stays the same element and does the new thing at once', async (page) => {
+    const [seat] = views.dock.agents.seats;
     await open(page);
-    moods(page, 'working');
-    const face = document.querySelector('.face')!;
-    expect([shown(), decoding.length]).toEqual([pictureOf('working'), 0]);
-    moods(page, 'idle');
-    expect([document.querySelector('.face') === face, shown(), decoding.length]).toEqual([true, pictureOf('working'), 1]);
-    moods(page, 'done');
-    // The one that is late does not come after the newer one.
-    await arrive(1, 0);
-    expect([document.querySelector('.face') === face, face.children.length, shown()]).toEqual([true, 1, pictureOf('done')]);
-  });
-
-  it('keeps the face that is there when the next picture does not come, asks again, and has a plain one when the first does not', async () => {
-    await open('island');
-    moods('island', 'working');
-    document.querySelector('.face img')!.dispatchEvent(new Event('error'));
-    expect(shown()).toBe(plainFace(seat.color));
-    moods('island', 'idle');
-    await arrive(0);
-    moods('island', 'waiting');
-    decoding[1](true);
-    await arrive();
-    await new Promise((done) => setTimeout(done));
-    expect([shown(), document.querySelector('.face')!.classList.contains('is-up')]).toEqual([pictureOf('idle'), false]);
-    moods('island', 'waiting');
-    await arrive(2);
-    expect(shown()).toBe(pictureOf('waiting'));
-  });
-
-  it('hops once when it starts to need the user or is done, and for nothing else', async () => {
-    vi.useFakeTimers();
-    try {
-      await open('dock');
-      moods('dock', 'working');
-      const isUp = () => document.querySelector('.face')!.classList.contains('is-up');
-      const hops: boolean[] = [];
-      for (const mood of ['waiting', 'working', 'done', 'idle', 'worried', 'asleep']) {
-        decoding = [];
-        moods('dock', mood);
-        await arrive(0);
-        hops.push(isUp());
-        vi.advanceTimersByTime(1000);
-        expect(isUp()).toBe(false);
-      }
-      expect(hops).toEqual([true, false, true, false, false, false]);
-      // Another colour of one that waits already is no news.
-      moods('dock', 'waiting');
-      await arrive(1);
-      vi.advanceTimersByTime(1000);
-      moods('dock', 'waiting', '#3f94d5');
-      await arrive(2);
-      expect([shown(), isUp()]).toEqual([pictureOf('waiting', '#3f94d5'), false]);
-    } finally { vi.useRealTimers(); }
+    const shows = (mood: string, v: number) => post(page === 'dock'
+      ? dock({ ...views.dock.agents, seats: [{ ...seat, mood, label: mood }] })
+      : island({ ...views.island.rest, v, faces: [{ face: seat.face, color: seat.color, mood }], title: mood }));
+    shows('working', 100);
+    const parts = () => ['.face', '.face img', '.face path'].map((selector) => document.querySelector(selector)!);
+    const before = parts();
+    const outline = () => document.querySelector('.face path')!.getAttribute('d');
+    expect(outline()).toBe(FACE_EYES[seat.face as 'cat'].looks.open[1]);
+    shows('waiting', 101);
+    expect([parts().every((part, i) => part === before[i]), outline(), decoding.length]).toEqual([true, FACE_EYES[seat.face as 'cat'].looks.wide[1], 0]);
   });
 
   it('asks for a menu with the right button on a face or beside it, and with the three points', async () => {

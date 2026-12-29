@@ -1,0 +1,18 @@
+/* The faces of agents: the one that is drawn (Face.tsx, faceMoves.ts) and the living one over it (LiveFace.tsx). A view that has
+   less room gives it another width and height. */
+.agent-face { display: block; flex: none; width: var(--face-size); height: var(--face-size); }
+/* Along the outline of the plush, not around its box. */
+.agent-face--cut-out {
+  filter: drop-shadow(1.5px 0 0 var(--ground)) drop-shadow(-1.5px 0 0 var(--ground)) drop-shadow(0 1.5px 0 var(--ground)) drop-shadow(0 -1.5px 0 var(--ground));
+}
+/* Only once the living one is all there, and back at once when it goes: that one fades over it. */
+.agent-face.is-covered { visibility: hidden; transition: visibility 0s var(--dur-base); }
+.live-face { position: absolute; inset: 0; }
+/* The drawing of the engine has room around the face: this much of it lies outside, so the face is where its picture was. It takes
+   no click there; the stage passes on what the pointer does on the face. */
+.live-face > canvas {
+  position: absolute; left: var(--live-left); top: var(--live-top);
+  width: var(--live-side) !important; height: var(--live-side) !important;
+  pointer-events: none; opacity: 0; transition: opacity var(--dur-base) var(--ease-standard);
+}
+.live-face.is-live > canvas { opacity: 1; }

@@ -2,16 +2,31 @@
 import type { FaceId } from './agentFaces';
 
 /** The folder of the pictures, named after what is in them. */
-export const FACE_PICTURES = 'f0262f41';
+export const FACE_PICTURES = 'cc05dc68';
 
 /** What of the square drawing of the engine a picture shows, as shares of its side: from the left, from the top, how much. */
 export const FACE_CROPS: Readonly<Record<FaceId, readonly [left: number, top: number, side: number]>> = {
-  owl: [0.0729, 0.0703, 0.8385],
-  cat: [0.1276, 0.1146, 0.7396],
-  bear: [0.1432, 0.1419, 0.7135],
-  robot: [0.1094, 0.1081, 0.7813],
+  owl: [0.0958, 0.0919, 0.7954],
+  cat: [0.1307, 0.1164, 0.736],
+  bear: [0.1561, 0.1548, 0.6878],
+  robot: [0.1265, 0.1265, 0.7445],
   sprout: [0.0785, 0.0628, 0.8379],
-  hedgehog: [0.0807, 0.0534, 0.8359],
-  frog: [0.0781, 0.0625, 0.849],
-  rabbit: [0.0807, 0.0794, 0.8333],
+  hedgehog: [0.0984, 0.0737, 0.7954],
+  frog: [0.0924, 0.0794, 0.8152],
+  rabbit: [0.1011, 0.0998, 0.7926],
+};
+
+/** The eyes are of one colour on every body, in both themes. */
+export const EYE_COLOR = '#17151a';
+
+/** The open eyes as two upright pills in hundredths of a picture, and how far they look aside: for the start screen, which has no room for the whole of faceEyes.gen.ts. */
+export const EYE_SPOTS: Readonly<Record<FaceId, readonly [left: number, right: number, top: number, width: number, height: number, aside: number]>> = {
+  owl: [33.5, 57.1, 37.5, 11.1, 22.7, 10.6],
+  cat: [31.4, 56.9, 37.6, 12, 24.6, 12.8],
+  bear: [29.9, 57.2, 37, 12.8, 26.3, 15.5],
+  robot: [31.6, 56.9, 38, 11.9, 24.3, 14.3],
+  sprout: [33.8, 56.2, 43.7, 10.5, 21.6, 9.8],
+  hedgehog: [33.1, 56.7, 45.9, 11.1, 22.7, 9.2],
+  frog: [33.1, 56.1, 40.9, 10.8, 22.2, 7],
+  rabbit: [32.9, 56.6, 39.1, 11.1, 22.8, 12.1],
 };

@@ -1,8 +1,10 @@
 /** The head of a chat: whose it is, what it is called, the model it runs, and behind one button what else can be done with it. */
 import { useEffect, useState, type JSX, type ReactNode } from 'react';
+import type { Life } from '../../../shared/agentFaces';
 import type { ChatThread, ModelChoice, PermissionLevel } from '../../../shared/chat';
 import { makerOf } from '../../../shared/chatList';
 import { providerDisplayName, type ProviderId } from '../../../shared/providers';
+import { lifeOf } from '../../../shared/voiceTalk';
 import { useI18n } from '../i18n';
 import { rememberOwnDefault } from '../models/choice';
 import { ModelPicker } from '../models/ModelPicker';
@@ -30,6 +32,8 @@ import { useToldProject } from './ProjectChip';
 import { RenameField } from './RenameField';
 import { isStarting, useThread } from './threadIndex';
 import { useThreadValue } from './threadStore';
+import { useTalk } from './voice/talkState';
+import { useVoice } from './voice/voiceState';
 
 interface Permission {
   level: PermissionLevel;
@@ -90,6 +94,13 @@ function FullAccessChip({ permission: { level, items }, disabled }: { permission
   );
 }
 
+/** What the face does while the user talks to this chat, or dictates to it. */
+function useTalkLife(key: string | null): Life | null {
+  const inTalk = useTalk((talk) => (talk.key === key && talk.state ? lifeOf(talk.state) : null));
+  const isDictated = useVoice((voice) => key !== null && voice.dictation === key);
+  return isDictated ? 'listening' : inTalk;
+}
+
 interface HeadProps {
   agentRef: string;
   provider?: ProviderId;
@@ -107,6 +118,7 @@ function Head({ agentRef, provider, thread, draft, title, chip, model, menu }: H
   const { tr } = useI18n();
   const agent = useAgent(agentRef, provider);
   const isOpen = useFrame((frame) => isTabShown(frame, 'agent'));
+  const life = useTalkLife(thread?.id ?? (draft ? draftKey(draft) : null));
   // The chat that started this one, and the way back to it.
   const maker = useThread(thread?.spawn?.byThreadId ?? null);
   const { name: makerName } = useAgent(maker?.agentRef ?? '', maker?.provider);
@@ -120,7 +132,7 @@ function Head({ agentRef, provider, thread, draft, title, chip, model, menu }: H
     label: agent.name,
     title: [agent.name, project].filter(Boolean).join(' · '),
     ariaLabel: tr('{name}: ustawienia i szczegóły', { name: agent.name }),
-    media: <AgentAvatar agent={agent} mood={moodOf(thread ? [thread] : [], agent)} />,
+    media: <AgentAvatar agent={agent} mood={moodOf(thread ? [thread] : [], agent)} life={life} />,
     pressed: isOpen,
     testId: 'chat-agent',
     onClick: (e) => toggleRightTab('agent', e.detail === 0),

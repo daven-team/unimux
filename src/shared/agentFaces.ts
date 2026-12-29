@@ -1,6 +1,7 @@
 /**
- * The faces of agents: eight plush characters, their moods and tints, which one stands for whom, and the picture of each
- * (`resources/faces`, made by scripts/gen-faces.mjs). No React and no styles, so every window and page shows the same ones.
+ * The faces of agents: eight plush characters, their moods and tints, which one stands for whom, and the picture of each body
+ * (`resources/faces`, made by scripts/gen-faces.mjs). Its eyes and how both move: agent/faceMoves.ts. No React and no styles, so
+ * every window and page shows the same ones.
  */
 import { FACE_PICTURES } from './facePictures.gen';
 import type { BuiltinProviderId } from './providers.gen';
@@ -125,11 +126,10 @@ export function nearestTint(hex: string): number {
 
 // ---- the pictures ----
 
-/** What shows where a picture does not come: a plain round face in its tint. */
+/** What shows where a picture does not come: a plain round body in its tint. */
 export const plainFace = (color: string): string => `data:image/svg+xml,${encodeURIComponent(
-  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><circle cx="20" cy="20" r="18" fill="${FACE_COLORS[nearestTint(color) - 1]}"/><ellipse cx="15" cy="20" rx="2" ry="4"/><ellipse cx="25" cy="20" rx="2" ry="4"/></svg>`,
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><circle cx="20" cy="20" r="18" fill="${FACE_COLORS[nearestTint(color) - 1]}"/></svg>`,
 )}`;
 
-/** The picture of a face, under the folder of the pages of the desktop (`/desk/` for the window). Its folder has another name when the pictures change, so it can be kept for good. */
-export const facePicture = ({ face, color, mood = 'idle' }: { face: FaceId; color: string; mood?: FaceMood }): string =>
-  `faces/${FACE_PICTURES}/${face}-${nearestTint(color)}-${mood}.webp`;
+/** The picture of a body, which has no eyes, under the folder of the pages of the desktop (`/desk/` for the window). Its folder has another name when the pictures change, so it can be kept for good. */
+export const faceBody = ({ face, color }: { face: FaceId; color: string }): string => `faces/${FACE_PICTURES}/${face}-${nearestTint(color)}.webp`;

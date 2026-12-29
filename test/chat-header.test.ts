@@ -149,6 +149,26 @@ describe('header of a thread', () => {
     expect(q('chat-header').querySelector('.ui-work-head__detail')).toBeNull();
   });
 
+  it('has the face of the agent do what it does in the conversation or while the user dictates, only in the chat that is meant', async () => {
+    const [{ useTalk, NO_TALK }, { useVoice }, { startOfTalk }] = await Promise.all([import(/* @vite-ignore */ `${src}agent/voice/talkState`), import(/* @vite-ignore */ `${src}agent/voice/voiceState`), import('../src/shared/voiceTalk')]);
+    const life = () => q('chat-agent').querySelector<HTMLElement>('[data-mood]')!.dataset.mood;
+    const talk = (key: string | null, o: object) => act(async () => useTalk.setState({ key, state: { ...startOfTalk('free', 900), isOpen: true, ...o } }));
+    await show({ status: 'working' });
+    expect(life()).toBe('working');
+    await talk(id, { ear: 'hearing' });
+    expect(life()).toBe('listening');
+    await talk(id, { isWorking: true });
+    expect(life()).toBe('thinking');
+    await talk(id, { isWorking: true, isReading: true });
+    expect(life()).toBe('speaking');
+    await talk('another', { isReading: true });
+    expect(life()).toBe('working');
+    await act(async () => { useTalk.setState(NO_TALK); useVoice.setState({ dictation: id }); });
+    expect(life()).toBe('listening');
+    await act(async () => useVoice.setState({ dictation: null }));
+    expect(life()).toBe('working');
+  });
+
   it('leads back to the chat of the agent that started it', async () => {
     const { noteThread } = await import(/* @vite-ignore */ `${src}agent/threadIndex`);
     await show({ spawn: { byThreadId: 'boss', rootThreadId: 'boss', depth: 1 } });

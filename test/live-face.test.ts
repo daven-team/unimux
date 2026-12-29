@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-// The large face that comes to life (agent/LiveFace.tsx, agent/faceLife.ts), with an engine that only writes down what it is told.
+// The large face with fur that moves (agent/LiveFace.tsx, agent/faceLife.ts), with an engine that only writes down what it is told.
+// How every face moves without it: face-moves.test.ts.
 import { readFileSync } from 'node:fs';
 import { act, createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -130,19 +131,19 @@ describe('the face that is alive', () => {
     expect([avatars().length, box.querySelector('canvas'), isCovered(box), warn.mock.calls.length]).toEqual([0, null, false, 1]);
   });
 
-  it('stands still after a round, moves again for a pointer, and looks at it', async () => {
+  it('gives its place back after a round, takes it again for a pointer, and looks at it', async () => {
     const box = await show({});
     await status('ready');
     await wait(5000);
     expect(last().options.paused).toBe(false);
     await wait(4000);
     // From its beginning, not in the middle of a blink.
-    expect([last().options.paused, last().options.follow, last().rewinds]).toEqual([true, true, 1]);
+    expect([last().options.paused, last().options.follow, last().rewinds, isCovered(box)]).toEqual([true, true, 1, false]);
     await wait(60_000);
-    expect(last().options.paused).toBe(true);
+    expect([last().options.paused, isCovered(box)]).toEqual([true, false]);
     const point = (type: string) => act(async () => { box.querySelector('.live-face')!.dispatchEvent(new MouseEvent(type, { bubbles: true })); });
     await point('pointerover');
-    expect(last().options.paused).toBe(false);
+    expect([last().options.paused, isCovered(box)]).toEqual([false, true]);
     await wait(20_000);
     expect(last().options.paused).toBe(false);
     await point('pointerout');
@@ -150,16 +151,23 @@ describe('the face that is alive', () => {
     expect(last().options.paused).toBe(true);
   });
 
-  it('works in rounds with a rest between them, and sleeps for one', async () => {
-    await show({ mood: 'working' });
-    const states: unknown[] = [];
-    for (let i = 0; i < 48; i++) { states.push(last().options.paused); await wait(1000); }
-    expect([states.includes(true), states.lastIndexOf(false) > states.indexOf(true)]).toEqual([true, true]);
-    expect(states.filter((isPaused) => !isPaused).length).toBeLessThan(18);
-    await mounted!.rerender(faces({ mood: 'asleep' }));
-    expect(last().options).toMatchObject({ state: 'sleep', paused: false });
+  it.each([{ mood: 'working' }, { life: 'thinking' }, { mood: 'idle', life: 'speaking' }])('is drawn like all the others while it does something without end (%o)', async (does) => {
+    const box = await show({});
+    await status('ready');
+    expect(isCovered(box)).toBe(true);
+    await mounted!.rerender(faces(does));
+    expect([last().options.paused, isCovered(box)]).toEqual([true, false]);
     await wait(60_000);
     expect(last().options.paused).toBe(true);
+    await mounted!.rerender(faces({ mood: 'asleep' }));
+    expect([last().options.state, last().options.paused, isCovered(box)]).toEqual(['sleep', false, true]);
+    await wait(60_000);
+    expect([last().options.paused, isCovered(box)]).toEqual([true, false]);
+  });
+
+  it('is only the drawing for the last line of a chat and in every list', async () => {
+    await show({ size: 'live' }, { size: 'list' });
+    expect(engine.loads).toBe(0);
   });
 
   it('hops when it starts to need the user or is done and shakes its head when something failed, once and also from rest', async () => {
@@ -180,7 +188,7 @@ describe('the face that is alive', () => {
   });
 
   it('stands still while nobody can see the window, and nothing wakes it there', async () => {
-    await show({ mood: 'working' });
+    await show({});
     await act(async () => tellShown(false));
     expect(last().options.paused).toBe(true);
     await wait(60_000);
@@ -191,7 +199,7 @@ describe('the face that is alive', () => {
   });
 
   it('comes to life after the window was put away before it began, and once', async () => {
-    mounted = await mount(faces({ mood: 'working' }));
+    mounted = await mount(faces({}));
     await wait(100);
     await act(async () => tellShown(false));
     await wait(5000);
@@ -209,14 +217,14 @@ describe('the face that is alive', () => {
     const stage = box.querySelector('.live-face')!;
     for (const type of ['pointermove', 'pointerdown']) stage.dispatchEvent(new PointerEvent(type, { bubbles: true, clientX: 7 }));
     expect(heard).toEqual(['pointermove 7', 'pointerdown 7']);
-    expect(readFileSync('src/renderer/src/agent/facePicture.css', 'utf8')).toMatch(/\.live-face > canvas \{[^}]*pointer-events: none/);
+    expect(readFileSync('src/renderer/src/agent/face.css', 'utf8')).toMatch(/\.live-face > canvas \{[^}]*pointer-events: none/);
   });
 
   it('is one in a window: the newest, and the one before it again after that', async () => {
-    const box = await show({ size: 'live' }, { size: 'xl' });
+    const box = await show({ size: 'start' }, { size: 'xl' });
     const canvases = () => [...box.querySelectorAll('.agent-avatar')].map((el) => el.querySelectorAll('canvas').length);
     expect(canvases()).toEqual([0, 1]);
-    await mounted!.rerender(faces({ size: 'live' }));
+    await mounted!.rerender(faces({ size: 'start' }));
     await start();
     expect(canvases()).toEqual([1]);
   });
@@ -255,7 +263,7 @@ describe('the face that is alive', () => {
   });
 
   it('waits with its first start until nobody types', async () => {
-    mounted = await mount(faces({ size: 'live', mood: 'working' }));
+    mounted = await mount(faces({ size: 'start' }));
     for (let i = 0; i < 10; i++) {
       await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'a' })); });
       await wait(500);
@@ -263,8 +271,6 @@ describe('the face that is alive', () => {
     expect(avatars()).toHaveLength(0);
     await start();
     expect(avatars()).toHaveLength(1);
-    // In a line of text it has no eyes for the pointer.
-    expect(last().options).toMatchObject({ follow: false, material: { brush: false } });
   });
 
   it('does not begin when its place is gone before the engine is there', async () => {

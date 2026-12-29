@@ -5,7 +5,8 @@
 .agent-avatar--xs { width: 18px; height: 18px; }
 .agent-avatar--sm { width: 20px; height: 20px; }
 .agent-avatar--live, .agent-avatar--md { width: 32px; height: 32px; }
-.agent-avatar--list, .agent-avatar--lg { width: 40px; height: 40px; }
+.agent-avatar--list { width: var(--list-face); height: var(--list-face); }
+.agent-avatar--lg { width: 40px; height: 40px; }
 .agent-avatar--start { width: 72px; height: 72px; }
 .agent-avatar--xl { width: 96px; height: 96px; }
 

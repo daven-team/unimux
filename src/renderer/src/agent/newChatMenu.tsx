@@ -39,7 +39,7 @@ function agentItem(agent: Candidate, all: readonly AgentSummary[], button: HTMLE
   return {
     id: agentRef,
     label: agentLabel(agent, all, tr),
-    media: <AgentAvatar agent={agent} mood={ready ? 'idle' : 'asleep'} size="sm" />,
+    media: <AgentAvatar agent={agent} mood={ready ? undefined : 'asleep'} size="sm" />,
     shortcut: needs && tr(needs),
     testId: `list-new-chat-${agentRefSlug(agentRef)}`,
     onSelect: () => {
@@ -56,7 +56,7 @@ function groupItems(confirm: Confirm): MenuItem[] {
   return agents.map((agent): MenuItem => ({
     id: agent.agentRef,
     label: agentLabel(agent, agents, tr),
-    media: <AgentAvatar agent={agent} mood={agent.ready ? 'idle' : 'asleep'} size="sm" />,
+    media: <AgentAvatar agent={agent} mood={agent.ready ? undefined : 'asleep'} size="sm" />,
     testId: `list-new-group-${agentRefSlug(agent.agentRef)}`,
     onSelect: () => void newGroup(rowsNow(), agent.agentRef, confirm),
   }));

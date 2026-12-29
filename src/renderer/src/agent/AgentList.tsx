@@ -34,7 +34,7 @@ import { SegmentedControl } from '../ui/SegmentedControl';
 import type { MenuItem } from '../ui/types';
 import { useWaitClock } from '../waitClock';
 import { AgentAvatar, AgentAvatarPair, useAgentJob } from './AgentAvatar';
-import { agentFileName, agentRefSlug, goneAgents, moodOf, nameOfAgent, unlistedAgent, useAllAgents, useIsDirectoryRead, useIsListComplete, type AgentSummary } from './agentDirectory';
+import { agentFileName, agentRefSlug, goneAgents, keepLastFaces, moodOf, nameOfAgent, unlistedAgent, useAllAgents, useIsDirectoryRead, useIsListComplete, type AgentSummary } from './agentDirectory';
 import { addToGroup, canLead, dissolveGroup, foldGroup, moveInList, newGroup, noteRows, renameGroup, rowsNow, setLead, takeOut, whenSaved } from './agentGroups';
 import { useAgentListUi } from './agentListUi';
 import { useAgent, useAgentUi } from './agentUi';
@@ -204,6 +204,7 @@ function AgentRows({ row: { agent, chats }, group, groups, drag, step, projectNa
     ];
   }
 
+  const mood = moodOf(answers.unread > 0 || answers.isUnseen ? open : open.map((t) => ({ ...t, unread: 0 })), agent);
   // A project in the mark is not said twice; the chats that show say their own.
   const project = scope === 'project' ? (mark ? undefined : projectName(homeOf(agentRef))) : listed.length > 0 ? undefined : projectName(speaker?.projectId);
   const block: Block = group ? { kind: 'member', id: agentRef, groupId: channelKey(group.id), isLead: group.leadAgentRef === agentRef } : { kind: 'agent', id: agentRef };
@@ -217,7 +218,7 @@ function AgentRows({ row: { agent, chats }, group, groups, drag, step, projectNa
         aria-keyshortcuts={step && MOVE_KEYS}
         aria-expanded={canFold || isSearch && shown.length > 0 ? isUnfolded : undefined}
         testId={`agent-item-${agentRefSlug(agentRef)}`}
-        media={<AgentAvatar agent={agent} mood={moodOf(answers.unread > 0 || answers.isUnseen ? open : open.map((t) => ({ ...t, unread: 0 })), agent)} size="list" mark={faceMark(spoken) ?? (broken ? 'error' : undefined)} />}
+        media={<AgentAvatar agent={agent} mood={mood} size="list" mark={faceMark(spoken) ?? (broken ? 'error' : undefined)} />}
         name={agent.name}
         mark={[...(mark ? [mark] : []), ...(project ? [project] : [])].join(' · ') || null}
         about={about}
@@ -227,6 +228,7 @@ function AgentRows({ row: { agent, chats }, group, groups, drag, step, projectNa
         asks={spoken?.tone === 'attention'}
         {...answers}
         isWorking={spoken?.state === 'working'}
+        hasWorkingFace={mood === 'working'}
         selected={isDraft || isVisibleHidden}
         onClick={openAgent}
         onNewChat={broken || gone ? undefined : () => newChat(agentRef)}
@@ -299,6 +301,8 @@ function GroupRow({ row, agents, drag, step, projectName, isFolded, threads, now
   const inFold = isFolded ? row.agents.map((agent) => answersOf(agent.chats)) : [];
   const unread = (ofLead ? letters(ofLead) : 0) + inFold.reduce((sum, answers) => sum + answers.unread, 0);
   const canFold = row.agents.length > 0;
+  // Each of the two faces does what its agent does in the chats this row speaks for.
+  const faces = [lead, member].map((agent) => ({ ...agent, mood: moodOf(spokenIn.filter((t) => t.agentRef === agent.agentRef).map((t) => ({ ...t, unread: letters(t) })), agent) }));
 
   const leads = inside.filter((ref) => ref === leadAgentRef || canLead(ref));
   const leadItems = (): MenuItem[] => leads.map((ref) => ({
@@ -361,7 +365,7 @@ function GroupRow({ row, agents, drag, step, projectName, isFolded, threads, now
         aria-keyshortcuts={step && MOVE_KEYS}
         aria-expanded={canFold ? !isFolded : undefined}
         testId={`channel-item-${channel.id}`}
-        media={<AgentAvatarPair agents={[lead, member]} size="lg" />}
+        media={<AgentAvatarPair agents={faces} size="list" />}
         name={name}
         nameField={isRenaming ? (
           // A click into the field does not open the chat, and its menu is the one for text.
@@ -399,6 +403,7 @@ function GroupRow({ row, agents, drag, step, projectName, isFolded, threads, now
         unread={unread}
         isUnseen={unread === 0 && inFold.some((answers) => answers.isUnseen)}
         isWorking={spokenIn.some((t) => said(t, threads)?.state === 'working')}
+        hasWorkingFace={faces.some(({ mood }) => mood === 'working')}
         selected={isShown}
         onClick={(e) => void open(e.currentTarget)}
         onContextMenu={(e) => {
@@ -562,6 +567,8 @@ function AllAgents({ activeProjectId }: { activeProjectId: string }) {
     if (renaming !== null && isAll) scroll.current?.querySelector(`[data-row="${CSS.escape(channelKey(renaming))}"]`)?.scrollIntoView({ block: 'nearest' });
   }, [renaming, isAll]);
   useEffect(() => () => useAgentListUi.setState({ renaming: null }), []);
+
+  useEffect(() => keepLastFaces(threads, agents), [threads, agents]);
 
   const isReading = !isDirectoryRead || indexState === 'reading';
   const isSlow = useAfter(200, isReading && threads.length === 0);

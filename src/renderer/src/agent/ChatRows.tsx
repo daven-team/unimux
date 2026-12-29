@@ -66,12 +66,13 @@ export function ChatRow({ thread, threads, question, hasTitle = false, project, 
   const agent = useAgent(thread.agentRef, thread.provider);
   const title = useThreadTitle()(thread);
   const line = useSaid()(thread, threads, question);
+  const mood = moodOf([thread], agent);
   const isSelected = useAgentUi((ui) => ui.visibleThreadId === thread.id);
   return (
     <ListRow
       testId={`thread-item-${thread.id}`}
       aria-level={1}
-      media={<AgentAvatar agent={agent} mood={moodOf([thread], agent)} size="list" mark={faceMark(line)} />}
+      media={<AgentAvatar agent={agent} mood={mood} size="list" mark={faceMark(line)} />}
       name={agent.name}
       mark={[...(hasTitle ? [title] : []), ...(project ? [project] : [])].join(' · ') || null}
       about={title}
@@ -82,6 +83,7 @@ export function ChatRow({ thread, threads, question, hasTitle = false, project, 
       unread={letters(thread)}
       isUnseen={isUnseen(thread)}
       isWorking={line?.state === 'working'}
+      hasWorkingFace={mood === 'working'}
       selected={isSelected}
       onClick={() => goToThread(thread.id)}
       onContextMenu={(e) => chatMenu(e, thread)}
@@ -116,7 +118,7 @@ export function NeedChatRow({ row, threads, questions, now }: {
       testId={channel ? `need-channel-${channel.id}` : `thread-item-${shown.id}`}
       aria-level={1}
       media={channel
-        ? <span className="list-row__pair"><AgentAvatarPair agents={[lead, member]} size="lg" />{mark && <StatusMark kind={mark} className="list-row__state" />}</span>
+        ? <span className="list-row__pair"><AgentAvatarPair agents={[lead, member].map((one) => ({ ...one, mood: moodOf(opens.agentRef === one.agentRef ? [opens] : [], one) }))} size="list" />{mark && <StatusMark kind={mark} className="list-row__state" />}</span>
         : <AgentAvatar agent={agent} mood={moodOf([shown, opens], agent)} size="list" mark={mark} />}
       name={channel?.name ?? agent.name}
       about={title}
