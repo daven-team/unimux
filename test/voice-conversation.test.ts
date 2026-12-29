@@ -61,7 +61,7 @@ const respond = vi.fn(); const answerQuestion = vi.fn(); const send = vi.fn(); c
 let words: VoiceResult<{ text: string }> = { ok: true, text: '' };
 const voice = {
   open: vi.fn(), close: vi.fn(async (session: number) => { if (fake.session === session) fake.session = 0; }), hear: vi.fn(async () => words), forget: vi.fn(async () => undefined), hush: vi.fn(async () => undefined),
-  say: vi.fn(async (_session: number, _part: { text: string; language: string; isFirst: boolean }) => ({ ok: true, pcm: new Uint8Array(2), rate: 44100 })), openMicrophoneSettings: vi.fn(),
+  say: vi.fn(async (_session: number, _part: { text: string; language: string }) => ({ ok: true, pcm: new Uint8Array(2), rate: 44100 })), openMicrophoneSettings: vi.fn(),
 };
 const said = () => voice.say.mock.calls.map(([, part]) => part.text);
 
@@ -231,7 +231,8 @@ describe('a spoken conversation', () => {
     expect(voice.open).not.toHaveBeenCalled();
     await begin();
     await begin();
-    expect(voice.open).toHaveBeenCalledTimes(1);
+    // Without the list of Windows the first language of the browser is what the user speaks.
+    expect(voice.open.mock.calls).toEqual([['talk', 'en']]);
   });
 
   it('drops the words of a session that has ended, and ends with the window', async () => {

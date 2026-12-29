@@ -1,28 +1,43 @@
-// Writes src-tauri/gen/messages.json from the shared message tables (src/shared/messages.ts and the *Messages files it spreads):
-// { "<Polish key>": [en, de, es, fr, pt] }. Rust's unimux_core::i18n::translate reads it, so dialogs shown by the Rust side
-// use exactly the texts of the TS tables. `--check` fails (exit 1) when the committed file differs (CI drift check).
+// Writes what Rust needs of the texts in src/shared and in the gallery:
+// - src-tauri/gen/messages.json from the shared message tables (src/shared/messages.ts and the *Messages files it spreads):
+//   { "<Polish key>": [en, de, es, fr, pt] }. Rust's unimux_core::i18n::translate reads it, so dialogs shown by the Rust side
+//   use exactly the texts of the TS tables.
+// - src-tauri/gen/ready-agents.json from the ready agents (src/renderer/src/starterGallery/content/agents.ts) and the names of the
+//   faces: { agents: { <id>: { title, job, starters } }, faces: { <face>: name } }, all as Polish keys of messages.json.
+// `--check` fails (exit 1) when a committed file differs (CI drift check).
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runnerImport } from 'vite';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const out = resolve(root, 'src-tauri/gen/messages.json');
+const load = async (file) => (await runnerImport(resolve(root, 'src', file), { configFile: false, logLevel: 'silent', root })).module;
 
-const { module } = await runnerImport(resolve(root, 'src/shared/messages.ts'), { configFile: false, logLevel: 'silent', root });
-const rows = Object.entries(module.messages);
-const text = `{\n${rows.map(([key, row]) => `${JSON.stringify(key)}:${JSON.stringify(row)}`).join(',\n')}\n}\n`;
+const [{ messages }, { STARTER_AGENTS }, { FACE_LABELS }] = await Promise.all([
+  load('shared/messages.ts'), load('renderer/src/starterGallery/content/agents.ts'), load('renderer/src/catalog/faceLabels.ts'),
+]);
+const rows = Object.entries(messages);
+const agents = Object.fromEntries(STARTER_AGENTS.map(({ id, title, job, starters }) => [id, { title, job, starters }]));
+const files = [
+  { name: 'messages.json', count: `${rows.length} rows`, text: `{\n${rows.map(([key, row]) => `${JSON.stringify(key)}:${JSON.stringify(row)}`).join(',\n')}\n}\n` },
+  { name: 'ready-agents.json', count: `${STARTER_AGENTS.length} agents`, text: `${JSON.stringify({ agents, faces: FACE_LABELS }, null, 2)}\n` },
+];
 
-if (process.argv.includes('--check')) {
-  let current = '';
-  try { current = readFileSync(out, 'utf8'); } catch { /* missing counts as a difference */ }
-  if (current !== text) {
-    console.error('src-tauri/gen/messages.json is out of date: run `npm run gen:messages`.');
-    process.exit(1);
+const isCheck = process.argv.includes('--check');
+for (const { name, count, text } of files) {
+  const out = resolve(root, 'src-tauri/gen', name);
+  if (!isCheck) {
+    mkdirSync(dirname(out), { recursive: true });
+    writeFileSync(out, text);
+    console.log(`wrote ${out} (${count})`);
+    continue;
   }
-  console.log(`messages.json up to date (${rows.length} rows)`);
-} else {
-  mkdirSync(dirname(out), { recursive: true });
-  writeFileSync(out, text);
-  console.log(`wrote ${out} (${rows.length} rows)`);
+  let current = '';
+  // A checkout with CRLF endings is no difference.
+  try { current = readFileSync(out, 'utf8').replaceAll('\r\n', '\n'); } catch { /* missing counts as a difference */ }
+  if (current === text) console.log(`${name} up to date (${count})`);
+  else {
+    console.error(`src-tauri/gen/${name} is out of date: run \`npm run gen:messages\`.`);
+    process.exitCode = 1;
+  }
 }

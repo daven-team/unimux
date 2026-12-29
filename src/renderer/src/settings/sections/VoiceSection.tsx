@@ -195,7 +195,7 @@ function MicrophoneRow({ chosen }: { chosen: Microphone | undefined }) {
   const read = async (): Promise<void> => {
     setIsReading(true);
     let why: MicFault | VoiceFault | null = null;
-    const opened = await window.mc.voice.open('microphones').catch(() => ({ ok: false, fault: 'engine' }) as const);
+    const opened = await window.mc.voice.open('microphones', 'auto').catch(() => ({ ok: false, fault: 'engine' }) as const);
     if (opened.ok) {
       try {
         const stream = await openStream(undefined);

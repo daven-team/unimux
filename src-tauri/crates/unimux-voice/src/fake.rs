@@ -67,7 +67,7 @@ impl FakeShelf {
 
 impl Shelf for FakeShelf {
     fn status(&self) -> VoiceStatus {
-        VoiceStatus { packs: self.packs.lock().clone(), is_there: true }
+        VoiceStatus { packs: self.packs.lock().clone(), is_there: true, languages: Vec::new() }
     }
 
     fn watch(&self, tell: Tell) {
@@ -181,7 +181,7 @@ impl Engine for FakeEngine {
         })
     }
 
-    fn open(&self, session: u64, _: HearModel) -> BoxFuture<'_, Result<(), Fault>> {
+    fn open(&self, session: u64, _: HearModel, _: String) -> BoxFuture<'_, Result<(), Fault>> {
         self.open.lock().insert(session, Turn::default());
         Box::pin(std::future::ready(Ok(())))
     }
@@ -191,7 +191,7 @@ impl Engine for FakeEngine {
         Box::pin(std::future::ready(heard))
     }
 
-    fn hear(&self, session: u64) -> BoxFuture<'_, Result<String, Fault>> {
+    fn hear(&self, session: u64, _: String) -> BoxFuture<'_, Result<String, Fault>> {
         Box::pin(async move {
             sleep(HEARS_IN).await;
             let open = self.open.lock();
@@ -238,6 +238,7 @@ impl Engine for FakeEngine {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::AUTO;
 
     /// `ms` of sound, loud or not.
     fn sound(ms: usize, is_loud: bool) -> Vec<i16> {
@@ -245,7 +246,7 @@ mod tests {
     }
 
     fn say(session: u64, text: &str, speed: f32) -> Say {
-        Say { session, text: text.into(), language: "pl".into(), speaker: Speaker::F1, speed, is_first: true }
+        Say { session, text: text.into(), language: "pl".into(), speaker: Speaker::F1, speed }
     }
     use crate::Speaker;
 
@@ -290,24 +291,24 @@ mod tests {
     async fn loudness_is_speech_and_the_text_is_always_the_same() {
         let (_, engine) = fake("Popraw testy");
         assert_eq!(engine.feed(7, sound(10, true)).await, Err(Fault::Gone));
-        engine.open(7, HearModel::Ultra).await.unwrap();
+        engine.open(7, HearModel::Ultra, AUTO.into()).await.unwrap();
         assert_eq!(engine.feed(7, sound(900, false)).await, Ok(Heard::default()));
-        assert_eq!(engine.hear(7).await, Ok(String::new()));
+        assert_eq!(engine.hear(7, AUTO.into()).await, Ok(String::new()));
         assert_eq!(engine.feed(7, sound(400, true)).await, Ok(Heard { speech_ms: 400, silence_ms: 0 }));
         assert_eq!(engine.feed(7, sound(300, false)).await, Ok(Heard { speech_ms: 400, silence_ms: 300 }));
         // A short pause belongs to the speech once it goes on.
         assert_eq!(engine.feed(7, sound(100, true)).await, Ok(Heard { speech_ms: 800, silence_ms: 0 }));
-        assert_eq!(engine.hear(7).await, Ok("Popraw testy".into()));
+        assert_eq!(engine.hear(7, AUTO.into()).await, Ok("Popraw testy".into()));
         engine.forget(7);
         assert_eq!(engine.feed(7, sound(5, false)).await, Ok(Heard::default()));
         engine.close(7);
-        assert_eq!(engine.hear(7).await, Err(Fault::Gone));
+        assert_eq!(engine.hear(7, AUTO.into()).await, Err(Fault::Gone));
     }
 
     #[tokio::test(start_paused = true)]
     async fn it_speaks_a_tone_until_it_is_hushed() {
         let (_, engine) = fake("");
-        engine.open(3, HearModel::Ultra).await.unwrap();
+        engine.open(3, HearModel::Ultra, AUTO.into()).await.unwrap();
         let sound = engine.say(say(3, "0123456789", 1.0)).await.unwrap();
         assert_eq!((sound.rate, sound.pcm.len()), (TONE_RATE, TONE_RATE as usize * 600 / 1000));
         assert!(sound.pcm.iter().all(|s| s.abs() <= 600) && sound.pcm.iter().any(|s| *s != 0));

@@ -8,6 +8,7 @@ import type { ChatMedia, ChatMediaApi, LinkTarget } from './chatMedia';
 import type { ConductorChannel, ConductorRequestView } from './conductor';
 import type { AutomationOrigin } from './orchestration';
 import { isChatModel, isEffort, isProviderKey, type ProviderId } from './providers';
+import { SPEAKERS, type SpeakerId } from './voice';
 
 export type PermissionLevel = 'ask' | 'auto' | 'full';
 export type SendMode = 'queue' | 'steer';
@@ -397,6 +398,17 @@ export interface AgentModeSettings {
   listFolded?: string[];
   /** The user turned off what a new chat offers to begin with. An older version leaves it as it is. */
   firstSteps?: false;
+  /** What the user chose for one agent, by its `agentRef`, or for a group, by `channel:<id>`; at most 500. */
+  agents?: Record<string, AgentPrefs>;
+}
+
+export interface AgentPrefs {
+  /** Its own voice; absent: the one of the settings. */
+  speaker?: SpeakerId;
+  /** Nothing of it is told, but what waits for the user. */
+  isQuiet?: true;
+  /** It goes on by itself once the limit is over. */
+  onLimit?: 'resume';
 }
 
 /** `base`: what the file of the agent said when the user chose. The choice ends once the file says something else. */
@@ -455,17 +467,35 @@ function normalizeLastChoice(v: unknown): Record<string, LastModelChoice> | unde
   return out.length ? Object.fromEntries(out.filter((entry) => newest.has(entry))) : undefined;
 }
 
+/** What was chosen for an agent or a group: every value that can be one; the first 500, undefined without any. */
+function normalizeAgentPrefs(v: unknown): Record<string, AgentPrefs> | undefined {
+  if (!isRecord(v)) return undefined;
+  const out: [string, AgentPrefs][] = [];
+  for (const [ref, raw] of Object.entries(v)) {
+    if (out.length >= MAX_LIST_ROWS) break;
+    if (!ref.includes(':') || !isRecord(raw)) continue;
+    const prefs: AgentPrefs = {
+      ...(SPEAKERS.includes(raw.speaker as SpeakerId) ? { speaker: raw.speaker as SpeakerId } : {}),
+      ...(raw.isQuiet === true ? { isQuiet: true } : {}),
+      ...(raw.onLimit === 'resume' ? { onLimit: 'resume' } : {}),
+    };
+    if (Object.keys(prefs).length > 0) out.push([ref, prefs]);
+  }
+  return out.length ? Object.fromEntries(out) : undefined;
+}
+
 /**
  * `settings.agentMode` as saved (the same rules as Rust `normalize::agent_mode::normalize_agent_mode`): numbers floored and
  * clamped, `defaultPermission` is `ask` only where the user chose that (`permissionChosen`), else `auto` (never `full`),
  * `openThreads` unique strings in order (at most 20), `sendKey` only `modEnter`, `listOrder` and `listFolded` unique texts (at
- * most 500). Unknown keys survive, also inside `caps`.
+ * most 500), `agents` only what can be chosen for one (at most 500). Unknown keys survive, also inside `caps`.
  */
 export function normalizeAgentModeSettings(v: unknown): AgentModeSettings {
-  const { sendKey, lastChoice: rawChoice, listOrder: rawOrder, listFolded: rawFolded, ...raw } = isRecord(v) ? v : {};
+  const { sendKey, lastChoice: rawChoice, listOrder: rawOrder, listFolded: rawFolded, agents: rawAgents, ...raw } = isRecord(v) ? v : {};
   const lastChoice = normalizeLastChoice(rawChoice);
   const listOrder = normalizeRowIds(rawOrder);
   const listFolded = normalizeRowIds(rawFolded);
+  const agents = normalizeAgentPrefs(rawAgents);
   const rawCaps = isRecord(raw.caps) ? raw.caps : {};
   const d = AGENT_MODE_DEFAULTS;
   const openThreads: string[] = [];
@@ -492,6 +522,7 @@ export function normalizeAgentModeSettings(v: unknown): AgentModeSettings {
     ...(lastChoice ? { lastChoice } : {}),
     ...(listOrder ? { listOrder } : {}),
     ...(listFolded ? { listFolded } : {}),
+    ...(agents ? { agents } : {}),
   };
 }
 

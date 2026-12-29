@@ -23,6 +23,7 @@ use crate::codex_skills::CodexSkillsCtx;
 use crate::frontmatter::{MAX_AGENT_FILE, is_kebab_name};
 use crate::mirror::SkillTarget;
 use crate::problems::{CatalogProblem, ProblemCode};
+use crate::ready::{self, Shown};
 
 // The sidecar file is not written: turning this off needs it here first, or the unimux fields would be lost on a save.
 const _: () = assert!(UNIMUX_FIELDS_IN_FRONTMATTER);
@@ -59,12 +60,18 @@ pub struct AgentEntry {
     pub read_by_claude: bool,
     pub problems: Vec<CatalogProblem>,
     pub editable: bool,
+    /// Texts of a ready agent in the language of the app; `def` always is what the file says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shown: Option<Shown>,
 }
 
 impl AgentEntry {
-    /// What the window calls the agent when its file gives it a name for the user (`shownName` in agentNames.ts).
+    /// What the window calls the agent when its file gives it a name for the user (`shownName` in agentNames.ts), in the language
+    /// of the app where it came ready.
     pub fn shown_name(&self) -> Option<String> {
-        shown_text(self.def.unimux.as_ref().filter(|_| is_readable(self))?.display_name.as_deref()?)
+        let ready = self.shown.as_ref().and_then(|shown| shown.name.as_deref());
+        let own = || self.def.unimux.as_ref()?.display_name.as_deref();
+        shown_text(ready.or_else(own).filter(|_| is_readable(self))?)
     }
 }
 
@@ -87,6 +94,8 @@ pub struct BuiltinAgent {
 /// What the app knows and the files refer to.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CatalogContext {
+    /// The language of the app, for the texts of the ready agents.
+    pub language: String,
     pub known_providers: Vec<String>,
     /// In registry order.
     pub builtin_agents: Vec<BuiltinAgent>,
@@ -317,7 +326,7 @@ impl CatalogStore {
             // A file that is gone again is no entry.
             list.extend(agent_files(&dir).iter().filter_map(|file| {
                 let data = read_file(&file.path, MAX_AGENT_FILE).transpose()?;
-                Some(file_entry(scope, project, &file.stem, &file.path, data, &known))
+                Some(file_entry(scope, project, &file.stem, &file.path, data, &known, &view.context.language))
             }));
         }
         self.remember(&list);
@@ -397,7 +406,8 @@ impl CatalogStore {
         let target = if linked { fs::canonicalize(&path).map_err(|e| CatalogError::io(&path, &e))? } else { path.clone() };
         atomic_write(&target, text.as_bytes(), &AtomicWriteOptions::default()).map_err(|e| CatalogError::io(&target, &e))?;
         let known = view.known_names(scope, project);
-        let entry = file_entry(scope, project, &name, &path, Ok(FileData::Bytes(text.into_bytes())), &known);
+        let entry =
+            file_entry(scope, project, &name, &path, Ok(FileData::Bytes(text.into_bytes())), &known, &view.context.language);
         self.remember(std::slice::from_ref(&entry));
         Ok(entry)
     }
@@ -587,7 +597,8 @@ impl View {
         let names = files.flat_map(|(scope, project, files)| {
             files.into_iter().filter_map(move |file| {
                 let data = read_file(&file.path, MAX_AGENT_FILE).transpose()?;
-                let entry = file_entry(scope, project, &file.stem, &file.path, data, &KnownNames::default());
+                let entry =
+                    file_entry(scope, project, &file.stem, &file.path, data, &KnownNames::default(), &self.context.language);
                 Some((entry.shown_name()?, entry.agent_ref))
             })
         });
@@ -603,7 +614,7 @@ impl View {
         let project = project.as_deref();
         let path = agent_path(&self.dir(scope, project).ok_or_else(missing)?, &name);
         let data = read_file(&path, MAX_AGENT_FILE).map_err(|e| CatalogError::io(&path, &e))?.ok_or_else(missing)?;
-        Ok(file_entry(scope, project, &name, &path, Ok(data), &self.known_names(scope, project)))
+        Ok(file_entry(scope, project, &name, &path, Ok(data), &self.known_names(scope, project), &self.context.language))
     }
 
     /// Where the names in an agent of this scope are looked up: its own scope first.
@@ -842,6 +853,7 @@ fn builtin_entry(builtin: &BuiltinAgent) -> AgentEntry {
         read_by_claude: false,
         problems: Vec::new(),
         editable: false,
+        shown: None,
     }
 }
 
@@ -852,6 +864,7 @@ fn file_entry(
     path: &Path,
     data: io::Result<FileData>,
     known: &KnownNames,
+    language: &str,
 ) -> AgentEntry {
     let empty = || AgentDefinition { name: stem.to_owned(), ..Default::default() };
     let broken = |detail: String| (empty(), vec![CatalogProblem::new(ProblemCode::InvalidFrontmatter, None, detail)]);
@@ -890,8 +903,10 @@ fn file_entry(
         read_by_claude: matches!(scope, AgentScope::User | AgentScope::Project),
         problems,
         editable: false,
+        shown: None,
     };
     entry.editable = addressable && is_readable(&entry);
+    entry.shown = ready::shown(&entry.def, language).filter(|_| is_readable(&entry));
     entry
 }
 
@@ -1031,6 +1046,26 @@ mod tests {
     }
 
     /// The names are there without a look at the disk, also of a project the window does not show, and follow every change.
+    #[test]
+    fn a_ready_agent_goes_by_its_name_in_the_language_of_the_app() {
+        let text = "---\nname: a\ndescription: d\nunimux:\n  displayName: Recenzent\n---\n";
+        let read = |text: &str| {
+            let data = Ok(FileData::Bytes(text.into()));
+            file_entry(AgentScope::Unimux, None, "a", Path::new("a.md"), data, &KnownNames::default(), "en")
+        };
+        let mut entry = read(text);
+        assert!(serde_json::to_value(&entry).unwrap().get("shown").is_none(), "as in the file");
+        assert_eq!(entry.shown_name().as_deref(), Some("Recenzent"));
+        entry.shown = Some(Shown { title: Some("Finds problems".into()), ..Shown::default() });
+        assert_eq!(entry.shown_name().as_deref(), Some("Recenzent"));
+        entry.shown = Some(Shown { name: Some("Reviewer".into()), ..Shown::default() });
+        assert_eq!(entry.shown_name().as_deref(), Some("Reviewer"));
+        assert_eq!(serde_json::to_value(&entry).unwrap()["shown"], json!({ "name": "Reviewer" }));
+        // Nothing is shown of a file that cannot be read.
+        let broken = AgentEntry { shown: entry.shown, ..read("---\nname: [\n---\n") };
+        assert_eq!(broken.shown_name(), None);
+    }
+
     #[test]
     fn shown_names_are_kept_and_follow_the_files() {
         let (tmp, s) = store();

@@ -12,10 +12,10 @@ pub fn face(agents: &[Agent], agent_ref: &str, mood: Mood) -> Face {
         return of_cli(name, mood);
     }
     match agents.iter().find(|agent| agent.agent_ref == agent_ref) {
-        Some(agent) => Face { face: agent.face.clone(), color: agent.shade.clone(), mood },
+        Some(agent) => Face { face: agent.face.clone(), color: agent.shade.clone(), mood, sign: None },
         None => {
             let (face, color) = faces::of_file(&Written { name, ..Written::default() });
-            Face { face: face.into(), color, mood }
+            Face { face: face.into(), color, mood, sign: None }
         }
     }
 }
@@ -23,7 +23,7 @@ pub fn face(agents: &[Agent], agent_ref: &str, mood: Mood) -> Face {
 /// The face of a cell that runs the CLI of a provider without an agent of its own.
 pub fn of_cli(provider: &str, mood: Mood) -> Face {
     let (face, color) = faces::built_in(provider);
-    Face { face: face.into(), color: color.into(), mood }
+    Face { face: face.into(), color: color.into(), mood, sign: None }
 }
 
 #[cfg(test)]

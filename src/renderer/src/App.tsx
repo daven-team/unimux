@@ -67,11 +67,12 @@ import { useRailView } from './shell/railView';
 import { frameNow, makeSplitRoom, subscribeFrame, useFrame, useRightPanel } from './shell/rightPanelStore';
 import { RightPanel } from './shell/RightPanel';
 import { ToolStrip } from './shell/ToolStrip';
+import { showNewsOnce } from './components/news/newsSeen';
 import { FormHost } from './shell/FormHost';
 import { RailViewHost } from './shell/RailViewHost';
 import { AgentWorkspace } from './shell/AgentWorkspace';
 import { noteStart } from './shell/firstStart';
-import { uncoverApp } from './shell/opening';
+import { openingDone, uncoverApp } from './shell/opening';
 import { AgentEditorHost } from './catalog/agentEditorHost';
 import { initProviderLimits } from './shell/extraLimits';
 import { followIsland } from './shell/islandSwitch';
@@ -352,7 +353,11 @@ export function App() {
   }, [bootFailed]);
   // The start screen goes once the first content is laid out, screens that load on demand included (a failed start
   // uncovers its own screen, WindowFallback).
-  useEffect(() => { if (ready) uncoverApp(); }, [ready]);
+  useEffect(() => {
+    if (!ready) return;
+    uncoverApp();
+    void openingDone().then(showNewsOnce);
+  }, [ready]);
   useEffect(() => {
     if (!ready) return;
     // Not while the window is hidden, and the store is only touched when the answer differs (every cell reads mcpInfo).
@@ -407,7 +412,7 @@ export function App() {
     <div className="app">
       <div className="app-width-scope" data-under-settings inert={isUnderSettings}>{titleBar}</div>
       {voiceBar}
-      <div className="app-body" ref={body} data-under-settings inert={isUnderSettings}>
+      <div className="app-body" ref={body} data-left={left ? 'open' : 'shut'} data-right={right && !over ? 'open' : 'shut'} data-under-settings inert={isUnderSettings}>
         <div className="app-width-scope" style={{ ...sidebarWidthVar, '--sidebar-open-width': `${RAIL_WIDTH + openLeft}px` } as CSSProperties}>
           <ErrorBoundary name="sidebar" fallback={(retry) => <PanelFallback retry={retry} className="sidebar" />}><Sidebar resize={resizeProps('sidebar')} /></ErrorBoundary>
         </div>

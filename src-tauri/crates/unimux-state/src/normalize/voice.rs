@@ -9,6 +9,8 @@ const TEXTS: [(&str, &[&str]); 3] =
 const SPEEDS: [f64; 5] = [0.75, 1.0, 1.25, 1.5, 2.0];
 const PAUSES: [f64; 3] = [800.0, 1200.0, 2000.0];
 const TALK_KEYS: [&str; 3] = ["Ctrl+Shift+Space", "Ctrl+Shift+F9", "Ctrl+Shift+F10"];
+/// `auto` and `LANGUAGES` of src/shared/languages.ts.
+const SPOKEN: [&str; 7] = ["auto", "en", "pl", "de", "es", "fr", "pt"];
 const MAX_MICROPHONE_ID: usize = 200;
 const MAX_MICROPHONE_LABEL: usize = 120;
 
@@ -30,6 +32,7 @@ pub fn normalize_voice(v: Option<&Value>) -> Option<Value> {
     put("pauseMs", number_of("pauseMs", &PAUSES));
     put("microphone", microphone(r.get("microphone")));
     put("talkKey", one_of("talkKey", &TALK_KEYS));
+    put("language", one_of("language", &SPOKEN));
     (!out.is_empty()).then_some(Value::Object(out))
 }
 
@@ -48,7 +51,7 @@ mod tests {
     #[test]
     fn voice_matches_the_ts_rules() {
         let whole = json!({"hearModel": "parakeet-redux", "speaker": "m2", "mode": "free", "speed": 1.25, "pauseMs": 800,
-            "microphone": {"id": "a", "label": "Headset"}, "talkKey": "Ctrl+Shift+F9"});
+            "microphone": {"id": "a", "label": "Headset"}, "talkKey": "Ctrl+Shift+F9", "language": "auto"});
         for (input, out) in [
             (json!(null), None),
             (json!([]), None),
@@ -60,6 +63,8 @@ mod tests {
             (whole.clone(), Some(whole)),
             (json!({"speed": "1", "speaker": "f2", "extra": 1}), Some(json!({"speaker": "f2"}))),
             (json!({"speed": 1.0}), Some(json!({"speed": 1}))),
+            (json!({"language": "pt"}), Some(json!({"language": "pt"}))),
+            (json!({"language": "uk"}), None),
             (json!({"microphone": {"id": "", "label": "x"}}), None),
             (json!({"microphone": {"id": "x".repeat(201), "label": "x"}}), None),
             (json!({"microphone": {"id": "x"}}), None),

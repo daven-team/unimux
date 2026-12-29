@@ -93,6 +93,35 @@ describe('the start screen', () => {
     expect(moved('.app *').every((move) => move.cancel.mock.calls.length === 1)).toBe(true);
   });
 
+  it('says when it is over, also when its window hid or it was gone before the app came', async () => {
+    const isDone = async (app: any) => { let is = false; void app.openingDone().then(() => { is = true; }); await tick(0); return is; };
+    const first = await start();
+    appears(first.app);
+    await tick(first.min + 20);
+    expect(await isDone(first.app)).toBe(false);
+    moved('#opening > div')[0].finish();
+    await tick(0);
+    expect(await isDone(first.app)).toBe(true);
+
+    const hidden = await start();
+    appears(hidden.app);
+    hear!(false);
+    expect(await isDone(hidden.app)).toBe(true);
+
+    const late = await start();
+    await tick(late.limit);
+    expect(await isDone(late.app)).toBe(false);
+    appears(late.app);
+    await tick(300);
+    expect(await isDone(late.app)).toBe(true);
+
+    const none = await start({ opening: false, shown: true });
+    expect(await isDone(none.app)).toBe(false);
+    appears(none.app);
+    await tick(300);
+    expect(await isDone(none.app)).toBe(true);
+  });
+
   it('does not wait when the app took longer than the logo has to stay', async () => {
     const { min, app } = await start();
     await tick(min * 2);

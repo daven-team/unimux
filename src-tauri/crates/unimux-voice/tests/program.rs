@@ -16,7 +16,7 @@ fn it_ends_when_its_stdin_closes_also_with_a_session_open() {
         .unwrap();
     let mut stdin = program.stdin.take().unwrap();
     let hear = unimux_voice::wire::HearAt { model: unimux_voice::HearModel::Ultra, folder: "nowhere".into() };
-    stdin.write_all(&frame(&Asked { id: 5, ask: Ask::Open { session: 1, hear } }, &[])).unwrap();
+    stdin.write_all(&frame(&Asked { id: 5, ask: Ask::Open { session: 1, hear, language: "auto".into() } }, &[])).unwrap();
     let (answer, _) = read::<Answer>(program.stdout.as_mut().unwrap()).unwrap();
     assert_eq!(answer, Answer { id: 5, told: Told::Done });
     drop(stdin);

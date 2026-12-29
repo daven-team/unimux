@@ -1017,7 +1017,9 @@ pub(crate) mod tests {
         // And the dock two that no notification has.
         let new = NoticeTarget::NewChat { agent_ref: Some("user:a".into()), project_id: None };
         assert_eq!(json!(new), json!({ "kind": "newChat", "agentRef": "user:a" }));
-        assert_eq!(json!(NoticeTarget::Settings { row: "dock".into() }), json!({ "kind": "settings", "row": "dock" }));
+        for row in ["dock", "voice-language"] {
+            assert_eq!(json!(NoticeTarget::Settings { row: row.into() }), json!({ "kind": "settings", "row": row }));
+        }
         // One without a thread only shows the window or its cell.
         os.notify(&json!({ "title": "Shop", "body": "Test", "cellId": "" }));
         assert_eq!(os.click_last(), None);

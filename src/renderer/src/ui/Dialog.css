@@ -17,6 +17,18 @@
 .ui-dialog--md { width: var(--dialog-w-md); }
 .ui-dialog--lg { width: var(--dialog-w-lg); }
 .ui-dialog--xl { width: var(--dialog-w-xl); }
+/* With a side: two columns, the left one on the ground of what frames. It goes where the dialog has no room for both; what stands in
+   for it asks the same container. */
+.ui-dialog--side { height: min(var(--dialog-side-h), 100%); }
+.ui-dialog__columns { display: flex; flex: 1; min-height: 0; overflow: hidden; border-radius: calc(var(--radius-xl) - 1px); container: ui-dialog / inline-size; }
+.ui-dialog__side { display: flex; flex: none; flex-direction: column; box-sizing: border-box; width: var(--dialog-side-w); min-height: 0; border-right: 1px solid var(--border-subtle); background: var(--surface-chrome); }
+.ui-dialog__side > .ui-dialog__title { flex: none; padding: var(--space-7) var(--space-7) var(--space-5); }
+/* Its rows begin in line with the title. */
+.ui-dialog__side > .ui-panel-list { padding: 0 var(--space-4) var(--space-4) var(--space-5); }
+.ui-dialog__main { position: relative; display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
+.ui-dialog__main > .ui-dialog__body { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
+.ui-dialog__main > .ui-dialog__close { position: absolute; top: var(--space-7); right: var(--space-7); }
+@container ui-dialog (max-width: 680px) { .ui-dialog__side { display: none; } }
 /* In place (the gallery): no scrim, no fixed position. */
 .ui-dialog.is-inline { max-height: none; }
 

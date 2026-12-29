@@ -16,7 +16,7 @@ fn none<T: Send + 'static>() -> BoxFuture<'static, Result<T, Fault>> {
 impl Shelf for NoShelf {
     fn status(&self) -> VoiceStatus {
         let absent = |id| PackStatus { id, bytes: bytes_of(id), done: 0, state: PackState::Absent, fault: None };
-        VoiceStatus { packs: Pack::ALL.map(absent).to_vec(), is_there: false }
+        VoiceStatus { packs: Pack::ALL.map(absent).to_vec(), is_there: false, languages: Vec::new() }
     }
     fn watch(&self, _: Arc<dyn Fn(VoiceStatus) + Send + Sync>) {}
     fn fetch(&self, _: Pack) -> BoxFuture<'_, Result<(), Fault>> {
@@ -32,13 +32,13 @@ impl Engine for NoEngine {
     fn warm(&self, _: HearModel, _: bool) -> BoxFuture<'_, Result<(), Fault>> {
         none()
     }
-    fn open(&self, _: u64, _: HearModel) -> BoxFuture<'_, Result<(), Fault>> {
+    fn open(&self, _: u64, _: HearModel, _: String) -> BoxFuture<'_, Result<(), Fault>> {
         none()
     }
     fn feed(&self, _: u64, _: Vec<i16>) -> BoxFuture<'_, Result<Heard, Fault>> {
         none()
     }
-    fn hear(&self, _: u64) -> BoxFuture<'_, Result<String, Fault>> {
+    fn hear(&self, _: u64, _: String) -> BoxFuture<'_, Result<String, Fault>> {
         none()
     }
     fn forget(&self, _: u64) {}

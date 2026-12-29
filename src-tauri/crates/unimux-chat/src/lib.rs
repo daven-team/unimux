@@ -13,6 +13,7 @@ pub mod conductor;
 pub mod consents;
 pub mod content;
 pub mod diff;
+mod doing;
 pub mod event;
 mod expired;
 pub mod factory;
@@ -56,6 +57,7 @@ pub use caps::{
 pub use conductor::{
     ChannelStore, ConductorChannel, ConductorRequest, OpenTask, RequestStore, RouteDecision, normalize_channel, route_message,
 };
+pub use doing::Doing;
 pub use event::*;
 pub use factory::{AdapterContext, AdapterFactory, DefaultAdapters};
 pub use hosts::{HostKey, HostPool, HostPools};

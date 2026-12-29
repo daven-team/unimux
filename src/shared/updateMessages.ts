@@ -34,6 +34,14 @@ export const updateMessages = {
   'Sposób instalowania aktualizacji': ['How updates are installed', 'So werden Updates installiert', 'Cómo se instalan las actualizaciones', 'Installation des mises à jour', 'Como instalar atualizações'],
   'Co nowego': ['What’s new', 'Neuigkeiten', 'Novedades', 'Nouveautés', 'Novidades'],
   'Zainstalowana': ['Installed', 'Installiert', 'Instalada', 'Installée', 'Instalada'],
+  'Ta wersja': ['This version', 'Diese Version', 'Esta versión', 'Cette version', 'Esta versão'],
+  'Wersje': ['Versions', 'Versionen', 'Versiones', 'Versions', 'Versões'],
+  'Wszystkie wersje': ['All versions', 'Alle Versionen', 'Todas las versiones', 'Toutes les versions', 'Todas as versões'],
+  // Behind the first sentence of a long point; shows the rest of it.
+  'więcej': ['more', 'mehr', 'ver más', 'voir plus', 'ver mais'],
+  // The notes of an older version, which are only in English.
+  'po angielsku': ['in English', 'auf Englisch', 'en inglés', 'en anglais', 'em inglês'],
+  'Brak połączenia z GitHubem': ['Can’t reach GitHub', 'GitHub nicht erreichbar', 'Sin conexión con GitHub', 'GitHub injoignable', 'Sem ligação ao GitHub'],
   'Nowa': ['New', 'Neu', 'Nueva', 'Nouvelle', 'Nova'],
   'Brak połączenia z GitHubem - pokazuję zapisaną kopię.': ['Can’t reach GitHub - showing the saved copy.', 'GitHub nicht erreichbar - gespeicherte Kopie wird angezeigt.', 'Sin conexión con GitHub - se muestra la copia guardada.', 'GitHub injoignable - affichage de la copie enregistrée.', 'Sem ligação ao GitHub - a mostrar a cópia guardada.'],
   'Nie udało się pobrać listy zmian.': ['Could not load the changelog.', 'Die Änderungsliste konnte nicht geladen werden.', 'No se pudo cargar la lista de cambios.', 'Impossible de charger la liste des changements.', 'Não foi possível carregar a lista de alterações.'],

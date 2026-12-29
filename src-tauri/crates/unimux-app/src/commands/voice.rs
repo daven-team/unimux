@@ -6,10 +6,11 @@ use std::sync::Arc;
 
 use futures::StreamExt;
 use futures::stream::FuturesUnordered;
+use serde::Deserialize;
 use serde_json::{Value, json};
 use unimux_core::i18n::{is_language, translate};
 use unimux_ipc::{Call, IpcError, Reply, RouterBuilder, binary};
-use unimux_voice::{Fault, HearModel, MAX_SAY, Pack, PackState, SAMPLE, Say, Shelf, Sound, Speaker};
+use unimux_voice::{AUTO, Fault, HearModel, MAX_SAY, Pack, PackState, SAMPLE, Say, Shelf, Sound, Speaker};
 
 use crate::commands::os::language;
 use crate::context::AppContext;
@@ -135,6 +136,11 @@ async fn prepare(ctx: Arc<AppContext>, call: Call) -> Result<Reply, IpcError> {
     Ok(result(answer.await, |()| json!({})))
 }
 
+/// What the user speaks, as the page says it (`speechLanguage`).
+fn spoken(said: &Value) -> String {
+    said.as_str().filter(|code| is_language(code)).unwrap_or(AUTO).into()
+}
+
 async fn open(ctx: Arc<AppContext>, call: Call) -> Result<Reply, IpcError> {
     let what = call.arg_as::<Use>(0)?;
     let label = &call.caller.label;
@@ -142,10 +148,11 @@ async fn open(ctx: Arc<AppContext>, call: Call) -> Result<Reply, IpcError> {
     if label != MAIN && what != Use::Dictation {
         return Err(IpcError::Refused { command: call.command });
     }
+    let language = spoken(call.arg(1));
     let answer = match missing(&*ctx.voice.shelf(), &needed(what, Settings::of(&ctx).hear)) {
         // The list of microphones needs no engine.
-        _ if what == Use::Microphones => session::open(&ctx, label, what).await,
-        Ok(packs) if packs.is_empty() => session::open(&ctx, label, what).await,
+        _ if what == Use::Microphones => session::open(&ctx, label, what, language).await,
+        Ok(packs) if packs.is_empty() => session::open(&ctx, label, what, language).await,
         Ok(_) => Err(Fault::Missing),
         Err(fault) => Err(fault),
     };
@@ -179,7 +186,7 @@ async fn feed(ctx: Arc<AppContext>, call: Call) -> Result<Reply, IpcError> {
 
 async fn hear(ctx: Arc<AppContext>, call: Call) -> Result<Reply, IpcError> {
     let answer = match hearing(&ctx, &call)? {
-        Ok(id) => session::answered(&ctx, id, ctx.voice.engine().hear(id).await),
+        Ok(id) => session::answered(&ctx, id, ctx.voice.engine().hear(id, spoken(call.arg(1))).await),
         Err(fault) => Err(fault),
     };
     Ok(result(answer, |text| json!({ "text": text })))
@@ -190,6 +197,11 @@ async fn forget(ctx: Arc<AppContext>, call: Call) -> Result<Reply, IpcError> {
         ctx.voice.engine().forget(id);
     }
     Ok(Value::Null.into())
+}
+
+/// The voice of the agent that speaks, else the one of the settings.
+fn speaker_of(part: &Value, chosen: Speaker) -> Speaker {
+    Speaker::deserialize(&part["speaker"]).unwrap_or(chosen)
 }
 
 async fn say(ctx: Arc<AppContext>, call: Call) -> Result<Reply, IpcError> {
@@ -203,8 +215,8 @@ async fn say(ctx: Arc<AppContext>, call: Call) -> Result<Reply, IpcError> {
     if ctx.voice.sessions.of(id, &call.caller.label) != Ok(Use::Talk) {
         return Ok(refused(Fault::Gone).into());
     }
-    let Settings { speaker, speed, .. } = Settings::of(&ctx);
-    let say = Say { session: id, text, language, speaker, speed, is_first: part["isFirst"] == true };
+    let settings = Settings::of(&ctx);
+    let say = Say { session: id, text, language, speaker: speaker_of(part, settings.speaker), speed: settings.speed };
     Ok(sound(session::answered(&ctx, id, ctx.voice.engine().say(say).await)))
 }
 
@@ -228,7 +240,7 @@ async fn sample(ctx: Arc<AppContext>, call: Call) -> Result<Reply, IpcError> {
     let language = language(&ctx.state.get());
     let text = translate(&language, "Cześć! Tak będę czytać odpowiedzi agentów.", &[]);
     let speed = Settings::of(&ctx).speed;
-    Ok(sound(engine.say(Say { session: SAMPLE, text, language, speaker, speed, is_first: true }).await))
+    Ok(sound(engine.say(Say { session: SAMPLE, text, language, speaker, speed }).await))
 }
 
 async fn close(ctx: Arc<AppContext>, call: Call) -> Result<Reply, IpcError> {

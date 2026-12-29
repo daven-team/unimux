@@ -178,7 +178,7 @@ fn hear_all(mut ear: impl Ear, asks: &Receiver<ForEar>, out: &Out<impl Write>, s
         let (Asked { mut id, ask }, samples) = next;
         let told = match ask {
             Ask::LoadHear { hear } => ear.load(&hear).map(|()| Told::Done),
-            Ask::Open { session, hear } => match open.contains_key(&session) {
+            Ask::Open { session, hear, .. } => match open.contains_key(&session) {
                 true => Ok(Told::Done),
                 false => ear.detector().map(|detector| {
                     // The answer first: the microphone need not wait for the model.
@@ -193,7 +193,7 @@ fn hear_all(mut ear: impl Ear, asks: &Receiver<ForEar>, out: &Out<impl Write>, s
                 let heard = turn.take(&samples, |window| detector.is_speech(window));
                 Told::Heard { speech: heard.speech_ms, silence: heard.silence_ms }
             }),
-            Ask::Hear { session } => open.get_mut(&session).ok_or(No::Gone).and_then(|(hear, _, turn)| {
+            Ask::Hear { session, .. } => open.get_mut(&session).ok_or(No::Gone).and_then(|(hear, _, turn)| {
                 ear.load(hear)?;
                 turn.text(|sound| ear.text(sound)).map(Told::Text)
             }),
@@ -270,6 +270,7 @@ pub fn floats(sound: &[i16]) -> Vec<f32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::AUTO;
 
     /// An ear whose model and detector fail as often as they are told to.
     struct Weak {
@@ -333,7 +334,14 @@ mod tests {
         }
 
         fn open(&mut self, session: u64) -> Told {
-            self.ask(Ask::Open { session, hear: HearAt { model: crate::HearModel::Ultra, folder: String::new() } }, &[])
+            self.ask(
+                Ask::Open {
+                    session,
+                    hear: HearAt { model: crate::HearModel::Ultra, folder: String::new() },
+                    language: AUTO.into(),
+                },
+                &[],
+            )
         }
     }
 
@@ -346,9 +354,9 @@ mod tests {
         for _ in 0..45 {
             helper.ask(Ask::Feed { session: 1 }, &vec![5000; RATE as usize]);
         }
-        assert_eq!(helper.ask(Ask::Hear { session: 1 }, &[]), Told::No(No::Failed));
+        assert_eq!(helper.ask(Ask::Hear { session: 1, language: AUTO.into() }, &[]), Told::No(No::Failed));
         *loads.lock() = 0;
-        let Told::Text(text) = helper.ask(Ask::Hear { session: 1 }, &[]) else { panic!("no text") };
+        let Told::Text(text) = helper.ask(Ask::Hear { session: 1, language: AUTO.into() }, &[]) else { panic!("no text") };
         let seconds: Vec<usize> = text.split(' ').map(|part| part.trim_end_matches('s').parse().unwrap()).collect();
         assert!(seconds.len() >= 3 && seconds.iter().sum::<usize>() >= 42, "{text}");
     }

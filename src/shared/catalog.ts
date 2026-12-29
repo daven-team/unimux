@@ -27,6 +27,8 @@ export interface UnimuxAgentFields {
   subagents: string[];
   /** Only the servers of `mcpServers`, none of the CLI's own. */
   strictMcp: boolean | null;
+  /** The ready agent it was made from, by its id; `face`: only its face came ready. */
+  from?: string;
   /** Keys of the block unimux does not know; they are kept. */
   extra: Record<string, unknown>;
 }
@@ -71,6 +73,8 @@ export interface AgentEntry {
   readByClaude: boolean;
   problems: CatalogProblem[];
   editable: boolean;
+  /** Texts of a ready agent in the language of the app, only those the file has as they came. Absent: as in the file, and `def` always is. */
+  shown?: { name?: string; title?: string; starters?: string[] };
 }
 
 /** How an agent starts a session. */

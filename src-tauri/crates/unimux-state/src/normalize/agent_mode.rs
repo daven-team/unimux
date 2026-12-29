@@ -13,8 +13,10 @@ use unimux_providers::{is_chat_model, is_effort};
 const MAX_OPEN_THREADS: usize = 20;
 /// At most this many agents have a last choice.
 const MAX_LAST_CHOICES: usize = 100;
-/// At most this many rows of the list of agents are remembered.
+/// At most this many rows of the list of agents are remembered, and agents with a choice of their own.
 const MAX_LIST_ROWS: usize = 500;
+/// `SPEAKERS` of src/shared/voice.ts.
+const SPEAKERS: [&str; 4] = ["f1", "f2", "m1", "m2"];
 /// `Number.MAX_SAFE_INTEGER`.
 const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
 
@@ -74,10 +76,31 @@ fn row_ids(v: Option<&Value>) -> Option<Value> {
     (!ids.is_empty()).then_some(Value::Array(ids))
 }
 
+/// `normalizeAgentPrefs(v)`: what was chosen for an agent or a group, every value that can be one; the first 500, None without any.
+fn agent_prefs(v: Option<&Value>) -> Option<Value> {
+    let mut out = Map::new();
+    for (agent_ref, raw) in js::record(v)?.iter().filter(|(agent_ref, _)| agent_ref.contains(':')) {
+        if out.len() >= MAX_LIST_ROWS {
+            break;
+        }
+        let is_one = [
+            ("speaker", js::string(js::get(Some(raw), "speaker")).is_some_and(|speaker| SPEAKERS.contains(&speaker))),
+            ("isQuiet", js::get(Some(raw), "isQuiet") == Some(&Value::Bool(true))),
+            ("onLimit", js::string(js::get(Some(raw), "onLimit")) == Some("resume")),
+        ];
+        let prefs: Map<String, Value> =
+            is_one.into_iter().filter(|(_, is)| *is).map(|(key, _)| (key.to_owned(), raw[key].clone())).collect();
+        if !prefs.is_empty() {
+            out.insert(agent_ref.clone(), Value::Object(prefs));
+        }
+    }
+    (!out.is_empty()).then_some(Value::Object(out))
+}
+
 /// `normalizeAgentModeSettings(v)`: numbers floored and clamped, `defaultPermission` is `ask` only where the
 /// user chose that (`permissionChosen`; earlier builds wrote `ask` for everybody), else `auto`, `openThreads` unique strings in
-/// order (at most 20), `sendKey` only `modEnter`, `listOrder` and `listFolded` unique texts (at most 500); unknown keys survive,
-/// also inside `caps`.
+/// order (at most 20), `sendKey` only `modEnter`, `listOrder` and `listFolded` unique texts (at most 500), `agents` only
+/// what can be chosen for one (at most 500); unknown keys survive, also inside `caps`.
 pub fn normalize_agent_mode(v: Option<&Value>) -> Value {
     let raw_caps = js::get(v, "caps");
     let g = |k: &str| js::get(v, k);
@@ -99,6 +122,7 @@ pub fn normalize_agent_mode(v: Option<&Value>) -> Value {
         out.shift_remove("lastChoice");
         out.shift_remove("listOrder");
         out.shift_remove("listFolded");
+        out.shift_remove("agents");
     }
     out.insert("maxLiveSessions".into(), clamp_int(g("maxLiveSessions"), 1.0, 16.0, 6));
     out.insert("idleStopMinutes".into(), clamp_int(g("idleStopMinutes"), 1.0, 120.0, 10));
@@ -129,6 +153,9 @@ pub fn normalize_agent_mode(v: Option<&Value>) -> Value {
             out.insert(key.into(), ids);
         }
     }
+    if let Some(prefs) = agent_prefs(g("agents")) {
+        out.insert("agents".into(), prefs);
+    }
     js::js_object(out)
 }
 
@@ -152,6 +179,23 @@ mod tests {
         let kept = apply(&apply(&first, 0, 500), 100, 501);
         assert_eq!(kept.len(), 100);
         assert_eq!([0, 1, 2, 100].map(|i| kept.contains_key(&agent(i))), [true, false, true, true]);
+    }
+
+    #[test]
+    fn what_was_chosen_for_an_agent_falls_away_value_by_value() {
+        let of = |agents: Value| normalize_agent_mode(Some(&json!({ "agents": agents }))).get("agents").cloned();
+        let whole = json!({ "speaker": "m2", "isQuiet": true, "onLimit": "resume" });
+        assert_eq!(
+            of(
+                json!({ "unimux:a": whole, "channel:c1": { "isQuiet": true, "speaker": "f9", "more": 1 }, "unimux:b": { "isQuiet": false, "onLimit": "wait" }, "nobody": whole })
+            ),
+            Some(json!({ "unimux:a": whole, "channel:c1": { "isQuiet": true } }))
+        );
+        for nothing in [json!(null), json!([]), json!({}), json!({ "unimux:a": {} }), json!({ "unimux:a": 5 })] {
+            assert_eq!(of(nothing), None);
+        }
+        let many: Map<String, Value> = (0..502).map(|i| (format!("unimux:a{i}"), json!({ "isQuiet": true }))).collect();
+        assert_eq!(of(Value::Object(many)).unwrap().as_object().unwrap().len(), 500);
     }
 
     #[test]

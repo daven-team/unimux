@@ -90,6 +90,14 @@ describe('agent mode settings', () => {
     expect(normalizeAgentModeSettings({ listOrder: Array.from({ length: 600 }, (_, i) => `a${i}`) }).listOrder).toHaveLength(500);
   });
 
+  it('keeps what was chosen for an agent or a group, value by value, and at most 500 of them', () => {
+    const of = (agents: unknown) => normalizeAgentModeSettings({ agents }).agents;
+    const whole = { speaker: 'm2', isQuiet: true, onLimit: 'resume' };
+    expect(of({ 'unimux:a': whole, 'channel:c1': { isQuiet: true, speaker: 'f9', more: 1 }, 'unimux:b': { isQuiet: false, onLimit: 'wait' }, nobody: whole })).toEqual({ 'unimux:a': whole, 'channel:c1': { isQuiet: true } });
+    for (const nothing of [null, [], {}, { 'unimux:a': {} }, { 'unimux:a': 5 }]) expect('agents' in normalizeAgentModeSettings({ agents: nothing })).toBe(false);
+    expect(Object.keys(of(Object.fromEntries(Array.from({ length: 502 }, (_, i) => [`unimux:a${i}`, { isQuiet: true }])))!)).toHaveLength(500);
+  });
+
   it('normalizes a saved agentMode inside normalizeState', () => {
     const raw = JSON.parse(JSON.stringify(defaultState('win32')));
     raw.settings.agentMode = { maxLiveSessions: 3, openThreads: ['x', 'x'], caps: { perDay: 7, extra: 1 }, later: 'kept' };

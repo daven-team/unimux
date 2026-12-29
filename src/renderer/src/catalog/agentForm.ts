@@ -149,6 +149,7 @@ export function definitionFromForm(form: AgentForm, base: AgentDefinition | null
     starters: old && form.starters === startersText(old.starters) ? old.starters : starterLines(form.starters),
     subagents: form.subagents,
     strictMcp: form.strictMcp === (old?.strictMcp ?? false) ? old?.strictMcp ?? null : form.strictMcp,
+    ...(old?.from !== undefined && { from: old.from }),
     extra: old?.extra ?? {},
   };
   const isEmpty = Object.values(unimux).every((value) => value === null || (typeof value === 'object' && Object.keys(value).length === 0));

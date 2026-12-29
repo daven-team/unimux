@@ -12,6 +12,8 @@ export type FaceId = (typeof FACE_IDS)[number];
 
 export const FACE_MOODS = ['idle', 'working', 'waiting', 'done', 'worried', 'asleep'] as const;
 export type FaceMood = (typeof FACE_MOODS)[number];
+/** What a face does: its mood, or its part in a conversation. */
+export type Life = FaceMood | 'thinking' | 'listening' | 'speaking';
 
 /**
  * The tints of the plush, by their number from 1: periwinkle, violet, pink, orange, amber, green, teal, blue, coral, brown.

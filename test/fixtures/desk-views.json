@@ -4,9 +4,9 @@
       "edge": "right",
       "tucked": false,
       "seats": [
-        { "key": "1", "face": "cat", "color": "#a878e4", "mood": "working", "name": "Claude Code", "provider": "claude", "pinned": true, "state": "working", "label": "Claude Code, pracuje" },
-        { "key": "2", "face": "robot", "color": "#b4855d", "mood": "waiting", "name": "Codex", "provider": "codex", "state": "permission", "label": "Codex, czeka na zgodę" },
-        { "key": "3", "face": "owl", "color": "#d77433", "mood": "done", "name": "Recenzent", "state": "done", "count": 2, "label": "Recenzent, 2 nowe odpowiedzi" }
+        { "key": "1", "face": "cat", "color": "#a878e4", "mood": "working", "sign": "write", "name": "Claude Code", "provider": "claude", "pinned": true, "state": "working", "label": "Claude Code, pracuje" },
+        { "key": "2", "face": "robot", "color": "#b4855d", "mood": "waiting", "sign": "ask", "name": "Codex", "provider": "codex", "state": "permission", "label": "Codex, czeka na zgodę" },
+        { "key": "3", "face": "owl", "color": "#d77433", "mood": "done", "sign": "done", "name": "Recenzent", "state": "done", "count": 2, "label": "Recenzent, 2 nowe odpowiedzi" }
       ],
       "more": 0,
       "terminals": { "waiting": 1, "working": 2, "label": "Terminale: 1 czeka, 2 pracują" },
@@ -19,7 +19,7 @@
       "peek": "2",
       "seats": [
         { "key": "1", "face": "cat", "color": "#a878e4", "mood": "idle", "name": "Claude Code", "provider": "claude", "pinned": true, "state": "rest", "label": "Claude Code" },
-        { "key": "2", "face": "owl", "color": "#d77433", "mood": "waiting", "name": "Recenzent", "state": "question", "label": "Recenzent czeka na Ciebie, +1" }
+        { "key": "2", "face": "owl", "color": "#d77433", "mood": "waiting", "sign": "ask", "name": "Recenzent", "state": "question", "label": "Recenzent czeka na Ciebie, +1" }
       ],
       "more": 0,
       "terminals": null,
@@ -103,9 +103,9 @@
       "v": 2,
       "kind": "working",
       "faces": [
-        { "face": "cat", "color": "#a878e4", "mood": "working" },
-        { "face": "robot", "color": "#b4855d", "mood": "working" },
-        { "face": "owl", "color": "#d77433", "mood": "working" }
+        { "face": "cat", "color": "#a878e4", "mood": "working", "sign": "run" },
+        { "face": "robot", "color": "#b4855d", "mood": "working", "sign": "web" },
+        { "face": "owl", "color": "#d77433", "mood": "working", "sign": "think" }
       ],
       "more": 2,
       "title": "",
@@ -124,8 +124,8 @@
       "title": "Pracuje",
       "state": "working",
       "rows": [
-        { "row": 0, "face": { "face": "cat", "color": "#a878e4", "mood": "working" }, "title": "Claude Code", "line": "Eksport raportu" },
-        { "row": 1, "face": { "face": "robot", "color": "#b4855d", "mood": "working" }, "title": "Codex", "line": "Testy koszyka" }
+        { "row": 0, "face": { "face": "cat", "color": "#a878e4", "mood": "working", "sign": "read" }, "title": "Claude Code", "line": "Eksport raportu" },
+        { "row": 1, "face": { "face": "robot", "color": "#b4855d", "mood": "working", "sign": "limit" }, "title": "Codex", "line": "Testy koszyka" }
       ],
       "rest": "i jeszcze 3",
       "menu": "Więcej"
@@ -144,7 +144,7 @@
       "v": 3,
       "kind": "ask",
       "open": true,
-      "faces": [{ "face": "robot", "color": "#b4855d", "mood": "waiting" }],
+      "faces": [{ "face": "robot", "color": "#b4855d", "mood": "waiting", "sign": "error" }],
       "more": 0,
       "title": "Codex",
       "state": "permission",

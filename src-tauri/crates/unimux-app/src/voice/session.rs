@@ -126,7 +126,7 @@ impl Sessions {
 }
 
 /// Begins a session of this window; the models are there. Gives its number and the key of a conversation.
-pub async fn open(ctx: &Arc<AppContext>, label: &str, what: Use) -> Result<(u64, Option<String>), Fault> {
+pub async fn open(ctx: &Arc<AppContext>, label: &str, what: Use, language: String) -> Result<(u64, Option<String>), Fault> {
     // The click may be older than the window's way to the tray: a download lay between them.
     if label == crate::windows::MAIN && ctx.background.is_away() {
         return Err(Fault::Gone);
@@ -138,7 +138,7 @@ pub async fn open(ctx: &Arc<AppContext>, label: &str, what: Use) -> Result<(u64,
         return Ok((id, None));
     }
     let engine = ctx.voice.engine();
-    if let Err(fault) = engine.open(id, settings.hear).await {
+    if let Err(fault) = engine.open(id, settings.hear, language).await {
         sessions.end(|s| s.id == id);
         return Err(fault);
     }

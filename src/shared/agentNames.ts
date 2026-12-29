@@ -16,9 +16,9 @@ export function shortLine(text: string, max: number): string {
 /** Whether `entry.def` holds what the file says; otherwise nothing of it may be shown, edited or copied. */
 export const isReadable = (entry: AgentEntry): boolean => !entry.problems.some((p) => p.code === 'invalidFrontmatter' || p.code === 'tooLarge');
 
-/** What the user calls it: the name its file gives it, else the one of the file. */
+/** What the user calls it: its name in the language of the app, else the one its file gives it, else the one of the file. */
 export const shownName = (entry: AgentEntry): string =>
-  (isReadable(entry) && shortLine(entry.def.unimux?.displayName ?? '', MAX_DISPLAY_NAME)) || agentName(entry.agentRef);
+  (isReadable(entry) && shortLine(entry.shown?.name ?? entry.def.unimux?.displayName ?? '', MAX_DISPLAY_NAME)) || agentName(entry.agentRef);
 
 export interface NamedAgent {
   agentRef: string;

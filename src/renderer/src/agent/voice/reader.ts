@@ -18,7 +18,7 @@ const CLEAR_MS = REST_MS + ECHO_LAG_MS;
 export interface ReaderDeps {
   player: Player;
   /** Makes the sound of a part. */
-  say(text: string, part: SpokenPart, isFirst: boolean): Promise<VoiceResult<VoiceSound>>;
+  say(text: string, part: SpokenPart): Promise<VoiceResult<VoiceSound>>;
   /** The words of a part. */
   wordsOf(part: SpokenPart): Promise<string>;
   /** The next part of the answer, or null. */
@@ -71,18 +71,18 @@ export function createReader({ player, say, wordsOf, next, onReading, onFault }:
 
   /** The sound of a part. Nobody but us drops one, so an engine that broke down, or a session that gave way to another one, is asked
    *  once more. */
-  async function made(text: string, part: SpokenPart, isFirst: boolean, mine: number): Promise<VoiceResult<VoiceSound>> {
-    const answer = await say(text, part, isFirst);
+  async function made(text: string, part: SpokenPart, mine: number): Promise<VoiceResult<VoiceSound>> {
+    const answer = await say(text, part);
     if (answer.ok || mine !== run || !['engine', 'gone', 'cancelled'].includes(answer.fault)) return answer;
-    return say(text, part, isFirst);
+    return say(text, part);
   }
 
-  async function make(part: SpokenPart, isFirst: boolean): Promise<void> {
+  async function make(part: SpokenPart): Promise<void> {
     const mine = run;
     isMaking = true;
     note(true);
     const text = await wordsOf(part);
-    const answer = mine === run ? await made(text, part, isFirst, mine) : null;
+    const answer = mine === run ? await made(text, part, mine) : null;
     if (mine !== run || !answer) return;
     isMaking = false;
     if (answer.ok) {
@@ -106,7 +106,7 @@ export function createReader({ player, say, wordsOf, next, onReading, onFault }:
     if (isClosed || isMaking || waiting >= AT_ONCE) return;
     const isFirst = waiting === 0;
     const part = told.shift() ?? next(isFirst);
-    if (part) return void make(part, isFirst);
+    if (part) return void make(part);
     if (isFirst && isReading) resting ??= setTimeout(() => note(false), REST_MS);
   }
 

@@ -21,14 +21,15 @@ use crate::{Engine, Fault, HearModel, Heard, Pack, RATE, SAMPLE, Say, Sound};
 const LOADS_IN: Duration = Duration::from_secs(90);
 /// Every answer may take this long, and half as long again as the sound it is about.
 const PATIENCE: Duration = Duration::from_secs(30);
-/// The first part of an answer: heard sooner, a little rougher.
-const FIRST_STEPS: i32 = 5;
+/// Fewer sound rougher; every part of an answer has the same.
 const STEPS: i32 = 8;
 /// The rate of the model that speaks, for a text without a word.
 const VOICE_RATE: u32 = 44_100;
 
 struct Session {
     hear: HearModel,
+    /// What the user speaks, as it was said last.
+    language: String,
     /// The [`Link::number`] it is open in; 0: none.
     link: u64,
     /// Speech that would be lost with the program, in ms.
@@ -115,7 +116,7 @@ impl Remote {
             // Before a program starts for nobody.
             self.with(session, |_| ())?;
             let link = self.link()?;
-            let hear = {
+            let (hear, language) = {
                 let mut state = self.state.lock();
                 let of = state.sessions.get_mut(&session).ok_or(Fault::Gone)?;
                 if of.link == link.number {
@@ -123,10 +124,10 @@ impl Remote {
                 }
                 of.is_lost |= of.speech > 0;
                 of.speech = 0;
-                of.hear
+                (of.hear, of.language.clone())
             };
             let hear = self.hear_at(hear)?;
-            match link.call(Ask::Open { session, hear }, &[], self.patience).await {
+            match link.call(Ask::Open { session, hear, language }, &[], self.patience).await {
                 Ok((Told::No(no), _)) => return Err(no.into()),
                 Ok(_) => match self.state.lock().sessions.get_mut(&session) {
                     Some(of) => {
@@ -195,7 +196,8 @@ impl Remote {
         Err(Fault::Engine)
     }
 
-    async fn hear_all(&self, session: u64) -> Result<String, Fault> {
+    async fn hear_all(&self, session: u64, language: String) -> Result<String, Fault> {
+        self.with(session, |of| of.language.clone_from(&language))?;
         let link = self.open_in(session).await?;
         let (is_lost, speech, hear) = self.with(session, |of| (std::mem::take(&mut of.is_lost), of.speech, of.hear))?;
         if is_lost {
@@ -205,7 +207,7 @@ impl Remote {
             return Ok(String::new());
         }
         let limit = self.patience + LOADS_IN / 3 + Duration::from_millis(u64::from(speech)) * 3 / 2;
-        match link.call(Ask::Hear { session }, &[], limit).await {
+        match link.call(Ask::Hear { session, language }, &[], limit).await {
             Ok((Told::Text(text), _)) => Ok(text),
             Ok((Told::No(no), _)) if Fault::from(no) == Fault::Damaged => Err(self.shelf.look_again(hear.into()).await),
             Ok((Told::No(no), _)) => Err(no.into()),
@@ -238,7 +240,7 @@ impl Remote {
             language: say.language,
             voice: say.speaker.number(),
             speed: if say.speed.is_finite() { say.speed.clamp(0.5, 2.0) } else { 1.0 },
-            steps: if say.is_first { FIRST_STEPS } else { STEPS },
+            steps: STEPS,
         };
         let ask = Ask::Say { session: say.session, folder: self.folder(Pack::Supertonic)?, line };
         tokio::select! {
@@ -280,14 +282,14 @@ impl Engine for Remote {
         })
     }
 
-    fn open(&self, session: u64, hear: HearModel) -> BoxFuture<'_, Result<(), Fault>> {
+    fn open(&self, session: u64, hear: HearModel, language: String) -> BoxFuture<'_, Result<(), Fault>> {
         Box::pin(async move {
             self.folder(hear.into())?;
             {
                 let mut state = self.state.lock();
                 let quiet = CancellationToken::new();
                 let speaks = state.speaks;
-                state.sessions.insert(session, Session { hear, link: 0, speech: 0, is_lost: false, speaks, quiet });
+                state.sessions.insert(session, Session { hear, language, link: 0, speech: 0, is_lost: false, speaks, quiet });
             }
             let opened = self.open_in(session).await.map(|_| ());
             if opened.is_err() {
@@ -301,8 +303,8 @@ impl Engine for Remote {
         Box::pin(self.feed_all(session, pcm))
     }
 
-    fn hear(&self, session: u64) -> BoxFuture<'_, Result<String, Fault>> {
-        Box::pin(self.hear_all(session))
+    fn hear(&self, session: u64, language: String) -> BoxFuture<'_, Result<String, Fault>> {
+        Box::pin(self.hear_all(session, language))
     }
 
     fn forget(&self, session: u64) {

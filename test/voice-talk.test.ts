@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  canStop, MAX_TALK_MS, phaseOf, secondsLeft, startOfTalk, step, type Ask, type TalkEffect, type TalkEvent, type TalkPhase, type TalkState,
+  canStop, lifeOf, MAX_TALK_MS, phaseOf, secondsLeft, startOfTalk, step, type Ask, type TalkEffect, type TalkEvent, type TalkPhase, type TalkState,
 } from '../src/shared/voiceTalk';
 import type { TalkMode } from '../src/shared/voice';
 
@@ -242,5 +242,15 @@ describe('what goes wrong', () => {
     // The feed of the microphone broke down: it is opened again.
     expect(play('free', [{ type: 'mic', why: 'engine' }]).last).toEqual(['forget', 'mic off', 'mic on']);
     for (const fault of ['engine', 'gone'] as const) expect(play('hold', [reading(), { type: 'broken', fault }])).toMatchObject({ phases: ['speaking', 'stopped'], last: ['drop', 'mic off'] });
+  });
+});
+
+describe('what the face does in a conversation', () => {
+  it('listens, thinks, speaks and waits, and does what the chat says where the conversation has nothing to say', () => {
+    const open = step(startOfTalk('free', 1200), { type: 'opened' })[0];
+    const after = (...events: TalkEvent[]) => events.reduce((state, event) => step(state, event)[0], open);
+    expect([open, after(heard(500)), after(work()), after(work(), reading()), after(ask(DECIDE)), after(work(), reading(), ask(QUESTION))].map(lifeOf))
+      .toEqual(['listening', 'listening', 'thinking', 'speaking', 'waiting', 'speaking']);
+    expect([lifeOf({ ...open, ear: 'writing' }), lifeOf({ ...open, isOpen: false }), lifeOf({ ...open, fault: 'engine' })]).toEqual(['thinking', null, null]);
   });
 });

@@ -26,6 +26,7 @@ import { prepareVoice, useVoice } from './start';
 import { askOf, choiceNamed, questionCardOf, wordsOfAsk } from './talkAsk';
 import { NO_TALK, noteLevel, quietLevels, useTalk } from './talkState';
 import { faultKey } from './talkWords';
+import { spokenLanguage } from './voiceStatus';
 
 /** A microphone that can hand over what was said until now, before it goes quiet (`mic.ts`). */
 type HearingMic = Mic & { drain?(): Promise<void> };
@@ -98,7 +99,7 @@ function converse(first: string): Conversation {
     opening = opening.then(async () => {
       if (before !== null) await window.mc.voice.close(before).catch(() => undefined);
       if (isOver || mine !== opens) return;
-      const answer = await window.mc.voice.open('talk').catch(() => BROKEN);
+      const answer = await window.mc.voice.open('talk', spokenLanguage()).catch(() => BROKEN);
       if (isOver || mine !== opens) {
         if (answer.ok) await window.mc.voice.close(answer.session).catch(() => undefined);
       } else if (answer.ok) {
@@ -193,7 +194,7 @@ function converse(first: string): Conversation {
   async function hear(turn: number): Promise<void> {
     draining = mic?.drain?.().catch(() => undefined) ?? Promise.resolve();
     await draining;
-    const answer = session === null ? { ok: false, fault: 'cancelled' } as const : await window.mc.voice.hear(session).catch(() => BROKEN);
+    const answer = session === null ? { ok: false, fault: 'cancelled' } as const : await window.mc.voice.hear(session, spokenLanguage()).catch(() => BROKEN);
     if (!answer.ok) return dispatch({ type: 'unheard', turn, fault: answer.fault });
     const text = choiceNamed(spokenTo, modelNow(), answer.text) ?? answer.text;
     dispatch({ type: 'text', turn, text, read: spokenMs > 0 ? [...overheard] : readBefore });
@@ -211,9 +212,9 @@ function converse(first: string): Conversation {
       await loadLanguage(part.language).catch(() => undefined);
       return translate(part.language, part.key);
     },
-    async say(text, { language }, isFirst) {
+    async say(text, { language }) {
       await opening;
-      return session === null ? { ok: false, fault: 'cancelled' } : window.mc.voice.say(session, { text, language, isFirst }).catch(() => BROKEN);
+      return session === null ? { ok: false, fault: 'cancelled' } : window.mc.voice.say(session, { text, language }).catch(() => BROKEN);
     },
     onReading: (isReading) => dispatch({ type: 'reading', isReading }),
     onFault: (fault) => dispatch({ type: 'broken', fault }),

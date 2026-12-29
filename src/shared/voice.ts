@@ -1,7 +1,7 @@
 // Voice: dictation into a chat and the spoken conversation with an agent. The settings (`settings.voice`, additive: absent means
 // the defaults and it is never written in defaultState; Rust twin: unimux-state `normalize::voice::normalize_voice`), what the
 // backend says about its models, and the calls of `window.mc.voice`. Pure, no I/O.
-import type { Language } from './languages';
+import { isLanguage, type Language } from './languages';
 
 /** The models that hear, and the one that speaks. */
 export type HearModelId = 'parakeet-ultra' | 'parakeet-redux';
@@ -11,6 +11,8 @@ export type VoicePackId = HearModelId | 'supertonic-3';
 export type TalkKey = 'Ctrl+Shift+Space' | 'Ctrl+Shift+F9' | 'Ctrl+Shift+F10';
 /** `hold`: speaks while the button or the key is down; `free`: the microphone listens all the time. */
 export type TalkMode = 'hold' | 'free';
+/** What the user speaks; `auto`: the model finds out by itself. */
+export type SpeechLanguage = 'auto' | Language;
 
 export const HEAR_MODELS: readonly HearModelId[] = ['parakeet-ultra', 'parakeet-redux'];
 export const SPEAKERS: readonly SpeakerId[] = ['f1', 'f2', 'm1', 'm2'];
@@ -34,9 +36,11 @@ export interface VoiceSettings {
   /** Absent: the one of the system. */
   microphone?: Microphone;
   talkKey?: TalkKey;
+  /** Absent: `speechLanguage` says it. */
+  language?: SpeechLanguage;
 }
 
-export type ResolvedVoice = Required<Omit<VoiceSettings, 'microphone'>> & Pick<VoiceSettings, 'microphone'>;
+export type ResolvedVoice = Required<Omit<VoiceSettings, 'microphone' | 'language'>> & Pick<VoiceSettings, 'microphone' | 'language'>;
 
 export const VOICE_DEFAULTS = {
   hearModel: 'parakeet-ultra', speaker: 'f1', mode: 'hold', speed: 1, pauseMs: 1200, talkKey: 'Ctrl+Shift+Space',
@@ -65,12 +69,23 @@ export function normalizeVoice(v: unknown): VoiceSettings | undefined {
   const microphone = normalizeMicrophone(r.microphone);
   if (microphone) out.microphone = microphone;
   if (isOneOf(TALK_KEYS, r.talkKey)) out.talkKey = r.talkKey;
+  if (r.language === 'auto' || isLanguage(r.language)) out.language = r.language;
   return Object.keys(out).length ? out : undefined;
 }
 
-/** The voice settings in effect: the saved values over the defaults. */
+/** The voice settings in effect: the saved values over the defaults. The microphone and the language stay open. */
 export function resolveVoice(v: VoiceSettings | undefined): ResolvedVoice {
   return { ...VOICE_DEFAULTS, ...v };
+}
+
+/**
+ * The language the user speaks: the one they chose, else the first of the system that is one of ours, else `auto`. Never the one
+ * of the app. Without the list of Windows only the first of the browser counts: the WebView adds English to it by itself.
+ */
+export function speechLanguage(settings: VoiceSettings | undefined, status: Pick<VoiceStatus, 'languages'> | null | undefined, navigatorLanguages: readonly string[]): SpeechLanguage {
+  if (settings?.language) return settings.language;
+  const known = status?.languages?.length ? status.languages : navigatorLanguages.slice(0, 1);
+  return known.map((tag) => tag.toLowerCase().split(/[-_]/)[0]).find(isLanguage) ?? 'auto';
 }
 
 // ── what the backend says ───────────────────────────────────────────────────
@@ -94,6 +109,8 @@ export interface VoiceStatus {
   packs: VoicePack[];
   /** The program `unimux-voice` is installed. */
   isThere: boolean;
+  /** The languages of Windows (BCP 47): the preferred first, then the region. Absent elsewhere. */
+  languages?: string[];
 }
 
 export type VoiceResult<T = {}> = ({ ok: true } & T) | { ok: false; fault: VoiceFault; missingBytes?: number };
@@ -120,13 +137,14 @@ export interface VoiceApi {
   /** Fetches what is missing, then loads the models. */
   prepare(use: VoiceUse): Promise<VoiceResult>;
   /** Only after a click; `busy`: another one runs. `microphones` allows the microphone and takes no sound. */
-  open(use: VoiceUse | 'microphones'): Promise<VoiceResult<{ session: number; key: TalkKey | null }>>;
+  open(use: VoiceUse | 'microphones', language: SpeechLanguage): Promise<VoiceResult<{ session: number; key: TalkKey | null }>>;
   /** Sound of the microphone: 16 kHz, mono, i16 LE. */
   feed(session: number, pcm: Uint8Array): Promise<VoiceResult<Heard>>;
-  /** The text of all sound since the last `forget`; keeps it. */
-  hear(session: number): Promise<VoiceResult<{ text: string }>>;
+  /** The text of all sound since the last `forget`; keeps it. `isDoubtful`: it may well be wrong. */
+  hear(session: number, language: SpeechLanguage): Promise<VoiceResult<{ text: string; isDoubtful?: true }>>;
   forget(session: number): Promise<void>;
-  say(session: number, part: { text: string; language: Language; isFirst: boolean }): Promise<VoiceResult<VoiceSound>>;
+  /** Without `speaker` the one of the settings. */
+  say(session: number, part: { text: string; language: Language; speaker?: SpeakerId }): Promise<VoiceResult<VoiceSound>>;
   /** A `say` under way answers `cancelled`. */
   hush(session: number): Promise<void>;
   /** A fixed sentence in the language of the app. */

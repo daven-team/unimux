@@ -61,7 +61,7 @@ const viewOf = ({ name, version, ...rest }: DeskProvider): ProviderView =>
 
 /** Gives the parts of the chat what they ask the state of the app for. */
 export function takeState(state: DeskChatState): void {
-  const { language, appearance, projects, activeProjectId, agents, providers, sendKey, turnSteps, features, microphone, firstSteps } = state;
+  const { language, appearance, projects, activeProjectId, agents, providers, sendKey, turnSteps, features, microphone, voiceLanguage, firstSteps } = state;
   const { s } = useStore.getState();
   useStore.setState({
     ready: true,
@@ -71,7 +71,7 @@ export function takeState(state: DeskChatState): void {
       projects: projects.map(({ id, name }) => ({ id, name, path: '', color: '', tabs: [], archive: [], activeTabId: null })),
       settings: {
         ...s.settings, language, appearance,
-        voice: microphone && { microphone },
+        voice: microphone || voiceLanguage ? { microphone, language: voiceLanguage } : undefined,
         agentMode: { ...agentModeSettingsOf({}), sendKey, turnSteps, firstSteps },
         customProviders: providers.filter(({ id }) => id.startsWith('custom-')).map(({ id, name }) => ({ id: id as `custom-${string}`, name, command: '', args: [], env: [], mode: 'acp' })),
         endpoints: providers.filter(({ id }) => id.startsWith('endpoint-')).map(({ id, name }) => ({ id: id as `endpoint-${string}`, name, baseUrl: '', api: 'openai', model: '', runsIn: 'opencode', secretEnv: [] })),

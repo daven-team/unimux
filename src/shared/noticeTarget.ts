@@ -9,4 +9,4 @@ export type NoticeTarget =
   | { kind: 'workflow'; projectId: string; workflowId: string; runId?: string }
   /** Without an agent the list to choose one from. */
   | { kind: 'newChat'; agentRef?: string; projectId?: string }
-  | { kind: 'settings'; row: 'dock' | 'island' };
+  | { kind: 'settings'; row: 'dock' | 'island' | 'voice-language' };

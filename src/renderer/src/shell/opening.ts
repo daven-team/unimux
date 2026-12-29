@@ -26,6 +26,8 @@ export const PARTS: readonly { parts: string; from?: string; delay: number; dura
 ];
 
 let isUncovering = false;
+let tellDone!: () => void;
+const done = new Promise<void>((resolve) => { tellDone = resolve; });
 let loading = 0;
 
 /** A screen that loads on demand is on the page and still empty (LazyScreen); returns what to call when it is there or failed. */
@@ -34,6 +36,9 @@ export function contentLoads(): () => void {
   return () => { loading--; };
 }
 
+/** When the start screen is gone, or there was none and the app is drawn: what opens by itself comes after it. */
+export const openingDone = (): Promise<void> => done;
+
 /** Without a start screen the window waits for the app: it comes up once this is drawn, never empty. */
 function tellDrawn(): void {
   let isTold = false;
@@ -41,6 +46,7 @@ function tellDrawn(): void {
     if (isTold) return;
     isTold = true;
     window.mc.startupMark?.('app-drawn');
+    tellDone();
   };
   requestAnimationFrame(() => requestAnimationFrame(tell));
   // A window that draws no frames before it is on the screen.
@@ -66,6 +72,7 @@ export function uncoverApp(): void {
     opening.end();
     for (const move of moves) move.cancel();
     performance.mark('opening-end');
+    tellDone();
   };
   // Nothing of it is left for later: a window that goes away comes back with the app.
   const unwatch = onWindowShown((shown) => { if (!shown) finish(); });
