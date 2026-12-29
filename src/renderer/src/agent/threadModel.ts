@@ -9,6 +9,7 @@ import type {
   UsageEventSource,
 } from '../../../shared/chatEvents';
 import { machineTextOf } from '../../../shared/machineText';
+import { sentToThread } from '../../../shared/agentTalk';
 import { madeAgentRef } from '../../../shared/madeAgent';
 import { noticeKey } from '../../../shared/oldNotices';
 import type { ChatFailure } from './chatErrors';
@@ -1337,9 +1338,12 @@ function builtRows(m: ThreadModel, folding: Folding | undefined): Rows {
     const media = [...mediaOf(entry), ...late?.media ?? []];
     const turnId = steps.get(key);
     const isMaker = entry.kind === 'item' && madeAgentRef(entry.item) !== null;
+    const sentTo = entry.kind === 'item' ? sentToThread(entry.item) : null;
+    const addSent = (): void => { if (sentTo !== null) add({ key: `sent:${key}`, kind: 'helpers', entryIds: [], version, threads: [sentTo] }); };
     if (turnId !== undefined && !addToWork(turnId, key, version, media)) {
       group = null;
       if (isMaker) add({ key: `made:${key}`, kind: 'madeAgent', entryIds: [key], version });
+      addSent();
       continue;
     }
     if (turnId !== undefined || entry.kind === 'item' && ITEM_ROWS[entry.item.kind] === 'steps') {
@@ -1357,6 +1361,8 @@ function builtRows(m: ThreadModel, folding: Folding | undefined): Rows {
         group = null;
         add({ key: `made:${key}`, kind: 'madeAgent', entryIds: [key], version });
       }
+      if (sentTo !== null) group = null;
+      addSent();
       continue;
     }
     if (missed.includes(key) && key !== missed.at(-1)) continue;

@@ -97,6 +97,7 @@ fn ensure_made(ctx: &Arc<AppContext>, make: impl FnOnce() -> Arc<ChatService>) -
         tokio::spawn(async move { conductor.tasks_changed().await });
     }
     if is_new {
+        crate::orchestration::talk::install(ctx, &chat);
         // Its chats of the last run are there now, and nothing about them changes.
         ctx.desk.app_changed();
     }
@@ -303,6 +304,9 @@ impl ApprovalBridge for ChatApprovalBridge {
                 return vouched;
             }
             let Some(tools) = tools else { return false };
+            if vouched && own_question::is_free(&tools, &id, &call).await {
+                return true;
+            }
             let asks = vouched && own_question::is_sure(&tools, &id, call.clone()).await;
             let promised = asks && tools.promise_question(&id, &call);
             if !promised {

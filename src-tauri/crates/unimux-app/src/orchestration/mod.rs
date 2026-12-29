@@ -2,4 +2,5 @@
 
 pub mod conductor;
 pub mod stop_all;
+pub mod talk;
 pub mod worktrees;

@@ -54,7 +54,13 @@ impl Actor {
     pub(super) fn count_answer(&mut self, turn: &OpenTurn) {
         self.is_counted = true;
         let has_answer = turn.has_handed_over || turn.last_text.as_ref().is_some_and(|text| !text.trim().is_empty());
-        if has_answer && !self.shared.is_watched(&self.thread) {
+        // An answer that goes back to another agent is no letter to the user, unless they wrote into its turn. In a chat that
+        // agents have to themselves it counts: the lists show no number there, only that something is new (`isUnseen`).
+        let is_letter = || self.shared.index.get(&self.thread).is_some_and(|t| t.is_the_users());
+        let is_for_agent = !turn.owes.is_empty() && !turn.has_user && is_letter();
+        // It asked others and ended its turn for that: its answer comes after theirs.
+        let is_to_go_on = self.shared.is_owed(&self.thread, &turn.id);
+        if has_answer && !is_for_agent && !is_to_go_on && !self.shared.is_watched(&self.thread) {
             self.update_thread(|t| t.unread += 1);
         }
     }

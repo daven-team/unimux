@@ -4,6 +4,7 @@ import { act } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { applyEvents, createThreadModel, isMachineEntry, looseRequests, routedHere, rowsOf } from '../src/renderer/src/agent/threadModel';
 import type { ThreadEvent } from '../src/shared/chatEvents';
+import talk from './fixtures/agent-talk.json';
 import { axeViolations, mount, type Mounted } from './helpers/dom';
 
 vi.mock('../src/renderer/src/terminals/TerminalManager', () => ({ terminals: new Proxy({}, { get: () => () => ({ cols: 80, rows: 24 }) }) }));
@@ -89,6 +90,28 @@ describe('a text no person wrote', () => {
     expect([...text.querySelectorAll('.chat-automatic__name')].map((el) => el.textContent)).toEqual(['reviewer', 'tester']);
     expect(text.querySelector('strong')!.textContent).toBe('good');
     expect(text.textContent).not.toMatch(/```|\(no answer\)|\*\*/);
+  });
+
+  it('shows what another agent wrote under its name, folded, and why one did not answer', async () => {
+    expect(line.machineLine(talk.message)).toBe('Od Ann: Which colour?');
+    const says = (text: string) => line.machineLine(talk.message.replace('Which colour?', text));
+    expect([says('## Ocena\n\nDobrze'), says('**Blue** and `white`'), says('```ts\nconst a = 1;\n```')]).toEqual(['Od Ann: Ocena', 'Od Ann: Blue and white', 'Od Ann: const a = 1;']);
+    expect(line.machineLine(talk.none)).toBe('Od Cid: Agent nie dokończył odpowiedzi: no model');
+    expect(line.machineLine(talk.none.replace('its turn failed: no model', 'the user raised the permission level of its chat meanwhile, so it did not get the message.')))
+      .toBe('Od Cid: Uprawnienia czatu zostały podniesione, więc agent nie dostał wiadomości.');
+    expect(rowsOf(model({ type: 'turnStarted', turnId: 'a', origin: 'agent' }, said('a:0', talk.answers))).map((r) => r.kind)).toEqual(['automatic']);
+    await show(talk.answers);
+    expect(q('chat-automatic-toggle').textContent).toBe('Odpowiedzi: Bob, Dan. Bez odpowiedzi: Cid');
+    await click(q('chat-automatic-toggle'));
+    const text = document.querySelector('.chat-automatic__text')!;
+    expect([...text.querySelectorAll('.chat-automatic__name')].map((el) => el.textContent)).toEqual(['Bob', 'Cid', 'Dan']);
+    expect([text.querySelector('strong')!.textContent, text.querySelector('.chat-automatic__none')!.textContent]).toEqual(['Blue', 'Agent trafił na limit użycia.']);
+    expect(text.textContent).not.toMatch(/unimux|consent/);
+    await mounted!.unmount();
+    await show(talk.message);
+    await click(q('chat-automatic-toggle'));
+    expect(document.querySelector('.chat-automatic__text')!.textContent).toContain('Which colour?');
+    expect(document.querySelector('.chat-automatic__name')).toBeNull();
   });
 
   it('says so when nobody of a group answered, and that an agent was started again', () => {

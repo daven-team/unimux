@@ -166,6 +166,8 @@ pub struct AppBridge {
     pub dialogs: confirm::Dialogs,
     /// The agents that agents started.
     pub spawns: spawn_ledger::SpawnLedger,
+    /// The messages that agents sent to each other.
+    pub messages: spawn_ledger::SpawnLedger,
     /// Held while the caps of an `agents start` are checked and the thread is made.
     pub starts: tokio::sync::Mutex<()>,
     promised: Mutex<Vec<Promised>>,
@@ -203,6 +205,7 @@ impl AppBridge {
             dialogs: confirm::Dialogs::new(emit.clone(), attention),
             emit,
             spawns: spawn_ledger::SpawnLedger::default(),
+            messages: spawn_ledger::SpawnLedger::default(),
             starts: tokio::sync::Mutex::new(()),
             promised: Mutex::default(),
         })
@@ -518,7 +521,7 @@ impl AppActions for AppBridge {
     fn resume(&self, call: &AppCall) -> BoxFuture<'static, Result<(), OpError>> {
         let (me, call) = (self.arc(), call.clone());
         Box::pin(async move {
-            let is_start = (call.group.as_str(), call.action.as_str()) == ("agents", "start");
+            let is_start = call.group == "agents" && matches!(call.action.as_str(), "start" | "send");
             if is_start {
                 agents::check_start(&me, &call).await?;
             }

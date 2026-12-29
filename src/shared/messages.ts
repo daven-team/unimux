@@ -117,6 +117,7 @@ import { settingsCalmMessages } from './settingsCalmMessages';
 import { islandMessages } from './islandMessages';
 import { dockMessages } from './dockMessages';
 import { groupLookMessages } from './groupLookMessages';
+import { agentTalkMessages } from './agentTalkMessages';
 import { smallChatMessages } from './smallChatMessages';
 import { providerPageMessages } from './providerPageMessages';
 import { limitsMessages } from './limitsMessages';
@@ -231,6 +232,7 @@ const agentAppMessages = {
   ...dockMessages,
   ...smallChatMessages,
   ...groupLookMessages,
+  ...agentTalkMessages,
   ...providerPageMessages,
   ...limitsMessages,
   ...dashboardCalmMessages,

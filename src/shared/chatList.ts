@@ -5,6 +5,7 @@
  * `test/golden/attention.jsonl`.
  */
 import { RESUME_RESERVE_MS } from './limitReset';
+import { owesTo } from './agentTalk';
 import type { ChatThread } from './chat';
 import { tellsDone } from './chatAlerts';
 import type { FailKind } from './chatEvents';
@@ -282,7 +283,8 @@ export function isListed(t: ChatThread, maker?: ChatThread): boolean {
 }
 
 /**
- * How many answers in it the user has to read. What a program or another agent asked for is theirs to read, until the user writes
+ * How many answers in it the user has to read. In their own chats an answer that went back to an agent is not counted
+ * (`count_answer` in Rust). What a program or another agent asked for is theirs to read, until the user writes
  * there too (`ChatThread::letters` in Rust), so finished chats of that kind do not pile up as unread.
  */
 export const letters = (t: ChatThread): number => (tellsDone(t) ? t.unread : 0);
@@ -555,9 +557,9 @@ export function lineOf(t: ChatThread, { question, helpers = 0, timeOf }: LineCon
 
 const helpersLine = (count: number): ListLine => ({ state: 'working', ...(count === 1 ? { key: 'Pracuje z 1 agentem' } : { key: 'Pracuje z {n} agentami', params: { n: count } }) });
 
-/** How many of the agents a chat started work now. */
+/** How many of the agents a chat started or wrote to work for it now. */
 export const workingHelpers = (threadId: string, threads: readonly ChatThread[]): number =>
-  threads.filter((t) => t.spawn?.byThreadId === threadId && !t.archived && (isWorking(t) || t.status === 'needsYou')).length;
+  threads.filter((t) => (t.spawn?.byThreadId === threadId || owesTo(t, threadId)) && !t.archived && (isWorking(t) || t.status === 'needsYou')).length;
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;

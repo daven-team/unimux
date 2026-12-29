@@ -223,11 +223,39 @@ async fn create_with_mcp_servers_asks_with_a_diff() {
     run_as(&lab, "codex", create(json!({ "name": "coder", "model": "gpt-x" }))).await.unwrap();
     assert!(text(&lab, "coder").contains("\nunimux:\n  provider: codex\n  model: gpt-x\n"), "{}", text(&lab, "coder"));
     assert!(last(&lab.sent, "mcp:confirm").is_none());
-    for more in [json!({ "permission": "ask" }), json!({ "provider": "codex" })] {
+    for more in [json!({ "permission": "auto" }), json!({ "provider": "codex" })] {
         let mut args = create(more);
         args["name"] = json!("asked");
         assert_eq!(asked(&lab, "plain", args, false).await.1, Ok(json!({ "denied": true })));
     }
+}
+
+/// Claude passed `ask` by itself to be careful, and the agent then waited for the user at every step.
+#[tokio::test]
+async fn a_new_agent_has_the_level_the_user_chose_for_all() {
+    let lab = lab();
+    let create = |name: &str, level: &str| json!({ "action": "create", "name": name, "description": "d", "instructions": "i", "permission": level });
+    let unlevelled = |name: &str| assert!(!text(&lab, name).contains("permission"), "{}", text(&lab, name));
+    let made = run(&lab, create("a", "ask")).await.unwrap();
+    assert!(made["note"].as_str().unwrap().starts_with("permission \"ask\" was left out"), "{made}");
+    assert!(made.get("permission").is_none());
+    unlevelled("a");
+    // Freer than the user's own choice: it is written, once they agreed.
+    let (question, made) = asked(&lab, "plain", create("b", "auto"), true).await;
+    assert_eq!(question["actionKey"], CONFIRM_AGENT_PRIVILEGED);
+    assert_eq!((&made.as_ref().unwrap()["permission"], made.as_ref().unwrap().get("note")), (&json!("auto"), None));
+
+    change(&lab.ctx, |s| s["settings"]["agentMode"] = json!({}));
+    lab.sent.lock().clear();
+    for (name, level) in [("c", "ask"), ("d", "auto")] {
+        let made = run(&lab, create(name, level)).await.unwrap();
+        assert!(made["note"].as_str().unwrap().contains(level), "{made}");
+        unlevelled(name);
+    }
+    assert!(last(&lab.sent, "mcp:confirm").is_none());
+    // A change is asked for by the user, so it stays.
+    let update = json!({ "action": "update", "agentRef": "unimux:c", "permission": "ask" });
+    assert_eq!(asked(&lab, "plain", update, true).await.1.unwrap()["permission"], "ask");
 }
 
 /// The name the user reads, the job and the first tasks go into the file, and what the window would cut is refused. The user

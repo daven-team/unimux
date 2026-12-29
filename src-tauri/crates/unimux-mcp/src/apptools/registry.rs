@@ -79,8 +79,8 @@ pub static GROUPS: &[GroupDef] = &[
     },
     GroupDef {
         name: "agents",
-        intro: "The user's agents: definitions, and starting one as an Agent mode thread (limits apply; the user may be asked). Before you create one, list them, then show the user its name, description and instructions and wait for a yes.",
-        example: "{\"action\":\"start\",\"agentRef\":\"unimux:reviewer\",\"prompt\":\"Review the last commit.\"}",
+        intro: "The user's agents: definitions, and work with them (limits apply; the user may be asked). send writes to the chat the agent has: for a question, a review or a hand-over, also to go on talking. start gives it a new chat in its own copy of the files: for bigger work beside yours. In an Agent mode chat the answer to both comes back by itself, so do not wait for it. Before you create one, list them. When the user asked for an agent, create it straight away; do not ask for a yes first, unimux asks by itself when it is needed.",
+        example: "{\"action\":\"send\",\"agentRef\":\"unimux:reviewer\",\"message\":\"Review the last commit.\"}",
     },
     GroupDef {
         name: "dashboard",
@@ -214,6 +214,8 @@ pub const CONFIRM_AGENT_DELETE: &str = "usunąć agenta {target}";
 /// `agents start` that needs the user (always asked, with the prompt); `{launch}` is its provider, model and permission.
 pub const CONFIRM_AGENT_SPAWN: &str = "uruchomić agenta {target} w projekcie {project} ({launch})";
 /// The note to it: why unimux asks. `{reasons}` are some of the four below, in the user's language.
+/// `agents send` that needs the user, with the message.
+pub const CONFIRM_AGENT_SEND: &str = "wysłać wiadomość do agenta {target} w projekcie {project} ({launch})";
 pub const SPAWN_WHY: &str = "Unimux pyta, bo: {reasons}.";
 pub const SPAWN_NON_ROOT: &str = "prosi agent uruchomiony przez innego agenta";
 pub const SPAWN_OTHER_PROVIDER: &str = "inny dostawca niż agent proszący";
@@ -309,6 +311,7 @@ pub fn confirm_keys() -> Vec<&'static str> {
         CONFIRM_AGENT_FACE,
         CONFIRM_AGENT_DELETE,
         CONFIRM_AGENT_SPAWN,
+        CONFIRM_AGENT_SEND,
         CONFIRM_AUTOMATION_CREATE,
         CONFIRM_ROUTINE_CHANGE,
         CONFIRM_ROUTINE_DELETE,
@@ -463,7 +466,8 @@ const DB_FIELDS: &[Field] = &[
 ];
 
 /// The actions that start the work of an agent: a pause of automation holds them, and nothing else an agent asks for.
-pub const HELD: [(&str, &str); 4] = [("agents", "start"), ("library", "send"), ("routines", "runNow"), ("workflows", "run")];
+pub const HELD: [(&str, &str); 5] =
+    [("agents", "start"), ("agents", "send"), ("library", "send"), ("routines", "runNow"), ("workflows", "run")];
 
 pub fn is_held(def: &ActionDef) -> bool {
     HELD.contains(&(def.group, def.action))
@@ -794,6 +798,7 @@ pub static APP_ACTIONS: &[ActionDef] = &[
     // Asks whatever Settings > Agents says (spec 5.5.14).
     always(ask("agents", "delete", C, &[req("agentRef", Id)], CONFIRM_AGENT_DELETE, false, &["agentRef"])),
     once("agents", "start", C, &[req("agentRef", Id), req("prompt", Text), opt("projectId", Short)]),
+    once("agents", "send", C, &[req("agentRef", Id), req("message", Text), opt("projectId", Short)]),
     write("agents", "stop", C, &[req("threadId", Id)]),
     read("agents", "status", C, &[opt("threadId", Id)]),
     // ── dashboard (the core: DashboardService); an agent changes only its own cards and pages ──
@@ -992,6 +997,7 @@ pub fn field_doc(group: &str, name: &str) -> Option<&'static str> {
         ("agents", "provider") => "default: yours; IDs from agents list",
         ("agents", "skills") => "names from skills list",
         ("agents", "mcpServers") => "names from mcpServers list",
+        ("agents", "permission") => "only when the user asked for exactly this level; else leave it out",
         ("agents", "tools") => "tools it has as a Claude subagent (default all)",
         ("agents", "displayName") => "the name the user sees, up to 60 characters",
         ("agents", "title") => "its job in a few words, up to 80 characters",
@@ -1000,7 +1006,8 @@ pub fn field_doc(group: &str, name: &str) -> Option<&'static str> {
         }
         ("agents", "color") => "#rrggbb, shown as the nearest of ten tints",
         ("agents", "starters") => "up to 3 first tasks the user can click, up to 160 characters each",
-        ("agents", "threadId") => "from start",
+        ("agents", "message") => "send: what the other agent reads; it knows nothing of this chat",
+        ("agents", "threadId") => "from start or send",
         ("dashboard", "offset") => "read: nextOffset of the part before",
         ("dashboard", "replace") => "update: {old, new} instead of content; old is a text the page has exactly once",
         ("dashboard", "body") => "{kind:stat|numbers|chart|table|text, ...}, see help",

@@ -58,6 +58,23 @@ describe('thread model', () => {
     expect(kinds(applyEvents(createThreadModel('t1'), [start, titled], vis)).at(-1)).toEqual(['madeAgent', 'made:k']);
   });
 
+  it('shows the chat a message went to, once, also when the steps are folded away', () => {
+    const to = '9f988b78-cee9-4a21-8b79-e5b26388a4e6';
+    const call = (more: object = {}): ThreadEvent => ({ type: 'itemCompleted', item: {
+      id: 'k', turnId: turn, startedAt: 2, endedAt: 3, kind: 'toolCall', server: 'unimux', name: 'agents', inputSummary: '{"action":"send"}',
+      resultSummary: `{"sent":true,"threadId":"${to}","agentRef":"unimux:tester","status":"wor`, isError: false, ...more,
+    } as never });
+    const start: ThreadEvent = { type: 'turnStarted', turnId: turn, origin: 'user' };
+    const sent = (m: ReturnType<typeof createThreadModel>, folding?: Parameters<typeof rowsOf>[1]) => rowsOf(m, folding).filter((r) => r.kind === 'helpers').map((r) => [r.key, r.threads]);
+    let m = applyEvents(createThreadModel('t1'), [start, call()], vis);
+    expect(sent(m)).toEqual([['sent:k', [to]]]);
+    m = applyEvents(m, [{ type: 'turnEnded', turnId: turn, status: { status: 'completed' }, durationMs: 5 }], vis);
+    expect(sent(m, { isOpenByDefault: false, chosen: new Map() })).toEqual([['sent:k', [to]]]);
+    for (const more of [{ resultSummary: '{"denied":true}' }, { isError: true }, { server: 'other' }, { resultSummary: `{"threadId":"${to}","agentRef":"a"}` }]) {
+      expect(sent(applyEvents(createThreadModel('t1'), [start, call(more)], vis))).toEqual([]);
+    }
+  });
+
   it.each(madeAgents)('finds the agent in the call that $provider really makes, though its input is cut', ({ item: kept }) => {
     const item = { id: 'k', turnId: turn, startedAt: 2, endedAt: 3, inputSummary: '{"action":"call","arguments":{"instructions":"Run...', ...kept };
     expect(madeAgentRef(item as never)).toBe('unimux:tester');

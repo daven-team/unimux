@@ -2,6 +2,7 @@
 import type { AlertItem } from '../../../shared/alertBurst';
 import { createAlertSoundThrottle, createTurnDedupe, type AlertDecision } from '../../../shared/alerts';
 import type { ChatThread } from '../../../shared/chat';
+import { isAskedByAgent, owesTo, sentToThread } from '../../../shared/agentTalk';
 import { chatAlertOf, decideChatAlert, tellsDone, type ChatAlert } from '../../../shared/chatAlerts';
 import { raiseAgentAlert } from '../alerts';
 import { readAgentLooks } from '../catalog/agentLooks';
@@ -10,7 +11,7 @@ import { noteThreadTurnEnd } from '../turnRefresh';
 import { isNameKnown, nameOfAgent } from './agentDirectory';
 import { isThreadInFront } from './agentUi';
 import { shownTitle } from './machineLine';
-import { getThread, initThreadIndex, isThreadOnDesk, whenThread } from './threadIndex';
+import { getThread, initThreadIndex, isThreadOnDesk, listThreads, whenThread } from './threadIndex';
 import { chatWire, startChatWire } from './wire';
 
 const allowSound = createAlertSoundThrottle();
@@ -23,6 +24,15 @@ const SAME_NEWS_MS = 60_000;
 const alertedRequests = new Map<string, number>();
 /** The open questions the user was alerted to, by the id of the question: the turn that asked, and when the alert went out. */
 const alertedQuestions = new Map<string, { turnId: string; at: number }>();
+
+/** The threads whose turn works for another agent: the end of it is no news for the user, unless they wrote into it. */
+const forAgents = new Set<string>();
+
+/** The threads that wrote to another agent in the turn that runs. */
+const asksOthers = new Set<string>();
+/** Whether the turn ended to wait for other agents: the news is the answer that comes after theirs. */
+const waitsForOthers = (threadId: string, turnId: string): boolean =>
+  asksOthers.has(threadId) || listThreads({ includeArchived: true }).some((t) => owesTo(t, threadId, turnId));
 
 /** A turn that ends right after the alert of its open question: "finished" would replace "needs you" and say the opposite. */
 const hasJustAsked = (turnId: string | null): boolean =>
@@ -111,8 +121,13 @@ async function install(): Promise<void> {
     for (const event of events) {
       if (event.type === 'itemCompleted') alertedQuestions.delete(event.item.id);
       if (event.type === 'approvalDone') alertedRequests.delete(event.requestId);
+      if (event.type === 'userMessage') forAgents[isAskedByAgent(event.text) ? 'add' : 'delete'](threadId);
       const alert = chatAlertOf(event);
-      if (!alert) continue;
+      if (event.type === 'itemCompleted' && sentToThread(event.item) !== null) asksOthers.add(threadId);
+      const isForAgent = event.type === 'turnEnded' && forAgents.delete(threadId);
+      const isToGoOn = event.type === 'turnEnded' && waitsForOthers(threadId, event.turnId);
+      if (event.type === 'turnEnded') asksOthers.delete(threadId);
+      if (!alert || (isForAgent || isToGoOn) && alert.event === 'done') continue;
       const isAskedAgain = ended !== undefined && event.type === 'itemStarted';
       const alertedAt = isAskedAgain ? requestAlertedAt : alertFor(threadId, alert) ? Date.now() : undefined;
       if (alertedAt === undefined) continue;

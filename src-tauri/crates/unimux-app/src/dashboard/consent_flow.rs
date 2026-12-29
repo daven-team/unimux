@@ -439,6 +439,20 @@ pub(super) mod tests {
         lab.rig.ctx.saver.stop();
     }
 
+    /// The card said that it waits for the user, who had just allowed the script, and nothing took that back.
+    #[tokio::test]
+    async fn a_card_the_user_allowed_meanwhile_does_not_say_that_it_waits_for_them() {
+        let lab = lab();
+        let looked = lab.service.look_at("a", &script(), &agent()).unwrap();
+        let running = lab.set(script(), LONG);
+        lab.answer(&lab.question(0).await, true).await;
+        running.await.unwrap().unwrap();
+        lab.service.put_looked("a", &script(), &agent(), looked).unwrap();
+        assert!(lab.allowed());
+        assert_eq!(lab.card().last_refresh, None);
+        lab.rig.ctx.saver.stop();
+    }
+
     #[tokio::test]
     async fn a_changed_script_is_asked_about_with_its_new_content() {
         let lab = lab();

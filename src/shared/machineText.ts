@@ -3,6 +3,8 @@
  * agent needs the exact words; a person is told what they mean. Pure and free of the window.
  */
 
+import { agentWordsOf, type AgentWords } from './agentTalk';
+
 export type MachineNotice =
   | { what: 'task'; id: string; title: string; from: string }
   | { what: 'message'; id: string; from: string };
@@ -15,7 +17,9 @@ export type MachineText =
   /** The agent was started again and goes on. */
   | { kind: 'restart'; body: string }
   | { kind: 'wait'; name: string; isOver: boolean; body: string }
-  | { kind: 'answers'; members: MemberAnswer[] };
+  | { kind: 'answers'; members: MemberAnswer[] }
+  /** What other agents wrote: a message, or the answers to the ones this agent sent. */
+  | { kind: 'talk'; members: AgentWords[] };
 
 /** The words of "from" that name nobody. */
 export const FROM_USER = 'the user';
@@ -82,10 +86,13 @@ function answersOf(text: string): MemberAnswer[] | null {
 /** What `text` says when unimux wrote it; `null` for the words of anybody else. */
 export function machineTextOf(text: string): MachineText | null {
   const [line, ...more] = text.split('\n');
-  const body = unfenced(more.join('\n').trim());
+  const rest = more.join('\n').trim();
+  const body = unfenced(rest);
   if (line.startsWith('unimux: new task ') || line.startsWith('unimux: new message ')) {
     const items = [...line.matchAll(NOTICE)].map(([, task, title, message, from]): MachineNotice => (
       task !== undefined ? { what: 'task', id: task, title: title ?? '', from } : { what: 'message', id: message, from }));
+    const words = agentWordsOf(rest, items.map(({ from }) => from));
+    if (words) return { kind: 'talk', members: words };
     return items.length > 0 && (body !== '' || line.endsWith(': read_inbox')) ? { kind: 'inbox', items, body } : null;
   }
   if (line.startsWith(RESTARTED)) return { kind: 'restart', body: [line.slice(RESTARTED.length).trim(), body].filter(Boolean).join('\n\n') };

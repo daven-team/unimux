@@ -27,6 +27,7 @@ pub mod media;
 mod models;
 pub mod notices;
 pub mod orchestration;
+mod owing;
 pub mod pi;
 pub mod policy;
 pub mod redact;
@@ -35,6 +36,7 @@ mod said;
 pub mod service;
 pub mod settings;
 pub mod store;
+pub mod talk;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 pub mod thread;
@@ -46,7 +48,9 @@ pub mod wire;
 
 pub use adapter::*;
 pub use approvals::{AppAnswer, ApprovalBroker, ApprovalDone, ApprovalNews, OpenApproval};
-pub use caps::{CapDecision, ConfirmReason, LiveCounts, RefuseReason, Requester, SessionOwner, SpawnRequest, decide};
+pub use caps::{
+    CapDecision, ConfirmReason, LiveCounts, RefuseReason, Requester, SessionOwner, SpawnRequest, decide, decide_message,
+};
 pub use conductor::{
     ChannelStore, ConductorChannel, ConductorRequest, OpenTask, RequestStore, RouteDecision, normalize_channel, route_message,
 };
@@ -56,6 +60,7 @@ pub use hosts::{HostKey, HostPool, HostPools};
 pub use ids::*;
 pub use models::{ModelsListener, ModelsOf, SavedModels};
 pub use orchestration::{AutomationOrigin, HandOut, SendDecision, SendInterceptor, ThreadObserver, TurnEnd, Withdrawal};
+pub use owing::AnswersDue;
 pub use resume::AccountWindows;
 pub use service::{
     ChatDeps, ChatService, LimitsListener, RestartWhy, SessionClaims, StartingThread, ThreadsListener, WatchListener,

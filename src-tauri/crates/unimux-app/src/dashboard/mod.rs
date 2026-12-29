@@ -351,14 +351,21 @@ impl DashboardService {
 
     /// Puts the refresh on the card. The user is not asked again about a script they allowed.
     fn put_refresh(&self, id: &str, spec: RefreshSpec, actor: &Actor) -> Result<PutRefresh, Refusal> {
-        let Looked { change, card, script, changed, settled } = self.look_at(id, &spec, actor)?;
+        let looked = self.look_at(id, &spec, actor)?;
+        self.put_looked(id, &spec, actor, looked)
+    }
+
+    fn put_looked(&self, id: &str, spec: &RefreshSpec, actor: &Actor, looked: Looked) -> Result<PutRefresh, Refusal> {
+        let Looked { change, card, script, changed, settled } = looked;
         let ctx = self.ctx.upgrade().ok_or_else(|| Refusal::Refresh(CLOSING.into()))?;
         self.apply(change, actor)?;
         if let Some(outcome) = settled {
             return Ok(PutRefresh::Settled(outcome));
         }
-        self.needs_consent(&card, &spec, "the user has not allowed this script yet", || false);
-        Ok(PutRefresh::Ask(Box::new(card_question(&ctx, card, &spec, script, changed))))
+        // The scheduler may have asked about the same script, and the user answered, since this looked.
+        let is_allowed = || self.consents.consents().allowed(&card_subject(id), &script.hash);
+        self.needs_consent(&card, spec, "the user has not allowed this script yet", is_allowed);
+        Ok(PutRefresh::Ask(Box::new(card_question(&ctx, card, spec, script, changed))))
     }
 
     /// What the user has to be asked before the card gets this refresh; `None` when they allowed it. Reads the files of the script,

@@ -12,21 +12,24 @@ use unimux_catalog::{
     AgentDefinition, AgentEntry, AgentScope, CatalogProblem, CatalogStore, ProblemCode, agent_ref, render_agent, shown_text,
 };
 use unimux_chat::adapter::PermissionLevel;
-use unimux_chat::caps::{CapDecision, ConfirmReason, LiveCounts, RefuseReason, Requester, SessionOwner, SpawnRequest, decide};
+use unimux_chat::caps::{
+    CapDecision, ConfirmReason, LiveCounts, RefuseReason, Requester, SessionOwner, SpawnRequest, decide, decide_message,
+};
 use unimux_chat::policy::permission_for;
 use unimux_chat::thread_rules::shown_title;
 use unimux_chat::{
-    AgentLaunchSpec, AgentModeSettings, ChatErrorCode, ChatThread, SpawnCaps, SpawnInfo, StartThreadRequest, ThreadStatus,
-    TurnOrigin, UserInput,
+    AgentLaunchSpec, AgentModeSettings, ChatErrorCode, ChatThread, SpawnCaps, SpawnInfo, StartThreadRequest, ThreadId,
+    ThreadStatus, TurnOrigin, UserInput,
 };
 use unimux_core::features::FeatureId;
 use unimux_core::i18n::translate;
 use unimux_core::time::now_ms;
 use unimux_git::paths::same_path;
+use unimux_mcp::approval::thread_of;
 use unimux_mcp::apptools::registry::{
-    CONFIRM_AGENT_CREATE, CONFIRM_AGENT_FACE, CONFIRM_AGENT_INSTRUCTIONS, CONFIRM_AGENT_PRIVILEGED, CONFIRM_AGENT_SKILLS,
-    CONFIRM_AGENT_SPAWN, SPAWN_HIGHER_PERMISSION, SPAWN_NON_ROOT, SPAWN_OTHER_PROJECT, SPAWN_OTHER_PROVIDER, SPAWN_TARGET,
-    SPAWN_WHY,
+    CONFIRM_AGENT_CREATE, CONFIRM_AGENT_FACE, CONFIRM_AGENT_INSTRUCTIONS, CONFIRM_AGENT_PRIVILEGED, CONFIRM_AGENT_SEND,
+    CONFIRM_AGENT_SKILLS, CONFIRM_AGENT_SPAWN, SPAWN_HIGHER_PERMISSION, SPAWN_NON_ROOT, SPAWN_OTHER_PROJECT,
+    SPAWN_OTHER_PROVIDER, SPAWN_TARGET, SPAWN_WHY,
 };
 use unimux_mcp::apptools::{Gate, UNANSWERED};
 use unimux_mcp::service::model;
@@ -43,6 +46,8 @@ use super::{AppBridge, not_implemented};
 use crate::orchestration::worktrees::{HelperKind, helper_worktree};
 use crate::providers::{ProviderService, descriptor_of};
 
+mod send;
+
 const DEFAULT_PROVIDER: &str = "claude";
 const NOTHING: &str = "Give at least one field to change.";
 const NO_PROJECT: &str = "You have no project. Pass projectId.";
@@ -56,6 +61,8 @@ const CHANGED: &str = "The provider, model or permission of the agent changed wh
 const NO_BIN: &str = "The bin of the computer did not take the file, so nothing was deleted. The user can delete it in unimux.";
 const NO_PROMPT: &str = "prompt must not be empty.";
 const GONE: &str = "unimux does not know the agent that asks.";
+const LEVEL_LEFT_OUT: &str =
+    "a new agent has the level the user chose for all agents. Only when the user asked for exactly this one, set it with update.";
 const MAX_DISPLAY_NAME: usize = 60;
 const MAX_TITLE: usize = 80;
 const MAX_STARTERS: usize = 3;
@@ -79,8 +86,8 @@ pub async fn run(bridge: Arc<AppBridge>, call: AppCall) -> Result<Value, OpError
             checked(&bridge, bridge.core("catalog:remove", vec![json!(agent), json!(entry.hash)]).await?, agent)?;
             Ok(json!({ "deleted": true, "agentRef": agent }))
         }
-        "start" | "stop" | "status" if !bridge.ctx()?.features.on(FeatureId::AgentMode) => Err(OpError::message(OFF)),
-        "start" => start(&bridge, &call, agent).await,
+        "start" | "send" | "stop" | "status" if !bridge.ctx()?.features.on(FeatureId::AgentMode) => Err(OpError::message(OFF)),
+        "start" | "send" => order_work(&bridge, &call).await,
         "stop" => stop(&bridge, &call).await,
         "status" => status(&bridge, &call).await,
         _ => Err(not_implemented()),
@@ -93,7 +100,7 @@ pub async fn run(bridge: Arc<AppBridge>, call: AppCall) -> Result<Value, OpError
 pub async fn describe(bridge: &AppBridge, call: &AppCall, text: ConfirmText) -> Result<ConfirmText, OpError> {
     let agent = arg(call, "agentRef").unwrap_or_default();
     let target = match call.action.as_str() {
-        "update" => named(bridge, &read(bridge, agent).await?),
+        "update" | "send" => named(bridge, &read(bridge, agent).await?),
         "delete" => named(bridge, &deletable(bridge, agent).await?),
         "start" => {
             let entry = read(bridge, agent).await?;
@@ -379,11 +386,31 @@ async fn save(bridge: &AppBridge, agent: &str, def: &AgentDefinition, hash: Opti
     Ok(view(&entry_of(checked(bridge, answer, agent)?["entry"].take())?))
 }
 
-/// The definition of a new agent, by default of the caller's own provider, and whether it may do more than one of its own.
-async fn drafted(bridge: &AppBridge, call: &AppCall) -> (AgentDefinition, bool) {
+/// A new agent as [`create`] writes it.
+struct Draft {
+    def: AgentDefinition,
+    /// It may do more than one of the caller's own.
+    privileged: bool,
+    /// The level of the call that does not go into the file.
+    left_out: Option<String>,
+}
+
+/// The user's level holds for a new agent: only one that is freer than that goes into its file, and that is asked about.
+/// Models pass `ask` to be careful, and the agent then waits for the user at every step.
+fn leave_level_out(bridge: &AppBridge, def: &mut AgentDefinition) -> Option<String> {
+    let u = def.unimux.as_mut()?;
+    let default = AgentModeSettings::from_json(bridge.state().pointer("/settings/agentMode")).default_permission;
+    let left_out = u.permission.take_if(|level| level == "ask" || default != PermissionLevel::Ask);
+    def.unimux.take_if(|u| *u == Default::default());
+    left_out
+}
+
+/// The definition of a new agent, by default of the caller's own provider.
+async fn drafted(bridge: &AppBridge, call: &AppCall) -> Draft {
     let own = caller_of(bridge, &call.cell).await.and_then(|c| c.provider);
     let name = arg(call, "name").unwrap_or_default();
     let mut def = with_fields(AgentDefinition { name: name.into(), ..Default::default() }, call);
+    let left_out = leave_level_out(bridge, &mut def);
     if field(call, "provider").flatten().is_none()
         && let Some(own) = own.as_deref().filter(|own| *own != DEFAULT_PROVIDER)
         && descriptor_of(&bridge.state(), own).is_some()
@@ -393,7 +420,28 @@ async fn drafted(bridge: &AppBridge, call: &AppCall) -> (AgentDefinition, bool) 
         (u.provider, u.model) = (Some(own.into()), def.model.take());
     }
     let privileged = permission_of(&def).is_some() || !servers_of(&def).is_empty() || own.as_deref() != Some(provider_of(&def));
-    (def, privileged)
+    Draft { def, privileged, left_out }
+}
+
+/// Whether nobody is asked about a new agent: the chat may already do that much by itself, the user is there and asked for it,
+/// and the agent may do no more than its author. The chat shows its card.
+async fn is_made_unasked(bridge: &AppBridge, call: &AppCall, privileged: bool) -> bool {
+    let Some(thread) = thread_of(&call.cell).filter(|_| !privileged) else { return false };
+    let Some(chat) = bridge.ctx().ok().and_then(|ctx| crate::chat_wiring::chat_if_running(&ctx)) else { return false };
+    let thread = ThreadId(thread.to_string());
+    chat.thread(&thread).is_some_and(|t| t.permission >= PermissionLevel::Auto) && chat.is_user_turn(&thread).await
+}
+
+/// Whether nobody has to say yes to a call that Claude asks about first: its card would be a question about nothing. What
+/// another agent gets to do gives it no more than its sender has, or unimux asks itself.
+pub(super) async fn is_free(bridge: &AppBridge, call: &AppCall) -> bool {
+    match call.action.as_str() {
+        "create" => is_made_unasked(bridge, call, drafted(bridge, call).await.privileged).await,
+        "start" | "send" => wanted_by(bridge, call, false).await.is_ok_and(|(caller, _, wanted)| {
+            caller.permission >= PermissionLevel::Auto && !matches!(wanted.decided, CapDecision::Confirm(_))
+        }),
+        _ => false,
+    }
 }
 
 fn create_gate(privileged: bool) -> (Gate, &'static str) {
@@ -408,21 +456,26 @@ async fn create(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
     check_face(call)?;
     let name = arg(call, "name").unwrap_or_default();
     let agent = agent_ref(AgentScope::Unimux, None, name);
-    let (def, privileged) = drafted(bridge, call).await;
+    let Draft { def, privileged, left_out } = drafted(bridge, call).await;
     check(bridge, &agent, &def, &[]).await?;
     if bridge.core("catalog:read", vec![json!(agent)]).await?["code"] != "notFound" {
         return Err(exists(&agent));
     }
+    let is_unasked = !call.owed.load(SeqCst) && is_made_unasked(bridge, call, privileged).await;
     let (gate, key) = create_gate(privileged);
     let shown = def.unimux.as_ref().and_then(|u| u.display_name.as_deref()).and_then(shown_text);
     let question =
         ConfirmText::new(key, with_file_name(shown, name, None)).with_diff(CatalogStore::text_diff("", &render_agent(&def)));
-    if !bridge.ask_text(call, gate, question).await? {
+    let question = (!is_unasked).then_some(question);
+    if !bridge.ask_if(call, gate, question).await? {
         return Ok(json!({ "denied": true }));
     }
     let mut made = json!({ "created": true });
     if let (Some(made), Value::Object(agent)) = (made.as_object_mut(), save(bridge, &agent, &def, None).await?) {
         made.extend(agent);
+        if let Some(level) = left_out {
+            made.insert("note".into(), json!(format!("permission \"{level}\" was left out: {LEVEL_LEFT_OUT}")));
+        }
     }
     Ok(made)
 }
@@ -465,16 +518,19 @@ fn change_question(entry: &AgentEntry, def: &AgentDefinition) -> Option<&'static
     })
 }
 
-/// The gate of the question that [`create`], [`update`] or [`start`] asks about this call, if it asks one.
+/// The gate of the question that [`create`], [`update`] or [`order_work`] asks about this call, if it asks one.
 pub(super) async fn asks_itself(bridge: &AppBridge, call: &AppCall) -> Option<Gate> {
     let agent = arg(call, "agentRef").unwrap_or_default();
     let asks = match call.action.as_str() {
-        "create" => return Some(create_gate(drafted(bridge, call).await.1).0),
+        "create" => {
+            let privileged = drafted(bridge, call).await.privileged;
+            return (!is_made_unasked(bridge, call, privileged).await).then(|| create_gate(privileged).0);
+        }
         "update" => read(bridge, agent).await.is_ok_and(|entry| {
             let def = with_fields(entry.def.clone(), call);
             def != entry.def && change_question(&entry, &def).is_some()
         }),
-        _ => start_asks(bridge, call, agent).await.unwrap_or(false),
+        _ => work_asks(bridge, call).await.unwrap_or(false),
     };
     asks.then_some(Gate::AlwaysConfirm)
 }
@@ -589,6 +645,10 @@ async fn stop(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
     if thread.spawn.is_none() || !(own_project || started_by(&thread, &caller)) {
         return Err(OpError::message(USER_ONLY));
     }
+    // It knows that it stopped the agent.
+    if let Some(chat) = crate::chat_wiring::chat_if_running(&*bridge.ctx()?).filter(|_| caller.kind == CallerKind::Thread) {
+        chat.forget_owed(&thread.id, &ThreadId(caller.id.clone()));
+    }
     chat_answer(bridge.core("chat:close", vec![json!(id)]).await?)?;
     Ok(json!({ "stopped": true, "threadId": id }))
 }
@@ -613,7 +673,10 @@ async fn live_counts(bridge: &AppBridge, project: &str) -> Result<LiveCounts, Op
     })
 }
 
-fn refusal(reason: RefuseReason, caps: &SpawnCaps) -> OpError {
+fn refusal(reason: RefuseReason, caps: &SpawnCaps, is_message: bool) -> OpError {
+    if let Some(why) = send::too_many(reason).filter(|_| is_message) {
+        return why;
+    }
     OpError::message(match reason {
         RefuseReason::ProjectCap => format!("Too many agents run in this project (limit {}).", caps.per_project),
         RefuseReason::DepthLimit => "Agents started by agents cannot start agents at this depth.".into(),
@@ -656,16 +719,15 @@ pub(super) async fn launch_of(bridge: &AppBridge, agent: &str, starter: Option<P
     Ok(Launch { provider: spec.provider, model: spec.model, effort: spec.effort, permission })
 }
 
-/// The question about a start: which agent, in which project, what it runs on, why the user is asked and the whole prompt.
+/// The question about an order: which agent, in which project, what it runs on, why the user is asked and the whole prompt.
 async fn spawn_question(
     bridge: &AppBridge,
-    agent: &str,
-    prompt: &str,
+    order: &Order<'_>,
     project: &str,
     launch: &Launch,
     reasons: &[ConfirmReason],
 ) -> Result<ConfirmText, OpError> {
-    let (language, entry, state) = (language(bridge)?, read(bridge, agent).await?, bridge.state());
+    let (language, entry, state) = (language(bridge)?, read(bridge, order.agent).await?, bridge.state());
     let project = project_of(&state, project).and_then(|p| p.get("name")?.as_str()).unwrap_or(project).to_string();
     let provider = launch.provider.as_str();
     let provider = descriptor_of(&state, provider).map_or_else(|| provider.to_string(), |d| d.display_name);
@@ -678,8 +740,9 @@ async fn spawn_question(
     let launch: Vec<String> =
         [Some(provider), launch.model.clone(), Some(translate(&language, permission, &[]))].into_iter().flatten().collect();
     let reasons: Vec<String> = reasons.iter().filter_map(|r| reason_key(*r)).map(|key| translate(&language, key, &[])).collect();
-    let question = ConfirmText::new(CONFIRM_AGENT_SPAWN, named(bridge, &entry)).with("project", project);
-    Ok(question.with("launch", launch.join(", ")).note(SPAWN_WHY, [("reasons", reasons.join(", "))]).with_prompt(prompt))
+    let key = if order.is_message { CONFIRM_AGENT_SEND } else { CONFIRM_AGENT_SPAWN };
+    let question = ConfirmText::new(key, named(bridge, &entry)).with("project", project);
+    Ok(question.with("launch", launch.join(", ")).note(SPAWN_WHY, [("reasons", reasons.join(", "))]).with_prompt(order.text))
 }
 
 /// The project in whose folder the caller works. A project can get another folder: a thread that was started in the one before
@@ -689,9 +752,14 @@ async fn project_around(bridge: &AppBridge, caller: &Caller) -> Option<String> {
     if caller.kind == CallerKind::Cell {
         return Some(project);
     }
+    is_in_project(bridge, &project, caller.dir.as_deref()?).await.then_some(project)
+}
+
+/// Whether `dir` is the folder of the project or a worktree of it.
+async fn is_in_project(bridge: &AppBridge, project: &str, dir: &str) -> bool {
     let state = bridge.state();
-    let (folder, dir) = (project_of(&state, &project)?.get("path")?.as_str()?, caller.dir.as_deref()?);
-    (same_path(folder, dir) || is_worktree_of(bridge, &project, folder, dir).await).then_some(project)
+    let Some(folder) = project_of(&state, project).and_then(|p| p.get("path")?.as_str()) else { return false };
+    same_path(folder, dir) || is_worktree_of(bridge, project, folder, dir).await
 }
 
 fn requester(caller: &Caller, project_id: Option<String>, target: &ProviderId) -> Requester {
@@ -731,33 +799,67 @@ async fn log_start(
     record_spawn(&ctx.state, &rec);
 }
 
-/// A start as the limits for agents starting agents see it.
+/// What an agent wants of another one: that it works on a task in a chat of its own (`start`), or that it reads a message in
+/// the chat it has (`send`).
+struct Order<'a> {
+    agent: &'a str,
+    text: &'a str,
+    is_message: bool,
+}
+
+impl Order<'_> {
+    fn of(call: &AppCall) -> Result<Order<'_>, OpError> {
+        let is_message = call.action == "send";
+        let (key, empty) = if is_message { ("message", send::NO_MESSAGE) } else { ("prompt", NO_PROMPT) };
+        let text = arg(call, key).filter(|text| !text.trim().is_empty()).ok_or_else(|| OpError::message(empty))?;
+        Ok(Order { agent: arg(call, "agentRef").unwrap_or_default(), text, is_message })
+    }
+}
+
+/// An order as the limits for agents starting agents see it.
 struct Wanted {
-    caller: Caller,
-    project: String,
+    /// The chat that gets the message; `None`: a new one starts.
+    to: Option<ChatThread>,
     launch: Launch,
     caps: SpawnCaps,
     decided: CapDecision,
 }
 
-async fn wanted(bridge: &AppBridge, call: &AppCall, agent: &str, paused: bool) -> Result<Wanted, OpError> {
-    let caller = caller_of(bridge, &call.cell).await.ok_or_else(|| OpError::message(GONE))?;
-    let project = project_arg(bridge, call).await?.ok_or_else(|| OpError::message(NO_PROJECT))?;
-    let launch = launch_of(bridge, agent, Some(caller.permission)).await?;
+async fn wanted(bridge: &AppBridge, caller: &Caller, order: &Order<'_>, project: &str, paused: bool) -> Result<Wanted, OpError> {
+    let to = if order.is_message { send::receiver(bridge, caller, order.agent, project).await? } else { None };
+    let launch = match to.clone() {
+        Some(t) => Launch { provider: t.provider, model: t.model, effort: t.effort, permission: t.permission },
+        None => launch_of(bridge, order.agent, Some(caller.permission)).await?,
+    };
     let request = SpawnRequest {
-        project_id: project.clone(),
-        requester: Some(requester(&caller, project_around(bridge, &caller).await, &launch.provider)),
+        project_id: project.to_string(),
+        requester: Some(requester(caller, project_around(bridge, caller).await, &launch.provider)),
         target_provider: launch.provider.clone(),
         target_permission: launch.permission,
     };
     let caps = AgentModeSettings::from_json(bridge.state().pointer("/settings/agentMode")).caps;
-    let decided = decide(&request, &live_counts(bridge, &project).await?, &caps, paused);
-    Ok(Wanted { caller, project, launch, caps, decided })
+    let decided = if order.is_message {
+        let (spawns_last_minute, spawns_today) = bridge.messages.counts(project, now_ms());
+        let sent = LiveCounts { spawns_last_minute, spawns_today, ..LiveCounts::default() };
+        decide_message(&request, &sent, to.is_none(), paused)
+    } else {
+        decide(&request, &live_counts(bridge, project).await?, &caps, paused)
+    };
+    Ok(Wanted { to, launch, caps, decided })
 }
 
-/// Whether the limits for agents starting agents make [`start`] ask.
-async fn start_asks(bridge: &AppBridge, call: &AppCall, agent: &str) -> Result<bool, OpError> {
-    let wanted = wanted(bridge, call, agent, model::paused(&bridge.state())).await?;
+/// [`wanted`] for a call that did not come to its limits yet.
+async fn wanted_by(bridge: &AppBridge, call: &AppCall, paused: bool) -> Result<(Caller, String, Wanted), OpError> {
+    let order = Order::of(call)?;
+    let caller = caller_of(bridge, &call.cell).await.ok_or_else(|| OpError::message(GONE))?;
+    let project = project_arg(bridge, call).await?.ok_or_else(|| OpError::message(NO_PROJECT))?;
+    let wanted = wanted(bridge, &caller, &order, &project, paused).await?;
+    Ok((caller, project, wanted))
+}
+
+/// Whether the limits for agents starting agents make [`order_work`] ask.
+async fn work_asks(bridge: &AppBridge, call: &AppCall) -> Result<bool, OpError> {
+    let (.., wanted) = wanted_by(bridge, call, model::paused(&bridge.state())).await?;
     Ok(matches!(wanted.decided, CapDecision::Confirm(_)))
 }
 
@@ -771,16 +873,14 @@ pub async fn check_start(bridge: &AppBridge, call: &AppCall) -> Result<(), OpErr
     if !model::paused(&bridge.state()) {
         return Ok(());
     }
-    if arg(call, "prompt").unwrap_or_default().trim().is_empty() {
-        return Err(OpError::message(NO_PROMPT));
-    }
     let agent = arg(call, "agentRef").unwrap_or_default();
-    let Wanted { caller, project, launch, caps, decided } = wanted(bridge, call, agent, false).await?;
+    let (caller, project, Wanted { launch, caps, decided, .. }) = wanted_by(bridge, call, false).await?;
+    send::check_chain(bridge, &caller)?;
     let provider = &launch.provider;
     let log = |outcome| log_start(bridge, call, &caller, agent, &project, provider.as_str(), outcome);
     if let CapDecision::Refuse(reason) = decided {
         log(SpawnOutcome::Refused(&word_of(reason))).await;
-        return Err(refusal(reason, &caps));
+        return Err(refusal(reason, &caps, call.action == "send"));
     }
     if is_untrusted(bridge, provider, &project)? {
         log(SpawnOutcome::Refused("folderUntrusted")).await;
@@ -804,11 +904,9 @@ pub async fn log_held(bridge: &AppBridge, call: &AppCall) {
     log_start(bridge, call, &caller, agent, &project, launch.provider.as_str(), SpawnOutcome::Refused("paused")).await;
 }
 
-async fn start(bridge: &AppBridge, call: &AppCall, agent: &str) -> Result<Value, OpError> {
-    let prompt = arg(call, "prompt").unwrap_or_default();
-    if prompt.trim().is_empty() {
-        return Err(OpError::message(NO_PROMPT));
-    }
+/// `start` and `send`: the limits, the question about them when there is one, then the work.
+async fn order_work(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
+    let order = Order::of(call)?;
     let caller = caller_of(bridge, &call.cell).await.ok_or_else(|| OpError::message(GONE))?;
     let project = project_arg(bridge, call).await?.ok_or_else(|| OpError::message(NO_PROJECT))?;
     // What the user agreed to.
@@ -817,26 +915,21 @@ async fn start(bridge: &AppBridge, call: &AppCall, agent: &str) -> Result<Value,
         // One start at a time, so two of them never both take the last place. No lock while the user is asked; the agent,
         // the limits and the pause are looked at again after the answer.
         let one = bridge.starts.lock().await;
-        let launch = launch_of(bridge, agent, Some(caller.permission)).await?;
+        send::check_chain(bridge, &caller)?;
+        let is_paused = model::paused(&bridge.state());
+        let Wanted { to, launch, caps, decided } = wanted(bridge, &caller, &order, &project, is_paused).await?;
         let provider = &launch.provider;
-        let request = SpawnRequest {
-            project_id: project.clone(),
-            requester: Some(requester(&caller, project_around(bridge, &caller).await, provider)),
-            target_provider: provider.clone(),
-            target_permission: launch.permission,
-        };
-        let state = bridge.state();
-        let caps = AgentModeSettings::from_json(state.pointer("/settings/agentMode")).caps;
-        let log = |outcome| log_start(bridge, call, &caller, agent, &project, provider.as_str(), outcome);
+        let log = |outcome| log_start(bridge, call, &caller, order.agent, &project, provider.as_str(), outcome);
         if allowed.as_ref().is_some_and(|(shown, _)| *shown != launch) {
             log(SpawnOutcome::Refused("agentChanged")).await;
             return Err(OpError::message(CHANGED));
         }
         let agreed = |r: &ConfirmReason| allowed.as_ref().is_some_and(|(_, reasons)| reasons.contains(r));
-        match decide(&request, &live_counts(bridge, &project).await?, &caps, model::paused(&state)) {
+        match decided {
             CapDecision::Refuse(reason) => {
                 log(SpawnOutcome::Refused(&word_of(reason))).await;
-                return Err(refusal(reason, &caps));
+                let is_full = to.is_some() && reason == RefuseReason::FullFromAgent;
+                return Err(if is_full { OpError::message(send::FULL_CHAT) } else { refusal(reason, &caps, order.is_message) });
             }
             CapDecision::Confirm(reasons) if !reasons.iter().all(agreed) => {
                 drop(one);
@@ -845,7 +938,7 @@ async fn start(bridge: &AppBridge, call: &AppCall, agent: &str) -> Result<Value,
                     log(SpawnOutcome::Refused("folderUntrusted")).await;
                     return Err(OpError::message(FOLDER_UNTRUSTED));
                 }
-                let question = spawn_question(bridge, agent, prompt, &project, &launch, &reasons).await?;
+                let question = spawn_question(bridge, &order, &project, &launch, &reasons).await?;
                 if !bridge.ask_text(call, Gate::AlwaysConfirm, question).await? {
                     let is_unanswered = call.unanswered.load(SeqCst);
                     log(if is_unanswered { SpawnOutcome::Refused(UNANSWERED) } else { SpawnOutcome::Denied }).await;
@@ -863,13 +956,19 @@ async fn start(bridge: &AppBridge, call: &AppCall, agent: &str) -> Result<Value,
                 allowed = Some((launch, Vec::new()));
             }
             CapDecision::Allow | CapDecision::Confirm(_) => {
-                let started = start_now(bridge, &caller, agent, prompt, &project, &launch).await;
-                if matches!(&started, Err(OpError::Message(why)) if why == FOLDER_UNTRUSTED) {
+                let done = match &to {
+                    Some(to) => send::send_now(bridge, &caller, call, to, order.text).await.map(Ok),
+                    None => start_now(bridge, &caller, call, &order, &project, &launch).await,
+                };
+                if matches!(&done, Err(OpError::Message(why)) if why == FOLDER_UNTRUSTED) {
                     log(SpawnOutcome::Refused("folderUntrusted")).await;
                 }
-                let started = started?;
-                log(SpawnOutcome::Started).await;
-                return started;
+                let done = done?;
+                // Nothing started for a message to a chat that is there; the entry of the call says that one went out.
+                if to.is_none() {
+                    log(SpawnOutcome::Started).await;
+                }
+                return done;
             }
         }
     }
@@ -880,8 +979,8 @@ async fn start(bridge: &AppBridge, call: &AppCall, agent: &str) -> Result<Value,
 async fn start_now(
     bridge: &AppBridge,
     caller: &Caller,
-    agent: &str,
-    prompt: &str,
+    call: &AppCall,
+    order: &Order<'_>,
     project: &str,
     launch: &Launch,
 ) -> Result<Result<Value, OpError>, OpError> {
@@ -890,24 +989,35 @@ async fn start_now(
         CallerKind::Thread => (id, None),
         CallerKind::Cell => (None, id),
     };
+    let owed = send::owed_to(bridge, caller);
+    let message = owed.as_ref().map(|owed| owed.id.clone());
+    // The chat for a message is one like any other of that agent, in the folder of the project itself.
+    let worktree = !order.is_message && helper_worktree(&bridge.ctx()?, HelperKind::AgentHelper, project).await;
+    // A task too is marked as the words of another agent.
+    let text = send::text_for(bridge, caller, &call.cell, order.text, owed.as_ref());
     let request = StartThreadRequest {
-        worktree: helper_worktree(&bridge.ctx()?, HelperKind::AgentHelper, project).await,
-        agent_ref: Some(agent.to_string()),
+        worktree,
+        agent_ref: Some(order.agent.to_string()),
         provider: Some(launch.provider.clone()),
         model: launch.model.clone(),
         effort: launch.effort.clone(),
         permission: Some(launch.permission),
         project_id: project.to_string(),
         parent_thread_id: by_thread_id.clone(),
-        initial_message: Some(UserInput { text: prompt.to_string(), attachments: Vec::new() }),
+        initial_message: Some(UserInput { text, attachments: Vec::new() }),
         origin: Some(TurnOrigin::Agent),
         spawn: Some(SpawnInfo { by_thread_id, by_cell_id, depth: caller.depth + 1 }),
+        owed,
         ..Default::default()
     };
     let mut answer = chat_answer(bridge.core("chat:start", vec![json!(request)]).await?)?;
-    bridge.spawns.record(project, now_ms());
+    if order.is_message { &bridge.messages } else { &bridge.spawns }.record(project, now_ms());
     let thread = serde_json::from_value::<ChatThread>(answer["thread"].take());
-    Ok(thread.map(|t| thread_view(&t)).map_err(|_| OpError::message("The agent was started.")))
+    let view = |thread: ChatThread| match (order.is_message, message) {
+        (false, None) => thread_view(&thread),
+        (is_message, message) => send::with_answer(thread_view(&thread), message.as_deref(), is_message),
+    };
+    Ok(thread.map(view).map_err(|_| OpError::message("The agent was started.")))
 }
 
 #[cfg(test)]

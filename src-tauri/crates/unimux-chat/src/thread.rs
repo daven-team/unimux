@@ -11,6 +11,7 @@ use crate::adapter::{PermissionLevel, UserInput};
 use crate::event::{FailKind, ThreadEvent, TitleSource, TurnOrigin};
 use crate::ids::ThreadId;
 use crate::orchestration::AutomationOrigin;
+use crate::talk::{Owed, Talk};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -110,6 +111,9 @@ pub struct ChatThread {
     /// When it goes on by itself after a usage limit, as the user asked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resume_at: Option<i64>,
+    /// What it owes to other agents, and how far their messages go.
+    #[serde(default, skip_serializing_if = "Talk::is_empty")]
+    pub talk: Talk,
 }
 
 impl ChatThread {
@@ -121,8 +125,24 @@ impl ChatThread {
     /// The answers for the user that they have not read. What a program or another agent asked for is theirs to read, unless the
     /// user wrote there too (`asListed` of chatList.ts).
     pub fn letters(&self) -> u32 {
-        let is_theirs = self.user_wrote || self.spawn.is_none() && self.automation.is_none();
-        if is_theirs { self.unread } else { 0 }
+        if self.is_the_users() { self.unread } else { 0 }
+    }
+
+    /// Whether the user talks here: they began it or wrote there.
+    pub fn is_the_users(&self) -> bool {
+        self.user_wrote || self.spawn.is_none() && self.automation.is_none()
+    }
+
+    /// Whether the answers it asked other agents for may start it now. Not while the user has stopped it, nor in place of a turn
+    /// that a limit or the end of unimux cut off: that one goes on first.
+    pub fn takes_answers(&self) -> bool {
+        let is_cut = matches!(self.standstill, Some(Standstill::Limit | Standstill::CutOff));
+        !self.talk.is_held && !is_cut && self.resume_at.is_none()
+    }
+
+    /// Whether a message of another agent would take away what the user still has to go on with here.
+    pub fn is_kept_for_the_user(&self) -> bool {
+        self.standstill == Some(Standstill::CutOff) || self.resume_at.is_some()
     }
 }
 
@@ -377,6 +397,9 @@ pub struct StartThreadRequest {
     /// The agent that asks for the thread.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spawn: Option<SpawnInfo>,
+    /// Its first message comes from another agent that gets the answer. Only the app itself asks for it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owed: Option<Owed>,
 }
 
 /// Which agent asks for a thread, and the depth the thread gets; the service keeps it as `ChatThread::spawn`.
@@ -590,6 +613,7 @@ mod tests {
             missed: None,
             user_wrote: false,
             resume_at: None,
+            talk: Default::default(),
         };
         let v = serde_json::to_value(&t).unwrap();
         assert_eq!(

@@ -56,6 +56,7 @@ use crate::store::{
     ChatDirs, IndexDamage, ThreadIndex, cleanup_orphans, is_live, names_files, open_questions, read_page, read_tail,
     recover_open_turns,
 };
+use crate::talk::Talk;
 use crate::thread::{
     AgentLaunchSpec, AppAsk, ChatThread, DueWorktree, LastMessage, ModelChoice, ModelInfo, ModelList, PersistedEvent,
     StartThreadRequest, ThreadFilter, ThreadPage, ThreadSpawn, ThreadStatus, WorktreeRef,
@@ -308,6 +309,12 @@ pub(crate) struct Shared {
     pub models: ModelBook,
     /// Whether somebody looks at the clock for [`ChatThread::resume_at`].
     pub watches_resumes: Mutex<bool>,
+    /// The level of the thread that a message of another agent was let through for, by the id of the message.
+    pub agreed: Mutex<HashMap<String, PermissionLevel>>,
+    /// The turn that runs in each thread.
+    pub turns: Mutex<HashMap<ThreadId, TurnId>>,
+    /// An answer to another agent may be ready to go back ([`ChatService::answers_due`]).
+    pub answers_changed: Arc<Notify>,
 }
 
 /// A thread that `start` is making, or an archived one that gets a new worktree.
@@ -1394,6 +1401,7 @@ impl ChatService {
         let index = ThreadIndex::load(&dirs);
         recover_open_turns(&dirs, &index, deps.now_ms());
         recover_queues(&dirs, &index, deps.now_ms());
+        crate::owing::recover(&index);
         let shared = Arc::new_cyclic(|me: &Weak<Shared>| {
             let weak = me.clone();
             let broker = ApprovalBroker::new(Arc::new(move |thread: &ThreadId, id: &RequestId, outcome: &ApprovalOutcome| {
@@ -1436,6 +1444,9 @@ impl ChatService {
                 shutting_down: AtomicBool::new(false),
                 models: ModelBook::default(),
                 watches_resumes: Mutex::default(),
+                agreed: Mutex::default(),
+                turns: Mutex::default(),
+                answers_changed: Arc::default(),
             }
         });
         Arc::new(ChatService { shared })
@@ -1607,8 +1618,12 @@ impl ChatService {
             missed: None,
             user_wrote: false,
             resume_at: None,
+            talk: Talk { owed: req.owed.clone().into_iter().collect(), ..Talk::default() },
         };
         self.shared.index.upsert(thread.clone());
+        if let Some(owed) = &req.owed {
+            self.shared.met(&id, &owed.to);
+        }
         if req.worktree {
             let _ = self.shared.index.flush();
         }
@@ -1620,6 +1635,9 @@ impl ChatService {
                 (Ok(()), TurnOrigin::User) => self.send(&id, message, SendMode::Queue).await,
                 (Ok(()), origin) => self.send_as(&id, message, SendMode::Queue, origin).await,
             };
+            if let Some(owed) = req.owed.filter(|_| sent.is_ok()) {
+                let _ = self.shared.dispatch(&id, Cmd::OwedSent { id: owed.id });
+            }
             if let Err(refused) = sent {
                 self.undo_start(&thread, made_in.as_deref()).await;
                 return Err(refused);
@@ -1767,6 +1785,7 @@ impl ChatService {
             missed: None,
             user_wrote: false,
             resume_at: None,
+            talk: Default::default(),
             ..parent
         };
         shared.index.upsert(thread.clone());
@@ -1861,6 +1880,7 @@ impl ChatService {
             missed: None,
             user_wrote: false,
             resume_at: None,
+            talk: Default::default(),
         };
         shared.index.upsert(thread.clone());
         drop(place);
@@ -2583,17 +2603,33 @@ impl ChatService {
         starting.iter().filter(|s| s.by_agent && !s.stopped && !known.contains(&s.id)).map(|s| s.project_id.clone()).collect()
     }
 
+    /// The threads of the user that owe an answer to another agent.
+    pub fn asked_by_agents(&self) -> Vec<ChatThread> {
+        let is_asked = |t: &ChatThread| t.spawn.is_none() && t.talk.owed.iter().any(|o| o.is_open());
+        self.shared.index.owing().into_iter().filter(is_asked).collect()
+    }
+
     /// Stops every live thread an agent started (pending approvals denied, turn interrupted, not archived), and the ones that
-    /// are only being started: those do not start. The count.
+    /// are only being started: those do not start. In the threads of the user the messages of other agents end, and nobody gets
+    /// an answer any more: it would start the next agent. The count.
     pub async fn stop_agent_started(&self) -> usize {
         self.shared.forget_resumes_of_agents();
         let starting = self.agent_starting().len();
         self.shared.starting.lock().iter_mut().filter(|s| s.by_agent).for_each(|s| s.stopped = true);
         let targets = self.agent_started();
+        let own: Vec<ThreadId> = {
+            let live = self.shared.live.lock();
+            live.entries.keys().filter(|id| !targets.iter().any(|t| t.id == **id)).cloned().collect()
+        };
+        for thread in self.shared.index.owing() {
+            self.shared.change_talk(&thread.id, |talk| talk.owed.clear());
+        }
         targets.iter().for_each(|t| self.shared.notify(|observer| observer.stop_ordered(&t.id)));
         // Together: while one session takes its time to stop, no other goes on and starts more agents.
-        let stops = targets.iter().map(|t| self.ask(&t.id, |reply| Cmd::StopByUser { starting: false, reply }));
-        let stopped = futures::future::join_all(stops).await.into_iter().filter(|stopped| matches!(stopped, Ok(true))).count();
+        let stops = targets.iter().map(|t| self.ask(&t.id, |reply| Cmd::StopByUser { starting: false, reply }).boxed());
+        let ends = own.iter().map(|id| self.ask(id, |reply| Cmd::StopForAgents { reply }).boxed());
+        let stopped = futures::future::join_all(stops.chain(ends)).await;
+        let stopped = stopped.into_iter().filter(|stopped| matches!(stopped, Ok(true))).count();
         starting + stopped
     }
 
@@ -2654,6 +2690,12 @@ impl ChatService {
         let Some(held) = (if asked { held.await.ok() } else { None }) else { return 0 };
         let approvals: usize = self.shared.broker.pending(thread).iter().map(crate::footprint::serialized).sum();
         held + approvals + self.shared.wire.pending_bytes(thread)
+    }
+
+    /// Puts `thread` into the index as an earlier run may have left it (test hook).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn put_thread(&self, thread: ChatThread) {
+        self.shared.index.upsert(thread);
     }
 
     /// Whether the idle sweep runs (test hook).

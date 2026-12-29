@@ -383,6 +383,9 @@ pub fn shown_title(thread: &ChatThread) -> &str {
 /// The title a message gives its thread: the first sentence of the line that names it ([`naming_line`]), without the greeting
 /// it starts with. Empty when the message has no text, or only a greeting: then the next one names the thread.
 pub fn title_from_message(text: &str) -> String {
+    if let Some(words) = crate::talk::words_of(text) {
+        return title_from_message(words);
+    }
     if let Some(about) = notice_about(text) {
         return short_title(about.trim());
     }
@@ -564,6 +567,12 @@ mod tests {
             title_from_message(&format!("unimux: new message {id} from Lead: read_inbox")),
             "",
             "and nothing without a title"
+        );
+        let asked = crate::talk::message_text(id, "thread:a", "Ann", true, "Hi! Check the cart: `x`");
+        assert_eq!(
+            title_from_message(&asked),
+            "Check the cart: `x`",
+            "what another agent says names a chat like words of the user"
         );
         assert_eq!(title_from_message(&format!("{RESTARTED} Your open tasks: {id} Fix login (in_progress).")), "");
         assert_eq!(title_from_message("unimux: wait \"CI\" (exit 0) woke up.\nok"), "CI");

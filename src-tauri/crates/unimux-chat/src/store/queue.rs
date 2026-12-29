@@ -68,10 +68,12 @@ pub(crate) fn recover_queues(dirs: &ChatDirs, index: &ThreadIndex, now_ms: i64) 
             continue;
         }
         queue.items.retain(|m| m.origin != Some(TurnOrigin::Workflow));
+        let has_lost_step = queue.items.len() < waiting;
+        queue.items.retain(|m| !crate::owing::ends_with_the_run(index, id, &m.message.text));
         let items = queue.items.iter().map(|m| m.message.clone()).collect();
         let mut log = EventLog::open(dirs, id);
         log.append(now_ms, &ThreadEvent::QueueChanged { items });
-        if queue.items.len() < waiting {
+        if has_lost_step {
             let (level, key) = (NoticeLevel::Info, STEP_NOT_SENT.to_string());
             log.append(now_ms, &ThreadEvent::Notice { level, key, params: Default::default() });
         }

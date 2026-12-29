@@ -106,6 +106,8 @@ export interface ChatThread {
   lastMessage?: { from: 'user' | 'agent'; text: string; at: number; kind?: 'picture' | 'file' };
   /** What it waits for the user with, in short. Absent also when the answer is a secret; `text` is empty when the program does not say what it wants. */
   asks?: { kind: 'permission' | 'question'; text: string };
+  /** What it owes to the agents that wrote to it. `to`: the chat that asked, `batch`: the turn it asked in. Rust `talk.rs` has the rest. */
+  talk?: { owed?: readonly { to: string; batch: string; state: { kind: 'sending' | 'waiting' | 'working' | 'ended' } }[] };
   /** What ended without an answer of the user; gone once they open the chat, write in it or answer there. `text` is empty when it was about a secret or nobody knows what. */
   missed?: { text: string; at: number };
   /** The user wrote in it. */
