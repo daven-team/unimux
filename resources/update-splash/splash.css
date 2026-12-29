@@ -2,7 +2,7 @@
    scripts/gen-tokens.mjs writes from the app's tokens.css. The card is --surface-chrome like the native window behind it,
    so nothing flashes before the page paints. */
 :root {
-  color-scheme: dark; background: var(--surface-chrome); color: var(--text-primary);
+  color-scheme: light dark; background: var(--surface-chrome); color: var(--text-primary);
   font-family: var(--font-ui); font-size: var(--text-sm); line-height: 1.4;
 }
 * { box-sizing: border-box; }

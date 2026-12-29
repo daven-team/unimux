@@ -45,13 +45,21 @@ afterEach(async () => { await view?.unmount(); view = null; });
 describe('Settings sections on the primitives', () => {
   const rows = (box: HTMLElement) => [...box.querySelectorAll('[data-settings-row]')].map((r) => r.getAttribute('data-settings-row')!.split('.')[1]);
 
-  it('Wygląd: the density and the size of the text', async () => {
+  it('Wygląd: the theme, the density and the size of the text', async () => {
     await set({ appearance: { cellGap: 12 }, fontSize: 13 });
     const box = await show('settings/sections/AppearanceSection', 'default', 'appearance');
-    expect(rows(box)).toEqual(['density', 'fontSize']);
-    await click([...box.querySelectorAll('[role=radio]')].find((r) => r.textContent === 'Zwarta')!);
+    expect(rows(box)).toEqual(['theme', 'density', 'fontSize']);
+    const radio = (text: string) => [...box.querySelectorAll('[role=radio]')].find((r) => r.textContent === text)!;
+    expect(radio('Systemowy').getAttribute('aria-checked')).toBe('true');
+    await click(radio('Zwarta'));
     // The gap an earlier version had set stays.
     expect(settings().appearance).toEqual({ cellGap: 12, density: 'compact' });
+    await click(radio('Jasny'));
+    expect(settings().appearance).toEqual({ cellGap: 12, density: 'compact', theme: 'light' });
+    await click(radio('Ciemny'));
+    expect([settings().appearance.theme, radio('Ciemny').getAttribute('aria-checked')]).toEqual(['dark', 'true']);
+    await click(radio('Systemowy'));
+    expect(settings().appearance.theme).toBe('system');
     await press(el('#settings-font-size'), 'ArrowDown');
     expect(settings().fontSize).toBe(12);
     expect(await axeViolations(box)).toEqual([]);

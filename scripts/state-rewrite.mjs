@@ -122,7 +122,7 @@ export const RULES = [
     'language', 'shell', 'showAiUsage', 'usageCollapsed', 'shortcuts{}', 'modeToggleKey', 'confirmCloseWorking', 'sshTheme', 'sshAutocomplete', 'sshPathComplete', 'sshStatusBar',
     'sshStatusBarItems.*', 'stripScope', 'sidePanels.*', 'delegation.mode', 'agentTools', 'agentToolsConfirm', 'agentSqlAskFunctions[]', 'appMode',
     'agentModeIntroDismissed', 'agentModeNoticeSeen', 'railPins.cli{}', 'railPins.agent{}', 'defaultModel', 'agentMode.defaultPermission', 'agentMode.permissionChosen', 'agentMode.turnSteps', 'agentMode.sendKey',
-    'usagePlans{}.planId', 'usagePlans{}.currency', 'appearance.density', 'memberWorktrees', 'computerControl'].map((field) => [`settings.${field}`, 'keep']),
+    'usagePlans{}.planId', 'usagePlans{}.currency', 'appearance.density', 'appearance.theme', 'memberWorktrees', 'computerControl'].map((field) => [`settings.${field}`, 'keep']),
   ['settings.defaultProvider', 'id'], ['settings.agentMode.openThreads[]', 'id'],
   ['settings.agentMode.shownThreads[]', 'id'],
   ['settings.agentMode.listOrder[]', 'id'], ['settings.agentMode.listFolded[]', 'id'],

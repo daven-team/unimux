@@ -84,6 +84,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionDef[] = [
     id: 'appearance', titleKey: 'Wygląd', icon: 'palette', group: 'app',
     component: lazy(() => import('./sections/AppearanceSection')),
     rows: [
+      { id: 'theme', titleKey: 'Motyw', keywords: ['Jasny', 'Ciemny'] },
       { id: 'density', titleKey: 'Gęstość', keywords: ['Gęstość interfejsu'] },
       { id: 'fontSize', titleKey: 'Rozmiar tekstu terminala', keywords: ['czcionka', 'Rozmiar czcionki terminala (nowe komórki)'] },
     ],
