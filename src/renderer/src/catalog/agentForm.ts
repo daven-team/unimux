@@ -7,6 +7,7 @@ import type { SkillEntry } from '../../../shared/skills';
 import { MAX_STARTER, MAX_STARTERS } from '../agent/agentFace';
 
 export { isReadable, shownName } from '../../../shared/agentNames';
+export { freeTitle } from '../../../shared/freeTitle';
 
 export type AgentFormScope = 'unimux' | 'user' | 'project';
 
@@ -91,7 +92,7 @@ const startersText = (starters: readonly string[] | undefined): string => (start
 /** A colour a file names, only as `#rrggbb`: it goes into styles. */
 export const hexColor = (color: string | null | undefined): string | null => (color && /^#[0-9a-f]{6}$/i.test(color) ? color : null);
 
-/** `null` starts a new agent. */
+/** `null` starts a new agent. A ready agent has its texts in the language of the app here; the catalog keeps those of the file when they are saved as they are. */
 export function formFromEntry(entry: AgentEntry | null, defaults: AgentDefaults): AgentForm {
   if (!entry) {
     return {
@@ -99,7 +100,7 @@ export function formFromEntry(entry: AgentEntry | null, defaults: AgentDefaults)
       skills: [], mcpServers: [], subagents: [], color: '', icon: '', displayName: '', title: '', starters: '', strictMcp: false, scope: 'unimux', extra: {},
     };
   }
-  const { def } = entry;
+  const { def, shown } = entry;
   const own = def.unimux;
   const scope = entry.scope === 'user' || entry.scope === 'project' ? entry.scope : 'unimux';
   return {
@@ -117,9 +118,9 @@ export function formFromEntry(entry: AgentEntry | null, defaults: AgentDefaults)
     subagents: own?.subagents ?? [],
     color: own?.color ?? '',
     icon: own?.icon ?? '',
-    displayName: own?.displayName ?? '',
-    title: own?.title ?? '',
-    starters: startersText(own?.starters),
+    displayName: shown?.name ?? own?.displayName ?? '',
+    title: shown?.title ?? own?.title ?? '',
+    starters: startersText(shown?.starters ?? own?.starters),
     strictMcp: own?.strictMcp ?? false,
     scope,
     extra: def.extra,
@@ -220,13 +221,6 @@ export function copyName(name: string, takenNames: readonly string[]): string {
     const copy = `${base.slice(0, MAX_NAME - `-${n}`.length).replace(/-+$/, '')}-${n}`;
     if (!takenNames.includes(copy)) return copy;
   }
-}
-
-/** The title itself, or the first free one after it: `Review (2)`. */
-export function freeTitle(title: string, taken: readonly string[]): string {
-  let free = title;
-  for (let n = 2; taken.includes(free); n++) free = `${title} (${n})`;
-  return free;
 }
 
 export interface SkillNotes {

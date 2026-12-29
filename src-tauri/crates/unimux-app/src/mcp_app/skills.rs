@@ -1,4 +1,4 @@
-//! `skills`: the skills of the user and of the projects over the commands of the Skills page (`skills:*`). An agent gives and
+//! `skills`: the skills of the user and of the projects over the commands of the page of the agents and skills (`skills:*`). An agent gives and
 //! gets the description and the instructions of a skill; the rest of its frontmatter stays as it is. A skill is text that other
 //! agents follow without another question, so the user agrees to every one that is written or turned on, with the text in front of
 //! them. Settings > Agents may turn that question off for the caller's own project only.
@@ -24,7 +24,7 @@ use super::{AppBridge, not_implemented};
 const NO_PROJECT: &str = "You have no project. Use scope user, or ask the user to add a project.";
 const NO_FOLDER: &str = "Your project has no folder on this computer. Use scope user.";
 const NOTHING: &str = "Give description, body or both.";
-const BROKEN: &str = "The SKILL.md of this skill is broken; the user can repair it on the Skills page of unimux.";
+const BROKEN: &str = "The SKILL.md of this skill is broken; the user can repair it in unimux, on the page \"Agents and skills\".";
 const NO_BIN: &str = "The bin of the computer did not take the skill, so nothing was deleted. The user can delete it in unimux.";
 const CHANGED: &str = "The skill changed meanwhile. Read it again.";
 const DESCRIPTION: &str = "description must have 1 to 1024 characters.";
@@ -202,7 +202,7 @@ fn tidy(body: &str) -> String {
     body.replace("\r\n", "\n").trim_start_matches('\n').trim_end().to_string()
 }
 
-/// A `SKILL.md` as the Skills page lays it out.
+/// A `SKILL.md` as the page of the agents and skills lays it out.
 fn file_text(keys: &Map<String, Value>, body: &str) -> String {
     frontmatter::join(keys, &format!("\n{body}\n"))
 }

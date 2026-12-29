@@ -40,6 +40,13 @@ export const addedAgent = (item: StarterAgent, entries: readonly AgentEntry[]): 
   && def.unimux.mcpServers.length === 0 && def.unimux.subagents.length === 0 && !def.unimux.strictMcp
 ));
 
+/**
+ * The user's own agent that came from this ready one, also when its words were changed since: it is not offered a second time. One
+ * made before the files had the mark `from` is known by its description, which no two ready ones share.
+ */
+export const agentFrom = (item: StarterAgent, entries: readonly AgentEntry[]): AgentEntry | undefined =>
+  addedAgent(item, entries) ?? entries.find(({ scope, def }) => scope === 'unimux' && (def.unimux?.from ? def.unimux.from === item.id : def.description === item.description));
+
 /** The prompt of the library with the same text, in any language: the user may have changed the language since. One that is only in another project is out of sight here. */
 export const addedPrompt = (item: StarterPrompt, snippets: readonly Snippet[], projectId: string | null): Snippet | undefined => snippets.find((snippet) => (
   (!snippet.projectId || snippet.projectId === projectId) && LANGUAGES.some(({ code: language }) => item.texts[language] === snippet.text.trim())

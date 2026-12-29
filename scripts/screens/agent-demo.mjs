@@ -388,6 +388,14 @@ export async function openPage(app, id, ready) {
   await sleep(800);
 }
 
+/** The page of the agents and skills at one of its halves. */
+async function openReady(app, half) {
+  await openPage(app, 'skills', tid('skills-page'));
+  await app.click(tid(`ready-tab-${half}`));
+  await app.parkMouse();
+  await sleep(400);
+}
+
 /** Answers a call of the chat with `answer` until `restoreChat`: the paths in the pictures are not those of this computer. */
 const fakeChat = (app, method, answer) => app.evaluate(`((window.__tourChat ??= {}).${method} ??= window.mc.chat.${method}, window.mc.chat.${method} = async () => (${js(answer)}), true)`);
 const restoreChat = (app) => app.evaluate('(Object.assign(window.mc.chat, window.__tourChat), delete window.__tourChat, true)');
@@ -529,7 +537,8 @@ export const AGENT_SCREENS = [
     await app.until(has(tid('agent-editor')), 'the agent editor');
     await sleep(1000);
   }, async (app) => { if (await app.evaluate(has(tid('agent-editor-cancel')))) await app.click(tid('agent-editor-cancel')); }),
-  screen('skills', (app) => openPage(app, 'skills', tid('skills-page'))),
+  screen('ready-agents', (app) => openReady(app, 'agents')),
+  screen('skills', (app) => openReady(app, 'skills')),
   screen('mcp-servers', (app) => openPage(app, 'mcpServers', tid('mcp-servers-page'))),
   screen('settings', async (app) => { await toAgent(app); await settingsSection(app, 'chat'); await sleep(500); }),
   // The change an agent asks for, as the core sends it.

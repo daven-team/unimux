@@ -47,20 +47,25 @@ beforeAll(async () => {
     mc: {
       platform: 'win32',
       revealPath: vi.fn(),
-      on: (_channel: string, cb: () => void) => { listeners.push(cb); return () => { listeners.splice(listeners.indexOf(cb), 1); }; },
+      on: (channel: string, cb: () => void) => {
+        if (channel !== 'skills:changed') return () => undefined;
+        listeners.push(cb);
+        return () => { listeners.splice(listeners.indexOf(cb), 1); };
+      },
       skills: {
         list: async () => skills,
         read: async (ref: string) => { const entry = skills.find((s) => s.skillRef === ref); return entry ? { ok: true, entry, text: texts[ref] ?? `---\nname: ${entry.name}\ndescription: d\n---\nBody\n` } : { ok: false, code: 'notFound' }; },
         ...api,
       },
       // Agent mode was not opened, so nothing has read the names of the agents.
-      catalog: { list: async () => [{ agentRef: 'unimux:reviewer', scope: 'unimux', projectId: null, problems: [], def: { unimux: { displayName: 'Recenzent kodu' } } }] },
+      catalog: { list: async () => [{ agentRef: 'unimux:reviewer', scope: 'unimux', projectId: null, problems: [], hash: '1', editable: true, path: 'C:\\a.md', readByClaude: false, def: { name: 'reviewer', description: '', instructions: '', tools: null, model: null, color: null, extra: {}, unimux: { displayName: 'Recenzent kodu' } } }] },
       applyStateEdit: () => new Promise(() => undefined),
     },
   });
   React = await import('react');
+  (await load('catalog/views')).chooseReadyTab('skills');
   store = await load('store');
-  parts = [(await load('catalog/SkillsPage')).SkillsPage, (await load('ui/ContextMenu')).ContextMenuHost, (await load('ui/ConfirmDialog')).ConfirmHost, (await load('ui/Toast')).ToastHost];
+  parts = [(await load('catalog/readyPage/ReadyPage')).default, (await load('ui/ContextMenu')).ContextMenuHost, (await load('ui/ConfirmDialog')).ConfirmHost, (await load('ui/Toast')).ToastHost];
 });
 
 beforeEach(async () => {
@@ -81,9 +86,9 @@ beforeEach(async () => {
 afterEach(async () => { await mounted.unmount(); });
 
 describe('the skills page', () => {
-  it('has one calm row for a skill, the project first, and what is off or wrong in its place', async () => {
+  it('has one calm card for a skill, the project first, and what is off or wrong in its place', async () => {
     expect([...document.querySelectorAll('[data-testid^="skill-row-"]')].map((el) => el.getAttribute('data-testid'))).toEqual(['skill-row-project-p-deploy', 'skill-row-user-lint']);
-    expect(q('skill-row-project-p-deploy').textContent).toBe('deployAbout deployThis project, disabled');
+    expect(q('skill-row-project-p-deploy').textContent).toBe('deployThis project · disabled · About deploy');
     // A copy that is not there yet and a provider that gets a path are nothing to decide.
     const missing = [{ provider: 'codex', dir: 'x', status: 'missing' }] as const;
     skills = [...skills, skill('user:format', { mirrors: [...missing], problems: [{ code: 'notReadByProvider', field: null, detail: 'codex' }] }), skill('user:broken', { problems: [{ code: 'nameMismatch', field: null, detail: 'other' }] })];
@@ -99,19 +104,14 @@ describe('the skills page', () => {
     await click('skill-look-close');
   });
 
-  it('can be searched from eight skills on', async () => {
-    expect(q('skills-search')).toBeNull();
-    skills = [...skills, ...['a', 'b', 'c', 'd', 'e', 'f'].map((name) => skill(`user:${name}`))];
-    await changed();
+  it('is searched by the shown words, the ready ones with the own ones', async () => {
     const search = q('skills-search').querySelector('input')!;
     await typeInto(search, 'dep');
-    expect([q('skill-row-user-lint'), q('skill-row-project-p-deploy') !== null, q('skills-ready')]).toEqual([null, true, null]);
+    expect([q('skill-row-user-lint'), q('skill-row-project-p-deploy') !== null, q('starter-bug-report')]).toEqual([null, true, null]);
+    await typeInto(search, 'bug report');
+    expect([q('skills-list'), q('starter-bug-report') !== null]).toEqual([null, true]);
     await typeInto(search, 'zzz');
-    expect(q('skills-page').textContent).toContain('zzz');
-    // Below eight again, what was typed hides nothing.
-    skills = skills.slice(0, 2);
-    await changed();
-    expect(q('skill-row-user-lint')).not.toBeNull();
+    expect([q('skills-page').textContent!.includes('zzz'), document.querySelectorAll('[data-testid^="starter-"], [data-testid^="skill-row-"]').length]).toEqual([true, 0]);
   });
 
   it('is found again when it could not be read', async () => {
@@ -124,37 +124,45 @@ describe('the skills page', () => {
     expect(q('skill-row-user-lint')).not.toBeNull();
   });
 
-  it('takes a ready skill without leaving the page, and the shelf goes on under the first one', async () => {
+  it('adds a ready skill where it was pressed, and has it on top only when the page is opened again', async () => {
     skills = [];
     await changed();
-    expect(q('skills-page').dataset.pageState).toBe('empty');
-    expect(q('skills-page').textContent).not.toContain('SKILL.md');
+    // Nothing of the user's: the ready ones begin the page, and there is nothing to explain.
+    expect([q('skills-list'), q('skills-page').dataset.pageState]).toEqual([null, 'ready']);
     expect(await axeViolations(q('skills-page'))).toEqual([]);
-    const ready = () => [...document.querySelectorAll('[data-testid^="starter-add-"]')].map((el) => el.getAttribute('data-testid')!.slice('starter-add-'.length));
-    const [first, next] = ready();
     api.save.mockImplementation(async (ref: string, text: string) => {
       const entry = skill(ref, { description: /^description: (.*)$/m.exec(text)![1] });
       skills = [...skills, entry];
       return { ok: true, entry };
     });
-    q(`starter-add-${first}`).focus();
-    await click(`starter-add-${first}`);
-    await changed();
-    expect(api.save.mock.calls.map(([ref, , hash]) => [ref, hash])).toEqual([[`user:${first}`, null]]);
-    expect(ready()).not.toContain(first);
-    expect(document.activeElement).toBe(q(`starter-add-${next}`));
-    // It keeps the name it was chosen by, and is searched and deleted by it.
     const { starterSkill } = await load('starterGallery/content/skills');
     const { translate } = await import('../src/shared/i18n');
-    const title = translate('en', starterSkill(first).title);
-    expect(q(`skill-row-user-${first}`).textContent).toContain(title);
-    expect(document.querySelector('[role="status"]')!.textContent).toBe(`Skill added: ${title}`);
-    for (const id of ready()) { await click(`starter-add-${id}`); await changed(); }
-    expect(q('skills-ready')).toBeNull();
-    await menuOf(`user-${first}`);
+    const title = translate('en', starterSkill('bug-report').title);
+    const place = () => [...document.querySelectorAll('[data-testid="ready-code"] .ui-item')].map((el) => el.getAttribute('data-testid'));
+    const before = place();
+    q('starter-add-bug-report').focus();
+    await click('starter-add-bug-report');
+    await changed();
+    expect(api.save.mock.calls.map(([ref, , hash]) => [ref, hash])).toEqual([['user:bug-report', null]]);
+    expect([place(), q('starter-add-bug-report'), q('starter-has-bug-report').textContent]).toEqual([before, null, 'Added']);
+    expect(document.activeElement).toBe(q('starter-bug-report'));
+    expect(q('skills-list')).toBeNull();
+    expect([...document.querySelectorAll('[role="status"]')].map((el) => el.textContent)).toContain(`Skill added: ${title}`);
+    // Its preview does not offer it a second time.
+    await click('starter-bug-report');
+    expect([q('gallery-add'), q('gallery-added') !== null]).toEqual([null, true]);
+    await click('gallery-close');
+    await mounted.unmount();
+    mounted = await mount(React.createElement('div', null, ...parts.map((part, i) => React.createElement(part, { key: i }))));
+    expect([q('starter-bug-report'), q('skill-row-user-bug-report').textContent]).toEqual([null, expect.stringContaining(title)]);
+    // It is deleted by the name it was chosen by, and is offered again.
+    await menuOf('user-bug-report');
     await click('skill-menu-remove');
     expect(q('dialog-confirm').textContent).toContain(`Delete the skill ${title}?`);
-    await click('confirm-cancel');
+    await click('confirm-ok');
+    skills = [];
+    await changed();
+    expect([q('starter-add-bug-report') !== null, q('skills-list'), document.activeElement]).toEqual([true, null, q('skill-new')]);
   });
 
   it('says in the editor who reads a skill, and makes every missing copy with one button', async () => {
@@ -230,7 +238,7 @@ describe('the skills page', () => {
     expect(api.save.mock.calls.map(([ref]) => ref)).toEqual(['user:bug-report', 'user:commit-message']);
     expect(['bug-report', 'commit-message', 'test-design'].map((id) => q(`starter-add-${id}`).getAttribute('aria-busy'))).toEqual(['true', 'true', null]);
     await act(async () => { for (const answer of answers) answer(); });
-    expect(q('starter-add-commit-message').getAttribute('aria-busy')).toBeNull();
+    expect([q('starter-has-bug-report') !== null, q('starter-has-commit-message') !== null]).toEqual([true, true]);
   });
 
   it('offers a ready skill beside another skill of that name, and not beside its own with other words', async () => {
@@ -261,7 +269,7 @@ describe('the skills page', () => {
     expect([q('skill-editor-title').textContent, api.overrideForProject.mock.calls]).toEqual(['Bug report (This project)', []]);
   });
 
-  it('gives the focus to the next row when a skill is deleted, and to the button when it was the last', async () => {
+  it('gives the focus to the next card when a skill is deleted, and to the button when it was the last', async () => {
     for (const [slug, next] of [['project-p-deploy', 'skill-row-user-lint'], ['user-lint', 'skill-new']]) {
       q(`skill-menu-${slug}`).focus();
       await menuOf(slug);

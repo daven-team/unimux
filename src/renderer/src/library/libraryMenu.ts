@@ -4,6 +4,7 @@ import type { Note, Snippet } from '../../../shared/types';
 import {
   convertLibraryItem, editLibraryItem, findLibraryItem, libraryFields, promptAsNote, removeLibraryItem, toggleLibraryPin, type LibraryFields, type LibraryItem,
 } from '../../../shared/library';
+import { freeTitle } from '../../../shared/freeTitle';
 import { NOTE_LIMITS } from '../../../shared/notes';
 import { moveNote, PROJECT_COLORS, uid, upsertNote } from '../../../shared/state';
 import type { MenuItem } from '../ui/types';
@@ -84,21 +85,22 @@ export function convertLibraryItemUi(id: string): string | null {
   return nextId;
 }
 
-/** A copy of the item right below it (unpinned, named "<name> (kopia)"); returns its id, or null. */
+/** A copy of the item right below it (unpinned, named "<name> (2)"; one without a name stays so); returns its id, or null. */
 export function duplicateLibraryItem(id: string): string | null {
   const item = current(id);
   if (!item) return null;
   const copyId = uid();
-  const name = tr('{name} (kopia)', { name: libraryTitle(libraryFields(item)) });
+  const { name: own } = libraryFields(item);
+  const nameAmong = (all: readonly { name: string }[], max?: number): string => (own.trim() ? freeTitle(own, all.map(({ name }) => name), max) : own);
   if (item.kind === 'note') {
     if (getS().notes.length >= NOTE_LIMITS.count) return null;
     const { pinned: _pinned, ...rest } = item.note;
-    const copy: Note = { ...rest, id: copyId, name: name.slice(0, NOTE_LIMITS.name), updatedAt: Date.now() };
+    const copy: Note = { ...rest, id: copyId, name: nameAmong(getS().notes, NOTE_LIMITS.name), updatedAt: Date.now() };
     update((s) => moveNote(upsertNote(s, copy), copy.id, id, 'after'));
     return copyId;
   }
   const { pinned: _pinned, ...rest } = item.snippet;
-  const copy: Snippet = { ...rest, id: copyId, name, updatedAt: Date.now() };
+  const copy: Snippet = { ...rest, id: copyId, name: nameAmong(getS().snippets), updatedAt: Date.now() };
   update((s) => {
     const at = s.snippets.indexOf(item.snippet);
     if (at < 0) return s;

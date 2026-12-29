@@ -340,7 +340,7 @@ describe('page of the automations', () => {
     await show([view('r')]);
     await click('routine-menu-r');
     await click('routine-menu-duplicate');
-    expect(routines.save).toHaveBeenCalledWith(expect.objectContaining({ id: '', name: en('{name} (kopia)', { name: 'r' }), enabled: false }));
+    expect(routines.save).toHaveBeenCalledWith(expect.objectContaining({ id: '', name: 'r (2)', enabled: false }));
     await click('routine-menu-r');
     await click('routine-menu-remove');
     expect(routines.remove).not.toHaveBeenCalled();

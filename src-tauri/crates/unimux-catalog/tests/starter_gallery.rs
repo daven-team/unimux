@@ -27,7 +27,7 @@ fn the_catalog_reads_the_gallery_without_a_problem() {
     let tmp = tempfile::tempdir().unwrap();
     let store = store(tmp.path());
     let skills = files("skills");
-    assert!(skills.len() >= 5);
+    assert!(skills.len() >= 24);
     for (name, text) in &skills {
         let entry = store.save_skill(&skill_ref(SkillScope::User, None, name), text, None).unwrap();
         assert_eq!((entry.name.as_str(), &entry.problems[..]), (name.as_str(), &[][..]));
@@ -35,7 +35,7 @@ fn the_catalog_reads_the_gallery_without_a_problem() {
     }
 
     let agents = files("agents");
-    assert!(agents.len() >= 7);
+    assert!(agents.len() >= 19);
     for (name, text) in &agents {
         let def = parse_agent(text, name).unwrap_or_else(|e| panic!("{name}: {:?}", e.problems));
         // The level is the one of the user, so an agent without skills has no fields of unimux.

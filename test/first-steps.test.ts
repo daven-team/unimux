@@ -42,6 +42,11 @@ describe('the first steps', () => {
     expect(rows([OWN], empty).map(([label]) => label)).toEqual([OWN, BEGIN]);
   });
 
+  it('of an agent with sentences of its own are only those, in every project', () => {
+    const own = (order: ProjectFacts | null) => firstSteps([OWN, CHANGES].map((text) => ({ text })), order, order, tr as never, { isOwn: true }).map(({ text }) => text);
+    expect([own(null), own(facts()), own(filesOnly({ readme: null, isEmpty: true }))]).toEqual([[OWN, CHANGES], [CHANGES, OWN], [OWN, CHANGES]]);
+  });
+
   it('put what the files tell first while Git has not answered', () => {
     expect(rows([CHANGES, TOUR], null, filesOnly()).map(([label]) => label)).toEqual([TOUR, CHANGES, LOOK]);
   });
@@ -329,6 +334,21 @@ describe('an agent that begins', () => {
     await act(async () => useVoice.setState({ dictation: null }));
     await choose();
     expect(insert.mock.calls).toEqual([[CHANGES, { send: true }]]);
+  });
+
+  it('offers only the sentences the agent brought, and those of the app where it brought none', async () => {
+    readFacts.mockResolvedValue(facts());
+    const { setCatalogAgents, setProviderViews } = await load('agent/agentDirectory');
+    setProviderViews([]);
+    const agent = (starters: string[]) => ({ agentRef: 'unimux:w', name: 'Pogodynka', provider: 'claude', color: '#000000', face: 'owl', job: '', starters, builtin: false, ready: true, scope: 'project' });
+    const showOwn = async (starters: string[]) => {
+      setCatalogAgents([agent(starters)], true);
+      view = await mount(React.createElement(ChatWelcome, { agentRef: 'unimux:w', provider: 'claude', composerKey: 'w', projectId: 'p' }));
+      return rows();
+    };
+    expect(await showOwn([OWN])).toEqual([OWN]);
+    await view.unmount();
+    expect(await showOwn([])).toEqual([CHANGES, TOUR, LOOK]);
   });
 
   it('says only its name, and asks for nothing, when the user does not want proposals', async () => {

@@ -151,7 +151,7 @@ describe('the palette in 1.3.0', () => {
     await search('umiejętności');
     expect(row('Umiejętności').textContent).not.toContain('W trybie');
     await press(input(), 'Enter');
-    expect([store.getUi().railView, mode()]).toEqual(['skills', 'cli']);
+    await vi.waitFor(() => expect([store.getUi().railView, mode()]).toEqual(['skills', 'cli']));
     await act(async () => { store.setUi({ palette: true }); });
     await search('agenci');
     expect(row('Agenci').textContent).toContain('W trybie Agent');
@@ -169,7 +169,7 @@ describe('the palette in 1.3.0', () => {
       kinds.set(kind, [...(kinds.get(kind) ?? []), el.querySelector('[data-testid="palette-item-title"]')!.textContent!]);
     }
     expect(kinds.get('Panel')).toEqual(['Projekty', 'Agenci', 'Pliki', 'Monitor']);
-    expect(kinds.get('Strona')).toEqual(['Pulpit', 'Użycie', 'Automatyzacje', 'Umiejętności', 'Własne narzędzia']);
+    expect(kinds.get('Strona')).toEqual(['Pulpit', 'Użycie', 'Automatyzacje', 'Agenci i umiejętności', 'Umiejętności', 'Własne narzędzia']);
     expect([...kinds.keys()].indexOf('Panel')).toBeLessThan([...kinds.keys()].indexOf('Strona'));
   });
 

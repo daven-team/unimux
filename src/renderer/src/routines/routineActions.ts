@@ -1,5 +1,6 @@
 /** What the page of the automations does with the tasks that have a clock, and the list of them. */
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { freeTitle } from '../../../shared/freeTitle';
 import type { MessageKey } from '../../../shared/i18n';
 import type { Routine, RoutineView } from '../../../shared/routines';
 import { updateSettings } from '../../../shared/state';
@@ -43,9 +44,13 @@ export function routineOf({ nextRuns: _nextRuns, lastRun: _lastRun, ...routine }
 
 export const setRoutineEnabled = (view: RoutineView, enabled: boolean): Promise<boolean> => told(saveRoutine({ ...routineOf(view), enabled }));
 
+/** `name` with the next free number; `all`: those of its kind. */
+export const nameOfCopy = async (name: string, all: Promise<readonly { name: string }[]>): Promise<string> =>
+  freeTitle(name, [name, ...(await all.catch(() => [])).map((other) => other.name)]);
+
 /** A copy that is off, so that the same work is not done twice. */
-export const duplicateRoutine = (view: RoutineView): Promise<boolean> =>
-  told(saveRoutine({ ...routineOf(view), id: '', name: tr('{name} (kopia)', { name: view.name }), enabled: false }));
+export const duplicateRoutine = async (view: RoutineView): Promise<boolean> =>
+  told(saveRoutine({ ...routineOf(view), id: '', name: await nameOfCopy(view.name, window.mc.routines.list()), enabled: false }));
 
 export const removeRoutine = (id: string): Promise<boolean> => told(errorOf(() => window.mc.routines.remove(id), 'Nie udało się usunąć automatyzacji.'));
 

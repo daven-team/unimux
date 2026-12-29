@@ -14,13 +14,13 @@ import { PreviewFrame, type PreviewProps } from './PreviewFrame';
 import type { StarterSkill } from './types';
 
 /** The text comes from this gallery; it is drawn the way the notes and files are. */
-function MarkdownText({ text }: { text: string }) {
+export function MarkdownText({ text }: { text: string }) {
   const html = useMemo(() => renderMarkdown(text), [text]);
   return <div className="markdown-preview starter-preview__text" dangerouslySetInnerHTML={{ __html: html }} />;
 }
 
 /** Above a text in English: whom it is for. The description is the part of it by which an agent knows when to use the item. */
-function ForAgents({ description }: { description: string }) {
+export function ForAgents({ description }: { description: string }) {
   const { tr } = useI18n();
   return (
     <>
@@ -47,16 +47,18 @@ function skillPath(skills: readonly SkillEntry[], scope: SkillScope, projectPath
 interface SkillPreviewProps extends PreviewProps<StarterSkill> {
   /** The skills there are. */
   skills: readonly SkillEntry[];
+  /** The one that was made of it on this visit. */
+  added: SkillEntry | undefined;
   onAdded: (entry: SkillEntry) => void;
   onEdit: (skillRef: string) => void;
 }
 
-export function SkillPreview({ item, skills, projectId, onAdded, onClose, onEdit }: SkillPreviewProps) {
+export function SkillPreview({ item, skills, projectId, added, onAdded, onClose, onEdit }: SkillPreviewProps) {
   const { tr } = useI18n();
   const projectPath = useStore((st) => st.s.projects.find((p) => p.id === projectId)?.path ?? '');
   const [scope, setScope] = useState<SkillScope>('user');
   const [isBusy, setBusy] = useState(false);
-  const [saved, setSaved] = useState<SkillEntry | null>(null);
+  const [saved, setSaved] = useState<SkillEntry | null>(added ?? null);
   const [error, setError] = useState<MessageKey | null>(null);
 
   const name = freeAgentName(item.id, skills.filter((entry) => entry.scope === scope).map((entry) => entry.name));

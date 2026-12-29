@@ -10,7 +10,7 @@ import type { StarterWorkflow, WorkflowId } from './content/workflows';
 export type ReadyCategory = 'code' | 'pages' | 'texts' | 'data' | 'everyday' | 'work';
 
 interface StarterBase {
-  /** Unique in the gallery; for an agent and a skill also the name of its file. */
+  /** Unique in its kind; for an agent and a skill also the name of its file. */
   id: string;
   title: MessageKey;
   /** One sentence: what the user gets. */
@@ -53,5 +53,4 @@ export interface StarterFlow extends StarterBase {
   flow: StarterWorkflow;
 }
 
-/** What a list of ready things shows; the ready agents stand on the page of a new agent. */
-export type StarterItem = StarterSkill | StarterPrompt | StarterFlow;
+export type StarterItem = StarterAgent | StarterSkill | StarterPrompt | StarterFlow;

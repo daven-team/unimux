@@ -1,9 +1,10 @@
-/* The ready things: the rows of a list, and the preview of one. */
-.starter-shelf { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; margin-top: var(--space-5); }
-
+/* The preview of a ready thing. */
 .starter-preview__actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-4); }
 .starter-preview__body { display: flex; flex-direction: column; gap: var(--space-6); min-width: 0; line-height: 1.5; }
+.starter-preview__head { display: flex; align-items: center; gap: var(--space-6); }
 .starter-preview__about { margin: 0; overflow-wrap: anywhere; }
+.starter-preview__lines { margin: 0; padding: 0; list-style: none; }
+.starter-preview__lines > li + li { margin-top: var(--space-1); }
 .starter-preview__body > [role=status]:empty { display: none; }
 .starter-preview__form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-6); }
 .starter-preview__form > .ui-field { flex: 1 1 220px; align-self: flex-start; min-width: 0; }

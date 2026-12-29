@@ -96,10 +96,12 @@ const lastStep = (isEmpty: boolean, tr: Tr): FirstStep => isEmpty
   };
 
 /**
- * The rows for `examples`, the sentences an agent offers, and after them the one that lets the agent itself begin.
+ * The rows for `examples`, the sentences an agent offers, and after them the one that lets the agent itself begin. Not after
+ * those the agent brought itself (`isOwn`): they are in the language of whoever wrote them, and a row of the app beside them
+ * would make a list of two languages.
  * `order`: the facts that were there when the rows came up. What comes later fills a row and moves none.
  */
-export function firstSteps(examples: readonly Example[], facts: ProjectFacts | null, order: ProjectFacts | null, tr: Tr): FirstStep[] {
+export function firstSteps(examples: readonly Example[], facts: ProjectFacts | null, order: ProjectFacts | null, tr: Tr, { isOwn = false } = {}): FirstStep[] {
   const steps = examples.map(({ text, label = text, about }, i) => {
     const fact = factOf(text, tr);
     const hasWords = fact !== undefined && order !== null && wordsOf(fact, order, tr) !== undefined;
@@ -109,5 +111,5 @@ export function firstSteps(examples: readonly Example[], facts: ProjectFacts | n
     const step: FirstStep = { id: String(i), label, text, about, ...(hasFact && { hasFact, about: facts ? wordsOf(fact, facts, tr) : undefined }) };
     return { rank, step };
   });
-  return [...steps.sort((a, b) => a.rank - b.rank).map(({ step }) => step), lastStep(order?.isEmpty === true, tr)];
+  return [...steps.sort((a, b) => a.rank - b.rank).map(({ step }) => step), ...(isOwn ? [] : [lastStep(order?.isEmpty === true, tr)])];
 }

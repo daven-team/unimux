@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { describe, expect, it } from 'vitest';
-import { formatAgo, translate, translateError, type MessageKey } from '../src/shared/i18n';
+import { formatAgo, isTextOf, translate, translateError, type MessageKey } from '../src/shared/i18n';
 import { detectLanguage, isLanguage, LANGUAGES } from '../src/shared/languages';
 import { messages } from '../src/shared/messages';
 import { defaultState, normalizeState, updateSettings } from '../src/shared/state';
@@ -153,6 +153,10 @@ describe('app languages', () => {
       }
     }
     expect(conflicts).toEqual([]);
+  });
+
+  it('knows a saved text of the app in every language', () => {
+    expect(['Organizator', 'Organizer', 'organizer', ''].map((text) => isTextOf('Organizator', text))).toEqual([true, true, false, false]);
   });
 
   it('has the texts that every part of the app shares in one table only', () => {
