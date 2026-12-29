@@ -11,6 +11,7 @@
 //! - `{"ignoreStop":true}`: an interrupt is answered from here on, but the turn never ends; with
 //!   `"refused"` it is answered with an error,
 //! - `{"compactMs":n}`: how long the summaries take that the client asks for later,
+//! - `{"forkMs":n}`: how long the server takes for the copies of this thread that the client asks for later,
 //! - `{"end":{"usage"?,"error"?,"status"?}}` ends the turn: `failed` with an `error`, else `completed` or the given status.
 //!
 //! ASSUMED, no recording yet: the order of the messages around a turn, that a refused start of a second turn is an error, that
@@ -56,6 +57,7 @@ struct Thread {
     /// An interrupt is refused (`ignoreStop`).
     refuses_stop: bool,
     compact_ms: u64,
+    fork_ms: u64,
 }
 
 impl Thread {
@@ -209,7 +211,11 @@ impl Server {
                     let (id, path, created_at) = (thread.info.id, thread.info.path, thread.info.created_at);
                     let ephemeral = false;
                     let (provider, model, effort) = (thread.info.provider, thread.info.model, thread.info.effort);
-                    let parent = parent.lock().unwrap().info.clone();
+                    let (parent, fork_ms) = {
+                        let parent = parent.lock().unwrap();
+                        (parent.info.clone(), parent.fork_ms)
+                    };
+                    std::thread::sleep(Duration::from_millis(fork_ms));
                     thread.info = ThreadInfo { id, path, created_at, provider, model, effort, ephemeral, ..parent };
                 } else {
                     thread.info.session_id = source.clone();
@@ -300,7 +306,17 @@ impl Server {
             ephemeral: false,
         };
         let script = self.script.clone();
-        Thread { info, opened_by, script, turns: 0, total: Tokens::default(), active: None, refuses_stop: false, compact_ms: 0 }
+        Thread {
+            info,
+            opened_by,
+            script,
+            turns: 0,
+            total: Tokens::default(),
+            active: None,
+            refuses_stop: false,
+            compact_ms: 0,
+            fork_ms: 0,
+        }
     }
 
     /// PROVED with 0.174.0 for the answer; ASSUMED: the server counts what is left before it completes the item.
@@ -590,6 +606,7 @@ impl Driver for Turn {
                 self.thread.lock().unwrap().refuses_stop = value == "refused";
             }
             "compactMs" => self.thread.lock().unwrap().compact_ms = value.as_u64().unwrap_or(0),
+            "forkMs" => self.thread.lock().unwrap().fork_ms = value.as_u64().unwrap_or(0),
             "itemDelta" => self.append(value.as_str().ok_or("an itemDelta needs a text")?)?,
             "itemDone" => {
                 if !self.complete_item(value) {

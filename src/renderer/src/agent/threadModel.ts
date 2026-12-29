@@ -8,6 +8,7 @@ import type {
   Activity, AdapterCaps, ApprovalOutcome, ApprovalRequest, ChatItem, ContextUse, NoticeLevel, QueuedMessage, ThreadEvent, TokenCounts, TurnOrigin, TurnStatus,
   UsageEventSource,
 } from '../../../shared/chatEvents';
+import { isSummaryTurn } from '../../../shared/contextUse';
 import { machineTextOf } from '../../../shared/machineText';
 import { sentToThread } from '../../../shared/agentTalk';
 import { madeAgentRef } from '../../../shared/madeAgent';
@@ -442,6 +443,8 @@ class Draft {
         this.isAutomatic = false;
         this.working = false;
         this.openTurn = null;
+        // The last turn of the conversation stays the last one: what it left to do goes on after the summary.
+        if (isSummaryTurn(turnId)) break;
         this.put(turnKey(turnId), { kind: 'turnEnd', turnId, status, durationMs, usage: this.usage.get(turnId) ?? null, at });
         break;
       }

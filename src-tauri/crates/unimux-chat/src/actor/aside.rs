@@ -9,14 +9,12 @@ use unimux_providers::AgentTransport;
 use super::{Actor, Ended, OpenTurn, Phase, Reply, closing, working};
 use crate::adapter::{ChatError, ChatErrorCode};
 use crate::answer_media::Shown;
-use crate::aside::{compact_failed, compacted, is_compact_failure, is_compact_notice, stopped};
+use crate::aside::{compact_failed, compact_unsure, compacted, is_compact_failure, is_compact_notice, shown_value, stopped};
 use crate::event::{Activity, ContextUse, FailKind, ItemBody, ThreadEvent, TurnOrigin, TurnStatus};
 use crate::ids::TurnId;
 use crate::notices;
 use crate::policy::LiveState;
-use crate::redact::redact;
 use crate::service::unknown_thread;
-use crate::thread::ModelChoice;
 
 /// The answer to a side question, still on its way.
 pub(crate) type AsideAnswer = BoxFuture<'static, Result<String, ChatError>>;
@@ -28,6 +26,17 @@ pub(super) enum Waking {
     Seen,
     /// They show what they showed before.
     Hidden,
+}
+
+/// A turn that only sums the conversation up.
+#[derive(Default)]
+pub(super) struct Summary {
+    /// The provider has told how it went.
+    is_told: bool,
+    /// The most tokens the conversation had since it began. What a session that has just resumed says of it comes only then.
+    before: Option<u64>,
+    /// What the agent said meanwhile. It is no message, and may be all that tells how it went.
+    said: Vec<String>,
 }
 
 fn refused(message: &str) -> ChatError {
@@ -125,6 +134,8 @@ impl Actor {
     /// conversation: the log has only what the notice says, and no number of a turn goes to it.
     fn begin_compaction(&mut self) {
         self.end_late_texts();
+        self.shared.forget_contexts(&self.thread);
+        let summary = Summary { before: self.context_used(), ..Summary::default() };
         let id = TurnId(format!("{}:compact:{}", self.thread.0, uuid::Uuid::new_v4()));
         self.turn = Some(OpenTurn {
             id: id.clone(),
@@ -139,7 +150,7 @@ impl Actor {
             shown: Shown::default(),
             next_item: 1,
             locals: Default::default(),
-            compaction: Some(false),
+            compaction: Some(summary),
         });
         self.keeps_place = true;
         self.show(ThreadEvent::TurnStarted { turn_id: id, origin: TurnOrigin::User });
@@ -152,9 +163,20 @@ impl Actor {
         self.turn.as_ref().is_some_and(|turn| turn.compaction.is_some())
     }
 
+    /// The tokens of the conversation, when somebody told them.
+    fn context_used(&self) -> Option<u64> {
+        self.shared.index.get(&self.thread)?.context.map(|context| context.used)
+    }
+
     /// Whether `event` is what the agent says while it sums up: that is no message of the conversation.
-    pub(super) fn is_said_in_compaction(&self, event: &ThreadEvent) -> bool {
-        self.is_compacting() && is_text(event)
+    pub(super) fn hear_in_compaction(&mut self, event: &ThreadEvent) -> bool {
+        let Some(summary) = self.turn.as_mut().and_then(|turn| turn.compaction.as_mut()) else { return false };
+        if let ThreadEvent::ItemCompleted { item } = event
+            && let ItemBody::AgentMessage { text, .. } = &item.body
+        {
+            summary.said.push(text.clone());
+        }
+        is_text(event)
     }
 
     /// The provider says how a summary went, one the user asked for or one of its own.
@@ -166,8 +188,8 @@ impl Actor {
         if let Some(turn) = self.turn.as_mut() {
             // What the user stopped has not failed.
             let is_stopped = turn.is_stopping && is_compact_failure(key);
-            if let Some(is_told) = turn.compaction.as_mut() {
-                *is_told = true;
+            if let Some(summary) = turn.compaction.as_mut() {
+                summary.is_told = true;
                 if is_stopped {
                     return;
                 }
@@ -178,7 +200,9 @@ impl Actor {
     }
 
     fn tell(&mut self, notice: ThreadEvent) {
-        if let ThreadEvent::Notice { level, key, params } = notice {
+        if let ThreadEvent::Notice { level, key, mut params } = notice {
+            let secrets = self.secrets();
+            params.values_mut().for_each(|value| *value = shown_value(value, &secrets));
             self.post_notice(level, key, params);
         }
     }
@@ -188,15 +212,20 @@ impl Actor {
         if status != TurnStatus::Completed && !self.approvals.is_empty() {
             self.shared.broker.deny_all(&self.thread, "the turn ended");
         }
-        if turn.compaction == Some(false) {
+        self.take_context();
+        if let Some(summary) = turn.compaction.filter(|summary| !summary.is_told) {
             match &status {
-                TurnStatus::Completed => self.tell(compacted(None, None)),
+                // Nobody said so, but the conversation holds less now.
+                TurnStatus::Completed if summary.before > self.context_used() && self.context_used().is_some() => {
+                    self.tell(compacted(summary.before, self.context_used()));
+                }
+                TurnStatus::Completed => self.tell(compact_unsure(&summary.said.join(" "))),
                 TurnStatus::Failed { .. } if turn.is_stopping => {}
                 TurnStatus::Failed { kind: FailKind::ProcessExited, .. } => {
                     let why = self.shared.deps.tr(notices::CRASHED, &[]);
                     self.tell(compact_failed(&why));
                 }
-                TurnStatus::Failed { message, .. } => self.tell(compact_failed(&redact(message, &self.secrets()))),
+                TurnStatus::Failed { message, .. } => self.tell(compact_failed(message)),
                 TurnStatus::Interrupted => {}
             }
         }
@@ -209,7 +238,6 @@ impl Actor {
         self.keeps_place = false;
         self.snapshot_diagnostics();
         self.note_models();
-        self.take_context();
         self.just_ended = Some(Ended::Beside);
         self.flush();
     }
@@ -222,12 +250,17 @@ impl Actor {
     }
 
     pub(super) fn note_context(&mut self, context: Option<ContextUse>) {
-        // The user took another model: what this one says is not about its window.
-        let model = |choice: &ModelChoice| choice.model.clone();
-        let is_old =
-            self.pending_model.as_ref().is_some_and(|next| self.session.as_ref().is_some_and(|s| model(&s.asked) != model(next)));
-        if context.is_none() || !is_old {
-            self.shared.set_context(&self.thread, context);
+        // The user took another model: what this one says is not about its window, and counts again once they come back to it.
+        let runs = self.session.as_ref().map(|s| &s.asked.model);
+        let old = self.pending_model.as_ref().and_then(|next| runs.filter(|runs| **runs != next.model));
+        match (context, old) {
+            (Some(context), Some(old)) => self.shared.keep_context(&self.thread, old.clone(), context),
+            _ => {
+                if let Some(summary) = self.turn.as_mut().and_then(|turn| turn.compaction.as_mut()) {
+                    summary.before = summary.before.max(context.map(|context| context.used));
+                }
+                self.shared.set_context(&self.thread, context);
+            }
         }
     }
 
@@ -265,12 +298,13 @@ impl Actor {
         self.check_conversation().map_err(|e| ChatError { key: None, ..e })?;
         let provider = self.shared.index.get(&self.thread).map(|t| t.provider);
         let agent = provider.and_then(|p| self.shared.deps.descriptor(&p)).and_then(|d| d.agent);
-        if agent.is_none_or(|agent| agent.transport == AgentTransport::Acp) {
+        let Some(transport) = agent.map(|agent| agent.transport).filter(|transport| *transport != AgentTransport::Acp) else {
             return Err(cannot());
-        }
+        };
         self.wake(Waking::Hidden).await?;
         match &self.session {
             Some(session) if session.caps.side != Some(false) => Ok(()),
+            Some(_) if transport == AgentTransport::ClaudeStreamJson => Err(cannot().with_key(notices::CLAUDE_NO_ASIDES)),
             Some(_) => Err(cannot()),
             None => Err(stopped()),
         }

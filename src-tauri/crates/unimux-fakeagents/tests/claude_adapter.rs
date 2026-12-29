@@ -10,8 +10,8 @@ use support::{Harness, session_files};
 use unimux_chat::testing::{FakeDeps, input, pid};
 use unimux_chat::{
     Activity, AdapterContext, AdapterFactory, ChatErrorCode, ChatService, DefaultAdapters, EventSink, FailKind, HostPools,
-    McpGrant, ModelChoice, ModelList, ModelSource, PermissionLevel, SendMode, SessionSpec, ThreadEvent, ThreadId, TurnStatus,
-    notices,
+    McpGrant, ModelChoice, ModelList, ModelSource, PermissionLevel, SendMode, SessionEndReason, SessionSpec, ThreadEvent,
+    ThreadId, ThreadStatus, TurnStatus, notices,
 };
 use unimux_providers::AgentTransport;
 
@@ -804,6 +804,34 @@ async fn a_side_question_to_claude_leaves_the_chat_as_it_is() {
     assert!(!log.contains("aside after") && !log.contains("why?"));
 }
 
+/// The session is not there any more, the sign-in is gone, or it crashes: only who asked hears of it.
+#[tokio::test]
+async fn a_claude_that_dies_as_it_wakes_for_a_side_question_says_so_at_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("dies.jsonl");
+    std::fs::write(&file, json!({ "phase": "turn", "n": "*", "steps": [{ "text": "done" }] }).to_string()).unwrap();
+    let h = Harness::claude_with_scenario_file(&file).await;
+    let t = h.thread().await;
+    h.say(&t, "one").await;
+    h.until_turn_end(&t).await;
+    std::fs::write(&file, json!({ "phase": "init", "steps": [{ "exit": 1 }] }).to_string()).unwrap();
+    // More often than a chat may crash.
+    for _ in 0..4 {
+        h.svc.close(&t).await.unwrap();
+        let begun = std::time::Instant::now();
+        let e = h.svc.ask_aside(&t, "why?".into()).await.unwrap_err();
+        assert_eq!((e.code, e.message.as_str()), (ChatErrorCode::ProcessExited, "the Claude process ended"));
+        assert!(begun.elapsed() < std::time::Duration::from_secs(8), "{:?}", begun.elapsed());
+    }
+    h.svc.close(&t).await.unwrap();
+    let told = |e: &ThreadEvent| {
+        matches!(e, ThreadEvent::Notice { .. } | ThreadEvent::SessionEnded { reason: SessionEndReason::Crashed })
+    };
+    let page = h.svc.read(&t, None).await.unwrap().events;
+    assert!(!page.iter().any(|e| told(&e.event)), "{page:?}");
+    assert_eq!(h.svc.thread(&t).unwrap().status, ThreadStatus::Stopped);
+}
+
 #[tokio::test]
 async fn an_older_claude_says_that_it_takes_no_side_question() {
     let dir = tempfile::tempdir().unwrap();
@@ -818,6 +846,7 @@ async fn an_older_claude_says_that_it_takes_no_side_question() {
     h.say(&t, "one").await;
     h.until(&t, |e| matches!(e, ThreadEvent::SessionReady { capabilities, .. } if capabilities.side == Some(false))).await;
     h.until_turn_end(&t).await;
-    assert_eq!(h.svc.ask_aside(&t, "why?".into()).await.unwrap_err().code, ChatErrorCode::Refused);
+    let e = h.svc.ask_aside(&t, "why?".into()).await.unwrap_err();
+    assert_eq!((e.code, e.key.as_deref()), (ChatErrorCode::Refused, Some(notices::CLAUDE_NO_ASIDES)));
     assert!(!h.fake_log().iter().any(|l| l["in"]["request"]["subtype"] == "side_question"));
 }

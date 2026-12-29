@@ -70,8 +70,8 @@ const CONTEXT: &str = "unimux-context";
 const ASIDE: &str = "unimux-aside-";
 /// What a CLI that answers side questions with the earlier ones in mind says of itself.
 const SIDE_CAPABILITY: &str = "side_question_message_v1";
-/// How long a side question waits for a CLI that just started to say what it can do.
-const SIDE_WAIT: Duration = Duration::from_secs(10);
+/// How long a side question waits for a CLI that just started to say what it can do. One that ends is not waited for.
+const SIDE_WAIT: Duration = Duration::from_secs(30);
 /// The row of the CLI for no choice at all.
 pub(crate) const NO_MODEL: &str = "default";
 
@@ -284,6 +284,30 @@ struct Turns {
     ended: u64,
 }
 
+/// Whether the CLI answers side questions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Side {
+    /// It has not said it yet.
+    Unknown,
+    Can,
+    Cannot,
+    /// Its process ended or is about to.
+    Ended,
+}
+
+/// Waits until the CLI of `shared` says that it answers side questions; else the error.
+async fn takes_asides(side: &watch::Sender<Side>, ended: impl Fn() -> ChatError) -> Result<(), ChatError> {
+    let refused = |message: &str, key| ChatError::new(ChatErrorCode::Refused, message).with_key(key);
+    let mut side = side.subscribe();
+    let told = timeout(SIDE_WAIT, side.wait_for(|side| *side != Side::Unknown)).await.map(|told| told.map(|side| *side));
+    match told {
+        Ok(Ok(Side::Can)) => Ok(()),
+        Ok(Ok(Side::Cannot)) => Err(refused("this version of Claude Code answers no side questions", notices::CLAUDE_NO_ASIDES)),
+        Ok(_) => Err(ended()),
+        Err(_) => Err(refused("Claude Code has not said yet what it can do", notices::CLAUDE_STILL_STARTS)),
+    }
+}
+
 /// Who waits for the answer to a side question.
 type AnswerTo = oneshot::Sender<Result<String, ChatError>>;
 
@@ -304,8 +328,7 @@ struct Shared {
     auto: Mutex<AutoMode>,
     /// The id and the model of the session as it started.
     started: (String, Option<String>),
-    /// Whether the CLI answers side questions, once it has said so.
-    side: watch::Sender<Option<bool>>,
+    side: watch::Sender<Side>,
     /// The side question under way: the id of its request, and who waits for the answer.
     aside: Mutex<Option<(String, AnswerTo)>>,
 }
@@ -323,8 +346,22 @@ impl Shared {
             models: Mutex::default(),
             auto: Mutex::default(),
             started,
-            side: watch::Sender::new(None),
+            side: watch::Sender::new(Side::Unknown),
             aside: Mutex::default(),
+        }
+    }
+
+    /// No side question gets an answer any more: whoever waits for one hears why ([`Self::aside_error`]).
+    fn no_asides(&self) {
+        self.side.send_replace(Side::Ended);
+        drop(self.aside.lock().take());
+    }
+
+    /// Why a side question got no answer: the process ended, or somebody stopped it.
+    fn aside_error(&self) -> ChatError {
+        match *self.exit.lock() {
+            Some(_) => ChatError::new(ChatErrorCode::ProcessExited, "the Claude process ended"),
+            None => stopped(),
         }
     }
 
@@ -333,7 +370,7 @@ impl Shared {
         if let Some(hello) = answer_to(HELLO, line) {
             *self.models.lock() = told_models(&hello).into_iter().map(|(model, _)| model).collect();
             let can = hello["capabilities"].as_array().is_some_and(|all| all.iter().any(|one| one == SIDE_CAPABILITY));
-            self.side.send_replace(Some(can));
+            self.side.send_replace(if can { Side::Can } else { Side::Cannot });
             return Some(if can { Vec::new() } else { vec![self.mapper.lock().has_no_side(&self.started)] });
         }
         if let Some(told) = answer_to(CONTEXT, line) {
@@ -628,12 +665,12 @@ async fn read_lines(
         code
     };
     *shared.exit.lock() = Some(code);
-    // Whoever asked hears that the process ended.
-    drop(shared.aside.lock().take());
     if !shared.stopping.load(Ordering::SeqCst) {
         let reason = if code == Some(0) { SessionEndReason::Exit } else { SessionEndReason::Crashed };
         events.emit(&thread, ThreadEvent::SessionEnded { reason });
     }
+    // After it, so that the thread still knows of the question when it hears of the end.
+    shared.no_asides();
     shared.turns.send_modify(|t| t.running = false);
 }
 
@@ -802,12 +839,7 @@ impl ProviderAdapter for ClaudeAdapter {
         let live = self.live().map(|(process, lines)| (process.shared.clone(), lines.downgrade()));
         async move {
             let (shared, lines) = live?;
-            let mut side = shared.side.subscribe();
-            let can = timeout(SIDE_WAIT, side.wait_for(Option::is_some)).await.ok().and_then(Result::ok).and_then(|can| *can);
-            if can != Some(true) {
-                let message = "this version of Claude Code answers no side questions";
-                return Err(ChatError::new(ChatErrorCode::Refused, message));
-            }
+            takes_asides(&shared.side, || shared.aside_error()).await?;
             let id = format!("{ASIDE}{}", Uuid::new_v4());
             let history: Vec<Value> = before.iter().map(|(q, a)| json!({ "question": q, "response": a })).collect();
             let request = json!({ "subtype": "side_question", "question": question, "history": history });
@@ -815,12 +847,11 @@ impl ProviderAdapter for ClaudeAdapter {
             let (reply, answer) = oneshot::channel();
             // The one before it, if any, was stopped.
             *shared.aside.lock() = Some((id, reply));
-            let gone = || ChatError::new(ChatErrorCode::ProcessExited, "the Claude process ended");
             // One that ended meanwhile let go of the question before this one.
-            let lines = lines.upgrade().filter(|_| shared.exit.lock().is_none()).ok_or_else(gone)?;
-            lines.send(line).map_err(|_| gone())?;
+            let lines = lines.upgrade().filter(|_| *shared.side.borrow() != Side::Ended).ok_or_else(|| shared.aside_error())?;
+            lines.send(line).map_err(|_| shared.aside_error())?;
             drop(lines);
-            answer.await.map_err(|_| if shared.exit.lock().is_some() { gone() } else { stopped() })?
+            answer.await.map_err(|_| shared.aside_error())?
         }
         .boxed()
     }
@@ -850,7 +881,7 @@ impl ProviderAdapter for ClaudeAdapter {
             }
             let shared = &process.shared;
             shared.stopping.store(true, Ordering::SeqCst);
-            drop(shared.aside.lock().take());
+            shared.no_asides();
             let idle = !shared.turns.borrow().running;
             if !idle || timeout(STOP_WAIT, &mut process.reader).await.is_err() {
                 process.reader.abort();
@@ -893,6 +924,7 @@ impl ProviderAdapter for ClaudeAdapter {
 impl Drop for ClaudeAdapter {
     fn drop(&mut self) {
         let Some(process) = &self.process else { return };
+        process.shared.no_asides();
         process.reader.abort();
         if let Ok(mut child) = process.shared.process.try_lock() {
             child.kill_tree();
@@ -936,6 +968,28 @@ mod tests {
             prompt: format!("/d/chat/prompts/{thread}.md").into(),
             auto: "/d/chat/claude-auto.json".into(),
         }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_side_question_waits_for_what_the_cli_can_and_says_why_it_cannot() {
+        let key = async |side: &watch::Sender<Side>| match takes_asides(side, stopped).await {
+            Ok(()) => "can".to_string(),
+            Err(e) => e.key.unwrap_or(e.message),
+        };
+        let of = |side: Side| watch::Sender::new(side);
+        assert_eq!(key(&of(Side::Can)).await, "can");
+        assert_eq!(key(&of(Side::Cannot)).await, notices::CLAUDE_NO_ASIDES);
+        assert_eq!(key(&of(Side::Ended)).await, stopped().message);
+        // A CLI that is slow is not an old one.
+        assert_eq!(key(&of(Side::Unknown)).await, notices::CLAUDE_STILL_STARTS);
+        // One that ends is not waited for.
+        let (side, begun) = (of(Side::Unknown), tokio::time::Instant::now());
+        let end = async {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            side.send_replace(Side::Ended);
+        };
+        assert_eq!(tokio::join!(key(&side), end).0, stopped().message);
+        assert_eq!(begun.elapsed(), Duration::from_secs(1));
     }
 
     /// What a process that only prints `lines` tells.

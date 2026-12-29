@@ -624,6 +624,8 @@ struct ScriptShared {
     context: Mutex<Option<Option<ContextUse>>>,
     /// The side questions get no answer.
     asides_wait: AtomicBool,
+    /// Where the session that started last tells its events.
+    last: Mutex<Option<(ThreadId, Arc<dyn EventSink>)>>,
     hold_tx: mpsc::UnboundedSender<TurnStatus>,
     hold_rx: tokio::sync::Mutex<mpsc::UnboundedReceiver<TurnStatus>>,
     set_model_result: AtomicBool,
@@ -668,6 +670,7 @@ impl ScriptedFactory {
                 summaries: Mutex::default(),
                 context: Mutex::default(),
                 asides_wait: AtomicBool::new(false),
+                last: Mutex::default(),
                 hold_tx,
                 hold_rx: tokio::sync::Mutex::new(hold_rx),
                 set_model_result: AtomicBool::new(true),
@@ -705,6 +708,12 @@ impl ScriptedFactory {
     /// Whether side questions stay without an answer until somebody stops them.
     pub fn hold_asides(&self, on: bool) {
         self.shared.asides_wait.store(on, Ordering::Relaxed);
+    }
+
+    /// The session that started last tells this, outside of any script.
+    pub fn emit(&self, event: ThreadEvent) {
+        let (thread, sink) = self.shared.last.lock().clone().expect("a session");
+        sink.emit(&thread, event);
     }
 
     /// Whether every turn of [`Self::push_turn`] has begun. Sessions take them in the order they come, so a test with more
@@ -903,6 +912,7 @@ impl ProviderAdapter for ScriptedAdapter {
                 _ => self.shared.session_ids.lock().pop_front().unwrap_or_else(|| uuid::Uuid::new_v4().to_string()),
             };
             self.thread = Some(spec.thread.clone());
+            *self.shared.last.lock() = Some((spec.thread.clone(), events.clone()));
             self.sink = Some(events);
             let model = spec.model.clone();
             self.shared.specs.lock().push(spec);

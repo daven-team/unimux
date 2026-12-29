@@ -78,7 +78,7 @@ mod owed;
 mod questions;
 
 pub(crate) use aside::AsideAnswer;
-use aside::Waking;
+use aside::{Summary, Waking};
 use questions::{Answering, Answers};
 
 /// The open streaming text kept per thread for a window's catch-up.
@@ -652,8 +652,8 @@ struct OpenTurn {
     shown: Shown,
     next_item: u32,
     locals: HashMap<String, ItemId>,
-    /// The provider only sums the conversation up; whether it has told how that went. `None` for a turn of the conversation.
-    compaction: Option<bool>,
+    /// The provider only sums the conversation up. `None` for a turn of the conversation.
+    compaction: Option<Summary>,
 }
 
 impl OpenTurn {
@@ -2729,7 +2729,8 @@ impl Actor {
     }
 
     /// The adapter reported its process ending. An end mid-turn (or a crash) counts towards the crash loop: the third
-    /// within `CRASH_WINDOW` sets the status to `error`.
+    /// within `CRASH_WINDOW` sets the status to `error`. Not one of a session that only sums up or answers beside the chat: who
+    /// asked for that hears of it, and the chat itself is not broken.
     fn session_died(&mut self, reason: SessionEndReason) {
         let is_back = self.requeue_unsent(true);
         let Some(adapter) = self.adapter.take() else { return };
@@ -2737,10 +2738,11 @@ impl Actor {
         self.shared.diag(&self.thread, |d| d.adapter = text);
         drop(adapter);
         self.generation += 1;
-        self.session_gone(ThreadStatus::Stopped);
         let mid_turn = self.turn.is_some();
-        // Its notice says that the process ended.
-        let was_compacting = self.is_compacting();
+        // A summary has a notice of its own.
+        let is_beside = if mid_turn { self.is_compacting() } else { self.woke_alone || self.has_aside };
+        let reason = if is_beside { SessionEndReason::Exit } else { reason };
+        self.session_gone(ThreadStatus::Stopped);
         if mid_turn {
             self.end_turn(TurnStatus::Failed {
                 kind: FailKind::ProcessExited,
@@ -2750,21 +2752,21 @@ impl Actor {
             });
         }
         self.emit(ThreadEvent::SessionEnded { reason });
-        if mid_turn || reason == SessionEndReason::Crashed {
+        if !is_beside && (mid_turn || reason == SessionEndReason::Crashed) {
             let crashes = self.shared.policy.lock().crash(&self.thread, Instant::now());
             if crashes >= CRASH_LIMIT {
                 self.phase = Phase::Down(ThreadStatus::Error);
                 self.failure = Some(FailKind::ProcessExited);
                 self.notice(NoticeLevel::Error, notices::CRASH_LOOP);
                 self.refresh_status();
-            } else if !was_compacting {
+            } else {
                 self.notice(NoticeLevel::Warning, notices::CRASHED);
             }
         }
         if is_back {
             self.notice(NoticeLevel::Info, notices::NOT_READ);
         }
-        self.pump = false;
+        self.pump &= is_beside && !mid_turn;
         self.flush();
     }
 
@@ -3159,6 +3161,7 @@ impl Actor {
         self.shown_pictures.clear();
         self.is_counted = false;
         (self.woke_alone, self.keeps_place) = (false, false);
+        self.shared.forget_contexts(&self.thread);
         self.turn_seq += 1;
         let id = TurnId::of(&self.thread, self.turn_seq);
         self.turn = Some(OpenTurn {
@@ -3807,7 +3810,7 @@ impl Actor {
     }
 
     fn on_adapter_event(&mut self, event: ThreadEvent) {
-        if self.is_said_in_compaction(&event) {
+        if self.hear_in_compaction(&event) {
             return;
         }
         match event {

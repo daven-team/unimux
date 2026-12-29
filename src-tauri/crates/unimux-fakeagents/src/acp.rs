@@ -24,6 +24,11 @@ pub const REFUSE_ENV: &str = "UNIMUX_FAKE_ACP_REFUSE";
 /// the conversation is, and `compact` or `compress` among them makes it shorter. ASSUMED: that this is a turn like others.
 pub const COMMANDS_ENV: &str = "UNIMUX_FAKE_ACP_COMMANDS";
 
+/// `1`: the `compact` or `compress` of the agent does not work, and it says [`NO_SUMMARY`]. ASSUMED: the turn ends well all
+/// the same.
+pub const NO_SUMMARY_ENV: &str = "UNIMUX_FAKE_ACP_NO_SUMMARY";
+pub const NO_SUMMARY: &str = "Compression failed: the model is overloaded.";
+
 /// The window that goes with [`COMMANDS_ENV`].
 pub const SUMMARY_WINDOW: u64 = 1_000;
 

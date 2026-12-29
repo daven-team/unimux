@@ -11,6 +11,8 @@ use crate::actor::Cmd;
 use crate::adapter::{ChatError, ChatErrorCode, EventSink};
 use crate::event::{ItemBody, NoticeLevel, ThreadEvent, TurnStatus};
 use crate::ids::ThreadId;
+use crate::notices;
+use crate::redact::redact;
 use crate::service::{ChatService, Shared};
 
 /// The longest side question, in characters (`MAX_ASIDE` in `src/shared/contextUse.ts`).
@@ -22,7 +24,7 @@ const REASON_CHARS: usize = 300;
 
 /// The notices about a summary. They are no sentences: `cards/NoticeRow.tsx` has their texts.
 const COMPACTED: &str = "chat.compacted";
-pub(crate) const COMPACTED_PLAIN: &str = "chat.compacted.plain";
+const COMPACTED_PLAIN: &str = "chat.compacted.plain";
 const COMPACT_FAILED: &str = "chat.compact.failed";
 const COMPACT_NOTHING: &str = "chat.compact.nothing";
 
@@ -34,7 +36,7 @@ pub(crate) fn compacted(before: Option<u64>, after: Option<u64>) -> ThreadEvent 
     ThreadEvent::Notice { level: NoticeLevel::Info, key: key.into(), params }
 }
 
-/// There is no summary, and `why` says what the provider says. One that finds too little to sum up is no failure.
+/// There is no summary, and `why` says what the provider says ([`shown_value`] makes it ready). One that finds too little to sum up is no failure.
 pub(crate) fn compact_failed(why: &str) -> ThreadEvent {
     let why = why.trim().trim_end_matches('.');
     let said = why.to_lowercase();
@@ -44,17 +46,33 @@ pub(crate) fn compact_failed(why: &str) -> ThreadEvent {
     if is_nothing {
         return ThreadEvent::Notice { level: NoticeLevel::Info, key: COMPACT_NOTHING.into(), params: BTreeMap::new() };
     }
-    let mut reason: String = why.chars().take(REASON_CHARS).collect();
-    if reason.len() < why.len() {
-        reason.push_str("...");
-    }
-    let params = BTreeMap::from([("reason".to_string(), if reason.is_empty() { "?".into() } else { reason })]);
+    let params = BTreeMap::from([("reason".to_string(), if why.is_empty() { "?" } else { why }.to_string())]);
     ThreadEvent::Notice { level: NoticeLevel::Warning, key: COMPACT_FAILED.into(), params }
+}
+
+/// The provider is done and says nowhere that the conversation is shorter. `said` are the words of the agent, which alone know.
+pub(crate) fn compact_unsure(said: &str) -> ThreadEvent {
+    let said = said.split_whitespace().collect::<Vec<_>>().join(" ");
+    let key = if said.is_empty() { notices::COMPACT_UNSURE } else { notices::COMPACT_SAID };
+    let params = Some(said).filter(|said| !said.is_empty()).map(|said| ("said".to_string(), said)).into_iter().collect();
+    ThreadEvent::Notice { level: NoticeLevel::Info, key: key.into(), params }
+}
+
+/// What a notice about a summary shows of a value: a program or an agent wrote it. The secrets go before the cut, which could
+/// leave a part of one that nobody recognises.
+pub(crate) fn shown_value(value: &str, secrets: &[String]) -> String {
+    let value = redact(value, secrets);
+    let mut shown: String = value.chars().take(REASON_CHARS).collect();
+    if shown.len() < value.len() {
+        shown.push_str("...");
+    }
+    shown
 }
 
 /// Whether the notice `key` says how a summary went.
 pub(crate) fn is_compact_notice(key: &str) -> bool {
-    [COMPACTED, COMPACTED_PLAIN, COMPACT_FAILED, COMPACT_NOTHING].contains(&key)
+    let all = [COMPACTED, COMPACTED_PLAIN, COMPACT_FAILED, COMPACT_NOTHING, notices::COMPACT_UNSURE, notices::COMPACT_SAID];
+    all.contains(&key)
 }
 
 /// Whether it says that there is none.

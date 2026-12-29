@@ -276,6 +276,8 @@ pub(crate) struct Shared {
     /// The threads whose level the user chose since their last session started (`SessionSpec::is_level_new`).
     pub new_levels: Mutex<HashSet<ThreadId>>,
     pub asides: Asides,
+    /// How full each conversation is in the windows of the models it does not run with now, as told since its last turn began.
+    contexts: Mutex<HashMap<ThreadId, HashMap<Option<String>, ContextUse>>>,
     /// The threads `start` is still making: they count as open.
     starting: Mutex<Vec<Starting>>,
     next_place: AtomicU64,
@@ -1024,6 +1026,7 @@ impl Shared {
         self.release_session(thread);
         self.deps.revoke_mcp(thread);
         self.asides.forget(thread);
+        self.forget_contexts(thread);
         self.diag.lock().remove(thread);
         self.policy.lock().forget(thread);
     }
@@ -1031,6 +1034,35 @@ impl Shared {
     /// How full the conversation of `thread` is, `None` when nobody knows any more. No use of the thread: it keeps its place in
     /// the lists.
     pub fn set_context(&self, thread: &ThreadId, context: Option<ContextUse>) {
+        if context.is_none() {
+            self.forget_contexts(thread);
+        }
+        self.show_context(thread, context);
+    }
+
+    /// The same, told by a session that still runs with `model`, while the user has chosen another one.
+    pub fn keep_context(&self, thread: &ThreadId, model: Option<String>, context: ContextUse) {
+        self.contexts.lock().entry(thread.clone()).or_default().insert(model, context);
+    }
+
+    /// The conversation goes on: what the other models said of it is over.
+    pub fn forget_contexts(&self, thread: &ThreadId) {
+        self.contexts.lock().remove(thread);
+    }
+
+    /// The user chose the model `to` after `from`: each has a window of its own.
+    fn switch_context(&self, thread: &ThreadId, from: Option<String>, to: &Option<String>) {
+        let now = self.index.get(thread).and_then(|t| t.context);
+        let known = {
+            let mut contexts = self.contexts.lock();
+            let known = contexts.entry(thread.clone()).or_default();
+            known.extend(now.map(|now| (from, now)));
+            known.get(to).copied()
+        };
+        self.show_context(thread, known);
+    }
+
+    fn show_context(&self, thread: &ThreadId, context: Option<ContextUse>) {
         if self.index.get(thread).is_none_or(|t| t.context == context) {
             return;
         }
@@ -1440,6 +1472,7 @@ impl ChatService {
                 next_actor: AtomicU64::new(1),
                 new_levels: Mutex::default(),
                 asides: Asides::default(),
+                contexts: Mutex::default(),
                 starting: Mutex::new(Vec::new()),
                 next_place: AtomicU64::new(1),
                 git_works: Mutex::default(),
@@ -2190,9 +2223,8 @@ impl ChatService {
     /// counts as none: the model's own.
     pub async fn set_model(&self, thread: &ThreadId, choice: ModelChoice) -> Result<(), ChatError> {
         let choice = ModelChoice { effort: choice.effort.filter(|e| is_effort(e)), ..choice };
-        if self.shared.index.get(thread).is_some_and(|t| t.model != choice.model) {
-            // The other model has a window of its own.
-            self.shared.set_context(thread, None);
+        if let Some(before) = self.shared.index.get(thread).filter(|t| t.model != choice.model) {
+            self.shared.switch_context(thread, before.model, &choice.model);
         }
         self.update_index(thread, |t| {
             t.effort_due = choice.effort.is_none() && (t.effort_due || t.effort.is_some());

@@ -88,6 +88,7 @@ pub fn known_steps(binary: &str) -> &'static [&'static str] {
             "rateLimits",
             "ignoreStop",
             "compactMs",
+            "forkMs",
         ],
         "fake-acp" => {
             &["emit", "text", "rate", "sleepMs", "stderr", "exit", "flag", "end", "request", "signedOut", "update", "mcp"]

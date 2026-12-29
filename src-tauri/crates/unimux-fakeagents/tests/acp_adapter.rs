@@ -10,7 +10,7 @@ use unimux_chat::testing::{FakeDeps, input, pid, user_server};
 use unimux_chat::{
     ApprovalDecision, ApprovalRequest, ChatError, ChatErrorCode, ChatService, ChatWireBatch, FailKind, FileChangeKind, ItemBody,
     McpGrant, ModelChoice, ModelList, ModelProblem, ModelSource, PermissionLevel, RequestId, SendMode, StartThreadRequest,
-    ThreadEvent, ThreadId, TurnStatus, WireSink,
+    ThreadEvent, ThreadId, TurnStatus, WireSink, notices,
 };
 use unimux_mcp::server::{Config, Connection, McpServer};
 use unimux_mcp::tools::NoTools;
@@ -842,6 +842,19 @@ fn with_commands(commands: &'static str) -> Harness {
     Harness::with("opencode", "stream-text", |deps, _| deps.with_env("UNIMUX_FAKE_ACP_COMMANDS", commands))
 }
 
+/// The only notice among `events`, with its params.
+fn notice_of(events: &[ThreadEvent]) -> String {
+    let told = |e: &ThreadEvent| match e {
+        ThreadEvent::Notice { key, params, .. } => {
+            Some([key.as_str()].into_iter().chain(params.values().map(String::as_str)).collect::<Vec<_>>().join(" "))
+        }
+        _ => None,
+    };
+    let all: Vec<String> = events.iter().filter_map(told).collect();
+    assert_eq!(all.len(), 1, "{all:?}");
+    all.concat()
+}
+
 fn can_compact(h: &Harness, t: &ThreadId) -> Option<bool> {
     let caps = h.events(t).into_iter().rev().find_map(|e| match e {
         ThreadEvent::SessionReady { capabilities, .. } => Some(capabilities),
@@ -866,16 +879,31 @@ async fn an_agent_with_a_command_for_it_compacts() {
     assert_eq!(h.sent("session/prompt")[1]["params"]["prompt"], json!([{ "type": "text", "text": "/compress" }]));
     // What the agent says about it is no message.
     assert_eq!(completed(&events), Vec::<&ItemBody>::new());
-    assert!(events.iter().any(|e| matches!(e, ThreadEvent::Notice { key, .. } if key == "chat.compacted.plain")), "{events:?}");
+    assert_eq!(notice_of(&events), "chat.compacted 50 2785");
     let context = || h.svc.thread(&t).unwrap().context.map(|c| (c.used, c.window));
     assert_eq!(context(), Some((50, 1_000)));
 
     // The history a new process replays says how full it is, and a sleeping chat waits for the commands.
     h.svc.close(&t).await.unwrap();
     h.svc.compact(&t).await.unwrap();
-    h.until_turn_end(&t).await;
+    assert_eq!(notice_of(&h.until_turn_end(&t).await), "chat.compacted 50 600");
     assert_eq!((h.processes(), context()), (2, Some((50, 1_000))));
     assert!(h.events(&t).iter().any(|e| matches!(e, ThreadEvent::Context { context: Some(c) } if c.used == 600)));
+}
+
+/// The agent has no other way than its words to say that it did not work.
+#[tokio::test]
+async fn an_agent_that_could_not_compact_claims_no_success() {
+    let h = Harness::with("opencode", "stream-text", |deps, _| {
+        let deps = deps.with_env("UNIMUX_FAKE_ACP_COMMANDS", "compress");
+        deps.with_env("UNIMUX_FAKE_ACP_NO_SUMMARY", "1")
+    });
+    let t = h.thread().await;
+    h.say(&t, "one").await;
+    h.until_turn_end(&t).await;
+    h.svc.compact(&t).await.unwrap();
+    let events = h.until_turn_end(&t).await;
+    assert_eq!(notice_of(&events), format!("{} Compression failed: the model is overloaded.", notices::COMPACT_SAID));
 }
 
 #[tokio::test]

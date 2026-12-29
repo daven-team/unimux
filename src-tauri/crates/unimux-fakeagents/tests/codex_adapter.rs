@@ -9,7 +9,7 @@ use unimux_chat::{
     Activity, AdapterContext, AdapterFactory, ApprovalDecision, ApprovalRequest, ChatDeps, ChatErrorCode, ChatService,
     ChatWireBatch, DefaultAdapters, EventSink, FailKind, HostPools, ItemBody, ModelChoice, ModelList, ModelSource,
     PermissionLevel, RequestId, SendMode, SessionSpec, SessionStarted, StartThreadRequest, ThreadEvent, ThreadFilter, ThreadId,
-    TurnStatus, WireSink,
+    TurnStatus, WireSink, notices,
 };
 use unimux_fakeagents::transcript::{append_jsonl, find_codex_rollout};
 use unimux_mcp::catalog::McpClientKind;
@@ -837,7 +837,10 @@ async fn a_side_question_to_codex_goes_to_a_fork_that_can_do_nothing() {
     let h = Harness::codex("stream-text");
     let file = own_scenario(&h, json!([{ "text": "Got: $prompt" }, { "end": { "usage": { "input_tokens": 70 } } }]));
     h.deps.set_env("UNIMUX_FAKE_SCENARIO_FILE", &file);
-    std::fs::write(h.dir.path().join("codex-home/config.toml"), "[mcp_servers.mine]\ncommand = \"x\"\n").unwrap();
+    let config = h.dir.path().join("codex-home/config.toml");
+    let servers =
+        r#"mcp_servers = { mine = { command = "x" }, "a.b" = { command = "x" }, 'c"d' = { url = "https://x.example" } }"#;
+    std::fs::write(&config, servers).unwrap();
     let t = h.thread().await;
     h.say(&t, "one").await;
     h.until_turn_end(&t).await;
@@ -855,10 +858,18 @@ async fn a_side_question_to_codex_goes_to_a_fork_that_can_do_nothing() {
         fork,
         json!({
             "threadId": session, "ephemeral": true, "excludeTurns": true, "cwd": project, "sandbox": "read-only",
-            "approvalPolicy": policy, "disableImplicitProjectTrust": true, "model": "gpt-fake",
-            "config": { "projects": { project.clone(): { "trust_level": "untrusted" } }, "mcp_servers.mine.enabled": false },
+            "approvalPolicy": policy, "approvalsReviewer": "user", "disableImplicitProjectTrust": true, "model": "gpt-fake",
+            "config": {
+                "projects": { project.clone(): { "trust_level": "untrusted" } },
+                "mcp_servers": { "mine": { "enabled": false }, "a.b": { "enabled": false }, "c\"d": { "enabled": false } },
+            },
         })
     );
+    // Which servers there are nobody can tell: one of them could act.
+    std::fs::write(&config, "[mcp_servers").unwrap();
+    let e = h.svc.ask_aside(&t, "still?".into()).await.unwrap_err();
+    assert_eq!((e.code, e.key.as_deref()), (ChatErrorCode::Refused, Some(notices::CODEX_CONFIG)));
+    assert_eq!(h.params("thread/fork").len(), 2);
     h.wait("both forks closed", || h.params("thread/unsubscribe").len() == 2).await;
     assert!(!h.params("thread/unsubscribe").iter().any(|p| p["threadId"] == session.as_str()));
     // Nothing of it is in the chat.
@@ -880,6 +891,29 @@ async fn what_a_side_question_wants_to_run_is_refused() {
     assert_eq!(h.svc.ask_aside(&t, "and?".into()).await.unwrap(), "I left the build folder in place.");
     assert_eq!(h.events(&t).iter().filter(|e| matches!(e, ThreadEvent::Approval { .. })).count(), 1);
     h.answer(&request.request_id, "allowOnce").await;
+    assert_eq!(status(&h.until_turn_end(&t).await), &TurnStatus::Completed);
+}
+
+#[tokio::test]
+async fn a_side_question_that_is_stopped_while_codex_copies_the_chat_leaves_no_copy() {
+    let h = Harness::codex("stream-text");
+    let file = own_scenario(&h, json!([{ "forkMs": 700 }, { "text": "a" }, { "end": {} }]));
+    h.deps.set_env("UNIMUX_FAKE_SCENARIO_FILE", &file);
+    let t = h.thread().await;
+    h.say(&t, "one").await;
+    h.until_turn_end(&t).await;
+    let waiting = tokio::spawn({
+        let (svc, t) = (h.svc.clone(), t.clone());
+        async move { svc.ask_aside(&t, "slow".into()).await }
+    });
+    h.wait("the copy", || h.params("thread/fork").len() == 1).await;
+    h.svc.close_aside(&t).await.unwrap();
+    assert_eq!(waiting.await.unwrap().unwrap_err().code, ChatErrorCode::Refused);
+    assert_eq!(h.params("thread/unsubscribe").len(), 0);
+    h.wait("the end of the copy", || h.params("thread/unsubscribe").len() == 1).await;
+    assert_ne!(h.params("thread/unsubscribe")[0]["threadId"], h.provider_session(&t).as_str());
+    assert_eq!(h.params("turn/start").len(), 1);
+    h.say(&t, "two").await;
     assert_eq!(status(&h.until_turn_end(&t).await), &TurnStatus::Completed);
 }
 

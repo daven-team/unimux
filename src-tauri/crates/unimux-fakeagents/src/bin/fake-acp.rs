@@ -261,9 +261,13 @@ impl Server {
             return Err(acp::busy());
         }
         if self.commands.iter().any(|name| text.strip_prefix('/') == Some(name)) && matches!(&text[1..], "compact" | "compress") {
-            let usage = json!({ "sessionUpdate": "usage_update", "used": 50, "size": acp::SUMMARY_WINDOW });
-            send_update(&self.wire, &session.id, &usage);
-            let content = json!({ "type": "text", "text": "The conversation is shorter now." });
+            let works = std::env::var_os(acp::NO_SUMMARY_ENV).is_none();
+            if works {
+                let usage = json!({ "sessionUpdate": "usage_update", "used": 50, "size": acp::SUMMARY_WINDOW });
+                send_update(&self.wire, &session.id, &usage);
+            }
+            let text = if works { "The conversation is shorter now." } else { acp::NO_SUMMARY };
+            let content = json!({ "type": "text", "text": text });
             send_update(&self.wire, &session.id, &json!({ "sessionUpdate": "agent_message_chunk", "content": content }));
             self.wire.answer(id, Ok(json!({ "stopReason": "end_turn" })));
             return Ok(());

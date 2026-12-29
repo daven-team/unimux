@@ -333,15 +333,17 @@ fn beside_params(thread: &str, beside: &Beside, servers: &[String], has_sandbox:
     // Without a sandbox Codex asks before each command, and is refused.
     let approval_policy = if has_sandbox { "never" } else { "untrusted" };
     let mut config = json!({ "projects": { folder.clone(): { "trust_level": "untrusted" } } });
-    for name in servers {
-        config[format!("mcp_servers.{name}.enabled")] = false.into();
+    // By a table, not by a dotted path: a name may have a dot or a quote. Codex joins it with the user's own table.
+    let off: Map<String, Value> = servers.iter().map(|name| (name.clone(), json!({ "enabled": false }))).collect();
+    if !off.is_empty() {
+        config["mcp_servers"] = off.into();
     }
     if let Some(effort) = &beside.choice.effort {
         config["model_reasoning_effort"] = effort.as_str().into();
     }
     json!({
         "threadId": thread, "ephemeral": true, "excludeTurns": true, "cwd": folder, "sandbox": "read-only",
-        "approvalPolicy": approval_policy, "disableImplicitProjectTrust": true, "config": config,
+        "approvalPolicy": approval_policy, "approvalsReviewer": "user", "disableImplicitProjectTrust": true, "config": config,
     })
 }
 
@@ -349,9 +351,11 @@ fn beside_params(thread: &str, beside: &Beside, servers: &[String], has_sandbox:
 /// the chat since.
 async fn ask_beside(host: Arc<CodexHost>, id: String, beside: Beside, question: String) -> Result<String, ChatError> {
     let home = beside.home.clone();
-    let servers = tokio::task::spawn_blocking(move || user_mcp::codex_config_servers(&home).keys().cloned().collect::<Vec<_>>());
-    // A name with a dot is no path of the config.
-    let servers: Vec<String> = servers.await.unwrap_or_default().into_iter().filter(|name| !name.contains(['.', '"'])).collect();
+    let servers = tokio::task::spawn_blocking(move || user_mcp::read_codex_config_servers(&home));
+    // One that nobody switched off could act.
+    let unread = |why: String| ChatError::new(ChatErrorCode::Refused, why).with_key(notices::CODEX_CONFIG);
+    let servers = servers.await.map_err(|e| unread(e.to_string()))?.map_err(unread)?;
+    let servers: Vec<String> = servers.keys().cloned().collect();
     let mut params = beside_params(&id, &beside, &servers, host.has_sandbox().await);
     set_config(&mut params, &host.gateway_config(&beside.env));
     // A fork takes the model and the effort of its config, not those of the thread.
@@ -362,9 +366,14 @@ async fn ask_beside(host: Arc<CodexHost>, id: String, beside: Beside, question: 
     let (listener, answer) = Listener::new();
     let mut session = Session::new(ThreadId(String::new()), listener, CodexMapper::resumed());
     session.is_beside = true;
-    let opened = host.call("thread/fork", params).await.map_err(chat_error)?;
-    let (live, _) = attach_opened(&host, Arc::new(session), &opened).map_err(chat_error)?;
-    let fork = Fork { live: Some(live), runtime: Handle::current() };
+    // In a task of its own, which goes on when nobody waits any more: the server makes the copy all the same, and it goes with
+    // the drop of what the task gives back.
+    let opened = tokio::spawn(async move {
+        let opened = host.call("thread/fork", params).await?;
+        let (live, _) = attach_opened(&host, Arc::new(session), &opened)?;
+        Ok::<_, RpcError>(Fork { live: Some(live), runtime: Handle::current() })
+    });
+    let fork = opened.await.map_err(|e| ChatError::new(ChatErrorCode::Failed, e.to_string()))?.map_err(chat_error)?;
     let input = turn_input(&UserInput { text: question, attachments: Vec::new() })?;
     if let Some(live) = &fork.live {
         live.start_turn(&input, None).await.map_err(chat_error)?;

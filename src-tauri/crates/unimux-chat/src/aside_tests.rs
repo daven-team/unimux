@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use super::*;
 use crate::adapter::{AdapterCaps, SendMode, UserInput};
-use crate::event::{Activity, ContextUse, FailKind};
+use crate::event::{Activity, ContextUse, FailKind, SessionEndReason};
 use crate::service::tests::next_run;
 use crate::testing::{Harness, ScriptStep, agent_message_local, harness, input};
 use crate::thread::{ModelChoice, ThreadStatus};
@@ -67,7 +67,17 @@ fn a_notice_says_how_a_summary_went() {
     }
     assert_eq!(of(compact_failed(" overloaded. ")), (NoticeLevel::Warning, COMPACT_FAILED.into(), vec!["overloaded".into()]));
     assert_eq!(of(compact_failed("")).2, ["?"]);
-    assert_eq!(of(compact_failed(&"\u{17c}".repeat(500))).2[0].chars().count(), REASON_CHARS + 3);
+    assert_eq!(of(compact_unsure(" ")), (NoticeLevel::Info, notices::COMPACT_UNSURE.into(), vec![]));
+    assert_eq!(of(compact_unsure("Done.\n\nMore")), (NoticeLevel::Info, notices::COMPACT_SAID.into(), vec!["Done. More".into()]));
+    assert_eq!(shown_value(&"\u{17c}".repeat(500), &[]).chars().count(), REASON_CHARS + 3);
+    assert_eq!(shown_value("short", &[]), "short");
+}
+
+#[test]
+fn a_secret_at_the_cut_is_hidden_whole() {
+    let secret = "supersecretvalue".to_string();
+    let shown = shown_value(&format!("{} {secret} tail", "x".repeat(REASON_CHARS - 6)), &[secret]);
+    assert!(shown.ends_with("*** t...") && !shown.contains("super"), "{shown}");
 }
 
 #[tokio::test(start_paused = true)]
@@ -119,7 +129,8 @@ async fn a_summary_that_runs_shows_to_a_late_reader_holds_the_queue_and_can_be_s
     assert_eq!(h.calls(), ["start", "send:queue:first", "compact"]);
     h.factory.release_hold(TurnStatus::Completed);
     h.settle().await;
-    assert_eq!(told(&h, &t), [COMPACTED_PLAIN]);
+    // Nobody said that it worked.
+    assert_eq!(told(&h, &t), [notices::COMPACT_UNSURE]);
     assert_eq!(h.calls()[3..], ["send:queue:next"]);
 
     h.factory.push_summary(vec![ScriptStep::Hold]);
@@ -129,6 +140,85 @@ async fn a_summary_that_runs_shows_to_a_late_reader_holds_the_queue_and_can_be_s
     assert_eq!((h.thread(&t).status, told(&h, &t).len()), (ThreadStatus::Idle, 1));
     say(&h, &t, "after").await;
     assert_eq!(h.calls().last().unwrap(), "send:queue:after");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_summary_that_nobody_confirms_is_no_success() {
+    let h = harness(AdapterCaps::all());
+    h.factory.push_turn(vec![ScriptStep::Emit(ThreadEvent::Context { context: context(900) }), ended()]);
+    let t = h.thread_after_one_turn("s1").await.id;
+    let says = |text: &str| ScriptStep::Emit(agent_message_local("m", text));
+    // The agent has only its words to say so.
+    h.factory.push_summary(vec![says("Compression failed: sk-ant-api03-abcdefghijklmnop is overloaded."), ended()]);
+    h.svc.compact(&t).await.unwrap();
+    h.settle().await;
+    let said = format!("{} Compression failed: *** is overloaded.", notices::COMPACT_SAID);
+    assert_eq!(told(&h, &t), std::slice::from_ref(&said));
+    assert_eq!(h.thread(&t).context, context(900));
+    // The conversation holds less: that is proof enough.
+    h.factory.push_summary(vec![
+        ScriptStep::Emit(ThreadEvent::Context { context: context(100) }),
+        says("The conversation is shorter now."),
+        ended(),
+    ]);
+    h.svc.compact(&t).await.unwrap();
+    h.settle().await;
+    assert_eq!(told(&h, &t), [said, "chat.compacted 100 900".into()]);
+    assert!(!log_of(&h, &t).await.contains("sk-ant"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn what_the_provider_says_of_a_summary_shows_no_secret() {
+    let h = harness(AdapterCaps::all());
+    let t = h.thread_after_one_turn("s1").await.id;
+    h.factory.push_summary(vec![ScriptStep::Emit(compact_failed("401 for Bearer abc.def-ghi")), ended()]);
+    h.svc.compact(&t).await.unwrap();
+    h.settle().await;
+    assert_eq!(told(&h, &t), ["chat.compact.failed 401 for Bearer ***"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_process_that_ends_beside_the_chat_leaves_no_word_in_it() {
+    let h = harness(AdapterCaps::all());
+    let t = h.thread_after_one_turn("s1").await.id;
+    let crashed = |h: &Harness| {
+        let is_crash = |e: &ThreadEvent| matches!(e, ThreadEvent::SessionEnded { reason: SessionEndReason::Crashed });
+        h.events(&t).iter().filter(|e| is_crash(e)).count()
+    };
+    let before = notices(&h, &t);
+    // More often than a chat may crash.
+    for _ in 0..4 {
+        h.svc.close(&t).await.unwrap();
+        h.svc.ask_aside(&t, "why?".into()).await.unwrap();
+        h.factory.emit(ThreadEvent::SessionEnded { reason: SessionEndReason::Crashed });
+        h.settle().await;
+        assert_eq!((h.thread(&t).status, notices(&h, &t), crashed(&h)), (ThreadStatus::Stopped, before, 0));
+    }
+    // Also in a session that the chat had before, while the question waits.
+    say(&h, &t, "on").await;
+    h.factory.hold_asides(true);
+    let asked = tokio::spawn({
+        let (svc, t) = (h.svc.clone(), t.clone());
+        async move { svc.ask_aside(&t, "and?".into()).await }
+    });
+    h.settle().await;
+    h.factory.emit(ThreadEvent::SessionEnded { reason: SessionEndReason::Crashed });
+    h.settle().await;
+    assert_eq!((h.thread(&t).status, notices(&h, &t), crashed(&h)), (ThreadStatus::Stopped, before, 0));
+    asked.abort();
+    // A summary that ends the process says it once, and marks no chat as broken either.
+    for n in 1..=4 {
+        h.factory.push_summary(vec![ScriptStep::Crash]);
+        h.svc.compact(&t).await.unwrap();
+        h.settle().await;
+        assert_eq!((h.thread(&t).status, notices(&h, &t), crashed(&h)), (ThreadStatus::Stopped, before + n, 0));
+    }
+    // One that crashes at rest after a message still says so.
+    h.factory.hold_asides(false);
+    say(&h, &t, "on").await;
+    h.factory.emit(ThreadEvent::SessionEnded { reason: SessionEndReason::Crashed });
+    h.settle().await;
+    assert_eq!((notices(&h, &t), crashed(&h)), (before + 5, 1));
 }
 
 #[tokio::test(start_paused = true)]
@@ -350,6 +440,37 @@ async fn how_full_a_chat_is_stays_with_it_until_its_model_or_session_changes() {
     // In a terminal it goes on without us.
     h.svc.release_for_terminal(&t).await.unwrap();
     assert_eq!(h.thread(&t).context, None);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_model_that_is_chosen_again_has_its_number_again() {
+    let h = harness(AdapterCaps::all());
+    h.factory.push_turn(vec![ScriptStep::Emit(ThreadEvent::Context { context: context(200) }), ended()]);
+    let t = h.thread_after_one_turn("s1").await.id;
+    let choose = async |model: Option<&str>| {
+        h.svc.set_model(&t, ModelChoice { model: model.map(str::to_string), effort: None }).await.unwrap();
+        h.settle().await;
+        h.thread(&t).context
+    };
+    // The session is live, then it sleeps.
+    for _ in 0..2 {
+        assert_eq!((choose(Some("a")).await, choose(Some("b")).await), (None, None));
+        assert_eq!(choose(None).await, context(200));
+        h.svc.close(&t).await.unwrap();
+    }
+    // What the turn that runs says of the first model is kept for it.
+    h.factory.push_turn(vec![ScriptStep::Hold]);
+    say(&h, &t, "two").await;
+    assert_eq!(choose(Some("a")).await, None);
+    h.factory.emit(ThreadEvent::Context { context: context(300) });
+    h.factory.release_hold(TurnStatus::Completed);
+    h.settle().await;
+    assert_eq!(h.thread(&t).context, None);
+    assert_eq!(choose(None).await, context(300));
+    // After a turn with another model nobody knows it any more.
+    assert_eq!(choose(Some("a")).await, None);
+    say(&h, &t, "three").await;
+    assert_eq!(choose(None).await, None);
 }
 
 #[tokio::test(start_paused = true)]

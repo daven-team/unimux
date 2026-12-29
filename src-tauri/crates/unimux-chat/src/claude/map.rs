@@ -13,7 +13,7 @@ use unimux_providers::ProviderId;
 
 use super::shapes::{self, Assistant, Block, Edit, FileOutput, Frame, StreamEvent, TaskChange, TextKind, Tool, ToolResult};
 use crate::adapter::{AdapterCaps, Attachment, AttachmentKind, ChatError, UserInput};
-use crate::aside::{compact_failed, compacted};
+use crate::aside::{compact_failed, compact_unsure, compacted};
 use crate::content::{DroppedLines, Finds, Found, Note, stem_of};
 use crate::diff;
 use crate::event::{refuses_model, *};
@@ -651,11 +651,9 @@ impl ClaudeMapper {
         let turn = shapes::turn_result(result);
         let status = classify(&turn, self.api_error.take().as_deref());
         // VERIFIED with 2.1.358: with nothing to sum up the turn ends well, and its text says "Error: No messages to compact".
-        if std::mem::take(&mut self.is_compacting)
-            && status == TurnStatus::Completed
-            && let Some(why) = turn.text.strip_prefix("Error:")
-        {
-            out.push(compact_failed(why));
+        // One that ends well without a boundary summed nothing up that we know of.
+        if std::mem::take(&mut self.is_compacting) && status == TurnStatus::Completed {
+            out.push(turn.text.strip_prefix("Error:").map_or_else(|| compact_unsure(&turn.text), compact_failed));
         }
         out.push(ThreadEvent::TurnEnded { turn_id: no_turn(), status, duration_ms: turn.duration_ms });
         // The CLI says how many it still has.
