@@ -1,6 +1,7 @@
 // Style budget of the renderer: counts raw style values per file under src/renderer/src (theme/ and *.d.ts excluded)
 // and compares them with scripts/ui-check-budget.json. Budgets only go down; a file missing from the budget has zero
-// for every counter, so new files start clean.
+// for every counter, so new files start clean. Raw values are one half; the other half are rules that draw by hand what a
+// shared part draws (RULE_COUNTERS, `rules` in the budget; docs/design/UI.md says which part to use instead).
 //
 //   node scripts/ui-check.mjs            exit 1 when any file is over its budget
 //   node scripts/ui-check.mjs --write    lower the budget to the current counts (refuses when anything is over)
@@ -18,6 +19,15 @@ export const BUDGET_FILE = join(HERE, 'ui-check-budget.json');
 export const COUNTERS = ['color', 'fontSize', 'radius', 'transition', 'shadow', 'zIndex', 'modalMarkup', 'roleOutsideUi', 'nativeButton'];
 /** Counters that must be zero in migrated files at release (spec 3.2), apart from allow entries. */
 export const RELEASE_ZERO = ['color', 'radius', 'fontSize', 'modalMarkup'];
+
+/**
+ * What makes the look drift apart although every value is a token. Outside `ui/` (theme/ is never counted):
+ * - uiOverride: a rule whose last part is a `.ui-*` class and that sets its size, font, line, fill or colour;
+ * - accentFill: `--accent-soft` as a fill, but for drop targets (blue means "needs you", unread, a link or a place to drop);
+ * - ownLine: a 1px line of its own; ownRow: a hover fill of its own.
+ * Everywhere: cardNoEdge, the card surface without its line in the same rule; themeOnly, black or white by value.
+ */
+export const RULE_COUNTERS = ['uiOverride', 'accentFill', 'ownLine', 'ownRow', 'cardNoEdge', 'themeOnly'];
 
 const SCRIPT_EXT = /\.(?:ts|tsx|js|jsx|mjs)$/;
 const NAMED_COLORS = 'white|black|red|green|blue|gray|grey|orange|yellow|purple|pink|silver|gold|navy|teal|maroon';
@@ -107,6 +117,58 @@ function countCss(text, counts) {
     const counter = styleCounter(prop);
     if (counter && rawValueCounts(counter, value)) counts[counter]++;
   }
+}
+
+/** The rules of a stylesheet, those inside at-rules too: `{ selector, declarations }`; a keyframe has its step as the selector. */
+function cssRules(css) {
+  const out = [];
+  const bare = stripCssComments(css).replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, '""');
+  for (const [, prelude, body] of bare.matchAll(/([^{};]*)\{([^{}]*)\}/g)) out.push({ selector: prelude.trim(), declarations: cssDeclarations(body) });
+  return out;
+}
+
+/** The parts of a list of selectors, split where `separator` stands outside brackets. */
+function splitOutside(text, separator) {
+  const parts = [''];
+  let depth = 0;
+  for (const ch of text) {
+    if (ch === '(' || ch === '[') depth++;
+    if (ch === ')' || ch === ']') depth--;
+    if (depth === 0 && separator.test(ch)) parts.push('');
+    else parts[parts.length - 1] += ch;
+  }
+  return parts.map((part) => part.trim()).filter(Boolean);
+}
+
+const UI_LOOK_RE = /^(?:(?:min-|max-)?height|padding(?:-.+)?|font(?:-.+)?|border(?:-.+)?|background(?:-color)?|box-shadow|color)$/;
+const LINE_RE = /^border(?:-(?:top|right|bottom|left|inline|block)(?:-(?:start|end))?)?$/;
+const FILL_RE = /^background(?:-color)?$/;
+const DROP_RE = /drop|drag|\bover\b/;
+const BLACK_WHITE_RE = /(?<![\w&])#(?:0{3,4}|f{3,4}|0{6}|f{6}|(?:0{6}|f{6})[0-9a-f]{2})(?![\w-])|(?<![\w-])rgba?\(\s*(?:255[\s,]+255[\s,]+255|0[\s,]+0[\s,]+0)(?!\d)/gi;
+
+/** Counts of the rules of one file (RULE_COUNTERS); `relPath` as in countText. */
+export function countRules(relPath, text) {
+  const counts = Object.fromEntries(RULE_COUNTERS.map((c) => [c, 0]));
+  const outside = !relPath.startsWith('ui/');
+  if (!relPath.endsWith('.css')) {
+    const { code, strings } = lexScript(text);
+    for (const s of strings) counts.themeOnly += matches(s, BLACK_WHITE_RE);
+    if (outside) counts.accentFill += matches(code, /background(?:Color|-color)?['"]?\s*:\s*['"`]var\(--accent-soft\)/g);
+    return counts;
+  }
+  for (const { selector, declarations } of cssRules(text)) {
+    const fills = declarations.filter(([prop]) => FILL_RE.test(prop)).map(([, value]) => value);
+    const fillsWith = (token) => fills.some((value) => value.includes(`var(${token})`));
+    for (const [, value] of declarations) counts.themeOnly += matches(value, BLACK_WHITE_RE) + matches(value, /(?<![\w-])(?:black|white)(?![\w-])/gi);
+    if (fillsWith('--surface-card') && !declarations.some(([prop]) => prop.startsWith('border') && !prop.includes('radius'))) counts.cardNoEdge++;
+    if (!outside) continue;
+    const isUi = splitOutside(selector, /,/).some((one) => /\.ui-/.test((splitOutside(one, /[\s>+~]/).at(-1) ?? '').replace(/\(.*\)/, '')));
+    if (isUi && declarations.some(([prop]) => UI_LOOK_RE.test(prop))) counts.uiOverride++;
+    if (fillsWith('--accent-soft') && !DROP_RE.test(selector)) counts.accentFill++;
+    if (selector.includes(':hover') && fillsWith('--surface-hover')) counts.ownRow++;
+    counts.ownLine += declarations.filter(([prop, value]) => LINE_RE.test(prop) && /^\s*1px\b/.test(value)).length;
+  }
+  return counts;
 }
 
 // ----------------------------------------------------------------------------------------------------- TS / TSX
@@ -296,6 +358,32 @@ export function scanRenderer(root = RENDERER_ROOT) {
   return Object.fromEntries(Object.entries(out).sort(([a], [b]) => a.localeCompare(b)));
 }
 
+/** Rule counts of every counted file under `root`: only the counters above zero, keyed like scanRenderer. */
+export function scanRules(root = RENDERER_ROOT) {
+  const out = {};
+  for (const entry of readdirSync(root, { recursive: true })) {
+    const rel = String(entry).replace(/\\/g, '/');
+    if (!isCounted(rel)) continue;
+    const counts = Object.entries(countRules(rel, readFileSync(join(root, rel), 'utf8'))).filter(([, n]) => n > 0);
+    if (counts.length) out[rel] = Object.fromEntries(counts);
+  }
+  return Object.fromEntries(Object.entries(out).sort(([a], [b]) => a.localeCompare(b)));
+}
+
+/** Files and rule counters above `budget.rules` (nothing there means zero), plus the totals. */
+export function checkRules(scan, budget) {
+  const over = [];
+  const totals = Object.fromEntries(RULE_COUNTERS.map((c) => [c, 0]));
+  for (const [file, counts] of Object.entries(scan)) {
+    for (const [counter, count] of Object.entries(counts)) {
+      totals[counter] += count;
+      const limit = budget.rules?.[file]?.[counter] ?? 0;
+      if (count > limit) over.push({ file, counter, count, budget: limit });
+    }
+  }
+  return { over, totals };
+}
+
 /** Allowed maximum from the allow entries of a file and counter (entries for the same pair add up). */
 function allowMax(budget, file, counter) {
   return (budget.allow ?? []).filter((a) => a.file === file && a.counter === counter).reduce((sum, a) => sum + a.max, 0);
@@ -390,7 +478,7 @@ function writeBudget(budget) {
 }
 
 function formatTotals(totals) {
-  return COUNTERS.map((c) => `${c} ${totals[c]}`).join(', ');
+  return Object.entries(totals).map(([c, n]) => `${c} ${n}`).join(', ');
 }
 
 function main(argv) {
@@ -400,7 +488,7 @@ function main(argv) {
       console.error(`ui-check: ${relative(process.cwd(), BUDGET_FILE)} exists; use --write to lower it`);
       return 1;
     }
-    writeBudget({ version: 1, files: filesSection(scan), migrated: [], allow: [], dynamicClasses: [], release: { enforced: false, colorTotalBelow: 40 } });
+    writeBudget({ version: 1, files: filesSection(scan), rules: scanRules(), migrated: [], allow: [], dynamicClasses: [], release: { enforced: false, colorTotalBelow: 40 } });
     console.log(`ui-check: budget written for ${Object.keys(filesSection(scan)).length} files`);
     return 0;
   }
@@ -409,15 +497,19 @@ function main(argv) {
     return 1;
   }
   const budget = JSON.parse(readFileSync(BUDGET_FILE, 'utf8'));
-  const { over, totals } = checkBudget(scan, budget);
+  const rules = scanRules();
+  const { over: rawOver, totals } = checkBudget(scan, budget);
+  const { over: rulesOver, totals: ruleTotals } = checkRules(rules, budget);
+  const over = [...rawOver, ...rulesOver];
   console.log(`ui-check totals: ${formatTotals(totals)}`);
+  console.log(`ui-check rules: ${formatTotals(ruleTotals)}`);
   for (const o of over) console.error(`over budget: ${o.file} ${o.counter} ${o.count} > ${o.budget}`);
   if (argv.includes('--write')) {
     if (over.length) {
       console.error('ui-check: refusing to write while files are over budget');
       return 1;
     }
-    writeBudget({ ...budget, files: filesSection(scan) });
+    writeBudget({ ...budget, files: filesSection(scan), rules });
     console.log('ui-check: budgets lowered');
     return 0;
   }

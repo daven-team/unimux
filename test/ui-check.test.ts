@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error plain ESM script without types
-import { checkBudget, countText, deadClasses, scanRenderer } from '../scripts/ui-check.mjs';
+import { checkBudget, checkRules, countRules, countText, deadClasses, scanRenderer, scanRules } from '../scripts/ui-check.mjs';
 
 const budget = JSON.parse(readFileSync(join(__dirname, '../scripts/ui-check-budget.json'), 'utf8'));
 
@@ -25,6 +25,34 @@ describe('ui-check counting', () => {
     ['ui/Button.tsx', '<button className="ui-button">', 'nativeButton', 0],
   ])('%s: %s counts %s = %i', (file, text, counter, n) => {
     expect(countText(file, text)[counter]).toBe(n);
+  });
+});
+
+describe('ui-check rules', () => {
+  it.each([
+    ['a.css', '.head .ui-button { padding: 0; } .head > .ui-button.is-on:hover, .x { color: red; }', 'uiOverride', 2],
+    ['a.css', '.ui-button .name { color: red; } .x:has(.ui-button) { height: 0; } .y .ui-button { margin: 0; flex: none; }', 'uiOverride', 0],
+    ['a.css', '@media (max-width: 9em) { .x .ui-input { font-size: var(--text-sm); height: 0; } }', 'uiOverride', 1],
+    ['ui/A.css', '.ui-a .ui-button { padding: 0; }', 'uiOverride', 0],
+    ['a.css', '.x { background: var(--accent-soft); } .x.is-drop-into, .w.is-over { background: var(--accent-soft); } .y { color: var(--accent-soft); }', 'accentFill', 1],
+    ['a.tsx', "const s = { backgroundColor: 'var(--accent-soft)' };", 'accentFill', 1],
+    ['a.css', '.x { border: 1px solid var(--a); } .y { border-top: 1px solid var(--a); } .z { border: 2px solid var(--a); border-width: 1px; }', 'ownLine', 2],
+    ['ui/A.css', '.ui-a { border: 1px solid var(--a); }', 'ownLine', 0],
+    ['a.css', '.x:hover { background: var(--surface-hover); } .y { background: var(--surface-hover); } .z:hover { color: var(--a); }', 'ownRow', 1],
+    ['a.css', '.x { background: var(--surface-card); border-radius: var(--radius-lg); } .y { background: var(--surface-card); border: 1px solid var(--a); }', 'cardNoEdge', 1],
+    ['ui/A.css', '.ui-a { background: var(--surface-card); }', 'cardNoEdge', 1],
+    ['a.css', '.x { color: white; background: rgba(255, 255, 255, .1); fill: #000; } .white { color: var(--white); }', 'themeOnly', 3],
+    ['a.tsx', "const s = { color: '#ffffff', background: 'rgba(0, 0, 0, .5)', name: 'white' };", 'themeOnly', 2],
+    ['a.css', '.x { color: #fffa00; background: rgba(255, 200, 0, .1); }', 'themeOnly', 0],
+  ])('%s: %s counts %s = %i', (file, text, counter, n) => {
+    expect(countRules(file, text)[counter]).toBe(n);
+  });
+  it('every renderer file stays within its budget, and a new one starts at zero', () => {
+    expect(checkRules(scanRules(), budget).over).toEqual([]);
+    expect(checkRules({ 'new.css': { ownLine: 1 } }, budget).over).toEqual([{ file: 'new.css', counter: 'ownLine', count: 1, budget: 0 }]);
+  });
+  it('the budget names only files that are there', () => {
+    for (const file of [...Object.keys(budget.rules), ...budget.migrated]) expect(existsSync(join(__dirname, '../src/renderer/src', file)), file).toBe(true);
   });
 });
 
