@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { messages } from '../src/shared/messages';
-import { firstWords, fitsPart, guessLanguage, isEcho, MAX_PIECE, MAX_READ, saysSomething, spokenPieces } from '../src/shared/spokenText';
+import { firstWords, fitsPart, guessLanguage, isEcho, mostBehind, MAX_PIECE, MAX_READ, saysSomething, spokenPieces } from '../src/shared/spokenText';
 
 const read = (markdown: string, isWhole = true): string[] => spokenPieces(markdown, isWhole).map((piece) => ('text' in piece ? piece.text : `<${piece.note}>`));
 
@@ -106,6 +106,9 @@ describe('the parts of the voice', () => {
     expect(head).toBe('Przejrzałem wszystkie zmienione pliki w projekcie,');
     expect(`${head} ${tail}`).toBe(long);
     expect([fitsPart(20, 30, true), fitsPart(45, 10, true), fitsPart(200, 50, false), fitsPart(200, 150, false)]).toEqual([true, false, true, false]);
+    // What is made while a short part plays is short too.
+    expect([10, 52, 100, 236].map(mostBehind)).toEqual([80, 130, 250, 300]);
+    expect([fitsPart(59, 40, false, 104), fitsPart(59, 50, false, 104)]).toEqual([true, false]);
   });
 
   it('are in the language of the text', () => {

@@ -34,8 +34,14 @@ export function isBehindWord(key: string): boolean {
   return /\S$/.test(text.slice(0, composerFieldOf(key)?.selectionStart ?? text.length));
 }
 
-/** Words of the user that they did not type: at the caret, with a space before them where one is missing. `card`: what they were
+/** Whether a word stands right behind the caret. */
+function isBeforeWord(key: string): boolean {
+  const field = composerFieldOf(key);
+  return field !== null && /^[\p{L}\p{N}]/u.test(contentOf(key).text.slice(field.selectionEnd));
+}
+
+/** Words of the user that they did not type: at the caret, with a space on both sides where one is missing. `card`: what they were
  *  writing for when they began (`writesFor`). */
 export function insertInto(key: string, text: string, card: string | null): void {
-  writing(card, () => insertText(key, isBehindWord(key) ? ` ${text}` : text));
+  writing(card, () => insertText(key, `${isBehindWord(key) ? ' ' : ''}${text}${isBeforeWord(key) ? ' ' : ''}`));
 }

@@ -2,7 +2,7 @@
  *  or tools. In the chat on the screen they come sentence by sentence, elsewhere message by message, as the texts do. */
 import type { Language } from '../../../../shared/languages';
 import type { MessageKey } from '../../../../shared/i18n';
-import { firstWords, fitsPart, guessLanguage, spokenPieces, type SpokenNote, type SpokenPiece } from '../../../../shared/spokenText';
+import { firstWords, fitsPart, guessLanguage, mostBehind, spokenPieces, type SpokenNote, type SpokenPiece } from '../../../../shared/spokenText';
 import type { Entry, ThreadModel } from '../threadModel';
 
 /** A part to say. `key`: a sentence of unimux, in the language of the answer. */
@@ -36,6 +36,8 @@ export function createAnswerFeed(read: () => ThreadModel | null, appLanguage: ()
   let current: { id: string; taken: number } | null = null;
   /** The end of a sentence whose first words were said. */
   let rest: { text: string; language: Language } | null = null;
+  /** How long the part of before is. */
+  let before = 0;
   let said = new Set<SpokenNote>();
   let spoken: Language | null = null;
   let cached: { entry: Entry; pieces: SpokenPiece[] } | null = null;
@@ -93,6 +95,7 @@ export function createAnswerFeed(read: () => ThreadModel | null, appLanguage: ()
       if (rest) {
         const part = rest;
         rest = null;
+        before = part.text.length;
         return part;
       }
       const entry = choose();
@@ -102,10 +105,13 @@ export function createAnswerFeed(read: () => ThreadModel | null, appLanguage: ()
       const first = pieces[current.taken++];
       if ('note' in first) {
         said.add(first.note);
+        before = NOTES[first.note].length;
         return { key: NOTES[first.note], language: spoken = languageOf('', entry) };
       }
       const language = spoken = languageOf(first.text, entry);
-      const [head, tail] = isFirst ? firstWords(first.text) : [first.text];
+      const most = mostBehind(before);
+      const [head, tail] = isFirst || first.text.length > most ? firstWords(first.text) : [first.text];
+      before = head.length;
       if (tail !== undefined) {
         rest = { text: tail, language };
         return { text: head, language };
@@ -113,9 +119,10 @@ export function createAnswerFeed(read: () => ThreadModel | null, appLanguage: ()
       let text = head;
       for (; current.taken < pieces.length; current.taken++) {
         const piece = pieces[current.taken];
-        if (!('text' in piece) || !fitsPart(text.length, piece.text.length, isFirst) || languageOf(piece.text, entry) !== language) break;
+        if (!('text' in piece) || !fitsPart(text.length, piece.text.length, isFirst, most) || languageOf(piece.text, entry) !== language) break;
         text += ` ${piece.text}`;
       }
+      before = text.length;
       return { text, language };
     },
     begin(at = Date.now()) {

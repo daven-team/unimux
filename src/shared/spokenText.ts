@@ -293,9 +293,13 @@ export function firstWords(text: string): readonly [string, string?] {
   return [text.slice(0, at), text.slice(at).trim()];
 }
 
-/** How much is said in one go: whether `next` still belongs to a part that has `length` characters. */
-export const fitsPart = (length: number, next: number, isFirst: boolean): boolean =>
-  (isFirst ? length < FIRST_PART.enough && length + next < FIRST_PART.most : length + next < MAX_PIECE);
+/** The longest part behind one of `before` characters. It is made while that one plays: a longer one would not be ready in time, and
+ *  the voice would stop between them. */
+export const mostBehind = (before: number): number => Math.min(MAX_PIECE, Math.max(FIRST_PART.most, before * 2.5));
+
+/** How much is said in one go: whether `next` still belongs to a part that has `length` characters. `most`: see `mostBehind`. */
+export const fitsPart = (length: number, next: number, isFirst: boolean, most = MAX_PIECE): boolean =>
+  (isFirst ? length < FIRST_PART.enough && length + next < FIRST_PART.most : length + next < most);
 
 // ── the language ────────────────────────────────────────────────────────────
 
