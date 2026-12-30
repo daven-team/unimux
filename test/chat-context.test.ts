@@ -188,7 +188,8 @@ describe('the ring of the context', () => {
   it('gives the focus to its first row, and back to the ring with Esc', async () => {
     await full({ used: 1, window: 2 });
     await click('chat-context');
-    expect(document.activeElement).toBe(q('chat-context-new'));
+    // The focus comes with the next picture of the page.
+    await vi.waitFor(() => expect(document.activeElement).toBe(q('chat-context-new')));
     await press(document.activeElement!, 'Escape');
     expect([q('chat-context-card'), document.activeElement]).toEqual([null, q('chat-context')]);
   });

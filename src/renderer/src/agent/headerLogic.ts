@@ -28,7 +28,7 @@ export function permissionChoices(): { value: PermissionLevel; label: MessageKey
  */
 export function permissionNote(transport: AgentTransport | null, level: PermissionLevel): MessageKey {
   if (transport === 'pi-rpc' && level !== 'full') return '{provider} nie pyta o zgodę: ten czat działa z pełnym dostępem.';
-  if (level === 'auto') return 'Pracuje w projekcie bez pytania. Pyta przed tym, co może zaszkodzić lub wychodzi poza projekt.';
+  if (level === 'auto') return 'Pracuje w projekcie bez pytania, także gdy usuwa pliki. Pyta, zanim coś opublikuje, wypchnie lub wyjdzie poza projekt.';
   const hasOwnModes = transport !== 'claude-stream-json' && transport !== 'codex-app-server' && transport !== 'pi-rpc';
   if (level === 'ask') return hasOwnModes ? '{provider} pyta o zgodę według własnych zasad.' : 'Pyta przed zmianą plików i przed większością poleceń.';
   return hasOwnModes ? '{provider} pracuje bez pytania, także poza projektem, jeśli ma taki tryb. Jeśli nie, dalej pyta.' : 'Zmienia pliki i uruchamia polecenia bez pytania, także poza projektem.';

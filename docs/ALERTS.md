@@ -42,7 +42,7 @@ The hook address (a per-run token plus a per-start nonce) is part of the launch 
 
 ## Accounts & limits
 
-The limits are the rings at the bottom of the left rail, one for each provider that reports them. The outer arc is what is left of the shortest window (5 hours), the inner arc what is left of the week, and a small mark shows where an even pace would be. A ring keeps the colour of its provider, turns to the warning colour under 30% left and to red under 10%, and shows "?" while a reading is missing. Rings that do not fit share one ring, and a badge says that an account needs you.
+The limits are the rings at the bottom of the left rail, one for each provider that reports them. The arc is what is left of the limit that has the least left. A ring keeps the colour of its provider, turns to the warning colour under 30% left and to red under 10%, and shows "?" while a reading is missing. Rings that do not fit share one ring, and a badge says that an account needs you.
 
 Point at a ring for the limits of all accounts of the provider, with the time of every reset, the plan, extra usage and credits; from the keyboard the right arrow goes into this view. It also adds an account, switches to another one and refreshes the readings. Switching by itself is **Switch accounts when a limit runs out** in the settings below. A click on a ring opens the Usage page.
 

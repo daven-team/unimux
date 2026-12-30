@@ -496,12 +496,7 @@ impl GateDeps for AppGateDeps {
 }
 
 fn gate_options(skip_version: Option<String>) -> GateOptions {
-    let mut timings = GateTimings::default();
-    if cfg!(target_os = "macos") {
-        // The macOS archive is about 140 MB: allow more than the default for the whole download.
-        timings.download_total = gate::MAC_DOWNLOAD_TOTAL;
-    }
-    GateOptions { skip_version, timings }
+    GateOptions { skip_version, timings: GateTimings::default() }
 }
 
 /// Whether the startup gate builds its window ahead ([`GateWindow::prepare`]).

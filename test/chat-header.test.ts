@@ -25,7 +25,7 @@ describe('chat header', () => {
   it('says of each level what it allows with the provider at hand', () => {
     const notes = (provider: string) => permissionChoices().map(({ value }) => translate('en', permissionNote(agentTransportOf(provider), value), { provider: 'X' }));
     const anything = 'Changes files and runs commands without asking, also outside the project.';
-    const auto = 'Works in the project without asking. Asks before anything that can do harm or leaves the project.';
+    const auto = 'Works in the project without asking, also when it deletes files. Asks before it publishes, pushes or leaves the project.';
     for (const own of ['claude', 'codex']) expect(notes(own)).toEqual(['Asks before it changes files and before most commands.', auto, anything]);
     // Pi has no such question at any level.
     expect(notes('pi')).toEqual([...Array(2).fill('X does not ask for approval: this chat runs with full access.'), anything]);
@@ -253,7 +253,7 @@ describe('header of a thread', () => {
     expect(q('chat-permission').textContent).toContain('Permissions: Asks');
     const auto = q('chat-permission-auto');
     const named = (attribute: string) => document.getElementById(auto.getAttribute(attribute)!)!.textContent;
-    expect([named('aria-labelledby'), named('aria-describedby')]).toEqual(['Auto', 'Works in the project without asking. Asks before anything that can do harm or leaves the project.']);
+    expect([named('aria-labelledby'), named('aria-describedby')]).toEqual(['Auto', 'Works in the project without asking, also when it deletes files. Asks before it publishes, pushes or leaves the project.']);
     await click(q('chat-permission-full'));
     expect(q('dialog-confirm').textContent).toContain('without asking, also outside the project');
     // A second Enter says no: the warning was not read yet.

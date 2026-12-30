@@ -26,10 +26,9 @@ pub const SHOW_AFTER: Duration = Duration::from_millis(800);
 pub const SHOW_AFTER_AHEAD: Duration = Duration::from_millis(1700);
 /// A download that reports nothing for this long counts as failed.
 pub const DOWNLOAD_STALL: Duration = Duration::from_secs(60);
-/// The whole download may not take longer than this, however steadily it progresses.
-pub const DOWNLOAD_TOTAL: Duration = Duration::from_secs(3 * 60);
-/// The macOS archive is about 140 MB: more for the whole download (index.ts MAC_GATE_DOWNLOAD_TOTAL_MS).
-pub const MAC_DOWNLOAD_TOTAL: Duration = Duration::from_secs(10 * 60);
+/// The whole download may not take longer than this, however steadily it progresses: enough for the installer of Windows on a
+/// slow line and for the larger archive of macOS.
+pub const DOWNLOAD_TOTAL: Duration = Duration::from_secs(10 * 60);
 /// The last look at the feed before the hand-over may take this long; without an answer the downloaded update proceeds.
 pub const RECHECK_TIMEOUT: Duration = Duration::from_secs(5);
 /// Showing the installing window and starting the installer is expected to take seconds.

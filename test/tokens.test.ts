@@ -34,7 +34,7 @@ describe('design tokens', () => {
   it('has a token for exactly the built-in providers', () => {
     expect([...PROVIDER_TOKEN_IDS]).toEqual([...BUILTIN_PROVIDER_IDS]);
   });
-  it('holds the values the owner chose', () => {
+  it('holds the chosen values', () => {
     const surfaces = ['chrome', 'page', 'sidebar', 'card', 'field', 'track', 'popover', 'code'].map((name) => `--surface-${name}`);
     const rest = ['--border-subtle', '--border-strong', '--text-primary', '--text-secondary', '--text-muted', '--primary', '--primary-text', '--accent', '--accent-text', '--focus-line'];
     expect([...surfaces, ...rest].map(of('dark'))).toEqual(['#0e0e0e', '#161616', '#161616', '#1c1c1c', '#242424', '#333333', '#1f1f1f', '#121212',
