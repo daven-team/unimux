@@ -388,7 +388,9 @@ mod tests {
     fn a_part_heard_in_advance_follows_the_language_that_was_chosen_since() {
         let speech = |language: &str| Speech { language: language.into(), system: vec!["pl".into()] };
         // What the first part takes in the language of before, and how often is listened in all.
-        for (word, before, now, first, all) in [("Prüfung", "pl", "de", 2, 4), ("żółć", "de", "pl", 2, 4), ("test", "pl", "de", 1, 2)] {
+        for (word, before, now, first, all) in
+            [("Prüfung", "pl", "de", 2, 4), ("żółć", "de", "pl", 2, 4), ("test", "pl", "de", 1, 2)]
+        {
             let listens = Arc::new(Mutex::new(0));
             let mut helper = Helper::new(Weak { listens: listens.clone(), word, ..Weak::default() }, 60_000);
             helper.open_for(1, speech(before));

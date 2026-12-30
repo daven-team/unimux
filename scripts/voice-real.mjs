@@ -13,6 +13,8 @@ const ANSWER = [
   'Dodałem przycisk „Zapisz” w pliku App kropka tsx i poprawiłem test, który nie przechodził.',
   'Zmieniłem trzy pliki. Wszystkie czterdzieści osiem testów przechodzi. Build trwa teraz dwanaście sekund zamiast czterdziestu. Jeśli chcesz, mogę teraz zrobić commit albo najpierw pokazać ci zmiany.',
 ];
+/** As long as the page hands on a part at most: the voice makes it in pieces. */
+const LONG = 'Zmieniłem sposób zapisu stanu, żeby plik nigdy nie był pusty, a po awarii program czyta kopię, która powstaje przy każdym zapisie. Dodałem też test, który sprawdza, czy po przerwanym zapisie nic nie ginie. Wszystkie czterdzieści osiem testów przechodzi, a cały zestaw trwa teraz dwanaście sekund.';
 const EVERYDAY = ['Hej, kup se klej.', 'Pokaż mi ten plik.', 'Dobra, zrób to jeszcze raz.', 'Tak, jasne.'];
 
 /** Frames of `[u32 length][JSON][u32 length][samples]`, as wire.rs has them. */
@@ -105,6 +107,14 @@ export function pausesIn(sound, rate) {
   return spoken.slice(1).map((at, i) => (at - spoken[i] - 1) * 10).filter((ms) => ms > 0);
 }
 
+/** How loud speech is, in dB: its hundredths of a second that are at most 20 dB under the loudest one. */
+export function loudnessOf(sound, rate) {
+  const long = Math.floor(rate / 100);
+  const power = Array.from({ length: Math.floor(sound.length / long) }, (_, i) => sound.subarray(i * long, (i + 1) * long).reduce((sum, s) => sum + s * s, 0) / long);
+  const voiced = power.filter((p) => p > Math.max(...power) / 100);
+  return 10 * Math.log10(voiced.reduce((sum, p) => sum + p, 0) / voiced.length / 32768 ** 2);
+}
+
 const words = (text) => text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 
 /** How many words have to be changed, added or taken away. */
@@ -148,12 +158,22 @@ export async function checkRealVoice({ program, models, clips, into, expect }) {
       return { sound, rate: told.sound.rate, took: performance.now() - from };
     };
     const parts = [];
-    for (const text of ANSWER) parts.push(await say(text));
+    for (const text of [...ANSWER, LONG]) parts.push(await say(text));
     const answer = joined(parts.map((part) => part.sound));
     const pauses = pausesIn(answer, parts[0].rate);
     writeWav(join(into, 'verify-voice-answer.wav'), answer, parts[0].rate);
     console.log(`     the answer: ${(answer.length / parts[0].rate).toFixed(1)} s, its first word after ${(parts[0].took / 1000).toFixed(2)} s`);
-    expect(Math.max(...pauses) <= 600, `no hole between the parts of an answer: the longest pause is ${Math.max(...pauses)} ms`);
+    expect(Math.max(...pauses) <= 450, `no hole between the parts of an answer: the longest pause is ${Math.max(...pauses)} ms`);
+    const loud = parts.map((part) => loudnessOf(part.sound, part.rate));
+    expect(Math.max(...loud) - Math.min(...loud) <= 1, `every part is as loud: ${loud.map((db) => db.toFixed(1)).join(', ')} dB`);
+
+    const long = say(LONG).catch(() => null);
+    await new Promise((done) => { setTimeout(done, 300); });
+    void helper.ask({ do: 'hush', session: 0 });
+    const next = await say('Agent prosi o zgodę.');
+    await long;
+    // At most the piece that is being made is in its way: a third of the part or little more.
+    expect(next.took <= 0.75 * parts.at(-1).took, `after an interruption the next words come in ${(next.took / 1000).toFixed(1)} s, a whole part takes ${(parts.at(-1).took / 1000).toFixed(1)} s`);
 
     const hear = { model: 'parakeet-ultra', folder: folderOf('parakeet-ultra') };
     await helper.ask({ do: 'open', session: 1, hear, speech });
