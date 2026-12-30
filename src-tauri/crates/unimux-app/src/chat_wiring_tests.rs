@@ -444,11 +444,17 @@ fn only_an_agent_with_the_choice_goes_on_by_itself_after_a_limit() {
 
 #[tokio::test(start_paused = true)]
 async fn a_choice_taken_back_in_the_settings_ends_its_timer_at_once() {
+    // A program of its own: no agent is installed on a build machine.
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join(if cfg!(windows) { "claude.exe" } else { "claude" });
+    std::fs::write(&file, "").unwrap();
+    #[cfg(unix)]
+    std::fs::set_permissions(&file, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
     let state = |agents: Value| {
         json!({
             "version": 1,
             "projects": [{ "id": "p1", "path": "C:/work/p1", "tabs": [], "archive": [] }],
-            "settings": { "agentMode": { "agents": agents } },
+            "settings": { "agentMode": { "agents": agents }, "providers": { "claude": { "enabled": true, "binaryPath": file } } },
         })
     };
     let ctx = test_context(state(json!({ "builtin:claude": { "onLimit": "resume" } })));
