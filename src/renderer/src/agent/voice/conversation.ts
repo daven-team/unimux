@@ -9,7 +9,7 @@ import { onWindowShown, isWindowShown } from '../../windowShown';
 import { useRightPanel } from '../../shell/rightPanelStore';
 import { isThreadInFront, useAgentUi } from '../agentUi';
 import { chatError } from '../chatCall';
-import { contentOf, draftKey, isDraftKey, useContents } from '../composerContent';
+import { contentOf, draftKey, isDraftKey, isEmptyContent, useContents } from '../composerContent';
 import { insertInto } from '../composerInsert';
 import { useFirstSendCards } from '../firstSendCards';
 import { onFieldCards, takeText } from '../questionAnswer';
@@ -273,12 +273,19 @@ function converse(first: string): Conversation {
       return dispatch({ type: 'notSent' });
     }
     sentAt = Date.now();
-    if (await sendFromVoice(key, text)) return;
+    if (await sendFromVoice(key, text, { doubted })) return;
     sentAt = null;
     dispatch({ type: 'notSent' });
   }
 
-  const keep = (text: string, card: string | null): void => insertInto(key, text, card);
+  /** All of the field while it is only what the user may not have said like this: an empty chat begins without it. */
+  let doubted = '';
+
+  function keep(text: string, card: string | null, isDoubtful = false): void {
+    const isAlone = isEmptyContent(key, doubted);
+    insertInto(key, text, card);
+    doubted = isAlone && isDoubtful ? contentOf(key).text : '';
+  }
 
   async function interrupt(): Promise<void> {
     const threadId = key;
@@ -399,7 +406,7 @@ function converse(first: string): Conversation {
         readBefore = reader.overheard(Date.now());
         return undefined;
       case 'send': return out(effect.text, spokenTo);
-      case 'keep': return keep(effect.text, effect.isReply ? spokenTo : null);
+      case 'keep': return keep(effect.text, effect.isReply ? spokenTo : null, effect.isDoubtful);
       case 'tell': return reader.tell(wordsOfAsk(effect.ask, modelNow(), feed.language()));
       case 'interrupt': return void interrupt();
       case 'reopen': return open();

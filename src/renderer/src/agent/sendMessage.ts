@@ -4,7 +4,7 @@ import { getLibraryChatTarget } from '../library/chatTarget';
 import { TWICE_MS } from '../twice';
 import { chatFailure } from './chatCall';
 import { chatHost } from './chatHost';
-import { changeContent, isDraftKey, isEmptyContent, rememberSent, returnToContent } from './composerContent';
+import { addForLater, changeContent, contentOf, isDraftKey, isEmptyContent, rememberSent, returnToContent } from './composerContent';
 import { flushComposerDrafts } from './composerDrafts';
 import { insertInto } from './composerInsert';
 import { isNotNow } from './firstSendCards';
@@ -50,16 +50,22 @@ export function noteBegun(key: string, threadId: string | null): void {
 }
 
 /** Sends what the user said. False: it did not go out, and the text is in its field. An empty chat begins through its composer,
- *  which has to be there and empty; `onBegun` hears then which thread it became. */
-export async function sendFromVoice(key: string, text: string, onBegun?: (threadId: string) => void): Promise<boolean> {
+ *  which has to be there and empty but for `doubted`, a text of the conversation: that one goes on in the field of the thread.
+ *  `onBegun` hears then which thread it became. */
+export async function sendFromVoice(key: string, text: string, { doubted, onBegun }: { doubted?: string; onBegun?: (threadId: string) => void } = {}): Promise<boolean> {
   if (!isDraftKey(key)) return sendToThread(key, { text, attachments: [] });
   const target = getLibraryChatTarget();
-  if (target?.threadId === key && isEmptyContent(key)) {
+  if (target?.threadId === key && isEmptyContent(key, doubted)) {
+    const left = contentOf(key).text.trim();
     return new Promise((resolve) => {
       waiting.set(key, (threadId) => {
         if (threadId !== null) onBegun?.(threadId);
         resolve(threadId !== null);
       });
+      if (left) {
+        changeContent(key, { text: '' });
+        addForLater(key, left);
+      }
       target.insert(text, { send: true });
     });
   }

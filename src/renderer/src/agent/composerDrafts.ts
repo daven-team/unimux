@@ -29,8 +29,9 @@ export function fitDrafts(drafts: Drafts): Drafts {
 }
 
 /** What of a composer is only in this window; `isAsking`: a message on its way waits for the answer about its folder. */
-export function unsentOf({ text, attachments, quotes, starting, sending, leaving }: ComposerContent, isAsking: boolean): ComposerMessage {
-  const here: ComposerMessage = starting && !isAsking ? { text: '', attachments: [] } : { text, attachments, quotes };
+export function unsentOf({ text, attachments, quotes, starting, sending, later, leaving }: ComposerContent, isAsking: boolean): ComposerMessage {
+  const field: ComposerMessage = starting && !isAsking ? { text: '', attachments: [] } : { text, attachments, quotes };
+  const here = later ? joinMessages(field, { text: later, attachments: [] }) : field;
   const written = leaving ? joinMessages(leaving, here) : here;
   return sending && isAsking ? joinMessages(sending, written) : written;
 }
