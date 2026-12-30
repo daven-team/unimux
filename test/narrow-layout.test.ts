@@ -32,6 +32,17 @@ it('a low chat takes height from the requests, then from the queue, and never fr
   expect(shrink(rule(composer, '.chat-queue'))).toBeGreaterThanOrEqual(1000 * shrink(box));
 });
 
+it('the greeting of a low chat does not scroll for the drawing of its face, which reaches over the box', () => {
+  expect(media(sheet('agent/chatView.css'), 'max-height: 600px')).toMatch(/\.chat-welcome > \.agent-avatar \{[^}]*zoom: \.5; contain: layout; \}/);
+});
+
+it('what stands right after the title of a page takes the room that is left, and none of it waits for the words of the button', () => {
+  const css = sheet('ui/PageHead.css');
+  expect(rule(css, '.ui-page__start')).toContain('flex: 1 1 0;');
+  // After the rule for every narrow page, which is as strong.
+  expect(css.indexOf('.ui-page__title:has(+ .ui-page__start) { flex: 1 0 100%; }')).toBeGreaterThan(css.indexOf('.ui-page__title:first-child { flex: 1 1 min-content; }'));
+});
+
 it('the conversation has no box of its own, so its parts stand in the column of the chat', () => {
   const css = sheet('agent/chatView.css');
   expect(rule(css, '.chat-conversation')).toContain('display: contents');
