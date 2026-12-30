@@ -66,16 +66,19 @@ async function main() {
   expect(await screensAre(port, 0), 'a page that dies takes them along');
   await waitFor(page, `document.body.textContent.includes('Nie udało się zrobić zrzutu ekranu.')`, 5000, 'the word about it');
   // Windows tells of a dead page late, sometimes when the next picture is there already: once is not enough to see that.
+  // Every one has an answer of its own: that of the one before may come a moment after its windows are gone.
   let ended = 0;
+  await page.evaluate('(window.__answers = [], 0)');
   for (let i = 0; i < 6; i++) {
-    await page.evaluate(`(window.__next = null, window.mc.takeScreen().then((taken) => { window.__next = taken.fault ?? 'png'; }), 0)`);
-    for (const end = Date.now() + 15000; (await screenTargets(port)).length < 2 && Date.now() < end && !await page.evaluate('window.__next');) await sleep(50);
+    await page.evaluate(`(window.mc.takeScreen().then((taken) => { window.__answers[${i}] = taken.fault ?? 'png'; }), 0)`);
+    for (const end = Date.now() + 15000; (await screenTargets(port)).length < 2 && Date.now() < end && !await page.evaluate(`window.__answers[${i}]`);) await sleep(50);
     await sleep(300);
-    if (await page.evaluate('window.__next')) { ended++; await screensAre(port, 0); continue; }
+    if (await page.evaluate(`window.__answers[${i}]`)) { ended++; await screensAre(port, 0); continue; }
     await (await screenPage(port)).page.send('Page.crash').catch(() => {});
     await screensAre(port, 0);
   }
   expect(ended === 0, `the next one works, each time${ended ? ` (${ended} of 6 ended by themselves)` : ''}`);
+  expect(await waitFor(page, `window.__answers.length === 6 && Array.from(window.__answers).every((one) => one === 'failed')`, 5000, 'the answers').then(() => true, () => false), 'and each says that its page died');
 
   // Again at once: for the user the first one is gone with the key, though its windows still go.
   screen = await ask();
