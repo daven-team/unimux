@@ -1554,9 +1554,12 @@ describe('composer of a draft', () => {
     onFirstSend.mockImplementationOnce(async (_input: object, onOpen: (id: string) => void) => { onOpen(begun); return begun; });
     await say('sure');
     expect([onFirstSend.mock.lastCall![0], field().value]).toEqual([input('sure'), '']);
+    // Said while the user is on another page: neither text takes the place of the other.
+    const { insertInto } = await import(/* @vite-ignore */ `${src}agent/composerInsert`);
+    await act(async () => insertInto(begun, 'more', null));
     await show(begun);
     await mounted.rerender(element({ threadId: begun }));
-    expect(field().value).toBe('maybe');
+    expect(field().value).toBe('maybe more');
   });
 
   it('starts the thread once and has the message in the chat until it started', async () => {

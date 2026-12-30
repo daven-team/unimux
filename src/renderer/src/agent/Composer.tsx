@@ -652,7 +652,7 @@ function DraftComposer({ draft, onFirstSend }: DraftComposerProps) {
       changeContent(id, { sending: undefined, starting: false });
       // A text prepared for the draft meanwhile goes to the thread it became.
       const seed = takeSeed(id);
-      if (seed) useAgentUi.setState({ composerSeed: { key: threadId, text: seed } });
+      if (seed) appendToComposer(threadId, seed);
     };
     try {
       onOpen(await onFirstSend(input, onOpen));
