@@ -420,6 +420,38 @@ fn only_an_agent_with_the_choice_goes_on_by_itself_after_a_limit() {
     assert!(!AppChatDeps::new(&ctx).resumes_by_itself("unimux:r"));
 }
 
+#[tokio::test(start_paused = true)]
+async fn a_choice_taken_back_in_the_settings_ends_its_timer_at_once() {
+    let state = |agents: Value| {
+        json!({
+            "version": 1,
+            "projects": [{ "id": "p1", "path": "C:/work/p1", "tabs": [], "archive": [] }],
+            "settings": { "agentMode": { "agents": agents } },
+        })
+    };
+    let ctx = test_context(state(json!({ "builtin:claude": { "onLimit": "resume" } })));
+    let factory = ScriptedFactory::new(AdapterCaps::all());
+    let deps = Arc::new(AppChatDeps::new(&ctx));
+    let chat = ensure_made(&ctx, || ChatService::with_factory(deps.clone(), ctx.data_dir.clone(), factory.clone()));
+    let req = StartThreadRequest { project_id: "p1".into(), provider: Some(pid("claude")), ..Default::default() };
+    let id = chat.start(req).await.unwrap().id;
+    let hour = json!({ "kind": "5h", "usedPercent": 100.0, "resetsAt": deps.now_ms() / 1000 + 3600 });
+    let windows = vec![serde_json::from_value(hour).unwrap()];
+    let kind = unimux_chat::FailKind::Limit;
+    factory.push_turn(vec![
+        ScriptStep::Emit(unimux_chat::ThreadEvent::Limits { provider: pid("claude"), windows }),
+        ScriptStep::EndTurn(TurnStatus::Failed { kind, message: String::new(), model_refused: false }),
+    ]);
+    chat.send(&id, input("one"), SendMode::Queue).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let is_armed = || chat.thread(&id).unwrap().resume_at.is_some();
+    let change = |agents: Value| ctx.state.change(|_| Ok(state(agents)), None, false).map(|_| ()).unwrap();
+    change(json!({ "builtin:claude": { "onLimit": "resume", "isQuiet": true } }));
+    assert!(is_armed());
+    change(json!({ "builtin:claude": { "isQuiet": true } }));
+    assert!(!is_armed());
+}
+
 /// OpenCode 1 gives the messages of a session in the form of 2 to another model: it goes on only until that is known.
 #[tokio::test]
 async fn a_thread_that_started_as_the_wrong_opencode_starts_anew_once_the_version_is_known() {

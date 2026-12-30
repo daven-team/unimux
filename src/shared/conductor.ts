@@ -60,6 +60,10 @@ export function normalizeConductorChannel(v: unknown): ConductorChannel | null {
   };
 }
 
+/** Whether `chat` is the conversation of the group: a group speaks through the chat of its lead. In its other chats a member does its part, and they are about that agent. */
+export const isGroupChat = (chat: { agentRef: string; channelId?: string }, channel: ConductorChannel | null | undefined): channel is ConductorChannel =>
+  channel?.id !== undefined && channel.id === chat.channelId && channel.leadAgentRef === chat.agentRef;
+
 /** The agents of a group, the one that leads it first. */
 export const agentsOf = ({ leadAgentRef, memberAgentRefs }: Pick<ConductorChannel, 'leadAgentRef' | 'memberAgentRefs'>): string[] => [leadAgentRef, ...memberAgentRefs.filter((ref) => ref !== leadAgentRef)];
 

@@ -4,7 +4,7 @@ import {
 } from '../../../shared/agentGroups';
 import { agentModeSettingsOf, type ChatThread } from '../../../shared/chat';
 import { projectForChat, type ListRow } from '../../../shared/chatList';
-import { agentsOf, type ConductorChannel } from '../../../shared/conductor';
+import { agentsOf, isGroupChat, type ConductorChannel } from '../../../shared/conductor';
 import { PROVIDER_REGISTRY } from '../../../shared/providers.gen';
 import { updateSettings, uid } from '../../../shared/state';
 import { tr } from '../i18n';
@@ -149,7 +149,7 @@ export function renameGroup(channel: ConductorChannel, name: string): void {
   const next = name.trim().slice(0, MAX_NAME).trim();
   if (!next || next === channel.name) return;
   void change({ ...channel, name: next });
-  const chat = listThreads({ agentRef: channel.leadAgentRef }).find((t) => t.channelId === channel.id && t.title === channel.name);
+  const chat = listThreads({ agentRef: channel.leadAgentRef }).find((t) => isGroupChat(t, channel) && t.title === channel.name);
   if (chat) void renameThread(chat.id, next);
 }
 

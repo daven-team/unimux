@@ -5,19 +5,20 @@ import type { AgentDefinition, AgentEntry, UnimuxAgentFields } from '../src/shar
 import type { SkillEntry } from '../src/shared/skills';
 import { axeViolations, blur, mount, press, typeInto, type Mounted } from './helpers/dom';
 
-// CodeMirror needs a layout; a plain field stands in for it.
+// CodeMirror needs a layout; a plain field stands in for it. Like the editor it shows its keys to its page first and takes Ctrl+Enter for a new line.
 vi.mock('../src/renderer/src/components/LazyTextCodeEditor', async () => {
   const { createElement, useEffect, useRef } = await import('react');
-  type Props = { value: string; onChange: (text: string) => void; ariaLabel: string; autoFocus?: boolean; onApi?: (api: { focus: () => void } | null) => void };
+  type Props = { value: string; onChange: (text: string) => void; ariaLabel: string; autoFocus?: boolean; onKeyDown?: (e: unknown) => void; onApi?: (api: { focus: () => void } | null) => void };
   return {
-    LazyTextCodeEditor: ({ value, onChange, ariaLabel, autoFocus, onApi }: Props) => {
+    LazyTextCodeEditor: ({ value, onChange, ariaLabel, autoFocus, onKeyDown, onApi }: Props) => {
       const field = useRef<HTMLTextAreaElement>(null);
       useEffect(() => {
         if (autoFocus) field.current!.focus();
         onApi?.({ focus: () => field.current!.focus() });
         return () => onApi?.(null);
       }, []);
-      return createElement('textarea', { ref: field, 'data-testid': 'instructions', value, 'aria-label': ariaLabel, onChange: (e: { target: { value: string } }) => onChange(e.target.value) });
+      return createElement('textarea', { ref: field, 'data-testid': 'instructions', value, 'aria-label': ariaLabel, onChange: (e: { target: { value: string } }) => onChange(e.target.value),
+        onKeyDownCapture: onKeyDown, onKeyDown: (e: { key: string; ctrlKey: boolean; preventDefault: () => void }) => { if (e.ctrlKey && e.key === 'Enter') { e.preventDefault(); onChange(`${value}\n`); } } });
     },
   };
 });
@@ -323,6 +324,38 @@ describe('the agent of the user', () => {
     await answerDrop('yes');
     await settle();
     expect([disk().def.instructions, q('agent-panel-writing')]).toEqual(['Read them twice.', null]);
+  });
+
+  it('saves the instructions with the key of every other window, and once', async () => {
+    await chat(OWN);
+    for (const [at, text] of [['instructions', 'By key'], ['agent-panel-save', 'By key again']]) {
+      await click(q('agent-panel-instructions'));
+      await typeInto(field('instructions'), text);
+      save.mockClear();
+      await press(q(at), 'Enter', { ctrlKey: true, code: 'Enter' });
+      await settle();
+      expect([disk().def.instructions, q('agent-panel-writing'), save.mock.calls.length]).toEqual([text, null, 1]);
+    }
+  });
+
+  it('says why a text of a ready agent is not shown as it was typed', async () => {
+    const made = (displayName: string) => fields({ from: 'code-reviewer', displayName });
+    write(OWN, { unimux: made('Recenzent') }, 'h1');
+    // The catalog shows such a text in the language of the app, and keeps the one of the file when it is typed in another.
+    const shows = (e: AgentEntry): AgentEntry => ({ ...e, shown: e.def.unimux!.displayName === 'Recenzent' ? { name: 'Reviewer' } : undefined });
+    files = files.map((f) => (f.agentRef === OWN ? shows(f) : f));
+    const hint = () => q('agent-panel-page').querySelector('.ui-field__hint')?.textContent;
+    await chat(OWN);
+    await go('look');
+    for (const [text, said, isSaid] of [['Recenzent', 'Reviewer', true], ['Ada', 'Ada', false]] as const) {
+      await typeInto(field('agent-panel-name'), text);
+      expect([field('agent-panel-name').value, hint()]).toEqual([text, undefined]);
+      if (text === 'Ada') files = files.map((f) => ({ ...f, shown: undefined }));
+      await blur(q('agent-panel-name'));
+      await settle();
+      expect([field('agent-panel-name').value, hint()?.startsWith('This text belongs to the ready agent')]).toEqual([said, isSaid || undefined]);
+    }
+    expect(await axeViolations(q('agent-panel-page'))).toEqual([]);
   });
 
   it('keeps the typed text on a conflict until the file is read again', async () => {
@@ -789,6 +822,40 @@ describe('the pages of the panel', () => {
     expect([1, 2, 3].map((n) => field(`agent-panel-starter-${n}`).value)).toEqual(['Two and a half', 'Three', '']);
   });
 
+  it('keep a typed first task that the file does not take, until it does', async () => {
+    write(OWN, { unimux: fields({ starters: ['One'] }) }, 'h0');
+    await chat(OWN);
+    await go('starters');
+    await typeInto(field('agent-panel-starter-2'), 'A long task');
+    const good = files;
+    // Somebody breaks the file by hand.
+    files = files.map((f) => (f.agentRef === OWN ? { ...f, editable: false, problems: [{ code: 'invalidFrontmatter' as const, field: null, detail: '' }] } : f));
+    await changed();
+    expect([q('agent-panel-page'), unsaved.unsavedTexts().length]).toEqual([null, 1]);
+    files = good;
+    await changed();
+    await go('starters');
+    expect(field('agent-panel-starter-2').value).toBe('A long task');
+    save.mockResolvedValueOnce({ ok: false, code: 'io' });
+    await click(q('agent-panel-back'));
+    await settle();
+    await go('starters');
+    expect([!!q('agent-panel-error'), field('agent-panel-starter-2').value]).toEqual([true, 'A long task']);
+    await chat('builtin:claude');
+    expect([disk().def.unimux!.starters, unsaved.unsavedTexts()]).toEqual([['One', 'A long task'], []]);
+  });
+
+  it('write a new first task once, also when the page goes while it is being saved', async () => {
+    await chat(OWN);
+    await go('starters');
+    const letGo = holdSaves();
+    await typeInto(field('agent-panel-starter-1'), 'My long task');
+    await blur(q('agent-panel-starter-1'));
+    await click(q('agent-panel-back'));
+    await letGo();
+    expect([disk().def.unimux!.starters, save.mock.calls.length]).toEqual([['My long task'], 1]);
+  });
+
   it('keep what is no part of the agent in the settings, and nothing where it is as usual', async () => {
     await chat('builtin:claude');
     const key = 'builtin:claude';
@@ -900,6 +967,31 @@ describe('the row of the list', () => {
     expect(q('agent-panel-look')).not.toBeNull();
     await act(async () => openAgentSettings(PROJECT, 'p'));
     expect(inFront()).toBe(PROJECT);
+  });
+
+  it('opens the settings of the agent that leads a group, not those of the group', async () => {
+    channels = [{ id: 'g', name: 'Release', projectId: 'p', leadAgentRef: OWN, memberAgentRefs: ['builtin:claude'], maxParallel: 3, maxAutoAssignmentsPerRequest: 8 }];
+    await act(async () => { await (await load('agent/channelIndex')).readChannels(); });
+    const ask = async () => { await act(async () => openAgentSettings(OWN, 'p')); await settle(); return [inFront(), q('agent-panel').dataset.kind]; };
+    const group = await chat(OWN, { channelId: 'g', title: 'Release' });
+    expect(q('agent-panel').dataset.kind).toBe('group');
+    // Its row in the panel of the group, then "Edit" in the list while another chat is in front.
+    expect(await ask()).toEqual([OWN, undefined]);
+    await chat('builtin:claude');
+    expect(await ask()).toEqual([OWN, undefined]);
+    const own = await chat(OWN);
+    await tell({ ...group, updatedAt: ++count });
+    await act(async () => ui.useAgentUi.setState({ visibleThreadId: group.id, draft: null }));
+    await settle();
+    expect(await ask()).toEqual([own.id, undefined]);
+    // Where it does its part in the group of another one, the chat is about the agent.
+    channels = [{ ...channels[0], leadAgentRef: 'builtin:claude', memberAgentRefs: [OWN] }];
+    await act(async () => { await (await load('agent/channelIndex')).readChannels(); });
+    await act(async () => ui.useAgentUi.setState({ visibleThreadId: group.id, draft: null }));
+    await settle();
+    expect(await ask()).toEqual([group.id, undefined]);
+    channels = [];
+    await act(async () => { await (await load('agent/channelIndex')).readChannels(); });
   });
 
   it('leaves an archived chat, where nothing can be changed', async () => {

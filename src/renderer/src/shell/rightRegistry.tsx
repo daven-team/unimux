@@ -47,6 +47,9 @@ export const RIGHT_TABS: Record<RightTab, RightTabEntry> = {
   team: { title: 'Zadania', icon: 'checklist', badge: TeamBadge, load: () => import('../components/AutomationPanel').then((m) => ({ default: m.AutomationPanel })) },
 };
 
+/** What a tab is called now, wherever its name stands. */
+export const tabTitle = (tab: RightTab, isGroupChat: boolean): MessageKey => (tab === 'agent' && isGroupChat ? 'Ustawienia grupy' : RIGHT_TABS[tab].title);
+
 export interface RightDetailEntry {
   load?: Loader;
   /** It may take the place of the work ("Większy"). */

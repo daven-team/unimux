@@ -42,8 +42,9 @@ export function InstructionsPage({ agentRef, written, typed, canSave, takesFocus
     onBack();
   }
 
+  /** Before the editor gets the key: it would begin a new line with it. */
   function onKeyDown(e: KeyboardEvent): void {
-    if (e.defaultPrevented || !matchesShortcut('modal.save', e.nativeEvent)) return;
+    if (!matchesShortcut('modal.save', e.nativeEvent)) return;
     e.preventDefault();
     e.stopPropagation();
     void save();
@@ -54,7 +55,7 @@ export function InstructionsPage({ agentRef, written, typed, canSave, takesFocus
       title={tr('Instrukcje')} notice={notice} isWhole takesFocus={false} testId="agent-panel-writing" onBack={() => void back()} onKeyDown={onKeyDown}
       foot={<Button variant="primary" loading={isSaving} keepsFocus disabled={!isTyped || !canSave} testId="agent-panel-save" onClick={() => void save()}>{tr('Zapisz')}</Button>}
     >
-      <LazyTextCodeEditor value={typed ?? written} language="markdown" autoFocus={takesFocus} ariaLabel={tr('Instrukcje')} onApi={onApi} onChange={(text) => typeInto(agentRef, 'instructions', text)} />
+      <LazyTextCodeEditor value={typed ?? written} language="markdown" autoFocus={takesFocus} ariaLabel={tr('Instrukcje')} onApi={onApi} onKeyDown={onKeyDown} onChange={(text) => typeInto(agentRef, 'instructions', text)} />
     </PanelPage>
   );
 }

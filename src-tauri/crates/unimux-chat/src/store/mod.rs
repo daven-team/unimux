@@ -308,6 +308,7 @@ pub(crate) mod test_support {
             missed: None,
             user_wrote: false,
             resume_at: None,
+            resume_by_setting: false,
             talk: Default::default(),
         }
     }

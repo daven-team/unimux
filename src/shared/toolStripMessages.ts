@@ -2,6 +2,7 @@
 // Each row: English, German, Spanish, French, Portuguese. Polish is the key.
 export const toolStripMessages = {
   'Ustawienia agenta': ['Agent settings', 'Einstellungen des Agenten', 'Ajustes del agente', 'Paramètres de l’agent', 'Definições do agente'],
+  'Ustawienia grupy': ['Group settings', 'Einstellungen der Gruppe', 'Ajustes del grupo', 'Paramètres du groupe', 'Definições do grupo'],
   'Żaden agent nie jest uruchomiony.': ['No agent is running.', 'Kein Agent läuft.', 'No hay ningún agente en ejecución.', 'Aucun agent n’est lancé.', 'Nenhum agente está em execução.'],
   'Proces zostanie zamknięty od razu, bez zapisywania. Uruchomił go agent {name}.': [
     'The process is closed at once, without saving. The agent {name} started it.',

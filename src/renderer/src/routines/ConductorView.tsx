@@ -2,7 +2,7 @@
 import type { JSX } from 'react';
 import { agentRefSlug } from '../../../shared/catalog';
 import type { ChatThread } from '../../../shared/chat';
-import type { ConductorChannel } from '../../../shared/conductor';
+import { isGroupChat, type ConductorChannel } from '../../../shared/conductor';
 import { AgentAvatar } from '../agent/AgentAvatar';
 import { agentStatus, moodOf } from '../agent/agentDirectory';
 import { openThread } from '../agent/agentUi';
@@ -55,5 +55,5 @@ function MemberHeader({ channel }: { channel: ConductorChannel }) {
 export function ConductorHeader({ thread }: { thread: ChatThread }): JSX.Element | null {
   const channel = useChannel(thread.channelId);
   if (!channel) return null;
-  return thread.agentRef === channel.leadAgentRef ? <LeadHeader key={channel.id} channel={channel} /> : <MemberHeader channel={channel} />;
+  return isGroupChat(thread, channel) ? <LeadHeader key={channel.id} channel={channel} /> : <MemberHeader channel={channel} />;
 }

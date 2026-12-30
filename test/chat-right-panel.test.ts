@@ -52,6 +52,23 @@ async function open(tab: string): Promise<void> {
   await run(() => right.openRight(tab));
 }
 
+it('is called after the group while its conversation is in front, at every place that says so', async () => {
+  const { setChannels } = await load('agent/channelIndex');
+  const { useChatInFrame } = await load('agent/rightPanelActions');
+  const group = { id: 'g', name: 'Sklep', projectId: 'p', leadAgentRef: 'builtin:claude', memberAgentRefs: ['builtin:codex'] };
+  for (const [id, agentRef] of [['lead', 'builtin:claude'], ['member', 'builtin:codex']]) noteThread({ id, agentRef, projectId: 'p', channelId: 'g', title: 'Sklep', status: 'idle', provider: 'claude', createdAt: 1, updatedAt: 1 });
+  await open('agent');
+  const chat = await mount(h(() => { useChatInFrame(true); return null; }));
+  await run(() => setChannels(() => [group]));
+  const names = () => [get('right-panel-title')!.textContent, get('right-panel')!.getAttribute('aria-label'), get('right-panel')!.querySelector('[role="tabpanel"]')!.getAttribute('aria-label'), get('right-tab-agent')!.getAttribute('aria-label'), get('right-tab-agent')!.title.split(' · ')[0]];
+  for (const [thread, name] of [['lead', 'Ustawienia grupy'], ['member', 'Ustawienia agenta'], ['lead', 'Ustawienia grupy'], [null, 'Ustawienia agenta']]) {
+    await run(() => ui.useAgentUi.setState({ visibleThreadId: thread }));
+    expect([...new Set(names())]).toEqual([name]);
+  }
+  await run(() => setChannels(() => []));
+  await chat.unmount();
+});
+
 it('hides the Library from its menu, and says with which key it is back', async () => {
   await open('library');
   expect(store.getS().libraryOpen).toBe(true);

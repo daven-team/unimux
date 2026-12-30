@@ -19,13 +19,17 @@ export function NamePage({ agentRef, file, form, entry, notice, onBack }: FilePa
   const purpose = useTypedField(agentRef, 'purpose');
   const face = faceOf(form.icon, form.name, form.description);
   const color = faceColor(hexColor(form.color), entry.def.color, form.name);
+  /** The user gave the field a text of the ready agent in another language, and it is shown in that of the app. */
+  const hint = (field: 'name' | 'purpose', shown: string) => (
+    !file.typed[field] && file.translated[field] === shown ? tr('Ten tekst należy do gotowego agenta, więc jest w języku aplikacji. Każdy inny zostanie tak, jak go wpiszesz.') : undefined
+  );
   const save = (part: Partial<AgentForm>) => void changeAgent(agentRef, (now) => ({ ...now, ...part }));
   return (
     <PanelPage title={tr('Nazwa i wygląd')} notice={notice} onBack={onBack}>
-      <Field label={tr('Nazwa')}>
+      <Field label={tr('Nazwa')} hint={hint('name', nameOf(form))}>
         <Input value={file.typed.name?.text ?? nameOf(form)} maxLength={MAX_DISPLAY_NAME} onChange={(text) => typeInto(agentRef, 'name', text)} testId="agent-panel-name" data-first-focus {...name} />
       </Field>
-      <Field label={tr('W czym pomaga')}>
+      <Field label={tr('W czym pomaga')} hint={hint('purpose', purposeOf(form))}>
         <Textarea
           value={file.typed.purpose?.text ?? purposeOf(form)}
           rows={2}
