@@ -869,7 +869,7 @@ describe('the pages of the panel', () => {
     await click(q('agent-panel-bell'));
     expect(prefs(key)).toEqual({ speaker: 'm2', onLimit: 'resume', isQuiet: true });
     const rows = shownRows();
-    expect([rows.Work[2], rows['Day to day'][1]]).toEqual(['At the limit: Resumes', 'Voice: Male 1']);
+    expect([rows.Work[2], rows['Day to day'][1]]).toEqual(['At the limit: Auto-resumes', 'Voice: Male 1']);
     await click(q('agent-panel-bell'));
     await go('voice');
     await click(q('agent-panel-voice-default'));

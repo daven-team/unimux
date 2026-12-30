@@ -24,7 +24,7 @@ One line with names on top, one row for one thing, one fact in a column. Totals 
 
 - **Spaces**: around the words, doubled, invisible.
 - **Spellings**: list all values with their number and propose which belong together. The user says yes; similar is not the same.
-- **Dates**: one form, year-month-day. Is 03/04 in March or in April? A row with a day above 12 tells; without one, ask.
+- **Dates**: one form, year-month-day. Is 03/04 in March or in April? A row with a day above 12 tells, but only for the rows of the same source. If the source is unknown or both orders occur, ask.
 - **Numbers**: one decimal mark, nothing between thousands, units and currencies in a column of their own.
 - **Codes**: phone, postal code, account and article numbers are text. Spreadsheet programs eat their leading zeros and round long ones, so read them as text from the beginning.
 - **Gaps**: an empty cell, 0, "-" and "n/a" may mean four things. Never fill a gap with an average or a zero.
@@ -32,7 +32,7 @@ One line with names on top, one row for one thing, one fact in a column. Totals 
 
 ## 4. Duplicates
 
-Agree with the user on what makes two rows the same. Of rows that are equal in every column keep one. Where only the key is the same, show both and do not choose. Two equal orders on one day may be two orders.
+Agree with the user on what makes two rows the same. Rows equal in every column, a unique number included, are one: keep one. Without such a number show them with their count and ask, because two equal orders on one day may be two orders. Where only the key is the same, show both and do not choose.
 
 ## 5. Check
 
@@ -48,4 +48,4 @@ Agree with the user on what makes two rows the same. Of rows that are equal in e
 - the rows the user has to decide about,
 - the script or the formulas, if such a file will come again.
 
-Rows with personal data stay on this computer. Do not copy them into examples or messages where a made-up row does the job.
+Do not upload the file or pass it to another service. What you read goes to the model you run on, so look at the columns and rows you need and let the script do the rest. In examples and messages a made-up row does the job of a real person.
