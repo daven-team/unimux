@@ -1,6 +1,9 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "identifier": "com.ajzakomator.app",
+  "build": {
+    "beforeBundleCommand": { "script": "node scripts/sign-mac-helper.mjs", "cwd": "../../.." }
+  },
   "bundle": {
     "targets": ["app", "dmg"],
     "fileAssociations": [
