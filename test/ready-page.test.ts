@@ -114,6 +114,16 @@ describe('the page of the agents and skills', () => {
     expect(await axeViolations(q('skills-page'))).toEqual([]);
   });
 
+  it('has its halves and the search right after the title, so the button at the end moves neither of them', async () => {
+    const parts = () => [...q('skills-page').querySelector('.ui-page__head')!.children].map((el) => el.className);
+    for (const [tab, button] of [['agents', 'ready-new-agent'], ['skills', 'skill-new']]) {
+      await click(`ready-tab-${tab}`);
+      expect(parts(), tab).toEqual(['ui-page__title', 'ui-page__start', 'ui-page__end']);
+      for (const id of ['ready-tab-agents', 'ready-tab-skills', 'skills-search']) expect(q(id).closest('.ui-page__start'), id).not.toBeNull();
+      expect(q(button).closest('.ui-page__end'), button).not.toBeNull();
+    }
+  });
+
   it('adds an agent with one press where it stands, and shows it on top only the next time', async () => {
     const before = cards('ready-code');
     q('starter-add-bug-hunter').focus();

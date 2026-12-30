@@ -27,7 +27,7 @@ export default function ReadyPage() {
       <PageFrame
         title={tr('Agenci i umiejętności')}
         testId="skills-page"
-        controls={(
+        start={(
           <>
             <SegmentedControl
               tabs
