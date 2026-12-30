@@ -153,6 +153,13 @@ impl Turn {
         Ok(true)
     }
 
+    /// Forgets the texts that are wrong by now: [`Turn::text`] hears these parts once more.
+    pub fn forget(&mut self, is_wrong: impl Fn(&HeardText) -> bool) {
+        let is_wrong = |part: &Part| part.text.as_ref().is_some_and(&is_wrong);
+        self.parts.iter_mut().filter(|part| is_wrong(part)).for_each(|part| part.text = None);
+        self.last = self.last.take().filter(|last| !is_wrong(last));
+    }
+
     /// The text of the whole turn so far, doubtful when a part of it is. `text` is asked only about sound it has not heard yet;
     /// when it fails, nothing is lost.
     pub fn text<E>(&mut self, mut text: impl FnMut(&[i16]) -> Result<HeardText, E>) -> Result<HeardText, E> {
