@@ -96,7 +96,9 @@ async function main(oldSetup, newSetup) {
   const oldExe = sha256(exe);
   const old = startApp(exe);
   try {
-    await waitFor(`${OLD_VERSION} wrote its state.json`, () => readState(stateFile) !== null, 90000);
+    // Not state.json: 1.2.8 writes that with the first change of the user only.
+    const log = join(dataDir, 'startup.log');
+    await waitFor(`${OLD_VERSION} has its window`, () => existsSync(log) && readFileSync(log, 'utf8').includes('window-created='), 90000);
   } finally {
     await stopApp(old, exe);
   }
