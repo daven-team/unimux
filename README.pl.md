@@ -16,7 +16,10 @@
 
 <br />
 
-<img src="docs/screenshots/main.png" alt="Siatka Agents: pracujący Claude Code, Codex, Claude, który pyta o zgodę na polecenie, powłoka z wynikiem testów i sesja SSH z paskiem statusu serwera, a na dole lewego paska pierścienie limitów" width="100%" />
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/main-light.png" />
+  <img src="docs/screenshots/main.png" alt="Siatka Agents: pracujący Claude Code, Codex, Claude, który pyta o zgodę na polecenie, powłoka z wynikiem testów i sesja SSH z paskiem statusu serwera, a na dole lewego paska pierścienie limitów" width="100%" />
+</picture>
 
 </div>
 
@@ -25,11 +28,11 @@
 unimux to aplikacja dla osób, które pracują z kilkoma agentami AI naraz. Ma dwa tryby, a przełącznik jest na pasku tytułu:
 
 - **CLI**: każdy projekt ma własne siatki terminali. W komórce działa Claude Code, Codex, inny agent, powłoka albo sesja SSH.
-- **Agent**: czat z tymi samymi agentami. Każdy ma twarz, a na początku widzisz tego, kto Cię potrzebuje.
+- **Agent**: czat z tymi samymi agentami. Każdy ma twarz, a na górze listy jest ten, kto Cię potrzebuje.
 
 Agenci pracują w tle, a każda rozmowa wraca po restarcie. Pod ręką są narzędzia, po które sięgasz w trakcie: pliki i
-edytor, Git, SSH i SFTP, bazy danych, biblioteka notatek i promptów oraz limity i użycie Twoich kont. Każdy widok ma ten sam
-układ: po lewej wybierasz, w środku pracujesz, a szczegóły otwierają się po prawej.
+edytor, Git, SSH i SFTP, bazy danych, biblioteka notatek i promptów oraz limity i użycie Twoich kont. Oba tryby mają ten sam
+układ: po lewej projekty albo agenci, w środku Twoja praca, a narzędzia to ikony przy prawej krawędzi, które otwierają się obok.
 
 unimux uruchamia agentów zainstalowanych na Twoim komputerze, na kontach, na których są już zalogowani. Nie ma własnego
 modelu ani własnej subskrypcji.
@@ -41,10 +44,11 @@ francusku i portugalsku.
 ## Co potrafi
 
 - **Agenci w siatce**: komórki agentów, powłoki i SSH, od jednej do 5×4, z powodem, dla którego komórka na Ciebie czeka
-- **Tryb Agent**: czat z agentami, agenci, których tworzysz, grupy, obrazy i pliki
+- **Tryb Agent**: czat z agentami, gotowymi i własnymi, z grupami, obrazami i plikami
 - **Nic nie ginie**: rozmowy wznawiają się po restarcie, zamknięte siatki trafiają do Historii, karty mogą mieć własne okna
-- **Na pulpicie komputera** (Windows): mała pigułka, która mówi, kiedy agent Cię potrzebuje, dok z twarzami agentów i mały czat
-- **Automatyzacje, pulpit i umiejętności**: praca, która rusza sama, karty, które robią dla Ciebie agenci, i to, co agenci potrafią
+- **Głos** (Windows): dyktuj wiadomości albo rozmawiaj z agentem i słuchaj odpowiedzi
+- **Na pulpicie komputera** (Windows): wyspa na każdym ekranie, która mówi, kto Cię potrzebuje, dok z twarzami agentów i mały czat
+- **Automatyzacje, pulpit i umiejętności**: praca, która rusza sama, karty, które robią dla Ciebie agenci, i instrukcje, które uczą ich zadań
 - **Wielu agentów do wyboru**: instalacja, aktualizacja i logowanie w Ustawieniach, tam też wybierasz domyślnego
 - **Limity, użycie i koszty**: ile zostało z każdego limitu, Switcher, który przy limicie zmienia konto Claude, oraz wartość tokenów obok tego, co naprawdę płacisz
 - **Agenci pracują razem**: jeden agent dzieli zadanie między innych i ich prowadzi
@@ -56,7 +60,7 @@ francusku i portugalsku.
 - **Siatki** od jednej komórki do 5×4, układy rzędami (`3+2`), scalanie komórek i kilka siatek w projekcie. Projekty można układać w foldery; pasek kart pokazuje siatki i pliki wszystkich projektów (albo tylko aktywnego), a `Ctrl+Tab` wraca do ostatnio używanej karty.
 - **Spokojne komórki**: nagłówek ma znak agenta, jego nazwę i jedno słowo, gdy jest ważne. `Ctrl+1` do `Ctrl+9` przenoszą fokus na komórkę, a paleta poleceń znajduje każdego agenta każdego projektu po nazwie albo tytule rozmowy.
 - **Nowa siatka** pyta, ile ma mieć komórek i kto w nich pracuje. Nazwy, zadania, własny układ i osobna kopia projektu dla każdego agenta (`git worktree`) są zwinięte niżej. Przed zamknięciem komórki z osobną kopią aplikacja sprawdza niezacommitowane pliki i niescalone commity. Siatki można zapisać jako szablony i otwierać w dowolnym projekcie.
-- **Statusy z powodem**: pracuje, „Ma pytanie”, „Czeka na zgodę: polecenie” od razu, gdy agent pyta, i czerwony znak, gdy polecenie albo CLI zawiedzie. Powiadomienie i dźwięk mówią, który agent skończył albo Cię potrzebuje. Ten, kto Cię potrzebuje, stoi na górze panelu Projekty, ze wszystkich siatek i okien; `Ctrl+Alt+PageDown` przechodzi do następnego.
+- **Statusy z powodem**: pracuje, „Ma pytanie”, „Czeka na zgodę: polecenie” od razu, gdy agent pyta, i czerwony znak, gdy polecenie albo CLI zawiedzie. Powiadomienie i dźwięk mówią, który agent skończył albo Cię potrzebuje. Ten, kto Cię potrzebuje, jest na górze panelu Projekty, ze wszystkich siatek i okien; `Ctrl+Alt+PageDown` przechodzi do następnego.
 - **Prompty**: kolejka promptów dla zajętego agenta (`Ctrl+Shift+D`), jeden prompt do wielu agentów we wszystkich siatkach i oknach (`Ctrl+Shift+U`) oraz przerwanie, restart albo wyciszenie wszystkich agentów siatki naraz.
 - **Rozmowy**: szukanie we wszystkich rozmowach Claude Code i Codex ze wszystkich projektów (`Ctrl+Alt+F`), zamknięte siatki i dawne rozmowy w Historii oraz eksport rozmowy do Markdown.
 - **Karty we własnym oknie**: przeciągnij siatkę, plik albo kartę bazy poza okno, np. na drugi monitor. Terminale pracują dalej, a zamknięcie okna oddaje kartę z powrotem.
@@ -72,7 +76,7 @@ francusku i portugalsku.
     <td align="center"><sub>Upuść plik w strefie przy krawędzi siatki</sub></td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/screenshots/palette.png" alt="Paleta poleceń z wynikami dla new: akcje projektów, folderów, siatek, szablonów, SSH, notatek, promptów i baz oraz nowe terminale" /></td>
+    <td width="50%"><img src="docs/screenshots/palette.png" alt="Paleta poleceń z wynikami dla new: prompty, agenci, czaty, projekty, terminale, siatki, szablony, SSH, notatki i bazy danych" /></td>
     <td width="50%"><img src="docs/screenshots/detached.png" alt="Siatka Development z czterema powłokami we własnym oknie z przyciskami Add i Attach back" /></td>
   </tr>
   <tr>
@@ -85,15 +89,18 @@ francusku i portugalsku.
 
 Naciśnij `Ctrl+Shift+A` albo użyj przełącznika na pasku tytułu. Agenci z drugiego trybu w tym czasie pracują dalej.
 
-- **Lista**: Twoi agenci z twarzami i tym, co powiedzieli ostatnio. Na górze ci, którzy Cię potrzebują.
-- **Czat**: jedna linia mówi, co agent robi teraz, a jego kroki to jeden wiersz, który możesz otworzyć. Gdy prosi o zgodę, zezwalasz albo odmawiasz nad polem wiadomości. Na poziomie **Auto** zwykła praca idzie bez pytań; skrypt, na który zezwalasz, może wywoływać inne pliki projektu, a te agent też może zmieniać. Pisz, gdy pracuje: wiadomość od razu trafia do rozmowy, a z `Ctrl+Enter` (`Cmd+Enter` na macOS) wyśle się, gdy agent skończy. Czat można rozgałęzić od wcześniejszej odpowiedzi.
-- **Obrazy i pliki**: wklej zrzut ekranu albo upuść plik, a agenta poproś, żeby pokazał Ci obraz albo dał plik.
+- **Lista**: Twoi agenci z twarzami i tym, co powiedzieli ostatnio, ze wszystkich projektów. Na górze ci, którzy Cię potrzebują: z czatów, terminali i automatyzacji.
+- **Czat**: jedna linia mówi, co agent robi teraz, a jego kroki to jeden wiersz, który możesz otworzyć. Czat można rozgałęzić od wcześniejszej odpowiedzi.
+- **Uprawnienia**: nowy czat zaczyna na poziomie **Auto**. Agent pracuje w projekcie bez pytania, a pyta przed wszystkim, co może zaszkodzić albo wychodzi poza projekt. Zezwalasz albo odmawiasz nad polem wiadomości. Skrypt, na który zezwalasz, może wywoływać inne pliki projektu, a te agent też może zmieniać.
+- **Pisz, gdy agent pracuje**: Claude Code, Codex i Pi dostają wiadomość od razu, a z `Ctrl+Enter` (`Cmd+Enter` na macOS) dopiero, gdy skończą. Inni agenci dostają ją, gdy skończą.
+- **Obrazy i pliki**: wklej zrzut ekranu albo upuść plik, a agenta poproś, żeby pokazał Ci obraz albo dał plik. Na Windowsie menu plusa robi też zrzut okna albo części ekranu, a przed wysłaniem możesz po nim rysować.
+- **Kontekst i pytania poboczne**: pierścień w polu wiadomości pokazuje, jak pełna jest rozmowa, a po kliknięciu możesz ją skompaktować. Przez `/btw` pytasz o czat obok niego i nic z tego do czatu nie trafia (Claude Code, Codex i Pi).
 - **Model i wysiłek**: jeden wybór w nagłówku czatu. unimux pamięta go dla każdego agenta.
 - **Z siatki do czatu i z powrotem**: rozmowę Claude Code albo Codex przeniesiesz między trybami przez **Otwórz jako czat** i **Otwórz w terminalu**.
-- **Własni agenci**: wybierz twarz i napisz, w czym agent ma pomagać, albo zacznij od gotowego. Karta **Agent** po prawej zmienia jego model, uprawnienia, umiejętności i instrukcje. Agent zapisuje się w formacie plików Claude Code: tylko w unimux, w projekcie albo dla wszystkich Twoich projektów.
-- **Grupy**: kliknij twarze kilku agentów i pisz do wszystkich. Jeden z nich prowadzi, a `@nazwa` wysyła wiadomość prosto do wybranego agenta.
+- **Własni agenci**: wybierz twarz i napisz, w czym agent ma pomagać. **Ustawienia agenta** po prawej zmieniają jego model, uprawnienia, instrukcje, umiejętności, powiadomienia, a na Windowsie głos. Agent zapisuje się w formacie plików Claude Code: tylko w unimux, w projekcie albo dla wszystkich Twoich projektów.
+- **Agenci i umiejętności** to strona z Twoimi na górze i gotowymi niżej: 19 agentów i 24 umiejętności, podzielone według tego, do czego służą. Dodaj je od razu albo najpierw zmień. Umiejętność to plik, który uczy agenta zadania; możesz napisać własną, a każdą da się wyłączyć.
+- **Grupy**: przeciągnij jednego agenta na drugiego i rozmawiaj z oboma w jednym czacie. Jeden z nich prowadzi, a `@nazwa` wysyła wiadomość prosto do wybranego agenta.
 - **Zaufane foldery**: przed pierwszą wiadomością w nowym folderze unimux pyta, czy mu ufasz, bo pliki projektu mogą sprawić, że agent uruchomi programy. Liczą się też foldery, którym już ufasz w Claude Code albo Codex.
-- **Umiejętności**: zobacz, napisz albo wyłącz to, co potrafią Twoi agenci, i dodaj gotowe umiejętności.
 - **Automatyzacje**: napisz, co ma się dziać i kiedy, albo ułóż to z promptów, warunków, Twoich zgód, powiadomień i skryptów. Nic nie ruszy samo, dopóki nie zapiszesz pierwszej. Automatyzacje działają tylko przy uruchomionym unimux i zużywają Twoją subskrypcję.
 - **Agenci uruchamiają agentów**: agent może przekazać pracę innym, w granicach limitów. unimux pyta Cię, gdy nowy agent miałby działać u innego dostawcy, w innym projekcie albo z większymi uprawnieniami.
 
@@ -101,15 +108,15 @@ Skrypt karty pulpitu albo automatyzacji uruchomi się dopiero wtedy, gdy zobaczy
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/screenshots/agent-chat.png" alt="Czat z Claude Code: kroki z różnicami w zmienionym pliku i udanymi testami oraz prośba o zgodę na polecenie z przyciskami Allow i Deny" /></td>
-    <td width="50%"><img src="docs/screenshots/threads.png" alt="Tryb Agent: lista agentów, a na górze czat i komórka terminala, które Cię potrzebują" /></td>
+    <td width="50%"><img src="docs/screenshots/agent-chat.png" alt="Czat z Claude Code: kroki z różnicami w zmienionym pliku i udanymi testami oraz prośba o zgodę na polecenie z przyciskami odmowy i zgody" /></td>
+    <td width="50%"><img src="docs/screenshots/threads.png" alt="Tryb Agent: na górze listy agentów automatyzacja, komórka terminala i czat, które Cię potrzebują, a w środku skończony czat" /></td>
   </tr>
   <tr>
     <td align="center"><sub>Czat: zmiana w pliku i polecenie, które czeka na zgodę</sub></td>
-    <td align="center"><sub>Kto Cię potrzebuje, z czatów i terminali</sub></td>
+    <td align="center"><sub>Kto Cię potrzebuje, z czatów, terminali i automatyzacji</sub></td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/screenshots/agent-editor.png" alt="Karta Agent agenta o nazwie reviewer: twarz, model, uprawnienia, umiejętności i instrukcje" /></td>
+    <td width="50%"><img src="docs/screenshots/agent-editor.png" alt="Ustawienia agenta o nazwie reviewer: twarz, model, uprawnienia, umiejętności i instrukcje" /></td>
     <td width="50%"><img src="docs/screenshots/workflows.png" alt="Edytor automatyzacji Prepare a release: recenzja zmian, warunek ze zgodą, opis wydania i powiadomienie" /></td>
   </tr>
   <tr>
@@ -118,12 +125,22 @@ Skrypt karty pulpitu albo automatyzacji uruchomi się dopiero wtedy, gdy zobaczy
   </tr>
 </table>
 
+### Głos
+
+Na Windowsie możesz mówić zamiast pisać: po polsku, angielsku, niemiecku, hiszpańsku, francusku i portugalsku.
+
+- **Dyktowanie**: mikrofon w polu wiadomości zapisuje to, co mówisz. Czytasz to, zanim wyślesz.
+- **Rozmowa**: rozmawiaj z agentem i słuchaj jego odpowiedzi. Trzymaj przycisk albo klawisz, gdy mówisz, albo pozwól mikrofonowi słuchać cały czas.
+- **Język mowy** ma własne ustawienie i nie zależy od języka aplikacji. Na początku jest to język Windowsa; zmienisz go tam, gdzie mówisz, albo w **Ustawienia > Głos**.
+- **Na Twoim komputerze**: rozpoznawanie i czytanie działa bez konta, a nagrania nigdzie nie są wysyłane. Pierwsze użycie pobiera modele.
+
 ### Na pulpicie komputera
 
-Na Windowsie mała pigułka u góry ekranu mówi, że agent pyta, skończył albo ma błąd, i przyjmuje krótką odpowiedź. Dok przy
-krawędzi ekranu ma twarze Twoich agentów, a kliknięcie otwiera mały czat. Ani pigułka, ani dok nie zabierają klawiatury
-programowi, w którym pracujesz, i można je ukryć. Na obu systemach unimux może zostać w tle po zamknięciu okna, startować
-razem z systemem i nie usypiać komputera, gdy agenci pracują.
+- **Wyspa** (Windows): mała pigułka u góry każdego ekranu, najwyżej trzech, mówi, kto pracuje, kto pyta, komu się nie udało i kto skończył, i przyjmuje krótkie odpowiedzi. Znika, gdy na tym ekranie z przodu jest unimux albo program na pełnym ekranie.
+- **Dok** (Windows): twarze Twoich agentów przy krawędzi ekranu. Kliknięcie otwiera mały czat.
+- **W tle**: na Windowsie i macOS unimux może zostać włączony po zamknięciu okna, startować razem z systemem i nie usypiać komputera, gdy agenci pracują.
+
+Wyspa i dok nigdy nie zabierają klawiatury programowi, w którym pracujesz, i możesz wyłączyć oba.
 
 ### Dostawcy
 
@@ -133,7 +150,7 @@ razem z systemem i nie usypiać komputera, gdy agenci pracują.
 
 ### Limity, użycie i koszty
 
-- **Pierścienie limitów** na lewym pasku pokazują, ile zostało z każdego limitu, a znacznik podpowiada równe tempo. Wskaż pierścień, aby zobaczyć wszystkie konta i godziny resetów. Zobaczysz tam też, że logowanie wygasło albo subskrypcja się skończyła lub nie jest opłacona.
+- **Pierścienie limitów**: na lewym pasku każdy dostawca, który podaje limity, ma pierścień. Pokazuje on limit, z którego zostało najmniej. Wskaż pierścień, aby zobaczyć wszystkie konta, wszystkie limity i godziny resetów. Zobaczysz tam też, że logowanie wygasło albo subskrypcja się skończyła lub nie jest opłacona.
 - **Kilka kont**: na Windowsie możesz zapisać kilka kont Claude i wybrać to, z którego korzysta Claude Code; kilka kont Codex działa na Windowsie i macOS.
 - **Switcher**: gdy z limitu 5-godzinnego albo tygodniowego zostaje mało (domyślnie 5% i 2%), przełącza Claude Code na zapisane konto z największym zapasem albo na to, którego limit tygodniowy resetuje się najwcześniej, od razu albo po Twoim potwierdzeniu. Po resecie wraca na konto podstawowe, a sesje zatrzymane przez zmianę konta same idą dalej.
 - **Ostrzeżenia o limitach**: powiadomienie, gdy zostanie mniej niż wybrana część limitu, i opcjonalnie, gdy limit znów jest dostępny.
@@ -141,15 +158,15 @@ razem z systemem i nie usypiać komputera, gdy agenci pracują.
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/screenshots/limits.png" alt="Widok pierścienia limitów: trzy konta Claude z planami, limitami 5-godzinnymi i tygodniowymi, godzinami resetów i włączonym automatycznym przełączaniem kont" /></td>
-    <td width="50%"><img src="docs/screenshots/usage.png" alt="Strona użycia z 30 dni: wartość według cen API, tokeny, trafienia w cache i zapłacona kwota, wykres dzienny Claude Code i Codex oraz tabela modeli" /></td>
+    <td width="50%"><img src="docs/screenshots/limits.png" alt="Karta pierścienia limitów: używane konto Claude z planem, tym, ile zostało z limitów, i godzinami resetów oraz dwa konta, na które można przełączyć" /></td>
+    <td width="50%"><img src="docs/screenshots/usage.png" alt="Strona użycia: ile zostało na czterech kontach oraz 30 dni użycia z wartością według cen API, tokenami, zapłaconą kwotą i wykresem dziennym Claude Code i Codex" /></td>
   </tr>
   <tr>
     <td align="center"><sub>Pierścienie limitów i wszystkie konta</sub></td>
-    <td align="center"><sub>Użycie: tokeny, ich wartość i to, co płacisz</sub></td>
+    <td align="center"><sub>Użycie: limity, tokeny, ich wartość i to, co płacisz</sub></td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/screenshots/providers.png" alt="Ustawienia, sekcja dostawców: domyślny dostawca i trzynastu połączonych agentów z wersjami, u jednego czeka aktualizacja" /></td>
+    <td width="50%"><img src="docs/screenshots/providers.png" alt="Ustawienia, sekcja dostawców: domyślny dostawca i zainstalowani agenci, u jednego czeka aktualizacja" /></td>
     <td width="50%"><img src="docs/screenshots/dashboard.png" alt="Pulpit sklepu: dzisiejsze zamówienia, testy, dane sklepu, wykres tygodnia, zwroty do sprawdzenia, lista na dziś i sprzedaż według kategorii" /></td>
   </tr>
   <tr>
@@ -170,7 +187,7 @@ razem z systemem i nie usypiać komputera, gdy agenci pracują.
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/screenshots/grid-dialog.png" alt="Okno nowej siatki z szablonem Review team: sześć układów i to, kto pracuje w komórkach" /></td>
+    <td width="50%"><img src="docs/screenshots/grid-dialog.png" alt="Okno nowej siatki z szablonem Review team: sześć liczb komórek i to, kto pracuje w każdej z czterech" /></td>
     <td width="50%"><img src="docs/screenshots/settings.png" alt="Ustawienia, sekcja Terminal i SSH: powłoka, motyw terminala SSH i przywracanie połączeń" /></td>
   </tr>
   <tr>
@@ -191,18 +208,18 @@ razem z systemem i nie usypiać komputera, gdy agenci pracują.
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/screenshots/ssh-session.png" alt="Dwie komórki SSH: połączona z wynikiem ls, paskiem statusu i kartą dysków oraz karta połączenia z pytaniem o zaufanie nowemu kluczowi hosta" /></td>
-    <td width="50%"><img src="docs/screenshots/sftp.png" alt="SFTP: pliki lokalne po lewej z zaznaczeniem prostokątem, serwer po prawej z wpisaną ścieżką i podpowiedziami folderów, zakończone wysyłki na dole" /></td>
+    <td width="50%"><img src="docs/screenshots/ssh-session.png" alt="Dwie komórki SSH: połączona z wynikiem ls, paskiem statusu i kartą procesora oraz karta połączenia z pytaniem o zaufanie nowemu kluczowi hosta" /></td>
+    <td width="50%"><img src="docs/screenshots/sftp.png" alt="SFTP: pliki lokalne po lewej z zaznaczeniem prostokątem, serwer po prawej z wpisaną ścieżką i podpowiedziami folderów" /></td>
   </tr>
   <tr>
     <td align="center"><sub>Komórki SSH: pasek statusu i karta połączenia</sub></td>
-    <td align="center"><sub>SFTP: dwa panele, wpisywane ścieżki, zaznaczanie prostokątem, transfery</sub></td>
+    <td align="center"><sub>SFTP: dwa panele, wpisywane ścieżki, zaznaczanie prostokątem</sub></td>
   </tr>
   <tr>
-    <td colspan="2"><img src="docs/screenshots/ssh.png" alt="SSH: hosty w grupach po lewej i szczegóły hosta web-1 po prawej" /></td>
+    <td colspan="2"><img src="docs/screenshots/ssh.png" alt="Szczegóły hosta SSH web-1 w panelu po prawej, obok siatki z agentami, powłoką i sesją SSH" /></td>
   </tr>
   <tr>
-    <td colspan="2" align="center"><sub>SSH: hosty, klucze, tożsamości i znane hosty</sub></td>
+    <td colspan="2" align="center"><sub>Szczegóły hosta obok siatki</sub></td>
   </tr>
 </table>
 
@@ -215,7 +232,7 @@ razem z systemem i nie usypiać komputera, gdy agenci pracują.
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/screenshots/git.png" alt="Git po lewej ze zmienionymi plikami i historią oraz diff pliku w środku" /></td>
+    <td width="50%"><img src="docs/screenshots/git.png" alt="Git po prawej ze zmienionymi plikami i historią oraz diff pliku w środku" /></td>
     <td width="50%"><img src="docs/screenshots/git-clone.png" alt="Okno klonowania repozytorium z adresem i nazwą folderu" /></td>
   </tr>
   <tr>
@@ -233,7 +250,7 @@ razem z systemem i nie usypiać komputera, gdy agenci pracują.
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/screenshots/database.png" alt="Tabela products w Postgresie z dwiema podświetlonymi zmianami do zapisu i drzewo połączeń z folderami Local, Files i Production" /></td>
+    <td width="50%"><img src="docs/screenshots/database.png" alt="Tabela products w Postgresie z dwiema podświetlonymi zmianami do zapisu i drzewo połączeń z folderami Files, Local i Production" /></td>
     <td width="50%"><img src="docs/screenshots/sql.png" alt="Edytor SQL z zapytaniem z JOIN, jego wynikiem i historią zapytań z ulubionym" /></td>
   </tr>
   <tr>
@@ -242,7 +259,7 @@ razem z systemem i nie usypiać komputera, gdy agenci pracują.
   </tr>
   <tr>
     <td width="50%"><img src="docs/screenshots/redis.png" alt="Przeglądarka kluczy Redis z drzewem kluczy catalog i otwartym haszem" /></td>
-    <td width="50%"><img src="docs/screenshots/db-connection.png" alt="Formularz połączenia Postgres tylko do odczytu: strona SSH i TLS z tunelem przez db-1 i wymaganym TLS" /></td>
+    <td width="50%"><img src="docs/screenshots/db-connection.png" alt="Ustawienia połączenia Postgres tylko do odczytu w panelu po prawej: przez host SSH db-1, z wymaganym TLS" /></td>
   </tr>
   <tr>
     <td align="center"><sub>Przeglądarka kluczy Redis</sub></td>
@@ -304,7 +321,7 @@ Aktualizacje nigdy nie instalują się bez Twojego kliknięcia. Znaczek na pasku
 
 1. Wybierz folder, w którym mają pracować agenci. Kolejne projekty dodasz tak samo albo przeciągając folder na panel Projekty.
 2. unimux pyta raz, od czego chcesz zacząć: **Porozmawiaj z agentem** albo **Pracuj w terminalu**. `Ctrl+Shift+A` (`Cmd+Shift+A` na macOS) przełącza między nimi w każdej chwili.
-3. Napisz, czego potrzebujesz. Ten, kto Cię potrzebuje, stoi na górze lewego panelu, z powodem; `Ctrl+K` znajdzie wszystko.
+3. Napisz, czego potrzebujesz. Ten, kto Cię potrzebuje, jest na górze lewego panelu, z powodem; `Ctrl+K` znajdzie wszystko.
 4. Naciśnij `Ctrl+Shift+G` (`Cmd+Shift+G` na macOS), gdy chcesz siatkę z kilkoma agentami.
 
 ## Skróty klawiszowe
