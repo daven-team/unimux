@@ -154,7 +154,7 @@ The island and the dock never take the keyboard from the program you work in, an
 
 - **Limit rings**: the left rail has a ring for each provider that tells its limits. It shows the limit with the least left. Point at a ring for every account, every limit and the time of each reset. It also says when a sign-in expired, or a subscription ended or is unpaid.
 - **Several accounts**: on Windows you can save several Claude accounts and choose the one Claude Code uses; several Codex accounts work on Windows and macOS.
-- **Switcher**: when little is left of the 5-hour or weekly limit (5% and 2% by default) it moves Claude Code to the saved account with the most room, or the one whose weekly limit resets soonest, right away or after you confirm. It comes back to your primary account after its reset, and sessions stopped by the account change are continued for you.
+- **Switcher**: turn it on, and when little is left of the 5-hour or weekly limit (5% and 2% by default) it moves Claude Code to the saved account with the most room, or the one whose weekly limit resets soonest, right away or after you confirm. It comes back to your primary account after its reset, and sessions stopped by the account change are continued for you. It can switch Codex accounts too.
 - **Limit warnings**: a notification when less than a share you choose is left, and optionally when a limit is available again.
 - **Usage**: tokens, their value at API prices and the cache hit rate over 7, 30 or 90 days, by model, project, agent and more, next to what you actually pay for your plans. Claude Code and Codex conversations already on your disk are counted too. The values are estimates, not a bill.
 
@@ -276,7 +276,7 @@ The island and the dock never take the keyboard from the program you work in, an
 - **Library** (`Ctrl+Shift+B`): notes and prompts in one list on the right, with shared search, tags and pins, for every project or one. A note can become a prompt and back, and either can be sent to a cell or a chat.
 - **Notes** (`Ctrl+Shift+O`): Markdown with highlighted code, checklists you tick in the preview, templates, a note as a full tab and quick capture of a terminal selection (`Ctrl+Shift+L`).
 - **Prompts**: reusable texts for one cell or the whole grid, with variables like `{{focus}}` or `{{focus:default}}` that are asked before pasting, plus `{{project}}`, `{{path}}`, `{{branch}}`, `{{date}}` and `{{clipboard}}`.
-- **Monitor**: the CPU and memory of every cell's processes and of the app itself, and ending a process inside a cell.
+- **Monitor**: the CPU and memory of every cell and chat and of the app itself, and ending a process inside a cell.
 
 <table>
   <tr>
@@ -288,10 +288,10 @@ The island and the dock never take the keyboard from the program you work in, an
     <td align="center"><sub>Editor with the find box</sub></td>
   </tr>
   <tr>
-    <td colspan="2"><img src="docs/screenshots/monitor.png" alt="Monitor panel listing every cell with its CPU and memory" /></td>
+    <td colspan="2"><img src="docs/screenshots/monitor.png" alt="Monitor panel on the right of the grid: the agents and shells of two grids and the app itself, with their CPU and memory" /></td>
   </tr>
   <tr>
-    <td colspan="2" align="center"><sub>Monitor: processes of every cell</sub></td>
+    <td colspan="2" align="center"><sub>Monitor: what each cell uses</sub></td>
   </tr>
 </table>
 
@@ -328,7 +328,7 @@ Updates are never installed without your click. A chip in the title bar offers a
 
 ## Keyboard shortcuts
 
-On macOS, use `Cmd` instead of `Ctrl` and `Option` instead of `Alt`. Every shortcut can be changed in **Settings > Shortcuts**.
+On macOS, use `Cmd` instead of `Ctrl` and `Option` instead of `Alt`; only `Ctrl+Tab` stays the same. Every shortcut can be changed in **Settings > Shortcuts**.
 
 | Shortcut | Action |
 |---|---|

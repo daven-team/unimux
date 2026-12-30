@@ -47,7 +47,7 @@ node scripts/capture-readme.mjs
 | `db-connection.png` | The settings of a connection in the panel on the right: through an SSH host, with TLS |
 | `library.png` | The Library on the right: notes and prompts in one list |
 | `find.png` | Editor with the find box |
-| `monitor.png` | Monitor panel with the CPU and memory of every cell |
+| `monitor.png` | Monitor panel with the CPU and memory of the agents, the shells and the app |
 
 To review a capture before replacing the tracked images, pass an output directory:
 

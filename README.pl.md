@@ -101,7 +101,7 @@ Naciśnij `Ctrl+Shift+A` albo użyj przełącznika na pasku tytułu. Agenci z dr
 - **Agenci i umiejętności** to strona z Twoimi na górze i gotowymi niżej: 19 agentów i 24 umiejętności, podzielone według tego, do czego służą. Dodaj je od razu albo najpierw zmień. Umiejętność to plik, który uczy agenta zadania; możesz napisać własną, a każdą da się wyłączyć.
 - **Grupy**: przeciągnij jednego agenta na drugiego i rozmawiaj z oboma w jednym czacie. Jeden z nich prowadzi, a `@nazwa` wysyła wiadomość prosto do wybranego agenta.
 - **Zaufane foldery**: przed pierwszą wiadomością w nowym folderze unimux pyta, czy mu ufasz, bo pliki projektu mogą sprawić, że agent uruchomi programy. Liczą się też foldery, którym już ufasz w Claude Code albo Codex.
-- **Automatyzacje**: napisz, co ma się dziać i kiedy, albo ułóż to z promptów, warunków, Twoich zgód, powiadomień i skryptów. Nic nie ruszy samo, dopóki nie zapiszesz pierwszej. Automatyzacje działają tylko przy uruchomionym unimux i zużywają Twoją subskrypcję.
+- **Automatyzacje**: napisz, co ma się dziać i kiedy, albo ułóż to z promptów, warunków, Twoich zgód, powiadomień i skryptów. Żadna nie ruszy bez Twojej zgody. Automatyzacje działają tylko przy uruchomionym unimux i zużywają Twoją subskrypcję.
 - **Agenci uruchamiają agentów**: agent może przekazać pracę innym, w granicach limitów. unimux pyta Cię, gdy nowy agent miałby działać u innego dostawcy, w innym projekcie albo z większymi uprawnieniami.
 
 Skrypt karty pulpitu albo automatyzacji uruchomi się dopiero wtedy, gdy zobaczysz jego dokładną treść i na niego zezwolisz. Po każdej zmianie unimux pyta od nowa.
@@ -152,7 +152,7 @@ Wyspa i dok nigdy nie zabierają klawiatury programowi, w którym pracujesz, i m
 
 - **Pierścienie limitów**: na lewym pasku każdy dostawca, który podaje limity, ma pierścień. Pokazuje on limit, z którego zostało najmniej. Wskaż pierścień, aby zobaczyć wszystkie konta, wszystkie limity i godziny resetów. Zobaczysz tam też, że logowanie wygasło albo subskrypcja się skończyła lub nie jest opłacona.
 - **Kilka kont**: na Windowsie możesz zapisać kilka kont Claude i wybrać to, z którego korzysta Claude Code; kilka kont Codex działa na Windowsie i macOS.
-- **Switcher**: gdy z limitu 5-godzinnego albo tygodniowego zostaje mało (domyślnie 5% i 2%), przełącza Claude Code na zapisane konto z największym zapasem albo na to, którego limit tygodniowy resetuje się najwcześniej, od razu albo po Twoim potwierdzeniu. Po resecie wraca na konto podstawowe, a sesje zatrzymane przez zmianę konta same idą dalej.
+- **Switcher**: włącz go, a gdy z limitu 5-godzinnego albo tygodniowego zostaje mało (domyślnie 5% i 2%), przełącza Claude Code na zapisane konto z największym zapasem albo na to, którego limit tygodniowy resetuje się najwcześniej, od razu albo po Twoim potwierdzeniu. Po resecie wraca na konto podstawowe, a sesje zatrzymane przez zmianę konta same idą dalej. Może też przełączać konta Codex.
 - **Ostrzeżenia o limitach**: powiadomienie, gdy zostanie mniej niż wybrana część limitu, i opcjonalnie, gdy limit znów jest dostępny.
 - **Użycie**: tokeny, ich wartość według cen API i odsetek trafień w cache z 7, 30 albo 90 dni, w podziale na modele, projekty, agentów i nie tylko, obok tego, co naprawdę płacisz za plany. Liczą się też rozmowy Claude Code i Codex, które już masz na dysku. To szacunki, a nie rachunek.
 
@@ -198,8 +198,8 @@ Wyspa i dok nigdy nie zabierają klawiatury programowi, w którym pracujesz, i m
 
 ### SSH i SFTP
 
-- **SSH** na lewym pasku: zapisane hosty w grupach, klucze (generowanie Ed25519, ECDSA, RSA albo post-kwantowych lub import), tożsamości i znane hosty. Klucze i hasła są szyfrowane przez Windows DPAPI albo pęk kluczy macOS i nigdy nie trafiają do agentów.
-- **Post-kwantowa wymiana kluczy** w komórkach, SFTP i tunelach baz danych, gdy zna ją serwer (OpenSSH 9.0 i nowsze): chroni przed ruchem nagranym dziś i odszyfrowanym później. Wskaż nazwę serwera na pasku statusu, aby zobaczyć, której używa połączenie.
+- **SSH** przy prawej krawędzi: zapisane hosty w grupach, klucze (generowanie Ed25519, ECDSA, RSA albo post-kwantowych lub import), tożsamości i znane hosty. Klucze i hasła są szyfrowane przez Windows DPAPI albo pęk kluczy macOS i nigdy nie trafiają do agentów.
+- **Post-kwantowa wymiana kluczy** w komórkach, SFTP i tunelach baz danych, gdy zna ją serwer (OpenSSH 9.0 i nowsze): chroni ruch nagrany dziś przed odszyfrowaniem w przyszłości. Wskaż nazwę serwera na pasku statusu, aby zobaczyć, której używa połączenie.
 - **Komórki SSH w dowolnej siatce** albo cała grupa otwarta jako siatka. Komórka łączy się za **kartą połączenia** z krokami, pytaniami o klucz hosta i hasło oraz logiem, a gdy się nie uda, ma **Połącz ponownie**.
 - **Pasek statusu** pod każdym połączonym terminalem SSH: serwer, jego procesor i pamięć oraz dysk, gdy kończy się na nim miejsce, ze szczegółami po najechaniu.
 - **W terminalu**: podpowiedzi poleceń z historii hosta i Twoich zapisanych promptów, dopełnianie **Tab** ścieżek, które naprawdę istnieją na serwerze, siedem motywów kolorów (także osobno dla hosta) i **Wysyłanie masowe** jednego polecenia do zaznaczonych sesji.
@@ -274,7 +274,7 @@ Wyspa i dok nigdy nie zabierają klawiatury programowi, w którym pracujesz, i m
 - **Biblioteka** (`Ctrl+Shift+B`): notatki i prompty na jednej liście po prawej, ze wspólnym szukaniem, tagami i przypinaniem, dla wszystkich projektów albo jednego. Notatkę zmienisz w prompt i odwrotnie, a jedno i drugie wyślesz do komórki albo do czatu.
 - **Notatki** (`Ctrl+Shift+O`): Markdown z kolorowanym kodem, listy zadań odhaczane w podglądzie, szablony, notatka jako pełna karta i szybkie zapisanie zaznaczenia z terminala (`Ctrl+Shift+L`).
 - **Prompty**: gotowe teksty dla jednej komórki albo całej siatki, ze zmiennymi jak `{{focus}}` albo `{{focus:domyślna}}`, o które aplikacja pyta przed wklejeniem, oraz `{{project}}`, `{{path}}`, `{{branch}}`, `{{date}}` i `{{clipboard}}`.
-- **Monitor**: procesor i pamięć procesów każdej komórki i samej aplikacji oraz kończenie procesu w komórce.
+- **Monitor**: procesor i pamięć każdej komórki, każdego czatu i samej aplikacji oraz kończenie procesu w komórce.
 
 <table>
   <tr>
@@ -286,10 +286,10 @@ Wyspa i dok nigdy nie zabierają klawiatury programowi, w którym pracujesz, i m
     <td align="center"><sub>Edytor z polem szukania</sub></td>
   </tr>
   <tr>
-    <td colspan="2"><img src="docs/screenshots/monitor.png" alt="Panel Monitor z procesami każdej komórki, ich procesorem i pamięcią" /></td>
+    <td colspan="2"><img src="docs/screenshots/monitor.png" alt="Panel Monitor po prawej stronie siatki: agenci i powłoki z dwóch siatek oraz sama aplikacja, z użyciem procesora i pamięci" /></td>
   </tr>
   <tr>
-    <td colspan="2" align="center"><sub>Monitor: procesy każdej komórki</sub></td>
+    <td colspan="2" align="center"><sub>Monitor: ile zużywa każda komórka</sub></td>
   </tr>
 </table>
 
@@ -315,7 +315,7 @@ Buildy nie są podpisane płatnym certyfikatem. Na Windowsie SmartScreen może w
 
 ### Aktualizacje
 
-Aktualizacje nigdy nie instalują się bez Twojego kliknięcia. Znaczek na pasku tytułu proponuje nową wersję, a **Ustawienia > Ogólne** sprawdzają ją od razu. Gdy agenci jeszcze pracują, aktualizacja może poczekać, aż skończą. Szczegóły w [aktualizacjach](docs/UPDATES.md) (po angielsku).
+Aktualizacje nigdy nie instalują się bez Twojego kliknięcia. Znaczek na pasku tytułu proponuje nową wersję, a kliknięcie numeru wersji na dole okna od razu jej szuka. Gdy agenci jeszcze pracują, aktualizacja może poczekać, aż skończą. Szczegóły w [aktualizacjach](docs/UPDATES.md) (po angielsku).
 
 ## Szybki start
 
@@ -326,7 +326,7 @@ Aktualizacje nigdy nie instalują się bez Twojego kliknięcia. Znaczek na pasku
 
 ## Skróty klawiszowe
 
-Na macOS zamiast `Ctrl` używasz `Cmd`, a zamiast `Alt` - `Option`. Każdy skrót można zmienić w **Ustawienia > Skróty**.
+Na macOS zamiast `Ctrl` używasz `Cmd`, a zamiast `Alt` - `Option`; tylko `Ctrl+Tab` zostaje bez zmian. Każdy skrót można zmienić w **Ustawienia > Skróty**.
 
 | Skrót | Działanie |
 |---|---|
@@ -355,7 +355,7 @@ Pełna lista: [skróty klawiszowe](docs/SHORTCUTS.md) (po angielsku).
 - [Agenci i narzędzia unimux](docs/MCP.md) (po polsku)
 - Po angielsku: [skróty klawiszowe](docs/SHORTCUTS.md), [statusy, alerty i konta AI](docs/ALERTS.md), [panel Git i zaufanie do repozytorium](docs/GIT.md), [połączenia SSH i SFTP](docs/SSH.md), [aktualizacje](docs/UPDATES.md), [który plik pobrać](docs/releases/DOWNLOADS.md), [development i architektura](docs/DEVELOPMENT.md)
 
-Notki każdej wersji są w [docs/releases](docs/releases) i na stronie [Releases](https://github.com/daven-team/unimux/releases); aplikacja pokazuje je w **Plik > Co nowego**.
+Notki każdej wersji są w [docs/releases](docs/releases) i na stronie [Releases](https://github.com/daven-team/unimux/releases); aplikacja pokazuje je w **Co nowego** na dole po prawej.
 
 ## Budowanie ze źródeł
 
