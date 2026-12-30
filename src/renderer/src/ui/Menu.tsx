@@ -61,7 +61,11 @@ export function Menu({ items, onClose, ariaLabel, anchor = null, placement = 'bo
   useLayoutEffect(() => {
     const el = ref.current;
     if (!floating || !anchor || !el) return;
-    const at = placePopover(anchor, { width: el.offsetWidth, height: el.offsetHeight }, { width: window.innerWidth, height: window.innerHeight }, placement);
+    // The buttons of the window stay free, but for the menus of the title bar itself.
+    const bar = document.querySelector('.titlebar')?.getBoundingClientRect().bottom ?? 0;
+    const top = anchor.top >= bar ? bar : 0;
+    el.style.setProperty('--menu-top', `${top}px`);
+    const at = placePopover(anchor, { width: el.offsetWidth, height: el.offsetHeight }, { width: window.innerWidth, height: window.innerHeight, top }, placement);
     setPosition({ x: at.x, y: at.y });
   }, [floating, anchor, placement]);
 

@@ -125,6 +125,22 @@ describe('menus', () => {
     await act(async () => { item.click(); });
     expect([copy.mock.calls.length, document.querySelector('[data-testid="context-menu"]')]).toEqual([1, null]);
   });
+  it('leaves the title bar free, but for the menus of the bar itself', async () => {
+    const bar = document.body.appendChild(document.createElement('div'));
+    bar.className = 'titlebar';
+    bar.getBoundingClientRect = () => ({ bottom: 36 }) as DOMRect;
+    await mount(h(ui.ContextMenuHost));
+    const opens = async (y: number) => {
+      await act(async () => { ui.openMenu(20, y, [{ id: 'copy', label: 'Kopiuj' }]); });
+      const { style } = document.querySelector<HTMLElement>('[data-testid="context-menu"]')!;
+      return [style.top, style.getPropertyValue('--menu-top')];
+    };
+    try {
+      expect([await opens(41), await opens(12)]).toEqual([['44px', '36px'], ['12px', '0px']]);
+    } finally {
+      bar.remove();
+    }
+  });
   it('opens a submenu with Right, closes it with Left or Esc and keeps the menu open', async () => {
     const deep = vi.fn(); const onClose = vi.fn();
     await mount(h(ui.Menu, { onClose, autoFocus: 'first', items: [{ id: 'more', label: 'More', submenu: [{ id: 'deep', label: 'Deep', onSelect: deep }] }, { id: 'other', label: 'Other' }] }));

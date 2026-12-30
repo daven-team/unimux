@@ -107,6 +107,8 @@ describe('placePopover', () => {
   });
   it('stays 8 px inside the viewport', () => {
     expect(ui.placePopover(anchor, { width: 950, height: 50 }, { width: 1000, height: 800 }, 'bottom-start').x).toBe(42);
+    // Without room on either side it goes no higher than what is not free there.
+    expect(ui.placePopover(anchor, { width: 200, height: 150 }, { width: 1000, height: 200, top: 36 }, 'bottom-start').y).toBe(44);
   });
 });
 
