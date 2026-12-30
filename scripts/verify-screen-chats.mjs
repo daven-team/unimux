@@ -158,6 +158,11 @@ async function main() {
 
   // The small chat, in German and in light.
   await setting({ language: 'de', appearance: { theme: 'light' } });
+  // A chat opens in the dock, and in the main window while there is none. The dock waits until nobody types or clicks on this
+  // computer, at most half a minute.
+  let look;
+  for (const end = Date.now() + 60000; !(look = await bridgeCall(page.evaluate, 'desk', { look: true })).dock?.visible && Date.now() < end;) await sleep(200);
+  expect(look.dock?.visible, 'the dock is there');
   await page.evaluate(`window.mc.desk.openAttention(${js({ kind: 'thread', threadId: second })}).then(() => 0)`);
   const smallTarget = async () => (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find((t) => t.url.includes('desk-chat.html'));
   for (const end = Date.now() + 20000; !await smallTarget() && Date.now() < end;) await sleep(50);
