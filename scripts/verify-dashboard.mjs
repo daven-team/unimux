@@ -132,11 +132,16 @@ async function mouse(type, { x, y }) {
 /** Drags the grip of a card down by `rows` rows of the grid (136 px and a gap of 16) and holds it; answers where it is. */
 async function dragGrip(cardId, rows) {
   const grip = element(`dashboard-grip-${cardId}`);
-  await ev(`(${grip}.scrollIntoView({ block: 'center' }), true)`);
-  // A card that was moved glides to its place first.
-  await until(`${element(`dashboard-card-${cardId}`)}.closest('[data-card]').getAnimations({ subtree: true }).length === 0`, 'the card in its place', 5000);
-  await sleep(200);
-  const from = await ev(`(() => { const b = ${grip}.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; })()`);
+  // A card that was moved glides to its place, away from under the scrolled page: until the grip stands still where it can be hit.
+  let from = null;
+  for (let still = 0, tries = 0; still < 3; tries++) {
+    assert(tries < 100, 'the grip never stood still in the window');
+    const now = await ev(`(() => { const b = ${grip}.getBoundingClientRect(); const at = { x: b.left + b.width / 2, y: b.top + b.height / 2 }; return { ...at, isHit: ${grip}.contains(document.elementFromPoint(at.x, at.y)) }; })()`);
+    if (!now.isHit) await ev(`(${grip}.scrollIntoView({ block: 'center' }), true)`);
+    still = now.isHit && from?.x === now.x && from.y === now.y ? still + 1 : 0;
+    from = { x: now.x, y: now.y };
+    await sleep(100);
+  }
   if (page.send) await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...from });
   await mouse('down', from);
   const at = { ...from };
