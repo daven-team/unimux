@@ -40,9 +40,13 @@ beforeAll(async () => {
   vi.stubGlobal('mc', mc);
   document.documentElement.lang = 'en';
   const load = (path: string) => import(/* @vite-ignore */ base + path);
-  [dialog, scriptText, host, queue, toasts] = await Promise.all([
-    load('dashboard/ConsentDialog'), load('dashboard/scriptText'), load('dashboard/ConsentDialogHost'), load('dashboard/consentQueue'), load('ui/Toast'),
-  ]);
+  // One after another: asked for twice at once (here and by the host), the queue could be loaded a second time when an answer
+  // of the test server came late, and the questions then went to a queue nobody shows.
+  dialog = await load('dashboard/ConsentDialog');
+  scriptText = await load('dashboard/scriptText');
+  host = await load('dashboard/ConsentDialogHost');
+  queue = await load('dashboard/consentQueue');
+  toasts = await load('ui/Toast');
   h = (await import('react')).createElement;
   queue.initConsentQueue();
 }, 60000);
