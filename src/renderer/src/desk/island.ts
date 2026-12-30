@@ -149,7 +149,8 @@ listen<IslandView>('desk:island', (view, { box }) => {
   if (view.lang) page.lang = view.lang;
   placed = [];
   const { width, height, x, y } = box;
-  root.style.clipPath = `inset(${y}px ${window.innerWidth - x - width}px ${window.innerHeight - y - height}px ${x}px round ${Math.min(height / 2, 20)}px)`;
+  // From the left and the top alone: on a display of another scale the page hears of its shape before it has its new size.
+  root.style.clipPath = `inset(${y}px calc(100% - ${x + width}px) calc(100% - ${y + height}px) ${x}px round ${Math.min(height / 2, 20)}px)`;
   // The window of the chat lies on it: here is only the shape, and above the chat who uses a program.
   document.body.classList.toggle('has-chat', view.chat === true);
   page.classList.toggle('is-tucked', view.tucked === true);
@@ -157,7 +158,7 @@ listen<IslandView>('desk:island', (view, { box }) => {
     [drawn, node] = [view.v, undefined];
     root.replaceChildren(...some(view.kind === 'control' && pill(view)));
     isOnScreen(view.v);
-    return;
+    return true;
   }
   // The same view on another outline: what lies under the pointer stays what it is.
   if (view.v !== drawn || !node) {
@@ -167,13 +168,18 @@ listen<IslandView>('desk:island', (view, { box }) => {
     root.replaceChildren(node);
   }
   // Behind a window only its handle is there, and nothing of the view.
-  if (view.tucked) return;
+  if (view.tucked) return true;
   changedAt = performance.now();
-  const needs = node.getBoundingClientRect();
-  const size = { width: Math.ceil(needs.width), height: Math.ceil(needs.height) };
+  // Its own size, and not the one it has on its way in, where all of it is still smaller.
+  const needs = getComputedStyle(node);
+  const [wide, high] = [needs.width, needs.height].map((length) => Math.ceil(parseFloat(length) || 0));
+  const size = { width: wide, height: high };
   if (size.width !== width || size.height !== height) tell({ what: 'size', v: view.v, ...size });
   // Its buttons count from the moment the user can see all of it.
-  if (size.width <= width && size.height <= height) isOnScreen(view.v);
+  const fits = size.width <= width && size.height <= height;
+  if (fits) isOnScreen(view.v);
+  // Rust centres it: it may be a pixel wider.
+  return fits && width - size.width < 2 && height - size.height < 2;
 });
 root.addEventListener('contextmenu', () => tell({ what: 'menu' }));
 

@@ -165,8 +165,9 @@ function moveTo(away: number, seatNode: HTMLElement | null): void {
   const inward = document.body.classList.contains('is-left') ? -away : away;
   panel.style.transform = away ? `translateX(${inward}px)` : '';
   const top = seatNode ? strip.top + seatNode.offsetTop - PEEK_SPACE_PX : 0;
-  const below = seatNode ? window.innerHeight - strip.top - seatNode.offsetTop - SEAT_PX - PEEK_SPACE_PX : 0;
-  panel.style.clipPath = `inset(${top}px 0px ${below}px 0px)`;
+  // Not by the height the page has now, which it may be about to lose (see island.ts).
+  const below = seatNode ? `calc(100% - ${strip.top + seatNode.offsetTop + SEAT_PX + PEEK_SPACE_PX}px)` : '0px';
+  panel.style.clipPath = `inset(${top}px 0px ${below} 0px)`;
 }
 
 /** Goes to the place of `next` in one movement; Rust cuts the window once it has ended and before the next one begins. */

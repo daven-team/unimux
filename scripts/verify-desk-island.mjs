@@ -9,7 +9,11 @@
 //   node scripts/verify-desk-island.mjs --displays   only the two displays
 //   node scripts/verify-desk-island.mjs --table      only who has the top of a display: every case on two displays of two scales
 //   node scripts/verify-desk-island.mjs --menu       only the menu of the pill
+//   node scripts/verify-desk-island.mjs --shapes     only the shape of the window at 100, 125, 150 and 200 %: on its way in too
+//   node scripts/verify-desk-island.mjs --signs      only what an agent does, step by step
+//   node scripts/verify-desk-island.mjs --covered    only the pill of the control under windows of others
 //   node scripts/verify-desk-island.mjs --quarter    a quarter of an hour of swapped windows: no island comes or goes by itself
+//   node scripts/verify-desk-island.mjs --restless   everything that only passes by, for some minutes: every change has its reason
 //   node scripts/verify-desk-island.mjs --numbers    what it costs while an agent works and at rest, with one display and with two,
 //                                                    and how fast it says something
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
@@ -68,7 +72,7 @@ function seedCell(run) {
 class IslandRun extends DeskRun {
   async open() {
     // A message without a scenario of its own gets a long answer.
-    const long = pacedScenario(this.root, 'slow-stream', LONG_RATE).file;
+    const long = process.argv.includes('--signs') ? stepsFile(this.root) : pacedScenario(this.root, 'slow-stream', LONG_RATE).file;
     await this.start({ env: { MC_FAKE_PROVIDERS: await fakeProvidersDir(), UNIMUX_FAKE_SCENARIO_FILE: long, ...seedCell(this) } });
     this.main = await mainControl({ evaluate: this.page.evaluate });
     // Away from the place of the island, and behind the program the user works in.
@@ -78,7 +82,7 @@ class IslandRun extends DeskRun {
     this.thread = (await this.chat('start', { projectId: this.seed.projectId, provider: 'claude', permission: 'ask' })).thread.id;
   }
   /** What is true of the desktop; `idle`: for how long nobody touched the computer. Its windows wait for a pause. */
-  at({ idle = 5000, mine = false }) { return this.desk({ sky: { top: true, idle, mine, monitors: this.monitors } }); }
+  at({ idle = 5000, mine = false }) { return this.desk({ sky: { top: true, idle, mine, monitors: this.monitors, shell: this.desktop.child.pid } }); }
   async chat(method, ...args) {
     const answer = await this.page.evaluate(`window.mc.chat.${method}(...${js(args)})`);
     if (answer?.ok === false) throw new Error(`chat.${method}: ${js(answer)}`);
@@ -160,6 +164,12 @@ class IslandRun extends DeskRun {
     this.told = all.length;
     return news;
   }
+}
+
+/** What the app wrote about the windows that came and went. */
+function reasons(run) {
+  const file = join(run.root, 'data', 'crash.log');
+  return existsSync(file) ? readFileSync(file, 'utf8').split('\n').filter((line) => / info desk-(island|dock)/.test(line)) : [];
 }
 
 /** An agent works, whatever its sign says. */
@@ -322,9 +332,15 @@ async function answeredElsewhere(run) {
   await run.leave();
 }
 
-async function cell(run) {
+/** Where the CLI of the cell tells what it does. */
+async function hooksOf(run) {
   const { cell: urls, token } = await run.main.bridge('hooks', { cell: CELL });
-  const hook = (event, body) => fetch(urls.headerUrl.replace('/EVENT/', `/${event}/`), { method: 'POST', headers: { authorization: `Bearer ${token}` }, body: js(body) });
+  return { base: urls.headerUrl, headers: { authorization: `Bearer ${token}` } };
+}
+
+async function cell(run) {
+  const { base, headers } = await hooksOf(run);
+  const hook = (event, body) => fetch(base.replace('/EVENT/', `/${event}/`), { method: 'POST', headers, body: js(body) });
   const screen = `(() => { const e = window.__mc.terminals.entries.get(${js(CELL)}); const b = e?.term.buffer.active; return b ? Array.from({ length: e.term.rows }, (_, y) => b.getLine(b.baseY + y)?.translateToString(true) ?? '').join('\\n') : ''; })()`;
   await waitFor(run.page, `${screen}.includes('1. Yes')`, 20000, 'the dialog in the cell');
   await hook('prompt', { prompt: 'x' });
@@ -484,9 +500,10 @@ async function displays(run) {
   run.monitors = both.slice(0, 1);
   await run.at({});
   await only('island', 'the second one is unplugged: its island is gone');
-  await sleep(1500);
-  expect(await chat.evaluate(`${field}?.value`) === 'Half a sentence', 'what was typed in the chat there is still in it');
-  expect(await run.desktop.ask('hit', Math.round(half / 2), 300) === window, 'and the chat lies in the island of the first one');
+  // It could be back in a moment: the chat waits as long as its island.
+  const moved = await until(() => run.desktop.ask('hit', Math.round(half / 2), 300), (at) => at === window, 6000);
+  expect(moved === window, 'the chat lies in the island of the first one');
+  expect(await chat.evaluate(`${field}?.value`) === 'Half a sentence', 'and what was typed there is still in it');
   await chat.evaluate(`document.querySelector(${js(tid('small-chat-close'))}).click()`);
   chat.close();
   await run.settle(await run.request(), 'deny');
@@ -612,6 +629,420 @@ async function quarter(run) {
   expect(late.length === 0 && leaves.length <= Math.ceil(swaps / 2), `the first one: it goes only when unimux comes (${js(late)})`);
 }
 
+/** What only passes by: its class, its place on a display (`null`: all of it), for how long at the least and at the most, how. */
+const PASSING = {
+  'Start or the search': ['Windows.UI.Core.CoreWindow', null, [400, 2500], 'front top'],
+  'Alt+Tab': ['XamlExplorerHostIslandWindow', null, [300, 1800], 'front top'],
+  'a notification of Windows': ['Windows.UI.Core.CoreWindow', [500, 700, 380, 180], [2500, 3500], 'top'],
+  'a menu': ['#32768', [250, 0, 460, 300], [500, 2500], 'top'],
+  'a tip': ['tooltips_class32', [400, 4, 180, 24], [500, 2500], 'top'],
+  'something that is dragged': ['SysDragImage', [300, 0, 300, 200], [500, 2500], 'top'],
+  'a window nobody can see': ['Ghost', null, [1000, 3000], 'alpha=0 front'],
+  'a cloaked window': ['Ghost', null, [1000, 3000], 'cloak front'],
+  'a tool for pictures of the screen': ['Glass', null, [1000, 2500], 'glass front'],
+  'a window for a blink': ['Splash', null, [30, 250], 'front'],
+  'the island of another unimux': ['UnimuxDesk', [250, 0, 460, 200], [1500, 3000], 'top tool'],
+};
+const TIMES = 6;
+
+/** Whatever passes by, no island goes or comes; and what has a reason is in the log with it. */
+async function restless(run) {
+  const [width, height] = await run.desktop.ask('come');
+  const half = Math.floor(width / 2);
+  const { headers, base } = await hooksOf(run);
+  const hook = (event) => fetch(base.replace('/EVENT/', `/${event}/`), { method: 'POST', headers, body: js(event === 'prompt' ? { prompt: 'x' } : {}) });
+  await hook('prompt');
+  const { scale } = (await run.look((l) => l.island?.visible, 45000)).island;
+  const both = [0, 1].map((n) => ({ name: `made-${n}`, at: [n * half, 0, half, height], work: [n * half, 0, half, height - 48], scale }));
+  const set = (monitors, more = {}) => { run.monitors = monitors; return run.desk({ sky: { top: true, idle: 5000, mine: false, monitors, shell: run.desktop.child.pid, ...more } }); };
+  await set(both);
+  await run.look((all) => all['island-1']?.visible, 20000);
+  // The second display is full of a program, the first one is free.
+  await run.desktop.ask('come', half, 0, half, height - 48);
+  await sleep(4000);
+  let seed = 7;
+  const random = (most) => (seed = seed * 16807 % 2147483647) % most;
+  const between = ([least, most]) => least + random(most - least + 1);
+  const pass = (what, n) => {
+    const [name, at, ms, how] = PASSING[what];
+    const [x, y, w, h] = at ?? [0, 0, half, height];
+    const time = between(ms);
+    return run.desktop.ask('pass', name, n * half + x, y, w, h, time, how).then(() => time);
+  };
+  const [lines, all] = [[], []];
+  /** Only what the user would see: the orders say it in every build, the reasons only this one. */
+  const seen = async (what, wanted = 0) => {
+    await sleep(2600);
+    const { orders, changes = [] } = await run.desk({ take: true });
+    const gone = orders.filter((order) => /^(leave|destroy|hide|build) desk-island/.test(order));
+    const times = gone.filter((order) => order.startsWith('leave')).length || Math.min(gone.length, 1);
+    const own = changes.filter(({ from }) => from.startsWith('desk-island'));
+    all.push(...changes);
+    lines.push([what, times, own.map(({ from, is, why }) => `${from} ${is} ${why}`)]);
+    expect(times === wanted && (wanted > 0 || own.length === 0), `${what}: away ${times} times (${js(own.map(({ is, why }) => `${is} ${why}`))})`);
+  };
+  const began = Date.now();
+  await run.desk({ take: true });
+  const hold = async (kind, asleep) => {
+    await run.desk({ hold: { island: [views.island[kind], views.island[kind]], ...(asleep ? { asleep } : {}) } });
+    await sleep(3000);
+    await run.desk({ take: true });
+  };
+  for (const what of Object.keys(PASSING)) {
+    for (let n = 0; n < TIMES; n++) await sleep(await pass(what, n % 2) + 150 + random(700));
+    await seen(what);
+  }
+
+  // Any program may give its window the name of one of the system: then it is a film like any other.
+  await set(both, { shell: 1 });
+  await run.desktop.ask('pass', 'Windows.UI.Core.CoreWindow', 0, 0, half, height, 3000, 'front', 'top');
+  await sleep(3000);
+  await set(both);
+  await seen('a program that calls its window like one of the system', 1);
+
+  // One that puts itself above all others: Windows tells nobody.
+  const above = () => run.desktop.ask('hit', Math.round(half / 2), Math.round(24 * scale));
+  const own = (await run.desk({ look: true })).island.window;
+  const other = await run.desktop.ask('pass', 'Topper', 250, 0, 460, 200, 6000, 'top');
+  expect(await above() === other, 'a window that stays on top lies over the island');
+  const back = await until(above, (window) => window === own, 4000) === own;
+  lines.push(['below another window that stays on top', back ? 0 : 1, []]);
+  expect(back, 'a moment later the island is on top again');
+  await sleep(4000);
+  await seen('another window that stays on top');
+
+  for (let n = 0; n < 2 * TIMES; n++) {
+    await set(both, { mine: n % 2 === 0 });
+    await sleep(100 + random(900));
+  }
+  await set(both);
+  await seen('the keyboard goes to unimux and back');
+
+  for (let n = 0; n < TIMES; n++) {
+    await set(both.slice(0, 1));
+    await sleep(100 + random(500));
+    // Some come back under another name.
+    await set(n % 2 ? both : [both[0], { ...both[1], name: 'made-again' }]);
+    await sleep(400 + random(1500));
+  }
+  await set(both);
+  await sleep(2600);
+  {
+    const { orders, changes = [] } = await run.desk({ take: true });
+    const built = orders.filter((order) => /^(build|destroy) desk-island/.test(order));
+    all.push(...changes);
+    lines.push(['displays that go and come', built.length, changes.map(({ from, is, why }) => `${from} ${is} ${why}`)]);
+    expect(built.length === 0 && changes.every(({ from }) => from === 'desk-island-1'), `displays that go and come: no island is built again and the first one stays (${js([built, changes])})`);
+  }
+
+  for (let n = 0; n < TIMES; n++) {
+    await set(both, { locked: true });
+    await sleep(50 + random(250));
+    await set(both);
+    await sleep(300 + random(900));
+  }
+  await seen('a lock for a blink');
+
+  // The own windows: the card, the menu and the chat.
+  const page = await run.pill();
+  for (let n = 0; n < 3; n++) {
+    await run.point(true);
+    await sleep(900);
+    await run.point(false);
+    await sleep(700);
+  }
+  await run.click(PILL, 0, 'right');
+  await waitFor(page, `document.querySelectorAll(${js(ROW)}).length > 0`, 5000, 'the menu');
+  await sleep(2500);
+  await run.desktop.ask('come', half, 0, half, height - 48);
+  await run.point(false);
+  await run.play('approval');
+  await run.says('approval');
+  await run.card(answer('show'));
+  await run.click(answer('show'));
+  const chat = await run.pageOf('desk-chat.html');
+  await waitFor(chat, `!!document.querySelector(${js(tid('small-chat-close'))})`, 15000, 'the chat');
+  await sleep(3000);
+  await chat.evaluate(`document.querySelector(${js(tid('small-chat-close'))}).click()`);
+  chat.close();
+  await run.settle(await run.request(), 'deny');
+  await run.leave();
+  await seen('its own card, menu and chat');
+
+  // An agent that works and is ready in quick turns: its sign changes, the words come once.
+  await run.popups();
+  await hook('stop');
+  await sleep(10000);
+  let [words, was] = [0, false];
+  const listen = async (ms) => {
+    for (const end = Date.now() + ms; Date.now() < end; await sleep(80)) {
+      const is = (await run.inside(`document.getElementById('view').innerText`).catch(() => '')).includes('Reviewer');
+      if (is && !was) words++;
+      was = is;
+    }
+  };
+  for (let n = 0; n < TIMES; n++) {
+    await hook('prompt');
+    await listen(2500);
+    await hook('stop');
+    await listen(2500);
+  }
+  lines.push(['words of an agent that works and is ready', words, []]);
+  expect(!(await run.popups()).includes('loud'), 'and no notification pops up in its place');
+  expect(words <= 1, `works and is ready ${TIMES} times in a row: told in words ${words} times`);
+  await hook('prompt');
+  await seen('an agent that works and is ready');
+
+  // Asleep nothing that passes by makes a line of the pill.
+  await run.desktop.ask('come', half + 100, 500, 300, 200);
+  await hold('rest', true);
+  const stands = async (n) => {
+    const { [n ? 'island-1' : 'island']: island } = await run.desk({ look: true });
+    return island?.visible ? island.rect[3] > 10 ? 'pill' : 'line' : 'away';
+  };
+  const first = [await stands(0), await stands(1)];
+  for (const what of Object.keys(PASSING)) for (const n of [0, 1]) await sleep(await pass(what, n) + 300);
+  await seen('asleep, all of them');
+  const last = [await stands(0), await stands(1)];
+  lines.push(['asleep: a line at the edge', last.filter((is) => is === 'line').length, []]);
+  expect(js([first, last]) === js([['pill', 'pill'], ['pill', 'pill']]), `asleep the pills stay pills (${js([first, last])})`);
+
+  // And what is a reason: unimux has the display for longer than the island is kept.
+  await hold('asks');
+  await run.main.setBounds({ x: 0, y: 0, width: half / scale, height: (height - 48) / scale });
+  await set(both, { mine: true });
+  await sleep(63000);
+  await run.main.setBounds({ x: 0, y: 240, width: 860, height: 500 });
+  await set(both);
+  await run.look((l) => l.island?.visible, 10000);
+  const again = await run.pill();
+  expect((await again.evaluate(`document.getElementById('view').innerText`)).length > 0, 'built again after a minute it has its words when it comes');
+  await seen('unimux for a minute', 1);
+
+  console.log(`     ${Math.round((Date.now() - began) / 1000)} s`);
+  for (const [what, times, whys] of lines) console.log(`     ${String(times).padStart(3)}  ${what}${whys.length ? `  ${js(whys)}` : ''}`);
+  const written = reasons(run).filter((line) => line.includes(' desk-island'));
+  console.log(written.slice(-6).map((line) => `     ${line}`).join('\n'));
+  const mine = all.filter(({ from }) => from.startsWith('desk-island')).length;
+  expect(mine > 0 && written.length >= mine, `every change is in the log with its reason (${written.length} lines, ${mine} changes)`);
+  expect(!written.some((line) => /Splash|Ghost|Glass|program \w+\.exe/.test(line)), 'and no name of a window');
+  await run.desk({ hold: null });
+  run.monitors = undefined;
+  await run.main.setBounds({ x: 0, y: 240, width: 860, height: 560 });
+  await run.at({});
+}
+
+/** What the page says of itself: the box it is cut to, and the size of what it draws. */
+const BOX = `(() => {
+  const view = document.getElementById('view');
+  const node = view.firstElementChild;
+  // How far it is cut from each side of the page as large as that is now; the same on both sides is written once.
+  const sides = view.style.clipPath.split('round')[0].match(/calc\\([^)]*\\)|[\\d.]+px/g);
+  const [top, right, bottom, left = right] = sides.map((one, n) => (one.startsWith('calc') ? [innerHeight, innerWidth][n % 2] - one.match(/([\\d.]+)px/)[1] : parseFloat(one)));
+  const { width, height } = getComputedStyle(node);
+  return { box: [left, top, innerWidth - left - right, innerHeight - top - bottom], needs: [width, height].map(parseFloat), dpr: devicePixelRatio, isOld: node === window.__old };
+})()`;
+/** Looks at every frame from the word that it goes until it stands, and holds it in the middle of its way in for a picture. */
+const WATCH = (holds) => `(() => {
+  window.__seen = [];
+  const { classList } = document.body;
+  let begins = 0;
+  const look = () => {
+    const isAway = classList.contains('is-away');
+    if (isAway) begins = 0;
+    else {
+      begins ||= performance.now();
+      window.__seen.push({ at: Math.round(performance.now() - begins), opacity: Number(getComputedStyle(document.body).opacity), ...${BOX} });
+      if (${holds} && !window.__held) {
+        window.__held = document.body.getAnimations();
+        window.__held.forEach((one) => { one.pause(); one.currentTime = 90; });
+      }
+    }
+    if (window.__seen !== null) requestAnimationFrame(look);
+  };
+  requestAnimationFrame(look);
+})()`;
+const SCALES = [1, 1.25, 1.5, 2];
+
+/** The window is never cut smaller than what the page draws: on its way in, as a card, when that grows, and at another scale. */
+async function shapes(run) {
+  const [width, height] = await run.desktop.ask('come', 0, 0, 100, 100);
+  const half = Math.floor(width / 2);
+  const beside = [half - 200, height - 200, 400, 150];
+  await run.desktop.ask('come', ...beside);
+  const NAMES = ['island', 'island-1'];
+  let v = 5000;
+  const { asks, ask, question, menu: rows, ready: done } = views.island;
+  let held;
+  /** Another view on both: what is there now is the old one. */
+  const hold = async (view) => {
+    if (held === view) return;
+    held = view;
+    for (const name of NAMES) await run.desk({ run: name, script: `void (window.__old = document.getElementById('view').firstElementChild)` }).catch(() => undefined);
+    await run.desk({ hold: { island: [0, 1].map(() => ({ ...view, v: ++v })) } });
+  };
+  const on = (name, script) => run.desk({ run: name, script });
+  const wrong = [];
+  /** What it needs fits into its box, and the window takes the pointer just inside of every edge and not beside it. */
+  const whole = async (name, scale, what) => {
+    const fits = (at) => at && !at.isOld && at.dpr === scale && at.needs.every((need, n) => need > 0 && need <= at.box[2 + n] + 0.01 && at.box[2 + n] - need < 2);
+    const at = await until(() => on(name, BOX).catch(() => null), fits, 6000);
+    // The way of the outline to its new shape.
+    await sleep(400);
+    const { rect, window } = (await run.desk({ look: true }))[name] ?? {};
+    if (!fits(at) || !rect) return wrong.push([what, name, scale, at]);
+    const [x, y, w, h] = at.box.map((one) => one * scale);
+    const [cx, cy, by] = [rect[0] + x + w / 2, rect[1] + y + h / 2, 3];
+    const points = { left: [rect[0] + x, cy, 1, 0], right: [rect[0] + x + w, cy, -1, 0], top: [cx, rect[1] + y, 0, 1], bottom: [cx, rect[1] + y + h, 0, -1] };
+    for (const [edge, [px, py, dx, dy]] of Object.entries(points)) {
+      const hit = (far) => run.desktop.ask('hit', Math.round(px + dx * far), Math.round(py + dy * far));
+      const [inside, outside] = [await hit(by), await hit(-by)];
+      if (inside !== window || outside === window) wrong.push([what, name, scale, edge, inside === window, outside !== window]);
+    }
+    console.log(`     ${what}, ${name} at ${scale * 100} %: ${js(at.needs)} in ${js(at.box)}`);
+  };
+  const set = (scales) => {
+    run.monitors = scales.map((scale, n) => ({ at: [n * half, 0, half, height], work: [n * half, 0, half, height - 48], scale }));
+    return run.at({});
+  };
+  /** The frames in which one can see it while something of it is cut. */
+  const cut = (all) => all.filter(({ box, needs, opacity }) => opacity > 0.02 && (needs[0] > box[2] + 0.01 || needs[1] > box[3] + 0.01));
+  await hold(asks);
+  for (const scales of [[1, 1.25], [1.5, 2], [2, 1], [1.25, 1.5]]) {
+    // The same windows, at another scale than a moment ago.
+    await set(scales);
+    await run.look((all) => NAMES.every((name, n) => all[name]?.visible && all[name].scale === scales[n]), 20000);
+    const each = async (what) => { for (const n of [0, 1]) await whole(NAMES[n], scales[n], what); };
+    await each('a pill');
+    for (const [what, view] of [['a card', ask], ['a card that grows', question], ['a menu', rows], ['a pill again', asks]]) {
+      await hold(view);
+      await each(what);
+    }
+    // A film comes and goes, twice: once to look at every frame, once for a picture in the middle of the way.
+    for (const holds of [false, true]) {
+      for (const n of [0, 1]) {
+        const name = NAMES[n];
+        const page = await run.pageOfIsland(name);
+        await run.desktop.ask('come', n * half, 0, half, height);
+        await run.look((all) => !all[name]?.visible, 8000);
+        // It comes back with other, longer words than it went with.
+        await hold(holds ? asks : done);
+        await page.evaluate(WATCH(holds));
+        await run.desktop.ask('come', ...beside);
+        await run.look((all) => all[name]?.visible, 8000);
+        await sleep(400);
+        if (holds) {
+          await shot(page, `arrives-${scales[n] * 100}.png`);
+          const at = await page.evaluate(`({ ...${BOX}, scale: getComputedStyle(document.body).transform, held: window.__held?.length })`);
+          expect(at.held > 0 && at.needs[0] <= at.box[2] + 0.01, `in the middle of its way in at ${scales[n] * 100} % its ends are whole (${js(at)})`);
+          await page.evaluate('window.__held.forEach((one) => one.finish())');
+        }
+        const frames = await page.evaluate('(() => { const all = window.__seen; window.__seen = null; window.__held = null; return all; })()');
+        const bad = cut(frames);
+        // Nor does it come in the shape of what it said before.
+        const other = frames.filter(({ box, needs }) => box[2] - needs[0] > 2);
+        if (frames.length < 5 || bad.length + other.length > 0) wrong.push(['on its way in', name, scales[n], frames.length, bad.slice(0, 2), other.slice(0, 2)]);
+        console.log(`     its way in, ${name} at ${scales[n] * 100} %: ${frames.length} frames, ${bad.length} of them cut, ${other.length} too wide`);
+        page.close();
+        await hold(asks);
+      }
+    }
+    await each('back from behind a film');
+  }
+  // The main display is another one now: its island goes there, to another scale, with its card open.
+  await hold(ask);
+  const [first, second] = [{ name: 'one', at: [0, 0, half, height], scale: 1 }, { name: 'two', at: [half, 0, half, height], scale: 1.5 }];
+  for (const [monitors, scale] of [[[first], 1], [[second], 1.5], [[{ ...first, scale: 2 }], 2], [[{ ...second, scale: 1.25 }], 1.25]]) {
+    run.monitors = monitors;
+    await run.at({});
+    // One that stood there already has it; else the one of the main display goes along.
+    const there = (all) => NAMES.filter((name) => all[name]?.visible);
+    const all = await run.look((now) => there(now).length === 1 && now[there(now)[0]].scale === scale, 12000);
+    const name = there(all)[0] ?? 'island';
+    await whole(name, scale, 'an open card on another display');
+    const page = await run.pageOfIsland(name);
+    await shot(page, `moved-${scale * 100}.png`);
+    page.close();
+  }
+  expect(wrong.length === 0, `at ${SCALES.map((one) => one * 100).join(', ')} % the window holds all of it, always (${js(wrong)})`);
+  await run.desk({ hold: null });
+  run.monitors = undefined;
+  await run.desktop.ask('come');
+  await run.at({});
+}
+
+/** What the agent does, one after the other, for how long, and what the island calls it. */
+const STEPS = [
+  ['Read', { file_path: 'C:/a.txt' }, 'Reading files'],
+  ['Edit', { file_path: 'C:/a.txt', old_string: 'a', new_string: 'b' }, 'Changing files'],
+  ['Bash', { command: 'npm test' }, 'Running a command'],
+];
+/** A turn with these steps, every one longer than the island holds a sign. */
+function stepsFile(dir) {
+  const steps = STEPS.flatMap(([name, input]) => [{ toolUse: { name, input } }, { sleepMs: 4000 }, { toolResult: { content: 'x' } }, { sleepMs: 4000 }]);
+  const file = join(dir, 'steps.jsonl');
+  writeFileSync(file, `${js({ phase: 'turn', n: '*', steps: [{ text: 'I look.' }, { sleepMs: 4000 }, ...steps, { text: 'Ready.' }, { end: {} }] })}\n`);
+  return file;
+}
+
+/** Nothing about its chat changes but the step it is at: the island says every one, calmly. */
+async function signs(run) {
+  await run.desktop.ask('come');
+  await until(() => run.text(), Boolean, 15000);
+  const began = Date.now();
+  await run.say('Repair it.');
+  const said = [];
+  const drawn = `(() => { const one = document.querySelector(${js(PILL)}); return one && [one.ariaLabel, [...one.querySelectorAll(${js(`${tid('desk-signed')} svg`)})].at(-1)?.innerHTML].join(' ~ '); })()`;
+  for (let isOver = false; !isOver && Date.now() - began < 60000; await sleep(60)) {
+    const now = await run.inside(drawn).catch(() => null);
+    if (now && now !== said.at(-1)?.now) {
+      said.push({ at: Date.now() - began, now });
+      const word = STEPS.find(([, , name]) => now.includes(name))?.[2];
+      if (word) await shot(await run.pill(), `sign-${word.split(' ')[0].toLowerCase()}.png`);
+    }
+    isOver = now?.includes('Done') ?? false;
+  }
+  const words = said.map(({ now }) => now.split(' ~ ')[0].split(', ').at(-1));
+  console.log(said.map(({ at }, n) => `     ${(at / 1000).toFixed(1)} s  ${words[n]}`).join('\n'));
+  const wanted = ['Thinking', ...STEPS.flatMap(([, , name]) => [name, 'Thinking']), 'Done'];
+  let next = 0;
+  for (const word of words) if (word.includes(wanted[next])) next++;
+  expect(next === wanted.length, `it thinks, reads, writes and runs, and the island says each (${js(words)})`);
+  const gaps = said.slice(1).map(({ at }, n) => at - said[n].at).slice(1, -1);
+  // Seen every 60 ms and later on a busy computer.
+  expect(gaps.every((gap) => gap >= 1700), `never two changes within 2 s (${js(gaps)})`);
+  expect(new Set(said.map(({ now }) => now.split(' ~ ')[1])).size >= STEPS.length + 1, 'with a sign of its own for each');
+}
+
+/** Whoever lets an agent use the computer has to see the pill with the button that stops it, whatever lies there. */
+async function covered(run) {
+  await run.desktop.ask('come');
+  await run.desk({ hold: { island: { ...views.island.control, v: 9000 } } });
+  await run.look((l) => l.island?.visible, 45000);
+  const isUp = async () => (await run.desk({ look: true })).controlUp;
+  expect(await until(isUp, Boolean, 8000), 'the pill of the control is there');
+  const window = (await run.desk({ look: true })).island.window;
+  const [width] = await run.desktop.ask('come');
+  const place = [0, 0, width, 600];
+  for (const [what, name, how] of [
+    ['a menu', '#32768', ['top']], ['a window of the system', 'Windows.UI.Core.CoreWindow', ['top']], ['glass', 'Glass', ['glass', 'top']],
+  ]) {
+    // One after the other takes the top: ours comes up in between, and does not count for it.
+    const below = [];
+    for (const end = Date.now() + 3000; Date.now() < end; await sleep(40)) {
+      await run.desktop.ask('pass', name, ...place, 400, ...how);
+      await sleep(120);
+      const isBelow = (await run.desktop.ask('hit', Math.round(width / 2), 24)) !== window;
+      if (isBelow) below.push(await isUp());
+    }
+    const counted = below.filter(Boolean);
+    expect(below.length >= 3 && counted.length <= below.length / 5, `under ${what} it does not count as seen (${counted.length} of ${below.length} looks)`);
+    await sleep(500);
+    expect(await until(isUp, Boolean, 4000), 'alone on top it does again');
+  }
+  await run.desk({ hold: null });
+}
+
 const REST = 60000;
 
 /** The budget of the plan: the page and its processes, at work and at rest. */
@@ -689,7 +1120,7 @@ async function main() {
   try {
     await run.open();
     if (process.argv.includes('--numbers')) return await numbers(run);
-    const parts = [displays, table, menu, quarter].filter(({ name }) => process.argv.includes(`--${name}`));
+    const parts = [displays, table, menu, shapes, signs, covered, quarter, restless].filter(({ name }) => process.argv.includes(`--${name}`));
     if (parts.length > 0) {
       await run.play('approval');
       await run.settle(await run.request(), 'deny');
@@ -703,12 +1134,16 @@ async function main() {
     await table(run);
     await menu(run);
     await widths(run);
+    await shapes(run);
+    await covered(run);
     await grows(run);
     const log = readFileSync(join(run.root, 'data', 'crash.log'), 'utf8').split('\n').filter((line) => /^\S+ (error|fatal) /.test(line));
     expect(log.length === 0, `no error in crash.log (${log.slice(0, 3).join(' | ')})`);
     await end(run);
   } finally {
     run.island?.close();
+    // Why it came and went, by the log of the app.
+    if (problems.length > 0) console.log(reasons(run).map((line) => `     ${line}`).join('\n'));
     await run.clean();
   }
 }

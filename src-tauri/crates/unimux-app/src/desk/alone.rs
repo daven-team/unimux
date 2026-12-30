@@ -12,6 +12,11 @@ unsafe extern "system" {
     fn CloseDesktop(desktop: isize) -> i32;
 }
 
+#[link(name = "imm32")]
+unsafe extern "system" {
+    fn ImmDisableIME(thread: u32) -> i32;
+}
+
 pub fn alone(test: impl FnOnce() + Send + 'static) {
     let run = move || {
         let name = HSTRING::from(format!("unimux-test-{}-{:?}", std::process::id(), std::thread::current().id()));
@@ -19,6 +24,8 @@ pub fn alone(test: impl FnOnce() + Send + 'static) {
         unsafe {
             const GENERIC_ALL: u32 = 0x1000_0000;
             let desktop = CreateDesktopW(PCWSTR(name.as_ptr()), 0, 0, 0, GENERIC_ALL, 0);
+            // The text services of Windows wait on such a desktop now and then for ever when the thread ends.
+            ImmDisableIME(0);
             assert!(desktop != 0 && SetThreadDesktop(desktop) != 0, "no desktop of its own");
             test();
             CloseDesktop(desktop);
@@ -28,14 +35,18 @@ pub fn alone(test: impl FnOnce() + Send + 'static) {
 }
 
 /// A visible window that knows nothing of the others, high above the usual ones.
-pub fn made([x, y, width, height]: [i32; 4]) -> HWND {
+pub fn made(rect: [i32; 4]) -> HWND {
+    named(w!("UnimuxTest"), rect)
+}
+
+/// The same with this name of its class.
+pub fn named(class: PCWSTR, [x, y, width, height]: [i32; 4]) -> HWND {
     // SAFETY: plain calls with a class of this test; one that is there already stays.
     unsafe {
         unsafe extern "system" fn plain(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
             // SAFETY: what Windows gave.
             unsafe { DefWindowProcW(window, message, w, l) }
         }
-        let class = w!("UnimuxTest");
         let info =
             WNDCLASSW { lpfnWndProc: Some(plain), lpszClassName: class, hbrBackground: HBRUSH::default(), ..Default::default() };
         RegisterClassW(&info);

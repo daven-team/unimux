@@ -18,7 +18,10 @@ pub struct Test {
     /// The rows of the menus that would have opened, and which row the next one picks. A menu of the system waits for a real
     /// mouse, so a check build off the desktop of the user opens none.
     menus: Mutex<Vec<Value>>,
+    changes: Mutex<Vec<Value>>,
     pick: Mutex<Option<Option<usize>>>,
+    /// Whether the pill of the control counts as seen.
+    pub is_control_up: std::sync::atomic::AtomicBool,
 }
 
 impl Test {
@@ -52,8 +55,9 @@ impl Test {
 
     /// Changes what the desktop looks like: `monitors`, each with `at`, `work` (`x, y, width, height`, the same without) and
     /// `scale`, the first one the main one; `scale` for every screen; `top`: the highest window is in front and nobody locked
-    /// the computer, for a run on a desktop of its own, where Windows says neither. Without `monitors` such a run has the main
-    /// display alone, whatever stands on the desk.
+    /// the computer, for a run on a desktop of its own, where Windows says neither, unless `locked`, `presenting` or `game` say so.
+    /// `shell`: this process plays the windows of the system. Without `monitors` such a run has the main display alone, whatever
+    /// stands on the desk.
     pub fn paint(&self, sky: &mut super::life::Sky) {
         let told = self.sky.lock();
         if let Some(all) = told["monitors"].as_array() {
@@ -77,7 +81,8 @@ impl Test {
         }
         if told["top"] == true {
             sky.front = sky.windows.first().copied();
-            (sky.is_locked, sky.is_presenting, sky.is_game) = (false, false, false);
+            let is = |what: &str| told[what] == true;
+            (sky.is_locked, sky.is_presenting, sky.is_game) = (is("locked"), is("presenting"), is("game"));
         }
     }
 
@@ -115,12 +120,20 @@ impl Test {
         self.orders.lock().push(line);
     }
 
+    /// What came or went, and why.
+    pub fn changed(&self, change: &super::life::Change) {
+        self.changes
+            .lock()
+            .push(json!({ "from": change.kind.label(), "is": format!("{:?}", change.is), "why": format!("{:?}", change.why) }));
+    }
+
     /// What was said and ordered since the last call.
     pub fn take(&self) -> Value {
         json!({
             "words": std::mem::take(&mut *self.words.lock()),
             "orders": std::mem::take(&mut *self.orders.lock()),
             "menus": std::mem::take(&mut *self.menus.lock()),
+            "changes": std::mem::take(&mut *self.changes.lock()),
         })
     }
 }
@@ -151,6 +164,10 @@ pub async fn bridge(
     }
     if let Some(sky) = args.get("sky") {
         *ctx.desk.test.sky.lock() = sky.clone();
+        #[cfg(windows)]
+        if let Some(process) = sky.get("shell").and_then(Value::as_u64) {
+            super::native_win::STAND_IN.store(process as u32, std::sync::atomic::Ordering::Release);
+        }
         return Ok(Value::Null);
     }
     if let Some(row) = args.get("pick") {
@@ -182,5 +199,7 @@ pub async fn bridge(
         let all = Kind::ALL.map(|kind| (kind.label().trim_start_matches("desk-").to_string(), super::window::look(kind)));
         let _ = tell.send(all.into_iter().collect::<serde_json::Map<_, _>>().into());
     };
-    Ok(on_ui(app, look).await.unwrap_or_default())
+    let mut all = on_ui(app, look).await.unwrap_or_default();
+    all["controlUp"] = json!(ctx.desk.test.is_control_up.load(std::sync::atomic::Ordering::Acquire));
+    Ok(all)
 }

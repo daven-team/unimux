@@ -112,9 +112,80 @@ pub struct Seen {
     pub maximized: bool,
     /// The main window of unimux, a detached one or a dialog of theirs.
     pub is_ours: bool,
+    /// One may look through it, as with the tools that take pictures of the screen: it is no full screen.
+    pub is_glass: bool,
 }
 
-fn touch(a: &Rect, b: &Rect) -> bool {
+/// What the system says about a window that is not hidden.
+#[cfg_attr(not(windows), allow(dead_code, reason = "asked for the windows of Windows"))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Traits<'a> {
+    pub class: &'a str,
+    /// It belongs to a program of the system ([`is_shell`]); asked only for a class that needs it ([`needs_shell`]).
+    pub is_of_shell: bool,
+    /// The mouse goes through it, it is a tool, or it never comes to the front.
+    pub is_aside: bool,
+    /// The system draws it nowhere: it is on another virtual desktop, or waits for its next use.
+    pub is_cloaked: bool,
+    /// How much of it can be seen, 0 to 255; `None`: every point of it has its own.
+    pub alpha: Option<u8>,
+}
+
+/// Small windows any program has for a moment: menus, tips, lists and what is dragged.
+const PASSING: [&str; 7] = ["#32768", "#32771", "tooltips_class32", "ComboLBox", "SysDragImage", "SysShadow", "IME"];
+
+/// Windows of the system, some of them as large as the display: Start and the search, the notifications and quick settings, the
+/// panels for emoji and the clipboard, the switchers of Alt+Tab and of the virtual desktops, the desktop and the taskbars.
+const SHELL: [&str; 14] = [
+    "Windows.UI.Core.CoreWindow",
+    "XamlExplorerHostIslandWindow",
+    "TopLevelWindowForOverflowXamlIsland",
+    "Xaml_WindowedPopupClass",
+    "ForegroundStaging",
+    "MultitaskingViewFrame",
+    "TaskSwitcherWnd",
+    "TaskListThumbnailWnd",
+    "NotifyIconOverflowWindow",
+    "ControlCenterWindow",
+    "Progman",
+    "WorkerW",
+    "Shell_TrayWnd",
+    "Shell_SecondaryTrayWnd",
+];
+
+/// The programs these belong to. Any other may give a window of its own such a class.
+const SHELL_PROGRAMS: [&str; 9] = [
+    "explorer.exe",
+    "textinputhost.exe",
+    "startmenuexperiencehost.exe",
+    "searchhost.exe",
+    "searchapp.exe",
+    "shellexperiencehost.exe",
+    "shellhost.exe",
+    "screenclippinghost.exe",
+    "lockapp.exe",
+];
+
+/// Whether a window of this class passes by only when it belongs to the system.
+#[cfg_attr(not(windows), allow(dead_code, reason = "asked for the windows of Windows"))]
+pub fn needs_shell(class: &str) -> bool {
+    SHELL.contains(&class)
+}
+
+/// `program`: the name of its file.
+#[cfg_attr(not(windows), allow(dead_code, reason = "asked for the windows of Windows"))]
+pub fn is_shell(program: &str) -> bool {
+    SHELL_PROGRAMS.iter().any(|one| one.eq_ignore_ascii_case(program))
+}
+
+/// Whether a window takes room on the desktop. What only passes by does not: the island would go and come with it.
+#[cfg_attr(not(windows), allow(dead_code, reason = "asked for the windows of Windows"))]
+pub fn takes_room(window: &Traits) -> bool {
+    let passes = PASSING.contains(&window.class) || window.is_of_shell && needs_shell(window.class);
+    !window.is_aside && !window.is_cloaked && window.alpha != Some(0) && !passes
+}
+
+pub fn touch(a: &Rect, b: &Rect) -> bool {
     a.x < b.right() && b.x < a.right() && a.y < b.bottom() && b.y < a.bottom()
 }
 
@@ -125,7 +196,7 @@ pub fn touches(place: &Place, spot: [f64; 4], window: &Seen) -> bool {
 
 /// Whether any window lies on `spot` of the place.
 pub fn covered(place: &Place, spot: [f64; 4], windows: &[Seen]) -> bool {
-    windows.iter().any(|window| touches(place, spot, window))
+    windows.iter().any(|window| touches(place, spot, window) && !is_veil(place, window))
 }
 
 /// How much of the free area of the display a window takes, 0 to 1.
@@ -136,11 +207,21 @@ pub fn share(place: &Place, window: &Seen) -> f64 {
     common / (a.width * a.height).max(1.0)
 }
 
+/// A window without a frame over the whole display, the taskbar too.
+fn fills(place: &Place, window: &Seen) -> bool {
+    let (is, screen) = (&window.rect, &place.screen);
+    !window.maximized && is.x <= screen.x && is.y <= screen.y && is.right() >= screen.right() && is.bottom() >= screen.bottom()
+}
+
 /// Whether a window has the whole display. A maximized one leaves the taskbar free, or covers a display without one, and is no
 /// full screen.
 pub fn covers(place: &Place, window: &Seen) -> bool {
-    let (is, screen) = (&window.rect, &place.screen);
-    !window.maximized && is.x <= screen.x && is.y <= screen.y && is.right() >= screen.right() && is.bottom() >= screen.bottom()
+    !window.is_glass && fills(place, window)
+}
+
+/// Only lies over the whole display, as a tool that takes pictures of it: what is below still has the display.
+pub fn is_veil(place: &Place, window: &Seen) -> bool {
+    window.is_glass && fills(place, window)
 }
 
 #[cfg(test)]
@@ -250,8 +331,36 @@ mod tests {
         }
     }
 
+    #[test]
+    fn what_only_passes_by_takes_no_room() {
+        let window = |class| Traits { class, alpha: Some(255), ..Traits::default() };
+        assert!(takes_room(&window("Chrome_WidgetWin_1")));
+        // Start, the search and the notifications are one window as large as the display, without a caption, that is only cloaked
+        // while nobody uses it. It counted as a film, and the island went whenever somebody pressed the Windows key.
+        for class in ["Windows.UI.Core.CoreWindow", "XamlExplorerHostIslandWindow", "Shell_TrayWnd", "WorkerW"] {
+            assert!(!takes_room(&Traits { is_of_shell: true, ..window(class) }), "{class}");
+            assert!(needs_shell(class) && takes_room(&window(class)), "{class}: any program may call its window so");
+        }
+        // The panels for emoji and the clipboard are such a window too.
+        assert!(is_shell("TextInputHost.exe") && is_shell("StartMenuExperienceHost.exe") && is_shell("Explorer.EXE"));
+        assert!(!is_shell("ApplicationFrameHost.exe") && !is_shell("game.exe") && !is_shell(""));
+        for class in ["#32768", "tooltips_class32", "SysDragImage"] {
+            assert!(!takes_room(&window(class)) && !needs_shell(class), "{class}");
+        }
+        assert!(takes_room(&Traits { is_of_shell: true, ..window("CabinetWClass") }), "a folder is a window like others");
+        let app = window("App");
+        assert!(!takes_room(&Traits { is_aside: true, ..app }) && !takes_room(&Traits { is_cloaked: true, ..app }));
+        assert!(!takes_room(&Traits { alpha: Some(0), ..app }), "nobody sees it");
+        assert!(takes_room(&Traits { alpha: None, ..app }), "a program that draws its own corners");
+        let whole = Seen { is_glass: true, ..seen([0.0, 0.0, 1920.0, 1080.0], false) };
+        let monitor = Monitor { name: "A".into(), bounds: whole.rect, work_area: whole.rect, scale: 1.0, primary: true };
+        let place = island(&monitor, (440.0, 576.0));
+        assert!(!covered(&place, [40.0, 8.0, 360.0, 32.0], &[whole]));
+        assert!(is_veil(&place, &whole) && !covers(&place, &whole) && covers(&place, &Seen { is_glass: false, ..whole }));
+    }
+
     fn seen(rect: [f64; 4], maximized: bool) -> Seen {
-        Seen { rect: Rect::new(rect[0], rect[1], rect[2], rect[3]), maximized, is_ours: false }
+        Seen { rect: Rect::new(rect[0], rect[1], rect[2], rect[3]), maximized, is_ours: false, is_glass: false }
     }
 
     #[test]

@@ -24,13 +24,30 @@ export const say = <Word>(word: Word): void => host?.postMessage(word);
 const AWAY = 'is-away';
 document.body.classList.add(AWAY);
 
-/** Draws every view Rust sends, on its outline. `before`: what the outline needs before it takes its new path. */
-export function listen<View>(event: DeskPost<View>['event'], draw: (view: View, post: DeskPost<View>) => void, before?: (post: DeskPost<View>, view: View) => void): void {
+/** So long a page waits at most for the shape it asked for before it comes. */
+const LATE_MS = 120;
+
+/**
+ * Draws every view Rust sends, on its outline. `draw` answers false while that is the shape of something else: nobody sees the
+ * page before it has its own. `before`: what the outline needs before it takes its new path.
+ */
+export function listen<View>(event: DeskPost<View>['event'], draw: (view: View, post: DeskPost<View>) => boolean | void, before?: (post: DeskPost<View>, view: View) => void): void {
   const outline = document.querySelector('#shape path')!;
+  let late: number | undefined;
+  const come = (): void => {
+    window.clearTimeout(late);
+    late = undefined;
+    void document.body.offsetWidth;
+    document.body.classList.remove('is-new', AWAY);
+  };
   host?.addEventListener('message', ({ data }) => {
     const post = data as DeskPost<View>;
     const { classList } = document.body;
-    if (post.event === 'desk:leave') classList.add(AWAY);
+    if (post.event === 'desk:leave') {
+      window.clearTimeout(late);
+      late = undefined;
+      classList.add(AWAY);
+    }
     if (post.event !== event || !post.view) return;
     letMove(post.movingFaces !== false);
     // Nobody saw the shape it had before: it comes in its new one.
@@ -38,15 +55,15 @@ export function listen<View>(event: DeskPost<View>['event'], draw: (view: View, 
     classList.toggle('is-new', comes);
     before?.(post, post.view);
     outline.setAttribute('d', post.path);
-    draw(post.view, post);
-    for (const [place, { own }] of faces) {
+    const isWhole = draw(post.view, post) !== false;
+    for (const [place, own] of faces) {
       if (own.node.isConnected) continue;
       own.end();
       faces.delete(place);
     }
     if (!comes) return;
-    void document.body.offsetWidth;
-    classList.remove('is-new', AWAY);
+    if (isWhole) come();
+    else late ??= window.setTimeout(come, LATE_MS);
   });
   say({ what: 'ready' });
 }
@@ -70,8 +87,8 @@ function picture(className: string, svg: string): HTMLElement {
 // The pages of the desktop have an origin of their own, with the pictures beside them.
 facesIn('./');
 
-/** The faces on the page, by the place each stands in, with what each shows. */
-const faces = new Map<string, { own: FaceNode; shows: Parameters<FaceNode['show']> }>();
+/** The faces on the page, by the place each stands in. */
+const faces = new Map<string, FaceNode>();
 
 /** The user lets faces move. */
 let movesFaces = true;
@@ -86,21 +103,14 @@ function freshFace(): FaceNode {
 function letMove(may: boolean): void {
   if (may === movesFaces) return;
   movesFaces = may;
-  for (const one of faces.values()) {
-    const next = freshFace();
-    next.show(...one.shows);
-    one.own.node.replaceWith(next.node);
-    one.own.end();
-    one.own = next;
-  }
+  faces.forEach((one) => one.setMoving(may));
 }
 
 /** The face in a place, whose view may be drawn anew around it: it stays the same element. */
 export function face(place: string, { face: id, color, mood, sign }: DeskFace, size: number): HTMLElement {
-  const own = faces.get(place)?.own ?? freshFace();
-  const shows: Parameters<FaceNode['show']> = [{ face: id, color, life: sign === 'think' && mood === 'working' ? 'thinking' : mood }, size];
-  faces.set(place, { own, shows });
-  own.show(...shows);
+  const own = faces.get(place) ?? freshFace();
+  faces.set(place, own);
+  own.show({ face: id, color, life: sign === 'think' && mood === 'working' ? 'thinking' : mood }, size);
   return own.node;
 }
 

@@ -56,8 +56,21 @@ public static class OwnDesktop {
   [DllImport("dwmapi")] static extern int DwmGetWindowAttribute(IntPtr window, int attribute, out int value, int size);
   [StructLayout(LayoutKind.Sequential)] struct ThreadInfo { public int size, flags; public IntPtr active, focus, capture, menu, move, caret; public Box caretBox; }
 
+  delegate IntPtr Proc(IntPtr window, int message, IntPtr w, IntPtr l);
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+  struct WindowClass { public int style; public Proc proc; public int extra, windowExtra; public IntPtr instance, icon, cursor, brush; public string menu, name; }
+  [DllImport("user32", CharSet = CharSet.Unicode, SetLastError = true)] static extern short RegisterClassW(ref WindowClass one);
+  [DllImport("user32", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr CreateWindowExW(int ex, string name, string title, uint style, int x, int y, int width, int height, IntPtr parent, IntPtr menu, IntPtr instance, IntPtr data);
+  [DllImport("user32", CharSet = CharSet.Unicode)] static extern IntPtr DefWindowProcW(IntPtr window, int message, IntPtr w, IntPtr l);
+  [DllImport("user32")] static extern bool DestroyWindow(IntPtr window);
+  [DllImport("user32")] static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, int flags);
+  [DllImport("user32")] static extern bool SetLayeredWindowAttributes(IntPtr window, int key, byte alpha, int flags);
+  [DllImport("dwmapi")] static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
+
   static IntPtr desktop;
   static Program program;
+  static readonly Proc plain = DefWindowProcW;
+  static readonly HashSet<string> classes = new HashSet<string>();
 
   /// A program of the user: a window with a text field that has the keyboard.
   class Program : Form {
@@ -136,6 +149,35 @@ public static class OwnDesktop {
       NotifyWinEvent(3, program.Handle, 0, 0);
     });
     return new int[] { screen.Width, screen.Height };
+  }
+  /// Another window for so long, as the ones of the system and of other programs that only pass by.
+  public static long Pass(string name, int[] at, int ms, string[] how) {
+    return (long)program.Invoke((Func<long>)delegate {
+      // The classes of Windows itself are there already.
+      if (!name.StartsWith("#") && classes.Add(name)) {
+        var one = new WindowClass { proc = plain, name = name, brush = (IntPtr)6 };
+        if (RegisterClassW(ref one) == 0) throw new Win32Exception();
+      }
+      Func<string, bool> has = delegate(string what) { return Array.IndexOf(how, what) >= 0; };
+      string alpha = Array.Find(how, delegate(string what) { return what.StartsWith("alpha="); });
+      int ex = (has("top") ? 8 : 0) | (has("tool") ? 0x80 : 0) | (has("glass") || alpha != null ? 0x80000 : 0);
+      IntPtr window = CreateWindowExW(ex, name, "", 0x80000000, at[0], at[1], at[2], at[3], IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+      if (window == IntPtr.Zero) throw new Win32Exception();
+      if (alpha != null) SetLayeredWindowAttributes(window, 0, byte.Parse(alpha.Substring(6)), 2);
+      int yes = 1;
+      if (has("cloak")) DwmSetWindowAttribute(window, 13, ref yes, 4);
+      SetWindowPos(window, IntPtr.Zero, at[0], at[1], at[2], at[3], 0x50);
+      if (has("front")) NotifyWinEvent(3, window, 0, 0);
+      var end = new System.Windows.Forms.Timer { Interval = ms };
+      end.Tick += delegate {
+        end.Dispose();
+        DestroyWindow(window);
+        // The program is in front again.
+        if (has("front")) NotifyWinEvent(3, program.Handle, 0, 0);
+      };
+      end.Start();
+      return window.ToInt64();
+    });
   }
   public static object[] Front() {
     object[] answer = null;
@@ -238,6 +280,7 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
         $at = if ($a.Count -eq 5) { [int[]]$a[1..4] } else { $null }
         Send-Answer @([OwnDesktop]::Come("$($a[1])", $at))
       }
+      'pass' { Send-Answer ([OwnDesktop]::Pass($a[1], [int[]]$a[2..5], $a[6], [string[]]@($a | Select-Object -Skip 7))) }
       'front' { $f = [OwnDesktop]::Front(); Send-Answer @{ hasFocus = $f[0]; lost = $f[1] } }
       'hit' { Send-Answer ([OwnDesktop]::Hit($a[1], $a[2])) }
       'over' { Send-Answer ([OwnDesktop]::Over($a[1], $a[2])) }

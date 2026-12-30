@@ -4,9 +4,11 @@
 use std::cell::RefCell;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicIsize, Ordering};
+use std::time::{Duration, Instant};
 
+use parking_lot::Mutex;
 use unimux_platform::screen::{Monitor, Rect};
-use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
+use windows::Win32::Foundation::{COLORREF, CloseHandle, HWND, LPARAM, POINT, RECT};
 use windows::Win32::Graphics::Dwm::{
     DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DWMWA_TRANSITIONS_FORCEDISABLED, DWMWA_WINDOW_CORNER_PREFERENCE,
     DWMWCP_DONOTROUND, DWMWINDOWATTRIBUTE, DwmGetWindowAttribute, DwmSetWindowAttribute,
@@ -17,7 +19,9 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
 use windows::Win32::System::SystemInformation::GetTickCount;
-use windows::Win32::System::Threading::GetCurrentProcessId;
+use windows::Win32::System::Threading::{
+    GetCurrentProcessId, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+};
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, GetLastInputInfo, LASTINPUTINFO};
@@ -25,16 +29,17 @@ use windows::Win32::UI::Shell::{
     QUNS_NOT_PRESENT, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN, SHQueryUserNotificationState,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MOVESIZEEND, EnumChildWindows,
-    EnumWindows, GWL_EXSTYLE, GWL_STYLE, GetClassNameW, GetCursorPos, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect,
-    GetWindowThreadProcessId, IsIconic, IsWindowVisible, IsZoomed, MONITORINFOF_PRIMARY, SPI_GETSCREENREADER,
-    SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW, WINEVENT_OUTOFCONTEXT, WS_CAPTION, WS_EX_NOACTIVATE,
-    WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
+    EVENT_SYSTEM_DESKTOPSWITCH, EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART,
+    EVENT_SYSTEM_MOVESIZEEND, EnumChildWindows, EnumWindows, GW_HWNDPREV, GWL_EXSTYLE, GWL_STYLE, GetClassNameW, GetCursorPos,
+    GetForegroundWindow, GetLayeredWindowAttributes, GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId,
+    IsIconic, IsWindow, IsWindowVisible, IsZoomed, LAYERED_WINDOW_ATTRIBUTES_FLAGS, LWA_ALPHA, LWA_COLORKEY,
+    MONITORINFOF_PRIMARY, SPI_GETSCREENREADER, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW, WINEVENT_OUTOFCONTEXT,
+    WS_CAPTION, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
 };
-use windows::core::{BOOL, w};
+use windows::core::{BOOL, PWSTR, w};
 
 use super::life::Sky;
-use super::place::Seen;
+use super::place::{self, Seen, Traits};
 
 fn rect_of(r: &RECT) -> Rect {
     Rect::new(f64::from(r.left), f64::from(r.top), f64::from(r.right - r.left), f64::from(r.bottom - r.top))
@@ -76,6 +81,11 @@ fn class_of(window: HWND) -> String {
     String::from_utf16_lossy(&name[..length.max(0) as usize])
 }
 
+/// A window that is less to be seen than this lets one look through it.
+const GLASS: u8 = 128;
+/// More windows than this are never on top of all others.
+const MOST_ABOVE: usize = 400;
+
 /// Whether it is the dock or the island. From any thread.
 pub fn is_desk(window: HWND) -> bool {
     class_of(window) == "UnimuxDesk"
@@ -101,9 +111,20 @@ pub fn plain(window: HWND) {
     set(DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND.0);
 }
 
-/// The desktop itself and the taskbars.
-fn is_shell(window: HWND) -> bool {
-    matches!(class_of(window).as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd")
+/// How much of a window can be seen, 0 to 255; `None`: every point of it has its own.
+fn alpha_of(window: HWND, extended: u32) -> Option<u8> {
+    if extended & WS_EX_LAYERED.0 == 0 {
+        return Some(u8::MAX);
+    }
+    let (mut key, mut alpha, mut flags) = (COLORREF::default(), 0, LAYERED_WINDOW_ATTRIBUTES_FLAGS::default());
+    // SAFETY: values of this function; a window that draws every point by itself answers with an error.
+    unsafe { GetLayeredWindowAttributes(window, Some(&raw mut key), Some(&raw mut alpha), Some(&raw mut flags)) }.ok()?;
+    // Windows may also answer without any of the two: then nobody has said it yet.
+    match flags {
+        _ if flags.contains(LWA_ALPHA) => Some(alpha),
+        _ if flags.contains(LWA_COLORKEY) => Some(u8::MAX),
+        _ => None,
+    }
 }
 
 fn dwm<T: Default>(window: HWND, attribute: DWMWINDOWATTRIBUTE) -> Option<T> {
@@ -113,8 +134,7 @@ fn dwm<T: Default>(window: HWND, attribute: DWMWINDOWATTRIBUTE) -> Option<T> {
     Some(value)
 }
 
-/// A window the user can see and that takes room: no part of the shell, no overlay the mouse goes through, no tooltip or
-/// palette (ours on the desktop are such).
+/// A window the user can see and that takes room ([`place::takes_room`]); ours on the desktop do not.
 fn seen(window: HWND) -> Option<Seen> {
     // SAFETY: plain queries; a window that is gone answers with an error or zero.
     unsafe {
@@ -122,11 +142,15 @@ fn seen(window: HWND) -> Option<Seen> {
             return None;
         }
         let extended = GetWindowLongPtrW(window, GWL_EXSTYLE) as u32;
-        if extended & (WS_EX_TRANSPARENT.0 | WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0) != 0
-            || dwm::<u32>(window, DWMWA_CLOAKED).is_some_and(|cloaked| cloaked != 0)
-            || is_shell(window)
-            || window.0 as isize == CHAT.load(Ordering::Acquire)
-        {
+        let class = class_of(window);
+        let traits = Traits {
+            class: &class,
+            is_of_shell: place::needs_shell(&class) && is_of_shell(process_of(window)),
+            is_aside: extended & (WS_EX_TRANSPARENT.0 | WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0) != 0,
+            is_cloaked: dwm::<u32>(window, DWMWA_CLOAKED).is_some_and(|cloaked| cloaked != 0),
+            alpha: alpha_of(window, extended),
+        };
+        if !place::takes_room(&traits) || window.0 as isize == CHAT.load(Ordering::Acquire) {
             return None;
         }
         // Without the invisible borders a window can be dragged by.
@@ -140,6 +164,7 @@ fn seen(window: HWND) -> Option<Seen> {
             rect: rect_of(&rect),
             maximized: has_caption && IsZoomed(window).as_bool(),
             is_ours: is_ours(window),
+            is_glass: traits.alpha.is_none_or(|alpha| alpha < GLASS),
         })
     }
 }
@@ -169,6 +194,49 @@ pub fn sky() -> Sky {
     }
 }
 
+/// Whether nothing at all lies above this window on `part` of the screen, for the pill that says that the computer is used: the
+/// user has to see it and its button. Whatever class or program the other one has, and also when one may look through it: nobody
+/// can tell. Only what the system draws nowhere does not count, what is neither to be
+/// seen nor to be clicked, and `chat`, which lies in the island below its head. In doubt something does.
+pub fn is_free_above(window: HWND, part: &RECT, chat: Option<HWND>) -> bool {
+    let part = rect_of(part);
+    let mut last = window;
+    for _ in 0..MOST_ABOVE {
+        // SAFETY: plain queries; the end of the order is an error, and so is a window that is gone.
+        let Ok(other) = (unsafe { GetWindow(last, GW_HWNDPREV) }) else { return unsafe { IsWindow(Some(last)) }.as_bool() };
+        if Some(other) != chat && hides(other, &part) {
+            return false;
+        }
+        last = other;
+    }
+    false
+}
+
+/// See [`is_free_above`].
+fn hides(window: HWND, part: &Rect) -> bool {
+    let mut rect = RECT::default();
+    // SAFETY: plain queries; a window that is gone answers with an error or zero.
+    let (is_there, extended) = unsafe {
+        let is_there = IsWindowVisible(window).as_bool() && !IsIconic(window).as_bool();
+        (is_there && GetWindowRect(window, &mut rect).is_ok(), GetWindowLongPtrW(window, GWL_EXSTYLE) as u32)
+    };
+    if !is_there || !place::touch(&rect_of(&rect), part) {
+        return false;
+    }
+    let is_nothing = extended & WS_EX_TRANSPARENT.0 != 0 && alpha_of(window, extended) == Some(0);
+    !is_nothing && dwm::<u32>(window, DWMWA_CLOAKED).is_none_or(|cloaked| cloaked == 0)
+}
+
+/// Whether a window that takes room lies above this one, somewhere on `part` of the screen. A tool that takes pictures of the
+/// screen stays there.
+pub fn is_buried(window: HWND, part: &RECT) -> bool {
+    let part = rect_of(part);
+    // SAFETY: a plain query; the end of the order is an error. The order may change while it is read.
+    let next = |window: &HWND| unsafe { GetWindow(*window, GW_HWNDPREV) }.ok();
+    let mut above = std::iter::successors(next(&window), next).take(MOST_ABOVE).filter_map(seen);
+    above.any(|seen| !seen.is_glass && place::touch(&seen.rect, &part))
+}
+
 /// The lowest of these windows that can be seen.
 pub fn lowest_shown(all: &[HWND]) -> Option<HWND> {
     unsafe extern "system" fn each(window: HWND, out: LPARAM) -> BOOL {
@@ -187,13 +255,54 @@ pub fn lowest_shown(all: &[HWND]) -> Option<HWND> {
     found.1
 }
 
-fn is_ours(window: HWND) -> bool {
+fn process_of(window: HWND) -> u32 {
     let mut process = 0;
-    // SAFETY: plain queries.
-    unsafe {
-        GetWindowThreadProcessId(window, Some(&mut process));
-        process == GetCurrentProcessId()
+    // SAFETY: a plain query.
+    unsafe { GetWindowThreadProcessId(window, Some(&mut process)) };
+    process
+}
+
+fn is_ours(window: HWND) -> bool {
+    // SAFETY: a plain query.
+    process_of(window) == unsafe { GetCurrentProcessId() }
+}
+
+/// The processes that were asked for their program, and when. Their numbers are given again.
+static ASKED: Mutex<Vec<(u32, bool, Instant)>> = Mutex::new(Vec::new());
+const KNOWN: Duration = Duration::from_secs(60);
+
+/// Check build only: a script plays the windows of the system with this process.
+#[cfg(feature = "test-bridge")]
+pub static STAND_IN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// Whether a process is one of the programs of the system ([`place::is_shell`]).
+fn is_of_shell(process: u32) -> bool {
+    #[cfg(feature = "test-bridge")]
+    if process != 0 && process == STAND_IN.load(Ordering::Acquire) {
+        return true;
     }
+    let mut asked = ASKED.lock();
+    asked.retain(|(.., at)| at.elapsed() < KNOWN);
+    if let Some((_, is, _)) = asked.iter().find(|(known, ..)| *known == process) {
+        return *is;
+    }
+    let is = program_of(process).is_some_and(|name| place::is_shell(&name));
+    asked.push((process, is, Instant::now()));
+    is
+}
+
+/// The name of the file a process was started from.
+fn program_of(process: u32) -> Option<String> {
+    let (mut path, mut length) = ([0_u16; 1024], 1024);
+    // SAFETY: the buffer has the length that is passed, and the handle is closed.
+    unsafe {
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, process).ok()?;
+        let is_told = QueryFullProcessImageNameW(handle, PROCESS_NAME_WIN32, PWSTR(path.as_mut_ptr()), &mut length);
+        let _ = CloseHandle(handle);
+        is_told.ok()?;
+    }
+    let path = String::from_utf16_lossy(&path[..length as usize]);
+    path.rsplit('\\').next().map(str::to_string)
 }
 
 /// Whether a window of this process has the keyboard.
@@ -297,8 +406,8 @@ pub fn on_change(tell: impl Fn() + Send + Sync + 'static) {
     let _ = ON_CHANGE.set(Box::new(tell));
 }
 
-/// Listens to windows that come to the front, end a move or are minimized and restored, or stops. On the UI thread: the
-/// events come through its messages.
+/// Listens to the lock screen and to windows that come to the front, end a move or are minimized and restored, or stops. On the
+/// UI thread: the events come through its messages.
 pub fn watch(on: bool) {
     HOOKS.with_borrow_mut(|hooks| {
         if on == !hooks.is_empty() {
@@ -313,6 +422,8 @@ pub fn watch(on: bool) {
                 for (from, to) in [
                     (EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND),
                     (EVENT_SYSTEM_MOVESIZEEND, EVENT_SYSTEM_MOVESIZEEND),
+                    // The lock screen and the question of an administrator have a desktop of their own.
+                    (EVENT_SYSTEM_DESKTOPSWITCH, EVENT_SYSTEM_DESKTOPSWITCH),
                     (EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND),
                 ] {
                     let hook = SetWinEventHook(from, to, None, Some(changed), 0, 0, WINEVENT_OUTOFCONTEXT);
