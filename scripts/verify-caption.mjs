@@ -87,7 +87,9 @@ const withoutLine = (img, scale, bg) => {
   for (let y = bottom - Math.max(1, Math.floor(scale)); y < bottom; y++) for (let x = 0; x < img.width; x++) for (let k = 0; k < 3; k++) data[(y * img.width + x) * 4 + k] = bg[k];
   return { ...img, data };
 };
-const cropOf = (scale) => ({ w: Math.round(160 * scale), h: Math.round(40 * scale) });
+/** The title bar alone: right below it stands the rounded frame of the page, which 1.1.4 did not have. */
+const cropOf = (scale) => ({ w: Math.round(160 * scale), h: Math.round(36 * scale) });
+const refOf = (percent, state, crop) => { const img = L.readPng(join(L.FIXTURES, String(percent), `${state}.png`)); return L.crop(img, 0, 0, img.width, crop.h); };
 const NAMES = {
   min: ['Minimalizuj', 'Minimize', 'Minimieren', 'Minimizar', 'Réduire', 'Minimizar'],
   max: ['Maksymalizuj', 'Maximize', 'Maximieren', 'Maximizar', 'Agrandir'],
@@ -218,7 +220,7 @@ async function runScale(wc, percent) {
     const compare = async (state, { glyph = false } = {}) => {
       await sleep(400); // the 150 ms hover fade and a frame
       const ours = await grab();
-      const refImg = L.readPng(join(L.FIXTURES, String(percent), `${state}.png`));
+      const refImg = refOf(percent, state, crop);
       const [a0, b0] = [withoutLine(ours, scale, OUR_BG), withoutLine(refImg, scale, REF_BG)];
       const d = L.diffForeground(a0, b0, OUR_BG, REF_BG, CHANNEL_TOLERANCE);
       let glyphOk = true;
@@ -451,7 +453,7 @@ async function detachedCheck(wc, percent) {
     await wc.cmd('capture', probe.hwnd, raw);
     const img = L.readRaw(raw);
     const ours = L.crop(img, img.width - crop.w, 0, crop.w, crop.h);
-    const refImg = L.readPng(join(L.FIXTURES, String(percent), 'idle.png'));
+    const refImg = refOf(percent, 'idle', crop);
     // The detached page's own title bar differs from the first-run one left of the buttons: compare the 137 DIP container.
     const cut = (i) => L.crop(i, i.width - Math.round(137 * scale), 0, Math.round(137 * scale), i.height);
     const d = L.diffForeground(cut(withoutLine(ours, scale, OUR_BG)), cut(withoutLine(refImg, scale, REF_BG)), OUR_BG, REF_BG, CHANNEL_TOLERANCE);
