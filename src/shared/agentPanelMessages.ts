@@ -17,11 +17,11 @@ export const agentPanelMessages = {
   'Praca': ['Work', 'Arbeit', 'Trabajo', 'Travail', 'Trabalho'],
   'Kim jest i co umie': ['Who it is', 'Wer er ist und was er kann', 'Quién es y qué sabe hacer', 'Qui il est et ce qu’il sait faire', 'Quem é e o que sabe fazer'],
   'Na co dzień': ['Day to day', 'Im Alltag', 'El día a día', 'Au quotidien', 'No dia a dia'],
-  // Its rows and their values; a value has little room.
+  // Its rows and their values; a value has little room: about 95 px, less beside a longer name.
   'Nazwa i wygląd': ['Name and look', 'Name und Aussehen', 'Nombre y aspecto', 'Nom et apparence', 'Nome e aspeto'],
   'Przy limicie': ['At the limit', 'Beim Limit', 'En el límite', 'Limite atteinte', 'No limite'],
   'Zapyta': ['Asks', 'Fragt', 'Pregunta', 'Demande', 'Pergunta'],
-  'Wznowi sam': ['Resumes by itself', 'Macht von selbst weiter', 'Sigue solo', 'Reprend tout seul', 'Retoma sozinho'],
+  'Wznowi sam': ['Auto-resumes', 'Setzt selbst fort', 'Sigue solo', 'Repart seul', 'Retoma sozinho'],
   'Użycie, 30 dni': ['Usage, 30 days', 'Nutzung, 30 Tage', 'Uso, 30 días', 'Utilisation, 30 jours', 'Uso, 30 dias'],
   'Ilu naraz': ['At the same time', 'Gleichzeitig', 'A la vez', 'En même temps', 'Em simultâneo'],
   // Its pages.
