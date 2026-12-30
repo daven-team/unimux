@@ -10,6 +10,8 @@ import { bridgeCall, ensureShots } from './real-app.mjs';
 import { connectPage, freePort, killTree, launchApp, sleep, waitExit, waitFor } from './tauri-app.mjs';
 
 const js = JSON.stringify;
+/** The dock and the island are built in a pause of whoever works at this computer. A check must not wait for one. */
+export const PAUSE_MS = 5000;
 
 /** Asks until `ready(answer)` is true; the last answer either way. */
 export async function until(ask, ready, timeoutMs = 15000) {
@@ -50,7 +52,8 @@ export class DeskRun {
   }
   /** The main window goes to the lower left: at the top of a display it would send the island and the dock away. */
   aside() { return bridgeCall(this.page.evaluate, 'window', { label: 'main', action: 'setBounds', x: 0, y: 240, width: 860, height: 560 }); }
-  desk(args) { return bridgeCall(this.page.evaluate, 'desk', args); }
+  /** `sky` without `idle`: nobody has touched the keyboard or the mouse for a while, whatever somebody does there. */
+  desk(args) { return bridgeCall(this.page.evaluate, 'desk', args.sky ? { ...args, sky: { idle: PAUSE_MS, ...args.sky } } : args); }
   hold(dock, island = null) { return this.desk({ hold: dock || island ? { dock, island } : null }); }
   look(ready, timeoutMs) { return until(() => this.desk({ look: true }), ready, timeoutMs); }
   /** What a page said until `ready` says it is enough. */

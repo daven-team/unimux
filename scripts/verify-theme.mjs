@@ -26,6 +26,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { noPrograms, removeScratch } from './app-env.mjs';
 import { decodePng, hexRgb, pixel } from './caption-lib.mjs';
+import { PAUSE_MS } from './desk-app.mjs';
 import { OwnDesktop } from './own-desktop.mjs';
 import { bridgeCall, ensureShots } from './real-app.mjs';
 import { connectPage, freePort, killTree, launchApp, sleep, waitExit, waitFor } from './tauri-app.mjs';
@@ -198,7 +199,7 @@ async function openAll({ port, main }) {
   // The desktop panels stay away from a display with unimux at its top, from a program that fills the screen and from a locked
   // computer.
   for (const { label } of await bridgeCall(main.evaluate, 'windows')) await bridgeCall(main.evaluate, 'window', { action: 'setBounds', label, x: 0, y: 240, width: 1000, height: 700 });
-  await bridgeCall(main.evaluate, 'desk', { sky: { top: true, mine: false } });
+  await bridgeCall(main.evaluate, 'desk', { sky: { top: true, mine: false, idle: PAUSE_MS } });
   await desktop.ask('come');
   await bridgeCall(main.evaluate, 'desk', { hold: { dock: VIEWS.dock.agents, island: VIEWS.island.rest } });
   await bridgeCall(main.evaluate, 'desk', { chat: true });
