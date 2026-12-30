@@ -211,8 +211,8 @@ impl FakeDeps {
     }
 
     /// The user lets every agent go on by itself after a limit.
-    pub fn let_resume(&self) {
-        self.by_itself.store(true, Ordering::Relaxed);
+    pub fn let_resume(&self, may: bool) {
+        self.by_itself.store(may, Ordering::Relaxed);
     }
 
     /// Another account is signed in, with nobody told.

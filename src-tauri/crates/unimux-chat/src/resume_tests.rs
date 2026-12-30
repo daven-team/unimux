@@ -318,7 +318,7 @@ async fn an_agent_that_may_goes_on_by_itself_and_no_other_does() {
     for may in [false, true] {
         let h = harness(AdapterCaps::all());
         if may {
-            h.deps.let_resume();
+            h.deps.let_resume(true);
         }
         let reset = ahead(&h, HOUR) * 1000;
         let t = limited(&h, Vec::new()).await;
@@ -334,11 +334,48 @@ async fn an_agent_that_may_goes_on_by_itself_and_no_other_does() {
 #[tokio::test(start_paused = true)]
 async fn the_user_can_cancel_the_timer_an_agent_armed() {
     let h = harness(AdapterCaps::all());
-    h.deps.let_resume();
+    h.deps.let_resume(true);
     let t = limited(&h, Vec::new()).await;
     h.svc.cancel_resume(&t).unwrap();
     pass(&h, 3 * HOUR).await;
     assert_eq!((sent(&h).len(), resume_at(&h, &t)), (1, None));
+}
+
+/// The user takes the choice back while the limit lasts: the row asks again, and nothing is sent.
+#[tokio::test(start_paused = true)]
+async fn the_choice_taken_back_ends_the_timer_it_armed() {
+    for is_told in [true, false] {
+        let h = harness(AdapterCaps::all());
+        h.deps.let_resume(true);
+        let t = limited(&h, Vec::new()).await;
+        h.svc.agent_prefs_changed();
+        assert!(resume_at(&h, &t).is_some(), "the choice is still there");
+        h.deps.let_resume(false);
+        if is_told {
+            h.svc.agent_prefs_changed();
+            assert_eq!(resume_at(&h, &t), None);
+        }
+        pass(&h, 3 * HOUR).await;
+        assert_eq!((sent(&h).len(), resume_at(&h, &t)), (1, None), "{is_told}");
+        assert!(h.thread(&t).standstill.is_some());
+    }
+}
+
+/// A click is a word of its own, also on a chat whose first timer came from the setting.
+#[tokio::test(start_paused = true)]
+async fn a_timer_the_user_armed_outlives_the_choice() {
+    for was_by_setting in [false, true] {
+        let h = harness(AdapterCaps::all());
+        h.deps.let_resume(was_by_setting);
+        let t = limited(&h, Vec::new()).await;
+        h.svc.cancel_resume(&t).unwrap();
+        h.svc.resume_at_reset(&t).await.unwrap();
+        h.deps.let_resume(false);
+        h.svc.agent_prefs_changed();
+        assert!(resume_at(&h, &t).is_some());
+        pass(&h, HOUR + 2 * 60_000).await;
+        assert_eq!((sent(&h).len(), resume_at(&h, &t)), (2, None));
+    }
 }
 
 /// Nobody knows when the limit ends, or it is over already: the row asks, and nothing is tried again and again.
@@ -348,7 +385,7 @@ async fn a_limit_without_a_known_end_arms_nothing_by_itself() {
     let is_over = |h: &Harness| vec![window("5h", 100.0, ahead(h, -60_000))];
     for windows in [&nobody_knows as &dyn Fn(&Harness) -> Vec<LimitWindow>, &is_over] {
         let h = harness(AdapterCaps::all());
-        h.deps.let_resume();
+        h.deps.let_resume(true);
         let windows = windows(&h);
         h.factory.push_turn(vec![
             ScriptStep::Emit(ThreadEvent::Limits { provider: pid("claude"), windows }),
@@ -368,7 +405,7 @@ async fn a_limit_without_a_known_end_arms_nothing_by_itself() {
 async fn a_limit_met_again_waits_only_for_an_end_that_is_not_near() {
     for (ms, waits) in [(6 * HOUR, true), (2 * 60_000, false)] {
         let h = harness(AdapterCaps::all());
-        h.deps.let_resume();
+        h.deps.let_resume(true);
         let t = limited(&h, Vec::new()).await;
         let next = vec![window("5h", 100.0, ahead(&h, HOUR + 2 * 60_000 + ms))];
         h.factory.push_turn(vec![
@@ -385,7 +422,7 @@ async fn a_limit_met_again_waits_only_for_an_end_that_is_not_near() {
 #[tokio::test(start_paused = true)]
 async fn it_does_not_try_for_ever() {
     let h = harness(AdapterCaps::all());
-    h.deps.let_resume();
+    h.deps.let_resume(true);
     let refuse = |h: &Harness, ms: i64| {
         let windows = vec![window("5h", 100.0, ahead(h, ms))];
         h.factory.push_turn(vec![
@@ -441,7 +478,7 @@ fn only_tries_without_any_work_count() {
 #[tokio::test(start_paused = true)]
 async fn the_turn_of_a_routine_arms_nothing_also_in_a_chat_of_the_user() {
     let h = harness(AdapterCaps::all());
-    h.deps.let_resume();
+    h.deps.let_resume(true);
     let t = h.started_thread().await.id;
     say(&h, &t, "hello").await;
     h.settle().await;

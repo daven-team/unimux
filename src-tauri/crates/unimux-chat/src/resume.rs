@@ -1,6 +1,6 @@
 //! The one timer that lets a chat go on by itself: the user arms it on the row of a turn that ended at a usage limit, or lets the
 //! agent do so at every limit (`ChatDeps::resumes_by_itself`), and it sends once what their click would send, a minute after the
-//! limit is over (`ChatThread::resume_at` is all there is of it).
+//! limit is over (`ChatThread::resume_at`, with `resume_by_setting` for one the user did not click).
 use std::sync::Arc;
 use std::sync::Weak;
 use std::sync::atomic::Ordering;
@@ -174,11 +174,12 @@ fn is_over(windows: &[LimitWindow], now: i64) -> bool {
 impl ChatService {
     /// The user lets `thread` go on by itself once the usage limit that ended its last turn is over.
     pub async fn resume_at_reset(&self, thread: &ThreadId) -> Result<(), ChatError> {
-        self.arm_at_reset(thread, false).await
+        self.arm_at_reset(thread, false, false).await
     }
 
-    /// `is_again`: unimux itself began the turn that met the limit, so this may be one try after another.
-    async fn arm_at_reset(&self, thread: &ThreadId, is_again: bool) -> Result<(), ChatError> {
+    /// `by_setting`: no click of the user. `is_again`: unimux itself began the turn that met the limit, so this may be one try
+    /// after another.
+    async fn arm_at_reset(&self, thread: &ThreadId, by_setting: bool, is_again: bool) -> Result<(), ChatError> {
         let known = self.thread(thread).ok_or_else(|| unknown_thread(thread))?;
         let events = self.read(thread, None).await?.events;
         let limited = limited_turn(&events).filter(|_| !known.archived);
@@ -188,13 +189,23 @@ impl ChatService {
         if is_again && (is_near() || tries_in_vain(&events) >= MAX_IN_VAIN) {
             return Err(refused(notices::LIMIT_IS_OVER));
         }
-        self.shared().arm(thread, at + AFTER_RESET_MS)
+        self.shared().arm(thread, at + AFTER_RESET_MS, by_setting)
     }
 
     pub fn cancel_resume(&self, thread: &ThreadId) -> Result<(), ChatError> {
         self.thread(thread).ok_or_else(|| unknown_thread(thread))?;
         self.shared().forget_resume(thread);
         Ok(())
+    }
+
+    /// The user may have taken back that an agent goes on by itself: the timers this choice armed end with it.
+    pub fn agent_prefs_changed(&self) {
+        let shared = self.shared();
+        for thread in shared.index.all() {
+            if thread.resume_by_setting && !shared.deps.resumes_by_itself(&thread.agent_ref) {
+                shared.forget_resume(&thread.id);
+            }
+        }
     }
 
     /// As the windows read the end of the thread.
@@ -221,7 +232,7 @@ impl Shared {
         let (service, thread) = (ChatService::over(self.clone()), thread.id.clone());
         tokio::spawn(async move {
             // Refused when nobody knows the end of the limit or the thread went on: the row asks, as without the choice.
-            let _ = service.arm_at_reset(&thread, !has_user).await;
+            let _ = service.arm_at_reset(&thread, true, !has_user).await;
         });
     }
 
@@ -234,13 +245,13 @@ impl Shared {
         reset_at(&windows, now, thread.model.as_deref().or(used)).ok_or_else(|| refused(why))
     }
 
-    fn arm(self: &Arc<Self>, thread: &ThreadId, at: i64) -> Result<(), ChatError> {
+    fn arm(self: &Arc<Self>, thread: &ThreadId, at: i64, by_setting: bool) -> Result<(), ChatError> {
         let mut is_armed = false;
         // A message may have come since the end of the thread was read.
         self.index.update(thread, |t| {
             is_armed = !is_live(t.status) && !t.archived;
             if is_armed {
-                t.resume_at = Some(at);
+                (t.resume_at, t.resume_by_setting) = (Some(at), by_setting);
             }
         });
         if !is_armed {
@@ -254,7 +265,7 @@ impl Shared {
     /// The timer of `thread` ends: the user stopped it, or the thread goes on in another way. It keeps its place in the lists.
     pub fn forget_resume(&self, thread: &ThreadId) {
         if self.index.get(thread).is_some_and(|t| t.resume_at.is_some()) {
-            self.index.update(thread, |t| t.resume_at = None);
+            self.index.update(thread, |t| (t.resume_at, t.resume_by_setting) = (None, false));
             self.index.schedule_save();
         }
     }
@@ -286,16 +297,18 @@ impl Shared {
         tokio::spawn(watch(Arc::downgrade(self), first));
     }
 
-    /// The threads whose time has come and `is_it` by as many milliseconds. Their timer has ended: each goes off once.
-    fn take_due(&self, is_it: impl Fn(i64) -> bool) -> Vec<(ThreadId, i64)> {
+    /// The threads as they were when their time had come and `is_it` by as many milliseconds, which stand beside them. Their timer
+    /// has ended: each goes off once.
+    fn take_due(&self, is_it: impl Fn(i64) -> bool) -> Vec<(ChatThread, i64)> {
         let now = self.deps.now_ms();
         let mut due = Vec::new();
         for thread in self.index.all().into_iter().filter(|t| t.resume_at.is_some()) {
             let mut late = None;
             self.index.update(&thread.id, |t| {
                 late = t.resume_at.take_if(|at| *at <= now && is_it(now - *at)).map(|at| now - at);
+                t.resume_by_setting &= late.is_none();
             });
-            due.extend(late.map(|late| (thread.id, late)));
+            due.extend(late.map(|late| (thread, late)));
         }
         if !due.is_empty() {
             self.index.schedule_save();
@@ -305,8 +318,10 @@ impl Shared {
 
     fn fire_resumes(self: &Arc<Self>) {
         for (thread, late) in self.take_due(|_| true) {
-            if late <= TOO_LATE_MS {
-                let service = ChatService::over(self.clone());
+            // The choice may have gone just while it armed the timer.
+            let is_wanted = !thread.resume_by_setting || self.deps.resumes_by_itself(&thread.agent_ref);
+            if late <= TOO_LATE_MS && is_wanted {
+                let (service, thread) = (ChatService::over(self.clone()), thread.id);
                 tokio::spawn(async move {
                     // No window made this call: the thread itself has to say what kept it from starting. A stop is no failure.
                     if let Err(error) = service.resume(&thread).await

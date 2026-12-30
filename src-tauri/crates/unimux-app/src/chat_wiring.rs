@@ -97,11 +97,25 @@ fn ensure_made(ctx: &Arc<AppContext>, make: impl FnOnce() -> Arc<ChatService>) -
         tokio::spawn(async move { conductor.tasks_changed().await });
     }
     if is_new {
+        follow_agent_prefs(ctx, &chat);
         crate::orchestration::talk::install(ctx, &chat);
         // Its chats of the last run are there now, and nothing about them changes.
         ctx.desk.app_changed();
     }
     chat
+}
+
+/// What the user takes back for an agent ends at once, and not only when its time comes.
+fn follow_agent_prefs(ctx: &AppContext, chat: &Arc<ChatService>) {
+    fn prefs(state: &Value) -> Option<&Value> {
+        state.pointer("/settings/agentMode/agents")
+    }
+    let weak = Arc::downgrade(chat);
+    ctx.state.on_change(move |change| {
+        if let Some(chat) = weak.upgrade().filter(|_| prefs(change.previous) != prefs(&change.snapshot.state)) {
+            chat.agent_prefs_changed();
+        }
+    });
 }
 
 /// The quit's chat step.

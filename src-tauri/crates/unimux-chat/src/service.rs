@@ -1676,6 +1676,7 @@ impl ChatService {
             missed: None,
             user_wrote: false,
             resume_at: None,
+            resume_by_setting: false,
             talk: Talk { owed: req.owed.clone().into_iter().collect(), ..Talk::default() },
         };
         self.shared.index.upsert(thread.clone());
@@ -1848,6 +1849,7 @@ impl ChatService {
             missed: None,
             user_wrote: false,
             resume_at: None,
+            resume_by_setting: false,
             talk: Default::default(),
             ..parent
         };
@@ -1944,6 +1946,7 @@ impl ChatService {
             missed: None,
             user_wrote: false,
             resume_at: None,
+            resume_by_setting: false,
             talk: Default::default(),
         };
         shared.index.upsert(thread.clone());
