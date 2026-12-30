@@ -4,6 +4,7 @@
 
 .voice-load, .voice-dictation { display: flex; flex: none; align-items: center; gap: var(--space-3); height: var(--control-h-md); color: var(--text-secondary); font-size: var(--text-sm); white-space: nowrap; }
 .voice-load { position: relative; flex: 0 1 auto; gap: var(--space-4); min-width: 0; }
+.voice-load > .ui-button { flex: none; }
 .voice-load__words { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .voice-load__words, .voice-load__short, .voice-dictation__time { font-variant-numeric: tabular-nums; }
 .voice-load__short { display: none; }
@@ -23,8 +24,8 @@
   .voice-load > .voice-load__meter { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
 @container (max-width: 639px) {
-  /* For the eye the size stands in the line under the field; a screen reader still finds it here. */
-  .voice-load:has(.voice-load__short) .voice-load__words { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  /* For the eye the words stand in the line under the field; a screen reader still finds them here. */
+  .voice-load__words { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .voice-load__short { display: inline; }
 }
 @container (max-width: 419px) {
@@ -43,11 +44,11 @@
 .chat-view__blank ~ .chat-dock { position: relative; }
 .chat-view__blank ~ .chat-dock > .voice-hint { position: absolute; top: calc(100% - var(--space-5) + var(--space-3)); right: var(--space-4); left: var(--space-4); padding-right: inherit; padding-left: inherit; }
 @media (max-height: 600px) { .chat-view__blank ~ .chat-dock > .voice-hint { top: 100%; } }
-/* As wide as the composer beside it, so both change at the same width: here is the size that the short line leaves out. */
+/* As wide as the composer beside it, so both change at the same width: here are the words that the short line leaves out. */
 .voice-first { container-type: inline-size; }
-.voice-first__size { display: none; font-variant-numeric: tabular-nums; }
+.voice-first__words { display: none; font-variant-numeric: tabular-nums; }
 @container (max-width: 639px) {
-  .voice-first__size { display: block; }
+  .voice-first__words { display: block; }
 }
 
 /* Nothing moves: the state in words stands in place of the bars. */

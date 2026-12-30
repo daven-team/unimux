@@ -172,7 +172,7 @@ export async function checkRealVoice({ program, models, clips, into, expect }) {
     void helper.ask({ do: 'hush', session: 0 });
     const next = await say('Agent prosi o zgodę.');
     await long;
-    // At most the piece that is being made is in its way: a third of the part or little more.
+    // Only the piece that is being made is in its way: about half of the part.
     expect(next.took <= 0.75 * parts.at(-1).took, `after an interruption the next words come in ${(next.took / 1000).toFixed(1)} s, a whole part takes ${(parts.at(-1).took / 1000).toFixed(1)} s`);
 
     const hear = { model: 'parakeet-ultra', folder: folderOf('parakeet-ultra') };
