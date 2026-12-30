@@ -431,8 +431,7 @@ async fn a_choice_taken_back_in_the_settings_ends_its_timer_at_once() {
     };
     let ctx = test_context(state(json!({ "builtin:claude": { "onLimit": "resume" } })));
     let factory = ScriptedFactory::new(AdapterCaps::all());
-    let deps = Arc::new(unimux_chat::testing::FakeDeps::default());
-    deps.let_resume(true);
+    let deps = Arc::new(AppChatDeps::new(&ctx));
     let chat = ensure_made(&ctx, || ChatService::with_factory(deps.clone(), ctx.data_dir.clone(), factory.clone()));
     let req = StartThreadRequest { project_id: "p1".into(), provider: Some(pid("claude")), ..Default::default() };
     let id = chat.start(req).await.unwrap().id;
@@ -449,7 +448,6 @@ async fn a_choice_taken_back_in_the_settings_ends_its_timer_at_once() {
     let change = |agents: Value| ctx.state.change(|_| Ok(state(agents)), None, false).map(|_| ()).unwrap();
     change(json!({ "builtin:claude": { "onLimit": "resume", "isQuiet": true } }));
     assert!(is_armed());
-    deps.let_resume(false);
     change(json!({ "builtin:claude": { "isQuiet": true } }));
     assert!(!is_armed());
 }

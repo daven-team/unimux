@@ -4,7 +4,7 @@ import { groupRowOf, homeOf, stepTarget, type RowTarget } from '../../../shared/
 import { agentLabel, agentMark } from '../../../shared/agentNames';
 import { agentModeSettingsOf, shownThreadsOf, type ChatThread } from '../../../shared/chat';
 import { answersOf, archivedChats, channelKey, chatsUnder, chatToOpen, isUnseen, letters, listedChats, listRows, saidAt, searchRows, spokenFor, unreadChats, type AgentRow, type ListRow as Row, type SubChats } from '../../../shared/chatList';
-import { agentsOf, type ConductorChannel } from '../../../shared/conductor';
+import { agentsOf, isGroupChat, type ConductorChannel } from '../../../shared/conductor';
 import { providerDisplayName } from '../../../shared/providers';
 import { formatUsd } from '../../../shared/usageView';
 import { agentMenu, goneMenu, KEPT_IN } from '../catalog/agentActions';
@@ -297,7 +297,7 @@ function GroupRow({ row, agents, drag, step, projectName, isFolded, threads, now
   const words = !spoken ? inside.map(nameOfAgent).join(', ')
     : spoken.isMine || speaker.agentRef === leadAgentRef && 'key' in spoken ? spoken.words : `${nameOfAgent(speaker.agentRef)}: ${spoken.words}`;
   const text = lost.length > 0 && !spoken?.tone ? tr('Niedostępni agenci: {names}', { names: lost.map(nameOfAgent).join(', ') }) : words;
-  const ofLead = chats.find((t) => t.agentRef === leadAgentRef);
+  const ofLead = chats.find((t) => isGroupChat(t, channel));
   const inFold = isFolded ? row.agents.map((agent) => answersOf(agent.chats)) : [];
   const unread = (ofLead ? letters(ofLead) : 0) + inFold.reduce((sum, answers) => sum + answers.unread, 0);
   const canFold = row.agents.length > 0;
@@ -311,7 +311,7 @@ function GroupRow({ row, agents, drag, step, projectName, isFolded, threads, now
 
   async function open(at: HTMLElement): Promise<void> {
     // Nobody can start its chat: the user picks another lead.
-    if (lost.includes(leadAgentRef) && !chats.some((t) => t.agentRef === leadAgentRef)) {
+    if (lost.includes(leadAgentRef) && !chats.some((t) => isGroupChat(t, channel))) {
       toast(tr('Prowadzący tej grupy jest niedostępny. Wybierz innego.'));
       openMenuAt(at, [{ header: tr('Kto prowadzi') }, ...leadItems()]);
       return;
