@@ -133,6 +133,8 @@ async function mouse(type, { x, y }) {
 async function dragGrip(cardId, rows) {
   const grip = element(`dashboard-grip-${cardId}`);
   await ev(`(${grip}.scrollIntoView({ block: 'center' }), true)`);
+  // A card that was moved glides to its place first.
+  await until(`${element(`dashboard-card-${cardId}`)}.closest('[data-card]').getAnimations({ subtree: true }).length === 0`, 'the card in its place', 5000);
   await sleep(200);
   const from = await ev(`(() => { const b = ${grip}.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; })()`);
   if (page.send) await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...from });

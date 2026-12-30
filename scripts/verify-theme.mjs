@@ -248,7 +248,10 @@ async function startScreen(theme, { main }) {
   const file = await picture(main);
   writeFileSync(join(shots, `theme-start-${theme}.png`), file);
   const shown = hex(pixel(decodePng(file), 3, 3));
-  check(`the first picture of the main window is ${theme}`, shown === TOKENS[theme]['--surface-chrome'], shown);
+  // The start screen may just be fading: a step nobody can see, but never the other theme.
+  const levels = (colour) => colour.match(/[0-9a-f]{2}/gi).map((part) => parseInt(part, 16));
+  const chrome = levels(TOKENS[theme]['--surface-chrome']);
+  check(`the first picture of the main window is ${theme}`, levels(shown).every((level, i) => Math.abs(level - chrome[i]) <= 8), shown);
   await waitFor(main, 'window.__mc?.useStore?.getState?.().ready === true', 45000, 'the app');
   await waitFor(main, `!document.getElementById('opening')`, 15000, 'the end of the start screen');
   const { isFromStart, frames } = await recorded(main);
