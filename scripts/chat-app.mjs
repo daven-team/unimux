@@ -77,8 +77,10 @@ export async function startChatApp(seed, { env = {}, onChild = () => {} } = {}) 
   await page.send('Page.addScriptToEvaluateOnNewDocument', { source: KEEP_BATCHES });
   // A reload before the first page is there loads about:blank.
   await waitFor(page, `document.readyState === 'complete' && !!window.mc`, 60000, 'the first page of the app');
+  // The page of before may be ready as well, and goes a moment later: it is not the one to wait for.
+  await page.evaluate('window.__before = true');
   await page.send('Page.reload');
-  await waitFor(page, 'window.__chatPort === true && window.__mc?.useStore?.getState?.().ready === true', 60000, 'the chat port of the page');
+  await waitFor(page, '!window.__before && window.__chatPort === true && window.__mc?.useStore?.getState?.().ready === true', 60000, 'the chat port of the page');
   return { child, port, page, chat: chatOf(page, seed.projectId), ui: uiOf(page) };
 }
 
