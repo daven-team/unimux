@@ -169,8 +169,10 @@ listen<IslandView>('desk:island', (view, { box }) => {
   // Behind a window only its handle is there, and nothing of the view.
   if (view.tucked) return;
   changedAt = performance.now();
-  const needs = node.getBoundingClientRect();
-  const size = { width: Math.ceil(needs.width), height: Math.ceil(needs.height) };
+  // Its own size, and not the one it has on its way in, where all of it is still smaller.
+  const needs = getComputedStyle(node);
+  const [wide, high] = [needs.width, needs.height].map((length) => Math.ceil(parseFloat(length) || 0));
+  const size = { width: wide, height: high };
   if (size.width !== width || size.height !== height) tell({ what: 'size', v: view.v, ...size });
   // Its buttons count from the moment the user can see all of it.
   if (size.width <= width && size.height <= height) isOnScreen(view.v);

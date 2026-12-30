@@ -246,6 +246,13 @@ impl DeskService {
         }
     }
 
+    /// For the tests of others: whether somebody said so since the last call.
+    #[cfg(test)]
+    pub fn hears_change(&self) -> bool {
+        self.runs.store(true, Ordering::Release);
+        std::mem::take(&mut *self.notes.lock()).iter().any(|note| matches!(note, Note::Changed))
+    }
+
     /// Something the desktop shows is there now or changed, and no event says so.
     pub fn app_changed(&self) {
         self.note(Note::Changed);
@@ -737,6 +744,8 @@ mod run {
     /// a run lies.
     pub const PARKED: f64 = 20_000.0;
 
+    /// Between two looks at what lies above the pill of the control.
+    const ABOVE: Duration = Duration::from_millis(250);
     /// The word that the computer woke up comes from every window, and counts once.
     const AWAKE: Duration = Duration::from_secs(5);
     /// The most lines an hour about windows that came and went.
@@ -803,6 +812,8 @@ mod run {
         cuts: Cuts,
         lay: Lay,
         hears_requests: bool,
+        /// When somebody looked last whether the pill of the control is on top.
+        looked_above: Option<Instant>,
         /// When the computer woke up last.
         woke: Option<Instant>,
         /// The lines about what came and went, never so many that they push the errors out of the log.
@@ -829,6 +840,7 @@ mod run {
                 cuts: Cuts::default(),
                 lay: Lay::default(),
                 hears_requests: false,
+                looked_above: None,
                 woke: None,
                 lines: ReportLimiter::new(LINES, 3_600_000),
             }
@@ -957,6 +969,7 @@ mod run {
                     small_chat::look_again(ctx);
                 }
                 Tale::Screens => self.sky = None,
+                Tale::OnTop(is, stands) => self.life.seen_on_top((kind, stands), is, self.now()),
                 // Every window hears of it by itself.
                 Tale::Woke if self.woke.is_some_and(|at| at.elapsed() < AWAKE) => {}
                 Tale::Woke => {
@@ -1215,11 +1228,30 @@ mod run {
             ctx.desk.is_dock_waiting.store(self.life.is_dock_waiting(), Ordering::Release);
             self.lay(ctx, now);
             next = next.into_iter().chain(self.lay.due()).min();
+            next = next.into_iter().chain(self.look_above(now)).min();
             if let Some(control) = crate::control::of(ctx) {
                 control.pill_is(self.life.is_control_up(now));
             }
             let own = self.island.due(epoch).into_iter().chain(self.popups.due(epoch));
             next.into_iter().chain(own.map(|at| now + at - epoch)).min()
+        }
+
+        /// While the computer is used, somebody looks whether anything lies above the pill that says so.
+        fn look_above(&mut self, now: i64) -> Option<i64> {
+            let controls = self.life.controls();
+            if controls.is_empty() {
+                self.looked_above = None;
+                return None;
+            }
+            let ago = self.looked_above.map_or(ABOVE, |at| at.elapsed());
+            if ago < ABOVE {
+                return Some(now + (ABOVE - ago).as_millis() as i64 + 1);
+            }
+            self.looked_above = Some(Instant::now());
+            for (kind, stands) in controls {
+                self.on_ui(move || window::look_above(kind, stands));
+            }
+            Some(now + ABOVE.as_millis() as i64 + 1)
         }
 
         /// Shows, moves or hides the window of the chat after those of the dock and the island: it lies in front of them.

@@ -23,9 +23,9 @@ use unimux_agents::launch::user_mcp::to_grant_json;
 use unimux_chat::acp::signin;
 use unimux_chat::claude::approval::not_running;
 use unimux_chat::{
-    AccountWindows, AgentLaunchSpec, AgentModeSettings, AutomationOrigin, ChatDeps, ChatService, ChatThread, FolderTrust,
-    McpGrant, ModelInfo, ModelsOf, SavedModels, SessionClaims, TRUST_FILE, ThreadId, TrustPlaces, WorktreeChosen, WorktreeRef,
-    WorktreeRemoval,
+    AccountWindows, AgentLaunchSpec, AgentModeSettings, AutomationOrigin, ChatDeps, ChatService, ChatThread, Doing, FolderTrust,
+    McpGrant, ModelInfo, ModelsOf, SavedModels, SessionClaims, TRUST_FILE, ThreadId, ThreadObserver, TrustPlaces, TurnEnd,
+    WorktreeChosen, WorktreeRef, WorktreeRemoval,
 };
 use unimux_core::features::FeatureId;
 use unimux_core::i18n::translate;
@@ -75,6 +75,7 @@ fn ensure_made(ctx: &Arc<AppContext>, make: impl FnOnce() -> Arc<ChatService>) -
             crate::orchestration::conductor::Conductor::install(ctx, &chat);
             chat.observe(crate::routines::RunObserver::new(ctx));
             chat.observe(crate::mcp_app::pause::TurnObserver::new(ctx));
+            chat.observe(Arc::new(DeskSigns(ctx.desk.clone())));
             if let Some(control) = crate::control::of(ctx) {
                 control.follow_chats(&chat);
             }
@@ -103,6 +104,17 @@ fn ensure_made(ctx: &Arc<AppContext>, make: impl FnOnce() -> Arc<ChatService>) -
         ctx.desk.app_changed();
     }
     chat
+}
+
+/// The signs on the desktop say what an agent does. A step of a turn changes nothing else about its chat, so no event tells of it.
+/// The desktop looks at most every 100 ms, and the island holds every sign for a moment.
+struct DeskSigns(Arc<crate::desk::DeskService>);
+
+impl ThreadObserver for DeskSigns {
+    fn turn_ended(&self, _: &TurnEnd) {}
+    fn doing_changed(&self, _: &ThreadId, _: Option<Doing>) {
+        self.0.app_changed();
+    }
 }
 
 /// What the user takes back for an agent ends at once, and not only when its time comes.

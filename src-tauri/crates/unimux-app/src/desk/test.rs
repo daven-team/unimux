@@ -54,7 +54,7 @@ impl Test {
     /// Changes what the desktop looks like: `monitors`, each with `at`, `work` (`x, y, width, height`, the same without) and
     /// `scale`, the first one the main one; `scale` for every screen; `top`: the highest window is in front and nobody locked
     /// the computer, for a run on a desktop of its own, where Windows says neither, unless `locked`, `presenting` or `game` say so.
-    /// Without `monitors` such a run has the main
+    /// `shell`: this process plays the windows of the system. Without `monitors` such a run has the main
     /// display alone, whatever stands on the desk.
     pub fn paint(&self, sky: &mut super::life::Sky) {
         let told = self.sky.lock();
@@ -162,6 +162,10 @@ pub async fn bridge(
     }
     if let Some(sky) = args.get("sky") {
         *ctx.desk.test.sky.lock() = sky.clone();
+        #[cfg(windows)]
+        if let Some(process) = sky.get("shell").and_then(Value::as_u64) {
+            super::native_win::STAND_IN.store(process as u32, std::sync::atomic::Ordering::Release);
+        }
         return Ok(Value::Null);
     }
     if let Some(row) = args.get("pick") {

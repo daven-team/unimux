@@ -121,6 +121,8 @@ pub struct Seen {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Traits<'a> {
     pub class: &'a str,
+    /// It belongs to a program of the system ([`is_shell`]); asked only for a class that needs it ([`needs_shell`]).
+    pub is_of_shell: bool,
     /// The mouse goes through it, it is a tool, or it never comes to the front.
     pub is_aside: bool,
     /// The system draws it nowhere: it is on another virtual desktop, or waits for its next use.
@@ -129,10 +131,12 @@ pub struct Traits<'a> {
     pub alpha: Option<u8>,
 }
 
-/// Windows of the system that come for a moment, some of them as large as the display: Start and the search, the
-/// notifications and quick settings, the switchers of Alt+Tab and of the virtual desktops, menus, tips and what is dragged.
-/// And its own furniture, which is always there.
-const PASSING: [&str; 21] = [
+/// Small windows any program has for a moment: menus, tips, lists and what is dragged.
+const PASSING: [&str; 7] = ["#32768", "#32771", "tooltips_class32", "ComboLBox", "SysDragImage", "SysShadow", "IME"];
+
+/// Windows of the system, some of them as large as the display: Start and the search, the notifications and quick settings, the
+/// panels for emoji and the clipboard, the switchers of Alt+Tab and of the virtual desktops, the desktop and the taskbars.
+const SHELL: [&str; 14] = [
     "Windows.UI.Core.CoreWindow",
     "XamlExplorerHostIslandWindow",
     "TopLevelWindowForOverflowXamlIsland",
@@ -143,26 +147,45 @@ const PASSING: [&str; 21] = [
     "TaskListThumbnailWnd",
     "NotifyIconOverflowWindow",
     "ControlCenterWindow",
-    "#32768",
-    "#32771",
-    "tooltips_class32",
-    "ComboLBox",
-    "SysDragImage",
-    "SysShadow",
-    "IME",
     "Progman",
     "WorkerW",
     "Shell_TrayWnd",
     "Shell_SecondaryTrayWnd",
 ];
 
+/// The programs these belong to. Any other may give a window of its own such a class.
+const SHELL_PROGRAMS: [&str; 9] = [
+    "explorer.exe",
+    "textinputhost.exe",
+    "startmenuexperiencehost.exe",
+    "searchhost.exe",
+    "searchapp.exe",
+    "shellexperiencehost.exe",
+    "shellhost.exe",
+    "screenclippinghost.exe",
+    "lockapp.exe",
+];
+
+/// Whether a window of this class passes by only when it belongs to the system.
+#[cfg_attr(not(windows), allow(dead_code, reason = "asked for the windows of Windows"))]
+pub fn needs_shell(class: &str) -> bool {
+    SHELL.contains(&class)
+}
+
+/// `program`: the name of its file.
+#[cfg_attr(not(windows), allow(dead_code, reason = "asked for the windows of Windows"))]
+pub fn is_shell(program: &str) -> bool {
+    SHELL_PROGRAMS.iter().any(|one| one.eq_ignore_ascii_case(program))
+}
+
 /// Whether a window takes room on the desktop. What only passes by does not: the island would go and come with it.
 #[cfg_attr(not(windows), allow(dead_code, reason = "asked for the windows of Windows"))]
 pub fn takes_room(window: &Traits) -> bool {
-    !window.is_aside && !window.is_cloaked && window.alpha != Some(0) && !PASSING.contains(&window.class)
+    let passes = PASSING.contains(&window.class) || window.is_of_shell && needs_shell(window.class);
+    !window.is_aside && !window.is_cloaked && window.alpha != Some(0) && !passes
 }
 
-fn touch(a: &Rect, b: &Rect) -> bool {
+pub fn touch(a: &Rect, b: &Rect) -> bool {
     a.x < b.right() && b.x < a.right() && a.y < b.bottom() && b.y < a.bottom()
 }
 
@@ -314,11 +337,17 @@ mod tests {
         assert!(takes_room(&window("Chrome_WidgetWin_1")));
         // Start, the search and the notifications are one window as large as the display, without a caption, that is only cloaked
         // while nobody uses it. It counted as a film, and the island went whenever somebody pressed the Windows key.
-        assert!(!takes_room(&window("Windows.UI.Core.CoreWindow")));
-        assert!(!takes_room(&window("XamlExplorerHostIslandWindow")), "Alt+Tab");
-        for class in ["#32768", "tooltips_class32", "SysDragImage", "Shell_TrayWnd", "WorkerW"] {
-            assert!(!takes_room(&window(class)), "{class}");
+        for class in ["Windows.UI.Core.CoreWindow", "XamlExplorerHostIslandWindow", "Shell_TrayWnd", "WorkerW"] {
+            assert!(!takes_room(&Traits { is_of_shell: true, ..window(class) }), "{class}");
+            assert!(needs_shell(class) && takes_room(&window(class)), "{class}: any program may call its window so");
         }
+        // The panels for emoji and the clipboard are such a window too.
+        assert!(is_shell("TextInputHost.exe") && is_shell("StartMenuExperienceHost.exe") && is_shell("Explorer.EXE"));
+        assert!(!is_shell("ApplicationFrameHost.exe") && !is_shell("game.exe") && !is_shell(""));
+        for class in ["#32768", "tooltips_class32", "SysDragImage"] {
+            assert!(!takes_room(&window(class)) && !needs_shell(class), "{class}");
+        }
+        assert!(takes_room(&Traits { is_of_shell: true, ..window("CabinetWClass") }), "a folder is a window like others");
         let app = window("App");
         assert!(!takes_room(&Traits { is_aside: true, ..app }) && !takes_room(&Traits { is_cloaked: true, ..app }));
         assert!(!takes_room(&Traits { alpha: Some(0), ..app }), "nobody sees it");

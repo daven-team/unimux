@@ -35,14 +35,18 @@ pub fn alone(test: impl FnOnce() + Send + 'static) {
 }
 
 /// A visible window that knows nothing of the others, high above the usual ones.
-pub fn made([x, y, width, height]: [i32; 4]) -> HWND {
+pub fn made(rect: [i32; 4]) -> HWND {
+    named(w!("UnimuxTest"), rect)
+}
+
+/// The same with this name of its class.
+pub fn named(class: PCWSTR, [x, y, width, height]: [i32; 4]) -> HWND {
     // SAFETY: plain calls with a class of this test; one that is there already stays.
     unsafe {
         unsafe extern "system" fn plain(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
             // SAFETY: what Windows gave.
             unsafe { DefWindowProcW(window, message, w, l) }
         }
-        let class = w!("UnimuxTest");
         let info =
             WNDCLASSW { lpfnWndProc: Some(plain), lpszClassName: class, hbrBackground: HBRUSH::default(), ..Default::default() };
         RegisterClassW(&info);

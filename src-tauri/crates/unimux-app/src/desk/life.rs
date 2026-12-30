@@ -99,6 +99,8 @@ const ISLAND: (f64, f64) = (440.0, 576.0);
 const ISLAND_TOP: f64 = 8.0;
 /// A display that is not named any more is gone after this time. One that wakes up or changes its mode is back sooner.
 const LOST_MS: i64 = 2_000;
+/// The pill of the control was seen on top of all others so short a time ago, or the user may not see it.
+const TOP_MS: i64 = 1_000;
 const PILL: (f64, f64) = (80.0, 32.0);
 const CARD: (f64, f64) = (400.0, 172.0);
 /// What is left of one that sleeps behind a window.
@@ -444,6 +446,12 @@ struct Isle {
     view: Option<IslandView>,
     v: u64,
     size: Option<(f64, f64)>,
+    /// The size the last pill asked for. The next one begins with it: a smaller one would be cut until the page answers.
+    closed: Option<(f64, f64)>,
+    /// When it was seen last with nothing above it.
+    on_top: Option<i64>,
+    /// How often it came to another place, or stopped to be about something. Who looked before that saw another one.
+    stands: u64,
     /// What its page drew last is a view of the control.
     drew_control: bool,
     /// Since when the page has a view that it did not draw yet.
@@ -468,6 +476,9 @@ impl Isle {
             view: None,
             v: 0,
             size: None,
+            closed: None,
+            on_top: None,
+            stands: 0,
             drew_control: false,
             undrawn_since: None,
             is_blank: false,
@@ -484,6 +495,12 @@ impl Isle {
         self.is_blank = true;
         self.drew_control = false;
         self.undrawn_since = None;
+        self.stands_anew();
+    }
+
+    fn stands_anew(&mut self) {
+        self.on_top = None;
+        self.stands += 1;
     }
 
     /// It is about the control now.
@@ -499,8 +516,8 @@ impl Isle {
         if !std::mem::take(&mut self.is_blank) && self.view.as_ref() == Some(&view) {
             return;
         }
-        if self.view.as_ref().is_none_or(|old| (old.kind, old.open, old.chat) != (view.kind, view.open, view.chat)) {
-            self.size = None;
+        if self.view.as_ref().is_none_or(|old| (old.open, old.chat) != (view.open, view.chat)) {
+            self.size = self.closed.filter(|_| !view.open && !view.chat);
         }
         self.v += 1;
         self.undrawn_since.get_or_insert(now);
@@ -799,6 +816,9 @@ impl Life {
         let Kind::Island(n) = kind else { return false };
         let isle = &mut self.islands[usize::from(n)];
         let fits = v == isle.v && size.0.is_finite() && size.1.is_finite();
+        if fits && isle.view.as_ref().is_some_and(|view| !view.open && !view.chat) {
+            isle.closed = Some(size);
+        }
         fits && isle.size.replace(size) != Some(size)
     }
 
@@ -814,13 +834,32 @@ impl Life {
         is_last
     }
 
-    /// Whether the user sees that the computer is used, and can stop it: the window is there and its page drew it.
+    /// Whether the user sees that the computer is used, and can stop it: the window is there, its page drew it, and nothing lay
+    /// above it a moment ago ([`Life::seen_on_top`]). What the calm of the island looks past counts here.
     pub fn is_control_up(&self, now: i64) -> bool {
         let is_up = |isle: &Isle| {
             let is_late = isle.undrawn_since.is_some_and(|since| now - since > DRAW_MS);
-            isle.surface.is_up() && isle.is_control() && isle.drew_control && !is_late
+            let is_on_top = isle.on_top.is_some_and(|at| now - at <= TOP_MS);
+            isle.surface.is_up() && isle.is_control() && isle.drew_control && !is_late && is_on_top
         };
         self.islands.iter().any(is_up)
+    }
+
+    /// The islands on the screen that say that the computer is used, with how often they moved: somebody has to look whether
+    /// anything lies above them, and says it with that number.
+    #[cfg_attr(not(windows), allow(dead_code, reason = "asked by the thread of the desktop"))]
+    pub fn controls(&self) -> Vec<(Kind, u64)> {
+        let is = |isle: &Isle| isle.surface.is_up() && isle.is_control();
+        (0..).zip(&self.islands).filter(|(_, isle)| is(isle)).map(|(n, isle)| (Kind::Island(n), isle.stands)).collect()
+    }
+
+    /// Whether nothing lay above an island, as somebody looked just now.
+    pub fn seen_on_top(&mut self, (kind, stands): (Kind, u64), is: bool, now: i64) {
+        let Kind::Island(n) = kind else { return };
+        let isle = &mut self.islands[usize::from(n)];
+        if isle.stands == stands {
+            isle.on_top = Some(now).filter(|_| is);
+        }
     }
 
     /// The height of the dock that is on the screen and of its part that never moves, in DIP.
@@ -918,6 +957,11 @@ impl Life {
     /// Whether the dock may be on its display now, and when to ask again.
     fn has_room_for_dock(&mut self, now: i64, sky: &Sky, behaviour: &Behaviour, is_kept: bool) -> (bool, Option<i64>) {
         let Some(screen) = place::dock_screen(&sky.monitors, &behaviour.dock) else { return (false, None) };
+        // In the hand it stays, wherever it is pulled. Dropped, it goes as from any other place.
+        if self.is_pulled && sky.out().is_none() {
+            (self.dock_calm, self.dock_screen, self.dock_lost_since) = (Calm::out(), behaviour.dock.screen.clone(), None);
+            return (true, None);
+        }
         // The display the user chose may be back in a moment.
         let is_there = behaviour.dock.screen.as_ref().is_none_or(|own| *own == screen.name);
         if is_there {
@@ -1070,12 +1114,20 @@ impl Life {
         let is_control = matches!(kind, Kind::Island(n) if self.islands[usize::from(n)].is_control());
         if !on {
             let surface = self.surface(kind);
-            if surface.phase != Phase::Gone {
-                orders.push(Order::Destroy(kind));
+            if surface.is_up() {
+                orders.push(Order::Leave(kind));
+                (surface.leaves, surface.shown) = (Some(now + BACK_MS), None);
             }
-            *surface = Surface::new();
+            // It goes the same way as ever.
+            let leaves = surface.leaves.filter(|until| now < *until);
+            if leaves.is_none() {
+                if surface.phase != Phase::Gone {
+                    orders.push(Order::Destroy(kind));
+                }
+                *surface = Surface::new();
+            }
             self.blank(kind);
-            return None;
+            return leaves;
         }
         // On its way only the window is made.
         let sight = sight.filter(|_| is_up || self.surface(kind).phase == Phase::Gone);
@@ -1109,9 +1161,15 @@ impl Life {
                 let is_new = !surface.is_up();
                 surface.leaves = None;
                 surface.phase = Phase::Open { hidden_since: None };
+                let is_elsewhere = surface.shown.as_ref().is_none_or(|old| old.place != sight.place);
                 if surface.shown.as_ref() != Some(&sight) {
                     orders.push(Order::Show(kind, Box::new(sight.clone())));
                     surface.shown = Some(sight);
+                }
+                if let Kind::Island(n) = kind
+                    && is_elsewhere
+                {
+                    self.islands[usize::from(n)].stands_anew();
                 }
                 // The dock counts some seconds from here on.
                 (is_new && kind == Kind::Dock).then_some(now)

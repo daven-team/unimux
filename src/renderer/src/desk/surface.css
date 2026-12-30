@@ -15,11 +15,8 @@ body { transition: opacity 180ms var(--ease-standard), transform 180ms var(--eas
 body.is-away { opacity: 0; }
 body.is-new #view, body.is-new #shape path { transition: none; }
 @media (prefers-reduced-motion: reduce) { body { transition: none; } }
-.face { display: block; transition: transform 160ms var(--ease-standard); }
+.face { display: block; }
 .face > img { display: block; }
-/* A face that starts to need the user, or is done, hops once (surface.ts). */
-.face.is-up { transform: translateY(-10%); }
-@media (prefers-reduced-motion: reduce) { .face { transition: none; } .face.is-up { transform: none; } }
 .mark { display: block; width: var(--icon-lg); height: var(--icon-lg); }
 .mark > svg, .sign > svg { display: block; }
 .sign { flex: none; display: block; width: 16px; height: 16px; color: var(--text-secondary); }

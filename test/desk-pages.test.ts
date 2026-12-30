@@ -20,6 +20,7 @@ describe('the pages of the dock and the island', () => {
     vi.resetModules();
     // Without what the page before listens to.
     document.documentElement.replaceWith(document.documentElement.cloneNode(true));
+    document.querySelectorAll('.sizes').forEach((one) => one.remove());
     document.body.innerHTML = /<body>([^]*)<\/body>/.exec(read(`src/renderer/desk-${page}.html`))![1].replace(/<script[^]*?<\/script>/, '');
     said = [];
     const heard: ((event: { data: unknown }) => void)[] = [];
@@ -40,6 +41,13 @@ describe('the pages of the dock and the island', () => {
   const outline = () => document.querySelector('#shape path')!;
   const isGrowing = () => document.body.classList.contains('is-growing');
   const click = (node: Element | null | undefined) => (node as HTMLElement).click();
+  /** jsdom lays nothing out: the sizes that what matches a selector would have. */
+  const sized = (sizes: Record<string, [number, number]>) => {
+    const style = document.createElement('style');
+    style.className = 'sizes';
+    style.textContent = Object.entries(sizes).map(([of, [width, height]]) => `${of} { width: ${width}px; height: ${height}px; }`).join('\n');
+    document.head.append(style);
+  };
 
   beforeEach(() => vi.unstubAllGlobals());
 
@@ -359,14 +367,27 @@ describe('the pages of the dock and the island', () => {
 
   it('does not say that a card is on the screen while a part of it is cut off', async () => {
     await open('island');
-    const size = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({ width: 400, height: 260 } as DOMRect);
+    sized({ '.card': [399.4, 259.1] });
     said = [];
     post({ ...island(views.island.ask), box: wide });
     expect(said).toEqual([{ what: 'size', v: 3, width: 400, height: 260 }] satisfies IslandWord[]);
     said = [];
     post({ ...island(views.island.ask), box: { ...wide, height: 260 } });
     expect(said).toEqual([{ what: 'drawn', v: 3 }] satisfies IslandWord[]);
-    size.mockRestore();
+  });
+
+  it('asks for the size a pill has, and not for the one it has while it is on its way in', async () => {
+    await open('island');
+    // All of the page is drawn at 94 % then.
+    const drawn = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({ width: 233.5, height: 30.1 } as DOMRect);
+    sized({ '.pill': [248.375, 32] });
+    said = [];
+    post({ ...island(views.island.asks), box: { x: 100, y: 8, width: 234, height: 32 } });
+    expect(said).toEqual([{ what: 'size', v: 3, width: 249, height: 32 }] satisfies IslandWord[]);
+    said = [];
+    post({ ...island(views.island.asks), box: { x: 95, y: 8, width: 250, height: 32 } });
+    expect(said).toEqual([{ what: 'size', v: 3, width: 249, height: 32 }, { what: 'drawn', v: 3 }] satisfies IslandWord[]);
+    drawn.mockRestore();
   });
 
   it('keeps what lies under the pointer when only the outline changes', async () => {
@@ -450,18 +471,23 @@ describe('the pages of the dock and the island', () => {
   });
 
   it('tells the faces that are there at once whether they may move', async () => {
+    const setMoving = vi.fn();
+    vi.doMock('../src/renderer/src/agent/faceMoves', async (real) => {
+      const all = await real<typeof import('../src/renderer/src/agent/faceMoves')>();
+      return { ...all, makeFace: (how: Parameters<typeof all.makeFace>[0]) => ({ ...all.makeFace(how), setMoving }) };
+    });
     const page = await open('dock');
+    vi.doUnmock('../src/renderer/src/agent/faceMoves');
     const first = () => page.querySelector('.seat .face');
     post(dock(views.dock.agents));
     const before = first();
     post(dock(views.dock.agents));
     expect(first()).toBe(before);
     post({ ...dock(views.dock.agents), movingFaces: false });
-    const still = first();
-    expect(still).not.toBe(before);
-    expect(still?.querySelector('img')?.getAttribute('src')).toBe(before?.querySelector('img')?.getAttribute('src'));
+    expect(first()).toBe(before);
+    expect(setMoving.mock.calls).toEqual(views.dock.agents.seats.map(() => [false]));
     post({ ...dock(views.dock.agents), movingFaces: false });
-    expect(first()).toBe(still);
+    expect(setMoving).toHaveBeenCalledTimes(views.dock.agents.seats.length);
   });
 
   it('has one way in and out of 180 ms, and none for whoever wants no motion', () => {

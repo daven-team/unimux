@@ -296,6 +296,28 @@ async fn the_chat_of_the_app_tells_the_pause_which_turn_goes_on() {
     }
 }
 
+/// A step of a turn changes nothing about its chat that an event would tell: the sign stood at the first one to the end.
+#[tokio::test]
+async fn the_desktop_hears_of_every_step_of_a_turn() {
+    let ctx = test_context_with_features("agentMode=on");
+    let factory = ScriptedFactory::new(AdapterCaps::all());
+    let deps = Arc::new(unimux_chat::testing::FakeDeps::default());
+    let chat = ensure_made(&ctx, || ChatService::with_factory(deps, ctx.data_dir.clone(), factory.clone()));
+    let req = StartThreadRequest { project_id: "p1".into(), provider: Some(pid("claude")), ..Default::default() };
+    let id = chat.start(req).await.unwrap().id;
+    let settle = || tokio::time::sleep(Duration::from_millis(100));
+    settle().await;
+    ctx.desk.hears_change();
+    assert!(!ctx.desk.hears_change());
+    factory.push_turn(vec![ScriptStep::Hold]);
+    chat.send(&id, input("go"), SendMode::Queue).await.unwrap();
+    settle().await;
+    assert!(chat.doing(&id).is_some() && ctx.desk.hears_change(), "it thinks");
+    factory.release_hold(TurnStatus::Completed);
+    settle().await;
+    assert!(chat.doing(&id).is_none() && ctx.desk.hears_change(), "it is done");
+}
+
 /// The turns that end while the chat stops still hand their usage in; the steps of one phase run at the same time.
 #[tokio::test]
 async fn the_quit_stops_the_usage_ledger_after_the_chat() {

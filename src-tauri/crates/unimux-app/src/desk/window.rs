@@ -49,6 +49,8 @@ pub enum Tale {
     Dropped,
     /// The menu is closed: the row that was picked.
     Picked(Option<usize>),
+    /// Whether nothing lies above the pill of the control ([`look_above`]), and the number that came with the question.
+    OnTop(bool, u64),
     /// Another scale, screen or taskbar.
     Screens,
     /// The computer woke up.
@@ -630,6 +632,20 @@ pub fn raise(kind: Kind) {
     }
 }
 
+/// Whether anything lies above the pill that says that the computer is used. Then it goes on top again, and counts once it is
+/// seen there.
+pub fn look_above(kind: Kind, stands: u64) {
+    let Some(parts) = parts(kind) else { return };
+    // SAFETY: a plain query about our window.
+    let is_there = unsafe { IsWindowVisible(parts.window) }.as_bool();
+    let chat = CHAT.get().filter(|(host, _)| *host == kind).map(|(_, window)| window);
+    let is_free = is_there && native_win::is_free_above(parts.window, &parts.panel.get(), chat);
+    if is_there && !is_free {
+        raise(kind);
+    }
+    tell(kind, Tale::OnTop(is_free, stands));
+}
+
 /// Another program put its window on top of ours, and no event says so. Whoever does it again at once stays there: two that take
 /// turns would flicker.
 pub fn come_up() {
@@ -746,7 +762,7 @@ pub fn run(kind: Kind, script: &str, done: impl FnOnce(String) + 'static) {
 /// Real windows, on a desktop of their own that nobody sees.
 #[cfg(test)]
 mod tests {
-    use super::super::alone::{alone, made, order};
+    use super::super::alone::{alone, made, named, order};
     use super::super::joined::{self, STAGE};
     use super::super::life::{Life, Order, Sky, Views};
     use super::super::store::Behaviour;
@@ -862,6 +878,53 @@ mod tests {
         for name in ["desk-dock.html", "assets/desk-dock-x.js", "provider-claude.svg"] {
             assert_eq!(of(name), "no-store", "{name}");
         }
+    }
+
+    /// What the calm of the island looks past is above the pill of the control all the same.
+    #[test]
+    fn nothing_may_lie_above_the_pill_of_the_control() {
+        alone(|| {
+            let pill = made([700, 0, 440, 576]);
+            let part = RECT { left: 800, top: 8, right: 1040, bottom: 40 };
+            let is_free = || native_win::is_free_above(pill, &part, None);
+            let layer = |window: HWND, styles: WINDOW_EX_STYLE| {
+                // SAFETY: a live window of this test.
+                unsafe { SetWindowLongPtrW(window, GWL_EXSTYLE, (WS_EX_TOPMOST | styles).0 as isize) };
+            };
+            let calm = || native_win::sky().windows.iter().filter(|seen| !seen.is_glass && seen.rect.width > 1_000.0).count();
+            assert!(is_free());
+            // Beside it.
+            made([1040, 0, 200, 200]);
+            assert!(is_free());
+            // Nobody knows what one sees through it, and the mouse may go through it.
+            for styles in [WS_EX_LAYERED, WS_EX_LAYERED | WS_EX_TRANSPARENT, WS_EX_LAYERED | WS_EX_TOOLWINDOW] {
+                let glass = made([0, 0, 1920, 1080]);
+                layer(glass, styles);
+                assert_eq!((is_free(), calm()), (false, 0), "{styles:?}");
+                // SAFETY: a live window of this test.
+                unsafe { SetWindowPos(pill, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE) }.unwrap();
+                assert!(is_free(), "on top again");
+                // SAFETY: as above.
+                unsafe { DestroyWindow(glass) }.unwrap();
+            }
+            // A menu, or what calls itself so: any program may have one.
+            let menu = named(w!("tooltips_class32"), [0, 0, 1920, 1080]);
+            assert_eq!((is_free(), calm()), (false, 0));
+            // SAFETY: as above.
+            unsafe { DestroyWindow(menu) }.unwrap();
+            // Neither to be seen nor to be clicked.
+            let nothing = made([0, 0, 1920, 1080]);
+            layer(nothing, WS_EX_LAYERED | WS_EX_TRANSPARENT);
+            // SAFETY: as above.
+            unsafe { SetLayeredWindowAttributes(nothing, windows::Win32::Foundation::COLORREF(0), 0, LWA_ALPHA) }.unwrap();
+            assert!(is_free());
+            layer(nothing, WS_EX_LAYERED);
+            assert!(!is_free(), "it takes the click on the button");
+            assert!(native_win::is_free_above(pill, &part, Some(nothing)), "the chat that lies in it");
+            // SAFETY: as above.
+            unsafe { DestroyWindow(pill) }.unwrap();
+            assert!(!is_free(), "nobody can see one that is gone");
+        });
     }
 
     /// Whoever went to another program with a half written reply comes back with Alt+Tab, and the dock does not hide from it.

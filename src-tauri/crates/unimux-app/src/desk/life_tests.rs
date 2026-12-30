@@ -255,11 +255,24 @@ fn out_of_sight_for_a_minute_and_the_window_is_gone() {
 }
 
 #[test]
-fn switched_off_it_goes_at_once() {
+fn switched_off_it_goes_as_ever() {
     let mut lab = Lab::with_island();
     lab.behaviour.island.on = false;
-    assert_eq!(lab.say(), ["destroy desk-island", "watch false"]);
+    assert_eq!(lab.say(), ["leave desk-island", "watch false"], "the same way as ever");
+    assert_eq!(lab.go(BACK_MS), ["destroy desk-island"]);
     assert_eq!(lab.next, None);
+    // On again before it is gone, it finds its window.
+    let mut lab = Lab::with_island();
+    lab.behaviour.island.on = false;
+    lab.say();
+    lab.now += BACK_MS / 2;
+    lab.behaviour.island.on = true;
+    assert_eq!(lab.go(5_000), ["watch true", "hide desk-island", "show desk-island"]);
+    // One that nobody sees goes at once.
+    lab.views.islands[0] = None;
+    lab.go(OUT_MS);
+    lab.behaviour.island.on = false;
+    assert_eq!(lab.say(), ["destroy desk-island"]);
 }
 
 const GONE: [&str; 2] = ["leave desk-island", "hide desk-island"];
@@ -568,7 +581,7 @@ fn a_page_that_dies_comes_back_three_times_a_minute_and_no_more() {
     lab = Lab::with_island();
     // The switch is the way back.
     lab.behaviour.island.on = false;
-    lab.say();
+    lab.go(BACK_MS);
     lab.behaviour.island.on = true;
     assert_eq!(lab.say(), ["build desk-island", "watch true"]);
 }
@@ -817,6 +830,57 @@ fn a_dock_that_is_pulled_takes_its_chat_along() {
     assert_eq!((to_x, f64::from(to_y - y)), (x, top(&after) - top(&before)));
 }
 
+/// Pulled over unimux or a film it went from the hand, and the pull with it.
+#[test]
+fn a_dock_in_the_hand_stays_wherever_it_is_pulled() {
+    for (over, holds) in [(unimux(EVERYWHERE), OUT_MS), (window(EVERYWHERE), WHOLE_MS)] {
+        let mut lab = Lab::with_dock();
+        lab.say();
+        lab.life.is_pulled = true;
+        lab.sky.windows = vec![over];
+        assert!(lab.go(10_000).is_empty(), "{over:?}");
+        // Dropped, it goes the soft way, and only then.
+        lab.life.is_pulled = false;
+        assert!(lab.go(holds - BACK_MS - 1).is_empty());
+        assert_eq!(lab.go(BACK_MS + 1), AWAY);
+        assert!(lab.life.is_dock_waiting());
+    }
+}
+
+/// A view of another kind began with the smallest pill, so its words were cut until the page had answered.
+#[test]
+fn a_pill_that_says_something_else_begins_as_wide_as_the_last_one() {
+    let mut lab = Lab::with_island();
+    let wide = |lab: &Lab| lab.life.islands[0].surface.shown.as_ref().unwrap().shape.spot[2];
+    let asks = |lab: &mut Lab, width: f64| lab.life.sized(Kind::Island(0), lab.life.islands[0].v, (width, 32.0));
+    asks(&mut lab, 232.0);
+    lab.say();
+    for (kind, width) in [(IslandKind::Ask, 248.0), (IslandKind::Ready, 204.0), (IslandKind::Failed, 310.0)] {
+        let before = wide(&lab);
+        lab.views.islands[0] = Some(pill(kind, "Claude Code"));
+        lab.say();
+        assert_eq!(wide(&lab), before, "{kind:?}");
+        asks(&mut lab, width);
+        lab.say();
+        assert_eq!(wide(&lab), width);
+    }
+    // A card has a size of its own, and the pill after it the one it had.
+    let card = IslandView { open: true, ..pill(IslandKind::Failed, "Claude Code") };
+    lab.views.islands[0] = Some(card);
+    lab.say();
+    assert_eq!(wide(&lab), CARD.0);
+    asks(&mut lab, 400.0);
+    lab.views.islands[0] = Some(pill(IslandKind::Failed, "Claude Code"));
+    lab.say();
+    assert_eq!(wide(&lab), 310.0);
+    // Also when it comes back.
+    lab.sky.windows = vec![unimux(EVERYWHERE)];
+    lab.go(OUT_MS);
+    lab.sky.windows.clear();
+    lab.go(IN_MS);
+    assert_eq!(wide(&lab), 310.0);
+}
+
 /// Another shape is another region, another size of the page and a message it has to draw first: the faces would jump.
 #[test]
 fn a_dock_that_is_pulled_without_a_chat_keeps_its_shape() {
@@ -957,7 +1021,9 @@ impl Lab {
     fn draws(&mut self) {
         assert!(self.life.drawn(Kind::Island(0), self.life.islands[0].v));
     }
-    fn is_up(&self) -> bool {
+    /// And nothing lies above it.
+    fn is_up(&mut self) -> bool {
+        self.life.controls().into_iter().for_each(|kind| self.life.seen_on_top(kind, true, self.now));
         self.life.is_control_up(self.now)
     }
     /// The pill of the control is drawn.
@@ -1001,6 +1067,41 @@ fn the_pill_of_the_control_is_up_while_the_user_can_see_it() {
         dies(&mut lab.life);
         assert!(!lab.is_up());
     }
+}
+
+/// The calm of the island looks past what only passes by and past what one may look through. Whoever lets an agent use the
+/// computer does not: the pill and its button have to be on top, seen there a moment ago.
+#[test]
+fn a_covered_pill_of_the_control_is_not_up() {
+    let mut lab = Lab::with_control();
+    assert!(matches!(lab.life.controls()[..], [(Kind::Island(0), _)]));
+    let one = |lab: &Lab| lab.life.controls()[0];
+    // A window of glass over the whole display.
+    lab.sky.windows = vec![Seen { is_glass: true, ..window(EVERYWHERE) }];
+    lab.life.seen_on_top(one(&lab), false, lab.now);
+    assert!(lab.go(5_000).is_empty(), "it stays, and is no way to use the computer");
+    assert!(!lab.life.is_control_up(lab.now));
+    lab.life.seen_on_top(one(&lab), true, lab.now);
+    assert!(lab.life.is_control_up(lab.now + TOP_MS) && !lab.life.is_control_up(lab.now + TOP_MS + 1), "nobody looked again");
+    // Moved to another place, or shown again, it has to be seen there first.
+    let before = one(&lab);
+    lab.sky.monitors[0] = display("A", 0.0, 1.5);
+    assert_eq!(lab.say(), ["show desk-island"]);
+    lab.life.seen_on_top(before, true, lab.now);
+    assert!(!lab.life.is_control_up(lab.now), "who looked before says nothing about the new place");
+    let before = one(&lab);
+    lab.life.seen_on_top(before, true, lab.now);
+    assert!(lab.life.is_control_up(lab.now));
+    lab.sky.is_locked = true;
+    lab.go(WHOLE_MS);
+    assert!(lab.life.controls().is_empty());
+    lab.life.seen_on_top(before, true, lab.now);
+    lab.sky.is_locked = false;
+    lab.say();
+    lab.draws();
+    assert!(!lab.life.is_control_up(lab.now));
+    lab.life.seen_on_top(one(&lab), true, lab.now);
+    assert!(lab.life.is_control_up(lab.now));
 }
 
 /// With the island switched off its window is there for the control alone, and goes with it. The next one has to be drawn again.
@@ -1186,7 +1287,7 @@ fn a_quarter_of_an_hour_with_everything_that_passes_by() {
     let on = |n: f64, [x, y, width, height]: [f64; 4]| [x + 1920.0 * n, y, width, height];
     let place = [700.0, 0.0, 500.0, 300.0];
     let app = Traits { class: "App", alpha: Some(255), ..Traits::default() };
-    let named = |class| Traits { class, ..app };
+    let named = |class| Traits { class, is_of_shell: true, ..app };
     // What it is, where, for how long at the least and at the most, and whether Windows says that it came to the front.
     let passing: [(Traits, [f64; 4], [i64; 2], bool); 11] = [
         (named("Windows.UI.Core.CoreWindow"), EVERYWHERE, [300, 6_000], true),
