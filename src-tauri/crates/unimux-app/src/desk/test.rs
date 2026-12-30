@@ -18,6 +18,7 @@ pub struct Test {
     /// The rows of the menus that would have opened, and which row the next one picks. A menu of the system waits for a real
     /// mouse, so a check build off the desktop of the user opens none.
     menus: Mutex<Vec<Value>>,
+    changes: Mutex<Vec<Value>>,
     pick: Mutex<Option<Option<usize>>>,
 }
 
@@ -52,7 +53,8 @@ impl Test {
 
     /// Changes what the desktop looks like: `monitors`, each with `at`, `work` (`x, y, width, height`, the same without) and
     /// `scale`, the first one the main one; `scale` for every screen; `top`: the highest window is in front and nobody locked
-    /// the computer, for a run on a desktop of its own, where Windows says neither. Without `monitors` such a run has the main
+    /// the computer, for a run on a desktop of its own, where Windows says neither, unless `locked`, `presenting` or `game` say so.
+    /// Without `monitors` such a run has the main
     /// display alone, whatever stands on the desk.
     pub fn paint(&self, sky: &mut super::life::Sky) {
         let told = self.sky.lock();
@@ -77,7 +79,8 @@ impl Test {
         }
         if told["top"] == true {
             sky.front = sky.windows.first().copied();
-            (sky.is_locked, sky.is_presenting, sky.is_game) = (false, false, false);
+            let is = |what: &str| told[what] == true;
+            (sky.is_locked, sky.is_presenting, sky.is_game) = (is("locked"), is("presenting"), is("game"));
         }
     }
 
@@ -115,12 +118,20 @@ impl Test {
         self.orders.lock().push(line);
     }
 
+    /// What came or went, and why.
+    pub fn changed(&self, change: &super::life::Change) {
+        self.changes
+            .lock()
+            .push(json!({ "from": change.kind.label(), "is": format!("{:?}", change.is), "why": format!("{:?}", change.why) }));
+    }
+
     /// What was said and ordered since the last call.
     pub fn take(&self) -> Value {
         json!({
             "words": std::mem::take(&mut *self.words.lock()),
             "orders": std::mem::take(&mut *self.orders.lock()),
             "menus": std::mem::take(&mut *self.menus.lock()),
+            "changes": std::mem::take(&mut *self.changes.lock()),
         })
     }
 }

@@ -2,7 +2,7 @@
 //! ([`rest`]), and how it comes and goes without a flicker ([`Calm`]). No call of the system and no clock of its own. Every
 //! display is decided alone, so what happens on one never moves the island of another.
 
-use super::place::{Place, Seen, covers, share, touches};
+use super::place::{Place, Seen, covers, is_veil, share, touches};
 
 /// The widest pill, in the window of the island: `x, y, width, height` in DIP.
 pub const WIDEST: [f64; 4] = [40.0, 8.0, 360.0, 32.0];
@@ -11,6 +11,10 @@ const LARGE: f64 = 0.6;
 
 /// A reason to go or to change holds so long before it counts.
 const OUT_MS: i64 = 150;
+/// The same for something that covers the whole display: many a window does so for a blink.
+const WHOLE_MS: i64 = 500;
+/// And before it becomes a line at the edge: a menu or a tip over it is no window that covers it.
+const LINE_MS: i64 = 1_000;
 /// The same for a reason to come, and with something new to tell.
 const IN_MS: i64 = 1_000;
 const NEWS_IN_MS: i64 = 500;
@@ -32,7 +36,7 @@ pub enum Top {
 pub fn top(place: &Place, windows: &[Seen]) -> Top {
     let decides = |seen: &&Seen| match seen.is_ours {
         true => touches(place, WIDEST, seen),
-        false => share(place, seen) >= LARGE,
+        false => share(place, seen) >= LARGE && !is_veil(place, seen),
     };
     match windows.iter().find(decides) {
         None => Top::Free,
@@ -43,7 +47,7 @@ pub fn top(place: &Place, windows: &[Seen]) -> Top {
 }
 
 /// How the island of a display stands there.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
 pub enum Rest {
     #[default]
     Away,
@@ -52,11 +56,54 @@ pub enum Rest {
     Pill,
 }
 
+/// Why an island or the dock stands as it does. The log has the words: what happened, and no name of any program.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
+pub enum Why {
+    /// Switched off or hidden by the user, or nobody has anything to show yet.
+    #[default]
+    Off,
+    Locked,
+    Presentation,
+    Full,
+    Ours,
+    Chat,
+    Control,
+    Awake,
+    Pointer,
+    /// Asleep, with a program over its place.
+    Covered,
+    Free,
+    NoDisplay,
+    Died,
+    Woke,
+}
+
+impl Why {
+    pub fn words(self) -> &'static str {
+        match self {
+            Why::Off => "switched off, hidden by the user or nothing to show",
+            Why::Locked => "the computer is locked",
+            Why::Presentation => "a presentation",
+            Why::Full => "a full screen",
+            Why::Ours => "unimux has the top of the display",
+            Why::Chat => "a chat is open in it",
+            Why::Control => "an agent uses the computer",
+            Why::Awake => "an agent works or has news",
+            Why::Pointer => "the pointer is on it",
+            Why::Covered => "asleep, and a program covers it",
+            Why::Free => "its place is free",
+            Why::NoDisplay => "its display is gone",
+            Why::Died => "its page ended",
+            Why::Woke => "the computer woke up",
+        }
+    }
+}
+
 /// What is true for all displays, and what this one has.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct State {
-    /// Switched off, hidden by the user, locked, a presentation, or nothing to show at all.
-    pub is_out: bool,
+    /// It is nowhere, whatever the windows do.
+    pub out: Option<Why>,
     /// An agent works, or there is something to tell.
     pub is_awake: bool,
     /// The pointer is on the island of this display.
@@ -68,17 +115,20 @@ pub struct State {
 }
 
 /// `is_covered`: a window lies on the place of the small pill.
-pub fn rest(top: Top, is_covered: bool, state: State) -> Rest {
+pub fn rest(top: Top, is_covered: bool, state: State) -> (Rest, Why) {
+    if let Some(why) = state.out {
+        return (Rest::Away, why);
+    }
     match top {
-        _ if state.is_out => Rest::Away,
-        Top::Full => Rest::Away,
-        _ if state.has_chat => Rest::Pill,
-        _ if state.is_control => Rest::Pill,
-        Top::Ours => Rest::Away,
-        _ if state.is_awake || state.is_touched => Rest::Pill,
-        Top::Program => Rest::Handle,
-        Top::Free if is_covered => Rest::Handle,
-        Top::Free => Rest::Pill,
+        Top::Full => (Rest::Away, Why::Full),
+        _ if state.has_chat => (Rest::Pill, Why::Chat),
+        _ if state.is_control => (Rest::Pill, Why::Control),
+        Top::Ours => (Rest::Away, Why::Ours),
+        _ if state.is_awake => (Rest::Pill, Why::Awake),
+        _ if state.is_touched => (Rest::Pill, Why::Pointer),
+        Top::Program => (Rest::Handle, Why::Covered),
+        Top::Free if is_covered => (Rest::Handle, Why::Covered),
+        Top::Free => (Rest::Pill, Why::Free),
     }
 }
 
@@ -87,6 +137,8 @@ pub fn rest(top: Top, is_covered: bool, state: State) -> Rest {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Calm {
     is: Rest,
+    /// Why it is so.
+    why: Why,
     wants: Rest,
     since: i64,
 }
@@ -96,14 +148,24 @@ impl Calm {
         self.is
     }
 
+    pub fn why(&self) -> Why {
+        self.why
+    }
+
+    /// Something wants to change it and has to hold. Only a new look at the windows can tell whether it does. One that nobody
+    /// asked for longer than anything holds decides nothing any more.
+    pub fn is_deciding(&self, now: i64) -> bool {
+        self.wants != self.is && now - self.since <= 2 * IN_MS
+    }
+
     /// It is there from the beginning.
     pub fn out() -> Self {
-        Self { is: Rest::Pill, wants: Rest::Pill, since: 0 }
+        Self { is: Rest::Pill, why: Why::Free, wants: Rest::Pill, since: 0 }
     }
 
     /// One more look; the answer is when the next one is due. `is_news`: there is something new to tell. What the user or the
     /// control of the computer waits for comes at once.
-    pub fn step(&mut self, now: i64, wants: Rest, state: State, is_news: bool) -> Option<i64> {
+    pub fn step(&mut self, now: i64, (wants, why): (Rest, Why), state: State, is_news: bool) -> Option<i64> {
         let is_woken = state.is_awake || state.is_touched || state.has_chat || state.is_control;
         let wants = if self.is == Rest::Handle && wants == Rest::Pill && !is_woken { Rest::Handle } else { wants };
         // What it comes as may change on its way: it is on its way all the same.
@@ -114,18 +176,24 @@ impl Calm {
         }
         self.wants = wants;
         if wants == self.is {
+            // It may stay for another reason than it went for, as with a computer that is locked in front of unimux.
+            self.why = why;
             return None;
         }
         let takes = match self.is {
             _ if wants != Rest::Away && (state.has_chat || state.is_control) => 0,
+            // Nobody was there to see it go: it is where it was.
+            Rest::Away if self.why == Why::Locked => 0,
             Rest::Away if is_news => NEWS_IN_MS,
             Rest::Away => IN_MS,
+            _ if matches!(why, Why::Full | Why::Locked | Why::Presentation) => WHOLE_MS,
+            _ if wants == Rest::Handle => LINE_MS,
             _ => OUT_MS,
         };
         if now - self.since < takes {
             return Some(self.since + takes);
         }
-        self.is = wants;
+        (self.is, self.why) = (wants, why);
         None
     }
 
@@ -147,7 +215,7 @@ mod tests {
     use super::super::place;
     use super::*;
 
-    const AWAKE: State = State { is_out: false, is_awake: true, is_touched: false, has_chat: false, is_control: false };
+    const AWAKE: State = State { out: None, is_awake: true, is_touched: false, has_chat: false, is_control: false };
     const ASLEEP: State = State { is_awake: false, ..AWAKE };
 
     fn display(x: f64, scale: f64) -> Place {
@@ -161,7 +229,7 @@ mod tests {
         place::island(&monitor, (440.0, 576.0))
     }
     fn window([x, y, width, height]: [f64; 4]) -> Seen {
-        Seen { rect: Rect::new(x, y, width, height), maximized: false, is_ours: false }
+        Seen { rect: Rect::new(x, y, width, height), maximized: false, is_ours: false, is_glass: false }
     }
     fn ours(rect: [f64; 4]) -> Seen {
         Seen { is_ours: true, ..window(rect) }
@@ -205,6 +273,19 @@ mod tests {
         assert_eq!(on(&[halves[0], Seen { is_ours: true, ..halves[1] }]), Top::Ours, "unimux in the other half");
     }
 
+    /// A tool for pictures of the screen over unimux called the island for as long as it was there.
+    #[test]
+    fn whoever_is_below_a_veil_has_the_display() {
+        let place = display(0.0, 1.0);
+        let veil = Seen { is_glass: true, ..whole() };
+        for (below, is) in [(ours([0.0, 0.0, 1920.0, 1032.0]), Top::Ours), (maximized(), Top::Program), (whole(), Top::Full)] {
+            assert_eq!(top(&place, &[veil, below]), is);
+        }
+        assert_eq!(top(&place, &[veil]), Top::Free);
+        let program = Seen { is_glass: true, ..maximized() };
+        assert_eq!(top(&place, &[program]), Top::Program, "a program that draws its own corners");
+    }
+
     #[test]
     fn every_display_has_its_own_top_at_every_scale() {
         // The left half of a window that reaches over from the other display is not here.
@@ -226,22 +307,22 @@ mod tests {
             (Top::Free, Rest::Pill, Rest::Pill),
         ];
         for (top, awake, asleep) in cells {
-            assert_eq!([rest(top, false, AWAKE), rest(top, false, ASLEEP)], [awake, asleep], "{top:?}");
+            assert_eq!([rest(top, false, AWAKE).0, rest(top, false, ASLEEP).0], [awake, asleep], "{top:?}");
         }
-        assert_eq!(rest(Top::Free, true, AWAKE), Rest::Pill, "small windows never hide who works");
-        assert_eq!(rest(Top::Free, true, ASLEEP), Rest::Handle);
-        assert_eq!(rest(Top::Program, true, State { is_touched: true, ..ASLEEP }), Rest::Pill, "the pointer brings it back");
+        assert_eq!(rest(Top::Free, true, AWAKE).0, Rest::Pill, "small windows never hide who works");
+        assert_eq!(rest(Top::Free, true, ASLEEP).0, Rest::Handle);
+        assert_eq!(rest(Top::Program, true, State { is_touched: true, ..ASLEEP }).0, Rest::Pill, "the pointer brings it back");
     }
 
     #[test]
     fn what_counts_before_the_table() {
         for top in [Top::Free, Top::Program, Top::Ours, Top::Full] {
-            let all = State { is_out: true, has_chat: true, is_control: true, is_touched: true, is_awake: true };
-            assert_eq!(rest(top, false, all), Rest::Away, "{top:?}");
+            let all = State { out: Some(Why::Off), has_chat: true, is_control: true, is_touched: true, is_awake: true };
+            assert_eq!(rest(top, false, all).0, Rest::Away, "{top:?}");
             let not_over_a_film = if top == Top::Full { Rest::Away } else { Rest::Pill };
-            let chat = rest(top, true, State { has_chat: true, ..ASLEEP });
+            let chat = rest(top, true, State { has_chat: true, ..ASLEEP }).0;
             assert_eq!(chat, not_over_a_film, "an open chat keeps it: {top:?}");
-            let control = rest(top, true, State { is_control: true, ..ASLEEP });
+            let control = rest(top, true, State { is_control: true, ..ASLEEP }).0;
             assert_eq!(control, not_over_a_film, "the control: {top:?}");
         }
     }
@@ -249,31 +330,50 @@ mod tests {
     #[test]
     fn a_reason_has_to_hold_for_a_moment() {
         let mut calm = Calm::default();
-        assert_eq!(calm.step(0, Rest::Pill, AWAKE, false), Some(1_000));
+        assert_eq!(calm.step(0, (Rest::Pill, Why::Free), AWAKE, false), Some(1_000));
         assert!(calm.comes() && calm.is() == Rest::Away);
         // Something in its way for a blink: it begins anew.
-        calm.step(900, Rest::Away, AWAKE, false);
-        assert_eq!(calm.step(950, Rest::Pill, AWAKE, false), Some(1_950));
-        calm.step(1_950, Rest::Pill, AWAKE, false);
+        calm.step(900, (Rest::Away, Why::Free), AWAKE, false);
+        assert_eq!(calm.step(950, (Rest::Pill, Why::Free), AWAKE, false), Some(1_950));
+        calm.step(1_950, (Rest::Pill, Why::Free), AWAKE, false);
         assert_eq!(calm.is(), Rest::Pill);
         // 100 ms of a reason change nothing.
-        assert_eq!(calm.step(3_000, Rest::Away, AWAKE, false), Some(3_150));
-        assert_eq!(calm.step(3_100, Rest::Pill, AWAKE, false), None);
-        assert_eq!(calm.step(3_200, Rest::Away, AWAKE, false), Some(3_350));
-        calm.step(3_350, Rest::Away, AWAKE, false);
+        assert_eq!(calm.step(3_000, (Rest::Away, Why::Free), AWAKE, false), Some(3_150));
+        assert_eq!(calm.step(3_100, (Rest::Pill, Why::Free), AWAKE, false), None);
+        assert_eq!(calm.step(3_200, (Rest::Away, Why::Free), AWAKE, false), Some(3_350));
+        calm.step(3_350, (Rest::Away, Why::Free), AWAKE, false);
         assert_eq!(calm.is(), Rest::Away);
-        assert_eq!(calm.step(4_000, Rest::Pill, AWAKE, true), Some(4_500), "with news it comes sooner");
+        assert_eq!(calm.step(4_000, (Rest::Pill, Why::Free), AWAKE, true), Some(4_500), "with news it comes sooner");
         // What it comes as may change on the way.
-        assert_eq!(calm.step(4_300, Rest::Handle, ASLEEP, false), Some(5_000));
-        calm.step(5_000, Rest::Handle, ASLEEP, false);
+        assert_eq!(calm.step(4_300, (Rest::Handle, Why::Free), ASLEEP, false), Some(5_000));
+        calm.step(5_000, (Rest::Handle, Why::Free), ASLEEP, false);
         assert_eq!(calm.is(), Rest::Handle);
+    }
+
+    /// Behind the lock nobody saw it go. But whoever comes back to unimux and leaves it later is no reason to hurry.
+    #[test]
+    fn after_the_lock_it_is_back_at_once_unless_something_else_keeps_it_away() {
+        let mut calm = Calm::default();
+        let (locked, ours, free) = ((Rest::Away, Why::Locked), (Rest::Away, Why::Ours), (Rest::Pill, Why::Free));
+        calm.step(0, free, AWAKE, false);
+        calm.step(1_000, free, AWAKE, false);
+        assert_eq!(calm.step(2_000, locked, AWAKE, false), Some(2_500));
+        assert!(calm.is_deciding(2_400) && !calm.is_deciding(60_000));
+        calm.step(2_500, locked, AWAKE, false);
+        calm.step(9_000, free, AWAKE, false);
+        assert_eq!((calm.is(), calm.why()), (Rest::Pill, Why::Free));
+        calm.step(10_000, locked, AWAKE, false);
+        calm.step(10_500, locked, AWAKE, false);
+        calm.step(11_000, ours, AWAKE, false);
+        assert_eq!(calm.step(20_000, free, AWAKE, false), Some(21_000));
+        assert_eq!(calm.is(), Rest::Away);
     }
 
     #[test]
     fn a_chat_and_the_control_wait_for_nothing() {
         for state in [State { has_chat: true, ..ASLEEP }, State { is_control: true, ..ASLEEP }] {
             let mut calm = Calm::default();
-            assert_eq!(calm.step(0, Rest::Pill, state, false), None);
+            assert_eq!(calm.step(0, (Rest::Pill, Why::Free), state, false), None);
             assert_eq!(calm.is(), Rest::Pill);
         }
     }
@@ -289,13 +389,14 @@ mod tests {
             last = calm.is();
         }
         assert_eq!((last, changes), (Rest::Handle, 2), "it came, and became a line");
-        calm.step(600_000, Rest::Pill, AWAKE, false);
-        calm.step(600_150, Rest::Pill, AWAKE, false);
+        calm.step(600_000, (Rest::Pill, Why::Free), AWAKE, false);
+        calm.step(600_150, (Rest::Pill, Why::Free), AWAKE, false);
         assert_eq!(calm.is(), Rest::Pill, "work wakes it");
         let touched = State { is_touched: true, ..ASLEEP };
-        for (now, state, is) in [(601_000, ASLEEP, Rest::Handle), (602_000, touched, Rest::Pill)] {
+        for (now, state, is) in [(601_000, ASLEEP, Rest::Handle), (603_000, touched, Rest::Pill)] {
             calm.step(now, rest(Top::Program, true, state), state, false);
-            calm.step(now + 150, rest(Top::Program, true, state), state, false);
+            calm.step(now + 990, rest(Top::Program, true, state), state, false);
+            calm.step(now + 1_000, rest(Top::Program, true, state), state, false);
             assert_eq!(calm.is(), is);
         }
     }

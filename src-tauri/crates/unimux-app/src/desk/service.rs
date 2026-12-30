@@ -99,8 +99,10 @@ pub struct Facts {
     pub projects: BTreeMap<String, String>,
     /// The notifications are off, or it is a quiet hour.
     pub is_quiet: bool,
-    /// The agents whose notifications the user switched off.
+    /// The agents and groups (`channel:<id>`) whose notifications the user switched off.
     pub quiet_agents: HashSet<String>,
+    /// Who leads the groups of the chats, by their ids.
+    pub leads: HashMap<String, String>,
     /// The user wants faces that stand still.
     pub are_faces_still: bool,
     /// What the chats do that work now.
@@ -424,6 +426,7 @@ fn collect(ctx: &AppContext, behaviour: Behaviour, is_in_front: bool, agents: Op
     let doing = chat.as_ref().map(|chat| threads.iter().filter_map(|t| Some((t.id.clone(), chat.doing(&t.id)?))).collect());
     Facts {
         now: unimux_core::time::now_ms(),
+        leads: leads(ctx, &threads),
         quiet_agents: quiet_agents(&state),
         are_faces_still: state["settings"]["appearance"]["movingFaces"] == false,
         doing: doing.unwrap_or_default(),
@@ -449,7 +452,14 @@ fn collect(ctx: &AppContext, behaviour: Behaviour, is_in_front: bool, agents: Op
     }
 }
 
-/// `isQuiet` of the agents in the settings.
+/// See [`Facts::leads`]. Without the chat of a group nobody asks for the groups.
+fn leads(ctx: &AppContext, threads: &[ChatThread]) -> HashMap<String, String> {
+    let ids: HashSet<&String> = threads.iter().filter_map(|thread| thread.channel_id.as_ref()).collect();
+    let lead = |id: &String| Some((id.clone(), crate::commands::chat::channel_store(ctx).get(id)?.lead_agent_ref));
+    ids.into_iter().filter_map(lead).collect()
+}
+
+/// `isQuiet` of the agents and groups in the settings.
 fn quiet_agents(state: &Value) -> HashSet<String> {
     let all = state["settings"]["agentMode"]["agents"].as_object().into_iter().flatten();
     all.filter(|(_, prefs)| prefs["isQuiet"] == true).map(|(agent, _)| agent.clone()).collect()
@@ -715,15 +725,22 @@ mod run {
     use super::super::life::{LOOK_MS, Life, Order, Sky, Views};
     use super::super::native_win;
     use super::super::popups::{Popups, Scene};
+    use super::super::presence::Why;
     use super::super::small_chat::{self, Ask};
     use super::super::view::{DockWord, IslandWord, dock_word, island_word};
     use super::super::window::{self, Host, Tale};
     use super::*;
     use tauri::{AppHandle, Manager};
+    use unimux_core::crash_log::ReportLimiter;
 
     /// Where the windows of an off-screen run are (`MC_DESK`): right of every screen, and not where the main window of such
     /// a run lies.
     pub const PARKED: f64 = 20_000.0;
+
+    /// The word that the computer woke up comes from every window, and counts once.
+    const AWAKE: Duration = Duration::from_secs(5);
+    /// The most lines an hour about windows that came and went.
+    const LINES: u32 = 60;
 
     pub fn start(ctx: &Arc<AppContext>) {
         let (Some(app), weak) = (ctx.app().cloned(), Arc::downgrade(ctx)) else { return };
@@ -786,6 +803,10 @@ mod run {
         cuts: Cuts,
         lay: Lay,
         hears_requests: bool,
+        /// When the computer woke up last.
+        woke: Option<Instant>,
+        /// The lines about what came and went, never so many that they push the errors out of the log.
+        lines: ReportLimiter,
     }
 
     impl Runner {
@@ -808,6 +829,8 @@ mod run {
                 cuts: Cuts::default(),
                 lay: Lay::default(),
                 hears_requests: false,
+                woke: None,
+                lines: ReportLimiter::new(LINES, 3_600_000),
             }
         }
 
@@ -834,7 +857,7 @@ mod run {
                         Note::Agents => self.are_agents_stale = true,
                         Note::ChatState => self.is_chat_state_due = true,
                         Note::Stop => {
-                            for order in self.life.all_gone() {
+                            for order in self.life.all_gone(Why::Off) {
                                 self.order(&ctx, order);
                             }
                             if let Some(control) = crate::control::of(&ctx) {
@@ -934,8 +957,11 @@ mod run {
                     small_chat::look_again(ctx);
                 }
                 Tale::Screens => self.sky = None,
+                // Every window hears of it by itself.
+                Tale::Woke if self.woke.is_some_and(|at| at.elapsed() < AWAKE) => {}
                 Tale::Woke => {
-                    for order in self.life.all_gone() {
+                    self.woke = Some(Instant::now());
+                    for order in self.life.all_gone(Why::Woke) {
                         self.order(ctx, order);
                     }
                 }
@@ -1040,7 +1066,9 @@ mod run {
 
         /// The desktop as it is now, looked at again when something said so or after 2 s.
         fn sky(&mut self, ctx: &AppContext) -> Sky {
-            let old = Duration::from_millis(LOOK_MS as u64 - 100);
+            // Whether a reason holds only the windows of now can tell.
+            let old =
+                if self.life.is_deciding(self.now()) { Duration::ZERO } else { Duration::from_millis(LOOK_MS as u64 - 100) };
             if let Some((at, sky)) = &self.sky
                 && at.elapsed() < old
             {
@@ -1055,6 +1083,9 @@ mod run {
             }
             #[cfg(all(windows, feature = "test-bridge"))]
             ctx.desk.test.paint(&mut sky);
+            if self.life.is_shown() {
+                self.on_ui(window::come_up);
+            }
             self.sky = Some((Instant::now(), sky.clone()));
             sky
         }
@@ -1087,7 +1118,7 @@ mod run {
             let is_in_front = native_win::is_in_front();
             #[cfg(feature = "test-bridge")]
             let is_in_front = ctx.desk.test.is_in_front().unwrap_or(is_in_front);
-            self.life.follow(&sky);
+            self.life.follow(self.now(), &sky);
             // The display of its island is gone: the chat goes on in the one of the main display, with what was typed in it.
             if let Some(main) = ctx.desk.chat.now().and_then(|chat| self.life.refuge(chat.host, &sky)) {
                 ctx.desk.chat.moves(main);
@@ -1172,6 +1203,13 @@ mod run {
             }
             for order in orders {
                 self.order(ctx, order);
+            }
+            for change in self.life.take_changes() {
+                #[cfg(feature = "test-bridge")]
+                ctx.desk.test.changed(&change);
+                if self.lines.allow(now) {
+                    ctx.crash.info(&change.line());
+                }
             }
             ctx.desk.islands_are(self.life.islands_shown(&sky));
             ctx.desk.is_dock_waiting.store(self.life.is_dock_waiting(), Ordering::Release);

@@ -1284,3 +1284,47 @@ fn while_a_program_is_used_the_way_to_stop_it_stands_above_the_chat() {
     assert_eq!(lab.act(IslandWord::Open { row: None }), None);
     assert_eq!(lab.after(HEAD_MS).map(|view| (view.kind, view.chat, view.title)), Some((IslandKind::Rest, true, String::new())));
 }
+
+/// It writes, stops, writes again: every stop is an answer, and only the first is told in words.
+#[test]
+fn an_agent_that_swaps_between_work_and_ready_is_told_once() {
+    let mut lab = Lab::new();
+    let mut words = Vec::new();
+    lab.hears(|facts| facts.threads = vec![thread("t", "working")]);
+    for n in 0..5 {
+        let at = lab.facts.now;
+        lab.hears(|facts| facts.threads = vec![answered("t", at)]);
+        lab.island.on_screen([true, false, false], lab.facts.now);
+        let view = lab.after(500).unwrap();
+        words.push(view.title);
+        assert_eq!(view.kind, IslandKind::Ready, "{n}: its sign says it all the same");
+        lab.hears(|facts| facts.threads = vec![thread("t", "working")]);
+        lab.after(3_000);
+    }
+    assert_eq!(words, ["Recenzent", "", "", "", ""]);
+    // A request is always told.
+    lab.hears(|facts| asking(facts, vec![ask("t", "1", "ls")]));
+    assert_eq!(lab.after(100).unwrap().title, "Recenzent");
+    lab.hears(|facts| (facts.asks, facts.threads) = (vec![], vec![thread("t", "working")]));
+    lab.after(AGAIN_MS);
+    let at = lab.facts.now;
+    lab.hears(|facts| facts.threads = vec![answered("t", at)]);
+    assert_eq!(lab.after(100).unwrap().title, "Recenzent", "a minute later it is news again");
+}
+
+/// As `isQuiet` of the page: the conversation of a group has the switch of the group alone.
+#[test]
+fn a_group_is_as_quiet_as_its_own_switch_says() {
+    let of_group = |agent: &str| ChatThread { channel_id: Some("g".into()), agent_ref: agent.into(), ..thread("t", "idle") };
+    let leads = || std::collections::HashMap::from([("g".to_string(), "user:lead".to_string())]);
+    let is = |quiet: &str, thread: &ChatThread| {
+        let quiet_agents = [quiet.to_string()].into();
+        is_quiet(&Facts { quiet_agents, leads: leads(), ..Facts::default() }, thread)
+    };
+    let (lead, member) = (of_group("user:lead"), of_group("user:member"));
+    assert!(is("channel:g", &lead) && is("channel:g", &member));
+    assert!(!is("user:lead", &lead), "its settings show no such switch");
+    assert!(is("user:member", &member) && !is("user:lead", &member));
+    let alone = ChatThread { channel_id: None, ..lead };
+    assert!(is("user:lead", &alone) && !is("channel:g", &alone));
+}

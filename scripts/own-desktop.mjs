@@ -36,6 +36,9 @@ export class OwnDesktop {
    * `children window`; `buttons window`: as a screen reader finds them, and `press window index`.
    * `windows`: all that can be seen, the top one first; `keys window`: which windows of its thread are active and have the focus (Windows
    * knows no foreground window on such a desktop); `mine`: the window of `come`.
+   * `pass class x y width height ms [front] [top] [tool] [cloak] [glass] [alpha=0-255]`: another window with this name of a class is
+   * there for so long, on top; `front`: Windows says that it came to the front; `top`: it stays above the others that do;
+   * `glass`: it draws every point itself.
    */
   ask(...command) {
     const answer = this.#next();

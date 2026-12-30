@@ -57,6 +57,8 @@ const READ_MS: i64 = 20_000;
 const HOLD_MS: i64 = 4_000;
 /// How long it is known that something is over: the notification about it may be on its way.
 const GONE_MS: i64 = 15_000;
+/// An agent that goes on and is ready again so soon is not told in words once more: its sign says it.
+const AGAIN_MS: i64 = 60_000;
 /// Between two steps of an agent in a program nothing says for a moment that it uses one.
 const HEAD_MS: i64 = 1_000;
 const FACES: usize = 3;
@@ -267,6 +269,8 @@ pub struct Island {
     back_until: Option<(usize, i64)>,
     /// What the view shows, for the notifications.
     says: Vec<(Source, Class)>,
+    /// Whose answer was told in words, and when last.
+    told: HashMap<Source, i64>,
 }
 
 /// The key of a request of a chat, before its id.
@@ -410,6 +414,14 @@ fn limit_word(words: &Words, ends: Option<&str>) -> String {
     }
 }
 
+/// The user wants to hear nothing of this chat, as `isQuiet` of the page has it. The conversation of a group goes by the switch
+/// of the group alone, as its settings show no other; the chat in which a member does its part goes by both.
+fn is_quiet(facts: &Facts, thread: &ChatThread) -> bool {
+    let is = |key: &str| facts.quiet_agents.contains(key);
+    let Some(channel) = &thread.channel_id else { return is(&thread.agent_ref) };
+    is(&format!("channel:{channel}")) || facts.leads.get(channel) != Some(&thread.agent_ref) && is(&thread.agent_ref)
+}
+
 /// What a chat calls the user for; more than one when it waits for more than one answer.
 fn of_thread(facts: &Facts, words: &Words, thread: &ChatThread) -> Vec<Signal> {
     let id = &thread.id.0;
@@ -427,7 +439,7 @@ fn of_thread(facts: &Facts, words: &Words, thread: &ChatThread) -> Vec<Signal> {
         drawn,
         target: NoticeTarget::Thread { thread_id: id.clone() },
         stays: true,
-        is_quiet: facts.quiet_agents.contains(&thread.agent_ref),
+        is_quiet: is_quiet(facts, thread),
     };
     let open: Vec<_> = facts.asks.iter().filter(|ask| ask.thread == thread.id).collect();
     if !open.is_empty() {
@@ -705,7 +717,9 @@ impl Island {
             let item = match old.remove(&signal.key) {
                 Some(item) => Item { signal, ..item },
                 None => {
-                    let is_told = is_first || facts.is_quiet || signal.is_quiet;
+                    let is_again =
+                        signal.kind == IslandKind::Ready && self.told.get(&signal.source).is_some_and(|at| now - at < AGAIN_MS);
+                    let is_told = is_first || is_again || facts.is_quiet || signal.is_quiet;
                     Item { signal, since: now, told_at: None, is_told, is_seen: is_first }
                 }
             };
@@ -722,6 +736,7 @@ impl Island {
         }
         self.gone.retain(|gone| now - gone.at < GONE_MS);
         self.ends.retain(|(_, _, at)| now - at < GONE_MS);
+        self.told.retain(|_, at| now - *at < AGAIN_MS);
 
         let works = workers(facts);
         let since = |source: &Source| self.works.iter().find(|(known, _)| known == source).map_or(now, |(_, since)| *since);
@@ -928,6 +943,9 @@ impl Island {
         }
         if let Some(item) = self.items.iter_mut().find(|item| self.wide.as_ref() == Some(&item.signal.key)) {
             item.told_at.get_or_insert(now);
+            if item.signal.kind == IslandKind::Ready {
+                self.told.insert(item.signal.source.clone(), now);
+            }
         }
     }
 

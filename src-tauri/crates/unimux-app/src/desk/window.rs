@@ -6,6 +6,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::OnceLock;
+use std::time::{Duration, Instant};
 
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use webview2_com::{
@@ -97,6 +98,8 @@ struct Parts {
     strip: Cell<(f64, f64)>,
     /// The message the page has.
     posted: RefCell<String>,
+    /// When it was put on top of another program's window last ([`come_up`]).
+    raised: Cell<Option<Instant>>,
 }
 
 #[derive(Default)]
@@ -129,6 +132,8 @@ thread_local! {
 }
 
 const CLASS: PCWSTR = w!("UnimuxDesk");
+/// Between two times that a window of ours goes on top of the same other one by itself.
+const INSISTS: Duration = Duration::from_secs(60);
 
 /// No borrow lasts while the browser or Windows is called: both come back into the window procedure.
 fn slot<T>(kind: Kind, f: impl FnOnce(&mut Slot) -> T) -> T {
@@ -459,6 +464,7 @@ fn fill(
             panel: Cell::default(),
             strip: Cell::new((0.0, f64::from(place.height))),
             posted: RefCell::default(),
+            raised: Cell::default(),
         };
         slot(kind, |slot| slot.parts = Some(Rc::new(own)));
         core.Navigate(&HSTRING::from(page(kind)))
@@ -621,6 +627,21 @@ pub fn cut(kind: Kind, region: &[[i32; 4]]) {
 pub fn raise(kind: Kind) {
     if let Some(parts) = parts(kind).filter(|_| !HAS_MENU.get()) {
         put_below(parts.window, below_of(kind));
+    }
+}
+
+/// Another program put its window on top of ours, and no event says so. Whoever does it again at once stays there: two that take
+/// turns would flicker.
+pub fn come_up() {
+    for kind in Kind::ALL {
+        let Some(parts) = parts(kind) else { continue };
+        // SAFETY: a plain query about our window.
+        let is_buried =
+            unsafe { IsWindowVisible(parts.window) }.as_bool() && native_win::is_buried(parts.window, &parts.panel.get());
+        if is_buried && parts.raised.get().is_none_or(|at| at.elapsed() >= INSISTS) {
+            parts.raised.set(Some(Instant::now()));
+            raise(kind);
+        }
     }
 }
 
