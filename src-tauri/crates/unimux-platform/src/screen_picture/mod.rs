@@ -31,7 +31,6 @@ pub const FIRST: Way = Way::Exclude;
 /// How long our windows may be left out: then they come back, whatever the picture does.
 const LIMIT: Duration = Duration::from_secs(2);
 /// How long a program behind a cloaked window gets to draw again.
-#[cfg_attr(not(windows), allow(dead_code, reason = "Windows only"))]
 const CLOAK_SETTLES: Duration = Duration::from_millis(200);
 /// A window of ours smaller than this in one direction covers too little to say anything by one colour.
 const COVERS: i32 = 400;

@@ -16,6 +16,7 @@ mod mac_notify;
 pub mod notify;
 pub mod power;
 pub mod screen;
+#[cfg_attr(not(windows), allow(dead_code, reason = "the picture is taken on Windows only"))]
 pub mod screen_picture;
 pub mod shell;
 pub mod sound;

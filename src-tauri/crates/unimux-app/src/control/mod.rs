@@ -586,6 +586,7 @@ impl ControlService {
     }
 
     #[cfg(test)]
+    #[cfg_attr(not(windows), allow(dead_code, reason = "its tests are Windows only"))]
     fn watched(&self, actor: &str) -> Watched {
         self.watched_by(actor, &mut Basis::new())
     }
@@ -680,6 +681,7 @@ impl ControlService {
     // ---- the pill ----
 
     /// What the desktop shows right now, told with every look of it: whether the user can see the pill and its button.
+    #[cfg_attr(not(windows), allow(dead_code, reason = "the pill of the desktop tells it, Windows only"))]
     pub fn pill_is(&self, is_up: bool) {
         self.pill.send_replace(PillNews { is_up, at: Instant::now() });
     }
