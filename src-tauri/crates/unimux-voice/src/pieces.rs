@@ -1,7 +1,8 @@
 //! A text cut where one takes a breath. The voice cannot be stopped inside of a piece, so none is long.
 
-/// Sentences go together up to here, in characters, and a longer one is cut at a comma: some 10 seconds of speech, made in about 3.
-/// So long the next words wait after an interruption, also those that a permission is asked for.
+/// Sentences go together up to here, in characters, and a longer one is cut at the last comma before it, else at the first
+/// one behind: some 10 seconds of speech, made in about 3. So long the next words wait after an interruption, also those that a
+/// permission is asked for.
 const LONGEST: usize = 160;
 /// A sentence without a comma to cut at is said as a whole up to here: a rest between two words sounds wrong.
 const WHOLE: usize = 300;
@@ -38,9 +39,14 @@ fn cut(text: &str) -> Option<usize> {
     if long <= LONGEST {
         return None;
     }
-    let is_good = |at: &usize| (CRUMB..=LONGEST.min(long - CRUMB)).contains(&text[..*at].chars().count());
-    let comma = text.match_indices(", ").map(|(at, _)| at + 1).filter(is_good).last();
-    comma.or_else(|| {
+    // Where every comma ends that leaves no crumb, in bytes and in characters.
+    let commas: Vec<(usize, usize)> = text
+        .match_indices(", ")
+        .map(|(at, _)| (at + 1, text[..=at].chars().count()))
+        .filter(|(_, n)| (CRUMB..=WHOLE.min(long - CRUMB)).contains(n))
+        .collect();
+    let comma = commas.iter().rfind(|(_, n)| *n <= LONGEST).or_else(|| commas.first());
+    comma.map(|(at, _)| *at).or_else(|| {
         let (limit, _) = text.char_indices().nth(WHOLE)?;
         Some(text[..limit].rfind(' ').unwrap_or(limit))
     })
@@ -82,6 +88,9 @@ mod tests {
         let parts = chunks(long);
         assert!(parts.len() == 2 && parts[0].ends_with("zapisie,"), "{parts:?}");
         assert_eq!(parts.join(" "), long);
+        // The first comma comes late: that is still sooner than the end.
+        let late = format!("{}, {}.", "słowo ".repeat(30).trim(), "słowo ".repeat(12).trim());
+        assert_eq!(chunks(&late).iter().map(|part| part.chars().count()).collect::<Vec<_>>(), [180, 72]);
         // Without a comma, or with one that would leave a crumb, it stays whole as long as it can.
         let plain = "To zdanie nie ma przecinka ".repeat(8);
         let crumb = format!("{}, i już.", plain.trim());
