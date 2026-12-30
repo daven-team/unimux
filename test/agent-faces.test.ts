@@ -4,9 +4,10 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { createEngine } from '@meowsora/bloub-core';
 import { createElement } from 'react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { BUILT_IN_FACES, builtInFace, FACE_COLORS, FACE_IDS, FACE_MOODS, facePicture, OLD_ICON_FACES, plainFace } from '../src/shared/agentFaces';
+import { BUILT_IN_FACES, builtInFace, FACE_COLORS, FACE_IDS, FACE_MOODS, faceBody, OLD_ICON_FACES, plainFace } from '../src/shared/agentFaces';
 import { stateOf } from '../src/shared/faceEngine';
 import { FACE_SHAPES, LOOK_PX, MOOD_LOOKS } from '../src/shared/faceLooks';
+import { FACE_EYES } from '../src/shared/faceEyes.gen';
 import { FACE_PICTURES } from '../src/shared/facePictures.gen';
 import type { ChatThread } from '../src/shared/chat';
 import { BUILTIN_PROVIDER_IDS } from '../src/shared/providers.gen';
@@ -22,13 +23,13 @@ const apart = (one: string, other: string): number => {
 };
 
 describe('the characters', () => {
-  it('have a picture in every tint and mood, and no other file ships', () => {
-    const expected = FACE_IDS.flatMap((face) => FACE_COLORS.flatMap((color) => FACE_MOODS.map((mood) => facePicture({ face, color, mood }).split('/').at(-1))));
-    expect(new Set(expected).size).toBe(FACE_IDS.length * FACE_COLORS.length * FACE_MOODS.length);
+  it('have a body in every tint, and no other file ships', () => {
+    const expected = FACE_IDS.flatMap((face) => FACE_COLORS.map((color) => faceBody({ face, color }).split('/').at(-1)));
+    expect(new Set(expected).size).toBe(FACE_IDS.length * FACE_COLORS.length);
     const files = readdirSync('resources/faces').filter((file) => file !== 'manifest.json');
     expect(files.sort()).toEqual(expected.sort());
-    expect(files.reduce((sum, file) => sum + statSync(`resources/faces/${file}`).size, 0)).toBeLessThan(2.5 * 1024 * 1024);
-    expect(facePicture({ face: 'cat', color: FACE_COLORS[1] })).toBe(`faces/${FACE_PICTURES}/cat-2-idle.webp`);
+    expect(files.reduce((sum, file) => sum + statSync(`resources/faces/${file}`).size, 0)).toBeLessThan(0.5 * 1024 * 1024);
+    expect(faceBody({ face: 'cat', color: FACE_COLORS[1] })).toBe(`faces/${FACE_PICTURES}/cat-2.webp`);
   });
 
   it('come in tints that are told apart', () => {
@@ -54,13 +55,14 @@ describe('the characters', () => {
     expect([left.y, left.height]).toEqual([right.y, right.height]);
   });
 
-  it('have a shape each, and each mood a look of its own', () => {
+  it('have a shape each, and each mood of the living one a look of its own', () => {
     expect(new Set(FACE_IDS.map((face) => FACE_SHAPES[face])).size).toBe(FACE_IDS.length);
-    expect(new Set(FACE_MOODS.map((mood) => { const { state, expression } = MOOD_LOOKS[mood]; return `${state} ${expression}`; })).size).toBe(FACE_MOODS.length);
+    const looks = Object.values(MOOD_LOOKS).map(({ state, expression }) => `${state} ${expression}`);
+    expect([Object.keys(MOOD_LOOKS), new Set(looks).size]).toEqual([FACE_MOODS.filter((mood) => mood !== 'working'), looks.length]);
   });
 
   it('never take a name from what a file says: a colour is a number, whatever it was', () => {
-    for (const color of ['"/><script>', '', '../../x', '#12345']) expect(facePicture({ face: 'cat', color })).toMatch(/^faces\/\w+\/cat-\d+-idle\.webp$/);
+    for (const color of ['"/><script>', '', '../../x', '#12345']) expect(faceBody({ face: 'cat', color })).toMatch(/^faces\/\w+\/cat-\d+\.webp$/);
   });
 
   it('take over every picture of the earlier builds', () => {
@@ -127,21 +129,22 @@ describe('the picture of an agent', () => {
     const sizes = ['xs', 'sm', 'live', 'md', 'list', 'lg', 'start', 'xl'];
     const box = await show(createElement('div', null, ...sizes.flatMap((size) => [claude, { ...claude, builtin: false }].map((agent, i) => createElement(avatar.AgentAvatar, { key: `${size}${i}`, agent, size })))));
     const all = [...box.querySelectorAll('.agent-avatar')];
-    expect(all.map((el) => Number(el.querySelector('img')!.getAttribute('width')))).toEqual([18, 18, 20, 20, 32, 32, 32, 32, 40, 40, 40, 40, 72, 72, 96, 96]);
+    // One in a list is as large as the density says.
+    expect(all.filter((_, i) => i % 2 === 0).map((el) => el.querySelector<HTMLElement>('.agent-face')!.style.getPropertyValue('--face-size'))).toEqual(['18px', '20px', '32px', '32px', 'var(--list-face)', '40px', '72px', '96px']);
     expect(all.map((el) => el.querySelector('[data-provider-icon]') !== null)).toEqual([false, false, false, false, ...Array.from({ length: 6 }, () => [true, false]).flat()]);
-    expect(all[0].querySelector('img')!.getAttribute('src')).toBe(`/desk/${facePicture({ face: 'cat', color: claude.color })}`);
+    expect(all[0].querySelector('img')!.getAttribute('src')).toBe(`/desk/${faceBody({ face: 'cat', color: claude.color })}`);
     // The name of the agent stands beside it.
     expect(all.every((el) => el.getAttribute('aria-hidden') === 'true' && el.querySelector('img')!.alt === '')).toBe(true);
   });
 
-  it('is a plain face in its tint where the picture does not come', async () => {
+  it('is a plain body in its tint where the picture does not come, with the eyes over it', async () => {
     const box = await show(createElement(avatar.AgentAvatar, { agent: claude }));
     const image = box.querySelector('img')!;
     image.dispatchEvent(new Event('error'));
     expect(image.src).toBe(plainFace(claude.color));
     expect(decodeURIComponent(image.src)).toContain(FACE_COLORS[0]);
     await mounted!.rerender(createElement(avatar.AgentAvatar, { agent: claude, mood: 'done' }));
-    expect(image.getAttribute('src')).toBe(`/desk/${facePicture({ face: 'cat', color: claude.color, mood: 'done' })}`);
+    expect([box.querySelector('img') === image, box.querySelector('path')!.getAttribute('d')]).toEqual([true, FACE_EYES.cat.looks.happy[1]]);
   });
 
   it('shows two of a group and three of several', async () => {

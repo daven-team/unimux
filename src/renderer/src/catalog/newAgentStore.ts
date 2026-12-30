@@ -4,11 +4,11 @@ import { FACE_LABELS } from './faceLabels';
 import { followProject, openDraft, useAgentUi } from '../agent/agentUi';
 import { listAgents, useAgentDirectory } from '../agent/agentDirectory';
 import { showTerminalTabs } from '../files';
-import { useI18n } from '../i18n';
+import { chosenLanguage, loadLanguage, useI18n } from '../i18n';
 import { chooseAppMode } from '../shell/appModeActions';
-import { getS } from '../store';
+import { getS, useStore } from '../store';
 import type { AddedAgent } from '../starterGallery/galleryActions';
-import { displayNameOf, emptyAgent, freeLook, withoutFullAccess, type NewAgent } from './newAgent';
+import { displayNameOf, emptyAgent, freeLook, inLanguage, withoutFullAccess, type NewAgent } from './newAgent';
 
 export interface NewAgentState {
   form: NewAgent | null;
@@ -25,6 +25,17 @@ export const useNewAgent = create<NewAgentState>(() => ({ form: null, isMaking: 
 export const changeNewAgent = (part: Partial<NewAgent>): void => useNewAgent.setState(({ form, isMaking }) => (form && !isMaking ? { form: { ...form, ...part } } : {}));
 export const clearNewAgent = (): void => useNewAgent.setState({ form: null, isMaking: false, failure: null });
 const beginNewAgent = (): void => useNewAgent.setState({ form: emptyAgent(freeLook(listAgents())), failure: null });
+
+/** The app speaks another language: what a ready agent filled in is said in it from now on, also while the page is closed. */
+async function followLanguage(): Promise<void> {
+  const language = chosenLanguage();
+  await loadLanguage(language).catch(() => undefined);
+  if (chosenLanguage() !== language) return;
+  useNewAgent.setState(({ form, isMaking }) => (form?.base && !isMaking ? { form: inLanguage(form, form.base, language) } : {}));
+}
+useStore.subscribe((now, last) => {
+  if (now.s.settings.language !== last.s.settings.language && useNewAgent.getState().form?.base) void followLanguage();
+});
 
 /** After an agent was made: its empty chat opens, and a page that is open in another project begins anew. Whoever went on to another chat stays there. */
 export function finishNewAgent(agentRef: string, projectId: string): void {

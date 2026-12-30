@@ -7,7 +7,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 // @ts-expect-error plain ESM script without types
 import { checksDashes, nameHash, protectedNamesFile, readProtectedNames, scanText } from '../scripts/check-release-text.mjs';
 // @ts-expect-error plain ESM script without types
-import { notesProblems } from '../scripts/release-lib.mjs';
+import { notesProblems, translationProblems } from '../scripts/release-lib.mjs';
 
 const hash = (s: string) => createHash('sha256').update(s).digest('hex');
 const dir = mkdtempSync(join(tmpdir(), 'unimux-release-text-'));
@@ -81,5 +81,32 @@ describe('shipped text', () => {
     expect(notesProblems(`${good}\n![shot](a.png)\n`, '1.3.0')).toHaveLength(1);
     expect(notesProblems(`${good}\n| a | b |\n|---|---|\n`, '1.3.0')).toHaveLength(1);
     expect(notesProblems(`${good}\n- the \`[a](b)\` form\n`, '1.3.0')).toEqual([]);
+  });
+
+  it('takes a short title after the version', () => {
+    const titled = (line: string) => notesProblems(`${line}\n\n- **A.** b\n\nValidated with tests.\n`, '1.3.0');
+    expect(titled('# unimux 1.3.0 - A chat with your agents')).toEqual([]);
+    for (const line of ['# unimux 1.3.0 - ', '# unimux 1.3.0 A chat', '# unimux 1.3.01', '# unimux 1.3.1 - A chat']) expect(titled(line), line).toHaveLength(1);
+  });
+
+  it('keeps the points short and few from 1.3.0 on', () => {
+    const with_ = (points: string[], version = '1.3.0') => notesProblems(`# unimux ${version}\n\n${points.join('\n')}\n\nValidated with tests.\n`, version);
+    // The marks of bold words do not count, a second line does.
+    expect(with_([`- **${'a'.repeat(100)}.** ${'b'.repeat(138)}`])).toEqual([]);
+    expect(with_([`- **${'a'.repeat(100)}.** ${'b'.repeat(130)}`, '  and ten more'])).toHaveLength(1);
+    expect(with_([`- ${'b'.repeat(241)}`], '2.0.0')).toHaveLength(1);
+    expect(with_([`- ${'b'.repeat(900)}`], '1.2.8')).toEqual([]);
+    expect(with_(Array(45).fill('- b'))).toEqual([]);
+    expect(with_(Array(46).fill('- b'))).toHaveLength(1);
+  });
+
+  it('a translation says as much as the English notes', () => {
+    const english = '# unimux 1.3.0 - Title\n\n## New\n\n- a\n- b\n\n## Fixed\n\n- c\n\nValidated with tests.\n';
+    const wrong = (text: string) => translationProblems(english, text, '1.3.0').length;
+    expect(wrong(english.replace('Title', 'Tytuł').replace('New', 'Nowe'))).toBe(0);
+    expect(wrong(english.replace(' - Title', ''))).toBe(1);
+    expect(wrong(english.replace('- b\n', ''))).toBe(1);
+    expect(wrong(english.replace('- b\n', '').replace('- c', '- b\n- c'))).toBe(2);
+    expect(wrong(english.replace('\n## Fixed\n', ''))).toBe(1);
   });
 });

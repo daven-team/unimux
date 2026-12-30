@@ -8,6 +8,7 @@ import { Badge } from '../ui/Badge';
 import { cx } from '../ui/cx';
 import { IconButton } from '../ui/IconButton';
 import { Item } from '../ui/Item';
+import { useFacesMove } from './Face';
 import './listRow.css';
 
 export interface RowLine { text: string; tone?: 'attention' | 'danger' }
@@ -34,6 +35,8 @@ export interface ListRowProps extends Pick<HTMLAttributes<HTMLDivElement>, 'aria
   /** A number of unread answers, else the ring of work, else a dot for an answer to somebody else that the user has not seen. */
   unread?: number;
   isWorking?: boolean;
+  /** The face in `media` is at work itself: where it moves, no arc turns beside it. */
+  hasWorkingFace?: boolean;
   isUnseen?: boolean;
   /** A button in the place of the second line. */
   action?: ReactNode;
@@ -61,9 +64,10 @@ export function useKeepFocus(): Ref<HTMLDivElement> & { current: HTMLDivElement 
   return row;
 }
 
-export function ListRow({ testId, media, name, nameField, fold, mark, about, line, at = 0, now, asks = false, unread = 0, isWorking = false, isUnseen = false, action, selected, className, onClick, onNewChat, ...rest }: ListRowProps) {
+export function ListRow({ testId, media, name, nameField, fold, mark, about, line, at = 0, now, asks = false, unread = 0, isWorking = false, hasWorkingFace = false, isUnseen = false, action, selected, className, onClick, onNewChat, ...rest }: ListRowProps) {
   const { tr, language } = useI18n();
   const row = useKeepFocus();
+  const isWorkInFace = useFacesMove() && isWorking && hasWorkingFace;
   const hasTime = at > 0;
   const label = [
     asks ? tr('{name} czeka na Ciebie', { name }) : name,
@@ -91,7 +95,7 @@ export function ListRow({ testId, media, name, nameField, fold, mark, about, lin
       description={line || action || unread > 0 || isWorking || isUnseen ? (
         <span className="list-row__second">
           <span data-testid="list-row-line" className={cx('list-row__line', line?.tone && `is-${line.tone}`)} title={line?.text}>{action ?? line?.text}</span>
-          <RowState unread={unread} isWorking={isWorking} isUnseen={isUnseen} />
+          <RowState unread={unread} isWorking={isWorking && !isWorkInFace} isUnseen={isUnseen && !isWorkInFace} />
         </span>
       ) : undefined}
       // The same as in the menu of the row, which the keyboard opens: a button of every row would be a stop of its own.
@@ -104,7 +108,7 @@ export function ListRow({ testId, media, name, nameField, fold, mark, about, lin
 
 /** The one mark at the right of a row; the label of the row says it to screen readers. */
 export function RowState({ unread, isWorking, isUnseen }: { unread: number; isWorking: boolean; isUnseen: boolean }) {
-  if (unread > 0) return <span aria-hidden="true"><Badge testId="list-row-unread" className="list-row__unread">{unread > 99 ? '99+' : unread}</Badge></span>;
+  if (unread > 0) return <span className="list-row__count" aria-hidden="true"><Badge testId="list-row-unread" className="list-row__unread">{unread > 99 ? '99+' : unread}</Badge></span>;
   return isWorking ? <StatusMark kind="working" /> : isUnseen ? <UnseenDot /> : null;
 }
 

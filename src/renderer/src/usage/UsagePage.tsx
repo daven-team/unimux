@@ -6,10 +6,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { providerDisplayName } from '../../../shared/providers';
 import type { LedgerStatus, ReportQuery, UsageReport } from '../../../shared/usageLedger';
 import { hasUsageFilter, isSameUsageQuery, usageFilterOptions, type UsageDim, type UsageFilterDim, type UsageFilterOptions, type UsageMetric } from '../../../shared/usageView';
+import { nameOfAgent } from '../agent/agentDirectory';
 import { openSettings } from '../settings/openSettings';
 import { useStore } from '../store';
 import { useUiText } from '../ui/text';
 import { LimitsSection } from './LimitsSection';
+import { forgetUsageWish, useUsageWish } from './openUsagePage';
 import { readAgain, type Reader } from './readAgain';
 import { UsagePageView } from './UsagePageView';
 
@@ -27,7 +29,8 @@ export default function UsagePage() {
   const tr = useUiText();
   const settings = useStore((st) => st.s.settings);
   const projects = useStore((st) => st.s.projects);
-  const [query, setQuery] = useState<ReportQuery>({ days: 30 });
+  const wish = useUsageWish();
+  const [query, setQuery] = useState<ReportQuery>({ days: 30, ...wish });
   const [metric, setMetric] = useState<UsageMetric>('cost');
   /** The last answer of every query asked while the page is open, the newest last. A choice made before shows its numbers at once. */
   const [answers, setAnswers] = useState<readonly Answer[]>([]);
@@ -51,6 +54,13 @@ export default function UsagePage() {
     const off = window.mc.on('ledger:changed', () => current.again());
     return () => { current.stop(); off(); };
   }, [query]);
+
+  // Somebody came for one agent: at once with its numbers, also when the page was open already.
+  useEffect(() => {
+    if (!wish) return;
+    setQuery((now) => (isSameUsageQuery(now, { days: 30, ...wish }) ? now : { days: 30, ...wish }));
+    forgetUsageWish();
+  }, [wish]);
 
   const own = answers.find((a) => isSameUsageQuery(a.query, query));
   // Under a query not read yet the newest answer only holds the place: its numbers are not shown.
@@ -109,7 +119,7 @@ export default function UsagePage() {
     const label = (dim: UsageFilterDim, key: string): string | null => {
       if (dim === 'provider') return providerName(key);
       if (dim === 'project') return projects.find((p) => p.id === key)?.name ?? null;
-      return answer.unfiltered.byAgent.find((row) => row.key === key)?.label ?? key;
+      return answer.unfiltered.byAgent.find((row) => row.key === key)?.label ?? nameOfAgent(key);
     };
     return usageFilterOptions(answer.unfiltered, query, label);
   }, [answer, query, projects, providerName]);

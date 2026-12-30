@@ -127,9 +127,13 @@ describe('an editor', () => {
     await turn(false);
     expect(isDark()).toBe(true);
     expect(editors.onChange).not.toHaveBeenCalled();
-    const left = listeners.size;
+    // One that is gone hears of nothing more.
+    const told = vi.spyOn(view, 'dispatch');
+    await turn(true);
+    expect(told).toHaveBeenCalledTimes(1);
     await mounted.unmount();
     mounted = null;
-    expect(listeners.size).toBeLessThan(left);
+    await turn(false);
+    expect(told).toHaveBeenCalledTimes(1);
   });
 });

@@ -40,6 +40,7 @@ export function hintWords(hint: TalkHint, microphone: string): TalkWords {
     case 'noWords': return { key: 'Nie usłyszałem słów. Powiedz to jeszcze raz.' };
     case 'micSilent': return { key: 'Z mikrofonu „{name}” nic nie słychać. Sprawdź, czy nie jest wyciszony.', params: { name: microphone } };
     case 'engine': return { key: 'Głos przestał działać. Spróbuj ponownie.' };
+    case 'doubtful': return { key: 'Nie mam pewności, czy dobrze słyszę. Tekst jest w polu czatu.' };
     case 'notSent': return { key: 'Wiadomość nie wyszła. Jest w polu czatu.' };
   }
 }

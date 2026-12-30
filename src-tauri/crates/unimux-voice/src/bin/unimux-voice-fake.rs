@@ -1,11 +1,13 @@
 //! `unimux-voice` with models made of nothing, for the tests of the app side: loud sound is speech, the text of a sound says
-//! how long it is, a spoken text is as many samples as it has characters. A model whose folder holds a file `broken` gives
-//! nothing, one with `crash` ends the program; so do the sample 7777 and the text "crash", once for every file `crash-once`.
+//! how long it is, or is Russian when the sample 6666 is in it; a spoken text is as many samples as it has characters. A model
+//! whose folder holds a file `broken` gives nothing, one with `crash` ends the program; so do the sample 7777 and the text
+//! "crash", once for every file `crash-once`.
 
 use std::path::Path;
 use std::time::Duration;
 
 use unimux_voice::helper::{Detector, Ear, Mouth, serve};
+use unimux_voice::steer::{Said, Token};
 use unimux_voice::wire::{HearAt, Line, No};
 
 struct Loud;
@@ -35,14 +37,17 @@ fn load(folder: &str) -> Result<(), No> {
 struct FakeEar;
 
 impl Ear for FakeEar {
-    fn load(&mut self, hear: &HearAt) -> Result<(), No> {
+    fn load(&mut self, hear: &HearAt, _: bool) -> Result<(), No> {
         load(&hear.folder)
     }
     fn detector(&mut self) -> Result<Box<dyn Detector>, No> {
         Ok(Box::new(Loud))
     }
-    fn text(&mut self, sound: &[i16]) -> Result<String, No> {
-        Ok(format!("{}s", (sound.len() as f32 / 16_000.0).round()))
+    fn listen(&mut self, sound: &[f32]) -> Result<Said, No> {
+        let is_russian = sound.contains(&(6666.0 / 32_768.0));
+        let text = if is_russian { "так".into() } else { format!("{}s", (sound.len() as f32 / 16_000.0).round()) };
+        // At the start, so an opener takes it away and the plain text stays.
+        Ok(Said { tokens: vec![Token { text: text.clone(), at: 0.0, sure: 0.0 }], text })
     }
 }
 

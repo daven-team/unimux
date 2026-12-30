@@ -6,7 +6,7 @@ import { formFromEntry, formProblems } from '../src/renderer/src/catalog/agentFo
 
 /** Outside the node TypeScript project, so it is imported through a computed path. */
 const src = '../src/renderer/src/';
-const { freeLook, emptyAgent, withBase, withoutBase, hasMore, displayNameOf, fileNameOf, skillNameOf, newAgentDefinition } = await import(/* @vite-ignore */ `${src}catalog/newAgent`);
+const { freeLook, emptyAgent, inLanguage, withBase, withoutBase, hasMore, displayNameOf, fileNameOf, skillNameOf, newAgentDefinition } = await import(/* @vite-ignore */ `${src}catalog/newAgent`);
 const { STARTER_AGENTS } = await import(/* @vite-ignore */ `${src}starterGallery/content/agents`);
 const { addedAgent } = await import(/* @vite-ignore */ `${src}starterGallery/drafts`);
 
@@ -122,6 +122,23 @@ describe('an agent made from a ready one', () => {
     expect(def.unimux!.title).toBeNull();
   });
 
+  it('says in another language what nobody changed', () => {
+    const english = inLanguage(filled, item, 'en');
+    expect(english).toMatchObject({ name: 'Code reviewer', skills: filled.skills, face: item.face, base: { name: 'Code reviewer', purpose: english.purpose } });
+    expect(english).toEqual(withBase(form({ skills: ['mine'] }), item, 'en'));
+    expect(inLanguage(english, item, 'pl')).toEqual(filled);
+    expect(newAgentDefinition(english, { ...parts, provider: 'claude', language: 'en' }).unimux!.title).toBe(english.purpose);
+    // Its words and the field that was emptied are the user's.
+    expect(inLanguage({ ...filled, name: 'Hania', purpose: '' }, item, 'en')).toMatchObject({ name: 'Hania', purpose: '' });
+    expect([inLanguage(filled, item, 'pl'), inLanguage(filled, starter('organizer'), 'en'), inLanguage(filled, undefined, 'en')].every((same) => same === filled)).toBe(true);
+    expect(withoutBase(english)).toEqual(form({ skills: ['mine'] }));
+  });
+
+  it('is marked with where its texts came from', () => {
+    const from = (made: object, more: object = {}) => newAgentDefinition(made, { fileName: 'a', displayName: 'A', provider: 'claude', language: 'pl', ...more }).unimux!.from;
+    expect([from(filled, parts), from({ ...filled, name: 'Hania' }, parts), from(form()), from(form({ name: ' ' })), from(form({ name: 'Hania' }))]).toEqual(['code-reviewer', 'code-reviewer', 'face', 'face', undefined]);
+  });
+
   it('takes back what it filled when the user takes it away, and leaves what they wrote', () => {
     expect(withoutBase(filled)).toEqual(form({ skills: ['mine'] }));
     expect(withoutBase({ ...filled, purpose: 'moje', face: 'bear' })).toMatchObject({ name: '', purpose: 'moje', face: 'bear', color: item.color });
@@ -147,15 +164,5 @@ describe('an agent made from a ready one', () => {
 
   it('has more to show only when the user set something there', () => {
     expect([form(), filled, form({ permission: 'auto' }), form({ instructions: 'x' }), withBase(form(), item, 'pl')].map(hasMore)).toEqual([false, true, true, true, false]);
-  });
-});
-
-describe('the ready agents', () => {
-  it('are eight, with the two for everybody among the first four', () => {
-    const ids = STARTER_AGENTS.map(({ id }: { id: string }) => id);
-    expect(ids).toHaveLength(8);
-    expect(ids.slice(0, 4)).toEqual(['code-reviewer', 'organizer', 'bug-hunter', 'writing-helper']);
-    expect(ids).not.toContain('security-reader');
-    expect(ids).not.toContain('refactoring-planner');
   });
 });

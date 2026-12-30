@@ -30,7 +30,8 @@ export interface AnswerFeed {
 
 type Message = Extract<Entry, { kind: 'item' }>;
 
-export function createAnswerFeed(read: () => ThreadModel | null, appLanguage: () => Language): AnswerFeed {
+/** `otherwise`: the language of an answer that does not tell it. */
+export function createAnswerFeed(read: () => ThreadModel | null, otherwise: () => Language): AnswerFeed {
   let since = Infinity;
   /** The message that is read, and how many of its pieces were. */
   let current: { id: string; taken: number } | null = null;
@@ -82,7 +83,7 @@ export function createAnswerFeed(read: () => ThreadModel | null, appLanguage: ()
   }
 
   const languageOf = (text: string, entry: Message): Language =>
-    guessLanguage(text) ?? guessLanguage(entry.item.kind === 'agentMessage' ? entry.item.text : '') ?? appLanguage();
+    guessLanguage(text) ?? guessLanguage(entry.item.kind === 'agentMessage' ? entry.item.text : '') ?? otherwise();
 
   function start(at: number): void {
     since = at;
@@ -133,6 +134,6 @@ export function createAnswerFeed(read: () => ThreadModel | null, appLanguage: ()
       if (since !== Infinity) start(Date.now());
     },
     silence: () => start(Infinity),
-    language: () => spoken ?? appLanguage(),
+    language: () => spoken ?? otherwise(),
   };
 }

@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type RefObject } from 'react';
 import type { SendMode, UserInput } from '../../../shared/chat';
 import type { AdapterCaps } from '../../../shared/chatEvents';
-import { agentName } from '../../../shared/conductor';
+import { agentName, isGroupChat } from '../../../shared/conductor';
 import { canAskAside, canCompact } from '../../../shared/contextUse';
 import type { MessageKey } from '../../../shared/i18n';
 import { capItems, MAX_DROP_ITEMS } from '../../../shared/pathDrop';
@@ -336,12 +336,13 @@ function MessageBox({ id, field, place, threadId, provider, caps = null, isGroup
   function openPlus(at: HTMLElement): void {
     const talk = box.current?.querySelector<HTMLButtonElement>('.voice-talk');
     const isFolded = talk != null && !talk.disabled && getComputedStyle(talk).display === 'none';
+    const isTalking = useVoice.getState().talk === id;
     openMenuAt(at, plusItems({
       id, threadId, isGroup, sees, laterKey,
       canAside: canAskAside(transport, caps) && !(threadId !== null && getThread(threadId)?.archived),
       isAnswered: threadId !== null && isAnswered(threadId),
       canWait: canWait && !isEmpty && !isDictated,
-      talk: isFolded ? () => chatHost().startTalk?.(id) : undefined,
+      talk: isFolded ? { isOn: isTalking, run: () => (isTalking ? chatHost().endTalk?.() : chatHost().startTalk?.(id)) } : undefined,
       addFiles: () => void choose(),
       listSkills: () => setIsListed(true),
       sendLater: () => latestSend.current('queue'),
@@ -444,17 +445,16 @@ function MessageBox({ id, field, place, threadId, provider, caps = null, isGroup
           />
         </div>
         <span className="sr-only" role="status">{stop?.isStopping && tr('Zatrzymuje się')}</span>
-        {/* It comes with the first letter, where the button of the conversation was: what stands after it keeps its place. */}
+        {/* What comes and goes stands here, before the four buttons at the end: ring, conversation, microphone and send never move. */}
         {stop && !isStopMain && (
           <Button
             key="quiet" variant="ghost" round icon="stop" aria-label={stopName} title={stopName} loading={stop.isStopping} testId="chat-stop" onClick={onStop}
           />
         )}
-        {isDictated ? <DictationBar id={id} /> : (
-          <VoiceButtons id={id} isEmpty={!text.trim() && attachments.length === 0 && !waits}>
-            <ContextRing id={id} threadId={threadId} />
-          </VoiceButtons>
-        )}
+        {isDictated && <DictationBar id={id} />}
+        <VoiceButtons id={id} isEmpty={!text.trim() && attachments.length === 0 && !waits}>
+          <ContextRing id={id} threadId={threadId} />
+        </VoiceButtons>
         {stop && isStopMain ? (
           <Button
             key="stop" variant="secondary" round icon="stop" aria-label={stopName} title={stopName} loading={stop.isStopping} testId="chat-stop" onClick={onStop}
@@ -541,7 +541,7 @@ function usePlaceholder(name: string, card: FieldCard | null): string {
 function GroupBox({ channelId, agentRef, card = null, ...props }: MessageBoxProps & { channelId: string; agentRef: string }) {
   const { tr } = useI18n();
   const channel = useChannel(channelId);
-  const isOfMember = channel !== null && channel.leadAgentRef !== agentRef;
+  const isOfMember = channel !== null && !isGroupChat({ agentRef, channelId }, channel);
   const ref = channel?.memberAgentRefs[0];
   const nameOf = useMemberName();
   // Only a name in one word can be told apart from the message behind it.
@@ -652,7 +652,7 @@ function DraftComposer({ draft, onFirstSend }: DraftComposerProps) {
       changeContent(id, { sending: undefined, starting: false });
       // A text prepared for the draft meanwhile goes to the thread it became.
       const seed = takeSeed(id);
-      if (seed) useAgentUi.setState({ composerSeed: { key: threadId, text: seed } });
+      if (seed) appendToComposer(threadId, seed);
     };
     try {
       onOpen(await onFirstSend(input, onOpen));

@@ -19,9 +19,9 @@
 /* A pinned page keeps its pin button on screen, so the menu tells at a glance which pages have a tile. */
 .shell-rail-more .ui-item.is-pinned .ui-item-actions { opacity: 1; }
 
-/* SH-3.4: the limit rings at the bottom of the rail. A ring takes RING_SLOT_PX (shared/railLayout.ts): its 34 px and a 6 px gap. */
-.shell-rail-usage { display: flex; flex: none; flex-direction: column; align-items: center; gap: var(--space-3); margin-top: auto; padding-bottom: var(--space-3); }
-.shell-usage-ring { position: relative; display: block; flex: none; width: 34px; height: 34px; margin: 0; padding: 0; border: 0; border-radius: 50%; background: none; line-height: 0; cursor: pointer; }
+/* SH-3.4: the limit rings at the bottom of the rail. A ring takes RING_SLOT_PX (shared/railLayout.ts): its 36 px and a 4 px gap. */
+.shell-rail-usage { display: flex; flex: none; flex-direction: column; align-items: center; gap: var(--space-2); margin-top: auto; padding-bottom: var(--space-3); }
+.shell-usage-ring { position: relative; display: block; flex: none; width: 36px; height: 36px; margin: 0; padding: 0; border: 0; border-radius: 50%; background: none; line-height: 0; cursor: pointer; }
 .shell-usage-ring:hover { background: var(--surface-hover); }
 .shell-usage-ring:focus-visible { outline: 1px solid var(--focus-line); outline-offset: 1px; box-shadow: var(--focus-ring); }
 .shell-usage-attention { position: absolute; top: calc(-1 * var(--space-1)); right: calc(-1 * var(--space-2)); background: var(--surface-popover); }

@@ -1,7 +1,6 @@
 /** What the page of the automations does with the flows of steps and their runs. */
 import type { Workflow } from '../../../shared/workflows';
-import { tr } from '../i18n';
-import { errorOf, told } from './routineActions';
+import { errorOf, nameOfCopy, told } from './routineActions';
 
 export type SaveAnswer = { ok: boolean; error?: string; workflow?: Workflow };
 
@@ -14,8 +13,8 @@ export const saveWorkflow = (workflow: Workflow): Promise<SaveAnswer> =>
 const saved = (workflow: Workflow): Promise<boolean> => told(errorOf(() => saveWorkflow(workflow), 'Nie udało się zapisać automatyzacji.'));
 
 /** A copy that the user starts, so that one trigger does not do the same work twice. */
-export const duplicateWorkflow = (workflow: Workflow): Promise<boolean> =>
-  saved({ ...workflow, id: '', name: tr('{name} (kopia)', { name: workflow.name }), trigger: 'manual' });
+export const duplicateWorkflow = async (workflow: Workflow): Promise<boolean> =>
+  saved({ ...workflow, id: '', name: await nameOfCopy(workflow.name, window.mc.workflows.list()), trigger: 'manual' });
 
 /** Saves an older version again: it becomes the newest one. */
 export const restoreWorkflow = (older: Workflow): Promise<boolean> => saved(older);

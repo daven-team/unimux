@@ -405,7 +405,7 @@ export interface AgentModeSettings {
 export interface AgentPrefs {
   /** Its own voice; absent: the one of the settings. */
   speaker?: SpeakerId;
-  /** Nothing of it is told, but what waits for the user. */
+  /** No alert of it, not even for a question; its state still shows in the list. */
   isQuiet?: true;
   /** It goes on by itself once the limit is over. */
   onLimit?: 'resume';

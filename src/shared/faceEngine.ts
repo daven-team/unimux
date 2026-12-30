@@ -1,11 +1,10 @@
 /** The engine of the faces with what we add to it: for the one that is alive (loaded only for it) and for the script that draws the pictures. */
 import { defineState } from '@meowsora/bloub-core';
 import { SLEEP, type MOOD_LOOKS } from './faceLooks';
-import type { FaceMood } from './agentFaces';
 
 export { mountAvatar } from '@meowsora/bloub-core/player';
 
-type State = (typeof MOOD_LOOKS)[FaceMood]['state'];
+type State = (typeof MOOD_LOOKS)[keyof typeof MOOD_LOOKS]['state'];
 
 /** Asleep as the engine has it, but upright and with its face in the middle: its own leans over and looks aside. */
 const upright = defineState({

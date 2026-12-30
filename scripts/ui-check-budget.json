@@ -56,6 +56,17 @@
       "roleOutsideUi": 0,
       "nativeButton": 0
     },
+    "components/news/NewsDialog.tsx": {
+      "color": 0,
+      "fontSize": 0,
+      "radius": 0,
+      "transition": 0,
+      "shadow": 0,
+      "zIndex": 0,
+      "modalMarkup": 0,
+      "roleOutsideUi": 1,
+      "nativeButton": 0
+    },
     "components/notes.css": {
       "color": 0,
       "fontSize": 1,
@@ -211,7 +222,7 @@
       "uiOverride": 4
     },
     "agent/cards/requests.css": {
-      "uiOverride": 2,
+      "uiOverride": 1,
       "ownLine": 1
     },
     "agent/composer.css": {
@@ -230,14 +241,8 @@
     "agent/pictures.css": {
       "ownLine": 1
     },
-    "agent/threadCost.css": {
-      "uiOverride": 1
-    },
     "captionPaint.ts": {
       "themeOnly": 2
-    },
-    "catalog/agentSettingsPanel.css": {
-      "uiOverride": 3
     },
     "catalog/facePicker.css": {
       "ownLine": 1
@@ -278,16 +283,14 @@
       "ownLine": 1
     },
     "components/file-workspace.css": {
-      "uiOverride": 3,
-      "cardNoEdge": 1
+      "uiOverride": 3
     },
     "components/FileIcon.tsx": {
       "themeOnly": 2
     },
     "components/fileViews.css": {
       "ownLine": 1,
-      "ownRow": 1,
-      "cardNoEdge": 3
+      "ownRow": 1
     },
     "components/findReplace.css": {
       "uiOverride": 2
@@ -297,8 +300,7 @@
       "ownLine": 1
     },
     "components/gitPanel.css": {
-      "uiOverride": 9,
-      "cardNoEdge": 1
+      "uiOverride": 9
     },
     "components/gitPublish.css": {
       "uiOverride": 1
@@ -310,16 +312,14 @@
       "uiOverride": 1
     },
     "components/markdown.css": {
-      "ownLine": 4,
-      "cardNoEdge": 1
+      "ownLine": 4
     },
     "components/modals.css": {
       "uiOverride": 2,
       "ownLine": 1
     },
     "components/notes.css": {
-      "ownLine": 2,
-      "cardNoEdge": 1
+      "ownLine": 2
     },
     "components/panelEmpty.css": {
       "uiOverride": 1
@@ -423,7 +423,7 @@
     },
     "settings/settings.css": {
       "uiOverride": 3,
-      "ownLine": 2
+      "ownLine": 1
     },
     "shell/rightPanel.css": {
       "ownLine": 1
@@ -433,12 +433,9 @@
       "ownLine": 1,
       "ownRow": 1
     },
-    "shell/toolStrip.css": {
-      "ownLine": 1
-    },
     "styles.css": {
       "accentFill": 1,
-      "ownLine": 1,
+      "ownLine": 2,
       "cardNoEdge": 1
     },
     "usage/usage.css": {
@@ -459,8 +456,6 @@
     "components/cellStart.css",
     "components/CellStartCard.tsx",
     "components/CellView.tsx",
-    "components/changelog.css",
-    "components/Changelog.tsx",
     "components/CliMissingCard.tsx",
     "components/CodeEditor.tsx",
     "components/codeText.css",
@@ -533,6 +528,7 @@
     "components/Modals.tsx",
     "components/monitorPanel.css",
     "components/MonitorPanel.tsx",
+    "components/news/NewsDialog.tsx",
     "components/panelEmpty.css",
     "components/PanelEmpty.tsx",
     "components/PanelResizeHandle.tsx",
@@ -654,6 +650,12 @@
       "reason": "the role prop of the ui PanelList primitive (its listbox mode), not hand-made markup"
     },
     {
+      "file": "components/news/NewsDialog.tsx",
+      "counter": "roleOutsideUi",
+      "max": 1,
+      "reason": "the role prop of the ui PanelList primitive (its listbox mode), not hand-made markup"
+    },
+    {
       "file": "components/TabSwitcher.tsx",
       "counter": "roleOutsideUi",
       "max": 1,
@@ -687,7 +689,7 @@
       "file": "shell/RailUsage.tsx",
       "counter": "nativeButton",
       "max": 1,
-      "reason": "the round 34 px button around a limit ring; no ui button primitive holds a Ring"
+      "reason": "the round 36 px button around a limit ring; no ui button primitive holds a Ring"
     },
     {
       "file": "components/InstallModal.tsx",

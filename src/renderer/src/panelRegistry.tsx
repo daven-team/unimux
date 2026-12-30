@@ -31,9 +31,9 @@ function UsagePageLazy() { return <LazyScreen load={loadUsagePage} />; }
 // 1.3.0 (behind the `dashboard` switch): the Dashboard, a view in the main area with the cards agents add.
 const loadDashboard = () => import('./dashboard/DashboardView');
 function DashboardLazy() { return <LazyScreen load={loadDashboard} />; }
-// 1.3.0 (Agent mode): the skills, a view in the main area.
-const loadSkillsPage = () => import('./catalog/SkillsPage');
-function SkillsPageLazy() { return <LazyScreen load={loadSkillsPage} />; }
+// 1.3.0 (Agent mode): the agents and skills, the user's own and the ready ones, a view in the main area.
+const loadReadyPage = () => import('./catalog/readyPage/ReadyPage');
+function ReadyPageLazy() { return <LazyScreen load={loadReadyPage} />; }
 // 1.3.0: the user's own MCP servers, a view in the main area.
 const loadMcpServers = () => import('./catalog/McpServersPage');
 function McpServersLazy() { return <LazyScreen load={loadMcpServers} />; }
@@ -69,7 +69,7 @@ export const SIDEBAR_PANELS: readonly SidebarPanel[] = [
   { id: 'agents', label: 'Agenci', icon: TAgents, component: AgentListLazy, title: AgentListTitle, actions: AgentListActions, badge: NeedsBadge },
   { id: 'usage', label: 'Użycie', icon: TUsage, view: UsagePageLazy, available: (ctx) => ctx.features?.usageLedger === true },
   { id: 'dashboard', label: 'Pulpit', icon: TDashboard, view: DashboardLazy, available: (ctx) => ctx.features?.dashboard === true },
-  { id: 'skills', label: 'Umiejętności', icon: TSkills, view: SkillsPageLazy, available: (ctx) => ctx.features?.agentMode === true },
+  { id: 'skills', label: 'Agenci i umiejętności', icon: TSkills, view: ReadyPageLazy, available: (ctx) => ctx.features?.agentMode === true },
   { id: 'mcpServers', label: 'Własne narzędzia', icon: TMcpServers, view: McpServersLazy },
   { id: 'workflows', label: 'Automatyzacje', icon: TWorkflows, view: AutomationsLazy, badge: ApprovalsBadge, available: (ctx) => ctx.features?.agentMode === true },
 ];

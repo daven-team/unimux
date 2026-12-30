@@ -6,6 +6,8 @@ import { createRoot } from 'react-dom/client';
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 // jsdom has no layout: like every element, a text there is 0 px wide.
 if (typeof Range !== 'undefined') Range.prototype.getBoundingClientRect ??= () => document.createElement('i').getBoundingClientRect();
+// Nor does it load pictures.
+if (typeof HTMLImageElement !== 'undefined') HTMLImageElement.prototype.decode ??= () => Promise.resolve();
 
 export interface Mounted {
   container: HTMLElement;

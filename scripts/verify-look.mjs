@@ -25,7 +25,7 @@ import { TOKENS_CSS, parseTokens, resolveToken, showTheme, themeArg, themeOf } f
 export const GLOBAL_ALLOW = Object.freeze(['.provider-icon', '[data-brand-color]', '[data-user-color]']);
 /** Never read: the terminal's own drawing surface (ANSI colours of the terminal theme). */
 export const SKIP = Object.freeze(['.xterm-screen']);
-/** The face of an agent (agent/FacePicture.tsx) and the dots its colour is chosen by. */
+/** The face of an agent (agent/Face.tsx) and the dots its colour is chosen by. */
 export const FACE = '.agent-face, .face-picker__dot';
 
 const clampByte = (n) => Math.min(255, Math.max(0, Math.round(n)));

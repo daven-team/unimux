@@ -33,10 +33,13 @@ function corner(anchor: DOMRect, size: { width: number; height: number }, placem
   }
 }
 
+/** `top`: what lies above it is not free, as the title bar. */
+interface Viewport { width: number; height: number; top?: number }
+
 /** The room on the side a placement opens towards. */
-function room(anchor: DOMRect, viewport: { width: number; height: number }, placement: Placement): number {
+function room(anchor: DOMRect, viewport: Viewport, placement: Placement): number {
   if (placement.startsWith('bottom')) return viewport.height - MARGIN - (anchor.bottom + GAP);
-  if (placement.startsWith('top')) return anchor.top - GAP - MARGIN;
+  if (placement.startsWith('top')) return anchor.top - GAP - MARGIN - (viewport.top ?? 0);
   if (placement === 'right-start') return viewport.width - MARGIN - (anchor.right + GAP);
   return anchor.left - GAP - MARGIN;
 }
@@ -45,13 +48,13 @@ function room(anchor: DOMRect, viewport: { width: number; height: number }, plac
  * Where a popover of `size` goes next to `anchor`: at `placement` when it fits, else on the other side (or whichever side
  * has more room when neither fits), then moved to stay 8 px inside the viewport.
  */
-export function placePopover(anchor: DOMRect, size: { width: number; height: number }, viewport: { width: number; height: number }, placement: Placement): { x: number; y: number; placement: Placement } {
+export function placePopover(anchor: DOMRect, size: { width: number; height: number }, viewport: Viewport, placement: Placement): { x: number; y: number; placement: Placement } {
   const need = placement.startsWith('bottom') || placement.startsWith('top') ? size.height : size.width;
   const here = room(anchor, viewport, placement);
   const side = here >= need || here >= room(anchor, viewport, FLIP[placement]) ? placement : FLIP[placement];
   const at = corner(anchor, size, side);
   // clamp puts the lower bound last, so a popover wider or taller than the viewport starts at the margin.
-  return { x: clamp(at.x, MARGIN, viewport.width - MARGIN - size.width), y: clamp(at.y, MARGIN, viewport.height - MARGIN - size.height), placement: side };
+  return { x: clamp(at.x, MARGIN, viewport.width - MARGIN - size.width), y: clamp(at.y, (viewport.top ?? 0) + MARGIN, viewport.height - MARGIN - size.height), placement: side };
 }
 
 export type PopoverProps = CommonProps & {

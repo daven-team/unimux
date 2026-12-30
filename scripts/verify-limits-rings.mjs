@@ -1,6 +1,7 @@
 // Real-app check of the limit rings (1.3.0, plan 03 SH-3.4, spec 8.5 `verify-limits-rings`): the check build on a scratch data
 // dir and home with a fake Claude login, its limits from a local server. It checks that:
 //   - the Claude ring shows with the lowest limit in its name (8 % left of the Opus week) and the danger tone, and the 1.2.8 panel is gone;
+//   - the ring is one arc with round ends in the colour of its level, with edges on whole pixels, and the bars of the card have the same colours;
 //   - hovering the ring opens the card with every window (also the Opus week) and the extra usage;
 //   - the pointer may move from the ring into the card, and leaving both closes it; the keyboard goes into it and Esc comes back;
 //   - the account menu opens over the card and the card stays under it;
@@ -95,9 +96,19 @@ try {
   assert(await page.evaluate(`document.querySelector(${js(RING)}).dataset.state === 'danger' && ${has(`${RING} .ui-ring--danger`)}`), 'under 10 % left the ring takes the danger tone');
   assert(await page.evaluate(has(`${RING} [data-provider-icon="claude"]`)), 'the provider mark is inside the ring');
 
+  const drawn = await page.evaluate(`(() => {
+    const svg = document.querySelector(${js(RING)}).querySelector('svg'), arcs = [...svg.querySelectorAll('circle')].slice(1), css = arcs[0] && getComputedStyle(arcs[0]);
+    const place = svg.getBoundingClientRect(), r = Number(arcs[0]?.getAttribute('r')), width = Number(arcs[0]?.getAttribute('stroke-width')), middle = Number(arcs[0]?.getAttribute('cx'));
+    const probe = document.body.appendChild(document.createElement('i')); probe.style.color = 'var(--level-danger)'; const danger = getComputedStyle(probe).color; probe.remove();
+    return { arcs: arcs.length, cap: css?.strokeLinecap, isDanger: css?.stroke === danger, edges: [place.x, place.y, place.width, middle - r - width / 2, middle - r + width / 2] };
+  })()`);
+  assert(drawn.arcs === 1 && drawn.cap === 'round' && drawn.isDanger, `one arc with round ends in the colour of the level (${js(drawn)})`);
+  assert(drawn.edges.every(Number.isInteger), `the edges of the ring are on whole pixels (${drawn.edges})`);
+
   await openUsageCard(page, 'claude');
   await waitFor(page, `/Opus/.test(${cardText}) && /25% left/.test(${cardText}) && /76% left\\s*Extra usage/.test(${cardText})`, 5000, 'the Opus week, what is left and the extra usage in the card');
   ok('the hover card says what is left, also of the Opus week and the extra usage');
+  assert(await page.evaluate(`${has(`${USAGE_HOVERCARD} .ui-meter--danger`)} && ${has(`${USAGE_HOVERCARD} .ui-meter--warning`)} && ${has(`${USAGE_HOVERCARD} .ui-meter--ok`)}`), 'the bars of the card have the colours of the rings');
   const cardBox = await box(USAGE_HOVERCARD);
   const innerHeight = await page.evaluate('innerHeight');
   const ringBox = await box(RING);

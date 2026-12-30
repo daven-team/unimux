@@ -8,6 +8,7 @@ use std::sync::atomic::Ordering::SeqCst;
 
 use serde::Deserialize;
 use serde_json::{Value, json};
+use unimux_catalog::ready::keep_written;
 use unimux_catalog::{
     AgentDefinition, AgentEntry, AgentScope, CatalogProblem, CatalogStore, ProblemCode, agent_ref, render_agent, shown_text,
 };
@@ -265,7 +266,7 @@ fn view(entry: &AgentEntry) -> Value {
     if let Some(permission) = permission_of(def) {
         view["permission"] = json!(permission);
     }
-    if let Some(name) = def.unimux.as_ref().and_then(|u| u.display_name.as_ref()) {
+    if let Some(name) = entry.shown_fields().and_then(|u| u.display_name) {
         view["displayName"] = json!(name);
     }
     if !entry.problems.is_empty() {
@@ -281,7 +282,7 @@ fn whole(entry: &AgentEntry) -> Value {
     if let Some(tools) = &entry.def.tools {
         view["tools"] = json!(tools);
     }
-    if let Some(u) = &entry.def.unimux {
+    if let Some(u) = &entry.shown_fields() {
         view["skills"] = json!(u.skills);
         view["mcpServers"] = json!(u.mcp_servers);
         for (key, value) in [("title", &u.title), ("icon", &u.icon), ("color", &u.color)] {
@@ -350,6 +351,14 @@ fn with_fields(mut def: AgentDefinition, call: &AppCall) -> AgentDefinition {
         }
     }
     def.unimux = Some(u).filter(|u| *u != Default::default());
+    def
+}
+
+/// The definition of `entry` with the fields of the call. The model reads the texts of a ready agent as the window shows them:
+/// one that it gives back is no change.
+fn changed(entry: &AgentEntry, call: &AppCall) -> AgentDefinition {
+    let mut def = with_fields(entry.def.clone(), call);
+    keep_written(&mut def, &entry.def);
     def
 }
 
@@ -528,7 +537,7 @@ pub(super) async fn asks_itself(bridge: &AppBridge, call: &AppCall) -> Option<Ga
             return (!is_made_unasked(bridge, call, privileged).await).then(|| create_gate(privileged).0);
         }
         "update" => read(bridge, agent).await.is_ok_and(|entry| {
-            let def = with_fields(entry.def.clone(), call);
+            let def = changed(&entry, call);
             def != entry.def && change_question(&entry, &def).is_some()
         }),
         _ => work_asks(bridge, call).await.unwrap_or(false),
@@ -551,7 +560,7 @@ async fn update(bridge: &AppBridge, call: &AppCall, agent: &str) -> Result<Value
     if !entry.editable {
         return Err(OpError::message(BROKEN));
     }
-    let def = with_fields(entry.def.clone(), call);
+    let def = changed(&entry, call);
     if def == entry.def {
         let agreed = bridge.ask_if(call, Gate::Confirm, None).await?;
         return Ok(if agreed { view(&entry) } else { json!({ "denied": true }) });

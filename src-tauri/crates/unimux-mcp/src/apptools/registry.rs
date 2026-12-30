@@ -79,7 +79,7 @@ pub static GROUPS: &[GroupDef] = &[
     },
     GroupDef {
         name: "agents",
-        intro: "The user's agents: definitions, and work with them (limits apply; the user may be asked). send writes to the chat the agent has: for a question, a review or a hand-over, also to go on talking. start gives it a new chat in its own copy of the files: for bigger work beside yours. In an Agent mode chat the answer to both comes back by itself, so do not wait for it. Before you create one, list them. When the user asked for an agent, create it straight away; do not ask for a yes first, unimux asks by itself when it is needed.",
+        intro: "The user's agents: definitions, and work with them (limits apply; the user may be asked). send writes to the chat the agent has: for a question, a review or a hand-over, also to go on talking. start gives it a new chat in its own copy of the files: for bigger work beside yours. In an Agent mode chat the answer to both comes back by itself, so do not wait for it. Before you create one, list them. When the user asked for an agent, create it straight away; do not ask for a yes first, unimux asks by itself when it is needed. Write displayName, title and starters in the language the user writes in.",
         example: "{\"action\":\"send\",\"agentRef\":\"unimux:reviewer\",\"message\":\"Review the last commit.\"}",
     },
     GroupDef {

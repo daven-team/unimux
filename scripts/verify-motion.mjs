@@ -1,9 +1,10 @@
-// What moves in unimux and the switches for it in the real app (check build, scratch data and home; Windows; about a minute).
+// What moves in unimux and the switches for it in the real app (check build, scratch data and home; Windows; about a minute and a half).
 //   A. Starts with and without the start animation, in both themes, and one where the system wants less motion: from the moment
 //      the window is on the screen there is the logo or the app in it, on the ground of the theme, never an empty or a white
 //      window. The app runs on a Win32 desktop of its own (own-desktop.mjs), so nothing shows up where somebody works.
-//   B. "Animacja przy starcie" and "Ruchome awatary" as the user clicks them: the face of a new chat moves, stands still at once
-//      and moves again, both stay switched after another start, and the settings say it when the system wants less motion.
+//   B. "Animacja przy starcie" and "Ruchome awatary" as the user clicks them: the face of a new chat and the one of an agent that
+//      works in the list move, stand still at once and move again, both switches stay after another start, and the settings say it
+//      when the system wants less motion. Where the face moves, no arc turns beside it.
 // verify-opening.mjs and verify-theme.mjs look at the start screen itself. Always the interface of the build for A: MC_UI_DIR
 // loads a page a second time, which has no start screen and no first frame.
 //
@@ -139,7 +140,29 @@ async function switches() {
     await app.ui.openAgentMode();
     return app;
   };
-  // The face over a new chat: a canvas as long as it moves, else a picture.
+  /** One agent works, as the list hears of it. */
+  const work = async ({ page, chat }) => {
+    const { thread } = await chat.call('start', { projectId: seed.projectId, provider: 'claude', permission: 'ask' });
+    const at = Date.now();
+    await bridgeCall(page.evaluate, 'emit', { event: 'chat:threads', args: [{ upserts: [{ ...thread, id: 'at-work', status: 'working', title: 'Work', titleSource: 'user', updatedAt: at, unread: 0, needsYou: false, lastMessage: { from: 'agent', text: 'Reads the files.', at } }], removed: [] }] });
+    await waitFor(page, `!!${FACE}`, 10000, 'the row of who works');
+  };
+  const FACE = `document.querySelector('[data-testid^="agent-item-"] [data-mood="working"]')`;
+  /** Pictures of that face within two seconds: how many of them are different, and whether an arc turns beside it. */
+  const look = async (page) => {
+    const clip = await page.evaluate(`(() => { const { x, y, width, height } = ${FACE}.getBoundingClientRect(); return { x, y, width, height, scale: 1 }; })()`);
+    const pictures = new Set();
+    for (let i = 0; i < 9; i++) {
+      pictures.add((await page.send('Page.captureScreenshot', { format: 'png', clip })).data);
+      await sleep(220);
+    }
+    return { count: pictures.size, hasArc: await page.evaluate(`!!${FACE}.closest('[data-testid^="agent-item-"]').querySelector('[data-state="working"]')`) };
+  };
+  const inList = async (page, moves, when) => {
+    const { count, hasArc } = await look(page);
+    check(`${when} the face of who works ${moves ? 'moves, without an arc beside it' : 'stands still, with the arc beside it'}`, moves ? count > 2 && !hasArc : count === 1 && hasArc, { count, hasArc });
+  };
+  // The face over a new chat: a canvas for a round now and then, else a drawing.
   const canvas = `document.querySelector(${js(`${tid('chat-welcome')} canvas`)})`;
   const alive = `!!${canvas}?.parentElement.classList.contains('is-live')`;
   const still = `!${canvas} && !!document.querySelector(${js(tid('chat-welcome'))})`;
@@ -172,6 +195,13 @@ async function switches() {
     await calm(app.page, false);
     check('and moves again when it no longer does', await is(app.page, alive));
   }
+  await work(app);
+  await inList(app.page, true, 'in the list');
+  await app.ui.shot('motion-list');
+  await calm(app.page, true);
+  await sleep(300);
+  await inList(app.page, false, 'when the system wants less motion');
+  await calm(app.page, false);
   let page = await settings(app);
   check('both are on from the start, without a hint', await page.isOn('settings-start-animation') && await page.isOn('settings-moving-faces') && await page.hints() === 0);
   await calm(app.page, true);
@@ -187,6 +217,7 @@ async function switches() {
   await app.ui.newFrom();
   await sleep(2500);
   check('the face of a new chat stands still then', await app.page.evaluate(still));
+  await inList(app.page, false, 'switched off,');
   await app.ui.shot('motion-still');
   const saved = () => JSON.parse(readFileSync(join(seed.dataDir, 'state.json'), 'utf8')).settings.appearance ?? {};
   for (const end = Date.now() + 8000; saved().movingFaces !== false && Date.now() < end;) await sleep(200);
@@ -205,6 +236,8 @@ async function switches() {
   await page.close();
   await app.ui.newFrom();
   check('switched on again it moves', await is(app.page, alive, 20000));
+  await work(app);
+  await inList(app.page, true, 'switched on again');
 }
 
 try {

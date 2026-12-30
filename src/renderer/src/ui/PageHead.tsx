@@ -15,6 +15,8 @@ export type PageHeadProps = CommonProps & {
   as?: 'h1' | 'h2';
   /** The way back, the mark of what the page is about. */
   before?: ReactNode;
+  /** Right after the title: views of the page. What stands here keeps its place whatever the end shows. */
+  start?: ReactNode;
   /** Filters, the main button, "...": at the right. */
   end?: ReactNode;
   /** The X of a page that stands over the work, always the last thing in the line. */
@@ -24,12 +26,13 @@ export type PageHeadProps = CommonProps & {
   ref?: Ref<HTMLElement>;
 };
 
-export function PageHead({ title, titleId, titleTestId, as: Title = 'h1', before, end, close, children, testId, className, ref }: PageHeadProps) {
+export function PageHead({ title, titleId, titleTestId, as: Title = 'h1', before, start, end, close, children, testId, className, ref }: PageHeadProps) {
   const tr = useUiText();
   return (
     <header ref={ref} className={cx('ui-page__head', className)} data-testid={testId}>
       {before}
       <Title id={titleId} className="ui-page__title" data-testid={titleTestId}>{title}</Title>
+      {start != null ? <div className="ui-page__start">{start}</div> : null}
       {end != null || close ? (
         <div className="ui-page__end">
           {end}

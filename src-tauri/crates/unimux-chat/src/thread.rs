@@ -114,6 +114,9 @@ pub struct ChatThread {
     /// When it goes on by itself after a usage limit, as the user asked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resume_at: Option<i64>,
+    /// The setting of its agent armed `resume_at`, no click of the user: it ends with the setting.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub resume_by_setting: bool,
     /// What it owes to other agents, and how far their messages go.
     #[serde(default, skip_serializing_if = "Talk::is_empty")]
     pub talk: Talk,
@@ -617,6 +620,7 @@ mod tests {
             missed: None,
             user_wrote: false,
             resume_at: None,
+            resume_by_setting: false,
             talk: Default::default(),
         };
         let v = serde_json::to_value(&t).unwrap();
@@ -646,7 +650,7 @@ mod tests {
         let more = json!({
             "effort": "high", "effortDue": true, "lastMessage": { "from": "agent", "text": "", "at": 3, "kind": "picture" },
             "asks": { "kind": "permission", "text": "npm test" }, "missed": { "text": "npm test", "at": 4 },
-            "userWrote": true, "resumeAt": 5
+            "userWrote": true, "resumeAt": 5, "resumeBySetting": true
         });
         new.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
         let thread: ChatThread = serde_json::from_value(new.clone()).unwrap();

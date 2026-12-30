@@ -73,6 +73,15 @@ impl AgentEntry {
         let own = || self.def.unimux.as_ref()?.display_name.as_deref();
         shown_text(ready.or_else(own).filter(|_| is_readable(self))?)
     }
+
+    /// The unimux fields as the window shows them: for whoever reads them out, never for a file.
+    pub fn shown_fields(&self) -> Option<UnimuxAgentFields> {
+        let (mut fields, shown) = (self.def.unimux.clone()?, self.shown.clone().unwrap_or_default());
+        fields.display_name = shown.name.or(fields.display_name);
+        fields.title = shown.title.or(fields.title);
+        fields.starters = shown.starters.unwrap_or(fields.starters);
+        Some(fields)
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -355,7 +364,8 @@ impl CatalogStore {
         }
     }
 
-    /// Writes a definition. `expected_hash` is the hash of the entry it was edited from, `None` for a new agent.
+    /// Writes a definition. `expected_hash` is the hash of the entry it was edited from, `None` for a new agent. A text that only
+    /// says in the language of the app what the file says stays as the file has it ([`ready::keep_written`]).
     pub fn save_agent(
         &self,
         agent_ref: &str,
@@ -369,14 +379,18 @@ impl CatalogStore {
             return Err(read_only(agent_ref));
         }
         // Checked as it will be read back, so a saved file is always one that parses.
-        let text = render_agent(def);
-        let (_, problems) = read_agent_text(&text, &name);
-        if !problems.is_empty() {
-            return Err(CatalogError::invalid(problems));
-        }
-        if text.len() as u64 > MAX_AGENT_FILE {
-            return Err(CatalogError::invalid(vec![too_large(text.len() as u64)]));
-        }
+        let checked = |def: &AgentDefinition| {
+            let text = render_agent(def);
+            let (_, problems) = read_agent_text(&text, &name);
+            if !problems.is_empty() {
+                return Err(CatalogError::invalid(problems));
+            }
+            if text.len() as u64 > MAX_AGENT_FILE {
+                return Err(CatalogError::invalid(vec![too_large(text.len() as u64)]));
+            }
+            Ok(text)
+        };
+        let mut text = checked(def)?;
 
         let view = self.view();
         let project = project.as_deref();
@@ -399,6 +413,13 @@ impl CatalogStore {
                 if !current.editable {
                     return Err(CatalogError { problems: current.problems, ..read_only(agent_ref) });
                 }
+                let mut def = def.clone();
+                ready::keep_written(&mut def, &current.def);
+                // Written by hand it may look different from what is written here.
+                if def == current.def && current.problems.is_empty() {
+                    return Ok(current);
+                }
+                text = checked(&def)?;
             }
         }
         // The write replaces what it is given, so a linked file is written where the link leads.
@@ -1122,6 +1143,30 @@ mod tests {
         assert_eq!(saved.def, changed);
         let text = std::fs::read_to_string(tmp.path().join("claude/agents/a.md")).unwrap();
         assert!(text.contains("\nmaxTurns: 5\nbackground: true\n") && text.ends_with("---\n\nBody: of a\n"), "{text}");
+    }
+
+    /// Another program or the user wrote the file in their own way: opened and saved as it is, it stays so. The form has the texts
+    /// of a ready agent in the language of the app, which is no change either.
+    #[test]
+    fn a_file_saved_unchanged_is_not_written_anew() {
+        let (tmp, s) = store();
+        let file = "---\r\nname:   org\r\ndescription: 'Plans.'\r\n# mine\r\nunimux: { from: organizer, displayName: Organizer }\r\n---\r\nPlan.\r\n";
+        write(&tmp, "data/agents/org.md", file);
+        let bytes = || std::fs::read_to_string(tmp.path().join("data/agents/org.md")).unwrap();
+        let e = s.read_agent("unimux:org").unwrap();
+        assert_ne!(render_agent(&e.def), file);
+        assert_eq!(s.save_agent("unimux:org", &e.def, Some(&e.hash)).unwrap(), e);
+        assert_eq!(bytes(), file);
+
+        let named = |name: &str| {
+            let mut def = e.def.clone();
+            def.unimux.as_mut().unwrap().display_name = Some(name.into());
+            def
+        };
+        assert_eq!(s.save_agent("unimux:org", &named("Organizator"), Some(&e.hash)).unwrap().hash, e.hash);
+        assert_eq!(bytes(), file);
+        s.save_agent("unimux:org", &named("Planer"), Some(&e.hash)).unwrap();
+        assert!(bytes().contains("displayName: Planer"), "{}", bytes());
     }
 
     /// An editor opens such a file, so the entry has to hold all of it.

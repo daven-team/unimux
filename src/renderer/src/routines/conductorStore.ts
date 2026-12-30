@@ -1,7 +1,7 @@
 /** The conductor channels as the window knows them, and what the user does with them. */
 import { useEffect, useMemo, useState } from 'react';
 import type { ChatResult, ChatThread } from '../../../shared/chat';
-import { agentName, type ConductorChannel, type ConductorRequestView } from '../../../shared/conductor';
+import { agentName, isGroupChat, type ConductorChannel, type ConductorRequestView } from '../../../shared/conductor';
 import { nameOfAgent, useAgentDirectory, type AgentSummary } from '../agent/agentDirectory';
 import { closeTab, openThread } from '../agent/agentUi';
 import { chatFailure } from '../agent/chatCall';
@@ -79,12 +79,13 @@ async function ran(call: () => Promise<ChatResult<object>>, say: (failure: ChatF
 const opening = new Set<string>();
 
 /** Shows the thread of the lead; the first time it is made. No session starts before a message. */
-export async function openChannel({ id, name, projectId, leadAgentRef }: ConductorChannel): Promise<void> {
+export async function openChannel(channel: ConductorChannel): Promise<void> {
+  const { id, name, projectId, leadAgentRef } = channel;
   if (opening.has(id)) return;
   opening.add(id);
   try {
     await initThreadIndex();
-    const known = listThreads({ projectId, agentRef: leadAgentRef }).find((t) => t.channelId === id);
+    const known = listThreads({ projectId, agentRef: leadAgentRef }).find((t) => isGroupChat(t, channel));
     if (known) return openThread(known.id);
     const result = await window.mc.chat.start({ agentRef: leadAgentRef, projectId, channelId: id, title: name });
     if (!result.ok) throw new ChatRequestError(result);

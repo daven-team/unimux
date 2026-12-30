@@ -108,11 +108,11 @@ describe('the alerts of the chat stream', () => {
   const raised = vi.fn<(item: AlertItem, decision: AlertDecision) => void>();
   const refreshed = vi.fn<(projectId: string, worktree?: string) => void>();
   const port: { onmessage?: (e: { data: ChatWireBatch }) => void } = {};
-  const app = { focused: false, chatInFront: true, visibleThreadId: 'a' as string | null, alerts: defaultAlerts() as AlertSettings };
+  const app = { focused: false, chatInFront: true, visibleThreadId: 'a' as string | null, alerts: defaultAlerts() as AlertSettings, agents: {} as Record<string, object> };
   const thread = (id: string, more: Partial<ChatThread> = {}) => ({
     id, title: id, projectId: 'p1', agentRef: 'unimux:tester', status: 'idle', asks: { kind: 'question', text: 'Which branch?', since: 1 }, lastMessage: { from: 'agent', text: 'All green', at: 1 }, ...more,
   }) as ChatThread;
-  const list = vi.fn(async () => [thread('a'), thread('helper', { spawn: { by: 'a' } as never })]);
+  const list = vi.fn(async () => [thread('a'), thread('helper', { spawn: { by: 'a' } as never }), thread('lead', { channelId: 'g' }), thread('member', { channelId: 'g', agentRef: 'unimux:bob' })]);
   const agentFiles = vi.fn(async (): Promise<object[]> => []);
   const done = (turnId: string): ThreadEvent => ({ type: 'turnEnded', turnId, status: { status: 'completed' }, durationMs: 4000 });
   let seq = 0;
@@ -130,12 +130,12 @@ describe('the alerts of the chat stream', () => {
       isThreadInFront: (id: string) => app.chatInFront && id === app.visibleThreadId,
     }));
     vi.doMock('../src/renderer/src/store', () => ({
-      getS: () => ({ projects: [{ id: 'p1', name: 'Project X' }], settings: { alerts: app.alerts } }),
+      getS: () => ({ projects: [{ id: 'p1', name: 'Project X' }], settings: { alerts: app.alerts, agentMode: { agents: app.agents } } }),
     }));
     vi.doMock('../src/renderer/src/turnRefresh', () => ({ noteThreadTurnEnd: refreshed }));
     vi.doMock('../src/renderer/src/i18n', () => ({ tr: (key: string) => key }));
     const { installChatAlerts } = await load('agent/chatAlertHook');
-    (await load('agent/agentDirectory')).rememberLooks([{ agentRef: 'unimux:tester', name: 'tester', face: 'cat', color: '#888' }]);
+    (await load('agent/agentDirectory')).rememberLooks([{ agentRef: 'unimux:tester', name: 'tester', face: 'cat', color: '#888' }, { agentRef: 'unimux:bob', name: 'bob', face: 'cat', color: '#888' }]);
     await Promise.all([installChatAlerts(), installChatAlerts()]);
   });
   beforeEach(() => {
@@ -143,7 +143,7 @@ describe('the alerts of the chat stream', () => {
     refreshed.mockClear();
     Object.assign(app, { focused: false, chatInFront: true, visibleThreadId: 'a' });
   });
-  afterEach(() => { app.alerts = defaultAlerts(); });
+  afterEach(() => { app.alerts = defaultAlerts(); app.agents = {}; });
 
   it('raises a finished turn once, before any frame is drawn', () => {
     stream('a', done('a:1'));
@@ -155,6 +155,27 @@ describe('the alerts of the chat stream', () => {
       },
       expect.objectContaining({ event: 'done', notify: true }),
     ]]);
+  });
+  it('says nothing of an agent or a group the user wants to hear nothing of', async () => {
+    const { setChannels } = await load('agent/channelIndex');
+    const heard = () => raised.mock.calls.splice(0).map(([item]) => item.threadId);
+    const question = (id: string): ThreadEvent => ({ type: 'itemStarted', item: { id, turnId: 't', startedAt: 1, endedAt: null, kind: 'question', questions: [], state: 'open' } }) as never;
+    app.agents = { 'unimux:tester': { isQuiet: true } };
+    stream('a', done('a:60'), question('q60'));
+    expect(heard()).toEqual([]);
+    // The conversation of a group goes by its own switch, not by the one of its lead; the work of a member goes by both.
+    setChannels(() => [{ id: 'g', leadAgentRef: 'unimux:tester', memberAgentRefs: ['unimux:bob'] }]);
+    stream('lead', question('q61'));
+    expect(heard()).toEqual(['lead']);
+    app.agents = { 'channel:g': { isQuiet: true } };
+    stream('lead', question('q62'));
+    stream('member', question('q63'));
+    stream('a', done('a:61'));
+    expect(heard()).toEqual(['a']);
+    app.agents = { 'unimux:bob': { isQuiet: true } };
+    stream('member', question('q64'));
+    expect(heard()).toEqual([]);
+    setChannels(() => []);
   });
   it('makes no sound for an answer that is read aloud, but says that it is there', async () => {
     const { useVoice } = await load('agent/voice/voiceState');

@@ -12,7 +12,7 @@ import { addAgent, type AddedAgent } from '../starterGallery/galleryActions';
 import type { StarterAgent, StarterSkill } from '../starterGallery/types';
 import { getS, getUi, toast } from '../store';
 import { catalogAgents } from './agentFeed';
-import { fileNameOf, newAgentDefinition, type NewAgent } from './newAgent';
+import { fileNameOf, inLanguage, newAgentDefinition, type NewAgent } from './newAgent';
 import { finishNewAgent, useNewAgent } from './newAgentStore';
 import { ERRORS } from './problemText';
 import { SKILL_ERRORS } from './skillActions';
@@ -41,7 +41,7 @@ export interface MakeAgent {
   language: Language;
 }
 
-async function makeAgent(form: NewAgent, { displayName, provider, item, skills, taken, views, language }: MakeAgent): Promise<AddedAgent> {
+export async function makeAgent(form: NewAgent, { displayName, provider, item, skills, taken, views, language }: MakeAgent): Promise<AddedAgent> {
   const names = [...taken];
   const written: string[] = [];
   for (let attempt = 1; ; attempt++) {
@@ -64,8 +64,9 @@ const isPageSeen = (): boolean => useAgentUi.getState().newAgentIn !== null && f
 
 /** Makes the agent of the form, one at a time: the user may leave the page and come back meanwhile. */
 export async function createAgent(projectId: string, parts: MakeAgent): Promise<void> {
-  const { form, isMaking } = useNewAgent.getState();
-  if (!form || isMaking) return;
+  const { form: typed, isMaking } = useNewAgent.getState();
+  if (!typed || isMaking) return;
+  const form = inLanguage(typed, parts.item, parts.language);
   useNewAgent.setState({ isMaking: true, failure: null });
   try {
     const { entry, failure } = await makeAgent(form, parts);

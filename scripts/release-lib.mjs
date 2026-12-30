@@ -262,11 +262,53 @@ export function notesProblems(text, version) {
   const notes = text.replace(/\r\n/g, '\n');
   const markup = notes.replace(/`[^`\n]+`/g, '');
   const problems = [];
-  if (!notes.startsWith(`# unimux ${version}\n`)) problems.push(`must start with "# unimux ${version}"`);
+  const [title] = notes.split('\n', 1);
+  if (title !== `# unimux ${version}` && !(title.startsWith(`# unimux ${version} - `) && title.trimEnd().length > `# unimux ${version} - `.length)) problems.push(`must start with "# unimux ${version}" or "# unimux ${version} - Short title"`);
   if (!/^- \S/m.test(notes)) problems.push('needs at least one bullet point');
   if (!/^Validated with\b/m.test(notes)) problems.push('needs a line starting with "Validated with"');
   if (/!\[[^\]\n]*\][([]/.test(markup)) problems.push('has an image, which the in-app changelog does not render');
   if (/(?<!!)\[[^\]\n]+\][([]/.test(markup)) problems.push('has a Markdown link, which the in-app changelog does not render');
   if (/^\s*\|/m.test(markup)) problems.push('has a table, which the in-app changelog does not render');
+  if (!isShortFormat(version)) return problems;
+  const points = notesPoints(notes).flatMap((group) => group);
+  if (points.length > MAX_POINTS) problems.push(`has ${points.length} points, at most ${MAX_POINTS} are read`);
+  for (const point of points) if (point.length > MAX_POINT) problems.push(`has a point of ${point.length} characters (at most ${MAX_POINT}): "${point.slice(0, 50)}..."`);
+  return problems;
+}
+
+/** "Co nowego" shows the points of older notes folded; from 1.3.0 on they are short enough to be read whole. */
+export const MAX_POINT = 240;
+export const MAX_POINTS = 45;
+const isShortFormat = (version) => {
+  const [major, minor] = version.split('.').map(Number);
+  return major > 1 || minor >= 3;
+};
+
+/** The texts of the points, without the marks of bold words, in one list for each group; the first list is what stands before any group. */
+function notesPoints(notes) {
+  const groups = [[]];
+  let isInPoint = false;
+  for (const line of notes.split('\n')) {
+    const point = /^\s*[-*]\s+(.*)$/.exec(line);
+    if (/^#{2,6}\s/.test(line)) groups.push([]);
+    else if (point) groups.at(-1).push(point[1].replaceAll('**', '').trim());
+    else if (isInPoint && /^\s{2,}\S/.test(line)) { groups.at(-1).push(`${groups.at(-1).pop()} ${line.trim()}`); continue; }
+    isInPoint = !!point;
+  }
+  return groups;
+}
+
+/** The languages besides English a version may bring its notes in: docs/releases/<version>.<language>.md. */
+export const NOTES_LANGUAGES = ['pl', 'de', 'es', 'fr', 'pt'];
+
+/** What is wrong with a translation of the notes of `version` (empty when nothing is): it has to say as much as the English one. */
+export function translationProblems(english, translated, version) {
+  const [from, to] = [english, translated].map((text) => text.replace(/\r\n/g, '\n'));
+  const problems = notesProblems(to, version);
+  const hasTitle = (notes) => notes.split('\n', 1)[0].includes(' - ');
+  if (hasTitle(from) !== hasTitle(to)) problems.push('must have a title after the version exactly when the English notes have one');
+  const [wanted, found] = [from, to].map((notes) => notesPoints(notes).map((group) => group.length));
+  if (wanted.length !== found.length) problems.push(`has ${found.length - 1} groups, the English notes have ${wanted.length - 1}`);
+  else wanted.forEach((count, i) => { if (count !== found[i]) problems.push(`has ${found[i]} points in ${i === 0 ? 'the part before the groups' : `group ${i}`}, the English notes have ${count}`); });
   return problems;
 }

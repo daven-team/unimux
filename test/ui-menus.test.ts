@@ -125,6 +125,22 @@ describe('menus', () => {
     await act(async () => { item.click(); });
     expect([copy.mock.calls.length, document.querySelector('[data-testid="context-menu"]')]).toEqual([1, null]);
   });
+  it('leaves the title bar free, but for the menus of the bar itself', async () => {
+    const bar = document.body.appendChild(document.createElement('div'));
+    bar.className = 'titlebar';
+    bar.getBoundingClientRect = () => ({ bottom: 36 }) as DOMRect;
+    await mount(h(ui.ContextMenuHost));
+    const opens = async (y: number) => {
+      await act(async () => { ui.openMenu(20, y, [{ id: 'copy', label: 'Kopiuj' }]); });
+      const { style } = document.querySelector<HTMLElement>('[data-testid="context-menu"]')!;
+      return [style.top, style.getPropertyValue('--menu-top')];
+    };
+    try {
+      expect([await opens(41), await opens(12)]).toEqual([['44px', '36px'], ['12px', '0px']]);
+    } finally {
+      bar.remove();
+    }
+  });
   it('opens a submenu with Right, closes it with Left or Esc and keeps the menu open', async () => {
     const deep = vi.fn(); const onClose = vi.fn();
     await mount(h(ui.Menu, { onClose, autoFocus: 'first', items: [{ id: 'more', label: 'More', submenu: [{ id: 'deep', label: 'Deep', onSelect: deep }] }, { id: 'other', label: 'Other' }] }));
@@ -140,6 +156,30 @@ describe('menus', () => {
     await press(parent, 'ArrowRight');
     await press(document.activeElement!, 'Enter');
     expect([deep.mock.calls.length, onClose.mock.calls]).toEqual([1, [['select', false]]]);
+  });
+  it('opens a submenu under the pointer only where it leaves its row in sight, and with a click in any case', async () => {
+    const width = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth')!;
+    Object.defineProperty(HTMLElement.prototype, 'offsetWidth', { configurable: true, get: () => 300 });
+    try {
+      await mount(h(ui.Menu, { onClose: () => {}, items: [{ id: 'more', label: 'More', submenu: [{ id: 'deep', label: 'Deep' }] }, { id: 'other', label: 'Other' }] }));
+      const row = document.querySelector<HTMLElement>('[data-action="more"]')!;
+      const count = () => document.querySelectorAll('[role="menu"]').length;
+      const at = (left: number) => { row.getBoundingClientRect = () => ({ left, right: left + 200, top: 0, bottom: 32, width: 200, height: 32 }) as DOMRect; };
+      vi.stubGlobal('innerWidth', 1000);
+      at(12);
+      await hover(row);
+      expect(count()).toBe(2);
+      await hover(document.querySelector('[data-action="other"]')!);
+      // No room on either side: it would lie over the row, and the press meant for the row would land in it.
+      vi.stubGlobal('innerWidth', 400);
+      await hover(row);
+      expect(count()).toBe(1);
+      await act(async () => { row.click(); });
+      expect([count(), document.activeElement!.textContent]).toEqual([2, 'Deep']);
+    } finally {
+      Object.defineProperty(HTMLElement.prototype, 'offsetWidth', width);
+      vi.stubGlobal('innerWidth', 1024);
+    }
   });
   it('jumps to the next item starting with a typed letter', async () => {
     await mount(h(ui.Menu, { onClose: () => {}, items: [{ id: 'a', label: 'Kopiuj' }, { id: 'b', label: 'Wklej' }, { id: 'c', label: 'Kolor' }] }));

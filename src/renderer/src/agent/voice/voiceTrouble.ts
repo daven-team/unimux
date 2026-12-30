@@ -4,7 +4,8 @@ import type { VoiceFault, VoiceUse } from '../../../../shared/voice';
 import type { MicFault } from './io';
 import { afterShownFor } from './whenShown';
 
-export type NoteWhy = VoiceFault | MicFault | 'noWords' | 'hidden';
+/** `doubtful`: what stands in the field now may have been heard wrong. */
+export type NoteWhy = VoiceFault | MicFault | 'noWords' | 'hidden' | 'doubtful';
 
 export interface VoiceNote {
   /** The chat, by the key of its composer. */
@@ -22,7 +23,7 @@ export const useVoiceNote = create<{ note: VoiceNote | null }>(() => ({ note: nu
 
 /** What only tells something goes by itself, once the user could read it. */
 const HINT_MS = 8000;
-export const isHint = ({ why }: VoiceNote): boolean => why === 'noWords' || why === 'hidden';
+export const isHint = ({ why }: VoiceNote): boolean => why === 'noWords' || why === 'hidden' || why === 'doubtful';
 let stop = (): void => {};
 
 export function noteVoice(note: VoiceNote | null): void {

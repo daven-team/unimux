@@ -11,8 +11,9 @@ use std::sync::{Arc, OnceLock};
 use serde::de::DeserializeOwned;
 use serde_json::json;
 use unimux_core::dev_overrides::DevOverrides;
+use unimux_core::i18n::is_language;
 use unimux_ipc::{Events, Scope};
-use unimux_voice::{Engine, HearModel, Shelf, Speaker, VoiceStatus};
+use unimux_voice::{AUTO, Engine, HearModel, Shelf, Speaker, Speech, VoiceStatus};
 
 pub mod key;
 pub mod permission;
@@ -27,11 +28,18 @@ pub struct Settings {
     /// The user holds a key to speak.
     pub holds: bool,
     pub talk_key: String,
+    /// What the user speaks, when they chose it.
+    pub language: Option<String>,
 }
 
 impl Settings {
     pub fn of(ctx: &crate::context::AppContext) -> Self {
         Self::read(&ctx.state.get()["settings"]["voice"])
+    }
+
+    /// What the user probably speaks.
+    pub fn speech(&self) -> Speech {
+        likely_speech(self.language.clone(), unimux_platform::languages(), unimux_platform::os_locale())
     }
 
     fn read(saved: &serde_json::Value) -> Self {
@@ -44,8 +52,22 @@ impl Settings {
             speed: known(&saved["speed"]).unwrap_or(1.0),
             holds: saved["mode"] != "free",
             talk_key: known(&saved["talkKey"]).unwrap_or_else(|| "Ctrl+Shift+Space".into()),
+            language: known(&saved["language"]).filter(|code: &String| code == AUTO || is_language(code)),
         }
     }
+}
+
+/// What the user speaks: what the page says (`speechLanguage` in src/shared/voice.ts), and the languages of Windows.
+pub fn speech(language: String) -> Speech {
+    Speech { language, system: unimux_platform::languages() }
+}
+
+/// The same before a page says it, for the model that is loaded in advance: the chosen language, else the first of the system
+/// that is one of ours.
+fn likely_speech(chosen: Option<String>, system: Vec<String>, region: Option<String>) -> Speech {
+    let ours = |tag: &String| Some(tag.split(['-', '_']).next()?.to_lowercase()).filter(|code| is_language(code));
+    let language = chosen.or_else(|| system.iter().chain(&region).find_map(ours));
+    Speech { language: language.unwrap_or_else(|| AUTO.into()), system }
 }
 
 /// The voice of this run ([`crate::context::AppContext::voice`]).
@@ -86,6 +108,7 @@ impl Voice {
             };
             let events = self.events.clone();
             parts.0.watch(Arc::new(move |status: VoiceStatus| {
+                let status = with_languages(status);
                 events.emit(Scope::Broadcast, "voice:status", vec![json!(status)]);
             }));
             parts
@@ -95,6 +118,10 @@ impl Voice {
     /// The models on the disk. Every change of them goes to the pages (`voice:status`).
     pub fn shelf(&self) -> Arc<dyn Shelf> {
         self.parts().0.clone()
+    }
+
+    pub fn status(&self) -> VoiceStatus {
+        with_languages(self.shelf().status())
     }
 
     pub fn engine(&self) -> Arc<dyn Engine> {
@@ -119,6 +146,10 @@ impl Voice {
     }
 }
 
+fn with_languages(status: VoiceStatus) -> VoiceStatus {
+    VoiceStatus { languages: unimux_platform::languages(), ..status }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -130,9 +161,27 @@ mod tests {
             (s.hear, s.speaker, s.speed, s.holds, s.talk_key)
         };
         let of = |key: &str| key.to_string();
-        assert_eq!(read(json!(null)), (HearModel::Ultra, Speaker::F1, 1.0, true, of("Ctrl+Shift+Space")));
+        assert_eq!(read(json!(null)), (HearModel::Ultra, Speaker::F2, 1.0, true, of("Ctrl+Shift+Space")));
         let saved =
             json!({ "hearModel": "parakeet-redux", "speaker": "m2", "speed": 1.25, "mode": "free", "talkKey": "Ctrl+Shift+F9" });
         assert_eq!(read(saved), (HearModel::Redux, Speaker::M2, 1.25, false, of("Ctrl+Shift+F9")));
+        let language = |saved| Settings::read(&json!({ "language": saved })).language;
+        assert_eq!(
+            [json!("pl"), json!("auto"), json!("uk"), json!(5)].map(language),
+            [Some(of("pl")), Some(of("auto")), None, None]
+        );
+    }
+
+    #[test]
+    fn the_model_is_loaded_for_the_language_the_page_will_say() {
+        let of = |chosen: Option<&str>, system: &[&str], region: Option<&str>| {
+            let system = system.iter().map(ToString::to_string).collect();
+            likely_speech(chosen.map(str::to_string), system, region.map(str::to_string)).language
+        };
+        assert_eq!(of(None, &["pl-PL", "en-US"], None), "pl");
+        assert_eq!(of(None, &["uk", "pl"], None), "pl");
+        assert_eq!(of(Some("auto"), &["pl"], None), "auto");
+        assert_eq!(of(Some("de"), &["pl"], None), "de");
+        assert_eq!((of(None, &["cs-CZ"], None), of(None, &[], Some("fr_FR.UTF-8"))), ("auto".into(), "fr".into()));
     }
 }

@@ -123,6 +123,11 @@ describe('drafts of the composers', () => {
     drafts.flushComposerDrafts();
     expect(saved().t1).toMatchObject({ text: 'sent\nwords', quotes: ['before', 'said'] });
     trust.useTrustQuestion.setState({ isOpen: false });
+    // What waits behind a message on its way is nowhere else yet.
+    content.changeContent('t2', { starting: true, later: 'for later' });
+    drafts.flushComposerDrafts();
+    expect(saved().t2.text).toBe('for later');
+    content.changeContent('t2', { starting: false, later: undefined });
     content.removeQuote('t2', 0);
     drafts.flushComposerDrafts();
     expect(Object.keys(saved())).toEqual(['t1']);

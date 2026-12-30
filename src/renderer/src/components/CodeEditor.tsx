@@ -107,12 +107,12 @@ const colors = syntaxHighlighting(HighlightStyle.define([
   { tag: [tags.invalid], color: 'var(--syntax-invalid)' },
 ]));
 const LOOK: Parameters<typeof EditorView.theme>[0] = {
-  '&': { height: '100%', backgroundColor: 'var(--surface-card)', color: 'var(--text-primary)', fontSize: 'calc(var(--text-md) * var(--file-zoom, 1))' },
+  '&': { height: '100%', backgroundColor: 'var(--surface-page)', color: 'var(--text-primary)', fontSize: 'calc(var(--text-md) * var(--file-zoom, 1))' },
   '.cm-scroller': { overflow: 'auto', fontFamily: 'var(--font-mono)', lineHeight: '1.7' },
   '.cm-content': { padding: 'var(--space-5) 0', caretColor: 'var(--text-primary)' },
   '.cm-line': { padding: '0 var(--space-6)' },
   // The gutter stays opaque: long lines scroll under it.
-  '.cm-gutters': { backgroundColor: 'var(--surface-card)', color: 'var(--text-muted)', border: 'none' },
+  '.cm-gutters': { backgroundColor: 'var(--surface-page)', color: 'var(--text-muted)', border: 'none' },
   '.cm-lineNumbers .cm-gutterElement': { minWidth: '42px', padding: '0 var(--space-5) 0 var(--space-4)' },
   '.cm-activeLineGutter': { backgroundColor: 'var(--surface-hover)', color: 'var(--text-secondary)' },
   '.cm-activeLine': { backgroundColor: 'var(--surface-hover)' },

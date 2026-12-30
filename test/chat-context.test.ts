@@ -155,17 +155,19 @@ describe('the ring of the context', () => {
     await full({ used: 1, window: 2 });
     const at = () => (document.activeElement as HTMLElement).dataset.testid;
     const key = (name: string, init = {}) => press(document.activeElement!, name, init);
-    await click('chat-context');
+    // The card takes the focus a frame after it is there.
+    const open = async () => { await click('chat-context'); await vi.waitFor(() => expect(at()).toBe('chat-context-compact')); };
+    await open();
     const way = [at()];
     for (const name of ['ArrowDown', 'ArrowDown', 'ArrowUp']) { await key(name); way.push(at()); }
     expect(way).toEqual(['chat-context-compact', 'chat-context-new', 'chat-context-compact', 'chat-context-new']);
     await key('Tab');
     expect([q('chat-context-card'), at()]).toEqual([null, 'chat-context']);
-    await click('chat-context');
+    await open();
     await key('Tab', { shiftKey: true });
     expect([q('chat-context-card'), at()]).toEqual([null, 'chat-context']);
     // The focus went to the page with a row that cannot be used any more.
-    await click('chat-context');
+    await open();
     await act(async () => (document.activeElement as HTMLElement).blur());
     await press(document.body, 'Escape');
     expect([q('chat-context-card'), at()]).toEqual([null, 'chat-context']);

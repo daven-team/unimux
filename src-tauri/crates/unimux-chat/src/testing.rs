@@ -96,6 +96,8 @@ pub struct FakeDeps {
     search: watch::Sender<bool>,
     /// The answer of `program_only_in_a_cell`.
     only_in_a_cell: AtomicBool,
+    /// The answer of `resumes_by_itself`.
+    by_itself: AtomicBool,
     /// The answer of `version_is_late`.
     version_late: AtomicBool,
     /// How many sessions asked for `session_env`.
@@ -158,6 +160,7 @@ impl Default for FakeDeps {
             vars: Mutex::new(Vec::new()),
             search: watch::Sender::new(false),
             only_in_a_cell: AtomicBool::new(false),
+            by_itself: AtomicBool::new(false),
             version_late: AtomicBool::new(false),
             session_envs: AtomicUsize::new(0),
             secret_env: Mutex::default(),
@@ -205,6 +208,11 @@ impl FakeDeps {
     pub fn with_alias(self) -> Self {
         self.only_in_a_cell.store(true, Ordering::Relaxed);
         self.without_binary()
+    }
+
+    /// The user lets every agent go on by itself after a limit.
+    pub fn let_resume(&self, may: bool) {
+        self.by_itself.store(may, Ordering::Relaxed);
     }
 
     /// Another account is signed in, with nobody told.
@@ -384,6 +392,10 @@ impl FakeDeps {
 impl ChatDeps for FakeDeps {
     fn app_layer(&self, _thread: &ChatThread, _mcp: &McpGrant) -> Option<String> {
         self.layer.clone()
+    }
+
+    fn resumes_by_itself(&self, _agent_ref: &str) -> bool {
+        self.by_itself.load(Ordering::Relaxed)
     }
 
     fn provider_binary(&self, _provider: &ProviderId) -> Option<PathBuf> {

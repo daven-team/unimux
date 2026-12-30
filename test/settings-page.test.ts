@@ -53,7 +53,8 @@ afterEach(() => view.unmount());
 /** The rules of the first `@container (max-width: <width>)` block of a stylesheet. */
 const narrowRules = (css: string, width: number) => css.slice(css.indexOf(`@container (max-width: ${width}px)`)).split('\n}')[0];
 const sheet = (path: string) => readFileSync(`src/renderer/src/${path}`, 'utf8');
-const rule = (css: string, selector: string) => css.split('\n').find((line) => line.trim().startsWith(`${selector} {`)) ?? '';
+/** A whole rule, on one line or on more. */
+const rule = (css: string, selector: string) => { const from = css.search(new RegExp(`^ *${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\{`, 'm')); return from < 0 ? '' : css.slice(from, css.indexOf('}', from) + 1); };
 
 // jsdom has no layout and no container queries, so this reads the stylesheet.
 it('a narrow page has one Select in place of the list, with the search beside it', () => {
@@ -65,9 +66,11 @@ it('a narrow page has one Select in place of the list, with the search beside it
   expect(rule(narrow, '.settings-nav')).toContain('flex-direction: row');
 });
 
-it('the list looks like the left panel and the content like a page', () => {
+it('the list stands on the ground of the frame and the content is a sheet on it', () => {
   const css = sheet('settings/settings.css');
-  expect(css).toMatch(/\n\.settings-nav \{[^}]*overflow-y: auto[^}]*background: var\(--surface-sidebar\)/);
+  expect(rule(css, '.settings-page')).toContain('background: var(--surface-chrome)');
+  expect(rule(css, '.settings-nav')).not.toMatch(/border(-right)?:|background/);
+  expect(rule(css, '.settings-content')).toMatch(/border: 1px solid var\(--border-subtle\); border-radius: var\(--radius-lg\); background: var\(--surface-page\)/);
   expect(rule(css, '.settings-column')).toContain('max-width: var(--page-w-list)');
 });
 

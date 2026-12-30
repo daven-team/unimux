@@ -32,7 +32,14 @@ export function pageEntries(tr: (key: MessageKey, params?: MessageParams) => str
     const panel = panels.find((p) => p.id === id);
     if (!panel) return [];
     const title = tr(panel.label);
-    if (kind === 'view') return [{ kind: tr('Strona'), title, icon, find: OLD_NAMES[id]?.map((key) => tr(key)).join(' '), run: () => { openRailPage(id); } }];
+    if (kind === 'view') {
+      const page = { kind: tr('Strona'), icon };
+      return [
+        { ...page, title, find: OLD_NAMES[id]?.map((key) => tr(key)).join(' '), run: () => { openRailPage(id); } },
+        // Whoever looks for the skills by their name comes to their half of the page.
+        ...(id === 'skills' ? [{ ...page, title: tr('Umiejętności'), run: () => void import('../catalog/views').then(({ openSkillsView }) => openSkillsView()) }] : []),
+      ];
+    }
     const other = of !== 'both' && of !== mode ? of : null;
     return [{
       kind: tr('Panel'), title, icon, desc: other ? tr(other === 'agent' ? 'W trybie Agent' : 'W trybie CLI') : undefined,

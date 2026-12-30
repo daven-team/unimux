@@ -3,7 +3,7 @@
    Every hover and focus rule has an .is-hover / .is-focus twin for the gallery. */
 .ui-menu {
   display: flex; flex-direction: column; box-sizing: border-box;
-  min-width: var(--menu-min-width); max-width: calc(100vw - var(--space-4) * 2); max-height: calc(100vh - var(--space-4) * 2);
+  min-width: var(--menu-min-width); max-width: calc(100vw - var(--space-4) * 2); max-height: calc(100vh - var(--menu-top, 0px) - var(--space-4) * 2);
   overflow-y: auto; padding: var(--space-2); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg);
   background: var(--surface-popover); box-shadow: var(--shadow-popover);
   color: var(--text-primary); font-family: var(--font-ui); font-size: var(--text-md); line-height: 1.35;

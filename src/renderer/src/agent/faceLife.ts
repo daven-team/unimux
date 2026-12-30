@@ -1,9 +1,10 @@
 /**
- * The face that is alive: when the engine draws, and when it stands still. It moves for one round after something happened (it
- * came, its mood changed, the pointer is on it, the window is back) and then stands still, so a window at rest costs nothing.
+ * The large face with fur that moves: when the engine draws, and when the drawing of all the others (faceMoves.ts) has its place.
+ * The engine draws for one round after something happened (the face came, its mood changed, the pointer is on it, the window is
+ * back). It is dear, so the rest of the time the drawing goes on in its place.
  */
 import type { AvatarOptions, MountedAvatar } from '@meowsora/bloub-core/player';
-import { FACE_COLORS, nearestTint, type FaceId, type FaceMood } from '../../../shared/agentFaces';
+import { FACE_COLORS, nearestTint, type FaceId, type Life } from '../../../shared/agentFaces';
 import { FACE_SHAPES, LOOK_PX, MOOD_LOOKS } from '../../../shared/faceLooks';
 import { FACE_CROPS } from '../../../shared/facePictures.gen';
 import { isWindowShown, onWindowShown } from '../windowShown';
@@ -11,10 +12,11 @@ import { isWindowShown, onWindowShown } from '../windowShown';
 export interface LiveLook {
   face: FaceId;
   color: string;
-  mood: FaceMood;
-  /** Large enough to look at the pointer and to have its fur combed by it. */
-  isLarge: boolean;
+  life: Life;
 }
+
+/** The engine has its own way for the moods; who works or takes part in a conversation is drawn. */
+const meansOf = (life: Life): (typeof MOOD_LOOKS)[keyof typeof MOOD_LOOKS] | undefined => (life in MOOD_LOOKS ? MOOD_LOOKS[life as keyof typeof MOOD_LOOKS] : undefined);
 
 export interface LiveFaceControl {
   show(look: LiveLook): void;
@@ -27,9 +29,7 @@ const START_MS = 300;
 /** The first start holds the page for up to half a second: not while somebody types. */
 const QUIET_MS = 1500;
 /** One turn of what the engine does in a state. */
-const ROUND_MS = { idle: 7600, work: 3200, sleep: 4400 } as const;
-/** Between two rounds of one that works. */
-const BREATHER_MS = 8800;
+const ROUND_MS = { idle: 7600, sleep: 4400 } as const;
 /** The last avatar is kept this long after its place is gone: with it the next one is there in a few milliseconds, without it the shaders are made anew. */
 const KEEP_MS = 120_000;
 
@@ -76,7 +76,7 @@ const POINTER = ['pointerenter', 'pointermove', 'pointerdown', 'pointerup', 'poi
 
 const percent = (share: number): string => `${Math.round(share * 10000) / 100}%`;
 
-/** Brings a face to life in `stage`, which lies over its picture. `onLive`: whether it is drawn; until then, and whenever it is not, the picture shows. */
+/** Brings a face to life in `stage`, which lies over its drawing. `onLive`: whether the engine draws it; until then, and whenever it does not, the drawing shows. */
 export function startLiveFace(stage: HTMLElement, first: LiveLook, onLive: (isLive: boolean) => void): LiveFaceControl {
   let look = first;
   let avatar: MountedAvatar | null = null;
@@ -84,13 +84,15 @@ export function startLiveFace(stage: HTMLElement, first: LiveLook, onLive: (isLi
   /** It did not begin yet: no engine was asked for. */
   let isDue = !isUnavailable;
   let isPaused = false;
+  /** The card has all it needs, so it can be shown. */
+  let isDrawn = false;
   let isNear = false;
   let isOver = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   const options = (): AvatarOptions => {
-    const { state, expression, view } = MOOD_LOOKS[look.mood];
-    return { shape: FACE_SHAPES[look.face], color: FACE_COLORS[nearestTint(look.color) - 1] as `#${string}`, material: { type: 'plush', brush: look.isLarge }, state: stateOf(state), expression, view, size: LOOK_PX, follow: look.isLarge, paused: isPaused, onRenderStatus };
+    const { state, expression, view } = meansOf(look.life) ?? MOOD_LOOKS.idle;
+    return { shape: FACE_SHAPES[look.face], color: FACE_COLORS[nearestTint(look.color) - 1] as `#${string}`, material: { type: 'plush', brush: true }, state: stateOf(state), expression, view, size: LOOK_PX, follow: true, paused: isPaused, onRenderStatus };
   };
 
   function place(): void {
@@ -100,9 +102,12 @@ export function startLiveFace(stage: HTMLElement, first: LiveLook, onLive: (isLi
     stage.style.setProperty('--live-side', percent(1 / side));
   }
 
+  const tell = (): void => onLive(isDrawn && !isPaused);
+
   function onRenderStatus(status: 'ready' | 'lost' | 'unavailable' | 'error'): void {
     if (isOver) return;
-    onLive(status === 'ready');
+    isDrawn = status === 'ready';
+    tell();
     // It comes back by itself only from `lost`.
     if (status === 'ready' || status === 'lost') return;
     isUnavailable ||= status === 'unavailable';
@@ -117,26 +122,24 @@ export function startLiveFace(stage: HTMLElement, first: LiveLook, onLive: (isLi
     own?.destroy();
   }
 
-  /** Held where it is it might stand there with its eyes half shut; from its beginning it looks like its picture. */
+  /** The drawing goes on from here. The engine starts again from its beginning, where it stands like that one does at rest. */
   function pause(): void {
     isPaused = true;
     avatar?.update(options());
     avatar?.replay();
+    tell();
   }
 
   /** One round from now on. */
   function play(): void {
     clearTimeout(timer);
     if (!avatar) return;
-    isPaused = !isWindowShown();
+    const means = meansOf(look.life);
+    if (!means || !isWindowShown()) { pause(); return; }
+    isPaused = false;
     avatar.update(options());
-    if (!isPaused) timer = setTimeout(rest, ROUND_MS[MOOD_LOOKS[look.mood].state]);
-  }
-
-  function rest(): void {
-    if (isNear) { play(); return; }
-    pause();
-    if (look.mood === 'working') timer = setTimeout(play, BREATHER_MS);
+    tell();
+    timer = setTimeout(() => (isNear ? play() : pause()), ROUND_MS[means.state]);
   }
 
   async function start(): Promise<void> {
@@ -190,13 +193,13 @@ export function startLiveFace(stage: HTMLElement, first: LiveLook, onLive: (isLi
 
   return {
     show(next) {
-      const hasNewMood = next.mood !== look.mood;
+      const isOther = next.life !== look.life;
       look = next;
       if (!avatar) return;
       place();
       play();
-      const means = MOOD_LOOKS[look.mood];
-      if (hasNewMood && 'gesture' in means) avatar.play(means.gesture);
+      const means = meansOf(look.life);
+      if (isOther && means && 'gesture' in means) avatar.play(means.gesture);
     },
     setNear(next) {
       isNear = next;

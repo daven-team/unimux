@@ -90,8 +90,7 @@ describe('what is left is one number', () => {
       const account = card({ windows: [...windows], extraWindows: extraWindows && [...extraWindows] });
       usage = { providers: [account] };
       const [ring] = buildRings({ usage, extra: {}, nowMs: NOW });
-      // The arc of the week shows the one the number comes from.
-      expect([accountLeft(account, NOW), shownLeft(ring.critical), Math.min(ring.outer!, ring.inner ?? 100)]).toEqual([left, left, left]);
+      expect([accountLeft(account, NOW), shownLeft(ring.critical)]).toEqual([left, left]);
     }
   });
 

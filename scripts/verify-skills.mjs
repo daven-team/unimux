@@ -1,4 +1,4 @@
-// Real-app check of the skills page (1.3.0, AD-2.3) on the `check` build with Agent mode switched on: a scratch data dir and
+// Real-app check of the page of the agents and skills (1.3.0, AD-2.3) on the `check` build with Agent mode switched on: a scratch data dir and
 // home, one project in a folder with a space and Polish letters, Claude and Codex turned on with a stand-in `codex` that only
 // answers `--version` (the newest one the skill folders are known for); the window stays off screen, no model runs.
 // Checks, in order (the first failure ends the run and names itself):
@@ -7,8 +7,10 @@
 //   3. "Disable" moves the folder to .unimux-disabled-skills and "Enable" moves it back;
 //   4. "Delete" asks first, then removes the folder; the kept copy stays;
 //   5. a skill of the user is copied into the project under a name of its own;
-//   6. Settings lists the skills;  7. nothing new in the real profile.
-// Screenshots: skills-editor.png, skills-page.png, skills-settings.png.
+//   6. Settings lists the skills;
+//   7. every ready agent and skill is added with one press, stands on top with its file, and is offered again once it is deleted;
+//   8. nothing new in the real profile.
+// Screenshots: skills-editor.png, skills-page.png, skills-settings.png, ready-agents.png.
 //
 //   npm run build:check && node scripts/verify-skills.mjs        (--keep leaves the scratch dir for inspection)
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
@@ -110,6 +112,12 @@ const choose = async (row, item) => {
   await click(`skill-menu-${row}`);
   await click(`skill-menu-${item}`);
 };
+const openPage = async (half) => {
+  await click('rail-more');
+  await click('rail-more-skills');
+  await until(isShown('skills-page'), 'the page of the agents and skills');
+  await click(`ready-tab-${half}`);
+};
 const shot = async (name) => {
   await sleep(300);
   const { data } = await page.send('Page.captureScreenshot', { format: 'png' });
@@ -126,9 +134,7 @@ try {
   await until(isShown('rail-more'), 'the rail', 60000);
 
   // 1. A new skill and its copy.
-  await click('rail-more');
-  await click('rail-more-skills');
-  await until(isShown('skills-page'), 'the skills page');
+  await openPage('skills');
   await click('skill-new');
   await fill('skill-editor-name', 'deploy');
   await click('skill-editor-scope-project');
@@ -197,9 +203,48 @@ try {
   await click('settings-section-advanced');
   await until(`!!document.querySelector('[data-settings-row="advanced.skills"] button')`, 'the skills in Settings');
   await page.evaluate(`(document.querySelector('[data-settings-row="advanced.skills"] button').click(), true)`);
-  await until(isShown('skills-page'), 'the page of the skills');
+  await until(`${isShown('skills-page')} && ${isShown('skill-new')}`, 'the page of the skills');
   ok('Settings leads to the skills');
   await shot('skills-settings');
+
+  // 7. Every ready one once.
+  const offered = () => page.evaluate(`[...document.querySelectorAll('[data-testid^="starter-add-"]')].map((el) => el.dataset.testid.slice('starter-add-'.length))`);
+  const cards = (shelf, row) => page.evaluate(`[...document.querySelectorAll('${tid(shelf)} [data-testid^="${row}"]')].map((el) => el.dataset.testid)`);
+  /** Presses every "Add" of the half in front, then deletes what came of it. `row` and `menu` begin the test ids of the user's own cards. */
+  const addAndDelete = async ({ kind, half, own, row, menu, item, fileOf }) => {
+    const ids = await offered();
+    const before = await cards(own, row);
+    for (const id of ids) {
+      await click(`starter-add-${id}`);
+      await until(isShown(`starter-has-${id}`), `${kind} ${id} to be added`);
+    }
+    // They stay where they were pressed until the page is left.
+    await click('rail-more');
+    await click('rail-more-skills');
+    await until(`!(${isShown('skills-page')})`, 'the page to close');
+    await openPage(half);
+    await until(`document.querySelectorAll('${tid(own)} [data-testid^="${row}"]').length >= ${before.length + ids.length}`, `every ${kind} on top`);
+    const made = (await cards(own, row)).filter((card) => !before.includes(card));
+    const files = await fileOf();
+    assert(made.length >= ids.length && files.every((file) => existsSync(file)), `every ready ${kind} is added with one press (${ids.length})`, js(made));
+    if (kind === 'agent') await shot('ready-agents');
+    for (const card of made) {
+      await click(card.replace(row, menu));
+      await click(item);
+      await click('confirm-ok');
+      await until(`!(${isShown(card)}) && !(${isShown('confirm-ok')})`, `${card} to be deleted`);
+    }
+    await until(`document.querySelectorAll('[data-testid^="starter-add-"]').length === ${ids.length}`, `every ${kind} to be offered again`);
+    const left = files.filter((file) => existsSync(file));
+    assert(js(await offered()) === js(ids) && left.length === 0, `every deleted ${kind} is offered again`, js(left));
+  };
+  const paths = (list) => page.evaluate(`${list}.then((all) => all.filter((e) => e.path && e.scope !== 'project').map((e) => e.path))`);
+  // What the steps above left there is nobody's ready one.
+  await addAndDelete({ kind: 'skill', half: 'skills', own: 'skills-list', row: 'skill-row-', menu: 'skill-menu-', item: 'skill-menu-remove', fileOf: async () => (await paths(`window.mc.skills.list('p')`)).filter((file) => file !== FOR_ME) });
+  await click('ready-tab-agents');
+  await until(isShown('ready-new-agent'), 'the agents');
+  // The skills the agents bring are the user's from then on: they stay when the agent goes.
+  await addAndDelete({ kind: 'agent', half: 'agents', own: 'ready-own-agents', row: 'ready-agent-', menu: 'ready-menu-', item: 'agent-menu-remove', fileOf: () => paths(`window.mc.catalog.list('p')`) });
 
   await quitApp({ child, evaluate: page.evaluate });
   assert(js(realProfileMarkers()) === js(markersBefore), 'nothing new in the real profile');

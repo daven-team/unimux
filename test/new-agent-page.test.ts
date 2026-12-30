@@ -143,11 +143,34 @@ describe('the page of a new agent', () => {
     await click('agent-new-create');
     await settle(() => expect(uiNow().draft).toMatchObject({ agentRef: 'unimux:osmiorniczka', projectId: 'p' }));
     expect(save.mock.calls.map(([ref, , hash]) => [ref, hash])).toEqual([['unimux:osmiorniczka', null]]);
-    expect(written()).toMatchObject({ description: 'Ośmiorniczka', instructions: '', model: null, unimux: { displayName: 'Ośmiorniczka', icon: 'owl', provider: 'claude', model: null, effort: null, permission: null } });
+    expect(written()).toMatchObject({ description: 'Ośmiorniczka', instructions: '', model: null, unimux: { from: 'face', displayName: 'Ośmiorniczka', icon: 'owl', provider: 'claude', model: null, effort: null, permission: null } });
     expect([q('agent-new'), pageStore.useNewAgent.getState().form]).toEqual([null, null]);
     // The list has it before its files are read again, so its chat never says that it is gone.
     expect(useDirectory.getState().all.find((a) => a.agentRef === 'unimux:osmiorniczka')).toMatchObject({ name: 'Ośmiorniczka', face: 'owl', ready: true });
     expect(store.getUi().toasts ?? []).toEqual([]);
+  });
+
+  it('says what a ready agent filled in in the language the app has now, also while the page is closed', async () => {
+    const speak = (language: string) => act(async () => { store.update((s: any) => ({ ...s, settings: { ...s.settings, language } })); });
+    const form = () => pageStore.useNewAgent.getState().form;
+    await open();
+    await click('agent-new-ready-organizer');
+    expect(field('agent-new-name').value).toBe('Organizator');
+    await speak('en');
+    await settle(() => expect(field('agent-new-name').value).toBe('Organizer'));
+    const english = form().purpose;
+    await typeInto(field('agent-new-purpose'), 'Plans my week');
+    await act(async () => { ui.useAgentUi.setState({ newAgentIn: null }); });
+    expect(q('agent-new')).toBeNull();
+    await speak('pl');
+    await settle(() => expect(form().name).toBe('Organizator'));
+    expect([form().purpose, form().base.purpose === english]).toEqual(['Plans my week', false]);
+    await act(async () => { pageStore.openNewAgent('p'); });
+    await settle(() => expect(q('agent-new-create')).not.toBeNull());
+    await click('agent-new-create');
+    await settle(() => expect(save).toHaveBeenCalledTimes(1));
+    expect(written().unimux).toMatchObject({ from: 'organizer', displayName: 'Organizator' });
+    expect(written().description).toBe('Plans my week');
   });
 
   it('gives the next one without a name a number', async () => {
@@ -359,9 +382,10 @@ describe('the page of a new agent', () => {
     await settle(() => expect(written()).toMatchObject({ description: 'Pilnuje testów', instructions: 'Uruchom testy.', unimux: { permission: 'ask' } }));
   });
 
-  it('offers eight ready agents; one fills the page, says which skills come with it, and can be taken away again', async () => {
+  it('offers six ready agents of different kinds; one fills the page, says which skills come with it, and can be taken away again', async () => {
     await open();
-    expect(document.querySelectorAll('[data-testid^="agent-new-ready-"]')).toHaveLength(8);
+    const offered = () => [...document.querySelectorAll('[data-testid^="agent-new-ready-"]')].map((el) => el.getAttribute('data-testid')!.slice('agent-new-ready-'.length));
+    expect(offered()).toEqual(['code-reviewer', 'bug-hunter', 'page-builder', 'writing-helper', 'organizer', 'researcher']);
     expect(q('agent-new-brings')).toBeNull();
     await click('agent-new-ready-code-reviewer');
     expect([field('agent-new-name').value, field('agent-new-purpose').value]).toEqual(['Recenzent kodu', 'Znajduje prawdziwe problemy w zmianach']);
@@ -379,7 +403,29 @@ describe('the page of a new agent', () => {
     expect(written().unimux).toMatchObject({ skills: ['code-review-method'], permission: null });
     // Whoever has it is not offered it again.
     await open();
+    expect(offered()).toEqual(['bug-hunter', 'page-builder', 'writing-helper', 'organizer', 'researcher', 'test-writer']);
+    // Also when its words were changed since.
+    entries = entries.map((entry) => ({ ...entry, def: { ...entry.def, instructions: 'Po mojemu.' } }));
+    await act(async () => { for (const cb of [...listeners.get('catalog:changed') ?? []]) cb(); });
     expect(q('agent-new-ready-code-reviewer')).toBeNull();
+  });
+
+  it('leads to all of them, and keeps the one chosen there among the six', async () => {
+    await open();
+    await click('agent-new-all');
+    const { useReadyTab } = await load('catalog/views');
+    let tab = '';
+    const probe = await mount(React.createElement(() => { tab = useReadyTab(); return null; }));
+    expect([store.getUi().railView, tab]).toEqual(['skills', 'agents']);
+    await probe.unmount();
+    const { withBase } = await load('catalog/newAgent');
+    const { STARTER_AGENTS } = await load('starterGallery/content/agents');
+    await act(async () => {
+      store.setUi({ railView: null });
+      pageStore.changeNewAgent(withBase(pageStore.useNewAgent.getState().form, STARTER_AGENTS.find((item: any) => item.id === 'teacher'), 'pl'));
+    });
+    const last = [...document.querySelectorAll('[data-testid^="agent-new-ready-"]')].at(-1)!;
+    expect([last.getAttribute('data-testid'), last.getAttribute('aria-pressed') ?? last.getAttribute('aria-current')]).toEqual(['agent-new-ready-teacher', 'true']);
   });
 
   it('writes no skill the user has under that name, and says nothing about it', async () => {
@@ -396,13 +442,13 @@ describe('the page of a new agent', () => {
 
   it('makes no agent that would name a skill that was not written, and writes the rest on the next try', async () => {
     await open();
-    await click('agent-new-ready-release-assistant');
+    await click('agent-new-ready-bug-hunter');
     saveSkill.mockImplementationOnce(async (ref: string) => ({ ok: true, entry: { skillRef: ref } })).mockImplementationOnce(async () => ({ ok: false, code: 'io' }) as never);
     await click('agent-new-create');
     await settle(() => expect(q('agent-new-failure')).not.toBeNull());
-    expect([save.mock.calls.length, saveSkill.mock.calls.map(([ref]) => ref)]).toEqual([0, ['user:release-checklist', 'user:commit-message']]);
+    expect([save.mock.calls.length, saveSkill.mock.calls.map(([ref]) => ref)]).toEqual([0, ['user:find-the-cause', 'user:bug-report']]);
     await click('agent-new-create');
-    await settle(() => expect(uiNow().draft?.agentRef).toBe('unimux:asystent-wydania'));
+    await settle(() => expect(uiNow().draft?.agentRef).toBe('unimux:tropiciel-bledow'));
   });
 
   it('offers to sign in when no provider can work, and still makes the agent', async () => {

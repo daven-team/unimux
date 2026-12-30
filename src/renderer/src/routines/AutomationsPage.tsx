@@ -18,7 +18,7 @@ import { settleRequests, useAskDraft, useAutomationRequests } from './automation
 import { StepsRow, TaskRow } from './AutomationRow';
 import { groupAutomations, someStart, useAutomations, waitsForUser, WAKES, wakesWith, type Automation } from './automations';
 import { FlowArt } from './FlowArt';
-import { forgetWanted, useWantedRoutine, useWantedRun, useWantsNew } from './openRuns';
+import { forgetWanted, useWantedNewFor, useWantedRoutine, useWantedRun, useWantsNew } from './openRuns';
 import { AskForm, RequestRows } from './RequestRows';
 import { RoutineEditor } from './RoutineEditor';
 import { routineOf, setRoutineEnabled, setRoutinesOn, useRoutinesOn } from './routineActions';
@@ -31,7 +31,7 @@ import './automations.css';
 
 type OpenDialog =
   | { kind: 'ask' }
-  | { kind: 'task'; routine: Routine | null }
+  | { kind: 'task'; routine: Routine | null; agentRef?: string }
   | { kind: 'steps' | 'run' | 'versions'; workflow: Workflow };
 
 export function AutomationsPage() {
@@ -78,6 +78,7 @@ export function AutomationsPage() {
   const wantedRoutine = useWantedRoutine();
   const wantedRun = useWantedRun();
   const wantsNew = useWantsNew();
+  const wantedFor = useWantedNewFor();
   const wantedId = wantedRoutine ?? wantedRun?.workflowId ?? null;
   const hasNothing = items?.length === 0 && requests.length === 0 && !waits?.length;
   // Something came while the user was writing: the field stays under the hand until the words are sent or gone.
@@ -100,6 +101,13 @@ export function AutomationsPage() {
     }
     if (!isGone) show(wantedId);
   }, [wantedId, wantedRun, wantsNew, items, runs, isEmpty, projectId]);
+
+  // Its dialog needs nothing of the page, so it does not wait for the list.
+  useEffect(() => {
+    if (wantedFor === null) return;
+    setDialog({ kind: 'task', routine: null, agentRef: wantedFor });
+    forgetWanted();
+  }, [wantedFor]);
 
   // ---- the pause of them all ----
 
@@ -262,7 +270,7 @@ export function AutomationsPage() {
         <WaitsList waits={waits} />
       </PageFrame>
       {dialog?.kind === 'ask' && projectId && <AskDialog projectId={projectId} onClose={closeDialog} />}
-      {dialog?.kind === 'task' && <RoutineEditor routine={dialog.routine} onClose={closeDialog} />}
+      {dialog?.kind === 'task' && <RoutineEditor routine={dialog.routine} agentRef={dialog.agentRef} onClose={closeDialog} />}
       {dialog?.kind === 'steps' && <WorkflowEditor workflow={dialog.workflow} onSave={saveWorkflow} onClose={closeDialog} />}
       {dialog?.kind === 'run' && <VariablesDialog workflow={dialog.workflow} onStart={(vars) => start(dialog.workflow, vars)} onClose={closeDialog} />}
       {dialog?.kind === 'versions' && <VersionsDialog workflow={dialog.workflow} onClose={closeDialog} />}

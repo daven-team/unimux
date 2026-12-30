@@ -1,7 +1,7 @@
 /* The left side of the window (Sidebar.tsx): the rail of tiles and the frame of the open panel (its 36 px head is a PanelHeader). */
 .sidebar {
   position: relative; display: flex; flex: none; flex-direction: row; width: var(--sidebar-width, 276px); min-height: 0;
-  border-right: 1px solid var(--border-subtle); background: var(--surface-sidebar);
+  background: var(--surface-chrome);
 }
 .sidebar.collapsed { width: 48px; }
 /* The rail: the tile of the list and the tiles of the pages, always visible; the list sits to its right. */
@@ -24,11 +24,14 @@
 .rail-tile:focus-visible { outline: 1px solid var(--focus-line); outline-offset: -1px; box-shadow: var(--focus-ring); }
 .rail-tile[aria-disabled="true"], .rail-tile[aria-disabled="true"]:hover { background: transparent; color: var(--text-secondary); opacity: .4; cursor: default; }
 
-/* The open panel, and the box a list fills it with (ProjectsPanel, LazyScreen). */
-.side-panel { position: relative; display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
+/* The open panel, the left end of the sheet (styles.css), and the box a list fills it with (ProjectsPanel, LazyScreen). */
+.side-panel {
+  position: relative; display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0;
+  border: 1px solid var(--border-subtle); border-radius: var(--radius-lg) 0 0 var(--radius-lg); background: var(--surface-sidebar);
+}
 /* A panel that stepped aside for a page: out of sight and out of the keyboard's way, in the box it had, so its lists, their
    scroll place and its own measures are all there when it is back. */
-.side-panel.is-aside { position: absolute; top: 0; bottom: 0; left: 48px; width: calc(var(--sidebar-open-width, 276px) - 49px); visibility: hidden; pointer-events: none; }
+.side-panel.is-aside { position: absolute; top: 0; bottom: 0; left: 48px; width: calc(var(--sidebar-open-width, 276px) - 48px); visibility: hidden; pointer-events: none; }
 .sidebar-content { position: relative; display: flex; flex: 1; flex-direction: column; min-height: 0; }
 
 @media (prefers-reduced-motion: reduce) { .rail-tile { transition: none; } }

@@ -1,20 +1,20 @@
 // Settings, section "Głos": the models on the disk, the voice that reads, how a conversation goes and the microphone.
 import { useEffect, useLayoutEffect, useRef, useState, type SyntheticEvent } from 'react';
-import { updateSettings } from '../../../../shared/state';
 import {
-  HEAR_MODELS, PAUSES, resolveVoice, SPEAKERS, SPEEDS, TALK_KEYS, TALK_MODES,
-  type HearModelId, type Microphone, type SpeakerId, type VoiceFault, type VoicePack, type VoicePackId, type VoiceSettings,
+  HEAR_MODELS, isBestSpeaker, PAUSES, resolveVoice, SPEAKERS, speakerWords, SPEEDS, TALK_KEYS, TALK_MODES,
+  type HearModelId, type Microphone, type SpeakerId, type VoiceFault, type VoicePack, type VoicePackId,
 } from '../../../../shared/voice';
 import type { MessageKey } from '../../../../shared/i18n';
 import type { MicFault } from '../../agent/voice/io';
+import { nameOfSpeech, saveVoice, SPEECH_LANGUAGES, useSpokenLanguage } from '../../agent/voice/language';
 import { listMicrophones, MicError, openStream } from '../../agent/voice/mic';
-import { openPlayer } from '../../agent/voice/player';
+import { useSample } from '../../agent/voice/useSample';
 import { isComing, useVoicePacks, useVoiceStatus, watchVoiceStatus } from '../../agent/voice/voiceStatus';
 import { faultWords, megabytes } from '../../agent/voice/voiceWords';
 import { SettingRow, SettingsGroup, SettingsRowSection } from '../../components/SettingRow';
 import { useI18n } from '../../i18n';
 import { keyLabel } from '../../platform';
-import { update, useStore } from '../../store';
+import { useStore } from '../../store';
 import { Badge, Button, Meter, Radio, SegmentedControl, Select, toast } from '../../ui';
 import { requestConfirm } from '../../ui/ConfirmDialog';
 import { Problem } from '../../ui/Problem';
@@ -33,11 +33,6 @@ const HEAR: Record<HearModelId, { title: MessageKey; text: MessageKey }> = {
   'parakeet-ultra': { title: 'Dokładny', text: 'Najlepiej rozumie polski. Na dysku {size}.' },
   'parakeet-redux': { title: 'Lżejszy', text: 'Mniejszy, robi trochę więcej błędów. Na dysku {size}.' },
 };
-const SPEAKER: Record<SpeakerId, { key: MessageKey; n: number }> = {
-  f1: { key: 'Kobiecy {n}', n: 1 }, f2: { key: 'Kobiecy {n}', n: 2 }, m1: { key: 'Męski {n}', n: 1 }, m2: { key: 'Męski {n}', n: 2 },
-};
-
-const save = (patch: VoiceSettings): void => update((st) => updateSettings(st, { voice: { ...st.settings.voice, ...patch } }));
 
 /** The name of a model, what it knows and its licence. */
 function PackFacts({ id }: { id: VoicePackId }) {
@@ -55,7 +50,7 @@ function PackFacts({ id }: { id: VoicePackId }) {
 function PackTrouble({ pack }: { pack: VoicePack | undefined }) {
   const { tr, language } = useI18n();
   if (!pack?.fault || pack.fault === 'cancelled' || pack.state !== 'absent') return null;
-  const { key, params } = faultWords(pack.fault, { size: megabytes(pack.bytes, language) });
+  const { key, params } = faultWords(pack.fault, { size: megabytes(pack.bytes - pack.done, language) });
   return <div className="setting-hint voice-trouble" role="status">{tr(key, params)}</div>;
 }
 
@@ -95,67 +90,19 @@ function PackState({ id, pack, download }: { id: VoicePackId; pack: VoicePack | 
   return <Button aria-label={`${label}: ${name}`} title={tr(download)} testId={`voice-fetch-${id}`} onClick={() => void window.mc.voice.fetch(id).catch(() => undefined)}>{label}</Button>;
 }
 
-/** A voice says a sentence, which needs the files first. */
-function useSample() {
-  const { tr } = useI18n();
-  const [now, setNow] = useState<{ speaker: SpeakerId; isPlaying: boolean } | null>(null);
-  const round = useRef(0);
-  const player = useRef<ReturnType<typeof openPlayer> | null>(null);
-  const stop = (): void => {
-    round.current += 1;
-    player.current?.close();
-    player.current = null;
-    setNow(null);
-  };
-  // Nobody hears a voice of a page that is closed.
-  useEffect(() => () => {
-    round.current += 1;
-    player.current?.close();
-  }, []);
-
-  const play = async (speaker: SpeakerId): Promise<void> => {
-    stop();
-    const mine = round.current;
-    const isGone = (): boolean => mine !== round.current;
-    setNow({ speaker, isPlaying: false });
-    // Opened by the click itself: a page may make no sound without one.
-    const mouth = player.current = openPlayer();
-    const ask = () => window.mc.voice.sample(speaker).catch(() => ({ ok: false, fault: 'engine' }) as const);
-    let sound = await ask();
-    if (!sound.ok && sound.fault === 'missing' && !isGone()) {
-      const loaded = await window.mc.voice.fetch('supertonic-3').catch(() => ({ ok: false, fault: 'engine' }) as const);
-      // The row of the voice says why.
-      if (!loaded.ok) return isGone() ? undefined : stop();
-      if (!isGone()) sound = await ask();
-    }
-    if (isGone()) return;
-    if (!sound.ok) {
-      stop();
-      if (sound.fault === 'cancelled') return;
-      const { key, params } = faultWords(sound.fault);
-      toast({ tone: 'danger', text: tr(key, params) });
-      return;
-    }
-    setNow({ speaker, isPlaying: true });
-    await mouth.add(sound).catch(() => undefined);
-    if (!isGone()) stop();
-  };
-  return { now, play, stop };
-}
-
 function Speakers({ speaker, isLoading }: { speaker: SpeakerId; isLoading: boolean }) {
   const { tr } = useI18n();
   const { now, play, stop } = useSample();
   return (
     <div className="voice-speakers" role="radiogroup" aria-label={tr('Głos, który czyta odpowiedzi')}>
       {SPEAKERS.map((id) => {
-        const { key, n } = SPEAKER[id];
-        const name = tr(key, { n });
+        const { key, params } = speakerWords(id);
+        const name = tr(key, params);
         const isMine = now?.speaker === id;
         const label = tr(isMine && now.isPlaying ? 'Przestań czytać' : 'Odsłuchaj');
         return (
           <div key={id} className="voice-speaker">
-            <Radio className="voice-radio" name="voice-speaker" checked={speaker === id} label={<Named name={name} isBest={id === 'f1'} />} testId={`voice-speaker-${id}`} onChange={() => save({ speaker: id })} />
+            <Radio className="voice-radio" name="voice-speaker" checked={speaker === id} label={<Named name={name} isBest={isBestSpeaker(id)} />} testId={`voice-speaker-${id}`} onChange={() => saveVoice({ speaker: id })} />
             <Button
               variant="ghost" icon={isMine && now.isPlaying ? 'stop' : 'volume'} loading={isMine && !now.isPlaying && !isLoading} disabled={isMine && isLoading} keepsFocus
               aria-label={`${label}: ${name}`} testId={`voice-sample-${id}`} onClick={() => (isMine && now.isPlaying ? stop() : void play(id))}
@@ -248,7 +195,7 @@ function MicrophoneRow({ chosen }: { chosen: Microphone | undefined }) {
           id="settings-microphone" aria-label={title} value={chosen?.id ?? ''} testId="settings-microphone"
           onChange={({ target: { value } }) => {
             const found = list.find(({ id }) => id === value);
-            if (value === '' || found) save({ microphone: found });
+            if (value === '' || found) saveVoice({ microphone: found });
           }}
         >
           <option value="">{tr('Systemowy')}</option>
@@ -256,6 +203,22 @@ function MicrophoneRow({ chosen }: { chosen: Microphone | undefined }) {
           {others.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
         </Select>
       </div>
+    </SettingRow>
+  );
+}
+
+function LanguageRow() {
+  const { tr } = useI18n();
+  const language = useSpokenLanguage();
+  const title = tr('Język mowy');
+  return (
+    <SettingRow
+      rowId="voice-language" title={title} htmlFor="settings-voice-language"
+      hint={tr(language === 'auto' ? 'Rozpoznaje język sam. Przy krótkich zdaniach częściej się myli.' : 'W tym języku unimux słucha. Angielskie słowa w zdaniu też zrozumie.')}
+    >
+      <Select id="settings-voice-language" aria-label={title} value={language} testId="settings-voice-language" onChange={({ target: { value } }) => saveVoice({ language: SPEECH_LANGUAGES.find((one) => one === value) })}>
+        {SPEECH_LANGUAGES.map((one) => <option key={one} value={one}>{nameOfSpeech(one)}</option>)}
+      </Select>
     </SettingRow>
   );
 }
@@ -273,6 +236,8 @@ export function VoiceSection() {
   if (isMissing) return <Problem testId="voice-missing">{tr('Tej wersji unimuxa brakuje części, która obsługuje głos.')}</Problem>;
 
   return <>
+    <SettingsGroup><LanguageRow /></SettingsGroup>
+
     <SettingsRowSection rowId="hearModel">
       <SettingsGroup title={tr('Rozpoznawanie mowy')}>
         <div className="ui-card__rows" role="radiogroup" aria-label={tr('Rozpoznawanie mowy')}>
@@ -281,7 +246,7 @@ export function VoiceSection() {
               <div className="voice-copy">
                 <Radio
                   className="voice-radio" name="voice-hear-model" checked={voice.hearModel === id} label={<Named name={tr(HEAR[id].title)} isBest={id === 'parakeet-ultra'} />}
-                  description={packs.length > 0 && tr(HEAR[id].text, { size: sizeOf(id) })} testId={`voice-hear-${id}`} onChange={() => save({ hearModel: id })}
+                  description={packs.length > 0 && tr(HEAR[id].text, { size: sizeOf(id) })} testId={`voice-hear-${id}`} onChange={() => saveVoice({ hearModel: id })}
                 />
                 <div className="voice-under"><PackFacts id={id} /><PackTrouble pack={packOf(id)} /></div>
               </div>
@@ -310,12 +275,12 @@ export function VoiceSection() {
       <SettingRow rowId="talkMode" title={tr('Sposób mówienia')}>
         <SegmentedControl
           wrap ariaLabel={tr('Sposób mówienia')} testId="settings-talk-mode" value={voice.mode}
-          options={TALK_MODES.map((value) => ({ value, label: tr(value === 'hold' ? 'Przytrzymuję' : 'Ciągle') }))} onChange={(mode) => save({ mode })}
+          options={TALK_MODES.map((value) => ({ value, label: tr(value === 'hold' ? 'Przytrzymuję' : 'Ciągle') }))} onChange={(mode) => saveVoice({ mode })}
         />
       </SettingRow>
       {voice.mode === 'hold' ? (
         <SettingRow rowId="talkKey" title={tr('Klawisz mówienia')} htmlFor="settings-talk-key">
-          <Select id="settings-talk-key" aria-label={tr('Klawisz mówienia')} value={voice.talkKey} testId="settings-talk-key" onChange={({ target: { value } }) => save({ talkKey: TALK_KEYS.find((key) => key === value) })}>
+          <Select id="settings-talk-key" aria-label={tr('Klawisz mówienia')} value={voice.talkKey} testId="settings-talk-key" onChange={({ target: { value } }) => saveVoice({ talkKey: TALK_KEYS.find((key) => key === value) })}>
             {TALK_KEYS.map((key) => <option key={key} value={key}>{keyLabel(key)}</option>)}
           </Select>
         </SettingRow>
@@ -323,14 +288,14 @@ export function VoiceSection() {
         <SettingRow rowId="pauseMs" title={tr('Wyślij po ciszy')}>
           <SegmentedControl
             wrap ariaLabel={tr('Wyślij po ciszy')} testId="settings-pause" value={String(voice.pauseMs)}
-            options={PAUSES.map((ms) => ({ value: String(ms), label: `${number.format(ms / 1000)} s` }))} onChange={(value) => save({ pauseMs: PAUSES.find((ms) => String(ms) === value) })}
+            options={PAUSES.map((ms) => ({ value: String(ms), label: `${number.format(ms / 1000)} s` }))} onChange={(value) => saveVoice({ pauseMs: PAUSES.find((ms) => String(ms) === value) })}
           />
         </SettingRow>
       )}
       <SettingRow rowId="speed" title={tr('Szybkość czytania')}>
         <SegmentedControl
           wrap ariaLabel={tr('Szybkość czytania')} testId="settings-speed" value={String(voice.speed)}
-          options={SPEEDS.map((speed) => ({ value: String(speed), label: `${number.format(speed)}x` }))} onChange={(value) => save({ speed: SPEEDS.find((speed) => String(speed) === value) })}
+          options={SPEEDS.map((speed) => ({ value: String(speed), label: `${number.format(speed)}x` }))} onChange={(value) => saveVoice({ speed: SPEEDS.find((speed) => String(speed) === value) })}
         />
       </SettingRow>
       <MicrophoneRow chosen={voice.microphone} />

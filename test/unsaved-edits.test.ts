@@ -32,7 +32,7 @@ const mc: Record<string, unknown> = {
 // A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
 const load = (path: string) => import(/* @vite-ignore */ `../src/renderer/src/${path}`);
 const en = (key: string) => translate('en', key as never);
-let h: any; let Host: any; let ui: any; let store: any; let actions: any; let shortcuts: any; let switcher: any; let updates: any;
+let h: any; let Host: any; let ui: any; let store: any; let actions: any; let shortcuts: any; let switcher: any; let updates: any; let views: any;
 let pages: Array<{ id: string; view: any }>;
 beforeAll(async () => {
   vi.stubGlobal('mc', mc);
@@ -47,9 +47,11 @@ beforeAll(async () => {
   shortcuts = await load('shortcuts');
   switcher = await load('tabSwitcher');
   updates = await load('updateGuard');
+  views = await load('catalog/views');
+  views.chooseReadyTab('skills');
   pages = [
     { id: 'workflows', view: (await load('routines/AutomationsPage')).default },
-    { id: 'skills', view: (await load('catalog/SkillsPage')).default },
+    { id: 'skills', view: (await load('catalog/readyPage/ReadyPage')).default },
     { id: 'mcpServers', view: (await load('catalog/McpServersPage')).default },
   ];
 }, 120_000);
@@ -91,6 +93,20 @@ async function openForm(add: string): Promise<void> {
 }
 
 describe('a form of a rail view that leaves the front', () => {
+  it('keeps its half of the page of the agents and skills in front while something is written there', async () => {
+    mounted = await mount(shown('skills'));
+    await openForm('skill-new');
+    await typeInto(field('skill-editor-name'), 'typed');
+    const tab = () => $('ready-tab-skills')!.getAttribute('aria-selected');
+    await act(async () => { views.openReadyPage('agents'); });
+    expect(tab()).toBe('true');
+    await typeInto(field('skill-editor-name'), '');
+    await act(async () => { views.openReadyPage('agents'); });
+    expect(tab()).toBe('false');
+    await act(async () => { views.openReadyPage('skills'); });
+    await click('skill-editor-cancel');
+  });
+
   it.each(FORMS)('stays open with its edits, and still asks before it drops them (%s)', async (view, add, name, cancel) => {
     mounted = await mount(shown(view));
     await openForm(add);

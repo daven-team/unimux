@@ -14,7 +14,7 @@ import { IconButton } from '../ui/IconButton';
 import { PanelHeader } from '../ui/Panel';
 import { DetailContext } from './detailContext';
 import { closeDetail, closeRight, dropDetailsOf, fileKey, HISTORY_SLOT, setPlaced, useFrame, useRightPanel } from './rightPanelStore';
-import { RIGHT_DETAILS, RIGHT_TABS, type RightTabEntry } from './rightRegistry';
+import { RIGHT_DETAILS, RIGHT_TABS, tabTitle, type RightTabEntry } from './rightRegistry';
 import { RIGHT_PANEL_ID } from './ToolStrip';
 import './rightPanel.css';
 
@@ -80,6 +80,7 @@ export function RightPanel({ resize }: { resize?: PanelResizeProps }) {
   useGoneWorks();
   const { view, page, right, strip, over } = useFrame((frame) => frame);
   const focusSeq = useRightPanel((st) => st.focusSeq);
+  const isGroupChat = useRightPanel((st) => st.isGroupChat);
   const isGrown = useRightPanel((st) => st.grown !== null && st.grown === view.detail?.owner);
   const panel = useRef<HTMLElement>(null);
   // What it held before a page took its place comes back with the work.
@@ -114,7 +115,8 @@ export function RightPanel({ resize }: { resize?: PanelResizeProps }) {
   const { detail } = shown;
   const { tab } = shown;
   const entry = tab && !detail ? RIGHT_TABS[tab] : null;
-  const name = detail ? detail.title : tab ? tr(RIGHT_TABS[tab].title) : '';
+  const title = tab ? tr(tabTitle(tab, isGroupChat)) : '';
+  const name = detail ? detail.title : title;
   const isOverTab = detail !== null && tab !== null;
   const onEscape = (e: Event | KeyboardEvent): void => {
     if (e.defaultPrevented || (!detail && !over)) return;
@@ -140,7 +142,7 @@ export function RightPanel({ resize }: { resize?: PanelResizeProps }) {
             {!isOverTab && <IconButton className="right-panel__close" icon="close" size="sm" testId="right-panel-close" label={tr('Zamknij')} onClick={closeRight} />}
           </>} />
         {tab && (
-          <div key={tab} id={RIGHT_PANEL_ID} className="right-panel__content" role="tabpanel" aria-label={tr(RIGHT_TABS[tab].title)} hidden={detail !== null}>
+          <div key={tab} id={RIGHT_PANEL_ID} className="right-panel__content" role="tabpanel" aria-label={title} hidden={detail !== null}>
             <ErrorBoundary name={`right-${tab}`} fallback={(retry) => <PanelFallback retry={retry} />}><Content entry={RIGHT_TABS[tab]} slot={HISTORY_SLOT} onEscape={onEscape} /></ErrorBoundary>
           </div>
         )}

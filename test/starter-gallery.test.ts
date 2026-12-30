@@ -2,6 +2,7 @@
 import { readdirSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { describe, expect, it } from 'vitest';
+import { BUILT_IN_FACES, FACE_COLORS } from '../src/shared/agentFaces';
 import { translate, type MessageKey } from '../src/shared/i18n';
 import { LANGUAGES, type Language } from '../src/shared/languages';
 import { normalizeWorkflow } from '../src/shared/workflows';
@@ -48,11 +49,22 @@ describe('the content of the gallery', () => {
   it('shows every file, once', () => {
     expect(STARTER_AGENTS.map(({ id }) => id).sort()).toEqual(files('agents'));
     expect(STARTER_SKILLS.map(({ id }) => id).sort()).toEqual(files('skills'));
-    expect(new Set(all.map(({ id }) => id)).size).toBe(all.length);
+    for (const items of [STARTER_AGENTS, STARTER_SKILLS, STARTER_PROMPTS, STARTER_WORKFLOWS]) expect(new Set(items.map(({ id }) => id)).size).toBe(items.length);
     expect(new Set(all.map(({ title }) => title)).size).toBe(all.length);
   });
 
+  it('never promises that data stays here: what an agent reads goes to its model', () => {
+    const texts = [...STARTER_AGENTS.map(({ id, instructions }) => [id, instructions]), ...STARTER_SKILLS.map(({ id, text }) => [id, text])];
+    for (const [id, text] of texts) expect(text, id).not.toMatch(/stays? (?:on|in) (?:this|the|your) (?:computer|machine)|no data anywhere|never leaves?\b/i);
+    for (const id of ['spending-checker', 'sheet-cleanup']) expect(texts.find((item) => item[0] === id)![1]).toMatch(/goes to the model you run on/);
+  });
+
   it('puts every ready agent and skill into a group, and gives no two skills the same picture', () => {
+    // Every group has something to show in both tabs, but for the one of each that the other does not have.
+    const kinds = (items: readonly { category: string }[]) => [...new Set(items.map(({ category }) => category))];
+    expect([STARTER_AGENTS.length, STARTER_SKILLS.length]).toEqual([19, 24]);
+    expect(kinds(STARTER_AGENTS)).toEqual(['code', 'pages', 'texts', 'data', 'everyday']);
+    expect(kinds(STARTER_SKILLS)).toEqual(['code', 'pages', 'texts', 'data', 'work']);
     const groups = (items: readonly { id: string; category: string }[]) => Object.fromEntries(items.map(({ id, category }) => [id, category]));
     expect(groups(STARTER_AGENTS)).toMatchObject({ 'code-reviewer': 'code', 'writing-helper': 'texts', 'dashboard-builder': 'data', organizer: 'everyday' });
     expect(groups(STARTER_SKILLS)).toMatchObject({ 'code-review-method': 'code', 'skill-writing': 'work' });
@@ -75,16 +87,16 @@ describe('the content of the gallery', () => {
       expect(formProblems(form, []), item.id).toEqual([]);
       expect(form).toMatchObject({ name: item.id, provider: 'codex', permission: 'auto', model: '', claudeModel: '', tools: '' });
       expect(form.instructions).toBe(item.instructions);
-      expect(item.instructions.length).toBeGreaterThan(1500);
-      expect(item.instructions.length).toBeLessThan(8000);
+      expect(item.instructions.length, item.id).toBeGreaterThan(2000);
+      expect(item.instructions.length, item.id).toBeLessThan(3500);
       expect(item.instructions).toMatch(/answer (?:in the language of the user|the user in theirs)/i);
       for (const name of item.skills) expect(starterSkill(name), `${item.id}: ${name}`).toBeDefined();
     }
   });
 
   it('gives every agent a face of its own, a job and three first tasks that fit in every language', () => {
-    expect(new Set(STARTER_AGENTS.map(({ face }) => face)).size).toBe(STARTER_AGENTS.length);
-    expect(new Set(STARTER_AGENTS.map(({ color }) => color)).size).toBe(STARTER_AGENTS.length);
+    const looks = STARTER_AGENTS.map(({ face, color }) => `${face} ${color}`);
+    expect(new Set([...looks, ...Object.values(BUILT_IN_FACES).map(({ face, tint }) => `${face} ${FACE_COLORS[tint - 1]}`)]).size).toBe(looks.length + Object.keys(BUILT_IN_FACES).length);
     for (const item of STARTER_AGENTS) {
       for (const language of languages) {
         const { unimux } = agentDefinition(item, 'claude', language);
@@ -112,7 +124,9 @@ describe('the content of the gallery', () => {
       expect(text.startsWith(`---\nname: ${id}\ndescription: `), id).toBe(true);
       expect(description).toContain('Use when');
       expect(description.length).toBeLessThanOrEqual(1024);
-      expect(text.length).toBeLessThan(12000);
+      // Read whole each time it is used, so short; and long enough to say more than an agent knows already.
+      expect(text.length, id).toBeGreaterThan(2400);
+      expect(text.length, id).toBeLessThan(3500);
     }
   });
 

@@ -4,7 +4,9 @@ use std::sync::Arc;
 
 use futures::future::{BoxFuture, ready};
 
-use crate::{Engine, Fault, HearModel, Heard, Pack, PackState, PackStatus, Say, Shelf, Sound, VoiceStatus, bytes_of};
+use crate::{
+    Engine, Fault, HearModel, Heard, HeardText, Pack, PackState, PackStatus, Say, Shelf, Sound, Speech, VoiceStatus, bytes_of,
+};
 
 pub struct NoShelf;
 pub struct NoEngine;
@@ -29,16 +31,16 @@ impl Shelf for NoShelf {
 }
 
 impl Engine for NoEngine {
-    fn warm(&self, _: HearModel, _: bool) -> BoxFuture<'_, Result<(), Fault>> {
+    fn warm(&self, _: HearModel, _: bool, _: Speech) -> BoxFuture<'_, Result<(), Fault>> {
         none()
     }
-    fn open(&self, _: u64, _: HearModel, _: String) -> BoxFuture<'_, Result<(), Fault>> {
+    fn open(&self, _: u64, _: HearModel, _: Speech) -> BoxFuture<'_, Result<(), Fault>> {
         none()
     }
     fn feed(&self, _: u64, _: Vec<i16>) -> BoxFuture<'_, Result<Heard, Fault>> {
         none()
     }
-    fn hear(&self, _: u64, _: String) -> BoxFuture<'_, Result<String, Fault>> {
+    fn hear(&self, _: u64, _: Speech) -> BoxFuture<'_, Result<HeardText, Fault>> {
         none()
     }
     fn forget(&self, _: u64) {}

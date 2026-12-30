@@ -1,15 +1,20 @@
-// The theme in the real app (check build, scratch data and home; Windows; about a minute): every window has the colours of the
-// theme the user chose, from its first picture on, and all of them change together. The app runs on a Win32 desktop of its own
+// The theme in the real app (check build, scratch data and home; Windows; about a minute and a half): every window has the colours of the
+// theme the user chose, from its first picture on, and a change flows over the windows of the app (theme/flow.ts) while those on the
+// desktop follow at once: the colours of a page are the old ones, then the new ones, never mixed. The app runs on a Win32 desktop of its own
 // (own-desktop.mjs), so nothing shows up where somebody works.
 //   A. A start in light: the start screen, then the main window, the settings, a window of its own, the dock, the island and the
-//      small chat. The user picks Dark in the settings while the windows change their size: all of them follow at once and no
-//      frame mixes the two themes. A change while the window is minimized, and a page that loads again.
+//      small chat. The user picks Dark in the settings while nine terminals run and the windows change their size: all of them are
+//      dark within 1.2 s and no frame mixes the two themes. Three fast changes, one with reduced motion, one while the window is
+//      minimized, and a page that loads again.
 //   B. A start in dark, with every window too, then the theme of the system.
-// Every page is recorded from before its own first line on (`recordFromTheStart`), so a flash of the other theme cannot be over
+//   C. A window of its own with four terminals, filmed as the browser shows it (`film`): the circle is the first thing one sees of
+//      the new theme. Then flows that are refused, cut short by another change, or by the window that is minimized: all of it is new.
+// In A and B every page is recorded from before its own first line on (`recordFromTheStart`), so a flash of the other theme cannot be over
 // before the script looks. The colours come from tokens.css; those behind the pages from the browser and from the window itself
 // (`theme` of the test bridge). No picture shows the edge of a window while it grows: pictures come from the browser, and nothing
 // can be taken from a desktop nobody sees. The native menus of the dock and the icon next to the clock are not looked at either:
 // they open only where somebody works.
+// C has no recorder: a page that asks for every frame gets the change of the theme in time, and hides the fault it is there for.
 // Pictures: theme-<window>-<theme>.png in the shots folder.
 //
 // Always the interface of the build itself: MC_UI_DIR loads a page a second time, which has no start screen and no first frame.
@@ -53,19 +58,21 @@ let child = null;
 let desktop = null;
 let recorder = null;
 
-/** Starts the app with `theme` saved and takes its page as early as it is there. */
-async function start(theme) {
-  const dataDir = join(scratch, `data-${theme}`);
-  mkdirSync(dataDir, { recursive: true });
-  const grid = (id) => ({ id, name: id, layout: { cols: 1, rows: 1, areas: [{ col: 0, row: 0, colSpan: 1, rowSpan: 1 }] }, cells: [{ id: `cell-${id}`, profileId: 'shell' }] });
+/** Starts the app with `theme` saved and takes its page as early as it is there. `side`: of the grid that gets a window of its own. */
+async function start(theme, { side: away = 1, isRecorded = true } = {}) {
+  const dataDir = mkdtempSync(join(scratch, 'data-'));
+  const grid = (id, side) => {
+    const areas = Array.from({ length: side * side }, (_, i) => ({ col: i % side, row: Math.floor(i / side), colSpan: 1, rowSpan: 1 }));
+    return { id, name: id, layout: { cols: side, rows: side, areas }, cells: areas.map((_, i) => ({ id: `cell-${id}-${i}`, profileId: 'shell' })) };
+  };
   writeFileSync(join(dataDir, 'state.json'), js({
     version: 1, activeProjectId: 'p', settings: { language: 'en', appMode: 'cli', agentModeIntroDismissed: true, appearance: { theme } },
-    projects: [{ id: 'p', name: 'theme', path: project, color: '#3b82f6', archive: [], activeTabId: 'stays', tabs: [grid('stays'), grid('goes')] }],
+    projects: [{ id: 'p', name: 'theme', path: project, color: '#3b82f6', archive: [], activeTabId: 'stays', tabs: [grid('stays', 3), grid('goes', away)] }],
   }));
   const port = await freePort();
   desktop = new OwnDesktop();
   child = launchApp({ dataDir, scratch, port, offscreen: false, extraEnv: noPrograms(), ownDesktop: desktop.spawn });
-  recorder = await recordFromTheStart(port);
+  if (isRecorded) recorder = await recordFromTheStart(port);
   return { port, main: await connectPage(port, { timeoutMs: 45000 }) };
 }
 async function stop() {
@@ -152,11 +159,13 @@ async function recordFromTheStart(port) {
 }
 const recorded = (page) => page.evaluate('window.__theme');
 const recordAgain = (page) => page.evaluate('void (window.__theme.frames = [])');
-/** Is all there is in this frame of one theme? `look`: ROOT, PANEL or SHAPE. */
-const isAll = (theme, look) => (frame) => frame.theme === theme && [
+/** Is all that is drawn in this frame of one theme? `look`: ROOT, PANEL or SHAPE. */
+const isDrawn = (theme, look) => (frame) => [
   [frame.chrome, TOKENS[theme]['--surface-chrome']], [frame.painted, rgb(theme, look.surface)], [frame.edge, look.edge && rgb(theme, look.edge)],
   [frame.opening, rgb(theme, '--surface-chrome')], [frame.card, rgb(theme, '--surface-card')],
 ].every(([drawn, wanted]) => drawn === '' || drawn === wanted);
+/** The same, and the browser has that theme too: while a new theme waits for its flow the page still shows the old one. */
+const isAll = (theme, look) => (frame) => frame.theme === theme && isDrawn(theme, look)(frame);
 
 /** Every frame since the page began, or since `recordAgain`, has the theme, and there was one with something in it. */
 async function onlyEver(theme, page, look, name) {
@@ -258,6 +267,25 @@ function resize({ main }) {
   return () => { isOn = false; return done; };
 }
 const choose = (main, theme) => main.evaluate(`window.__mc.useStore.getState().update((s) => ({ ...s, settings: { ...s.settings, appearance: { ...s.settings.appearance, theme: ${js(theme)} } } })), 0`);
+/** The new theme is over the whole of the page. */
+const isThere = (theme) => `!document.documentElement.classList.contains('is-theme-flowing') && getComputedStyle(document.documentElement).getPropertyValue('--surface-chrome').trim() === ${js(TOKENS[theme]['--surface-chrome'])}`;
+const FOLLOWS_MS = 1200;
+/** All windows are in `theme`, from now on at the latest after `FOLLOWS_MS`. */
+async function follow(theme, windows, when) {
+  const from = Date.now();
+  await Promise.all(windows.map(([name, page]) => waitFor(page, isThere(theme), 5000, `${name} in ${theme}`).catch((e) => check(e.message, false))));
+  const took = Date.now() - from;
+  check(`${when}: every window is ${theme} within ${FOLLOWS_MS} ms (${took})`, took <= FOLLOWS_MS);
+}
+/** The frames since `recordAgain`: the old theme, then the new one; `isAtOnce`: with the browser in the same frame. */
+async function oneStep(from, to, [name, page, look], when, isAtOnce) {
+  const { frames } = await recorded(page);
+  const is = isAtOnce ? isAll : isDrawn;
+  const at = frames.findIndex(is(to, look));
+  check(`${when}: ${name} goes from ${from} to ${to} ${isAtOnce ? 'at once' : 'in one step'}`, at > 0 && frames.slice(0, at).every(is(from, look)) && frames.slice(at).every(is(to, look)), js(frames));
+}
+const flows = (page) => page.evaluate(`performance.getEntriesByName('theme-flow').length`);
+const isOfApp = (name) => ['main', 'detached'].includes(name);
 const has = (theme) => `matchMedia('(prefers-color-scheme: light)').matches === ${theme === 'light'}`;
 
 async function light() {
@@ -271,23 +299,40 @@ async function light() {
   for (const [, page] of windows) await recordAgain(page);
   await sleep(100);
   await app.main.evaluate(`document.querySelectorAll(${js(`${tid('settings-theme')} [role="radio"]`)})[2].click()`);
-  const from = Date.now();
-  for (const [name, page] of windows) await waitFor(page, has('dark'), 5000, `${name} in dark`).catch((e) => check(e.message, false));
-  console.log(`     all windows follow within ${Date.now() - from} ms`);
+  await follow('dark', windows, 'the choice');
   await sleep(300);
   await stopResize();
-  for (const [name, page, look] of windows) {
-    const { frames } = await recorded(page);
-    const at = frames.findIndex(isAll('dark', look));
-    check(`${name} goes from light to dark in one step`, at > 0 && frames.slice(0, at).every(isAll('light', look)) && frames.slice(at).every(isAll('dark', look)), js(frames));
-  }
+  for (const window of windows) await oneStep('light', 'dark', window, 'the choice', !isOfApp(window[0]));
   await allAre('dark', app, windows, 'after the choice');
   const { snapshot } = await bridgeCall(app.main.evaluate, 'state');
   check('the choice is saved', snapshot.state.settings.appearance?.theme === 'dark', js(snapshot.state.settings.appearance ?? null));
 
+  // Faster than one flow takes: the last choice wins, and no frame has a bit of each theme.
+  for (const [, page] of windows) await recordAgain(page);
+  for (const theme of ['light', 'dark', 'light']) { await choose(app.main, theme); await sleep(120); }
+  await follow('light', windows, 'three fast changes');
+  await sleep(300);
+  for (const [name, page, look] of windows) {
+    const { frames } = await recorded(page);
+    check(`three fast changes: ${name} is never mixed and ends in light`, frames.every((frame) => isDrawn('light', look)(frame) || isDrawn('dark', look)(frame)) && isAll('light', look)(frames.at(-1)), js(frames));
+  }
+
+  // Not after the first choice: a window that changes its size ends its flow.
+  for (const [name, page] of windows) check(`the new theme ${isOfApp(name) ? 'flows over' : 'does not flow over'} ${name}`, (await flows(page) > 0) === isOfApp(name));
+
+  await app.main.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+  const before = await flows(app.main);
+  await recordAgain(app.main);
+  await sleep(100);
+  await choose(app.main, 'dark');
+  await follow('dark', windows, 'with reduced motion');
+  await oneStep('light', 'dark', windows[0], 'with reduced motion', true);
+  check('with reduced motion nothing flows', await flows(app.main) === before);
+  await app.main.send('Emulation.setEmulatedMedia', { features: [] });
+
   await bridgeCall(app.main.evaluate, 'window', { action: 'sysMinimize' });
   await choose(app.main, 'light');
-  await waitFor(app.main, has('light'), 5000, 'the minimized window in light').catch((e) => check(e.message, false));
+  await waitFor(app.main, isThere('light'), 5000, 'the minimized window in light').catch((e) => check(e.message, false));
   check('the window is minimized', (await bridgeCall(app.main.evaluate, 'windows')).find((window) => window.label === 'main')?.minimized === true);
   await behind('light', app.main, 'minimized');
   await recordAgain(app.main);
@@ -330,9 +375,92 @@ async function dark() {
   await end(app);
 }
 
+/** What `page` shows from now on, frame by frame as it goes to the screen; small, so that none is left out. */
+async function film(page) {
+  const frames = [];
+  page.onEvent(({ method, params }) => {
+    if (method !== 'Page.screencastFrame') return;
+    frames.push(params.data);
+    void page.send('Page.screencastFrameAck', { sessionId: params.sessionId }).catch(() => undefined);
+  });
+  await page.send('Page.startScreencast', { format: 'png', everyNthFrame: 1, maxWidth: 240, maxHeight: 240 });
+  return { take: () => frames.splice(0).map((data) => themesOf(Buffer.from(data, 'base64'))), stop: () => page.send('Page.stopScreencast') };
+}
+/** Which theme stands where in a picture of a window with four terminals. Nobody touched it, so a flow begins top left and ends bottom right. */
+function themesOf(png) {
+  const img = decodePng(png);
+  const at = (x, y) => (pixel(img, Math.min(img.width - 1, Math.round(img.width * x)), Math.min(img.height - 1, Math.round(img.height * y)))[1] > 127 ? 'light' : 'dark');
+  return { first: at(.5, .008), terminals: [at(.3, .3), at(.8, .3), at(.3, .8), at(.8, .8)], last: at(1, 1) };
+}
+const isWhole = (theme) => ({ first, terminals, last }) => [first, ...terminals, last].every((drawn) => drawn === theme);
+
+async function detached() {
+  const app = await start('dark', { side: 2, isRecorded: false });
+  await waitFor(app.main, 'window.__mc?.useStore?.getState?.().ready === true', 45000, 'the app');
+  await waitFor(app.main, `!document.getElementById('opening')`, 15000, 'the end of the start screen');
+  await app.main.evaluate(`window.__mc.detach.detachKey('grid:goes', 'menu')`);
+  const page = await pageOf(app.port, 'detached=');
+  await waitFor(page, `window.__mc?.useStore?.getState?.().ready === true && document.querySelectorAll('.xterm-screen').length === 4`, 30000, 'the window of its own');
+  await sleep(2500);
+
+  const watched = await film(page);
+  let isFilmed = true;
+  const early = [];
+  for (let i = 0; i < 10; i++) {
+    const [from, to] = i % 2 ? ['light', 'dark'] : ['dark', 'light'];
+    watched.take();
+    await choose(app.main, to);
+    await sleep(1000);
+    const frames = watched.take();
+    const begins = frames.findIndex((frame) => !isWhole(from)(frame));
+    // The circle comes to the last corner when all the rest is new.
+    if (frames.some((frame) => frame.last === to && !isWhole(to)(frame)) || (begins >= 0 && frames.slice(begins).some(isWhole(from)))) early.push(i);
+    isFilmed &&= frames.some((frame) => frame.first === to && frame.last === from) && !!frames.at(-1) && isWhole(to)(frames.at(-1));
+  }
+  check('a window of its own: ten flows are filmed, each to its end', isFilmed);
+  check('a window of its own never shows the new theme before its circle', early.length === 0, `changes ${early.join(', ')}`);
+  await watched.stop();
+
+  /** The page, the browser's own fields and the terminals, in a picture taken now. */
+  const allNew = async (theme, when) => {
+    await waitFor(page, isThere(theme), 5000, `${when}: ${theme}`).catch((e) => check(e.message, false));
+    await sleep(200);
+    const shown = themesOf(await picture(page));
+    const scheme = await page.evaluate('getComputedStyle(document.documentElement).colorScheme');
+    check(`${when}: the window is ${theme}, all of it`, isWhole(theme)(shown) && scheme.split(' ').includes(theme), js({ shown, scheme }));
+  };
+  const own = (await bridgeCall(app.main.evaluate, 'windows')).map((window) => window.label).find((label) => label.startsWith('detached'));
+  let now = 'dark';
+  const turn = async () => { now = other(now); await choose(app.main, now); };
+  const refusals = { 'a flow that is refused': `() => { throw new Error('refused'); }`, 'a flow that is skipped at once': '(change) => { const flow = real(change); flow.skipTransition(); return flow; }' };
+  for (const [when, how] of Object.entries(refusals)) {
+    await page.evaluate(`void (() => { const real = Document.prototype.startViewTransition.bind(document); document.startViewTransition = ${how}; })()`);
+    await turn();
+    await allNew(now, when);
+  }
+  await page.evaluate('void delete document.startViewTransition');
+  for (const ms of [30, 150, 400]) {
+    await turn();
+    await sleep(ms);
+    await turn();
+    await sleep(ms);
+    await turn();
+    await allNew(now, `three changes ${ms} ms apart`);
+    await turn();
+    await sleep(ms);
+    await bridgeCall(app.main.evaluate, 'window', { action: 'sysMinimize', label: own });
+    await waitFor(page, isThere(now), 5000, `the window minimized ${ms} ms after a change in ${now}`).catch((e) => check(e.message, false));
+    await bridgeCall(app.main.evaluate, 'window', { action: 'sysRestore', label: own });
+    await allNew(now, `minimized ${ms} ms after a change`);
+  }
+  page.close();
+  await end(app);
+}
+
 try {
   await light();
   await dark();
+  await detached();
 } catch (error) {
   failed = true;
   console.log(`ERROR ${error.stack ?? error}`);

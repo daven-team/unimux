@@ -42,6 +42,8 @@ interface RightPanelStore extends Omit<RightState, 'library'> {
   isChatOpen: boolean;
   /** The thread in the chat; null: none, or one that has not begun. */
   chatId: string | null;
+  /** That chat is the conversation of a group, so its settings are those of the group. */
+  isGroupChat: boolean;
   /** The panel opened last: the one that stays where there is room for one only. */
   last: PanelSide;
   /** The same beside a page, where both were called back for that page only. */
@@ -71,7 +73,7 @@ interface RightPanelStore extends Omit<RightState, 'library'> {
 export const HISTORY_SLOT = 'tab:history';
 
 export const useRightPanel = create<RightPanelStore>(() => ({
-  tab: null, details: {}, isChatOpen: false, chatId: null, last: 'left', pageLast: 'left', hidden: null, lastTab: null, teamOf: null, grown: null, available: window.innerWidth, live: {}, slots: {}, placed: {}, head: null, focusSeq: 0,
+  tab: null, details: {}, isChatOpen: false, chatId: null, isGroupChat: false, last: 'left', pageLast: 'left', hidden: null, lastTab: null, teamOf: null, grown: null, available: window.innerWidth, live: {}, slots: {}, placed: {}, head: null, focusSeq: 0,
 }));
 
 const hooks = new Map<string, DetailHooks>();

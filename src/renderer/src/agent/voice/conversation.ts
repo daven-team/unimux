@@ -1,4 +1,5 @@
 /** The spoken conversation with the agent of a chat: runs what `voiceTalk.ts` decides. One at a time in the whole window. */
+import { agentModeSettingsOf } from '../../../../shared/chat';
 import { resolveVoice, type Heard, type ResolvedVoice } from '../../../../shared/voice';
 import { startOfTalk, step, TAIL_MS, WARM_MS, type TalkEffect, type TalkEvent, type TalkFault } from '../../../../shared/voiceTalk';
 import { translate } from '../../../../shared/i18n';
@@ -8,7 +9,7 @@ import { onWindowShown, isWindowShown } from '../../windowShown';
 import { useRightPanel } from '../../shell/rightPanelStore';
 import { isThreadInFront, useAgentUi } from '../agentUi';
 import { chatError } from '../chatCall';
-import { contentOf, draftKey, isDraftKey, useContents } from '../composerContent';
+import { contentOf, draftKey, isDraftKey, isEmptyContent, useContents } from '../composerContent';
 import { insertInto } from '../composerInsert';
 import { useFirstSendCards } from '../firstSendCards';
 import { onFieldCards, takeText } from '../questionAnswer';
@@ -197,13 +198,17 @@ function converse(first: string): Conversation {
     const answer = session === null ? { ok: false, fault: 'cancelled' } as const : await window.mc.voice.hear(session, spokenLanguage()).catch(() => BROKEN);
     if (!answer.ok) return dispatch({ type: 'unheard', turn, fault: answer.fault });
     const text = choiceNamed(spokenTo, modelNow(), answer.text) ?? answer.text;
-    dispatch({ type: 'text', turn, text, read: spokenMs > 0 ? [...overheard] : readBefore });
+    dispatch({ type: 'text', turn, text, read: spokenMs > 0 ? [...overheard] : readBefore, ...answer.isDoubtful && { isDoubtful: true } });
   }
 
   // ── the answer ──────────────────────────────────────────────────────────────
 
   const player = openPlayer();
-  const feed = createAnswerFeed(modelNow, chosenLanguage);
+  /** Of an answer that does not tell its own: the one the user speaks, for the app may well be in another one. */
+  const feed = createAnswerFeed(modelNow, () => {
+    const spoken = spokenLanguage();
+    return spoken === 'auto' ? chosenLanguage() : spoken;
+  });
   const reader = createReader({
     player,
     next: (isFirst) => feed.next(isFirst),
@@ -214,7 +219,9 @@ function converse(first: string): Conversation {
     },
     async say(text, { language }) {
       await opening;
-      return session === null ? { ok: false, fault: 'cancelled' } : window.mc.voice.say(session, { text, language }).catch(() => BROKEN);
+      if (session === null) return { ok: false, fault: 'cancelled' };
+      const speaker = agentModeSettingsOf(getS().settings).agents?.[useTalk.getState().agentRef]?.speaker;
+      return window.mc.voice.say(session, { text, language, ...speaker && { speaker } }).catch(() => BROKEN);
     },
     onReading: (isReading) => dispatch({ type: 'reading', isReading }),
     onFault: (fault) => dispatch({ type: 'broken', fault }),
@@ -266,12 +273,19 @@ function converse(first: string): Conversation {
       return dispatch({ type: 'notSent' });
     }
     sentAt = Date.now();
-    if (await sendFromVoice(key, text)) return;
+    if (await sendFromVoice(key, text, { doubted })) return;
     sentAt = null;
     dispatch({ type: 'notSent' });
   }
 
-  const keep = (text: string, card: string | null): void => insertInto(key, text, card);
+  /** All of the field while it is only what the user may not have said like this: an empty chat begins without it. */
+  let doubted = '';
+
+  function keep(text: string, card: string | null, isDoubtful = false): void {
+    const isAlone = isEmptyContent(key, doubted);
+    insertInto(key, text, card);
+    doubted = isAlone && isDoubtful ? contentOf(key).text : '';
+  }
 
   async function interrupt(): Promise<void> {
     const threadId = key;
@@ -392,7 +406,7 @@ function converse(first: string): Conversation {
         readBefore = reader.overheard(Date.now());
         return undefined;
       case 'send': return out(effect.text, spokenTo);
-      case 'keep': return keep(effect.text, null);
+      case 'keep': return keep(effect.text, effect.isReply ? spokenTo : null, effect.isDoubtful);
       case 'tell': return reader.tell(wordsOfAsk(effect.ask, modelNow(), feed.language()));
       case 'interrupt': return void interrupt();
       case 'reopen': return open();

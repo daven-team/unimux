@@ -13,7 +13,7 @@ const hits = (re: RegExp) => css.flatMap(({ file, lines }) => lines.flatMap((l, 
 
 const IMPORTANT_ALLOWED: string[] = [
   // The engine of the living face writes the size of its canvas as inline styles.
-  'agent/facePicture.css|width: var(--live-side) !important; height: var(--live-side) !important;',
+  'agent/face.css|width: var(--live-side) !important; height: var(--live-side) !important;',
   // xterm writes the place and the width of its scrollbar thumb as inline styles.
   'styles.css|.term-host .xterm-scrollable-element > .scrollbar.vertical > .slider',
   'styles.css|.term-host .xterm-scrollable-element > .scrollbar.vertical > .slider.active',

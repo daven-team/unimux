@@ -1,25 +1,26 @@
-/* Ring: usage rings around a provider icon. Tracks are --surface-track, arcs take --ui-tone: provider (and neutral with a provider) gets it
-   inline from the provider's token, accent and the status tones from their tokens. The pace tick is a 1 px line across the
-   outer arc. Not interactive itself (the rail wraps it in its own button) and no motion: a new value just redraws. */
+/* Ring: one thick arc of what is left, around a provider icon. The arc takes --ui-tone: the levels for a limit (--level-*, colours
+   for graphics), the ink for a ring that only counts. Not interactive itself (the rail wraps it in its own button) and no motion:
+   a new value just redraws. */
 .ui-ring {
-  --ui-tone: var(--provider-custom);
+  --ui-tone: var(--level-ok);
   position: relative; display: inline-grid; place-items: center; flex: none; box-sizing: border-box;
   margin: 0; color: var(--text-primary); vertical-align: middle;
 }
 .ui-ring--neutral { --ui-tone: var(--primary); }
 .ui-ring--accent { --ui-tone: var(--accent); }
-.ui-ring--ok { --ui-tone: var(--status-ok); }
-.ui-ring--warning { --ui-tone: var(--status-warning); }
-.ui-ring--danger { --ui-tone: var(--status-danger); }
+.ui-ring--ok, .ui-ring--provider { --ui-tone: var(--level-ok); }
+.ui-ring--warning { --ui-tone: var(--level-warning); }
+.ui-ring--danger { --ui-tone: var(--level-danger); }
 
 /* What is used, in the place of an icon: neutral is the colour of the text it stands in. */
 .ui-ring--used { color: inherit; }
 .ui-ring--used.ui-ring--neutral { --ui-tone: currentColor; }
 
 .ui-ring__svg { position: absolute; inset: 0; display: block; overflow: visible; }
-.ui-ring__track { fill: none; stroke: var(--surface-track); }
+.ui-ring__track { fill: none; stroke: var(--level-track); }
+/* Nothing left: the track says it, because there is no arc. */
+.ui-ring.is-empty .ui-ring__track { stroke: var(--level-danger); stroke-opacity: .45; }
 /* It also stands on the fill of a pressed button, where the grey of the other tracks is not seen. */
 .ui-ring--used .ui-ring__track { stroke: currentColor; stroke-opacity: .26; }
-.ui-ring__arc { fill: none; stroke: var(--ui-tone); }
-.ui-ring__pace { stroke: var(--text-primary); stroke-width: var(--meter-tick); }
+.ui-ring__arc { fill: none; stroke: var(--ui-tone); stroke-linecap: round; }
 .ui-ring__content { position: relative; display: inline-flex; align-items: center; justify-content: center; line-height: 0; }

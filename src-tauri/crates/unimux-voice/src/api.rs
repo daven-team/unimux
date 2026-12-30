@@ -32,8 +32,8 @@ pub enum HearModel {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Speaker {
-    #[default]
     F1,
+    #[default]
     F2,
     M1,
     M2,
@@ -151,7 +151,7 @@ pub struct VoiceStatus {
     pub packs: Vec<PackStatus>,
     /// The program `unimux-voice` is installed.
     pub is_there: bool,
-    /// The languages of Windows (BCP 47): the preferred first, then the region. Empty: nobody knows. Nothing fills it yet.
+    /// The languages of Windows (BCP 47): the preferred first, then the region. Empty: nobody knows. The app fills it.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub languages: Vec<String>,
 }
@@ -180,20 +180,50 @@ pub struct Say {
     /// `pl`, `en`, `de`, `es`, `fr` or `pt`.
     pub language: String,
     pub speaker: Speaker,
-    /// 0.75 to 2; 1 is the pace of the model.
+    /// 0.75 to 2.
     pub speed: f32,
+}
+
+/// What the user speaks.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Speech {
+    /// [`AUTO`], or one of [`Say::language`]: the model is held to it.
+    pub language: String,
+    /// [`VoiceStatus::languages`]: what [`AUTO`] prefers.
+    pub system: Vec<String>,
+}
+
+impl Speech {
+    /// The model finds out by itself, and nobody knows more.
+    pub fn auto() -> Self {
+        Self { language: AUTO.into(), system: Vec::new() }
+    }
+}
+
+/// The text of what somebody said.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HeardText {
+    pub text: String,
+    /// It has letters of another language than the one the user speaks, also after a second try.
+    pub is_doubtful: bool,
+}
+
+impl From<&str> for HeardText {
+    fn from(text: &str) -> Self {
+        Self { text: text.into(), is_doubtful: false }
+    }
 }
 
 /// Hears and speaks. Numbers of sessions come from the app and never come again.
 pub trait Engine: Send + Sync {
     /// Loads the models, so that the first word is quick.
-    fn warm(&self, hear: HearModel, speaks: bool) -> BoxFuture<'_, Result<(), Fault>>;
-    /// `language`: what the user speaks, [`AUTO`] or one of [`Say::language`]. No model asks for it yet.
-    fn open(&self, session: u64, hear: HearModel, language: String) -> BoxFuture<'_, Result<(), Fault>>;
+    fn warm(&self, hear: HearModel, speaks: bool, speech: Speech) -> BoxFuture<'_, Result<(), Fault>>;
+    fn open(&self, session: u64, hear: HearModel, speech: Speech) -> BoxFuture<'_, Result<(), Fault>>;
     /// Sound of the microphone at [`RATE`].
     fn feed(&self, session: u64, pcm: Vec<i16>) -> BoxFuture<'_, Result<Heard, Fault>>;
-    /// The text of all sound since the last [`Engine::forget`]; keeps the sound.
-    fn hear(&self, session: u64, language: String) -> BoxFuture<'_, Result<String, Fault>>;
+    /// The text of all sound since the last [`Engine::forget`]; keeps the sound. What was heard
+    /// already while the user spoke stays, also when `speech` is another one now.
+    fn hear(&self, session: u64, speech: Speech) -> BoxFuture<'_, Result<HeardText, Fault>>;
     fn forget(&self, session: u64);
     fn say(&self, say: Say) -> BoxFuture<'_, Result<Sound, Fault>>;
     /// A [`Engine::say`] under way answers [`Fault::Cancelled`].

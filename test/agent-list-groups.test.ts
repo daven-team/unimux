@@ -303,6 +303,20 @@ describe('the keyboard', () => {
   });
 });
 
+it('shows in the two faces of a group which of them works or asks', async () => {
+  const { FACE_EYES } = await import('../src/shared/faceEyes.gen');
+  await show({ groups: [group('g', 'a', 'b')] });
+  const looks = (testId = 'channel-item-g') => [...q(testId).querySelectorAll('.agent-avatar--pair .agent-face path')].map((el) => Object.entries(FACE_EYES.cat.looks).find(([, [, outline]]) => outline === el.getAttribute('d'))![0]);
+  const turns = () => q('channel-item-g').querySelectorAll('.list-row__second [data-state="working"]').length;
+  expect(looks()).toEqual(['open', 'open']);
+  await have(chat('lead', { channelId: 'g', status: 'working', ...said(5) }));
+  // No arc beside a face that is at work itself.
+  expect([looks(), turns()]).toEqual([['open', 'open'], 0]);
+  await have(chat('helper', { channelId: 'g', agentRef: 'unimux:b', status: 'needsYou', needsYou: true, spawn: { byThreadId: 'lead' }, ...said(6) }));
+  // Who waits for the user stands on top of the list.
+  expect(looks('need-channel-g')).toEqual(['open', 'wide']);
+});
+
 describe('all projects', () => {
   it('has the chats of every project under one agent, those of another project with its name, and an agent of another project with its own', async () => {
     await have(chat('one', said(9)), chat('two', { projectId: 'q', ...said(5) }), chat('doc', { agentRef: 'project:q:docs', projectId: 'q', ...said(3) }));

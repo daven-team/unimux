@@ -76,7 +76,7 @@ describe('settings registry', () => {
 
   it('about fifty settings without the shortcuts and the accounts, and hints of at most twelve words', () => {
     const declared = SETTINGS_SECTIONS.filter((s) => s.id !== 'shortcuts' && s.id !== 'providers').flatMap((s) => s.rows);
-    expect(declared.length).toBeLessThanOrEqual(56);
+    expect(declared.length).toBeLessThanOrEqual(57);
     const hints = declared.map((r) => r.descriptionKey ?? '');
     expect(hints.filter((hint) => hint.split(/\s+/).length > 12)).toEqual([]);
     // Every sentence of the sections, not only what the search knows.

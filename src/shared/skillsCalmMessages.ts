@@ -2,9 +2,6 @@
 // Each row: English, German, Spanish, French, Portuguese. Polish is the key.
 export const skillsCalmMessages = {
   // The page.
-  'Naucz agentów swoich sposobów': ['Teach agents your ways', 'Bring Agenten deine Arbeitsweise bei', 'Enseña a los agentes tu forma de trabajar', 'Apprenez vos méthodes aux agents', 'Ensine aos agentes a sua forma de trabalhar'],
-  'Umiejętność to instrukcja, po którą agent sam sięga, gdy jej potrzebuje.': ['A skill is an instruction an agent reaches for by itself when it needs it.', 'Ein Skill ist eine Anleitung, zu der ein Agent von selbst greift, wenn er sie braucht.', 'Una habilidad es una instrucción a la que el agente recurre por sí mismo cuando la necesita.', 'Une compétence est une instruction que l\'agent va chercher lui-même quand il en a besoin.', 'Uma habilidade é uma instrução a que o agente recorre sozinho quando precisa dela.'],
-  'Gotowe umiejętności': ['Ready skills', 'Fertige Skills', 'Habilidades listas', 'Compétences prêtes', 'Habilidades prontas'],
   'Dodano umiejętność: {name}': ['Skill added: {name}', 'Skill hinzugefügt: {name}', 'Habilidad añadida: {name}', 'Compétence ajoutée : {name}', 'Habilidade adicionada: {name}'],
   'Otwórz wersję dla projektu': ['Open the version for the project', 'Die Version für das Projekt öffnen', 'Abrir la versión para el proyecto', 'Ouvrir la version pour le projet', 'Abrir a versão para o projeto'],
   'Zrób wersję dla projektu': ['Make a version for the project', 'Eine Version für das Projekt erstellen', 'Crear una versión para el proyecto', 'Créer une version pour le projet', 'Criar uma versão para o projeto'],

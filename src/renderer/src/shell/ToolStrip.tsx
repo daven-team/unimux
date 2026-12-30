@@ -12,8 +12,8 @@ import { useStore } from '../store';
 import { cx } from '../ui/cx';
 import { Icon } from '../ui/Icon';
 import { toggleStripTab } from './homes';
-import { RIGHT_TABS } from './rightRegistry';
-import { useFrame } from './rightPanelStore';
+import { RIGHT_TABS, tabTitle } from './rightRegistry';
+import { useFrame, useRightPanel } from './rightPanelStore';
 import './toolStrip.css';
 
 export const RIGHT_PANEL_ID = 'right-panel-content';
@@ -21,6 +21,7 @@ export const RIGHT_PANEL_ID = 'right-panel-content';
 export function ToolStrip() {
   const { tr } = useI18n();
   const { strip, work, view, right } = useFrame((frame) => frame);
+  const isGroupChat = useRightPanel((st) => st.isGroupChat);
   const hasProject = useStore((st) => !!activeProject(st.s));
   const list = useRef<HTMLDivElement>(null);
   if (strip === 0) return null;
@@ -37,11 +38,11 @@ export function ToolStrip() {
     icons[target]?.focus();
   };
   return (
-    <div ref={list} data-testid="tool-strip" className={cx('tool-strip', right === 0 && 'is-edge')} role="tablist" aria-orientation="vertical" aria-label={tr('Panel po prawej')} style={{ width: strip }} onKeyDown={onKeyDown}>
+    <div ref={list} data-testid="tool-strip" className="tool-strip" role="tablist" aria-orientation="vertical" aria-label={tr('Panel po prawej')} style={{ width: strip }} onKeyDown={onKeyDown}>
       {tabs.map((tab) => {
-        const { title, icon, badge: Count, unavailableReason } = RIGHT_TABS[tab];
+        const { icon, badge: Count, unavailableReason } = RIGHT_TABS[tab];
         const isOn = tab === selected;
-        const label = tr(title);
+        const label = tr(tabTitle(tab, isGroupChat));
         const reason = isOn ? null : unavailableReason?.(ctx) ?? null;
         return (
           <Fragment key={tab}>

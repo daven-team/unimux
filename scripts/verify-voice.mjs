@@ -4,13 +4,19 @@
 //
 //   npm run build:check
 //   node scripts/verify-voice.mjs
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+//
+// With the real models as well (voice-real.mjs), also without an app and still without a sound: how an answer is spoken and how
+// Polish is heard. UNIMUX_VOICE_MODELS is the folder of the models as unimux has it; a file is added to it.
+// UNIMUX_VOICE_PROGRAM: `unimux-voice`, else the one beside the check build with voice. UNIMUX_VOICE_CLIPS: a folder with
+// everyday sentences and their `items.json`. `--real`: only this.
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { seedChatApp, startChatApp, uiOf } from './chat-app.mjs';
-import { bridgeCall, ensureShots } from './real-app.mjs';
+import { SHOTS, appBinary, bridgeCall, ensureShots } from './real-app.mjs';
 import { connectPage, killTree, sleep, waitFor } from './tauri-app.mjs';
 import { tid } from './testids.mjs';
+import { checkRealVoice } from './voice-real.mjs';
 
 const js = JSON.stringify;
 const problems = [];
@@ -81,7 +87,11 @@ const PROBE = `(() => {
 function voiceOf(page) {
   const see = (id) => `document.querySelector(${js(tid(id))})`;
   const until = (expression, label, ms = 15000) => waitFor(page, expression, ms, label);
-  const click = (id) => uiOf(page).click(tid(id));
+  const click = async (id) => {
+    // A second click of two does nothing on a button that means something else now (TWICE_MS in twice.ts).
+    if (['voice-dictate', 'voice-insert', 'voice-talk'].includes(id)) await sleep(600);
+    await uiOf(page).click(tid(id));
+  };
   const voice = {
     until, click,
     field: () => page.evaluate(`${see('chat-composer')}?.value ?? null`),
@@ -250,6 +260,7 @@ async function conversation({ page, ui }, voice) {
   expect((await voice.asked()).includes('hush'), '"Stop" ends the reading');
   await ui.turns(thread, 3);
 
+  await voice.click('voice-options');
   await voice.click('voice-mode-free');
   await voice.talk('ready');
   const before = (await voice.users()).length;
@@ -293,7 +304,7 @@ const BAR = `(() => {
     }).map((el) => el.dataset.testid ?? el.className);
   return {
     covered, isSame: (window.__bar ??= bar) === bar,
-    isInChat: bar.dataset.place === 'chat' && box.bottom <= composer.top && Math.abs(box.left - composer.left) < 1 && Math.abs(box.right - composer.right) < 1,
+    isInChat: bar.dataset.place === 'chat' && box.bottom <= composer.top && Math.abs(box.left + box.right - composer.left - composer.right) < 2 && box.width <= Math.min(440, composer.width) + 1,
     isAtFoot: bar.dataset.place === 'foot' && Math.abs(box.left + box.right - innerWidth) < 2 && box.bottom <= innerHeight && innerHeight - box.bottom < 12,
     isWhole: bar.scrollWidth <= bar.clientWidth && box.left >= 0 && box.right <= innerWidth,
   };
@@ -316,11 +327,12 @@ async function pages({ page, ui }, voice) {
   await ui.fill('chat-composer', '');
   await voice.click('voice-talk');
   await voice.talk('ready');
+  await voice.click('voice-options');
   await voice.click('voice-mode-hold');
   await ui.see(tid('voice-hold'), 'the button to hold');
   await voice.talk('ready');
   await voice.asked();
-  expect(await page.evaluate(`!document.querySelector(${js(tid('voice-stop'))}).checkVisibility({ visibilityProperty: true })`), 'nothing to stop: no button that stops');
+  expect(await page.evaluate(`!document.querySelector(${js(tid('voice-stop'))})`), 'nothing to stop: no button that stops');
   for (const [name, open] of Object.entries(PAGES)) {
     await open();
     for (const at of [[1400, 880], [800, 500]]) {
@@ -471,9 +483,19 @@ async function main() {
   expect(log.length === 0, `nothing in crash.log (${log.slice(0, 3).join(' | ')})`);
 }
 
+/** The parts with the real models, where they are. */
+async function realVoice() {
+  const { UNIMUX_VOICE_MODELS: models, UNIMUX_VOICE_CLIPS: clips } = process.env;
+  if (!models) return void console.log('     the real models are not checked: UNIMUX_VOICE_MODELS is not set');
+  const program = process.env.UNIMUX_VOICE_PROGRAM ?? join(dirname(appBinary()), 'unimux-voice.exe');
+  expect(existsSync(program), `the program of the voice: ${program}`);
+  await checkRealVoice({ program, models, clips, into: SHOTS, expect });
+}
+
 try {
   ensureShots();
-  await main();
+  if (!process.argv.includes('--real')) await main();
+  await realVoice();
 } catch (error) {
   console.log(`FAIL ${error.stack}`);
   problems.push(error.message);

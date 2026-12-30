@@ -109,11 +109,11 @@ const fill = async (testId, value) => {
     return true;
   })()`);
 };
-/** The whole editor of an agent: under the last row of its tab in the right panel. */
+/** The whole editor of an agent: on the page behind the last row of its tab in the right panel, which stays open while the editor is. */
 const openEditor = async (row) => {
   await menuOf(row);
   await click('agent-menu-open');
-  await until(isShown('agent-panel-advanced'), 'the agent in the right panel');
+  await until(`${isShown('agent-panel-advanced')} || ${isShown('agent-panel-editor')}`, 'the agent in the right panel');
   if (!(await page.evaluate(isShown('agent-panel-editor')))) await click('agent-panel-advanced');
   await click('agent-panel-editor');
   await until(isShown('agent-editor'), 'the editor of the agent');

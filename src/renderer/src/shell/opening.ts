@@ -1,11 +1,16 @@
 // The end of the start screen (1.3.0, bridge/opening.ts): the app is there, so the logo glides into its place at the left end of
 // the title bar while the app comes in around it, the edges first and the middle last. Only transform and opacity move, so nothing
 // is laid out again and the compositor carries it while the terminals start.
+import type { Opening } from '../bridge/opening';
 import { isWindowShown, onWindowShown } from '../windowShown';
 
-/** The logo is no flash: it stays this long after its first frame, also when the app is faster. */
-export const LOGO_MIN_MS = 600;
-export const UNCOVER_MS = 600;
+/** Everybody on the start screen is there after so long (bridge/openingPlay.ts); it stays till then, also when the app is faster. */
+export const LOGO_MIN_MS = 800;
+/** Where the logo is alone and still, it is no flash either. */
+export const LOGO_CALM_MS = 300;
+export const UNCOVER_MS = 460;
+/** Somebody has something to do: the app is there at once. */
+export const HURRY_MS = 100;
 /** A part of the app whose code is still on its way holds the logo no longer than this. */
 export const CONTENT_WAIT_MS = 1500;
 const FADE_MS = 200;
@@ -16,13 +21,13 @@ const LAND = 'cubic-bezier(.2, .8, .2, 1)';
 
 /** Where the logo lands: the title bar, or the card of the language screen. */
 export const LANDINGS = '.brand-mark img, .language-card img';
-/** What comes in, from where, and from when to when. */
+/** What comes in, from where, and from when to when: the frame from its edges, then the sheet in it, which is one page. */
 export const PARTS: readonly { parts: string; from?: string; delay: number; duration: number }[] = [
-  { parts: '.titlebar', from: 'translateY(-12px)', delay: 80, duration: 360 },
-  { parts: '.sidebar', from: 'translateX(-24px)', delay: 140, duration: 360 },
-  { parts: '.tool-strip, .right-panel-place', from: 'translateX(24px)', delay: 140, duration: 360 },
-  { parts: '.statusbar', from: 'translateY(12px)', delay: 200, duration: 340 },
-  { parts: '.main, .language-setup', delay: 260, duration: 340 },
+  { parts: '.titlebar', from: 'translateY(-12px)', delay: 60, duration: 300 },
+  { parts: '.rail', from: 'translateX(-24px)', delay: 90, duration: 320 },
+  { parts: '.tool-strip', from: 'translateX(24px)', delay: 90, duration: 320 },
+  { parts: '.statusbar', from: 'translateY(12px)', delay: 130, duration: 300 },
+  { parts: '.side-panel, .main, .right-panel-place, .language-setup', delay: 120, duration: 340 },
 ];
 
 let isUncovering = false;
@@ -65,6 +70,7 @@ export function uncoverApp(): void {
   const waitsUntil = performance.now() + CONTENT_WAIT_MS;
   let moves: Animation[] = [];
   let isOver = false;
+  let isDue = false;
   const finish = () => {
     if (isOver) return;
     isOver = true;
@@ -82,21 +88,30 @@ export function uncoverApp(): void {
     if (isOver || window.__MC_OPENING__ !== opening) { finish(); return; }
     if (loading > 0 && performance.now() < waitsUntil) { requestAnimationFrame(start); return; }
     performance.mark('opening-uncover');
-    const { done, all } = uncover(document.getElementById('opening')!);
+    const { done, all } = uncover(document.getElementById('opening')!, opening);
     moves = all;
     done.finished.then(finish, finish);
   };
-  setTimeout(() => requestAnimationFrame(start), Math.max(0, opening.since + LOGO_MIN_MS - performance.now()));
+  const begin = () => {
+    if (isDue) return;
+    isDue = true;
+    requestAnimationFrame(start);
+  };
+  // A hand is worth more than the play: before the app comes in it comes at once, and on its way in it is all there.
+  opening.onHurry = () => (moves.length > 0 ? finish() : begin());
+  const stays = opening.leave ? LOGO_MIN_MS : LOGO_CALM_MS;
+  setTimeout(begin, opening.isHurried ? 0 : Math.max(0, opening.since + stays - performance.now()));
 }
 
-function uncover(screen: HTMLElement): { done: Animation; all: Animation[] } {
+function uncover(screen: HTMLElement, { isHurried, leave }: Opening): { done: Animation; all: Animation[] } {
   // The app has the pointer from the first moment.
   screen.style.pointerEvents = 'none';
-  const logo = screen.firstElementChild as HTMLElement;
+  // What it had around it stands before it.
+  const logo = screen.lastElementChild as HTMLElement;
   const landing = document.querySelector<HTMLElement>(LANDINGS);
   const to = landing?.getBoundingClientRect();
-  if (!landing || !to?.width || matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    const done = screen.animate([{ opacity: 1 }, { opacity: 0 }], { duration: FADE_MS, fill: 'forwards' });
+  if (isHurried || !leave || !landing || !to?.width || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    const done = screen.animate([{ opacity: 1 }, { opacity: 0 }], { duration: isHurried ? HURRY_MS : FADE_MS, fill: 'forwards' });
     return { done, all: [done] };
   }
   const from = logo.getBoundingClientRect();
@@ -106,6 +121,7 @@ function uncover(screen: HTMLElement): { done: Animation; all: Animation[] } {
   );
   const all = [
     done,
+    ...leave(),
     // The logo is not there twice: the one of the app shows when this one has landed on it.
     landing.animate([{ opacity: 0 }, { opacity: 0 }], { duration: UNCOVER_MS, fill: 'forwards' }),
   ];

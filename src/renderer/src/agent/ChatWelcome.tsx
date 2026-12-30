@@ -32,15 +32,16 @@ import './cards/cards.css';
 import './cards/requests.css';
 import '../ui/ScrollEdges.css';
 
-/** What the user can ask an agent first. An own agent without examples of its own also offers to be set up in a talk, where it has the tools for it. */
-function examplesOf({ builtin, starters = [], scope, provider }: AgentSummary, order: ProjectFacts | null, tr: (key: MessageKey) => string): Example[] {
-  if (!builtin && starters.length > 0) return starters.slice(0, MAX_STARTERS).map((text) => ({ text }));
+/** What the user can ask an agent first; `isOwn`: the agent brought it. An own agent without examples of its own also offers to be set up in a talk, where it has the tools for it. */
+function examplesOf({ builtin, starters = [], scope, provider }: AgentSummary, order: ProjectFacts | null, tr: (key: MessageKey) => string): { examples: Example[]; isOwn: boolean } {
+  if (!builtin && starters.length > 0) return { examples: starters.slice(0, MAX_STARTERS).map((text) => ({ text })), isOwn: true };
   const canChangeItself = !builtin && scope !== undefined && scope !== 'project' && hasUnimuxTools(provider);
-  return [...preparedSteps(order).map((key) => ({ text: tr(key) })), ...(canChangeItself ? [{
+  const examples = [...preparedSteps(order).map((key) => ({ text: tr(key) })), ...(canChangeItself ? [{
     text: tr('Zapytaj mnie, jak masz pracować, i zapisz to w swoich instrukcjach'),
     label: tr('Ustal ze mną, jak masz pracować'),
     about: tr('Zadam kilka pytań i zapamiętam odpowiedzi.'),
   }] : [])];
+  return { examples, isOwn: false };
 }
 
 export interface ChatWelcomeProps {
@@ -127,7 +128,8 @@ function FirstSteps({ agent, projectId, composerKey: key }: FirstStepsProps) {
   const titleId = useId();
   const known = useKnown(projectId, key);
   const { starting = false, due = false } = useComposerContent(key);
-  const steps = firstSteps(examplesOf(agent, known?.order ?? null, tr), known?.now ?? null, known?.order ?? null, tr);
+  const { examples, isOwn } = examplesOf(agent, known?.order ?? null, tr);
+  const steps = firstSteps(examples, known?.now ?? null, known?.order ?? null, tr, { isOwn });
   const isDictated = useVoice((voice) => voice.dictation === key);
   // What is written or spoken already is not sent along unseen, and not left behind: the sentence goes below it.
   const fillsOnly = isDictated || !isEmptyContent(key);

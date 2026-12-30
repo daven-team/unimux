@@ -6,7 +6,7 @@ use std::io::{self, Error, ErrorKind};
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncReadExt};
 
-use crate::{Fault, HearModel};
+use crate::{Fault, HearModel, HeardText, Speech};
 
 /// The longest JSON of a frame: a part of an answer and two paths.
 const MAX_TEXT: usize = 256 * 1024;
@@ -37,6 +37,7 @@ pub struct Line {
 pub enum Ask {
     LoadHear {
         hear: HearAt,
+        speech: Speech,
     },
     LoadVoice {
         folder: String,
@@ -45,8 +46,7 @@ pub enum Ask {
     Open {
         session: u64,
         hear: HearAt,
-        /// `auto`, or the code of what the user speaks. Not used yet.
-        language: String,
+        speech: Speech,
     },
     /// With the samples.
     Feed {
@@ -54,8 +54,8 @@ pub enum Ask {
     },
     Hear {
         session: u64,
-        /// As in `Open`, as it is now. Not used yet.
-        language: String,
+        /// As it is now: it counts for what is not heard yet.
+        speech: Speech,
     },
     Forget {
         session: u64,
@@ -111,7 +111,7 @@ pub enum Told {
         speech: u32,
         silence: u32,
     },
-    Text(String),
+    Text(HeardText),
     /// With the samples.
     Sound {
         rate: u32,
@@ -193,14 +193,16 @@ mod tests {
     fn a_session_and_every_text_know_what_the_user_speaks() {
         let of = |ask: Ask| serde_json::to_value(Asked { id: 1, ask }).unwrap();
         let hear = HearAt { model: HearModel::Ultra, folder: "m".into() };
+        let speech = Speech { language: "pl".into(), system: vec!["pl".into(), "en-US".into()] };
+        let told = serde_json::json!({ "language": "pl", "system": ["pl", "en-US"] });
         let model = serde_json::json!({ "model": "parakeet-ultra", "folder": "m" });
         assert_eq!(
-            of(Ask::Open { session: 3, hear, language: "pl".into() }),
-            serde_json::json!({ "id": 1, "do": "open", "session": 3, "hear": model, "language": "pl" })
+            of(Ask::Open { session: 3, hear, speech }),
+            serde_json::json!({ "id": 1, "do": "open", "session": 3, "hear": model, "speech": told })
         );
         assert_eq!(
-            of(Ask::Hear { session: 3, language: "auto".into() }),
-            serde_json::json!({ "id": 1, "do": "hear", "session": 3, "language": "auto" })
+            of(Ask::Hear { session: 3, speech: Speech::auto() }),
+            serde_json::json!({ "id": 1, "do": "hear", "session": 3, "speech": { "language": "auto", "system": [] } })
         );
     }
 

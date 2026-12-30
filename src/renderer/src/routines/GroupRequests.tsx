@@ -3,7 +3,7 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState, type J
 import type { AgentTask } from '../../../shared/automation';
 import { agentRefSlug } from '../../../shared/catalog';
 import type { ChatThread } from '../../../shared/chat';
-import { endOfCancelled, taskReason, type ConductorChannel, type ConductorRequestView } from '../../../shared/conductor';
+import { endOfCancelled, isGroupChat, taskReason, type ConductorChannel, type ConductorRequestView } from '../../../shared/conductor';
 import type { MessageKey } from '../../../shared/i18n';
 import { markOf, wordOf, type AppState, type MarkKind } from '../../../shared/stateMarks';
 import { openPrerequisites } from '../../../shared/teamPanel';
@@ -294,7 +294,7 @@ const NO_CHANNEL = { id: '', projectId: '' };
 /** Around the conversation of `thread`: in the chat of a lead the requests have their rows. */
 export function GroupChat({ thread, children }: { thread: ChatThread | null; children: ReactNode }): JSX.Element {
   const known = useChannel(thread?.channelId);
-  const channel = thread?.agentRef === known?.leadAgentRef ? known : null;
+  const channel = thread && isGroupChat(thread, known) ? known : null;
   const requests = useRequests(channel?.id);
   const threads = useChannelThreads(channel ?? NO_CHANNEL);
   const group = useMemo(() => channel && thread && { channel, lead: thread, requests, threads }, [channel, thread, requests, threads]);

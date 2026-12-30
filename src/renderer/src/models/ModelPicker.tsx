@@ -17,6 +17,7 @@ import { useStore } from '../store';
 import { Button } from '../ui/Button';
 import { cx } from '../ui/cx';
 import { IconButton } from '../ui/IconButton';
+import { ItemButton } from '../ui/Item';
 import { Popover } from '../ui/Popover';
 import { SearchField } from '../ui/SearchField';
 import { Select } from '../ui/Select';
@@ -25,7 +26,7 @@ import { Suggest, type SuggestItem } from '../ui/Suggest';
 import { useUsage } from '../usage';
 import { useWaitClock } from '../waitClock';
 import { effortOf, NO_CHOICE, rowOf, runningModel, useOwnDefault, withModel } from './choice';
-import { effortName, modelLook, modelName, withVersion, type ModelLook } from './modelNames';
+import { effortName, modelLook, modelName, shortModelName, withVersion, type ModelLook } from './modelNames';
 import { modelsOf, readModels, useModelList, useProjectModel, type ModelListUse } from './useModelList';
 import './ModelPicker.css';
 
@@ -39,8 +40,8 @@ export const useModelPickerCall = create<{ key: string | null }>(() => ({ key: n
 export const openModelPicker = (key: string): void => useModelPickerCall.setState({ key });
 
 export interface ModelPickerProps {
-  /** `pill`: in the head of a chat. `field`: a row of a form. */
-  form: 'pill' | 'field';
+  /** `pill`: in the head of a chat. `field`: a row of a form. `row`: a row of a narrow panel, in a `RowCard`; it says the model alone. */
+  form: 'pill' | 'field' | 'row';
   provider: ProviderId;
   choice: ModelChoice;
   /** What the session said it runs. */
@@ -99,6 +100,9 @@ export function ModelPicker({ form, provider, choice, reported = null, isReady =
   };
   const words = running === null ? name : effort ? tr('Model: {name}, wysiłek: {effort}', { name, effort }) : tr('Model: {name}', { name });
   const label = owner ? `${owner}, ${words}` : words;
+  // The name for people cuts what a report of a bug needs.
+  const title = running === null || running === name ? label : `${label}\n${running}`;
+  const press = { ref: trigger, disabled, 'aria-label': label, 'aria-haspopup': 'dialog', 'aria-expanded': isOpen, testId, onClick: () => (isOpen ? close(true) : setOpen(true)) } as const;
   const value = (
     <>
       <ProviderIcon provider={provider} size={14} />
@@ -108,24 +112,14 @@ export function ModelPicker({ form, provider, choice, reported = null, isReady =
   );
   return (
     <>
-      <Button
-        ref={trigger}
-        variant={form === 'pill' ? 'ghost' : 'secondary'}
-        field={form === 'field'}
-        className={form === 'pill' ? 'model-pill' : 'model-field'}
-        iconRight="chevron-down"
-        disabled={disabled}
-        aria-label={label}
-        // The name for people cuts what a report of a bug needs.
-        title={running === null || running === name ? label : `${label}\n${running}`}
-        aria-haspopup="dialog"
-        aria-expanded={isOpen}
-        testId={testId}
-        onClick={() => (isOpen ? close(true) : setOpen(true))}
-      >
-        {form === 'field' && <span className="model-field__label">{tr('Model')}</span>}
-        {value}
-      </Button>
+      {form === 'row' ? (
+        <ItemButton {...press} density="row" iconRight="chevron-down" media={<ProviderIcon provider={provider} size={16} />} title={tr('Model')} value={shortModelName(name)} />
+      ) : (
+        <Button {...press} variant={form === 'pill' ? 'ghost' : 'secondary'} field={form === 'field'} className={form === 'pill' ? 'model-pill' : 'model-field'} iconRight="chevron-down" title={title}>
+          {form === 'field' && <span className="model-field__label">{tr('Model')}</span>}
+          {value}
+        </Button>
+      )}
       <Popover open={isOpen} anchor={trigger.current} placement={form === 'pill' ? 'bottom-end' : 'bottom-start'} ariaLabel={tr('Wybór modelu')} className="model-picker" testId="model-picker" onClose={() => close(!!document.activeElement?.closest('.model-picker'))}>
         {isOpen && <PickerBody provider={provider} choice={choice} running={running} projectId={projectId} offers={offers} canReset={canReset} onChange={onChange} onDone={() => close(true)} />}
       </Popover>

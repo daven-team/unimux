@@ -24,8 +24,8 @@ export interface NewAgent {
   skills: readonly string[];
   /** With them the purpose only describes the agent. */
   instructions: string;
-  /** The ready agent it is made from, with what that filled in and what the user had there before. */
-  base: ({ id: string; skills: readonly string[]; before: Filled } & Filled) | null;
+  /** The ready agent it is made from, with what that filled in, in the language of `name` and `purpose`, and what the user had there before. */
+  base: (Pick<StarterAgent, 'id' | 'title' | 'job' | 'skills'> & { before: Filled } & Filled) | null;
 }
 
 /** What a ready agent fills in. */
@@ -59,7 +59,21 @@ export function withBase(form: NewAgent, item: StarterAgent, language: Language)
     name: name.trim() ? name : brought.name,
     purpose: purpose.trim() ? purpose : brought.purpose,
     skills: [...new Set([...own.skills, ...item.skills])],
-    base: { id: item.id, skills: item.skills, ...brought, before: { name, purpose, face, color } },
+    base: { id: item.id, title: item.title, job: item.job, skills: item.skills, ...brought, before: { name, purpose, face, color } },
+  };
+}
+
+/** The form in another language: what the ready agent `item` filled in and nobody changed is said in `language`, a word of the user stays. */
+export function inLanguage(form: NewAgent, item: Pick<StarterAgent, 'id' | 'title' | 'job'> | undefined, language: Language): NewAgent {
+  const { base } = form;
+  if (!base || item?.id !== base.id) return form;
+  const [name, purpose] = [translate(language, item.title), translate(language, item.job)];
+  if (name === base.name && purpose === base.purpose) return form;
+  return {
+    ...form,
+    name: form.name === base.name ? name : form.name,
+    purpose: form.purpose === base.purpose ? purpose : form.purpose,
+    base: { ...base, name, purpose },
   };
 }
 
@@ -154,5 +168,7 @@ export function newAgentDefinition(form: NewAgent, { fileName, displayName, prov
     icon: form.face,
     color: form.color,
   }, null);
-  return { ...def, unimux: { ...def.unimux!, effort: chosen.effort, permission: form.permission } };
+  // Its texts follow the language of the app as long as they are these.
+  const from = item?.id ?? (oneLine(form.name) ? undefined : 'face');
+  return { ...def, unimux: { ...def.unimux!, effort: chosen.effort, permission: form.permission, ...(from !== undefined && { from }) } };
 }

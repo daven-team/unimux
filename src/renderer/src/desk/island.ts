@@ -17,7 +17,10 @@ function faceOf(one: DeskFace, size: number): HTMLElement {
 
 const signed = (one: DeskFace, size: number): HTMLElement => {
   const node = faceOf(one, size);
-  return one.sign ? el('span', 'who', node, sign(one.sign)) : node;
+  if (!one.sign) return node;
+  const pair = el('span', 'who', node, sign(one.sign));
+  pair.setAttribute('data-testid', 'desk-signed');
+  return pair;
 };
 
 const faces = (view: IslandView, size: number): HTMLElement => {

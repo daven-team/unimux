@@ -15,6 +15,8 @@ export interface PreviewProps<T extends StarterItem> {
 
 interface FrameProps extends Pick<PreviewProps<StarterItem>, 'item' | 'onClose'> {
   facts: readonly { label: MessageKey; value: ReactNode }[];
+  /** Its face, before the line about it. */
+  media?: ReactNode;
   /** What the user chooses before the item is added. */
   children?: ReactNode;
   /** A choice that may find the item in one place and not in another, so it stays in both. */
@@ -28,7 +30,7 @@ interface FrameProps extends Pick<PreviewProps<StarterItem>, 'item' | 'onClose'>
   text: ReactNode;
 }
 
-export function PreviewFrame({ item, onClose, facts, children, choice, notice, added, actions, isBusy = false, textTitle, text }: FrameProps) {
+export function PreviewFrame({ item, onClose, media, facts, children, choice, notice, added, actions, isBusy = false, textTitle, text }: FrameProps) {
   const { tr } = useI18n();
   const foot = useRef<HTMLDivElement>(null);
   const form = useRef<HTMLDivElement>(null);
@@ -52,7 +54,7 @@ export function PreviewFrame({ item, onClose, facts, children, choice, notice, a
       footer={<div ref={foot} className="starter-preview__actions"><Button disabled={isBusy} onClick={onClose} testId="gallery-close">{tr('Zamknij')}</Button>{actions}</div>}
     >
       <div className="starter-preview__body">
-        <p className="starter-preview__about">{tr(item.about)}</p>
+        <div className="starter-preview__head">{media}<p className="starter-preview__about">{tr(item.about)}</p></div>
         <div role="status">
           {isAdded && <Callout tone="ok" title={tr('Już dodane')} testId="gallery-added"><span className="starter-preview__path">{added}</span></Callout>}
         </div>

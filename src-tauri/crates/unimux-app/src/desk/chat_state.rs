@@ -74,20 +74,20 @@ fn is_notice_due(ctx: &Arc<AppContext>, state: &Value) -> bool {
 const MAX_DESCRIPTION: usize = 400;
 
 fn agent_json(ctx: &AppContext, agent: &unimux_catalog::AgentEntry) -> Value {
-    let (def, fields) = (&agent.def, agent.def.unimux.as_ref());
-    let shown = agent.shown.clone().unwrap_or_default();
+    let (def, fields) = (&agent.def, agent.shown_fields());
+    let fields = fields.as_ref();
     let mut out = json!({
         "agentRef": agent.agent_ref,
         "name": crate::catalog_wiring::name_of_agent(ctx, &agent.agent_ref),
         "provider": fields.and_then(|f| f.provider.as_deref()).unwrap_or("claude"),
         "projectId": agent.project_id,
         "description": def.description.chars().take(MAX_DESCRIPTION).collect::<String>(),
-        "starters": shown.starters.or_else(|| fields.map(|f| f.starters.clone())).unwrap_or_default(),
+        "starters": fields.map(|f| f.starters.clone()).unwrap_or_default(),
     });
     let texts = [
         ("icon", fields.and_then(|f| f.icon.as_ref())),
         ("color", fields.and_then(|f| f.color.as_ref())),
-        ("title", shown.title.as_ref().or_else(|| fields.and_then(|f| f.title.as_ref()))),
+        ("title", fields.and_then(|f| f.title.as_ref())),
         ("claudeColor", def.color.as_ref()),
     ];
     for (key, value) in texts {

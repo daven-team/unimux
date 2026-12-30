@@ -1,6 +1,6 @@
 //! Release notes shown in the app (src/main/changelog.ts, src/shared/changelog.ts): the repository's GitHub releases, kept in
 //! memory for 10 minutes and on disk (`<data>/changelog.json`, the raw API answer) for offline use. The markdown blocks are
-//! made by the renderer (parseNotes stays in TS); this side gives the entries.
+//! made by the renderer (src/shared/news.ts); this side gives the entries.
 //!
 //! The regular expressions of 1.1.4 are written out by hand: they are JS regexes without the `u` flag, so `/i` folds ASCII
 //! letters only, `^` with `/m` starts after any JS line terminator and `\s` / `trim()` use JS's white space set.

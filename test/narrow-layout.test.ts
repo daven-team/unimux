@@ -32,6 +32,17 @@ it('a low chat takes height from the requests, then from the queue, and never fr
   expect(shrink(rule(composer, '.chat-queue'))).toBeGreaterThanOrEqual(1000 * shrink(box));
 });
 
+it('the greeting of a low chat does not scroll for the drawing of its face, which reaches over the box', () => {
+  expect(media(sheet('agent/chatView.css'), 'max-height: 600px')).toMatch(/\.chat-welcome > \.agent-avatar \{[^}]*zoom: \.5; contain: layout; \}/);
+});
+
+it('what stands right after the title of a page takes the room that is left, and none of it waits for the words of the button', () => {
+  const css = sheet('ui/PageHead.css');
+  expect(rule(css, '.ui-page__start')).toContain('flex: 1 1 0;');
+  // After the rule for every narrow page, which is as strong.
+  expect(css.indexOf('.ui-page__title:has(+ .ui-page__start) { flex: 1 0 100%; }')).toBeGreaterThan(css.indexOf('.ui-page__title:first-child { flex: 1 1 min-content; }'));
+});
+
 it('the conversation has no box of its own, so its parts stand in the column of the chat', () => {
   const css = sheet('agent/chatView.css');
   expect(rule(css, '.chat-conversation')).toContain('display: contents');
@@ -122,8 +133,31 @@ it('a waiting message shows its whole focus ring in the list that scrolls', () =
 
 it('the bar at the bottom has one height, so the terminals over it are fitted once, and a window without it has no strip there', () => {
   const css = sheet('styles.css');
-  expect(css).toContain('--statusbar: 24px;');
+  expect(css).toContain('--statusbar: 22px;');
   expect(rule(css, '.app')).toContain('grid-template-rows: var(--titlebar) minmax(0, 1fr) auto;');
   expect(rule(sheet('components/statusBar.css'), '.statusbar')).toContain(' height: var(--statusbar);');
   expect(sheet('components/DetachedApp.tsx')).not.toContain('StatusBar');
+});
+
+it('the list, the work and the right panel are one sheet: a line where two parts meet, round corners only at its ends', () => {
+  const work = sheet('styles.css');
+  const line = 'border: 1px solid var(--border-subtle);';
+  // The list draws the line it shares with the work, the panel the one it shares with it.
+  expect(rule(work, '.app-body > .main')).toMatch(/margin-right: -1px; border: 1px solid var\(--border-subtle\); border-left-width: 0; border-radius: 0 var\(--radius-lg\) var\(--radius-lg\) 0;.*overflow: hidden;/);
+  expect(rule(work, ".app-body[data-left='shut'] > .main")).toContain('border-left-width: 1px; border-top-left-radius: var(--radius-lg); border-bottom-left-radius: var(--radius-lg);');
+  expect(rule(work, ".app-body[data-right='open'] > .main")).toContain('margin-right: 0; border-right-width: 0; border-top-right-radius: 0; border-bottom-right-radius: 0;');
+  const list = /\.side-panel \{[^}]*\}/.exec(sheet('components/sidebar.css'))![0];
+  expect(list).toContain(line);
+  expect(list).toContain('border-radius: var(--radius-lg) 0 0 var(--radius-lg);');
+  const panel = sheet('shell/rightPanel.css');
+  expect(rule(panel, '.app-body .right-panel')).toContain('border-width: 1px; border-radius: 0 var(--radius-lg) var(--radius-lg) 0;');
+  // Over the work it covers the lines of the work instead of drawing a second one beside them.
+  expect(rule(panel, '.right-panel-place.is-over')).toContain('margin-right: -1px;');
+  expect(rule(panel, '.app-body .right-panel-place.is-over > .right-panel')).toContain('margin-left: -1px;');
+  expect(rule(panel, ".app-body[data-left='shut'] .right-panel-place.is-over > .right-panel")).toContain('border-radius: var(--radius-lg);');
+  // What frames is the ground, and has no line of its own.
+  for (const [file, selector] of [['components/sidebar.css', '.sidebar'], ['shell/toolStrip.css', '.tool-strip'], ['components/titleBar.css', '.workspace-tabs'], ['components/statusBar.css', '.statusbar']]) {
+    const frame = new RegExp(`\\n\\${selector} \\{[^}]*\\}`).exec(sheet(file))![0];
+    expect(frame, selector).not.toMatch(/border(-\w+)*:|--surface-(sidebar|page)/);
+  }
 });

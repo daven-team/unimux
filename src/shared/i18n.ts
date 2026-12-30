@@ -1,5 +1,5 @@
 import { messages } from './messages';
-import type { Language } from './languages';
+import { LANGUAGES, type Language } from './languages';
 
 export type MessageKey = keyof typeof messages;
 /** A text of the app; as a parameter of another one it is put in the same language. */
@@ -17,6 +17,9 @@ export function translate(language: Language, key: MessageKey, params: MessagePa
     return typeof value === 'object' ? translate(language, value.key, value.params) : String(value);
   });
 }
+
+/** Whether a saved text is `key` in any language of the app: it may have spoken another one when the text was saved. A page knows only the languages it has loaded. */
+export const isTextOf = (key: MessageKey, text: string): boolean => LANGUAGES.some(({ code }) => translate(code, key) === text);
 
 /**
  * Whether a key from the backend can be shown. The app build fills its tables per language (vite.messages.ts), so they are

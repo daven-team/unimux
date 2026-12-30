@@ -1,10 +1,10 @@
-// Gallery: the characters of agents in every mood, size and colour, the agents that come with a provider, groups, the marks of
+// Gallery: the characters of agents in all they do, every size and colour, the agents that come with a provider, groups, the marks of
 // states and the picker of a face.
 import { useState, type CSSProperties, type ReactNode } from 'react';
-import { BUILT_IN_FACES, builtInFace, FACE_COLORS, FACE_IDS, FACE_MOODS, type FaceId } from '../../../../../shared/agentFaces';
+import { BUILT_IN_FACES, builtInFace, FACE_COLORS, FACE_IDS, FACE_MOODS, type FaceId, type Life } from '../../../../../shared/agentFaces';
 import { MARK_PARTS, type MarkKind } from '../../../../../shared/stateMarks';
 import { AgentAvatar, AgentAvatarPair, AgentAvatarRow, AVATAR_PX, type AvatarAgent, type AvatarSize } from '../../../agent/AgentAvatar';
-import { FacePicture } from '../../../agent/FacePicture';
+import { Face } from '../../../agent/Face';
 import { FacePicker } from '../../../catalog/FacePicker';
 import { StatusMark } from '../../../components/StatusMark';
 import type { GallerySection } from '../types';
@@ -21,7 +21,9 @@ const builtIns = Object.keys(BUILT_IN_FACES).map((provider): AvatarAgent => {
 
 const Row = ({ title, children }: { title: string; children: ReactNode }) => <div style={row}><span style={name}>{title}</span>{children}</div>;
 
-/** The one face that is alive here. */
+const LIVES: readonly Life[] = [...FACE_MOODS, 'thinking', 'listening', 'speaking'];
+
+/** The one face with fur that moves. */
 function Picker() {
   const [face, setFace] = useState<FaceId>('owl');
   const [color, setColor] = useState(FACE_COLORS[0]);
@@ -38,15 +40,15 @@ function FacesGallery() {
     <div>
       <h3 className="ui-gallery-group-title">Picker</h3>
       <Picker />
-      <h3 className="ui-gallery-group-title">Moods</h3>
-      {FACE_MOODS.map((mood) => (
-        <Row key={mood} title={mood}>
-          {[72, 20].flatMap((size) => FACE_IDS.map((face, i) => <FacePicture key={`${size}${face}`} face={face} color={colorOf(i)} mood={mood} size={size} />))}
+      <h3 className="ui-gallery-group-title">What they do</h3>
+      {LIVES.map((life) => (
+        <Row key={life} title={life}>
+          {[72, 20].flatMap((size) => FACE_IDS.map((face, i) => <Face key={`${size}${face}`} face={face} color={colorOf(i)} life={life} size={size} moves={size === 72 || i % 2 > 0} />))}
         </Row>
       ))}
       <h3 className="ui-gallery-group-title">Sizes</h3>
       {(['xs', 'sm', 'md', 'list', 'start', 'xl'] as AvatarSize[]).map((size) => (
-        <Row key={size} title={`${size} ${AVATAR_PX[size]}`}>{FACE_IDS.map((face, i) => <FacePicture key={face} face={face} color={colorOf(i)} size={AVATAR_PX[size]} />)}</Row>
+        <Row key={size} title={`${size} ${AVATAR_PX[size]}`}>{FACE_IDS.map((face, i) => <Face key={face} face={face} color={colorOf(i)} size={AVATAR_PX[size]} />)}</Row>
       ))}
       <h3 className="ui-gallery-group-title">Agents of a provider</h3>
       <Row title="md">{builtIns.map((agent) => <AgentAvatar key={agent.provider} agent={agent} size="md" />)}</Row>

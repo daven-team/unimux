@@ -19,6 +19,7 @@ beforeAll(async () => {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   const answers: Record<string, unknown> = {
     platform: 'win32', on: () => () => undefined, loadSnapshot: () => new Promise(() => undefined), applyStateEdit: () => new Promise(() => undefined),
+    ledger: { costs: async () => ({}), report: async () => ({ totals: { tokens: 0 } }) }, routines: { list: async () => [] },
   };
   vi.stubGlobal('mc', new Proxy(answers, { get: (t, key) => (key in t ? t[key as string] : async () => undefined) }));
   h = (await import('react')).createElement;
@@ -50,6 +51,23 @@ async function open(tab: string): Promise<void> {
   mounted = await mount(frame());
   await run(() => right.openRight(tab));
 }
+
+it('is called after the group while its conversation is in front, at every place that says so', async () => {
+  const { setChannels } = await load('agent/channelIndex');
+  const { useChatInFrame } = await load('agent/rightPanelActions');
+  const group = { id: 'g', name: 'Sklep', projectId: 'p', leadAgentRef: 'builtin:claude', memberAgentRefs: ['builtin:codex'] };
+  for (const [id, agentRef] of [['lead', 'builtin:claude'], ['member', 'builtin:codex']]) noteThread({ id, agentRef, projectId: 'p', channelId: 'g', title: 'Sklep', status: 'idle', provider: 'claude', createdAt: 1, updatedAt: 1 });
+  await open('agent');
+  const chat = await mount(h(() => { useChatInFrame(true); return null; }));
+  await run(() => setChannels(() => [group]));
+  const names = () => [get('right-panel-title')!.textContent, get('right-panel')!.getAttribute('aria-label'), get('right-panel')!.querySelector('[role="tabpanel"]')!.getAttribute('aria-label'), get('right-tab-agent')!.getAttribute('aria-label'), get('right-tab-agent')!.title.split(' · ')[0]];
+  for (const [thread, name] of [['lead', 'Ustawienia grupy'], ['member', 'Ustawienia agenta'], ['lead', 'Ustawienia grupy'], [null, 'Ustawienia agenta']]) {
+    await run(() => ui.useAgentUi.setState({ visibleThreadId: thread }));
+    expect([...new Set(names())]).toEqual([name]);
+  }
+  await run(() => setChannels(() => []));
+  await chat.unmount();
+});
 
 it('hides the Library from its menu, and says with which key it is back', async () => {
   await open('library');
@@ -223,7 +241,7 @@ it('names the branch and the folder of an agent that works in a worktree of its 
     id: 't', projectId: 'p', title: 'T', agentRef: 'builtin:claude', provider: 'claude', model: null, permission: 'ask', cwd: 'C:/p', status: 'idle',
     archived: false, createdAt: 1, updatedAt: 1, tokens: 0, unread: 0,
   };
-  const rows = () => [...document.querySelectorAll('.agent-panel__chat dt')].map((el) => el.textContent! + el.nextElementSibling!.textContent);
+  const rows = () => [...document.querySelectorAll('.agent-panel__facts dt')].map((el) => el.textContent! + el.nextElementSibling!.textContent);
   const show = async (id: string) => { await run(() => ui.useAgentUi.setState({ visibleThreadId: id, draft: null })); };
   noteThread({ ...thread, id: 'own', cwd: 'C:/p-wt-chat-1', worktree: { path: 'C:/p-wt-chat-1', branch: 'mc/chat-1' } });
   noteThread(thread);

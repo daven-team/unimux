@@ -42,6 +42,8 @@ export type PageFrameProps = CommonProps & NativeSectionProps & {
   title: string;
   /** The open things of the page (its cards and each page an agent made), only with two or more. */
   tabs?: { value: string; tabs: readonly WindowTab[]; onChange: (id: string) => void; ariaLabel: string; testId?: string };
+  /** Views of the page and their search, right after the title: they keep their place when the main button changes with the view. */
+  start?: ReactNode;
   /**
    * Filters and periods, between the title and the main button. They stay on an `empty` page, else a filter that finds
    * nothing would take the way back with it: leave them out while there is nothing to filter at all.
@@ -75,7 +77,7 @@ function Loading({ shape }: { shape?: ReactNode }) {
   );
 }
 
-export function PageFrame({ title, tabs, controls, primary, more, moreTestId, readOnly, notice, state, children, testId, className, ref, ...rest }: PageFrameProps) {
+export function PageFrame({ title, tabs, start, controls, primary, more, moreTestId, readOnly, notice, state, children, testId, className, ref, ...rest }: PageFrameProps) {
   const tr = useUiText();
   const empty = state && state.kind !== 'loading' && state.kind !== 'error' ? state : null;
   const isBlocked = state?.kind === 'noProject' || state?.kind === 'signedOut';
@@ -84,7 +86,7 @@ export function PageFrame({ title, tabs, controls, primary, more, moreTestId, re
   return (
     <section {...rest} ref={ref} className={cx('ui-page', className)} data-page-state={state?.kind ?? 'ready'} data-testid={testId}>
       {empty?.behind != null ? <div className="ui-page__behind" aria-hidden="true">{empty.behind}</div> : null}
-      <PageHead title={title} end={<>
+      <PageHead title={title} start={start} end={<>
         {controls != null && !isBlocked ? <div className="ui-page__controls">{controls}</div> : null}
         <div className="ui-page__buttons">
           {primary && !state && !readOnly ? <ActionButton action={primary} variant="primary" collapses /> : null}

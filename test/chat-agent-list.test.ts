@@ -62,7 +62,8 @@ beforeAll(async () => {
       on: (channel: string, cb: (change: unknown) => void) => { (listeners[channel] ??= []).push(cb); return () => { listeners[channel] = listeners[channel].filter((l) => l !== cb); }; },
       chat: { start, visible, read, send, list, rename, models: async () => ({ source: 'none', models: [] }) },
       providers: { list: async () => providerRows, secretNames: async () => [] },
-      ledger: { costs: async () => ({}), report: async () => ({ toDay: '', series: [] }) },
+      ledger: { costs: async () => ({}), report: async () => ({ toDay: '', series: [], totals: { tokens: 0 } }) },
+      routines: { list: async () => [] },
       catalog: { list: async () => [] },
       applyStateEdit: () => new Promise(() => undefined),
     },
@@ -592,13 +593,12 @@ describe('chat view', () => {
     expect(head()).toEqual(['Claude: settings and details', 'false']);
     await click(q('chat-agent'));
     expect(head()[1]).toBe('true');
-    const terms = () => [...q('right-panel').querySelectorAll('dt')].map((dt) => [dt.textContent, dt.nextElementSibling?.textContent]);
-    await vi.waitFor(() => expect(terms()).not.toEqual([]));
-    expect(terms()).toEqual([['Usage', '$1.84 · 1.5K tokens']]);
+    const used = () => q('chat-details-cost') && ['title', 'value'].map((part) => q('chat-details-cost').querySelector(`.ui-item-${part}`)?.textContent);
+    await vi.waitFor(() => expect(used()).toEqual(['Usage', '$1.84']));
     expect(['agent-panel-model', 'agent-panel-permission'].map((row) => q(row).textContent)).toEqual([expect.stringContaining('Opus'), 'PermissionsFull access']);
     expect(await axeViolations(q('agent-main'))).toEqual([]);
     await act(async () => { ui.openThread('b'); });
-    expect([terms(), q('agent-panel-permission').textContent]).toEqual([[], 'PermissionsAsks']);
+    expect([used(), q('agent-panel-permission').textContent]).toEqual([null, 'PermissionsAsks']);
     // The same click closes it again, as with the tiles.
     await click(q('chat-agent'));
     expect(q('right-panel')).toBeNull();

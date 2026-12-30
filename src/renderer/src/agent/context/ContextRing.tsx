@@ -52,6 +52,7 @@ function RingOf({ id, threadId }: { id: string; threadId: string }) {
         pressed={isOpen || undefined}
         aria-haspopup="dialog"
         aria-expanded={isOpen}
+        className="chat-ring"
         testId="chat-context"
         onClick={() => setIsOpen(!isOpen)}
       />

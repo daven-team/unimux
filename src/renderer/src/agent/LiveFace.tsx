@@ -1,17 +1,14 @@
-/** A large face that comes to life over its picture: one in a window at a time, and none where motion is not wanted, by the system or by the switch in the settings (faceLife.ts). */
+/**
+ * The large face of a view: like every other one (Face.tsx), and for a round after something happened, or as long as the pointer
+ * is on it, with fur that moves (faceLife.ts). That is one in a window at a time, and none where motion is not wanted.
+ */
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import type { FaceId, FaceMood } from '../../../shared/agentFaces';
-import { resolveAppearance } from '../../../shared/appearance';
-import { useReducedMotion } from '../reducedMotion';
-import { useStore } from '../store';
+import type { FaceId, Life } from '../../../shared/agentFaces';
 import { cx } from '../ui/cx';
-import { FacePicture } from './FacePicture';
+import { Face, useFacesMove } from './Face';
 import { startLiveFace, type LiveFaceControl } from './faceLife';
 
-/** From this size on it looks at the pointer. A smaller one stands in a line of text. */
-const LOOKS_FROM_PX = 40;
-
-/** The faces that may be alive, the newest last: only that one is. */
+/** The faces that may have fur that moves, the newest last: only that one has. */
 let faces: readonly symbol[] = [];
 const listeners = new Set<() => void>();
 const setFaces = (next: readonly symbol[]): void => {
@@ -32,16 +29,14 @@ function useIsNewest(): boolean {
   return useSyncExternalStore(subscribe, () => faces.at(-1) === id);
 }
 
-export function LiveFace({ face, color, mood, size }: { face: FaceId; color: string; mood: FaceMood; size: number }) {
+export function LiveFace({ face, color, life, size }: { face: FaceId; color: string; life: Life; size: number }) {
   const isNewest = useIsNewest();
-  const isReduced = useReducedMotion();
-  const { movingFaces } = resolveAppearance(useStore((st) => st.s.settings.appearance));
-  const mayLive = isNewest && movingFaces && !isReduced;
+  const mayMove = useFacesMove();
+  const mayLive = isNewest && mayMove;
   const [isLive, setLive] = useState(false);
   const stage = useRef<HTMLSpanElement>(null);
   const control = useRef<LiveFaceControl | null>(null);
-  const isLarge = size >= LOOKS_FROM_PX;
-  const look = useRef({ face, color, mood, isLarge });
+  const look = useRef({ face, color, life });
   useEffect(() => {
     if (!mayLive) return undefined;
     const own = startLiveFace(stage.current!, look.current, setLive);
@@ -53,19 +48,19 @@ export function LiveFace({ face, color, mood, size }: { face: FaceId; color: str
     };
   }, [mayLive]);
   useEffect(() => {
-    const next = { face, color, mood, isLarge };
+    const next = { face, color, life };
     const { current: last } = look;
     look.current = next;
-    if (last.face !== face || last.color !== color || last.mood !== mood) control.current?.show(next);
-  }, [face, color, mood, isLarge]);
+    if (last.face !== face || last.color !== color || last.life !== life) control.current?.show(next);
+  }, [face, color, life]);
   return (
     <>
-      <FacePicture face={face} color={color} mood={mood} size={size} isCovered={isLive} />
+      <Face face={face} color={color} life={life} size={size} moves isCovered={isLive} />
       <span
         ref={stage}
-        className={cx('live-face', isLive && 'is-live', !isLarge && 'live-face--small')}
-        onPointerEnter={isLarge ? () => control.current?.setNear(true) : undefined}
-        onPointerLeave={isLarge ? () => control.current?.setNear(false) : undefined}
+        className={cx('live-face', isLive && 'is-live')}
+        onPointerEnter={() => control.current?.setNear(true)}
+        onPointerLeave={() => control.current?.setNear(false)}
       />
     </>
   );

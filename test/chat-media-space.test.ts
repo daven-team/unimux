@@ -31,6 +31,8 @@ beforeAll(async () => {
     mc: {
       platform: 'win32', on: (channel: string, cb: () => void) => { listeners[channel] = cb; return () => undefined; },
       chat: { models: async () => ({ source: 'none', models: [] }), visible: () => undefined, read: vi.fn(), media: { usage, clear, removed } },
+      ledger: { costs: async () => ({}), report: async () => ({ totals: { tokens: 0 } }) },
+      routines: { list: async () => [] },
       applyStateEdit: () => new Promise(() => undefined),
     },
   });

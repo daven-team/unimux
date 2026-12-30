@@ -514,7 +514,7 @@ describe('the rail', () => {
   it('has every page under "...", and no tool', async () => {
     await click('rail-more');
     const rows = [...document.querySelectorAll<HTMLElement>('.shell-rail-more .ui-item-title')].map((el) => el.textContent);
-    expect(rows).toEqual(['Dashboard', 'Usage', 'Automations', 'Skills', 'Custom tools']);
+    expect(rows).toEqual(['Dashboard', 'Usage', 'Automations', 'Agents and skills', 'Custom tools']);
     const all = [...document.querySelectorAll<HTMLElement>('.shell-rail-more [data-ui-item-focus]')];
     all[0].focus();
     await press(all[0], 'ArrowDown');

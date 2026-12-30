@@ -1,0 +1,9 @@
+/* The page of the agents and skills (ReadyPage.tsx): its search field, and the grids of cards under their headings. */
+.ready-search { flex: 1 1 68px; max-width: 200px; }
+.ready-shelf { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
+.ready-shelf + .ready-shelf { margin-top: var(--space-4); }
+.ready-shelf > .ready-shelf__cards { display: grid; flex: none; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: var(--space-4) var(--space-5); padding: 0; overflow: visible; }
+/* The words beside it may fill their two lines. */
+.ready-card__add { margin-inline-start: var(--space-3); }
+.ready-own__off { color: var(--text-secondary); }
+.ready-own__trouble { color: var(--status-waiting); }

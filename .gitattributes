@@ -9,3 +9,6 @@
 
 # Pictures of the faces (resources/faces)
 *.webp binary
+
+# The sentences before a short speech (crates/unimux-voice/openers)
+*.wav binary

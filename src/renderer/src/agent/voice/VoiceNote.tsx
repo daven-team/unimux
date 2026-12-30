@@ -13,14 +13,14 @@ import { isComing, useVoicePacks } from './voiceStatus';
 import { faultWords, megabytes } from './voiceWords';
 import './voiceApp.css';
 
-/** The first download: that nothing leaves the computer, and over it how much there is to load, which a narrow composer has no room for. */
+/** The first download: that nothing leaves the computer, and over it how far it is, which a narrow composer has no room for. */
 function FirstUse({ use }: { use: VoiceUse }) {
   const { tr } = useI18n();
-  const { isLoading, words } = useVoiceLoad(use);
+  const { words } = useVoiceLoad(use);
   return (
     <div className="chat-composer__hint voice-hint voice-first" data-testid="voice-hint">
       {/* The line in the composer says it to a screen reader. */}
-      {isLoading && <div className="voice-first__size" aria-hidden="true">{words}</div>}
+      <div className="voice-first__words" aria-hidden="true">{words}</div>
       <div role="status">{tr('Głos działa na tym komputerze. Nagrania nigdzie nie trafiają.')}</div>
     </div>
   );
@@ -53,6 +53,7 @@ export function VoiceNote({ id }: { id: string }) {
   let hint = '';
   if (isEnding) hint = tr('Nagranie zatrzyma się za {seconds} s', { seconds });
   else if (note?.why === 'noWords') hint = tr('Nie usłyszałem słów. Powiedz to jeszcze raz.');
+  else if (note?.why === 'doubtful') hint = tr('Nie mam pewności, czy dobrze słyszę. Tekst jest w polu czatu.');
   else if (note?.why === 'hidden') hint = tr('Dyktowanie skończyło się, bo okno było ukryte.');
   else if (note?.why === 'micSilent') {
     const { key, params } = faultWords('micSilent', { name: note.name });
