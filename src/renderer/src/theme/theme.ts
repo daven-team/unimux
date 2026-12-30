@@ -1,44 +1,61 @@
 // The theme on the screen. The app tells every window which one is wanted (`set_theme` on the Rust side, from
 // `settings.appearance.theme`), so `prefers-color-scheme` is the choice of the user in every page: the styles and this file ask the
 // same question and cannot disagree. Dark is the theme without an answer.
-// In the windows of the app a new theme flows out from where it was chosen (theme/flow.ts). The old one is held on the screen until
-// its picture is taken, and so it is here: `currentTheme` and those who listen hear of the change at the same moment, all together.
+// In the windows of the app a new theme flows out from where it was chosen (theme/flow.ts). There the page does not follow the browser
+// by itself: it wears the theme it was given, and `currentTheme`, the styles and those who listen get the next one all together.
 import { useSyncExternalStore } from 'react';
 import type { ThemeName } from '../../../shared/appearance';
 
 const LIGHT = '(prefers-color-scheme: light)';
 
-/** How a change comes to the screen; `change` tells everybody and has to be called once, sooner or later. */
-type Carry = (next: ThemeName, change: () => void) => void;
-let carry: Carry = (_next, change) => change();
-/** For the start of a window: from now on `by` brings a new theme to the screen. */
-export const carryThemes = (by: Carry): void => { carry = by; };
+/** How a change comes to the screen; `change` makes it and has to be called once, sooner or later. */
+type Carry = (change: () => void) => void;
+/** Puts the colours of a theme on the page, whatever the browser says. */
+type Dress = (theme: ThemeName) => void;
+let carrier: { carry: Carry; dress: Dress } | null = null;
 
 const listeners = new Set<() => void>();
-/** The old theme, while a change of the browser is on its way to the screen. */
-let held: ThemeName | null = null;
+/** What the page wears, when it has a carrier. */
+let worn: ThemeName | null = null;
+/** A change is on its way to the screen: it asks for the wanted theme only when it is made. */
+let isUnderWay = false;
 let unwatch: (() => void) | null = null;
 
 const wanted = (): ThemeName => (typeof window.matchMedia === 'function' && window.matchMedia(LIGHT).matches ? 'light' : 'dark');
 
 /** The theme on the screen now. */
 export function currentTheme(): ThemeName {
-  return held ?? wanted();
+  return worn ?? wanted();
 }
 
-function change(): void {
-  const before = held;
-  held = null;
-  // There and back before anybody heard of it.
-  if (before === wanted()) return;
+function tell(): void {
   for (const listener of [...listeners]) listener();
 }
 
-function hear(): void {
-  if (held) return;
+function change(): void {
+  isUnderWay = false;
   const next = wanted();
-  held = next === 'light' ? 'dark' : 'light';
-  carry(next, change);
+  // There and back before anybody heard of it.
+  if (next === worn) return;
+  worn = next;
+  carrier!.dress(next);
+  tell();
+}
+
+function hear(): void {
+  if (!carrier) { tell(); return; }
+  if (isUnderWay || worn === wanted()) return;
+  isUnderWay = true;
+  carrier.carry(change);
+}
+
+/** For the start of a window: from now on the page wears what `dress` puts on, and `carry` brings a new theme to the screen. */
+export function carryThemes(carry: Carry, dress: Dress): void {
+  carrier = { carry, dress };
+  worn = wanted();
+  dress(worn);
+  // For as long as the page lives, also when nobody else listens: without this it would keep the theme it began with.
+  onThemeChange(() => undefined);
 }
 
 /** Calls `listener` after every change of the theme on the screen; returns the way to stop it. */

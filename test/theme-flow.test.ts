@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-// The theme that flows (theme/flow.ts): the old look is held until its picture is taken, everybody hears of the change once and then,
-// it starts where the user touched the app, and where nothing may move the change is made at once.
+// The theme that flows (theme/flow.ts): the page never follows the browser by itself, it changes when the picture of the old look is
+// taken, everybody hears of it once and then, it starts where the user touched the app, and where nothing may move it is made at once.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { reachableFrom } from './helpers/modules';
 
@@ -40,11 +40,14 @@ function startViewTransition(callback: () => void): ViewTransition {
 
 const { flowThemes, FLOW_MS } = await import('../src/renderer/src/theme/flow');
 const { currentTheme, onThemeChange } = await import('../src/renderer/src/theme/theme');
-flowThemes();
-
 const sheet = document.head.appendChild(document.createElement('style'));
 sheet.textContent = `:root { --flow-edge: 32px; } @media ${LIGHT} { :root { --x: 1; } } @media (max-width: 10px) { :root { --x: 2; } }`;
+flowThemes();
 const medias = () => [...sheet.sheet!.cssRules].flatMap((rule) => ('media' in rule ? [(rule as CSSMediaRule).media.mediaText] : []));
+/** What the page wears: the block of the light colours, and the fields and scrollbars of the browser. */
+const dress = () => [medias()[0], root.style.colorScheme];
+const DARK_ON = ['not all', 'dark'];
+const LIGHT_ON = ['all', 'light'];
 const settle = () => new Promise((done) => setTimeout(done, 0));
 const turn = (light: boolean) => { isLight = light; for (const l of [...queries]) l(); };
 const at = (el: Element, left: number, top: number, width: number, height: number) => { el.getBoundingClientRect = () => ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top }) as DOMRect; return el; };
@@ -54,7 +57,8 @@ let heard: string[] = [];
 let stop: () => void;
 const animate = vi.fn();
 beforeEach(() => {
-  isLight = false;
+  isCalm = true;
+  turn(false);
   isCalm = false;
   flows = [];
   heard = [];
@@ -71,25 +75,39 @@ afterEach(async () => {
 });
 
 describe('a new theme', () => {
+  it('finds a page that wears its theme by hand from the start, so no frame of the browser can be ahead of it', () => {
+    expect(dress()).toEqual(DARK_ON);
+    // The browser has the new theme and may draw with it before it tells the page.
+    isLight = true;
+    expect([dress(), currentTheme()]).toEqual([DARK_ON, 'dark']);
+  });
+
+  it('is also there when nobody else listens', () => {
+    stop();
+    isCalm = true;
+    turn(true);
+    expect([dress(), currentTheme()]).toEqual([LIGHT_ON, 'light']);
+  });
+
   it('is held back until the picture of the old one is taken, and then heard of once', async () => {
     turn(true);
-    expect([heard, currentTheme(), medias(), root.style.colorScheme]).toEqual([[], 'dark', ['not all', '(max-width: 10px)'], 'dark']);
+    expect([heard, currentTheme(), dress()]).toEqual([[], 'dark', DARK_ON]);
     expect(root.classList.contains('is-theme-flowing')).toBe(true);
     flows[0].callback();
-    expect([heard, currentTheme(), medias(), root.style.colorScheme]).toEqual([['light'], 'light', [LIGHT, '(max-width: 10px)'], '']);
+    expect([heard, currentTheme(), dress(), medias()[1]]).toEqual([['light'], 'light', LIGHT_ON, '(max-width: 10px)']);
     flows[0].finish();
     await settle();
-    expect([heard, root.className, root.style.cssText]).toEqual([['light'], '', '']);
+    expect([heard, root.className, root.style.cssText, dress()]).toEqual([['light'], '', 'color-scheme: light;', LIGHT_ON]);
   });
 
   it('holds the light colours when it goes to dark', async () => {
-    stop();
-    isLight = true;
-    stop = onThemeChange(() => heard.push(currentTheme()));
+    isCalm = true;
+    turn(true);
+    isCalm = false;
     turn(false);
-    expect([medias()[0], root.style.colorScheme, currentTheme()]).toEqual(['all', 'light', 'light']);
+    expect([dress(), currentTheme()]).toEqual([LIGHT_ON, 'light']);
     flows[0].callback();
-    expect([medias()[0], heard]).toEqual([LIGHT, ['dark']]);
+    expect([dress(), heard]).toEqual([DARK_ON, ['light', 'dark']]);
   });
 
   it('grows over the whole window and ends the transition itself', async () => {
@@ -108,35 +126,60 @@ describe('a new theme', () => {
     turn(true);
     flows[0].refuse();
     await settle();
-    expect([heard, medias()[0], root.className]).toEqual([['light'], LIGHT, '']);
+    expect([heard, dress(), root.className]).toEqual([['light'], LIGHT_ON, '']);
     turn(false);
     flows[1].callback();
     expect(heard).toEqual(['light', 'dark']);
     document.startViewTransition = () => { throw new Error('not now'); };
     turn(true);
-    expect([heard, medias()[0], root.className]).toEqual([['light', 'dark', 'light'], LIGHT, '']);
+    expect([heard, dress(), root.className]).toEqual([['light', 'dark', 'light'], LIGHT_ON, '']);
   });
 
   it('ends the one before it, and the last one wins', async () => {
     turn(true);
     flows[0].callback();
     turn(false);
-    expect([flows[0].isSkipped, medias()[0], currentTheme()]).toEqual([true, 'all', 'light']);
+    expect([flows[0].isSkipped, dress(), currentTheme()]).toEqual([true, LIGHT_ON, 'light']);
     // The end of the first one takes nothing from the second.
     flows[0].finish();
     await settle();
-    expect([root.classList.contains('is-theme-flowing'), medias()[0]]).toEqual([true, 'all']);
+    expect([root.classList.contains('is-theme-flowing'), dress()]).toEqual([true, LIGHT_ON]);
     flows[1].callback();
     flows[1].finish();
     await settle();
-    expect([heard, currentTheme(), medias()[0], root.className]).toEqual([['light', 'dark'], 'dark', LIGHT, '']);
+    expect([heard, currentTheme(), dress(), root.className]).toEqual([['light', 'dark'], 'dark', DARK_ON, '']);
+  });
+
+  it('does not wait for a picture that never comes, of the old look or of the new one', async () => {
+    vi.useFakeTimers();
+    try {
+      turn(true);
+      vi.advanceTimersByTime(500);
+      expect([heard, flows[0].isSkipped]).toEqual([[], false]);
+      vi.advanceTimersByTime(200);
+      expect([heard, dress(), flows[0].isSkipped]).toEqual([['light'], LIGHT_ON, true]);
+      // The browser comes with it later: it is no second change.
+      flows[0].callback();
+      expect(heard).toEqual(['light']);
+      turn(false);
+      flows[1].callback();
+      vi.advanceTimersByTime(700);
+      expect([heard, flows[1].isSkipped]).toEqual([['light', 'dark'], true]);
+      // One that flows has its time.
+      animate.mockImplementation(() => ({ pause() {}, play() {}, finished: new Promise(() => undefined) }));
+      turn(true);
+      flows[2].callback();
+      flows[2].ready();
+      await vi.advanceTimersByTimeAsync(700);
+      expect(flows[2].isSkipped).toBe(false);
+    } finally { vi.useRealTimers(); }
   });
 
   it('there and back before the picture is no change', async () => {
     turn(true);
     turn(false);
     flows[0].callback();
-    expect([flows.length, heard, currentTheme(), medias()[0]]).toEqual([1, [], 'dark', LIGHT]);
+    expect([flows.length, heard, currentTheme(), dress()]).toEqual([1, [], 'dark', DARK_ON]);
   });
 });
 
@@ -172,7 +215,7 @@ describe('it starts', () => {
 });
 
 describe('nothing flows, and the change is made at once', () => {
-  const isAtOnce = () => { turn(true); expect([flows.length, heard, medias()[0], root.className]).toEqual([0, ['light'], LIGHT, '']); };
+  const isAtOnce = () => { turn(true); expect([flows.length, heard, dress(), root.className]).toEqual([0, ['light'], LIGHT_ON, '']); };
 
   it('with reduced motion', () => { isCalm = true; isAtOnce(); });
   it('under the start screen', () => { document.body.innerHTML = '<div id="opening"></div>'; isAtOnce(); });
@@ -180,10 +223,17 @@ describe('nothing flows, and the change is made at once', () => {
   it('on macOS', () => { mc.platform = 'darwin'; try { isAtOnce(); } finally { mc.platform = 'win32'; } });
   it('in a hidden window', () => { shown(false); try { isAtOnce(); } finally { shown(true); } });
 
-  it('a window that goes away ends it', () => {
+  it('a window that goes away ends it, with the whole change made', async () => {
     turn(true);
     shown(false);
     expect(flows[0].isSkipped).toBe(true);
+    // The browser still makes the change of a transition that is skipped; what comes while the window is away is made at once.
+    flows[0].callback();
+    flows[0].finish();
+    await settle();
+    expect([dress(), currentTheme(), root.className]).toEqual([LIGHT_ON, 'light', '']);
+    turn(false);
+    expect([flows.length, dress(), currentTheme()]).toEqual([1, DARK_ON, 'dark']);
     shown(true);
   });
 

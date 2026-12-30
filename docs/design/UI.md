@@ -2,7 +2,8 @@
 
 One quiet, neutral look in a dark and a light theme: grey surfaces, thin lines, a black (in dark: white) main button, colour only
 where it says something. The model is shadcn/ui neutral; the parts are our own. The theme follows the system
-(`prefers-color-scheme`), and there is no second switch in the code.
+(`prefers-color-scheme`), and there is no second setting for it. The windows of the app put it on by hand (`theme/flow.ts`), so ask
+`theme/theme.ts` in code, never the media query.
 
 - Tokens: `src/renderer/src/theme/tokens.css`. `:root` has the structure and the dark theme, one media query the light one.
   Never a colour, size or radius by value. Code that counts with a height reads `theme/sizes.gen.ts` (`node scripts/gen-tokens.mjs`).
@@ -49,7 +50,7 @@ Three steps, no fourth:
 | A tree, rows of data | `TreeRow` | `selected` fills it; `aria-current` (open beside the list) makes the name stronger, without a fill |
 | Rows a virtual list positions itself | the class `ui-row` | It has the hover, chosen and focus looks and no height |
 | The name of a group | `SectionLabel` | |
-| The head of a panel, of the work, of a page | `PanelHeader`, `WorkHead`, `PageFrame` | One of each in its place, never a line under it. `PanelHeader` takes a way back (`lead`) and words after the name (`extra`) |
+| The head of a panel, of the work, of a page | `PanelHeader`, `WorkHead`, `PageFrame` | One of each in its place, never a line under it. `PanelHeader` takes a way back (`lead`) and words after the name (`extra`). `PageFrame start`: views of the page and their search, which keep their place when the main button changes |
 | A box of facts or settings | `Card` | One line, radius 12, no shadow, never a card in a card. Own markup takes the class `ui-card`: in light only the line shows it |
 | Code, a command, raw output | `CodeBox` | `onPage` where it stands on the page itself |
 | What scrolls between a title and buttons | the class `ui-scroll-edges` | A line where there is more. With `ui-scroll-edges--top` only under the title: the part ends at the edge of its window |

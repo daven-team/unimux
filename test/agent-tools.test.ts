@@ -3,7 +3,7 @@
 // the focus back, SFTP has its room; and the menus of the title bar, the first of which is the logo.
 import { act } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { axeViolations, mount, press, type Mounted } from './helpers/dom';
+import { axeViolations, hover, mount, press, type Mounted } from './helpers/dom';
 
 vi.mock('../src/renderer/src/terminals/TerminalManager', () => ({ terminals: new Proxy({}, { get: () => () => undefined }), statusLog: { size: 0 } }));
 
@@ -158,5 +158,55 @@ describe('the menus of the title bar', () => {
     logo.focus();
     await press(logo, 'Enter');
     expect(labels()).toHaveLength(4);
+  });
+
+  it('in a narrow window the menu of the logo has the other three in it, for the mouse and the keys', async () => {
+    let isNarrow = false;
+    const queries = new Set<() => void>();
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      get matches() { return query.includes('max-width') && isNarrow; },
+      addEventListener: (_: string, l: () => void) => { if (query.includes('max-width')) queries.add(l); },
+      removeEventListener: (_: string, l: () => void) => queries.delete(l),
+    }));
+    const resize = (next: boolean) => run(() => { isNarrow = next; for (const l of [...queries]) l(); });
+    await mounted.unmount();
+    mounted = await mount(h(Screen));
+    const titles = () => [...document.querySelectorAll('[role="menubar"] > [role="menuitem"]')].map((el) => (el as HTMLElement).dataset.menu);
+    const rows = (menu: Element) => [...menu.querySelectorAll<HTMLElement>('[role="menuitem"]')].map((el) => el.dataset.action);
+    const menus = () => [...document.querySelectorAll('.ui-menu')];
+    const focused = () => (document.activeElement as HTMLElement).dataset.action;
+    try {
+      expect(titles()).toEqual(['app', 'file', 'edit', 'view']);
+      // Zoomed in from the View menu by key: its title goes, and the keyboard stays in the bar.
+      const view = document.querySelector<HTMLElement>('[data-menu="view"]')!;
+      view.focus();
+      await press(view, 'Enter');
+      expect(menus()).toHaveLength(1);
+      view.focus();
+      await resize(true);
+      const logo = $('brand-trigger')!;
+      expect([titles(), menus().length, document.activeElement]).toEqual([['app'], 0, logo]);
+
+      await press(logo, 'Enter');
+      expect(rows(menus()[0])).toEqual(['file', 'edit', 'view', 'news', 'check-updates', 'settings', 'quit']);
+      await vi.waitFor(() => expect(focused()).toBe('file'));
+      // Right opens the menu that is chosen, Left goes back out of it.
+      await press(document.activeElement!, 'ArrowDown');
+      await press(document.activeElement!, 'ArrowDown');
+      await press(document.activeElement!, 'ArrowRight');
+      expect(rows(menus()[1])).toEqual(appMenu.menuItems('view').flatMap((item: any) => item.id ?? []));
+      await vi.waitFor(() => expect(focused()).toBe('sidebar'));
+      await press(document.activeElement!, 'ArrowRight');
+      expect([menus().length, focused()]).toEqual([2, 'sidebar']);
+      await press(document.activeElement!, 'ArrowLeft');
+      expect([menus().length, focused()]).toEqual([1, 'view']);
+      await hover(menus()[0].querySelector('[data-action="edit"]')!);
+      expect(rows(menus()[1])).toContain('selectAll');
+
+      await resize(false);
+      expect([titles(), menus().length]).toEqual([['app', 'file', 'edit', 'view'], 0]);
+    } finally {
+      vi.stubGlobal('matchMedia', undefined);
+    }
   });
 });

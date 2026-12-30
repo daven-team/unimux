@@ -6,7 +6,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Icon } from './Icon';
 import { useLayer } from './layers';
-import { placePopover, type Placement } from './Popover';
+import { placePopover, POPOVER_GAP, type Placement } from './Popover';
 import { useUiText } from './text';
 import type { CommonProps, MenuItem } from './types';
 import { cx } from './cx';
@@ -31,6 +31,8 @@ export type MenuProps = CommonProps & {
   autoFocus?: 'menu' | 'first' | 'none';
   /** Left and Right that have nothing to do in the menu (a menu bar moves to its neighbouring menu). */
   onSide?: (dir: -1 | 1) => void;
+  /** For a menu that opened without a press: it would lie over the row it belongs to, and the press meant for the row would land in it. */
+  onCovers?: () => void;
   /** Gallery only: drawn in place, without the Esc layer and without taking the focus. */
   inline?: boolean;
   /** Items (by id) drawn in their hover or keyboard focus state: in the gallery, and the one Enter picks while a field keeps the focus. */
@@ -47,12 +49,14 @@ const ITEMS = '[role^="menuitem"]:not([aria-disabled="true"])';
 type OpenSub = { index: number; anchor: DOMRect; focus: boolean };
 
 /** One menu. A floating one (with `anchor`) places itself; otherwise it lays out in place (inside a Popover, the gallery). */
-export function Menu({ items, onClose, ariaLabel, anchor = null, placement = 'bottom-start', autoFocus = 'menu', onSide, inline = false, demoStates, contextTestIds = false, testId, className }: MenuProps) {
+export function Menu({ items, onClose, ariaLabel, anchor = null, placement = 'bottom-start', autoFocus = 'menu', onSide, onCovers, inline = false, demoStates, contextTestIds = false, testId, className }: MenuProps) {
   const tr = useUiText();
   const id = useId();
   const ref = useRef<HTMLDivElement>(null);
   const close = useRef(onClose);
   close.current = onClose;
+  const covers = useRef(onCovers);
+  covers.current = onCovers;
   useLayer(!inline, () => close.current('escape'));
   const floating = !inline && anchor !== null;
   const [position, setPosition] = useState<{ x: number; y: number } | null>(null);
@@ -66,6 +70,7 @@ export function Menu({ items, onClose, ariaLabel, anchor = null, placement = 'bo
     const top = anchor.top >= bar ? bar : 0;
     el.style.setProperty('--menu-top', `${top}px`);
     const at = placePopover(anchor, { width: el.offsetWidth, height: el.offsetHeight }, { width: window.innerWidth, height: window.innerHeight, top }, placement);
+    if (covers.current && at.x < anchor.right - POPOVER_GAP && at.x + el.offsetWidth > anchor.left + POPOVER_GAP) { covers.current(); return; }
     setPosition({ x: at.x, y: at.y });
   }, [floating, anchor, placement]);
 
@@ -230,6 +235,7 @@ export function Menu({ items, onClose, ariaLabel, anchor = null, placement = 'bo
           anchor={sub.anchor}
           placement="right-start"
           autoFocus={sub.focus ? 'first' : 'none'}
+          onCovers={sub.focus ? undefined : () => setSub(null)}
           onClose={(reason, isPointer) => (reason === 'escape' ? closeSub(sub.index, true) : close.current(reason, isPointer))}
           onSide={(dir) => (dir < 0 ? closeSub(sub.index, true) : onSide?.(dir))}
           testId={contextTestIds ? 'context-menu-sub' : undefined}
