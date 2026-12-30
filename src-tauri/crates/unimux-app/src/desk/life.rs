@@ -858,7 +858,7 @@ impl Life {
         let Kind::Island(n) = kind else { return };
         let isle = &mut self.islands[usize::from(n)];
         if isle.stands == stands {
-            isle.on_top = Some(now).filter(|_| is);
+            isle.on_top = is.then_some(now);
         }
     }
 

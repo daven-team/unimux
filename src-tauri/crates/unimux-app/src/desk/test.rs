@@ -20,6 +20,8 @@ pub struct Test {
     menus: Mutex<Vec<Value>>,
     changes: Mutex<Vec<Value>>,
     pick: Mutex<Option<Option<usize>>>,
+    /// Whether the pill of the control counts as seen.
+    pub is_control_up: std::sync::atomic::AtomicBool,
 }
 
 impl Test {
@@ -54,8 +56,8 @@ impl Test {
     /// Changes what the desktop looks like: `monitors`, each with `at`, `work` (`x, y, width, height`, the same without) and
     /// `scale`, the first one the main one; `scale` for every screen; `top`: the highest window is in front and nobody locked
     /// the computer, for a run on a desktop of its own, where Windows says neither, unless `locked`, `presenting` or `game` say so.
-    /// `shell`: this process plays the windows of the system. Without `monitors` such a run has the main
-    /// display alone, whatever stands on the desk.
+    /// `shell`: this process plays the windows of the system. Without `monitors` such a run has the main display alone, whatever
+    /// stands on the desk.
     pub fn paint(&self, sky: &mut super::life::Sky) {
         let told = self.sky.lock();
         if let Some(all) = told["monitors"].as_array() {
@@ -197,5 +199,7 @@ pub async fn bridge(
         let all = Kind::ALL.map(|kind| (kind.label().trim_start_matches("desk-").to_string(), super::window::look(kind)));
         let _ = tell.send(all.into_iter().collect::<serde_json::Map<_, _>>().into());
     };
-    Ok(on_ui(app, look).await.unwrap_or_default())
+    let mut all = on_ui(app, look).await.unwrap_or_default();
+    all["controlUp"] = json!(ctx.desk.test.is_control_up.load(std::sync::atomic::Ordering::Acquire));
+    Ok(all)
 }

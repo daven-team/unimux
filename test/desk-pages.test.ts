@@ -261,13 +261,12 @@ describe('the pages of the dock and the island', () => {
   it('lies where Rust has it in a window with room for a chat, also the face that looks out', async () => {
     const page = await open('dock');
     const [view, panel, note] = ['view', 'panel', 'note'].map((id) => page.getElementById(id)!);
-    vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(568);
     vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockReturnValue(76);
     post(joined);
     expect([view.style.top, view.style.height, note.style.top]).toEqual(['160px', '248px', '284px']);
     post({ ...dock({ ...views.dock.peek, leaving: true }), strip: joined.strip });
     // Seat 48, 20 around it: from 216 to 304 of 568.
-    expect(panel.style.clipPath).toBe('inset(216px 0px 264px)');
+    expect(panel.style.clipPath).toBe('inset(216px 0px calc(100% - 304px))');
     post({ ...dock(views.dock.peek), strip: joined.strip });
     expect(panel.style.clipPath).toBe('inset(0px)');
     vi.restoreAllMocks();
@@ -289,11 +288,9 @@ describe('the pages of the dock and the island', () => {
     const page = await open('island');
     post(island(views.island.rest));
     said = [];
-    vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(440);
-    vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(576);
     post({ ...island({ ...views.island.control, chat: true, v: 13 }), box: { x: 20, y: 8, width: 400, height: 560 } });
     expect([document.body.className, at('control-pill')!.textContent]).toEqual(['is-growing has-chat', 'Claude używa: Notatnik']);
-    expect(page.getElementById('view')!.style.clipPath).toBe('inset(8px 20px round 20px)');
+    expect(page.getElementById('view')!.style.clipPath).toBe('inset(8px calc(100% - 420px) calc(100% - 568px) 20px round 20px)');
     click(at('control-stop'));
     expect(said).toEqual([{ what: 'drawn', v: 13 }, { what: 'stop' }] satisfies IslandWord[]);
     vi.restoreAllMocks();
@@ -388,6 +385,39 @@ describe('the pages of the dock and the island', () => {
     post({ ...island(views.island.asks), box: { x: 95, y: 8, width: 250, height: 32 } });
     expect(said).toEqual([{ what: 'size', v: 3, width: 249, height: 32 }, { what: 'drawn', v: 3 }] satisfies IslandWord[]);
     drawn.mockRestore();
+  });
+
+  it('comes only once it has its own shape, and all the same when nobody gives it one', async () => {
+    vi.useFakeTimers();
+    try {
+      await open('island');
+      sized({ '.pill': [248.375, 32] });
+      const isAway = () => document.body.classList.contains('is-away');
+      const comes = (width: number) => post({ ...island(views.island.asks), box: { x: 0, y: 8, width, height: 32 } });
+      for (const other of [80, 330]) {
+        comes(other);
+        expect(isAway(), `${other}`).toBe(true);
+        comes(250);
+        expect(isAway()).toBe(false);
+        // Another shape while it is there sends it nowhere.
+        comes(other);
+        expect(isAway()).toBe(false);
+        post({ event: 'desk:leave' });
+      }
+      comes(330);
+      vi.advanceTimersByTime(119);
+      expect(isAway()).toBe(true);
+      vi.advanceTimersByTime(1);
+      expect(isAway()).toBe(false);
+      // Sent away while it waits, it stays away.
+      post({ event: 'desk:leave' });
+      comes(330);
+      post({ event: 'desk:leave' });
+      vi.advanceTimersByTime(1000);
+      expect(isAway()).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('keeps what lies under the pointer when only the outline changes', async () => {

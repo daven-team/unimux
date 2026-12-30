@@ -1229,8 +1229,11 @@ mod run {
             self.lay(ctx, now);
             next = next.into_iter().chain(self.lay.due()).min();
             next = next.into_iter().chain(self.look_above(now)).min();
+            let is_control_up = self.life.is_control_up(now);
+            #[cfg(feature = "test-bridge")]
+            ctx.desk.test.is_control_up.store(is_control_up, Ordering::Release);
             if let Some(control) = crate::control::of(ctx) {
-                control.pill_is(self.life.is_control_up(now));
+                control.pill_is(is_control_up);
             }
             let own = self.island.due(epoch).into_iter().chain(self.popups.due(epoch));
             next.into_iter().chain(own.map(|at| now + at - epoch)).min()
