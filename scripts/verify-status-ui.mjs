@@ -162,7 +162,8 @@ try {
   };
 
   const expectMark = async (wanted, label, ms = 5000) => {
-    for (const testId of [`workspace-tab-${tabId}`, `project-item-${projectId}`]) {
+    // A grid that is listed under its project has the mark itself, and the row of the project repeats nothing.
+    for (const testId of [`workspace-tab-${tabId}`, `project-grid-${tabId}`]) {
       try { await until(`${mark(testId)} ${wanted}`, label, ms); note(`OK     ${label}`); }
       catch { failures.push(`${label}: ${testId} had ${JSON.stringify(await evaluate(mark(testId)))}`); note(`FAIL   ${label}`); }
     }
