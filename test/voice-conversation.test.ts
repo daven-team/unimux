@@ -146,8 +146,8 @@ afterEach(async () => {
 const settle = async () => { for (let i = 0; i < 20; i++) { await new Promise((resolve) => setImmediate(resolve)); await pass(); } };
 const begin = async () => { talk.startTalk(threadId); await settle(); };
 /** The whole press of the key. */
-async function speak(text: string) {
-  words = { ok: true, text };
+async function speak(text: string, isDoubtful = false) {
+  words = { ok: true, text, ...isDoubtful && { isDoubtful: true } };
   emit('voice:key', true);
   await pass();
   loud();
@@ -298,6 +298,25 @@ describe('a spoken conversation', () => {
       expect(said()).toEqual(['Oprowadzam po projekcie.']);
       await speak('Dziękuję, dalej.');
       expect([send.mock.calls.map(([id]) => id), contentOf(key).text]).toEqual([[threadId], '']);
+    });
+
+    it('begins with the first sentence that is sure, and keeps the doubtful ones before it', async () => {
+      const [{ changeContent, takeLater }, { noteBegun }, { setLibraryChatTarget }] = [await load('agent/composerContent'), await load('agent/sendMessage'), await load('library/chatTarget')];
+      const insert = vi.fn(() => changeContent(key, { text: '', starting: true }));
+      setLibraryChatTarget({ threadId: key, insert });
+      await start();
+      for (const text of ['Ха купса', 'клей']) {
+        await speak(text, true);
+        expect([insert.mock.calls.length, state().hint]).toEqual([0, 'doubtful']);
+      }
+      expect(contentOf(key).text).toBe('Ха купса клей');
+      await speak('Hej, kup se klej.');
+      expect([insert.mock.calls, contentOf(key).text]).toEqual([[['Hej, kup se klej.', { send: true }]], '']);
+      expect(takeLater(key)).toBe('Ха купса клей');
+      act(() => { noteBegun(key, threadId); changeContent(key, { starting: false }); });
+      setLibraryChatTarget(null);
+      await pass();
+      expect([useVoice.getState().talk, state().hint]).toEqual([threadId, null]);
     });
 
     it('goes along to another agent or project', async () => {

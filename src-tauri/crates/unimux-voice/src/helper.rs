@@ -209,7 +209,12 @@ fn hear_all(mut ear: impl Ear, asks: &Receiver<ForEar>, out: &Out<impl Write>, s
                 Told::Heard { speech: heard.speech_ms, silence: heard.silence_ms }
             }),
             Ask::Hear { session, speech } => open.get_mut(&session).ok_or(No::Gone).and_then(|of| {
-                of.speech = speech;
+                if of.speech != speech {
+                    // Parts are heard while the user speaks, before the page tells that they chose another language. What has
+                    // letters that one of the two does not have may be spoiled by the wrong one.
+                    of.turn.hear_again(|heard| heard.is_doubtful || steer::is_doubtful(&heard.text, &speech));
+                    of.speech = speech;
+                }
                 load(&mut ear, &of.hear, &of.speech)?;
                 of.turn.text(|sound| steer::hear(|sound| ear.listen(sound), sound, &of.speech)).map(Told::Text)
             }),
@@ -285,9 +290,13 @@ mod tests {
     use crate::steer::Token;
 
     /// An ear whose model and detector fail as often as they are told to.
+    #[derive(Default)]
     struct Weak {
         loads: Arc<Mutex<usize>>,
         detectors: usize,
+        /// How often it listened, and the word it hears besides the length.
+        listens: Arc<Mutex<usize>>,
+        word: &'static str,
     }
 
     struct Loud;
@@ -313,7 +322,8 @@ mod tests {
             fails(&mut self.detectors).map(|()| Box::new(Loud) as Box<dyn Detector>)
         }
         fn listen(&mut self, sound: &[f32]) -> Result<Said, No> {
-            let text = format!("{}s", sound.len() / RATE as usize);
+            *self.listens.lock() += 1;
+            let text = format!("{}{}s", self.word, sound.len() / RATE as usize);
             Ok(Said { tokens: vec![Token { text: text.clone(), at: 0.0, sure: 0.0 }], text })
         }
     }
@@ -347,21 +357,19 @@ mod tests {
         }
 
         fn open(&mut self, session: u64) -> Told {
-            self.ask(
-                Ask::Open {
-                    session,
-                    hear: HearAt { model: crate::HearModel::Ultra, folder: String::new() },
-                    speech: Speech::auto(),
-                },
-                &[],
-            )
+            self.open_for(session, Speech::auto())
+        }
+
+        fn open_for(&mut self, session: u64, speech: Speech) -> Told {
+            let hear = HearAt { model: crate::HearModel::Ultra, folder: String::new() };
+            self.ask(Ask::Open { session, hear, speech }, &[])
         }
     }
 
     #[test]
     fn a_model_that_does_not_load_while_somebody_speaks_leaves_no_hole_in_the_text() {
         let loads = Arc::new(Mutex::new(usize::MAX));
-        let mut helper = Helper::new(Weak { loads: loads.clone(), detectors: 0 }, 60_000);
+        let mut helper = Helper::new(Weak { loads: loads.clone(), ..Weak::default() }, 60_000);
         assert_eq!(helper.open(1), Told::Done);
         // Two parts are complete, and something comes after them.
         for _ in 0..45 {
@@ -377,8 +385,32 @@ mod tests {
     }
 
     #[test]
+    fn a_part_heard_in_advance_follows_the_language_that_was_chosen_since() {
+        let speech = |language: &str| Speech { language: language.into(), system: vec!["pl".into()] };
+        // What the first part takes in the language of before, and how often is listened in all.
+        for (word, before, now, first, all) in
+            [("Prüfung", "pl", "de", 2, 4), ("żółć", "de", "pl", 2, 4), ("test", "pl", "de", 1, 2)]
+        {
+            let listens = Arc::new(Mutex::new(0));
+            let mut helper = Helper::new(Weak { listens: listens.clone(), word, ..Weak::default() }, 60_000);
+            helper.open_for(1, speech(before));
+            for _ in 0..26 {
+                helper.ask(Ask::Feed { session: 1 }, &vec![5000; RATE as usize]);
+            }
+            let begun = Instant::now();
+            while *listens.lock() < first {
+                assert!(begun.elapsed() < Duration::from_secs(5), "nothing is heard in advance");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            let Told::Text(heard) = helper.ask(Ask::Hear { session: 1, speech: speech(now) }, &[]) else { panic!("no text") };
+            assert!(!heard.is_doubtful && heard.text.matches(word).count() == 2, "{heard:?}");
+            assert_eq!(*listens.lock(), all, "{word}");
+        }
+    }
+
+    #[test]
     fn a_session_that_could_not_be_opened_does_not_keep_it_running() {
-        let mut helper = Helper::new(Weak { loads: Arc::default(), detectors: 1 }, 300);
+        let mut helper = Helper::new(Weak { detectors: 1, ..Weak::default() }, 300);
         assert_eq!(helper.open(1), Told::No(No::Failed));
         // One that is open does.
         assert_eq!(helper.open(2), Told::Done);
@@ -408,7 +440,7 @@ mod tests {
 
     #[test]
     fn between_two_pieces_there_is_a_rest_and_no_hole_and_all_are_as_loud() {
-        let first = "To jest pierwsze zdanie, które ktoś czyta na głos. ".repeat(4);
+        let first = "To jest pierwsze zdanie, które ktoś czyta na głos. ".repeat(2);
         let text = format!("{first}Czy to drugie jest krótsze i po nim jest cisza? {first}");
         let line = Line { text, language: "pl".into(), voice: 0, speed: 1.0, steps: 8 };
         let (rate, sound) = make(&mut Slow, "", &line, || false).unwrap();

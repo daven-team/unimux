@@ -1,5 +1,5 @@
 /* The bar of a spoken conversation (VoiceBar.tsx). What it says changes; the buttons beside that keep their places. */
-:root { --voice-foot: 44px; --voice-foot-side: 108px; }
+:root { --voice-foot: 44px; --voice-foot-side: 118px; }
 
 /* In its chat: a pill in the middle over the message field. Its corners stay when a line stands under the row. */
 .voice-place { flex: none; }
@@ -28,7 +28,7 @@
 
 /* On every other page: a small pill at the foot of the window. The bar of the window is as high as its room there, and Settings end
    over it (statusBar.css, settingsScreen.css), so it lies on nothing. On both sides it leaves room for the buttons of that bar, in
-   the longest language too, and gets narrower instead. Under the menus and the dialogs. */
+   the longest language too and with the dot of unread news, and gets narrower instead. Under the menus and the dialogs. */
 .voice-float { position: fixed; right: 0; bottom: 0; left: 0; z-index: calc(var(--z-sticky) + 1); display: flex; align-items: center; justify-content: center; box-sizing: border-box; height: var(--voice-foot); padding: 0 var(--voice-foot-side); pointer-events: none; }
 .voice-float > .voice-box { min-width: 0; }
 .voice-bar.is-small { position: static; width: 540px; border-radius: var(--radius-pill); pointer-events: auto; }

@@ -1523,7 +1523,7 @@ describe('composer of a draft', () => {
   it('begins a chat with what was said and tells which one it became', async () => {
     const key = 'draft:builtin:claude:p';
     const became = vi.fn();
-    const say = async (text: string) => { let is; await act(async () => { is = await speech.sendFromVoice(key, text, became); }); return is; };
+    const say = async (text: string) => { let is; await act(async () => { is = await speech.sendFromVoice(key, text, { onBegun: became }); }); return is; };
     // Its composer is not on the screen: the text waits there.
     expect([await say('early'), contentOf(key).text, onFirstSend.mock.calls]).toEqual([false, 'early', []]);
     await mounted.rerender(element({ draft }));
@@ -1535,6 +1535,31 @@ describe('composer of a draft', () => {
     onFirstSend.mockImplementationOnce(async (_input: object, onOpen: (id: string) => void) => { onOpen('t-new'); return 't-new'; });
     expect([await say('hello'), field().value, became.mock.calls]).toEqual([true, '', [['t-new']]]);
     expect(onFirstSend.mock.lastCall![0]).toEqual(input('hello'));
+  });
+
+  it('begins without a text that may have been heard wrong, which goes on in the field of the thread', async () => {
+    const key = 'draft:builtin:claude:p';
+    const say = (text: string) => act(async () => { await speech.sendFromVoice(key, text, { doubted: 'maybe' }); });
+    await mounted.rerender(element({ draft }));
+    // The user has written on: all of it is theirs.
+    await write('maybe not');
+    await say('mine');
+    expect([field().value, onFirstSend.mock.calls]).toEqual(['maybe not mine', []]);
+    await write('maybe');
+    onFirstSend.mockRejectedValueOnce(new ChatRequestError({ code: 'busy', message: 'x' }));
+    await say('refused');
+    expect(field().value).toBe('refused\nmaybe');
+    await write('maybe');
+    const begun = `c${++threads}`;
+    onFirstSend.mockImplementationOnce(async (_input: object, onOpen: (id: string) => void) => { onOpen(begun); return begun; });
+    await say('sure');
+    expect([onFirstSend.mock.lastCall![0], field().value]).toEqual([input('sure'), '']);
+    // Said while the user is on another page: neither text takes the place of the other.
+    const { insertInto } = await import(/* @vite-ignore */ `${src}agent/composerInsert`);
+    await act(async () => insertInto(begun, 'more', null));
+    await show(begun);
+    await mounted.rerender(element({ threadId: begun }));
+    expect(field().value).toBe('maybe more');
   });
 
   it('starts the thread once and has the message in the chat until it started', async () => {

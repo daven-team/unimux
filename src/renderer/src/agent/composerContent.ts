@@ -105,10 +105,10 @@ export const isDraftKey = (key: string): boolean => key.startsWith('draft:');
 
 export const contentOf = (key: string): ComposerContent => useContents.getState()[key] ?? EMPTY;
 
-/** Whether nothing is written in a composer, on its way from it or about to come into it. */
-export function isEmptyContent(key: string): boolean {
+/** Whether nothing is written in a composer, on its way from it or about to come into it. `but`: a text that does not count. */
+export function isEmptyContent(key: string, but = ''): boolean {
   const { text, attachments, quotes = [], sending, starting, leaving } = contentOf(key);
-  return text.trim() === '' && quotes.length === 0 && attachments.length === 0 && !sending && !starting && !leaving && !isAdding(contentOf(key));
+  return (text.trim() === '' || text === but) && quotes.length === 0 && attachments.length === 0 && !sending && !starting && !leaving && !isAdding(contentOf(key));
 }
 
 export const useComposerContent = (key: string): ComposerContent => useContents((all) => all[key] ?? EMPTY);

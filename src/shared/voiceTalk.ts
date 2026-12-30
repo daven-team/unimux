@@ -89,8 +89,8 @@ export type TalkEffect =
   | { do: 'hear'; turn: number }
   /** To the agent, or to the question the user spoke to. */
   | { do: 'send'; text: string }
-  /** Into the field. `isReply`: still for the question the user spoke to, once they send it. */
-  | { do: 'keep'; text: string; isReply?: true }
+  /** Into the field. `isReply`: still for the question the user spoke to, once they send it. `isDoubtful`: it may have been heard wrong. */
+  | { do: 'keep'; text: string; isReply?: true; isDoubtful?: true }
   | { do: 'begin' }
   /** Says what waits for the user. */
   | { do: 'tell'; ask: Ask }
@@ -199,7 +199,7 @@ function text(s: TalkState, words: string, read: readonly string[], isDoubtful: 
   }
   const tell: TalkEffect[] = s.ask && s.isAskNew ? [{ do: 'tell', ask: s.ask }] : [];
   // Nothing that may be wrong goes out by itself. The agent heard no new word, so what is read goes on.
-  if (isDoubtful) return [{ ...s, ...NO_SPEECH, breaks: 0, hint: 'doubtful', isAskNew: false }, [FORGET, { do: 'keep', text: words, ...!s.isCut && { isReply: true } }, ...tell]];
+  if (isDoubtful) return [{ ...s, ...NO_SPEECH, breaks: 0, hint: 'doubtful', isAskNew: false }, [FORGET, { do: 'keep', text: words, isDoubtful: true, ...!s.isCut && { isReply: true } }, ...tell]];
   return [
     { ...s, ...NO_SPEECH, breaks: 0, hint: s.isCut ? 'notSent' : null, isAskNew: false },
     // What waits for the user on the screen is said, whatever they said meanwhile.

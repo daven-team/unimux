@@ -228,8 +228,11 @@ describe('the line under the field', () => {
     voice.setState({ loading: { key: 't', use: 'dictation' } });
     await have({ 'parakeet-ultra': { state: 'loading', done: 210e6 } });
     await show('VoiceNote', { id: 't' });
-    // The size is for a narrow composer, which has no room for it (voiceApp.css).
-    expect(document.querySelector('.voice-first__size')!.textContent!.replaceAll('\u00a0', ' ')).toBe('Pobieram głos: 210 z 672 MB');
+    // The words are for a narrow composer, which has no room for them (voiceApp.css).
+    const words = () => document.querySelector('.voice-first__words')?.textContent!.replaceAll('\u00a0', ' ');
+    expect(words()).toBe('Pobieram głos: 210 z 672 MB');
+    await have({ 'parakeet-ultra': { state: 'checking', done: 672e6 } });
+    expect(words()).toBe('Sprawdzam pliki');
     expect(q('voice-hint').querySelector('[role=status]')!.textContent).toBe('Głos działa na tym komputerze. Nagrania nigdzie nie trafiają.');
     await view!.rerender(react.createElement(parts.VoiceNote, { id: 'other' }));
     expect(q('voice-hint')).toBeNull();
