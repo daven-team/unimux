@@ -72,9 +72,15 @@ fn say(session: u64, text: &str) -> Say {
     Say { session, text: text.into(), language: "pl".into(), speaker, speed: 1.0 }
 }
 
+/// Elsewhere a program that ended is listed until the next one starts or unimux ends.
+fn is_only_a_record(pid: u32) -> bool {
+    let state = || std::process::Command::new("ps").args(["-o", "stat=", "-p", &pid.to_string()]).output();
+    cfg!(unix) && state().is_ok_and(|told| told.stdout.trim_ascii().starts_with(b"Z"))
+}
+
 async fn is_gone(pid: u32) -> bool {
     for _ in 0..100 {
-        if !unimux_exec::process_alive(pid) {
+        if !unimux_exec::process_alive(pid) || is_only_a_record(pid) {
             return true;
         }
         tokio::time::sleep(Duration::from_millis(30)).await;

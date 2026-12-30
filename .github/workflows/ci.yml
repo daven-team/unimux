@@ -99,10 +99,18 @@ jobs:
       - uses: taiki-e/install-action@ddbdb3c12fbe943b2930a6348dda5ca57d70454f # v2.90.18
         with:
           tool: cargo-nextest
+      # The rules of the release without its link time optimisation, which takes an hour for the test programs alone. The
+      # packages below are built with it, and the Windows one is installed and started.
       - run: cargo nextest run --workspace --release --profile ci
         working-directory: src-tauri
+        env:
+          CARGO_PROFILE_RELEASE_LTO: 'off'
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
       - run: cargo test --workspace --release --doc
         working-directory: src-tauri
+        env:
+          CARGO_PROFILE_RELEASE_LTO: 'off'
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
 
   # Tag runs can only read caches saved on main, and the build jobs never run on main: without this job every release would
   # start with a cold Rust build. It fills the same cache entries as the build jobs (same shared key) with the release

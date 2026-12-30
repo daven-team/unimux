@@ -8,7 +8,6 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-use unimux_exec::{ExecOptions, Program};
 use unimux_git::paths::realpath_native;
 use unimux_git::{Git, GitOptions, Worktree, WorktreeInspection, WorktreeRemoveResult};
 
@@ -150,13 +149,28 @@ fn a_worktree_whose_checkout_was_cut_goes_with_its_branch() {
     rt().block_on(async {
         let wt = Worktree { path: s(&lab.dir.join("proj-wt-cut")), branch: "mc/cut".into(), adopted: None };
         let add = ["worktree", "add", "-b", "mc/cut", &wt.path, "HEAD"].map(OsString::from).to_vec();
-        let options = ExecOptions {
-            env: Some(lab.env.clone()),
-            cwd: Some(repo.clone()),
-            timeout: Duration::from_secs(5),
-            ..ExecOptions::default()
-        };
-        assert!(unimux_exec::run_async(Program::Args { program: "git".into(), args: add }, options).await.unwrap().timed_out);
+        #[cfg(windows)]
+        {
+            use unimux_exec::{ExecOptions, Program};
+            let options = ExecOptions {
+                env: Some(lab.env.clone()),
+                cwd: Some(repo.clone()),
+                timeout: Duration::from_secs(5),
+                ..ExecOptions::default()
+            };
+            let cut = unimux_exec::run_async(Program::Args { program: "git".into(), args: add }, options).await;
+            assert!(cut.unwrap().timed_out);
+        }
+        // Elsewhere Git is asked to stop first and clears up by itself: this one gets no time for that.
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::CommandExt;
+            let mut git = Command::new("git");
+            let mut git = git.args(add).env_clear().envs(&lab.env).current_dir(&repo).process_group(0).spawn().unwrap();
+            std::thread::sleep(Duration::from_secs(5));
+            assert!(Command::new("/bin/sh").args(["-c", &format!("kill -KILL -{}", git.id())]).status().unwrap().success());
+            git.wait().unwrap();
+        }
         assert!(lab.sh(&repo, &["worktree", "list", "--porcelain"]).contains("locked initializing"));
         assert!(Path::new(&wt.path).join(".git").exists() && !Path::new(&wt.path).join("slow.txt").exists());
         let kept = git.remove_worktree(&s(&repo), &wt, true, None).await;

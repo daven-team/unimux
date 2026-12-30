@@ -81,7 +81,10 @@ impl Harness {
 
     /// `scenario`: the variable that names it and its value.
     async fn start(provider: &str, binary: &str, scenario: (&str, &str), listen: bool) -> Harness {
-        let dir = tempfile::tempdir().unwrap();
+        // macOS has its temporary folder behind a link, and an agent tells where it really is.
+        let temp = std::env::temp_dir();
+        let temp = if cfg!(unix) { temp.canonicalize().unwrap() } else { temp };
+        let dir = tempfile::tempdir_in(temp).unwrap();
         let project = dir.path().join("project");
         std::fs::create_dir(&project).unwrap();
         let bridge = Arc::new(Bridge::default());

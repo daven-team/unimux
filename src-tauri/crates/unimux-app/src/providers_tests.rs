@@ -485,11 +485,14 @@ fn cells_and_threads_get_the_form_of_the_version_that_was_found() {
         else {
             panic!("{printed}: found")
         };
-        let argv: &[&str] = if is_v1 { &["opencode"] } else { &["opencode", "--standalone"] };
+        // Elsewhere a login shell might find another one by its name.
+        let program = if cfg!(windows) { "opencode" } else { file.to_str().unwrap() };
+        let argv: &[&str] = if is_v1 { &[program] } else { &[program, "--standalone"] };
         assert_eq!(tui_argv(&descriptor, &TuiLaunch::default()).unwrap(), argv);
         assert!(printed.ends_with(&service.version(&id).unwrap()), "{printed}");
         let threads = AppChatDeps::new(&ctx);
-        assert_eq!(threads.descriptor(&id).unwrap(), *descriptor);
+        let by_name = ProviderDescriptor { binary: "opencode".into(), ..(*descriptor).clone() };
+        assert_eq!(threads.descriptor(&id).unwrap(), by_name);
         for env in [service.spawn_env(&id), threads.spawn_env(&id)] {
             let config = env.iter().find(|(name, _)| name == custom::OPENCODE_CONFIG_ENV).unwrap();
             assert_eq!(config.1.contains("\"provider\":"), is_v1, "{printed}");

@@ -936,7 +936,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_pictures_of_a_result_go_out_with_its_call() {
-        let nothing = if cfg!(windows) { ("cmd.exe", vec!["/c".into(), "exit".into()]) } else { ("/bin/true", Vec::new()) };
+        let nothing = if cfg!(windows) { ("cmd.exe", vec!["/c".into(), "exit".into()]) } else { ("/usr/bin/true", Vec::new()) };
         let program = Program::Args { program: nothing.0.into(), args: nothing.1 };
         let (_, _, child) = spawn_piped(&program, &PipedOptions::default()).unwrap().split();
         let seen = Seen::new();
