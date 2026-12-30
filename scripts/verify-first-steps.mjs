@@ -244,7 +244,7 @@ async function greeting(part) {
   await hands.click(tid('agent-item-unimux-pisarz'));
   await waitFor(page, `${IN_PAGE}.greeting().name?.includes('Pisarz')`, 10000, 'the agent with examples');
   now = await known();
-  expect(js(labels(now)) === js([starters[1], starters[0], LOOK]), 'examples of its own stand in the place of ours, first what fits the project', labels(now));
+  expect(js(labels(now)) === js([starters[1], starters[0]]), 'examples of its own stand alone, in the words of who wrote them, first what fits the project', labels(now));
   await hands.click(tid('chat-starter-1'));
   expect(await writtenIs(starters[0]) && await threadsNow() === 3, 'one that is not finished only goes into the field', await written());
   await ui.fill('chat-composer', '');
