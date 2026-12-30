@@ -1,8 +1,9 @@
 // A new theme flows out over the window from where it was chosen: the old picture stays, and the new one shows in a circle that grows,
 // with a soft edge (the rules are in tokens.css). It is poured, not blown up: quick, and soft at its end.
-// The page hears of a change only after the browser has made it. So the old look is held for the one frame in which the browser takes
-// its picture: the block of the light colours in tokens.css is switched by hand meanwhile.
+// The browser may draw a frame with its new theme before the page hears of it. So the page never follows it by itself: the block of the
+// light colours in tokens.css is switched by hand, always, and a new theme is put on only when the picture of the old one is taken.
 // Never in the pages of the desktop: they are small and transparent, and change at once.
+import type { ThemeName } from '../../../shared/appearance';
 import { isWindowShown, onWindowShown } from '../windowShown';
 import { carryThemes } from './theme';
 
@@ -17,6 +18,8 @@ const FROM_MS = 1000;
 const CALM = 3;
 const CALM_MS = 20;
 const WAIT_MS = 400;
+/** Both pictures take a few frames. While a window changes its size the browser may lose them, and then it draws nothing for 4 seconds. */
+const PICTURES_MS = 600;
 const PRESS = ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'];
 const TAKES_KEYS = 'a[href], button, input, select, textarea, [tabindex], [contenteditable="true"]';
 
@@ -48,21 +51,19 @@ function from(): Point {
 const mayFlow = (): boolean => typeof document.startViewTransition === 'function' && window.mc.platform === 'win32' && isWindowShown()
   && !document.getElementById('opening') && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+/** The rules of the light theme. They are found once: a block that is switched by hand no longer says what it is for. */
 const lightBlocks = (): CSSMediaRule[] => [...document.styleSheets].flatMap((sheet) => {
   try {
     return [...sheet.cssRules].filter((rule): rule is CSSMediaRule => rule instanceof CSSMediaRule && rule.media.mediaText === LIGHT);
   } catch { return []; }
 });
 
-/** The page looks as before the change, with the fields and scrollbars of the browser; returns the way back. */
-function holdOld(isToLight: boolean): () => void {
-  const root = document.documentElement;
+/** The way to put a theme on the page, with the fields and scrollbars of the browser. */
+function wardrobe(): (theme: ThemeName) => void {
   const blocks = lightBlocks();
-  for (const block of blocks) block.media.mediaText = isToLight ? 'not all' : 'all';
-  root.style.colorScheme = isToLight ? 'dark' : 'light';
-  return () => {
-    for (const block of blocks) block.media.mediaText = LIGHT;
-    root.style.colorScheme = '';
+  return (theme) => {
+    for (const block of blocks) block.media.mediaText = theme === 'light' ? 'all' : 'not all';
+    document.documentElement.style.colorScheme = theme;
   };
 }
 
@@ -110,18 +111,16 @@ async function pour({ x, y }: Point): Promise<void> {
   performance.mark('theme-flow-end');
 }
 
-/** `change` tells the page of the new theme: when the old picture is taken, or at once where nothing may move. */
-export function flowTheme(isToLight: boolean, change: () => void): void {
+/** `change` puts the new theme on the page: when the old picture is taken, or at once where nothing may move. */
+function flowTheme(change: () => void): void {
   running?.skipTransition();
   if (!mayFlow()) { change(); return; }
   const root = document.documentElement;
   const start = from();
-  const release = holdOld(isToLight);
   let isChanged = false;
   const makeChange = (): void => {
     if (isChanged) return;
     isChanged = true;
-    release();
     change();
   };
   root.classList.add(FLOWING);
@@ -137,10 +136,15 @@ export function flowTheme(isToLight: boolean, change: () => void): void {
   const over = new AbortController();
   yieldToHands(own, over.signal);
   const unwatch = onWindowShown((isShown) => { if (!isShown) own.skipTransition(); });
-  own.ready.then(() => pour(start)).then(() => own.skipTransition(), () => undefined);
+  const late = setTimeout(() => {
+    own.skipTransition();
+    makeChange();
+  }, PICTURES_MS);
+  own.ready.then(() => { clearTimeout(late); return pour(start); }).then(() => own.skipTransition(), () => undefined);
   const finish = (): void => {
     over.abort();
     unwatch();
+    clearTimeout(late);
     if (running === own) { running = null; end(); } else makeChange();
   };
   own.finished.then(finish, finish);
@@ -149,5 +153,5 @@ export function flowTheme(isToLight: boolean, change: () => void): void {
 /** Once, at the start of a window. */
 export function flowThemes(): void {
   watchHands();
-  carryThemes((next, change) => flowTheme(next === 'light', change));
+  carryThemes(flowTheme, wardrobe());
 }
