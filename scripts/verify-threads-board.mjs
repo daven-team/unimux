@@ -111,7 +111,7 @@ async function check(run) {
   await ui.click(tid('approval-option-allowOnce'));
   const agentRow = tid('agent-item-builtin-claude');
   await ui.gone(inGroup(row), 'answered chat in the group');
-  await ui.see(`${agentRow} ${tid('state-mark')}[data-state="working"]`, 'the agent at work');
+  await ui.see(`${agentRow} [data-mood="working"]`, 'the agent at work');
   // Another view in front, so the answer is one that nobody read.
   await ui.openPage('usage', 'usage-page');
   await waitFor(page, `${number(`${agentRow} ${tid('list-row-unread')}`)} > 0`, 30000, 'the unread answer');

@@ -96,7 +96,7 @@ export function paletteOf(tokens) {
   return palette;
 }
 
-/** The tints of the faces (`FACE_COLORS`) as `r,g,b,a`: the dots of the picker paint them; a face itself is a picture. */
+/** The tints of the faces (`FACE_COLORS`) as `r,g,b,a`, which the dots of the picker paint, and `EYE_COLOR`; the body of a face is a picture. */
 export const facesOf = (colours) => new Set(colours.map(colourKey));
 
 /**
@@ -222,7 +222,8 @@ async function run({ only, theme, features, keep }) {
   const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
   const load = async (file) => (await runnerImport(join(root, file), { configFile: false, logLevel: 'silent', root })).module;
   const { FACE_COLORS } = await load('src/shared/agentFaces.ts');
-  const faces = facesOf(FACE_COLORS);
+  const { EYE_COLOR } = await load('src/shared/facePictures.gen.ts');
+  const faces = facesOf([...FACE_COLORS, EYE_COLOR]);
   const shots = join(ensureShots(), theme ? `look-${theme}` : 'look');
   mkdirSync(shots, { recursive: true });
 
