@@ -73,6 +73,8 @@ Validated with tests.
       expect(pointsOf(news).filter((point) => point.more.length > 0), file).toEqual([]);
       // The switches that are on only in Windows (`voice`, `desk`, `screenPicture`): the voice, the island and dock, the picture of the screen.
       expect(pointsOf(news).filter((point) => point.head.endsWith('(Windows)')).length, file).toBe(3);
+      // With them: the voice of an agent, the start with automatic updates, the circle of a new theme, the first alert sound.
+      expect(pointsOf(news).filter((point) => /Windows/.test(point.head + plain(point.text))).length, file).toBe(7);
     }
     expect(cleanReleaseNotes(notes('1.3.0'))).toMatch(/^Beside the terminal grid/);
   });
