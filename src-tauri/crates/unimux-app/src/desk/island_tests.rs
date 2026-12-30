@@ -1328,3 +1328,14 @@ fn a_group_is_as_quiet_as_its_own_switch_says() {
     let alone = ChatThread { channel_id: None, ..lead };
     assert!(is("user:lead", &alone) && !is("channel:g", &alone));
 }
+
+/// The first agent ever that asked something at once was never seen at work, and there was no island until the next one worked.
+#[test]
+fn whoever_waits_for_an_answer_has_worked() {
+    let is = |thread: ChatThread| somebody_works(&Facts { threads: vec![thread], ..Facts::default() });
+    assert!(is(thread("t", "working")) && is(thread("t", "needsYou")));
+    assert!(!is(thread("t", "idle")));
+    let done = Cell { has_worked: true, ..cell("idle", None) };
+    assert!(somebody_works(&Facts { clis: vec![done.clone()], ..Facts::default() }));
+    assert!(!somebody_works(&Facts { clis: vec![Cell { has_worked: false, ..done }], ..Facts::default() }));
+}

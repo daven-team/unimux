@@ -163,6 +163,12 @@ class IslandRun extends DeskRun {
   }
 }
 
+/** What the app wrote about the windows that came and went. */
+function reasons(run) {
+  const file = join(run.root, 'data', 'crash.log');
+  return existsSync(file) ? readFileSync(file, 'utf8').split('\n').filter((line) => / info desk-(island|dock)/.test(line)) : [];
+}
+
 /** An agent works, whatever its sign says. */
 const WORKS = /Working|Thinking|Reading|Changing|Editing|Running|Searching/;
 
@@ -491,9 +497,10 @@ async function displays(run) {
   run.monitors = both.slice(0, 1);
   await run.at({});
   await only('island', 'the second one is unplugged: its island is gone');
-  await sleep(1500);
-  expect(await chat.evaluate(`${field}?.value`) === 'Half a sentence', 'what was typed in the chat there is still in it');
-  expect(await run.desktop.ask('hit', Math.round(half / 2), 300) === window, 'and the chat lies in the island of the first one');
+  // It could be back in a moment: the chat waits as long as its island.
+  const moved = await until(() => run.desktop.ask('hit', Math.round(half / 2), 300), (at) => at === window, 6000);
+  expect(moved === window, 'the chat lies in the island of the first one');
+  expect(await chat.evaluate(`${field}?.value`) === 'Half a sentence', 'and what was typed there is still in it');
   await chat.evaluate(`document.querySelector(${js(tid('small-chat-close'))}).click()`);
   chat.close();
   await run.settle(await run.request(), 'deny');
@@ -804,7 +811,7 @@ async function restless(run) {
 
   console.log(`     ${Math.round((Date.now() - began) / 1000)} s`);
   for (const [what, times, whys] of lines) console.log(`     ${String(times).padStart(3)}  ${what}${whys.length ? `  ${js(whys)}` : ''}`);
-  const written = readFileSync(join(run.root, 'data', 'crash.log'), 'utf8').split('\n').filter((line) => / info desk-island(-1)?: /.test(line));
+  const written = reasons(run).filter((line) => line.includes(' desk-island'));
   console.log(written.slice(-6).map((line) => `     ${line}`).join('\n'));
   const mine = all.filter(({ from }) => from.startsWith('desk-island')).length;
   expect(mine > 0 && written.length >= mine, `every change is in the log with its reason (${written.length} lines, ${mine} changes)`);
@@ -912,6 +919,8 @@ async function main() {
     await end(run);
   } finally {
     run.island?.close();
+    // Why it came and went, by the log of the app.
+    if (problems.length > 0) console.log(reasons(run).map((line) => `     ${line}`).join('\n'));
     await run.clean();
   }
 }

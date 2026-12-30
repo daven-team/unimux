@@ -658,7 +658,9 @@ fn end_of(facts: &Facts, signal: &Signal) -> Option<End> {
 
 /// Whether an agent works now: the first time makes the island and the dock show themselves.
 pub fn somebody_works(facts: &Facts) -> bool {
-    facts.threads.iter().any(is_busy) || facts.clis.iter().any(|cell| cell.status == "working")
+    // One that asks at once may do so before anybody looks: that it waits for an answer says that it worked.
+    let is_at_work = |thread: &ChatThread| is_busy(thread) || thread.status == ThreadStatus::NeedsYou;
+    facts.threads.iter().any(is_at_work) || facts.clis.iter().any(|cell| cell.status == "working" || cell.has_worked)
 }
 
 /// What an agent does, in words.

@@ -182,7 +182,8 @@ pub fn sky() -> Sky {
     }
 }
 
-/// Whether a window that takes room lies above this one, somewhere on `part` of the screen.
+/// Whether a window that takes room lies above this one, somewhere on `part` of the screen. A tool that takes pictures of the
+/// screen stays there.
 pub fn is_buried(window: HWND, part: &RECT) -> bool {
     let mut above = window;
     // More windows than this are never on top of all others; the order may change while it is read.
@@ -194,7 +195,7 @@ pub fn is_buried(window: HWND, part: &RECT) -> bool {
             let part = rect_of(part);
             rect.x < part.right() && part.x < rect.right() && rect.y < part.bottom() && part.y < rect.bottom()
         };
-        if seen(above).is_some_and(|seen| lies(seen.rect)) {
+        if seen(above).is_some_and(|seen| !seen.is_glass && lies(seen.rect)) {
             return true;
         }
     }
@@ -329,8 +330,8 @@ pub fn on_change(tell: impl Fn() + Send + Sync + 'static) {
     let _ = ON_CHANGE.set(Box::new(tell));
 }
 
-/// Listens to windows that come to the front, end a move or are minimized and restored, and to the lock screen, or stops. On the UI thread: the
-/// events come through its messages.
+/// Listens to the lock screen and to windows that come to the front, end a move or are minimized and restored, or stops. On the
+/// UI thread: the events come through its messages.
 pub fn watch(on: bool) {
     HOOKS.with_borrow_mut(|hooks| {
         if on == !hooks.is_empty() {
