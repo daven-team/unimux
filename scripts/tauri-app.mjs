@@ -82,7 +82,10 @@ export function killTree(child) {
 }
 
 /** A minimal DevTools protocol client for the app page (`match`: a target id, for pages that are not the Tauri app). */
-export async function connectPage(port, { timeoutMs = 30000, match } = {}) {
+export async function connectPage(port, options = {}) {
+  const { timeoutMs = 30000, match } = options;
+  // The id of a page that never came: without this the main page would stand in for it, and what is asked there means nothing.
+  if ('match' in options && !match) throw new Error('the page to connect to is not there');
   const deadline = Date.now() + timeoutMs;
   let target;
   while (!target) {
