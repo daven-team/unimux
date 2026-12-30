@@ -246,3 +246,10 @@ function viewMenu(): MenuItem[] {
 export function menuItems(id: MenuId): MenuItem[] {
   return id === 'app' ? appItems() : id === 'file' ? fileMenu() : id === 'edit' ? editMenu() : viewMenu();
 }
+
+/** The menu of the logo where the bar has no room for the others: it begins with them. */
+export const foldedItems = (): MenuItem[] => [
+  ...MENU_IDS.filter((id) => id !== 'app').map((id) => ({ id, label: menuTitle(id), submenu: menuItems(id) })),
+  { separator: true },
+  ...appItems(),
+];

@@ -35,6 +35,11 @@ html[data-platform="darwin"] .titlebar-brand { padding-left: calc(84px / var(--u
 .menubar { display: flex; align-items: center; gap: var(--space-1); }
 
 .titlebar-actions { display: flex; align-items: center; gap: var(--space-1); }
+/* At 200% the mark of an update takes the place of the search and of the switch of the left panel, or the settings would lie under
+   the caption buttons. Both stand in the View menu, which is in the menu of the logo then (MenuBar.tsx). */
+@media (max-width: 459px) {
+  .titlebar:has(> .update-chip) > .titlebar-actions > :nth-child(-n + 2) { display: none; }
+}
 
 /* ── workspace tabs ────────────────────────────────────────────────────── */
 /* Grids and files of every project share the strip (1.0.0): with several projects the icon of a grid has the colour of its
