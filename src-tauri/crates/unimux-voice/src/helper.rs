@@ -211,8 +211,8 @@ fn hear_all(mut ear: impl Ear, asks: &Receiver<ForEar>, out: &Out<impl Write>, s
             Ask::Hear { session, speech } => open.get_mut(&session).ok_or(No::Gone).and_then(|of| {
                 if of.speech != speech {
                     // Parts are heard while the user speaks, before the page tells that they chose another language. What has
-                    // letters that one of the two does not have was spoiled by the wrong one.
-                    of.turn.forget(|heard| heard.is_doubtful || steer::is_doubtful(&heard.text, &speech));
+                    // letters that one of the two does not have may be spoiled by the wrong one.
+                    of.turn.hear_again(|heard| heard.is_doubtful || steer::is_doubtful(&heard.text, &speech));
                     of.speech = speech;
                 }
                 load(&mut ear, &of.hear, &of.speech)?;

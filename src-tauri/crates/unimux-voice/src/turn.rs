@@ -30,6 +30,8 @@ struct Part {
     /// Its last sample + 1, in windows.
     end: usize,
     text: Option<HeardText>,
+    /// What was heard in the language of before.
+    before: Option<HeardText>,
 }
 
 /// The sound of a turn.
@@ -120,7 +122,7 @@ impl Turn {
     }
 
     fn cut(&mut self, end: usize) {
-        self.parts.push(Part { end, text: None });
+        self.parts.push(Part { end, ..Part::default() });
         self.last = None;
     }
 
@@ -149,14 +151,19 @@ impl Turn {
         let Some(next) = self.parts.iter().position(|part| part.text.is_none()) else { return Ok(false) };
         let from = if next == 0 { 0 } else { self.parts[next - 1].end };
         let heard = self.sound_of(from, self.parts[next].end).map(text).transpose()?;
-        self.parts[next].text = Some(heard.unwrap_or_default());
+        let (heard, part) = (heard.unwrap_or_default(), &mut self.parts[next]);
+        // The new language does not fit either: it was said, or begun, before the user chose that one.
+        part.text = Some(part.before.take().filter(|_| heard.is_doubtful).unwrap_or(heard));
         Ok(true)
     }
 
-    /// Forgets the texts that are wrong by now: [`Turn::text`] hears these parts once more.
-    pub fn forget(&mut self, is_wrong: impl Fn(&HeardText) -> bool) {
+    /// Another language counts: [`Turn::text`] hears the parts once more whose text may be wrong by now. The text of
+    /// before comes back when the new one is doubtful.
+    pub fn hear_again(&mut self, is_wrong: impl Fn(&HeardText) -> bool) {
         let is_wrong = |part: &Part| part.text.as_ref().is_some_and(&is_wrong);
-        self.parts.iter_mut().filter(|part| is_wrong(part)).for_each(|part| part.text = None);
+        for part in self.parts.iter_mut().filter(|part| is_wrong(part)) {
+            part.before = part.text.take();
+        }
         self.last = self.last.take().filter(|last| !is_wrong(last));
     }
 
@@ -172,7 +179,7 @@ impl Turn {
         let is_new = |last: &Part| self.looks[last.end..end].iter().any(|look| look.is_speech);
         if self.last.as_ref().is_none_or(is_new) {
             let heard = self.sound_of(from, end).map(text).transpose()?;
-            self.last = Some(Part { end, text: Some(heard.unwrap_or_default()) });
+            self.last = Some(Part { end, text: Some(heard.unwrap_or_default()), before: None });
         }
         let heard: Vec<&HeardText> = self.parts.iter().chain(&self.last).filter_map(|part| part.text.as_ref()).collect();
         let text = clean(&heard.iter().map(|heard| heard.text.as_str()).collect::<Vec<_>>().join(" "));
@@ -310,6 +317,21 @@ mod tests {
         let doubtful = |text: &str| Ok::<_, ()>(HeardText { text: text.into(), is_doubtful: true });
         assert!(long.work(|_| doubtful("a")));
         assert_eq!(long.text(|_| heard("b")), doubtful("a b b"));
+    }
+
+    #[test]
+    fn what_was_said_before_another_language_was_chosen_keeps_its_text() {
+        let mut long = turn(&[(true, 4000), (false, 400)].repeat(14));
+        let of = |text: &str, is_doubtful| Ok::<_, ()>(HeardText { text: text.into(), is_doubtful });
+        // Right in the old language, wrong because of it, and one it does not matter for.
+        for (text, is_doubtful) in [("zrób", false), ("prufung", true), ("test", false)] {
+            assert!(long.work(|_| of(text, is_doubtful)));
+        }
+        long.hear_again(|heard| heard.text != "test");
+        // What cannot be heard now is not lost.
+        assert_eq!(long.text(|_| Err(())), Err(()));
+        let mut heard = [of("zrub", true), of("Prüfung", false), of("Ende", false)].into_iter();
+        assert_eq!(long.text(|_| heard.next().unwrap()), of("zrób Prüfung test Ende", false));
     }
 
     #[test]
