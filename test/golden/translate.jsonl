@@ -1005,7 +1005,7 @@
 {"language":"de","key":"Skrypt działa z Twoimi pełnymi uprawnieniami. To nie jest piaskownica.","params":{},"out":"Das Skript läuft mit deinen vollen Rechten. Das ist keine Sandbox."}
 {"language":"es","key":"Skrypt działa z Twoimi pełnymi uprawnieniami. To nie jest piaskownica.","params":{},"out":"El script se ejecuta con todos tus permisos. No es un entorno aislado."}
 {"language":"fr","key":"Skrypt działa z Twoimi pełnymi uprawnieniami. To nie jest piaskownica.","params":{},"out":"Le script s’exécute avec tous vos droits. Ce n’est pas un bac à sable."}
-{"language":"pt","key":"Skrypt działa z Twoimi pełnymi uprawnieniami. To nie jest piaskownica.","params":{},"out":"O script corre com todas as tuas permissões. Não é um ambiente isolado."}
+{"language":"pt","key":"Skrypt działa z Twoimi pełnymi uprawnieniami. To nie jest piaskownica.","params":{},"out":"O script corre com todas as suas permissões. Não é um ambiente isolado."}
 {"language":"en","key":"Dźwięk","params":{},"out":"Sound"}
 {"language":"pl","key":"Dźwięk","params":{},"out":"Dźwięk"}
 {"language":"de","key":"Dźwięk","params":{},"out":"Ton"}
@@ -1551,7 +1551,7 @@
 {"language":"de","key":"Agent zapisany w projekcie nie dostaje pełnego dostępu ani więcej uprawnień niż Twoje domyślne.","params":{},"out":"Ein im Projekt gespeicherter Agent bekommt weder vollen Zugriff noch mehr Berechtigungen als deine Voreinstellung."}
 {"language":"es","key":"Agent zapisany w projekcie nie dostaje pełnego dostępu ani więcej uprawnień niż Twoje domyślne.","params":{},"out":"Un agente guardado en el proyecto no recibe acceso total ni más permisos que tu nivel predeterminado."}
 {"language":"fr","key":"Agent zapisany w projekcie nie dostaje pełnego dostępu ani więcej uprawnień niż Twoje domyślne.","params":{},"out":"Un agent enregistré dans le projet n'obtient ni l'accès complet ni plus d'autorisations que votre niveau par défaut."}
-{"language":"pt","key":"Agent zapisany w projekcie nie dostaje pełnego dostępu ani więcej uprawnień niż Twoje domyślne.","params":{},"out":"Um agente guardado no projeto não recebe acesso total nem mais permissões do que o teu nível predefinido."}
+{"language":"pt","key":"Agent zapisany w projekcie nie dostaje pełnego dostępu ani więcej uprawnień niż Twoje domyślne.","params":{},"out":"Um agente guardado no projeto não recebe acesso total nem mais permissões do que o seu nível predefinido."}
 {"language":"en","key":"Nie udało się sprawdzić, czy jest nowsza","params":{},"out":"Could not check for a newer one"}
 {"language":"pl","key":"Nie udało się sprawdzić, czy jest nowsza","params":{},"out":"Nie udało się sprawdzić, czy jest nowsza"}
 {"language":"de","key":"Nie udało się sprawdzić, czy jest nowsza","params":{},"out":"Es ließ sich nicht prüfen, ob es eine neuere gibt"}

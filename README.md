@@ -96,7 +96,7 @@ Press `Ctrl+Shift+A` or use the switch in the title bar. Agents in the other mod
 - **Groups**: click the faces of several agents and write to all of them. One of them leads, and `@name` sends a message straight to one agent.
 - **Trusted folders**: before the first message in a new folder unimux asks whether you trust it, because the files of a project can make an agent start programs. Folders you already trust in Claude Code or Codex count too.
 - **Skills**: see, write and turn off what your agents know how to do, and add ready skills.
-- **Automations**: say what to do and when, or build it from prompts, conditions, your approvals, notifications and scripts. Nothing runs by itself before you save your first one. Automations work only while unimux runs, and use your subscription.
+- **Automations**: say what to do and when, or build it from prompts, conditions, your approvals, notifications and scripts. None starts without your consent. Automations work only while unimux runs, and use your subscription.
 - **Agents that start agents**: an agent can hand work to others, within limits. unimux asks you when a new agent would run on another provider, work in another project or get more permissions.
 
 A script of a dashboard card or an automation runs only after you saw its exact content and allowed it, and any change of it asks again.
