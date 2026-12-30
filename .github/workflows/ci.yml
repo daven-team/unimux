@@ -96,7 +96,7 @@ jobs:
         working-directory: src-tauri
       # nextest runs every test in its own process and runs a failed one again (src-tauri/.config/nextest.toml, profile ci):
       # a timing test that misses once on a busy runner is reported as FLAKY instead of failing the run. Doc tests separately.
-      - uses: taiki-e/install-action@ddbdb3c12fbe943b2930a6348dda5ca57d70454f # v2.90.18
+      - uses: taiki-e/install-action@fa9a24974447b01f323a039fb99616ba813a2037 # v2.91.10
         with:
           tool: cargo-nextest
       # The rules of the release without its link time optimisation, which takes an hour for the test programs alone. The
