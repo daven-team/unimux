@@ -15,6 +15,7 @@ import { appVersion, requireBuild, sleep } from './real-app.mjs';
 import { resetAgentView } from './screens/agent-demo.mjs';
 import { copyDemoData, README_SCREENS, prepareReadmeDemo } from './screens/readme-demo.mjs';
 import { tid, tidStart } from './testids.mjs';
+import { showTheme } from './tokens-lib.mjs';
 import { closeUsageCard, openUsageCard, USAGE_CARD } from './usage-rings-lib.mjs';
 
 requireBuild();
@@ -59,6 +60,15 @@ step('main', async () => {
   await evaluate(`window.__mc.actions.focusCell?.('readme-claude-coordinator')`);
   await sleep(2500);
   await screenshot('main');
+});
+
+// The same picture for the readers of GitHub's light theme.
+step('main-light', async () => {
+  await showTheme({ send: cdp }, 'light');
+  try {
+    await sleep(1500);
+    await screenshot('main-light');
+  } finally { await showTheme({ send: cdp }, 'dark'); }
 });
 
 step('grid-dialog', async () => {
@@ -408,7 +418,7 @@ step('detached', async () => {
 for (const [name, open] of Object.entries(README_SCREENS)) steps.push({ name, demo: true, run: async () => { await open(app); await screenshot(name); } });
 
 // The SSH panel comes after the sessions, so its rows show which hosts are connected.
-const ORDER = ['main', 'ssh-session', 'ssh', 'sftp', 'git', 'git-clone', 'library', 'monitor', 'limits', 'settings', 'find', 'split', 'file-drop', 'grid-dialog', 'palette', 'database', 'sql', 'redis', 'db-connection', 'detached', 'agent-chat', 'threads', 'agent-editor', 'workflows', 'dashboard', 'usage', 'providers'];
+const ORDER = ['main', 'main-light', 'ssh-session', 'ssh', 'sftp', 'git', 'git-clone', 'library', 'monitor', 'limits', 'settings', 'find', 'split', 'file-drop', 'grid-dialog', 'palette', 'database', 'sql', 'redis', 'db-connection', 'detached', 'agent-chat', 'threads', 'agent-editor', 'workflows', 'dashboard', 'usage', 'providers'];
 steps.sort((a, b) => ORDER.indexOf(a.name) - ORDER.indexOf(b.name));
 const runSteps = steps.filter(s => !only || only.includes(s.name));
 if (only && runSteps.length !== only.length) throw new Error(`Unknown step in --only: ${only.filter(n => !steps.some(s => s.name === n)).join(', ')} (steps: ${steps.map(s => s.name).join(', ')})`);
@@ -420,7 +430,7 @@ async function capture(list, reset) {
   }
   if (app.exceptions.length) throw new Error(`Renderer exceptions: ${app.exceptions.join('; ')}`);
 }
-// Set MC_CAPTURE_ROOT to a generic path if your OS temp path contains a personal name.
+// Set MC_CAPTURE_ROOT, TEMP and TMP to a generic folder if your OS temp path contains a personal name (docs/screenshots/README.md).
 const temporaryBase = resolve(process.env.MC_CAPTURE_ROOT ?? tmpdir());
 mkdirSync(temporaryBase, { recursive: true });
 ws = await createDemoWorkspace({ root: mkdtempSync(join(temporaryBase, 'unimux-readme-')), language: 'en' });

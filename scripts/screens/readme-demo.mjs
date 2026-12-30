@@ -41,7 +41,7 @@ const short = (user, answer) => [{ user, items: [say(answer)], costUsd: 0.31 }];
 
 function writeThreads(data, cwd) {
   const threads = [
-    writeThread(data, cwd, { id: CART, provider: 'claude', title: 'Reject negative prices', providerSessionId: CART_SESSION, age: 2 * MIN }, [
+    writeThread(data, cwd, { id: CART, provider: 'claude', model: 'opus', title: 'Reject negative prices', providerSessionId: CART_SESSION, age: 2 * MIN }, [
       { user: 'Does the cart accept negative prices? Fix it and add a test.', costUsd: 0.42, items: [
         read('src/catalog.mjs'), read('test/catalog.test.mjs'),
         say('It does: `parsePrice` only checks that the value is a number, so `-1` becomes **-100 cents**. I will add the missing check and a test for it.'),
@@ -246,7 +246,7 @@ async function startLive(app) {
   const input = (text) => ({ text, attachments: [] });
   await chat(app, 'send', CART, input('Run the browser tests as well.'), 'queue');
   await app.until(`window.mc.chat.list().then((all) => all.find((t) => t.id === ${js(CART)}).needsYou)`, 'the request for a command');
-  await chat(app, 'start', { projectId: 'atlas', provider: 'claude', permission: 'auto', title: 'Weekly report', initialMessage: input('Prepare the weekly report.') });
+  await chat(app, 'start', { projectId: 'atlas', provider: 'claude', model: 'opus', permission: 'auto', title: 'Weekly report', initialMessage: input('Prepare the weekly report.') });
 }
 
 /** The Agent mode screens by image name; the app shows the screen when the function returns. */
@@ -266,9 +266,9 @@ export const README_SCREENS = {
     const at = Date.now();
     await bridgeCall(app.evaluate, 'emit', { event: 'detach:wait', args: ['readme-claude-frontend', { kind: 'question', since: at - 6 * MIN }], label: 'main' });
     await bridgeCall(app.evaluate, 'emit', { event: 'detach:wait', args: ['readme-codex-review', { kind: 'limit', error: 'usage-limit', since: at - 25 * MIN }], label: 'main' });
-    // Who asks is on top of the list of agents.
-    await toAgent(app);
-    await app.until(`${has(tid('needs-group'))} && ${has(tid('need-cell-readme-claude-frontend'))}`, 'who needs you');
+    // Who asks is on top of the list of agents, but not the chat in front: another one is open.
+    await openThread(app, thread(3));
+    await app.until(`${has(tid('needs-group'))} && ${has(tid('need-cell-readme-claude-frontend'))} && ${has(`${tid('needs-group')} ${tid(`thread-item-${CART}`)}`)}`, 'who needs you');
     await blur(app);
     await sleep(500);
   },
@@ -296,9 +296,11 @@ export const README_SCREENS = {
     await sleep(800);
   },
   async usage(app) {
+    // The price of the team plan is not in the app: with it the page says what the plans cost.
+    await app.evaluate(`window.mc.ledger.plans().then((all) => ${STORE}.update((st) => ({ ...st, settings: { ...st.settings, usagePlans: Object.fromEntries(all.filter((p) => p.monthlyUsd === null).map((p) => [p.accountKey, { monthlyUsd: 125, currency: 'USD' }])) } }))).then(() => true)`);
     await openPage(app, 'usage', tid('usage-period-30'));
     await app.click(tid('usage-period-30'));
-    await app.until(`${has(tid('usage-figure-tokens'))} && /Codex/.test(${q(tid('usage-page'))}.textContent) && /Claude/.test(${q(tid('usage-page'))}.textContent)`, 'the usage of Claude and Codex', 60000);
+    await app.until(`${has(tid('usage-figure-tokens'))} && ${has(tid('usage-figure-paid'))} && /Codex/.test(${q(tid('usage-page'))}.textContent) && /Claude/.test(${q(tid('usage-page'))}.textContent)`, 'the usage of Claude and Codex', 60000);
     await blur(app);
     await app.parkMouse();
     await sleep(1500);
