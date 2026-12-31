@@ -19,8 +19,11 @@ use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
 use windows::Win32::Graphics::Gdi::ClientToScreen;
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetFocus, IsWindowEnabled, SetFocus, VK_F5};
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumChildWindows, GW_CHILD, GetClassNameW, GetWindow, IsChild, IsWindowVisible, PostMessageW, WM_KEYDOWN, WindowFromPoint,
+    CreateWindowExW, DestroyWindow, EnumChildWindows, EnumWindows, GW_CHILD, GetClassNameW, GetLayeredWindowAttributes,
+    GetWindow, IsChild, IsWindowVisible, LAYERED_WINDOW_ATTRIBUTES_FLAGS, LWA_ALPHA, PostMessageW, WINDOW_EX_STYLE, WM_KEYDOWN,
+    WS_CHILD, WS_CLIPCHILDREN, WS_VISIBLE, WindowFromPoint,
 };
+use windows::core::w;
 
 use super::stage::{Check, LOST_KEYS, Own, Page, Stage, next, run_in, windows_here};
 use crate::web::{EVIL, FILE, REDIRECTS, SHOP};
@@ -45,6 +48,10 @@ checks![
     a_page_opens_no_window_of_the_system,
     a_site_that_asks_for_a_password_gets_none,
     passkeys_are_there_for_the_user_only,
+    lists_open_for_the_user_only,
+    a_list_that_opens_all_the_same_is_not_seen,
+    no_page_has_a_worker_that_outlives_it,
+    whatever_ends_takes_nothing_of_ours_with_it,
     whatever_is_sent_waits_for_an_answer,
     of_many_frames_none_sends_unseen,
     what_nobody_answers_is_refused_and_a_late_listener_hears_it,
@@ -168,9 +175,6 @@ async fn without_the_gate_the_same_page_reaches_it(stage: Stage) {
         "worker-rebind",
         "worker-socket",
         "worker-script",
-        "service-fetch",
-        "service-rebind",
-        "service-socket",
     ];
     let missing: Vec<_> = ways.iter().filter(|way| !hits.iter().any(|hit| hit.contains(&format!(" /{way} ")))).collect();
     assert!(missing.is_empty(), "{missing:?} of {hits:?}");
@@ -286,9 +290,6 @@ async fn a_page_of_this_computer_is_there_for_one_chat_only(stage: Stage) {
     // The page itself has everything that it needs.
     page.run("void new WebSocket('/own-socket')").await;
     page.run("void new Worker(URL.createObjectURL(new Blob([`fetch('${location.origin}/own-worker')`])))").await;
-    // But no worker that outlives it.
-    let worker = "navigator.serviceWorker.register('/service.js').then(() => 'there', () => 'refused')";
-    assert_eq!(page.run(worker).await, "refused");
     pause(1500).await;
     let hits = own.web.secret.hits();
     for way in ["own-socket", "own-worker"] {
@@ -493,14 +494,210 @@ async fn refuse_all(tab: &Arc<dyn Tab>, events: &mut unimux_browser::TabEvents, 
     while Instant::now() < end {
         let wait = if held.iter().any(|(_, url): &(Held, String)| url.contains(wanted)) { 400 } else { 5000 };
         let event = next(events, |event| match event {
-            TabEvent::Held { id, what, url, .. } => Some((id, what, url)),
+            TabEvent::Held { id, what, url, .. } => Some((Some(id), what, url)),
+            // From a frame of another site: there is nothing to answer.
+            TabEvent::Refused { what, url, .. } => Some((None, what, url)),
             _ => None,
         });
         let Ok(Some((id, what, url))) = tokio::time::timeout(Duration::from_millis(wait), event).await else { break };
-        tab.answer_held(id, false);
+        if let Some(id) = id {
+            tab.answer_held(id, false);
+        }
         held.push((what, url));
     }
     held
+}
+
+/// A list is a window of the browser. The user gets it, a page that the agent has does not, however it asks.
+async fn lists_open_for_the_user_only(stage: Stage) {
+    let own = stage.own();
+    let page = own.tab().await;
+    page.0.place(Some(whole()));
+    page.go("http://shop.test/framed").await;
+    page.run("document.body.innerHTML = '<select id=s><option>one<option>two</select><input id=d type=date><input id=c type=color><textarea id=t>words</textarea>', 1").await;
+    let before = windows_here(&stage);
+    let mut opened = Vec::new();
+    for is_users in [false, true, false] {
+        page.0.give_mouse(is_users);
+        if is_users {
+            page.0.focus(false);
+        }
+        pause(400).await;
+        for field in ["#s", "#d", "#c"] {
+            page.click(field).await;
+            // Whatever a page knows to open it with.
+            page.run(&format!("{{ try {{ document.querySelector('{field}').showPicker() }} catch {{}} }}")).await;
+            for key in [" ", "Enter", "F4"] {
+                for kind in ["keyDown", "keyUp"] {
+                    let code = match key {
+                        "F4" => 115,
+                        "Enter" => 13,
+                        _ => 32,
+                    };
+                    page.call("Input.dispatchKeyEvent", json!({ "type": kind, "key": key, "windowsVirtualKeyCode": code })).await;
+                }
+                if !is_users {
+                    pause(100).await;
+                    assert_eq!(windows_here(&stage), before, "{field} after {key:?}");
+                }
+            }
+            pause(400).await;
+            let now = windows_here(&stage);
+            if is_users && now != before {
+                opened.push(field);
+            }
+            if !is_users {
+                assert_eq!(now, before, "{field}");
+            }
+            // It closes with its field.
+            page.run("document.activeElement?.blur()").await;
+            for kind in ["keyDown", "keyUp"] {
+                page.call("Input.dispatchKeyEvent", json!({ "type": kind, "key": "Escape", "windowsVirtualKeyCode": 27 })).await;
+            }
+            pause(200).await;
+        }
+    }
+    println!("  opened for the user: {opened:?}");
+    assert!(!opened.is_empty(), "nothing would have been seen");
+    own.end().await;
+}
+
+/// The second lock. The page is the user's, so nothing keeps the click away, but it lies nowhere: its list has no place either.
+async fn a_list_that_opens_all_the_same_is_not_seen(stage: Stage) {
+    let own = stage.own();
+    let page = own.tab().await;
+    page.go("http://shop.test/framed").await;
+    page.run("document.body.innerHTML = '<select id=s><option>one<option>two</select><input id=d type=date><input id=c type=color>', 1").await;
+    page.0.give_mouse(true);
+    pause(300).await;
+    let before = windows_here(&stage);
+    let is_over = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let (ends, window) = (is_over.clone(), stage.window);
+    let looks = stage.clone();
+    // Each millisecond: windows that somebody could see.
+    let seen = tokio::task::spawn_blocking(move || {
+        let (mut all, mut looked) = (std::collections::BTreeMap::new(), 0);
+        while !ends.load(std::sync::atomic::Ordering::SeqCst) {
+            for (window, alpha, text) in seen_here(&looks) {
+                *all.entry((window, alpha, text)).or_insert(0) += 1;
+            }
+            looked += 1;
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        (all, looked)
+    });
+    for field in ["#s", "#d", "#c", "#s"] {
+        page.click(field).await;
+        pause(700).await;
+        assert_eq!(page.run("1 + 1").await, 2, "it does not wait for its list");
+    }
+    is_over.store(true, std::sync::atomic::Ordering::SeqCst);
+    let (all, looked) = seen.await.unwrap();
+    println!("  looked {looked} times, windows with their strength: {all:?} beside {window}");
+    // Windows tells of a window when it is there already: it takes a few milliseconds, less than a picture of the screen.
+    assert!(!all.is_empty(), "nothing would have been seen");
+    assert!(all.iter().all(|((_, alpha, _), times)| *alpha == 0 || *times < 25));
+    assert_eq!(windows_here(&stage), before);
+    own.end().await;
+}
+
+/// The visible windows beside the stage and how strong they are drawn: 0 is not at all.
+fn seen_here(stage: &Stage) -> Vec<(isize, u8, String)> {
+    struct Room(isize, Vec<(isize, u8, String)>);
+    unsafe extern "system" fn one(window: HWND, room: LPARAM) -> windows::core::BOOL {
+        // SAFETY: the room lives as long as the call below.
+        unsafe {
+            let room = &mut *(room.0 as *mut Room);
+            if IsWindowVisible(window).as_bool() && window.0 as isize != room.0 {
+                let mut class = [0; 128];
+                let length = GetClassNameW(window, &mut class).max(0) as usize;
+                let (mut alpha, mut flags) = (255, LAYERED_WINDOW_ATTRIBUTES_FLAGS(0));
+                if GetLayeredWindowAttributes(window, None, Some(&mut alpha), Some(&mut flags)).is_err()
+                    || flags.0 & LWA_ALPHA.0 == 0
+                {
+                    alpha = 255;
+                }
+                let class = String::from_utf16_lossy(&class[..length]);
+                if !class.starts_with("UAC") {
+                    room.1.push((window.0 as isize, alpha, class));
+                }
+            }
+        }
+        true.into()
+    }
+    let mut room = Room(stage.window, Vec::new());
+    // SAFETY: as above.
+    _ = unsafe { EnumWindows(Some(one), LPARAM(&raw mut room as isize)) };
+    room.1
+}
+
+async fn no_page_has_a_worker_that_outlives_it(stage: Stage) {
+    let own = stage.own();
+    let page = own.tab().await;
+    page.go("http://shop.test/framed").await;
+    let script = "(async () => {
+        const f = document.createElement('iframe');
+        document.body.append(f);
+        const { port1, port2 } = new MessageChannel();
+        const heard = new Promise((done) => { port1.onmessage = ({ data }) => done(data); });
+        new Worker(URL.createObjectURL(new Blob(['onmessage = ({ ports }) => ports[0].postMessage(typeof navigator.serviceWorker)']))).postMessage(0, [port2]);
+        return [typeof navigator.serviceWorker, typeof f.contentWindow.navigator.serviceWorker, await heard].join();
+    })()";
+    assert_eq!(page.run(script).await, "undefined,undefined,undefined");
+    own.end().await;
+}
+
+/// While windows open, a file and a request wait and more is sent, everything ends: the process of the browser, the gate, the
+/// window of the app, or the data are cleared. Whoever touches an answer after that ends the whole app: this program is the app.
+async fn whatever_ends_takes_nothing_of_ours_with_it(stage: Stage) {
+    for how in ["browser", "gate", "window", "clear"] {
+        for wait in [0, 5, 20, 60, 150, 400] {
+            let parent = stage.window;
+            // A window of the app that may go.
+            let window = stage
+                .there(move || unsafe {
+                    let style = WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN;
+                    let parent = Some(HWND(parent as *mut _));
+                    CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!(""), style, 0, 0, 1400, 900, parent, None, None, None)
+                        .unwrap()
+                        .0 as isize
+                })
+                .await;
+            let current = Arc::new(std::sync::atomic::AtomicIsize::new(window));
+            let lies_in = current.clone();
+            let own = stage.own_with(|options| {
+                options.parent = Arc::new(move || lies_in.load(std::sync::atomic::Ordering::SeqCst));
+            });
+            let page = own.tab().await;
+            page.0.hold(Hold { visits: false, writes: true }).await.unwrap();
+            page.go("http://shop.test/framed").await;
+            let mut events = page.0.events();
+            let script = "{ const send = () => { fetch('/api?waits', { method: 'POST', body: 'x', keepalive: true }).catch(() => {}); setTimeout(send, 5); }; send();
+                const a = document.createElement('a'); a.href = '/file'; a.click(); for (let at = 0; at < 4; at += 1) open('/blank', 'w' + at); }";
+            // No answer comes to that.
+            drop(tokio::spawn(page.0.cdp().call("", "Runtime.evaluate", json!({ "expression": script, "userGesture": true }))));
+            pause(wait).await;
+            match how {
+                "browser" => drop(tokio::spawn(page.0.cdp().call("", "Browser.crash", json!({})))),
+                "gate" => own.engine.gate().unwrap().stop(),
+                "window" => {
+                    current.store(stage.window, std::sync::atomic::Ordering::SeqCst);
+                    stage.there(move || _ = unsafe { DestroyWindow(HWND(window as *mut _)) }).await;
+                }
+                _ => own.engine.clear().await.unwrap(),
+            }
+            let is_over = next(&mut events, |event| matches!(event, TabEvent::Closed).then_some(())).await.is_some();
+            assert!(is_over, "{how} after {wait} ms");
+            // And it begins anew.
+            let again = own.tab().await;
+            again.go("http://shop.test/framed").await;
+            assert_eq!(again.run("1 + 1").await, 2);
+            pause(300).await;
+            let sent: Vec<_> = own.web.requests().into_iter().filter(|one| one.method != "GET").map(|one| one.path).collect();
+            assert_eq!(sent, [""; 0], "{how} after {wait} ms");
+            own.end().await;
+        }
+    }
 }
 
 async fn whatever_is_sent_waits_for_an_answer(stage: Stage) {
@@ -523,10 +720,8 @@ async fn whatever_is_sent_waits_for_an_answer(stage: Stage) {
         ("elsewhere", "void fetch('http://evil.test/api?elsewhere', { method: 'POST', body: 'x', mode: 'no-cors' })".into()),
         ("beacon", "void navigator.sendBeacon('/api?beacon', 'x')".into()),
         ("sync", "void setTimeout(() => { const r = new XMLHttpRequest(); r.open('POST', '/api?sync', false); try { r.send('x') } catch {} })".into()),
-        ("ping", "{ const a = document.createElement('a'); a.href = '#x'; a.ping = '/api?ping'; document.body.append(a); a.click() }".into()),
         ("worker", worker(&sends("worker"))),
         ("nested", worker(&format!("new Worker(URL.createObjectURL(new Blob([{}])))", json!(sends("nested"))))),
-        ("service", "(async () => { await navigator.serviceWorker.register('/service.js'); (await navigator.serviceWorker.ready).active.postMessage('/api?service') })()".into()),
         ("written", frame(&in_page("written"), "")),
         ("sandbox", frame(&in_page("sandbox"), "f.sandbox = 'allow-scripts';")),
         ("inner-worker", "{ const f = document.createElement('iframe'); f.src = 'http://evil.test/writes'; document.body.append(f) }".into()),
@@ -545,6 +740,12 @@ async fn whatever_is_sent_waits_for_an_answer(stage: Stage) {
             panic!("{name}: {held:?} came {came:?} frames {frames:?}");
         }
     }
+    // Links tell nobody that they were clicked.
+    page.run(
+        "{ const a = document.createElement('a'); a.href = '#x'; a.ping = '/api?ping'; document.body.append(a); a.click() }",
+    )
+    .await;
+    assert_eq!(refuse_all(&page.0, &mut events, "ping").await, []);
     let sent = |own: &Own| own.web.requests().into_iter().filter(|one| one.method != "GET").collect::<Vec<_>>();
     assert_eq!(sent(&own), []);
     assert_eq!(page.run("location.pathname").await, "/framed");
@@ -575,9 +776,13 @@ async fn of_many_frames_none_sends_unseen(stage: Stage) {
     let list = held.clone();
     let refuses = tokio::spawn(async move {
         while let Ok(event) = events.recv().await {
-            if let TabEvent::Held { id, url, .. } = event {
-                tab.answer_held(id, false);
-                list.lock().unwrap().push(url);
+            match event {
+                TabEvent::Held { id, url, .. } => {
+                    tab.answer_held(id, false);
+                    list.lock().unwrap().push(url);
+                }
+                TabEvent::Refused { url, .. } => list.lock().unwrap().push(url),
+                _ => {}
             }
         }
     });

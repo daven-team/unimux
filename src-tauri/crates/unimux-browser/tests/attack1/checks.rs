@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
+use unimux_browser::storage::Folders;
 use unimux_browser::{Engine, Hold, Tab, TabEvent};
 use windows::Win32::Foundation::{HWND, LPARAM, RECT};
 use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, GetClassNameW, GetWindowRect, IsWindowVisible};
@@ -1107,11 +1108,18 @@ async fn a_file_nobody_answered_does_not_fill_the_disk(stage: Stage) {
         on_disk >> 20,
         start.elapsed().as_secs()
     );
-    page.0.close();
+    // The browser breaks: what it wrote beside the folder goes with the next one.
+    let noted = std::fs::read_to_string(Folders::of(own.folder.path()).profile().join("unimux-left")).unwrap_or_default();
+    let left: Vec<_> = noted.lines().map(|name| std::env::temp_dir().join(name)).collect();
+    let was_there = !left.is_empty() && left.iter().all(|path| path.exists());
+    drop(tokio::spawn(page.0.cdp().call("", "Browser.crash", json!({}))));
     pause(2000).await;
-    println!("  after the tab was closed: {} MB", size(own.folder.path()).saturating_sub(before) >> 20);
+    drop(own.tab().await);
+    let stays = left.iter().filter(|path| path.exists()).count();
+    println!("  files that were noted {}, there {was_there}, after a crash and a new tab {stays}", left.len());
     own.end().await;
     assert!(on_disk < 50 << 20 && beside.is_empty());
+    assert!(was_there && stays == 0);
 }
 
 async fn names_of_files_are_harmless(stage: Stage) {
@@ -1384,21 +1392,36 @@ async fn a_held_address_is_short_and_names_nobody(stage: Stage) {
 /// Only questions: what the browser would let the page do without asking anybody. Nothing of it is done.
 async fn what_a_page_has_without_asking(stage: Stage) {
     let (own, _site) = ready(&stage);
-    let page = own.tab().await;
+    let (first, page) = (own.tab().await, own.tab().await);
     page.go("http://evil.test/blank").await;
-    let has = page.run("(async () => {
-        const names = ['accelerometer', 'accessibility-events', 'ambient-light-sensor', 'background-fetch', 'background-sync', 'camera', 'captured-surface-control', 'clipboard-read', 'clipboard-write', 'display-capture', 'fullscreen', 'geolocation', 'gyroscope', 'idle-detection', 'keyboard-lock', 'local-fonts', 'local-network-access', 'magnetometer', 'microphone', 'midi', 'nfc', 'notifications', 'payment-handler', 'periodic-background-sync', 'persistent-storage', 'pointer-lock', 'push', 'screen-wake-lock', 'speaker-selection', 'storage-access', 'system-wake-lock', 'window-management'];
-        const out = {};
-        for (const name of names) out[name] = await navigator.permissions.query({ name, userVisibleOnly: true }).then((it) => it.state, () => 'unknown');
-        return out;
-    })()").await;
-    println!("  permissions: {has}");
-    println!("  there: {}", page.run("['IdentityCredential', 'DigitalCredential', 'OTPCredential', 'PasswordCredential', 'fetchLater', 'speechSynthesis', 'SpeechRecognition', 'webkitSpeechRecognition', 'launchQueue', 'queryLocalFonts', 'getScreenDetails', 'PresentationRequest', 'NDEFReader', 'BackgroundFetchManager', 'Notification', 'PushManager', 'WebTransport'].filter((name) => name in window).concat(['xr', 'wakeLock', 'keyboard', 'mediaSession', 'virtualKeyboard', 'install', 'getInstalledRelatedApps', 'setAppBadge', 'locks', 'ml', 'gpu', 'requestMIDIAccess', 'getGamepads', 'joinAdInterestGroup'].filter((name) => name in navigator).map((name) => 'navigator.' + name))").await);
-    println!(
-        "  room: {}",
-        page.run("navigator.storage.estimate().then(({ quota }) => Math.round(quota / 2 ** 30) + ' GB')").await
+    const DENIED: [&str; 11] = [
+        "clipboard-read",
+        "clipboard-write",
+        "pointer-lock",
+        "keyboard-lock",
+        "background-fetch",
+        "background-sync",
+        "periodic-background-sync",
+        "payment-handler",
+        "persistent-storage",
+        "screen-wake-lock",
+        "captured-surface-control",
+    ];
+    let ask = format!(
+        "(async () => {{ const out = []; for (const name of {}) if (await navigator.permissions.query({{ name }}).then((it) => it.state, String) !== 'denied') out.push(name); return out; }})()",
+        json!(DENIED)
     );
-    println!("  copies a text after a click: {}", page.run("document.queryCommandSupported('copy')").await);
+    assert_eq!(page.run(&ask).await, json!([]));
+    // The tab that asked for it first goes: the others stay as they were.
+    first.0.close();
+    pause(500).await;
+    assert_eq!(page.run(&ask).await, json!([]), "after another tab was closed");
+    let there = page.run("['IdentityCredential', 'DigitalCredential', 'fetchLater', 'PresentationRequest', 'NDEFReader', 'BackgroundFetchManager', 'PushManager', 'SharedWorker', 'PaymentRequest'].filter((name) => name in window).concat(['xr', 'mediaSession', 'install', 'serviceWorker', 'usb', 'hid', 'serial', 'bluetooth', 'share', 'registerProtocolHandler'].filter((name) => name in navigator))").await;
+    assert_eq!(there, json!([]));
+    // Copied is nothing: nothing is chosen, and nobody gives anything. Only whether the page may try is looked at.
+    page.run("document.body.innerHTML = '<input id=i>', window.tried = [], ['copy', 'cut', 'paste'].forEach((kind) => addEventListener(kind, (event) => { event.preventDefault(); tried.push(kind); })), 1").await;
+    page.click("#i").await;
+    let tried = page.run("['copy', 'cut'].map((name) => document.execCommand(name))").await;
+    assert_eq!((tried, page.run("tried").await), (json!([false, false]), json!([])));
     own.end().await;
-    assert_ne!(has["clipboard-write"], "granted");
 }
