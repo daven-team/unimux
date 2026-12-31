@@ -106,7 +106,7 @@ async function main() {
   const seen = await doing;
   expect(!seen.isError && seen.pictures === 0, 'after the yes the agent reads the window as text', seen);
   const windowOf = ({ text }) => Number(/Window (\d+) /.exec(text)?.[1]);
-  const numberOf = (words) => { const found = new RegExp(`\\[(\\d+)\\] ${words}`).exec(seen.text.replaceAll('\\"', '"')); if (!found) throw new Error(`no ${words} in ${seen.text}`); return Number(found[1]); };
+  const numberOf = (words, from = seen) => { const found = new RegExp(`\\[(\\d+)\\] ${words}`).exec(from.text.replaceAll('\\"', '"')); if (!found) throw new Error(`no ${words} in ${from.text}`); return Number(found[1]); };
   const [save, name] = [numberOf('button "Zapisz"'), numberOf('field "Imię:"')];
 
   // ---- one yes, one press ----
@@ -132,11 +132,43 @@ async function main() {
   await until(() => happened().length > before);
   expect(!done.isError && happened().length === before + 1, 'a yes presses it once', { done, all: happened() });
 
+  // ---- a line that opens is not one that is chosen ----
+  const window = (await desktop.ask('windows')).find((one) => one.class === 'UnimuxControlTest').window;
+  /** Something changes in the program (the numbers are those of tests/desktop/program.rs). */
+  const changes = (what) => desktop.ask('post', window, 0x8000, what, 0);
+  const [FILE, PAINT] = [30, 29];
+  await changes(FILE);
+  let now;
+  for (const [words, title, told, name] of [['item "Pozycja 3"', 'chce wybrać „Pozycja 3” w programie „Okienko”', 'Chose item', 'choose'], ['item "umowa.pdf"', 'chce otworzyć „umowa.pdf” w programie „Okienko”', 'Opened item', 'open']]) {
+    now = await agent('look', { window: windowOf(seen) });
+    doing = agent('click', { window: windowOf(seen), element: numberOf(words, now) });
+    card = await question(doing);
+    expect((await cardText(card)).includes(title), `the title says what a press on a line comes to (${name})`, await cardText(card));
+    await shots(name, inCard);
+    await answers(card, 'allowOnce');
+    done = await doing;
+    expect(!done.isError && done.text.includes(told), 'and so does the answer', done);
+  }
+
+  // ---- what changed after the question makes the yes void ----
+  const once = happened().length;
+  doing = agent('click', { window: windowOf(seen), element: save });
+  card = await question(doing);
+  await changes(PAINT);
+  await answers(card, 'allowOnce');
+  card = await question(doing);
+  expect((await cardText(card)).includes('Okno się zmieniło, dlatego pytam jeszcze raz.') && happened().length === once, 'a window that changed is asked about again, and says why', await cardText(card));
+  await shots('again', inCard);
+  await answers(card, 'allowOnce');
+  done = await doing;
+  await until(() => happened().length > once);
+  expect(!done.isError && happened().length === once + 1, 'the second yes presses it once', { done, all: happened() });
+
   // ---- the next one asks again; a no does nothing ----
   const count = happened().length;
   doing = agent('type', { window: windowOf(seen), element: name, text: 'Jan Kowalski, ul. Długa 5, zażółć gęślą jaźń' });
   card = await question(doing);
-  expect((await cardText(card)).includes('Jan Kowalski, ul. Długa 5, zażółć gęślą jaźń'), 'the whole text is in the question', await cardText(card));
+  expect((await cardText(card)).includes('Tekst do wpisania: Jan Kowalski, ul. Długa 5, zażółć gęślą jaźń'), 'the whole text is in the question, under words of the user', await cardText(card));
   await shots('type', inCard);
   await answers(card, 'deny');
   done = await doing;
@@ -171,6 +203,9 @@ async function main() {
   await shots('over');
 
   // ---- no picture and no text stays ----
+  const kept = Buffer.from(filesOf(join(seed.dataDir, 'chat')).join('\n'), 'latin1').toString('utf8');
+  // The numbers of windows and elements, the program and the kind of the step may stay, what the window says may not.
+  expect(kept.includes('chce nacisnąć') && !/umowa\.pdf” w programie|chce (nacisnąć|otworzyć|wybrać) „(Zapisz|umowa|Pozycja)|Okno do sprawdzania”/.test(kept), 'no question in the log has the words of the window');
   const file = readFileSync(join(seed.dataDir, 'chat', 'threads.json'), 'utf8');
   expect(!/data:image|\/9j\//.test(file) && !filesOf(seed.dataDir).some((one) => /\/9j\/4AAQ/.test(one)), 'no picture of the program is on the disk');
 }
