@@ -6,12 +6,12 @@
   "test/contract/preload-channels.json"
  ],
  "summary": {
-  "methods": 458,
-  "invokeMethods": 402,
+  "methods": 460,
+  "invokeMethods": 404,
   "sendMethods": 53,
   "syncMembers": 3,
-  "channels": 424,
-  "invokeChannels": 372,
+  "channels": 426,
+  "invokeChannels": 374,
   "sendChannels": 52,
   "events": 81
  },
@@ -1052,6 +1052,13 @@
     "conversations.exportData"
    ]
   },
+  "conv:prompts": {
+   "kind": "invoke",
+   "domain": "agents",
+   "methods": [
+    "conversations.prompts"
+   ]
+  },
   "conv:search": {
    "kind": "invoke",
    "domain": "agents",
@@ -1486,6 +1493,13 @@
    "domain": "files",
    "methods": [
     "cancelFileOp"
+   ]
+  },
+  "fs:cellFiles": {
+   "kind": "invoke",
+   "domain": "files",
+   "methods": [
+    "cellFiles"
    ]
   },
   "fs:createEntry": {
@@ -7062,6 +7076,31 @@
    "call": "withImageDataUrl(t.invoke('fs:readProjectFile', projectId, path, large))"
   },
   {
+   "path": "cellFiles",
+   "kind": "invoke",
+   "channel": "fs:cellFiles",
+   "domain": "files",
+   "params": [
+    {
+     "name": "cellId",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "texts",
+     "type": "string[]",
+     "optional": false
+    },
+    {
+     "name": "from",
+     "type": "string",
+     "optional": true
+    }
+   ],
+   "returns": "Promise<Array<{ path: string; line: number | null } | null>>",
+   "call": "t.invoke('fs:cellFiles', cellId, texts, from)"
+  },
+  {
    "path": "statProjectFile",
    "kind": "invoke",
    "channel": "fs:statProjectFile",
@@ -7310,6 +7349,15 @@
    ],
    "returns": "Promise<ConvExportData>",
    "call": "t.invoke('conv:export', source)"
+  },
+  {
+   "path": "conversations.prompts",
+   "kind": "invoke",
+   "channel": "conv:prompts",
+   "domain": "agents",
+   "params": [],
+   "returns": "Promise<ConvPrompts>",
+   "call": "t.invoke('conv:prompts')"
   },
   {
    "path": "isGitRepo",

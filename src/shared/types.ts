@@ -91,6 +91,8 @@ export interface Cell {
   model?: string;
   /** User-given label; without it the header shows the conversation title. */
   name?: string;
+  /** 1.3.1: what the user wrote about it ("what is this agent for"). Only the user changes it: no tool of an agent has it. */
+  note?: string;
   /** Accent color of the cell (header tint + border). */
   color?: string;
   /** Sent to the agent as its first prompt on the next new-conversation start, then cleared. */

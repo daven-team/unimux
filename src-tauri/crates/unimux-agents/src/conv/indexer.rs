@@ -20,7 +20,7 @@ use unimux_state::normalize::timsort;
 
 use super::parse::{self, ConvMeta, ReadAt, Sink};
 use super::paths::join;
-use super::search::{ConvDoc, ConvQuery, MESSAGE_SEP, search_docs};
+use super::search::{ConvDoc, ConvQuery, MESSAGE_SEP, message_text, search_docs};
 use super::text::{U16s, fold, utf16};
 use super::{ConvCli, ConvRole, INDEX_LIMITS, Limits, Roots, TRANSCRIPT_LIMITS, clip_title, node_error, num};
 use crate::context::usage::{ContextCli, TranscriptUsageState, usage_line};
@@ -764,6 +764,36 @@ impl Indexer {
         m.insert("indexing".into(), self.indexing_json());
         m.insert("tookMs".into(), num(self.now() - started));
         Value::Object(m)
+    }
+
+    /// What the user wrote last in all conversations, the newest first and each text once. `cut`: the index has only its start,
+    /// the whole one is in the transcript (`file`, `index`).
+    pub fn prompts(&self, limit: usize) -> Value {
+        let docs = self.docs();
+        let docs: Vec<&ConvDoc> = docs.iter().map(|d| &d.doc).collect();
+        let mut all: Vec<(f64, &ConvDoc, usize)> = Vec::new();
+        for doc in &docs {
+            let mine = (0..doc.starts.len()).filter(|&i| doc.roles.get(i) == Some(&b'u'));
+            all.extend(mine.map(|i| (doc.times.get(i).copied().filter(|t| *t > 0.0).unwrap_or(doc.updated_at), *doc, i)));
+        }
+        all.sort_by(|a, b| b.0.total_cmp(&a.0).then(b.2.cmp(&a.2)));
+        let mut seen = std::collections::HashSet::new();
+        let mut prompts = Vec::new();
+        for (ts, doc, index) in all {
+            let units = message_text(doc, index);
+            let text = super::text::lossy(units);
+            if prompts.len() == limit {
+                break;
+            }
+            if text.trim().is_empty() || !seen.insert(text.trim().to_string()) {
+                continue;
+            }
+            prompts.push(json!({
+                "text": text, "ts": num(ts), "cli": doc.cli.as_str(), "cwd": doc.cwd, "file": doc.file, "index": index,
+                "cut": units.len() >= INDEX_LIMITS.message_chars,
+            }));
+        }
+        json!({ "ok": true, "prompts": prompts, "indexing": self.indexing_json() })
     }
 
     /// The whole conversation of an indexed file, read again with the larger preview limits.

@@ -13,6 +13,15 @@ const ctx = (patch: Partial<AlertContext> = {}): AlertContext => ({
 const withAlerts = (patch: Partial<AlertSettings>): AlertSettings => ({ ...defaultAlerts(), ...patch });
 
 describe('decideAlert', () => {
+  it('tells of a long command of a shell only somebody who does not see the cell', () => {
+    const shell = (patch: Partial<AlertContext>) => decideAlert(withAlerts({ notifyWhenFocused: true }), ctx({ agent: false, cause: 'heuristic', hooked: false, longCommand: true, ...patch }));
+    expect(shell({})).toMatchObject({ event: 'done', notify: true });
+    expect(shell({ reason: 'error' })).toMatchObject({ event: 'error', notify: true });
+    expect(shell({ userLooking: true })).toMatchObject({ notify: false, sound: null, suppressed: 'focused' });
+    expect(shell({ longCommand: false })).toEqual({ event: 'done', notify: false, sound: null });
+    expect(shell({ muted: true })).toMatchObject({ notify: false, suppressed: 'muted' });
+  });
+
   it('raises nothing at all while the master switch is off, and keeps the rest of the settings', () => {
     const off = withAlerts({ enabled: false });
     for (const reason of ['done', 'attention', 'error'] as const) {

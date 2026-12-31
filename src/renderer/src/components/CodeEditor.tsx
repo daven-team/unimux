@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { registerEditorFocus, treeOpen } from '../files';
+import { registerEditorFocus, registerEditorLine, treeOpen } from '../files';
 import { currentTheme, onThemeChange } from '../theme/theme';
 import { mayTakeFocus } from '../ui/layers';
 import { basicSetup } from 'codemirror';
@@ -175,6 +175,14 @@ export function CodeEditor({ id, path, text, wrap, onChange, finder }: { id: str
   }, [path]);
   // A double click on the file in the tree when its editor is already on screen (files.ts focusFileEditor).
   useEffect(() => registerEditorFocus(id, () => view.current?.focus()), [id]);
+  // A file named in a terminal opens at its line (cellFiles.ts).
+  useEffect(() => registerEditorLine(id, (line) => {
+    const editor = view.current;
+    if (!editor) return;
+    const { from } = editor.state.doc.line(Math.min(Math.max(1, line), editor.state.doc.lines));
+    editor.dispatch({ selection: { anchor: from }, effects: EditorView.scrollIntoView(from, { y: 'center' }) });
+    editor.focus();
+  }), [id, path]);
   // Ctrl+F with the keyboard outside the text (the toolbar, the tab): FileEditor asks the editor to open its find widget.
   useEffect(() => {
     if (!finder) return;

@@ -23,6 +23,8 @@ export interface AlertItem {
   tabId: string;
   tabName: string;
   errorCode?: string;
+  /** Of a command of a shell that failed. */
+  exitCode?: number;
   /** Of a chat: what its agent asks, or how its answer begins. */
   text?: string;
   /** Of one that asks: for a yes or with a question; absent when that is not known. */
@@ -44,11 +46,11 @@ export interface AlertNotice {
 export const ALERT_BURST_MS = 1000;
 
 /** A notification of one cell: its title says where it is, so the name of the agent stands here, with the words the cell has for the same moment. */
-function cellBody(t: Translate, { event, label: name, asks, tool, errorCode, took }: AlertItem): string {
-  if (event === 'error') return t('{name} - błąd: {detail}', { name, detail: t(errorPhrase(errorCode)) });
+function cellBody(t: Translate, { event, label: name, asks, tool, errorCode, exitCode, took }: AlertItem): string {
+  if (event === 'error' && exitCode === undefined) return t('{name} - błąd: {detail}', { name, detail: t(errorPhrase(errorCode)) });
   if (event === 'attention') return asks ? t('{name}: {state}', { name, state: wordOf(asks, { tool })! }) : t('{name} czeka na Ciebie', { name });
   const time = took === undefined ? null : turnDuration(took);
-  return [t('Gotowe: {name}', { name }), ...(time ? [t('Zajęło {time}', { time })] : [])].join(' · ');
+  return [exitCode === undefined ? t('Gotowe: {name}', { name }) : `${name}: ${t('kod wyjścia {code}', { code: exitCode })}`, ...(time ? [t('Zajęło {time}', { time })] : [])].join(' · ');
 }
 
 /** A notification of one chat speaks like its row in the list: who and where, then what it asks or said. */

@@ -29,6 +29,8 @@ export type Modal =
   | { kind: 'conversations'; restore?: boolean }
   /** Search in the text of every terminal of the window. */
   | { kind: 'terminalSearch' }
+  /** What the user wrote to their agents last (1.3.1). */
+  | { kind: 'promptHistory' }
   /** Export of one conversation to Markdown (1.1.1); `back`: opened from the conversation search, closing returns there. */
   | { kind: 'convExport'; source: ConvExportSource; back?: 'conversations' }
   | { kind: 'search'; projectId: string }
@@ -91,6 +93,8 @@ export interface Ui {
   waits: Record<string, WaitMark>;
   focusedCellId: string | null;
   maximizedCellId: string | null;
+  /** 1.3.1: the cell that is drawn large with the rest of its grid beside it (shared/spotlight.ts); it holds for the grid of that cell alone. */
+  spotlightCellId: string | null;
   palette: boolean;
   modal: Modal | null;
   dialog: Dialog | null;
@@ -176,6 +180,7 @@ export const useStore = create<Store>((set, get) => ({
     waits: {},
     focusedCellId: null,
     maximizedCellId: null,
+    spotlightCellId: null,
     palette: false,
     modal: null,
     dialog: null,

@@ -13,8 +13,9 @@ import { cellCanExport, exportCellConversation } from '../convExport';
 import type { SessionInfo } from '../../../shared/types';
 import {
   addAgent, closeTab, createProject, createProjectFolder, focusCell, moveCellBy, quickTab, restartCell, restoreArchived, resumeSession, selectTab,
-  switchProject, toggleMaximize,
+  switchProject, toggleMaximize, toggleSpotlight, editCellNote, isSpotlit,
 } from '../actions';
+import { fileName } from '../agent/chatText';
 import { openTool } from '../panelActions';
 import { openNewConnection } from '../db/connections';
 import { gridAgentActions } from '../gridActions';
@@ -30,7 +31,8 @@ import { dbEndpoint, dbKindLabel, isSqlKind } from '../../../shared/db';
 import { getUi, setUi, toast, useStore } from '../store';
 import { cellTitle, useAgentFileNames } from '../cellNames';
 import { profileOptionLabel } from '../cliUi';
-import { statusLog, terminals } from '../terminals/TerminalManager';
+import { openCellFile } from '../cellFiles';
+import { statusLog, terminals, type CellFile } from '../terminals/TerminalManager';
 import { captureSelectionToNote, createNote, openNoteInPanel, openNoteTab } from '../notesUi';
 import { sendPrompt } from '../library/librarySend';
 import { createPrompt, showLibrary } from '../library/libraryUi';
@@ -60,7 +62,7 @@ import { requestConfirm } from '../ui/ConfirmDialog';
 import { pageEntries } from './palettePages';
 import './commandPalette.css';
 
-/** Links of the cell in focus. */
+/** Links of the cell in focus, and as many files. */
 const MOST_LINKS = 6;
 
 export interface PaletteEntry {
@@ -164,6 +166,15 @@ function PaletteInner() {
     if (project) void window.mc.listSessions(project.path).then(setSessions);
   }, [project?.path]);
 
+  // The files that the cell in focus names (1.3.1): only the backend knows which of them are there.
+  const [cellFiles, setCellFiles] = useState<CellFile[]>([]);
+  useEffect(() => {
+    let isOpen = true;
+    const focused = getUi().focusedCellId;
+    if (focused) void terminals.recentFiles(focused).then((files) => { if (isOpen && files.length) setCellFiles(files.slice(0, MOST_LINKS)); });
+    return () => { isOpen = false; };
+  }, []);
+
   const close = () => setUi({ palette: false });
 
   const items = useMemo<PaletteEntry[]>(() => {
@@ -209,6 +220,7 @@ function PaletteInner() {
     }
     if (focused) {
       out.push({ kind: tr('Akcja'), title: tr("Maksymalizuj / przywróć komórkę"), icon: 'maximize', combo: keys('cell.maximize') || undefined, run: () => toggleMaximize(focused) });
+      if ((tab?.cells.length ?? 0) > 1) out.push({ kind: tr('Akcja'), title: isSpotlit(focused) ? tr('Przywróć układ siatki') : tr('Duża komórka, reszta obok'), icon: 'layout', combo: keys('cell.spotlight') || undefined, run: () => toggleSpotlight(focused) });
       out.push({ kind: tr('Akcja'), title: tr("Komórka: wznów rozmowę od nowa (restart)"), icon: 'refresh', run: () => restartCell(focused, 'resume') });
       out.push({ kind: tr('Akcja'), title: tr("Komórka: nowa rozmowa"), icon: 'plus', run: () => restartCell(focused, 'new') });
       // 1.0.9: the prompt queue of the focused agent cell, with its add field ready.
@@ -223,6 +235,9 @@ function PaletteInner() {
         out.push({ kind: tr('Akcja'), title: tr('Komórka: przewiń do poprzedniego polecenia'), icon: 'move-up', combo: keys('terminal.prevCommand') || undefined, run: () => jumpCommand(focused, -1) });
         out.push({ kind: tr('Akcja'), title: tr('Komórka: przewiń do następnego polecenia'), icon: 'move-down', combo: keys('terminal.nextCommand') || undefined, run: () => jumpCommand(focused, 1) });
       }
+      if (terminals.linesBelow(focused) !== null) out.push({ kind: tr('Akcja'), title: tr('Komórka: przewiń na koniec'), icon: 'move-down', run: () => { terminals.scrollToEnd(focused); focusCell(focused); } });
+      out.push({ kind: tr('Akcja'), title: tr('Komórka: opis…'), desc: focusedCell?.note, icon: 'edit', run: () => void editCellNote(focused) });
+      for (const file of cellFiles) out.push({ kind: tr('Plik z komórki'), title: file.line ? `${fileName(file.path)}:${file.line}` : fileName(file.path), desc: file.path, icon: 'file', run: () => void openCellFile(focused, file) });
       for (const url of terminals.links(focused).slice(0, MOST_LINKS)) out.push({ kind: tr('Link z komórki'), title: url, icon: 'external', run: () => void confirmTerminalLink(url) });
       out.push({ kind: tr('Akcja'), title: tr("Komórka: zresetuj terminal (tryby myszy i klawiatury)"), icon: 'refresh', run: () => { terminals.resetInput(focused); toast(tr("Terminal zresetowany - historia została zachowana.")); } });
       const moves: Array<[string, string, number, number]> = [
@@ -245,6 +260,7 @@ function PaletteInner() {
       const toAgent = effectiveAppMode(s.settings.appMode, true) === 'cli';
       out.push({ kind: tr('Akcja'), title: toAgent ? tr('Przełącz na tryb Agent') : tr('Przełącz na tryb CLI'), icon: toAgent ? 'chat' : 'terminal', combo: keys('mode.toggle') || undefined, run: () => toggleAppMode() });
     }
+    out.push({ kind: tr('Akcja'), title: tr('Moje ostatnie prompty') + '…', icon: 'history', combo: keys('prompts.recent') || undefined, run: () => setUi({ modal: { kind: 'promptHistory' } }) });
     if (previousCell()) out.push({ kind: tr('Akcja'), title: tr('Wróć do poprzedniej komórki'), icon: 'arrow-left', combo: keys('cell.previous') || undefined, run: () => goToPreviousCell() });
     out.push({ kind: tr('Akcja'), title: tr('Szukaj we wszystkich terminalach') + '…', icon: 'search', combo: keys('terminals.search') || undefined, run: () => setUi({ modal: { kind: 'terminalSearch' } }) });
     out.push({ kind: tr('Akcja'), title: tr('Szukaj w rozmowach Claude i Codex…'), icon: 'history', combo: keys('conversations.search') || undefined, staysInSettings: true, run: () => setUi({ modal: { kind: 'conversations' } }) });
@@ -304,11 +320,13 @@ function PaletteInner() {
         for (const c of t.cells) {
           if (c.ssh || listedWaiting.has(c.id)) continue;
           const profile = getProfile(s, c.profileId);
-          if (profile.cli === 'shell') continue;
+          const isShell = profile.cli === 'shell';
+          if (isShell && !c.note) continue; // a shell the user described is looked for by that
           const title = cellTitle(c, s, sessionTitles, tr);
           const conversation = c.session ? sessionTitles[c.session.id]?.trim() : undefined;
           const where = `${p.name} · ${t.name}`;
-          out.push({ id: `cell:${c.id}`, kind: tr('Agent'), title, icon: isCliId(profile.cli) ? <ProviderIcon provider={profile.cli} size={14} /> : 'terminal', desc: conversation && conversation !== title ? `${conversation} · ${where}` : where, run: () => focusCell(c.id) });
+          const desc = [c.note, conversation !== title && conversation, where].filter(Boolean).join(' · ');
+          out.push({ id: `cell:${c.id}`, kind: isShell ? tr('Terminal') : tr('Agent'), title, icon: isCliId(profile.cli) ? <ProviderIcon provider={profile.cli} size={14} /> : 'terminal', desc, run: () => focusCell(c.id) });
         }
     for (const sn of s.snippets.filter((x) => !x.projectId || x.projectId === project?.id))
       out.push({ kind: tr('Prompt'), title: sn.name, desc: mode === 'agent' ? tr('Enter: do czatu · Shift+Enter: do wszystkich komórek') : tr("Enter: aktywna · Shift+Enter: wszystkie"), run: (shift) => sendPrompt(sn, shift) });
@@ -327,7 +345,7 @@ function PaletteInner() {
         out.push({ kind: x.cli, title: x.title, desc: tr("wznów w nowej zakładce · Shift: w nowej komórce"), run: (shift) => resumeSession(x, shift ? 'newCell' : 'newTab') });
     }
     return out;
-  }, [s, sessions, project, tr, cliStatus, keys, usageCards, sessionTitles, mode, agentFiles]);
+  }, [s, sessions, project, tr, cliStatus, keys, usageCards, sessionTitles, mode, agentFiles, cellFiles]);
 
   // Only a new query or new items filter again; moving the highlight (mouse, arrows) just re-renders the list.
   // 1.0.7: strict matching (word starts and contiguous runs, the title first), no scattered single letters.

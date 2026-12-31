@@ -135,6 +135,11 @@ pub fn message_at(starts: &[u32], pos: usize) -> usize {
     lo
 }
 
+/// Message `i` of a document.
+pub fn message_text(doc: &ConvDoc, i: usize) -> &[u16] {
+    &doc.text[doc.starts[i] as usize..message_end(doc, i)]
+}
+
 fn message_end(doc: &ConvDoc, i: usize) -> usize {
     if i + 1 < doc.starts.len() { doc.starts[i + 1] as usize - 1 } else { doc.text.len() }
 }
