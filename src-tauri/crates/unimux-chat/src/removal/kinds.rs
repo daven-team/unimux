@@ -128,7 +128,8 @@ mod tests {
 
     /// Whether `place`, or everything the code names below it, has a row.
     fn has_row(place: &str) -> bool {
-        let under = |inner: &str, outer: &str| inner == outer || inner.strip_prefix(outer).is_some_and(|rest| rest.starts_with('/'));
+        let under =
+            |inner: &str, outer: &str| inner == outer || inner.strip_prefix(outer).is_some_and(|rest| rest.starts_with('/'));
         KINDS.iter().any(|kind| under(place, kind.place) || under(kind.place, place))
     }
 
@@ -169,13 +170,17 @@ mod tests {
             let (_, value) = store.split_once(&format!("const {name}: &str = \"")).unwrap_or_else(|| panic!("{name}"));
             value.split('"').next().unwrap().to_string()
         };
-        let places: BTreeSet<String> = store.split("self.root.join(").skip(1).map(|rest| {
-            let given = rest.split(')').next().unwrap();
-            match given.strip_prefix('"') {
-                Some(text) => text.trim_end_matches('"').to_string(),
-                None => named(given),
-            }
-        }).collect();
+        let places: BTreeSet<String> = store
+            .split("self.root.join(")
+            .skip(1)
+            .map(|rest| {
+                let given = rest.split(')').next().unwrap();
+                match given.strip_prefix('"') {
+                    Some(text) => text.trim_end_matches('"').to_string(),
+                    None => named(given),
+                }
+            })
+            .collect();
         assert!(places.len() >= 15, "the paths are read from the code: {places:?}");
         let without: Vec<_> = places.iter().filter(|place| !KINDS.iter().any(|k| k.place == format!("chat/{place}"))).collect();
         assert!(without.is_empty(), "say in KINDS what becomes of these when an agent is removed: {without:?}");

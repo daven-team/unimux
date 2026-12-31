@@ -33,11 +33,14 @@ fn tree(root: &Path) -> BTreeMap<String, Vec<u8>> {
 
 /// Something of every kind that lies under the id of a chat.
 fn put_files(h: &Harness, id: &ThreadId) {
-    for place in ["chat/marks/{}.json", "chat/branches/{}.json", "chat/mcp/{}.json", "chat/prompts/{}.md", "chat/bridge/{}.token"] {
+    for place in ["chat/marks/{}.json", "chat/branches/{}.json", "chat/mcp/{}.json", "chat/prompts/{}.md", "chat/bridge/{}.token"]
+    {
         put(&h.dir.path().join(place.replace("{}", &id.0)), "{}");
     }
     let picture = format!("{}.png", "a".repeat(64));
-    for file in [format!("chat/media/{id}/{picture}"), format!("chat/media/{id}/index.json"), format!("browser/log/{id}/steps.jsonl")] {
+    for file in
+        [format!("chat/media/{id}/{picture}"), format!("chat/media/{id}/index.json"), format!("browser/log/{id}/steps.jsonl")]
+    {
         put(&h.dir.path().join(file), "12345");
     }
     put(&h.dir.path().join(format!("browser/downloads/{id}/report.pdf")), "x");
@@ -51,7 +54,8 @@ fn put(path: &Path, text: &str) {
 
 async fn said(h: &Harness, words: &str) -> ThreadId {
     let t = h.started_thread().await.id;
-    h.factory.push_turn(vec![ScriptStep::Emit(agent_message_local("a", "an answer")), ScriptStep::EndTurn(TurnStatus::Completed)]);
+    h.factory
+        .push_turn(vec![ScriptStep::Emit(agent_message_local("a", "an answer")), ScriptStep::EndTurn(TurnStatus::Completed)]);
     h.svc.send(&t, input(words), SendMode::Queue).await.unwrap();
     h.settle().await;
     t
@@ -175,22 +179,23 @@ async fn nothing_new_begins_in_what_is_being_removed() {
     assert_eq!(h.svc.start(req).await.unwrap_err().key.as_deref(), Some(notices::BEING_REMOVED));
 }
 
-/// A chat of Codex with the sessions of its log.
-fn codex_chat(h: &Harness, id: &ThreadId, sessions: &[&str]) -> ChatThread {
+/// A chat with the sessions of its log, which it had one after another: the first at 1000, the next at 2000.
+fn chat_with(h: &Harness, provider: &str, id: &ThreadId, sessions: &[&str]) -> ChatThread {
     let dirs = ChatDirs::in_data_dir(h.dir.path());
     let mut log = EventLog::open(&dirs, id);
-    for session in sessions {
+    for (at, session) in (1..).map(|n| n * 1000).zip(sessions) {
         let ready = ThreadEvent::SessionReady {
             provider_session_id: session.to_string(),
             model: None,
             cwd: "/work".into(),
             capabilities: AdapterCaps::all(),
         };
-        log.append(1, &ready);
+        log.append(at, &ready);
     }
     log.flush().unwrap();
     let last = sessions.last().map(|id| id.to_string());
-    let chat = ChatThread { provider: ProviderId::new("codex").unwrap(), provider_session_id: last, ..thread(&id.0) };
+    let chat =
+        ChatThread { created_at: 1000, provider: ProviderId::new(provider).unwrap(), provider_session_id: last, ..thread(&id.0) };
     h.svc.shared().index.upsert(chat.clone());
     chat
 }
@@ -200,10 +205,10 @@ async fn only_a_session_the_chat_began_and_has_alone_goes_to_the_archive_of_code
     let h = harness(AdapterCaps::all());
     let id = |n: u32| format!("00000000-0000-4000-8000-{n:012}");
     let chat = ThreadId::new();
-    codex_chat(&h, &chat, &[&id(1), &id(2), &id(3), "../../rollout", &id(4)]);
+    chat_with(&h, "codex", &chat, &[&id(1), &id(2), &id(3), "../../rollout", &id(4)]);
     // One is in a terminal cell, another goes on in a second chat.
     h.deps.cell_sessions.lock().push(id(2));
-    codex_chat(&h, &ThreadId::new(), &[&id(3)]);
+    chat_with(&h, "codex", &ThreadId::new(), &[&id(3)]);
     let plan = h.svc.plan_removal(&one(&chat)).await.unwrap();
     let archived = |plan: &ChatPlan| {
         plan.sessions.iter().filter(|s| s.end == HistoryEnd::Archived).map(|s| s.id.clone()).collect::<Vec<_>>()
@@ -222,6 +227,116 @@ async fn only_a_session_the_chat_began_and_has_alone_goes_to_the_archive_of_code
     let left = h.svc.erase_chats(&plan, NO_STEP).await;
     assert_eq!(left.iter().map(|l| l.kind).collect::<Vec<_>>(), [LeftKind::Session; 2]);
     assert!(left[0].what.contains(&id(1)) && h.svc.thread(&chat).is_none());
+}
+
+fn session(n: u32) -> String {
+    format!("00000000-0000-4000-8000-{n:012}")
+}
+
+/// A made-up folder of Claude Code with the histories of `sessions`, each begun and changed at `at`.
+fn claude_folder(home: &Path, sessions: &[(u32, i64)]) {
+    for (n, at) in sessions {
+        let file = home.join("projects/C--work").join(format!("{}.jsonl", session(*n)));
+        put(&file, &format!("{{\"timestamp\":\"{}\"}}\n", unimux_core::time::iso_from_ms(*at)));
+        let at = std::time::SystemTime::UNIX_EPOCH + Duration::from_millis(at.unsigned_abs());
+        std::fs::File::options().write(true).open(file).unwrap().set_modified(at).unwrap();
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_history_of_claude_goes_only_for_what_the_chat_began_and_has_alone() {
+    let home = tempfile::tempdir().unwrap();
+    let deps = crate::testing::FakeDeps::default().with_account_home("claude", home.path());
+    let h = crate::testing::harness_deps(deps, AdapterCaps::all());
+    let chat = ThreadId::new();
+    // 6 has no file, 7 went on in a terminal long after, 8 is of nobody unimux knows.
+    let (cell, shared, pending, missing, later) = (session(2), session(3), session(4), session(6), session(7));
+    chat_with(&h, "claude", &chat, &[&session(1), &cell, &shared, &pending, "../../settings", &missing, &later, &session(5)]);
+    claude_folder(home.path(), &[(1, 1000), (2, 2000), (3, 3000), (4, 4000), (5, 8000), (7, 90_000_000), (8, 1000)]);
+    put(&home.path().join("settings.jsonl"), "{}");
+    h.deps.cell_sessions.lock().push(cell.clone());
+    // A chat that came back from a terminal had it once, and a branch that did not begin yet starts from another.
+    let other = ThreadId::new();
+    chat_with(&h, "claude", &other, &[&shared, &session(9)]);
+    h.svc.shared().index.update(&other, |t| t.adopted = true);
+    let branch = ThreadId::new();
+    chat_with(&h, "claude", &branch, &[]);
+    let dirs = ChatDirs::in_data_dir(h.dir.path());
+    PendingBranch { fork_session: Some(pending.clone()), packet: String::new() }.save(&dirs, &branch).unwrap();
+
+    let before = tree(home.path());
+    let plan = h.svc.plan_removal(&one(&chat)).await.unwrap();
+    let ends = |plan: &ChatPlan, end| plan.sessions.iter().filter(|s| s.end == end).map(|s| s.id.clone()).collect::<Vec<_>>();
+    assert_eq!(ends(&plan, HistoryEnd::Deleted), [session(1), session(5)]);
+    assert_eq!(ends(&plan, HistoryEnd::Missing), [missing]);
+    assert_eq!(ends(&plan, HistoryEnd::Stays), ["../../settings".to_string(), cell, shared, pending, later]);
+    let place = home.path().join("projects").to_string_lossy().into_owned();
+    assert!(plan.sessions.iter().all(|s| s.place.as_ref() == Some(&place)), "the user can look there");
+    assert_eq!(tree(home.path()), before, "a look changes nothing");
+
+    // A terminal takes one up while the question is open.
+    h.deps.cell_sessions.lock().push(session(5));
+    let left = h.svc.erase_chats(&plan, NO_STEP).await;
+    assert_eq!(left.len(), 1);
+    assert!(left[0].kind == LeftKind::Session && left[0].what.contains(&session(5)), "{left:?}");
+    let mut expected = before;
+    expected.remove(&format!("projects/C--work/{}.jsonl", session(1))).unwrap();
+    assert_eq!(tree(home.path()), expected);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_history_of_claude_stays_when_its_folder_is_another_one_or_the_chat_was_in_a_terminal() {
+    let (home, second) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let deps = crate::testing::FakeDeps::default().with_account_home("claude", home.path());
+    let h = crate::testing::harness_deps(deps, AdapterCaps::all());
+    for folder in [&home, &second] {
+        claude_folder(folder.path(), &[(1, 1000)]);
+    }
+    let chat = ThreadId::new();
+    chat_with(&h, "claude", &chat, &[&session(1)]);
+    let end = |plan: &ChatPlan| plan.sessions[0].end;
+    let plan = h.svc.plan_removal(&one(&chat)).await.unwrap();
+    assert_eq!(end(&plan), HistoryEnd::Deleted);
+    h.svc.release_for_terminal(&chat).await.unwrap();
+    assert_eq!(end(&h.svc.plan_removal(&one(&chat)).await.unwrap()), HistoryEnd::Stays, "the user went on in a terminal");
+
+    // unimux started again with another folder of Claude Code.
+    h.deps.set_account_home("claude", second.path());
+    assert_eq!(h.svc.erase_chats(&plan, NO_STEP).await.len(), 1);
+    for folder in [&home, &second] {
+        assert!(folder.path().join(format!("projects/C--work/{}.jsonl", session(1))).exists());
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_thread_that_waits_for_a_free_session_goes_with_its_message_or_waits_on() {
+    let h = crate::testing::harness_with(|s| s.max_live_sessions = 1, AdapterCaps::all());
+    let busy = h.started_thread().await.id;
+    h.factory.push_turn(vec![ScriptStep::Hold]);
+    h.svc.send(&busy, input("work"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    let give = |words: &str| crate::thread::StartThreadRequest {
+        project_id: "p1".into(),
+        provider: Some(ProviderId::new("claude").unwrap()),
+        initial_message: Some(input(words)),
+        when_full: crate::thread::WhenFull::Wait,
+        ..Default::default()
+    };
+    let (going, staying) = (h.svc.start(give("the first")).await.unwrap().id, h.svc.start(give("the second")).await.unwrap().id);
+    h.settle().await;
+    let plan = h.svc.plan_removal(&one(&going)).await.unwrap();
+    assert_eq!(plan.chats[0].queued, 1);
+    let hold = h.svc.hold_for_removal(&one(&going)).unwrap();
+    let hold_other = h.svc.hold_for_removal(&one(&staying)).unwrap();
+    assert!(h.svc.send(&going, input("more"), SendMode::Queue).await.is_err());
+    h.factory.release_hold(TurnStatus::Completed);
+    h.settle().await;
+    let waits = |id: &ThreadId| h.svc.thread(id).unwrap().waits_for_place;
+    assert!(waits(&going) && waits(&staying), "a place is free, and neither begins while it may go");
+    assert!(h.svc.erase_chats(&plan, NO_STEP).await.is_empty());
+    drop((hold, hold_other));
+    h.settle().await;
+    assert!(h.svc.thread(&going).is_none() && !waits(&staying), "the one that stays begins then");
 }
 
 #[tokio::test(start_paused = true)]
@@ -252,7 +367,11 @@ async fn a_worktree_goes_only_when_nothing_in_it_is_lost_and_nobody_else_is_ther
     let plan = h.svc.plan_removal(&RemovalTarget::AgentRef("unimux:a".into())).await.unwrap();
     let mut trees: Vec<_> = plan.worktrees.iter().map(|t| (t.worktree.path.clone(), t.has_work)).collect();
     trees.sort();
-    assert_eq!(trees, [(clean.path.clone(), false), (with_work.path.clone(), true)], "nobody is told of the shared one: it stays");
+    assert_eq!(
+        trees,
+        [(clean.path.clone(), false), (with_work.path.clone(), true)],
+        "nobody is told of the shared one: it stays"
+    );
     // The fake deletes no folder, so the clean one is told too.
     let left = h.svc.erase_chats(&plan, NO_STEP).await;
     assert_eq!(*h.deps.removals.lock(), [clean.path.clone()]);

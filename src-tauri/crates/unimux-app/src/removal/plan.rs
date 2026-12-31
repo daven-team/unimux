@@ -124,7 +124,9 @@ fn rest_of(ctx: &Arc<AppContext>, agent: Option<&str>, chats: &[ThreadId]) -> Re
             }
             for routine in &routines {
                 match &routine.target {
-                    RoutineTarget::Agent { agent_ref, .. } if agent_ref == agent => rest.routines.push(row(&routine.id, &routine.name)),
+                    RoutineTarget::Agent { agent_ref, .. } if agent_ref == agent => {
+                        rest.routines.push(row(&routine.id, &routine.name))
+                    }
                     RoutineTarget::Workflow { workflow_id, .. }
                         if routine.enabled && rest.workflows.iter().any(|w| w.id == *workflow_id) =>
                     {
@@ -140,7 +142,8 @@ fn rest_of(ctx: &Arc<AppContext>, agent: Option<&str>, chats: &[ThreadId]) -> Re
     }
     if let Some(agent) = agent {
         let groups = channel_store(ctx).list(None);
-        let is_in = |c: &&unimux_chat::ConductorChannel| c.lead_agent_ref == agent || c.member_agent_refs.iter().any(|m| m == agent);
+        let is_in =
+            |c: &&unimux_chat::ConductorChannel| c.lead_agent_ref == agent || c.member_agent_refs.iter().any(|m| m == agent);
         rest.groups = groups.iter().filter(is_in).map(|c| row(&c.id, &c.name)).collect();
     }
     if let Some(dashboard) = ctx.data_dir.join("dashboard").exists().then(|| DashboardService::get_or_start(ctx)).flatten() {
@@ -185,7 +188,13 @@ mod tests {
             }))
             .unwrap()
         };
-        let branch = |then_steps, else_steps| Step::Branch { id: "b".into(), title: String::new(), expr: "x".into(), then_steps, else_steps };
+        let branch = |then_steps, else_steps| Step::Branch {
+            id: "b".into(),
+            title: String::new(),
+            expr: "x".into(),
+            then_steps,
+            else_steps,
+        };
         assert!(has_step_for(&[step("unimux:a")], "unimux:a"));
         assert!(!has_step_for(&[step("unimux:b")], "unimux:a"));
         assert!(has_step_for(&[branch(vec![], vec![branch(vec![step("unimux:a")], vec![])])], "unimux:a"));

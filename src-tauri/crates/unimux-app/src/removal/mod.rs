@@ -8,7 +8,9 @@ use std::sync::Arc;
 
 use parking_lot::Mutex;
 use unimux_catalog::{AgentScope, CatalogErrorCode, parse_agent_ref};
-use unimux_chat::{ChatError, ChatErrorCode, ChatService, NamedRow, RemovalAnswer, RemovalChoice, RemovalFacts, RemovalLeft, RemovalTarget};
+use unimux_chat::{
+    ChatError, ChatErrorCode, ChatService, NamedRow, RemovalAnswer, RemovalChoice, RemovalFacts, RemovalLeft, RemovalTarget,
+};
 use unimux_core::features::FeatureId;
 
 use crate::catalog_wiring::{emit_changed, ensure_catalog};
@@ -168,7 +170,11 @@ async fn finish(ctx: &Arc<AppContext>, chat: &ChatService, mut journal: Journal,
     }
     step();
     let is_file = |row: &RemovalLeft| row.kind == unimux_chat::removal::LeftKind::File;
-    if !keep_chats && left.iter().any(is_file) { journal.try_again() } else { journal.drop_it() }
+    if !keep_chats && left.iter().any(is_file) {
+        journal.try_again()
+    } else {
+        journal.drop_it()
+    }
     left
 }
 
@@ -177,7 +183,7 @@ pub struct LeftOver(Vec<(Journal, Option<unimux_chat::service::RemovalHold>)>);
 
 /// Before the first turn of this run. Reads the folder of the journals.
 pub fn hold_left(ctx: &AppContext, chat: &ChatService) -> LeftOver {
-    let open = Journal::open_ones(&ctx.data_dir).into_iter().filter_map(|mut journal| {
+    let open = Journal::open_ones(&ctx.data_dir).into_iter().filter_map(|journal| {
         // The file of the agent is still there: nothing was removed.
         if journal.stage() == Stage::Begun && !journal.is_file_gone()? {
             journal.drop_it();

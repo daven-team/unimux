@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use unimux_providers::ProviderId;
 
 use super::{HistoryEnd, ProviderHistory, RemovalFacts, RemovedWorktree};
+use crate::claude::history::Span;
 use crate::ids::ThreadId;
 use crate::thread::WorktreeRef;
 
@@ -42,6 +43,9 @@ pub struct PlannedSession {
     pub end: HistoryEnd,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub place: Option<String>,
+    /// When the chat had it.
+    #[serde(default)]
+    pub span: Span,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -65,7 +69,12 @@ impl ChatPlan {
         let has_worktree = |tree: &PlannedWorktree| {
             agreed.worktrees.iter().any(|known| known.worktree.path == tree.worktree.path && known.has_work == tree.has_work)
         };
-        self.chats.iter().any(is_new) || !self.worktrees.iter().all(has_worktree)
+        // A history that was to stay, or that nobody was told of.
+        let has_session = |session: &PlannedSession| {
+            matches!(session.end, HistoryEnd::Stays | HistoryEnd::Missing)
+                || agreed.sessions.iter().any(|known| (&known.id, known.end) == (&session.id, session.end))
+        };
+        self.chats.iter().any(is_new) || !self.sessions.iter().all(has_session) || !self.worktrees.iter().all(has_worktree)
     }
 
     /// Fills in what the question says of the chats.
@@ -153,12 +162,32 @@ mod tests {
     }
 
     #[test]
+    fn a_history_that_was_to_stay_asks_again_before_it_goes() {
+        let with = |id: &str, end| ChatPlan {
+            sessions: vec![PlannedSession {
+                provider: ProviderId::new("claude").unwrap(),
+                id: id.into(),
+                end,
+                place: None,
+                span: Span::default(),
+            }],
+            ..ChatPlan::default()
+        };
+        let deleted = with("1", HistoryEnd::Deleted);
+        assert!(deleted.has_more_than(&with("1", HistoryEnd::Stays)));
+        assert!(deleted.has_more_than(&with("2", HistoryEnd::Deleted)));
+        assert!(!deleted.has_more_than(&deleted));
+        assert!(!with("1", HistoryEnd::Stays).has_more_than(&deleted), "less goes than they agreed to");
+    }
+
+    #[test]
     fn the_question_counts_what_is_there() {
         let session = |provider: &str, id: &str, end| PlannedSession {
             provider: ProviderId::new(provider).unwrap(),
             id: id.into(),
             end,
             place: None,
+            span: Span::default(),
         };
         let plan = ChatPlan {
             only_archive: false,

@@ -17,6 +17,8 @@ use unimux_core::dev_overrides::DevOverrides;
 const AGENT: &str = "unimux:reviewer";
 /// Its chats: an open and an archived one.
 const OWN: [&str; 2] = ["0a0a0a0a-0000-4000-8000-000000000001", "0a0a0a0a-0000-4000-8000-000000000002"];
+/// After the files of these tests were written.
+const LONG_AFTER: i64 = 4_102_444_800_000;
 const OTHER: &str = "0b0b0b0b-0000-4000-8000-000000000003";
 
 fn state() -> Value {
@@ -46,16 +48,22 @@ fn prepared(dir: &Path) {
     let threads = [thread(OWN[0], AGENT, false), thread(OWN[1], AGENT, true), thread(OTHER, "unimux:other", false)];
     put(dir, "chat/threads.json", json!({ "version": 1, "threads": threads }).to_string());
     for id in OWN.iter().chain([&OTHER]) {
-        put(dir, &format!("chat/threads/{id}.jsonl"), "");
+        let ready = json!({
+            "type": "sessionReady", "providerSessionId": id, "model": null, "cwd": "C:/work/p1", "capabilities": unimux_chat::adapter::AdapterCaps::all(),
+        });
+        let line = |seq: u32, event: Value| json!({ "seq": seq, "at": LONG_AFTER, "event": event }).to_string();
+        let log = format!("{}\n{}\n", line(1, ready), line(2, json!({ "type": "sessionEnded", "reason": "closed" })));
+        put(dir, &format!("chat/threads/{id}.jsonl"), log);
+        // The made-up folder of Claude Code: the session has the name of its chat here.
+        put(dir, &format!("home/.claude/projects/C--work-p1/{id}.jsonl"), "{\"timestamp\":\"2026-12-01T10:00:00.000Z\"}\n");
+        put(dir, &format!("home/.claude/projects/C--work-p1/{id}/tool-results/1.txt"), "x");
         put(dir, &format!("chat/marks/{id}.json"), r#"{"items":{}}"#);
         put(dir, &format!("chat/prompts/{id}.txt"), "p");
         put(dir, &format!("chat/media/{id}/{}.png", "a".repeat(64)), "picture");
         put(dir, &format!("browser/downloads/{id}/a.txt"), "x");
     }
     let schedule = json!({ "kind": "daily", "time": "09:00" });
-    let routine = |id: &str, target: Value| {
-        json!({ "id": id, "name": id, "enabled": true, "prompt": "go", "schedule": schedule, "target": target, "createdAt": 1, "updatedAt": 1 })
-    };
+    let routine = |id: &str, target: Value| json!({ "id": id, "name": id, "enabled": true, "prompt": "go", "schedule": schedule, "target": target, "createdAt": 1, "updatedAt": 1 });
     let agent = |agent: &str| json!({ "kind": "agent", "agentRef": agent, "projectId": "p1" });
     let flow = |id: &str| json!({ "kind": "workflow", "workflowId": id, "projectId": "p1" });
     let routines = [
@@ -66,8 +74,10 @@ fn prepared(dir: &Path) {
     ];
     let runs = [json!({ "id": "run1", "routineId": "mine", "dueAt": 1, "status": "completed", "threadId": OWN[0] })];
     put(dir, "automation/routines.json", json!({ "version": 2, "routines": routines, "runs": runs }).to_string());
-    let step = |agent: &str| json!({ "kind": "prompt", "id": "s", "target": { "kind": "agent", "agentRef": agent }, "template": "t" });
-    let workflow = |id: &str, agent: &str| json!({ "id": id, "name": id, "projectId": "p1", "version": 1, "steps": [step(agent)] });
+    let step =
+        |agent: &str| json!({ "kind": "prompt", "id": "s", "target": { "kind": "agent", "agentRef": agent }, "template": "t" });
+    let workflow =
+        |id: &str, agent: &str| json!({ "id": id, "name": id, "projectId": "p1", "version": 1, "steps": [step(agent)] });
     let workflows = [workflow("shared", AGENT), workflow("free", "unimux:other")];
     put(dir, "automation/workflows.json", json!({ "version": 1, "workflows": workflows }).to_string());
     let wait = |id: &str, thread: &str| {
@@ -86,10 +96,9 @@ fn prepared(dir: &Path) {
     };
     let cards = [card("a", "agent", AGENT), card("b", "thread", "routine:mine"), card("c", "agent", "unimux:other")];
     put(dir, "dashboard/dashboard-v1.json", json!({ "version": 1, "revision": 1, "cards": cards, "pages": [] }).to_string());
-    let group = |id: &str, lead: &str, members: &[&str]| {
-        json!({ "id": id, "name": id, "projectId": "p1", "leadAgentRef": lead, "memberAgentRefs": members, "maxParallel": 2, "maxAutoAssignmentsPerRequest": 8 })
-    };
-    let groups = [group("led", AGENT, &["unimux:other"]), group("alone", AGENT, &[]), group("others", "unimux:other", &["builtin:codex"])];
+    let group = |id: &str, lead: &str, members: &[&str]| json!({ "id": id, "name": id, "projectId": "p1", "leadAgentRef": lead, "memberAgentRefs": members, "maxParallel": 2, "maxAutoAssignmentsPerRequest": 8 });
+    let groups =
+        [group("led", AGENT, &["unimux:other"]), group("alone", AGENT, &[]), group("others", "unimux:other", &["builtin:codex"])];
     put(dir, "chat/channels.json", json!({ "version": 1, "channels": groups }).to_string());
 }
 
@@ -146,7 +155,8 @@ fn traces(ctx: &Arc<AppContext>, chat: &ChatService) -> Vec<String> {
     if ctx.state.get()["settings"].to_string().contains(AGENT) {
         found.push("settings".into());
     }
-    if channel_store(ctx).list(None).iter().any(|c| c.lead_agent_ref == AGENT || c.member_agent_refs.contains(&AGENT.to_string())) {
+    if channel_store(ctx).list(None).iter().any(|c| c.lead_agent_ref == AGENT || c.member_agent_refs.contains(&AGENT.to_string()))
+    {
         found.push("groups".into());
     }
     if RoutineService::ensure(ctx).engine.list().iter().any(|r| r.id == "mine") {
@@ -189,6 +199,8 @@ async fn an_agent_goes_with_everything_the_question_named() {
     assert_eq!(asked.paused, [row("starts-shared", "starts-shared")]);
     assert_eq!(asked.groups, ["led", "alone"]);
     assert_eq!((asked.waits, asked.cards), (1, 2));
+    let histories: Vec<_> = asked.providers.iter().map(|p| (p.sessions, p.history)).collect();
+    assert_eq!(histories, [(2, unimux_chat::removal::HistoryEnd::Deleted)]);
     // Asking changes nothing.
     assert!(before.iter().all(|(name, bytes)| name.ends_with(".log") || tree(dir.path()).get(name) == Some(bytes)));
 
@@ -362,7 +374,11 @@ async fn unimux_may_end_at_every_step() {
                 assert_eq!(tree(dir.path()).get(file), Some(bytes), "{name}: {file}");
             }
             assert!(OWN.iter().all(|id| chat.thread(&ThreadId(id.to_string())).is_some()), "{name}");
-            assert_eq!((channel_store(&ctx).list(None).len(), RoutineService::ensure(&ctx).engine.list().len()), (3, 4), "{name}");
+            assert_eq!(
+                (channel_store(&ctx).list(None).len(), RoutineService::ensure(&ctx).engine.list().len()),
+                (3, 4),
+                "{name}"
+            );
             whole += 1;
         } else {
             assert_eq!(traces(&ctx, &chat), Vec::<String>::new(), "{name}");

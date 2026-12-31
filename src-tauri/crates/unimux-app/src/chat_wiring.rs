@@ -22,6 +22,7 @@ use unimux_agents::hooks::fallback::claude_settings_files;
 use unimux_agents::launch::user_mcp::to_grant_json;
 use unimux_chat::acp::signin;
 use unimux_chat::claude::approval::not_running;
+use unimux_chat::claude::session::config_home;
 use unimux_chat::{
     AccountWindows, AgentLaunchSpec, AgentModeSettings, AutomationOrigin, ChatDeps, ChatService, ChatThread, Doing, FolderTrust,
     McpGrant, ModelInfo, ModelsOf, Refusal, SavedModels, SessionClaims, TRUST_FILE, ThreadId, ThreadObserver, TrustPlaces,
@@ -466,6 +467,12 @@ impl ChatDeps for AppChatDeps {
     fn extra_args(&self, provider: &ProviderId) -> Vec<String> {
         let Some(ctx) = self.ctx.upgrade() else { return Vec::new() };
         blocking(|| ProviderService::get(&ctx).extra_args(provider))
+    }
+
+    /// Never the folder of whoever runs the tests.
+    fn claude_home(&self, env: &[(String, String)]) -> Option<PathBuf> {
+        let ctx = self.ctx.upgrade()?;
+        Some(if cfg!(test) { crate::catalog_wiring::home_dir(&ctx).join(".claude") } else { config_home(env) })
     }
 
     fn account_home(&self, provider: &ProviderId) -> Option<PathBuf> {

@@ -3,9 +3,9 @@
 use std::sync::Arc;
 
 use serde_json::Value;
+use unimux_catalog::CatalogErrorCode;
 use unimux_chat::removal::LeftKind;
 use unimux_chat::{ChatErrorCode, ChatService, ConductorChannel, RemovalLeft, RemovalTarget, ThreadFilter};
-use unimux_catalog::CatalogErrorCode;
 
 use super::on_disk;
 use super::plan::{Plan, has_automations};
@@ -54,12 +54,7 @@ pub async fn automations(ctx: &Arc<AppContext>, plan: &Plan, keep_chats: bool, s
 
 /// The agent leaves its groups. Another one leads a group whose lead went; when none can, the group keeps the name of the one that
 /// is gone and asks for another. A group nobody is left in goes.
-pub async fn leave_groups(
-    ctx: &Arc<AppContext>,
-    chat: &ChatService,
-    plan: &Plan,
-    step: &(dyn Fn() + Sync),
-) -> Vec<RemovalLeft> {
+pub async fn leave_groups(ctx: &Arc<AppContext>, chat: &ChatService, plan: &Plan, step: &(dyn Fn() + Sync)) -> Vec<RemovalLeft> {
     let RemovalTarget::AgentRef(agent) = &plan.target else { return Vec::new() };
     let mut left = Vec::new();
     for group in &plan.rest.groups {
@@ -136,7 +131,8 @@ pub async fn settings(ctx: &Arc<AppContext>, plan: &Plan, step: &(dyn Fn() + Syn
             RemovalTarget::ThreadId(_) => None,
         };
         let is_chat = |id: &str| plan.chats.chats.iter().any(|chat| chat.id.0 == id);
-        let edit = |state: &Value| forgotten(state, agent.map(String::as_str), is_chat).ok_or_else(|| "nothing was chosen".to_string());
+        let edit =
+            |state: &Value| forgotten(state, agent.map(String::as_str), is_chat).ok_or_else(|| "nothing was chosen".to_string());
         let _ = ctx.state.change(edit, None, false);
         if let Some(agent) = agent {
             ctx.desk.agent_deleted(agent);
@@ -182,7 +178,8 @@ mod tests {
     #[test]
     fn a_group_goes_on_without_the_agent_while_somebody_is_left() {
         let after = |lead, members: &[&str], able: &str| {
-            without(group(lead, members), "a", |member| able.contains(member)).map(|c| (c.lead_agent_ref, c.member_agent_refs.join(",")))
+            without(group(lead, members), "a", |member| able.contains(member))
+                .map(|c| (c.lead_agent_ref, c.member_agent_refs.join(",")))
         };
         let is = |lead: &str, members: &str| Some((lead.to_string(), members.to_string()));
         assert_eq!(after("b", &["a", "c"], "bc"), is("b", "c"));
@@ -198,10 +195,13 @@ mod tests {
             "openThreads": ["t1", "t2"], "shownThreads": ["t1"], "caps": { "perDay": 5 },
         } } });
         let gone = forgotten(&state, Some("a"), |id| id == "t1").unwrap();
-        assert_eq!(gone, json!({ "projects": [{ "id": "a" }], "settings": { "language": "pl", "agentMode": {
+        assert_eq!(
+            gone,
+            json!({ "projects": [{ "id": "a" }], "settings": { "language": "pl", "agentMode": {
             "agents": { "b": {} }, "lastChoice": { "b": {} }, "listOrder": ["b"], "listFolded": [],
             "openThreads": ["t2"], "shownThreads": [], "caps": { "perDay": 5 },
-        } } }));
+        } } })
+        );
         assert_eq!(forgotten(&gone, Some("a"), |id| id == "t1"), None);
         assert_eq!(forgotten(&json!({ "settings": {} }), Some("a"), |_| true), None);
     }

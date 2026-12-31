@@ -81,8 +81,13 @@ pub struct ProviderHistory {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum HistoryEnd {
+    /// unimux deletes its files.
     Deleted,
+    /// The provider puts it into its archive.
     Archived,
+    /// It is not where the provider keeps it now, so nothing is deleted.
+    Missing,
+    /// It may be of somebody else, or the provider has no way to delete it.
     Stays,
 }
 

@@ -252,6 +252,10 @@ pub trait ChatDeps: Send + Sync {
     fn worktree_has_work(&self, _project_root: &Path, _wt: &WorktreeRef) -> BoxFuture<'static, bool> {
         async { true }.boxed()
     }
+    /// The config folder of Claude Code for a process with `env`. `None`: not known, so nothing is looked for there.
+    fn claude_home(&self, env: &[(String, String)]) -> Option<PathBuf> {
+        crate::claude::session::named_home(env)
+    }
     /// Whether a terminal cell has this session of a provider, or had it and may go on with it.
     fn is_session_of_a_cell(&self, _session_id: &str) -> bool {
         false
@@ -495,7 +499,10 @@ pub(crate) struct DiagState {
 impl Shared {
     /// Sends `cmd` to the actor of `thread`, starting one when none runs. `UnknownThread` when the index has no such thread.
     pub fn dispatch(&self, thread: &ThreadId, cmd: Cmd) -> Result<(), ChatError> {
-        if matches!(cmd, Cmd::Send { .. } | Cmd::SendQueued { .. } | Cmd::HoldForPlace { .. } | Cmd::GoOn { .. } | Cmd::AnswerQuestion { .. }) {
+        if matches!(
+            cmd,
+            Cmd::Send { .. } | Cmd::SendQueued { .. } | Cmd::HoldForPlace { .. } | Cmd::GoOn { .. } | Cmd::AnswerQuestion { .. }
+        ) {
             self.check_stays(thread)?;
         }
         let mut actors = self.actors.lock();

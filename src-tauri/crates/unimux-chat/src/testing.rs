@@ -291,6 +291,10 @@ impl FakeDeps {
         self
     }
 
+    pub fn set_account_home(&self, provider: &str, home: impl Into<PathBuf>) {
+        self.homes.lock().insert(provider.into(), home.into());
+    }
+
     pub fn with_auto_continue(self, on: bool) -> Self {
         self.auto_continue.store(on, Ordering::Relaxed);
         self

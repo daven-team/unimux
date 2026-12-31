@@ -3055,6 +3055,7 @@ impl Actor {
             self.emit(ThreadEvent::SessionEnded { reason: SessionEndReason::Closed });
         }
         self.claims.release(&session_id, &self.owner);
+        self.mark_thread(|t| t.adopted = true);
         self.phase = Phase::Down(ThreadStatus::Stopped);
         // The conversation goes on there, and nobody tells how full it gets.
         self.shared.set_context(&self.thread, None);
