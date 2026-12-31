@@ -433,6 +433,7 @@ export function FlowPage({ workflow, live, names, runs, routines, wantedRunId, o
       >
         {isUnsaved && <Button size="sm" variant="ghost" icon="warning" testId="flow-unsaved" onClick={() => void flow.ready()}>{tr('Niezapisane: pokaż, czego brakuje')}</Button>}
         <SegmentedControl<View>
+          className="flow-page__views"
           size="sm"
           tabs
           value={view}

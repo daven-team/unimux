@@ -1,5 +1,7 @@
 /* The page of one flow and its canvas. The numbers of the nodes (width, head, where the lines meet them) are those of flowLayout.ts. */
 .flow-page { container-type: inline-size; display: flex; flex: 1 1 0; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; color: var(--text-primary); font-family: var(--font-ui); font-size: var(--text-md); line-height: 1.45; }
+/* A long name gives way, never the names of the two views. */
+.flow-page__views { flex: none; }
 .flow-page__problem { flex: none; padding: 0 var(--space-6) var(--space-4); }
 .flow-page__body { position: relative; display: flex; flex: 1 1 0; min-height: 0; }
 .flow-stage { position: relative; flex: 1 1 0; min-width: 0; overflow: clip; background: var(--surface-chrome); }

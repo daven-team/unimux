@@ -17,7 +17,7 @@ import { hasPassed, type StepState } from './runOnFlow';
 import './flow.css';
 
 /** What stands over the lower edge, and a little air at the others. */
-const ROOM = { top: 24, right: 32, bottom: 80, left: 32 };
+const ROOM = { top: 56, right: 32, bottom: 80, left: 32 };
 /** A form is never opened smaller than this. */
 const READABLE = 0.9;
 /** The hand has to move so far before a press is a drag. */
@@ -139,10 +139,12 @@ export function FlowCanvas({ tree, layout, states, currentId, openId, renderNode
       const { layout: all } = now.current;
       const before = size;
       size = el.clientWidth > 0 ? sizeOf() : null;
-      if (before && size && !isUntouched.current) { goTo(keepMiddle(driver.goal, before, size), false); return; }
-      driver.jump(firstLook(all.bounds, all.nodes[0], sizeOf(), ROOM));
+      const isKept = before !== null && size !== null && !isUntouched.current;
+      if (isKept) goTo(keepMiddle(driver.goal, before, size!), false);
+      else driver.jump(firstLook(all.bounds, all.nodes[0], sizeOf(), ROOM));
+      // The one the user works in stays in sight.
       if (size && now.current.openId !== null) { showNode(now.current.openId, true); driver.jump(driver.goal); }
-      isUntouched.current = true;
+      isUntouched.current = !isKept;
     };
     look();
     const resized = new ResizeObserver(() => { if (el.clientWidth > 0) look(); });
