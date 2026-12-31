@@ -100,8 +100,6 @@ fn polish() -> Speech {
 async fn speech(engine: &Arc<dyn Engine>, hear: HearModel, clips: usize) -> f64 {
     let folder = given("UNIMUX_VOICE_SPEECH");
     let list = std::fs::read_to_string(folder.join("test.tsv")).unwrap();
-    let begun = Instant::now();
-    println!("{hear:?} loaded in {:.1} s", begun.elapsed().as_secs_f32());
     engine.open(1, hear, polish(), true).await.unwrap();
     let (mut bad, mut all, mut long, mut worst) = (0, 0, 0.0, 0f32);
     let begun = Instant::now();
@@ -383,4 +381,18 @@ async fn how_signs_and_short_forms_sound() {
         engine.forget(1);
     }
     engine.end();
+}
+
+/// From nothing, as at the first use: 130 MB. Every address has to answer, and the content has to be the known one.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "downloads the small models"]
+async fn the_small_models_come_from_their_addresses() {
+    let folder = std::env::temp_dir().join(format!("unimux-voice-fetch-{}", std::process::id()));
+    let (shelf, _) = system(folder.clone(), given("UNIMUX_VOICE_PROGRAM"));
+    for pack in [Pack::QuickPl, Pack::QuickEn, Pack::QuickEsPt, Pack::QuickDeFr] {
+        let answer = shelf.fetch(pack).await;
+        println!("{pack:?}: {answer:?}");
+        assert_eq!(answer, Ok(()));
+    }
+    std::fs::remove_dir_all(folder).unwrap();
 }

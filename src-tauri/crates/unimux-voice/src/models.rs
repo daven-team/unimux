@@ -85,13 +85,13 @@ const SUPERTONIC_FILES: &[Entry] = &[
 ];
 
 const QUICK_PL_FILES: &[Entry] =
-    &[(TINY, "pl-cs-sk.tzf.gz", 31_813_763, "66ecf9a7b787e9dc77e8b1eb56357e38f309101ea8c531825b34961f8da891fd")];
+    &[(TINY, "models/pl-cs-sk.tzf.gz", 31_813_763, "66ecf9a7b787e9dc77e8b1eb56357e38f309101ea8c531825b34961f8da891fd")];
 const QUICK_EN_FILES: &[Entry] =
-    &[(TINY, "en-ru-uk.tzf.gz", 33_400_935, "5215d4e6c90b9c119f1267862d83833ba5b6ea9c28c5df4ebefe4265e26f2f53")];
+    &[(TINY, "models/en-ru-uk.tzf.gz", 33_400_935, "5215d4e6c90b9c119f1267862d83833ba5b6ea9c28c5df4ebefe4265e26f2f53")];
 const QUICK_ES_PT_FILES: &[Entry] =
-    &[(TINY, "en-es-it-pt.tzf.gz", 32_201_841, "7f2dcfcf16abd076769291aff538afa48ae08697c1ec69b90c7b9896f28b2e20")];
+    &[(TINY, "models/en-es-it-pt.tzf.gz", 32_201_841, "7f2dcfcf16abd076769291aff538afa48ae08697c1ec69b90c7b9896f28b2e20")];
 const QUICK_DE_FR_FILES: &[Entry] =
-    &[(TINY, "fr-de.tzf.gz", 32_274_593, "bad824503ae2250abab9004e36e863746e540209e01200a2294314e185a6b226")];
+    &[(TINY, "models/fr-de.tzf.gz", 32_274_593, "bad824503ae2250abab9004e36e863746e540209e01200a2294314e185a6b226")];
 
 fn entries(pack: Pack) -> (&'static str, Repo, &'static [Entry]) {
     match pack {
@@ -146,5 +146,12 @@ mod tests {
             }
         }
         assert_eq!(files_of(Pack::Ultra).folder, "parakeet-ultra-4b0343ca");
+        // They lie in a folder of their repository.
+        let small = &files_of(Pack::QuickPl).files[0];
+        assert_eq!(small.name, "pl-cs-sk.tzf.gz");
+        assert_eq!(
+            small.path,
+            "TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models/pl-cs-sk.tzf.gz"
+        );
     }
 }
