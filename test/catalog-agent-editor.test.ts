@@ -2,6 +2,7 @@
 import { act } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentDefinition, AgentEntry, UnimuxAgentFields } from '../src/shared/catalog';
+import type { RemovalFacts } from '../src/shared/agentRemoval';
 import type { SkillEntry } from '../src/shared/skills';
 import { axeViolations, mount, press, typeInto, type Mounted } from './helpers/dom';
 
@@ -39,7 +40,11 @@ let React: any; let store: any; let ui: any; let host: any; let content: any; le
 let mounted: Mounted;
 let files: AgentEntry[] = [];
 const listeners: Record<string, Array<(...args: unknown[]) => void>> = {};
-const save = vi.fn(); const duplicate = vi.fn(); const remove = vi.fn(); const reveal = vi.fn(); const chats = vi.fn(async (_filter?: object): Promise<object[]> => []); const archive = vi.fn(); const readChat = vi.fn();
+const save = vi.fn(); const duplicate = vi.fn(); const remove = vi.fn(); const reveal = vi.fn(); const chats = vi.fn(async (_filter?: object): Promise<object[]> => []); const archive = vi.fn(); const readChat = vi.fn(); const removalFacts = vi.fn(); const removeForGood = vi.fn();
+/** What the backend counts when there is nothing but the file. */
+const NOTHING: RemovalFacts = {
+  plan: 'plan-1', chats: 0, archived: 0, working: 0, asking: 0, queued: 0, files: 0, bytes: 0, projects: [], routines: [], workflows: [], paused: [], waits: 0, cards: 0, groups: [], providers: [], worktrees: [],
+};
 
 const q = (testId: string) => document.querySelector(`[data-testid="${testId}"]`) as HTMLElement;
 const click = (el: Element) => act(async () => { (el as HTMLElement).click(); });
@@ -69,7 +74,7 @@ beforeAll(async () => {
       revealPath: reveal,
       features: async () => ({ agentMode: true }),
       on: (channel: string, cb: () => void) => { (listeners[channel] ??= []).push(cb); return () => { listeners[channel] = listeners[channel].filter((l) => l !== cb); }; },
-      chat: { visible: vi.fn(), list: chats, archive, read: readChat, models: async (id: string) => ({ source: 'known', models: id === 'claude' ? [{ id: 'default', label: 'Default' }, { id: 'sonnet', label: 'Sonnet' }] : [] }) },
+      chat: { visible: vi.fn(), list: chats, archive, read: readChat, removalFacts, removeForGood, channels: { list: async () => [] }, models: async (id: string) => ({ source: 'known', models: id === 'claude' ? [{ id: 'default', label: 'Default' }, { id: 'sonnet', label: 'Sonnet' }] : [] }) },
       providers: { list: async () => [view('claude', 'Claude'), view('codex', 'Codex')], secretNames: async () => [] },
       catalog: {
         list: async () => [...BUILTIN, ...files],
@@ -95,7 +100,9 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
-  for (const f of [save, duplicate, remove, reveal]) f.mockReset();
+  for (const f of [save, duplicate, remove, reveal, removalFacts, removeForGood]) f.mockReset();
+  removalFacts.mockImplementation(async () => ({ ok: true, facts: { ...NOTHING, file: files[0]?.path ?? undefined } }));
+  removeForGood.mockResolvedValue({ ok: true, answer: { left: [] } });
   save.mockImplementation(async (ref: string, def: AgentDefinition) => ({ ok: true, entry: entry(ref, {}, def) }));
   files = [entry('unimux:reviewer', {}, { description: 'Reviews', extra: { permissionMode: 'plan' }, unimux: fields({ provider: 'codex', extra: { budget: 5 } }) })];
   ui.useAgentUi.setState({ visibleThreadId: null, draft: null, selectedAgentRef: null, composerSeed: null });
@@ -166,18 +173,17 @@ describe('agents with files in the list', () => {
     expect(await of('user-bad')).toEqual(['open']);
   });
 
-  it('removes the file as it is now, once asked', async () => {
-    remove.mockResolvedValue({ ok: true });
-    await menu('agent-item-unimux-reviewer');
-    files[0] = { ...files[0], hash: 'newer' };
-    await click(q('agent-menu-remove'));
+  it('removes what the question told of, once asked', async () => {
+    const ask = async () => { await menu('agent-item-unimux-reviewer'); await click(q('agent-menu-remove')); await settle(); };
+    await ask();
     await click(q('confirm-cancel'));
-    expect(remove).not.toHaveBeenCalled();
-    await menu('agent-item-unimux-reviewer');
-    await click(q('agent-menu-remove'));
-    expect(q('dialog-confirm').textContent).toContain('The file C:\\unimux\\reviewer.md goes to the trash.');
+    expect(removeForGood).not.toHaveBeenCalled();
+    await ask();
+    expect(q('dialog-confirm').textContent).toContain('The agent’s file goes to the trash: C:\\unimux\\reviewer.md');
+    // Nothing to keep, and nothing that could not be undone.
+    expect([q('removal-keep-chats'), q('dialog-confirm').textContent!.includes('cannot be brought back')]).toEqual([null, false]);
     await click(q('confirm-ok'));
-    expect(remove.mock.calls).toEqual([['unimux:reviewer', 'newer', false]]);
+    expect(removeForGood.mock.calls).toEqual([[{ agentRef: 'unimux:reviewer' }, { plan: 'plan-1', keepChats: false }]]);
   });
 
   describe('with chats', () => {
@@ -200,7 +206,17 @@ describe('agents with files in the list', () => {
         return { ok: true };
       });
       readChat.mockReset().mockResolvedValue({ ok: true, page: { events: [] } });
-      remove.mockImplementation(async () => { files = []; emit('catalog:changed'); return { ok: true }; });
+      removalFacts.mockImplementation(async () => {
+        const own = threads.filter((t) => t.agentRef === ref);
+        return { ok: true, facts: { ...NOTHING, file: files[0]?.agentRef === ref ? files[0].path! : undefined, chats: own.length, archived: own.filter((t) => t.archived).length, projects: own.map((t) => t.projectId) } };
+      });
+      removeForGood.mockImplementation(async (_what: object, { keepChats }: { keepChats: boolean }) => {
+        files = [];
+        emit('catalog:changed');
+        if (keepChats) for (const t of threads) await archive(t.id, true);
+        else setTimeout(() => emit('chat:threads', { upserts: [], removed: threads.splice(0).map((t) => t.id) }));
+        return { ok: true, answer: { left: [] } };
+      });
       act(() => store.update((s: any) => ({ ...s, projects: [s.projects[0], { ...s.projects[0], id: 'q', name: 'Shop' }] })));
     });
     afterEach(async () => {
@@ -208,7 +224,7 @@ describe('agents with files in the list', () => {
       chats.mockImplementation(async () => []);
     });
 
-    it('takes the agent off the list with its chats in every project, once its file is gone', async () => {
+    it('removes the agent with its chats in every project, and its row goes at once', async () => {
       await have(thread('Login'), thread('Prices', { projectId: 'q' }), thread('Old', { archived: true }));
       await act(async () => { ui.openThread('Login'); });
       const lastChoices = () => Object.keys(store.getS().settings.agentMode?.lastChoice ?? {});
@@ -216,75 +232,108 @@ describe('agents with files in the list', () => {
       await act(async () => store.update((s: any) => ({ ...s, settings: { ...s.settings, agentMode: { ...s.settings.agentMode, lastChoice: { [ref]: choice, 'builtin:claude': choice } } } })));
       await menu('agent-item-unimux-reviewer');
       await click(q('agent-menu-remove'));
-      expect(chats).toHaveBeenLastCalledWith({ agentRef: ref });
-      expect(question()).toContain('the chats with this agent to the archive, where you can still read them');
+      await settle();
+      expect(question()).toContain('Chats with this agent: 3, of them in the archive: 1');
       expect(question()).toContain('This includes chats in other projects: Shop.');
-      expect(question()).not.toMatch(/Working|waiting|queued/);
-      // Nothing happens to them before the user agrees and the file is gone.
+      expect(question()).toContain('Chats cannot be brought back.');
+      expect(await axeViolations(q('dialog-confirm'))).toEqual([]);
+      // An Enter that comes with the question says no.
+      expect(document.activeElement).toBe(q('confirm-cancel'));
       await click(q('confirm-cancel'));
-      expect([remove.mock.calls.length, archive.mock.calls.length]).toEqual([0, 0]);
+      expect(removeForGood).not.toHaveBeenCalled();
       let gone!: (result: object) => void;
-      remove.mockImplementation(() => new Promise((resolve) => { gone = resolve; }));
+      removeForGood.mockImplementation(() => new Promise((resolve) => { gone = resolve; }));
       await press(row(), 'Delete');
+      await settle();
       await click(q('confirm-ok'));
-      expect([remove.mock.calls.length, archive.mock.calls.length]).toEqual([1, 0]);
       files = [];
       await changed();
-      // Its chats are still open, but the user has removed it.
+      // Its chats are still there, but the user has removed it.
       expect(row()).toBeNull();
-      await act(async () => gone({ ok: true }));
+      await tell([], ['Login', 'Prices', 'Old']);
+      await act(async () => gone({ ok: true, answer: { left: [{ kind: 'worktree', what: 'C:\\p-wt-a' }] } }));
       await settle();
-      expect(archivedNow().sort()).toEqual(['Login', 'Prices']);
-      expect(row()).toBeNull();
+      expect([archive.mock.calls.length, row()]).toEqual([0, null]);
+      expect(document.body.textContent).toContain('Agent removed. Left over: separate copy of the files C:\\p-wt-a');
       // A new agent under its name starts without its model.
       expect(lastChoices()).toEqual(['builtin:claude']);
       expect(ui.useAgentUi.getState()).toMatchObject({ visibleThreadId: null, leavingAgents: [] });
-      await typeInto(q('agent-search').querySelector('input')!, 'login');
-      expect(q('thread-item-Login')).not.toBeNull();
     });
 
-    it('keeps the chats when the file could not be removed', async () => {
+    it('keeps the chats in the archive when the user wants that', async () => {
       await have(thread('Login'));
-      for (const code of ['conflict', 'noBin']) {
-        remove.mockResolvedValue({ ok: false, code });
-        await press(row(), 'Delete');
-        await click(q('confirm-ok'));
-        if (code === 'noBin') await click(q('confirm-cancel'));
-        await settle();
-      }
-      expect(remove).toHaveBeenCalledTimes(2);
-      expect(archive).not.toHaveBeenCalled();
-      expect(ui.useAgentUi.getState().leavingAgents).toEqual([]);
-    });
-
-    it('says which chats are in the middle of something', async () => {
-      await have(thread('Build', { status: 'working' }), thread('Ask', { status: 'needsYou', needsYou: true }), thread('Later', { status: 'stopped', standstill: 'queue' }), thread('Quiet'));
-      const queued = { ok: true, page: { events: [{ event: { type: 'queueChanged', items: [{ id: 'm' }] } }] } };
-      readChat.mockImplementation(async (id: string) => (id === 'Build' ? queued : { ok: true, page: { events: [...queued.page.events, { event: { type: 'queueChanged', items: [] } }] } }));
       await press(row(), 'Delete');
       await settle();
-      expect(question()).toContain('Working chats (1): Build. They will be stopped.');
-      expect(question()).toContain('Chats waiting for your answer (1): Ask. Their questions will be closed.');
-      expect(question()).toContain('Chats with queued messages (2): Build, Later. These messages will not be sent.');
-      expect(await axeViolations(q('dialog-confirm'))).toEqual([]);
-      await click(q('confirm-cancel'));
-      expect(archive).not.toHaveBeenCalled();
+      await click(q('removal-keep-chats'));
+      expect(question()).toContain('Chats in the archive, where you can still read them: 1');
+      expect(question()).not.toContain('cannot be brought back');
+      await click(q('confirm-ok'));
+      await settle();
+      expect(removeForGood).toHaveBeenLastCalledWith({ agentRef: ref }, { plan: 'plan-1', keepChats: true });
+      expect([archivedNow(), row()]).toEqual([['Login'], null]);
     });
 
-    it('says that messages wait behind a usage limit or a turn that was cut off', async () => {
+    it('asks again when there is more than the user agreed to, and carries out the new list', async () => {
+      await have(thread('Login'));
+      await press(row(), 'Delete');
+      await settle();
+      await click(q('removal-keep-chats'));
+      const more = { ...NOTHING, plan: 'plan-2', chats: 2, routines: [{ id: 'r', name: 'Nightly' }] };
+      removeForGood.mockResolvedValueOnce({ ok: true, answer: { changed: more } });
+      await click(q('confirm-ok'));
+      await settle();
+      expect(q('removal-changed').textContent).toContain('Nothing was removed yet');
+      expect(question()).toContain('Automations with their history: Nightly');
+      // What the user chose stays chosen.
+      expect(q('removal-keep-chats').getAttribute('aria-checked')).toBe('true');
+      await click(q('confirm-ok'));
+      expect(removeForGood).toHaveBeenLastCalledWith({ agentRef: ref }, { plan: 'plan-2', keepChats: true });
+      await settle();
+    });
+
+    it('leaves the agent in the list when nothing could be removed', async () => {
+      await have(thread('Login'));
+      for (const answer of [{ ok: false, code: 'refused', key: 'Lista czatów była uszkodzona, więc nie wiadomo na pewno, co do kogo należy. Nic nie usunięto. Możesz zostawić czaty w archiwum.' }, { ok: true, answer: { noBin: 'C:\\unimux\\reviewer.md' } }]) {
+        removeForGood.mockResolvedValue(answer);
+        await press(row(), 'Delete');
+        await settle();
+        await click(q('confirm-ok'));
+        if (answer.ok) await click(q('confirm-cancel'));
+        await settle();
+        expect(row()).not.toBeNull();
+      }
+      expect(document.body.textContent).toContain('The list of chats was damaged');
+      expect([removeForGood.mock.calls.length, ui.useAgentUi.getState().leavingAgents]).toEqual([2, []]);
+    });
+
+    it('removes one chat from its menu', async () => {
+      await have(thread('Login'), thread('Prices'));
+      removalFacts.mockResolvedValue({ ok: true, facts: { ...NOTHING, chats: 1, working: 1 } });
+      removeForGood.mockResolvedValue({ ok: true, answer: { left: [] } });
+      const { removeChat } = await load('catalog/agentRemoval');
+      const { requestConfirm } = await load('ui/ConfirmDialog');
+      await act(async () => { void removeChat(threads[0], requestConfirm); });
+      await settle();
+      expect(question()).toContain('Delete the chat “Login”?');
+      expect(question()).toContain('The agent is working now. It will be stopped first.');
+      expect(question()).toContain('The chat cannot be brought back.');
+      expect(q('removal-keep-chats')).toBeNull();
+      await click(q('confirm-ok'));
+      expect(removeForGood).toHaveBeenLastCalledWith({ threadId: 'Login' }, { plan: 'plan-1', keepChats: false });
+      await settle();
+    });
+
+    it('says that messages wait in the chats of one that is gone', async () => {
       readChat.mockResolvedValue({ ok: true, page: { events: [{ event: { type: 'queueChanged', items: [{ id: 'm' }] } }] } });
-      const own = files;
+      files = [];
+      await changed();
       for (const standstill of ['limit', 'cut-off']) {
         await have(thread('Held', { standstill }));
-        for (const [isGone, title] of [[false, 'Delete the agent reviewer?'], [true, 'Remove the agent reviewer from the list?']] as const) {
-          files = isGone ? [] : own;
-          await changed();
-          await press(row(), 'Delete');
-          await settle();
-          expect(question()).toContain(title);
-          expect(question()).toContain('Chats with queued messages (1): Held. These messages will not be sent.');
-          await click(q('confirm-cancel'));
-        }
+        await press(row(), 'Delete');
+        await settle();
+        expect(question()).toContain('Remove the agent reviewer from the list?');
+        expect(question()).toContain('Chats with queued messages (1): Held. These messages will not be sent.');
+        await click(q('confirm-cancel'));
       }
       expect(archive).not.toHaveBeenCalled();
       // One with nothing behind the limit goes as quietly as any other.
@@ -307,12 +356,7 @@ describe('agents with files in the list', () => {
       await twice();
       await click(q('confirm-ok'));
       await settle();
-      expect([q('dialog-confirm'), remove.mock.calls.length, archivedNow()]).toEqual([null, 1, ['Login']]);
-      archive.mockClear();
-      await have(thread('A'), thread('B'));
-      await twice();
-      await click(q('confirm-cancel'));
-      expect([q('dialog-confirm'), archive.mock.calls.length]).toEqual([null, 0]);
+      expect([q('dialog-confirm'), removeForGood.mock.calls.length]).toEqual([null, 1]);
     });
 
     it('says that a message begun in a new chat goes with the agent, and lets it go', async () => {
@@ -326,12 +370,14 @@ describe('agents with files in the list', () => {
       await have(thread('Login'));
       await act(async () => { ui.openThread('Login'); });
       await press(row(), 'Delete');
+      await settle();
       expect(question()).toContain(lost);
       await click(q('confirm-cancel'));
       expect(content.contentOf(key('p')).text).toBe('long typed text');
       await click(row());
       await act(async () => { ui.openDraft(ref); });
       await press(row(), 'Delete');
+      await settle();
       await click(q('confirm-ok'));
       await settle();
       expect([key('p'), key('q'), other].map((at) => content.contentOf(at).text)).toEqual(['', '', 'long typed text']);
@@ -365,10 +411,11 @@ describe('agents with files in the list', () => {
       await open({ agentRef: ref });
       await click(q('agent-editor-menu'));
       await click(q('agent-menu-remove'));
-      expect(question()).toContain('the chats with this agent to the archive');
+      await settle();
+      expect(question()).toContain('Chats with this agent: 1');
       await click(q('confirm-ok'));
       await settle();
-      expect([archivedNow(), q('agent-editor'), row()]).toEqual([['Login'], null, null]);
+      expect([q('agent-editor'), row()]).toEqual([null, null]);
       expect(ui.useAgentUi.getState().draft).toBeNull();
     });
 
@@ -378,7 +425,7 @@ describe('agents with files in the list', () => {
       await have(thread('Login'));
       expect(row().textContent).toContain('This agent is gone');
       await menu('agent-item-unimux-reviewer');
-      expect(menuItems()).toEqual(['leave']);
+      expect(menuItems()).toEqual(['leave', 'remove']);
       act(() => row().focus());
       await click(q('agent-menu-leave'));
       await settle();
@@ -426,22 +473,23 @@ describe('agents with files in the list', () => {
     await changed();
     await menu('agent-item-unimux-reviewer');
     await click(q('agent-menu-remove'));
+    await settle();
     expect(q('dialog-confirm').textContent).toContain('My reviewer');
     expect(q('dialog-confirm').textContent).toContain('C:\\unimux\\reviewer.md');
     await click(q('confirm-cancel'));
   });
 
   it('deletes for good only when the trash did not take the file and the user agrees again', async () => {
-    remove.mockResolvedValue({ ok: false, code: 'noBin' });
-    const ask = async () => { await menu('agent-item-unimux-reviewer'); await click(q('agent-menu-remove')); await click(q('confirm-ok')); };
+    removeForGood.mockResolvedValue({ ok: true, answer: { noBin: 'C:\\unimux\\reviewer.md' } });
+    const ask = async () => { await menu('agent-item-unimux-reviewer'); await click(q('agent-menu-remove')); await settle(); await click(q('confirm-ok')); await settle(); };
     await ask();
     expect(q('dialog-confirm').textContent).toContain('Could not move to the trash: C:\\unimux\\reviewer.md.');
     await click(q('confirm-cancel'));
-    expect(remove).toHaveBeenCalledTimes(1);
+    expect(removeForGood).toHaveBeenCalledTimes(1);
     await ask();
-    remove.mockResolvedValue({ ok: true });
+    removeForGood.mockResolvedValue({ ok: true, answer: { left: [] } });
     await click(q('confirm-ok'));
-    expect(remove).toHaveBeenLastCalledWith('unimux:reviewer', 'unimux:reviewer#1', true);
+    expect(removeForGood).toHaveBeenLastCalledWith({ agentRef: 'unimux:reviewer' }, { plan: 'plan-1', keepChats: false, isForGood: true });
     expect(q('dialog-confirm')).toBeNull();
   });
 });

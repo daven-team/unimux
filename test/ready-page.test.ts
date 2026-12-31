@@ -74,7 +74,11 @@ beforeAll(async () => {
       workflows: { list: async () => [] },
       routines: { list: async () => [] },
       providers: { list: async () => [], secretNames: async () => [] },
-      chat: { list: async () => [], visible: vi.fn(), channels: { list: async () => [] } },
+      chat: {
+        list: async () => [], visible: vi.fn(), channels: { list: async () => [] },
+        removalFacts: async () => ({ ok: true, facts: { plan: 'p', chats: 0, archived: 0, working: 0, asking: 0, queued: 0, files: 0, bytes: 0, projects: [], routines: [], workflows: [], paused: [], waits: 0, cards: 0, groups: [], providers: [], worktrees: [] } }),
+        removeForGood: async ({ agentRef }: { agentRef: string }) => { await removeAgent(agentRef); return { ok: true, answer: { left: [] } }; },
+      },
       applyStateEdit: () => new Promise(() => undefined),
     },
   });

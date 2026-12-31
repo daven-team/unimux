@@ -191,7 +191,7 @@ function AgentRows({ row: { agent, chats }, group, groups, drag, step, projectNa
 
   function menu(): MenuItem[] {
     if (gone) {
-      return [...groupMenu(), ...goneMenu({ builtin, hasChats: listThreads({ agentRef }).length > 0 }, { openSettings: () => openSettings('providers', { provider: agent.provider }), remove })];
+      return [...groupMenu(), ...goneMenu({ builtin, hasChats: listThreads({ agentRef }).length > 0 }, { openSettings: () => openSettings('providers', { provider: agent.provider }), remove, removeForGood: () => void removeAgent(agentRef, confirm, agent.name) })];
     }
     return [
       ...(broken ? [] : [{ id: 'new-chat', label: tr('Nowy czat'), icon: 'compose', testId: 'agent-menu-new-chat', onSelect: () => newChat(agentRef) } satisfies MenuItem]),

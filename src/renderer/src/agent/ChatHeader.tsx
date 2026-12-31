@@ -32,6 +32,7 @@ import { PinsButton } from './message/PinsButton';
 import { askNewChat } from './newChat';
 import { useToldProject } from './ProjectChip';
 import { RenameField } from './RenameField';
+import { removeItem } from './threadMenu';
 import { isStarting, useThread } from './threadIndex';
 import { useThreadValue } from './threadStore';
 import { useTalk } from './voice/talkState';
@@ -231,6 +232,7 @@ function ThreadHeader({ thread }: { thread: ChatThread }) {
       id: 'archive', label: tr(thread.archived ? 'Przywróć z archiwum' : 'Archiwizuj'), icon: 'archive', testId: 'chat-archive',
       onSelect: () => void archiveThread(thread.id, !thread.archived),
     },
+    removeItem(thread),
   ];
 
   return (

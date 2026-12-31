@@ -19,7 +19,7 @@ import { ListRow, RowState } from './ListRow';
 import { useInProject } from './NeedsGroup';
 import { RenameField } from './RenameField';
 import { useThreadTitle } from './threadMarks';
-import { archiveItem } from './threadMenu';
+import { archiveItem, removeItem } from './threadMenu';
 
 /** What a chat says in one line. `threads`: all of them, for the helpers it started; `question`: what its agent asks in a dialog. */
 export function useSaid(): (thread: ChatThread, threads: readonly ChatThread[], question?: string) => ListLine & { words: string } | null {
@@ -48,7 +48,7 @@ export function goToThread(id: string): void {
 
 export function chatMenu(e: MouseEvent, thread: ChatThread): void {
   e.preventDefault();
-  openMenu(e.clientX, e.clientY, [archiveItem(thread)]);
+  openMenu(e.clientX, e.clientY, [archiveItem(thread), removeItem(thread)]);
 }
 
 interface ChatRowProps {
@@ -193,6 +193,7 @@ export function SubChatRow({ thread, now, level = 2, isAlone = false, project }:
         openMenu(e.clientX, e.clientY, [
           { id: 'rename', label: tr('Zmień nazwę'), icon: 'edit', testId: 'thread-menu-rename', onSelect: () => setRenaming(true) },
           archiveItem(thread),
+          removeItem(thread),
         ]);
       }}
     />
