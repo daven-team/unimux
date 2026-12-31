@@ -45,6 +45,7 @@ use crate::handoff::{
 };
 use crate::hosts::HostPools;
 use crate::ids::{ItemId, RequestId, ThreadId, TurnId};
+use crate::mains::main_chat_in;
 use crate::media::{MediaOwner, MediaPlace, MediaStore, Roots, ShowFolders, ShowPlace};
 use crate::models::{ModelBook, ModelsListener, ModelsOf, SavedModels, Start};
 use crate::notices;
@@ -54,6 +55,7 @@ use crate::redact::{mask, redact};
 use crate::resume::AccountWindows;
 use crate::said;
 use crate::settings::AgentModeSettings;
+use crate::store::messages::drop_unfinished;
 use crate::store::queue::{SavedQueue, WaitingMessage, recover_queues};
 use crate::store::{
     ChatDirs, IndexDamage, ThreadIndex, cleanup_orphans, is_live, names_files, open_questions, read_page, read_tail,
@@ -62,7 +64,7 @@ use crate::store::{
 use crate::talk::{Talk, message_id};
 use crate::thread::{
     AgentLaunchSpec, AppAsk, ChatThread, DueWorktree, LastMessage, ModelChoice, ModelInfo, ModelList, PersistedEvent,
-    StartThreadRequest, ThreadFilter, ThreadPage, ThreadSpawn, ThreadStatus, WorktreeRef,
+    StartPlace as Place, StartThreadRequest, ThreadFilter, ThreadPage, ThreadSpawn, ThreadStatus, WhenFull, WorktreeRef,
 };
 use crate::thread_rules::{
     MAX_OPEN_AGENT_STARTED, MAX_OPEN_PER_AGENT, ThreadFacts, archive_due, check_open_limit, is_scheduled, makes_room,
@@ -77,6 +79,7 @@ mod marks;
 mod removal;
 mod requests;
 mod threads;
+mod waiting;
 
 /// Events per `read` page.
 pub const PAGE_EVENTS: usize = 200;
@@ -302,6 +305,8 @@ pub(crate) struct Shared {
     /// The threads whose level the user chose since their last session started (`SessionSpec::is_level_new`).
     pub new_levels: Mutex<HashSet<ThreadId>>,
     pub asides: Asides,
+    /// Held while a file of marks is read, changed and written.
+    pub marks: Mutex<()>,
     /// How full each conversation is in the windows of the models it does not run with now, as told since its last turn began.
     contexts: Mutex<HashMap<ThreadId, HashMap<Option<String>, ContextUse>>>,
     /// The threads `start` is still making: they count as open.
@@ -329,7 +334,9 @@ pub(crate) struct Shared {
     /// The live sessions (cap, idle sweep, account swaps, `live_counts`).
     pub live: Mutex<LiveSessions>,
     /// Signalled whenever a live session changes state (`shutdown` waits on it).
-    live_changed: Notify,
+    live_changed: Arc<Notify>,
+    /// A task looks for free sessions for the threads that wait for one (`service/waiting.rs`).
+    looks_for_places: Mutex<bool>,
     /// Crash counts and automatic `continue` times per thread.
     pub policy: Mutex<PolicyState>,
     /// What `diagnostics` shows per thread (kept beyond the thread's actor, so a crash's stderr tail stays).
@@ -1133,10 +1140,18 @@ impl Shared {
         }
     }
 
-    /// The user sees what is new in `thread`: its answers, why it failed and what nobody answered.
-    fn note_seen(&self, thread: &ThreadId) {
-        if self.index.get(thread).is_some_and(|t| t.unread > 0 || t.unseen_failure.is_some() || t.missed.is_some()) {
-            self.index.update(thread, |t| (t.unread, t.unseen_failure, t.missed) = (0, None, None));
+    /// The user sees what is new in `thread`: its answers, why it failed and what nobody answered. What they marked unread
+    /// themselves stays so until they open it (`is_opened`): it was in front of them as they did.
+    fn note_seen(&self, thread: &ThreadId, is_opened: bool) {
+        let is_kept = |t: &ChatThread| t.unread_from.is_some() && !is_opened;
+        let is_new = |t: ChatThread| t.unread > 0 && !is_kept(&t) || t.unseen_failure.is_some() || t.missed.is_some();
+        if self.index.get(thread).is_some_and(is_new) {
+            self.index.update(thread, |t| {
+                if !is_kept(t) {
+                    (t.unread, t.unread_from) = (0, None);
+                }
+                (t.unseen_failure, t.missed) = (None, None);
+            });
             self.index.schedule_save();
         }
     }
@@ -1165,6 +1180,7 @@ impl Shared {
             }
             victim
         };
+        self.has_place(thread);
         self.live_changed.notify_waiters();
         if let Some(victim) = victim {
             let _ = self.dispatch(&victim, Cmd::Stop { why: StopWhy::Cap });
@@ -1476,6 +1492,7 @@ impl ChatService {
         let index = ThreadIndex::load(&dirs);
         recover_open_turns(&dirs, &index, deps.now_ms());
         recover_queues(&dirs, &index, deps.now_ms());
+        crate::mains::settle_mains(&index);
         crate::owing::recover(&index);
         let media = Arc::new(MediaStore::new(&dirs).with_threads(index.clone()));
         let shared = Arc::new_cyclic(|me: &Weak<Shared>| {
@@ -1502,6 +1519,7 @@ impl ChatService {
                 next_actor: AtomicU64::new(1),
                 new_levels: Mutex::default(),
                 asides: Asides::default(),
+                marks: Mutex::default(),
                 contexts: Mutex::default(),
                 starting: Mutex::new(Vec::new()),
                 next_place: AtomicU64::new(1),
@@ -1517,7 +1535,8 @@ impl ChatService {
                 interceptor: Mutex::new(None),
                 observers: Mutex::new(Vec::new()),
                 live: Mutex::new(LiveSessions::default()),
-                live_changed: Notify::new(),
+                live_changed: Arc::default(),
+                looks_for_places: Mutex::default(),
                 policy: Mutex::new(PolicyState::default()),
                 diag: Mutex::new(HashMap::new()),
                 shutting_down: AtomicBool::new(false),
@@ -1533,7 +1552,7 @@ impl ChatService {
     }
 
     /// The housekeeping of one app run, before the service is handed out (no thread runs and none is created meanwhile):
-    /// removes the `mcp`, `prompts` and `bridge` files of archived and unknown threads, and notes the last message of threads of
+    /// removes what a deletion of a message left when unimux ended in it, the `mcp`, `prompts` and `bridge` files of archived and unknown threads, and notes the last message of threads of
     /// earlier builds, in the background. The threads not used for `archiveAfterDays` are archived every day and once a
     /// window told its drafts ([`ChatService::draft_threads`]). When the index is sound ([`ChatService::index_is_sound`]), also the
     /// queues and branch files of unknown ones, and the worktrees that waited for it. The pictures and files of the chats are
@@ -1541,12 +1560,14 @@ impl ChatService {
     pub fn startup_sweep(&self) {
         let index = &self.shared.index;
         let archived = index.all().into_iter().filter(|t| t.archived).map(|t| t.id.0).collect();
+        drop_unfinished(&self.shared.dirs);
         cleanup_orphans(&self.shared.dirs, &index.ids(), index.is_sound(), &archived);
         if index.is_sound() {
             let waiting = index.all().into_iter().filter(|t| t.archived && t.worktree_waits);
             self.shared.remove_worktrees(waiting.map(|t| t.id).collect());
         }
         self.shared.take_up_resumes();
+        self.shared.look_for_places();
         tokio::spawn(archive_daily(Arc::downgrade(&self.shared)));
         tokio::spawn(note_old_messages(Arc::downgrade(&self.shared)));
         tokio::spawn(sweep_media(Arc::downgrade(&self.shared.media)));
@@ -1707,7 +1728,16 @@ impl ChatService {
             unread_from: None,
             adopted: false,
         };
-        self.shared.index.upsert(thread.clone());
+        let mut thread = thread;
+        {
+            // Two that come at the same time are not both the main chat.
+            let _starting = self.shared.starting.lock();
+            let is_own = !by_agent && !scheduled && thread.channel_id.is_none();
+            let threads = self.shared.index.all();
+            thread.is_main =
+                is_own && req.place == Place::Main && main_chat_in(&threads, &thread.agent_ref, &thread.project_id).is_none();
+            self.shared.index.upsert(thread.clone());
+        }
         if let Some(owed) = &req.owed {
             self.shared.met(&id, &owed.to);
         }
@@ -1723,6 +1753,7 @@ impl ChatService {
         if let Some(message) = req.initial_message {
             let sent = match (place.check(), req.origin.unwrap_or(TurnOrigin::User)) {
                 (Err(stopped), _) => Err(stopped),
+                (Ok(()), TurnOrigin::User) if req.when_full == WhenFull::Wait => self.send_or_wait(&id, message).await,
                 (Ok(()), TurnOrigin::User) => self.send(&id, message, SendMode::Queue).await,
                 (Ok(()), origin) => self.send_as(&id, message, SendMode::Queue, origin).await,
             };
@@ -2024,6 +2055,9 @@ impl ChatService {
     /// Sends a user message: starts (or resumes) the session when none lives, else queues it behind the running turn or
     /// steers it into the turn. The interceptor is asked first when the thread belongs to a channel.
     pub async fn send(&self, thread: &ThreadId, input: UserInput, mode: SendMode) -> Result<(), ChatError> {
+        if self.waits_with(thread) {
+            return self.wait_for_place(thread, input).await;
+        }
         self.send_with(thread, input, mode, false, None).await
     }
 
@@ -2484,7 +2518,8 @@ impl ChatService {
         }
         self.ask(thread, |reply| Cmd::Close { for_good: true, reply }).await?;
         self.shared.forget_session(thread);
-        self.update_index(thread, |t| t.archived = true)?;
+        // Brought back it is a thread: its agent may have another main chat by then.
+        self.update_index(thread, |t| (t.archived, t.is_main, t.waits_for_place) = (true, false, false))?;
         self.shared.remove_worktree(thread).await;
         Ok(())
     }
@@ -2511,7 +2546,8 @@ impl ChatService {
     pub fn set_visible(&self, label: &str, thread: Option<ThreadId>) {
         // First, so that nobody is told of a thread that needs the user and is in front of them.
         if let Some(t) = &thread {
-            self.shared.note_seen(t);
+            let is_opened = self.shared.visible.lock().get(label) != Some(t);
+            self.shared.note_seen(t, is_opened);
         }
         let left = self.shared.visible.lock().get(label).filter(|left| Some(*left) != thread.as_ref()).cloned();
         // What they had in front of them and leave they know about.
@@ -2549,7 +2585,7 @@ impl ChatService {
         });
         let shown = shared.visible.lock().get(label).cloned().filter(|_| has_focus);
         if let Some(shown) = shown {
-            shared.note_seen(&shown);
+            shared.note_seen(&shown, false);
         }
     }
 
@@ -2584,7 +2620,7 @@ impl ChatService {
         let is_new = |t: ChatThread| t.unread > 0 || t.unseen_failure.as_ref().is_some_and(is_read);
         for thread in threads.iter().filter(|t| self.shared.index.get(t).is_some_and(is_new)) {
             self.shared.index.update(thread, |t| {
-                t.unread = 0;
+                (t.unread, t.unread_from) = (0, None);
                 t.unseen_failure = t.unseen_failure.filter(|kind| !is_read(kind));
             });
             self.shared.index.schedule_save();
@@ -2910,3 +2946,11 @@ mod next_tests;
 #[cfg(test)]
 #[path = "service_list_tests.rs"]
 mod list_tests;
+
+#[cfg(test)]
+#[path = "service_threads_tests.rs"]
+mod threads_tests;
+
+#[cfg(test)]
+#[path = "service_message_tests.rs"]
+mod message_tests;

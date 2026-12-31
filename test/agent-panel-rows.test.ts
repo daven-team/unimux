@@ -15,7 +15,7 @@ const shown = (kind: PanelKind, has = ALL, chat: typeof thread | null = thread, 
 
 describe('the rows of the settings', () => {
   const work = ['Praca', 'model permission accounts limit'];
-  const daily = ['Na co dzień', 'routines files voice bell usage'];
+  const daily = ['Na co dzień', 'routines files voice bell results usage'];
   const chat = ['Ten czat', 'facts more'];
   it.each<[PanelKind, unknown[]]>([
     ['own', [work, ['Kim jest i co umie', 'look instructions skills starters'], daily, chat]],
@@ -32,7 +32,7 @@ describe('the rows of the settings', () => {
     expect(shown('own', ALL, thread, false).at(-1)).toEqual(['Ten czat', 'more']);
   });
   it('leave out what this app or this provider cannot do', () => {
-    expect(shown('builtin', { accounts: false, limit: false, voice: false, usage: false })).toEqual([['Praca', 'model permission'], ['Na co dzień', 'routines files bell'], chat]);
+    expect(shown('builtin', { accounts: false, limit: false, voice: false, usage: false })).toEqual([['Praca', 'model permission'], ['Na co dzień', 'routines files bell results'], chat]);
   });
 });
 

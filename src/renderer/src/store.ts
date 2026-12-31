@@ -29,6 +29,8 @@ export type Modal =
   | { kind: 'conversations'; restore?: boolean }
   /** Search in the text of every terminal of the window. */
   | { kind: 'terminalSearch' }
+  /** What the user wrote to their agents last (1.3.1). */
+  | { kind: 'promptHistory' }
   /** Export of one conversation to Markdown (1.1.1); `back`: opened from the conversation search, closing returns there. */
   | { kind: 'convExport'; source: ConvExportSource; back?: 'conversations' }
   | { kind: 'search'; projectId: string }
@@ -91,6 +93,8 @@ export interface Ui {
   waits: Record<string, WaitMark>;
   focusedCellId: string | null;
   maximizedCellId: string | null;
+  /** 1.3.1: the cell that is drawn large with the rest of its grid beside it (shared/spotlight.ts); it holds for the grid of that cell alone. */
+  spotlightCellId: string | null;
   palette: boolean;
   modal: Modal | null;
   dialog: Dialog | null;
@@ -114,6 +118,8 @@ export interface Ui {
   pagePanelKept: boolean;
   /** 1.3.0: like `pagePanel`, for the right panel. */
   pageRight: string | null;
+  /** The page of all threads: the thread that is open beside it, or in its place where there is no room for both. */
+  pageThread: string | null;
   /** 1.1.2: open Settings at a section and scroll to a row or a control, or open the page of a `provider` (settings/openSettings.ts; `seq` makes a repeated request count). */
   settingsSection: { section: SettingsSectionId; row?: string; focus?: string; provider?: ProviderId; seq: number } | null;
   mcpInfo: McpInfo;
@@ -176,6 +182,7 @@ export const useStore = create<Store>((set, get) => ({
     waits: {},
     focusedCellId: null,
     maximizedCellId: null,
+    spotlightCellId: null,
     palette: false,
     modal: null,
     dialog: null,
@@ -191,6 +198,7 @@ export const useStore = create<Store>((set, get) => ({
     pagePanel: null,
     pagePanelKept: false,
     pageRight: null,
+    pageThread: null,
     mcpInfo: { running: false },
     cliStatus: {},
     install: null,

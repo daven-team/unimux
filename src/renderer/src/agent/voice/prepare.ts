@@ -24,6 +24,7 @@ export function isComposerShown(key: string): boolean {
 /** The files of a use. The small chat does not know which model the user chose: null. */
 export function packsOf(use: VoiceUse): VoicePackId[] | null {
   if (chatHost().isSmall) return null;
+  if (use === 'read') return ['supertonic-3'];
   const [language, { status }] = [spokenLanguage(), useVoiceStatus.getState()];
   const hear = packOfHear(hearModelOf(getS().settings.voice, language, status), language, status);
   return use === 'talk' ? [hear, 'supertonic-3'] : [hear];
@@ -42,8 +43,8 @@ async function sizeOf(use: VoiceUse): Promise<number> {
 /** Grows with every start and every cancel: only the last one counts. */
 let round = 0;
 
-/** Whether the voice is ready and the same chat is still on the screen. */
-export async function prepareVoice(use: VoiceUse, key: string): Promise<boolean> {
+/** Whether the voice is ready and the same chat is still on the screen: `isShown`, for one without a field. */
+export async function prepareVoice(use: VoiceUse, key: string, isShown = isComposerShown): Promise<boolean> {
   const mine = ++round;
   const began = performance.now();
   watchVoiceStatus();
@@ -57,7 +58,7 @@ export async function prepareVoice(use: VoiceUse, key: string): Promise<boolean>
     if (answer.fault !== 'cancelled') noteVoice({ key, why: answer.fault, use, bytes });
     return false;
   }
-  if (isComposerShown(key) && isWindowShown()) return true;
+  if (isShown(key) && isWindowShown()) return true;
   if (performance.now() - began > LONG_MS) whenShown(() => toast(tr('Głos jest gotowy.')));
   return false;
 }

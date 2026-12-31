@@ -1,13 +1,13 @@
 name: Tauri
 
-# The 1.2.0 migration (docs/tauri/PLAN.md F12). Runs on the tauri-* branches only. Since U4, ci.yml builds and signs the
-# release (and a manual run of ci.yml on any branch is the release rehearsal); this workflow stays the quick branch check with
-# unsigned bundles.
+# What ci.yml does not do on every push: the Rust tests of the check build and of the debug rules, the unsigned bundles with the
+# update from 1.1.4, the SSH and database servers in Docker, and the check build started on macOS. Once a week on main, on the
+# tauri-* branches, and by hand on any branch.
 on:
+  schedule:
+    - cron: '13 3 * * 0'
   push:
     branches: ['tauri-*', 'tauri/*']
-  pull_request:
-    branches: ['tauri-*']
   workflow_dispatch:
 
 permissions:
@@ -25,8 +25,10 @@ env:
   UNIMUX_REQUIRE_LOCK_INTEROP: '1'
 
 jobs:
+  # The debug rules (debug assertions, overflow checks) with the code of the check build (dev-overrides, test-bridge). ci.yml lints
+  # that code and tests the release rules.
   checks:
-    name: Checks (${{ matrix.name }})
+    name: Debug and check build tests (${{ matrix.name }})
     strategy:
       fail-fast: false
       matrix:
@@ -35,43 +37,24 @@ jobs:
           - { name: macOS, os: macos-latest }
     runs-on: ${{ matrix.os }}
     # A hung test must fail the job, not hold it for the six hours GitHub allows.
-    timeout-minutes: 150
-    defaults:
-      run:
-        working-directory: .
+    timeout-minutes: 120
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
           cache: npm
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+      - uses: ./.github/actions/rust
         with:
-          toolchain: ${{ env.RUST_TOOLCHAIN }}
-          components: clippy, rustfmt
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+          cache: deep-tests
+          empty-page: true
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - uses: taiki-e/install-action@fa9a24974447b01f323a039fb99616ba813a2037 # v2.91.10
         with:
-          workspaces: src-tauri
-      - run: npm ci --no-audit --no-fund
-      # Generated files must match their sources: the window.mc contract, the message table, the golden corpus.
-      - run: npm run gen:check
-      - run: node scripts/porting-count.mjs --check
-      - name: No 3.0.0-alpha in the lockfiles
-        shell: bash
-        run: |
-          if grep -n '3\.0\.0-alpha' src-tauri/Cargo.lock package-lock.json; then echo "::error::a 3.0.0-alpha package is in a lockfile"; exit 1; fi
-      - run: npm run typecheck
-      - run: npm test
-        if: runner.os == 'Windows'
-      # The renderer bundle first: tauri::generate_context! embeds out/tauri-renderer.
-      - run: npm run build:ui
-      - run: cargo fmt --all --check
-        working-directory: src-tauri
-      - run: cargo clippy --workspace --all-targets -- -D warnings
-        working-directory: src-tauri
-      - run: cargo clippy --workspace --all-targets --features unimux-app/dev-overrides,unimux-app/test-bridge -- -D warnings
-        working-directory: src-tauri
-      - run: cargo test --workspace --no-fail-fast --features unimux-app/dev-overrides,unimux-app/test-bridge,unimux-core/dev-overrides
+          tool: cargo-nextest
+      - run: cargo nextest run --workspace --profile ci --features unimux-app/dev-overrides,unimux-app/test-bridge,unimux-core/dev-overrides
         working-directory: src-tauri
 
   build:

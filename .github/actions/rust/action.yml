@@ -1,0 +1,36 @@
+name: Rust
+description: >-
+  The pinned toolchain (env RUST_TOOLCHAIN of the workflow) and the compiled crates of others from the cache of the repository.
+  Only runs on main and rehearsals write the cache: what a pull request or a tag saves nobody else can read, and it would push
+  the useful entries out of the 10 GB a repository has.
+inputs:
+  cache:
+    description: The name of the cache entry; jobs that compile the same crates in the same way share one
+    required: true
+  components:
+    description: Components of the toolchain
+    default: ''
+  targets:
+    description: Targets of the toolchain
+    default: ''
+  empty-page:
+    description: >-
+      Whether a placeholder stands in for the page of the app. The app embeds out/tauri-renderer when it is compiled, and nothing
+      that lints or tests the Rust code reads it, so those jobs need neither Node packages nor a build of the page.
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+      with:
+        toolchain: ${{ env.RUST_TOOLCHAIN }}
+        components: ${{ inputs.components }}
+        targets: ${{ inputs.targets }}
+    - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      with:
+        workspaces: src-tauri
+        shared-key: ${{ inputs.cache }}
+        save-if: ${{ github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' }}
+    - if: inputs.empty-page == 'true'
+      shell: bash
+      run: mkdir -p out/tauri-renderer && echo '<!doctype html>' > out/tauri-renderer/index.html

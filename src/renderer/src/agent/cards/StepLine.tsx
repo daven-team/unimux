@@ -1,6 +1,7 @@
 /** One step of the work in a quiet line. A click opens what the agent ran, changed or found there. */
 import { memo, useContext } from 'react';
 import type { ChatItem } from '../../../../shared/chatEvents';
+import { isBrowserUse } from '../../../../shared/browserSteps';
 import { isControl } from '../../../../shared/control';
 import { shortText } from '../../../../shared/secretMask';
 import { LABEL_CHARS, pastLabel, stepLabel } from '../../../../shared/stepLabel';
@@ -37,6 +38,7 @@ function iconOf(item: ChatItem): IconName {
     case 'reasoning': return 'circle';
     case 'toolCall': {
       if (isControl(item)) return 'monitor';
+      if (isBrowserUse(item)) return 'globe';
       const label = stepLabel(item);
       const key = label && 'key' in label ? label.key : '';
       return key === 'Czyta {name}' ? 'file' : key === 'Szuka w plikach' ? 'search' : key.startsWith('Zmienia') ? 'edit' : 'plug';

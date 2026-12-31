@@ -3,6 +3,7 @@
 import { act } from 'react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { axeViolations, mount, press, type Mounted } from './helpers/dom';
+import { loadInOrder } from './helpers/load';
 
 vi.mock('../src/renderer/src/terminals/TerminalManager', () => ({ terminals: new Proxy({}, { get: () => () => ({ cols: 80, rows: 24 }) }) }));
 
@@ -29,7 +30,8 @@ beforeAll(async () => {
   h = (await import('react')).createElement;
   store = await load('store');
   parts = { ...await load('components/Sidebar'), ...await load('components/ProjectsPanel'), ...await load('shell/ModeSwitch') };
-  await Promise.all([load('agent/ChatRows'), load('agent/CutOffRow'), (await load('features')).loadFeatures()]);
+  await (await load('features')).loadFeatures();
+  await loadInOrder(load, ['agent/ChatRows', 'agent/CutOffRow']);
 }, 60000);
 afterEach(async () => { await mounted?.unmount(); mounted = null; });
 
@@ -113,7 +115,7 @@ describe('the Projects panel', () => {
     await mounted!.unmount();
     await show('ProjectsPanel', 'cli', {});
     const button = q('project-add')!;
-    expect([button.textContent, button.closest('[data-panel-scroll]')]).toEqual(['Nowy projekt', null]);
+    expect([button.getAttribute('aria-label'), button.closest('[data-panel-scroll]')]).toEqual(['Nowy projekt', null]);
     await act(async () => button.click());
     expect(pickFolder).toHaveBeenCalledOnce();
     // Without a project the middle asks for a folder: one button on the screen for one thing.

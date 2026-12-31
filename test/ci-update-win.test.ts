@@ -18,12 +18,12 @@ describe('update from 1.2.8', () => {
     const r = spawnSync(process.execPath, [join(root, 'scripts/ci-update-win.mjs'), 'a.exe', 'b.exe'], { env: { PATH: process.env.PATH }, encoding: 'utf8' });
     expect(r.status).toBe(2);
   });
-  it('is a pinned CI job after the build on tags and manual runs', () => {
-    const ci = load(readFileSync(join(root, '.github/workflows/ci.yml'), 'utf8')) as { jobs: Record<string, { needs: string; if: string; 'runs-on': string; steps: { uses?: string; run?: string }[] }> };
+  it('is a pinned CI job after the build wherever signed packages are made', () => {
+    const ci = load(readFileSync(join(root, '.github/workflows/ci.yml'), 'utf8')) as { jobs: Record<string, { needs: string[]; if: string; 'runs-on': string; steps: { uses?: string; run?: string }[] }> };
     const job = ci.jobs['update-from-1-2-8'];
-    expect(job.needs).toBe('build');
+    expect(job.needs).toEqual(['plan', 'build']);
     expect(job['runs-on']).toBe('windows-latest');
-    expect(job.if).toContain("github.event_name == 'workflow_dispatch'");
+    expect(job.if).toBe("needs.plan.outputs.packages == 'true' && github.event_name != 'pull_request'");
     expect(job.steps.some((s) => s.run?.includes('node scripts/ci-update-win.mjs'))).toBe(true);
     expect(job.steps.filter((s) => s.uses).every((s) => /@[0-9a-f]{40}\b/.test(s.uses!))).toBe(true);
   });

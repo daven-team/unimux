@@ -7,6 +7,7 @@ import { translate } from '../src/shared/i18n';
 import type { Routine, RoutineRun, RoutineView, Wait } from '../src/shared/routines';
 import type { Workflow, WorkflowRunState } from '../src/shared/workflows';
 import { axeViolations, mount, press, typeInto, type Mounted } from './helpers/dom';
+import { loadInOrder } from './helpers/load';
 
 vi.mock('../src/renderer/src/terminals/TerminalManager', () => ({
   terminals: new Proxy({}, { get: () => () => ({ cols: 80, rows: 24 }) }),
@@ -70,9 +71,10 @@ const base = '../src/renderer/src/';
 let page: any; let ui: any; let store: any; let toasts: any; let h: any;
 beforeAll(async () => {
   vi.stubGlobal('mc', mc);
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
   Element.prototype.scrollIntoView = () => {};
   const load = (path: string) => import(/* @vite-ignore */ base + path);
-  [page, ui, store, toasts] = await Promise.all([load('routines/AutomationsPage'), load('ui'), load('store'), load('ui/Toast')]);
+  [page, ui, store, toasts] = await loadInOrder(load, ['routines/AutomationsPage', 'ui', 'store', 'ui/Toast']);
   h = (await import('react')).createElement;
 }, 60000);
 
@@ -156,7 +158,7 @@ describe('page of the automations', () => {
     expect($('automation-new-ask')).toBeNull();
     expect([...document.querySelectorAll('[data-testid^="automation-new-"]')]).toHaveLength(5);
     await click('automation-new-steps');
-    expect($('workflow-editor')).not.toBeNull();
+    expect($('flow-page')).not.toBeNull();
   });
 
   it('asks for a folder without a project', async () => {

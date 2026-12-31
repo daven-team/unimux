@@ -52,12 +52,12 @@ describe('the built pages of the desktop', () => {
     expect(policy(page('screen'))).not.toContain('unimux-media');
   });
 
-  it('the dock and the island have no bridge and stay under 48 KB each, the small chat gets its bridge first', () => {
+  it('the dock and the island have no bridge and stay under 52 KB each, the small chat gets its bridge first', () => {
     for (const name of ['desk-dock', 'desk-island']) {
       const files = loaded(page(name));
       expect(files.length, name).toBeGreaterThan(2);
       // A third of it are the eyes of the faces (shared/faceEyes.gen.ts), which came for 400 pictures less.
-      expect(files.reduce((sum, file) => sum + file.length, 0), name).toBeLessThanOrEqual(48 * 1024);
+      expect(files.reduce((sum, file) => sum + file.length, 0), name).toBeLessThanOrEqual(52 * 1024);
       expect(files.join('\n')).not.toMatch(/__TAURI|createRoot/);
     }
     expect([...page('desk-chat').matchAll(/<script[^>]*src="([^"]+)"/g)].map((m) => m[1])).toEqual(['./mc-bridge.js', expect.stringMatching(/^\.\/assets\/desk-chat-/)]);

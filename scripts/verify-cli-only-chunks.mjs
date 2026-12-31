@@ -116,7 +116,7 @@ async function run() {
   server = await limitsServer();
   await start();
 
-  await open('titlebar-settings', 'settings-page', 'Settings');
+  await open('rail-settings', 'settings-page', 'Settings');
   await sleep(1000); // its first section
   await page.evaluate(`(document.querySelector(${js(tid('settings-close'))}).click(), true)`);
   await open('right-tab-files', 'files-view', 'Files');

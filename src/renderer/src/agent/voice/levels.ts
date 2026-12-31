@@ -1,4 +1,4 @@
-/** How loud the microphone is. Not in a store: it changes ten times a second, and React must not draw anything for it. */
+/** How loud the microphone is, or an answer that is read aloud. Not in a store: it changes ten times a second, and React must not draw anything for it. */
 
 /** The microphone tells it so often (`micWorklet.js`). */
 export const STEP_MS = 100;

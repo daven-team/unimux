@@ -61,7 +61,13 @@ impl WorkflowStore {
 
     /// Adds a workflow (an empty id gets a new one) or puts a new version in the place of the one with its id. `Err` is a
     /// Polish message key. Only a new layout goes into the version that is there.
-    pub fn save(&self, mut w: Workflow) -> Result<Workflow, String> {
+    pub fn save(&self, w: Workflow) -> Result<Workflow, String> {
+        self.save_over(w, None)
+    }
+
+    /// [`WorkflowStore::save`] of an editor that saves by itself: `goes_on` is the version that it made before, which the new
+    /// one takes the place of. So an hour of work leaves one older version and not fifty.
+    pub fn save_over(&self, mut w: Workflow, goes_on: Option<u32>) -> Result<Workflow, String> {
         validate_workflow(&w)?;
         if w.id.is_empty() {
             w.id = uuid::Uuid::new_v4().to_string();
@@ -82,6 +88,9 @@ impl WorkflowStore {
             }
             w.version = old.version.saturating_add(1);
             let old = std::mem::replace(old, w.clone());
+            if goes_on == Some(old.version) {
+                return w;
+            }
             let history = data.history.entry(w.id.clone()).or_default();
             history.insert(0, old);
             history.truncate(KEPT_VERSIONS - 1);
@@ -177,6 +186,25 @@ mod tests {
         assert_eq!((again.list(None), again.versions(&w.id)), (vec![w.clone()], older));
         assert!(again.remove(&w.id) && !again.remove(&w.id));
         assert!(again.versions(&w.id).is_empty() && store(&dir).list(None).is_empty());
+    }
+
+    #[test]
+    fn an_editor_that_saves_by_itself_leaves_one_older_version() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = store(&dir);
+        let first = s.save(sample()).unwrap();
+        let mut w = first.clone();
+        let mut goes_on = None;
+        for name in ["R", "Re", "Rel"] {
+            w = s.save_over(Workflow { name: name.into(), ..w }, goes_on).unwrap();
+            goes_on = Some(w.version);
+        }
+        assert_eq!((w.version, s.get(&w.id).unwrap().name.as_str()), (4, "Rel"));
+        assert_eq!(s.versions(&w.id), vec![first.clone()]);
+        // An agent saved meanwhile: its version is not the one of the editor, so it is kept.
+        let theirs = s.save(Workflow { name: "Theirs".into(), ..w.clone() }).unwrap();
+        s.save_over(Workflow { name: "Mine".into(), ..w.clone() }, goes_on).unwrap();
+        assert_eq!(s.versions(&w.id), vec![theirs, w, first]);
     }
 
     #[test]

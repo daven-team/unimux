@@ -28,10 +28,10 @@ export interface AnswerFeed {
   language(): Language;
 }
 
-type Message = Extract<Entry, { kind: 'item' }>;
+export type Message = Extract<Entry, { kind: 'item' }>;
 
-/** `otherwise`: the language of an answer that does not tell it. */
-export function createAnswerFeed(read: () => ThreadModel | null, otherwise: () => Language): AnswerFeed {
+/** `otherwise`: the language of an answer that does not tell it. `only`: this one message and nothing else, and all of it, at once. */
+export function createAnswerFeed(read: () => ThreadModel | null, otherwise: () => Language, only?: () => Message): AnswerFeed {
   let since = Infinity;
   /** The message that is read, and how many of its pieces were. */
   let current: { id: string; taken: number } | null = null;
@@ -48,12 +48,13 @@ export function createAnswerFeed(read: () => ThreadModel | null, otherwise: () =
     const { item } = entry;
     const text = item.kind === 'agentMessage' ? item.text : '';
     const isWhole = item.endedAt !== null || !entry.streaming;
-    cached = { entry, pieces: spokenPieces(isWhole ? text : text.split(GAP, 1)[0], isWhole) };
+    cached = { entry, pieces: spokenPieces(isWhole ? text : text.split(GAP, 1)[0], isWhole, only && Infinity) };
     return cached.pieces;
   }
 
   /** The messages after the one that is read, that one first. */
   function messages(): Message[] {
+    if (only) return [only()];
     const model = read();
     if (!model || since === Infinity) return [];
     const found: Message[] = [];

@@ -57,8 +57,8 @@ export function UnreadBadge({ count }: { count: number }) {
   return <Badge role="img" aria-label={label} title={label}>{count > 99 ? '99+' : count}</Badge>;
 }
 
-/** The title of a thread; a new one has none until its first turn. */
+/** What a chat is called: the main chat by what it is, a thread by its title, which a new one has none of until its first turn. */
 export function useThreadTitle(): (thread: ChatThread) => string {
   const { tr } = useI18n();
-  return (thread) => shownTitle(thread) || tr('Nowy czat');
+  return (thread) => (thread.isMain && thread.titleSource !== 'user' ? tr('Główny czat') : shownTitle(thread) || tr('Nowy wątek'));
 }

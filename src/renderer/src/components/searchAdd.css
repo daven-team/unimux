@@ -1,0 +1,3 @@
+/* The search and the plus over the lists of projects and of agents (SearchAdd.tsx): as wide as their rows. */
+.search-add { display: flex; flex: none; align-items: center; gap: var(--space-4); padding: 0 var(--space-4) var(--space-4); }
+.search-add > .search-add__field { flex: 1 1 0; min-width: 0; }

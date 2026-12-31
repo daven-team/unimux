@@ -1,4 +1,4 @@
-// The voice in the real app (Windows) with stand-ins for the models: the first download, dictation, a spoken conversation on hold
+// The voice in the real app (Windows) with stand-ins for the models: the first download, dictation, an answer read aloud, a spoken conversation on hold
 // and on continuous mode, where its bar stands on every page, the settings and the small chat. The engine hears one text in every
 // speech and says a tone, the microphone is a tone of this script, and the app is mute. No model, no network, no microphone.
 //
@@ -238,6 +238,54 @@ async function firstSteps({ ui }, voice) {
   await voice.talk(null);
 }
 
+/** An answer read aloud from its menu: the first use of the voice that speaks, the bar, the mark at the message and the ways out. */
+async function reading({ page, ui }, voice) {
+  const row = await page.evaluate(`[...document.querySelectorAll('[data-row-kind="assistant"]')].at(-1).dataset.testid.slice('chat-row-'.length)`);
+  const read = async () => {
+    await ui.click(tid(`chat-row-menu-${row}`));
+    await ui.see(tid(`chat-row-read-${row}`), '"Read aloud" in the menu');
+    await ui.click(tid(`chat-row-read-${row}`));
+  };
+  const words = `document.querySelector(${js(tid('read-line'))})?.textContent ?? ''`;
+  const ended = async (what) => {
+    await ui.gone(tid('read-bar'), 'bar of the reading');
+    await voice.until(`window.__asked.includes('close')`, 'the end of the session');
+    expect(!await ui.has(tid(`chat-row-reading-${row}`)), what);
+    await voice.asked();
+  };
+  await voice.asked();
+  await read();
+  await ui.see(tid('voice-load'), 'the line of the download');
+  expect(/Tekst nigdzie nie trafia/.test(await voice.text('voice-hint')), 'the first reading loads its voice and says that the text stays here');
+  await voice.until(`${words}.startsWith('Port jest wolny')`, 'the first words', 30000);
+  const asked = await voice.asked();
+  expect(asked.some((what) => what.startsWith('say Port jest wolny.')) && !asked.includes('hear'), 'an answer is read from its menu, and nothing listens');
+  expect(await ui.has(tid(`chat-row-reading-${row}`)), 'and its message has a mark');
+  await ui.shot('verify-voice-read', [1400, 880]);
+  await ui.press('Escape', 27);
+  await ended('Esc stops it');
+
+  await read();
+  await ui.see(tid(`chat-row-read-stop-${row}`), 'the stop at the message');
+  await page.evaluate(`document.querySelector(${js(tid(`chat-row-read-stop-${row}`))}).focus()`);
+  await ui.click(tid(`chat-row-read-stop-${row}`));
+  await ended('so does the button at the message');
+  same(await page.evaluate('document.activeElement?.dataset.testid ?? null'), 'chat-composer', 'which leaves the focus in the field');
+
+  await read();
+  await ui.see(tid('read-bar'), 'the bar');
+  await ended('and a short answer ends by itself');
+
+  await read();
+  await ui.see(tid('read-bar'), 'the bar');
+  await voice.click('voice-dictate');
+  await voice.dictation('recording');
+  expect(!await ui.has(tid('read-bar')), 'whoever starts to dictate is not spoken over');
+  await voice.click('voice-cancel');
+  await voice.dictation(null);
+  await voice.asked();
+}
+
 async function conversation({ page, ui }, voice) {
   const thread = await ui.shown();
   await voice.asked();
@@ -299,7 +347,7 @@ const BAR = `(() => {
   };
   const covered = [...document.querySelectorAll('button, input, textarea, a[href], [role="tab"], ${tid('status-answer')} > *, ${tid('toast')}, ${tid('workspace-content')}')]
     // The messages pass below the bar of their chat.
-    .filter((el) => !(isInChat && el.closest('.chat-list__scroll, .chat-view__blank')) && !bar.contains(el) && !el.contains(bar) && !el.closest('[inert]') && el.checkVisibility({ visibilityProperty: true }))
+    .filter((el) => !(isInChat && el.closest('${tid('chat-list')}, ${tid('chat-blank')}')) && !bar.contains(el) && !el.contains(bar) && !el.closest('[inert]') && el.checkVisibility({ visibilityProperty: true }))
     .filter((el) => {
       const r = shown(el);
       return r.right > r.left && r.bottom > r.top && r.left < box.right - 1 && r.right > box.left + 1 && r.top < box.bottom - 1 && r.bottom > box.top + 1;
@@ -473,7 +521,7 @@ async function main() {
   for (let i = 0; i < 2; i++) threads.push((await app.chat.call('start', { projectId: seed.projectId, provider: 'claude', permission: 'ask' })).thread.id);
   await ui.openThread(threads[0]);
 
-  const parts = { dictation, troubles, places: (...args) => places(...args, threads), conversation, pages, firstSteps, settings, smallChat: () => smallChat(app, threads[0]) };
+  const parts = { dictation, troubles, places: (...args) => places(...args, threads), reading, conversation, pages, firstSteps, settings, smallChat: () => smallChat(app, threads[0]) };
   for (const [name, part] of Object.entries(parts)) {
     const from = Date.now();
     await part(app, voice);

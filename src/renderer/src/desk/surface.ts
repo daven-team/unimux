@@ -32,7 +32,8 @@ const LATE_MS = 120;
  * page before it has its own. `before`: what the outline needs before it takes its new path.
  */
 export function listen<View>(event: DeskPost<View>['event'], draw: (view: View, post: DeskPost<View>) => boolean | void, before?: (post: DeskPost<View>, view: View) => void): void {
-  const outline = document.querySelector('#shape path')!;
+  // The island draws its shape by itself.
+  const outline = document.querySelector('#shape path');
   let late: number | undefined;
   const come = (): void => {
     window.clearTimeout(late);
@@ -54,7 +55,7 @@ export function listen<View>(event: DeskPost<View>['event'], draw: (view: View, 
     const comes = classList.contains(AWAY);
     classList.toggle('is-new', comes);
     before?.(post, post.view);
-    outline.setAttribute('d', post.path);
+    outline?.setAttribute('d', post.path);
     const isWhole = draw(post.view, post) !== false;
     for (const [place, own] of faces) {
       if (own.node.isConnected) continue;

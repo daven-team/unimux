@@ -76,6 +76,7 @@ use crate::usage_feed::{self, LedgerRoute, TurnUsage, add_thread_cost, add_token
 mod aside;
 mod consent;
 mod listed;
+mod messages;
 mod owed;
 mod questions;
 
@@ -151,6 +152,11 @@ pub(crate) enum Cmd {
     SetQueue {
         items: Vec<QueuedMessage>,
         reply: Reply<Result<(), ChatError>>,
+    },
+    /// The message waits in the queue until a session is free ([`crate::thread::WhenFull::Wait`]).
+    HoldForPlace {
+        input: UserInput,
+        reply: Reply<()>,
     },
     /// The user wants the queued message `id` to go out before the others, into the running turn when that is possible.
     SendQueued {
@@ -265,6 +271,11 @@ pub(crate) enum Cmd {
     /// The thread took the message `id` of another agent ([`crate::talk::OwedState::Sending`]).
     OwedSent {
         id: String,
+    },
+    /// The user takes a message out of the chat for good.
+    DeleteMessage {
+        item: ItemId,
+        reply: Reply<Result<(), ChatError>>,
     },
     /// What the newest page of the thread needs besides the log on disk.
     Tail {
@@ -1155,6 +1166,16 @@ impl Actor {
                 self.change_queue(items);
                 let _ = reply.send(Ok(()));
             }
+            Cmd::HoldForPlace { input, reply } => {
+                // A session may have begun just now: the message goes on with it.
+                if self.adapter.is_none() {
+                    self.pump = false;
+                    self.shared.wait_for_place(&self.thread);
+                }
+                self.name_after(&input.text);
+                self.enqueue(input, TurnOrigin::User);
+                let _ = reply.send(());
+            }
             Cmd::SendQueued { id, before, reply } => {
                 self.sent_by_user(&id, before);
                 self.on_send_queued(&id, false, reply).await;
@@ -1246,6 +1267,9 @@ impl Actor {
             Cmd::AnswerQuestion { item, answers, before, reply } => {
                 self.note_before(before);
                 self.on_answer(item, answers, reply).await;
+            }
+            Cmd::DeleteMessage { item, reply } => {
+                let _ = reply.send(self.delete_message(item).await);
             }
             Cmd::RecountQuestions { open } => self.recount_questions(open),
             Cmd::IsUserTurn { reply } => {
@@ -1457,6 +1481,9 @@ impl Actor {
             Cmd::Compact { reply } if self.waking.is_none() => {
                 let _ = reply.send(Err(working()));
             }
+            Cmd::DeleteMessage { reply, .. } => {
+                let _ = reply.send(Err(messages::later()));
+            }
             Cmd::StopByUser { reply, .. } => self.deferred.push_back(Cmd::StopByUser { starting: true, reply }),
             Cmd::Rename { title, reply } => {
                 self.rename(title);
@@ -1552,6 +1579,7 @@ impl Actor {
             | Cmd::Unqueue { .. }
             | Cmd::OwedSent { .. }
             | Cmd::Rename { .. }
+            | Cmd::DeleteMessage { .. }
             | Cmd::Tail { .. }
             | Cmd::Footprint { .. } => self.handle_while_starting(cmd),
             other => self.deferred.push_back(other),
@@ -2157,7 +2185,12 @@ impl Actor {
         if self.turn.is_some() || matches!(self.phase, Phase::Searching { .. } | Phase::Starting { .. }) {
             return;
         }
-        let Some(before) = self.shared.index.get(&self.thread).map(|t| t.standstill) else { return };
+        let Some(known) = self.shared.index.get(&self.thread) else { return };
+        if known.waits_for_place && !self.queue.is_empty() {
+            return;
+        }
+        self.shared.has_place(&self.thread);
+        let before = known.standstill;
         if matches!(before, Some(Standstill::CutOff | Standstill::Limit)) {
             return;
         }
@@ -3093,7 +3126,12 @@ impl Actor {
         let packet = self.branch.as_ref().filter(|branch| branch.fork_session.is_none()).map(|branch| &branch.packet);
         // A command keeps its place at the start; the next message tells.
         let tells = packet.is_some() || !(is_command(&input.text) && self.client() == Some(McpClientKind::Acp));
+        let reactions = self.new_reactions(origin, is_alone, &input.text);
         let input = if tells { UserInput { text: expired::with_word(&self.expired, &input.text), ..input } } else { input };
+        let input = match &reactions {
+            Some((_, word)) => UserInput { text: joined(word, &input.text), ..input },
+            None => input,
+        };
         let input = match packet {
             Some(packet) => UserInput { text: with_packet(packet, &input.text), ..input },
             None => input,
@@ -3106,6 +3144,9 @@ impl Actor {
         };
         if result.is_ok() && tells {
             self.expired.clear();
+        }
+        if let Some((items, _)) = reactions.filter(|_| result.is_ok()) {
+            self.reactions_told(&items);
         }
         if let Err(e) = result
             && self.turn.as_ref().is_some_and(|t| t.id == turn_id)

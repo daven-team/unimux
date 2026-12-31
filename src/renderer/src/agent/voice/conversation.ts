@@ -1,9 +1,7 @@
 /** The spoken conversation with the agent of a chat: runs what `voiceTalk.ts` decides. One at a time in the whole window. */
-import { agentModeSettingsOf } from '../../../../shared/chat';
 import { resolveVoice, type Heard, type ResolvedVoice } from '../../../../shared/voice';
 import { secondsLeft, startOfTalk, step, TAIL_MS, WARM_MS, type TalkEffect, type TalkEvent, type TalkFault, type TalkState } from '../../../../shared/voiceTalk';
-import { translate } from '../../../../shared/i18n';
-import { chosenLanguage, errorText, loadLanguage, tr } from '../../i18n';
+import { errorText, tr } from '../../i18n';
 import { getS, toast, useStore } from '../../store';
 import { onWindowShown, isWindowShown } from '../../windowShown';
 import { useRightPanel } from '../../shell/rightPanelStore';
@@ -24,6 +22,8 @@ import { noteLevel, quietLevels } from './levels';
 import { openMic } from './mic';
 import { openPlayer } from './player';
 import { createReader } from './reader';
+import { stopReadAloud } from './readAloud';
+import { isTaken, otherLanguage, speakerOf, wordsOf } from './speaking';
 import { prepareVoice, useVoice } from './start';
 import { askOf, choiceNamed, questionCardOf, wordsOfAsk } from './talkAsk';
 import { NO_TALK, useTalk } from './talkState';
@@ -61,17 +61,10 @@ let now: Conversation | null = null;
 export const conversation = (): Conversation | null => now;
 onBegun((draft, threadId) => now?.began(draft, threadId));
 
-/** Why no conversation can begin now. */
-function isTaken(): boolean {
-  const { dictation, talk } = useVoice.getState();
-  if (dictation === null && talk === null) return false;
-  toast(tr(talk === null ? 'Najpierw zakończ dyktowanie.' : 'Najpierw zakończ rozmowę głosową.'));
-  return true;
-}
-
 export async function begin(key: string): Promise<void> {
   // In a group nobody knows whose answer to read.
   if (isTaken() || getThread(key)?.channelId !== undefined) return;
+  await stopReadAloud();
   if (await prepareVoice('talk', key) && !isTaken()) now = converse(key);
 }
 
@@ -209,23 +202,15 @@ function converse(first: string): Conversation {
   // ── the answer ──────────────────────────────────────────────────────────────
 
   const player = openPlayer();
-  /** Of an answer that does not tell its own: the one the user speaks, for the app may well be in another one. */
-  const feed = createAnswerFeed(modelNow, () => {
-    const spoken = spokenLanguage();
-    return spoken === 'auto' ? chosenLanguage() : spoken;
-  });
+  const feed = createAnswerFeed(modelNow, otherLanguage);
   const reader = createReader({
     player,
     next: (isFirst) => feed.next(isFirst),
-    async wordsOf(part) {
-      if ('text' in part) return part.text;
-      await loadLanguage(part.language).catch(() => undefined);
-      return translate(part.language, part.key);
-    },
+    wordsOf,
     async say(text, { language }) {
       await opening;
       if (session === null) return { ok: false, fault: 'cancelled' };
-      const speaker = agentModeSettingsOf(getS().settings).agents?.[useTalk.getState().agentRef]?.speaker;
+      const speaker = speakerOf(useTalk.getState().agentRef);
       return window.mc.voice.say(session, { text, language, ...speaker && { speaker } }).catch(() => BROKEN);
     },
     onReading: (isReading) => dispatch({ type: 'reading', isReading }),

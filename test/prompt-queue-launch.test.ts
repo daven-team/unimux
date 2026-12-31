@@ -3,6 +3,7 @@
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { asksOnScreen, codexShows, promptLine } from '../src/shared/promptLine';
 import { StatusTracker } from '../src/shared/status';
+import { loadInOrder } from './helpers/load';
 
 let tracker: StatusTracker;
 let codex = false;
@@ -41,7 +42,7 @@ beforeAll(async () => {
   });
   // Loaded through variables, so tsc does not follow the imports into the renderer.
   const paths = ['../src/renderer/src/store', '../src/renderer/src/promptQueue'];
-  [store, queue] = await Promise.all(paths.map((p) => import(/* @vite-ignore */ p)));
+  [store, queue] = await loadInOrder((p) => import(/* @vite-ignore */ p), paths);
   queue.initPromptQueue();
 });
 

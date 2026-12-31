@@ -493,13 +493,14 @@ function voiceStates() {
   return out;
 }
 
-/** What 1.3.1 added: the turns one message may lead to, the port of the webhooks, results an agent keeps to itself, pins of its pages. */
+/** What 1.3.1 added: the turns one message may lead to, the port of the webhooks, results an agent keeps to itself, pins of its pages, the note of a cell. */
 function agentStates() {
   const base = () => ({ version: 1, projects: [] });
   const out = [];
   for (const perRequest of [30, 1, 200, 0, 7.8, 900, -3, '30', null, true]) out.push({ ...base(), settings: { agentMode: { caps: { perRequest, later: 1, perDay: 9 } } } });
   for (const webhookPort of [47615, 1024, 65535, 1023, 65536, 5000.5, 5000.0, '47615', null, true]) out.push({ ...base(), settings: { webhookPort, routinesEnabled: true } });
   for (const hidesResults of [true, false, 'yes', 1, null]) out.push({ ...base(), settings: { agentMode: { agents: { 'unimux:a': { hidesResults }, 'unimux:b': { isQuiet: true, onLimit: 'resume', hidesResults } } } } });
+  for (const note of ['reviews the login', '  spaces around  ', '', '   ', 'x'.repeat(200), 'x'.repeat(201), 5, null]) out.push({ ...base(), projects: [{ id: 'p', name: 'P', path: 'C:\\p', tabs: [{ id: 't', name: 'T', layout: layout(1), cells: [cell('c', { note, dir: 'C:\\p\\web' })] }], activeTabId: 't' }] });
   for (const pinned of [true, false, 'yes']) out.push({ ...base(), settings: { railPins: { cli: { agentFiles: pinned, threads: pinned, usage: true }, agent: { mcpServers: true, agentFiles: pinned } } } });
   return out;
 }

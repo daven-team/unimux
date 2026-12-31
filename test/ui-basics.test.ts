@@ -4,12 +4,13 @@ import { join } from 'node:path';
 import { act, useState } from 'react';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { axeViolations, mount } from './helpers/dom';
+import { loadInOrder } from './helpers/load';
 
 let ui: any; let h: any;
 beforeAll(async () => {
   vi.stubGlobal('mc', { platform: 'win32' });
   const base = '../src/renderer/src/ui/';
-  ui = Object.assign({}, ...await Promise.all(['index', 'WorkHead', 'Problem', 'PictureChoice'].map((file) => import(/* @vite-ignore */ `${base}${file}`))));
+  ui = Object.assign({}, ...await loadInOrder((file) => import(/* @vite-ignore */ `${base}${file}`), ['index', 'WorkHead', 'Problem', 'PictureChoice']));
   h = (await import('react')).createElement;
 });
 
@@ -210,7 +211,7 @@ describe('pages', () => {
   let page: any; let art: any;
   beforeAll(async () => {
     const base = '../src/renderer/src/ui/';
-    [page, art] = await Promise.all([import(/* @vite-ignore */ `${base}PageFrame`), import(/* @vite-ignore */ `${base}PageArt`)]);
+    [page, art] = await loadInOrder((file) => import(/* @vite-ignore */ `${base}${file}`), ['PageFrame', 'PageArt']);
   });
   const primary = { label: 'Dodaj', onClick: () => undefined };
   const show = async (props: object) => {

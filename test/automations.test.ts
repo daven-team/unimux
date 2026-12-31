@@ -3,6 +3,7 @@
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Routine } from '../src/shared/routines';
 import type { Workflow } from '../src/shared/workflows';
+import { loadInOrder } from './helpers/load';
 
 // A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
 const base = '../src/renderer/src/routines/';
@@ -10,7 +11,7 @@ let automations: any; let form: any;
 beforeAll(async () => {
   vi.stubGlobal('mc', { platform: 'win32', on: () => () => undefined });
   const load = (path: string) => import(/* @vite-ignore */ base + path);
-  [automations, form] = await Promise.all([load('automations'), load('routineForm')]);
+  [automations, form] = await loadInOrder(load, ['automations', 'routineForm']);
 }, 60_000);
 
 describe('whether a save lets the automations run', () => {

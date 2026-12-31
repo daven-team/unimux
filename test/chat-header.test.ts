@@ -8,6 +8,7 @@ import { chatWire } from '../src/renderer/src/agent/wire';
 import { translate } from '../src/shared/i18n';
 import type { ThreadEvent } from '../src/shared/chatEvents';
 import { axeViolations, blur, mount, press, typeInto, type Mounted } from './helpers/dom';
+import { loadInOrder } from './helpers/load';
 
 describe('chat header', () => {
   it('keeps the chosen model on the list, and offers "default" only once', () => {
@@ -102,7 +103,7 @@ beforeAll(async () => {
   directory = await load('agent/agentDirectory');
   ({ ChatHeader: Header } = await load('agent/ChatHeader'));
   ({ noteProviderViews } = await load('agent/providerReady'));
-  const [{ ContextMenuHost }, { ConfirmHost }, toasts] = await Promise.all([load('ui/ContextMenu'), load('ui/ConfirmDialog'), load('ui/Toast')]);
+  const [{ ContextMenuHost }, { ConfirmHost }, toasts] = await loadInOrder(load, ['ui/ContextMenu', 'ui/ConfirmDialog', 'ui/Toast']);
   hosts = () => [ContextMenuHost, ConfirmHost].map((host: any, key: number) => React.createElement(host, { key }));
   toastRows = toasts.toastRows;
 });
@@ -138,19 +139,46 @@ describe('header of a thread', () => {
     expect(q('chat-header').querySelector('.ui-work-head__detail')!.textContent).toBe('Prices');
     expect(await axeViolations(q('chat-header'))).toEqual([]);
     const buttons = () => [...q('chat-header').querySelectorAll('button')].map((b) => b.dataset.testid);
-    expect(buttons()).toEqual(['chat-agent', 'chat-model', 'chat-header-menu']);
+    expect(buttons()).toEqual(['chat-agent', 'chat-switch', 'chat-model', 'chat-header-menu']);
     await act(async () => directory.setCatalogAgents([{ agentRef: 'project:p:rev', name: 'Reviewer', provider: 'claude', color: '#ff00ff', face: 'owl', job: 'Reads changes', builtin: false, ready: true }]));
     await show({ agentRef: 'project:p:rev', costUsd: 1.84 });
     expect(q('chat-header').querySelector('[data-agent-icon]')!.getAttribute('data-agent-icon')).toBe('owl');
     expect(q('chat-header').textContent).toBe('ReviewerPricesDefault model');
-    expect(buttons()).toEqual(['chat-agent', 'chat-model', 'chat-header-menu']);
-    // Without a title there is none, and no word in its place.
+    expect(buttons()).toEqual(['chat-agent', 'chat-switch', 'chat-model', 'chat-header-menu']);
+    // Without a title it says what it is; an agent in a group has no main chat and no threads there.
     await show({ title: '' });
+    expect(q('chat-switch').textContent).toBe('New thread');
+    await show({ title: '', channelId: 'g' });
     expect(q('chat-header').querySelector('.ui-work-head__detail')).toBeNull();
   });
 
+  it('leads from the chat to the main one, to the threads with news first, to a new one and to all of them', async () => {
+    const { noteThread } = await import(/* @vite-ignore */ `${src}agent/threadIndex`);
+    const others = Array.from({ length: 9 }, (_, i) => thread({ id: `s${i}`, title: `Thread ${i}`, updatedAt: 100 - i, ...(i === 0 && { status: 'working' }), ...(i === 1 && { waitsForPlace: true }) }));
+    await act(async () => { for (const t of [thread({ id: 'main-1', isMain: true, title: 'Prices' }), thread({ id: 'asks', title: 'Asks', needsYou: true, status: 'needsYou' }), ...others]) noteThread(t); });
+    const rows = () => [...document.querySelectorAll('[role="menu"] [data-testid^="chat-switch-"]')].map((el) => el.getAttribute('data-testid')!.slice('chat-switch-'.length));
+    await show({ id: 'main-1', isMain: true, title: 'Prices', titleSource: 'user' });
+    expect(q('chat-switch').textContent).toBe('Main chat · Prices');
+    await show({ id: 'main-1', isMain: true, titleSource: 'auto' });
+    expect(q('chat-switch').textContent).toBe('Main chat');
+    await click(q('chat-switch'));
+    // Who needs the user stands before what is newer.
+    expect([rows().slice(1, 4), q('chat-switch-s1').textContent]).toEqual([['asks', 's0', 's1'], 'Thread 1Waiting for a free slot']);
+    expect([rows()[0], rows()[1], rows().length, rows().slice(-2)]).toEqual(['main', 'asks', 11, ['new', 'all']]);
+    expect(q('chat-switch-main').getAttribute('aria-checked')).toBe('true');
+    expect(await axeViolations(document.querySelector('[role="menu"]')!)).toEqual([]);
+    await click(q('chat-switch-asks'));
+    expect(ui.useAgentUi.getState().visibleThreadId).toBe('asks');
+    await show({ id: 's8', title: 'Thread 8' });
+    await click(q('chat-switch'));
+    expect([rows().includes('s8'), rows().length]).toEqual([true, 11]);
+    await click(q('chat-switch-new'));
+    expect(ui.useAgentUi.getState().draft).toMatchObject({ agentRef: 'builtin:claude', projectId: 'p' });
+  });
+
   it('has the face of the agent do what it does in the conversation or while the user dictates, only in the chat that is meant', async () => {
-    const [{ useTalk, NO_TALK }, { useVoice }, { startOfTalk }] = await Promise.all([import(/* @vite-ignore */ `${src}agent/voice/talkState`), import(/* @vite-ignore */ `${src}agent/voice/voiceState`), import('../src/shared/voiceTalk')]);
+    const [{ useTalk, NO_TALK }, { useVoice }] = await loadInOrder((file) => import(/* @vite-ignore */ `${src}agent/voice/${file}`), ['talkState', 'voiceState']);
+    const { startOfTalk } = await import('../src/shared/voiceTalk');
     const life = () => q('chat-agent').querySelector<HTMLElement>('[data-mood]')!.dataset.mood;
     const talk = (key: string | null, o: object) => act(async () => useTalk.setState({ key, state: { ...startOfTalk('free', 900), isOpen: true, ...o } }));
     await show({ status: 'working' });
@@ -223,12 +251,12 @@ describe('header of a thread', () => {
     expect([q('model-picker').querySelector('[role="listbox"]') !== null, q('model-provider-codex')]).toEqual([true, null]);
   });
 
-  it('begins a new chat with the same agent from "...", after a question; not in a group', async () => {
+  it('starts the main chat over from "...", after a question, and a thread without one; not in a group', async () => {
     const { noteThread } = await import(/* @vite-ignore */ `${src}agent/threadIndex`);
-    await act(async () => noteThread(thread()));
-    await show();
+    await act(async () => noteThread(thread({ isMain: true })));
+    await show({ isMain: true });
     await pick('chat-header-menu', 'chat-new');
-    expect(q('dialog-confirm').textContent).toContain('Start a new chat with Claude Code?');
+    expect(q('dialog-confirm').textContent).toContain('Start the main chat over?');
     await click(q('confirm-cancel'));
     expect(ui.useAgentUi.getState().draft).toBeNull();
     await show({ channelId: 'g' });

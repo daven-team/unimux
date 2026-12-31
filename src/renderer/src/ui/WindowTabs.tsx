@@ -2,8 +2,10 @@ import { useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from 'rea
 import { Badge } from './Badge';
 import { Clip } from './Clip';
 import { Icon } from './Icon';
+import { IconButton } from './IconButton';
 import type { IconName } from './icons/registry';
 import type { CommonProps } from './types';
+import { useUiText } from './text';
 import { cx } from './cx';
 import './WindowTabs.css';
 
@@ -14,6 +16,8 @@ export type WindowTabsProps = CommonProps & {
   tabs: readonly WindowTab[];
   onChange: (id: string) => void;
   ariaLabel: string;
+  /** Each tab can be closed: with the button on it, the middle button of the mouse, or Delete. */
+  onClose?: (id: string) => void;
 };
 
 /** The tab a key moves to from `index` (Left back, Right on, both wrapping; Home and End), or null for other keys. */
@@ -31,14 +35,15 @@ export function tabTarget(key: string, index: number, count: number): number | n
  * on the chosen tab; Left and Right move and activate, Home and End jump to the ends. The row scrolls and keeps the chosen tab
  * in view, also when it gets narrower or the tabs before it wider. A string or number badge is drawn as a Badge.
  */
-export function WindowTabs({ value, tabs, onChange, ariaLabel, testId, className }: WindowTabsProps) {
+export function WindowTabs({ value, tabs, onChange, ariaLabel, onClose, testId, className }: WindowTabsProps) {
+  const tr = useUiText();
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
   const selected = tabs.findIndex((t) => t.id === value);
   const tabStop = selected >= 0 ? selected : 0;
   const ids = tabs.map((t) => t.id).join('\n');
   useLayoutEffect(() => {
     const tab = buttons.current[selected];
-    const row = tab?.parentElement;
+    const row = tab?.closest('[role="tablist"]');
     if (!tab || !row) return;
     // Not scrollIntoView, which also scrolls the page around the row.
     const show = () => {
@@ -62,6 +67,7 @@ export function WindowTabs({ value, tabs, onChange, ariaLabel, testId, className
     if (tab.id !== value) onChange(tab.id);
   };
   const onKeyDown = (e: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    if (onClose && e.key === 'Delete' && !e.repeat) { e.preventDefault(); onClose(tabs[index].id); return; }
     const next = tabTarget(e.key, index, tabs.length);
     if (next === null) return;
     e.preventDefault();
@@ -69,24 +75,35 @@ export function WindowTabs({ value, tabs, onChange, ariaLabel, testId, className
   };
   return (
     <div role="tablist" aria-label={ariaLabel} aria-orientation="horizontal" className={cx('ui-window-tabs', className)} data-testid={testId}>
-      {tabs.map((tab, index) => (
-        <button
-          key={tab.id}
-          ref={(el) => { buttons.current[index] = el; }}
-          type="button"
-          role="tab"
-          aria-selected={index === selected}
-          tabIndex={index === tabStop ? 0 : -1}
-          className={cx('ui-window-tabs__tab', index === selected && 'is-selected')}
-          data-testid={tab.testId}
-          onClick={() => choose(index)}
-          onKeyDown={(e) => onKeyDown(e, index)}
-        >
-          {tab.icon ? <Icon name={tab.icon} size={14} /> : null}
-          <Clip>{tab.label}</Clip>
-          {tab.badge == null ? null : typeof tab.badge === 'string' || typeof tab.badge === 'number' ? <Badge>{tab.badge}</Badge> : tab.badge}
-        </button>
-      ))}
+      {tabs.map((tab, index) => {
+        const button = (
+          <button
+            key={tab.id}
+            ref={(el) => { buttons.current[index] = el; }}
+            type="button"
+            role="tab"
+            aria-selected={index === selected}
+            aria-keyshortcuts={onClose && 'Delete'}
+            tabIndex={index === tabStop ? 0 : -1}
+            className={cx('ui-window-tabs__tab', index === selected && 'is-selected')}
+            data-testid={tab.testId}
+            onClick={() => choose(index)}
+            onAuxClick={onClose && ((e) => { if (e.button === 1) onClose(tab.id); })}
+            onKeyDown={(e) => onKeyDown(e, index)}
+          >
+            {tab.icon ? <Icon name={tab.icon} size={14} /> : null}
+            <Clip>{tab.label}</Clip>
+            {tab.badge == null ? null : typeof tab.badge === 'string' || typeof tab.badge === 'number' ? <Badge>{tab.badge}</Badge> : tab.badge}
+          </button>
+        );
+        // The button is for the pointer: a tab holds no other control for the keys and the screen reader.
+        return onClose ? (
+          <span key={tab.id} role="presentation" className="ui-window-tabs__closable">
+            {button}
+            <span aria-hidden="true" className="ui-window-tabs__close"><IconButton icon="close" size="xs" label={tr('Zamknij kartę')} tabIndex={-1} onClick={() => onClose(tab.id)} /></span>
+          </span>
+        ) : button;
+      })}
     </div>
   );
 }

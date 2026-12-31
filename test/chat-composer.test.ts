@@ -358,7 +358,7 @@ describe('composer of a thread', () => {
   });
 
   it('sends into the conversation while the agent works, or later when the user says so', async () => {
-    const rows = ['Attach files', 'Ask about your screen', 'Use a skill', 'Side questionWait for the agent’s first answer.', 'New chat'];
+    const rows = ['Attach files', 'Ask about your screen', 'Use a skill', 'Side questionWait for the agent’s first answer.', 'New thread'];
     await write('x');
     expect(await plus()).toEqual(rows);
     await work();
@@ -1165,6 +1165,25 @@ describe('the stop and the live line', () => {
 });
 
 describe('queue', () => {
+  it('does a message in a new thread, and keeps it when that cannot start', async () => {
+    const start = vi.fn(async (request: any): Promise<any> => ({ ok: false, code: 'spawnFailed', request }));
+    (window as any).mc.chat.start = start;
+    await queued('a', 'b');
+    const inThread = async (id: string) => {
+      await act(async () => { q(`chat-queue-item-${id}`).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })); });
+      await click(q(`chat-queue-thread-${id}`));
+    };
+    await inThread('a');
+    expect(queueRows()).toEqual(['A', 'B']);
+    // It does not go out here while it starts there.
+    expect(holdQueued.mock.calls).toEqual([[threadId, 'a'], [threadId, null]]);
+    start.mockImplementation(async (request) => ({ ok: true, thread: { ...threadIndex.getThread(threadId), id: request.threadId } }));
+    await inThread('a');
+    expect(start).toHaveBeenLastCalledWith(expect.objectContaining({ agentRef: 'builtin:claude', projectId: 'p', initialMessage: { text: 'A', attachments: [] }, place: 'thread', whenFull: 'wait' }));
+    expect(queueRows()).toEqual(['B']);
+    expect(setQueue).toHaveBeenLastCalledWith(threadId, [message('b')]);
+  });
+
   it('moves, removes and edits messages', async () => {
     expect(q('chat-queue')).toBeNull();
     await queued('a', 'b', 'c');
@@ -1544,7 +1563,7 @@ describe('composer of a draft', () => {
     onFirstSend.mockRejectedValueOnce(new ChatRequestError({ code: 'busy', message: 'x' }));
     await say('refused');
     expect(field().value).toBe('refused\nmaybe');
-    const [{ changeContent }, { unsentOf }] = await Promise.all([import(/* @vite-ignore */ `${src}agent/composerContent`), import(/* @vite-ignore */ `${src}agent/composerDrafts`)]);
+    const [{ changeContent }, { unsentOf }] = [await import(/* @vite-ignore */ `${src}agent/composerContent`), await import(/* @vite-ignore */ `${src}agent/composerDrafts`)];
     await write('maybe');
     const picture = { kind: 'image', path: 'C:\\\\a.png', mime: 'image/png' };
     await act(async () => changeContent(key, { attachments: [picture], quotes: ['before'] }));

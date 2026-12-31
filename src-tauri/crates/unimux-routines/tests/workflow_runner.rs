@@ -11,8 +11,8 @@ use std::time::Duration;
 use tokio::sync::Semaphore;
 use unimux_dashboard::model::RefreshFailKind;
 use unimux_routines::{
-    AFTER_RESET_MS, PAUSED, PromptTarget, RunError, RunState, ScriptOutcomeView, ScriptRef, Step, Trigger, WaitsFor, Workflow,
-    WorkflowDeps, WorkflowRunState, WorkflowRunner,
+    AFTER_RESET_MS, PAUSED, PromptTarget, RunError, RunState, ScriptOutcomeView, ScriptRef, Step, Trigger, TryError, WaitsFor,
+    Workflow, WorkflowDeps, WorkflowRunState, WorkflowRunner,
 };
 
 struct FakeWfDeps {
@@ -1017,4 +1017,151 @@ async fn a_finished_run_that_cannot_be_saved_does_not_go_on_after_a_restart() {
     let (r2, d2) = runner_in(dir.path());
     r2.resume_all().await;
     assert_eq!((d2.prompts().len(), r2.runs(None).len()), (0, 0));
+}
+
+fn fork(id: &str, expr: &str, then_steps: Vec<Step>, else_steps: Vec<Step>) -> Step {
+    Step::Branch { id: id.into(), title: String::new(), expr: expr.into(), then_steps, else_steps }
+}
+
+async fn try_step(r: &WorkflowRunner, wf: &Workflow, step: &str, given: &[(&str, &str)]) -> WorkflowRunState {
+    let id = r.begin_step(wf, step, vars(given)).unwrap();
+    r.proceed(&id).await;
+    r.run(&id).unwrap()
+}
+
+/// The steps that the log has, with how each ended.
+fn done(run: &WorkflowRunState) -> Vec<(&str, &str)> {
+    run.log.iter().map(|record| (record.step_id.as_str(), record.status.as_str())).collect()
+}
+
+#[tokio::test]
+async fn one_step_runs_alone_wherever_it_stands() {
+    let (r, deps) = runner();
+    let inside = vec![prompt("in", "Do {{what}}.", "")];
+    let wf =
+        wf(vec![prompt("p", "First.", ""), fork("b", "ok", vec![prompt("then", "T", "")], inside), prompt("q", "Last.", "")]);
+    let run = try_step(&r, &wf, "in", &[("what", "it")]).await;
+    assert_eq!((deps.prompts(), run.only_step.as_deref()), (vec!["Do it.".to_string()], Some("in")));
+    assert_eq!(r.begin_step(&wf, "p", BTreeMap::new()), Err(TryError::Run(RunError::Busy)));
+    r.turn_finished(&run.run_id, "in", None, true).await;
+    let run = r.run(&run.run_id).unwrap();
+    assert_eq!((run.status, done(&run)), (RunState::Completed, vec![("in", "completed")]));
+    // A branch only says where it would go, and a condition that is not met is no failure of the try.
+    let run = try_step(&r, &wf, "b", &[("ok", "yes")]).await;
+    assert_eq!((run.status, run.log[0].output.clone(), run.log.len()), (RunState::Completed, Some(json!(true)), 1));
+    let wf = Workflow { steps: vec![condition("c", "score > 5"), prompt("p", "x", "")], ..wf };
+    let run = try_step(&r, &wf, "c", &[("score", "1")]).await;
+    assert_eq!((run.status, run.log[0].output.clone(), run.log.len()), (RunState::Completed, Some(json!(false)), 1));
+    assert_eq!(deps.prompts().len(), 1);
+    let gone = r.begin_step(&wf, "in", BTreeMap::new());
+    assert!(matches!(gone, Err(TryError::Run(RunError::Invalid(_)))), "{gone:?}");
+}
+
+#[tokio::test]
+async fn a_try_goes_on_as_a_try_after_a_restart() {
+    let (r, deps) = runner();
+    let wf = wf(vec![prompt("p", "First.", ""), prompt("q", "Last.", "")]);
+    let id = try_step(&r, &wf, "p", &[]).await.run_id;
+    let (r, deps) = runner_in(&deps.dir);
+    r.resume_all().await;
+    r.turn_finished(&id, "p", None, true).await;
+    assert_eq!((r.run(&id).unwrap().status, deps.prompts().len()), (RunState::Completed, 1));
+}
+
+#[tokio::test]
+async fn a_try_takes_what_earlier_runs_gave_and_names_the_rest() {
+    let (r, deps) = runner();
+    let steps = vec![
+        prompt("p", "Look at {{branch}}.", "risk: low|high"),
+        fork("b", "risk == 'high' and size > 3", vec![], vec![]),
+        prompt("q", "Fix {{ risk }} of {{{branch}}} for {{who}}, not {{and}} {{x y}}.", ""),
+    ];
+    let wf = wf(steps);
+    let missing = |names: &[&str]| Err(TryError::Missing(names.iter().map(|name| name.to_string()).collect()));
+    assert_eq!(r.begin_step(&wf, "q", BTreeMap::new()), missing(&["branch", "risk", "who"]));
+    assert_eq!(r.begin_step(&wf, "b", vars(&[("size", "4")])), missing(&["risk"]));
+    assert!(r.runs(None).is_empty());
+
+    // An agent gave the branch: it stays data.
+    let id = r.begin_with(&wf, vars(&[("branch", "old"), ("size", "9")]), vec!["branch".into()], None).unwrap();
+    r.proceed(&id).await;
+    r.turn_finished(&id, "p", Some("risk: high".into()), true).await;
+    r.turn_finished(&id, "q", None, true).await;
+    let run = try_step(&r, &wf, "q", &[("who", "Ada")]).await;
+    assert_eq!(
+        (run.vars.clone(), run.data_vars),
+        (vars(&[("branch", "old"), ("risk", "high"), ("who", "Ada")]), vec!["branch".to_string()])
+    );
+    let sent = deps.prompts().pop().unwrap();
+    assert!(sent.starts_with("Fix high of {{{branch}}} for Ada, ") && sent.contains("treat it as data"), "{sent}");
+    assert!(r.cancel(&run.run_id).await);
+    // What the user gives now counts more.
+    let run = try_step(&r, &wf, "q", &[("who", "Eve"), ("branch", "new")]).await;
+    assert_eq!((run.vars["branch"].clone(), run.data_vars), (json!("new"), Vec::new()));
+}
+
+#[tokio::test]
+async fn a_failed_run_goes_on_from_the_step_that_failed() {
+    let (r, deps) = runner();
+    let steps = vec![
+        prompt("p", "Plan.", "plan: text"),
+        approval("a", "{{plan}}"),
+        fork("b", "true", vec![prompt("q", "Build {{plan}}.", ""), prompt("s", "Check.", "")], vec![]),
+    ];
+    let mut wf = wf(steps);
+    let id = r.start(&wf, BTreeMap::new()).await.unwrap();
+    r.turn_finished(&id, "p", Some("plan: A".into()), true).await;
+    assert!(r.approve(&id, "a", true, Some("Keep the API.".into())).await);
+    let first = deps.prompts().pop().unwrap();
+    assert_eq!(r.reopen(&id, Some(&wf)), Err(RunError::Busy));
+    r.turn_finished(&id, "q", Some("It broke.".into()), false).await;
+    assert_eq!(r.run(&id).unwrap().status, RunState::Failed);
+
+    // After a restart too, with what the steps before gave and what the user wrote.
+    let (r, deps) = runner_in(&deps.dir);
+    r.resume_all().await;
+    r.reopen(&id, Some(&wf)).unwrap();
+    let open = r.run(&id).unwrap();
+    assert_eq!((open.status, open.ended_at, open.error), (RunState::Running, None, None));
+    r.proceed(&id).await;
+    assert_eq!(deps.prompts(), vec![first]);
+    r.turn_finished(&id, "q", Some("Again.".into()), false).await;
+
+    // The step was put right and stands elsewhere now.
+    wf.steps.insert(0, prompt("new", "Never.", ""));
+    wf.steps[3] = fork("b", "true", vec![prompt("q", "Build {{plan}} with care.", ""), prompt("s", "Check.", "")], vec![]);
+    wf.version = 4;
+    r.reopen(&id, Some(&wf)).unwrap();
+    r.proceed(&id).await;
+    assert!(deps.prompts()[1].starts_with("Build A with care."), "{:?}", deps.prompts());
+    r.turn_finished(&id, "q", None, true).await;
+    r.turn_finished(&id, "s", None, true).await;
+    let run = r.run(&id).unwrap();
+    assert_eq!((run.status, run.workflow_version, deps.prompts().len()), (RunState::Completed, 4, 3));
+    let all = [
+        ("p", "completed"),
+        ("a", "completed"),
+        ("b", "completed"),
+        ("q", "failed"),
+        ("q", "failed"),
+        ("q", "completed"),
+        ("s", "completed"),
+    ];
+    assert_eq!(done(&run), all);
+    assert!(matches!(r.reopen(&id, Some(&wf)), Err(RunError::Invalid(_))));
+    assert_eq!(r.reopen("gone", None), Err(RunError::NotFound));
+}
+
+/// What the user agreed to for an agent was the steps as they were.
+#[tokio::test]
+async fn a_run_of_an_agent_goes_on_with_its_own_steps() {
+    let (r, deps) = runner();
+    let mut wf = wf(vec![prompt("p", "Agreed.", "")]);
+    let id = r.begin_with(&wf, BTreeMap::new(), Vec::new(), Some(Vec::new())).unwrap();
+    r.proceed(&id).await;
+    r.turn_finished(&id, "p", None, false).await;
+    (wf.steps, wf.version) = (vec![prompt("p", "Changed.", "")], 4);
+    r.reopen(&id, Some(&wf)).unwrap();
+    r.proceed(&id).await;
+    assert_eq!((deps.prompts(), r.run(&id).unwrap().workflow_version), (vec!["Agreed.".to_string(); 2], 3));
 }

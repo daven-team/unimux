@@ -7,6 +7,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { emptyDashboard, userChangeToChange, type Dashboard, type Page } from '../src/shared/dashboard';
 import { translate } from '../src/shared/i18n';
 import { axeViolations, mount, type Mounted } from './helpers/dom';
+import { loadInOrder } from './helpers/load';
 
 vi.mock('../src/renderer/src/terminals/TerminalManager', () => ({
   terminals: new Proxy({}, { get: () => () => ({ cols: 80, rows: 24 }) }),
@@ -35,7 +36,7 @@ beforeAll(async () => {
   vi.stubGlobal('mc', mc);
   document.documentElement.lang = 'en';
   const load = (path: string) => import(/* @vite-ignore */ base + path);
-  [view, page, markdown] = await Promise.all([load('dashboard/DashboardView'), load('dashboard/pageMarkdown'), load('components/MarkdownPreview')]);
+  [view, page, markdown] = await loadInOrder(load, ['dashboard/DashboardView', 'dashboard/pageMarkdown', 'components/MarkdownPreview']);
   react = await import('react');
 }, 60000);
 

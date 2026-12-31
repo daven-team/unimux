@@ -18,6 +18,8 @@ export interface DraftThread {
   provider?: ProviderId;
   /** Only what the user picked here: until then the agent's own level holds (`permissionOfDraft`). */
   permission: PermissionLevel | null;
+  /** The field on the page of all threads: what is written there stays whomever it goes to. */
+  isOnPage?: true;
   /** 1.3.1: the group of accounts the user picked for this chat alone. */
   accountGroup?: string;
 }
@@ -103,7 +105,10 @@ export const useContents = create<Readonly<Record<string, ComposerContent>>>(
 );
 const sent = new Map<string, readonly string[]>();
 
-export const draftKey = ({ agentRef, projectId }: Pick<DraftThread, 'agentRef' | 'projectId'>): string => `draft:${agentRef}:${projectId}`;
+/** The key of the field on the page of all threads. No agent has it, as every `agentRef` has a ":". */
+export const PAGE_DRAFT = 'draft:page';
+
+export const draftKey = ({ agentRef, projectId, isOnPage }: Pick<DraftThread, 'agentRef' | 'projectId' | 'isOnPage'>): string => (isOnPage ? PAGE_DRAFT : `draft:${agentRef}:${projectId}`);
 /** Whether a composer is the one of an empty chat. */
 export const isDraftKey = (key: string): boolean => key.startsWith('draft:');
 

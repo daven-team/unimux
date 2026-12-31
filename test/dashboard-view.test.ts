@@ -6,6 +6,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { decodeDashboard, emptyDashboard, type ApplyResult, type Card, type Dashboard, type Page, type UserChange } from '../src/shared/dashboard';
 import { translate } from '../src/shared/i18n';
 import { axeViolations, mount, press, type Mounted } from './helpers/dom';
+import { loadInOrder } from './helpers/load';
 
 // The terminals need a real layout; nothing here draws one.
 vi.mock('../src/renderer/src/terminals/TerminalManager', () => ({
@@ -42,9 +43,8 @@ beforeAll(async () => {
   vi.stubGlobal('mc', mc);
   document.documentElement.lang = 'en';
   const load = (path: string) => import(/* @vite-ignore */ base + path);
-  [view, bodies, store, owners, ui, menus] = await Promise.all([
-    load('dashboard/DashboardView'), load('dashboard/cardBodies'), load('dashboard/dashboardStore'), load('dashboard/owners'),
-    load('ui/Toast'), load('ui/ContextMenu'),
+  [view, bodies, store, owners, ui, menus] = await loadInOrder(load, [
+    'dashboard/DashboardView', 'dashboard/cardBodies', 'dashboard/dashboardStore', 'dashboard/owners', 'ui/Toast', 'ui/ContextMenu',
   ]);
   react = await import('react');
   server = await import('react-dom/server');

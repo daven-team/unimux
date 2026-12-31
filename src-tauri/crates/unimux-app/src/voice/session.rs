@@ -10,7 +10,7 @@ use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use unimux_ipc::Scope;
-use unimux_voice::{Fault, HearModel, Pack, Speech};
+use unimux_voice::{Fault, HearModel, Pack, SAMPLE, Speech};
 
 use crate::context::AppContext;
 
@@ -32,6 +32,8 @@ pub enum Use {
     Talk,
     /// Settings read the list of microphones: the page may open one, and no sound goes anywhere.
     Microphones,
+    /// An answer is read aloud. Nothing hears.
+    Read,
 }
 
 impl Use {
@@ -40,8 +42,14 @@ impl Use {
         match self {
             Use::Dictation => vec![hear.pack(speech)],
             Use::Talk => vec![hear.pack(speech), Pack::Supertonic],
+            Use::Read => vec![Pack::Supertonic],
             Use::Microphones => Vec::new(),
         }
+    }
+
+    /// Whether the engine hears for it, and so has a session too.
+    pub fn hears(self) -> bool {
+        matches!(self, Use::Dictation | Use::Talk)
     }
 }
 
@@ -97,7 +105,7 @@ impl Sessions {
 
     /// The window that may hear the microphone now.
     pub fn window(&self) -> Option<String> {
-        self.all.lock().iter().find(|s| !s.is_left).map(|s| s.label.clone())
+        self.all.lock().iter().find(|s| !s.is_left && s.what != Use::Read).map(|s| s.label.clone())
     }
 
     /// Whether a session needs these files.
@@ -143,7 +151,7 @@ pub async fn open(ctx: &Arc<AppContext>, label: &str, what: Use, speech: Speech)
     let sessions = &ctx.voice.sessions;
     let hear = settings.hear(&speech);
     let id = sessions.begin(label, what, what.needs(hear, &speech))?;
-    if what == Use::Microphones {
+    if !what.hears() {
         return Ok((id, None));
     }
     let engine = ctx.voice.engine();
@@ -176,8 +184,10 @@ pub fn close(ctx: &Arc<AppContext>, id: u64, label: &str) {
 }
 
 fn clear(ctx: &Arc<AppContext>, session: &Session) {
-    if session.what != Use::Microphones {
-        ctx.voice.engine().close(session.id);
+    match session.what {
+        Use::Dictation | Use::Talk => ctx.voice.engine().close(session.id),
+        Use::Read => ctx.voice.engine().hush(SAMPLE),
+        Use::Microphones => {}
     }
     if session.has_key {
         super::key::give_back(ctx);

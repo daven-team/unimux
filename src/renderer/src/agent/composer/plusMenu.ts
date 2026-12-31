@@ -3,7 +3,8 @@ import { featureOn } from '../../features';
 import { tr } from '../../i18n';
 import type { MenuItem } from '../../ui/types';
 import { chatHost } from '../chatHost';
-import { askNewChat } from '../newChat';
+import { askNewChat, newChatLabel } from '../newChat';
+import { getThread } from '../threadIndex';
 import { askScreen } from '../screenPicture';
 
 export interface PlusContext {
@@ -49,7 +50,7 @@ export function plusItems({ id, threadId, isGroup, sees, canAside, isAnswered, c
         ...(!isAnswered && { disabled: true, description: tr('Najpierw poczekaj na pierwszą odpowiedź agenta.') }),
       });
     }
-    beside.push({ id: 'new', icon: 'chat-plus', label: tr('Nowy czat'), testId: 'chat-add-new', onSelect: () => void askNewChat(threadId) });
+    beside.push({ id: 'new', icon: 'chat-plus', label: newChatLabel(getThread(threadId)), testId: 'chat-add-new', onSelect: () => void askNewChat(threadId) });
   }
   const later: MenuItem[] = canWait ? [{ id: 'later', icon: 'clock', label: tr('Wyślij, gdy agent skończy'), shortcut: laterKey, testId: 'chat-send-later', onSelect: sendLater }] : [];
   return [adds, beside, later].filter((group) => group.length > 0).flatMap((group, i): MenuItem[] => (i > 0 ? [{ separator: true }, ...group] : group));

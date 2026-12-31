@@ -1,7 +1,7 @@
 //! What the desktop looks like now, asked from Windows: the screens, the windows of other programs, full screen and lock,
 //! the last key or click. Nothing here waits, listens to the mouse or runs on a timer of its own.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicIsize, Ordering};
 use std::time::{Duration, Instant};
@@ -14,8 +14,8 @@ use windows::Win32::Graphics::Dwm::{
     DWMWCP_DONOTROUND, DWMWINDOWATTRIBUTE, DwmGetWindowAttribute, DwmSetWindowAttribute,
 };
 use windows::Win32::Graphics::Gdi::{
-    EnumDisplayMonitors, ExtCreateRegion, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO, MONITORINFOEXW, RDH_RECTANGLES,
-    RGNDATAHEADER, SetWindowRgn,
+    EnumDisplayMonitors, ExtCreateRegion, GetMonitorInfoW, HDC, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITORINFO, MONITORINFOEXW,
+    MonitorFromWindow, RDH_RECTANGLES, RGNDATAHEADER, SetWindowRgn,
 };
 use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
 use windows::Win32::System::SystemInformation::GetTickCount;
@@ -29,12 +29,13 @@ use windows::Win32::UI::Shell::{
     QUNS_NOT_PRESENT, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN, SHQueryUserNotificationState,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    EVENT_SYSTEM_DESKTOPSWITCH, EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART,
-    EVENT_SYSTEM_MOVESIZEEND, EnumChildWindows, EnumWindows, GW_HWNDPREV, GWL_EXSTYLE, GWL_STYLE, GetClassNameW, GetCursorPos,
-    GetForegroundWindow, GetLayeredWindowAttributes, GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId,
-    IsIconic, IsWindow, IsWindowVisible, IsZoomed, LAYERED_WINDOW_ATTRIBUTES_FLAGS, LWA_ALPHA, LWA_COLORKEY,
-    MONITORINFOF_PRIMARY, SPI_GETSCREENREADER, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW, WINEVENT_OUTOFCONTEXT,
-    WS_CAPTION, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
+    EVENT_OBJECT_LOCATIONCHANGE, EVENT_SYSTEM_DESKTOPSWITCH, EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND,
+    EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MOVESIZEEND, EnumChildWindows, EnumWindows, GW_HWNDPREV, GWL_EXSTYLE, GWL_STYLE,
+    GetClassNameW, GetCursorPos, GetForegroundWindow, GetLayeredWindowAttributes, GetWindow, GetWindowLongPtrW, GetWindowRect,
+    GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, IsZoomed, LAYERED_WINDOW_ATTRIBUTES_FLAGS, LWA_ALPHA,
+    LWA_COLORKEY, MONITORINFOF_PRIMARY, OBJID_WINDOW, SPI_GETSCREENREADER, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
+    SystemParametersInfoW, WINEVENT_OUTOFCONTEXT, WS_CAPTION, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    WS_EX_TRANSPARENT,
 };
 use windows::core::{BOOL, PWSTR, w};
 
@@ -45,7 +46,7 @@ fn rect_of(r: &RECT) -> Rect {
     Rect::new(f64::from(r.left), f64::from(r.top), f64::from(r.right - r.left), f64::from(r.bottom - r.top))
 }
 
-fn monitors() -> Vec<Monitor> {
+pub fn monitors() -> Vec<Monitor> {
     unsafe extern "system" fn each(monitor: HMONITOR, _: HDC, _: *mut RECT, out: LPARAM) -> BOOL {
         let mut info = MONITORINFOEXW::default();
         info.monitorInfo.cbSize = size_of::<MONITORINFOEXW>() as u32;
@@ -393,12 +394,88 @@ static ON_CHANGE: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
 
 thread_local! {
     static HOOKS: RefCell<Vec<HWINEVENTHOOK>> = const { RefCell::new(Vec::new()) };
+    /// Hears where the window in front goes: a film takes the whole display in the same window.
+    static FRONT: Cell<Option<HWINEVENTHOOK>> = const { Cell::new(None) };
+    /// Whether that window had its whole display.
+    static IS_WHOLE: Cell<bool> = const { Cell::new(false) };
 }
 
-unsafe extern "system" fn changed(_: HWINEVENTHOOK, _: u32, _: HWND, _: i32, _: i32, _: u32, _: u32) {
+fn tell_change() {
     if let Some(tell) = ON_CHANGE.get() {
         tell();
     }
+}
+
+unsafe extern "system" fn changed(_: HWINEVENTHOOK, event: u32, _: HWND, _: i32, _: i32, _: u32, _: u32) {
+    if event == EVENT_SYSTEM_FOREGROUND {
+        follow_front(true);
+    }
+    tell_change();
+}
+
+/// It comes for every step of a window that is moved, and for the text cursor in it: only the whole display is news.
+unsafe extern "system" fn moved(_: HWINEVENTHOOK, _: u32, window: HWND, object: i32, _: i32, _: u32, _: u32) {
+    // SAFETY: a plain query.
+    if object != OBJID_WINDOW.0 || window != unsafe { GetForegroundWindow() } {
+        return;
+    }
+    let is = is_whole(window);
+    if IS_WHOLE.replace(is) != is {
+        tell_change();
+    }
+}
+
+/// Whether a window reaches over its whole display.
+fn is_whole(window: HWND) -> bool {
+    let mut rect = RECT::default();
+    let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+    // SAFETY: plain queries into values of this function; a window that is gone answers with an error.
+    unsafe {
+        let monitor = MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST);
+        if GetWindowRect(window, &mut rect).is_err() || !GetMonitorInfoW(monitor, &mut info).as_bool() {
+            return false;
+        }
+    }
+    let all = info.rcMonitor;
+    rect.left <= all.left && rect.top <= all.top && rect.right >= all.right && rect.bottom >= all.bottom
+}
+
+/// Listens to the thread of the window in front alone, and to nobody any more without `on`.
+fn follow_front(on: bool) {
+    // SAFETY: a hook of this thread, without code in other processes; the others are plain queries.
+    unsafe {
+        if let Some(hook) = FRONT.take() {
+            let _ = UnhookWinEvent(hook);
+        }
+        let front = GetForegroundWindow();
+        if !on || front.is_invalid() || is_ours(front) && !IsWindowVisible(front).as_bool() {
+            return;
+        }
+        let mut process = 0;
+        let thread = GetWindowThreadProcessId(front, Some(&mut process));
+        let event = EVENT_OBJECT_LOCATIONCHANGE;
+        let hook = SetWinEventHook(event, event, None, Some(moved), process, thread, WINEVENT_OUTOFCONTEXT);
+        FRONT.set((!hook.is_invalid()).then_some(hook));
+        IS_WHOLE.set(is_whole(front));
+    }
+}
+
+/// The taskbar that hides came out over `part` of the screen and lies above this window: it stays there.
+pub fn is_under_taskbar(window: HWND, part: &RECT) -> bool {
+    /// So much of a hidden one stays at the edge, and a moment more.
+    const SLIVER: i32 = 8;
+    let deep =
+        RECT { left: part.left + SLIVER, top: part.top + SLIVER, right: part.right - SLIVER, bottom: part.bottom - SLIVER };
+    let part = rect_of(&deep);
+    // SAFETY: a plain query; the end of the order is an error.
+    let next = |window: &HWND| unsafe { GetWindow(*window, GW_HWNDPREV) }.ok();
+    std::iter::successors(next(&window), next).take(MOST_ABOVE).any(|above| {
+        let mut rect = RECT::default();
+        place::is_taskbar(&class_of(above))
+            // SAFETY: plain queries.
+            && unsafe { IsWindowVisible(above).as_bool() && GetWindowRect(above, &mut rect).is_ok() }
+            && place::touch(&rect_of(&rect), &part)
+    })
 }
 
 /// What [`watch`] calls, on the UI thread; set once.
@@ -418,6 +495,7 @@ pub fn watch(on: bool) {
             for hook in hooks.drain(..) {
                 let _ = UnhookWinEvent(hook);
             }
+            follow_front(on);
             if on {
                 for (from, to) in [
                     (EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND),

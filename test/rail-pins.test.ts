@@ -35,8 +35,8 @@ describe('rail pins', () => {
     expect(railHome('agent')).toBe('agents');
   });
   it('lists the home first and hides pages whose feature is off', () => {
-    expect(pinnedPages('cli', undefined, all).map((p) => p.id)).toEqual(['projects', 'dashboard', 'workflows', 'skills']);
-    expect(pinnedPages('agent', undefined, all).map((p) => p.id)).toEqual(['agents', 'dashboard', 'workflows', 'skills']);
+    expect(pinnedPages('cli', undefined, all).map((p) => p.id)).toEqual(['projects', 'threads', 'dashboard', 'workflows', 'skills']);
+    expect(pinnedPages('agent', undefined, all).map((p) => p.id)).toEqual(['agents', 'threads', 'dashboard', 'workflows', 'skills']);
     expect(pinnedPages('cli', undefined, { ...all, features: {} }).map((p) => p.id)).toEqual(['projects']);
     // The rest of the two lists is the same too (`gallery` is only a saved id, without a page).
     expect(railPagesFor('cli', all).slice(1)).toEqual(railPagesFor('agent', all).slice(1).filter((p) => p.id !== 'gallery'));
@@ -46,7 +46,7 @@ describe('rail pins', () => {
     for (const mode of ['cli', 'agent'] as const) {
       const stored = { [mode]: { files: true, git: false, db: true, ssh: true, dashboard: false, usage: true } };
       expect(normalizeRailPins(stored, undefined)).toEqual(stored);
-      expect(pinnedPages(mode, stored, all).map((p) => p.id)).toEqual([railHome(mode), 'usage', 'workflows', 'skills']);
+      expect(pinnedPages(mode, stored, all).map((p) => p.id)).toEqual([railHome(mode), 'threads', 'usage', 'workflows', 'skills']);
       expect(railPagesFor(mode, all).filter((p) => p.kind === 'panel').map((p) => p.id)).toEqual([railHome(mode)]);
       // Another pin does not drop them.
       expect(withRailPin({ railPins: stored }, mode, 'usage', false).railPins).toEqual({ [mode]: { ...stored[mode], usage: false } });
@@ -58,7 +58,7 @@ describe('rail pins', () => {
     // Another pin does not drop it.
     expect(withRailPin({ railPins: stored }, 'cli', 'usage', false).railPins).toEqual({ cli: { library: true, usage: false }, agent: { library: false } });
     expect(railPagesFor('cli', all).map((p) => p.id)).not.toContain('library');
-    expect(pinnedPages('cli', stored, all).map((p) => p.id)).toEqual(['projects', 'dashboard', 'usage', 'workflows', 'skills']);
+    expect(pinnedPages('cli', stored, all).map((p) => p.id)).toEqual(['projects', 'threads', 'dashboard', 'usage', 'workflows', 'skills']);
   });
   it('counts a pin of the schedule for the page that has it now, and pins both', () => {
     const has = (mode: 'cli' | 'agent', pins: Parameters<typeof pinnedPages>[1]) => pinnedPages(mode, pins, all).some((p) => p.id === 'workflows');
@@ -76,13 +76,10 @@ describe('rail pins', () => {
     expect({ ...settings, ...withRailPin(settings, 'cli', 'usage', true) }).toMatchObject({ sidePanels: { monitor: true }, railPins: { cli: { monitor: true, usage: true } } });
     expect(withRailPin({}, 'agent', 'dashboard', false)).toEqual({ railPins: { agent: { dashboard: false } } });
   });
-  it('shows no page that is not built yet, and keeps its pin', () => {
+  it('shows the pages that were still to come in 1.3.0, and keeps the pins they had', () => {
     const stored = { cli: { threads: false, agentFiles: true }, agent: { threads: true, agentFiles: true } };
     expect(normalizeRailPins(stored, undefined)).toEqual(stored);
-    for (const mode of ['cli', 'agent'] as const) {
-      const shown = [...railPagesFor(mode, all), ...pinnedPages(mode, stored, all)].map((p) => p.id);
-      for (const id of ['threads']) expect(shown).not.toContain(id);
-    }
+    expect(pinnedPages('agent', stored, all).map((p) => p.id)).toEqual(expect.arrayContaining(['threads', 'agentFiles']));
   });
   it('reads a saved pin of a page that is gone, and has room for the default pins in the smallest window', () => {
     expect(normalizeRailPins({ agent: { threads: true } }, undefined)).toEqual({ agent: { threads: true } });

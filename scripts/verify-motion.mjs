@@ -47,7 +47,7 @@ const RECORD = `(() => {
     const logo = document.getElementById('opening');
     const isLogo = !!logo && getComputedStyle(logo).display !== 'none';
     const now = root && {
-      has: [isLogo && 'logo', document.querySelector(${js(tid('titlebar-settings'))}) && 'app', document.querySelector(${js(tid('window-fallback'))}) && 'failure'].filter(Boolean).join(' '),
+      has: [isLogo && 'logo', document.querySelector(${js(tid('rail-settings'))}) && 'app', document.querySelector(${js(tid('window-fallback'))}) && 'failure'].filter(Boolean).join(' '),
       ground: getComputedStyle(root).backgroundColor,
       blinks: isLogo && logo.getAnimations({ subtree: true }).some((one) => one.effect.getTiming().iterations === Infinity),
     };
@@ -168,7 +168,7 @@ async function switches() {
   const still = `!${canvas} && !!document.querySelector(${js(tid('chat-welcome'))})`;
   const is = (page, expression, timeoutMs = 15000) => waitFor(page, expression, timeoutMs, expression).then(() => true, () => false);
   const settings = async ({ page, ui }) => {
-    await ui.click(tid('titlebar-settings'));
+    await ui.click(tid('rail-settings'));
     await ui.see(tid('settings-section-appearance'), 'the settings');
     await ui.click(tid('settings-section-appearance'));
     await ui.see(tid('settings-moving-faces'), 'the switch of the faces');

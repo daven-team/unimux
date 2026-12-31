@@ -43,9 +43,9 @@ beforeEach(() => { isLight = false; idle = []; written.length = 0; });
 afterEach(() => { for (const id of [...terminals.entries.keys()]) terminals.dispose(id); for (const box of boxes.splice(0)) box.remove(); });
 
 describe('the look of the terminals of the app', () => {
-  it('lies on the card, and in light keeps text of any colour readable', () => {
+  it('lies on the ground of a cell, and in light keeps text of any colour readable', () => {
     const [dark, light] = [terminalLook('dark'), terminalLook('light')];
-    expect([dark.colors.background, dark.contrast]).toEqual(['#1c1c1c', 1]);
+    expect([dark.colors.background, dark.contrast]).toEqual(['#121212', 1]);
     expect([light.colors.background, light.contrast]).toEqual(['#ffffff', 4.5]);
     expect(dark.colors).toMatchObject({ red: '#c50f1f', brightBlue: '#3b78ff' });
     expect(light.colors).toMatchObject({ red: '#c8293d', brightBlue: '#2f6fd6' });
@@ -57,7 +57,7 @@ describe('the look of the terminals of the app', () => {
   });
 
   it('tells a light ground from a dark one', () => {
-    expect(['#ffffff', '#fafaf7', '#1c1c1c', '#272935', undefined].map(groundOf)).toEqual(['light', 'light', 'dark', 'dark', 'dark']);
+    expect(['#ffffff', '#fafaf7', '#121212', '#272935', undefined].map(groundOf)).toEqual(['light', 'light', 'dark', 'dark', 'dark']);
   });
 });
 
@@ -71,11 +71,11 @@ describe('a change of the theme', () => {
   it('repaints the shown terminals at once, those of a dialog too, and the parked ones one by one in idle time', () => {
     open('shown'); open('auth:l'); open('parked-1', false); open('parked-2', false);
     turn(true);
-    expect(['shown', 'auth:l', 'parked-1', 'parked-2'].map(background)).toEqual(['#ffffff', '#ffffff', '#1c1c1c', '#1c1c1c']);
+    expect(['shown', 'auth:l', 'parked-1', 'parked-2'].map(background)).toEqual(['#ffffff', '#ffffff', '#121212', '#121212']);
     const next = () => { const run = idle.splice(0); expect(run.length).toBeGreaterThan(0); for (const r of run) r(); };
     idle = idle.slice(-1);
     next();
-    expect([background('parked-1'), background('parked-2')]).toEqual(['#ffffff', '#1c1c1c']);
+    expect([background('parked-1'), background('parked-2')]).toEqual(['#ffffff', '#121212']);
     idle = idle.slice(-1);
     next();
     expect(background('parked-2')).toBe('#ffffff');
@@ -102,7 +102,7 @@ describe('a program that asks for the colours', () => {
   it('hears those on the screen', async () => {
     open('c');
     await print('c', '\x1b]11;?\x1b\\\x1b[?996n');
-    expect(said()).toEqual(['\x1b]11;rgb:1c1c/1c1c/1c1c\x1b\\', '\x1b[?997;1n']);
+    expect(said()).toEqual(['\x1b]11;rgb:1212/1212/1212\x1b\\', '\x1b[?997;1n']);
     turn(true);
     await print('c', '\x1b]10;?\x1b\\\x1b]11;?\x1b\\\x1b[?996n');
     expect(said()).toEqual(['\x1b]10;rgb:1a1a/1a1a/1a1a\x1b\\', '\x1b]11;rgb:ffff/ffff/ffff\x1b\\', '\x1b[?997;2n']);

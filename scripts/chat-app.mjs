@@ -178,17 +178,24 @@ export function uiOf(page) {
       await ui.see(tid('agent-main'), 'the Agent workspace', 30000);
       await ui.see(tid('list-new'), 'the list of agents', 30000);
     },
-    /** Shows a thread of an agent from the list: it has a row of its own while it needs the user or is one of several, else the row of the agent opens it. */
+    /** Shows a thread of an agent from the list: it has a row of its own while it needs the user or has news, the quiet ones stand behind "Wątki (n)",
+     *  and the row of the agent opens its main chat. */
     async openThread(thread, agent = 'builtin-claude') {
       const own = tid(`thread-item-${thread}`);
       await ui.see(`${own}, ${tid(`agent-item-${agent}`)}`, 'the agent in the list');
-      if (!(await ui.has(own))) await ui.click(tid(`agent-item-${agent}`));
+      if (!(await ui.has(own))) {
+        await ui.click(tid(`agent-item-${agent}`));
+        await sleep(300);
+        // Only the agent in front has the line of its quiet threads.
+        const isMain = await page.evaluate(`document.querySelector('[data-testid="chat-view"]')?.dataset.threadId === ${js(thread)}`);
+        if (!isMain && !(await ui.has(own)) && await ui.has(tid('thread-older-toggle'))) await ui.click(tid('thread-older-toggle'));
+      }
       if (await ui.has(own)) await ui.click(own);
       await ui.shown(thread);
     },
     /** Chooses an agent under "+" on top of the list; `agent` is the end of the test id. */
     async newFrom(agent = 'chat-builtin-claude') {
-      await ui.see(tidStart('agent-item-'), 'the agents in the list');
+      await ui.see(`${tidStart('agent-item-')}, ${tid('no-agents-yet')}`, 'the agents in the list, or that there are none');
       await ui.click(tid('list-new'));
       await ui.see(tid(`list-new-${agent}`), `${agent} under "+"`);
       await ui.click(tid(`list-new-${agent}`));
