@@ -554,7 +554,14 @@ impl ConsentStore {
 
     /// Replaces the consent the subject had: going back to an earlier script asks again. Holds only once it is written.
     pub fn grant(&self, record: ConsentRecord) -> io::Result<()> {
+        let granted_at = record.granted_at;
+        self.grant_at(record, || granted_at)
+    }
+
+    /// [`ConsentStore::grant`] with the time taken once nobody can find the consent missing any more.
+    pub fn grant_at(&self, record: ConsentRecord, granted_at: impl FnOnce() -> i64) -> io::Result<()> {
         let mut state = self.state.lock();
+        let record = ConsentRecord { granted_at: granted_at(), ..record };
         let mut next: Vec<_> = state.list.iter().filter(|consent| consent.subject != record.subject).cloned().collect();
         next.push(record);
         self.write(&next)?;

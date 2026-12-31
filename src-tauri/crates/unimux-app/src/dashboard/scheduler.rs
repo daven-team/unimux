@@ -776,6 +776,30 @@ mod tests {
         lab.rig.ctx.saver.stop();
     }
 
+    /// Rarely `setRefresh` said that the user has not allowed a script they had just allowed, and the card waited on.
+    #[tokio::test]
+    async fn a_card_does_not_wait_for_a_consent_that_came_during_the_check() {
+        let lab = lab_with(FIVE);
+        // The scheduler would ask too.
+        lab.pause_all(true);
+        let (consents, subject) = (&lab.service.consents, card_subject("a"));
+        for _ in 0..50 {
+            consents.forget(&subject).unwrap();
+            lab.result(1);
+            let card = lab.card();
+            let asked = ConsentScript::read(&script().argv, lab.project.path(), &scrubbed_env()).unwrap();
+            let question = Cell::new(Some(super::super::card_question(&lab.rig.ctx, card.clone(), &script(), asked, false)));
+            let is_allowed = || {
+                consents.agree(question.take().unwrap()).unwrap();
+                false
+            };
+            lab.service.needs_consent(&card, &script(), NOT_ALLOWED, is_allowed);
+            let granted_at = consents.consents().granted_at(&subject).unwrap();
+            assert!(!waits_for_consent(&lab.card(), granted_at), "{granted_at} {:?}", lab.card().last_refresh);
+        }
+        lab.rig.ctx.saver.stop();
+    }
+
     /// Once the user ended the pause they asked nothing of the next one.
     #[tokio::test]
     async fn a_refresh_by_hand_ends_with_its_pause() {
