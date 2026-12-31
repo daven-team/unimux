@@ -60,7 +60,7 @@ impl WorkflowStore {
     }
 
     /// Adds a workflow (an empty id gets a new one) or puts a new version in the place of the one with its id. `Err` is a
-    /// Polish message key.
+    /// Polish message key. Only a new layout goes into the version that is there.
     pub fn save(&self, mut w: Workflow) -> Result<Workflow, String> {
         validate_workflow(&w)?;
         if w.id.is_empty() {
@@ -73,6 +73,13 @@ impl WorkflowStore {
                 data.workflows.push(w.clone());
                 return w;
             };
+            if old.layout != w.layout
+                && *old
+                    == (Workflow { version: old.version, updated_at: old.updated_at, layout: old.layout.clone(), ..w.clone() })
+            {
+                old.layout = w.layout;
+                return old.clone();
+            }
             w.version = old.version.saturating_add(1);
             let old = std::mem::replace(old, w.clone());
             let history = data.history.entry(w.id.clone()).or_default();
@@ -140,6 +147,7 @@ fn decode(raw: &Value, is_broken: &mut bool) -> Data {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::workflow::Place;
     use serde_json::json;
 
     fn sample() -> Workflow {
@@ -169,6 +177,20 @@ mod tests {
         assert_eq!((again.list(None), again.versions(&w.id)), (vec![w.clone()], older));
         assert!(again.remove(&w.id) && !again.remove(&w.id));
         assert!(again.versions(&w.id).is_empty() && store(&dir).list(None).is_empty());
+    }
+
+    #[test]
+    fn a_change_of_the_layout_alone_makes_no_version() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = store(&dir);
+        let first = s.save(sample()).unwrap();
+        let place = |x| BTreeMap::from([("n".to_string(), Place { x, y: 0 })]);
+        let moved = s.save(Workflow { layout: place(5), ..first.clone() }).unwrap();
+        assert_eq!(moved, Workflow { layout: place(5), ..first.clone() });
+        assert!(s.versions(&first.id).is_empty());
+        assert_eq!(store(&dir).get(&first.id), Some(moved.clone()));
+        let renamed = s.save(Workflow { name: "Other".into(), layout: place(6), ..moved.clone() }).unwrap();
+        assert_eq!((renamed.version, s.versions(&first.id)), (2, vec![moved]));
     }
 
     #[test]

@@ -212,6 +212,11 @@ fn agent(schedule: Schedule) -> Routine {
         created_at: 0,
         updated_at: 0,
         cell_id: None,
+        model: None,
+        one_thread: false,
+        thread_id: None,
+        hook_token: None,
+        failures: 0,
     }
 }
 
@@ -874,7 +879,7 @@ async fn a_prompt_that_was_taken_at_once_is_told_again() {
 #[tokio::test]
 async fn a_newer_file_is_shown_and_never_written() {
     let dir = tempfile::tempdir().unwrap();
-    let text = json!({ "version": 2, "routines": [daily("09:00")], "runs": [], "new": 1 }).to_string();
+    let text = json!({ "version": 3, "routines": [daily("09:00")], "runs": [], "new": 1 }).to_string();
     std::fs::create_dir_all(file(dir.path()).parent().unwrap()).unwrap();
     std::fs::write(file(dir.path()), &text).unwrap();
     assert!(RoutineStore::open(file(dir.path())).read_only());
@@ -888,6 +893,82 @@ async fn a_newer_file_is_shown_and_never_written() {
     assert_eq!(e.run_now("r").await.unwrap_err(), refused);
     assert!(!e.remove("r") && d.turns().is_empty());
     assert_eq!(std::fs::read_to_string(file(dir.path())).unwrap(), text);
+}
+
+/// Exactly what 1.3.0 wrote for a routine of an agent and one of a cell.
+const OF_1_3_0: &str = concat!(
+    r#"{"version":1,"routines":[{"id":"r","name":"Nightly","enabled":true,"target":{"kind":"agent","agentRef":"unimux:a","#,
+    r#""projectId":"p"},"prompt":"Go","schedule":{"kind":"daily","time":"09:00"},"timezone":"local","missedPolicy":"runOnce","#,
+    r#""limitPolicy":"waitForReset","quiet":true,"maxRunsPerDay":24,"createdAt":1,"updatedAt":2},{"id":"s","name":"Cell","#,
+    r#""enabled":false,"target":{"kind":"cell","projectId":"p","profileId":"claude","cellMode":"reuse"},"prompt":"Go","#,
+    r#""schedule":{"kind":"cron","expr":"0 9 * * 1"},"timezone":"UTC","missedPolicy":"skip","limitPolicy":"skip","checkScript":"#,
+    r#"{"argv":["node","c.js"],"projectId":"p"},"quiet":false,"maxRunsPerDay":3,"createdAt":1,"updatedAt":2,"cellId":"c1"}],"#,
+    r#""runs":[{"id":"x","routineId":"r","dueAt":5,"status":"completed","threadId":"t"}],"enabledAt":7,"#,
+    r#""starts":{"r":{"day":"2026-12-30","count":2}}}"#
+);
+
+#[test]
+fn the_file_of_1_3_0_is_written_back_unchanged() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(file(dir.path()).parent().unwrap()).unwrap();
+    std::fs::write(file(dir.path()), OF_1_3_0).unwrap();
+    let (e, _) = open(dir.path(), None);
+    assert_eq!(e.list().len(), 2);
+    // Two changes that end where they began: the file is written twice.
+    e.set_enabled(false);
+    assert_ne!(std::fs::read_to_string(file(dir.path())).unwrap(), OF_1_3_0);
+    let text = std::fs::read_to_string(file(dir.path())).unwrap();
+    assert_eq!(text, OF_1_3_0.replace(r#""enabledAt":7,"#, ""));
+}
+
+#[test]
+fn only_what_1_3_0_does_not_know_makes_it_version_2() {
+    let version = |dir: &Path| {
+        let written: serde_json::Value = serde_json::from_slice(&std::fs::read(file(dir)).unwrap()).unwrap();
+        written["version"].as_u64().unwrap()
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let (e, _) = engine_in(dir.path(), Routine { one_thread: true, ..daily("09:00") });
+    assert_eq!(version(dir.path()), 1);
+    e.save(Routine { id: "hook".into(), ..agent(Schedule::Webhook) }).unwrap();
+    assert_eq!(version(dir.path()), 2);
+    let store = RoutineStore::open(file(dir.path()));
+    assert!(!store.read_only() && store.damaged_copy().is_none());
+    assert_eq!(open(dir.path(), None).0.list(), e.list());
+    assert!(e.remove("hook"));
+    assert_eq!(version(dir.path()), 1);
+    let target = RoutineTarget::Workflow { workflow_id: "w".into(), project_id: "p".into() };
+    e.save(Routine { id: "flow".into(), target, prompt: String::new(), ..daily("10:00") }).unwrap();
+    assert_eq!(version(dir.path()), 2);
+}
+
+/// A window gets a routine without its token and sends it back that way.
+#[test]
+fn an_editor_loses_nothing_that_it_does_not_show() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut stored = json!(agent(Schedule::Webhook));
+    let more = json!({ "hookToken": "secret", "failures": 2, "oneThread": true, "threadId": "t" });
+    stored.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+    std::fs::create_dir_all(file(dir.path()).parent().unwrap()).unwrap();
+    std::fs::write(file(dir.path()), json!({ "version": 2, "routines": [stored], "runs": [] }).to_string()).unwrap();
+    let (e, _) = open(dir.path(), None);
+    let shown = Routine { name: "Other".into(), thread_id: None, failures: 0, ..e.list().remove(0).without_token() };
+    let saved = e.save_edited(shown).unwrap();
+    assert_eq!((saved.hook_token.as_deref(), saved.failures, saved.thread_id.as_deref()), (Some("secret"), 2, Some("t")));
+    // No window can set a token, and none stays without its address.
+    let saved = e.save(Routine { one_thread: false, hook_token: Some("mine".into()), ..saved }).unwrap();
+    assert_eq!((saved.hook_token.as_deref(), &saved.thread_id), (Some("secret"), &None));
+    let saved = e.save(Routine { schedule: Schedule::Hourly { minute: 1 }, ..saved }).unwrap();
+    assert_eq!(saved.hook_token, None);
+}
+
+#[tokio::test]
+async fn a_webhook_is_never_due_by_the_clock() {
+    let (e, d) = engine_with(agent(Schedule::Webhook));
+    e.set_enabled(true);
+    d.set_now(utc(2027, 1, 14, 9, 0));
+    assert_eq!(e.tick().await, None);
+    assert!(d.turns().is_empty() && e.history("r").is_empty());
 }
 
 #[test]

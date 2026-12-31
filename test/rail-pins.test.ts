@@ -76,6 +76,14 @@ describe('rail pins', () => {
     expect({ ...settings, ...withRailPin(settings, 'cli', 'usage', true) }).toMatchObject({ sidePanels: { monitor: true }, railPins: { cli: { monitor: true, usage: true } } });
     expect(withRailPin({}, 'agent', 'dashboard', false)).toEqual({ railPins: { agent: { dashboard: false } } });
   });
+  it('shows no page that is not built yet, and keeps its pin', () => {
+    const stored = { cli: { threads: false, agentFiles: true }, agent: { threads: true, agentFiles: true } };
+    expect(normalizeRailPins(stored, undefined)).toEqual(stored);
+    for (const mode of ['cli', 'agent'] as const) {
+      const shown = [...railPagesFor(mode, all), ...pinnedPages(mode, stored, all)].map((p) => p.id);
+      for (const id of ['threads', 'agentFiles']) expect(shown).not.toContain(id);
+    }
+  });
   it('reads a saved pin of a page that is gone, and has room for the default pins in the smallest window', () => {
     expect(normalizeRailPins({ agent: { threads: true } }, undefined)).toEqual({ agent: { threads: true } });
     const pinned = pinnedPages('agent', undefined, all).slice(1);

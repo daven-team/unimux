@@ -132,6 +132,7 @@ function scheduleOf(form: RoutineForm, old: Schedule | undefined, now: number): 
       return at === null ? null : { kind: 'once', at };
     }
     case 'cron': return { kind: 'cron', expr: form.cron.trim() };
+    case 'webhook': return { kind: 'webhook' };
   }
 }
 
@@ -176,6 +177,10 @@ export function routineFromForm(form: RoutineForm, old: Routine | null, now: num
       createdAt: old?.createdAt ?? 0,
       updatedAt: old?.updatedAt ?? 0,
       ...(old?.cellId ? { cellId: old.cellId } : {}),
+      // Chosen elsewhere.
+      ...(old?.model ? { model: old.model } : {}),
+      ...(old?.oneThread ? { oneThread: old.oneThread } : {}),
+      ...(old?.threadId ? { threadId: old.threadId } : {}),
     },
   };
 }

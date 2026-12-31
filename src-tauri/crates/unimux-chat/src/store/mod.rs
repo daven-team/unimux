@@ -109,6 +109,16 @@ impl ChatDirs {
         self.root.join("media")
     }
 
+    /// `<data>/chat/marks/<threadId>.json`, the pins and reactions of the thread (`marks.rs`).
+    pub fn marks(&self, thread: &ThreadId) -> PathBuf {
+        self.root.join(MARKS_DIR).join(format!("{}.json", thread.0))
+    }
+
+    /// `<data>/chat/files.json`, the folders of the page Files (`files/store.rs`).
+    pub fn files_json(&self) -> PathBuf {
+        self.root.join("files.json")
+    }
+
     /// `<data>/chat/media-open`, the copies other programs opened.
     pub fn media_open_dir(&self) -> PathBuf {
         self.root.join("media-open")
@@ -120,6 +130,7 @@ const PROMPTS_DIR: &str = "prompts";
 const BRIDGE_DIR: &str = "bridge";
 const BRANCHES_DIR: &str = "branches";
 const QUEUES_DIR: &str = "queues";
+const MARKS_DIR: &str = "marks";
 
 pub(crate) fn log_file_name(thread: &ThreadId) -> String {
     format!("{}.jsonl", thread.0)
@@ -310,6 +321,10 @@ pub(crate) mod test_support {
             resume_at: None,
             resume_by_setting: false,
             talk: Default::default(),
+            is_main: false,
+            waits_for_place: false,
+            unread_from: None,
+            adopted: false,
         }
     }
 

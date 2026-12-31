@@ -30,7 +30,7 @@ pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
             let save = move |s: &RoutineService| {
                 let parsed = serde_json::from_value::<Routine>(routine).map_err(|_| NOT_SAVED.to_string());
                 match parsed.and_then(|routine| s.save_edited(routine)) {
-                    Ok(routine) => json!({ "ok": true, "routine": routine }),
+                    Ok(routine) => json!({ "ok": true, "routine": routine.without_token() }),
                     Err(error) => json!({ "ok": false, "error": error }),
                 }
             };
@@ -66,6 +66,28 @@ pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
         async move {
             let id: String = call.arg_as(0)?;
             with_service(&weak, move |s| json!(s.engine.history(&id))).await.map_err(|e| call.fail(e))
+        }
+    });
+
+    let weak = Arc::downgrade(ctx);
+    r.invoke("routines:calendar", move |call| {
+        let weak = weak.clone();
+        async move {
+            let (from, to): (i64, i64) = (call.arg_as(0)?, call.arg_as(1)?);
+            with_service(&weak, move |s| json!(s.calendar(from, to))).await.map_err(|e| call.fail(e))
+        }
+    });
+
+    let weak = Arc::downgrade(ctx);
+    r.invoke("routines:hook", move |call| {
+        let weak = weak.clone();
+        async move {
+            let (id, renew): (String, Option<bool>) = (call.arg_as(0)?, call.arg_as(1)?);
+            let hook = move |s: &RoutineService| match s.hook(&id, renew == Some(true)) {
+                Ok(at) => json!({ "ok": true, "url": at.url, "command": at.command, "token": at.token }),
+                Err(error) => json!({ "ok": false, "error": error }),
+            };
+            with_service(&weak, hook).await.map_err(|e| call.fail(e))
         }
     });
 
@@ -155,6 +177,34 @@ fn register_workflows(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
             let run_id: String = call.arg_as(0)?;
             let workflows = with_service(&weak, |s| s.workflows.clone()).await.map_err(|e| call.fail(e))?;
             Ok(json!({ "ok": workflows.cancel(&run_id).await }))
+        }
+    });
+
+    let weak = Arc::downgrade(ctx);
+    r.invoke("workflows:runStep", move |call| {
+        let weak = weak.clone();
+        async move {
+            let (id, step): (String, String) = (call.arg_as(0)?, call.arg_as(1)?);
+            let vars: Option<BTreeMap<String, Value>> = call.arg_as(2)?;
+            let run = move |s: &RoutineService| match s.workflows.run_step(&id, &step, vars.unwrap_or_default()) {
+                Ok(run_id) => json!({ "ok": true, "runId": run_id }),
+                Err(refused) if refused.missing.is_empty() => json!({ "ok": false, "error": refused.why }),
+                Err(refused) => json!({ "ok": false, "missing": refused.missing, "error": refused.why }),
+            };
+            with_service(&weak, run).await.map_err(|e| call.fail(e))
+        }
+    });
+
+    let weak = Arc::downgrade(ctx);
+    r.invoke("workflows:retry", move |call| {
+        let weak = weak.clone();
+        async move {
+            let run_id: String = call.arg_as(0)?;
+            let workflows = with_service(&weak, |s| s.workflows.clone()).await.map_err(|e| call.fail(e))?;
+            Ok(match workflows.retry(&run_id).await {
+                Ok(()) => json!({ "ok": true }),
+                Err(error) => json!({ "ok": false, "error": error }),
+            })
         }
     });
 

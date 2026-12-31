@@ -7,7 +7,7 @@
 
 use super::{ActionDef, Field, FieldKind, Gate, Runs};
 
-use FieldKind::{Bool, Choice, Color, Doc, Id, Int, Json, Name, Path, Questions, Ref, Short, Strings, Text};
+use FieldKind::{Bool, Choice, Color, Doc, Id, Int, Json, Name, Objects, Path, Questions, Ref, Short, Strings, Text};
 
 /// One group tool: its name, what the agent reads in tools/list and one example for `help`.
 pub struct GroupDef {
@@ -219,6 +219,8 @@ pub const CONFIRM_AGENT_SKILLS: &str = "zmienić umiejętności agenta {target}"
 /// always): the user picks an agent by them.
 pub const CONFIRM_AGENT_FACE: &str = "zmienić nazwę wyświetlaną lub pierwsze zadania agenta {target}";
 pub const CONFIRM_AGENT_DELETE: &str = "usunąć agenta {target}";
+/// `agents team`: several new agents in one question (always asked, with all of them).
+pub const CONFIRM_AGENT_TEAM: &str = "utworzyć zespół {target}";
 /// `agents start` that needs the user (always asked, with the prompt); `{launch}` is its provider, model and permission.
 pub const CONFIRM_AGENT_SPAWN: &str = "uruchomić agenta {target} w projekcie {project} ({launch})";
 /// The note to it: why unimux asks. `{reasons}` are some of the four below, in the user's language.
@@ -318,6 +320,7 @@ pub fn confirm_keys() -> Vec<&'static str> {
         CONFIRM_AGENT_SKILLS,
         CONFIRM_AGENT_FACE,
         CONFIRM_AGENT_DELETE,
+        CONFIRM_AGENT_TEAM,
         CONFIRM_AGENT_SPAWN,
         CONFIRM_AGENT_SEND,
         CONFIRM_AUTOMATION_CREATE,
@@ -784,6 +787,8 @@ pub static APP_ACTIONS: &[ActionDef] = &[
             opt("starters", Strings),
             opt("icon", Choice(AGENT_ICONS)),
             opt("color", Color),
+            opt("effort", Short),
+            opt("projectId", Short),
         ],
     ),
     write(
@@ -805,8 +810,20 @@ pub static APP_ACTIONS: &[ActionDef] = &[
             opt("starters", Strings),
             opt("icon", Choice(AGENT_ICONS)),
             opt("color", Color),
+            opt("effort", Short),
+            opt("projectId", Short),
         ],
     ),
+    // One question for all of them, whatever Settings > Agents says.
+    always(ask(
+        "agents",
+        "team",
+        C,
+        &[req("name", Name), opt("projectId", Short), opt("group", Bool), req("agents", Objects)],
+        CONFIRM_AGENT_TEAM,
+        true,
+        &["name"],
+    )),
     // Asks whatever Settings > Agents says (spec 5.5.14).
     always(ask("agents", "delete", C, &[req("agentRef", Id)], CONFIRM_AGENT_DELETE, false, &["agentRef"])),
     once("agents", "start", C, &[req("agentRef", Id), req("prompt", Text), opt("projectId", Short)]),
@@ -1039,7 +1056,12 @@ pub fn field_doc(group: &str, name: &str) -> Option<&'static str> {
         ("skills", "scope") => "default project",
         ("mcpServers", "command") => "stdio: program",
         ("mcpServers", "url") => "http: address",
-        ("agents", "name") => "lower-case words joined with -",
+        ("agents", "name") => "lower-case words joined with -; team: its name as the user reads it",
+        ("agents", "effort") => "how much it thinks: a level of its provider",
+        ("agents", "agents") => {
+            "team: 2 to 8 of {name, displayName?, title?, description, instructions, provider?, model?, effort?, permission?, skills?, mcpServers?, tools?, icon?, color?}"
+        }
+        ("agents", "group") => "team: also make a group you lead",
         ("agents", "description") => "when to use it",
         ("agents", "provider") => "default: yours; IDs from agents list",
         ("agents", "skills") => "names from skills list",

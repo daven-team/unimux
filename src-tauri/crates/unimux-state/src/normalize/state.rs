@@ -238,6 +238,9 @@ fn normalize_settings(rs: Option<&Value>, d: &Map<String, Value>, platform: Plat
     put_opt(&mut s, "dashboardScriptsPaused", js::is_true(g("dashboardScriptsPaused")).then_some(Value::Bool(true)));
     // 1.3.0: the user turned routines on (written only when true).
     put_opt(&mut s, "routinesEnabled", js::is_true(g("routinesEnabled")).then_some(Value::Bool(true)));
+    // 1.3.1: the port of the webhooks (`normalizeWebhookPort`; absent = the default).
+    let port = js::number(g("webhookPort")).filter(|port| port.fract() == 0.0 && (1024.0..=65_535.0).contains(port));
+    put_opt(&mut s, "webhookPort", port.map(js::num));
     for k in settings::LEGACY_ALERT_KEYS {
         s.shift_remove(k);
     }

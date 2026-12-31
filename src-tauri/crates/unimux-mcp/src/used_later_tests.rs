@@ -183,6 +183,7 @@ static TABLE: &[Row] = &[
     row("agents", &["start", "send"], "an agent with a prompt", Sometimes, &[]),
     row("agents", &["stop"], "ends the work of an agent", Passes, &[]),
     row("agents", &["delete"], "takes away", Asks, &[]),
+    row("agents", &["team"], "what several agents are told and may do", Asks, &[]),
     row("dashboard", &["list"], NOTHING, Passes, &[]),
     row("dashboard", &["add", "update", "move", "resize", "remove"], "cards that only show", Passes, &[]),
     row(

@@ -2,7 +2,7 @@
 //! as much later as the clock jumped (02:30 at 03:30), a time that comes twice runs only the first time.
 
 use crate::cron::CronExpr;
-use crate::model::{LOCAL_ZONE, Routine, Schedule};
+use crate::model::{LOCAL_ZONE, Routine, RoutineTarget, Schedule};
 use jiff::civil::{self, Date};
 use jiff::{Timestamp, tz::TimeZone};
 use unimux_core::utf16::js_trim;
@@ -32,6 +32,7 @@ pub fn due_between(routine: &Routine, from_ms: i64, to_ms: i64, max: usize) -> V
         return Vec::new();
     }
     match rule(&routine.schedule) {
+        Ok(Rule::Never) => Vec::new(),
         Ok(Rule::Once(at)) => Some(at).filter(|at| (from_ms + 1..=to_ms).contains(at)).into_iter().collect(),
         Ok(Rule::Every { step, anchor }) => {
             let steps = if from_ms < anchor { 0 } else { (i128::from(from_ms) - i128::from(anchor)) / i128::from(step) + 1 };
@@ -78,7 +79,8 @@ pub fn clock_text(timezone: &str, at_ms: i64) -> String {
 pub fn validate(routine: &Routine) -> Result<(), String> {
     let check = |ok: bool, key: &'static str| if ok { Ok(()) } else { Err(key) };
     check(!js_trim(&routine.name).is_empty(), NO_NAME)?;
-    check(!js_trim(&routine.prompt).is_empty(), NO_PROMPT)?;
+    let is_workflow = matches!(routine.target, RoutineTarget::Workflow { .. });
+    check(is_workflow || !js_trim(&routine.prompt).is_empty(), NO_PROMPT)?;
     rule(&routine.schedule)?;
     check(zone(&routine.timezone).is_some(), BAD_ZONE)?;
     check((1..=96).contains(&routine.max_runs_per_day), BAD_RUNS_PER_DAY)?;
@@ -87,9 +89,17 @@ pub fn validate(routine: &Routine) -> Result<(), String> {
 
 /// A checked schedule.
 enum Rule {
+    /// Not by the clock.
+    Never,
     Once(i64),
-    Every { step: i64, anchor: i64 },
-    Wall { days: Days, times: Vec<civil::Time> },
+    Every {
+        step: i64,
+        anchor: i64,
+    },
+    Wall {
+        days: Days,
+        times: Vec<civil::Time>,
+    },
 }
 
 enum Days {
@@ -130,6 +140,7 @@ fn rule(schedule: &Schedule) -> Result<Rule, &'static str> {
         }
         Schedule::Interval { .. } => Err(BAD_INTERVAL),
         Schedule::Once { at } => Ok(Rule::Once(*at)),
+        Schedule::Webhook => Ok(Rule::Never),
         Schedule::Cron { expr } => {
             let cron = CronExpr::parse(expr).map_err(|_| BAD_CRON)?;
             let all = (0..24).flat_map(|hour| (0..60).map(move |minute| (hour, minute)));
@@ -190,7 +201,7 @@ fn wall_times(days: &Days, times: &[civil::Time], zone: &TimeZone, from_ms: i64,
 mod tests {
     use super::*;
     use crate::cron::CronExpr;
-    use crate::model::{LimitPolicy, MissedPolicy, RoutineTarget};
+    use crate::model::{LimitPolicy, MissedPolicy};
 
     fn utc(y: i16, m: i8, d: i8, h: i8, min: i8) -> i64 {
         civil::date(y, m, d).at(h, min, 0, 0).to_zoned_datetime(TimeZone::UTC).unwrap().timestamp().as_millisecond()
@@ -213,6 +224,11 @@ mod tests {
             created_at: 0,
             updated_at: 0,
             cell_id: None,
+            model: None,
+            one_thread: false,
+            thread_id: None,
+            hook_token: None,
+            failures: 0,
         }
     }
 

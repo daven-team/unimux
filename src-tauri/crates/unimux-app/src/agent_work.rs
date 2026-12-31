@@ -11,7 +11,7 @@ use serde::Serialize;
 use serde_json::Value;
 use unimux_chat::{AutomationOrigin, ChatService, ChatThread, ThreadFilter, ThreadStatus};
 use unimux_core::i18n::translate;
-use unimux_routines::{RoutineTarget, RunState, RunStatus};
+use unimux_routines::{RunState, RunStatus};
 
 use crate::chat_wiring::chat_if_running;
 use crate::context::AppContext;
@@ -138,7 +138,7 @@ pub fn collect(ctx: &AppContext) -> ChatWork {
         // From its start on the thread or the cell tells about it. A prompt that waits in a cell is still there after a quit.
         let starting = |run: &unimux_routines::RoutineRun| run.status == RunStatus::Queued && !run.waits_in_cell();
         if let Some(run) = service.engine.history(&routine.id).into_iter().find(starting) {
-            let (RoutineTarget::Agent { project_id, .. } | RoutineTarget::Cell { project_id, .. }) = routine.target;
+            let project_id = routine.target.project_id().to_string();
             let worker = made_by.get(&run.id).cloned();
             work.runs.push(BusyRun { id: run.id, project_id, label: routine.name, worker, waits: false });
         }

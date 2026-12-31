@@ -29,6 +29,8 @@ export interface UnimuxAgentFields {
   strictMcp: boolean | null;
   /** The ready agent it was made from, by its id; `face`: only its face came ready. */
   from?: string;
+  /** The project it works in when nobody names one, by its id. */
+  project?: string;
   /** Keys of the block unimux does not know; they are kept. */
   extra: Record<string, unknown>;
 }

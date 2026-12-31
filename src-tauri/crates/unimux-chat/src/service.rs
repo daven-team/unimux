@@ -71,6 +71,12 @@ use crate::trust::{FolderPlace, FolderTrust, UntrustedFolder};
 use crate::typed;
 use crate::wire::{Coalescer, WireSink};
 
+mod files;
+mod marks;
+mod removal;
+mod requests;
+mod threads;
+
 /// Events per `read` page.
 pub const PAGE_EVENTS: usize = 200;
 /// Notices kept per thread for `diagnostics`.
@@ -1678,6 +1684,10 @@ impl ChatService {
             resume_at: None,
             resume_by_setting: false,
             talk: Talk { owed: req.owed.clone().into_iter().collect(), ..Talk::default() },
+            is_main: false,
+            waits_for_place: false,
+            unread_from: None,
+            adopted: false,
         };
         self.shared.index.upsert(thread.clone());
         if let Some(owed) = &req.owed {
@@ -1851,6 +1861,10 @@ impl ChatService {
             resume_at: None,
             resume_by_setting: false,
             talk: Default::default(),
+            is_main: false,
+            waits_for_place: false,
+            unread_from: None,
+            adopted: false,
             ..parent
         };
         shared.index.upsert(thread.clone());
@@ -1948,6 +1962,10 @@ impl ChatService {
             resume_at: None,
             resume_by_setting: false,
             talk: Default::default(),
+            is_main: false,
+            waits_for_place: false,
+            unread_from: None,
+            adopted: true,
         };
         shared.index.upsert(thread.clone());
         drop(place);

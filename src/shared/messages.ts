@@ -129,6 +129,13 @@ import { providerPageMessages } from './providerPageMessages';
 import { limitsMessages } from './limitsMessages';
 import { dashboardCalmMessages } from './dashboardCalmMessages';
 import { automationsMessages } from './automationsMessages';
+import { threadsMessages } from './threadsMessages';
+import { teamMessages } from './teamMessages';
+import { flowMessages } from './flowMessages';
+import { calendarMessages } from './calendarMessages';
+import { agentFilesMessages } from './agentFilesMessages';
+import { messageMenuMessages } from './messageMenuMessages';
+import { removalMessages } from './removalMessages';
 import { skillsCalmMessages } from './skillsCalmMessages';
 import { teamCalmMessages } from './teamCalmMessages';
 import { calmMessages } from './calmMessages';
@@ -268,6 +275,13 @@ const agentAppMessages = {
   ...agentFaceMessages,
   ...faceMessages,
   ...stateMessages,
+  ...threadsMessages,
+  ...teamMessages,
+  ...flowMessages,
+  ...calendarMessages,
+  ...agentFilesMessages,
+  ...messageMenuMessages,
+  ...removalMessages,
 } satisfies Record<string, readonly [string, string, string, string, string]>;
 
 const ownMessages = {

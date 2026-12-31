@@ -3,7 +3,7 @@
 use crate::condition::{is_variable_name, parse_condition};
 use crate::model::ScriptRef;
 use crate::outputs::{parse_outputs, value_text};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashSet};
 use unimux_core::utf16::js_trim;
@@ -46,6 +46,32 @@ pub struct Workflow {
     pub in_project_folder: bool,
     #[serde(default)]
     pub updated_at: i64,
+    /// Where the user put the steps on the canvas, by the id of the step or [`TRIGGER_PLACE`]; the others lie where the canvas
+    /// puts them. Says nothing about the runs, so a change of it is no new version.
+    #[serde(default, deserialize_with = "places", skip_serializing_if = "BTreeMap::is_empty")]
+    pub layout: BTreeMap<String, Place>,
+}
+
+/// The trigger in [`Workflow::layout`].
+pub const TRIGGER_PLACE: &str = "trigger";
+
+/// A place on the canvas, in whole pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Place {
+    pub x: i32,
+    pub y: i32,
+}
+
+/// Leaves out what is no place and never fails: a broken place must not cost the workflow. Rounds like `normalizeLayout` of
+/// `src/shared/workflows.ts`.
+fn places<'de, D: Deserializer<'de>>(from: D) -> Result<BTreeMap<String, Place>, D::Error> {
+    let raw = Value::deserialize(from)?;
+    let whole = |value: &Value| {
+        let whole = (value.as_f64()? + 0.5).floor();
+        (f64::from(i32::MIN)..=f64::from(i32::MAX)).contains(&whole).then_some(whole as i32)
+    };
+    let place = |raw: &Value| Some(Place { x: whole(&raw["x"])?, y: whole(&raw["y"])? });
+    Ok(raw.as_object().into_iter().flatten().filter_map(|(id, raw)| Some((id.clone(), place(raw)?))).collect())
 }
 
 /// "manual", "routine:<id>" or "wait:<name>" in JSON.
@@ -251,7 +277,25 @@ mod tests {
             inputs: vec![],
             in_project_folder: false,
             updated_at: 0,
+            layout: BTreeMap::new(),
         }
+    }
+
+    #[test]
+    fn the_layout_comes_back_and_a_broken_place_costs_nothing_else() {
+        let plain = serde_json::to_value(wf(vec![])).unwrap();
+        assert!(plain.get("layout").is_none());
+        let read = |layout: Value| {
+            let mut raw = plain.clone();
+            raw["layout"] = layout;
+            serde_json::to_value(serde_json::from_value::<Workflow>(raw).unwrap()).unwrap()
+        };
+        let whole = json!({ "a": { "x": -40, "y": 0 }, "trigger": { "x": 1, "y": 2 } });
+        assert_eq!(read(whole.clone())["layout"], whole);
+        let mixed =
+            json!({ "a": { "x": 1.5, "y": -1.5, "z": 3 }, "b": { "x": "1", "y": 2 }, "c": 5, "d": { "x": 1e12, "y": 0 } });
+        assert_eq!(read(mixed)["layout"], json!({ "a": { "x": 2, "y": -1 } }));
+        assert!([json!(null), json!([]), json!("x"), json!({})].into_iter().all(|raw| read(raw) == plain));
     }
 
     fn notify(id: &str) -> Step {

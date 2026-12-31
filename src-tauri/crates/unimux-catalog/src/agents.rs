@@ -63,6 +63,9 @@ pub struct UnimuxAgentFields {
     /// The ready agent it was made from, by its id; `face`: only its face came ready.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub from: Option<String>,
+    /// The project it works in when nobody names one, by its id.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
     /// Keys of the block unimux does not know (a newer unimux may write them), in the order of the file.
     pub extra: Map<String, Value>,
 }
@@ -161,14 +164,19 @@ fn parse_unimux(map: Map<String, Value>) -> (UnimuxAgentFields, Vec<CatalogProbl
         subagents: keys.list("subagents").unwrap_or_default(),
         strict_mcp: keys.flag("strictMcp"),
         from: None,
+        project: None,
         extra: Map::new(),
     };
-    // Only a text says where it comes from; anything else is a key of somebody else, not a reason to call the file broken.
-    let from = keys.map.get("from").and_then(Value::as_str).filter(|from| !from.is_empty()).map(str::to_owned);
-    if from.is_some() {
-        keys.map.shift_remove("from");
-    }
-    (UnimuxAgentFields { from, extra: keys.map, ..fields }, keys.problems)
+    // Only a text is one of these two; anything else is a key of somebody else, not a reason to call the file broken.
+    let mut mark = |key: &str| {
+        let text = keys.map.get(key).and_then(Value::as_str).filter(|text| !text.is_empty()).map(str::to_owned);
+        if text.is_some() {
+            keys.map.shift_remove(key);
+        }
+        text
+    };
+    let (from, project) = (mark("from"), mark("project"));
+    (UnimuxAgentFields { from, project, extra: keys.map, ..fields }, keys.problems)
 }
 
 /// Takes typed values out of a frontmatter map and collects what does not fit.
@@ -414,6 +422,25 @@ You review changes ...
     }
 
     #[test]
+    fn a_project_is_a_text_and_anything_else_stays_a_key_of_somebody_else() {
+        let read = |project: &str| {
+            parse_agent(
+                &format!("---\nname: a\ndescription: d\nunimux:\n  provider: codex\n  project: {project}\n---\nbody\n"),
+                "a",
+            )
+            .unwrap()
+        };
+        let d = read("p1");
+        let u = d.unimux.as_ref().unwrap();
+        assert_eq!((u.project.as_deref(), u.extra.is_empty()), (Some("p1"), true));
+        assert!(render_agent(&d).contains("  project: p1\n"));
+        assert_eq!(serde_json::from_value::<AgentDefinition>(serde_json::to_value(&d).unwrap()).unwrap(), d);
+        let other = read("{ id: 1 }");
+        assert_eq!(other.unimux.as_ref().unwrap().project, None);
+        assert_eq!(parse_agent(&render_agent(&other), "a").unwrap(), other);
+    }
+
+    #[test]
     fn render_writes_known_keys_first_lf_and_tools_as_text() {
         let out = render_agent(&parse_agent(EXAMPLE, "reviewer").unwrap());
         assert!(out.starts_with("---\nname: reviewer\ndescription: Reviews diffs"));
@@ -512,6 +539,7 @@ You review changes ...
                 subagents: vec!["helper".into()],
                 strict_mcp: Some(true),
                 from: Some("bug-hunter".into()),
+                project: Some("12".into()),
                 extra: serde_json::Map::from_iter([("newer".into(), serde_json::json!({ "on": true }))]),
             }),
             extra,

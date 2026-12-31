@@ -105,6 +105,7 @@ static UNASKED: &[Unasked] = &[
     row("mcpServers", &["enable", "disable"], Pass::AsksItself, "names the server, which only the user can add"),
     row("mcpServers", &["requestAdd"], Pass::AsksItself, "opens a form that adds nothing until the user saves it"),
     row("agents", &["delete"], Pass::AsksItself, "names the agent"),
+    row("agents", &["team"], Pass::AsksItself, "names the team"),
     Unasked {
         only: Some(|args| args["clear"] != true),
         ..row("dashboard", &["setRefresh"], Pass::MayAsk, "a script the user has not allowed for this card yet is shown whole")
@@ -405,7 +406,7 @@ mod tests {
             args[*name] = match kind {
                 apptools::FieldKind::Choice(values) => json!(values[0]),
                 apptools::FieldKind::Int => json!(1),
-                apptools::FieldKind::Strings | apptools::FieldKind::Questions => json!([]),
+                apptools::FieldKind::Strings | apptools::FieldKind::Questions | apptools::FieldKind::Objects => json!([]),
                 apptools::FieldKind::Json => json!({}),
                 _ => json!("x"),
             };
