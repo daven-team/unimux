@@ -256,7 +256,7 @@ async fn run(dir: &Path, deps: &RefreshDeps, unsaved: &Mutex<HashMap<PathBuf, Un
             _ => String::new(),
         };
         let rejected = matches!(response.status, 400 | 401 | 403);
-        // A client-level rejection is systemic (cswap treats it the same way): the login itself is not proven dead.
+        // A client-level rejection is systemic: the login itself is not proven dead.
         if rejected && (code == "invalid_client" || code == "unauthorized_client") {
             return transient("invalid-client", None);
         }

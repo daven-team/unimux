@@ -489,7 +489,7 @@ async fn never_returns_or_leaves_tokens_in_temporary_files() {
     assert!(fx.temps().is_empty());
 }
 
-/// 1.2.7 (claude-swap 1.2.0): a refresh token the live login also holds is never sent (renewing it would leave Claude Code
+/// 1.2.7: a refresh token the live login also holds is never sent (renewing it would leave Claude Code
 /// on a spent token); a live login that cannot be read for certain defers the renewal; another or no live login lets it go.
 #[tokio::test]
 async fn never_renews_a_grant_the_live_login_also_holds() {

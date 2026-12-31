@@ -3,7 +3,7 @@
 //! A lock is a DIRECTORY created with mkdir; its holder touches the mtime every few seconds and a lock older than `stale`
 //! belongs to a dead holder. Claude Code refreshes its OAuth token holding `<config dir>/.oauth_refresh.lock` and then
 //! `<realpath(config dir)>.lock` (stale 60 s), and writes its global config holding `<global config>.lock` (~/.claude.json.lock,
-//! stale 10 s). claude-swap takes the same locks for every write to the live login, so holding them excludes both. Claude
+//! stale 10 s). A switcher outside unimux takes the same locks for every write to the live login, so holding them excludes both. Claude
 //! Code's `.oauth_refresh.lock.owner` record is never touched here.
 //!
 //! Everything here blocks (mkdir retries with 250..500 ms jitter for up to 9 s per lock): call it from `spawn_blocking`. Hold
@@ -30,7 +30,7 @@ pub const RELEASE_TRIES: u32 = 5;
 const RELEASE_GAP: Duration = Duration::from_millis(100);
 /// mkdir answers access denied while the lock path does not exist: after this many such answers it is a real permission error.
 const ABSENT_DENIALS: u32 = 3;
-/// claude-swap's takeover directory beside a lock (`<lock>.takeover`) and the age at which its holder counts as dead.
+/// The takeover directory an outside switcher keeps beside a lock (`<lock>.takeover`) and the age at which its holder counts as dead.
 pub const TAKEOVER_SUFFIX: &str = ".takeover";
 pub const TAKEOVER_STALE: Duration = Duration::from_secs(5);
 
@@ -185,7 +185,7 @@ fn with_suffix(p: &Path, suffix: &str) -> PathBuf {
     PathBuf::from(s)
 }
 
-/// Removes a stale lock under `<lock>.takeover`, the sibling directory claude-swap (0.28+, #485) serializes takeovers
+/// Removes a stale lock under `<lock>.takeover`, the sibling directory outside switchers serialize takeovers
 /// through, and re-checks staleness inside it. Without it two waiters that saw the same dead holder could both run the
 /// stat + rmdir: the second rmdir then removes the fresh lock the first one has just taken, and both hold it. Claude Code
 /// never looks at the takeover directory. Returns true when this call removed the lock.

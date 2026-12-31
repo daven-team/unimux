@@ -411,7 +411,7 @@ fn a_stale_lock_is_taken_over_under_claude_swaps_takeover_dir_which_is_removed_a
 
 #[test]
 fn does_not_take_over_while_another_waiter_holds_the_takeover_dir() {
-    // cswap (0.28+) mid-takeover: its rmdir + mkdir may land any moment, so removing the lock now could remove its fresh one.
+    // An outside switcher mid-takeover: its rmdir + mkdir may land any moment, so removing the lock now could remove its fresh one.
     let h = home();
     fs::create_dir(h.primary()).unwrap();
     age(&h.primary(), Duration::from_secs(61));

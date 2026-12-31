@@ -2,8 +2,8 @@
 //! src/main/autoSwitch.ts). The pure part decides (cooldown, no ping-pong, one notice per limit period); [`AutoSwitcher`]
 //! runs it after every new state of the limits, keeps `auto-switch.json` (version 1) and does the switch through the same
 //! "make main" as the card's menu, with the family rules checked again right before it. 1.2.6: a main account that cannot
-//! work ([`dead_main`]: a lapsed subscription, a persisting usage 403) is left like one at its limit. 1.2.8 (after cswap
-//! #588/#620): a main account whose usage reads are refused with a 429 ([`rate_limited_main`]) still switches on its kept
+//! work ([`dead_main`]: a lapsed subscription, a persisting usage 403) is left like one at its limit. 1.2.8:
+//! a main account whose usage reads are refused with a 429 ([`rate_limited_main`]) still switches on its kept
 //! numbers once they reach a line (they only grow, so they are a lower bound); below every line it is left ([`stale_main`],
 //! reason `Stale`) only for an account read minutes ago with `LANDING_ROOM` under every line.
 
@@ -41,8 +41,8 @@ pub enum Strategy {
     /// The most room, the earlier reset on a tie (the only choice until 1.2.6; not written to the settings).
     #[default]
     MostRoom,
-    /// The account whose 7-day window resets soonest, so weekly quota that would expire unused is spent first (cswap's
-    /// `weekly-first`); the most room breaks a tie.
+    /// The account whose 7-day window resets soonest, so weekly quota that would expire unused is spent first (the
+    /// `weekly-first` strategy); the most room breaks a tie.
     WeeklyFirst,
 }
 
@@ -220,11 +220,11 @@ pub const CANDIDATE_MAX_AGE_MS: f64 = 20.0 * 60_000.0;
 /// Two candidates with room within this many percent are equal; the earlier reset decides.
 const ROOM_TIE: f64 = 1.0;
 const MAX_MARKS: usize = 50;
-/// `weekly-first`: points of room under every threshold a landing wants (cswap's hysteresis margin); an account with less
+/// `weekly-first`: points of room under every threshold a landing wants (so accounts do not flip back and forth); an account with less
 /// would cross its line within the cooldown the switch starts, so it comes after the ones that have it.
 const LANDING_ROOM: f64 = 10.0;
 /// The at-limit escape: points of room (on its fullest window) an account over its thresholds needs to be worth the move
-/// (cswap's SPENT_HEADROOM_PCT: a smaller edge is a few minutes of work).
+/// (a smaller edge is a few minutes of work).
 const ESCAPE_MIN_ROOM: f64 = 3.0;
 /// How long a return offer is not repeated.
 const RETURN_OFFER_S: f64 = 5.0 * 3600.0;
@@ -499,7 +499,7 @@ fn at_limit(main: &ProviderUsage, now_ms: f64) -> bool {
     lower_bound(main) && main.windows.iter().any(|w| w.resets_at * 1000.0 > now_ms && effective_percent(w, now_ms) >= 100.0)
 }
 
-/// 1.2.6 (cswap #473): the at-limit escape. When the main account has hit a limit and no saved account is below the
+/// 1.2.6: the at-limit escape. When the main account has hit a limit and no saved account is below the
 /// thresholds, the accounts over them that still have `ESCAPE_MIN_ROOM` points of room on their fullest window (more than
 /// the main account), most room first, whatever the strategy. Never an expired, dead, unread or used-up copy (`usable_copy`),
 /// never one left because of a limit before it reset (unless `memory` is `None`: the user's own choice); a chosen account
