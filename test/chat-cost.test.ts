@@ -81,6 +81,7 @@ beforeAll(async () => {
   index = await load('agent/threadIndex');
   AgentTab = (await load('agent/AgentTab')).default;
   ({ ChatRowView: Row } = await load('agent/cards/ChatRowView'));
+  (await load('agent/chatHost')).setChatHost({});
   ({ ContextMenuHost: Menu } = await load('ui/ContextMenu'));
   ({ AgentList: List } = await load('agent/AgentList'));
   const { setProviderViews } = await load('agent/agentDirectory');

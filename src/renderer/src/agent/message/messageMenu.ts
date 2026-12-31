@@ -11,7 +11,7 @@ import { chatHost } from '../chatHost';
 import { hasSteps, type Entry } from '../threadModel';
 import { openTrace } from '../trace/traceStore';
 import { isTurnOpen, setTurnOpen } from '../turnFolds';
-import { canReadAloud, readAloud } from '../voice/readAloud';
+import { canReadAloud, readAloud, readingNow, stopReadAloud } from '../voice/readAloud';
 import { chatWire } from '../wire';
 import { changeMark, markOf } from './marks';
 import { REACTION_LOOKS } from './reactions';
@@ -20,9 +20,11 @@ type Tr = (key: MessageKey, params?: MessageParams) => string;
 
 interface Message { threadId: string; itemId: string; entry: Entry }
 
-async function tell(call: () => ReturnType<typeof window.mc.chat.markUnread>): Promise<void> {
+/** Whether it was done; the user hears why not. */
+async function tell(call: () => ReturnType<typeof window.mc.chat.markUnread>): Promise<boolean> {
   const failure = await chatFailure(call);
   if (failure) toast(say(failureText(failure)), 'error');
+  return !failure;
 }
 
 /** The window takes the message away once the service says it is gone (`chat:messageDeleted`). */
@@ -33,7 +35,10 @@ async function deleteMessage(threadId: string, itemId: string): Promise<void> {
     confirmLabel: say('Usuń'),
     tone: 'danger',
   });
-  if (isSure) await tell(() => window.mc.chat.deleteMessage(threadId, itemId));
+  if (!isSure || !await tell(() => window.mc.chat.deleteMessage(threadId, itemId))) return;
+  // The voice has the text of its own and would go on.
+  const now = readingNow();
+  if (now?.threadId === threadId && now.itemId === itemId) void stopReadAloud();
 }
 
 /** Whether nothing was said after it, so a branch from here has the whole chat. */
@@ -64,7 +69,7 @@ function answerItems({ threadId, itemId, entry }: Message, tr: Tr): MenuItem[] {
   const { turnId } = entry.item;
   const isOpen = isTurnOpen(turnId);
   return [
-    ...(canReadAloud() ? [{ id: 'read', label: tr('Czytaj na głos'), icon: 'volume' as const, testId: `chat-row-read-${itemId}`, onSelect: () => readAloud(threadId, itemId) }] : []),
+    ...(canReadAloud() ? [{ id: 'read', label: tr('Czytaj na głos'), icon: 'volume' as const, testId: `chat-row-read-${itemId}`, onSelect: () => void readAloud(threadId, itemId) }] : []),
     ...(hasSteps(chatWire().store(threadId).get(), turnId) ? [{ id: 'steps', label: tr(isOpen ? 'Ukryj kroki' : 'Pokaż kroki'), icon: 'checklist' as const, testId: `chat-row-steps-${itemId}`, onSelect: () => setTurnOpen(turnId, !isOpen) }] : []),
     { id: 'trace', label: tr('Przebieg'), icon: 'trace', testId: `chat-row-trace-${itemId}`, onSelect: () => openTrace(threadId, turnId) },
   ];

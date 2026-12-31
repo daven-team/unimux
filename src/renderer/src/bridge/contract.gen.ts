@@ -517,7 +517,6 @@ export const EVENTS: readonly string[] = [
   "skills:changed",
   "browser:changed",
   "browser:focusOut",
-  "browser:flash",
   "desk:chatState",
   "desk:chatOpen",
   "desk:watching",

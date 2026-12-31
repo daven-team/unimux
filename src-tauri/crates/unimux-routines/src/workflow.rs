@@ -5,7 +5,7 @@ use crate::model::ScriptRef;
 use crate::outputs::{parse_outputs, value_text};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use unimux_core::utf16::js_trim;
 
 const MAX_STEPS: usize = 100;
@@ -209,10 +209,30 @@ pub(crate) fn mentions(template: &str, name: &str, value: &Value) -> bool {
 
 /// The variable of the `{{name}}` that `text` starts with, and what follows it.
 fn placeholder<'a, 'v>(text: &'a str, vars: &'v BTreeMap<String, Value>) -> Option<(&'v Value, &'a str)> {
+    let (name, after) = place(text)?;
+    Some((vars.get(name)?, after))
+}
+
+fn place(text: &str) -> Option<(&str, &str)> {
     let inner = text.strip_prefix("{{")?.trim_start_matches(' ');
     let end = inner.find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))?;
     let after = inner[end..].trim_start_matches(' ').strip_prefix("}}")?;
-    Some((vars.get(&inner[..end])?, after))
+    Some((&inner[..end], after))
+}
+
+/// The variables that `step` itself reads; those of the steps inside a branch are theirs.
+pub(crate) fn variables_of(step: &Step) -> BTreeSet<String> {
+    match step {
+        Step::Prompt { template: text, .. } | Step::Approval { text, .. } | Step::Notify { text, .. } => {
+            let names = text.match_indices('{').filter_map(|(at, _)| place(&text[at..]));
+            names.map(|(name, _)| name).filter(|name| is_variable_name(name)).map(str::to_string).collect()
+        }
+        // One that cannot be read fails with its reason when it is tried.
+        Step::Condition { expr, .. } | Step::Branch { expr, .. } => {
+            parse_condition(expr).map(|condition| condition.variables()).unwrap_or_default()
+        }
+        Step::Script { .. } => BTreeSet::new(),
+    }
 }
 
 /// `Err` is a Polish message key.

@@ -9,6 +9,8 @@ const listeners: Record<string, (value: unknown) => void> = {};
 const T = 'th';
 let React: any; let Row: any; let Host: any; let Confirm: any; let Pins: any; let index: any; let wire: any; let toastRows: any; let useTraceOf: any; let reveal: any;
 let mounted: Mounted;
+const voice = vi.hoisted(() => ({ now: null as { threadId: string; itemId: string } | null, stop: vi.fn(async () => undefined) }));
+vi.mock('../src/renderer/src/agent/voice/readAloud', () => ({ canReadAloud: () => false, readAloud: async () => undefined, stopReadAloud: voice.stop, readingNow: () => voice.now, useReadAloud: () => voice.now, useReading: (pick: (st: object) => unknown) => pick({ message: voice.now }) }));
 const setMark = vi.fn(); const deleteMessage = vi.fn(); const markUnread = vi.fn(); const marks = vi.fn();
 
 const q = (testId: string) => document.querySelector(`[data-testid="${testId}"]`) as HTMLButtonElement;
@@ -113,6 +115,25 @@ describe('the menu of a message', () => {
     await click(q('confirm-ok'));
     expect(deleteMessage).toHaveBeenCalledWith(T, answered);
     expect(JSON.stringify(toastRows())).toContain('still working in this chat');
+  });
+
+  it('stops the voice that reads the deleted message, and no other', async () => {
+    const remove = async () => {
+      await click(q(`chat-row-menu-${answered}`));
+      await click(q(`chat-row-delete-${answered}`));
+      await click(q('confirm-ok'));
+    };
+    voice.now = { threadId: T, itemId: answered };
+    deleteMessage.mockResolvedValueOnce({ ok: false, code: 'busy' });
+    await remove();
+    expect(voice.stop).not.toHaveBeenCalled(); // The message is still there.
+    voice.now = { threadId: T, itemId: 'another' };
+    await remove();
+    expect(voice.stop).not.toHaveBeenCalled();
+    voice.now = { threadId: T, itemId: answered };
+    await remove();
+    expect(voice.stop).toHaveBeenCalledTimes(1);
+    voice.now = null;
   });
 
   it('draws a line above the message the chat is unread from', async () => {

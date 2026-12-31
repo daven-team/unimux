@@ -70,6 +70,7 @@ const base = '../src/renderer/src/';
 let page: any; let ui: any; let store: any; let toasts: any; let h: any;
 beforeAll(async () => {
   vi.stubGlobal('mc', mc);
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
   Element.prototype.scrollIntoView = () => {};
   const load = (path: string) => import(/* @vite-ignore */ base + path);
   [page, ui, store, toasts] = await Promise.all([load('routines/AutomationsPage'), load('ui'), load('store'), load('ui/Toast')]);
@@ -156,7 +157,7 @@ describe('page of the automations', () => {
     expect($('automation-new-ask')).toBeNull();
     expect([...document.querySelectorAll('[data-testid^="automation-new-"]')]).toHaveLength(5);
     await click('automation-new-steps');
-    expect($('workflow-editor')).not.toBeNull();
+    expect($('flow-page')).not.toBeNull();
   });
 
   it('asks for a folder without a project', async () => {

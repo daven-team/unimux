@@ -135,7 +135,7 @@ describe('branching', () => {
     expect(await rightClick(q('chat-step-c1'))).toBe(false);
     window.getSelection()!.selectAllChildren(q('chat-row-a1').querySelector('strong')!);
     expect(await rightClick(q('chat-row-a1').querySelector('strong')!)).toBe(true);
-    expect(menu().map((el) => el.textContent)).toEqual(['Reply', 'Copy', 'React', 'Timeline', 'Pin', 'Branch from here', 'Mark as unread', 'Delete']);
+    expect(menu().map((el) => el.textContent)).toEqual(['Reply', 'Copy', 'React', 'Read aloud', 'Timeline', 'Pin', 'Branch from here', 'Mark as unread', 'Delete']);
     expect(document.querySelector('[role="menu"]')!.getAttribute('aria-label')).toBeNull();
     await click(menu()[1]);
     expect(clipboardWrite).toHaveBeenCalledWith('bold');
