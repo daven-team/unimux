@@ -205,10 +205,10 @@ export function useRemoveWorkflow(): (workflow: Pick<Workflow, 'id' | 'name'>) =
 
 /**
  * `runs`: the newest first, or `null` when they could not be read. `wantedRunId`: the user came for this run. `clock` starts the
- * flow at a set time or by a webhook, `onResume` turns it on.
+ * flow at a set time or by a webhook, `onResume` turns it on. `others`: the names of the other automations that start it.
  */
-export function StepsRow({ workflow, clock, now, trigger, runs, place, wantedRunId, onRun, onEdit, onResume, onVersions, ...open }: RowProps & {
-  workflow: Workflow; clock: RoutineView | undefined; now: number; trigger: string; runs: readonly WorkflowRunState[] | null; wantedRunId: string | undefined; onRun: () => Promise<void>; onResume: () => void; onVersions: () => void;
+export function StepsRow({ workflow, clock, others, now, trigger, runs, place, wantedRunId, onRun, onEdit, onResume, onVersions, ...open }: RowProps & {
+  workflow: Workflow; clock: RoutineView | undefined; others: readonly string[]; now: number; trigger: string; runs: readonly WorkflowRunState[] | null; wantedRunId: string | undefined; onRun: () => Promise<void>; onResume: () => void; onVersions: () => void;
 }) {
   const { tr, errorText } = useI18n();
   const remove = useRemoveWorkflow();
@@ -245,7 +245,7 @@ export function StepsRow({ workflow, clock, now, trigger, runs, place, wantedRun
       id={id}
       icon="workflows"
       name={name}
-      line={[trigger, tr('Kroki: {count}', { count: steps.length }), place]}
+      line={[trigger, others.length > 0 && tr('Uruchamia też: {names}', { names: others.join(', ') }), tr('Kroki: {count}', { count: steps.length }), place]}
       note={note && errorText(note)}
       isPaused={isPaused}
       state={isPaused && !openRun ? <span className="automation-state" data-testid={`workflow-paused-${id}`}>{tr('Wstrzymane')}</span>

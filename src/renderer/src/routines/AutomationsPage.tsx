@@ -27,7 +27,7 @@ import { EDITOR_OWNER, RoutineEditor, type EditorStart } from './RoutineEditor';
 import { routineOf, setRoutineEnabled, setRoutinesOn, useRoutinesOn } from './routineActions';
 import { useOpenWaits, WaitsList } from './WaitsList';
 import { WakesNote } from './WakesNote';
-import { clockOf, rowOf } from './canvas/clock';
+import { clockOf, flowOfClock, othersOf, rowOf } from './canvas/clock';
 import { FlowPage, type FlowPageHandle } from './canvas/FlowPage';
 import { readyFlows } from './canvas/readyFlows';
 import { usualTarget } from './StepForm';
@@ -242,8 +242,7 @@ export function AutomationsPage() {
 
   /** The clock of a flow is set in the flow, any other automation in the form. */
   const editOf = (routine: RoutineView): void => {
-    const { target } = routine;
-    const own = target.kind === 'workflow' ? workflows.find(({ id }) => id === target.workflowId) : undefined;
+    const own = flowOfClock(routine, routines, workflows);
     void (own ? openFlow(own) : edit({ routine: routineOf(routine) }));
   };
 
@@ -275,13 +274,14 @@ export function AutomationsPage() {
       return <TaskRow key={id} {...shared} routine={item.routine} who={whoOf(item.routine)} now={now} isHeld={isPaused} onEdit={() => editOf(item.routine)} onResume={() => void resume(item.routine)} />;
     }
     const { workflow } = item;
-    const clock = clockOf(routines, id);
+    const clock = clockOf(routines, workflow);
     return (
       <StepsRow
         key={id}
         {...shared}
         workflow={workflow}
         clock={clock}
+        others={othersOf(routines, workflow).map(({ name }) => name)}
         now={now}
         trigger={triggerText(workflow, clock)}
         runs={runs?.filter(({ workflowId }) => workflowId === id) ?? null}

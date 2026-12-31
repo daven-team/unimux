@@ -4,7 +4,7 @@ import { act } from 'react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Routine, RoutineView } from '../src/shared/routines';
 import type { Workflow } from '../src/shared/workflows';
-import { clockOf, clockRoutine, rowOf, withoutClocks } from '../src/renderer/src/routines/canvas/clock';
+import { clockOf, clockRoutine, othersOf, rowOf, withoutClocks } from '../src/renderer/src/routines/canvas/clock';
 import { axeViolations, mount, typeInto, type Mounted } from './helpers/dom';
 import { loadInOrder } from './helpers/load';
 
@@ -62,13 +62,30 @@ describe('the clock of a flow', () => {
 
   it('belongs to its flow alone', () => {
     const other = clock({ id: 'd', target: { kind: 'workflow', workflowId: 'gone', projectId: 'p' } });
-    expect(clockOf([other, clock()], 'w')?.id).toBe('c');
-    expect(clockOf([other], 'w')).toBeUndefined();
-    expect(clockOf([clock()], '')).toBeUndefined();
+    expect(clockOf([other, clock()], flowOf())?.id).toBe('c');
+    expect(clockOf([other], flowOf())).toBeUndefined();
+    expect(clockOf([clock()], flowOf({ id: '' }))).toBeUndefined();
     // One whose flow is gone keeps its row, so that the user can remove it.
-    expect(withoutClocks([clock(), other], [{ id: 'w' }]).map(({ id }) => id)).toEqual(['d']);
+    expect(withoutClocks([clock(), other], [flowOf()]).map(({ id }) => id)).toEqual(['d']);
     // What a notification names: the row that stands for the clock.
-    expect(['c', 'd', 'x'].map((id) => rowOf(id, [clock(), other], [{ id: 'w' }]))).toEqual(['w', 'd', 'x']);
+    expect(['c', 'd', 'x'].map((id) => rowOf(id, [clock(), other], [flowOf()]))).toEqual(['w', 'd', 'x']);
+  });
+
+  it('is only the one with the name of the flow: any other has a name of the user and keeps its place in the list', async () => {
+    const [weekdays, weekend] = ['Weekdays', 'Weekend'].map((name) => clock({ id: name, name }));
+    const twin = clock({ id: 'twin' });
+    const all = [weekdays, clock(), weekend, twin];
+    const ids = (some: Routine[]) => some.map(({ id }) => id);
+    expect(ids(withoutClocks(all, [flowOf()]))).toEqual(['Weekdays', 'Weekend', 'twin']);
+    expect(ids(othersOf(all, flowOf()))).toEqual(['Weekdays', 'Weekend', 'twin']);
+    expect([clockOf([weekdays], flowOf()), rowOf('Weekdays', all, [flowOf()])]).toEqual([undefined, 'Weekdays']);
+
+    await open(flowOf({ steps: [{ kind: 'notify', id: 'a', title: '', text: '{{branch}}' }] }), [weekdays, weekend]);
+    expect($('workflow-trigger')!.textContent).toBe('Manual');
+    expect($('workflow-others')!.textContent).toBe('Also started by: Weekdays, Weekend');
+    expect($('workflow-missing')!.textContent).toContain('branch');
+    await choose('workflow-trigger', 'wait');
+    expect(remove).not.toHaveBeenCalled();
   });
 
   it('is made when the user chooses it, after the flow was saved', async () => {

@@ -12,7 +12,7 @@ import { HookAddress } from '../HookAddress';
 import { pageWords } from '../pageWords';
 import { routineOf, saveRoutine, saveRoutineHere, setRoutinesOn, told, useRoutinesOn, removeRoutine } from '../routineActions';
 import { foundVariables, type FormError, type TriggerKind } from '../workflowForm';
-import { clockOf, clockRoutine } from './clock';
+import { clockOf, clockRoutine, othersOf } from './clock';
 import type { Flow } from './useFlow';
 
 /** `clock` and `hook` are no triggers of the flow: a routine with the flow as its target starts it. */
@@ -129,15 +129,16 @@ async function fresh(clock: RoutineView): Promise<Routine> {
 }
 
 /** Whether a flow that starts by itself does: that the user agreed to it, and that its own clock is on. */
-export function useTriggerState(flow: Flow, routines: readonly RoutineView[]): { startsItself: boolean; isOn: boolean; clock: RoutineView | undefined; turn: (on: boolean) => Promise<void> } {
+export function useTriggerState(flow: Flow, routines: readonly RoutineView[]): { startsItself: boolean; isOn: boolean; clock: RoutineView | undefined; others: readonly RoutineView[]; turn: (on: boolean) => Promise<void> } {
   const { tr } = useI18n();
   const confirm = useConfirm();
   const isAgreed = useRoutinesOn();
-  const clock = clockOf(routines, flow.base.id);
+  const clock = clockOf(routines, flow.base);
   const startsItself = flow.doc.trigger !== 'manual' || clock !== undefined;
   return {
     startsItself,
     clock,
+    others: othersOf(routines, flow.base),
     isOn: isAgreed && (clock === undefined || clock.enabled),
     turn: async (on) => {
       if (on && !isAgreed && !await confirm({ title: tr('Włączyć tę automatyzację?'), message: tr(WAKES), confirmLabel: tr('Włącz') })) return;
@@ -151,11 +152,12 @@ export function TriggerForm({ flow, routines, errorOf }: { flow: Flow; routines:
   const { tr } = useI18n();
   const { doc, edit } = flow;
   const found = foundVariables(doc.steps);
-  const { startsItself, isOn, clock, turn } = useTriggerState(flow, routines);
+  const { startsItself, isOn, clock, others, turn } = useTriggerState(flow, routines);
   const isHook = clock?.schedule.kind === 'webhook';
   const choice: Choice = clock ? (isHook ? 'hook' : 'clock') : doc.trigger;
   /** What the steps want and nobody gives when the flow starts by itself. */
-  const missing = startsItself ? found.filter((name) => name !== PAYLOAD || !(isHook || choice === 'wait')) : [];
+  const isGiven = (choice === 'wait' || isHook || !startsItself) && others.every(({ schedule }) => schedule.kind === 'webhook');
+  const missing = startsItself || others.length > 0 ? found.filter((name) => name !== PAYLOAD || !isGiven) : [];
 
   async function choose(next: Choice): Promise<void> {
     if (next === choice) return;
@@ -204,6 +206,7 @@ export function TriggerForm({ flow, routines, errorOf }: { flow: Flow; routines:
           <HookAddress routineId={clock.id} />
         </>
       )}
+      {others.length > 0 && <p className="automation-quiet" data-testid="workflow-others">{tr('Uruchamia też: {names}', { names: others.map(({ name }) => name).join(', ') })}</p>}
       {missing.length > 0 && <p className="automation-quiet" data-testid="workflow-missing">{tr('Przy samodzielnym starcie nikt nie poda: {names}.', { names: missing.join(', ') })}</p>}
       {startsItself && !clock && !isOn && (
         <div className="flow-trigger__off">

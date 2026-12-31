@@ -995,7 +995,7 @@ describe('the form of a routine', () => {
     workflows.list.mockResolvedValue([flow('mine', { name: 'Release' }), flow('has', { name: 'Has one' }), flow('far', { projectId: 'q' }), flow('after', { name: 'After a run', trigger: 'routine:x' })]);
     const target = { kind: 'workflow', workflowId: 'has', projectId: 'p' } as const;
     await show([view('clock', { target, prompt: '' })], { routinesEnabled: true }, true);
-    expect(rows()).toEqual(['mine', 'has', 'after', 'far']);
+    expect(rows()).toEqual(['clock', 'mine', 'has', 'after', 'far']);
     await openTask();
     await click('routine-agent');
     expect([...document.querySelectorAll('[data-testid^="select-option-workflow:"]')].map((el) => el.textContent)).toEqual(['Release']);
@@ -1038,6 +1038,33 @@ describe('a flow with a clock', () => {
     await click('flow-back');
     await settle();
     expect($('automations-calendar')).not.toBeNull();
+  });
+
+  it.each([[['Weekdays', 'Weekend']], [['Before work']]])('leaves the automations of the user for the flow in the list, each with its name and its form: %j', async (names) => {
+    await open(names.map((name) => view(name, { target, prompt: '' })));
+    expect(rows()).toEqual([...names, 'w']);
+    expect($('workflow-open-w')!.textContent).toContain(`Manual \u00b7 Also started by: ${names.join(', ')}`);
+    for (const name of names) {
+      expect($(`routine-open-${name}`)!.textContent).toContain(name);
+      await click(`routine-menu-${name}`);
+      await click('routine-menu-edit');
+      await settle();
+      expect([$('flow-page'), field('routine-name').value]).toEqual([null, name]);
+      await typeInto(field('routine-time'), '10:00');
+      await click('routine-save');
+      await settle();
+      expect(routines.save).toHaveBeenLastCalledWith(expect.objectContaining({ id: name, name, target, schedule: { kind: 'daily', time: '10:00' } }));
+    }
+  });
+
+  it('gives its copy neither the clock nor the address of its webhook', async () => {
+    await open([clock({ schedule: { kind: 'webhook' } })]);
+    await click('workflow-menu-w');
+    await click('workflow-menu-duplicate');
+    await settle();
+    expect(workflows.save).toHaveBeenCalledOnce();
+    expect(workflows.save.mock.calls[0][0]).toEqual({ ...flow('w'), id: '', name: 'Release (2)' });
+    expect([routines.save.mock.calls.length, routines.hook.mock.calls.length]).toEqual([0, 0]);
   });
 
   it('is paused and goes on from its row, which says why it gave up', async () => {

@@ -1160,13 +1160,19 @@ async fn a_failed_run_whose_workflow_was_taken_up_again_ends_well_with_it() {
 }
 
 #[test]
-fn a_clock_has_the_name_of_its_workflow() {
+fn a_clock_goes_by_the_new_name_of_its_workflow_and_a_name_of_the_user_stays() {
     let target = RoutineTarget::Workflow { workflow_id: "w".into(), project_id: "p".into() };
-    let (e, _) = engine_with(Routine { target, ..every(10) });
+    let (e, _) = engine_with(Routine { target, name: "Build".into(), ..every(10) });
     let before = e.list().remove(0);
-    e.name_clocks("other", "X");
-    assert_eq!(e.list()[0], before);
-    e.name_clocks("w", "Release");
+    for name in ["Weekdays", "Weekend"] {
+        e.save(Routine { id: String::new(), name: name.into(), ..before.clone() }).unwrap();
+    }
+    let names = || e.list().into_iter().map(|routine| routine.name).collect::<Vec<_>>();
+    e.name_clocks("other", "Build", "X");
+    e.name_clocks("w", "Something else", "X");
+    assert_eq!(names(), ["Build", "Weekdays", "Weekend"]);
+    e.name_clocks("w", "Build", "Release");
+    assert_eq!(names(), ["Release", "Weekdays", "Weekend"]);
     assert_eq!(e.list()[0], Routine { name: "Release".into(), ..before });
     assert!(e.save_edited(e.list().remove(0)).is_ok());
 }

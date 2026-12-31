@@ -1,4 +1,7 @@
-/** What starts a flow at a set time or by a webhook: a routine with the flow as its target. One flow has at most one. */
+/**
+ * What starts a flow at a set time or by a webhook: a routine with the flow as its target. The one with the name of the flow is its
+ * clock, set in the first node and shown in the row of the flow. Any other has a name the user gave it, and a row and a form of its own.
+ */
 import { LOCAL_ZONE } from '../../../../shared/scheduleText';
 import type { Routine, RoutineTarget, Schedule } from '../../../../shared/routines';
 import { ROUTINE_LIMITS } from '../../../../shared/routines';
@@ -6,18 +9,32 @@ import type { Workflow } from '../../../../shared/workflows';
 
 const isOf = (target: RoutineTarget, workflowId: string): boolean => target.kind === 'workflow' && target.workflowId === workflowId;
 
-/** The routine that starts a flow. */
-export const clockOf = <T extends Routine>(routines: readonly T[], workflowId: string): T | undefined =>
-  (workflowId ? routines.find(({ target }) => isOf(target, workflowId)) : undefined);
+type Named = Pick<Workflow, 'id' | 'name'>;
 
-/** The routines without those that are the clock of a flow of the list: such a flow has one row, not two. */
-export const withoutClocks = <T extends Routine>(routines: readonly T[], workflows: readonly Pick<Workflow, 'id'>[]): T[] =>
-  routines.filter(({ target }) => !workflows.some(({ id }) => isOf(target, id)));
+export const clockOf = <T extends Routine>(routines: readonly T[], { id, name }: Named): T | undefined =>
+  (id ? routines.find((routine) => isOf(routine.target, id) && routine.name === name) : undefined);
 
-/** What the list has for a routine: for the clock of one of `workflows` that flow, else the routine itself. */
-export const rowOf = (routineId: string, routines: readonly Routine[], workflows: readonly Pick<Workflow, 'id'>[]): string => {
-  const target = routines.find(({ id }) => id === routineId)?.target;
-  return target?.kind === 'workflow' && workflows.some(({ id }) => id === target.workflowId) ? target.workflowId : routineId;
+/** The routines that start a flow besides its clock. */
+export const othersOf = <T extends Routine>(routines: readonly T[], flow: Named): T[] => {
+  const clock = clockOf(routines, flow);
+  return flow.id ? routines.filter((routine) => routine !== clock && isOf(routine.target, flow.id)) : [];
+};
+
+/** The flow whose clock the routine is. */
+export const flowOfClock = <T extends Named>(routine: Routine, routines: readonly Routine[], workflows: readonly T[]): T | undefined => {
+  const { target } = routine;
+  const flow = target.kind === 'workflow' ? workflows.find(({ id }) => id === target.workflowId) : undefined;
+  return flow && clockOf(routines, flow)?.id === routine.id ? flow : undefined;
+};
+
+/** The routines without the clocks of the flows of the list: such a flow has one row, not two. */
+export const withoutClocks = <T extends Routine>(routines: readonly T[], workflows: readonly Named[]): T[] =>
+  routines.filter((routine) => !flowOfClock(routine, routines, workflows));
+
+/** What the list has for a routine: for a clock its flow, else the routine itself. */
+export const rowOf = (routineId: string, routines: readonly Routine[], workflows: readonly Named[]): string => {
+  const routine = routines.find(({ id }) => id === routineId);
+  return (routine && flowOfClock(routine, routines, workflows)?.id) ?? routineId;
 };
 
 /** The clock of a flow as it is saved; a new one is off until the user turns it on. */

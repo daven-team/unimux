@@ -399,13 +399,16 @@ impl RoutineEngine {
         }
     }
 
-    /// Gives the routines that start a workflow its name, which the calendar and the notifications say. It is no change of the
-    /// user, so an editor that is open may still save.
-    pub fn name_clocks(&self, workflow_id: &str, name: &str) {
+    /// Gives the routines that start a workflow and had its name, `before`, its new one, which the calendar and the notifications
+    /// say. A name of their own stays. It is no change of the user, so an editor that is open may still save.
+    pub fn name_clocks(&self, workflow_id: &str, before: &str, name: &str) {
+        if before == name {
+            return;
+        }
         self.change(|state| {
             let starts = |routine: &&mut Routine| {
                 matches!(&routine.target, RoutineTarget::Workflow { workflow_id: id, .. } if id == workflow_id)
-                    && routine.name != name
+                    && routine.name == before
             };
             let clocks = state.store.data.routines.iter_mut().filter(starts);
             clocks.map(|routine| routine.name = name.into()).count() > 0
