@@ -69,6 +69,8 @@ A manual run (**Actions > CI > Run workflow**, any branch) is a full rehearsal o
 
 [`.github/workflows/tauri.yml`](../.github/workflows/tauri.yml) does once a week, and by hand, what is too slow for every push: the Rust tests with the debug rules and the code of the check build, unsigned bundles with the update from 1.1.4 on Windows, the SSH and database server matrices in Docker, and the check build started on macOS.
 
+A job that GitHub finds no machine for ("The job was not acquired by Runner", mostly macOS) ends the run red although nothing of it ran. `node scripts/ci-watch.mjs <run id>` waits for a run and starts such jobs again, up to five times; `npm run publish-release` waits the same way. By hand: `gh run rerun <run id> --failed`.
+
 Releases are published by the **Publish release** workflow ([`.github/workflows/release.yml`](../.github/workflows/release.yml)) from the artifacts of a green CI run of exactly the tagged commit (`scripts/verify-release-build.mjs`); `npm run publish-release` drives the whole sequence. Never publish from a local build.
 
 ## Real-app checks

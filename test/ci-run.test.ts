@@ -3,6 +3,8 @@ import { join } from 'node:path';
 import { load } from 'js-yaml';
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error plain ESM script without types
+import { MOST_RESTARTS, waitForRun } from '../scripts/ci-watch.mjs';
+// @ts-expect-error plain ESM script without types
 import { NAMED, PARTS, commands, selection, workspaceCrates } from '../scripts/ci-rust-tests.mjs';
 // @ts-expect-error plain ESM script without types
 import { findReleaseRun, isPackaging, planOf, releaseProblems, RELEASE_ARTIFACTS, RELEASE_JOBS, WORKFLOW } from '../scripts/ci-run.mjs';
@@ -146,5 +148,51 @@ describe('ci.yml', () => {
     const replaced = "github.event_name == 'pull_request' || github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release-')";
     expect(concurrency['cancel-in-progress']).toBe(`\${{ ${replaced} }}`);
     expect(concurrency.group).toBe(`\${{ (${replaced}) && format('ci-{0}-{1}', github.event_name, github.ref) || format('ci-{0}', github.run_id) }}`);
+  });
+});
+
+describe('a run GitHub had no machines for', () => {
+  type Job = { id: number; name: string; conclusion: string; steps: object[] };
+  const green: Job = { id: 1, name: 'Vitest (1/2)', conclusion: 'success', steps: [{}] };
+  // As run 52958241237 had them in its first attempt.
+  const lost: Job = { id: 2, name: 'Rust tests (macOS, app)', conclusion: 'cancelled', steps: [] };
+  const gate: Job = { id: 3, name: 'Checks', conclusion: 'failure', steps: [{}] };
+  const failed: Job = { id: 4, name: 'Lint (macOS)', conclusion: 'failure', steps: [{}] };
+  const cancelled: Job = { id: 5, name: 'macOS Intel', conclusion: 'cancelled', steps: [] };
+  const notes: Record<number, { message: string }[]> = {
+    2: [{ message: 'The job was not acquired by Runner of type hosted even after multiple attempts' }, { message: 'Due to capacity constraints, ...' }],
+    3: [{ message: 'Process completed with exit code 1.' }],
+  };
+  /** The attempts of a run, one after another; the last one stays. */
+  const follow = async (...attempts: Job[][]) => {
+    let at = 0;
+    const restarted: number[] = [];
+    const isGreen = await waitForRun(9, repository, {
+      api: async (path: string) => {
+        const note = /check-runs\/(\d+)\/annotations$/.exec(path);
+        if (note) return notes[Number(note[1])] ?? [];
+        if (path.includes('/jobs?')) return { jobs: attempts[at] };
+        return { status: 'completed', conclusion: attempts[at]!.every((job) => job.conclusion === 'success') ? 'success' : 'failure', run_attempt: restarted.length + 1 };
+      },
+      watch: async () => undefined,
+      restart: async (id: number) => { restarted.push(id); at = Math.min(at + 1, attempts.length - 1); },
+      sleep: async () => undefined,
+      log: () => undefined,
+    });
+    return [isGreen, restarted.length];
+  };
+
+  it('is started again until it is green, but not for ever', async () => {
+    expect(await follow([green])).toEqual([true, 0]);
+    expect(await follow([green, lost, gate], [green, lost, gate], [green])).toEqual([true, 2]);
+    expect(await follow([green, lost, gate])).toEqual([false, MOST_RESTARTS]);
+  });
+
+  it('is not when a job failed by itself or somebody cancelled one', async () => {
+    expect(await follow([green, failed, gate])).toEqual([false, 0]);
+    expect(await follow([lost, failed, gate])).toEqual([false, 0]);
+    expect(await follow([lost, cancelled, gate])).toEqual([false, 0]);
+    expect(await follow([green, gate])).toEqual([false, 0]);
+    expect(await follow([lost, gate], [failed, gate])).toEqual([false, 1]);
   });
 });
