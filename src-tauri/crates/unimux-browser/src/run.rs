@@ -88,6 +88,15 @@ impl Run<'_> {
     }
 }
 
+/// The address a page wants to go or send to, for the user to read. What stands before an `@` in it is no site and only looks
+/// like one.
+fn asked_address(url: &str) -> String {
+    let Ok(mut url) = Url::parse(url) else { return clean(url) };
+    _ = url.set_username("");
+    _ = url.set_password(None);
+    clean(url.as_str())
+}
+
 /// `facts` of page.js: an element as it is right now.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -105,6 +114,7 @@ struct Facts {
     is_file: bool,
     is_many: bool,
     is_picker: bool,
+    is_date: bool,
     /// All of it as one text, for page.js to compare.
     seal: String,
 }
@@ -437,7 +447,7 @@ impl Browsers {
             Need::HandOver => return Err(BrowserError::HandOver),
             Need::Ask(rule) => {
                 let mut question = Question::new(rule, site.clone(), run.call.action.kind());
-                question.address = Some(clean(url));
+                question.address = Some(asked_address(url));
                 question.may_touch = opens && run.call.level == Level::Ask;
                 let may_touch = question.may_touch;
                 self.consent(run, "", question).await?;
@@ -570,7 +580,7 @@ impl Browsers {
         if self.need_send(chat, page, true, &site, is_agreed) != Need::Free {
             self.count_asked(run).map_err(told)?;
             let mut question = self.about_typed(run, page, Rule::Send, &site);
-            question.address = Some(clean(url)).filter(|address| address.len() <= MAX_ADDRESS);
+            question.address = Some(asked_address(url)).filter(|address| address.len() <= MAX_ADDRESS);
             self.consent(run, "form", question).await.map_err(told)?;
         }
         self.session.lock().visit(&chat.actor, &site);
@@ -994,9 +1004,13 @@ impl Browsers {
         let wrong = |why: &str| Err(BrowserError::Wrong(why.into()));
         match way {
             _ if facts.is_off => wrong("That element is switched off now."),
-            Way::Click { .. } if facts.is_file => wrong("This takes a file: use upload."),
-            Way::Click { .. } if facts.is_select => wrong("This is a list: use select."),
-            Way::Click { .. } if facts.is_picker => wrong("This takes a color: use type with a text such as #ff0000."),
+            // Each of them opens a window of the system.
+            Way::Click { .. } | Way::Press(Key::Space | Key::Enter) if facts.is_file => wrong("This takes a file: use upload."),
+            Way::Click { .. } | Way::Press(Key::Space | Key::Enter) if facts.is_select => wrong("This is a list: use select."),
+            Way::Click { .. } | Way::Press(Key::Space | Key::Enter) if facts.is_picker => {
+                wrong("This takes a color: use type with a text such as #ff0000.")
+            }
+            Way::Press(Key::Space) if facts.is_date => wrong("This takes a date or a time: use type."),
             Way::Type { .. } if facts.is_select => wrong("This is a list: use select."),
             Way::Type { .. } if !facts.is_field => wrong("This is no field for a text."),
             Way::Type { text, .. } if !facts.has_lines && text.contains(['\n', '\t']) => {

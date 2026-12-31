@@ -347,6 +347,7 @@
       isField: isTextField(target) || isEditor(el), hasLines: tag(target) === 'textarea' || isEditor(el),
       isSelect: tag(target) === 'select', isFile: typeOf(target) === 'file', isMany: typeOf(target) === 'file' && read(target, 'multiple'),
       isPicker: typeOf(target) === 'color',
+      isDate: ['date', 'time', 'month', 'week', 'datetime-local'].includes(typeOf(target)),
     };
   };
   const facts = (number) => {

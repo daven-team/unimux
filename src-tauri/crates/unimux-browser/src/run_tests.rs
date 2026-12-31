@@ -520,6 +520,41 @@ async fn a_page_is_drawn_before_it_is_clicked() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_name_before_the_site_in_an_address_is_not_shown_to_the_user() {
+    let lab = Lab::at(SHOP, vec![button("More")]).await;
+    let page = lab.tab(0);
+    *lab.model(0).then.lock() = Some(Arc::new(move |_, _| {
+        page.emit(held(1, Held::Visit, "http://bank.test:80@evil.test/a?b=1"));
+        page.emit(held(2, Held::Form, "http://bank.test:80@evil.test/a?b=1"));
+    }));
+    // The click itself is the first question.
+    let user = User::says(&[Said::Yes, Said::No, Said::No]);
+    lab.run(&user, Level::Ask, click(1)).await.unwrap();
+    let asked = user.asked.lock();
+    let told: Vec<_> = asked.iter().filter_map(|question| question.address.as_deref()).collect();
+    assert_eq!(told, ["http://evil.test/a?b=1"; 2]);
+}
+
+/// A key opens the same window of the system that a click does.
+#[tokio::test(start_paused = true)]
+async fn no_key_opens_a_list_a_color_a_date_or_the_choice_of_a_file() {
+    for (fact, keys) in [
+        ("isSelect", vec![Key::Space, Key::Enter]),
+        ("isPicker", vec![Key::Space, Key::Enter]),
+        ("isDate", vec![Key::Space]),
+        ("isFile", vec![Key::Space, Key::Enter]),
+    ] {
+        let lab = Lab::at(SHOP, vec![el("field", "Size", json!({ fact: true }))]).await;
+        for key in keys {
+            let press = Action::Press { tab: None, element: Some(1), key };
+            let told = lab.run(&User::default(), Level::Full, press).await;
+            assert!(matches!(told, Err(BrowserError::Wrong(_))), "{fact} {key:?}: {told:?}");
+        }
+        assert!(lab.model(0).did().is_empty(), "{fact}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_yes_to_a_script_is_none_for_a_form() {
     let lab = Lab::at(SHOP, vec![field("Search"), button("More")]).await;
     let tab = lab.tab(0);
