@@ -133,7 +133,7 @@ beforeAll(async () => {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   vi.stubGlobal('mc', new Proxy({
     platform: 'win32', on: () => () => undefined, applyStateEdit: () => new Promise(() => undefined), control: { status, steps },
-    behaviour: { get: async () => ({}) }, computer: { get: async () => ({ startWithSystem: false, hasBattery: false, graphicsAtStart: 'on' }) },
+    behaviour: { get: async () => ({}) }, desk: { displays: async () => [] }, computer: { get: async () => ({ startWithSystem: false, hasBattery: false, graphicsAtStart: 'on' }) },
     chat: { media: { removed: async () => ({ ok: true, removed: {} }) } },
   } as Record<string, unknown>, { get: (target, key: string) => target[key] ?? (() => new Promise(() => undefined)) }));
   h = (await import('react')).createElement;

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import views from './fixtures/desk-views.json';
 import { faceBody } from '../src/shared/agentFaces';
 import { FACE_EYES } from '../src/shared/faceEyes.gen';
@@ -93,14 +93,14 @@ describe('the pages of the dock and the island', () => {
     expect([light.getAttribute('media'), light.getAttribute('srcset')]).toEqual(['(prefers-color-scheme: light)', './provider-codex-light.svg']);
   });
 
-  it('keeps the element of a face through every view, so its tooltip and its click stay', async () => {
+  it('keeps the element of a face through every view, so its name and its click stay', async () => {
     await open('dock');
     const { agents } = views.dock;
     post(dock(agents));
     const before = [...document.querySelectorAll('.seat')];
     post(dock({ ...agents, seats: [agents.seats[2], { ...agents.seats[0], state: 'done', count: 4, label: 'Gotowe' }] }));
     const after = [...document.querySelectorAll<HTMLElement>('.seat')];
-    expect([after[0] === before[2], after[1] === before[0], after[1].title]).toEqual([true, true, 'Gotowe']);
+    expect([after[0] === before[2], after[1] === before[0], after[1].getAttribute('aria-label')]).toEqual([true, true, 'Gotowe']);
     expect(after[1].querySelector('.count')?.textContent).toBe('4');
   });
 
@@ -128,7 +128,7 @@ describe('the pages of the dock and the island', () => {
     click(at('desk-menu'));
     click(at('desk-more'));
     click(at('desk-terminals'));
-    expect([said, at('desk-more')!.title, at('desk-more')!.textContent]).toEqual([
+    expect([said, at('desk-more')!.getAttribute('aria-label'), at('desk-more')!.textContent]).toEqual([
       [{ what: 'menu', key: '2' }, { what: 'menu' }, { what: 'menu' }, { what: 'more' }, { what: 'terminals' }] satisfies DockWord[], 'Anna, Ola, Piotr', '+3',
     ]);
   });
@@ -188,15 +188,15 @@ describe('the pages of the dock and the island', () => {
     expect([mode(), panel.style.transform]).toEqual(['handle', '']);
     post(dock(views.dock.peek));
     expect([mode(), panel.style.transform]).toEqual(['peek', '']);
-    expect([...page.querySelectorAll<HTMLElement>('[data-peeking]')].map((node) => node.title)).toEqual(['Recenzent czeka na Ciebie, +1']);
+    expect([...page.querySelectorAll<HTMLElement>('[data-peeking]')].map((node) => node.getAttribute('aria-label'))).toEqual(['Recenzent czeka na Ciebie, +1']);
     said = [];
     click(page.querySelector('[data-peeking]'));
     expect(said).toEqual([{ what: 'open', key: '2' }] satisfies DockWord[]);
     post(dock(views.dock.peekTerminals));
     expect([mode(), ...[...page.querySelectorAll<HTMLElement>('[data-peeking]')].map((node) => node.dataset.testid)]).toEqual(['peek', 'desk-terminals']);
-    // At the left edge it goes to the left, and to a face only so far that the face looks out.
+    // At the left edge it goes to the left.
     post(dock({ ...views.dock.peek, edge: 'left', leaving: true }));
-    expect(panel.style.transform).toBe('translateX(-24px)');
+    expect(panel.style.transform).toBe('translateX(-56px)');
     post(dock(views.dock.agents));
     expect([mode(), panel.style.transform, page.querySelector('[data-peeking]')]).toEqual(['out', '', null]);
   });
@@ -210,37 +210,118 @@ describe('the pages of the dock and the island', () => {
     click(at('desk-hide'));
     expect(said).toEqual([{ what: 'hide' }] satisfies DockWord[]);
     post(dock(views.dock.hidden));
-    expect([page.querySelector<HTMLElement>('#view')!.hidden, note.textContent, at('desk-hide')]).toEqual([true, 'Dok jest ukryty. Pokażesz go w menu Widok.', null]);
+    expect([page.querySelector<HTMLElement>('#view')!.hidden, note.textContent, at('desk-hide')]).toEqual([true, 'Dok jest wyłączony. Włączysz go w menu Widok.', null]);
     post(dock(views.dock.agents));
     expect([page.querySelector<HTMLElement>('#view')!.hidden, note.hidden]).toEqual([false, true]);
   });
 
-  const joined = { ...dock(views.dock.open), path: 'M0 9H440', from: 'M0 0H56V200Z', strip: { top: 160, height: 248 } };
+  const joined = { ...dock(views.dock.open), path: 'M0 9H440', strip: { top: 160, height: 248 } };
 
-  it('grows the panel of a chat out of the dock and takes it back, and moves nothing else', async () => {
+  /** What the compositor would do: every animation, and its end when the test says so. */
+  function moving() {
+    const all: { node: Element; frames: Keyframe[]; options: KeyframeAnimationOptions; progress: number; onfinish: (() => void) | null; cancel: () => void }[] = [];
+    Element.prototype.animate = function animate(this: Element, frames: Keyframe[], options: KeyframeAnimationOptions) {
+      const one = { node: this, frames, options, progress: 0, onfinish: null, cancel: vi.fn(), effect: { getComputedTiming: () => ({ progress: one.progress }) } };
+      all.push(one);
+      return one;
+    } as never;
+    return all;
+  }
+  afterEach(() => { delete (Element.prototype as Partial<Element>).animate; });
+
+  it('grows the panel of a chat out from behind the dock and takes it back, and moves nothing else', async () => {
     const page = await open('dock');
+    const all = moving();
+    const side = page.querySelector<HTMLElement>('#side')!;
+    const picture = () => side.querySelector('path')!.getAttribute('d');
+    const frames = () => all.at(-1)!.frames.map(({ transform }) => transform);
     post(dock(views.dock.agents));
-    expect(isGrowing()).toBe(false);
+    expect([isGrowing(), side.hidden, all.length]).toEqual([false, true, 0]);
     post(joined);
-    expect([isGrowing(), outline().getAttribute('d')]).toEqual([true, 'M0 9H440']);
-    // The same shape with other faces goes on growing; another one is there at once.
-    post({ ...joined, view: { ...joined.view!, more: 2 } });
-    expect(isGrowing()).toBe(true);
+    expect([isGrowing(), outline().getAttribute('d'), picture(), side.hidden]).toEqual([true, 'M0 9H440', 'M0 9H440', false]);
+    expect([frames(), all.at(-1)!.options.duration]).toEqual([['translateX(380px)', 'none'], 160]);
+    // Another shape on the way is there at once, in both pictures.
     post({ ...joined, path: 'M0 8H440' });
-    expect(isGrowing()).toBe(false);
+    expect([all.length, picture(), outline().getAttribute('d')]).toEqual([1, 'M0 8H440', 'M0 8H440']);
+    all.at(-1)!.onfinish!();
+    expect([isGrowing(), side.hidden]).toEqual([false, true]);
     post(dock(views.dock.agents));
-    expect([isGrowing(), outline().getAttribute('d')]).toEqual([true, 'M0 0H56V200Z']);
-    expect(page.querySelectorAll('[data-open]')).toHaveLength(0);
+    expect([isGrowing(), outline().getAttribute('d'), picture(), frames()]).toEqual([true, 'M0 0H56V200Z', 'M0 8H440', ['none', 'translateX(380px)']]);
+    // Opened again on the way: the end of the first one says nothing any more.
+    const back = all.at(-1)!;
+    post({ ...joined, view: { ...joined.view!, edge: 'left' } });
+    back.onfinish!();
+    expect([isGrowing(), frames()]).toEqual([true, ['translateX(-380px)', 'none']]);
+    expect(page.querySelectorAll('[data-open]')).toHaveLength(1);
   });
 
-  it('begins with the whole dock when a face that looked out is clicked', async () => {
-    await open('dock');
-    post({ ...dock(views.dock.peek), path: 'M9 9' });
-    const seen: string[] = [];
-    const set = outline().setAttribute.bind(outline());
-    outline().setAttribute = (name: string, value: string) => { seen.push(`${isGrowing()} ${value}`); set(name, value); };
+  it('has its whole shape at once for whoever wants no motion', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: () => undefined }));
+    const page = await open('dock');
+    const all = moving();
+    post(dock(views.dock.agents));
     post(joined);
-    expect(seen).toEqual(['false M0 0H56V200Z', 'true M0 9H440']);
+    expect([all.length, isGrowing(), page.querySelector<HTMLElement>('#side')!.hidden]).toEqual([0, false, true]);
+  });
+
+  describe('the name of what the pointer rests on', () => {
+    const over = (node: Element | null) => node!.dispatchEvent(new MouseEvent('pointerover', { bubbles: true }));
+    const tip = () => document.querySelector<HTMLElement>('#tip')!;
+    const words = () => said.filter((word) => (word as DockWord).what === 'tip');
+    beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] }); });
+    afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+    const place = () => vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function rect(this: Element) {
+      return (this.id === 'tip' ? new DOMRect(0, 0, 120.4, 26) : new DOMRect(384, 40, 56, 48)) as never;
+    });
+
+    it('comes after a moment on the inner side of the dock, and never as a tooltip of the system', async () => {
+      vi.stubGlobal('DOMRect', class { right: number; constructor(public left: number, public top: number, public width: number, public height: number) { this.right = left + width; } });
+      const page = await open('dock');
+      place();
+      Object.defineProperty(document.documentElement, 'clientHeight', { configurable: true, value: 400 });
+      post(dock(views.dock.agents));
+      const [first, second] = page.querySelectorAll('.seat');
+      over(first);
+      vi.advanceTimersByTime(349);
+      expect([tip().hidden, words()]).toEqual([true, []]);
+      vi.advanceTimersByTime(1);
+      expect([tip().hidden, tip().textContent, tip().style.left, tip().style.top]).toEqual([false, 'Claude Code, pracuje', '255px', '51px']);
+      expect(words()).toEqual([{ what: 'tip', box: [255, 51, 121, 26] }] satisfies DockWord[]);
+      // The next one at once; a view that says something else changes it where it stands.
+      over(second);
+      expect([tip().textContent, words().length]).toEqual(['Codex, czeka na zgodę', 3]);
+      const { agents } = views.dock;
+      post(dock({ ...agents, seats: agents.seats.map((seat, n) => (n === 1 ? { ...seat, label: 'Codex, pracuje' } : seat)) }));
+      expect(tip().textContent).toBe('Codex, pracuje');
+      page.querySelector('#view')!.dispatchEvent(new MouseEvent('pointerleave'));
+      expect([tip().hidden, words().at(-1)]).toEqual([true, { what: 'tip' }]);
+      expect(page.querySelectorAll('[title]')).toHaveLength(0);
+      // At the left edge it stands at the right.
+      vi.advanceTimersByTime(5_000);
+      post(dock({ ...agents, edge: 'left' }));
+      over(first);
+      vi.advanceTimersByTime(350);
+      expect(tip().style.left).toBe('448px');
+      Reflect.deleteProperty(document.documentElement, 'clientHeight');
+    });
+
+    it('goes with a click, a menu and a face that goes, and stays away from the panel of a chat', async () => {
+      const page = await open('dock');
+      post(dock(views.dock.agents));
+      const rest = (node: Element | null) => { over(page.querySelector('.line')); over(node); vi.advanceTimersByTime(5_000); };
+      for (const event of ['pointerdown', 'contextmenu']) {
+        rest(page.querySelector('.seat'));
+        expect(tip().hidden).toBe(false);
+        page.querySelector('.seat')!.dispatchEvent(new MouseEvent(event, { bubbles: true, button: 2 }));
+        expect(tip().hidden, event).toBe(true);
+      }
+      rest(page.querySelectorAll('.seat')[2]);
+      post(dock({ ...views.dock.agents, seats: views.dock.agents.seats.slice(0, 1) }));
+      expect(tip().hidden).toBe(true);
+      post(joined);
+      rest(page.querySelector('.seat'));
+      expect(tip().hidden).toBe(true);
+    });
   });
 
   it('lights the one face whose chat is open, or the plus', async () => {
@@ -252,32 +333,63 @@ describe('the pages of the dock and the island', () => {
     expect(lit()).toEqual(['1']);
     post(dock({ ...views.dock.open, open: 'new' }));
     expect(lit()).toEqual(['desk-new']);
-    // The tooltip says what the face is for, not that it is open.
-    expect(page.querySelector<HTMLElement>('.seat')!.title).toBe(views.dock.open.seats[0].label);
+    // The name says what the face is for, not that it is open.
+    expect(page.querySelector('.seat')!.getAttribute('aria-label')).toBe(views.dock.open.seats[0].label);
     post(dock(views.dock.agents));
     expect(lit()).toEqual([]);
   });
 
-  it('lies where Rust has it in a window with room for a chat, also the face that looks out', async () => {
+  it('lies where Rust has it in a window with room for a chat', async () => {
     const page = await open('dock');
-    const [view, panel, note] = ['view', 'panel', 'note'].map((id) => page.getElementById(id)!);
-    vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockReturnValue(76);
+    const [view, note] = ['view', 'note'].map((id) => page.getElementById(id)!);
     post(joined);
     expect([view.style.top, view.style.height, note.style.top]).toEqual(['160px', '248px', '284px']);
-    post({ ...dock({ ...views.dock.peek, leaving: true }), strip: joined.strip });
-    // Seat 48, 20 around it: from 216 to 304 of 568.
-    expect(panel.style.clipPath).toBe('inset(216px 0px calc(100% - 304px))');
-    post({ ...dock(views.dock.peek), strip: joined.strip });
-    expect(panel.style.clipPath).toBe('inset(0px)');
-    vi.restoreAllMocks();
+  });
+
+  /** Where the shape of the island begins, how wide and how high it is. */
+  const sizeOf = (page: Document) => {
+    const { style } = page.getElementById('shape')!;
+    return [style.left, style.getPropertyValue('--w'), style.getPropertyValue('--h')];
+  };
+
+  it('grows and shrinks by moving its boxes, from where one sees it now', async () => {
+    const page = await open('island');
+    const all = moving();
+    sized({ '.pill': [80, 28], '.card': [400, 172] });
+    const boxOf = (width: number, height: number) => ({ x: 220 - width / 2, y: 0, width, height });
+    post({ ...island(views.island.rest), box: boxOf(80, 28) });
+    expect([sizeOf(page), all.length]).toEqual([['180px', '80px', '28px'], 0]);
+    post({ ...island(views.island.agents), box: boxOf(400, 172) });
+    const shape = () => all.filter(({ frames }) => 'transform' in frames[0]);
+    const parts = ['shape', 'end', 'view'].map((id) => page.getElementById(id));
+    expect(shape().map(({ node }) => node)).toEqual(parts);
+    expect(shape().map(({ frames }) => frames[0].transform)).toEqual(['translate(160px, -144px)', 'translateX(-320px)', 'translate(160px, 144px)']);
+    // Halfway its page says how high the card is: it goes on from there.
+    shape().forEach((one) => { one.progress = 0.5; });
+    post({ ...island(views.island.agents), box: boxOf(400, 300) });
+    expect(shape().slice(3).map(({ frames }) => frames[0].transform)).toEqual(['translate(80px, -200px)', 'translateX(-160px)', 'translate(80px, 200px)']);
+    expect(shape().slice(0, 3).every(({ cancel }) => vi.mocked(cancel).mock.calls.length === 1)).toBe(true);
+    // The old words go while the new ones come, and nobody can click them.
+    expect(page.querySelectorAll('.ghost[aria-hidden]')).toHaveLength(1);
+    all.find(({ options }) => options.fill === 'forwards')!.onfinish!();
+    expect(page.querySelectorAll('.ghost')).toHaveLength(0);
+    // The same size and the same name: only a sign is another one, and nothing moves.
+    const before = all.length;
+    post({ ...island({ ...views.island.agents, v: 60 }), box: boxOf(400, 300) });
+    expect(all).toHaveLength(before);
+    // Only what the compositor does alone, once.
+    for (const { frames, options } of all) {
+      expect(frames.flatMap(Object.keys).filter((key) => key !== 'transform' && key !== 'opacity')).toEqual([]);
+      expect([options.iterations, Number(options.duration) <= 200]).toEqual([undefined, true]);
+    }
   });
 
   it('is only the shape while a chat lies on the island, and says that this is on the screen', async () => {
     const page = await open('island');
     post(island(views.island.ask));
     said = [];
-    post({ ...island(views.island.chat), path: 'M1 1', box: { x: 20, y: 8, width: 400, height: 560 } });
-    expect([page.querySelector('#view')!.childElementCount, outline().getAttribute('d')]).toEqual([0, 'M1 1']);
+    post({ ...island(views.island.chat), box: { x: 20, y: 0, width: 400, height: 560 } });
+    expect([page.querySelector('#view')!.childElementCount, ...sizeOf(page)]).toEqual([0, '20px', '400px', '560px']);
     expect(said).toEqual([{ what: 'drawn', v: 11 }] satisfies IslandWord[]);
     post(island({ ...views.island.rest, v: 12 }));
     expect(by(page, 'desk-pill')).toHaveLength(1);
@@ -288,9 +400,9 @@ describe('the pages of the dock and the island', () => {
     const page = await open('island');
     post(island(views.island.rest));
     said = [];
-    post({ ...island({ ...views.island.control, chat: true, v: 13 }), box: { x: 20, y: 8, width: 400, height: 560 } });
-    expect([document.body.className, at('control-pill')!.textContent]).toEqual(['is-growing has-chat', 'Claude używa: Notatnik']);
-    expect(page.getElementById('view')!.style.clipPath).toBe('inset(8px calc(100% - 420px) calc(100% - 568px) 20px round 20px)');
+    post({ ...island({ ...views.island.control, chat: true, v: 13 }), box: { x: 20, y: 0, width: 400, height: 560 } });
+    expect([document.body.className, at('control-pill')!.textContent]).toEqual(['has-chat', 'Claude używa: Notatnik']);
+    expect(sizeOf(page)).toEqual(['20px', '400px', '560px']);
     click(at('control-stop'));
     expect(said).toEqual([{ what: 'drawn', v: 13 }, { what: 'stop' }] satisfies IslandWord[]);
     vi.restoreAllMocks();
@@ -473,18 +585,9 @@ describe('the pages of the dock and the island', () => {
       expect(by(page, 'desk-pill')[0].textContent).toBe(view.title || `+${view.more}`);
     }
     const css = read('src/renderer/src/desk/surface.css');
+    // The outline of the dock is painted by its own rule: the signs of the island lie inside of a shape too.
+    expect(page.querySelector('#shape .sign path')!.matches(/([^\n{}]*#shape path) \{ fill/.exec(css)![1])).toBe(false);
     expect(css).toMatch(/\.sign \{ flex: none; display: block; width: 16px; height: 16px;/);
-  });
-
-  it('asleep behind a window it is only its line, and the pill again without being drawn anew', async () => {
-    const page = await open('island');
-    said = [];
-    post(island(views.island.tucked));
-    expect([page.documentElement.classList.contains('is-tucked'), said]).toEqual([true, []]);
-    const pill = by(page, 'desk-pill')[0];
-    post(island({ ...views.island.tucked, tucked: undefined }));
-    expect([page.documentElement.classList.contains('is-tucked'), by(page, 'desk-pill')[0] === pill]).toEqual([false, true]);
-    expect(said.at(-1)).toEqual({ what: 'drawn', v: 14 } satisfies IslandWord);
   });
 
   it.each(['dock', 'island'] as const)('%s: comes with its first view, goes with the word of Rust, and comes the same way again', async (page) => {
@@ -523,7 +626,7 @@ describe('the pages of the dock and the island', () => {
   it('has one way in and out of 180 ms, and none for whoever wants no motion', () => {
     const [surface, own] = ['surface', 'island'].map((file) => read(`src/renderer/src/desk/${file}.css`));
     expect(surface).toContain('body { transition: opacity 180ms var(--ease-standard), transform 180ms var(--ease-standard); }');
-    expect(own).toContain('body.is-away { transform: scale(.94); }');
+    expect(own).toContain('body.is-away { transform: translateY(-12px); }');
     expect(surface).toContain('@media (prefers-reduced-motion: reduce) { body { transition: none; } }');
     expect(own.slice(own.lastIndexOf('prefers-reduced-motion'))).toContain('body.is-away { transform: none; }');
   });
@@ -545,6 +648,29 @@ describe('the pages of the dock and the island', () => {
     expect(page.querySelector('.rest')?.textContent).toBe('i jeszcze 3');
   });
 
+  it('stops the agent of a row with a button beside it, never inside it', async () => {
+    const page = await open('island');
+    post(island(views.island.agents));
+    const [stop, ...others] = by(page, 'desk-halt');
+    expect([stop.getAttribute('aria-label'), others.length, stop.parentElement!.closest('button')]).toEqual(['Zatrzymaj: Claude Code', 0, null]);
+    said = [];
+    click(stop);
+    expect(said).toEqual([{ what: 'halt', row: 0 }] satisfies IslandWord[]);
+  });
+
+  it('has the last chats, the limits, what is planned and the way on when nobody works', async () => {
+    const page = await open('island');
+    post(island(views.island.quiet));
+    expect(by(page, 'desk-row').map((node) => node.getAttribute('aria-label'))).toEqual(['Recenzent: Koszyk liczy już rabaty., Nieprzeczytane: 2', 'Claude Code: Raport jest w folderze.']);
+    expect(page.querySelector('.row .count')?.textContent).toBe('2');
+    expect([...page.querySelectorAll('.fact')].map((node) => node.textContent)).toEqual(['Limit Claude Code86%, do 18:30', 'ZaplanowanePrzegląd zmian, jutro 09:00']);
+    said = [];
+    by(page, 'desk-tool').forEach(click);
+    expect(said).toEqual([{ what: 'open', row: 2 }, { what: 'open', row: 3 }] satisfies IslandWord[]);
+    post(island(views.island.unread));
+    expect([by(page, 'desk-pill')[0].getAttribute('aria-label'), page.querySelector('.pill .count')?.textContent]).toEqual(['Nieprzeczytane: 3', '3']);
+  });
+
   it('has the menu where the card was: under its head, with the button that opened it', async () => {
     const page = await open('island');
     post(island(views.island.menu));
@@ -555,15 +681,6 @@ describe('the pages of the dock and the island', () => {
     // Without a name there is no head to keep.
     post(island({ ...views.island.menu, v: 10, title: '', menu: undefined }));
     expect(by(page, 'desk-more')).toHaveLength(0);
-  });
-
-  it('can be hidden from a pill that has no card', async () => {
-    const page = await open('island');
-    post(island(views.island.touched));
-    said = [];
-    click(by(page, 'desk-more')[0]);
-    click(by(page, 'desk-pill')[0]);
-    expect(said).toEqual([{ what: 'menu' }, { what: 'open' }] satisfies IslandWord[]);
   });
 
   it('says in which language it speaks', async () => {
@@ -611,7 +728,7 @@ describe('the pages of the dock and the island', () => {
 
   it('stands still: nothing on the desktop turns, fades or repeats', () => {
     for (const file of readdirSync(join(root, 'src/renderer/src/desk'))) {
-      expect(read(`src/renderer/src/desk/${file}`), file).not.toMatch(/@keyframes|animation\s*:|setInterval|\.animate\(/);
+      expect(read(`src/renderer/src/desk/${file}`), file).not.toMatch(/@keyframes|animation\s*:|setInterval|iterations|transition:[^;]*(\bd\b|clip-path)/);
     }
   });
 });

@@ -66,9 +66,7 @@ impl Cuts {
             None => (before, now + BACK_MS),
         };
         let Some(from) = from.filter(|from| shrinks(kind, from, &next)) else { return next.rects };
-        // The line at the edge lies over the pill it was, and is there from the beginning.
-        let is_beside = kind.is_island() && next.shape.spot[1] < from.shape.spot[1];
-        let seen = if is_beside { Arc::new([&from.rects[..], &next.rects[..]].concat()) } else { from.rects.clone() };
+        let seen = from.rects.clone();
         self.waiting.insert(kind, Cut { at, from, to: next.rects });
         seen
     }

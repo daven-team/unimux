@@ -1,11 +1,14 @@
 /** The island: a small pill at rest or with one line of news, and the card it opens to under the pointer. */
-import type { DeskFace, IslandButton, IslandCard, IslandView, IslandWord } from '../../../shared/desk';
+import type { DeskFace, IslandButton, IslandCard, IslandRow, IslandView, IslandWord } from '../../../shared/desk';
 import logo from '../../../../resources/icon-64.png';
+import { reveal, run } from './reveal';
 import { button, el, face, listen, mark, say, sign } from './surface';
 import './island.css';
 
 const tell = (word: IslandWord): void => say(word);
 const root = document.getElementById('view')!;
+const shape = document.getElementById('shape')!;
+const showBox = reveal(shape, document.getElementById('end')!, root);
 
 /** Who already has a face in the view that is drawn: the same agent may be in it twice. */
 let placed: string[] = [];
@@ -46,12 +49,16 @@ const more = (label: string): HTMLElement => {
   return node;
 };
 
+/** Answers nobody read. Whoever draws it says it in words too. */
+const unread = (count: number | undefined): HTMLElement | null => (count ? mark('done', count) : null);
+
 function pill(view: IslandView): HTMLElement {
-  const { title, word, state, kind, menu } = view;
+  const { title, word, state, kind } = view;
   // Without words it is ours: the mark of unimux says whose faces they are.
   const parts = some(
     (!title || kind === 'rest' || kind === 'control') && own(),
-    view.faces.length > 0 && faces(view, 24),
+    view.faces.length > 0 && faces(view, 20),
+    unread(view.count),
     // A face has it beside it; a workflow has none.
     state && !view.faces.some((one) => one.sign) && mark(state),
     title && el('span', word ? 'title' : 'title is-whole', title),
@@ -71,9 +78,7 @@ function pill(view: IslandView): HTMLElement {
     end.setAttribute('data-testid', 'control-stop');
     return el('div', 'with-stop', node, end);
   }
-  if (!menu) return node;
-  // At rest the button lies between the logo and the face, which make room for it.
-  return el('div', kind === 'rest' ? 'with-more is-rest' : 'with-more', node, more(menu));
+  return node;
 }
 
 function answer(card: IslandCard, { n, label, hint, kind }: IslandButton): HTMLElement {
@@ -102,26 +107,41 @@ function request(card: IslandCard): Node[] {
   );
 }
 
+function line({ row, face: one, title, line: text, word, count, stop }: IslandRow): HTMLElement {
+  const parts = some(one && faceOf(one, 24), el('span', 'title', title), text && el('span', 'line quiet', text), one?.sign && sign(one.sign), unread(count));
+  const said = [text, word].filter(Boolean).join(', ');
+  const node = button('row', said ? `${title}: ${said}` : title, () => tell({ what: 'open', row }), ...parts);
+  node.setAttribute('data-testid', 'desk-row');
+  if (!stop) return node;
+  const halt = button('halt', `${stop}: ${title}`, () => tell({ what: 'halt', row }), stop);
+  halt.setAttribute('data-testid', 'desk-halt');
+  return el('div', 'with-halt', node, halt);
+}
+
 function open(view: IslandView): HTMLElement {
-  const { kind, title, place, card, rest, menu } = view;
-  const isMenu = kind === 'rest';
+  const { kind, title, place, card, rest, menu, facts = [], tools = [] } = view;
+  // Only its menu has neither a request nor a way on.
+  const isMenu = kind === 'rest' && !tools.length;
   // The menu of a pill without a name is only its rows.
   const isSmall = isMenu && !title;
   const head = !isSmall && el('header', 'head', ...some(
-    kind !== 'working' && view.faces.length > 0 && faces(view, 28),
+    view.faces.length > 0 && faces(view, 28),
     el('strong', 'title', title),
     place && el('span', 'place quiet', place),
     menu && more(menu),
   ));
-  const rows = (view.rows ?? []).map(({ row, face: one, title: name, line, word }) => {
-    const parts = some(one && faceOf(one, 24), el('span', 'title', name), line && el('span', 'line quiet', line), one?.sign && sign(one.sign));
-    const said = [line, word].filter(Boolean).join(', ');
-    const node = button('row', said ? `${name}: ${said}` : name, () => tell({ what: 'open', row }), ...parts);
-    node.setAttribute('data-testid', 'desk-row');
-    return node;
-  });
+  const rows = (view.rows ?? []).map(line);
   const list = rows.length > 0 && el('div', 'rows', ...rows);
-  const node = el('article', ['card', isMenu && 'is-menu', isSmall && 'is-small'].filter(Boolean).join(' '), ...some(head, ...(card ? request(card) : []), list, rest && el('p', 'rest quiet', rest)));
+  const said = facts.map((fact) => el('p', 'fact', el('span', 'quiet', fact.title), el('span', 'line', fact.line)));
+  const ways = tools.map(({ row, title: name }) => {
+    const way = button('tool', name, () => tell({ what: 'open', row }), name);
+    way.setAttribute('data-testid', 'desk-tool');
+    return way;
+  });
+  const node = el('article', ['card', isMenu && 'is-menu', isSmall && 'is-small'].filter(Boolean).join(' '), ...some(
+    head, ...(card ? request(card) : []), list, rest && el('p', 'rest quiet', rest),
+    said.length > 0 && el('div', 'facts', ...said), ways.length > 0 && el('footer', 'tools', ...ways),
+  ));
   node.setAttribute('data-testid', 'desk-card');
   if (kind === 'ready') {
     // An answer opens wherever it is clicked, but not where a button does something else.
@@ -134,6 +154,7 @@ function open(view: IslandView): HTMLElement {
 const page = document.documentElement;
 let drawn = -1;
 let node: HTMLElement | undefined;
+let last: IslandView | undefined;
 /** When the panel last changed, and where the pointer was last seen on it. */
 let changedAt = 0;
 let pointer = '';
@@ -145,17 +166,29 @@ const SETTLED_MS = 500;
 /** Rust hears that `v` is on the screen: its buttons count from then on. */
 const isOnScreen = (v: number): void => { requestAnimationFrame(() => requestAnimationFrame(() => tell({ what: 'drawn', v }))); };
 
+/** The old words go while the new ones come. What only changed in its place is there at once. */
+function turn(view: IslandView): void {
+  const [old, was, next] = [node, last, view.open ? open(view) : pill(view)];
+  [node, last] = [next, view];
+  const isOther = was && (was.open !== view.open || was.kind !== view.kind || was.title !== view.title);
+  const goes = old && isOther && !document.body.classList.contains('is-new') && run(old, [{ opacity: 1 }, { opacity: 0 }], { duration: 90, fill: 'forwards' });
+  if (!goes) return root.replaceChildren(next);
+  const ghost = el('div', 'ghost', old);
+  ghost.setAttribute('aria-hidden', 'true');
+  goes.onfinish = () => ghost.remove();
+  root.replaceChildren(next, ghost);
+  run(next, [{ opacity: 0 }, { opacity: 1 }], { duration: 140, delay: 30, fill: 'backwards' });
+}
+
 listen<IslandView>('desk:island', (view, { box }) => {
   if (view.lang) page.lang = view.lang;
   placed = [];
-  const { width, height, x, y } = box;
-  // From the left and the top alone: on a display of another scale the page hears of its shape before it has its new size.
-  root.style.clipPath = `inset(${y}px calc(100% - ${x + width}px) calc(100% - ${y + height}px) ${x}px round ${Math.min(height / 2, 20)}px)`;
+  const { width, height } = box;
+  showBox(box, !document.body.classList.contains('is-new'));
   // The window of the chat lies on it: here is only the shape, and above the chat who uses a program.
   document.body.classList.toggle('has-chat', view.chat === true);
-  page.classList.toggle('is-tucked', view.tucked === true);
   if (view.chat) {
-    [drawn, node] = [view.v, undefined];
+    [drawn, node, last] = [view.v, undefined, undefined];
     root.replaceChildren(...some(view.kind === 'control' && pill(view)));
     isOnScreen(view.v);
     return true;
@@ -164,14 +197,11 @@ listen<IslandView>('desk:island', (view, { box }) => {
   if (view.v !== drawn || !node) {
     drawn = view.v;
     hasMoved = false;
-    node = view.open ? open(view) : pill(view);
-    root.replaceChildren(node);
+    turn(view);
   }
-  // Behind a window only its handle is there, and nothing of the view.
-  if (view.tucked) return true;
   changedAt = performance.now();
   // Its own size, and not the one it has on its way in, where all of it is still smaller.
-  const needs = getComputedStyle(node);
+  const needs = getComputedStyle(node!);
   const [wide, high] = [needs.width, needs.height].map((length) => Math.ceil(parseFloat(length) || 0));
   const size = { width: wide, height: high };
   if (size.width !== width || size.height !== height) tell({ what: 'size', v: view.v, ...size });
