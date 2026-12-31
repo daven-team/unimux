@@ -32,7 +32,7 @@ fn stays(url: &tauri::Url) -> bool {
 /// The small chat starts a chat with an agent as the agent is: the level, the model and the folder are chosen in the main
 /// window.
 pub fn limit_start(request: &mut Value) {
-    const MAY_SAY: [&str; 6] = ["threadId", "agentRef", "provider", "projectId", "title", "initialMessage"];
+    const MAY_SAY: [&str; 7] = ["threadId", "agentRef", "provider", "projectId", "title", "initialMessage", "place"];
     if let Some(request) = request.as_object_mut() {
         request.retain(|key, _| MAY_SAY.contains(&key.as_str()));
     }
@@ -110,13 +110,16 @@ mod tests {
     #[test]
     fn it_cannot_start_an_agent_with_more_rights() {
         let mut request = serde_json::json!({
-            "agentRef": "builtin:claude", "projectId": "p", "initialMessage": { "text": "hi" },
+            "agentRef": "builtin:claude", "projectId": "p", "initialMessage": { "text": "hi" }, "place": "main",
             "permission": "full", "model": "x", "cwd": "C:/", "automation": {},
         });
         limit_start(&mut request);
         assert_eq!(
             request,
-            serde_json::json!({ "agentRef": "builtin:claude", "projectId": "p", "initialMessage": { "text": "hi" } })
+            serde_json::json!({
+                "agentRef": "builtin:claude", "projectId": "p", "initialMessage": { "text": "hi" }, "place": "main",
+            }),
+            "it still begins the main chat"
         );
     }
 }
