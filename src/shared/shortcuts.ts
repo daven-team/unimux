@@ -253,9 +253,11 @@ export const SHORTCUTS = [
     id: 'terminal.zoom', label: 'Powiększ lub pomniejsz czcionkę komórki', group: 'terminal', scope: 'terminal-passthrough', default: null, rebindable: false,
     fixedText: 'Mod+Wheel', reason: 'To kółko myszy z przytrzymanym klawiszem, a nie skrót klawiszowy.',
   },
-  // 1.3.1: no keys of their own; the palette has them, and Settings gives them one.
+  // 1.3.1: the palette has them all. Those with a default leave it to a user's key (GIVES_WAY); Settings gives the others one.
   { id: 'terminals.search', label: 'Szukaj we wszystkich terminalach', group: 'terminal', scope: 'global', default: null, rebindable: true },
-  { id: 'cell.previous', label: 'Wróć do poprzedniej komórki', group: 'grid', scope: 'global', default: null, rebindable: true },
+  { id: 'cell.previous', label: 'Wróć do poprzedniej komórki', group: 'grid', scope: 'global', default: 'Mod+Alt+Backspace', rebindable: true },
+  { id: 'cell.spotlight', label: 'Duża komórka, reszta obok', group: 'grid', scope: 'global', default: 'Mod+Alt+Home', rebindable: true },
+  { id: 'prompts.recent', label: 'Moje ostatnie prompty', group: 'general', scope: 'global', default: 'Mod+Alt+Insert', rebindable: true },
   { id: 'terminal.copyLast', label: 'Kopiuj ostatnią odpowiedź lub wynik polecenia', group: 'terminal', scope: 'cell', default: null, rebindable: true, terminalOnly: true },
   { id: 'terminal.prevCommand', label: 'Przewiń do poprzedniego polecenia', group: 'terminal', scope: 'cell', default: null, rebindable: true, terminalOnly: true },
   { id: 'terminal.nextCommand', label: 'Przewiń do następnego polecenia', group: 'terminal', scope: 'cell', default: null, rebindable: true, terminalOnly: true },
@@ -425,7 +427,8 @@ export function resolveShortcuts(raw: unknown, platform: AppPlatform, defs: read
       for (let i = 0; i < j; i++) {
         const [a, ca] = list[i], [b, cb] = list[j];
         if (!ca || !cb || !sameCombo(ca, cb) || !scopesOverlap(a.scope, b.scope)) continue;
-        if (GIVES_WAY.has(b.id) && candidates.has(a.id) && !candidates.has(b.id)) { candidates.set(b.id, null); isNewKeyDropped = true; break search; }
+        const yields = [[a, b], [b, a]].find(([mine, other]) => GIVES_WAY.has(mine.id) && !candidates.has(mine.id) && candidates.has(other.id))?.[0];
+        if (yields) { candidates.set(yields.id, null); isNewKeyDropped = true; break search; }
         victim = candidates.has(b.id) ? b : candidates.has(a.id) ? a : null;
         other = victim === b ? a.id : b.id;
         if (victim) break search;
@@ -486,8 +489,8 @@ export const normalizeShortcutOverrides = (raw: unknown, platform: AppPlatform):
 
 /** The key of the Agent / CLI mode switch (1.3.0). */
 export const MODE_SHORTCUT = 'mode.toggle';
-/** New in 1.3.0: a key that a user of 1.2.8 chose for something else stays, and these have none then. */
-const GIVES_WAY: ReadonlySet<string> = new Set([MODE_SHORTCUT, 'voice.dictate']);
+/** New in 1.3.0 and 1.3.1: a key that the user chose for something else before stays, and these have none then. */
+const GIVES_WAY: ReadonlySet<string> = new Set([MODE_SHORTCUT, 'voice.dictate', 'cell.previous', 'cell.spotlight', 'prompts.recent']);
 
 /** What the settings hold for these overrides: 1.2.8 drops the mode key from them, so `modeToggleKey` has a copy of it. */
 export const shortcutSettings = (overrides: Overrides): { shortcuts: Overrides; modeToggleKey: string | null | undefined } =>

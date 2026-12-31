@@ -46,8 +46,8 @@ export async function checkAlerts(page) {
   await main.recorded('notify');
 
   await click('mode-switch-agent');
-  // Right after the start the list has no agents yet.
-  await waitFor(page, `!!document.querySelector(${js(tidStart('agent-item-'))})`, 30000, 'the agents in the list');
+  // Right after the start nobody knows yet whether there are agents.
+  await waitFor(page, `!!document.querySelector(${js(`${tidStart('agent-item-')}, ${tid('no-agents-yet')}`)})`, 30000, 'the agents in the list, or that there are none');
   await click('list-new');
   await click('list-new-chat-builtin-claude');
   await waitFor(page, `!!${element('chat-composer')}`, 15000, 'the composer');

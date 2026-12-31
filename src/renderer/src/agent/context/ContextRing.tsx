@@ -12,7 +12,7 @@ import { Popover } from '../../ui/Popover';
 import { UsedRing } from '../../ui/Ring';
 import { agentTransportOf } from '../composerLogic';
 import { composerFieldOf } from '../composerField';
-import { askNewChat } from '../newChat';
+import { askNewChat, newChatLabel } from '../newChat';
 import { isStarting, useThread } from '../threadIndex';
 import { hasAnswered } from '../threadModel';
 import { useThreadValue } from '../threadStore';
@@ -140,7 +140,7 @@ function ContextCard({ id, threadId, context, anchor, onClose }: CardProps) {
                 disabled={isWorking || !isAnswered} onClick={compact}
               />
             )}
-            <ItemButton density="line" iconRight={null} media={<Icon name="chat-plus" size={16} />} title={tr('Nowy czat')} testId="chat-context-new" onClick={begin} />
+            <ItemButton density="line" iconRight={null} media={<Icon name="chat-plus" size={16} />} title={newChatLabel(thread)} testId="chat-context-new" onClick={begin} />
           </>
         )}
       </div>

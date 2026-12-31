@@ -6,7 +6,8 @@
 // have added, removed or reordered projects meanwhile): unknown ids are dropped, a project in two folders stays in the first,
 // projects and folders the order does not name come last. Every change writes the tree back and reorders `projects` to the
 // flattened panel order, so the other lists that follow `projects` (the grid strip, search) show the same order.
-import type { AppState, Project, ProjectFolder } from './types';
+import { foldText } from './noteTools';
+import type { AppState, Project, ProjectFolder, Tab } from './types';
 const uid = () => globalThis.crypto.randomUUID();
 
 export type TreeItem =
@@ -44,6 +45,32 @@ export function projectTree(s: Pick<AppState, 'projects' | 'projectFolders' | 's
   for (const [id, folder] of folders) if (!used.has(id)) out.push(folder);
   for (const p of s.projects) if (!placed.has(p.id)) out.push({ kind: 'project', project: p });
   return out;
+}
+
+/** Whether a name has the words of a search in it, whatever the case and the accents; null while nothing is asked for. */
+function matcher(query: string): ((name: string) => boolean) | null {
+  const wanted = foldText(query.trim());
+  return wanted ? (name) => foldText(name).includes(wanted) : null;
+}
+
+/** The grids of a project a search found by their own names; null when it found none (the project itself was meant) or nothing is asked for. */
+export function searchTabs(project: Project, query: string): Tab[] | null {
+  const matches = matcher(query);
+  const found = matches ? project.tabs.filter((t) => matches(t.name)) : [];
+  return found.length ? found : null;
+}
+
+/** What a search leaves of the tree: the projects found by their name or by a grid of theirs, and all of a folder found by its name. */
+export function searchTree(tree: TreeItem[], query: string): TreeItem[] {
+  const matches = matcher(query);
+  if (!matches) return tree;
+  const has = (p: Project) => matches(p.name) || p.tabs.some((t) => matches(t.name));
+  return tree.flatMap((item): TreeItem[] => {
+    if (item.kind === 'project') return has(item.project) ? [item] : [];
+    if (matches(item.folder.name)) return [item];
+    const projects = item.projects.filter(has);
+    return projects.length ? [{ ...item, projects }] : [];
+  });
 }
 
 /** Project ids in panel order. */

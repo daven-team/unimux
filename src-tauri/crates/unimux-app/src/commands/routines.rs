@@ -111,10 +111,10 @@ fn register_workflows(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
     r.invoke("workflows:save", move |call| {
         let weak = weak.clone();
         async move {
-            let workflow: Value = call.arg_as(0)?;
+            let (workflow, goes_on): (Value, Option<u32>) = (call.arg_as(0)?, call.arg_as(1)?);
             let save = move |s: &RoutineService| {
                 let parsed = serde_json::from_value::<Workflow>(workflow).map_err(|_| WORKFLOW_NOT_SAVED.to_string());
-                match parsed.and_then(|workflow| s.workflows.save(workflow)) {
+                match parsed.and_then(|workflow| s.workflows.save_over(workflow, goes_on)) {
                     Ok(workflow) => json!({ "ok": true, "workflow": workflow }),
                     Err(error) => json!({ "ok": false, "error": error }),
                 }
@@ -200,11 +200,11 @@ fn register_workflows(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
         let weak = weak.clone();
         async move {
             let run_id: String = call.arg_as(0)?;
-            let workflows = with_service(&weak, |s| s.workflows.clone()).await.map_err(|e| call.fail(e))?;
-            Ok(match workflows.retry(&run_id).await {
+            let retry = move |s: &RoutineService| match s.workflows.retry(&run_id) {
                 Ok(()) => json!({ "ok": true }),
                 Err(error) => json!({ "ok": false, "error": error }),
-            })
+            };
+            with_service(&weak, retry).await.map_err(|e| call.fail(e))
         }
     });
 

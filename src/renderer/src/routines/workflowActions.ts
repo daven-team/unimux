@@ -7,8 +7,9 @@ export type SaveAnswer = { ok: boolean; error?: string; workflow?: Workflow };
 export const newWorkflow = (projectId: string): Workflow =>
   ({ id: '', name: '', projectId, version: 0, steps: [], trigger: 'manual', inputs: [], updatedAt: 0 });
 
-export const saveWorkflow = (workflow: Workflow): Promise<SaveAnswer> =>
-  window.mc.workflows.save(workflow).catch(() => ({ ok: false, error: 'Nie udało się zapisać automatyzacji.' }));
+/** `goesOn`: the version that this save takes the place of, for one that saves by itself (`WorkflowsApi.save`). */
+export const saveWorkflow = (workflow: Workflow, goesOn?: number): Promise<SaveAnswer> =>
+  (goesOn === undefined ? window.mc.workflows.save(workflow) : window.mc.workflows.save(workflow, goesOn)).catch(() => ({ ok: false, error: 'Nie udało się zapisać automatyzacji.' }));
 
 const saved = (workflow: Workflow): Promise<boolean> => told(errorOf(() => saveWorkflow(workflow), 'Nie udało się zapisać automatyzacji.'));
 
@@ -23,6 +24,20 @@ export const removeWorkflow = (id: string): Promise<boolean> => told(errorOf(() 
 
 export const startWorkflow = (id: string, vars: Record<string, string>): Promise<boolean> =>
   told(errorOf(() => window.mc.workflows.run(id, vars), 'Nie udało się uruchomić automatyzacji.'));
+
+/** Tries one step. The names of the variables that nobody gave, or null when it was started or could not be, which is said. */
+export async function tryStep(id: string, stepId: string, vars?: Record<string, string>): Promise<{ hasStarted: boolean; missing: string[] | null }> {
+  let missing: string[] | null = null;
+  const hasStarted = await told(errorOf(async () => {
+    const answer = await window.mc.workflows.runStep(id, stepId, vars);
+    if (!answer.ok && answer.missing?.length) { missing = answer.missing; return { ok: true }; }
+    return answer;
+  }, 'Nie udało się uruchomić automatyzacji.'));
+  return { hasStarted: hasStarted && missing === null, missing };
+}
+
+/** Goes on with a failed run from the step that failed. */
+export const retryRun = (runId: string): Promise<boolean> => told(errorOf(() => window.mc.workflows.retry(runId), 'Nie udało się uruchomić automatyzacji.'));
 
 export const cancelRun = (runId: string): Promise<boolean> => told(errorOf(() => window.mc.workflows.cancel(runId), 'To uruchomienie już się zakończyło.'));
 

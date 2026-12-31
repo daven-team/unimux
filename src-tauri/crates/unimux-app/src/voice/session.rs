@@ -10,7 +10,7 @@ use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use unimux_ipc::Scope;
-use unimux_voice::{Fault, HearModel, Pack, Speech};
+use unimux_voice::{Fault, HearModel, Pack, SAMPLE, Speech};
 
 use crate::context::AppContext;
 
@@ -32,6 +32,25 @@ pub enum Use {
     Talk,
     /// Settings read the list of microphones: the page may open one, and no sound goes anywhere.
     Microphones,
+    /// An answer is read aloud. Nothing hears.
+    Read,
+}
+
+impl Use {
+    /// The files it cannot do without.
+    pub fn needs(self, hear: HearModel, speech: &Speech) -> Vec<Pack> {
+        match self {
+            Use::Dictation => vec![hear.pack(speech)],
+            Use::Talk => vec![hear.pack(speech), Pack::Supertonic],
+            Use::Read => vec![Pack::Supertonic],
+            Use::Microphones => Vec::new(),
+        }
+    }
+
+    /// Whether the engine hears for it, and so has a session too.
+    pub fn hears(self) -> bool {
+        matches!(self, Use::Dictation | Use::Talk)
+    }
 }
 
 /// The engine is started again after it broke down; one that breaks down again at once is given up.
@@ -45,7 +64,8 @@ struct Session {
     /// The window that may use it.
     label: String,
     what: Use,
-    hear: HearModel,
+    /// The files it needs.
+    packs: Vec<Pack>,
     has_key: bool,
     /// How often in a row the engine broke down.
     breaks: u32,
@@ -63,13 +83,13 @@ pub struct Sessions {
 
 impl Sessions {
     /// Takes the one place.
-    fn begin(&self, label: &str, what: Use, hear: HearModel) -> Result<u64, Fault> {
+    fn begin(&self, label: &str, what: Use, packs: Vec<Pack>) -> Result<u64, Fault> {
         let mut all = self.all.lock();
         if all.iter().any(|s| !s.is_left) {
             return Err(Fault::Busy);
         }
         let id = self.last.fetch_add(1, Ordering::Relaxed) + 1;
-        all.push(Session { id, label: label.into(), what, hear, has_key: false, breaks: 0, is_left: false });
+        all.push(Session { id, label: label.into(), what, packs, has_key: false, breaks: 0, is_left: false });
         Ok(id)
     }
 
@@ -85,16 +105,12 @@ impl Sessions {
 
     /// The window that may hear the microphone now.
     pub fn window(&self) -> Option<String> {
-        self.all.lock().iter().find(|s| !s.is_left).map(|s| s.label.clone())
+        self.all.lock().iter().find(|s| !s.is_left && s.what != Use::Read).map(|s| s.label.clone())
     }
 
     /// Whether a session needs these files.
     pub fn uses(&self, pack: Pack) -> bool {
-        self.all.lock().iter().any(|s| match s.what {
-            Use::Dictation => Pack::from(s.hear) == pack,
-            Use::Talk => Pack::from(s.hear) == pack || pack == Pack::Supertonic,
-            Use::Microphones => false,
-        })
+        self.all.lock().iter().any(|s| s.packs.contains(&pack))
     }
 
     fn end(&self, is_it: impl Fn(&Session) -> bool) -> Option<Session> {
@@ -133,12 +149,13 @@ pub async fn open(ctx: &Arc<AppContext>, label: &str, what: Use, speech: Speech)
     }
     let settings = super::Settings::of(ctx);
     let sessions = &ctx.voice.sessions;
-    let id = sessions.begin(label, what, settings.hear)?;
-    if what == Use::Microphones {
+    let hear = settings.hear(&speech);
+    let id = sessions.begin(label, what, what.needs(hear, &speech))?;
+    if !what.hears() {
         return Ok((id, None));
     }
     let engine = ctx.voice.engine();
-    if let Err(fault) = engine.open(id, settings.hear, speech).await {
+    if let Err(fault) = engine.open(id, hear, speech, what == Use::Talk).await {
         sessions.end(|s| s.id == id);
         return Err(fault);
     }
@@ -167,8 +184,10 @@ pub fn close(ctx: &Arc<AppContext>, id: u64, label: &str) {
 }
 
 fn clear(ctx: &Arc<AppContext>, session: &Session) {
-    if session.what != Use::Microphones {
-        ctx.voice.engine().close(session.id);
+    match session.what {
+        Use::Dictation | Use::Talk => ctx.voice.engine().close(session.id),
+        Use::Read => ctx.voice.engine().hush(SAMPLE),
+        Use::Microphones => {}
     }
     if session.has_key {
         super::key::give_back(ctx);
@@ -226,16 +245,22 @@ mod tests {
     fn one_session_at_a_time_and_only_for_its_window() {
         let sessions = Sessions::default();
         assert_eq!((sessions.window(), sessions.of(0, "main")), (None, Err(Fault::Gone)));
-        let id = sessions.begin("main", Use::Dictation, HearModel::Redux).unwrap();
+        let id = sessions.begin("main", Use::Dictation, Use::Dictation.needs(HearModel::Redux, &Speech::auto())).unwrap();
         assert_ne!(id, unimux_voice::SAMPLE);
-        assert_eq!(sessions.begin("desk-chat", Use::Dictation, HearModel::Redux), Err(Fault::Busy));
-        assert_eq!(sessions.begin("main", Use::Microphones, HearModel::Redux), Err(Fault::Busy));
+        assert_eq!(
+            sessions.begin("desk-chat", Use::Dictation, Use::Dictation.needs(HearModel::Redux, &Speech::auto())),
+            Err(Fault::Busy)
+        );
+        assert_eq!(
+            sessions.begin("main", Use::Microphones, Use::Microphones.needs(HearModel::Redux, &Speech::auto())),
+            Err(Fault::Busy)
+        );
         assert_eq!((sessions.of(id, "main"), sessions.of(id, "desk-chat")), (Ok(Use::Dictation), Err(Fault::Gone)));
         assert_eq!(sessions.window().as_deref(), Some("main"));
         assert_eq!([Pack::Ultra, Pack::Redux, Pack::Supertonic].map(|p| sessions.uses(p)), [false, true, false]);
         assert!(sessions.end(|s| s.label == "desk-chat").is_none());
         assert!(sessions.end(|s| s.label == "main").is_some());
-        let next = sessions.begin("main", Use::Talk, HearModel::Ultra).unwrap();
+        let next = sessions.begin("main", Use::Talk, Use::Talk.needs(HearModel::Ultra, &Speech::auto())).unwrap();
         assert!(next > id, "a number never comes again");
         assert_eq!(sessions.of(id, "main"), Err(Fault::Gone));
         assert_eq!([Pack::Ultra, Pack::Redux, Pack::Supertonic].map(|p| sessions.uses(p)), [true, false, true]);
@@ -244,12 +269,12 @@ mod tests {
     #[test]
     fn a_hidden_dictation_keeps_its_text_but_hears_nothing_and_makes_room() {
         let sessions = Sessions::default();
-        let id = sessions.begin("desk-chat", Use::Dictation, HearModel::Ultra).unwrap();
+        let id = sessions.begin("desk-chat", Use::Dictation, Use::Dictation.needs(HearModel::Ultra, &Speech::auto())).unwrap();
         assert_eq!((sessions.leave("main"), sessions.leave("desk-chat"), sessions.leave("desk-chat")), (None, Some(id), None));
         assert_eq!((sessions.hears(id), sessions.window()), (false, None));
         assert_eq!(sessions.of(id, "desk-chat"), Ok(Use::Dictation));
         assert!(sessions.uses(Pack::Ultra), "its model may not go yet");
-        let next = sessions.begin("main", Use::Talk, HearModel::Ultra).unwrap();
+        let next = sessions.begin("main", Use::Talk, Use::Talk.needs(HearModel::Ultra, &Speech::auto())).unwrap();
         assert_eq!((sessions.hears(next), sessions.window().as_deref()), (true, Some("main")));
         assert_eq!(sessions.leave("main"), None, "a conversation just ends");
     }
@@ -257,7 +282,7 @@ mod tests {
     #[test]
     fn the_engine_may_break_down_once() {
         let sessions = Sessions::default();
-        let id = sessions.begin("main", Use::Talk, HearModel::Ultra).unwrap();
+        let id = sessions.begin("main", Use::Talk, Use::Talk.needs(HearModel::Ultra, &Speech::auto())).unwrap();
         let told = [true, false, true, true].map(|is_broken| sessions.note(id, is_broken));
         assert_eq!(told, [false, false, false, true]);
         assert!(!sessions.note(id + 1, true), "of a session that has ended");

@@ -24,6 +24,9 @@
 .rail-tile:focus-visible { outline: 1px solid var(--focus-line); outline-offset: -1px; box-shadow: var(--focus-ring); }
 .rail-tile[aria-disabled="true"], .rail-tile[aria-disabled="true"]:hover { background: transparent; color: var(--text-secondary); opacity: .4; cursor: default; }
 
+/* The limit rings and the gear under them; RAIL_GEAR_PX (shared/railLayout.ts) is the gear with the room under it. */
+.rail-foot { display: flex; flex: none; flex-direction: column; align-items: center; margin-top: auto; padding-bottom: var(--space-3); }
+
 /* The open panel, the left end of the sheet (styles.css), and the box a list fills it with (ProjectsPanel, LazyScreen). */
 .side-panel {
   position: relative; display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0;

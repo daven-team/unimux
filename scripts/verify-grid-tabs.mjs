@@ -178,7 +178,7 @@ try {
   ok(`"All tabs" groups the entries by project: ${JSON.stringify(lines)}`);
 
   // 6. The cells become "agents" (profile cli claude in Settings; the running shells stay shells).
-  await app.click(tid('titlebar-settings'));
+  await app.click(tid('rail-settings'));
   await app.until(`!!document.querySelector(${js(tid('settings-section-advanced'))})`, 'settings page');
   await app.click(tid('settings-section-advanced'));
   await app.until(`!!document.querySelector('[data-settings-row="advanced.profiles"] button')`, 'terminal commands row');
@@ -246,7 +246,7 @@ try {
   await sleep(500);
 
   // The profile goes back to a plain shell, so the cells start again after the restart (no real CLI is ever looked for).
-  await app.click(tid('titlebar-settings'));
+  await app.click(tid('rail-settings'));
   await app.until(`!!document.querySelector(${js(tid('settings-section-advanced'))})`, 'settings page (back to shell)');
   await app.click(tid('settings-section-advanced'));
   await app.until(`!!document.querySelector('[data-settings-row="advanced.profiles"] button')`, 'terminal commands row');

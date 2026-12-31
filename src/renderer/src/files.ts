@@ -156,6 +156,25 @@ export function focusFileEditor(id: string): void {
   // Under the panel that just gave way to it the editor takes no focus until the next frame.
   if (focus && globalThis.document?.activeElement?.closest('.right-panel')) requestAnimationFrame(focus);
 }
+/** The line an editor that is not on screen yet shows first. */
+let wantedLine: { id: string; line: number } | null = null;
+const editorLines = new Map<string, (line: number) => void>();
+/** The code editor of tab `id` is on screen; `go` moves it to a line. Returns how to take that back. */
+export function registerEditorLine(id: string, go: (line: number) => void): () => void {
+  editorLines.set(id, go);
+  if (wantedLine?.id === id) { go(wantedLine.line); wantedLine = null; }
+  return () => { if (editorLines.get(id) === go) editorLines.delete(id); };
+}
+/** Shows line `line` (from 1) of the file in tab `id`, now or as soon as its editor is there. A document or a table shows its source. */
+export function goToLine(id: string, line: number): void {
+  const doc = useFileStore.getState().documents.find((d) => d.id === id);
+  if (!doc) return;
+  setFileMarkdownView(id, 'source');
+  setFileDataView(id, 'source');
+  const go = editorLines.get(id);
+  wantedLine = go ? null : { id, line };
+  go?.(line);
+}
 /** A rename or move from the tree re-creates editors: they must not steal the keyboard from the tree for a moment. */
 export function holdTreeFocus(): void { treeOpen.hold = true; setTimeout(() => { treeOpen.hold = false; }, 600); }
 export const isFileDirty = (d: FileDocument): boolean => d.text !== d.savedText;
@@ -334,19 +353,21 @@ export function dropTab(id: string): void {
   });
 }
 
-/** A local file from the SFTP view's local pane: a project file when it lies in a project, else a local tab. */
-export async function openLocalFile(path: string): Promise<void> {
+/** A local file from the SFTP view's local pane: a project file when it lies in a project, else a local tab. `line`: the line it shows (a file named in a terminal). */
+export async function openLocalFile(path: string, line?: number): Promise<void> {
   const caseInsensitive = window.mc.platform === 'win32' || window.mc.platform === 'darwin';
   for (const project of getS().projects) {
     const relative = localRelativePath(project.path, path, caseInsensitive);
     if (relative) {
       if (getS().activeProjectId !== project.id) update((s) => ({ ...s, activeProjectId: project.id }));
       await openFile(project.id, relative);
+      if (line) goToLine(documentId(project.id, relative.replace(/\\/g, '/')), line);
       return;
     }
   }
   const { id, created } = openSourceTab({ kind: 'local', path });
   if (created) await retryFile(id);
+  if (line) goToLine(id, line);
 }
 
 /**

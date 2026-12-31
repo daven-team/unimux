@@ -49,7 +49,7 @@
       "seats": [{ "key": "1", "face": "cat", "color": "#a878e4", "mood": "idle", "name": "Claude Code", "pinned": true, "state": "rest", "label": "Claude Code" }],
       "more": 0,
       "terminals": null,
-      "note": { "text": "Twoi agenci są też tutaj", "hide": "Ukryj dok" },
+      "note": { "text": "Twoi agenci są też tutaj", "hide": "Wyłącz dok" },
       "labels": { "plus": "Nowy czat", "menu": "Więcej" }
     },
     "hidden": {
@@ -58,7 +58,7 @@
       "seats": [],
       "more": 0,
       "terminals": null,
-      "note": { "text": "Dok jest ukryty. Pokażesz go w menu Widok.", "alone": true },
+      "note": { "text": "Dok jest wyłączony. Włączysz go w menu Widok.", "alone": true },
       "labels": { "plus": "Nowy czat", "menu": "Więcej" }
     },
     "open": {
@@ -77,14 +77,33 @@
   "island": {
     "chat": { "v": 11, "lang": "pl", "kind": "rest", "faces": [], "more": 0, "title": "", "chat": true },
     "rest": { "v": 1, "lang": "pl", "kind": "rest", "faces": [{ "face": "cat", "color": "#a878e4", "mood": "idle" }], "more": 0, "title": "" },
-    "touched": {
+    "unread": {
       "v": 8,
       "lang": "pl",
       "kind": "rest",
       "faces": [{ "face": "cat", "color": "#a878e4", "mood": "idle" }],
       "more": 0,
       "title": "",
-      "label": "Otwórz unimux",
+      "count": 3,
+      "label": "Nieprzeczytane: 3"
+    },
+    "quiet": {
+      "v": 14,
+      "lang": "pl",
+      "kind": "rest",
+      "open": true,
+      "faces": [],
+      "more": 0,
+      "title": "Nikt teraz nie pracuje",
+      "rows": [
+        { "row": 0, "face": { "face": "owl", "color": "#d77433", "mood": "done" }, "title": "Recenzent", "line": "Koszyk liczy już rabaty.", "word": "Nieprzeczytane: 2", "count": 2 },
+        { "row": 1, "face": { "face": "cat", "color": "#a878e4", "mood": "idle" }, "title": "Claude Code", "line": "Raport jest w folderze." }
+      ],
+      "facts": [
+        { "title": "Limit Claude Code", "line": "86%, do 18:30" },
+        { "title": "Zaplanowane", "line": "Przegląd zmian, jutro 09:00" }
+      ],
+      "tools": [{ "row": 2, "title": "Nowy czat" }, { "row": 3, "title": "Otwórz unimux" }],
       "menu": "Więcej"
     },
     "menu": {
@@ -131,15 +150,6 @@
       "title": "",
       "label": "Codex, Czeka na zgodę; Recenzent, Błąd; Claude Code, Gotowe; i jeszcze 1"
     },
-    "tucked": {
-      "v": 14,
-      "kind": "rest",
-      "tucked": true,
-      "faces": [{ "face": "cat", "color": "#a878e4", "mood": "asleep" }],
-      "more": 0,
-      "title": "",
-      "label": "Otwórz unimux"
-    },
     "agents": {
       "v": 6,
       "kind": "working",
@@ -148,10 +158,11 @@
       "more": 0,
       "title": "Pracuje",
       "rows": [
-        { "row": 0, "face": { "face": "cat", "color": "#a878e4", "mood": "working", "sign": "read" }, "title": "Claude Code", "line": "Eksport raportu", "word": "Czyta pliki" },
+        { "row": 0, "face": { "face": "cat", "color": "#a878e4", "mood": "working", "sign": "read" }, "title": "Claude Code", "line": "Eksport raportu", "word": "Czyta pliki", "stop": "Zatrzymaj" },
         { "row": 1, "face": { "face": "robot", "color": "#b4855d", "mood": "working", "sign": "limit" }, "title": "Codex", "line": "Limit do 18:30" }
       ],
       "rest": "i jeszcze 3",
+      "tools": [{ "row": 2, "title": "Nowy czat" }, { "row": 3, "title": "Otwórz unimux" }],
       "menu": "Więcej"
     },
     "asks": {
@@ -258,7 +269,9 @@
     { "what": "menu" },
     { "what": "menu", "key": "2" },
     { "what": "move", "key": "2", "to": 0 },
-    { "what": "hover", "on": true }
+    { "what": "hover", "on": true },
+    { "what": "tip" },
+    { "what": "tip", "box": [250, 90, 126, 26] }
   ],
   "islandWords": [
     { "what": "ready" },
@@ -268,6 +281,7 @@
     { "what": "open", "row": 0 },
     { "what": "size", "v": 3, "width": 400, "height": 172 },
     { "what": "menu" },
+    { "what": "halt", "row": 1 },
     { "what": "stop" },
     { "what": "hover", "on": true, "moved": true },
     { "what": "hover", "on": false, "moved": false }

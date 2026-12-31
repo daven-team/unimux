@@ -130,8 +130,8 @@ async function run() {
   await page.send('Emulation.setFocusEmulationEnabled', { enabled: true });
 
   step = 'provider list';
-  await present('titlebar-settings');
-  await press('titlebar-settings');
+  await present('rail-settings');
+  await press('rail-settings');
   await present('settings-section-providers');
   await press('settings-section-providers');
   await present('provider-row-claude');

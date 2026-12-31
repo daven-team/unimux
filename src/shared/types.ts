@@ -23,6 +23,7 @@ import type { AgentModeSettings } from './chat';
 import type { UsagePlans } from './usageLedger';
 import type { Appearance } from './appearance';
 import type { VoiceSettings } from './voice';
+import type { BrowserSearch } from './browserAddress';
 import type { McpServerDef } from './mcpServers';
 
 /** 1.3.0: any provider id (an id this build does not know is kept verbatim and starts a shell) or a plain shell. */
@@ -90,6 +91,8 @@ export interface Cell {
   model?: string;
   /** User-given label; without it the header shows the conversation title. */
   name?: string;
+  /** 1.3.1: what the user wrote about it ("what is this agent for"). Only the user changes it: no tool of an agent has it. */
+  note?: string;
   /** Accent color of the cell (header tint + border). */
   color?: string;
   /** Sent to the agent as its first prompt on the next new-conversation start, then cleared. */
@@ -320,6 +323,8 @@ export interface Settings {
   computerControl?: boolean;
   /** 1.3.1: agents may use the browser beside a chat; written only when false (absent = on). */
   agentBrowser?: boolean;
+  /** 1.3.1: where the address field of that browser searches (shared/browserAddress.ts); absent = DuckDuckGo. */
+  browserSearch?: BrowserSearch;
   /** 1.3.0: no refresh script of the Dashboard runs (Settings > Pulpit); written only when true (absent = false). */
   dashboardScriptsPaused?: boolean;
   /** 1.3.0: routines run on their schedule without the user (shared/routines.ts); written only when true (absent = off). */

@@ -3,10 +3,10 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 
 // The renderer is not part of the node tsconfig: loaded through a variable, so tsc does not follow the imports.
 const src = '../src/renderer/src/';
-let createOpenAgentDraft: any; let pickThreadForAgent: any;
+let createOpenAgentDraft: any;
 beforeAll(async () => {
   Object.assign(window, { mc: { platform: 'win32', features: async () => ({}), on: () => () => {} } });
-  ({ createOpenAgentDraft, pickThreadForAgent } = await import(/* @vite-ignore */ `${src}agent/openThread`));
+  ({ createOpenAgentDraft } = await import(/* @vite-ignore */ `${src}agent/openThread`));
 });
 
 const t = (id: string, o: Record<string, unknown> = {}) => ({ id, agentRef: 'builtin:claude', projectId: 'p', archived: false, updatedAt: 1, ...o }) as never;
@@ -16,11 +16,6 @@ const deps = (threads: unknown[]) => ({
 });
 
 describe('openAgentDraft', () => {
-  it('picks the newest unarchived thread of the agent in the project', () => {
-    const list = [t('old', { updatedAt: 1 }), t('new', { updatedAt: 5 }), t('arch', { updatedAt: 9, archived: true }), t('other', { updatedAt: 9, projectId: 'q' })];
-    expect(pickThreadForAgent(list, 'builtin:claude', 'p')?.id).toBe('new');
-    expect(pickThreadForAgent(list, 'builtin:codex', 'p')).toBeNull();
-  });
   it('opens the given thread in Agent mode with the text in the composer, unsent', async () => {
     const d = deps([t('a', { projectId: 'q' })]);
     await createOpenAgentDraft(d)({ threadId: 'a' }, 'Refresh the card');
@@ -29,15 +24,15 @@ describe('openAgentDraft', () => {
     expect(d.openThread).toHaveBeenCalledWith('a');
     expect(d.seed).toHaveBeenCalledWith('a', 'Refresh the card');
   });
-  it("reuses the agent's newest thread in the project", async () => {
-    const d = deps([t('m', { updatedAt: 3 })]);
+  it('goes to the main chat of the agent in the project, not to a newer thread', async () => {
+    const d = deps([t('m', { updatedAt: 3, isMain: true }), t('newer', { updatedAt: 9 }), t('put', { isMain: true, archived: true }), t('other', { updatedAt: 9, isMain: true, projectId: 'q' })]);
     await createOpenAgentDraft(d)({ agentRef: 'builtin:claude', projectId: 'p' }, 'hi');
     expect(d.switchProject).not.toHaveBeenCalled();
     expect(d.openThread).toHaveBeenCalledWith('m');
     expect(d.seed).toHaveBeenCalledWith('m', 'hi');
   });
-  it('opens a draft when the agent has no thread in the project', async () => {
-    const d = deps([]);
+  it('opens a draft when the agent has no main chat in the project', async () => {
+    const d = deps([t('thread', { agentRef: 'builtin:codex' })]);
     await createOpenAgentDraft(d)({ agentRef: 'builtin:codex', projectId: 'p' }, 'hi');
     expect(d.openThread).not.toHaveBeenCalled();
     expect(d.openDraft).toHaveBeenCalledWith('builtin:codex', 'p');

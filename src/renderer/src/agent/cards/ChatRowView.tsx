@@ -35,6 +35,7 @@ import { MissedRow } from './MissedRow';
 import { NoticeRow } from './NoticeRow';
 import { PlanCard } from './PlanCard';
 import { hasFailed, refusedSteps, stoppedSteps } from './stepOutcome';
+import { ResultsRow } from './ResultsRow';
 import { StepLines } from './StepLine';
 import { StoppedRow } from './StoppedRow';
 import { SubagentCard } from './SubagentCard';
@@ -70,6 +71,7 @@ function Content({ threadId, row, entries, expanded, cwd }: ContentProps) {
   const [entry] = entries;
   if (row.work) return <WorkRow {...row.work} entries={entries} />;
   if (row.kind === 'helpers') return <HelpersRow threads={row.threads ?? []} />;
+  if (row.kind === 'results') return <ResultsRow threads={row.threads ?? []} />;
   if (row.kind === 'madeAgent') {
     const agentRef = entry?.kind === 'item' ? madeAgentRef(entry.item) : null;
     return agentRef && <MadeAgentCard agentRef={agentRef} threadId={threadId} />;
@@ -154,7 +156,7 @@ function useMessageMenu({ threadId, itemId, entry }: RowActionsProps) {
     const line = facts();
     return [
       ...(line ? [{ id: 'facts', label: line, disabled: true, testId: 'chat-row-facts' }] : []),
-      ...(canBranch ? [{ id: 'branch', label: tr('Rozgałęź od tego miejsca'), icon: 'branch' as const, testId: `chat-row-branch-${itemId}`, onSelect: () => void chatHost().branchThread(threadId, itemId) }] : []),
+      ...(canBranch && chatHost().messageItems?.({ threadId, itemId, entry: entry! }, tr) || []),
     ];
   };
   const onContextMenu = (e: MouseEvent<HTMLElement>): void => {
@@ -163,8 +165,8 @@ function useMessageMenu({ threadId, itemId, entry }: RowActionsProps) {
     const part = markedIn(e.target as Element);
     openMenu(e.clientX, e.clientY, [
       ...(text ? [
+        { id: 'quote', label: tr('Odpowiedz'), icon: 'reply' as const, disabled: isLocked(), onSelect: () => quote(part) },
         { id: 'copy', label: tr('Kopiuj'), icon: 'copy' as const, onSelect: () => copyMessage(part || text) },
-        { id: 'quote', label: tr('Cytuj'), icon: 'chat' as const, disabled: isLocked(), onSelect: () => quote(part) },
       ] : []),
       ...more(),
     ], named());
@@ -172,12 +174,13 @@ function useMessageMenu({ threadId, itemId, entry }: RowActionsProps) {
   return { text, at: message?.at, canBranch, quote, isLocked, more, named, onContextMenu };
 }
 
-function RowActions({ itemId, menu }: { itemId: string; menu: ReturnType<typeof useMessageMenu> }) {
+function RowActions({ threadId, itemId, menu }: { threadId: string; itemId: string; menu: ReturnType<typeof useMessageMenu> }) {
   const { tr, language } = useI18n();
   const isCompact = useContext(CompactChat);
   /** The press of the button may end the selection before its click. */
   const marked = useRef('');
   const { text, at, canBranch, quote, isLocked, more, named } = menu;
+  const { ReadMark } = chatHost();
   if (!text && (isCompact || !canBranch)) return null;
   const time = at !== undefined && new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeStyle: 'short' }).format(at);
   return (
@@ -185,7 +188,7 @@ function RowActions({ itemId, menu }: { itemId: string; menu: ReturnType<typeof 
       {text && <IconButton icon="copy" label={tr('Kopiuj')} size="sm" testId={`chat-row-copy-${itemId}`} onClick={() => copyMessage(text)} />}
       {text && !isCompact && (
         <IconButton
-          icon="chat" label={tr('Cytuj')} size="sm" testId={`chat-row-quote-${itemId}`}
+          icon="reply" label={tr('Odpowiedz')} size="sm" testId={`chat-row-quote-${itemId}`}
           onPointerDown={(e) => { marked.current = markedIn(e.currentTarget); }}
           onClick={(e) => {
             const part = markedIn(e.currentTarget) || marked.current;
@@ -200,6 +203,7 @@ function RowActions({ itemId, menu }: { itemId: string; menu: ReturnType<typeof 
           onClick={(e) => openMenuAt(e.currentTarget, more(), named())}
         />
       )}
+      {ReadMark && <ReadMark threadId={threadId} itemId={itemId} />}
     </div>
   );
 }
@@ -208,6 +212,13 @@ function RowActions({ itemId, menu }: { itemId: string; menu: ReturnType<typeof 
 function Stamp({ at }: { at: number }) {
   const { language } = useI18n();
   return <div className="chat-row__stamp" data-testid="chat-stamp">{stampText(at, useDay(), language)}</div>;
+}
+
+/** Above the message the chat is unread from. */
+function UnreadLine({ threadId, itemId }: { threadId: string; itemId: string }) {
+  const { tr } = useI18n();
+  if (useThread(threadId)?.unreadFrom !== itemId) return null;
+  return <div className="chat-unread-line" role="separator" aria-label={tr('Nieprzeczytane od tego miejsca')} data-testid="chat-unread-line"><span>{tr('Nieprzeczytane od tego miejsca')}</span></div>;
 }
 
 /** Whose answer begins here. */
@@ -242,18 +253,21 @@ function unfailedIn({ order, entries }: ThreadModel, row: ChatRow, held: readonl
 function RowFrame(props: ContentProps) {
   const { threadId, row, entries, refused = NONE } = props;
   // The row of a turn has the first of its steps too, that of an agent the step that made it, and that of the agents it started has none.
-  const itemId = row.work || row.kind === 'helpers' || row.kind === 'madeAgent' ? row.key : row.entryIds[0];
+  const itemId = row.work || row.kind === 'helpers' || row.kind === 'results' || row.kind === 'madeAgent' ? row.key : row.entryIds[0];
   const isMessage = row.kind === 'user' || row.kind === 'assistant';
   const menu = useMessageMenu({ threadId, itemId, entry: isMessage ? entries[0] : undefined });
   const isCompact = useContext(CompactChat);
+  const { MessageMarks } = chatHost();
   return (
     <RowThread value={threadId}>
+      {isMessage && <UnreadLine threadId={threadId} itemId={itemId} />}
       {row.stamp !== undefined && <Stamp at={row.stamp} />}
       <div className={`chat-row chat-row--${row.kind}`} data-testid={`chat-row-${itemId}`} data-row-kind={row.kind} onContextMenu={isMessage && !isCompact ? menu.onContextMenu : undefined}>
         {row.isReply && <Speaker threadId={threadId} />}
         <RefusedSteps value={refused}><Content {...props} /></RefusedSteps>
-        {isMessage && <RowActions itemId={itemId} menu={menu} />}
+        {isMessage && <RowActions threadId={threadId} itemId={itemId} menu={menu} />}
       </div>
+      {isMessage && MessageMarks && <MessageMarks threadId={threadId} itemId={itemId} isOwn={row.kind === 'user'} />}
     </RowThread>
   );
 }

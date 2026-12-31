@@ -78,7 +78,7 @@ pub(crate) struct DiskShelf {
     /// One download after the other: two would only share the line.
     turn: tokio::sync::Mutex<()>,
     /// Whoever changes the files of a pack; in the order of [`Pack::ALL`].
-    hands: [tokio::sync::Mutex<()>; 3],
+    hands: [tokio::sync::Mutex<()>; Pack::ALL.len()],
     told: Mutex<Told>,
     client: OnceLock<HttpClient>,
     /// Asks the engine to let go of the files of a pack.

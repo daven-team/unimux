@@ -67,7 +67,7 @@ export function findRow(rows: readonly ChatRow[], row: ChatRow): number {
 }
 
 /** They tell of the work, and are no messages. */
-const NO_MESSAGE: ReadonlySet<ChatRow['kind']> = new Set(['steps', 'work', 'stopped', 'helpers']);
+const NO_MESSAGE: ReadonlySet<ChatRow['kind']> = new Set(['steps', 'work', 'stopped', 'helpers', 'results']);
 
 /** The new messages after the row that was the last one before. */
 export function appendedRows(before: readonly ChatRow[], after: readonly ChatRow[]): ChatRow[] {

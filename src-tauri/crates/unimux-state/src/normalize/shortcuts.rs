@@ -29,7 +29,7 @@ const fn def(id: &'static str, scope: Scope, default: Option<&'static str>, rebi
 }
 
 use Scope::*;
-const DEFS: [Def; 65] = [
+const DEFS: [Def; 67] = [
     def("palette.open", Global, Some("Mod+K"), true),
     def("palette.openAlt", Global, Some("Mod+Shift+P"), true),
     def("modal.save", Modal, Some("Mod+Enter"), true),
@@ -90,7 +90,9 @@ const DEFS: [Def; 65] = [
     def("terminal.pasteShift", TerminalPassthrough, Some("Mod+Shift+V"), false),
     def("terminal.zoom", TerminalPassthrough, None, false),
     def("terminals.search", Global, None, true),
-    def("cell.previous", Global, None, true),
+    def("cell.previous", Global, Some("Mod+Alt+Backspace"), true),
+    def("cell.spotlight", Global, Some("Mod+Alt+Home"), true),
+    def("prompts.recent", Global, Some("Mod+Alt+Insert"), true),
     def("terminal.copyLast", Cell, None, true),
     def("terminal.prevCommand", Cell, None, true),
     def("terminal.nextCommand", Cell, None, true),
@@ -415,9 +417,12 @@ pub fn normalize_overrides(raw: Option<&Value>, platform: Platform) -> Value {
                 if ca != cb || !scopes_overlap(defs[i].scope, defs[j].scope) {
                     continue;
                 }
-                // New keys of 1.3.0: a user's key from 1.2.8 stays, and the new action has none.
-                if matches!(defs[j].id, MODE_SHORTCUT | "voice.dictate") && candidates[i].is_some() && candidates[j].is_none() {
-                    victim = Some((j, Some(None)));
+                // New keys of 1.3.0 and 1.3.1: a key the user chose before stays, and the new action has none.
+                let yields = |mine: usize, other: usize| {
+                    GIVES_WAY.contains(&defs[mine].id) && candidates[mine].is_none() && candidates[other].is_some()
+                };
+                if let Some((v, _)) = [(i, j), (j, i)].into_iter().find(|&(mine, other)| yields(mine, other)) {
+                    victim = Some((v, Some(None)));
                     break 'search;
                 }
                 let v = if candidates[j].is_some() {
@@ -449,6 +454,9 @@ pub fn normalize_overrides(raw: Option<&Value>, platform: Platform) -> Value {
     }
     Value::Object(out)
 }
+
+/// `GIVES_WAY`: actions whose default is newer than a key the user may have chosen.
+const GIVES_WAY: [&str; 5] = [MODE_SHORTCUT, "voice.dictate", "cell.previous", "cell.spotlight", "prompts.recent"];
 
 /// `MODE_SHORTCUT`: the key of the Agent / CLI mode switch (1.3.0).
 pub const MODE_SHORTCUT: &str = "mode.toggle";
@@ -517,9 +525,31 @@ mod tests {
 
     #[test]
     fn a_key_for_an_action_that_has_none_is_kept() {
-        for id in ["terminals.search", "cell.previous", "terminal.copyLast", "terminal.prevCommand", "terminal.nextCommand"] {
+        for id in [
+            "terminals.search",
+            "cell.previous",
+            "cell.spotlight",
+            "prompts.recent",
+            "terminal.copyLast",
+            "terminal.prevCommand",
+            "terminal.nextCommand",
+        ] {
             let raw = json!({ id: "Ctrl+Shift+J" });
             assert_eq!(normalize_overrides(Some(&raw), Platform::Win32), raw);
+        }
+    }
+
+    #[test]
+    fn a_users_key_wins_over_the_defaults_of_1_3_1() {
+        for (id, key) in
+            [("cell.previous", "Ctrl+Alt+Backspace"), ("cell.spotlight", "Ctrl+Alt+Home"), ("prompts.recent", "Ctrl+Alt+Insert")]
+        {
+            // An action before them in the list and one after.
+            for user in ["terminal.new", "terminal.copyLast"] {
+                let kept = normalize_overrides(Some(&json!({ user: key })), Platform::Win32);
+                assert_eq!((kept.get(user), kept.get(id)), (Some(&json!(key)), Some(&Value::Null)), "{user}: {key}");
+                assert_eq!(normalize_overrides(Some(&kept), Platform::Win32), kept, "and stays so");
+            }
         }
     }
 

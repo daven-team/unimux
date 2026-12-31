@@ -1,8 +1,8 @@
 import { shortcutText, titleWithShortcut } from '../shortcuts';
 import { useI18n } from '../i18n';
-import { useMemo, useState } from 'react';
+import { useLayoutEffect, useMemo, useState } from 'react';
 import { PROJECT_COLORS, renameTab, updateProject } from '../../../shared/state';
-import { dropOnProject, folderOf, moveTreeItem, newFolderWith, projectTree, removeFolder, setFoldersCollapsed, updateFolder, type TreeItem, type TreeTarget } from '../../../shared/projectFolders';
+import { dropOnProject, flatProjectIds, folderOf, moveTreeItem, newFolderWith, projectTree, removeFolder, searchTabs, searchTree, setFoldersCollapsed, updateFolder, type TreeItem, type TreeTarget } from '../../../shared/projectFolders';
 import { PANEL_LIMITS } from '../../../shared/panels';
 import { projectCountsKey, sumCounts, type GroupCounts } from '../../../shared/statusCounts';
 import { useNeeds } from '../agent/needsFeed';
@@ -17,6 +17,7 @@ import { askText, getS, setUi, toast, update, useStore } from '../store';
 import { showTool } from '../shell/homes';
 import { openMenu } from '../ui/ContextMenu';
 import { cx } from '../ui/cx';
+import { EmptyState } from '../ui/EmptyState';
 import { Icon } from '../ui/Icon';
 import { IconButton } from '../ui/IconButton';
 import type { IconName } from '../ui/icons/registry';
@@ -25,7 +26,7 @@ import { PanelList } from '../ui/Panel';
 import type { MenuItem } from '../ui/types';
 import { dropZone, scrollDragList, type DropZone } from './listDrag';
 import { StatusBadges } from './StatusBadges';
-import { MakeButton } from './MakeButton';
+import { SearchAdd } from './SearchAdd';
 import type { PanelProps } from '../panelRegistry';
 import { ProjectIconView } from './ProjectIcon';
 import { createPrompt, showLibrary } from '../library/libraryUi';
@@ -77,13 +78,13 @@ function SubRow({ icon, danger, label, onClick }: { icon?: IconName; danger?: bo
   );
 }
 
-const shownTabs = (project: Project, active: boolean) => (active ? project.tabs : project.tabs.slice(-INACTIVE_TABS));
+const shownTabs = (project: Project, active: boolean, query: string) => searchTabs(project, query) ?? (active ? project.tabs : project.tabs.slice(-INACTIVE_TABS));
 
-/** Open grids of a project: all for the active one, the last few for the others. */
-function TabList({ project, active, countsOf }: { project: Project; active: boolean; countsOf: (key: string) => GroupCounts }) {
+/** Open grids of a project: all for the active one, the last few for the others, and in a search those it found. */
+function TabList({ project, active, query, countsOf }: { project: Project; active: boolean; query: string; countsOf: (key: string) => GroupCounts }) {
   const { tr } = useI18n();
-  const tabs = shownTabs(project, active);
-  const hidden = project.tabs.length - tabs.length;
+  const tabs = shownTabs(project, active, query);
+  const hidden = searchTabs(project, query) ? 0 : project.tabs.length - tabs.length;
   if (!project.tabs.length) return null;
   return (
     <>
@@ -138,6 +139,13 @@ export function ProjectsPanel({ resize }: PanelProps) {
   const folders = useStore((st) => st.s.projectFolders);
   const order = useStore((st) => st.s.sidebarOrder);
   const tree = useMemo(() => projectTree({ projects, projectFolders: folders, sidebarOrder: order }), [projects, folders, order]);
+  const [query, setQuery] = useState('');
+  const isSearch = query.trim() !== '';
+  const found = useMemo(() => searchTree(tree, query), [tree, query]);
+  // A project that was just opened or made is never hidden by the search.
+  useLayoutEffect(() => {
+    if (activeProjectId === null || !flatProjectIds(found).includes(activeProjectId)) setQuery('');
+  }, [activeProjectId]); // eslint-disable-line react-hooks/exhaustive-deps
   const [drag, setDrag] = useState<{ id: string; folder: boolean } | null>(null);
   const [over, setOver] = useState<{ id: string | null; zone: DropZone } | null>(null);
   /** 1.2.5: files from the system file manager over the panel: null, or the folder they would go into ('' = the list). */
@@ -230,7 +238,8 @@ export function ProjectsPanel({ resize }: PanelProps) {
     const active = p.id === activeProjectId;
     const gone = !!missing[p.id];
     // A grid that is listed has its marks itself.
-    const counts = sumCounts(p.tabs.slice(0, p.tabs.length - shownTabs(p, active).length).map((t) => countsOf(t.id)));
+    const listed = shownTabs(p, active, query);
+    const counts = sumCounts(p.tabs.filter((t) => !listed.includes(t)).map((t) => countsOf(t.id)));
     const zone = over?.id === p.id && dragId !== p.id ? over.zone : null;
     const rowOf = (e: React.DragEvent) => e.currentTarget.querySelector<HTMLElement>('.projects-row')!;
     const editIcon = tr('Edytuj ikonę projektu {name}', { name: p.name });
@@ -255,7 +264,7 @@ export function ProjectsPanel({ resize }: PanelProps) {
           testId={`project-item-${p.id}`}
           className={cx('projects-row', gone && 'is-missing')}
           // The grid on the screen has the fill, not the project over it too.
-          selected={active && !p.tabs.some((t) => t.id === p.activeTabId)}
+          selected={active && !listed.some((t) => t.id === p.activeTabId)}
           aria-current={active ? 'true' : undefined}
           media={
             <button type="button" title={editIcon} aria-label={editIcon} draggable={false} onDoubleClick={(e) => e.stopPropagation()}
@@ -268,7 +277,7 @@ export function ProjectsPanel({ resize }: PanelProps) {
           onClick={() => switchProject(p.id)}
           onDoubleClick={() => setUi({ modal: { kind: 'project', projectId: p.id } })}
           onContextMenu={(e) => menu(e, p)}
-          draggable
+          draggable={!isSearch}
           onDragStart={(e) => {
             e.dataTransfer.setData(PROJECT_MIME, p.id);
             e.dataTransfer.effectAllowed = 'move';
@@ -276,7 +285,7 @@ export function ProjectsPanel({ resize }: PanelProps) {
           }}
           onDragEnd={endDrag}
         />
-        <TabList project={p} active={active} countsOf={countsOf} />
+        <TabList project={p} active={active} query={query} countsOf={countsOf} />
         {active && gone && <SubRow icon="folder" danger label={tr("Folder nie istnieje, wskaż nowy")} onClick={() => void relocateProject(p.id)} />}
       </div>
     );
@@ -301,10 +310,12 @@ export function ProjectsPanel({ resize }: PanelProps) {
 
   const renderFolder = ({ folder, projects: inside }: Extract<TreeItem, { kind: 'folder' }>) => {
     const holdsActive = inside.some((p) => p.id === activeProjectId);
+    // A search looks into the folded ones too, and leaves their fold as it is.
+    const isFolded = folder.collapsed && !isSearch;
     const counts = sumCounts(inside.map((p) => countsOf(projectCountsKey(p.id))));
     const zone = over?.id === folder.id && dragId !== folder.id ? over.zone : null;
     return (
-      <div key={folder.id} data-folder-id={folder.id} className={cx('projects-folder', !folder.collapsed && 'is-open', dragId === folder.id && 'is-dragging')}>
+      <div key={folder.id} data-folder-id={folder.id} className={cx('projects-folder', !isFolded && 'is-open', dragId === folder.id && 'is-dragging')}>
         <div className={cx('list-block projects-group projects-folder-head', zone && `is-drop-${zone}`, osOver === folder.id && 'is-os-over')}
           onDragOver={(e) => {
             if (osDrag(e)) {
@@ -339,14 +350,14 @@ export function ProjectsPanel({ resize }: PanelProps) {
             testId={`project-folder-${folder.id}`}
             className="projects-row"
             // A folded folder stands for the active project inside it.
-            selected={folder.collapsed && holdsActive}
+            selected={isFolded && holdsActive}
             media={<span className="projects-folder-tile"><Icon name="folder" size={16} /></span>}
             title={<span className="projects-name">{folder.name}</span>}
-            meta={<>{folder.collapsed && <StatusBadges counts={counts} />}<Icon name="chevron-down" size={12} className="projects-folder-chevron" /></>}
+            meta={<>{isFolded && <StatusBadges counts={counts} />}<Icon name="chevron-down" size={12} className="projects-folder-chevron" /></>}
             // 1.2.5: a click only folds it (a quick second click on the chevron no longer opens the rename); renaming is in its menu.
-            onClick={() => update((st) => updateFolder(st, folder.id, { collapsed: !folder.collapsed }))}
+            onClick={isSearch ? undefined : () => update((st) => updateFolder(st, folder.id, { collapsed: !folder.collapsed }))}
             onContextMenu={(e) => folderMenu(e, folder)}
-            draggable
+            draggable={!isSearch}
             onDragStart={(e) => {
               e.dataTransfer.setData(FOLDER_MIME, folder.id);
               e.dataTransfer.effectAllowed = 'move';
@@ -355,7 +366,7 @@ export function ProjectsPanel({ resize }: PanelProps) {
             onDragEnd={endDrag}
           />
         </div>
-        {!folder.collapsed && (
+        {!isFolded && (
           <div className="list-group">
             {inside.map((p) => renderProject(p, folder.id))}
             {!inside.length && <p className="list-group__hint">{tr("Przeciągnij tu projekt")}</p>}
@@ -368,7 +379,9 @@ export function ProjectsPanel({ resize }: PanelProps) {
   return (
     <div className={cx('sidebar-content', osOver === '' && 'is-os-over')} onContextMenu={backgroundMenu}>
       {/* Without a project the middle asks for a folder. */}
-      {activeProjectId !== null && <MakeButton label={tr('Nowy projekt')} title={tr('Wybierz folder, w którym mają pracować agenci')} testId="project-add" onClick={() => void createProject()} />}
+      {activeProjectId !== null && (
+        <SearchAdd value={query} onChange={setQuery} searchTestId="project-search" add={{ label: tr('Nowy projekt'), testId: 'project-add', onClick: () => void createProject() }} />
+      )}
       <div className="projects-scroll" data-panel-scroll="" {...stillProps}
         onDragOver={(e) => {
           if (osDrag(e)) {
@@ -402,11 +415,12 @@ export function ProjectsPanel({ resize }: PanelProps) {
             <NeedsGroup needs={needs} now={now} />
           </PanelList>
         )}
-        {tree.length > 0 && (
+        {found.length > 0 && (
           <PanelList flows ariaLabel={tr('Projekty')} className="projects-list">
-            {tree.map((item) => item.kind === 'project' ? renderProject(item.project, null) : renderFolder(item))}
+            {found.map((item) => item.kind === 'project' ? renderProject(item.project, null) : renderFolder(item))}
           </PanelList>
         )}
+        {isSearch && found.length === 0 && <EmptyState title={tr('Brak wyników')} />}
         {projects.length > 0 && <div className={cx('list-drop-space', over?.id === null && 'is-drop-end')} aria-hidden="true" />}
       </div>
       {osOver !== null && <div className="projects-os-drop" aria-hidden="true">{osOver ? tr('Upuść, aby dodać do folderu') : tr('Upuść folder, aby dodać go jako projekt')}</div>}

@@ -199,7 +199,7 @@ try {
   await click('skill-editor-cancel');
 
   // 6. Settings.
-  await click('titlebar-settings');
+  await click('rail-settings');
   await click('settings-section-advanced');
   await until(`!!document.querySelector('[data-settings-row="advanced.skills"] button')`, 'the skills in Settings');
   await page.evaluate(`(document.querySelector('[data-settings-row="advanced.skills"] button').click(), true)`);

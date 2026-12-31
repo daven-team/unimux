@@ -65,7 +65,7 @@ const modal = (kind, extra = '') => ({
 
 /** Every place in the order it is opened: a user sees the parts of one page in a row too. */
 export const PLACES = [
-  { id: 'settings', open: click(tid('titlebar-settings')), root: tid('settings-page') },
+  { id: 'settings', open: click(tid('rail-settings')), root: tid('settings-page') },
   ...['providers', 'appearance', 'chat', 'voice', 'alerts', 'shortcuts', 'behaviour', 'terminal', 'advanced', 'general'].map(settingsSection),
   settingsPage('providers', 'accounts'),
   ...['profiles', 'mcpServers', 'trustedFolders', 'agent-sql-ask', 'usage'].map((row) => settingsPage('advanced', row)),
@@ -99,7 +99,7 @@ const WATCH = `window.__open = async ({ open, root, isThere, quietMs, maxMs }) =
   const waits = () => !!document.querySelector(root)?.querySelector('[class*="skeleton"], [aria-busy="true"]');
   let first = null; let last = null; let changed = false;
   // A face that begins to move is no content that comes late.
-  const isFace = (node) => !!(node.closest ? node : node.parentElement)?.closest('.live-face');
+  const isFace = (node) => !!(node.closest ? node : node.parentElement)?.closest('${tid('live-face')}');
   const changes = new MutationObserver((list) => { const el = document.querySelector(root); if (el && list.some((m) => !isFace(m.target) && (el === m.target || el.contains(m.target) || [...m.addedNodes].some((n) => n === el || n.contains?.(el))))) changed = true; });
   changes.observe(document.body, { childList: true, characterData: true, subtree: true });
   const start = performance.now();
@@ -169,7 +169,7 @@ async function run(places) {
     const page = await connectPage(port, { timeoutMs: 60000 });
     await page.send('Emulation.setFocusEmulationEnabled', { enabled: true });
     await waitFor(page, 'window.__mc?.useStore?.getState?.().ready === true', 60000, 'the app');
-    await waitFor(page, has(tid('titlebar-settings')), 30000, 'the title bar');
+    await waitFor(page, has(tid('rail-settings')), 30000, 'the rail');
     await sleep(Number(option('settle') ?? 8000)); // the terminals are up, and what loads ahead when idle has loaded
     await page.evaluate(`${WATCH}; true`);
     const fill = (text) => text?.replaceAll('THREAD', long);

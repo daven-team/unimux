@@ -13,7 +13,8 @@ import { cx } from '../ui/cx';
 import { IconButton } from '../ui/IconButton';
 import { PanelHeader } from '../ui/Panel';
 import { DetailContext } from './detailContext';
-import { closeDetail, closeRight, dropDetailsOf, fileKey, HISTORY_SLOT, setPlaced, useFrame, useRightPanel } from './rightPanelStore';
+import { RightStart } from './RightStart';
+import { closeDetail, closeRight, dropDetailsOf, fileKey, HISTORY_SLOT, setPlaced, shrinkBrowser, useFrame, useRightPanel } from './rightPanelStore';
 import { RIGHT_DETAILS, RIGHT_TABS, tabTitle, type RightTabEntry } from './rightRegistry';
 import { RIGHT_PANEL_ID } from './ToolStrip';
 import './rightPanel.css';
@@ -78,7 +79,8 @@ function useGoneWorks(): void {
 export function RightPanel({ resize }: { resize?: PanelResizeProps }) {
   const { tr } = useI18n();
   useGoneWorks();
-  const { view, page, right, strip, over } = useFrame((frame) => frame);
+  const { view, page, right, strip, over, foot } = useFrame((frame) => frame);
+  const footHeight = useRightPanel((st) => (foot ? st.footHeight : 0));
   const focusSeq = useRightPanel((st) => st.focusSeq);
   const isGroupChat = useRightPanel((st) => st.isGroupChat);
   const isGrown = useRightPanel((st) => st.grown !== null && st.grown === view.detail?.owner);
@@ -115,23 +117,23 @@ export function RightPanel({ resize }: { resize?: PanelResizeProps }) {
   const { detail } = shown;
   const { tab } = shown;
   const entry = tab && !detail ? RIGHT_TABS[tab] : null;
-  const title = tab ? tr(tabTitle(tab, isGroupChat)) : '';
+  const title = tab ? tr(tabTitle(tab, isGroupChat)) : shown.isStart ? tr('Otwórz') : '';
   const name = detail ? detail.title : title;
   const isOverTab = detail !== null && tab !== null;
   const onEscape = (e: Event | KeyboardEvent): void => {
     if (e.defaultPrevented || (!detail && !over)) return;
     e.preventDefault();
     e.stopPropagation();
-    if (detail) void closeDetail(); else closeRight();
+    if (detail) void closeDetail(); else if (foot) shrinkBrowser(); else closeRight();
   };
   return (
-    <div data-testid="right-panel-place" className={cx('right-panel-place', over && 'is-over', !isShown && 'is-aside')} style={isShown ? { width: right, ...(over && { right: strip }) } : undefined} inert={!isShown}>
+    <div data-testid="right-panel-place" className={cx('right-panel-place', over && 'is-over', foot && 'is-over-chat', !isShown && 'is-aside')} style={isShown ? { width: right, ...(over && { right: strip }), ...(foot && { bottom: footHeight }) } : undefined} inert={!isShown}>
       {resize && !over && <PanelResizeHandle {...resize} />}
       <aside ref={panel} className="right-panel" data-testid="right-panel" aria-label={name}
         onKeyDown={(e) => { if (e.key === 'Escape') onEscape(e); }}>
         <PanelHeader className="right-panel__head"
           lead={isOverTab && <IconButton className="right-panel__back" icon="chevron-left" size="sm" testId="right-panel-back" label={tr('Wróć')} onClick={() => void closeDetail()} />}
-          title={<span data-testid="right-panel-title" title={entry?.head ? undefined : name}>{entry?.head ? <entry.head /> : name}</span>}
+          title={<span data-testid="right-panel-title" className={foot ? 'sr-only' : undefined} title={entry?.head ? undefined : name}>{entry?.head ? <entry.head /> : name}</span>}
           extra={<span ref={setHead} className="right-panel__extra" />}
           actions={<>
             {detail && RIGHT_DETAILS[detail.kind].canGrow && (
@@ -146,6 +148,7 @@ export function RightPanel({ resize }: { resize?: PanelResizeProps }) {
             <ErrorBoundary name={`right-${tab}`} fallback={(retry) => <PanelFallback retry={retry} />}><Content entry={RIGHT_TABS[tab]} slot={HISTORY_SLOT} onEscape={onEscape} /></ErrorBoundary>
           </div>
         )}
+        {shown.isStart && <div className="right-panel__content" data-testid="right-start"><RightStart /></div>}
         {detail && (
           <div key={`${detail.owner}:${detail.kind}`} className="right-panel__content" data-testid="right-panel-detail" data-detail-of={detail.owner}>
             <DetailContext.Provider value={detail}>

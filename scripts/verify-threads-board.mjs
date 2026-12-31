@@ -67,7 +67,7 @@ async function check(run) {
   await page.send('Emulation.setFocusEmulationEnabled', { enabled: true });
 
   await ui.openAgentMode();
-  const { thread } = await chat.call('start', { projectId, provider: 'claude', permission: 'ask', title: 'Clean up', initialMessage: { text: 'clean up', attachments: [] } });
+  const { thread } = await chat.call('start', { projectId, place: 'main', provider: 'claude', permission: 'ask', title: 'Clean up', initialMessage: { text: 'clean up', attachments: [] } });
   const row = `thread-item-${thread.id}`;
   await ui.see(inGroup(row), 'the chat in the group', 30000);
   assert((await page.evaluate(`document.querySelectorAll(${js(`${tid(row)}, ${tid('agent-item-builtin-claude')}`)}).length`)) === 1, 'the chat is listed twice');

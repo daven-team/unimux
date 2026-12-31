@@ -15,15 +15,17 @@ import { sleep, waitFor } from './tauri-app.mjs';
 const VIEWS = JSON.parse(readFileSync(join(import.meta.dirname, '../test/fixtures/desk-views.json'), 'utf8'));
 const AGENTS = VIEWS.dock.agents;
 const js = JSON.stringify;
-const WM_DPICHANGED = 0x2e0;
+/** Windows takes no WM_DPICHANGED from another process; this one says the same. */
+const WM_DISPLAYCHANGE = 0x7e;
 const NO_ACTIVATION = 3;
 const problems = [];
 const expect = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) problems.push(what); };
 
 async function panels(run) {
   const { desktop } = run;
-  const before = await run.desk({ look: true });
-  expect(before.dock === null && before.island === null, 'no window while there is nothing to show');
+  // Nobody has a chat yet, so there is no dock; the island is always there.
+  const before = await run.look((l) => l.island?.visible, 45000);
+  expect(before.dock === null && before.island?.visible, 'from the start there is an island, and no dock without anybody in it');
   await desktop.ask('come');
   await run.hold(AGENTS, VIEWS.island.rest);
   let seen = await run.look((l) => l.dock?.visible && l.island?.visible, 45000);
@@ -79,7 +81,7 @@ async function panels(run) {
   const size = words.find((w) => w.what === 'size');
   expect(size?.width === 400 && words.some((w) => w.what === 'drawn'), `the island says what it needs and what it shows (${js(words)})`);
   await sleep(400);
-  const low = await desktop.ask('hit', ix + iwidth / 2, Math.round(iy + (8 + size.height - 4) * scale));
+  const low = await desktop.ask('hit', ix + iwidth / 2, Math.round(iy + (size.height - 4) * scale));
   expect(low === seen.island.window, 'the window grew with the request');
   await shot(island, 'desk-island.png');
   await desktop.ask('click', seen.island.window, ...await island.evaluate(middle('[data-testid="desk-answer"][data-kind="allow"]')));
@@ -94,13 +96,13 @@ async function panels(run) {
   expect(seen.dock.visible && seen.island.visible, 'and come back after it');
 
   await run.desk({ sky: { top: true, scale: 1.5 * scale } });
-  await desktop.ask('post', seen.dock.window, WM_DPICHANGED, 0, 0);
+  await desktop.ask('post', seen.dock.window, WM_DISPLAYCHANGE, 0, 0);
   const big = (await run.look((l) => l.dock.scale === 1.5 * scale, 6000)).dock;
   await sleep(500);
   expect(big.rect[2] === Math.round(660 * scale) && big.rect[0] + big.rect[2] === x + width, `another scale: as large as it should be, at the same edge (${js(big)})`);
   expect(await dock.evaluate('devicePixelRatio') === 1.5 * scale, 'and the page is sharp in it');
   await run.desk({ sky: { top: true } });
-  await desktop.ask('post', seen.dock.window, WM_DPICHANGED, 0, 0);
+  await desktop.ask('post', seen.dock.window, WM_DISPLAYCHANGE, 0, 0);
   await run.look((l) => l.dock.scale === scale, 6000);
 
   await run.desk({ take: true });
@@ -115,7 +117,7 @@ async function panels(run) {
   again.close();
   island.close();
 
-  await run.hold(null);
+  await run.desk({ hold: {} });
   seen = await run.look((l) => !l.dock?.visible && !l.island?.visible);
   expect(!!seen.dock && !seen.dock.visible, 'out of sight they are kept');
   seen = await run.look((l) => !l.dock && !l.island, 66000);
@@ -189,6 +191,9 @@ async function held(run, during) {
 /** What the windows cost, in a run of its own. The numbers of the plan's budget; the time of the start is in `starts`. */
 async function numbers(run) {
   const REST = 60000;
+  // Neither of the two, which is what the app costs without them.
+  await run.desk({ hold: {} });
+  await run.look((l) => !l.dock && !l.island, 66000);
   await sleep(10000);
   const calm = await held(run, () => sleep(5000));
   const without = cost(run.app);
@@ -218,7 +223,7 @@ async function numbers(run) {
     expect(sum(pages, 'memory') <= most, `${name}: ${sum(pages, 'memory').toFixed(1)} MiB of ${most} in ${pages.length} processes`);
     seen.push([name, now]);
   }
-  await run.hold(null);
+  await run.desk({ hold: {} });
   await run.look((l) => !l.dock && !l.island, 66000);
   await sleep(5000);
   const none = await rest();
