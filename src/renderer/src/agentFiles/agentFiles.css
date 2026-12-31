@@ -76,7 +76,7 @@
   .agent-files__columns { grid-template-columns: minmax(0, 1fr); }
   .agent-files__nav { display: none; }
   .agent-files__bar { flex-wrap: wrap; }
-  .agent-files__bar > .agent-files__place { display: flex; }
+  .agent-files__bar > .agent-files__place { display: flex; max-width: 150px; }
   .agent-files__search { flex-basis: 160px; }
 }
 @container (max-width: 560px) {
