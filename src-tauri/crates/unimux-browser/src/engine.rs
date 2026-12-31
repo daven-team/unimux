@@ -158,6 +158,13 @@ pub struct Keys {
     pub shift: bool,
 }
 
+impl Keys {
+    /// Without Ctrl or Alt a key writes, moves or leaves something in the page. Only F1 to F24 do not.
+    pub fn may_write(&self) -> bool {
+        !self.ctrl && !self.alt && !(0x70..=0x87).contains(&self.key)
+    }
+}
+
 /// Where a page lies in the window of the app, in pixels of the screen.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Place {
@@ -170,4 +177,19 @@ pub struct Place {
     pub radius: i32,
     /// x, y, width, height from the corner of the page: the app is seen there, and gets the mouse.
     pub holes: Vec<[i32; 4]>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_key_that_writes_is_none_of_the_app() {
+        let keys = |key, ctrl, alt| Keys { key, ctrl, alt, shift: true };
+        for key in [u16::from(b'A'), 0x08, 0x0d, 0x1b, 0x2e, 0x6f, 0x88] {
+            assert!(keys(key, false, false).may_write(), "{key:#x}");
+            assert!(!keys(key, true, false).may_write() && !keys(key, false, true).may_write(), "{key:#x}");
+        }
+        assert!(!keys(0x70, false, false).may_write() && !keys(0x87, false, false).may_write());
+    }
 }

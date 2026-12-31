@@ -19,7 +19,7 @@ use webview2_com::{
     ScriptDialogOpeningEventHandler, ServerCertificateErrorDetectedEventHandler, SourceChangedEventHandler,
     WindowCloseRequestedEventHandler, take_pwstr,
 };
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL, VK_MENU, VK_RMENU, VK_SHIFT};
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL, VK_LWIN, VK_MENU, VK_RMENU, VK_RWIN, VK_SHIFT};
 use windows::core::{BOOL, HSTRING, Interface, PWSTR, Result};
 
 use super::tab::WinTab;
@@ -436,7 +436,8 @@ pub fn keys(controller: &ICoreWebView2Controller, tab: &Arc<WinTab>) -> Result<(
                     return Ok(());
                 }
                 let keys = Keys { key: key as u16, ctrl: holds(VK_CONTROL.0), alt: holds(VK_MENU.0), shift: holds(VK_SHIFT.0) };
-                if own.engine.upgrade().is_some_and(|engine| engine.is_shortcut(keys)) {
+                let is_ours = !keys.may_write() && !holds(VK_LWIN.0) && !holds(VK_RWIN.0);
+                if is_ours && own.engine.upgrade().is_some_and(|engine| engine.is_shortcut(keys)) {
                     args.SetHandled(true)?;
                     own.emit(TabEvent::Shortcut(keys));
                 }

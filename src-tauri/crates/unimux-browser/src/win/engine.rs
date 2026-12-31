@@ -47,7 +47,9 @@ pub struct Options {
     /// The window the pages lie in, asked on its thread. 0: there is none.
     pub parent: Arc<dyn Fn() -> isize + Send + Sync>,
     pub ports: Arc<dyn LocalPorts>,
-    /// Whether a key that the user pressed in a page belongs to the app. Asked on the thread of the window.
+    /// Whether a key that the user pressed in a page belongs to the app; then the page does not get it. Asked on the thread of the
+    /// window for each such key, so it looks up what the app has now and does not wait. Never asked while the page is not the
+    /// user's, nor for what [`Keys::may_write`].
     pub is_shortcut: Arc<dyn Fn(Keys) -> bool + Send + Sync>,
     #[cfg(any(test, feature = "testing"))]
     pub testing: Testing,

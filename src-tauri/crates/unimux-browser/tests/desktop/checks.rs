@@ -10,7 +10,7 @@ use unimux_browser::engine::Failed;
 use unimux_browser::error::BrowserError;
 use unimux_browser::gate::Why;
 use unimux_browser::limits::{TABS_BY_PAGE, TABS_OF_CHAT};
-use unimux_browser::{Engine, Held, Hold, Keys, Place, Tab, TabEvent};
+use unimux_browser::{Engine, Held, Hold, Place, Tab, TabEvent};
 use webview2_com::Microsoft::Web::WebView2::Win32::{
     COREWEBVIEW2_PERMISSION_KIND_GEOLOCATION, COREWEBVIEW2_PERMISSION_KIND_MICROPHONE,
     COREWEBVIEW2_PERMISSION_KIND_NOTIFICATIONS, COREWEBVIEW2_PERMISSION_STATE_DENY,
@@ -1084,7 +1084,7 @@ async fn types(page: &Page, text: &str) {
 }
 
 async fn what_the_user_types_is_told_and_what_the_agent_types_is_not(stage: Stage) {
-    let own = stage.own_with(|options| options.is_shortcut = Arc::new(|keys: Keys| keys.key == VK_F5.0));
+    let own = stage.own_with(|options| options.is_shortcut = Arc::new(|_| true));
     let page = own.tab().await;
     page.0.place(Some(whole()));
     let mut events = page.0.events();
@@ -1113,29 +1113,45 @@ async fn what_the_user_types_is_told_and_what_the_agent_types_is_not(stage: Stag
     page.run("window.keys = 0, addEventListener('keydown', () => { keys += 1; }), 1").await;
     page.0.focus(false);
     pause(300).await;
-    let sent = stage.there(move || {
-        let mut found = HWND::default();
-        unsafe extern "system" fn one(window: HWND, found: LPARAM) -> windows::core::BOOL {
-            let mut class = [0; 64];
-            // SAFETY: a room of our own, and a place that lives as long as the call below.
-            unsafe {
-                let length = GetClassNameW(window, &mut class) as usize;
-                if String::from_utf16_lossy(&class[..length]).starts_with("Chrome_WidgetWin") {
-                    *(found.0 as *mut HWND) = window;
+    let press = async |key: u16| {
+        stage
+            .there(move || {
+                let mut found = HWND::default();
+                unsafe extern "system" fn one(window: HWND, found: LPARAM) -> windows::core::BOOL {
+                    let mut class = [0; 64];
+                    // SAFETY: a room of our own, and a place that lives as long as the call below.
+                    unsafe {
+                        let length = GetClassNameW(window, &mut class) as usize;
+                        if String::from_utf16_lossy(&class[..length]).starts_with("Chrome_WidgetWin") {
+                            *(found.0 as *mut HWND) = window;
+                        }
+                    }
+                    true.into()
                 }
-            }
-            true.into()
-        }
-        // SAFETY: as above.
-        unsafe {
-            _ = EnumChildWindows(Some(HWND(window as *mut _)), Some(one), LPARAM(&raw mut found as isize));
-            PostMessageW(Some(found), WM_KEYDOWN, WPARAM(VK_F5.0.into()), LPARAM(1)).is_ok()
-        }
-    });
-    assert!(sent.await);
+                // SAFETY: as above.
+                unsafe {
+                    _ = EnumChildWindows(Some(HWND(window as *mut _)), Some(one), LPARAM(&raw mut found as isize));
+                    PostMessageW(Some(found), WM_KEYDOWN, WPARAM(key.into()), LPARAM(1)).is_ok()
+                }
+            })
+            .await
+    };
+    assert!(press(VK_F5.0).await);
     let keys = next(&mut events, |event| if let TabEvent::Shortcut(keys) = event { Some(keys) } else { None }).await;
     assert_eq!(keys.map(|keys| keys.key), Some(VK_F5.0));
     assert_eq!(page.run("window.keys").await, 0);
+    // What writes is never one, whatever the app says; and while the agent has the page there are none.
+    let is_shortcut = |event| matches!(event, TabEvent::Shortcut(_)).then_some(());
+    assert!(press(u16::from(b'A')).await);
+    pause(500).await;
+    assert_eq!(page.run("window.keys").await, 1);
+    page.0.give_mouse(false);
+    pause(300).await;
+    assert!(press(VK_F5.0).await);
+    pause(500).await;
+    while let Ok(event) = events.try_recv() {
+        assert_eq!(is_shortcut(event), None);
+    }
     own.end().await;
 }
 
