@@ -182,6 +182,7 @@ export const CHANNEL_KINDS: Readonly<Record<string, 'invoke' | 'send'>> = {
   "desk:chatState": "invoke",
   "desk:chatTarget": "invoke",
   "desk:closeChat": "invoke",
+  "desk:displays": "invoke",
   "desk:openAttention": "invoke",
   "desk:openInMain": "invoke",
   "desk:pinAgent": "invoke",

@@ -33,7 +33,7 @@ function seedChats(run, isCut) {
 }
 
 const chosen = (run) => run.page.evaluate('window.mc.behaviour.get()');
-const seatsOf = (page) => page.evaluate(`[...document.querySelectorAll('[data-testid="desk-seat"]')].map((node) => node.title)`);
+const seatsOf = (page) => page.evaluate(`[...document.querySelectorAll('[data-testid="desk-seat"]')].map((node) => node.ariaLabel)`);
 const textOf = (page) => page.evaluate('document.body.innerText.trim()');
 const modeOf = (page) => page.evaluate('document.body?.dataset.mode ?? null');
 
@@ -47,13 +47,8 @@ async function depth(run, dock) {
 async function firstTime(run) {
   seedChats(run, false);
   await run.start({ sees: null });
-  await sleep(9000);
-  expect(!(await run.desk({ look: true })).dock?.visible, 'the first time it does not come into the window the user works in');
-  await run.aside();
-  await run.desk({ sky: { top: true } });
-  await run.desktop.ask('come');
   const { dock } = await run.look((l) => l.dock?.visible, 45000);
-  expect(dock?.visible, 'it comes when the user goes to another program');
+  expect(dock?.visible, 'it is there from the first start on, also beside the window the user works in');
   const page = await run.pageOf('desk-dock.html');
   await waitFor(page, `!!document.querySelector('[data-testid="desk-hide"]')`, 5000, 'the note beside the dock');
   await shot(page, 'dock-first.png');
@@ -61,12 +56,36 @@ async function firstTime(run) {
   expect(await until(() => page.evaluate('document.getElementById("note").hidden'), Boolean, 9000) === true, 'the note goes by itself');
   expect((await chosen(run)).dockNoticeSeen === true, 'and does not come again');
   await shot(page, 'dock-rest.png');
+  await run.aside();
+  await run.desk({ sky: { top: true } });
+  await run.desktop.ask('come');
+  await sleep(500);
   return page;
+}
+
+/** Its own tooltip lies beside the dock, inside of the window, and the pointer finds the program behind once it is gone. */
+async function named(run, page) {
+  const { dock } = await run.desk({ look: true });
+  const [left, top] = dock.rect;
+  await page.evaluate(`document.querySelector('[data-testid="desk-seat"]').dispatchEvent(new PointerEvent('pointerover', { bubbles: true }))`);
+  const tip = await until(() => page.evaluate(`(() => { const t = document.getElementById('tip'); const r = t.getBoundingClientRect(); return { text: t.textContent, isThere: !t.hidden, box: [r.left, r.top, r.right, r.bottom], panel: document.getElementById('view').getBoundingClientRect().left, isCut: t.scrollWidth > t.clientWidth }; })()`), (at) => at.isThere, 3000);
+  expect(tip.isThere && /Claude|Codex/.test(tip.text) && !tip.isCut && tip.box[0] >= 0 && tip.box[2] < tip.panel, `the name of a face stands beside the dock, all of it (${js(tip)})`);
+  const at = [(tip.box[0] + tip.box[2]) / 2, (tip.box[1] + tip.box[3]) / 2].map((v) => v * dock.scale);
+  const under = () => run.desktop.ask('hit', Math.round(left + at[0]), Math.round(top + at[1]));
+  expect(await until(under, (window) => window === dock.window, 2000) === dock.window, 'and the window has the room for it');
+  await sleep(300);
+  await shot(page, 'dock-tip.png');
+  await page.evaluate(`document.getElementById('view').dispatchEvent(new PointerEvent('pointerleave'))`);
+  expect(await until(under, (window) => window !== dock.window, 2000) !== dock.window, 'gone, its place belongs to the program behind');
 }
 
 async function behindAWindow(run, page) {
   const { desktop } = run;
   await desktop.ask('come', 'wide');
+  await sleep(4000);
+  expect(await modeOf(page) === 'out', 'a window over its place changes nothing');
+  await named(run, page);
+  await run.page.evaluate('window.mc.behaviour.set({ dock: { autoHide: true } })');
   expect(await until(() => modeOf(page), (mode) => mode === 'handle', 6000) === 'handle', 'behind a window it is a handle');
   await sleep(400);
   let { dock } = await run.desk({ look: true });
@@ -154,21 +173,21 @@ async function menus(run, page) {
   await until(() => modeOf(page), (mode) => mode === 'out', 5000);
   await sleep(1000);
   const rows = await pick(null, await page.evaluate(seat(0)));
-  expect(rows.length === 5 && rows[2] === null, `the right button on a face opens its menu (${js(rows)})`);
+  expect(rows.length === 9 && rows[3] === null, `the right button on a face opens its menu (${js(rows)})`);
   const plain = await pick(null, await page.evaluate(middle('[data-testid="desk-new"]')));
-  expect(plain.length === 2, `beside a face the one of the dock (${js(plain)})`);
+  expect(plain.length === 5, `beside a face the one of the dock (${js(plain)})`);
   expect(js(await pick(null, await page.evaluate(middle('[data-testid="desk-menu"]')), 'left')) === js(plain), 'and so do the three points');
-  await pick(3, await page.evaluate(seat(0)));
+  await pick(2, await page.evaluate(seat(0)));
   const pins = (await until(() => chosen(run), ({ dock: d }) => d?.pins !== undefined, 4000)).dock?.pins;
   expect(js(pins) === js(['builtin:codex']), `an agent taken off leaves the other one (${js(pins)})`);
   await run.page.evaluate(`window.mc.behaviour.set({ dock: { pins: ['builtin:claude', 'builtin:codex'] } })`);
   await until(() => seatsOf(page), (all) => all.length === 2, 4000);
 
-  await pick(0, await page.evaluate(middle('[data-testid="desk-new"]')));
+  await pick(2, await page.evaluate(middle('[data-testid="desk-new"]')));
   const bye = await until(() => textOf(page), (text) => text.endsWith('.'), 4000);
   await shot(page, 'dock-goodbye.png');
   const { dock: hidden } = await run.look((l) => !l.dock?.visible, 9000);
-  expect(!hidden?.visible && (await chosen(run)).dock.on === false, `hidden, it says where it is and goes (${js(bye)})`);
+  expect(!hidden?.visible && (await chosen(run)).dock.on === false, `switched off, it says where it is and goes (${js(bye)})`);
   await run.page.evaluate('window.mc.behaviour.set({ dock: { on: null } })');
   expect((await run.look((l) => l.dock?.visible, 20000)).dock?.visible, 'switched on in the app it is there again');
   page.close();
@@ -220,7 +239,8 @@ async function scales(run) {
   for (const scale of [1, 1.5, 2]) {
     await run.desk({ sky: { top: true, scale } });
     const { dock } = await run.desk({ look: true });
-    await run.desktop.ask('post', dock.window, 0x2e0, 0, 0);
+    // WM_DISPLAYCHANGE: Windows takes no WM_DPICHANGED from another process.
+    await run.desktop.ask('post', dock.window, 0x7e, 0, 0);
     await run.look((l) => l.dock.scale === scale, 6000);
     await sleep(500);
     const page = await run.pageOf('desk-dock.html');
@@ -235,11 +255,12 @@ async function somebodyWaits(run) {
   // The app was closed in the middle of an answer: that chat needs the user.
   seedChats(run, true);
   await run.start({ sees: 'wide' });
+  await run.page.evaluate('window.mc.behaviour.set({ dock: { autoHide: true } })');
   const page = await run.pageOf('desk-dock.html');
   await until(() => modeOf(page), (mode) => mode === 'peek', 45000);
   await sleep(400);
   const { dock } = await run.desk({ look: true });
-  const name = await page.evaluate(`document.querySelector('[data-peeking]')?.title`);
+  const name = await page.evaluate(`document.querySelector('[data-peeking]')?.ariaLabel`);
   expect(await modeOf(page) === 'peek' && /Codex/.test(name), `behind a window the agent that waits looks out (${js(name)})`);
   await shot(page, 'dock-peek.png');
   const at = await page.evaluate(middle('[data-peeking]'));
@@ -251,7 +272,7 @@ async function somebodyWaits(run) {
   const head = await until(() => chat.evaluate(`document.querySelector(${js(tid('small-chat-head'))})?.textContent ?? ''`), (text) => text.includes('Second'), 15000);
   expect(/Codex/.test(head) && head.includes('Second'), `a click opens its chat in the small window (${js(head)})`);
   await shot(chat, 'dock-chat.png');
-  const lit = () => page.evaluate(`[...document.querySelectorAll('[data-open]')].map((node) => node.title)`);
+  const lit = () => page.evaluate(`[...document.querySelectorAll('[data-open]')].map((node) => node.ariaLabel)`);
   await sleep(600);
   const joined = (await run.desk({ look: true })).dock;
   const [left, top, , height] = joined.rect;

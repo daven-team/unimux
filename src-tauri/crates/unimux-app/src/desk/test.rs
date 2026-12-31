@@ -44,8 +44,7 @@ impl Test {
             Some(Views {
                 dock: read("dock").map(serde_json::from_value).transpose().map_err(|e| e.to_string())?,
                 islands: [islands.next().transpose()?, islands.next().transpose()?, islands.next().transpose()?],
-                // One that sleeps is held to be asleep, so a script sees its line at the edge.
-                is_awake: views.get("asleep").is_none(),
+
                 ..Views::default()
             })
         };
@@ -124,7 +123,7 @@ impl Test {
     pub fn changed(&self, change: &super::life::Change) {
         self.changes
             .lock()
-            .push(json!({ "from": change.kind.label(), "is": format!("{:?}", change.is), "why": format!("{:?}", change.why) }));
+            .push(json!({ "from": change.kind.label(), "isThere": change.is_there, "why": format!("{:?}", change.why) }));
     }
 
     /// What was said and ordered since the last call.
@@ -138,7 +137,7 @@ impl Test {
     }
 }
 
-/// `{ hold: { dock?, island?, asleep? } }`, `{ sky: { monitors?, scale?, top?, mine?, idle? } }` (counts at the next look; `mine`:
+/// `{ hold: { dock?, island? } }`, `{ sky: { monitors?, scale?, top?, mine?, idle? } }` (`mine`:
 /// a window of unimux is in front), `{ pick: row | null }`
 /// (the next menu does not open: this row of it is picked, or none), `{ take: true }`, `{ look: true }`, `{ run: "dock" | "island" | "island-1" | "island-2", script }` and `{ chat: true | false }`.
 pub async fn bridge(
@@ -168,6 +167,7 @@ pub async fn bridge(
         if let Some(process) = sky.get("shell").and_then(Value::as_u64) {
             super::native_win::STAND_IN.store(process as u32, std::sync::atomic::Ordering::Release);
         }
+        ctx.desk.held();
         return Ok(Value::Null);
     }
     if let Some(row) = args.get("pick") {

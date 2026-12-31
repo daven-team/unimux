@@ -47,6 +47,7 @@ pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
             Ok(Value::Null)
         }
     });
+    r.invoke("desk:displays", move |_| async move { blocking("desk:displays", crate::desk::service::displays).await });
     let weak = Arc::downgrade(ctx);
     r.invoke("desk:toggleDock", move |call| {
         let ctx = weak.upgrade();
