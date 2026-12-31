@@ -1344,7 +1344,7 @@ async fn a_page_does_not_drown_what_has_to_be_heard(stage: Stage) {
     tokio::spawn(async move {
         loop {
             match events.recv().await {
-                Ok(TabEvent::UserTyped) => *count.lock().unwrap() += 1,
+                Ok(TabEvent::UserTyped { .. }) => *count.lock().unwrap() += 1,
                 Ok(TabEvent::Closed) | Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
                 _ => {}
             }

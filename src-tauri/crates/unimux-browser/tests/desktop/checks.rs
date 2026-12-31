@@ -62,6 +62,7 @@ checks![
     a_file_comes_only_where_it_was_told_to,
     dialogs_are_answered_until_the_page_is_the_users,
     what_the_user_types_is_told_and_what_the_agent_types_is_not,
+    it_is_told_where_the_user_typed,
     a_page_lies_where_it_was_put_and_lets_the_app_through_its_holes,
     a_page_does_not_take_the_keyboard,
     a_page_that_nobody_sees_works_and_one_at_rest_waits,
@@ -930,7 +931,7 @@ async fn a_new_window_is_a_tab_under_the_same_rules(stage: Stage) {
         }
     }
     assert_ne!(opened.run("keys").await, 0);
-    assert!(next(&mut its, |event| matches!(event, TabEvent::UserTyped).then_some(())).await.is_some());
+    assert!(next(&mut its, |event| matches!(event, TabEvent::UserTyped { .. }).then_some(())).await.is_some());
     opened.run("setTimeout(() => close()), 1").await;
     assert!(next(&mut its, |event| matches!(event, TabEvent::Closed).then_some(())).await.is_some());
     own.end().await;
@@ -1088,12 +1089,12 @@ async fn what_the_user_types_is_told_and_what_the_agent_types_is_not(stage: Stag
     let page = own.tab().await;
     page.0.place(Some(whole()));
     let mut events = page.0.events();
-    let typed = |event| matches!(event, TabEvent::UserTyped).then_some(());
+    let typed = |event| matches!(event, TabEvent::UserTyped { .. }).then_some(());
     page.go("http://shop.test/").await;
     types(&page, "a").await;
     pause(700).await;
     while let Ok(event) = events.try_recv() {
-        assert!(!matches!(event, TabEvent::UserTyped), "the agent typed");
+        assert!(!matches!(event, TabEvent::UserTyped { .. }), "the agent typed");
     }
     page.0.give_mouse(true);
     // On another site and in a frame of another one as well; a script cannot pretend it.
@@ -1103,7 +1104,7 @@ async fn what_the_user_types_is_told_and_what_the_agent_types_is_not(stage: Stag
         page.run("window.dispatchEvent(new KeyboardEvent('keydown', { key: 'a' }))").await;
         pause(200).await;
         while let Ok(event) = events.try_recv() {
-            assert!(!matches!(event, TabEvent::UserTyped), "a script typed");
+            assert!(!matches!(event, TabEvent::UserTyped { .. }), "a script typed");
         }
         types(&page, "a").await;
         assert!(next(&mut events, typed).await.is_some(), "{site}");
@@ -1151,6 +1152,43 @@ async fn what_the_user_types_is_told_and_what_the_agent_types_is_not(stage: Stag
     pause(500).await;
     while let Ok(event) = events.try_recv() {
         assert_eq!(is_shortcut(event), None);
+    }
+    own.end().await;
+}
+
+/// Also in a frame, and in one that has no address of its own.
+async fn it_is_told_where_the_user_typed(stage: Stage) {
+    let own = stage.own();
+    let page = own.tab().await;
+    page.0.place(Some(whole()));
+    page.0.give_mouse(true);
+    let mut events = page.0.events();
+    page.go("http://shop.test/framed").await;
+    let frames = "{ let top = 300; const add = (of) => { const f = document.createElement('iframe'); Object.assign(f, of); f.style = 'position:fixed;left:700px;width:200px;height:60px;top:' + top; top += 70; document.body.append(f); return f; }; 
+        add({ id: 'text', srcdoc: '<input>' }); add({ id: 'empty' });
+        const box = document.createElement('iframe'); box.sandbox = 'allow-scripts'; box.srcdoc = '<input>'; box.id = 'box'; box.style = 'position:fixed;left:700px;top:500px;width:200px;height:60px'; document.body.append(box); }";
+    page.run(frames).await;
+    pause(700).await;
+    for (frame, wanted) in [
+        ("body", "http://shop.test/framed"),
+        ("iframe", "http://evil.test/inside"),
+        ("#text", "http://shop.test"),
+        ("#empty", "http://shop.test"),
+        ("#box", "http://shop.test"),
+    ] {
+        let script = format!(
+            "(() => {{ const at = document.querySelector('{frame}').getBoundingClientRect(); return '{frame}' === 'body' ? [500, 600] : [at.x + 30, at.y + 20]; }})()"
+        );
+        let at = page.run(&script).await;
+        for kind in ["mousePressed", "mouseReleased"] {
+            let params = json!({ "type": kind, "x": at[0], "y": at[1], "button": "left", "clickCount": 1 });
+            page.call("Input.dispatchMouseEvent", params).await;
+        }
+        pause(600).await;
+        while events.try_recv().is_ok() {}
+        types(&page, "a").await;
+        let told = next(&mut events, |event| if let TabEvent::UserTyped { url } = event { Some(url) } else { None }).await;
+        assert_eq!(told.as_deref(), Some(wanted), "{frame}");
     }
     own.end().await;
 }
@@ -1302,7 +1340,7 @@ async fn a_page_that_ended_opens_again_under_the_same_rules(stage: Stage) {
     assert_eq!(page.run(HAS_DEVICE).await, false);
     page.0.give_mouse(true);
     types(&page, "a").await;
-    assert!(next(&mut events, |event| matches!(event, TabEvent::UserTyped).then_some(())).await.is_some());
+    assert!(next(&mut events, |event| matches!(event, TabEvent::UserTyped { .. }).then_some(())).await.is_some());
     own.end().await;
 }
 

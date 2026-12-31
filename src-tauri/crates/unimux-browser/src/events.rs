@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use parking_lot::Mutex;
 use tokio::sync::Notify;
 use tokio::sync::broadcast::error::{RecvError, TryRecvError};
+use url::Url;
 
 use crate::engine::TabEvent;
 
@@ -70,7 +71,7 @@ fn fits(waits: &VecDeque<TabEvent>, event: &TabEvent) -> bool {
     match event {
         // Heard once is heard: the state is asked for, and what was typed is not told.
         Changed => !waits.iter().any(|one| matches!(one, Changed)),
-        UserTyped => !waits.iter().any(|one| matches!(one, UserTyped)),
+        UserTyped { url } => !waits.iter().any(|one| matches!(one, UserTyped { url: other } if is_same_place(url, other))),
         Touched => !waits.iter().any(|one| matches!(one, Touched)),
         Dialog(_) | FocusOut { .. } | Refused { .. } | Shortcut(_) => {
             let is_such = |one: &&TabEvent| matches!(one, Dialog(_) | FocusOut { .. } | Refused { .. } | Shortcut(_));
@@ -79,6 +80,11 @@ fn fits(waits: &VecDeque<TabEvent>, event: &TabEvent) -> bool {
         // There are only so many of each as a page may have tabs, files and requests that wait.
         _ => true,
     }
+}
+
+fn is_same_place(one: &str, other: &str) -> bool {
+    let origin = |address| Url::parse(address).ok().map(|url| url.origin()).filter(|origin| origin.is_tuple());
+    one == other || origin(one).is_some_and(|one| origin(other) == Some(one))
 }
 
 impl TabEvents {
@@ -120,21 +126,25 @@ mod tests {
                 teller.tell(TabEvent::Dialog(Dialog { kind: DialogKind::Alert, text: "x".into() }));
             }
             teller.tell(held(id));
-            teller.tell(TabEvent::UserTyped);
+            for url in ["http://a.test/one", "http://a.test/two", "http://b.test/", "about:blank", "about:blank"] {
+                teller.tell(TabEvent::UserTyped { url: url.into() });
+            }
         }
         teller.tell(TabEvent::Closed);
         drop(teller);
-        let (mut ids, mut all, mut typed, mut is_closed) = (Vec::new(), 0, 0, false);
+        let (mut ids, mut all, mut typed, mut is_closed) = (Vec::new(), 0, Vec::new(), false);
         while let Ok(event) = events.recv().await {
             all += 1;
             match event {
                 TabEvent::Held { id, .. } => ids.push(id),
-                TabEvent::UserTyped => typed += 1,
+                TabEvent::UserTyped { url } => typed.push(url),
                 TabEvent::Closed => is_closed = true,
                 _ => {}
             }
         }
-        assert_eq!((ids, typed, is_closed), (vec![0, 1, 2], 1, true));
+        // Every site in which was typed, each once.
+        assert_eq!(typed, ["http://a.test/one", "http://b.test/", "about:blank"]);
+        assert_eq!((ids, is_closed), (vec![0, 1, 2], true));
         assert!(all < 80, "{all}");
     }
 

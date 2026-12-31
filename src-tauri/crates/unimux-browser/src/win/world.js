@@ -10,14 +10,19 @@
     event.stopImmediatePropagation()
   }
 
-  // Told: that the user typed, not what. Once in a while is enough. The word comes a moment after the page, so what was typed
+  // The frame that got the key. One that was written by another has no address of its own: whose it is then says its origin, and in
+  // a box that has none, the frame around it.
+  const place = () => [location.href, origin, ...location.ancestorOrigins].find((one) => /^https?:/.test(one)) ?? ''
+
+  // Told: that the user typed and where, not what. Once in a while is enough. The word comes a moment after the page, so what was typed
   // before it is told then.
   let told = 0
   const tell = (event) => {
     if (!event.isTrusted || Date.now() - told < 500) return
     told = Date.now()
+    const at = place()
     const say = () => {
-      if (typeof unimuxTyped === 'function') unimuxTyped('')
+      if (typeof unimuxTyped === 'function') unimuxTyped(at)
       else setTimeout(say, 50)
     }
     say()

@@ -117,8 +117,12 @@ pub enum TabEvent {
     Dialog(Dialog),
     /// The user pressed a shortcut of the app in the page, which did not get it.
     Shortcut(Keys),
-    /// The user pressed a key in the page: from then on nobody can tell whether they signed in there.
-    UserTyped,
+    /// The user pressed a key in the page: from then on nobody can tell whether they signed in there. Where: the address of the frame
+    /// that got the key, and for one without an address of the web that of the page it belongs to. Told once for each site while
+    /// nobody took it, so what follows the site in the address may be of a moment before.
+    UserTyped {
+        url: String,
+    },
     /// The user clicked the page while it was not theirs ([`Tab::give_mouse`]). Not from the real engine: such a click goes to the
     /// window of the app below the page.
     Touched,
