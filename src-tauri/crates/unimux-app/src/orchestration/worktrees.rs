@@ -53,7 +53,10 @@ pub async fn has_work(ctx: &AppContext, project_root: &str, wt: WorktreeRef) -> 
         return true;
     }
     let wt = Worktree { path: wt.path, branch: wt.branch, adopted: None };
-    engine(ctx).inspect_worktree(project_root, &wt).await.map_or(true, |found| loses_work(&found, true) || !found.worktrees.is_empty())
+    engine(ctx)
+        .inspect_worktree(project_root, &wt)
+        .await
+        .map_or(true, |found| loses_work(&found, true) || !found.worktrees.is_empty())
 }
 
 /// Removes the worktree of a thread that nobody needs any more, with its branch, when no work is lost. `never_made`: the thread

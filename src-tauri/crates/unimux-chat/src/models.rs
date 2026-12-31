@@ -399,7 +399,12 @@ impl Shared {
         let env = self.provider_env(self.deps.spawn_env(provider), provider, Some(&descriptor));
         let args = self.deps.extra_args(provider);
         let (dir, all) = (&self.data_dir, ids.clone());
-        let work = codex::archive_with_new(&descriptor, provider, binary, base_env, env, &args, dir, ids);
+        let work = async {
+            match codex::side_host(&descriptor, provider, binary, base_env, env, &args, dir).await {
+                Ok(host) => codex::put_away(&host, ids).await,
+                Err(_) => ids,
+            }
+        };
         tokio::time::timeout(ARCHIVE_TIMEOUT, work).await.unwrap_or(all)
     }
 

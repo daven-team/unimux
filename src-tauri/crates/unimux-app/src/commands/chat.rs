@@ -23,8 +23,8 @@ use unimux_chat::handoff::{AdoptRequest, hand_over_allowed};
 use unimux_chat::store::ChatDirs;
 use unimux_chat::{
     AutomationOrigin, ChannelStore, ChatError, ChatErrorCode, ChatService, ChatThread, ChatWireBatch, ConductorChannel,
-    ConductorRequest, FolderTrust, ItemId, ModelList, RemovalChoice, RemovalTarget, ThreadFilter, ThreadId, ThreadStatus, TurnId, UserInput,
-    WireSink, normalize_channel,
+    ConductorRequest, FolderTrust, ItemId, ModelList, RemovalChoice, RemovalTarget, ThreadFilter, ThreadId, ThreadStatus, TurnId,
+    UserInput, WireSink, normalize_channel,
 };
 use unimux_core::features::FeatureId;
 use unimux_core::i18n::translate;

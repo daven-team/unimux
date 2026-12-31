@@ -118,7 +118,9 @@ mod tests {
         for file in ["chat/a.json", "chat/b.json", "media/a/1.png", "media/a/sub/2.png", "media/b/1.png"] {
             put(&root.join(file));
         }
-        assert!(erase(&root, "chat/a.json").is_empty() && erase(&root, "media/a").is_empty() && erase(&root, "media/none").is_empty());
+        assert!(
+            erase(&root, "chat/a.json").is_empty() && erase(&root, "media/a").is_empty() && erase(&root, "media/none").is_empty()
+        );
         assert!(!root.join("chat/a.json").exists() && !root.join("media/a").exists());
         assert!(root.join("chat/b.json").exists() && root.join("media/b/1.png").exists());
     }

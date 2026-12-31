@@ -76,19 +76,9 @@ pub(crate) async fn models_of_new(
 /// How long Codex may take to put one session away.
 const ARCHIVE_WAIT: Duration = Duration::from_secs(10);
 
-/// Asks a process started only for that to put the sessions into the archive of Codex; it ends with the last answer. Answers the
-/// sessions it did not take: an older Codex does not know the call, and a session may be gone already.
-pub(crate) async fn archive_with_new(
-    descriptor: &ProviderDescriptor,
-    provider: &ProviderId,
-    binary: PathBuf,
-    base_env: Vec<(String, String)>,
-    env: Vec<(String, String)>,
-    args: &[String],
-    cwd: &Path,
-    ids: Vec<String>,
-) -> Vec<String> {
-    let Ok(host) = side_host(descriptor, provider, binary, base_env, env, args, cwd).await else { return ids };
+/// Asks Codex to put the sessions into its archive. Answers those it did not take: an older one does not know the call, and a
+/// session may be gone already.
+pub(crate) async fn put_away(host: &CodexHost, ids: Vec<String>) -> Vec<String> {
     let mut left = Vec::new();
     for id in ids {
         let asked = tokio::time::timeout(ARCHIVE_WAIT, host.call("thread/archive", json!({ "threadId": id }))).await;
@@ -99,8 +89,8 @@ pub(crate) async fn archive_with_new(
     left
 }
 
-/// A process beside the sessions, ready for calls.
-async fn side_host(
+/// A process beside the sessions, ready for calls. It ends when nobody holds it any more.
+pub(crate) async fn side_host(
     descriptor: &ProviderDescriptor,
     provider: &ProviderId,
     binary: PathBuf,
