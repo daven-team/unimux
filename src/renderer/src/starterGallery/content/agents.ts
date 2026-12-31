@@ -108,3 +108,8 @@ export const STARTER_AGENTS: readonly StarterAgent[] = [
     starters: ['Co się zmieniło od wczoraj i od czego dziś zacząć?', 'Pokaż pracę, która jest zaczęta i niedokończona.', 'Streść mi ostatni tydzień w tym projekcie.'],
   }),
 ];
+
+/** Those a person begins with, one for each kind of work; the others follow in their order. The empty app offers the first four. */
+const FIRST: readonly string[] = ['code-reviewer', 'bug-hunter', 'page-builder', 'writing-helper', 'organizer', 'researcher'];
+const rank = ({ id }: StarterAgent): number => (FIRST.includes(id) ? FIRST.indexOf(id) : FIRST.length);
+export const AGENTS_TO_BEGIN_WITH: readonly StarterAgent[] = [...STARTER_AGENTS].sort((a, b) => rank(a) - rank(b));

@@ -862,6 +862,8 @@ async fn with_a_damaged_index_an_old_thread_is_archived_and_its_worktree_stays()
         let index = ThreadIndex::load(&dirs);
         let worktree = crate::thread::WorktreeRef { path: "/work-wt-a".into(), branch: "a".into() };
         index.upsert(crate::thread::ChatThread { cwd: worktree.path.clone(), worktree: Some(worktree), ..thread("old") });
+        // One of the threads: a main chat would stay open.
+        index.set_mains_settled();
         index.flush().unwrap();
         if !is_sound {
             std::fs::write(dirs.root.join("threads.json.unreadable-1"), "x").unwrap();

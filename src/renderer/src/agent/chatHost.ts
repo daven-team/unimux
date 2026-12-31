@@ -15,6 +15,7 @@ import type { Message, Tr } from './message/messageMenu';
 import type { Revealed } from './message/reveal';
 import type { ProjectFacts } from '../../../shared/firstSteps';
 import type { Fix } from './providerNews';
+import type { ReadMessage } from './voice/readAloud';
 
 /** The switch to another account, with its question and its messages. */
 export interface AccountSwitch {
@@ -28,6 +29,8 @@ export interface ChatHost {
   openThread(threadId: string): void;
   /** An empty chat with an agent. */
   openDraft(agentRef: string, projectId: string): void;
+  /** Puts a chat away; false when it stayed, which the user was told. The small chat may not: there a new chat is always a thread. */
+  archive?(threadId: string): Promise<boolean>;
   branchThread(threadId: string, fromItemId: string): Promise<void>;
   /** A file on the disk, by its whole path. */
   openFile(path: string): Promise<void>;
@@ -53,6 +56,8 @@ export interface ChatHost {
   messageItems?(message: Message, tr: Tr): MenuItem[];
   /** The pin and the reaction under a message, for which the small chat has no room. */
   MessageMarks?: ComponentType<MarksProps>;
+  /** On the message that is read aloud: that it is, and a stop. The small chat reads none. */
+  ReadMark?: ComponentType<ReadMessage>;
   /** The message of a thread the user jumped to last. Nothing in the small chat leads to one. */
   useRevealed?(threadId: string): Revealed | null;
   /** Begins a spoken conversation; `key`: the one of the composer. Only in the main window, which can stay in view. */

@@ -177,7 +177,7 @@ describe('cost of an agent today', () => {
 
   it('is in the tooltip of the agent, and follows its threads in every project', async () => {
     report.mockResolvedValue(today(1.5));
-    await emit('chat:threads', { upserts: [thread('main', { projectId: 'q' }), thread('other', { agentRef: 'builtin:gone' })], removed: [] });
+    await emit('chat:threads', { upserts: [thread('main'), thread('side', { projectId: 'q' }), thread('other', { agentRef: 'builtin:gone' })], removed: [] });
     await show();
     expect(tip()).toBe('Today: $1.50');
     // An agent without threads has spent nothing: nobody asks.

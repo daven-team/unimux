@@ -1,0 +1,6 @@
+/* The app without agents (NoAgentsYet.tsx): in the middle, and from its top when the window is too low for it. */
+.no-agents { flex: 1; display: grid; min-height: 0; overflow-y: auto; }
+.no-agents__body { box-sizing: border-box; width: 100%; max-width: 640px; margin: auto; padding: var(--space-7); }
+.no-agents__title { margin: 0 0 var(--space-6); font-size: var(--text-xl); font-weight: var(--weight-semibold); line-height: 1.3; text-align: center; }
+.no-agents__cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr)); gap: var(--space-4); }
+.no-agents__own { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-3); margin-top: var(--space-6); }

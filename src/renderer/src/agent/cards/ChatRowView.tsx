@@ -35,6 +35,7 @@ import { MissedRow } from './MissedRow';
 import { NoticeRow } from './NoticeRow';
 import { PlanCard } from './PlanCard';
 import { hasFailed, refusedSteps, stoppedSteps } from './stepOutcome';
+import { ResultsRow } from './ResultsRow';
 import { StepLines } from './StepLine';
 import { StoppedRow } from './StoppedRow';
 import { SubagentCard } from './SubagentCard';
@@ -70,6 +71,7 @@ function Content({ threadId, row, entries, expanded, cwd }: ContentProps) {
   const [entry] = entries;
   if (row.work) return <WorkRow {...row.work} entries={entries} />;
   if (row.kind === 'helpers') return <HelpersRow threads={row.threads ?? []} />;
+  if (row.kind === 'results') return <ResultsRow threads={row.threads ?? []} />;
   if (row.kind === 'madeAgent') {
     const agentRef = entry?.kind === 'item' ? madeAgentRef(entry.item) : null;
     return agentRef && <MadeAgentCard agentRef={agentRef} threadId={threadId} />;
@@ -172,12 +174,13 @@ function useMessageMenu({ threadId, itemId, entry }: RowActionsProps) {
   return { text, at: message?.at, canBranch, quote, isLocked, more, named, onContextMenu };
 }
 
-function RowActions({ itemId, menu }: { itemId: string; menu: ReturnType<typeof useMessageMenu> }) {
+function RowActions({ threadId, itemId, menu }: { threadId: string; itemId: string; menu: ReturnType<typeof useMessageMenu> }) {
   const { tr, language } = useI18n();
   const isCompact = useContext(CompactChat);
   /** The press of the button may end the selection before its click. */
   const marked = useRef('');
   const { text, at, canBranch, quote, isLocked, more, named } = menu;
+  const { ReadMark } = chatHost();
   if (!text && (isCompact || !canBranch)) return null;
   const time = at !== undefined && new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeStyle: 'short' }).format(at);
   return (
@@ -200,6 +203,7 @@ function RowActions({ itemId, menu }: { itemId: string; menu: ReturnType<typeof 
           onClick={(e) => openMenuAt(e.currentTarget, more(), named())}
         />
       )}
+      {ReadMark && <ReadMark threadId={threadId} itemId={itemId} />}
     </div>
   );
 }
@@ -249,7 +253,7 @@ function unfailedIn({ order, entries }: ThreadModel, row: ChatRow, held: readonl
 function RowFrame(props: ContentProps) {
   const { threadId, row, entries, refused = NONE } = props;
   // The row of a turn has the first of its steps too, that of an agent the step that made it, and that of the agents it started has none.
-  const itemId = row.work || row.kind === 'helpers' || row.kind === 'madeAgent' ? row.key : row.entryIds[0];
+  const itemId = row.work || row.kind === 'helpers' || row.kind === 'results' || row.kind === 'madeAgent' ? row.key : row.entryIds[0];
   const isMessage = row.kind === 'user' || row.kind === 'assistant';
   const menu = useMessageMenu({ threadId, itemId, entry: isMessage ? entries[0] : undefined });
   const isCompact = useContext(CompactChat);
@@ -261,7 +265,7 @@ function RowFrame(props: ContentProps) {
       <div className={`chat-row chat-row--${row.kind}`} data-testid={`chat-row-${itemId}`} data-row-kind={row.kind} onContextMenu={isMessage && !isCompact ? menu.onContextMenu : undefined}>
         {row.isReply && <Speaker threadId={threadId} />}
         <RefusedSteps value={refused}><Content {...props} /></RefusedSteps>
-        {isMessage && <RowActions itemId={itemId} menu={menu} />}
+        {isMessage && <RowActions threadId={threadId} itemId={itemId} menu={menu} />}
       </div>
       {isMessage && MessageMarks && <MessageMarks threadId={threadId} itemId={itemId} isOwn={row.kind === 'user'} />}
     </RowThread>

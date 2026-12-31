@@ -300,11 +300,11 @@ function urgency(t: ChatThread): number {
   if (isAsking(t)) return 0;
   if (hasFailed(t)) return 1;
   if (isWorking(t)) return 2;
-  if (t.missed || t.standstill) return 3;
+  if (t.missed || t.standstill || t.waitsForPlace) return 3;
   return letters(t) > 0 ? 4 : 5;
 }
 export const hasNews = (t: ChatThread): boolean => urgency(t) < 5;
-const byUrgency = (a: ChatThread, b: ChatThread): number => urgency(a) - urgency(b) || bySaid(a, b);
+export const byUrgency = (a: ChatThread, b: ChatThread): number => urgency(a) - urgency(b) || bySaid(a, b);
 /** The one of them that has waited for the user the longest. */
 const longestWait = (chats: readonly ChatThread[]): ChatThread | undefined =>
   chats.filter((t) => factsOfThread(t).needs).sort((a, b) => waitsSince(a) - waitsSince(b))[0];
@@ -315,7 +315,7 @@ function lastWords(chats: readonly ChatThread[]): ChatThread | undefined {
   return last && last.unread > 0 ? last : undefined;
 }
 
-/** Whose line stands in a row of several chats. A wait, a failure or an answer nobody saw is that of the chat a click opens (`chatToOpen`). */
+/** Whose line stands in a row of several chats: that of a wait, a failure or an answer nobody saw, else the last words. */
 export function spokenFor(chats: readonly ChatThread[]): ChatThread | null {
   const urgent = longestWait(chats) ?? [...chats].sort(byUrgency)[0];
   return urgent && urgency(urgent) < 4 ? urgent : lastWords(chats) ?? urgent ?? null;
@@ -328,15 +328,24 @@ export function answersOf(chats: readonly ChatThread[]): { unread: number; isUns
   return { unread, isUnseen: unread === 0 && speaker !== null && isUnseen(speaker) };
 }
 
+/** The main chats of an agent: one for each project it was talked to in, the last said first. */
+export const mainChats = (agentRef: string, threads: readonly ChatThread[]): ChatThread[] =>
+  threads.filter((t) => t.isMain === true && !t.archived && t.agentRef === agentRef).sort(bySaid);
+
+/** The main chat of an agent in one project; null while it has none there. */
+export const mainChatIn = (agentRef: string, projectId: string, threads: readonly ChatThread[]): ChatThread | null =>
+  mainChats(agentRef, threads).find((t) => t.projectId === projectId) ?? null;
+
 /**
- * The chat a click on an agent opens: the longest wait, else the newest news (a failure nobody saw before an answer), else the one
- * shown last (`shown`, the latest first), else the last used.
+ * The chat a click on an agent opens, and the one its row speaks for: its main chat in its own project, else in the active one, else
+ * the main chat used last. Null: its main chat is still to begin. Whoever wants "the chat of an agent" asks here (`main_chat_of` in
+ * `unimux_chat::mains` is the same rule).
  */
-export function chatToOpen(chats: readonly ChatThread[], shown: readonly string[] = []): ChatThread | null {
-  const open = chats.filter((t) => !t.archived);
-  const newest = [...open].sort(bySaid);
-  const last = shown.flatMap((id) => open.find((t) => t.id === id) ?? []);
-  return longestWait(open) ?? newest.find(hasFailed) ?? lastWords(open) ?? newest.find((t) => letters(t) > 0) ?? last[0] ?? newest[0] ?? null;
+export function mainChatOf(agentRef: string, threads: readonly ChatThread[], activeProjectId: string | null): ChatThread | null {
+  const mains = mainChats(agentRef, threads);
+  const home = parseAgentRef(agentRef)?.projectId;
+  if (home !== undefined) return mains.find((t) => t.projectId === home) ?? null;
+  return mains.find((t) => t.projectId === activeProjectId) ?? mains[0] ?? null;
 }
 
 /** An agent as the list needs it (`AgentSummary`). */
@@ -350,8 +359,8 @@ export interface ListedAgent {
   gone?: boolean;
 }
 
-/** `chats`: those to list, the last said first. */
-export interface AgentRow<A extends ListedAgent = ListedAgent> { kind: 'agent'; id: string; agent: A; chats: readonly ChatThread[]; at: number }
+/** `main`: the chat the row speaks for and opens, also while it stands in the group on top. `chats`: those to list, the last said first. */
+export interface AgentRow<A extends ListedAgent = ListedAgent> { kind: 'agent'; id: string; agent: A; main: ChatThread | null; chats: readonly ChatThread[]; at: number }
 
 export type ListRow<A extends ListedAgent = ListedAgent> =
   | AgentRow<A>
@@ -370,6 +379,8 @@ export interface RowsInput<A extends ListedAgent> {
   needs: readonly NeedRow[];
   /** The agent of the empty chat on the screen. */
   draftRef?: string | null;
+  /** Its main chat is the one an agent of several projects shows. */
+  activeProjectId?: string | null;
   /** The rows as they stood when the pointer came into the list: they keep their order. */
   order?: readonly string[] | null;
   /** The rows as the user put them (`listOrder`); without it the last said comes first. */
@@ -385,11 +396,13 @@ export function listedChats(threads: readonly ChatThread[], channels: readonly C
   }).sort(bySaid);
 }
 
-/** The chats of an agent that were put away, the last said first. */
-export function archivedChats(agentRef: string, threads: readonly ChatThread[]): ChatThread[] {
-  const mine = byId(threads.filter((t) => t.agentRef === agentRef));
-  return [...mine.values()].filter((t) => t.archived && isOwn(t, makerOf(t, (id) => mine.get(id)))).sort(bySaid);
+/** The chats that were put away, the last said first. */
+export function archivedOf(threads: readonly ChatThread[]): ChatThread[] {
+  const all = byId(threads);
+  return threads.filter((t) => t.archived && isOwn(t, makerOf(t, (id) => all.get(id)))).sort(bySaid);
 }
+/** Those of one agent. */
+export const archivedChats = (agentRef: string, threads: readonly ChatThread[]): ChatThread[] => archivedOf(threads.filter((t) => t.agentRef === agentRef));
 
 /** The project a new chat with an agent works in: its own one, else the one the user last talked to it in, else the active one. Null when there is none. */
 export function projectForChat(agentRef: string, threads: readonly ChatThread[], projects: readonly { id: string }[], activeProjectId: string | null): string | null {
@@ -420,12 +433,17 @@ export function unreadChats(threads: readonly ChatThread[], channels: readonly C
 }
 
 /** The agents and the groups: as the user put them, else the last message first, and those without one follow by name. */
-export function listRows<A extends ListedAgent>({ agents, threads, channels, needs, draftRef = null, order = null, placed = [] }: RowsInput<A>): ListRow<A>[] {
+export function listRows<A extends ListedAgent>({ agents, threads, channels, needs, draftRef = null, activeProjectId = null, order = null, placed = [] }: RowsInput<A>): ListRow<A>[] {
   const above = new Set(needs.flatMap((row) => (row.kind === 'chat' && row.host && !row.channel ? [row.host.id] : row.kind === 'cutOff' ? row.threads.map((t) => t.id) : [])));
   const groupsAbove = new Set(needs.flatMap((row) => (row.kind === 'chat' && row.channel ? [row.channel.id] : [])));
   const all = listedChats(threads, channels);
   const channelsById = byId(channels);
-  const rowOf = (agent: A, chats: readonly ChatThread[]): AgentRow<A> => ({ kind: 'agent', id: agent.agentRef, agent, chats, at: chats[0] ? saidAt(chats[0]) : 0 });
+  const rowOf = (agent: A, chats: readonly ChatThread[]): AgentRow<A> => {
+    const main = mainChatOf(agent.agentRef, threads, activeProjectId);
+    // A quiet thread moves no row: it does not show.
+    const told = chats.filter((t) => t === main || hasNews(t));
+    return { kind: 'agent', id: agent.agentRef, agent, main, chats, at: Math.max(0, ...(told.length > 0 ? told : chats).map(saidAt)) };
+  };
   const chatsOf = (agent: A): ChatThread[] => all.filter((t) => t.agentRef === agent.agentRef);
   const grouped = new Set<string>();
   const rows: ListRow<A>[] = [];
@@ -445,20 +463,19 @@ export function listRows<A extends ListedAgent>({ agents, threads, channels, nee
     const isOpen = agent.agentRef === draftRef;
     if (chats.length > 0 || isOpen || own.length === 0 && agent.scope === 'unimux') rows.push(rowOf(agent, chats));
   }
-  // A new user finds one to begin with.
-  if (rows.length === 0 && !needs.some((row) => row.kind === 'chat')) {
-    const first = agents.find((agent) => agent.builtin && agent.ready);
-    if (first) rows.push(rowOf(first, []));
-  }
   const nameOf = (row: ListRow<A>): string => (row.kind === 'agent' ? row.agent.name : row.channel.name);
   rows.sort((a, b) => b.at - a.at || nameOf(a).localeCompare(nameOf(b)));
   const found = placed.length > 0 ? inPlace(rows, placed) : rows;
   return order === null ? found : inOrder(found, order);
 }
 
+/** Whether the list has no row of its own: nobody made an agent or a group yet, and no chat is open. The empty app offers to make one. */
+export const isListEmpty = ({ agents, threads, channels }: Pick<RowsInput<ListedAgent>, 'agents' | 'threads' | 'channels'>): boolean =>
+  channels.length === 0 && !agents.some((agent) => agent.scope === 'unimux') && listedChats(threads, channels).length === 0;
+
 /** What a search finds: the agents and groups by name, file and job, and the chats by title and last message, also those that are put away. `chats` are those to list. */
 export function searchRows<A extends ListedAgent & { job?: string }>(
-  { agents, threads, channels }: Pick<RowsInput<A>, 'agents' | 'threads' | 'channels'>, query: string,
+  { agents, threads, channels, activeProjectId = null }: Pick<RowsInput<A>, 'agents' | 'threads' | 'channels' | 'activeProjectId'>, query: string,
 ): ListRow<A>[] {
   const wanted = foldText(query.trim());
   const matches = (text: string | undefined): boolean => text !== undefined && foldText(text).includes(wanted);
@@ -468,7 +485,7 @@ export function searchRows<A extends ListedAgent & { job?: string }>(
     const found = mine.filter((t) => matches(t.title) || matches(t.lastMessage?.text));
     if (found.length === 0 && ![agent.name, agent.job, agentName(agent.agentRef)].some(matches)) return [];
     const chats = found.length > 0 ? found : mine.slice(0, LAST_CHATS);
-    return [{ kind: 'agent', id: agent.agentRef, agent, chats, at: 0 }];
+    return [{ kind: 'agent', id: agent.agentRef, agent, main: mainChatOf(agent.agentRef, threads, activeProjectId), chats, at: 0 }];
   });
   const channelsById = byId(channels);
   const groups = channels.filter((c) => matches(c.name)).map((channel): ListRow<A> => (
@@ -477,37 +494,37 @@ export function searchRows<A extends ListedAgent & { job?: string }>(
   return [...rows, ...groups];
 }
 
-/** At most so many finished chats show under an open agent; the others are one row. */
-export const LAST_CHATS = 3;
+/** So many chats of an agent stand for all of them in a search that found the agent and none of its chats. */
+const LAST_CHATS = 3;
+/** So many threads with news stand under an agent; more would push the other agents out of sight. */
+export const NEWS_THREADS = 5;
 
-export interface SubChats { shown: readonly ChatThread[]; older: readonly ChatThread[] }
+export interface SubThreads { shown: readonly ChatThread[]; quiet: readonly ChatThread[] }
 
 /**
- * The chats under an open agent: those with something to say, the last ones and always the one on the screen. One chat needs no
- * row: its agent is the row. `before`: the rows as they stood when the pointer came into the list; they stay, and a new chat comes last.
+ * The threads under an agent: those that work, wait or have something unread, and the one on the screen. The others are `quiet`,
+ * behind one row. `before`: the rows as they stood when the pointer came into the list; they stay, and a new thread comes last.
  */
-export function chatsUnder(chats: readonly ChatThread[], visibleId: string | null, before: SubChats | null = null): SubChats {
+export function threadsUnder(threads: readonly ChatThread[], visibleId: string | null, before: SubThreads | null = null): SubThreads {
   if (before) {
-    const still = (rows: readonly ChatThread[]): ChatThread[] => rows.flatMap(({ id }) => chats.find((t) => t.id === id) ?? []);
-    const known = new Set([...before.shown, ...before.older].map((t) => t.id));
-    return { shown: known.size > 0 ? [...still(before.shown), ...chats.filter((t) => !known.has(t.id))] : [], older: still(before.older) };
+    const still = (rows: readonly ChatThread[]): ChatThread[] => rows.flatMap(({ id }) => threads.find((t) => t.id === id) ?? []);
+    const known = new Set([...before.shown, ...before.quiet].map((t) => t.id));
+    return { shown: [...still(before.shown), ...threads.filter((t) => !known.has(t.id))], quiet: still(before.quiet) };
   }
-  if (chats.length < 2) return { shown: [], older: [] };
-  const news = chats.filter(hasNews).sort(byUrgency);
-  const quiet = chats.filter((t) => !hasNews(t));
-  const isShown = (t: ChatThread, i: number): boolean => i < LAST_CHATS || t.id === visibleId;
-  return { shown: [...news, ...quiet.filter(isShown)], older: quiet.filter((t, i) => !isShown(t, i)) };
+  const news = threads.filter(hasNews).sort(byUrgency).slice(0, NEWS_THREADS);
+  const shown = [...news, ...threads.filter((t) => t.id === visibleId && !news.includes(t))];
+  return { shown, quiet: threads.filter((t) => !shown.includes(t)) };
 }
 
 /** At most so many agents stand in the menu of a new chat. */
 export const MAX_NEW_CHATS = 8;
 
-/** Whom a new chat can be with: the last used first, then the others that can start (`ready`), last those that need a sign-in. */
+/** Whom a new chat can be with: the agents the user has, then the providers alone (`builtin`); of each the last used first, then the others that can start (`ready`), last those that need a sign-in. */
 export function newChatRows<A extends ListedAgent>(agents: readonly A[], threads: readonly ChatThread[], max = MAX_NEW_CHATS): { rows: A[]; hasMore: boolean } {
   const usedAt = (agent: A): number => Math.max(0, ...threads.filter((t) => t.agentRef === agent.agentRef && tellsDone(t)).map(saidAt));
   const used = new Map(agents.map((agent) => [agent, usedAt(agent)]));
   const usable = agents.filter((agent) => !agent.broken && !agent.gone)
-    .sort((a, b) => Number(b.ready) - Number(a.ready) || used.get(b)! - used.get(a)! || Number(a.builtin) - Number(b.builtin));
+    .sort((a, b) => Number(a.builtin) - Number(b.builtin) || Number(b.ready) - Number(a.ready) || used.get(b)! - used.get(a)!);
   return { rows: usable.slice(0, max), hasMore: usable.length > max };
 }
 
@@ -542,6 +559,7 @@ export function lineOf(t: ChatThread, { question, helpers = 0, timeOf }: LineCon
     return { tone: 'attention', ...(kind === 'question' && text ? { state: kind, text } : word(kind, { what: text })) };
   }
   if (isWorking(t)) return helpers > 0 ? helpersLine(helpers) : word('working');
+  if (t.waitsForPlace) return { state: 'rest', key: 'Czeka na wolne miejsce' };
   if (t.missed) return { tone: 'attention', ...word('missed', { what: t.missed.text || undefined }) };
   if (t.unseenFailure && hasFailed(t)) return { state: 'failed', tone: 'danger', key: failText(t.unseenFailure) };
   if (t.standstill === 'limit' || t.unseenFailure === 'limit' || t.resumeAt !== undefined) return word('limit', { time: t.resumeAt === undefined ? undefined : timeOf(t.resumeAt - RESUME_RESERVE_MS) });

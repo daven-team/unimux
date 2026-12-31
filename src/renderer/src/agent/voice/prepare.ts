@@ -43,8 +43,8 @@ async function sizeOf(use: VoiceUse): Promise<number> {
 /** Grows with every start and every cancel: only the last one counts. */
 let round = 0;
 
-/** Whether the voice is ready and the same chat is still on the screen. */
-export async function prepareVoice(use: VoiceUse, key: string): Promise<boolean> {
+/** Whether the voice is ready and the same chat is still on the screen: `isShown`, for one without a field. */
+export async function prepareVoice(use: VoiceUse, key: string, isShown = isComposerShown): Promise<boolean> {
   const mine = ++round;
   const began = performance.now();
   watchVoiceStatus();
@@ -58,7 +58,7 @@ export async function prepareVoice(use: VoiceUse, key: string): Promise<boolean>
     if (answer.fault !== 'cancelled') noteVoice({ key, why: answer.fault, use, bytes });
     return false;
   }
-  if (isComposerShown(key) && isWindowShown()) return true;
+  if (isShown(key) && isWindowShown()) return true;
   if (performance.now() - began > LONG_MS) whenShown(() => toast(tr('Głos jest gotowy.')));
   return false;
 }

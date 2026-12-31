@@ -57,7 +57,7 @@ beforeAll(async () => {
   Window = () => h('div', null, h(TitleBar), h(Sidebar, { resize }), h(RailViewHost, { active: view.useRailView(), pages: SIDEBAR_PANELS }), h(ToolStrip));
 }, 120000);
 
-const PINS = { cli: { dashboard: false, skills: false, usage: true, mcpServers: true, library: true }, agent: { usage: true, library: true } };
+const PINS = { cli: { threads: false, dashboard: false, skills: false, usage: true, mcpServers: true, library: true }, agent: { usage: true, library: true } };
 beforeEach(async () => {
   sftp.setState({ isOpen: false, isFront: false });
   store.setUi({ ...view.NO_PAGE, settingsActive: false, palette: false });
@@ -491,14 +491,14 @@ describe('the rail', () => {
 
   it('has the list, a line and the same pages in both modes', async () => {
     await noPins();
-    const pages = ['dashboard', 'workflows', 'skills', 'rail-more'];
+    const pages = ['threads', 'dashboard', 'workflows', 'skills', 'rail-more'];
     expect(tiles()).toEqual(['projects', ...pages]);
     expect([...$('rail-tiles')!.children].map((el) => (el as HTMLElement).dataset.testid)).toEqual(['rail-tile-projects', 'rail-divider', 'rail-pages', 'rail-more']);
     expect($('rail-pages')!.getAttribute('aria-label')).toBe('Pages');
     await click('mode-switch-agent');
     expect(tiles()).toEqual(['agents', ...pages]);
     // A page that was unpinned with the last tile of the pages takes the line with it.
-    await run(() => { for (const id of ['dashboard', 'workflows', 'skills']) pins.setRailPinned('agent', id, false); });
+    await run(() => { for (const id of ['threads', 'dashboard', 'workflows', 'skills']) pins.setRailPinned('agent', id, false); });
     expect([tiles(), $('rail-divider'), $('rail-pages')]).toEqual([['agents', 'rail-more'], null, null]);
   });
 
@@ -525,7 +525,7 @@ describe('the rail', () => {
   it('has every page under "...", and no tool', async () => {
     await click('rail-more');
     const rows = [...document.querySelectorAll<HTMLElement>('.shell-rail-more .ui-item-title')].map((el) => el.textContent);
-    expect(rows).toEqual(['Dashboard', 'Usage', 'Automations', 'Agents and skills', 'Custom tools']);
+    expect(rows).toEqual(['Threads', 'Dashboard', 'Usage', 'Automations', 'Agents and skills', 'Custom tools']);
     const all = [...document.querySelectorAll<HTMLElement>('.shell-rail-more [data-ui-item-focus]')];
     all[0].focus();
     await press(all[0], 'ArrowDown');
