@@ -118,6 +118,8 @@ pub struct Now {
     /// Where the page may not send any more in this turn.
     pub refused: Vec<Site>,
     pub dialog: Option<Dialog>,
+    /// It was ended because it filled the memory of the app.
+    pub took_too_much: bool,
     /// Files on their way, and where they go.
     pub files: HashMap<u64, PathBuf>,
     /// Files that came or did not, for the next answer.
@@ -165,6 +167,7 @@ impl Page {
             asked: HashSet::new(),
             refused: Vec::new(),
             dialog: None,
+            took_too_much: false,
             files: HashMap::new(),
             arrived: Vec::new(),
             blocked: Vec::new(),
@@ -267,6 +270,7 @@ impl Page {
             now.number += 1;
             now.refused.clear();
             now.next = None;
+            now.took_too_much = false;
             now.worlds.clear();
             now.elements.void();
         }

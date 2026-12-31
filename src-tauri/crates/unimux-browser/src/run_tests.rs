@@ -10,7 +10,7 @@ use futures::future::BoxFuture;
 
 use super::*;
 use crate::browsers::{Heard, Options, actor_of};
-use crate::engine::{Tab, TabEvent};
+use crate::engine::{Failed, Tab, TabEvent};
 use crate::fake::{Done as Did, FakeEngine, FakeTab};
 use crate::fake_page::{El, Model, Web, button, el, field, in_form};
 use crate::step::StepKind;
@@ -1987,4 +1987,21 @@ async fn page_js_hears_that_the_user_had_the_page() {
     // A document that came later is the agent's own.
     lab.run(&User::says(&[Said::Yes]), Level::Full, open("https://shop.test/2")).await.unwrap();
     assert_eq!(asked(&lab).iter().filter(|one| *one == "isBack").count(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_agent_hears_why_a_page_was_ended() {
+    for took_too_much in [false, true] {
+        let lab = Lab::at(SHOP, vec![button("More")]).await;
+        let tab = lab.tab(0);
+        *lab.model(0).then.lock() = Some(Arc::new(move |_, _| {
+            if took_too_much {
+                tab.emit(TabEvent::TookTooMuch);
+            }
+            tab.set(|state| state.failed = Some(Failed::Crashed));
+        }));
+        let seen = lab.run(&User::default(), Level::Full, click(1)).await.unwrap();
+        assert_eq!(seen.notes[0].contains("filled the memory"), took_too_much, "{:?}", seen.notes);
+        assert!(seen.screen.is_empty());
+    }
 }

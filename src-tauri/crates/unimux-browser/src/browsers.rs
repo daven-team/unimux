@@ -633,6 +633,7 @@ impl Browsers {
                 self.note_blocked(chat, page, what, &url, may_have_left);
             }
             TabEvent::Dialog(dialog) => page.now.lock().dialog = Some(dialog),
+            TabEvent::TookTooMuch => page.now.lock().took_too_much = true,
             TabEvent::UserTyped { url, is_act } => {
                 if self.holder(chat).is_users() {
                     page.now.lock().has_user_typed = true;

@@ -851,7 +851,10 @@ impl Browsers {
         };
         let screen = match page.tab.state().failed {
             Some(_) if has_crashed(&page) => {
-                run.note("The page stopped working. Use go with reload.".into());
+                run.note(match page.now.lock().took_too_much {
+                    true => "The page was ended because it filled the memory. It will do so again: use another one.".into(),
+                    false => "The page stopped working. Use go with reload.".into(),
+                });
                 String::new()
             }
             Some(_) => {
