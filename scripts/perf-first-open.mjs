@@ -69,6 +69,13 @@ const modal = (kind, extra = '') => ({
   close: `window.__mc.useStore.getState().setUi({ modal: null })`,
 });
 
+/** The chat is one of the quiet threads of its agent: they show under the agent that is open, once unfolded. */
+const SHOW_THREAD = `(function look(times) {
+  if (${has(tid('thread-item-THREAD'))} || times === 0) return;
+  (document.querySelector(${js(`${tid('thread-older-toggle')}[aria-expanded="false"]`)}) ?? document.querySelector(${js(tid('agent-item-builtin-claude'))}))?.click();
+  setTimeout(() => look(times - 1), 200);
+})(20)`;
+
 /** Every place in the order it is opened: a user sees the parts of one page in a row too. */
 export const PLACES = [
   { id: 'settings', open: click(tid('rail-settings')), root: tid('settings-page') },
@@ -88,7 +95,7 @@ export const PLACES = [
   ...['git', 'db', 'ssh', 'monitor', 'library', 'files'].map(tool),
   { id: 'file', open: click(tid('explorer-row-readme.md')), root: tid('file-editor'), close: `(() => { const { useFileStore } = window.__mc; useFileStore.setState({ documents: [], activeFileId: null }); })()` },
   { id: 'agent mode', open: click(tid('mode-switch-agent')), root: tid('agent-main'), isThere: has(tid('agent-item-builtin-claude')) },
-  { id: 'long chat', before: `(${has(tid('thread-item-THREAD'))} || ${click(tid('agent-item-builtin-claude'))})`, beforeSees: tid('thread-item-THREAD'), open: click(tid('thread-item-THREAD')), root: tid('chat-view'), isThere: has(tidStart('chat-row-THREAD')) },
+  { id: 'long chat', before: SHOW_THREAD, beforeSees: tid('thread-item-THREAD'), open: click(tid('thread-item-THREAD')), root: tid('chat-view'), isThere: has(tidStart('chat-row-THREAD')) },
   { id: 'new chat menu', open: click(tid('list-new')), root: '[role="menu"]', close: 'document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))' },
   { id: 'new agent', open: click(tid('list-new-agent')), root: tid('agent-new'), close: click(tid('agent-item-builtin-claude')) },
   { id: 'grid mode', open: click(tid('mode-switch-cli')), root: tid('terminal-workspace') },
@@ -154,7 +161,7 @@ function seed(scratch) {
   seedClaudeLogin(join(scratch, 'home'));
   const long = randomUUID();
   for (let i = 0; i < 30; i++) seedThread(data, { threadId: randomUUID(), projectId: 'p0', cwd: projects[0].path, items: 40, title: `Chat ${i}`, updatedAt: Date.now() - (i + 2) * 60_000 });
-  seedThread(data, { threadId: long, projectId: 'p0', cwd: projects[0].path, items: 3000, title: 'Long chat' });
+  seedThread(data, { threadId: long, projectId: 'p0', cwd: projects[0].path, items: 3000, title: 'Long chat', updatedAt: Date.now() - 150_000 }); // not the newest, which the row of the agent stands for
   const ledger = option('ledger');
   if (ledger) {
     mkdirSync(join(data, 'usage'), { recursive: true });

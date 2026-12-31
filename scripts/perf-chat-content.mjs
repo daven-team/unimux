@@ -16,6 +16,7 @@ import { seedChatApp, startChatApp } from './chat-app.mjs';
 import { seedThread } from './chat-seed.mjs';
 import { killAppTreeAndWait, requireBuild } from './real-app.mjs';
 import { sleep } from './tauri-app.mjs';
+import { tid, tidStart } from './testids.mjs';
 
 const js = JSON.stringify;
 /** A frame that takes longer is felt; a machine that also builds something needs the room. */
