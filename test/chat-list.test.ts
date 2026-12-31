@@ -367,6 +367,7 @@ describe('the second line', () => {
   };
   it.each([
     ['a question in a dialog', words({ status: 'working' }, { question: 'Pokazać plik?' }), ['Pokazać plik?', 'attention']],
+    ['a first message that waits for a session', words({ waitsForPlace: true }), ['Czeka na wolne miejsce', undefined]],
     ['a permission', words({ ...asking, asks: { kind: 'permission', text: 'npm run test' } }), ['Czeka na zgodę: npm run test', 'attention']],
     ['a question', words({ ...asking, asks: { kind: 'question', text: 'Która gałąź?' } }), ['Która gałąź?', 'attention']],
     ['a permission without words', words({ ...asking, asks: { kind: 'permission', text: '' } }), ['Czeka na zgodę', 'attention']],

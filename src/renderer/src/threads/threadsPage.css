@@ -2,7 +2,7 @@
 .threads-page .list-row { --avatar-ground: var(--surface-page); }
 .threads-box { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
 .threads-box .chat-dock { --chat-side: 0px; max-width: none; padding: 0; }
-.threads-box .chat-composer__field.ui-textarea { min-height: calc(2 * var(--control-h-md)); }
+.threads-box .chat-composer__field { min-height: calc(2 * var(--control-h-md)); }
 .threads-box__chips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; }
 .threads-box__agent { min-width: 0; max-width: 100%; }
 .threads-box__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

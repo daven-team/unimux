@@ -315,7 +315,7 @@ function lastWords(chats: readonly ChatThread[]): ChatThread | undefined {
   return last && last.unread > 0 ? last : undefined;
 }
 
-/** Whose line stands in a row of several chats. A wait, a failure or an answer nobody saw is that of the chat a click opens (`chatToOpen`). */
+/** Whose line stands in a row of several chats: that of a wait, a failure or an answer nobody saw, else the last words. */
 export function spokenFor(chats: readonly ChatThread[]): ChatThread | null {
   const urgent = longestWait(chats) ?? [...chats].sort(byUrgency)[0];
   return urgent && urgency(urgent) < 4 ? urgent : lastWords(chats) ?? urgent ?? null;
@@ -559,6 +559,7 @@ export function lineOf(t: ChatThread, { question, helpers = 0, timeOf }: LineCon
     return { tone: 'attention', ...(kind === 'question' && text ? { state: kind, text } : word(kind, { what: text })) };
   }
   if (isWorking(t)) return helpers > 0 ? helpersLine(helpers) : word('working');
+  if (t.waitsForPlace) return { state: 'rest', key: 'Czeka na wolne miejsce' };
   if (t.missed) return { tone: 'attention', ...word('missed', { what: t.missed.text || undefined }) };
   if (t.unseenFailure && hasFailed(t)) return { state: 'failed', tone: 'danger', key: failText(t.unseenFailure) };
   if (t.standstill === 'limit' || t.unseenFailure === 'limit' || t.resumeAt !== undefined) return word('limit', { time: t.resumeAt === undefined ? undefined : timeOf(t.resumeAt - RESUME_RESERVE_MS) });

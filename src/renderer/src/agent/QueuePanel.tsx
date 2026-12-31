@@ -49,7 +49,7 @@ function useQueueWait(threadId: string): ReturnType<typeof queueWait> {
     const timer = setTimeout(() => show(now), WAIT_SHOWN_MS);
     return () => clearTimeout(timer);
   }, [now]);
-  return isOnItsWay || now === null ? null : shown;
+  return isOnItsWay || now === null || thread?.waitsForPlace ? null : shown;
 }
 
 /** What becomes of the messages: they wait for the user, for the start of the agent or for the end of its turn. It promises nothing
@@ -66,6 +66,7 @@ function useQueueTitle(threadId: string, count: number): string {
     const timer = setTimeout(() => show(now), WAIT_SHOWN_MS);
     return () => clearTimeout(timer);
   }, [now]);
+  if (thread?.waitsForPlace) return tr('Czeka na wolne miejsce');
   if (shown === 'user') return tr('Czeka na wysłanie ({count})', { count });
   if (shown === 'armed') return count === 1 ? tr('Wyśle się, gdy agent ruszy') : tr('Wyślą się, gdy agent ruszy ({count})', { count });
   if (shown === 'start') return count === 1 ? tr('Wyśle się, gdy agent będzie gotowy') : tr('Wyślą się, gdy agent będzie gotowy ({count})', { count });

@@ -51,7 +51,7 @@ function ThreadRow({ thread, hasProjects, now }: { thread: ChatThread; hasProjec
   const isOpen = useStore((st) => st.ui.pageThread === thread.id);
   const isWorking = said?.state === 'working';
   const mood = moodOf([thread], agent);
-  const line = thread.waitsForPlace ? { text: tr('Czeka na wolne miejsce') } : isWorking ? { text: 'text' in word ? word.text : tr(word.key, word.params) } : said && { text: said.words, tone: said.tone };
+  const line = isWorking ? { text: 'text' in word ? word.text : tr(word.key, word.params) } : said && { text: said.words, tone: said.tone };
   return (
     <ListRow
       testId={`threads-row-${thread.id}`}
@@ -65,7 +65,7 @@ function ThreadRow({ thread, hasProjects, now }: { thread: ChatThread; hasProjec
       asks={said?.tone === 'attention'}
       unread={letters(thread)}
       isUnseen={isUnseen(thread)}
-      isWorking={isWorking && !thread.waitsForPlace}
+      isWorking={isWorking}
       hasWorkingFace={mood === 'working'}
       selected={isOpen}
       onClick={() => openThreadOnPage(thread.id)}
