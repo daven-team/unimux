@@ -276,6 +276,9 @@ async fn where_the_user_is_signed_in_each_click_is_asked_about_or_the_whole_turn
     let log = lab.log().await;
     assert!(log.contains("DB_PASS=***") && !log.contains("Zima2026"), "{log}");
     works(&lab.chat, &lab.factory, MINE).await;
+    // What the agent saw in the turn before is of that turn.
+    assert_eq!(refused(lab.mine(click(1))).await, BrowserError::ElementGone.for_agent());
+    over(lab.mine(json!({ "action": "look" }))).await.unwrap();
     let mut again = lab.mine(click(1));
     let open = tokio::select! {
         open = card(&lab.chat) => open,
