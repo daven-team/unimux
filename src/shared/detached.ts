@@ -339,7 +339,7 @@ export function routeMessage(channel: string, args: readonly unknown[], owners: 
 export const DETACHED_GRID_SHORTCUTS: ReadonlySet<string> = new Set([
   'agent.add', 'cell.maximize', 'cell.focus.left', 'cell.focus.right', 'cell.focus.up', 'cell.focus.down',
   'cell.move.left', 'cell.move.right', 'cell.move.up', 'cell.move.down', 'terminal.find', 'cell.queue', 'waiting.next', 'waiting.prev',
-  'terminals.search', 'cell.previous', 'terminal.copyLast', 'terminal.prevCommand', 'terminal.nextCommand',
+  'terminals.search', 'cell.previous', 'cell.spotlight', 'prompts.recent', 'terminal.copyLast', 'terminal.prevCommand', 'terminal.nextCommand',
   'cell.goto.1', 'cell.goto.2', 'cell.goto.3', 'cell.goto.4', 'cell.goto.5', 'cell.goto.6', 'cell.goto.7', 'cell.goto.8', 'cell.goto.9',
 ]);
 /** 1.0.9: "next / previous waiting cell" works from any window (the main window picks the cell). */
@@ -420,10 +420,17 @@ export function sumWork(list: Iterable<DetachedWork>): DetachedWork {
 /** "Open in the SQL editor" of a DDL tab, the view switch of a Redis tab: the new tab opens in the main window, not in the detached one. */
 export type OpenInMain =
   | { kind: 'sql'; connectionId: string; database: string; text: string }
-  | { kind: 'redis'; connectionId: string; view: RedisTabView; db: number };
+  | { kind: 'redis'; connectionId: string; view: RedisTabView; db: number }
+  /** 1.3.1: a file that the terminal of a cell names; the main window finds it again (`window.mc.cellFiles`). */
+  | { kind: 'cellFile'; cellId: string; text: string };
 
 export function cleanOpenInMain(raw: unknown): OpenInMain | null {
-  if (!isRecord(raw) || !isUuid(raw.connectionId)) return null;
+  if (!isRecord(raw)) return null;
+  if (raw.kind === 'cellFile') {
+    const { cellId, text } = raw;
+    return typeof cellId === 'string' && cellId && cellId.length <= 128 && typeof text === 'string' && text && text.length <= 4096 ? { kind: 'cellFile', cellId, text } : null;
+  }
+  if (!isUuid(raw.connectionId)) return null;
   if (raw.kind === 'sql' && typeof raw.database === 'string' && raw.database.length <= DB_LIMITS.database && typeof raw.text === 'string' && raw.text.length <= DB_LIMITS.sql) {
     return { kind: 'sql', connectionId: raw.connectionId, database: raw.database, text: raw.text };
   }

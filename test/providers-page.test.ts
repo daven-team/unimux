@@ -341,13 +341,15 @@ describe('providers page', () => {
     const { container, unmount } = await mount(h(context.Provider, { value: 'providers' }, h(page.default), h(accounts.AccountsSettings)));
     const rows = () => [...container.querySelectorAll('[data-settings-row]')].map((el) => el.getAttribute('data-settings-row')!);
     const known = () => section.rows.filter((r: any) => r.isShown?.({ state: store.getS() }) ?? true).map((r: { id: string }) => `providers.${r.id}`);
-    // Three rows stand in the open, the others behind "Zaawansowane".
-    expect(rows().slice(-3)).toEqual(['providers.switch-enabled', 'providers.switch-mode', 'providers.limits-enabled']);
+    // The row that adds a group is the way to a form, not a setting the search finds.
+    const inSearch = () => rows().filter((row) => row !== 'providers.account-groups-add');
+    // These rows stand in the open, the others behind "Zaawansowane".
+    expect(rows().slice(-6)).toEqual(['providers.switch-enabled', 'providers.switch-mode', 'providers.switch-sessions', 'providers.limits-enabled', 'providers.account-groups', 'providers.account-groups-add']);
     await act(async () => find(container, 'accounts-advanced')!.click());
     for (const row of rows()) expect(find(container, `settings-row-${row}`), row).not.toBeNull();
-    expect(rows().sort()).toEqual(known().sort());
+    expect(inSearch().sort()).toEqual(known().sort());
     await setCodex(false);
-    expect(rows().sort()).toEqual(known().sort());
+    expect(inSearch().sort()).toEqual(known().sort());
     expect(rows()).toContain('providers.switch-codex');
     await unmount();
   });

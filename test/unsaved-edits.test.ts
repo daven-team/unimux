@@ -78,7 +78,6 @@ const field = (id: string) => ($(id)!.matches('input, textarea') ? $(id)! : $(id
 const shown = (active: string | null) => h('div', null, h(Host, { active, pages }), h(ui.ContextMenuHost), h(ui.ConfirmHost));
 
 const FORMS = [
-  ['workflows', 'automation-new-steps', 'workflow-name', 'workflow-cancel-edit'],
   ['workflows', 'automation-new-task', 'routine-prompt', 'routine-cancel'],
   ['skills', 'skill-new', 'skill-editor-name', 'skill-editor-cancel'],
   ['mcpServers', 'mcp-server-add', 'mcp-server-name', 'mcp-server-cancel'],
@@ -149,14 +148,31 @@ describe('a form of a rail view that leaves the front', () => {
     mounted = await mount(shown('workflows'));
     await openForm('automation-new-steps');
     await mounted.rerender(shown(null));
-    expect($('workflow-name')).toBeNull();
+    expect($('flow-page')).toBeNull();
+  });
+
+  it('a flow stays while something in it cannot be saved yet, and asks before it goes', async () => {
+    mounted = await mount(shown('workflows'));
+    await openForm('automation-new-steps');
+    await click('flow-rename');
+    await typeInto(field('workflow-name'), 'typed');
+    await press(field('workflow-name'), 'Enter');
+    await mounted.rerender(shown(null));
+    expect($('flow-rename')!.textContent).toBe('typed');
+    expect($('rail-view-workflows')!.style.display).toBe('none');
+    // Its step says nothing yet.
+    await click('flow-back');
+    expect($('flow-page')).not.toBeNull();
+    const discard = [...document.querySelectorAll('button')].find((b) => b.textContent === en('Odrzuć zmiany'))!;
+    await act(async () => { discard.click(); });
+    expect([$('flow-page'), $('rail-view-workflows')]).toEqual([null, null]);
   });
 
   it('holds a waiting update', async () => {
     mounted = await mount(shown('workflows'));
     expect((await updates.currentUpdateWork()).saving).toBe(0);
     await openForm('automation-new-steps');
-    await typeInto(field('workflow-name'), 'typed');
+    await typeInto(field('workflow-template'), 'typed');
     expect((await updates.currentUpdateWork()).saving).toBe(1);
   });
 

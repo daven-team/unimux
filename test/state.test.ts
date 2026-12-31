@@ -302,4 +302,11 @@ describe('ssh hosts in state', () => {
     expect(paused(true)).toBe(true);
     for (const value of ['yes', 1, false, undefined]) expect(paused(value)).toBeUndefined();
   });
+
+  it('keeps the line the user wrote about a cell, and loads one without it as before', () => {
+    const cell = (note?: unknown) => normalizeState({ version: 1, projects: [{ id: 'p', name: 'P', path: 'C:\\p', activeTabId: 't', tabs: [{ id: 't', name: 'T', layout: layoutForCount(1), cells: [{ id: 'c', profileId: 'claude', ...(note === undefined ? {} : { note }) }] }] }] })!.projects[0].tabs[0].cells[0];
+    expect(cell()).toEqual({ id: 'c', profileId: 'claude' });
+    expect(cell('  reviews the login ').note).toBe('reviews the login');
+    for (const note of ['', ' ', 'x'.repeat(201), 5, null]) expect(cell(note)).toEqual({ id: 'c', profileId: 'claude' });
+  });
 });

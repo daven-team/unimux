@@ -3,7 +3,7 @@ import { ALERT_EVENTS, alertEventOf, createAlertSoundThrottle, createTurnDedupe,
 import { alertNotice, createAlertBurst, groupAlerts, type AlertItem } from '../../shared/alertBurst';
 import { activeProject, activeTab, findCell, getProfile } from '../../shared/state';
 import { waitKindOf, waitState } from '../../shared/waiting';
-import { shouldNotify, type CellStatus, type HookInfo, type StatusCause, type StatusReason } from '../../shared/status';
+import { SHELL_NOTICE_MS, shouldNotify, type CellStatus, type HookInfo, type StatusCause, type StatusReason } from '../../shared/status';
 import { playAlertSound } from './alertSound';
 import { cellTitle } from './cellNames';
 import { tr } from './i18n';
@@ -51,22 +51,28 @@ export function alertForStatus(
   const s = getS();
   const found = findCell(s, cellId);
   if (!found) return;
-  const profile = getProfile(s, found.cell.profileId);
+  const isAgent = getProfile(s, found.cell.profileId).cli !== 'shell';
+  // 1.3.1: what a long command of a shell came to.
+  const ran = isAgent ? undefined : terminals.commandTook(cellId);
+  const longCommand = ran !== undefined && ran >= SHELL_NOTICE_MS;
+  const detail = terminals.detail(cellId);
+  const exitCode = longCommand && detail?.kind === 'exit-code' ? detail.code : undefined;
+  if (exitCode) reason = 'error';
   // One finished / error alert per turn, so a redraw after minimize / restore that revives the status cannot alert again.
   const duplicate = shouldNotify(prev, status, cause, hooked) && !firstOfTurn(cellId, alertEventOf(cause, reason), info?.turn);
   const decision = decideAlert(s.settings.alerts, {
-    prev, status, cause, hooked, reason, agent: profile.cli !== 'shell', now: new Date(), allowSound,
+    prev, status, cause, hooked, reason, agent: isAgent, longCommand, now: new Date(), allowSound,
     muted: found.cell.muted === true, duplicate,
     userLooking: document.hasFocus() && isVisible(cellId),
   });
   if (decision.suppressed) statusLog.markAlert(cellId, decision.suppressed);
   if (!decision.notify && !decision.sound) return;
   statusLog.markAlert(cellId);
-  const wait = decision.event === 'attention' ? waitKindOf(status, terminals.detail(cellId), undefined) : undefined;
+  const wait = decision.event === 'attention' ? waitKindOf(status, detail, undefined) : undefined;
   const state = wait && waitState(wait.kind);
   raiseAgentAlert({
-    event: decision.event, cellId, label: cellTitle(found.cell, s, getUi().sessionTitles, tr), errorCode: info?.error,
-    took: decision.event === 'done' ? freshTurnTook(cellId) : undefined,
+    event: decision.event, cellId, label: cellTitle(found.cell, s, getUi().sessionTitles, tr), errorCode: info?.error, exitCode,
+    took: longCommand ? ran : decision.event === 'done' ? freshTurnTook(cellId) : undefined,
     asks: state === 'permission' || state === 'question' ? state : undefined, tool: wait?.tool,
     projectId: found.project.id, projectName: found.project.name, tabId: found.tab.id, tabName: found.tab.name,
   }, decision);

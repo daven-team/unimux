@@ -50,7 +50,7 @@ describe('the right panel', () => {
   it('gives a page the whole width and is back after it; called back there it has the Library alone', () => {
     const state = showDetail(openTab(closed, 'files'), value('agent'));
     expect(view(state, chat, 'agent', 'usage').isOpen).toBe(false);
-    expect(view(state, chat, 'agent', 'usage', 'usage')).toEqual({ tabs: ['library'], tab: 'library', detail: null, isOpen: true });
+    expect(view(state, chat, 'agent', 'usage', 'usage')).toEqual({ tabs: ['library'], tab: 'library', detail: null, isStart: false, isOpen: true });
     expect(view(state, chat, 'agent', 'settings', 'usage').isOpen).toBe(false);
     expect(view(state)).toMatchObject({ tab: 'files', detail: { id: '1' } });
   });

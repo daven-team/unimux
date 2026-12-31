@@ -13,6 +13,7 @@ import { chatHost } from './chatHost';
 import { draftKey } from './composerContent';
 import { focusComposer } from './focusComposer';
 import { MediaViewerHost } from './MediaViewer';
+import { TraceHost } from './trace/TraceHost';
 import { isStarting } from './threadIndex';
 import { useToastLift } from './toastLift';
 
@@ -38,6 +39,7 @@ export function ChatView({ thread, draft }: { thread: ChatThread | null; draft: 
       {TalkPlace && shown && <TalkPlace id={shown} />}
       <GroupChat thread={thread}><ChatConversation thread={thread} draft={draft} onFirstSend={startFromDraft} /></GroupChat>
       <MediaViewerHost />
+      <TraceHost />
     </section>
   );
 }

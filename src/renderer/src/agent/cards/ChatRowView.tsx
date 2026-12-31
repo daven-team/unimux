@@ -154,7 +154,7 @@ function useMessageMenu({ threadId, itemId, entry }: RowActionsProps) {
     const line = facts();
     return [
       ...(line ? [{ id: 'facts', label: line, disabled: true, testId: 'chat-row-facts' }] : []),
-      ...(canBranch ? [{ id: 'branch', label: tr('Rozgałęź od tego miejsca'), icon: 'branch' as const, testId: `chat-row-branch-${itemId}`, onSelect: () => void chatHost().branchThread(threadId, itemId) }] : []),
+      ...(canBranch && chatHost().messageItems?.({ threadId, itemId, entry: entry! }, tr) || []),
     ];
   };
   const onContextMenu = (e: MouseEvent<HTMLElement>): void => {
@@ -163,8 +163,8 @@ function useMessageMenu({ threadId, itemId, entry }: RowActionsProps) {
     const part = markedIn(e.target as Element);
     openMenu(e.clientX, e.clientY, [
       ...(text ? [
+        { id: 'quote', label: tr('Odpowiedz'), icon: 'reply' as const, disabled: isLocked(), onSelect: () => quote(part) },
         { id: 'copy', label: tr('Kopiuj'), icon: 'copy' as const, onSelect: () => copyMessage(part || text) },
-        { id: 'quote', label: tr('Cytuj'), icon: 'chat' as const, disabled: isLocked(), onSelect: () => quote(part) },
       ] : []),
       ...more(),
     ], named());
@@ -185,7 +185,7 @@ function RowActions({ itemId, menu }: { itemId: string; menu: ReturnType<typeof 
       {text && <IconButton icon="copy" label={tr('Kopiuj')} size="sm" testId={`chat-row-copy-${itemId}`} onClick={() => copyMessage(text)} />}
       {text && !isCompact && (
         <IconButton
-          icon="chat" label={tr('Cytuj')} size="sm" testId={`chat-row-quote-${itemId}`}
+          icon="reply" label={tr('Odpowiedz')} size="sm" testId={`chat-row-quote-${itemId}`}
           onPointerDown={(e) => { marked.current = markedIn(e.currentTarget); }}
           onClick={(e) => {
             const part = markedIn(e.currentTarget) || marked.current;
@@ -208,6 +208,13 @@ function RowActions({ itemId, menu }: { itemId: string; menu: ReturnType<typeof 
 function Stamp({ at }: { at: number }) {
   const { language } = useI18n();
   return <div className="chat-row__stamp" data-testid="chat-stamp">{stampText(at, useDay(), language)}</div>;
+}
+
+/** Above the message the chat is unread from. */
+function UnreadLine({ threadId, itemId }: { threadId: string; itemId: string }) {
+  const { tr } = useI18n();
+  if (useThread(threadId)?.unreadFrom !== itemId) return null;
+  return <div className="chat-unread-line" role="separator" aria-label={tr('Nieprzeczytane od tego miejsca')} data-testid="chat-unread-line"><span>{tr('Nieprzeczytane od tego miejsca')}</span></div>;
 }
 
 /** Whose answer begins here. */
@@ -246,14 +253,17 @@ function RowFrame(props: ContentProps) {
   const isMessage = row.kind === 'user' || row.kind === 'assistant';
   const menu = useMessageMenu({ threadId, itemId, entry: isMessage ? entries[0] : undefined });
   const isCompact = useContext(CompactChat);
+  const { MessageMarks } = chatHost();
   return (
     <RowThread value={threadId}>
+      {isMessage && <UnreadLine threadId={threadId} itemId={itemId} />}
       {row.stamp !== undefined && <Stamp at={row.stamp} />}
       <div className={`chat-row chat-row--${row.kind}`} data-testid={`chat-row-${itemId}`} data-row-kind={row.kind} onContextMenu={isMessage && !isCompact ? menu.onContextMenu : undefined}>
         {row.isReply && <Speaker threadId={threadId} />}
         <RefusedSteps value={refused}><Content {...props} /></RefusedSteps>
         {isMessage && <RowActions itemId={itemId} menu={menu} />}
       </div>
+      {isMessage && MessageMarks && <MessageMarks threadId={threadId} itemId={itemId} isOwn={row.kind === 'user'} />}
     </RowThread>
   );
 }

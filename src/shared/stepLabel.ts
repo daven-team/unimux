@@ -2,6 +2,7 @@
  * What a step of an agent is called in one short line: "Runs tests", "Reads chat.ts". Of a command only its class or its
  * program is told, never its arguments: those stand in the open step.
  */
+import { browserLabel, browserStepOf, isBrowserUse } from './browserSteps';
 import type { ChatItem, ToolAction } from './chatEvents';
 import { controlLabel, controlStepOf, isControl } from './control';
 import type { MessageKey } from './i18n';
@@ -244,6 +245,10 @@ export function stepLabel(item: ChatItem): StepLabel | null {
         const step = controlStepOf(item);
         return step ? controlLabel(step) : { key: 'Używa programu na tym komputerze' };
       }
+      if (isBrowserUse(item)) {
+        const step = browserStepOf(item);
+        return step ? browserLabel(step) : { key: 'Używa przeglądarki' };
+      }
       const name = item.name.toLowerCase();
       const path = !item.server && READERS.includes(name) ? pathIn(item.inputSummary) : null;
       if (path) return { key: 'Czyta {name}', params: { name: fileName(path) } };
@@ -270,6 +275,7 @@ const PAST = {
   'Używa {name}': ['Użyto {name}', null],
   // A click that failed may still have done something.
   'Używa programu na tym komputerze': ['Użyto programu na tym komputerze', 'Próba użycia programu na tym komputerze'],
+  'Używa przeglądarki': ['Użyto przeglądarki', 'Próba użycia przeglądarki'],
   'Szuka w internecie': ['Przeszukano internet', null],
   'Czeka na subagenta: {name}': ['Subagent: {name}', null],
 } as const satisfies Partial<Record<MessageKey, readonly [MessageKey, MessageKey | null]>>;

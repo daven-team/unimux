@@ -123,8 +123,8 @@ export function packOfHear(model: HearModelId, language: SpeechLanguage, status?
 
 // ── what the backend says ───────────────────────────────────────────────────
 
-/** `dictation` needs the model that hears, `talk` also the one that speaks. */
-export type VoiceUse = 'dictation' | 'talk';
+/** `dictation` needs the model that hears, `talk` also the one that speaks, and `read` (one answer aloud) only that. */
+export type VoiceUse = 'dictation' | 'talk' | 'read';
 /** `missing`: a model is not there. `noEngine`: this build has no `unimux-voice`. `gone`: the session has ended. */
 export type VoiceFault = 'network' | 'disk' | 'damaged' | 'missing' | 'engine' | 'noEngine' | 'cancelled' | 'busy' | 'gone';
 
@@ -176,7 +176,7 @@ export interface VoiceApi {
   prepare(use: VoiceUse): Promise<VoiceResult>;
   /** Only after a click; `busy`: another one runs. `microphones` allows the microphone and takes no sound. */
   open(use: VoiceUse | 'microphones', language: SpeechLanguage): Promise<VoiceResult<{ session: number; key: TalkKey | null }>>;
-  /** Sound of the microphone: 16 kHz, mono, i16 LE. */
+  /** Sound of the microphone: 16 kHz, mono, i16 LE. A session of `read` hears nothing. */
   feed(session: number, pcm: Uint8Array): Promise<VoiceResult<Heard>>;
   /** The text of all sound since the last `forget`; keeps it. `isDoubtful`: it may well be wrong. */
   hear(session: number, language: SpeechLanguage): Promise<VoiceResult<{ text: string; isDoubtful?: true }>>;

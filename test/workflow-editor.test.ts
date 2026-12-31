@@ -31,8 +31,8 @@ const nightly = {
 let routines: object[] = [nightly];
 const listeners = new Map<string, Set<() => void>>();
 const agents = [
-  { agentRef: 'builtin:claude', scope: 'builtin', problems: [], editable: false, def: { name: 'claude' } },
-  { agentRef: 'unimux:reviewer', scope: 'unimux', problems: [], editable: true, def: { name: 'reviewer' } },
+  { agentRef: 'builtin:claude', scope: 'builtin', problems: [], editable: false, def: { name: 'claude', description: '' } },
+  { agentRef: 'unimux:reviewer', scope: 'unimux', problems: [], editable: true, def: { name: 'reviewer', description: '' } },
 ] as unknown as AgentEntry[];
 const mc: Record<string, unknown> = {
   platform: 'win32',
@@ -64,12 +64,13 @@ const en = (key: string, params?: Record<string, string | number>) => translate(
 
 // A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
 const base = '../src/renderer/src/';
-let form: any; let page: any; let editor: any; let ui: any; let store: any; let toasts: any; let h: any;
+let form: any; let page: any; let flow: any; let ui: any; let store: any; let toasts: any; let h: any;
 beforeAll(async () => {
   vi.stubGlobal('mc', mc);
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
   Element.prototype.scrollIntoView = () => {};
   const load = (path: string) => import(/* @vite-ignore */ base + path);
-  [form, page, editor, ui, store, toasts] = await loadInOrder(load, ['routines/workflowForm', 'routines/AutomationsPage', 'routines/WorkflowEditor', 'ui', 'store', 'ui/Toast']);
+  [form, page, flow, ui, store, toasts] = await loadInOrder(load, ['routines/workflowForm', 'routines/AutomationsPage', 'routines/canvas/FlowPage', 'ui', 'store', 'ui/Toast']);
   h = (await import('react')).createElement;
 }, 60000);
 
@@ -193,25 +194,35 @@ describe('form of a workflow', () => {
   });
 });
 
-describe('workflow editor', () => {
-  const onSave = vi.fn<(w: Workflow) => Promise<Answer>>();
+describe('the list of a flow', () => {
+  /** The steps as they were saved last. */
+  const sent = () => workflows.save.mock.calls.at(-1)![0];
   const onClose = vi.fn();
-  async function open(more: Partial<Workflow> = {}) {
-    onSave.mockReset().mockResolvedValue({ ok: true });
+  async function open(more: Partial<Workflow> = {}, runs: WorkflowRunState[] = []) {
     onClose.mockReset();
-    mounted = await mount(h('div', null, h(editor.WorkflowEditor, { workflow: workflow(more), onSave, onClose }), h(ui.ContextMenuHost), h(ui.ConfirmHost)));
+    workflows.save.mockImplementation(async (w: Workflow) => ({ ok: true, workflow: { ...w, id: w.id || 'made', version: w.version + 1 } }));
+    const props = { workflow: workflow(more), live: workflow(more), names: [], runs, routines, onWanted: () => undefined, onSaved: () => undefined, onClose };
+    mounted = await mount(h('div', null, h(flow.FlowPage, props), h(ui.ContextMenuHost), h(ui.ConfirmHost)));
     await settle();
+    await click('flow-view-list');
   }
-  const saved = async () => { await click('workflow-save'); await settle(); return onSave.mock.calls.at(-1)![0]; };
+  /** The way back saves what is left to save. */
+  const saved = async () => { await click('flow-back'); await settle(); return sent(); };
 
-  it('moves the focused step with Alt+ArrowDown and saves the new order', async () => {
+  it('moves the focused step with Alt+ArrowDown and saves the new order by itself', async () => {
     await open();
     $('workflow-step-a')!.focus();
     await press($('workflow-step-a')!, 'ArrowDown', { altKey: true });
     expect(document.activeElement).toBe($('workflow-step-a'));
-    expect(await axeViolations($('workflow-editor')!)).toEqual([]);
-    expect((await saved()).steps.map((s) => s.id)).toEqual(['b', 'a']);
-    expect(onClose).toHaveBeenCalled();
+    expect(workflows.save).not.toHaveBeenCalled();
+    expect(await axeViolations($('flow-page')!)).toEqual([]);
+    await vi.waitFor(() => expect(workflows.save).toHaveBeenCalledOnce());
+    await settle();
+    expect(sent().steps.map((s) => s.id)).toEqual(['b', 'a']);
+    await click('flow-back');
+    await settle();
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(workflows.save).toHaveBeenCalledOnce();
   });
 
   it('keeps the focus on a step that moves into a branch', async () => {
@@ -227,8 +238,7 @@ describe('workflow editor', () => {
     expect($('workflow-in-folder')).toBeNull();
     await click('workflow-more');
     await click('workflow-in-folder');
-    await click('workflow-save');
-    expect(onSave.mock.calls[0][0]).toMatchObject({ inProjectFolder: true });
+    expect(await saved()).toMatchObject({ inProjectFolder: true });
   });
 
   it('has agents and terminals in one choice, and no answers for a terminal', async () => {
@@ -246,9 +256,13 @@ describe('workflow editor', () => {
 
   it('builds a workflow with steps inside a branch', async () => {
     await open({ steps: [], name: '' });
+    await click('flow-rename');
     await typeInto(field('workflow-name'), 'Review');
+    await press(field('workflow-name'), 'Enter');
     await click('workflow-add');
     await click('workflow-add-prompt');
+    // The keyboard is where the user writes next.
+    expect(document.activeElement).toBe(field('workflow-template'));
     await typeInto(field('workflow-template'), 'Review {{branch}}.');
     await click('workflow-step-more');
     await typeInto(field('workflow-outputs'), 'risk: low|high');
@@ -259,7 +273,7 @@ describe('workflow editor', () => {
     await click(id);
     await click('workflow-add-approval');
     await typeInto(field('workflow-text'), 'Go on?');
-    expect(await axeViolations($('workflow-editor')!)).toEqual([]);
+    expect(await axeViolations($('flow-page')!)).toEqual([]);
     const { steps, ...rest } = await saved();
     expect(rest).toMatchObject({ name: 'Review', inputs: ['branch'], trigger: 'manual' });
     expect(steps).toMatchObject([
@@ -268,94 +282,85 @@ describe('workflow editor', () => {
     ]);
   });
 
-  it('asks before it deletes a branch with steps in it', async () => {
+  it('removes a branch with the steps in it at once, and brings all of it back', async () => {
     await open({ steps: [notify('a'), branch('b', [notify('c')])] });
     await click('workflow-step-b');
     await click('workflow-step-remove');
-    expect($('workflow-step-b')).not.toBeNull();
-    await click('confirm-ok');
-    await settle();
-    expect($('workflow-step-b')).toBeNull();
-    await click('workflow-step-a');
-    await click('workflow-step-remove');
-    expect((await saved()).steps).toEqual([]);
+    expect([$('workflow-step-b'), $('workflow-step-c')]).toEqual([null, null]);
+    const { action } = toasts.toastRows().at(-1);
+    expect(action.label).toBe(en('Cofnij'));
+    // Something else was changed meanwhile: only the step comes back.
+    await click('workflow-add');
+    await click('workflow-add-notify');
+    await act(async () => { action.onClick(); });
+    const { steps } = await saved();
+    expect(steps).toMatchObject([{ id: 'a' }, { id: 'b', thenSteps: [{ id: 'c' }] }, { kind: 'notify' }]);
   });
 
-  it('keeps the focus in the list after a step was added or removed', async () => {
+  it('keeps the focus in the list after a step was removed', async () => {
     await open({ steps: [notify('a'), branch('b', [notify('c')]), notify('d')] });
     const isFocused = (id: string) => { expect(document.activeElement).toBe($(id)); };
     const remove = async (id: string) => { await click(`workflow-step-${id}`); $('workflow-step-remove')!.focus(); await click('workflow-step-remove'); };
-    await click('workflow-add');
-    await click('workflow-add-notify');
-    const added = $('workflow-form-step') && document.querySelector<HTMLElement>('[data-step][aria-current="true"]')!;
-    expect(document.activeElement).toBe(added);
-    await remove(added!.dataset.step!);
-    isFocused('workflow-step-d');
     await remove('a');
     isFocused('workflow-step-b');
     await remove('c');
-    isFocused('workflow-add-then-b');
-    await click('workflow-add-then-b');
-    await click('workflow-add-notify');
+    isFocused('workflow-step-b');
     await remove('b');
-    await click('confirm-ok');
-    await settle();
     isFocused('workflow-step-d');
     await remove('d');
     isFocused('workflow-add');
   });
 
-  it('shows the error of a save and the step that is not finished', async () => {
-    await open({ steps: [notify('a'), { kind: 'condition', id: 'c', title: 'C', expr: '' }] });
-    await click('workflow-save');
-    expect(onSave).not.toHaveBeenCalled();
+  it('says where something is missing when the user wants to go on, not while they write', async () => {
+    await open({ steps: [notify('a'), { kind: 'condition', id: 'c', title: 'C', expr: 'x' }] });
+    await click('workflow-step-c');
+    await typeInto(field('workflow-expr'), '');
+    await vi.waitFor(() => expect($('flow-unsaved')).not.toBeNull());
+    expect(field('workflow-expr').getAttribute('aria-invalid')).toBeNull();
+    await click('workflow-step-a');
+    await click('workflow-run');
+    await settle();
+    expect([workflows.save.mock.calls.length, workflows.run.mock.calls.length]).toEqual([0, 0]);
     expect($('workflow-step-c')!.getAttribute('aria-current')).toBe('true');
-    // The field that is wrong says so and has the keyboard.
-    expect($('workflow-error')).toBeNull();
-    expect($('workflow-form-step')!.textContent).toContain(en('Niepoprawny warunek.'));
     expect([field('workflow-expr').getAttribute('aria-invalid'), document.activeElement]).toEqual(['true', field('workflow-expr')]);
-    expect($('dialog-workflow-title') ?? $('workflow-editor')!.querySelector('h2')).toHaveProperty('textContent', 'Release');
+    expect($('workflow-form-step')!.textContent).toContain(en('Niepoprawny warunek.'));
     await typeInto(field('workflow-expr'), 'x >');
     expect(field('workflow-expr').getAttribute('aria-invalid')).toBeNull();
-    onSave.mockResolvedValue({ ok: false, error: 'Niepoprawny warunek.' });
-    await saved();
-    expect($('workflow-error')!.textContent).toContain(en('Niepoprawny warunek.'));
+    // What only the app finds comes to the one step that was changed.
+    workflows.save.mockResolvedValue({ ok: false, error: 'Niepoprawny warunek.' });
+    await click('workflow-run');
+    await settle();
+    expect(field('workflow-expr').getAttribute('aria-invalid')).toBe('true');
+    expect(workflows.run).not.toHaveBeenCalled();
+    await click('flow-back');
     expect(onClose).not.toHaveBeenCalled();
-  });
-
-  it('the first flow that starts by itself lets them run, and says so before', async () => {
-    const isOn = () => store.getS().settings.routinesEnabled === true;
-    await open();
-    expect($('automation-wakes')).toBeNull();
-    await choose('workflow-trigger', 'routine');
-    await choose('workflow-routine', 'r1');
-    expect($('automation-wakes')!.textContent).toContain('uses your subscription');
-    expect(isOn()).toBe(false);
-    expect((await saved()).trigger).toBe('routine:r1');
-    expect(isOn()).toBe(true);
-  });
-
-  it('wakes nothing beside others that are paused', async () => {
-    routines = [{ ...nightly, enabled: true }];
-    await open();
-    await choose('workflow-trigger', 'routine');
-    await choose('workflow-routine', 'r1');
-    expect($('automation-wakes')).toBeNull();
-    await saved();
-    expect(store.getS().settings.routinesEnabled).toBeUndefined();
-  });
-
-  it('asks before it drops changes', async () => {
-    await open();
-    await click('workflow-cancel-edit');
-    expect(onClose).toHaveBeenCalledOnce();
-    await typeInto(field('workflow-name'), 'Other');
-    await click('workflow-cancel-edit');
-    expect(onClose).toHaveBeenCalledOnce();
     await click('confirm-ok');
     await settle();
-    expect(onClose).toHaveBeenCalledTimes(2);
-    expect(onSave).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it('lets a flow start by itself only after the user agreed to what that means', async () => {
+    const isOn = () => store.getS().settings.routinesEnabled === true;
+    await open();
+    expect($('workflow-trigger-on')).toBeNull();
+    await choose('workflow-trigger', 'routine');
+    await choose('workflow-routine', 'r1');
+    await click('workflow-trigger-on');
+    expect(document.body.textContent).toContain('uses your subscription');
+    expect(isOn()).toBe(false);
+    await click('confirm-ok');
+    await settle();
+    expect(isOn()).toBe(true);
+    expect($('workflow-trigger-on')).toBeNull();
+    expect((await saved()).trigger).toBe('routine:r1');
+  });
+
+  it('never turns the automations on by saving', async () => {
+    await open();
+    await choose('workflow-trigger', 'routine');
+    await choose('workflow-routine', 'r1');
+    expect((await saved()).trigger).toBe('routine:r1');
+    expect(store.getS().settings.routinesEnabled).toBeUndefined();
   });
 });
 
@@ -652,12 +657,11 @@ describe('flows on the page of the automations', () => {
     await vi.waitFor(() => expect($('automation-new-review-before-commit')).not.toBeNull(), { timeout: 20_000 });
     await click('automation-new-review-before-commit');
     await settle();
-    expect(field('workflow-name').value).toBe('Review before a commit');
-    expect(document.querySelectorAll('[data-step]').length).toBeGreaterThan(2);
-    await click('workflow-save');
-    await settle();
+    expect($('flow-rename')!.textContent).toBe('Review before a commit');
+    // It is there at once, without a button that saves.
     expect(workflows.save).toHaveBeenCalledWith(expect.objectContaining({ id: '', projectId: 'p', name: 'Review before a commit', trigger: 'manual' }));
     workflows.list.mockResolvedValue([workflow()]);
+    await click('flow-back');
     await announce('routines:changed');
     expect($('workflow-row-w')).not.toBeNull();
   });

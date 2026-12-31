@@ -7,9 +7,12 @@ import type { ChatResult } from '../../../shared/chat';
 import type { ChatMedia, MediaOwner } from '../../../shared/chatMedia';
 import type { ProviderId } from '../../../shared/providers';
 import type { ProviderUsage } from '../../../shared/usage';
-import type { Action } from '../ui/types';
+import type { Action, MenuItem } from '../ui/types';
 import type { DraftThread } from './composerContent';
 import type { FirstSend } from './firstSend';
+import type { MarksProps } from './message/MessageMarks';
+import type { Message, Tr } from './message/messageMenu';
+import type { Revealed } from './message/reveal';
 import type { ProjectFacts } from '../../../shared/firstSteps';
 import type { Fix } from './providerNews';
 
@@ -46,6 +49,12 @@ export interface ChatHost {
   Project?: ComponentType<{ threadId?: string; draft?: DraftThread }>;
   /** Asks something about a chat that leaves nothing in it, at once when there is a `question`. The small chat has no room for it. */
   openAside?(threadId: string, question?: string): void;
+  /** What the menu of a message offers besides copying it and answering to it. The small chat has no such menu. */
+  messageItems?(message: Message, tr: Tr): MenuItem[];
+  /** The pin and the reaction under a message, for which the small chat has no room. */
+  MessageMarks?: ComponentType<MarksProps>;
+  /** The message of a thread the user jumped to last. Nothing in the small chat leads to one. */
+  useRevealed?(threadId: string): Revealed | null;
   /** Begins a spoken conversation; `key`: the one of the composer. Only in the main window, which can stay in view. */
   startTalk?(key: string): void;
   /** Ends the one that runs. */

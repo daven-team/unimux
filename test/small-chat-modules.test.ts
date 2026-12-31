@@ -9,7 +9,7 @@ describe('what the small chat loads', () => {
     const forbidden = [
       /^src\/renderer\/src\/(App|main|actions|files|detach|sftpStore|terminalLinks|openNotice)\.tsx?$/,
       /^src\/renderer\/src\/(terminals|settings|sidebar|db|redis|ssh|sftp|git\/(?!.*(diff|Diff)))\//,
-      /^src\/renderer\/src\/agent\/(agentUi|mainHost|ChatView|ChatHeader|firstSend|folderTrust|chatAlertHook|chatBoot|AgentMain|AgentList|MediaViewer|fromDesk|projectFacts|aside\/.*|voice\/(talk|player|answerFeed|VoiceBar|VoiceBarHost))\.tsx?$/,
+      /^src\/renderer\/src\/agent\/(agentUi|mainHost|ChatView|ChatHeader|firstSend|folderTrust|chatAlertHook|chatBoot|AgentMain|AgentList|MediaViewer|fromDesk|projectFacts|aside\/.*|message\/.*|trace\/.*|voice\/(readAloud|talk|player|answerFeed|VoiceBar|VoiceBarHost))\.tsx?$/,
       /^src\/renderer\/src\/(models\/ModelPicker|shell\/appModeActions|catalog\/agentEditorHost)\.tsx?$/,
     ];
     const found = [...page.modules.keys()].filter((path) => forbidden.some((one) => one.test(path)));

@@ -488,6 +488,12 @@ fn register_conv(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
     });
 
     let c = conv.clone();
+    r.invoke("conv:prompts", move |_| {
+        let c = c.clone();
+        async move { Ok(blocking(move || c.prompts(), service::prompts_failed).await) }
+    });
+
+    let c = conv.clone();
     r.invoke("conv:transcript", move |call| {
         let c = c.clone();
         async move {
@@ -644,7 +650,7 @@ mod tests {
         register(&mut builder, &ctx);
         assert!(builder.errors().is_empty(), "{:?}", builder.errors());
         let router = builder.build(Arc::new(Open));
-        for channel in ["conv:search", "conv:transcript", "conv:export"] {
+        for channel in ["conv:search", "conv:prompts", "conv:transcript", "conv:export"] {
             assert_eq!(router.status(channel), Status::Implemented, "{channel}");
         }
         let ask = |channel: &str, args: Vec<Value>| match tauri::async_runtime::block_on(router.invoke(Call::new(
