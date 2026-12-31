@@ -35,8 +35,8 @@ export interface RemovalFacts {
   cards: number;
   /** The names of the groups the agent is in. */
   groups: string[];
-  /** `history`: what becomes of the history the provider keeps itself. `place`: where the one that stays lies, when that is known. */
-  providers: { provider: ProviderId; sessions: number; history: 'deleted' | 'archived' | 'stays'; place?: string }[];
+  /** `history`: what becomes of the history the provider keeps itself; `missing`: it is not in `place`. `place`: where it lies, when that is known. */
+  providers: { provider: ProviderId; sessions: number; history: 'deleted' | 'archived' | 'missing' | 'stays'; place?: string }[];
   /** `hasWork`: it has work that is nowhere else, so it stays. */
   worktrees: { path: string; hasWork: boolean }[];
 }

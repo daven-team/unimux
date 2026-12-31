@@ -41,11 +41,13 @@ export function removalText(facts: RemovalFacts, { isChat, keepsChats, hasTyped,
   const lines = (...all: (string | false)[]): string[] => all.filter((line) => line !== false);
   const trees = (hasWork: boolean) => worktrees.filter((tree) => tree.hasWork === hasWork).map(({ path }) => path).join(', ');
   const has = (hasWork: boolean) => worktrees.some((tree) => tree.hasWork === hasWork);
-  const history = providers.map(({ provider, history: end, place }) => {
-    const provides = { provider: providerName(provider) };
-    if (end === 'deleted') return tr('Historia rozmów w {provider}. Zostanie usunięta.', provides);
-    if (end === 'archived') return tr('Historia rozmów w {provider}. Trafi do jego archiwum i zostanie na dysku.', provides);
-    return place ? tr('Historia rozmów, którą trzyma {provider}. unimux jej nie rusza: {place}', { ...provides, place }) : tr('Historia rozmów, którą trzyma {provider}. unimux jej nie rusza.', provides);
+  const history = providers.map(({ provider, sessions, history: end, place }) => {
+    const about = { provider: providerName(provider), count: sessions };
+    if (end === 'deleted') return tr('Historia rozmów w {provider}, sesje: {count}', about);
+    if (end === 'archived') return tr('Historia rozmów w {provider}, sesje: {count}. Trafi do jego archiwum i zostanie na dysku.', about);
+    if (!place) return tr('Historia rozmów w {provider}, sesje: {count}. unimux jej nie rusza.', about);
+    return end === 'missing' ? tr('Historia rozmów w {provider}, sesje: {count}. unimux nie znalazł jej w {place} i niczego tam nie usunie.', { ...about, place })
+      : tr('Historia rozmów w {provider}, sesje: {count}. Nie ma pewności, że nikt inny z niej nie korzysta: {place}', { ...about, place });
   });
   const others = isChat ? [] : elsewhere(facts.projects);
   const isGoing = (_: string, i: number) => providers[i].history === 'deleted';
@@ -73,6 +75,8 @@ export function removalText(facts: RemovalFacts, { isChat, keepsChats, hasTyped,
     stays: lines(
       keepsChats && chats > 0 && tr('Czaty w archiwum, gdzie nadal możesz je czytać: {count}', { count: chats }),
       ...(deletesChats ? history.filter((line, i) => !isGoing(line, i)) : []),
+      ...(deletesChats ? providers.filter((p) => p.history === 'deleted').map(({ provider }) => tr('Inne pliki, które {provider} trzyma na dysku, na przykład kopie do cofania zmian', { provider: providerName(provider) })) : []),
+      deletesChats && providers.length > 0 && tr('Dane na serwerach dostawców AI. unimux nie ma do nich dostępu.'),
       deletesChats && has(true) && tr('Osobne kopie plików z pracą, której nie ma nigdzie indziej: {names}', { names: trees(true) }),
       workflows.length > 0 && tr('Przepływy pracy z krokiem tego agenta: {names}. Wybierz w nich innego agenta.', { names: names(workflows) }),
       paused.length > 0 && tr('Automatyzacje, które uruchamiają te przepływy: {names}. Zostaną wyłączone.', { names: names(paused) }),

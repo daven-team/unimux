@@ -54,13 +54,20 @@ describe('the question before a removal', () => {
       const { goes, stays } = ask({ chats: 1, providers });
       return [goes, stays].map((lines: string[]) => lines.filter((line) => line.startsWith('Historia')));
     };
-    const ofClaude = 'Historia rozmów, którą trzyma Claude Code. unimux jej nie rusza: ~/.claude/projects';
-    const ofCodex = 'Historia rozmów w Codex. Trafi do jego archiwum i zostanie na dysku.';
+    const ofClaude = 'Historia rozmów w Claude Code, sesje: 2. Nie ma pewności, że nikt inny z niej nie korzysta: ~/.claude/projects';
+    const ofCodex = 'Historia rozmów w Codex, sesje: 1. Trafi do jego archiwum i zostanie na dysku.';
     expect(said()).toEqual([[], []]);
     expect(said(claude)).toEqual([[], [ofClaude]]);
     expect(said(codex)).toEqual([[], [ofCodex]]);
-    expect(said(claude, codex, pi)).toEqual([[], [ofClaude, ofCodex, `Historia rozmów, którą trzyma ${providerDisplayName('pi' as ProviderId, {})}. unimux jej nie rusza.`]]);
-    expect(said({ ...claude, history: 'deleted' })).toEqual([['Historia rozmów w Claude Code. Zostanie usunięta.'], []]);
+    expect(said(claude, codex, pi)).toEqual([[], [ofClaude, ofCodex, `Historia rozmów w ${providerDisplayName('pi' as ProviderId, {})}, sesje: 1. unimux jej nie rusza.`]]);
+    expect(said({ ...claude, history: 'missing' })).toEqual([[], ['Historia rozmów w Claude Code, sesje: 2. unimux nie znalazł jej w ~/.claude/projects i niczego tam nie usunie.']]);
+    // Some go and one stays: each with its own number.
+    const own = { ...claude, sessions: 7, history: 'deleted' as const };
+    expect(said(own, claude)).toEqual([['Historia rozmów w Claude Code, sesje: 7'], [ofClaude]]);
+    const { stays } = ask({ chats: 1, providers: [own, claude, codex] });
+    expect(stays.filter((line: string) => /Inne|serwerach/.test(line))).toEqual([
+      'Inne pliki, które Claude Code trzyma na dysku, na przykład kopie do cofania zmian', 'Dane na serwerach dostawców AI. unimux nie ma do nich dostępu.',
+    ]);
   });
 
   it('leaves with the chats all that is theirs when they stay in the archive', () => {
