@@ -15,7 +15,8 @@ export interface BrowserTab {
   title: string;
   isLoading: boolean;
   isSecure: boolean;
-  hasFailed?: 'crashed' | 'blocked' | 'offline';
+  /** `tookTooMuch`: ended because it filled the memory of the app. */
+  hasFailed?: 'crashed' | 'blocked' | 'offline' | 'tookTooMuch';
 }
 
 /** One step of an agent. It is at the start of what the tool answered too (mcp_app/browser.rs), so it is there also when the rest was cut. */

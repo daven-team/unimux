@@ -31,6 +31,7 @@ const MAX_TABS = 8;
 const NEW_TAB = 'new';
 const FAILURES: Readonly<Record<NonNullable<BrowserTab['hasFailed']>, MessageKey>> = {
   crashed: 'Strona przestała działać', offline: 'Nie ma połączenia z tą stroną', blocked: 'Tej strony nie można tu otworzyć',
+  tookTooMuch: 'Strona zajęła za dużo pamięci i została zamknięta',
 };
 const NOTHING: Omit<BrowserView, 'threadId'> = { tabs: [], current: 0, holder: 'nobody', canGoBack: false, canGoForward: false, isStopped: false };
 
