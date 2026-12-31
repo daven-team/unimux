@@ -13,8 +13,7 @@ use windows::core::{Interface, PWSTR, w};
 use super::program::{Known, Programs};
 use crate::helper::Scope;
 use crate::model::ControlError;
-use crate::model::Why;
-use crate::policy::{self, file_stem};
+use crate::policy::file_stem;
 
 /// An installed program.
 #[derive(Debug, Clone, PartialEq)]
@@ -100,13 +99,9 @@ fn menu() -> Vec<Entry> {
 }
 
 impl Installed {
-    /// Why its start asks every time, also with a consent for the program: the consent is for the program as the user knows it,
-    /// and not for `Uninstall X` or `X, reset everything`.
-    pub fn asks_first(&self) -> Option<Why> {
-        if policy::is_final(&self.name) || policy::is_ending(&self.name) {
-            return Some(Why::Name);
-        }
-        self.orders.as_ref().filter(|orders| !orders.trim().is_empty()).map(|orders| Why::Orders(orders.clone()))
+    #[cfg(test)]
+    pub fn of_menu(name: &str, program: Known, orders: Option<&str>) -> Self {
+        Self { name: name.into(), program, orders: orders.map(String::from), start: How::Menu("x".into()) }
     }
 
     pub fn start(&self) -> Result<(), ControlError> {
@@ -120,35 +115,5 @@ impl Installed {
             }
             How::File(path) => Command::new(path).spawn().map(drop).map_err(failed),
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::policy::Group;
-
-    #[test]
-    fn an_entry_that_gives_orders_asks_every_time() {
-        let program = Known {
-            pid: 0,
-            key: r"c:\x\vlc.exe".into(),
-            name: "VLC media player".into(),
-            group: Group::MayUse,
-            is_browser: false,
-            file: None,
-            folder: None,
-            is_host: false,
-        };
-        let of = |name: &str, orders: Option<&str>| {
-            let orders = orders.map(String::from);
-            Installed { name: name.into(), program: program.clone(), orders, start: How::Menu("x".into()) }.asks_first()
-        };
-        assert_eq!(of("VLC media player", None), None);
-        assert_eq!(of("VLC media player", Some(" ")), None);
-        let orders = "--reset-config --reset-plugins-cache vlc://quit";
-        assert_eq!(of("VLC media player - cache files", Some(orders)), Some(Why::Orders(orders.into())));
-        assert_eq!(of("Odinstaluj VLC", None), Some(Why::Name));
-        assert_eq!(of("Uninstall VLC", Some("/S")), Some(Why::Name));
     }
 }

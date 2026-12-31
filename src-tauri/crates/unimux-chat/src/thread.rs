@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 use unimux_core::usage::TokenCounts;
-use unimux_mcp::apptools::AskedAgent;
+use unimux_mcp::apptools::{AskedAgent, AskedPicture};
 use unimux_providers::ProviderId;
 
 use crate::adapter::{PermissionLevel, UserInput};
@@ -255,6 +255,9 @@ pub struct AppAsk {
     /// What the agent called the tool with: the card shows all of it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input: Option<serde_json::Value>,
+    /// The part of the window of another program that would be used. Only the card has it: never the log ([`crate::typed`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub picture: Option<AskedPicture>,
     /// The `text` of `input` would be typed into a program: the log has it masked and cut ([`crate::typed`]).
     #[serde(skip)]
     pub is_typed: bool,

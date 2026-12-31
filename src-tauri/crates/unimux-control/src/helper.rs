@@ -48,14 +48,11 @@ impl Scope {
 
 /// The last numbers given to windows and elements. They go on from one helper to the next: a number the agent got from an
 /// earlier one means nothing any more, and never something else.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Numbers {
     pub window: u32,
     pub element: u32,
-    /// The fields that may hold a code an agent typed, by what Windows calls them.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub codes: Vec<Vec<i32>>,
 }
 
 impl Numbers {
@@ -63,8 +60,6 @@ impl Numbers {
     fn follow(&mut self, given: Self) {
         self.window = self.window.max(given.window);
         self.element = self.element.max(given.element);
-        let new: Vec<_> = given.codes.into_iter().filter(|code| !self.codes.contains(code)).collect();
-        self.codes.extend(new);
     }
 }
 
@@ -82,26 +77,17 @@ pub struct Start {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Found {
-    /// What a consent is for.
+    /// What a consent to look is for.
     pub key: String,
     pub name: String,
     pub group: Group,
-    pub is_browser: bool,
     /// Its file, when the name does not say it.
     pub file: Option<String>,
     /// Its folder, when programs are not installed there for everybody.
     pub folder: Option<String>,
-    /// The entry of the Start menu, when it has another name than the program.
-    pub detail: Option<String>,
-    /// The title of its window, for a program that only runs others.
-    #[serde(default)]
-    pub window: Option<String>,
     /// What would tell it from others is not whole here, so nobody agrees to it.
     #[serde(default)]
     pub is_cut: bool,
-    /// The entry of the Start menu does more than to start the program: what the user is asked about it every time.
-    #[serde(default)]
-    pub starts: Option<Box<Asked>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -120,45 +106,28 @@ pub enum Request {
         /// What the user agreed to ([`Asked::digest`]).
         agreed: Option<String>,
         color: Option<u32>,
-        /// Texts that a picture must not show.
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        typed: Vec<String>,
     },
     /// The control is over: the frame goes.
     Rest,
-}
-
-/// What the question before an act is about.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Asks {
-    /// A press, or a text, that does something final.
-    Press,
-    /// A text somebody wrote would be written anew.
-    Rewrite,
-    /// An entry of the Start menu.
-    Start,
 }
 
 /// What the user is asked before an act.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Asked {
-    /// The name of the element as it is drawn.
-    pub button: String,
+    /// The name of the element as it is drawn, or of the entry of the Start menu.
+    pub element: String,
     pub about: About,
-    pub asks: Asks,
-    /// The element and everything around it. The act goes only while it is the same.
+    /// The act, the element and everything around it. The act goes only while it is the same.
     pub digest: String,
 }
 
-/// A running program, for the list of the agent.
+/// A running program the user may be asked about, for the list of the agent.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Row {
     pub key: String,
     pub name: String,
-    pub group: Group,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -168,9 +137,8 @@ pub enum Reply {
         rows: Vec<Row>,
     },
     Found(Found),
-    /// Nothing happened yet: this press sends, pays or deletes something, or a text would replace one somebody wrote, so the
-    /// user is asked first.
-    Final(Box<Asked>),
+    /// Nothing happened yet: the user is asked first.
+    Asks(Box<Asked>),
     Done(Outcome),
     Rested,
 }
@@ -325,6 +293,7 @@ impl Link {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::Picture;
 
     #[test]
     fn a_run_beside_somebodys_work_sees_only_its_own_program() {
@@ -340,12 +309,10 @@ mod tests {
 
     #[test]
     fn the_next_helper_knows_what_the_last_one_gave() {
-        let of =
-            |window, element, codes: &[i32]| Numbers { window, element, codes: codes.iter().map(|code| vec![*code]).collect() };
-        let mut numbers = of(2, 7, &[1]);
-        numbers.follow(of(1, 9, &[1, 2]));
-        numbers.follow(of(0, 0, &[]));
-        assert_eq!(numbers, of(2, 9, &[1, 2]));
+        let mut numbers = Numbers { window: 2, element: 7 };
+        numbers.follow(Numbers { window: 1, element: 9 });
+        numbers.follow(Numbers::default());
+        assert_eq!(numbers, Numbers { window: 2, element: 9 });
     }
 
     #[test]
@@ -355,7 +322,6 @@ mod tests {
             key: "k".into(),
             agreed: None,
             color: Some(1),
-            typed: vec!["493817".into()],
         };
         let line = serde_json::to_string(&Incoming::Ask { id: 7, request: act.clone() }).unwrap();
         assert!(!line.contains('\n'));
@@ -368,17 +334,11 @@ mod tests {
             window: "Poczta".into(),
             question: vec!["Wysłać bez tematu?".into()],
             hint: Some("Ctrl+Enter".into()),
-            row: None,
-            why: crate::model::Why::Text("Wysłać bez tematu?".into()),
-            typed: None,
-            lost: None,
-            turns_on: None,
-            is_cut: false,
-            is_unsure: true,
-            may_be_secret: false,
+            picture: Some(Picture { data: "QUJD".into(), mime_type: "image/jpeg".into(), width: 3, height: 2 }),
+            ..About::default()
         };
-        let asked = Asked { button: "Wyślij".into(), about, asks: Asks::Press, digest: "0a".into() };
-        let done = Reply::Final(Box::new(asked));
+        assert!(!format!("{about:?}").contains("QUJD"), "no log has a picture in it");
+        let done = Reply::Asks(Box::new(Asked { element: "Wyślij".into(), about, digest: "0a".into() }));
         let line =
             serde_json::to_string(&Outgoing::Answer { id: 1, answer: Ok(done.clone()), numbers: Numbers::default() }).unwrap();
         assert!(matches!(serde_json::from_str(&line).unwrap(), Outgoing::Answer { answer: Ok(r), .. } if r == done));

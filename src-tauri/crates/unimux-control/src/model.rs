@@ -1,6 +1,9 @@
 //! What control talks about: the actions of an agent, what came of them, and why something could not be done.
 
 use serde::{Deserialize, Serialize};
+use unimux_chat::redact::mask;
+
+use crate::policy;
 
 /// Elements read from one window at most.
 pub const MAX_ELEMENTS: usize = 1500;
@@ -29,15 +32,15 @@ pub const MAX_PAGES: u32 = 10;
 /// Seconds of one `wait`.
 pub const MAX_WAIT: u32 = 30;
 
-/// Who wants something: a chat or a terminal cell.
+/// Who wants something: a chat.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Actor {
-    /// The thread or the cell. Consents belong to it.
+    /// The thread. Consents belong to it.
     pub id: String,
     pub name: String,
     /// The colour of the agent (0xRRGGBB): the frame around the window has it.
     pub color: Option<u32>,
-    /// Somebody can answer and watch. False for automations, workflows and quiet runs: they get no control.
+    /// Somebody can answer and watch. False for automations, workflows, helpers of agents and terminal cells: they get no control.
     pub attended: bool,
 }
 
@@ -119,11 +122,6 @@ pub enum Action {
 }
 
 impl Action {
-    /// Whether the action changes something in a program: it needs more than the consent to look.
-    pub fn acts(&self) -> bool {
-        matches!(self, Action::Open { .. } | Action::Click { .. } | Action::Type { .. } | Action::Scroll { .. })
-    }
-
     /// What the action is about; None for the ones about no program.
     pub fn target(&self) -> Option<Target> {
         match self {
@@ -148,6 +146,8 @@ impl Action {
             Action::Type { text, .. } if text.chars().any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t')) => {
                 bad("the text has control characters")
             }
+            // Without the characters nobody sees: a key with one of them in it is a key.
+            Action::Type { text, .. } if has_secret(text) => Err(ControlError::Secret),
             Action::Scroll { pages, .. } if !(1..=MAX_PAGES).contains(pages) => bad("pages is 1 to 10"),
             Action::Wait { seconds, .. } if !(1..=MAX_WAIT).contains(seconds) => bad("seconds is 1 to 30"),
             Action::Wait { text: Some(text), .. } if text.trim().is_empty() => bad("the text to wait for is empty"),
@@ -156,45 +156,27 @@ impl Action {
     }
 }
 
-/// Why the user is asked about an element.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "why", content = "text", rename_all = "camelCase")]
-pub enum Why {
-    /// Its name says it.
-    Name,
-    /// A text beside it or in it: the question it answers.
-    Text(String),
-    /// The hint the program gives for it.
-    Hint(String),
-    /// The name a programmer gave.
-    Id(String),
-    /// Nobody can tell what it does.
-    Unknown,
-    /// Not everything in the window could be read.
-    Unread,
-    /// What is typed says it, or there is no way back from it.
-    Typed,
-    /// The entry of the Start menu gives the program orders (`--reset`).
-    Orders(String),
+fn has_secret(text: &str) -> bool {
+    let text: String = text.chars().filter(|c| !policy::is_invisible(*c)).collect();
+    mask(&text) != text
 }
 
-/// What a question about one element is about, as it stands in the window right now. All of it but `is_cut` and the kind of
-/// `why` are words of the other program: the app shows them as such.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// What a question about one act shows, as it is in the program right now. All of it but `is_cut` are words of the other
+/// program: the app shows them as such.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct About {
-    /// The title of the window; empty for an entry of the Start menu.
+    /// The title of the window; empty for a start.
     pub window: String,
-    /// What stands in the question the element belongs to, or right beside it: everything, or [`Self::is_cut`].
+    /// The texts of the question of the program the element stands in: the `OK` under them says nothing by itself.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub question: Vec<String>,
-    /// The hint of the element, when neither `button` nor `why` says it already.
+    /// The hint of the element, when its name does not say it already.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hint: Option<String>,
     /// The line of a list it stands in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub row: Option<String>,
-    pub why: Why,
     /// The whole text an agent wants to write, with every character in it: the app makes the ones nobody sees visible.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub typed: Option<String>,
@@ -204,12 +186,15 @@ pub struct About {
     /// What the press makes of a box or a switch: on, or off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub turns_on: Option<bool>,
+    /// What the entry of the Start menu tells the program (`--reset`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub orders: Option<String>,
+    /// The part of the window with the element in it, for the user alone; none for a start.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub picture: Option<Picture>,
     /// Something here is longer than what is shown, or hidden as a secret, so the question may not offer a yes.
     pub is_cut: bool,
-    /// The window does not say what the step is about, or it says more than what stands here. The user hears that.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub is_unsure: bool,
-    /// A code may stand in it: the user reads it, and nothing of it is written down.
+    /// Nobody can tell that the field takes no code: the user reads the text, and nothing of it is written down.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub may_be_secret: bool,
 }
@@ -222,7 +207,7 @@ pub struct Lost {
 }
 
 /// A picture of a window or a part of it (JPEG).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Picture {
     /// Base64.
@@ -230,6 +215,13 @@ pub struct Picture {
     pub mime_type: String,
     pub width: u32,
     pub height: u32,
+}
+
+/// Only its size: what a window shows gets into no log.
+impl std::fmt::Debug for Picture {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Picture({} x {})", self.width, self.height)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -293,10 +285,12 @@ pub enum Barred {
     Passwords,
     /// Sign-in, consent and security windows, and the tools that change Windows itself.
     System,
-    /// Terminals, consoles and everything else that runs typed commands.
+    /// Terminals, consoles and everything else that runs typed commands or starts what is pressed in it.
     Commands,
     /// Other computers: remote desktop and virtual machines.
     Remote,
+    /// Pages where the user is signed in.
+    Browser,
     /// It runs as administrator.
     Administrator,
     /// Nobody can tell which program it is.
@@ -336,15 +330,16 @@ pub enum ControlError {
         program: String,
         why: Barred,
     },
-    OnlyLook {
-        program: String,
-    },
+    /// The user could not be shown what the act would touch: no whole picture of it, or it does not stand still.
+    NotShown,
     Refused {
         program: String,
     },
     /// Nobody answered the question in time.
     NoAnswer,
     Password,
+    /// The text itself looks like a password or a key.
+    Secret,
     /// The element has nothing that can be used from behind.
     NotFromHere,
     Disabled,
@@ -402,8 +397,10 @@ impl ControlError {
     pub fn for_agent(&self) -> String {
         match self {
             Self::NotAvailable => "Control of programs works on Windows only.".into(),
-            Self::Off => "The user switched this off (Settings, App behaviour: Agents may use programs on this computer).".into(),
-            Self::Unattended => "Nobody watches this run, so it cannot use programs of the computer.".into(),
+            Self::Off => "The user switched this off (Settings, App behaviour: Agents can use programs on this computer).".into(),
+            Self::Unattended => {
+                "Only an agent in a chat the user writes to uses programs of the computer: no routine, workflow, helper or terminal cell.".into()
+            }
             Self::Locked => "The computer is locked, so the control ended. Nothing was read or done.".into(),
             Self::Busy { who, seconds } => {
                 format!("{who} is using a program right now, for {seconds} s. One agent at a time: try again later.")
@@ -416,25 +413,35 @@ impl ControlError {
             Self::Barred { program, why } => match why {
                 Barred::Unimux => "unimux itself is never used this way. Use the unimux tools.".into(),
                 Barred::Passwords => format!("{program} keeps passwords, so agents never read or use it."),
-                Barred::System => format!("{program} is a part of the security of Windows, so agents never read or use it."),
-                Barred::Commands => format!("{program} runs commands, so agents never use it. Use your own command tool."),
+                Barred::System => {
+                    format!("{program} belongs to the security or the settings of Windows, so agents never read or use it.")
+                },
+                Barred::Commands => {
+                    format!("{program} runs commands or starts files, so agents never read or use it. Use your own tools.")
+                },
                 Barred::Remote => format!("{program} shows another computer, so agents never read or use it."),
+                Barred::Browser => {
+                    format!("{program} is a browser, and the user is signed in there, so agents never read or use it. Use your own tools for pages.")
+                }
                 Barred::Administrator => format!("{program} runs as administrator, so an agent cannot use it."),
-                Barred::Unknown => "Windows does not say which program this is, so it is never used.".into(),
+                Barred::Unknown => "Nobody can tell which program this is, so it is never read or used.".into(),
             },
-            Self::OnlyLook { program } => format!("In {program} an agent only looks: nothing was done."),
+            Self::NotShown => {
+                "Nothing was done: the user could not be shown a picture of what this would touch. Ask the user to do it.".into()
+            }
             Self::Refused { program } => format!("The user refused for {program}. Do not ask again in this turn."),
             Self::NoAnswer => {
                 "Nobody answered this request in time. This is not a decision of the user. Go on without it, or stop and say what is missing."
                     .into()
             }
             Self::Password => "This is a password field: agents never read it or write in it. Ask the user to fill it in.".into(),
+            Self::Secret => "Nothing was done: the text looks like a password or a key, and agents never type one. Ask the user to do it.".into(),
             Self::NotFromHere => "This element cannot be used from here. Try another one, or ask the user to do it.".into(),
             Self::Disabled => "This element is switched off in the program right now.".into(),
             Self::ReadOnly => "This field is read only.".into(),
             Self::WouldRewrite => {
                 "Nothing was done: to add a text here would write the whole content anew, and its format and undo would be lost. \
-                 Ask the user to add it, or give the whole new text with `replace`: the user is asked first."
+                 Ask the user to add it, or give the whole new text with `replace`."
                     .into()
             }
             // The helper itself took too long, before it was at any program.
@@ -460,6 +467,23 @@ impl ControlError {
             }
             Self::MayHaveHappened { why: Some(why), .. } => format!("{} {}", why.for_agent(), Self::WAS_SENT),
             Self::Failed => "The control does not work right now. Try once more.".into(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_password_or_a_key_is_never_typed() {
+        let of = |text: &str| Action::Type { window: 1, element: 2, text: text.into(), replace: false }.check();
+        let key = "sk-ant-api03-AbCdEf0123456789AbCdEf0123456789";
+        for text in [key, &format!("Klucz: {key}"), &key.replace("AbCd", "Ab\u{200b}Cd")] {
+            assert_eq!(of(text), Err(ControlError::Secret), "{text}");
+        }
+        for text in ["Umowa najmu", "1 200,00 z\u{142}", "\u{200b}Jan", ""] {
+            assert_eq!(of(text), Ok(()), "{text}");
         }
     }
 }

@@ -302,7 +302,8 @@ pub(crate) fn hide(event: &mut ThreadEvent) {
     *result = SCREEN.replacen(result, 1, seen).into_owned();
 }
 
-/// The event as the log keeps it: a question about a text that would be typed has no more of it than the step will.
+/// The event as the log keeps it: a question about a text that would be typed has no more of it than the step will, and none
+/// has its picture.
 pub(crate) fn for_log(event: &ThreadEvent) -> Cow<'_, ThreadEvent> {
     match event {
         ThreadEvent::Approval { request } => match kept(request) {
@@ -315,12 +316,15 @@ pub(crate) fn for_log(event: &ThreadEvent) -> Cow<'_, ThreadEvent> {
 
 fn kept(request: &ApprovalRequest) -> Option<ApprovalRequest> {
     let mut kept = request.clone();
-    if let Some(app) = kept.app.as_mut().filter(|app| app.is_typed || app.may_be_secret) {
+    if let Some(app) = kept.app.as_mut().filter(|app| app.is_typed || app.may_be_secret || app.picture.is_some()) {
+        app.picture = None;
         if app.may_be_secret {
             // The finished sentences have the same words. Without their masked form there are none.
             (kept.summary, kept.details) = app.masked.take().map_or((String::new(), Value::Null), |masked| *masked);
             **app = masked(app);
-        } else if let Some(text) = app.input.as_mut().and_then(|input| input.get_mut("text")) {
+        } else if app.is_typed
+            && let Some(text) = app.input.as_mut().and_then(|input| input.get_mut("text"))
+        {
             *text = Value::from(text.as_str().map_or(MASK.into(), shown));
         }
         return Some(kept);
@@ -562,6 +566,34 @@ pub(crate) mod tests {
         bare.app.as_mut().unwrap().masked = None;
         assert!(!log(bare).contains("817"));
         assert!(log(request(&AppAsk { may_be_secret: false, ..app })).contains("Kod: 493817"));
+    }
+
+    #[test]
+    fn a_picture_of_a_question_is_in_no_log() {
+        use crate::approvals::app_request;
+        use crate::thread::AppAsk;
+        let picture = unimux_mcp::apptools::AskedPicture {
+            data: "SGVsbG8=".into(),
+            mime_type: "image/jpeg".into(),
+            width: 640,
+            height: 400,
+        };
+        let ask = AppAsk { title_key: "Press it".into(), picture: Some(picture), ..AppAsk::default() };
+        for ask in [
+            ask.clone(),
+            AppAsk { is_typed: true, input: Some(json!({ "text": "Hi" })), ..ask.clone() },
+            AppAsk { may_be_secret: true, ..ask },
+        ] {
+            let whole = app_request(ask, |key, _| key.to_string());
+            assert!(!whole.details.to_string().contains("SGVsbG8=") && !format!("{whole:?}").contains("SGVsbG8="));
+            let event = ThreadEvent::Approval { request: whole.clone() };
+            let kept = serde_json::to_string(&for_log(&event)).unwrap();
+            assert!(!kept.contains("SGVsbG8=") && !kept.contains("picture"), "{kept}");
+            // While it is open the card gets it back.
+            let mut page = [PersistedEvent { seq: 1, at: 0, event: serde_json::from_str(&kept).unwrap() }];
+            restore(&mut page, &[whole]);
+            assert!(serde_json::to_string(&page[0].event).unwrap().contains("SGVsbG8="));
+        }
     }
 
     /// The name of the tool may stand behind arguments that are cut: the texts of a note stay, and a typed one never does.

@@ -1,5 +1,5 @@
-//! What the app talks to: every action of every agent goes through [`Control::run`]. It asks the user where the rules want it,
-//! lets one agent at a time act, and ends the helper the moment somebody says stop.
+//! What the app talks to: every action of every agent goes through [`Control::run`]. It asks the user before every act, lets
+//! one agent at a time act, and ends the helper the moment somebody says stop.
 
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -12,41 +12,23 @@ use parking_lot::Mutex;
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
-use crate::helper::{Asked as Wanted, Asks, Found, HELPER_FLAG, Link, Numbers, Reply, Request, Row, Scope, Start};
+use crate::helper::{Asked as Wanted, Found, HELPER_FLAG, Link, Numbers, Reply, Request, Row, Scope, Start};
 use crate::model::{About, Action, Actor, ControlError, Outcome, Step, StepKind};
 use crate::policy::{Group, place_of_key};
-use crate::session::{ControlState, Ended, IDLE, Phase, Session, Ticket, Use};
+use crate::session::{ControlState, Ended, IDLE, Phase, Session, Ticket};
 
 /// A question for the user. The app puts it into words, names the chat, and never shows the reason of the agent as a fact.
+/// `file`: the file of the program, when its name does not say it, as a file may call itself anything. `folder`: its folder,
+/// when it is none where programs are installed for everybody. With `is_cut` something is not whole here, and the app offers
+/// no yes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Question {
-    /// The first use of a program in this chat.
-    Program {
-        program: String,
-        only_look: bool,
-        /// It would be started.
-        starts: bool,
-        is_browser: bool,
-        /// The file of the program, when its name does not say it: a file may call itself anything.
-        file: Option<String>,
-        /// The folder of the program, when it is none where programs are installed for everybody.
-        folder: Option<String>,
-        /// The entry of the Start menu, when it has another name.
-        detail: Option<String>,
-        /// The title of the window of a program that only runs others (`python.exe`).
-        window: Option<String>,
-        /// The entry does more than to start the program: its name, and what the user is asked about it. One yes is for both.
-        entry: Option<(String, About)>,
-        /// What tells it from others is not whole here: the app offers no yes.
-        is_cut: bool,
-    },
-    /// A press, or a text, that sends, pays, buys, transfers, deletes, publishes, signs or agrees. Asked every time. `button`
-    /// is the name as it is drawn; with [`About::is_cut`] the app offers no yes.
-    Final { program: String, button: String, about: About },
-    /// A new text in place of one somebody wrote: its format and the way back would be lost. Asked every time.
-    Rewrite { program: String, field: String, about: About },
-    /// An entry of the Start menu that does more than to start its program, or something final. Asked every time.
-    Start { program: String, entry: String, about: About },
+    /// To look at the windows of a program until the turn is over. It allows no act.
+    Look { program: String, file: Option<String>, folder: Option<String>, is_cut: bool },
+    /// To start a program by this entry of the Start menu.
+    Open { program: String, entry: String, file: Option<String>, folder: Option<String>, about: About },
+    /// One press on `element`, or one text for it. The name is as it is drawn.
+    Act { program: String, element: String, about: About },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -64,7 +46,6 @@ pub trait Ask: Send + Sync {
 
 type OnState = Arc<dyn Fn(ControlState) + Send + Sync>;
 type IsLocked = Arc<dyn Fn() -> bool + Send + Sync>;
-type Typed = Arc<dyn Fn() -> Vec<String> + Send + Sync>;
 
 /// How often one act is asked about when the window changes while the user thinks about it.
 const MAX_ASKED_AGAIN: usize = 3;
@@ -86,8 +67,6 @@ pub struct ControlOptions {
     pub limit: Duration,
     /// Whether the user locked the computer: Windows is asked.
     pub is_locked: IsLocked,
-    /// What agents typed and may be a code: the app hides it in every text, and no picture may show it.
-    pub typed: Typed,
 }
 
 impl ControlOptions {
@@ -104,7 +83,6 @@ impl ControlOptions {
             is_locked: Arc::new(crate::win::is_locked),
             #[cfg(not(windows))]
             is_locked: Arc::new(|| false),
-            typed: Arc::new(Vec::new),
         }
     }
 }
@@ -166,12 +144,6 @@ impl Control {
         self.0.session.lock().questions().to_vec()
     }
 
-    /// `actor` works for the others of `chain`: itself first, the one the user talks to last. What the user refuses or stops is
-    /// said to all of them.
-    pub fn stands_on(&self, actor: &str, chain: Vec<String>) {
-        self.0.session.lock().stands_on(actor, chain);
-    }
-
     /// The user stops the control (the pill, the key): of everybody who has a consent. The turns go on without it. Whether there
     /// was anybody.
     pub fn stop(&self) -> bool {
@@ -190,14 +162,9 @@ impl Control {
         self.0.end(|session| session.withdraw(actor));
     }
 
-    /// The user stops what `actor` does, and with it whoever works on the same.
+    /// The user stops what `actor` does, also while it only waits for an answer.
     pub fn stop_actor(&self, actor: &str) {
         self.0.end(|session| session.stop(actor));
-    }
-
-    /// Only this chat, also while it only waits for a consent, and the ones that work for it (the Stop of the chat).
-    pub fn stop_chat(&self, actor: &str) {
-        self.0.end(|session| session.stop_chat(actor));
     }
 
     /// The user stopped `actor` and did not write to it since.
@@ -229,7 +196,7 @@ impl Control {
         self.0.rest(state);
     }
 
-    /// The chat or the cell is closed.
+    /// The chat is closed.
     pub fn closed(&self, actor: &str) {
         self.0.end(|session| session.close(actor));
         self.0.queues.lock().remove(actor);
@@ -299,7 +266,7 @@ fn may_have_happened(step: Step, why: ControlError) -> ControlError {
         | ControlError::NoAnswer => None,
         why => Some(why),
     };
-    // Which field it went into was never told, so it may be one for a code.
+    // Which field it went into was never told, so its text is written down nowhere.
     let may_be_secret = step.may_be_secret || step.kind == StepKind::Typed;
     ControlError::MayHaveHappened { step: Box::new(Step { is_unsure: true, may_be_secret, ..step }), why: why.map(Box::new) }
 }
@@ -359,21 +326,13 @@ impl Inner {
         if let Group::Never(why) = found.group {
             return Err(ControlError::Barred { program: found.name, why });
         }
-        if found.group == Group::OnlyLook && action.acts() && !open {
-            return Err(ControlError::OnlyLook { program: found.name });
-        }
-        let wanted = match found.group {
-            Group::OnlyLook if open => Use::Start,
-            Group::OnlyLook => Use::Look,
-            _ => Use::All,
-        };
-        let asked = self.consent(actor, &found, (wanted, open), ask, ticket).await?;
-        self.enter(actor, &found, ticket)?;
-        // The control follows the question at once: in between nothing ended.
-        let mut agreed = None;
-        if let Some((asked, start)) = asked {
-            asked.forget();
-            agreed = start;
+        if !open {
+            let asked = self.consent(actor, &found, ask, ticket).await?;
+            self.enter(actor, &found, ticket)?;
+            // The control follows the question at once: in between nothing ended.
+            if let Some(asked) = asked {
+                asked.forget();
+            }
         }
 
         let limit = match &action {
@@ -381,21 +340,22 @@ impl Inner {
             _ => self.options.limit,
         };
         // An act is watched on its way, so it is not tried again after a helper that broke.
-        // With its text: nobody may ever hear back from it, and what may be a code is hidden from then on.
+        // With its text: nobody may ever hear back from it.
         let text = if let Action::Type { text, .. } = &action { Some(text.clone()) } else { None };
         let step = act_of(&action).map(|kind| Step { text, ..Step::new(kind, Some(&found.name)) });
-        let watched = step.clone().map(|step| (sent, step));
-        let typed = if matches!(action, Action::Picture { .. }) { (self.options.typed)() } else { Vec::new() };
         let act = |agreed: Option<String>| {
-            let (act, key, typed) = (action.clone(), found.key.clone(), typed.clone());
-            Request::Act { act, key, agreed, color: actor.color, typed }
+            // Without a yes the helper only says what the user is asked.
+            let is_sent = agreed.is_some() || matches!(action, Action::Scroll { .. });
+            let watched = step.clone().filter(|_| is_sent).map(|step| (sent, step));
+            let request = Request::Act { act: action.clone(), key: found.key.clone(), agreed, color: actor.color };
+            self.call(request, limit, watched)
         };
-        let mut reply = self.call(act(agreed), limit, watched.clone()).await;
+        let mut reply = act(None).await;
         let mut count = 0;
-        while let Ok(Reply::Final(wanted)) = reply {
-            let Wanted { button, about, asks, digest } = *wanted;
+        while let Ok(Reply::Asks(wanted)) = reply {
+            let Wanted { element, about, digest } = *wanted;
             let program = found.name.clone();
-            if self.session.lock().is_act_refused(&actor.id, &found.key, &button) {
+            if self.session.lock().is_act_refused(&actor.id, &found.key, &element) {
                 return Err(ControlError::Refused { program });
             }
             // The window is another one after each yes: nobody can agree to that.
@@ -403,25 +363,27 @@ impl Inner {
                 return Err(ControlError::Changed);
             }
             count += 1;
-            let is_cut = about.is_cut;
-            let question = match asks {
-                Asks::Press => Question::Final { program, button: button.clone(), about },
-                Asks::Rewrite => Question::Rewrite { program, field: button.clone(), about },
-                Asks::Start => Question::Start { program, entry: button.clone(), about },
+            let is_cut = about.is_cut || open && found.is_cut;
+            let question = if open {
+                let (file, folder, about) = (found.file.clone(), found.folder.clone(), About { is_cut, ..about });
+                Question::Open { program, entry: element.clone(), file, folder, about }
+            } else {
+                Question::Act { program, element: element.clone(), about }
             };
             let asked = self.asks(actor, &found.name, ticket);
             let said = ask.ask(actor, question).await;
             drop(asked);
-            self.enter(actor, &found, ticket)?;
             reply = match said {
                 // Nobody agrees to what is not shown whole.
-                Said::Yes if !is_cut => self.call(act(Some(digest)), limit, watched.clone()).await,
-                Said::Yes => return Err(ControlError::NoAnswer),
+                Said::Yes if !is_cut => {
+                    self.enter(actor, &found, ticket)?;
+                    act(Some(digest)).await
+                }
+                Said::Yes | Said::Nothing => return Err(ControlError::NoAnswer),
                 Said::No => {
-                    self.session.lock().refuse_act(&actor.id, &found.key, &button);
+                    self.session.lock().refuse_act(&actor.id, &found.key, &element);
                     return Err(ControlError::Refused { program: found.name.clone() });
                 }
-                Said::Nothing => return Err(ControlError::NoAnswer),
             };
         }
         let reply = reply.map_err(|why| match why {
@@ -450,49 +412,35 @@ impl Inner {
         Ok(Outcome { text, picture: None, step: Step::new(StepKind::Programs, None) })
     }
 
-    /// Asks the user, unless this chat has the consent for what is `wanted`. The question counts as open until the caller lets it
-    /// go. With it comes what the user agreed to about the entry of the Start menu, which was asked in the same question.
+    /// Asks the user whether this chat may look at the program, unless it may. The question counts as open until the caller lets
+    /// it go.
     async fn consent<'a>(
         &'a self,
         actor: &'a Actor,
         found: &'a Found,
-        (wanted, starts): (Use, bool),
         ask: &dyn Ask,
         ticket: Ticket,
-    ) -> Result<Option<(Asked<'a>, Option<String>)>, ControlError> {
+    ) -> Result<Option<Asked<'a>>, ControlError> {
         let refused = || ControlError::Refused { program: found.name.clone() };
         {
             let mut session = self.session.lock();
             // Before the clock looks: a computer that slept is just awake again.
             session.drop_idle(Instant::now(), self.options.idle);
-            if session.is_enough(&actor.id, &found.key, wanted) {
+            if session.is_allowed(&actor.id, &found.key) {
                 return Ok(None);
             }
             if session.is_refused(&actor.id, &found.key) {
                 return Err(refused());
             }
         }
-        let question = Question::Program {
-            program: found.name.clone(),
-            only_look: found.group == Group::OnlyLook,
-            starts,
-            is_browser: found.is_browser,
-            file: found.file.clone(),
-            folder: found.folder.clone(),
-            detail: found.detail.clone(),
-            window: found.window.clone(),
-            entry: found.starts.as_ref().map(|entry| (entry.button.clone(), entry.about.clone())),
-            is_cut: found.is_cut,
-        };
-        let is_cut = found.is_cut || found.starts.as_ref().is_some_and(|entry| entry.about.is_cut);
+        let Found { name, file, folder, is_cut, .. } = found.clone();
         let asked = self.asks(actor, &found.name, ticket);
-        match ask.ask(actor, question).await {
+        match ask.ask(actor, Question::Look { program: name, file, folder, is_cut }).await {
             // Nobody agrees to what is not shown whole.
             Said::Yes if is_cut => Err(ControlError::NoAnswer),
             Said::Yes => {
-                let is_allowed = self.session.lock().allow(&actor.id, &found.key, wanted, ticket, Instant::now());
-                let start = found.starts.as_ref().map(|entry| entry.digest.clone());
-                if is_allowed { Ok(Some((asked, start))) } else { Err(ControlError::Cancelled) }
+                let is_allowed = self.session.lock().allow(&actor.id, &found.key, ticket, Instant::now());
+                if is_allowed { Ok(Some(asked)) } else { Err(ControlError::Cancelled) }
             }
             Said::No => {
                 self.session.lock().refuse(&actor.id, &found.key);
@@ -563,7 +511,7 @@ impl Inner {
             if let Some(link) = link.as_ref().filter(|link| !link.is_dead()) {
                 return Ok(link.clone());
             }
-            let numbers = self.numbers.lock().clone();
+            let numbers = *self.numbers.lock();
             let start = Start { scope: self.options.scope.clone(), app: std::process::id(), numbers };
             let new = Link::start(&self.options.program, &self.options.args, start, self.numbers.clone())?;
             link.insert(Arc::new(new)).clone()
@@ -752,12 +700,7 @@ fn list(rows: &[Row], is_allowed: impl Fn(&str) -> bool) -> String {
         return "No program has a window right now.".into();
     }
     let line = |row: &Row| {
-        let what = match row.group {
-            Group::Never(_) => " (never used by agents)",
-            _ if is_allowed(&row.key) => " (allowed in this turn)",
-            Group::OnlyLook => " (only to look at, the user is asked first)",
-            Group::MayUse => " (the user is asked first)",
-        };
+        let what = if is_allowed(&row.key) { " (the user allowed to look at it in this turn)" } else { "" };
         let name = crate::text::one_line(&row.name, 60);
         let is_same = |other: &&Row| other.name.to_lowercase() == row.name.to_lowercase();
         let place =
@@ -765,7 +708,7 @@ fn list(rows: &[Row], is_allowed: impl Fn(&str) -> bool) -> String {
         format!("{name}{place}{what}")
     };
     let lines: Vec<String> = rows.iter().map(line).collect();
-    format!("Programs with a window:\n{}", lines.join("\n"))
+    format!("Programs with a window. The user is asked before a look at one and before every act:\n{}", lines.join("\n"))
 }
 
 fn now_ms() -> i64 {

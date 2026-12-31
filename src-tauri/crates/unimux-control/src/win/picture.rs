@@ -2,6 +2,7 @@
 //! painted over before anything leaves this process.
 
 use base64::Engine;
+use sha2::{Digest, Sha256};
 use windows::Win32::Graphics::Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
 use windows::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject, GdiFlush,
@@ -20,12 +21,16 @@ use windows::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE
 use windows::Win32::UI::Shell::SHCreateMemStream;
 use windows::core::{Interface, PWSTR, Result as ComResult};
 
+use super::asked::hex;
 use super::{Hwnd, Rect, program, wide};
 use crate::model::{ControlError, MAX_PICTURE, Picture, PictureProblem};
 
 const QUALITY: f32 = 0.8;
 /// What stands in place of a password field.
 const COVER: [u8; 4] = [0x80, 0x80, 0x80, 0xff];
+/// The least of a window around an element the user judges, and the line drawn around the element.
+const SHOWN: (i32, i32) = (640, 400);
+const LINE: i32 = 3;
 /// Pixels painted around it too: the line of a field may lie outside of what it says.
 const AROUND: i32 = 4;
 
@@ -140,6 +145,57 @@ impl Shot {
             Err(no(PictureProblem::Outside))
         } else {
             Ok(self.part(place))
+        }
+    }
+
+    /// The part with the element at `place` in it, as the user is shown it: a small window whole.
+    pub fn around(self, place: Rect) -> Result<Self, ControlError> {
+        if self.is_scaled {
+            return Ok(self);
+        }
+        let whole = self.place;
+        let place = place.within(whole);
+        if place.is_empty() {
+            return Err(no(PictureProblem::Outside));
+        }
+        // As wide as it has to be, in the middle where there is room.
+        let span = |from: i32, to: i32, least: i32, first: i32, last: i32| {
+            let size = (to - from + 2 * LINE + 48).max(least).min(last - first);
+            let start = (from + (to - from - size) / 2).clamp(first, last - size);
+            (start, start + size)
+        };
+        let (left, right) = span(place.left, place.right, SHOWN.0, whole.left, whole.right);
+        let (top, bottom) = span(place.top, place.bottom, SHOWN.1, whole.top, whole.bottom);
+        Ok(self.part(Rect { left, top, right, bottom }))
+    }
+
+    /// The pixels as one number.
+    pub fn hash(&self) -> String {
+        let mut hash = Sha256::new();
+        hash.update(self.width.to_le_bytes());
+        // The fourth byte of a pixel is nothing anybody sees.
+        self.pixels.as_chunks::<4>().0.iter().for_each(|pixel| hash.update(&pixel[..3]));
+        hex(hash)
+    }
+
+    /// Draws a line around the element at `place`, in the colour of the agent (0xRRGGBB) with a light edge.
+    pub fn mark(&mut self, place: Rect, color: u32) {
+        if self.is_scaled {
+            return;
+        }
+        let [_, red, green, blue] = color.to_be_bytes();
+        for (by, color) in [(LINE + 1, [0xff, 0xff, 0xff, 0xff]), (LINE, [blue, green, red, 0xff])] {
+            let outer = place.grown(by).within(self.place);
+            let inner = place.grown(by - if by == LINE { LINE - 1 } else { 1 });
+            for y in outer.top..outer.bottom {
+                for x in outer.left..outer.right {
+                    let is_in = (inner.left..inner.right).contains(&x) && (inner.top..inner.bottom).contains(&y);
+                    if !is_in {
+                        let at = ((y - self.place.top) as usize * self.width as usize + (x - self.place.left) as usize) * 4;
+                        self.pixels[at..at + 4].copy_from_slice(&color);
+                    }
+                }
+            }
         }
     }
 
@@ -278,6 +334,40 @@ mod tests {
         let part = shot(40, 30).cut(Rect { left: 110, top: 60, right: 115, bottom: 62 }).ok().unwrap();
         assert_eq!((part.width, part.height, part.pixels[0]), (5, 2, (10 * 40 + 10) as u8));
         assert!(shot(40, 30).cut(Rect { left: 0, top: 0, right: 10, bottom: 10 }).is_err());
+    }
+
+    #[test]
+    fn the_user_sees_the_element_and_what_stands_around_it() {
+        // In the middle, at the edge, larger than the least, and in a window that is small itself.
+        let at = |left, top, right, bottom| Rect { left: 100 + left, top: 50 + top, right: 100 + right, bottom: 50 + bottom };
+        for (size, element, seen) in [
+            ((1000, 800), at(490, 390, 510, 410), at(180, 200, 820, 600)),
+            ((1000, 800), at(0, 0, 20, 20), at(0, 0, 640, 400)),
+            ((1000, 800), at(980, 780, 1000, 800), at(360, 400, 1000, 800)),
+            ((1000, 800), at(100, 300, 900, 310), at(73, 105, 927, 505)),
+            ((300, 200), at(10, 10, 20, 20), at(0, 0, 300, 200)),
+            // It reaches out of the window.
+            ((300, 200), at(-50, 10, 900, 20), at(0, 0, 300, 200)),
+        ] {
+            assert_eq!(shot(size.0, size.1).around(element).ok().unwrap().place, seen, "{element:?}");
+        }
+        assert!(shot(300, 200).around(at(400, 10, 420, 20)).is_err());
+    }
+
+    #[test]
+    fn another_picture_has_another_number_and_the_line_leaves_the_element_alone() {
+        let element = Rect { left: 110, top: 60, right: 120, bottom: 65 };
+        let (one, mut other) = (shot(40, 30), shot(40, 30));
+        assert_eq!(one.hash(), other.hash());
+        other.pixels[3] = 0;
+        assert_eq!(one.hash(), other.hash());
+        other.mark(element, 0x6d8dfa);
+        assert_ne!(one.hash(), other.hash());
+        let at = |x: usize, y: usize| (y * 40 + x) * 4;
+        assert_eq!(other.pixels[at(8, 12)..][..3], [0xfa, 0x8d, 0x6d]);
+        for (x, y) in [(10, 10), (19, 14), (5, 12), (30, 12)] {
+            assert_eq!(other.pixels[at(x, y)..][..3], one.pixels[at(x, y)..][..3], "{x} {y}");
+        }
     }
 
     #[test]

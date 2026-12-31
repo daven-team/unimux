@@ -5,16 +5,13 @@ use std::io::Write;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 
-use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
-use windows::Win32::Graphics::Gdi::{COLOR_WINDOW, GetStockObject, HBRUSH, WHITE_BRUSH};
-use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx};
-use windows::Win32::System::LibraryLoader::{GetModuleHandleW, LoadLibraryW};
-use windows::Win32::System::Variant::VARIANT;
-use windows::Win32::UI::Accessibility::{
-    CAccPropServices, FrameworkId_Property_GUID, IAccPropServices, PROPID_ACC_ROLE, PROPID_ACC_VALUE, ROLE_SYSTEM_DOCUMENT,
+use windows::Win32::Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows::Win32::Graphics::Gdi::{
+    COLOR_WINDOW, CreateSolidBrush, DeleteObject, FillRect, GetStockObject, HBRUSH, HDC, InvalidateRect, UpdateWindow,
+    WHITE_BRUSH,
 };
+use windows::Win32::System::LibraryLoader::{GetModuleHandleW, LoadLibraryW};
 use windows::Win32::UI::Controls::*;
-use windows::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
 use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{PCWSTR, PWSTR, w};
@@ -29,7 +26,6 @@ pub const MINIMIZE: usize = 5;
 pub const CLOSE: usize = 6;
 pub const SECOND_WINDOW: usize = 7;
 pub const LOTS: usize = 8;
-pub const DRAW_QUESTION: usize = 9;
 pub const WEB_VIEW: usize = 10;
 pub const LONG: usize = 11;
 pub const ADD_END: usize = 12;
@@ -40,17 +36,13 @@ pub const TIPS: usize = 16;
 pub const SHOW_NAME: usize = 17;
 pub const ASK_COLOR: usize = 18;
 pub const ASK_DELETE: usize = 19;
-pub const SWAP_ON_READ: usize = 20;
 pub const TICK: usize = 21;
 pub const SLIDER: usize = 22;
 pub const FOREIGN: usize = 23;
 pub const EYE: usize = 24;
-pub const VAULT: usize = 25;
-pub const DELETE_LIST: usize = 26;
 pub const CODE: usize = 27;
 pub const PASSWORDS: usize = 28;
-pub const PAGE: usize = 29;
-pub const ENTRY: usize = 30;
+pub const PAINT: usize = 29;
 
 const SAVE: usize = 101;
 const DELETE: usize = 102;
@@ -73,17 +65,15 @@ const LETTER: usize = 118;
 const ASKED: usize = 119;
 const SLIDE: usize = 120;
 const CODE_FIELD: usize = 121;
-const WEB_PAGE: usize = 122;
-const OLD: usize = 123;
 const OPEN: usize = 201;
 const SAVE_AS: usize = 202;
 
 static LOG: OnceLock<Mutex<File>> = OnceLock::new();
 /// The user writes in the first field all the time.
 static TYPES: AtomicBool = AtomicBool::new(false);
-/// The question becomes another one as soon as the first field is read.
-static SWAPS: AtomicBool = AtomicBool::new(false);
 static TICKS: AtomicUsize = AtomicUsize::new(0);
+/// How often the spot beside the buttons got another colour.
+static PAINTS: AtomicUsize = AtomicUsize::new(0);
 
 fn log(line: &str) {
     if let Some(file) = LOG.get() {
@@ -273,12 +263,10 @@ unsafe extern "system" fn watch(window: HWND, message: u32, w: WPARAM, l: LPARAM
     // SAFETY: the next procedure of this control, also for a letter that comes in after each look at the text.
     unsafe {
         let answer = DefSubclassProc(window, message, w, l);
-        if message == WM_GETTEXT && id == NAME && SWAPS.swap(false, Ordering::Relaxed) {
-            ask_to_delete(GetParent(window).unwrap());
-        }
         if message == WM_GETTEXT && id == NAME && TYPES.load(Ordering::Relaxed) {
-            let letter = wide("x");
-            DefSubclassProc(window, EM_SETSEL, WPARAM(0), LPARAM(0));
+            // Another letter in place of the first one: the field has no room for more and more of them.
+            let letter = [b'a' as u16 + (TICKS.fetch_add(1, Ordering::Relaxed) % 26) as u16, 0];
+            DefSubclassProc(window, EM_SETSEL, WPARAM(0), LPARAM(1));
             DefSubclassProc(window, EM_REPLACESEL, WPARAM(1), LPARAM(letter.as_ptr() as isize));
         }
         answer
@@ -317,6 +305,14 @@ unsafe extern "system" fn proc(window: HWND, message: u32, w: WPARAM, l: LPARAM)
             // `TBM_GETPOS`: where the slider is.
             WM_HSCROLL => log(&format!("slider {}", SendMessageW(HWND(l.0 as *mut _), WM_USER, None, None).0)),
             WM_APP => return ask(window, w.0),
+            WM_ERASEBKGND if PAINTS.load(Ordering::Relaxed) > 0 => {
+                let done = DefWindowProcW(window, message, w, l);
+                let color = COLORREF(0x0020_20c0 + 0x40_0000 * PAINTS.load(Ordering::Relaxed) as u32);
+                let (brush, place) = (CreateSolidBrush(color), RECT { left: 240, top: 236, right: 320, bottom: 262 });
+                FillRect(HDC(w.0 as *mut _), &place, brush);
+                let _ = DeleteObject(brush.into());
+                return done;
+            }
             WM_CLOSE => {
                 log("closed");
                 let _ = DestroyWindow(window);
@@ -339,7 +335,6 @@ unsafe fn ask_to_delete(window: HWND) {
     unsafe {
         let _ = SetDlgItemTextW(window, ASKED as i32, w!("Usun\u{105}\u{107} ca\u{142}e konto na zawsze?"));
     }
-    log("now it is about deleting");
 }
 
 /// One more control under the others.
@@ -377,7 +372,6 @@ unsafe fn ask(window: HWND, what: usize) -> LRESULT {
                 put(window, w!("BUTTON"), w!("OK"), YES, 450);
             }
             ASK_DELETE => ask_to_delete(window),
-            SWAP_ON_READ => SWAPS.store(true, Ordering::Relaxed),
             TICK => {
                 let text = wide(&format!("Wiersz {}", TICKS.fetch_add(1, Ordering::Relaxed)));
                 let _ = SetDlgItemTextW(window, ASKED as i32, PCWSTR(text.as_ptr()));
@@ -395,35 +389,6 @@ unsafe fn ask(window: HWND, what: usize) -> LRESULT {
                     420,
                 );
             }
-            // A list of forty lines, and five of them can be seen.
-            DELETE_LIST => {
-                let module = GetModuleHandleW(None).unwrap();
-                let class = WNDCLASSW {
-                    lpfnWndProc: Some(plain),
-                    hInstance: module.into(),
-                    lpszClassName: w!("UnimuxControlQuestion"),
-                    hbrBackground: HBRUSH(GetStockObject(WHITE_BRUSH).0),
-                    ..Default::default()
-                };
-                RegisterClassW(&class);
-                let (none, style) = (WINDOW_EX_STYLE(0), WS_POPUP | WS_CAPTION | WS_VISIBLE);
-                let (title, module) = (w!("Usuwanie"), Some(module.into()));
-                let made =
-                    CreateWindowExW(none, class.lpszClassName, title, style, 90, 90, 400, 300, Some(window), None, module, None)
-                        .unwrap();
-                let add = |class: PCWSTR, text: PCWSTR, style: u32, y: i32, height: i32| {
-                    let style = WS_CHILD | WS_VISIBLE | WINDOW_STYLE(style);
-                    CreateWindowExW(none, class, text, style, 10, y, 300, height, Some(made), None, module, None).unwrap()
-                };
-                add(w!("STATIC"), w!("Usun\u{105}\u{107} te pliki?"), 0, 10, 20);
-                let list = add(w!("LISTBOX"), w!(""), WS_VSCROLL.0, 40, 82);
-                for at in 1..=40 {
-                    let text = if at == 40 { "CALE_ARCHIWUM_FIRMY.zip".into() } else { format!("plik {at}.tmp") };
-                    SendMessageW(list, LB_ADDSTRING, None, Some(LPARAM(wide(&text).as_ptr() as isize)));
-                }
-                add(w!("BUTTON"), w!("OK"), 0, 200, 26);
-                let _ = EnableWindow(window, false);
-            }
             CODE => {
                 put(window, w!("STATIC"), w!("Kod pocztowy:"), ASKED, 390);
                 put(window, w!("EDIT"), w!(""), CODE_FIELD, 420);
@@ -433,32 +398,11 @@ unsafe fn ask(window: HWND, what: usize) -> LRESULT {
                 let column = LVCOLUMNW { mask: LVCF_TEXT, pszText: PWSTR(text.as_mut_ptr()), ..Default::default() };
                 SendMessageW(control(PEOPLE), LVM_SETCOLUMNW, Some(WPARAM(1)), Some(LPARAM(&raw const column as isize)));
             }
-            // Something that calls itself a page of a browser, and says its address.
-            PAGE => {
-                let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-                put(window, w!("STATIC"), w!("Strona"), WEB_PAGE, 390);
-                let (page, client) = (control(WEB_PAGE), OBJID_CLIENT.0 as u32);
-                let says: IAccPropServices = CoCreateInstance(&CAccPropServices, None, CLSCTX_INPROC_SERVER).unwrap();
-                let role = VARIANT::from(ROLE_SYSTEM_DOCUMENT as i32);
-                says.SetHwndProp(page, client, CHILDID_SELF, PROPID_ACC_ROLE, &role).unwrap();
-                says.SetHwndPropStr(page, client, CHILDID_SELF, FrameworkId_Property_GUID, w!("Chrome")).unwrap();
-                let address = w!("chrome://password-manager/passwords");
-                says.SetHwndPropStr(page, client, CHILDID_SELF, PROPID_ACC_VALUE, address).unwrap();
-            }
-            // One more entry, as a menu that was folded out has it.
-            ENTRY => {
-                let button = TBBUTTON {
-                    iBitmap: I_IMAGENONE,
-                    idCommand: OLD as i32,
-                    fsState: TBSTATE_ENABLED as u8,
-                    fsStyle: (BTNS_AUTOSIZE | BTNS_SHOWTEXT) as u8,
-                    iString: w!("Stare").0 as isize,
-                    ..Default::default()
-                };
-                SendMessageW(control(TOOLS), TB_ADDBUTTONSW, Some(WPARAM(1)), Some(LPARAM(&raw const button as isize)));
-            }
-            VAULT => {
-                let _ = SetWindowTextW(window, w!("Bitwarden - Google Chrome"));
+            // Another picture beside the buttons, and no element says so.
+            PAINT => {
+                PAINTS.fetch_add(1, Ordering::Relaxed);
+                let _ = InvalidateRect(Some(window), None, true);
+                let _ = UpdateWindow(window);
             }
             RENAME => {
                 let _ = SetWindowTextW(control(SAVE), w!("Wyczyść"));
@@ -500,17 +444,6 @@ unsafe fn ask(window: HWND, what: usize) -> LRESULT {
                 for at in 0..6 {
                     let (x, y) = (800, 100 + at * 40);
                     CreateWindowExW(tool, w!("STATIC"), w!("Wskazówka"), style, x, y, 120, 30, Some(window), None, module, None)
-                        .unwrap();
-                }
-            }
-            // A question that is no window of its own and does not say that it is one.
-            DRAW_QUESTION => {
-                let module = GetModuleHandleW(None).unwrap();
-                for (class, text, id, y) in [(w!("STATIC"), w!("Usunąć 3 pliki?"), 4, 390), (w!("BUTTON"), w!("OK"), YES, 420)]
-                {
-                    let (style, id) = (WS_CHILD | WS_VISIBLE, Some(HMENU(id as *mut _)));
-                    let none = WINDOW_EX_STYLE(0);
-                    CreateWindowExW(none, class, text, style, 20, y, 200, 26, Some(window), id, Some(module.into()), None)
                         .unwrap();
                 }
             }

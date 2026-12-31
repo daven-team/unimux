@@ -1,7 +1,7 @@
 //! Who may use what, and who does right now. Pure: the clock comes from outside.
 //!
 //! Consents live here and nowhere else: nothing is written to the disk, so no file can allow anything. One belongs to one
-//! chat and one program. It ends with the turn that got it, with a stop, with five idle minutes, with a locked computer and with
+//! chat and one program, and it is only for looking: every act is asked about by itself. It ends with the turn that got it, with a stop, with five idle minutes, with a locked computer and with
 //! unimux.
 
 use std::collections::{HashMap, HashSet};
@@ -13,7 +13,7 @@ use crate::model::{Actor, ControlError};
 
 /// Without a step for this long the control ends, and so do the consents of a chat, also when it has no control any more.
 pub const IDLE: Duration = Duration::from_secs(5 * 60);
-/// So many refused acts in one turn, and every other final one in it is refused without a question.
+/// So many refused acts in one turn, and every other one in it is refused without a question.
 pub const MAX_REFUSED: usize = 3;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -82,16 +82,6 @@ impl Holder {
     }
 }
 
-/// What a consent is for, each with everything before it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Use {
-    Look,
-    /// To start it, and then to look: of a program that is only looked at.
-    Start,
-    /// Everything, also its start.
-    All,
-}
-
 /// What was true when a call began. A stop, a lock or a closed chat in between makes it void.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Ticket {
@@ -102,19 +92,17 @@ pub struct Ticket {
 /// What the user said no to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum What {
-    /// The use of any program.
+    /// A stop: the use of any program.
     Everything,
-    /// The program with this key.
+    /// A look at the program with this key.
     Program(String),
     /// One act: the key of the program, and the name of the element.
     Act(String, String),
 }
 
-/// A no or a stop. It is about the work and not about one of the agents that do it: whoever works for one of `who` has it too,
-/// so neither a helper nor its maker asks for the same once more.
+/// A no or a stop.
 struct No {
-    /// The agent it was said to, and the last of the ones it works for: the one the user talks to.
-    who: Vec<String>,
+    actor: String,
     what: What,
     /// Which one of all that the user said it was ([`Session::nos`]).
     at: u64,
@@ -122,14 +110,12 @@ struct No {
 
 #[derive(Default)]
 pub struct Session {
-    /// Chat and key of the program, and what the user was asked about.
-    consents: HashMap<(String, String), Use>,
+    /// Chat and key of the program.
+    consents: HashSet<(String, String)>,
     /// When each chat with a consent did something last.
     used: HashMap<String, Instant>,
     /// What was refused or stopped: not asked again before the user writes.
     refused: Vec<No>,
-    /// Each agent that works for others, itself first, up to the one the user talks to.
-    chains: HashMap<String, Vec<String>>,
     /// How often the user stopped or refused something, whomever. What they wrote before one of them takes nothing of it back.
     nos: u64,
     holder: Option<Holder>,
@@ -153,31 +139,14 @@ impl Session {
         own.or(self.all_voided.as_ref().filter(|_| now.all != ticket.all)).map(|(_, why)| *why)
     }
 
-    /// `actor` works for the others of `chain`, which begins with it and ends with the one the user talks to.
-    pub fn stands_on(&mut self, actor: &str, chain: Vec<String>) {
-        self.chains.insert(actor.to_string(), chain);
-    }
-
-    fn chain(&self, actor: &str) -> Vec<String> {
-        self.chains.get(actor).filter(|chain| !chain.is_empty()).cloned().unwrap_or_else(|| vec![actor.to_string()])
-    }
-
     /// What the user said no to for `actor`.
-    fn nos_of(&self, actor: &str) -> impl Iterator<Item = &What> {
-        let chain = self.chain(actor);
-        self.refused.iter().filter(move |no| no.who.iter().any(|who| chain.contains(who))).map(|no| &no.what)
+    fn nos_of<'a>(&'a self, actor: &'a str) -> impl Iterator<Item = &'a What> {
+        self.refused.iter().filter(move |no| no.actor == actor).map(|no| &no.what)
     }
 
-    /// Writes a no down, for `actor` and for the one the user talks to.
     fn say_no(&mut self, actor: &str, what: What) {
-        let mut who = self.chain(actor);
-        who.drain(1..who.len().saturating_sub(1).max(1));
-        self.say_no_to(who, what);
-    }
-
-    fn say_no_to(&mut self, who: Vec<String>, what: What) {
         self.nos += 1;
-        self.refused.push(No { who, what, at: self.nos });
+        self.refused.push(No { actor: actor.to_string(), what, at: self.nos });
     }
 
     pub fn is_stopped(&self, actor: &str) -> bool {
@@ -185,12 +154,7 @@ impl Session {
     }
 
     pub fn is_allowed(&self, actor: &str, key: &str) -> bool {
-        self.consents.contains_key(&(actor.to_string(), key.to_string()))
-    }
-
-    /// Whether the consent is enough: the one that was only about looking starts and presses nothing.
-    pub fn is_enough(&self, actor: &str, key: &str, wanted: Use) -> bool {
-        self.consents.get(&(actor.to_string(), key.to_string())).is_some_and(|given| *given >= wanted)
+        self.consents.contains(&(actor.to_string(), key.to_string()))
     }
 
     pub fn is_refused(&self, actor: &str, key: &str) -> bool {
@@ -198,19 +162,16 @@ impl Session {
     }
 
     /// The user allowed the program for this chat; false when something ended the control since the question began.
-    /// `asked` is what the question said.
-    pub fn allow(&mut self, actor: &str, key: &str, asked: Use, ticket: Ticket, now: Instant) -> bool {
+    pub fn allow(&mut self, actor: &str, key: &str, ticket: Ticket, now: Instant) -> bool {
         let is_valid = self.why_void(actor, ticket).is_none();
         if is_valid {
-            let given = self.consents.entry((actor.to_string(), key.to_string())).or_insert(asked);
-            *given = asked.max(*given);
+            self.consents.insert((actor.to_string(), key.to_string()));
             self.used.insert(actor.to_string(), now);
         }
         is_valid
     }
 
-    /// The stops and the refusals of the user so far, for [`Self::new_turn`]. One count for all: which of them are for an agent is
-    /// known only by the one it works for.
+    /// The stops and the refusals of the user so far, for [`Self::new_turn`].
     pub fn nos(&self) -> u64 {
         self.nos
     }
@@ -219,7 +180,7 @@ impl Session {
         self.say_no(actor, What::Program(key.to_string()));
     }
 
-    /// The user said no to one act: the same one is refused for the rest of the turn, and after some of them every final one.
+    /// The user said no to one act: the same one is refused for the rest of the turn, and after some of them every one.
     pub fn refuse_act(&mut self, actor: &str, key: &str, element: &str) {
         self.say_no(actor, What::Act(key.to_string(), element.to_string()));
     }
@@ -341,32 +302,17 @@ impl Session {
         self.holder.take_if(|holder| holder.actor.id == actor).map(|holder| holder.state(Phase::Ended, Some(Ended::Done)))
     }
 
-    /// The user stops what `actor` does with programs: it, the one the user talks to and all that work for that one lose their
-    /// consents, and they get nothing before the user writes to them.
+    /// The user stops what `actor` does with programs: it gets nothing before the user writes to it.
     pub fn stop(&mut self, actor: &str) -> Option<ControlState> {
         self.say_no(actor, What::Everything);
-        self.forget_stopped()
-    }
-
-    /// Only the chat of `actor` is stopped, maybe by the agent that made it: that one goes on.
-    pub fn stop_chat(&mut self, actor: &str) -> Option<ControlState> {
-        self.say_no_to(vec![actor.to_string()], What::Everything);
-        self.forget_stopped()
-    }
-
-    /// Nothing that a stopped agent has or waits for counts any more. The state of the control that ended with it.
-    fn forget_stopped(&mut self) -> Option<ControlState> {
-        let mut all: HashSet<String> = self.chains.keys().cloned().chain(self.at_it()).collect();
-        all.extend(self.refused.iter().filter(|no| no.what == What::Everything).flat_map(|no| no.who.clone()));
-        all.retain(|actor| self.is_stopped(actor));
-        all.iter().fold(None, |ended, actor| self.forget(actor, Ended::Stopped).or(ended))
+        self.forget(actor, Ended::Stopped)
     }
 
     /// Everybody who has a consent, the control or an open question.
     fn at_it(&self) -> HashSet<String> {
         let holder = self.holder.iter().map(|holder| &holder.actor.id);
         let asking = self.questions.iter().map(|asked| &asked.actor);
-        self.consents.keys().map(|(actor, _)| actor).chain(asking).chain(holder).cloned().collect()
+        self.consents.iter().map(|(actor, _)| actor).chain(asking).chain(holder).cloned().collect()
     }
 
     /// The user stops whoever uses a program: who that is may change until the key arrives, so everybody who has a consent, the
@@ -387,29 +333,13 @@ impl Session {
     pub fn close(&mut self, actor: &str) -> Option<ControlState> {
         let state = self.forget(actor, Ended::Closed);
         self.new_turn(actor, self.nos);
-        self.chains.remove(actor);
         state
     }
 
     /// A message of the user began a turn: what was refused or stopped may be asked for again. `written_at`: [`Self::nos`] when
-    /// they wrote it: what they said after that stays, also what they said to the ones `actor` works for. To write to a helper
-    /// lifts it for this one alone, and to write to the one it works for lifts it for all.
+    /// they wrote it: what they said after that stays.
     pub fn new_turn(&mut self, actor: &str, written_at: u64) {
-        let chain = self.chain(actor);
-        // It has the turn of the user itself now.
-        self.chains.remove(actor);
-        self.refused.retain_mut(|no| {
-            if no.at > written_at {
-                // From here on nothing else says that it is for this one too.
-                if no.who.iter().any(|who| chain.contains(who)) && !no.who.iter().any(|who| who == actor) {
-                    no.who.insert(0, actor.to_string());
-                }
-                return true;
-            }
-            let is_whole = no.who.last().is_none_or(|root| root == actor);
-            no.who.retain(|who| who != actor);
-            !is_whole && !no.who.is_empty()
-        });
+        self.refused.retain(|no| no.actor != actor || no.at > written_at);
     }
 
     /// Everything ends for everybody (a locked computer, the switch in the settings).
@@ -430,7 +360,7 @@ impl Session {
         };
         self.used.retain(|actor, last| is_used(actor, last));
         let used = &self.used;
-        self.consents.retain(|(actor, _), _| used.contains_key(actor));
+        self.consents.retain(|(actor, _)| used.contains_key(actor));
     }
 
     /// Ends a control without a step for `idle`; the consents of its chat go with it.
@@ -449,7 +379,7 @@ impl Session {
     fn forget(&mut self, actor: &str, why: Ended) -> Option<ControlState> {
         self.void(actor, why);
         self.questions.retain(|asked| asked.actor != actor);
-        self.consents.retain(|(who, _), _| who != actor);
+        self.consents.retain(|(who, _)| who != actor);
         self.used.remove(actor);
         self.holder.take_if(|holder| holder.actor.id == actor).map(|holder| holder.state(Phase::Ended, Some(why)))
     }
@@ -465,7 +395,7 @@ mod tests {
 
     fn allowed(session: &mut Session, actor: &str, key: &str) {
         let ticket = session.ticket(actor);
-        assert!(session.allow(actor, key, Use::All, ticket, Instant::now()));
+        assert!(session.allow(actor, key, ticket, Instant::now()));
     }
 
     #[test]
@@ -503,7 +433,7 @@ mod tests {
         assert_eq!(s.stop("a").unwrap().ended, Some(Ended::Stopped));
         assert!(!s.is_allowed("a", "x") && s.is_stopped("a") && s.is_allowed("b", "x"));
         // A question that was open during the stop allows nothing any more.
-        assert!(!s.allow("a", "x", Use::All, ticket, now) && !s.is_allowed("a", "x"));
+        assert!(!s.allow("a", "x", ticket, now) && !s.is_allowed("a", "x"));
         s.new_turn("a", s.nos());
         assert!(!s.is_stopped("a") && !s.is_allowed("a", "x"));
     }
@@ -554,94 +484,6 @@ mod tests {
         assert!(!s.is_act_refused("a", "x", "Usuń"));
     }
 
-    /// "m" is the one the user talks to, "h" and "g" work for it, "d" for "h", and "o" for nobody.
-    fn family() -> Session {
-        let mut s = Session::default();
-        for chain in [&["m"][..], &["h", "m"], &["g", "m"], &["d", "h", "m"], &["o"]] {
-            s.stands_on(chain[0], chain.iter().map(|who| who.to_string()).collect());
-        }
-        s
-    }
-
-    #[test]
-    fn a_no_is_for_all_who_work_for_the_one_the_user_talks_to() {
-        type Way = (fn(&mut Session, &str), fn(&Session, &str) -> bool);
-        let ways: [Way; 3] = [
-            (|s, who| s.refuse(who, "x"), |s, who| s.is_refused(who, "x")),
-            (|s, who| s.refuse_act(who, "x", "Usuń"), |s, who| s.is_act_refused(who, "x", "Usuń")),
-            (|s, who| _ = s.stop(who), |s, who| s.is_stopped(who)),
-        ];
-        for (nth, (no, holds)) in ways.into_iter().enumerate() {
-            for said_to in ["m", "h", "d"] {
-                let mut s = family();
-                no(&mut s, said_to);
-                let refused = |s: &Session| ["m", "h", "g", "d", "o"].map(|who| holds(s, who));
-                assert_eq!(refused(&s), [true, true, true, true, false], "{nth} {said_to}");
-                // Written to a helper, it is taken back for that one alone.
-                s.new_turn("g", s.nos());
-                assert_eq!(refused(&s), [true, true, false, true, false], "{nth} {said_to}");
-                s.new_turn("m", s.nos());
-                assert_eq!(refused(&s), [false; 5], "{nth} {said_to}");
-            }
-        }
-        // Three acts refused to two helpers are three.
-        let mut s = family();
-        for (who, name) in [("h", "Usuń"), ("g", "Wyślij"), ("d", "Kup")] {
-            assert!(!s.is_act_refused("m", "x", "Zapłać"));
-            s.refuse_act(who, "x", name);
-        }
-        assert!(["m", "h", "g", "d"].iter().all(|who| s.is_act_refused(who, "y", "Zapłać")) && !s.is_act_refused("o", "y", "x"));
-    }
-
-    /// What waited for a helper while the user stopped the others lifts nothing, whether the helper did something before or not.
-    #[test]
-    fn a_no_to_the_family_is_later_than_what_the_user_wrote_to_one_of_it() {
-        for said_to in ["m", "h", "d"] {
-            let mut s = family();
-            let written = s.nos();
-            s.stop(said_to);
-            s.new_turn("g", written);
-            assert_eq!(["m", "h", "g", "d", "o"].map(|who| s.is_stopped(who)), [true, true, true, true, false], "{said_to}");
-            // A no before it is lifted, the one after it is not.
-            let mut s = family();
-            s.refuse("m", "x");
-            let written = s.nos();
-            s.refuse("m", "y");
-            s.new_turn("g", written);
-            assert_eq!((s.is_refused("g", "x"), s.is_refused("g", "y")), (false, true), "{said_to}");
-            s.new_turn("m", s.nos());
-            assert!(!s.is_refused("g", "y") && !s.is_refused("m", "y"));
-        }
-    }
-
-    #[test]
-    fn a_stop_of_a_helper_takes_the_consent_of_its_maker_and_the_stop_of_its_chat_does_not() {
-        let now = Instant::now();
-        for is_chat in [false, true] {
-            let mut s = family();
-            ["m", "h", "d", "o"].iter().for_each(|who| allowed(&mut s, who, "x"));
-            s.enter(&actor("m"), "X", now, 0).unwrap();
-            let ticket = s.ticket("m");
-            let ended = if is_chat { s.stop_chat("h") } else { s.stop("h") };
-            assert_eq!(ended.map(|state| state.actor), (!is_chat).then(|| "m".to_string()));
-            assert_eq!(["m", "h", "d", "o"].map(|who| s.is_allowed(who, "x")), [is_chat, false, false, true]);
-            assert_eq!((s.is_stopped("m"), s.why_void("m", ticket).is_none()), (!is_chat, is_chat));
-        }
-    }
-
-    #[test]
-    fn a_consent_to_look_is_none_to_use() {
-        let (mut s, now) = (Session::default(), Instant::now());
-        let ticket = s.ticket("a");
-        assert!(s.allow("a", "x", Use::Look, ticket, now));
-        assert!(s.is_enough("a", "x", Use::Look) && !s.is_enough("a", "x", Use::Start) && !s.is_enough("a", "x", Use::All));
-        assert!(s.allow("a", "x", Use::Start, ticket, now));
-        assert!(s.is_enough("a", "x", Use::Look) && s.is_enough("a", "x", Use::Start) && !s.is_enough("a", "x", Use::All));
-        assert!(s.allow("a", "x", Use::All, ticket, now) && s.is_enough("a", "x", Use::All));
-        // A later question that is only about looking takes nothing away.
-        assert!(s.allow("a", "x", Use::Look, ticket, now) && s.is_enough("a", "x", Use::All));
-    }
-
     #[test]
     fn a_stop_is_for_everybody_who_may_use_something() {
         let (mut s, now) = (Session::default(), Instant::now());
@@ -677,7 +519,7 @@ mod tests {
         let (mut s, now) = (Session::default(), Instant::now());
         for who in ["a", "b", "c"] {
             let ticket = s.ticket(who);
-            assert!(s.allow(who, "x", Use::All, ticket, now));
+            assert!(s.allow(who, "x", ticket, now));
         }
         s.enter(&actor("a"), "X", now, 0).unwrap();
         s.finish("a");
@@ -728,7 +570,7 @@ mod tests {
         allowed(&mut s, "a", "x");
         let (a, b) = (s.ticket("a"), s.ticket("b"));
         assert_eq!(s.withdraw("a"), None);
-        assert!(!s.allow("a", "y", Use::All, a, now) && s.why_void("b", b).is_none());
+        assert!(!s.allow("a", "y", a, now) && s.why_void("b", b).is_none());
         assert!(!s.is_allowed("a", "x") && !s.has_consents());
         s.enter(&actor("a"), "X", now, 0).unwrap();
         assert_eq!(s.withdraw("a").unwrap().ended, Some(Ended::Done));

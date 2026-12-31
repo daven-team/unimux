@@ -11,12 +11,10 @@ use windows::Win32::System::Variant::{VARIANT, VT_ARRAY, VT_I4, VT_UNKNOWN};
 use windows::Win32::UI::Accessibility::*;
 use windows::core::{BSTR, Interface, Result as ComResult};
 
-use super::final_press::Beyond;
 use super::{Hwnd, Rect, program};
 use crate::helper::Numbers;
 use crate::kept;
 use crate::model::{ControlError, Direction, MAX_DOCUMENT, MAX_ELEMENTS, MAX_SEARCHED, Step, StepKind};
-use crate::policy::is_vault_address;
 use crate::text::{Kind, Node};
 
 /// How long Windows looks for a program behind a window, and how long one answer of it may take (milliseconds).
@@ -38,11 +36,6 @@ const MAX_NESTING: usize = 60;
 const MAX_LINE: usize = 4000;
 /// Documents read for one look.
 const MAX_DOCUMENTS: usize = 3;
-/// Elements out of sight that are read for a question.
-const MAX_BEYOND: i32 = 400;
-/// So many chosen lines out of sight behind a question are read, and so far up the holder of an element is looked for.
-const MAX_CHOSEN: i32 = 100;
-const MAX_CLIMB: usize = 8;
 
 const E_NOT_ENABLED: i32 = UIA_E_ELEMENTNOTENABLED as i32;
 const E_GONE: i32 = UIA_E_ELEMENTNOTAVAILABLE as i32;
@@ -151,8 +144,8 @@ pub struct Seen {
     /// The program was asked for every value in it and answered.
     pub has_values: bool,
     pub is_dialog: bool,
-    /// The addresses of the pages in it, by the number of the document. The first one is the page itself, if there is one.
-    pub addresses: Vec<(u32, String)>,
+    /// The menus and lists that are windows of their own, by the number of the element they are.
+    pub popups: Vec<(u32, Hwnd)>,
 }
 
 impl Seen {
@@ -169,42 +162,11 @@ impl Seen {
         }
     }
 
-    /// The places of what may be a code, and of what an agent typed as one, for a picture; None when one of them is not known.
-    pub fn places_of_codes(&self, codes: &[String]) -> Option<Vec<Rect>> {
-        let numbers = kept::places_of_codes(&self.root, codes);
+    /// The places of what may be a code, for a picture; None when one of them is not known.
+    pub fn places_of_codes(&self) -> Option<Vec<Rect>> {
+        let numbers = kept::places_of_codes(&self.root);
         let place = |number: u32| self.elements.get(&number).map(|element| element.rect).filter(|rect| !rect.is_empty());
         numbers.into_iter().map(place).collect()
-    }
-
-    /// Whether the page in the window of a browser is a store of passwords, by its address.
-    pub fn shows_vault(&self) -> bool {
-        self.addresses.first().is_some_and(|(_, address)| is_vault_address(address))
-    }
-
-    /// Takes the pages of such a store out that are drawn inside of another page, or beside it.
-    pub fn hide_inner_vaults(&mut self) {
-        fn take(node: &mut Node, is: &dyn Fn(u32) -> bool, out: &mut Vec<Node>) {
-            let (inner, rest) = std::mem::take(&mut node.children).into_iter().partition(|child| is(child.number));
-            node.children = rest;
-            out.extend(inner);
-            node.children.iter_mut().for_each(|child| take(child, is, out));
-        }
-        fn forget(node: &Node, elements: &mut HashMap<u32, Element>) {
-            elements.remove(&node.number);
-            node.children.iter().for_each(|child| forget(child, elements));
-        }
-        let vaults: Vec<u32> =
-            self.addresses.iter().skip(1).filter(|(_, address)| is_vault_address(address)).map(|(number, _)| *number).collect();
-        let mut taken = Vec::new();
-        take(&mut self.root, &|number| vaults.contains(&number), &mut taken);
-        for node in taken {
-            self.has_foreign = true;
-            match self.elements.get(&node.number).map(|element| element.rect).filter(|rect| !rect.is_empty()) {
-                Some(rect) => self.hidden.push(rect),
-                None => self.is_whole = false,
-            }
-            forget(&node, &mut self.elements);
-        }
     }
 }
 
@@ -214,13 +176,7 @@ pub struct Reader {
     tree: IUIAutomationCacheRequest,
     one: IUIAutomationCacheRequest,
     values: IUIAutomationCacheRequest,
-    /// The facts and the value of an element out of sight.
-    beyond: IUIAutomationCacheRequest,
     visible: IUIAutomationCondition,
-    is_beyond: IUIAutomationCondition,
-    /// One out of sight that is chosen, and a part in sight that goes on out of sight.
-    is_chosen_beyond: IUIAutomationCondition,
-    goes_on: IUIAutomationCondition,
     has_value: IUIAutomationCondition,
     numbers: HashMap<Vec<i32>, u32>,
     /// The number given last.
@@ -237,8 +193,6 @@ struct Secrets {
     fields: HashSet<Vec<i32>>,
     /// By the window and the name of the field.
     names: HashSet<(Hwnd, String)>,
-    /// Fields an agent typed something into that may be a code. An earlier helper may have done that.
-    codes: HashSet<Vec<i32>>,
 }
 
 impl Secrets {
@@ -316,11 +270,6 @@ impl Reader {
             // The value of a password field is not even asked for.
             let open = uia.CreateAndCondition(&visible, &is(UIA_IsPasswordPropertyId, false)?)?;
             let has_value = uia.CreateAndCondition(&open, &is(UIA_IsValuePatternAvailablePropertyId, true)?)?;
-            let is_away =
-                uia.CreateAndCondition(&is(UIA_IsControlElementPropertyId, true)?, &is(UIA_IsOffscreenPropertyId, true)?)?;
-            let is_beyond = uia.CreateAndCondition(&is_away, &is(UIA_IsPasswordPropertyId, false)?)?;
-            let is_chosen_beyond = uia.CreateAndCondition(&is_away, &is(UIA_SelectionItemIsSelectedPropertyId, true)?)?;
-            let goes_on = uia.CreateAndCondition(&visible, &is(UIA_ScrollVerticallyScrollablePropertyId, true)?)?;
             let request = |scope: TreeScope, properties: &[UIA_PROPERTY_ID], filter: &IUIAutomationCondition| {
                 let request = uia.CreateCacheRequest()?;
                 request.SetTreeScope(scope)?;
@@ -356,22 +305,17 @@ impl Reader {
                 UIA_ExpandCollapseExpandCollapseStatePropertyId,
                 UIA_RangeValueValuePropertyId,
             ];
-            let with_value: Vec<_> = facts.into_iter().chain([UIA_ValueValuePropertyId]).collect();
             Ok(Self {
                 tree: request(TreeScope_Subtree, &facts, &visible)?,
                 one: request(TreeScope_Element, &facts, &visible)?,
                 values: request(TreeScope_Element, &[UIA_RuntimeIdPropertyId, UIA_ValueValuePropertyId], &visible)?,
-                beyond: request(TreeScope_Element, &with_value, &uia.ControlViewCondition()?)?,
                 visible,
-                is_beyond,
-                is_chosen_beyond,
-                goes_on,
                 has_value,
                 uia,
                 numbers: HashMap::new(),
                 next: last.element,
                 slow: HashMap::new(),
-                secrets: Secrets { codes: last.codes.iter().cloned().collect(), ..Secrets::default() },
+                secrets: Secrets::default(),
             })
         }
     }
@@ -426,7 +370,7 @@ impl Reader {
                     is_whole: true,
                     has_values: true,
                     is_dialog: is_dialog(&root),
-                    addresses: Vec::new(),
+                    popups: Vec::new(),
                 },
             };
             let mut node = building.node(&root, 0).unwrap_or_default();
@@ -478,12 +422,6 @@ impl Reader {
                 seen.has_values = false;
             }
         }
-        fn addresses(node: &Node, values: &HashMap<u32, String>, out: &mut Vec<(u32, String)>) {
-            let value = values.get(&node.number).filter(|_| node.kind == Kind::Document && !node.is_box);
-            out.extend(value.map(|value| (node.number, value.clone())));
-            node.children.iter().for_each(|child| addresses(child, values, out));
-        }
-        addresses(&seen.root, &values, &mut seen.addresses);
         let mut documents = MAX_DOCUMENTS;
         let elements = &seen.elements;
         fn miss(node: &mut Node, is_missed: &dyn Fn(u32) -> bool) {
@@ -499,212 +437,6 @@ impl Reader {
         });
     }
 
-    /// An agent types something into this element that may be a code.
-    pub fn takes_code(&mut self, number: u32) {
-        let key = self.numbers.iter().find(|(_, known)| **known == number).map(|(key, _)| key.clone());
-        self.secrets.codes.extend(key);
-    }
-
-    pub fn codes(&self) -> Vec<Vec<i32>> {
-        self.secrets.codes.iter().cloned().collect()
-    }
-
-    /// What belongs to a part of a window but is out of sight: the lines of a list that only scrolling shows. `is_part` as in
-    /// [`Self::read`]. In a question everything is told as it comes. Outside of one it matters which line a text belongs to, so
-    /// there each one comes with the element it stands in.
-    pub fn beyond(&self, window: Hwnd, part: &Element, is_question: bool, is_part: &mut dyn FnMut(u32) -> bool) -> Beyond {
-        let mut out = Beyond::default();
-        // SAFETY: plain calls on objects of this thread.
-        unsafe {
-            let found = part.com.FindAllBuildCache(TreeScope_Subtree, &self.is_beyond, &self.beyond);
-            let count = found.as_ref().ok().and_then(|found| found.Length().ok());
-            let (Ok(found), Some(count)) = (found, count) else {
-                return Beyond { is_whole: false, misses_chosen: true, ..out };
-            };
-            if count > MAX_BEYOND {
-                // No answer, but no error either: there is none.
-                let is_none = part.com.FindFirst(TreeScope_Subtree, &self.is_chosen_beyond).is_err_and(|e| e.code().is_ok());
-                return Beyond { is_whole: false, misses_chosen: !is_none, ..out };
-            }
-            let Some(all) = self.away(window, &found, part.pid, is_part, &mut out.is_whole) else {
-                return Beyond { is_whole: false, misses_chosen: true, ..Beyond::default() };
-            };
-            let is_empty = all.is_empty();
-            if !is_empty && self.has_vault(part) {
-                return Beyond { is_whole: false, misses_chosen: true, ..Beyond::default() };
-            }
-            if is_question {
-                out.nodes = all.into_iter().map(|away| away.node).collect();
-            } else {
-                out.is_whole &= self.place(all, &mut out);
-            }
-            // A list that makes its lines only when they come into sight has none of them, or a few.
-            match part.com.FindAllBuildCache(TreeScope_Subtree, &self.goes_on, &self.one) {
-                Ok(lists) => {
-                    for at in 0..lists.Length().unwrap_or(0) {
-                        let Ok(list) = lists.GetElement(at) else { continue };
-                        let is_made_late = list.GetCurrentPattern(UIA_ItemContainerPatternId).is_ok();
-                        let is_text = facts(list, 0, 0).kind.takes_text();
-                        out.is_whole &= is_text || !is_made_late && !is_empty;
-                    }
-                }
-                Err(_) => out.is_whole = false,
-            }
-        }
-        out
-    }
-
-    /// The chosen lines out of sight in a part of a window, each with what is in it; None when they are not all known.
-    pub fn chosen_beyond(&self, window: Hwnd, part: &Element, is_part: &mut dyn FnMut(u32) -> bool) -> Option<Vec<Node>> {
-        // SAFETY: plain calls on objects of this thread.
-        unsafe {
-            let found = part.com.FindAllBuildCache(TreeScope_Subtree, &self.is_chosen_beyond, &self.beyond);
-            let found = match found {
-                Ok(found) => found,
-                // No answer, but no error either: there is none.
-                Err(e) if e.code().is_ok() => return Some(Vec::new()),
-                Err(_) => return None,
-            };
-            let count = found.Length().ok()?;
-            if count > MAX_CHOSEN || count > 0 && self.has_vault(part) {
-                return None;
-            }
-            let mut is_whole = true;
-            let mut out = Vec::new();
-            for away in self.away(window, &found, part.pid, is_part, &mut is_whole)? {
-                let cells = away.com.FindAllBuildCache(TreeScope_Children, &self.is_beyond, &self.beyond).ok()?;
-                let cells = self.away(window, &cells, part.pid, is_part, &mut is_whole)?;
-                out.push(Node { children: cells.into_iter().map(|cell| cell.node).collect(), ..away.node });
-            }
-            is_whole.then_some(out)
-        }
-    }
-
-    /// Whether a page of passwords is drawn in a part of a window, in sight or not. An element does not say which page it is
-    /// in, so what is out of sight there is not read at all; nor where nobody can tell.
-    unsafe fn has_vault(&self, part: &Element) -> bool {
-        // SAFETY: the caller is on the thread of the objects.
-        unsafe {
-            let is_page = VARIANT::from(UIA_DocumentControlTypeId.0);
-            let Ok(is_page) = self.uia.CreatePropertyCondition(UIA_ControlTypePropertyId, &is_page) else { return true };
-            let pages = match part.com.FindAllBuildCache(TreeScope_Subtree, &is_page, &self.beyond) {
-                Ok(pages) => pages,
-                // No answer, but no error either: there is none.
-                Err(e) => return !e.code().is_ok(),
-            };
-            let Ok(count) = pages.Length() else { return true };
-            let all = (0..count).map(|at| {
-                let page = facts(pages.GetElement(at).ok()?, 0, 0);
-                let address = page.com.GetCachedPropertyValue(UIA_ValueValuePropertyId).ok();
-                let address = address.and_then(|value| BSTR::try_from(&value).ok()).unwrap_or_default().to_string();
-                Some(if page.is_box { String::new() } else { address })
-            });
-            all.into_iter().any(|address| is_vault_or_unknown(address.as_deref()))
-        }
-    }
-
-    /// Elements out of sight as nodes; None when a page of passwords is among them.
-    unsafe fn away(
-        &self,
-        window: Hwnd,
-        found: &IUIAutomationElementArray,
-        pid: u32,
-        is_part: &mut dyn FnMut(u32) -> bool,
-        is_whole: &mut bool,
-    ) -> Option<Vec<Away>> {
-        let mut out = Vec::new();
-        // SAFETY: the caller is on the thread of the objects.
-        unsafe {
-            for at in 0..found.Length().unwrap_or(0) {
-                let Ok(com) = found.GetElement(at) else {
-                    *is_whole = false;
-                    continue;
-                };
-                let key = runtime_id(&com);
-                let element = facts(com, 0, 0);
-                if element.pid != pid && !is_part(element.pid) {
-                    *is_whole = false;
-                    continue;
-                }
-                let com = &element.com;
-                let value = com.GetCachedPropertyValue(UIA_ValueValuePropertyId).ok();
-                let value = value.and_then(|value| BSTR::try_from(&value).ok()).map(|value| value.to_string());
-                if element.kind == Kind::Document && !element.is_box {
-                    // A page in the page. What is in it cannot be told apart from the rest.
-                    if value.is_some_and(|address| is_vault_address(&address)) {
-                        return None;
-                    }
-                    continue;
-                }
-                let is_password = element.is_secret || self.secrets.has(window, &key, &element);
-                let misses_value = value.is_none() && element.has.value && !is_password && has_told_value(element.kind);
-                let value = value.filter(|value| !is_password && !value.is_empty() && *value != element.name);
-                let mut node = Node {
-                    kind: element.kind,
-                    name: element.name.clone(),
-                    id: element.id.clone(),
-                    help: element.help.clone(),
-                    value,
-                    misses_value,
-                    is_box: element.is_box,
-                    is_password,
-                    is_code: self.secrets.codes.contains(&key),
-                    is_on: element.has.toggle.then(|| int(com, UIA_ToggleToggleStatePropertyId) == Some(ToggleState_On.0)),
-                    is_selected: element.has.select && flag(com, UIA_SelectionItemIsSelectedPropertyId),
-                    ..Node::default()
-                };
-                if node.is_secret() {
-                    node.value = None;
-                }
-                out.push(Away { key, com: element.com, node });
-            }
-        }
-        Some(out)
-    }
-
-    /// Puts elements out of sight into each other as the program has them, and the others under the ones in sight. Whether each
-    /// one found its place.
-    unsafe fn place(&self, all: Vec<Away>, out: &mut Beyond) -> bool {
-        let places: HashMap<Vec<i32>, usize> = all.iter().enumerate().map(|(at, away)| (away.key.clone(), at)).collect();
-        let until = Instant::now() + SLOW_READ;
-        // SAFETY: the caller is on the thread of the objects.
-        let holder = |away: &Away| unsafe {
-            let walker = self.uia.ControlViewWalker().ok()?;
-            let mut at = walker.GetParentElementBuildCache(&away.com, &self.one).ok()?;
-            for _ in 0..MAX_CLIMB {
-                let key = runtime_id(&at);
-                if let Some(place) = places.get(&key) {
-                    return Some(Ok(*place));
-                }
-                if let Some(number) = self.numbers.get(&key) {
-                    return Some(Err(*number));
-                }
-                at = walker.GetParentElementBuildCache(&at, &self.one).ok()?;
-            }
-            None
-        };
-        let holders: Vec<_> = all.iter().map(|away| (Instant::now() < until).then(|| holder(away)).flatten()).collect();
-        let is_whole = holders.iter().all(Option::is_some);
-        let mut nodes: Vec<Option<Node>> = all.into_iter().map(|away| Some(away.node)).collect();
-        // The holder stands before what it holds, so from the end each one is complete when it is put away.
-        let mut under = Vec::new();
-        for at in (0..nodes.len()).rev() {
-            let Some(node) = nodes[at].take() else { continue };
-            match holders[at] {
-                Some(Ok(place)) if place < at => {
-                    if let Some(holder) = &mut nodes[place] {
-                        holder.children.insert(0, node);
-                    }
-                }
-                Some(Err(number)) => under.push((number, node)),
-                _ => out.nodes.insert(0, node),
-            }
-        }
-        under.reverse();
-        out.under = under;
-        is_whole
-    }
-
     /// The element as it is this moment.
     pub fn refresh(&self, element: &Element) -> Result<Element, ControlError> {
         // SAFETY: a plain call on an object of this thread.
@@ -717,22 +449,10 @@ impl Reader {
     }
 }
 
-/// A page that went away while it was read may have been one of passwords.
-fn is_vault_or_unknown(address: Option<&str>) -> bool {
-    address.is_none_or(is_vault_address)
-}
-
 /// Whether the value of such an element says something. The one of a page is its address, and it is read apart.
 fn has_told_value(kind: Kind) -> bool {
     use Kind::*;
     matches!(kind, Field | Choice | Item | Row | TreeItem | Slider | Other)
-}
-
-/// An element out of sight.
-struct Away {
-    key: Vec<i32>,
-    com: IUIAutomationElement,
-    node: Node,
 }
 
 /// Gives every node its value. A document without one, and without children that say what is in it, is read as text; a long
@@ -809,8 +529,7 @@ impl Building<'_> {
                 return None;
             }
         }
-        let is_code = self.secrets.codes.contains(&key);
-        if element.is_secret || is_code {
+        if element.is_secret {
             self.hide(element.rect);
         }
         self.keys.insert(key, number);
@@ -829,7 +548,6 @@ impl Building<'_> {
             is_box: element.is_box,
             is_password: was_password,
             is_kept: false,
-            is_code,
             is_enabled: element.is_enabled,
             is_on: element.has.toggle.then(|| int(com, UIA_ToggleToggleStatePropertyId) == Some(ToggleState_On.0)),
             is_selected: element.has.select && flag(com, UIA_SelectionItemIsSelectedPropertyId),
@@ -1009,13 +727,13 @@ impl Element {
         }
     }
 
-    /// Puts `text` in the field: in place of what is there, or at the end of `before`, which has to stand there still.
-    pub fn type_text(&self, text: &str, before: Option<&str>) -> Result<(), ControlError> {
+    /// Puts `text` in the field: at the end of `before`, or in place of it. `before` has to stand there still.
+    pub fn type_text(&self, text: &str, before: Option<&str>, replace: bool) -> Result<(), ControlError> {
         // SAFETY: plain calls on an object of this thread.
         unsafe {
             if self.has.value {
                 let field = self.pattern::<IUIAutomationValuePattern>(UIA_ValuePatternId)?;
-                let whole = BSTR::from(format!("{}{text}", before.unwrap_or_default()));
+                let whole = BSTR::from(format!("{}{text}", before.filter(|_| !replace).unwrap_or_default()));
                 // The user goes on working meanwhile: what came in since would be lost.
                 if let Some(before) = before
                     && field.CurrentValue().map_err(|e| why(&e))? != before
@@ -1275,40 +993,6 @@ mod tests {
         // A canvas, or a plain text: nothing works from behind.
         assert_eq!(of(Kind::Other, Patterns::default(), false), None);
         assert_eq!(of(Kind::Field, Patterns { value: true, text: true, ..Patterns::default() }, false), None);
-    }
-
-    #[test]
-    fn a_store_of_passwords_inside_of_a_page_is_taken_out() {
-        let node = |number, kind, children| Node { number, kind, children, ..Node::default() };
-        let inner = node(3, Kind::Document, vec![node(4, Kind::Text, vec![])]);
-        let root = node(1, Kind::Window, vec![node(2, Kind::Document, vec![inner, node(5, Kind::Text, vec![])])]);
-        let of = |addresses: [&str; 2]| Seen {
-            root: root.clone(),
-            elements: HashMap::new(),
-            hidden: Vec::new(),
-            has_foreign: false,
-            is_whole: true,
-            has_values: true,
-            is_dialog: false,
-            addresses: vec![(2, addresses[0].into()), (3, addresses[1].into())],
-        };
-        let mut page = of(["https://example.org/", "chrome-extension://abc/menu.html"]);
-        assert!(!page.shows_vault());
-        page.hide_inner_vaults();
-        let left: Vec<u32> = page.root.children[0].children.iter().map(|child| child.number).collect();
-        // Nobody knows its place here, so there is no picture either.
-        assert!(left == [5] && page.has_foreign && !page.is_whole);
-        let mut page = of(["https://example.org/", "https://example.org/ad"]);
-        page.hide_inner_vaults();
-        assert!(page.root == root && !page.has_foreign);
-        assert!(of(["chrome://password-manager/passwords", ""]).shows_vault());
-    }
-
-    #[test]
-    fn what_is_out_of_sight_in_a_page_of_passwords_is_not_read() {
-        let is = is_vault_or_unknown;
-        assert!(is(Some("chrome-extension://abc/menu.html")) && is(Some("chrome://password-manager/passwords")) && is(None));
-        assert!(!is(Some("https://example.org/")) && !is(Some("")));
     }
 
     #[test]
