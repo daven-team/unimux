@@ -144,7 +144,8 @@ async function openTask() {
   await click('automation-new');
   await vi.waitFor(() => expect($('automation-new-task')).not.toBeNull(), { timeout: 20_000 });
   await click('automation-new-task');
-  await settle();
+  // The panel gives the keyboard to its form a few frames later.
+  await vi.waitFor(() => expect($('dialog-routine')!.contains(document.activeElement)).toBe(true));
 }
 const more = () => click('routine-more');
 const asked = () => store.getUi().dialog;
@@ -994,7 +995,7 @@ describe('the form of a routine', () => {
     workflows.list.mockResolvedValue([flow('mine', { name: 'Release' }), flow('has', { name: 'Has one' }), flow('far', { projectId: 'q' }), flow('after', { name: 'After a run', trigger: 'routine:x' })]);
     const target = { kind: 'workflow', workflowId: 'has', projectId: 'p' } as const;
     await show([view('clock', { target, prompt: '' })], { routinesEnabled: true }, true);
-    expect($('routine-open-clock')!.textContent).toContain('Has one');
+    expect(rows()).toEqual(['clock', 'mine', 'has', 'after', 'far']);
     await openTask();
     await click('routine-agent');
     expect([...document.querySelectorAll('[data-testid^="select-option-workflow:"]')].map((el) => el.textContent)).toEqual(['Release']);
@@ -1003,6 +1004,105 @@ describe('the form of a routine', () => {
     await click('routine-save');
     await settle();
     expect(routines.save).toHaveBeenCalledWith(expect.objectContaining({ name: 'Release', prompt: '', target: { ...target, workflowId: 'mine' }, quiet: false }));
+  });
+});
+
+describe('a flow with a clock', () => {
+  const target = { kind: 'workflow', workflowId: 'w', projectId: 'p' } as const;
+  const clock = (more: Partial<RoutineView> = {}) => view('clock', { name: 'Release', target, prompt: '', ...more });
+  const open = async (list: RoutineView[], settings?: object) => {
+    workflows.list.mockResolvedValue([flow('w', { name: 'Release' })]);
+    await show(list, settings);
+  };
+
+  it('is one row that says when, and "Edytuj" opens the flow there and in the calendar', async () => {
+    routines.calendar.mockResolvedValue([{ routineId: 'clock', at: Date.now(), state: 'failed', runId: 'x', workflowRunId: 'wr' }]);
+    await open([clock()]);
+    expect(rows()).toEqual(['w']);
+    expect($('workflow-open-w')!.textContent).toContain('Every day at 09:00');
+    await click('workflow-menu-w');
+    await click('workflow-menu-edit');
+    expect([$('flow-page') !== null, $('dialog-routine')]).toEqual([true, null]);
+    expect($('flow-node-trigger')!.textContent).toContain('Every day at 09:00');
+    await click('flow-back');
+    await settle();
+    await click('automations-view-calendar');
+    await settle();
+    await vi.waitFor(() => expect($('calendar-entry-x')).not.toBeNull());
+    expect(document.querySelectorAll('.calendar-entry')).toHaveLength(1);
+    await click('calendar-entry-x');
+    expect($('calendar-card')!.textContent!.match(/Release/g)).toHaveLength(1);
+    await click('calendar-edit');
+    await settle();
+    expect([$('flow-page') !== null, $('dialog-routine')]).toEqual([true, null]);
+    await click('flow-back');
+    await settle();
+    expect($('automations-calendar')).not.toBeNull();
+  });
+
+  it.each([[['Weekdays', 'Weekend']], [['Before work']]])('leaves the automations of the user for the flow in the list, each with its name and its form: %j', async (names) => {
+    await open(names.map((name) => view(name, { target, prompt: '' })));
+    expect(rows()).toEqual([...names, 'w']);
+    expect($('workflow-open-w')!.textContent).toContain(`Manual \u00b7 Also started by: ${names.join(', ')}`);
+    for (const name of names) {
+      expect($(`routine-open-${name}`)!.textContent).toContain(name);
+      await click(`routine-menu-${name}`);
+      await click('routine-menu-edit');
+      await settle();
+      expect([$('flow-page'), field('routine-name').value]).toEqual([null, name]);
+      await typeInto(field('routine-time'), '10:00');
+      await click('routine-save');
+      await settle();
+      expect(routines.save).toHaveBeenLastCalledWith(expect.objectContaining({ id: name, name, target, schedule: { kind: 'daily', time: '10:00' } }));
+    }
+  });
+
+  it('gives its copy neither the clock nor the address of its webhook', async () => {
+    await open([clock({ schedule: { kind: 'webhook' } })]);
+    await click('workflow-menu-w');
+    await click('workflow-menu-duplicate');
+    await settle();
+    expect(workflows.save).toHaveBeenCalledOnce();
+    expect(workflows.save.mock.calls[0][0]).toEqual({ ...flow('w'), id: '', name: 'Release (2)' });
+    expect([routines.save.mock.calls.length, routines.hook.mock.calls.length]).toEqual([0, 0]);
+  });
+
+  it('is paused and goes on from its row, which says why it gave up', async () => {
+    await open([clock()]);
+    await click('workflow-menu-w');
+    await click('workflow-menu-pause');
+    expect(routines.save).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'clock', enabled: false }));
+    routines.list.mockResolvedValue([clock({ enabled: false, failures: 5 })]);
+    await emit('routines:changed');
+    expect($('workflow-paused-w')!.textContent).toBe('Paused');
+    expect($('automation-note-w')!.textContent).toMatch(/failed 5 times/i);
+    await click('workflow-menu-w');
+    await click('workflow-menu-resume');
+    await settle();
+    expect(routines.save).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'clock', enabled: true }));
+  });
+
+  it('is asked for with the id of its clock: by a notification, and by the chat that made it', async () => {
+    const { openRoutine } = await import(/* @vite-ignore */ `${base}routines/openRuns`);
+    await enableAgentMode();
+    await open([clock()]);
+    await act(async () => openRoutine('clock'));
+    await settle();
+    expect($('workflow-open-w')!.getAttribute('aria-expanded')).toBe('true');
+    expect(document.activeElement).toBe($('workflow-open-w'));
+  });
+
+  it('says why its clock brought no run', async () => {
+    const lastRun = { id: 'r', routineId: 'clock', dueAt: 1, status: 'skipped', reason: 'overlap' } as const;
+    await open([clock({ lastRun })]);
+    expect($('automation-note-w')!.textContent).toBe('The previous run was still going on.');
+    routines.list.mockResolvedValue([clock({ lastRun: { ...lastRun, status: 'failed', reason: 'No.' } })]);
+    await emit('routines:changed');
+    expect($('automation-note-w')!.textContent).toBe('No.');
+    // The run of the flow says the rest itself.
+    routines.list.mockResolvedValue([clock({ lastRun: { ...lastRun, status: 'failed', workflowRunId: 'wr' } })]);
+    await emit('routines:changed');
+    expect($('automation-note-w')).toBeNull();
   });
 });
 

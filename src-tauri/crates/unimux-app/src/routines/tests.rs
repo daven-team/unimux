@@ -235,6 +235,36 @@ async fn no_list_and_no_save_tells_the_token_of_a_webhook() {
     assert_eq!(invoke(&router, "routines:calendar", vec![json!(0), json!(1)]).await, json!([]));
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_copy_has_no_token_and_a_flow_never_carries_the_one_of_its_webhook() {
+    let (lab, _factory) = lab("agentMode=on");
+    let router = router(&lab.ctx);
+    let workflow = flow(&lab, json!([{ "kind": "notify", "id": "a", "title": "", "text": "x" }]));
+    let clock = change(&lab, &clock_of(&lab, &workflow), |clock| clock.schedule = unimux_routines::Schedule::Webhook);
+    let token = lab.service.engine.hook_token(&clock.id, false).unwrap();
+
+    // The copy of the automation itself, also by somebody who sends a token with it.
+    let mut copy = invoke(&router, "routines:list", vec![]).await[0].clone();
+    (copy["id"], copy["hookToken"]) = (json!(""), json!(token));
+    let copied = invoke(&router, "routines:save", vec![copy]).await;
+    let copied = copied["routine"]["id"].as_str().unwrap().to_string();
+    assert!(lab.service.engine.list().iter().any(|routine| routine.id == copied && routine.hook_token.is_none()));
+    assert_ne!(lab.service.engine.hook_token(&copied, false).unwrap(), token);
+
+    // The copy of the flow: nothing starts it, and neither it nor its file knows the webhook.
+    let mut copy = json!(workflow);
+    copy["id"] = json!("");
+    let copied = invoke(&router, "workflows:save", vec![copy]).await;
+    let id = copied["workflow"]["id"].as_str().unwrap();
+    let starts = |routine: &Routine| matches!(&routine.target, RoutineTarget::Workflow { workflow_id, .. } if workflow_id == id);
+    assert!(!lab.service.engine.list().iter().any(starts));
+    let kept = std::fs::read_to_string(lab.ctx.data_dir.join("automation").join("workflows.json")).unwrap();
+    let listed = invoke(&router, "workflows:list", vec![]).await.to_string();
+    for text in [kept, listed] {
+        assert!(text.contains(id) && !text.contains(&token) && !text.contains(&clock.id), "{text}");
+    }
+}
+
 /// Nothing is made while routines are off; the switch starts them and stops them.
 #[tokio::test]
 async fn the_service_follows_the_switch_of_the_settings() {
@@ -791,6 +821,34 @@ async fn a_routine_starts_a_flow_and_its_run_ends_with_the_one_of_the_flow() {
     let router = router(&lab.ctx);
     assert_eq!(invoke(&router, "workflows:remove", vec![json!(workflow.id)]).await, json!({ "ok": true }));
     assert!(lab.service.engine.list().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_flow_taken_up_again_ends_the_run_of_its_clock_well_and_gives_it_its_name() {
+    let (lab, factory) = lab("agentMode=on");
+    let router = router(&lab.ctx);
+    let step = json!({ "kind": "prompt", "id": "a", "title": "", "target": { "kind": "agent", "agentRef": "builtin:claude" },
+        "template": "Look.", "outputs": "" });
+    let workflow = flow(&lab, json!([step]));
+    let clock = change(&lab, &clock_of(&lab, &workflow), |clock| clock.name = "W".into());
+    clock_of(&lab, &workflow);
+    let renamed = json!(Workflow { name: "Release".into(), ..workflow });
+    assert_eq!(invoke(&router, "workflows:save", vec![renamed]).await["ok"], true);
+    let names: Vec<_> = lab.service.engine.list().into_iter().map(|routine| routine.name).collect();
+    assert_eq!(names, ["Release", "Clock"], "a name the user gave stays");
+
+    factory.push_turn(vec![ScriptStep::Hold]);
+    lab.service.engine.run_now(&clock.id).await.unwrap();
+    let of_flow = lab.run(&clock).workflow_run_id.unwrap();
+    let works = || lab.service.workflows.runner.run(&of_flow).filter(|run| run.worker().is_some());
+    wait_for("the turn", works).await;
+    factory.release_hold(TurnStatus::Interrupted);
+    lab.status(&clock, RunStatus::Failed).await;
+    assert_eq!(invoke(&router, "workflows:retry", vec![json!(of_flow)]).await, json!({ "ok": true }));
+    lab.status(&clock, RunStatus::Completed).await;
+    let of_day = lab.service.calendar(lab.run(&clock).due_at, lab.run(&clock).due_at + 1);
+    assert_eq!(of_day.len(), 1);
+    assert_eq!(json!(of_day[0].state), "completed");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

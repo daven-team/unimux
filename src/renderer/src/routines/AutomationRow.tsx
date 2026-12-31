@@ -1,5 +1,6 @@
 /** One automation of the page: a task with a clock or a flow with steps. The row opens in place and has the last runs. */
 import { useRef, useState, type ReactNode } from 'react';
+import type { MessageKey } from '../../../shared/i18n';
 import type { RoutineView } from '../../../shared/routines';
 import { describeSchedule, LOCAL_ZONE } from '../../../shared/scheduleText';
 import { findCell } from '../../../shared/state';
@@ -122,6 +123,13 @@ function History({ routine }: { routine: RoutineView }) {
 /** `MAX_FAILURES` of the routine engine (`timer.rs`). */
 const FAILURES_IN_A_ROW = 5;
 
+/** Why it does not start by itself, or did not the last time; the page says it under the name. */
+function clockNote({ lastRun, failures = 0 }: RoutineView, isPaused: boolean): string | null {
+  if (isPaused && failures >= FAILURES_IN_A_ROW) return 'Nie powiodło się 5 razy z rzędu, więc ta automatyzacja jest wstrzymana.' satisfies MessageKey;
+  // That a check found nothing to do is no news.
+  return lastRun?.status === 'skipped' && lastRun.reason !== 'noWake' && !isPaused ? routineRunNote(lastRun) : null;
+}
+
 /** `who` runs it; `onResume` lets it start by itself again. `isHeld`: all of them are paused, so there is no next time. */
 export function TaskRow({ routine, who, place, now, isHeld, onEdit, onResume, ...open }: RowProps & { routine: RoutineView; who: string; now: number; isHeld: boolean; onResume: () => void }) {
   const { tr, language, errorText } = useI18n();
@@ -135,10 +143,7 @@ export function TaskRow({ routine, who, place, now, isHeld, onEdit, onResume, ..
   const isPaused = !enabled && !isPast;
   // A day and an hour are the next time already; an interval and an expression do not tell it.
   const next = enabled && !isHeld && (schedule.kind === 'interval' || schedule.kind === 'cron') ? routine.nextRuns.find((at) => at > now) : undefined;
-  // That a check found nothing to do is no news.
-  const why = lastRun?.status === 'skipped' && lastRun.reason !== 'noWake' && !isPaused ? routineRunNote(lastRun) : null;
-  /** It gave up by itself; the row says why until the user turns it on again. */
-  const hasGivenUp = isPaused && (routine.failures ?? 0) >= FAILURES_IN_A_ROW;
+  const note = clockNote(routine, isPaused);
   const hasZone = timezone !== LOCAL_ZONE && schedule.kind !== 'interval' && schedule.kind !== 'once';
 
   async function remove(): Promise<void> {
@@ -172,7 +177,7 @@ export function TaskRow({ routine, who, place, now, isHeld, onEdit, onResume, ..
         who,
         place,
       ]}
-      note={hasGivenUp ? tr('Nie powiodło się 5 razy z rzędu, więc ta automatyzacja jest wstrzymana.') : why && errorText(why)}
+      note={note && errorText(note)}
       isPaused={isPaused}
       state={isPaused && !isBusy ? <span className="automation-state" data-testid={`routine-paused-${id}`}>{tr('Wstrzymane')}</span>
         : look && lastRun && <LastState look={look} status={lastRun.status} at={lastRun.dueAt} testId={`routine-status-${id}`} />}
@@ -198,17 +203,25 @@ export function useRemoveWorkflow(): (workflow: Pick<Workflow, 'id' | 'name'>) =
   }) && removeWorkflow(id);
 }
 
-/** `runs`: the newest first, or `null` when they could not be read. `wantedRunId`: the user came for this run. */
-export function StepsRow({ workflow, trigger, runs, place, wantedRunId, onRun, onEdit, onVersions, ...open }: RowProps & {
-  workflow: Workflow; trigger: string; runs: readonly WorkflowRunState[] | null; wantedRunId: string | undefined; onRun: () => Promise<void>; onVersions: () => void;
+/**
+ * `runs`: the newest first, or `null` when they could not be read. `wantedRunId`: the user came for this run. `clock` starts the
+ * flow at a set time or by a webhook, `onResume` turns it on. `others`: the names of the other automations that start it.
+ */
+export function StepsRow({ workflow, clock, others, now, trigger, runs, place, wantedRunId, onRun, onEdit, onResume, onVersions, ...open }: RowProps & {
+  workflow: Workflow; clock: RoutineView | undefined; others: readonly string[]; now: number; trigger: string; runs: readonly WorkflowRunState[] | null; wantedRunId: string | undefined; onRun: () => Promise<void>; onResume: () => void; onVersions: () => void;
 }) {
-  const { tr } = useI18n();
+  const { tr, errorText } = useI18n();
   const remove = useRemoveWorkflow();
   const { id, name, version, steps } = workflow;
   const { isStarting, start } = useStart(onRun);
   const lastRun = runs?.[0];
   const openRun = runs?.find((run) => isOpenRun(run) && !run.readOnly);
   const asking = openRun && askingStep(openRun);
+  const isPast = clock?.schedule.kind === 'once' && clock.schedule.at <= now;
+  const isPaused = clock?.enabled === false && !isPast;
+  // A start that brought no run of the flow is known to its clock alone.
+  const hasNoRun = clock?.lastRun?.status === 'failed' && clock.lastRun.workflowRunId === undefined;
+  const note = clock && (clockNote(clock, isPaused) ?? (hasNoRun && !isPaused && clock.lastRun ? routineRunNote(clock.lastRun) : null));
   const isAskWanted = asking !== undefined && openRun?.runId === wantedRunId;
 
   const menu: MenuItem[] = [
@@ -216,6 +229,9 @@ export function StepsRow({ workflow, trigger, runs, place, wantedRunId, onRun, o
       : { id: 'run', label: tr('Uruchom teraz'), icon: 'play', testId: 'workflow-menu-run', onSelect: start },
     { id: 'edit', label: tr('Edytuj'), icon: 'edit', testId: 'workflow-menu-edit', onSelect: onEdit },
     { id: 'duplicate', label: tr('Duplikuj'), icon: 'duplicate', testId: 'workflow-menu-duplicate', onSelect: () => void duplicateWorkflow(workflow) },
+    ...(clock && !isPast ? [isPaused
+      ? { id: 'resume', label: tr('Wznów'), icon: 'play', testId: 'workflow-menu-resume', onSelect: onResume } satisfies MenuItem
+      : { id: 'pause', label: tr('Wstrzymaj'), icon: 'pause', testId: 'workflow-menu-pause', onSelect: () => void setRoutineEnabled(clock, false) } satisfies MenuItem] : []),
     ...(version > 1 ? [{ id: 'versions', label: tr('Starsze wersje'), icon: 'history', testId: 'workflow-menu-versions', onSelect: onVersions } satisfies MenuItem] : []),
     { separator: true },
     { id: 'remove', label: tr('Usuń'), icon: 'trash', danger: true, testId: 'workflow-menu-remove', onSelect: () => void remove(workflow) },
@@ -229,8 +245,11 @@ export function StepsRow({ workflow, trigger, runs, place, wantedRunId, onRun, o
       id={id}
       icon="workflows"
       name={name}
-      line={[trigger, tr('Kroki: {count}', { count: steps.length }), place]}
-      state={lastRun && <LastState look={workflowRunLook(lastRun)} status={lastRun.status} at={lastRun.startedAt} testId={`workflow-status-${id}`} />}
+      line={[trigger, others.length > 0 && tr('Uruchamia też: {names}', { names: others.join(', ') }), tr('Kroki: {count}', { count: steps.length }), place]}
+      note={note && errorText(note)}
+      isPaused={isPaused}
+      state={isPaused && !openRun ? <span className="automation-state" data-testid={`workflow-paused-${id}`}>{tr('Wstrzymane')}</span>
+        : lastRun && <LastState look={workflowRunLook(lastRun)} status={lastRun.status} at={lastRun.startedAt} testId={`workflow-status-${id}`} />}
       menu={menu}
     >
       {openRun && asking && <Approval key={asking.step.id} run={openRun} {...asking} />}
