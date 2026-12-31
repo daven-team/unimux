@@ -13,21 +13,35 @@ import '../../ui/ScrollEdges.css';
 import './news.css';
 
 const RELEASES_PAGE = 'https://github.com/daven-team/unimux/releases';
-/** The page waits this long for the list, or it would show our version and jump to a newer one a moment later. */
-const LIST_WAIT_MS = 600;
+/** The page waits no longer than this to know which version runs. */
+const VERSION_WAIT_MS = 600;
+const NOTHING: ChangelogResult = { entries: [], stale: false };
 
-/** The versions GitHub knows (or its saved copy), read again at each opening; the app asks at most once in ten minutes. */
+/**
+ * The versions GitHub knows: the saved copy at once, and behind it the list read again at each opening; the app asks at most
+ * once in ten minutes.
+ */
 function useReleases() {
   const [result, setResult] = useState<ChangelogResult | null>(null);
   const [isLoading, setLoading] = useState(true);
+  const [isAgain, setAgain] = useState(false);
+  // The saved copy was looked at, whether there is one or not.
+  const [isKnown, setKnown] = useState(false);
   const load = useCallback((isForced: boolean) => {
     setLoading(true);
+    setAgain(isForced);
     window.mc.getChangelog(isForced)
-      .catch((error): ChangelogResult => ({ entries: [], stale: false, error: String(error) }))
-      .then((next) => { setResult(next); setLoading(false); });
+      .catch((error): ChangelogResult => ({ ...NOTHING, error: String(error) }))
+      .then((next) => { setResult((old) => (next.entries.length || !old ? next : { ...next, entries: old.entries })); setKnown(true); setLoading(false); });
   }, []);
-  useEffect(() => load(false), [load]);
-  return { result, isLoading, retry: () => load(true) };
+  useEffect(() => {
+    window.mc.savedChangelog().catch(() => NOTHING).then((saved) => {
+      if (saved.entries.length) setResult((newer) => newer ?? saved);
+      setKnown(true);
+    });
+    load(false);
+  }, [load]);
+  return { result, isKnown, isLoading, isAgain: isLoading && isAgain, retry: () => load(true) };
 }
 
 function useOwnNotes(): OwnNotes | null {
@@ -47,8 +61,8 @@ export function NewsDialog() {
   const { tr, language } = i18n;
   const { offer, update, currentVersion } = useUpdateOffer();
   const look = useUpdateLook();
-  const { result, isLoading, retry } = useReleases();
-  const isRetrying = useHoldBusy(isLoading && result !== null, 700);
+  const { result, isKnown, isLoading, isAgain, retry } = useReleases();
+  const isRetrying = useHoldBusy(isAgain, 700);
   const own = useOwnNotes();
   // The marks of this opening stay until it closes.
   const [seen] = useState(seenVersion);
@@ -59,10 +73,11 @@ export function NewsDialog() {
   const [chosen, setChosen] = useState<string | null>(null);
   const [isLate, setLate] = useState(false);
   useEffect(() => {
-    const timer = setTimeout(() => setLate(true), LIST_WAIT_MS);
+    const timer = setTimeout(() => setLate(true), VERSION_WAIT_MS);
     return () => clearTimeout(timer);
   }, []);
-  const first = result || isLate ? rows.find((r) => r.state === 'new') ?? rows.find((r) => r.state === 'installed') ?? rows[0] : undefined;
+  // A newer version that only the list from GitHub has comes on top later: the page in front of the reader stays.
+  const first = (isKnown && currentVersion) || isLate ? rows.find((r) => r.state === 'new') ?? rows.find((r) => r.state === 'installed') ?? rows[0] : undefined;
   useEffect(() => { if (first && chosen === null) setChosen(first.version); }, [first, chosen]);
   const row = rows.find((r) => r.version === chosen);
 

@@ -6,8 +6,8 @@
   "test/contract/preload-channels.json"
  ],
  "summary": {
-  "methods": 456,
-  "invokeMethods": 400,
+  "methods": 457,
+  "invokeMethods": 401,
   "sendMethods": 53,
   "syncMembers": 3,
   "channels": 422,
@@ -468,7 +468,8 @@
    "kind": "invoke",
    "domain": "files",
    "methods": [
-    "getChangelog"
+    "getChangelog",
+    "savedChangelog"
    ]
   },
   "chat:adoptCell": {
@@ -10172,6 +10173,15 @@
    ],
    "returns": "Promise<ChangelogResult>",
    "call": "t.invoke('changelog:get', !!force)"
+  },
+  {
+   "path": "savedChangelog",
+   "kind": "invoke",
+   "channel": "changelog:get",
+   "domain": "files",
+   "params": [],
+   "returns": "Promise<ChangelogResult>",
+   "call": "t.invoke('changelog:get', 'saved')"
   },
   {
    "path": "getUsage",
