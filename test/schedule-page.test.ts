@@ -144,7 +144,8 @@ async function openTask() {
   await click('automation-new');
   await vi.waitFor(() => expect($('automation-new-task')).not.toBeNull(), { timeout: 20_000 });
   await click('automation-new-task');
-  await settle();
+  // The panel gives the keyboard to its form a few frames later.
+  await vi.waitFor(() => expect($('dialog-routine')!.contains(document.activeElement)).toBe(true));
 }
 const more = () => click('routine-more');
 const asked = () => store.getUi().dialog;
