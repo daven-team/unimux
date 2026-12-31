@@ -43,6 +43,7 @@ beforeAll(async () => {
   ({ SettingsSectionContext: Section } = await load('components/SettingRow'));
   AgentTab = (await load('agent/AgentTab')).default;
   index = await load('agent/threadIndex');
+  await load('agent/mainHost');
   cards = await load('agent/cards/ChatRowView');
   const [{ ContextMenuHost }, { ConfirmHost }, toasts] = await Promise.all([load('ui/ContextMenu'), load('ui/ConfirmDialog'), load('ui/Toast')]);
   hosts = () => [ContextMenuHost, ConfirmHost].map((host: any, key: number) => React.createElement(host, { key }));

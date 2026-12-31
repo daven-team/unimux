@@ -11,13 +11,12 @@ import { openMenu, openMenuAt } from '../../ui/ContextMenu';
 import { IconButton } from '../../ui/IconButton';
 import type { MenuItem } from '../../ui/types';
 import { AgentAvatar } from '../AgentAvatar';
+import { chatHost } from '../chatHost';
 import { stampText, turnTime } from '../chatText';
 import { addQuote, contentOf } from '../composerContent';
 import { composerField } from '../composerField';
 import { turnCostText } from '../costText';
 import { useDay } from '../ledgerCosts';
-import { MessageMarks, UnreadLine } from '../message/MessageMarks';
-import { messageItems } from '../message/messageMenu';
 import { plainAnswer } from '../plainAnswer';
 import { ownWords } from '../quotes';
 import { useAgent } from '../useAgent';
@@ -155,7 +154,7 @@ function useMessageMenu({ threadId, itemId, entry }: RowActionsProps) {
     const line = facts();
     return [
       ...(line ? [{ id: 'facts', label: line, disabled: true, testId: 'chat-row-facts' }] : []),
-      ...(canBranch ? messageItems({ threadId, itemId, entry: entry! }, tr) : []),
+      ...(canBranch && chatHost().messageItems?.({ threadId, itemId, entry: entry! }, tr) || []),
     ];
   };
   const onContextMenu = (e: MouseEvent<HTMLElement>): void => {
@@ -211,6 +210,13 @@ function Stamp({ at }: { at: number }) {
   return <div className="chat-row__stamp" data-testid="chat-stamp">{stampText(at, useDay(), language)}</div>;
 }
 
+/** Above the message the chat is unread from. */
+function UnreadLine({ threadId, itemId }: { threadId: string; itemId: string }) {
+  const { tr } = useI18n();
+  if (useThread(threadId)?.unreadFrom !== itemId) return null;
+  return <div className="chat-unread-line" role="separator" aria-label={tr('Nieprzeczytane od tego miejsca')} data-testid="chat-unread-line"><span>{tr('Nieprzeczytane od tego miejsca')}</span></div>;
+}
+
 /** Whose answer begins here. */
 function SpeakerLine({ agentRef, provider }: { agentRef: string; provider: ProviderId }) {
   const agent = useAgent(agentRef, provider);
@@ -247,6 +253,7 @@ function RowFrame(props: ContentProps) {
   const isMessage = row.kind === 'user' || row.kind === 'assistant';
   const menu = useMessageMenu({ threadId, itemId, entry: isMessage ? entries[0] : undefined });
   const isCompact = useContext(CompactChat);
+  const { MessageMarks } = chatHost();
   return (
     <RowThread value={threadId}>
       {isMessage && <UnreadLine threadId={threadId} itemId={itemId} />}
@@ -256,7 +263,7 @@ function RowFrame(props: ContentProps) {
         <RefusedSteps value={refused}><Content {...props} /></RefusedSteps>
         {isMessage && <RowActions itemId={itemId} menu={menu} />}
       </div>
-      {isMessage && <MessageMarks threadId={threadId} itemId={itemId} isOwn={row.kind === 'user'} />}
+      {isMessage && MessageMarks && <MessageMarks threadId={threadId} itemId={itemId} isOwn={row.kind === 'user'} />}
     </RowThread>
   );
 }
