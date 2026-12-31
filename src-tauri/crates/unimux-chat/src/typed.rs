@@ -316,9 +316,11 @@ pub(crate) fn for_log(event: &ThreadEvent) -> Cow<'_, ThreadEvent> {
 
 fn kept(request: &ApprovalRequest) -> Option<ApprovalRequest> {
     let mut kept = request.clone();
-    if let Some(app) = kept.app.as_mut().filter(|app| app.is_typed || app.may_be_secret || app.picture.is_some()) {
+    if let Some(app) =
+        kept.app.as_mut().filter(|app| app.is_typed || app.may_be_secret || app.is_from_screen || app.picture.is_some())
+    {
         app.picture = None;
-        if app.may_be_secret {
+        if app.may_be_secret || app.is_from_screen {
             // The finished sentences have the same words. Without their masked form there are none.
             (kept.summary, kept.details) = app.masked.take().map_or((String::new(), Value::Null), |masked| *masked);
             **app = masked(app);
@@ -551,6 +553,12 @@ pub(crate) mod tests {
             })
         };
         let log = |request: ApprovalRequest| serde_json::to_string(&for_log(&ThreadEvent::Approval { request })).unwrap();
+        // Any other window has words that are nobody's business as well: a subject of a mail, the line of a list.
+        let of_window = AppAsk { may_be_secret: false, is_typed: false, is_from_screen: true, ..app.clone() };
+        let log_of_window = log(request(&of_window));
+        assert!(!log_of_window.contains("817") && log_of_window.contains("Claude") && log_of_window.contains("Bank"));
+        assert!(log_of_window.contains("{name} presses {button}"), "{log_of_window}");
+        assert!(crate::said::of_request(&request(&of_window), &[], str::to_string).unwrap().text.contains("Copy 493817"));
         for app in [app.clone(), AppAsk { is_typed: false, input: None, ..app.clone() }] {
             let whole = request(&app);
             assert_eq!(whole.summary, "Claude presses Copy 493817 in Bank, 493817; Row 493 817");

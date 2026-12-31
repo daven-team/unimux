@@ -64,7 +64,7 @@ pub(crate) fn question_minutes(minutes: u32) -> u64 {
 /// The card of a question of unimux. `tr` translates a key with its values, for windows and builds that draw only the summary.
 pub(crate) fn app_request(mut ask: AppAsk, tr: impl Fn(&str, &[(&str, &str)]) -> String) -> ApprovalRequest {
     let (summary, details) = sentences(&ask, &tr);
-    ask.masked = ask.may_be_secret.then(|| Box::new(sentences(&typed::masked(&ask), &tr)));
+    ask.masked = (ask.may_be_secret || ask.is_from_screen).then(|| Box::new(sentences(&typed::masked(&ask), &tr)));
     let option =
         |id: &str, label: &str, kind| ApprovalOption { id: id.into(), label: label.into(), kind, label_params: BTreeMap::new() };
     let (allow, deny) = (ask.allow_key.as_deref(), ask.deny_key.as_deref());

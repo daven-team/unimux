@@ -264,6 +264,9 @@ pub struct AppAsk {
     /// A code may stand in the question: the log has none of its words, only what they are.
     #[serde(skip)]
     pub may_be_secret: bool,
+    /// The words of another program are in the question: the log has none of them either.
+    #[serde(skip)]
+    pub is_from_screen: bool,
     /// The title and the notes of such a question as sentences without these words ([`crate::typed`]).
     #[serde(skip)]
     pub masked: Option<Box<(String, serde_json::Value)>>,

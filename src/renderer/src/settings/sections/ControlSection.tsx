@@ -17,7 +17,7 @@ const WORDS: Readonly<Record<ControlStatus, MessageKey>> = {
 };
 
 /** What it can do, that it always asks, and what a question cannot tell. Longer than a hint may be: who switches it on has to know all of it. */
-const ABOUT = 'Agent w czacie może uruchomić program, kliknąć w nim i wpisać tekst. O każdy taki krok pyta i pokazuje, czego dotyczy. Program może zrobić więcej, niż mówi jego przycisk. Przeglądarek, terminali, menedżerów haseł i ustawień systemu agent nie używa.' satisfies MessageKey;
+const ABOUT = 'Agent w czacie może uruchomić program, kliknąć w nim i wpisać tekst. O każdy taki krok pyta i pokazuje, czego dotyczy. Program może zrobić więcej, niż mówi jego przycisk. Listę otwartych programów widzi bez pytania. Przeglądarek, terminali, menedżerów haseł i ustawień systemu agent nie używa.' satisfies MessageKey;
 
 export function ControlSection() {
   const { tr } = useI18n();

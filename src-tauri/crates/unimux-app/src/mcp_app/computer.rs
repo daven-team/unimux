@@ -13,7 +13,10 @@ use futures::future::BoxFuture;
 use parking_lot::Mutex;
 use serde_json::{Value, json};
 use unimux_chat::typed::shown;
-use unimux_control::{About, Action, Actor, Area, Ask, ControlError, Direction, Outcome, Picture, Question, Said, Step, Target};
+use unimux_control::model::NAMES_ARE_DATA;
+use unimux_control::{
+    About, Action, Actor, Area, Ask, ControlError, Direction, Does, Outcome, Picture, Question, Said, Step, Target,
+};
 use unimux_mcp::approval::thread_of;
 use unimux_mcp::apptools::{AskedPicture, Said as Answer};
 use unimux_mcp::tools::with_picture;
@@ -27,7 +30,8 @@ use crate::control::Refused;
 
 // Polish keys of `src/shared/controlMessages.ts`.
 const LOOK: &str = "{name} chce zobaczyć okna programu „{program}”";
-const LOOK_WHAT: &str = "Będzie je tylko czytać, najdłużej do końca swojej odpowiedzi. O każdy krok zapyta osobno.";
+const LOOK_WHAT: &str = "Będzie je czytać i przewijać, najdłużej do końca swojej odpowiedzi, i zobaczy wszystko, co w nich jest. O każdy inny krok zapyta osobno.";
+const LOOK_BACK: &str = "Zminimalizowane okno wróci na ekran, za innymi oknami.";
 const OPEN: &str = "{name} chce uruchomić program „{program}”";
 const OPEN_ENTRY: &str = "{name} chce uruchomić „{entry}” (program „{program}”)";
 const OPEN_WHAT: &str = "Zgoda dotyczy tylko uruchomienia. O patrzenie na okna i o każdy krok zapyta osobno.";
@@ -35,6 +39,11 @@ const FILE: &str = "Plik programu: „{file}”";
 const FOLDER: &str = "Folder programu: „{text}”";
 const PRESS: &str = "{name} chce nacisnąć „{button}” w programie „{program}”";
 const PRESS_NAMELESS: &str = "{name} chce nacisnąć element bez nazwy w programie „{program}”";
+const OPEN_ITEM: &str = "{name} chce otworzyć „{button}” w programie „{program}”";
+const OPEN_NAMELESS: &str = "{name} chce otworzyć element bez nazwy w programie „{program}”";
+const CHOOSE: &str = "{name} chce wybrać „{button}” w programie „{program}”";
+const UNFOLD: &str = "{name} chce rozwinąć „{button}” w programie „{program}”";
+const FOLD: &str = "{name} chce zwinąć „{button}” w programie „{program}”";
 const WRITE: &str = "{name} chce wpisać tekst w polu „{button}” w programie „{program}”";
 const WRITE_NAMELESS: &str = "{name} chce wpisać tekst w programie „{program}”";
 const REPLACE: &str = "{name} chce zastąpić tekst w polu „{button}” w programie „{program}”";
@@ -44,6 +53,12 @@ const ASKED: &str = "Treść pytania w programie: „{text}”";
 const ROW: &str = "Wiersz: „{text}”";
 const HINT: &str = "Opis: „{text}”";
 const LOST: &str = "Zniknie tekst, który tam teraz jest (liczba znaków: {count}): „{text}”";
+const LOST_LEAST: &str = "Zniknie tekst, który tam teraz jest (liczba znaków: co najmniej {count}): „{text}”";
+const LOSES_FORMAT: &str = "Zniknie też formatowanie tego tekstu.";
+const WAS: &str = "Teraz jest tam: „{text}”";
+const AGAIN: &str = "Okno się zmieniło, dlatego pytam jeszcze raz.";
+const UNNAMED: &str = "Tej nazwy nie widać w oknie. Tak nazywa ten element sam program.";
+const COVERED: &str = "Zasłonięto część okna: hasło, kod albo fragment innego programu.";
 const TURNS_ON: &str = "Teraz jest wyłączone. Ten krok to włączy.";
 const TURNS_OFF: &str = "Teraz jest włączone. Ten krok to wyłączy.";
 const ORDERS: &str = "Polecenia dla programu: „{text}”";
@@ -72,12 +87,17 @@ pub(super) async fn run(bridge: Arc<AppBridge>, call: AppCall) -> Result<Value, 
     }
 }
 
-/// The step comes first, so a chat that keeps only the start of an answer still has it.
+/// The step comes first, so a chat that keeps only the start of an answer still has it. Its names are those of another program,
+/// and a file may be called like an order, so it begins with whose words they are.
 fn answer(Outcome { text, picture, step }: Outcome) -> Value {
     let typed = step.text.as_deref().filter(|_| !step.may_be_secret).map(shown);
     let step = Step { text: typed, element: step.element.as_deref().map(shown), ..step };
     // In one line: a chat takes the first one away.
-    let answer = json!({ "step": step, "screen": format!("{FROM_SCREEN}\n{text}") });
+    let mut told = json!({ "names": NAMES_ARE_DATA });
+    if let (Some(told), Value::Object(step)) = (told.as_object_mut(), json!(step)) {
+        told.extend(step);
+    }
+    let answer = json!({ "step": told, "screen": format!("{FROM_SCREEN}\n{text}") });
     match picture {
         Some(picture) => with_picture(answer, picture.data, picture.mime_type),
         None => answer,
@@ -201,7 +221,10 @@ impl Ask for Asker<'_> {
 
 /// The question in words; `None` when it would not show everything it is about.
 fn text_of(name: &str, question: Question) -> Option<ConfirmText> {
-    let title = |key, program: &str| ConfirmText::new(key, "").with("name", asker(name)).with("program", quoted(program));
+    let title = |key, program: &str| {
+        let text = ConfirmText::new(key, "").with("name", asker(name)).with("program", quoted(program));
+        ConfirmText { is_from_screen: true, ..text }
+    };
     let place = |text: &mut ConfirmText, file: Option<String>, folder: Option<String>| {
         text.notes.extend(file.map(|file| (FILE, vec![("file", quoted(&file))])));
         text.notes.extend(folder.map(|folder| said(FOLDER, folder)));
@@ -213,7 +236,7 @@ fn text_of(name: &str, question: Question) -> Option<ConfirmText> {
         Question::Act { about, .. } if about.picture.is_none() => return None,
         Question::Look { program, file, folder, is_cut: _ } => {
             let mut text = title(LOOK, &program);
-            text.notes.push((LOOK_WHAT, vec![]));
+            text.notes.extend([(LOOK_WHAT, vec![]), (LOOK_BACK, vec![])]);
             place(&mut text, file, folder);
             text
         }
@@ -227,10 +250,14 @@ fn text_of(name: &str, question: Question) -> Option<ConfirmText> {
             act(text, "", about)
         }
         Question::Act { program, element, about } => {
-            let (named, nameless) = match (&about.typed, &about.lost) {
-                (None, _) => (PRESS, PRESS_NAMELESS),
-                (Some(_), None) => (WRITE, WRITE_NAMELESS),
-                (Some(_), Some(_)) => (REPLACE, REPLACE_NAMELESS),
+            let (named, nameless) = match (&about.typed, &about.lost, about.does) {
+                (Some(_), None, _) => (WRITE, WRITE_NAMELESS),
+                (Some(_), Some(_), _) => (REPLACE, REPLACE_NAMELESS),
+                (None, _, Does::Opens) => (OPEN_ITEM, OPEN_NAMELESS),
+                (None, _, Does::Chooses) => (CHOOSE, PRESS_NAMELESS),
+                (None, _, Does::Unfolds) => (UNFOLD, PRESS_NAMELESS),
+                (None, _, Does::Folds) => (FOLD, PRESS_NAMELESS),
+                (None, _, Does::Presses) => (PRESS, PRESS_NAMELESS),
             };
             act(title(if element.trim().is_empty() { nameless } else { named }, &program), &element, about)
         }
@@ -239,16 +266,26 @@ fn text_of(name: &str, question: Question) -> Option<ConfirmText> {
 
 /// A question about one act: where it is and what comes of it, all of it in the words of the other program, and how it looks.
 fn act(text: ConfirmText, element: &str, about: About) -> ConfirmText {
-    let About { window, question, hint, row, typed, lost, turns_on, orders, picture, is_cut: _, may_be_secret } = about;
+    let About { window, question, hint, row, typed, lost, was, turns_on, orders, picture, may_be_secret, .. } = about;
     let is_named = !element.trim().is_empty();
     let mut text = if is_named { text.with("button", quoted(element)) } else { text };
+    let plain = |is: bool, key: &'static str| is.then(|| (key, vec![]));
+    text.notes.extend(plain(about.is_again, AGAIN));
     text.notes.extend((!window.trim().is_empty()).then(|| said(WINDOW, window)));
+    text.notes.extend(plain(about.is_unnamed, UNNAMED));
     text.notes.extend(question.into_iter().map(|words| said(ASKED, words)));
     text.notes.extend(row.map(|row| said(ROW, row)));
     text.notes.extend(hint.map(|hint| said(HINT, hint)));
     text.notes.extend(orders.map(|orders| said(ORDERS, orders)));
     text.notes.extend(turns_on.map(|turns_on| (if turns_on { TURNS_ON } else { TURNS_OFF }, vec![])));
-    text.notes.extend(lost.map(|lost| (LOST, vec![("count", lost.length.to_string()), ("text", quoted(&lost.text))])));
+    text.notes.extend(was.map(|was| said(WAS, was)));
+    text.notes.extend(lost.map(|lost| {
+        let key = if lost.is_least { LOST_LEAST } else { LOST };
+        (key, vec![("count", lost.length.to_string()), ("text", quoted(&lost.text))])
+    }));
+    text.notes.extend(plain(about.loses_format, LOSES_FORMAT));
+    // Beside the picture, which is the last one.
+    text.notes.extend(plain(about.is_covered, COVERED));
     text.may_be_secret = may_be_secret;
     text.picture = picture.map(|Picture { data, mime_type, width, height }| AskedPicture { data, mime_type, width, height });
     // The whole text, in a place of its own.

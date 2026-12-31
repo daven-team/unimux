@@ -134,10 +134,13 @@ describe('a question of unimux in a chat', () => {
     const image = body.querySelector('img')!;
     expect([image.getAttribute('src'), image.getAttribute('width'), image.getAttribute('height')]).toEqual(['data:image/jpeg;base64,QUJD', '640', '400']);
     expect(image.alt).toBe('Part of the window of “Mail<U+202E>” with the place the question is about marked');
-    expect([...body.children].map((el) => el.tagName === 'IMG' ? 'picture' : el.textContent)).toEqual(['Window: “New message”', 'text: anna@example.com', 'picture']);
+    expect([...body.children].map((el) => el.tagName === 'IMG' ? 'picture' : el.textContent)).toEqual(['Window: “New message”', 'Text to type: anna@example.com', 'picture']);
     // It is read out in the same order.
     const ids = mounted!.container.querySelector('.chat-request')!.getAttribute('aria-describedby')!.split(' ');
-    expect(ids.map((id) => document.getElementById(id)!.textContent)).toEqual(['Window: “New message”', 'text: anna@example.com']);
+    expect(ids.map((id) => document.getElementById(id)!.textContent)).toEqual(['Window: “New message”', 'Text to type: anna@example.com']);
+    // Also one that needs more than a line.
+    await draw({ ...ask, input: { text: 'a\nb' } });
+    expect(mounted!.container.querySelector('.input-field dt')!.textContent).toBe('Text to type');
     expect(await axeViolations(mounted!.container)).toEqual([]);
     await draw({ ...ask, picture: undefined });
     expect(mounted!.container.querySelector('img')).toBeNull();

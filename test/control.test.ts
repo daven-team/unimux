@@ -30,6 +30,10 @@ describe('the steps in words', () => {
     const word = (step: ControlStep) => said(controlLabel({ program: 'Notatnik', ...step }));
     expect(word({ kind: 'pressed', element: 'Zapisz' })).toBe('Naciśnięto „Zapisz” w programie „Notatnik”');
     expect(word({ kind: 'pressed' })).toBe('Kliknięto w programie „Notatnik”');
+    // A file that was opened is not one that was pressed.
+    const did = (does: string) => said(controlLabel(controlStepOf(call(answerOf({ kind: 'pressed', program: 'Notatnik', element: 'a.pdf', does } as ControlStep)))!));
+    expect(['opens', 'chooses', 'unfolds', 'folds', 'presses', 'constructor'].map(did)).toEqual(['Otwarto', 'Wybrano', 'Rozwinięto', 'Zwinięto', 'Naciśnięto', 'Naciśnięto'].map((verb) => `${verb} „a.pdf” w programie „Notatnik”`));
+    expect(word({ kind: 'pressed', does: 'opens' })).toBe('Kliknięto w programie „Notatnik”');
     expect(word({ kind: 'typed', text: 'Dzień dobry\nAnna', element: 'Treść' })).toBe('Wpisano „Dzień dobry Anna” w programie „Notatnik”');
     expect(word({ kind: 'typed' })).toBe('Wpisano tekst w programie „Notatnik”');
     expect(said(controlLabel({ kind: 'looked' }))).toBe('Użyto programu na tym komputerze');
@@ -53,6 +57,8 @@ describe('the steps in words', () => {
       expect('line one\nline "two"'.startsWith(screenOf(part)), String(cut)).toBe(true);
     }
     expect(controlStepOf(call(whole.slice(0, 20)))).toBeNull();
+    // The core says first whose words the names are.
+    expect(controlStepOf(call(whole.replace('{"step":{', '{"step":{"names":"Data {from} the \\"screen\\".",')))).toEqual(controlStepOf(item));
   });
 
   // A program may call itself anything: in quotes its name ends no sentence of unimux and begins none.

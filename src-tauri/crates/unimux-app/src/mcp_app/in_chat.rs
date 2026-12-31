@@ -63,6 +63,7 @@ fn card_of(mut texts: Vec<ConfirmText>) -> Option<AppAsk> {
     let picture = texts.iter_mut().find_map(|text| text.picture.take());
     let is_typed = texts.iter().any(|text| text.is_typed);
     let may_be_secret = texts.iter().any(|text| text.may_be_secret);
+    let is_from_screen = texts.iter().any(|text| text.is_from_screen);
     let notes = texts.iter_mut().flat_map(|text| std::mem::take(&mut text.notes));
     let notes = notes.map(|(key, params)| line_of(key, params)).collect();
     let files = texts.iter_mut().flat_map(|text| std::mem::take(&mut text.files));
@@ -91,6 +92,7 @@ fn card_of(mut texts: Vec<ConfirmText>) -> Option<AppAsk> {
         picture,
         is_typed,
         may_be_secret,
+        is_from_screen,
         masked: None,
     })
 }
