@@ -1,9 +1,9 @@
 /* The window is as large as the largest card. The island hangs from the edge of the screen, and all that moves are the boxes
    of reveal.ts: each is so much larger than what one sees, above and at the side, as a card is larger than the pill. */
-#shape { --side: 400px; --top: 600px; position: fixed; top: calc(-1 * var(--top)); width: calc(var(--w) + var(--side)); height: calc(var(--h) + var(--top)); overflow: hidden; border-bottom-left-radius: 14px; }
-#end { position: absolute; top: 0; left: calc(-1 * var(--side)); width: calc(var(--w) + var(--side)); height: 100%; overflow: hidden; border: solid var(--border-strong); border-width: 0 1px 1px 0; border-bottom-right-radius: 14px; background: var(--surface-desk); }
+#shape { --corner: 14px; --side: 400px; --top: 600px; position: fixed; top: calc(-1 * var(--top)); width: calc(var(--w) + var(--side)); height: calc(var(--h) + var(--top)); overflow: hidden; border-bottom-left-radius: var(--corner); }
+#end { position: absolute; top: 0; left: calc(-1 * var(--side)); width: calc(var(--w) + var(--side)); height: 100%; overflow: hidden; border: solid var(--border-strong); border-width: 0 1px 1px 0; border-bottom-right-radius: var(--corner); background: var(--surface-desk); }
 /* The hairline at the left, with its corner. */
-#shape::after { content: ''; position: absolute; left: 0; bottom: 0; width: 14px; height: 100%; border: solid var(--border-strong); border-width: 0 0 1px 1px; border-bottom-left-radius: 14px; pointer-events: none; }
+#shape::after { content: ''; position: absolute; left: 0; bottom: 0; width: 14px; height: 100%; border: solid var(--border-strong); border-width: 0 0 1px 1px; border-bottom-left-radius: var(--corner); pointer-events: none; }
 #view { position: absolute; top: var(--top); left: var(--side); width: var(--w); height: var(--h); display: flex; justify-content: center; align-items: flex-start; }
 .ghost { position: absolute; inset: 0; display: flex; justify-content: center; align-items: flex-start; pointer-events: none; }
 /* It comes out of the edge above it and goes back there (surface.css has the rest of the way). */
@@ -80,17 +80,16 @@ body.is-away { transform: translateY(-12px); }
 
 .rows { display: grid; margin: 0 calc(-1 * var(--space-4)); }
 .row { height: 36px; min-width: 0; padding: 0 var(--space-4); display: flex; align-items: center; gap: var(--space-4); border-radius: var(--radius-sm); }
-.row:hover { --text-muted: var(--text-secondary); --focus-line: var(--text-secondary); background: var(--surface-hover); }
+.row:hover, .with-halt:hover { --text-muted: var(--text-secondary); --focus-line: var(--text-secondary); background: var(--surface-hover); }
 .row > .title { flex: none; max-width: 180px; }
 .row > .line { flex: 1; }
 /* A row whose agent can be stopped has the button at its end, where the pointer finds it without a look. */
 .with-halt { position: relative; display: flex; align-items: center; border-radius: var(--radius-sm); }
-.with-halt:hover { background: var(--surface-hover); }
 .with-halt > .row { flex: 1; }
 .with-halt > .row:hover { background: none; }
 .halt { flex: none; height: 24px; margin-right: var(--space-4); padding: 0 var(--space-4); border-radius: var(--radius-sm); color: var(--text-secondary); font-size: var(--text-sm); box-shadow: inset 0 0 0 1px var(--border-subtle); }
 .halt:hover { color: var(--text-primary); background: var(--surface-track); }
-.facts { display: grid; gap: var(--space-2); padding-top: var(--space-5); border-top: 1px solid var(--border-subtle); }
+.facts { display: grid; gap: var(--space-2); }
 .fact { display: flex; justify-content: space-between; gap: var(--space-5); font-size: var(--text-sm); }
 .fact > .quiet { flex: none; }
 .tools { display: flex; gap: var(--space-4); }

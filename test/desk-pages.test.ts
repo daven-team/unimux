@@ -585,6 +585,8 @@ describe('the pages of the dock and the island', () => {
       expect(by(page, 'desk-pill')[0].textContent).toBe(view.title || `+${view.more}`);
     }
     const css = read('src/renderer/src/desk/surface.css');
+    // The outline of the dock is painted by its own rule: the signs of the island lie inside of a shape too.
+    expect(page.querySelector('#shape .sign path')!.matches(/([^\n{}]*#shape path) \{ fill/.exec(css)![1])).toBe(false);
     expect(css).toMatch(/\.sign \{ flex: none; display: block; width: 16px; height: 16px;/);
   });
 
