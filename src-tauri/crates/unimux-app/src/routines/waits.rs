@@ -101,6 +101,14 @@ impl Waits {
         self.store.is_awaited(&WaitOwner::Thread { thread_id: thread.0.clone() })
     }
 
+    /// [`WaitStore::forget_threads`].
+    pub fn forget_threads(&self, is_gone: impl Fn(&str) -> bool) -> bool {
+        let is_done = self.store.forget_threads(&is_gone);
+        self.left.lock().retain(|(wait, _)| !matches!(&wait.owner, WaitOwner::Thread { thread_id } if is_gone(thread_id)));
+        self.tell_windows();
+        is_done
+    }
+
     /// Whether the wait was open until now.
     pub fn close(&self, id: &str) -> bool {
         let closed = self.store.close(id);

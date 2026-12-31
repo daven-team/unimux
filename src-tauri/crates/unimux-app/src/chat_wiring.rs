@@ -22,6 +22,7 @@ use unimux_agents::hooks::fallback::claude_settings_files;
 use unimux_agents::launch::user_mcp::to_grant_json;
 use unimux_chat::acp::signin;
 use unimux_chat::claude::approval::not_running;
+use unimux_chat::claude::session::config_home;
 use unimux_chat::{
     AccountWindows, AgentLaunchSpec, AgentModeSettings, AutomationOrigin, ChatDeps, ChatService, ChatThread, Doing, FolderTrust,
     McpGrant, ModelInfo, ModelsOf, Refusal, SavedModels, SessionClaims, TRUST_FILE, ThreadId, ThreadObserver, TrustPlaces,
@@ -67,6 +68,7 @@ pub fn ensure_chat(ctx: &Arc<AppContext>) -> Arc<ChatService> {
 
 fn ensure_made(ctx: &Arc<AppContext>, make: impl FnOnce() -> Arc<ChatService>) -> Arc<ChatService> {
     let mut is_new = false;
+    let mut left = None;
     let chat = ctx
         .chat
         .get_or_init(|| {
@@ -79,6 +81,7 @@ fn ensure_made(ctx: &Arc<AppContext>, make: impl FnOnce() -> Arc<ChatService>) -
             if let Some(attended) = crate::attended::of(ctx) {
                 attended.follow_chats(&chat);
             }
+            left = Some(crate::removal::hold_left(ctx, &chat));
             chat.startup_sweep();
             crate::saved_data::tell_threads(ctx, chat.index_damage());
             register_shutdown(ctx, &chat);
@@ -96,6 +99,9 @@ fn ensure_made(ctx: &Arc<AppContext>, make: impl FnOnce() -> Arc<ChatService>) -
     // conductor hears only of changes, and its tasks are changed through `ctx.chat`, which is set only now.
     if let Some(conductor) = ctx.conductor.get().filter(|_| is_new).cloned() {
         tokio::spawn(async move { conductor.tasks_changed().await });
+    }
+    if let Some(left) = left {
+        crate::removal::finish_left(ctx, &chat, left);
     }
     if is_new {
         follow_agent_prefs(ctx, &chat);
@@ -463,6 +469,12 @@ impl ChatDeps for AppChatDeps {
         blocking(|| ProviderService::get(&ctx).extra_args(provider))
     }
 
+    /// Never the folder of whoever runs the tests.
+    fn claude_home(&self, env: &[(String, String)]) -> Option<PathBuf> {
+        let ctx = self.ctx.upgrade()?;
+        Some(if cfg!(test) { crate::catalog_wiring::home_dir(&ctx).join(".claude") } else { config_home(env) })
+    }
+
     fn account_home(&self, provider: &ProviderId) -> Option<PathBuf> {
         account_home_in(provider.as_str(), &process_env)
     }
@@ -676,6 +688,30 @@ impl ChatDeps for AppChatDeps {
             crate::orchestration::worktrees::remove(&ctx, &root, wt, true).await
         }
         .boxed()
+    }
+
+    fn worktree_has_work(&self, root: &Path, wt: &WorktreeRef) -> BoxFuture<'static, bool> {
+        let (ctx, root, wt) = (self.ctx.clone(), root.to_string_lossy().into_owned(), wt.clone());
+        async move {
+            let Some(ctx) = ctx.upgrade() else { return true };
+            crate::orchestration::worktrees::has_work(&ctx, &root, wt).await
+        }
+        .boxed()
+    }
+
+    fn is_session_of_a_cell(&self, session_id: &str) -> bool {
+        fn holds(value: &Value, text: &str) -> bool {
+            match value {
+                Value::String(s) => s == text,
+                Value::Array(all) => all.iter().any(|v| holds(v, text)),
+                Value::Object(all) => all.values().any(|v| holds(v, text)),
+                _ => false,
+            }
+        }
+        // Without the app nobody can say.
+        self.ctx
+            .upgrade()
+            .is_none_or(|ctx| ctx.ownership.is_of_a_cell(session_id) || holds(&ctx.state.get()["projects"], session_id))
     }
 
     fn is_worktree_lost(&self, root: &Path, wt: &WorktreeRef) -> BoxFuture<'static, bool> {

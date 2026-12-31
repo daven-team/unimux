@@ -5324,10 +5324,15 @@
      "name": "what",
      "type": "RemovalTarget",
      "optional": false
+    },
+    {
+     "name": "choice",
+     "type": "RemovalChoice",
+     "optional": false
     }
    ],
-   "returns": "Promise<ChatResult<{ left: RemovalLeft[] }>>",
-   "call": "t.invoke('chat:removeForGood', what)"
+   "returns": "Promise<ChatResult<{ answer: RemovalAnswer }>>",
+   "call": "t.invoke('chat:removeForGood', what, choice)"
   },
   {
    "path": "chat.media.add",

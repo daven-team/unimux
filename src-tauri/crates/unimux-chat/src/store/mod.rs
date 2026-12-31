@@ -244,7 +244,7 @@ pub(crate) fn has_files_of_unknown(dirs: &ChatDirs, is_known: impl Fn(&str) -> b
 
 /// Runs a file operation again while it fails with an error another process causes for a moment (a sharing violation or
 /// `EBUSY`, for example an antivirus scan): five more tries after 10, 20, 40, 80 and 160 ms.
-pub(crate) fn retry_transient<T>(mut op: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+pub fn retry_transient<T>(mut op: impl FnMut() -> io::Result<T>) -> io::Result<T> {
     let mut wait = 10;
     for _ in 0..5 {
         match op() {

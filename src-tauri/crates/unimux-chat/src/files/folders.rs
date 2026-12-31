@@ -98,7 +98,7 @@ impl FileBook {
     }
 
     /// Changes the file; what cannot be saved did not happen.
-    fn edit<T>(&self, change: impl FnOnce(&mut FilesFile) -> Result<T, ChatError>) -> Result<T, ChatError> {
+    pub(super) fn edit<T>(&self, change: impl FnOnce(&mut FilesFile) -> Result<T, ChatError>) -> Result<T, ChatError> {
         let mut held = self.filed.lock();
         let mut file = held.take().unwrap_or_else(|| FilesFile::load(&self.dirs));
         let before = file.clone();

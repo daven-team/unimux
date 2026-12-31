@@ -35,7 +35,7 @@ import { useToldProject } from './ProjectChip';
 import { RenameField } from './RenameField';
 import { isStarting, useThread } from './threadIndex';
 import { useThreadValue } from './threadStore';
-import { passOnItems } from './threadMenu';
+import { passOnItems, removeItem } from './threadMenu';
 import { ThreadSwitch } from './ThreadSwitch';
 import { useTalk } from './voice/talkState';
 import { useVoice } from './voice/voiceState';
@@ -240,6 +240,7 @@ function ThreadHeader({ thread }: { thread: ChatThread }) {
       id: 'archive', label: tr(thread.archived ? 'Przywróć z archiwum' : 'Archiwizuj'), icon: 'archive', testId: 'chat-archive',
       onSelect: () => void archiveThread(thread.id, !thread.archived),
     },
+    removeItem(thread),
   ];
 
   return (

@@ -128,7 +128,7 @@ export function createMcApi(t: McTransport): McApi {
       deleteMessage: (threadId, itemId) => t.invoke('chat:deleteMessage', threadId, itemId),
       trace: (threadId, turnId) => t.invoke('chat:trace', threadId, turnId),
       removalFacts: (what) => t.invoke('chat:removalFacts', what),
-      removeForGood: (what) => t.invoke('chat:removeForGood', what),
+      removeForGood: (what, choice) => t.invoke('chat:removeForGood', what, choice),
       media: {
         add: (owner, bytes, name) => t.invoke('chat:media:add', owner, bytes, name),
         addPath: (owner, path) => t.invoke('chat:media:addPath', owner, path),

@@ -139,6 +139,16 @@ impl Server {
                 let known = self.threads.contains_key(text_param(params, "threadId")?);
                 json!({ "status": if known { "unsubscribed" } else { "notLoaded" } })
             }
+            // CAPTURED with 0.174.0 (the schema of the protocol): the answer is empty. A line for each in the file of the variable.
+            "thread/archive" => {
+                let known = text_param(params, "threadId")?;
+                if let Ok(file) = std::env::var("FAKE_CODEX_ARCHIVED") {
+                    let mut list = std::fs::read_to_string(&file).unwrap_or_default();
+                    list.push_str(&format!("{known}\n"));
+                    std::fs::write(file, list).map_err(|e| refused(e.to_string()))?;
+                }
+                json!({})
+            }
             "thread/read" => self.read_thread(params)?,
             "model/list" => codex::models(),
             // CAPTURED with 0.174.0 without a sign-in.

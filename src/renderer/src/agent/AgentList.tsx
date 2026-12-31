@@ -193,7 +193,7 @@ function AgentRows({ row: { agent, main, chats }, group, groups, drag, step, pro
 
   function menu(): MenuItem[] {
     if (gone) {
-      return [...groupMenu(), ...goneMenu({ builtin, hasChats: listThreads({ agentRef }).length > 0 }, { openSettings: () => openSettings('providers', { provider: agent.provider }), remove })];
+      return [...groupMenu(), ...goneMenu({ builtin, hasChats: listThreads({ agentRef }).length > 0 }, { openSettings: () => openSettings('providers', { provider: agent.provider }), remove, removeForGood: () => void removeAgent(agentRef, confirm, agent.name) })];
     }
     return [
       ...(broken ? [] : [{ id: 'new-chat', label: tr(main ? 'Nowy wątek' : 'Nowy czat'), icon: 'compose', testId: 'agent-menu-new-chat', onSelect: newThread } satisfies MenuItem]),
