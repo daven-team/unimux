@@ -350,8 +350,8 @@ describe('the group on top', () => {
     expect([hidden(), q('needs-count').textContent, q('needs-more').textContent]).toEqual([3, '5', 'jeszcze 2']);
     await click(q('needs-more'));
     expect(rows().slice(0, 5)).toEqual(['need-cell-x', 'thread-item-d', 'thread-item-c', 'thread-item-b', 'thread-item-a']);
-    // In the place it has in the list of projects: over the search, which it does not move.
-    expect(q('needs-group').compareDocumentPosition(q('agent-search')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // In the place it has in the list of projects: under the search, over the tabs.
+    for (const [first, then] of [['agent-search', 'needs-group'], ['needs-group', 'list-tab-all']]) expect(q(first).compareDocumentPosition(q(then)) & Node.DOCUMENT_POSITION_FOLLOWING, then).toBeTruthy();
     await click(q('list-tab-unread'));
     expect(hidden()).toBe(5);
     await click(q('list-tab-all'));
@@ -468,11 +468,11 @@ describe('the tabs, the search and the first agent', () => {
     expect([rows(), q('agent-list').textContent]).toEqual([[], expect.stringContaining('Wszystko przeczytane')]);
   });
 
-  it('has the button of a new agent over what scrolls, in every tab and in a search, and it opens the page at once', async () => {
+  it('has the search and the button of a new agent over what scrolls, in every tab and in a search, and it opens the page at once', async () => {
     await show();
     const button = q('list-new-agent');
-    expect([button.tagName, button.textContent, button.closest('[data-panel-scroll]')]).toEqual(['BUTTON', 'Nowy agent', null]);
-    expect(button.compareDocumentPosition(q('agent-search')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect([button.tagName, button.getAttribute('aria-label'), button.closest('[data-panel-scroll]'), q('agent-search').closest('[data-panel-scroll]')]).toEqual(['BUTTON', 'Nowy agent', null, null]);
+    expect(q('agent-search').compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(await axeViolations(q('agent-list'))).toEqual([]);
     await click(q('list-tab-unread'));
     await click(q('list-tab-all'));
@@ -489,13 +489,13 @@ describe('the tabs, the search and the first agent', () => {
     directory.setCatalogAgents([]);
     await show();
     expect(rows()).toEqual([]);
-    expect(q('agent-search')).toBeNull();
+    expect(q('list-tab-all')).toBeNull();
   });
 
   it('finds nothing in two words', async () => {
     await show();
     await typeInto(q('agent-search').querySelector('input')!, 'zzz');
-    expect([rows(), q('agent-list').textContent]).toEqual([[], 'Nowy agentBrak wyników']);
+    expect([rows(), q('agent-list').textContent]).toEqual([[], 'Brak wyników']);
   });
 
   it('is named after nothing and empty without a project', async () => {

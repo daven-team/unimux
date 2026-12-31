@@ -3,7 +3,7 @@
 // moved between with the keyboard, and projects are still dragged into folders. Mounted over the real store and a stub of the bridge.
 import { act } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { axeViolations, mount, press, type Mounted } from './helpers/dom';
+import { axeViolations, mount, press, typeInto, type Mounted } from './helpers/dom';
 
 vi.mock('../src/renderer/src/terminals/TerminalManager', () => ({ terminals: new Proxy({}, { get: () => () => undefined }) }));
 vi.mock('../src/renderer/src/errorReport', () => ({ reportError: vi.fn(), installErrorReporting: vi.fn() }));
@@ -42,6 +42,45 @@ async function drag(el: Element, type: string, transfer: unknown, clientY = 0) {
 
 beforeEach(() => { act(() => { store.setUi({ modal: null, missingPaths: {} }); }); });
 afterEach(async () => { await mounted?.unmount(); mounted = null; });
+
+describe('the search over the projects', () => {
+  const ask = (text: string) => typeInto(get('project-search')!.querySelector('input')!, text);
+  const rows = () => [...document.querySelectorAll<HTMLElement>('.projects-list [data-testid^="project-"].ui-item')].map((el) => el.dataset.testid);
+  const world = {
+    projects: [project('a', [grid('g1', 'Main')]), project('b', ['g2', 'g3', 'g4', 'g5'].map((id) => grid(id, id === 'g2' ? 'Release' : id))), project('c')], activeProjectId: 'a',
+    projectFolders: [{ id: 'f', name: 'Klienci', collapsed: true, projectIds: ['b'] }], sidebarOrder: ['f', 'a', 'c'],
+  };
+
+  it('shows a grid of a project in a folded folder, also one the project does not list, and leaves the fold as it is', async () => {
+    const { container } = await show(world);
+    expect(rows()).toEqual(['project-folder-f', 'project-item-a', 'project-grid-g1', 'project-item-c']);
+    await ask('release');
+    expect(rows()).toEqual(['project-folder-f', 'project-item-b', 'project-grid-g2']);
+    expect([get('project-item-b')!, get('project-folder-f')!].map((el) => el.getAttribute('draggable'))).toEqual(['false', 'false']);
+    expect(await axeViolations(container)).toEqual([]);
+    await act(async () => { get('project-folder-f')!.click(); });
+    await ask('');
+    expect(store.getS().projectFolders[0].collapsed).toBe(true);
+    expect(rows()).toEqual(['project-folder-f', 'project-item-a', 'project-grid-g1', 'project-item-c']);
+  });
+
+  it('says when there is nothing', async () => {
+    const { container } = await show(world);
+    await ask('zzz');
+    expect([rows(), container.textContent]).toEqual([[], 'Brak wyników']);
+  });
+
+  it('never hides the project that was just opened or made', async () => {
+    await show(world);
+    await ask('project c');
+    expect(rows()).toEqual(['project-item-c']);
+    // Opening one that was found changes nothing.
+    await act(async () => { get('project-item-c')!.click(); });
+    expect(rows()).toEqual(['project-item-c']);
+    await act(async () => store.update((s: any) => ({ ...s, projects: [...s.projects, project('n')], activeProjectId: 'n' })));
+    expect([get('project-search')!.querySelector('input')!.value, get('project-item-n') !== null]).toEqual(['', true]);
+  });
+});
 
 describe('ProjectsPanel', () => {
   it('lists projects, grids and folders as items, the active project and grid current, without accessibility problems', async () => {

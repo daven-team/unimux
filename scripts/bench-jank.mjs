@@ -335,7 +335,7 @@ try {
     });
     await measure('settings open-close', async () => {
       for (let i = 0; i < reps; i++) {
-        await click(tid('titlebar-settings')); await sleep(700);
+        await click(tid('rail-settings')); await sleep(700);
         await click(tid('settings-close')); await sleep(700);
       }
     });
@@ -369,7 +369,7 @@ try {
   }
   if (only.has('panels')) {
     await measure('settings sections', async () => {
-      await click(tid('titlebar-settings')); await sleep(800);
+      await click(tid('rail-settings')); await sleep(800);
       const n = await ev(`document.querySelectorAll(${js(tidStart('settings-section-'))}).length`);
       for (let r = 0; r < Math.max(1, Math.round(reps / 2)); r++) for (let i = 0; i < n; i++) {
         const p = await ev(`(() => { const r = document.querySelectorAll(${js(tidStart('settings-section-'))})[${i}].getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`);

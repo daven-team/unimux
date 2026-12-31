@@ -1,5 +1,5 @@
 /* IconButton: a square (side = control height, radius --radius-sm) with one icon and no fill of its own; --secondary has one, for a
-   button that lies on a picture. xs fits into a row of data. Every hover, focus and pressed rule
+   button that lies on a picture, and --primary, the round one that makes something. xs fits into a row of data. Every hover, focus and pressed rule
    has an .is-hover, .is-focus, .is-active twin for the gallery. */
 .ui-icon-button {
   display: inline-flex; align-items: center; justify-content: center; flex: none;
@@ -15,14 +15,19 @@
 
 .ui-icon-button--secondary { background-color: var(--surface-field); border-color: var(--border-subtle); color: var(--text-primary); }
 .ui-icon-button--danger { color: var(--status-danger); }
+.ui-icon-button--primary { border-radius: var(--radius-pill); background-color: var(--primary); color: var(--primary-text); }
 
 .ui-icon-button--ghost:hover:not(:disabled), .ui-icon-button--ghost.is-hover { background-color: var(--surface-hover); color: var(--text-primary); }
 .ui-icon-button--secondary:hover:not(:disabled), .ui-icon-button--secondary.is-hover { background-image: linear-gradient(var(--surface-hover), var(--surface-hover)); }
 .ui-icon-button--danger:hover:not(:disabled), .ui-icon-button--danger.is-hover { background-color: var(--status-danger-soft); }
 
+.ui-icon-button--primary:hover:not(:disabled), .ui-icon-button--primary.is-hover { background-color: var(--primary-hover); }
+
 .ui-icon-button--ghost:active:not(:disabled), .ui-icon-button--ghost.is-active { background-color: var(--surface-active); color: var(--text-primary); }
 .ui-icon-button--secondary:active:not(:disabled), .ui-icon-button--secondary.is-active { background-image: linear-gradient(var(--surface-active), var(--surface-active)); }
 .ui-icon-button--danger:active:not(:disabled), .ui-icon-button--danger.is-active { background-color: var(--status-danger-soft); background-image: linear-gradient(var(--surface-active), var(--surface-active)); }
+
+.ui-icon-button--primary:active:not(:disabled), .ui-icon-button--primary.is-active { background-color: var(--primary-active); }
 
 /* A toggle that is on, or the tab that is shown: the fill of what is chosen, kept on hover (the hover rules above are more specific than
    .is-pressed alone). */

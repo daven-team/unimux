@@ -122,6 +122,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionDef[] = [
     component: lazyPart(() => import('../components/AlertsSettings').then((m) => ({ default: m.AlertsSettings }))),
     rows: [
       { id: 'alerts-enabled', titleKey: 'Powiadomienia i dźwięki' },
+      { id: 'sound-pack', titleKey: 'Paczka dźwięków', keywords: ['Dźwięk'] },
       { id: 'alert-done', titleKey: 'Gotowe', keywords: ['Dźwięk'] },
       { id: 'alert-attention', titleKey: 'Potrzebują Cię', keywords: ['Dźwięk', 'Czeka na Ciebie'] },
       { id: 'alert-error', titleKey: 'Błąd', keywords: ['Dźwięk'] },

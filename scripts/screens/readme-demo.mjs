@@ -307,7 +307,7 @@ export const README_SCREENS = {
   },
   async providers(app) {
     await toAgent(app);
-    await app.click(tid('titlebar-settings'));
+    await app.click(tid('rail-settings'));
     await app.until(has(tid('settings-section-providers')), 'the settings page');
     // Only here all of them are on: the list of agents of the other screens stays short.
     const all = Object.fromEntries(Object.keys(INSTALLED).map((id) => [id, { enabled: true }]));

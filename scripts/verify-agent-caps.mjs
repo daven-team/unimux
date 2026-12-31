@@ -104,7 +104,7 @@ async function check({ page, chat, ui }, client) {
   };
 
   const field = (row) => `document.querySelector(${js(`[data-settings-row="advanced.${row}"] input`)})`;
-  await ui.click(tid('titlebar-settings'));
+  await ui.click(tid('rail-settings'));
   await ui.see(tid('settings-section-advanced'), 'the advanced section');
   await ui.click(tid('settings-section-advanced'));
   await ui.see('[data-settings-row="advanced.leftovers"] [aria-expanded]', 'the other changed settings');

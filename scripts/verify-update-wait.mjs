@@ -68,7 +68,7 @@ try {
   const windows = (await main.windows()).length;
   if (windows < 2) throw new Error(`the detached window did not open (${windows} windows)`);
   // The profile becomes an agent profile (the running shells are not restarted).
-  await app.click(tid('titlebar-settings'));
+  await app.click(tid('rail-settings'));
   await app.until(`!!document.querySelector(${js(tid('settings-section-advanced'))})`, 'settings page');
   await app.click(tid('settings-section-advanced'));
   await app.until(`!!document.querySelector('[data-settings-row="advanced.profiles"] button')`, 'terminal commands row');
