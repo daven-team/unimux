@@ -21,10 +21,12 @@ pub enum FeatureId {
     Voice,
     /// A picture of the screen in a message.
     ScreenPicture,
+    /// 1.3.1: the browser beside a chat, which its agent can use.
+    AgentBrowser,
 }
 
 impl FeatureId {
-    pub const ALL: [FeatureId; 10] = [
+    pub const ALL: [FeatureId; 11] = [
         FeatureId::AgentMode,
         FeatureId::Providers,
         FeatureId::UsageLedger,
@@ -35,6 +37,7 @@ impl FeatureId {
         FeatureId::ComputerControl,
         FeatureId::Voice,
         FeatureId::ScreenPicture,
+        FeatureId::AgentBrowser,
     ];
 
     /// The id as TS and `MC_FEATURES` spell it.
@@ -50,6 +53,7 @@ impl FeatureId {
             FeatureId::ComputerControl => "computerControl",
             FeatureId::Voice => "voice",
             FeatureId::ScreenPicture => "screenPicture",
+            FeatureId::AgentBrowser => "agentBrowser",
         }
     }
 
@@ -58,13 +62,13 @@ impl FeatureId {
     }
 }
 
-/// The default of each switch, indexed by `FeatureId as usize`.
-pub const DEFAULTS: [bool; 10] = [true, true, true, true, true, true, cfg!(windows), false, cfg!(windows), cfg!(windows)];
+/// The default of each switch, indexed by `FeatureId as usize`. The browser becomes `cfg!(windows)` once it is complete.
+pub const DEFAULTS: [bool; 11] = [true, true, true, true, true, true, cfg!(windows), false, cfg!(windows), cfg!(windows), false];
 
 /// The resolved switches of one run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Features {
-    on: [bool; 10],
+    on: [bool; 11],
 }
 
 impl Default for Features {
@@ -135,7 +139,8 @@ mod tests {
                 "desk",
                 "computerControl",
                 "voice",
-                "screenPicture"
+                "screenPicture",
+                "agentBrowser"
             ]
         );
     }
@@ -154,7 +159,7 @@ mod tests {
         let off = Features::parse(Some("providers=1,providers=0"));
         assert!(!off.on(FeatureId::Providers));
         let json = f.to_json();
-        assert_eq!(json.as_object().unwrap().len(), 10);
+        assert_eq!(json.as_object().unwrap().len(), 11);
         assert_eq!(json["providers"], serde_json::json!(true));
     }
 
@@ -162,8 +167,11 @@ mod tests {
     fn what_is_not_ready_is_off_for_release() {
         let f = Features::defaults();
         let off: Vec<&str> = FeatureId::ALL.iter().filter(|id| !f.on(**id)).map(|id| id.as_str()).collect();
-        let expected: &[&str] =
-            if cfg!(windows) { &["computerControl"] } else { &["desk", "computerControl", "voice", "screenPicture"] };
+        let expected: &[&str] = if cfg!(windows) {
+            &["computerControl", "agentBrowser"]
+        } else {
+            &["desk", "computerControl", "voice", "screenPicture", "agentBrowser"]
+        };
         assert_eq!(off, expected);
     }
 

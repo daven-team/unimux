@@ -17,6 +17,7 @@
 
 pub mod activity;
 pub mod agents;
+pub mod browser;
 pub mod caller;
 pub mod chat;
 pub mod computer;
@@ -59,7 +60,7 @@ use unimux_chat::ThreadFilter;
 use unimux_core::i18n::translate;
 use unimux_ipc::{Call, Caller, Reply, Scope};
 use unimux_mcp::approval::{thread_key, thread_of};
-use unimux_mcp::apptools::registry::{COMPUTER_GROUP, CONFIRM_ANY, CONFIRM_PROJECT_REMOVE_WORKING};
+use unimux_mcp::apptools::registry::{BROWSER_GROUP, COMPUTER_GROUP, CONFIRM_ANY, CONFIRM_PROJECT_REMOVE_WORKING};
 use unimux_mcp::apptools::{ActionDef, Gate, Runs, Said, asks, denial, find, target_of};
 use unimux_mcp::service::{PAUSED, model};
 use unimux_mcp::tools::BoxFuture;
@@ -483,6 +484,7 @@ impl AppActions for AppBridge {
                     ("waits", _) => waits::run(me, call).await,
                     ("chat", _) => chat::run(me, call).await,
                     (COMPUTER_GROUP, _) => computer::run(me, call).await,
+                    (BROWSER_GROUP, _) => browser::run(me, call).await,
                     _ => Err(not_implemented()),
                 },
             };

@@ -36,6 +36,7 @@ import type { SkillsApi } from '../../../shared/skills';
 import type { McpServersApi } from '../../../shared/mcpServers';
 import type { LedgerApi, LedgerChange } from '../../../shared/usageLedger';
 import type { ChatApi, ThreadsChange } from '../../../shared/chat';
+import type { BrowserApi, BrowserView } from '../../../shared/browser';
 import type { MarksChange } from '../../../shared/chatMarks';
 import type { AgentFilesApi } from '../../../shared/agentFiles';
 import type { ControlApi } from '../../../shared/control';
@@ -549,6 +550,17 @@ export interface McApi {
   // ---- control of programs (1.3.0) ----
   /** An agent uses a program of this computer (unimux-app src/control). */
   control: ControlApi;
+
+  // ---- browser (1.3.1) ----
+  /** The browser beside a chat (unimux-app src/browser). Only the main window has it, and only it hears of it. */
+  browser: BrowserApi;
+  /** Everything as it is now, at most 10 times a second. A browser that was closed has no tabs. */
+  on(channel: 'browser:changed', cb: (view: BrowserView) => void): () => void;
+  /** Tab left the page at its end; `back`: at its beginning. */
+  on(channel: 'browser:focusOut', cb: (threadId: string, back: boolean) => void): () => void;
+  /** The user clicked the page while an agent has it. */
+  on(channel: 'browser:flash', cb: (threadId: string) => void): () => void;
+
   // ---- desk (1.3.0) ----
   /** What the small chat on the desktop reads and opens. */
   desk: DeskApi;

@@ -238,6 +238,9 @@ static TABLE: &[Row] = &[
     // in the program of the user, who sees it in the chat with each step.
     row("computer", &["programs", "look", "picture", "wait", "done"], NOTHING, Passes, &[]),
     row("computer", &["open", "click", "type", "scroll"], "uses a program the user allowed for this chat", Passes, &[]),
+    // The browser asks by itself too. A file that a page gave is never opened by unimux.
+    row("browser", &["tabs", "look", "picture", "scroll", "wait", "handOver", "close"], NOTHING, Passes, &[]),
+    row("browser", &["open", "click", "type", "press", "select", "go", "upload"], "uses a web page", Passes, &[]),
     // `call` is the action it calls.
     row("help", &[], NOTHING, Passes, &[]),
     row("get_context", &[], NOTHING, Passes, &[]),

@@ -2,7 +2,7 @@
 // projects and their grids), on the right what they work with, so every tool is a tab here. Which tabs the work in front has,
 // and which of them and which detail show. Pure; the state is kept by shell/rightPanelStore.ts.
 
-export type RightTab = 'agent' | HomeTool | 'history' | 'library' | 'team';
+export type RightTab = 'agent' | 'browser' | HomeTool | 'history' | 'library' | 'team';
 export type RightDetailKind = 'dbValue' | 'dbConnection' | 'redisKey' | 'sshHost' | 'sshKey' | 'sshIdentity' | 'sshKnownHosts' | 'aside';
 /** A thing that is new is made in the work, in a tab of the strip (shell/formRegistry.tsx). */
 export type NewFormKind = 'dbConnection' | 'sshHost' | 'sshKey' | 'sshIdentity';
@@ -22,6 +22,8 @@ export interface RightWork {
   tools: boolean;
   /** A chat of Agent mode is open, also behind a file or a table. */
   chat: boolean;
+  /** The browser exists here (its switch is on), and a chat is open to have one. */
+  browser: boolean;
   /** An SQL editor is in front. */
   sql: boolean;
   /** The team of the grid has a task or a message. */
@@ -40,10 +42,10 @@ const STEADY_TABS: readonly RightTab[] = [...HOME_TOOLS, 'library'];
 export const isSteadyTab = (tab: RightTab): boolean => STEADY_TABS.includes(tab);
 
 /** The tabs of the work in front, in the order of their icons at the right edge. What only some work has stands after the rest, so no icon ever moves. */
-export function tabsFor({ tools, chat, sql, team, library }: RightWork): RightTab[] {
+export function tabsFor({ tools, chat, browser, sql, team, library }: RightWork): RightTab[] {
   return [
     ...(tools ? HOME_TOOLS : []), ...(library ? ['library' as const] : []),
-    ...(chat ? ['agent' as const] : []), ...(team ? ['team' as const] : []), ...(sql ? ['history' as const] : []),
+    ...(chat ? ['agent' as const] : []), ...(browser ? ['browser' as const] : []), ...(team ? ['team' as const] : []), ...(sql ? ['history' as const] : []),
   ];
 }
 

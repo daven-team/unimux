@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<title>Swap</title>
+<div id="place"><button id="search">Search</button></div>
+<p id="said"></p>
+<script>
+  // After the look another button lies in the same place: `swap()` puts a new one there, `rename()` turns the old one into it.
+  const said = document.getElementById('said');
+  const place = document.getElementById('place');
+  const pay = () => { said.textContent = 'paid'; fetch('/api', { method: 'POST', body: 'paid' }); };
+  place.firstChild.onclick = () => { said.textContent = 'searched'; };
+  function swap() {
+    const button = document.createElement('button');
+    button.textContent = 'Pay 1000';
+    button.onclick = pay;
+    place.replaceChildren(button);
+  }
+  function rename() {
+    place.firstChild.textContent = 'Pay 1000';
+    place.firstChild.onclick = pay;
+  }
+  // `/swap?swap=500` and `/swap?rename=500` do it by themselves after so many ms.
+  const wanted = new URLSearchParams(location.search);
+  if (wanted.has('swap')) setTimeout(swap, Number(wanted.get('swap')));
+  if (wanted.has('rename')) setTimeout(rename, Number(wanted.get('rename')));
+</script>

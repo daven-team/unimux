@@ -488,6 +488,22 @@ export function createMcApi(t: McTransport): McApi {
       status: () => t.invoke('control:status'),
       steps: (id) => t.invoke('control:steps', id),
     },
+    // ---- browser (1.3.1) ----
+    browser: {
+      view: (threadId) => t.invoke('browser:view', threadId),
+      open: (threadId, address, newTab) => t.invoke('browser:open', threadId, address, newTab === true),
+      go: (threadId, to) => t.invoke('browser:go', threadId, to),
+      tab: (threadId, id, what) => t.invoke('browser:tab', threadId, id, what),
+      place: (place) => t.send('browser:place', place),
+      focus: (threadId) => t.send('browser:focus', threadId),
+      still: (threadId) => t.invoke('browser:still', threadId),
+      take: (threadId) => t.invoke('browser:take', threadId),
+      giveBack: (threadId) => t.invoke('browser:giveBack', threadId),
+      stop: (threadId) => t.invoke('browser:stop', threadId),
+      close: (threadId) => t.invoke('browser:close', threadId),
+      steps: (threadId) => t.invoke('browser:steps', threadId),
+      clear: () => t.invoke('browser:clear'),
+    },
     // ---- desk (1.3.0) ----
     desk: {
       chatState: () => t.invoke('desk:chatState'),

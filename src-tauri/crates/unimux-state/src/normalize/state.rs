@@ -232,6 +232,8 @@ fn normalize_settings(rs: Option<&Value>, d: &Map<String, Value>, platform: Plat
     // 1.3.0: a git worktree of their own for helper agents (written only when false).
     put_opt(&mut s, "memberWorktrees", (g("memberWorktrees") == Some(&Value::Bool(false))).then_some(Value::Bool(false)));
     put_opt(&mut s, "computerControl", (g("computerControl") == Some(&Value::Bool(false))).then_some(Value::Bool(false)));
+    // 1.3.1: agents may not use the browser beside a chat (written only when false).
+    put_opt(&mut s, "agentBrowser", (g("agentBrowser") == Some(&Value::Bool(false))).then_some(Value::Bool(false)));
     // 1.3.0: every refresh script of the Dashboard is paused (written only when true).
     put_opt(&mut s, "dashboardScriptsPaused", js::is_true(g("dashboardScriptsPaused")).then_some(Value::Bool(true)));
     // 1.3.0: the user turned routines on (written only when true).
@@ -559,15 +561,17 @@ mod tests {
     }
     /// Off is a choice about the safety of the computer: it stays. On is what everybody has, so nothing is written.
     #[test]
-    fn the_control_of_programs_is_stored_only_when_it_is_off() {
-        for (value, expected) in
-            [(json!(false), Some(json!(false))), (json!(true), None), (json!("no"), None), (Value::Null, None)]
-        {
-            let mut raw = default_state(Platform::Win32);
-            raw["settings"]["computerControl"] = value;
-            let mut uid = || "u".to_string();
-            let out = normalize_state(&raw, Platform::Win32, &mut Env { now_ms: 0.0, uid: &mut uid }).unwrap();
-            assert_eq!(out["settings"].get("computerControl").cloned(), expected);
+    fn the_control_of_programs_and_the_browser_are_stored_only_when_they_are_off() {
+        for key in ["computerControl", "agentBrowser"] {
+            for (value, expected) in
+                [(json!(false), Some(json!(false))), (json!(true), None), (json!("no"), None), (Value::Null, None)]
+            {
+                let mut raw = default_state(Platform::Win32);
+                raw["settings"][key] = value;
+                let mut uid = || "u".to_string();
+                let out = normalize_state(&raw, Platform::Win32, &mut Env { now_ms: 0.0, uid: &mut uid }).unwrap();
+                assert_eq!(out["settings"].get(key).cloned(), expected, "{key}");
+            }
         }
     }
 }

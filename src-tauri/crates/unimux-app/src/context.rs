@@ -197,8 +197,12 @@ pub struct AppContext {
     pub desk: Arc<crate::desk::DeskService>,
     /// 1.3.0 (plan 10): the routines, made on first use or at the start when they are on (`routines::RoutineService::ensure`).
     pub routines: OnceLock<Arc<crate::routines::RoutineService>>,
+    /// 1.3.1: whether the user is there for what an agent does (`attended::start`), whatever is switched on.
+    pub attended: OnceLock<Arc<crate::attended::Attended>>,
     /// 1.3.0: an agent uses a program of this computer (`control::start`); never set while that is switched off.
     pub control: OnceLock<Arc<crate::control::ControlService>>,
+    /// 1.3.1: the browser beside a chat (`browser::start`); never set while that is switched off.
+    pub browser: OnceLock<Arc<crate::browser::BrowserService>>,
 }
 
 impl AppContext {
@@ -356,7 +360,9 @@ impl AppContext {
             conductor: OnceLock::new(),
             desk,
             routines: OnceLock::new(),
+            attended: OnceLock::new(),
             control: OnceLock::new(),
+            browser: OnceLock::new(),
         })
     }
 

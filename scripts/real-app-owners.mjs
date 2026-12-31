@@ -80,7 +80,7 @@ const PREFIXES = [
   // 1.3.0: speaking with an agent and the picture of the screen, both for the message of a chat
   ['voice:', 'H4'], ['screen:', 'W5'],
   // 1.3.0: the windows on the desktop
-  ['desk:', 'W5'], ['behaviour:', 'W5'], ['computer:', 'W5'], ['control:', 'W5'],
+  ['desk:', 'W5'], ['behaviour:', 'W5'], ['computer:', 'W5'], ['control:', 'W5'], ['browser:', 'W5'],
 ];
 
 /** Ports of the bridge (`port:<kind>`, mc_port_attach) and the events the check build cannot emit yet. */

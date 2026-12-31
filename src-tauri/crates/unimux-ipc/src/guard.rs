@@ -150,6 +150,9 @@ fn screen_allowed(caller: &Caller, target: Target<'_>) -> Option<bool> {
     (is_own || (name == "screen:take" && caller.label != "main" && caller.label != DESK_CHAT)).then_some(false)
 }
 
+/// The browser beside a chat is in the main window alone: nobody else moves it, reads what is in it or takes it from an agent.
+const BROWSER_COMMANDS: &str = "browser:";
+
 /// Whether the caller shows the page `path` of the app.
 fn is_at(caller: &Caller, path: &str) -> bool {
     caller.url[caller.origin().len()..].split(['?', '#']).next() == Some(path)
@@ -244,6 +247,9 @@ impl Guard for WindowGuard {
         }
         if let Some(is_allowed) = screen_allowed(caller, target) {
             return is_allowed;
+        }
+        if !caller.is_main() && matches!(target, Target::Command(name) if name.starts_with(BROWSER_COMMANDS)) {
+            return false;
         }
         if caller.label.starts_with(DESK_PREFIX) {
             return desk_allowed(caller, target);
@@ -380,6 +386,8 @@ mod tests {
             "voice:say",
             "voice:sample",
             "screen:image",
+            "browser:view",
+            "browser:open",
         ] {
             assert!(contract.channel(refused).is_some(), "{refused}");
             assert!(!g.allowed(&small_chat(), Target::Command(refused)), "{refused}");
@@ -413,7 +421,7 @@ mod tests {
     }
 
     #[test]
-    fn the_main_window_and_the_detached_ones_have_everything_but_the_picture_of_the_screen() {
+    fn the_main_window_and_the_detached_ones_have_everything_but_the_picture_of_the_screen_and_the_browser() {
         let (g, contract) = (guard(), crate::Contract::embedded());
         g.register_detached("detached-abc");
         let refused = |label: &str| -> Vec<Target> {
@@ -422,7 +430,10 @@ mod tests {
         };
         let own = ["screen:cancel", "screen:done", "screen:image", "screen:ready"].map(Target::Command);
         assert_eq!(refused("main"), own);
-        assert_eq!(refused("detached-abc"), [&own[..], &[Target::Command("screen:take")]].concat());
+        let browser: Vec<Target> =
+            contract.channels.keys().filter(|name| name.starts_with("browser:")).map(|name| Target::Command(name)).collect();
+        assert_eq!(browser.len(), 13);
+        assert_eq!(refused("detached-abc"), [&browser[..], &own[..], &[Target::Command("screen:take")]].concat());
     }
 
     #[test]
