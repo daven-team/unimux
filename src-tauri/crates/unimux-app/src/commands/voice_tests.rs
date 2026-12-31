@@ -209,9 +209,41 @@ async fn the_list_of_microphones_takes_no_sound_and_no_model() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn an_answer_is_read_aloud_without_a_microphone_and_without_the_model_that_hears() {
+    let app = app(Value::Null);
+    assert_eq!(app.ask(MAIN, "open", vec![json!("read")]).await, fault("missing"));
+    assert_eq!(app.ask(MAIN, "prepare", vec![json!("read")]).await, json!({ "ok": true }));
+    let ready: Vec<Pack> =
+        app.ctx.voice.shelf().status().packs.iter().filter(|p| p.state == PackState::Ready).map(|p| p.id).collect();
+    assert_eq!(ready, [Pack::Supertonic]);
+    let session = app.ask(MAIN, "open", vec![json!("read")]).await["session"].clone();
+    let part = json!({ "text": "Gotowe.", "language": "pl" });
+    let say = async || app.ask(MAIN, "say", vec![session.clone(), part.clone()]).await;
+    assert_eq!(say().await["ok"], true);
+    assert_eq!(app.ctx.voice.sessions.window(), None, "the page may not open the microphone");
+    assert_eq!(app.feed(&session, 10).await, fault("gone"));
+    assert_eq!(app.ask(MAIN, "hear", vec![session.clone()]).await, fault("gone"));
+    // It has the one place, and its files stay.
+    assert_eq!(app.open(MAIN, "dictation").await, fault("busy"));
+    assert_eq!(app.ask(MAIN, "remove", vec![json!("supertonic-3")]).await, fault("busy"));
+    let hushed = async {
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        app.ask(MAIN, "hush", vec![session.clone()]).await;
+    };
+    assert_eq!(tokio::join!(say(), hushed).0, fault("cancelled"));
+    let closed = async {
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        app.ask(MAIN, "close", vec![session.clone()]).await;
+    };
+    assert_eq!(tokio::join!(say(), closed).0, fault("cancelled"), "nobody waits for the rest of the sentence");
+    assert_eq!(say().await, fault("gone"));
+    assert_eq!(app.open(MAIN, "dictation").await["ok"], true);
+}
+
+#[tokio::test(start_paused = true)]
 async fn each_window_may_do_its_part() {
     let app = app(Value::Null);
-    for what in ["talk", "microphones"] {
+    for what in ["talk", "microphones", "read"] {
         assert!(is_refused(app.call(DESK_CHAT, "open", vec![json!(what)], None).await), "{what}");
     }
     assert!(is_refused(app.call(DESK_CHAT, "fetch", vec![json!("supertonic-3")], None).await));

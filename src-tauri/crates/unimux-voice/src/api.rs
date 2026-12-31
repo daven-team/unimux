@@ -15,7 +15,7 @@ pub const MAX_SPEECH_MS: u32 = 5 * 60 * 1000;
 pub const KEPT_BEFORE_MS: u32 = 500;
 /// The longest text of one [`Say`], in characters.
 pub const MAX_SAY: usize = 600;
-/// The session of a sample of a voice: it is never opened.
+/// The session of what is said outside of a conversation, a sample of a voice or an answer that is read aloud: it is never opened.
 pub const SAMPLE: u64 = 0;
 /// The language of a speech when nobody says which: the model finds out by itself.
 pub const AUTO: &str = "auto";

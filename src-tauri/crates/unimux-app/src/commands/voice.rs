@@ -162,7 +162,7 @@ async fn open(ctx: Arc<AppContext>, call: Call) -> Result<Reply, IpcError> {
 fn hearing(ctx: &AppContext, call: &Call) -> Result<Result<u64, Fault>, IpcError> {
     let id = call.arg_as::<u64>(0)?;
     Ok(match ctx.voice.sessions.of(id, &call.caller.label) {
-        Ok(Use::Microphones) => Err(Fault::Gone),
+        Ok(what) if !what.hears() => Err(Fault::Gone),
         answer => answer.map(|_| id),
     })
 }
@@ -213,17 +213,23 @@ async fn say(ctx: Arc<AppContext>, call: Call) -> Result<Reply, IpcError> {
         return Err(call.fail("no text to say"));
     }
     let id = call.arg_as::<u64>(0)?;
-    if ctx.voice.sessions.of(id, &call.caller.label) != Ok(Use::Talk) {
-        return Ok(refused(Fault::Gone).into());
-    }
+    let session = match ctx.voice.sessions.of(id, &call.caller.label) {
+        Ok(Use::Talk) => id,
+        // Nothing hears, so the engine has no session for it: that would load the model that does.
+        Ok(Use::Read) => SAMPLE,
+        _ => return Ok(refused(Fault::Gone).into()),
+    };
     let settings = Settings::of(&ctx);
-    let say = Say { session: id, text, language, speaker: speaker_of(part, settings.speaker), speed: settings.speed };
+    let say = Say { session, text, language, speaker: speaker_of(part, settings.speaker), speed: settings.speed };
     Ok(sound(session::answered(&ctx, id, ctx.voice.engine().say(say).await)))
 }
 
 async fn hush(ctx: Arc<AppContext>, call: Call) -> Result<Reply, IpcError> {
-    if let Ok(id) = hearing(&ctx, &call)? {
-        ctx.voice.engine().hush(id);
+    let id = call.arg_as::<u64>(0)?;
+    match ctx.voice.sessions.of(id, &call.caller.label) {
+        Ok(Use::Read) => ctx.voice.engine().hush(SAMPLE),
+        Ok(what) if what.hears() => ctx.voice.engine().hush(id),
+        _ => {}
     }
     Ok(Value::Null.into())
 }
