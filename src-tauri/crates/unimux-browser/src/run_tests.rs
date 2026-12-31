@@ -672,6 +672,19 @@ async fn a_form_that_a_script_submits_is_asked_about_without_any_typed_text() {
     assert_eq!(answer_of(&tab, 1), Some(false));
 }
 
+/// The panel tells what is done, and nothing of what the user is still asked about.
+#[tokio::test(start_paused = true)]
+async fn what_waits_for_a_yes_is_no_step_yet() {
+    let lab = Lab::at(SHOP, vec![in_form(button("Buy"), "https://shop.test/buy")]).await;
+    let browsers = lab.browsers.clone();
+    let seen: Arc<Mutex<Vec<StepKind>>> = Arc::default();
+    let shown = seen.clone();
+    let user = User::says(&[Said::Yes]).while_asked(move |_| shown.lock().push(browsers.view("t").unwrap().step.unwrap().kind));
+    lab.run(&user, Level::Full, click(1)).await.unwrap();
+    assert_eq!(*seen.lock(), [StepKind::Opened]);
+    assert_eq!(lab.browsers.view("t").unwrap().step.unwrap().kind, StepKind::Pressed);
+}
+
 #[tokio::test(start_paused = true)]
 async fn the_yes_to_a_button_is_for_its_form_and_not_for_a_hop_to_somebody_else() {
     let lab = Lab::at(SHOP, vec![in_form(button("Search"), "https://shop.test/find")]).await;

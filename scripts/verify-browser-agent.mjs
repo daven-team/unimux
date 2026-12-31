@@ -44,7 +44,7 @@ const SHOP = `http://127.0.0.1:${server.address().port}/`;
 async function main() {
   const scenario = join(root, 'works.jsonl');
   writeFileSync(scenario, `${js({ phase: 'turn', n: '*', steps: [{ text: 'Szukam paproci do ciemnego pokoju.' }, { sleepMs: 600000 }, { end: {} }] })}\n`);
-  const seed = seedChatApp(root, { settings: { language: 'pl', agentModeIntroDismissed: true, agentModeNoticeSeen: true, appMode: 'agent' } });
+  const seed = seedChatApp(root, { settings: { language: 'pl', agentModeIntroDismissed: true, agentModeNoticeSeen: true, appMode: 'agent', shortcuts: { 'palette.open': 'F8' } } });
   desktop = new OwnDesktop();
   const app = await startChatApp(seed, { desktop, env: { UNIMUX_FAKE_SCENARIO_FILE: scenario, MC_FEATURES: 'agentMode=on,agentBrowser=on' }, onChild: (c) => { child = c; } });
   const { page, ui } = app;
@@ -87,8 +87,8 @@ async function main() {
     const main = all.filter((one) => one.process === pid).sort((a, b) => b.place[2] * b.place[3] - a.place[2] * a.place[3])[0];
     const inside = await desktop.ask('children', main.window);
     const place = inside.findIndex((one) => one.class === 'UnimuxBrowser' && one.visible);
-    const from = inside.find((one) => one.class === 'WRY_WEBVIEW' || one.class.startsWith('Chrome_WidgetWin'))?.place ?? main.place;
-    return { page: inside[place], under: inside.slice(place + 1), from, all: inside };
+    const from = inside.find((one) => one.class === 'WRY_WEBVIEW').place;
+    return { page: inside[place], input: inside.slice(place + 1).find((one) => one.class === 'Chrome_WidgetWin_1'), from, all: inside };
   };
   /** Both themes, with the page where it is. */
   const shots = async (name) => {
@@ -163,15 +163,30 @@ async function main() {
   doing = agent('look').finally(() => { isDone = true; });
   for (const scale of [1, 1.5]) {
     await size(scale);
-    const { page: there, under } = await windows();
-    const target = under.filter((one) => one.class.startsWith('Chrome_') && one.visible).at(-1) ?? there;
+    const { page: there, input } = await windows();
     const [x, y] = [Math.round(there.place[2] / 2), 60];
     const before = came.length;
-    await desktop.ask('click', target.window, x, y);
+    await desktop.ask('click', input.window, x, y);
     const word = await until(() => came.slice(before).find((one) => one.startsWith('GET /pressed')));
     const told = new URLSearchParams(word?.split('?')[1]);
-    expect(word && Math.abs(told.get('x') * scale - x) <= 2 && Math.abs(told.get('y') * scale - y) <= 2 && Number(told.get('scale')) === scale, `at ${scale * 100} % a press of the user lands where they pointed`, { word, x, y, target });
+    expect(word && Math.abs(told.get('x') * scale - x) <= 2 && Math.abs(told.get('y') * scale - y) <= 2 && Number(told.get('scale')) === scale, `at ${scale * 100} % a press of the user lands where they pointed`, { word, x, y, input });
   }
+  // Keys that come by messages have no Ctrl, so the palette is on a key of its own here.
+  const pressKey = async (key) => { const { input } = await windows(); await desktop.ask('post', input.window, 0x100, key, 1); await desktop.ask('post', input.window, 0x101, key, 0xc0000001 | 0); };
+  const isOpen = () => page.evaluate('window.__mc.useStore.getState().ui.palette === true');
+  /** Which window has the keyboard: the page's or the app's. */
+  const hasPage = async () => { const { page: there, all } = await windows(); const { focus } = await desktop.ask('keys', there.window); return all.slice(0, all.findIndex((one) => one.class === 'WRY_WEBVIEW')).some((one) => one.window === focus && one.place.join() === there.place.join()); };
+  expect(await hasPage(), 'after the press the page has the keyboard');
+  await pressKey(0x77);
+  expect(await until(isOpen) && !(await hasPage()), 'a shortcut of the app pressed in the page opens the palette, and the window has the keyboard');
+  await ui.press('Escape', 27);
+  await until(async () => !(await isOpen()));
+  await size(1);
+  await page.evaluate(`document.querySelector(${js(tid('browser-page'))}).focus(), true`);
+  expect(await until(hasPage), 'the keyboard goes into the page from the panel');
+  for (let i = 0; i < 4; i++) { await pressKey(0x09); await sleep(150); }
+  const after = await page.evaluate(`({ id: document.activeElement?.dataset.testid ?? document.activeElement?.tagName, isPage: document.activeElement?.dataset.testid === 'browser-page' })`);
+  expect(!(await hasPage()) && !after.isPage && after.id !== 'BODY', 'Tab leaves the page at its end for the next button of the panel', after);
   expect(!isDone, 'the agent waits while the user has the page');
   await size(1);
   await shots('taken');

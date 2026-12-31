@@ -315,7 +315,6 @@ impl Browsers {
             let mut now = chat.now.lock();
             now.level = Some(run.call.level);
             now.is_running = true;
-            now.step = Some(run.step.lock().clone());
         }
         self.get_ready(chat).await?;
         self.tell(&chat.thread);
