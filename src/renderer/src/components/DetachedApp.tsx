@@ -20,6 +20,7 @@ import { chosenLanguage, loadLanguage, tr, useI18n } from '../i18n';
 import { reportError } from '../errorReport';
 import { initNotices, showNotices } from '../notices';
 import { useShortcuts } from '../shortcuts';
+import { trackUsedCells } from '../previousCell';
 import { useAppliedAppearance } from '../appearanceHooks';
 import { initSsh } from '../ssh';
 import { initPromptQueue } from '../promptQueue';
@@ -153,6 +154,7 @@ async function boot(): Promise<void> {
   setUi({ focusedCellId: tab?.cells[0]?.id ?? null });
   // 1.0.9: this window's cells report what they wait for; the main window lists them.
   initWaitTracking();
+  trackUsedCells();
   initTurnTracking();
 }
 

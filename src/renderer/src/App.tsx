@@ -12,6 +12,7 @@ import { noteThreadOnDesk } from './agent/threadIndex';
 import { initAgentPrompt } from './agentPrompt';
 import { followCells, knownStatuses } from './statusFollow';
 import { initWaitTracking, revealCell } from './waiting';
+import { trackUsedCells } from './previousCell';
 import { initTurnTracking } from './turnTimer';
 import { initOpenFromOs } from './openFromOs';
 import { initNotices, showNotices } from './notices';
@@ -298,6 +299,7 @@ async function bootRest(mcpInfo: Awaited<ReturnType<typeof window.mc.getMcpInfo>
   bootStep(initAgentPrompt);
   // 1.0.9: what the cells wait for (the "Czeka na Ciebie" list), this window's and the detached windows'.
   bootStep(initWaitTracking);
+  bootStep(trackUsedCells);
   bootStep(initTurnTracking);
 }
 

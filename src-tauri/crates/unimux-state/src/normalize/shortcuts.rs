@@ -29,7 +29,7 @@ const fn def(id: &'static str, scope: Scope, default: Option<&'static str>, rebi
 }
 
 use Scope::*;
-const DEFS: [Def; 60] = [
+const DEFS: [Def; 65] = [
     def("palette.open", Global, Some("Mod+K"), true),
     def("palette.openAlt", Global, Some("Mod+Shift+P"), true),
     def("modal.save", Modal, Some("Mod+Enter"), true),
@@ -89,6 +89,11 @@ const DEFS: [Def; 60] = [
     def("terminal.paste", TerminalPassthrough, Some("Mod+V"), false),
     def("terminal.pasteShift", TerminalPassthrough, Some("Mod+Shift+V"), false),
     def("terminal.zoom", TerminalPassthrough, None, false),
+    def("terminals.search", Global, None, true),
+    def("cell.previous", Global, None, true),
+    def("terminal.copyLast", Cell, None, true),
+    def("terminal.prevCommand", Cell, None, true),
+    def("terminal.nextCommand", Cell, None, true),
     // 1.3.0: the Agent / CLI mode switch of the title bar; last, as in SHORTCUTS.
     def("mode.toggle", Global, Some("Mod+Shift+A"), true),
     def("voice.dictate", Global, Some("Mod+Shift+Y"), false),
@@ -508,6 +513,14 @@ mod tests {
         // Ctrl+Alt+letter is AltGr on Windows (reserved), so a free Ctrl+Shift combo stands in for a user's key.
         let raw = json!({ "mode.toggle": "Ctrl+Shift+J" });
         assert_eq!(normalize_overrides(Some(&raw), Platform::Win32), json!({ "mode.toggle": "Ctrl+Shift+J" }));
+    }
+
+    #[test]
+    fn a_key_for_an_action_that_has_none_is_kept() {
+        for id in ["terminals.search", "cell.previous", "terminal.copyLast", "terminal.prevCommand", "terminal.nextCommand"] {
+            let raw = json!({ id: "Ctrl+Shift+J" });
+            assert_eq!(normalize_overrides(Some(&raw), Platform::Win32), raw);
+        }
     }
 
     #[test]

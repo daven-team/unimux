@@ -21,6 +21,8 @@ import type { SshStatsRun } from '../../../shared/sshBar';
 import { EMPTY_CWD, parseOsc7, parseOsc99, trackOsc7, trackOsc99, type CwdTrack } from '../../../shared/remoteCwd';
 import { inputModesOff, isMouseReport, MouseFloodGuard, terminalModeReset } from '../../../shared/termReset';
 import { encodeWin32Key } from '../../../shared/win32input';
+import { CommandMarks } from './commandMarks';
+import { linksAt, recentLinks } from './terminalAddresses';
 import { mayAnswer, permissionAsk, permissionKeys, showsCommand, type PermissionAnswer, type PermissionCellState } from '../../../shared/permissionAction';
 import { tr } from '../i18n';
 import { confirmTerminalLink } from '../terminalLinks';
@@ -135,6 +137,8 @@ interface Entry {
   fitBox?: string;
   /** >0 while replayed history is being parsed: terminal query replies must not reach the pty. */
   replaying: number;
+  /** The commands of the shell in it: jumping between them, copying what the last one printed. */
+  commands: CommandMarks;
   /** Where the left button went down: a press that moved on selected something and opens no link. */
   pressedAt?: { x: number; y: number };
   /** 1.0.7: the prompt marks seen in the replay being parsed (the last one, a C among them, the prompts), see replayedMarks. */
@@ -730,6 +734,8 @@ class TerminalManager {
     term.loadAddon(fit);
     term.loadAddon(new Unicode11Addon());
     term.unicode.activeVersion = '11';
+    // After xterm's own links (OSC 8), which win where both see one.
+    term.registerLinkProvider({ provideLinks: (row, found) => found(linksAt(term, row).map(({ url, range }) => ({ text: url, range, activate: (event) => openLink(event, url) }))) });
     term.open(host);
     // Measured and opened: from now on it waits out of the layout until a cell shows it.
     this.parking.appendChild(host);
@@ -739,7 +745,7 @@ class TerminalManager {
 
     const entry: Entry = {
       id: cellId, term, fit, look, webgl: null, shownAt: 0, createdAt: performance.now(), outputAt: undefined, webglChangedAt: undefined, webglBlockedUntil: undefined, webglGl: null, webglGrantedAt: -Infinity, webglLosses: 0, host, tracker: new StatusTracker(), win32: false, agent: opts.agent,
-      codex: opts.codex === true, approximate: opts.approximate === true, idleMs: opts.idleMs, scanner: new FailureScanner(), guard: new MouseFloodGuard(), infer: new AgentInference(window.mc.platform === 'win32' && opts.remote !== true), attachedTo: null, resizeObs: null, replaying: 0, replayMarks: null, refitAfterReplay: false, ptyLive: false, lastSize: { cols: term.cols, rows: term.rows },
+      codex: opts.codex === true, approximate: opts.approximate === true, idleMs: opts.idleMs, scanner: new FailureScanner(), guard: new MouseFloodGuard(), commands: new CommandMarks(term), infer: new AgentInference(window.mc.platform === 'win32' && opts.remote !== true), attachedTo: null, resizeObs: null, replaying: 0, replayMarks: null, refitAfterReplay: false, ptyLive: false, lastSize: { cols: term.cols, rows: term.rows },
       parkedSelection: null, applySelection: null, remote: opts.remote === true, addon: null, askEpoch: 0,
       // No scrollbar syncs (and no frames for them) while nobody sees it: a minimized window or a terminal parked off any cell
       // (`entry` is read at sync time, after it is built). attach() and setWindowShown resume it.
@@ -835,6 +841,7 @@ class TerminalManager {
       const mark = parseShellMark(payload);
       // The program that wanted to hear of the ground is gone, maybe without a word: a prompt would print the report.
       if (mark?.kind === 'D') entry.followsGround = false;
+      if (mark) entry.commands.mark(mark.kind);
       if (mark && entry.replaying === 0) {
         this.setStatus(entry, () => entry.tracker.shellMark(mark.kind, performance.now(), mark.code), 'shell');
         // The shell's prompt back during a start: the CLI ended (the lines are read before the prompt is drawn).
@@ -1550,6 +1557,7 @@ class TerminalManager {
       setTimeout(() => { for (const e of this.entries.values()) if (e.attachedTo) this.queueFit(e); }, 0);
     }, { once: true });
   }
+
   /** The remainder of a row lies above and below the terminal, not only below it. A shift: the fit does not see it. */
   private spreadRows(e: Entry, height: number): void {
     const cell = (e.term as unknown as { _core?: { _renderService?: { dimensions?: { css?: { cell?: { height?: number } } } } } })._core?._renderService?.dimensions?.css?.cell?.height;
@@ -1670,6 +1678,17 @@ class TerminalManager {
   xterm(cellId: string): Terminal | undefined {
     this.flushFits();
     return this.entries.get(cellId)?.term;
+  }
+
+  /** The commands of the shell in a cell (terminals/commandMarks.ts). */
+  commands(cellId: string): CommandMarks | undefined {
+    return this.entries.get(cellId)?.commands;
+  }
+
+  /** The web addresses in the newest lines of a cell, the newest first. */
+  links(cellId: string): string[] {
+    const term = this.entries.get(cellId)?.term;
+    return term ? recentLinks(term) : [];
   }
 
   isFocused(cellId: string): boolean {
