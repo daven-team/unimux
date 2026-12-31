@@ -90,7 +90,7 @@ const NEW_SETTINGS = {
   appearance: { cellGap: 14, density: 'compact', theme: 'light' },
   mcpServers: [{ id: 'qa-server', name: 'qa', transport: 'stdio', command: 'qa-mcp', args: ['--stdio'], secretEnv: ['QA_TOKEN'], enabled: true, scope: {} }],
   memberWorktrees: false,
-  computerControl: false,
+  computerUse: true,
   agentBrowser: false,
   browserSearch: 'google',
   dashboardScriptsPaused: true,

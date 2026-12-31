@@ -102,19 +102,21 @@ function File({ file: { path, text, bytes, truncated, binary } }: { file: AppAsk
 
 /** What the card reads out with its title: the rest of the question, what is said to it and what would be typed. */
 export function describedIds(app: AppAsk, moreId: string, tr: Tr): string | undefined {
-  const { lines, notes = [], input } = app;
-  const parts = [...(isLong(app, tr) ? [`${moreId}-question`] : []), ...(lines.length > 0 ? [moreId] : []), ...notes.map((_, i) => `${moreId}-note${i}`), ...(input ? [`${moreId}-input`] : [])];
+  const { lines, notes = [], input, picture } = app;
+  const [given, about] = [input ? [`${moreId}-input`] : [], notes.map((_, i) => `${moreId}-note${i}`)];
+  const parts = [...(isLong(app, tr) ? [`${moreId}-question`] : []), ...(lines.length > 0 ? [moreId] : []), ...(picture ? [...given, ...about] : [...about, ...given])];
   return parts.length > 0 ? parts.join(' ') : undefined;
 }
 
 /** `moreId`: the element with the other questions; the ids of the other parts begin with it ({@link describedIds}). */
 export function AppQuestion({ app, moreId }: { app: AppAsk; moreId?: string }) {
   const { tr } = useI18n();
-  const { titleKey, params, lines, notes = [], files = [], diff, prompt, agents } = app;
+  const { titleKey, params, lines, notes = [], files = [], diff, prompt, agents, picture } = app;
   const input = useMemo(() => app.input ?? {}, [app]);
   const command = commandOf({ key: titleKey, params }, input);
   const rest = useMemo(() => restOf(app, input), [app, input]);
   const short = useMemo(() => (rest.length > 0 ? linesOf(Object.fromEntries(rest)) : null), [rest]);
+  const given = rest.length > 0 && <div id={moreId && `${moreId}-input`}>{short ? <InputLines lines={short} /> : <InputFields fields={rest} />}</div>;
   return (
     <>
       {isLong(app, tr) && <div id={moreId && `${moreId}-question`} className="chat-request__text">{appQuestion(app, tr)}</div>}
@@ -124,6 +126,9 @@ export function AppQuestion({ app, moreId }: { app: AppAsk; moreId?: string }) {
           {lines.map((line, i) => <div key={i} className="chat-request__text">{visibleText(sentence(line, input, tr))}</div>)}
         </div>
       )}
+      {/* What would be typed stands over the place it goes to. */}
+      {picture && given}
+      {picture && <img className="chat-request__picture" src={`data:${picture.mimeType};base64,${picture.data}`} width={picture.width} height={picture.height} alt={visibleText(tr('Część okna programu „{program}” z zaznaczonym miejscem, którego dotyczy pytanie', { program: params.program ?? '' }))} draggable={false} />}
       {notes.map((note, i) => <div key={i} id={moreId && `${moreId}-note${i}`} className="chat-request__text">{visibleText(tr(note.key as MessageKey, note.params))}</div>)}
       {diff && <Diff text={diff} />}
       {agents && <TeamAgents agents={agents} />}
@@ -134,7 +139,7 @@ export function AppQuestion({ app, moreId }: { app: AppAsk; moreId?: string }) {
         </div>
       )}
       {files.map((file) => <File key={file.path} file={file} />)}
-      {rest.length > 0 && <div id={moreId && `${moreId}-input`}>{short ? <InputLines lines={short} /> : <InputFields fields={rest} />}</div>}
+      {!picture && given}
     </>
   );
 }

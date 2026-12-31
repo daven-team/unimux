@@ -21,21 +21,19 @@ export interface ControlStep {
   isUnsure?: boolean;
 }
 
-/** One of an agent in a cell, from the log of the control. */
+/** One from the log of the control. */
 export interface LoggedStep extends ControlStep {
   at: number;
-  /** A `data:` address. */
-  picture?: string;
 }
 
 export interface ControlApi {
   /** `null`: this version has no control. */
   status(): Promise<ControlStatus | null>;
-  /** The steps of a control of a cell, by the id of its entry in the activity; empty when they are gone. */
+  /** The steps of a control, by the id of its entry in the activity; empty when they are gone. */
   steps(id: string): Promise<LoggedStep[]>;
 }
 
-/** The activity of a cell that used a program. */
+/** The activity of an agent that used a program. */
 export const CONTROL_ACTION = 'control';
 
 type ToolCall = Extract<ChatItem, { kind: 'toolCall' }>;

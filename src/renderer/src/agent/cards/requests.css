@@ -43,6 +43,9 @@
 .chat-request__lines > div { padding-left: var(--space-7); text-indent: calc(-1 * var(--space-7)); }
 .chat-request__lines dt { display: inline; color: var(--text-secondary); }
 .chat-request__lines dd { display: inline; margin: 0; }
+/* As it is on the screen, or smaller: never blown up. */
+.chat-request__picture { display: block; box-sizing: border-box; width: auto; max-width: 100%; height: auto; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); }
+.chat-request__body > .chat-request__picture { align-self: flex-start; }
 .chat-request__plan:focus-visible { outline: 1px solid var(--focus-line); outline-offset: -1px; box-shadow: var(--focus-ring); }
 .chat-request__diff { overflow: hidden; border-top: none; border-radius: var(--radius-sm); }
 .chat-request__body .chat-diff .git-diff, .chat-request__body .input-field__value { max-height: none; }
