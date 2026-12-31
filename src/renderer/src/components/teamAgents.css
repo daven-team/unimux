@@ -1,6 +1,8 @@
 /* The agents of a team in the question about it (TeamAgents.tsx). */
-.team-agents { display: flex; flex-direction: column; margin: 0 calc(-1 * var(--space-5)); padding: 0; list-style: none; }
+.team-agents { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+/* In line with the words of the question around it. */
+.team-agents .team-agent__line { padding-inline: var(--space-2); }
 .team-agent__job, .team-agent__runs { display: block; }
 .team-agent__job { color: var(--text-primary); }
-.team-agent__body { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-2) var(--space-5) var(--space-4); }
+.team-agent__body { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-2) var(--space-2) var(--space-4); }
 .team-agent__body > p { margin: 0; color: var(--text-secondary); line-height: 1.5; overflow-wrap: anywhere; }

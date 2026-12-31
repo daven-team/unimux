@@ -65,28 +65,25 @@ function Strip({ threadId, rows }: { threadId: string; rows: readonly Row[] }) {
     }
   }
 
-  const toggle = (
-    <Button
-      variant="ghost" size="sm" className="helper-strip__toggle" iconRight={isOpen ? 'chevron-down' : 'chevron-right'} testId="helper-strip-toggle"
-      aria-expanded={toMain ? undefined : isOpen} onClick={() => (toMain ? toMain(threadId).onClick() : setOpen(!isOpen))}
-    >
-      {!isOpen && <AgentAvatarRow agents={agents.map((agent, i) => ({ ...agent, mood: moodOf([threads[i]], agent) }))} />}
-      <span>{title}</span>
-    </Button>
-  );
-
   return (
     <section className={isOpen ? 'helper-strip is-open' : 'helper-strip'} aria-label={title} data-testid="helper-strip">
-      {isOpen ? (
-        <Card
-          padding="none" title={toggle}
-          actions={<Button variant="ghost" size="sm" loading={isStopping} testId="helper-strip-stop-all" onClick={() => void stop()}>{tr('Zatrzymaj wszystkich')}</Button>}
+      <div className="helper-strip__head">
+        <Button
+          variant="ghost" size="sm" className="helper-strip__toggle" iconRight={isOpen ? 'chevron-down' : 'chevron-right'} testId="helper-strip-toggle"
+          aria-expanded={toMain ? undefined : isOpen} onClick={() => (toMain ? toMain(threadId).onClick() : setOpen(!isOpen))}
         >
+          {!isOpen && <AgentAvatarRow agents={agents.map((agent, i) => ({ ...agent, mood: moodOf([threads[i]], agent) }))} />}
+          <span>{title}</span>
+        </Button>
+        {isOpen && <Button variant="ghost" size="sm" loading={isStopping} testId="helper-strip-stop-all" onClick={() => void stop()}>{tr('Zatrzymaj wszystkich')}</Button>}
+      </div>
+      {isOpen && (
+        <Card padding="none" className="helper-strip__card">
           <ul ref={list} className="helper-strip__list">
             {rows.map(([id, isQueued], i) => agents[i] && <HelperLine key={id} id={id} isQueued={isQueued} agent={agents[i]} onStop={() => void stop(id)} />)}
           </ul>
         </Card>
-      ) : toggle}
+      )}
     </section>
   );
 }

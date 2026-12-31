@@ -31,7 +31,7 @@ function Agent({ agent }: { agent: AppAskAgent }) {
   return (
     <li className="team-agent" data-testid={`team-agent-${file}`}>
       <ItemButton
-        media={<AgentAvatar agent={{ provider, builtin: false, face: faceOf(icon, file, description), color: faceColor(color ?? null, null, file) }} size="md" />}
+        className="team-agent__line" media={<AgentAvatar agent={{ provider, builtin: false, face: faceOf(icon, file, description), color: faceColor(color ?? null, null, file) }} size="md" />}
         title={visibleText(name)} description={<>{job && <span className="team-agent__job">{visibleText(job)}</span>}<span className="team-agent__runs">{visibleText(runs)}</span></>}
         aria-expanded={isOpen} aria-controls={isOpen ? body : undefined} onClick={() => setOpen(!isOpen)}
       />

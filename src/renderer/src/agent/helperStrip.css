@@ -1,9 +1,10 @@
-/* The agents that work for a chat (HelperStrip.tsx): a line above the message field, which opens to the list. */
-.helper-strip { display: flex; flex: 0 1000 auto; flex-direction: column; box-sizing: border-box; min-height: var(--control-h-sm); font-size: var(--text-md); }
+/* The agents that work for a chat (HelperStrip.tsx): a line above the message field, and under it their list once it is open. */
+.helper-strip { display: flex; flex: 0 1000 auto; flex-direction: column; gap: var(--space-2); box-sizing: border-box; min-height: var(--control-h-sm); font-size: var(--text-md); }
 .helper-strip.is-open { min-height: 70px; }
-.helper-strip:not(.is-open) > .helper-strip__toggle { align-self: flex-start; }
-.helper-strip__toggle { max-width: 100%; }
+.helper-strip__head { display: flex; flex: none; align-items: center; justify-content: space-between; gap: var(--space-4); min-width: 0; }
+.helper-strip__toggle { min-width: 0; }
 .helper-strip__toggle > .ui-button__label { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
 .helper-strip__toggle .ui-button__label > span:last-child { overflow: hidden; text-overflow: ellipsis; }
-.helper-strip__list { display: flex; flex-direction: column; max-height: 30vh; margin: 0; padding: 0 var(--space-2) var(--space-2); overflow-y: auto; list-style: none; }
+.helper-strip__card { flex: 0 1 auto; min-height: 0; }
+.helper-strip__list { display: flex; flex-direction: column; box-sizing: border-box; max-height: 30vh; margin: 0; padding: var(--space-2); overflow-y: auto; list-style: none; }
 .helper-strip__item { display: flex; flex: none; align-items: center; gap: var(--space-1); }
