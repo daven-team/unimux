@@ -358,7 +358,7 @@ describe('composer of a thread', () => {
   });
 
   it('sends into the conversation while the agent works, or later when the user says so', async () => {
-    const rows = ['Attach files', 'Ask about your screen', 'Use a skill', 'Side questionWait for the agent’s first answer.', 'New chat'];
+    const rows = ['Attach files', 'Ask about your screen', 'Use a skill', 'Side questionWait for the agent’s first answer.', 'New thread'];
     await write('x');
     expect(await plus()).toEqual(rows);
     await work();

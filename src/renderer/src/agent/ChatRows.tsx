@@ -15,6 +15,7 @@ import { AgentAvatar, AgentAvatarPair } from './AgentAvatar';
 import { moodOf, nameOfAgent } from './agentDirectory';
 import { openThread, renameThread, useAgent, useAgentUi } from './agentUi';
 import { ListRow, RowState } from './ListRow';
+import { shownTitle as shownTitleOf } from './machineLine';
 import { useInProject } from './NeedsGroup';
 import { RenameField } from './RenameField';
 import { useThreadTitle } from './threadMarks';
@@ -133,10 +134,11 @@ export function NeedChatRow({ row, threads, questions, now }: {
   );
 }
 
-/** One chat of an agent that has several, or of those behind a click. `isAlone`: it does not stand under its agent, so it says whose it is and of which project. */
-export function SubChatRow({ thread, now, level = 2, isAlone = false, project }: { thread: ChatThread; now: number; level?: number; isAlone?: boolean; project?: string }) {
+/** One chat of an agent that has several, or of those behind a click. `isAlone`: it does not stand under its agent, so it says whose it is and of which project. `isFound`: a search found it by its own title. */
+export function SubChatRow({ thread, now, level = 2, isAlone = false, isFound = false, project }: { thread: ChatThread; now: number; level?: number; isAlone?: boolean; isFound?: boolean; project?: string }) {
   const { tr, language } = useI18n();
-  const title = useThreadTitle()(thread);
+  const called = useThreadTitle()(thread);
+  const title = isFound && shownTitleOf(thread) || called;
   const agent = useAgent(thread.agentRef, thread.provider);
   const inProject = useInProject();
   const shownTitle = isAlone ? inProject(thread.projectId, `${agent.name}: ${title}`) : title;

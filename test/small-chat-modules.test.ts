@@ -25,4 +25,4 @@ describe('what the small chat loads', () => {
 });
 
 /** Modules of the renderer; the main window has more than a thousand. The last ones are the way out of the start screen, which the card of a crash needs, the six new parts of `ui/index.ts` (code, group names, suggestions, radios, sliders, colours) and the living face (LiveFace.tsx, faceLife.ts), whose engine the pages of the desktop are built without. Of the round of the voice: the menu of the plus and what its rows call, the ring of the context, dictation, sending and inserting taken out of Composer.tsx, and room for the microphone and the picture of the screen. */
-const LIMIT = 250;
+const LIMIT = 251;

@@ -127,6 +127,7 @@ export function startFromDraft(
   let left: DraftThread | null = null;
   return startThread(draft, input, {
     choice: isFile ? {} : { model, effort },
+    ...(isInBackground && { asThread: { waits: false } }),
     run: (call) => (isInBackground ? withFolderTrust(call) : withFirstSteps({ key: draftKey(draft), provider: runsOn, place: { projectId, provider: runsOn } }, call)),
     onOpen(id) {
       const now = useAgentUi.getState();

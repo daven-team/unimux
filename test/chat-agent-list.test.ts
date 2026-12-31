@@ -45,7 +45,7 @@ const load = (path: string) => import(/* @vite-ignore */ src + path);
 let React: any; let store: any; let ui: any; let files: any; let split: any; let Main: any; let List: any; let ChatTab: any; let MenuHost: any; let openAgentDraft: any; let RightPanel: any;
 let mounted: Mounted;
 const listeners: Record<string, Array<(change: any) => void>> = {};
-const start = vi.fn(); const visible = vi.fn(); const read = vi.fn(); const send = vi.fn(); const list = vi.fn(async () => [] as object[]); const rename = vi.fn();
+const start = vi.fn(); const visible = vi.fn(); const read = vi.fn(); const send = vi.fn(); const list = vi.fn(async () => [] as object[]); const rename = vi.fn(); const archive = vi.fn();
 let providerRows: object[] = [];
 
 const view = (id: string, displayName: string, o: object = {}) => ({ id, displayName, status: 'connected', enabled: true, signedIn: true, agentReady: true, installMethods: [], runningSessions: 0, updatable: true, ...o });
@@ -60,7 +60,7 @@ beforeAll(async () => {
       platform: 'win32',
       features: async () => ({ agentMode: true }),
       on: (channel: string, cb: (change: unknown) => void) => { (listeners[channel] ??= []).push(cb); return () => { listeners[channel] = listeners[channel].filter((l) => l !== cb); }; },
-      chat: { start, visible, read, send, list, rename, models: async () => ({ source: 'none', models: [] }) },
+      chat: { start, visible, read, send, list, rename, archive, models: async () => ({ source: 'none', models: [] }) },
       providers: { list: async () => providerRows, secretNames: async () => [] },
       ledger: { costs: async () => ({}), report: async () => ({ toDay: '', series: [], totals: { tokens: 0 } }) },
       routines: { list: async () => [] },
@@ -85,6 +85,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   for (const f of [start, visible, send]) f.mockReset();
   rename.mockReset().mockResolvedValue({ ok: true });
+  archive.mockReset();
   send.mockResolvedValue({ ok: true });
   read.mockReset().mockImplementation(async (threadId: string) => ({ ok: true, page: { threadId, events: [], cursor: null, hasOlder: false, wireSeq: 0 } }));
   providerRows = [view('claude', 'Claude'), view('codex', 'Codex', { agentReady: false, signedIn: false })];
@@ -252,19 +253,19 @@ describe('agent list', () => {
     expect(await axeViolations(q('agent-list'))).toEqual([]);
   });
 
-  it('goes back from an empty chat to the one chat of the agent, which has no row but that of the agent', async () => {
-    await have(t('kept'));
+  it('goes back from an empty thread to the main chat of the agent, which has no row but that of the agent', async () => {
+    await have(t('kept', { isMain: true }));
     await click(q('agent-item-builtin-claude'));
     await act(async () => { ui.openDraft('builtin:claude'); });
     expect(items('thread-item-')).toEqual([]);
     await click(q('agent-item-builtin-claude'));
     expect([ui.useAgentUi.getState().visibleThreadId, ui.useAgentUi.getState().draft]).toEqual(['kept', null]);
-    // With more of them each has its row, and the empty chat stays.
+    // A newer thread takes neither the click nor the row; it stands behind one row until it has news.
     await have(t('second', { createdAt: 2, updatedAt: 2 }));
-    await act(async () => { ui.openDraft('builtin:claude'); });
     await click(q('agent-item-builtin-claude'));
-    expect(ui.useAgentUi.getState().draft).not.toBeNull();
-    expect(items('thread-item-').sort()).toEqual(['kept', 'second']);
+    expect([ui.useAgentUi.getState().visibleThreadId, items('thread-item-'), q('thread-older-toggle').textContent]).toEqual(['kept', [], 'Threads (1)']);
+    await have(t('second', { createdAt: 2, updatedAt: 2, unread: 1 }));
+    expect([items('thread-item-'), q('thread-older-toggle')]).toEqual([['second'], null]);
   });
 
   it('renames a thread in its row from its menu, without opening it', async () => {
@@ -289,9 +290,9 @@ describe('agent list', () => {
     expect(ui.useAgentUi.getState().visibleThreadId).toBeNull();
   });
 
-  it('opens the last chat of an agent, or an empty one that starts nothing', async () => {
+  it('opens the main chat of an agent, or an empty one that starts nothing', async () => {
     await act(async () => setCatalogAgents([agent('Tester')]));
-    await have(t('m'), t('s', { updatedAt: 2 }));
+    await have(t('newer', { updatedAt: 9 }), t('s', { updatedAt: 2, isMain: true }));
     await click(q('agent-item-builtin-claude'));
     expect(ui.useAgentUi.getState()).toMatchObject({ visibleThreadId: 's', draft: null, selectedAgentRef: 'builtin:claude' });
     expect(visible).toHaveBeenLastCalledWith('s');
@@ -301,15 +302,15 @@ describe('agent list', () => {
     expect(q('agent-item-project-p-tester').getAttribute('aria-selected')).toBe('true');
     expect(visible).toHaveBeenLastCalledWith(null);
     expect(start).not.toHaveBeenCalled();
-    // The plus of the row is the chat after the first one.
+    // The plus of the row is a thread beside the main chat.
     await click(q('agent-item-builtin-claude-plus'));
     expect(ui.useAgentUi.getState().draft.agentRef).toBe('builtin:claude');
   });
 
-  it('folds chats with the keyboard and the archived ones apart', async () => {
-    await have(t('m'), t('n', { updatedAt: 2 }), t('old', { archived: true }));
+  it('folds the quiet threads with the keyboard and the archived ones apart', async () => {
+    await have(t('main', { isMain: true }), t('m'), t('n', { updatedAt: 2 }), t('old', { archived: true }));
     const row = q('agent-item-builtin-claude');
-    expect(row.getAttribute('aria-expanded')).toBe('false');
+    expect([row.getAttribute('aria-expanded'), items('thread-item-')]).toEqual([null, []]);
     await press(row, 'ArrowRight');
     expect([row.getAttribute('aria-expanded'), items('thread-item-')]).toEqual(['true', ['n', 'm']]);
     expect(q('thread-archived-toggle').textContent).toBe('Archive (1)');
@@ -342,6 +343,8 @@ describe('agent list', () => {
     await press(document.querySelector('[role="menu"]')!, 'Escape');
     await click(row);
     expect(ui.useAgentUi.getState()).toMatchObject({ visibleThreadId: 'Login', draft: null });
+    expect(q('thread-older-toggle').textContent).toBe('Threads (1)');
+    await press(row, 'ArrowRight');
     expect(q('thread-item-Prices')).not.toBeNull();
     expect(q('chat-agent').textContent).toBe('reviewer');
     expect(await axeViolations(q('agent-list'))).toEqual([]);
@@ -450,10 +453,32 @@ describe('chat view', () => {
     known.push('fresh');
     await typeInto(q('chat-composer') as HTMLTextAreaElement, 'hello');
     await press(q('chat-composer'), 'Enter');
-    expect(start).toHaveBeenCalledWith({ threadId: expect.any(String), agentRef: 'builtin:claude', projectId: 'p', model: undefined, permission: undefined, initialMessage: { text: 'hello', attachments: [] } });
+    expect(start).toHaveBeenCalledWith({ threadId: expect.any(String), agentRef: 'builtin:claude', projectId: 'p', model: undefined, permission: undefined, initialMessage: { text: 'hello', attachments: [] }, place: 'main' });
     expect(ui.useAgentUi.getState()).toMatchObject({ visibleThreadId: 'fresh', draft: null });
     expect(openTabs()).toEqual(['fresh']);
     expect(document.activeElement).toBe(q('chat-composer'));
+  });
+
+  it('starts a thread beside the main chat of the project, and starts that one over once it is put away', async () => {
+    archive.mockResolvedValue({ ok: true });
+    await have(t('main', { isMain: true }));
+    await act(async () => { ui.openDraft('builtin:claude'); });
+    start.mockResolvedValue({ ok: true, thread: t('fresh', { title: '' }) });
+    known.push('fresh');
+    await typeInto(q('chat-composer') as HTMLTextAreaElement, 'hello');
+    await press(q('chat-composer'), 'Enter');
+    expect(start.mock.lastCall![0].place).toBe('thread');
+    // `/new` typed in the main chat asks nothing; in a thread it leaves everything where it is.
+    const { startNewChat } = await load('agent/newChat');
+    await act(async () => startNewChat('fresh'));
+    expect([archive.mock.calls, ui.useAgentUi.getState().draft.agentRef]).toEqual([[], 'builtin:claude']);
+    await act(async () => { ui.openThread('main'); });
+    await act(async () => startNewChat('main'));
+    expect([archive.mock.calls, ui.useAgentUi.getState().visibleThreadId]).toEqual([[['main', true]], null]);
+    archive.mockResolvedValue({ ok: false, code: 'refused' });
+    await act(async () => { ui.openThread('main'); });
+    await act(async () => startNewChat('main'));
+    expect(ui.useAgentUi.getState().visibleThreadId).toBe('main');
   });
 
   it('keeps the message of a draft that did not start', async () => {

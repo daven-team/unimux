@@ -178,7 +178,7 @@ function MessageBox({ id, field, place, threadId, provider, caps = null, isGroup
     setSlash(false);
     changeContent(id, { text: '' });
     if (command.kind === 'aside') chatHost().openAside?.(chat, command.question || undefined);
-    else if (command.kind === 'new') startNewChat(chat);
+    else if (command.kind === 'new') void startNewChat(chat);
     else void compactChat(chat);
   }
 

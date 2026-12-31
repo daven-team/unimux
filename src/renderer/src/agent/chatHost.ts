@@ -25,6 +25,8 @@ export interface ChatHost {
   openThread(threadId: string): void;
   /** An empty chat with an agent. */
   openDraft(agentRef: string, projectId: string): void;
+  /** Puts a chat away; false when it stayed, which the user was told. The small chat may not: there a new chat is always a thread. */
+  archive?(threadId: string): Promise<boolean>;
   branchThread(threadId: string, fromItemId: string): Promise<void>;
   /** A file on the disk, by its whole path. */
   openFile(path: string): Promise<void>;

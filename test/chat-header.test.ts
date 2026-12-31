@@ -223,12 +223,12 @@ describe('header of a thread', () => {
     expect([q('model-picker').querySelector('[role="listbox"]') !== null, q('model-provider-codex')]).toEqual([true, null]);
   });
 
-  it('begins a new chat with the same agent from "...", after a question; not in a group', async () => {
+  it('starts the main chat over from "...", after a question, and a thread without one; not in a group', async () => {
     const { noteThread } = await import(/* @vite-ignore */ `${src}agent/threadIndex`);
-    await act(async () => noteThread(thread()));
-    await show();
+    await act(async () => noteThread(thread({ isMain: true })));
+    await show({ isMain: true });
     await pick('chat-header-menu', 'chat-new');
-    expect(q('dialog-confirm').textContent).toContain('Start a new chat with Claude Code?');
+    expect(q('dialog-confirm').textContent).toContain('Start the main chat over?');
     await click(q('confirm-cancel'));
     expect(ui.useAgentUi.getState().draft).toBeNull();
     await show({ channelId: 'g' });

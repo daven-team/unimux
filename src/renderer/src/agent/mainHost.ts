@@ -14,7 +14,7 @@ import { useAccountActions } from '../shell/usageActions';
 import { getS, toast, useStore } from '../store';
 import { confirmTerminalLink } from '../terminalLinks';
 import { openAside } from './aside/openAside';
-import { branchThread, openDraft, openThread, useSeenThreadId } from './agentUi';
+import { archiveThreads, branchThread, openDraft, openThread, useSeenThreadId } from './agentUi';
 import { setChatHost } from './chatHost';
 import { withFirstSteps } from './firstSend';
 import { withFolderTrust } from './folderTrust';
@@ -63,6 +63,7 @@ setChatHost({
   isSmall: false,
   openThread,
   openDraft,
+  archive: (threadId) => archiveThreads([threadId]),
   branchThread,
   openFile: openLocalFile,
   openLink: confirmTerminalLink,

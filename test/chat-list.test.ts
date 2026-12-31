@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { ChatThread } from '../src/shared/chat';
 import {
-  answersOf, archivedChats, cellKey, chatsUnder, chatToOpen, factsOfCell, factsOfRun, factsOfThread, isListed, isListEmpty, isUnseen, letters, lineOf, listRows, makerOf, needsGroup, newChatRows, placed, searchRows, STAYS_MS, threadKey, spokenFor, timeLabel, timeWords,
+  answersOf, archivedChats, cellKey, factsOfCell, factsOfRun, factsOfThread, isListed, isListEmpty, isUnseen, letters, lineOf, listRows, mainChatOf, makerOf, needsGroup, NEWS_THREADS, newChatRows, placed, searchRows, STAYS_MS, threadKey, threadsUnder, spokenFor, timeLabel, timeWords,
   unreadChats, workingHelpers, type Facts, type ListedAgent, type ListedCell, type ListRow, type NeedsGroup, type NeedsInput,
 } from '../src/shared/chatList';
 import { chatListMessages } from '../src/shared/chatListMessages';
@@ -173,9 +173,9 @@ describe('who is in the list', () => {
     const away = all.map((t) => (t === maker ? { ...t, archived: true } : t));
     expect(listed(away)).toEqual(['asked', 'of-cell', 'copy-talked']);
     expect(listed(away.map((t) => (t.id === 'copy' ? { ...t, ...asking } : t)))).toEqual(['asked', 'of-cell', 'copy', 'copy-talked']);
-    // The row of its agent says what it said, a click opens it, and it goes to the archive of that agent.
+    // It is a thread of its agent, and goes to the archive of that agent.
     const [row] = rows(all, [own('tester'), claude]);
-    expect([row!.id, row!.at, lineOf(spokenFor(row!.chats)!, { timeOf: String }), chatToOpen(row!.chats)!.id]).toEqual(['unimux:tester', 5, { state: 'rest', text: 'test' }, 'asked']);
+    expect([row!.id, row!.at, row!.main, row!.chats.map((t) => t.id)]).toEqual(['unimux:tester', 5, null, ['asked', 'of-cell']]);
     const put = all.map((t) => ({ ...t, archived: true }));
     expect([archivedChats('unimux:tester', put), archivedChats('builtin:claude', put)].map((chats) => chats.map((t) => t.id).sort())).toEqual([['asked', 'of-cell'], ['copy-talked', 'maker']]);
   });
@@ -187,34 +187,34 @@ describe('who is in the list', () => {
     expect(rows([asked, thread('begun', { archived: true })], [claude, own('designer')]).map((row) => row.id)).toEqual(['unimux:designer']);
   });
 
-  it('keeps twenty finished chats that other agents asked for to one row with the last three', () => {
+  it('keeps twenty finished chats that other agents asked for behind one row', () => {
     const asked = Array.from({ length: 20 }, (_, i) => thread(`c${i}`, { ...said(i), agentRef: 'unimux:tester', spawn: { byThreadId: 'boss', depth: 1, at: 1 }, unread: 1 }));
     const found = rows([thread('boss'), ...asked], [claude, own('tester')]);
     expect(found.map((row) => [row.id, row.chats.length])).toEqual([['unimux:tester', 20], ['builtin:claude', 1]]);
-    const { shown, older } = chatsUnder(found[0]!.chats, null);
-    expect([shown.map((t) => t.id), older.length]).toEqual([['c19', 'c18', 'c17'], 17]);
+    const { shown, quiet } = threadsUnder(found[0]!.chats, null);
+    expect([shown, quiet.length]).toEqual([[], 20]);
     // The answers were for the agent that asked, until the user writes there too.
     expect(unreadChats(asked, [])).toEqual([]);
     const talked = { ...asked[0]!, userWrote: true as const };
     expect([unreadChats([talked], []).length, letters(talked), isUnseen(talked), letters(asked[0]!), isUnseen(asked[0]!)]).toEqual([1, 1, false, 0, true]);
-    // Under a newer chat with the user the old ones stay quiet: none of them takes the row or the click.
+    // Under a newer chat with the user the old ones stay quiet: none of them takes the row.
     const all = [thread('mine', { ...said(99), agentRef: 'unimux:tester' }), ...asked];
-    expect([spokenFor(all)!.id, chatToOpen(all)!.id, answersOf(all)]).toEqual(['mine', 'mine', { unread: 0, isUnseen: false }]);
+    expect([spokenFor(all)!.id, answersOf(all)]).toEqual(['mine', { unread: 0, isUnseen: false }]);
   });
 
-  it('speaks for a new answer to another agent, opens it, and marks it without a number', () => {
+  it('speaks for a new answer to another agent and marks it without a number', () => {
     const answer = thread('answer', { ...said(100, 'test'), spawn: { byThreadId: 'boss', depth: 1, at: 1 }, unread: 1 });
     const mine = thread('mine', said(50));
-    const of = (...chats: ChatThread[]) => [spokenFor(chats)!.id, chatToOpen(chats, ['mine'])!.id, answersOf(chats)];
-    expect(of(mine, answer)).toEqual(['answer', 'answer', { unread: 0, isUnseen: true }]);
+    const of = (...chats: ChatThread[]) => [spokenFor(chats)!.id, answersOf(chats)];
+    expect(of(mine, answer)).toEqual(['answer', { unread: 0, isUnseen: true }]);
     // An older answer to the user does not hide it, and keeps its number.
-    expect(of({ ...mine, unread: 2 }, answer)).toEqual(['answer', 'answer', { unread: 2, isUnseen: false }]);
-    // Once it was opened the older one is next, then the chat shown last.
-    expect(of({ ...mine, unread: 2 }, { ...answer, unread: 0 })).toEqual(['mine', 'mine', { unread: 2, isUnseen: false }]);
-    expect(of(mine, { ...answer, unread: 0 })).toEqual(['answer', 'mine', { unread: 0, isUnseen: false }]);
+    expect(of({ ...mine, unread: 2 }, answer)).toEqual(['answer', { unread: 2, isUnseen: false }]);
+    // Once it was opened the older one is next.
+    expect(of({ ...mine, unread: 2 }, { ...answer, unread: 0 })).toEqual(['mine', { unread: 2, isUnseen: false }]);
+    expect(of(mine, { ...answer, unread: 0 })).toEqual(['answer', { unread: 0, isUnseen: false }]);
     // A question or a failure comes first.
-    expect(of({ ...mine, ...asking }, answer).slice(0, 2)).toEqual(['mine', 'mine']);
-    expect(of({ ...mine, unseenFailure: 'provider' }, answer).slice(0, 2)).toEqual(['mine', 'mine']);
+    expect(of({ ...mine, ...asking }, answer)[0]).toBe('mine');
+    expect(of({ ...mine, unseenFailure: 'provider' }, answer)[0]).toBe('mine');
   });
 
   it('has the agents of unimux, the others once they have a chat, and the groups', () => {
@@ -279,44 +279,41 @@ describe('who is in the list', () => {
     expect([ids.length, new Set(ids).size]).toEqual([80, 80]);
   });
 
-  it('opens the longest wait, else the newest unread answer, else the chat shown last, else the last used', () => {
-    const chats = [thread('old', said(1)), thread('new', said(9)), thread('unread', { ...said(3), unread: 1 }), thread('ask2', { ...asking, updatedAt: 8 }), thread('ask1', { ...asking, updatedAt: 2 })];
-    expect(chatToOpen(chats)!.id).toBe('ask1');
-    expect(chatToOpen(chats.slice(0, 3))!.id).toBe('unread');
-    expect(chatToOpen(chats.slice(0, 2), ['gone', 'old'])!.id).toBe('old');
-    expect(chatToOpen(chats.slice(0, 2))!.id).toBe('new');
-    expect(chatToOpen([thread('away', { archived: true })])).toBe(null);
+  it('has one main chat of an agent for the row and the click: of its project, of the active one, else the one used last', () => {
+    const main = (id: string, over: Partial<ChatThread> = {}) => thread(id, { isMain: true, ...over });
+    const all = [main('p1', said(1)), main('q1', { ...said(9), projectId: 'q' }), main('away', { ...said(20), projectId: 'r', archived: true }), thread('thread', { ...said(30), unread: 3 }), main('other', { ...said(40), agentRef: 'unimux:tester' })];
+    expect([mainChatOf('builtin:claude', all, 'p'), mainChatOf('builtin:claude', all, 'q'), mainChatOf('builtin:claude', all, 'r'), mainChatOf('builtin:claude', all, null)].map((t) => t!.id)).toEqual(['p1', 'q1', 'q1', 'q1']);
+    expect(mainChatOf('builtin:codex', all, 'p')).toBeNull();
+    // An agent of a project has none in another one.
+    const bound = [main('mine', { agentRef: 'project:q:dev', projectId: 'q' })];
+    expect([mainChatOf('project:q:dev', bound, 'p')!.id, mainChatOf('project:q:dev', [{ ...bound[0]!, projectId: 'p' }], 'p')]).toEqual(['mine', null]);
+    // The row knows it also while the chat stands in the group on top.
+    const { rows: needs } = group({ threads: [main('m', asking), thread('t')] });
+    const [row] = rows([main('m', asking), thread('t')], [claude], { needs });
+    expect([row!.kind === 'agent' && row!.main!.id, row!.chats.map((t) => t.id)]).toEqual(['m', ['t']]);
   });
 
-  it('opens the chat whose wait or failure the row tells of', () => {
-    const bad = thread('bad', { ...said(1), unseenFailure: 'provider' });
-    const [good, unread] = [thread('good', said(9)), thread('unread', { ...said(8), unread: 2 })];
-    const asks = [thread('ask2', { ...asking, updatedAt: 8 }), thread('ask1', { ...asking, updatedAt: 2 })];
-    for (const [chats, id] of [[[good, bad], 'bad'], [[good, unread, bad], 'bad'], [[good, bad, ...asks], 'ask1']] as const) {
-      expect([chatToOpen(chats, ['good'])!.id, spokenFor(chats)!.id]).toEqual([id, id]);
-    }
-    // A limit passes by itself.
-    expect(chatToOpen([good, { ...bad, unseenFailure: 'limit' }])!.id).toBe('good');
-  });
-
-  it('shows under an open agent what has news, three more and always the open one', () => {
+  it('shows under an agent the threads with news, the most urgent first, and the open one; the others are quiet', () => {
     const chats = ['a', 'b', 'c', 'd', 'e', 'f'].map((id, i) => thread(id, said(9 - i)));
-    chats[5] = { ...chats[5], unread: 1 };
-    const { shown, older } = chatsUnder(chats, 'e');
-    expect([shown.map((t) => t.id), older.map((t) => t.id)]).toEqual([['f', 'a', 'b', 'c', 'e'], ['d']]);
-    expect(chatsUnder(chats.slice(0, 1), 'a').shown).toEqual([]);
+    chats[5] = { ...chats[5]!, unread: 1 };
+    chats[2] = { ...chats[2]!, status: 'working' };
+    const ids = ({ shown, quiet }: ReturnType<typeof threadsUnder>) => [shown.map((t) => t.id), quiet.map((t) => t.id)];
+    const [shown, quiet] = ids(threadsUnder(chats, 'e'));
+    expect([[...shown!].sort(), shown!.at(-1), quiet]).toEqual([['c', 'e', 'f'], 'e', ['a', 'b', 'd']]);
+    expect(ids(threadsUnder(chats.slice(0, 2), null))).toEqual([[], ['a', 'b']]);
+    // Forty that have news leave room for the other agents.
+    const many = Array.from({ length: 40 }, (_, i) => thread(`n${i}`, { ...said(i), unread: 1 }));
+    expect(ids(threadsUnder(many, null)).map((list) => list.length)).toEqual([NEWS_THREADS, 40 - NEWS_THREADS]);
   });
 
-  it('keeps the chats under an open agent in their places under the pointer', () => {
-    const chats = ['a', 'b', 'c', 'd'].map((id, i) => thread(id, said(9 - i)));
-    const before = chatsUnder(chats, null);
-    const later = [thread('new', said(20)), ...chats.map((t) => (t.id === 'c' || t.id === 'd' ? { ...t, unread: 1, ...said(15) } : t))];
-    const ids = ({ shown, older }: ReturnType<typeof chatsUnder>) => [shown.map((t) => t.id), older.map((t) => t.id)];
-    expect(ids(chatsUnder(later, 'd', before))).toEqual([['a', 'b', 'c', 'new'], ['d']]);
-    expect(chatsUnder(later, null, before).shown[2].unread).toBe(1);
-    expect(ids(chatsUnder(later, null))).toEqual([['c', 'd', 'new', 'a', 'b'], []]);
-    // An agent of one chat had no rows under it.
-    expect(ids(chatsUnder(chats, null, chatsUnder(chats.slice(0, 1), null)))).toEqual([[], []]);
+  it('keeps the threads under an agent in their places under the pointer', () => {
+    const chats = ['a', 'b', 'c', 'd'].map((id, i) => thread(id, { ...said(9 - i), ...(i < 2 && { unread: 1 }) }));
+    const before = threadsUnder(chats, null);
+    const later = [thread('new', said(20)), ...chats.map((t) => (t.id === 'b' || t.id === 'd' ? { ...t, unread: 2, ...said(15) } : t))];
+    const ids = ({ shown, quiet }: ReturnType<typeof threadsUnder>) => [shown.map((t) => t.id), quiet.map((t) => t.id)];
+    expect(ids(threadsUnder(later, 'd', before))).toEqual([['a', 'b', 'new'], ['c', 'd']]);
+    expect(threadsUnder(later, null, before).shown[1]!.unread).toBe(2);
+    expect(ids(threadsUnder(later, null))).toEqual([['b', 'd', 'a'], ['new', 'c']]);
   });
 
   it('offers a new chat with the last used first and those to sign in to last, at most eight, and providers alone after the agents', () => {

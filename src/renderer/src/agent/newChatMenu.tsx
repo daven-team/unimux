@@ -18,9 +18,9 @@ import { candidate, candidateNeeds, type Candidate } from './newChatWith';
 import { listThreads } from './threadIndex';
 
 /** An empty chat with an agent, from wherever the user is; its composer says in which project. */
-export function newChat(agentRef: string): void {
+export function newChat(agentRef: string, projectId?: string): void {
   chooseAppMode('agent');
-  openDraft(agentRef);
+  openDraft(agentRef, projectId);
 }
 
 /** The menu does not wait longer for the providers, which say who can start and what the others need. */
