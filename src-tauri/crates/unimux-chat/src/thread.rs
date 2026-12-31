@@ -239,6 +239,10 @@ pub struct AppAsk {
     pub allow_key: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deny_key: Option<String>,
+    /// The words of one more button, between the two: yes to all of the same until the turn ends. Only a question whose asker
+    /// keeps such a yes has it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn_key: Option<String>,
     /// The change as a unified diff.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub diff: Option<String>,

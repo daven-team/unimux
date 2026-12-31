@@ -2601,9 +2601,10 @@ impl ChatService {
     /// takes the question back. Refused without a live session: nobody waits for the answer then.
     pub async fn ask_app(&self, thread: &ThreadId, ask: AppAsk) -> Result<AppAnswer, ChatError> {
         let (reply, asked) = oneshot::channel();
+        let has_turn = ask.turn_key.is_some();
         self.shared.dispatch(thread, Cmd::AskApp { ask, reply })?;
         let gone = |_| ChatError::new(ChatErrorCode::Refused, "the agent of the thread does not run");
-        Ok(AppAnswer::of(asked.await.map_err(gone)?.decision().await))
+        Ok(AppAnswer::of(asked.await.map_err(gone)?.decision().await, has_turn))
     }
 
     /// Whether a window shows `thread`.

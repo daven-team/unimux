@@ -210,7 +210,7 @@ impl Ask for Asker<'_> {
             text.may_be_secret |= words.into_iter().any(|words| self.codes.has(words));
             match self.bridge.confirm_texts(&self.call.cell, vec![text]).await {
                 Answer::Yes => Said::Yes,
-                Answer::No => Said::No,
+                Answer::YesForTurn | Answer::No => Said::No,
                 Answer::Refused(note) => {
                     *self.note.lock() = Some(note);
                     Said::No
@@ -301,12 +301,12 @@ fn act(text: ConfirmText, element: &str, about: About) -> ConfirmText {
     text
 }
 
-fn said(key: &'static str, words: String) -> (&'static str, Vec<(&'static str, String)>) {
+pub(super) fn said(key: &'static str, words: String) -> (&'static str, Vec<(&'static str, String)>) {
     (key, vec![("text", quoted(&words))])
 }
 
 /// The name of an agent for the start of our sentence: short, and with nothing that would end the sentence and begin another.
-fn asker(name: &str) -> String {
+pub(super) fn asker(name: &str) -> String {
     let is_sign = |c: &char| matches!(c, '.' | '!' | '?' | ':' | ';' | '\'' | '…' | '。' | '！' | '？' | '：') || c.is_control();
     let name: String = quoted(name).chars().filter(|c| !is_sign(c)).collect();
     let name = one_line(&name);
@@ -322,7 +322,7 @@ fn one_line(text: &str) -> String {
 }
 
 /// Words of another program for the inside of our quotes: they cannot end them, nor begin a line of their own.
-fn quoted(text: &str) -> String {
+pub(super) fn quoted(text: &str) -> String {
     let is_quote = |c| matches!(c, '"' | '\u{201c}' | '\u{201d}' | '\u{201e}' | '\u{201f}' | '«' | '»' | '\u{ff02}');
     one_line(text).chars().map(|c| if is_quote(c) { '\'' } else { c }).collect()
 }

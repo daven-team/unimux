@@ -55,6 +55,15 @@ describe('a question of unimux in a chat', () => {
     expect([ask.title, ask.body, ask.text('button')]).toEqual(['Resume automations?', 'They are paused, so this will not start now.', ['Not now', 'Resume']]);
   });
 
+  it('has a third button for the rest of the turn, and never as the one that Enter presses', async () => {
+    const three = [options[0], { id: 'allowTurn', label: 'Do końca tej tury', kind: 'allowSession' }, options[1]];
+    const params = { name: 'Claude', button: 'Like', site: 'a.example' };
+    const ask = await draw({ titleKey: '{name} chce nacisnąć „{button}” na {site}, gdzie jesteś zalogowany', params, turnKey: 'Do końca tej tury' }, three);
+    expect(ask.title).toBe('Claude wants to press “Like” on a.example, where you are signed in');
+    expect([...ask.text('button')].sort()).toEqual(['Allow', 'Deny', 'Until the end of this turn']);
+    expect(ask.text('button.btn-primary, button[class*="primary"]')).toEqual(['Allow']);
+  });
+
   it('shows a query whole, once, also when it came cut', async () => {
     const sql = `DELETE FROM a WHERE ${'x'.repeat(5000)} THE END`;
     const ask = await draw({

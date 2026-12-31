@@ -280,7 +280,7 @@ pub async fn resume(bridge: &AppBridge, call: &AppCall, needs: Needs) -> Result<
             ctx.pauses.keep(&call.cell, turn);
             Err(OpError::message(format!("{KEPT} {reason}")))
         }
-        Said::No | Said::Nothing => {
+        Said::YesForTurn | Said::No | Said::Nothing => {
             ctx.pauses.keep(&call.cell, turn);
             stays()
         }

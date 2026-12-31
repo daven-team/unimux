@@ -26,3 +26,5 @@ pub use control::{Ask, Control, ControlOptions, Question, Said};
 pub use helper::{HELPER_FLAG, Scope, helper_arg, run_helper};
 pub use model::{About, Action, Actor, Area, ControlError, Direction, Lost, Outcome, Picture, Step, StepKind, Target, Why};
 pub use session::{ControlState, Ended, Phase, Ticket};
+#[cfg(windows)]
+pub use win::is_locked;

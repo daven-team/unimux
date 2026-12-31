@@ -15,6 +15,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
+use unimux_chat::typed::shown;
 use unimux_core::time::now_ms;
 use url::Url;
 
@@ -34,7 +35,7 @@ use crate::page::{Page, Typed, Waiting, What};
 use crate::pages::{local_port, may_be_page};
 use crate::policy::{Act, Field, Level, Need, Rule, need};
 use crate::quiet::Quiet;
-use crate::session::{Document, Holder, Ticket};
+use crate::session::{Document, Holder, Over, Ticket};
 use crate::site::Site;
 use crate::snapshot::{Look, Part, clean, named, text_of};
 use crate::step::Step;
@@ -175,6 +176,11 @@ fn site_of(url: &str) -> Option<Site> {
     Url::parse(url).ok().and_then(|url| Site::of(&url))
 }
 
+/// Words for a step, which the panel shows and the disk keeps: without what looks like a key, and not long.
+fn kept(words: &str) -> Option<String> {
+    (!words.is_empty()).then(|| shown(words))
+}
+
 impl Browsers {
     /// One action of an agent, from the look at its turn to the answer. Every step is written down, also one that did not happen.
     pub async fn run(&self, call: Call<'_>) -> Result<Outcome, BrowserError> {
@@ -240,6 +246,11 @@ impl Browsers {
     async fn over(&self, run: &Run<'_>) -> BrowserError {
         let mut moved = self.moved.subscribe();
         loop {
+            // What was allowed in this turn goes with it, in every chat.
+            if (self.options.is_locked)() {
+                self.end_all(Over::Locked);
+                return BrowserError::Unattended;
+            }
             if let Err(why) = self.alive(run) {
                 return why;
             }
@@ -1040,12 +1051,12 @@ impl Browsers {
             let name = named(&target.facts.name, MAX_NAME);
             {
                 let mut step = run.step.lock();
-                step.element = Some(name.clone()).filter(|name| !name.is_empty());
+                step.element = kept(&name);
                 step.site = Some(target.here.to_string());
                 step.text = match &way {
                     Way::Type { .. } if target.facts.is_secret => None,
-                    Way::Type { text, .. } if !has_card(text) => Some((*text).to_string()),
-                    Way::Choose(option) if !target.facts.is_secret => Some(clean(option)),
+                    Way::Type { text, .. } if !has_card(text) => kept(text),
+                    Way::Choose(option) if !target.facts.is_secret => kept(&clean(option)),
                     Way::Press(key) => Some(key.as_str().into()),
                     _ => None,
                 };
@@ -1327,7 +1338,7 @@ impl Browsers {
         loop {
             let target = self.target(chat, page, number).await?;
             let name = named(&target.facts.name, MAX_NAME);
-            run.step.lock().element = Some(name.clone()).filter(|name| !name.is_empty());
+            run.step.lock().element = kept(&name);
             let wrong = |why: &str| Err(BrowserError::Wrong(why.into()));
             if !target.facts.is_file {
                 return wrong("This takes no files. Give the element of the kind file.");
@@ -1340,7 +1351,7 @@ impl Browsers {
             }
             let files = paths.iter().map(|path| run.call.files.find(path)).collect::<Result<Vec<Found>, _>>()?;
             let names: Vec<String> = files.iter().map(|file| file.shown.clone()).collect();
-            run.step.lock().text = Some(names.join(", "));
+            run.step.lock().text = kept(&names.join(", "));
             let now = (target.seal(page.document(), ""), files);
             if agreed.as_ref() == Some(&now) {
                 let element = target.world.object("element", json!([number])).await.map_err(why)?;
@@ -1394,7 +1405,7 @@ impl Browsers {
         let mut place = None;
         if let Some(number) = element {
             let target = self.target(chat, page, number).await?;
-            run.step.lock().element = Some(named(&target.facts.name, MAX_NAME)).filter(|name| !name.is_empty());
+            run.step.lock().element = kept(&named(&target.facts.name, MAX_NAME));
             let told = target.world.call("place", json!([number])).await.map_err(why)?;
             let corner = corner(&*cdp, &frames, &target.world.frame).await.map_err(why)?;
             let number = |key: &str| told[key].as_f64();

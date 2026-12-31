@@ -1,4 +1,4 @@
-//! What an agent types into a program of this computer (the tool `computer` of unimux) is not kept as it was typed: a chat shows
+//! What an agent types into a program of this computer or into a web page (the tools `computer` and `browser` of unimux) is not kept as it was typed: a chat shows
 //! and keeps the step, whose text is masked and cut. So the arguments of the call lose their text before anybody sees them, the
 //! window that came back is masked, and only the open question about the text has all of it: nobody allows what they cannot read.
 
@@ -15,7 +15,14 @@ use crate::thread::{AppAsk, PersistedEvent};
 
 /// The characters of a typed text that are shown and kept.
 const SHOWN: usize = 200;
-const TOOL: &str = "computer";
+/// The tools whose calls lose their text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Tool {
+    Computer,
+    Browser,
+}
+
+const TOOLS: [(&str, Tool); 2] = [("computer", Tool::Computer), ("browser", Tool::Browser)];
 const MORE: &str = "unimux_more";
 
 /// A typed text as it is shown and kept: first masked, then cut, so that no half of a key is left.
@@ -91,6 +98,9 @@ fn text_of(key: &str) -> Regex {
     Regex::new(&format!(r#"("{key}"\s*:\s*")((?:[^"\\]|\\.)*\\?)"#)).expect("a valid pattern")
 }
 static SCREEN: LazyLock<Regex> = LazyLock::new(|| text_of("screen"));
+static URL: LazyLock<Regex> = LazyLock::new(|| text_of("url"));
+/// The other words of a page in an answer of the browser.
+static OF_PAGE: LazyLock<Regex> = LazyLock::new(|| text_of("(?:title|text|notes|element)"));
 
 /// A value in a JSON text that is no object and no list: a text without its quotes, or a number or a word as it stands there.
 struct Leaf {
@@ -172,33 +182,37 @@ fn cut(input: &str, at: usize) -> bool {
     matches!(&input[at..], "..." | "\u{2026}")
 }
 
-/// Whether a call with this input uses a program: a tool of unimux and of no other `server`, which its own name says where the
+/// Which program or page a call with this input uses: a tool of unimux and of no other `server`, which its own name says where the
 /// provider does not. The name at the top of the input counts, and no other. Of an input without one, or with one that is cut
 /// where it still may become the one, nobody can tell, so it counts.
-fn is_control(server: Option<&str>, name: &str, input: &str) -> bool {
+fn control_of(server: Option<&str>, name: &str, input: &str) -> Option<Tool> {
     let of_unimux = name.strip_prefix("mcp__unimux__");
     if server.is_some_and(|server| server != "unimux") || server.is_none() && of_unimux.is_none() && name != MORE {
-        return false;
+        return None;
     }
     let name = of_unimux.unwrap_or(name);
     if name != MORE {
-        return is_tool(name);
+        return tool_of(name);
     }
-    let Some(leaves) = leaves(input) else { return true };
+    // The one that keeps the least, where nobody can tell.
+    let Some(leaves) = leaves(input) else { return Some(Tool::Computer) };
     let mut names = leaves.iter().filter(|leaf| leaf.keys == ["name"]).peekable();
-    names.peek().is_none()
-        || names.any(|leaf| {
-            let said = &input[leaf.at.clone()];
-            match leaf.is_whole {
-                true => is_tool(&unescaped(said)),
-                false => TOOL.starts_with(said.trim_end_matches("...").trim_end_matches('\u{2026}').trim_start()),
-            }
-        })
+    if names.peek().is_none() {
+        return Some(Tool::Computer);
+    }
+    names.find_map(|leaf| {
+        let said = &input[leaf.at.clone()];
+        if leaf.is_whole {
+            return tool_of(&unescaped(said));
+        }
+        let start = said.trim_end_matches("...").trim_end_matches('\u{2026}').trim_start();
+        TOOLS.iter().find(|(name, _)| name.starts_with(start)).map(|(_, tool)| *tool)
+    })
 }
 
 /// Another spelling of the name is refused (`unimux-mcp/src/computer.rs`), and what the agent wrote with it is no less secret.
-fn is_tool(name: &str) -> bool {
-    name.trim().eq_ignore_ascii_case(TOOL)
+fn tool_of(name: &str) -> Option<Tool> {
+    TOOLS.iter().find(|(tool, _)| name.trim().eq_ignore_ascii_case(tool)).map(|(_, tool)| *tool)
 }
 
 /// The inside of a JSON text, which may end anywhere, as a text.
@@ -224,19 +238,54 @@ fn escaped(text: &str) -> String {
 /// looked for or waited for, and what a later version or a mistake of the agent calls by another name.
 const WORDS: [&str; 4] = ["action", "name", "program", "direction"];
 const COUNTS: [&str; 11] = ["window", "element", "page", "pages", "x", "y", "width", "height", "seconds", "double", "replace"];
+/// The same of the browser. What its key, direction, move and reason may be is known, and anything else there is a mistake that
+/// may be a text (`unimux-browser/src/action.rs`).
+const BROWSER_WORDS: [&str; 2] = ["action", "name"];
+const BROWSER_CHOICES: [(&str, &[&str]); 4] = [
+    (
+        "key",
+        &[
+            "Enter",
+            "Tab",
+            "Escape",
+            "Backspace",
+            "Delete",
+            "Space",
+            "ArrowUp",
+            "ArrowDown",
+            "ArrowLeft",
+            "ArrowRight",
+            "PageUp",
+            "PageDown",
+            "Home",
+            "End",
+        ],
+    ),
+    ("direction", &["up", "down", "left", "right"]),
+    ("to", &["back", "forward", "reload"]),
+    ("reason", &["signIn", "code", "payment", "captcha", "other"]),
+];
+const BROWSER_COUNTS: [&str; 10] =
+    ["tab", "element", "page", "pages", "seconds", "double", "replace", "newTab", "whole", "gone"];
 /// Longer is no word of a call, and no number of a window.
 const LONGEST_WORD: usize = 80;
 
 /// Whether what stands under these keys is kept. Some agents give the arguments as one text, with all that is in it.
-fn is_plain(keys: &[String], is_text: bool, said: &str) -> bool {
+fn is_plain(tool: Tool, keys: &[String], is_text: bool, said: &str) -> bool {
     let key = match keys {
         [key] => key,
         [outer, key] if outer == "arguments" && key != "name" => key,
         _ => return false,
     };
+    let (words, counts): (&[&str], &[&str]) = match tool {
+        Tool::Computer => (&WORDS, &COUNTS),
+        Tool::Browser => (&BROWSER_WORDS, &BROWSER_COUNTS),
+    };
+    let is_choice = || BROWSER_CHOICES.iter().any(|(name, values)| name == key && values.contains(&said));
     match is_text {
-        true => WORDS.contains(&key.as_str()) && said.chars().count() <= LONGEST_WORD,
-        false => COUNTS.contains(&key.as_str()) && (matches!(said, "true" | "false" | "null") || said.len() <= 5),
+        true if tool == Tool::Browser && is_choice() => true,
+        true => words.contains(&key.as_str()) && said.chars().count() <= LONGEST_WORD,
+        false => counts.contains(&key.as_str()) && (matches!(said, "true" | "false" | "null") || said.len() <= 5),
     }
 }
 
@@ -245,12 +294,12 @@ fn is_dots(leaf: &Leaf, input: &str) -> bool {
     !leaf.is_whole && cut(input, leaf.at.start)
 }
 
-fn without_text(input: &str) -> String {
+fn without_text(tool: Tool, input: &str) -> String {
     // Nobody can tell what is in one that is no JSON.
     let Some(leaves) = leaves(input) else { return MASK.into() };
     let mut out = String::with_capacity(input.len());
     let mut last = 0;
-    let is_kept = |leaf: &Leaf| is_plain(&leaf.keys, leaf.is_text, &input[leaf.at.clone()]) || is_dots(leaf, input);
+    let is_kept = |leaf: &Leaf| is_plain(tool, &leaf.keys, leaf.is_text, &input[leaf.at.clone()]) || is_dots(leaf, input);
     for leaf in leaves.iter().filter(|leaf| !leaf.at.is_empty() && !is_kept(leaf)) {
         out.push_str(&input[last..leaf.at.start]);
         out.push_str(&if leaf.is_text { MASK.to_string() } else { json!(MASK).to_string() });
@@ -261,23 +310,23 @@ fn without_text(input: &str) -> String {
 }
 
 /// The same for arguments that are not a text yet.
-fn hide_text(value: &mut Value, keys: &mut Vec<String>) {
+fn hide_text(tool: Tool, value: &mut Value, keys: &mut Vec<String>) {
     match value {
         Value::Object(fields) => {
             for (key, value) in fields {
                 keys.push(key.clone());
-                hide_text(value, keys);
+                hide_text(tool, value, keys);
                 keys.pop();
             }
         }
         Value::Array(all) => {
             keys.push(String::new());
-            all.iter_mut().for_each(|value| hide_text(value, keys));
+            all.iter_mut().for_each(|value| hide_text(tool, value, keys));
             keys.pop();
         }
         value => {
             let said = value.as_str().map_or_else(|| value.to_string(), str::to_string);
-            if !is_plain(keys, value.is_string(), &said) {
+            if !is_plain(tool, keys, value.is_string(), &said) {
                 *value = Value::from(MASK);
             }
         }
@@ -288,10 +337,8 @@ fn hide_text(value: &mut Value, keys: &mut Vec<String>) {
 pub(crate) fn hide(event: &mut ThreadEvent) {
     let (ThreadEvent::ItemStarted { item } | ThreadEvent::ItemCompleted { item }) = event else { return };
     let ItemBody::ToolCall { server, name, input_summary, result_summary, .. } = &mut item.body else { return };
-    if !is_control(server.as_deref(), name, input_summary) {
-        return;
-    }
-    *input_summary = without_text(input_summary);
+    let Some(tool) = control_of(server.as_deref(), name, input_summary) else { return };
+    *input_summary = without_text(tool, input_summary);
     let Some(result) = result_summary else { return };
     // The window shows what was typed. The step comes first and is masked already.
     let is_secret = result.split(r#","screen":""#).next().is_some_and(|step| step.contains(r#""mayBeSecret":true"#));
@@ -299,7 +346,21 @@ pub(crate) fn hide(event: &mut ThreadEvent) {
         let screen = if is_secret { MASK.into() } else { kept_screen(&unescaped(&found[2])) };
         format!("{}{}", &found[1], escaped(&screen))
     };
-    *result = SCREEN.replacen(result, 1, seen).into_owned();
+    let kept = SCREEN.replacen(result, 1, seen).into_owned();
+    *result = if tool == Tool::Browser { page_out(&kept) } else { kept };
+}
+
+/// An answer of the browser without what an address carries for its site alone, and with the other words of the page masked.
+fn page_out(result: &str) -> String {
+    // The page itself is behind them and done already.
+    let (about, screen) = result.split_at(SCREEN.find(result).map_or(result.len(), |found| found.start()));
+    let url = |found: &Captures| {
+        let url = unescaped(&found[2]);
+        format!("{}{}", &found[1], escaped(&mask(url.split(['?', '#']).next().unwrap_or_default())))
+    };
+    let about = URL.replace_all(about, url);
+    let about = OF_PAGE.replace_all(&about, |found: &Captures| format!("{}{}", &found[1], escaped(&mask(&unescaped(&found[2])))));
+    format!("{about}{screen}")
 }
 
 /// The event as the log keeps it: a question about a text that would be typed has no more of it than the step will.
@@ -327,18 +388,16 @@ fn kept(request: &ApprovalRequest) -> Option<ApprovalRequest> {
     }
     // The question of a provider about the call.
     let input = kept.details.get("input")?;
-    if !is_control(None, kept.details["tool"].as_str()?, &input.to_string()) {
-        return None;
-    }
-    hide_text(kept.details.get_mut("input")?, &mut Vec::new());
+    let tool = control_of(None, kept.details["tool"].as_str()?, &input.to_string())?;
+    hide_text(tool, kept.details.get_mut("input")?, &mut Vec::new());
     Some(kept)
 }
 
-/// A question of unimux without the words of the other program and of the agent: a code is among them, and nobody can tell where.
+/// A question of unimux without the words of the other program or page and of the agent, but for which one it is: a code is among them, and nobody can tell where.
 pub fn masked(app: &AppAsk) -> AppAsk {
     let mut app = app.clone();
     let words = app.notes.iter_mut().chain(&mut app.lines).map(|line| &mut line.params).chain([&mut app.params]);
-    for (_, text) in words.flatten().filter(|(key, _)| !matches!(key.as_str(), "name" | "program")) {
+    for (_, text) in words.flatten().filter(|(key, _)| !matches!(key.as_str(), "name" | "program" | "site")) {
         *text = MASK.into();
     }
     if let Some(text) = app.input.as_mut().and_then(|input| input.get_mut("text")) {
@@ -500,8 +559,11 @@ pub(crate) mod tests {
         for one in list {
             let mut input = one["input"].clone();
             input["arguments"]["text"] = json!(SECRET);
-            let (kept, _) = hidden("unimux_more", &input.to_string(), None);
-            assert!(!kept.contains("Zima") && kept.contains("***"), "{}: {kept}", one["about"]);
+            for tool in ["computer", "browser"] {
+                let input = input.to_string().replace("computer", tool);
+                let (kept, _) = hidden("unimux_more", &input, None);
+                assert!(!kept.contains("Zima") && kept.contains("***"), "{}: {kept}", one["about"]);
+            }
         }
     }
 
@@ -569,12 +631,12 @@ pub(crate) mod tests {
     fn which_tool_it_was_is_told_before_the_cut() {
         let text = "buy milk ".repeat(100);
         for name in ["unimux_more", "mcp__unimux__unimux_more"] {
-            for tool in ["notes", "grids", "computer"] {
+            for tool in ["notes", "grids", "computer", "browser"] {
                 let whole = json!({ "action": "call", "arguments": { "text": text }, "name": tool }).to_string();
                 let cut: String = name_first(name, &whole).chars().take(500).collect();
                 let input = hidden(name, &format!("{cut}..."), None).0;
                 assert!(input.starts_with(&format!(r#"{{"name":"{tool}","action":"call""#)), "{input}");
-                assert_eq!(input.contains("buy milk"), tool != "computer", "{input}");
+                assert_eq!(input.contains("buy milk"), !matches!(tool, "computer" | "browser"), "{input}");
             }
         }
         for other in [r#"{"text":"a","name":"b"}"#, "no json"] {
@@ -606,6 +668,57 @@ pub(crate) mod tests {
             }
             assert!(end < whole.len() || result.contains("plain") && result.contains("Gdynia") && result.contains("Sent to ***"));
         }
+    }
+
+    #[test]
+    fn a_use_of_the_browser_keeps_what_was_done_and_no_text() {
+        let args = json!({ "action": "press", "key": "Enter", "element": 4, "tab": 2, "text": SECRET, "url": SECRET, "find": SECRET,
+            "option": SECRET, "paths": [SECRET], "program": SECRET });
+        let call = json!({ "action": "call", "name": "browser", "arguments": args }).to_string();
+        let whole: Value = serde_json::from_str(&hidden("unimux_more", &call, None).0).unwrap();
+        let kept = json!({ "action": "press", "key": "Enter", "element": 4, "tab": 2, "text": "***", "url": "***", "find": "***",
+            "option": "***", "paths": ["***"], "program": "***" });
+        assert_eq!(whole["arguments"], kept);
+        let direct: Value = serde_json::from_str(&hidden("browser", &args.to_string(), None).0).unwrap();
+        assert_eq!(direct, kept);
+        // No key of the list: a text that landed in the wrong place.
+        assert!(!hidden("browser", r#"{"action":"press","key":"hunter2","to":"4938"}"#, None).0.contains(['2', '4']));
+        let other = format!(r#"{{"arguments":{args},"action":"call","name":"browser"}}"#);
+        for whole in [&call, &other] {
+            for end in (0..=whole.len()).filter(|end| whole.is_char_boundary(*end)) {
+                let input = hidden("unimux_more", &format!("{}...", &whole[..end]), None).0;
+                assert!(!input.contains("Zi"), "{input}");
+            }
+        }
+        // The question of a provider about such a call.
+        let request = ApprovalRequest {
+            request_id: crate::ids::RequestId("r".into()),
+            kind: crate::event::ApprovalKind::Tool,
+            summary: "unimux_more".into(),
+            details: json!({ "tool": "mcp__unimux__unimux_more", "input": serde_json::from_str::<Value>(&call).unwrap() }),
+            options: Vec::new(),
+            questions: None,
+            app: None,
+        };
+        let log = serde_json::to_string(&for_log(&ThreadEvent::Approval { request })).unwrap();
+        assert!(!log.contains("Zima") && log.contains("browser"), "{log}");
+    }
+
+    #[test]
+    fn a_page_that_came_back_is_masked_wherever_the_answer_is_cut() {
+        let whole = json!({ "step": { "kind": "opened", "site": "shop.example" }, "tab": 1,
+            "url": "https://shop.example/reset?token=4938177411", "title": SECRET, "loading": false,
+            "dialog": { "kind": "alert", "text": SECRET }, "notes": SECRET, "screen": format!("data:\n{SECRET}") })
+        .to_string();
+        let call = r#"{"action":"call","name":"browser"}"#;
+        for end in (0..=whole.len()).filter(|end| whole.is_char_boundary(*end)) {
+            let result = hidden("unimux_more", call, Some(&whole[..end])).1.unwrap();
+            assert!(!result.contains("Zi") && !result.contains("4938"), "{result}");
+        }
+        let result: Value = serde_json::from_str(&hidden("unimux_more", call, Some(&whole)).1.unwrap()).unwrap();
+        assert_eq!(result["url"], "https://shop.example/reset");
+        assert_eq!((&result["step"]["site"], &result["tab"]), (&json!("shop.example"), &json!(1)));
+        assert_eq!(result["dialog"]["text"], "DB_PASS=***");
     }
 
     #[test]

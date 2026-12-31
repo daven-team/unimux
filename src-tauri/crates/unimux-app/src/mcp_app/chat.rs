@@ -231,7 +231,7 @@ async fn show(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
         // The files stay open meanwhile.
         match bridge.user_says(call, text).await {
             Said::Yes => {}
-            Said::No | Said::Refused(_) => return Ok(json!({ "denied": true })),
+            Said::YesForTurn | Said::No | Said::Refused(_) => return Ok(json!({ "denied": true })),
             Said::Nothing => return Ok(json!({ "denied": true, "note": SHOW_LATER })),
         }
     }

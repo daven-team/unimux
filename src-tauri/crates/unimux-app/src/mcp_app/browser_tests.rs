@@ -83,6 +83,7 @@ fn an_answer_has_the_step_first_and_the_words_of_the_page_last() {
         title: "A".into(),
         is_loading: false,
         dialog: Some(Dialog { kind: DialogKind::BeforeUnload, text: String::new() }),
+        notes: vec![],
         screen: "[1] button \"Buy\"".into(),
         jpeg: None,
     };
@@ -90,6 +91,104 @@ fn an_answer_has_the_step_first_and_the_words_of_the_page_last() {
     assert!(told.starts_with(r#"{"step":{"kind":"pressed","site":"a.b","element":"Buy"},"tab":1,"#), "{told}");
     assert!(told.contains(r#""loading":false,"dialog":{"kind":"beforeunload","text":""},"screen":"#), "{told}");
     assert!(told.ends_with(&format!(r#""screen":"{FROM_PAGE}\n[1] button \"Buy\""}}"#)), "{told}");
+    // One text and no list: the chat reads it so.
+    outcome.notes = vec!["A.".into(), "B.".into()];
+    assert!(answer(outcome.clone()).to_string().contains(r#""text":""},"notes":"A.\nB.","screen":"#));
     outcome.jpeg = Some(vec![1, 2, 3]);
     assert!(answer(outcome).to_string().contains("AQID"));
+}
+
+// ---- the questions ----
+
+fn site(url: &str) -> unimux_browser::Site {
+    unimux_browser::Site::of(&url::Url::parse(url).unwrap()).unwrap()
+}
+
+fn question(rule: Rule, kind: StepKind) -> Question {
+    Question::new(rule, site("https://a.example/"), kind)
+}
+
+/// Every key of the questions is in the table with its languages, and nothing in one is left without a value.
+fn in_words(text: &ConfirmText) -> Vec<String> {
+    let of_title: Vec<_> = text.params.clone();
+    let all = [(text.action_key, of_title)].into_iter().chain(text.notes.clone());
+    all.map(|(key, params)| {
+        let params: Vec<(&str, &str)> = params.iter().map(|(name, value)| (*name, value.as_str())).collect();
+        let said = unimux_core::i18n::translate("en", key, &params);
+        assert!(said != key && !said.contains('{'), "{key}: {said}");
+        said
+    })
+    .collect()
+}
+
+#[test]
+fn each_question_says_what_it_is_about() {
+    let on = |rule, kind, change: fn(&mut Question)| {
+        let mut question = question(rule, kind);
+        change(&mut question);
+        in_words(&text_of("Claude", question).unwrap())
+    };
+    let none: fn(&mut Question) = |_| {};
+    let is_signed_in: fn(&mut Question) = |question| question.is_signed_in = true;
+    assert_eq!(on(Rule::Visit, StepKind::Opened, is_signed_in)[1], "You may be signed in there.");
+    assert_eq!(on(Rule::Local, StepKind::Opened, none), ["Claude wants to open a page from this computer: a.example"]);
+    assert_eq!(on(Rule::Touch, StepKind::Pressed, none), ["Claude wants to click and type on a.example"]);
+    let signed = |kind, change| on(Rule::SignedIn, kind, change).remove(0);
+    let end = "on a.example, where you are signed in";
+    assert_eq!(signed(StepKind::Typed, none), format!("Claude wants to type a text {end}"));
+    assert_eq!(signed(StepKind::Chosen, none), format!("Claude wants to choose an option {end}"));
+    assert_eq!(signed(StepKind::Pressed, none), format!("Claude wants to press something without a name {end}"));
+    assert_eq!(signed(StepKind::Pressed, |question| question.element = Some("Like".into())), format!("Claude wants to press “Like” {end}"));
+    assert_eq!(signed(StepKind::Keyed, |question| question.key = Some(Key::Space)), format!("Claude wants to press the Space key {end}"));
+    let sent = on(Rule::Submit, StepKind::Pressed, |question| {
+        question.element = Some("Next".into());
+        question.page = Some(site("https://shop.example/"));
+        question.also = vec![site("https://ads.example/"), site("https://log.example/")];
+    });
+    assert_eq!(
+        sent,
+        [
+            "Claude wants to send data to a.example",
+            "Open page: shop.example",
+            "Part of the page: “Next”",
+            "The same data also goes to: ads.example, log.example"
+        ]
+    );
+    let files = |rule, files: &[(&str, Option<u64>)]| {
+        let mut question = question(rule, StepKind::Uploaded);
+        question.files = files.iter().map(|(name, size)| (name.to_string(), *size)).collect();
+        in_words(&text_of("Claude", question).unwrap())
+    };
+    assert_eq!(files(Rule::Upload, &[("a.txt", Some(5))]), ["Claude wants to send the file “a.txt” to a.example", "File size: 5 B"]);
+    assert_eq!(
+        files(Rule::Upload, &[("a.txt", Some(5)), ("b", Some(2048))]),
+        ["Claude wants to send files to a.example (number of files: 2)", "File “a.txt” (5 B)", "File “b” (2 KB)"]
+    );
+    assert_eq!(files(Rule::Download, &[("a", None)])[1], "The size of the file is not known.");
+}
+
+#[test]
+fn what_cannot_be_shown_whole_is_not_asked() {
+    let mut cut = question(Rule::Submit, StepKind::Pressed);
+    cut.is_cut = true;
+    assert!(text_of("Claude", cut).is_none());
+    for rule in [Rule::Upload, Rule::Download] {
+        assert!(text_of("Claude", question(rule, StepKind::Uploaded)).is_none(), "no file");
+    }
+}
+
+/// Everything that is typed or sent stands in the question, each with its field; and only one rule has a yes for the turn.
+#[test]
+fn a_question_has_the_whole_text_and_a_yes_for_the_turn_only_where_the_user_is_signed_in() {
+    let long = "x".repeat(3000);
+    let mut sends = question(Rule::Send, StepKind::Pressed);
+    sends.typed = vec![("Name".into(), "Ann".into()), ("Text \u{201d}: a".into(), long.clone())];
+    let text = text_of("Claude", sends).unwrap();
+    assert_eq!(text.input, json!({ "text": format!("Name: Ann\nText ': a: {long}") }));
+    assert!(text.is_typed && text.turn_key.is_none());
+    for rule in [Rule::Visit, Rule::Local, Rule::Touch, Rule::Submit, Rule::Send, Rule::Upload, Rule::Download, Rule::SignedIn] {
+        let mut question = question(rule, StepKind::Pressed);
+        question.files = vec![("a".into(), None)];
+        assert_eq!(text_of("Claude", question).unwrap().turn_key.is_some(), rule == Rule::SignedIn, "{rule:?}");
+    }
 }

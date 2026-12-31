@@ -47,8 +47,6 @@ pub enum Heard {
     Changed(String),
     /// Tab left the page.
     FocusOut { thread: String, back: bool },
-    /// The user clicked a page that the agent has.
-    Flash(String),
     /// A shortcut of the app was pressed in a page.
     Shortcut(Keys),
     /// A step is not in the log.
@@ -477,9 +475,8 @@ impl Browsers {
                 }
             }
             TabEvent::Shortcut(keys) => (self.options.heard)(Heard::Shortcut(keys)),
-            TabEvent::Touched => (self.options.heard)(Heard::Flash(chat.thread.clone())),
             TabEvent::FocusOut { back } => (self.options.heard)(Heard::FocusOut { thread: chat.thread.clone(), back }),
-            TabEvent::Closed => {}
+            TabEvent::Touched | TabEvent::Closed => {}
         }
     }
 
@@ -740,16 +737,25 @@ impl Browsers {
         self.close_pages(&chat);
     }
 
+    /// No page is left, in no chat.
+    pub fn close_all(&self, why: Over) {
+        self.end_all(why);
+        for chat in self.all() {
+            self.close_pages(&chat);
+        }
+    }
+
+    pub fn has_tabs(&self) -> bool {
+        self.all().iter().any(|chat| !chat.now.lock().slots.is_empty())
+    }
+
     pub fn steps(&self, thread: &str) -> Vec<Value> {
         self.log.read(thread)
     }
 
     /// Every sign-in, every file of a page and the log go.
     pub async fn clear(&self) -> Result<(), BrowserError> {
-        self.end_all(Over::Turn);
-        for chat in self.all() {
-            self.close_pages(&chat);
-        }
+        self.close_all(Over::Turn);
         self.options.engine.clear().await?;
         // Only now: until the sign-ins are gone the sites count.
         self.sites.clear();

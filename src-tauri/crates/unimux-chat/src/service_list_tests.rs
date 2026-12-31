@@ -582,6 +582,8 @@ async fn unimux_asks_in_the_chat_and_hears_the_first_answer() {
     let h = harness_with(|s| s.default_permission = crate::adapter::PermissionLevel::Full, AdapterCaps::all());
     for (option, note, is) in [
         ("allowOnce", None, AppAnswer::Allowed),
+        // A button that this question does not have.
+        ("allowTurn", None, AppAnswer::Denied { note: None }),
         ("deny", None, AppAnswer::Denied { note: None }),
         ("deny", Some("later"), AppAnswer::Denied { note: Some("The user denied this. The user's reason: later".into()) }),
     ] {
@@ -605,6 +607,23 @@ async fn unimux_asks_in_the_chat_and_hears_the_first_answer() {
     }
 }
 
+/// The third button says yes for the turn, and the focus is on none that says yes.
+#[tokio::test(start_paused = true)]
+async fn a_question_may_have_a_yes_for_the_turn() {
+    let h = harness(AdapterCaps::all());
+    h.factory.push_turn(vec![ScriptStep::Hold]);
+    let t = h.started_thread().await.id;
+    say(&h, &t, "go").await;
+    let (svc, thread) = (h.svc.clone(), t.clone());
+    let ask = AppAsk { turn_key: Some("Do końca tej tury".into()), ..question_of_unimux() };
+    let answer = tokio::spawn(async move { svc.ask_app(&thread, ask).await });
+    h.settle().await;
+    let open = h.svc.pending_all().pop().unwrap();
+    let id = open.request.request_id;
+    h.svc.respond(&id, ApprovalDecision { option_id: "allowTurn".into(), ..Default::default() }).await.unwrap();
+    assert_eq!(answer.await.unwrap().unwrap(), AppAnswer::AllowedForTurn);
+}
+
 /// A question may have its own words on the buttons; one that was saved before they existed loads and has the usual ones.
 #[tokio::test(start_paused = true)]
 async fn a_question_of_unimux_may_have_its_own_buttons() {
@@ -615,8 +634,10 @@ async fn a_question_of_unimux_may_have_its_own_buttons() {
     };
     assert_eq!(labels(own.clone()), ["Wznów", "Nie teraz"]);
     assert_eq!(labels(question_of_unimux()), ["Zezwól", "Odmów"]);
+    let own = AppAsk { turn_key: Some("Do końca tej tury".into()), ..own };
+    assert_eq!(labels(own.clone()), ["Wznów", "Do końca tej tury", "Nie teraz"]);
     let saved = serde_json::to_value(question_of_unimux()).unwrap();
-    assert!(saved.get("allowKey").is_none() && saved.get("denyKey").is_none(), "{saved}");
+    assert!(saved.get("allowKey").is_none() && saved.get("denyKey").is_none() && saved.get("turnKey").is_none(), "{saved}");
     assert_eq!(serde_json::from_value::<AppAsk>(saved).unwrap(), question_of_unimux());
     assert_eq!(serde_json::from_value::<AppAsk>(serde_json::to_value(&own).unwrap()).unwrap(), own);
 }

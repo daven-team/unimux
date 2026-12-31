@@ -22,6 +22,7 @@ pub(super) async fn ask(bridge: &AppBridge, thread: &str, mut texts: Vec<Confirm
     let (Some(chat), Some(ask)) = (chat, card_of(texts)) else { return Said::Nothing };
     match chat.ask_app(&ThreadId(thread.to_string()), ask).await {
         Ok(AppAnswer::Allowed) => Said::Yes,
+        Ok(AppAnswer::AllowedForTurn) => Said::YesForTurn,
         Ok(AppAnswer::Denied { note: Some(note) }) => Said::Refused(note),
         Ok(AppAnswer::Denied { note: None }) => Said::No,
         Ok(AppAnswer::Expired | AppAnswer::Closed) | Err(_) => Said::Nothing,
@@ -57,6 +58,8 @@ fn line_of(key: &str, params: Vec<(&'static str, String)>) -> AppAskLine {
 /// card says what it was about.
 fn card_of(mut texts: Vec<ConfirmText>) -> Option<AppAsk> {
     let buttons = texts.first()?.buttons;
+    // Several questions in one card have no yes for longer.
+    let turn_key = texts.first()?.turn_key.filter(|_| texts.len() == 1);
     let diff = texts.iter_mut().find_map(|text| text.diff.take());
     let prompt = texts.iter_mut().find_map(|text| text.prompt.take());
     let input: Value = texts.first_mut()?.input.take();
@@ -82,6 +85,7 @@ fn card_of(mut texts: Vec<ConfirmText>) -> Option<AppAsk> {
         cancel_first: true,
         allow_key: buttons.map(|(yes, _)| yes.into()),
         deny_key: buttons.map(|(_, no)| no.into()),
+        turn_key: turn_key.map(Into::into),
         diff,
         prompt,
         input: input.is_object().then_some(input),

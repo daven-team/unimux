@@ -23,6 +23,8 @@ pub mod engine;
 pub mod error;
 #[cfg(any(test, feature = "testing"))]
 pub mod fake;
+#[cfg(any(test, feature = "testing"))]
+pub mod fake_page;
 pub mod files;
 pub mod gate;
 pub mod limits;
