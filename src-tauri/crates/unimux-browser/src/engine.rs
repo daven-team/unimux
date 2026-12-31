@@ -6,13 +6,16 @@ use futures::future::BoxFuture;
 use serde::Serialize;
 use tokio::sync::broadcast;
 
-use crate::cdp::Cdp;
+use crate::cdp::{Cdp, CdpError};
 use crate::error::BrowserError;
+use crate::view::Dialog;
 
 pub trait Engine: Send + Sync {
     /// A new empty tab (`about:blank`) for the chat `thread`. The first one starts the browser, and the gate with it: without a gate
     /// that answers there is no tab ([`BrowserError::NoGate`]).
     fn open_tab(&self, thread: &str) -> BoxFuture<'static, Result<Arc<dyn Tab>, BrowserError>>;
+    /// The pages of this computer that the user allowed the chat, by their ports, instead of the ones before. Empty when it closes.
+    fn local_pages(&self, thread: &str, ports: &[u16]);
     /// Closes every tab and takes away the data folder of the pages: cookies, sign-ins, files.
     fn clear(&self) -> BoxFuture<'static, Result<(), BrowserError>>;
 }
@@ -35,6 +38,12 @@ pub trait Tab: Send + Sync {
     fn rest(&self, is_resting: bool);
     /// The answer to [`TabEvent::Download`]; without one nothing is fetched. `Some`: into this file.
     fn answer_download(&self, id: u64, to: Option<std::path::PathBuf>);
+    /// Which requests wait for [`Tab::answer_held`] from now on, also in the tabs that this page opens. The ones that wait for
+    /// something which is no longer held are refused. Once it is done, no request slips by. The engine owns `Fetch` and
+    /// `Target.setAutoAttach`: nobody else calls them.
+    fn hold(&self, hold: Hold) -> BoxFuture<'static, Result<(), CdpError>>;
+    /// The answer to [`TabEvent::Held`]; without one the request never leaves.
+    fn answer_held(&self, id: u64, may_go: bool);
     fn close(&self);
 }
 
@@ -78,9 +87,21 @@ pub enum TabEvent {
         id: u64,
         is_there: bool,
     },
+    /// A request waits for [`Tab::answer_held`].
+    Held {
+        id: u64,
+        what: Held,
+        method: String,
+        url: String,
+    },
+    /// A dialog of the page while it was not the user's. It is answered already.
+    Dialog(Dialog),
+    /// The user pressed a shortcut of the app in the page, which did not get it.
+    Shortcut(Keys),
     /// The user pressed a key in the page: from then on nobody can tell whether they signed in there.
     UserTyped,
-    /// The user clicked the page while it was not theirs ([`Tab::give_mouse`]).
+    /// The user clicked the page while it was not theirs ([`Tab::give_mouse`]). Not from the real engine: such a click goes to the
+    /// window of the app below the page.
     Touched,
     /// Tab left the page at its end; `back`: at its beginning.
     FocusOut {
@@ -89,6 +110,33 @@ pub enum TabEvent {
     /// The process of the page is gone.
     Crashed,
     Closed,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Hold {
+    /// The page itself goes to another address, each hop of a redirect too.
+    pub visits: bool,
+    /// Whatever is not GET, HEAD or OPTIONS: of the page, its frames and its workers.
+    pub writes: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Held {
+    /// The page itself goes there, without sending anything.
+    Visit,
+    /// A form is sent, by the page or a frame.
+    Form,
+    /// A script sends something.
+    Script,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Keys {
+    /// The virtual key of Windows, so a letter is its capital.
+    pub key: u16,
+    pub ctrl: bool,
+    pub alt: bool,
+    pub shift: bool,
 }
 
 /// Where a page lies in the window of the app, in pixels of the screen.

@@ -19,9 +19,9 @@ use url::Url;
 use crate::FetchError;
 use crate::proxy::{ProxyChoice, ProxyScheme, ProxyServer};
 
-pub(crate) trait Io: AsyncRead + AsyncWrite + Unpin + Send + 'static {}
+pub trait Io: AsyncRead + AsyncWrite + Unpin + Send + 'static {}
 impl<T: AsyncRead + AsyncWrite + Unpin + Send + 'static> Io for T {}
-pub(crate) type BoxIo = Box<dyn Io>;
+pub type BoxIo = Box<dyn Io>;
 
 /// The TLS settings of one client: one config offering h2 + http/1.1, one offering http/1.1 only.
 pub(crate) struct Tls {
@@ -46,7 +46,7 @@ fn connect_err(what: &str, error: impl std::fmt::Display) -> FetchError {
 
 /// A failed attempt along one proxy choice.
 #[derive(Debug)]
-pub(crate) struct ConnectFailure {
+pub struct ConnectFailure {
     /// Always a `FetchError::Connect` (nothing was sent, so the token renewal's direct-then-system rule may still go on).
     pub error: FetchError,
     /// The proxy could not be reached or spoke no usable protocol (TCP or DNS of the proxy, TLS to an HTTPS proxy, a broken
@@ -114,30 +114,10 @@ pub(crate) async fn connect(
     let (io, absolute_form): (BoxIo, bool) = match choice {
         // A DIRECT entry that cannot be reached still lets a later entry of a PAC answer try.
         ProxyChoice::Direct => (Box::new(tcp(&host, port).await.map_err(ConnectFailure::next)?), false),
-        ProxyChoice::Proxy(proxy) => {
-            let mut io: BoxIo = Box::new(tcp(&proxy.host, proxy.port).await.map_err(ConnectFailure::next)?);
-            match proxy.scheme {
-                ProxyScheme::Http | ProxyScheme::Https => {
-                    if proxy.scheme == ProxyScheme::Https {
-                        io = tls(io, &proxy.host, proxy_tls).await.map_err(ConnectFailure::next)?.0;
-                    }
-                    if secure {
-                        tunnel(&mut io, &host, port, user_agent).await?;
-                        (io, false)
-                    } else {
-                        (io, true)
-                    }
-                }
-                ProxyScheme::Socks5 => {
-                    socks5(&mut io, &host, port).await?;
-                    (io, false)
-                }
-                ProxyScheme::Socks4 => {
-                    socks4(&mut io, proxy, &host, port).await?;
-                    (io, false)
-                }
-            }
+        ProxyChoice::Proxy(proxy) if !secure && matches!(proxy.scheme, ProxyScheme::Http | ProxyScheme::Https) => {
+            (reach(proxy, proxy_tls).await?, true)
         }
+        ProxyChoice::Proxy(proxy) => (through(proxy, &host, port, proxy_tls, user_agent).await?, false),
     };
     if secure {
         // TLS with the server itself: a certificate or handshake failure is final, no other proxy entry is tried.
@@ -146,6 +126,32 @@ pub(crate) async fn connect(
     } else {
         Ok(Connected { io, h2: false, absolute_form })
     }
+}
+
+/// The stream to the proxy itself.
+async fn reach(proxy: &ProxyServer, proxy_tls: Arc<ClientConfig>) -> Result<BoxIo, ConnectFailure> {
+    let io: BoxIo = Box::new(tcp(&proxy.host, proxy.port).await.map_err(ConnectFailure::next)?);
+    match proxy.scheme {
+        ProxyScheme::Https => Ok(tls(io, &proxy.host, proxy_tls).await.map_err(ConnectFailure::next)?.0),
+        _ => Ok(io),
+    }
+}
+
+/// A stream to `host:port` through the proxy, which sees nothing of what goes over it.
+pub(crate) async fn through(
+    proxy: &ProxyServer,
+    host: &str,
+    port: u16,
+    proxy_tls: Arc<ClientConfig>,
+    user_agent: Option<&str>,
+) -> Result<BoxIo, ConnectFailure> {
+    let mut io = reach(proxy, proxy_tls).await?;
+    match proxy.scheme {
+        ProxyScheme::Http | ProxyScheme::Https => tunnel(&mut io, host, port, user_agent).await?,
+        ProxyScheme::Socks5 => socks5(&mut io, host, port).await?,
+        ProxyScheme::Socks4 => socks4(&mut io, proxy, host, port).await?,
+    }
+    Ok(io)
 }
 
 /// `CONNECT host:port` through an HTTP proxy; only a 2xx opens the tunnel. A broken exchange lets the next proxy entry try,
