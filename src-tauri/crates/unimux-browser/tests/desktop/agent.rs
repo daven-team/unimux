@@ -5,13 +5,14 @@ use std::time::{Duration, Instant};
 
 use futures::FutureExt;
 use futures::future::BoxFuture;
+use serde_json::json;
 use tokio_util::sync::CancellationToken;
 use unimux_browser::browsers::actor_of;
 use unimux_browser::sites::Sites;
 use unimux_browser::storage::Folders;
 use unimux_browser::{
-    Action, Actor, Ask, BrowserError, Browsers, Call, Direction, Engine, Files, Key, Level, Move, Options, Outcome, Question,
-    Reason, Rule, Said, Site, Tab,
+    Action, Actor, Ask, BrowserError, Browsers, Call, CdpError, Direction, Engine, Files, Hold, Key, Level, Move, Options,
+    Outcome, Question, Reason, Rule, Said, Site, Tab,
 };
 
 use super::stage::{Check, Own, Stage, run_in};
@@ -21,6 +22,7 @@ pub const ALL: &[(&str, Check)] = &[
         Box::pin(an_agent_orders_in_a_shop_and_the_order_waits_for_the_user(stage))
     }),
     ("a_script_that_sends_what_was_typed_waits_too", |stage| Box::pin(a_script_that_sends_what_was_typed_waits_too(stage))),
+    ("what_was_typed_stays_there_after_the_turn", |stage| Box::pin(what_was_typed_stays_there_after_the_turn(stage))),
     ("enter_in_a_field_is_the_button_of_its_form", |stage| Box::pin(enter_in_a_field_is_the_button_of_its_form(stage))),
     ("passwords_codes_and_cards_are_never_typed_and_never_told", |stage| {
         Box::pin(passwords_codes_and_cards_are_never_typed_and_never_told(stage))
@@ -84,6 +86,9 @@ impl Engine for Spy {
     }
     fn close_chat(&self, thread: &str) {
         self.engine.close_chat(thread);
+    }
+    fn hold_chat(&self, thread: &str, hold: Hold) -> BoxFuture<'static, Result<(), CdpError>> {
+        self.engine.hold_chat(thread, hold)
     }
     fn clear(&self) -> BoxFuture<'static, Result<(), BrowserError>> {
         self.engine.clear()
@@ -243,6 +248,35 @@ async fn a_script_that_sends_what_was_typed_waits_too(stage: Stage) {
     chat.look().await;
     assert_eq!(chat.rules(), [Rule::Send], "{done:?}");
     assert!(chat.own.web.sent_to("/api").is_empty());
+    chat.end().await;
+}
+
+/// The turn is over and the page still has the text. It sends it a moment later, and so does another tab of the same site.
+async fn what_was_typed_stays_there_after_the_turn(stage: Stage) {
+    let chat = Chat::new(&stage, Level::Full, Said::Yes);
+    chat.open("http://shop.test/").await;
+    let first = chat.last.lock().unwrap().clone().unwrap();
+    chat.run(Action::Open { address: "http://shop.test/".into(), new_tab: true }).await.unwrap();
+    let second = chat.last.lock().unwrap().clone().unwrap();
+    chat.write("E-mail", "ann@example.com").await.unwrap();
+    chat.browsers.withdraw(&actor_of("t1"));
+    let send = "fetch('/api', { method: 'POST', body: 'x' }).catch(() => {}); navigator.sendBeacon('/api', 'x'); 0";
+    let later = json!({ "expression": format!("setTimeout(() => {{ {send} }}, 1000)") });
+    for tab in [&first, &second] {
+        tab.cdp().call("", "Runtime.evaluate", later.clone()).await.unwrap();
+    }
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert_eq!(chat.own.web.sent_to("/api").len(), 0);
+    assert!(chat.asked().is_empty());
+
+    // The user opens something else there: the text is gone, and pages send again, the other tab too.
+    chat.browsers.open("t1", "http://shop.test/links", false).await.unwrap();
+    let end = Instant::now() + Duration::from_secs(10);
+    while chat.own.web.sent_to("/api").is_empty() {
+        assert!(Instant::now() < end, "it is still held");
+        first.cdp().call("", "Runtime.evaluate", json!({ "expression": send })).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
     chat.end().await;
 }
 

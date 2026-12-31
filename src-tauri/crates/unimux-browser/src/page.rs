@@ -4,6 +4,8 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Weak};
 
+use futures::FutureExt;
+use futures::future::BoxFuture;
 use parking_lot::Mutex;
 use serde_json::Value;
 use tokio::time::Instant;
@@ -35,12 +37,11 @@ impl Waiting {
         Self { tab, what, is_answered: false }
     }
 
-    /// The request goes on.
-    pub fn go(mut self) {
-        if let What::Request { id, .. } = self.what {
-            self.is_answered = true;
-            self.tab.answer_held(id, true);
-        }
+    /// The request goes on. An error: it did not, because the page had taken it back meanwhile.
+    pub fn go(mut self) -> BoxFuture<'static, Result<(), CdpError>> {
+        let What::Request { id, .. } = self.what else { return async { Ok(()) }.boxed() };
+        self.is_answered = true;
+        self.tab.answer_held(id, true)
     }
 
     /// The file comes into this place.
@@ -58,7 +59,7 @@ impl Drop for Waiting {
             return;
         }
         match self.what {
-            What::Request { id, .. } => self.tab.answer_held(id, false),
+            What::Request { id, .. } => drop(self.tab.answer_held(id, false)),
             What::File { id, .. } => self.tab.answer_download(id, None),
         }
     }
@@ -70,6 +71,8 @@ pub struct Blocked {
     pub what: Held,
     pub site: Site,
     pub may_have_left: bool,
+    /// Nobody worked with the page then, so there was nobody to ask.
+    pub is_between: bool,
 }
 
 /// Something the agent put into a field.
@@ -94,8 +97,8 @@ pub struct Now {
     typed: Vec<Typed>,
     /// What the agent had typed in the page that opened this one, which can still give it on.
     from_opener: Vec<Typed>,
-    /// `None`: the user has the page.
-    pub held: Option<Hold>,
+    /// The agent has the page: where it goes waits for the rules. What it sends is a matter of the whole chat (`Browsers::hold_writes`).
+    pub is_agents: bool,
     pub waiting: Vec<Waiting>,
     /// The requests the user is or was asked about: the engine tells of one again as long as it has no answer.
     asked: HashSet<u64>,
@@ -138,7 +141,7 @@ impl Page {
             typed: Vec::new(),
             from_opener: opener.map(|opener| opener.typed()).unwrap_or_default(),
             // The engine gives a page that another one opened the same hold.
-            held: opener.and_then(|opener| opener.now.lock().held),
+            is_agents: opener.is_some_and(|opener| opener.now.lock().is_agents),
             waiting: Vec::new(),
             asked: HashSet::new(),
             refused: Vec::new(),
@@ -178,20 +181,20 @@ impl Page {
         self.now.lock().typed.pop();
     }
 
-    /// Which requests wait from now on; `None`: the page is the user's. Nothing is asked of the page before this is done.
+    /// Whether the page may go somewhere by itself from now on. Nothing is asked of it before this is done.
     pub async fn hold(&self, is_agents: bool) -> Result<(), CdpError> {
-        let hold = is_agents.then(|| Hold { visits: true, writes: self.has_typed() });
-        if std::mem::replace(&mut self.now.lock().held, hold) == hold {
+        if std::mem::replace(&mut self.now.lock().is_agents, is_agents) == is_agents {
             return Ok(());
         }
-        let held = self.tab.hold(hold.unwrap_or_default()).await;
+        let held = self.tab.hold(Hold { visits: is_agents, writes: false }).await;
         if held.is_err() {
-            self.now.lock().held = None;
+            self.now.lock().is_agents = false;
         }
         held
     }
 
-    /// The user gets the page: nothing of it waits for an answer any more, and no number of the agent means anything.
+    /// The user gets the page: nothing of it waits for an answer any more, and no number of the agent means anything. What the agent
+    /// typed is still in it, so it sends nothing by itself all the same.
     pub fn give_to_user(&self) {
         let waiting = {
             let mut now = self.now.lock();
@@ -199,7 +202,7 @@ impl Page {
             now.refused.clear();
             now.blocked.clear();
             now.has_user_typed = false;
-            now.held = None;
+            now.is_agents = false;
             std::mem::take(&mut now.waiting)
         };
         drop(waiting);

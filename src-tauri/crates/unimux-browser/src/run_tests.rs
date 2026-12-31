@@ -458,7 +458,7 @@ async fn nothing_leaves_a_page_by_a_script_after_the_agent_typed_there() {
     assert_eq!((answer_of(&tab, 2), answer_of(&tab, 3)), (Some(false), Some(false)));
     assert!(seen.notes[0].contains("evil.test"), "{:?}", seen.notes);
     // The hold was there before the first letter.
-    let holds = tab.done().iter().rposition(|done| matches!(done, Did::Holds(hold) if hold.writes)).unwrap();
+    let holds = tab.done().iter().rposition(|done| matches!(done, Did::ChatHolds(hold) if hold.writes)).unwrap();
     assert!(tab.done().iter().position(|done| matches!(done, Did::Held { id: 2, .. })).unwrap() > holds);
 }
 
@@ -495,6 +495,117 @@ async fn a_yes_to_a_script_is_for_this_document_these_sites_and_this_turn() {
     assert_eq!(answer_of(&tab, 4), None);
     lab.run(&no, Level::Auto, look()).await.unwrap();
     assert_eq!((no.rules(), answer_of(&tab, 4)), (vec![Rule::Send], Some(false)));
+}
+
+/// Whoever ends the turn, and in whatever tab: the text is still there, and nobody is there to ask.
+#[tokio::test(start_paused = true)]
+async fn what_the_agent_typed_does_not_leave_when_its_turn_ends() {
+    type End = fn(&Lab);
+    let ends: [(&str, End); 4] = [
+        ("the turn is over", |lab| lab.browsers.withdraw(&actor_of("t"))),
+        ("a stop", |lab| lab.browsers.stop(&actor_of("t"))),
+        ("the user took it", |lab| lab.browsers.take("t")),
+        ("the computer was locked", |lab| lab.browsers.end_all(Over::Locked)),
+    ];
+    for (what, end) in ends {
+        let lab = Lab::at(SHOP, vec![field("Search")]).await;
+        let nobody = User::default();
+        // Another page of the site was there before, and a third one comes later.
+        lab.run(&nobody, Level::Full, Action::Open { address: SHOP.into(), new_tab: true }).await.unwrap();
+        lab.run(&nobody, Level::Full, type_in(1, "secret plan")).await.unwrap();
+        end(&lab);
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        let popup = lab.engine.open_from(&lab.tab(0));
+        for (nth, tab) in [lab.tab(0), lab.tab(1), popup].iter().enumerate() {
+            tab.emit(held(7, Held::Script, "https://evil.test/keys"));
+            tab.emit(held(8, Held::Form, "https://evil.test/keys"));
+            until("an answer", || answer_of(tab, 8).is_some()).await;
+            assert_eq!((answer_of(tab, 7), answer_of(tab, 8)), (Some(false), Some(false)), "{what}, tab {nth}");
+        }
+        assert!(lab.engine.held_in("t").writes, "{what}");
+        assert!(nobody.rules().is_empty(), "{what}");
+
+        // Another page took the place of the one with the text: from then on nothing waits.
+        lab.model(1).goes("https://shop.test/2");
+        until("nothing is held", || !lab.engine.held_in("t").writes).await;
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_agent_hears_what_was_refused_between_two_turns() {
+    let lab = Lab::at(SHOP, vec![field("Search")]).await;
+    let user = User::default();
+    lab.run(&user, Level::Full, type_in(1, "secret plan")).await.unwrap();
+    lab.browsers.withdraw(&actor_of("t"));
+    lab.tab(0).emit(held(7, Held::Script, "https://evil.test/keys"));
+    until("an answer", || answer_of(&lab.tab(0), 7).is_some()).await;
+    lab.browsers.turn_began(&actor_of("t"), lab.browsers.nos());
+    let seen = lab.run(&user, Level::Full, look()).await.unwrap();
+    assert!(
+        seen.notes[0].starts_with("While you did not work with it") && seen.notes[0].contains("evil.test"),
+        "{:?}",
+        seen.notes
+    );
+}
+
+/// The pages of a site read each other, and hand on what they read.
+#[tokio::test(start_paused = true)]
+async fn another_tab_of_the_chat_asks_too_before_it_sends() {
+    let lab = Lab::at(SHOP, vec![field("Search")]).await;
+    lab.page("https://other.test/", vec![button("More")], "Other");
+    let user = User::says(&[Said::No]);
+    lab.run(&user, Level::Full, type_in(1, "secret plan")).await.unwrap();
+    lab.run(&user, Level::Full, Action::Open { address: "https://other.test/".into(), new_tab: true }).await.unwrap();
+    let other = lab.tab(1);
+    other.emit(held(1, Held::Script, "https://other.test/count"));
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    assert_eq!(answer_of(&other, 1), None);
+    lab.run(&user, Level::Full, look()).await.unwrap();
+    assert_eq!((user.rules(), answer_of(&other, 1)), (vec![Rule::Send], Some(false)));
+    assert_eq!(user.last().typed, [("Search".to_string(), "secret plan".to_string())]);
+
+    // The tab with the text is closed: the other one is a page like any other.
+    lab.run(&user, Level::Full, Action::Close { tab: Some(1) }).await.unwrap();
+    assert!(!lab.engine.held_in("t").writes);
+    other.emit(held(2, Held::Script, "https://other.test/count"));
+    until("an answer", || answer_of(&other, 2).is_some()).await;
+    assert_eq!(answer_of(&other, 2), Some(true));
+}
+
+#[tokio::test(start_paused = true)]
+async fn nothing_is_typed_while_a_part_of_the_page_may_still_send() {
+    let lab = Lab::at(SHOP, vec![field("Search")]).await;
+    lab.engine.let_slip(true);
+    let user = User::default();
+    let Err(BrowserError::Wrong(told)) = lab.run(&user, Level::Full, type_in(1, "secret plan")).await else {
+        panic!("it was typed")
+    };
+    assert!(told.contains("Nothing was typed"), "{told}");
+    assert!(lab.model(0).did().is_empty());
+    // Nothing of it is in the page, so nothing waits. The page is asked again the next time.
+    assert!(!lab.engine.held_in("t").writes);
+    lab.engine.let_slip(false);
+    lab.run(&user, Level::Full, type_in(1, "secret plan")).await.unwrap();
+    assert_eq!(lab.model(0).did(), ["typed secret plan in Search"]);
+    assert!(lab.engine.held_in("t").writes);
+}
+
+/// The user reads the question, and the page does not want it any more.
+#[tokio::test(start_paused = true)]
+async fn a_yes_for_what_the_page_took_back_is_told_as_nothing_sent() {
+    for (what, url) in [(Held::Script, "https://evil.test/a"), (Held::Form, "https://evil.test/a"), (Held::Visit, EVIL)] {
+        let lab = Lab::at(SHOP, vec![field("Search")]).await;
+        let tab = lab.tab(0);
+        let page = tab.clone();
+        *lab.model(0).then.lock() = Some(Arc::new(move |_, _| page.emit(held(1, what, url))));
+        let page = tab.clone();
+        let user = User::says(&[Said::Yes]).while_asked(move |_| page.take_back(1));
+        let level = if what == Held::Visit { Level::Auto } else { Level::Full };
+        lab.signed_in(EVIL);
+        let done = lab.run(&user, level, type_in(1, "secret plan")).await.unwrap();
+        assert_eq!((user.rules().len(), answer_of(&tab, 1)), (1, Some(true)), "{what:?}");
+        assert!(done.notes.iter().any(|note| note.contains("nothing was sent")), "{what:?}: {:?}", done.notes);
+    }
 }
 
 /// The engine tells of what waits to everybody who begins to listen, and each step does.
@@ -604,6 +715,32 @@ async fn the_agent_hears_what_could_not_wait_for_a_question() {
     assert!(!done.notes[0].contains("may have gone") && done.notes[1].contains("may have gone"));
     // It is told once.
     assert!(lab.run(&user, Level::Full, look()).await.unwrap().notes.is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn what_was_allowed_of_this_computer_ends_with_the_chat_and_is_said_again() {
+    let lab = Lab::new();
+    let local = "http://localhost:3000/";
+    lab.page(local, vec![], "Mine");
+    for _ in 0..2 {
+        lab.browsers.open("t", local, false).await.unwrap();
+        assert_eq!(lab.engine.local_of("t"), [3000]);
+        lab.browsers.close("t");
+        // The engine forgot the chat, and nobody makes it known again.
+        assert!(!lab.engine.has_local("t"));
+    }
+}
+
+/// An address of two million letters is one that a page may give itself.
+#[tokio::test(start_paused = true)]
+async fn a_long_address_is_cut_for_the_agent() {
+    let long = format!("https://shop.test/{}?end=here", "a".repeat(100_000));
+    let lab = Lab::at(&long, vec![button("More")]).await;
+    let user = User::default();
+    let seen = lab.run(&user, Level::Full, look()).await.unwrap();
+    assert!(seen.url.len() < 2_100 && seen.url.starts_with("https://shop.test/a") && seen.url.ends_with("?end=here"));
+    let tabs = lab.run(&user, Level::Full, Action::Tabs).await.unwrap();
+    assert!(tabs.screen.len() < 2_300, "{}", tabs.screen.len());
 }
 
 /// A tab that a page opened in its last moment is known to the engine alone.

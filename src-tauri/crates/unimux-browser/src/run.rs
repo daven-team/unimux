@@ -10,6 +10,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 use std::time::Duration;
 
+use futures::future::join_all;
 use parking_lot::Mutex;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -23,6 +24,7 @@ use crate::act::{Area, Done, click, picture, press};
 use crate::action::{Action, Direction, Key, Move, Reason, address_of};
 use crate::ask::{Actor, Ask, Question, Said};
 use crate::browsers::{Browsers, Chat, has_crashed, history, site_of, thread_of, why};
+use crate::cdp::CdpError;
 use crate::elements::Element;
 use crate::engine::Held;
 use crate::error::BrowserError;
@@ -67,6 +69,9 @@ const _: () = assert!(MAX_ADDRESS < crate::limits::MAX_ADDRESS);
 const DATE: &str = "This takes a date or a time and opens no calendar here. Use type, written like 2026-12-31, 14:30, 2026-12-31T14:30, \
                     2026-12 or 2026-W53.";
 
+/// A yes for something that is not there any more.
+const NOT_SENT: &str = "The page took it back meanwhile, so nothing was sent.";
+
 const HIDDEN: &str = "the user may be signed in there, so it is not shown. Use open for it";
 
 /// What is known of a call while it runs, and still when it was cut off.
@@ -92,10 +97,24 @@ impl Run<'_> {
     }
 }
 
+/// The user said yes, and the request did not go.
+fn not_sent(error: &CdpError) -> BrowserError {
+    BrowserError::Wrong(match error {
+        CdpError::NoAnswer => "The page does not answer, so nobody knows whether it was sent. Look at the page first.".into(),
+        CdpError::Failed(_) | CdpError::Closed => NOT_SENT.into(),
+    })
+}
+
 /// What the agent can do about something that could not wait for a question.
-fn told_of(Blocked { what, site, may_have_left }: &Blocked) -> String {
+fn told_of(Blocked { what, site, may_have_left, is_between }: &Blocked) -> String {
     let wanted = if *what == Held::Visit { "go to" } else { "send something to" };
     let left = if *may_have_left { " It may have gone out all the same: tell the user." } else { "" };
+    if *is_between {
+        return format!(
+            "While you did not work with it, a page wanted to {wanted} {site}. What you typed is still there and nobody could be \
+             asked, so it was refused.{left}"
+        );
+    }
     format!(
         "A part of the page (a frame of another site, or one that asked too often) wanted to {wanted} {site}. That cannot wait for \
          the user's yes, so it was refused.{left} Open that part as a page of its own and do it there, or use handOver."
@@ -316,7 +335,11 @@ impl Browsers {
             now.level = Some(run.call.level);
             now.is_running = true;
         }
-        self.get_ready(chat).await?;
+        let ready = self.get_ready(chat).await;
+        // A page that does not let itself be held can be closed all the same.
+        if !matches!(run.call.action, Action::Close { .. }) {
+            ready?;
+        }
         self.tell(&chat.thread);
         let quiet = |page: &Page| Quiet::of(&*page.tab);
         match &run.call.action {
@@ -392,8 +415,10 @@ impl Browsers {
     /// Before anything is done: the mouse of the user is off, and nothing leaves a page without the rules.
     async fn get_ready(&self, chat: &Chat) -> Result<(), BrowserError> {
         for page in chat.pages() {
-            let is_new = page.now.lock().held.is_none();
+            let is_new = !page.now.lock().is_agents;
             if is_new {
+                // One that rests does not say that it is held.
+                self.wake(&page);
                 page.tab.give_mouse(false);
                 if std::mem::take(&mut page.now.lock().has_user_typed)
                     && let Some(site) = site_of(&page.tab.state().url)
@@ -403,7 +428,7 @@ impl Browsers {
             }
             page.hold(true).await.map_err(why)?;
         }
-        Ok(())
+        self.hold_writes(chat).await
     }
 
     async fn hand_over(&self, chat: &Chat, run: &Run<'_>, reason: Reason) -> Result<(), BrowserError> {
@@ -574,14 +599,13 @@ impl Browsers {
             self.count_asked(run).map_err(told)?;
             self.may_visit(chat, run, url, &site, false).await.map_err(told)?;
         }
-        request.go();
-        Ok(())
+        request.go().await.map_err(|error| told(not_sent(&error)))
     }
 
-    /// A question about everything the agent typed in the document.
-    fn about_typed(&self, run: &Run<'_>, page: &Page, rule: Rule, to: &Site) -> Question {
+    /// A question about everything the agent typed that is still in a page of the chat.
+    fn about_typed(&self, chat: &Chat, run: &Run<'_>, page: &Page, rule: Rule, to: &Site) -> Question {
         let mut question = Question::new(rule, to.clone(), run.call.action.kind());
-        question.typed = page.typed().into_iter().map(|typed| (named(&typed.field, MAX_NAME), typed.text)).collect();
+        question.typed = chat.typed(page).into_iter().map(|typed| (named(&typed.field, MAX_NAME), typed.text)).collect();
         question.page = site_of(&page.tab.state().url).filter(|site| site != to);
         question
     }
@@ -600,14 +624,13 @@ impl Browsers {
         let is_agreed = run.form.lock().as_ref().is_some_and(|(document, to)| *document == page.document() && *to == site);
         if self.need_send(chat, page, true, &site, is_agreed) != Need::Free {
             self.count_asked(run).map_err(told)?;
-            let mut question = self.about_typed(run, page, Rule::Send, &site);
+            let mut question = self.about_typed(chat, run, page, Rule::Send, &site);
             // The yes is for the site and the document; the address only helps to know the form.
             question.address = Some(shortened(asked_address(url)));
             self.consent(run, "form", question).await.map_err(told)?;
         }
         self.session.lock().visit(&chat.actor, &site);
-        request.go();
-        Ok(())
+        request.go().await.map_err(|error| told(not_sent(&error)))
     }
 
     /// Scripts of one page want to send: one question for all the sites that are there now.
@@ -625,7 +648,7 @@ impl Browsers {
             let What::Request { url, .. } = &request.what else { continue };
             let Some(site) = site_of(url).filter(|site| !refused.contains(site)) else { continue };
             if self.need_send(chat, page, false, &site, false) == Need::Free {
-                request.go();
+                drop(request.go());
                 continue;
             }
             if !sites.contains(&site) {
@@ -641,7 +664,7 @@ impl Browsers {
         let told = |why| (format!("to send something to {}", names.join(", ")), why);
         self.count_asked(run).map_err(told)?;
         let document = page.document();
-        let mut question = self.about_typed(run, page, Rule::Send, first);
+        let mut question = self.about_typed(chat, run, page, Rule::Send, first);
         question.also = others.to_vec();
         match self.consent(run, "script", question).await {
             Ok(_) => {}
@@ -650,11 +673,22 @@ impl Browsers {
                 return Err(told(why));
             }
         }
-        if page.document() == document {
-            for site in &sites {
-                self.may_send_document(chat, run.call.ticket, document, site);
-            }
-            waiting.into_iter().for_each(Waiting::go);
+        if page.document() != document {
+            return Err(told(BrowserError::Wrong(NOT_SENT.into())));
+        }
+        for site in &sites {
+            self.may_send_document(chat, run.call.ticket, document, site);
+        }
+        let sent = join_all(waiting.into_iter().map(Waiting::go)).await;
+        let lost: Vec<&CdpError> = sent.iter().filter_map(|sent| sent.as_ref().err()).collect();
+        match lost.first() {
+            Some(error) if lost.len() == sent.len() => return Err(told(not_sent(error))),
+            Some(_) => run.note(format!(
+                "The page took back {} of {} things it wanted to send. They were not sent.",
+                lost.len(),
+                sent.len()
+            )),
+            None => {}
         }
         Ok(())
     }
@@ -743,7 +777,7 @@ impl Browsers {
         let lines = states.into_iter().map(|tab| {
             let is_known = site_of(&tab.url).is_none_or(|site| self.session.lock().has_visited(&chat.actor, &site));
             let told = match is_known {
-                true => format!("\"{}\" {}", named(&tab.title, MAX_NAME), clean(&tab.url)),
+                true => format!("\"{}\" {}", named(&tab.title, MAX_NAME), shortened(clean(&tab.url))),
                 // What the user has open is theirs until the agent goes there.
                 false => "(a page that the user opened)".into(),
             };
@@ -816,7 +850,7 @@ impl Browsers {
         let state = page.tab.state();
         Ok(Outcome {
             tab: page.id,
-            url: clean(&run.url.lock()),
+            url: shortened(clean(&run.url.lock())),
             title: named(&state.title, MAX_NAME),
             is_loading: state.is_loading,
             dialog,
@@ -1137,7 +1171,7 @@ impl Browsers {
                 allowed.may_touch = signed.iter().all(|site| session.may_touch(&chat.actor, site));
             }
             let act = Act::Touch { field, submits: to.is_some() };
-            let seal = target.seal(page.document(), &format!("{to:?} {}", page.typed().len()));
+            let seal = target.seal(page.document(), &format!("{to:?} {}", chat.typed(page).len()));
             match need(&act, &facts, &allowed) {
                 _ if agreed.as_ref() == Some(&seal) => {}
                 Need::Free => {}
@@ -1150,7 +1184,7 @@ impl Browsers {
                     asked += 1;
                     let site = to.clone().unwrap_or_else(|| target.here.clone());
                     let mut question = match rule {
-                        Rule::Submit => self.about_typed(run, page, rule, &site),
+                        Rule::Submit => self.about_typed(chat, run, page, rule, &site),
                         _ => Question::new(rule, site.clone(), run.call.action.kind()),
                     };
                     question.page = Some(target.page.clone()).filter(|page| *page != site);
@@ -1169,7 +1203,7 @@ impl Browsers {
                 }
             }
             if let Way::Type { text, .. } = &way {
-                self.before_typing(page, &name, text, true).await?;
+                self.before_typing(chat, page, &name, text).await?;
             }
             if let Way::Choose(option) = &way {
                 page.note_typed(Typed { field: name.clone(), text: clean(option), is_text: false });
@@ -1181,6 +1215,7 @@ impl Browsers {
                 run.is_sent.store(false, SeqCst);
                 if matches!(way, Way::Type { .. } | Way::Choose(_)) {
                     page.take_back_typed();
+                    self.let_writes_go(chat);
                 }
             }
             match done? {
@@ -1228,13 +1263,19 @@ impl Browsers {
     }
 
     /// From the first letter on nothing that the page sends goes by itself.
-    async fn before_typing(&self, page: &Page, field: &str, text: &str, is_text: bool) -> Result<(), BrowserError> {
-        page.note_typed(Typed { field: field.into(), text: text.into(), is_text });
-        let held = page.hold(true).await;
+    async fn before_typing(&self, chat: &Chat, page: &Page, field: &str, text: &str) -> Result<(), BrowserError> {
+        let document = page.document();
+        page.note_typed(Typed { field: field.into(), text: text.into(), is_text: true });
+        let held = self.hold_writes(chat).await;
+        if page.document() != document {
+            // The note went with the document, and so did the hold.
+            return Err(BrowserError::ElementGone);
+        }
         if held.is_err() {
             page.take_back_typed();
+            self.let_writes_go(chat);
         }
-        held.map_err(why)
+        held
     }
 
     /// A key that goes to no element. The rules of a touch hold for the page.
@@ -1527,7 +1568,7 @@ impl Browsers {
         let state = page.tab.state();
         Ok(Outcome {
             tab: page.id,
-            url: clean(&run.url.lock()),
+            url: shortened(clean(&run.url.lock())),
             title: named(&state.title, MAX_NAME),
             is_loading: state.is_loading,
             jpeg: Some(jpeg),
