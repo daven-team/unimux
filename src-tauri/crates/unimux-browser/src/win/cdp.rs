@@ -1,6 +1,7 @@
 //! One page as [`Cdp`]. Calls are begun on the thread of the window in the order they were made; what comes back is text there
 //! and is read here.
 
+use std::cell::RefCell;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -11,15 +12,18 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::{broadcast, mpsc, oneshot, watch};
 use webview2_com::Microsoft::Web::WebView2::Win32::{
-    ICoreWebView2, ICoreWebView2_11, ICoreWebView2DevToolsProtocolEventReceivedEventArgs2,
+    ICoreWebView2, ICoreWebView2_11, ICoreWebView2DevToolsProtocolEventReceivedEventArgs,
+    ICoreWebView2DevToolsProtocolEventReceivedEventArgs2,
 };
 use webview2_com::{CallDevToolsProtocolMethodCompletedHandler, DevToolsProtocolEventReceivedEventHandler, take_pwstr};
 use windows::Win32::System::Com::CoTaskMemFree;
 use windows::core::{HSTRING, Interface, PWSTR, Result as WinResult};
 
 use super::sessions::short;
-use super::{Ui, engine, safe, safe_once};
+use super::tab::WinTab;
+use super::{Ui, engine, memory, safe, safe_once};
 use crate::cdp::{Cdp, CdpError, CdpEvent, EVENTS, is_of_the_engine};
+use crate::engine::TabEvent;
 use crate::limits::{ANSWER, EVENTS_A_SECOND, EVENTS_AT_ONCE, LARGE_EVENT, MAX_ADDRESS};
 
 type Answer = Result<String, String>;
@@ -82,6 +86,8 @@ struct Backlog {
     /// What came a moment ago, however long it was before it was cut, and when that was.
     flood: usize,
     last: Option<Instant>,
+    /// When its page was ended.
+    ended: Option<Instant>,
 }
 
 impl Unread {
@@ -94,7 +100,7 @@ impl Unread {
         is.flood = is.flood.saturating_sub(gone) + count;
         is.last = Some(now);
         let is_flood = is.flood > EVENTS_AT_ONCE;
-        if is.is_over {
+        if is.is_over || is.has_just_ended(now) {
             Comes::Late
         } else if is_flood {
             Comes::TooMuch
@@ -114,12 +120,35 @@ impl Unread {
         false
     }
 
+    /// False: it was ended a moment ago, and what still comes is of that page.
+    fn ends(&self, now: Instant) -> bool {
+        let mut is = self.0.lock();
+        let is_first = !is.has_just_ended(now);
+        if is_first {
+            is.ended = Some(now);
+        }
+        is_first
+    }
+
     pub fn read(&self, bytes: usize, limit: usize) {
         let mut is = self.0.lock();
         is.bytes -= bytes;
         is.is_over &= is.bytes > limit / 2;
     }
 }
+
+impl Backlog {
+    fn has_just_ended(&self, now: Instant) -> bool {
+        self.ended.is_some_and(|at| now.duration_since(at) < ENDS_IN)
+    }
+}
+
+/// Characters of a request that no page sends without tricks: 6 MB of text come to 14 million, because the browser says a body twice.
+/// Many smaller ones are [`EVENTS_AT_ONCE`].
+const LARGE_BODY: usize = 16 * 1024 * 1024;
+
+/// So long the process of a page may need to end. What comes meanwhile is thrown away.
+const ENDS_IN: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Comes {
@@ -277,49 +306,110 @@ fn cut(value: &mut Value) {
 
 /// From now on every one of [`EVENTS`] goes into `to`, in the order it happened. With more than `limit` bytes that nobody read the
 /// page ends: nothing that a page does may take the memory of the app.
-pub fn listen(core: &ICoreWebView2, to: &mpsc::UnboundedSender<Raw>, unread: &Arc<Unread>, limit: usize) -> WinResult<()> {
+pub fn listen(core: &ICoreWebView2, to: &mpsc::UnboundedSender<Raw>, tab: &Arc<WinTab>) -> WinResult<()> {
     for method in EVENTS {
-        let (to, unread) = (to.clone(), unread.clone());
+        let (to, tab) = (to.clone(), Arc::downgrade(tab));
         let heard = DevToolsProtocolEventReceivedEventHandler::create(safe(Box::new(move |core, args| {
-            let Some(args) = args else { return Ok(()) };
-            let (mut params, mut session) = (PWSTR::null(), PWSTR::null());
-            // SAFETY: the live arguments; both texts are ours to free.
-            unsafe {
-                args.ParameterObjectAsJson(&mut params)?;
-                args.cast::<ICoreWebView2DevToolsProtocolEventReceivedEventArgs2>()?.SessionId(&mut session)?;
+            let (Some(core), Some(args), Some(tab)) = (core, args, tab.upgrade()) else { return Ok(()) };
+            if *method != PAUSED || !memory::is_too_much() {
+                return hear(method, &core, &Said::of(&args)?, &tab, &to);
             }
-            let session = take_pwstr(session);
-            // SAFETY: the browser ends its texts, and nobody freed this one yet.
-            let said = if params.is_null() { &[] } else { unsafe { params.as_wide() } };
-            let end = String::from_utf16_lossy(&said[said.len().saturating_sub(400)..]);
-            let comes = unread.comes(said.len(), Instant::now());
-            if comes != Comes::Good {
-                // SAFETY: ours, and `said` is not used any more. Not read: that alone would take as much again.
-                unsafe { CoTaskMemFree(Some(params.as_ptr().cast())) };
-            } else {
-                let params = slim(method, take_pwstr(params));
-                if unread.takes(params.as_ref().map_or(0, String::len), limit) {
-                    _ = to.send(Raw { session, method, params });
-                    return Ok(());
+            // Its text only once the rest of it is gone: together they take the most. The app may have grown for another reason,
+            // so that text says whose fault it is.
+            LATER.with_borrow_mut(|later| later.push((core, args, tab.clone(), to.clone())));
+            (tab.ui)(Box::new(|| {
+                for (core, args, tab, to) in LATER.take() {
+                    _ = Said::of(&args).and_then(|said| {
+                        if said.text().len() < LARGE_BODY {
+                            return hear(PAUSED, &core, &said, &tab, &to);
+                        }
+                        said.refuse(&core)?;
+                        end(&core, &tab)
+                    });
                 }
-            }
-            let Some(core) = core else { return Ok(()) };
-            let begin =
-                |session: &str, method, params: Value| call(&core, session, method, &params.to_string(), oneshot::channel().0);
-            // Nobody will answer it any more.
-            if let Some(request) = request_of(&end).filter(|_| *method == PAUSED) {
-                begin(&session, "Fetch.failRequest", json!({ "requestId": request, "errorReason": "Aborted" }))?;
-            }
-            if comes == Comes::Late { Ok(()) } else { begin("", "Page.crash", json!({})) }
+            }));
+            Ok(())
         })));
         let mut token = 0;
-        // SAFETY: as above. The page keeps its receivers.
+        // SAFETY: the live page on its thread, which keeps its receivers.
         unsafe {
             core.GetDevToolsProtocolEventReceiver(&HSTRING::from(*method))?
                 .add_DevToolsProtocolEventReceived(&heard, &mut token)?;
         }
     }
     Ok(())
+}
+
+fn hear(method: &'static str, core: &ICoreWebView2, said: &Said, tab: &WinTab, to: &mpsc::UnboundedSender<Raw>) -> WinResult<()> {
+    let mut comes = tab.unread.comes(said.text().len(), Instant::now());
+    if comes == Comes::Good {
+        let params = slim(method, String::from_utf16_lossy(said.text()));
+        if tab.unread.takes(params.as_ref().map_or(0, String::len), tab.unread_limit) {
+            _ = to.send(Raw { session: said.session.clone(), method, params });
+            return Ok(());
+        }
+        comes = Comes::TooMuch;
+    }
+    // Nobody will answer it any more.
+    if method == PAUSED {
+        said.refuse(core)?;
+    }
+    if comes == Comes::Late { Ok(()) } else { end(core, tab) }
+}
+
+type Event = (ICoreWebView2, ICoreWebView2DevToolsProtocolEventReceivedEventArgs, Arc<WinTab>, mpsc::UnboundedSender<Raw>);
+
+thread_local! {
+    /// Events that are read once there is room.
+    static LATER: RefCell<Vec<Event>> = RefCell::default();
+}
+
+/// Its page took too much of our memory.
+fn end(core: &ICoreWebView2, tab: &WinTab) -> WinResult<()> {
+    if !tab.unread.ends(Instant::now()) {
+        return Ok(());
+    }
+    tab.emit(TabEvent::TookTooMuch);
+    call(core, "", "Page.crash", "{}", oneshot::channel().0)
+}
+
+/// The text of an event, as the browser gives it.
+struct Said {
+    session: String,
+    params: PWSTR,
+}
+
+impl Said {
+    fn of(args: &ICoreWebView2DevToolsProtocolEventReceivedEventArgs) -> WinResult<Self> {
+        let (mut params, mut session) = (PWSTR::null(), PWSTR::null());
+        // SAFETY: arguments that we hold; both texts are ours to free.
+        unsafe {
+            args.cast::<ICoreWebView2DevToolsProtocolEventReceivedEventArgs2>()?.SessionId(&mut session)?;
+            let session = take_pwstr(session);
+            args.ParameterObjectAsJson(&mut params)?;
+            Ok(Self { session, params })
+        }
+    }
+
+    fn text(&self) -> &[u16] {
+        // SAFETY: the browser ends its texts, and it is freed with this.
+        if self.params.is_null() { &[] } else { unsafe { self.params.as_wide() } }
+    }
+
+    fn refuse(&self, core: &ICoreWebView2) -> WinResult<()> {
+        let text = self.text();
+        let end = String::from_utf16_lossy(&text[text.len().saturating_sub(400)..]);
+        let Some(request) = request_of(&end) else { return Ok(()) };
+        let params = json!({ "requestId": request, "errorReason": "Aborted" }).to_string();
+        call(core, &self.session, "Fetch.failRequest", &params, oneshot::channel().0)
+    }
+}
+
+impl Drop for Said {
+    fn drop(&mut self) {
+        // SAFETY: the browser made it for us, and nobody else frees it.
+        unsafe { CoTaskMemFree(Some(self.params.as_ptr().cast())) };
+    }
 }
 
 #[cfg(test)]
@@ -377,6 +467,8 @@ mod tests {
         let part = EVENTS_AT_ONCE / 4;
         assert!((0..4).all(|_| unread.comes(part, start) == Comes::Good));
         assert_eq!(unread.comes(1, start), Comes::TooMuch);
+        assert!(unread.ends(start) && !unread.ends(start), "once");
+        assert_eq!(unread.comes(1, start), Comes::Late);
         // It has gone by.
         assert_eq!(unread.comes(part, start + Duration::from_secs(3600)), Comes::Good);
         assert_eq!(unread.comes(EVENTS_AT_ONCE + 1, start + Duration::from_secs(9999)), Comes::TooMuch, "one alone");

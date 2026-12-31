@@ -11,6 +11,7 @@ mod environment;
 mod host;
 mod left;
 mod lock;
+mod memory;
 mod peers;
 mod popups;
 mod sessions;
