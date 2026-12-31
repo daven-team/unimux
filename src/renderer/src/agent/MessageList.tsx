@@ -9,6 +9,7 @@
  */
 import { memo, useEffect, useLayoutEffect, useReducer, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode, type WheelEvent } from 'react';
 import { variableRowWindow, type VariableRowWindow } from '../../../shared/virtualRows';
+import { ErrorBoundary, PanelFallback } from '../components/ErrorBoundary';
 import { useI18n } from '../i18n';
 import { Button } from '../ui/Button';
 import { Spinner } from '../ui/Spinner';
@@ -48,9 +49,13 @@ interface RowProps extends Pick<MessageListProps, 'renderRow'> {
   watch: (el: HTMLElement | null) => (() => void) | undefined;
 }
 
+/** A component of its own, so an error in what draws the row stays in the boundary around it: one message must not take the chat away. */
+const Drawn = ({ row, renderRow }: Omit<RowProps, 'watch'>) => renderRow(row);
+const fallback = (retry: () => void): ReactNode => <PanelFallback retry={retry} />;
+
 const Row = memo(
   function Row({ row, renderRow, watch }: RowProps) {
-    return <div ref={watch} className="chat-list__row">{renderRow(row)}</div>;
+    return <div ref={watch} className="chat-list__row"><ErrorBoundary name="chat-row" fallback={fallback}><Drawn row={row} renderRow={renderRow} /></ErrorBoundary></div>;
   },
   (a, b) => isSameRow(a.row, b.row) && a.renderRow === b.renderRow && a.watch === b.watch,
 );
@@ -353,12 +358,13 @@ function ThreadRows({ threadId, renderRow }: MessageListProps) {
   }
 
   /**
-   * Before the button of a `work` row does its work: its steps come or go under it, and it stays where it was clicked. Those of the
+   * Before the button of a `work` row, or the one for more of a long message, does its work: what it brings comes or goes under it,
+   * and its row stays where it was clicked. The steps of the
    * running turn come above the live line, which is the end of the list, so the list keeps its end in sight.
    */
   function onClickCapture(e: MouseEvent): void {
     if ((e.target as Element).closest('.chat-live__toggle')) return followEnd();
-    const el = (e.target as Element).closest('.chat-work__toggle')?.closest('.chat-list__row');
+    const el = (e.target as Element).closest('.chat-work__toggle, .chat-more')?.closest('.chat-list__row');
     if (!el) return;
     const { drawn } = view;
     const row = drawn.rows[drawn.window.start + Array.prototype.indexOf.call(rowsRef.current!.children, el) - 1];

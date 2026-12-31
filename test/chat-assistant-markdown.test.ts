@@ -91,6 +91,13 @@ describe('assistant Markdown', () => {
     expect(root().querySelector('.code-hl .tok-keyword')?.textContent).toBe('const');
     click(root().querySelector('.md-code-copy')!);
     expect(clipboardWrite).toHaveBeenCalledWith('const a = 1;');
+
+    // Every word in a colour is an element: a very long block has none.
+    const long = `\`\`\`ts\n${'const a = 1;\n'.repeat(3000)}\`\`\``;
+    await mounted.rerender(el(`${code}\n\n${long}`, false));
+    expect(root().querySelectorAll('.md-code')).toHaveLength(2);
+    expect(root().querySelectorAll('.md-code')[0].querySelector('.tok-keyword')).not.toBeNull();
+    expect(root().querySelectorAll('.md-code')[1].querySelector('.tok-keyword')).toBeNull();
   });
 
   it('draws a chart in place of its source once the block is done', async () => {
@@ -254,5 +261,30 @@ describe('pictures in an answer', () => {
   it('do not change how a note or a file is drawn', async () => {
     const { renderMarkdown } = await import(/* @vite-ignore */ `${src}components/MarkdownPreview`);
     expect(renderMarkdown('![a](b.png) [x](C:\\a\\b.txt)')).toBe('<p><em>a</em> <a>x</a></p>\n');
+  });
+
+  it('draws a very long message in portions, but one that came on screen whole', async () => {
+    const text = Array.from({ length: 2000 }, (_, i) => `Paragraph ${i}`).join('\n\n');
+    const paragraphs = () => [...mounted!.container.querySelectorAll('p')].map((p) => p.textContent);
+    const more = () => mounted!.container.querySelector<HTMLElement>('[data-testid="chat-more"]');
+    mounted = await mount(h(AssistantMarkdown, { text, streaming: false }));
+    expect(paragraphs()).toHaveLength(600);
+    await act(async () => more()!.click());
+    expect(paragraphs()).toHaveLength(1200);
+    for (let i = 0; i < 2; i++) await act(async () => more()?.click());
+    expect(paragraphs()).toHaveLength(2000);
+    expect(more()).toBeNull();
+    await mounted.unmount();
+
+    // The chat opens while the message still comes: its end is there, and stays when the message is over.
+    mounted = await mount(h(AssistantMarkdown, { text, streaming: true }));
+    expect([paragraphs().length, paragraphs().at(-1)]).toEqual([600, 'Paragraph 1999']);
+    await act(async () => more()!.click());
+    expect(paragraphs()).toHaveLength(1200);
+    await mounted.unmount();
+
+    mounted = await mount(h(AssistantMarkdown, { text: 'Paragraph 0', streaming: true }));
+    await mounted.rerender(h(AssistantMarkdown, { text, streaming: false }));
+    expect(paragraphs()).toHaveLength(2000);
   });
 });
