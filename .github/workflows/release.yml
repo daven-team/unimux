@@ -42,6 +42,11 @@ jobs:
         with:
           node-version: 26
           cache: npm
+      # The files of the tag itself: a run made before the tag (a rehearsal of the same commit) had no tag to check them against.
+      - name: Verify the version and the notes of the tag
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/tag" "$RELEASE_TAG"
+          cd "$RUNNER_TEMP/tag" && node scripts/check-release-tag.mjs "$RELEASE_TAG"
       - name: Verify tag and successful build
         run: node scripts/verify-release-build.mjs
       - run: npm ci --ignore-scripts --no-audit --no-fund

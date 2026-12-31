@@ -70,6 +70,35 @@ pub(crate) async fn models_of_new(
     args: &[String],
     cwd: &Path,
 ) -> Result<Vec<ModelInfo>, ChatError> {
+    Ok(side_host(descriptor, provider, binary, base_env, env, args, cwd).await?.models().await)
+}
+
+/// How long Codex may take to put one session away.
+const ARCHIVE_WAIT: Duration = Duration::from_secs(10);
+
+/// Asks Codex to put the sessions into its archive. Answers those it did not take: an older one does not know the call, and a
+/// session may be gone already.
+pub(crate) async fn put_away(host: &CodexHost, ids: Vec<String>) -> Vec<String> {
+    let mut left = Vec::new();
+    for id in ids {
+        let asked = tokio::time::timeout(ARCHIVE_WAIT, host.call("thread/archive", json!({ "threadId": id }))).await;
+        if !matches!(asked, Ok(Ok(_))) {
+            left.push(id);
+        }
+    }
+    left
+}
+
+/// A process beside the sessions, ready for calls. It ends when nobody holds it any more.
+pub(crate) async fn side_host(
+    descriptor: &ProviderDescriptor,
+    provider: &ProviderId,
+    binary: PathBuf,
+    base_env: Vec<(String, String)>,
+    env: Vec<(String, String)>,
+    args: &[String],
+    cwd: &Path,
+) -> Result<Arc<CodexHost>, ChatError> {
     let spec = SessionSpec {
         thread: ThreadId::new(),
         provider: provider.clone(),
@@ -96,7 +125,7 @@ pub(crate) async fn models_of_new(
     if let Err(e) = host.ready().await {
         return Err(host.error(e, &spec).await);
     }
-    Ok(host.models().await)
+    Ok(host)
 }
 
 /// A request of the server that waits for the user.

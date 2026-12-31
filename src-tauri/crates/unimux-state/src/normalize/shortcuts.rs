@@ -8,6 +8,8 @@ use serde_json::{Map, Value};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Scope {
+    /// Works in every program: the app takes the key from the system.
+    System,
     Global,
     Cell,
     FilesTree,
@@ -29,7 +31,7 @@ const fn def(id: &'static str, scope: Scope, default: Option<&'static str>, rebi
 }
 
 use Scope::*;
-const DEFS: [Def; 67] = [
+const DEFS: [Def; 68] = [
     def("palette.open", Global, Some("Mod+K"), true),
     def("palette.openAlt", Global, Some("Mod+Shift+P"), true),
     def("modal.save", Modal, Some("Mod+Enter"), true),
@@ -99,6 +101,7 @@ const DEFS: [Def; 67] = [
     // 1.3.0: the Agent / CLI mode switch of the title bar; last, as in SHORTCUTS.
     def("mode.toggle", Global, Some("Mod+Shift+A"), true),
     def("voice.dictate", Global, Some("Mod+Shift+Y"), false),
+    def(QUICK_SHORTCUT, System, Some("Alt+Shift+Space"), true),
 ];
 
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -266,7 +269,7 @@ fn parse_default(template: &str, platform: Platform) -> Option<Combo> {
 }
 
 fn scopes_overlap(a: Scope, b: Scope) -> bool {
-    if matches!(a, Global | Cell) || matches!(b, Global | Cell) {
+    if matches!(a, System | Global | Cell) || matches!(b, System | Global | Cell) {
         return true;
     }
     a == b
@@ -292,7 +295,7 @@ fn reserved(c: &Combo, platform: Platform, scope: Scope, own: Option<&Combo>) ->
     }
     if !(ctrl || alt || meta) {
         let function_key = key.len() > 1 && key.starts_with('F') && key[1..].bytes().all(|b| b.is_ascii_digit());
-        if function_key {
+        if function_key && scope != System {
             return false;
         }
         return !(scope == FilesTree && !shift && ["Delete", "Insert", "Enter", "Backspace"].contains(&key));
@@ -312,6 +315,9 @@ fn reserved(c: &Combo, platform: Platform, scope: Scope, own: Option<&Combo>) ->
     }
     if is_printable(key) && ((!mac && ctrl && alt && !meta) || (mac && alt && !ctrl && !meta)) {
         return true;
+    }
+    if scope == System {
+        return [ctrl, alt, shift, meta].into_iter().filter(|held| *held).count() < 2;
     }
     let edit = ["Z", "Y", "A", "C", "V", "X"].contains(&key);
     let md = if mac { meta && !ctrl && !alt } else { ctrl && !alt && !meta };
@@ -363,7 +369,22 @@ fn reserved(c: &Combo, platform: Platform, scope: Scope, own: Option<&Combo>) ->
                 || (scope == Editor && key == "Tab")
         }
         FilesTree => ["Left", "Right", "Up", "Down", "Home", "End"].contains(&key) && !ctrl && !alt && !meta,
-        TerminalPassthrough => false,
+        TerminalPassthrough | System => false,
+    }
+}
+
+/// The key of the quick question (1.3.1), the only one that works in every program.
+pub const QUICK_SHORTCUT: &str = "quick.ask";
+
+/// The key of an action as the saved overrides, which are normalized, have it: `Ctrl+Alt+Shift+Meta+Key`. `None`: switched off,
+/// or it has none.
+pub fn key_in_force(overrides: &Value, id: &str, platform: Platform) -> Option<String> {
+    match overrides.get(id) {
+        Some(own) => own.as_str().map(str::to_string),
+        None => {
+            let def = DEFS.iter().find(|def| def.id == id)?;
+            Some(format_combo(&parse_default(def.default?, platform)?))
+        }
     }
 }
 
@@ -579,6 +600,22 @@ mod tests {
         for of_its_own in [json!("Ctrl+Shift+J"), Value::Null] {
             assert_eq!(saved(json!({ "voice.dictate": of_its_own })), json!({}));
         }
+    }
+
+    #[test]
+    fn the_key_for_every_program_has_two_modifiers_and_is_on_no_other_action() {
+        let kept = |key: &str| normalize_overrides(Some(&json!({ "quick.ask": key })), Platform::Win32);
+        for key in ["Ctrl+Shift+J", "Alt+Shift+F5", "Ctrl+Alt+End", "Ctrl+Shift+Space"] {
+            assert_eq!(kept(key), json!({ "quick.ask": key }));
+        }
+        // Too little, of the system, typed with AltGr, its default, and the key of another action.
+        for key in ["F5", "Ctrl+C", "Ctrl+Space", "Alt+Space", "Ctrl+Alt+E", "Alt+Shift+Space", "Ctrl+Shift+T"] {
+            assert_eq!(kept(key), json!({}), "{key}");
+        }
+        let now = |overrides: Value| key_in_force(&overrides, QUICK_SHORTCUT, Platform::Win32);
+        assert_eq!(now(Value::Null).as_deref(), Some("Alt+Shift+Space"));
+        assert_eq!(now(json!({ "quick.ask": "Ctrl+Shift+J" })).as_deref(), Some("Ctrl+Shift+J"));
+        assert_eq!(now(json!({ "quick.ask": null })), None);
     }
 
     #[test]

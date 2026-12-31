@@ -46,9 +46,11 @@ The hook address (a per-run token plus a per-start nonce) is part of the launch 
 
 ## Accounts & limits
 
-The limits are the rings at the bottom of the left rail, one for each provider that reports them. The arc is what is left of the limit that has the least left. A ring keeps the colour of its provider, turns to the warning colour under 30% left and to red under 10%, and shows "?" while a reading is missing. Rings that do not fit share one ring, and a badge says that an account needs you.
+The limits are the rings at the bottom of the left rail: the mark of each provider that reports them, in two rings. The outer one is what is left of the long window (7 days), the inner one of the short window (5 hours); a provider with one window has one ring. Each ring is green, turns to the warning colour under 30% left and to red under 10%, and is empty and grey while a reading is missing. Of several weekly limits the one with the least left counts. Providers that do not fit share one place, which shows the one with the least left, and a badge says that an account needs you.
 
-Point at a ring for the limits of all accounts of the provider, with the time of every reset, the plan, extra usage and credits; from the keyboard the right arrow goes into this view. It also adds an account, switches to another one and refreshes the readings. Switching by itself is **Switch accounts when a limit runs out** in the settings below. A click on a ring opens the Usage page.
+Point at the rings for the limits of all accounts of the provider, with the time of every reset, the plan, extra usage and credits; a click keeps this card open until you click beside it, press Esc or click the rings again, and from the keyboard Enter or the right arrow goes into it. It also adds an account, switches to another one and refreshes the readings. Switching by itself is **Switch accounts when a limit runs out** in the settings below. The button with the bars at its top right opens the Usage page.
+
+The thin line on a bar is an even pace: what would be left now if you used the limit evenly until its reset. Point at the bar for how far you are from it. There is no line while the length of the limit or its reset is not known, or while the number is old.
 
 Every Claude account the app knows has exactly one card there, with its actions in the **...** menu; the one signed in to Claude Code is marked **in use**. Accounts are identified by their Anthropic account and organization ids, the e-mail is only a label.
 

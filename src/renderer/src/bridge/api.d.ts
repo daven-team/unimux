@@ -573,9 +573,11 @@ export interface McApi {
   /** Only to the small chat, in place of `state:changed`. */
   on(channel: 'desk:chatState', cb: (state: DeskChatState) => void): () => void;
   /** The small chat is to show this now. */
-  on(channel: 'desk:chatOpen', cb: (target: DeskChatTarget, at: DeskChatHost, pinned: boolean, asked: number) => void): () => void;
+  on(channel: 'desk:chatOpen', cb: (target: DeskChatTarget, at: DeskChatHost, pinned: boolean, asked: number, quick: boolean) => void): () => void;
   /** The chat the user has in front of them in the small window, or null; only the main window hears it. */
   on(channel: 'desk:watching', cb: (threadId: string | null) => void): () => void;
+  /** Another program has the key of the quick question now, or has it no more (`desk.isQuickKeyTaken`). */
+  on(channel: 'desk:quickKey', cb: (isTaken: boolean) => void): () => void;
   /** Something waits for the main window (`desk.takeHandover`). */
   on(channel: 'desk:handover', cb: () => void): () => void;
   /** What the user chose for this computer (`<data>/desk.json`). */

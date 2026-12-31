@@ -44,6 +44,85 @@ const cut = (selector) => `[...document.querySelectorAll(${js(selector)})].filte
   return r.width === 0 || r.left < 0 || r.right > innerWidth || r.top < 0 || r.bottom > innerHeight || el.scrollWidth > el.clientWidth + 1;
 }).map((el) => el.dataset.testid)`;
 
+/** The field over any program. The key itself belongs to the person at this computer: the bridge says that it was pressed. */
+async function quickQuestion(page, small, ui, desk) {
+  expect((await desk()).quickKey === 'Alt+Shift+Space', 'the key of the settings is the one the app wants');
+  const press = () => bridgeCall(page.evaluate, 'desk', { quick: true });
+  const isShown = (is) => waitFor(small, `document.documentElement.dataset.windowShown === '${is}'`, 5000, `the small chat ${is ? 'again' : 'closed'}`);
+  /** The page is whole in its window, and the window no higher than it has to be. */
+  const fits = async (what) => {
+    const read = () => small.evaluate(`(() => { const r = document.querySelector(${js(tid('desk-chat'))}).getBoundingClientRect(); return [Math.ceil(r.height), innerHeight, innerWidth, document.documentElement.scrollWidth]; })()`);
+    let now;
+    for (const end = Date.now() + 3000; (now = await read())[1] - now[0] > 8 || now[0] > now[1];) { if (Date.now() > end) break; await sleep(50); }
+    expect(now[0] <= now[1] && now[1] - now[0] <= 8 && now[3] <= now[2], `${what}: the page is ${now[0]} high in a window of ${now[1]}`);
+    return now;
+  };
+  const from = Date.now();
+  await press();
+  await isShown(true);
+  await ui.see(tid('quick-ask'), 'the field for a quick question');
+  console.log(`     the field is there ${Date.now() - from} ms after the key`);
+  const [, height, width] = await fits('one line');
+  await shot(small, 'quick-ask-de.png', width, height);
+  await small.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
+  await shot(small, 'quick-ask-light-de.png', width, height);
+  await small.send('Emulation.setEmulatedMedia', { features: [] });
+  await small.send('Emulation.clearDeviceMetricsOverride');
+  expect(await small.evaluate(`document.activeElement === document.querySelector(${js(tid('chat-composer'))})`), 'the field has the keyboard in it');
+  await ui.write('Was bedeutet diese Meldung?\nUnd was mache ich damit?\nBitte kurz.');
+  const [, tall] = await fits('three lines');
+  expect(tall > height, 'it grows with the text');
+  await ui.click(tid('quick-ask-agent'));
+  await ui.see(tid('context-menu'), 'the agents');
+  await waitFor(small, 'innerHeight > 300', 3000, 'room for the menu');
+  await sleep(400);
+  const cutOff = await small.evaluate(`(() => { const r = document.querySelector(${js(tid('context-menu'))}).getBoundingClientRect(); return r.top < 0 || r.bottom > innerHeight; })()`);
+  expect(!cutOff, 'the menu is whole');
+  await shot(small, 'quick-ask-menu-de.png', width, await small.evaluate('innerHeight'));
+  await small.send('Emulation.clearDeviceMetricsOverride');
+  await ui.press('Escape', 27);
+  await ui.gone(tid('context-menu'), 'menu');
+  await fits('after the menu');
+  await press();
+  await isShown(false);
+  expect(true, 'the key closes it');
+  await press();
+  await isShown(true);
+  expect((await small.evaluate(`document.querySelector(${js(tid('chat-composer'))})?.value`)).startsWith('Was bedeutet'), 'what was typed is still there');
+  await ui.click(tid('chat-send'));
+  await ui.gone(tid('quick-ask'), 'field alone');
+  await waitFor(small, 'innerHeight > 500', 5000, 'the room of a chat');
+  await ui.see(tid('small-chat-name'), 'the ordinary small chat');
+  const request = await ui.request();
+  await shot(small, 'quick-ask-answer-de.png', width, await small.evaluate('innerHeight'));
+  await small.send('Emulation.clearDeviceMetricsOverride');
+  await press();
+  await isShown(false);
+  await press();
+  await isShown(true);
+  await ui.see(tid(`approval-card-${request}`), 'the request once more').catch(async (error) => { await shot(small, 'quick-ask-failed.png'); console.log(await page.evaluate(`window.mc.chat.list().then((all) => JSON.stringify(all.map(({ id, isMain, status, projectId, agentRef }) => ({ id, isMain, status, projectId, agentRef }))))`)); throw error; });
+  expect(!await ui.has(tid('quick-ask')), 'a chat that asks the user something is there whole');
+  // An answer right after the opening does not count: it may have been meant for what was there before.
+  await sleep(1000);
+  await ui.click(`${tid(`approval-card-${request}`)} [aria-keyshortcuts="Enter"]`);
+  const mains = () => page.evaluate(`window.mc.chat.list().then((all) => all.filter((t) => t.isMain).map(({ id, status }) => [id, status]))`);
+  await waitFor(page, `window.mc.chat.list().then((all) => all.some((t) => t.isMain && t.status === 'idle'))`, 60000, 'the end of the turn');
+  const [[main]] = await mains();
+  await press();
+  await isShown(false);
+  await press();
+  await isShown(true);
+  await ui.see(tid('quick-ask'), 'only the field again');
+  await fits('the next question');
+  await ui.write('Und jetzt?');
+  await ui.click(tid('chat-send'));
+  await ui.gone(tid('quick-ask'), 'field alone');
+  await waitFor(small, `document.querySelector(${js(tid('chat-list'))})?.textContent.includes('Was bedeutet')`, 15000, 'the first question over the second');
+  expect(js((await mains()).map(([id]) => id)) === js([main]), 'both questions are in the main chat of the agent');
+  await small.evaluate('window.mc.desk.closeChat().then(() => 0)');
+  await isShown(false);
+}
+
 async function main() {
   const seed = seedChatApp(root, { settings: { language: 'de', agentModeIntroDismissed: true, agentModeNoticeSeen: true } });
   const app = await startChatApp(seed, { env: { MC_DESK: '1', UNIMUX_FAKE_SCENARIO: 'approval' }, onChild: (c) => { child = c; } });
@@ -125,9 +204,12 @@ async function main() {
   await open({ kind: 'newChat' });
   await ui.see(tid('small-chat-choose'), 'the list of agents');
   await shot(small, 'desk-chat-choose-de.png');
+  await small.send('Emulation.clearDeviceMetricsOverride');
   await ui.press('Escape', 27);
   await waitFor(small, `document.documentElement.dataset.windowShown === 'false'`, 5000, 'Escape closes it');
   expect(true, 'Escape closes the menu, then the window');
+
+  await quickQuestion(page, small, ui, desk);
 
   if (process.argv.includes('--slow')) {
     await sleep(4.5 * 60000);

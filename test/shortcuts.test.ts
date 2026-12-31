@@ -304,6 +304,29 @@ describe('the default keys of 1.3.1', () => {
   });
 });
 
+describe('the key that works in every program', () => {
+  const win = (raw: Record<string, string | null>) => resolveShortcuts(raw, 'win32');
+
+  it('has two modifiers at least, as it is taken from every program', () => {
+    const reserved = (text: string) => reservedReason(combo(text), 'win32', 'system', combo('Alt+Shift+Space'));
+    for (const free of ['Alt+Shift+Space', 'Ctrl+Shift+J', 'Alt+Shift+F5', 'Ctrl+Alt+Home', 'Ctrl+Shift+Space']) expect(reserved(free), free).toBeNull();
+    for (const text of ['F5', 'Shift+F5', 'Ctrl+C', 'Ctrl+Space', 'Alt+Space', 'Alt+F4', 'Ctrl+Alt+E', 'Ctrl+Shift+Meta+J', 'J']) expect(reserved(text), text).not.toBeNull();
+  });
+
+  it('can be changed and switched off, and is on no other action', () => {
+    expect(formatCombo(win({}).combos['quick.ask']!)).toBe('Alt+Shift+Space');
+    expect(win({ 'quick.ask': 'Ctrl+Shift+J' }).overrides).toEqual({ 'quick.ask': 'Ctrl+Shift+J' });
+    expect(win({ 'quick.ask': null }).combos['quick.ask']).toBeNull();
+    expect(win({ 'quick.ask': 'Ctrl+Shift+T' }).problems['quick.ask']).toMatchObject({ kind: 'conflict', with: 'terminal.new' });
+    expect(scopesOverlap('system', 'editor')).toBe(true);
+  });
+
+  it('is never run by the window: the system gives it to the app', () => {
+    const base = { resolution: win({}), languageChosen: true, recording: false, overlayOpen: false, paletteOpen: false, settingsActive: false, hasProject: true, hasTab: true, target: 'other' as const };
+    expect(decideShortcut(event('Alt+Shift+Space'), { ...base, features: { desk: true } })).toBeNull();
+  });
+});
+
 describe('persisted overrides', () => {
   it('drops unknown ids, malformed combos, read-only actions, reserved keys and values that equal the default', () => {
     const raw = {

@@ -1,0 +1,7 @@
+/* The question before an agent or a chat goes for good: two short lists, what goes and what stays. */
+.removal-question { display: flex; flex-direction: column; gap: var(--space-5); white-space: normal; }
+.removal-question p { margin: 0; }
+.removal-question ul { display: flex; flex-direction: column; gap: var(--space-2); margin: var(--space-2) 0 0; padding: 0 0 0 var(--space-6); }
+.removal-question p, .removal-question li { overflow-wrap: anywhere; }
+.removal-question__changed, .removal-question__end { color: var(--text-primary); }
+.removal-question .removal-question__label { padding: 0; }

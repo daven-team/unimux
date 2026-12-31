@@ -16,6 +16,8 @@ const js = JSON.stringify;
 const CARD = USAGE_CARD;
 const DIALOG = tid('dialog-confirm');
 const FOOT_BUTTON = `${tid('dialog-confirm-foot')} button`;
+/** The button that switches (an expression of the page). The first switch asks what the open conversations do, the later ones have "Przełącz" alone. */
+const SWITCH_BUTTON = `(document.querySelector(${JSON.stringify(tid('sessions-ask'))}) ?? [...document.querySelectorAll(${JSON.stringify(FOOT_BUTTON)})].find((b) => b.textContent === 'Przełącz'))`;
 
 const shots = process.argv[2] ?? join(tmpdir(), 'unimux-dead-login-shots');
 mkdirSync(shots, { recursive: true });
@@ -108,7 +110,7 @@ try {
     await app.evaluate(`${card('support')}.querySelector(${js(USAGE_SWITCH_TO)}).click()`);
     await app.until(`document.querySelector(${js(DIALOG)})?.textContent.includes('wygasło, więc nie zostanie zapisane')`, 'confirmation for a dead main login');
     await shoot(app, '2-switch-confirm.png', true);
-    await app.evaluate(`[...document.querySelectorAll(${js(FOOT_BUTTON)})].find((b) => b.textContent === 'Przełącz').click()`);
+    await app.evaluate(`${SWITCH_BUTTON}.click()`);
     await app.until(`document.body.textContent.includes('Claude Code używa teraz konta support@example.com')`, 'switched to support');
     await showCard(app);
     await app.until(`${inUse(card('support'))} && ${card('daniel')}.textContent.includes('Logowanie wygasło') && !(${inUse(card('daniel'))})`, 'roles moved, daniel stays expired');

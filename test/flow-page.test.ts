@@ -7,6 +7,7 @@ import { translate } from '../src/shared/i18n';
 import type { Step, Workflow, WorkflowRunState } from '../src/shared/workflows';
 import { insertStep, moveStep, removeStep } from '../src/shared/workflows';
 import { axeViolations, mount, press, typeInto, type Mounted } from './helpers/dom';
+import { loadInOrder } from './helpers/load';
 
 vi.mock('../src/renderer/src/terminals/TerminalManager', () => ({
   terminals: new Proxy({}, { get: () => () => ({ cols: 80, rows: 24 }) }),
@@ -42,7 +43,7 @@ beforeAll(async () => {
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
   Element.prototype.scrollIntoView = () => {};
   const load = (path: string) => import(/* @vite-ignore */ base + path);
-  [page, flow, onFlow, ui, store, toasts] = await Promise.all(['routines/AutomationsPage', 'routines/canvas/FlowPage', 'routines/canvas/runOnFlow', 'ui', 'store', 'ui/Toast'].map(load));
+  [page, flow, onFlow, ui, store, toasts] = await loadInOrder(load, ['routines/AutomationsPage', 'routines/canvas/FlowPage', 'routines/canvas/runOnFlow', 'ui', 'store', 'ui/Toast']);
   react = await import('react');
   h = react.createElement;
 }, 60000);

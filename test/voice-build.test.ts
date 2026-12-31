@@ -85,7 +85,8 @@ describe('the voice in the builds', () => {
       }
       expect(text, file).not.toMatch(/npm run build(:release)?$/m);
     }
-    expect(builds).toBe(4);
+    // The packages of ci.yml, and the bundles and the check build of tauri.yml.
+    expect(builds).toBe(3);
   });
 
   it('keeps its program and its models apart: an update takes the one, an uninstall both', () => {

@@ -45,6 +45,7 @@ mod orchestration;
 mod port_message;
 mod providers;
 mod pty_transport;
+mod removal;
 mod routines;
 mod saved_data;
 mod screen;
@@ -142,6 +143,10 @@ fn main() {
     // An outside command that wakes a wait of an agent: it only posts to the running app.
     if let Some(args) = notify_cli::notify_arg() {
         std::process::exit(notify_cli::run(&args, &startup::current_data_dir(&DevOverrides::from_env())));
+    }
+    // The same for a script that starts an automation with a webhook.
+    if let Some(args) = notify_cli::run_arg() {
+        std::process::exit(notify_cli::run_routine(&args, &startup::current_data_dir(&DevOverrides::from_env())));
     }
     if std::env::args().any(|a| a == "--ipc-routes") && !unimux_core::PACKAGED {
         std::process::exit(print_routes());

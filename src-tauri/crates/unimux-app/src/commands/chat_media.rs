@@ -196,7 +196,7 @@ fn check_owner(chat: &ChatService, owner: &MediaOwner) -> Result<(), ChatError> 
 // ---- open, show in folder, save ----
 
 /// Whether a click may only show the file in its folder.
-fn is_shown_only(path: &str) -> bool {
+pub(super) fn is_shown_only(path: &str) -> bool {
     let extension = Path::new(path).extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
     // A `webarchive` is a page that Safari saved.
     SHOWN_ONLY.contains(&extension.as_str()) || extension == "webarchive" || unimux_platform::shell::launches_program(path)
@@ -256,19 +256,19 @@ async fn save_as(
 // ---- channels ----
 
 /// What a channel works with: the app and its chat service.
-struct At {
+pub(super) struct At {
     ctx: Arc<AppContext>,
-    chat: Arc<ChatService>,
+    pub(super) chat: Arc<ChatService>,
 }
 
-async fn at(ctx: &Weak<AppContext>) -> Result<At, ChatError> {
+pub(super) async fn at(ctx: &Weak<AppContext>) -> Result<At, ChatError> {
     let chat = chat_of(ctx).await?;
     let ctx = ctx.upgrade().ok_or_else(|| ChatError::new(ChatErrorCode::Failed, "the app is closing"))?;
     Ok(At { ctx, chat })
 }
 
 impl At {
-    fn os(&self) -> Result<Arc<OsService>, ChatError> {
+    pub(super) fn os(&self) -> Result<Arc<OsService>, ChatError> {
         self.ctx.os.get().cloned().ok_or_else(|| ChatError::new(ChatErrorCode::Failed, "the desktop is not ready"))
     }
 }
@@ -450,4 +450,4 @@ fn link_target((found, line): (Resolved, Option<u32>), roots: &Roots) -> Value {
 
 #[cfg(test)]
 #[path = "chat_media_tests.rs"]
-mod tests;
+pub(super) mod tests;

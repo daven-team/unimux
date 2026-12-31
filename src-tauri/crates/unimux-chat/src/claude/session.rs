@@ -170,9 +170,14 @@ pub fn claude_mcp_config(grant: &McpGrant, timeout_ms: u64) -> String {
 }
 
 /// The CLI's config folder as the process sees it.
-fn config_home(env: &[(String, String)]) -> PathBuf {
+pub fn config_home(env: &[(String, String)]) -> PathBuf {
+    named_home(env).unwrap_or_else(unimux_core::home::claude_dir)
+}
+
+/// The config folder `env` names.
+pub fn named_home(env: &[(String, String)]) -> Option<PathBuf> {
     let own = env.iter().rev().find(|(k, v)| k == "CLAUDE_CONFIG_DIR" && !v.is_empty());
-    own.map_or_else(unimux_core::home::claude_dir, |(_, dir)| PathBuf::from(dir))
+    own.map(|(_, dir)| PathBuf::from(dir))
 }
 
 /// The file of session `id`, `None` when the CLI has no such session. The CLI names the folder after the project.

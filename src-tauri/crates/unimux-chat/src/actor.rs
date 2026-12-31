@@ -51,6 +51,7 @@ use crate::event::{
 };
 use crate::expired;
 use crate::factory::AdapterContext;
+use crate::files::made::Change;
 use crate::footprint;
 use crate::handoff::{HandoffCommand, PendingBranch, TerminalHandoff, hand_over_allowed, still_ends_at, with_packet};
 use crate::ids::{ItemId, MediaId, RequestId, ThreadId, TurnId};
@@ -213,6 +214,10 @@ pub(crate) enum Cmd {
     /// it took another message meanwhile, which then goes on.
     Discard {
         reply: Reply<bool>,
+    },
+    /// After [`Cmd::Close`]: the thread is removed for good. The actor ends and holds none of its files when the answer comes.
+    Leave {
+        reply: Reply<()>,
     },
     /// A terminal cell takes the conversation over.
     HandOver {
@@ -855,6 +860,8 @@ struct Actor {
     has_aside: bool,
     /// How many [`Cmd::LateMedia`] are still to come.
     late_media: usize,
+    /// What the agent did to files since the last turn ended, for the page Files.
+    made: Vec<Change>,
 }
 
 /// Starts the actor of `thread` (status and turn numbering from the store).
@@ -963,6 +970,7 @@ pub(crate) fn spawn(shared: Arc<Shared>, thread: ThreadId, id: u64) -> ActorHand
         keeps_place: false,
         has_aside: false,
         late_media: 0,
+        made: Vec::new(),
     };
     tokio::spawn(actor.run(open_questions));
     ActorHandle { tx, id, open }
@@ -1025,6 +1033,9 @@ impl Actor {
                     }
                 }
             };
+            if let Cmd::Leave { reply } = cmd {
+                return self.leave(reply);
+            }
             self.handle(cmd).await;
             self.after_command().await;
             if self.dormant() && self.try_exit() {
@@ -1070,6 +1081,18 @@ impl Actor {
             actors.remove(&self.thread);
         }
         true
+    }
+
+    /// Ends the actor and writes nothing any more: what it would write is deleted next.
+    fn leave(self, reply: Reply<()>) {
+        let shared = self.shared.clone();
+        let mut actors = shared.actors.lock();
+        if actors.get(&self.thread).is_some_and(|h| h.id == self.id) {
+            actors.remove(&self.thread);
+        }
+        drop(actors);
+        drop(self);
+        let _ = reply.send(());
     }
 
     /// Writes the log, then the file of the queue when it changed.
@@ -1215,6 +1238,8 @@ impl Actor {
                 }
                 let _ = reply.send(empty);
             }
+            // `run` takes it.
+            Cmd::Leave { reply } => drop(reply),
             Cmd::HandOver { reply } => {
                 let _ = reply.send(self.on_hand_over().await);
             }
@@ -3034,6 +3059,7 @@ impl Actor {
             self.emit(ThreadEvent::SessionEnded { reason: SessionEndReason::Closed });
         }
         self.claims.release(&session_id, &self.owner);
+        self.mark_thread(|t| t.adopted = true);
         self.phase = Phase::Down(ThreadStatus::Stopped);
         // The conversation goes on there, and nobody tells how full it gets.
         self.shared.set_context(&self.thread, None);
@@ -3277,6 +3303,7 @@ impl Actor {
             self.shared.broker.deny_all(&self.thread, "the turn ended");
         }
         self.flush();
+        self.shared.note_made(&self.thread, std::mem::take(&mut self.made));
         // After a turn that failed the queue waits: the next message would only run into the same limit or error.
         self.halted = match &status {
             TurnStatus::Failed { message, .. } => Some(message.clone()),
@@ -3300,7 +3327,10 @@ impl Actor {
             if matches!(status, TurnStatus::Failed { kind: FailKind::Limit, .. }) && automation_origin(turn.origin).is_none() {
                 self.shared.arm_by_itself(&thread, turn.has_user);
             }
-            let end = TurnEnd { thread, turn_id: turn.id, origin: turn.origin, status, last_text: turn.last_text };
+            let has_text = turn.last_text.as_ref().is_some_and(|text| !text.trim().is_empty());
+            let has_word =
+                has_text || turn.has_handed_over || thread.open_questions > 0 || self.shared.is_owed(&self.thread, &turn.id);
+            let end = TurnEnd { thread, turn_id: turn.id, origin: turn.origin, status, last_text: turn.last_text, has_word };
             self.shared.notify(|observer| observer.turn_ended(&end));
         }
         // The answers to what it asked may wait for its end.
@@ -4244,6 +4274,9 @@ impl Actor {
             && let Some(turn) = self.turn.as_mut().filter(|t| t.id == item.turn_id)
         {
             turn.last_text = Some(text.clone());
+        }
+        if let ThreadEvent::ItemCompleted { item: ChatItem { body: ItemBody::FileChange { changes }, .. } } = &event {
+            self.made.extend(changes.iter().map(|change| Change::of(change, now)));
         }
         if let ThreadEvent::ItemCompleted { item } = &event
             && let Some(turn) = self.turn.as_mut().filter(|t| t.id == item.turn_id)

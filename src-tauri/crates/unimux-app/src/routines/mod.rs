@@ -15,13 +15,15 @@ use serde_json::Value;
 use tokio::sync::{Notify, mpsc};
 use tokio_util::sync::CancellationToken;
 use unimux_agents::hooks::HookSignal;
-use unimux_chat::{AutomationOrigin, ChatThread, ThreadObserver, ThreadStatus, TurnEnd, TurnOrigin, TurnStatus};
+use unimux_chat::{
+    AutomationOrigin, ChatThread, ThreadFilter, ThreadId, ThreadObserver, ThreadStatus, TurnEnd, TurnOrigin, TurnStatus,
+};
 use unimux_ipc::Scope;
 use unimux_mcp::automation_tools::NOT_YOURS;
 use unimux_mcp::service::model;
 use unimux_routines::{
-    Agreed, CalendarEntry, Routine, RoutineEngine, RoutineRun, RoutineStore, RunStatus, Trigger, Workflow, WorkflowRunner,
-    due_between, run_timer,
+    Agreed, CalendarEntry, Routine, RoutineEngine, RoutineRun, RoutineStore, RoutineTarget, RunStatus, Trigger, TurnResult,
+    Workflow, WorkflowRunner, due_between, run_timer,
 };
 
 use crate::chat_wiring::chat_if_running;
@@ -33,7 +35,8 @@ use deps::AppRoutineDeps;
 use scripts::{ScriptOwner, forget_consent};
 pub use starts::{cli_of, shown};
 use waits::{Waits, notified_later, run_timeouts};
-use workflows::{Workflows, runs_dir};
+use webhook::HookListener;
+use workflows::{Workflows, at_rest, runs_dir};
 
 pub mod agreed;
 pub mod deps;
@@ -46,6 +49,9 @@ pub mod workflows;
 /// How far ahead `routines:list` looks, and how many runs it answers for each routine.
 const AHEAD_MS: i64 = 7 * 24 * 3_600_000;
 const AHEAD_RUNS: usize = 50;
+
+/// How long a thread at rest must stay so before a run that should go on there counts as over.
+const STRAY_AFTER: Duration = Duration::from_millis(if cfg!(test) { 100 } else { 2000 });
 
 // What `RoutineService::no_update` tells an agent.
 const NOT_QUIET: &str = "The user wants to hear about every run of this routine: write your answer.";
@@ -65,6 +71,7 @@ pub struct RoutineService {
     pub engine: Arc<RoutineEngine>,
     pub workflows: Arc<Workflows>,
     pub waits: Arc<Waits>,
+    listener: Arc<HookListener>,
     deps: Arc<AppRoutineDeps>,
     ctx: Weak<AppContext>,
     /// The threads of runs whose turn or session ended, in order.
@@ -109,10 +116,23 @@ impl RoutineService {
         let stop = CancellationToken::new();
         let runs = run_when_ready(Arc::downgrade(ctx), engine.clone(), workflows.clone(), waits.clone(), stop.clone());
         tauri::async_runtime::spawn(runs);
-        ctx.lifecycle
-            .wind_down
-            .register(phase::STOP_SERVICES, "routines stop", Duration::from_secs(1), move || async move { stop.cancel() });
-        Arc::new(RoutineService { engine, workflows, waits, deps, ctx: Arc::downgrade(ctx), ends, following: Mutex::default() })
+        let listener = HookListener::new(ctx, &engine);
+        tauri::async_runtime::spawn(listener.clone().follow(engine.changed()));
+        let closed = listener.clone();
+        ctx.lifecycle.wind_down.register(phase::STOP_SERVICES, "routines stop", Duration::from_secs(1), move || async move {
+            stop.cancel();
+            let _ = tokio::task::spawn_blocking(move || closed.close()).await;
+        });
+        Arc::new(RoutineService {
+            engine,
+            workflows,
+            waits,
+            listener,
+            deps,
+            ctx: Arc::downgrade(ctx),
+            ends,
+            following: Mutex::default(),
+        })
     }
 
     /// `settings.routinesEnabled` as it is now.
@@ -137,8 +157,8 @@ impl RoutineService {
     }
 
     /// The runs that are planned between two times and the ones that were, for the calendar.
-    pub fn calendar(&self, _from_ms: i64, _to_ms: i64) -> Vec<CalendarEntry> {
-        Vec::new()
+    pub fn calendar(&self, from_ms: i64, to_ms: i64) -> Vec<CalendarEntry> {
+        self.engine.calendar(from_ms, to_ms)
     }
 
     /// [`RoutineEngine::save`]. A consent holds for one check script, so it ends with it.
@@ -174,12 +194,39 @@ impl RoutineService {
         removed
     }
 
+    /// Removes the routines that start a workflow, which is gone.
+    pub fn remove_clocks(&self, workflow_id: &str) {
+        for routine in self.engine.list() {
+            if matches!(&routine.target, RoutineTarget::Workflow { workflow_id: id, .. } if id == workflow_id) {
+                self.remove(&routine.id);
+            }
+        }
+    }
+
+    /// The run that goes on now where the run `run_id` was: a routine with one thread has all its runs there, and the tools of
+    /// that thread know only the first.
+    fn run_now_of(&self, run_id: &str) -> String {
+        if self.engine.is_open(run_id) {
+            return run_id.into();
+        }
+        let chat = self.ctx.upgrade().and_then(|ctx| chat_if_running(&ctx));
+        let made = |thread: &ChatThread| matches!(&thread.automation, Some(AutomationOrigin::Routine { run_id: id, .. }) if id == run_id);
+        let thread = chat.and_then(|chat| chat.list(&ThreadFilter::default()).into_iter().find(made));
+        thread.and_then(|thread| self.engine.run_in(&thread.id.0)).unwrap_or_else(|| run_id.into())
+    }
+
+    /// Whether the user started the run that goes on in the thread themselves; `first` is the run that made the thread.
+    pub fn is_by_hand(&self, thread_id: &str, first: &str) -> bool {
+        self.engine.is_by_hand(&self.engine.run_in(thread_id).unwrap_or_else(|| first.into()))
+    }
+
     /// The agent of a run has nothing to tell. `Err` says to the agent why the run does not end this way.
     pub fn no_update(&self, run_id: &str) -> Result<(), &'static str> {
+        let run_id = &self.run_now_of(run_id);
         if self.engine.no_update(run_id) {
             return Ok(());
         }
-        let run_of = |routine: &Routine| self.engine.history(&routine.id).into_iter().find(|run| run.id == run_id);
+        let run_of = |routine: &Routine| self.engine.history(&routine.id).into_iter().find(|run| run.id == *run_id);
         let found = self.engine.list().into_iter().find_map(|routine| Some((run_of(&routine)?, routine)));
         match found {
             None => Err(NOT_YOURS),
@@ -279,6 +326,9 @@ async fn run_when_ready(
         if let Some((ctx, team)) = ctx.upgrade().zip(crate::commands::mcp::automation()) {
             deps::follow_again(&ctx, &engine, &team);
         }
+        // What ended right before the end of the last process.
+        let followed = engine.clone();
+        let _ = tokio::task::spawn_blocking(move || followed.follow_workflows()).await;
         tauri::async_runtime::spawn(async move { workflows.runner.resume_all().await });
         tauri::async_runtime::spawn(run_timeouts(waits, stop.clone()));
         run_timer(engine, Arc::new(Notify::new()), stop).await;
@@ -300,6 +350,11 @@ pub fn wire(ctx: &Arc<AppContext>) {
         }
         if model::paused(previous) && !model::paused(next) {
             go_on_later(&weak);
+        }
+        if webhook::port_of(previous) != webhook::port_of(next)
+            && let Some(service) = weak.upgrade().and_then(|ctx| ctx.routines.get().cloned())
+        {
+            service.listener.poke();
         }
         if model::list(previous, "projects").len() != model::list(next, "projects").len()
             && let Some(service) = weak.upgrade().and_then(|ctx| ctx.routines.get().cloned())
@@ -359,8 +414,17 @@ fn follow_settings(ctx: &Arc<AppContext>) {
 
 struct ThreadEnd {
     thread: ChatThread,
-    /// How the turn of the routine ended; `None`: the session stopped, maybe before the turn began.
-    turn: Option<TurnStatus>,
+    /// How the turn of the routine ended; `None`: the thread is at rest, maybe before the turn began.
+    turn: Option<TurnResult>,
+}
+
+fn result_of(end: &TurnEnd) -> TurnResult {
+    match end.status {
+        TurnStatus::Completed if end.has_word => TurnResult::Done,
+        TurnStatus::Completed => TurnResult::Silent,
+        TurnStatus::Interrupted => TurnResult::Stopped,
+        TurnStatus::Failed { .. } => TurnResult::Failed,
+    }
 }
 
 /// Hears from the chat service how the turns that routines and workflows started ended.
@@ -373,7 +437,7 @@ impl RunObserver {
         Arc::new(RunObserver { ctx: Arc::downgrade(ctx) })
     }
 
-    fn ended(&self, thread: &ChatThread, turn: Option<TurnStatus>) {
+    fn ended(&self, thread: &ChatThread, turn: Option<TurnResult>) {
         if !matches!(thread.automation, Some(AutomationOrigin::Routine { .. })) {
             return;
         }
@@ -399,7 +463,7 @@ impl ThreadObserver for RunObserver {
         }
         // Later turns are the user's own conversation.
         if end.origin == TurnOrigin::Routine {
-            self.ended(&end.thread, Some(end.status.clone()));
+            self.ended(&end.thread, Some(result_of(end)));
         }
     }
 
@@ -408,7 +472,7 @@ impl ThreadObserver for RunObserver {
         if let Some(workflows) = self.workflows_of(thread) {
             workflows.status_changed(thread);
         }
-        if matches!(thread.status, ThreadStatus::Stopped | ThreadStatus::Error) {
+        if at_rest(thread) {
             self.ended(thread, None);
         }
     }
@@ -418,12 +482,27 @@ impl ThreadObserver for RunObserver {
 /// had nothing to tell.
 async fn follow_ends(ctx: Weak<AppContext>, engine: Weak<RoutineEngine>, mut ends: mpsc::UnboundedReceiver<ThreadEnd>) {
     while let Some(ThreadEnd { thread, turn }) = ends.recv().await {
-        let Some(AutomationOrigin::Routine { routine_id, run_id }) = thread.automation else { continue };
+        let Some(AutomationOrigin::Routine { routine_id, run_id: first }) = thread.automation.clone() else { continue };
         let Some(engine) = engine.upgrade() else { return };
+        // The thread names the run that made it; the ones after it in the same thread are noted in the run.
+        let run_id = engine.run_in(&thread.id.0).filter(|_| !engine.is_open(&first)).unwrap_or_else(|| first.clone());
+        let Some(result) = turn.or_else(|| {
+            // A session that did not start has no turn that could end.
+            let has_no_session = matches!(thread.status, ThreadStatus::Stopped | ThreadStatus::Error);
+            (run_id == first && has_no_session).then_some(TurnResult::Failed)
+        }) else {
+            if run_id != first {
+                tauri::async_runtime::spawn(end_stray(ctx.clone(), engine, thread.id, run_id));
+            }
+            continue;
+        };
         let turn_ended = turn.is_some();
         let quiet = tokio::task::spawn_blocking(move || {
-            engine.turn_finished(&run_id, turn == Some(TurnStatus::Completed));
-            engine.history(&routine_id).iter().any(|run| run.id == run_id && run.status == RunStatus::NoUpdate)
+            engine.turn_finished(&run_id, result);
+            // The next run goes on in the thread of a routine that has only one.
+            let has_more = engine.list().iter().any(|routine| routine.id == routine_id && routine.one_thread);
+            let is_quiet = |run: &RoutineRun| run.id == run_id && run.status == RunStatus::NoUpdate;
+            !has_more && engine.history(&routine_id).iter().any(is_quiet)
         });
         if !quiet.await.unwrap_or(false) || !turn_ended || thread.archived {
             continue;
@@ -440,6 +519,30 @@ async fn follow_ends(ctx: Weak<AppContext>, engine: Weak<RoutineEngine>, mut end
                 ctx.crash.warn(&format!("routines: could not archive the thread of a quiet run: {error}"));
             }
         });
+    }
+}
+
+/// Ends a run in the only thread of its routine when its message will not be answered: the user took it out of the queue, or the
+/// session did not start. Left open it would hold back every later run. A turn that ends says so itself, a little later than
+/// the thread is at rest.
+async fn end_stray(ctx: Weak<AppContext>, engine: Arc<RoutineEngine>, thread: ThreadId, run_id: String) {
+    loop {
+        tokio::time::sleep(STRAY_AFTER).await;
+        let Some(ctx) = ctx.upgrade().filter(|ctx| !ctx.lifecycle.is_quitting()) else { return };
+        let Some(chat) = chat_if_running(&ctx) else { return };
+        let status = engine.run_status(&run_id);
+        if status == Some(RunStatus::Queued) {
+            // Its message is on the way.
+            continue;
+        }
+        // The queue first: a message that leaves it is a turn by the time the thread is looked at.
+        let is_over = !chat.has_queued(&thread).await && chat.thread(&thread).is_none_or(|now| at_rest(&now));
+        if status == Some(RunStatus::Running) && is_over {
+            let has_failed = chat.thread(&thread).is_some_and(|now| now.status == ThreadStatus::Error);
+            let result = if has_failed { TurnResult::Failed } else { TurnResult::Stopped };
+            let _ = tokio::task::spawn_blocking(move || engine.turn_finished(&run_id, result)).await;
+        }
+        return;
     }
 }
 

@@ -332,10 +332,11 @@ pub async fn is_attended(bridge: &AppBridge, actor: &str) -> bool {
         let (Some(run), Some(service)) = (run_in_cell(bridge, actor), ctx.routines.get()) else { return false };
         return service.engine.is_by_hand(&run) || service.workflows.runner.is_by_hand(&run);
     };
-    let thread = crate::chat_wiring::chat_if_running(&ctx).and_then(|chat| chat.thread(&ThreadId(thread.to_string())));
+    let id = thread;
+    let thread = crate::chat_wiring::chat_if_running(&ctx).and_then(|chat| chat.thread(&ThreadId(id.to_string())));
     let (Some(origin), Some(service)) = (thread.and_then(|thread| thread.automation), ctx.routines.get()) else { return false };
     match origin {
-        AutomationOrigin::Routine { run_id, .. } => service.engine.is_by_hand(&run_id),
+        AutomationOrigin::Routine { run_id, .. } => service.is_by_hand(id, &run_id),
         AutomationOrigin::Workflow { run_id, .. } => service.workflows.runner.is_by_hand(&run_id),
         _ => false,
     }

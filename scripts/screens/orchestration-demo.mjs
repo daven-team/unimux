@@ -128,14 +128,14 @@ export function orchestrationScreens({ screen, openPage, settingsSection, openSe
       await app.parkMouse();
       await sleep(300);
     }),
-    screen('schedule-editor', editRoutine, cancel('routine-cancel')),
+    screen('schedule-editor', editRoutine, cancel('right-panel-close')),
     screen('schedule-editor-end', async (app) => {
       await editRoutine(app);
       if (!(await app.evaluate(has(tid('routine-quiet'))))) await app.click(tid('routine-more'));
       await app.until(has(tid('routine-quiet')), 'the rest of the form');
       await app.evaluate(`(${q(tid('routine-quiet'))}.scrollIntoView({ block: 'end' }), true)`);
       await sleep(300);
-    }, cancel('routine-cancel')),
+    }, cancel('right-panel-close')),
     screen('workflows', async (app) => { await openWorkflows(app); await sleep(300); }),
     screen('workflows-approval', async (app) => {
       await openWorkflows(app);

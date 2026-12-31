@@ -18,7 +18,8 @@ describe('Meter and Ring', () => {
   });
   it('has the edges of both rings on whole pixels', () => {
     const edges = (size: number, stroke: number, air = 0) => [size / 2 - air - stroke, size / 2 - air];
-    expect([edges(geo.RING_SIZE, geo.RING_STROKE), edges(geo.USED_RING_SIZE, geo.USED_RING_STROKE, 1)]).toEqual([[14, 18], [5, 8]]);
+    const two = [0, geo.TWO_RINGS_STROKE + geo.TWO_RINGS_AIR].map((air) => edges(geo.RING_SIZE, geo.TWO_RINGS_STROKE, air));
+    expect([edges(geo.RING_SIZE, geo.RING_STROKE), ...two, edges(geo.USED_RING_SIZE, geo.USED_RING_STROKE, 1)]).toEqual([[14, 18], [15, 18], [11, 14], [5, 8]]);
   });
   /** What is drawn: the radius and the stroke of the track, and how much of the circle the arc takes with its two round ends. */
   const drawn = (el: Element) => {
@@ -37,9 +38,15 @@ describe('Meter and Ring', () => {
     expect(nearly.around - (nearly.arc as number)).toBeCloseTo(3, 6);
     expect((half.arc as number) / half.around).toBeCloseTo(0.5, 6);
     expect((low.arc as number) / low.around).toBeCloseTo(0.05, 6);
-    expect(rings.map((el) => el.classList.contains('is-empty'))).toEqual([false, false, false, false, true, false, false, true]);
+    expect(rings.map((el) => el.querySelector('.ui-ring__track')!.classList.contains('is-empty'))).toEqual([false, false, false, false, true, false, false, true]);
     // The ends are inside the length: the drawing begins at 12 o'clock.
     expect(rings[2].querySelector('.ui-ring__arc')!.getAttribute('stroke-dashoffset')).toBe('-2');
+  });
+  it('draws a second ring inside with a number and a colour of its own', async () => {
+    const { container } = await mount(h('div', null, h(ui.Ring, { left: 76, tone: 'provider', inner: { left: 5, tone: 'danger' }, label: 'a' }), h(ui.Ring, { left: 0, tone: 'danger', inner: { left: null, tone: 'provider' }, label: 'b' })));
+    const circles = [...container.querySelectorAll('.ui-ring')].map((ring) => [...ring.querySelectorAll('g')].map((g) => [g.getAttribute('class'), Number(g.querySelector('.ui-ring__track')!.getAttribute('r')), !!g.querySelector('.ui-ring__arc'), !!g.querySelector('.is-empty')]));
+    expect(circles).toEqual([[[null, 16.5, true, false], ['ui-ring--danger', 12.5, true, false]], [[null, 16.5, false, true], ['ui-ring--provider', 12.5, false, false]]]);
+    expect(container.querySelector('.ui-ring')!.classList.contains('ui-ring--provider')).toBe(true);
   });
   it('draws one arc of what is used, clamped, and leaves the words to its button', async () => {
     const { container } = await mount(h('div', null, [50, 140, 0, Number.NaN].map((used, i) => h(ui.UsedRing, { key: i, used }))));

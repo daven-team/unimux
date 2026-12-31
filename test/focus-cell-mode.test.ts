@@ -2,6 +2,7 @@
 // focusCell (a notification click, Waiting, the Monitor and AI team panels, a palette hit, a new grid) leaves Agent mode, as
 // selectTab does. Before the fix the grid stayed hidden behind the Agent workspace and the focus went into a hidden xterm.
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { loadInOrder } from './helpers/load';
 
 // The terminals need a DOM; nothing here draws one.
 const focused: string[] = [];
@@ -32,7 +33,7 @@ beforeAll(async () => {
   });
   // The renderer is not part of the node tsconfig: loaded through variables, so tsc does not follow the imports.
   const paths = ['../src/renderer/src/store', '../src/renderer/src/actions', '../src/renderer/src/shell/appModeActions'];
-  [store, actions, modes] = await Promise.all(paths.map((p) => import(/* @vite-ignore */ p)));
+  [store, actions, modes] = await loadInOrder((p) => import(/* @vite-ignore */ p), paths);
 });
 
 beforeEach(() => {

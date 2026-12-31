@@ -112,6 +112,8 @@ const CARD: (f64, f64) = (400.0, 172.0);
 const ISLAND_CORNER: f64 = 14.0;
 /// The line above a chat on the island while a program is used: who uses it, and the way to stop that.
 const HEAD: f64 = 40.0;
+/// No page of a chat is lower than its field.
+const LOWEST: u32 = 60;
 
 /// The panel in its window: `x, y, width, height` in DIP.
 pub type Spot = [f64; 4];
@@ -215,9 +217,10 @@ fn dock_shape(view: &DockView) -> (Shape, bool) {
     }
 }
 
-/// The island with a chat in it is as wide as a card, and as high as the panel of the dock.
-fn grown_island(place: &Place) -> (f64, f64) {
-    (CARD.0, joined::panel_height(place.work.height / place.scale))
+/// The island with a chat in it is as wide as a card, and as high as the panel of the dock, or as what stands in it (`low`).
+fn grown_island(place: &Place, low: Option<f64>) -> (f64, f64) {
+    let all = joined::panel_height(place.work.height / place.scale);
+    (CARD.0, low.map_or(all, |low| low.min(all)))
 }
 
 fn island_shape((width, height): (f64, f64)) -> Shape {
@@ -512,10 +515,11 @@ impl Isle {
 
     fn sight(&self, kind: Kind, place: Place) -> Option<Sight> {
         let view = self.view.as_ref()?;
-        let size = if view.chat { Some(grown_island(&place)) } else { self.size };
+        let head = if view.kind == IslandKind::Control { HEAD } else { 0.0 };
+        let low = view.low.map(|page| joined::panel_around(f64::from(page.max(LOWEST))) + head);
+        let size = if view.chat { Some(grown_island(&place, low)) } else { self.size };
         let shape = island_shape(size.unwrap_or(if view.open { CARD } else { PILL }));
         let [x, y, width, height] = shape.spot;
-        let head = if view.kind == IslandKind::Control { HEAD } else { 0.0 };
         let chat = view.chat.then_some([x, y + head, width, height - head]);
         let strip = (0.0, shape.outline.height);
         let post = post(kind, &shape, json!(view));
@@ -738,6 +742,16 @@ impl Life {
         let displays = self.displays(sky);
         let main = (0..).zip(&displays).find(|(_, display)| display.is_main).map(|(n, _)| Kind::Island(n));
         main.filter(|_| !displays[usize::from(n)].is_there)
+    }
+
+    /// Every display that can have an island, also while none is on it, the main one first.
+    #[cfg_attr(not(windows), allow(dead_code, reason = "read by the thread of the desktop"))]
+    pub fn places(&self, sky: &Sky) -> Vec<(u8, Rect)> {
+        let displays = self.displays(sky);
+        let all = (0..).zip(self.islands.iter().zip(displays)).filter(|(_, (_, display))| display.is_there);
+        let mut all: Vec<_> = all.filter_map(|(n, (isle, display))| Some((display, n, isle.place(sky)?.screen))).collect();
+        all.sort_by_key(|(display, ..)| !display.is_main);
+        all.into_iter().map(|(_, n, screen)| (n, screen)).collect()
     }
 
     /// Where the islands are that are on the screen as a pill, the main one first.
@@ -972,7 +986,7 @@ impl Life {
             }
             (self.dock_screen, self.dock_lost_since) = (None, None);
         }
-        let state = presence::State { out: sky.out(), is_urgent: is_kept };
+        let state = presence::State { out: sky.out(), is_urgent: is_kept, is_called: false };
         let stands = presence::stands(sky.is_full(&place::island(screen, ISLAND)), state);
         let next = self.dock_calm.step(now, stands, state, false);
         (self.dock_calm.is(), next)
@@ -998,7 +1012,10 @@ impl Life {
         let view = views.islands[n].take();
         let is = |what: fn(&IslandView) -> bool| view.as_ref().is_some_and(what);
         let is_urgent = is(|view| view.chat || view.kind == IslandKind::Control);
-        let state = presence::State { out: if view.is_none() { Some(Why::Off) } else { sky.out() }, is_urgent };
+        let is_called = is(|view| view.is_called);
+        // Others may look at the screen too, but whoever pressed the key did.
+        let out = if is_called { sky.is_locked.then_some(Why::Locked) } else { sky.out() };
+        let state = presence::State { out: if view.is_none() { Some(Why::Off) } else { out }, is_urgent, is_called };
         let is_ordinary = view.is_some() && !is_urgent;
         isle.count_view(view, now);
         let stands = presence::stands(sky.is_full(&place), state);

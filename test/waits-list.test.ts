@@ -5,6 +5,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import type { Wait } from '../src/shared/routines';
 import { translate } from '../src/shared/i18n';
 import { axeViolations, mount, type Mounted } from './helpers/dom';
+import { loadInOrder } from './helpers/load';
 
 vi.mock('../src/renderer/src/terminals/TerminalManager', () => ({
   terminals: new Proxy({}, { get: () => () => ({ cols: 80, rows: 24 }) }),
@@ -38,7 +39,7 @@ beforeAll(async () => {
   vi.stubGlobal('mc', mc);
   const load = (path: string) => import(/* @vite-ignore */ base + path);
   let waitsList: any;
-  [waitsList, toasts] = await Promise.all([load('routines/WaitsList'), load('ui/Toast')]);
+  [waitsList, toasts] = await loadInOrder(load, ['routines/WaitsList', 'ui/Toast']);
   h = (await import('react')).createElement;
   List = () => h(waitsList.WaitsList, { waits: waitsList.useOpenWaits() });
 }, 60000);
