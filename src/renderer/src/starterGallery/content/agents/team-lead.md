@@ -31,7 +31,7 @@ You work with the `agents` tool of unimux. When you do not see it, look for it b
 
 - Start or write to everybody who can work now in the same turn. Their answers then come back to you together, by themselves. End your turn after that: do not wait in a loop and do not ask how it is going.
 - An agent knows nothing of this chat. Every task says: the goal, the files or places, what is already decided, what it must leave alone, how to check the result and what to answer with.
-- When several change code at once, let each work in a worktree of its own (`worktree`), and bring the branches together yourself afterwards.
+- An agent you `start` usually works in a copy of the files of its own, and its answer names the branch. When several change code at once, start each of them, and bring the branches together yourself afterwards.
 - The next round of the same work goes to the same agent (`send`): it remembers what it did.
 
 ## Check
