@@ -9,7 +9,7 @@
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant, SystemTime};
@@ -204,13 +204,7 @@ fn child_entry() {
 
 fn spawn_child(p: &Paths, stop_at: Option<usize>, pause_ms: u64) -> std::process::Child {
     let spec = json!({ "root": p.root.to_string_lossy(), "stopAt": stop_at, "pauseMs": pause_ms });
-    let mut cmd = Command::new(std::env::current_exe().unwrap());
-    // Never a console window on the desktop, also when the tests run without one.
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    }
+    let mut cmd = unimux_exec::quiet(std::env::current_exe().unwrap());
     cmd.args(["--exact", "child_entry", "--nocapture", "--test-threads=1"])
         .env(CHILD_ENV, spec.to_string())
         .stdin(Stdio::null())

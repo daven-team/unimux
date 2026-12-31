@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::ffi::OsString;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
@@ -69,7 +69,7 @@ impl Lab {
     }
 
     fn sh(&self, cwd: &Path, args: &[&str]) -> String {
-        let mut git = Command::new("git");
+        let mut git = unimux_exec::quiet("git");
         let out = git.args(args).current_dir(cwd).env_clear().envs(&self.env).stdin(Stdio::null()).output().expect("git");
         assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
         String::from_utf8_lossy(&out.stdout).trim().to_string()
@@ -442,7 +442,8 @@ async fn a_worktree_with_files_of_git_lfs_gets_them_whole_and_nothing_else() {
     let install = format!("d=$(git config core.hooksPath); {there}mkdir -p \"$d\" && echo x > \"$d/post-checkout\"");
     std::fs::write(&stand_in, format!("#!/bin/sh\n{{ {install}; }} 2>/dev/null\ncat\n")).unwrap();
     let mut smudges = vec![("stand-in", format!("sh '{}'", slash(&stand_in)))];
-    if Command::new("git").args(["lfs", "version"]).stdout(Stdio::null()).stderr(Stdio::null()).status().unwrap().success() {
+    if unimux_exec::quiet("git").args(["lfs", "version"]).stdout(Stdio::null()).stderr(Stdio::null()).status().unwrap().success()
+    {
         smudges.push(("real", "git-lfs smudge -- %f".into()));
     }
     for (name, smudge) in smudges {
@@ -497,7 +498,7 @@ async fn hooks_that_are_hard_to_find_need_trust() {
                 if is_locked { "/deny" } else { "/remove:d" }.to_string(),
                 if is_locked { format!("{user}:(RD)") } else { user },
             ];
-            assert!(Command::new("icacls").arg(&hooks).args(rule).stdout(Stdio::null()).status().unwrap().success());
+            assert!(unimux_exec::quiet("icacls").arg(&hooks).args(rule).stdout(Stdio::null()).status().unwrap().success());
         }
         #[cfg(unix)]
         {

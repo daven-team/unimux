@@ -62,7 +62,7 @@ describe('the content of the gallery', () => {
   it('puts every ready agent and skill into a group, and gives no two skills the same picture', () => {
     // Every group has something to show in both tabs, but for the one of each that the other does not have.
     const kinds = (items: readonly { category: string }[]) => [...new Set(items.map(({ category }) => category))];
-    expect([STARTER_AGENTS.length, STARTER_SKILLS.length]).toEqual([19, 24]);
+    expect([STARTER_AGENTS.length, STARTER_SKILLS.length]).toEqual([20, 24]);
     expect(kinds(STARTER_AGENTS)).toEqual(['code', 'pages', 'texts', 'data', 'everyday']);
     expect(kinds(STARTER_SKILLS)).toEqual(['code', 'pages', 'texts', 'data', 'work']);
     const groups = (items: readonly { id: string; category: string }[]) => Object.fromEntries(items.map(({ id, category }) => [id, category]));

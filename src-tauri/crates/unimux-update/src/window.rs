@@ -952,7 +952,7 @@ mod tests {
         #[cfg(windows)]
         {
             // A per-machine install dir: writing is denied to this user (Everyone, so it covers the token's groups).
-            let icacls = |args: &[&str]| std::process::Command::new("icacls").arg(&dir).args(args).output().unwrap().status;
+            let icacls = |args: &[&str]| unimux_exec::quiet("icacls").arg(&dir).args(args).output().unwrap().status;
             assert!(icacls(&["/deny", "*S-1-1-0:(W)"]).success());
             let denied = needs_elevation(&dir);
             assert!(icacls(&["/remove:d", "*S-1-1-0"]).success());

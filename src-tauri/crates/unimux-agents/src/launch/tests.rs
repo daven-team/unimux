@@ -346,7 +346,7 @@ fn windows_powershell_passes_the_texts_on_whole() {
             let opts = agent(text, Shell::Powershell);
             std::fs::write(&script, format!("{}{}", shim(&profile.cli), build(&profile, opts.clone()))).unwrap();
             let line = saved_line(&script.to_string_lossy(), Shell::Powershell).unwrap();
-            let status = std::process::Command::new("powershell.exe")
+            let status = unimux_exec::quiet("powershell.exe")
                 .args(["-NoProfile", "-NonInteractive", "-Command", &line])
                 .env("UNIMUX_TEST_ARGS_FILE", &got)
                 .stdout(std::process::Stdio::null())
@@ -395,7 +395,7 @@ fn a_typed_line_reaches_a_batch_file_whole() {
             };
             std::fs::write(&script, build(&quoted, opts.clone())).unwrap();
             let line = saved_line(&script.to_string_lossy(), Shell::Powershell).unwrap();
-            let status = std::process::Command::new("powershell.exe")
+            let status = unimux_exec::quiet("powershell.exe")
                 .args(["-NoProfile", "-NonInteractive", "-Command", &line])
                 .env("UNIMUX_TEST_ARGS_FILE", &got)
                 .env("PATH", &path)

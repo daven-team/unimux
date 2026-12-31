@@ -78,6 +78,10 @@ impl Shared {
             if self.is_full(&thread).is_some() {
                 return;
             }
+            // What is being removed starts nothing, and may stay after all.
+            if self.check_stays(&thread).is_err() {
+                continue;
+            }
             let first = SavedQueue::load(&self.dirs, &thread).and_then(|queue| queue.items.into_iter().next());
             let Some(first) = first else {
                 self.has_place(&thread);

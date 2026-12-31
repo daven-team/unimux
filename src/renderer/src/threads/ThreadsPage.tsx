@@ -26,7 +26,7 @@ import { ProjectChoice } from '../agent/ProjectChip';
 import { useQuestions } from '../agent/needsFeed';
 import { initThreadIndex, useIndexState, useThreads } from '../agent/threadIndex';
 import { useThreadTitle } from '../agent/threadMarks';
-import { archiveItem, passOnItems } from '../agent/threadMenu';
+import { archiveItem, passOnItems, removeItem } from '../agent/threadMenu';
 import { useAgentLooks } from '../catalog/agentLooks';
 import { useI18n } from '../i18n';
 import { useStore } from '../store';
@@ -72,7 +72,7 @@ function ThreadRow({ thread, hasProjects, now }: { thread: ChatThread; hasProjec
       onClick={() => openThreadOnPage(thread.id)}
       onContextMenu={(e: MouseEvent) => {
         e.preventDefault();
-        openMenu(e.clientX, e.clientY, [...passOnItems(thread), archiveItem(thread)]);
+        openMenu(e.clientX, e.clientY, [...passOnItems(thread), archiveItem(thread), removeItem(thread)]);
       }}
     />
   );

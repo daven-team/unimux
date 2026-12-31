@@ -75,6 +75,8 @@ pub enum RefuseReason {
     RateDay,
     Paused,
     FullFromAgent,
+    /// The agents did all that one message of the user may lead to (`caps.perRequest`).
+    RequestCap,
 }
 
 /// The outcome of [`decide`].

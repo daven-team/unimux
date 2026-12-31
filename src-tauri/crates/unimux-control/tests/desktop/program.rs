@@ -577,7 +577,7 @@ unsafe fn ask(window: HWND, what: usize) -> LRESULT {
                 let path = own.with_file_name("msedgewebview2.exe");
                 std::fs::copy(&own, &path).unwrap();
                 let log = path.with_file_name("web.txt");
-                let web = std::process::Command::new(&path).arg("--window").arg(log).spawn().unwrap();
+                let web = unimux_exec::quiet(&path).arg("--window").arg(log).spawn().unwrap();
                 drop(web);
             }
             // Three thousand items in a list that is as high as all of them.

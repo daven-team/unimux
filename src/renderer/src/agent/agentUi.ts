@@ -81,7 +81,7 @@ export function openThreadOnPage(id: string): void {
  *  An agent of a project works nowhere else. Nothing starts before the first message. */
 export function openDraft(agentRef: string, wanted?: string): void {
   const { projects, activeProjectId } = getS();
-  const home = projectForChat(agentRef, listThreads({ agentRef, includeArchived: true }), projects, activeProjectId);
+  const home = projectForChat(agentRef, listThreads({ agentRef, includeArchived: true }), projects, activeProjectId, findAgent(agentRef)?.homeProject);
   const projectId = parseAgentRef(agentRef)?.projectId === undefined && projects.some((p) => p.id === wanted) ? wanted! : home;
   if (projectId === null) {
     if (projects.length > 0) toast(tr('Projektu tego agenta nie ma już w unimuxie'), 'error');

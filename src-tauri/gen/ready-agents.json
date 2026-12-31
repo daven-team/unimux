@@ -135,6 +135,15 @@
         "Sprawdź, czy coś nie zostało opłacone dwa razy."
       ]
     },
+    "team-lead": {
+      "title": "Kierownik",
+      "job": "Prowadzi zespół agentów i odpowiada za wynik",
+      "starters": [
+        "Zbuduj mi zespół, który zajmie się tym:",
+        "Zaplanuj tę pracę i rozdziel ją między agentów:",
+        "Zobacz, jakich mam agentów, i powiedz, kogo brakuje w tym projekcie."
+      ]
+    },
     "organizer": {
       "title": "Organizator",
       "job": "Układa notatki i zadania w krótki plan",

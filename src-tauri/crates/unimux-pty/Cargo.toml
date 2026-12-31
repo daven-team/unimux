@@ -29,6 +29,7 @@ windows = { workspace = true, features = [
 libc.workspace = true
 
 [dev-dependencies]
+unimux-exec.workspace = true
 tempfile.workspace = true
 # tests/launch_reset.rs runs the launch line unimux-agents builds in real shells
 unimux-agents.workspace = true

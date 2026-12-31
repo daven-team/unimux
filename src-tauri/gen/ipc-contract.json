@@ -6,8 +6,8 @@
   "test/contract/preload-channels.json"
  ],
  "summary": {
-  "methods": 465,
-  "invokeMethods": 409,
+  "methods": 466,
+  "invokeMethods": 410,
   "sendMethods": 53,
   "syncMembers": 3,
   "channels": 431,
@@ -496,7 +496,8 @@
    "kind": "invoke",
    "domain": "files",
    "methods": [
-    "getChangelog"
+    "getChangelog",
+    "savedChangelog"
    ]
   },
   "chat:adoptCell": {
@@ -5179,10 +5180,15 @@
      "name": "threadId",
      "type": "string",
      "optional": false
+    },
+    {
+     "name": "only",
+     "type": "string",
+     "optional": true
     }
    ],
    "returns": "Promise<number>",
-   "call": "t.invoke('chat:stopHelpers', threadId)"
+   "call": "t.invoke('chat:stopHelpers', threadId, only)"
   },
   {
    "path": "chat.passOn",
@@ -5324,10 +5330,15 @@
      "name": "what",
      "type": "RemovalTarget",
      "optional": false
+    },
+    {
+     "name": "choice",
+     "type": "RemovalChoice",
+     "optional": false
     }
    ],
-   "returns": "Promise<ChatResult<{ left: RemovalLeft[] }>>",
-   "call": "t.invoke('chat:removeForGood', what)"
+   "returns": "Promise<ChatResult<{ answer: RemovalAnswer }>>",
+   "call": "t.invoke('chat:removeForGood', what, choice)"
   },
   {
    "path": "chat.media.add",
@@ -10350,6 +10361,15 @@
    ],
    "returns": "Promise<ChangelogResult>",
    "call": "t.invoke('changelog:get', !!force)"
+  },
+  {
+   "path": "savedChangelog",
+   "kind": "invoke",
+   "channel": "changelog:get",
+   "domain": "files",
+   "params": [],
+   "returns": "Promise<ChangelogResult>",
+   "call": "t.invoke('changelog:get', 'saved')"
   },
   {
    "path": "getUsage",

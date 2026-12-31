@@ -1,3 +1,23 @@
 // Teams of agents and the agents that work for a chat (1.3.1). The Polish key, then English, German, Spanish, French and Portuguese.
 export const teamMessages = {
+  // Above the message field.
+  'Pracują dla tego czatu: {n}': ['Working for this chat: {n}', 'Arbeiten für diesen Chat: {n}', 'Trabajan para este chat: {n}', 'Travaillent pour ce chat : {n}', 'A trabalhar para este chat: {n}'],
+  'Zatrzymaj wszystkich': ['Stop all', 'Alle stoppen', 'Detener a todos', 'Tout arrêter', 'Parar todos'],
+  'Czeka w kolejce': ['Waiting in the queue', 'Wartet in der Warteschlange', 'Espera en la cola', 'En file d’attente', 'À espera na fila'],
+  // Behind a file in the answer of an agent.
+  'usunięty': ['deleted', 'gelöscht', 'eliminado', 'supprimé', 'eliminado'],
+  // In the chat, when the agents did all that one message of the user may lead to.
+  'Agenci wykonali już tyle zadań, ile mogą dla jednej prośby ({n}). Napisz, jeśli mają pracować dalej.': ['The agents have done as many tasks as they may for one request ({n}). Write if they should go on.', 'Die Agenten haben so viele Aufgaben erledigt, wie für eine Anfrage erlaubt sind ({n}). Schreibe, wenn sie weitermachen sollen.', 'Los agentes ya han hecho todas las tareas que pueden hacer para una petición ({n}). Escribe si deben seguir.', 'Les agents ont fait autant de tâches que permis pour une demande ({n}). Écrivez s’ils doivent continuer.', 'Os agentes já fizeram tantas tarefas quantas podem para um pedido ({n}). Escreva se devem continuar.'],
+  // The question about a team.
+  'Utworzyć zespół {target}?': ['Create the team {target}?', 'Das Team {target} erstellen?', '¿Crear el equipo {target}?', 'Créer l’équipe {target} ?', 'Criar a equipa {target}?'],
+  'Utwórz zespół': ['Create team', 'Team erstellen', 'Crear equipo', 'Créer l’équipe', 'Criar equipa'],
+  'Powstanie też grupa {name}, którą prowadzi agent z tego czatu.': ['It also makes the group {name}, led by the agent of this chat.', 'Dazu entsteht die Gruppe {name}, die der Agent dieses Chats leitet.', 'También se crea el grupo {name}, que dirige el agente de este chat.', 'Le groupe {name} est aussi créé, dirigé par l’agent de ce chat.', 'Também é criado o grupo {name}, dirigido pelo agente deste chat.'],
+  'Będą pracować w projekcie {project}.': ['They will work in the project {project}.', 'Sie arbeiten im Projekt {project}.', 'Trabajarán en el proyecto {project}.', 'Ils travailleront dans le projet {project}.', 'Vão trabalhar no projeto {project}.'],
+  // The ready agent that leads others.
+  'Kierownik': ['Team lead', 'Teamleiter', 'Jefe de equipo', 'Chef d’équipe', 'Chefe de equipa'],
+  'Planuje pracę, proponuje zespół agentów, rozdaje im zadania, sprawdza odpowiedzi i mówi Ci, co wyszło.': ['Plans the work, proposes a team of agents, hands out the tasks, checks the answers and tells you the result.', 'Plant die Arbeit, schlägt ein Team aus Agenten vor, verteilt Aufgaben, prüft die Antworten und sagt dir, was herauskam.', 'Planifica el trabajo, propone un equipo de agentes, reparte las tareas, revisa las respuestas y te cuenta el resultado.', 'Planifie le travail, propose une équipe d’agents, répartit les tâches, vérifie les réponses et rend compte du résultat.', 'Planeia o trabalho, propõe uma equipa de agentes, distribui as tarefas, verifica as respostas e diz-te o resultado.'],
+  'Prowadzi zespół agentów i odpowiada za wynik': ['Leads a team of agents and answers for the result', 'Leitet ein Team aus Agenten und steht für das Ergebnis ein', 'Dirige un equipo de agentes y responde del resultado', 'Dirige une équipe d’agents et répond du résultat', 'Dirige uma equipa de agentes e responde pelo resultado'],
+  'Zbuduj mi zespół, który zajmie się tym:': ['Build me a team that takes care of this:', 'Stell mir ein Team zusammen, das sich darum kümmert:', 'Créame un equipo que se encargue de esto:', 'Crée-moi une équipe qui s’occupe de ceci :', 'Cria-me uma equipa que trate disto:'],
+  'Zaplanuj tę pracę i rozdziel ją między agentów:': ['Plan this work and split it between agents:', 'Plane diese Arbeit und verteile sie auf Agenten:', 'Planifica este trabajo y repártelo entre agentes:', 'Planifie ce travail et répartis-le entre des agents :', 'Planeia este trabalho e reparte-o por agentes:'],
+  'Zobacz, jakich mam agentów, i powiedz, kogo brakuje w tym projekcie.': ['Look at the agents I have and tell me who is missing in this project.', 'Sieh dir meine Agenten an und sag mir, wer in diesem Projekt fehlt.', 'Mira qué agentes tengo y dime quién falta en este proyecto.', 'Regarde quels agents j’ai et dis-moi qui manque dans ce projet.', 'Vê que agentes tenho e diz-me quem falta neste projeto.'],
 } satisfies Record<string, readonly [string, string, string, string, string]>;

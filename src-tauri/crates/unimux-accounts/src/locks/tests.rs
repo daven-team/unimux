@@ -295,7 +295,7 @@ fn the_legacy_lock_follows_a_junction_to_the_real_config_dir() {
     let link = h.home.join("linked");
     #[cfg(windows)]
     {
-        let status = std::process::Command::new("cmd")
+        let status = unimux_exec::quiet("cmd")
             .args(["/c", "mklink", "/J"])
             .arg(&link)
             .arg(&real)
@@ -356,16 +356,16 @@ fn many_threads_never_hold_one_lock_at_once() {
 #[cfg(windows)]
 #[test]
 fn a_real_permission_error_fails_at_once_instead_of_waiting_for_the_timeout() {
-    use std::process::{Command, Stdio};
+    use std::process::Stdio;
     let dir = tempfile::tempdir().unwrap();
     let parent = dir.path().join("denied");
     fs::create_dir(&parent).unwrap();
-    let out = Command::new("whoami").args(["/user", "/fo", "csv", "/nh"]).output().unwrap();
+    let out = unimux_exec::quiet("whoami").args(["/user", "/fo", "csv", "/nh"]).output().unwrap();
     let line = String::from_utf8_lossy(&out.stdout).into_owned();
     let sid = line.trim().rsplit(',').next().unwrap().trim_matches('"').to_string();
     assert!(sid.starts_with("S-1-"), "whoami: {line}");
     let icacls = |args: &[&str]| {
-        let status = Command::new("icacls").arg(&parent).args(args).stdout(Stdio::null()).status().unwrap();
+        let status = unimux_exec::quiet("icacls").arg(&parent).args(args).stdout(Stdio::null()).status().unwrap();
         assert!(status.success(), "icacls {args:?}");
     };
     // (AD): append data, which on a directory is "create subfolders".
@@ -373,7 +373,7 @@ fn a_real_permission_error_fails_at_once_instead_of_waiting_for_the_timeout() {
     struct Restore<'a>(&'a Path, String);
     impl Drop for Restore<'_> {
         fn drop(&mut self) {
-            let _ = std::process::Command::new("icacls")
+            let _ = unimux_exec::quiet("icacls")
                 .arg(self.0)
                 .args(["/remove:d", &format!("*{}", self.1)])
                 .stdout(std::process::Stdio::null())

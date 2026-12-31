@@ -55,6 +55,24 @@ describe('a question of unimux in a chat', () => {
     expect([ask.title, ask.body, ask.text('button')]).toEqual(['Resume automations?', 'They are paused, so this will not start now.', ['Not now', 'Resume']]);
   });
 
+  it('has a line for each agent of a team, with what it may do, and opens to its instructions', async () => {
+    const agents = [
+      { name: 'Baker', file: 'baker', title: 'Bakes the bread', description: 'Bakes.', provider: 'claude', model: 'sonnet', effort: 'high', permission: 'ask' as const, instructions: 'Bake it.\nTwice.' },
+      { name: 'Cook', file: 'cook', description: 'Cooks the soup.', provider: 'codex', mcpServers: ['files'], tools: ['Bash'], instructions: 'Cook it.' },
+    ];
+    const own = [{ ...options[0], label: 'Utwórz zespół' }, { ...options[1], label: 'Nie' }];
+    const ask = await draw({ titleKey: 'Utworzyć zespół {target}?', params: { target: 'Kitchen' }, allowKey: 'Utwórz zespół', denyKey: 'Nie', agents }, own);
+    expect([ask.title, ask.text('.chat-request__options button')]).toEqual(['Create the team Kitchen?', ['No', 'Create team']]);
+    expect([ask.text('.team-agent .ui-item-title'), ask.text('.team-agent__job')]).toEqual([['Baker', 'Cook'], ['Bakes the bread', 'Cooks the soup']]);
+    const [baker, cook] = ask.text('.team-agent__runs');
+    expect(baker).toMatch(/Sonnet.*High.*Asks/);
+    expect(cook).toMatch(/Codex.*Auto.*MCP servers: files.*Tools: Bash/);
+    expect(ask.body).not.toContain('Bake it.');
+    await React.act(async () => { mounted!.container.querySelector<HTMLElement>('[data-testid="team-agent-baker"] button')!.click(); });
+    expect(ask.text('.team-agent .ui-code-box__text')).toEqual(['Bake it.\nTwice.']);
+    expect(await axeViolations(mounted!.container)).toEqual([]);
+  });
+
   it('shows a query whole, once, also when it came cut', async () => {
     const sql = `DELETE FROM a WHERE ${'x'.repeat(5000)} THE END`;
     const ask = await draw({

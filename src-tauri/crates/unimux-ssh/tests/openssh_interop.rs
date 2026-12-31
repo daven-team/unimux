@@ -50,7 +50,7 @@ fn server_path(path: &Path) -> String {
 
 /// `program` (or a tool installed beside it) with only the environment it needs on Windows, its own libraries first.
 fn openssh(program: &Path) -> Command {
-    let mut command = Command::new(program);
+    let mut command = unimux_exec::quiet(program);
     if cfg!(windows) {
         let system = std::env::var("SystemRoot").unwrap();
         command.env_clear().env("SystemRoot", &system).env("USERNAME", user_name());

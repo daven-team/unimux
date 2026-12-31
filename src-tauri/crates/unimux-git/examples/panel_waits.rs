@@ -9,7 +9,7 @@
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
@@ -28,7 +28,8 @@ fn env(lab: &Path) -> HashMap<OsString, OsString> {
 }
 
 fn sh(lab: &Path, cwd: &Path, args: &[&str]) {
-    let out = Command::new("git").args(args).current_dir(cwd).env_clear().envs(env(lab)).stdin(Stdio::null()).output().unwrap();
+    let out =
+        unimux_exec::quiet("git").args(args).current_dir(cwd).env_clear().envs(env(lab)).stdin(Stdio::null()).output().unwrap();
     assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
 }
 

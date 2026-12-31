@@ -41,6 +41,38 @@ describe('markdown blocks', () => {
     r.html(a, true);
     expect(render).toHaveBeenCalledTimes(4);
   });
+  it('cuts a huge table, list and paragraph into blocks that are the same text together', () => {
+    const rows = Array.from({ length: 700 }, (_, i) => `| ${i} | b |`);
+    const table = splitMarkdownBlocks(`| h | i |\n|---|---|\n${rows.join('\n')}\n\nEnd`, true);
+    expect(table.map(({ part }) => part)).toEqual(['first', 'next', 'next', undefined]);
+    expect(table.slice(0, 3).flatMap(({ raw }) => raw.split('\n').slice(2))).toEqual(rows);
+    expect(table.slice(0, 3).every(({ raw }) => raw.startsWith('| h | i |\n|---|---|\n'))).toBe(true);
+
+    // Every item with the number 1, as Markdown allows.
+    const list = splitMarkdownBlocks(Array.from({ length: 650 }, () => '1. item').join('\n'), true);
+    expect(list.map(({ raw }) => /^\d+/.exec(raw)![0])).toEqual(['1', '301', '601']);
+    expect(marked.parse(list[1].raw)).toContain('<ol start="301">');
+
+    const words = 'Some words of it. '.repeat(3000);
+    const paragraph = splitMarkdownBlocks(words, true);
+    expect(paragraph.length).toBeGreaterThan(4);
+    expect(paragraph.map(({ raw }) => raw).join('')).toBe(words);
+    expect(paragraph.slice(0, -1).every(({ raw }) => raw.endsWith('it. '))).toBe(true);
+    expect(splitMarkdownBlocks(`| h |\n|---|\n${'| a |\n'.repeat(300)}`, true)[0].part).toBeUndefined();
+  });
+  it('draws only the end again of a huge table that streams', () => {
+    const split = createBlockSplitter();
+    const head = `| h | i |\n|---|---|\n${Array.from({ length: 700 }, (_, i) => `| ${i} | b |\n`).join('')}`;
+    const render = vi.fn((raw: string) => raw);
+    const r = createBlockRenderer(render);
+    for (const block of split(head, false)) r.html(block, false);
+    for (const block of split(`${head}| a | b |\n`, false)) r.html(block, false);
+    expect(render).toHaveBeenCalledTimes(3 + 1);
+  });
+  it('holds quotes in each other without an end', () => {
+    const text = `Before\n\n${'> '.repeat(20_000)}deep`;
+    expect(splitMarkdownBlocks(text, true).map(({ raw }) => raw).join('')).toBe(text);
+  });
   it('never answers the html of another block with the same hash', () => {
     const r = createBlockRenderer((raw) => raw);
     const block = { hash: '00000001', open: false, chart: false };

@@ -11,7 +11,7 @@ import type {
 import { isSummaryTurn } from '../../../shared/contextUse';
 import { machineTextOf } from '../../../shared/machineText';
 import { sentToThread } from '../../../shared/agentTalk';
-import { madeAgentRef } from '../../../shared/madeAgent';
+import { madeAgentRefs } from '../../../shared/madeAgent';
 import { noticeKey } from '../../../shared/oldNotices';
 import type { ChatFailure } from './chatErrors';
 import { partsOf } from './quotes';
@@ -1377,7 +1377,7 @@ function builtRows(m: ThreadModel, folding: Folding | undefined): Rows {
     const version = late ? Math.max(ownVersion, late.version) * 1000 + late.media.length : ownVersion;
     const media = [...mediaOf(entry), ...late?.media ?? []];
     const turnId = steps.get(key);
-    const isMaker = entry.kind === 'item' && madeAgentRef(entry.item) !== null;
+    const isMaker = entry.kind === 'item' && madeAgentRefs(entry.item).length > 0;
     const sentTo = entry.kind === 'item' ? sentToThread(entry.item) : null;
     const addSent = (): void => { if (sentTo !== null) add({ key: `sent:${key}`, kind: 'helpers', entryIds: [], version, threads: [sentTo] }); };
     if (turnId !== undefined && !addToWork(turnId, key, version, media)) {

@@ -3,7 +3,7 @@
 //! OS (Windows: cmd in ConPTY; Unix: bash -il in openpty).
 
 use std::io::{BufRead, BufReader, Write};
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, ChildStdin, Stdio};
 use std::sync::Arc;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
@@ -29,7 +29,7 @@ const WAIT: Duration = Duration::from_secs(20);
 
 impl Host {
     fn start() -> Self {
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_unimux-hostd"));
+        let mut cmd = unimux_exec::quiet(env!("CARGO_BIN_EXE_unimux-hostd"));
         cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
         if let Some(dir) = conpty_dir() {
             cmd.env("UNIMUX_CONPTY_DIR", dir);

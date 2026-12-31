@@ -8,7 +8,7 @@
 
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
@@ -41,7 +41,7 @@ const options = { lockfilePath: path, realpath: false, stale: 2000, update: 1000
 
 fn proper_lockfile() -> Option<PathBuf> {
     let module = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../node_modules/proper-lockfile");
-    let node = Command::new("node").arg("--version").stdout(Stdio::null()).status().is_ok_and(|s| s.success());
+    let node = unimux_exec::quiet("node").arg("--version").stdout(Stdio::null()).status().is_ok_and(|s| s.success());
     if node && module.join("index.js").exists() {
         // The version Claude Code and claude-swap use (package.json pins it).
         let manifest = std::fs::read_to_string(module.join("package.json")).unwrap();
@@ -54,7 +54,7 @@ fn proper_lockfile() -> Option<PathBuf> {
 }
 
 fn node(module: &Path, args: &[&str]) -> Child {
-    Command::new("node")
+    unimux_exec::quiet("node")
         .arg("-e")
         .arg(HELPER)
         .arg(module)

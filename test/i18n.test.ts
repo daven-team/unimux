@@ -94,7 +94,7 @@ describe('app languages', () => {
     const allowed = ['Serwery MCP', 'Serwery MCP dodają agentom narzędzia. Zmiany działają od następnego uruchomienia agenta.'];
     expect(holding(/\bMCP\b/, allowed)).toEqual([]);
     // Since 1.3.1 an agent may propose several new agents at once, which the user calls a team.
-    const team = ['utworzyć zespół {target}', ...Object.keys(teamMessages)];
+    const team = Object.keys(teamMessages);
     expect(holding(/koordynator|wykonawc|zesp[oó]ł|główn\w+ wątk?/i, team)).toEqual([]);
     expect(allowed.filter((key) => !/\bMCP\b/.test(key) || !(key in messages)), 'no longer needed').toEqual([]);
   });

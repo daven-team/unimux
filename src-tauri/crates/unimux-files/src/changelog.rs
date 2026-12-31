@@ -264,6 +264,12 @@ impl Changelog {
         pending.await
     }
 
+    /// What is known without asking GitHub, for a view that shows something at once and asks behind it.
+    pub fn known(&self) -> Value {
+        let entries = self.saved();
+        json!({ "entries": entries_json(&entries), "stale": !entries.is_empty() })
+    }
+
     /// The saved entries: the memory copy, else the file's (none when it is missing or unreadable).
     fn saved(&self) -> Vec<ChangelogEntry> {
         if let Some((entries, _)) = &self.inner.lock().memory {
@@ -461,6 +467,24 @@ mod tests {
         assert_eq!(result["stale"], true);
         assert_eq!(result["error"], "offline");
         assert_eq!(result["entries"].as_array().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn what_is_known_comes_without_a_request() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("c.json");
+        let calls = Arc::new(AtomicUsize::new(0));
+        let service = Changelog::new(
+            fetch_counting(Ok(json!([release("v0.5.6", "- newest")])), calls.clone()),
+            file.clone(),
+            Arc::new(epoch_ms),
+        );
+        assert_eq!(service.known(), json!({ "entries": [], "stale": false }));
+        std::fs::write(&file, json!([release("v0.5.5", "- new")]).to_string()).unwrap();
+        assert_eq!(service.known()["entries"][0]["version"], "0.5.5");
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
+        rt().block_on(service.get(false));
+        assert_eq!(service.known()["entries"][0]["version"], "0.5.6");
     }
 
     #[test]

@@ -191,6 +191,8 @@ pub struct AppContext {
     pub mcp_servers: OnceLock<Arc<crate::mcp_servers::McpServersService>>,
     /// 1.3.0 (plan 10): the conductor channels, read on first use (`commands::chat::channel_store`).
     pub channels: OnceLock<unimux_chat::ChannelStore>,
+    /// 1.3.1: what the user was asked to remove for good (`crate::removal`).
+    pub removals: crate::removal::Removals,
     /// 1.3.0 (plan 10): the conductor over the chat service, made with it.
     pub conductor: OnceLock<Arc<crate::orchestration::conductor::Conductor>>,
     /// 1.3.0: the dock, the island and the small chat on the desktop, and `desk.json`.
@@ -358,6 +360,7 @@ impl AppContext {
             mcp_servers: OnceLock::new(),
             folder_trust: OnceLock::new(),
             channels: OnceLock::new(),
+            removals: Default::default(),
             conductor: OnceLock::new(),
             desk,
             routines: OnceLock::new(),

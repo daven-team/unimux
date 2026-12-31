@@ -37,7 +37,7 @@ export function pageDraft({ agentRef: chosen, projectId: wanted }: Pick<PageBox,
   const has = (id: string | null | undefined): id is string => projects.some((p) => p.id === id);
   const home = homeOf(agentRef);
   const projectId = home !== undefined ? home
-    : has(wanted) ? wanted : has(activeProjectId) ? activeProjectId : projectForChat(agentRef, listThreads({ agentRef }), projects, activeProjectId);
+    : has(wanted) ? wanted : has(activeProjectId) ? activeProjectId : projectForChat(agentRef, listThreads({ agentRef }), projects, activeProjectId, findAgent(agentRef)?.homeProject);
   return has(projectId) ? { agentRef, projectId, model: null, permission: null, isOnPage: true } : null;
 }
 
@@ -90,8 +90,20 @@ export async function takeBack({ threadId, input }: Given): Promise<void> {
   takenBack.add(threadId);
   usePageBox.setState({ given: null });
   returnToContent(PAGE_DRAFT, input);
-  if (await chatFailure(() => window.mc.chat.removeForGood({ threadId })) === null) return;
-  // It is stopped and put away at least.
   await chatFailure(() => window.mc.chat.interrupt(threadId));
+  if (await isRemoved(threadId)) return;
+  // It is stopped and put away at least.
   await chatFailure(() => window.mc.chat.archive(threadId, true));
+}
+
+/** Removes a thread that was given a moment ago. The user saw no list, so it stays when more came to it meanwhile. */
+async function isRemoved(threadId: string): Promise<boolean> {
+  try {
+    const counted = await window.mc.chat.removalFacts({ threadId });
+    if (!counted.ok) return false;
+    const removed = await window.mc.chat.removeForGood({ threadId }, { plan: counted.facts.plan, keepChats: false });
+    return removed.ok && 'left' in removed.answer;
+  } catch {
+    return false;
+  }
 }
