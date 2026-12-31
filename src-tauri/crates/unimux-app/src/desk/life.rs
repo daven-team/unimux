@@ -648,7 +648,7 @@ impl Life {
         }
         for isle in &mut self.islands {
             let is_own = |screen: &&Monitor| isle.screen.as_ref() == Some(&screen.name);
-            isle.is_unwanted = sky.monitors.iter().any(|m| is_own(&m)) && !screens.iter().any(|m| is_own(m));
+            isle.is_unwanted = sky.monitors.iter().any(|m| is_own(&m)) && !screens.iter().any(is_own);
         }
         let owns = |isle: &Isle, screen: &Monitor| isle.screen.as_ref() == Some(&screen.name);
         let names: Vec<&String> = screens.iter().map(|screen| &screen.name).collect();
