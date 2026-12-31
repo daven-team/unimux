@@ -157,7 +157,7 @@ impl<'a> Group<'a> {
             .or_else(|| newest.iter().find(failed).copied())
             .or_else(|| newest.iter().find(|t| t.letters() > 0).copied())
             .or_else(|| newest.first().filter(|t| t.unread > 0).copied())
-            .or_else(|| main_chat_of(newest.iter().copied(), &newest.first()?.agent_ref, None))
+            .or_else(|| main_chat_of(newest.iter().copied(), &self.agent.agent_ref, None, self.agent.home.as_deref()))
             .or_else(|| shown.iter().find_map(|id| newest.iter().find(|t| t.id == *id).copied()))
             .or_else(|| newest.first().copied())
     }
@@ -719,7 +719,7 @@ impl Dock {
             Choice::NewChat(key) => {
                 let groups = groups(facts);
                 let chat = groups.iter().find(|g| g.agent.agent_ref == key).and_then(|g| g.chat_to_open(&self.shown));
-                Some(Deed::Open(new_chat(key, chat)))
+                Some(Deed::Open(new_chat(agent_of(facts, &key)?, chat)))
             }
             Choice::Pin(key) => {
                 let mut pins = self.pins_now(facts);
@@ -766,12 +766,12 @@ impl Dock {
 
     /// The chat of an agent; a new one for an agent without any.
     fn chat_of(&self, facts: &Facts, key: &str) -> Option<NoticeTarget> {
-        agent_of(facts, key)?;
+        let agent = agent_of(facts, key)?;
         let groups = groups(facts);
         let chat = groups.iter().find(|group| group.agent.agent_ref == key).and_then(|group| group.chat_to_open(&self.shown));
         Some(match chat {
             Some(chat) => NoticeTarget::Thread { thread_id: chat.id.0.clone() },
-            None => new_chat(key.into(), None),
+            None => new_chat(agent, None),
         })
     }
 
@@ -842,11 +842,12 @@ fn agent_of<'a>(facts: &'a Facts, key: &str) -> Option<&'a Agent> {
     facts.agents.iter().find(|agent| agent.agent_ref == key)
 }
 
-/// A new chat with an agent: one of a project works there, any other where its chats are.
-fn new_chat(agent_ref: String, beside: Option<&ChatThread>) -> NoticeTarget {
-    let own = agent_ref.strip_prefix("project:").and_then(|rest| rest.rsplit_once(':')).map(|(project, _)| project.to_string());
-    let project_id = own.or_else(|| beside.map(|chat| chat.project_id.clone()));
-    NoticeTarget::NewChat { agent_ref: Some(agent_ref), project_id }
+/// A new chat with an agent: one of a project works there, one whose file names a project in that, any other where its chats are.
+fn new_chat(agent: &Agent, beside: Option<&ChatThread>) -> NoticeTarget {
+    let own =
+        agent.agent_ref.strip_prefix("project:").and_then(|rest| rest.rsplit_once(':')).map(|(project, _)| project.to_string());
+    let project_id = own.or_else(|| agent.home.clone()).or_else(|| beside.map(|chat| chat.project_id.clone()));
+    NoticeTarget::NewChat { agent_ref: Some(agent.agent_ref.clone()), project_id }
 }
 
 /// There is somebody to show: without a chat and without a pin there is no dock.

@@ -4,6 +4,8 @@ export const teamMessages = {
   'Pracują dla tego czatu: {n}': ['Working for this chat: {n}', 'Arbeiten für diesen Chat: {n}', 'Trabajan para este chat: {n}', 'Travaillent pour ce chat : {n}', 'A trabalhar para este chat: {n}'],
   'Zatrzymaj wszystkich': ['Stop all', 'Alle stoppen', 'Detener a todos', 'Tout arrêter', 'Parar todos'],
   'Czeka w kolejce': ['Waiting in the queue', 'Wartet in der Warteschlange', 'Espera en la cola', 'En file d’attente', 'À espera na fila'],
+  // In the settings.
+  'Zadania agentów: najwięcej na jedną Twoją wiadomość': ['Tasks of agents: most for one message of yours', 'Aufgaben von Agenten: höchstens pro Nachricht von dir', 'Tareas de agentes: máximo por cada mensaje tuyo', 'Tâches des agents : maximum pour un de vos messages', 'Tarefas de agentes: máximo por cada mensagem tua'],
   // Behind a file in the answer of an agent.
   'usunięty': ['deleted', 'gelöscht', 'eliminado', 'supprimé', 'eliminado'],
   // In the chat, when the agents did all that one message of the user may lead to.

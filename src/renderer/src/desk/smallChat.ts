@@ -7,7 +7,7 @@ import { newChatRows, projectForChat } from '../../../shared/chatList';
 import { agentName } from '../../../shared/conductor';
 import type { DeskAgent, DeskChatHost, DeskChatOpen, DeskChatSays, DeskChatState, DeskChatTarget, DeskHandover, DeskProvider } from '../../../shared/desk';
 import type { ProviderView } from '../../../shared/providers';
-import { BUILTIN, listAgents, setCatalogAgents, setProviderViews, type AgentSummary } from '../agent/agentDirectory';
+import { BUILTIN, findAgent, listAgents, setCatalogAgents, setProviderViews, type AgentSummary } from '../agent/agentDirectory';
 import { faceColor, faceOf, jobOf, startersOf } from '../agent/agentFace';
 import { useAgentUi } from '../agent/chatUi';
 import { chatHost } from '../agent/chatHost';
@@ -50,10 +50,11 @@ export const setPinned = (isPinned: boolean): void => useSmallChat.setState({ is
 // ---- what the app knows ----
 
 function agentOf(agent: DeskAgent, providers: readonly DeskProvider[]): AgentSummary {
-  const { agentRef, name, provider, description, starters, title, icon, color, claudeColor, broken, fullAccess } = agent;
+  const { agentRef, name, provider, description, starters, title, icon, color, claudeColor, broken, fullAccess, homeProject } = agent;
   const fileName = agentName(agentRef);
   return {
     agentRef, name, provider, builtin: false, broken,
+    ...(homeProject && { homeProject }),
     ...(fullAccess && { permission: 'full' as const }),
     color: faceColor(hexColor(color), claudeColor, fileName),
     face: faceOf(icon, fileName, description),
@@ -101,12 +102,12 @@ export function keepStateReadOnly(): void {
 
 // ---- what it shows ----
 
-/** Where an empty chat with an agent works: its own project, else the one the user talked to it in last, else the active one. */
+/** Where an empty chat with an agent works: its own project, else the one its file names, else the one the user talked to it in last, else the active one. */
 export function projectFor(agentRef: string, wanted: string | null | undefined): string | null {
   const { projects = [], activeProjectId = null } = useSmallChat.getState().state ?? {};
   const isFree = parseAgentRef(agentRef)?.projectId === undefined;
   if (isFree && projects.some((p) => p.id === wanted)) return wanted!;
-  return projectForChat(agentRef, listThreads({ agentRef, includeArchived: true }), projects, activeProjectId);
+  return projectForChat(agentRef, listThreads({ agentRef, includeArchived: true }), projects, activeProjectId, findAgent(agentRef)?.homeProject);
 }
 
 export function show(target: DeskChatTarget, isQuick = false): void {

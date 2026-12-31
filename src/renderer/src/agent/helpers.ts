@@ -108,6 +108,8 @@ let isWatching = false;
 /** The state of a helper, in a word. */
 export function helperWord(thread: ChatThread, status: AgentStatus = agentStatus([thread])): MessageKey {
   const asked = status === 'needsYou' && thread.asks ? wordOf(thread.asks.kind)?.key : undefined;
+  // Also with something unread: what it had written until then is no answer.
+  if (status === 'idle' && thread.stopped) return 'Zatrzymano';
   return asked ?? statusWord(status, [thread]) ?? 'Gotowe';
 }
 

@@ -36,6 +36,7 @@ const CHANGES: Record<string, Partial<Settings>> = {
   capsMaxDepth: { agentMode: { ...AGENT_MODE_DEFAULTS, caps: { ...AGENT_MODE_DEFAULTS.caps, maxDepth: 0 } } },
   capsPerMinute: { agentMode: { ...AGENT_MODE_DEFAULTS, caps: { ...AGENT_MODE_DEFAULTS.caps, perMinute: 1 } } },
   capsPerDay: { agentMode: { ...AGENT_MODE_DEFAULTS, caps: { ...AGENT_MODE_DEFAULTS.caps, perDay: 5 } } },
+  capsPerRequest: { agentMode: { ...AGENT_MODE_DEFAULTS, caps: { ...AGENT_MODE_DEFAULTS.caps, perRequest: 7 } } },
   'ssh-bar': { sshStatusBar: false },
   'ssh-autocomplete': { sshAutocomplete: false },
   'ssh-path-complete': { sshPathComplete: false },

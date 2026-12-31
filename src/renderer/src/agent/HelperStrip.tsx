@@ -14,7 +14,7 @@ import { chatHost } from './chatHost';
 import { composerField } from './composerField';
 import { useDoing } from './helpers';
 import { getThread, listThreads, useThread, useThreadsValue } from './threadIndex';
-import { StatusMark } from './threadMarks';
+import { StatusMark, useThreadTitle } from './threadMarks';
 import './helperStrip.css';
 
 type Row = [id: string, isQueued: boolean];
@@ -25,19 +25,22 @@ function useBusy(threadId: string): readonly Row[] {
   return useMemo(() => JSON.parse(told) as Row[], [told]);
 }
 
-function HelperLine({ id, isQueued, agent, onStop }: { id: string; isQueued: boolean; agent: AgentSummary; onStop: () => void }) {
+/** `isTwice`: the same agent has another line, so the task tells them apart. */
+function HelperLine({ id, isQueued, isTwice, agent, onStop }: { id: string; isQueued: boolean; isTwice: boolean; agent: AgentSummary; onStop: () => void }) {
   const { tr } = useI18n();
+  const titleOf = useThreadTitle();
   const thread = useThread(id);
   const { status, word } = useDoing(thread);
   if (!thread) return null;
   const doing = isQueued ? tr('Czeka w kolejce') : thread.waitsForPlace ? tr('Czeka na wolne miejsce') : 'text' in word ? word.text : tr(word.key, word.params);
+  const name = isTwice ? `${agent.name}: ${titleOf(thread)}` : agent.name;
   return (
     <li className="helper-strip__item">
       <ItemButton
-        density="line" iconRight={null} media={<AgentAvatar agent={agent} mood={isQueued ? undefined : moodOf([thread], agent)} />} title={agent.name} value={doing}
-        meta={<StatusMark status={status} threads={[thread]} isSaid />} aria-label={`${tr('Otwórz')}: ${agent.name}, ${doing}`} testId={`helper-strip-open-${id}`} onClick={() => chatHost().openThread(id)}
+        density="line" iconRight={null} media={<AgentAvatar agent={agent} mood={isQueued ? undefined : moodOf([thread], agent)} />} title={name} value={doing}
+        meta={<StatusMark status={status} threads={[thread]} isSaid />} aria-label={`${tr('Otwórz')}: ${name}, ${doing}`} testId={`helper-strip-open-${id}`} onClick={() => chatHost().openThread(id)}
       />
-      <IconButton icon="stop" size="sm" label={tr('Zatrzymaj: {name}', { name: agent.name })} testId={`helper-strip-stop-${id}`} onClick={onStop} />
+      <IconButton icon="stop" size="sm" label={tr('Zatrzymaj: {name}', { name })} testId={`helper-strip-stop-${id}`} onClick={onStop} />
     </li>
   );
 }
@@ -80,7 +83,7 @@ function Strip({ threadId, rows }: { threadId: string; rows: readonly Row[] }) {
       {isOpen && (
         <Card padding="none" className="helper-strip__card">
           <ul ref={list} className="helper-strip__list">
-            {rows.map(([id, isQueued], i) => agents[i] && <HelperLine key={id} id={id} isQueued={isQueued} agent={agents[i]} onStop={() => void stop(id)} />)}
+            {rows.map(([id, isQueued], i) => agents[i] && <HelperLine key={id} id={id} isQueued={isQueued} isTwice={agents.filter((agent) => agent.agentRef === agents[i].agentRef).length > 1} agent={agents[i]} onStop={() => void stop(id)} />)}
           </ul>
         </Card>
       )}

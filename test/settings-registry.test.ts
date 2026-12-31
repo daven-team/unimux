@@ -216,7 +216,7 @@ const OLD: Record<string, string[]> = {
   alerts: ['alerts-enabled', 'alert-volume', 'alert-focused', 'alert-actions', 'alert-flash', 'quiet-enabled', 'limit-warnings-and-the-account-switcher', 'taskbar-badge'],
   providers: ['default', 'connected', 'others', 'custom', 'ai-usage', 'usage-interval', 'switch-enabled', 'login-resume', 'limits-enabled', 'limits-resets'],
   agents: ['profiles', 'agent-tools', 'agent-tools-confirm', 'agent-sql-ask', 'delegation-mode', 'delegation-max', 'memberWorktrees', 'trustedFolders'],
-  agentMode: ['defaultPermission', 'maxLiveSessions', 'idleStopMinutes', 'approvalTimeoutMinutes', 'archiveAfterDays', 'turnSteps', 'mediaSpace', 'capsPerProject', 'capsMaxDepth', 'capsPerMinute', 'capsPerDay'],
+  agentMode: ['defaultPermission', 'maxLiveSessions', 'idleStopMinutes', 'approvalTimeoutMinutes', 'archiveAfterDays', 'turnSteps', 'mediaSpace', 'capsPerProject', 'capsMaxDepth', 'capsPerMinute', 'capsPerDay', 'capsPerRequest'],
   skills: ['list', 'mirrors'],
   mcpServers: ['list', 'import'],
   dashboard: ['scriptsPaused', 'scripts'],

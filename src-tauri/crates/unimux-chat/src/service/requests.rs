@@ -188,6 +188,11 @@ impl ChatService {
                 talk.owed.iter_mut().filter(|o| is_it(o)).for_each(|o| o.ends(Ending::Stopped));
             });
             if messages.is_none() {
+                // One that waits for others between two turns has none that ends interrupted.
+                if thread.talk.owed.iter().any(is_it) {
+                    shared.index.update(&thread.id, |t| t.stopped = true);
+                    shared.index.schedule_save();
+                }
                 shared.forget_resume(&thread.id);
                 shared.notify(|observer| observer.stop_ordered(&thread.id));
             }
