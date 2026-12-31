@@ -38,6 +38,7 @@ function showBeside(threadId: string): void {
   openForAgent(() => openRight('browser'));
 }
 
+/** The page of an agent takes no click: it goes through to the place below (PagePlace.tsx), which tells here. */
 export const flashBrowser = (threadId: string): void => useBrowsers.setState(({ flashes }) => ({ flashes: { ...flashes, [threadId]: (flashes[threadId] ?? 0) + 1 } }));
 
 export const useBrowserView = (threadId: string): BrowserView | undefined => useBrowsers((st) => st.views[threadId]);
@@ -50,7 +51,6 @@ export function useBrowserFeed(): void {
   const isOn = useFeature('agentBrowser');
   useEffect(() => {
     if (!isOn) return;
-    const offs = [window.mc.on('browser:changed', noteBrowser), window.mc.on('browser:flash', flashBrowser)];
-    return () => { for (const off of offs) off(); };
+    return window.mc.on('browser:changed', noteBrowser);
   }, [isOn]);
 }
