@@ -152,6 +152,9 @@ try {
   await app.until(`!!document.querySelector('[role=menu]')`, 'the menu');
   await sleep(300);
   await app.screenshot('cells-menu.png');
+  await app.until(`!!document.querySelector(${js(tid('cell-more'))})`, 'the menu of the cell');
+  await app.click(tid('cell-more'));
+  await app.until(`[...document.querySelectorAll('[role=menuitem]')].some((e) => e.textContent.trim() === 'Description…')`, 'the rest of the menu');
   await app.evaluate(`[...document.querySelectorAll('[role=menuitem]')].find((e) => e.textContent.trim() === 'Description…').click(), true`);
   await app.until(`!!document.querySelector('[role$="dialog"] input')`, 'the question');
   await app.cdp('Input.insertText', { text: 'builds and tests the login' });

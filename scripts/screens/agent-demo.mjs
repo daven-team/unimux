@@ -358,7 +358,7 @@ export const scrollTo = (app, top) => app.evaluate(`(${q(tid('chat-list'))}.scro
 const closeMenu = (app) => app.key('Escape');
 
 async function settingsSection(app, section) {
-  await app.click(tid('titlebar-settings'));
+  await app.click(tid('rail-settings'));
   await app.until(has(tid(`settings-section-${section}`)), 'the settings page');
   await app.click(tid(`settings-section-${section}`));
   await app.parkMouse();

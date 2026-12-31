@@ -23,7 +23,7 @@ describe('the meaning of the colours', () => {
     expect(using(/var\(--accent/, state)).toEqual([]);
   });
   it('has neutral main buttons, switches and progress of a value', () => {
-    expect(using(/background(-color)?: var\(--primary\)/, /ui-button--primary|ui-switch\.is-on|ui-checkbox__box\.is-checked|is-allow|\.actions \.primary/)).toHaveLength(5);
+    expect(using(/background(-color)?: var\(--primary\)/, /ui-button--primary|ui-icon-button--primary|ui-switch\.is-on|ui-checkbox__box\.is-checked|is-allow|\.actions \.primary/)).toHaveLength(6);
     expect(using(/--ui-tone: var\(--primary\)/)).toEqual(['ui/Meter.css .ui-meter', 'ui/Meter.css .ui-meter--neutral', 'ui/Ring.css .ui-ring--neutral']);
   });
   it('writes no text in the colour of a level', () => {
@@ -63,9 +63,9 @@ describe('what must not disappear in one of the themes', () => {
     expect(rule('agent/messageList.css', '.chat-list__row.is-revealed')).toContain('--text-muted: var(--text-secondary); --focus-line: var(--text-secondary)');
   });
   it('gives every card a line: in light the page has the same white', () => {
-    const cards = rules.filter((r) => /background(-color)?: var\(--surface-card\)/.test(r.body) && /border-radius/.test(r.body) && !/border(-color)?: (?!0|transparent)/.test(r.body));
-    // A cell has its line in a frame over it (.cell-frame), and the mark on its picture is no card.
-    expect(cards.map((r) => `${r.file} ${r.selector}`)).toEqual(['components/terminalCell.css .cell', 'components/terminalCell.css .terminal-cell .cell-avatar-button .cell-mark']);
+    const cards = rules.filter((r) => /background(-color)?: var\(--surface-(card|terminal)\)/.test(r.body) && /border-radius/.test(r.body) && !/border(-color)?: (?!0|transparent)/.test(r.body));
+    // A cell has its line in a frame over it (.cell-frame).
+    expect(cards.map((r) => `${r.file} ${r.selector}`)).toEqual(['components/terminalCell.css .cell']);
     expect(rules.filter((r) => /\.ui-card\b/.test(r.selector) && /border|background/.test(r.body) && r.file !== 'ui/Card.css').map((r) => r.selector)).toEqual([]);
     expect(rule('ui/Card.css', '.ui-card')).toContain('border: 1px solid var(--border-subtle)');
   });

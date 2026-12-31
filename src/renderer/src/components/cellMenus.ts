@@ -1,4 +1,4 @@
-/** The menu of a cell: ten rows, the rest behind "Zmień agenta" and "Więcej". A shell and an SSH cell have a middle part of their own. */
+/** The menu of a cell: eight rows, the rest behind "Zmień agenta" and "Więcej". A shell and an SSH cell have a middle part of their own. */
 import { isCliId } from '../../../shared/cliStatus';
 import { cellShell, shownProfileName } from '../../../shared/profiles';
 import { userAtEndpoint } from '../../../shared/ssh';
@@ -102,10 +102,12 @@ function runItems(cell: Cell, isAgent: boolean): MenuItem[] {
   return isAgent && cell.session ? [{ id: 'restart-new', label: tr('Nowa rozmowa'), onSelect: () => restartCell(cell.id, 'new') }, restart] : [restart];
 }
 
-function moreItems(cell: Cell, isAgent: boolean, onReset: () => void): MenuItem[] {
+function moreItems(cell: Cell, isAgent: boolean, isMaximized: boolean, onReset: () => void): MenuItem[] {
   const host = cell.ssh && getS().sshHosts.find((h) => h.id === cell.ssh?.hostId);
   const isShell = !cell.ssh && !isAgent;
   return [
+    { id: 'note', label: tr('Opis…'), onSelect: () => void editCellNote(cell.id) },
+    ...(!isMaximized && (findCell(getS(), cell.id)?.tab.cells.length ?? 0) > 1 ? [{ id: 'spotlight', label: isSpotlit(cell.id) ? tr('Przywróć układ siatki') : tr('Duża, reszta obok'), shortcut: shortcutText('cell.spotlight') || undefined, onSelect: () => toggleSpotlight(cell.id) }] : []),
     { header: tr('Kolor') },
     { colors: PROJECT_COLORS, onPick: (color) => setCellColor(cell.id, color) },
     // Only a colour the cell shows: one behind the colour of its host has nothing to remove.
@@ -143,7 +145,6 @@ export async function cellMenu(cell: Cell, { onRename, onReset, isNarrow, isMaxi
   const change = cell.ssh ? [] : await changeAgentMenu(cell);
   return [
     { id: 'rename', label: tr('Zmień nazwę'), onSelect: onRename },
-    { id: 'note', label: tr('Opis…'), onSelect: () => void editCellNote(cell.id) },
     // The same conversation in Agent mode, which only the main window has. Loaded on use: it belongs to the chat.
     ...(isAgent && isCliId(cli) && cell.session?.cli === cli && detachedId === null && featureOn('agentMode') ? [{
       id: 'open-as-chat', label: tr('Otwórz jako czat'), testId: `cell-open-as-chat-${cell.id}`,
@@ -152,8 +153,7 @@ export async function cellMenu(cell: Cell, { onRename, onReset, isNarrow, isMaxi
     ...(isAgent ? [{ id: 'queue', label: tr('Kolejka promptów…'), shortcut: shortcutText('cell.queue') || undefined, onSelect: () => openQueue(cell.id) }] : []),
     ...(cell.ssh ? sshCellItems(cell) : runItems(cell, isAgent)),
     ...(change.length > 0 ? [{ id: 'agent', label: tr(isAgent ? 'Zmień agenta' : 'Uruchom agenta'), testId: 'cell-agent', submenu: change }] : []),
-    { id: 'more', label: tr('Więcej'), testId: 'cell-more', submenu: moreItems(cell, isAgent, onReset) },
-    ...(!isMaximized && (findCell(getS(), cell.id)?.tab.cells.length ?? 0) > 1 ? [{ id: 'spotlight', label: isSpotlit(cell.id) ? tr('Przywróć układ siatki') : tr('Duża, reszta obok'), shortcut: shortcutText('cell.spotlight') || undefined, onSelect: () => toggleSpotlight(cell.id) }] : []),
+    { id: 'more', label: tr('Więcej'), testId: 'cell-more', submenu: moreItems(cell, isAgent, isMaximized, onReset) },
     ...(isNarrow ? [{ id: 'maximize', label: isMaximized ? tr('Przywróć siatkę') : tr('Maksymalizuj'), shortcut: shortcutText('cell.maximize') || undefined, onSelect: () => toggleMaximize(cell.id) }] : []),
     LINE,
     { id: 'close', label: tr('Zamknij komórkę'), danger: true, onSelect: () => void removeCell(cell.id) },

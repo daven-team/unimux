@@ -92,7 +92,7 @@ export async function check(page, phase) {
 
 export async function edit(page) {
   await waitFor(page, 'window.mc.ledger.plans().then((all) => all.length > 0)', 30000, 'the plan of the signed-in account');
-  await click(page, tid('titlebar-settings'));
+  await click(page, tid('rail-settings'));
   await click(page, tid('settings-section-advanced'));
   await click(page, '[data-settings-row="advanced.usage"] button', 'the usage history');
   await waitFor(page, present(PLANS), 15000, 'Settings > Zaawansowane > Historia użycia');

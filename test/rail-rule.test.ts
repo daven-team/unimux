@@ -81,6 +81,17 @@ const shownPanel = () => LISTS.find((id) => { const el = $(`side-panel-${id}`); 
 const foldedLook = () => $('sidebar')!.classList.contains('collapsed');
 const button = () => $('titlebar-sidebar')!.getAttribute('aria-pressed');
 
+describe('the gear', () => {
+  it('stands at the bottom of the rail, outside its tiles, also without limits and with the panel folded, and not in the title bar', async () => {
+    const gear = $('rail-settings')!;
+    expect([gear.getAttribute('aria-label'), $('sidebar')!.contains(gear), $('rail-tiles')!.contains(gear), $('titlebar')!.querySelector('[aria-label="Settings"]')]).toEqual(['Settings', true, false, null]);
+    await click('rail-tile-projects');
+    expect($('rail-settings')).toBe(gear);
+    await click('rail-settings');
+    expect(store.getUi().settingsActive).toBe(true);
+  });
+});
+
 describe('a page takes the whole width', () => {
   it('sends the panel aside and brings the same one back, with what was typed and the stored fold untouched', async () => {
     await typeInto($<HTMLInputElement>('field-projects')!, 'read me');

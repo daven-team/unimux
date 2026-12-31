@@ -43,7 +43,7 @@ export function SettingsScreen() {
       // The bar of a spoken conversation stands over them, and its button may be held.
       if (!document.activeElement?.closest('.voice-box')) screen.current?.focus({ preventScroll: true });
     } else if (isClosedByX.current) {
-      const el = opener.current?.isConnected ? opener.current : document.querySelector<HTMLElement>('[data-testid="titlebar-settings"]');
+      const el = opener.current?.isConnected ? opener.current : document.querySelector<HTMLElement>('[data-testid="rail-settings"]');
       el?.focus({ preventScroll: true });
     }
   }, [isOpen]);

@@ -8,6 +8,7 @@ import { FACE_COLORS } from '../src/shared/agentFaces';
 import { CELL_GAP, CELL_HEAD_HEIGHT } from '../src/shared/cellBox';
 import { BUILTIN_PROVIDER_IDS } from '../src/shared/providers.gen';
 import { DEFAULT_SSH_THEME, sshThemeById } from '../src/shared/sshThemes';
+import { CELL_COLORS, PICKER_COLORS } from '../src/shared/state';
 
 const css = readFileSync(TOKENS_CSS, 'utf8');
 const THEMES = ['dark', 'light'] as const;
@@ -16,7 +17,7 @@ const maps: Record<Theme, Record<string, string>> = { dark: parseTokens(css, 'da
 const map = maps.dark;
 const of = (theme: Theme) => (name: string): string => resolveToken(maps[theme], name).replace(/\s+/g, '');
 const v = of('dark');
-const CONTRACT = ['surface-page', 'surface-chrome', 'surface-sidebar', 'surface-card', 'surface-field', 'surface-track', 'surface-popover', 'surface-code', 'surface-overlay', 'surface-hover', 'surface-active', 'surface-selected', 'surface-raised', 'surface-desk', 'veil', 'text-on-veil',
+const CONTRACT = ['surface-page', 'surface-chrome', 'surface-sidebar', 'surface-card', 'surface-field', 'surface-track', 'surface-popover', 'surface-code', 'surface-overlay', 'surface-hover', 'surface-active', 'surface-selected', 'surface-raised', 'surface-desk', 'surface-terminal', 'veil', 'text-on-veil',
   'border-subtle', 'border-strong', 'text-primary', 'text-secondary', 'text-muted', 'text-on-accent', 'text-inverse', 'primary', 'primary-hover', 'primary-active', 'primary-text',
   'accent', 'accent-soft', 'accent-text', 'focus-line', 'focus-ring', 'scroll-thumb', 'scroll-thumb-hover', 'find-match', 'find-current', 'text-on-find', 'ink-share', 'level-ok', 'level-warning', 'level-danger', 'level-track',
   'status-ok', 'status-ok-soft', 'status-warning', 'status-warning-soft', 'status-danger', 'status-danger-soft', 'status-info', 'status-info-soft', 'status-working', 'status-waiting',
@@ -24,7 +25,7 @@ const CONTRACT = ['surface-page', 'surface-chrome', 'surface-sidebar', 'surface-
   'radius-xs', 'radius-sm', 'radius-lg', 'radius-xl', 'radius-pill', ...[1, 2, 3, 4, 5, 6, 7, 8].map((n) => `space-${n}`),
   'text-count', 'text-xs', 'text-sm', 'text-md', 'text-lg', 'text-xl', 'text-2xl', 'weight-regular', 'weight-medium', 'weight-semibold', 'font-ui', 'font-mono',
   'control-h-xs', 'control-h-sm', 'control-h-md', 'control-h-lg', 'dur-fast', 'dur-base', 'dur-slow', 'ease-standard', 'shadow-popover', 'shadow-dialog',
-  'z-sticky', 'z-dropdown', 'z-popover', 'z-dialog', 'z-toast', 'z-tooltip', 'cell-gap', 'grid-padding', 'cell-head-height'];
+  'z-sticky', 'z-dropdown', 'z-popover', 'z-dialog', 'z-toast', 'z-tooltip', 'cell-gap', 'grid-padding', 'cell-head-height', 'cell-tint', 'cell-tint-focus', 'cell-line-share'];
 
 describe('design tokens', () => {
   it('defines every contract token', () => {
@@ -99,7 +100,7 @@ describe('design tokens', () => {
     for (const theme of THEMES) {
       const t = of(theme);
       expect(themeColors(theme)).toEqual({
-        cardBg: t('--surface-card'), windowBg: t('--surface-chrome'),
+        terminalBg: t('--surface-terminal'), windowBg: t('--surface-chrome'),
         // Campbell and the glyphs of 1.1.4 in dark, the text of the app in light.
         terminalText: theme === 'dark' ? '#cccccc' : t('--text-primary'),
         caption: { symbol: theme === 'dark' ? '#8a8a8a' : t('--text-secondary'), shade: theme === 'dark' ? [255, 255, 255] : [0, 0, 0] },
@@ -128,7 +129,7 @@ describe('design tokens', () => {
   });
   describe.each(THEMES)('contrast in %s', (theme) => {
     const t = of(theme);
-    const GROUNDS = ['chrome', 'page', 'sidebar', 'card', 'field', 'popover', 'code', 'desk'].map((name) => `--surface-${name}`);
+    const GROUNDS = ['chrome', 'page', 'sidebar', 'card', 'field', 'popover', 'code', 'desk', 'terminal'].map((name) => `--surface-${name}`);
     const reads = (ink: string, ground: string, least: number, on?: string) => {
       const colour = on ? blend(t(ground), t(on)) : t(ground);
       expect(contrastRatio(t(ink), colour), `${ink} on ${ground}${on ? ` over ${on}` : ''}`).toBeGreaterThanOrEqual(least);
@@ -187,7 +188,25 @@ describe('design tokens', () => {
       }
     });
   });
-  it('keeps grey terminal text readable on the card', () => {
-    expect(contrastRatio(sshThemeById(DEFAULT_SSH_THEME).colors.brightBlack, v('--surface-card'))).toBeGreaterThanOrEqual(3);
+  it('keeps grey terminal text readable on the ground of a cell', () => {
+    expect(contrastRatio(sshThemeById(DEFAULT_SSH_THEME).colors.brightBlack, v('--surface-terminal'))).toBeGreaterThanOrEqual(3);
+  });
+  it('has a darker ground for terminals than the sheet they lie on, white in light', () => {
+    expect(THEMES.map((theme) => of(theme)('--surface-terminal'))).toEqual(['#121212', '#ffffff']);
+  });
+  describe.each(THEMES)('the colour of a cell in %s', (theme) => {
+    const t = of(theme);
+    const rgb = (hex: string) => [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16));
+    const mix = (a: string, b: string, share: string) => `#${rgb(a).map((x, i) => Math.round(x * parseFloat(share) / 100 + rgb(b)[i] * (1 - parseFloat(share) / 100)).toString(16).padStart(2, '0')).join('')}`;
+    const colours = [...new Set([...CELL_COLORS, ...PICKER_COLORS])];
+    it('leaves every word of the head readable, at rest and in use', () => {
+      for (const colour of colours) for (const share of ['--cell-tint', '--cell-tint-focus']) {
+        const head = mix(colour, t('--surface-terminal'), t(share));
+        for (const ink of ['--text-primary', '--text-secondary', '--status-waiting', '--status-danger', '--status-warning']) expect(contrastRatio(t(ink), head), `${ink} on ${colour} ${share}`).toBeGreaterThanOrEqual(4.5);
+      }
+    });
+    it('shows the frame of the cell in use on the sheet, also of a pale one', () => {
+      for (const colour of colours) expect(contrastRatio(mix(colour, t('--text-primary'), t('--ink-share')), t('--surface-page')), colour).toBeGreaterThanOrEqual(3);
+    });
   });
 });

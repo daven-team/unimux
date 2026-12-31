@@ -18,6 +18,8 @@ export type SearchFieldProps = CommonProps & NativeInputProps & {
   /** Runs for every key but the Esc that clears a non-empty field. */
   onKeyDown?: (e: KeyboardEvent<HTMLInputElement>) => void;
   id?: string;
+  /** Round ends, for the search beside a round primary IconButton. */
+  round?: boolean;
   /** Controls inside the box after the clear button (the find toggles). */
   trailing?: ReactNode;
   ref?: Ref<HTMLInputElement>;
@@ -27,7 +29,7 @@ export type SearchFieldProps = CommonProps & NativeInputProps & {
  * A search box with a clear button while it holds text. Esc clears a non-empty field and stops there (a panel or dialog
  * around it stays open); in an empty field Esc goes on as usual.
  */
-export function SearchField({ value, onChange, placeholder, onClear, autoFocus, onKeyDown, id, trailing, testId, className, ref, disabled, ...rest }: SearchFieldProps) {
+export function SearchField({ value, onChange, placeholder, onClear, autoFocus, onKeyDown, id, round, trailing, testId, className, ref, disabled, ...rest }: SearchFieldProps) {
   const tr = useUiText();
   const input = useRef<HTMLInputElement | null>(null);
   const field = useFieldControl({ id, describedBy: rest['aria-describedby'] });
@@ -39,7 +41,7 @@ export function SearchField({ value, onChange, placeholder, onClear, autoFocus, 
   };
   return (
     <div
-      className={cx('ui-input', 'ui-input--md', 'ui-input--box', 'ui-search-field', disabled && 'is-disabled', className)}
+      className={cx('ui-input', 'ui-input--md', 'ui-input--box', 'ui-search-field', round && 'ui-search-field--round', disabled && 'is-disabled', className)}
       data-testid={testId}
       onMouseDown={(e) => { if (e.target === e.currentTarget) { e.preventDefault(); input.current?.focus(); } }}
     >
