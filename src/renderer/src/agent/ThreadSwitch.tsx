@@ -31,8 +31,10 @@ export function ThreadSwitch({ thread, draft, project }: { thread?: ChatThread; 
   const projects = useStore((st) => st.s.projects);
   const { agentRef, projectId } = (thread ?? draft)!;
   const isMainDraft = useIsMainDraft({ agentRef, projectId }) && !thread;
-  const title = thread ? titleOf(thread) : tr(isMainDraft ? 'Główny czat' : 'Nowy wątek');
-  const shown = [title, project].filter(Boolean).join(' · ');
+  // The main chat says so also with a name the user gave it.
+  const name = thread ? titleOf(thread) : tr(isMainDraft ? 'Główny czat' : 'Nowy wątek');
+  const main = thread?.isMain ? tr('Główny czat') : name;
+  const shown = [main, name === main ? null : name, project].filter(Boolean).join(' · ');
 
   function items(): MenuItem[] {
     const main = mainChatIn(agentRef, projectId, listThreads({ agentRef }));

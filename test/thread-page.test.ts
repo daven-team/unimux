@@ -52,5 +52,10 @@ describe('the results in the main chat', () => {
 
   it('tell of one that failed', () => {
     expect(told(thread('bad', { ...said(200, 'user'), status: 'error', updatedAt: 210, unseenFailure: undefined }))).toEqual([['bad', 210, 'failed']]);
+    // The next start of the app has only the mark of what nobody saw; a limit passes by itself.
+    expect(told(
+      thread('restarted', { ...said(200), status: 'stopped', updatedAt: 220, unseenFailure: 'process-exited' }),
+      thread('limit', { ...said(200), status: 'stopped', updatedAt: 230, unseenFailure: 'limit' }),
+    )).toEqual([['restarted', 220, 'failed']]);
   });
 });

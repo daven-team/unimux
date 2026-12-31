@@ -156,7 +156,9 @@ describe('header of a thread', () => {
     const others = Array.from({ length: 9 }, (_, i) => thread({ id: `s${i}`, title: `Thread ${i}`, updatedAt: 100 - i }));
     await act(async () => { for (const t of [thread({ id: 'main-1', isMain: true, title: 'Prices' }), thread({ id: 'asks', title: 'Asks', needsYou: true, status: 'needsYou' }), ...others]) noteThread(t); });
     const rows = () => [...document.querySelectorAll('[role="menu"] [data-testid^="chat-switch-"]')].map((el) => el.getAttribute('data-testid')!.slice('chat-switch-'.length));
-    await show({ id: 'main-1', isMain: true });
+    await show({ id: 'main-1', isMain: true, title: 'Prices', titleSource: 'user' });
+    expect(q('chat-switch').textContent).toBe('Main chat · Prices');
+    await show({ id: 'main-1', isMain: true, titleSource: 'auto' });
     expect(q('chat-switch').textContent).toBe('Main chat');
     await click(q('chat-switch'));
     expect([rows()[0], rows()[1], rows().length, rows().slice(-2)]).toEqual(['main', 'asks', 11, ['new', 'all']]);

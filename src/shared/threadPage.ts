@@ -58,9 +58,10 @@ export function threadResults(main: ChatThread, threads: readonly ChatThread[]):
     if (t.isMain || t.archived || t.agentRef !== main.agentRef || t.projectId !== main.projectId || !isOfUser(t)) return [];
     const { needs, rest } = factsOfThread(t);
     const { lastMessage: last } = t;
-    if (needs || rest === 'working' || t.waitsForPlace) return [];
+    if (needs || rest === 'working' || rest === 'waiting' || t.waitsForPlace) return [];
     const since = Math.max(main.createdAt, t.createdAt);
-    if (t.status === 'error') return t.updatedAt < since ? [] : [{ threadId: t.id, at: t.updatedAt, failed: true }];
+    // After a restart only the failure nobody saw tells of one that ended so.
+    if (t.status === 'error' || t.unseenFailure) return t.updatedAt < since ? [] : [{ threadId: t.id, at: t.updatedAt, failed: true }];
     // A branch has the last answer of the chat it came from until it gets one of its own.
     return last?.from === 'agent' && last.at >= since ? [{ threadId: t.id, at: last.at }] : [];
   }).sort((a, b) => a.at - b.at || (a.threadId < b.threadId ? -1 : 1));

@@ -140,8 +140,7 @@ function AgentChoice({ agentRef }: { agentRef: string }) {
         composerFieldOf(PAGE_DRAFT)?.focus();
       })}
     >
-      <AgentAvatar agent={agent} size="xs" />
-      <span className="threads-box__name">{agent.name}</span>
+      <span className="threads-box__who"><AgentAvatar agent={agent} size="xs" /><span className="threads-box__name">{agent.name}</span></span>
     </Button>
   );
 }

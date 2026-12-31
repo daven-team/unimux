@@ -28,7 +28,7 @@ import { canHandOver, openInTerminal } from './handover';
 import { asksNobody, levelOn, PERMISSION_LABELS, permissionChoices, permissionNote } from './headerLogic';
 import { shownTitle } from './machineLine';
 import { askNewChat, newChatLabel } from './newChat';
-import { PageWay } from './PageWay';
+import { PageWay, usePageStep } from './PageWay';
 import { useToldProject } from './ProjectChip';
 import { RenameField } from './RenameField';
 import { isStarting, useThread } from './threadIndex';
@@ -128,6 +128,7 @@ function Head({ agentRef, provider, thread, draft, title, chip, model, menu }: H
   // A narrow head keeps its words for the title; the project stands in the tooltip of the name then.
   const [head, isNarrow] = useIsNarrow<HTMLDivElement>();
   const project = useToldProject(thread, draft);
+  const pageStep = usePageStep();
   // The agents of a group have no main chat there.
   const isSwitched = thread?.channelId === undefined;
   // A copy of an agent is a part of the chat that started it until the user writes in it. Any other chat is its own: it begins with who that is.
@@ -147,7 +148,7 @@ function Head({ agentRef, provider, thread, draft, title, chip, model, menu }: H
       ref={head}
       className="chat-head"
       testId="chat-header"
-      path={isPart && wayBack ? [{ label: makerName, ariaLabel: wayBack.label, title: wayBack.title, stays: true, testId: 'chat-parent', onClick: wayBack.run }, who] : [who]}
+      path={isPart && wayBack ? [{ label: makerName, ariaLabel: wayBack.label, title: wayBack.title, stays: true, testId: 'chat-parent', onClick: wayBack.run }, who] : [...pageStep, who]}
       detail={title && typeof title !== 'string' ? title
         : isSwitched ? <ThreadSwitch thread={thread} draft={draft} project={isNarrow ? null : project} /> : [title, !isNarrow && project].filter(Boolean).join(' · ')}
       more={menu}
