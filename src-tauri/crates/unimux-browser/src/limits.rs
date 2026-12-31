@@ -53,8 +53,8 @@ pub const MAX_ADDRESS: usize = 2_048;
 pub const UNASKED: u64 = 8 * 1024 * 1024;
 /// How long a page that is closed may take to leave.
 pub const LEAVES: Duration = Duration::from_secs(1);
-/// Bytes that the pages of one site may keep here, and those of all sites. What the longest was not used goes first.
-pub const MAX_KEPT: u64 = 192 * 1024 * 1024;
+/// Bytes that the pages of all sites may keep here. The browser gives one site three quarters of it. What the longest was not used
+/// goes first.
 pub const MAX_KEPT_BY_ALL: u64 = 256 * 1024 * 1024;
 /// Bytes of pictures and scripts that are kept so that they need not be fetched again.
 pub const MAX_CACHE: u64 = 256 * 1024 * 1024;

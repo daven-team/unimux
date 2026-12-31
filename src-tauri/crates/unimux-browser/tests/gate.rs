@@ -391,6 +391,40 @@ async fn a_socket_of_this_computer_is_for_its_own_page() {
 }
 
 #[tokio::test]
+async fn a_port_that_is_taken_away_takes_its_connections_along() {
+    // It stays open until the other side goes.
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let socket = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        _ = stream.read(&mut [0; 2048]).await;
+        _ = stream.write_all(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n\r\nhello").await;
+        _ = stream.read(&mut [0; 1]).await;
+    });
+    let web = Web::start();
+    let gate = gate_of(&web).await;
+    gate.allow_local("t1", &[socket, 9]);
+    let mut stream = TcpStream::connect(("127.0.0.1", gate.port())).await.unwrap();
+    let ask = format!(
+        "CONNECT localhost:{socket} HTTP/1.1\r\nHost: x\r\n\r\nGET /s HTTP/1.1\r\nHost: localhost:{socket}\r\n\
+         Upgrade: websocket\r\nOrigin: http://localhost:{socket}\r\n\r\n"
+    );
+    stream.write_all(ask.as_bytes()).await.unwrap();
+    let (mut got, mut part) = (Vec::new(), [0; 256]);
+    while !got.ends_with(b"hello") {
+        let count = tokio::time::timeout(Duration::from_secs(5), stream.read(&mut part)).await.unwrap().unwrap();
+        assert!(count > 0, "{}", String::from_utf8_lossy(&got));
+        got.extend_from_slice(&part[..count]);
+    }
+    // Another port of the chat goes: this one stays.
+    gate.allow_local("t1", &[socket]);
+    assert!(tokio::time::timeout(Duration::from_millis(500), stream.read(&mut part)).await.is_err());
+    gate.allow_local("t1", &[]);
+    let left = tokio::time::timeout(Duration::from_secs(5), stream.read(&mut part)).await.unwrap();
+    assert!(matches!(left, Ok(0) | Err(_)), "{left:?}");
+}
+
+#[tokio::test]
 async fn a_gate_that_ends_takes_its_connections_along() {
     let web = Web::start();
     let gate = gate_of(&web).await;

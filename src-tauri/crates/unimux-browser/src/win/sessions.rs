@@ -418,7 +418,8 @@ impl WinTab {
                 }
                 "Runtime.bindingCalled" if params["name"] == WORD => {
                     if self.is_users() {
-                        self.emit(TabEvent::UserTyped);
+                        let place = params["payload"].as_str().filter(|place| !place.is_empty()).map(short);
+                        self.emit(TabEvent::UserTyped { url: place.unwrap_or_else(|| self.state().url) });
                     }
                     continue;
                 }

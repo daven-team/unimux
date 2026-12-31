@@ -18,6 +18,7 @@ pub trait Engine: Send + Sync {
     /// The tabs of other chats do not reach them, and a page that is not allowed any more is closed (`about:blank`).
     fn local_pages(&self, thread: &str, ports: &[u16]);
     /// Closes every tab of the chat that there is, also those that nobody heard of, and those that are only on their way.
+    /// The pages of this computer that it was allowed go too: what goes on there is cut ([`Engine::local_pages`]).
     fn close_chat(&self, thread: &str);
     /// Closes every tab and takes away the data folder of the pages: cookies, sign-ins, files.
     fn clear(&self) -> BoxFuture<'static, Result<(), BrowserError>>;
@@ -116,8 +117,12 @@ pub enum TabEvent {
     Dialog(Dialog),
     /// The user pressed a shortcut of the app in the page, which did not get it.
     Shortcut(Keys),
-    /// The user pressed a key in the page: from then on nobody can tell whether they signed in there.
-    UserTyped,
+    /// The user pressed a key in the page: from then on nobody can tell whether they signed in there. Where: the address of the frame
+    /// that got the key, and for one without an address of the web that of the page it belongs to. Told once for each site while
+    /// nobody took it, so what follows the site in the address may be of a moment before.
+    UserTyped {
+        url: String,
+    },
     /// The user clicked the page while it was not theirs ([`Tab::give_mouse`]). Not from the real engine: such a click goes to the
     /// window of the app below the page.
     Touched,
@@ -157,6 +162,13 @@ pub struct Keys {
     pub shift: bool,
 }
 
+impl Keys {
+    /// Without Ctrl or Alt a key writes, moves or leaves something in the page. Only F1 to F24 do not.
+    pub fn may_write(&self) -> bool {
+        !self.ctrl && !self.alt && !(0x70..=0x87).contains(&self.key)
+    }
+}
+
 /// Where a page lies in the window of the app, in pixels of the screen.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Place {
@@ -169,4 +181,19 @@ pub struct Place {
     pub radius: i32,
     /// x, y, width, height from the corner of the page: the app is seen there, and gets the mouse.
     pub holes: Vec<[i32; 4]>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_key_that_writes_is_none_of_the_app() {
+        let keys = |key, ctrl, alt| Keys { key, ctrl, alt, shift: true };
+        for key in [u16::from(b'A'), 0x08, 0x0d, 0x1b, 0x2e, 0x6f, 0x88] {
+            assert!(keys(key, false, false).may_write(), "{key:#x}");
+            assert!(!keys(key, true, false).may_write() && !keys(key, false, true).may_write(), "{key:#x}");
+        }
+        assert!(!keys(0x70, false, false).may_write() && !keys(0x87, false, false).may_write());
+    }
 }

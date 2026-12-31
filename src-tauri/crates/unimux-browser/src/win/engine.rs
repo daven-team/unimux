@@ -47,7 +47,9 @@ pub struct Options {
     /// The window the pages lie in, asked on its thread. 0: there is none.
     pub parent: Arc<dyn Fn() -> isize + Send + Sync>,
     pub ports: Arc<dyn LocalPorts>,
-    /// Whether a key that the user pressed in a page belongs to the app. Asked on the thread of the window.
+    /// Whether a key that the user pressed in a page belongs to the app; then the page does not get it. Asked on the thread of the
+    /// window for each such key, so it looks up what the app has now and does not wait. Never asked while the page is not the
+    /// user's, nor for what [`Keys::may_write`].
     pub is_shortcut: Arc<dyn Fn(Keys) -> bool + Send + Sync>,
     #[cfg(any(test, feature = "testing"))]
     pub testing: Testing,
@@ -947,6 +949,10 @@ impl Engine for WinEngine {
     fn close_chat(&self, thread: &str) {
         for known in self.0.tabs.lock().values_mut().filter(|known| known.thread == thread) {
             known.is_over = true;
+        }
+        self.0.local.lock().remove(thread);
+        if let Some(gate) = &*self.0.gate.lock() {
+            gate.allow_local(thread, &[]);
         }
         let (engine, thread) = (self.0.id, thread.to_string());
         (self.0.options.ui)(Box::new(move || pages_of(engine, Some(&thread)).iter().for_each(|tab| close(tab.id))));

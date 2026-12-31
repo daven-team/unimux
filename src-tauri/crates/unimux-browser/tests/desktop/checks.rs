@@ -10,7 +10,7 @@ use unimux_browser::engine::Failed;
 use unimux_browser::error::BrowserError;
 use unimux_browser::gate::Why;
 use unimux_browser::limits::{TABS_BY_PAGE, TABS_OF_CHAT};
-use unimux_browser::{Engine, Held, Hold, Keys, Place, Tab, TabEvent};
+use unimux_browser::{Engine, Held, Hold, Place, Tab, TabEvent};
 use webview2_com::Microsoft::Web::WebView2::Win32::{
     COREWEBVIEW2_PERMISSION_KIND_GEOLOCATION, COREWEBVIEW2_PERMISSION_KIND_MICROPHONE,
     COREWEBVIEW2_PERMISSION_KIND_NOTIFICATIONS, COREWEBVIEW2_PERMISSION_STATE_DENY,
@@ -62,6 +62,7 @@ checks![
     a_file_comes_only_where_it_was_told_to,
     dialogs_are_answered_until_the_page_is_the_users,
     what_the_user_types_is_told_and_what_the_agent_types_is_not,
+    it_is_told_where_the_user_typed,
     a_page_lies_where_it_was_put_and_lets_the_app_through_its_holes,
     a_page_does_not_take_the_keyboard,
     a_page_that_nobody_sees_works_and_one_at_rest_waits,
@@ -930,7 +931,7 @@ async fn a_new_window_is_a_tab_under_the_same_rules(stage: Stage) {
         }
     }
     assert_ne!(opened.run("keys").await, 0);
-    assert!(next(&mut its, |event| matches!(event, TabEvent::UserTyped).then_some(())).await.is_some());
+    assert!(next(&mut its, |event| matches!(event, TabEvent::UserTyped { .. }).then_some(())).await.is_some());
     opened.run("setTimeout(() => close()), 1").await;
     assert!(next(&mut its, |event| matches!(event, TabEvent::Closed).then_some(())).await.is_some());
     own.end().await;
@@ -1084,16 +1085,16 @@ async fn types(page: &Page, text: &str) {
 }
 
 async fn what_the_user_types_is_told_and_what_the_agent_types_is_not(stage: Stage) {
-    let own = stage.own_with(|options| options.is_shortcut = Arc::new(|keys: Keys| keys.key == VK_F5.0));
+    let own = stage.own_with(|options| options.is_shortcut = Arc::new(|_| true));
     let page = own.tab().await;
     page.0.place(Some(whole()));
     let mut events = page.0.events();
-    let typed = |event| matches!(event, TabEvent::UserTyped).then_some(());
+    let typed = |event| matches!(event, TabEvent::UserTyped { .. }).then_some(());
     page.go("http://shop.test/").await;
     types(&page, "a").await;
     pause(700).await;
     while let Ok(event) = events.try_recv() {
-        assert!(!matches!(event, TabEvent::UserTyped), "the agent typed");
+        assert!(!matches!(event, TabEvent::UserTyped { .. }), "the agent typed");
     }
     page.0.give_mouse(true);
     // On another site and in a frame of another one as well; a script cannot pretend it.
@@ -1103,7 +1104,7 @@ async fn what_the_user_types_is_told_and_what_the_agent_types_is_not(stage: Stag
         page.run("window.dispatchEvent(new KeyboardEvent('keydown', { key: 'a' }))").await;
         pause(200).await;
         while let Ok(event) = events.try_recv() {
-            assert!(!matches!(event, TabEvent::UserTyped), "a script typed");
+            assert!(!matches!(event, TabEvent::UserTyped { .. }), "a script typed");
         }
         types(&page, "a").await;
         assert!(next(&mut events, typed).await.is_some(), "{site}");
@@ -1113,29 +1114,82 @@ async fn what_the_user_types_is_told_and_what_the_agent_types_is_not(stage: Stag
     page.run("window.keys = 0, addEventListener('keydown', () => { keys += 1; }), 1").await;
     page.0.focus(false);
     pause(300).await;
-    let sent = stage.there(move || {
-        let mut found = HWND::default();
-        unsafe extern "system" fn one(window: HWND, found: LPARAM) -> windows::core::BOOL {
-            let mut class = [0; 64];
-            // SAFETY: a room of our own, and a place that lives as long as the call below.
-            unsafe {
-                let length = GetClassNameW(window, &mut class) as usize;
-                if String::from_utf16_lossy(&class[..length]).starts_with("Chrome_WidgetWin") {
-                    *(found.0 as *mut HWND) = window;
+    let press = async |key: u16| {
+        stage
+            .there(move || {
+                let mut found = HWND::default();
+                unsafe extern "system" fn one(window: HWND, found: LPARAM) -> windows::core::BOOL {
+                    let mut class = [0; 64];
+                    // SAFETY: a room of our own, and a place that lives as long as the call below.
+                    unsafe {
+                        let length = GetClassNameW(window, &mut class) as usize;
+                        if String::from_utf16_lossy(&class[..length]).starts_with("Chrome_WidgetWin") {
+                            *(found.0 as *mut HWND) = window;
+                        }
+                    }
+                    true.into()
                 }
-            }
-            true.into()
-        }
-        // SAFETY: as above.
-        unsafe {
-            _ = EnumChildWindows(Some(HWND(window as *mut _)), Some(one), LPARAM(&raw mut found as isize));
-            PostMessageW(Some(found), WM_KEYDOWN, WPARAM(VK_F5.0.into()), LPARAM(1)).is_ok()
-        }
-    });
-    assert!(sent.await);
+                // SAFETY: as above.
+                unsafe {
+                    _ = EnumChildWindows(Some(HWND(window as *mut _)), Some(one), LPARAM(&raw mut found as isize));
+                    PostMessageW(Some(found), WM_KEYDOWN, WPARAM(key.into()), LPARAM(1)).is_ok()
+                }
+            })
+            .await
+    };
+    assert!(press(VK_F5.0).await);
     let keys = next(&mut events, |event| if let TabEvent::Shortcut(keys) = event { Some(keys) } else { None }).await;
     assert_eq!(keys.map(|keys| keys.key), Some(VK_F5.0));
     assert_eq!(page.run("window.keys").await, 0);
+    // What writes is never one, whatever the app says; and while the agent has the page there are none.
+    let is_shortcut = |event| matches!(event, TabEvent::Shortcut(_)).then_some(());
+    assert!(press(u16::from(b'A')).await);
+    pause(500).await;
+    assert_eq!(page.run("window.keys").await, 1);
+    page.0.give_mouse(false);
+    pause(300).await;
+    assert!(press(VK_F5.0).await);
+    pause(500).await;
+    while let Ok(event) = events.try_recv() {
+        assert_eq!(is_shortcut(event), None);
+    }
+    own.end().await;
+}
+
+/// Also in a frame, and in one that has no address of its own.
+async fn it_is_told_where_the_user_typed(stage: Stage) {
+    let own = stage.own();
+    let page = own.tab().await;
+    page.0.place(Some(whole()));
+    page.0.give_mouse(true);
+    let mut events = page.0.events();
+    page.go("http://shop.test/framed").await;
+    let frames = "{ let top = 300; const add = (of) => { const f = document.createElement('iframe'); Object.assign(f, of); f.style = 'position:fixed;left:700px;width:200px;height:60px;top:' + top; top += 70; document.body.append(f); return f; }; 
+        add({ id: 'text', srcdoc: '<input>' }); add({ id: 'empty' });
+        const box = document.createElement('iframe'); box.sandbox = 'allow-scripts'; box.srcdoc = '<input>'; box.id = 'box'; box.style = 'position:fixed;left:700px;top:500px;width:200px;height:60px'; document.body.append(box); }";
+    page.run(frames).await;
+    pause(700).await;
+    for (frame, wanted) in [
+        ("body", "http://shop.test/framed"),
+        ("iframe", "http://evil.test/inside"),
+        ("#text", "http://shop.test"),
+        ("#empty", "http://shop.test"),
+        ("#box", "http://shop.test"),
+    ] {
+        let script = format!(
+            "(() => {{ const at = document.querySelector('{frame}').getBoundingClientRect(); return '{frame}' === 'body' ? [500, 600] : [at.x + 30, at.y + 20]; }})()"
+        );
+        let at = page.run(&script).await;
+        for kind in ["mousePressed", "mouseReleased"] {
+            let params = json!({ "type": kind, "x": at[0], "y": at[1], "button": "left", "clickCount": 1 });
+            page.call("Input.dispatchMouseEvent", params).await;
+        }
+        pause(600).await;
+        while events.try_recv().is_ok() {}
+        types(&page, "a").await;
+        let told = next(&mut events, |event| if let TabEvent::UserTyped { url } = event { Some(url) } else { None }).await;
+        assert_eq!(told.as_deref(), Some(wanted), "{frame}");
+    }
     own.end().await;
 }
 
@@ -1286,7 +1340,7 @@ async fn a_page_that_ended_opens_again_under_the_same_rules(stage: Stage) {
     assert_eq!(page.run(HAS_DEVICE).await, false);
     page.0.give_mouse(true);
     types(&page, "a").await;
-    assert!(next(&mut events, |event| matches!(event, TabEvent::UserTyped).then_some(())).await.is_some());
+    assert!(next(&mut events, |event| matches!(event, TabEvent::UserTyped { .. }).then_some(())).await.is_some());
     own.end().await;
 }
 
