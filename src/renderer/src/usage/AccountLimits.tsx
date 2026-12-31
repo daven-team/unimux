@@ -1,6 +1,7 @@
 // What is left on the AI accounts of a provider: the same rows, words and buttons in the card of a limit ring
 // (shell/UsageHoverCard.tsx) and at the top of the Usage page. Every number says how much is left; `usedPercent` never shows.
 import { useId, useState, type ReactNode } from 'react';
+import { groupCandidates } from '../../../shared/accountGroupState';
 import { switchOfferText } from '../../../shared/autoSwitch';
 import type { MessageKey } from '../../../shared/i18n';
 import type { ProviderId } from '../../../shared/providers';
@@ -10,6 +11,7 @@ import { cswapNoteText, noticeText, setAsideText, usageErrorKey } from '../../..
 import { accountLeft, type RingModel } from '../../../shared/usageRings';
 import { ProviderIcon } from '../components/ProviderIcons';
 import { useI18n } from '../i18n';
+import { useStore } from '../store';
 import { ACCOUNT_NAMES, openAuth, type AccountActions } from '../shell/usageActions';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
@@ -77,6 +79,7 @@ export function ProviderLimits({ ring, reported, place, tools, ...shared }: Prov
   return (
     <section className="shell-usage-provider" data-place={place} aria-label={providerName(provider)}>
       <ProviderNotices provider={provider} actions={actions} onAway={onAway} />
+      <GroupLine provider={provider} cards={cards} inUse={isAccount ? actions.usage.switchGroups?.[provider] : undefined} now={now} />
       {first && <Account {...shared} usage={first} cards={cards} place={place} isFirst tools={tools} />}
       {cards.filter((u) => u !== first).map((usage) => <Account key={usage.accountId} {...shared} usage={usage} cards={cards} place={place} />)}
       {(windows.length > 0 || !first) && (
@@ -92,6 +95,20 @@ export function ProviderLimits({ ring, reported, place, tools, ...shared }: Prov
         </div>
       )}
     </section>
+  );
+}
+
+/** 1.3.1: the group of accounts in use, and the account that comes after this one. */
+function GroupLine({ provider, cards, inUse, now }: { provider: ProviderId; cards: ProviderUsage[]; inUse: string | undefined; now: number }) {
+  const { tr } = useI18n();
+  const settings = useStore((st) => st.s.settings.accountSwitch);
+  const group = inUse === undefined ? undefined : settings.groups?.find(({ id }) => id === inUse);
+  if (!group) return null;
+  const next = groupCandidates(cards, group, settings, now)[0];
+  return (
+    <div className="shell-usage-state" data-testid={`usage-group-${provider}`}>
+      <span className="shell-usage-note">{next ? tr('Grupa {group}, następne konto: {name}', { group: group.name, name: next.email || providerName(provider) }) : tr('Grupa {group}, na innych kontach skończył się limit', { group: group.name })}</span>
+    </div>
   );
 }
 

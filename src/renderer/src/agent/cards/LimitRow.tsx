@@ -1,5 +1,6 @@
 /** A usage limit ended the turn: when it is over, and the one timer the user may set for it. Nothing goes on without their click. */
 import { useEffect, useRef, useState } from 'react';
+import { groupCandidates, groupOfWork } from '../../../../shared/accountGroupState';
 import { manualCandidates } from '../../../../shared/autoSwitch';
 import type { MessageKey } from '../../../../shared/i18n';
 import { providerDisplayName, type ProviderId } from '../../../../shared/providers';
@@ -23,11 +24,15 @@ type Timer = ReturnType<typeof window.mc.chat.resumeAtReset>;
 const isUsageProvider = (provider: ProviderId): provider is UsageProvider => provider === 'claude' || provider === 'codex';
 
 /** The other account the user can switch to, the one with the most room; `null` without one. */
-function useSwitchTo(provider: ProviderId, now: number): ProviderUsage | null {
+function useSwitchTo(provider: ProviderId, now: number, threadId: string): ProviderUsage | null {
   const { providers } = useUsage(chatHost().useAccountSwitch !== undefined);
-  const settings = useStore((st) => st.s.settings.accountSwitch);
+  const settings = useStore((st) => st.s.settings);
+  const thread = useThread(threadId);
   if (!isUsageProvider(provider) || provider === 'claude' && !claudeLoginActions(window.mc.platform, true).managedAccounts) return null;
-  return manualCandidates(providers, provider, settings, now)[0] ?? null;
+  // Work with a group goes on with an account of the group.
+  const group = groupOfWork(settings, provider, thread?.accountGroup, thread?.agentRef);
+  if (group) return groupCandidates(providers, group, settings.accountSwitch, now)[0] ?? null;
+  return manualCandidates(providers, provider, settings.accountSwitch, now)[0] ?? null;
 }
 
 type Common = Omit<ProblemProps, 'children' | 'action' | 'second' | 'mark'>;
@@ -80,7 +85,7 @@ function LastLimit({ threadId, provider, model, again, other, ...common }: Limit
   const settings = useStore((st) => st.s.settings);
   const [isBusy, setBusy] = useState(false);
   const { now, at, isFree } = useLimit(provider, model);
-  const switchTo = useSwitchTo(provider, now);
+  const switchTo = useSwitchTo(provider, now, threadId);
   // The host of a window never changes, so neither do the hooks of this row.
   const account = chatHost().useAccountSwitch?.();
   const turned = useRef({ isArmed, at: 0 });

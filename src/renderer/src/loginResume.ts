@@ -12,18 +12,20 @@
 // is queued or another dialog is open is left alone. A queued event of a wait or a routine follows the turn of `continue`.
 import { agentTargets } from '../../shared/agentPrompt';
 import {
-  dialogOnScreen, LIMIT_MENU_CLOSE_MS, LIMIT_PASTE_SETTLE_MS, limitResumeVerdict, liveLoginKey, LOGIN_RESUME_COOLDOWN_MS,
+  accountVerdict, cellAccount, dialogOnScreen, LIMIT_MENU_CLOSE_MS, LIMIT_PASTE_SETTLE_MS, limitResumeVerdict, liveLoginKey, LOGIN_RESUME_COOLDOWN_MS,
   LOGIN_RESUME_PROMPT, LOGIN_RESUME_RETRY_MS, loginResumeOn, loginResumeVerdict, promptDoubled, type LimitStopSignal,
 } from '../../shared/loginResume';
-import { findCell, getProfile } from '../../shared/state';
+import { findCell } from '../../shared/state';
 import type { HookEvent, HookInfo } from '../../shared/status';
 import type { ProviderUsage } from '../../shared/usage';
 import { isStarted } from './actions';
 import { stateHere } from './agentPrompt';
 import { cellTitle } from './cellNames';
+import { keepsSessions, stoppedByOwner } from '../../shared/sessionOwner';
+import { answerOwner, isLocalClaude as isClaudeCell, watchForOwner } from './sessionOwner';
 import { tr } from './i18n';
 import { deliverPrompt, goOnCellQueue, promptPending, typedSinceSettled, userQueued } from './promptQueue';
-import { getS, getUi, toast } from './store';
+import { getS, getUi, toast, useStore } from './store';
 import { terminals } from './terminals/TerminalManager';
 
 let providers: readonly ProviderUsage[] = [];
@@ -44,6 +46,9 @@ const escapedFor = new Map<string, number>();
 /** Cells in the middle of an Esc / paste / Enter sequence. */
 const inFlight = new Set<string>();
 
+/** How long the words of a stopped turn may take to stand on the screen. */
+const OWNER_WORDS_MS = 600;
+
 const sleep = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
 function listen(): void {
@@ -60,9 +65,16 @@ function listen(): void {
     providers = initial.providers;
     noteLogin();
   }).catch(() => undefined);
+  // In this window and in every other one, wherever the user chose it.
+  useStore.subscribe((now, before) => {
+    if (keepsSessions(now.s.settings) && !keepsSessions(before.s.settings)) queueMicrotask(takeSessionsAlong);
+  });
   // A cell that stops at the limit shortly after a switch (its request was on its way) is resumed too.
   terminals.onStatus((cellId, status) => {
     if (status === 'waiting' && Date.now() <= switchUntil) queueMicrotask(() => resumeLimitStop(cellId));
+    // The hook of the stop may come before its words are drawn.
+    if (status === 'waiting') setTimeout(() => resumeOwnerStop(cellId), OWNER_WORDS_MS);
+    if (status === 'working') void watchForOwner(cellId);
   });
 }
 
@@ -80,12 +92,6 @@ function noteLogin(): void {
     switchUntil = Date.now() + LOGIN_RESUME_RETRY_MS;
   }
   lastLogin = key;
-}
-
-function isClaudeCell(cellId: string): boolean {
-  const s = getS();
-  const cell = findCell(s, cellId)?.cell;
-  return !!cell && !cell.ssh && getProfile(s, cell.profileId).cli === 'claude';
 }
 
 function announce(cellId: string): void {
@@ -203,6 +209,27 @@ function resumeLimitStop(cellId: string): void {
       void leaveMenu(cellId, switchSeq).catch(() => undefined).finally(() => inFlight.delete(cellId));
     }
   } catch { /* the cell stays as it is: the user resumes it */ }
+}
+
+// ── 1.3.1: cells stopped because their session began with another account ──────
+
+/** The turn that the change of the account stopped goes on: `continue` opens Claude Code's question, which is answered too. */
+function resumeOwnerStop(cellId: string): void {
+  try {
+    const now = Date.now();
+    if (getUi().failures[cellId] !== 'invalid_request' || !keepsSessions(getS().settings) || inFlight.has(cellId) || !terminals.has(cellId) || !isClaudeCell(cellId)) return;
+    if (now - (sentAt.get(cellId) ?? -Infinity) < LOGIN_RESUME_COOLDOWN_MS || accountVerdict(cellAccount(providers), now) !== 'ok') return;
+    const screen = terminals.screen(cellId);
+    if (screen && !dialogOnScreen(screen) && stoppedByOwner(limitSignal(cellId), screen)) send(cellId);
+  } catch { /* the cell stays as it is: the user resumes it */ }
+}
+
+/** The user just chose that the open conversations go along: the cells of this window that ask or stopped get their answer. */
+function takeSessionsAlong(): void {
+  for (const { cellId, cli } of agentTargets(getS())) {
+    if (cli !== 'claude' || !terminals.has(cellId) || !isClaudeCell(cellId)) continue;
+    void answerOwner(cellId).then((has) => { if (!has) resumeOwnerStop(cellId); });
+  }
 }
 
 /** Esc closes the limit menu, then `continue`. When that cannot go yet, a later try finds the cell at its prompt line. */

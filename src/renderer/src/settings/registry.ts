@@ -148,6 +148,8 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionDef[] = [
       // Only who had the accounts of Codex left out sees their own switch.
       { id: 'switch-codex', page: 'accounts', titleKey: 'Także konta Codex', keywords: ['Switcher kont'], isShown: ({ state }) => isCodexLeftOut(state.settings.accountSwitch) },
       { id: 'switch-mode', page: 'accounts', titleKey: 'Zanim przełączysz', keywords: ['Switcher kont', 'Gdy jest konto z zapasem'] },
+      { id: 'switch-sessions', page: 'accounts', titleKey: 'Otwarte rozmowy Claude po zmianie konta', keywords: ['Switcher kont'] },
+      { id: 'account-groups', page: 'accounts', titleKey: 'Grupy kont', keywords: ['Switcher kont', 'Konto rezerwowe', 'Po równo'] },
       { id: 'limits-enabled', page: 'accounts', titleKey: 'Ostrzegaj, gdy zostanie mniej niż', keywords: ['Ostrzeżenia o limitach', 'Ostrzeżenia o limitach i Switcher kont'] },
       // Behind "Zaawansowane".
       { id: 'switch-fiveHour', page: 'accounts', titleKey: 'Limit 5 godzin: mniej niż', descriptionKey: 'Przełączanie', keywords: ['Switcher kont', 'Limit 5-godzinny'] },

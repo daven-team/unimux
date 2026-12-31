@@ -42,6 +42,7 @@ export const ICONS = {
   'arrow-left': { d: ['M13 8H3M7 4L3 8l4 4'] },
   'arrow-right': { d: ['M3 8h10M9 4l4 4-4 4'] },
   'arrow-up': { d: ['M8 13V3M4 7l4-4 4 4'] },
+  'arrow-down': { d: ['M8 3v10M4 9l4 4 4-4'] },
   'move-up': { d: ['M8 13V3.5M4 7.5l4-4 4 4'] },
   'move-down': { d: ['M8 3v9.5M4 8.5l4 4 4-4'] },
   play: { d: ['M4.5 3v10l8-5z'], fill: true },
