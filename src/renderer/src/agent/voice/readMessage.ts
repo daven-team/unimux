@@ -157,8 +157,8 @@ function start(message: ReadMessage, first: Message): Run {
     session = null;
     const { activeElement } = document;
     useReading.setState(NO_READING, true);
-    // The button that had the focus goes with the bar.
-    if (barBox().contains(activeElement)) composerField()?.focus();
+    // The button that had the focus goes, in the bar and at the message.
+    if (barBox().contains(activeElement) || activeElement?.closest('.chat-row__read')) composerField()?.focus();
   }
 
   async function open(): Promise<void> {

@@ -98,7 +98,7 @@ beforeEach(async () => {
   act(() => { for (const fn of heardBy['chat:threads'] ?? []) fn({ upserts: [{ id: threadId, projectId: 'p', provider: 'claude', agentRef: 'builtin:claude', title: 'T', status: 'idle', createdAt: 1, updatedAt: 1 }], removed: [] }); });
   vi.mocked(window.mc.chat.read).mockResolvedValue({ ok: true, page: { threadId, events: [], cursor: null, hasOlder: false, wireSeq: 0 } });
   await chatWire().setVisible(threadId);
-  setComposerField(document.createElement('textarea'), threadId);
+  setComposerField(document.body.appendChild(Object.assign(document.createElement('textarea'), { id: 'field' })), threadId);
   view = await mount(React.createElement(React.Fragment, null, React.createElement(parts.VoiceBarHost), React.createElement(parts.VoiceNote, { id: threadId })));
 });
 afterEach(async () => {
@@ -106,6 +106,7 @@ afterEach(async () => {
   act(() => { useVoice.setState({ dictation: null, talk: null }); notes.noteVoice(null); });
   await view?.unmount();
   view = null;
+  document.getElementById('field')?.remove();
   setComposerField(null, threadId);
 });
 
@@ -254,8 +255,9 @@ describe('reading an answer aloud', () => {
     await view!.rerender(React.createElement(React.Fragment, null, row('m'), row('n')));
     await read('n');
     expect([$('chat-row-reading-m'), $('chat-row-reading-n') !== null]).toEqual([null, true]);
+    $('chat-row-read-stop-n').focus();
     await click('chat-row-read-stop-n');
-    expect([aloud.readingNow(), $('chat-row-reading-n')]).toEqual([null, null]);
+    expect([aloud.readingNow(), $('chat-row-reading-n'), document.activeElement?.id]).toEqual([null, null, 'field']);
   });
 
   it('says in a chat without a field what the field would say', async () => {
