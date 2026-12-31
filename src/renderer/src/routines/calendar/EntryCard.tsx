@@ -49,7 +49,7 @@ export function EntryCard({ entry, routine, agent, who, onBack, onEdit, onDone }
       <p className="calendar-card__state"><EntryMark entry={entry} />{[stateWord(entry, tr), count === undefined ? runTime(at, language) : whenText(entry, routine, tr, language)].filter(Boolean).join(' \u00b7 ')}</p>
       {failed !== undefined && <p className="automation-quiet">{tr('Nieudane: {count}', { count: failed })}</p>}
       {runId !== undefined && (state === 'failed' || state === 'skipped' || state === 'noUpdate') && <RunNote routineId={routine.id} runId={runId} />}
-      <p className="automation-quiet">{who}</p>
+      {who !== routine.name && <p className="automation-quiet">{who}</p>}
       <div className="calendar-card__buttons">
         {threadId !== undefined && <Button size="sm" testId="calendar-open-thread" onClick={() => { onDone(); void showRunThread(threadId); }}>{tr('Otwórz wątek')}</Button>}
         {workflowRunId !== undefined && target.kind === 'workflow' && (

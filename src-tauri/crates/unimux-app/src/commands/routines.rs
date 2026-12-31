@@ -121,8 +121,14 @@ fn register_workflows(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
             let (workflow, goes_on): (Value, Option<u32>) = (call.arg_as(0)?, call.arg_as(1)?);
             let save = move |s: &RoutineService| {
                 let parsed = serde_json::from_value::<Workflow>(workflow).map_err(|_| WORKFLOW_NOT_SAVED.to_string());
+                let before = parsed.as_ref().ok().and_then(|workflow| s.workflows.store.get(&workflow.id));
                 match parsed.and_then(|workflow| s.workflows.save_over(workflow, goes_on)) {
-                    Ok(workflow) => json!({ "ok": true, "workflow": workflow }),
+                    Ok(workflow) => {
+                        if let Some(before) = before {
+                            s.engine.name_clocks(&workflow.id, &before.name, &workflow.name);
+                        }
+                        json!({ "ok": true, "workflow": workflow })
+                    }
                     Err(error) => json!({ "ok": false, "error": error }),
                 }
             };

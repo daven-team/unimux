@@ -306,7 +306,7 @@ export function FlowPage({ workflow, live, names, runs, routines, wantedRunId, o
   const trigger = useTriggerState(flow, routines);
   const triggerText = (): NodeText => {
     const off = trigger.startsItself && !trigger.isOn ? ` \u00b7 ${tr('Wyłączona')}` : '';
-    if (trigger.clock) return { who: tr('O porze') + off, text: describeSchedule(trigger.clock.schedule, tr, language) };
+    if (trigger.clock) return { who: tr(trigger.clock.schedule.kind === 'webhook' ? 'Webhook' : 'O porze') + off, text: describeSchedule(trigger.clock.schedule, tr, language) };
     if (doc.trigger === 'wait') return { who: tr('Po zdarzeniu') + off, text: doc.waitName || tr('Podaj nazwę zdarzenia.'), isHint: !doc.waitName };
     if (doc.trigger === 'routine') return { who: tr('Po innej automatyzacji') + off, text: doc.routineId ? routines.find(({ id }) => id === doc.routineId)?.name ?? tr('Usunięta automatyzacja') : tr('Wybierz automatyzację.'), isHint: !doc.routineId };
     const asked = startVariables(steps, doc.inputs, base.inputs);
