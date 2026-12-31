@@ -61,8 +61,9 @@ const ADDRESS = /:\/\/(?:[^\s"'/?#]*|[^\s"'/@:]*:([^\s"'@]*))@/g;
 const LOGIN = new RegExp(String.raw`${START}(-u|-U|--user|--userpwd|--proxy-user)(\s+|=|)${VALUE}`, 'g');
 const PASSWORD = new RegExp(String.raw`${START}-p(\s+|=|)${VALUE}`, 'g');
 const OPTION = new RegExp(String.raw`${START}(--?)([A-Za-z][A-Za-z0-9_.-]*)(\s+)${VALUE}`, 'g');
-/** The sign tells an assignment from `==`, `=>` and `::`. A value stands in the line of its name. */
-const NAME = /([A-Za-z0-9_.-]+)\\?["']?[^\S\r\n]*([=:][=:>]*)[^\S\r\n]*\\?/g;
+/** The sign tells an assignment from `==`, `=>` and `::`. A value stands in the line of its name. A name is only looked for where
+ *  a word begins: from every letter of a long word it took seconds. */
+const NAME = /(?<![A-Za-z0-9_.-])([A-Za-z0-9_.-]+)\\?["']?[^\S\r\n]*([=:][=:>]*)[^\S\r\n]*\\?/g;
 const NAMED_VALUE = /^((?:(?:bearer|basic|token|apikey) )?)(\$\{[^}]*\}?|"[^"]*(?:"|$)|'[^']*(?:'|$)|[^\s"'`,;&#(){}[\]]+)/i;
 const WORD = /[A-Za-z0-9_.~+-]+=*/g;
 const REFERENCE = /^(?:\$\{[^}]*\}?|\$(?:env:)?[A-Za-z0-9_]+|%[A-Za-z0-9_]+%)$/;
