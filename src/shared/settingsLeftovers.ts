@@ -5,7 +5,7 @@
 import { defaultCellGap } from './appearance';
 import { defaultAlerts, type AlertSettings } from './alerts';
 import { DEFAULT_BACKGROUND_LOAD } from './backgroundLoad';
-import { AGENT_MODE_DEFAULTS, agentModeSettingsOf, normalizeAgentModeSettings, type AgentModeCaps, type AgentModeSettings } from './chat';
+import { AGENT_MODE_DEFAULTS, agentModeSettingsOf, normalizeAgentModeSettings, PER_REQUEST_DEFAULT, perRequestOf, type AgentModeCaps, type AgentModeSettings } from './chat';
 import { memberWorktreesOn } from './conductor';
 import { DEFAULT_DELEGATION, delegationOf } from './delegation';
 import type { MessageKey } from './i18n';
@@ -19,7 +19,7 @@ export type LeftoverId =
   | 'alert-focused' | 'alert-actions' | 'alert-flash' | 'taskbar-badge'
   | 'delegation-mode' | 'memberWorktrees'
   | 'maxLiveSessions' | 'idleStopMinutes' | 'approvalTimeoutMinutes' | 'archiveAfterDays'
-  | 'capsPerProject' | 'capsMaxDepth' | 'capsPerMinute' | 'capsPerDay'
+  | 'capsPerProject' | 'capsMaxDepth' | 'capsPerMinute' | 'capsPerDay' | 'capsPerRequest'
   | 'ssh-bar' | 'cells-with-the-bar-hidden' | 'ssh-autocomplete' | 'ssh-path-complete';
 
 export interface Leftover {
@@ -106,6 +106,10 @@ export const LEFTOVERS: readonly Leftover[] = [
   cap('capsMaxDepth', 'Agenci uruchamiani przez agentów: najwięcej poziomów', 'maxDepth'),
   cap('capsPerMinute', 'Agenci uruchamiani przez agentów: najwięcej na minutę', 'perMinute'),
   cap('capsPerDay', 'Agenci uruchamiani przez agentów: najwięcej na dzień', 'perDay'),
+  {
+    ...cap('capsPerRequest', 'Zadania agentów: najwięcej na jedną Twoją wiadomość', 'perRequest'),
+    isChanged: ({ settings }) => perRequestOf(agentModeSettingsOf(settings).caps) !== PER_REQUEST_DEFAULT,
+  },
   setting('ssh-bar', 'Pasek stanu pod terminalami SSH', 'sshStatusBar', (s) => s.sshStatusBar === false),
   {
     id: 'cells-with-the-bar-hidden', titleKey: 'Komórki SSH z ukrytym paskiem stanu',

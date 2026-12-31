@@ -10,7 +10,7 @@ import { Button, NumberField, Select, Switch, toast } from '../../ui';
 import { MAX_CELL_GAP, MIN_CELL_GAP, resolveAppearance } from '../../../../shared/appearance';
 import type { AlertSettings } from '../../../../shared/alerts';
 import { BACKGROUND_LOAD_MODES, normalizeBackgroundLoad, type BackgroundLoadMode } from '../../../../shared/backgroundLoad';
-import { agentModeSettingsOf, normalizeAgentModeSettings, type AgentModeCaps, type AgentModeSettings } from '../../../../shared/chat';
+import { agentModeSettingsOf, normalizeAgentModeSettings, PER_REQUEST_DEFAULT, type AgentModeCaps, type AgentModeSettings } from '../../../../shared/chat';
 import { memberWorktreesOn } from '../../../../shared/conductor';
 import { delegationOf, normalizeDelegation } from '../../../../shared/delegation';
 import type { MessageKey } from '../../../../shared/i18n';
@@ -24,6 +24,7 @@ const CAP_RANGES = {
   capsMaxDepth: { key: 'maxDepth', min: 0, max: 2 },
   capsPerMinute: { key: 'perMinute', min: 1, max: 60 },
   capsPerDay: { key: 'perDay', min: 1, max: 1000 },
+  capsPerRequest: { key: 'perRequest', min: 1, max: 200 },
 } as const satisfies Partial<Record<LeftoverId, { key: keyof AgentModeCaps; min: number; max: number }>>;
 
 const ALERT_KEYS = {
@@ -68,9 +69,9 @@ function LeftoverControl({ id, title }: { id: LeftoverId; title: string }) {
       return toggle(memberWorktreesOn(settings), (on) => set({ memberWorktrees: on ? undefined : false }));
     case 'maxLiveSessions': case 'idleStopMinutes': case 'approvalTimeoutMinutes': case 'archiveAfterDays':
       return <NumberField id={controlId} className="setting-number" value={agentMode[id]} {...AGENT_MODE_RANGES[id]} onChange={(n) => saveAgentMode(id, n)} />;
-    case 'capsPerProject': case 'capsMaxDepth': case 'capsPerMinute': case 'capsPerDay': {
+    case 'capsPerProject': case 'capsMaxDepth': case 'capsPerMinute': case 'capsPerDay': case 'capsPerRequest': {
       const { key, min, max } = CAP_RANGES[id];
-      return <NumberField id={controlId} className="setting-number" value={agentMode.caps[key]} min={min} max={max}
+      return <NumberField id={controlId} className="setting-number" value={agentMode.caps[key] ?? PER_REQUEST_DEFAULT} min={min} max={max}
         onChange={(n) => saveAgentMode('caps', normalizeAgentModeSettings({ caps: { ...agentModeSettingsOf(getS().settings).caps, [key]: n } }).caps)} />;
     }
     case 'ssh-bar':

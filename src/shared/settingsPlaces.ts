@@ -35,7 +35,7 @@ const LEFT: Readonly<Record<string, readonly LeftoverId[]>> = {
   terminal: ['background-load'],
   alerts: ['alert-focused', 'alert-actions', 'alert-flash', 'taskbar-badge'],
   agents: ['delegation-mode', 'memberWorktrees'],
-  agentMode: ['maxLiveSessions', 'idleStopMinutes', 'approvalTimeoutMinutes', 'archiveAfterDays', 'capsPerProject', 'capsMaxDepth', 'capsPerMinute', 'capsPerDay'],
+  agentMode: ['maxLiveSessions', 'idleStopMinutes', 'approvalTimeoutMinutes', 'archiveAfterDays', 'capsPerProject', 'capsMaxDepth', 'capsPerMinute', 'capsPerDay', 'capsPerRequest'],
   ssh: ['ssh-bar', 'cells-with-the-bar-hidden', 'ssh-autocomplete', 'ssh-path-complete'],
 };
 
