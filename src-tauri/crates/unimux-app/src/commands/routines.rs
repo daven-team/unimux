@@ -122,7 +122,10 @@ fn register_workflows(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
             let save = move |s: &RoutineService| {
                 let parsed = serde_json::from_value::<Workflow>(workflow).map_err(|_| WORKFLOW_NOT_SAVED.to_string());
                 match parsed.and_then(|workflow| s.workflows.save_over(workflow, goes_on)) {
-                    Ok(workflow) => json!({ "ok": true, "workflow": workflow }),
+                    Ok(workflow) => {
+                        s.engine.name_clocks(&workflow.id, &workflow.name);
+                        json!({ "ok": true, "workflow": workflow })
+                    }
                     Err(error) => json!({ "ok": false, "error": error }),
                 }
             };

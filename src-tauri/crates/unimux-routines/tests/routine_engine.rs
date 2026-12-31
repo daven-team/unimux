@@ -1132,6 +1132,45 @@ async fn a_run_of_a_workflow_ends_with_it_also_after_a_restart() {
     assert_eq!(e.run_now("r").await, Err("Poprzednie uruchomienie jeszcze trwa.".into()));
 }
 
+#[tokio::test]
+async fn a_failed_run_whose_workflow_was_taken_up_again_ends_well_with_it() {
+    let target = RoutineTarget::Workflow { workflow_id: "w".into(), project_id: "p".into() };
+    let (e, d) = engine_with(Routine { target, prompt: String::new(), ..every(10) });
+    e.set_enabled(true);
+    let tell = |result| {
+        d.workflows.lock().insert("w1".into(), result);
+        e.follow_workflows();
+    };
+    tell(TurnResult::Failed);
+    due(&e, &d).await;
+    assert_eq!((last(&e).0, e.list()[0].failures), (RunStatus::Failed, 1));
+    // Under way again, and failed once more: nothing new.
+    d.workflows.lock().clear();
+    e.follow_workflows();
+    tell(TurnResult::Failed);
+    assert_eq!((last(&e).0, e.list()[0].failures), (RunStatus::Failed, 1));
+    // A later one could not even start: it still counts.
+    d.fail_turns("No.");
+    due(&e, &d).await;
+    assert_eq!(e.list()[0].failures, 2);
+    tell(TurnResult::Done);
+    let runs = e.history("r");
+    assert_eq!((runs[0].status, runs[0].reason.as_deref()), (RunStatus::Completed, None));
+    assert_eq!((runs[1].status, e.list()[0].failures), (RunStatus::Failed, 1));
+}
+
+#[test]
+fn a_clock_has_the_name_of_its_workflow() {
+    let target = RoutineTarget::Workflow { workflow_id: "w".into(), project_id: "p".into() };
+    let (e, _) = engine_with(Routine { target, ..every(10) });
+    let before = e.list().remove(0);
+    e.name_clocks("other", "X");
+    assert_eq!(e.list()[0], before);
+    e.name_clocks("w", "Release");
+    assert_eq!(e.list()[0], Routine { name: "Release".into(), ..before });
+    assert!(e.save_edited(e.list().remove(0)).is_ok());
+}
+
 fn webhook() -> Routine {
     agent(Schedule::Webhook)
 }

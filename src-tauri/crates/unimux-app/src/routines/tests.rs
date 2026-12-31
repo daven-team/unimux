@@ -794,6 +794,32 @@ async fn a_routine_starts_a_flow_and_its_run_ends_with_the_one_of_the_flow() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_flow_taken_up_again_ends_the_run_of_its_clock_well_and_gives_it_its_name() {
+    let (lab, factory) = lab("agentMode=on");
+    let router = router(&lab.ctx);
+    let step = json!({ "kind": "prompt", "id": "a", "title": "", "target": { "kind": "agent", "agentRef": "builtin:claude" },
+        "template": "Look.", "outputs": "" });
+    let workflow = flow(&lab, json!([step]));
+    let clock = clock_of(&lab, &workflow);
+    let renamed = json!(Workflow { name: "Release".into(), ..workflow });
+    assert_eq!(invoke(&router, "workflows:save", vec![renamed]).await["ok"], true);
+    assert_eq!(lab.service.engine.list()[0].name, "Release");
+
+    factory.push_turn(vec![ScriptStep::Hold]);
+    lab.service.engine.run_now(&clock.id).await.unwrap();
+    let of_flow = lab.run(&clock).workflow_run_id.unwrap();
+    let works = || lab.service.workflows.runner.run(&of_flow).filter(|run| run.worker().is_some());
+    wait_for("the turn", works).await;
+    factory.release_hold(TurnStatus::Interrupted);
+    lab.status(&clock, RunStatus::Failed).await;
+    assert_eq!(invoke(&router, "workflows:retry", vec![json!(of_flow)]).await, json!({ "ok": true }));
+    lab.status(&clock, RunStatus::Completed).await;
+    let of_day = lab.service.calendar(lab.run(&clock).due_at, lab.run(&clock).due_at + 1);
+    assert_eq!(of_day.len(), 1);
+    assert_eq!(json!(of_day[0].state), "completed");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn what_a_request_brings_is_a_variable_of_the_flow() {
     let (lab, factory) = lab("agentMode=on");
     let step = json!({ "kind": "prompt", "id": "a", "title": "", "target": { "kind": "agent", "agentRef": "builtin:claude" },

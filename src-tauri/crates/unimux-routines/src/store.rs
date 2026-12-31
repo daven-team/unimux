@@ -224,7 +224,7 @@ impl Data {
         let routine = self.routines.iter_mut().find(|routine| routine.id == run.routine_id)?;
         match run.status {
             RunStatus::Completed | RunStatus::NoUpdate | RunStatus::Sent => routine.failures = 0,
-            RunStatus::Failed if !run.by_user && run.reason.as_deref() != Some(STOPPED) => routine.failures += 1,
+            RunStatus::Failed if run.counts_as_failed() => routine.failures += 1,
             _ => return None,
         }
         if routine.failures < MAX_FAILURES || !routine.enabled {
@@ -236,6 +236,19 @@ impl Data {
         let gave_up = (routine.id.clone(), routine.name.clone());
         self.drop_waiting(Some(&gave_up.0), run.ended_at.unwrap_or_default());
         Some(gave_up)
+    }
+
+    /// A run whose workflow failed, was taken up again there and ended well. Only what failed after it still counts in a row; a
+    /// routine that was paused for its failures stays so until the user turns it on. False for any other run.
+    pub fn mend(&mut self, run_id: &str, now: i64) -> bool {
+        let Some(at) = self.runs.iter().position(|run| run.id == run_id && run.has_failed_workflow()) else { return false };
+        self.runs[at].end(RunStatus::Completed, None, now);
+        let its = &self.runs[at].routine_id;
+        let since = self.runs[at..].iter().filter(|run| run.routine_id == *its && run.counts_as_failed()).count();
+        if let Some(routine) = self.routines.iter_mut().find(|routine| routine.id == *its) {
+            routine.failures = routine.failures.min(u32::try_from(since).unwrap_or(u32::MAX));
+        }
+        true
     }
 
     /// Skips a run unless it started or ended meanwhile.
@@ -302,6 +315,16 @@ impl RoutineRun {
     /// Its prompt is in the queue of a cell, or a new cell will start with it.
     pub fn waits_in_cell(&self) -> bool {
         self.status == RunStatus::Queued && self.cell_id.is_some()
+    }
+
+    /// The user can take its workflow up again.
+    pub fn has_failed_workflow(&self) -> bool {
+        self.status == RunStatus::Failed && self.workflow_run_id.is_some()
+    }
+
+    /// A run that the user started or stopped is no failure of its routine.
+    fn counts_as_failed(&self) -> bool {
+        self.status == RunStatus::Failed && !self.by_user && self.reason.as_deref() != Some(STOPPED)
     }
 
     pub(crate) fn end(&mut self, status: RunStatus, reason: Option<&str>, now: i64) {
