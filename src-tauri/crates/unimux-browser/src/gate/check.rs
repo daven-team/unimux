@@ -2,7 +2,7 @@
 //! knows, tries the ways out of a page. All of them have to come by here, and none may reach a port of this computer directly.
 //! Flags of a policy, other software or a changed browser would show here, before any page of the internet opens.
 
-use std::net::{Ipv4Addr, SocketAddr};
+use std::net::Ipv4Addr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::time::Duration;
@@ -16,6 +16,9 @@ use tokio::task::JoinSet;
 pub const HOST: &str = "unimux-gate.invalid";
 /// How long the page may take for all of it.
 const PATIENCE: Duration = Duration::from_secs(15);
+
+/// So many other numbers are tried for the probes.
+const TRIES: u32 = 50;
 
 const PAGE: &str = include_str!("check.html");
 
@@ -49,11 +52,31 @@ pub enum Answer {
     Nothing,
 }
 
+/// One number for both. Windows keeps whole rows of numbers for itself, and other programs have some for UDP only: after a miss the
+/// next one is far away.
+async fn probes() -> std::io::Result<(TcpListener, UdpSocket)> {
+    let mut port = 0;
+    let mut tries = 0;
+    loop {
+        let both = async {
+            let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await?;
+            let udp = UdpSocket::bind(listener.local_addr()?).await?;
+            Ok((listener, udp))
+        };
+        match both.await {
+            Err(_) if tries < TRIES => tries += 1,
+            done => return done,
+        }
+        let mut random = [0; 2];
+        getrandom::fill(&mut random).map_err(|_| std::io::ErrorKind::Other)?;
+        // The upper quarter, where the system takes its own from.
+        port = u16::from_le_bytes(random) | 0xC000;
+    }
+}
+
 pub async fn begin() -> std::io::Result<(Arc<Running>, Check)> {
-    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
+    let (listener, udp) = probes().await?;
     let probe = listener.local_addr()?.port();
-    // Not there: another program has the same number for UDP, and then nothing can be said about it.
-    let udp = UdpSocket::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, probe))).await?;
     let is_direct = Arc::new(AtomicBool::new(false));
     let mut probes = JoinSet::new();
     let seen = is_direct.clone();
@@ -110,6 +133,19 @@ impl Running {
                 }
                 Answer::Nothing
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_check_begins_whatever_other_programs_have() {
+        // Without another try up to one of ten did not.
+        for _ in 0..2000 {
+            begin().await.unwrap();
         }
     }
 }

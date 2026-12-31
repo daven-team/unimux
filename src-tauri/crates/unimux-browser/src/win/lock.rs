@@ -12,12 +12,12 @@ use url::Url;
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use webview2_com::{
     AcceleratorKeyPressedEventHandler, BasicAuthenticationRequestedEventHandler, ClientCertificateRequestedEventHandler,
-    ContextMenuRequestedEventHandler, DocumentTitleChangedEventHandler, DownloadStartingEventHandler, FocusChangedEventHandler,
-    HistoryChangedEventHandler, LaunchingExternalUriSchemeEventHandler, MoveFocusRequestedEventHandler,
-    NavigationCompletedEventHandler, NavigationStartingEventHandler, NewWindowRequestedEventHandler,
-    NotificationReceivedEventHandler, PermissionRequestedEventHandler, ProcessFailedEventHandler, SaveAsUIShowingEventHandler,
-    ScreenCaptureStartingEventHandler, ScriptDialogOpeningEventHandler, ServerCertificateErrorDetectedEventHandler,
-    SourceChangedEventHandler, WindowCloseRequestedEventHandler, take_pwstr,
+    ContextMenuRequestedEventHandler, DocumentTitleChangedEventHandler, DownloadStartingEventHandler, HistoryChangedEventHandler,
+    LaunchingExternalUriSchemeEventHandler, MoveFocusRequestedEventHandler, NavigationCompletedEventHandler,
+    NavigationStartingEventHandler, NewWindowRequestedEventHandler, NotificationReceivedEventHandler,
+    PermissionRequestedEventHandler, ProcessFailedEventHandler, SaveAsUIShowingEventHandler, ScreenCaptureStartingEventHandler,
+    ScriptDialogOpeningEventHandler, ServerCertificateErrorDetectedEventHandler, SourceChangedEventHandler,
+    WindowCloseRequestedEventHandler, take_pwstr,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL, VK_MENU, VK_RMENU, VK_SHIFT};
 use windows::core::{BOOL, HSTRING, Interface, PWSTR, Result};
@@ -78,16 +78,26 @@ pub fn settings(core: &ICoreWebView2, downloads: &Path) -> Result<()> {
     }
 }
 
-/// Everything that is refused whoever has the page.
-pub fn refuse(core: &ICoreWebView2) -> Result<()> {
+/// No page gets a permission, of whatever kind, and none is kept for the next time.
+fn refuse_permission(args: &ICoreWebView2PermissionRequestedEventArgs) -> Result<()> {
+    // SAFETY: the live request.
+    unsafe {
+        args.SetState(COREWEBVIEW2_PERMISSION_STATE_DENY)?;
+        args.cast::<ICoreWebView2PermissionRequestedEventArgs2>()?.SetHandled(true)?;
+        args.cast::<ICoreWebView2PermissionRequestedEventArgs3>()?.SetSavesInProfile(false)
+    }
+}
+
+/// Everything that is refused whoever has the page. `asked` hears of every permission that was refused.
+pub fn refuse(core: &ICoreWebView2, asked: impl Fn(&ICoreWebView2PermissionRequestedEventArgs) + 'static) -> Result<()> {
     let mut token = 0;
     unsafe {
         core.add_PermissionRequested(
-            &PermissionRequestedEventHandler::create(Box::new(|_, args| {
+            &PermissionRequestedEventHandler::create(Box::new(move |_, args| {
                 let Some(args) = args else { return Ok(()) };
-                args.SetState(COREWEBVIEW2_PERMISSION_STATE_DENY)?;
-                args.cast::<ICoreWebView2PermissionRequestedEventArgs2>()?.SetHandled(true)?;
-                args.cast::<ICoreWebView2PermissionRequestedEventArgs3>()?.SetSavesInProfile(false)
+                refuse_permission(&args)?;
+                asked(&args);
+                Ok(())
             })),
             &mut token,
         )?;
@@ -277,6 +287,9 @@ fn how_it_failed(
             engine.why_refused(&url)
         })
     };
+    if !is_good && tab.was_refused(to) {
+        return Some(Some(Failed::Blocked));
+    }
     // The browser itself refuses some ports, and then the gate never hears of them.
     let is_port = || Url::parse(to).is_ok_and(|url| url.port_or_known_default().is_some_and(is_page_port));
     let by_gate = |why| match why {
@@ -426,22 +439,6 @@ pub fn keys(controller: &ICoreWebView2Controller, tab: &Arc<WinTab>) -> Result<(
                 args.SetHandled(true)
             })),
             &mut token,
-        )?;
-        let own = tab.clone();
-        controller.add_GotFocus(
-            &FocusChangedEventHandler::create(Box::new(move |_, _| {
-                // A page that takes the keyboard while it is not the user's gives it back.
-                if !own.is_users() {
-                    let id = own.id;
-                    (own.ui)(Box::new(move || {
-                        if let Some(page) = engine::page(id).filter(|page| !page.tab.is_users()) {
-                            super::host::leave(page.window);
-                        }
-                    }));
-                }
-                Ok(())
-            })),
-            &mut token,
         )
     }
 }
@@ -449,4 +446,80 @@ pub fn keys(controller: &ICoreWebView2Controller, tab: &Arc<WinTab>) -> Result<(
 thread_local! {
     /// Numbers of downloads, over all tabs.
     pub static LAST_DOWNLOAD: Cell<u64> = const { Cell::new(0) };
+}
+
+#[cfg(test)]
+mod tests {
+    use windows::core::implement;
+
+    use super::*;
+
+    /// A request that no page made: what is answered stays here.
+    #[implement(ICoreWebView2PermissionRequestedEventArgs3)]
+    struct MadeUp {
+        kind: i32,
+        state: Cell<COREWEBVIEW2_PERMISSION_STATE>,
+        is_handled: Cell<bool>,
+        is_saved: Cell<bool>,
+    }
+
+    impl ICoreWebView2PermissionRequestedEventArgs_Impl for MadeUp_Impl {
+        fn Uri(&self, _: *mut PWSTR) -> Result<()> {
+            Ok(())
+        }
+        fn PermissionKind(&self, kind: *mut COREWEBVIEW2_PERMISSION_KIND) -> Result<()> {
+            // SAFETY: the place the caller gave.
+            unsafe { *kind = COREWEBVIEW2_PERMISSION_KIND(self.kind) };
+            Ok(())
+        }
+        fn IsUserInitiated(&self, _: *mut BOOL) -> Result<()> {
+            Ok(())
+        }
+        fn State(&self, state: *mut COREWEBVIEW2_PERMISSION_STATE) -> Result<()> {
+            // SAFETY: the place the caller gave.
+            unsafe { *state = self.state.get() };
+            Ok(())
+        }
+        fn SetState(&self, state: COREWEBVIEW2_PERMISSION_STATE) -> Result<()> {
+            self.state.set(state);
+            Ok(())
+        }
+        fn GetDeferral(&self) -> Result<ICoreWebView2Deferral> {
+            Err(windows::core::Error::empty())
+        }
+    }
+
+    impl ICoreWebView2PermissionRequestedEventArgs2_Impl for MadeUp_Impl {
+        fn Handled(&self, _: *mut BOOL) -> Result<()> {
+            Ok(())
+        }
+        fn SetHandled(&self, is: BOOL) -> Result<()> {
+            self.is_handled.set(is.as_bool());
+            Ok(())
+        }
+    }
+
+    impl ICoreWebView2PermissionRequestedEventArgs3_Impl for MadeUp_Impl {
+        fn SavesInProfile(&self, _: *mut BOOL) -> Result<()> {
+            Ok(())
+        }
+        fn SetSavesInProfile(&self, is: BOOL) -> Result<()> {
+            self.is_saved.set(is.as_bool());
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn no_page_gets_a_permission() {
+        // The kinds of today are 0 to 12; a newer browser may ask for more.
+        for kind in 0..40 {
+            // As the browser gives it: it would ask the user, and keep the answer.
+            let state = Cell::new(COREWEBVIEW2_PERMISSION_STATE_DEFAULT);
+            let request = MadeUp { kind, state, is_handled: Cell::new(false), is_saved: Cell::new(true) };
+            let request = windows::core::ComObject::new(request);
+            refuse_permission(&request.to_interface::<ICoreWebView2PermissionRequestedEventArgs3>()).unwrap();
+            assert_eq!(request.state.get(), COREWEBVIEW2_PERMISSION_STATE_DENY, "{kind}");
+            assert!(request.is_handled.get() && !request.is_saved.get(), "{kind}");
+        }
+    }
 }

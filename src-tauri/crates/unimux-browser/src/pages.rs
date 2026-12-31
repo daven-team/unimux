@@ -44,7 +44,18 @@ pub fn local_port(address: &str) -> Option<u16> {
 /// Whether a redirect may lead from `from` to `to`. The browser tells the gate that nobody asked for a page which was opened by
 /// address, also after a redirect, so another site could lead the user into a page of this computer that is open to them.
 pub fn may_redirect(from: &str, to: &str) -> bool {
-    local_port(to).is_none() || matches!((Url::parse(from), Url::parse(to)), (Ok(from), Ok(to)) if from.origin() == to.origin())
+    local_port(to).is_none() || is_same_origin(from, to)
+}
+
+/// Whether a request for a page of this computer may leave the tab. `has_port`: the chat of the tab was allowed to. The page itself
+/// may go there; whatever else asks has to be of that page: `asks` are the addresses that the one who asks may have. This knows
+/// the chat, which the gate cannot; the gate knows for sure who asks, which this cannot.
+pub fn may_ask_here(has_port: bool, is_visit: bool, asks: &[&str], to: &str) -> bool {
+    has_port && (is_visit || asks.iter().any(|from| is_same_origin(from, to)))
+}
+
+fn is_same_origin(one: &str, other: &str) -> bool {
+    matches!((Url::parse(one), Url::parse(other)), (Ok(one), Ok(other)) if one.origin() == other.origin())
 }
 
 #[cfg(test)]
@@ -88,6 +99,25 @@ mod tests {
         for frame in ["about:srcdoc", "data:text/html,x", "blob:http://example.com/1"] {
             assert!(may_be_frame(frame) && !may_be_page(frame), "{frame}");
         }
+    }
+
+    #[test]
+    fn a_page_of_this_computer_is_there_for_one_chat_and_for_itself() {
+        let to = "http://localhost:3000/a";
+        assert!(may_ask_here(true, true, &["http://evil.test/"], to));
+        assert!(may_ask_here(true, false, &["about:blank", "http://localhost:3000/"], to));
+        for from in [
+            "http://evil.test/",
+            "http://localhost:3001/",
+            "http://127.0.0.1:3000/",
+            "https://localhost:3000/",
+            "about:blank",
+            "data:text/html,x",
+            "",
+        ] {
+            assert!(!may_ask_here(true, false, &[from], to), "{from}");
+        }
+        assert!(!may_ask_here(false, true, &[to], to) && !may_ask_here(false, false, &[to], to), "another chat");
     }
 
     #[test]

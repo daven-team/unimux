@@ -81,6 +81,10 @@ pub struct Testing {
     pub is_open: bool,
     /// A browser that is not behind the gate opens all the same.
     pub is_unchecked: bool,
+    /// Instead of [`crate::limits::HELD`].
+    pub held: Option<Duration>,
+    /// The permissions pages asked for: the kind, and what the request says after our answer.
+    pub asked: Arc<Mutex<Vec<(i32, i32)>>>,
 }
 
 /// How long a browser that just ended may keep its folder.
@@ -277,7 +281,7 @@ fn dress(
     window: HWND,
     controller: ICoreWebView2Controller,
 ) -> WinResult<Arc<WinTab>> {
-    let tab = WinTab::new(id, thread, &inner.options.ui, inner.me.clone(), hold);
+    let tab = WinTab::new(id, thread, &inner.options.ui, inner.me.clone(), hold, inner.held());
     let made = (|| {
         host::fill(&controller)?;
         host::give_mouse(window, false);
@@ -285,7 +289,19 @@ fn dress(
         let core = unsafe { controller.CoreWebView2()? };
         inner.remember(&core)?;
         lock::settings(&core, &inner.options.folders.profile().join("downloads"))?;
-        lock::refuse(&core)?;
+        #[cfg(any(test, feature = "testing"))]
+        let asked = {
+            let list = inner.options.testing.asked.clone();
+            move |args: &ICoreWebView2PermissionRequestedEventArgs| {
+                let (mut kind, mut state) = Default::default();
+                // SAFETY: the live request.
+                let is = unsafe { args.PermissionKind(&mut kind).and_then(|()| args.State(&mut state)) };
+                list.lock().push(is.map_or((-1, -1), |()| (kind.0, state.0)));
+            }
+        };
+        #[cfg(not(any(test, feature = "testing")))]
+        let asked = |_: &ICoreWebView2PermissionRequestedEventArgs| {};
+        lock::refuse(&core, asked)?;
         lock::navigation(&core, &tab)?;
         lock::doings(&core, &tab)?;
         lock::keys(&controller, &tab)?;
@@ -480,6 +496,19 @@ impl Page {
 impl Inner {
     pub fn why_refused(&self, url: &Url) -> Option<Why> {
         self.gate.lock().as_ref()?.why_refused(url)
+    }
+
+    /// Whether the chat may have pages of this computer at `port`.
+    pub fn has_local(&self, thread: &str, port: u16) -> bool {
+        self.local.lock().get(thread).is_some_and(|ports| ports.contains(&port))
+    }
+
+    fn held(&self) -> Duration {
+        #[cfg(any(test, feature = "testing"))]
+        if let Some(held) = self.options.testing.held {
+            return held;
+        }
+        crate::limits::HELD
     }
 
     pub fn is_shortcut(&self, keys: Keys) -> bool {
@@ -680,7 +709,8 @@ impl Inner {
         self.wait_for_end().await;
         let folder = self.options.folders.profile();
         let gone = tokio::task::spawn_blocking(move || {
-            let end = std::time::Instant::now() + LETS_GO;
+            // On a busy computer the helpers of a browser that was ended hold their files for long.
+            let end = std::time::Instant::now() + 3 * LETS_GO;
             loop {
                 match std::fs::remove_dir_all(&folder) {
                     Ok(()) => return true,
@@ -735,6 +765,13 @@ impl Engine for WinEngine {
         if let Some(gate) = &*self.0.gate.lock() {
             gate.allow_local(thread, ports);
         }
+        let (engine, thread, ports) = (self.0.id, thread.to_string(), ports.to_vec());
+        (self.0.options.ui)(Box::new(move || {
+            let is_of_it =
+                |page: &&Rc<Page>| page.tab.thread == thread && page.tab.engine.upgrade().is_some_and(|of| of.id == engine);
+            let tabs: Vec<_> = PAGES.with_borrow(|pages| pages.values().filter(is_of_it).map(|page| page.tab.clone()).collect());
+            tabs.iter().for_each(|tab| tab.leave_local(&ports));
+        }));
     }
 
     fn clear(&self) -> BoxFuture<'static, Result<(), BrowserError>> {

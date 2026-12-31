@@ -45,6 +45,10 @@ pub fn may_ask(method: &Method, headers: &HeaderMap) -> bool {
         let mut all = headers.get_all(name).iter();
         all.next().filter(|_| all.next().is_none()).and_then(|value| value.to_str().ok())
     };
+    // It would outlive its page and the chat that has it, and the browser asks for it again whenever it likes, for no tab.
+    if headers.contains_key("service-worker") || one("sec-fetch-dest") == Some("serviceworker") {
+        return false;
+    }
     match one("sec-fetch-site") {
         Some("same-origin") => true,
         // An address that was opened, not one that a page asked for.
@@ -115,6 +119,8 @@ mod tests {
         assert!(may_ask(&Method::GET, &headers(&opened)));
         assert!(may_ask(&Method::POST, &headers(&own)));
         assert!(!may_ask(&Method::POST, &headers(&opened)));
+        assert!(!may_ask(&Method::GET, &headers(&[own[0], own[1], ("sec-fetch-dest", "serviceworker")])));
+        assert!(!may_ask(&Method::GET, &headers(&[own[0], own[1], own[2], ("service-worker", "script")])));
         for bad in [
             &[][..],
             &[("sec-fetch-site", "cross-site"), opened[1], opened[2]],
