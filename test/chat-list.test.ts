@@ -283,6 +283,8 @@ describe('who is in the list', () => {
     const main = (id: string, over: Partial<ChatThread> = {}) => thread(id, { isMain: true, ...over });
     const all = [main('p1', said(1)), main('q1', { ...said(9), projectId: 'q' }), main('away', { ...said(20), projectId: 'r', archived: true }), thread('thread', { ...said(30), unread: 3 }), main('other', { ...said(40), agentRef: 'unimux:tester' })];
     expect([mainChatOf('builtin:claude', all, 'p'), mainChatOf('builtin:claude', all, 'q'), mainChatOf('builtin:claude', all, 'r'), mainChatOf('builtin:claude', all, null)].map((t) => t!.id)).toEqual(['p1', 'q1', 'q1', 'q1']);
+    // The project its file names comes before the chat used last, and after the active one.
+    expect([mainChatOf('builtin:claude', all, 'r', 'p'), mainChatOf('builtin:claude', all, 'q', 'p')].map((t) => t!.id)).toEqual(['p1', 'q1']);
     expect(mainChatOf('builtin:codex', all, 'p')).toBeNull();
     // An agent of a project has none in another one.
     const bound = [main('mine', { agentRef: 'project:q:dev', projectId: 'q' })];

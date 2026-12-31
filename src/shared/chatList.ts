@@ -48,7 +48,7 @@ export function placed({ needs, rest, muted = false }: Facts, { shown = false, i
 
 export type ThreadFacts = Pick<ChatThread, 'status'> & Partial<Pick<ChatThread, 'archived' | 'needsYou' | 'asks' | 'missed' | 'unread' | 'standstill' | 'unseenFailure' | 'resumeAt'>>;
 
-const isWorking = ({ status }: Pick<ChatThread, 'status'>): boolean => status === 'working' || status === 'starting' || status === 'resuming';
+export const isWorking = ({ status }: Pick<ChatThread, 'status'>): boolean => status === 'working' || status === 'starting' || status === 'resuming';
 const isAsking = ({ needsYou, status, asks }: ThreadFacts): boolean => needsYou === true || status === 'needsYou' || asks !== undefined;
 /** Only the user can clear it. */
 const isBlocked = ({ unseenFailure }: ThreadFacts): boolean => unseenFailure === 'auth' || unseenFailure === 'version';
@@ -338,14 +338,14 @@ export const mainChatIn = (agentRef: string, projectId: string, threads: readonl
 
 /**
  * The chat a click on an agent opens, and the one its row speaks for: its main chat in its own project, else in the active one, else
- * the main chat used last. Null: its main chat is still to begin. Whoever wants "the chat of an agent" asks here (`main_chat_of` in
+ * in the one its file names (`homeProject`), else the main chat used last. Null: its main chat is still to begin. Whoever wants "the chat of an agent" asks here (`main_chat_of` in
  * `unimux_chat::mains` is the same rule).
  */
-export function mainChatOf(agentRef: string, threads: readonly ChatThread[], activeProjectId: string | null): ChatThread | null {
+export function mainChatOf(agentRef: string, threads: readonly ChatThread[], activeProjectId: string | null, homeProject?: string): ChatThread | null {
   const mains = mainChats(agentRef, threads);
   const home = parseAgentRef(agentRef)?.projectId;
   if (home !== undefined) return mains.find((t) => t.projectId === home) ?? null;
-  return mains.find((t) => t.projectId === activeProjectId) ?? mains[0] ?? null;
+  return mains.find((t) => t.projectId === activeProjectId) ?? mains.find((t) => t.projectId === homeProject) ?? mains[0] ?? null;
 }
 
 /** An agent as the list needs it (`AgentSummary`). */
@@ -357,6 +357,8 @@ export interface ListedAgent {
   scope?: 'unimux' | 'user' | 'project';
   broken?: boolean;
   gone?: boolean;
+  /** The project its file says it works in. */
+  homeProject?: string;
 }
 
 /** `main`: the chat the row speaks for and opens, also while it stands in the group on top. `chats`: those to list, the last said first. */
@@ -404,11 +406,12 @@ export function archivedOf(threads: readonly ChatThread[]): ChatThread[] {
 /** Those of one agent. */
 export const archivedChats = (agentRef: string, threads: readonly ChatThread[]): ChatThread[] => archivedOf(threads.filter((t) => t.agentRef === agentRef));
 
-/** The project a new chat with an agent works in: its own one, else the one the user last talked to it in, else the active one. Null when there is none. */
-export function projectForChat(agentRef: string, threads: readonly ChatThread[], projects: readonly { id: string }[], activeProjectId: string | null): string | null {
+/** The project a new chat with an agent works in: its own one, else the one its file names (`homeProject`), else the one the user last talked to it in, else the active one. Null when there is none. */
+export function projectForChat(agentRef: string, threads: readonly ChatThread[], projects: readonly { id: string }[], activeProjectId: string | null, homeProject?: string): string | null {
   const isThere = (id: string | null | undefined): id is string => projects.some((p) => p.id === id);
   const home = parseAgentRef(agentRef)?.projectId;
   if (home !== undefined) return isThere(home) ? home : null;
+  if (isThere(homeProject)) return homeProject;
   const [last] = threads.filter((t) => t.agentRef === agentRef && tellsDone(t) && !t.channelId && isThere(t.projectId)).sort(bySaid);
   return last?.projectId ?? (isThere(activeProjectId) ? activeProjectId : projects[0]?.id ?? null);
 }
@@ -439,7 +442,7 @@ export function listRows<A extends ListedAgent>({ agents, threads, channels, nee
   const all = listedChats(threads, channels);
   const channelsById = byId(channels);
   const rowOf = (agent: A, chats: readonly ChatThread[]): AgentRow<A> => {
-    const main = mainChatOf(agent.agentRef, threads, activeProjectId);
+    const main = mainChatOf(agent.agentRef, threads, activeProjectId, agent.homeProject);
     // A quiet thread moves no row: it does not show.
     const told = chats.filter((t) => t === main || hasNews(t));
     return { kind: 'agent', id: agent.agentRef, agent, main, chats, at: Math.max(0, ...(told.length > 0 ? told : chats).map(saidAt)) };
@@ -485,7 +488,7 @@ export function searchRows<A extends ListedAgent & { job?: string }>(
     const found = mine.filter((t) => matches(t.title) || matches(t.lastMessage?.text));
     if (found.length === 0 && ![agent.name, agent.job, agentName(agent.agentRef)].some(matches)) return [];
     const chats = found.length > 0 ? found : mine.slice(0, LAST_CHATS);
-    return [{ kind: 'agent', id: agent.agentRef, agent, main: mainChatOf(agent.agentRef, threads, activeProjectId), chats, at: 0 }];
+    return [{ kind: 'agent', id: agent.agentRef, agent, main: mainChatOf(agent.agentRef, threads, activeProjectId, agent.homeProject), chats, at: 0 }];
   });
   const channelsById = byId(channels);
   const groups = channels.filter((c) => matches(c.name)).map((channel): ListRow<A> => (
