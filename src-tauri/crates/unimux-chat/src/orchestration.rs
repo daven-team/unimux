@@ -84,6 +84,8 @@ pub struct TurnEnd {
     pub status: TurnStatus,
     /// The last message of the agent in the turn.
     pub last_text: Option<String>,
+    /// The turn has something for the user: a message, a file it handed over, a question, or an answer it still waits for.
+    pub has_word: bool,
 }
 
 /// Hears what happens in every thread. Called on the task of the thread, so an implementation must not block.
