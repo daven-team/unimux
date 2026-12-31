@@ -234,6 +234,9 @@ fn normalize_settings(rs: Option<&Value>, d: &Map<String, Value>, platform: Plat
     put_opt(&mut s, "computerControl", (g("computerControl") == Some(&Value::Bool(false))).then_some(Value::Bool(false)));
     // 1.3.1: agents may not use the browser beside a chat (written only when false).
     put_opt(&mut s, "agentBrowser", (g("agentBrowser") == Some(&Value::Bool(false))).then_some(Value::Bool(false)));
+    // 1.3.1: where its address field searches (absent = DuckDuckGo).
+    let search = g("browserSearch").filter(|v| matches!(v.as_str(), Some("google" | "bing" | "off")));
+    put_opt(&mut s, "browserSearch", search.cloned());
     // 1.3.0: every refresh script of the Dashboard is paused (written only when true).
     put_opt(&mut s, "dashboardScriptsPaused", js::is_true(g("dashboardScriptsPaused")).then_some(Value::Bool(true)));
     // 1.3.0: the user turned routines on (written only when true).
@@ -572,6 +575,20 @@ mod tests {
                 let out = normalize_state(&raw, Platform::Win32, &mut Env { now_ms: 0.0, uid: &mut uid }).unwrap();
                 assert_eq!(out["settings"].get(key).cloned(), expected, "{key}");
             }
+        }
+    }
+
+    /// The twin of `normalizeBrowserSearch` (shared/browserAddress.ts).
+    #[test]
+    fn the_search_of_the_browser_is_one_that_is_known() {
+        for (value, is_kept) in
+            [(json!("google"), true), (json!("bing"), true), (json!("off"), true), (json!("duckduckgo"), false), (json!(1), false)]
+        {
+            let mut raw = default_state(Platform::Win32);
+            raw["settings"]["browserSearch"] = value.clone();
+            let mut uid = || "u".to_string();
+            let out = normalize_state(&raw, Platform::Win32, &mut Env { now_ms: 0.0, uid: &mut uid }).unwrap();
+            assert_eq!(out["settings"].get("browserSearch").cloned(), is_kept.then_some(value));
         }
     }
 }
