@@ -127,10 +127,12 @@ async fn probe_times_out_and_kills() {
     let (outcome, ()) = tokio::join!(probe_child(child), tokio::time::advance(PROBE_TIMEOUT));
     let error = outcome.0.unwrap_err();
     assert!(error.contains("15 s"), "{error}");
-    // The clock of tokio stands still: wait on the real one.
+    // On the real clock, and not asleep in the thread: on macOS a killed program is there until tokio collects it, which it does
+    // while its runtime waits.
+    tokio::time::resume();
     let started = StdInstant::now();
     while unimux_exec::process_alive(pid) && started.elapsed() < Duration::from_secs(5) {
-        std::thread::sleep(Duration::from_millis(20));
+        tokio::time::sleep(Duration::from_millis(20)).await;
     }
     assert!(!unimux_exec::process_alive(pid));
 }
