@@ -217,7 +217,7 @@ public static class OwnDesktop {
   public static void Post(long window, int message, long w, long l) { PostMessageW((IntPtr)window, message, (IntPtr)w, (IntPtr)l); }
   public static List<object[]> Children(long window) {
     var all = new List<object[]>();
-    OnDesktop(delegate { EnumChildWindows((IntPtr)window, delegate(IntPtr w, IntPtr d) { all.Add(new object[] { Name(w), IsWindowEnabled(w), IsWindowVisible(w) }); return true; }, IntPtr.Zero); });
+    OnDesktop(delegate { EnumChildWindows((IntPtr)window, delegate(IntPtr w, IntPtr d) { Box box; GetWindowRect(w, out box); all.Add(new object[] { Name(w), IsWindowEnabled(w), IsWindowVisible(w), w.ToInt64(), new int[] { box.left, box.top, box.right - box.left, box.bottom - box.top } }); return true; }, IntPtr.Zero); });
     return all;
   }
   /// Every window that is shown there, the top one first: number, process, class, place, whether it stays on top, whether it is left
@@ -287,7 +287,7 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
       'stir' { [OwnDesktop]::Stir(); Send-Answer $true }
       'click' { Send-Answer ([OwnDesktop]::Click($a[1], $a[2], $a[3], ($a[4] -eq 'right'))) }
       'post' { [OwnDesktop]::Post($a[1], $a[2], $a[3], $a[4]); Send-Answer $true }
-      'children' { Send-Answer @([OwnDesktop]::Children($a[1]) | ForEach-Object { @{ class = $_[0]; enabled = $_[1]; visible = $_[2] } }) }
+      'children' { Send-Answer @([OwnDesktop]::Children($a[1]) | ForEach-Object { @{ class = $_[0]; enabled = $_[1]; visible = $_[2]; window = $_[3]; place = $_[4] } }) }
       'windows' { Send-Answer @([OwnDesktop]::Windows() | ForEach-Object { @{ window = $_[0]; process = $_[1]; class = $_[2]; place = $_[3]; onTop = $_[4]; affinity = $_[5]; cloaked = $_[6] } }) }
       'keys' { $k = [OwnDesktop]::Keys($a[1]); Send-Answer @{ active = $k[0]; focus = $k[1]; front = $k[2] } }
       'mine' { Send-Answer ([OwnDesktop]::Mine()) }
