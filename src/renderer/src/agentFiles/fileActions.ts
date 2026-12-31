@@ -55,7 +55,7 @@ async function saveAgentFile(file: AgentFile): Promise<void> {
 }
 
 export async function showInChat({ threadId }: AgentFile): Promise<void> {
-  await initThreadIndex();
+  try { await initThreadIndex(); } catch { return toast(tr('Nie udało się wczytać czatów'), 'error'); }
   const thread = getThread(threadId);
   if (!thread) return toast(tr('Tego czatu już nie ma.'), 'error');
   if (!getS().projects.some(({ id }) => id === thread.projectId)) return toast(tr('Projektu tego agenta nie ma już w unimuxie'), 'error');

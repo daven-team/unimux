@@ -20,6 +20,7 @@ let preview: Partial<FilePreview> = {};
 const listeners: Array<() => void> = [];
 const api = { list: vi.fn(), folders: vi.fn(), saveFolder: vi.fn(), removeFolder: vi.fn(), move: vi.fn(), forget: vi.fn(), preview: vi.fn(), open: vi.fn(), reveal: vi.fn() };
 const openExternal = vi.fn();
+const chats = vi.fn();
 
 const q = (testId: string) => document.querySelector(`[data-testid="${testId}"]`) as HTMLElement;
 const click = (testId: string) => act(async () => { q(testId).click(); });
@@ -41,7 +42,7 @@ beforeAll(async () => {
       },
       agentFiles: api,
       catalog: { list: async () => [] },
-      chat: { list: async () => [], media: { removed: async () => ({ ok: true, removed: {} }), saveAs: vi.fn() } },
+      chat: { list: chats, media: { removed: async () => ({ ok: true, removed: {} }), saveAs: vi.fn() } },
       applyStateEdit: () => new Promise(() => undefined),
     },
   });
@@ -55,6 +56,7 @@ beforeEach(async () => {
   vi.spyOn(Date, 'now').mockReturnValue(NOW);
   for (const f of Object.values(api)) f.mockReset().mockResolvedValue({ ok: true });
   openExternal.mockReset();
+  chats.mockReset().mockResolvedValue([]);
   hidden = 0;
   files = [file('offer'), file('report', { id: 't/made/ab', name: 'report.md', from: 'project', path: 'C:\\p\\report.md', at: NOW - 86_400_000 })];
   folders = { folders: [{ id: 'f', name: 'Offers' }], counts: { f: 1 }, agents: { 'builtin:claude': 2 }, loose: 1, total: 2 };
@@ -187,6 +189,30 @@ describe('a file', () => {
     expect(api.forget).toHaveBeenCalledWith(['t/made/ab']);
     expect(document.querySelector('.ui-toast-host')!.textContent).toContain('The file is still in the project.');
   });
+});
+
+it('opens the chat of a file, and says why when it cannot', async () => {
+  const toasts = () => document.querySelector('.ui-toast-host')!.textContent;
+  const agentUi = (await load('agent/agentUi')).useAgentUi;
+  const show = async () => { await click('files-preview-chat'); await settle(); };
+  store.update((s: any) => ({ ...s, projects: [], settings: { ...s.settings, appMode: 'cli' } }));
+  await act(async () => entry('offer').click());
+  await settle();
+  chats.mockRejectedValueOnce(new Error('broken'));
+  await show();
+  expect(toasts()).toContain('The chats could not be loaded');
+  chats.mockResolvedValue([{ id: 't', projectId: 'p', agentRef: 'builtin:claude', title: 'Spring offer', status: 'idle', updatedAt: 1, createdAt: 1 }]);
+  await show();
+  expect([toasts(), store.getS().settings.appMode]).toEqual([expect.stringContaining('project'), 'cli']);
+  store.update((s: any) => ({ ...s, projects: [{ id: 'p', name: 'P', path: 'C:\\p', color: '#3b82f6', tabs: [], activeTabId: null, archive: [] }], activeProjectId: 'p' }));
+  await show();
+  expect([store.getS().settings.appMode, agentUi.getState().visibleThreadId, store.getUi().railView]).toEqual(['agent', 't', null]);
+});
+
+it('comes from the panel of an agent with the files of that agent', async () => {
+  await act(async () => ui.openAgentFiles('builtin:claude'));
+  await settle();
+  expect([lastQuery().agentRef, store.getUi().railView]).toEqual(['builtin:claude', 'agentFiles']);
 });
 
 it('a new folder keeps its window open with the reason when it is refused', async () => {
