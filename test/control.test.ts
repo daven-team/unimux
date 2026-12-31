@@ -161,15 +161,28 @@ describe('the steps in the chat', () => {
     return view.container;
   };
 
-  it('has a line in words, and behind it all of the text and of what the program showed', async () => {
+  it('has a line in words, and behind it all of the text', async () => {
     const text = `${'Dzień dobry. '.repeat(20)}Koniec`;
     const box = await show(call(answerOf({ kind: 'typed', program: 'Notatnik', text }, 'window 1\n  button 2 "Zapisz"')));
     expect(box.textContent).toMatch(/^Wpisano „Dzień dobry\..*\.\.\.” w programie „Notatnik”$/);
     await click(get('chat-step-toggle-c'));
     expect(box.querySelector('.chat-step__input')!.textContent).toBe(text);
-    expect(box.querySelector('.chat-step__result')!.textContent).toBe('window 1\n  button 2 "Zapisz"');
+    // Also not from the log of a build that still kept it.
+    expect(box.querySelector('.chat-step__result')).toBeNull();
     expect(box.textContent).not.toContain('unimux_more');
     expect(await axeViolations(box)).toEqual([]);
+  });
+
+  it('says how much of a window was read, and never what stands in it', async () => {
+    const box = await show(call(answerOf({ kind: 'looked', program: 'Poczta', size: 5120 }, 'Mail "Zwolnienie"'), { id: 's' }));
+    expect(box.textContent).toBe('Odczytano okno programu „Poczta”');
+    await click(get('chat-step-toggle-s'));
+    expect(box.querySelector('.chat-step__result')!.textContent).toBe('Agent przeczytał okno programu „Poczta” (liczba znaków: 5120). Czat nie zapisuje jego treści.');
+    expect(document.body.innerHTML).not.toContain('Zwolnienie');
+    // Where the line says all of it there is nothing to open.
+    await show(call(answerOf({ kind: 'pressed', program: 'Poczta', element: 'Wyślij' }, 'Mail "Zwolnienie"'), { id: 'p' }));
+    expect(document.querySelector('[data-testid="chat-step-toggle-p"]')).toBeNull();
+    expect(document.body.innerHTML).not.toContain('Zwolnienie');
   });
 
   it('masks what looks like a key, also in what an older build kept', async () => {

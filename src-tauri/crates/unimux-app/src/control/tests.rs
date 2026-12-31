@@ -372,8 +372,10 @@ async fn every_step_is_asked_about_whatever_the_settings_say() {
     assert_eq!(asked["input"], Value::Null, "nothing in the words of the agent");
     let seen = looking.await.unwrap().unwrap();
     let whose = unimux_control::model::NAMES_ARE_DATA;
-    assert_eq!(seen["step"], json!({ "names": whose, "kind": "looked", "program": "Notepad" }));
     let screen = seen["screen"].as_str().unwrap();
+    // The words of the window without the sentence before them.
+    let size = screen.split_once('\n').unwrap().1.chars().count();
+    assert_eq!(seen["step"], json!({ "names": whose, "kind": "looked", "program": "Notepad", "size": size }));
     assert!(screen.starts_with("The following is from the screen of another program.") && screen.ends_with(LURE), "{screen}");
     assert!(matches!(lab.control.pill(0), Some(Pill::Uses { program, key: Some("Ctrl+Alt+Esc"), .. }) if program == "Notepad"));
 
@@ -507,6 +509,12 @@ async fn nobody_agrees_to_what_is_not_shown_whole() {
     for word in ["zima 2026", "END", "Old", "Body"] {
         assert!(!on_disk().contains(word), "{word}");
     }
+    // Nor the list of the chats while it waits, which would keep it when nobody answers.
+    let asking = lab.mine(click(1));
+    card(&lab.chat).await;
+    let list = serde_json::to_string(&lab.chat.thread(&ThreadId(MINE.into())).unwrap()).unwrap();
+    assert!(list.contains("***") && list.contains("Notepad") && !list.contains("Save"), "{list}");
+    lab.no(asking).await;
     for element in [3, 4] {
         let why = lab.refused(lab.mine(click(element))).await;
         assert!(why.contains("cannot be shown whole"), "{why}");

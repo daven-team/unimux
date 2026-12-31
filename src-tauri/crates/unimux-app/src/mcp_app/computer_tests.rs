@@ -178,6 +178,9 @@ fn the_step_comes_before_the_words_of_the_screen() {
     assert!(text.starts_with(&start), "{text}");
     assert_eq!(one["step"]["text"].as_str().unwrap().len(), 200 + 3);
     assert_eq!(one.as_object().unwrap().len(), 2);
+    assert_eq!(one["step"]["size"], Value::Null);
+    let look = Outcome { text: "ab\u{105}".into(), picture: None, step: Step::new(StepKind::Looked, Some("Notepad")) };
+    assert_eq!(answer(look)["step"]["size"], 3);
     // Masked before it is cut, and nothing at all of a field that may take a code.
     let text = told(typed(format!("{} {key}", "a ".repeat(90)))).to_string();
     assert!(!text.contains("Zz9"), "{text}");

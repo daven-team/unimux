@@ -19,6 +19,8 @@ export interface ControlStep {
   does?: 'opens' | 'chooses' | 'unfolds' | 'folds';
   /** What was typed, without what looks like a key. */
   text?: string;
+  /** The characters of the window that the agent read. */
+  size?: number;
   /** It was sent, and nobody knows whether it happened. */
   isUnsure?: boolean;
 }
@@ -77,7 +79,7 @@ export function stepRecord(item: ToolCall): Record<string, unknown> | null {
 export function controlStepOf(item: ToolCall): ControlStep | null {
   if (item.isError || !isControl(item)) return null;
   const step = stepRecord(item) as ControlStep | null;
-  return step && Object.hasOwn(WORDS, step.kind) ? { kind: step.kind, program: text(step.program), element: text(masked(step.element)), text: text(masked(step.text)), ...(typeof step.does === 'string' && Object.hasOwn(PRESSED, step.does) && { does: step.does }), ...(step.isUnsure === true && { isUnsure: true }) } : null;
+  return step && Object.hasOwn(WORDS, step.kind) ? { kind: step.kind, program: text(step.program), element: text(masked(step.element)), text: text(masked(step.text)), ...(typeof step.does === 'string' && Object.hasOwn(PRESSED, step.does) && { does: step.does }), ...(typeof step.size === 'number' && { size: step.size }), ...(step.isUnsure === true && { isUnsure: true }) } : null;
 }
 
 type Words = (step: { program: string; element: string; text: string }) => StepLabel;
@@ -118,10 +120,14 @@ export function controlLabel(step: ControlStep): StepLabel {
   return ((isNameless && NAMELESS[step.kind]) || words)({ program, element, text });
 }
 
-/** The fields between the step and the screen: the browser has some (its tab, the address, the title), a program has none. */
+/** What a step has to say besides its line: how much the agent read. The words of the window themselves stay in no chat (`hide` in unimux-chat src/typed.rs). */
+export const controlDetail = ({ program = '', size }: ControlStep): StepLabel | null => (size === undefined ? null
+  : { key: 'Agent przeczytał okno programu „{program}” (liczba znaków: {count}). Czat nie zapisuje jego treści.', params: { program: shortText(program, LABEL_CHARS), count: String(size) } });
+
+/** The fields between the step and the screen: a browser has some (its tab, the address, the title). */
 const SCREEN = /^(?:,"(?!screen")\w+":(?:"(?:[^"\\]|\\.)*"|\{(?:[^"{}]|"(?:[^"\\]|\\.)*")*\}|[^"{},]+))*,"screen":"/;
 
-/** What the program or the page showed: the rest of the answer, which may be cut anywhere. */
+/** What the page showed: the rest of the answer, which may be cut anywhere. */
 export function screenOf(item: ToolCall): string {
   const all = item.resultSummary ?? '';
   const rest = all.slice(STEP.exec(all)?.[0].length ?? 0);

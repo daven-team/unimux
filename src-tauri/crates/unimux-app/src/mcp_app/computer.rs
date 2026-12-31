@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use unimux_chat::typed::shown;
 use unimux_control::model::NAMES_ARE_DATA;
 use unimux_control::{
-    About, Action, Actor, Area, Ask, ControlError, Direction, Does, Outcome, Picture, Question, Said, Step, Target,
+    About, Action, Actor, Area, Ask, ControlError, Direction, Does, Outcome, Picture, Question, Said, Step, StepKind, Target,
 };
 use unimux_mcp::approval::thread_of;
 use unimux_mcp::apptools::{AskedPicture, Said as Answer};
@@ -93,9 +93,12 @@ fn answer(Outcome { text, picture, step }: Outcome) -> Value {
     let typed = step.text.as_deref().filter(|_| !step.may_be_secret).map(shown);
     let step = Step { text: typed, element: step.element.as_deref().map(shown), ..step };
     // In one line: a chat takes the first one away.
+    // Of what it read the chat keeps only how much it was.
+    let size = (step.kind == StepKind::Looked).then(|| text.chars().count());
     let mut told = json!({ "names": NAMES_ARE_DATA });
     if let (Some(told), Value::Object(step)) = (told.as_object_mut(), json!(step)) {
         told.extend(step);
+        told.extend(size.map(|size| ("size".to_string(), json!(size))));
     }
     let answer = json!({ "step": told, "screen": format!("{FROM_SCREEN}\n{text}") });
     match picture {
