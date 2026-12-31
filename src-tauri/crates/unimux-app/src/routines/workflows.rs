@@ -418,6 +418,11 @@ impl WorkflowDeps for AppWorkflowDeps {
     fn changed(&self, run: &WorkflowRunState) {
         if let Some(ctx) = self.ctx.upgrade() {
             ctx.events.emit(Scope::Broadcast, "workflows:run", vec![json!(run)]);
+            // A routine may have started it: its run ends with this one.
+            if let Some(service) = ctx.routines.get().filter(|_| !run.is_open()) {
+                let engine = service.engine.clone();
+                tauri::async_runtime::spawn_blocking(move || engine.follow_workflows());
+            }
         }
         self.count_approvals();
     }
@@ -607,7 +612,7 @@ impl AppWorkflowDeps {
             && !run.in_project_folder
             && self.folder_is_taken(run)
             && helper_worktree(ctx, HelperKind::ParallelWorkflowStep, &run.project_id).await;
-        let (spec, full) = agreed::launch(ctx, agent_ref).await?;
+        let (spec, full) = agreed::launch(ctx, agent_ref, None).await?;
         self.check(ctx, run, full)?;
         let request = StartThreadRequest {
             agent_ref: Some(agent_ref.into()),

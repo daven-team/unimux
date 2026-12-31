@@ -18,7 +18,8 @@ const NOW = 1_800_000_000_000;
 describe('test build for the user', () => {
   it('copies only the saved state, never accounts, vaults, tokens or MCP files', () => {
     expect(ALLOWED_COPY).toEqual(['state.json']);
-    const plan = copyPlan(real, 'D:\\Projekty\\_unimux-test-130', ['state.json', 'accounts', 'usage-cache.json', 'providers', 'mcp', 'hooks', 'auto-switch.json']);
+    // `automation` has the tokens of the webhooks, `hooks` those of the commands.
+    const plan = copyPlan(real, 'D:\\Projekty\\_unimux-test-130', ['state.json', 'accounts', 'usage-cache.json', 'providers', 'mcp', 'hooks', 'automation', 'auto-switch.json']);
     expect(plan.map((p: { from: string }) => p.from)).toEqual([`${real}\\state.json`]);
     expect(plan[0].to).toBe('D:\\Projekty\\_unimux-test-130\\data\\state.json');
     expect(copyPlan(real, 'D:\\x', ['accounts'])).toEqual([]);

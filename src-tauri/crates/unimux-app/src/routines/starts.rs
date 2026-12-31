@@ -5,8 +5,8 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 use unimux_accounts::localtime::local_fields;
 use unimux_chat::{
-    AutomationOrigin, ChatError, ChatErrorCode, ChatService, ChatThread, StartThreadRequest, ThreadFilter, ThreadId, TurnOrigin,
-    UserInput,
+    AgentLaunchSpec, AutomationOrigin, ChatError, ChatErrorCode, ChatService, ChatThread, ModelChoice, SendMode,
+    StartThreadRequest, ThreadFilter, ThreadId, TurnOrigin, UserInput,
 };
 use unimux_core::features::FeatureId;
 use unimux_core::i18n::{LANGUAGES, translate};
@@ -75,7 +75,7 @@ impl StartedRun {
     }
 }
 
-/// Answers the id of the new thread. Its session starts on its own; `RunObserver` hears how the turn ends.
+/// Answers the id of the thread: a new one, or the one of a routine that has only one. Its session starts on its own; `RunObserver` hears how the turn ends.
 pub async fn start_thread(
     ctx: &Arc<AppContext>,
     agent_ref: String,
@@ -85,9 +85,16 @@ pub async fn start_thread(
     now: i64,
 ) -> Result<String, String> {
     let chat = chat_for(ctx, &agent_ref, &project_id).await?;
-    let (spec, full) = agreed::launch(ctx, &agent_ref).await?;
+    let routine = &run.routine;
+    let (spec, full) = agreed::launch(ctx, &agent_ref, routine.model.as_ref()).await?;
+    if let Some(thread) = own_thread(&chat, routine, &agent_ref, &project_id, &spec) {
+        go_on_in(ctx, &chat, &thread, prompt, run, &spec).await?;
+        return Ok(thread.id.0);
+    }
     run.check(full)?;
     still_open(ctx)?;
+    // The name of a thread for all the runs says no time.
+    let title = if routine.one_thread { routine.name.trim().to_string() } else { title_at(&routine.name, now) };
     let request = StartThreadRequest {
         agent_ref: Some(agent_ref),
         provider: Some(spec.provider),
@@ -95,7 +102,7 @@ pub async fn start_thread(
         effort: spec.effort,
         permission: Some(spec.permission),
         project_id,
-        title: Some(title_at(&run.routine.name, now)),
+        title: Some(title),
         origin: Some(TurnOrigin::Routine),
         automation: Some(AutomationOrigin::Routine { routine_id: run.routine.id.clone(), run_id: run.run_id.clone() }),
         initial_message: Some(UserInput { text: prompt, attachments: Vec::new() }),
@@ -106,6 +113,41 @@ pub async fn start_thread(
     let its = move |of: &AutomationOrigin| matches!(of, AutomationOrigin::Routine { routine_id, .. } if *routine_id == id);
     archive_later(ctx, chat, KEPT_OPEN, its);
     Ok(thread.id.0)
+}
+
+/// The thread of a routine that has only one. A new one starts when the user archived or removed it, or when the routine has
+/// another agent, project or provider by now: a conversation cannot change these.
+fn own_thread(
+    chat: &ChatService,
+    routine: &Routine,
+    agent_ref: &str,
+    project_id: &str,
+    spec: &AgentLaunchSpec,
+) -> Option<ChatThread> {
+    let id = routine.thread_id.clone().filter(|_| routine.one_thread)?;
+    chat.thread(&ThreadId(id)).filter(|thread| {
+        !thread.archived && thread.agent_ref == agent_ref && thread.project_id == project_id && thread.provider == spec.provider
+    })
+}
+
+/// The next run in the thread of its routine, after what is said there right now. The user may have given the thread another
+/// level, which it keeps, and another model, which the one of the routine replaces.
+async fn go_on_in(
+    ctx: &Arc<AppContext>,
+    chat: &ChatService,
+    thread: &ChatThread,
+    prompt: String,
+    run: &StartedRun,
+    spec: &AgentLaunchSpec,
+) -> Result<(), String> {
+    run.check(agreed::full_thread(ctx, thread.provider.as_str(), thread.permission, &thread.agent_ref))?;
+    still_open(ctx)?;
+    if run.routine.model.is_some() && (&thread.model, &thread.effort) != (&spec.model, &spec.effort) {
+        let choice = ModelChoice { model: spec.model.clone(), effort: spec.effort.clone() };
+        chat.set_model(&thread.id, choice).await.map_err(|error| why(&error))?;
+    }
+    let input = UserInput { text: prompt, attachments: Vec::new() };
+    chat.send_as(&thread.id, input, SendMode::Queue, TurnOrigin::Routine).await.map_err(|error| why(&error))
 }
 
 /// Archives the threads that are `its`, but for the `kept` ones that were used last. They do not count for the limit of open

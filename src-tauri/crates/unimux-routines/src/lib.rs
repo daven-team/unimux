@@ -18,8 +18,8 @@ pub mod workflow_store;
 pub use calendar::{CalendarEntry, EntryState};
 pub use condition::{CmpOp, Condition, Operand, eval_condition, parse_condition};
 pub use model::{
-    Agreed, CellMode, LimitPolicy, MissedPolicy, Routine, RoutineModel, RoutineRun, RoutineTarget, RunStatus, Schedule,
-    ScriptOutcomeView, ScriptRef,
+    Agreed, CellMode, EarlierRuns, HookToken, LimitPolicy, MissedPolicy, Routine, RoutineModel, RoutineRun, RoutineTarget,
+    RunStatus, Schedule, ScriptOutcomeView, ScriptRef,
 };
 pub use outputs::{OutputDecl, OutputKind, answer_format, check_answer, parse_answer_text, parse_outputs, text_rule};
 pub use runner::{
@@ -27,7 +27,10 @@ pub use runner::{
 };
 pub use schedule::{clock_text, due_between, next_due, time_at, validate};
 pub use store::RoutineStore;
-pub use timer::{RoutineDeps, RoutineEngine, SAME_RESET_MS, WAITS_THERE, run_timer, sleep_for, sleep_until};
+pub use timer::{
+    MAX_FAILURES, OVERLAP, RUNS_WORKFLOW, RoutineDeps, RoutineEngine, SAME_RESET_MS, TurnResult, WAITS_THERE, run_timer,
+    sleep_for, sleep_until,
+};
 pub use waits::{
     PAYLOAD_CAP, Wait, WaitOwner, WaitStatus, WaitStore, is_wait_id, notify_argv, notify_command_line, notify_powershell_line,
     wrap_payload,

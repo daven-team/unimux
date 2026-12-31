@@ -19,13 +19,15 @@ use unimux_dashboard::model::RefreshFailKind;
 use unimux_mcp::service::{AutomationService, model};
 use unimux_providers::{AutoSwitch, registry};
 use unimux_routines::{
-    CellMode, Routine, RoutineDeps, RoutineEngine, RoutineRun, RoutineTarget, ScriptOutcomeView, ScriptRef, Trigger, WAITS_THERE,
+    Agreed, CellMode, OVERLAP, RUNS_WORKFLOW, Routine, RoutineDeps, RoutineEngine, RoutineRun, RoutineTarget, RunState,
+    ScriptOutcomeView, ScriptRef, Trigger, TurnResult, WAITS_THERE,
 };
 
 use super::agreed;
 use super::scripts::{self, ScriptOwner};
 use super::starts::{self, CLOSING, CellPrompt, StartedRun};
-use super::workflows::{CellTurn, NOT_TAKEN, cell_turn, prompt_taken, says_when_done, waits_there};
+use super::waits::HEADER;
+use super::workflows::{BUSY, CellTurn, NOT_TAKEN, cell_turn, prompt_taken, says_when_done, waits_there};
 use crate::chat_wiring::blocking;
 use crate::commands::accounts::usage;
 use crate::commands::os::{NoticeKind, NoticeTarget, language};
@@ -239,7 +241,10 @@ impl RoutineDeps for AppRoutineDeps {
                     follow_cell(&ctx, team, turn, run);
                     Ok(answer)
                 }
-                RoutineTarget::Workflow { .. } => Err("Routines cannot start workflows yet.".into()),
+                RoutineTarget::Workflow { workflow_id, .. } => {
+                    let begin = move || start_workflow(&ctx, &workflow_id, prompt, run);
+                    tokio::task::spawn_blocking(begin).await.map_err(|e| e.to_string())?
+                }
             }
         }
         .boxed()
@@ -265,10 +270,13 @@ impl RoutineDeps for AppRoutineDeps {
         os.notice_by_rules(NoticeKind::News, target, &title, &body);
     }
 
-    fn provider_of(&self, target: &RoutineTarget) -> Option<String> {
+    fn provider_of(&self, routine: &Routine) -> Option<String> {
         let ctx = self.ctx.upgrade()?;
-        match target {
+        match &routine.target {
             RoutineTarget::Agent { agent_ref, project_id } => {
+                if let Some(chosen) = &routine.model {
+                    return Some(chosen.provider.clone());
+                }
                 // Reads the definition of the agent.
                 let spec = blocking(|| crate::catalog_wiring::launch_spec(&ctx, agent_ref, project_id))?;
                 Some(spec.provider.as_str().to_string())
@@ -277,6 +285,25 @@ impl RoutineDeps for AppRoutineDeps {
             // Its steps look at the limits of their agents themselves.
             RoutineTarget::Workflow { .. } => None,
         }
+    }
+
+    fn workflow_ended(&self, run_id: &str) -> Option<TurnResult> {
+        let ctx = self.ctx.upgrade()?;
+        // Its turns do not end by the quit: the run goes on at the next start.
+        let service = ctx.routines.get().filter(|_| !ctx.lifecycle.is_quitting())?;
+        // Removed with its workflow.
+        let Some(run) = service.workflows.runner.run(run_id) else { return Some(TurnResult::Stopped) };
+        match run.status {
+            RunState::Running | RunState::WaitingTurn | RunState::WaitingApproval => None,
+            RunState::Completed | RunState::Stopped => Some(TurnResult::Done),
+            RunState::Failed => Some(TurnResult::Failed),
+            RunState::Cancelled => Some(TurnResult::Stopped),
+        }
+    }
+
+    fn payload_header(&self) -> String {
+        let language = self.ctx.upgrade().map(|ctx| language(&ctx.state.get())).unwrap_or_default();
+        translate(&language, HEADER, &[])
     }
 
     fn switch_account(&self, provider: &str) -> BoxFuture<'static, bool> {
@@ -304,6 +331,31 @@ impl RoutineDeps for AppRoutineDeps {
 
     fn paused(&self) -> bool {
         self.ctx.upgrade().is_none_or(|ctx| model::paused(&ctx.state.get()))
+    }
+}
+
+/// Starts the workflow of a routine, with what a request brought as the variable `payload`. Reads the files of its agents.
+fn start_workflow(ctx: &Arc<AppContext>, id: &str, payload: String, run: StartedRun) -> Result<String, String> {
+    let service = ctx.routines.get().ok_or(CLOSING)?;
+    if let Some(agreed) = &run.agreed {
+        let now = service.workflows.store.get(id).map(|workflow| agreed::of_workflow(ctx, &workflow));
+        if !now.is_none_or(|now| Agreed::allows(agreed, &now)) {
+            return Err(agreed::NOT_AGREED.into());
+        }
+    }
+    let mut vars = BTreeMap::new();
+    if !payload.is_empty() {
+        vars.insert("payload".to_string(), Value::String(payload));
+    }
+    let started = match service.engine.is_by_hand(&run.run_id) {
+        // The user started it themselves during a pause, so nothing holds its steps either.
+        true => service.workflows.run(id, vars),
+        false => service.workflows.run_triggered(id, vars, run.agreed),
+    };
+    match started {
+        Ok(workflow_run) => Ok(format!("{RUNS_WORKFLOW}{workflow_run}")),
+        Err(why) if why == BUSY => Err(OVERLAP.into()),
+        Err(why) => Err(why),
     }
 }
 
