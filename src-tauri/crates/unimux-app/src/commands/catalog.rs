@@ -53,7 +53,7 @@ fn change(ctx: &Arc<AppContext>, f: impl FnOnce(&CatalogStore) -> Result<Value, 
 }
 
 /// Deletes with `delete`: to the bin of the system, or for good once the user agreed to that.
-fn with_bin<T>(
+pub(crate) fn with_bin<T>(
     ctx: &AppContext,
     for_good: bool,
     delete: impl FnOnce(Option<Bin>) -> Result<T, CatalogError>,

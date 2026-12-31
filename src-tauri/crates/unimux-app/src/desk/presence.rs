@@ -61,13 +61,15 @@ pub struct State {
     pub out: Option<Why>,
     /// The user or an agent that uses the computer waits for it: a chat is open in it, or it says who uses a program.
     pub is_urgent: bool,
+    /// The user called it with a key, over whatever program is in front: also a full screen is no reason to stay away.
+    pub is_called: bool,
 }
 
 /// Whether it is there, and why.
 pub fn stands(is_full: bool, state: State) -> (bool, Why) {
     match state.out {
         Some(why) => (false, why),
-        None if is_full => (false, Why::Full),
+        None if is_full && !state.is_called => (false, Why::Full),
         None => (true, Why::Free),
     }
 }
@@ -148,7 +150,7 @@ mod tests {
     use super::super::place;
     use super::*;
 
-    const PLAIN: State = State { out: None, is_urgent: false };
+    const PLAIN: State = State { out: None, is_urgent: false, is_called: false };
     const URGENT: State = State { is_urgent: true, ..PLAIN };
     const HERE: (bool, Why) = (true, Why::Free);
 
@@ -220,6 +222,13 @@ mod tests {
                 assert_eq!(stands(false, State { out: Some(why), ..state }), (false, why));
             }
         }
+    }
+
+    #[test]
+    fn who_was_called_stands_over_a_full_screen_but_not_over_the_lock() {
+        let called = State { is_called: true, ..URGENT };
+        assert_eq!(stands(true, called), HERE);
+        assert_eq!(stands(true, State { out: Some(Why::Locked), ..called }), (false, Why::Locked));
     }
 
     #[test]

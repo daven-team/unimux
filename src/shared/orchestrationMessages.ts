@@ -61,7 +61,6 @@ export const orchestrationMessages = {
   // The state of a run and why it did not go through.
   'Czeka na koniec pauzy automatyzacji': ['Waiting for the automation pause to end', 'Wartet auf das Ende der Automatisierungspause', 'Esperando a que termine la pausa de la automatización', 'En attente de la fin de la pause de l’automatisation', 'À espera do fim da pausa da automação'],
   'Wysłano': ['Sent', 'Gesendet', 'Enviado', 'Envoyé', 'Enviado'],
-  'Nic nowego': ['Nothing new', 'Nichts Neues', 'Nada nuevo', 'Rien de nouveau', 'Nada de novo'],
   'Pominięto': ['Skipped', 'Übersprungen', 'Omitido', 'Ignoré', 'Ignorado'],
   'unimux wtedy nie działał albo komputer spał.': ['unimux was not running then, or the computer was asleep.', 'unimux lief zu dieser Zeit nicht oder der Computer war im Ruhezustand.', 'unimux no estaba abierto entonces o el ordenador estaba en reposo.', 'unimux n’était pas ouvert à ce moment-là ou l’ordinateur était en veille.', 'O unimux não estava aberto nesse momento ou o computador estava suspenso.'],
   'Poprzednie uruchomienie jeszcze trwało.': ['The previous run was still going on.', 'Die vorherige Ausführung lief noch.', 'La ejecución anterior seguía en curso.', 'L’exécution précédente était encore en cours.', 'A execução anterior ainda estava em andamento.'],
@@ -106,11 +105,7 @@ export const orchestrationMessages = {
   'Pięć pól: minuta, godzina, dzień miesiąca, miesiąc, dzień tygodnia.': ['Five fields: minute, hour, day of the month, month, day of the week.', 'Fünf Felder: Minute, Stunde, Tag des Monats, Monat, Wochentag.', 'Cinco campos: minuto, hora, día del mes, mes, día de la semana.', 'Cinq champs : minute, heure, jour du mois, mois, jour de la semaine.', 'Cinco campos: minuto, hora, dia do mês, mês, dia da semana.'],
   'Strefa czasowa': ['Time zone', 'Zeitzone', 'Zona horaria', 'Fuseau horaire', 'Fuso horário'],
   'Czas komputera ({zone})': ['Time of this computer ({zone})', 'Zeit dieses Computers ({zone})', 'Hora de este ordenador ({zone})', 'Heure de cet ordinateur ({zone})', 'Hora deste computador ({zone})'],
-  'Gdy termin minie, a unimux nie działa': ['When unimux is not running at the due time', 'Wenn unimux zur fälligen Zeit nicht läuft', 'Si unimux no está abierto a la hora prevista', 'Si unimux n’est pas ouvert à l’heure prévue', 'Se o unimux não estiver aberto na hora prevista'],
   'Uruchom raz po starcie': ['Run once after the start', 'Einmal nach dem Start ausführen', 'Ejecutar una vez al abrirlo', 'Exécuter une fois après l’ouverture', 'Executar uma vez ao abrir'],
-  'Gdy limit użycia jest wyczerpany': ['When the usage limit is reached', 'Wenn das Nutzungslimit erreicht ist', 'Si se alcanza el límite de uso', 'Si la limite d’utilisation est atteinte', 'Se o limite de uso for atingido'],
-  'Czekaj na reset': ['Wait for the reset', 'Auf den Reset warten', 'Esperar al restablecimiento', 'Attendre la réinitialisation', 'Esperar pela reposição'],
-  'Inne konto': ['Another account', 'Anderes Konto', 'Otra cuenta', 'Un autre compte', 'Outra conta'],
   'Ten dostawca nie pozwala na automatyczną zmianę konta.': ['Accounts of this provider cannot be switched automatically.', 'Konten dieses Anbieters können nicht automatisch gewechselt werden.', 'Las cuentas de este proveedor no se pueden cambiar automáticamente.', 'Les comptes de ce fournisseur ne peuvent pas être changés automatiquement.', 'As contas deste fornecedor não podem ser trocadas automaticamente.'],
   'Najwięcej uruchomień na dzień': ['Most runs per day', 'Höchstens Ausführungen pro Tag', 'Máximo de ejecuciones por día', 'Exécutions par jour au maximum', 'Máximo de execuções por dia'],
   'Skrypt sprawdzający (opcjonalny)': ['Check script (optional)', 'Prüfskript (optional)', 'Script de comprobación (opcional)', 'Script de vérification (facultatif)', 'Script de verificação (opcional)'],
@@ -121,7 +116,6 @@ export const orchestrationMessages = {
     'Un programme et ses arguments, un par ligne. Il s’exécute dans le dossier du projet avant une exécution, avec votre autorisation. Si sa dernière ligne est {answer}, l’agent ne démarre pas.',
     'Um programa e os seus argumentos, um por linha. É executado na pasta do projeto antes de uma execução, com a sua autorização. Se a última linha for {answer}, o agente não é iniciado.',
   ],
-  'Agent może skończyć bez odpowiedzi, gdy nie ma nic nowego': ['The agent may end without an answer when there is nothing new', 'Der Agent darf ohne Antwort enden, wenn es nichts Neues gibt', 'El agente puede terminar sin respuesta si no hay nada nuevo', 'L’agent peut terminer sans réponse s’il n’y a rien de nouveau', 'O agente pode terminar sem resposta se não houver nada de novo'],
   // The workflows and the editor of one.
   'Kroki uruchomienia: {time}': ['Steps of the run: {time}', 'Schritte der Ausführung: {time}', 'Pasos de la ejecución: {time}', 'Étapes de l’exécution : {time}', 'Passos da execução: {time}'],
   'Nie ma starszych wersji.': ['There are no older versions.', 'Es gibt keine älteren Versionen.', 'No hay versiones anteriores.', 'Il n’y a pas de versions antérieures.', 'Não há versões anteriores.'],

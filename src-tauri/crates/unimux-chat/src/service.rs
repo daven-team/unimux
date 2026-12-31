@@ -77,9 +77,11 @@ use crate::wire::{Coalescer, WireSink};
 mod files;
 mod marks;
 mod removal;
-mod requests;
+pub mod requests;
 mod threads;
 mod waiting;
+
+pub use removal::RemovalHold;
 
 /// Events per `read` page.
 pub const PAGE_EVENTS: usize = 200;
@@ -247,6 +249,18 @@ pub trait ChatDeps: Send + Sync {
     ) -> BoxFuture<'static, Result<WorktreeRemoval, String>> {
         self.remove_worktree(project_root, wt)
     }
+    /// Whether something in the worktree is nowhere else. `true` also when nobody can say.
+    fn worktree_has_work(&self, _project_root: &Path, _wt: &WorktreeRef) -> BoxFuture<'static, bool> {
+        async { true }.boxed()
+    }
+    /// The config folder of Claude Code for a process with `env`. `None`: not known, so nothing is looked for there.
+    fn claude_home(&self, env: &[(String, String)]) -> Option<PathBuf> {
+        crate::claude::session::named_home(env)
+    }
+    /// Whether a terminal cell has this session of a provider, or had it and may go on with it.
+    fn is_session_of_a_cell(&self, _session_id: &str) -> bool {
+        false
+    }
     /// Whether the folder of a worktree is none any more: deleted by hand, or left by a removal that stopped halfway.
     fn is_worktree_lost(&self, _project_root: &Path, wt: &WorktreeRef) -> BoxFuture<'static, bool> {
         let lost = !Path::new(&wt.path).join(".git").exists();
@@ -349,10 +363,14 @@ pub(crate) struct Shared {
     /// The level of the thread that a message of another agent was let through for, by the id of the message. The queue on disk
     /// has it too.
     pub agreed: Mutex<HashMap<String, PermissionLevel>>,
+    /// What agents did for each word of the user.
+    pub(crate) requests: Mutex<requests::Requests>,
     /// The turn that runs in each thread.
     pub turns: Mutex<HashMap<ThreadId, TurnId>>,
     /// The open steps of each running turn.
     pub(crate) steps: Mutex<HashMap<ThreadId, Steps>>,
+    /// What is being removed for good.
+    pub(crate) leaving: Mutex<removal::Leaving>,
     /// An answer to another agent may be ready to go back ([`ChatService::answers_due`]).
     pub answers_changed: Arc<Notify>,
 }
@@ -367,7 +385,9 @@ struct Starting {
     /// See [`is_scheduled`].
     scheduled: bool,
     project_id: String,
-    /// The user stopped all agents meanwhile: it must not start.
+    /// The chat whose agent starts it.
+    by: Option<ThreadId>,
+    /// The user stopped it meanwhile, or all agents: it must not start.
     stopped: bool,
     /// Its title and who starts it, when [`ChatService::starting`] tells about it.
     shown: Option<(String, Option<AutomationOrigin>)>,
@@ -412,6 +432,11 @@ impl StartPlace<'_> {
     fn show(&self, title: String, automation: Option<AutomationOrigin>) {
         let shown = (title, automation);
         self.shared.starting.lock().iter_mut().filter(|s| s.place == self.place).for_each(|s| s.shown = Some(shown.clone()));
+    }
+
+    /// The agent of `by` starts the thread, so it goes with the agents of that chat.
+    fn belongs_to(&self, by: Option<ThreadId>) {
+        self.shared.starting.lock().iter_mut().filter(|s| s.place == self.place).for_each(|s| s.by = by.clone());
     }
 
     /// `Err` once the user stopped all agents or removed the project.
@@ -486,6 +511,12 @@ pub(crate) struct DiagState {
 impl Shared {
     /// Sends `cmd` to the actor of `thread`, starting one when none runs. `UnknownThread` when the index has no such thread.
     pub fn dispatch(&self, thread: &ThreadId, cmd: Cmd) -> Result<(), ChatError> {
+        if matches!(
+            cmd,
+            Cmd::Send { .. } | Cmd::SendQueued { .. } | Cmd::HoldForPlace { .. } | Cmd::GoOn { .. } | Cmd::AnswerQuestion { .. }
+        ) {
+            self.check_stays(thread)?;
+        }
         let mut actors = self.actors.lock();
         let cmd = match actors.get(thread) {
             Some(handle) => match handle.tx.send(cmd) {
@@ -526,6 +557,7 @@ impl Shared {
         scheduled: bool,
         project: &str,
     ) -> Result<StartPlace<'_>, ChatError> {
+        self.check_agent_stays(agent_ref)?;
         let mut starting = self.starting.lock();
         let made_room = if scheduled { MadeRoom::new() } else { self.make_room(&starting, agent_ref, by_agent)? };
         let (agent_ref, project_id) = (agent_ref.to_string(), project.to_string());
@@ -537,6 +569,7 @@ impl Shared {
             by_agent,
             scheduled,
             project_id,
+            by: None,
             stopped: false,
             shown: None,
         });
@@ -734,6 +767,7 @@ impl Shared {
         // Held over the change: threads brought back at the same time count each other.
         let starting = self.starting.lock();
         let known = self.index.get(thread).ok_or_else(|| unknown_thread(thread))?;
+        self.check_stays(thread)?;
         self.check_not_removed(&known)?;
         if known.archived && !is_scheduled(known.automation.as_ref()) {
             self.make_room(&starting, &known.agent_ref, false)?;
@@ -1543,8 +1577,10 @@ impl ChatService {
                 models: ModelBook::default(),
                 watches_resumes: Mutex::default(),
                 agreed: Mutex::default(),
+                requests: Mutex::default(),
                 turns: Mutex::default(),
                 steps: Mutex::default(),
+                leaving: Mutex::default(),
                 answers_changed: Arc::default(),
             }
         });
@@ -1651,6 +1687,7 @@ impl ChatService {
         let title = req.title.as_deref().map(str::trim).filter(|title| !title.is_empty()).map(str::to_string);
         let title = title.or_else(|| req.initial_message.as_ref().map(|message| title_from_message(&message.text)));
         place.show(title.unwrap_or_default(), req.automation.clone());
+        place.belongs_to(req.spawn.as_ref().and_then(|by| by.by_thread_id.clone()).map(ThreadId));
         let made_in = req.worktree.then(|| root.clone());
         // A thread started in the worktree of another one shares it, like a branch does.
         let shared = |t: ChatThread| t.worktree.filter(|w| Path::new(&w.path) == root);
@@ -1766,7 +1803,7 @@ impl ChatService {
             }
             // From here on its session is live and `stop_agent_started` finds it there.
             if let Err(stopped) = place.check() {
-                let _ = self.ask(&id, |reply| Cmd::StopByUser { starting: false, reply }).await;
+                let _ = self.ask(&id, |reply| Cmd::StopByUser { starting: false, is_told: false, reply }).await;
                 if self.shared.index.get(&id).is_some_and(|t| t.worktree_due.is_some()) {
                     // Nothing began, and nobody waits for what Git still makes.
                     self.undo_start(&thread, made_in.as_deref()).await;
@@ -1844,6 +1881,7 @@ impl ChatService {
         if shared.index.get(thread).is_none() {
             return Err(unknown_thread(thread));
         }
+        shared.check_stays(thread)?;
         // An actor writes its log before it answers.
         self.newest_page(thread).await?;
         let parent = shared.index.get(thread).ok_or_else(|| unknown_thread(thread))?;
@@ -2803,7 +2841,8 @@ impl ChatService {
         }
         targets.iter().for_each(|t| self.shared.notify(|observer| observer.stop_ordered(&t.id)));
         // Together: while one session takes its time to stop, no other goes on and starts more agents.
-        let stops = targets.iter().map(|t| self.ask(&t.id, |reply| Cmd::StopByUser { starting: false, reply }).boxed());
+        let stops =
+            targets.iter().map(|t| self.ask(&t.id, |reply| Cmd::StopByUser { starting: false, is_told: false, reply }).boxed());
         let ends = own.iter().map(|id| self.ask(id, |reply| Cmd::StopForAgents { reply }).boxed());
         let stopped = futures::future::join_all(stops.chain(ends)).await;
         let stopped = stopped.into_iter().filter(|stopped| matches!(stopped, Ok(true))).count();

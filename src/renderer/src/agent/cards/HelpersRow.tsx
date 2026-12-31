@@ -24,7 +24,7 @@ function ordered(threads: readonly ChatThread[]): readonly ChatThread[] {
 }
 
 /** The agents of `threads`, in their order. */
-function useAgentsOf(threads: readonly ChatThread[]): readonly AgentSummary[] {
+export function useAgentsOf(threads: readonly ChatThread[]): readonly AgentSummary[] {
   const { all } = useDirectory();
   const settings = useStore((st) => st.s.settings);
   const activeProjectId = useStore((st) => st.s.activeProjectId);

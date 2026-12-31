@@ -2,6 +2,7 @@
 // window. A window action runs the same src/shared functions the UI calls (src/renderer/src/mcpApp.ts); a confirmation or a
 // password question shows in the main window's dialog (components/McpAppDialog.tsx). Passwords typed there go to the core
 // as the answer of today's SSH / DB prompts and never to the agent.
+import type { AppAskAgent } from './chatEvents';
 import type { DbPrompt } from './db';
 import type { MessageKey } from './i18n';
 import type { McpConfirmKey } from './mcpAppMessages';
@@ -31,7 +32,7 @@ export interface McpAsker { cell: string; cellName: string; cellColor?: string }
 /** A confirmation (`mcp:confirm`), or `done` when it was answered elsewhere or timed out (the dialog drops it). */
 export type McpConfirmRequest =
   | { id: string; done: true; /** Nobody answered in time. */ expired?: true }
-  | (McpAsker & { id: string; done?: undefined; actionKey: McpConfirmKey; target: string; params?: Record<string, string>; /** The unified diff of the change. */ diff?: string; /** What an agent will be told. */ prompt?: string; /** The arguments of the call. */ input?: Record<string, unknown>; /** What the user has to know beside the question. */ notes?: { key: string; params: Record<string, string> }[]; /** A question of unimux in its own words, with the words of its buttons. */ buttons?: { allow: MessageKey; deny: MessageKey } });
+  | (McpAsker & { id: string; done?: undefined; actionKey: McpConfirmKey; target: string; params?: Record<string, string>; /** The unified diff of the change. */ diff?: string; /** What an agent will be told. */ prompt?: string; /** The arguments of the call. */ input?: Record<string, unknown>; /** What the user has to know beside the question. */ notes?: { key: string; params: Record<string, string> }[]; /** The agents that would be made. */ agents?: AppAskAgent[]; /** A question of unimux in its own words, with the words of its buttons. */ buttons?: { allow: MessageKey; deny: MessageKey } });
 
 /** A password question (`mcp:secret`) with the shape of today's SSH / DB prompts, or `done`. */
 export type McpSecretRequest =

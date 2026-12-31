@@ -798,7 +798,8 @@ impl Island {
         for n in (0..ISLANDS).filter(is_there) {
             let view = if chat_on == Some(n) {
                 let head = self.head.as_ref().filter(|_| main == Some(n)).map(|(view, _)| view.clone());
-                Some(IslandView { chat: true, ..head.unwrap_or_default() })
+                let (is_called, low) = facts.chat.as_ref().map_or((false, None), |chat| (chat.is_quick, chat.low));
+                Some(IslandView { chat: true, is_called, low, ..head.unwrap_or_default() })
             } else if control_on == Some(n) {
                 control.map(|pill| control_view(facts, pill))
             } else if let Some(pill) = &pill {

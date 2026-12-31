@@ -235,7 +235,17 @@ async fn set_off(
 ) -> Result<(Agreed, Vec<(Agreed, Workflow)>), OpError> {
     let (ctx, own) = (bridge.ctx()?, routine.clone());
     let own = blocking(move || agreed::of_routine(&ctx, &own)).await?;
-    let followers = full_followers(bridge, service, project_of(routine), &Trigger::Routine(routine.id.clone())).await?;
+    let mut followers = full_followers(bridge, service, project_of(routine), &Trigger::Routine(routine.id.clone())).await?;
+    if let RoutineTarget::Workflow { workflow_id, .. } = &routine.target
+        && let Some(workflow) = service.workflows.store.get(workflow_id)
+    {
+        // The one it starts itself: its steps ask for the consent of the workflow.
+        let (ctx, its) = (bridge.ctx()?, workflow.clone());
+        let agreed = blocking(move || agreed::of_workflow(&ctx, &its)).await?;
+        if !agreed.full_access.is_empty() && followers.iter().all(|(_, known)| known.id != workflow.id) {
+            followers.push((agreed, workflow));
+        }
+    }
     Ok((own, followers))
 }
 

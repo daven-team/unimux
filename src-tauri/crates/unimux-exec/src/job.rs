@@ -5,15 +5,11 @@
 use std::io;
 use std::process::Child;
 
-use windows::Win32::Foundation::{CloseHandle, HANDLE};
-use windows::Win32::System::Diagnostics::ToolHelp::{
-    CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
-};
+use windows::Win32::Foundation::{CloseHandle, HANDLE, NTSTATUS};
 use windows::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
     JobObjectExtendedLimitInformation, SetInformationJobObject, TerminateJobObject,
 };
-use windows::Win32::System::Threading::{OpenThread, ResumeThread, THREAD_SUSPEND_RESUME};
 
 pub struct Job(HANDLE);
 
@@ -69,25 +65,56 @@ impl Drop for Job {
     }
 }
 
-/// Resumes every thread of a process created suspended.
-pub fn resume_process(pid: u32) {
-    // SAFETY: a thread snapshot walked with the documented calls; handles are closed.
-    unsafe {
-        let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0) else { return };
-        let mut entry = THREADENTRY32 { dwSize: std::mem::size_of::<THREADENTRY32>() as u32, ..Default::default() };
-        if Thread32First(snap, &mut entry).is_ok() {
-            loop {
-                if entry.th32OwnerProcessID == pid
-                    && let Ok(thread) = OpenThread(THREAD_SUSPEND_RESUME, false, entry.th32ThreadID)
-                {
-                    ResumeThread(thread);
-                    let _ = CloseHandle(thread);
-                }
-                if Thread32Next(snap, &mut entry).is_err() {
-                    break;
-                }
+// The windows crate has no entry for it.
+#[link(name = "ntdll")]
+unsafe extern "system" {
+    fn NtResumeProcess(process: HANDLE) -> NTSTATUS;
+}
+
+/// Resumes a process created suspended. By its handle: a look for its threads goes through every thread of the system, one look
+/// at a time in all programs, and on a busy computer that took seconds for each git command.
+pub fn resume_process(process: std::os::windows::io::RawHandle) -> io::Result<()> {
+    // SAFETY: the caller passes the handle of a child it still owns.
+    unsafe { NtResumeProcess(HANDLE(process)).ok().map_err(io::Error::other) }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::windows::{io::AsRawHandle, process::CommandExt};
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+
+    use windows::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD};
+
+    use super::*;
+
+    #[test]
+    fn a_program_is_resumed_without_a_look_at_every_thread_of_the_system() {
+        let quickest = |act: &dyn Fn() -> Duration| (0..5).map(|_| act()).min().unwrap();
+        let a_look = quickest(&|| {
+            let start = Instant::now();
+            // SAFETY: a snapshot of our own, closed here.
+            unsafe {
+                let look = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0).unwrap();
+                let took = start.elapsed();
+                let _ = CloseHandle(look);
+                took
             }
-        }
-        let _ = CloseHandle(snap);
+        });
+        let resuming = quickest(&|| {
+            let mut child = Command::new("cmd.exe")
+                .args(["/d", "/c", "exit 7"])
+                .stdin(Stdio::null())
+                .creation_flags(crate::CREATE_NO_WINDOW | crate::CREATE_SUSPENDED)
+                .spawn()
+                .unwrap();
+            let start = Instant::now();
+            resume_process(child.as_raw_handle()).unwrap();
+            let took = start.elapsed();
+            assert_eq!(child.wait().unwrap().code(), Some(7), "it runs");
+            took
+        });
+        assert!(resuming < a_look, "{resuming:?}, a look at the threads {a_look:?}");
+        assert!(resume_process(std::ptr::null_mut()).is_err());
     }
 }

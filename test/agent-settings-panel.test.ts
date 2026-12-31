@@ -203,7 +203,7 @@ describe('the agent of the user', () => {
     expect(shownRows()).toEqual({
       Work: ['Model: Default model', 'Permissions: Asks', 'At the limit: Asks'],
       'Who it is': ['Name and look', 'Instructions', 'Skills: 1', 'First tasks: 2'],
-      'Day to day': ['Automations: 1', 'Voice: Default', 'Notifications', 'Show results of threads', 'Usage, 30 days: 1.2M'],
+      'Day to day': ['Automations: 1', 'Files', 'Voice: Default', 'Notifications', 'Show results of threads', 'Usage, 30 days: 1.2M'],
       'This chat': ['More'],
     });
     expect(q('agent-panel').querySelector('.ui-button--primary')).toBeNull();
@@ -443,7 +443,8 @@ describe('the agent of the user', () => {
     await chat(OWN);
     await click(q('agent-panel-instructions'));
     await typeInto(field('instructions'), 'An hour of work');
-    remove.mockImplementation(async () => { files = []; return { ok: true }; });
+    window.mc.chat.removalFacts = vi.fn(async () => ({ ok: true as const, facts: { plan: 'p', projects: [], routines: [], workflows: [], paused: [], groups: [], providers: [], worktrees: [], chats: 0, archived: 0, working: 0, asking: 0, queued: 0, files: 0, bytes: 0, waits: 0, cards: 0 } }));
+    window.mc.chat.removeForGood = vi.fn(async () => { files = []; return { ok: true as const, answer: { left: [] } }; });
     const { removeAgent } = await load('catalog/agentRemoval');
     await act(async () => { expect(await removeAgent(OWN, async () => true)).toBe(true); });
     await changed();
@@ -869,7 +870,7 @@ describe('the pages of the panel', () => {
     await click(q('agent-panel-bell'));
     expect(prefs(key)).toEqual({ speaker: 'm2', onLimit: 'resume', isQuiet: true });
     const rows = shownRows();
-    expect([rows.Work[2], rows['Day to day'][1]]).toEqual(['At the limit: Auto-resumes', 'Voice: Male 1']);
+    expect([rows.Work[2], rows['Day to day'][2]]).toEqual(['At the limit: Auto-resumes', 'Voice: Male 1']);
     await click(q('agent-panel-bell'));
     await go('voice');
     await click(q('agent-panel-voice-default'));

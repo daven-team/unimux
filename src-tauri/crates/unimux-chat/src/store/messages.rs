@@ -305,7 +305,6 @@ fn for_each_line(path: &Path, mut read: impl FnMut(u64, &[u8]) -> io::Result<boo
 
 #[cfg(test)]
 mod tests {
-    use std::process::Command;
 
     use super::*;
     use crate::adapter::Attachment;
@@ -531,7 +530,7 @@ mod tests {
             write(&dirs, &t, &events[older..], u64::MAX);
             let (before, bytes) = (all(&dirs, &t), on_disk(&dirs, &t));
             assert_eq!(before.len(), events.len());
-            let child = Command::new(std::env::current_exe().unwrap())
+            let child = unimux_exec::quiet(std::env::current_exe().unwrap())
                 .args(["--exact", "store::messages::tests::dies_while_a_message_goes", "--test-threads=1"])
                 .envs([(DIES_IN, dirs.root.as_os_str()), (DIES_AT, at.to_string().as_ref())])
                 .output()

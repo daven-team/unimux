@@ -232,6 +232,9 @@ function bringUp(isByKey: boolean, change: Partial<RightPanelStore>): void {
 
 /** The panel comes to the front where there is room for one only. One that was put away shows what was opened now, not its old tab. */
 export function raiseRight(isByKey = false): void {
+  const { page, view } = frameNow();
+  // The form that a page opened stands beside that page, and nothing of the work changes.
+  if (page !== null && view.isOpen && view.detail) { bringUp(isByKey, { pageLast: 'right' }); return; }
   // Beside SFTP the list of the hosts stands aside until it is called.
   useSftpStore.setState({ isPanelCalled: true });
   bringUp(isByKey, { last: 'right', ...(useRightPanel.getState().hidden && { hidden: null, tab: null, isStart: false }) });
@@ -245,9 +248,9 @@ function after(answer: boolean | Promise<boolean>, then: () => void): void {
 
 /** Shows a tab; a detail over the tabs goes first, asked about when something typed would be lost. */
 export function openRight(tab: RightTab, isByKey = false): void {
-  const { page } = frameNow();
+  const { page, view } = frameNow();
   // Beside a page there is the Library alone, for as long as that page is, and nothing of the work changes.
-  if (page !== null && tab === 'library') { setUi({ pageRight: page }); bringUp(isByKey, { pageLast: 'right' }); return; }
+  if (page !== null && tab === 'library') { after(!view.isOpen || closeDetail(), () => { setUi({ pageRight: page }); bringUp(isByKey, { pageLast: 'right' }); }); return; }
   if (page !== null) { setWorkTab(tab); return; }
   after(closeDetail(), () => {
     setWorkTab(tab);
@@ -265,8 +268,8 @@ export function setWorkTab(tab: RightTab): void {
 /** The X of the panel: closes what its head names, a detail or else the tabs. The other panel comes back when it had to wait. */
 export function closeRight(): void {
   const { page, view } = frameNow();
+  if (view.detail && (page === null || view.isOpen)) { void closeDetail(); return; }
   if (page !== null) { keepFocus(() => setUi({ pageRight: null })); return; }
-  if (view.detail) { void closeDetail(); return; }
   keepFocus(() => {
     const next = closeTabs({ ...useRightPanel.getState(), library: getS().libraryOpen });
     useRightPanel.setState(({ grown }) => ({ tab: next.tab, hidden: null, isStart: false, grown: grown !== null && grown === browserKey(useRightPanel.getState().chatId ?? '') ? null : grown }));
@@ -394,7 +397,7 @@ export function closeDetail(owner = frameNow().view.detail?.owner): boolean | Pr
   };
   if (!hasUnsaved(detail.owner)) { close(); return true; }
   // The question is about something that can be seen.
-  unhide();
+  if (frameNow().page === null) unhide();
   return (hooks.get(detail.owner)?.ask ?? askToDrop)().then((yes) => {
     // Another one took its place while the question was open.
     if (yes && useRightPanel.getState().details[detail.owner] === detail) close();
@@ -437,8 +440,8 @@ export function isTypingInRight(): boolean {
 /** Whether something that opens on its own has to wait: the user is writing in the panel, or has a detail in it. */
 export function isRightTaken(): boolean {
   const { page, view } = frameNow();
-  // Beside a page only the Library is opened.
-  return isTypingInRight() || (view.detail !== null && page === null);
+  // Beside a page the detail of the work is out of sight.
+  return isTypingInRight() || (view.detail !== null && (page === null || view.isOpen));
 }
 
 /** Before the work that came to the front asks whether the user is typing somewhere: a field in the detail of the work that

@@ -55,6 +55,7 @@ use crate::files::made::Change;
 use crate::footprint;
 use crate::handoff::{HandoffCommand, PendingBranch, TerminalHandoff, hand_over_allowed, still_ends_at, with_packet};
 use crate::ids::{ItemId, MediaId, RequestId, ThreadId, TurnId};
+use crate::made::Made;
 use crate::media::{MediaOwner, MediaPlace, MediaStore, NO_PICTURES, for_agent, without_pictures};
 use crate::models::ModelsOf;
 use crate::notices;
@@ -215,6 +216,10 @@ pub(crate) enum Cmd {
     Discard {
         reply: Reply<bool>,
     },
+    /// After [`Cmd::Close`]: the thread is removed for good. The actor ends and holds none of its files when the answer comes.
+    Leave {
+        reply: Reply<()>,
+    },
     /// A terminal cell takes the conversation over.
     HandOver {
         reply: Reply<Result<TerminalHandoff, ChatError>>,
@@ -266,6 +271,12 @@ pub(crate) enum Cmd {
     /// "Stop all agents" in a thread that no agent started: what it does for others ends ([`Actor::drops_messages`]). The reply:
     /// whether there was something.
     StopForAgents {
+        reply: Reply<bool>,
+    },
+    /// The chat that sent these messages of agents wants no more of them ([`crate::service::ChatService::stop_helpers`]); the rest
+    /// of the work goes on. The reply: whether there was something.
+    StopMessages {
+        ids: Vec<String>,
         reply: Reply<bool>,
     },
     /// The thread took the message `id` of another agent ([`crate::talk::OwedState::Sending`]).
@@ -326,6 +337,8 @@ pub(crate) enum Cmd {
     /// "Stop all agents": like `Close`; answers whether a session was live, or only starting (`starting`, which the actor sets).
     StopByUser {
         starting: bool,
+        /// Whoever waits for an answer hears of the stop. Else nobody does: that would only start the next agent.
+        is_told: bool,
         reply: Reply<bool>,
     },
     /// App exit: deny approvals, end an open turn `interrupted`, stop the session and write the log.
@@ -661,6 +674,8 @@ struct OpenTurn {
     owes: Vec<String>,
     /// A message of another agent began it, not an answer to this one.
     is_for_agent: bool,
+    /// The files it made or changed, for the agent that asked for it.
+    made: Made,
     /// The pictures and files the turn shows.
     shown: Shown,
     next_item: u32,
@@ -1029,6 +1044,9 @@ impl Actor {
                     }
                 }
             };
+            if let Cmd::Leave { reply } = cmd {
+                return self.leave(reply);
+            }
             self.handle(cmd).await;
             self.after_command().await;
             if self.dormant() && self.try_exit() {
@@ -1074,6 +1092,18 @@ impl Actor {
             actors.remove(&self.thread);
         }
         true
+    }
+
+    /// Ends the actor and writes nothing any more: what it would write is deleted next.
+    fn leave(self, reply: Reply<()>) {
+        let shared = self.shared.clone();
+        let mut actors = shared.actors.lock();
+        if actors.get(&self.thread).is_some_and(|h| h.id == self.id) {
+            actors.remove(&self.thread);
+        }
+        drop(actors);
+        drop(self);
+        let _ = reply.send(());
     }
 
     /// Writes the log, then the file of the queue when it changed.
@@ -1219,18 +1249,32 @@ impl Actor {
                 }
                 let _ = reply.send(empty);
             }
+            // `run` takes it.
+            Cmd::Leave { reply } => drop(reply),
             Cmd::HandOver { reply } => {
                 let _ = reply.send(self.on_hand_over().await);
             }
-            Cmd::StopByUser { starting, reply } => {
+            Cmd::StopByUser { starting, is_told, reply } => {
                 let live = starting || self.adapter.is_some();
-                // Whoever waits for it hears nothing: that would only start the next agent.
-                self.drops_messages();
+                if !is_told {
+                    self.drops_messages();
+                }
                 self.on_close("stopped by the user").await;
                 let _ = reply.send(live);
             }
             Cmd::StopForAgents { reply } => {
                 let (had_messages, works) = self.drops_messages();
+                let mut replies = Vec::new();
+                if works {
+                    self.on_interrupt(false, &mut replies).await;
+                }
+                for reply in replies {
+                    let _ = reply.send(Ok(()));
+                }
+                let _ = reply.send(had_messages || works);
+            }
+            Cmd::StopMessages { ids, reply } => {
+                let (had_messages, works) = self.drops_some(&ids);
                 let mut replies = Vec::new();
                 if works {
                     self.on_interrupt(false, &mut replies).await;
@@ -1484,7 +1528,9 @@ impl Actor {
             Cmd::DeleteMessage { reply, .. } => {
                 let _ = reply.send(Err(messages::later()));
             }
-            Cmd::StopByUser { reply, .. } => self.deferred.push_back(Cmd::StopByUser { starting: true, reply }),
+            Cmd::StopByUser { is_told, reply, .. } => {
+                self.deferred.push_back(Cmd::StopByUser { starting: true, is_told, reply });
+            }
             Cmd::Rename { title, reply } => {
                 self.rename(title);
                 let _ = reply.send(());
@@ -3038,6 +3084,7 @@ impl Actor {
             self.emit(ThreadEvent::SessionEnded { reason: SessionEndReason::Closed });
         }
         self.claims.release(&session_id, &self.owner);
+        self.mark_thread(|t| t.adopted = true);
         self.phase = Phase::Down(ThreadStatus::Stopped);
         // The conversation goes on there, and nobody tells how full it gets.
         self.shared.set_context(&self.thread, None);
@@ -3238,6 +3285,7 @@ impl Actor {
             has_handed_over: false,
             owes: Vec::new(),
             is_for_agent: false,
+            made: Made::default(),
             shown: Shown::default(),
             next_item: 1,
             locals: HashMap::new(),
@@ -3305,7 +3353,10 @@ impl Actor {
             if matches!(status, TurnStatus::Failed { kind: FailKind::Limit, .. }) && automation_origin(turn.origin).is_none() {
                 self.shared.arm_by_itself(&thread, turn.has_user);
             }
-            let end = TurnEnd { thread, turn_id: turn.id, origin: turn.origin, status, last_text: turn.last_text };
+            let has_text = turn.last_text.as_ref().is_some_and(|text| !text.trim().is_empty());
+            let has_word =
+                has_text || turn.has_handed_over || thread.open_questions > 0 || self.shared.is_owed(&self.thread, &turn.id);
+            let end = TurnEnd { thread, turn_id: turn.id, origin: turn.origin, status, last_text: turn.last_text, has_word };
             self.shared.notify(|observer| observer.turn_ended(&end));
         }
         // The answers to what it asked may wait for its end.
@@ -4265,6 +4316,13 @@ impl Actor {
                 if matches!(media.origin, MediaOrigin::HandedOver | MediaOrigin::Generated | MediaOrigin::Answer) {
                     turn.shown.files.extend(media.source_path.clone());
                 }
+            }
+            // Only an agent that asked hears of them.
+            if !turn.owes.is_empty()
+                && (matches!(item.body, ItemBody::FileChange { .. }) || !item.body.media().is_empty())
+                && let Some(thread) = self.shared.index.get(&self.thread)
+            {
+                turn.made.note(item, &thread.cwd);
             }
         }
         // The thread goes on, or the user went on without the turn that met the limit.

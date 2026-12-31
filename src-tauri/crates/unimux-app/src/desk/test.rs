@@ -139,7 +139,8 @@ impl Test {
 
 /// `{ hold: { dock?, island? } }`, `{ sky: { monitors?, scale?, top?, mine?, idle? } }` (`mine`:
 /// a window of unimux is in front), `{ pick: row | null }`
-/// (the next menu does not open: this row of it is picked, or none), `{ take: true }`, `{ look: true }`, `{ run: "dock" | "island" | "island-1" | "island-2", script }` and `{ chat: true | false }`.
+/// (the next menu does not open: this row of it is picked, or none), `{ take: true }`, `{ look: true }`, `{ run: "dock" | "island" | "island-1" | "island-2", script }`, `{ chat: true | false }`
+/// and `{ quick: true }` (the key for a quick question is pressed).
 pub async fn bridge(
     app: &tauri::AppHandle,
     ctx: &std::sync::Arc<crate::context::AppContext>,
@@ -195,11 +196,16 @@ pub async fn bridge(
         }
         return Ok(Value::Null);
     }
+    if args.get("quick").is_some() {
+        super::quick_key::pressed(ctx);
+        return Ok(Value::Null);
+    }
     let look = |tell: tokio::sync::oneshot::Sender<Value>| {
         let all = Kind::ALL.map(|kind| (kind.label().trim_start_matches("desk-").to_string(), super::window::look(kind)));
         let _ = tell.send(all.into_iter().collect::<serde_json::Map<_, _>>().into());
     };
     let mut all = on_ui(app, look).await.unwrap_or_default();
     all["controlUp"] = json!(ctx.desk.test.is_control_up.load(std::sync::atomic::Ordering::Acquire));
+    all["quickKey"] = json!(ctx.desk.quick_key.key());
     Ok(all)
 }

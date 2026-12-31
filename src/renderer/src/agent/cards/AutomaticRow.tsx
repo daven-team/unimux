@@ -12,21 +12,37 @@ import { useExpanded } from './entries';
 import { useRowThread } from './threadContext';
 import { AttachedFiles } from './UserMessageRow';
 
+/** What an agent made for its answer, and where. */
+function Made({ files = [], more, branch }: Pick<MemberAnswer, 'files' | 'more' | 'branch'>) {
+  const { tr } = useI18n();
+  if (files.length === 0 && !branch) return null;
+  return (
+    <div className="chat-automatic__made">
+      {branch && <p>{tr('Gałąź: {branch}', { branch })}</p>}
+      {files.length > 0 && <ul aria-label={tr('Pliki')}>
+        {files.map(({ path, isDeleted }, i) => <li key={i}>{isDeleted ? `${path} (${tr('usunięty')})` : path}</li>)}
+        {!!more && <li>{tr('i jeszcze {n}', { n: more })}</li>}
+      </ul>}
+    </div>
+  );
+}
+
 function Answers({ members, nameOf }: { members: readonly MemberAnswer[]; nameOf: (name: string) => string }) {
   const { tr } = useI18n();
-  return members.map(({ name, text, isAnswer }, i) => (
+  return members.map(({ name, text, isAnswer, ...made }, i) => (
     <section key={i} className="chat-automatic__answer">
       <h3 className="chat-automatic__name">{nameOf(name)}</h3>
       {isAnswer ? <AssistantMarkdown text={text} streaming={false} /> : <p className="chat-automatic__none">{taskReason(text, tr)}</p>}
+      <Made {...made} />
     </section>
   ));
 }
 
 /** What other agents wrote; the line above names the one that is alone. */
 function Talk({ members }: { members: readonly MemberAnswer[] }) {
-  const [{ text, isAnswer }, ...more] = members;
+  const [{ text, isAnswer, ...made }, ...more] = members;
   if (more.length > 0) return <Answers members={members} nameOf={(name) => name} />;
-  return isAnswer ? <AssistantMarkdown text={text} streaming={false} /> : <p className="chat-automatic__none">{text}</p>;
+  return isAnswer ? <><AssistantMarkdown text={text} streaming={false} /><Made {...made} /></> : <p className="chat-automatic__none">{text}</p>;
 }
 
 /** The words of the tasks and messages a notice tells about, while unimux still has them; else the notice itself. */

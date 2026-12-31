@@ -37,6 +37,17 @@ export async function told(failure: Promise<string | null>): Promise<boolean> {
 /** Saves a routine and answers why it could not. */
 export const saveRoutine = (routine: Routine): Promise<string | null> => errorOf(() => window.mc.routines.save(routine), NOT_SAVED);
 
+/** The same, with the routine as the app keeps it now, for a form that stays open. */
+export async function saveRoutineHere(routine: Routine): Promise<{ error: string } | { routine: Routine | undefined }> {
+  let saved: Routine | undefined;
+  const error = await errorOf(async () => {
+    const answer = await window.mc.routines.save(routine);
+    saved = answer.routine;
+    return answer;
+  }, NOT_SAVED);
+  return error === null ? { routine: saved } : { error };
+}
+
 /** The routine of a row, without what the list adds to it. */
 export function routineOf({ nextRuns: _nextRuns, lastRun: _lastRun, ...routine }: RoutineView): Routine {
   return routine;

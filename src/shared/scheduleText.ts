@@ -89,6 +89,8 @@ const REASONS: Readonly<Record<string, MessageKey>> = {
   disabled: 'Wstrzymano tę automatyzację albo wszystkie.',
   checkScript: 'Skrypt sprawdzający nie zadziałał albo nie ma Twojej zgody.',
   interrupted: 'unimux zamknięto w trakcie.',
+  silent: 'Agent skończył bez słowa.',
+  stopped: 'Zatrzymano je w trakcie.',
   'Agent mode is off.': 'Tryb Agent jest wyłączony.',
 };
 

@@ -74,6 +74,8 @@ span.chat-file__path { padding-left: var(--space-4); }
 .chat-automatic { min-width: 0; }
 .chat-automatic__text { display: flex; flex-direction: column; gap: var(--space-5); min-width: 0; padding: var(--space-2) 0 var(--space-3); color: var(--text-secondary); }
 .chat-automatic__name { margin: 0 0 var(--space-2); color: var(--text-primary); font-size: var(--text-sm); font-weight: var(--weight-semibold); }
+.chat-automatic__made { display: flex; flex-direction: column; gap: var(--space-1); margin-top: var(--space-2); font-size: var(--text-sm); line-height: 1.5; overflow-wrap: anywhere; }
+.chat-automatic__made > * { margin: 0; padding: 0; list-style: none; }
 .chat-automatic__none { margin: 0; font-size: var(--text-sm); line-height: 1.5; overflow-wrap: anywhere; }
 .chat-work > .chat-step__pictures { margin-top: 0; }
 
@@ -135,7 +137,8 @@ div.chat-step-line__toggle { display: flex; align-items: center; min-height: var
 .chat-notice-line { color: var(--text-muted); font-size: var(--text-xs); text-align: center; }
 .chat-notice-line .ui-button { margin-left: var(--space-3); vertical-align: middle; }
 
-/* An agent made in the chat (MadeAgentCard.tsx). */
+/* An agent made in the chat (MadeAgentCard.tsx), or a team of them. */
+.chat-made-agents { display: flex; flex-wrap: wrap; gap: var(--space-3); min-width: 0; }
 .chat-made-agent.ui-card { flex-direction: row; }
 .chat-made-agent { align-items: center; gap: var(--space-5); width: fit-content; max-width: 100%; min-width: 260px; padding: var(--space-4) var(--space-5); }
 .chat-made-agent__name { flex: 1; min-width: 0; overflow: hidden; font-size: var(--text-md); font-weight: var(--weight-semibold); text-overflow: ellipsis; white-space: nowrap; }

@@ -1,14 +1,14 @@
 //! The program without anybody who ends it: the app died, and with it the other end of its stdin.
 
 use std::io::Write as _;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::{Duration, Instant};
 
 use unimux_voice::wire::{Answer, Ask, Asked, Told, frame, read};
 
 #[test]
 fn it_ends_when_its_stdin_closes_also_with_a_session_open() {
-    let mut program = Command::new(env!("CARGO_BIN_EXE_unimux-voice-fake"))
+    let mut program = unimux_exec::quiet(env!("CARGO_BIN_EXE_unimux-voice-fake"))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())

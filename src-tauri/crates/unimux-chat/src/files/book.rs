@@ -192,8 +192,8 @@ pub(crate) struct FileBook {
     /// The threads to read again.
     changed: Mutex<HashSet<ThreadId>>,
     pub(super) filed: Mutex<Option<FilesFile>>,
-    /// Held while a note of a thread is read and written.
-    notes: Mutex<()>,
+    /// Held while a note of a thread is read and written. The removed threads, of which nothing is noted any more.
+    notes: Mutex<HashSet<ThreadId>>,
     listener: Mutex<Option<FilesListener>>,
     /// Nobody asked for the list since it was told that it changed, or ever: another word would be one too many.
     is_told: AtomicBool,
@@ -242,7 +242,11 @@ impl FileBook {
     /// Notes what an agent did to the files of its project in a turn.
     pub fn note_made(&self, thread: &ThreadId, place: &MediaPlace, changes: &[Change]) {
         let new = {
-            let _held = self.notes.lock();
+            let removed = self.notes.lock();
+            // Its last turn ended as it was removed.
+            if removed.contains(thread) {
+                return;
+            }
             made::note(&self.dirs, thread, place, changes)
         };
         // One that the user took off the list is new again when the agent makes it again.
@@ -250,6 +254,25 @@ impl FileBook {
             new.unwrap_or_default().iter().map(|made| format!("{thread}/made/{}", made::hash_of(&made.path))).collect();
         self.show_again(&ids);
         self.thread_changed(thread);
+    }
+
+    /// Notes nothing of `thread` from now on: its folder is about to go.
+    pub fn stop_notes(&self, thread: &ThreadId) {
+        self.notes.lock().insert(thread.clone());
+    }
+
+    /// Takes the files of removed threads off the list and out of its folders.
+    pub fn forget_threads(&self, gone: &[ThreadId]) {
+        let is_of = |id: &str| parts_of(id).is_some_and(|(thread, _)| gone.contains(&thread));
+        // One that a newer unimux wrote stays as it is: its ids lead nowhere.
+        let _ = self.edit(|file| {
+            file.placed.retain(|id, _| !is_of(id));
+            file.hidden.retain(|id| !is_of(id));
+            Ok(())
+        });
+        for thread in gone {
+            self.thread_changed(thread);
+        }
     }
 
     /// Calls `work` with the rows as they are now.

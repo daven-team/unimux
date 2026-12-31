@@ -41,6 +41,7 @@ rusqlite.workspace = true
 sha1.workspace = true
 
 [dev-dependencies]
+unimux-exec.workspace = true
 # the tests add a slow SQL function that ignores sqlite3_interrupt (a statement stuck in one step)
 rusqlite = { workspace = true, features = ["functions"] }
 tempfile.workspace = true

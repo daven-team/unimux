@@ -66,6 +66,10 @@ pub const CANNOT_ASK: &str = "Nie mogę teraz zapytać Cię o zgodę, więc odrz
 
 /// This and the next two in `src/shared/messageMenuMessages.ts`.
 pub const DELETE_LATER: &str = "Agent jeszcze pracuje w tym czacie. Usuń wiadomość, gdy skończy.";
+/// An agent or a chat that goes for good takes nothing new.
+pub const BEING_REMOVED: &str = "Ten agent albo czat jest właśnie usuwany.";
+/// Why nothing is removed for good.
+pub const LIST_WAS_DAMAGED: &str = "Lista czatów była uszkodzona, więc nie wiadomo na pewno, co do kogo należy. Nic nie usunięto. Możesz zostawić czaty w archiwum.";
 pub const MESSAGE_GONE: &str = "Tej wiadomości nie ma już w czacie.";
 /// The 50 is `marks::MAX_PINS`.
 pub const TOO_MANY_PINS: &str = "W tym czacie jest już 50 przypiętych wiadomości. Odepnij którąś, aby przypiąć następną.";
@@ -157,6 +161,10 @@ pub const CODEX_CONFIG: &str = "Nie udało się odczytać pliku config.toml Code
 pub const STOP_NOT_CONFIRMED: &str =
     "Codex nie potwierdził zatrzymania i może dalej pracować w tle, dopóki działają inne czaty Codex.";
 
+/// In `src/shared/teamMessages.ts`.
+pub const REQUEST_LIMIT: &str =
+    "Agenci wykonali już tyle zadań, ile mogą dla jednej prośby ({n}). Napisz, jeśli mają pracować dalej.";
+
 /// Every key of the chat this module names.
 pub const CHAT_KEYS: &[&str] = &[
     CAP_REACHED,
@@ -186,6 +194,8 @@ pub const CHAT_KEYS: &[&str] = &[
     OPEN_THREADS,
     AGENT_UNREADABLE,
     PROJECT_REMOVED,
+    BEING_REMOVED,
+    LIST_WAS_DAMAGED,
     SESSION_EXPIRED,
     FOLDER_NOT_TRUSTED,
     FOLDER_UNTRUSTED,
@@ -245,6 +255,7 @@ mod tests {
             MCP_SERVER_HTTP,
             QUESTION_NOT_OPEN,
             STOP_NOT_CONFIRMED,
+            REQUEST_LIMIT,
         ];
         // A key without a row comes back as it is.
         for key in CHAT_KEYS.iter().copied().chain(others) {

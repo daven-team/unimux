@@ -28,7 +28,7 @@ export const SCRIPTS = [
   // verify-*.mjs (verify-workspace-ui.mjs is a module: capture-readme.mjs --verify runs it)
   ...['account-groups-ui', 'accounts-ui', 'agent-close', 'agent-defs', 'agent-prompt', 'auto-switch-ui', 'conv-export', 'conv-search', 'dashboard', 'dashboard-html', 'db-core', 'db-mysql-ui', 'db-pg-ui',
     'db-redis-ui', 'db-redis', 'db-sqlite-ui', 'dead-login-ui', 'detach-db', 'file-drop', 'first-login-ui', 'git-layout', 'grid-tabs', 'grid-templates',
-    'layout-ui', 'library', 'limits-rings', 'limits-ui', 'look', 'mcp-app', 'mcp-app-tools', 'mcp-cli', 'mcp-servers', 'mcp-team', 'mode-switch', 'notify-actions', 'prompt-queue', 'providers-page', 'rail-pins', 'safety-ui', 'settings-search', 'sftp-edit', 'sftp-path',
+    'layout-ui', 'library', 'limits-rings', 'limits-ui', 'look', 'mcp-app', 'mcp-app-tools', 'mcp-cli', 'mcp-servers', 'mcp-team', 'mode-switch', 'notify-actions', 'prompt-queue', 'providers-page', 'rail-pins', 'removal', 'safety-ui', 'settings-search', 'sftp-edit', 'sftp-path',
     'sftp-ui', 'sidebar-anchor', 'skills', 'ssh-bar', 'ssh-paths', 'ssh-ui', 'start-screen', 'status-ui', 'team-panel', 'team-stuck', 'threads-board', 'tree-ui',
     'update-wait', 'usage-page', 'waiting-ui'].map((name) => ({ file: `verify-${name}.mjs` })),
   // the acceptance checks of the wave 1 packages (the ones that compared with the TS reference left with it in R1)
@@ -94,6 +94,8 @@ export const SCRIPTS = [
   // The same fakes started by a routine, a workflow and an outside command.
   { file: 'verify-schedule.mjs', timeout: 15 },
   { file: 'verify-workflows.mjs' },
+  // An agent that leads others: the team by one question, the strip of who works, the answers and the limit of one message.
+  { file: 'verify-team.mjs', timeout: 5 },
   { file: 'verify-restart-work.mjs' },
   { file: 'verify-waits.mjs' },
   // W0-2.7: restart with existing 1.2.8 data (the seed and every scripts/restart-checks/<area>.mjs).

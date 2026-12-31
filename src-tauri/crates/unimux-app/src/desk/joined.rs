@@ -43,6 +43,11 @@ pub fn panel_height(free: f64) -> f64 {
     down((free - 2.0 * MARGIN).min(PANEL.1)).max(0.0)
 }
 
+/// The height of a panel around a page that is so high itself, at every scale: [`inside`] rounds against the page.
+pub fn panel_around(page: f64) -> f64 {
+    ((page + 2.0 * INSET + 2.0) / 4.0).ceil() * 4.0
+}
+
 /// The top and the bottom of a panel that opens now, from the top of the dock. `strip`: the place of the dock alone, `height`
 /// high and `base` of it standing still: the panel has its middle at the middle of that part.
 pub fn panel(strip: &Place, height: f64, base: f64) -> (f64, f64) {

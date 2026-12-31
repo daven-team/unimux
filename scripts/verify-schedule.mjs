@@ -5,19 +5,22 @@
 //   run now          the button starts one more run
 //   missed run once  after a start two days later the two missed times bring exactly one run
 //   limit wait       with the limit used up a run waits for its reset and then goes on
+//   webhook          a request with the token and `--run` start one in the same thread, a web page does not, and closed nothing answers
 // Prints `ok <phase>` for each and `verify-schedule: ok` at the end. Exit code 1 at the first phase that fails, or when the
-// real profile was touched. Takes about four minutes.
+// real profile was touched. Takes about five minutes.
 //
 //   npm run build:check
 //   node scripts/verify-schedule.mjs [--keep]
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:http';
+import { spawnSync } from 'node:child_process';
+import { guardEnv } from './cli-guard.mjs';
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { createServer, request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { removeScratch } from './app-env.mjs';
+import { removeScratch, scratchHome } from './app-env.mjs';
 import { pacedScenario, seedChatApp, startChatApp } from './chat-app.mjs';
 import { killAppTreeAndWait, quitApp, requireBuild } from './real-app.mjs';
-import { readText, realProfileMarkers, sleep, waitFor } from './tauri-app.mjs';
+import { appBinary, freePort, readText, realProfileMarkers, sleep, waitFor } from './tauri-app.mjs';
 import { tid, tidStart } from './testids.mjs';
 
 const js = JSON.stringify;
@@ -126,8 +129,8 @@ async function scheduledRun(run) {
   await run.ui.see(tid('dialog-routine'), 'the editor');
   await run.ui.fill('routine-prompt', PROMPT);
   await run.ui.choose('routine-agent', 'builtin:claude');
-  await run.ui.click(tid('routine-more'));
   await run.ui.fill('routine-name', NAME);
+  await run.ui.click(tid('routine-more'));
   await run.ui.choose('routine-timezone', 'UTC');
   assert((await run.ui.text(tid('automation-wakes')))?.includes('uses your subscription'), 'the dialog does not say what the first one costs');
   const due = Math.ceil((run.now() + EDIT_MS) / MINUTE) * MINUTE;
@@ -150,7 +153,7 @@ async function scheduledRun(run) {
 
   const thread = (await run.page.evaluate('window.mc.chat.list()')).find((t) => t.id === done.threadId);
   assert(thread, 'the thread of the run is not in the list');
-  assert(new RegExp(`^${NAME} \\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}$`).test(thread.title), `the thread is called "${thread.title}"`);
+  assert(thread.title === NAME, `the thread is called "${thread.title}"`);
   assert(thread.automation?.kind === 'routine' && thread.automation.routineId === id && thread.automation.runId === done.id, `the thread came from ${js(thread.automation)}`);
   const turn = readText(join(run.seed.dataDir, 'chat', 'threads', `${thread.id}.jsonl`)).split('\n').filter(Boolean).map((line) => JSON.parse(line).event).find((event) => event.type === 'turnStarted');
   assert(turn?.origin === 'routine', `the turn came from ${js(turn?.origin)}`);
@@ -163,7 +166,7 @@ async function runNow(run, id) {
   await run.ui.click(tid(`routine-run-${id}`));
   await run.status(id, ['running'], 'the run of the button', 30000);
   const runs = await run.completed(id, 2, 'the end of the run of the button');
-  assert(runs.length === 2 && runs[1].threadId !== runs[0].threadId, `the button brought ${js(runs)}`);
+  assert(runs.length === 2 && runs[1].threadId === runs[0].threadId, `the button did not go on in the thread: ${js(runs)}`);
   await waitFor(run.page, `document.querySelectorAll(${js(tidStart('routine-history-run-'))}).length === 2`, 10000, 'both runs in the history');
 }
 
@@ -204,6 +207,49 @@ async function limitWait(run, id, usage) {
   assert(done.threadId && done.startedAt >= waiting.resumeAt, `the run started at ${done.startedAt}, before the reset at ${waiting.resumeAt}`);
 }
 
+/** A script starts one through its address or with a command; a web page does not, and nothing answers once unimux is closed. */
+async function webhook(run) {
+  const port = await freePort();
+  await run.page.evaluate(`window.__mc.useStore.getState().update((st) => ({ ...st, settings: { ...st.settings, webhookPort: ${port} } }))`);
+  const draft = { id: '', name: 'Hook', enabled: true, target: { kind: 'agent', agentRef: 'builtin:claude', projectId: run.seed.projectId }, prompt: PROMPT, schedule: { kind: 'webhook' }, oneThread: true, quiet: false };
+  const saved = await run.page.evaluate(`window.mc.routines.save(${js(draft)})`);
+  assert(saved.ok && saved.routine.hookToken === undefined, `the answer of a save: ${js(Object.keys(saved.routine ?? saved))}`);
+  const { id } = saved.routine;
+  const portFile = join(run.seed.dataDir, 'hooks', 'webhook.port');
+  await waitUntil(() => existsSync(portFile) && JSON.parse(readText(portFile)).port === port, 'the listener');
+  const at = await run.page.evaluate(`window.mc.routines.hook(${js(id)})`);
+  assert(at.ok && at.url === `http://127.0.0.1:${port}/run/${id}`, `the address is ${at.url}`);
+  const send = (headers, body = 'build 42 is red') => new Promise((resolve, reject) => {
+    const req = request(at.url, { method: 'POST', headers }, (res) => { res.resume(); res.on('end', () => resolve(res.statusCode)); });
+    req.on('error', reject);
+    req.end(body);
+  });
+  const authorization = `Bearer ${at.token}`;
+  assert(await send({ authorization, origin: 'https://example.com' }) === 403, 'a web page got through');
+  assert(await send({ authorization, host: `example.com:${port}` }) === 403, 'a bent name got through');
+  assert(await send({}) === 401, 'nobody asked for the token');
+  assert((await run.history(id)).length === 0, 'a refused request started something');
+  assert(await send({ authorization }) === 202, 'a script with the token was refused');
+  await run.completed(id, 1, 'the run of the request');
+  const command = () => spawnSync(appBinary(), ['--run', id], { env: guardEnv({ ...process.env, ...scratchHome(run.seed.scratch).env, MC_DATA_DIR: run.seed.dataDir }), encoding: 'utf8', windowsHide: true, timeout: 20000 }).status;
+  assert(command() === 0, 'the command did not start it');
+  const runs = await run.completed(id, 2, 'the run of the command');
+  assert(runs[0].threadId === runs[1].threadId, 'the runs have different threads');
+  await run.quit();
+  assert(!existsSync(portFile), 'the file with the port is still there');
+  assert(command() === 3, 'the command says something else once unimux is closed');
+  const log = join(run.seed.dataDir, 'crash.log');
+  assert(!existsSync(log) || !readText(log).includes(at.token), 'the log has the token');
+}
+
+async function waitUntil(isDone, label, timeoutMs = 15000) {
+  const until = Date.now() + timeoutMs;
+  while (!isDone()) {
+    assert(Date.now() < until, `no ${label}`);
+    await sleep(100);
+  }
+}
+
 async function main() {
   requireBuild();
   const markers = realProfileMarkers().join('\n');
@@ -225,7 +271,7 @@ async function main() {
     await phase('run now', () => runNow(run, id));
     await phase('missed run once', () => missedRunOnce(run, id, usage));
     await phase('limit wait', () => limitWait(run, id, usage));
-    await run.quit();
+    await phase('webhook', () => webhook(run));
     current = 'real profile';
     const after = realProfileMarkers().join('\n');
     assert(after === markers, `before:\n${markers}\nafter:\n${after}`);

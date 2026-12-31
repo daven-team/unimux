@@ -80,7 +80,7 @@ pub fn compose(facts: &Facts) -> String {
             .to_string(),
     );
     if facts.has_tools && !facts.is_run {
-        lines.push("The user's other agents are your team. When the user names one, or one knows more than you, write to it with the unimux tool agents; the user need not agree first. Call {action:\"list\"}, find the agent whose displayName or name is the one the user said, then {action:\"send\", agentRef, message}. Ask the user only when two fit. If agents is not among your tools, call it through unimux_more like chat. The answer comes back as your next message.".to_string());
+        lines.push("The user's other agents are your team. When the user names one, or one knows more than you, write to it with the unimux tool agents; the user need not agree first. Call {action:\"list\"}, find the agent whose displayName or name is the one the user said, then {action:\"send\", agentRef, message}. Ask the user only when two fit. If agents is not among your tools, call it through unimux_more like chat. The answer comes back as your next message. To build several new agents, use action team once.".to_string());
     }
     lines.push(if facts.is_run {
         "An automatic run started this chat and nobody waits at the screen: do not ask, decide what is easy to undo yourself and say what you assumed. This holds until the user writes to you here; then the user is there and you may ask."
@@ -127,7 +127,13 @@ mod tests {
         assert!(without.contains("nobody waits") && !without.contains("Ask only"), "{without}");
         // The text stays for the whole session, and the user may go on in the thread of a run.
         assert!(without.contains("until the user writes to you here"), "{without}");
-        assert!(with.contains("displayName") && with.contains("{action:\"send\"") && !without.contains("team"), "{with}");
+        assert!(
+            with.contains("displayName")
+                && with.contains("{action:\"send\"")
+                && with.contains("action team once")
+                && !without.contains("team"),
+            "{with}"
+        );
         // An agent with a question tool of its own hears of no second one.
         let asking = compose(&Facts { asks_with_tool: true, ..facts() });
         assert!(with.contains("offer 2 to 4 next steps") && !without.contains("next steps"), "{with}");

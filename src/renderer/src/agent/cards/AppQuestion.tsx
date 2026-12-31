@@ -7,6 +7,7 @@ import { toldHeading } from '../../../../shared/mcpApp';
 import { formatBytes } from '../../../../shared/sftpView';
 import { DiffLines, useUnifiedDiff } from '../../components/DiffLines';
 import { InputFields } from '../../components/InputFields';
+import { TeamAgents } from '../../components/TeamAgents';
 import { visibleText } from '../../dashboard/scriptText';
 import { useI18n } from '../../i18n';
 import { CodeBox } from '../../ui/CodeBox';
@@ -109,7 +110,7 @@ export function describedIds(app: AppAsk, moreId: string, tr: Tr): string | unde
 /** `moreId`: the element with the other questions; the ids of the other parts begin with it ({@link describedIds}). */
 export function AppQuestion({ app, moreId }: { app: AppAsk; moreId?: string }) {
   const { tr } = useI18n();
-  const { titleKey, params, lines, notes = [], files = [], diff, prompt } = app;
+  const { titleKey, params, lines, notes = [], files = [], diff, prompt, agents } = app;
   const input = useMemo(() => app.input ?? {}, [app]);
   const command = commandOf({ key: titleKey, params }, input);
   const rest = useMemo(() => restOf(app, input), [app, input]);
@@ -125,6 +126,7 @@ export function AppQuestion({ app, moreId }: { app: AppAsk; moreId?: string }) {
       )}
       {notes.map((note, i) => <div key={i} id={moreId && `${moreId}-note${i}`} className="chat-request__text">{visibleText(tr(note.key as MessageKey, note.params))}</div>)}
       {diff && <Diff text={diff} />}
+      {agents && <TeamAgents agents={agents} />}
       {prompt && (
         <div>
           <div className="chat-request__label">{tr(toldHeading(titleKey))}</div>

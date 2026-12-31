@@ -1,6 +1,7 @@
 import { useContext } from 'react';
 import type { SubagentStatus } from '../../../../shared/chatEvents';
 import type { MessageKey } from '../../../../shared/i18n';
+import { Words } from '../../ui/Words';
 import { useI18n } from '../../i18n';
 import { Card } from '../../ui/Card';
 import { Badge } from '../../ui/Badge';
@@ -26,7 +27,7 @@ export function SubagentCard({ entry: { item, streaming } }: CardProps<'subagent
         {streaming && item.status === 'running' && <Spinner size={12} />}
         {status && !isRefused && <Badge tone={status.tone}>{tr(status.text)}</Badge>}
       </div>
-      {item.description && <div className="chat-subagent__text" tabIndex={0}>{item.description}</div>}
+      {item.description && <div className="chat-subagent__text" tabIndex={0}><Words text={item.description} /></div>}
     </Card>
   );
 }

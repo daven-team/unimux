@@ -12,7 +12,7 @@
 //
 // --exercise (check build only): while the app runs like that, a Claude, a Codex and an ACP agent (the fake providers) each
 // answer a message, none of the processes the app started may show a window, and the helper modes of the exe (`--notify`,
-// `--mcp-stdio-bridge`) start without a console and standard handles too.
+// `--run`, `--mcp-stdio-bridge`) start without a console and standard handles too.
 // Usage: node scripts/smoke-start.mjs [exe] [--ci] [--exercise] | node scripts/smoke-start.mjs --install [setup.exe] --ci
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -274,6 +274,7 @@ async function runExercise({ projectId, port }) {
     page.close();
   }
   await exerciseHelper('--notify without a running wait', '--notify 00000000-0000-4000-8000-000000000000');
+  await exerciseHelper('--run of an unknown automation', '--run 00000000-0000-4000-8000-000000000000');
   await exerciseHelper('--mcp-stdio-bridge with null handles', `--mcp-stdio-bridge "${join(scratch, 'missing.json')}"`);
   checkPrograms();
 }

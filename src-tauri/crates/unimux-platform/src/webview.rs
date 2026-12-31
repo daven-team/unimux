@@ -136,7 +136,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path().join("locked");
         fs::create_dir_all(&dir).unwrap();
-        let icacls = |args: &[&str]| std::process::Command::new("icacls").arg(&dir).args(args).output().unwrap().status;
+        let icacls = |args: &[&str]| unimux_exec::quiet("icacls").arg(&dir).args(args).output().unwrap().status;
         assert!(icacls(&["/deny", "*S-1-1-0:(W)"]).success());
         let result = check_folder(&dir);
         assert!(icacls(&["/remove:d", "*S-1-1-0"]).success());
@@ -152,7 +152,7 @@ mod tests {
         let dir = tmp.path().join("webview2");
         let profile = dir.join("EBWebView");
         fs::create_dir_all(&profile).unwrap();
-        let icacls = |args: &[&str]| std::process::Command::new("icacls").arg(&profile).args(args).output().unwrap().status;
+        let icacls = |args: &[&str]| unimux_exec::quiet("icacls").arg(&profile).args(args).output().unwrap().status;
         assert!(icacls(&["/deny", "*S-1-1-0:(W)"]).success());
         let result = check_folder(&dir);
         assert!(icacls(&["/remove:d", "*S-1-1-0"]).success());
@@ -168,7 +168,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path().join("webview2");
         fs::create_dir_all(&dir).unwrap();
-        let icacls = |args: &[&str]| std::process::Command::new("icacls").arg(&dir).args(args).output().unwrap().status;
+        let icacls = |args: &[&str]| unimux_exec::quiet("icacls").arg(&dir).args(args).output().unwrap().status;
         // AD: append data, on a folder the right to create subfolders.
         assert!(icacls(&["/deny", "*S-1-1-0:(AD)"]).success());
         let result = check_folder(&dir);

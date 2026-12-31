@@ -1067,7 +1067,7 @@ async fn publish(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
 #[cfg(test)]
 mod tests {
     use std::path::{Path, PathBuf};
-    use std::process::{Command, Stdio};
+    use std::process::Stdio;
     use std::sync::Arc;
     use std::time::Duration;
 
@@ -1088,7 +1088,7 @@ mod tests {
     }
 
     fn sh(cwd: &Path, args: &[&str]) -> String {
-        let out = Command::new("git").args(args).current_dir(cwd).stdin(Stdio::null()).output().expect("git");
+        let out = unimux_exec::quiet("git").args(args).current_dir(cwd).stdin(Stdio::null()).output().expect("git");
         assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
         String::from_utf8_lossy(&out.stdout).into_owned()
     }
@@ -1278,7 +1278,8 @@ mod tests {
         assert_eq!(q["actionKey"], "wysłać (push) zmiany z {target}");
         lab.bridge.dialogs.answer_confirm(q["id"].as_str().unwrap(), false);
         assert_eq!(running.await.unwrap(), Ok(json!({ "denied": true })));
-        let refs = Command::new("git").args(["rev-parse", "--verify", "--quiet", "main"]).current_dir(&bare).output().unwrap();
+        let refs =
+            unimux_exec::quiet("git").args(["rev-parse", "--verify", "--quiet", "main"]).current_dir(&bare).output().unwrap();
         assert!(!refs.status.success(), "nothing reached the remote");
         let events = lab.ctx.state.get()["automation"]["events"].clone();
         assert_eq!(events[0]["action"], "app_denied", "{events}");
@@ -1511,7 +1512,8 @@ mod tests {
             .unwrap_err()
             .describe();
         assert!(e.contains("Unrecognized key") && e.contains("path"), "{e}");
-        let refs = Command::new("git").args(["rev-parse", "--verify", "--quiet", "mc/x"]).current_dir(&bare).output().unwrap();
+        let refs =
+            unimux_exec::quiet("git").args(["rev-parse", "--verify", "--quiet", "mc/x"]).current_dir(&bare).output().unwrap();
         assert!(!refs.status.success(), "nothing reached the remote");
     }
 

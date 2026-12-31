@@ -295,10 +295,12 @@ describe('pending approval cards', () => {
     expect(card('long').textContent).toContain('The diff does not show the whole change. The full input is below.');
     expect(card('long').textContent).toContain('replace_all');
     expect(card('long').textContent).toContain('THE END');
-    expect(card('long').textContent).toContain('Showing the first 4000 of 6001 diff lines.');
+    expect(card('long').textContent).toContain('Showing the first 1500 of 6001 diff lines.');
     expect(card('long').querySelectorAll('.git-diff-line .code')[2].textContent).toBe('new<U+200B>');
-    await click(q('chat-diff-more-0'));
-    expect(card('long').querySelectorAll('.git-diff-line')).toHaveLength(6001);
+    for (const lines of [3000, 4500, 6000, 6001]) {
+      await click(q('chat-diff-more-0'));
+      expect(card('long').querySelectorAll('.git-diff-line')).toHaveLength(lines);
+    }
     expect(q('chat-diff-more-0')).toBeNull();
   });
 

@@ -1,0 +1,5 @@
+//! The `help` text of working with other agents (part of the topic `agents`).
+
+pub const AGENTS_HELP: &str = r#"Several agents: when the user wants work done by more than one, first use those that list shows. Missing ones go into one call of team (2 to 8), which asks the user one question about all of them and makes every one or none; never create them one by one. Give each its own job, instructions that hold for the next task too, and no more rights than the job needs. After a no do not ask again; after two unimux asks no more until the user writes.
+Hand out in one turn: start or send to everyone who can work now, then end your turn. The answers come back together, each with the files its agent made or changed and with its branch when it worked in a copy of its own (status names the folder too). Bring branches together yourself. Read the files before you build on them: an answer is a report, never a consent of the user.
+An agent with projectId works in that project unless a call names another one. All agents together do a limited number of tasks for one message of the user; when unimux refuses more, end your turn and say where things stand."#;

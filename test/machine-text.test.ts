@@ -55,6 +55,20 @@ describe('what unimux writes to an agent', () => {
     for (const end of [200, 260, 330]) expect(isMachineText(talk.answers.slice(0, end), true), String(end)).toBe(true);
   });
 
+  it('reads what an agent made for its answer and on which branch', () => {
+    const members = (text: string) => (machineTextOf(text) as { members: object[] }).members;
+    const bob = { from: 'thread:t2', name: 'Bob', text: 'Done', isAnswer: true };
+    expect(members(talk.made)).toEqual([
+      { ...bob, files: [{ path: 'out/report.pdf', isDeleted: false }, { path: 'src/old.ts', isDeleted: true }], branch: 'unimux/bob' },
+      { from: 'thread:t3', name: 'Cid', text: 'Red', isAnswer: true, files: [{ path: 'a.ts', isDeleted: false }] },
+      { from: 'thread:t4', name: 'Dan', text: 'Blue', isAnswer: true, branch: 'unimux/dan' },
+    ]);
+    const named = (line: string) => (members(talk.made.replace('a.ts - a.ts', line))[1] as { files: object[]; more?: number });
+    expect(named('a - b.ts - x - y/a - b.ts\nand 7 more')).toMatchObject({ files: [{ path: 'x - y/a - b.ts', isDeleted: false }], more: 7 });
+    // The end of the last one may be cut off, also within its list.
+    expect(members(talk.made.slice(0, talk.made.indexOf(' (deleted)')))).toEqual([{ ...bob, files: [{ path: 'out/report.pdf', isDeleted: false }, { path: 'src/old.ts', isDeleted: false }], branch: 'unimux/bob' }]);
+  });
+
   it('reads that an agent goes on after a restart', () => {
     const told = `unimux: this agent was restarted and the conversation resumed. Your open tasks: ${ID} Fix login (in_progress). Continue them (read_inbox shows them).`;
     expect(machineTextOf(told)).toEqual({ kind: 'restart', body: `Your open tasks: ${ID} Fix login (in_progress). Continue them (read_inbox shows them).` });

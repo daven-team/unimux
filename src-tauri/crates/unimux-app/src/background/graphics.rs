@@ -12,16 +12,20 @@ use crate::context::AppContext;
 const TROUBLE: [(usize, u64); 2] = [(3, 60_000), (6, 30 * 60_000)];
 
 #[derive(Debug, Default)]
-pub struct Exits(VecDeque<u64>);
+pub struct Exits {
+    at: VecDeque<u64>,
+    /// Somebody writes it down right now ([`note`]).
+    is_noting: bool,
+}
 
 impl Exits {
     /// One more end at `now`; true when there were too many.
     pub fn add(&mut self, now: u64) -> bool {
-        self.0.push_back(now);
-        let within = |ms: u64| self.0.iter().filter(|at| now.saturating_sub(**at) < ms).count();
+        self.at.push_back(now);
+        let within = |ms: u64| self.at.iter().filter(|at| now.saturating_sub(**at) < ms).count();
         let is_trouble = TROUBLE.into_iter().any(|(count, ms)| within(ms) >= count);
         let longest = TROUBLE.map(|(_, ms)| ms).into_iter().max().unwrap_or_default();
-        self.0.retain(|at| now.saturating_sub(*at) < longest);
+        self.at.retain(|at| now.saturating_sub(*at) < longest);
         is_trouble
     }
 }
@@ -34,21 +38,32 @@ pub fn exited(ctx: &Arc<AppContext>, exit_code: i32) {
     }
     let ctx = ctx.clone();
     // Not on the thread of the windows: it writes a file.
-    std::thread::spawn(move || {
-        if ctx.desk.store.behaviour().graphics.as_deref() == Some("off") {
-            return;
-        }
-        match ctx.desk.store.set(&json!({ "graphics": "off" })) {
-            Ok(_) => {
-                ctx.crash.warn("the next start does without the graphics card");
-                super::offer_restart(
-                    &ctx,
-                    "Karta graficzna sprawia kłopoty. Po ponownym uruchomieniu unimux obejdzie się bez niej.",
-                );
-            }
-            Err(e) => ctx.crash.warn(&e),
-        }
-    });
+    std::thread::spawn(move || note(&ctx));
+}
+
+/// Several ends at once are one trouble: whoever comes while the first one writes leaves it to them, and whoever comes later finds
+/// it written.
+fn note(ctx: &Arc<AppContext>) {
+    if std::mem::replace(&mut ctx.background.exits.lock().is_noting, true) {
+        return;
+    }
+    if is_new(ctx) {
+        ctx.crash.warn("the next start does without the graphics card");
+        super::offer_restart(ctx, "Karta graficzna sprawia kłopoty. Po ponownym uruchomieniu unimux obejdzie się bez niej.");
+    }
+    ctx.background.exits.lock().is_noting = false;
+}
+
+/// Writes that the next start does without the graphics card; false when that stood there already, or cannot be written.
+fn is_new(ctx: &AppContext) -> bool {
+    if ctx.desk.store.behaviour().graphics.as_deref() == Some("off") {
+        return false;
+    }
+    let written = ctx.desk.store.set(&json!({ "graphics": "off" }));
+    if let Err(e) = &written {
+        ctx.crash.warn(e);
+    }
+    written.is_ok()
 }
 
 #[cfg(test)]
@@ -67,6 +82,28 @@ mod tests {
         assert_eq!(trouble(&[0, 20_000, 60_000]), [false; 3], "the first is a minute old");
         assert_eq!(trouble(&[0, 5, 10, 15, 20, 25].map(|m| m * MINUTE)), [false, false, false, false, false, true]);
         assert_eq!(trouble(&[0, 7, 14, 21, 28, 35].map(|m| m * MINUTE)), [false; 6]);
+    }
+
+    #[tokio::test]
+    async fn ends_at_the_same_time_are_noted_once() {
+        for _ in 0..5 {
+            let (_dir, ctx, _router) = crate::cells::test_ctx_with(
+                unimux_core::dev_overrides::DevOverrides { offscreen: true, ..Default::default() },
+                json!({ "projects": [], "settings": { "language": "pl" } }),
+            );
+            let at_once = std::sync::Barrier::new(8);
+            std::thread::scope(|scope| {
+                for _ in 0..8 {
+                    scope.spawn(|| {
+                        at_once.wait();
+                        note(&ctx);
+                    });
+                }
+            });
+            assert_eq!(ctx.desk.store.behaviour().graphics.as_deref(), Some("off"));
+            assert_eq!(ctx.os.get().unwrap().recorder.as_ref().unwrap().toasts().len(), 1);
+            ctx.saver.stop();
+        }
     }
 
     #[tokio::test]

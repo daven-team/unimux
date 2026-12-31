@@ -1135,7 +1135,7 @@ pub(crate) mod tests {
         let comspec = std::env::var_os("ComSpec").unwrap_or_else(|| "cmd.exe".into());
         for path in hostile {
             let (raw, via_env) = editor_command_line("echo", &path).unwrap();
-            let mut cmd = std::process::Command::new(&comspec);
+            let mut cmd = unimux_exec::quiet(&comspec);
             cmd.raw_arg(&raw);
             if via_env {
                 cmd.env(EDITOR_PATH_VAR, &path);

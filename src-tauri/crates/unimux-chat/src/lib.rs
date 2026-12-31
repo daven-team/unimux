@@ -14,6 +14,7 @@ pub mod consents;
 pub mod content;
 pub mod diff;
 mod doing;
+pub mod erase;
 pub mod event;
 mod expired;
 pub mod factory;
@@ -23,6 +24,7 @@ pub mod handoff;
 pub mod hosts;
 pub mod ids;
 pub mod jsonrpc;
+pub mod made;
 #[cfg(test)]
 mod made_agent_tests;
 pub mod mains;
@@ -71,7 +73,7 @@ pub use marks::{ChatMarks, MarkPatch, MessageMark, Reaction};
 pub use models::{ModelsListener, ModelsOf, SavedModels};
 pub use orchestration::{AutomationOrigin, HandOut, SendDecision, SendInterceptor, ThreadObserver, TurnEnd, Withdrawal};
 pub use owing::AnswersDue;
-pub use removal::{RemovalFacts, RemovalLeft, RemovalTarget};
+pub use removal::{ChatPlan, NamedRow, RemovalAnswer, RemovalChoice, RemovalFacts, RemovalLeft, RemovalTarget};
 pub use resume::AccountWindows;
 pub use service::{
     ChatDeps, ChatService, LimitsListener, Refusal, RestartWhy, SessionClaims, StartingThread, ThreadsListener, WatchListener,

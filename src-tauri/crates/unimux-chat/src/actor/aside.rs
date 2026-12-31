@@ -12,6 +12,7 @@ use crate::answer_media::Shown;
 use crate::aside::{compact_failed, compact_unsure, compacted, is_compact_failure, is_compact_notice, shown_value, stopped};
 use crate::event::{Activity, ContextUse, FailKind, ItemBody, ThreadEvent, TurnOrigin, TurnStatus};
 use crate::ids::TurnId;
+use crate::made::Made;
 use crate::notices;
 use crate::policy::LiveState;
 use crate::service::unknown_thread;
@@ -147,6 +148,7 @@ impl Actor {
             has_handed_over: false,
             owes: Vec::new(),
             is_for_agent: false,
+            made: Made::default(),
             shown: Shown::default(),
             next_item: 1,
             locals: Default::default(),

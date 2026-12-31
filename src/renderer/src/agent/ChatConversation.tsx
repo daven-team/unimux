@@ -49,16 +49,18 @@ interface ChatConversationProps {
   onFirstSend(draft: DraftThread, input: UserInput, onOpen: (threadId: string) => void): Promise<string>;
   /** In a small window. */
   isCompact?: boolean;
+  /** Only the field to write in: nothing says who the agent is or what to begin with. */
+  isBare?: boolean;
   /** Stands in the place of the composer when nobody can write here. */
   closed?: ReactNode;
 }
 
-export function ChatConversation({ thread, draft, onFirstSend, isCompact = false, closed }: ChatConversationProps) {
+export function ChatConversation({ thread, draft, onFirstSend, isCompact = false, isBare = false, closed }: ChatConversationProps) {
   const threadId = thread?.id ?? null;
   return (
     <CompactChat value={isCompact}>
       <div className={isCompact ? 'chat-conversation chat-conversation--compact' : 'chat-conversation'}>
-        {thread ? <ThreadMessages thread={thread} /> : draft && <ChatStart key={draftKey(draft)} agentRef={draft.agentRef} provider={draft.provider} composerKey={draftKey(draft)} projectId={draft.projectId} />}
+        {isBare ? null : thread ? <ThreadMessages thread={thread} /> : draft && <ChatStart key={draftKey(draft)} agentRef={draft.agentRef} provider={draft.provider} composerKey={draftKey(draft)} projectId={draft.projectId} />}
         {closed ?? <Composer threadId={threadId} draft={draft} onFirstSend={(input, onOpen) => onFirstSend(draft!, input, onOpen)} />}
       </div>
     </CompactChat>

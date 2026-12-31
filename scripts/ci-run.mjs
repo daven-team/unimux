@@ -56,6 +56,22 @@ export async function findReleaseRun(api, repository, commit) {
   return null;
 }
 
+/** What GitHub writes at a job it found no machine for: nothing of it ran, and that says nothing about the commit. */
+const NO_MACHINE = /not acquired by Runner/i;
+
+/**
+ * Whether a run that is over failed only because GitHub had no machine for some of its jobs; then they are started again.
+ * `notesOf(job)` gives the annotations of a job. A job somebody cancelled looks the same but for them.
+ */
+export async function lacksOnlyMachines(jobs, notesOf) {
+  const bad = jobs.filter((job) => !['success', 'skipped'].includes(job.conclusion));
+  // `Checks` is red because of the others, not by itself.
+  const own = bad.filter((job) => job.name !== 'Checks');
+  if (own.length === 0 || own.some((job) => job.steps?.length)) return false;
+  for (const job of own) if (!(await notesOf(job)).some((note) => NO_MACHINE.test(note.message ?? ''))) return false;
+  return true;
+}
+
 /** Files that decide how the app is packed: the bundles are built in a pull request only when one of them changed. */
 const PACKAGING = [
   /^\.github\//, /^resources\//, /^package(-lock)?\.json$/, /^\.npmrc$/, /^vite\./,

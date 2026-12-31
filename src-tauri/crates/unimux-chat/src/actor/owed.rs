@@ -5,8 +5,9 @@ use std::sync::atomic::Ordering;
 use super::{Actor, OpenTurn, Parked, Phase, automation_origin};
 use crate::adapter::PermissionLevel;
 use crate::event::{NoticeLevel, TurnOrigin, TurnStatus};
+use crate::made::Made;
 use crate::notices::MESSAGE_DROPPED;
-use crate::talk::{Ending, Owed, OwedState, Talk, is_from_chat, message_id};
+use crate::talk::{Ending, Owed, OwedState, Talk, TalkRoot, is_from_chat, message_id};
 
 impl Actor {
     fn change_talk(&self, change: impl FnOnce(&mut Talk)) {
@@ -29,10 +30,11 @@ impl Actor {
             let is_answer = by_program.is_some() && is_from_chat(text) && message_id(text).is_none();
             // It works again, whoever wrote.
             talk.is_held &= is_answer;
-            let mut chain = None;
+            let (mut chain, mut root) = (None, None);
             for owed in talk.owed.iter_mut().filter(taken) {
                 owed.state = OwedState::Working;
                 chain = Some(owed.chain);
+                root = root.or_else(|| owed.root.clone());
                 ids.push(owed.id.clone());
             }
             talk.chain = match origin {
@@ -42,13 +44,20 @@ impl Actor {
                 _ if by_program.is_some() || is_alone => talk.chain,
                 _ => 0,
             };
+            // An answer, and what goes on alone, belong to what led to them; every other turn is a beginning.
+            let goes_on = is_answer || is_alone && by_program.is_none();
+            talk.root = root.or_else(|| talk.root.take().filter(|_| goes_on));
         });
         ids
     }
 
     /// The user wrote into the turn that runs.
     pub(super) fn owed_heard_user(&self) {
-        self.change_talk(|talk| (talk.chain, talk.is_held) = (0, false));
+        if let Some(turn) = &self.turn {
+            let root = TalkRoot { thread_id: self.thread.clone(), turn_id: turn.id.clone() };
+            self.shared.requests.lock().begins_again(&root);
+        }
+        self.change_talk(|talk| (talk.chain, talk.is_held, talk.root) = (0, false, None));
     }
 
     /// The user stopped the thread, or it goes on elsewhere: what it asked for starts nothing here until they write again. The
@@ -118,6 +127,19 @@ impl Actor {
         (!gone.is_empty(), self.turn.as_ref().is_some_and(|turn| turn.is_for_agent && !turn.has_user))
     }
 
+    /// The same for the messages `ids` alone: a chat that sent them wants no more of them.
+    pub(super) fn drops_some(&mut self, ids: &[String]) -> (bool, bool) {
+        let is_it = |text: &str| message_id(text).is_some_and(|id| ids.iter().any(|known| known == id));
+        let (gone, rest): (Vec<_>, Vec<_>) = self.queue.iter().cloned().partition(|m| is_it(&m.text));
+        if !gone.is_empty() {
+            self.set_queue(rest);
+        }
+        let is_for_them = |turn: &OpenTurn| {
+            turn.is_for_agent && !turn.has_user && !turn.owes.is_empty() && turn.owes.iter().all(|id| ids.contains(id))
+        };
+        (!gone.is_empty(), self.turn.as_ref().is_some_and(is_for_them))
+    }
+
     /// The turn ended. One that the end of unimux cuts off owes its answer until it goes on or the thread is closed.
     pub(super) fn owed_ends(&self, turn: &OpenTurn, status: &TurnStatus) {
         let is_cut_off = *status != TurnStatus::Completed && self.shared.shutting_down.load(Ordering::SeqCst);
@@ -125,10 +147,16 @@ impl Actor {
             return;
         }
         let asks_on = self.shared.is_owed(&self.thread, &turn.id);
-        let how = Ending::of_turn(status, turn.last_text.as_deref(), asks_on);
-        self.change_talk(|talk| {
-            talk.owed.iter_mut().filter(|o| turn.owes.contains(&o.id)).for_each(|o| o.ends(how.clone()));
-        });
+        let worktree = |thread| self.shared.index.get(thread).and_then(|t| t.worktree);
+        let (made, own) = (turn.made.clone().cut(), worktree(&self.thread));
+        let owed = self.shared.index.get(&self.thread).map(|t| t.talk.owed).unwrap_or_default();
+        for owed in owed.iter().filter(|o| turn.owes.contains(&o.id)) {
+            // Whoever works in the same folder has the files there.
+            let branch = own.as_ref().filter(|own| worktree(&owed.to).is_none_or(|other| other.path != own.path));
+            let made = Made { branch: branch.map(|own| own.branch.clone()), ..made.clone() };
+            let how = Ending::of_turn(status, turn.last_text.as_deref(), asks_on, &made);
+            self.change_talk(|talk| talk.owed.iter_mut().filter(|o| o.id == owed.id).for_each(|o| o.ends(how.clone())));
+        }
     }
 
     /// The queue changed: a message that waited and is gone without a turn was taken out.

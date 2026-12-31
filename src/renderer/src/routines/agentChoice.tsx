@@ -68,29 +68,39 @@ export function AgentSelect({ agents, value, onChange, testId }: ChoiceProps & {
 export type Who = { kind: 'agent'; agentRef: string } | { kind: 'cell'; profileId: string };
 
 const CELL = 'cell:';
+const FLOW = 'workflow:';
 
-/** Agents of a chat and the programs of a terminal cell in one list, each group under its name. */
-export function WhoSelect({ agents, value, onChange, testId }: { agents: readonly AgentEntry[] | null; value: Who; onChange: (who: Who) => void; testId: string }) {
+/** The flows a task with a clock can start instead of an agent; `chosen`: the one it starts now. */
+export interface FlowChoice { flows: readonly { id: string; name: string }[]; chosen: string | null; onChoose: (workflowId: string) => void }
+
+/** Agents of a chat and the programs of a terminal cell in one list, each group under its name; `flow` adds the flows. */
+export function WhoSelect({ agents, value, flow, onChange, testId }: { agents: readonly AgentEntry[] | null; value: Who; flow?: FlowChoice; onChange: (who: Who) => void; testId: string }) {
   const { tr } = useI18n();
   const settings = useStore((st) => st.s.settings);
   const all = useStore((st) => st.s.profiles);
   const profiles = all.filter(isAgentProfile);
   const named = agents?.map((entry) => namedAgent(entry, settings as ProviderNameSource)) ?? [];
-  const chosen = value.kind === 'agent' ? value.agentRef : CELL + value.profileId;
-  const isKnown = value.kind === 'agent' ? agents?.some(({ agentRef }) => agentRef === value.agentRef) : profiles.some(({ id }) => id === value.profileId);
+  const flowId = flow?.chosen ?? null;
+  const chosen = flowId !== null ? FLOW + flowId : value.kind === 'agent' ? value.agentRef : CELL + value.profileId;
+  const isKnown = flowId !== null ? flow?.flows.some(({ id }) => id === flowId) : value.kind === 'agent' ? agents?.some(({ agentRef }) => agentRef === value.agentRef) : profiles.some(({ id }) => id === value.profileId);
   // Not read yet, or gone: the choice stays until the user makes another one.
   let unknown: string;
-  if (value.kind === 'cell') unknown = all.find(({ id }) => id === value.profileId)?.name ?? tr(value.profileId ? 'Usunięty profil' : 'Wybierz agenta');
+  if (flowId !== null) unknown = tr('Usunięty przepływ');
+  else if (value.kind === 'cell') unknown = all.find(({ id }) => id === value.profileId)?.name ?? tr(value.profileId ? 'Usunięty profil' : 'Wybierz agenta');
   else {
     const name = value.agentRef.slice(value.agentRef.lastIndexOf(':') + 1);
     unknown = !name ? tr('Wybierz agenta') : agents ? tr('{name} (niedostępny)', { name }) : name;
   }
-  const profile = value.kind === 'cell' ? profiles.find(({ id }) => id === value.profileId) : undefined;
+  const profile = flowId === null && value.kind === 'cell' ? profiles.find(({ id }) => id === value.profileId) : undefined;
   return (
-    <Select value={chosen} chosenLabel={profile && inTerminal(profile.name, tr)} testId={testId} onChange={(e) => onChange(e.target.value.startsWith(CELL) ? { kind: 'cell', profileId: e.target.value.slice(CELL.length) } : { kind: 'agent', agentRef: e.target.value })}>
+    <Select value={chosen} chosenLabel={profile && inTerminal(profile.name, tr)} testId={testId} onChange={({ target: { value: next } }) => {
+      if (next.startsWith(FLOW)) flow?.onChoose(next.slice(FLOW.length));
+      else onChange(next.startsWith(CELL) ? { kind: 'cell', profileId: next.slice(CELL.length) } : { kind: 'agent', agentRef: next });
+    }}>
       {!isKnown && <option value={chosen}>{unknown}</option>}
       {named.length > 0 && <optgroup label={tr('Agenci')}>{named.map((agent) => <option key={agent.agentRef} value={agent.agentRef}>{agentLabel(agent, named, tr)}</option>)}</optgroup>}
       {profiles.length > 0 && <optgroup label={tr('W terminalu')}>{profiles.map(({ id, name }) => <option key={id} value={CELL + id}>{name}</option>)}</optgroup>}
+      {flow && flow.flows.length > 0 && <optgroup label={tr('Przepływy')}>{flow.flows.map(({ id, name }) => <option key={id} value={FLOW + id}>{name}</option>)}</optgroup>}
     </Select>
   );
 }

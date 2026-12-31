@@ -1166,7 +1166,7 @@ impl PublishLab {
     }
 
     fn sh(&self, cwd: &Path, args: &[&str]) -> String {
-        let out = std::process::Command::new("git")
+        let out = unimux_exec::quiet("git")
             .args(args)
             .current_dir(cwd)
             .env_clear()
@@ -1436,7 +1436,7 @@ async fn git_sends_the_header_from_its_environment_only_retries_without_it_and_l
         env.insert(k.into(), v);
     }
     let sh = |cwd: &Path, args: &[&str]| {
-        let out = std::process::Command::new("git")
+        let out = unimux_exec::quiet("git")
             .args(args)
             .current_dir(cwd)
             .env_clear()

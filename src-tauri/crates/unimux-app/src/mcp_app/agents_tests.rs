@@ -15,6 +15,9 @@ use crate::chat_wiring::tests::{TestContext, test_context_with};
 use crate::mcp_app::in_chat;
 use crate::mcp_app::tests::{Member, Sent, bridge_over, last, sent_event};
 
+#[path = "agents/team_tests.rs"]
+mod team;
+
 /// Threads of the lab: the user's, one its agent started (depth 1), one that one started (depth 2).
 const MINE: &str = "11111111-1111-4111-8111-111111111111";
 const CHILD: &str = "22222222-2222-4222-8222-222222222222";
@@ -611,7 +614,7 @@ async fn a_start_in_another_folder_than_the_callers_asks() {
 
     // A worktree of the project is in it, one of the folder before is not.
     let git = |args: &[&str]| {
-        let out = std::process::Command::new("git").args(args).current_dir(&own).output().unwrap();
+        let out = unimux_exec::quiet("git").args(args).current_dir(&own).output().unwrap();
         assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
     };
     git(&["init", "-q", "-b", "main"]);

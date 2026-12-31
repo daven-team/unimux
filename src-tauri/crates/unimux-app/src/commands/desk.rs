@@ -57,6 +57,11 @@ pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
             done.map(Value::from).map_err(|why| call.fail(why))
         }
     });
+    let desk = ctx.desk.clone();
+    r.invoke("desk:isQuickKeyTaken", move |_| {
+        let is_taken = desk.quick_key.is_taken();
+        async move { Ok(json!(is_taken)) }
+    });
     register_small_chat(r, ctx);
 }
 
@@ -149,7 +154,7 @@ mod tests {
         let shown = json!({ "kind": "thread", "threadId": "t" });
         let says = json!({ "shows": shown, "pinned": false, "busy": true });
         assert_eq!(ask(&router, "desk:chatSays", vec![says]).await, Ok(Value::Null));
-        let told = json!({ "target": shown, "at": "dock", "pinned": false, "asked": 0 });
+        let told = json!({ "target": shown, "at": "dock", "pinned": false, "asked": 0, "quick": false });
         assert_eq!(ask(&router, "desk:chatTarget", vec![]).await, Ok(told));
         assert_eq!(ask(&router, "desk:pinAgent", vec![json!("user:a"), json!(true)]).await, Ok(Value::Null));
         assert_eq!(ask(&router, "behaviour:get", vec![]).await, Ok(json!({ "dock": { "pins": ["user:a"] } })));

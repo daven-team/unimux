@@ -4,6 +4,7 @@ import { readFileSync } from 'fs';
 import { describe, expect, it, vi } from 'vitest';
 import type { McpAppAnswer, McpAppRequest, McpConfirmRequest, McpSecretRequest } from '../src/shared/mcpApp';
 import { mcpAppMessages } from '../src/shared/mcpAppMessages';
+import { teamMessages } from '../src/shared/teamMessages';
 import { messages } from '../src/shared/messages';
 
 vi.mock('../src/renderer/src/errorReport', () => ({ reportError: vi.fn() }));
@@ -128,7 +129,7 @@ describe('mcp app dialogs', () => {
   it('has every confirmation text of the registry in the messages', () => {
     const keys = [...registry.matchAll(/"([^"\n]*\{target\}[^"\n]*)"/g)].map((m) => m[1]);
     expect(keys.length).toBeGreaterThan(15);
-    for (const key of keys) expect(Object.hasOwn(mcpAppMessages, key), key).toBe(true);
+    for (const key of keys) expect(Object.hasOwn(mcpAppMessages, key) || Object.hasOwn(teamMessages, key), key).toBe(true);
     expect(Object.hasOwn(messages, 'Agent {name} chce: {action}')).toBe(true);
   });
 });

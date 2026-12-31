@@ -14,10 +14,12 @@ serde_json.workspace = true
 jiff.workspace = true
 futures.workspace = true
 parking_lot.workspace = true
+getrandom.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+unimux-exec.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 tempfile.workspace = true

@@ -5,7 +5,7 @@
 //      on the check build), typecheck and tests
 //   2. bumps the version in package.json (+ lock), src-tauri/Cargo.toml (+ Cargo.lock) and tauri.conf.json, commits "release: X.Y.Z with <title>" and tags vX.Y.Z
 //   3. pushes main and the tag together (no force)
-//   4. waits for the CI run on the tag. It checks and builds everything (Windows + both Mac builds), or ends in a minute when a
+//   4. waits for the CI run on the tag (jobs GitHub had no machine for are started again, scripts/ci-watch.mjs). It checks and builds everything (Windows + both Mac builds), or ends in a minute when a
 //      rehearsal of this very commit already did (a manual CI run of the commit with the new version, then --current)
 //   5. dispatches "Publish release" with the run that has the signed artifacts and waits for it
 //
@@ -14,6 +14,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { findReleaseRun } from './ci-run.mjs';
+import { watchRun } from './ci-watch.mjs';
 import {
   CARGO_LOCK, CARGO_TOML, NOTES_LANGUAGES, TAURI_CONF, readVersions, setCargoLockVersions, setCargoWorkspaceVersion, setTauriConfVersion, versionMismatches,
   workspaceCrateNames,
@@ -132,8 +133,7 @@ for (let i = 0; i < 60 && !ci; i++) {
   if (!ci) await sleep(5000);
 }
 if (!ci) fail(`No CI run appeared for ${tag}. Check https://github.com/${repository}/actions`);
-try { run('gh', ['run', 'watch', String(ci.databaseId), '--exit-status'], { inherit: true }); }
-catch { fail(`CI failed for ${tag}. Fix it in a new commit and release the next patch version; do not move the tag.\nhttps://github.com/${repository}/actions/runs/${ci.databaseId}`); }
+if (!await watchRun(ci.databaseId, repository)) fail(`CI failed for ${tag}. Fix it in a new commit and release the next patch version; do not move the tag.\nhttps://github.com/${repository}/actions/runs/${ci.databaseId}`);
 
 // The run of the tag itself, or the rehearsal it relied on. "Publish release" checks the same rules again.
 const built = await findReleaseRun(async (path) => json(['api', path]), repository, sha);
@@ -150,8 +150,7 @@ for (let i = 0; i < 40 && !publish; i++) {
   publish = json(['run', 'list', '--workflow', 'release.yml', '--limit', '5', '--json', 'databaseId,createdAt']).find((r) => Date.parse(r.createdAt) >= started - 10000);
 }
 if (!publish) fail('The publish workflow did not start; run it manually from the Actions tab.');
-try { run('gh', ['run', 'watch', String(publish.databaseId), '--exit-status'], { inherit: true }); }
-catch { fail(`Publishing failed: https://github.com/${repository}/actions/runs/${publish.databaseId}`); }
+if (!await watchRun(publish.databaseId, repository)) fail(`Publishing failed: https://github.com/${repository}/actions/runs/${publish.databaseId}`);
 
 const assets = json(['release', 'view', tag, '--json', 'assets,url']);
 console.log(`\n✔ Published ${tag}: ${assets.url}`);

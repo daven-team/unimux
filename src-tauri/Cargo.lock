@@ -6253,8 +6253,12 @@ name = "unimux-app"
 version = "1.3.0"
 dependencies = [
  "base64 0.23.1",
+ "bytes",
  "futures",
  "global-hotkey",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
  "junction",
  "objc2",
  "objc2-app-kit",
@@ -6463,6 +6467,7 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "unimux-core",
+ "unimux-exec",
  "unimux-ipc",
  "unimux-oscrypt",
  "unimux-ssh",
@@ -6518,6 +6523,7 @@ dependencies = [
  "tokio",
  "unicode-ident",
  "unimux-core",
+ "unimux-exec",
  "unimux-ipc",
  "uuid",
  "windows",
@@ -6553,6 +6559,7 @@ dependencies = [
  "parking_lot 0.13.0",
  "serde_json",
  "unimux-core",
+ "unimux-exec",
  "unimux-pty",
 ]
 
@@ -6654,6 +6661,7 @@ dependencies = [
  "tempfile",
  "trash",
  "unimux-core",
+ "unimux-exec",
  "windows",
 ]
 
@@ -6675,6 +6683,7 @@ dependencies = [
  "tempfile",
  "unimux-agents",
  "unimux-core",
+ "unimux-exec",
  "unimux-ipc",
  "windows",
 ]
@@ -6684,6 +6693,7 @@ name = "unimux-routines"
 version = "1.3.0"
 dependencies = [
  "futures",
+ "getrandom 0.4.3",
  "jiff 1.1.1",
  "parking_lot 0.13.0",
  "serde",
@@ -6693,6 +6703,7 @@ dependencies = [
  "tokio-util",
  "unimux-core",
  "unimux-dashboard",
+ "unimux-exec",
  "uuid",
 ]
 
@@ -6711,6 +6722,7 @@ dependencies = [
  "tokio",
  "tokio-util",
  "unimux-core",
+ "unimux-exec",
  "unimux-files",
  "unimux-ipc",
  "unimux-ssh",
@@ -6744,6 +6756,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "unimux-core",
+ "unimux-exec",
  "unimux-ipc",
  "unimux-oscrypt",
  "unimux-pty",
