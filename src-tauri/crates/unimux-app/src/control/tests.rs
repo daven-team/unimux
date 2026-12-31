@@ -1307,7 +1307,7 @@ async fn without_the_setting_or_the_feature_no_step_stays_on_the_disk() {
     // At the start, whether there is a control or not.
     let id = "66666666-6666-4666-8666-666666666666";
     let old = folder.join(id);
-    for features in ["agentMode=on", "computerControl=on"] {
+    for features in ["computerControl=off", "computerControl=on"] {
         for settings in [json!({ "computerUse": true }), json!({}), json!({ "computerControl": true })] {
             let entry = json!({ "id": id, "projectId": "p", "action": "control", "detail": "Notepad (1)", "at": 1 });
             let state = json!({ "version": 1, "projects": [{ "id": "p", "name": "P", "path": "C:/p", "tabs": [] }],
@@ -1319,7 +1319,7 @@ async fn without_the_setting_or_the_feature_no_step_stays_on_the_disk() {
             let stray = old.with_file_name("77777777-7777-4777-8777-777777777777");
             std::fs::create_dir_all(&stray).unwrap();
             std::fs::write(stray.join("steps.jsonl"), "{}\n").unwrap();
-            let is_kept = features.contains("computer") && is_on(&ctx.state.get());
+            let is_kept = features.ends_with("=on") && is_on(&ctx.state.get());
             start(&ctx);
             if is_kept {
                 // One of today; after a week it goes as well, and one without an entry at once.
@@ -1334,9 +1334,19 @@ async fn without_the_setting_or_the_feature_no_step_stays_on_the_disk() {
 
 // ── the switch ───────────────────────────────────────────────────────────────
 
+/// The build has it, and the user has it only when they switch it on.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_release_has_it_and_the_setting_is_off() {
+    let ctx = test_context_with(DevOverrides::default(), json!({ "version": 1, "projects": [], "settings": {} }));
+    start(&ctx);
+    assert!(ctx.control.get().is_some() && !is_on(&ctx.state.get()));
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn without_the_switch_there_is_nothing_of_it() {
-    let ctx = test_context_with(DevOverrides::default(), json!({ "version": 1, "projects": [], "settings": {} }));
+    let off = DevOverrides { features: Some("computerControl=off".into()), ..DevOverrides::default() };
+    // Also for somebody who has the setting on.
+    let ctx = test_context_with(off, json!({ "version": 1, "projects": [], "settings": { "computerUse": true } }));
     start(&ctx);
     assert!(ctx.control.get().is_none());
     assert_eq!(status(&ctx), Value::Null);

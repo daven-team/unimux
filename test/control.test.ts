@@ -292,6 +292,7 @@ describe('Settings > Działanie aplikacji', () => {
   const words = 'Sterowanie komputerem';
 
   it('has nothing of it while the switch of the build is off', async () => {
+    await turnOn(false);
     status.mockClear();
     const box = await open();
     expect(box.textContent).not.toContain(words);
@@ -299,7 +300,8 @@ describe('Settings > Działanie aplikacji', () => {
     const { visibleSections } = await load('settings/registry');
     const rows = (flags: object) => visibleSections({ state: store.getS(), platform: 'win32', flags: { ...features.featureFlags(), ...flags } }).flatMap((s: any) => s.rows.map((r: any) => `${s.id}.${r.id}`));
     expect(rows({})).not.toContain('behaviour.control');
-    expect(rows({ computerControl: true })).toContain('behaviour.control');
+    const { FEATURE_DEFAULTS } = await load('../../shared/features');
+    expect(rows(FEATURE_DEFAULTS)).toContain('behaviour.control');
   });
 
   it('is off until the user switches it on, and says what it can do', async () => {

@@ -18,7 +18,7 @@ let view: Mounted | null = null;
 
 beforeAll(async () => {
   vi.stubGlobal('mc', new Proxy({
-    platform: 'win32', on: () => () => undefined, applyStateEdit: () => new Promise(() => undefined), features: async () => ({}), desk: { isQuickKeyTaken: async () => false },
+    platform: 'win32', on: () => () => undefined, applyStateEdit: () => new Promise(() => undefined), features: async () => ({}), desk: { isQuickKeyTaken: async () => false }, control: { status: async () => 'ready' },
     chat: { trustedFolders: async () => ['C:/a', 'C:/b'] }, ssh: { storageStatus: async () => ({ vaultFile: 'v', vaultReadOnly: false, knownHostsFile: 'k', knownHostsReadOnly: false }) }, dashboard: { scripts: async () => [] },
   } as Record<string, unknown>, { get: (target, key: string) => target[key] ?? (() => new Promise(() => undefined)) }));
   Object.defineProperty(navigator, 'languages', { value: ['pl'], configurable: true });
@@ -570,14 +570,12 @@ describe('Settings > Działanie aplikacji', () => {
     expect(el('#settings-background').getAttribute('aria-checked')).toBe('true');
   });
 
-  it('nothing is there while the parts are not', async () => {
+  it('nothing of the parts is there while they are not', async () => {
     Object.assign(services, { startWithSystem: false, background: false, keepAwake: false, graphics: false, island: false, dock: false });
     const box = await open({});
-    expect(rowsOf(box)).toBe(0);
+    expect([...box.querySelectorAll('[data-settings-row]')].map((row) => row.getAttribute('data-settings-row'))).toEqual(['behaviour.control']);
   });
 });
-
-const rowsOf = (box: HTMLElement) => box.querySelectorAll('[data-settings-row]').length;
 
 describe('Settings sections on the primitives, continued', () => {
   it('the colour picker opens on the colour in use, picks one and gives the keyboard back', async () => {

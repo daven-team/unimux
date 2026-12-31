@@ -1,7 +1,7 @@
 // An agent uses a program of the computer in the real app (check build, scratch data and home; Windows; about a minute). The app
 // and the program it uses, the one of the checks of `unimux-control`, run on a Win32 desktop of their own (own-desktop.mjs), and
 // the control sees no other program (MC_CONTROL_ONLY). Claude is the fake one: the script says what the agent wants to the MCP
-// server of the app, with the token of its chat, while the turn of the fake runs. The build switch is on only here.
+// server of the app, with the token of its chat, while the turn of the fake runs. It runs with the switches of a release.
 //
 //   npm run build:check && npm run cargo -- test -p unimux-control --test desktop --no-run --manifest-path src-tauri/Cargo.toml
 //   node scripts/verify-control.mjs [the program of the checks]       pictures go to MC_SHOTS_DIR
@@ -42,7 +42,7 @@ async function main() {
   const seed = seedChatApp(root, { settings: { language: 'pl', agentModeIntroDismissed: true, agentModeNoticeSeen: true, appMode: 'agent' } });
   desktop = new OwnDesktop();
   // Off the screen even there: a run like this never takes the stop key of the computer.
-  const env = { UNIMUX_FAKE_SCENARIO_FILE: scenario, MC_FEATURES: 'agentMode=on,computerControl=on', MC_CONTROL_ONLY: used, MC_OFFSCREEN: '1', MC_DESK: '1' };
+  const env = { UNIMUX_FAKE_SCENARIO_FILE: scenario, MC_CONTROL_ONLY: used, MC_OFFSCREEN: '1', MC_DESK: '1' };
   const { page, ui, chat } = await startChatApp(seed, { desktop, env, onChild: (c) => { child = c; } });
   await desktop.started;
   await desktop.ask(`run ${used}|${log}`);

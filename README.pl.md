@@ -47,6 +47,7 @@ francusku i portugalsku.
 - **Tryb Agent**: czat z agentami, gotowymi i własnymi, z grupami, obrazami i plikami
 - **Nic nie ginie**: rozmowy wznawiają się po restarcie, zamknięte siatki trafiają do Historii, karty mogą mieć własne okna
 - **Głos** (Windows): dyktuj wiadomości albo rozmawiaj z agentem i słuchaj odpowiedzi
+- **Programy na Twoim komputerze** (Windows, domyślnie wyłączone): agent w czacie może klikać i pisać w innym programie i pyta Cię przed każdym krokiem
 - **Na pulpicie komputera** (Windows): wyspa na każdym ekranie, która mówi, kto Cię potrzebuje, dok z twarzami agentów i mały czat
 - **Automatyzacje, pulpit i umiejętności**: praca, która rusza sama, karty, które robią dla Ciebie agenci, i instrukcje, które uczą ich zadań
 - **Wielu agentów do wyboru**: instalacja, aktualizacja i logowanie w Ustawieniach, tam też wybierasz domyślnego

@@ -102,8 +102,10 @@ describe('settings registry', () => {
     const before = { ...SERVICES_READY };
     Object.assign(SERVICES_READY, Object.fromEntries(Object.keys(before).map((key) => [key, true])));
     try {
-      expect(rowIds(now({}, { ...FEATURE_DEFAULTS, desk: true }), 'behaviour')).toEqual(['start-with-system', 'background', 'keep-awake', 'island', 'island-screens', 'dock', 'dock-edge', 'dock-auto-hide']);
-      expect(rowIds(now({}, { ...FEATURE_DEFAULTS, desk: false }), 'behaviour')).toEqual(['start-with-system', 'background', 'keep-awake']);
+      expect(rowIds(now({}, { ...FEATURE_DEFAULTS, desk: true }), 'behaviour')).toEqual(['start-with-system', 'background', 'keep-awake', 'island', 'island-screens', 'dock', 'dock-edge', 'dock-auto-hide', 'control']);
+      expect(rowIds(now({}, { ...FEATURE_DEFAULTS, desk: false }), 'behaviour')).toEqual(['start-with-system', 'background', 'keep-awake', 'control']);
+      // As on macOS.
+      expect(rowIds(now({}, { ...FEATURE_DEFAULTS, desk: false, computerControl: false }), 'behaviour')).toEqual(['start-with-system', 'background', 'keep-awake']);
     } finally {
       Object.assign(SERVICES_READY, before);
     }
