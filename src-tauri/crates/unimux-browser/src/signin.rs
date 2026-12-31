@@ -343,11 +343,11 @@ mod tests {
         let id = site("https://who.test");
         let mut trail = Trail::default();
         assert!(trail.comes("https://shop.test/", "1", false).is_empty());
-        assert_eq!(trail.comes("https://who.test/login", "2", false), [id.clone()]);
+        assert_eq!(trail.comes("https://who.test/login", "2", false), std::slice::from_ref(&id));
         // A page of the same site between them, and one on the way.
         assert!(trail.comes("https://who.test/done", "3", false).is_empty());
         assert_eq!(trail.comes("https://hub.test/", "4", false).len(), 1);
-        assert_eq!(trail.comes("https://shop.test/me", "5", false), [shop.clone()]);
+        assert_eq!(trail.comes("https://shop.test/me", "5", false), std::slice::from_ref(&shop));
         // The same document is told of once, and what comes much later is no way back.
         assert!(trail.comes("https://shop.test/me", "5", true).is_empty());
         tokio::time::advance(ON_ITS_WAY).await;
@@ -356,7 +356,7 @@ mod tests {
         // All of it in the redirects of one visit, which nobody saw.
         assert_eq!(trail.passes("https://who.test/authorize?x"), [id]);
         assert!(trail.passes("https://other.test/callback").is_empty());
-        assert_eq!(trail.comes("https://other.test/home", "7", false), [other.clone()]);
+        assert_eq!(trail.comes("https://other.test/home", "7", false), std::slice::from_ref(&other));
 
         // A page that only has a field for a password: the way back counts, the way on does not.
         tokio::time::advance(ON_ITS_WAY).await;

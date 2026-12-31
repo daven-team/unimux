@@ -891,6 +891,13 @@ async fn where_the_user_had_the_page_they_may_be_signed_in_without_a_letter() {
     lab.model(0).goes("https://mail.test/inbox");
     until("the next site", || known(&lab) == [SHOP, "https://mail.test/"]).await;
 
+    // The news of the last page comes after they gave it back.
+    let lab = Lab::at(SHOP, vec![]).await;
+    lab.browsers.take("t");
+    lab.model(0).goes("https://mail.test/inbox");
+    lab.browsers.give_back("t");
+    assert_eq!(known(&lab), [SHOP, "https://mail.test/"]);
+
     // They opened it.
     let lab = Lab::new();
     lab.browsers.open("t", "https://mail.test/", false).await.unwrap();
