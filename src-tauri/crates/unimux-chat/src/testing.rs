@@ -123,6 +123,10 @@ pub struct FakeDeps {
     user_servers: Mutex<Vec<serde_json::Value>>,
     /// What `remove_worktree` answers.
     removal: Mutex<Result<WorktreeRemoval, String>>,
+    /// The worktrees with work that is nowhere else.
+    pub with_work: Mutex<Vec<String>>,
+    /// The sessions of terminal cells.
+    pub cell_sessions: Mutex<Vec<String>>,
     /// How long git takes for it.
     removal_delay: Mutex<Duration>,
     /// How long git takes to make one.
@@ -183,6 +187,8 @@ impl Default for FakeDeps {
             trust: Arc::new(FolderTrust::of_everything()),
             user_servers: Mutex::default(),
             removal: Mutex::new(Ok(WorktreeRemoval::Removed)),
+            with_work: Mutex::default(),
+            cell_sessions: Mutex::default(),
             removal_delay: Mutex::default(),
             creation_delay: Mutex::default(),
             creation_error: Mutex::default(),
@@ -598,6 +604,15 @@ impl ChatDeps for FakeDeps {
             tokio::time::sleep(delay).await;
             answer
         })
+    }
+
+    fn worktree_has_work(&self, _project_root: &Path, wt: &WorktreeRef) -> BoxFuture<'static, bool> {
+        let has_work = self.with_work.lock().contains(&wt.path);
+        Box::pin(async move { has_work })
+    }
+
+    fn is_session_of_a_cell(&self, session_id: &str) -> bool {
+        self.cell_sessions.lock().iter().any(|id| id == session_id)
     }
 
     fn remove_unfinished_worktree(

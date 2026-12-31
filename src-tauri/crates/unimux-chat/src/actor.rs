@@ -209,6 +209,10 @@ pub(crate) enum Cmd {
     Discard {
         reply: Reply<bool>,
     },
+    /// After [`Cmd::Close`]: the thread is removed for good. The actor ends and holds none of its files when the answer comes.
+    Leave {
+        reply: Reply<()>,
+    },
     /// A terminal cell takes the conversation over.
     HandOver {
         reply: Reply<Result<TerminalHandoff, ChatError>>,
@@ -1020,6 +1024,9 @@ impl Actor {
                     }
                 }
             };
+            if let Cmd::Leave { reply } = cmd {
+                return self.leave(reply);
+            }
             self.handle(cmd).await;
             self.after_command().await;
             if self.dormant() && self.try_exit() {
@@ -1065,6 +1072,18 @@ impl Actor {
             actors.remove(&self.thread);
         }
         true
+    }
+
+    /// Ends the actor and writes nothing any more: what it would write is deleted next.
+    fn leave(self, reply: Reply<()>) {
+        let shared = self.shared.clone();
+        let mut actors = shared.actors.lock();
+        if actors.get(&self.thread).is_some_and(|h| h.id == self.id) {
+            actors.remove(&self.thread);
+        }
+        drop(actors);
+        drop(self);
+        let _ = reply.send(());
     }
 
     /// Writes the log, then the file of the queue when it changed.
@@ -1200,6 +1219,8 @@ impl Actor {
                 }
                 let _ = reply.send(empty);
             }
+            // `run` takes it.
+            Cmd::Leave { reply } => drop(reply),
             Cmd::HandOver { reply } => {
                 let _ = reply.send(self.on_hand_over().await);
             }

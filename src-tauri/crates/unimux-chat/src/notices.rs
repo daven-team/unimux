@@ -64,6 +64,10 @@ pub const CANNOT_ASK: &str = "Nie mogę teraz zapytać Cię o zgodę, więc odrz
 
 /// This and the next two in `src/shared/messageMenuMessages.ts`.
 pub const DELETE_LATER: &str = "Agent jeszcze pracuje w tym czacie. Usuń wiadomość, gdy skończy.";
+/// An agent or a chat that goes for good takes nothing new.
+pub const BEING_REMOVED: &str = "Ten agent albo czat jest właśnie usuwany.";
+/// Why nothing is removed for good.
+pub const LIST_WAS_DAMAGED: &str = "Lista czatów była uszkodzona, więc nie wiadomo na pewno, co do kogo należy. Nic nie usunięto. Możesz zostawić czaty w archiwum.";
 pub const MESSAGE_GONE: &str = "Tej wiadomości nie ma już w czacie.";
 /// The 50 is `marks::MAX_PINS`.
 pub const TOO_MANY_PINS: &str = "W tym czacie jest już 50 przypiętych wiadomości. Odepnij którąś, aby przypiąć następną.";
@@ -184,6 +188,8 @@ pub const CHAT_KEYS: &[&str] = &[
     OPEN_THREADS,
     AGENT_UNREADABLE,
     PROJECT_REMOVED,
+    BEING_REMOVED,
+    LIST_WAS_DAMAGED,
     SESSION_EXPIRED,
     FOLDER_NOT_TRUSTED,
     FOLDER_UNTRUSTED,

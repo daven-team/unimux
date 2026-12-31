@@ -78,6 +78,8 @@ mod removal;
 mod requests;
 mod threads;
 
+pub use removal::RemovalHold;
+
 /// Events per `read` page.
 pub const PAGE_EVENTS: usize = 200;
 /// Notices kept per thread for `diagnostics`.
@@ -244,6 +246,14 @@ pub trait ChatDeps: Send + Sync {
     ) -> BoxFuture<'static, Result<WorktreeRemoval, String>> {
         self.remove_worktree(project_root, wt)
     }
+    /// Whether something in the worktree is nowhere else. `true` also when nobody can say.
+    fn worktree_has_work(&self, _project_root: &Path, _wt: &WorktreeRef) -> BoxFuture<'static, bool> {
+        async { true }.boxed()
+    }
+    /// Whether a terminal cell has this session of a provider, or had it and may go on with it.
+    fn is_session_of_a_cell(&self, _session_id: &str) -> bool {
+        false
+    }
     /// Whether the folder of a worktree is none any more: deleted by hand, or left by a removal that stopped halfway.
     fn is_worktree_lost(&self, _project_root: &Path, wt: &WorktreeRef) -> BoxFuture<'static, bool> {
         let lost = !Path::new(&wt.path).join(".git").exists();
@@ -346,6 +356,8 @@ pub(crate) struct Shared {
     pub turns: Mutex<HashMap<ThreadId, TurnId>>,
     /// The open steps of each running turn.
     pub(crate) steps: Mutex<HashMap<ThreadId, Steps>>,
+    /// What is being removed for good.
+    pub(crate) leaving: Mutex<removal::Leaving>,
     /// An answer to another agent may be ready to go back ([`ChatService::answers_due`]).
     pub answers_changed: Arc<Notify>,
 }
@@ -479,6 +491,9 @@ pub(crate) struct DiagState {
 impl Shared {
     /// Sends `cmd` to the actor of `thread`, starting one when none runs. `UnknownThread` when the index has no such thread.
     pub fn dispatch(&self, thread: &ThreadId, cmd: Cmd) -> Result<(), ChatError> {
+        if matches!(cmd, Cmd::Send { .. } | Cmd::SendQueued { .. } | Cmd::GoOn { .. } | Cmd::AnswerQuestion { .. }) {
+            self.check_stays(thread)?;
+        }
         let mut actors = self.actors.lock();
         let cmd = match actors.get(thread) {
             Some(handle) => match handle.tx.send(cmd) {
@@ -519,6 +534,7 @@ impl Shared {
         scheduled: bool,
         project: &str,
     ) -> Result<StartPlace<'_>, ChatError> {
+        self.check_agent_stays(agent_ref)?;
         let mut starting = self.starting.lock();
         let made_room = if scheduled { MadeRoom::new() } else { self.make_room(&starting, agent_ref, by_agent)? };
         let (agent_ref, project_id) = (agent_ref.to_string(), project.to_string());
@@ -727,6 +743,7 @@ impl Shared {
         // Held over the change: threads brought back at the same time count each other.
         let starting = self.starting.lock();
         let known = self.index.get(thread).ok_or_else(|| unknown_thread(thread))?;
+        self.check_stays(thread)?;
         self.check_not_removed(&known)?;
         if known.archived && !is_scheduled(known.automation.as_ref()) {
             self.make_room(&starting, &known.agent_ref, false)?;
@@ -1533,6 +1550,7 @@ impl ChatService {
                 agreed: Mutex::default(),
                 turns: Mutex::default(),
                 steps: Mutex::default(),
+                leaving: Mutex::default(),
                 answers_changed: Arc::default(),
             }
         });
@@ -1821,6 +1839,7 @@ impl ChatService {
         if shared.index.get(thread).is_none() {
             return Err(unknown_thread(thread));
         }
+        shared.check_stays(thread)?;
         // An actor writes its log before it answers.
         self.newest_page(thread).await?;
         let parent = shared.index.get(thread).ok_or_else(|| unknown_thread(thread))?;
