@@ -1,12 +1,15 @@
-/** The quick question: a small field over whatever program is in front. With the first message it becomes an ordinary small chat. */
+/** The quick question: a small field over whatever program is in front. With the first message it is the ordinary
+ *  small chat, with the main chat of the agent. */
 import { useLayoutEffect, useRef, useSyncExternalStore, type RefObject } from 'react';
 import { agentLabel } from '../../../shared/agentNames';
+import type { ChatThread } from '../../../shared/chat';
 import { AgentAvatar } from '../agent/AgentAvatar';
 import { listAgents, type AgentSummary } from '../agent/agentDirectory';
 import { useAgentUi } from '../agent/chatUi';
-import { draftKey, useComposerContent } from '../agent/composerContent';
+import { draftKey } from '../agent/composerContent';
 import { candidateNeeds } from '../agent/newChatWith';
 import { askScreen } from '../agent/screenPicture';
+import { useThread } from '../agent/threadIndex';
 import { useVoice } from '../agent/voice/voiceState';
 import { useFeature } from '../features';
 import { useI18n } from '../i18n';
@@ -26,9 +29,8 @@ const TOAST_ROOM = 72;
 /** `isAsking` of smallChat.ts for a component. */
 export function useIsAsking(): boolean {
   useSmallChat((c) => c.isQuick);
-  useAgentUi((ui) => ui.visibleThreadId);
-  const draft = useAgentUi((ui) => ui.draft);
-  useComposerContent(draft ? draftKey(draft) : '');
+  useThread(useAgentUi((ui) => ui.visibleThreadId));
+  useAgentUi((ui) => ui.draft);
   return isAsking();
 }
 
@@ -50,10 +52,10 @@ export function useTall(isLow: boolean): RefObject<HTMLElement | null> {
   return page;
 }
 
-export function QuickHead({ agent, projectId }: { agent: AgentSummary; projectId: string | null }) {
+export function QuickHead({ agent, thread, projectId }: { agent: AgentSummary; thread: ChatThread | null; projectId: string | null }) {
   const { tr } = useI18n();
   const draft = useAgentUi((ui) => ui.draft);
-  const key = draft ? draftKey(draft) : '';
+  const key = thread?.id ?? (draft ? draftKey(draft) : '');
   const project = useSmallChat((c) => c.state?.projects.find((p) => p.id === projectId)?.name);
   const isDictated = useVoice((voice) => voice.dictation === key);
   const hasScreen = useFeature('screenPicture');
@@ -77,7 +79,7 @@ export function QuickHead({ agent, projectId }: { agent: AgentSummary; projectId
         <span className="quick-ask__name">{name}</span>
         {project && <span className="quick-ask__project">{project}</span>}
       </Button>
-      <FullAccess agent={agent} thread={null} />
+      <FullAccess agent={agent} thread={thread} />
       <span className="quick-ask__gap" />
       {hasScreen && <IconButton icon="capture" label={tr('Zapytaj o zawartość ekranu')} testId="quick-ask-screen" onClick={() => void askScreen(key)} />}
       <CloseButton />

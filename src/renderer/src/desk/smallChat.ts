@@ -2,7 +2,7 @@
  *  beyond it comes cut down from Rust (`desk:chatState`), and nothing here is written back into the state of the app. */
 import { create } from 'zustand';
 import { parseAgentRef } from '../../../shared/catalog';
-import { agentModeSettingsOf, type UserInput } from '../../../shared/chat';
+import { agentModeSettingsOf, type ChatThread, type ThreadStatus, type UserInput } from '../../../shared/chat';
 import { newChatRows, projectForChat } from '../../../shared/chatList';
 import { agentName } from '../../../shared/conductor';
 import type { DeskAgent, DeskChatHost, DeskChatOpen, DeskChatSays, DeskChatState, DeskChatTarget, DeskHandover, DeskProvider } from '../../../shared/desk';
@@ -20,7 +20,8 @@ import { candidate, type Candidate } from '../agent/newChatWith';
 import { noteProviderViews } from '../agent/providerReady';
 import { useBegunCards } from '../agent/questionAnswer';
 import { draftsOf, takeBackDrafts } from '../agent/questionDraft';
-import { listThreads } from '../agent/threadIndex';
+import { getThread, listThreads } from '../agent/threadIndex';
+import { mainOf } from '../agent/mainChat';
 import { useVoice } from '../agent/voice/voiceState';
 import { applyAppearance } from '../appearance';
 import { hexColor } from '../catalog/agentForm';
@@ -36,7 +37,7 @@ interface SmallChat {
   isPinned: boolean;
   /** The number of the opening it answers. */
   asked: number;
-  /** The key for a quick question opened it. */
+  /** The key for a quick question opened it and nothing was asked yet. */
   isQuick: boolean;
   /** How high the page is while only the field of that stands there; null: not measured yet. */
   tall: number | null;
@@ -108,7 +109,7 @@ export function projectFor(agentRef: string, wanted: string | null | undefined):
   return projectForChat(agentRef, listThreads({ agentRef, includeArchived: true }), projects, activeProjectId);
 }
 
-export function show(target: DeskChatTarget): void {
+export function show(target: DeskChatTarget, isQuick = false): void {
   const draftOf = (agentRef: string): DraftThread | null => {
     const projectId = projectFor(agentRef, target.kind === 'newChat' ? target.projectId : null);
     return projectId === null ? null : { agentRef, projectId, model: null, permission: null };
@@ -116,7 +117,7 @@ export function show(target: DeskChatTarget): void {
   inOneStep(() => {
     if (target.kind === 'thread') useAgentUi.setState({ visibleThreadId: target.threadId, draft: null });
     else useAgentUi.setState({ visibleThreadId: null, draft: target.agentRef === undefined ? null : draftOf(target.agentRef) });
-    useSmallChat.setState({ target });
+    useSmallChat.setState({ target, isQuick });
   });
 }
 
@@ -124,8 +125,11 @@ export function show(target: DeskChatTarget): void {
 export function showOpened({ target, at, pinned, asked, quick }: DeskChatOpen): void {
   said = '';
   inOneStep(() => {
-    useSmallChat.setState({ at, isPinned: pinned, asked, isQuick: quick });
-    show(quick && target.kind === 'newChat' && target.agentRef === undefined ? { ...target, agentRef: quickAgent() } : target);
+    useSmallChat.setState({ at, isPinned: pinned, asked });
+    // A page that was loaded again has the chat it showed.
+    const agentRef = quick && target.kind === 'newChat' ? target.agentRef ?? quickAgent() : undefined;
+    if (agentRef === undefined) show(target);
+    else show(placeToAsk(agentRef), true);
   });
 }
 
@@ -144,6 +148,12 @@ function quickAgent(): string | undefined {
   return (ready.find(({ agentRef }) => agentRef === chosen) ?? ready[0])?.agentRef;
 }
 
+/** The question goes into the main chat of the agent, or begins it: the agent knows what was said before, and the chats do not pile up. */
+function placeToAsk(agentRef: string): DeskChatTarget {
+  const main = mainOf(agentRef);
+  return main ? { kind: 'thread', threadId: main.id } : { kind: 'newChat', agentRef };
+}
+
 /** Another agent gets the question; what is written already goes along. */
 export async function askOther(agentRef: string): Promise<void> {
   localStorage.setItem(QUICK_AGENT, agentRef);
@@ -152,7 +162,7 @@ export async function askOther(agentRef: string): Promise<void> {
   // Closed or sent meanwhile.
   if (from !== shownKey()) return;
   inOneStep(() => {
-    show({ kind: 'newChat', agentRef });
+    show(placeToAsk(agentRef), true);
     const to = shownKey();
     if (from === null || to === null || from === to || isEmptyContent(from)) return;
     const { text, attachments, quotes } = contentOf(from);
@@ -161,11 +171,26 @@ export async function askOther(agentRef: string): Promise<void> {
   });
 }
 
-/** Only the field of the quick question is there: nothing was asked yet. */
+const RESTS: readonly ThreadStatus[] = ['idle', 'error', 'stopped'];
+/** Nothing runs in the chat and nobody is asked anything there; what is asked of the user would get the question as its answer. */
+export const isAtRest = (thread: ChatThread): boolean => RESTS.includes(thread.status);
+
+/** Only the field of the quick question is there: nothing was asked yet, and nothing in the chat has to be seen before. */
 export function isAsking(): boolean {
   const { visibleThreadId, draft } = useAgentUi.getState();
-  return useSmallChat.getState().isQuick && visibleThreadId === null && draft !== null && !contentOf(draftKey(draft)).sending;
+  if (!useSmallChat.getState().isQuick) return false;
+  const thread = visibleThreadId === null ? undefined : getThread(visibleThreadId);
+  return visibleThreadId === null ? draft !== null : thread !== undefined && isAtRest(thread);
 }
+
+/** With the first message the whole chat is there, and it stays. */
+export function noteAsked(): void {
+  const key = shownKey();
+  if (useSmallChat.getState().isQuick && key !== null && contentOf(key).sending) useSmallChat.setState({ isQuick: false });
+}
+
+/** The chat the user reads now: of one that is only a field nothing was read. */
+export const readThread = (): string | null => (isAsking() ? null : useAgentUi.getState().visibleThreadId);
 
 /** The first message of an empty chat. The model the user chose last comes from Rust, which has the settings. */
 export function startSmall(draft: DraftThread, input: UserInput, onOpen: (threadId: string) => void): Promise<string> {

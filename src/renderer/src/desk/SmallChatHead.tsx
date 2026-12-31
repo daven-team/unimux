@@ -8,7 +8,8 @@ import { useAgentUi } from '../agent/chatUi';
 import { agentTransportOf } from '../agent/composerLogic';
 import { levelOn } from '../agent/headerLogic';
 import { helperWord } from '../agent/helpers';
-import { getThread, listThreads } from '../agent/threadIndex';
+import { mainIn } from '../agent/mainChat';
+import { getThread, listThreads, useThreadsValue } from '../agent/threadIndex';
 import { statusState, useThreadTitle } from '../agent/threadMarks';
 import { StatusMark, type StatusKind } from '../components/StatusMark';
 import { useI18n } from '../i18n';
@@ -74,7 +75,10 @@ export function SmallChatHead({ agent, title: name, thread, projectId }: SmallCh
   const pins = useSmallChat((c) => c.state?.pins ?? null);
   const titleOf = useThreadTitle();
   const nameOf = (id: string | null) => projects.find((p) => p.id === id)?.name ?? '';
-  const title = thread ? titleOf(thread) : tr('Nowy czat');
+  const main = useThreadsValue(() => (agent && projectId !== null ? mainIn({ agentRef: agent.agentRef, projectId }) !== null : false));
+  // As in the main window: the first chat of an agent is its main one, the next ones are threads.
+  const nextName = tr(main ? 'Nowy wątek' : 'Główny czat');
+  const title = thread ? titleOf(thread) : nextName;
   const project = nameOf(projectId);
   const line = project ? `${title} · ${project}` : title;
 
@@ -82,7 +86,7 @@ export function SmallChatHead({ agent, title: name, thread, projectId }: SmallCh
     const openAll = (): void => { const key = shownKey(); if (key !== null) void toMain({ kind: 'chats', agentRef, at: placeOf(key) }, key); };
     const chats = lastChats(agentRef, thread?.id ?? null);
     return [
-      { id: 'new', label: tr('Nowy czat'), icon: 'compose', testId: 'small-chat-new', onSelect: () => show({ kind: 'newChat', agentRef, ...(projectId !== null && { projectId }) }) },
+      { id: 'new', label: nextName, icon: 'compose', testId: 'small-chat-new', onSelect: () => show({ kind: 'newChat', agentRef, ...(projectId !== null && { projectId }) }) },
       ...(chats.length > 0 ? [{ separator: true } as const] : []),
       ...chats.map((chat): MenuItem => {
         const mark = markOfChat(chat);

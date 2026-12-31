@@ -272,7 +272,7 @@ describe('the small chat', () => {
 
   it('starts a chat with an agent in the project of its last one, without a choice of its own', async () => {
     await openCalmly({ kind: 'newChat', agentRef: 'unimux:tester' });
-    expect(by('small-chat-chats')!.textContent).toBe('Nowy czat · sklep');
+    expect(by('small-chat-chats')!.textContent, 'the first one is its main chat').toBe('Główny czat · sklep');
     expect(by('chat-starter-0')!.textContent).toContain('Uruchom testy');
     await typeInto(field(), 'zacznij');
     await press(field(), 'Enter');
@@ -593,6 +593,36 @@ describe('the small chat', () => {
       await ask();
       expect(by('quick-ask')).not.toBeNull();
       expect(field().value).toBe('');
+    });
+
+    it('goes into the main chat of the agent, and none of its messages counts as seen under the field', async () => {
+      await emit('chat:threads', { upserts: [thread('m', { isMain: true, unread: 1 })], removed: [] });
+      chat.visible.mockClear();
+      await ask();
+      expect([by('quick-ask-agent')!.textContent, document.body.textContent!.includes('pytanie m')]).toEqual(['Testersklep', false]);
+      expect(lastSaid()).toMatchObject({ shows: { kind: 'thread', threadId: 'm' }, tall: 0 });
+      expect(chat.visible).not.toHaveBeenCalledWith('m');
+      await typeInto(field(), 'a to?');
+      await press(field(), 'Enter');
+      await settle();
+      expect([chat.start.mock.calls, chat.send.mock.calls]).toEqual([[], [['m', expect.objectContaining({ text: 'a to?' }), 'steer']]]);
+      expect([by('quick-ask'), document.body.textContent!.includes('pytanie m')]).toEqual([null, true]);
+      expect(lastSaid()).not.toHaveProperty('tall');
+      expect(chat.visible).toHaveBeenLastCalledWith('m');
+      // Beside a main chat the next one is a thread.
+      await click('small-chat-chats');
+      expect(by('small-chat-new')!.textContent).toBe('Nowy wątek');
+      await click('small-chat-new');
+      await settle();
+      expect(by('small-chat-chats')!.textContent).toBe('Nowy wątek · sklep');
+    });
+
+    it('shows the whole main chat when it asks the user something: the question would be taken for the answer', async () => {
+      await emit('chat:threads', { upserts: [thread('m', { isMain: true, status: 'needsYou', asks: { kind: 'permission' } } as Partial<ChatThread>)], removed: [] });
+      await ask();
+      expect([by('quick-ask'), by('small-chat-head') !== null]).toEqual([null, true]);
+      expect(lastSaid()).not.toHaveProperty('tall');
+      await emit('chat:threads', { upserts: [], removed: ['m'] });
     });
 
     it('offers the screen only where a picture of it can be taken', async () => {

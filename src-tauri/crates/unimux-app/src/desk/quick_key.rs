@@ -111,15 +111,17 @@ fn take(ctx: &Arc<AppContext>, key: Option<&str>) -> bool {
 #[cfg(windows)]
 mod system {
     use windows::Win32::UI::Input::KeyboardAndMouse::{
-        HOT_KEY_MODIFIERS, MAPVK_VSC_TO_VK, MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN, MapVirtualKeyW, VIRTUAL_KEY, VK_BACK, VK_DELETE,
-        VK_DOWN, VK_END, VK_ESCAPE, VK_F1, VK_HOME, VK_INSERT, VK_LEFT, VK_NEXT, VK_PRIOR, VK_RETURN, VK_RIGHT, VK_SPACE, VK_TAB, VK_UP,
+        HOT_KEY_MODIFIERS, MAPVK_VSC_TO_VK, MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN, MapVirtualKeyW, VIRTUAL_KEY, VK_BACK,
+        VK_DELETE, VK_DOWN, VK_END, VK_ESCAPE, VK_F1, VK_HOME, VK_INSERT, VK_LEFT, VK_NEXT, VK_PRIOR, VK_RETURN, VK_RIGHT,
+        VK_SPACE, VK_TAB, VK_UP,
     };
 
     use crate::control::keys::Code;
 
     /// The keys that write, by their place on the keyboard as the settings record them (`keyFromCode`): the first scan code of
     /// a row, and the row.
-    const ROWS: [(u32, &str); 4] = [(0x02, "1234567890-="), (0x10, "QWERTYUIOP[]"), (0x1E, "ASDFGHJKL;'`"), (0x2B, "\\ZXCVBNM,./")];
+    const ROWS: [(u32, &str); 4] =
+        [(0x02, "1234567890-="), (0x10, "QWERTYUIOP[]"), (0x1E, "ASDFGHJKL;'`"), (0x2B, "\\ZXCVBNM,./")];
 
     /// The scan code of a key that writes.
     fn place(key: &str) -> Option<u32> {
@@ -179,8 +181,23 @@ mod system {
         #[test]
         fn every_key_the_settings_can_record_is_one_of_the_system() {
             let named = [
-                "Tab", "Enter", "Space", "Backspace", "Delete", "Insert", "Home", "End", "PageUp", "PageDown", "Escape", "Left", "Right",
-                "Up", "Down", "F1", "F24",
+                "Tab",
+                "Enter",
+                "Space",
+                "Backspace",
+                "Delete",
+                "Insert",
+                "Home",
+                "End",
+                "PageUp",
+                "PageDown",
+                "Escape",
+                "Left",
+                "Right",
+                "Up",
+                "Down",
+                "F1",
+                "F24",
             ];
             let written = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789,./\\;'[]-=`";
             let all: Vec<String> = named.iter().map(|key| key.to_string()).chain(written.chars().map(String::from)).collect();

@@ -1,6 +1,6 @@
 /** One chat on the desktop: its head, the messages, one card and one field. */
 import { useEffect, useRef, type ReactNode } from 'react';
-import type { ChatThread, ThreadStatus } from '../../../shared/chat';
+import type { ChatThread } from '../../../shared/chat';
 import { agentLabel } from '../../../shared/agentNames';
 import { providerDisplayName, type ProviderId } from '../../../shared/providers';
 import { AgentAvatar } from '../agent/AgentAvatar';
@@ -26,7 +26,7 @@ import { Icon } from '../ui/Icon';
 import { cx } from '../ui/cx';
 import type { Action } from '../ui/types';
 import { QuickHead, useIsAsking, useTall } from './QuickAsk';
-import { agentRows, startSmall, show, toMain, useSmallChat } from './smallChat';
+import { agentRows, isAtRest, startSmall, show, toMain, useSmallChat } from './smallChat';
 import { EmptyHead, SmallChatHead } from './SmallChatHead';
 
 /** One sentence and the one thing that helps, in the place of the field or over it. */
@@ -55,8 +55,6 @@ function useClosed(agent: AgentSummary, provider: ProviderId, isLeaving: boolean
   return null;
 }
 
-const RESTS: readonly ThreadStatus[] = ['idle', 'error', 'stopped'];
-
 interface ShownChatProps {
   agent: AgentSummary;
   thread: ChatThread | null;
@@ -79,7 +77,7 @@ function ShownChat({ agent, thread, isBare }: ShownChatProps) {
   // Whoever chose an agent or another chat writes next, and what had the focus is gone with the list.
   useEffect(focusComposer, [shown]);
   // Who works or asks is signed in, whatever was read of it before.
-  const isSignedOut = view?.signedIn === false && (!thread || RESTS.includes(thread.status));
+  const isSignedOut = view?.signedIn === false && (!thread || isAtRest(thread));
   const signIn: Action = { label: tr('Zaloguj się'), testId: 'small-chat-sign-in', loading: isLeaving, onClick: (e) => chatHost().fixProvider(e.currentTarget, 'signIn', provider, () => undefined) };
   return (
     <section className="chat-view small-chat__chat" aria-label={agent.name}>
@@ -146,7 +144,7 @@ function WithAgent({ agentRef, thread, projectId }: { agentRef: string; thread: 
   const isAsking = useIsAsking();
   return (
     <>
-      {isAsking ? <QuickHead agent={agent} projectId={projectId} /> : <SmallChatHead agent={agent} thread={thread} projectId={projectId} />}
+      {isAsking ? <QuickHead agent={agent} thread={thread} projectId={projectId} /> : <SmallChatHead agent={agent} thread={thread} projectId={projectId} />}
       <ShownChat agent={agent} thread={thread} isBare={isAsking} />
     </>
   );

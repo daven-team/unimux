@@ -30,7 +30,7 @@ import { TooltipHost } from '../ui/Tooltip';
 import { isWindowShown, onWindowShown } from '../windowShown';
 import { keepAnswers } from './smallAnswers';
 import { SmallChat } from './SmallChatView';
-import { keepStateReadOnly, sayAnew, sayNow, showOpened, takeState, useSmallChat } from './smallChat';
+import { keepStateReadOnly, noteAsked, readThread, sayAnew, sayNow, showOpened, takeState, useSmallChat } from './smallChat';
 import './smallChatHost';
 import './chat.css';
 
@@ -43,7 +43,7 @@ watchSpinners(document, requestAnimationFrame, onWindowShown);
 keepStateReadOnly();
 
 /** Only what the user can see of a chat counts as read. */
-const watchShown = (): void => { void chatWire().setVisible(isWindowShown() ? useAgentUi.getState().visibleThreadId : null); };
+const watchShown = (): void => { void chatWire().setVisible(isWindowShown() ? readThread() : null); };
 
 /** The languages of the chat are loaded before the first word is drawn. */
 let taking: Promise<void> = Promise.resolve();
@@ -107,7 +107,11 @@ async function start(): Promise<void> {
   const [state, before] = await Promise.all([window.mc.desk.chatState(), window.mc.desk.chatTarget(), initThreadIndex().catch(() => undefined)]);
   keepAnswers();
   await take(state);
-  useAgentUi.subscribe(({ visibleThreadId }, before) => { if (visibleThreadId !== before.visibleThreadId) watchShown(); });
+  let read = readThread();
+  const watchRead = (): void => { if (read !== (read = readThread())) watchShown(); };
+  useAgentUi.subscribe(watchRead);
+  useSmallChat.subscribe(watchRead);
+  useContents.subscribe(noteAsked);
   useAgentUi.subscribe(sayNow);
   useSmallChat.subscribe(sayNow);
   useContents.subscribe(sayNow);

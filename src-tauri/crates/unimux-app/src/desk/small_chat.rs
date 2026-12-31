@@ -197,7 +197,10 @@ impl State {
     /// The chat the user has in front of them there; `None` also while nothing changed.
     fn news(&mut self) -> Option<Option<String>> {
         let watched = match &self.target {
-            Some(NoticeTarget::Thread { thread_id }) if self.is_open && self.has_keys => Some(thread_id.clone()),
+            // Under the field of a quick question nobody sees the messages.
+            Some(NoticeTarget::Thread { thread_id }) if self.is_open && self.has_keys && self.low.is_none() => {
+                Some(thread_id.clone())
+            }
             _ => None,
         };
         (watched != self.told).then(|| {
@@ -241,7 +244,8 @@ pub fn ask(ctx: &Arc<AppContext>, target: &NoticeTarget, ask: &Ask) {
     }
 }
 
-/// The key for a quick question was pressed: an empty chat over whatever is in front, or that one goes.
+/// The key for a quick question was pressed: a field over whatever is in front, or that one goes. The page knows the agent the
+/// user asks and shows its main chat, or an empty one (`placeToAsk` of smallChat.ts).
 pub fn ask_quickly(ctx: &Arc<AppContext>) {
     ask(ctx, &NoticeTarget::NewChat { agent_ref: None, project_id: None }, &Ask::Quick);
 }
@@ -782,13 +786,19 @@ mod tests {
         let (_dir, ctx) = context(json!({ "projects": [] }));
         let chat = &ctx.desk.chat;
         let now = || chat.now().map(|open| (open.is_quick, open.low)).unwrap();
-        let say = |shows, tall| says(&ctx, Says { shows: Some(shows), asked: chat.now().unwrap().asked, tall, ..Says::default() });
+        let say =
+            |shows, tall| says(&ctx, Says { shows: Some(shows), asked: chat.now().unwrap().asked, tall, ..Says::default() });
         chat.opens(&new_chat(None), Kind::Island(0), true);
         assert_eq!((now(), chat.told()["quick"].clone()), ((true, Some(FIELD)), json!(true)));
         say(new_chat(Some("user:a")), Some(180));
         assert_eq!(now(), (true, Some(180)));
+        // Its main chat, of which only the field is there.
+        chat.state.lock().has_keys = true;
+        say(thread("a"), Some(96));
+        assert_eq!(chat.state.lock().told, None, "none of its messages is seen");
         say(thread("a"), None);
         assert_eq!(now(), (true, None), "the answer has all the room there is");
+        assert_eq!(chat.state.lock().told.as_deref(), Some("a"));
         chat.opened(&thread("b"), Kind::Island(0));
         say(thread("b"), Some(180));
         assert_eq!(now(), (false, None));
