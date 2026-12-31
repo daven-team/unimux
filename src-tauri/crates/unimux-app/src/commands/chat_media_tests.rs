@@ -8,18 +8,18 @@ use super::*;
 use crate::chat_wiring::tests::{TestContext, test_context_with};
 
 /// A PNG of 1 x 1 pixels, as far as anybody reads it here.
-const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01\x08\0\0\0\0";
+pub(in crate::commands) const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01\x08\0\0\0\0";
 
-struct App {
-    ctx: TestContext,
+pub(in crate::commands) struct App {
+    pub ctx: TestContext,
     router: Router,
-    thread: ThreadId,
+    pub thread: ThreadId,
     dir: tempfile::TempDir,
-    project: PathBuf,
+    pub project: PathBuf,
 }
 
 /// The app without a screen: one project with one thread.
-async fn app() -> App {
+pub(in crate::commands) async fn app() -> App {
     let dir = tempfile::tempdir().unwrap();
     let project = dir.path().join("project");
     std::fs::create_dir(&project).unwrap();
@@ -52,7 +52,7 @@ impl App {
         self.router.invoke(call).await
     }
 
-    async fn ask(&self, channel: &str, args: Vec<Value>) -> Value {
+    pub async fn ask(&self, channel: &str, args: Vec<Value>) -> Value {
         match self.reply(channel, args, None).await.unwrap() {
             Reply::Json(value) => value,
             other => panic!("{channel} answered {other:?}"),
@@ -66,18 +66,18 @@ impl App {
         }
     }
 
-    fn owner(&self) -> Value {
+    pub fn owner(&self) -> Value {
         json!({ "thread": self.thread })
     }
 
-    fn write(&self, name: &str, bytes: &[u8]) -> String {
+    pub fn write(&self, name: &str, bytes: &[u8]) -> String {
         let path = self.project.join(name);
         std::fs::write(&path, bytes).unwrap();
         path.to_str().unwrap().to_string()
     }
 
     /// What the desktop was asked to do since the last look.
-    fn desktop(&self) -> Vec<Value> {
+    pub fn desktop(&self) -> Vec<Value> {
         self.ctx.os.get().unwrap().recorder.as_ref().unwrap().log(true)
     }
 }

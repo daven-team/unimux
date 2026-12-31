@@ -6,12 +6,12 @@
   "test/contract/preload-channels.json"
  ],
  "summary": {
-  "methods": 458,
-  "invokeMethods": 402,
+  "methods": 461,
+  "invokeMethods": 405,
   "sendMethods": 53,
   "syncMembers": 3,
-  "channels": 424,
-  "invokeChannels": 372,
+  "channels": 427,
+  "invokeChannels": 375,
   "sendChannels": 52,
   "events": 82
  },
@@ -134,11 +134,32 @@
     "agentFiles.move"
    ]
   },
+  "agentFiles:open": {
+   "kind": "invoke",
+   "domain": "agent_files",
+   "methods": [
+    "agentFiles.open"
+   ]
+  },
+  "agentFiles:preview": {
+   "kind": "invoke",
+   "domain": "agent_files",
+   "methods": [
+    "agentFiles.preview"
+   ]
+  },
   "agentFiles:removeFolder": {
    "kind": "invoke",
    "domain": "agent_files",
    "methods": [
     "agentFiles.removeFolder"
+   ]
+  },
+  "agentFiles:reveal": {
+   "kind": "invoke",
+   "domain": "agent_files",
+   "methods": [
+    "agentFiles.reveal"
    ]
   },
   "agentFiles:saveFolder": {
@@ -5647,7 +5668,7 @@
      "optional": false
     }
    ],
-   "returns": "Promise<{ files: AgentFile[]; cursor: string | null; total: number }>",
+   "returns": "Promise<FilePage>",
    "call": "t.invoke('agentFiles:list', query)"
   },
   {
@@ -5655,9 +5676,15 @@
    "kind": "invoke",
    "channel": "agentFiles:folders",
    "domain": "agent_files",
-   "params": [],
-   "returns": "Promise<{ folders: FileFolder[]; counts: Record<string, number> }>",
-   "call": "t.invoke('agentFiles:folders')"
+   "params": [
+    {
+     "name": "all",
+     "type": "boolean",
+     "optional": true
+    }
+   ],
+   "returns": "Promise<FolderList>",
+   "call": "t.invoke('agentFiles:folders', all)"
   },
   {
    "path": "agentFiles.saveFolder",
@@ -5723,6 +5750,51 @@
    ],
    "returns": "Promise<{ ok: boolean; error?: string }>",
    "call": "t.invoke('agentFiles:forget', ids)"
+  },
+  {
+   "path": "agentFiles.preview",
+   "kind": "invoke",
+   "channel": "agentFiles:preview",
+   "domain": "agent_files",
+   "params": [
+    {
+     "name": "id",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<ChatResult<{ preview: FilePreview; data?: Uint8Array }>>",
+   "call": "t.invoke('agentFiles:preview', id)"
+  },
+  {
+   "path": "agentFiles.open",
+   "kind": "invoke",
+   "channel": "agentFiles:open",
+   "domain": "agent_files",
+   "params": [
+    {
+     "name": "id",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<ChatResult<{ isCopy: boolean; revealed: boolean }>>",
+   "call": "t.invoke('agentFiles:open', id)"
+  },
+  {
+   "path": "agentFiles.reveal",
+   "kind": "invoke",
+   "channel": "agentFiles:reveal",
+   "domain": "agent_files",
+   "params": [
+    {
+     "name": "id",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<ChatResult<{ isCopy: boolean; revealed: boolean }>>",
+   "call": "t.invoke('agentFiles:reveal', id)"
   },
   {
    "path": "dashboard.get",

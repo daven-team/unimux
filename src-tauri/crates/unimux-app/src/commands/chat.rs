@@ -289,6 +289,12 @@ pub fn connect(ctx: &Arc<AppContext>, chat: &Arc<ChatService>) {
             ctx.events.emit(Scope::Broadcast, "chat:mediaRemoved", vec![json!(thread)]);
         }
     }));
+    let weak = Arc::downgrade(ctx);
+    chat.on_files_changed(Arc::new(move || {
+        if let Some(ctx) = weak.upgrade() {
+            ctx.events.emit(Scope::Broadcast, "agentFiles:changed", Vec::new());
+        }
+    }));
     ctx.chat_port.connect(chat);
 }
 

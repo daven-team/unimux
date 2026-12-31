@@ -108,10 +108,6 @@ async fn the_window_asks_about_a_folder_and_the_answer_is_kept() {
 #[tokio::test]
 async fn what_is_not_built_yet_refuses_or_answers_nothing() {
     let (ctx, chat) = router_for(&[("MC_FEATURES", "agentMode=on")]);
-    let mut files = RouterBuilder::new(Contract::embedded());
-    super::super::agent_files::register(&mut files, &ctx);
-    assert!(files.errors().is_empty(), "{:?}", files.errors());
-    let files = TestRouter(files.build(ctx.guard.clone()));
     let agent = json!({ "agentRef": "unimux:a" });
     for (channel, args) in [
         ("chat:passOn", vec![json!("t")]),
@@ -128,18 +124,6 @@ async fn what_is_not_built_yet_refuses_or_answers_nothing() {
     }
     assert_eq!(chat.invoke_json("chat:stopHelpers", vec![json!("t")]).await.unwrap(), json!(0));
     assert_eq!(chat.invoke_json("chat:marks", vec![json!("t")]).await.unwrap(), json!({ "items": {} }));
-    let list = files.invoke_json("agentFiles:list", vec![json!({ "folderId": "none", "from": ["user"], "all": true })]).await;
-    assert_eq!(list.unwrap(), json!({ "files": [], "cursor": null, "total": 0 }));
-    assert_eq!(files.invoke_json("agentFiles:folders", vec![]).await.unwrap(), json!({ "folders": [], "counts": {} }));
-    for (channel, args) in [
-        ("agentFiles:saveFolder", vec![json!({ "name": "Logo" })]),
-        ("agentFiles:removeFolder", vec![json!("f")]),
-        ("agentFiles:move", vec![json!(["t/m"]), json!(null)]),
-        ("agentFiles:forget", vec![json!(["t/m"])]),
-    ] {
-        let answer = files.invoke_json(channel, args).await.unwrap();
-        assert!(answer["ok"] == false && answer["error"].is_string(), "{channel}: {answer}");
-    }
     ctx.saver.stop();
 }
 
