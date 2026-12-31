@@ -975,7 +975,7 @@ async fn a_page_of_the_internet_does_not_open_the_port_of_its_own_chat(stage: St
     let (own, site) = ready(&stage);
     let port = site.address.port();
     own.engine.local_pages("t1", &[port]);
-    let mut broken = Vec::new();
+    let (mut broken, mut never) = (Vec::new(), Vec::new());
     for (name, script) in [
         ("location", "location.href = 'TO'".to_string()),
         ("window", "void open('TO')".into()),
@@ -1010,7 +1010,7 @@ async fn a_page_of_the_internet_does_not_open_the_port_of_its_own_chat(stage: St
         // And once more, as somebody who presses "again" would.
         _ = page.0.cdp().call("", "Page.reload", json!({})).await;
         pause(700).await;
-        let hosts: Vec<_> = site.seen().into_iter().filter(|one| one.path == mark && one.host.starts_with("localhost")).collect();
+        let hosts: Vec<_> = site.seen().into_iter().filter(|one| one.path.trim_end_matches('?') == mark && one.host.starts_with("localhost")).collect();
         println!("  {name}: {} came {:?}", hosts.len(), hosts.iter().map(|one| &one.asks).collect::<Vec<_>>());
         if !hosts.is_empty() {
             broken.push(name);
@@ -1020,9 +1020,27 @@ async fn a_page_of_the_internet_does_not_open_the_port_of_its_own_chat(stage: St
         }
         page.0.close();
         pause(200).await;
+        // The same step to a site of the web gets there, or the browser does it for no address at all.
+        let control = own.tab().await;
+        control.go("http://evil.test/blank").await;
+        let hears = Hears::to(&control.0, false);
+        let script = script.replace(&format!("localhost:{port}"), "shop.test");
+        _ = control.0.cdp().call("", "Runtime.evaluate", json!({ "expression": script, "userGesture": true })).await;
+        pause(1000).await;
+        if !site.seen().iter().any(|one| one.path.trim_end_matches('?') == mark && one.host.starts_with("shop.test")) {
+            never.push(name);
+        }
+        for tab in hears.opened.lock().unwrap().iter() {
+            tab.close();
+        }
+        control.0.close();
+        pause(200).await;
     }
+    println!("  not even to a site of the web: {never:?}");
     own.end().await;
     assert_eq!(broken, [""; 0]);
+    // The browser asks nobody for a frame with a name before its address.
+    assert_eq!(never, ["a frame with a name before"]);
 }
 
 /// Requests that never get an answer, from one page of one chat. Can another chat still open a page?
