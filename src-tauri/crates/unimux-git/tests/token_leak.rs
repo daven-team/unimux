@@ -7,7 +7,7 @@ use std::ffi::OsString;
 use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -122,7 +122,7 @@ impl Lab {
     }
 
     fn sh(&self, cwd: &Path, args: &[&str]) {
-        let mut git = Command::new("git");
+        let mut git = unimux_exec::quiet("git");
         let out = git.args(args).current_dir(cwd).env_clear().envs(&self.env).stdin(Stdio::null()).output().expect("git");
         assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
     }

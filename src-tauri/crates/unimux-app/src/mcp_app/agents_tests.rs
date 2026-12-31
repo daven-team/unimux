@@ -611,7 +611,7 @@ async fn a_start_in_another_folder_than_the_callers_asks() {
 
     // A worktree of the project is in it, one of the folder before is not.
     let git = |args: &[&str]| {
-        let out = std::process::Command::new("git").args(args).current_dir(&own).output().unwrap();
+        let out = unimux_exec::quiet("git").args(args).current_dir(&own).output().unwrap();
         assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
     };
     git(&["init", "-q", "-b", "main"]);

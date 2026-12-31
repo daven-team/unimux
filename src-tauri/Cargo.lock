@@ -6465,6 +6465,7 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "unimux-core",
+ "unimux-exec",
  "unimux-ipc",
  "unimux-oscrypt",
  "unimux-ssh",
@@ -6520,6 +6521,7 @@ dependencies = [
  "tokio",
  "unicode-ident",
  "unimux-core",
+ "unimux-exec",
  "unimux-ipc",
  "uuid",
  "windows",
@@ -6555,6 +6557,7 @@ dependencies = [
  "parking_lot 0.13.0",
  "serde_json",
  "unimux-core",
+ "unimux-exec",
  "unimux-pty",
 ]
 
@@ -6656,6 +6659,7 @@ dependencies = [
  "tempfile",
  "trash",
  "unimux-core",
+ "unimux-exec",
  "windows",
 ]
 
@@ -6677,6 +6681,7 @@ dependencies = [
  "tempfile",
  "unimux-agents",
  "unimux-core",
+ "unimux-exec",
  "unimux-ipc",
  "windows",
 ]
@@ -6696,6 +6701,7 @@ dependencies = [
  "tokio-util",
  "unimux-core",
  "unimux-dashboard",
+ "unimux-exec",
  "uuid",
 ]
 
@@ -6714,6 +6720,7 @@ dependencies = [
  "tokio",
  "tokio-util",
  "unimux-core",
+ "unimux-exec",
  "unimux-files",
  "unimux-ipc",
  "unimux-ssh",
@@ -6747,6 +6754,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "unimux-core",
+ "unimux-exec",
  "unimux-ipc",
  "unimux-oscrypt",
  "unimux-pty",

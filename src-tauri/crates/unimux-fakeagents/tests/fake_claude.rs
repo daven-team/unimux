@@ -3,7 +3,7 @@
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, ChildStdin, Stdio};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
@@ -43,7 +43,7 @@ fn json_lines(text: &str) -> Vec<Value> {
 
 /// The fake as a child with a clean provider environment: only the given variables name a config folder.
 fn fake(bin: &str, scenario: &str, args: &[&str], env: &[(&str, &str)], cwd: &Path, log: &Path) -> Child {
-    let mut cmd = Command::new(bin);
+    let mut cmd = unimux_exec::quiet(bin);
     cmd.args(args).current_dir(cwd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     for name in ["CLAUDE_CONFIG_DIR", "CODEX_HOME", "UNIMUX_FAKE_SCENARIO_FILE"] {
         cmd.env_remove(name);

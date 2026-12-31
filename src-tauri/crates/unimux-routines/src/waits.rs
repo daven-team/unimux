@@ -575,7 +575,7 @@ mod tests {
         let argv = [wscript.as_path(), Path::new("//B"), &script, &done].map(|arg| arg.to_string_lossy().into_owned());
         let line = notify_powershell_line(&argv);
         let program = format!("{line}; if (Test-Path -LiteralPath $env:DONE) {{ exit $LASTEXITCODE }}; exit 99");
-        let mut shell = std::process::Command::new("powershell.exe");
+        let mut shell = unimux_exec::quiet("powershell.exe");
         let ran = shell.args(["-NoProfile", "-NonInteractive", "-Command", &program]).env("DONE", &done).output().unwrap();
         assert_eq!(ran.status.code(), Some(7), "{line}\n{}", String::from_utf8_lossy(&ran.stderr));
     }

@@ -3,7 +3,7 @@
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, ChildStdin, Stdio};
 use std::sync::mpsc;
 use std::time::Duration;
 
@@ -55,7 +55,7 @@ impl RpcFake {
     fn start(bin: &str, scenario: &str, args: &[&str], env: &[(&str, &str)]) -> RpcFake {
         let dir = tempfile::tempdir().unwrap();
         let log = dir.path().join("log.jsonl");
-        let mut cmd = Command::new(bin);
+        let mut cmd = unimux_exec::quiet(bin);
         cmd.args(args).current_dir(dir.path()).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         for name in
             ["CLAUDE_CONFIG_DIR", "CODEX_HOME", "UNIMUX_FAKE_SCENARIO_FILE", "UNIMUX_FAKE_PROVIDER", "UNIMUX_FAKE_ACP_HTTP"]

@@ -134,7 +134,7 @@ fn detached_child_survives_a_normal_exit() {
     std::thread::sleep(Duration::from_millis(500));
     let alive: Vec<u32> = detached.iter().copied().filter(|p| Pty::process_alive(*p)).collect();
     for p in &alive {
-        let _ = std::process::Command::new("taskkill").args(["/PID", &p.to_string(), "/T", "/F"]).output();
+        let _ = unimux_exec::quiet("taskkill").args(["/PID", &p.to_string(), "/T", "/F"]).output();
     }
     assert!(!alive.is_empty(), "the detached child died with the shell's normal exit");
 }
@@ -318,7 +318,7 @@ fn only_kill_tree_ends_what_the_job_holds() {
             // Without a job only the shell ends (node-pty's kill); 1.1.4 needed taskkill /T for the rest.
             println!("SP5 without job: {} of {} descendants survive the kill", alive.len(), descendants.len());
             for p in alive {
-                let _ = std::process::Command::new("taskkill").args(["/PID", &p.to_string(), "/T", "/F"]).output();
+                let _ = unimux_exec::quiet("taskkill").args(["/PID", &p.to_string(), "/T", "/F"]).output();
             }
         }
     }

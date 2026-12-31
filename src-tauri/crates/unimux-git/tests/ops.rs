@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
@@ -73,7 +73,7 @@ impl Lab {
     }
 
     fn sh(&self, cwd: &Path, args: &[&str]) -> String {
-        let out = Command::new("git")
+        let out = unimux_exec::quiet("git")
             .args(args)
             .current_dir(cwd)
             .env_clear()
@@ -362,7 +362,7 @@ async fn every_change_says_what_it_did() {
     // The same pull by hand does print progress, so the line above proves something.
     lab.sh(&clone, &["reset", "-q", "--hard", raw.trim()]);
     let by_hand =
-        Command::new("git").args(["pull", "--ff-only"]).current_dir(&clone).env_clear().envs(&lab.env).output().unwrap();
+        unimux_exec::quiet("git").args(["pull", "--ff-only"]).current_dir(&clone).env_clear().envs(&lab.env).output().unwrap();
     assert!(String::from_utf8_lossy(&by_hand.stderr).contains("%"), "{}", String::from_utf8_lossy(&by_hand.stderr));
 
     // a new branch elsewhere is news, but nothing to pull
@@ -404,7 +404,7 @@ if (args.includes(`${name}^{commit}`) && !fs.existsSync(mark)) {
 /// as new.
 #[tokio::test]
 async fn a_change_with_an_unknown_start_has_no_summary() {
-    if !Command::new("node").arg("--version").stdin(Stdio::null()).output().is_ok_and(|o| o.status.success()) {
+    if !unimux_exec::quiet("node").arg("--version").stdin(Stdio::null()).output().is_ok_and(|o| o.status.success()) {
         eprintln!("Node is missing: the stand-in git cases are skipped");
         return;
     }

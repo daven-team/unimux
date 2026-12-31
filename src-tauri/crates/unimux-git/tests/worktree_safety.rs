@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::Duration;
 
 use unimux_git::paths::realpath_native;
@@ -44,7 +44,7 @@ impl Lab {
     }
 
     fn try_sh(&self, cwd: &Path, args: &[&str]) -> Result<String, String> {
-        let out = Command::new("git")
+        let out = unimux_exec::quiet("git")
             .args(args)
             .current_dir(cwd)
             .env_clear()
@@ -165,10 +165,16 @@ fn a_worktree_whose_checkout_was_cut_goes_with_its_branch() {
         #[cfg(unix)]
         {
             use std::os::unix::process::CommandExt;
-            let mut git = Command::new("git");
+            let mut git = unimux_exec::quiet("git");
             let mut git = git.args(add).env_clear().envs(&lab.env).current_dir(&repo).process_group(0).spawn().unwrap();
             std::thread::sleep(Duration::from_secs(5));
-            assert!(Command::new("/bin/sh").args(["-c", &format!("kill -KILL -{}", git.id())]).status().unwrap().success());
+            assert!(
+                std::process::Command::new("/bin/sh")
+                    .args(["-c", &format!("kill -KILL -{}", git.id())])
+                    .status()
+                    .unwrap()
+                    .success()
+            );
             git.wait().unwrap();
         }
         assert!(lab.sh(&repo, &["worktree", "list", "--porcelain"]).contains("locked initializing"));

@@ -84,7 +84,7 @@ fn a_link_out_of_the_project_leads_out_of_it() {
     // A junction needs no rights.
     #[cfg(windows)]
     let link = |to: &Path, name: &str| {
-        let made = std::process::Command::new("cmd").args(["/d", "/c", "mklink", "/J"]).arg(lab.root.join(name)).arg(to).output();
+        let made = unimux_exec::quiet("cmd").args(["/d", "/c", "mklink", "/J"]).arg(lab.root.join(name)).arg(to).output();
         made.is_ok_and(|made| made.status.success())
     };
     assert!(link(&outside, "out") && link(&lab.root.join(".git"), "inner"));

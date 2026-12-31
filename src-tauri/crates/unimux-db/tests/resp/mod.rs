@@ -4,7 +4,7 @@
 
 use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
-use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::process::{Child, ChildStdin, ChildStdout, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
@@ -16,7 +16,7 @@ fn repo_root() -> PathBuf {
 }
 
 pub fn node_available() -> bool {
-    Command::new("node").arg("--version").stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success())
+    unimux_exec::quiet("node").arg("--version").stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success())
 }
 
 pub struct Resp {
@@ -34,7 +34,7 @@ impl Resp {
             return None;
         }
         let root = repo_root();
-        let mut child = Command::new("node")
+        let mut child = unimux_exec::quiet("node")
             .arg("--no-warnings")
             .arg(root.join("src-tauri/crates/unimux-db/tests/node/resp-control.mjs"))
             .arg(root.join("test/helpers/respServer.ts"))
