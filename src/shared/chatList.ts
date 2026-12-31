@@ -445,16 +445,15 @@ export function listRows<A extends ListedAgent>({ agents, threads, channels, nee
     const isOpen = agent.agentRef === draftRef;
     if (chats.length > 0 || isOpen || own.length === 0 && agent.scope === 'unimux') rows.push(rowOf(agent, chats));
   }
-  // A new user finds one to begin with.
-  if (rows.length === 0 && !needs.some((row) => row.kind === 'chat')) {
-    const first = agents.find((agent) => agent.builtin && agent.ready);
-    if (first) rows.push(rowOf(first, []));
-  }
   const nameOf = (row: ListRow<A>): string => (row.kind === 'agent' ? row.agent.name : row.channel.name);
   rows.sort((a, b) => b.at - a.at || nameOf(a).localeCompare(nameOf(b)));
   const found = placed.length > 0 ? inPlace(rows, placed) : rows;
   return order === null ? found : inOrder(found, order);
 }
+
+/** Whether the list has no row of its own: nobody made an agent or a group yet, and no chat is open. The empty app offers to make one. */
+export const isListEmpty = ({ agents, threads, channels }: Pick<RowsInput<ListedAgent>, 'agents' | 'threads' | 'channels'>): boolean =>
+  channels.length === 0 && !agents.some((agent) => agent.scope === 'unimux') && listedChats(threads, channels).length === 0;
 
 /** What a search finds: the agents and groups by name, file and job, and the chats by title and last message, also those that are put away. `chats` are those to list. */
 export function searchRows<A extends ListedAgent & { job?: string }>(
@@ -502,12 +501,12 @@ export function chatsUnder(chats: readonly ChatThread[], visibleId: string | nul
 /** At most so many agents stand in the menu of a new chat. */
 export const MAX_NEW_CHATS = 8;
 
-/** Whom a new chat can be with: the last used first, then the others that can start (`ready`), last those that need a sign-in. */
+/** Whom a new chat can be with: the agents the user has, then the providers alone (`builtin`); of each the last used first, then the others that can start (`ready`), last those that need a sign-in. */
 export function newChatRows<A extends ListedAgent>(agents: readonly A[], threads: readonly ChatThread[], max = MAX_NEW_CHATS): { rows: A[]; hasMore: boolean } {
   const usedAt = (agent: A): number => Math.max(0, ...threads.filter((t) => t.agentRef === agent.agentRef && tellsDone(t)).map(saidAt));
   const used = new Map(agents.map((agent) => [agent, usedAt(agent)]));
   const usable = agents.filter((agent) => !agent.broken && !agent.gone)
-    .sort((a, b) => Number(b.ready) - Number(a.ready) || used.get(b)! - used.get(a)! || Number(a.builtin) - Number(b.builtin));
+    .sort((a, b) => Number(a.builtin) - Number(b.builtin) || Number(b.ready) - Number(a.ready) || used.get(b)! - used.get(a)!);
   return { rows: usable.slice(0, max), hasMore: usable.length > max };
 }
 

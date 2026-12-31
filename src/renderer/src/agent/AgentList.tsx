@@ -664,6 +664,7 @@ function AllAgents({ activeProjectId }: { activeProjectId: string }) {
       )}
       {isSearch && rows.length === 0 && <EmptyState title={tr('Brak wyników')} />}
       {!isSearch && tab === 'unread' && inTab.length === 0 && <EmptyState title={tr('Wszystko przeczytane')} />}
+      {isAll && !hasRows && !isMaking && isComplete && indexState === 'read' && <EmptyState description={tr('Tu pojawią się Twoi agenci.')} testId="agent-list-empty" />}
       {isAll && isSlow && <div className="agent-list__reading"><Skeleton height={36} /><Skeleton height={36} /><Skeleton height={36} /></div>}
     </div>
   );

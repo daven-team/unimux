@@ -49,7 +49,7 @@ function FirstChoice({ project }: { project: Project }) {
   const { tr } = useI18n();
   return (
     <Screen project={project}>
-      <PictureChoice ariaLabel={project.name} onChange={(place) => { if (place === 'chat') chooseChat(project.id); else chooseTerminal(); }} options={[
+      <PictureChoice ariaLabel={project.name} onChange={(place) => { if (place === 'chat') chooseChat(); else chooseTerminal(); }} options={[
         { value: 'chat', label: tr('Porozmawiaj z agentem'), picture: <Icon name="chat" size={20} />, testId: 'first-choice-chat' },
         { value: 'terminal', label: tr('Pracuj w terminalu'), picture: <Icon name="terminal" size={20} />, testId: 'first-choice-terminal' },
       ]} />

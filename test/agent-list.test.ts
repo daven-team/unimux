@@ -618,7 +618,7 @@ describe('the head', () => {
     await show();
     await click(q('list-new'));
     await settle();
-    expect(document.querySelectorAll('[data-testid^="list-new-chat-"]')).toHaveLength(8);
+    expect(document.querySelectorAll('[data-testid^="list-new-chat-unimux-"]')).toHaveLength(8);
     await click(q('list-new-more'));
     expect(document.activeElement).toBe(q('agent-search').querySelector('input'));
     // Once: the next list leaves the focus where the user writes.

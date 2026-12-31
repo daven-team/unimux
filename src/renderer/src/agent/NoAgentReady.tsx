@@ -1,4 +1,4 @@
-/** The middle of Agent mode while no agent can work: which one the user wants, with the one step it takes for each. */
+/** The middle of Agent mode while no agent can work: what the agents of the user run on, with the one step it takes for each. */
 import { useEffect, useId, useState } from 'react';
 import { providerDisplayName, type ProviderId, type ProviderView } from '../../../shared/providers';
 import type { CliId } from '../../../shared/cliStatus';
@@ -23,8 +23,8 @@ const READY_WAIT_MS = 10_000;
 const canWork = (view: ProviderView): boolean => view.status !== 'connecting' && whyNotReady(view) === null;
 
 /**
- * Whether the middle asks which agent to use: none can work, and the user has begun nothing yet. `onPick` remembers the one
- * they install or sign in to: its empty chat opens when that is through.
+ * Whether the middle asks what the agents run on: no provider can work, and the user has begun nothing yet. `onPick` remembers the
+ * one they install or sign in to: whoever stood in an empty chat gets one with it when that is through, others may add an agent then.
  */
 export function useNoAgent(): { isNone: boolean; onPick: (provider: ProviderId) => void } {
   const views = useProviderViews();
@@ -52,6 +52,7 @@ export function useNoAgent(): { isNone: boolean; onPick: (provider: ProviderId) 
       return () => window.clearTimeout(timer);
     }
     setPicked(null);
+    if (!useAgentUi.getState().draft) return;
     openDraft(BUILTIN + picked, getS().activeProjectId ?? undefined);
     requestAnimationFrame(focusComposer);
   }, [picked, isReady, isWindowOpen, isIdle, isInFront]);
@@ -88,7 +89,7 @@ export function NoAgentReady({ onPick }: { onPick: (provider: ProviderId) => voi
   const offered = OFFERED.flatMap((provider) => views.find((view) => view.id === provider && (view.enabled || view.status === 'notInstalled')) ?? []);
   return (
     <section className="no-agent" data-testid="no-agent-ready" aria-labelledby="no-agent-title">
-      <h2 id="no-agent-title" className="no-agent__title">{tr('Którego agenta chcesz używać?')}</h2>
+      <h2 id="no-agent-title" className="no-agent__title">{tr('Wybierz, na czym mają działać agenci')}</h2>
       <ul className="no-agent__rows">
         {offered.map((view) => <AgentRow key={view.id} view={view} onPick={onPick} />)}
         <li className="no-agent__row">

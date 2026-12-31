@@ -324,7 +324,7 @@ describe('no agent that can work', () => {
   });
 
   it('asks which one, with one button for each', async () => {
-    expect(q('no-agent-ready').querySelector('h2')!.textContent).toBe('Which agent do you want to use?');
+    expect(q('no-agent-ready').querySelector('h2')!.textContent).toBe('Choose what your agents run on');
     expect([...q('no-agent-ready').querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Install', 'Sign in', 'Open']);
     const nameOf = (el: Element) => el.getAttribute('aria-labelledby')!.split(' ').map((part) => document.getElementById(part)!.textContent).join(' ');
     expect([...q('no-agent-ready').querySelectorAll('button')].map(nameOf)).toEqual(['Install Claude Code', 'Sign in Codex', 'Open Others']);
@@ -335,11 +335,16 @@ describe('no agent that can work', () => {
     expect(store.getUi().settingsSection).toMatchObject({ section: 'providers' });
   });
 
-  it('opens the empty chat of the agent once its windows are closed', async () => {
+  it('gives whoever stood in an empty chat one that can answer, once its windows are closed; nobody else gets a chat', async () => {
+    await click(q('no-agent-codex'));
+    await setUi({ modal: null });
+    await act(async () => ready.noteProviderViews([none[0], view('codex')]));
+    expect([q('no-agent-ready'), ui.useAgentUi.getState().draft]).toEqual([null, null]);
+    await act(async () => { ready.noteProviderViews(none); ui.openDraft('builtin:claude', 'p'); });
     await click(q('no-agent-codex'));
     expect(store.getUi().modal).toMatchObject({ kind: 'auth', provider: 'codex' });
     await act(async () => ready.noteProviderViews([none[0], view('codex')]));
-    expect(ui.useAgentUi.getState().draft).toBeNull();
+    expect(ui.useAgentUi.getState().draft).toMatchObject({ agentRef: 'builtin:claude' });
     await setUi({ modal: null });
     expect(ui.useAgentUi.getState().draft).toMatchObject({ agentRef: 'builtin:codex', projectId: 'p' });
   });

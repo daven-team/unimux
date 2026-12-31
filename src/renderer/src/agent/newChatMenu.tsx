@@ -67,14 +67,27 @@ export function openNewGroupMenu(button: HTMLElement, confirm: Confirm): void {
   openMenuAt(button, [{ header: tr('Nowa grupa') }, ...groupItems(confirm)]);
 }
 
+/** The providers alone: a chat with one of them is one without an agent of the user. */
+const withoutAgent = (views: readonly ProviderView[]): Candidate[] =>
+  newChatRows(listAgents().filter((agent) => agent.builtin).map((agent) => candidate(agent, views)), listThreads({ includeArchived: true }), Infinity).rows;
+
+/** A chat without an agent: with the one provider that can work, or the menu to choose from. */
+export async function openChatWithoutAgent(button: HTMLElement): Promise<void> {
+  const alone = withoutAgent(await readProviders(PROVIDERS_WAIT_MS));
+  const able = alone.filter(({ ready }) => ready);
+  if (able.length === 1) newChat(able[0].agentRef);
+  else openMenuAt(button, alone.map((agent) => agentItem(agent, alone, button)));
+}
+
 /** Opens it under the button. */
 export async function openNewChatMenu(button: HTMLElement, confirm: Confirm): Promise<void> {
   const isFirst = useDirectory.getState().builtin === null;
   const views = await readProviders(isFirst ? FIRST_WAIT_MS : PROVIDERS_WAIT_MS);
   if (views.length > 0 && useDirectory.getState().builtin === null) setProviderViews(views);
   const agents = listAgents();
-  const { rows, hasMore } = newChatRows(agents.map((agent) => candidate(agent, views)), listThreads({ includeArchived: true }));
-  if (rows.length === 0) {
+  const { rows, hasMore } = newChatRows(agents.filter((agent) => !agent.builtin).map((agent) => candidate(agent, views)), listThreads({ includeArchived: true }));
+  const alone = withoutAgent(views);
+  if (rows.length === 0 && alone.length === 0) {
     // Not known yet, or only files that cannot be used, is not the same as none.
     const { builtin, isCatalogRead } = useDirectory.getState();
     const header = builtin === null || !isCatalogRead ? tr('Wczytywanie…') : agents.length === 0 ? tr('Brak agentów') : tr('Nie można użyć pliku agenta');
@@ -83,9 +96,9 @@ export async function openNewChatMenu(button: HTMLElement, confirm: Confirm): Pr
   }
   const groups = groupItems(confirm);
   openMenuAt(button, [
-    { header: tr('Nowy czat z') },
-    ...rows.map((agent) => agentItem(agent, agents, button)),
+    ...(rows.length > 0 ? [{ header: tr('Nowy czat z') }, ...rows.map((agent) => agentItem(agent, agents, button))] : []),
     ...(hasMore ? [{ id: 'more', label: tr('Więcej'), testId: 'list-new-more', onSelect: searchInList }] : []),
+    ...(alone.length > 0 ? [{ header: tr('Bez agenta') }, ...alone.map((agent) => agentItem(agent, agents, button))] : []),
     { separator: true },
     { id: 'group', label: tr('Nowa grupa'), icon: 'users', testId: 'list-new-group', disabled: groups.length === 0, submenu: groups },
   ]);

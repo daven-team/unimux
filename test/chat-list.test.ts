@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { ChatThread } from '../src/shared/chat';
 import {
-  answersOf, archivedChats, cellKey, chatsUnder, chatToOpen, factsOfCell, factsOfRun, factsOfThread, isListed, isUnseen, letters, lineOf, listRows, makerOf, needsGroup, newChatRows, placed, searchRows, STAYS_MS, threadKey, spokenFor, timeLabel, timeWords,
+  answersOf, archivedChats, cellKey, chatsUnder, chatToOpen, factsOfCell, factsOfRun, factsOfThread, isListed, isListEmpty, isUnseen, letters, lineOf, listRows, makerOf, needsGroup, newChatRows, placed, searchRows, STAYS_MS, threadKey, spokenFor, timeLabel, timeWords,
   unreadChats, workingHelpers, type Facts, type ListedAgent, type ListedCell, type ListRow, type NeedsGroup, type NeedsInput,
 } from '../src/shared/chatList';
 import { chatListMessages } from '../src/shared/chatListMessages';
@@ -247,9 +247,16 @@ describe('who is in the list', () => {
     expect(rows(threads, agents, { placed: ['unimux:b', 'builtin:claude'] }).map((row) => row.id)).toEqual(['unimux:a', 'unimux:b', 'builtin:claude']);
   });
 
-  it('shows a new user the first agent that is ready, and nobody when none is', () => {
-    expect(rows([], [agent('builtin:codex', { ready: false }), claude]).map((row) => row.id)).toEqual(['builtin:claude']);
-    expect(rows([], [agent('builtin:codex', { ready: false })])).toEqual([]);
+  it('has nobody in it before an agent is made; a provider has a row only with an open chat or an empty one on the screen', () => {
+    const empty = (threads: ChatThread[], agents = [claude, agent('user:helper', { scope: 'user' })], channels: ConductorChannel[] = []) => isListEmpty({ agents, threads, channels });
+    expect([rows([]), empty([])]).toEqual([[], true]);
+    const put = thread('put', { ...said(4), archived: true });
+    expect([rows([put]), empty([put])]).toEqual([[], true]);
+    // Whoever talked to it before the update still finds it.
+    const old = thread('old', { ...said(3), userWrote: true });
+    expect([rows([old, put]).map((row) => row.id), empty([old, put])]).toEqual([['builtin:claude'], false]);
+    expect(rows([], [claude], { draftRef: 'builtin:claude' }).map((row) => row.id)).toEqual(['builtin:claude']);
+    expect([empty([], [claude, own('a')]), empty([], [claude], [channel])]).toEqual([false, false]);
   });
 
   it('puts the last message first and the agents without a chat below by name', () => {
@@ -312,15 +319,15 @@ describe('who is in the list', () => {
     expect(ids(chatsUnder(chats, null, chatsUnder(chats.slice(0, 1), null)))).toEqual([[], []]);
   });
 
-  it('offers a new chat with the last used first and those to sign in to last, at most eight', () => {
+  it('offers a new chat with the last used first and those to sign in to last, at most eight, and providers alone after the agents', () => {
     const codex = agent('builtin:codex', { ready: false });
     const agents = [claude, codex, own('writer'), { ...own('bad'), broken: true }];
     const found = newChatRows(agents, [thread('a', { ...said(5), agentRef: 'unimux:writer' }), thread('b', { ...said(9), agentRef: 'builtin:codex', projectId: 'q' })]);
     expect([found.rows.map((a) => a.agentRef), found.hasMore]).toEqual([['unimux:writer', 'builtin:claude', 'builtin:codex'], false]);
     // A chat that another agent began counts once the user writes there.
     const begun = thread('c', { ...said(9), agentRef: 'builtin:claude', spawn: { byThreadId: 'a', depth: 1, at: 1 } });
-    const first = (t: ChatThread) => newChatRows(agents, [thread('a', { ...said(5), agentRef: 'unimux:writer' }), t]).rows[0]!.agentRef;
-    expect([first(begun), first({ ...begun, userWrote: true })]).toEqual(['unimux:writer', 'builtin:claude']);
+    const first = (t: ChatThread) => newChatRows([own('writer'), own('tester')], [thread('a', { ...said(5), agentRef: 'unimux:writer' }), { ...t, agentRef: 'unimux:tester' }]).rows[0]!.agentRef;
+    expect([first(begun), first({ ...begun, userWrote: true })]).toEqual(['unimux:writer', 'unimux:tester']);
     const many = newChatRows(Array.from({ length: 9 }, (_, i) => own(`a${i}`)), []);
     expect([many.rows.length, many.hasMore]).toEqual([8, true]);
   });
