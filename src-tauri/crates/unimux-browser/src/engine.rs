@@ -132,8 +132,9 @@ pub enum TabEvent {
     Dialog(Dialog),
     /// The user pressed a shortcut of the app in the page, which did not get it.
     Shortcut(Keys),
-    /// The user pressed a key in the page: from then on nobody can tell whether they signed in there. Where: the address of the frame
-    /// that got the key, and for one without an address of the web that of the page it belongs to. Told once for each site while
+    /// The user pressed a key, or a button of the mouse, in the page: from then on nobody can tell whether they signed in there, which
+    /// takes no more than a click with a key of the computer or the account of another site. A finger that scrolls counts too. Only
+    /// while the page is theirs ([`Tab::give_mouse`]). Where: the address of the frame that got it, as it was then, and for one without an address of the web that of the page it belongs to. Told once for each site while
     /// nobody took it, so what follows the site in the address may be of a moment before.
     UserTyped {
         url: String,

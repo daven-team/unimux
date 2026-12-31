@@ -63,6 +63,7 @@ checks![
     dialogs_are_answered_until_the_page_is_the_users,
     what_the_user_types_is_told_and_what_the_agent_types_is_not,
     it_is_told_where_the_user_typed,
+    a_click_of_the_user_is_told_before_what_it_does,
     a_page_lies_where_it_was_put_and_lets_the_app_through_its_holes,
     a_page_does_not_take_the_keyboard,
     a_page_that_nobody_sees_works_and_one_at_rest_waits,
@@ -1167,7 +1168,7 @@ async fn it_is_told_where_the_user_typed(stage: Stage) {
     page.0.give_mouse(true);
     let mut events = page.0.events();
     page.go("http://shop.test/framed").await;
-    let frames = "{ let top = 300; const add = (of) => { const f = document.createElement('iframe'); Object.assign(f, of); f.style = 'position:fixed;left:700px;width:200px;height:60px;top:' + top; top += 70; document.body.append(f); return f; }; 
+    let frames = "{ let top = 300; const add = (of) => { const f = document.createElement('iframe'); Object.assign(f, of); f.style = 'position:fixed;left:700px;width:200px;height:60px;top:' + top + 'px'; top += 70; document.body.append(f); return f; }; 
         add({ id: 'text', srcdoc: '<input>' }); add({ id: 'empty' });
         const box = document.createElement('iframe'); box.sandbox = 'allow-scripts'; box.srcdoc = '<input>'; box.id = 'box'; box.style = 'position:fixed;left:700px;top:500px;width:200px;height:60px'; document.body.append(box); }";
     page.run(frames).await;
@@ -1187,13 +1188,90 @@ async fn it_is_told_where_the_user_typed(stage: Stage) {
             let params = json!({ "type": kind, "x": at[0], "y": at[1], "button": "left", "clickCount": 1 });
             page.call("Input.dispatchMouseEvent", params).await;
         }
+        let place = |event| if let TabEvent::UserTyped { url } = event { Some(url) } else { None };
+        assert_eq!(next(&mut events, place).await.as_deref(), Some(wanted), "a click in {frame}");
         pause(600).await;
         while events.try_recv().is_ok() {}
         types(&page, "a").await;
-        let told = next(&mut events, |event| if let TabEvent::UserTyped { url } = event { Some(url) } else { None }).await;
-        assert_eq!(told.as_deref(), Some(wanted), "{frame}");
+        assert_eq!(next(&mut events, place).await.as_deref(), Some(wanted), "{frame}");
+        // What is told once is not told again at once.
+        pause(600).await;
     }
     own.end().await;
+}
+
+/// The page acts as early as it can: when the button goes down.
+async fn a_click_of_the_user_is_told_before_what_it_does(stage: Stage) {
+    let own = stage.own();
+    let page = own.tab().await;
+    page.0.place(Some(whole()));
+    let mut events = page.0.events();
+    let press = async || {
+        let params = json!({ "type": "mousePressed", "x": 500, "y": 600, "button": "left", "clickCount": 1 });
+        _ = page.0.cdp().call("", "Input.dispatchMouseEvent", params).await;
+        let params = json!({ "type": "mouseReleased", "x": 500, "y": 600, "button": "left", "clickCount": 1 });
+        _ = page.0.cdp().call("", "Input.dispatchMouseEvent", params).await;
+    };
+    let is_told = |event: &TabEvent| matches!(event, TabEvent::UserTyped { .. });
+    // Nobody hears of a click of the agent, nor of one that a script made.
+    page.go("http://shop.test/framed").await;
+    page.drawn().await;
+    press().await;
+    page.0.give_mouse(true);
+    pause(300).await;
+    page.run("['pointerdown', 'mousedown', 'click'].forEach((kind) => document.body.dispatchEvent(new MouseEvent(kind, { bubbles: true }))), document.body.click()").await;
+    pause(300).await;
+    while let Ok(event) = events.try_recv() {
+        assert!(!is_told(&event), "nobody clicked");
+    }
+    // And that of the user counts right after one of the agent.
+    page.0.give_mouse(false);
+    press().await;
+    page.0.give_mouse(true);
+    press().await;
+    let told = |event| is_told(&event).then_some(());
+    assert!(next(&mut events, told).await.is_some(), "after the agent");
+    page.0.hold(Hold { visits: true, writes: true }).await.unwrap();
+    let mut late = Vec::new();
+    for round in 0..80 {
+        let (name, does) = [
+            ("a request", "fetch('/api?now', { method: 'POST', body: 'x' }).catch(() => {})"),
+            ("a visit", "location.href = '/arrived'"),
+            ("a form", "document.body.append(f), f.submit()"),
+            ("an address", "history.pushState(0, '', '/elsewhere')"),
+        ][round % 4];
+        page.0.hold(Hold::default()).await.unwrap();
+        page.go("http://shop.test/framed").await;
+        page.0.hold(Hold { visits: true, writes: true }).await.unwrap();
+        page.drawn().await;
+        while events.try_recv().is_ok() {}
+        let mut raw = page.0.cdp().events();
+        let script = format!(
+            "window.f = document.createElement('form'), f.method = 'post', f.action = '/api?form', addEventListener('pointerdown', (event) => {{ event.preventDefault(); {does}; }}, {{ once: true }}), 1"
+        );
+        page.run(&script).await;
+        press().await;
+        // The first word of it that comes, whichever it is.
+        let first = if name == "an address" {
+            let changed = async { while raw.recv().await.unwrap().method != "Page.navigatedWithinDocument" {} };
+            tokio::time::timeout(Duration::from_secs(10), changed).await.expect("another address");
+            std::iter::from_fn(|| events.try_recv().ok()).find(is_told)
+        } else {
+            next(&mut events, |event| (is_told(&event) || matches!(event, TabEvent::Held { .. })).then_some(event)).await
+        };
+        if name != "an address" && matches!(first, Some(TabEvent::UserTyped { .. })) {
+            // Else it would come when nothing is held any more.
+            let held = |event| matches!(event, TabEvent::Held { .. }).then_some(());
+            assert!(next(&mut events, held).await.is_some(), "{name}");
+        }
+        match first {
+            Some(TabEvent::UserTyped { url }) => assert_eq!(url, "http://shop.test/framed", "{name}"),
+            other => late.push((round, name, other.is_some())),
+        }
+    }
+    println!("  told too late or not at all: {late:?}");
+    own.end().await;
+    assert!(late.is_empty());
 }
 
 async fn a_page_lies_where_it_was_put_and_lets_the_app_through_its_holes(stage: Stage) {
