@@ -14,8 +14,9 @@ export function DayList({ month, days, today, byDay, draw }: {
   // The month opens where it is now, with what ran before it and what comes after.
   const now = isSameMonth(today, month) ? shown.find((day) => day >= today) ?? shown.at(-1) : undefined;
   const nowRef = useRef<HTMLLIElement>(null);
+  // By the day and not the month: the entries of a month come after it.
   // In braces: a new WebView answers with a promise, which is no way to end an effect.
-  useEffect(() => { void nowRef.current?.scrollIntoView({ block: 'center' }); }, [month]);
+  useEffect(() => { void nowRef.current?.scrollIntoView({ block: 'center' }); }, [now]);
   if (shown.length === 0) return <p className="automation-quiet" data-testid="calendar-nothing">{tr('W tym miesiącu nic nie jest zaplanowane.')}</p>;
   return (
     <ul className="calendar-days" data-testid="calendar-days">

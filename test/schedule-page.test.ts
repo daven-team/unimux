@@ -62,6 +62,8 @@ const mc: Record<string, unknown> = {
 const flow = (id: string, more: Partial<Workflow> = {}): Workflow =>
   ({ id, name: id, projectId: 'p', version: 1, steps: [], trigger: 'manual', inputs: [], updatedAt: 1, ...more });
 const HOUR = 3_600_000;
+/** What watches a size; the tests tell them of a new one. */
+const resizes = new Set<(all: unknown[]) => void>();
 const view = (id: string, more: Partial<RoutineView> = {}): RoutineView => ({
   id, name: id, enabled: true, target: { kind: 'agent', agentRef: 'builtin:claude', projectId: 'p' }, prompt: 'Check the build.',
   schedule: { kind: 'daily', time: '09:00' }, timezone: 'local', missedPolicy: 'skip', limitPolicy: 'waitForReset', quiet: false, maxRunsPerDay: 24,
@@ -76,7 +78,7 @@ beforeAll(async () => {
   vi.stubGlobal('mc', mc);
   Element.prototype.scrollIntoView = () => {};
   const load = (path: string) => import(/* @vite-ignore */ base + path);
-  vi.stubGlobal('ResizeObserver', class { constructor(private readonly tell: (all: unknown[]) => void) {} observe() { this.tell([]); } unobserve() {} disconnect() {} });
+  vi.stubGlobal('ResizeObserver', class { constructor(private readonly tell: (all: unknown[]) => void) {} observe() { resizes.add(this.tell); this.tell([]); } unobserve() {} disconnect() { resizes.delete(this.tell); } });
   [page, ui, store, toasts, panel, panelStore] = await Promise.all([load('routines/AutomationsPage'), load('ui'), load('store'), load('ui/Toast'), load('shell/RightPanel'), load('shell/rightPanelStore')]);
   h = (await import('react')).createElement;
 }, 60000);
@@ -1090,6 +1092,35 @@ describe('the calendar', () => {
       expect($('calendar-edit')).not.toBeNull();
       await click('automations-view-list');
       expect([$('calendar-card'), $('routine-row-r') !== null]).toEqual([null, true]);
+    } finally {
+      width.mockRestore();
+      scrolled.mockRestore();
+    }
+  });
+
+  it('goes back to today with the entries that come later, and closes a card whose view is gone', async () => {
+    const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(600);
+    const scrolled = vi.spyOn(Element.prototype, 'scrollIntoView');
+    try {
+      const entry: CalendarEntry = { routineId: 'r', at: day(0, 9).getTime(), state: 'planned' };
+      let isLate = false;
+      let answer = (_: CalendarEntry[]) => {};
+      routines.calendar.mockImplementation((from: number, to: number) => (isLate ? new Promise((resolve) => { answer = resolve; }) : Promise.resolve(from <= entry.at && entry.at < to ? [entry] : [])));
+      await open([view('r')]);
+      await click('calendar-next');
+      await click('calendar-next');
+      await settle();
+      expect($('calendar-nothing')).not.toBeNull();
+      isLate = true;
+      await click('calendar-today');
+      scrolled.mockClear();
+      await act(async () => answer([entry]));
+      expect(scrolled).toHaveBeenCalledOnce();
+      await act(async () => $('calendar-days')!.querySelector<HTMLElement>('.calendar-entry')!.click());
+      expect(dialog()).not.toBeNull();
+      width.mockReturnValue(1000);
+      await act(async () => resizes.forEach((tell) => tell([])));
+      expect([$('calendar-grid') !== null, dialog()]).toEqual([true, null]);
     } finally {
       width.mockRestore();
       scrolled.mockRestore();
