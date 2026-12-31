@@ -196,7 +196,7 @@ fn check_owner(chat: &ChatService, owner: &MediaOwner) -> Result<(), ChatError> 
 // ---- open, show in folder, save ----
 
 /// Whether a click may only show the file in its folder.
-pub(super) fn is_shown_only(path: &str) -> bool {
+pub(crate) fn is_shown_only(path: &str) -> bool {
     let extension = Path::new(path).extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
     // A `webarchive` is a page that Safari saved.
     SHOWN_ONLY.contains(&extension.as_str()) || extension == "webarchive" || unimux_platform::shell::launches_program(path)

@@ -7,12 +7,13 @@ use tokio::time::{Instant, sleep_until, timeout_at};
 
 use crate::cdp::CdpEvent;
 use crate::engine::{Tab, TabEvent};
+use crate::events::TabEvents;
 use crate::limits::{QUIET, QUIET_AT_MOST};
 
 /// Hears a page from before a step on.
 pub struct Quiet {
     requests: Receiver<CdpEvent>,
-    events: Receiver<TabEvent>,
+    events: TabEvents,
 }
 
 impl Quiet {

@@ -11,7 +11,7 @@ use webview2_com::Microsoft::Web::WebView2::Win32::{
 use webview2_com::{CallDevToolsProtocolMethodCompletedHandler, DevToolsProtocolEventReceivedEventHandler, take_pwstr};
 use windows::core::{HSTRING, Interface, PWSTR, Result as WinResult};
 
-use super::{Ui, engine};
+use super::{Ui, engine, safe, safe_once};
 use crate::cdp::{Cdp, CdpError, CdpEvent, EVENTS};
 use crate::limits::ANSWER;
 
@@ -92,7 +92,7 @@ impl Cdp for WinCdp {
 }
 
 fn call(core: &ICoreWebView2, session: &str, method: &str, params: &str, tell: oneshot::Sender<Answer>) -> WinResult<()> {
-    let done = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |code, answer| {
+    let done = CallDevToolsProtocolMethodCompletedHandler::create(safe_once(Box::new(move |code, answer| {
         _ = tell.send(match code {
             Ok(()) => Ok(answer),
             // `{"code":-32000,"message":"..."}`; without it only the number of the system is known.
@@ -102,7 +102,7 @@ fn call(core: &ICoreWebView2, session: &str, method: &str, params: &str, tell: o
             }),
         });
         Ok(())
-    }));
+    })));
     let (session, method, params) = (HSTRING::from(session), HSTRING::from(method), HSTRING::from(params));
     // SAFETY: the live page, on its thread; the handler keeps what it needs.
     unsafe { core.cast::<ICoreWebView2_11>()?.CallDevToolsProtocolMethodForSession(&session, &method, &params, &done) }
@@ -112,7 +112,7 @@ fn call(core: &ICoreWebView2, session: &str, method: &str, params: &str, tell: o
 pub fn listen(core: &ICoreWebView2, to: &mpsc::UnboundedSender<Raw>) -> WinResult<()> {
     for method in EVENTS {
         let to = to.clone();
-        let heard = DevToolsProtocolEventReceivedEventHandler::create(Box::new(move |_, args| {
+        let heard = DevToolsProtocolEventReceivedEventHandler::create(safe(Box::new(move |_, args| {
             let Some(args) = args else { return Ok(()) };
             let (mut params, mut session) = (PWSTR::null(), PWSTR::null());
             // SAFETY: the live arguments; both texts are ours to free.
@@ -122,7 +122,7 @@ pub fn listen(core: &ICoreWebView2, to: &mpsc::UnboundedSender<Raw>) -> WinResul
             }
             _ = to.send(Raw { session: take_pwstr(session), method, params: take_pwstr(params) });
             Ok(())
-        }));
+        })));
         let mut token = 0;
         // SAFETY: as above. The page keeps its receivers.
         unsafe {

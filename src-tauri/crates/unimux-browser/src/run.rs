@@ -31,7 +31,7 @@ use crate::limits::{
     ASKED_BY_PAGE, FILE_AT_MOST, MAX_ASKED, MAX_DOWNLOAD, MAX_FRAMES, MAX_NAME, MAX_SCREENS, MAX_SHOWN, USER_HAS_IT,
 };
 use crate::log::Entry;
-use crate::page::{Page, Typed, Waiting, What};
+use crate::page::{Blocked, Page, Typed, Waiting, What};
 use crate::pages::{local_port, may_be_page};
 use crate::policy::{Act, Field, Level, Need, Rule, need};
 use crate::quiet::Quiet;
@@ -62,6 +62,8 @@ const AGAIN: Duration = Duration::from_millis(300);
 const MAX_TRIES: usize = 6;
 /// Longer than that no address is read by anybody.
 const MAX_ADDRESS: usize = 2_000;
+// What the engine cut is longer than that, so it is never shown as if it were whole.
+const _: () = assert!(MAX_ADDRESS < crate::limits::MAX_ADDRESS);
 const DATE: &str = "This takes a date or a time and opens no calendar here. Use type, written like 2026-12-31, 14:30, 2026-12-31T14:30, \
                     2026-12 or 2026-W53.";
 
@@ -88,6 +90,16 @@ impl Run<'_> {
             notes.push(note);
         }
     }
+}
+
+/// What the agent can do about something that could not wait for a question.
+fn told_of(Blocked { what, site, may_have_left }: &Blocked) -> String {
+    let wanted = if *what == Held::Visit { "go to" } else { "send something to" };
+    let left = if *may_have_left { " It may have gone out all the same: tell the user." } else { "" };
+    format!(
+        "A part of the page (a frame of another site, or one that asked too often) wanted to {wanted} {site}. That cannot wait for \
+         the user's yes, so it was refused.{left} Open that part as a page of its own and do it there, or use handOver."
+    )
 }
 
 /// The middle of a long address goes: its beginning says where to, and its end what.
@@ -798,6 +810,10 @@ impl Browsers {
                 true => format!("The file is there: {}", place.display()),
                 false => format!("The file \"{name}\" did not come."),
             });
+        }
+        for page in chat.pages() {
+            let blocked = std::mem::take(&mut page.now.lock().blocked);
+            blocked.iter().for_each(|blocked| run.note(told_of(blocked)));
         }
         run.is_sent.store(false, SeqCst);
         let state = page.tab.state();

@@ -5,14 +5,15 @@ use webview2_com::Microsoft::Web::WebView2::Win32::{
     COREWEBVIEW2_MOVE_FOCUS_REASON_NEXT, COREWEBVIEW2_MOVE_FOCUS_REASON_PREVIOUS, ICoreWebView2Controller,
     ICoreWebView2Controller3,
 };
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{CombineRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject, HRGN, RGN_DIFF, SetWindowRgn};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, GetFocus, SetFocus};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA, GetParent, GetWindowLongPtrW, HWND_TOP, IDC_ARROW, IsChild,
-    LoadCursorW, RegisterClassW, SW_HIDE, SWP_NOACTIVATE, SWP_SHOWWINDOW, SetWindowLongPtrW, SetWindowPos, ShowWindow,
-    WINDOW_EX_STYLE, WM_DESTROY, WM_ERASEBKGND, WM_SETFOCUS, WNDCLASSW, WS_CHILD, WS_CLIPCHILDREN, WS_CLIPSIBLINGS,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA, GetCursorPos, GetParent, GetWindowLongPtrW, GetWindowRect,
+    HWND_TOP, IDC_ARROW, IsChild, IsWindowVisible, LoadCursorW, RegisterClassW, SW_HIDE, SWP_NOACTIVATE, SWP_SHOWWINDOW,
+    SetWindowLongPtrW, SetWindowPos, ShowWindow, WINDOW_EX_STYLE, WM_DESTROY, WM_ERASEBKGND, WM_SETFOCUS, WNDCLASSW, WS_CHILD,
+    WS_CLIPCHILDREN, WS_CLIPSIBLINGS,
 };
 use windows::core::{Interface, Result, w};
 
@@ -22,11 +23,17 @@ use crate::engine::Place;
 const SIZE: (i32, i32) = (1280, 800);
 
 unsafe extern "system" fn procedure(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    // SAFETY: a message for our own window, on its thread.
+    super::calm(|| answer(window, message)).flatten().unwrap_or_else(|| unsafe { DefWindowProcW(window, message, w, l) })
+}
+
+/// `None`: what Windows does by itself comes next.
+fn answer(window: HWND, message: u32) -> Option<LRESULT> {
     // SAFETY: calls about our own window, on its thread.
     unsafe {
         match message {
             // The page draws all of it.
-            WM_ERASEBKGND => return LRESULT(1),
+            WM_ERASEBKGND => return Some(LRESULT(1)),
             WM_SETFOCUS => super::engine::focus(tab_of(window), false),
             // Not by us: the window of the app is gone, and this one with it.
             WM_DESTROY => {
@@ -36,7 +43,7 @@ unsafe extern "system" fn procedure(window: HWND, message: u32, w: WPARAM, l: LP
             }
             _ => {}
         }
-        DefWindowProcW(window, message, w, l)
+        None
     }
 }
 
@@ -156,6 +163,20 @@ pub fn leave(window: HWND) {
         if has_keys(window) {
             _ = SetFocus(GetParent(window).ok());
         }
+    }
+}
+
+/// Whether the user works in the page: it is in sight, and the keyboard is in it or the mouse over it.
+pub fn is_in_use(window: HWND) -> bool {
+    let (mut mouse, mut place) = (POINT::default(), RECT::default());
+    // SAFETY: queries about our own window, on its thread.
+    unsafe {
+        if !IsWindowVisible(window).as_bool() {
+            return false;
+        }
+        let is_known = GetCursorPos(&mut mouse).and_then(|()| GetWindowRect(window, &mut place)).is_ok();
+        let is_over = (place.left..place.right).contains(&mouse.x) && (place.top..place.bottom).contains(&mouse.y);
+        has_keys(window) || (is_known && is_over)
     }
 }
 

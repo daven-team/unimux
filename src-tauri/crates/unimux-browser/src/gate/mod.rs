@@ -125,8 +125,10 @@ struct Shared {
 }
 
 impl Shared {
-    fn is_open_here(&self, port: u16) -> bool {
-        self.allowed.lock().has(port) && port != self.address.port() && !self.settings.ports.all().contains(&port)
+    /// `None`: no page may ask there. Else what goes through ends with this.
+    fn open_here(&self, port: u16) -> Option<CancellationToken> {
+        let is_ours = port == self.address.port() || self.settings.ports.all().contains(&port);
+        if is_ours { None } else { self.allowed.lock().open(port) }
     }
 
     fn refuse(&self, host: &str, port: u16, why: Why) {

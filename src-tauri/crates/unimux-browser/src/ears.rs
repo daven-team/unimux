@@ -7,6 +7,7 @@ use tokio::sync::broadcast::error::{RecvError, TryRecvError};
 
 use crate::cdp::CdpEvent;
 use crate::engine::{Tab, TabEvent};
+use crate::events::TabEvents;
 
 pub enum Heard {
     Browser(CdpEvent),
@@ -17,7 +18,7 @@ pub enum Heard {
 }
 
 pub struct Ears {
-    events: Receiver<TabEvent>,
+    events: TabEvents,
     said: Receiver<CdpEvent>,
     /// An event of the tab, and how much the browser had said when it came.
     next: Option<(TabEvent, usize)>,
@@ -50,9 +51,8 @@ impl Ears {
                 biased;
                 event = self.events.recv() => match event {
                     Ok(event) => self.next = Some((event, self.said.len())),
-                    // A request among them never leaves, and the page is asked for the rest.
-                    Err(RecvError::Lagged(_)) => {}
-                    Err(RecvError::Closed) => return Heard::Over,
+                    // It loses nothing.
+                    Err(_) => return Heard::Over,
                 },
                 said = self.said.recv() => return match said {
                     Ok(said) => Heard::Browser(said),

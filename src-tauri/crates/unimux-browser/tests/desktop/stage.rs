@@ -265,7 +265,7 @@ pub async fn run_in(tab: &Arc<dyn Tab>, session: &str, script: &str) -> Value {
 }
 
 /// The next event that `pick` takes.
-pub async fn next<T>(events: &mut broadcast::Receiver<TabEvent>, pick: impl Fn(TabEvent) -> Option<T>) -> Option<T> {
+pub async fn next<T>(events: &mut unimux_browser::TabEvents, pick: impl Fn(TabEvent) -> Option<T>) -> Option<T> {
     let wanted = async {
         loop {
             match events.recv().await {

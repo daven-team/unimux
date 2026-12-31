@@ -1,46 +1,61 @@
 //! The page, its frames of other sites and its workers: each speaks for itself, in a session of its own. A new one stands still
 //! until it is dressed: nothing in it runs or loads before its requests can be held.
 
-use std::collections::{BTreeMap, HashSet};
+use std::borrow::Cow;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
+use std::time::Duration;
 
 use futures::future::{BoxFuture, join_all};
+use parking_lot::Mutex;
 use serde_json::{Value, json};
+use url::Url;
 
 use super::cdp::{Raw, WinCdp};
 use super::tab::WinTab;
 use crate::cdp::{Cdp, CdpError, CdpEvent};
 use crate::engine::{Held, Hold, Tab, TabEvent};
-use crate::limits::LISTENS;
+use crate::limits::{HELD_AT_ONCE, LEAVES, LISTENS, MAX_ADDRESS};
 use crate::pages::{local_port, may_ask_here, may_redirect};
 
 /// The world in which it is heard that the user typed: a script of the page sees neither the world nor the word.
 const WORLD: &str = "unimux";
 const WORD: &str = "unimuxTyped";
-/// First of all listeners, because it is there before the page. Once in a while is enough. The word comes a moment after the
-/// page, so what was typed before it is told then.
-const LISTENER: &str = "(() => {
-  let told = 0;
-  const tell = (event) => {
-    if (!event.isTrusted || Date.now() - told < 500) return;
-    told = Date.now();
-    const say = () => { if (typeof unimuxTyped === 'function') unimuxTyped(''); else setTimeout(say, 50); };
-    say();
-  };
-  for (const kind of ['keydown', 'beforeinput', 'paste', 'drop']) addEventListener(kind, tell, { capture: true, passive: true });
-})()";
+/// Says what was not sent, as method and address.
+const UNSENT: &str = "unimuxRefused";
+/// Hears that the user typed, and keeps from the page what only the user gets.
+const IN_ITS_WORLD: &str = include_str!("world.js");
+/// Takes away what the browser has no setting for.
+const IN_THE_PAGE: &str = include_str!("page.js");
+/// In the workers of frames of other sites.
+const IN_A_WORKER: &str = include_str!("worker.js");
 
-/// Printing opens a page of the browser over this one, and every script of the page waits for its end. The other one opens a
-/// window that asks the user. Neither has a setting.
-const NOT_FOR_PAGES: &str = "(() => {
-  delete Navigator.prototype.registerProtocolHandler;
-  delete Navigator.prototype.unregisterProtocolHandler;
-  window.print = () => {};
-  const run = Document.prototype.execCommand;
-  Document.prototype.execCommand = function execCommand(name, ...more) {
-    return String(name).toLowerCase() !== 'print' && run.call(this, name, ...more);
-  };
-})()";
+/// What a page could do to the user without asking anybody: take the mouse and the keys, write into the clipboard, wake up later.
+/// Without the first three there is no page.
+const NEVER: &[&str] = &[
+    "clipboard-write",
+    "pointer-lock",
+    "keyboard-lock",
+    "clipboard-read",
+    "background-sync",
+    "background-fetch",
+    "payment-handler",
+    "persistent-storage",
+    "screen-wake-lock",
+    "captured-surface-control",
+    "local-network-access",
+];
+
+/// A word that no page can know: with it the two scripts of a page find each other.
+fn nonce() -> &'static str {
+    static NONCE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    NONCE.get_or_init(|| {
+        let mut random = [0u8; 16];
+        // Without it a page could answer for the user.
+        getrandom::fill(&mut random).expect("random numbers of the system");
+        random.iter().fold("unimux".into(), |text, byte| format!("{text}{byte:02x}"))
+    })
+}
 
 /// A request that is held: its session, and the number the browser gave it.
 struct Waits {
@@ -54,6 +69,15 @@ struct Waits {
 #[derive(Default)]
 pub struct Sessions {
     all: HashSet<String>,
+    /// The workers of the page itself, and their workers. Those of its frames are not among them.
+    workers: HashSet<String>,
+    /// The page is closed: nothing leaves any more.
+    pub is_leaving: bool,
+    /// So many requests came since then.
+    late: u64,
+    /// What the scripts in the documents of each session go by, and the script that says so.
+    told: HashMap<String, String>,
+    scripts: HashMap<String, Arc<Mutex<Option<String>>>>,
     pub hold: Hold,
     /// The frame that is the page itself. Empty: not known yet, and then every frame is taken for it.
     main: String,
@@ -65,6 +89,14 @@ pub struct Sessions {
     last: u64,
 }
 
+/// What waits longer than this has another reason than the way there and back.
+const AT_ONCE: Duration = Duration::from_millis(300);
+/// Nothing came for so long: nothing is on its way any more.
+const QUIET: Duration = Duration::from_millis(40);
+
+/// Not of the browser: whoever sent it wants to know when it is read.
+const MARK: &str = "unimux.mark";
+
 /// Whatever goes to this computer comes by here, from every session. The browser writes the other forms of these names as these
 /// two; what else means this computer is refused by the gate.
 const LOCAL: [&str; 2] = ["http://localhost*", "http://127.0.0.1*"];
@@ -73,6 +105,8 @@ const LOCAL: [&str; 2] = ["http://localhost*", "http://127.0.0.1*"];
 enum Judged {
     Goes,
     Refused,
+    /// It would have to wait and cannot.
+    Unheld(Held),
     Waits(Held),
 }
 
@@ -81,14 +115,29 @@ fn request_of(params: &Value) -> (&str, &str) {
     (params["request"]["method"].as_str().unwrap_or("?"), params["request"]["url"].as_str().unwrap_or_default())
 }
 
+/// An address as it is kept and told: whose it is stands at its beginning, and it is not longer than somebody reads.
+pub fn short(address: &str) -> String {
+    let named = Url::parse(address).ok().filter(|url| !url.username().is_empty() || url.password().is_some());
+    let address = named.map_or(Cow::Borrowed(address), |mut url| {
+        _ = url.set_username("").and_then(|()| url.set_password(None));
+        Cow::Owned(url.into())
+    });
+    address.chars().take(MAX_ADDRESS).collect()
+}
+
 fn is_write(method: &str) -> bool {
     !matches!(method, "GET" | "HEAD" | "OPTIONS")
 }
 
-/// The word is there only for documents that are open: every new one gets it again. `Runtime.enable` would do it for good, but then
+/// The words are there only for documents that are open: every new one gets them again. `Runtime.enable` would do it for good, but then
 /// every line that a page writes into its console comes here, and pages notice it.
-fn give_word(cdp: &WinCdp, session: &str) -> BoxFuture<'static, Result<Value, CdpError>> {
-    cdp.call(session, "Runtime.addBinding", json!({ "name": WORD, "executionContextName": WORLD }))
+fn give_words(cdp: &WinCdp, session: &str) -> BoxFuture<'static, Result<Value, CdpError>> {
+    let give = |word: &str| cdp.call(session, "Runtime.addBinding", json!({ "name": word, "executionContextName": WORLD }));
+    let both = futures::future::join(give(WORD), give(UNSENT));
+    Box::pin(async move {
+        let (one, two) = both.await;
+        one.and(two)
+    })
 }
 
 impl WinTab {
@@ -98,6 +147,7 @@ impl WinTab {
         let (dressed, tree, tab) = (self.dress("", "page"), self.cdp.call("", "Page.getFrameTree", json!({})), self.clone());
         Box::pin(async move {
             dressed.await?;
+            tab.refuse_rights().await?;
             let tree = tree.await?;
             tab.sessions.lock().main = tree["frameTree"]["frame"]["id"].as_str().unwrap_or_default().into();
             Ok(())
@@ -113,6 +163,13 @@ impl WinTab {
             // Frames in frames, workers of workers.
             call("Target.setAutoAttach", json!({ "autoAttach": true, "waitForDebuggerOnStart": true, "flatten": true })),
         ];
+        let script = |source: &str, world: Option<&str>| {
+            let mut params = json!({ "source": source.replace("NONCE", nonce()), "runImmediately": true });
+            if let Some(world) = world {
+                params["worldName"] = world.into();
+            }
+            call("Page.addScriptToEvaluateOnNewDocument", params)
+        };
         // A worker has no page and no keys.
         let mut others = if !is_frame {
             Vec::new()
@@ -120,16 +177,15 @@ impl WinTab {
             vec![
                 call("Network.setBypassServiceWorker", json!({ "bypass": true })),
                 call("Page.enable", json!({})),
-                give_word(&self.cdp, session),
-                call(
-                    "Page.addScriptToEvaluateOnNewDocument",
-                    json!({ "source": LISTENER, "worldName": WORLD, "runImmediately": true }),
-                ),
-                call("Page.addScriptToEvaluateOnNewDocument", json!({ "source": NOT_FOR_PAGES, "runImmediately": true })),
+                give_words(&self.cdp, session),
                 // A window for files is one of the system: only the user gets it. The page tells that it wanted one.
                 call("Page.setInterceptFileChooserDialog", json!({ "enabled": !self.is_users() })),
             ]
         };
+        if is_frame {
+            wanted.push(script(IN_ITS_WORLD, Some(WORLD)));
+            wanted.push(script(IN_THE_PAGE, None));
+        }
         if session.is_empty() {
             wanted.append(&mut others);
             wanted.push(self.passkeys(self.is_users()));
@@ -141,6 +197,11 @@ impl WinTab {
                 sessions.all.insert(session.into());
                 // Sent while nobody can change what is held.
                 wanted.push(self.fetch(session, sessions.hold));
+                if is_frame {
+                    let state = sessions.state(session, self.is_users());
+                    wanted.push(script(&state, Some(WORLD)));
+                    sessions.told.insert(session.into(), state);
+                }
             }
         }
         let word = is_frame.then(|| (self.cdp.clone(), session.to_string()));
@@ -148,10 +209,46 @@ impl WinTab {
             let (wanted, _) = futures::join!(join_all(wanted), join_all(others));
             // A page that opened meanwhile has the listener by now, and nobody heard that it needs the word.
             if let Some((cdp, session)) = word {
-                drop(give_word(&cdp, &session));
+                drop(give_words(&cdp, &session));
             }
             wanted.into_iter().collect::<Result<Vec<_>, _>>().map(|_| ())
         })
+    }
+
+    /// What the scripts of a page go by ([`IN_ITS_WORLD`]), in the documents that are open and in those to come: the last one counts.
+    pub fn tell_state(&self) -> Vec<BoxFuture<'static, Result<Value, CdpError>>> {
+        let sessions = &mut *self.sessions.lock();
+        let states = sessions.told.iter().map(|(session, old)| (session.clone(), old, sessions.state(session, self.is_users())));
+        let new: Vec<_> = states.filter(|(_, old, new)| *old != new).map(|(session, _, new)| (session, new)).collect();
+        let tell = |(session, state): (String, String)| {
+            let params = json!({ "source": state, "worldName": WORLD, "runImmediately": true });
+            sessions.told.insert(session.clone(), state);
+            let told = self.cdp.call(&session, "Page.addScriptToEvaluateOnNewDocument", params);
+            // The ones before are of no use any more.
+            let (cdp, old) = (self.cdp.clone(), sessions.scripts.entry(session.clone()).or_default().clone());
+            let told: BoxFuture<'static, _> = Box::pin(async move {
+                let said = told.await?;
+                let new = said["identifier"].as_str().unwrap_or_default().to_string();
+                if let Some(old) = old.lock().replace(new).filter(|old| !old.is_empty()) {
+                    drop(cdp.call(&session, "Page.removeScriptToEvaluateOnNewDocument", json!({ "identifier": old })));
+                }
+                Ok(said)
+            });
+            told
+        };
+        new.into_iter().map(tell).collect()
+    }
+
+    /// It holds for every page of the browser, and until the tab that asked for it is closed: so each asks, and once more when
+    /// another one was closed.
+    pub fn refuse_rights(&self) -> BoxFuture<'static, Result<(), CdpError>> {
+        let calls: Vec<_> = NEVER
+            .iter()
+            .map(|name| {
+                self.cdp.call("", "Browser.setPermission", json!({ "permission": { "name": name }, "setting": "denied" }))
+            })
+            .collect();
+        Box::pin(async move { join_all(calls).await.into_iter().take(3).collect::<Result<Vec<_>, _>>().map(|_| ()) })
     }
 
     /// What opens windows of the system is there only for the user.
@@ -193,12 +290,15 @@ impl WinTab {
             let gone: Vec<u64> = sessions.waiting.iter().filter(|(_, waits)| !is_held(waits.what)).map(|(id, _)| *id).collect();
             for id in gone {
                 if let Some(waits) = sessions.waiting.remove(&id) {
-                    self.refuse(&waits.session, &waits.request);
+                    drop(self.refuse(&waits.session, &waits.request));
                 }
             }
             sessions.all.iter().map(|session| self.fetch(session, hold)).collect::<Vec<_>>()
         };
+        let told = self.tell_state();
         Box::pin(async move {
+            // The requests are held without it: this only keeps a frame that goes. One that hangs does not say anything.
+            _ = tokio::time::timeout(AT_ONCE, join_all(told)).await;
             // A frame that is gone meanwhile holds nothing.
             let lost = |why: &CdpError| matches!(why, CdpError::Failed(why) if why.contains("ession"));
             join_all(calls)
@@ -214,32 +314,118 @@ impl WinTab {
         if may_go {
             drop(self.cdp.call(&session, "Fetch.continueRequest", json!({ "requestId": request })));
         } else {
-            self.refuse(&session, &request);
+            drop(self.refuse(&session, &request));
         }
     }
 
+    /// Everything that waits is refused. The browser lets go of what waits when its page ends, so this comes first.
+    pub fn refuse_waiting(&self) -> Vec<BoxFuture<'static, Result<Value, CdpError>>> {
+        let waiting = std::mem::take(&mut self.sessions.lock().waiting);
+        waiting.values().map(|waits| self.refuse(&waits.session, &waits.request)).collect()
+    }
+
+    /// Nothing leaves the page from now on. `None`: it was so already. `Some(false)`: nothing is held here, nothing has to be done.
+    pub fn begin_to_leave(&self) -> Option<bool> {
+        let mut sessions = self.sessions.lock();
+        if std::mem::replace(&mut sessions.is_leaving, true) {
+            return None;
+        }
+        Some(sessions.hold != Hold::default() || !sessions.waiting.is_empty())
+    }
+
+    /// The page goes while it can still be held: it sends nothing any more, and what is on its way is refused like all that waited.
+    /// False: that is not certain, and then the browser must not go on.
+    pub async fn leave(self: Arc<Self>) -> bool {
+        let refused = self.refuse_waiting();
+        let mut quiet = self.tell_state();
+        // The page gets a word and says nothing any more, a worker does not hear one: it stands still.
+        for worker in &self.sessions.lock().workers {
+            quiet.extend(["Debugger.enable", "Debugger.pause"].map(|method| self.cdp.call(worker, method, json!({}))));
+        }
+        let gone = async {
+            join_all(quiet).await;
+            let said = self.cdp.call("", "Page.navigate", json!({ "url": "about:blank" })).await.ok()?;
+            let now = || self.cdp.call("", "Page.getFrameTree", json!({}));
+            while now().await.ok()?["frameTree"]["frame"]["loaderId"] != said["loaderId"] {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            Some(())
+        };
+        if tokio::time::timeout(LEAVES, gone).await.ok().flatten().is_none() {
+            // It hangs. Without its process it says nothing either.
+            drop(self.cdp.call("", "Page.crash", json!({})));
+        }
+        let certain = async {
+            let is_known = |done: Result<Value, CdpError>| matches!(done, Ok(_) | Err(CdpError::Failed(_)));
+            let mut is_good = join_all(refused).await.into_iter().all(is_known);
+            // Until nothing comes any more.
+            loop {
+                let before = self.sessions.lock().late;
+                tokio::time::sleep(QUIET).await;
+                is_good &= self.is_all_heard().await;
+                if !is_good || self.sessions.lock().late == before {
+                    return is_good;
+                }
+            }
+        };
+        tokio::time::timeout(3 * LEAVES, certain).await.unwrap_or(false)
+    }
+
+    /// Comes back when everything the browser said until now was read, and what was answered to it has arrived.
+    async fn is_all_heard(&self) -> bool {
+        let browser = || self.cdp.call("", "Page.getNavigationHistory", json!({}));
+        let (tell, is_read) = tokio::sync::oneshot::channel();
+        if browser().await.is_err() {
+            return false;
+        }
+        self.marks.lock().push(tell);
+        _ = self.said.send(Raw { session: String::new(), method: MARK, params: "{}".into() });
+        is_read.await.is_ok() && browser().await.is_ok()
+    }
+
     /// The page stays as it was.
-    fn refuse(&self, session: &str, request: &str) {
-        drop(self.cdp.call(session, "Fetch.failRequest", json!({ "requestId": request, "errorReason": "Aborted" })));
+    fn refuse(&self, session: &str, request: &str) -> BoxFuture<'static, Result<Value, CdpError>> {
+        self.cdp.call(session, "Fetch.failRequest", json!({ "requestId": request, "errorReason": "Aborted" }))
     }
 
     /// Reads what the page says until the tab is closed.
     pub async fn hear(self: Arc<Self>, mut from: tokio::sync::mpsc::UnboundedReceiver<Raw>) {
-        while let Some(raw) = from.recv().await {
+        let mut life = self.cdp.life.subscribe();
+        loop {
+            let raw = tokio::select! {
+                biased;
+                raw = from.recv() => raw,
+                _ = life.wait_for(|life| life.is_closed) => None,
+            };
+            let Some(raw) = raw else { return };
             let Ok(params) = serde_json::from_str::<Value>(&raw.params) else { continue };
             match raw.method {
                 "Fetch.requestPaused" => self.paused(&raw.session, &params),
-                "Page.frameNavigated" | "Page.frameStoppedLoading" => drop(give_word(&self.cdp, &raw.session)),
-                "Target.attachedToTarget" => self.attached(&params),
+                "Page.frameNavigated" | "Page.frameStoppedLoading" => drop(give_words(&self.cdp, &raw.session)),
+                MARK => {
+                    self.marks.lock().drain(..).for_each(|mark| _ = mark.send(()));
+                    continue;
+                }
+                "Target.attachedToTarget" => self.attached(&raw.session, &params),
                 "Target.detachedFromTarget" => {
                     let gone = params["sessionId"].as_str().unwrap_or_default();
                     let mut sessions = self.sessions.lock();
                     sessions.all.remove(gone);
+                    sessions.workers.remove(gone);
+                    sessions.told.remove(gone);
+                    sessions.scripts.remove(gone);
                     sessions.waiting.retain(|_, waits| waits.session != gone);
                 }
                 "Runtime.bindingCalled" if params["name"] == WORD => {
                     if self.is_users() {
                         self.emit(TabEvent::UserTyped);
+                    }
+                    continue;
+                }
+                "Runtime.bindingCalled" if params["name"] == UNSENT => {
+                    if let Some((method, url)) = params["payload"].as_str().and_then(|text| text.split_once(' ')) {
+                        let (method, url) = (short(method), short(url));
+                        self.emit(TabEvent::Refused { what: Held::Script, method, url, may_have_left: false });
                     }
                     continue;
                 }
@@ -249,14 +435,39 @@ impl WinTab {
         }
     }
 
-    fn attached(self: &Arc<Self>, params: &Value) {
+    /// `parent`: the session in which it began.
+    fn attached(self: &Arc<Self>, parent: &str, params: &Value) {
         let Some(session) = params["sessionId"].as_str().map(String::from) else { return };
-        let kind = params["targetInfo"]["type"].as_str().unwrap_or_default().to_string();
+        let target = &params["targetInfo"];
+        let kind = target["type"].as_str().unwrap_or_default().to_string();
+        // It stands still and never begins. It would go on without its page, and nobody would hold what it sends.
+        if kind == "service_worker" {
+            return drop(self.cdp.call("", "Target.closeTarget", json!({ "targetId": target["targetId"] })));
+        }
+        let is_foreign = kind == "worker" && {
+            let mut sessions = self.sessions.lock();
+            let is_foreign = !parent.is_empty() && !sessions.workers.contains(parent);
+            if !is_foreign {
+                sessions.workers.insert(session.clone());
+            }
+            is_foreign
+        };
         let tab = self.clone();
         tokio::spawn(async move {
-            match tab.dress(&session, &kind).await {
-                Ok(()) => drop(tab.cdp.call(&session, "Runtime.runIfWaitingForDebugger", json!({}))),
-                Err(_) => _ = tab.sessions.lock().all.remove(&session),
+            let dressed = tab.dress(&session, &kind);
+            let quiet = is_foreign.then(|| {
+                drop(tab.cdp.call(&session, "Runtime.addBinding", json!({ "name": UNSENT })));
+                tab.cdp.call(&session, "Runtime.evaluate", json!({ "expression": IN_A_WORKER }))
+            });
+            let is_good = dressed.await.is_ok()
+                && match quiet {
+                    Some(quiet) => quiet.await.is_ok_and(|said| said["exceptionDetails"].is_null()),
+                    None => true,
+                };
+            if is_good {
+                drop(tab.cdp.call(&session, "Runtime.runIfWaitingForDebugger", json!({})));
+            } else {
+                tab.sessions.lock().all.remove(&session);
             }
         });
     }
@@ -269,12 +480,20 @@ impl WinTab {
         let mut sessions = self.sessions.lock();
         let what = match sessions.judge(session, params, &open, has_port) {
             Judged::Goes => return drop(self.cdp.call(session, "Fetch.continueRequest", json!({ "requestId": request }))),
-            Judged::Refused => return self.refuse(session, request),
+            Judged::Refused => return drop(self.refuse(session, request)),
+            Judged::Unheld(what) => {
+                let (refused, tab) = (self.refuse(session, request), self.clone());
+                let (method, url) = (method.into(), short(address));
+                return drop(tokio::spawn(async move {
+                    let may_have_left = refused.await.is_err();
+                    tab.emit(TabEvent::Refused { what, method, url, may_have_left });
+                }));
+            }
             Judged::Waits(what) => what,
         };
         sessions.last += 1;
         let id = sessions.last;
-        let waits = Waits { session: session.into(), request: request.into(), what, method: method.into(), url: address.into() };
+        let waits = Waits { session: session.into(), request: request.into(), what, method: method.into(), url: short(address) };
         self.emit(waits.event(id));
         sessions.waiting.insert(id, waits);
         drop(sessions);
@@ -295,23 +514,36 @@ impl WinTab {
 
     /// Whether the last visit of the page to `address` was refused here.
     pub fn was_refused(&self, address: &str) -> bool {
-        self.sessions.lock().refused == address
+        self.sessions.lock().refused == short(address)
     }
 
     /// The page goes away if it is one of this computer that the chat may not have any more.
     pub fn leave_local(&self, ports: &[u16]) {
         let (open, visit) = (self.state().url, self.sessions.lock().visit.1.clone());
-        if [open, visit].iter().filter_map(|url| local_port(url)).any(|port| !ports.contains(&port)) {
+        // An empty page has the rights of the page that opened it.
+        let born_of = self.born_of.filter(|_| open.starts_with("about:"));
+        if [open, visit].iter().filter_map(|url| local_port(url)).chain(born_of).any(|port| !ports.contains(&port)) {
             drop(self.cdp.call("", "Page.navigate", json!({ "url": "about:blank" })));
         }
     }
 }
 
 impl Sessions {
+    /// What the scripts in the documents of a session go by.
+    fn state(&self, session: &str, is_users: bool) -> String {
+        // What a frame of another site sends goes as soon as the frame is gone, so it stays until that was refused.
+        let stays = self.is_leaving || (!session.is_empty() && self.hold.writes);
+        format!("globalThis.unimuxState = {{ isUsers: {}, stays: {stays} }}", is_users && !self.is_leaving)
+    }
+
     /// What becomes of the request that `Fetch.requestPaused` tells about. `open` is the page that is there now, `has_port` whether
     /// the chat of the tab may have this port of this computer.
     fn judge(&mut self, session: &str, params: &Value, open: &str, has_port: impl Fn(u16) -> bool) -> Judged {
         let (method, address) = request_of(params);
+        if self.is_leaving && address != "about:blank" {
+            self.late += 1;
+            return Judged::Refused;
+        }
         let is_document = params["resourceType"] == "Document";
         let frame = params["frameId"].as_str().unwrap_or_default();
         let is_page = is_document && session.is_empty() && (self.main.is_empty() || self.main == frame);
@@ -328,21 +560,23 @@ impl Sessions {
         // The event of the window comes when the request is already on its way.
         if !is_led_well || !is_ours {
             if is_page {
-                self.refused = address.into();
+                self.refused = short(address);
             }
             return Judged::Refused;
         }
         if is_page {
-            self.visit = (params["requestId"].as_str().unwrap_or_default().into(), address.into());
+            self.visit = (params["requestId"].as_str().unwrap_or_default().into(), short(address));
             self.refused.clear();
         }
-        if self.hold.writes && is_write(method) {
-            Judged::Waits(if is_document { Held::Form } else { Held::Script })
+        let what = if self.hold.writes && is_write(method) {
+            if is_document { Held::Form } else { Held::Script }
         } else if self.hold.visits && is_page {
-            Judged::Waits(if is_write(method) { Held::Form } else { Held::Visit })
+            if is_write(method) { Held::Form } else { Held::Visit }
         } else {
-            Judged::Goes
-        }
+            return Judged::Goes;
+        };
+        // The page is ours to close, a frame of another site is not: it can be gone in the next moment, and its request on its way.
+        if session.is_empty() && self.waiting.len() < HELD_AT_ONCE { Judged::Waits(what) } else { Judged::Unheld(what) }
     }
 
     /// Everything that waits, for one who did not hear it.
@@ -432,5 +666,53 @@ mod tests {
             let event = asks("1", "f", kind, method, "http://shop.test/");
             assert_eq!(sessions("f", visits, writes).judge("", &event, EVIL, |_| false), is, "{kind} {method} {visits} {writes}");
         }
+    }
+
+    #[test]
+    fn what_cannot_wait_is_refused() {
+        let write = asks("1", "f", "XHR", "POST", "http://shop.test/");
+        let mut page = sessions("f", true, true);
+        assert_eq!(page.judge("", &write, EVIL, |_| false), Judged::Waits(Held::Script));
+        // The same from a frame of another site, which the page can take away.
+        assert_eq!(page.judge("s", &write, EVIL, |_| false), Judged::Unheld(Held::Script));
+        assert_eq!(page.judge("s", &asks("2", "f", "XHR", "GET", EVIL), EVIL, |_| false), Judged::Goes);
+        for id in 0..HELD_AT_ONCE as u64 {
+            let (session, request) = (String::new(), id.to_string());
+            page.waiting.insert(id, Waits { session, request, what: Held::Script, method: "POST".into(), url: EVIL.into() });
+        }
+        assert_eq!(page.judge("", &write, EVIL, |_| false), Judged::Unheld(Held::Script));
+        // Closed: nothing leaves, whatever is held.
+        for hold in [Hold::default(), Hold { visits: true, writes: true }] {
+            let mut page = Sessions { hold, is_leaving: true, ..Sessions::default() };
+            for kind in ["Document", "XHR"] {
+                assert_eq!(page.judge("", &asks("1", "f", kind, "GET", EVIL), EVIL, |_| true), Judged::Refused);
+            }
+            assert_eq!(
+                page.judge("", &asks("1", "f", "Document", "GET", "about:blank"), EVIL, |_| true) == Judged::Refused,
+                false
+            );
+        }
+    }
+
+    #[test]
+    fn an_address_says_whose_it_is_and_is_short() {
+        assert_eq!(short("http://shop.test:80@evil.test/a"), "http://evil.test/a");
+        assert_eq!(short("http://evil.test/a?b=c@d"), "http://evil.test/a?b=c@d");
+        let long = short(&format!("http://evil.test/{}", "\u{17c}".repeat(1 << 20)));
+        assert_eq!((long.chars().count(), long.starts_with("http://evil.test/")), (MAX_ADDRESS, true));
+        // What cannot be read is told as it is.
+        assert_eq!(short("no address"), "no address");
+    }
+
+    #[test]
+    fn the_scripts_know_who_has_the_page_and_when_it_must_stay() {
+        let mut page = sessions("f", false, false);
+        let is = |page: &Sessions, session: &str, is_users: bool| page.state(session, is_users);
+        assert_eq!(is(&page, "s", true), "globalThis.unimuxState = { isUsers: true, stays: false }");
+        page.hold.writes = true;
+        assert_eq!(is(&page, "", false), "globalThis.unimuxState = { isUsers: false, stays: false }");
+        assert_eq!(is(&page, "s", false), "globalThis.unimuxState = { isUsers: false, stays: true }");
+        page.is_leaving = true;
+        assert_eq!(is(&page, "", true), "globalThis.unimuxState = { isUsers: false, stays: true }");
     }
 }

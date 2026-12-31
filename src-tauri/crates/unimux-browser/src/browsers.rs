@@ -18,7 +18,7 @@ use crate::engine::{Engine, Failed, Held, Keys, Place, Tab, TabEvent, TabState};
 use crate::error::BrowserError;
 use crate::limits::{CLOSE_AFTER, MAX_WAITING, REST_AFTER, TABS_ALIVE, TABS_OF_CHAT};
 use crate::log::Log;
-use crate::page::{Page, What};
+use crate::page::{Blocked, Page, What};
 use crate::pages::{local_port, may_be_page};
 use crate::policy::{Act, ChatFacts, Level, Need, PageFacts, need};
 use crate::session::{Document, Holder, Over, Session, Ticket};
@@ -384,6 +384,8 @@ impl Browsers {
             now.local.clear();
         }
         pages.iter().for_each(|page| page.tab.close());
+        // Those too that a page opened and nobody heard of yet.
+        self.options.engine.close_chat(&chat.thread);
         self.options.engine.local_pages(&chat.thread, &[]);
         self.session.lock().forget_sites(&chat.actor);
         self.tell(&chat.thread);
@@ -457,6 +459,12 @@ impl Browsers {
                 if let Some(place) = place {
                     page.now.lock().arrived.push((place, is_there));
                     self.moved.send_modify(|count| *count += 1);
+                }
+            }
+            TabEvent::Refused { what, url, may_have_left, .. } => {
+                let site = Url::parse(&url).ok().and_then(|url| Site::of(&url));
+                if let Some(site) = site.filter(|_| !self.holder(chat).is_users()) {
+                    page.note_blocked(Blocked { what, site, may_have_left });
                 }
             }
             TabEvent::Dialog(dialog) => page.now.lock().dialog = Some(dialog),

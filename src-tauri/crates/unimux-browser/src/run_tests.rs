@@ -582,6 +582,40 @@ async fn a_page_that_said_more_than_was_heard_has_no_yes_of_before() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn the_agent_hears_what_could_not_wait_for_a_question() {
+    let lab = Lab::at(SHOP, vec![button("Pay")]).await;
+    let page = lab.tab(0);
+    *lab.model(0).then.lock() = Some(Arc::new(move |_, _| {
+        // The same again and again leaves room for another.
+        for may_have_left in [false, false, false, false, false, false, true] {
+            let (method, url) = ("POST".to_string(), "http://bank.test@pay.test/in?card=1".to_string());
+            page.emit(TabEvent::Refused { what: Held::Form, method, url, may_have_left });
+        }
+    }));
+    let user = User::default();
+    let done = lab.run(&user, Level::Full, click(1)).await.unwrap();
+    assert!(user.rules().is_empty());
+    assert_eq!(done.notes.len(), 2, "{:?}", done.notes);
+    assert!(done.notes.iter().all(|note| note.contains("to send something to pay.test.") && note.contains("handOver")));
+    assert!(!done.notes[0].contains("may have gone") && done.notes[1].contains("may have gone"));
+    // It is told once.
+    assert!(lab.run(&user, Level::Full, look()).await.unwrap().notes.is_empty());
+}
+
+/// A tab that a page opened in its last moment is known to the engine alone.
+#[tokio::test(start_paused = true)]
+async fn the_engine_closes_all_of_a_chat_and_nothing_of_another() {
+    let lab = Lab::at(SHOP, vec![]).await;
+    lab.of("u", &User::default(), Level::Auto, open(SHOP)).await.unwrap();
+    let engine: &dyn crate::engine::Engine = &*lab.engine;
+    engine.open_tab("t").await.unwrap();
+    let unknown = lab.tab(2);
+    lab.browsers.close("t");
+    assert!(unknown.is_closed());
+    assert!(!lab.tab(1).is_closed());
+}
+
+#[tokio::test(start_paused = true)]
 async fn the_card_shows_an_address_as_it_is() {
     let long = format!("https://evil.test/{}?end=here", "a".repeat(3_000));
     for (address, shown) in [

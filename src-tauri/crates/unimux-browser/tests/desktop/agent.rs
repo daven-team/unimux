@@ -39,6 +39,9 @@ pub const ALL: &[(&str, Check)] = &[
     ("a_frame_and_a_closed_part_of_a_page_are_read_and_used", |stage| {
         Box::pin(a_frame_and_a_closed_part_of_a_page_are_read_and_used(stage))
     }),
+    ("a_frame_of_another_site_sends_nothing_and_the_agent_hears_why", |stage| {
+        Box::pin(a_frame_of_another_site_sends_nothing_and_the_agent_hears_why(stage))
+    }),
     ("files_go_out_and_come_in_only_with_a_yes", |stage| Box::pin(files_go_out_and_come_in_only_with_a_yes(stage))),
     ("an_agent_scrolls_waits_and_goes_back", |stage| Box::pin(an_agent_scrolls_waits_and_goes_back(stage))),
     ("where_the_user_is_signed_in_the_agent_asks", |stage| Box::pin(where_the_user_is_signed_in_the_agent_asks(stage))),
@@ -76,6 +79,9 @@ impl Engine for Spy {
     }
     fn local_pages(&self, thread: &str, ports: &[u16]) {
         self.engine.local_pages(thread, ports);
+    }
+    fn close_chat(&self, thread: &str) {
+        self.engine.close_chat(thread);
     }
     fn clear(&self) -> BoxFuture<'static, Result<(), BrowserError>> {
         self.engine.clear()
@@ -407,6 +413,30 @@ async fn a_frame_and_a_closed_part_of_a_page_are_read_and_used(stage: Stage) {
     chat.write("Hidden name", "Ann").await.unwrap();
     chat.click("In a closed root").await.unwrap();
     assert_eq!(chat.in_page("document.title").await, "pressed");
+    chat.end().await;
+}
+
+async fn a_frame_of_another_site_sends_nothing_and_the_agent_hears_why(stage: Stage) {
+    let chat = Chat::new(&stage, Level::Full, Said::No);
+    chat.open("http://shop.test/").await;
+    // What the agent typed is in the page, so from here on nothing goes out by itself.
+    chat.write("Search", "Ann").await.unwrap();
+    let frame = "document.body.insertAdjacentHTML('beforeend', '<iframe src=http://evil.test/writes></iframe>')";
+    chat.in_page(frame).await;
+    let told = async || {
+        let wait = Action::Wait { tab: None, text: None, gone: false, seconds: 1 };
+        chat.run(wait).await.unwrap().notes.join(" ")
+    };
+    let mut notes = String::new();
+    for _ in 0..5 {
+        notes += &told().await;
+        if !notes.is_empty() {
+            break;
+        }
+    }
+    assert!(notes.contains("send something to evil.test") && notes.contains("handOver"), "{notes}");
+    assert!(chat.asked().is_empty());
+    assert!(!chat.own.web.requests().iter().any(|one| one.host == "evil.test" && one.method == "POST"));
     chat.end().await;
 }
 

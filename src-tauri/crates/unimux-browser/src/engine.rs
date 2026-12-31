@@ -4,10 +4,10 @@ use std::sync::Arc;
 
 use futures::future::BoxFuture;
 use serde::Serialize;
-use tokio::sync::broadcast;
 
 use crate::cdp::{Cdp, CdpError};
 use crate::error::BrowserError;
+use crate::events::TabEvents;
 use crate::view::Dialog;
 
 pub trait Engine: Send + Sync {
@@ -17,6 +17,8 @@ pub trait Engine: Send + Sync {
     /// The pages of this computer that the user allowed the chat, by their ports, instead of the ones before. Empty when it closes.
     /// The tabs of other chats do not reach them, and a page that is not allowed any more is closed (`about:blank`).
     fn local_pages(&self, thread: &str, ports: &[u16]);
+    /// Closes every tab of the chat that there is, also those that nobody heard of, and those that are only on their way.
+    fn close_chat(&self, thread: &str);
     /// Closes every tab and takes away the data folder of the pages: cookies, sign-ins, files.
     fn clear(&self) -> BoxFuture<'static, Result<(), BrowserError>>;
 }
@@ -29,7 +31,7 @@ pub trait Tab: Send + Sync {
     fn state(&self) -> TabState;
     /// What happens from now on. A request that waits already is told again ([`TabEvent::Held`] with the same number), to everybody
     /// who listens: a tab that a page opened may have one before anybody knows the tab.
-    fn events(&self) -> broadcast::Receiver<TabEvent>;
+    fn events(&self) -> TabEvents;
     /// `None`: the window of the page is hidden. The page goes on, and pictures and clicks still work.
     fn place(&self, place: Option<Place>);
     /// Whether the mouse and the keys of the user reach the page.
@@ -38,15 +40,18 @@ pub trait Tab: Send + Sync {
     fn focus(&self, back: bool);
     /// Nobody looks at it and nobody uses it. While it rests nothing answers.
     fn rest(&self, is_resting: bool);
-    /// The answer to [`TabEvent::Download`]; without one nothing is fetched. `Some`: into this file.
+    /// The answer to [`TabEvent::Download`]; without one nothing is fetched, and after [`crate::limits::HELD`] it is no. `Some`: into
+    /// this file.
     fn answer_download(&self, id: u64, to: Option<std::path::PathBuf>);
     /// Which requests wait for [`Tab::answer_held`] from now on, also in the tabs that this page opens. The ones that wait for
     /// something which is no longer held are refused. Once it is done, no request slips by. The engine owns `Fetch` and
-    /// `Target.setAutoAttach`: nobody else calls them.
+    /// `Target.setAutoAttach`: nobody else calls them. A frame of another site cannot wait, because the page around it can take it
+    /// away meanwhile, and its request would go: what would have to wait there is refused at once ([`TabEvent::Refused`]).
     fn hold(&self, hold: Hold) -> BoxFuture<'static, Result<(), CdpError>>;
     /// The answer to [`TabEvent::Held`]; without one the request never leaves. It is refused with its tab, after
     /// [`crate::limits::HELD`], and sooner when nobody listens.
     fn answer_held(&self, id: u64, may_go: bool);
+    /// Everything that waits is refused first, so it may take a moment until [`TabEvent::Closed`].
     fn close(&self);
 }
 
@@ -95,7 +100,17 @@ pub enum TabEvent {
         id: u64,
         what: Held,
         method: String,
+        /// Without a name and a password, and cut when it is long.
         url: String,
+    },
+    /// Something that would have to wait and cannot: a frame of another site sends it, or too many wait already. It is refused, and
+    /// there is nothing to answer.
+    Refused {
+        what: Held,
+        method: String,
+        url: String,
+        /// The frame was gone before it was certain.
+        may_have_left: bool,
     },
     /// A dialog of the page while it was not the user's. It is answered already.
     Dialog(Dialog),

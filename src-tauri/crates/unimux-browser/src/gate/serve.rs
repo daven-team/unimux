@@ -17,6 +17,7 @@ use hyper::service::service_fn;
 use hyper_util::rt::{TokioIo, TokioTimer};
 use tokio::io::{AsyncReadExt, AsyncWriteExt, copy_bidirectional};
 use tokio::net::TcpStream;
+use tokio_util::sync::CancellationToken;
 use url::Host;
 
 use super::address::is_page_port;
@@ -78,6 +79,9 @@ pub async fn connection(shared: Arc<Shared>, stream: TcpStream) {
 }
 
 async fn answer(shared: &Arc<Shared>, request: Request<Incoming>) -> Response<Body> {
+    if shared.end.is_cancelled() {
+        return plain(StatusCode::FORBIDDEN);
+    }
     let Some(target) = Target::of(request.method(), request.uri()) else { return plain(StatusCode::BAD_REQUEST) };
     let is_tunnel = request.method() == Method::CONNECT;
     if target.host == Host::Domain(check::HOST.to_string()) {
@@ -97,12 +101,16 @@ async fn pass(shared: &Arc<Shared>, request: Request<Incoming>, target: &Target,
     if !is_page_port(target.port) {
         return Err(Why::Port);
     }
-    let places = local::places(&target.host, target.port);
-    if places.is_some() && !shared.is_open_here(target.port) {
-        return Err(Why::Private);
+    if local::is_of_service_worker(request.headers()) {
+        return Err(Why::Foreign);
     }
-    if let (Some(places), true) = (&places, is_tunnel) {
-        return Ok(socket_here(shared, request, places.clone(), target));
+    let places = local::places(&target.host, target.port);
+    let ends = match &places {
+        Some(_) => Some(shared.open_here(target.port).ok_or(Why::Private)?),
+        None => None,
+    };
+    if let (Some(places), Some(ends), true) = (&places, &ends, is_tunnel) {
+        return Ok(socket_here(shared, request, places.clone(), target, ends.clone()));
     }
     let server = match &places {
         Some(_) if !local::may_ask(request.method(), request.headers()) => return Err(Why::Foreign),
@@ -115,7 +123,11 @@ async fn pass(shared: &Arc<Shared>, request: Request<Incoming>, target: &Target,
         No::Proxy => Why::Proxy,
         No::Unreachable => Why::Unreachable,
     })?;
-    if is_tunnel { Ok(tunnel(shared, request, server)) } else { forward(shared, request, target, server).await }
+    if is_tunnel {
+        Ok(tunnel(shared, request, server))
+    } else {
+        forward(shared, request, target, server, ends.unwrap_or_default()).await
+    }
 }
 
 /// Everything after this goes to the server as it is.
@@ -129,9 +141,15 @@ fn tunnel(shared: &Arc<Shared>, request: Request<Incoming>, mut server: Box<dyn 
 }
 
 /// A tunnel to a page of this computer: only for the WebSocket of that very page, so its first request is read here.
-fn socket_here(shared: &Arc<Shared>, request: Request<Incoming>, places: Vec<SocketAddr>, target: &Target) -> Response<Body> {
+fn socket_here(
+    shared: &Arc<Shared>,
+    request: Request<Incoming>,
+    places: Vec<SocketAddr>,
+    target: &Target,
+    ends: CancellationToken,
+) -> Response<Body> {
     let (host, port, told) = (target.host.clone(), target.port, shared.clone());
-    shared.spawn(async move {
+    let work = async move {
         let Ok(client) = hyper::upgrade::on(request).await else { return };
         let mut client = TokioIo::new(client);
         let Ok((head, rest)) = read_head(&mut client).await else { return told.refuse(&host.to_string(), port, Why::Foreign) };
@@ -151,7 +169,8 @@ fn socket_here(shared: &Arc<Shared>, request: Request<Incoming>, places: Vec<Soc
             copy_bidirectional(&mut client, &mut server).await.map(|_| ())
         }
         .await as io::Result<()>;
-    });
+    };
+    shared.spawn(async move { _ = ends.run_until_cancelled(work).await });
     plain(StatusCode::OK)
 }
 
@@ -176,19 +195,20 @@ async fn read_head(stream: &mut (impl AsyncReadExt + Unpin)) -> io::Result<(Vec<
     tokio::time::timeout(HEAD, read).await.unwrap_or_else(|_| Err(io::ErrorKind::TimedOut.into()))
 }
 
-/// A page that is not encrypted: the request goes out as a browser without a proxy would send it.
+/// A page that is not encrypted: the request goes out as a browser without a proxy would send it. With `ends` it is cut.
 async fn forward(
     shared: &Arc<Shared>,
     request: Request<Incoming>,
     target: &Target,
     server: Box<dyn Stream>,
+    ends: CancellationToken,
 ) -> Result<Response<Body>, Why> {
     let (mut sender, connection) = hyper::client::conn::http1::Builder::new()
         .preserve_header_case(true)
         .handshake(TokioIo::new(server))
         .await
         .map_err(|_| Why::Unreachable)?;
-    shared.spawn(async move { _ = connection.await });
+    shared.spawn(async move { _ = ends.run_until_cancelled(connection).await });
     let (mut parts, body) = request.into_parts();
     let path = parts.uri.path_and_query().map_or("/", |path| path.as_str());
     parts.uri = path.parse().map_err(|_| Why::Unreachable)?;

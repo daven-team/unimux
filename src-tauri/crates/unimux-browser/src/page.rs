@@ -63,6 +63,14 @@ impl Drop for Waiting {
     }
 }
 
+/// A request that was refused without a question.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Blocked {
+    pub what: Held,
+    pub site: Site,
+    pub may_have_left: bool,
+}
+
 /// Something the agent put into a field.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Typed {
@@ -95,6 +103,8 @@ pub struct Now {
     pub files: HashMap<u64, PathBuf>,
     /// Files that came or did not, for the next answer.
     pub arrived: Vec<(PathBuf, bool)>,
+    /// What a part of the page wanted and could not wait for, for the next answer.
+    pub blocked: Vec<Blocked>,
     /// The user pressed a key in it since they have it.
     pub has_user_typed: bool,
     /// Somebody used or saw it last.
@@ -127,6 +137,7 @@ impl Page {
             dialog: None,
             files: HashMap::new(),
             arrived: Vec::new(),
+            blocked: Vec::new(),
             has_user_typed: false,
             used: Instant::now(),
             is_resting: false,
@@ -177,6 +188,7 @@ impl Page {
             let mut now = self.now.lock();
             now.elements.void();
             now.refused.clear();
+            now.blocked.clear();
             now.has_user_typed = false;
             now.held = None;
             std::mem::take(&mut now.waiting)
@@ -196,6 +208,14 @@ impl Page {
             now.refused.clear();
             now.worlds.clear();
             now.elements.void();
+        }
+    }
+
+    /// A page may say it as often as it likes: once for each site is enough.
+    pub fn note_blocked(&self, blocked: Blocked) {
+        let mut now = self.now.lock();
+        if now.blocked.len() < 5 && !now.blocked.contains(&blocked) {
+            now.blocked.push(blocked);
         }
     }
 
