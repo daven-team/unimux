@@ -31,6 +31,7 @@ import { webviewEngine } from '../platform';
 import { finalReplaySize, replaySegments, writeReplaySegments, type ReplaySize } from '../../../shared/replay';
 import { cursorOffset, reflowedCursor, type WrapBuffer } from '../../../shared/cursorReflow';
 import { coalesceViewportSync, type ViewportUnsync } from '../../../shared/viewportSync';
+import { spareAbove } from '../../../shared/cellBox';
 import { snapCharWidth } from '../../../shared/cellWidth';
 import { asksOnScreen, codexShows, promptLine, type PromptLine, type PromptScreen } from '../../../shared/promptLine';
 import { AGENT_START_OSC, AGENT_START_PAYLOAD, showsLaunchLine, StartWatch, type StartScreen } from '../../../shared/startScreen';
@@ -1536,14 +1537,23 @@ class TerminalManager {
     e.term.write(`[${y + 1};${to.x + 1}H`); // to the terminal only: nothing reaches the pty
   }
 
+  /** The remainder of a row lies above and below the terminal, not only below it. A shift: the fit does not see it. */
+  private spreadRows(e: Entry, height: number): void {
+    const cell = (e.term as unknown as { _core?: { _renderService?: { dimensions?: { css?: { cell?: { height?: number } } } } } })._core?._renderService?.dimensions?.css?.cell?.height;
+    const top = cell ? spareAbove(height, e.term.rows, cell, window.devicePixelRatio || 1) : 0;
+    if (e.term.element) e.term.element.style.top = top ? `${top}px` : '';
+  }
 
   private refit(e: Entry): void {
     if (e.replaying > 0) { e.refitAfterReplay = true; return; }
     if (!e.attachedTo || !e.attachedTo.isConnected || !this.windowShown) return; // a hidden window refits on show
     const { clientWidth, clientHeight } = e.attachedTo;
     if (clientWidth < 20 || clientHeight < 20) return;
+    // Read before the fit, which needs the same layout: after it the browser would lay out the page once more for every cell.
+    const height = e.host.clientHeight;
     try {
       this.fitTerm(e);
+      this.spreadRows(e, height);
     } catch {
       return;
     }
