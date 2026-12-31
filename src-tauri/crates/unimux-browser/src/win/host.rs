@@ -10,10 +10,10 @@ use windows::Win32::Graphics::Gdi::{CombineRgn, CreateRectRgn, CreateRoundRectRg
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, GetFocus, SetFocus};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA, GetCursorPos, GetParent, GetWindowLongPtrW, GetWindowRect,
-    HWND_TOP, IDC_ARROW, IsChild, IsWindowVisible, LoadCursorW, RegisterClassW, SW_HIDE, SWP_NOACTIVATE, SWP_SHOWWINDOW,
-    SetWindowLongPtrW, SetWindowPos, ShowWindow, WINDOW_EX_STYLE, WM_DESTROY, WM_ERASEBKGND, WM_SETFOCUS, WNDCLASSW, WS_CHILD,
-    WS_CLIPCHILDREN, WS_CLIPSIBLINGS,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, GUITHREADINFO, GWLP_USERDATA, GetCursorPos, GetGUIThreadInfo, GetParent,
+    GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, HWND_TOP, IDC_ARROW, IsChild, IsWindowVisible, LoadCursorW,
+    RegisterClassW, SW_HIDE, SWP_NOACTIVATE, SWP_SHOWWINDOW, SetWindowLongPtrW, SetWindowPos, ShowWindow, WINDOW_EX_STYLE,
+    WM_DESTROY, WM_ERASEBKGND, WM_SETFOCUS, WNDCLASSW, WS_CHILD, WS_CLIPCHILDREN, WS_CLIPSIBLINGS,
 };
 use windows::core::{Interface, Result, w};
 
@@ -167,16 +167,20 @@ pub fn leave(window: HWND) {
 }
 
 /// Whether the user works in the page: it is in sight, and the keyboard is in it or the mouse over it.
+/// On any thread.
 pub fn is_in_use(window: HWND) -> bool {
     let (mut mouse, mut place) = (POINT::default(), RECT::default());
-    // SAFETY: queries about our own window, on its thread.
+    let mut has = GUITHREADINFO { cbSize: size_of::<GUITHREADINFO>() as u32, ..Default::default() };
+    // SAFETY: queries about our own window; one that is gone is not visible.
     unsafe {
         if !IsWindowVisible(window).as_bool() {
             return false;
         }
         let is_known = GetCursorPos(&mut mouse).and_then(|()| GetWindowRect(window, &mut place)).is_ok();
         let is_over = (place.left..place.right).contains(&mouse.x) && (place.top..place.bottom).contains(&mouse.y);
-        has_keys(window) || (is_known && is_over)
+        let is_heard = GetGUIThreadInfo(GetWindowThreadProcessId(window, None), &mut has).is_ok()
+            && (has.hwndFocus == window || IsChild(window, has.hwndFocus).as_bool());
+        is_heard || (is_known && is_over)
     }
 }
 

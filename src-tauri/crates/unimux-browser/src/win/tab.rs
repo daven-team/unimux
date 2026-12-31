@@ -143,6 +143,7 @@ impl Tab for WinTab {
         self.give_windows(to_user);
         drop(self.tell_state());
         self.with_page(move |page| {
+            page.give_popups(to_user);
             host::give_mouse(page.window, to_user);
             page.answer_dialogs(!to_user);
         });

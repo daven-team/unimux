@@ -1,66 +1,98 @@
 //! The windows that the browser opens beside a page: lists, calendars, colours, hints, and whatever a newer one may have. The user
 //! gets them where they are. A page that the agent has gets none: they lie over other programs, with words of the page in them.
-//! `world.js` keeps the click of an agent away from them; this is for what comes by another way.
+//! `world.js` keeps the click of an agent away from them; this is for what comes by another way. A window can be there for a few
+//! milliseconds before Windows tells of it.
 
-use std::cell::RefCell;
+use std::cell::Cell;
+use std::collections::{HashMap, HashSet};
 
+use parking_lot::Mutex;
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, WPARAM};
+use windows::Win32::System::Threading::{GetCurrentThread, GetCurrentThreadId, SetThreadPriority, THREAD_PRIORITY_TIME_CRITICAL};
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
 use windows::Win32::UI::WindowsAndMessaging::{
-    EVENT_OBJECT_CREATE, EVENT_OBJECT_SHOW, GWL_EXSTYLE, GWL_STYLE, GetWindowLongPtrW, LWA_ALPHA, OBJID_WINDOW, PostMessageW,
-    SW_HIDE, SetLayeredWindowAttributes, SetWindowLongPtrW, ShowWindowAsync, WINEVENT_OUTOFCONTEXT, WM_CLOSE, WS_CHILD,
-    WS_EX_LAYERED,
+    DispatchMessageW, EVENT_OBJECT_CREATE, EVENT_OBJECT_SHOW, GWL_EXSTYLE, GWL_STYLE, GetMessageW, GetWindowLongPtrW, LWA_ALPHA,
+    MSG, OBJID_WINDOW, PostMessageW, PostThreadMessageW, SW_HIDE, SetLayeredWindowAttributes, SetWindowLongPtrW, ShowWindowAsync,
+    WINEVENT_OUTOFCONTEXT, WM_CLOSE, WM_QUIT, WS_CHILD, WS_EX_LAYERED,
 };
 
-use super::{calm, engine};
+use super::{calm, host};
 
-/// Windows tells of the windows of one process as long as this lives.
+/// A thread that hears of the windows of one process. The one of the app may have something else to do just then.
 struct Watch {
-    engine: u64,
     process: u32,
-    hook: HWINEVENTHOOK,
+    thread: u32,
 }
 
 impl Drop for Watch {
     fn drop(&mut self) {
-        // SAFETY: our own hook, on the thread that made it.
-        _ = unsafe { UnhookWinEvent(self.hook) };
+        // SAFETY: a message without pointers. The thread ends with it, and only with it.
+        _ = unsafe { PostThreadMessageW(self.thread, WM_QUIT, WPARAM(0), LPARAM(0)) };
     }
 }
+
+#[derive(Default)]
+struct Known {
+    watches: HashMap<u64, Watch>,
+    /// The windows of the pages that the user has, of each engine.
+    users: HashMap<u64, HashSet<isize>>,
+}
+
+static KNOWN: Mutex<Option<Known>> = Mutex::new(None);
 
 thread_local! {
-    static WATCHES: RefCell<Vec<Watch>> = const { RefCell::new(Vec::new()) };
+    static ENGINE: Cell<u64> = const { Cell::new(0) };
 }
 
-/// The browser of `engine` is `process`. On the thread of the window, which hears of its windows from now on.
+fn known<T>(work: impl FnOnce(&mut Known) -> T) -> T {
+    work(KNOWN.lock().get_or_insert_default())
+}
+
+/// The browser of `engine` is `process`.
 pub fn watch(engine: u64, process: u32) {
-    if WATCHES.with_borrow(|all| all.iter().any(|one| one.engine == engine && one.process == process)) {
+    if known(|known| known.watches.get(&engine).is_some_and(|one| one.process == process)) {
         return;
     }
-    // SAFETY: a function that lives as long as the program, called on this thread between its messages.
-    let hook =
-        unsafe { SetWinEventHook(EVENT_OBJECT_CREATE, EVENT_OBJECT_SHOW, None, Some(heard), process, 0, WINEVENT_OUTOFCONTEXT) };
-    let new = (!hook.is_invalid()).then_some(Watch { engine, process, hook });
-    let old = WATCHES.with_borrow_mut(|all| {
-        let old: Vec<_> = all.extract_if(.., |one| one.engine == engine).collect();
-        all.extend(new);
-        old
+    let (tell, told) = std::sync::mpsc::channel();
+    let begun = std::thread::Builder::new().name("browser-popups".into()).spawn(move || {
+        ENGINE.set(engine);
+        // SAFETY: a hook of this thread, with a function that lives as long as the program, called between the messages below.
+        unsafe {
+            _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
+            let hook =
+                SetWinEventHook(EVENT_OBJECT_CREATE, EVENT_OBJECT_SHOW, None, Some(heard), process, 0, WINEVENT_OUTOFCONTEXT);
+            let mut message = MSG::default();
+            _ = tell.send(GetCurrentThreadId());
+            while GetMessageW(&mut message, None, 0, 0).0 > 0 {
+                DispatchMessageW(&message);
+            }
+            _ = UnhookWinEvent(hook);
+        }
     });
-    drop(old);
+    let new = begun.ok().and_then(|_| told.recv().ok()).map(|thread| Watch { process, thread });
+    known(|known| new.and_then(|new| known.watches.insert(engine, new)));
 }
 
 pub fn forget(engine: u64) {
-    let gone: Vec<_> = WATCHES.with_borrow_mut(|all| all.extract_if(.., |one| one.engine == engine).collect());
-    drop(gone);
+    known(|known| (known.watches.remove(&engine), known.users.remove(&engine)));
 }
 
-unsafe extern "system" fn heard(hook: HWINEVENTHOOK, event: u32, window: HWND, object: i32, child: i32, _: u32, _: u32) {
+/// The page in `window` is the user's, or not any more.
+pub fn give(engine: u64, window: HWND, to_user: bool) {
+    let window = window.0 as isize;
+    known(|known| {
+        let users = known.users.entry(engine).or_default();
+        if to_user { users.insert(window) } else { users.remove(&window) }
+    });
+}
+
+unsafe extern "system" fn heard(_: HWINEVENTHOOK, event: u32, window: HWND, object: i32, child: i32, _: u32, _: u32) {
     calm(|| {
         if object != OBJID_WINDOW.0 || child != 0 || window.is_invalid() {
             return;
         }
-        let engine = WATCHES.with_borrow(|all| all.iter().find(|one| one.hook == hook).map(|one| one.engine));
-        if engine.is_some_and(|engine| !engine::is_user_there(engine)) {
+        let users = known(|known| known.users.get(&ENGINE.get()).cloned()).unwrap_or_default();
+        if !users.into_iter().any(|page| host::is_in_use(HWND(page as *mut _))) {
             hide(window, event);
         }
     });

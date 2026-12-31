@@ -217,6 +217,7 @@ pub fn lost(id: u32) {
 
 fn end(page: &Page) {
     page.let_go();
+    page.give_popups(false);
     // SAFETY: the controller of a page that goes away.
     _ = unsafe { page.controller.Close() };
     page.tab.end(true);
@@ -237,12 +238,6 @@ fn pages_of(engine: u64, thread: Option<&str>) -> Vec<Arc<WinTab>> {
         page.tab.engine.upgrade().is_none_or(|of| of.id == engine) && thread.is_none_or(|thread| page.tab.thread == thread)
     };
     PAGES.with_borrow(|pages| pages.values().filter(is_of_it).map(|page| page.tab.clone()).collect())
-}
-
-/// Whether the user works in a page of the engine now, so that a list may open there.
-pub fn is_user_there(engine: u64) -> bool {
-    let theirs = pages_of(engine, None).into_iter().filter(|tab| tab.is_users()).filter_map(|tab| page(tab.id));
-    theirs.into_iter().any(|page| host::is_in_use(page.window))
 }
 
 /// Without a page there is no browser.
@@ -469,6 +464,13 @@ impl Page {
         let Some(opening) = openings.get(&number).filter(|_| !self.is_over.get() && !new.is_over.get()) else { return false };
         // SAFETY: both pages are there, on their thread, and the arguments are kept by their deferral.
         unsafe { opening.args.SetNewWindow(&new.core) }.is_ok()
+    }
+
+    /// Whether lists and the like may open beside the page.
+    pub fn give_popups(&self, to_user: bool) {
+        if let Some(engine) = self.tab.engine.upgrade() {
+            popups::give(engine.id, self.window, to_user);
+        }
     }
 
     /// Whether the dialogs of the page are answered by us; else the user sees them.
