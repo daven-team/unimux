@@ -5955,10 +5955,15 @@
      "name": "workflow",
      "type": "Workflow",
      "optional": false
+    },
+    {
+     "name": "goesOn",
+     "type": "number",
+     "optional": true
     }
    ],
    "returns": "Promise<{ ok: boolean; error?: string; workflow?: Workflow }>",
-   "call": "t.invoke('workflows:save', workflow)"
+   "call": "t.invoke('workflows:save', workflow, goesOn)"
   },
   {
    "path": "workflows.versions",

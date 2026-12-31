@@ -639,6 +639,7 @@
     "providers/SignInDialog.tsx",
     "routines/WorkflowEditor.tsx",
     "routines/AutomationRow.tsx",
+    "routines/canvas/FlowNode.tsx",
     "shell/RailUsage.tsx",
     "shell/ToolStrip.tsx",
     "styles.css"
@@ -781,6 +782,12 @@
       "counter": "nativeButton",
       "max": 1,
       "reason": "the two-line row of a step beside its drag handle, in lists inside branches; ui Item is a clickable div and ui Button has one line"
+    },
+    {
+      "file": "routines/canvas/FlowNode.tsx",
+      "counter": "nativeButton",
+      "max": 1,
+      "reason": "the body of a node on the canvas (who, a text of several lines, why it failed) that opens its form, with aria-expanded; ui Button has one line"
     },
     {
       "file": "routines/AutomationRow.tsx",
