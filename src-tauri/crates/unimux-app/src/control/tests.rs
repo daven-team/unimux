@@ -108,7 +108,7 @@ fn pretend(request: &Request, acts: &Path) -> Option<Result<Reply, ControlError>
                         ("Clean everything".to_string(), About { orders: Some("--all".into()), ..About::default() })
                     }
                     Action::Type { text, element, replace, .. } => {
-                        let lost = replace.then(|| Lost { text: "Old".into(), length: 3 });
+                        let lost = replace.then(|| Lost { text: "Old".into(), length: 3, is_least: false });
                         ("Body".into(), About { typed: Some(text.clone()), lost, may_be_secret: *element == 5, ..in_window() })
                     }
                     Action::Click { element: 2, .. } => {
@@ -371,7 +371,8 @@ async fn every_step_is_asked_about_whatever_the_settings_say() {
     assert_eq!((&asked["params"]["name"], &asked["params"]["program"]), (&json!("Claude Code"), &json!("Notepad")));
     assert_eq!(asked["input"], Value::Null, "nothing in the words of the agent");
     let seen = looking.await.unwrap().unwrap();
-    assert_eq!(seen["step"], json!({ "kind": "looked", "program": "Notepad" }));
+    let whose = unimux_control::model::NAMES_ARE_DATA;
+    assert_eq!(seen["step"], json!({ "names": whose, "kind": "looked", "program": "Notepad" }));
     let screen = seen["screen"].as_str().unwrap();
     assert!(screen.starts_with("The following is from the screen of another program.") && screen.ends_with(LURE), "{screen}");
     assert!(matches!(lab.control.pill(0), Some(Pill::Uses { program, key: Some("Ctrl+Alt+Esc"), .. }) if program == "Notepad"));
@@ -395,7 +396,7 @@ async fn every_step_is_asked_about_whatever_the_settings_say() {
 
     // Another program, another question. A no counts for the turn.
     let why = lab.no(lab.mine(json!({ "action": "look", "window": 2 }))).await;
-    assert!(why.starts_with("The user refused for Paint."), "{why}");
+    assert!(why.contains("The user refused for Paint."), "{why}");
     assert!(lab.refused(lab.mine(json!({ "action": "look", "window": 2 }))).await.contains("Do not ask again"));
     lab.is_quiet(4);
 }
@@ -406,7 +407,7 @@ async fn a_refused_act_is_not_asked_about_again() {
     let lab = Lab::working(json!({})).await;
     lab.uses().await;
     let why = lab.no(lab.mine(click(2))).await;
-    assert!(why.starts_with("The user refused for Notepad."), "{why}");
+    assert!(why.contains("The user refused for Notepad."), "{why}");
     assert!(lab.refused(lab.mine(click(2))).await.contains("Do not ask again"));
     // Another one is another question.
     lab.yes(lab.mine(click(1)), 1).await;
@@ -497,11 +498,15 @@ async fn nobody_agrees_to_what_is_not_shown_whole() {
     assert_eq!(asked["actionKey"], "{name} chce zastąpić tekst w polu „{button}” w programie „{program}”");
     assert_eq!(asked["input"], json!({ "text": whole }));
     typing.await.unwrap().unwrap();
-    // The chat keeps the question, and of the text what it keeps of the step.
+    // The chat keeps the question without its words.
     let log = lab.ctx.data_dir.join(format!("chat/threads/{MINE}.jsonl"));
     let on_disk = || std::fs::read_to_string(&log).unwrap_or_default();
-    until("the question is on the disk", || on_disk().contains("zima 2026")).await;
-    assert!(!on_disk().contains("END"));
+    until("the question is on the disk", || on_disk().contains("chce zastąpić tekst")).await;
+    // The agent, the program and the kind of the step: nothing that stands in the window or would.
+    assert!(on_disk().contains("Notepad"));
+    for word in ["zima 2026", "END", "Old", "Body"] {
+        assert!(!on_disk().contains(word), "{word}");
+    }
     for element in [3, 4] {
         let why = lab.refused(lab.mine(click(element))).await;
         assert!(why.contains("cannot be shown whole"), "{why}");
