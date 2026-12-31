@@ -112,7 +112,7 @@ fn repair_tab(raw: &Value) -> Option<Map<String, Value>> {
     Some(t)
 }
 
-/// `cleanCells`: retired profiles remapped; path mode, SSH reference, prompt queue (paused at launch) and folder kept only in
+/// `cleanCells`: retired profiles remapped; path mode, SSH reference, prompt queue (paused at launch), folder and note kept only in
 /// their known shapes, moved to the end of the cell; the running shell dropped.
 fn clean_cell(c: &Value) -> Value {
     let o = c.as_object().cloned().unwrap_or_default();
@@ -120,7 +120,7 @@ fn clean_cell(c: &Value) -> Value {
     if let Some(id) = o.get("profileId") {
         grid::put_remapped(&mut rest, "profileId", id);
     }
-    for k in ["pathMode", "ssh", "shell", "promptQueue", "dir"] {
+    for k in ["pathMode", "ssh", "shell", "promptQueue", "dir", "note"] {
         rest.shift_remove(k);
     }
     if let Some(mode) = js::string(o.get("pathMode")).filter(|m| ["claude", "codex", "shell"].contains(m)) {
@@ -134,6 +134,9 @@ fn clean_cell(c: &Value) -> Value {
     }
     if let Some(d) = grid::normalize_cell_dir(o.get("dir")) {
         rest.insert("dir".into(), Value::from(d));
+    }
+    if let Some(note) = grid::clean_cell_note(o.get("note")) {
+        rest.insert("note".into(), Value::from(note));
     }
     Value::Object(rest)
 }
