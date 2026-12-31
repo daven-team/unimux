@@ -172,6 +172,8 @@ pub struct AppBridge {
     /// Held while the caps of an `agents start` are checked and the thread is made.
     pub starts: tokio::sync::Mutex<()>,
     promised: Mutex<Vec<Promised>>,
+    /// The teams of cells that the user said no to.
+    refused_teams: agents::RefusedTeams,
 }
 
 impl Promised {
@@ -209,6 +211,7 @@ impl AppBridge {
             messages: spawn_ledger::SpawnLedger::default(),
             starts: tokio::sync::Mutex::new(()),
             promised: Mutex::default(),
+            refused_teams: Default::default(),
         })
     }
 
@@ -340,7 +343,7 @@ impl AppBridge {
     async fn user_says_all(&self, call: &AppCall, texts: Vec<ConfirmText>) -> Said {
         let def = find(&call.group, &call.action);
         let texts = texts.into_iter().map(|text| {
-            let text = text.with_input(call.args.clone());
+            let text = if text.agents.is_empty() { text.with_input(call.args.clone()) } else { text };
             match def {
                 Some(def) => text.of(def),
                 None => text,
@@ -417,6 +420,9 @@ impl AppBridge {
         }
         if text.input.is_object() {
             request.insert("input".into(), text.input);
+        }
+        if !text.agents.is_empty() {
+            request.insert("agents".into(), json!(text.agents));
         }
         if let Some((yes, no)) = text.buttons {
             request.insert("buttons".into(), json!({ "allow": yes, "deny": no }));

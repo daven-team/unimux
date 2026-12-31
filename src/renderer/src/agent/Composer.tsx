@@ -39,6 +39,7 @@ import { isNotNow } from './firstSendCards';
 import { startNewChat } from './newChat';
 import { isJustSent, noteBegun, noteSend, sendToThread } from './sendMessage';
 import { forgetStop, forgetStopAtRest, noteStop, useIsStopping } from './stopping';
+import { HelperStrip } from './HelperStrip';
 import { QueuePanel } from './QueuePanel';
 import { fieldCard, isConsent, takeText, useCardOfField, writesFor, writing, type FieldCard } from './questionAnswer';
 import { sameQuotes, splitQuotes, withQuotes } from './quotes';
@@ -616,6 +617,7 @@ function ThreadComposer({ threadId }: { threadId: string }) {
   return (
     <div className="chat-dock">
       <ChatFailureNote id={threadId} provider={thread?.provider} />
+      <HelperStrip threadId={threadId} />
       <QueuePanel threadId={threadId} />
       <HeldHint threadId={threadId} card={card} />
       {Project && <Project threadId={threadId} />}

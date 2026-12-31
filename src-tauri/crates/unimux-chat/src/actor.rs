@@ -55,6 +55,7 @@ use crate::files::made::Change;
 use crate::footprint;
 use crate::handoff::{HandoffCommand, PendingBranch, TerminalHandoff, hand_over_allowed, still_ends_at, with_packet};
 use crate::ids::{ItemId, MediaId, RequestId, ThreadId, TurnId};
+use crate::made::Made;
 use crate::media::{MediaOwner, MediaPlace, MediaStore, NO_PICTURES, for_agent, without_pictures};
 use crate::models::ModelsOf;
 use crate::notices;
@@ -272,6 +273,12 @@ pub(crate) enum Cmd {
     StopForAgents {
         reply: Reply<bool>,
     },
+    /// The chat that sent these messages of agents wants no more of them ([`crate::service::ChatService::stop_helpers`]); the rest
+    /// of the work goes on. The reply: whether there was something.
+    StopMessages {
+        ids: Vec<String>,
+        reply: Reply<bool>,
+    },
     /// The thread took the message `id` of another agent ([`crate::talk::OwedState::Sending`]).
     OwedSent {
         id: String,
@@ -330,6 +337,8 @@ pub(crate) enum Cmd {
     /// "Stop all agents": like `Close`; answers whether a session was live, or only starting (`starting`, which the actor sets).
     StopByUser {
         starting: bool,
+        /// Whoever waits for an answer hears of the stop. Else nobody does: that would only start the next agent.
+        is_told: bool,
         reply: Reply<bool>,
     },
     /// App exit: deny approvals, end an open turn `interrupted`, stop the session and write the log.
@@ -665,6 +674,8 @@ struct OpenTurn {
     owes: Vec<String>,
     /// A message of another agent began it, not an answer to this one.
     is_for_agent: bool,
+    /// The files it made or changed, for the agent that asked for it.
+    made: Made,
     /// The pictures and files the turn shows.
     shown: Shown,
     next_item: u32,
@@ -1243,15 +1254,27 @@ impl Actor {
             Cmd::HandOver { reply } => {
                 let _ = reply.send(self.on_hand_over().await);
             }
-            Cmd::StopByUser { starting, reply } => {
+            Cmd::StopByUser { starting, is_told, reply } => {
                 let live = starting || self.adapter.is_some();
-                // Whoever waits for it hears nothing: that would only start the next agent.
-                self.drops_messages();
+                if !is_told {
+                    self.drops_messages();
+                }
                 self.on_close("stopped by the user").await;
                 let _ = reply.send(live);
             }
             Cmd::StopForAgents { reply } => {
                 let (had_messages, works) = self.drops_messages();
+                let mut replies = Vec::new();
+                if works {
+                    self.on_interrupt(false, &mut replies).await;
+                }
+                for reply in replies {
+                    let _ = reply.send(Ok(()));
+                }
+                let _ = reply.send(had_messages || works);
+            }
+            Cmd::StopMessages { ids, reply } => {
+                let (had_messages, works) = self.drops_some(&ids);
                 let mut replies = Vec::new();
                 if works {
                     self.on_interrupt(false, &mut replies).await;
@@ -1505,7 +1528,9 @@ impl Actor {
             Cmd::DeleteMessage { reply, .. } => {
                 let _ = reply.send(Err(messages::later()));
             }
-            Cmd::StopByUser { reply, .. } => self.deferred.push_back(Cmd::StopByUser { starting: true, reply }),
+            Cmd::StopByUser { is_told, reply, .. } => {
+                self.deferred.push_back(Cmd::StopByUser { starting: true, is_told, reply });
+            }
             Cmd::Rename { title, reply } => {
                 self.rename(title);
                 let _ = reply.send(());
@@ -3260,6 +3285,7 @@ impl Actor {
             has_handed_over: false,
             owes: Vec::new(),
             is_for_agent: false,
+            made: Made::default(),
             shown: Shown::default(),
             next_item: 1,
             locals: HashMap::new(),
@@ -4290,6 +4316,13 @@ impl Actor {
                 if matches!(media.origin, MediaOrigin::HandedOver | MediaOrigin::Generated | MediaOrigin::Answer) {
                     turn.shown.files.extend(media.source_path.clone());
                 }
+            }
+            // Only an agent that asked hears of them.
+            if !turn.owes.is_empty()
+                && (matches!(item.body, ItemBody::FileChange { .. }) || !item.body.media().is_empty())
+                && let Some(thread) = self.shared.index.get(&self.thread)
+            {
+                turn.made.note(item, &thread.cwd);
             }
         }
         // The thread goes on, or the user went on without the turn that met the limit.

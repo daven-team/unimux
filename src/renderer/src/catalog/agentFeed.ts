@@ -32,6 +32,7 @@ export function catalogAgents(entries: readonly AgentEntry[], views: readonly Pr
       model: agentModel(form) || null,
       effort: unimux?.effort ?? null,
       permission,
+      ...(unimux?.project && { homeProject: unimux.project }),
       broken: !entry.editable,
     };
   });

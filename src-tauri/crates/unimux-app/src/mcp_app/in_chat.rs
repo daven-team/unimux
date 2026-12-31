@@ -68,6 +68,7 @@ fn card_of(mut texts: Vec<ConfirmText>) -> Option<AppAsk> {
     let files =
         files.map(|AskedFile { path, text, bytes, truncated, binary }| AppAskFile { path, text, bytes, truncated, binary });
     let files = files.collect();
+    let agents = texts.iter_mut().flat_map(|text| std::mem::take(&mut text.agents)).collect();
     let mut lines = texts.into_iter().map(|ConfirmText { action_key, target, mut params, .. }| {
         params.push(("target", target));
         line_of(action_key, params)
@@ -79,6 +80,7 @@ fn card_of(mut texts: Vec<ConfirmText>) -> Option<AppAsk> {
         lines: lines.collect(),
         notes,
         files,
+        agents,
         cancel_first: true,
         allow_key: buttons.map(|(yes, _)| yes.into()),
         deny_key: buttons.map(|(_, no)| no.into()),

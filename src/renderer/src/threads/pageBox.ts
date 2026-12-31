@@ -37,7 +37,7 @@ export function pageDraft({ agentRef: chosen, projectId: wanted }: Pick<PageBox,
   const has = (id: string | null | undefined): id is string => projects.some((p) => p.id === id);
   const home = homeOf(agentRef);
   const projectId = home !== undefined ? home
-    : has(wanted) ? wanted : has(activeProjectId) ? activeProjectId : projectForChat(agentRef, listThreads({ agentRef }), projects, activeProjectId);
+    : has(wanted) ? wanted : has(activeProjectId) ? activeProjectId : projectForChat(agentRef, listThreads({ agentRef }), projects, activeProjectId, findAgent(agentRef)?.homeProject);
   return has(projectId) ? { agentRef, projectId, model: null, permission: null, isOnPage: true } : null;
 }
 

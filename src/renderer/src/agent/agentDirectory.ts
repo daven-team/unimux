@@ -27,6 +27,8 @@ export interface AgentSummary {
   ready: boolean;
   /** Where the file of an own agent is; Claude Code reads the ones of a project and of the user too. */
   scope?: 'unimux' | 'user' | 'project';
+  /** The project its file says it works in when nobody names one. */
+  homeProject?: string;
   /** What its file says about them, `null`: nothing. Absent while the file was not read, and of a built-in agent. */
   model?: string | null;
   effort?: string | null;
