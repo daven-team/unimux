@@ -255,8 +255,8 @@ async function asked(run, runId) {
 async function calendar(run) {
   await run.ui.click(tid('automations-view-calendar'));
   await run.ui.see(tid('automations-calendar'), 'the calendar');
-  await run.ui.see('.calendar-entry', 'an entry of the calendar');
-  const entries = await run.page.evaluate(`[...document.querySelectorAll('.calendar-entry')].map((el) => ({ id: el.dataset.testid, state: el.dataset.state, text: el.getAttribute('aria-label') }))`);
+  await run.ui.see(tidStart('calendar-entry-'), 'an entry of the calendar');
+  const entries = await run.page.evaluate(`[...document.querySelectorAll(${js(tidStart('calendar-entry-'))})].map((el) => ({ id: el.dataset.testid, state: el.dataset.state, text: el.getAttribute('aria-label') }))`);
   return entries.filter(({ state }) => state !== 'planned');
 }
 
@@ -286,7 +286,7 @@ async function byItsTime(run) {
   await run.ui.click(tid('flow-close-trigger'));
   assert((await run.ui.text(tid('flow-node-trigger')))?.includes(time), 'the first node does not say when');
   await toList(run, id);
-  const rows = await run.page.evaluate(`document.querySelectorAll('.automation').length`);
+  const rows = await run.page.evaluate(`document.querySelectorAll(${js(`${tidStart('routine-row-')}, ${tidStart('workflow-row-')}`)}).length`);
   assert(rows === 2, `two flows, one with a clock, are ${rows} rows`);
   assert((await run.ui.text(tid(`workflow-open-${id}`)))?.includes(time), 'the row does not say when');
   const done = await clockRun(run, clock.id, 1, 'completed', 'the run at its time', due - Date.now() + 60000);
