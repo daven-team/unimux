@@ -74,7 +74,7 @@ const DEV_SERVER: u16 = 5174;
 /// The real pages. Nothing of a browser runs before the first one opens.
 #[cfg(windows)]
 fn engine(ctx: &Arc<AppContext>) -> Option<Arc<dyn Engine>> {
-    use unimux_browser::win::{Options, Ui, WinEngine};
+    use unimux_browser::win::{Options, WinEngine};
 
     let app = {
         let ctx = Arc::downgrade(ctx);
@@ -85,7 +85,7 @@ fn engine(ctx: &Arc<AppContext>) -> Option<Arc<dyn Engine>> {
         // Asked for each page: the main window may be another one than before.
         move || Some(app()?.get_webview_window("main")?.hwnd().ok()?.0 as isize)
     };
-    let ui: Ui = Arc::new(move |work| {
+    let ui = queued(move |work| {
         // Without a window nobody waits for it: the work goes, and whoever wants its answer hears that.
         if let Some(app) = app() {
             _ = app.run_on_main_thread(work);
@@ -104,6 +104,35 @@ fn engine(ctx: &Arc<AppContext>) -> Option<Arc<dyn Engine>> {
         }),
     );
     Some(WinEngine::new(options))
+}
+
+/// Everything in the order it was given, and never from inside of the call that gives it. Tauri runs what comes from the thread of the
+/// window at once, and a page must not be closed in the middle of its own event: so `run` is called from another thread.
+#[cfg(windows)]
+fn queued(run: impl Fn(Box<dyn FnOnce() + Send>) + Send + 'static) -> unimux_browser::win::Ui {
+    let (queue, mut works) = tokio::sync::mpsc::unbounded_channel();
+    tauri::async_runtime::spawn(async move {
+        while let Some(work) = works.recv().await {
+            run(work);
+        }
+    });
+    Arc::new(move |work| _ = queue.send(work))
+}
+
+#[cfg(all(test, windows))]
+#[test]
+fn work_for_the_window_is_never_done_inside_of_the_call_that_gives_it() {
+    // As Tauri does it on the thread of the window.
+    let ui = queued(|work| work());
+    let (tell, done) = std::sync::mpsc::channel();
+    let me = std::thread::current().id();
+    for nth in 0..200 {
+        let tell = tell.clone();
+        ui(Box::new(move || _ = tell.send((nth, std::thread::current().id()))));
+    }
+    drop(tell);
+    let done: Vec<_> = (0..200).map(|_| done.recv_timeout(Duration::from_secs(20)).unwrap()).collect();
+    assert!(done.iter().enumerate().all(|(at, (nth, thread))| at == *nth && *thread != me));
 }
 
 #[cfg(not(windows))]

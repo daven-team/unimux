@@ -174,6 +174,13 @@ fn each_question_says_what_it_is_about() {
         ["Claude wants to send files to a.example (number of files: 2)", "File “a.txt” (5 B)", "File “b” (2 KB)"]
     );
     assert_eq!(files(Rule::Download, &[("a", None)])[1], "The size of the file is not known.");
+    // Some start a program or a script when they are opened. A page gives the name, so it may hide the end.
+    for (name, runs) in [("a.library-ms", true), ("a.pdf.exe", true), ("a.ps1\u{200b}", true), ("a.html", true), ("a.pdf", false)]
+    {
+        let told = files(Rule::Download, &[(name, Some(5))]);
+        assert_eq!(told.contains(&"Careful: opening this file may start a program.".to_string()), runs, "{name}: {told:?}");
+        assert_eq!(files(Rule::Upload, &[(name, Some(5))]).len(), 2);
+    }
     let keys = on(Rule::Upload, StepKind::Uploaded, |question| {
         question.files = vec![(".env".into(), Some(5))];
         question.has_secrets = true;

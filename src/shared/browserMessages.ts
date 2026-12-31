@@ -108,5 +108,6 @@ export const browserMessages = {
   'Plik „{file}” ({size})': ['File “{file}” ({size})', 'Datei „{file}“ ({size})', 'Archivo «{file}» ({size})', 'Fichier « {file} » ({size})', 'Ficheiro «{file}» ({size})'],
   'Rozmiar pliku nie jest znany.': ['The size of the file is not known.', 'Die Größe der Datei ist nicht bekannt.', 'No se conoce el tamaño del archivo.', 'La taille du fichier n’est pas connue.', 'O tamanho do ficheiro não é conhecido.'],
   'Uwaga: mogą tu być hasła lub klucze.': ['Careful: passwords or keys may be in it.', 'Achtung: Darin können Passwörter oder Schlüssel stehen.', 'Atención: puede contener contraseñas o claves.', 'Attention : il peut contenir des mots de passe ou des clés.', 'Atenção: pode conter palavras-passe ou chaves.'],
+  'Uwaga: otwarcie tego pliku może uruchomić program.': ['Careful: opening this file may start a program.', 'Achtung: Beim Öffnen dieser Datei kann ein Programm starten.', 'Atención: al abrir este archivo puede iniciarse un programa.', 'Attention : ouvrir ce fichier peut lancer un programme.', 'Atenção: abrir este ficheiro pode iniciar um programa.'],
   'Rozmiar pliku: {size}': ['File size: {size}', 'Dateigröße: {size}', 'Tamaño del archivo: {size}', 'Taille du fichier : {size}', 'Tamanho do ficheiro: {size}'],
 } satisfies Record<string, readonly [string, string, string, string, string]>;

@@ -10,11 +10,15 @@ pub struct OwnPorts {
 
 impl LocalPorts for OwnPorts {
     fn all(&self) -> Vec<u16> {
-        // Nobody knows which ones are ours: then no page of this computer is let through.
-        let Some(mut ports) = of_process(std::process::id()) else { return (1..=u16::MAX).collect() };
-        ports.extend(&self.others);
-        ports
+        all_of(of_process(std::process::id()), &self.others)
     }
+}
+
+/// `None`: nobody knows which ones are ours. Then all are, and no page of this computer is let through.
+fn all_of(ours: Option<Vec<u16>>, others: &[u16]) -> Vec<u16> {
+    let Some(mut ports) = ours else { return (0..=u16::MAX).collect() };
+    ports.extend(others);
+    ports
 }
 
 /// `None`: Windows does not say.
@@ -61,6 +65,13 @@ mod tests {
     use std::net::TcpListener;
 
     use super::*;
+
+    #[test]
+    fn when_windows_does_not_say_which_ports_are_ours_all_are() {
+        let all = all_of(None, &[]);
+        assert!([1, 80, 3000, u16::MAX].iter().all(|port| all.contains(port)));
+        assert_eq!(all_of(Some(vec![1]), &[2]), [1, 2]);
+    }
 
     #[test]
     fn every_port_of_this_process_is_ours_and_no_other() {
