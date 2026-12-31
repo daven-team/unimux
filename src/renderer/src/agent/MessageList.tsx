@@ -22,6 +22,7 @@ import { LiveLine } from './LiveLine';
 import { LooseRequests } from './cards/LooseRequests';
 import { StartingMessage } from './StartingMessage';
 import { isSameRow, isTailFull, liveSteps, MAX_HELD_ITEMS, rowsOf, type ChatRow, type ThreadModel } from './threadModel';
+import { useThreadResults, withResults } from './threadResults';
 import { useThreadModel } from './threadStore';
 import { keepUnfolded, useFolding, withKept } from './turnFolds';
 import { chatWire } from './wire';
@@ -87,6 +88,7 @@ function ThreadRows({ threadId, renderRow }: MessageListProps) {
   const model = useThreadModel(threadId);
   const folding = useFolding();
   const helpers = useHelpers(threadId);
+  const results = useThreadResults(threadId);
   const { hasOlder, hasNewer, cursor } = model;
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   const [unseen, setUnseen] = useState(0);
@@ -107,6 +109,7 @@ function ThreadRows({ threadId, renderRow }: MessageListProps) {
   const used = folded.length > 0 ? usedRows() : null;
   const kept = folded.flatMap(({ turnId, rows: own }) => (own.some(({ key }) => used!.has(key)) ? [turnId] : []));
   if (kept.length > 0) ({ rows, last: lastHelpers } = withHelpers(rowsOf(model, withKept(folding, kept)), model, helpers));
+  rows = withResults(rows, model, results);
   const steps = liveSteps(model, folding);
   /** The live line goes with its turn, and the focus that is in it goes to what has the steps from then on. */
   const focusedTurn = view.liveTurn !== null && document.activeElement?.classList.contains('chat-live__toggle') && scrollRef.current?.contains(document.activeElement) ? view.liveTurn : null;

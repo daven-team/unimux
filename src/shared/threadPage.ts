@@ -45,8 +45,8 @@ export const oldThreads = ({ done }: Pick<ThreadSections, 'done'>, now: number):
 /** Whether the user began a thread themselves: what others began tells its result to whoever asked for it. */
 const isOfUser = (t: ChatThread): boolean => !t.spawn && !t.automation && !t.channelId;
 
-/** The answer a thread ended with, for the main chat; nothing while it works or waits for the user. */
-export interface ThreadResult { threadId: string; at: number }
+/** How a thread ended, for the main chat; nothing while it works or waits for the user. */
+export interface ThreadResult { threadId: string; at: number; failed?: true }
 
 /**
  * The threads of the user whose answer the main chat of the same agent and project tells of, the oldest first. Only what was
@@ -58,8 +58,10 @@ export function threadResults(main: ChatThread, threads: readonly ChatThread[]):
     if (t.isMain || t.archived || t.agentRef !== main.agentRef || t.projectId !== main.projectId || !isOfUser(t)) return [];
     const { needs, rest } = factsOfThread(t);
     const { lastMessage: last } = t;
+    if (needs || rest === 'working' || t.waitsForPlace) return [];
+    const since = Math.max(main.createdAt, t.createdAt);
+    if (t.status === 'error') return t.updatedAt < since ? [] : [{ threadId: t.id, at: t.updatedAt, failed: true }];
     // A branch has the last answer of the chat it came from until it gets one of its own.
-    if (needs || rest === 'working' || last?.from !== 'agent' || last.at < Math.max(main.createdAt, t.createdAt)) return [];
-    return [{ threadId: t.id, at: last.at }];
+    return last?.from === 'agent' && last.at >= since ? [{ threadId: t.id, at: last.at }] : [];
   }).sort((a, b) => a.at - b.at || (a.threadId < b.threadId ? -1 : 1));
 }
