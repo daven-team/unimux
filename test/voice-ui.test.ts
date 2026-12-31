@@ -57,7 +57,7 @@ beforeEach(() => {
 });
 afterEach(async () => { await view?.unmount(); view = null; });
 
-const SIZES = { 'parakeet-ultra': 671607441, 'parakeet-redux': 388415778, 'supertonic-3': 145295768 };
+const SIZES = { 'quick-pl': 31813763, 'quick-en': 33400935, 'parakeet-ultra': 671607441, 'parakeet-redux': 388415778, 'supertonic-3': 145295768 };
 const packs = (now: Partial<Record<keyof typeof SIZES, Partial<VoicePack>>> = {}): VoicePack[] =>
   (Object.keys(SIZES) as (keyof typeof SIZES)[]).map((id) => ({ id, bytes: SIZES[id], done: 0, state: 'absent', ...now[id] }));
 const have = (now: Parameters<typeof packs>[0]) => act(async () => status.setState({ status: { isThere: true, packs: packs(now) } }));
@@ -273,10 +273,13 @@ describe('Settings > Głos', () => {
     status.setState({ status: { isThere: true, packs: packs({ 'parakeet-ultra': { state: 'ready', done: 671607441 }, 'supertonic-3': { state: 'loading', done: 45e6 } }) } });
     await show('VoiceSection');
     expect(await axeViolations(view!.container)).toEqual([]);
-    expect(text('voice-model-parakeet-ultra')).toContain('Najlepiej rozumie polski. Na dysku 672 MB.');
+    expect(text('voice-model-parakeet-ultra')).toContain('Na dysku 672 MB.');
     expect(text('voice-model-parakeet-ultra')).toContain('Gotowy');
     expect(text('voice-model-supertonic-3')).toContain('30%');
     await click('voice-stop-supertonic-3');
+    // The middle model is only there for who has it.
+    expect(q('voice-model-parakeet-redux')).toBeNull();
+    await have({ 'parakeet-redux': { done: 5 } });
     await click('voice-fetch-parakeet-redux');
     expect([api.cancelFetch.mock.calls, api.fetch.mock.calls]).toEqual([[['supertonic-3']], [['parakeet-redux']]]);
     await click('voice-licence-supertonic-3');
@@ -293,9 +296,21 @@ describe('Settings > Głos', () => {
 
   it('downloads nothing for a choice', async () => {
     await show('VoiceSection');
-    await click('voice-hear-parakeet-redux');
+    await click('voice-hear-quick');
     await click('voice-speaker-m2');
-    expect([settings(), api.fetch.mock.calls]).toEqual([{ hearModel: 'parakeet-redux', speaker: 'm2' }, []]);
+    expect([settings(), api.fetch.mock.calls]).toEqual([{ hearModel: 'quick', speaker: 'm2' }, []]);
+  });
+
+  it('chooses the small model for Polish by itself, with the files of the language, and leaves the choice of the user', async () => {
+    const chosen = () => [...document.querySelectorAll<HTMLInputElement>('input[name="voice-hear-model"]')].map((one) => one.checked);
+    const speaks = (language: string, more = {}) => act(async () => store.update((s: any) => ({ ...s, settings: { ...s.settings, voice: { language, ...more } } })));
+    await show('VoiceSection');
+    await speaks('pl');
+    expect([chosen(), text('voice-model-quick')!.includes('Na dysku 32 MB.')]).toEqual([[true, false], true]);
+    await speaks('en');
+    expect([chosen(), text('voice-model-quick')!.includes('Na dysku 33 MB.')]).toEqual([[false, true], true]);
+    await speaks('pl', { hearModel: 'parakeet-ultra' });
+    expect(chosen()).toEqual([false, true]);
   });
 
   it('asks before it removes a model', async () => {

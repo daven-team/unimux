@@ -1,11 +1,11 @@
 //! The program that hears and speaks, without the models: what comes in on stdin and in which order it is done. One thread
 //! hears and one speaks, so that a user who interrupts does not wait until a sentence is made. It ends by itself when the app
-//! is gone (its stdin closes) and some minutes after the last session.
+//! is gone (its stdin closes) and soon after the last session: that alone gives back all the memory of the models.
 
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::sync::Arc;
-use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel};
 use std::time::{Duration, Instant};
 
 use parking_lot::{Condvar, Mutex};
@@ -14,7 +14,7 @@ use crate::pieces::chunks;
 use crate::steer::{self, Said};
 use crate::turn::Turn;
 use crate::wire::{self, Answer, Ask, Asked, HearAt, Line, No, Told};
-use crate::{RATE, Speech, sound};
+use crate::{HearModel, HeardText, RATE, Speech, sound};
 
 /// Knows speech from other sound; one for every session.
 pub trait Detector {
@@ -25,17 +25,33 @@ pub trait Detector {
 
 /// The half that hears. All of it runs on one thread.
 pub trait Ear: Send {
-    /// Takes the place of the model before. Nothing when it is that one. `is_masked`: it writes no letter that no language of
-    /// ours has.
-    fn load(&mut self, hear: &HearAt, is_masked: bool) -> Result<(), No>;
+    /// Takes the place of the model before. Nothing when it is that one.
+    fn load(&mut self, hear: &HearAt, speech: &Speech) -> Result<(), No>;
     fn detector(&mut self) -> Result<Box<dyn Detector>, No>;
     /// What the model makes of sound at [`RATE`].
     fn listen(&mut self, sound: &[f32]) -> Result<Said, No>;
+    /// Writes the words while they are said, with this model. None: it cannot.
+    fn live(&mut self, _with: &HearAt, _speech: &Speech) -> Option<Box<dyn Live>> {
+        None
+    }
 }
 
-/// The model a session wants, for what its user speaks.
-fn load(ear: &mut impl Ear, hear: &HearAt, speech: &Speech) -> Result<(), No> {
-    ear.load(hear, steer::is_masked(speech))
+/// Words while they are said. Neither of the two waits for the model: what counts is that the sound gets in.
+pub trait Live {
+    fn push(&mut self, sound: &[i16]);
+    /// All of them so far.
+    fn text(&self) -> String;
+}
+
+/// The text of a sound, from the model a session wants.
+fn listen(ear: &mut impl Ear, hear: &HearAt, speech: &Speech, sound: &[i16]) -> Result<HeardText, No> {
+    ear.load(hear, speech)?;
+    if hear.model == HearModel::Quick {
+        // It is told the language, so there is nothing to steer.
+        let Said { text, .. } = ear.listen(&floats(sound))?;
+        return Ok(HeardText { is_doubtful: steer::is_doubtful(&text, speech), text });
+    }
+    steer::hear(|sound| ear.listen(sound), sound, speech)
 }
 
 /// The half that speaks.
@@ -43,7 +59,12 @@ pub trait Mouth: Send {
     fn load(&mut self, folder: &str) -> Result<(), No>;
     /// The rate and the samples.
     fn say(&mut self, line: &Line) -> Result<(u32, Vec<f32>), No>;
+    /// Nobody spoke for a while: the model goes, and comes back with the next [`Mouth::load`].
+    fn rest(&mut self);
 }
+
+/// The model that speaks takes 240 MB, and an agent may work for long between two answers.
+const MOUTH_RESTS_AFTER: Duration = Duration::from_secs(60);
 
 struct Out<W>(Mutex<W>);
 
@@ -108,7 +129,7 @@ pub fn serve(
     }
     {
         let (out, shared) = (out, shared.clone());
-        std::thread::spawn(move || say_all(mouth, &for_mouth, &out, &shared));
+        std::thread::spawn(move || say_all(mouth, &for_mouth, &out, &shared, MOUTH_RESTS_AFTER));
     }
     {
         let shared = shared.clone();
@@ -167,6 +188,9 @@ struct Session {
     speech: Speech,
     detector: Box<dyn Detector>,
     turn: Turn,
+    live: Option<(HearAt, Box<dyn Live>)>,
+    /// The files of its model are bad: said once, with the next sound.
+    is_bad: bool,
 }
 
 fn hear_all(mut ear: impl Ear, asks: &Receiver<ForEar>, out: &Out<impl Write>, shared: &Shared) {
@@ -177,12 +201,9 @@ fn hear_all(mut ear: impl Ear, asks: &Receiver<ForEar>, out: &Out<impl Write>, s
             Ok(next) => next,
             Err(TryRecvError::Disconnected) => return,
             Err(TryRecvError::Empty) => {
-                let worked = open.values_mut().any(|Session { hear, speech, turn, .. }| {
-                    turn.work(|sound| {
-                        load(&mut ear, hear, speech)?;
-                        steer::hear(|sound| ear.listen(sound), sound, speech)
-                    })
-                });
+                let worked = open
+                    .values_mut()
+                    .any(|Session { hear, speech, turn, .. }| turn.work(|sound| listen(&mut ear, hear, speech, sound)));
                 if worked {
                     continue;
                 }
@@ -192,36 +213,47 @@ fn hear_all(mut ear: impl Ear, asks: &Receiver<ForEar>, out: &Out<impl Write>, s
         };
         let (Asked { mut id, ask }, samples) = next;
         let told = match ask {
-            Ask::LoadHear { hear, speech } => load(&mut ear, &hear, &speech).map(|()| Told::Done),
-            Ask::Open { session, hear, speech } => match open.contains_key(&session) {
+            Ask::LoadHear { hear, speech } => ear.load(&hear, &speech).map(|()| Told::Done),
+            Ask::Open { session, hear, speech, live } => match open.contains_key(&session) {
                 true => Ok(Told::Done),
                 false => ear.detector().map(|detector| {
                     // The answer first: the microphone need not wait for the model.
                     out.tell(std::mem::take(&mut id), Told::Done, &[]);
-                    // What is wrong with it is said when it has to hear.
-                    let _ = load(&mut ear, &hear, &speech);
-                    open.insert(session, Session { hear, speech, detector, turn: Turn::default() });
+                    let live = live.and_then(|with| ear.live(&with, &speech).map(|live| (with, live)));
+                    // Anything else that is wrong with it is said when it has to hear.
+                    let is_bad = ear.load(&hear, &speech) == Err(No::Model);
+                    open.insert(session, Session { hear, speech, detector, turn: Turn::default(), live, is_bad });
                     Told::Done
                 }),
             },
-            Ask::Feed { session } => open.get_mut(&session).ok_or(No::Gone).map(|of| {
+            Ask::Feed { session } => open.get_mut(&session).ok_or(No::Gone).and_then(|of| {
+                if std::mem::take(&mut of.is_bad) {
+                    // Now and not at the end, when everything was said for nothing.
+                    return Err(No::Model);
+                }
                 let heard = of.turn.take(&samples, |window| of.detector.is_speech(window));
-                Told::Heard { speech: heard.speech_ms, silence: heard.silence_ms }
+                let live = of.live.as_mut().map(|(_, live)| {
+                    live.push(&samples);
+                    live.text()
+                });
+                Ok(Told::Heard { speech: heard.speech_ms, silence: heard.silence_ms, live })
             }),
-            Ask::Hear { session, speech } => open.get_mut(&session).ok_or(No::Gone).and_then(|of| {
-                if of.speech != speech {
+            Ask::Hear { session, hear, speech } => open.get_mut(&session).ok_or(No::Gone).and_then(|of| {
+                if of.speech != speech || of.hear != hear {
                     // Parts are heard while the user speaks, before the page tells that they chose another language. What has
                     // letters that one of the two does not have may be spoiled by the wrong one.
-                    of.turn.hear_again(|heard| heard.is_doubtful || steer::is_doubtful(&heard.text, &speech));
-                    of.speech = speech;
+                    // The small model writes words of the language it is told, whatever was said.
+                    let is_told = hear.model == HearModel::Quick;
+                    of.turn.hear_again(|heard| is_told || heard.is_doubtful || steer::is_doubtful(&heard.text, &speech));
+                    (of.speech, of.hear) = (speech, hear);
                 }
-                load(&mut ear, &of.hear, &of.speech)?;
-                of.turn.text(|sound| steer::hear(|sound| ear.listen(sound), sound, &of.speech)).map(Told::Text)
+                of.turn.text(|sound| listen(&mut ear, &of.hear, &of.speech, sound)).map(Told::Text)
             }),
             Ask::Forget { session } => {
                 if let Some(of) = open.get_mut(&session) {
                     of.detector.reset();
                     of.turn = Turn::default();
+                    of.live = of.live.take().and_then(|(with, _)| ear.live(&with, &of.speech).map(|live| (with, live)));
                 }
                 Ok(Told::Done)
             }
@@ -237,8 +269,20 @@ fn hear_all(mut ear: impl Ear, asks: &Receiver<ForEar>, out: &Out<impl Write>, s
     }
 }
 
-fn say_all(mut mouth: impl Mouth, asks: &Receiver<ForMouth>, out: &Out<impl Write>, shared: &Shared) {
-    while let Ok((Asked { id, ask }, hushes)) = asks.recv() {
+fn say_all(mut mouth: impl Mouth, asks: &Receiver<ForMouth>, out: &Out<impl Write>, shared: &Shared, rests_after: Duration) {
+    let mut is_loaded = false;
+    loop {
+        let next = if is_loaded { asks.recv_timeout(rests_after) } else { asks.recv().map_err(RecvTimeoutError::from) };
+        let (Asked { id, ask }, hushes) = match next {
+            Ok(next) => next,
+            Err(RecvTimeoutError::Timeout) => {
+                mouth.rest();
+                is_loaded = false;
+                continue;
+            }
+            Err(RecvTimeoutError::Disconnected) => return,
+        };
+        is_loaded = true;
         let made = match ask {
             Ask::LoadVoice { folder } => mouth.load(&folder).map(|()| None),
             Ask::Say { session, folder, line } => {
@@ -286,7 +330,6 @@ pub fn floats(sound: &[i16]) -> Vec<f32> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::HeardText;
     use crate::steer::Token;
 
     /// An ear whose model and detector fail as often as they are told to.
@@ -315,7 +358,7 @@ mod tests {
     }
 
     impl Ear for Weak {
-        fn load(&mut self, _: &HearAt, _: bool) -> Result<(), No> {
+        fn load(&mut self, _: &HearAt, _: &Speech) -> Result<(), No> {
             fails(&mut self.loads.lock())
         }
         fn detector(&mut self) -> Result<Box<dyn Detector>, No> {
@@ -337,6 +380,11 @@ mod tests {
         fn say(&mut self, _: &Line) -> Result<(u32, Vec<f32>), No> {
             Err(No::Failed)
         }
+        fn rest(&mut self) {}
+    }
+
+    fn ultra() -> HearAt {
+        HearAt { model: HearModel::Ultra, folder: String::new() }
     }
 
     struct Helper {
@@ -361,8 +409,7 @@ mod tests {
         }
 
         fn open_for(&mut self, session: u64, speech: Speech) -> Told {
-            let hear = HearAt { model: crate::HearModel::Ultra, folder: String::new() };
-            self.ask(Ask::Open { session, hear, speech }, &[])
+            self.ask(Ask::Open { session, hear: ultra(), speech, live: None }, &[])
         }
     }
 
@@ -375,9 +422,10 @@ mod tests {
         for _ in 0..45 {
             helper.ask(Ask::Feed { session: 1 }, &vec![5000; RATE as usize]);
         }
-        assert_eq!(helper.ask(Ask::Hear { session: 1, speech: Speech::auto() }, &[]), Told::No(No::Failed));
+        assert_eq!(helper.ask(Ask::Hear { session: 1, hear: ultra(), speech: Speech::auto() }, &[]), Told::No(No::Failed));
         *loads.lock() = 0;
-        let Told::Text(HeardText { text, .. }) = helper.ask(Ask::Hear { session: 1, speech: Speech::auto() }, &[]) else {
+        let Told::Text(HeardText { text, .. }) = helper.ask(Ask::Hear { session: 1, hear: ultra(), speech: Speech::auto() }, &[])
+        else {
             panic!("no text")
         };
         let seconds: Vec<usize> = text.split(' ').map(|part| part.trim_end_matches('s').parse().unwrap()).collect();
@@ -402,7 +450,9 @@ mod tests {
                 assert!(begun.elapsed() < Duration::from_secs(5), "nothing is heard in advance");
                 std::thread::sleep(Duration::from_millis(5));
             }
-            let Told::Text(heard) = helper.ask(Ask::Hear { session: 1, speech: speech(now) }, &[]) else { panic!("no text") };
+            let Told::Text(heard) = helper.ask(Ask::Hear { session: 1, hear: ultra(), speech: speech(now) }, &[]) else {
+                panic!("no text")
+            };
             assert!(!heard.is_doubtful && heard.text.matches(word).count() == 2, "{heard:?}");
             assert_eq!(*listens.lock(), all, "{word}");
         }
@@ -436,6 +486,45 @@ mod tests {
             let speech = (0..1000).map(|i| if i % 2 == 0 { loud } else { -loud });
             Ok((1000, [0.0; 500].into_iter().chain(speech).chain([0.0; 500]).collect()))
         }
+        fn rest(&mut self) {}
+    }
+
+    /// Notes when its model comes and goes.
+    struct Noted(Arc<Mutex<Vec<&'static str>>>);
+
+    impl Mouth for Noted {
+        fn load(&mut self, _: &str) -> Result<(), No> {
+            self.0.lock().push("load");
+            Ok(())
+        }
+        fn say(&mut self, _: &Line) -> Result<(u32, Vec<f32>), No> {
+            Err(No::Failed)
+        }
+        fn rest(&mut self) {
+            self.0.lock().push("rest");
+        }
+    }
+
+    #[test]
+    fn the_model_that_speaks_goes_when_nobody_speaks_and_comes_back() {
+        let notes = Arc::new(Mutex::new(Vec::new()));
+        let shared = Shared {
+            now: Mutex::new(Now { open: 1, busy: 2, last: Instant::now(), is_over: false }),
+            changed: Condvar::new(),
+            hushed: Mutex::default(),
+        };
+        let ((to, asks), mouth) = (channel(), Noted(notes.clone()));
+        let speaks = std::thread::spawn(move || {
+            say_all(mouth, &asks, &Out(Mutex::new(std::io::sink())), &shared, Duration::from_millis(100));
+        });
+        let load = || (Asked { id: 1, ask: Ask::LoadVoice { folder: String::new() } }, 0);
+        to.send(load()).unwrap();
+        std::thread::sleep(Duration::from_millis(500));
+        assert_eq!(*notes.lock(), ["load", "rest"], "once, however long nobody speaks");
+        to.send(load()).unwrap();
+        drop(to);
+        speaks.join().unwrap();
+        assert_eq!(*notes.lock(), ["load", "rest", "load"]);
     }
 
     #[test]

@@ -345,7 +345,7 @@ describe('the first use', () => {
     host.setChatHost({ ...before, isSmall });
     api.prepare.mockResolvedValue({ ok: false, fault: 'disk', missingBytes: 5 });
     api.status.mockResolvedValue({ isThere: true, packs: [
-      { id: 'parakeet-ultra', state: 'absent', bytes: 1000, done: 328 }, { id: 'parakeet-redux', state: 'absent', bytes: 500, done: 100, fault: 'disk' }, { id: 'supertonic-3', state: 'absent', bytes: 145, done: 0 },
+      { id: 'quick-pl', state: 'absent', bytes: 1000, done: 328 }, { id: 'parakeet-redux', state: 'absent', bytes: 500, done: 100, fault: 'disk' }, { id: 'supertonic-3', state: 'absent', bytes: 145, done: 0 },
     ] });
     await start();
     host.setChatHost(before);

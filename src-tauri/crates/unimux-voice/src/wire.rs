@@ -47,6 +47,8 @@ pub enum Ask {
         session: u64,
         hear: HearAt,
         speech: Speech,
+        /// The model that writes the words while they are said.
+        live: Option<HearAt>,
     },
     /// With the samples.
     Feed {
@@ -54,7 +56,8 @@ pub enum Ask {
     },
     Hear {
         session: u64,
-        /// As it is now: it counts for what is not heard yet.
+        /// Both as they are now: they count for what is not heard yet.
+        hear: HearAt,
         speech: Speech,
     },
     Forget {
@@ -110,6 +113,8 @@ pub enum Told {
     Heard {
         speech: u32,
         silence: u32,
+        /// The words so far.
+        live: Option<String>,
     },
     Text(HeardText),
     /// With the samples.
@@ -197,12 +202,12 @@ mod tests {
         let told = serde_json::json!({ "language": "pl", "system": ["pl", "en-US"] });
         let model = serde_json::json!({ "model": "parakeet-ultra", "folder": "m" });
         assert_eq!(
-            of(Ask::Open { session: 3, hear, speech }),
-            serde_json::json!({ "id": 1, "do": "open", "session": 3, "hear": model, "speech": told })
+            of(Ask::Open { session: 3, hear: hear.clone(), speech, live: None }),
+            serde_json::json!({ "id": 1, "do": "open", "session": 3, "hear": model, "speech": told, "live": null })
         );
         assert_eq!(
-            of(Ask::Hear { session: 3, speech: Speech::auto() }),
-            serde_json::json!({ "id": 1, "do": "hear", "session": 3, "speech": { "language": "auto", "system": [] } })
+            of(Ask::Hear { session: 3, hear, speech: Speech::auto() }),
+            serde_json::json!({ "id": 1, "do": "hear", "session": 3, "hear": model, "speech": { "language": "auto", "system": [] } })
         );
     }
 

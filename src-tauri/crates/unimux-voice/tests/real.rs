@@ -101,9 +101,9 @@ async fn speech(engine: &Arc<dyn Engine>, hear: HearModel, clips: usize) -> f64 
     let folder = given("UNIMUX_VOICE_SPEECH");
     let list = std::fs::read_to_string(folder.join("test.tsv")).unwrap();
     let begun = Instant::now();
-    engine.warm(hear, false, polish()).await.unwrap();
+    engine.warm(hear, polish()).await.unwrap();
     println!("{hear:?} loaded in {:.1} s", begun.elapsed().as_secs_f32());
-    engine.open(1, hear, polish()).await.unwrap();
+    engine.open(1, hear, polish(), true).await.unwrap();
     let (mut bad, mut all, mut long, mut worst) = (0, 0, 0.0, 0f32);
     let begun = Instant::now();
     for line in list.lines().take(clips) {
@@ -132,15 +132,16 @@ async fn speech(engine: &Arc<dyn Engine>, hear: HearModel, clips: usize) -> f64 
 #[ignore = "needs the program and the models (see above)"]
 async fn it_understands_polish_speech() {
     let (shelf, engine) = system(given("UNIMUX_VOICE_MODELS"), given("UNIMUX_VOICE_PROGRAM"));
-    ready(&shelf, &[Pack::Ultra, Pack::Redux]).await;
+    ready(&shelf, &[Pack::Ultra, Pack::Redux, Pack::QuickPl]).await;
+    assert!(speech(&engine, HearModel::Quick, 60).await < 0.11);
     assert!(speech(&engine, HearModel::Ultra, 60).await < 0.10);
     assert!(speech(&engine, HearModel::Redux, 60).await < 0.14);
 
     // A dictation of some minutes, without anything between the clips: cut in pauses, and most of it heard while it runs.
     let folder = given("UNIMUX_VOICE_SPEECH");
     let list = std::fs::read_to_string(folder.join("test.tsv")).unwrap();
-    engine.warm(HearModel::Ultra, false, polish()).await.unwrap();
-    engine.open(2, HearModel::Ultra, polish()).await.unwrap();
+    engine.warm(HearModel::Ultra, polish()).await.unwrap();
+    engine.open(2, HearModel::Ultra, polish(), false).await.unwrap();
     let (mut wanted, mut long) = (Vec::new(), 0);
     for line in list.lines().take(22) {
         let columns: Vec<&str> = line.split('\t').collect();
@@ -167,9 +168,9 @@ async fn what_it_says_it_understands() {
     let (shelf, engine) = system(given("UNIMUX_VOICE_MODELS"), given("UNIMUX_VOICE_PROGRAM"));
     ready(&shelf, &[Pack::Ultra, Pack::Supertonic]).await;
     let begun = Instant::now();
-    engine.warm(HearModel::Ultra, true, Speech::auto()).await.unwrap();
+    engine.warm(HearModel::Ultra, Speech::auto()).await.unwrap();
     println!("both loaded in {:.1} s", begun.elapsed().as_secs_f32());
-    engine.open(1, HearModel::Ultra, Speech::auto()).await.unwrap();
+    engine.open(1, HearModel::Ultra, Speech::auto(), true).await.unwrap();
     let (mut bad, mut all) = (0, 0);
     for (language, text) in [
         ("pl", "Gotowe, wszystkie testy przeszły. Zmieniłem dwa pliki i dodałem nowy."),
@@ -215,7 +216,7 @@ async fn what_it_says_it_understands() {
 async fn it_says_dates_and_hours_right() {
     let (shelf, engine) = system(given("UNIMUX_VOICE_MODELS"), given("UNIMUX_VOICE_PROGRAM"));
     ready(&shelf, &[Pack::Ultra, Pack::Supertonic]).await;
-    engine.open(1, HearModel::Ultra, Speech::auto()).await.unwrap();
+    engine.open(1, HearModel::Ultra, Speech::auto(), true).await.unwrap();
     let (mut bad, mut all) = (Vec::new(), 0);
     // The recogniser writes them in numbers again, the hour with a dot, a colon or "h", or as one number.
     for (language, text, wanted) in [
@@ -284,8 +285,8 @@ fn kill(pid: &str) {
 async fn killed_it_comes_back_and_with_us_it_goes() {
     let (shelf, engine) = system(given("UNIMUX_VOICE_MODELS"), given("UNIMUX_VOICE_PROGRAM"));
     ready(&shelf, &[Pack::Ultra, Pack::Supertonic]).await;
-    engine.warm(HearModel::Ultra, true, Speech::auto()).await.unwrap();
-    engine.open(1, HearModel::Ultra, Speech::auto()).await.unwrap();
+    engine.warm(HearModel::Ultra, Speech::auto()).await.unwrap();
+    engine.open(1, HearModel::Ultra, Speech::auto(), true).await.unwrap();
     let first = children();
     assert_eq!(first.len(), 1);
     // In the middle of a sentence.
@@ -332,8 +333,10 @@ async fn killed_it_comes_back_and_with_us_it_goes() {
     let mut stdin = loading.stdin.take().unwrap();
     let folder = given("UNIMUX_VOICE_MODELS").join("parakeet-ultra-4b0343ca").to_string_lossy().into_owned();
     let hear = unimux_voice::wire::HearAt { model: HearModel::Ultra, folder };
-    let open =
-        unimux_voice::wire::Asked { id: 1, ask: unimux_voice::wire::Ask::Open { session: 1, hear, speech: Speech::auto() } };
+    let open = unimux_voice::wire::Asked {
+        id: 1,
+        ask: unimux_voice::wire::Ask::Open { session: 1, hear, speech: Speech::auto(), live: None },
+    };
     std::io::Write::write_all(&mut stdin, &unimux_voice::wire::frame(&open, &[])).unwrap();
     std::thread::sleep(std::time::Duration::from_millis(500));
     drop(stdin);
@@ -348,7 +351,7 @@ async fn killed_it_comes_back_and_with_us_it_goes() {
 async fn how_signs_and_short_forms_sound() {
     let (shelf, engine) = system(given("UNIMUX_VOICE_MODELS"), given("UNIMUX_VOICE_PROGRAM"));
     ready(&shelf, &[Pack::Ultra, Pack::Supertonic]).await;
-    engine.open(1, HearModel::Ultra, Speech::auto()).await.unwrap();
+    engine.open(1, HearModel::Ultra, Speech::auto(), true).await.unwrap();
     for (language, text) in [
         ("pl", "Wersja 1.3.0 jest gotowa, a testów jest 1250."),
         ("pl", "Zmieniłem plik src/shared/messages.ts i package.json."),

@@ -53,6 +53,9 @@ const SUPERTONIC: Repo = Repo {
 /// So does the last stage of the voice as they made it: the smaller one of the other repository sounds rougher.
 const SUPERTONIC_MAKERS: Repo = Repo { name: "Supertone/supertonic-3", revision: "3cadd1ee6394adea1bd021217a0e650ede09a323" };
 
+/// The small models (Apache-2.0), one file for a few languages.
+const TINY: Repo = Repo { name: "TelegramMessenger/TinyASR", revision: "0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239" };
+
 /// The path in the repository ends with the name the file has here.
 type Entry = (Repo, &'static str, u64, &'static str);
 
@@ -81,11 +84,24 @@ const SUPERTONIC_FILES: &[Entry] = &[
     (SUPERTONIC_MAKERS, "LICENSE", 15_007, "0d944a9110fed9a9602d60e0423a272903e7bd21ab060490774efc77c2275e9f"),
 ];
 
+const QUICK_PL_FILES: &[Entry] =
+    &[(TINY, "pl-cs-sk.tzf.gz", 31_813_763, "66ecf9a7b787e9dc77e8b1eb56357e38f309101ea8c531825b34961f8da891fd")];
+const QUICK_EN_FILES: &[Entry] =
+    &[(TINY, "en-ru-uk.tzf.gz", 33_400_935, "5215d4e6c90b9c119f1267862d83833ba5b6ea9c28c5df4ebefe4265e26f2f53")];
+const QUICK_ES_PT_FILES: &[Entry] =
+    &[(TINY, "en-es-it-pt.tzf.gz", 32_201_841, "7f2dcfcf16abd076769291aff538afa48ae08697c1ec69b90c7b9896f28b2e20")];
+const QUICK_DE_FR_FILES: &[Entry] =
+    &[(TINY, "fr-de.tzf.gz", 32_274_593, "bad824503ae2250abab9004e36e863746e540209e01200a2294314e185a6b226")];
+
 fn entries(pack: Pack) -> (&'static str, Repo, &'static [Entry]) {
     match pack {
         Pack::Ultra => ("parakeet-ultra", ULTRA, ULTRA_FILES),
         Pack::Redux => ("parakeet-redux", REDUX, REDUX_FILES),
         Pack::Supertonic => ("supertonic-3", SUPERTONIC, SUPERTONIC_FILES),
+        Pack::QuickPl => ("quick-pl", TINY, QUICK_PL_FILES),
+        Pack::QuickEn => ("quick-en", TINY, QUICK_EN_FILES),
+        Pack::QuickEsPt => ("quick-es-pt", TINY, QUICK_ES_PT_FILES),
+        Pack::QuickDeFr => ("quick-de-fr", TINY, QUICK_DE_FR_FILES),
     }
 }
 
