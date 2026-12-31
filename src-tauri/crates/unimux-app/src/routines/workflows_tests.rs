@@ -167,6 +167,63 @@ async fn an_agent_that_asks_nobody_gets_the_answer_of_another_one_as_data() {
     assert_eq!(told.matches("Fix push it.").count(), 1, "Codex asks before it acts: {told}");
 }
 
+/// The channels behind "run step" and "go on from this step" of the canvas.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn one_step_is_tried_and_a_failed_run_goes_on_in_its_thread() {
+    let (lab, factory) = lab("agentMode=on");
+    let router = router(&lab.ctx);
+    let mut read = ask("b");
+    read["template"] = json!("Read {{branch}}.");
+    let workflow = save(&lab, json!([ask("a"), read, ask("c")]));
+    let working = |run: &str| {
+        let run = run_of(&lab, run);
+        let thread = lab.chat.thread(&ThreadId(run.worker()?.to_string()))?;
+        (!at_rest(&thread)).then_some(run)
+    };
+
+    let missing = ipc(&router, "workflows:runStep", json!([workflow.id, "b"])).await;
+    assert_eq!((&missing["ok"], &missing["missing"]), (&json!(false), &json!(["branch"])), "{missing}");
+    let gone = ipc(&router, "workflows:runStep", json!([workflow.id, "x", null])).await;
+    assert_eq!(gone, json!({ "ok": false, "error": "Tego kroku już nie ma." }));
+    // The user starts it, so a pause does not hold it.
+    pause(&lab.ctx, true);
+    let started = ipc(&router, "workflows:runStep", json!([workflow.id, "b", { "branch": "main" }])).await;
+    let run = ended(&lab, started["runId"].as_str().unwrap()).await;
+    assert_eq!((run.status, run.only_step.as_deref(), run.log.len()), (RunState::Completed, Some("b"), 1));
+    assert!(factory.calls().join("\n").contains("Read main."));
+
+    factory.push_turn(vec![ScriptStep::Hold]);
+    let id = start(&lab, &workflow);
+    wait_for("the turn", || working(&id)).await;
+    let busy = json!({ "ok": false, "error": BUSY });
+    assert_eq!(ipc(&router, "workflows:retry", json!([id])).await, busy);
+    assert_eq!(ipc(&router, "workflows:runStep", json!([workflow.id, "a", null])).await, busy);
+    factory.release_hold(TurnStatus::Interrupted);
+    let failed = ended(&lab, &id).await;
+    assert_eq!(failed.status, RunState::Failed);
+    assert_eq!(ipc(&router, "workflows:retry", json!([id])).await, json!({ "ok": true }));
+    let done = ended(&lab, &id).await;
+    assert_eq!((done.status, done.log.len()), (RunState::Completed, 4), "{done:?}");
+    assert_eq!(done.thread_ids, failed.thread_ids);
+    let refused = json!({ "ok": false, "error": "Tego uruchomienia nie można ponowić." });
+    assert_eq!(ipc(&router, "workflows:retry", json!([id])).await, refused);
+}
+
+/// The canvas saves by itself: its second save takes the place of its first one.
+#[tokio::test]
+async fn a_save_that_goes_on_leaves_no_older_version() {
+    let (lab, _) = lab("agentMode=on");
+    let router = router(&lab.ctx);
+    let first = save(&lab, json!([ask("a")]));
+    let named = |name: &str| json!(Workflow { name: name.into(), ..first.clone() });
+    let saved = ipc(&router, "workflows:save", json!([named("R"), null])).await;
+    assert_eq!(saved["workflow"]["version"], json!(2), "{saved}");
+    let saved = ipc(&router, "workflows:save", json!([named("Re"), 2])).await;
+    assert_eq!((&saved["workflow"]["version"], &saved["workflow"]["name"]), (&json!(3), &json!("Re")));
+    let older = ipc(&router, "workflows:versions", json!([first.id])).await;
+    assert_eq!(older.as_array().unwrap().iter().map(|w| &w["version"]).collect::<Vec<_>>(), [&json!(1)]);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_failed_turn_and_a_session_that_never_starts_fail_the_run() {
     let (lab, factory) = lab("agentMode=on");

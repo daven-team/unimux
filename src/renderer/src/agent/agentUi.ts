@@ -7,9 +7,11 @@ import { updateSettings } from '../../../shared/state';
 import { switchProject } from '../actions';
 import { showTerminalTabs } from '../files';
 import { tr } from '../i18n';
+import { setAppMode } from '../shell/appModeActions';
+import { openRailView } from '../shell/railView';
 import { frameNow, useFrame } from '../shell/rightPanelStore';
 import { choiceFor, fileChoice, NO_CHOICE } from '../models/choice';
-import { getS, getUi, toast, update, useStore } from '../store';
+import { getS, getUi, setUi, toast, update, useStore } from '../store';
 import { isWindowShown, onWindowShown } from '../windowShown';
 import { BUILTIN, closeThreadTab, findAgent, openThreadTab, useAgentDirectory, type AgentSummary } from './agentDirectory';
 import { offerUndo } from './archiveUndo';
@@ -48,14 +50,31 @@ function show(id: string): void {
   });
 }
 
+/** The page of all threads shows chats over the terminals too: what leaves it for a chat goes to Agent mode. */
+function leaveThreadsPage(): void {
+  if (getUi().pageThread !== null) setAppMode('agent');
+}
+
 /** Brings a thread with its project to the front, in a tab. */
 export function openThread(id: string): void {
+  leaveThreadsPage();
+  bringThread(id);
+}
+
+function bringThread(id: string): void {
   const thread = getThread(id);
   if (thread && thread.projectId !== getS().activeProjectId && getS().projects.some((p) => p.id === thread.projectId)) switchProject(thread.projectId);
   else showTerminalTabs();
   changeTabs((open, shown) => openThreadTab(open, id, useAgentUi.getState().visibleThreadId, shown));
   show(id);
   useAgentUi.setState({ isChatWanted: true });
+}
+
+/** Opens a thread beside the page of all threads, which stays. */
+export function openThreadOnPage(id: string): void {
+  bringThread(id);
+  openRailView('threads');
+  setUi({ pageThread: id });
 }
 
 /** An empty chat with an agent in a project, which becomes the active one; without one where the user talked to the agent last.
@@ -68,6 +87,7 @@ export function openDraft(agentRef: string, wanted?: string): void {
     if (projects.length > 0) toast(tr('Projektu tego agenta nie ma już w unimuxie'), 'error');
     return;
   }
+  leaveThreadsPage();
   if (projectId !== activeProjectId) switchProject(projectId);
   else showTerminalTabs();
   useAgentUi.setState({ visibleThreadId: null, draft: { agentRef, projectId, model: null, permission: null }, newAgentIn: null, selectedAgentRef: agentRef, isChatWanted: true });
@@ -127,6 +147,7 @@ export function startFromDraft(
   let left: DraftThread | null = null;
   return startThread(draft, input, {
     choice: isFile ? {} : { model, effort },
+    ...(isInBackground && { asThread: { waits: false } }),
     run: (call) => (isInBackground ? withFolderTrust(call) : withFirstSteps({ key: draftKey(draft), provider: runsOn, place: { projectId, provider: runsOn } }, call)),
     onOpen(id) {
       const now = useAgentUi.getState();
@@ -231,7 +252,7 @@ export async function renameThread(threadId: string, title: string): Promise<voi
 /** Whether the chat is what the main area shows, and Settings do not lie over it. */
 export function useIsChatInFront(): boolean {
   const isCovered = useStore((st) => st.ui.settingsActive);
-  return useFrame((frame) => frame.surface === 'agent') && !isCovered;
+  return useFrame((frame) => frame.surface === 'agent' || frame.pageChat !== null) && !isCovered;
 }
 
 function subscribeWindow(listener: () => void): () => void {
@@ -258,6 +279,6 @@ export function useSeenThreadId(): string | null {
 
 /** Whether the messages of this thread are on the screen, outside React. */
 export function isThreadInFront(threadId: string): boolean {
-  const { surface, over } = frameNow();
-  return useAgentUi.getState().visibleThreadId === threadId && surface === 'agent' && !over && !getUi().settingsActive;
+  const { surface, pageChat, over } = frameNow();
+  return useAgentUi.getState().visibleThreadId === threadId && (surface === 'agent' || pageChat !== null) && !over && !getUi().settingsActive;
 }

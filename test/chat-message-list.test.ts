@@ -155,6 +155,37 @@ describe('MessageList', () => {
     expect(atEnd()).toBe(true);
   });
 
+  it('goes to a message the user jumps to, reads what is missing up to it and marks it', async () => {
+    const { revealItem } = await import(/* @vite-ignore */ `${src}agent/message/reveal`);
+    await open(pageOf(thread, ids('c', 100), 300, 'older'));
+    read.mockResolvedValueOnce(pageOf(thread, ids('b', 100), 200, 'oldest')).mockResolvedValueOnce(pageOf(thread, ids('a', 100), 100, null));
+    await act(async () => { await revealItem(thread, 'a50'); });
+    await settle();
+    expect(at('a50')).toBe(48);
+    expect(mounted.container.querySelector('.is-revealed [data-row]')!.getAttribute('data-row')).toBe('a50');
+    expect(document.activeElement).toBe(box());
+    // It stays there whatever comes, and the same jump works again from elsewhere.
+    await stream(message('d0'));
+    expect(at('a50')).toBe(48);
+    await scrollTo(0);
+    await act(async () => { await revealItem(thread, 'a50'); });
+    expect(at('a50')).toBe(48);
+    await act(async () => { await revealItem(thread, 'gone'); });
+    expect(at('a50')).toBe(48);
+  });
+
+  it('opens the steps of the turn it jumps into', async () => {
+    const { revealItem } = await import(/* @vite-ignore */ `${src}agent/message/reveal`);
+    const events = [step('s1'), step('s2'), message('a1'), { type: 'turnEnded', turnId: 't:1', status: { status: 'completed' }, durationMs: 5 } as const];
+    await open({ ok: true, page: { threadId: thread, events: events.map((event, i) => ({ seq: i + 1, at: 1, event })), cursor: null, hasOlder: false } });
+    const before = drawn();
+    await act(async () => { await revealItem(thread, 's2'); });
+    expect(drawn()).not.toEqual(before);
+    expect(mounted.container.querySelector('.is-revealed [data-row]')!.getAttribute('data-row')).toBe('steps:s1');
+    // Which turns are open is known to the whole window.
+    (await import(/* @vite-ignore */ `${src}agent/turnFolds`)).setTurnOpen('t:1', false);
+  });
+
   it('is not pulled back by streamed text when the user scrolls up a few pixels', async () => {
     await open(pageOf(thread, ids('a', 50), 1, null));
     const end = at('a49');

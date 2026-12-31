@@ -1,2 +1,0 @@
-/* The button over the lists of agents and of projects (MakeButton.tsx): as wide as their rows. */
-.make-button { display: grid; flex: none; padding: 0 var(--space-4) var(--space-4); }

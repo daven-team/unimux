@@ -249,6 +249,30 @@ describe('the player', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(context.state).toBe('running');
   });
+  it('says which sound is heard and how far it is, and nothing while it is held or over', async () => {
+    const steps: [object, number][] = [];
+    const player = openPlayer((sound: object, seconds: number) => steps.push([sound, seconds]));
+    const [one, two] = [second(), second()];
+    void player.add(one);
+    void player.add(two);
+    await vi.advanceTimersByTimeAsync(0);
+    context.currentTime = 0.53;
+    await vi.advanceTimersByTimeAsync(100);
+    context.currentTime = 1.23;
+    await vi.advanceTimersByTimeAsync(100);
+    expect(steps.map(([sound]) => sound === one)).toEqual([true, false]);
+    expect(steps[0][1]).toBeCloseTo(0.5);
+    expect(steps[1][1]).toBeCloseTo(0.2);
+    player.pause();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(steps).toHaveLength(2);
+    player.resume();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(steps).toHaveLength(3);
+    for (const { onended } of made) onended!();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(steps).toHaveLength(3);
+  });
   it('tells everybody who waits when it stops, and begins anew after it', async () => {
     const player = openPlayer();
     const done = vi.fn();

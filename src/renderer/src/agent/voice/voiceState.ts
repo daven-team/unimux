@@ -12,3 +12,6 @@ interface VoiceNow {
 }
 
 export const useVoice = create<VoiceNow>(() => ({ dictation: null, talk: null, loading: null }));
+
+/** The reading of an answer, once there was one (`readAloud.ts`). The small chat has none, and so does not load it for these two. */
+export const aloud: { stop(): Promise<void>; again(): void } = { stop: async () => undefined, again: () => undefined };

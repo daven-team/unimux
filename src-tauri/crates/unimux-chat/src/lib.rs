@@ -25,6 +25,7 @@ pub mod ids;
 pub mod jsonrpc;
 #[cfg(test)]
 mod made_agent_tests;
+pub mod mains;
 pub mod marks;
 pub mod mcp_inject;
 pub mod media;
@@ -73,7 +74,7 @@ pub use owing::AnswersDue;
 pub use removal::{RemovalFacts, RemovalLeft, RemovalTarget};
 pub use resume::AccountWindows;
 pub use service::{
-    ChatDeps, ChatService, LimitsListener, RestartWhy, SessionClaims, StartingThread, ThreadsListener, WatchListener,
+    ChatDeps, ChatService, LimitsListener, Refusal, RestartWhy, SessionClaims, StartingThread, ThreadsListener, WatchListener,
     WorktreeChosen, WorktreeRemoval,
 };
 pub use settings::{AgentModeSettings, SpawnCaps};

@@ -10,9 +10,9 @@ export type PanelKind = 'own' | 'project' | 'builtin' | 'plain' | 'group';
 
 export type RowId =
   | 'members' | 'addMember'
-  | 'model' | 'permission' | 'limit' | 'groupName' | 'parallel'
+  | 'model' | 'permission' | 'accounts' | 'limit' | 'groupName' | 'parallel'
   | 'look' | 'instructions' | 'skills' | 'starters'
-  | 'routines' | 'voice' | 'bell' | 'usage'
+  | 'routines' | 'voice' | 'bell' | 'results' | 'usage'
   | 'facts' | 'more';
 
 export interface RowGroup {
@@ -25,6 +25,8 @@ export interface RowGroup {
 export interface PanelHas {
   /** The end of its usage limit is known, so a chat can go on by itself. */
   limit: boolean;
+  /** There are groups of accounts for its provider. */
+  accounts: boolean;
   voice: boolean;
   usage: boolean;
 }
@@ -35,10 +37,10 @@ export function rowsOf(kind: PanelKind, thread: Pick<ChatThread, 'id'> | null, h
   const pick = (rows: readonly (RowId | false)[]): RowId[] => rows.filter((row): row is RowId => row !== false);
   const groups: RowGroup[] = [
     { label: 'Agenci', rows: kind === 'group' ? ['members', 'addMember'] : [] },
-    { label: 'Praca', rows: kind === 'group' ? ['groupName', 'parallel', 'bell'] : pick(['model', 'permission', isAgent && has.limit && 'limit']) },
+    { label: 'Praca', rows: kind === 'group' ? ['groupName', 'parallel', 'bell'] : pick(['model', 'permission', isAgent && has.accounts && 'accounts', isAgent && has.limit && 'limit']) },
     // What an agent of a project is called and how it looks says the head already.
     { label: 'Kim jest i co umie', rows: kind === 'own' ? ['look', 'instructions', 'skills', 'starters'] : kind === 'project' ? ['instructions', 'skills', 'starters'] : [] },
-    { label: 'Na co dzień', rows: isAgent ? pick(['routines', has.voice && 'voice', 'bell', has.usage && 'usage']) : [] },
+    { label: 'Na co dzień', rows: isAgent ? pick(['routines', has.voice && 'voice', 'bell', 'results', has.usage && 'usage']) : [] },
     // Before the first message there is only the big editor behind the last row.
     { label: thread ? 'Ten czat' : undefined, rows: pick([thread !== null && hasFacts && 'facts', (thread !== null || kind === 'own' || kind === 'project') && 'more']) },
   ];

@@ -107,9 +107,9 @@ describe('chat cards', () => {
     expect(await axeViolations(mounted.container)).toEqual([]);
     await click(q('chat-made-agent-open'));
     expect(ui.useAgentUi.getState().draft).toMatchObject({ agentRef: 'unimux:tester', projectId: 'p' });
-    // The chat the list opens too: not the one of a copy, which stands with its first chat.
+    // The chat the list opens too: the main one.
     const chat = (id: string, more: object) => index.noteThread({ id, agentRef: 'unimux:tester', projectId: 'p', cwd: 'C:/p', title: id, provider: 'claude', status: 'idle', createdAt: 1, updatedAt: 1, archived: false, unread: 0, ...more });
-    chat('first', {});
+    chat('first', { isMain: true });
     chat('copy', { unread: 1, updatedAt: 9, spawn: { byThreadId: 'first', depth: 1, at: 1 } });
     await click(q('chat-made-agent-open'));
     expect(ui.useAgentUi.getState().visibleThreadId).toBe('first');

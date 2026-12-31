@@ -1,0 +1,8 @@
+/* What the user put on a message, and the list of the pins. */
+.chat-marks { display: flex; align-items: center; gap: var(--space-4); min-height: var(--control-h-sm); padding-top: var(--space-2); }
+.chat-marks__reaction { border-radius: var(--radius-pill); color: var(--text-primary); }
+.chat-marks__reaction:not(:hover) { background: var(--surface-field); }
+.chat-marks__pin { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--text-muted); font-size: var(--text-xs); }
+.chat-marks--own { justify-content: flex-end; }
+
+.chat-pins { width: 380px; max-width: calc(100vw - var(--space-8)); max-height: min(420px, var(--popover-room, 420px)); padding: var(--space-2); overflow-y: auto; }

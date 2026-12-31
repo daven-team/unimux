@@ -113,7 +113,7 @@ describe('the Projects panel', () => {
     await mounted!.unmount();
     await show('ProjectsPanel', 'cli', {});
     const button = q('project-add')!;
-    expect([button.textContent, button.closest('[data-panel-scroll]')]).toEqual(['Nowy projekt', null]);
+    expect([button.getAttribute('aria-label'), button.closest('[data-panel-scroll]')]).toEqual(['Nowy projekt', null]);
     await act(async () => button.click());
     expect(pickFolder).toHaveBeenCalledOnce();
     // Without a project the middle asks for a folder: one button on the screen for one thing.

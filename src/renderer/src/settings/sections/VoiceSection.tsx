@@ -1,7 +1,7 @@
 // Settings, section "Głos": the models on the disk, the voice that reads, how a conversation goes and the microphone.
 import { useEffect, useLayoutEffect, useRef, useState, type SyntheticEvent } from 'react';
 import {
-  HEAR_MODELS, isBestSpeaker, PAUSES, resolveVoice, SPEAKERS, speakerWords, SPEEDS, TALK_KEYS, TALK_MODES,
+  bestHearModel, HEAR_MODELS, hearModelOf, isBestSpeaker, packOfHear, PAUSES, resolveVoice, SPEAKERS, speakerWords, SPEEDS, TALK_KEYS, TALK_MODES,
   type HearModelId, type Microphone, type SpeakerId, type VoiceFault, type VoicePack, type VoicePackId,
 } from '../../../../shared/voice';
 import type { MessageKey } from '../../../../shared/i18n';
@@ -20,6 +20,7 @@ import { requestConfirm } from '../../ui/ConfirmDialog';
 import { Problem } from '../../ui/Problem';
 import './voiceSection.css';
 
+const APACHE = { licence: 'Apache 2.0', url: 'https://www.apache.org/licenses/LICENSE-2.0' };
 const CC_BY = 'https://creativecommons.org/licenses/by/4.0/';
 const VOICE_LICENCE = 'https://huggingface.co/Supertone/supertonic-3/blob/3cadd1ee6394adea1bd021217a0e650ede09a323/LICENSE';
 
@@ -27,10 +28,15 @@ const VOICE_LICENCE = 'https://huggingface.co/Supertone/supertonic-3/blob/3cadd1
 const PACKS: Record<VoicePackId, { name: string; languages: number; licence: string; url: string }> = {
   'parakeet-ultra': { name: 'Parakeet TDT 0.6B Ultra', languages: 25, licence: 'CC BY 4.0', url: CC_BY },
   'parakeet-redux': { name: 'Parakeet TDT 0.6B Redux', languages: 25, licence: 'CC BY 4.0', url: CC_BY },
+  'quick-pl': { name: 'TinyASR', languages: 3, ...APACHE },
+  'quick-en': { name: 'TinyASR', languages: 3, ...APACHE },
+  'quick-es-pt': { name: 'TinyASR', languages: 4, ...APACHE },
+  'quick-de-fr': { name: 'TinyASR', languages: 2, ...APACHE },
   'supertonic-3': { name: 'Supertonic 3', languages: 31, licence: 'OpenRAIL-M', url: VOICE_LICENCE },
 };
 const HEAR: Record<HearModelId, { title: MessageKey; text: MessageKey }> = {
-  'parakeet-ultra': { title: 'Dokładny', text: 'Najlepiej rozumie polski. Na dysku {size}.' },
+  quick: { title: 'Szybki', text: 'Startuje od razu i zajmuje mało pamięci. Na dysku {size}.' },
+  'parakeet-ultra': { title: 'Dokładny', text: 'Najmniej błędów w długich zdaniach, ale zajmuje około 800 MB pamięci. Na dysku {size}.' },
   'parakeet-redux': { title: 'Lżejszy', text: 'Mniejszy, robi trochę więcej błędów. Na dysku {size}.' },
 };
 
@@ -227,10 +233,16 @@ export function VoiceSection() {
   const { tr, language } = useI18n();
   const voice = resolveVoice(useStore((st) => st.s.settings.voice));
   const packs = useVoicePacks();
-  const isMissing = useVoiceStatus((st) => st.status?.isThere === false);
+  const status = useVoiceStatus((st) => st.status);
+  const isMissing = status?.isThere === false;
+  const spokenNow = useSpokenLanguage();
+  const chosen = hearModelOf(voice, spokenNow, status);
   useEffect(watchVoiceStatus, []);
   const packOf = (id: VoicePackId): VoicePack | undefined => packs.find((pack) => pack.id === id);
   const sizeOf = (id: VoicePackId): string => megabytes(packOf(id)?.bytes ?? 0, language);
+  const best = bestHearModel(spokenNow, status);
+  // The middle one is worse than the small one by now: only who has it sees it.
+  const models = HEAR_MODELS.map((id) => ({ id, pack: packOfHear(id, spokenNow, status) })).filter(({ id }) => id !== 'parakeet-redux' || chosen === id || (packOf(id)?.done ?? 0) > 0);
   const number = new Intl.NumberFormat(language);
   const spoken = packOf('supertonic-3');
   if (isMissing) return <Problem testId="voice-missing">{tr('Tej wersji unimuxa brakuje części, która obsługuje głos.')}</Problem>;
@@ -241,16 +253,16 @@ export function VoiceSection() {
     <SettingsRowSection rowId="hearModel">
       <SettingsGroup title={tr('Rozpoznawanie mowy')}>
         <div className="ui-card__rows" role="radiogroup" aria-label={tr('Rozpoznawanie mowy')}>
-          {HEAR_MODELS.map((id) => (
-            <div key={id} className="setting-row" data-testid={`voice-model-${id}`} data-state={packOf(id)?.state}>
+          {models.map(({ id, pack }) => (
+            <div key={id} className="setting-row" data-testid={`voice-model-${id}`} data-state={packOf(pack)?.state}>
               <div className="voice-copy">
                 <Radio
-                  className="voice-radio" name="voice-hear-model" checked={voice.hearModel === id} label={<Named name={tr(HEAR[id].title)} isBest={id === 'parakeet-ultra'} />}
-                  description={packs.length > 0 && tr(HEAR[id].text, { size: sizeOf(id) })} testId={`voice-hear-${id}`} onChange={() => saveVoice({ hearModel: id })}
+                  className="voice-radio" name="voice-hear-model" checked={chosen === id} label={<Named name={tr(HEAR[id].title)} isBest={id === best} />}
+                  description={packs.length > 0 && tr(HEAR[id].text, { size: sizeOf(pack) })} testId={`voice-hear-${id}`} onChange={() => saveVoice({ hearModel: id })}
                 />
-                <div className="voice-under"><PackFacts id={id} /><PackTrouble pack={packOf(id)} /></div>
+                <div className="voice-under"><PackFacts id={pack} /><PackTrouble pack={packOf(pack)} /></div>
               </div>
-              <div className="setting-control voice-control"><PackState id={id} pack={packOf(id)} download="Pobierz model" /></div>
+              <div className="setting-control voice-control"><PackState id={pack} pack={packOf(pack)} download="Pobierz model" /></div>
             </div>
           ))}
         </div>

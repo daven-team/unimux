@@ -26,6 +26,9 @@
 .ui-segmented--wrap > .ui-segmented__option { height: calc(var(--control-h-md) - 2 * var(--space-1) - 2px); }
 .ui-segmented--wrap.ui-segmented--sm > .ui-segmented__option { height: calc(var(--control-h-sm) - 2 * var(--space-1) - 2px); }
 
+/* Only icons, on a round bar. */
+.ui-segmented--icons, .ui-segmented--icons > .ui-segmented__option { border-radius: var(--radius-pill); }
+
 .ui-segmented--fill { display: flex; container-type: inline-size; }
 /* The segments share the width that is left, so the padding is only the least there is. */
 .ui-segmented--fill > .ui-segmented__option { flex: 1 1 auto; padding: 0 var(--space-2); }

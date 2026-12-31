@@ -10,7 +10,7 @@ import type { ChatResult, ChatWireBatch, ThreadPage } from '../../../shared/chat
 import type { ThreadEvent } from '../../../shared/chatEvents';
 import { takeChatPort } from './chatPort';
 import { noteSeenThread } from './threadIndex';
-import { applyEvents, applyPage, createThreadModel, trimToTail, trimWhileBrowsing, withReadFailure, type ThreadModel } from './threadModel';
+import { applyEvents, applyPage, createThreadModel, trimToTail, trimWhileBrowsing, withoutItem, withReadFailure, type ThreadModel } from './threadModel';
 
 /** One thread model as an external store. */
 export interface ThreadStore {
@@ -30,6 +30,8 @@ type EventsListener = (threadId: string, events: readonly ThreadEvent[]) => void
 
 export interface WireDispatcher {
   push(batch: ChatWireBatch): void;
+  /** A message was deleted for good. */
+  forget(threadId: string, itemId: string): void;
   /** Hears the events of every thread as they arrive, not with a frame: a hidden window draws none. Answers how to stop. */
   onEvents(fn: EventsListener): () => void;
   /** Shows a thread (`null`: none) and settles once its model is ready; a read that failed (`readFailure`) is tried again by the next call. */
@@ -69,6 +71,8 @@ class HeldThread implements ThreadStore {
   waiting: Part[] | null = null;
   loading: Promise<void> | null = null;
   loadingOlder: Promise<void> | null = null;
+  /** The messages that were deleted: a page read before still has them. */
+  readonly gone = new Set<string>();
 
   constructor(readonly id: string, private readonly onIdle: () => void) {
     this.model = createThreadModel(id);
@@ -84,7 +88,9 @@ class HeldThread implements ThreadStore {
     };
   };
 
-  set(model: ThreadModel): void {
+  set(read: ThreadModel): void {
+    let model = read;
+    for (const itemId of this.gone) model = withoutItem(model, itemId);
     if (model === this.model) return;
     this.model = model;
     for (const listener of [...this.listeners]) listener();
@@ -228,6 +234,12 @@ export function createWireDispatcher(deps: WireDeps): WireDispatcher {
     },
     setVisible,
     store: thread,
+    forget(id, itemId) {
+      const t = threads.get(id);
+      if (!t) return;
+      t.gone.add(itemId);
+      t.set(t.model);
+    },
     async loadOlder(id) {
       const t = threads.get(id);
       if (!t?.held || !t.model.hasOlder) return;
@@ -290,6 +302,7 @@ export function chatWire(): WireDispatcher {
 export function startChatWire(): Promise<WireDispatcher> {
   started ??= takeChatPort().then((port) => {
     const dispatcher = chatWire();
+    window.mc.on('chat:messageDeleted', ({ threadId, itemId }) => dispatcher.forget(threadId, itemId));
     port.onmessage = (e: MessageEvent<ChatWireBatch>) => dispatcher.push(e.data);
     // The handle of the scripts that drive the real app (`main.tsx`).
     const debug = (window as unknown as { __mc?: Record<string, unknown> }).__mc;

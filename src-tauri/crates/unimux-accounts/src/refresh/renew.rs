@@ -1,7 +1,7 @@
 //! `refreshClaudeProfile` (port of src/main/accounts/refresh.ts and tokenTransport.ts): renews the tokens of an isolated
 //! profile owned by this app. Only such profiles are ever written: the machine's own login belongs to Claude Code. The
 //! request is [`unimux_net::calls::token_renewal`] (exactly `content-type` and `user-agent` plus Host, Content-Length and
-//! `Connection: close`, HTTP/1.1, every 3xx refused, 10 s, 1 MB cap, direct first and the system proxy only when no
+//! `Connection: close`, HTTP/1.1, every 3xx refused, 30 s, 1 MB cap, direct first and the system proxy only when no
 //! connection could be made). Concurrent calls for one profile share one request, so the rotating refresh token is used
 //! once, and the renewal runs as its own task: a caller that stops waiting never cuts it between the request and the write.
 
@@ -29,7 +29,8 @@ pub use unimux_net::calls::{OAUTH_CLIENT_ID, OAUTH_TOKEN_URL, REFRESH_USER_AGENT
 pub const LIMIT_BASE_MS: f64 = 5.0 * 60_000.0;
 pub const LIMIT_MAX_MS: f64 = 60.0 * 60_000.0;
 const LIMIT_JITTER: f64 = 0.2;
-const WRITE_TRIES: u32 = 3;
+/// The waits between the tries to store an answer. What could not be stored after them is kept in memory ([`Unsaved`]).
+const WRITE_WAITS_MS: [u64; 4] = [100, 300, 1_000, 3_000];
 /// How long a refresh the server calls dead waits before the file is looked at once more (another process may have just
 /// renewed it).
 pub const DEAD_RECHECK: Duration = Duration::from_millis(250);
@@ -48,7 +49,7 @@ impl TokenFetch for HttpClient {
 
 pub type AsyncDelay = Arc<dyn Fn(Duration) -> BoxFuture<'static, ()> + Send + Sync>;
 
-/// 1.2.7 (claude-swap 1.2.0's live-login gate): what the live Claude login holds right now.
+/// 1.2.7: what the live Claude login holds right now.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LiveToken {
     /// No live login file, or one without a refresh token.
@@ -118,6 +119,15 @@ type Running = Shared<BoxFuture<'static, RefreshOutcome>>;
 pub struct Renewer {
     profiles: Arc<ProfileLocks>,
     inflight: Arc<Mutex<HashMap<PathBuf, Running>>>,
+    unsaved: Arc<Mutex<HashMap<PathBuf, Unsaved>>>,
+}
+
+/// 1.3.1: a renewed login the disk did not take. Its old refresh token is used up, so these are the only copy: the next renewal of
+/// the profile stores them instead of asking the server with the spent token.
+struct Unsaved {
+    /// The refresh token the file still holds.
+    spent: String,
+    text: String,
 }
 
 impl std::fmt::Debug for Renewer {
@@ -128,7 +138,7 @@ impl std::fmt::Debug for Renewer {
 
 impl Renewer {
     pub fn new(profiles: Arc<ProfileLocks>) -> Self {
-        Self { profiles, inflight: Arc::default() }
+        Self { profiles, inflight: Arc::default(), unsaved: Arc::default() }
     }
 
     pub fn profiles(&self) -> &Arc<ProfileLocks> {
@@ -144,10 +154,11 @@ impl Renewer {
         }
         let (profiles, deps, dir, map, k) =
             (self.profiles.clone(), deps.clone(), dir.to_path_buf(), self.inflight.clone(), key.clone());
+        let unsaved = self.unsaved.clone();
         let task = tokio::spawn(async move {
             let out = {
                 let _guard = profiles.lock_async(&dir).await;
-                run(&dir, &deps).await
+                run(&dir, &deps, &unsaved, &k).await
             };
             map.lock().remove(&k);
             out
@@ -190,7 +201,7 @@ fn refresh_token_of(data: &Map<String, Value>) -> Option<&str> {
     js::record(data.get("claudeAiOauth")).and_then(|o| o.get("refreshToken")).and_then(Value::as_str)
 }
 
-async fn run(dir: &Path, deps: &RefreshDeps) -> RefreshOutcome {
+async fn run(dir: &Path, deps: &RefreshDeps, unsaved: &Mutex<HashMap<PathBuf, Unsaved>>, profile: &Path) -> RefreshOutcome {
     let file = dir.join(".credentials.json");
     let Some(mut data) = read_credentials(&file) else { return transient("read", None) };
     if js::record(data.get("claudeAiOauth")).is_none() {
@@ -200,6 +211,15 @@ async fn run(dir: &Path, deps: &RefreshDeps) -> RefreshOutcome {
         Some(t) if !t.is_empty() => t.to_string(),
         _ => return RefreshOutcome::Dead,
     };
+    let waiting = unsaved.lock().remove(profile);
+    // Another token in the file is a newer sign-in: what waited is of no use then.
+    if let Some(kept) = waiting.filter(|kept| kept.spent == token) {
+        if store(&file, &kept.text, deps).await {
+            return RefreshOutcome::Ok;
+        }
+        unsaved.lock().insert(profile.to_path_buf(), kept);
+        return RefreshOutcome::Unusable;
+    }
     let key = refresh_limit_key(&token);
     let held = deps.limits.as_ref().and_then(|l| l.get(&key));
     // A refresh token that was just answered with 429 is left alone until the window passes: hammering the limiter keeps it
@@ -209,7 +229,7 @@ async fn run(dir: &Path, deps: &RefreshDeps) -> RefreshOutcome {
     {
         return transient("http-429", Some(h.until - (deps.now)()));
     }
-    // 1.2.7 (claude-swap 1.2.0): never POST a refresh token the live login also holds (the identity rule misses it when
+    // 1.2.7: never POST a refresh token the live login also holds (the identity rule misses it when
     // `~/.claude.json` names another account than the live credentials belong to, e.g. in the middle of a switch). When the
     // live login cannot be read for certain, the renewal waits for the next pass: nothing is spent.
     if let Some(live) = &deps.live_refresh_token {
@@ -236,7 +256,7 @@ async fn run(dir: &Path, deps: &RefreshDeps) -> RefreshOutcome {
             _ => String::new(),
         };
         let rejected = matches!(response.status, 400 | 401 | 403);
-        // A client-level rejection is systemic (cswap treats it the same way): the login itself is not proven dead.
+        // A client-level rejection is systemic: the login itself is not proven dead.
         if rejected && (code == "invalid_client" || code == "unauthorized_client") {
             return transient("invalid-client", None);
         }
@@ -267,18 +287,23 @@ async fn run(dir: &Path, deps: &RefreshDeps) -> RefreshOutcome {
         return transient(format!("http-{}", response.status), asked);
     }
     let Ok(Value::Object(body)) = response.json() else { return transient("bad-response", None) };
-    let access = match body.get("access_token") {
-        Some(Value::String(s)) if !s.is_empty() => s.clone(),
-        _ => return transient("bad-response", None),
-    };
-    let Some(expires_in) = body.get("expires_in").and_then(Value::as_f64) else { return transient("bad-response", None) };
+    let text_of = |name: &str| body.get(name).and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
+    let (access, rotated) = (text_of("access_token"), text_of("refresh_token"));
+    if access.is_none() && rotated.is_none() {
+        return transient("bad-response", None);
+    }
+    // 1.3.1: the refresh token that was sent is used up, so a new one is kept whatever else is missing or odd in the answer. Without
+    // a new access token or its lifetime the login reads as expired, and the next use renews it.
+    let lifetime = body.get("expires_in").and_then(Value::as_f64).filter(|s| *s > 0.0 && *s < 1e11);
+    let expires_at = (deps.now)() + if access.is_some() { lifetime.unwrap_or(0.0) * 1000.0 } else { 0.0 };
     if let Some(l) = &deps.limits {
         l.delete(&key);
     }
-    let rotated = body.get("refresh_token").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
     if let Some(Value::Object(oauth)) = data.get_mut("claudeAiOauth") {
-        oauth.insert("accessToken".into(), Value::String(access));
-        oauth.insert("expiresAt".into(), js::num((deps.now)() + expires_in * 1000.0));
+        if let Some(access) = access {
+            oauth.insert("accessToken".into(), Value::String(access));
+        }
+        oauth.insert("expiresAt".into(), js::num(expires_at));
         if let Some(r) = &rotated {
             oauth.insert("refreshToken".into(), Value::String(r.clone()));
         }
@@ -300,20 +325,38 @@ async fn run(dir: &Path, deps: &RefreshDeps) -> RefreshOutcome {
     let mut data = Value::Object(data);
     js_json::order_like_js(&mut data);
     let text = js_json::stringify(&data);
-    for attempt in 0..WRITE_TRIES {
+    // 1.3.1: somebody signed in to this very profile while the answer was on its way: that login is the newer one.
+    let has_another =
+        |now: Map<String, Value>| refresh_token_of(&now).is_some_and(|current| !current.is_empty() && current != token);
+    if read_credentials(&file).is_some_and(has_another) {
+        return RefreshOutcome::Ok;
+    }
+    if store(&file, &text, deps).await {
+        return RefreshOutcome::Ok;
+    }
+    if rotated.is_none() {
+        return transient("write", None);
+    }
+    // A plain transient would let callers go on with the token that is used up.
+    unsaved.lock().insert(profile.to_path_buf(), Unsaved { spent: token, text });
+    RefreshOutcome::Unusable
+}
+
+/// Puts the credentials in place in one step, trying a few times: an antivirus or a backup may hold the file for a moment.
+async fn store(file: &Path, text: &str, deps: &RefreshDeps) -> bool {
+    for wait in [0].into_iter().chain(WRITE_WAITS_MS) {
+        if wait > 0 {
+            deps.sleep(Duration::from_millis(wait)).await;
+        }
         let mut temp = file.as_os_str().to_owned();
         temp.push(format!(".{}.tmp", uuid::Uuid::new_v4()));
         let temp = PathBuf::from(temp);
-        if write_private(&temp, &text).and_then(|()| std::fs::rename(&temp, &file)).is_ok() {
-            return RefreshOutcome::Ok;
+        if write_private(&temp, text).and_then(|()| std::fs::rename(&temp, file)).is_ok() {
+            return true;
         }
         let _ = std::fs::remove_file(&temp);
-        if attempt < WRITE_TRIES - 1 {
-            deps.sleep(Duration::from_millis(100)).await;
-        }
     }
-    // A rotated refresh token was already used up on the server: a plain transient would let callers go on with a dead token.
-    if rotated.is_some() { RefreshOutcome::Unusable } else { transient("write", None) }
+    false
 }
 
 /// `writeFile(path, text, { mode: 0o600 })`, flushed to disk before the rename.

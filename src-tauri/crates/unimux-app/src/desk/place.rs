@@ -3,7 +3,7 @@
 
 use unimux_platform::screen::{Monitor, Rect};
 
-use super::store::{DockChoice, Edge};
+use super::store::{DockChoice, Edge, MAIN};
 
 /// A window on the desktop: its place and the scale of its screen.
 #[derive(Debug, Clone, PartialEq)]
@@ -89,11 +89,15 @@ pub fn dragged(
 /// More displays than this get no island of their own: each is a page of the browser.
 pub const ISLANDS: usize = 3;
 
-/// The displays with an island, the main one first.
-pub fn islands(monitors: &[Monitor]) -> Vec<&Monitor> {
+/// The displays with an island, the main one first. `chosen` as in [`super::store::IslandChoice::screens`]; one that is
+/// unplugged counts as the main one until it is back. `needs_main`: the main one too, whatever the user chose.
+pub fn islands<'a>(monitors: &'a [Monitor], chosen: Option<&str>, needs_main: bool) -> Vec<&'a Monitor> {
     let main = primary(monitors);
-    let others = monitors.iter().filter(|monitor| main.is_none_or(|main| main.name != monitor.name));
-    main.into_iter().chain(others).take(ISLANDS).collect()
+    let is_main = |monitor: &Monitor| main.is_some_and(|main| main.name == monitor.name);
+    let own = chosen.filter(|chosen| *chosen != MAIN).and_then(|chosen| monitors.iter().find(|m| m.name == chosen));
+    let has_main = needs_main || own.is_none_or(is_main);
+    let others = monitors.iter().filter(|m| !is_main(m) && own.map_or(chosen.is_none(), |own| own.name == m.name));
+    main.filter(|_| has_main).into_iter().chain(others).take(ISLANDS).collect()
 }
 
 /// The island at the top of the free area of a display.
@@ -152,6 +156,12 @@ const SHELL: [&str; 14] = [
     "Shell_TrayWnd",
     "Shell_SecondaryTrayWnd",
 ];
+
+/// The taskbar of the main display and those of the others.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn is_taskbar(class: &str) -> bool {
+    matches!(class, "Shell_TrayWnd" | "Shell_SecondaryTrayWnd")
+}
 
 /// The programs these belong to. Any other may give a window of its own such a class.
 const SHELL_PROGRAMS: [&str; 9] = [
@@ -269,17 +279,28 @@ mod tests {
 
     #[test]
     fn every_display_has_its_island_the_main_one_first_and_no_more_than_three() {
-        let names = |monitors: &[Monitor]| islands(monitors).iter().map(|m| m.name.clone()).collect::<Vec<_>>();
+        let names = |monitors: &[Monitor]| islands(monitors, None, false).iter().map(|m| m.name.clone()).collect::<Vec<_>>();
         let mut screens = two(1.5);
         assert_eq!(names(&screens), ["A", "B"], "the main one lies right of the other");
         // Each by its own scale: 440 DIP are 660 pixels on the main one.
-        let places: Vec<_> = islands(&screens).into_iter().map(|m| at(Some(island(m, (440.0, 576.0))))).collect();
+        let places: Vec<_> = islands(&screens, None, false).into_iter().map(|m| at(Some(island(m, (440.0, 576.0))))).collect();
         assert_eq!(places, [[630, 0, 660, 864], [-1500, -200, 440, 576]]);
         for (name, x) in [("C", 1920.0), ("D", 3840.0)] {
             screens.push(monitor(name, [x, 0.0, 1920.0, 1080.0], [x, 0.0, 1920.0, 1032.0], 1.0));
         }
         assert_eq!(names(&screens), ["A", "B", "C"]);
         assert_eq!(names(&screens[2..]), ["C", "D"], "Windows names no main one for a moment");
+    }
+
+    #[test]
+    fn the_island_is_on_the_display_the_user_chose() {
+        let screens = two(1.0);
+        let on = |chosen: &str, needs_main| {
+            islands(&screens, Some(chosen), needs_main).iter().map(|m| m.name.clone()).collect::<Vec<_>>()
+        };
+        assert_eq!([on(MAIN, false), on("A", false), on("B", false)], [["A"], ["A"], ["B"]]);
+        assert_eq!(on("gone", false), ["A"], "until it is plugged in again");
+        assert_eq!(on("B", true), ["A", "B"], "an agent uses the computer: that is told on the main one");
     }
 
     #[test]
@@ -308,7 +329,7 @@ mod tests {
         let choice = chosen(Some("B"), Edge::Left, 1.0);
         assert_eq!(at(dock(&two(1.5), &choice, SIZE, SIZE.1)), [-2560, 964, 56, 276]);
         assert_eq!(at(dock(&two(1.5)[1..], &choice, SIZE, SIZE.1)), [0, 618, 84, 414]);
-        assert!(dock(&[], &choice, SIZE, SIZE.1).is_none() && islands(&[]).is_empty());
+        assert!(dock(&[], &choice, SIZE, SIZE.1).is_none() && islands(&[], None, true).is_empty());
     }
 
     #[test]

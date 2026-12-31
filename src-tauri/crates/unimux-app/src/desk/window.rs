@@ -627,7 +627,9 @@ pub fn cut(kind: Kind, region: &[[i32; 4]]) {
 
 /// Above the other windows again: another program may have put its own there.
 pub fn raise(kind: Kind) {
-    if let Some(parts) = parts(kind).filter(|_| !HAS_MENU.get()) {
+    if let Some(parts) = parts(kind).filter(|_| !HAS_MENU.get())
+        && !native_win::is_under_taskbar(parts.window, &parts.panel.get())
+    {
         put_below(parts.window, below_of(kind));
     }
 }
@@ -640,8 +642,8 @@ pub fn look_above(kind: Kind, stands: u64) {
     let is_there = unsafe { IsWindowVisible(parts.window) }.as_bool();
     let chat = CHAT.get().filter(|(host, _)| *host == kind).map(|(_, window)| window);
     let is_free = is_there && native_win::is_free_above(parts.window, &parts.panel.get(), chat);
-    if is_there && !is_free {
-        raise(kind);
+    if is_there && !is_free && !HAS_MENU.get() {
+        put_below(parts.window, below_of(kind));
     }
     tell(kind, Tale::OnTop(is_free, stands));
 }

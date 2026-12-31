@@ -1,0 +1,46 @@
+/* The browser beside a chat: one row with the address, the page, and the bar that says who has it. */
+.browser { position: relative; display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; container: browser / inline-size; }
+.browser-tabs { flex: 0 1 auto; }
+.browser-row { display: flex; flex: none; align-items: center; gap: var(--space-1); min-width: 0; padding: 0 var(--space-3) var(--space-3); }
+
+.browser-address { position: relative; display: flex; flex: 1; align-items: center; gap: var(--space-2); min-width: 0; margin: 0 var(--space-1); }
+.browser-address__warning { display: inline-flex; flex: none; color: var(--status-warning); }
+/* Over what is under the field, so the page does not move for it. */
+.browser-address__problem { color: var(--status-danger); font-size: var(--text-sm); line-height: 1.45; }
+.browser-address:has(.browser-address__problem) { flex-wrap: wrap; }
+
+.browser-empty { flex: 1; justify-content: center; }
+.browser-empty .browser-address { width: min(360px, 80cqi); margin: var(--space-4) auto; }
+.browser-empty__more { display: block; }
+
+/* Over the message field there is as much room as at its sides. */
+.browser[data-size='big'] .browser-page:has(+ .is-empty) { padding-bottom: var(--space-5); }
+/* The page never reaches the edges, so the line that says the agent has it needs no room of its own. */
+.browser-page { display: flex; flex: 1; min-height: 0; padding: var(--space-1) var(--space-3) var(--space-3); }
+.browser-page__place { position: relative; flex: 1; min-width: 0; min-height: 0; border-radius: var(--radius-sm); background: var(--surface-chrome); outline: none; overflow: hidden; }
+/* The page covers the line; the ring stands around it. */
+.browser-page__place:focus-visible { outline: 1px solid var(--focus-line); box-shadow: var(--focus-ring); }
+.browser-page[data-locked] .browser-page__place { outline: 2px solid var(--accent); outline-offset: 1px; }
+.browser-page__still { position: absolute; top: 0; left: 0; max-width: none; user-select: none; -webkit-user-drag: none; }
+.browser-page__still[hidden] { display: none; }
+
+.browser-bar { display: flex; flex: none; align-items: center; gap: var(--space-3); min-width: 0; padding: 0 var(--space-4) var(--space-4); font-size: var(--text-md); }
+/* It says nothing, and stays there for the next thing to say. */
+.browser-bar.is-empty { padding: 0; }
+.browser-bar__words { display: flex; flex: 1; flex-direction: column; min-width: 0; line-height: 1.4; }
+.browser-bar__step { color: var(--text-secondary); font-size: var(--text-sm); }
+.browser-bar__take { border-radius: var(--radius-sm); }
+.browser-bar__take.is-flash { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* A narrow panel: the buttons stand under the words. */
+@container browser (max-width: 419px) {
+  .browser-row__forward { display: none; }
+  .browser-bar { flex-wrap: wrap; }
+  .browser-bar__words { flex-basis: 70%; }
+}
+
+.browser-steps { display: flex; flex-direction: column; gap: var(--space-5); margin: 0; padding: 0; list-style: none; }
+.browser-steps__one { display: flex; gap: var(--space-5); font-size: var(--text-md); line-height: 1.45; }
+.browser-steps__time { flex: none; min-width: 48px; color: var(--text-secondary); font-size: var(--text-sm); font-variant-numeric: tabular-nums; line-height: 1.6; }
+.browser-steps__words { display: flex; flex: 1; flex-direction: column; gap: var(--space-1); min-width: 0; overflow-wrap: anywhere; }
+.browser-steps__more { color: var(--text-secondary); font-size: var(--text-sm); }
+.browser-steps__picture { max-width: 320px; max-height: 200px; margin-top: var(--space-2); border-radius: var(--radius-sm); object-fit: contain; object-position: left; }

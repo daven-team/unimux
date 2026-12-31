@@ -103,8 +103,11 @@ pub(crate) fn recover_queues(dirs: &ChatDirs, index: &ThreadIndex, now_ms: i64) 
 /// Brings the index in line with the queues: it is saved a little later than they are, and earlier builds did not have it.
 fn note_standstills(index: &ThreadIndex, waiting: &HashSet<String>) {
     for id in index.ids() {
-        let (thread, stands) = (ThreadId(id.clone()), waiting.contains(&id).then_some(Standstill::Queue));
-        let known = index.get(&thread).map(|t| t.standstill);
+        let thread = ThreadId(id.clone());
+        let Some(known) = index.get(&thread) else { continue };
+        // One that waits for a free session goes on by itself.
+        let stands = (waiting.contains(&id) && !known.waits_for_place).then_some(Standstill::Queue);
+        let known = Some(known.standstill);
         if known.is_some_and(|known| known != stands && matches!(known, None | Some(Standstill::Queue))) {
             index.update(&thread, |t| t.standstill = stands);
             index.schedule_save();

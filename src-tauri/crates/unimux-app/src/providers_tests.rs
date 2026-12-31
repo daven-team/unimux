@@ -203,6 +203,15 @@ fn the_detector_probes_only_enabled_providers_while_the_feature_is_on() {
 }
 
 #[test]
+fn only_claude_goes_on_with_open_sessions_and_only_when_the_user_chose_so() {
+    let of =
+        |sessions: Value, id: &str| open_sessions_env(&json!({ "settings": { "accountSwitch": { "sessions": sessions } } }), id);
+    assert_eq!(of(json!("continue"), "claude"), Some(("CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG", "1")));
+    assert_eq!((of(json!("continue"), "codex"), of(json!("ask"), "claude"), of(Value::Null, "claude")), (None, None, None));
+    assert_eq!(open_sessions_env(&json!({}), "claude"), None);
+}
+
+#[test]
 fn updates_by_the_cli_unless_the_user_chose_unimux() {
     let claude = registry().get("claude").unwrap();
     assert!(!updates_by_unimux(&json!({}), claude));

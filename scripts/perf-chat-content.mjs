@@ -200,12 +200,12 @@ async function measure(scratch, runs, note) {
           if (way === 'step') {
             await page.evaluate(`(window.__push(${js(id)}, [{ type: 'turnStarted', turnId: ${js(turnId)}, origin: 'user' }, { type: 'itemCompleted', item: ${js(whole)} }]), true)`);
             await sleep(400);
-            await page.evaluate(`(document.querySelector('.chat-live__toggle')?.click(), true)`);
+            await page.evaluate(`(document.querySelector(${js(tid('chat-live-toggle'))})?.click(), true)`);
             await ui.see(`[data-testid="chat-step-toggle-${whole.id}"]`, 'the step');
             await ui.click(`[data-testid="chat-step-toggle-${whole.id}"]`);
-            await ui.see('.chat-step-line__detail', 'what the step holds');
+            await ui.see(`[data-testid="chat-step-toggle-${whole.id}"][aria-expanded="true"]`, 'what the step holds');
             // "Show more" is part of it.
-            await page.evaluate(`(document.querySelector('.chat-step-line__detail .chat-card__more')?.click(), true)`);
+            await page.evaluate(`(document.querySelector(${js(`${tid('chat-output-more')}, ${tidStart('chat-diff-more-')}`)})?.click(), true)`);
           }
           if (way === 'typed') {
             await page.evaluate(`(() => { const el = document.querySelector('textarea[data-testid="chat-composer"]'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(el, ${js(TYPED[name])}); el.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
@@ -215,7 +215,7 @@ async function measure(scratch, runs, note) {
             await ui.see(`[data-testid="approval-card-r-${id}"]`, 'the request');
           }
           await page.evaluate('window.__quiet()');
-          return page.evaluate('({ ms: Math.max(0, ...window.__still.gaps), total: window.__still.gaps.reduce((n, ms) => n + ms, 0), by: window.__still.by.sort((a, b) => b.ms - a.ms)[0] ?? null, nodes: document.querySelectorAll(".chat-list *").length, isThere: !!document.querySelector(".chat-list") })');
+          return page.evaluate(`({ ms: Math.max(0, ...window.__still.gaps), total: window.__still.gaps.reduce((n, ms) => n + ms, 0), by: window.__still.by.sort((a, b) => b.ms - a.ms)[0] ?? null, nodes: document.querySelectorAll(${js(`${tid('chat-list')} *`)}).length, isThere: !!document.querySelector(${js(tid('chat-list'))}) })`);
         };
         try {
           const { isThere, ...one } = await withTimeout(work(), GIVE_UP_MS);

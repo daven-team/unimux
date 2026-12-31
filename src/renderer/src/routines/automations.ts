@@ -3,6 +3,7 @@ import { useMemo } from 'react';
 import type { MessageKey } from '../../../shared/i18n';
 import type { Routine, RoutineView } from '../../../shared/routines';
 import type { Workflow, WorkflowRunState } from '../../../shared/workflows';
+import { withoutClocks } from './canvas/clock';
 import { useRoutineData, useRoutinesOn } from './routineActions';
 
 /** Above the button that lets unimux start agents by itself; the question about an agent's proposal says the same (`WAKES` in `mcp_app/routines.rs`). */
@@ -65,7 +66,7 @@ export function useAutomations(day: string): { items: readonly Automation[] | nu
   const runsFailed = runs.data === null && runs.failed;
   const isRead = runs.data !== null || runsFailed;
   const items = useMemo((): readonly Automation[] | null => (!isRead || !tasks.data || !flows.data ? null : [
-    ...tasks.data.map((routine): Automation => ({ kind: 'task', id: routine.id, projectId: routine.target.projectId, routine })),
+    ...withoutClocks(tasks.data, flows.data).map((routine): Automation => ({ kind: 'task', id: routine.id, projectId: routine.target.projectId, routine })),
     ...flows.data.map((workflow): Automation => ({ kind: 'steps', id: workflow.id, projectId: workflow.projectId, workflow })),
   ]), [isRead, tasks.data, flows.data]);
   return {

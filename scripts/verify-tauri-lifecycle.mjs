@@ -362,7 +362,7 @@ try {
       for (let i = 0; i < 60 && !own; i++) { await sleep(300); own = (await targets()).find((t) => t.url.includes('detached=')) ?? null; }
       if (own) {
         const other = await connectPage(port, { match: own.id });
-        await waitFor(other, `document.readyState === 'complete' && !!document.querySelector('.app')`, 20000, 'the detached window');
+        await waitFor(other, `document.readyState === 'complete' && !!document.querySelector('${tid('detached-window')}')`, 20000, 'the detached window');
         await sleep(3000);
         await other.evaluate(stuck(32000));
         other.close();

@@ -37,6 +37,7 @@ import { normalizeMcpServers } from './mcpServers';
 import { normalizeAppearance } from './appearance';
 import { normalizeVoice } from './voice';
 import { normalizeWebhookPort } from './routines';
+import { normalizeBrowserSearch } from './browserAddress';
 import { fixLibraryIds, libraryOpenOf, normalizeSnippetLibraryFields } from './library';
 import { worktreeUser } from './worktreeUse';
 import type {
@@ -87,7 +88,7 @@ const mapProject = (s: AppState, projectId: string, fn: (p: Project) => Project)
 const mapTab = (s: AppState, projectId: string, tabId: string, fn: (t: Tab) => Tab): AppState =>
   mapProject(s, projectId, (p) => ({ ...p, tabs: p.tabs.map((t) => (t.id === tabId ? fn(t) : t)) }));
 
-type CellInput = { color?: string; model?: string; profileId: string; role?: Cell['role']; name?: string; startupPrompt?: string; worktree?: Worktree; session?: Cell['session']; ssh?: SshCellRef; dir?: string; muted?: true; agentRef?: string };
+type CellInput = { color?: string; model?: string; profileId: string; role?: Cell['role']; name?: string; startupPrompt?: string; worktree?: Worktree; session?: Cell['session']; ssh?: SshCellRef; dir?: string; muted?: true; agentRef?: string; accountGroup?: string };
 
 /** Accent colors handed out to new cells, in order; also used for agents created by a coordinator. */
 export const CELL_COLORS = ['#60a5fa', '#a78bfa', '#34d399', '#fbbf24', '#fb7185', '#22d3ee', '#c084fc', '#a3e635',
@@ -125,6 +126,7 @@ const newCell = (c: CellInput, color?: string): Cell => ({
   ...(c.dir && !c.ssh && !c.worktree ? { dir: c.dir } : {}),
   ...(c.muted ? { muted: true as const } : {}),
   ...(c.agentRef ? { agentRef: c.agentRef } : {}),
+  ...(c.accountGroup ? { accountGroup: c.accountGroup } : {}),
 });
 
 // ── projects ────────────────────────────────────────────────────────────────
@@ -554,6 +556,13 @@ export function repairTab<T extends Tab>(raw: unknown): T | null {
   return { ...raw, name: typeof raw.name === 'string' ? raw.name : '', cells, layout } as unknown as T;
 }
 
+export const MAX_CELL_NOTE = 200;
+/** One line of the user about a cell; undefined when there is none. */
+export const cleanCellNote = (raw: unknown): string | undefined => {
+  const note = typeof raw === 'string' ? raw.trim() : '';
+  return note && note.length <= MAX_CELL_NOTE ? note : undefined;
+};
+
 /** Basic shape check for data loaded from disk; fills in fields added in later versions. */
 export function normalizeState(raw: unknown, platform: AppPlatform = 'win32'): AppState | null {
   if (!raw || typeof raw !== 'object') return null;
@@ -566,14 +575,15 @@ export function normalizeState(raw: unknown, platform: AppPlatform = 'win32'): A
   // A cell's path format override survives only as one of the known values; an SSH reference only as { hostId: string }.
   const cleanCells = (cells: Cell[]) => remapCells(cells).map((c) => {
     // `shell` names the shell of a running terminal: after a restart of the app nothing runs yet.
-    const { pathMode: raw, ssh, shell: _shell, promptQueue: rawQueue, dir: rawDir, ...rest } = c;
+    const { pathMode: raw, ssh, shell: _shell, promptQueue: rawQueue, dir: rawDir, note: rawNote, ...rest } = c;
     const pathMode = normalizePathMode(raw);
     // 1.1.1: the folder a cell starts in survives only as an absolute path.
     const dir = normalizeCellDir(rawDir);
+    const note = cleanCellNote(rawNote);
     const ref = normalizeSshCellRef(ssh);
     // 1.0.9: queued prompts survive a restart, paused: what the user wrote is not sent by itself right after a launch.
     const promptQueue = normalizePromptQueue(rawQueue, true);
-    return { ...rest, ...(pathMode ? { pathMode } : {}), ...(ref ? { ssh: ref } : {}), ...(promptQueue ? { promptQueue } : {}), ...(dir ? { dir } : {}) };
+    return { ...rest, ...(pathMode ? { pathMode } : {}), ...(ref ? { ssh: ref } : {}), ...(promptQueue ? { promptQueue } : {}), ...(dir ? { dir } : {}), ...(note ? { note } : {}) };
   });
   const profiles = (Array.isArray(r.profiles) && r.profiles.length ? r.profiles : d.profiles).filter((p) => !(p.id in RETIRED_PROFILES));
   // 1.3.0 Library: snippet ids unique across both arrays (new ids drawn before the grid id repair below, as the Rust port
@@ -665,6 +675,8 @@ export function normalizeState(raw: unknown, platform: AppPlatform = 'win32'): A
       computerControl: r.settings?.computerControl === false ? false : undefined,
       // 1.3.1: agents may not use the browser beside a chat (written only when false).
       agentBrowser: r.settings?.agentBrowser === false ? false : undefined,
+      // 1.3.1: where its address field searches (absent = DuckDuckGo).
+      browserSearch: normalizeBrowserSearch(r.settings?.browserSearch),
       // 1.3.0: every refresh script of the Dashboard is paused (written only when true).
       dashboardScriptsPaused: r.settings?.dashboardScriptsPaused === true ? true : undefined,
       // 1.3.0: the user turned routines on (written only when true).

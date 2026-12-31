@@ -177,7 +177,7 @@ describe('Settings sections on the primitives', () => {
     const alerts = settings().alerts;
     await set({ alerts: { ...alerts, enabled: true, quietHours: { ...alerts.quietHours, enabled: true, start: '22:00', end: '07:00' } } });
     const box = await show('components/AlertsSettings', 'AlertsSettings', 'alerts');
-    expect(rows(box)).toEqual(['alerts-enabled', 'alert-done', 'alert-attention', 'alert-error', 'alert-volume', 'quiet-enabled']);
+    expect(rows(box)).toEqual(['alerts-enabled', 'sound-pack', 'alert-done', 'alert-attention', 'alert-error', 'alert-volume', 'quiet-enabled']);
     await click(el('#settings-alert-sound-done'));
     await click([...document.querySelectorAll('[role=option]')].find((o) => o.textContent === 'Sygnał systemu')!);
     expect(settings().alerts.events.done.sound).toEqual({ kind: 'system' });
@@ -191,6 +191,96 @@ describe('Settings sections on the primitives', () => {
     expect(box.querySelector('fieldset')!.disabled).toBe(true);
     expect(old(box)).toBe(0);
     expect(await axeViolations(box)).toEqual([]);
+  });
+
+  describe('Powiadomienia: a pack of sounds', () => {
+    const HOME = 'C:\\Users\\ala';
+    const PACKS = `${HOME}\\.config\\dding-dong\\packs`;
+    /** The folders of the computer: the names in each, and the text of its manifest. */
+    let disk: Record<string, { names: string[]; manifest?: string }>;
+    const pickFolder = vi.fn<() => Promise<string | null>>();
+    const events = { 'task.complete': { files: ['complete.wav'] }, 'input.required': { files: ['input.wav'] }, 'task.error': { files: ['error.wav'] } };
+    const pack = (name: string) => ({ names: ['manifest.json', 'complete.wav', 'input.wav', 'error.wav'], manifest: JSON.stringify({ displayName: name, events }) });
+    const file = (folder: string, name: string) => ({ kind: 'file', path: `${folder}\\${name}` });
+    const soundsOf = () => ['done', 'attention', 'error'].map((event) => settings().alerts.events[event].sound);
+    const settle = () => act(async () => { for (let i = 0; i < 5; i++) await new Promise((done) => { setTimeout(done, 0); }); });
+    const options = () => [...document.querySelectorAll('[role=option]')].map((o) => o.textContent);
+    const choose = async (name: string) => {
+      await click(el('#settings-sound-pack'));
+      await click([...document.querySelectorAll('[role=option]')].find((o) => o.textContent === name)!);
+      await settle();
+    };
+    const open = async () => { const box = await show('components/AlertsSettings', 'AlertsSettings', 'alerts'); await settle(); return box; };
+
+    beforeEach(async () => {
+      disk = { [PACKS]: { names: ['moja', 'pusty', 'plik.txt'] }, [`${PACKS}\\moja`]: pack('Moja'), [`${PACKS}\\pusty`]: { names: [] } };
+      previewSound.mockClear().mockResolvedValue(true);
+      pickFolder.mockReset();
+      const { mc } = window as any;
+      mc.pickFolder = pickFolder;
+      mc.localFs = {
+        roots: async () => ({ home: HOME, drives: ['C:\\'] }),
+        list: async (path: string) => {
+          const folder = path.replaceAll('/', '\\');
+          if (!disk[folder]) return { ok: false, error: 'notFound' };
+          return { ok: true, value: { path: folder, truncated: false, entries: disk[folder].names.map((name) => ({ name, path: `${folder}\\${name}`, kind: disk[`${folder}\\${name}`] ? 'dir' : 'file', size: 9 })) } };
+        },
+        readFile: async (path: string) => ({ kind: 'text', text: disk[path.replace(/\\manifest\.json$/, '')].manifest, size: 9, truncated: false }),
+      };
+      const { events: now } = settings().alerts;
+      const off = Object.fromEntries(Object.entries(now).map(([id, event]: [string, any]) => [id, { ...event, sound: { kind: 'off' } }]));
+      await set({ alerts: { ...settings().alerts, enabled: true, events: off } });
+    });
+    afterEach(() => { const { mc } = window as any; delete mc.localFs; delete mc.pickFolder; });
+
+    it('offers those of dding-dong; one click sets the three sounds and plays one', async () => {
+      const box = await open();
+      const trigger = el('#settings-sound-pack');
+      expect(trigger.textContent).toBe('Brak');
+      await click(trigger);
+      expect(options()).toEqual(['Brak', 'Moja', 'Wybierz folder...']);
+      await click(trigger);
+      await choose('Moja');
+      const folder = `${PACKS}\\moja`;
+      expect(soundsOf()).toEqual([file(folder, 'complete.wav'), file(folder, 'input.wav'), file(folder, 'error.wav')]);
+      expect(previewSound.mock.calls).toEqual([['done']]);
+      expect([trigger.textContent, el('#settings-alert-sound-done').textContent]).toEqual(['Moja', 'complete.wav']);
+      expect(await axeViolations(box)).toEqual([]);
+      // A sound of its own for one event: it is the pack no longer.
+      await click(el('#settings-alert-sound-error'));
+      await click([...document.querySelectorAll('[role=option]')].find((o) => o.textContent === 'Sygnał systemu')!);
+      expect(trigger.textContent).toBe('Brak');
+    });
+
+    it('takes a folder from anywhere and still knows it the next time', async () => {
+      disk['D:\\dźwięki'] = pack('Z dysku');
+      pickFolder.mockResolvedValue('D:\\dźwięki');
+      await open();
+      await choose('Wybierz folder...');
+      expect(soundsOf()[0]).toEqual(file('D:\\dźwięki', 'complete.wav'));
+      expect(el('#settings-sound-pack').textContent).toBe('Z dysku');
+      await view!.unmount();
+      await open();
+      expect(el('#settings-sound-pack').textContent).toBe('Z dysku');
+    });
+
+    it('says when a folder has no pack, and changes nothing then or when none was picked', async () => {
+      await open();
+      pickFolder.mockResolvedValueOnce(null).mockResolvedValueOnce(`${PACKS}\\pusty`);
+      await choose('Wybierz folder...');
+      expect(toastRows()).toEqual([]);
+      await choose('Wybierz folder...');
+      expect(toastRows().map((t: any) => t.text)).toEqual(['W tym folderze nie ma paczki dźwięków.']);
+      expect(soundsOf()).toEqual([{ kind: 'off' }, { kind: 'off' }, { kind: 'off' }]);
+      expect(previewSound).not.toHaveBeenCalled();
+    });
+
+    it('has the folder to pick on a computer without dding-dong', async () => {
+      disk = {};
+      await open();
+      await click(el('#settings-sound-pack'));
+      expect(options()).toEqual(['Brak', 'Wybierz folder...']);
+    });
   });
 
   it('Polecenia w komórkach: a command keeps its name, start options and arguments', async () => {
@@ -373,13 +463,19 @@ describe('Settings > Działanie aplikacji', () => {
   let services: any;
   const get = vi.fn(); const setNow = vi.fn();
   const setStart = vi.fn();
+  let displays: object[] = [];
   const open = async (now: object, computer: object = { startWithSystem: false, hasBattery: false, graphicsAtStart: 'on' }) => {
     get.mockResolvedValue(now);
     (window as any).mc.behaviour = { get, set: setNow };
     (window as any).mc.computer = { get: async () => computer, setStartWithSystem: setStart };
+    (window as any).mc.desk = { displays: async () => displays };
     const box = await show('settings/sections/BehaviourSection', 'BehaviourSection', 'behaviour');
     await act(async () => {});
     return box;
+  };
+  const openWith = async (all: object[], now: object) => {
+    displays = all;
+    return open(now).finally(() => { displays = []; });
   };
   const text = (id: string) => el(`[data-settings-row="behaviour.${id}"]`)?.textContent;
 
@@ -404,6 +500,26 @@ describe('Settings > Działanie aplikacji', () => {
     await click(el('#settings-background'));
     expect(setNow.mock.lastCall).toEqual([{ background: false }]);
     expect(await axeViolations(box)).toEqual([]);
+  });
+
+  it('has the displays of the island, and the side and the hiding of the dock', async () => {
+    const box = await openWith([{ name: 'A', width: 1920, height: 1080, isMain: true }, { name: 'B', width: 2560, height: 1440, isMain: false }], {});
+    expect(text('island-screens')).toContain('Na wszystkich ekranach');
+    expect(el('#settings-dock-auto-hide').getAttribute('aria-checked')).toBe('false');
+    setNow.mockResolvedValue({ dock: { autoHide: true } });
+    await click(el('#settings-dock-auto-hide'));
+    await click(el('[data-testid="settings-dock-edge"] [role="radio"]'));
+    expect(setNow.mock.calls).toEqual([[{ dock: { autoHide: true } }], [{ dock: { edge: 'left' } }]]);
+    expect(await axeViolations(box)).toEqual([]);
+    await view!.unmount();
+    // Hidden for an hour it is off until then, and the switch brings it back.
+    await openWith([], { island: { hiddenUntil: Date.now() + 60_000, screens: 'gone' }, dock: { on: false } });
+    expect(text('island-screens')).toContain('Ekran, który jest odłączony');
+    expect(['#settings-island', '#settings-dock'].map((id) => el(id).getAttribute('aria-checked'))).toEqual(['false', 'false']);
+    expect(el<HTMLButtonElement>('#settings-dock-auto-hide').disabled).toBe(true);
+    setNow.mockResolvedValue({});
+    await click(el('#settings-island'));
+    expect(setNow.mock.lastCall).toEqual([{ island: { on: null, hiddenUntil: null } }]);
   });
 
   it('the start with the system says why it does not follow the switch', async () => {
