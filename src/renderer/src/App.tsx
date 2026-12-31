@@ -42,12 +42,7 @@ import { followFontSize } from './terminals/fontSize';
 import { terminals } from './terminals/TerminalManager';
 import { isPermissionAnswer } from '../../shared/permissionAction';
 import { adjacentGridCells } from '../../shared/webglPool';
-// Rarely used screens load on demand: the editor alone (CodeMirror, language packs, Markdown preview) is about a third of the bundle.
-const loadFileEditor = () => import('./components/FileEditor').then((m) => ({ default: m.FileEditor }));
-const loadRedisTab = () => import('./components/redis/RedisTabView').then((m) => ({ default: m.RedisTabView }));
-const loadSftpView = () => import('./components/sftp/SftpView').then((m) => ({ default: m.SftpView }));
-const loadDbTab = () => import('./components/db/DbTabView').then((m) => ({ default: m.DbTabView }));
-const loadNoteTab = () => import('./components/NoteTabView').then((m) => ({ default: m.NoteTabView }));
+import { loadDbTab, loadFileEditor, loadNoteTab, loadRedisTab } from './components/tabScreens';
 import { useFileStore, watchFilesOnDisk } from './files';
 import { cancelReconnectAtStart, initSsh, markReconnectAtStart } from './ssh';
 import { initSftp } from './sftp';
@@ -78,9 +73,12 @@ import { AgentEditorHost } from './catalog/agentEditorHost';
 import { initProviderLimits } from './shell/extraLimits';
 import { followIsland } from './shell/islandSwitch';
 import { showLimits } from './shell/usageActions';
+import { warmParts } from './shell/warmParts';
 import { SIDEBAR_PANELS } from './panelRegistry';
 import { SettingsScreen } from './settings/SettingsScreen';
 import './shell/shell.css';
+
+const loadSftpView = () => import('./components/sftp/SftpView').then((m) => ({ default: m.SftpView }));
 
 let booted = false;
 /** Asked once per renderer (main answers true only to the first renderer load of the app run); a retried boot reuses it. */
@@ -360,7 +358,7 @@ export function App() {
   useEffect(() => {
     if (!ready) return;
     uncoverApp();
-    void openingDone().then(showNewsOnce);
+    void openingDone().then(() => { showNewsOnce(); warmParts(); });
   }, [ready]);
   useEffect(() => {
     if (!ready) return;

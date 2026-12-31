@@ -48,7 +48,7 @@ const listeners: Record<string, Array<(change: any) => void>> = {};
 const start = vi.fn(); const visible = vi.fn(); const read = vi.fn(); const send = vi.fn(); const list = vi.fn(async () => [] as object[]); const rename = vi.fn();
 let providerRows: object[] = [];
 
-const view = (id: string, displayName: string, o: object = {}) => ({ id, displayName, status: 'connected', enabled: true, signedIn: true, agentReady: true, installMethods: [], runningSessions: 0, updatable: true, ...o });
+const view = (id: string, displayName: string, o: object = {}) => ({ id, displayName, status: 'connected', enabled: true, signedIn: true, agentReady: true, runningSessions: 0, updatable: true, ...o });
 const emit = (channel: string, ...args: any[]) => act(async () => { for (const cb of listeners[channel] ?? []) (cb as any)(...args); });
 const upsert = (...threads: object[]) => emit('chat:threads', { upserts: threads, removed: [] });
 

@@ -1,8 +1,12 @@
 // Approximate working / waiting signals for provider TUIs that report no turn end of their own (no hooks, no notify).
 // The terminal manager feeds every output chunk and title change of such a cell through these two checks.
 
-/** CSI, OSC (BEL or ST terminated), DCS / SOS / PM / APC strings, and the other two- or three-byte ESC sequences. */
-const SEQUENCES = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][\s\S]*?(?:\x07|\x1b\\)|\x1b[PX^_][\s\S]*?\x1b\\|\x1b[ -/]*[0-~]/g;
+/**
+ * CSI, OSC (BEL or ST terminated), DCS / SOS / PM / APC strings, and the other two- or three-byte ESC sequences. A string ends
+ * at the next ESC at the latest, as in a terminal: looking for its end through the whole chunk froze the window for seconds
+ * when many of them had none.
+ */
+const SEQUENCES = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\|(?=\x1b))|\x1b[PX^_][^\x1b]*(?:\x1b\\|(?=\x1b))|\x1b[ -/]*[0-~]/g;
 /** A sequence cut off at the end of the chunk (its rest arrives with the next one). */
 const CUT_SEQUENCE = /\x1b(?:\[[0-?]*[ -/]*|\][^\x07\x1b]*|[PX^_][^\x1b]*|[ -/]*)$/;
 /** C0 controls and DEL (tabs, line feeds and carriage returns count as whitespace below). */

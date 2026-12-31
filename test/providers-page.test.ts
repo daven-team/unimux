@@ -7,7 +7,7 @@ import { defaultState, setProviderEnabled, updateSettings } from '../src/shared/
 import { axeViolations, mount, typeInto } from './helpers/dom';
 
 const v = (id: string, enabled: boolean, status: ProviderView['status'], displayName = id): ProviderView =>
-  ({ id, displayName, status, enabled, signedIn: null, agentReady: false, installMethods: [], runningSessions: 0 });
+  ({ id, displayName, status, enabled, signedIn: null, agentReady: false, runningSessions: 0 });
 
 const list = vi.fn<() => Promise<ProviderView[]>>();
 const onDisk = vi.fn<() => Promise<string[]>>();
