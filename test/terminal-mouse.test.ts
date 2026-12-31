@@ -8,6 +8,7 @@ import { PENDING_OUTPUT_CHARS } from '../src/shared/terminalLimits';
 const path = '../src/renderer/src/terminals/TerminalManager';
 let terminals: any;
 const copied: string[] = [];
+let scaleChanged = () => {};
 const sent: Array<{ t: string; id: string; data?: string; rows?: number }> = [];
 const TRACKING = '\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1006h';
 const encoded = (text: string) => Buffer.from(text).toString('base64');
@@ -16,7 +17,7 @@ beforeAll(async () => {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   const mc: Record<string, unknown> = { platform: 'win32', on: () => () => undefined, clipboardWrite: (text: string) => copied.push(text), clipboardRead: async () => 'from the clipboard' };
   vi.stubGlobal('mc', new Proxy(mc, { get: (all, key: string) => all[key] ?? (() => new Promise(() => undefined)) }));
-  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }));
+  vi.stubGlobal('matchMedia', (query: string) => ({ matches: false, addEventListener: (_: string, run: () => void) => { if (query.startsWith('(resolution')) scaleChanged = run; }, removeEventListener() {}, addListener() {}, removeListener() {} }));
   vi.stubGlobal('requestIdleCallback', () => 0);
   ({ terminals } = await import(/* @vite-ignore */ path));
   terminals.port = { postMessage: (m: any) => sent.push(m), onmessage: null, start() {}, close() {} };
@@ -144,4 +145,18 @@ describe('a terminal whose first output is gone', () => {
     expect(sent.filter((m) => m.t === 'replay')).toEqual([{ t: 'replay', id: 'late' }]);
     expect(short.term.modes.mouseTrackingMode).toBe('any');
   });
+});
+
+it('fits the rows again when the scale of the display changes and the box does not', async () => {
+  const [shown, parked] = [open('a'), open('b')];
+  shown.attachedTo = document.body;
+  parked.attachedTo = null;
+  const fitted = vi.spyOn(terminals, 'queueFit').mockImplementation(() => {});
+  for (let times = 1; times <= 2; times++) { // the watch goes on after the first change
+    scaleChanged();
+    await tick(5);
+    expect(fitted.mock.calls.map(([e]: any) => e.id)).toEqual(Array(times).fill('a'));
+  }
+  fitted.mockRestore();
+  shown.attachedTo = null;
 });

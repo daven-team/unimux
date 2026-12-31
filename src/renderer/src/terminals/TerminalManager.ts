@@ -277,6 +277,7 @@ class TerminalManager {
     window.addEventListener('focus', environment);
     window.addEventListener('blur', environment);
     onWindowShown((shown) => { this.setWindowShown(shown); environment(); });
+    this.watchScale();
     onThemeChange(() => this.repaintAll());
     // A shown terminal on the DOM renderer (the pool was short, or its context was lost) asks again once a second; the
     // plan itself limits how often a context moves between cells on screen. Without terminals there is nothing to release,
@@ -1537,6 +1538,18 @@ class TerminalManager {
     e.term.write(`[${y + 1};${to.x + 1}H`); // to the terminal only: nothing reaches the pty
   }
 
+  /**
+   * Another display scale (a window moved to another screen) makes the rows higher or lower while the box of the cell stays as it
+   * is, so no observer of its size tells: the last row was cut off, or a row was missing.
+   */
+  private watchScale(): void {
+    const query = window.matchMedia?.(`(resolution: ${window.devicePixelRatio || 1}dppx)`);
+    query?.addEventListener('change', () => {
+      this.watchScale();
+      // xterm measures its cells again in a listener of its own.
+      setTimeout(() => { for (const e of this.entries.values()) if (e.attachedTo) this.queueFit(e); }, 0);
+    }, { once: true });
+  }
   /** The remainder of a row lies above and below the terminal, not only below it. A shift: the fit does not see it. */
   private spreadRows(e: Entry, height: number): void {
     const cell = (e.term as unknown as { _core?: { _renderService?: { dimensions?: { css?: { cell?: { height?: number } } } } } })._core?._renderService?.dimensions?.css?.cell?.height;
