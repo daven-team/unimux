@@ -50,7 +50,7 @@ pub struct Routine {
     pub thread_id: Option<String>,
     /// The secret of [`Schedule::Webhook`]. Never in a list for a window or an agent ([`Self::without_token`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub hook_token: Option<String>,
+    pub hook_token: Option<HookToken>,
     /// The failed runs in a row.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub failures: u32,
@@ -64,6 +64,25 @@ impl Routine {
     /// Whether 1.3.0 does not know what it is: the file gets version 2 for it.
     pub(crate) fn needs_version_2(&self) -> bool {
         self.schedule == Schedule::Webhook || matches!(self.target, RoutineTarget::Workflow { .. })
+    }
+}
+
+/// See [`Routine::hook_token`]. It never shows up in a log: `{:?}` does not say it.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct HookToken(pub String);
+
+impl std::ops::Deref for HookToken {
+    type Target = str;
+
+    fn deref(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Debug for HookToken {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("HookToken")
     }
 }
 
@@ -199,6 +218,26 @@ pub struct RoutineRun {
     /// Only of a run that an agent started: what the user agreed to for it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agreed: Option<Vec<Agreed>>,
+    /// The user started it and sees how it goes, so it does not count for [`Routine::failures`].
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub by_user: bool,
+    /// What came with the request of a webhook, until the agent has it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub payload: Option<String>,
+    /// The run of a workflow that this one started.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workflow_run_id: Option<String>,
+    /// The runs of the same day that are not kept themselves.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub earlier: Option<EarlierRuns>,
+}
+
+/// See [`RoutineRun::earlier`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct EarlierRuns {
+    pub count: u32,
+    pub failed: u32,
 }
 
 /// A routine or a workflow in which an agent has full access, as it was when the user agreed that an agent sets it off.
@@ -267,6 +306,7 @@ mod tests {
         let r: Routine = serde_json::from_value(whole.clone()).unwrap();
         assert!(r.needs_version_2() && r.target.project_id() == "p");
         assert_eq!(serde_json::to_value(&r).unwrap(), whole);
+        assert!(!format!("{r:?}").contains("secret"), "no log ever has it");
         assert!(!serde_json::to_string(&r.without_token()).unwrap().contains("hookToken"));
     }
 

@@ -84,7 +84,14 @@ pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
         async move {
             let (id, renew): (String, Option<bool>) = (call.arg_as(0)?, call.arg_as(1)?);
             let hook = move |s: &RoutineService| match s.hook(&id, renew == Some(true)) {
-                Ok(at) => json!({ "ok": true, "url": at.url, "command": at.command, "token": at.token }),
+                Ok(at) => {
+                    let mut answer =
+                        json!({ "ok": true, "url": at.url, "command": at.command, "token": at.token, "port": at.port });
+                    if let Some(free) = at.free_port {
+                        answer["freePort"] = json!(free);
+                    }
+                    answer
+                }
                 Err(error) => json!({ "ok": false, "error": error }),
             };
             with_service(&weak, hook).await.map_err(|e| call.fail(e))
@@ -138,7 +145,11 @@ fn register_workflows(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
         async move {
             let id: String = call.arg_as(0)?;
             let workflows = with_service(&weak, |s| s.workflows.clone()).await.map_err(|e| call.fail(e))?;
-            Ok(json!({ "ok": workflows.remove(&id).await }))
+            let removed = workflows.remove(&id).await;
+            if removed {
+                with_service(&weak, move |s| s.remove_clocks(&id)).await.map_err(|e| call.fail(e))?;
+            }
+            Ok(json!({ "ok": removed }))
         }
     });
 

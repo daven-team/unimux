@@ -6043,7 +6043,7 @@
      "optional": true
     }
    ],
-   "returns": "Promise<{ ok: boolean; url?: string; command?: string; token?: string; error?: string }>",
+   "returns": "Promise<HookAnswer>",
    "call": "t.invoke('routines:hook', id, renew)"
   },
   {

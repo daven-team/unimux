@@ -937,6 +937,7 @@ fn end_of(lab: &Lab, thread: &str) -> TurnEnd {
         origin: TurnOrigin::User,
         status: unimux_chat::TurnStatus::Completed,
         last_text: None,
+        has_word: false,
     }
 }
 
@@ -1033,6 +1034,7 @@ async fn a_call_does_not_slip_into_the_next_turn() {
             origin: TurnOrigin::User,
             status: unimux_chat::TurnStatus::Completed,
             last_text: None,
+            has_word: false,
         };
         move || {
             turns.turn_ended(&end);
@@ -1188,6 +1190,7 @@ async fn the_pill_belongs_to_whoever_still_asks_or_acts() {
                     origin: TurnOrigin::User,
                     status: unimux_chat::TurnStatus::Completed,
                     last_text: None,
+                    has_word: false,
                 };
                 Turns(Arc::downgrade(&lab.attended)).turn_ended(&end);
             }

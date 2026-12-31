@@ -56,8 +56,13 @@ pub(crate) fn last_due(routine: &Routine, from_ms: i64, to_ms: i64) -> Option<i6
 
 /// The date of a time in the routine's zone, like "2027-01-04".
 pub(crate) fn local_day(routine: &Routine, at_ms: i64) -> String {
-    let zone = zone(&routine.timezone).unwrap_or(TimeZone::UTC);
-    zone.to_datetime(Timestamp::from_millisecond(at_ms).unwrap_or_default()).date().to_string()
+    day_in(&routine.timezone, at_ms).to_string()
+}
+
+/// The date of a time in the time zone of a routine.
+pub(crate) fn day_in(timezone: &str, at_ms: i64) -> Date {
+    let zone = zone(timezone).unwrap_or(TimeZone::UTC);
+    zone.to_datetime(Timestamp::from_millisecond(at_ms).unwrap_or_default()).date()
 }
 
 /// The time that a clock in the time zone of a routine shows as `text` ("2027-01-04T09:00"). `None` for anything else, also

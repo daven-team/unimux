@@ -1,6 +1,6 @@
 // What the panel on the right holds (shared/rightPanel.ts): the rules of its tabs and of the detail over them, one test a rule.
 import { describe, expect, it } from 'vitest';
-import { ANY_WORK, closeDetail, closeTabs, openTab, rightView, showDetail, type RightDetail, type RightState, type RightWork } from '../src/shared/rightPanel';
+import { ANY_WORK, closeDetail, closeTabs, openTab, pageKey, rightView, showDetail, type RightDetail, type RightState, type RightWork } from '../src/shared/rightPanel';
 
 const chat: RightWork = { tools: true, chat: true, browser: false, sql: false, team: false, library: true };
 const grid: RightWork = { ...chat, chat: false };
@@ -53,6 +53,13 @@ describe('the right panel', () => {
     expect(view(state, chat, 'agent', 'usage', 'usage')).toEqual({ tabs: ['library'], tab: 'library', detail: null, isStart: false, isOpen: true });
     expect(view(state, chat, 'agent', 'settings', 'usage').isOpen).toBe(false);
     expect(view(state)).toMatchObject({ tab: 'files', detail: { id: '1' } });
+  });
+  it('has what a page opened beside that page alone, over the Library that was called back there', () => {
+    const state = showDetail(openTab(closed, 'files'), { ...value(pageKey('workflows')), kind: 'routine' });
+    expect(view(state, chat, 'agent', 'workflows')).toMatchObject({ isOpen: true, tab: null, detail: { kind: 'routine' } });
+    expect(view(state, chat, 'agent', 'workflows', 'workflows')).toMatchObject({ isOpen: true, tab: 'library', detail: { kind: 'routine' } });
+    expect(view(state, chat, 'agent', 'usage').isOpen).toBe(false);
+    expect(view(state)).toMatchObject({ tab: 'files', detail: null });
   });
   it('is put away with its tab and its detail, which stay', () => {
     const state = showDetail(openTab(closed, 'files'), value('agent'));
