@@ -48,6 +48,9 @@ html[data-window-shown='false'] .automation-art { animation-play-state: paused; 
 .automation-form__part { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
 .automation-form__row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-5) var(--space-6); width: 100%; min-width: 0; }
 .automation-form__row > .ui-field { flex: 1 1 130px; }
+.automation-form__model { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); }
+.automation-form__model > .model-field { flex: 1 1 100%; }
+.automation-form__under-box { padding-left: calc(var(--checkbox-size) + var(--space-4)); }
 .automation-form__mono { font-family: var(--font-mono); }
 .automation-night { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-5); }
 /* On a line of its own: above the buttons of a form, under the notice of a pause. */

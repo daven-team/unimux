@@ -72,14 +72,18 @@ export interface RoutineRun {
   reason?: string;
   threadId?: string;
   cellId?: string;
+  /** The run of the workflow it started. */
+  workflowRunId?: string;
   resumeAt?: number;
 }
 
 /** What `routines:list` answers; `nextRuns` are the due times of the next 7 days, at most 50. */
 export interface RoutineView extends Routine { nextRuns: number[]; lastRun: RoutineRun | null }
 
-/** `count`: so many runs of a day in one entry. */
-export interface CalendarEntry { routineId: string; at: number; count?: number; state: 'planned' | RunStatus; runId?: string; threadId?: string }
+/** `count`: so many runs of a day in one entry, `failed` of them without success; `runId` is then the last one. */
+export interface CalendarEntry {
+  routineId: string; at: number; count?: number; failed?: number; state: 'planned' | RunStatus; runId?: string; threadId?: string; workflowRunId?: string;
+}
 /** The longest time one question of the calendar may cover, and the entries it answers. */
 export const CALENDAR_LIMITS = { days: 45, entries: 2000 } as const;
 
@@ -95,9 +99,12 @@ export interface RoutinesApi {
   history(id: string): Promise<RoutineRun[]>;
   /** The runs between two times, the planned ones too (`CALENDAR_LIMITS`). */
   calendar(fromMs: number, toMs: number): Promise<CalendarEntry[]>;
-  /** How to start a routine with a webhook from outside; `renew` makes a new token. `error` is a message key. */
-  hook(id: string, renew?: boolean): Promise<{ ok: boolean; url?: string; command?: string; token?: string; error?: string }>;
+  /** How to start a routine with a webhook from outside; `renew` makes a new token. */
+  hook(id: string, renew?: boolean): Promise<HookAnswer>;
 }
+
+/** `error` is a message key. `freePort`: another program has the port of the address, so nothing answers there; this one is free. */
+export interface HookAnswer { ok: boolean; url?: string; command?: string; token?: string; port?: number; freePort?: number; error?: string }
 
 /** The port of the webhooks while `settings.webhookPort` names none (`DEFAULT_PORT` of `unimux_routines::hook`). */
 export const WEBHOOK_PORT = 47_615;

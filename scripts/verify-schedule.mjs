@@ -126,8 +126,8 @@ async function scheduledRun(run) {
   await run.ui.see(tid('dialog-routine'), 'the editor');
   await run.ui.fill('routine-prompt', PROMPT);
   await run.ui.choose('routine-agent', 'builtin:claude');
-  await run.ui.click(tid('routine-more'));
   await run.ui.fill('routine-name', NAME);
+  await run.ui.click(tid('routine-more'));
   await run.ui.choose('routine-timezone', 'UTC');
   assert((await run.ui.text(tid('automation-wakes')))?.includes('uses your subscription'), 'the dialog does not say what the first one costs');
   const due = Math.ceil((run.now() + EDIT_MS) / MINUTE) * MINUTE;
@@ -150,7 +150,7 @@ async function scheduledRun(run) {
 
   const thread = (await run.page.evaluate('window.mc.chat.list()')).find((t) => t.id === done.threadId);
   assert(thread, 'the thread of the run is not in the list');
-  assert(new RegExp(`^${NAME} \\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}$`).test(thread.title), `the thread is called "${thread.title}"`);
+  assert(thread.title === NAME, `the thread is called "${thread.title}"`);
   assert(thread.automation?.kind === 'routine' && thread.automation.routineId === id && thread.automation.runId === done.id, `the thread came from ${js(thread.automation)}`);
   const turn = readText(join(run.seed.dataDir, 'chat', 'threads', `${thread.id}.jsonl`)).split('\n').filter(Boolean).map((line) => JSON.parse(line).event).find((event) => event.type === 'turnStarted');
   assert(turn?.origin === 'routine', `the turn came from ${js(turn?.origin)}`);
@@ -163,7 +163,7 @@ async function runNow(run, id) {
   await run.ui.click(tid(`routine-run-${id}`));
   await run.status(id, ['running'], 'the run of the button', 30000);
   const runs = await run.completed(id, 2, 'the end of the run of the button');
-  assert(runs.length === 2 && runs[1].threadId !== runs[0].threadId, `the button brought ${js(runs)}`);
+  assert(runs.length === 2 && runs[1].threadId === runs[0].threadId, `the button did not go on in the thread: ${js(runs)}`);
   await waitFor(run.page, `document.querySelectorAll(${js(tidStart('routine-history-run-'))}).length === 2`, 10000, 'both runs in the history');
 }
 

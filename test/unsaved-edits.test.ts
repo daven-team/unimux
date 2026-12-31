@@ -79,11 +79,10 @@ const shown = (active: string | null) => h('div', null, h(Host, { active, pages 
 
 const FORMS = [
   ['workflows', 'automation-new-steps', 'workflow-name', 'workflow-cancel-edit'],
-  ['workflows', 'automation-new-task', 'routine-prompt', 'routine-cancel'],
   ['skills', 'skill-new', 'skill-editor-name', 'skill-editor-cancel'],
   ['mcpServers', 'mcp-server-add', 'mcp-server-name', 'mcp-server-cancel'],
 ] as const;
-/** Both forms of the automations are behind the plus of their page. */
+/** The forms of the automations are behind the plus of their page. */
 async function openForm(add: string): Promise<void> {
   if (add.startsWith('automation-new-')) {
     await click('automation-new');
@@ -143,6 +142,21 @@ describe('a form of a rail view that leaves the front', () => {
     await click(cancel);
     expect($(name)).toBeNull();
     expect($(`rail-view-${view}`)).toBeNull();
+  });
+
+  it('in the right panel steps aside with its page and is back with it, with everything typed', async () => {
+    const { RightPanel } = await load('shell/RightPanel');
+    const inFront = async (id: string) => { await act(async () => store.setUi({ railView: id })); await mounted!.rerender(h('div', null, shown(id), h(RightPanel))); };
+    mounted = await mount(h('div', null, shown('workflows'), h(RightPanel)));
+    await inFront('workflows');
+    await openForm('automation-new-task');
+    await typeInto(field('routine-prompt'), 'typed');
+    await inFront('skills');
+    expect([$('routine-prompt'), $('rail-view-workflows') !== null]).toEqual([null, true]);
+    expect((await updates.currentUpdateWork()).saving).toBe(1);
+    await inFront('workflows');
+    expect(field('routine-prompt').value).toBe('typed');
+    await act(async () => store.setUi({ railView: null }));
   });
 
   it('goes with its view while nothing was typed', async () => {

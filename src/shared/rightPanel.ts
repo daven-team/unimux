@@ -3,7 +3,7 @@
 // and which of them and which detail show. Pure; the state is kept by shell/rightPanelStore.ts.
 
 export type RightTab = 'agent' | 'browser' | HomeTool | 'history' | 'library' | 'team';
-export type RightDetailKind = 'dbValue' | 'dbConnection' | 'redisKey' | 'sshHost' | 'sshKey' | 'sshIdentity' | 'sshKnownHosts' | 'aside';
+export type RightDetailKind = 'dbValue' | 'dbConnection' | 'redisKey' | 'sshHost' | 'sshKey' | 'sshIdentity' | 'sshKnownHosts' | 'aside' | 'routine';
 /** A thing that is new is made in the work, in a tab of the strip (shell/formRegistry.tsx). */
 export type NewFormKind = 'dbConnection' | 'sshHost' | 'sshKey' | 'sshIdentity';
 
@@ -16,6 +16,8 @@ export interface RightDetail {
   title: string;
 }
 export const ANY_WORK = '';
+/** The owner of a detail that belongs to a page (a rail view): it shows beside that page alone. */
+export const pageKey = (page: string): string => `page:${page}`;
 
 export interface RightWork {
   /** The window has the tools: the main one. */
@@ -89,10 +91,15 @@ export interface RightView {
 
 /**
  * What the panel holds. `workKey`: the work in front. `page`: a page that takes the whole width, or null; `pageRight`: the page
- * beside which the user called the panel back, for as long as that page is open: there it has the Library alone.
+ * beside which the user called the panel back, for as long as that page is open: there it has the Library and what the page opened itself.
  */
 export function rightView(state: RightState, work: RightWork, workKey: string, page: string | null, pageRight: string | null): RightView {
-  if (page !== null && pageRight === page && work.library) return { tabs: ['library'], tab: 'library', detail: null, isOpen: true };
+  if (page !== null) {
+    const tabs: RightTab[] = work.library ? ['library'] : [];
+    const tab = pageRight === page && work.library ? 'library' : null;
+    const detail = state.details[pageKey(page)] ?? null;
+    if (tab !== null || detail !== null) return { tabs, tab, detail, isOpen: true };
+  }
   const tabs = tabsFor(work);
   const tab = state.tab !== null && tabs.includes(state.tab) ? state.tab : state.library && tabs.includes('library') ? 'library' : null;
   const detail = state.details[workKey] ?? state.details[ANY_WORK] ?? null;

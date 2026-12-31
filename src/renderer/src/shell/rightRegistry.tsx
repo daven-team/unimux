@@ -67,4 +67,6 @@ export const RIGHT_DETAILS: Record<RightDetailKind, RightDetailEntry> = {
   sshKnownHosts: { load: () => import('../components/ssh/KnownHostsDetail').then((m) => ({ default: m.KnownHostsDetail })) },
   // A side question: `owner` is the work of the chat, `id` its thread.
   aside: { load: () => import('../agent/aside/AsidePanel') },
+  // The form of an automation, drawn by its page (routines/RoutineEditor.tsx).
+  routine: {},
 };
