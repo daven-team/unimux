@@ -1,4 +1,5 @@
 import { useContext } from 'react';
+import { browserStepOf } from '../../../../shared/browserSteps';
 import { controlStepOf, screenOf } from '../../../../shared/control';
 import { useI18n } from '../../i18n';
 import { Badge } from '../../ui/Badge';
@@ -16,9 +17,9 @@ export function ToolCallCard({ entry: { item, streaming } }: CardProps<'toolCall
   const isRefused = useContext(RefusedSteps).has(item);
   const isError = item.isError && !isRefused;
   const asked = questionsOfCall(item);
-  const control = controlStepOf(item);
+  const control = controlStepOf(item) ?? browserStepOf(item);
   if (control) {
-    // The line above says what it did; here is all of what was typed and what the program showed.
+    // The line above says what it did; here is all of what was typed and what the program or the page showed.
     const screen = screenOf(item);
     return (
       <div className="chat-step">

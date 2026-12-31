@@ -51,9 +51,12 @@ function topText(json: string, key: string): string | undefined {
 }
 
 /** Whether a step of a chat is a use of a program: only what unimux runs under this very name (unimux-mcp src/computer.rs, `test/fixtures/control-calls.json`). The arguments may be cut. */
-export function isControl({ server, name, inputSummary }: ToolCall): boolean {
+export const isControl = (item: ToolCall): boolean => callsTool(item, 'computer');
+
+/** The same for one tool of unimux, by its name. */
+export function callsTool({ server, name, inputSummary }: ToolCall, tool: 'computer' | 'browser'): boolean {
   if (server !== 'unimux') return false;
-  return name === 'computer' || name === 'unimux_more' && topText(inputSummary, 'action') === 'call' && topText(inputSummary, 'name') === 'computer';
+  return name === tool || name === 'unimux_more' && topText(inputSummary, 'action') === 'call' && topText(inputSummary, 'name') === tool;
 }
 
 const STEP = /^\{"step":(\{(?:[^"{}]|"(?:[^"\\]|\\.)*")*\})/;
@@ -61,15 +64,20 @@ const STEP = /^\{"step":(\{(?:[^"{}]|"(?:[^"\\]|\\.)*")*\})/;
 const masked = (value: unknown): unknown => (typeof value === 'string' ? maskSecrets(value) : value);
 const text = (value: unknown): string | undefined => (typeof value === 'string' && value.trim() ? value : undefined);
 
-/** What a use of a program did; `null` while it runs and when nothing came back. */
-export function controlStepOf(item: ToolCall): ControlStep | null {
-  if (item.isError || !isControl(item)) return null;
+/** The step at the start of an answer, as it stands there; `null` when none does. */
+export function stepRecord(item: ToolCall): Record<string, unknown> | null {
   try {
-    const step = JSON.parse(STEP.exec(item.resultSummary ?? '')?.[1] ?? 'null') as ControlStep | null;
-    return step && Object.hasOwn(WORDS, step.kind) ? { kind: step.kind, program: text(step.program), element: text(masked(step.element)), text: text(masked(step.text)), ...(step.isUnsure === true && { isUnsure: true }) } : null;
+    return JSON.parse(STEP.exec(item.resultSummary ?? '')?.[1] ?? 'null') as Record<string, unknown> | null;
   } catch {
     return null;
   }
+}
+
+/** What a use of a program did; `null` while it runs and when nothing came back. */
+export function controlStepOf(item: ToolCall): ControlStep | null {
+  if (item.isError || !isControl(item)) return null;
+  const step = stepRecord(item) as ControlStep | null;
+  return step && Object.hasOwn(WORDS, step.kind) ? { kind: step.kind, program: text(step.program), element: text(masked(step.element)), text: text(masked(step.text)), ...(step.isUnsure === true && { isUnsure: true }) } : null;
 }
 
 type Words = (step: { program: string; element: string; text: string }) => StepLabel;
@@ -102,11 +110,14 @@ export function controlLabel(step: ControlStep): StepLabel {
   return ((isNameless && NAMELESS[step.kind]) || WORDS[step.kind])({ program, element, text });
 }
 
-/** What the program showed: the rest of the answer, which may be cut anywhere. */
+/** The fields between the step and the screen: the browser has some (its tab, the address, the title), a program has none. */
+const SCREEN = /^(?:,"(?!screen")\w+":(?:"(?:[^"\\]|\\.)*"|\{(?:[^"{}]|"(?:[^"\\]|\\.)*")*\}|[^"{},]+))*,"screen":"/;
+
+/** What the program or the page showed: the rest of the answer, which may be cut anywhere. */
 export function screenOf(item: ToolCall): string {
   const all = item.resultSummary ?? '';
   const rest = all.slice(STEP.exec(all)?.[0].length ?? 0);
-  const start = /^,"screen":"/.exec(rest);
+  const start = SCREEN.exec(rest);
   if (!start) return '';
   // To the closing quote, or to the last whole sign.
   const found = /^(?:[^"\\]|\\(?:u[\da-fA-F]{4}|[^u]))*/.exec(rest.slice(start[0].length))?.[0] ?? '';

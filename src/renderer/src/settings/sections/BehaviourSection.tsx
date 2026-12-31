@@ -9,6 +9,7 @@ import { Problem } from '../../ui/Problem';
 import type { MessageKey } from '../../../../shared/i18n';
 import type { Behaviour } from '../../../../shared/desk';
 import { readBehaviour, setBehaviour, setStartWithSystem, useBehaviour, useComputer } from '../behaviour';
+import { BrowserSection } from './BrowserSection';
 import { ControlSection } from './ControlSection';
 import { serviceShown, type ServiceId } from '../services';
 
@@ -66,6 +67,7 @@ export function BehaviourSection() {
       island: toggle('island', tr('Wyspa'), tr('Mała pigułka u góry ekranu.'), now.island?.on !== false, (on) => void setBehaviour({ island: { on: on ? null : false } })),
       dock: toggle('dock', tr('Dok agentów'), tr('Twoi agenci przy krawędzi ekranu.'), now.dock?.on !== false, (on) => void setBehaviour({ dock: { on: on ? null : false } })),
     })}
+    {flags.agentBrowser && <BrowserSection />}
     {flags.computerControl && <ControlSection />}
   </>;
 }

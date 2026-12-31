@@ -17,4 +17,9 @@
 /* Inside the tab: the row cuts what stands out of it. */
 .ui-window-tabs__tab:focus-visible, .ui-window-tabs__tab.is-focus { outline: 1px solid var(--focus-line); outline-offset: -1px; box-shadow: var(--focus-ring); }
 
+/* With a button that closes it, which stands over the end of the tab. */
+.ui-window-tabs__closable { position: relative; display: inline-flex; flex: none; min-width: 0; }
+.ui-window-tabs__closable > .ui-window-tabs__tab { padding-right: calc(var(--space-4) + 22px); }
+.ui-window-tabs__close { position: absolute; top: 0; right: var(--space-1); bottom: 0; display: flex; align-items: center; }
+
 @media (prefers-reduced-motion: reduce) { .ui-window-tabs__tab { transition: none; } }

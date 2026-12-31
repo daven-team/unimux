@@ -92,6 +92,7 @@ const NEW_SETTINGS = {
   memberWorktrees: false,
   computerControl: false,
   agentBrowser: false,
+  browserSearch: 'google',
   dashboardScriptsPaused: true,
   routinesEnabled: true,
   webhookPort: 47616,

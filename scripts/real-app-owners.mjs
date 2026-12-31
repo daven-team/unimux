@@ -121,6 +121,7 @@ export const formatBlocked = (groups) => groups.map((g) => `${g.owner} (${g.comm
  */
 export const SCRIPT_PACKAGES = {
   'verify-accounts-ui.mjs': ['A1', 'A2', 'A5'],
+  'verify-account-groups-ui.mjs': ['A2', 'A5'],
   'verify-auto-switch-ui.mjs': ['A2', 'A5'],
   'verify-caption.mjs': ['W1', 'W5'],
   'verify-limits-ui.mjs': ['A5'],

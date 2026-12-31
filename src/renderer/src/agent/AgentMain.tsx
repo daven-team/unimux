@@ -2,6 +2,7 @@
 import { useEffect } from 'react';
 import type { ProviderView } from '../../../shared/providers';
 import { createProject } from '../actions';
+import { useBrowserFeed } from '../browser/browserStore';
 import { useCatalogFeed } from '../catalog/agentFeed';
 import { LazyScreen } from '../components/LazyScreen';
 import { setChatWorktree } from '../git/worktreeInView';
@@ -60,6 +61,7 @@ export function AgentMain() {
   useThreadFeed();
   useCatalogFeed(useProviderFeed());
   useFactsAhead();
+  useBrowserFeed();
   const thread = useThread(useAgentUi((ui) => ui.visibleThreadId)) ?? null;
   const draft = useAgentUi((ui) => ui.draft);
   const isMaking = useAgentUi((ui) => ui.newAgentIn !== null);
