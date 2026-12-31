@@ -63,7 +63,7 @@ describe('a question of unimux in a chat', () => {
     const own = [{ ...options[0], label: 'Utwórz zespół' }, { ...options[1], label: 'Nie' }];
     const ask = await draw({ titleKey: 'Utworzyć zespół {target}?', params: { target: 'Kitchen' }, allowKey: 'Utwórz zespół', denyKey: 'Nie', agents }, own);
     expect([ask.title, ask.text('.chat-request__options button')]).toEqual(['Create the team Kitchen?', ['No', 'Create team']]);
-    expect([ask.text('.team-agent__name'), ask.text('.team-agent__job')]).toEqual([['Baker', 'Cook'], ['Bakes the bread', 'Cooks the soup']]);
+    expect([ask.text('.team-agent .ui-item-title'), ask.text('.team-agent__job')]).toEqual([['Baker', 'Cook'], ['Bakes the bread', 'Cooks the soup']]);
     const [baker, cook] = ask.text('.team-agent__runs');
     expect(baker).toMatch(/Sonnet.*High.*Asks/);
     expect(cook).toMatch(/Codex.*Auto.*MCP servers: files.*Tools: Bash/);

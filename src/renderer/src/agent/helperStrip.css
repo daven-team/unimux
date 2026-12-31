@@ -1,16 +1,9 @@
 /* The agents that work for a chat (HelperStrip.tsx): a line above the message field, which opens to the list. */
 .helper-strip { display: flex; flex: 0 1000 auto; flex-direction: column; box-sizing: border-box; min-height: var(--control-h-sm); font-size: var(--text-md); }
-.helper-strip.is-open { min-height: 70px; padding: var(--space-2); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); }
-.helper-strip__head { display: flex; flex: none; align-items: center; justify-content: space-between; gap: var(--space-4); min-width: 0; }
-.helper-strip__toggle.ui-button { min-width: 0; color: var(--text-secondary); }
+.helper-strip.is-open { min-height: 70px; }
+.helper-strip:not(.is-open) > .helper-strip__toggle { align-self: flex-start; }
+.helper-strip__toggle { max-width: 100%; }
 .helper-strip__toggle > .ui-button__label { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
 .helper-strip__toggle .ui-button__label > span:last-child { overflow: hidden; text-overflow: ellipsis; }
-.helper-strip__list { display: flex; flex-direction: column; max-height: 30vh; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
-.helper-strip__item { display: flex; flex: none; align-items: center; gap: var(--space-1); min-height: 34px; padding-right: var(--space-1); }
-.helper-strip__open.ui-button { flex: 1; justify-content: flex-start; min-width: 0; height: auto; min-height: 34px; padding: 0 var(--space-4); font-weight: var(--weight-regular); text-align: left; }
-.helper-strip__open.ui-button:hover { background: none; }
-/* The list cuts what stands out of it. */
-.helper-strip__open.ui-button:focus-visible { outline-offset: -1px; box-shadow: none; }
-.helper-strip__open > .ui-button__label { display: flex; flex: 1; align-items: center; gap: var(--space-3); min-width: 0; }
-.helper-strip__name { flex: none; max-width: 28ch; overflow: hidden; color: var(--text-primary); text-overflow: ellipsis; white-space: nowrap; }
-.helper-strip__doing { flex: 1; min-width: 0; overflow: hidden; color: var(--text-secondary); text-overflow: ellipsis; white-space: nowrap; }
+.helper-strip__list { display: flex; flex-direction: column; max-height: 30vh; margin: 0; padding: 0 var(--space-2) var(--space-2); overflow-y: auto; list-style: none; }
+.helper-strip__item { display: flex; flex: none; align-items: center; gap: var(--space-1); }

@@ -54,8 +54,8 @@ describe('the line of the agents that work for a chat', () => {
     await change(thread('a', { spawn: { byThreadId: 'me', depth: 1, at: 1 }, status: 'working' }), thread('b', { agentRef: 'unimux:test', spawn: { byThreadId: 'a', depth: 2, at: 2 }, status: 'working' }));
     expect([q('helper-strip-toggle').textContent, q('helper-strip-toggle').getAttribute('aria-expanded'), q('helper-strip-stop-all')]).toEqual(['Working for this chat: 2', 'false', null]);
     await click('helper-strip-toggle');
-    expect([...document.querySelectorAll('.helper-strip__name')].map((el) => el.textContent)).toEqual(['Reviewer', 'Tester']);
-    expect([...document.querySelectorAll('.helper-strip__doing')].map((el) => el.textContent)).toEqual(['Working', 'Working']);
+    expect([...document.querySelectorAll('.helper-strip__item .ui-item-title')].map((el) => el.textContent)).toEqual(['Reviewer', 'Tester']);
+    expect([...document.querySelectorAll('.helper-strip__item .ui-item-value')].map((el) => el.textContent)).toEqual(['Working', 'Working']);
     expect(await axeViolations(mounted.container)).toEqual([]);
     await click('helper-strip-open-b');
     expect(ui.useAgentUi.getState().visibleThreadId).toBe('b');

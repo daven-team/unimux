@@ -4,7 +4,9 @@ import { busyHelpers, isQueuedFor } from '../../../shared/helperTree';
 import { errorText, useI18n } from '../i18n';
 import { toast } from '../ui/Toast';
 import { Button } from '../ui/Button';
+import { Card } from '../ui/Card';
 import { IconButton } from '../ui/IconButton';
+import { ItemButton } from '../ui/Item';
 import { AgentAvatar, AgentAvatarRow } from './AgentAvatar';
 import { moodOf, type AgentSummary } from './agentDirectory';
 import { useAgentsOf } from './cards/HelpersRow';
@@ -30,13 +32,11 @@ function HelperLine({ id, isQueued, agent, onStop }: { id: string; isQueued: boo
   if (!thread) return null;
   const doing = isQueued ? tr('Czeka w kolejce') : thread.waitsForPlace ? tr('Czeka na wolne miejsce') : 'text' in word ? word.text : tr(word.key, word.params);
   return (
-    <li className="ui-row helper-strip__item">
-      <Button variant="ghost" className="helper-strip__open" aria-label={`${tr('Otwórz')}: ${agent.name}, ${doing}`} testId={`helper-strip-open-${id}`} onClick={() => chatHost().openThread(id)}>
-        <AgentAvatar agent={agent} mood={isQueued ? undefined : moodOf([thread], agent)} />
-        <span className="helper-strip__name">{agent.name}</span>
-        <span className="helper-strip__doing">{doing}</span>
-        <StatusMark status={status} threads={[thread]} isSaid />
-      </Button>
+    <li className="helper-strip__item">
+      <ItemButton
+        density="line" iconRight={null} media={<AgentAvatar agent={agent} mood={isQueued ? undefined : moodOf([thread], agent)} />} title={agent.name} value={doing}
+        meta={<StatusMark status={status} threads={[thread]} isSaid />} aria-label={`${tr('Otwórz')}: ${agent.name}, ${doing}`} testId={`helper-strip-open-${id}`} onClick={() => chatHost().openThread(id)}
+      />
       <IconButton icon="stop" size="sm" label={tr('Zatrzymaj: {name}', { name: agent.name })} testId={`helper-strip-stop-${id}`} onClick={onStop} />
     </li>
   );
@@ -65,23 +65,28 @@ function Strip({ threadId, rows }: { threadId: string; rows: readonly Row[] }) {
     }
   }
 
+  const toggle = (
+    <Button
+      variant="ghost" size="sm" className="helper-strip__toggle" iconRight={isOpen ? 'chevron-down' : 'chevron-right'} testId="helper-strip-toggle"
+      aria-expanded={toMain ? undefined : isOpen} onClick={() => (toMain ? toMain(threadId).onClick() : setOpen(!isOpen))}
+    >
+      {!isOpen && <AgentAvatarRow agents={agents.map((agent, i) => ({ ...agent, mood: moodOf([threads[i]], agent) }))} />}
+      <span>{title}</span>
+    </Button>
+  );
+
   return (
     <section className={isOpen ? 'helper-strip is-open' : 'helper-strip'} aria-label={title} data-testid="helper-strip">
-      <div className="helper-strip__head">
-        <Button
-          variant="ghost" size="sm" className="helper-strip__toggle" iconRight={isOpen ? 'chevron-down' : 'chevron-right'} testId="helper-strip-toggle"
-          aria-expanded={toMain ? undefined : isOpen} onClick={() => (toMain ? toMain(threadId).onClick() : setOpen(!isOpen))}
+      {isOpen ? (
+        <Card
+          padding="none" title={toggle}
+          actions={<Button variant="ghost" size="sm" loading={isStopping} testId="helper-strip-stop-all" onClick={() => void stop()}>{tr('Zatrzymaj wszystkich')}</Button>}
         >
-          {!isOpen && <AgentAvatarRow agents={agents.map((agent, i) => ({ ...agent, mood: moodOf([threads[i]], agent) }))} />}
-          <span>{title}</span>
-        </Button>
-        {isOpen && <Button variant="ghost" size="sm" loading={isStopping} testId="helper-strip-stop-all" onClick={() => void stop()}>{tr('Zatrzymaj wszystkich')}</Button>}
-      </div>
-      {isOpen && (
-        <ul ref={list} className="helper-strip__list">
-          {rows.map(([id, isQueued], i) => agents[i] && <HelperLine key={id} id={id} isQueued={isQueued} agent={agents[i]} onStop={() => void stop(id)} />)}
-        </ul>
-      )}
+          <ul ref={list} className="helper-strip__list">
+            {rows.map(([id, isQueued], i) => agents[i] && <HelperLine key={id} id={id} isQueued={isQueued} agent={agents[i]} onStop={() => void stop(id)} />)}
+          </ul>
+        </Card>
+      ) : toggle}
     </section>
   );
 }

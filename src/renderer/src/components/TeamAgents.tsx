@@ -11,8 +11,8 @@ import { visibleText } from '../dashboard/scriptText';
 import { useI18n } from '../i18n';
 import { effortName, modelName } from '../models/modelNames';
 import { useStore } from '../store';
-import { Button } from '../ui/Button';
 import { CodeBox } from '../ui/CodeBox';
+import { ItemButton } from '../ui/Item';
 import './teamAgents.css';
 
 function Agent({ agent }: { agent: AppAskAgent }) {
@@ -30,14 +30,11 @@ function Agent({ agent }: { agent: AppAskAgent }) {
   ].filter(Boolean).join(' \u00B7 ');
   return (
     <li className="team-agent" data-testid={`team-agent-${file}`}>
-      <Button variant="ghost" className="team-agent__line" iconRight={isOpen ? 'chevron-down' : 'chevron-right'} aria-expanded={isOpen} aria-controls={isOpen ? body : undefined} onClick={() => setOpen(!isOpen)}>
-        <AgentAvatar agent={{ provider, builtin: false, face: faceOf(icon, file, description), color: faceColor(color ?? null, null, file) }} size="md" />
-        <span className="team-agent__words">
-          <span className="team-agent__name">{visibleText(name)}</span>
-          {job && <span className="team-agent__job">{visibleText(job)}</span>}
-          <span className="team-agent__runs">{visibleText(runs)}</span>
-        </span>
-      </Button>
+      <ItemButton
+        media={<AgentAvatar agent={{ provider, builtin: false, face: faceOf(icon, file, description), color: faceColor(color ?? null, null, file) }} size="md" />}
+        title={visibleText(name)} description={<>{job && <span className="team-agent__job">{visibleText(job)}</span>}<span className="team-agent__runs">{visibleText(runs)}</span></>}
+        aria-expanded={isOpen} aria-controls={isOpen ? body : undefined} onClick={() => setOpen(!isOpen)}
+      />
       {isOpen && (
         <div id={body} className="team-agent__body">
           <p>{visibleText(description)}</p>
