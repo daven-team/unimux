@@ -274,6 +274,19 @@ async fn a_page_of_this_computer_asks_at_every_level_and_is_let_through_for_this
     assert_eq!(lab.run(&user, Level::Full, open("http://localhost:3000/b")).await, Err(BrowserError::Refused));
 }
 
+/// The engine is told the ports of each chat alone, never those of all.
+#[tokio::test(start_paused = true)]
+async fn two_chats_have_each_their_own_pages_of_this_computer() {
+    let lab = Lab::new();
+    let user = User::says(&[Said::Yes, Said::Yes]);
+    lab.of("t", &user, Level::Full, open("http://localhost:3000/")).await.unwrap();
+    lab.of("u", &user, Level::Full, open("http://localhost:4000/")).await.unwrap();
+    assert_eq!((lab.engine.local_of("t"), lab.engine.local_of("u")), (vec![3000], vec![4000]));
+    assert_eq!(lab.of("u", &User::default(), Level::Full, open("http://localhost:3000/")).await, Err(BrowserError::Refused));
+    lab.of("t", &user, Level::Full, Action::Close { tab: None }).await.unwrap();
+    assert_eq!((lab.engine.local_of("t"), lab.engine.local_of("u")), (vec![], vec![4000]));
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_page_cannot_lead_the_agent_to_this_computer() {
     let lab = Lab::at(SHOP, vec![button("More")]).await;
@@ -374,6 +387,15 @@ async fn another_document_after_the_yes_gets_nothing_of_it() {
 
 // ---- what is sent ----
 
+/// The browser tells of another document a moment after it is there.
+#[tokio::test(start_paused = true)]
+async fn a_document_that_nobody_told_of_yet_gets_no_click_that_was_meant_for_the_one_before() {
+    let lab = Lab::at(SHOP, vec![button("More")]).await;
+    lab.model(0).change(|doc| doc.loader += 1);
+    assert_eq!(lab.run(&User::default(), Level::Full, click(1)).await, Err(BrowserError::ElementGone));
+    assert!(lab.model(0).did().is_empty());
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_form_asks_at_every_level_and_shows_what_was_typed_whole() {
     for level in [Level::Ask, Level::Auto, Level::Full] {
@@ -469,6 +491,22 @@ async fn a_yes_to_a_script_is_for_this_document_these_sites_and_this_turn() {
     assert_eq!(answer_of(&tab, 4), None);
     lab.run(&no, Level::Auto, look()).await.unwrap();
     assert_eq!((no.rules(), answer_of(&tab, 4)), (vec![Rule::Send], Some(false)));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_yes_to_a_script_is_none_for_a_form() {
+    let lab = Lab::at(SHOP, vec![field("Search"), button("More")]).await;
+    let tab = lab.tab(0);
+    let page = tab.clone();
+    *lab.model(0).then.lock() = Some(Arc::new(move |_, what| {
+        let (id, held_as) = if what.starts_with("typed") { (1, Held::Script) } else { (2, Held::Form) };
+        page.emit(held(id, held_as, "https://shop.test/a"));
+    }));
+    let user = User::says(&[Said::Yes, Said::No]);
+    lab.run(&user, Level::Full, type_in(1, "shoes")).await.unwrap();
+    assert_eq!((user.rules(), answer_of(&tab, 1)), (vec![Rule::Send], Some(true)));
+    lab.run(&user, Level::Full, click(2)).await.unwrap();
+    assert_eq!((user.rules().len(), answer_of(&tab, 2)), (2, Some(false)));
 }
 
 #[tokio::test(start_paused = true)]
@@ -714,6 +752,15 @@ async fn a_yes_after_the_end_allows_nothing_in_the_next_turn() {
     let next = User::default();
     assert_eq!(lab.run(&next, Level::Ask, open(SHOP)).await, Err(BrowserError::Refused));
     assert_eq!(next.rules(), [Rule::Visit]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_yes_on_a_computer_that_was_locked_meanwhile_does_nothing() {
+    let lab = Lab::at(SHOP, vec![in_form(button("Send"), SHOP)]).await;
+    let is_locked = lab.is_locked.clone();
+    let user = User::says(&[Said::Yes]).while_asked(move |_| is_locked.store(true, SeqCst));
+    assert_eq!(lab.run(&user, Level::Full, click(1)).await, Err(BrowserError::Unattended));
+    assert!(lab.model(0).did().is_empty());
 }
 
 #[tokio::test(start_paused = true)]
