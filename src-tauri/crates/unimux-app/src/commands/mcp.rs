@@ -347,6 +347,7 @@ pub fn stop() {
 }
 
 pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
+    crate::attended::start(ctx);
     crate::control::start(ctx);
     register_control(r, ctx);
     let s = service(ctx);

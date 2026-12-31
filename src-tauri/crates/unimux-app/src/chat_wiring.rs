@@ -76,8 +76,8 @@ fn ensure_made(ctx: &Arc<AppContext>, make: impl FnOnce() -> Arc<ChatService>) -
             chat.observe(crate::routines::RunObserver::new(ctx));
             chat.observe(crate::mcp_app::pause::TurnObserver::new(ctx));
             chat.observe(Arc::new(DeskSigns(ctx.desk.clone())));
-            if let Some(control) = crate::control::of(ctx) {
-                control.follow_chats(&chat);
+            if let Some(attended) = crate::attended::of(ctx) {
+                attended.follow_chats(&chat);
             }
             chat.startup_sweep();
             crate::saved_data::tell_threads(ctx, chat.index_damage());
@@ -490,8 +490,8 @@ impl ChatDeps for AppChatDeps {
         if let Some(tools) = crate::commands::mcp::app_tools() {
             tools.forget_promises(&thread.0);
         }
-        if let Some(control) = self.ctx.upgrade().and_then(|ctx| crate::control::of(&ctx)) {
-            control.chat_rests(&thread_key(&thread.0));
+        if let Some(attended) = self.ctx.upgrade().and_then(|ctx| crate::attended::of(&ctx)) {
+            attended.chat_rests(&thread_key(&thread.0));
         }
     }
 
