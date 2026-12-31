@@ -214,15 +214,12 @@ pub fn spawn_piped(program: &Program, options: &PipedOptions) -> Result<PipedChi
         let job = crate::job::Job::new_kill_on_close().map_err(ExecError::Io)?;
         let mut child = tokio::process::Command::from(cmd).spawn().map_err(spawn_error)?;
         let assigned = match child.raw_handle() {
-            Some(handle) => job.assign_raw(handle),
+            Some(handle) => job.assign_raw(handle).and_then(|()| crate::job::resume_process(handle)),
             None => Err(io::Error::other("the child has no process handle")),
         };
         if let Err(e) = assigned {
             let _ = child.start_kill();
             return Err(ExecError::Io(e));
-        }
-        if let Some(pid) = child.id() {
-            crate::job::resume_process(pid);
         }
         (child, TreeGuard { job, killed: false })
     };
