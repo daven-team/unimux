@@ -178,6 +178,11 @@ describe('the row of the agents a chat started', () => {
     expect([pictures().length, document.querySelectorAll('.chat-work .chat-step__pictures img').length]).toEqual([0, 1]);
   });
 
+  it('says of one that was stopped that it was, also with something unread', async () => {
+    await change(helper('a', { stopped: true, unread: 1 }), helper('b', { unread: 1 }), helper('c', { stopped: true, status: 'working' }));
+    expect(said()).toEqual(['Reviewer:Stopped', 'Reviewer:Done', 'Reviewer:Working']);
+  });
+
   it('shows three of many, first those that wait or work, and the others on a click', async () => {
     await change(...['a', 'b', 'c', 'd'].map((id) => helper(id)), helper('e', { status: 'working' }));
     expect(said()).toHaveLength(4);

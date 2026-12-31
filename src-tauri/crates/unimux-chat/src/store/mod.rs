@@ -313,6 +313,7 @@ pub(crate) mod test_support {
             unseen_failure: None,
             failure: None,
             standstill: None,
+            stopped: false,
             cost_usd: None,
             cost_partial: false,
             tokens: None,
