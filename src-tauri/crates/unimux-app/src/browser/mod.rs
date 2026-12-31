@@ -19,7 +19,9 @@ use serde_json::{Value, json};
 use tauri::Manager;
 use tokio_util::sync::CancellationToken;
 use unimux_browser::storage::Folders;
-use unimux_browser::{Action, Actor, Ask, BrowserError, Browsers, Call, Engine, Files, Heard, Level, Options, Outcome, Over, Ticket};
+use unimux_browser::{
+    Action, Actor, Ask, BrowserError, Browsers, Call, Engine, Files, Heard, Level, Options, Outcome, Over, Ticket,
+};
 use unimux_core::features::FeatureId;
 use unimux_ipc::{Events, Scope};
 use unimux_mcp::approval::thread_of;

@@ -157,6 +157,15 @@ impl World {
         Ok(answer["result"]["value"].take())
     }
 
+    /// Waits until the document was drawn, a second at most: before that the browser throws clicks and keys away.
+    pub async fn drawn(&self) -> Result<(), CdpError> {
+        let params = json!({
+            "objectId": self.object, "functionDeclaration": CALL, "returnByValue": true, "awaitPromise": true,
+            "arguments": [{ "value": "drawn" }, { "value": [] }],
+        });
+        self.cdp.call(&self.frame.session, "Runtime.callFunctionOn", params).await.map(drop)
+    }
+
     /// The same without an answer, sent when this returns.
     pub fn send(&self, name: &str) {
         let params = json!({

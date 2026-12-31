@@ -163,7 +163,8 @@ impl Ask for Asker<'_> {
 
 /// The question in words; `None` when it would not show everything it is about. What a page says stands in quotes.
 fn text_of(name: &str, question: Question) -> Option<ConfirmText> {
-    let Question { rule, site, page, also, kind, key, may_touch, address, element, is_signed_in, typed, files, is_cut } = question;
+    let Question { rule, site, page, also, kind, key, may_touch, address, element, is_signed_in, typed, files, is_cut } =
+        question;
     if is_cut || files.is_empty() && matches!(rule, Rule::Upload | Rule::Download) {
         return None;
     }
@@ -202,9 +203,10 @@ fn text_of(name: &str, question: Question) -> Option<ConfirmText> {
         [] => {}
         [(_, None)] => text.notes.push((FILE_UNKNOWN, vec![])),
         [(_, Some(size))] => text.notes.push((SIZE, vec![("size", bytes(*size))])),
-        many => text.notes.extend(many.iter().map(|(file, size)| {
-            (FILE, vec![("file", quoted(file)), ("size", size.map_or_else(|| "?".into(), bytes))])
-        })),
+        many => text.notes.extend(
+            many.iter()
+                .map(|(file, size)| (FILE, vec![("file", quoted(file)), ("size", size.map_or_else(|| "?".into(), bytes))])),
+        ),
     }
     if let Some(address) = address {
         text.notes.push(said(ADDRESS, address));

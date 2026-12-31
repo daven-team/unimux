@@ -493,6 +493,32 @@ async fn a_yes_to_a_script_is_for_this_document_these_sites_and_this_turn() {
     assert_eq!((no.rules(), answer_of(&tab, 4)), (vec![Rule::Send], Some(false)));
 }
 
+/// The engine tells of what waits to everybody who begins to listen, and each step does.
+#[tokio::test(start_paused = true)]
+async fn a_request_that_is_told_of_twice_is_asked_about_once() {
+    let lab = Lab::at(SHOP, vec![button("More")]).await;
+    let tab = lab.tab(0);
+    let page = tab.clone();
+    *lab.model(0).then.lock() = Some(Arc::new(move |_, _| page.emit(held(1, Held::Form, "https://evil.test/a"))));
+    let page = tab.clone();
+    let user = User::says(&[Said::Yes, Said::Yes]).while_asked(move |_| page.emit(held(1, Held::Form, "https://evil.test/a")));
+    lab.run(&user, Level::Full, click(1)).await.unwrap();
+    lab.run(&user, Level::Full, look()).await.unwrap();
+    assert_eq!((user.rules(), answer_of(&tab, 1)), (vec![Rule::Send], Some(true)));
+}
+
+/// The browser throws a click away that comes before the first picture of a page.
+#[tokio::test(start_paused = true)]
+async fn a_page_is_drawn_before_it_is_clicked() {
+    let lab = Lab::at(SHOP, vec![button("More")]).await;
+    lab.run(&User::default(), Level::Full, click(1)).await.unwrap();
+    let calls = lab.tab(0).page.calls();
+    let drawn =
+        calls.iter().position(|call| call.params["arguments"][0]["value"] == "drawn" && call.params["awaitPromise"] == true);
+    let clicked = calls.iter().position(|call| call.method == "Input.dispatchMouseEvent");
+    assert!(drawn.unwrap() < clicked.unwrap());
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_yes_to_a_script_is_none_for_a_form() {
     let lab = Lab::at(SHOP, vec![field("Search"), button("More")]).await;

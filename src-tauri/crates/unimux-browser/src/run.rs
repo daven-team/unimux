@@ -1033,6 +1033,11 @@ impl Browsers {
         number: Option<u32>,
         way: Way<'_>,
     ) -> Result<(), BrowserError> {
+        // Before the element is looked at, so that nothing comes between that look and the act.
+        if matches!(way, Way::Click { .. } | Way::Press(_)) {
+            let frames = page.frames().await.map_err(why)?;
+            page.world(&frames[0]).await.map_err(why)?.drawn().await.map_err(why)?;
+        }
         let mut agreed: Option<String> = None;
         let mut asked = 0;
         for _ in 0..MAX_ASKED + MAX_TRIES {

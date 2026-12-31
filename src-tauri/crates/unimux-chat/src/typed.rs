@@ -266,8 +266,7 @@ const BROWSER_CHOICES: [(&str, &[&str]); 4] = [
     ("to", &["back", "forward", "reload"]),
     ("reason", &["signIn", "code", "payment", "captcha", "other"]),
 ];
-const BROWSER_COUNTS: [&str; 10] =
-    ["tab", "element", "page", "pages", "seconds", "double", "replace", "newTab", "whole", "gone"];
+const BROWSER_COUNTS: [&str; 10] = ["tab", "element", "page", "pages", "seconds", "double", "replace", "newTab", "whole", "gone"];
 /// Longer is no word of a call, and no number of a window.
 const LONGEST_WORD: usize = 80;
 

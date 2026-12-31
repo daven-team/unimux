@@ -534,6 +534,10 @@
     look: (from) => { next = Math.max(next, from); const seen = look(); return { ...seen, next }; },
     facts, point, isPressed, focus, keyboard, isAtKeyboard, hasKeyboard: () => run(document, 'hasFocus'), put, choose, scroll, has, cover, uncover, place,
     size: () => ({ width: innerWidth, height: innerHeight, pixels: devicePixelRatio, x: scrollX, y: scrollY, whole: read(read(document, 'documentElement'), 'scrollHeight') }),
+    drawn: () => new Promise((done) => {
+      setTimeout(done, 1000);
+      requestAnimationFrame(() => requestAnimationFrame(() => done()));
+    }),
     closedHosts, host: (i) => hosts[i], coverOne, element: (number) => { const el = one(number); return el && (labelled(el) ?? el); },
     adopt: (host, root) => { hidden.set(host, root); watch(root); },
   };

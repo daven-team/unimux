@@ -494,6 +494,9 @@ impl Browsers {
     /// The page wants to send something or to go somewhere. What needs nobody goes on at once, the rest waits for the next moment
     /// in which the agent does something: only then is there somebody to ask.
     fn held(&self, chat: &Chat, page: &Page, id: u64, what: Held, url: String) {
+        if page.is_asked(id) {
+            return;
+        }
         let site = Url::parse(&url).ok().and_then(|url| Site::of(&url));
         let need = match site {
             // The user has it, and nothing is held for them.

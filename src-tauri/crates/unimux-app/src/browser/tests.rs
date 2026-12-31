@@ -96,7 +96,11 @@ impl Lab {
         let is_locked = Arc::<AtomicBool>::default();
         let locked = is_locked.clone();
         let seen = Arc::<Seen>::default();
-        let parts = Parts { engine: Some(engine.clone()), is_locked: Arc::new(move || locked.load(SeqCst)), events: Arc::new(Events::new(seen.clone())) };
+        let parts = Parts {
+            engine: Some(engine.clone()),
+            is_locked: Arc::new(move || locked.load(SeqCst)),
+            events: Arc::new(Events::new(seen.clone())),
+        };
         let browser = BrowserService::install(&ctx, parts);
         let factory = ScriptedFactory::new(AdapterCaps::all());
         let deps = Arc::new(FakeDeps::default().with_project_root("p", &project));
@@ -403,8 +407,14 @@ async fn files_come_from_the_project_and_from_what_the_user_attached() {
         std::fs::write(outside.path().join(name), "b").unwrap();
     }
     let photo = outside.path().join("photo.jpg");
-    let attachment =
-        Attachment { kind: AttachmentKind::Path, path: photo.display().to_string(), mime: None, media: None, small: None, copy: None };
+    let attachment = Attachment {
+        kind: AttachmentKind::Path,
+        path: photo.display().to_string(),
+        mime: None,
+        media: None,
+        small: None,
+        copy: None,
+    };
     lab.factory.push_turn(vec![ScriptStep::Hold]);
     let written = UserInput { text: "send it".into(), attachments: vec![attachment], ..Default::default() };
     let id = ThreadId(MINE.into());

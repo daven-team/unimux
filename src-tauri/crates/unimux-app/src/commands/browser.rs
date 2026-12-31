@@ -53,7 +53,15 @@ impl Shown {
         };
         let [x, y, width, height] = pixels(self.rect.as_ref()?);
         let holes = self.holes.iter().map(pixels).filter(|[_, _, width, height]| *width > 0 && *height > 0).collect();
-        (width > 0 && height > 0).then(|| Place { x, y, width, height, scale, radius: (self.radius * scale).round() as i32, holes })
+        (width > 0 && height > 0).then(|| Place {
+            x,
+            y,
+            width,
+            height,
+            scale,
+            radius: (self.radius * scale).round() as i32,
+            holes,
+        })
     }
 }
 

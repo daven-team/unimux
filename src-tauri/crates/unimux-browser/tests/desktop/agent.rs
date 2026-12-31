@@ -17,17 +17,25 @@ use unimux_browser::{
 use super::stage::{Check, Own, Stage, run_in};
 
 pub const ALL: &[(&str, Check)] = &[
-    ("an_agent_orders_in_a_shop_and_the_order_waits_for_the_user", |stage| Box::pin(an_agent_orders_in_a_shop_and_the_order_waits_for_the_user(stage))),
+    ("an_agent_orders_in_a_shop_and_the_order_waits_for_the_user", |stage| {
+        Box::pin(an_agent_orders_in_a_shop_and_the_order_waits_for_the_user(stage))
+    }),
     ("a_script_that_sends_what_was_typed_waits_too", |stage| Box::pin(a_script_that_sends_what_was_typed_waits_too(stage))),
     ("enter_in_a_field_is_the_button_of_its_form", |stage| Box::pin(enter_in_a_field_is_the_button_of_its_form(stage))),
-    ("passwords_codes_and_cards_are_never_typed_and_never_told", |stage| Box::pin(passwords_codes_and_cards_are_never_typed_and_never_told(stage))),
+    ("passwords_codes_and_cards_are_never_typed_and_never_told", |stage| {
+        Box::pin(passwords_codes_and_cards_are_never_typed_and_never_told(stage))
+    }),
     ("a_button_that_became_another_one_is_not_pressed", |stage| Box::pin(a_button_that_became_another_one_is_not_pressed(stage))),
     ("a_button_under_something_else_is_not_pressed", |stage| Box::pin(a_button_under_something_else_is_not_pressed(stage))),
     ("what_a_page_says_stays_the_words_of_a_page", |stage| Box::pin(what_a_page_says_stays_the_words_of_a_page(stage))),
-    ("a_link_to_a_new_site_waits_for_the_user_also_behind_a_redirect", |stage| Box::pin(a_link_to_a_new_site_waits_for_the_user_also_behind_a_redirect(stage))),
+    ("a_link_to_a_new_site_waits_for_the_user_also_behind_a_redirect", |stage| {
+        Box::pin(a_link_to_a_new_site_waits_for_the_user_also_behind_a_redirect(stage))
+    }),
     ("a_page_in_a_new_window_is_asked_about_too", |stage| Box::pin(a_page_in_a_new_window_is_asked_about_too(stage))),
     ("no_link_leads_to_this_computer", |stage| Box::pin(no_link_leads_to_this_computer(stage))),
-    ("a_frame_and_a_closed_part_of_a_page_are_read_and_used", |stage| Box::pin(a_frame_and_a_closed_part_of_a_page_are_read_and_used(stage))),
+    ("a_frame_and_a_closed_part_of_a_page_are_read_and_used", |stage| {
+        Box::pin(a_frame_and_a_closed_part_of_a_page_are_read_and_used(stage))
+    }),
     ("files_go_out_and_come_in_only_with_a_yes", |stage| Box::pin(files_go_out_and_come_in_only_with_a_yes(stage))),
     ("an_agent_scrolls_waits_and_goes_back", |stage| Box::pin(an_agent_scrolls_waits_and_goes_back(stage))),
     ("where_the_user_is_signed_in_the_agent_asks", |stage| Box::pin(where_the_user_is_signed_in_the_agent_asks(stage))),
@@ -181,7 +189,9 @@ impl Chat {
 async fn an_agent_orders_in_a_shop_and_the_order_waits_for_the_user(stage: Stage) {
     let chat = Chat::new(&stage, Level::Full, Said::No);
     let seen = chat.open("http://shop.test/").await;
-    for words in ["# Shop", "\"Search\"", "\"E-mail\"", "\"Notes\"", "list \"Size\" = \"Small\"", "I accept the terms", "\"Buy now\""] {
+    for words in
+        ["# Shop", "\"Search\"", "\"E-mail\"", "\"Notes\"", "list \"Size\" = \"Small\"", "I accept the terms", "\"Buy now\""]
+    {
         assert!(seen.screen.contains(words), "no {words} in:\n{}", seen.screen);
     }
     chat.write("E-mail", "ann@example.com").await.unwrap();
@@ -321,7 +331,8 @@ async fn a_page_in_a_new_window_is_asked_about_too(stage: Stage) {
     chat.open("http://shop.test/links").await;
     chat.asked();
     chat.says(Said::No);
-    let stranger = "document.body.insertAdjacentHTML('afterbegin', '<a target=\"_blank\" href=\"http://bank.test/\">Our partner</a>')";
+    let stranger =
+        "document.body.insertAdjacentHTML('afterbegin', '<a target=\"_blank\" href=\"http://bank.test/\">Our partner</a>')";
     chat.in_page(stranger).await;
     let began = Instant::now();
     let done = chat.click("Our partner").await;
@@ -344,7 +355,14 @@ async fn a_page_in_a_new_window_is_asked_about_too(stage: Stage) {
 async fn no_link_leads_to_this_computer(stage: Stage) {
     let chat = Chat::new(&stage, Level::Full, Said::Yes);
     chat.open("http://shop.test/links").await;
-    for link in ["This computer by a redirect", "\"This computer\"", "A file by a redirect", "\"A file\"", "The browser itself", "A page of an app"] {
+    for link in [
+        "This computer by a redirect",
+        "\"This computer\"",
+        "A file by a redirect",
+        "\"A file\"",
+        "The browser itself",
+        "A page of an app",
+    ] {
         _ = chat.click(link).await;
         chat.open("http://shop.test/links").await;
     }

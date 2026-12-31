@@ -138,8 +138,14 @@ fn each_question_says_what_it_is_about() {
     assert_eq!(signed(StepKind::Typed, none), format!("Claude wants to type a text {end}"));
     assert_eq!(signed(StepKind::Chosen, none), format!("Claude wants to choose an option {end}"));
     assert_eq!(signed(StepKind::Pressed, none), format!("Claude wants to press something without a name {end}"));
-    assert_eq!(signed(StepKind::Pressed, |question| question.element = Some("Like".into())), format!("Claude wants to press “Like” {end}"));
-    assert_eq!(signed(StepKind::Keyed, |question| question.key = Some(Key::Space)), format!("Claude wants to press the Space key {end}"));
+    assert_eq!(
+        signed(StepKind::Pressed, |question| question.element = Some("Like".into())),
+        format!("Claude wants to press “Like” {end}")
+    );
+    assert_eq!(
+        signed(StepKind::Keyed, |question| question.key = Some(Key::Space)),
+        format!("Claude wants to press the Space key {end}")
+    );
     let sent = on(Rule::Submit, StepKind::Pressed, |question| {
         question.element = Some("Next".into());
         question.page = Some(site("https://shop.example/"));
@@ -159,7 +165,10 @@ fn each_question_says_what_it_is_about() {
         question.files = files.iter().map(|(name, size)| (name.to_string(), *size)).collect();
         in_words(&text_of("Claude", question).unwrap())
     };
-    assert_eq!(files(Rule::Upload, &[("a.txt", Some(5))]), ["Claude wants to send the file “a.txt” to a.example", "File size: 5 B"]);
+    assert_eq!(
+        files(Rule::Upload, &[("a.txt", Some(5))]),
+        ["Claude wants to send the file “a.txt” to a.example", "File size: 5 B"]
+    );
     assert_eq!(
         files(Rule::Upload, &[("a.txt", Some(5)), ("b", Some(2048))]),
         ["Claude wants to send files to a.example (number of files: 2)", "File “a.txt” (5 B)", "File “b” (2 KB)"]

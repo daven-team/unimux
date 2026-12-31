@@ -1,6 +1,6 @@
 //! One tab of a chat: what is known of its document, what the agent typed there, and what waits for the user.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -86,6 +86,8 @@ pub struct Now {
     /// `None`: the user has the page.
     pub held: Option<Hold>,
     pub waiting: Vec<Waiting>,
+    /// The requests the user is or was asked about: the engine tells of one again as long as it has no answer.
+    asked: HashSet<u64>,
     /// Where the page may not send any more in this turn.
     pub refused: Vec<Site>,
     pub dialog: Option<Dialog>,
@@ -120,6 +122,7 @@ impl Page {
             // The engine gives a page that another one opened the same hold.
             held: opener.and_then(|opener| opener.now.lock().held),
             waiting: Vec::new(),
+            asked: HashSet::new(),
             refused: Vec::new(),
             dialog: None,
             files: HashMap::new(),
@@ -235,10 +238,17 @@ impl Page {
         Ok(world)
     }
 
+    /// Whether this request was told of before and has its question.
+    pub fn is_asked(&self, id: u64) -> bool {
+        self.now.lock().asked.contains(&id)
+    }
+
     pub fn wait_for_user(&self, what: What, most: usize) {
+        let request = if let What::Request { id, .. } = what { Some(id) } else { None };
         let waiting = Waiting::new(self.tab.clone(), what);
         let mut now = self.now.lock();
         if now.waiting.len() < most {
+            now.asked.extend(request);
             now.waiting.push(waiting);
         } else {
             drop(now);
