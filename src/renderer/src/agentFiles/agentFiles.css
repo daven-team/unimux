@@ -1,0 +1,84 @@
+/* The page Files: on the left where to look, on the right the files as rows or as tiles. The rows are placed by FileList.tsx, which
+   knows their heights. The queries ask the page (ui/PageFrame.css). */
+.agent-files__columns { display: grid; grid-template-columns: 216px minmax(0, 1fr); gap: var(--space-8); align-items: start; }
+
+.agent-files__nav { position: sticky; top: var(--space-6); display: flex; flex-direction: column; gap: var(--space-1); max-height: calc(100vh - var(--titlebar) - var(--space-8) * 3); margin-left: calc(-1 * var(--space-4)); overflow-y: auto; }
+.agent-files__nav > * { flex: none; }
+.agent-files__nav-head { display: flex; align-items: center; justify-content: space-between; min-height: var(--control-h-sm); margin-top: var(--space-5); padding: 0 var(--space-1) 0 var(--space-4); }
+.agent-files__nav-head h2 { margin: 0; color: var(--text-secondary); font-size: var(--text-sm); font-weight: var(--weight-medium); }
+.agent-files__inside { --item-step: 16px; }
+.agent-files__inside--deep { --item-step: 32px; }
+
+.agent-files__main { display: flex; flex-direction: column; gap: var(--space-5); min-width: 0; }
+.agent-files__bar { display: flex; align-items: center; gap: var(--space-4); min-width: 0; }
+.agent-files__search { flex: 1 1 200px; min-width: 0; }
+.agent-files__bar > .agent-files__place { display: none; }
+.agent-files__remarks { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-2) var(--space-6); color: var(--text-secondary); font-size: var(--text-sm); }
+.agent-files__remarks p { margin: 0; }
+
+.agent-files__list { position: relative; }
+.agent-files__group { position: absolute; right: 0; left: 0; display: flex; align-items: flex-end; box-sizing: border-box; margin: 0; padding: 0 0 var(--space-3); color: var(--text-secondary); font-size: var(--text-sm); font-weight: var(--weight-medium); }
+.agent-files__line { position: absolute; right: 0; left: 0; }
+.agent-files__list--tiles > .agent-files__line { display: grid; gap: var(--space-5); padding-bottom: var(--space-5); box-sizing: border-box; }
+
+/* The name is the button, and its area is the whole entry. */
+.agent-files__entry { position: relative; }
+.agent-files__entry .agent-files__open { display: block; max-width: 100%; outline: none; box-shadow: none; color: inherit; font-weight: var(--weight-medium); text-align: start; }
+.agent-files__entry .agent-files__open:hover:not(:disabled) { text-decoration: none; }
+.agent-files__open::after { position: absolute; inset: 0; content: ''; }
+.agent-files__open > .ui-button__label { display: block; }
+.agent-files__entry:has(.agent-files__open:focus-visible) { outline: 1px solid var(--focus-line); outline-offset: -1px; box-shadow: var(--focus-ring); }
+.agent-files__entry--row { display: flex; align-items: center; gap: var(--space-5); height: 100%; margin-inline: calc(-1 * var(--space-4)); padding: 0 var(--space-4); }
+.agent-files__entry--tile { overflow: hidden; }
+/* TILE_H of FileList.tsx without the gap under a line and the border of the card. */
+.agent-files__tile { display: flex; flex-direction: column; height: 174px; }
+.agent-files__entry--tile:hover { --glyph-fill: var(--surface-hover); }
+
+.agent-files__thumb { display: grid; flex: none; place-items: center; width: 32px; height: 32px; border-radius: var(--radius-sm); overflow: hidden; }
+.agent-files__thumb.is-picture { background: var(--surface-field); }
+.agent-files__thumb img { width: 100%; height: 100%; object-fit: cover; }
+.agent-files__entry--tile .agent-files__thumb { width: 100%; height: 116px; border-radius: 0; background: var(--glyph-fill, var(--surface-field)); }
+.agent-files__entry--tile .agent-files__thumb svg, .agent-files__large-icon svg { width: 32px; height: 32px; }
+
+.agent-files__words { display: flex; flex: 1 1 0; flex-direction: column; align-items: flex-start; gap: var(--space-1); min-width: 0; }
+.agent-files__from { max-width: 100%; overflow: hidden; color: var(--text-secondary); font-size: var(--text-sm); text-overflow: ellipsis; white-space: nowrap; }
+.agent-files__entry.is-lost .agent-files__open { color: var(--text-secondary); }
+.agent-files__facts { display: flex; flex: none; color: var(--text-secondary); font-size: var(--text-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.agent-files__facts > span { min-width: 92px; text-align: end; }
+.agent-files__facts > span:first-child:not(:only-child) { min-width: 64px; }
+.agent-files__entry--row .agent-files__facts { padding-right: calc(var(--control-h-sm) + var(--space-2)); }
+.agent-files__entry--tile .agent-files__words { justify-content: space-between; box-sizing: border-box; width: 100%; padding: var(--space-3) var(--space-4); }
+.agent-files__entry--tile .agent-files__facts { position: absolute; right: var(--space-4); bottom: var(--space-3); }
+.agent-files__entry--tile .agent-files__from { box-sizing: border-box; padding-right: 76px; }
+
+.agent-files__more { position: absolute; opacity: 0; }
+.agent-files__entry--row .agent-files__more { top: 50%; right: var(--space-3); transform: translateY(-50%); }
+.agent-files__entry--tile .agent-files__more { top: var(--space-3); right: var(--space-3); background: var(--surface-popover); }
+.agent-files__entry:hover .agent-files__more, .agent-files__entry:focus-within .agent-files__more { opacity: 1; }
+
+/* The preview: as high for every file, so that the buttons stay under the pointer while one goes from file to file. */
+.agent-files__dialog { height: 720px; }
+.agent-files__dialog > .ui-dialog__body { display: flex; flex-direction: column; gap: var(--space-3); overflow: hidden; }
+.agent-files__about { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-6); margin: 0; color: var(--text-secondary); font-size: var(--text-sm); }
+.agent-files__path { margin: 0; overflow-wrap: anywhere; color: var(--text-secondary); font-family: var(--font-mono); font-size: var(--text-sm); user-select: text; }
+.agent-files__state { margin: var(--space-2) 0 0; }
+.agent-files__content { flex: 1; min-height: 0; margin-top: var(--space-3); border-radius: var(--radius-lg); background: var(--surface-field); overflow: auto; outline: none; }
+.agent-files__content:focus-visible { outline: 1px solid var(--focus-line); box-shadow: var(--focus-ring); }
+.agent-files__blank { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-5); box-sizing: border-box; min-height: 100%; padding: var(--space-6); text-align: center; }
+.agent-files__blank:has(> .agent-files__picture) { height: 100%; }
+.agent-files__picture { max-width: 100%; max-height: 100%; min-height: 0; object-fit: contain; }
+.agent-files__note { max-width: var(--form-w); margin: 0; color: var(--text-secondary); }
+.agent-files__text { margin: 0; padding: var(--space-5) var(--space-6); font-family: var(--font-mono); font-size: var(--text-sm); line-height: 1.55; overflow-wrap: anywhere; white-space: pre-wrap; user-select: text; }
+.agent-files__markdown { padding: var(--space-6) var(--space-7); user-select: text; }
+.agent-files__steps { display: flex; gap: var(--space-1); margin-right: auto; }
+
+@container (max-width: 800px) {
+  .agent-files__columns { grid-template-columns: minmax(0, 1fr); }
+  .agent-files__nav { display: none; }
+  .agent-files__bar { flex-wrap: wrap; }
+  .agent-files__bar > .agent-files__place { display: flex; }
+  .agent-files__search { flex-basis: 160px; }
+}
+@container (max-width: 560px) {
+  .agent-files__facts > span:first-child:not(:only-child) { display: none; }
+}

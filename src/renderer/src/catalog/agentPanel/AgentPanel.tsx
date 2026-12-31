@@ -19,6 +19,7 @@ import { draftKey, useComposerContent } from '../../agent/composerContent';
 import { agentTransportOf } from '../../agent/composerLogic';
 import { levelOn, PERMISSION_LABELS } from '../../agent/headerLogic';
 import type { TextCodeEditorApi } from '../../components/TextCodeEditor';
+import { openAgentFiles } from '../../agentFiles/filesUi';
 import { useFeature } from '../../features';
 import { useI18n } from '../../i18n';
 import { forgetChoice } from '../../models/choice';
@@ -242,6 +243,7 @@ export function AgentPanel({ thread, draft }: Chat) {
       case 'skills': return listRow('skills', 'skills', tr('Umiejętności'), form!.skills.length);
       case 'starters': return listRow('starters', 'checklist', tr('Pierwsze zadania'), startersOf(form!.starters.split('\n')).length);
       case 'routines': return <OpenRow key={id} name="workflows" title={tr('Automatyzacje')} value={routines?.filter(({ enabled }) => enabled).length} testId="agent-panel-routines" onOpen={(el) => open('routines', el)} />;
+      case 'files': return <OpenRow key={id} name="file" title={tr('Pliki')} testId="agent-panel-files" onOpen={() => openAgentFiles(agentRef)} />;
       case 'voice': return <OpenRow key={id} name="volume" title={tr('Głos')} value={voice ? tr(voice.key, voice.params) : tr('Domyślny')} testId="agent-panel-voice" onOpen={(el) => open('voice', el)} />;
       case 'bell': return <BellRow key={id} of={agentRef} />;
       case 'usage': return <UsageRow key={id} agentRef={agentRef} />;

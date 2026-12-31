@@ -81,7 +81,7 @@ describe('rail pins', () => {
     expect(normalizeRailPins(stored, undefined)).toEqual(stored);
     for (const mode of ['cli', 'agent'] as const) {
       const shown = [...railPagesFor(mode, all), ...pinnedPages(mode, stored, all)].map((p) => p.id);
-      for (const id of ['threads', 'agentFiles']) expect(shown).not.toContain(id);
+      for (const id of ['threads']) expect(shown).not.toContain(id);
     }
   });
   it('reads a saved pin of a page that is gone, and has room for the default pins in the smallest window', () => {

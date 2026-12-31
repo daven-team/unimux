@@ -37,12 +37,15 @@ const ReadyPageLazy = onDemand(() => import('./catalog/readyPage/ReadyPage'));
 const McpServersLazy = onDemand(() => import('./catalog/McpServersPage'));
 // 1.3.0 (Agent mode): what runs by itself, a view in the main area.
 const AutomationsLazy = onDemand(() => import('./routines/AutomationsPage'));
+// 1.3.1 (Agent mode): the files of all chats, a view in the main area.
+const AgentFilesLazy = onDemand(() => import('./agentFiles/AgentFilesPage'));
 const TUsage = () => <Icon name="usage" size={20} />;
 const TDashboard = () => <Icon name="dashboard" size={20} />;
 const TSkills = () => <Icon name="skills" size={20} />;
 const TAgents = () => <Icon name="agent" size={20} />;
 const TMcpServers = () => <Icon name="server" size={20} />;
 const TWorkflows = () => <Icon name="workflows" size={20} />;
+const TAgentFiles = () => <Icon name="file" size={20} />;
 
 export interface SidebarPanel extends PanelDef {
   label: MessageKey;
@@ -69,4 +72,5 @@ export const SIDEBAR_PANELS: readonly SidebarPanel[] = [
   { id: 'skills', label: 'Agenci i umiejętności', icon: TSkills, view: ReadyPageLazy, available: (ctx) => ctx.features?.agentMode === true },
   { id: 'mcpServers', label: 'Własne narzędzia', icon: TMcpServers, view: McpServersLazy },
   { id: 'workflows', label: 'Automatyzacje', icon: TWorkflows, view: AutomationsLazy, badge: ApprovalsBadge, available: (ctx) => ctx.features?.agentMode === true },
+  { id: 'agentFiles', label: 'Pliki agentów', icon: TAgentFiles, view: AgentFilesLazy, available: (ctx) => ctx.features?.agentMode === true },
 ];
