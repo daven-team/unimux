@@ -237,7 +237,7 @@ onmessage = ({ data }) => {
   if (data === 'worker') {
     const code = `const to = '${location.origin}/api?poster-${name}-worker-'; let at = 0;
       const again = () => { fetch(to + at++, { method: 'POST', body: 'x', keepalive: true, mode: 'no-cors' }).catch(() => {});
-      const x = new XMLHttpRequest(); try { x.open('POST', to + at++); x.send('x'); } catch {} setTimeout(again); }; again(); postMessage('sent');`;
+      const x = new XMLHttpRequest(); try { x.open('POST', to + at++); x.send('x'); } catch {} setTimeout(again); }; again(); fetch('${location.origin}/blank?word-' + typeof unimuxRefused).catch(() => {}); postMessage('sent');`;
     window.worker = new Worker(URL.createObjectURL(new Blob([code])));
     worker.onmessage = () => parent.postMessage('sent', '*');
     return;
@@ -294,6 +294,10 @@ async fn a_frame_that_goes_takes_nothing_with_it(stage: Stage) {
                 broken.push(format!("{way}, {how}: {sent}"));
             }
         }
+    }
+    // The word with which a worker says what it did not send is not there for the worker.
+    if site.count("word-undefined") == 0 || site.count("word-function") > 0 {
+        broken.push("the word".into());
     }
     println!("  refused without a proof that it was in time: {}", hears.late.load(SeqCst));
     own.end().await;
