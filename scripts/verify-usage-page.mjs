@@ -191,7 +191,12 @@ async function run() {
   page = await connectPage(port, { timeoutMs: 60000 });
   await page.send('Page.enable').catch(() => undefined);
   await page.send('Emulation.setDeviceMetricsOverride', { width: 1400, height: 900, deviceScaleFactor: 1, mobile: false });
-  await until('window.__mc?.useStore?.getState?.().ready === true', 'renderer ready', 60000);
+  // The page keeps the first 250 loads only, and every call to the host is one of them: more room before the first script.
+  await page.send('Page.addScriptToEvaluateOnNewDocument', { source: 'performance.setResourceTimingBufferSize(100000); window.__allLoadsKept = true;' });
+  // A reload before the first page is there loads about:blank.
+  await until("document.readyState === 'complete' && !!window.mc", 'the first page of the app', 60000);
+  await page.send('Page.reload');
+  await until('window.__allLoadsKept === true && window.__mc?.useStore?.getState?.().ready === true', 'renderer ready', 60000);
 
   const processed = sum(Object.values(CALLS).map(processedOf));
   // Up to 10 000 every digit is shown, so the text itself proves the sum.
