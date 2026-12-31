@@ -23,7 +23,7 @@ export function zoomAt(camera: Camera, at: Point, zoom: number): Camera {
 /** The next round step of the zoom, for the buttons and the keys. */
 export function nextZoom(zoom: number, direction: 1 | -1): number {
   const near = 0.01;
-  const next = direction > 0 ? STEPS.find((step) => step > zoom + near) : STEPS.findLast((step) => step < zoom - near);
+  const next = direction > 0 ? STEPS.find((step) => step > zoom + near) : [...STEPS].reverse().find((step) => step < zoom - near);
   return next ?? clampZoom(zoom);
 }
 

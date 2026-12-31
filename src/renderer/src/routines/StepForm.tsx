@@ -1,4 +1,4 @@
-/** The fields of one step of a flow, at the right of the editor: what it needs, and the rest under "Więcej". */
+/** The fields of one step of a flow, in its node and beside the list: what it needs, and the rest under "Więcej". */
 import type { ReactNode } from 'react';
 import type { AgentEntry } from '../../../shared/catalog';
 import type { PromptTarget, Step } from '../../../shared/workflows';
@@ -23,9 +23,11 @@ interface Props {
   whatError?: string;
   onChange: (step: Step) => void;
   onRemove: () => void;
+  /** Beside the button that removes it: what tries it. */
+  children?: ReactNode;
 }
 
-export function StepForm({ step, agents, whoError, whatError, onChange, onRemove }: Props) {
+export function StepForm({ step, agents, whoError, whatError, onChange, onRemove, children }: Props) {
   const { tr } = useI18n();
   const variable = tr('Zmienne wstawisz jako {example}.', { example: `{{${tr('zmienna')}}}` });
   let fields: ReactNode;
@@ -112,7 +114,10 @@ export function StepForm({ step, agents, whoError, whatError, onChange, onRemove
         </Field>
         {more}
       </FormMore>
-      <Button variant="ghost" icon="trash" className="workflow-editor__remove" testId="workflow-step-remove" onClick={onRemove}>{tr('Usuń krok')}</Button>
+      <div className="workflow-editor__foot">
+        <Button variant="ghost" icon="trash" testId="workflow-step-remove" onClick={onRemove}>{tr('Usuń krok')}</Button>
+        {children}
+      </div>
     </>
   );
 }

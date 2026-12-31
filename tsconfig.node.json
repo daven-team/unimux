@@ -80,6 +80,14 @@
     "src/renderer/src/catalog/skillsView.ts",
     "src/renderer/src/catalog/mcpServerForm.ts",
     "src/renderer/src/agent/quotes.ts",
+    "src/renderer/src/ui/types.ts",
+    "src/renderer/src/routines/routineForm.ts",
+    "src/renderer/src/routines/workflowForm.ts",
+    "src/renderer/src/routines/canvas/camera.ts",
+    "src/renderer/src/routines/canvas/clock.ts",
+    "src/renderer/src/routines/canvas/flowEdit.ts",
+    "src/renderer/src/routines/canvas/flowHistory.ts",
+    "src/renderer/src/routines/canvas/flowLayout.ts",
     "src/renderer/src/theme/sizes.gen.ts"
   ],
   "exclude": [

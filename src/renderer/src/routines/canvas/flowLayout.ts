@@ -28,9 +28,9 @@ const END_X = 72;
 /** The size of the button at the end, for the bounds. */
 export const END_W = 140;
 
-const HEIGHT: Readonly<Record<StepKind, number>> = { prompt: 216, script: 152, condition: 132, branch: 132, approval: 108, notify: 108 };
+const HEIGHT: Readonly<Record<StepKind, number>> = { prompt: 196, script: 152, condition: 132, branch: 132, approval: 108, notify: 108 };
 export const heightOf = (kind: StepKind): number => HEIGHT[kind];
-export const TRIGGER_H = 172;
+export const TRIGGER_H = 156;
 
 /** `path`: null for the trigger. */
 export interface FlowNodePlace extends Rect { id: string; path: StepPath | null; step: Step | null }
@@ -191,6 +191,15 @@ export const drawingOf = ({ nodes, edges }: Pick<FlowLayout, 'nodes' | 'edges'>)
   nodes: new Map(nodes.map((node) => [node.id, node])),
   edges: new Map(edges.map((edge) => [edge.id, edge])),
 });
+
+const samePoint = (a: Point | undefined, b: Point | undefined): boolean => a?.x === b?.x && a?.y === b?.y;
+/** Whether nothing went elsewhere: a letter in a form gives a new layout that looks the same. */
+export function sameDrawing(a: Drawing, b: Drawing): boolean {
+  return a.nodes.size === b.nodes.size && a.edges.size === b.edges.size && [...b.nodes].every(([id, at]) => samePoint(a.nodes.get(id), at)) && [...b.edges].every(([id, edge]) => {
+    const old = a.edges.get(id);
+    return old !== undefined && samePoint(old.a, edge.a) && samePoint(old.b, edge.b) && samePoint(old.at, edge.at) && old.bends?.length === edge.bends?.length && (edge.bends ?? []).every((bend, i) => samePoint(old.bends?.[i], bend));
+  });
+}
 
 /** The way from one drawing to the next, `part` of it done (0 to 1). What is new stands in its place from the start. */
 export function between(from: Drawing, to: Drawing, part: number): Drawing {

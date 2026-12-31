@@ -22,9 +22,9 @@ export function moveTo(tree: Tree, from: StepPath, to: StepPath): Tree {
   return changed({ steps: tree.steps, layout: Object.fromEntries(Object.entries(tree.layout).filter(([id]) => !own.has(id))) }, steps);
 }
 
-/** The user puts a step at `to`, on the grid; the blocks of a branch go with it, also the steps in them that have places of their own. */
-export function placeAt({ steps, layout }: Tree, id: string, from: Point, to: Point): Tree {
-  const snapped = { x: Math.round(to.x / GRID) * GRID, y: Math.round(to.y / GRID) * GRID };
+/** The user puts a step at `to`, on a grid; the blocks of a branch go with it, also the steps in them that have places of their own. */
+export function placeAt({ steps, layout }: Tree, id: string, from: Point, to: Point, grid = GRID): Tree {
+  const snapped = { x: Math.round(to.x / grid) * grid, y: Math.round(to.y / grid) * grid };
   const path = id === TRIGGER ? null : pathOf(steps, id);
   const step = path && stepAt(steps, path);
   const inside = step?.kind === 'branch' ? allSteps([step]).map((one) => one.step.id).filter((one) => one !== id && Object.hasOwn(layout, one)) : [];
