@@ -11,11 +11,12 @@ import { loadInOrder } from './helpers/load';
 vi.mock('../src/renderer/src/terminals/TerminalManager', () => ({ terminals: new Proxy({}, { get: () => () => ({ cols: 80, rows: 24 }) }) }));
 
 const save = vi.fn(async (_routine: Routine): Promise<{ ok: boolean; error?: string; routine?: Routine }> => ({ ok: true }));
+const list = vi.fn(async (): Promise<RoutineView[]> => []);
 const remove = vi.fn(async (_id: string) => ({ ok: true }));
 const hook = vi.fn(async (id: string) => ({ ok: true, url: `http://127.0.0.1:47615/run/${id}`, command: `unimux --run ${id}`, token: 'secret-token', port: 47615 }));
 const saveFlow = vi.fn(async (w: Workflow) => ({ ok: true, workflow: { ...w, id: w.id || 'made', version: w.version + 1 } }));
 const mc = {
-  platform: 'win32', workflows: { list: async () => [], runs: async () => [], save: saveFlow }, routines: { list: async () => [], save, remove, hook }, waits: { list: async () => [] },
+  platform: 'win32', workflows: { list: async () => [], runs: async () => [], save: saveFlow }, routines: { list, save, remove, hook }, waits: { list: async () => [] },
   chat: { list: async () => [] }, catalog: { list: async () => [] }, on: () => () => undefined,
   applyStateEdit: () => new Promise(() => undefined), loadSnapshot: () => new Promise(() => undefined),
 };
@@ -128,6 +129,16 @@ describe('the clock of a flow', () => {
     // The list of before does not bring the old time back.
     expect((time as HTMLInputElement).value).toBe('09:45');
     save.mockImplementation(async () => ({ ok: true }));
+  });
+
+  it('is turned on as it was saved last, also before the page has read that', async () => {
+    store.useStore.setState((st: any) => ({ s: { ...st.s, settings: { ...st.s.settings, routinesEnabled: true } } }));
+    await open(flowOf(), [clock({ updatedAt: 1 })]);
+    list.mockResolvedValue([clock({ updatedAt: 2, schedule: { kind: 'daily', time: '10:15' } })]);
+    await click('workflow-trigger-on');
+    await wait(0);
+    expect(save.mock.calls.at(-1)![0]).toMatchObject({ id: 'c', enabled: true, updatedAt: 2, schedule: { time: '10:15' } });
+    list.mockResolvedValue([]);
   });
 
   it('stays the start of the flow when it could not be removed', async () => {

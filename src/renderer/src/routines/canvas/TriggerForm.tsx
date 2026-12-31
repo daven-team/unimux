@@ -122,6 +122,12 @@ function ClockFields({ clock, flow }: { clock: RoutineView; flow: Flow }) {
   );
 }
 
+/** The clock as the app has it now: right after a change the page still shows the one before, which can no longer be saved. */
+async function fresh(clock: RoutineView): Promise<Routine> {
+  const all = await window.mc.routines.list().catch(() => []);
+  return routineOf(all.find(({ id }) => id === clock.id) ?? clock);
+}
+
 /** Whether a flow that starts by itself does: that the user agreed to it, and that its own clock is on. */
 export function useTriggerState(flow: Flow, routines: readonly RoutineView[]): { startsItself: boolean; isOn: boolean; clock: RoutineView | undefined; turn: (on: boolean) => Promise<void> } {
   const { tr } = useI18n();
@@ -135,7 +141,7 @@ export function useTriggerState(flow: Flow, routines: readonly RoutineView[]): {
     isOn: isAgreed && (clock === undefined || clock.enabled),
     turn: async (on) => {
       if (on && !isAgreed && !await confirm({ title: tr('Włączyć tę automatyzację?'), message: tr(WAKES), confirmLabel: tr('Włącz') })) return;
-      if (clock && clock.enabled !== on && !await told(saveRoutine({ ...routineOf(clock), enabled: on }))) return;
+      if (clock && clock.enabled !== on && !await told(saveRoutine({ ...await fresh(clock), enabled: on }))) return;
       if (on) setRoutinesOn(true);
     },
   };
@@ -160,7 +166,7 @@ export function TriggerForm({ flow, routines, errorOf }: { flow: Flow; routines:
     edit({ trigger: 'manual' });
     // The clock needs a flow that is there.
     const saved = await flow.ready();
-    if (saved) await told(saveRoutine(clockRoutine(saved, next === 'hook' ? WEBHOOK : DAILY, clock && routineOf(clock))));
+    if (saved) await told(saveRoutine(clockRoutine(saved, next === 'hook' ? WEBHOOK : DAILY, clock && await fresh(clock))));
   }
 
   return (
