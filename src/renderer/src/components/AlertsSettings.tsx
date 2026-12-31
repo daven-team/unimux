@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { ALERT_EVENTS, isTime, normalizeVolume, type AlertEventId, type AlertSettings, type SoundChoice } from '../../../shared/alerts';
+import { isPackChosen, withSoundPack, type SoundPack } from '../../../shared/soundPack';
 import { SOUND_PRESETS, getPreset } from '../../../shared/soundPresets';
 import { updateSettings } from '../../../shared/state';
 import type { MessageKey } from '../../../shared/i18n';
 import { previewSound, previewVolume } from '../alerts';
 import { useI18n } from '../i18n';
-import { toast, update, useStore } from '../store';
+import { findSoundPacks, loadSoundPack } from '../soundPacks';
+import { getS, toast, update, useStore } from '../store';
 import { Input, Select, Slider, Switch } from '../ui';
 import { SettingRow, SettingsGroup } from './SettingRow';
 import './alertsSettings.css';
@@ -21,7 +23,7 @@ const selectValue = (sound: SoundChoice) => (sound.kind === 'preset' ? `preset:$
 
 const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
 
-/** Settings, section "Powiadomienia": the switch of all, one row per event of an agent, the volume and the quiet hours. */
+/** Settings, section "Powiadomienia": the switch of all, a pack of sounds for all events, one row per event of an agent, the volume and the quiet hours. */
 export function AlertsSettings() {
   const { tr } = useI18n();
   const alerts = useStore((st) => st.s.settings.alerts);
@@ -37,10 +39,13 @@ export function AlertsSettings() {
     setAlerts((a) => ({ ...a, events: { ...a.events, [event]: { ...a.events[event], ...patch } } }));
 
   /** A sound is heard as soon as it is chosen. */
+  const play = async (event: AlertEventId, kind: SoundChoice['kind']) => {
+    if (kind === 'off' || await previewSound(event)) return;
+    toast(kind === 'file' ? tr('Nie udało się odtworzyć pliku, użyto dźwięku systemowego.') : tr('Nie udało się odtworzyć dźwięku, użyto dźwięku systemowego.'), 'error');
+  };
   const setSound = async (event: AlertEventId, sound: SoundChoice) => {
     setEvent(event, { sound });
-    if (sound.kind === 'off' || await previewSound(event)) return;
-    toast(sound.kind === 'file' ? tr('Nie udało się odtworzyć pliku, użyto dźwięku systemowego.') : tr('Nie udało się odtworzyć dźwięku, użyto dźwięku systemowego.'), 'error');
+    await play(event, sound.kind);
   };
   const chooseSound = async (event: AlertEventId, value: string) => {
     if (value === 'pick') {
@@ -52,6 +57,29 @@ export function AlertsSettings() {
       const preset = getPreset(value.slice('preset:'.length));
       if (preset) await setSound(event, { kind: 'preset', id: preset.id });
     }
+  };
+  const [packs, setPacks] = useState<SoundPack[]>([]);
+  useEffect(() => {
+    let isShown = true;
+    void findSoundPacks(getS().settings.alerts.events).then((found) => { if (isShown) setPacks(found); });
+    return () => { isShown = false; };
+  }, []);
+  const chosenPack = packs.find((pack) => isPackChosen(pack, alerts.events));
+  const choosePack = async (value: string) => {
+    let pack = packs.find(({ folder }) => folder === value);
+    if (value === 'pick') {
+      const folder = await window.mc.pickFolder();
+      if (!folder) return;
+      const picked = await loadSoundPack(folder);
+      if (!picked) { toast(tr('W tym folderze nie ma paczki dźwięków.'), 'error'); return; }
+      setPacks((all) => [...all.filter((other) => other.folder !== picked.folder), picked]);
+      pack = picked;
+    }
+    if (!pack) return;
+    const chosen = pack;
+    setAlerts((a) => ({ ...a, events: withSoundPack(a.events, chosen) }));
+    const first = ALERT_EVENTS.find((event) => chosen.sounds[event] !== undefined);
+    if (first) await play(first, 'file');
   };
   const savedPercent = Math.round(alerts.volume * 100);
   const volumePercent = draft ?? savedPercent;
@@ -76,6 +104,13 @@ export function AlertsSettings() {
     </SettingsGroup>
     <fieldset className="alert-fieldset" disabled={!alerts.enabled}>
     <SettingsGroup>
+      <SettingRow rowId="sound-pack" title={tr('Paczka dźwięków')} htmlFor="settings-sound-pack">
+        <Select id="settings-sound-pack" aria-label={tr('Paczka dźwięków')} value={chosenPack?.folder ?? 'none'} onChange={(e) => void choosePack(e.target.value)}>
+          {!chosenPack && <option value="none">{tr('Brak')}</option>}
+          {packs.map((pack) => <option key={pack.folder} value={pack.folder}>{pack.name}</option>)}
+          <option value="pick">{tr('Wybierz folder...')}</option>
+        </Select>
+      </SettingRow>
       {ALERT_EVENTS.map((event) => {
         const { notify, sound } = alerts.events[event];
         const label = tr(EVENT_LABELS[event]);

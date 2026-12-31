@@ -18,6 +18,8 @@ Claude and Codex cells raise a desktop notification and a sound for three events
 
 Click a notification to jump to the cell.
 
+**Settings > Notifications > Sound pack** sets the sounds of all three events at once from a pack: a folder with a `manifest.json` in the format of the Claude Code plugin dding-dong. The packs in `~/.config/dding-dong/packs` are listed, **Choose folder...** takes one from anywhere, and the files stay where they are. When dding-dong itself runs too, Claude Code sounds twice: turn one of them off.
+
 **Settings > Notifications** gives each event its own notification switch and sound: one of eight built-in synthesized presets (the default is a soft ding-dong), the system sound, your own file (wav, mp3, ogg, m4a, aac or flac, up to 5 MB) or off. A sound plays as soon as you choose it. There is also a volume slider and quiet hours (they may wrap past midnight). The main switch and the quiet hours also hold for the notifications of automations (a step that notifies included) and of agents that ask you something. A click opens the chat, the automation or its run; it never approves anything.
 
 Rules:
