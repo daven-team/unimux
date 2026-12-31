@@ -3,6 +3,8 @@
 
 /// `{count}`: the live session limit.
 pub const CAP_REACHED: &str = "Pracuje już tyle czatów, ile może naraz ({count}). Zatrzymaj któryś albo poczekaj, aż skończy.";
+/// What stands under the quoted answer of a thread that goes to the main chat.
+pub const PASSED_ON: &str = "Wynik wątku „{title}”. Działaj dalej na jego podstawie.";
 pub const CAP_STOPPED: &str = "Sesja zatrzymana, aby zwolnić miejsce. Następna wiadomość ją wznowi.";
 /// `{minutes}`: the idle limit.
 pub const IDLE_STOPPED: &str = "Sesja zatrzymana po {minutes} min bezczynności. Następna wiadomość ją wznowi.";

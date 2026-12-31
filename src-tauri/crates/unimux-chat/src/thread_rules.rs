@@ -32,7 +32,8 @@ pub struct ThreadFacts<'a> {
     pub said_at_ms: i64,
     /// A turn runs, the session starts or waits for the user, or a question to the user is open.
     pub busy: bool,
-    /// The user has not seen its end, or it goes on once they or the time let it: it leaves the list only by their hand.
+    /// The user has not seen its end, or it goes on once they, the time or a free session let it, or it is the main chat of its
+    /// agent: it leaves the list only by their hand.
     pub waits: bool,
     /// It has a worktree or is to get one.
     pub has_worktree: bool,
@@ -52,7 +53,7 @@ impl<'a> From<&'a ChatThread> for ThreadFacts<'a> {
             updated_at_ms: t.updated_at,
             said_at_ms: t.ordered_at(),
             busy: is_live(t.status) || t.open_questions > 0,
-            waits: is_waiting(t),
+            waits: is_waiting(t) || t.is_main || t.waits_for_place,
             has_worktree: t.worktree.is_some() || t.worktree_due.is_some(),
             in_group: t.channel_id.is_some(),
             title_source: t.title_source,

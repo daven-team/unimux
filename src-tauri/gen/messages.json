@@ -4541,6 +4541,7 @@
 "Zarchiwizuj gotowe starsze niż 7 dni":["Archive finished threads older than 7 days","Fertige Threads älter als 7 Tage archivieren","Archivar los terminados hace más de 7 días","Archiver les fils terminés depuis plus de 7 jours","Arquivar os terminados há mais de 7 dias"],
 "Zrób w nowym wątku":["Do it in a new thread","In einem neuen Thread erledigen","Hacerlo en un hilo nuevo","Le faire dans un nouveau fil","Fazer num novo tópico"],
 "Czeka na wolne miejsce":["Waiting for a free slot","Wartet auf einen freien Platz","Espera un lugar libre","Attend une place libre","À espera de um lugar livre"],
+"Wynik wątku „{title}”. Działaj dalej na jego podstawie.":["Result of the thread “{title}”. Go on from it.","Ergebnis des Threads „{title}“. Mach auf dieser Grundlage weiter.","Resultado del hilo «{title}». Continúa a partir de él.","Résultat du fil « {title} ». Continue à partir de là.","Resultado do tópico «{title}». Continua a partir dele."],
 "Zamknij wątek":["Close the thread","Thread schließen","Cerrar el hilo","Fermer le fil","Fechar o tópico"],
 "Po wywołaniu webhooka":["When its webhook is called","Beim Aufruf des Webhooks","Al llamar a su webhook","À l’appel de son webhook","Quando o webhook é chamado"],
 "Wybierz język":["Choose your language","Sprache wählen","Elige tu idioma","Choisissez votre langue","Escolha o seu idioma"],
