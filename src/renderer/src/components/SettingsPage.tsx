@@ -1,6 +1,6 @@
 // The Settings page (settings/SettingsScreen.tsx shows it over the window): the list of sections on the left, the open section beside it. Both come from the registry
 // (settings/registry.ts); each section, and each page of a list inside a section, is its own lazy component.
-import { Fragment, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState, type ComponentType, type LazyExoticComponent } from 'react';
+import { Fragment, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState, type ComponentType } from 'react';
 import { changedLeftovers, LEFTOVERS } from '../../../shared/settingsLeftovers';
 import { searchText, type SettingsHit } from '../../../shared/settingsSearch';
 import { useFeatureFlags } from '../features';
@@ -28,7 +28,7 @@ interface Place {
 }
 
 /** The content of a section or of a page in it; its rows get the section's id for their `data-settings-row`. */
-function Body({ section, target, content: Content, onPage, onHome }: { section: SettingsSectionId; target: Place; content: LazyExoticComponent<ComponentType>; onPage: (page: SettingsPageId) => void; onHome: () => void }) {
+function Body({ section, target, content: Content, onPage, onHome }: { section: SettingsSectionId; target: Place; content: ComponentType; onPage: (page: SettingsPageId) => void; onHome: () => void }) {
   return <SettingsSectionContext.Provider value={section}>
     <SettingsPageContext.Provider value={onPage}>
       <SettingsHomeContext.Provider value={onHome}>

@@ -2,7 +2,6 @@
 // rendering the section. A row with a new name keeps the one it had in 1.2.8 among its keywords. A list has a page of its own inside its section (SETTINGS_PAGES) and stands in the section as one row.
 // The words of the hints are counted by test/settings-registry.test.ts: at most 12 each.
 
-import { lazy, type ComponentType, type LazyExoticComponent } from 'react';
 import { agentToolsOf } from '../../../shared/agentTools';
 import { isCodexLeftOut } from '../../../shared/autoSwitch';
 import type { FeatureFlags, FeatureId } from '../../../shared/features';
@@ -15,6 +14,7 @@ import type { SearchableRow } from '../../../shared/settingsSearch';
 import { SHORTCUT_DEFS } from '../../../shared/shortcuts';
 import type { AppState } from '../../../shared/types';
 import { resolveVoice } from '../../../shared/voice';
+import { lazyPart, type LazyPart } from '../components/lazyPart';
 import type { IconName } from '../ui/icons/registry';
 import { serviceShown, type ServiceId } from './services';
 
@@ -54,28 +54,28 @@ export interface SettingsSectionDef {
   titleKey: MessageKey;
   icon: IconName;
   group: 'app' | 'computer';
-  component: LazyExoticComponent<ComponentType>;
+  component: LazyPart;
   rows: readonly SettingsRowDef[];
   /** The section is shown only while this feature is on. */
   feature?: FeatureId;
 }
 
-export const SETTINGS_PAGES: Readonly<Record<SettingsPageId, { titleKey: MessageKey; /** The row that opens it. */ row: string; component: LazyExoticComponent<ComponentType> }>> = {
-  profiles: { row: 'profiles', titleKey: 'Polecenia w komórkach', component: lazy(() => import('./sections/ProfilesPage').then((m) => ({ default: m.ProfilesPage }))) },
-  mcpServers: { row: 'mcpServers', titleKey: 'Własne narzędzia', component: lazy(() => import('../catalog/McpServersPage').then((m) => ({ default: m.McpServers }))) },
-  trustedFolders: { row: 'trustedFolders', titleKey: 'Zaufane foldery', component: lazy(() => import('../agent/TrustedFoldersPage').then((m) => ({ default: m.TrustedFoldersPage }))) },
-  consents: { row: 'consents', titleKey: 'Zapamiętane zgody', component: lazy(() => import('../agent/ConsentsPage').then((m) => ({ default: m.ConsentsPage }))) },
-  trustedLinks: { row: 'links-opened-without-asking', titleKey: 'Zaufane strony', component: lazy(() => import('./sections/TrustedLinksPage').then((m) => ({ default: m.TrustedLinksPage }))) },
-  sqlAsk: { row: 'agent-sql-ask', titleKey: 'Zapytania SQL, które zawsze pytają', component: lazy(() => import('./sections/SqlAskPage').then((m) => ({ default: m.SqlAskPage }))) },
-  accounts: { row: 'accounts', titleKey: 'Konta i limity', component: lazy(() => import('../components/AccountsSettings').then((m) => ({ default: m.AccountsSettings }))) },
-  usage: { row: 'usage', titleKey: 'Historia użycia', component: lazy(() => import('./sections/UsageSection').then((m) => ({ default: m.UsageSection }))) },
+export const SETTINGS_PAGES: Readonly<Record<SettingsPageId, { titleKey: MessageKey; /** The row that opens it. */ row: string; component: LazyPart }>> = {
+  profiles: { row: 'profiles', titleKey: 'Polecenia w komórkach', component: lazyPart(() => import('./sections/ProfilesPage').then((m) => ({ default: m.ProfilesPage }))) },
+  mcpServers: { row: 'mcpServers', titleKey: 'Własne narzędzia', component: lazyPart(() => import('../catalog/McpServersPage').then((m) => ({ default: m.McpServers }))) },
+  trustedFolders: { row: 'trustedFolders', titleKey: 'Zaufane foldery', component: lazyPart(() => import('../agent/TrustedFoldersPage').then((m) => ({ default: m.TrustedFoldersPage }))) },
+  consents: { row: 'consents', titleKey: 'Zapamiętane zgody', component: lazyPart(() => import('../agent/ConsentsPage').then((m) => ({ default: m.ConsentsPage }))) },
+  trustedLinks: { row: 'links-opened-without-asking', titleKey: 'Zaufane strony', component: lazyPart(() => import('./sections/TrustedLinksPage').then((m) => ({ default: m.TrustedLinksPage }))) },
+  sqlAsk: { row: 'agent-sql-ask', titleKey: 'Zapytania SQL, które zawsze pytają', component: lazyPart(() => import('./sections/SqlAskPage').then((m) => ({ default: m.SqlAskPage }))) },
+  accounts: { row: 'accounts', titleKey: 'Konta i limity', component: lazyPart(() => import('../components/AccountsSettings').then((m) => ({ default: m.AccountsSettings }))) },
+  usage: { row: 'usage', titleKey: 'Historia użycia', component: lazyPart(() => import('./sections/UsageSection').then((m) => ({ default: m.UsageSection }))) },
 };
 
 /** Every section, in the order of the list. */
 export const SETTINGS_SECTIONS: readonly SettingsSectionDef[] = [
   {
     id: 'general', titleKey: 'Ogólne', icon: 'settings', group: 'app',
-    component: lazy(() => import('./sections/GeneralSection').then((m) => ({ default: m.GeneralSection }))),
+    component: lazyPart(() => import('./sections/GeneralSection').then((m) => ({ default: m.GeneralSection }))),
     rows: [
       { id: 'language', titleKey: 'Język', keywords: ['Język aplikacji'] },
       { id: 'version', titleKey: 'Wersja', keywords: ['Aktualizacje', 'Sposób instalowania aktualizacji'] },
@@ -83,7 +83,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionDef[] = [
   },
   {
     id: 'appearance', titleKey: 'Wygląd', icon: 'palette', group: 'app',
-    component: lazy(() => import('./sections/AppearanceSection')),
+    component: lazyPart(() => import('./sections/AppearanceSection')),
     rows: [
       { id: 'theme', titleKey: 'Motyw', keywords: ['Jasny', 'Ciemny'] },
       { id: 'density', titleKey: 'Gęstość', keywords: ['Gęstość interfejsu'] },
@@ -94,7 +94,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionDef[] = [
   },
   {
     id: 'chat', titleKey: 'Czaty', icon: 'chat', group: 'app', feature: 'agentMode',
-    component: lazy(() => import('./sections/ChatSection').then((m) => ({ default: m.ChatSection }))),
+    component: lazyPart(() => import('./sections/ChatSection').then((m) => ({ default: m.ChatSection }))),
     rows: [
       { id: 'send-key', titleKey: 'Klawisz wysyłania', keywords: ['enter'] },
       { id: 'defaultPermission', titleKey: 'Nowe czaty', keywords: ['uprawnienia', 'Domyślne uprawnienia nowych czatów'] },
@@ -105,7 +105,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionDef[] = [
   },
   {
     id: 'voice', titleKey: 'Głos', icon: 'audio-lines', group: 'app', feature: 'voice',
-    component: lazy(() => import('./sections/VoiceSection').then((m) => ({ default: m.VoiceSection }))),
+    component: lazyPart(() => import('./sections/VoiceSection').then((m) => ({ default: m.VoiceSection }))),
     rows: [
       { id: 'voice-language', titleKey: 'Język mowy', keywords: ['Dyktuj', 'Rozmowa'] },
       { id: 'hearModel', titleKey: 'Rozpoznawanie mowy', keywords: ['Dyktuj', 'Pobierz model'] },
@@ -119,7 +119,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionDef[] = [
   },
   {
     id: 'alerts', titleKey: 'Powiadomienia', icon: 'bell', group: 'app',
-    component: lazy(() => import('../components/AlertsSettings').then((m) => ({ default: m.AlertsSettings }))),
+    component: lazyPart(() => import('../components/AlertsSettings').then((m) => ({ default: m.AlertsSettings }))),
     rows: [
       { id: 'alerts-enabled', titleKey: 'Powiadomienia i dźwięki' },
       { id: 'alert-done', titleKey: 'Gotowe', keywords: ['Dźwięk'] },
@@ -131,13 +131,13 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionDef[] = [
   },
   {
     id: 'shortcuts', titleKey: 'Skróty', icon: 'keyboard', group: 'app',
-    component: lazy(() => import('./sections/ShortcutsSection').then((m) => ({ default: m.ShortcutsSection }))),
+    component: lazyPart(() => import('./sections/ShortcutsSection').then((m) => ({ default: m.ShortcutsSection }))),
     rows: SHORTCUT_DEFS.map((d) => ({ id: d.id, titleKey: d.label, ...(d.feature ? { feature: d.feature } : {}) })),
   },
   {
     // The providers; the account switcher and the limit warnings are on the page of the last row.
     id: 'providers', titleKey: 'Dostawcy i konta', icon: 'plug', group: 'app',
-    component: lazy(() => import('../providers/ProvidersSection')),
+    component: lazyPart(() => import('../providers/ProvidersSection')),
     rows: [
       { id: 'default', titleKey: 'Nowi agenci, czaty i komórki', keywords: ['Domyślny dostawca', 'Model'] },
       { id: 'connected', titleKey: 'Twoi dostawcy', keywords: ['Włączeni'] },
@@ -169,7 +169,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionDef[] = [
   },
   {
     id: 'behaviour', titleKey: 'Działanie aplikacji', icon: 'layout', group: 'computer',
-    component: lazy(() => import('./sections/BehaviourSection').then((m) => ({ default: m.BehaviourSection }))),
+    component: lazyPart(() => import('./sections/BehaviourSection').then((m) => ({ default: m.BehaviourSection }))),
     rows: [
       { id: 'start-with-system', service: 'startWithSystem', titleKey: 'Uruchamiaj unimux razem z systemem', descriptionKey: 'Startuje po cichu, bez otwierania okna.', keywords: ['autostart', 'zasobnik'] },
       { id: 'background', service: 'background', titleKey: 'Zostaw unimux w tle po zamknięciu okna', descriptionKey: 'Agenci i zaplanowane zadania pracują dalej.', keywords: ['zasobnik', 'tło', 'zamykanie'] },
@@ -181,7 +181,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionDef[] = [
   },
   {
     id: 'terminal', titleKey: 'Terminal i SSH', icon: 'terminal', group: 'computer',
-    component: lazy(() => import('./sections/TerminalSection').then((m) => ({ default: m.TerminalSection }))),
+    component: lazyPart(() => import('./sections/TerminalSection').then((m) => ({ default: m.TerminalSection }))),
     rows: [
       { id: 'shell', titleKey: 'Powłoka', keywords: ['Shell'] },
       { id: 'ssh-theme', titleKey: 'Motyw terminala SSH' },
@@ -192,7 +192,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionDef[] = [
   },
   {
     id: 'advanced', titleKey: 'Zaawansowane', icon: 'checklist', group: 'computer',
-    component: lazy(() => import('./sections/AdvancedSection').then((m) => ({ default: m.AdvancedSection }))),
+    component: lazyPart(() => import('./sections/AdvancedSection').then((m) => ({ default: m.AdvancedSection }))),
     rows: [
       { id: 'profiles', page: 'profiles', titleKey: 'Polecenia w komórkach', keywords: ['Profile agentów', 'Terminal'] },
       { id: 'mcpServers', page: 'mcpServers', titleKey: 'Własne narzędzia', keywords: ['Serwery MCP', 'Sekrety', 'Importuj narzędzia'] },
