@@ -1,6 +1,6 @@
 // Runs in every document in a world of its own: the page sees neither it nor what it says. It is there before the page, so it
-// hears first. What it goes by is in `unimuxState`, which the engine writes: `isUsers`, whether the page is the user's, and
-// `stays`, whether the page must not leave at once, and `isHeld`, whether what it sends waits for the user.
+// hears first. What it goes by is in `unimuxState`, which the engine writes: `isUsers`, whether the page is the user's, `since` when,
+// and `stays`, whether the page must not leave at once, and `isHeld`, whether what it sends waits for the user.
 ;(() => {
   if (globalThis.NONCE) return
   globalThis.NONCE = true
@@ -14,14 +14,67 @@
   // a box that has none, the frame around it.
   const place = () => [location.href, origin, ...location.ancestorOrigins].find((one) => /^https?:/.test(one)) ?? ''
 
+  // Whether the page was the user's when it happened, not when we hear of it: what the agent did last may come after its turn.
+  const isOfUser = (event) => is('isUsers') && event.timeStamp > globalThis.unimuxState.since
+
+  // The bars of a page and of a box in it: a press there only scrolls.
+  const isOnBar = (event) => {
+    const at = event.composedPath()[0]
+    if (!(at instanceof Element)) return false
+    const page = document.scrollingElement ?? document.documentElement
+    if (at === document.documentElement || at === page) return event.clientX >= page.clientWidth || event.clientY >= page.clientHeight
+    if (!(at instanceof HTMLElement) || !at.clientWidth || !at.clientHeight) return false
+    const style = getComputedStyle(at)
+    const bar = (all, inner, one, two) => all - inner - parseFloat(one) - parseFloat(two) > 2
+    return (
+      (event.offsetX >= at.clientWidth && bar(at.offsetWidth, at.clientWidth, style.borderLeftWidth, style.borderRightWidth)) ||
+      (event.offsetY >= at.clientHeight && bar(at.offsetHeight, at.clientHeight, style.borderTopWidth, style.borderBottomWidth))
+    )
+  }
+
+  // A key that does something in the page: no scrolling, no key that only holds others, no Escape, nothing that only copies.
+  const isActKey = (event) => {
+    const at = event.composedPath()[0]
+    const isField = at instanceof HTMLElement && (at.isContentEditable || at.matches('input, textarea, select'))
+    const { key } = event
+    if ((event.ctrlKey || event.metaKey || event.altKey) && !event.getModifierState('AltGraph')) {
+      return key === 'Enter' || (isField && ['v', 'x', 'z', 'y'].includes(key.toLowerCase()))
+    }
+    if (key === ' ') return isField || (at !== document.body && at !== document.documentElement)
+    if ([...key].length === 1 || ['Enter', 'Backspace', 'Delete', 'Process', 'Dead'].includes(key)) return true
+    return isField && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown', 'Home', 'End'].includes(key)
+  }
+
+  // Whether it says that the user uses the page. A finger does so once it was no scrolling: then there is a click.
+  let isTouched = false
+  const acts = (event) => {
+    if (event.type === 'pointercancel') isTouched = false
+    if (event.type === 'keydown') return isOfUser(event) && isActKey(event)
+    if (event.type === 'pointerdown') {
+      const isMouse = event.pointerType === 'mouse'
+      isTouched = !isMouse && isOfUser(event)
+      return isMouse && isOfUser(event) && event.button === 0 && !isOnBar(event)
+    }
+    if (event.type !== 'click' || !['touch', 'pen'].includes(event.pointerType)) return false
+    const is = isTouched && isOfUser(event)
+    isTouched = false
+    return is
+  }
+
   // Told: that the user typed or clicked and where, not what. Once in a while is enough, but what the agent did there a moment ago does
   // not count. The press is told and not the click: a page can act on it already, and be gone. The word comes a moment after the page, so what was typed
   // before it is told then.
   let told = 0
+  let acted = 0
   const tell = (event) => {
-    if (!event.isTrusted || Date.now() - told < 500) return
-    if (is('isUsers')) told = Date.now()
-    const at = place()
+    if (!event.isTrusted) return
+    const isAct = acts(event)
+    if (event.type === 'click' && !isAct) return
+    const now = Date.now()
+    if (now - (isAct ? acted : told) < 500) return
+    if (is('isUsers')) told = now
+    if (isAct) acted = now
+    const at = (isAct ? '1' : '0') + place()
     const say = () => {
       if (typeof unimuxTyped === 'function') unimuxTyped(at)
       else setTimeout(say, 50)
@@ -111,7 +164,8 @@
   // The same functions each time: what listens already does not listen twice.
   const listen = () => {
     const on = (kinds, hear) => kinds.forEach((kind) => addEventListener(kind, hear, { capture: true, passive: false }))
-    on(['keydown', 'beforeinput', 'paste', 'drop', 'pointerdown', 'mousedown'], tell)
+    on(['keydown', 'beforeinput', 'paste', 'drop', 'pointerdown', 'mousedown', 'click'], tell)
+    on(['pointercancel'], acts)
     on(['mousedown', 'click', 'keydown'], guard)
     on(['beforeunload', 'pagehide', 'unload'], leave)
     on(['visibilitychange'], back)

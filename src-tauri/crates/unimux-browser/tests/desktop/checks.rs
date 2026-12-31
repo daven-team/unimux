@@ -1188,7 +1188,7 @@ async fn it_is_told_where_the_user_typed(stage: Stage) {
             let params = json!({ "type": kind, "x": at[0], "y": at[1], "button": "left", "clickCount": 1 });
             page.call("Input.dispatchMouseEvent", params).await;
         }
-        let place = |event| if let TabEvent::UserTyped { url } = event { Some(url) } else { None };
+        let place = |event| if let TabEvent::UserTyped { url, .. } = event { Some(url) } else { None };
         assert_eq!(next(&mut events, place).await.as_deref(), Some(wanted), "a click in {frame}");
         pause(600).await;
         while events.try_recv().is_ok() {}
@@ -1265,7 +1265,7 @@ async fn a_click_of_the_user_is_told_before_what_it_does(stage: Stage) {
             assert!(next(&mut events, held).await.is_some(), "{name}");
         }
         match first {
-            Some(TabEvent::UserTyped { url }) => assert_eq!(url, "http://shop.test/framed", "{name}"),
+            Some(TabEvent::UserTyped { url, .. }) => assert_eq!(url, "http://shop.test/framed", "{name}"),
             other => late.push((round, name, other.is_some())),
         }
     }
