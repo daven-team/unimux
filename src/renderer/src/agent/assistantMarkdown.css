@@ -27,3 +27,9 @@
 .chat-markdown .chat-md-picture img { display: block; max-width: 100%; height: auto; margin: auto; }
 .chat-markdown :is(.chat-md-picture.is-plain, .chat-md-wait) { display: inline-block; padding: var(--space-5); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--surface-card); color: var(--text-secondary); font-family: inherit; font-size: var(--text-sm); text-align: left; }
 .chat-markdown .chat-md-note { color: var(--text-muted); font-size: var(--text-sm); }
+/* A list, a table or a paragraph of thousands of lines is several blocks that look like one: columns of the same width line up. */
+.markdown-preview.chat-markdown > .chat-markdown__part:has(+ .is-next) > * { margin-bottom: 0; }
+.markdown-preview.chat-markdown > .chat-markdown__part.is-next > * { margin-top: 0; }
+.markdown-preview.chat-markdown > .chat-markdown__part > table { display: table; width: 100%; table-layout: fixed; }
+.markdown-preview.chat-markdown > .chat-markdown__part.is-next > table { margin-top: -1px; }
+.markdown-preview.chat-markdown > .chat-markdown__part.is-next > table > thead { display: none; }

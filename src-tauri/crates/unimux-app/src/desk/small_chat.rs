@@ -26,7 +26,7 @@ use crate::voice::session::{Ended, window_gone};
 /// How long a closed one is kept.
 const KEPT: Duration = Duration::from_secs(5 * 60);
 /// The page of a quick question before it says how high it is: one line in its field.
-const FIELD: u32 = 96;
+const FIELD: u32 = 102;
 /// How long the main window may take to fetch what it is handed.
 const HAND_OVER: Duration = Duration::from_secs(10);
 

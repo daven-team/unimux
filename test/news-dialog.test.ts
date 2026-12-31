@@ -21,7 +21,7 @@ const mc = vi.hoisted(() => {
     api: {
       platform: 'win32',
       on: (channel: string, cb: (state: unknown) => void) => { if (channel === 'update:state') listeners.add(cb); return () => listeners.delete(cb); },
-      getUpdate: vi.fn(), getChangelog: vi.fn(), openExternal: vi.fn(), checkUpdates: vi.fn(async () => {}),
+      getUpdate: vi.fn(), getChangelog: vi.fn(), savedChangelog: vi.fn(), openExternal: vi.fn(), checkUpdates: vi.fn(async () => {}),
     },
   };
 });
@@ -65,6 +65,7 @@ beforeEach(() => {
   localStorage.setItem(KEY, '1.3.0');
   mc.api.getUpdate.mockResolvedValue({ status: 'idle', currentVersion: '1.3.0' });
   answer({ entries: OLD });
+  mc.api.savedChangelog.mockResolvedValue({ entries: [], stale: false });
   useNewsMark.setState({ isUnread: false });
   setUi({ modal: null, dialog: null, install: null });
   tell('pl');
@@ -111,6 +112,20 @@ describe('the view', () => {
     expect([mc.api.getChangelog.mock.calls, versions().length]).toEqual([[[false], [true]], 3]);
     await click(tid('news-all'));
     expect(mc.api.openExternal).toHaveBeenCalled();
+  });
+
+  it('shows the notes it has at once, asks GitHub behind them, and stays where the reader is', async () => {
+    let tellList: (result: ChangelogResult) => void = () => undefined;
+    mc.api.getChangelog.mockReturnValue(new Promise((done) => { tellList = done; }));
+    await open();
+    expect([versions().length, page()]).toEqual([1, 'Po polsku.PunktZdanie.']);
+    await ui!.unmount();
+    mc.api.savedChangelog.mockResolvedValue({ entries: OLD, stale: true });
+    await open();
+    expect([versions().length, page(), focused()]).toEqual([3, 'Po polsku.PunktZdanie.', 'news-1.3.0']);
+    expect(tid('dialog-changelog-side')!.textContent).not.toContain('Brak połączenia');
+    await act(async () => tellList({ entries: [NEXT, ...OLD], stale: false }));
+    expect([versions().length, versions()[0], page(), focused()]).toEqual([4, expect.stringMatching(/Nowa$/), 'Po polsku.PunktZdanie.', 'news-1.3.0']);
   });
 
   it('never shows the English text first when GitHub answers before the own notes are there', async () => {

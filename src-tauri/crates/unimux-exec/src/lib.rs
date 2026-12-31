@@ -236,16 +236,15 @@ fn spawn_tree(program: &Program, options: &ExecOptions) -> Result<Tree, ExecErro
     cmd.stderr(Stdio::piped());
     #[cfg(windows)]
     {
-        use std::os::windows::process::CommandExt;
+        use std::os::windows::{io::AsRawHandle, process::CommandExt};
         cmd.creation_flags(CREATE_NO_WINDOW | CREATE_SUSPENDED);
         let job = job::Job::new_kill_on_close().map_err(ExecError::Io)?;
         let child = cmd.spawn().map_err(|source| ExecError::Spawn { program: program_name(program), source })?;
         let mut tree = Tree { child, job };
-        if let Err(e) = tree.job.assign(&tree.child) {
+        if let Err(e) = tree.job.assign(&tree.child).and_then(|()| job::resume_process(tree.child.as_raw_handle())) {
             let _ = tree.child.kill();
             return Err(ExecError::Io(e));
         }
-        job::resume_process(tree.child.id());
         Ok(tree)
     }
     #[cfg(unix)]

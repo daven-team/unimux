@@ -39,6 +39,22 @@ impl EventSink for NoSink {
     fn emit(&self, _: &ThreadId, _: ThreadEvent) {}
 }
 
+#[tokio::test]
+async fn a_removed_chat_leaves_its_session_in_the_archive_of_codex() {
+    let h = Harness::codex("stream-text");
+    let archived = h.dir.path().join("archived.txt");
+    h.deps.set_env("FAKE_CODEX_ARCHIVED", archived.to_str().unwrap());
+    let t = h.thread().await;
+    h.say(&t, "hi").await;
+    h.until_turn_end(&t).await;
+    let session = h.svc.thread(&t).unwrap().provider_session_id.unwrap();
+    let plan = h.svc.plan_removal(&unimux_chat::RemovalTarget::ThreadId(t.clone())).await.unwrap();
+    assert_eq!(plan.sessions.len(), 1, "{plan:?}");
+    assert_eq!(h.svc.erase_chats(&plan, &|| {}).await, []);
+    assert_eq!(std::fs::read_to_string(archived).unwrap().trim(), session);
+    assert!(h.svc.thread(&t).is_none());
+}
+
 /// A service whose Codex is the fake, on scratch folders.
 struct Harness {
     svc: Arc<ChatService>,

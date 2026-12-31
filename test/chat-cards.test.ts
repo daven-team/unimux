@@ -310,8 +310,10 @@ describe('chat cards', () => {
     await open();
     expect(mounted.container.querySelectorAll('.git-diff-line')).toHaveLength(500);
     expect(mounted.container.textContent).not.toContain('Diff truncated');
-    await click(q('chat-diff-more-0'));
-    expect(mounted.container.querySelectorAll('.git-diff-line')).toHaveLength(4000);
+    for (const lines of [2000, 3500, 4000]) {
+      await click(q('chat-diff-more-0'));
+      expect(mounted.container.querySelectorAll('.git-diff-line')).toHaveLength(lines);
+    }
     expect(q('chat-diff-more-0')).toBeNull();
     expect(mounted.container.textContent).toContain('Diff truncated');
   });

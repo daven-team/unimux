@@ -1,8 +1,9 @@
 // How long the pages, the tools and the dialogs take from the click to what they show, the first time in a run of the app and
 // the second time (the check build, off screen, a scratch data folder and home with several projects, chats and notes).
-//   first   something of the place is on the screen, placeholders count (budget 100 ms)
-//   done    the last change of its content, placeholders gone (budget 300 ms)
+//   shown   something of the place is on the screen, placeholders count (budget 100 ms)
+//   usable  the last change of its content, placeholders gone (budget 300 ms)
 //   block   the longest task of the page meanwhile: that long nothing answers
+// What a place asks others for while it can be used already has a name in PLACES (`late`): it is told beside the row and not judged.
 // Exit code 1 when a place is over a budget in the median of the runs. A place that did not come is always over it.
 //
 //   npm run build:check && node scripts/perf-first-open.mjs [--runs=3] [--only=settings,usage] [--ledger=<ledger.sqlite>] [--json=<file>]
@@ -38,6 +39,11 @@ const hover = (open) => {
   const selector = /^document\.querySelector\(("(?:[^"\\]|\\.)*")\)\.click\(\)$/.exec(open)?.[1];
   return selector && `document.querySelector(${selector})?.dispatchEvent(new PointerEvent('pointerover', { bubbles: true }))`;
 };
+/** Parts that may come later than the place, with what they wait for. Only these: anything else that is late is a fault. */
+const LATE = {
+  'settings: providers': { name: 'the "Update" button, once the programs have said their versions', selector: tidStart('provider-update-') },
+  'dialog: changelog': { name: 'the versions of GitHub', selector: `${tid('news-versions')} [role="option"]` },
+};
 const settingsSection = (id) => ({
   id: `settings: ${id}`,
   open: click(tid(`settings-section-${id}`)),
@@ -63,6 +69,13 @@ const modal = (kind, extra = '') => ({
   close: `window.__mc.useStore.getState().setUi({ modal: null })`,
 });
 
+/** The chat is one of the quiet threads of its agent: they show under the agent that is open, once unfolded. */
+const SHOW_THREAD = `(function look(times) {
+  if (${has(tid('thread-item-THREAD'))} || times === 0) return;
+  (document.querySelector(${js(`${tid('thread-older-toggle')}[aria-expanded="false"]`)}) ?? document.querySelector(${js(tid('agent-item-builtin-claude'))}))?.click();
+  setTimeout(() => look(times - 1), 200);
+})(20)`;
+
 /** Every place in the order it is opened: a user sees the parts of one page in a row too. */
 export const PLACES = [
   { id: 'settings', open: click(tid('rail-settings')), root: tid('settings-page') },
@@ -82,7 +95,7 @@ export const PLACES = [
   ...['git', 'db', 'ssh', 'monitor', 'library', 'files'].map(tool),
   { id: 'file', open: click(tid('explorer-row-readme.md')), root: tid('file-editor'), close: `(() => { const { useFileStore } = window.__mc; useFileStore.setState({ documents: [], activeFileId: null }); })()` },
   { id: 'agent mode', open: click(tid('mode-switch-agent')), root: tid('agent-main'), isThere: has(tid('agent-item-builtin-claude')) },
-  { id: 'long chat', before: `(${has(tid('thread-item-THREAD'))} || ${click(tid('agent-item-builtin-claude'))})`, beforeSees: tid('thread-item-THREAD'), open: click(tid('thread-item-THREAD')), root: tid('chat-view'), isThere: has(tidStart('chat-row-THREAD')) },
+  { id: 'long chat', before: SHOW_THREAD, beforeSees: tid('thread-item-THREAD'), open: click(tid('thread-item-THREAD')), root: tid('chat-view'), isThere: has(tidStart('chat-row-THREAD')) },
   { id: 'new chat menu', open: click(tid('list-new')), root: '[role="menu"]', close: 'document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))' },
   { id: 'new agent', open: click(tid('list-new-agent')), root: tid('agent-new'), close: click(tid('agent-item-builtin-claude')) },
   { id: 'grid mode', open: click(tid('mode-switch-cli')), root: tid('terminal-workspace') },
@@ -90,17 +103,19 @@ export const PLACES = [
 ];
 
 /** Runs in the page: opens a place and follows its content until it is quiet. */
-const WATCH = `window.__open = async ({ open, root, isThere, quietMs, maxMs }) => {
+const WATCH = `window.__open = async ({ open, root, isThere, late, quietMs, maxMs }) => {
   const tasks = [];
   const observer = new PerformanceObserver((list) => tasks.push(...list.getEntries()));
   observer.observe({ type: 'longtask' });
   const there = isThere ? new Function('return ' + isThere) : () => !!document.querySelector(root);
   const visible = () => { const el = document.querySelector(root); return !!el && el.getClientRects().length > 0 && there(); };
   const waits = () => !!document.querySelector(root)?.querySelector('[class*="skeleton"], [aria-busy="true"]');
-  let first = null; let last = null; let changed = false;
+  let first = null; let last = null; let changed = false; let lateAt = null;
+  // What is drawn together with a late part (the words beside a button) belongs to it.
+  const isLate = (list) => !!late && first !== null && list.some((m) => [...m.addedNodes].some((n) => n.matches?.(late) || n.querySelector?.(late)));
   // A face that begins to move is no content that comes late.
   const isFace = (node) => !!(node.closest ? node : node.parentElement)?.closest('${tid('live-face')}');
-  const changes = new MutationObserver((list) => { const el = document.querySelector(root); if (el && list.some((m) => !isFace(m.target) && (el === m.target || el.contains(m.target) || [...m.addedNodes].some((n) => n === el || n.contains?.(el))))) changed = true; });
+  const changes = new MutationObserver((list) => { const el = document.querySelector(root); if (el && list.some((m) => !isFace(m.target) && (el === m.target || el.contains(m.target) || [...m.addedNodes].some((n) => n === el || n.contains?.(el))))) { if (isLate(list)) lateAt = performance.now(); else changed = true; }; });
   changes.observe(document.body, { childList: true, characterData: true, subtree: true });
   const start = performance.now();
   new Function(open)();
@@ -121,7 +136,7 @@ const WATCH = `window.__open = async ({ open, root, isThere, quietMs, maxMs }) =
   await new Promise((done) => setTimeout(done, 60));
   observer.disconnect();
   const block = Math.max(0, ...tasks.filter((t) => t.startTime + t.duration >= start && (last === null || t.startTime <= last)).map((t) => t.duration));
-  return { first: first === null ? null : Math.round(first - start), done: last === null || waits() ? null : Math.round(last - start), block: Math.round(block) };
+  return { first: first === null ? null : Math.round(first - start), done: last === null || waits() ? null : Math.round(last - start), late: lateAt === null ? null : Math.round(lateAt - start), block: Math.round(block) };
 }`;
 
 function seed(scratch) {
@@ -146,7 +161,7 @@ function seed(scratch) {
   seedClaudeLogin(join(scratch, 'home'));
   const long = randomUUID();
   for (let i = 0; i < 30; i++) seedThread(data, { threadId: randomUUID(), projectId: 'p0', cwd: projects[0].path, items: 40, title: `Chat ${i}`, updatedAt: Date.now() - (i + 2) * 60_000 });
-  seedThread(data, { threadId: long, projectId: 'p0', cwd: projects[0].path, items: 3000, title: 'Long chat' });
+  seedThread(data, { threadId: long, projectId: 'p0', cwd: projects[0].path, items: 3000, title: 'Long chat', updatedAt: Date.now() - 150_000 }); // not the newest, which the row of the agent stands for
   const ledger = option('ledger');
   if (ledger) {
     mkdirSync(join(data, 'usage'), { recursive: true });
@@ -184,7 +199,7 @@ async function run(places) {
           }
           const over = hover(fill(place.open));
           if (over) { await page.evaluate(over); await sleep(HOVER_MS); }
-          result = await page.evaluate(`window.__open(${js({ open: fill(place.open), root: fill(place.root), isThere: fill(place.isThere), quietMs: 400, maxMs: 15000 })})`);
+          result = await page.evaluate(`window.__open(${js({ open: fill(place.open), root: fill(place.root), isThere: fill(place.isThere), late: LATE[place.id]?.selector, quietMs: LATE[place.id] ? 2500 : 400, maxMs: 15000 })})`);
         } catch (error) { console.error(`${place.id}: ${error.message.split('\n')[0]}`); }
         measured.get(place.id)[time] = result;
         if (place.close) await page.evaluate(`(() => { ${place.close}; })()`);
@@ -200,10 +215,10 @@ async function run(places) {
   return measured;
 }
 
-/** `{ place: [first time, second time] }`, each `{ first, done, block }` with the medians of the runs; null: it never came. */
+/** `{ place: [first time, second time] }`, each `{ first, done, block }` (shown, usable, block) and `late` where such a part came, with the medians of the runs; null: it never came. */
 export function summary(runs) {
   const value = (list) => (list.some((v) => v === null || v === undefined) ? null : median(list));
-  return Object.fromEntries([...runs[0].keys()].map((id) => [id, [0, 1].map((time) => Object.fromEntries(['first', 'done', 'block'].map((key) => [key, value(runs.map((r) => r.get(id)[time]?.[key]))])))]));
+  return Object.fromEntries([...runs[0].keys()].map((id) => [id, [0, 1].map((time) => Object.fromEntries(['first', 'done', 'block', ...(runs.some((r) => r.get(id)[time]?.late) ? ['late'] : [])].map((key) => [key, value(runs.map((r) => r.get(id)[time]?.[key]).filter((v) => key !== 'late' || v))])))]));
 }
 
 const isOver = ({ first, done }) => first === null || done === null || first > FIRST_MS || done > DONE_MS;
@@ -211,8 +226,9 @@ const isOver = ({ first, done }) => first === null || done === null || first > F
 function print(result, before) {
   const show = (v) => (v === null || v === undefined ? '-' : String(Math.round(v)));
   const cell = (id, time, key) => (before ? `${show(before[id]?.[time]?.[key])} > ${show(result[id][time][key])}` : show(result[id][time][key])).padStart(before ? 13 : 7);
-  console.log(`${'place'.padEnd(24)}${['first', 'done', 'block', 'first 2', 'done 2', 'block 2'].map((h) => h.padStart(before ? 13 : 7)).join(' ')}`);
-  for (const id of Object.keys(result)) console.log(`${id.padEnd(24)}${[0, 1].flatMap((time) => ['first', 'done', 'block'].map((key) => cell(id, time, key))).join(' ')}${result[id].some(isOver) ? '  OVER' : ''}`);
+  const late = (id) => (result[id].some((r) => r.late) ? `  later: ${LATE[id].name} (${result[id].map((r) => show(r.late)).join(', ')})` : '');
+  console.log(`${'place'.padEnd(24)}${['shown', 'usable', 'block', 'shown 2', 'usable 2', 'block 2'].map((h) => h.padStart(before ? 13 : 7)).join(' ')}`);
+  for (const id of Object.keys(result)) console.log(`${id.padEnd(24)}${[0, 1].flatMap((time) => ['first', 'done', 'block'].map((key) => cell(id, time, key))).join(' ')}${result[id].some(isOver) ? '  OVER' : ''}${late(id)}`);
 }
 
 async function main() {

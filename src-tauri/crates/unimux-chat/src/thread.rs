@@ -132,7 +132,7 @@ pub struct ChatThread {
     /// The user marked it unread from this item on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unread_from: Option<ItemId>,
-    /// Its session began in a terminal, so the history of the provider is not unimux's to delete.
+    /// Its session began in a terminal or went on in one, so the history of the provider is not unimux's to delete.
     #[serde(default, skip_serializing_if = "is_false")]
     pub adopted: bool,
 }

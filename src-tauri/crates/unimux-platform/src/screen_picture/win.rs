@@ -235,8 +235,13 @@ impl Desktop for Painted {
     }
     /// Every place has another colour than the ones beside it, so none of them looks like a hole.
     fn copy(&self, place: &Place) -> Option<Vec<u8>> {
-        let row = |y: i32| (0..place.width).flat_map(move |x| [(x / 4) as u8, (y / 4) as u8, 128, 255]);
-        Some((0..place.height).flat_map(row).collect())
+        // Four rows are the same. One pixel at a time took half of [`super::LIMIT`] in a build that is not optimised.
+        let mut pixels = Vec::with_capacity((place.width * place.height * 4) as usize);
+        for y in (0..place.height).step_by(4) {
+            let row: Vec<u8> = (0..place.width).flat_map(|x| [(x / 4) as u8, (y / 4) as u8, 128, 255]).collect();
+            (y..place.height.min(y + 4)).for_each(|_| pixels.extend_from_slice(&row));
+        }
+        Some(pixels)
     }
 }
 

@@ -271,6 +271,8 @@ export interface McApi {
   updateBusy(): Promise<{ swap: boolean; login: boolean; chat: ChatWork }>;
   openReleases(): void;
   getChangelog(force?: boolean): Promise<ChangelogResult>;
+  /** What is known without asking GitHub: at once, maybe nothing. */
+  savedChangelog(): Promise<ChangelogResult>;
   getUsage(): Promise<UsageState>;
   refreshUsage(): Promise<UsageState>;
   /** `error: 'backup'` names the outgoing main account in `email`; `readOnly`: accounts.json cannot be read safely (no Claude login starts). */
