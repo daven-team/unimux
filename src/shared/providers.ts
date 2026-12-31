@@ -2,7 +2,7 @@
 // `settings.providers` (its Rust twin is unimux-state `normalize::providers`; the normalize goldens keep both byte-equal),
 // the env names a provider's env list may never set, and the shared types of the `providers:` IPC domain. Pure, no I/O.
 import { PROVIDER_REGISTRY, PROVIDER_SIGN_IN, isBuiltinProviderId, type BuiltinProviderId, type ProviderSignInMethod, type ProviderUiDescriptor } from './providers.gen';
-import type { InstallOption, InstallStartResult } from './cliInstall';
+import type { InstallStartResult } from './cliInstall';
 import type { MessageKey } from './i18n';
 
 /** A built-in registry id, `custom-<slug>` (settings.customProviders) or `endpoint-<slug>` (settings.endpoints). */
@@ -61,7 +61,6 @@ export interface ProviderView {
   enabled: boolean;
   signedIn: boolean | null;
   agentReady: boolean;
-  installMethods: InstallOption[];
   /** The cells of this provider that run and its Agent mode sessions that work now (an idle one gives way by itself). */
   runningSessions: number;
   /** The sessions of every provider that runs the same program (OpenCode and its endpoints); absent when no other one runs. */

@@ -696,7 +696,7 @@ impl ProviderService {
             |v: &ProviderView| matches!(v.status, ProviderStatusKind::UpdateAvailable | ProviderStatusKind::UpdateRequired);
         // It reads the vault: off the async threads.
         let me = self.clone();
-        let Ok(views) = tauri::async_runtime::spawn_blocking(move || me.views(&|_| Vec::new())).await else { return out };
+        let Ok(views) = tauri::async_runtime::spawn_blocking(move || me.views()).await else { return out };
         let ids = views.into_iter().filter(outdated).map(|v| v.id).collect();
         for id in updates::one_per_program(ids, &self.detector.snapshot()) {
             match self.update_step(&manager, &id).await {
@@ -813,8 +813,8 @@ impl ProviderService {
         key_names(d, &self.vault.names(&d.id))
     }
 
-    /// The rows of `providers:list`; `install_options` answers the install methods of a provider.
-    pub fn views(&self, install_options: &dyn Fn(&str) -> Vec<Value>) -> Vec<ProviderView> {
+    /// The rows of `providers:list`.
+    pub fn views(&self) -> Vec<ProviderView> {
         let state = self.state.get();
         let (statuses, running) = (self.detector.snapshot(), self.running(&state));
         let mut views = view::build_views(&view::ViewInputs {
@@ -824,7 +824,6 @@ impl ProviderService {
             signed_in: &self.signed_in(&state),
             running: &running,
             providers_on: self.providers_on,
-            install_options,
             latest: &self.versions.versions(),
             signing_in: &self.sign_ins.providers(),
         });

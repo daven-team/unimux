@@ -389,7 +389,7 @@ async fn working_agents_count_as_sessions_and_changed_settings_reach_the_idle_on
     };
     let ctx = test_context(prefs(json!({ "enabled": true })));
     let service = ProviderService::get(&ctx);
-    let running = || service.views(&|_| Vec::new()).iter().find(|v| v.id == "gemini").unwrap().running_sessions;
+    let running = || service.views().iter().find(|v| v.id == "gemini").unwrap().running_sessions;
     assert_eq!(running(), 0, "without a chat service");
     let (chat, factory, t) = scripted_thread(&ctx, &pid("gemini")).await;
     let status = || chat.list(&ThreadFilter::default())[0].status;
