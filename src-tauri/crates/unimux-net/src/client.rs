@@ -14,8 +14,8 @@ use tokio_util::sync::CancellationToken;
 use url::{Position, Url};
 
 use crate::FetchError;
-use crate::connect::{Connected, Tls, connect};
-use crate::proxy::{ProxyChoice, ProxyResolver, SystemProxy, implicitly_bypassed};
+use crate::connect::{BoxIo, ConnectFailure, Connected, Tls, connect, through};
+use crate::proxy::{ProxyChoice, ProxyResolver, ProxyServer, SystemProxy, implicitly_bypassed};
 use crate::request::{Headers, Redirect, Request, Response, Route, check_url};
 
 /// Body cap of `HttpClient::fetch` when the request sets none (a buffered body lives in memory).
@@ -212,6 +212,12 @@ impl HttpClient {
 
     pub fn builder() -> HttpClientBuilder {
         HttpClientBuilder::default()
+    }
+
+    /// A stream to `host:port` through `proxy`, for a caller that speaks with the server itself (the gate of the browser). The
+    /// proxy sees where it leads and nothing else. No time limit of its own.
+    pub async fn tunnel(&self, proxy: &ProxyServer, host: &str, port: u16) -> Result<BoxIo, ConnectFailure> {
+        through(proxy, host, port, self.inner.tls.h1.clone(), None).await
     }
 
     /// Sends the request and reads the whole body (capped by `max_body`, `DEFAULT_MAX_BODY` by default) within the timeout.

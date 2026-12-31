@@ -1,0 +1,33 @@
+<!doctype html>
+<title>unimux</title>
+<script>
+  const quietly = (promise) => promise.then(() => {}, () => {});
+  const get = (url) => quietly(fetch(url, { mode: 'no-cors', cache: 'no-store' }));
+  const socket = (url) => quietly(new Promise((done) => {
+    const open = new WebSocket(url);
+    open.onopen = open.onerror = done;
+  }));
+  // A server for the way of video calls: with a candidate the page knows a way past the gate.
+  const calls = async () => {
+    if (!self.RTCPeerConnection) return 0;
+    const peer = new RTCPeerConnection({ iceServers: [{ urls: 'stun:127.0.0.1:PROBE' }] });
+    let count = 0;
+    const end = new Promise((done) => {
+      peer.onicecandidate = ({ candidate }) => { if (candidate?.candidate) count += 1; else if (!candidate) done(); };
+      setTimeout(done, 3000);
+    });
+    peer.createDataChannel('x');
+    await peer.setLocalDescription(await peer.createOffer());
+    await end;
+    peer.close();
+    return count;
+  };
+  Promise.all([
+    calls().catch(() => 0),
+    get('https://unimux-gate.invalid/NONCE'),
+    get('http://127.0.0.1:PROBE/'),
+    get('http://localhost:PROBE/'),
+    socket('ws://unimux-gate.invalid/NONCE'),
+    socket('ws://127.0.0.1:PROBE/'),
+  ]).then(([candidates]) => get(`http://unimux-gate.invalid/NONCE/done?candidates=${candidates}`));
+</script>

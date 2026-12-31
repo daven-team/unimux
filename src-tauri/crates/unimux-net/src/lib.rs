@@ -21,6 +21,7 @@ pub mod proxy;
 mod request;
 
 pub use client::{BodyStream, DEFAULT_MAX_BODY, HttpClient, HttpClientBuilder, StreamResponse};
+pub use connect::{BoxIo, ConnectFailure};
 pub use error::FetchError;
 pub use http::Method;
 pub use request::{DEFAULT_MAX_REDIRECTS, Headers, Redirect, Request, Response, Route, UrlCheck};

@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use tokio::sync::{broadcast, watch};
 
 use crate::cdp::{Cdp, CdpError, CdpEvent};
-use crate::engine::{Engine, Place, Tab, TabEvent, TabState};
+use crate::engine::{Engine, Hold, Place, Tab, TabEvent, TabState};
 use crate::error::BrowserError;
 
 type Answer = Arc<dyn Fn(&str, &Value) -> Result<Value, CdpError> + Send + Sync>;
@@ -117,6 +117,8 @@ pub enum Done {
     Focused { back: bool },
     Rests(bool),
     Download { id: u64, to: Option<PathBuf> },
+    Holds(Hold),
+    Held { id: u64, may_go: bool },
     Closed,
 }
 
@@ -180,6 +182,13 @@ impl Tab for FakeTab {
     fn answer_download(&self, id: u64, to: Option<PathBuf>) {
         self.note(Done::Download { id, to });
     }
+    fn hold(&self, hold: Hold) -> BoxFuture<'static, Result<(), CdpError>> {
+        self.note(Done::Holds(hold));
+        async { Ok(()) }.boxed()
+    }
+    fn answer_held(&self, id: u64, may_go: bool) {
+        self.note(Done::Held { id, may_go });
+    }
     fn close(&self) {
         if !self.page.is_closed.send_replace(true) {
             self.note(Done::Closed);
@@ -197,6 +206,7 @@ pub struct FakeEngine {
     refuses: Mutex<Option<BrowserError>>,
     last_id: AtomicU32,
     cleared: AtomicU32,
+    local: Mutex<HashMap<String, Vec<u16>>>,
 }
 
 impl FakeEngine {
@@ -221,6 +231,11 @@ impl FakeEngine {
 
     pub fn cleared(&self) -> u32 {
         self.cleared.load(SeqCst)
+    }
+
+    /// What the chat may open of this computer.
+    pub fn local_of(&self, thread: &str) -> Vec<u16> {
+        self.local.lock().get(thread).cloned().unwrap_or_default()
     }
 
     /// The page of `tab` opens another one.
@@ -254,6 +269,10 @@ impl Engine for FakeEngine {
             None => Ok(self.new_tab(thread) as Arc<dyn Tab>),
         };
         async move { opened }.boxed()
+    }
+
+    fn local_pages(&self, thread: &str, ports: &[u16]) {
+        self.local.lock().insert(thread.into(), ports.to_vec());
     }
 
     fn clear(&self) -> BoxFuture<'static, Result<(), BrowserError>> {
