@@ -27,7 +27,7 @@ import { EDITOR_OWNER, RoutineEditor, type EditorStart } from './RoutineEditor';
 import { routineOf, setRoutineEnabled, setRoutinesOn, useRoutinesOn } from './routineActions';
 import { useOpenWaits, WaitsList } from './WaitsList';
 import { WakesNote } from './WakesNote';
-import { clockOf, HAS_CLOCK } from './canvas/clock';
+import { clockOf, rowOf } from './canvas/clock';
 import { FlowPage, type FlowPageHandle } from './canvas/FlowPage';
 import { readyFlows } from './canvas/readyFlows';
 import { usualTarget } from './StepForm';
@@ -93,7 +93,7 @@ export function AutomationsPage() {
     setFlow(null);
   };
   const wasRead = useRef(false);
-  useEffect(() => { if (items) settleRequests(items.map(({ id }) => id)); }, [items, requests]);
+  useEffect(() => { if (items) settleRequests([...items, ...routines].map(({ id }) => id)); }, [items, routines, requests]);
   /** For screen readers: the region is always there, only its words change. */
   const [said, setSaid] = useState('');
 
@@ -121,7 +121,7 @@ export function AutomationsPage() {
   const wantedRun = useWantedRun();
   const wantsNew = useWantsNew();
   const wantedFor = useWantedNewFor();
-  const wantedId = wantedRoutine ?? wantedRun?.workflowId ?? null;
+  const wantedId = wantedRoutine !== null ? rowOf(wantedRoutine, routines, workflows) : wantedRun?.workflowId ?? null;
   const hasNothing = items?.length === 0 && requests.length === 0 && !waits?.length;
   // Something came while the user was writing: the field stays under the hand until the words are sent or gone.
   const draft = useAskDraft();
@@ -134,6 +134,8 @@ export function AutomationsPage() {
     if (!flow || !isAskedElsewhere) return;
     void flowPage.current?.leave().then((isLeft) => { if (isLeft) closeFlow(); else forgetWanted(); });
   }, [isAskedElsewhere, wantedId]);
+  // Its page is there already.
+  useEffect(() => { if (flow && wantedId !== null && wantedId === flowId.current && wantedRun?.runId === undefined) forgetWanted(); }, [flow, wantedId, wantedRun]);
   useEffect(() => {
     if (wasRead.current || !items) return;
     wasRead.current = true;
@@ -232,24 +234,23 @@ export function AutomationsPage() {
     else await start(workflow, {});
   }
   /** Of the only one that is paused, while all are: it can start only when they may, so the user hears what that means. */
-  async function resume(item: Extract<Automation, { kind: 'task' }>): Promise<void> {
-    const wakes = wakesWith(isOn, { routines, workflows }, { id: item.id, startsItself: true });
-    if (wakes && !await confirm({ title: tr('Wznowić „{name}”?', { name: item.routine.name }), message: tr(WAKES), confirmLabel: tr('Wznów') })) return;
-    if (await setRoutineEnabled(item.routine, true) && wakes) setRoutinesOn(true);
+  async function resume(routine: RoutineView): Promise<void> {
+    const wakes = wakesWith(isOn, { routines, workflows }, { id: routine.id, startsItself: true });
+    if (wakes && !await confirm({ title: tr('Wznowić „{name}”?', { name: routine.name }), message: tr(WAKES), confirmLabel: tr('Wznów') })) return;
+    if (await setRoutineEnabled(routine, true) && wakes) setRoutinesOn(true);
   }
 
   /** The clock of a flow is set in the flow, any other automation in the form. */
   const editOf = (routine: RoutineView): void => {
     const { target } = routine;
-    const own = HAS_CLOCK && target.kind === 'workflow' ? workflows.find(({ id }) => id === target.workflowId) : undefined;
+    const own = target.kind === 'workflow' ? workflows.find(({ id }) => id === target.workflowId) : undefined;
     void (own ? openFlow(own) : edit({ routine: routineOf(routine) }));
   };
 
   // ---- the rows ----
 
-  const triggerText = ({ id, trigger }: Workflow): string => {
+  const triggerText = ({ trigger }: Workflow, clock: RoutineView | undefined): string => {
     const { kind, name } = triggerParts(trigger);
-    const clock = HAS_CLOCK ? clockOf(routines, id) : undefined;
     if (clock) return describeSchedule(clock.schedule, tr, language);
     if (kind === 'manual') return tr('Ręcznie');
     if (kind === 'wait') return tr('Po zdarzeniu: {name}', { name });
@@ -271,19 +272,23 @@ export function AutomationsPage() {
       isWanted: (wantedId === id && wantedRun?.runId === undefined) || cameFrom === id,
     };
     if (item.kind === 'task') {
-      return <TaskRow key={id} {...shared} routine={item.routine} who={whoOf(item.routine)} now={now} isHeld={isPaused} onEdit={() => editOf(item.routine)} onResume={() => void resume(item)} />;
+      return <TaskRow key={id} {...shared} routine={item.routine} who={whoOf(item.routine)} now={now} isHeld={isPaused} onEdit={() => editOf(item.routine)} onResume={() => void resume(item.routine)} />;
     }
     const { workflow } = item;
+    const clock = clockOf(routines, id);
     return (
       <StepsRow
         key={id}
         {...shared}
         workflow={workflow}
-        trigger={triggerText(workflow)}
+        clock={clock}
+        now={now}
+        trigger={triggerText(workflow, clock)}
         runs={runs?.filter(({ workflowId }) => workflowId === id) ?? null}
         wantedRunId={wantedRun?.workflowId === id ? wantedRun.runId : undefined}
         onRun={() => run(workflow)}
         onEdit={() => void openFlow(workflow)}
+        onResume={() => { if (clock) void resume(clock); }}
         onVersions={() => setDialog({ kind: 'versions', workflow })}
       />
     );
