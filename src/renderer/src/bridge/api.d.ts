@@ -36,6 +36,9 @@ import type { SkillsApi } from '../../../shared/skills';
 import type { McpServersApi } from '../../../shared/mcpServers';
 import type { LedgerApi, LedgerChange } from '../../../shared/usageLedger';
 import type { ChatApi, ThreadsChange } from '../../../shared/chat';
+import type { BrowserApi, BrowserView } from '../../../shared/browser';
+import type { MarksChange } from '../../../shared/chatMarks';
+import type { AgentFilesApi } from '../../../shared/agentFiles';
 import type { ControlApi } from '../../../shared/control';
 import type { Behaviour, BehaviourApi, DeskApi, DeskChatHost, DeskChatState, DeskChatTarget } from '../../../shared/desk';
 import type { ComputerApi } from '../../../shared/computer';
@@ -285,6 +288,8 @@ export interface McApi {
    * threshold of the automatic switch (`noTarget`: none can take over).
    */
   switchToBest(provider: 'claude' | 'codex', to?: string): Promise<SwapResult>;
+  /** 1.3.1: an account of this group (the default one just chosen) takes over now, when the one in use is not of it. */
+  useAccountGroup(provider: 'claude' | 'codex', group: string): Promise<SwapResult>;
   /** 1.1.2: "Switch to X" of the offer in the limits panel, and hiding it. */
   acceptSwitchOffer(): Promise<SwapResult>;
   dismissSwitchOffer(): Promise<void>;
@@ -496,6 +501,16 @@ export interface McApi {
   on(channel: 'chat:conductor', cb: (channelId: string) => void): () => void;
   /** Pictures or files of a chat were removed, or one of them came back; read them again with `chat.media.removed`. */
   on(channel: 'chat:mediaRemoved', cb: (threadId: string) => void): () => void;
+  /** The pins or reactions of a thread changed: all of them. */
+  on(channel: 'chat:marksChanged', cb: (change: MarksChange) => void): () => void;
+  /** A message was deleted for good; a window that shows it takes it out. */
+  on(channel: 'chat:messageDeleted', cb: (gone: { threadId: string; itemId: string }) => void): () => void;
+
+  // ---- agent files (1.3.1) ----
+  /** The page Files: the pictures and files of all chats, and the folders the user sorts them into. */
+  agentFiles: AgentFilesApi;
+  /** The list or its folders changed; read them again with `agentFiles.list` and `agentFiles.folders`. */
+  on(channel: 'agentFiles:changed', cb: () => void): () => void;
 
   // ---- dashboard (1.3.0) ----
   /** The Dashboard page: cards and pages that agents build. */
@@ -537,6 +552,17 @@ export interface McApi {
   // ---- control of programs (1.3.0) ----
   /** An agent uses a program of this computer (unimux-app src/control). */
   control: ControlApi;
+
+  // ---- browser (1.3.1) ----
+  /** The browser beside a chat (unimux-app src/browser). Only the main window has it, and only it hears of it. */
+  browser: BrowserApi;
+  /** Everything as it is now, at most 10 times a second. A browser that was closed has no tabs. */
+  on(channel: 'browser:changed', cb: (view: BrowserView) => void): () => void;
+  /** Tab left the page at its end; `back`: at its beginning. */
+  on(channel: 'browser:focusOut', cb: (threadId: string, back: boolean) => void): () => void;
+  /** The user clicked the page while an agent has it. */
+  on(channel: 'browser:flash', cb: (threadId: string) => void): () => void;
+
   // ---- desk (1.3.0) ----
   /** What the small chat on the desktop reads and opens. */
   desk: DeskApi;

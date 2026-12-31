@@ -18,6 +18,8 @@ export interface DraftThread {
   provider?: ProviderId;
   /** Only what the user picked here: until then the agent's own level holds (`permissionOfDraft`). */
   permission: PermissionLevel | null;
+  /** 1.3.1: the group of accounts the user picked for this chat alone. */
+  accountGroup?: string;
 }
 
 export interface ComposerMessage {
@@ -41,6 +43,8 @@ export interface ComposerContent extends ComposerMessage {
   starting?: boolean;
   /** What was sent here from elsewhere while the message was `due` or `starting`: it comes behind it, or goes to its thread. */
   later?: string;
+  /** What was written in an empty chat that begins with something the user said: it goes on in the field of the thread. */
+  kept?: ComposerMessage;
   /** What the other window is about to take, the main one from the small chat. Until it says so it is only here. */
   leaving?: ComposerMessage;
   /** The user sent the text in the small chat, which could not: it goes out as soon as this composer is there. */
@@ -105,10 +109,10 @@ export const isDraftKey = (key: string): boolean => key.startsWith('draft:');
 
 export const contentOf = (key: string): ComposerContent => useContents.getState()[key] ?? EMPTY;
 
-/** Whether nothing is written in a composer, on its way from it or about to come into it. `but`: a text that does not count. */
-export function isEmptyContent(key: string, but = ''): boolean {
+/** Whether nothing is written in a composer, on its way from it or about to come into it. */
+export function isEmptyContent(key: string): boolean {
   const { text, attachments, quotes = [], sending, starting, leaving } = contentOf(key);
-  return (text.trim() === '' || text === but) && quotes.length === 0 && attachments.length === 0 && !sending && !starting && !leaving && !isAdding(contentOf(key));
+  return text.trim() === '' && quotes.length === 0 && attachments.length === 0 && !sending && !starting && !leaving && !isAdding(contentOf(key));
 }
 
 export const useComposerContent = (key: string): ComposerContent => useContents((all) => all[key] ?? EMPTY);

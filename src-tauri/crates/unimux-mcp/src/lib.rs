@@ -21,6 +21,7 @@ pub mod automation;
 pub mod automation_tools;
 #[cfg(feature = "fake-automation")]
 pub mod bench;
+pub mod browser;
 pub mod catalog;
 pub mod computer;
 pub mod elicit;

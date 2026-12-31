@@ -19,6 +19,8 @@ use serde::{Deserialize, Serialize};
 
 use unimux_core::i18n::translate;
 
+use crate::progress::{UpdateNote, UpdateStage};
+
 /// File name of the runtime copy. Not `unimux.exe`: Task Manager and the taskbar then show what 1.1.4 showed
 /// (`unimux-update.exe`), and nothing that looks for the app by image name (an installer, a script) can mistake the update
 /// window for the app it replaces. The NSIS template's running-app check is by full path (Restart Manager on
@@ -92,6 +94,26 @@ impl UpdateStrings {
     }
 }
 
+/// The second line of the window at the stages that have one of their own; everywhere else it is [`UpdateStrings::hint`]. Not in
+/// `UpdateStrings`, which is what 1.1.4 wrote.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UpdateLines {
+    pub closing: String,
+    pub launching: String,
+    pub done: String,
+}
+
+impl UpdateLines {
+    pub fn translated(language: &str) -> Self {
+        let t = |key: &str| translate(language, key, &[]);
+        Self {
+            closing: t("Siatki i rozmowy wrócą po starcie."),
+            launching: t("Ostatnia część jest na miejscu."),
+            done: t("Wszystko na miejscu. Miłej pracy!"),
+        }
+    }
+}
+
 /// `UpdateSplashConfig` of src/shared/updateProgress.ts plus the Tauri -> Tauri fields.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -128,9 +150,22 @@ pub struct UpdateSplashConfig {
     /// The theme of the app that is updated (`settings.appearance.theme`); absent: that of the system.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub theme: Option<String>,
+    /// Absent (a config of an older version): `strings.hint` at every stage.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lines: Option<UpdateLines>,
 }
 
 impl UpdateSplashConfig {
+    /// The line under what is happening. `note`: something takes long, so nothing else is said than what matters then.
+    pub fn line(&self, stage: UpdateStage, note: Option<UpdateNote>) -> &str {
+        match (&self.lines, stage) {
+            (Some(lines), UpdateStage::Closing) if note.is_none() => &lines.closing,
+            (Some(lines), UpdateStage::Launching) => &lines.launching,
+            (Some(lines), UpdateStage::Done) => &lines.done,
+            _ => &self.strings.hint,
+        }
+    }
+
     pub fn read(path: &Path) -> io::Result<Self> {
         let text = fs::read_to_string(path)?;
         serde_json::from_str(&text).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
@@ -399,6 +434,7 @@ pub fn build_config(h: &HandOver, runtime_dir: &Path) -> UpdateSplashConfig {
         installer,
         swap: h.swap.clone(),
         theme: h.theme.clone(),
+        lines: Some(UpdateLines::translated(&h.language)),
         webview_dir: Some(
             h.webview_dir.clone().unwrap_or_else(|| h.updater_root.join(format!("webview2-{}", unimux_core::time::now_ms()))),
         ),
@@ -704,7 +740,8 @@ mod tests {
                 "strings",
                 "installer",
                 "installerArgs",
-                "webviewDir"
+                "webviewDir",
+                "lines"
             ]
         );
         assert_eq!(value["strings"]["stages"]["installing"], "Installing the new version…");
@@ -729,7 +766,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let h = sample(&tmp.path().join("data"), tmp.path());
         let mut value = serde_json::to_value(build_config(&h, &h.updater_root.join("runtime-1.2.1"))).unwrap();
-        for key in ["installer", "installerArgs", "webviewDir"] {
+        for key in ["installer", "installerArgs", "webviewDir", "lines"] {
             value.as_object_mut().unwrap().remove(key);
         }
         value["strings"].as_object_mut().unwrap().remove("failed");
@@ -740,6 +777,23 @@ mod tests {
         assert_eq!(config.webview_dir(), h.updater_root.join("webview2"));
         assert_eq!(config.strings.failed, None);
         assert_eq!(config.strings.failed_text(), "The update is taking longer than usual");
+        for stage in [UpdateStage::Closing, UpdateStage::Launching, UpdateStage::Done] {
+            assert_eq!(config.line(stage, None), config.strings.hint, "no lines of its own");
+        }
+    }
+
+    #[test]
+    fn a_stage_has_its_own_line_and_a_long_wait_the_one_that_matters() {
+        let tmp = tempfile::tempdir().unwrap();
+        let h = sample(&tmp.path().join("data"), tmp.path());
+        let config = build_config(&h, &h.updater_root.join("runtime-1.2.1"));
+        let stay = "Keep your computer on. unimux will start automatically.";
+        assert_eq!(config.line(UpdateStage::Preparing, None), stay);
+        assert_eq!(config.line(UpdateStage::Closing, None), "Your grids and chats will be back after the start.");
+        assert_eq!(config.line(UpdateStage::Closing, Some(UpdateNote::WaitingClose)), stay);
+        assert_eq!(config.line(UpdateStage::Installing, None), stay);
+        assert_eq!(config.line(UpdateStage::Launching, None), "The last part is in place.");
+        assert_eq!(config.line(UpdateStage::Done, None), "Everything is in place. Enjoy!");
     }
 
     #[test]

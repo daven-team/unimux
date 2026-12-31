@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { resolveAppearance, normalizeAppearance } from '../src/shared/appearance';
 import { firstStepsOf } from '../src/shared/chat';
 import { normalizeState } from '../src/shared/state';
-import { normalizeVoice, resolveVoice, speechLanguage, VOICE_DEFAULTS } from '../src/shared/voice';
+import { hearModelOf, normalizeVoice, packOfHear, resolveVoice, speechLanguage, VOICE_DEFAULTS, type SpeechLanguage } from '../src/shared/voice';
 
 describe('the settings of the voice', () => {
   it('fall back one by one', () => {
@@ -17,6 +17,13 @@ describe('the settings of the voice', () => {
 
   it('have the defaults for what is not there', () => {
     expect(resolveVoice(undefined)).toEqual(VOICE_DEFAULTS);
+    expect(normalizeVoice({ hearModel: 'quick' })).toEqual({ hearModel: 'quick' });
+    // As in Rust (`the_small_model_has_other_files_for_other_languages_and_is_the_first_choice_for_polish`).
+    const of = (language: SpeechLanguage, languages: string[] = []) => [hearModelOf(undefined, language, { languages }), packOfHear('quick', language, { languages })];
+    expect([of('pl', ['de-DE']), of('auto', ['uk', 'pl-PL', 'en-US'])]).toEqual([['quick', 'quick-pl'], ['quick', 'quick-pl']]);
+    expect([of('en', ['pl-PL']), of('auto')]).toEqual([['parakeet-ultra', 'quick-en'], ['parakeet-ultra', 'quick-en']]);
+    expect((['es', 'pt', 'de', 'fr'] as const).map((language) => of(language)[1])).toEqual(['quick-es-pt', 'quick-es-pt', 'quick-de-fr', 'quick-de-fr']);
+    expect(packOfHear('parakeet-redux', 'pl')).toBe('parakeet-redux');
     expect(resolveVoice({ speed: 1.5, microphone: { id: 'a', label: 'b' } })).toEqual({ ...VOICE_DEFAULTS, speed: 1.5, microphone: { id: 'a', label: 'b' } });
   });
 

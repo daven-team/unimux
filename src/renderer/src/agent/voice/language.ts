@@ -5,7 +5,14 @@ import { speechLanguage, type SpeechLanguage, type VoiceSettings } from '../../.
 import { tr } from '../../i18n';
 import { update, useStore } from '../../store';
 import type { MenuItem } from '../../ui/types';
+import { useVoice } from './voiceState';
 import { spokenLanguage, useVoiceStatus } from './voiceStatus';
+
+/** The small model has other files for another language: they come while the user goes on. */
+function fetchFor(): void {
+  const { talk, dictation } = useVoice.getState();
+  if (talk !== null || dictation !== null) void window.mc.voice.prepare(talk === null ? 'dictation' : 'talk').catch(() => undefined);
+}
 
 export const saveVoice = (patch: VoiceSettings): void => update((st) => updateSettings(st, { voice: { ...st.settings.voice, ...patch } }));
 
@@ -23,7 +30,10 @@ export function languageItems(): MenuItem[] {
   return [
     { header: tr('Język mowy') },
     ...SPEECH_LANGUAGES.map((language) => ({
-      id: `language-${language}`, label: nameOfSpeech(language), checked: language === now, testId: `voice-language-${language}`, onSelect: () => saveVoice({ language }),
+      id: `language-${language}`, label: nameOfSpeech(language), checked: language === now, testId: `voice-language-${language}`, onSelect: () => {
+        saveVoice({ language });
+        fetchFor();
+      },
     })),
   ];
 }

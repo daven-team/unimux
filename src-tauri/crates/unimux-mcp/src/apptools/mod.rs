@@ -54,8 +54,9 @@ pub enum Gate {
     Confirm,
     /// A change the user always allows first (writes to a server, data-changing queries, schedules).
     AlwaysConfirm,
-    /// Something on a program of this computer: blocked while paused, and it ends with its call, so nothing happens after a
-    /// stop. The control asks the user itself, whatever the settings say; its steps are its record.
+    /// Something on a program of this computer or on a web page: blocked while paused, and it ends with its call, so nothing
+    /// happens after a stop. The control and the browser ask the user themselves, whatever the settings say; their steps are
+    /// their record.
     Control,
 }
 
@@ -86,6 +87,8 @@ pub enum FieldKind {
     Json,
     /// The questions of `chat ask`: a list of objects, which its handler checks.
     Questions,
+    /// A list of other objects, which the handler of the action checks.
+    Objects,
     /// One of these strings.
     Choice(&'static [&'static str]),
 }

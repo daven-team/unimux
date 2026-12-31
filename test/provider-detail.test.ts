@@ -6,7 +6,7 @@ import { defaultState, setProviderEnabled, updateProviderPrefs, updateSettings }
 import { axeViolations, blur, mount, typeInto } from './helpers/dom';
 
 const v = (id: string, displayName: string, patch: Partial<ProviderView> = {}): ProviderView =>
-  ({ id, displayName, status: 'connected', enabled: true, signedIn: null, agentReady: false, installMethods: [], runningSessions: 0, ...patch });
+  ({ id, displayName, status: 'connected', enabled: true, signedIn: null, agentReady: false, runningSessions: 0, ...patch });
 
 const VIEWS: ProviderView[] = [
   v('claude', 'Claude Code', { version: '2.1.0', latest: '2.2.0', newer: true }),

@@ -42,6 +42,7 @@ export const ICONS = {
   'arrow-left': { d: ['M13 8H3M7 4L3 8l4 4'] },
   'arrow-right': { d: ['M3 8h10M9 4l4 4-4 4'] },
   'arrow-up': { d: ['M8 13V3M4 7l4-4 4 4'] },
+  'arrow-down': { d: ['M8 3v10M4 9l4 4 4-4'] },
   'move-up': { d: ['M8 13V3.5M4 7.5l4-4 4 4'] },
   'move-down': { d: ['M8 3v9.5M4 8.5l4 4 4-4'] },
   play: { d: ['M4.5 3v10l8-5z'], fill: true },
@@ -55,6 +56,8 @@ export const ICONS = {
   info: { d: [circle(8, 8, 5.5), 'M8 7.4v3.6', dot(8, 5.2)] },
   warning: { d: ['M7.1 3.1a1 1 0 0 1 1.8 0l5 9.1a1 1 0 0 1-.9 1.5H3a1 1 0 0 1-.9-1.5z', 'M8 6.6v3', dot(8, 11.5)] },
   danger: { d: ['M5.7 2.5h4.6l3.2 3.2v4.6l-3.2 3.2H5.7l-3.2-3.2V5.7z', 'M8 5.3v3.3', dot(8, 10.7)] },
+
+  globe: { d: [circle(8, 8, 5.5), 'M2.5 8h11', ellipse(8, 8, 2.4, 5.5)] },
 
   // Window and layout.
   maximize: { d: [rect(3, 3, 10, 10, 1.5)] },

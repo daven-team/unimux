@@ -38,8 +38,8 @@ struct Session {
     sound: u32,
     /// Speech was lost, and [`Engine::hear`] has not said so yet.
     is_lost: bool,
-    /// It has the voice too: the model that speaks may not go.
-    speaks: bool,
+    /// It is a conversation, so it has the voice too: the model that speaks may not go.
+    talks: bool,
     /// Ends what is being said.
     quiet: CancellationToken,
 }
@@ -49,8 +49,6 @@ struct State {
     link: Option<Arc<Link>>,
     starts: u64,
     sessions: HashMap<u64, Session>,
-    /// The last [`Engine::warm`] wanted the voice.
-    speaks: bool,
     sample: CancellationToken,
     /// unimux ends: nothing starts any more.
     is_over: bool,
@@ -89,8 +87,8 @@ impl Remote {
         Ok(link)
     }
 
-    fn hear_at(&self, model: HearModel) -> Result<HearAt, Fault> {
-        Ok(HearAt { model, folder: self.folder(model.into())? })
+    fn hear_at(&self, model: HearModel, speech: &Speech) -> Result<HearAt, Fault> {
+        Ok(HearAt { model, folder: self.folder(model.pack(speech))? })
     }
 
     fn folder(&self, pack: Pack) -> Result<String, Fault> {
@@ -118,7 +116,7 @@ impl Remote {
             // Before a program starts for nobody.
             self.with(session, |_| ())?;
             let link = self.link()?;
-            let (hear, speech) = {
+            let (hear, speech, talks) = {
                 let mut state = self.state.lock();
                 let of = state.sessions.get_mut(&session).ok_or(Fault::Gone)?;
                 if of.link == link.number {
@@ -126,10 +124,12 @@ impl Remote {
                 }
                 of.is_lost |= of.sound > 0;
                 of.sound = 0;
-                (of.hear, of.speech.clone())
+                (of.hear, of.speech.clone(), of.talks)
             };
-            let hear = self.hear_at(hear)?;
-            match link.call(Ask::Open { session, hear, speech }, &[], self.patience).await {
+            // Without its files the words come at the end, as they always did.
+            let live = if talks { None } else { self.hear_at(HearModel::Quick, &speech).ok() };
+            let hear = self.hear_at(hear, &speech)?;
+            match link.call(Ask::Open { session, hear, speech, live }, &[], self.patience).await {
                 Ok((Told::No(no), _)) => return Err(no.into()),
                 Ok(_) => match self.state.lock().sessions.get_mut(&session) {
                     Some(of) => {
@@ -161,7 +161,10 @@ impl Remote {
     /// The files of `pack` are about to go: [`Fault::Busy`] when a session needs them, else nothing has them open afterwards.
     pub fn let_go(&self, pack: Pack) -> Result<(), Fault> {
         let mut state = self.state.lock();
-        let needs = |of: &Session| Pack::from(of.hear) == pack || (of.speaks && pack == Pack::Supertonic);
+        let needs = |of: &Session| {
+            let is_live = !of.talks && HearModel::Quick.pack(&of.speech) == pack;
+            of.hear.pack(&of.speech) == pack || is_live || (of.talks && pack == Pack::Supertonic)
+        };
         if state.sessions.values().any(needs) {
             return Err(Fault::Busy);
         }
@@ -178,9 +181,13 @@ impl Remote {
             let link = self.open_in(session).await?;
             let limit = self.patience + sound_time(pcm.len());
             match link.call(Ask::Feed { session }, &pcm, limit).await {
-                Ok((Told::Heard { speech, silence }, _)) => {
+                Ok((Told::Heard { speech, silence, live }, _)) => {
                     self.with(session, |of| of.sound = speech)?;
-                    return Ok(Heard { speech_ms: speech, silence_ms: silence });
+                    return Ok(Heard { speech_ms: speech, silence_ms: silence, live });
+                }
+                Ok((Told::No(no), _)) if Fault::from(no) == Fault::Damaged => {
+                    let pack = self.with(session, |of| of.hear.pack(&of.speech))?;
+                    return Err(self.shelf.look_again(pack).await);
                 }
                 Ok((Told::No(no), _)) => return Err(no.into()),
                 Ok(_) => return Err(Fault::Engine),
@@ -199,9 +206,19 @@ impl Remote {
     }
 
     async fn hear_all(&self, session: u64, speech: Speech) -> Result<HeardText, Fault> {
-        self.with(session, |of| of.speech.clone_from(&speech))?;
+        let hear = self.with(session, |of| of.hear)?;
+        // The small model has other files for the language that was chosen since. When they are not here, what was said is heard
+        // as before, and the user looks at it before it goes anywhere.
+        let is_other = self.shelf.ready(hear.pack(&speech)).is_none();
+        let speech = self.with(session, |of| {
+            if !is_other {
+                of.speech.clone_from(&speech);
+            }
+            of.speech.clone()
+        })?;
+        let at = self.hear_at(hear, &speech)?;
         let link = self.open_in(session).await?;
-        let (is_lost, sound, hear) = self.with(session, |of| (std::mem::take(&mut of.is_lost), of.sound, of.hear))?;
+        let (is_lost, sound, talks) = self.with(session, |of| (std::mem::take(&mut of.is_lost), of.sound, of.talks))?;
         if is_lost {
             return Err(Fault::Engine);
         }
@@ -209,9 +226,19 @@ impl Remote {
             return Ok(HeardText::default());
         }
         let limit = self.patience + LOADS_IN / 3 + Duration::from_millis(u64::from(sound)) * 3 / 2;
-        match link.call(Ask::Hear { session, speech }, &[], limit).await {
-            Ok((Told::Text(text), _)) => Ok(text),
-            Ok((Told::No(no), _)) if Fault::from(no) == Fault::Damaged => Err(self.shelf.look_again(hear.into()).await),
+        let pack = hear.pack(&speech);
+        match link.call(Ask::Hear { session, hear: at, speech }, &[], limit).await {
+            Ok((Told::Text(text), _)) => {
+                // While the agent thinks, the voice for its answer comes.
+                if talks
+                    && !text.text.is_empty()
+                    && let Ok(folder) = self.folder(Pack::Supertonic)
+                {
+                    link.tell(Ask::LoadVoice { folder });
+                }
+                Ok(HeardText { is_doubtful: text.is_doubtful || is_other && !text.text.is_empty(), ..text })
+            }
+            Ok((Told::No(no), _)) if Fault::from(no) == Fault::Damaged => Err(self.shelf.look_again(pack).await),
             Ok((Told::No(no), _)) => Err(no.into()),
             Ok(_) => Err(Fault::Engine),
             Err(_) => {
@@ -223,14 +250,8 @@ impl Remote {
     }
 
     async fn say_all(&self, say: Say) -> Result<Sound, Fault> {
-        let quiet = if say.session == SAMPLE {
-            self.state.lock().sample.clone()
-        } else {
-            self.with(say.session, |of| {
-                of.speaks = true;
-                of.quiet.clone()
-            })?
-        };
+        let quiet =
+            if say.session == SAMPLE { self.state.lock().sample.clone() } else { self.with(say.session, |of| of.quiet.clone())? };
         let text = reading::read(&say.text, &say.language);
         if !text.chars().any(char::is_alphanumeric) {
             return Ok(Sound { rate: VOICE_RATE, pcm: Vec::new() });
@@ -267,31 +288,13 @@ fn sound_time(samples: usize) -> Duration {
 }
 
 impl Engine for Remote {
-    fn warm(&self, hear: HearModel, speaks: bool, speech: Speech) -> BoxFuture<'_, Result<(), Fault>> {
+    fn open(&self, session: u64, hear: HearModel, speech: Speech, talks: bool) -> BoxFuture<'_, Result<(), Fault>> {
         Box::pin(async move {
-            let load_hear = Ask::LoadHear { hear: self.hear_at(hear)?, speech };
-            let voice = if speaks { Some(self.folder(Pack::Supertonic)?) } else { None };
-            self.state.lock().speaks = speaks;
-            let load_voice = async {
-                match voice {
-                    Some(folder) => self.ask(Ask::LoadVoice { folder }, Pack::Supertonic, LOADS_IN).await.map(|_| ()),
-                    None => Ok(()),
-                }
-            };
-            let (hears, says) = tokio::join!(self.ask(load_hear, hear.into(), LOADS_IN), load_voice);
-            hears?;
-            says
-        })
-    }
-
-    fn open(&self, session: u64, hear: HearModel, speech: Speech) -> BoxFuture<'_, Result<(), Fault>> {
-        Box::pin(async move {
-            self.folder(hear.into())?;
+            self.folder(hear.pack(&speech))?;
             {
                 let mut state = self.state.lock();
                 let quiet = CancellationToken::new();
-                let speaks = state.speaks;
-                state.sessions.insert(session, Session { hear, speech, link: 0, sound: 0, is_lost: false, speaks, quiet });
+                state.sessions.insert(session, Session { hear, speech, link: 0, sound: 0, is_lost: false, talks, quiet });
             }
             let opened = self.open_in(session).await.map(|_| ());
             if opened.is_err() {

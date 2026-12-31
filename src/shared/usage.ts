@@ -121,6 +121,8 @@ export interface UsageState {
   switchOffer?: SwitchOffer;
   /** 1.1.2: per provider, the primary account the automatic switch left and returns to (the panel's state line). */
   switchAway?: Partial<Record<UsageProvider, string>>;
+  /** 1.3.1: per provider, the id of the group of accounts in use (absent: none). */
+  switchGroups?: Partial<Record<UsageProvider, string>>;
   /** 1.3.0: Claude Code has neither a sign-in nor its config, so no saved Claude account can be made the main one yet. */
   noClaudeConfig?: true;
 }

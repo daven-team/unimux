@@ -4,10 +4,11 @@
 import type { MessageKey } from './i18n';
 import { isLanguage, type Language } from './languages';
 
-/** The models that hear, and the one that speaks. */
-export type HearModelId = 'parakeet-ultra' | 'parakeet-redux';
+/** The models that hear, and the one that speaks. `quick`: a small one, with other files for other languages. */
+export type HearModelId = 'quick' | 'parakeet-ultra' | 'parakeet-redux';
+export type QuickPackId = 'quick-pl' | 'quick-en' | 'quick-es-pt' | 'quick-de-fr';
 export type SpeakerId = 'f1' | 'f2' | 'm1' | 'm2';
-export type VoicePackId = HearModelId | 'supertonic-3';
+export type VoicePackId = Exclude<HearModelId, 'quick'> | QuickPackId | 'supertonic-3';
 /** The global key of a conversation in which the user holds a key to speak. */
 export type TalkKey = 'Ctrl+Shift+Space' | 'Ctrl+Shift+F9' | 'Ctrl+Shift+F10';
 /** `hold`: speaks while the button or the key is down; `free`: the microphone listens all the time. */
@@ -15,7 +16,7 @@ export type TalkMode = 'hold' | 'free';
 /** What the user speaks; `auto`: the model finds out by itself. */
 export type SpeechLanguage = 'auto' | Language;
 
-export const HEAR_MODELS: readonly HearModelId[] = ['parakeet-ultra', 'parakeet-redux'];
+export const HEAR_MODELS: readonly HearModelId[] = ['quick', 'parakeet-ultra', 'parakeet-redux'];
 /** As they are offered: the two best ones first. */
 export const SPEAKERS: readonly SpeakerId[] = ['f2', 'm2', 'f1', 'm1'];
 /** The name of a voice, wherever one is chosen. The ids are the ones of the model; the numbers follow the order above. */
@@ -37,6 +38,7 @@ export const MAX_MICROPHONE_LABEL = 120;
 export interface Microphone { id: string; label: string }
 
 export interface VoiceSettings {
+  /** Absent: `hearModelOf` says it. */
   hearModel?: HearModelId;
   speaker?: SpeakerId;
   mode?: TalkMode;
@@ -49,10 +51,11 @@ export interface VoiceSettings {
   language?: SpeechLanguage;
 }
 
-export type ResolvedVoice = Required<Omit<VoiceSettings, 'microphone' | 'language'>> & Pick<VoiceSettings, 'microphone' | 'language'>;
+type Open = 'hearModel' | 'microphone' | 'language';
+export type ResolvedVoice = Required<Omit<VoiceSettings, Open>> & Pick<VoiceSettings, Open>;
 
 export const VOICE_DEFAULTS = {
-  hearModel: 'parakeet-ultra', speaker: 'f2', mode: 'hold', speed: 1, pauseMs: 1200, talkKey: 'Ctrl+Shift+Space',
+  speaker: 'f2', mode: 'hold', speed: 1, pauseMs: 1200, talkKey: 'Ctrl+Shift+Space',
 } as const satisfies ResolvedVoice;
 
 const isOneOf = <T>(list: readonly T[], v: unknown): v is T => (list as readonly unknown[]).includes(v);
@@ -82,7 +85,7 @@ export function normalizeVoice(v: unknown): VoiceSettings | undefined {
   return Object.keys(out).length ? out : undefined;
 }
 
-/** The voice settings in effect: the saved values over the defaults. The microphone and the language stay open. */
+/** The voice settings in effect: the saved values over the defaults. The model that hears, the microphone and the language stay open. */
 export function resolveVoice(v: VoiceSettings | undefined): ResolvedVoice {
   return { ...VOICE_DEFAULTS, ...v };
 }
@@ -95,6 +98,27 @@ export function speechLanguage(settings: VoiceSettings | undefined, status: Pick
   if (settings?.language) return settings.language;
   const known = status?.languages?.length ? status.languages : navigatorLanguages.slice(0, 1);
   return known.map((tag) => tag.toLowerCase().split(/[-_]/)[0]).find(isLanguage) ?? 'auto';
+}
+
+/** The language that counts for the model: the chosen one, else the first of the system that is one of ours (Rust: `steer::main_language`). */
+const mainLanguage = (language: SpeechLanguage, status: Pick<VoiceStatus, 'languages'> | null | undefined): Language | undefined =>
+  (language === 'auto' ? (status?.languages ?? []).map((tag) => tag.toLowerCase().split(/[-_]/)[0]).find(isLanguage) : language);
+
+/** The best one for this language, as measured: for Polish the small one hears as well as the big one, in the others not quite (Rust: `HearModel::best_for`). */
+export const bestHearModel = (language: SpeechLanguage, status?: Pick<VoiceStatus, 'languages'> | null): HearModelId => (mainLanguage(language, status) === 'pl' ? 'quick' : 'parakeet-ultra');
+
+/** The model that hears: the one the user chose, else the best one. */
+export const hearModelOf = (settings: VoiceSettings | undefined, language: SpeechLanguage, status?: Pick<VoiceStatus, 'languages'> | null): HearModelId => settings?.hearModel ?? bestHearModel(language, status);
+
+/** The files of a model for this language (Rust: `HearModel::pack`). */
+export function packOfHear(model: HearModelId, language: SpeechLanguage, status?: Pick<VoiceStatus, 'languages'> | null): VoicePackId {
+  if (model !== 'quick') return model;
+  switch (mainLanguage(language, status)) {
+    case 'pl': return 'quick-pl';
+    case 'es': case 'pt': return 'quick-es-pt';
+    case 'de': case 'fr': return 'quick-de-fr';
+    default: return 'quick-en';
+  }
 }
 
 // ── what the backend says ───────────────────────────────────────────────────
@@ -125,7 +149,12 @@ export interface VoiceStatus {
 export type VoiceResult<T = {}> = ({ ok: true } & T) | { ok: false; fault: VoiceFault; missingBytes?: number };
 
 /** The speech that runs now (0: none) and the silence after it. */
-export interface Heard { speechMs: number; silenceMs: number }
+export interface Heard {
+  speechMs: number;
+  silenceMs: number;
+  /** The words so far while somebody dictates; the ones that count come from `hear`. */
+  live?: string;
+}
 
 export interface VoiceSound { pcm: Uint8Array; rate: number }
 
@@ -143,7 +172,7 @@ export interface VoiceApi {
   cancelFetch(pack: VoicePackId): Promise<void>;
   /** `busy` while a session uses it. */
   remove(pack: VoicePackId): Promise<VoiceResult>;
-  /** Fetches what is missing, then loads the models. */
+  /** Fetches what is missing. The models load by themselves then, and nobody waits for them. */
   prepare(use: VoiceUse): Promise<VoiceResult>;
   /** Only after a click; `busy`: another one runs. `microphones` allows the microphone and takes no sound. */
   open(use: VoiceUse | 'microphones', language: SpeechLanguage): Promise<VoiceResult<{ session: number; key: TalkKey | null }>>;

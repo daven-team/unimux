@@ -94,11 +94,12 @@ async fn dictation_from_the_first_click_to_the_text() {
     assert_eq!(app.ask(MAIN, "prepare", vec![json!("dictation")]).await, json!({ "ok": true }));
     let status = app.ask(MAIN, "status", vec![]).await;
     let states: Vec<&str> = status["packs"].as_array().unwrap().iter().map(|p| p["state"].as_str().unwrap()).collect();
-    assert_eq!(states, ["absent", "ready", "absent"], "only the chosen model");
+    assert_eq!(states[..3], ["absent", "ready", "absent"], "only the chosen model");
+    assert!(!states[3..].contains(&"ready"), "nobody waits for the words while they are said: {states:?}");
     let opened = app.ask(MAIN, "open", vec![json!("dictation")]).await;
     assert_eq!((&opened["ok"], &opened["key"]), (&json!(true), &Value::Null));
     let session = &opened["session"];
-    assert_eq!(app.feed(session, 400).await, json!({ "ok": true, "speechMs": 400, "silenceMs": 0 }));
+    assert_eq!(app.feed(session, 400).await, json!({ "ok": true, "speechMs": 400, "silenceMs": 0, "live": "Popraw" }));
     assert_eq!(app.ask(MAIN, "hear", vec![session.clone()]).await, json!({ "ok": true, "text": "Popraw testy" }));
     // Its model may not go, the other one may.
     assert_eq!(app.ask(MAIN, "remove", vec![json!("parakeet-redux")]).await, fault("busy"));
@@ -267,7 +268,7 @@ async fn the_page_knows_the_languages_of_windows_and_whether_a_text_is_doubtful(
 
 #[tokio::test(start_paused = true)]
 async fn a_cancelled_download_ends_the_preparation_of_all() {
-    let app = app(Value::Null);
+    let app = app(json!({ "hearModel": "parakeet-ultra" }));
     let prepare = app.ask(MAIN, "prepare", vec![json!("talk")]);
     let cancel = async {
         tokio::time::sleep(std::time::Duration::from_millis(700)).await;

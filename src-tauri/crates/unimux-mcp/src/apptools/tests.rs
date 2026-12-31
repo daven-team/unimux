@@ -8,8 +8,8 @@ use serde_json::{Value, json};
 
 use super::fake::FakeApp;
 use super::registry::{
-    APP_ACTIONS, COMPUTER_GROUP, CONFIRM_AUTOMATION_CREATE, CONFIRM_ROUTINE_CHANGE, CONFIRM_ROUTINE_DELETE, GROUPS,
-    RECEIVER_MAY_MORE, TEAM_LEAD, TELL_TAKEN_FROM, confirm_keys,
+    APP_ACTIONS, BROWSER_GROUP, COMPUTER_GROUP, CONFIRM_AUTOMATION_CREATE, CONFIRM_ROUTINE_CHANGE, CONFIRM_ROUTINE_DELETE,
+    GROUPS, RECEIVER_MAY_MORE, TEAM_LEAD, TELL_TAKEN_FROM, confirm_keys,
 };
 use super::{AppActions, Gate, NO_ANSWER, SECRETS, asks, call_of, schema};
 use crate::catalog::{self, CatalogVariant, McpClientKind, Role, RoleKind};
@@ -72,8 +72,9 @@ async fn call(tools: &Arc<McpTools<FakeAutomation>>, cell: &str, name: &str, arg
 fn every_action_is_unique_and_documented_by_its_group() {
     let mut seen = HashMap::new();
     for d in APP_ACTIONS {
-        assert!(GROUP_NAMES.contains(&d.group) || d.group == COMPUTER_GROUP, "{}", d.group);
-        assert_eq!(d.gate == Gate::Control, d.group == COMPUTER_GROUP, "{}.{}", d.group, d.action);
+        let is_layer = [COMPUTER_GROUP, BROWSER_GROUP].contains(&d.group);
+        assert!(GROUP_NAMES.contains(&d.group) || is_layer, "{}", d.group);
+        assert_eq!(d.gate == Gate::Control, is_layer, "{}.{}", d.group, d.action);
         assert!(seen.insert((d.group, d.action), ()).is_none(), "{}.{} twice", d.group, d.action);
         assert_eq!(d.confirm.is_some(), matches!(d.gate, Gate::Confirm | Gate::AlwaysConfirm), "{}.{}", d.group, d.action);
         // Never a secret among the fields an agent may pass.
@@ -88,7 +89,7 @@ fn every_action_is_unique_and_documented_by_its_group() {
                     let json_type = |k: &super::FieldKind| match k {
                         super::FieldKind::Int => "integer",
                         super::FieldKind::Bool => "boolean",
-                        super::FieldKind::Strings | super::FieldKind::Questions => "array",
+                        super::FieldKind::Strings | super::FieldKind::Questions | super::FieldKind::Objects => "array",
                         super::FieldKind::Json => "object",
                         _ => "string",
                     };
@@ -107,6 +108,7 @@ fn every_action_is_unique_and_documented_by_its_group() {
     let gate = |g: &str, a: &str| super::find(g, a).unwrap().gate;
     assert_eq!(gate("ssh", "installKey"), Gate::AlwaysConfirm);
     assert_eq!(gate("agents", "delete"), Gate::AlwaysConfirm);
+    assert_eq!(gate("agents", "team"), Gate::AlwaysConfirm);
     // What runs later without the user.
     for (g, a) in [("routines", "create"), ("routines", "update"), ("routines", "delete"), ("workflows", "create")] {
         assert_eq!(gate(g, a), Gate::AlwaysConfirm, "{g}.{a}");
@@ -582,7 +584,7 @@ fn every_action_is_held_by_a_pause_or_not() {
         ("library", "list read create update delete"),
         ("skills", "list read create update disable enable delete"),
         ("mcpServers", "list test enable disable requestAdd"),
-        ("agents", "list read create update delete stop status"),
+        ("agents", "list read create update team delete stop status"),
         ("dashboard", "list add update move resize remove setRefresh pages"),
         ("routines", "list create update delete"),
         ("workflows", "list status create"),
@@ -1160,8 +1162,8 @@ async fn no_tool_writes_the_settings() {
                 }
                 let r = call(&tools, cell, name, args).await;
                 assert!(r.is_err(), "{cell} {name} {action:?} {key}: {r:?}");
-                if name == COMPUTER_GROUP {
-                    // Not there without its layer (`computer_tests.rs` has the same with it).
+                if [COMPUTER_GROUP, BROWSER_GROUP].contains(&name.as_str()) {
+                    // Not there without their layers (`computer_tests.rs` and `browser_tests.rs` have the same with them).
                     assert_eq!(r, Err(CallError::Unknown), "{cell} {action:?} {key}");
                 } else if action.is_some() {
                     // A group action names the refused key (the strict schema), whatever else it misses.

@@ -4,7 +4,7 @@
 
 use serde_json::{Value, json};
 
-use super::registry::{COMPUTER, GROUPS, GroupDef};
+use super::registry::{BROWSER, COMPUTER, GROUPS, GroupDef};
 use super::{AppTools, clip, fail, is_group, schema};
 use crate::automation::{Automation, OpError};
 use crate::catalog::{self, CatalogVariant, Role};
@@ -109,8 +109,17 @@ fn words_in(query: &str) -> Vec<String> {
 
 /// The row of the group that uses programs, when `query` finds it (`crate::computer`).
 pub(crate) fn computer_row(query: &str) -> Option<Value> {
+    row_of(&COMPUTER, query)
+}
+
+/// The row of the group that uses web pages (`crate::browser`).
+pub(crate) fn browser_row(query: &str) -> Option<Value> {
+    row_of(&BROWSER, query)
+}
+
+fn row_of(group: &GroupDef, query: &str) -> Option<Value> {
     let words = words_in(query);
-    (words.is_empty() || hits(&COMPUTER, &words) > 0).then(|| found_row(&COMPUTER))
+    (words.is_empty() || hits(group, &words) > 0).then(|| found_row(group))
 }
 
 /// Runs `unimux_more` for the caller of `ctx`, whose list is `variant`.

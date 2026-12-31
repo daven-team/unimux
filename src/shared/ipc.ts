@@ -73,6 +73,8 @@ export type RendererToHost =
   | { t: 'resize'; id: string; cols: number; rows: number }
   /** The renderer finished parsing `chars` characters of output (flow control). */
   | { t: 'ack'; id: string; chars: number }
+  /** 1.3.1: the replay of a terminal whose output this window could not keep whole before it opened the terminal. */
+  | { t: 'replay'; id: string }
   /** The terminal with the keyboard focus (null: none); its output is coalesced with the short window. */
   | { t: 'focus'; id: string | null }
   /**

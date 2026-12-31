@@ -2,7 +2,8 @@
    and --cell-gap from the grid's edge (GridDividers.areaStyle; CELL_GAP in shared/cellBox.ts is the default, the appearance
    setting changes the variable, renderer/appearance.ts). terminalCell.css draws the cards. Every cell card isolates its own
    stacking (terminalCell.css), so the drop target and the dividers only need to sit one layer above the cards. */
-.grid { position: relative; flex: 1; min-height: 0; background: var(--surface-page); }
+/* The bar at the bottom of the window is a margin of its own: only half a gap lies between it and the lowest cells. */
+.grid { position: relative; flex: 1; min-height: 0; margin-bottom: calc(var(--cell-gap) / -2); background: var(--surface-page); }
 .grid.resizing { user-select: none; }
 
 /* ── dividers ──────────────────────────────────────────────────────────── */

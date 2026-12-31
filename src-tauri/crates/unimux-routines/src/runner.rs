@@ -91,6 +91,9 @@ pub struct WorkflowRunState {
     /// Why an open run stands still, when neither an agent works on it nor the user is asked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waits_for: Option<WaitsFor>,
+    /// The run is a try of this one step.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub only_step: Option<String>,
     /// Written by a newer unimux: shown with what this version understands of it, never changed. Not taken from the file.
     #[serde(skip_deserializing, skip_serializing_if = "std::ops::Not::not")]
     pub read_only: bool,
@@ -276,6 +279,7 @@ impl WorkflowRunner {
             worktree: None,
             in_project_folder: wf.in_project_folder,
             waits_for: None,
+            only_step: None,
             read_only: false,
         };
         self.save_unsaved();

@@ -21,6 +21,7 @@ use serde_json::{Value, json};
 use unimux_core::features::FeatureId;
 use unimux_ipc::{RouterBuilder, Scope};
 use unimux_mcp::approval::WithApproval;
+use unimux_mcp::browser::WithBrowser;
 use unimux_mcp::computer::WithComputer;
 use unimux_mcp::host::Tr;
 use unimux_mcp::{AutomationService, Config, McpServer, McpTools, ToolHost};
@@ -166,6 +167,10 @@ impl McpService {
         // Without the switch there is no such layer, so nobody reads of the control or can call it.
         let host: Arc<dyn ToolHost> = match ctx.features.on(FeatureId::ComputerControl) {
             true => WithComputer::new(host, automation.clone(), bridge.clone(), cfg!(windows)),
+            false => host,
+        };
+        let host: Arc<dyn ToolHost> = match ctx.features.on(FeatureId::AgentBrowser) {
+            true => WithBrowser::new(host, automation.clone(), bridge.clone(), cfg!(windows)),
             false => host,
         };
         let host = WithApproval::new(host, crate::chat_wiring::ChatApprovalBridge::new(ctx, &bridge));
@@ -347,7 +352,9 @@ pub fn stop() {
 }
 
 pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
+    crate::attended::start(ctx);
     crate::control::start(ctx);
+    crate::browser::start(ctx);
     register_control(r, ctx);
     let s = service(ctx);
     // W7: a team cell that left the grids (closed or archived) loses its MCP token; waits and sessions of it end.

@@ -39,6 +39,9 @@ import { cellOwners } from '../../../shared/detached';
 import { waitAge, waitText } from '../../../shared/waiting';
 import { currentWaiting, revealWaiting, stepToWaiting } from '../waiting';
 import { waitingRowInfo } from './waitingRow';
+import { goToPreviousCell, previousCell } from '../previousCell';
+import { copyLastOutput, jumpCommand } from '../terminals/terminalActions';
+import { confirmTerminalLink } from '../terminalLinks';
 import { featureOn } from '../features';
 import { hasIsland, islandLabel, toggleIsland } from '../shell/islandSwitch';
 import { hasDock, toggleDock } from '../shell/dockSwitch';
@@ -56,6 +59,9 @@ import { stopAllAgents } from '../routines/StopAllAgents';
 import { requestConfirm } from '../ui/ConfirmDialog';
 import { pageEntries } from './palettePages';
 import './commandPalette.css';
+
+/** Links of the cell in focus. */
+const MOST_LINKS = 6;
 
 export interface PaletteEntry {
   /** Tells the row from others of the same text, and stays when its texts change. */
@@ -209,6 +215,15 @@ function PaletteInner() {
       const focusedCell = findCell(s, focused)?.cell;
       if (focusedCell && queueCapable(s, focusedCell)) out.push({ kind: tr('Akcja'), title: tr('Komórka: dodaj prompt do kolejki'), icon: 'plus', combo: keys('cell.queue') || undefined, run: () => openQueue(focused) });
       if (focusedCell?.session && cellCanExport(focused)) out.push({ kind: tr('Akcja'), title: tr('Komórka: eksportuj rozmowę do Markdown…'), icon: 'download', run: () => exportCellConversation(focused) });
+      if (focusedCell && !focusedCell.ssh) {
+        const isShell = getProfile(s, focusedCell.profileId).cli === 'shell';
+        out.push({ kind: tr('Akcja'), title: isShell ? tr('Komórka: kopiuj wynik ostatniego polecenia') : tr('Komórka: kopiuj ostatnią odpowiedź'), icon: 'copy', combo: keys('terminal.copyLast') || undefined, run: () => void copyLastOutput(focused) });
+      }
+      if (terminals.commands(focused)?.any) {
+        out.push({ kind: tr('Akcja'), title: tr('Komórka: przewiń do poprzedniego polecenia'), icon: 'move-up', combo: keys('terminal.prevCommand') || undefined, run: () => jumpCommand(focused, -1) });
+        out.push({ kind: tr('Akcja'), title: tr('Komórka: przewiń do następnego polecenia'), icon: 'move-down', combo: keys('terminal.nextCommand') || undefined, run: () => jumpCommand(focused, 1) });
+      }
+      for (const url of terminals.links(focused).slice(0, MOST_LINKS)) out.push({ kind: tr('Link z komórki'), title: url, icon: 'external', run: () => void confirmTerminalLink(url) });
       out.push({ kind: tr('Akcja'), title: tr("Komórka: zresetuj terminal (tryby myszy i klawiatury)"), icon: 'refresh', run: () => { terminals.resetInput(focused); toast(tr("Terminal zresetowany - historia została zachowana.")); } });
       const moves: Array<[string, string, number, number]> = [
         [tr('Komórka: przesuń w lewo'), 'left', -1, 0], [tr('Komórka: przesuń w prawo'), 'right', 1, 0],
@@ -230,6 +245,8 @@ function PaletteInner() {
       const toAgent = effectiveAppMode(s.settings.appMode, true) === 'cli';
       out.push({ kind: tr('Akcja'), title: toAgent ? tr('Przełącz na tryb Agent') : tr('Przełącz na tryb CLI'), icon: toAgent ? 'chat' : 'terminal', combo: keys('mode.toggle') || undefined, run: () => toggleAppMode() });
     }
+    if (previousCell()) out.push({ kind: tr('Akcja'), title: tr('Wróć do poprzedniej komórki'), icon: 'arrow-left', combo: keys('cell.previous') || undefined, run: () => goToPreviousCell() });
+    out.push({ kind: tr('Akcja'), title: tr('Szukaj we wszystkich terminalach') + '…', icon: 'search', combo: keys('terminals.search') || undefined, run: () => setUi({ modal: { kind: 'terminalSearch' } }) });
     out.push({ kind: tr('Akcja'), title: tr('Szukaj w rozmowach Claude i Codex…'), icon: 'history', combo: keys('conversations.search') || undefined, staysInSettings: true, run: () => setUi({ modal: { kind: 'conversations' } }) });
     out.push({ kind: tr('Akcja'), title: tr('Pokaż / ukryj bibliotekę'), icon: 'library', combo: keys('library.toggle') || undefined, run: () => showLibrary(null) });
     out.push({ kind: tr('Akcja'), title: tr("Pokaż / ukryj notatki"), icon: 'note-blank', combo: keys('notes.toggle') || undefined, run: () => showLibrary('notes') });

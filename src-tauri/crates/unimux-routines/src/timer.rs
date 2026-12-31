@@ -2,7 +2,8 @@
 //! it may run, is decided by the [`RoutineEngine`]. Nothing runs, and no timer is armed, until routines are turned on.
 
 use crate::model::{
-    Agreed, CellMode, LimitPolicy, MissedPolicy, Routine, RoutineRun, RoutineTarget, RunStatus, ScriptOutcomeView, ScriptRef,
+    Agreed, CellMode, LimitPolicy, MissedPolicy, Routine, RoutineRun, RoutineTarget, RunStatus, Schedule, ScriptOutcomeView,
+    ScriptRef,
 };
 use crate::schedule::{last_due, next_due, validate};
 use crate::store::{Data, RoutineStore};
@@ -169,6 +170,12 @@ impl RoutineEngine {
             routine.created_at = old.as_ref().map_or(now, |old| old.created_at);
             routine.updated_at = now;
             routine.cell_id = old.as_ref().filter(|old| old.target == routine.target).and_then(|old| old.cell_id.clone());
+            // The windows never get the token, and what the runs note is not theirs to say.
+            let is_hook = routine.schedule == Schedule::Webhook;
+            routine.hook_token = old.as_ref().filter(|_| is_hook).and_then(|old| old.hook_token.clone());
+            routine.failures = old.as_ref().map_or(0, |old| old.failures);
+            let same = old.as_ref().filter(|old| routine.one_thread && old.one_thread && old.target == routine.target);
+            routine.thread_id = same.and_then(|old| old.thread_id.clone());
             match old {
                 Some(old) => *old = routine.clone(),
                 None => data.routines.push(routine.clone()),

@@ -308,9 +308,7 @@ fn existing(service: &RoutineService, call: &AppCall, project: &str) -> Result<R
 }
 
 pub(crate) fn project_of(routine: &Routine) -> &str {
-    match &routine.target {
-        RoutineTarget::Agent { project_id, .. } | RoutineTarget::Cell { project_id, .. } => project_id,
-    }
+    routine.target.project_id()
 }
 
 // ---- what agents and the user read ----
@@ -329,6 +327,7 @@ fn view(service: &RoutineService, routine: &Routine, on: bool) -> Value {
         RoutineTarget::Cell { profile_id, cell_mode, .. } => {
             (view["profileId"], view["cellMode"]) = (json!(profile_id), json!(cell_mode));
         }
+        RoutineTarget::Workflow { workflow_id, .. } => view["workflowId"] = json!(workflow_id),
     }
     let clock = |at: i64| json!(clock_text(&routine.timezone, at));
     if let Some(at) = next_due(routine, service.now()).filter(|_| on) {
@@ -354,6 +353,7 @@ fn schedule_text(routine: &Routine) -> String {
         Schedule::Interval { minutes, .. } => format!("every {minutes} minutes"),
         Schedule::Once { at } => format!("once at {}", clock_text(&routine.timezone, *at)),
         Schedule::Cron { expr } => format!("cron {expr}"),
+        Schedule::Webhook => "when its webhook is called".into(),
     }
 }
 
@@ -364,6 +364,7 @@ fn whole_text(state: &Value, routine: &Routine) -> String {
         RoutineTarget::Cell { profile_id, cell_mode, .. } => {
             format!("profile: {} ({})", profile_text(state, profile_id), word(cell_mode))
         }
+        RoutineTarget::Workflow { workflow_id, .. } => format!("workflow: {workflow_id}"),
     };
     let mut text = format!("name: {}\n{target}\nschedule: {}\n", routine.name, schedule_text(routine));
     let _ = write!(
@@ -481,6 +482,13 @@ fn target_for(call: &AppCall, project: &str, before: Option<&RoutineTarget>) -> 
 /// The schedule of the call. Without `scheduleKind` the kind of `before` stays, and so do its values the call leaves out.
 fn schedule_for(call: &AppCall, before: Option<&Schedule>, timezone: &str, now: i64) -> Result<Schedule, OpError> {
     let refuse = |text: String| Err(OpError::message(text));
+    let is_given = |field: &&str| call.args.get(*field).is_some();
+    // An agent cannot make one, and leaves the one of the user as it is.
+    if before == Some(&Schedule::Webhook)
+        && !["scheduleKind"].iter().chain(SCHEDULES.iter().flat_map(|(_, fields)| fields.iter())).any(is_given)
+    {
+        return Ok(Schedule::Webhook);
+    }
     let old = json!(before);
     let wanted = arg(call, "scheduleKind").or(old["kind"].as_str()).unwrap_or_default();
     let Some((kind, fields)) = SCHEDULES.into_iter().find(|(kind, _)| *kind == wanted) else {
@@ -522,6 +530,8 @@ pub(super) async fn check_target(bridge: &AppBridge, target: &RoutineTarget) -> 
                 return Err(OpError::message(text));
             }
         }
+        // Only the user chooses one.
+        RoutineTarget::Workflow { .. } => {}
     }
     Ok(())
 }

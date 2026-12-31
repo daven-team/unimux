@@ -28,6 +28,7 @@ pub mod engine;
 pub mod flow;
 pub mod frame;
 pub mod manager;
+pub mod modes;
 pub mod output;
 #[cfg(windows)]
 pub mod plane;

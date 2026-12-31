@@ -16,6 +16,7 @@ use unimux_catalog::{MAX_AGENT_FILE, frontmatter, parse_agent_ref, parse_skill_r
 use unimux_chat::ChatThread;
 use unimux_core::features::FeatureId;
 use unimux_mcp::agent_tools::agent_tools_of;
+use unimux_mcp::apptools::registry::BROWSER_GROUP;
 use unimux_mcp::unasked::{OwnCall, Pass};
 
 use super::git::project_of;
@@ -33,9 +34,12 @@ pub fn vouches(ctx: &Arc<AppContext>, thread: &ChatThread, call: &OwnCall) -> bo
     if call.pass == Pass::Harmless && !agent_tools_of(&state["settings"]).asks {
         return false;
     }
-    // Without the control there is nothing that would ask.
-    if call.pass == Pass::Control && !ctx.features.on(FeatureId::ComputerControl) {
-        return false;
+    // Without the control, or the browser, there is nothing that would ask.
+    if call.pass == Pass::Control {
+        let feature = if call.tool == BROWSER_GROUP { FeatureId::AgentBrowser } else { FeatureId::ComputerControl };
+        if !ctx.features.on(feature) {
+            return false;
+        }
     }
     if call.pass == Pass::OwnProject && !stays_in_project(&thread.project_id, call) {
         return false;

@@ -7,7 +7,7 @@ use std::sync::LazyLock;
 use serde_json::{Map, Value, json};
 
 use super::dashboard_help::CARDS_HELP;
-use super::registry::{APP_ACTIONS, CHAT_GROUP, COMPUTER, GROUPS, GroupDef, field_doc};
+use super::registry::{APP_ACTIONS, BROWSER, CHAT_GROUP, COMPUTER, GROUPS, GroupDef, field_doc};
 use super::wait_help::WAITS_HELP;
 use super::workflow_help::STEPS_HELP;
 use super::{ActionDef, FieldKind};
@@ -43,7 +43,7 @@ fn zod_of(kind: FieldKind) -> Schema {
         FieldKind::Bool => zod::boolean(),
         FieldKind::Strings => zod::array(zod::string().max(4096.0)).max(1000.0),
         FieldKind::Json => zod::unknown(),
-        FieldKind::Questions => zod::array(zod::unknown()).max(1000.0),
+        FieldKind::Questions | FieldKind::Objects => zod::array(zod::unknown()).max(1000.0),
         FieldKind::Choice(values) => zod::enumeration(values),
     }
 }
@@ -69,6 +69,7 @@ fn json_of(kind: FieldKind) -> Map<String, Value> {
             },
             "required": ["text"],
         } }),
+        FieldKind::Objects => json!({ "type": "array", "items": { "type": "object" } }),
         FieldKind::Choice(values) => json!({ "type": "string", "enum": values }),
         _ => json!({ "type": "string" }),
     };
@@ -161,6 +162,15 @@ pub fn computer_tool() -> Value {
 /// Its `help` text.
 pub fn computer_help() -> String {
     help_of(&COMPUTER)
+}
+
+/// The same for the group of web pages ([`crate::browser`]).
+pub fn browser_tool() -> Value {
+    tool_of(&BROWSER)
+}
+
+pub fn browser_help() -> String {
+    help_of(&BROWSER)
 }
 
 /// The `help` text of a group: one line per action with its fields, the gates and one example (for `dashboard` the card

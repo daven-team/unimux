@@ -4,12 +4,16 @@ The product, binary, terminal identifier and MCP server are named `unimux`.
 The repository and update feed are `daven-team/unimux`. Original supplied artwork
 lives in `resources/branding/logo.png` and `resources/branding/banner.png`.
 Both README languages use the banner. The app uses the same artwork everywhere:
-`resources/icon-64.png` in the interface and the update window (inlined in
-`resources/update-splash/index.html`), `resources/icon-256.webp` on the start screen (inlined in
+`resources/icon-64.png` in the interface, `resources/icon-256.webp` on the start screen (inlined in
 `src/renderer/index.html`), and `resources/icon.png`, `resources/icon.icns` and
 `resources/icon.ico` (16, 24, 32, 48, 64, 128 and 256 px) as the bundle icons
 (`tauri.conf.json`): the app, the macOS packages, the Windows installer, shortcuts,
-Explorer and the taskbar.
+Explorer and the taskbar. Only the update window draws the logo itself, because its parts
+move there: `resources/update-splash/index.html` has the tile, the letter in its two parts
+and the prompt as paths in the coordinates of `logo.png`. When the logo changes, they are
+drawn again; `node scripts/verify-update-page.mjs --out <folder>` makes pictures of every
+state of the window. Its three faces are pictures of `resources/faces`
+(`splash-faces.js`, written by `npm run gen:faces`).
 
 The exports are checked in. When the square source logo changes, regenerate all of them
 from `logo.png` with the full image, rounded tile, padding and transparency preserved

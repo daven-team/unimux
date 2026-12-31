@@ -5,6 +5,8 @@ use std::sync::Arc;
 use futures::future::BoxFuture;
 use serde::{Deserialize, Serialize};
 
+use crate::steer;
+
 /// The samples of the microphone in a second: mono, i16.
 pub const RATE: u32 = 16_000;
 /// The longest speech of one turn; what comes after it is dropped.
@@ -26,6 +28,31 @@ pub enum HearModel {
     Ultra,
     #[serde(rename = "parakeet-redux")]
     Redux,
+    /// A small one for every few languages. It also writes the words of a dictation while they are said, whichever model hears.
+    #[serde(rename = "quick")]
+    Quick,
+}
+
+impl HearModel {
+    /// The model of a user who chose none. For Polish the small one hears as well as the big one and short sentences better, in
+    /// a sixth of the memory; in our other languages the big one makes a third fewer mistakes.
+    pub fn best_for(speech: &Speech) -> HearModel {
+        if steer::main_language(speech) == Some("pl") { HearModel::Quick } else { HearModel::Ultra }
+    }
+
+    /// Its files for what the user speaks.
+    pub fn pack(self, speech: &Speech) -> Pack {
+        match self {
+            HearModel::Ultra => Pack::Ultra,
+            HearModel::Redux => Pack::Redux,
+            HearModel::Quick => match steer::main_language(speech) {
+                Some("pl") => Pack::QuickPl,
+                Some("es" | "pt") => Pack::QuickEsPt,
+                Some("de" | "fr") => Pack::QuickDeFr,
+                _ => Pack::QuickEn,
+            },
+        }
+    }
 }
 
 /// A voice of the model that speaks.
@@ -60,19 +87,19 @@ pub enum Pack {
     Redux,
     #[serde(rename = "supertonic-3")]
     Supertonic,
+    #[serde(rename = "quick-pl")]
+    QuickPl,
+    #[serde(rename = "quick-en")]
+    QuickEn,
+    #[serde(rename = "quick-es-pt")]
+    QuickEsPt,
+    #[serde(rename = "quick-de-fr")]
+    QuickDeFr,
 }
 
 impl Pack {
-    pub const ALL: [Pack; 3] = [Pack::Ultra, Pack::Redux, Pack::Supertonic];
-}
-
-impl From<HearModel> for Pack {
-    fn from(model: HearModel) -> Pack {
-        match model {
-            HearModel::Ultra => Pack::Ultra,
-            HearModel::Redux => Pack::Redux,
-        }
-    }
+    pub const ALL: [Pack; 7] =
+        [Pack::Ultra, Pack::Redux, Pack::Supertonic, Pack::QuickPl, Pack::QuickEn, Pack::QuickEsPt, Pack::QuickDeFr];
 }
 
 /// Why something did not work (`VoiceFault`).
@@ -157,11 +184,14 @@ pub struct VoiceStatus {
 }
 
 /// The speech that runs now (0: none), from its first sound to its last, and the silence after it.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Heard {
     pub speech_ms: u32,
     pub silence_ms: u32,
+    /// The words so far while somebody dictates; [`Engine::hear`] has the ones that count.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub live: Option<String>,
 }
 
 /// Mono.
@@ -216,9 +246,9 @@ impl From<&str> for HeardText {
 
 /// Hears and speaks. Numbers of sessions come from the app and never come again.
 pub trait Engine: Send + Sync {
-    /// Loads the models, so that the first word is quick.
-    fn warm(&self, hear: HearModel, speaks: bool, speech: Speech) -> BoxFuture<'_, Result<(), Fault>>;
-    fn open(&self, session: u64, hear: HearModel, speech: Speech) -> BoxFuture<'_, Result<(), Fault>>;
+    /// Does not wait for the model, which loads then. `talks`: a conversation, which needs the voice too; else a dictation, whose words are told
+    /// while they are said ([`Heard::live`]) when the small model is on the disk.
+    fn open(&self, session: u64, hear: HearModel, speech: Speech, talks: bool) -> BoxFuture<'_, Result<(), Fault>>;
     /// Sound of the microphone at [`RATE`].
     fn feed(&self, session: u64, pcm: Vec<i16>) -> BoxFuture<'_, Result<Heard, Fault>>;
     /// The text of all sound since the last [`Engine::forget`]; keeps the sound. What was heard
@@ -272,9 +302,24 @@ mod tests {
         (status.packs, status.languages) = (Vec::new(), vec!["uk".into(), "pl-PL".into()]);
         assert_eq!(serde_json::to_value(status).unwrap(), json!({ "packs": [], "isThere": true, "languages": ["uk", "pl-PL"] }));
         assert_eq!(
-            serde_json::to_value(Heard { speech_ms: 1, silence_ms: 2 }).unwrap(),
+            serde_json::to_value(Heard { speech_ms: 1, silence_ms: 2, live: None }).unwrap(),
             json!({ "speechMs": 1, "silenceMs": 2 })
         );
+    }
+
+    #[test]
+    fn the_small_model_has_other_files_for_other_languages_and_is_the_first_choice_for_polish() {
+        let of = |language: &str, system: &[&str]| {
+            let speech = Speech { language: language.into(), system: system.iter().map(|tag| tag.to_string()).collect() };
+            (HearModel::best_for(&speech), HearModel::Quick.pack(&speech))
+        };
+        assert_eq!(of("pl", &["de-DE"]), (HearModel::Quick, Pack::QuickPl));
+        assert_eq!(of(AUTO, &["uk", "pl-PL", "en-US"]), (HearModel::Quick, Pack::QuickPl));
+        assert_eq!(of("en", &["pl-PL"]), (HearModel::Ultra, Pack::QuickEn));
+        assert_eq!((of("es", &[]).1, of("pt", &[]).1), (Pack::QuickEsPt, Pack::QuickEsPt));
+        assert_eq!((of("de", &[]).1, of("fr", &[]).1), (Pack::QuickDeFr, Pack::QuickDeFr));
+        assert_eq!(of(AUTO, &[]), (HearModel::Ultra, Pack::QuickEn));
+        assert_eq!(HearModel::Redux.pack(&Speech::auto()), Pack::Redux);
     }
 
     #[test]
@@ -289,6 +334,7 @@ mod tests {
         };
         assert_eq!(of("parakeet-ultra"), (Some(HearModel::Ultra), None, Some(Pack::Ultra)));
         assert_eq!(of("parakeet-redux"), (Some(HearModel::Redux), None, Some(Pack::Redux)));
+        assert_eq!(of("quick"), (Some(HearModel::Quick), None, None));
         assert_eq!(of("supertonic-3"), (None, None, Some(Pack::Supertonic)));
         assert_eq!(["f1", "f2", "m1", "m2"].map(|name| of(name).1.unwrap().number()), [4, 0, 8, 5]);
     }

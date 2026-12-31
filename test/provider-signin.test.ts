@@ -78,7 +78,7 @@ const phase = (state: Partial<ProviderSignInState>) => emit('providers:signin', 
 const toasts = () => ui.toastRows().map((t: { text: string }) => t.text);
 const detail = async (id: string, patch: Partial<ProviderView> = {}) => {
   await mounted?.unmount();
-  const view: ProviderView = { id, displayName: id, status: 'connected', enabled: true, signedIn: null, agentReady: false, installMethods: [], runningSessions: 0, ...patch };
+  const view: ProviderView = { id, displayName: id, status: 'connected', enabled: true, signedIn: null, agentReady: false, runningSessions: 0, ...patch };
   mounted = await mount(h(Fragment, null, h(ProviderDetail, { view, onBack: () => undefined, onChecked }), h(Modals), h(ui.ConfirmHost), h(ui.ContextMenuHost)));
 };
 const dialog = async (id: string, method?: number) => {

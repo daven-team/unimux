@@ -6,14 +6,14 @@
   "test/contract/preload-channels.json"
  ],
  "summary": {
-  "methods": 424,
-  "invokeMethods": 370,
-  "sendMethods": 51,
+  "methods": 458,
+  "invokeMethods": 402,
+  "sendMethods": 53,
   "syncMembers": 3,
-  "channels": 390,
-  "invokeChannels": 340,
-  "sendChannels": 50,
-  "events": 76
+  "channels": 424,
+  "invokeChannels": 372,
+  "sendChannels": 52,
+  "events": 82
  },
  "ports": [
   "mc:pty-port",
@@ -97,6 +97,55 @@
    "domain": "accounts",
    "methods": [
     "switchToBest"
+   ]
+  },
+  "accounts:useGroup": {
+   "kind": "invoke",
+   "domain": "accounts",
+   "methods": [
+    "useAccountGroup"
+   ]
+  },
+  "agentFiles:folders": {
+   "kind": "invoke",
+   "domain": "agent_files",
+   "methods": [
+    "agentFiles.folders"
+   ]
+  },
+  "agentFiles:forget": {
+   "kind": "invoke",
+   "domain": "agent_files",
+   "methods": [
+    "agentFiles.forget"
+   ]
+  },
+  "agentFiles:list": {
+   "kind": "invoke",
+   "domain": "agent_files",
+   "methods": [
+    "agentFiles.list"
+   ]
+  },
+  "agentFiles:move": {
+   "kind": "invoke",
+   "domain": "agent_files",
+   "methods": [
+    "agentFiles.move"
+   ]
+  },
+  "agentFiles:removeFolder": {
+   "kind": "invoke",
+   "domain": "agent_files",
+   "methods": [
+    "agentFiles.removeFolder"
+   ]
+  },
+  "agentFiles:saveFolder": {
+   "kind": "invoke",
+   "domain": "agent_files",
+   "methods": [
+    "agentFiles.saveFolder"
    ]
   },
   "agents:prompt": {
@@ -223,6 +272,97 @@
    "domain": "desk",
    "methods": [
     "behaviour.set"
+   ]
+  },
+  "browser:clear": {
+   "kind": "invoke",
+   "domain": "browser",
+   "methods": [
+    "browser.clear"
+   ]
+  },
+  "browser:close": {
+   "kind": "invoke",
+   "domain": "browser",
+   "methods": [
+    "browser.close"
+   ]
+  },
+  "browser:focus": {
+   "kind": "send",
+   "domain": "browser",
+   "methods": [
+    "browser.focus"
+   ]
+  },
+  "browser:giveBack": {
+   "kind": "invoke",
+   "domain": "browser",
+   "methods": [
+    "browser.giveBack"
+   ]
+  },
+  "browser:go": {
+   "kind": "invoke",
+   "domain": "browser",
+   "methods": [
+    "browser.go"
+   ]
+  },
+  "browser:open": {
+   "kind": "invoke",
+   "domain": "browser",
+   "methods": [
+    "browser.open"
+   ]
+  },
+  "browser:place": {
+   "kind": "send",
+   "domain": "browser",
+   "methods": [
+    "browser.place"
+   ]
+  },
+  "browser:steps": {
+   "kind": "invoke",
+   "domain": "browser",
+   "methods": [
+    "browser.steps"
+   ]
+  },
+  "browser:still": {
+   "kind": "invoke",
+   "domain": "browser",
+   "methods": [
+    "browser.still"
+   ]
+  },
+  "browser:stop": {
+   "kind": "invoke",
+   "domain": "browser",
+   "methods": [
+    "browser.stop"
+   ]
+  },
+  "browser:tab": {
+   "kind": "invoke",
+   "domain": "browser",
+   "methods": [
+    "browser.tab"
+   ]
+  },
+  "browser:take": {
+   "kind": "invoke",
+   "domain": "browser",
+   "methods": [
+    "browser.take"
+   ]
+  },
+  "browser:view": {
+   "kind": "invoke",
+   "domain": "browser",
+   "methods": [
+    "browser.view"
    ]
   },
   "catalog:duplicate": {
@@ -450,6 +590,13 @@
     "chat.removeConsent"
    ]
   },
+  "chat:deleteMessage": {
+   "kind": "invoke",
+   "domain": "chat",
+   "methods": [
+    "chat.deleteMessage"
+   ]
+  },
   "chat:diagnostics": {
    "kind": "invoke",
    "domain": "chat",
@@ -504,6 +651,20 @@
    "domain": "chat",
    "methods": [
     "chat.markRead"
+   ]
+  },
+  "chat:markUnread": {
+   "kind": "invoke",
+   "domain": "chat",
+   "methods": [
+    "chat.markUnread"
+   ]
+  },
+  "chat:marks": {
+   "kind": "invoke",
+   "domain": "chat",
+   "methods": [
+    "chat.marks"
    ]
   },
   "chat:media:add": {
@@ -604,6 +765,13 @@
     "chat.openInTerminal"
    ]
   },
+  "chat:passOn": {
+   "kind": "invoke",
+   "domain": "chat",
+   "methods": [
+    "chat.passOn"
+   ]
+  },
   "chat:question:answer": {
    "kind": "invoke",
    "domain": "chat",
@@ -630,6 +798,20 @@
    "domain": "chat",
    "methods": [
     "chat.read"
+   ]
+  },
+  "chat:removalFacts": {
+   "kind": "invoke",
+   "domain": "chat",
+   "methods": [
+    "chat.removalFacts"
+   ]
+  },
+  "chat:removeForGood": {
+   "kind": "invoke",
+   "domain": "chat",
+   "methods": [
+    "chat.removeForGood"
    ]
   },
   "chat:rename": {
@@ -674,6 +856,20 @@
     "chat.sendQueued"
    ]
   },
+  "chat:setAccountGroup": {
+   "kind": "invoke",
+   "domain": "chat",
+   "methods": [
+    "chat.setAccountGroup"
+   ]
+  },
+  "chat:setMark": {
+   "kind": "invoke",
+   "domain": "chat",
+   "methods": [
+    "chat.setMark"
+   ]
+  },
   "chat:setModel": {
    "kind": "invoke",
    "domain": "chat",
@@ -707,6 +903,20 @@
    "domain": "chat",
    "methods": [
     "chat.stopAside"
+   ]
+  },
+  "chat:stopHelpers": {
+   "kind": "invoke",
+   "domain": "chat",
+   "methods": [
+    "chat.stopHelpers"
+   ]
+  },
+  "chat:trace": {
+   "kind": "invoke",
+   "domain": "chat",
+   "methods": [
+    "chat.trace"
    ]
   },
   "chat:trust:add": {
@@ -1922,11 +2132,25 @@
     "providers.updateAll"
    ]
   },
+  "routines:calendar": {
+   "kind": "invoke",
+   "domain": "routines",
+   "methods": [
+    "routines.calendar"
+   ]
+  },
   "routines:history": {
    "kind": "invoke",
    "domain": "routines",
    "methods": [
     "routines.history"
+   ]
+  },
+  "routines:hook": {
+   "kind": "invoke",
+   "domain": "routines",
+   "methods": [
+    "routines.hook"
    ]
   },
   "routines:list": {
@@ -2755,11 +2979,25 @@
     "workflows.remove"
    ]
   },
+  "workflows:retry": {
+   "kind": "invoke",
+   "domain": "routines",
+   "methods": [
+    "workflows.retry"
+   ]
+  },
   "workflows:run": {
    "kind": "invoke",
    "domain": "routines",
    "methods": [
     "workflows.run"
+   ]
+  },
+  "workflows:runStep": {
+   "kind": "invoke",
+   "domain": "routines",
+   "methods": [
+    "workflows.runStep"
    ]
   },
   "workflows:runs": {
@@ -3505,6 +3743,33 @@
    ]
   },
   {
+   "name": "chat:marksChanged",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "change",
+     "type": "MarksChange",
+     "optional": false
+    }
+   ]
+  },
+  {
+   "name": "chat:messageDeleted",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "gone",
+     "type": "{ threadId: string; itemId: string }",
+     "optional": false
+    }
+   ]
+  },
+  {
+   "name": "agentFiles:changed",
+   "domain": "agent_files",
+   "params": []
+  },
+  {
    "name": "dashboard:changed",
    "domain": "dashboard",
    "params": [
@@ -3562,6 +3827,44 @@
    "name": "skills:changed",
    "domain": "catalog",
    "params": []
+  },
+  {
+   "name": "browser:changed",
+   "domain": "browser",
+   "params": [
+    {
+     "name": "view",
+     "type": "BrowserView",
+     "optional": false
+    }
+   ]
+  },
+  {
+   "name": "browser:focusOut",
+   "domain": "browser",
+   "params": [
+    {
+     "name": "threadId",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "back",
+     "type": "boolean",
+     "optional": false
+    }
+   ]
+  },
+  {
+   "name": "browser:flash",
+   "domain": "browser",
+   "params": [
+    {
+     "name": "threadId",
+     "type": "string",
+     "optional": false
+    }
+   ]
   },
   {
    "name": "desk:chatState",
@@ -4388,6 +4691,26 @@
    "call": "t.invoke('chat:setPermission', threadId, level)"
   },
   {
+   "path": "chat.setAccountGroup",
+   "kind": "invoke",
+   "channel": "chat:setAccountGroup",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "threadId",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "group",
+     "type": "string | null",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<ChatResult<{}>>",
+   "call": "t.invoke('chat:setAccountGroup', threadId, group)"
+  },
+  {
    "path": "chat.list",
    "kind": "invoke",
    "channel": "chat:list",
@@ -4793,6 +5116,166 @@
    "call": "t.invoke('chat:consents:remove', id)"
   },
   {
+   "path": "chat.stopHelpers",
+   "kind": "invoke",
+   "channel": "chat:stopHelpers",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "threadId",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<number>",
+   "call": "t.invoke('chat:stopHelpers', threadId)"
+  },
+  {
+   "path": "chat.passOn",
+   "kind": "invoke",
+   "channel": "chat:passOn",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "threadId",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<ChatResult<{ threadId: string }>>",
+   "call": "t.invoke('chat:passOn', threadId)"
+  },
+  {
+   "path": "chat.markUnread",
+   "kind": "invoke",
+   "channel": "chat:markUnread",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "threadId",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "itemId",
+     "type": "string",
+     "optional": true
+    }
+   ],
+   "returns": "Promise<ChatResult<{}>>",
+   "call": "t.invoke('chat:markUnread', threadId, itemId)"
+  },
+  {
+   "path": "chat.marks",
+   "kind": "invoke",
+   "channel": "chat:marks",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "threadId",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<ChatMarks>",
+   "call": "t.invoke('chat:marks', threadId)"
+  },
+  {
+   "path": "chat.setMark",
+   "kind": "invoke",
+   "channel": "chat:setMark",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "threadId",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "itemId",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "patch",
+     "type": "MarkPatch",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<ChatResult<{ marks: ChatMarks }>>",
+   "call": "t.invoke('chat:setMark', threadId, itemId, patch)"
+  },
+  {
+   "path": "chat.deleteMessage",
+   "kind": "invoke",
+   "channel": "chat:deleteMessage",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "threadId",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "itemId",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<ChatResult<{}>>",
+   "call": "t.invoke('chat:deleteMessage', threadId, itemId)"
+  },
+  {
+   "path": "chat.trace",
+   "kind": "invoke",
+   "channel": "chat:trace",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "threadId",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "turnId",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<ChatResult<{ trace: TurnTrace }>>",
+   "call": "t.invoke('chat:trace', threadId, turnId)"
+  },
+  {
+   "path": "chat.removalFacts",
+   "kind": "invoke",
+   "channel": "chat:removalFacts",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "what",
+     "type": "RemovalTarget",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<ChatResult<{ facts: RemovalFacts }>>",
+   "call": "t.invoke('chat:removalFacts', what)"
+  },
+  {
+   "path": "chat.removeForGood",
+   "kind": "invoke",
+   "channel": "chat:removeForGood",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "what",
+     "type": "RemovalTarget",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<ChatResult<{ left: RemovalLeft[] }>>",
+   "call": "t.invoke('chat:removeForGood', what)"
+  },
+  {
    "path": "chat.media.add",
    "kind": "invoke",
    "channel": "chat:media:add",
@@ -5153,6 +5636,95 @@
    "call": "t.invoke('chat:channels:requests', channelId)"
   },
   {
+   "path": "agentFiles.list",
+   "kind": "invoke",
+   "channel": "agentFiles:list",
+   "domain": "agent_files",
+   "params": [
+    {
+     "name": "query",
+     "type": "FileQuery",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<{ files: AgentFile[]; cursor: string | null; total: number }>",
+   "call": "t.invoke('agentFiles:list', query)"
+  },
+  {
+   "path": "agentFiles.folders",
+   "kind": "invoke",
+   "channel": "agentFiles:folders",
+   "domain": "agent_files",
+   "params": [],
+   "returns": "Promise<{ folders: FileFolder[]; counts: Record<string, number> }>",
+   "call": "t.invoke('agentFiles:folders')"
+  },
+  {
+   "path": "agentFiles.saveFolder",
+   "kind": "invoke",
+   "channel": "agentFiles:saveFolder",
+   "domain": "agent_files",
+   "params": [
+    {
+     "name": "folder",
+     "type": "{ id?: string; name: string; parentId?: string }",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<{ ok: boolean; error?: string; folder?: FileFolder }>",
+   "call": "t.invoke('agentFiles:saveFolder', folder)"
+  },
+  {
+   "path": "agentFiles.removeFolder",
+   "kind": "invoke",
+   "channel": "agentFiles:removeFolder",
+   "domain": "agent_files",
+   "params": [
+    {
+     "name": "id",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<{ ok: boolean; error?: string }>",
+   "call": "t.invoke('agentFiles:removeFolder', id)"
+  },
+  {
+   "path": "agentFiles.move",
+   "kind": "invoke",
+   "channel": "agentFiles:move",
+   "domain": "agent_files",
+   "params": [
+    {
+     "name": "ids",
+     "type": "string[]",
+     "optional": false
+    },
+    {
+     "name": "folderId",
+     "type": "string | null",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<{ ok: boolean; error?: string }>",
+   "call": "t.invoke('agentFiles:move', ids, folderId)"
+  },
+  {
+   "path": "agentFiles.forget",
+   "kind": "invoke",
+   "channel": "agentFiles:forget",
+   "domain": "agent_files",
+   "params": [
+    {
+     "name": "ids",
+     "type": "string[]",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<{ ok: boolean; error?: string }>",
+   "call": "t.invoke('agentFiles:forget', ids)"
+  },
+  {
    "path": "dashboard.get",
    "kind": "invoke",
    "channel": "dashboard:get",
@@ -5330,6 +5902,46 @@
    "call": "t.invoke('routines:history', id)"
   },
   {
+   "path": "routines.calendar",
+   "kind": "invoke",
+   "channel": "routines:calendar",
+   "domain": "routines",
+   "params": [
+    {
+     "name": "fromMs",
+     "type": "number",
+     "optional": false
+    },
+    {
+     "name": "toMs",
+     "type": "number",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<CalendarEntry[]>",
+   "call": "t.invoke('routines:calendar', fromMs, toMs)"
+  },
+  {
+   "path": "routines.hook",
+   "kind": "invoke",
+   "channel": "routines:hook",
+   "domain": "routines",
+   "params": [
+    {
+     "name": "id",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "renew",
+     "type": "boolean",
+     "optional": true
+    }
+   ],
+   "returns": "Promise<{ ok: boolean; url?: string; command?: string; token?: string; error?: string }>",
+   "call": "t.invoke('routines:hook', id, renew)"
+  },
+  {
    "path": "workflows.list",
    "kind": "invoke",
    "channel": "workflows:list",
@@ -5468,6 +6080,46 @@
    ],
    "returns": "Promise<{ ok: boolean }>",
    "call": "t.invoke('workflows:approval', runId, stepId, approve, note)"
+  },
+  {
+   "path": "workflows.runStep",
+   "kind": "invoke",
+   "channel": "workflows:runStep",
+   "domain": "routines",
+   "params": [
+    {
+     "name": "id",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "stepId",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "vars",
+     "type": "Record<string, string>",
+     "optional": true
+    }
+   ],
+   "returns": "Promise<{ ok: boolean; runId?: string; missing?: string[]; error?: string }>",
+   "call": "t.invoke('workflows:runStep', id, stepId, vars)"
+  },
+  {
+   "path": "workflows.retry",
+   "kind": "invoke",
+   "channel": "workflows:retry",
+   "domain": "routines",
+   "params": [
+    {
+     "name": "runId",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<{ ok: boolean; error?: string }>",
+   "call": "t.invoke('workflows:retry', runId)"
   },
   {
    "path": "waits.list",
@@ -9682,6 +10334,26 @@
    "call": "t.invoke('accounts:dismissNotice', id)"
   },
   {
+   "path": "useAccountGroup",
+   "kind": "invoke",
+   "channel": "accounts:useGroup",
+   "domain": "accounts",
+   "params": [
+    {
+     "name": "provider",
+     "type": "'claude' | 'codex'",
+     "optional": false
+    },
+    {
+     "name": "group",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<SwapResult>",
+   "call": "t.invoke('accounts:useGroup', { provider, group })"
+  },
+  {
    "path": "switchToBest",
    "kind": "invoke",
    "channel": "accounts:switchBest",
@@ -9772,6 +10444,220 @@
    ],
    "returns": "Promise<LoggedStep[]>",
    "call": "t.invoke('control:steps', id)"
+  },
+  {
+   "path": "browser.view",
+   "kind": "invoke",
+   "channel": "browser:view",
+   "domain": "browser",
+   "params": [
+    {
+     "name": "threadId",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<BrowserView | null>",
+   "call": "t.invoke('browser:view', threadId)"
+  },
+  {
+   "path": "browser.open",
+   "kind": "invoke",
+   "channel": "browser:open",
+   "domain": "browser",
+   "params": [
+    {
+     "name": "threadId",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "address",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "newTab",
+     "type": "boolean",
+     "optional": true
+    }
+   ],
+   "returns": "Promise<BrowserView>",
+   "call": "t.invoke('browser:open', threadId, address, newTab === true)"
+  },
+  {
+   "path": "browser.go",
+   "kind": "invoke",
+   "channel": "browser:go",
+   "domain": "browser",
+   "params": [
+    {
+     "name": "threadId",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "to",
+     "type": "'back' | 'forward' | 'reload' | 'stop'",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<void>",
+   "call": "t.invoke('browser:go', threadId, to)"
+  },
+  {
+   "path": "browser.tab",
+   "kind": "invoke",
+   "channel": "browser:tab",
+   "domain": "browser",
+   "params": [
+    {
+     "name": "threadId",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "id",
+     "type": "number",
+     "optional": false
+    },
+    {
+     "name": "what",
+     "type": "'show' | 'close'",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<void>",
+   "call": "t.invoke('browser:tab', threadId, id, what)"
+  },
+  {
+   "path": "browser.place",
+   "kind": "send",
+   "channel": "browser:place",
+   "domain": "browser",
+   "params": [
+    {
+     "name": "place",
+     "type": "BrowserPlace",
+     "optional": false
+    }
+   ],
+   "returns": "void",
+   "call": "t.send('browser:place', place)"
+  },
+  {
+   "path": "browser.focus",
+   "kind": "send",
+   "channel": "browser:focus",
+   "domain": "browser",
+   "params": [
+    {
+     "name": "threadId",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "void",
+   "call": "t.send('browser:focus', threadId)"
+  },
+  {
+   "path": "browser.still",
+   "kind": "invoke",
+   "channel": "browser:still",
+   "domain": "browser",
+   "params": [
+    {
+     "name": "threadId",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<{ jpeg: Uint8Array } | null>",
+   "call": "t.invoke('browser:still', threadId)"
+  },
+  {
+   "path": "browser.take",
+   "kind": "invoke",
+   "channel": "browser:take",
+   "domain": "browser",
+   "params": [
+    {
+     "name": "threadId",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<void>",
+   "call": "t.invoke('browser:take', threadId)"
+  },
+  {
+   "path": "browser.giveBack",
+   "kind": "invoke",
+   "channel": "browser:giveBack",
+   "domain": "browser",
+   "params": [
+    {
+     "name": "threadId",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<void>",
+   "call": "t.invoke('browser:giveBack', threadId)"
+  },
+  {
+   "path": "browser.stop",
+   "kind": "invoke",
+   "channel": "browser:stop",
+   "domain": "browser",
+   "params": [
+    {
+     "name": "threadId",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<void>",
+   "call": "t.invoke('browser:stop', threadId)"
+  },
+  {
+   "path": "browser.close",
+   "kind": "invoke",
+   "channel": "browser:close",
+   "domain": "browser",
+   "params": [
+    {
+     "name": "threadId",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<void>",
+   "call": "t.invoke('browser:close', threadId)"
+  },
+  {
+   "path": "browser.steps",
+   "kind": "invoke",
+   "channel": "browser:steps",
+   "domain": "browser",
+   "params": [
+    {
+     "name": "threadId",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<LoggedBrowserStep[]>",
+   "call": "t.invoke('browser:steps', threadId)"
+  },
+  {
+   "path": "browser.clear",
+   "kind": "invoke",
+   "channel": "browser:clear",
+   "domain": "browser",
+   "params": [],
+   "returns": "Promise<void>",
+   "call": "t.invoke('browser:clear')"
   },
   {
    "path": "desk.chatState",

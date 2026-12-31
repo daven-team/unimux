@@ -50,8 +50,8 @@ import { useThreadValue } from './threadStore';
 import { modText, sendKeyText, useSendKey } from './sendKey';
 import { typedCommand, type TypedCommand } from './typedCommands';
 import { useAgent } from './useAgent';
-import { DictationBar } from './voice/DictationBar';
 import { cancelDictation, finishDictation, useVoice } from './voice/start';
+import { stepDictation } from './voice/liveText';
 import { VoiceButtons } from './voice/VoiceButtons';
 import { VoiceNote } from './voice/VoiceNote';
 import { chatWire } from './wire';
@@ -227,6 +227,9 @@ function MessageBox({ id, field, place, threadId, provider, caps = null, isGroup
   function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>): void {
     // WebKit ends a composition with a keydown that only the key code tells apart.
     const isComposing = e.nativeEvent.isComposing || e.keyCode === 229;
+    const isStep = (e.ctrlKey || e.metaKey) && !e.altKey && !isComposing && !isLocked && !isDictated;
+    const isRedo = e.key.toLowerCase() === 'y' || e.shiftKey;
+    if (isStep && ['z', 'y'].includes(e.key.toLowerCase()) && stepDictation(id, isRedo)) return e.preventDefault();
     if (isComposing || isLocked || e.altKey || (e.ctrlKey || e.metaKey) && e.key !== 'Enter') return;
     if (choices.length > 0) {
       if (e.key === 'Enter' && !e.shiftKey && picked && !commandOf(contentOf(id))) {
@@ -451,8 +454,7 @@ function MessageBox({ id, field, place, threadId, provider, caps = null, isGroup
             key="quiet" variant="ghost" round icon="stop" aria-label={stopName} title={stopName} loading={stop.isStopping} testId="chat-stop" onClick={onStop}
           />
         )}
-        {isDictated && <DictationBar id={id} />}
-        <VoiceButtons id={id} isEmpty={!text.trim() && attachments.length === 0 && !waits}>
+        <VoiceButtons id={id}>
           <ContextRing id={id} threadId={threadId} />
         </VoiceButtons>
         {stop && isStopMain ? (
@@ -610,7 +612,7 @@ function ThreadComposer({ threadId }: { threadId: string }) {
       void (taker ? answer(input) : sendToThread(threadId, input, mode));
     },
   };
-  const { Project, TalkPlace } = chatHost();
+  const { Project } = chatHost();
   return (
     <div className="chat-dock">
       <ChatFailureNote id={threadId} provider={thread?.provider} />
@@ -618,7 +620,6 @@ function ThreadComposer({ threadId }: { threadId: string }) {
       <HeldHint threadId={threadId} card={card} />
       {Project && <Project threadId={threadId} />}
       <VoiceNote id={threadId} />
-      {TalkPlace && <TalkPlace id={threadId} />}
       {thread?.channelId === undefined ? <MessageBox {...box} /> : <GroupBox {...box} channelId={thread.channelId} agentRef={thread.agentRef} />}
     </div>
   );
@@ -681,13 +682,12 @@ function DraftComposer({ draft, onFirstSend }: DraftComposerProps) {
     if (now) noteBegun(id, null);
   });
 
-  const { Project, TalkPlace } = chatHost();
+  const { Project } = chatHost();
   return (
     <div className="chat-dock">
       <ChatFailureNote id={id} provider={provider} />
       {Project && <Project draft={draft} />}
       <VoiceNote id={id} />
-      {TalkPlace && <TalkPlace id={id} />}
       <MessageBox
         id={id}
         field={field}

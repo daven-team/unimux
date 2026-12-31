@@ -432,6 +432,20 @@ async fn list_and_read_show_no_paths() {
 }
 
 #[tokio::test]
+async fn an_agent_keeps_the_effort_and_the_project_it_is_given() {
+    let lab = lab();
+    let args = json!({ "action": "create", "name": "deep", "description": "d", "instructions": "i", "effort": "High", "projectId": "current" });
+    run(&lab, args).await.unwrap();
+    let read = || async { run(&lab, json!({ "action": "read", "agentRef": "unimux:deep" })).await.unwrap() };
+    assert_eq!((&read().await["effort"], &read().await["projectId"]), (&json!("high"), &json!("p")));
+    let change = |key: &str, to: &str| json!({ "action": "update", "agentRef": "unimux:deep", key: to });
+    assert!(error(run(&lab, change("projectId", "gone")).await).starts_with("Project gone not found."));
+    assert!(error(run(&lab, change("effort", "very high")).await).contains("is no effort level"));
+    run(&lab, change("projectId", "")).await.unwrap();
+    assert!(read().await.get("projectId").is_none());
+}
+
+#[tokio::test]
 async fn delete_is_refused_while_the_agent_works() {
     let lab = lab();
     lab.factory.push_turn(vec![ScriptStep::Hold]);

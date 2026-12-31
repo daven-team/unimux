@@ -23,7 +23,8 @@ use unimux_chat::handoff::{AdoptRequest, hand_over_allowed};
 use unimux_chat::store::ChatDirs;
 use unimux_chat::{
     AutomationOrigin, ChannelStore, ChatError, ChatErrorCode, ChatService, ChatThread, ChatWireBatch, ConductorChannel,
-    ConductorRequest, FolderTrust, ModelList, ThreadFilter, ThreadId, ThreadStatus, UserInput, WireSink, normalize_channel,
+    ConductorRequest, FolderTrust, ItemId, ModelList, RemovalTarget, ThreadFilter, ThreadId, ThreadStatus, TurnId, UserInput,
+    WireSink, normalize_channel,
 };
 use unimux_core::features::FeatureId;
 use unimux_core::i18n::translate;
@@ -333,7 +334,7 @@ fn from_page<T: serde::de::DeserializeOwned>(call: &Call, i: usize, value: Value
     serde_json::from_value(value).map_err(bad)
 }
 
-fn empty(_: ()) -> Value {
+pub(super) fn empty(_: ()) -> Value {
     json!({})
 }
 
@@ -356,7 +357,7 @@ where
 }
 
 /// A channel answering a plain value, `T::default()` while there is no service.
-fn read<T, F, Fut>(r: &mut RouterBuilder, ctx: &Arc<AppContext>, channel: &str, run: F)
+pub(super) fn read<T, F, Fut>(r: &mut RouterBuilder, ctx: &Arc<AppContext>, channel: &str, run: F)
 where
     T: Default + Serialize + 'static,
     F: Fn(Arc<ChatService>, Call) -> Fut + Send + Sync + 'static,
@@ -387,6 +388,9 @@ pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
     register_conductor(r, ctx);
     register_trust(r, ctx);
     register_consents(r, ctx);
+    register_main_chat(r, ctx);
+    register_messages(r, ctx);
+    register_removal(r, ctx);
 }
 
 /// The folders the user trusts. They need no chat service and answer with the switch off too.
@@ -423,6 +427,75 @@ fn register_consents(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
     action(r, ctx, "chat:consents:remove", |chat, call| async move {
         let id: String = call.arg_as(0)?;
         Ok(chat.remove_consent(id).await.map(empty))
+    });
+}
+
+/// The main chat of an agent, its threads and the agents that work for them.
+fn register_main_chat(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
+    read(r, ctx, "chat:stopHelpers", |chat, call| async move {
+        let thread: ThreadId = call.arg_as(0)?;
+        Ok(chat.stop_helpers(&thread).await)
+    });
+    action(r, ctx, "chat:passOn", |chat, call| async move {
+        let thread: ThreadId = call.arg_as(0)?;
+        Ok(chat.pass_on(&thread).await.map(|main| json!({ "threadId": main })))
+    });
+    action(r, ctx, "chat:markUnread", |chat, call| async move {
+        let (thread, item): (ThreadId, _) = (call.arg_as(0)?, call.arg_as(1)?);
+        Ok(chat.mark_unread(&thread, item).map(empty))
+    });
+}
+
+/// What the user does with single messages. The windows hear of every change.
+fn register_messages(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
+    read(r, ctx, "chat:marks", |chat, call| async move {
+        let thread: ThreadId = call.arg_as(0)?;
+        Ok(chat.marks(&thread).await)
+    });
+    let weak = Arc::downgrade(ctx);
+    action(r, ctx, "chat:setMark", move |chat, call| {
+        let ctx = weak.clone();
+        async move {
+            let (thread, item, patch): (ThreadId, ItemId, _) = (call.arg_as(0)?, call.arg_as(1)?, call.arg_as(2)?);
+            let marks = match chat.set_mark(&thread, &item, patch).await {
+                Ok(marks) => json!(marks),
+                Err(e) => return Ok(Err(e)),
+            };
+            if let Some(ctx) = ctx.upgrade() {
+                let change = json!({ "threadId": thread, "marks": marks });
+                ctx.events.emit(Scope::Broadcast, "chat:marksChanged", vec![change]);
+            }
+            Ok(Ok(json!({ "marks": marks })))
+        }
+    });
+    let weak = Arc::downgrade(ctx);
+    action(r, ctx, "chat:deleteMessage", move |chat, call| {
+        let ctx = weak.clone();
+        async move {
+            let (thread, item): (ThreadId, ItemId) = (call.arg_as(0)?, call.arg_as(1)?);
+            let deleted = chat.delete_message(&thread, &item).await;
+            if let Some(ctx) = ctx.upgrade().filter(|_| deleted.is_ok()) {
+                let change = json!({ "threadId": thread, "itemId": item });
+                ctx.events.emit(Scope::Broadcast, "chat:messageDeleted", vec![change]);
+            }
+            Ok(deleted.map(empty))
+        }
+    });
+    action(r, ctx, "chat:trace", |chat, call| async move {
+        let (thread, turn): (ThreadId, TurnId) = (call.arg_as(0)?, call.arg_as(1)?);
+        Ok(chat.trace(&thread, &turn).await.map(|trace| json!({ "trace": trace })))
+    });
+}
+
+/// Removing an agent or a chat for good.
+fn register_removal(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
+    action(r, ctx, "chat:removalFacts", |chat, call| async move {
+        let what: RemovalTarget = call.arg_as(0)?;
+        Ok(chat.removal_facts(&what).await.map(|facts| json!({ "facts": facts })))
+    });
+    action(r, ctx, "chat:removeForGood", |chat, call| async move {
+        let what: RemovalTarget = call.arg_as(0)?;
+        Ok(chat.remove_for_good(&what).await.map(|left| json!({ "left": left })))
     });
 }
 
@@ -477,6 +550,10 @@ fn register_threads(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
     action(r, ctx, "chat:setPermission", |chat, call| async move {
         let (thread, level) = (call.arg_as(0)?, call.arg_as(1)?);
         Ok(chat.set_permission(&thread, level).await.map(empty))
+    });
+    action(r, ctx, "chat:setAccountGroup", |chat, call| async move {
+        let (thread, group) = (call.arg_as(0)?, call.arg_as::<Option<String>>(1)?);
+        Ok(chat.set_account_group(&thread, group.filter(|id| !id.is_empty())).await.map(empty))
     });
     action(r, ctx, "chat:rename", |chat, call| async move {
         let (thread, title) = (call.arg_as(0)?, call.arg_as(1)?);

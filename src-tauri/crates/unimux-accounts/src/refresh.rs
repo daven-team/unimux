@@ -19,7 +19,8 @@ pub struct TransientDetail {
     pub retry_after_ms: Option<u64>,
 }
 
-/// `RefreshOutcome`. `Unusable`: the server rotated the token but it could not be stored, so the saved login is lost.
+/// `RefreshOutcome`. `Unusable`: the server rotated the token but it could not be stored, so the saved login cannot be used; the
+/// next renewal tries to store it again.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RefreshOutcome {
     Ok,

@@ -62,7 +62,7 @@ async function choose(testId: string, value: string): Promise<void> {
 beforeAll(async () => {
   Element.prototype.scrollIntoView = vi.fn();
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
-  const view = (id: string, displayName: string) => ({ id, displayName, status: 'connected', enabled: true, signedIn: true, agentReady: true, installMethods: [], runningSessions: 0, updatable: true });
+  const view = (id: string, displayName: string) => ({ id, displayName, status: 'connected', enabled: true, signedIn: true, agentReady: true, runningSessions: 0, updatable: true });
   Object.assign(window, {
     mc: {
       platform: 'win32',

@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { ANY_WORK, closeDetail, closeTabs, openTab, rightView, showDetail, type RightDetail, type RightState, type RightWork } from '../src/shared/rightPanel';
 
-const chat: RightWork = { tools: true, chat: true, sql: false, team: false, library: true };
+const chat: RightWork = { tools: true, chat: true, browser: false, sql: false, team: false, library: true };
 const grid: RightWork = { ...chat, chat: false };
 const closed: RightState = { tab: null, library: false, details: {} };
 const value = (owner: string, id = '1'): RightDetail => ({ kind: 'dbValue', owner, id, title: id });

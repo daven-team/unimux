@@ -9,6 +9,7 @@ import { ConfirmHost } from './ui/ConfirmDialog';
 import { ToastHost, toastRows, subscribeToasts } from './ui/Toast';
 import { CaptionButtons } from './components/CaptionButtons';
 import { installErrorReporting } from './errorReport';
+import { watchLongTasks } from './longTasks';
 import './agent/chatPort';
 import './agent/chatBoot';
 import './theme/fonts.css';
@@ -23,6 +24,7 @@ import { loadFeatures } from './features';
 import { galleryRequested } from './ui/gallery/galleryGate';
 
 installErrorReporting();
+watchLongTasks();
 initUiZoom();
 flowThemes();
 watchSpinners(document, requestAnimationFrame, onWindowShown);

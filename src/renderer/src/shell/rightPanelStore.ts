@@ -109,8 +109,9 @@ const stores = () => [useStore, useRightPanel, useSftpStore, useFileStore, useSp
 /** The frame as it is now; the same object until something in it changes. */
 export function frameNow(): FrameNow {
   const hasLibrary = isMain && featureOn('library');
+  const hasBrowser = isMain && featureOn('agentBrowser');
   // Every follower asks after every change of a store: only the first one counts it out.
-  const inputs = [hasLibrary, ...stores().map((store) => store.getState())];
+  const inputs = [hasLibrary, hasBrowser, ...stores().map((store) => store.getState())];
   if (current !== null && inputs.every((input, i) => input === seen[i])) return current;
   seen = inputs;
   const { s, ui } = useStore.getState();
@@ -125,7 +126,7 @@ export function frameNow(): FrameNow {
   });
   const page = ui.railView;
   const work: RightWork = {
-    tools: isMain, chat: mode === 'agent' && st.isChatOpen, sql: HISTORY_SLOT in st.slots,
+    tools: isMain, chat: mode === 'agent' && st.isChatOpen, browser: hasBrowser && mode === 'agent' && st.isChatOpen, sql: HISTORY_SLOT in st.slots,
     // Only the main window has it, and only where there is a task or a message.
     team: mode === 'cli' && isMain && s.activeProjectId !== null && ((st.tab === 'team' && st.teamOf === s.activeProjectId) || hasTeamWork(s.automation, s.activeProjectId)),
     library: hasLibrary,

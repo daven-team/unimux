@@ -161,6 +161,7 @@ fn wf(steps: Vec<Step>) -> Workflow {
         inputs: vec![],
         in_project_folder: false,
         updated_at: 0,
+        layout: BTreeMap::new(),
     }
 }
 

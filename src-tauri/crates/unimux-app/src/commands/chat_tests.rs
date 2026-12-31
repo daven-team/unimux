@@ -104,6 +104,45 @@ async fn the_window_asks_about_a_folder_and_the_answer_is_kept() {
     ctx.saver.stop();
 }
 
+/// The channels of 1.3.1 answer from the first day on, so a window that asks one gets no error. Each track takes its lines out.
+#[tokio::test]
+async fn what_is_not_built_yet_refuses_or_answers_nothing() {
+    let (ctx, chat) = router_for(&[("MC_FEATURES", "agentMode=on")]);
+    let mut files = RouterBuilder::new(Contract::embedded());
+    super::super::agent_files::register(&mut files, &ctx);
+    assert!(files.errors().is_empty(), "{:?}", files.errors());
+    let files = TestRouter(files.build(ctx.guard.clone()));
+    let agent = json!({ "agentRef": "unimux:a" });
+    for (channel, args) in [
+        ("chat:passOn", vec![json!("t")]),
+        ("chat:markUnread", vec![json!("t")]),
+        ("chat:markUnread", vec![json!("t"), json!("t:1:1")]),
+        ("chat:setMark", vec![json!("t"), json!("t:1:1"), json!({ "pinned": true, "reaction": null })]),
+        ("chat:deleteMessage", vec![json!("t"), json!("t:1:1")]),
+        ("chat:trace", vec![json!("t"), json!("t:1")]),
+        ("chat:removalFacts", vec![agent.clone()]),
+        ("chat:removeForGood", vec![json!({ "threadId": "t" })]),
+    ] {
+        let answer = chat.invoke_json(channel, args).await.unwrap();
+        assert_eq!((&answer["ok"], &answer["code"]), (&json!(false), &json!("refused")), "{channel}");
+    }
+    assert_eq!(chat.invoke_json("chat:stopHelpers", vec![json!("t")]).await.unwrap(), json!(0));
+    assert_eq!(chat.invoke_json("chat:marks", vec![json!("t")]).await.unwrap(), json!({ "items": {} }));
+    let list = files.invoke_json("agentFiles:list", vec![json!({ "folderId": "none", "from": ["user"], "all": true })]).await;
+    assert_eq!(list.unwrap(), json!({ "files": [], "cursor": null, "total": 0 }));
+    assert_eq!(files.invoke_json("agentFiles:folders", vec![]).await.unwrap(), json!({ "folders": [], "counts": {} }));
+    for (channel, args) in [
+        ("agentFiles:saveFolder", vec![json!({ "name": "Logo" })]),
+        ("agentFiles:removeFolder", vec![json!("f")]),
+        ("agentFiles:move", vec![json!(["t/m"]), json!(null)]),
+        ("agentFiles:forget", vec![json!(["t/m"])]),
+    ] {
+        let answer = files.invoke_json(channel, args).await.unwrap();
+        assert!(answer["ok"] == false && answer["error"].is_string(), "{channel}: {answer}");
+    }
+    ctx.saver.stop();
+}
+
 #[tokio::test]
 async fn the_remembered_consents_are_listed_and_taken_back() {
     let (ctx, router) = router_for(&[("MC_FEATURES", "agentMode=on")]);

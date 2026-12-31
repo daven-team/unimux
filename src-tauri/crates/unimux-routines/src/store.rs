@@ -11,7 +11,11 @@ use unimux_core::json_file::{
     JsonRead, backup_path, copy_aside, ensure_private_dir, newest_backup, read_json_file, write_private_file,
 };
 
-const FILE_VERSION: u32 = 1;
+/// Version 2 has routines that 1.3.0 does not know ([`Routine::needs_version_2`]) and is written only while there is one: 1.3.0
+/// then reads the others and never writes the file.
+const FILE_VERSION: u32 = 2;
+/// The files of this crate began with it.
+const FIRST_VERSION: u32 = 1;
 /// Runs that are kept for each routine.
 const KEPT_RUNS: usize = 50;
 
@@ -69,7 +73,9 @@ impl RoutineStore {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
         ensure_private_dir(self.path.parent().unwrap_or(Path::new("")))?;
-        write_private_file(&self.path, &serde_json::to_string(&File { version: FILE_VERSION, data: &self.data })?)
+        let is_new = self.data.routines.iter().any(Routine::needs_version_2);
+        let version = if is_new { FILE_VERSION } else { FIRST_VERSION };
+        write_private_file(&self.path, &serde_json::to_string(&File { version, data: &self.data })?)
     }
 }
 
@@ -82,7 +88,7 @@ pub(crate) struct Opened<T> {
     pub damaged_copy: Option<PathBuf>,
 }
 
-/// Reads a file of `known` or a newer version with `decode`, which leaves out what is broken and says so in its second
+/// Reads a file of any version up to `known`, or of a newer one, with `decode`, which leaves out what is broken and says so in its second
 /// argument. A damaged file is kept as a backup, and so is one of which something was left out: the next write drops that.
 pub(crate) fn open_file<T>(path: &Path, known: u32, decode: impl Fn(&Value, &mut bool) -> T) -> Opened<T> {
     let (raw, mut read_only, mut damaged_copy) = read_versioned(path, known);
@@ -107,7 +113,7 @@ fn read_versioned(path: &Path, known: u32) -> (Value, bool, Option<PathBuf>) {
         JsonRead::Failed => return (Value::Null, false, newest_backup(path)),
     };
     match raw["version"].as_f64() {
-        Some(version) if version >= f64::from(known) => (raw, version > f64::from(known), None),
+        Some(version) if version >= f64::from(FIRST_VERSION) => (raw, version > f64::from(known), None),
         _ => {
             let copy = backup_path(path);
             let is_moved = std::fs::rename(path, &copy).is_ok();

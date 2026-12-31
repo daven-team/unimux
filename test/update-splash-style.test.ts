@@ -38,11 +38,16 @@ describe('update window style', () => {
     for (const theme of ['dark', 'light']) expect(parseTokens(tokens, theme)['--surface-chrome'], theme).toBe(parseTokens(readFileSync(TOKENS_CSS, 'utf8'), theme)['--surface-chrome']);
     expect(css).toMatch(/\.actions \.primary \{[^}]*background-color: var\(--primary\); color: var\(--primary-text\)/);
   });
-  it('stops the indeterminate bar and the transitions under reduced motion', () => {
+  it('moves nothing by itself and lays nothing out again while it moves', () => {
+    expect(css).not.toMatch(/@keyframes|animation/);
+    const moved = [...css.replace(/cubic-bezier\([^)]*\)/g, '').matchAll(/transition: ([^;]+);/g)].flatMap((m) => m[1].split(',').map((one) => one.trim().split(' ')[0]));
+    expect([...new Set(moved)].sort()).toEqual(['background-color', 'color', 'none', 'opacity', 'transform', 'translate']);
+  });
+  it('stops everything that moves under reduced motion', () => {
     const at = css.indexOf('@media (prefers-reduced-motion: reduce)');
-    expect(at).toBeGreaterThan(css.lastIndexOf('animation: slide'));
-    const reduced = css.slice(at);
-    expect(reduced).toMatch(/\.card\[data-stage='checking'\] \.fill \{ animation: none; \}/);
-    expect(reduced).toMatch(/transition: none/);
+    const moving = [...css.slice(0, at).matchAll(/([^{}]+)\{[^{}]*transition:/g)].flatMap((m) => m[1].replace(/\/\*[^]*?\*\//g, '').split(',').map((one) => one.trim()));
+    const still = /([^{}]+)\{ transition: none; \}/.exec(css.slice(css.indexOf('{', at) + 1))![1].split(',').map((one) => one.trim());
+    expect(moving.length).toBeGreaterThan(5);
+    expect(moving.filter((one) => !still.includes(one))).toEqual([]);
   });
 });

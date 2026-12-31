@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::conductor::{cut_text, fenced};
 use crate::event::{FailKind, TurnStatus};
-use crate::ids::ThreadId;
+use crate::ids::{ThreadId, TurnId};
 
 /// So many messages of agents may follow one another without a word of the user.
 pub const MAX_CHAIN: u32 = 12;
@@ -37,6 +37,17 @@ pub struct Talk {
     /// The chats it wrote to or that wrote to it, the last one first: the next message to their agent goes there.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub partners: Vec<ThreadId>,
+    /// The turn of the user that all of it goes back to, over any number of agents between.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub root: Option<TalkRoot>,
+}
+
+/// See [`Talk::root`].
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TalkRoot {
+    pub thread_id: ThreadId,
+    pub turn_id: TurnId,
 }
 
 fn is_zero(n: &u32) -> bool {
@@ -324,7 +335,10 @@ mod tests {
         assert_eq!(talk.likely().next(), Some(&ThreadId("b".into())));
         talk.owed[0].state = OwedState::Working;
         assert_eq!(talk.likely().next(), Some(&ThreadId("a".into())), "the one it works for");
+        assert!(!serde_json::to_string(&talk).unwrap().contains("root"));
+        talk.root = Some(TalkRoot { thread_id: ThreadId("a".into()), turn_id: TurnId("a:1".into()) });
         let json = serde_json::to_string(&talk).unwrap();
+        assert!(json.ends_with(r#""root":{"threadId":"a","turnId":"a:1"}}"#), "{json}");
         assert_eq!(serde_json::from_str::<Talk>(&json).unwrap(), talk);
     }
 }

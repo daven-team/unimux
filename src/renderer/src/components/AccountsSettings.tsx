@@ -18,6 +18,7 @@ import { useI18n } from '../i18n';
 import { DetailRow } from '../providers/DetailRow';
 import { openSettings } from '../settings/openSettings';
 import { useAccountActions } from '../shell/usageActions';
+import { AccountGroups } from './AccountGroups';
 import { setUi, update, useStore } from '../store';
 import { useWaitClock } from '../waitClock';
 import { Badge, Button, Item, PanelList, Select, Switch } from '../ui';
@@ -37,7 +38,7 @@ export function AccountsSettings({ provider }: { provider?: UsageProvider } = {}
 }
 
 /** The rows that stand in the open; a link or a hit of the search that leads to another one opens the rest. */
-const OPEN_ROWS: readonly string[] = ['switch-enabled', 'switch-codex', 'switch-mode', 'limits-enabled'];
+const OPEN_ROWS: readonly string[] = ['switch-enabled', 'switch-codex', 'switch-mode', 'switch-sessions', 'account-groups', 'account-groups-add', 'limits-enabled'];
 
 /** "Zaawansowane" of the page: closed, until it is opened by hand or for the row a link leads to. */
 function Advanced({ children }: { children: ReactNode }) {
@@ -140,6 +141,13 @@ function AllAccountsSettings() {
           <option value="switch">{tr('Przełącz od razu')}</option>
         </Select>
       </SettingRow>
+      <SettingRow rowId="switch-sessions" title={tr('Otwarte rozmowy Claude po zmianie konta')} htmlFor="settings-switch-sessions"
+        hint={tr('Nowe konto zobaczy historię rozmów, które na nim idą dalej, także pliki, które Claude przeczytał.')}>
+        <Select id="settings-switch-sessions" value={autoSwitch.sessions ?? 'ask'} onChange={(e) => { const sessions = e.target.value === 'continue' ? 'continue' as const : 'ask' as const; setAutoSwitch(() => ({ sessions })); }}>
+          <option value="ask">{tr('Claude Code pyta w każdej')}</option>
+          <option value="continue">{tr('Idą dalej na nowym koncie')}</option>
+        </Select>
+      </SettingRow>
       <SettingRow rowId="limits-enabled" title={tr('Ostrzegaj, gdy zostanie mniej niż')} htmlFor="settings-limits-enabled"
         hint={!alertsOn ? <>{tr('Powiadomienia są wyłączone, więc ostrzeżenia się nie pokażą.')} <Button variant="link" size="sm" onClick={() => openSettings('alerts', { row: 'alerts-enabled' })}>{tr('Otwórz ustawienia powiadomień')}</Button></> : undefined}>
         {/* One number for the limits it watches; two that differ (the first ones do) both show in words, until the slider is moved. */}
@@ -150,6 +158,7 @@ function AllAccountsSettings() {
           onChange={(on) => setLimits((current) => (on ? { enabled: true, ...withWindows(current) } : { enabled: false }))} />
       </SettingRow>
     </SettingsCard>
+    <AccountGroups />
     <Advanced>
       <SettingsGroup title={tr('Przełączanie')}>
         <SettingRow rowId="switch-fiveHour" title={thresholdTitle('fiveHour')} htmlFor="settings-switch-fiveHour">{thresholdControls('switch', 'fiveHour')}</SettingRow>

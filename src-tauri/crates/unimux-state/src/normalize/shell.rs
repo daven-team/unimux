@@ -14,7 +14,7 @@ pub fn normalize_app_mode(v: Option<&Value>) -> Value {
 }
 
 /// `RAIL_PAGES` (src/shared/sidebarPanels.ts): every rail page id and its mode, in rail order (a TS test reads this table).
-pub const RAIL_PAGES: [(&str, &str); 17] = [
+pub const RAIL_PAGES: [(&str, &str); 18] = [
     ("projects", "cli"),
     ("agents", "agent"),
     ("files", "both"),
@@ -25,6 +25,7 @@ pub const RAIL_PAGES: [(&str, &str); 17] = [
     ("waiting", "cli"),
     ("library", "both"),
     ("threads", "both"),
+    ("agentFiles", "both"),
     ("dashboard", "both"),
     ("usage", "both"),
     ("schedule", "both"),
