@@ -106,6 +106,14 @@ pub struct Workflows {
     deps: Arc<AppWorkflowDeps>,
 }
 
+/// Why a single step did not start.
+pub struct StepRefused {
+    /// A message key.
+    pub why: String,
+    /// The variables it needs and nobody gave.
+    pub missing: Vec<String>,
+}
+
 impl Workflows {
     /// Reads the workflows and their runs.
     pub fn new(ctx: &Arc<AppContext>) -> Workflows {
@@ -205,6 +213,16 @@ impl Workflows {
         let (runner, begun) = (self.runner.clone(), run_id.clone());
         tauri::async_runtime::spawn(async move { runner.proceed(&begun).await });
         Ok(run_id)
+    }
+
+    /// Tries one step with `vars` and answers the id of that run.
+    pub fn run_step(&self, _id: &str, _step: &str, _vars: BTreeMap<String, Value>) -> Result<String, StepRefused> {
+        Err(StepRefused { why: "refused".into(), missing: Vec::new() })
+    }
+
+    /// Goes on with a failed run from the step that failed. `Err` is a message key.
+    pub async fn retry(&self, _run_id: &str) -> Result<(), String> {
+        Err("refused".into())
     }
 
     /// The runs that wait for the decision of the user, who can open them.

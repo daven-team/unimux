@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { AGENT_MODE_DEFAULTS, agentModeSettingsOf, normalizeAgentModeSettings } from '../src/shared/chat';
+import { AGENT_MODE_DEFAULTS, PER_REQUEST_DEFAULT, perRequestOf, agentModeSettingsOf, normalizeAgentModeSettings } from '../src/shared/chat';
 import { defaultState, normalizeState } from '../src/shared/state';
 import { mergeStateEdit } from '../src/shared/stateEdits';
 import { pruneEdit } from '../src/shared/statePatch';
@@ -92,10 +92,17 @@ describe('agent mode settings', () => {
 
   it('keeps what was chosen for an agent or a group, value by value, and at most 500 of them', () => {
     const of = (agents: unknown) => normalizeAgentModeSettings({ agents }).agents;
-    const whole = { speaker: 'm2', isQuiet: true, onLimit: 'resume' };
-    expect(of({ 'unimux:a': whole, 'channel:c1': { isQuiet: true, speaker: 'f9', more: 1 }, 'unimux:b': { isQuiet: false, onLimit: 'wait' }, nobody: whole })).toEqual({ 'unimux:a': whole, 'channel:c1': { isQuiet: true } });
+    const whole = { speaker: 'm2', isQuiet: true, onLimit: 'resume', hidesResults: true };
+    expect(of({ 'unimux:a': whole, 'channel:c1': { isQuiet: true, speaker: 'f9', more: 1 }, 'unimux:b': { isQuiet: false, onLimit: 'wait', hidesResults: false }, nobody: whole })).toEqual({ 'unimux:a': whole, 'channel:c1': { isQuiet: true } });
     for (const nothing of [null, [], {}, { 'unimux:a': {} }, { 'unimux:a': 5 }]) expect('agents' in normalizeAgentModeSettings({ agents: nothing })).toBe(false);
     expect(Object.keys(of(Object.fromEntries(Array.from({ length: 502 }, (_, i) => [`unimux:a${i}`, { isQuiet: true }])))!)).toHaveLength(500);
+  });
+
+  it('keeps a saved limit per request within its bounds, and none stays none', () => {
+    const of = (perRequest?: unknown) => normalizeAgentModeSettings({ caps: { perRequest } }).caps;
+    expect([5, 0, 7.8, 900].map((n) => of(n).perRequest)).toEqual([5, 1, 7, 200]);
+    for (const none of [undefined, null, '5']) expect('perRequest' in of(none)).toBe(false);
+    expect([perRequestOf(of()), perRequestOf(of(5))]).toEqual([PER_REQUEST_DEFAULT, 5]);
   });
 
   it('normalizes a saved agentMode inside normalizeState', () => {

@@ -484,6 +484,17 @@ function voiceStates() {
   return out;
 }
 
+/** What 1.3.1 added: the turns one message may lead to, the port of the webhooks, results an agent keeps to itself, pins of its pages. */
+function agentStates() {
+  const base = () => ({ version: 1, projects: [] });
+  const out = [];
+  for (const perRequest of [30, 1, 200, 0, 7.8, 900, -3, '30', null, true]) out.push({ ...base(), settings: { agentMode: { caps: { perRequest, later: 1, perDay: 9 } } } });
+  for (const webhookPort of [47615, 1024, 65535, 1023, 65536, 5000.5, 5000.0, '47615', null, true]) out.push({ ...base(), settings: { webhookPort, routinesEnabled: true } });
+  for (const hidesResults of [true, false, 'yes', 1, null]) out.push({ ...base(), settings: { agentMode: { agents: { 'unimux:a': { hidesResults }, 'unimux:b': { isQuiet: true, onLimit: 'resume', hidesResults } } } } });
+  for (const pinned of [true, false, 'yes']) out.push({ ...base(), settings: { railPins: { cli: { agentFiles: pinned, threads: pinned, usage: true }, agent: { mcpServers: true, agentFiles: pinned } } } });
+  return out;
+}
+
 export function normalizeRows({ normalizeState, root }) {
   const seeds = readFileSync(`${root}/test/golden/normalize-seeds.jsonl`, 'utf8').split('\n').filter((l) => l.trim()).map((l) => JSON.parse(l));
   const inputs = [];
@@ -504,6 +515,7 @@ export function normalizeRows({ normalizeState, root }) {
   retentionStates().forEach((input, i) => inputs.push({ platform: i % 2 ? 'darwin' : 'win32', input }));
   libraryStates().forEach((input, i) => inputs.push({ platform: i % 2 ? 'darwin' : 'win32', input }));
   voiceStates().forEach((input, i) => inputs.push({ platform: i % 2 ? 'darwin' : 'win32', input }));
+  agentStates().forEach((input, i) => inputs.push({ platform: i % 2 ? 'darwin' : 'win32', input }));
   return inputs.map(({ platform, input }, i) => {
     const now = NOW + i * 1000;
     const text = JSON.stringify(input);

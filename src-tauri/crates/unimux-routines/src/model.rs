@@ -40,6 +40,46 @@ pub struct Routine {
     /// The cell a `reuse` routine used last.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cell_id: Option<String>,
+    /// What its runs work with instead of the choice of the agent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<RoutineModel>,
+    /// Every run goes on in the same thread ([`Self::thread_id`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub one_thread: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread_id: Option<String>,
+    /// The secret of [`Schedule::Webhook`]. Never in a list for a window or an agent ([`Self::without_token`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hook_token: Option<String>,
+    /// The failed runs in a row.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub failures: u32,
+}
+
+impl Routine {
+    pub fn without_token(self) -> Routine {
+        Routine { hook_token: None, ..self }
+    }
+
+    /// Whether 1.3.0 does not know what it is: the file gets version 2 for it.
+    pub(crate) fn needs_version_2(&self) -> bool {
+        self.schedule == Schedule::Webhook || matches!(self.target, RoutineTarget::Workflow { .. })
+    }
+}
+
+/// See [`Routine::model`]. `None`: the model the program takes by itself, the effort the model has by itself.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoutineModel {
+    pub provider: String,
+    #[serde(default)]
+    pub model: Option<String>,
+    #[serde(default)]
+    pub effort: Option<String>,
+}
+
+fn is_zero(count: &u32) -> bool {
+    *count == 0
 }
 
 fn local_zone() -> String {
@@ -57,6 +97,18 @@ pub enum RoutineTarget {
     Agent { agent_ref: String, project_id: String },
     /// A CLI in the project's grid.
     Cell { project_id: String, profile_id: String, cell_mode: CellMode },
+    /// A run of a workflow, which has its own prompts. Since version 2 of the file.
+    Workflow { workflow_id: String, project_id: String },
+}
+
+impl RoutineTarget {
+    pub fn project_id(&self) -> &str {
+        match self {
+            RoutineTarget::Agent { project_id, .. }
+            | RoutineTarget::Cell { project_id, .. }
+            | RoutineTarget::Workflow { project_id, .. } => project_id,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -99,6 +151,8 @@ pub enum Schedule {
     Cron {
         expr: String,
     },
+    /// Never by the clock: a request to the address of the routine starts it. Since version 2 of the file.
+    Webhook,
 }
 
 /// What happens to a due time that passed while unimux did not run.
@@ -200,6 +254,20 @@ mod tests {
         assert_eq!(written["target"], target);
         assert!(written.get("checkScript").is_none() && written.get("cellId").is_none());
         assert_eq!(serde_json::from_value::<Routine>(written).unwrap(), r);
+    }
+
+    #[test]
+    fn the_fields_of_1_3_1_come_back_and_are_left_out_when_they_say_nothing() {
+        let whole = json!({
+            "id": "r", "name": "n", "enabled": true, "prompt": "", "schedule": { "kind": "webhook" }, "timezone": "local",
+            "target": { "kind": "workflow", "workflowId": "w", "projectId": "p" }, "missedPolicy": "skip", "limitPolicy": "skip",
+            "quiet": false, "maxRunsPerDay": 24, "createdAt": 1, "updatedAt": 2, "oneThread": true, "threadId": "t",
+            "model": { "provider": "claude", "model": "opus[1m]", "effort": null }, "hookToken": "secret", "failures": 3
+        });
+        let r: Routine = serde_json::from_value(whole.clone()).unwrap();
+        assert!(r.needs_version_2() && r.target.project_id() == "p");
+        assert_eq!(serde_json::to_value(&r).unwrap(), whole);
+        assert!(!serde_json::to_string(&r.without_token()).unwrap().contains("hookToken"));
     }
 
     #[test]

@@ -203,6 +203,33 @@ async fn routine_ipc_round_trip_and_clock_offset() {
     assert_eq!(invoke(&router, "routines:remove", vec![id]).await, json!({ "ok": false }));
 }
 
+/// Only `routines:hook` tells a token, and the channels of 1.3.1 that are not built yet refuse.
+#[tokio::test]
+async fn no_list_and_no_save_tells_the_token_of_a_webhook() {
+    let ctx = test_context_with(DevOverrides::default(), state());
+    let router = router(&ctx);
+    let mut hooked = routine(agent_target());
+    for (key, value) in [("id", json!("r")), ("schedule", json!({ "kind": "webhook" })), ("hookToken", json!("secret"))] {
+        hooked[key] = value;
+    }
+    let file = json!({ "version": 2, "routines": [hooked], "runs": [] });
+    let path = ctx.data_dir.join("automation").join("routines.json");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, file.to_string()).unwrap();
+    let list = invoke(&router, "routines:list", vec![]).await;
+    assert_eq!((&list[0]["id"], &list[0]["schedule"]["kind"]), (&json!("r"), &json!("webhook")), "{list}");
+    let saved = invoke(&router, "routines:save", vec![list[0].clone()]).await;
+    assert_eq!(saved["ok"], json!(true), "{saved}");
+    assert!(!format!("{list}{saved}").contains("secret"));
+    assert_eq!(ctx.routines.get().unwrap().engine.list()[0].hook_token.as_deref(), Some("secret"));
+
+    assert_eq!(invoke(&router, "routines:calendar", vec![json!(0), json!(1)]).await, json!([]));
+    let refused = json!({ "ok": false, "error": "refused" });
+    assert_eq!(invoke(&router, "routines:hook", vec![json!("r")]).await, refused);
+    assert_eq!(invoke(&router, "workflows:runStep", vec![json!("w"), json!("s"), json!({ "a": "b" })]).await, refused);
+    assert_eq!(invoke(&router, "workflows:retry", vec![json!("run")]).await, refused);
+}
+
 /// Nothing is made while routines are off; the switch starts them and stops them.
 #[tokio::test]
 async fn the_service_follows_the_switch_of_the_settings() {

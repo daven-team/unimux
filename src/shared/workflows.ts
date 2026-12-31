@@ -31,7 +31,13 @@ export interface Workflow {
   /** Its runs always work in the folder of the project; without it a run takes a worktree while another one is open there. */
   inProjectFolder?: true;
   updatedAt: number;
+  /**
+   * Where the user put the steps on the canvas, by the id of the step or `trigger`, in whole pixels; the others lie where the
+   * canvas puts them. A change of it alone makes no version.
+   */
+  layout?: Record<string, StepPlace>;
 }
+export interface StepPlace { x: number; y: number }
 
 export type WorkflowRunStatus = 'running' | 'waitingTurn' | 'waitingApproval' | 'completed' | 'stopped' | 'failed' | 'cancelled';
 export interface WorkflowStepRecord {
@@ -82,6 +88,8 @@ export interface WorkflowRunState {
   waitsFor?: { kind: 'pauseEnd' } | { kind: 'limitReset'; at: number };
   /** Written by a newer unimux: only what this version understands is here, and nothing can be done with the run. */
   readOnly?: true;
+  /** The run is a try of this one step. */
+  onlyStep?: string;
 }
 
 export interface WorkflowsApi {
@@ -95,6 +103,10 @@ export interface WorkflowsApi {
   runs(workflowId?: string): Promise<WorkflowRunState[]>;
   cancel(runId: string): Promise<{ ok: boolean }>;
   answerApproval(runId: string, stepId: string, approve: boolean, note?: string): Promise<{ ok: boolean }>;
+  /** Tries one step. `missing`: the variables it needs and nobody gave. `error` is a message key. */
+  runStep(id: string, stepId: string, vars?: Record<string, string>): Promise<{ ok: boolean; runId?: string; missing?: string[]; error?: string }>;
+  /** Goes on with a failed run from the step that failed. */
+  retry(runId: string): Promise<{ ok: boolean; error?: string }>;
 }
 
 /** A place in the tree: `[2]` is the third step, `[2, 'elseSteps', 0]` the first one in the else block of that branch. */
@@ -204,6 +216,21 @@ function normalizeSteps(v: unknown): Step[] | null {
   return steps.every((step) => step !== null) ? steps : null;
 }
 
+const MAX_PIXEL = 2 ** 31 - 1;
+/** Only what is a place, in whole pixels (Rust `places` rounds the same way); undefined without any. */
+function normalizeLayout(v: unknown): Record<string, StepPlace> | undefined {
+  if (!isObj(v)) return undefined;
+  const whole = (n: unknown): number => {
+    const rounded = typeof n === 'number' ? Math.floor(n + 0.5) : NaN;
+    return rounded >= -MAX_PIXEL - 1 && rounded <= MAX_PIXEL ? rounded : NaN;
+  };
+  const places = Object.entries(v).flatMap(([id, raw]) => {
+    const place = isObj(raw) ? { x: whole(raw.x), y: whole(raw.y) } : { x: NaN, y: NaN };
+    return Number.isNaN(place.x + place.y) ? [] : [[id, place] as const];
+  });
+  return places.length ? Object.fromEntries(places) : undefined;
+}
+
 /**
  * A workflow with its defaults filled in, or null when it is broken. One broken step drops the whole workflow: without that
  * step (an approval, a condition) the rest would do something else. Whether the texts make sense is for the Rust side to say.
@@ -214,5 +241,6 @@ export function normalizeWorkflow(v: unknown): Workflow | null {
   const trigger = v.trigger ?? 'manual';
   if (!steps || !isTrigger(trigger)) return null;
   const inputs = Array.isArray(v.inputs) ? v.inputs.filter(isText) : [];
-  return { id: v.id, name: v.name, projectId: v.projectId, version: count(v.version), steps, trigger, inputs, ...(v.inProjectFolder === true ? { inProjectFolder: true } : {}), updatedAt: count(v.updatedAt) };
+  const layout = normalizeLayout(v.layout);
+  return { id: v.id, name: v.name, projectId: v.projectId, version: count(v.version), steps, trigger, inputs, ...(v.inProjectFolder === true ? { inProjectFolder: true } : {}), updatedAt: count(v.updatedAt), ...(layout ? { layout } : {}) };
 }

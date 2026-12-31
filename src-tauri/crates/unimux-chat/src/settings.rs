@@ -17,11 +17,13 @@ pub struct SpawnCaps {
     pub max_depth: u32,
     pub per_minute: u32,
     pub per_day: u32,
+    /// Turns of agents that one message of the user may lead to, over all levels.
+    pub per_request: u32,
 }
 
 impl Default for SpawnCaps {
     fn default() -> Self {
-        SpawnCaps { per_project: 8, max_depth: 2, per_minute: 6, per_day: 60 }
+        SpawnCaps { per_project: 8, max_depth: 2, per_minute: 6, per_day: 60, per_request: 30 }
     }
 }
 
@@ -96,6 +98,7 @@ impl AgentModeSettings {
                 max_depth: clamp(c("maxDepth"), 0, 2, d.caps.max_depth),
                 per_minute: clamp(c("perMinute"), 1, 60, d.caps.per_minute),
                 per_day: clamp(c("perDay"), 1, 1000, d.caps.per_day),
+                per_request: clamp(c("perRequest"), 1, 200, d.caps.per_request),
             },
         }
     }
@@ -125,7 +128,9 @@ mod tests {
         assert_eq!(level(json!({ "defaultPermission": "ask", "permissionChosen": true })), PermissionLevel::Ask);
         assert_eq!(s.open_threads, vec!["a".to_string(), "b".to_string()]);
         assert_eq!(s.archive_after_days, 0);
-        assert_eq!(s.caps, SpawnCaps { per_project: 32, max_depth: 1, per_minute: 6, per_day: 1 });
+        assert_eq!(s.caps, SpawnCaps { per_project: 32, max_depth: 1, per_minute: 6, per_day: 1, per_request: 30 });
+        let per_request = |n: Value| AgentModeSettings::from_json(Some(&json!({ "caps": { "perRequest": n } }))).caps.per_request;
+        assert_eq!([json!(12), json!(0), json!(900), json!("x")].map(per_request), [12, 1, 200, 30]);
         assert_eq!(AgentModeSettings::from_json(Some(&json!("x"))), AgentModeSettings::default());
     }
 }

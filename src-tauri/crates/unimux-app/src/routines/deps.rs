@@ -239,6 +239,7 @@ impl RoutineDeps for AppRoutineDeps {
                     follow_cell(&ctx, team, turn, run);
                     Ok(answer)
                 }
+                RoutineTarget::Workflow { .. } => Err("Routines cannot start workflows yet.".into()),
             }
         }
         .boxed()
@@ -273,6 +274,8 @@ impl RoutineDeps for AppRoutineDeps {
                 Some(spec.provider.as_str().to_string())
             }
             RoutineTarget::Cell { profile_id, .. } => starts::cli_of(&ctx.state.get(), profile_id),
+            // Its steps look at the limits of their agents themselves.
+            RoutineTarget::Workflow { .. } => None,
         }
     }
 

@@ -43,7 +43,7 @@ fn zod_of(kind: FieldKind) -> Schema {
         FieldKind::Bool => zod::boolean(),
         FieldKind::Strings => zod::array(zod::string().max(4096.0)).max(1000.0),
         FieldKind::Json => zod::unknown(),
-        FieldKind::Questions => zod::array(zod::unknown()).max(1000.0),
+        FieldKind::Questions | FieldKind::Objects => zod::array(zod::unknown()).max(1000.0),
         FieldKind::Choice(values) => zod::enumeration(values),
     }
 }
@@ -69,6 +69,7 @@ fn json_of(kind: FieldKind) -> Map<String, Value> {
             },
             "required": ["text"],
         } }),
+        FieldKind::Objects => json!({ "type": "array", "items": { "type": "object" } }),
         FieldKind::Choice(values) => json!({ "type": "string", "enum": values }),
         _ => json!({ "type": "string" }),
     };

@@ -46,6 +46,11 @@ pub fn of_routine(ctx: &Arc<AppContext>, routine: &Routine) -> Agreed {
     let target = match &routine.target {
         RoutineTarget::Agent { agent_ref, .. } => full_agent(ctx, agent_ref),
         RoutineTarget::Cell { profile_id, .. } => full_cli(ctx, profile_id),
+        RoutineTarget::Workflow { workflow_id, .. } => {
+            let workflow = ctx.routines.get().and_then(|service| service.workflows.store.get(workflow_id));
+            let full_access = workflow.map(|workflow| of_workflow(ctx, &workflow).full_access).unwrap_or_default();
+            return Agreed { id: routine.id.clone(), version: routine.updated_at, full_access };
+        }
     };
     Agreed { id: routine.id.clone(), version: routine.updated_at, full_access: target.into_iter().collect() }
 }

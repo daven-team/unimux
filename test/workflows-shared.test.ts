@@ -51,6 +51,12 @@ describe('normalizeWorkflow', () => {
     steps: [...kinds.map((kind) => newStep(kind, 'p')), { kind: 'prompt', id: 'cell', title: '', target: { kind: 'cell', profileId: 'claude' }, template: 'x', outputs: '' }],
   };
 
+  it('keeps the places of the steps in whole pixels and drops what is none', () => {
+    expect(normalizeWorkflow({ ...full, layout: { trigger: { x: 0, y: -40 }, a: { x: 1.5, y: -1.5 } } })!.layout).toEqual({ trigger: { x: 0, y: -40 }, a: { x: 2, y: -1 } });
+    expect(normalizeWorkflow({ ...full, layout: { a: { x: 1 }, b: { x: '1', y: 2 }, c: null, d: { x: 3e9, y: 0 } } })).not.toHaveProperty('layout');
+    for (const layout of [undefined, null, {}, [], 'x']) expect(normalizeWorkflow({ ...full, layout })).toEqual(full);
+  });
+
   it('keeps every kind of step, also a new one', () => {
     expect(normalizeWorkflow(full)).toEqual(full);
     expect(new Set(full.steps.map((s) => s.id)).size).toBe(full.steps.length);

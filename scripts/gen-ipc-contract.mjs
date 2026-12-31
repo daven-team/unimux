@@ -66,6 +66,7 @@ export function domainOf(channel) {
     shell: 'os',
     clipboard: 'os',
     chat: 'chat',
+    agentFiles: 'agent_files',
     providers: 'providers',
     ledger: 'ledger',
     catalog: 'catalog',
