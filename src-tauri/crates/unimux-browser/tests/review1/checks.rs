@@ -36,6 +36,7 @@ checks![
     what_a_page_took_back_does_not_fill_the_list,
     a_tab_nobody_waits_for_is_not_there,
     a_chat_that_ends_while_its_first_tab_begins,
+    a_tab_opens_while_the_last_one_goes,
     a_gate_that_is_gone_is_not_used_again,
     a_port_that_is_taken_away_while_a_gate_begins,
     nothing_grows_with_what_a_page_did,
@@ -925,4 +926,37 @@ async fn holds_count_in_the_order_they_were_called(stage: Stage) {
     }
     own.end().await;
     assert_eq!(broken, []);
+}
+
+/// The browser goes with its last tab. One that is opened just then gets that browser or a new one, and never nothing. The thread
+/// of the window is slow, as on a computer that has much to do: so what happens between two steps of it does happen.
+async fn a_tab_opens_while_the_last_one_goes(stage: Stage) {
+    let ui = stage.ui.clone();
+    let own = stage.own_with(|options| {
+        options.ui = Arc::new(move |work| {
+            ui(Box::new(move || {
+                std::thread::sleep(Duration::from_millis(4));
+                work();
+            }));
+        });
+    });
+    let mut last = own.tab().await;
+    let mut failed = Vec::new();
+    for round in 0..130 {
+        // Then it takes a while until the tab is gone.
+        last.0.hold(WRITES).await.unwrap();
+        last.0.close();
+        let wait = 235 + round % 45;
+        pause(wait).await;
+        match own.engine.open_tab("t1").await {
+            Ok(tab) => last = Page(tab),
+            Err(why) => {
+                failed.push((wait, why));
+                last = own.tab().await;
+            }
+        }
+    }
+    assert!(page_lives(&last).await);
+    own.end().await;
+    assert!(failed.is_empty(), "{failed:?}");
 }

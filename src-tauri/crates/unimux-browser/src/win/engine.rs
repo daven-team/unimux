@@ -26,7 +26,7 @@ use windows::Win32::System::Threading::{
     GetProcessId, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, TerminateProcess,
     WaitForSingleObject,
 };
-use windows::core::{Error, HSTRING, Interface, PWSTR, Result as WinResult};
+use windows::core::{Error, HRESULT, HSTRING, Interface, PWSTR, Result as WinResult};
 
 use super::peers::BrowserPeers;
 use super::sessions::short;
@@ -325,6 +325,9 @@ fn close_all(engine: u64) {
     close_these(&pages_of(engine, None));
     end_unused(engine);
 }
+
+/// ERROR_NOT_FOUND: there is no browser, or none that is good for a new tab. Another one has to be started.
+const GONE: HRESULT = HRESULT(0x8007_0490_u32 as i32);
 
 type Made = Box<dyn FnOnce(WinResult<Arc<WinTab>>)>;
 
@@ -826,10 +829,7 @@ impl Inner {
         let _one = self.opening.lock().await;
         let gate = self.gate().await?;
         let (id, port) = (self.id, gate.port());
-        let is_good = on_ui(&self.options.ui, move |tell| {
-            _ = tell.send(BROWSERS.with_borrow(|all| all.get(&id).is_some_and(|browser| browser.is_good == Some(port))));
-        });
-        let is_new = !is_good.await.unwrap_or(false);
+        let mut is_new = false;
         let end = tokio::time::Instant::now() + LETS_GO;
         let tab = loop {
             if awaited.is_over() {
@@ -840,11 +840,17 @@ impl Inner {
             }
             let (own, tab) = (self.clone(), awaited.id);
             let made = on_ui(&self.options.ui, move |tell| {
+                // Looked at in the same turn: in the next one the last tab may be gone, and the browser with it.
+                let is_good = |browser: &Browser| is_new || browser.is_good == Some(port);
+                if !BROWSERS.with_borrow(|all| all.get(&id).is_some_and(is_good)) {
+                    return drop(tell.send(Err(GONE)));
+                }
                 let done = Box::new(move |made: WinResult<Arc<WinTab>>| _ = tell.send(made.map_err(|why| why.code())));
                 begin(&own, tab, None, None, done);
             });
             match made.await {
                 Some(Ok(tab)) => break tab,
+                Some(Err(GONE)) if tokio::time::Instant::now() < end => is_new = true,
                 // The browser with the last gate has the folder: often this is seen only here.
                 Some(Err(environment::BUSY)) if is_new && tokio::time::Instant::now() < end => self.wait_for_end().await,
                 _ if awaited.is_over() => return Err(BrowserError::Cancelled),
