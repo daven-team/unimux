@@ -1077,15 +1077,22 @@ describe('the calendar', () => {
 
   it('is a list by days where there is no room for a grid', async () => {
     const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(600);
+    // As a new WebView does.
+    const scrolled = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation((() => Promise.resolve()) as never);
     try {
       routines.calendar.mockResolvedValue([{ routineId: 'r', at: day(0, 9).getTime(), state: 'planned' }]);
       await open([view('r')]);
       expect($('calendar-grid')).toBeNull();
       expect($('calendar-days')!.querySelectorAll('li')).toHaveLength(1);
+      // The month opens at today.
+      expect(scrolled.mock.contexts.map((el) => (el as Element).getAttribute('aria-current'))).toContain('date');
       await act(async () => $('calendar-days')!.querySelector<HTMLElement>('.calendar-entry')!.click());
       expect($('calendar-edit')).not.toBeNull();
+      await click('automations-view-list');
+      expect([$('calendar-card'), $('routine-row-r') !== null]).toEqual([null, true]);
     } finally {
       width.mockRestore();
+      scrolled.mockRestore();
     }
   });
 

@@ -126,8 +126,9 @@ fn runs_of_a_day(routine_id: &str, runs: &[&RoutineRun], is_one: bool) -> Vec<Ca
         workflow_run_id: run.workflow_run_id.clone(),
         ..entry(routine_id, run.due_at, EntryState::Run(run.status))
     };
-    let forgotten = |run: &&RoutineRun| run.earlier.is_some();
-    if !(is_one || runs.iter().any(forgotten)) || runs.is_empty() {
+    let forgotten = runs.iter().any(|run| run.earlier.is_some());
+    // One run is no "1 times", also where the rest of the day is still to come.
+    if !forgotten && (!is_one || runs.len() < 2) {
         return runs.iter().map(|run| of_run(run)).collect();
     }
     let earlier =
@@ -249,8 +250,10 @@ mod tests {
         // Today: what ran and what comes stay two entries.
         let runs = [run("a", DAY, "completed"), run("b", DAY + HOUR, "completed")];
         let hourly = routine("r", Schedule::Hourly { minute: 0 });
-        let today = entries(&[hourly], &runs, DAY..DAY + 24 * HOUR, Some(DAY + HOUR), &warsaw());
+        let today = entries(std::slice::from_ref(&hourly), &runs, DAY..DAY + 24 * HOUR, Some(DAY + HOUR), &warsaw());
         assert_eq!(told(&today), [(0, Some(2), EntryState::Run(RunStatus::Completed)), (2, Some(22), EntryState::Planned)]);
+        let first = entries(&[hourly], &runs[..1], DAY..DAY + 24 * HOUR, Some(DAY), &warsaw());
+        assert_eq!(told(&first)[0], (0, None, EntryState::Run(RunStatus::Completed)), "no \"1 times\"");
     }
 
     #[test]

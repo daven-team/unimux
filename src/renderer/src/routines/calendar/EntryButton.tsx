@@ -50,7 +50,8 @@ export function EntryButton({ entry, routine, agent, isWide = false, isOpen = fa
       <span className="calendar-entry__time">{entry.count === undefined ? clockTime(entry.at, language) : `${entry.count}\u00d7`}</span>
       <span className="calendar-entry__name">{routine.name}</span>
       {isWide && <span className="calendar-entry__word">{entry.count === undefined ? word : when}</span>}
-      <EntryFace routine={routine} agent={agent} />
+      {/* A day of the grid is narrow: there the name says more than a face. */}
+      {isWide && <EntryFace routine={routine} agent={agent} />}
     </button>
   );
 }

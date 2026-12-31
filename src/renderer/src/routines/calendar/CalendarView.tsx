@@ -73,6 +73,9 @@ export function CalendarView({ routines, today, isHeld, nameOf, onNew, onEdit }:
     return () => cancelAnimationFrame(frame);
   }, [shownKey]);
 
+  // What it was open over is gone with the other view.
+  useEffect(() => setOpened(null), [isNarrow]);
+
   const openDay = (day: Day, anchor: HTMLElement) => {
     if (byDay.has(day)) setOpened({ day, key: null, isFromDay: false, anchor });
     else if (day >= today) { setOpened(null); onNew(day); }
