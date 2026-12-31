@@ -11,7 +11,7 @@ vi.mock('../src/renderer/src/errorReport', () => ({ reportError: vi.fn(), instal
 const base = '../src/renderer/src/';
 const load = (path: string) => import(/* @vite-ignore */ `${base}${path}`);
 let RailUsage: any; let store: any; let limits: any; let menus: any; let toasts: any; let actions: any; let react: any; let features: any;
-/** Whether the Usage page is there: a click on a ring then opens it instead of the card. */
+/** Whether the Usage page is there: the card then has a button that opens it. */
 let usagePage = false;
 let agentMode = false;
 let usage: UsageState = { providers: [] };
@@ -54,6 +54,8 @@ async function rail(state: UsageState, slots: number | null = null) {
   mounted.push(host);
   return m;
 }
+/** A click with the mouse: the press comes first. `click` is the one of the keyboard. */
+const mouse = (id: string) => act(async () => { for (const type of ['pointerdown', 'click']) get(id)!.dispatchEvent(new MouseEvent(type, { bubbles: true, detail: type === 'click' ? 1 : 0 })); await new Promise((r) => requestAnimationFrame(r)); });
 const click = (id: string) => act(async () => { get(id)!.click(); await new Promise((r) => requestAnimationFrame(r)); });
 
 beforeEach(() => { onCount.mockClear(); act(() => { store.update((s: any) => ({ ...s, settings: { ...s.settings, language: 'pl', showAiUsage: true } })); }); });
@@ -63,10 +65,11 @@ afterEach(async () => {
 });
 
 describe('RailUsage', () => {
-  it('draws one ring per provider with its mark, the lowest percent left in its name and the tone', async () => {
+  it('draws the mark of a provider in two rings, says what is left of both windows, and has the tone of the lowest', async () => {
     await rail({ providers: [claude()] });
     const ring = get('usage-ring-claude')!;
-    expect([ring.getAttribute('aria-label'), ring.dataset.state, ring.textContent]).toEqual(['Claude Code: zostało 8%', 'danger', '']);
+    expect([ring.getAttribute('aria-label'), ring.dataset.state, ring.textContent]).toEqual(['Claude Code, zostało: 5 godzin 25%, 7 dni (Opus) 8%', 'danger', '']);
+    expect([...ring.querySelectorAll('.ui-ring__arc')].map((arc) => (arc.closest('g[class]') ?? arc.closest('.ui-ring'))!.getAttribute('class'))).toEqual(['ui-ring ui-ring--danger', 'ui-ring--warning']);
     expect(ring.querySelector('[data-provider-icon="claude"]')).not.toBeNull();
     expect(onCount).toHaveBeenLastCalledWith(1);
   });
@@ -123,18 +126,24 @@ describe('RailUsage', () => {
     expect(makeMainAccount).toHaveBeenCalledWith('s1');
     expect(toasts.toastRows().at(-1).text).toBe('Claude Code używa teraz konta saved@example.com');
   });
-  it('opens the Usage page on a click and links to it from the card, where a limit warning leads', async () => {
+  it('opens the Usage page only from the button in the card, where a limit warning leads', async () => {
     usagePage = true;
     const front = () => store.getUi().railView;
     const back = () => act(async () => { store.setUi({ railView: null }); });
     try {
       await act(async () => { await features.loadFeatures(); });
       await rail({ providers: [claude()] });
-      await click('usage-ring-claude');
-      expect([front(), get('usage-hovercard')]).toEqual(['usage', null]);
-      // On the page the ring closes it.
-      await click('usage-ring-claude');
+      await mouse('usage-ring-claude');
+      expect([front(), get('usage-hovercard') !== null]).toEqual([null, true]);
+      await mouse('usage-ring-claude');
       expect([front(), get('usage-hovercard')]).toEqual([null, null]);
+      // On the page the rings do the same, and the button of the card leaves the page as it is.
+      await act(async () => { store.setUi({ railView: 'usage' }); });
+      await mouse('usage-ring-claude');
+      expect([front(), get('usage-hovercard') !== null]).toEqual(['usage', true]);
+      await click('usage-open');
+      expect([front(), get('usage-hovercard')]).toEqual(['usage', null]);
+      await back();
       // The warning opens the card of its provider; without the rings only the page is left.
       await act(async () => { actions.showLimits(); });
       expect(front()).toBeNull();
@@ -155,6 +164,53 @@ describe('RailUsage', () => {
       await back();
       await act(async () => { await features.loadFeatures(); });
     }
+  });
+  it('keeps a clicked card open until a second click, Esc or a press beside it, and no other card opens over it', async () => {
+    const codex = card({ provider: 'codex', accountId: 'codex:main', email: 'c@example.com', windows: [{ id: '5h', usedPercent: 5, resetsAt: sec(3600e3) }] });
+    await rail({ providers: [claude(), codex] });
+    const shown = () => ['claude', 'codex'].filter((id) => get(`usage-card-${id}:main`));
+    const isPinned = (id: string) => get(`usage-ring-${id}`)!.getAttribute('aria-expanded');
+    const hover = (id: string, to: 'pointerover' | 'pointerout', wait: number) => act(async () => { get(id)!.dispatchEvent(new MouseEvent(to, { bubbles: true })); await new Promise((r) => setTimeout(r, wait)); });
+    // Hovered only, it goes with the pointer.
+    await hover('usage-ring-claude', 'pointerover', 300);
+    expect([shown(), isPinned('claude')]).toEqual([['claude'], 'false']);
+    await hover('usage-ring-claude', 'pointerout', 150);
+    expect(shown()).toEqual([]);
+    // Clicked while it is hovered, it stays.
+    await hover('usage-ring-claude', 'pointerover', 300);
+    await mouse('usage-ring-claude');
+    await hover('usage-ring-claude', 'pointerout', 150);
+    expect([shown(), isPinned('claude')]).toEqual([['claude'], 'true']);
+    await hover('usage-ring-codex', 'pointerover', 300);
+    expect(shown()).toEqual(['claude']);
+    await mouse('usage-ring-codex');
+    expect([shown(), isPinned('claude'), isPinned('codex')]).toEqual([['codex'], 'false', 'true']);
+    await mouse('usage-ring-codex');
+    expect([shown(), isPinned('codex')]).toEqual([[], 'false']);
+    await mouse('usage-ring-claude');
+    await press(document.body, 'Escape');
+    expect([shown(), isPinned('claude')]).toEqual([[], 'false']);
+    await mouse('usage-ring-claude');
+    await act(async () => { document.body.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true })); });
+    expect([shown(), isPinned('claude')]).toEqual([[], 'false']);
+    // A warning about the other provider takes the place of a card that was clicked open.
+    await mouse('usage-ring-claude');
+    await act(async () => { actions.showLimits('codex'); });
+    await act(() => new Promise((r) => setTimeout(r, 150)));
+    expect(shown()).toEqual(['codex']);
+  });
+  it('has the line of an even pace on every bar with a known window, in words too, and none for old numbers', async () => {
+    const windows = [{ id: '5h' as const, usedPercent: 75, resetsAt: sec(2.5 * 3600e3) }, { id: '7d' as const, usedPercent: 24, resetsAt: sec(4.34 * 86400e3) }];
+    const bars = () => [...document.querySelectorAll('[data-testid="usage-hovercard"] .shell-usage-row')].map((row) => [row.querySelector<HTMLElement>('.ui-meter__pace')?.style.left, row.getAttribute('title') ?? row.getAttribute('data-mc-title'), row.querySelector('.ui-meter')!.getAttribute('aria-valuetext')]);
+    await rail({ providers: [card({ windows, extra: { overage: { enabled: true, monthlyLimit: 5000, usedCredits: 1200, utilization: 24 } } })] });
+    await mouse('usage-ring-claude');
+    const fast = 'Równe tempo: zostałoby teraz 50%. Zużywasz szybciej o 25%.'; const spare = 'Równe tempo: zostałoby teraz 62%. Masz 14% zapasu.';
+    expect(bars()).toEqual([['50%', fast, `Zostało 25%. ${fast}`], ['62%', spare, `Zostało 76%. ${spare}`], [undefined, null, 'Zostało 76%']]);
+    expect(await axeViolations(get('usage-hovercard')!)).toEqual([]);
+    for (const m of mounted.splice(0)) await m.unmount();
+    await rail({ providers: [card({ windows, status: 'error', source: 'cache', error: 'http-500' })] });
+    await mouse('usage-ring-claude');
+    expect(bars()).toEqual([[undefined, null, 'Zostało 25%'], [undefined, null, 'Zostało 76%']]);
   });
   it('opens the card of the provider a notice is about, also in the overflow ring, else the most critical one', async () => {
     const codex = card({ provider: 'codex', accountId: 'codex:main', email: 'c@example.com', windows: [{ id: '5h', usedPercent: 5, resetsAt: sec(3600e3) }] });

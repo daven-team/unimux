@@ -14,6 +14,8 @@ export const MAX_READ = 1200;
 export const MAX_PIECE = 300;
 /** The first part is short, so that the voice begins soon. */
 const FIRST_PART = { enough: 40, most: 80, cutFrom: 120 } as const;
+/** A sentence that is not long is cut too, when what is left is made before its begin is over: the first words come 0.8 s sooner. */
+const SHORT_PART = { enough: 25, cutFrom: 70, behind: 2.5 } as const;
 
 /** Behind these a full stop ends no sentence. */
 const SHORT = new Set([
@@ -319,18 +321,20 @@ export function lineAt(lines: readonly string[], part: number): string {
   return lines.find((line) => (left -= line.length) < 0) ?? lines.at(-1) ?? '';
 }
 
-/** The first words of an answer: a long sentence begins with its part up to a comma. */
+/** The first words of an answer: its first sentence, or the part of it up to a comma. */
 export function firstWords(text: string): readonly [string, string?] {
-  if (text.length <= FIRST_PART.cutFrom) return [text];
-  const comma = /[,;:] /.exec(text.slice(FIRST_PART.enough, FIRST_PART.cutFrom));
+  if (text.length <= SHORT_PART.cutFrom) return [text];
+  const isLong = text.length > FIRST_PART.cutFrom;
+  const { enough } = isLong ? FIRST_PART : SHORT_PART;
+  const comma = /[,;:] /.exec(text.slice(enough, FIRST_PART.cutFrom));
   if (!comma) return [text];
-  const at = FIRST_PART.enough + comma.index + 1;
-  return [text.slice(0, at), text.slice(at).trim()];
+  const at = enough + comma.index + 1;
+  return isLong || text.length - at <= at * SHORT_PART.behind ? [text.slice(0, at), text.slice(at).trim()] : [text];
 }
 
 /** The longest part behind one of `before` characters. It is made while that one plays: a longer one would not be ready in time, and
  *  the voice would stop between them. */
-export const mostBehind = (before: number): number => Math.min(MAX_PIECE, Math.max(FIRST_PART.most, before * 2.5));
+export const mostBehind = (before: number): number => Math.min(MAX_PIECE, Math.max(FIRST_PART.most, before * SHORT_PART.behind));
 
 /** How much is said in one go: whether `next` still belongs to a part that has `length` characters. `most`: see `mostBehind`. */
 export const fitsPart = (length: number, next: number, isFirst: boolean, most = MAX_PIECE): boolean =>

@@ -7,7 +7,7 @@
 // for the `mousedown` of the same press (React commits the popover's close in a microtask between the two events).
 // Popovers and select lists opened inside a dialog render into its panel (`usePortalHost`), so they paint above it and
 // stay inside the aria-modal element.
-import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, type RefObject } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore, type RefObject } from 'react';
 
 interface Layer {
   /** Open order: a layer opened later (or rendered inside another in the same commit) sits above. */
@@ -20,6 +20,8 @@ interface Layer {
 }
 
 const layers = new Set<Layer>();
+const watchers = new Set<() => void>();
+const changed = (): void => { for (const watcher of [...watchers]) watcher(); };
 let nextOrder = 0;
 let installed = false;
 /** The press in progress: where the last `pointerdown` landed and which layer was on top at that moment. */
@@ -30,6 +32,10 @@ export function hasModalLayer(): boolean {
   for (const layer of layers) if (layer.modal) return true;
   return false;
 }
+
+const watch = (watcher: () => void): (() => void) => { watchers.add(watcher); return () => { watchers.delete(watcher); }; };
+/** Whether anything floats over the window: a small one makes room for it. */
+export const useHasLayer = (): boolean => useSyncExternalStore(watch, () => layers.size > 0);
 
 /** Closes the popovers, menus and lists that are open: a page comes over the window they belong to. Those of an open dialog stay with it. */
 export function closeFloating(): void {
@@ -108,9 +114,11 @@ export function useLayer(open: boolean, onEscape: () => void, takesEscape?: (tar
     install();
     const entry: Layer = { order: order.current || ++nextOrder, onEscape: () => callback.current(), takesEscape: (target) => takes.current?.(target) !== false, modal };
     layers.add(entry);
+    changed();
     layer.current = entry;
     return () => {
       layers.delete(entry);
+      changed();
       if (layer.current === entry) layer.current = null;
     };
   }, [open, modal]);

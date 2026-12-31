@@ -1,4 +1,4 @@
-/* Ring: one thick arc of what is left, around a provider icon. The arc takes --ui-tone: the levels for a limit (--level-*, colours
+/* Ring: one thick arc of what is left, or two thinner ones, around a provider icon. An arc takes --ui-tone: the levels for a limit (--level-*, colours
    for graphics), the ink for a ring that only counts. Not interactive itself (the rail wraps it in its own button) and no motion:
    a new value just redraws. */
 .ui-ring {
@@ -19,7 +19,7 @@
 .ui-ring__svg { position: absolute; inset: 0; display: block; overflow: visible; }
 .ui-ring__track { fill: none; stroke: var(--level-track); }
 /* Nothing left: the track says it, because there is no arc. */
-.ui-ring.is-empty .ui-ring__track { stroke: var(--level-danger); stroke-opacity: .45; }
+.ui-ring .ui-ring__track.is-empty { stroke: var(--level-danger); stroke-opacity: .45; }
 /* It also stands on the fill of a pressed button, where the grey of the other tracks is not seen. */
 .ui-ring--used .ui-ring__track { stroke: currentColor; stroke-opacity: .26; }
 .ui-ring__arc { fill: none; stroke: var(--ui-tone); stroke-linecap: round; }

@@ -1,6 +1,6 @@
 /** The page of what runs by itself (rail page `workflows`, a lazy chunk): the tasks with a clock and the flows with steps in one list. */
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
-import type { Routine } from '../../../shared/routines';
+import type { RoutineView } from '../../../shared/routines';
 import { newStep, type Workflow } from '../../../shared/workflows';
 import { createProject } from '../actions';
 import { useAgentNames } from '../catalog/useAgentNames';
@@ -8,7 +8,8 @@ import { describeSchedule } from '../../../shared/scheduleText';
 import { tr as trNow, useI18n } from '../i18n';
 import { setPaused, usePagePause, usePaused } from '../pause';
 import { toast, useStore } from '../store';
-import { Button, IconButton, openMenuAt, useConfirm } from '../ui';
+import { closeDetail } from '../shell/rightPanelStore';
+import { Button, IconButton, openMenuAt, SegmentedControl, useConfirm } from '../ui';
 import { PageFrame, type PageState } from '../ui/PageFrame';
 import type { MenuItem } from '../ui/types';
 import { useWaitClock } from '../waitClock';
@@ -17,10 +18,12 @@ import { AskDialog, VariablesDialog, VersionsDialog } from './AutomationDialogs'
 import { settleRequests, useAskDraft, useAutomationRequests } from './automationRequests';
 import { StepsRow, TaskRow } from './AutomationRow';
 import { groupAutomations, someStart, useAutomations, waitsForUser, WAKES, wakesWith, type Automation } from './automations';
+import { CalendarView } from './calendar/CalendarView';
+import { dayOf } from './calendar/monthGrid';
 import { FlowArt } from './FlowArt';
 import { forgetWanted, useWantedNewFor, useWantedRoutine, useWantedRun, useWantsNew } from './openRuns';
 import { AskForm, RequestRows } from './RequestRows';
-import { RoutineEditor } from './RoutineEditor';
+import { EDITOR_OWNER, RoutineEditor, type EditorStart } from './RoutineEditor';
 import { routineOf, setRoutineEnabled, setRoutinesOn, useRoutinesOn } from './routineActions';
 import { useOpenWaits, WaitsList } from './WaitsList';
 import { WakesNote } from './WakesNote';
@@ -34,11 +37,14 @@ import './automations.css';
 
 type OpenDialog =
   | { kind: 'ask' }
-  | { kind: 'task'; routine: Routine | null; agentRef?: string }
   | { kind: 'run' | 'versions'; workflow: Workflow };
 
 /** The flow that was open when the page went: it is open again when the user comes back from a chat it led to. */
 let lastFlowId: string | null = null;
+
+type View = 'list' | 'calendar';
+const VIEW_KEY = 'automations:view';
+const lastView = (): View => { try { return localStorage.getItem(VIEW_KEY) === 'calendar' ? 'calendar' : 'list'; } catch { return 'list'; } };
 
 export function AutomationsPage() {
   const { tr, language } = useI18n();
@@ -57,13 +63,26 @@ export function AutomationsPage() {
   const nameOf = useAgentNames(routines.flatMap(({ target }) => (target.kind === 'agent' ? target.agentRef : [])), true);
   const [dialog, setDialog] = useState<OpenDialog | null>(null);
   const closeDialog = () => setDialog(null);
+  /** The form in the right panel; `seq` tells one opening from the next. */
+  const [editing, setEditing] = useState<EditorStart & { seq: number } | null>(null);
+  /** Another form in its place asks first about what was typed. */
+  const edit = async (start: EditorStart): Promise<void> => {
+    if (await closeDetail(EDITOR_OWNER)) setEditing((last) => ({ ...start, seq: (last?.seq ?? 0) + 1 }));
+  };
+  const [view, setView] = useState(lastView);
+  const chooseView = (next: View): void => {
+    setView(next);
+    try { localStorage.setItem(VIEW_KEY, next); } catch { /* the choice just is not remembered */ }
+  };
   /** The flow that has the whole page. */
   const [flow, setFlow] = useState<Workflow | null>(null);
   const flowId = useRef<string | null>(null);
   const flowPage = useRef<FlowPageHandle>(null);
   /** The row that the keyboard goes back to. */
   const [cameFrom, setCameFrom] = useState<string | null>(null);
-  const openFlow = (workflow: Workflow): void => {
+  /** The form beside the list goes with the list, so it asks first about what was typed. */
+  const openFlow = async (workflow: Workflow): Promise<void> => {
+    if (!await closeDetail(EDITOR_OWNER)) return;
     flowId.current = lastFlowId = workflow.id || null;
     setCameFrom(null);
     setFlow(workflow);
@@ -119,7 +138,7 @@ export function AutomationsPage() {
     if (wasRead.current || !items) return;
     wasRead.current = true;
     const last = wantedId === null && !wantsNew && wantedFor === null ? workflows.find(({ id }) => id === lastFlowId) : undefined;
-    if (last) openFlow(last);
+    if (last) void openFlow(last);
   }, [items]);
 
   useEffect(() => {
@@ -130,6 +149,8 @@ export function AutomationsPage() {
       return;
     }
     if (wantedId === null || !items) return;
+    // What is asked for is a row of the list.
+    setView('list');
     const isGone = !items.some(({ id }) => id === wantedId);
     const isRunGone = wantedRun?.runId !== undefined && runs !== null && !runs.some(({ runId }) => runId === wantedRun.runId);
     if (isGone || isRunGone) {
@@ -142,9 +163,9 @@ export function AutomationsPage() {
   // Its dialog needs nothing of the page, so it does not wait for the list.
   useEffect(() => {
     if (wantedFor === null || flow) return;
-    setDialog({ kind: 'task', routine: null, agentRef: wantedFor });
+    void edit({ routine: null, agentRef: wantedFor });
     forgetWanted();
-  }, [wantedFor, flow]);
+  }, [wantedFor, flow]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- the pause of them all ----
 
@@ -186,18 +207,18 @@ export function AutomationsPage() {
   const build = (): void => {
     if (!projectId) return;
     const step = newStep('prompt', projectId);
-    openFlow({ ...newWorkflow(projectId), steps: [step.kind === 'prompt' ? { ...step, target: usualTarget(agents) } : step] });
+    void openFlow({ ...newWorkflow(projectId), steps: [step.kind === 'prompt' ? { ...step, target: usualTarget(agents) } : step] });
   };
   const newItems = (starters: readonly MenuItem[], hasField: boolean): MenuItem[] => [
     ...(hasField ? [] : [{ id: 'ask', label: tr('Poproś agenta'), icon: 'agent', testId: 'automation-new-ask', onSelect: () => setDialog({ kind: 'ask' }) } satisfies MenuItem]),
-    { id: 'task', label: tr('Ustaw porę samodzielnie'), icon: 'schedule', testId: 'automation-new-task', onSelect: () => setDialog({ kind: 'task', routine: null }) },
+    { id: 'task', label: tr('Ustaw porę samodzielnie'), icon: 'schedule', testId: 'automation-new-task', onSelect: () => void edit({ routine: null }) },
     { id: 'steps', label: tr('Ułóż kroki samodzielnie'), icon: 'workflows', testId: 'automation-new-steps', onSelect: build },
     ...(starters.length > 0 ? [{ separator: true } as const, { header: tr('Na początek') }, ...starters] : []),
   ];
   /** The ready ones load with the menu; without them it has the other ways. */
   async function openNew(button: HTMLElement, hasField: boolean): Promise<void> {
     const ready = projectId ? await readyFlows(tr, language, usualAgent(agents) || 'builtin:claude', workflows.map(({ name }) => name), projectId) : [];
-    const starters = ready.map(({ id, title, draft }): MenuItem => ({ id, label: title, icon: 'workflows', testId: `automation-new-${id}`, onSelect: () => openFlow(draft) }));
+    const starters = ready.map(({ id, title, draft }): MenuItem => ({ id, label: title, icon: 'workflows', testId: `automation-new-${id}`, onSelect: () => void openFlow(draft) }));
     if (button.isConnected) openMenuAt(button, newItems(starters, hasField), { label: tr('Nowa automatyzacja') });
   }
 
@@ -217,6 +238,13 @@ export function AutomationsPage() {
     if (await setRoutineEnabled(item.routine, true) && wakes) setRoutinesOn(true);
   }
 
+  /** The clock of a flow is set in the flow, any other automation in the form. */
+  const editOf = (routine: RoutineView): void => {
+    const { target } = routine;
+    const own = HAS_CLOCK && target.kind === 'workflow' ? workflows.find(({ id }) => id === target.workflowId) : undefined;
+    void (own ? openFlow(own) : edit({ routine: routineOf(routine) }));
+  };
+
   // ---- the rows ----
 
   const triggerText = ({ id, trigger }: Workflow): string => {
@@ -226,6 +254,12 @@ export function AutomationsPage() {
     if (kind === 'manual') return tr('Ręcznie');
     if (kind === 'wait') return tr('Po zdarzeniu: {name}', { name });
     return tr('Po automatyzacji: {name}', { name: routines.find((routine) => routine.id === name)?.name ?? tr('Usunięta automatyzacja') });
+  };
+  const whoOf = ({ target }: RoutineView): string => {
+    if (target.kind === 'agent') return nameOf(target.agentRef);
+    if (target.kind === 'workflow') return workflows.find(({ id }) => id === target.workflowId)?.name ?? tr('Usunięty przepływ');
+    const profile = profiles.find((p) => p.id === target.profileId);
+    return profile ? inTerminal(profile.name, tr) : tr('Usunięty profil');
   };
   const projectName = (id: string): string => projects.find((p) => p.id === id)?.name ?? tr('Usunięty projekt');
   const row = (item: Automation, isInGroup: boolean) => {
@@ -237,10 +271,7 @@ export function AutomationsPage() {
       isWanted: (wantedId === id && wantedRun?.runId === undefined) || cameFrom === id,
     };
     if (item.kind === 'task') {
-      const { target } = item.routine;
-      const profile = target.kind === 'cell' ? profiles.find((p) => p.id === target.profileId) : undefined;
-      const who = target.kind === 'agent' ? nameOf(target.agentRef) : profile ? inTerminal(profile.name, tr) : tr('Usunięty profil');
-      return <TaskRow key={id} {...shared} routine={item.routine} who={who} now={now} isHeld={isPaused} onEdit={() => setDialog({ kind: 'task', routine: routineOf(item.routine) })} onResume={() => void resume(item)} />;
+      return <TaskRow key={id} {...shared} routine={item.routine} who={whoOf(item.routine)} now={now} isHeld={isPaused} onEdit={() => editOf(item.routine)} onResume={() => void resume(item)} />;
     }
     const { workflow } = item;
     return (
@@ -252,15 +283,16 @@ export function AutomationsPage() {
         runs={runs?.filter(({ workflowId }) => workflowId === id) ?? null}
         wantedRunId={wantedRun?.workflowId === id ? wantedRun.runId : undefined}
         onRun={() => run(workflow)}
-        onEdit={() => openFlow(workflow)}
+        onEdit={() => void openFlow(workflow)}
         onVersions={() => setDialog({ kind: 'versions', workflow })}
       />
     );
   };
 
+  const isCalendar = view === 'calendar' && projectId !== null;
   let state: PageState | null = null;
   if (items === null) state = failed ? { kind: 'error', onRetry: reload } : { kind: 'loading' };
-  else if (isEmpty) {
+  else if (isEmpty && !isCalendar) {
     const screen = { title: tr('Niech robi się samo'), behind: <FlowArt /> };
     state = projectId
       ? { kind: 'empty', ...screen, content: <><AskForm projectId={projectId} /><Button variant="ghost" icon="workflows" className="automation-build" testId="automations-build" onClick={build}>{tr('Ułóż kroki na kanwie')}</Button></> }
@@ -300,6 +332,16 @@ export function AutomationsPage() {
         title={tr('Automatyzacje')}
         testId="automations-page"
         state={state}
+        start={projectId !== null && (items?.length || isCalendar) ? (
+          <SegmentedControl
+            tabs
+            ariaLabel={tr('Widok')}
+            value={view}
+            testId="automations-view"
+            options={[{ value: 'list', label: tr('Lista'), testId: 'automations-view-list' }, { value: 'calendar', label: tr('Kalendarz'), testId: 'automations-view-calendar' }]}
+            onChange={chooseView}
+          />
+        ) : undefined}
         controls={controls()}
         primary={projectId && waiting.length === 0 ? { ...newButton, label: tr('Nowa automatyzacja') } : undefined}
         more={pause.item && items?.length ? [pause.item] : undefined}
@@ -313,16 +355,25 @@ export function AutomationsPage() {
           </div>
         )}
         <RequestRows onWords={setSaid} />
-        {groups.map(({ projectId: groupId, items: inside }) => (
+        {isCalendar ? (
+          <CalendarView
+            routines={routines}
+            today={dayOf(now)}
+            isHeld={isPaused}
+            nameOf={whoOf}
+            onNew={(day) => void edit({ routine: null, day })}
+            onEdit={editOf}
+          />
+        ) : groups.map(({ projectId: groupId, items: inside }) => (
           <section key={groupId ?? ''} className="automation-group">
             {groupId !== null && <h2 className="ui-page__part automation-group__title">{projectName(groupId)}</h2>}
             <ul className="automation-list" aria-label={groupId === null ? tr('Automatyzacje') : projectName(groupId)}>{inside.map((item) => row(item, groupId !== null))}</ul>
           </section>
         ))}
-        <WaitsList waits={waits} />
+        {!isCalendar && <WaitsList waits={waits} />}
       </PageFrame>
       {dialog?.kind === 'ask' && projectId && <AskDialog projectId={projectId} onClose={closeDialog} />}
-      {dialog?.kind === 'task' && <RoutineEditor routine={dialog.routine} agentRef={dialog.agentRef} onClose={closeDialog} />}
+      {editing && <RoutineEditor key={editing.seq} routine={editing.routine} agentRef={editing.agentRef} day={editing.day} onClose={() => setEditing(null)} />}
       {dialog?.kind === 'run' && <VariablesDialog workflow={dialog.workflow} onStart={(vars) => start(dialog.workflow, vars)} onClose={closeDialog} />}
       {dialog?.kind === 'versions' && <VersionsDialog workflow={dialog.workflow} onClose={closeDialog} />}
     </>

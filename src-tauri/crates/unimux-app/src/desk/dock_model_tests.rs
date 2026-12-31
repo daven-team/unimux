@@ -845,7 +845,7 @@ fn the_plus_asks_with_whom_and_pins_nobody() {
 
 impl Lab {
     fn talks(&mut self, target: Option<NoticeTarget>) {
-        self.facts.chat = target.map(|target| OpenChat { host: Kind::Dock, target, asked: 1 });
+        self.facts.chat = target.map(|target| OpenChat { host: Kind::Dock, target, asked: 1, is_quick: false, low: None });
     }
 }
 fn at(thread: &str) -> Option<NoticeTarget> {
@@ -874,7 +874,7 @@ fn the_seat_of_the_open_chat_is_marked_and_a_click_on_it_says_so() {
         }
     }
     // In the island it is no matter of the dock.
-    lab.facts.chat = Some(OpenChat { host: Kind::Island(0), target: at("b").unwrap(), asked: 1 });
+    lab.facts.chat = Some(OpenChat { host: Kind::Island(0), target: at("b").unwrap(), asked: 1, is_quick: false, low: None });
     assert_eq!(lab.view().open, None);
 }
 

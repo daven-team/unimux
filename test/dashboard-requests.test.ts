@@ -7,6 +7,7 @@ import { translate } from '../src/shared/i18n';
 import { limitTimeText, RESUME_RESERVE_MS } from '../src/shared/limitReset';
 import { axeViolations, mount, press, typeInto, type Mounted } from './helpers/dom';
 import { reachableFrom } from './helpers/modules';
+import { loadInOrder } from './helpers/load';
 
 vi.mock('../src/renderer/src/terminals/TerminalManager', () => ({
   terminals: new Proxy({}, { get: () => () => ({ cols: 80, rows: 24 }) }),
@@ -48,7 +49,7 @@ let view: any; let ui: any; let store: any; let errors: any; let requests: any; 
 beforeAll(async () => {
   vi.stubGlobal('mc', mc);
   const load = (path: string) => import(/* @vite-ignore */ base + path);
-  [view, ui, store, errors, requests] = await Promise.all([load('dashboard/DashboardView'), load('ui'), load('store'), load('agent/chatErrors'), load('dashboard/dashboardRequests')]);
+  [view, ui, store, errors, requests] = await loadInOrder(load, ['dashboard/DashboardView', 'ui', 'store', 'agent/chatErrors', 'dashboard/dashboardRequests']);
   await load('dashboard/RequestRows');
   await load('dashboard/ScriptsDialog');
   h = (await import('react')).createElement;

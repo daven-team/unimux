@@ -2,6 +2,7 @@
 // The page of all threads: one field that gives work away, what became of it, and a thread open beside it (threads/ThreadsPage.tsx).
 import { act } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { loadInOrder } from './helpers/load';
 import { chatWire } from '../src/renderer/src/agent/wire';
 import type { ChatThread } from '../src/shared/chat';
 import { axeViolations, mount, press, typeInto, type Mounted } from './helpers/dom';
@@ -47,7 +48,7 @@ beforeAll(async () => {
   React = await import('react');
   ({ ThreadsPage: Page } = await load('threads/ThreadsPage'));
   ({ ContextMenuHost } = await load('ui/ContextMenu'));
-  [store, ui, frame, index, directory, content] = await Promise.all(['store', 'agent/agentUi', 'shell/rightPanelStore', 'agent/threadIndex', 'agent/agentDirectory', 'agent/composerContent'].map(load));
+  [store, ui, frame, index, directory, content] = await loadInOrder(load, ['store', 'agent/agentUi', 'shell/rightPanelStore', 'agent/threadIndex', 'agent/agentDirectory', 'agent/composerContent']);
   box = (await load('threads/pageBox')).usePageBox;
   store.update((s: any) => ({
     ...s, settings: { ...s.settings, language: 'en', agentModeNoticeSeen: true, appMode: 'cli' }, activeProjectId: 'p',

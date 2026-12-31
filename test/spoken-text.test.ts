@@ -114,6 +114,9 @@ describe('the parts of the voice', () => {
     const [head, tail] = firstWords(long);
     expect(head).toBe('Przejrzałem wszystkie zmienione pliki w projekcie,');
     expect(`${head} ${tail}`).toBe(long);
+    // One that is not long, too, unless the voice would have to wait for the rest.
+    expect(firstWords('Zmieniłem trzy pliki w tym projekcie, a wszystkie testy przechodzą tak samo jak przedtem.')).toEqual(['Zmieniłem trzy pliki w tym projekcie,', 'a wszystkie testy przechodzą tak samo jak przedtem.']);
+    for (const whole of ['Zmieniłem trzy pliki w tym projekcie, a testy przechodzą.', `Zmieniłem trzy małe pliki, ${'a potem jeszcze raz '.repeat(4)}testy.`]) expect(firstWords(whole)).toEqual([whole]);
     expect([fitsPart(20, 30, true), fitsPart(45, 10, true), fitsPart(200, 50, false), fitsPart(200, 150, false)]).toEqual([true, false, true, false]);
     // What is made while a short part plays is short too.
     expect([10, 52, 100, 236].map(mostBehind)).toEqual([80, 130, 250, 300]);

@@ -156,11 +156,14 @@ export function createMcApi(t: McTransport): McApi {
     // ---- agent files (1.3.1) ----
     agentFiles: {
       list: (query) => t.invoke('agentFiles:list', query),
-      folders: () => t.invoke('agentFiles:folders'),
+      folders: (all) => t.invoke('agentFiles:folders', all),
       saveFolder: (folder) => t.invoke('agentFiles:saveFolder', folder),
       removeFolder: (id) => t.invoke('agentFiles:removeFolder', id),
       move: (ids, folderId) => t.invoke('agentFiles:move', ids, folderId),
       forget: (ids) => t.invoke('agentFiles:forget', ids),
+      preview: (id) => t.invoke('agentFiles:preview', id),
+      open: (id) => t.invoke('agentFiles:open', id),
+      reveal: (id) => t.invoke('agentFiles:reveal', id),
     },
     // ---- dashboard (1.3.0) ----
     dashboard: {
@@ -520,6 +523,7 @@ export function createMcApi(t: McTransport): McApi {
       takeHandover: () => t.invoke('desk:takeHandover'),
       toggleDock: () => t.invoke('desk:toggleDock'),
       displays: () => t.invoke('desk:displays'),
+      isQuickKeyTaken: () => t.invoke('desk:isQuickKeyTaken'),
     },
     behaviour: {
       get: () => t.invoke('behaviour:get'),

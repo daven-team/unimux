@@ -28,7 +28,17 @@ const cardOpen = `!!document.querySelector(${js(USAGE_HOVERCARD)})`;
 /** Moves the mouse to a point of the page. */
 const moveTo = (page, { x, y }) => send(page, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
 
-/** Moves the mouse off the rings and the card (Esc when the card was opened from the keyboard) and waits until the card is gone. */
+/** The middle of an element of the page. */
+const middleOf = (page, selector) => page.evaluate(`(() => { const r = document.querySelector(${js(selector)}).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+
+/** Clicks an element with the mouse, as a user does. */
+export async function clickWithMouse(page, selector) {
+  const at = await middleOf(page, selector);
+  await moveTo(page, at);
+  for (const type of ['mousePressed', 'mouseReleased']) await send(page, 'Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: 1 });
+}
+
+/** Moves the mouse off the rings and the card (Esc when the card was clicked open or opened from the keyboard) and waits until the card is gone. */
 export async function closeUsageCard(page) {
   await moveTo(page, await page.evaluate('({ x: innerWidth - 40, y: Math.round(innerHeight / 2) })'));
   for (let i = 0; i < 5 && await page.evaluate(cardOpen); i++) await sleep(100);
@@ -43,6 +53,6 @@ export async function openUsageCard(page, provider) {
   const ring = tid(`usage-ring-${provider}`);
   await waitFor(page, `!!document.querySelector(${js(ring)})`, 30000, `the ${provider} limit ring`);
   await closeUsageCard(page);
-  await moveTo(page, await page.evaluate(`(() => { const r = document.querySelector(${js(ring)}).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`));
+  await moveTo(page, await middleOf(page, ring));
   await waitFor(page, cardOpen, 5000, `the hover card of ${provider}`);
 }

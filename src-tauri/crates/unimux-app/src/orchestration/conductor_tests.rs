@@ -400,7 +400,8 @@ impl Harness {
     async fn turn_ends(&self, agent: &str, origin: TurnOrigin, status: TurnStatus, text: Option<&str>) {
         let thread = self.ports.threads.of(agent).unwrap();
         let turn_id = unimux_chat::TurnId::of(&thread.id, 1);
-        let end = TurnEnd { thread, turn_id, origin, status, last_text: text.map(str::to_string) };
+        let (last_text, has_word) = (text.map(str::to_string), text.is_some());
+        let end = TurnEnd { thread, turn_id, origin, status, last_text, has_word };
         if let Some(work) = self.conductor.after_turn(&end) {
             work.await;
         }
@@ -1046,7 +1047,7 @@ async fn a_turn_that_just_ended_closes_its_own_task() {
     let thread = t.ports.threads.of("unimux:a").unwrap();
     let turn_id = unimux_chat::TurnId::of(&thread.id, 1);
     let (origin, last_text) = (TurnOrigin::Conductor, Some("Fine".to_string()));
-    let end = TurnEnd { thread, turn_id, origin, status: TurnStatus::Completed, last_text };
+    let end = TurnEnd { thread, turn_id, origin, status: TurnStatus::Completed, last_text, has_word: true };
     let work = t.conductor.after_turn(&end).unwrap();
     t.ports.lost.lock().insert("unimux:a".into(), None);
     t.conductor.tasks_changed().await;

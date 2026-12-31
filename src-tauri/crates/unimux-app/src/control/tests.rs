@@ -214,7 +214,7 @@ impl Keys for Arc<Board> {
         if let Some(meanwhile) = self.meanwhile.lock().take() {
             meanwhile();
         }
-        let at = keys::first_free(|at| !self.taken.lock().contains(&keys::KEYS[at]))?;
+        let at = keys::first_free(keys::KEYS.len(), |at| !self.taken.lock().contains(&keys::KEYS[at]))?;
         *self.pressed.lock() = Some(pressed);
         self.held.fetch_add(1, SeqCst);
         let held = self.held.clone();
@@ -937,6 +937,7 @@ fn end_of(lab: &Lab, thread: &str) -> TurnEnd {
         origin: TurnOrigin::User,
         status: unimux_chat::TurnStatus::Completed,
         last_text: None,
+        has_word: false,
     }
 }
 
@@ -1033,6 +1034,7 @@ async fn a_call_does_not_slip_into_the_next_turn() {
             origin: TurnOrigin::User,
             status: unimux_chat::TurnStatus::Completed,
             last_text: None,
+            has_word: false,
         };
         move || {
             turns.turn_ended(&end);
@@ -1188,6 +1190,7 @@ async fn the_pill_belongs_to_whoever_still_asks_or_acts() {
                     origin: TurnOrigin::User,
                     status: unimux_chat::TurnStatus::Completed,
                     last_text: None,
+                    has_word: false,
                 };
                 Turns(Arc::downgrade(&lab.attended)).turn_ended(&end);
             }
@@ -1777,6 +1780,8 @@ async fn the_steps_go_with_their_entry() {
     let is_over = async || {
         lab.call("plain", json!({ "action": "done" })).await.unwrap().unwrap();
         until("its steps and its entry", || folders() == 1 && !lab.events().is_empty()).await;
+        // The first step wrote both already, and the end of the control writes the entry once more.
+        until("it is told", || lab.control.now.lock().telling.is_empty()).await;
     };
     lab.attended.entered("plain", true);
     lab.cell_asks(0, click(1), true).await.unwrap();

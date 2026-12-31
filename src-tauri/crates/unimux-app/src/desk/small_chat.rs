@@ -25,6 +25,8 @@ use crate::voice::session::{Ended, window_gone};
 
 /// How long a closed one is kept.
 const KEPT: Duration = Duration::from_secs(5 * 60);
+/// The page of a quick question before it says how high it is: one line in its field.
+const FIELD: u32 = 96;
 /// How long the main window may take to fetch what it is handed.
 const HAND_OVER: Duration = Duration::from_secs(10);
 
@@ -39,6 +41,8 @@ pub struct Says {
     pub pinned: bool,
     /// Something typed was not sent, or a message is on its way.
     pub busy: bool,
+    /// How high the page is while only the field of a quick question stands there.
+    pub tall: Option<u32>,
 }
 
 /// The chat that is open, for whoever draws the shape around it.
@@ -49,6 +53,10 @@ pub struct OpenChat {
     pub target: NoticeTarget,
     /// Grows with every opening and every other chat that is asked for.
     pub asked: u64,
+    /// The key for a quick question opened it.
+    pub is_quick: bool,
+    /// How high its page is, in DIP, until something is asked there.
+    pub low: Option<u32>,
 }
 
 #[derive(Default)]
@@ -61,6 +69,9 @@ struct State {
     /// The chat that is pinned in the dock while another one is open in the island: it comes back after that.
     pinned: Option<NoticeTarget>,
     is_busy: bool,
+    is_quick: bool,
+    /// See [`OpenChat::low`].
+    low: Option<u32>,
     /// A picture of the screen is taken for it: the windows of that have the keyboard meanwhile.
     is_held: bool,
     has_keys: bool,
@@ -85,6 +96,8 @@ pub enum Ask {
     Island(u8),
     /// A row of a menu of the dock.
     Dock,
+    /// The key for a quick question. It comes over whatever is in front, and the next press closes it.
+    Quick,
     /// A seat of the dock; a click on the one that is marked as open closes it.
     Seat { key: String, is_open: bool },
 }
@@ -98,6 +111,8 @@ struct Scene {
     has_island: [bool; ISLANDS],
     /// The one of them that is nearest to the user.
     near: Option<u8>,
+    /// The display with the pointer, by the number of its island, whether that is there or not.
+    here: Option<u8>,
 }
 
 impl Scene {
@@ -117,18 +132,19 @@ impl Scene {
         let shown = desk.islands_shown(pointer);
         let shown = if chosen.island.on || is_controlled() { shown } else { Vec::new() };
         let has_island = [0, 1, 2].map(|n| shown.contains(&n));
-        Self { is_main_in_front, has_dock, has_island, near: shown.first().copied() }
+        Self { is_main_in_front, has_dock, has_island, near: shown.first().copied(), here: desk.display_near(pointer) }
     }
 }
 
 /// The window that gets the chat; `None`: the main one. Whoever works there reads it there, but a click on the dock always
 /// opens it from the dock.
 fn host_of(ask: &Ask, scene: Scene) -> Option<Kind> {
-    let Scene { is_main_in_front, has_dock, has_island, near } = scene;
+    let Scene { is_main_in_front, has_dock, has_island, near, here } = scene;
     let dock = has_dock.then_some(Kind::Dock);
     let island = near.map(Kind::Island);
     match ask {
         Ask::Seat { .. } | Ask::Dock => Some(Kind::Dock),
+        Ask::Quick => here.map(Kind::Island),
         _ if is_main_in_front => None,
         Ask::Island(n) if has_island[usize::from(*n)] => Some(Kind::Island(*n)),
         Ask::Island(_) => island.or(dock),
@@ -160,6 +176,15 @@ impl State {
                 return Click::Close;
             }
         }
+        if *ask == Ask::Quick && self.is_open {
+            if self.is_held {
+                return Click::Nothing;
+            }
+            // Without the keyboard it gets that first.
+            if self.is_quick && self.has_keys {
+                return Click::Close;
+            }
+        }
         if self.is_open { Click::Change } else { Click::Open }
     }
 
@@ -172,7 +197,10 @@ impl State {
     /// The chat the user has in front of them there; `None` also while nothing changed.
     fn news(&mut self) -> Option<Option<String>> {
         let watched = match &self.target {
-            Some(NoticeTarget::Thread { thread_id }) if self.is_open && self.has_keys => Some(thread_id.clone()),
+            // Under the field of a quick question nobody sees the messages.
+            Some(NoticeTarget::Thread { thread_id }) if self.is_open && self.has_keys && self.low.is_none() => {
+                Some(thread_id.clone())
+            }
             _ => None,
         };
         (watched != self.told).then(|| {
@@ -214,6 +242,12 @@ pub fn ask(ctx: &Arc<AppContext>, target: &NoticeTarget, ask: &Ask) {
     if let Some(os) = ctx.os.get() {
         os.open(target);
     }
+}
+
+/// The key for a quick question was pressed: a field over whatever is in front, or that one goes. The page knows the agent the
+/// user asks and shows its main chat, or an empty one (`placeToAsk` of smallChat.ts).
+pub fn ask_quickly(ctx: &Arc<AppContext>) {
+    ask(ctx, &NoticeTarget::NewChat { agent_ref: None, project_id: None }, &Ask::Quick);
 }
 
 fn belongs_here(ctx: &AppContext, target: &NoticeTarget) -> bool {
@@ -260,25 +294,30 @@ impl SmallChat {
     pub fn now(&self) -> Option<OpenChat> {
         let state = self.state.lock();
         let (host, target) = (state.host?, state.target.clone()?);
-        state.is_open.then_some(OpenChat { host, target, asked: state.round })
+        let (is_quick, low) = (state.is_quick, state.low);
+        state.is_open.then_some(OpenChat { host, target, asked: state.round, is_quick, low })
     }
 
-    /// What the page hears when it shows, or starts: what to show, in which window, whether it is pinned, and which opening that
-    /// is.
-    fn words(&self) -> Option<[Value; 4]> {
+    /// What the page hears when it shows, or starts: what to show, in which window, whether it is pinned, which opening that is,
+    /// and whether it is for a quick question.
+    fn words(&self) -> Option<[Value; 5]> {
         let state = self.state.lock();
         let at = if state.host.is_some_and(Kind::is_island) { "island" } else { "dock" };
-        Some([json!(state.target.as_ref()?), json!(at), json!(state.is_pinned), json!(state.round)])
+        Some([json!(state.target.as_ref()?), json!(at), json!(state.is_pinned), json!(state.round), json!(state.is_quick)])
     }
 
     /// The same as one value, for a page that starts.
     pub fn told(&self) -> Value {
-        let as_one =
-            |[target, at, pinned, asked]: [Value; 4]| json!({ "target": target, "at": at, "pinned": pinned, "asked": asked });
+        let as_one = |[target, at, pinned, asked, quick]: [Value; 5]| json!({ "target": target, "at": at, "pinned": pinned, "asked": asked, "quick": quick });
         self.words().map_or(Value::Null, as_one)
     }
 
+    #[cfg(test)]
     fn opened(&self, target: &NoticeTarget, host: Kind) {
+        self.opens(target, host, false);
+    }
+
+    fn opens(&self, target: &NoticeTarget, host: Kind, is_quick: bool) {
         let mut state = self.state.lock();
         state.round += 1;
         // A pin belongs to the dock, and the chat with it waits there while another one is open in the island.
@@ -292,6 +331,7 @@ impl SmallChat {
         (state.is_open, state.host, state.wants_keys) = (true, Some(host), true);
         // Until its page says more: what was typed for another chat is kept there.
         state.is_busy = false;
+        (state.is_quick, state.low) = (is_quick, is_quick.then_some(FIELD));
         state.target = Some(target.clone());
         state.clicked = None;
     }
@@ -310,6 +350,7 @@ impl SmallChat {
             return None;
         }
         (state.is_pinned, state.is_busy, state.has_keys, state.wants_keys) = (false, false, false, false);
+        (state.is_quick, state.low) = (false, None);
         state.clicked = None;
         state.round += 1;
         if let Some(pinned) = state.pinned.take() {
@@ -345,6 +386,8 @@ pub fn says(ctx: &AppContext, says: Says) {
         if is_other {
             state.target = says.shows;
         }
+        let low = says.tall.filter(|_| state.is_quick);
+        let is_other = std::mem::replace(&mut state.low, low) != low || is_other;
         (is_other, state.news())
     };
     tell_watched(ctx, news);
@@ -536,7 +579,7 @@ mod os {
         if small_chat(ctx).and_then(|window| handle(&window)) != Some(before) {
             chat.state.lock().before = before.0 as isize;
         }
-        chat.opened(target, host);
+        chat.opens(target, host, *ask == Ask::Quick);
         // The shape grows at once, also while the window is still being built.
         ctx.desk.chat_changed();
         if let Err(why) = chat_window::ensure(&app, ctx) {
@@ -694,7 +737,7 @@ mod tests {
     fn a_chat_opens_out_of_what_was_clicked() {
         let scene = |main, dock, islands: &[u8]| {
             let has_island = [0, 1, 2].map(|n| islands.contains(&n));
-            Scene { is_main_in_front: main, has_dock: dock, has_island, near: islands.first().copied() }
+            Scene { is_main_in_front: main, has_dock: dock, has_island, near: islands.first().copied(), here: Some(2) }
         };
         let both: &[u8] = &[1, 0];
         for (ask, main, dock, islands, host) in [
@@ -708,6 +751,9 @@ mod tests {
             (Ask::Island(0), false, true, &[], Some(Kind::Dock)),
             (Ask::Island(0), false, false, &[], None),
             (Ask::Island(0), true, true, both, None),
+            // The key works everywhere, and with every island switched off.
+            (Ask::Quick, true, true, both, Some(Kind::Island(2))),
+            (Ask::Quick, false, false, &[], Some(Kind::Island(2))),
             (Ask::Show, true, true, both, None),
             (Ask::Show, false, true, both, Some(Kind::Dock)),
             (Ask::Show, false, false, both, Some(Kind::Island(1))),
@@ -715,6 +761,47 @@ mod tests {
         ] {
             assert_eq!(host_of(&ask, scene(main, dock, islands)), host, "{ask:?} {main} {dock} {islands:?}");
         }
+    }
+
+    #[test]
+    fn the_key_opens_an_empty_chat_gives_it_the_keyboard_and_closes_it() {
+        let chat = SmallChat::default();
+        let press = || chat.state.lock().click(&Ask::Quick, Instant::now(), TWICE);
+        assert_eq!(press(), Click::Open);
+        chat.opens(&new_chat(None), Kind::Island(0), true);
+        assert_eq!(press(), Click::Change, "it is not on the screen yet");
+        chat.state.lock().has_keys = true;
+        chat.state.lock().is_held = true;
+        assert_eq!(press(), Click::Nothing, "a picture of the screen is taken");
+        chat.state.lock().is_held = false;
+        assert_eq!(press(), Click::Close);
+        chat.closed();
+        chat.opened(&thread("a"), Kind::Island(0));
+        chat.state.lock().has_keys = true;
+        assert_eq!(press(), Click::Change, "another chat makes way for the question");
+    }
+
+    #[test]
+    fn a_quick_question_is_as_high_as_its_page_says_until_something_is_asked() {
+        let (_dir, ctx) = context(json!({ "projects": [] }));
+        let chat = &ctx.desk.chat;
+        let now = || chat.now().map(|open| (open.is_quick, open.low)).unwrap();
+        let say =
+            |shows, tall| says(&ctx, Says { shows: Some(shows), asked: chat.now().unwrap().asked, tall, ..Says::default() });
+        chat.opens(&new_chat(None), Kind::Island(0), true);
+        assert_eq!((now(), chat.told()["quick"].clone()), ((true, Some(FIELD)), json!(true)));
+        say(new_chat(Some("user:a")), Some(180));
+        assert_eq!(now(), (true, Some(180)));
+        // Its main chat, of which only the field is there.
+        chat.state.lock().has_keys = true;
+        say(thread("a"), Some(96));
+        assert_eq!(chat.state.lock().told, None, "none of its messages is seen");
+        say(thread("a"), None);
+        assert_eq!(now(), (true, None), "the answer has all the room there is");
+        assert_eq!(chat.state.lock().told.as_deref(), Some("a"));
+        chat.opened(&thread("b"), Kind::Island(0));
+        say(thread("b"), Some(180));
+        assert_eq!(now(), (false, None));
     }
 
     /// The display with the chat is unplugged: the page hears nothing of it, so what was typed there stays.
@@ -791,7 +878,7 @@ mod tests {
         let first = chat.now().unwrap();
         assert_eq!((first.host, &first.target), (Kind::Dock, &thread("a")));
         chat.state.lock().is_pinned = true;
-        let told = json!({ "target": { "kind": "thread", "threadId": "a" }, "at": "dock", "pinned": true, "asked": first.asked });
+        let told = json!({ "target": { "kind": "thread", "threadId": "a" }, "at": "dock", "pinned": true, "asked": first.asked, "quick": false });
         assert_eq!(chat.told(), told);
         chat.closed();
         chat.opened(&thread("a"), Kind::Island(0));
@@ -811,7 +898,7 @@ mod tests {
         let goes = |pinned, busy| {
             ctx.desk.chat.opened(&thread("a"), Kind::Dock);
             let asked = ctx.desk.chat.now().unwrap().asked;
-            says(&ctx, Says { shows: None, asked, pinned, busy });
+            says(&ctx, Says { asked, pinned, busy, ..Says::default() });
             // It is on the screen now.
             ctx.desk.chat.state.lock().wants_keys = false;
             ctx.desk.chat.state.lock().goes()
@@ -852,7 +939,7 @@ mod tests {
         let (_dir, ctx) = context(json!({ "projects": [] }));
         let chat = &ctx.desk.chat;
         chat.opened(&thread("a"), Kind::Dock);
-        let of_a = Says { shows: Some(thread("a")), asked: chat.now().unwrap().asked, pinned: true, busy: true };
+        let of_a = Says { shows: Some(thread("a")), asked: chat.now().unwrap().asked, pinned: true, busy: true, tall: None };
         chat.opened(&thread("b"), Kind::Dock);
         says(&ctx, of_a.clone());
         let now = chat.now().unwrap();

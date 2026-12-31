@@ -69,7 +69,7 @@ export const stepLook = (status: keyof typeof STEP_LOOK): RunLook => STEP_LOOK[s
 
 /** Why a run of a task did not go through, or what it waits for; a key or what the system said, for `errorText`. */
 export function routineRunNote(run: Pick<RoutineRun, 'status' | 'reason'>): string | null {
-  if (run.status === 'noUpdate') return 'Nic nowego' satisfies MessageKey;
+  if (run.status === 'noUpdate') return 'Bez zmian' satisfies MessageKey;
   const reason = runReason(run);
   return reason && pageWords(reason);
 }

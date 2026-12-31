@@ -68,7 +68,7 @@ describe('what is left is one number', () => {
       await mount(h(RailUsage, { slots: null, onCount: () => undefined }));
       await mount(h(LimitsSection));
       const ring = find('usage-ring-claude')!;
-      expect([ring.getAttribute('aria-label'), ring.dataset.state]).toEqual([`Claude Code: zostało ${left}%`, tone ?? expect.stringMatching(/^(neutral|provider|ok)$/)]);
+      expect([ring.getAttribute('aria-label'), ring.dataset.state]).toEqual([`Claude Code, zostało: 5 godzin ${left}%`, tone ?? expect.stringMatching(/^(neutral|provider|ok)$/)]);
       await click(ring);
       const places = [find('usage-hovercard')!, find('usage-limits')!];
       for (const place of places) {

@@ -291,6 +291,12 @@ pub struct IslandView {
     /// It has grown into a chat, which lies in it. Of the rest only the pill of the control is drawn, as a line above it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub chat: bool,
+    /// That chat was called with the key for a quick question. Only the window asks for it, not the page.
+    #[serde(skip)]
+    pub is_called: bool,
+    /// How high its page is while only a field stands there, in DIP; without it the chat has all the room there is.
+    #[serde(skip)]
+    pub low: Option<u32>,
 }
 
 /// The longest message of a page, in characters: a click has far less.

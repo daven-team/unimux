@@ -6253,8 +6253,12 @@ name = "unimux-app"
 version = "1.3.0"
 dependencies = [
  "base64 0.23.1",
+ "bytes",
  "futures",
  "global-hotkey",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
  "junction",
  "objc2",
  "objc2-app-kit",
@@ -6683,6 +6687,7 @@ name = "unimux-routines"
 version = "1.3.0"
 dependencies = [
  "futures",
+ "getrandom 0.4.3",
  "jiff 1.1.1",
  "parking_lot 0.13.0",
  "serde",

@@ -1,7 +1,9 @@
 //! `<data>/automation/routines.json`: the routines, their last runs and what the timer has to know after a restart.
 
-use crate::model::{Routine, RoutineRun, RunStatus};
-use crate::schedule::local_day;
+use crate::calendar::MAX_DAYS;
+use crate::model::{EarlierRuns, LOCAL_ZONE, Routine, RoutineRun, RunStatus};
+use crate::schedule::{day_in, local_day};
+use crate::timer::{MAX_FAILURES, STOPPED};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -16,7 +18,7 @@ use unimux_core::json_file::{
 const FILE_VERSION: u32 = 2;
 /// The files of this crate began with it.
 const FIRST_VERSION: u32 = 1;
-/// Runs that are kept for each routine.
+/// Runs that are kept for each routine. Of the days before, one run stands for each, so the calendar has the whole month.
 const KEPT_RUNS: usize = 50;
 
 pub struct RoutineStore {
@@ -152,6 +154,13 @@ impl Data {
         self.runs.iter_mut().find(|run| run.id == run_id)
     }
 
+    /// The last runs of a routine, the oldest first.
+    pub fn history(&self, routine_id: &str) -> Vec<RoutineRun> {
+        let mut runs: Vec<_> = self.runs_of(routine_id).rev().take(KEPT_RUNS).cloned().collect();
+        runs.reverse();
+        runs
+    }
+
     /// Adds a run that is due and answers its id. The oldest ones that have ended make room.
     pub fn add_run(&mut self, routine_id: &str, due_at: i64) -> String {
         let id = uuid::Uuid::new_v4().to_string();
@@ -168,20 +177,65 @@ impl Data {
             resume_at: None,
             waiting_prompt: None,
             agreed: None,
+            by_user: false,
+            payload: None,
+            workflow_run_id: None,
+            earlier: None,
         });
-        let mut surplus = self.runs_of(routine_id).count().saturating_sub(KEPT_RUNS);
-        self.runs.retain(|run| {
-            let old = surplus > 0 && run.routine_id == routine_id && !run.is_open();
-            surplus -= usize::from(old);
-            !old
-        });
+        self.make_room(routine_id, due_at);
         id
     }
 
-    pub fn end_run(&mut self, run_id: &str, status: RunStatus, reason: &str, now: i64) {
-        if let Some(run) = self.run(run_id) {
-            run.end(status, Some(reason), now);
+    /// Leaves one run of each day that is older than the last [`KEPT_RUNS`], and none that no month shows any more.
+    fn make_room(&mut self, routine_id: &str, now: i64) {
+        let day = |run: &RoutineRun| day_in(LOCAL_ZONE, run.due_at);
+        let its = self.runs.iter().enumerate().filter(|(_, run)| run.routine_id == routine_id);
+        let its: Vec<_> = its.map(|(i, run)| (i, day(run))).collect();
+        let surplus = its.len().saturating_sub(KEPT_RUNS);
+        let old: Vec<_> = its.iter().copied().filter(|&(i, _)| !self.runs[i].is_open()).take(surplus).collect();
+        let mut gone = Vec::new();
+        for (i, day) in old {
+            let run = &self.runs[i];
+            let EarlierRuns { count, failed } = run.earlier.unwrap_or_default();
+            let has_failed = u32::from(run.status == RunStatus::Failed);
+            if run.due_at < now.saturating_sub(MAX_DAYS * 24 * 3_600_000) {
+                gone.push(i);
+            } else if let Some(&(next, _)) = its.iter().find(|(next, other)| *next > i && *other == day) {
+                let earlier = self.runs[next].earlier.get_or_insert_default();
+                (earlier.count, earlier.failed) = (earlier.count + count + 1, earlier.failed + failed + has_failed);
+                gone.push(i);
+            }
         }
+        for i in gone.into_iter().rev() {
+            self.runs.remove(i);
+        }
+    }
+
+    pub fn end_run(&mut self, run_id: &str, status: RunStatus, reason: Option<&str>, now: i64) {
+        if let Some(run) = self.run(run_id) {
+            run.end(status, reason, now);
+        }
+    }
+
+    /// Notes for its routine how a run ended. After [`MAX_FAILURES`] that failed in a row the routine is paused, and the answer
+    /// is its id and its name. A run that the user started or stopped does not count as failed.
+    pub fn count_end(&mut self, run_id: &str) -> Option<(String, String)> {
+        let run = self.run(run_id)?.clone();
+        let routine = self.routines.iter_mut().find(|routine| routine.id == run.routine_id)?;
+        match run.status {
+            RunStatus::Completed | RunStatus::NoUpdate | RunStatus::Sent => routine.failures = 0,
+            RunStatus::Failed if !run.by_user && run.reason.as_deref() != Some(STOPPED) => routine.failures += 1,
+            _ => return None,
+        }
+        if routine.failures < MAX_FAILURES || !routine.enabled {
+            return None;
+        }
+        routine.enabled = false;
+        // An editor that shows it as it was must not turn it on again unseen.
+        routine.updated_at = run.ended_at.unwrap_or(routine.updated_at).max(routine.updated_at + 1);
+        let gave_up = (routine.id.clone(), routine.name.clone());
+        self.drop_waiting(Some(&gave_up.0), run.ended_at.unwrap_or_default());
+        Some(gave_up)
     }
 
     /// Skips a run unless it started or ended meanwhile.
@@ -252,6 +306,6 @@ impl RoutineRun {
 
     pub(crate) fn end(&mut self, status: RunStatus, reason: Option<&str>, now: i64) {
         (self.status, self.reason) = (status, reason.map(Into::into));
-        (self.ended_at, self.resume_at, self.waiting_prompt) = (Some(now), None, None);
+        (self.ended_at, self.resume_at, self.waiting_prompt, self.payload) = (Some(now), None, None, None);
     }
 }

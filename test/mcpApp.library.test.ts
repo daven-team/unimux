@@ -3,6 +3,7 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NOTE_LIMITS } from '../src/shared/notes';
 import type { Note, Snippet } from '../src/shared/types';
+import { loadInOrder } from './helpers/load';
 
 vi.mock('../src/renderer/src/terminals/TerminalManager', () => ({ terminals: { xterm: () => null } }));
 vi.mock('../src/renderer/src/terminals/terminalFind', () => ({ focusedTerminalCell: () => null }));
@@ -38,7 +39,7 @@ beforeAll(async () => {
   });
   // The renderer is not part of the node tsconfig: loaded through variables, so tsc does not follow the imports.
   const paths = ['../src/renderer/src/store', '../src/renderer/src/library/libraryUi', '../src/renderer/src/mcpApp/library'];
-  [store, libraryUi, { libraryActions: library }] = await Promise.all(paths.map((p) => import(/* @vite-ignore */ p)));
+  [store, libraryUi, { libraryActions: library }] = await loadInOrder((p) => import(/* @vite-ignore */ p), paths);
 });
 
 const cells = [
