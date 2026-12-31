@@ -23,6 +23,10 @@ pub const ALL: &[(&str, Check)] = &[
     }),
     ("a_script_that_sends_what_was_typed_waits_too", |stage| Box::pin(a_script_that_sends_what_was_typed_waits_too(stage))),
     ("what_was_typed_stays_there_after_the_turn", |stage| Box::pin(what_was_typed_stays_there_after_the_turn(stage))),
+    ("what_the_user_filled_in_is_not_told", |stage| Box::pin(what_the_user_filled_in_is_not_told(stage))),
+    ("a_field_that_empties_itself_has_given_the_text_on", |stage| {
+        Box::pin(a_field_that_empties_itself_has_given_the_text_on(stage))
+    }),
     ("enter_in_a_field_is_the_button_of_its_form", |stage| Box::pin(enter_in_a_field_is_the_button_of_its_form(stage))),
     ("passwords_codes_and_cards_are_never_typed_and_never_told", |stage| {
         Box::pin(passwords_codes_and_cards_are_never_typed_and_never_told(stage))
@@ -269,8 +273,18 @@ async fn what_was_typed_stays_there_after_the_turn(stage: Stage) {
     assert_eq!(chat.own.web.sent_to("/api").len(), 0);
     assert!(chat.asked().is_empty());
 
-    // The user opens something else there: the text is gone, and pages send again, the other tab too.
+    // Another page of the site can still have the text.
     chat.browsers.open("t1", "http://shop.test/links", false).await.unwrap();
+    for tab in [&first, &second] {
+        tab.cdp().call("", "Runtime.evaluate", json!({ "expression": send })).await.unwrap();
+    }
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert_eq!(chat.own.web.sent_to("/api").len(), 0);
+
+    // No tab is on that site any more: pages send again.
+    chat.browsers.open("t1", "http://bank.test/", false).await.unwrap();
+    chat.browsers.show_tab("t1", 1).await.unwrap();
+    chat.browsers.open("t1", "http://bank.test/", false).await.unwrap();
     let end = Instant::now() + Duration::from_secs(10);
     while chat.own.web.sent_to("/api").is_empty() {
         assert!(Instant::now() < end, "it is still held");
@@ -278,6 +292,69 @@ async fn what_was_typed_stays_there_after_the_turn(stage: Stage) {
         tokio::time::sleep(Duration::from_millis(200)).await;
     }
     chat.end().await;
+}
+
+/// Nobody can tell whether it is a code. The agent goes on seeing what it wrote itself.
+async fn what_the_user_filled_in_is_not_told(stage: Stage) {
+    let chat = Chat::new(&stage, Level::Full, Said::Yes);
+    chat.open("http://shop.test/").await;
+    chat.write("E-mail", "ann@example.com").await.unwrap();
+    chat.browsers.take("t1");
+    let fill = "window.notes = document.querySelector('textarea'); notes.value = '4938-77-ABC'; 0";
+    chat.in_page(fill).await;
+    chat.browsers.give_back("t1");
+    let screen = chat.look().await;
+    assert!(screen.contains("ann@example.com"), "{screen}");
+    let notes = screen.lines().find(|line| line.contains("\"Notes\"")).unwrap();
+    assert!(notes.contains("filled in while the user had the page") && !screen.contains("4938"), "{screen}");
+
+    // In a picture it is black, and what the agent wrote is not.
+    let watch = "window.black = []; for (const one of document.querySelectorAll('input, textarea')) { \
+                 new MutationObserver(() => black.push(one.localName + ' ' + one.type)).observe(one, { attributes: true, attributeFilter: ['style'] }); } 0";
+    chat.in_page(watch).await;
+    chat.run(Action::Picture { tab: None, element: None, whole: false }).await.unwrap();
+    let black = chat.in_page("[...new Set(black)].join()").await;
+    assert_eq!(black, "textarea textarea");
+
+    // The page shows it in another field.
+    chat.in_page("const other = document.querySelector('input[type=search], input[type=text], input:not([type])'); other.value = notes.value; 0").await;
+    let screen = chat.look().await;
+    assert!(!screen.contains("4938"), "{screen}");
+
+    // The agent writes there itself, and a page that comes later has nothing of the user.
+    let element = chat.number("\"Notes\"").await;
+    chat.run(Action::Type { tab: None, element, text: "at the door".into(), replace: true }).await.unwrap();
+    assert!(chat.look().await.contains("at the door"));
+    chat.open("http://shop.test/").await;
+    chat.in_page("document.querySelector('textarea').value = 'a draft of the page'; 0").await;
+    assert!(chat.look().await.contains("a draft of the page"));
+    chat.in_page("document.querySelector('textarea').value = 'card 4111 1111 1111 1111'; 0").await;
+    let screen = chat.look().await;
+    assert!(!screen.contains("4111"), "{screen}");
+    chat.end().await;
+}
+
+async fn a_field_that_empties_itself_has_given_the_text_on(stage: Stage) {
+    for script in [
+        // It takes the text and empties the field, and the second one takes the keyboard away too.
+        "notes.addEventListener('input', () => { window.kept = notes.value; notes.value = ''; })",
+        "notes.addEventListener('input', () => { window.kept = notes.value; notes.value = ''; notes.blur(); })",
+    ] {
+        let chat = Chat::new(&stage, Level::Full, Said::No);
+        chat.open("http://shop.test/").await;
+        chat.in_page(&format!("window.notes = document.querySelector('textarea'); {script}; 0")).await;
+        let told = chat.write("Notes", "leave it at the door").await;
+        assert!(told.is_err(), "{told:?}");
+        assert_eq!(chat.in_page("kept").await, "leave it at the door");
+        chat.in_page("fetch('/api', { method: 'POST', body: kept }).catch(() => {}); 0").await;
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        assert!(chat.own.web.sent_to("/api").is_empty());
+        chat.look().await;
+        let question = chat.asked().remove(0);
+        assert_eq!(question.rule, Rule::Send);
+        assert!(question.typed.iter().any(|(_, text)| text == "leave it at the door"), "{:?}", question.typed);
+        chat.end().await;
+    }
 }
 
 async fn enter_in_a_field_is_the_button_of_its_form(stage: Stage) {
