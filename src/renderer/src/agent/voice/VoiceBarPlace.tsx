@@ -18,8 +18,7 @@ function Place() {
   const place = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const list = place.current?.parentElement?.querySelector('.chat-list__scroll');
-    const room = place.current ? parseFloat(getComputedStyle(place.current).getPropertyValue('--voice-room')) : 0;
-    if (list && list.scrollHeight - list.clientHeight - list.scrollTop <= room + 1) list.scrollTop = list.scrollHeight;
+    if (list && list.scrollHeight - list.clientHeight - list.scrollTop <= parseFloat(getComputedStyle(list).paddingTop) + 1) list.scrollTop = list.scrollHeight;
   }, []);
   const take = useRef((el: HTMLDivElement | null) => {
     place.current = el;

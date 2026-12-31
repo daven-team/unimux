@@ -97,7 +97,7 @@ describe('dictation', () => {
     field.value = 'please';
     field.setSelectionRange(6, 6);
     await start();
-    events().heard({ speechMs: 900, silenceMs: 0, live: 'look' });
+    events().heard({ speechMs: 900, silenceMs: 0, live: 'look.' });
     expect(content.contentOf(key).text).toBe('please look');
     events().heard({ speechMs: 1200, silenceMs: 0, live: 'look at' });
     expect(content.contentOf(key).text).toBe('please look at');

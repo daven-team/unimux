@@ -97,10 +97,13 @@ function listen(): void {
   });
 }
 
+/** The engine ends every guess like a sentence, also in the middle of one. */
+const unfinished = (words: string): string => words.trim().replace(/[.,;:!?\u2026]+$/, '');
+
 function onHeard(mine: Run, { speechMs, live }: Heard): void {
   if (speechMs > 0) mine.spoke ??= performance.now() - speechMs;
   // The last ones may come after the text that counts was asked for.
-  if (live !== undefined && run === mine && useDictation.getState().phase === 'recording') mine.words.show(live.trim());
+  if (live !== undefined && run === mine && useDictation.getState().phase === 'recording') mine.words.show(unfinished(live));
 }
 
 function onLevel(rms: number): void {
