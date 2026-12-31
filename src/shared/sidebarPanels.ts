@@ -122,7 +122,7 @@ export const RAIL_PAGES: readonly RailPage[] = [
 ];
 
 /** The pages that are not built yet: no tile and no row anywhere, saved pins stay. Whoever builds one takes its id out. */
-const PAGES_TO_COME: readonly string[] = ['agentFiles'];
+const PAGES_TO_COME: readonly string[] = [];
 
 /** The pages that went into another one: whoever asks for the old id gets the page that has it now, and a pin of either counts. */
 const PAGE_NOW: Readonly<Record<string, string>> = { schedule: 'workflows' };

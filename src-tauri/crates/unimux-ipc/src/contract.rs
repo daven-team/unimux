@@ -72,10 +72,10 @@ mod tests {
         // db:history:record an invoke, and adds the voice and screen domains and dialog:openFiles.
         // 1.3.1 adds the agentFiles domain, the main chat, marks, trace and removal of chats, the calendar and the webhooks of routines,
         // and single steps and retries of workflows, the browser domain, accounts:useGroup and chat:setAccountGroup, desk:displays, and the paths and notes of cells.
-        assert_eq!(c.channels.len(), 427);
-        assert_eq!(c.channels.values().filter(|x| x.kind == ChannelKind::Invoke).count(), 375);
+        assert_eq!(c.channels.len(), 430);
+        assert_eq!(c.channels.values().filter(|x| x.kind == ChannelKind::Invoke).count(), 378);
         assert_eq!(c.channels.values().filter(|x| x.kind == ChannelKind::Send).count(), 52);
-        assert_eq!(c.method_count(), 458);
+        assert_eq!(c.method_count(), 461);
         assert_eq!(c.events.len(), 81);
         assert!(c.has_event("app:open-files"));
         assert!(c.has_event("state:changed"));

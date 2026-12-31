@@ -51,6 +51,7 @@ use crate::event::{
 };
 use crate::expired;
 use crate::factory::AdapterContext;
+use crate::files::made::Change;
 use crate::footprint;
 use crate::handoff::{HandoffCommand, PendingBranch, TerminalHandoff, hand_over_allowed, still_ends_at, with_packet};
 use crate::ids::{ItemId, MediaId, RequestId, ThreadId, TurnId};
@@ -855,6 +856,8 @@ struct Actor {
     has_aside: bool,
     /// How many [`Cmd::LateMedia`] are still to come.
     late_media: usize,
+    /// What the agent did to files since the last turn ended, for the page Files.
+    made: Vec<Change>,
 }
 
 /// Starts the actor of `thread` (status and turn numbering from the store).
@@ -963,6 +966,7 @@ pub(crate) fn spawn(shared: Arc<Shared>, thread: ThreadId, id: u64) -> ActorHand
         keeps_place: false,
         has_aside: false,
         late_media: 0,
+        made: Vec::new(),
     };
     tokio::spawn(actor.run(open_questions));
     ActorHandle { tx, id, open }
@@ -3277,6 +3281,7 @@ impl Actor {
             self.shared.broker.deny_all(&self.thread, "the turn ended");
         }
         self.flush();
+        self.shared.note_made(&self.thread, std::mem::take(&mut self.made));
         // After a turn that failed the queue waits: the next message would only run into the same limit or error.
         self.halted = match &status {
             TurnStatus::Failed { message, .. } => Some(message.clone()),
@@ -4244,6 +4249,9 @@ impl Actor {
             && let Some(turn) = self.turn.as_mut().filter(|t| t.id == item.turn_id)
         {
             turn.last_text = Some(text.clone());
+        }
+        if let ThreadEvent::ItemCompleted { item: ChatItem { body: ItemBody::FileChange { changes }, .. } } = &event {
+            self.made.extend(changes.iter().map(|change| Change::of(change, now)));
         }
         if let ThreadEvent::ItemCompleted { item } = &event
             && let Some(turn) = self.turn.as_mut().filter(|t| t.id == item.turn_id)
