@@ -188,10 +188,10 @@ impl ConsentAsker {
             let Some(at) = open.iter().position(|q| q.id == id) else { return Ok(false) };
             if allow {
                 let record = open[at].record.clone();
-                // Always later than the question and the consent before, whatever the clock does: the scheduler tells by it that a
-                // card which waited for the user may go on.
+                // Always later than the question, the consent before and a check that missed this one, whatever the clock does: the
+                // scheduler tells by it that a card which waited for the user may go on.
                 let before = self.consents.granted_at(&record.subject).unwrap_or(0).max(open[at].asked_at);
-                self.consents.grant(ConsentRecord { granted_at: now_ms().max(before + 1), ..record })?;
+                self.consents.grant_at(record, || now_ms().max(before) + 1)?;
             }
             let question = open.remove(at);
             self.count(&open);
@@ -213,7 +213,7 @@ impl ConsentAsker {
         let mut open = self.open.lock();
         let before = self.consents.granted_at(&record.subject).unwrap_or(0);
         let subject = record.subject.clone();
-        self.consents.grant(ConsentRecord { granted_at: now_ms().max(before + 1), ..record })?;
+        self.consents.grant_at(record, || now_ms().max(before) + 1)?;
         self.close(&mut open, &subject);
         Ok(())
     }

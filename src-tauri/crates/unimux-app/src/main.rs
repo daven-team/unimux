@@ -2,7 +2,8 @@
 //! legacy entry points -> data dir -> single instance -> crash log -> state -> context and router -> tauri::Builder ->
 //! startup gate -> main window.
 
-#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+// The tests keep the console: without one, each program they start opens a window of its own.
+#![cfg_attr(not(any(debug_assertions, test)), windows_subsystem = "windows")]
 
 mod account_groups;
 mod agent_work;

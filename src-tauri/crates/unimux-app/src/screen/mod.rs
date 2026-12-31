@@ -318,8 +318,12 @@ mod tests {
         let never = || panic!("it looked at the screen");
         assert_eq!(pictures(&run(true, false), never).unwrap(), made_up());
         assert_eq!(pictures(&run(true, true), never).unwrap(), made_up());
-        let painted = pictures(&run(false, true), never).unwrap_or_default();
-        assert!(painted.iter().map(|shot| shot.display).eq(unimux_platform::screen_picture::displays()));
+        let painted = pictures(&run(false, true), never);
+        let painted = if cfg!(windows) { painted.unwrap() } else { painted.unwrap_or_default() };
+        // Not their order: the display with the pointer comes first, and the user may move it.
+        let displays = unimux_platform::screen_picture::displays();
+        assert_eq!(painted.len(), displays.len());
+        assert!(painted.iter().all(|shot| displays.contains(&shot.display)));
         assert_eq!(pictures(&run(false, false), || Err(Failure::NoPicture)), Err(Failure::NoPicture));
     }
 
