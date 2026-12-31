@@ -103,12 +103,6 @@ pub fn refuse(core: &ICoreWebView2) -> Result<()> {
             })),
             &mut token,
         )?;
-        core.cast::<ICoreWebView2_14>()?.add_ServerCertificateErrorDetected(
-            &ServerCertificateErrorDetectedEventHandler::create(Box::new(|_, args| {
-                args.map_or(Ok(()), |args| args.SetAction(COREWEBVIEW2_SERVER_CERTIFICATE_ERROR_ACTION_CANCEL))
-            })),
-            &mut token,
-        )?;
         core.cast::<ICoreWebView2_10>()?.add_BasicAuthenticationRequested(
             &BasicAuthenticationRequestedEventHandler::create(Box::new(|_, args| {
                 args.map_or(Ok(()), |args| args.SetCancel(true))
@@ -159,6 +153,8 @@ pub fn navigation(core: &ICoreWebView2, tab: &Arc<WinTab>) -> Result<()> {
     let mut token = 0;
     // The navigation that runs, and its last address.
     let now = Rc::new(RefCell::new((0u64, String::new())));
+    // The one whose certificate was wrong.
+    let bad_certificate = Rc::new(Cell::new(u64::MAX));
     unsafe {
         let (own, last) = (tab.clone(), now.clone());
         core.add_NavigationStarting(
@@ -186,6 +182,21 @@ pub fn navigation(core: &ICoreWebView2, tab: &Arc<WinTab>) -> Result<()> {
             })),
             &mut token,
         )?;
+        // The browser says of such a page only that it was withdrawn.
+        let (last, bad) = (now.clone(), bad_certificate.clone());
+        core.cast::<ICoreWebView2_14>()?.add_ServerCertificateErrorDetected(
+            &ServerCertificateErrorDetectedEventHandler::create(Box::new(move |_, args| {
+                let Some(args) = args else { return Ok(()) };
+                args.SetAction(COREWEBVIEW2_SERVER_CERTIFICATE_ERROR_ACTION_CANCEL)?;
+                let to = text(|to| args.RequestUri(to))?;
+                let last = last.borrow();
+                if last.1 == to {
+                    bad.set(last.0);
+                }
+                Ok(())
+            })),
+            &mut token,
+        )?;
         let own = tab.clone();
         core.add_NavigationCompleted(
             &NavigationCompletedEventHandler::create(Box::new(move |_, args| {
@@ -201,7 +212,10 @@ pub fn navigation(core: &ICoreWebView2, tab: &Arc<WinTab>) -> Result<()> {
                 args.WebErrorStatus(&mut status)?;
                 let mut code = 0;
                 args.cast::<ICoreWebView2NavigationCompletedEventArgs2>()?.HttpStatusCode(&mut code)?;
-                let failed = how_it_failed(&own, &to, is_good, status, code);
+                let failed = match bad_certificate.get() == id {
+                    true => Some(Some(Failed::Blocked)),
+                    false => how_it_failed(&own, &to, is_good, status, code),
+                };
                 own.change(|state| {
                     state.is_loading = false;
                     // Withdrawn: the page is the one it was.
@@ -255,14 +269,21 @@ fn how_it_failed(
     status: COREWEBVIEW2_WEB_ERROR_STATUS,
     code: i32,
 ) -> Option<Option<Failed>> {
-    let why = || tab.engine.upgrade().and_then(|engine| engine.why_refused(&Url::parse(to).ok()?));
+    let why = || {
+        let (engine, mut url) = (tab.engine.upgrade()?, Url::parse(to).ok()?);
+        engine.why_refused(&url).or_else(|| {
+            // The browser tries the encrypted way first and does not say so.
+            _ = url.set_scheme("https");
+            engine.why_refused(&url)
+        })
+    };
     // The browser itself refuses some ports, and then the gate never hears of them.
     let is_port = || Url::parse(to).is_ok_and(|url| url.port_or_known_default().is_some_and(is_page_port));
     let by_gate = |why| match why {
         Why::Private | Why::Foreign | Why::Port | Why::Stranger => Failed::Blocked,
         Why::Unknown | Why::Proxy | Why::Unreachable => Failed::Offline,
     };
-    if is_good || code > 0 {
+    if is_good || code >= 400 {
         // An answer, though it may be 404: the page is what came with it. The gate answers with these two, but a site can do so as well.
         return Some(why().filter(|_| matches!(code, 403 | 502)).map(by_gate));
     }
