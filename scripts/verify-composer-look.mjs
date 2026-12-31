@@ -87,7 +87,7 @@ async function main() {
     await ui.gone(tid('chat-add-file'), 'menu of the plus');
   }
 
-  // A conversation: its pill stands in the middle over the field, and the four buttons stay.
+  // A conversation: its pill floats at the top of the chat, in its middle, and the four buttons stay.
   await size(SIZES[0]);
   const rest = await row();
   await ui.click(tid('voice-talk'));
@@ -95,9 +95,9 @@ async function main() {
   await waitFor(page, `document.querySelector(${js(tid('voice-talk'))})?.getAttribute('aria-pressed') === 'true'`, 20000, 'the pressed button of the conversation');
   for (const at of SIZES) {
     await size(at);
-    const [pill, field] = await page.evaluate(`[document.querySelector(${js(tid('voice-bar'))}), ${ROW}.parentElement].map((el) => { const r = el.getBoundingClientRect(); return [r.left, r.right, r.top, r.bottom]; })`);
-    const isOver = pill[3] <= field[2] && field[2] - pill[3] < 20 && Math.abs(pill[0] + pill[1] - field[0] - field[1]) < 2 && pill[1] - pill[0] <= Math.min(440, field[1] - field[0]) + 1;
-    expect(isOver, `${at[0]} px: the pill stands in the middle over the field ${js([pill, field])}`);
+    const [pill, field, chat] = await page.evaluate(`[document.querySelector(${js(tid('voice-bar'))}), ${ROW}.parentElement, document.querySelector(${js(tid('chat-view'))})].map((el) => { const r = el.getBoundingClientRect(); return [r.left, r.right, r.top, r.bottom]; })`);
+    const isOver = pill[3] < field[2] && pill[2] >= chat[2] && pill[2] - chat[2] < 80 && Math.abs(pill[0] + pill[1] - chat[0] - chat[1]) < 2 && pill[1] - pill[0] <= Math.min(600, chat[1] - chat[0]) + 1;
+    expect(isOver, `${at[0]} px: the pill floats at the top of the chat, in its middle ${js([pill, field, chat])}`);
   }
   await size(SIZES[0]);
   expect(js(await row()) === js(rest), 'the conversation moves no button of the composer');

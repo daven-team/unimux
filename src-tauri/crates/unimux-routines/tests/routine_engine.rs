@@ -10,8 +10,8 @@ use tokio::sync::{Notify, Semaphore};
 use tokio_util::sync::CancellationToken;
 use unimux_routines::{
     CellMode, EntryState, HookToken, LimitPolicy, MAX_FAILURES, MissedPolicy, OVERLAP, RUNS_WORKFLOW, Routine, RoutineDeps,
-    RoutineEngine, RoutineRun, RoutineStore, RoutineTarget, RunStatus, Schedule, ScriptOutcomeView, ScriptRef, TurnResult,
-    WAITS_THERE, hook::Answer, run_timer, sleep_for,
+    RoutineEngine, RoutineModel, RoutineRun, RoutineStore, RoutineTarget, RunStatus, Schedule, ScriptOutcomeView, ScriptRef,
+    TurnResult, WAITS_THERE, hook::Answer, run_timer, sleep_for,
 };
 
 const MINUTE: i64 = 60_000;
@@ -955,6 +955,22 @@ fn only_what_1_3_0_does_not_know_makes_it_version_2() {
     let target = RoutineTarget::Workflow { workflow_id: "w".into(), project_id: "p".into() };
     e.save(Routine { id: "flow".into(), target, prompt: String::new(), ..daily("10:00") }).unwrap();
     assert_eq!(version(dir.path()), 2);
+}
+
+#[test]
+fn what_1_3_0_drops_from_a_routine_comes_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let model = RoutineModel { provider: "claude".into(), model: Some("opus".into()), effort: Some("high".into()) };
+    let (e, _) = engine_in(dir.path(), Routine { one_thread: true, model: Some(model), ..daily("09:00") });
+    let mut saved: serde_json::Value = serde_json::from_slice(&std::fs::read(file(dir.path())).unwrap()).unwrap();
+    assert_eq!(saved["version"], 1);
+    let routine = saved["routines"][0].as_object_mut().unwrap();
+    assert!(routine.remove("model").is_some() && routine.remove("oneThread").is_some());
+    routine.insert("name".into(), json!("Changed in 1.3.0"));
+    std::fs::write(file(dir.path()), saved.to_string()).unwrap();
+    let list = open(dir.path(), None).0.list();
+    let (now, before) = (&list[0], &e.list()[0]);
+    assert_eq!((&now.model, now.one_thread, now.name.as_str()), (&before.model, true, "Changed in 1.3.0"));
 }
 
 /// A window gets a routine without its token and sends it back that way.

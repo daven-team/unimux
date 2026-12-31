@@ -10,6 +10,7 @@
 //! - [`controller`]: the single writer with revisions, change hooks and a revision watch.
 //! - [`broadcast`]: `state:changed` with 16 ms batching of agent changes.
 //! - [`detached`]: the detached-window registry, cell owners and window placement of shared/detached.ts (W5).
+//! - `older`: what older versions leave out of state.json, kept through a downgrade.
 //! - [`normalize`]: normalizeState / defaultState / the edit normalization of 1.1.4 ([`StateNormalizer`]).
 
 pub mod broadcast;
@@ -17,6 +18,7 @@ pub mod controller;
 pub mod detached;
 pub mod edits;
 pub mod normalize;
+mod older;
 pub mod patch;
 pub mod store;
 pub mod webview_import;

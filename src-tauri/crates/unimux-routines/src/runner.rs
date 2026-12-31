@@ -19,8 +19,10 @@ use unimux_core::json_file::{ensure_private_dir, write_private_file};
 use unimux_core::utf16::js_trim;
 use unimux_dashboard::model::RefreshFailKind;
 
-/// The `version` of a state file.
-const FILE_VERSION: u32 = 1;
+/// The `version` of a state file. Version 2 is an open try of one step: 1.3.0 would go on with the steps after it, and leaves a
+/// file of a newer version alone. Every other run has [`FIRST_VERSION`].
+const FILE_VERSION: u32 = 2;
+const FIRST_VERSION: u32 = 1;
 /// Finished runs that are kept for each workflow.
 const KEPT_RUNS: usize = 20;
 
@@ -754,7 +756,8 @@ impl WorkflowRunner {
             run: &'a WorkflowRunState,
         }
         ensure_private_dir(&self.dir)?;
-        write_private_file(&self.file(&run.run_id), &serde_json::to_string(&File { version: FILE_VERSION, run })?)
+        let version = if run.only_step.is_some() && run.is_open() { FILE_VERSION } else { FIRST_VERSION };
+        write_private_file(&self.file(&run.run_id), &serde_json::to_string(&File { version, run })?)
     }
 
     fn file(&self, run_id: &str) -> PathBuf {
@@ -1168,7 +1171,9 @@ fn read(file: &Path) -> Option<WorkflowRunState> {
     let run_id = file.file_name()?.to_str()?.strip_suffix(".json")?;
     let state: Value = serde_json::from_slice(&std::fs::read(file).ok()?).ok()?;
     let run = match state["version"].as_u64()? {
-        version if version == u64::from(FILE_VERSION) => serde_json::from_value(state).ok()?,
+        version if (u64::from(FIRST_VERSION)..=u64::from(FILE_VERSION)).contains(&version) => {
+            serde_json::from_value(state).ok()?
+        }
         version if version > u64::from(FILE_VERSION) => read_newer(&state)?,
         _ => return None,
     };
