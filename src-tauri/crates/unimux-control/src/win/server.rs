@@ -11,8 +11,7 @@ use parking_lot::Mutex;
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GW_OWNER, GetWindow, HWND_BOTTOM, SW_SHOWMINNOACTIVE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-    SetWindowPos, ShowWindowAsync,
+    GW_OWNER, GetWindow, HWND_BOTTOM, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos, ShowWindowAsync,
 };
 
 use super::asked::{Around, Shown, is_reveal, lost, old_text, texts_in};
@@ -93,9 +92,8 @@ pub fn run() -> i32 {
     drop(lines);
 
     let cancelled = Cancelled::default();
-    let restored = Arc::<Restored>::default();
     let (ask, asked) = channel();
-    let (heard, brought) = (cancelled.clone(), restored.clone());
+    let heard = cancelled.clone();
     std::thread::spawn(move || {
         for line in std::io::stdin().lock().lines() {
             let Ok(line) = line else { break };
@@ -110,11 +108,10 @@ pub fn run() -> i32 {
             }
         }
         // The app is gone. The other thread may hang in a program.
-        brought.put_back();
         std::process::exit(0);
     });
 
-    let mut server = is_ready.then(|| Server::new(&start, restored)).flatten();
+    let mut server = is_ready.then(|| Server::new(&start)).flatten();
     while let Ok((id, request)) = asked.recv() {
         let call = Call { id, cancelled: cancelled.clone() };
         let answer = match &mut server {
@@ -126,43 +123,6 @@ pub fn run() -> i32 {
         say(&Outgoing::Answer { id, answer, numbers });
     }
     0
-}
-
-/// The windows that were minimized before an agent looked at them: each with its process and where it came back.
-#[derive(Default)]
-struct Restored(Mutex<Vec<(Hwnd, u32, Rect)>>);
-
-impl Restored {
-    fn add(&self, window: Hwnd) {
-        if let Some(place) = program::rect_of(window) {
-            self.0.lock().push((window, program::pid_of(window), place));
-        }
-    }
-
-    /// The look is over: they are minimized again, unless the user did anything with one meanwhile. One they clicked is not at
-    /// the bottom any more, and one that asks something stays.
-    fn put_back(&self) {
-        let all = std::mem::take(&mut *self.0.lock());
-        if all.is_empty() {
-            return;
-        }
-        let mut order = program::windows();
-        order.retain(|window| program::is_main(*window) && !program::is_minimized(*window));
-        let is_ours = |window: &Hwnd| all.iter().any(|(ours, ..)| ours == window);
-        for (window, pid, place) in &all {
-            let at = order.iter().position(|other| other == window);
-            let is_last = at.is_some_and(|at| order[at..].iter().all(is_ours));
-            if is_last
-                && program::pid_of(*window) == *pid
-                && program::rect_of(*window) == Some(*place)
-                && program::is_enabled(*window)
-                && !program::is_front(*window)
-            {
-                // SAFETY: a plain call that does not wait for the program, and gives the focus to nobody.
-                let _ = unsafe { ShowWindowAsync(window.raw(), SW_SHOWMINNOACTIVE) };
-            }
-        }
-    }
 }
 
 /// What the agent knows about a window.
@@ -183,7 +143,6 @@ struct Server {
     /// The last number of a window an earlier helper gave.
     earlier: u32,
     looks: HashMap<u32, Look>,
-    restored: Arc<Restored>,
 }
 
 /// A window an action may use right now.
@@ -195,7 +154,7 @@ struct Open {
 }
 
 impl Server {
-    fn new(start: &Start, restored: Arc<Restored>) -> Option<Self> {
+    fn new(start: &Start) -> Option<Self> {
         Some(Self {
             programs: Programs::new(start.scope.clone(), start.app),
             reader: Reader::new(&start.numbers).ok()?,
@@ -203,7 +162,6 @@ impl Server {
             windows: Vec::new(),
             earlier: start.numbers.window,
             looks: HashMap::new(),
-            restored,
         })
     }
 
@@ -216,7 +174,6 @@ impl Server {
         call.check()?;
         if matches!(request, Request::Rest) {
             self.frame.hide();
-            self.restored.put_back();
             return Ok(Reply::Rested);
         }
         if program::is_locked() {
@@ -271,8 +228,7 @@ impl Server {
     fn find_installed(&mut self, name: &str) -> Result<Installed, ControlError> {
         let names = |entry: &Installed| vec![entry.name.clone(), entry.program.name.clone(), stem_of(&entry.program)];
         let all = start::installed(&mut self.programs);
-        let entry = pick(name, all.clone(), names, |entry| entry.program.key.clone())?;
-        only_start_of(entry, &all)
+        only_start_of(pick(name, all, names, |entry| entry.program.key.clone())?)
     }
 
     /// The window with this number, as long as it is the same one.
@@ -337,14 +293,10 @@ impl Server {
             let _ = SetWindowPos(window.raw(), Some(HWND_BOTTOM), 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE);
         }
         let until = Instant::now() + Duration::from_secs(1);
-        // It is remembered also when the call ends here.
-        while program::is_minimized(window) && Instant::now() < until && call.sleep(Duration::from_millis(30)).is_ok() {}
-        let is_back = !program::is_minimized(window);
-        let waited = call.sleep(Duration::from_millis(100));
-        if is_back {
-            self.restored.add(window);
+        while program::is_minimized(window) && Instant::now() < until {
+            call.sleep(Duration::from_millis(30))?;
         }
-        waited
+        call.sleep(Duration::from_millis(100))
     }
 
     /// Reads a window with the menus and lists that hang on it.
@@ -512,12 +464,6 @@ impl Server {
             return Err(no());
         }
         let mut shot = picture::take(window)?;
-        // The places of the elements fit the pixels only when Windows counts them as it counts the window.
-        let number = seen.popups.iter().find(|(_, popup)| *popup == window).map_or(seen.root.number, |(number, _)| *number);
-        let root = seen.elements.get(&number).map(|element| element.rect);
-        if shot.is_scaled() && root != program::rect_of(window) {
-            return Err(ControlError::NoPicture { why: PictureProblem::Outside });
-        }
         // Again after the picture: a password field that came in between is painted over as well.
         let after = self.read(open)?;
         if !after.is_whole || places.contains(&None) || [open.window, window].map(program::rect_of) != places {
@@ -526,7 +472,7 @@ impl Server {
         // A picture cannot say that a value may be a code, as the text does, so it has none of them.
         let codes = [seen.places_of_codes().ok_or_else(no)?, after.places_of_codes().ok_or_else(no)?].concat();
         let hidden: Vec<Rect> = seen.hidden.iter().chain(&after.hidden).chain(&codes).copied().collect();
-        shot.cover(&hidden)?;
+        shot.cover(&hidden);
         Ok((shot, after))
     }
 
@@ -686,10 +632,6 @@ impl Server {
         (agreed, color): (Option<&str>, Option<u32>),
         call: &Call,
     ) -> Result<Reply, ControlError> {
-        let not_shown = |why| match why {
-            ControlError::NoPicture { .. } => ControlError::NotShown,
-            why => why,
-        };
         // For what is new afterwards. Before the last look, as it goes through every window there is.
         let windows = if agreed.is_some() { self.windows_of(&open.known.key) } else { Vec::new() };
         let (mut last, mut calm) = (None, None);
@@ -891,6 +833,14 @@ impl Server {
     }
 }
 
+/// Why nobody was asked, when there is no picture for the question.
+fn not_shown(why: ControlError) -> ControlError {
+    match why {
+        ControlError::NoPicture { .. } => ControlError::NotShown,
+        why => why,
+    }
+}
+
 /// Letters the user presses in this moment would be lost, or stand in the middle of the new text. The cursor alone says
 /// nothing: it stays in the last field of every window behind the others.
 fn free_to_write((has_cursor, is_front): (bool, bool)) -> Result<(), ControlError> {
@@ -937,8 +887,8 @@ fn asked_to_start(entry: &Installed) -> Asked {
 
 /// The entry itself, when Windows cannot take another one for it: what the user reads belongs to exactly one program and its
 /// orders, and it is started by an id.
-fn only_start_of(entry: Installed, all: &[Installed]) -> Result<Installed, ControlError> {
-    if all.iter().any(|other| entry.is_mixed_up_with(other)) {
+fn only_start_of(entry: Installed) -> Result<Installed, ControlError> {
+    if entry.is_unclear {
         return Err(ControlError::Barred { program: entry.program.name, why: Barred::Unknown });
     }
     Ok(entry)
@@ -1102,6 +1052,13 @@ mod tests {
     }
 
     #[test]
+    fn an_agent_hears_why_nobody_was_asked() {
+        assert_eq!(not_shown(ControlError::NoPicture { why: PictureProblem::Blank }), ControlError::NotShown);
+        assert_eq!(not_shown(ControlError::Scaled), ControlError::Scaled);
+        assert!(ControlError::Scaled.for_agent().contains("another scale"));
+    }
+
+    #[test]
     fn a_field_the_user_writes_in_is_left_alone() {
         assert_eq!(free_to_write((true, true)), Err(ControlError::InUse));
         for free in [(true, false), (false, true), (false, false)] {
@@ -1111,20 +1068,10 @@ mod tests {
 
     #[test]
     fn two_entries_with_one_id_start_nothing() {
-        let entry = |name: &str, orders: Option<&str>, id| Installed::of_menu(name, known(name, r"C:\x"), orders, id);
-        let other = Installed { program: Known { key: r"c:\y\w.exe".into(), ..known("VLC", "") }, ..entry("VLC", None, "X") };
+        let own = Installed::of_menu("VLC", known("VLC", r"C:\x"), None, "x");
+        assert_eq!(only_start_of(own.clone()), Ok(own.clone()));
         let refused = Err(ControlError::Barred { program: "VLC".into(), why: Barred::Unknown });
-        let own = || entry("VLC", None, "x");
-        for (others, is_one) in [
-            (vec![entry("VLC", Some("--reset"), "x")], false),
-            (vec![other], false),
-            // The same program without orders, and other ids.
-            (vec![entry("VLC odtwarzacz", None, "x")], true),
-            (vec![entry("VLC", Some("--reset"), "y")], true),
-        ] {
-            let all = [vec![own()], others].concat();
-            assert_eq!(only_start_of(own(), &all), if is_one { Ok(own()) } else { refused.clone() }, "{all:?}");
-        }
+        assert_eq!(only_start_of(Installed { is_unclear: true, ..own }), refused);
     }
 
     #[test]

@@ -388,6 +388,8 @@ pub enum ControlError {
     },
     /// The user could not be shown what the act would touch: no whole picture of it, or it does not stand still.
     NotShown,
+    /// Windows shows the window in another scale than its program draws it: nobody can tell the user the right place.
+    Scaled,
     Refused {
         program: String,
     },
@@ -504,6 +506,11 @@ impl ControlError {
             } },
             Self::NotShown => {
                 "Nothing was done: the user could not be shown a picture of what this would touch. Ask the user to do it.".into()
+            }
+            Self::Scaled => {
+                "Nothing was done: Windows shows this window in another scale than its program draws it, so the user could not be \
+                 shown the right place. `look` reads it as text; ask the user to do this step."
+                    .into()
             }
             Self::Refused { program } => format!("The user refused for {}. Do not ask again in this turn.", name_of(program)),
             Self::NoAnswer => {

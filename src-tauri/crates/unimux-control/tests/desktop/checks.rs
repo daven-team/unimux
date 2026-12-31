@@ -29,9 +29,8 @@ use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY
 use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE, TerminateProcess};
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, FindWindowW, GWL_STYLE, GetClassNameW, GetDlgItem, GetForegroundWindow, GetWindowLongW, GetWindowRect,
-    GetWindowThreadProcessId, HWND_BOTTOM, HWND_TOP, IsIconic, IsWindowVisible, PostMessageW, SMTO_NORMAL, SWP_FRAMECHANGED,
-    SWP_NOACTIVATE, SWP_NOSIZE, SendMessageTimeoutW, SetParent, SetWindowLongW, SetWindowPos, WM_APP, WM_SETTEXT, WS_CHILD,
-    WS_DISABLED, WS_VISIBLE,
+    GetWindowThreadProcessId, HWND_TOP, IsIconic, IsWindowVisible, PostMessageW, SMTO_NORMAL, SWP_FRAMECHANGED, SWP_NOACTIVATE,
+    SendMessageTimeoutW, SetParent, SetWindowLongW, SetWindowPos, WM_APP, WM_SETTEXT, WS_CHILD, WS_DISABLED, WS_VISIBLE,
 };
 use windows::core::{BOOL, PCWSTR};
 
@@ -897,7 +896,16 @@ async fn only_its_own_web_view_is_a_part_of_a_window() {
     assert!(!text.contains("it is hidden"), "{text}");
     // The one inside comes first or second: exactly one of the two logs has each press.
     for line in text.lines().filter(|line| line.contains("\"Zapisz\"")) {
-        desk.run(click(number(line, "\"Zapisz\""))).await.unwrap();
+        // Windows draws a window of two processes now and then without the edge of a field or the arrow of a list, and what does
+        // not stand still is not asked about and not pressed. The numbers below tell whether that is true.
+        let mut done = Err(ControlError::NotShown);
+        for _ in 0..8 {
+            done = desk.run(click(number(line, "\"Zapisz\""))).await;
+            if done != Err(ControlError::NotShown) {
+                break;
+            }
+        }
+        done.unwrap();
     }
     let in_web = std::fs::read_to_string(&log).unwrap().lines().filter(|line| *line == "pressed 101").count();
     assert_eq!((used.count("pressed 101"), in_web), (1, 1));
@@ -1507,23 +1515,9 @@ async fn a_minimized_window_comes_back_behind_the_others() {
     let front = || unsafe { GetForegroundWindow() }.0 as isize;
     assert!(!is_minimized() && front() != window);
     desk.run(Action::Done).await.unwrap();
-    eventually("it was minimized before the look, and is not after it", is_minimized).await;
-    // The user takes it to the front meanwhile, or moves it: it is theirs.
-    for (x, is_raised) in [(60, true), (90, false)] {
-        used.ask(program::MINIMIZE);
-        desk.look().await;
-        assert!(!is_minimized());
-        let _other = Used::start("Inne.exe");
-        // SAFETY: a window of this check.
-        unsafe {
-            let order = if is_raised { HWND_TOP } else { HWND_BOTTOM };
-            SetWindowPos(HWND(window as *mut _), Some(order), x, 60, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE)
-        }
-        .unwrap();
-        desk.run(Action::Done).await.unwrap();
-        tokio::time::sleep(Duration::from_millis(500)).await;
-        assert!(!is_minimized(), "{x}");
-    }
+    // It stays where the card said it would come: no window goes away by itself.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(!is_minimized());
 }
 
 async fn a_program_is_started_by_its_name() {

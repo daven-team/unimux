@@ -1,5 +1,6 @@
 //! The programs of the Start menu: found by their name, started without arguments and without an address.
 
+use std::collections::{HashMap, HashSet};
 use std::os::windows::process::CommandExt;
 use std::process::Command;
 
@@ -23,6 +24,8 @@ pub struct Installed {
     /// What the entry tells the program when it starts (`--reset`): the program is the allowed one, what it does may be anything.
     pub orders: Option<String>,
     pub start: How,
+    /// Another entry of the Start menu has the same id and starts something else.
+    pub is_unclear: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -48,12 +51,15 @@ pub fn installed(programs: &mut Programs) -> Vec<Installed> {
     if let Scope::Only(paths) = programs.scope().clone() {
         let of = |path: &std::path::PathBuf| {
             let path = path.to_string_lossy().into_owned();
-            Installed { name: file_stem(&path).into(), program: programs.of_file(&path), orders: None, start: How::File(path) }
+            let program = programs.of_file(&path);
+            Installed { name: file_stem(&path).into(), program, orders: None, start: How::File(path), is_unclear: false }
         };
         return paths.iter().map(of).collect();
     }
-    menu()
-        .into_iter()
+    let menu = menu();
+    // Of all that is there, also of what is no program: Windows would start it by the same id.
+    let unclear = unclear_ids(&menu);
+    menu.into_iter()
         .filter_map(|Entry { name, id, target, orders }| {
             let program = match target {
                 Some(path) if path.to_lowercase().ends_with(".exe") => programs.of_file(&path),
@@ -61,7 +67,8 @@ pub fn installed(programs: &mut Programs) -> Vec<Installed> {
                 // An app of the Store: `Family!App`.
                 None => programs.of_app(Some(&id).filter(|id| id.contains('!'))?, &name),
             };
-            Some(Installed { name, program, orders, start: How::Menu(id) })
+            let is_unclear = unclear.contains(&id.to_lowercase());
+            Some(Installed { name, program, orders, start: How::Menu(id), is_unclear })
         })
         .collect()
 }
@@ -71,6 +78,15 @@ struct Entry {
     id: String,
     target: Option<String>,
     orders: Option<String>,
+}
+
+/// The ids, in small letters, that stand at two entries with another target or other orders. Windows finds an entry by its id
+/// alone, in any letters.
+fn unclear_ids(menu: &[Entry]) -> HashSet<String> {
+    let starts = |entry: &Entry| (entry.target.as_ref().map(|path| path.to_lowercase()), entry.orders.clone());
+    let mut first = HashMap::new();
+    let ids = menu.iter().map(|entry| (entry.id.to_lowercase(), starts(entry)));
+    ids.filter(|(id, start)| *first.entry(id.clone()).or_insert_with(|| start.clone()) != *start).map(|(id, _)| id).collect()
 }
 
 /// Every entry of the Start menu.
@@ -101,16 +117,7 @@ fn menu() -> Vec<Entry> {
 impl Installed {
     #[cfg(test)]
     pub fn of_menu(name: &str, program: Known, orders: Option<&str>, id: &str) -> Self {
-        Self { name: name.into(), program, orders: orders.map(String::from), start: How::Menu(id.into()) }
-    }
-
-    /// Whether Windows could start `other` in its place: it finds an entry by its id alone, in any letters.
-    pub fn is_mixed_up_with(&self, other: &Self) -> bool {
-        let is_one = match (&self.start, &other.start) {
-            (How::Menu(own), How::Menu(id)) => own.to_lowercase() == id.to_lowercase(),
-            _ => false,
-        };
-        is_one && (self.program.key != other.program.key || self.orders != other.orders)
+        Self { name: name.into(), program, orders: orders.map(String::from), start: How::Menu(id.into()), is_unclear: false }
     }
 
     pub fn start(&self) -> Result<(), ControlError> {
@@ -123,6 +130,37 @@ impl Installed {
                 command.raw_arg(format!("\"shell:AppsFolder\\{id}\"")).spawn().map(drop).map_err(failed)
             }
             How::File(path) => Command::new(path).spawn().map(drop).map_err(failed),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_id_that_starts_two_things_is_told_apart_from_none() {
+        let entry = |id: &str, target: Option<&str>, orders: Option<&str>| Entry {
+            name: "VLC".into(),
+            id: id.into(),
+            target: target.map(String::from),
+            orders: orders.map(String::from),
+        };
+        let own = || entry("Vlc", Some(r"C:\VLC\vlc.exe"), None);
+        for (other, is_unclear) in [
+            (entry("vlc", Some(r"C:\VLC\vlc.exe"), Some("--reset")), true),
+            (entry("vlc", Some(r"C:\other\vlc.exe"), None), true),
+            // No program of its own, so no list of programs has it.
+            (entry("vlc", Some(r"C:\VLC\read me.txt"), None), true),
+            (entry("VLC", Some(r"C:\VLC\clean.cmd"), None), true),
+            (entry("vlc", None, None), true),
+            // The same start under another name, and another id.
+            (entry("VLC", Some(r"c:\vlc\VLC.exe"), None), false),
+            (entry("vlc2", Some(r"C:\other\vlc.exe"), Some("--reset")), false),
+        ] {
+            let ids = [vec![own(), other], vec![own()]].map(|menu| unclear_ids(&menu));
+            assert_eq!((ids[0].contains("vlc"), ids[0].len()), (is_unclear, usize::from(is_unclear)), "{ids:?}");
+            assert!(ids[1].is_empty());
         }
     }
 }
