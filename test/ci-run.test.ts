@@ -136,4 +136,15 @@ describe('ci.yml', () => {
     for (const part of PARTS) expect(commands(part)[0].join(' ')).toMatch(/^nextest run --cargo-profile checks --profile ci /);
     expect(jobs['rust-tests'].strategy!.matrix.part).toEqual(PARTS);
   });
+
+  it('checks a release branch without packages, and only what a newer push replaces is cancelled', () => {
+    const { on, concurrency } = load(text) as { on: { push: { branches: string[] } }; concurrency: { group: string; 'cancel-in-progress': string } };
+    expect(on.push.branches).toEqual(expect.arrayContaining(['main', 'release-*']));
+    const plan = planOf({ event: 'push', ref: 'refs/heads/release-1.3.1' });
+    expect([plan.checks, plan.packages]).toEqual([true, false]);
+    // Never a tag, main or a manual run: a release waits for them.
+    const replaced = "github.event_name == 'pull_request' || github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release-')";
+    expect(concurrency['cancel-in-progress']).toBe(`\${{ ${replaced} }}`);
+    expect(concurrency.group).toBe(`\${{ (${replaced}) && format('ci-{0}-{1}', github.event_name, github.ref) || format('ci-{0}', github.run_id) }}`);
+  });
 });

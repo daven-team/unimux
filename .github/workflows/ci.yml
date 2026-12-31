@@ -11,7 +11,8 @@ name: CI
 
 on:
   push:
-    branches: [main, 'tauri-*', 'tauri/*']
+    # A release branch is checked like main, without packages: those come with a manual run or the tag.
+    branches: [main, 'release-*', 'tauri-*', 'tauri/*']
     tags: ['v*']
   pull_request:
   workflow_dispatch:
@@ -23,12 +24,12 @@ on:
 permissions:
   contents: read
 
-# A new push to a pull request replaces its older run. Every other run gets a group of its own (GitHub would
+# A new push to a pull request or a release branch replaces its older run. Every other run gets a group of its own (GitHub would
 # otherwise cancel a pending run of the same group even without cancel-in-progress): pushes to main, tags and
 # manual runs are never cancelled (the release script waits for the run on the tag, "Publish release" uses its artifacts).
 concurrency:
-  group: ${{ github.event_name == 'pull_request' && format('ci-pr-{0}', github.ref) || format('ci-{0}', github.run_id) }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ${{ (github.event_name == 'pull_request' || github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release-')) && format('ci-{0}-{1}', github.event_name, github.ref) || format('ci-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release-') }}
 
 env:
   CARGO_TERM_COLOR: always

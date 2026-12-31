@@ -60,7 +60,7 @@ The release assets of each platform (the names the download page and older clien
 [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) is many small jobs side by side:
 
 - **Plan** decides what the run does (`scripts/ci-plan.mjs`, `scripts/ci-run.mjs`).
-- **Checks**, on every push to `main` and every pull request: types, formatting, generated files and the page's build (Linux), the vitest suites in two halves (Windows), `cargo clippy` in the release, dev and check flavours, and the Rust tests in three parts (`scripts/ci-rust-tests.mjs`), both on Windows and macOS. The job named **Checks** passes only when all of them did.
+- **Checks**, on every push to `main` or a `release-*` branch and every pull request: types, formatting, generated files and the page's build (Linux), the vitest suites in two halves (Windows), `cargo clippy` in the release, dev and check flavours, and the Rust tests in three parts (`scripts/ci-rust-tests.mjs`), both on Windows and macOS. The job named **Checks** passes only when all of them did.
 - **Packages**, on `v*` tags, manual runs, once a night when `main` has something new, and in pull requests that touch the packaging: Windows x64, macOS Apple Silicon and macOS Intel, with the checks of the bundle (no Node, the voice program, no dev overrides in the release binary), the signed release assets, the installed app started without a console, and the update from 1.2.8.
 
 The Rust tests run in the cargo profile `checks` (`src-tauri/Cargo.toml`): the release with all its rules, without the optimiser for most crates. To run a part like CI does: `node scripts/msvc-run.mjs node scripts/ci-rust-tests.mjs system` (needs `cargo-nextest` and a built or empty `out/tauri-renderer/index.html`).
