@@ -243,6 +243,8 @@ it('a page that failed says so and gives a way on, and has no place', async () =
   expect([get('browser-failed')!.textContent, get('browser-page')]).toEqual(['Nie ma połączenia z tą stronąsite1.plSpróbuj ponownie', null]);
   await run(() => get('browser-failed')!.querySelector('button')!.click());
   expect(asked().at(-1)).toEqual(['go', 't1', 'reload']);
+  await tell({ tabs: [tabOf(1, { hasFailed: 'tookTooMuch' })] });
+  expect(get('browser-failed')!.textContent).toBe('Strona zajęła za dużo pamięci i została zamkniętasite1.plSpróbuj ponownie');
   await tell({ tabs: [tabOf(1, { hasFailed: 'blocked' })] });
   expect(get('browser-failed')!.querySelector('button')).toBeNull();
 });
@@ -322,6 +324,15 @@ it('the big view leaves the message field of the chat, which is the real one, an
   expect(frame.frameNow().foot).toBe(true);
   await run(() => frame.revealWork());
   expect(frame.frameNow()).toMatchObject({ foot: false, view: { tab: 'browser', isOpen: true } });
+});
+
+it('the button that made the view large or small hands the focus to its counterpart', async () => {
+  await show({});
+  await run(() => get('browser-grow')!.focus());
+  await click('browser-grow');
+  expect(document.activeElement).toBe(get('browser-to-chat'));
+  await click('browser-to-chat');
+  expect(document.activeElement).toBe(get('browser-grow'));
 });
 
 it('with no room beside the chat it leaves the message field too, and "Wróć do czatu" puts it away', async () => {
