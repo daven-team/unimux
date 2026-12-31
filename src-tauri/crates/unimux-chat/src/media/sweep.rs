@@ -20,8 +20,8 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use super::store::{
-    DRAFTS, INDEX, Index, OPENED_FOR, entry_of, is_file_of, is_folder, is_older, is_store_name, remove_flat, remove_if_there,
-    save,
+    DRAFTS, INDEX, Index, OPENED_FOR, entry_of, is_file_of, is_folder, is_older, is_store_name, ms_of, remove_flat,
+    remove_if_there, save,
 };
 use super::{AUTOMATIC_BYTES, CHATS_BYTES, DISK_FREE_BYTES, MIB, MediaError, MediaOwner, MediaStore, Removal};
 use crate::event::MediaOrigin;
@@ -71,20 +71,20 @@ pub struct MediaUsage {
 
 /// A copy in the folder of a thread.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Held {
-    file: String,
+pub(super) struct Held {
+    pub(super) file: String,
     size: u64,
     /// When it was shown last.
     at: SystemTime,
-    is_automatic: bool,
+    pub(super) is_automatic: bool,
 }
 
 /// What [`MediaStore::take_away`] did.
 #[derive(Default)]
-struct TakenAway {
-    freed: u64,
+pub(super) struct TakenAway {
+    pub(super) freed: u64,
     /// Why some of the copies are still there.
-    failed: Option<io::Error>,
+    pub(super) failed: Option<io::Error>,
 }
 
 /// Whether it came into the chat without anybody choosing it.
@@ -136,7 +136,7 @@ impl MediaStore {
     }
 
     /// What the messages of `thread` that wait in its queue need, by the hash of the content.
-    fn waiting(&self, thread: &ThreadId) -> io::Result<HashSet<String>> {
+    pub(super) fn waiting(&self, thread: &ThreadId) -> io::Result<HashSet<String>> {
         let mut waiting = HashSet::new();
         add_shas(&self.dirs.queue(thread), &mut waiting)?;
         Ok(waiting)
@@ -306,7 +306,7 @@ impl MediaStore {
     }
 
     /// Takes away the copies of `thread` that `choose` names, and notes why. One that cannot go does not stop the others.
-    fn take_away(
+    pub(super) fn take_away(
         &self,
         thread: &ThreadId,
         why: Removal,
@@ -332,10 +332,13 @@ impl MediaStore {
             if chosen.is_empty() {
                 return Ok(taken);
             }
-            let files: HashSet<&str> = chosen.iter().map(|held| held.file.as_str()).collect();
+            let files: HashMap<&str, SystemTime> = chosen.iter().map(|held| (held.file.as_str(), held.at)).collect();
             for entry in index.values_mut() {
-                if entry["file"].as_str().is_some_and(|file| files.contains(file)) {
-                    entry["removed"] = json!(why);
+                let Some(at) = entry["file"].as_str().and_then(|file| files.get(file)) else { continue };
+                entry["removed"] = json!(why);
+                // Its copy told when it came, for an entry of 1.3.0.
+                if entry["at"].is_null() {
+                    entry["at"] = json!(ms_of(*at));
                 }
             }
             // First the note: a copy that stays after all says nothing about it.
@@ -352,6 +355,7 @@ impl MediaStore {
             }
             self.total.lock().iter_mut().for_each(|total| *total = total.saturating_sub(taken.freed));
         }
+        self.tell_changed(&owner);
         if taken.freed > 0 {
             self.tell_removed(thread);
         }
@@ -378,8 +382,10 @@ impl MediaStore {
         let _held = lock.lock();
         let mut index = self.load(&owner, &folder)?;
         // One of a later version may say in another way who shows it.
+        // And one in a folder of the page Files stays.
+        let is_held = |entry: &Value| entry_of(entry).is_none_or(|entry| entry.is_kept);
         let unread: HashSet<String> =
-            index.values().filter(|e| entry_of(e).is_none()).filter_map(|e| e["file"].as_str().map(str::to_string)).collect();
+            index.values().filter(|e| is_held(e)).filter_map(|e| e["file"].as_str().map(str::to_string)).collect();
         *self.total.lock() = None;
         for (file, ..) in files_in(&folder)? {
             if is_old(&file) && !shown.contains(sha_of(&file)) && !unread.contains(&file) {
@@ -392,6 +398,7 @@ impl MediaStore {
         });
         if index.len() < known {
             save(&folder, &index)?;
+            self.tell_changed(&owner);
         }
         Ok(())
     }
@@ -428,7 +435,7 @@ impl MediaStore {
     }
 
     /// The threads that have a folder here.
-    fn thread_folders(&self) -> io::Result<Vec<ThreadId>> {
+    pub(super) fn thread_folders(&self) -> io::Result<Vec<ThreadId>> {
         Ok(folders_in(&self.dirs.media_dir())?.into_iter().map(ThreadId).collect())
     }
 
@@ -468,7 +475,7 @@ fn held_in(folder: &Path, index: &Index) -> io::Result<Vec<Held>> {
     let mut automatic: HashMap<String, bool> = HashMap::new();
     for entry in index.values() {
         let Some(file) = entry["file"].as_str() else { continue };
-        let is_automatic = entry_of(entry).is_some_and(|entry| is_automatic(entry.media.origin));
+        let is_automatic = entry_of(entry).is_some_and(|entry| is_automatic(entry.media.origin) && !entry.is_kept);
         automatic.entry(file.to_string()).and_modify(|all| *all &= is_automatic).or_insert(is_automatic);
     }
     let held = |(file, size, at)| Held { is_automatic: automatic.get(&file).copied().unwrap_or(false), file, size, at };
@@ -476,7 +483,7 @@ fn held_in(folder: &Path, index: &Index) -> io::Result<Vec<Held>> {
 }
 
 /// The copies in a folder: names of the store only, and no links. Without the lock of its owner files come and go meanwhile.
-fn files_in(folder: &Path) -> io::Result<Vec<(String, u64, SystemTime)>> {
+pub(super) fn files_in(folder: &Path) -> io::Result<Vec<(String, u64, SystemTime)>> {
     let mut files = Vec::new();
     for entry in entries_of(folder)? {
         let Some(name) = entry.file_name().to_str().filter(|name| is_store_name(name)).map(str::to_string) else { continue };
@@ -521,7 +528,7 @@ fn is_missing(path: &Path) -> io::Result<bool> {
 }
 
 /// The hash of the content in the name of a copy.
-fn sha_of(file: &str) -> &str {
+pub(super) fn sha_of(file: &str) -> &str {
     file.split('.').next().unwrap_or(file)
 }
 

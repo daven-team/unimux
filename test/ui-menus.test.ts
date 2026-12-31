@@ -92,6 +92,28 @@ describe('menus', () => {
     await press(card()!, 'Escape');
     expect([document.activeElement, card()]).toEqual([ring, null]);
   });
+  it('a quiet HoverCard does not open from the pointer or the focus, and tells when it is closed on purpose', async () => {
+    vi.useFakeTimers();
+    try {
+      const handle: { current: any } = { current: null }; const onClose = vi.fn();
+      const node = (quiet: boolean) => h(ui.HoverCard, { handle, quiet, onClose, trigger: h('button', null, 'ring'), content: h('div', { 'data-testid': 'card' }, 'limits') });
+      const { container, rerender } = await mount(node(true));
+      const button = container.querySelector('button')!; const card = () => document.querySelector('[data-testid="card"]');
+      const hover = async (to: 'pointerover' | 'pointerout') => act(async () => { button.dispatchEvent(new MouseEvent(to, { bubbles: true })); vi.advanceTimersByTime(300); });
+      await hover('pointerover');
+      await act(async () => { button.focus(); });
+      expect(card()).toBeNull();
+      await hover('pointerout');
+      await rerender(node(false));
+      await hover('pointerover');
+      expect(card()).not.toBeNull();
+      await hover('pointerout');
+      expect([card(), onClose.mock.calls.length]).toEqual([null, 0]);
+      await act(async () => { handle.current.open(); });
+      await act(async () => { document.body.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true })); });
+      expect([card(), onClose.mock.calls.length]).toEqual([null, 1]);
+    } finally { vi.useRealTimers(); }
+  });
   it.each([['the mouse', 1], ['the keyboard', 0]])('a held HoverCard after an item is chosen with %s from its menu', async (_, detail) => {
     vi.useFakeTimers();
     const handle: { current: any } = { current: null };

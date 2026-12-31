@@ -39,6 +39,7 @@ use crate::event::{
     QueuedMessage, ThreadEvent, TitleSource, TurnOrigin,
 };
 use crate::factory::{AdapterContext, AdapterFactory, DefaultAdapters};
+use crate::files::book::FileBook;
 use crate::handoff::{
     AdoptRequest, BranchPlan, PendingBranch, TerminalHandoff, branch_plan, branch_point, hand_over_allowed, handoff_packet,
 };
@@ -305,6 +306,8 @@ pub(crate) struct Shared {
     pub data_dir: PathBuf,
     pub dirs: ChatDirs,
     pub media: Arc<MediaStore>,
+    /// The page Files.
+    pub files: Arc<FileBook>,
     pub factory: Arc<dyn AdapterFactory>,
     pub pools: Arc<HostPools>,
     pub index: ThreadIndex,
@@ -1515,6 +1518,7 @@ impl ChatService {
         recover_queues(&dirs, &index, deps.now_ms());
         crate::mains::settle_mains(&index);
         crate::owing::recover(&index);
+        let media = Arc::new(MediaStore::new(&dirs).with_threads(index.clone()));
         let shared = Arc::new_cyclic(|me: &Weak<Shared>| {
             let weak = me.clone();
             let broker = ApprovalBroker::new(Arc::new(move |thread: &ThreadId, id: &RequestId, outcome: &ApprovalOutcome| {
@@ -1527,7 +1531,8 @@ impl ChatService {
                 deps,
                 data_dir,
                 consents: ConsentStore::open(dirs.consents_json()),
-                media: Arc::new(MediaStore::new(&dirs).with_threads(index.clone())),
+                files: FileBook::new(&dirs, media.clone()),
+                media,
                 dirs,
                 factory,
                 pools: Arc::new(HostPools::new()),

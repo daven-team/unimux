@@ -14,7 +14,6 @@ use crate::adapter::{ChatError, ChatErrorCode};
 use crate::claude::history::{self, Found, Span, is_session_id};
 use crate::erase::Eraser;
 use crate::event::ThreadEvent;
-use crate::files::store::FilesFile;
 use crate::handoff::PendingBranch;
 use crate::ids::ThreadId;
 use crate::notices;
@@ -313,16 +312,21 @@ impl ChatService {
         step();
         left.extend(self.remove_planned_worktrees(plan).await);
         for PlannedChat { id, .. } in &plan.chats {
-            let (data_dir, chat) = (shared.data_dir.clone(), id.clone());
-            let kept = tokio::task::spawn_blocking(move || erase_files(&data_dir, &chat)).await;
+            let (data_dir, chat, files) = (shared.data_dir.clone(), id.clone(), shared.files.clone());
+            let kept = tokio::task::spawn_blocking(move || {
+                files.stop_notes(&chat);
+                erase_files(&data_dir, &chat)
+            });
+            let kept = kept.await;
             let kept = kept.unwrap_or_else(|_| vec![id.0.clone()]);
             left.extend(kept.into_iter().map(|what| RemovalLeft { kind: LeftKind::File, what }));
             step();
             shared.forget_chat(id);
         }
-        let (index, dirs, gone) = (shared.index.clone(), shared.dirs.clone(), plan.chats.clone());
+        let (index, files) = (shared.index.clone(), shared.files.clone());
+        let gone: Vec<_> = plan.chats.iter().map(|chat| chat.id.clone()).collect();
         let written = tokio::task::spawn_blocking(move || {
-            forget_in_files(&dirs, &gone);
+            files.forget_threads(&gone);
             index.flush_all()
         });
         if !written.await.is_ok_and(|written| written.is_ok()) {
@@ -418,18 +422,6 @@ fn erase_files(data_dir: &Path, chat: &ThreadId) -> Vec<String> {
 fn plain(path: &Path) -> String {
     let text = path.to_string_lossy();
     text.strip_prefix(r"\\?\").filter(|rest| rest.as_bytes().get(1) == Some(&b':')).unwrap_or(&text).to_string()
-}
-
-/// Takes the files of the chats off the list of the page Files.
-fn forget_in_files(dirs: &ChatDirs, gone: &[PlannedChat]) {
-    let is_of = |file: &str| gone.iter().any(|chat| file.split_once('/').is_some_and(|(of, _)| of == chat.id.0));
-    let mut file = FilesFile::load(dirs);
-    let before = file.clone();
-    file.placed.retain(|id, _| !is_of(id));
-    file.hidden.retain(|id| !is_of(id));
-    if file != before {
-        let _ = file.save(dirs);
-    }
 }
 
 impl Shared {

@@ -115,6 +115,38 @@ async fn all_of_a_chat_goes_and_nothing_else_changes() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn the_page_of_files_forgets_the_chat_and_notes_nothing_of_it_any_more() {
+    let h = harness(AdapterCaps::all());
+    let going = said(&h, "one").await;
+    let files = h.dir.path().join("chat/files.json");
+    put(&files, &format!(r#"{{"version":1,"folders":[],"placed":{{}},"hidden":["{going}/m"]}}"#));
+    // The page was open, so its rows are in the memory.
+    assert_eq!(h.svc.file_folders(true).await.folders.len(), 0);
+    let plan = h.svc.plan_removal(&one(&going)).await.unwrap();
+    let shared = h.svc.shared().clone();
+    let thread = h.svc.thread(&going).unwrap();
+    assert!(h.svc.erase_chats(&plan, NO_STEP).await.is_empty());
+    let folder = serde_json::from_str(r#"{"name":"Raporty"}"#).unwrap();
+    h.svc.save_file_folder(folder).await.unwrap();
+    let text = std::fs::read_to_string(&files).unwrap();
+    assert!(text.contains("Raporty") && !text.contains(&going.0), "{text}");
+    // The last turn told of a file only now.
+    let made = h.dir.path().join("p1/new.txt");
+    put(&made, "x");
+    let change = crate::files::made::Change {
+        path: made.to_string_lossy().into_owned(),
+        old_path: None,
+        kind: crate::event::FileChangeKind::Add,
+        at: 1,
+    };
+    shared.files.note_made(&going, &shared.media_place(&thread), std::slice::from_ref(&change));
+    assert!(!h.dir.path().join("chat/media").join(&going.0).exists());
+    let other = said(&h, "two").await;
+    shared.files.note_made(&other, &shared.media_place(&h.svc.thread(&other).unwrap()), &[change]);
+    assert!(h.dir.path().join("chat/media").join(&other.0).join("made.json").exists(), "it is noted for the others");
+}
+
+#[tokio::test(start_paused = true)]
 async fn an_agent_goes_with_its_archived_chats_and_the_others_keep_theirs() {
     let h = harness(AdapterCaps::all());
     let (open, put_away) = (said(&h, "one").await, said(&h, "two").await);

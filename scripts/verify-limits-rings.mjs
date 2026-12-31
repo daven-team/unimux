@@ -1,9 +1,12 @@
 // Real-app check of the limit rings (1.3.0, plan 03 SH-3.4, spec 8.5 `verify-limits-rings`): the check build on a scratch data
 // dir and home with a fake Claude login, its limits from a local server. It checks that:
-//   - the Claude ring shows with the lowest limit in its name (8 % left of the Opus week) and the danger tone, and the 1.2.8 panel is gone;
-//   - the ring is one arc with round ends in the colour of its level, with edges on whole pixels, and the bars of the card have the same colours;
+//   - the Claude rings show with both windows in their name (25 % of the 5 hours, 8 % of the Opus week) and the danger tone, and the 1.2.8 panel is gone;
+//   - they are two arcs with round ends, each in the colour of its level, with edges on whole pixels, and the bars of the card have the same colours;
 //   - hovering the ring opens the card with every window (also the Opus week) and the extra usage;
-//   - the pointer may move from the ring into the card, and leaving both closes it; the keyboard goes into it and Esc comes back;
+//   - the bars have the line of an even pace, with its words as a tooltip and for a screen reader; old numbers have none;
+//   - a click keeps the card open until a second click, Esc or a click beside it, and never opens or closes the Usage page; the button in
+//     the card opens it from the grid, from another page and in Agent mode, and leaves an open one as it is;
+//   - the pointer may move from the ring into the card, and leaving both closes it; the keyboard goes into it with the right arrow and Enter, and Esc comes back;
 //   - the account menu opens over the card and the card stays under it;
 //   - a 320 px window with a second provider shows one overflow ring under the "..." tile, listing both providers;
 //   - a 500 from the server keeps the last numbers on the ring and in the card, which says how old they are and, as a tooltip, why.
@@ -19,7 +22,7 @@ import { removeScratch } from './app-env.mjs';
 import { killAppTreeAndWait, requireBuild } from './real-app.mjs';
 import { connectPage, freePort, launchApp, sleep, waitFor } from './tauri-app.mjs';
 import { tid } from './testids.mjs';
-import { closeUsageCard, openUsageCard, USAGE_CARD, USAGE_CARD_MENU, USAGE_HOVERCARD } from './usage-rings-lib.mjs';
+import { clickWithMouse, closeUsageCard, openUsageCard, USAGE_CARD, USAGE_CARD_MENU, USAGE_HOVERCARD } from './usage-rings-lib.mjs';
 
 const js = JSON.stringify;
 const keep = process.argv.includes('--keep');
@@ -73,7 +76,9 @@ const has = (selector) => `!!document.querySelector(${js(selector)})`;
 const box = (selector) => page.evaluate(`(() => { const el = document.querySelector(${js(selector)}); if (!el) return null; const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; })()`);
 const move = (x, y) => page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
 const key = async (name, code) => {
-  for (const type of ['rawKeyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, key: name, code: name, windowsVirtualKeyCode: code, nativeVirtualKeyCode: code });
+  // Enter clicks a button only with its character.
+  const down = name === 'Enter' ? { type: 'keyDown', text: '\r' } : { type: 'rawKeyDown' };
+  for (const event of [down, { type: 'keyUp' }]) await page.send('Input.dispatchKeyEvent', { ...event, key: name, code: name, windowsVirtualKeyCode: code, nativeVirtualKeyCode: code });
 };
 const shot = async (name) => {
   const { data } = await page.send('Page.captureScreenshot', { format: 'png' });
@@ -81,6 +86,10 @@ const shot = async (name) => {
 };
 const RING = tid('usage-ring-claude');
 const label = `document.querySelector(${js(RING)})?.getAttribute('aria-label')`;
+const isOpen = has(USAGE_HOVERCARD);
+const railView = 'window.__mc.useStore.getState().ui.railView';
+/** Every bar of the card: where its line is, the words of its tooltip and what a screen reader says. */
+const paceLines = `[...document.querySelectorAll(${js(`${USAGE_HOVERCARD} [role="meter"]`)})].map((bar) => ({ at: bar.querySelector('[aria-hidden]')?.style.left ?? null, words: bar.parentElement.title || bar.parentElement.dataset.mcTitle || '', spoken: bar.getAttribute('aria-valuetext') }))`;
 const cardText = `document.querySelector(${js(USAGE_HOVERCARD)})?.textContent ?? ''`;
 
 let failed = false;
@@ -91,24 +100,31 @@ try {
   await waitFor(page, 'window.__mc?.useStore?.getState?.().ready === true', 60000, 'renderer ready');
 
   await waitFor(page, `/\\b8%/.test(${label} ?? '')`, 60000, 'the Claude ring with 8 % left');
-  ok('the Claude ring says 8 % left, the lowest of the limits');
+  assert(await page.evaluate(label) === 'Claude Code, left: 5 hours 25%, 7 days (Opus) 8%', `the Claude rings name both windows (${await page.evaluate(label)})`);
   assert(!(await page.evaluate(has('.usage-panel'))), 'the 1.2.8 limits panel is gone');
   assert(await page.evaluate(`document.querySelector(${js(RING)}).dataset.state === 'danger' && ${has(`${RING} .ui-ring--danger`)}`), 'under 10 % left the ring takes the danger tone');
   assert(await page.evaluate(has(`${RING} [data-provider-icon="claude"]`)), 'the provider mark is inside the ring');
 
   const drawn = await page.evaluate(`(() => {
-    const svg = document.querySelector(${js(RING)}).querySelector('svg'), arcs = [...svg.querySelectorAll('circle')].slice(1), css = arcs[0] && getComputedStyle(arcs[0]);
-    const place = svg.getBoundingClientRect(), r = Number(arcs[0]?.getAttribute('r')), width = Number(arcs[0]?.getAttribute('stroke-width')), middle = Number(arcs[0]?.getAttribute('cx'));
-    const probe = document.body.appendChild(document.createElement('i')); probe.style.color = 'var(--level-danger)'; const danger = getComputedStyle(probe).color; probe.remove();
-    return { arcs: arcs.length, cap: css?.strokeLinecap, isDanger: css?.stroke === danger, edges: [place.x, place.y, place.width, middle - r - width / 2, middle - r + width / 2] };
+    const svg = document.querySelector(${js(RING)}).querySelector('svg'), place = svg.getBoundingClientRect();
+    const colour = (token) => { const probe = document.body.appendChild(document.createElement('i')); probe.style.color = 'var(' + token + ')'; const value = getComputedStyle(probe).color; probe.remove(); return value; };
+    const levels = { [colour('--level-danger')]: 'danger', [colour('--level-warning')]: 'warning' };
+    return { place: [place.x, place.y, place.width], arcs: [...svg.querySelectorAll('g > circle + circle')].map((arc) => {
+      const css = getComputedStyle(arc), r = Number(arc.getAttribute('r')), width = Number(arc.getAttribute('stroke-width'));
+      return { level: levels[css.stroke], cap: css.strokeLinecap, edges: [r - width / 2, r + width / 2] };
+    }) };
   })()`);
-  assert(drawn.arcs === 1 && drawn.cap === 'round' && drawn.isDanger, `one arc with round ends in the colour of the level (${js(drawn)})`);
-  assert(drawn.edges.every(Number.isInteger), `the edges of the ring are on whole pixels (${drawn.edges})`);
+  assert(js(drawn.arcs.map(({ level, cap }) => [level, cap])) === js([['danger', 'round'], ['warning', 'round']]), `two arcs with round ends, each in the colour of its level (${js(drawn)})`);
+  assert([...drawn.place, ...drawn.arcs.flatMap(({ edges }) => edges)].every(Number.isInteger), 'the edges of both rings are on whole pixels');
 
   await openUsageCard(page, 'claude');
   await waitFor(page, `/Opus/.test(${cardText}) && /25% left/.test(${cardText}) && /76% left\\s*Extra usage/.test(${cardText})`, 5000, 'the Opus week, what is left and the extra usage in the card');
   ok('the hover card says what is left, also of the Opus week and the extra usage');
   assert(await page.evaluate(`${has(`${USAGE_HOVERCARD} .ui-meter--danger`)} && ${has(`${USAGE_HOVERCARD} .ui-meter--warning`)} && ${has(`${USAGE_HOVERCARD} .ui-meter--ok`)}`), 'the bars of the card have the colours of the rings');
+  // 5 hours that end in 2: 40 % at an even pace, 25 % left. 7 days that end in 3: 43 %, 60 % left.
+  const lines = await page.evaluate(paceLines);
+  assert(/^40%$/.test(lines[0]?.at) && /You have used 15% more/.test(lines[0].words) && lines[0].spoken.endsWith(lines[0].words), `the line of an even pace and its words on the 5 hours (${js(lines[0])})`);
+  assert(/^43%$/.test(lines[1]?.at) && /You have 17% to spare/.test(lines[1].words) && lines.length === 4 && lines[3].at === null, `and on the week, but not on the extra usage (${js(lines[1])})`);
   const cardBox = await box(USAGE_HOVERCARD);
   const innerHeight = await page.evaluate('innerHeight');
   const ringBox = await box(RING);
@@ -134,6 +150,52 @@ try {
   await key('Escape', 27);
   await waitFor(page, `!${has(USAGE_HOVERCARD)} && document.activeElement?.dataset.testid === 'usage-ring-claude'`, 5000, 'the focus back on the ring');
   ok('the keyboard goes into the card and Esc brings it back to the ring');
+  await key('Enter', 13);
+  await waitFor(page, `document.querySelector(${js(USAGE_HOVERCARD)})?.contains(document.activeElement)`, 5000, 'the keyboard in the card after Enter');
+  await key('Escape', 27);
+  await waitFor(page, `!${isOpen} && document.activeElement?.dataset.testid === 'usage-ring-claude'`, 5000, 'the focus back on the ring after Enter');
+  ok('Enter does the same');
+
+  // A click: the card stays without the pointer, and no page opens or closes.
+  const away = async () => { await move(await page.evaluate('innerWidth - 40'), 200); await sleep(400); };
+  const view = (id) => page.evaluate(`(window.__mc.useStore.setState((st) => ({ ui: { ...st.ui, railView: ${js(id)} } })), true)`);
+  for (const id of [null, 'usage']) {
+    await view(id);
+    await clickWithMouse(page, RING);
+    await away();
+    assert(await page.evaluate(`${isOpen} && ${railView} === ${js(id)}`), `a click keeps the card open ${id ? 'on the Usage page' : 'over the work'}, and the page in front stays`);
+    if (!id) await shot('4-clicked.png');
+    await clickWithMouse(page, RING);
+    await sleep(400);
+    assert(await page.evaluate(`!${isOpen} && ${railView} === ${js(id)}`), 'a second click on the ring closes the card and nothing else');
+    await away();
+  }
+  await view(null);
+  await clickWithMouse(page, RING);
+  await away();
+  await key('Escape', 27);
+  await waitFor(page, `!${isOpen}`, 5000, 'the clicked card closed with Esc');
+  await clickWithMouse(page, RING);
+  const middle = await page.evaluate('({ x: Math.round(innerWidth * 0.7), y: Math.round(innerHeight / 2) })');
+  for (const type of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, ...middle, button: 'left', clickCount: 1 });
+  await waitFor(page, `!${isOpen}`, 5000, 'the clicked card closed with a click beside it');
+  ok('Esc and a click beside it close a clicked card');
+
+  // Only the button at the top right of the card leads to the Usage page, from wherever the user is.
+  const mode = async (id) => { await clickWithMouse(page, tid(`mode-switch-${id}`)); await waitFor(page, `window.__mc.useStore.getState().s.settings.appMode === ${js(id)}`, 5000, `${id} mode`); };
+  for (const [appMode, from] of [['cli', null], ['cli', 'dashboard'], ['cli', 'usage'], ['agent', null], ['agent', 'usage']]) {
+    if (await page.evaluate(`(window.__mc.useStore.getState().s.settings.appMode ?? 'cli') !== ${js(appMode)}`)) await mode(appMode);
+    await view(from);
+    await clickWithMouse(page, RING);
+    await waitFor(page, has(tid('usage-open')), 5000, 'the button to the Usage page');
+    await clickWithMouse(page, tid('usage-open'));
+    await waitFor(page, `!${isOpen} && ${railView} === 'usage' && ${has(tid('usage-limits'))}`, 10000, `the Usage page from ${from ?? 'the work'} in ${appMode} mode`);
+    ok(`the button of the card shows the Usage page from ${from ?? 'the work'} in ${appMode} mode`);
+  }
+  assert(await page.evaluate(`document.querySelectorAll(${js(`${tid('usage-limits')} [role="meter"] > [aria-hidden]`)}).length === 3`), 'the bars of the Usage page have the same lines');
+  await shot('5-usage-page.png');
+  await mode('cli');
+  await view(null);
 
   // A short window: two providers share one overflow ring.
   await page.evaluate(`window.__mc.setProviderLimits('gemini', [{ kind: 'daily', usedPercent: 95, resetsAt: Math.floor(Date.now() / 1000) + 3600 }]), true`);
@@ -163,6 +225,7 @@ try {
   const after = await page.evaluate(`({ label: ${label}, note: ${note}.textContent, why: ${note}.title || ${note}.dataset.mcTitle || '', card: ${cardText} })`);
   assert(reads > before && /\b8%/.test(after.label) && after.label === lastLabel && /25% left/.test(after.card), 'after a 500 the ring and the card keep their last numbers');
   assert(/ ago$/.test(after.note) && /server is temporarily unavailable/.test(after.why) && /http-500/.test(after.why), `the card says how old they are and why (${after.note})`);
+  assert(await page.evaluate(`!${has(`${USAGE_HOVERCARD} [role="meter"] > [aria-hidden]`)}`), 'old numbers have no line of an even pace');
   await shot('3-server-error.png');
   console.log('verify-limits-rings: all checks passed');
 } catch (error) {

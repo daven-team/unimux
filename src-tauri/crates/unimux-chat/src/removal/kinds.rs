@@ -41,7 +41,7 @@ pub const KINDS: &[Kind] = &[
     kind("chat/bridge", End::FilesOfChat),
     kind("chat/media", End::FolderOfChat),
     kind("chat/threads.json", End::Rows("ChatService::erase_chats, the last step of a chat; its .bak is written anew")),
-    kind("chat/files.json", End::Rows("ChatService::erase_chats, forget_in_files")),
+    kind("chat/files.json", End::Rows("ChatService::erase_chats, by FileBook::forget_threads")),
     kind("chat/channels.json", End::Rows("removal/steps.rs, leave_groups")),
     kind("chat/conductor.json", End::Rows("removal/steps.rs, leave_groups")),
     kind("chat/removals", End::Rows("removal/journal.rs, once the removal is done")),
