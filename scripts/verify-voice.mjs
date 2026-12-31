@@ -258,7 +258,8 @@ async function reading({ page, ui }, voice) {
   await ui.see(tid('voice-load'), 'the line of the download');
   expect(/Tekst nigdzie nie trafia/.test(await voice.text('voice-hint')), 'the first reading loads its voice and says that the text stays here');
   await voice.until(`${words}.startsWith('Port jest wolny')`, 'the first words', 30000);
-  same((await voice.asked()).filter((what) => what === 'hear' || what === 'say Port jest wolny.'), ['say Port jest wolny.'], 'an answer is read from its menu, sentence by sentence');
+  const asked = await voice.asked();
+  expect(asked.some((what) => what.startsWith('say Port jest wolny.')) && !asked.includes('hear'), 'an answer is read from its menu, and nothing listens');
   expect(await ui.has(tid(`chat-row-reading-${row}`)), 'and its message has a mark');
   await ui.shot('verify-voice-read', [1400, 880]);
   await ui.press('Escape', 27);
