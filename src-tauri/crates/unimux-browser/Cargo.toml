@@ -55,6 +55,10 @@ unimux-browser = { path = ".", features = ["testing"] }
 tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 
+[target.'cfg(windows)'.dev-dependencies]
+# What `#[implement]` writes names it.
+windows-core.workspace = true
+
 # The checks with a real browser run in a process of their own on a desktop of their own: `tests/desktop.rs`.
 [[test]]
 name = "desktop"

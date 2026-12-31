@@ -69,6 +69,18 @@ pub struct Sessions {
 /// two; what else means this computer is refused by the gate.
 const LOCAL: [&str; 2] = ["http://localhost*", "http://127.0.0.1*"];
 
+#[derive(Debug, PartialEq, Eq)]
+enum Judged {
+    Goes,
+    Refused,
+    Waits(Held),
+}
+
+/// Its method and its address.
+fn request_of(params: &Value) -> (&str, &str) {
+    (params["request"]["method"].as_str().unwrap_or("?"), params["request"]["url"].as_str().unwrap_or_default())
+}
+
 fn is_write(method: &str) -> bool {
     !matches!(method, "GET" | "HEAD" | "OPTIONS")
 }
@@ -251,42 +263,14 @@ impl WinTab {
 
     fn paused(self: &Arc<Self>, session: &str, params: &Value) {
         let Some(request) = params["requestId"].as_str() else { return };
-        let (method, url) = (params["request"]["method"].as_str().unwrap_or("?"), params["request"]["url"].as_str());
-        let is_document = params["resourceType"] == "Document";
+        let (method, address) = request_of(params);
+        let open = self.state().url;
+        let has_port = |port| self.engine.upgrade().is_some_and(|engine| engine.has_local(&self.thread, port));
         let mut sessions = self.sessions.lock();
-        let frame = params["frameId"].as_str().unwrap_or_default();
-        let is_page = is_document && session.is_empty() && (sessions.main.is_empty() || sessions.main == frame);
-        let address = url.unwrap_or_default();
-        let is_led_well = params["redirectedRequestId"].as_str().filter(|_| is_page).is_none_or(|before| {
-            let from = if sessions.visit.0 == before { sessions.visit.1.as_str() } else { "" };
-            may_redirect(from, address)
-        });
-        let is_ours = local_port(address).is_none_or(|port| {
-            let has_port = self.engine.upgrade().is_some_and(|engine| engine.has_local(&self.thread, port));
-            // Frames of other sites and service workers have a session of their own: neither is of the page.
-            let open = self.state().url;
-            let asks = [open.as_str(), sessions.visit.1.as_str()];
-            let asks = if session.is_empty() { &asks[..] } else { &[] };
-            may_ask_here(has_port, is_page, asks, address)
-        });
-        // The event of the window comes when the request is already on its way.
-        if !is_led_well || !is_ours {
-            if is_page {
-                sessions.refused = address.into();
-            }
-            return self.refuse(session, request);
-        }
-        if is_page {
-            sessions.visit = (request.into(), address.into());
-            sessions.refused.clear();
-        }
-        let what = if sessions.hold.writes && is_write(method) {
-            if is_document { Held::Form } else { Held::Script }
-        } else if sessions.hold.visits && is_page {
-            if is_write(method) { Held::Form } else { Held::Visit }
-        } else {
-            drop(self.cdp.call(session, "Fetch.continueRequest", json!({ "requestId": request })));
-            return;
+        let what = match sessions.judge(session, params, &open, has_port) {
+            Judged::Goes => return drop(self.cdp.call(session, "Fetch.continueRequest", json!({ "requestId": request }))),
+            Judged::Refused => return self.refuse(session, request),
+            Judged::Waits(what) => what,
         };
         sessions.last += 1;
         let id = sessions.last;
@@ -324,6 +308,43 @@ impl WinTab {
 }
 
 impl Sessions {
+    /// What becomes of the request that `Fetch.requestPaused` tells about. `open` is the page that is there now, `has_port` whether
+    /// the chat of the tab may have this port of this computer.
+    fn judge(&mut self, session: &str, params: &Value, open: &str, has_port: impl Fn(u16) -> bool) -> Judged {
+        let (method, address) = request_of(params);
+        let is_document = params["resourceType"] == "Document";
+        let frame = params["frameId"].as_str().unwrap_or_default();
+        let is_page = is_document && session.is_empty() && (self.main.is_empty() || self.main == frame);
+        let is_led_well = params["redirectedRequestId"].as_str().filter(|_| is_page).is_none_or(|before| {
+            let from = if self.visit.0 == before { self.visit.1.as_str() } else { "" };
+            may_redirect(from, address)
+        });
+        let is_ours = local_port(address).is_none_or(|port| {
+            // Frames of other sites and service workers have a session of their own: neither is of the page.
+            let asks = [open, self.visit.1.as_str()];
+            let asks = if session.is_empty() { &asks[..] } else { &[] };
+            may_ask_here(has_port(port), is_page, asks, address)
+        });
+        // The event of the window comes when the request is already on its way.
+        if !is_led_well || !is_ours {
+            if is_page {
+                self.refused = address.into();
+            }
+            return Judged::Refused;
+        }
+        if is_page {
+            self.visit = (params["requestId"].as_str().unwrap_or_default().into(), address.into());
+            self.refused.clear();
+        }
+        if self.hold.writes && is_write(method) {
+            Judged::Waits(if is_document { Held::Form } else { Held::Script })
+        } else if self.hold.visits && is_page {
+            Judged::Waits(if is_write(method) { Held::Form } else { Held::Visit })
+        } else {
+            Judged::Goes
+        }
+    }
+
     /// Everything that waits, for one who did not hear it.
     pub fn waiting(&self) -> impl Iterator<Item = TabEvent> {
         self.waiting.iter().map(|(id, waits)| waits.event(*id))
@@ -333,5 +354,83 @@ impl Sessions {
 impl Waits {
     fn event(&self, id: u64) -> TabEvent {
         TabEvent::Held { id, what: self.what, method: self.method.clone(), url: self.url.clone() }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const EVIL: &str = "http://evil.test/";
+    const LOCAL: &str = "http://localhost:3000/";
+
+    /// As the browser would tell of it. `kind` is `Document` for a page or a frame.
+    fn asks(id: &str, frame: &str, kind: &str, method: &str, url: &str) -> Value {
+        json!({ "requestId": id, "frameId": frame, "resourceType": kind, "request": { "method": method, "url": url } })
+    }
+
+    fn led(before: &str, mut event: Value) -> Value {
+        event["redirectedRequestId"] = before.into();
+        event
+    }
+
+    fn sessions(main: &str, visits: bool, writes: bool) -> Sessions {
+        Sessions { main: main.into(), hold: Hold { visits, writes }, ..Sessions::default() }
+    }
+
+    #[test]
+    fn a_page_whose_frame_is_not_known_yet_makes_visits() {
+        let first = asks("1", "new", "Document", "GET", "http://shop.test/");
+        // A new window begins like this: it is another frame than before, and the browser was not asked yet which.
+        assert_eq!(sessions("", true, false).judge("", &first, "about:blank", |_| false), Judged::Waits(Held::Visit));
+        // What it would be if the frame before were still taken for the page: it would go.
+        assert_eq!(sessions("old", true, false).judge("", &first, "about:blank", |_| false), Judged::Goes);
+        // And where it may be led is looked at from the first request on.
+        let mut new = sessions("", false, false);
+        assert_eq!(new.judge("", &asks("1", "new", "Document", "GET", EVIL), "about:blank", |_| true), Judged::Goes);
+        let on = led("1", asks("2", "new", "Document", "GET", LOCAL));
+        assert_eq!(new.judge("", &on, "about:blank", |_| true), Judged::Refused);
+    }
+
+    #[test]
+    fn a_page_of_this_computer_is_reached_from_its_own_chat_only() {
+        let visit = asks("1", "f", "Document", "GET", LOCAL);
+        // The same request from two chats: only the ports of the chat are different.
+        assert_eq!(sessions("f", false, false).judge("", &visit, "about:blank", |port| port == 3000), Judged::Goes);
+        for others in [None, Some(3001)] {
+            let mut other = sessions("f", false, false);
+            assert_eq!(other.judge("", &visit, "about:blank", |port| Some(port) == others), Judged::Refused);
+            assert_eq!(other.refused, LOCAL);
+        }
+        let script = asks("2", "f", "XHR", "GET", LOCAL);
+        for (session, open, may_go) in [("", LOCAL, true), ("", EVIL, false), ("", "about:blank", false), ("s", LOCAL, false)] {
+            let is = sessions("f", false, false).judge(session, &script, open, |_| true);
+            assert_eq!(is == Judged::Goes, may_go, "{session:?} {open}");
+            // The page has gone, or another chat has the port now.
+            assert_eq!(sessions("f", false, false).judge(session, &script, open, |_| false), Judged::Refused);
+        }
+        // A frame is no visit: an internet page around it does not open the door.
+        let frame = asks("3", "inner", "Document", "GET", LOCAL);
+        assert_eq!(sessions("f", false, false).judge("", &frame, EVIL, |_| true), Judged::Refused);
+    }
+
+    #[test]
+    fn what_is_held_and_what_goes() {
+        for (kind, method, visits, writes, is) in [
+            ("Document", "GET", false, false, Judged::Goes),
+            ("Document", "GET", true, false, Judged::Waits(Held::Visit)),
+            ("Document", "GET", false, true, Judged::Goes),
+            ("Document", "POST", true, false, Judged::Waits(Held::Form)),
+            ("Document", "POST", false, true, Judged::Waits(Held::Form)),
+            ("XHR", "GET", true, true, Judged::Goes),
+            ("XHR", "OPTIONS", true, true, Judged::Goes),
+            ("XHR", "POST", true, false, Judged::Goes),
+            ("XHR", "POST", false, true, Judged::Waits(Held::Script)),
+            ("Ping", "POST", false, true, Judged::Waits(Held::Script)),
+            ("XHR", "SOMETHING", false, true, Judged::Waits(Held::Script)),
+        ] {
+            let event = asks("1", "f", kind, method, "http://shop.test/");
+            assert_eq!(sessions("f", visits, writes).judge("", &event, EVIL, |_| false), is, "{kind} {method} {visits} {writes}");
+        }
     }
 }

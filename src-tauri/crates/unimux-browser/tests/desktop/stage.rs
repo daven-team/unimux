@@ -32,7 +32,13 @@ pub struct Stage {
     pub window: isize,
 }
 
+/// How often the keyboard was taken from the window of the app, also when it came back at once.
+pub static LOST_KEYS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
 unsafe extern "system" fn procedure(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    if message == WM_KILLFOCUS {
+        LOST_KEYS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
     // SAFETY: the message as it came.
     unsafe { DefWindowProcW(window, message, w, l) }
 }

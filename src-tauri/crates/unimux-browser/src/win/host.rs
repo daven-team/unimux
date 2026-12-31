@@ -141,21 +141,30 @@ fn region(width: i32, height: i32, radius: i32, holes: &[[i32; 4]]) -> Option<HR
 
 /// Without it the mouse passes the page and the keys do not reach it. What an agent does through the browser itself still works.
 pub fn give_mouse(window: HWND, to_user: bool) {
+    // SAFETY: our own window.
+    unsafe { _ = EnableWindow(window, to_user) };
+    // Only now: Windows gives the keyboard to nothing inside a window that is not enabled, so the page cannot take it again.
     if !to_user {
         leave(window);
     }
-    // SAFETY: our own window.
-    unsafe { _ = EnableWindow(window, to_user) };
 }
 
 /// The keyboard goes back to the app, if the page has it.
 pub fn leave(window: HWND) {
     // SAFETY: queries about our own window and its parent, on their thread.
     unsafe {
-        let has = GetFocus();
-        if !has.is_invalid() && (has == window || IsChild(window, has).as_bool()) {
+        if has_keys(window) {
             _ = SetFocus(GetParent(window).ok());
         }
+    }
+}
+
+/// Whether the keyboard is in the page.
+fn has_keys(window: HWND) -> bool {
+    // SAFETY: queries about our own window, on its thread.
+    unsafe {
+        let has = GetFocus();
+        !has.is_invalid() && (has == window || IsChild(window, has).as_bool())
     }
 }
 

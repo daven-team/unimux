@@ -62,6 +62,8 @@ pub struct Testing {
     pub is_unchecked: bool,
     /// Instead of [`crate::limits::HELD`].
     pub held: Option<Duration>,
+    /// The permissions pages asked for: the kind, and what the request says after our answer.
+    pub asked: Arc<Mutex<Vec<(i32, i32)>>>,
 }
 
 /// How long a browser that just ended may keep its folder.
@@ -266,7 +268,19 @@ fn dress(
         let core = unsafe { controller.CoreWebView2()? };
         inner.remember(&core)?;
         lock::settings(&core, &inner.options.folders.profile().join("downloads"))?;
-        lock::refuse(&core)?;
+        #[cfg(any(test, feature = "testing"))]
+        let asked = {
+            let list = inner.options.testing.asked.clone();
+            move |args: &ICoreWebView2PermissionRequestedEventArgs| {
+                let (mut kind, mut state) = Default::default();
+                // SAFETY: the live request.
+                let is = unsafe { args.PermissionKind(&mut kind).and_then(|()| args.State(&mut state)) };
+                list.lock().push(is.map_or((-1, -1), |()| (kind.0, state.0)));
+            }
+        };
+        #[cfg(not(any(test, feature = "testing")))]
+        let asked = |_: &ICoreWebView2PermissionRequestedEventArgs| {};
+        lock::refuse(&core, asked)?;
         lock::navigation(&core, &tab)?;
         lock::doings(&core, &tab)?;
         lock::keys(&controller, &tab)?;

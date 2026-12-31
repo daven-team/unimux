@@ -11,6 +11,10 @@ use unimux_browser::error::BrowserError;
 use unimux_browser::gate::Why;
 use unimux_browser::limits::{TABS_BY_PAGE, TABS_OF_CHAT};
 use unimux_browser::{Engine, Held, Hold, Keys, Place, Tab, TabEvent};
+use webview2_com::Microsoft::Web::WebView2::Win32::{
+    COREWEBVIEW2_PERMISSION_KIND_GEOLOCATION, COREWEBVIEW2_PERMISSION_KIND_MICROPHONE,
+    COREWEBVIEW2_PERMISSION_KIND_NOTIFICATIONS, COREWEBVIEW2_PERMISSION_STATE_DENY,
+};
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
 use windows::Win32::Graphics::Gdi::ClientToScreen;
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetFocus, IsWindowEnabled, SetFocus, VK_F5};
@@ -18,7 +22,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     EnumChildWindows, GW_CHILD, GetClassNameW, GetWindow, IsChild, IsWindowVisible, PostMessageW, WM_KEYDOWN, WindowFromPoint,
 };
 
-use super::stage::{Check, Own, Page, Stage, next, run_in, windows_here};
+use super::stage::{Check, LOST_KEYS, Own, Page, Stage, next, run_in, windows_here};
 use crate::web::{EVIL, FILE, REDIRECTS, SHOP};
 
 macro_rules! checks {
@@ -401,7 +405,8 @@ async fn an_address_that_is_not_of_the_web_does_not_open(stage: Stage) {
 }
 
 async fn a_page_opens_no_window_of_the_system(stage: Stage) {
-    let own = stage.own();
+    let asked = Arc::<parking_lot::Mutex<Vec<(i32, i32)>>>::default();
+    let own = stage.own_with(|options| options.testing.asked = asked.clone());
     let page = own.tab().await;
     page.0.place(Some(whole()));
     page.go("http://shop.test/files").await;
@@ -431,6 +436,16 @@ async fn a_page_opens_no_window_of_the_system(stage: Stage) {
         has_told |= event.method == "Page.fileChooserOpened";
     }
     assert!(has_told, "the page asked for a file");
+    // The refusals above are ours: the browser asked, and heard no.
+    let asked = asked.lock().clone();
+    println!("  permissions asked for and the answers: {asked:?}");
+    let kinds = [
+        COREWEBVIEW2_PERMISSION_KIND_MICROPHONE,
+        COREWEBVIEW2_PERMISSION_KIND_GEOLOCATION,
+        COREWEBVIEW2_PERMISSION_KIND_NOTIFICATIONS,
+    ];
+    assert!(kinds.iter().all(|kind| asked.iter().any(|one| one.0 == kind.0)), "{asked:?}");
+    assert!(asked.iter().all(|one| one.1 == COREWEBVIEW2_PERMISSION_STATE_DENY.0), "{asked:?}");
     own.end().await;
 }
 
@@ -985,20 +1000,46 @@ async fn a_page_does_not_take_the_keyboard(stage: Stage) {
     let has = move || unsafe { GetFocus().0 as isize == window };
     stage.there(move || _ = unsafe { SetFocus(Some(HWND(window as *mut _))) }).await;
     assert!(stage.there(has).await, "the desktop of the check has a keyboard");
+    // Also when it would come back at once.
+    let lost = || LOST_KEYS.load(std::sync::atomic::Ordering::SeqCst);
+    let before = lost();
     page.go("http://shop.test/").await;
     page.run("{ const i = document.createElement('input'); document.body.append(i); i.focus(); window.focus(); }").await;
     page.click("input").await;
     types(&page, "a").await;
     page.call("Page.bringToFront", json!({})).await;
+    page.run("window.w = open('/dialogs', 'p'), 1").await;
+    pause(500).await;
+    page.run("w.focus(), w.close(), 1").await;
     pause(300).await;
     assert!(stage.there(has).await, "the page took it");
+    // What a page would have to do. The same step works as soon as the page is the user's: only the lock is in the way.
+    let take = move || unsafe {
+        let page = GetWindow(HWND(window as *mut _), GW_CHILD).unwrap();
+        _ = SetFocus(GetWindow(page, GW_CHILD).ok());
+        GetFocus().0 as isize == window
+    };
+    assert!(stage.there(take).await, "the page could take it");
+    assert_eq!(lost(), before, "for a moment");
+    page.0.give_mouse(true);
+    assert!(!stage.there(take).await, "nothing would have been seen");
+    assert!(lost() > before);
+    page.0.give_mouse(false);
+    pause(300).await;
+    assert!(stage.there(has).await, "and it comes back with the page");
+    // The user's own way in, taken back while the browser is still on it.
+    for wait in 0..12 {
+        page.0.give_mouse(true);
+        page.0.focus(false);
+        pause(wait).await;
+        page.0.give_mouse(false);
+        pause(150).await;
+        assert!(stage.there(has).await, "after {wait} ms");
+    }
     page.0.give_mouse(true);
     page.0.focus(false);
     pause(300).await;
     assert!(!stage.there(has).await, "the user gave it to the page");
-    page.0.give_mouse(false);
-    pause(300).await;
-    assert!(stage.there(has).await, "and it comes back with the page");
     own.end().await;
 }
 
