@@ -8,9 +8,9 @@
 //!   the start of the new `unimux.exe` once the files are in place, the 1.1.x file signals (`heartbeat`, `abort`,
 //!   `installer-done`, `ready`) and the timeout. When WebView2 cannot start or the page never loads, the update still
 //!   installs and the new app still starts; the window only shows the state;
-//! - shows one frameless 440x200 window labelled `update-window` with its own WebView2 data folder, loading the unchanged
-//!   `resources/update-splash` page (copied into the frontend by vite.config.tauri.ts) with the unchanged `window.updateSplash`
-//!   contract (an initialization script maps it onto the three `update_splash_*` commands and the `update-splash:state` event).
+//! - shows one frameless window ([`SIZE`]) labelled `update-window` with its own WebView2 data folder, loading the
+//!   `resources/update-splash` page (copied into the frontend by vite.config.tauri.ts) with the `window.updateSplash` contract
+//!   of 1.1.4 (an initialization script maps it onto the three `update_splash_*` commands and the `update-splash:state` event).
 //!   The window is never always-on-top and never takes the focus: shown inactive, the taskbar button flashes (PLAN.md U2);
 //! - after the timeout card it keeps supervising the installer and still starts the new app (1.1.4's electron-updater ran the
 //!   installer with `--force-run`, independent of the splash); closing that card while work is left only hides the window;
@@ -41,6 +41,8 @@ use unimux_update::window::{
 
 pub const LABEL: &str = "update-window";
 const EVENT: &str = "update-splash:state";
+/// Of the update window and of the startup check, which show one page.
+pub(crate) const SIZE: (f64, f64) = (420.0, 412.0);
 const TICK: Duration = Duration::from_millis(250);
 const SIZE_EVERY_MS: f64 = 1000.0;
 const HEARTBEAT_EVERY_MS: f64 = 1000.0;
@@ -603,7 +605,8 @@ impl UpdateWindow {
                     bundle_swap::complete(plan, &RealSwapOps, &|line| self.swap_note(plan, line));
                 }
                 self.ui.lock().stage = UpdateStage::Done;
-                self.push(UpdateStage::Done, 100.0, &strings.done, &[]);
+                let line = config.line(UpdateStage::Done, None);
+                self.push(UpdateStage::Done, 100.0, &strings.done, &[("hint", json!(line))]);
                 std::thread::sleep(FINISH_DELAY);
                 self.cleanup_and_exit();
                 return;
@@ -679,7 +682,7 @@ impl UpdateWindow {
                     _ => &strings.done,
                 },
             };
-            self.push(progress.stage, progress.percent, message, &[]);
+            self.push(progress.stage, progress.percent, message, &[("hint", json!(config.line(progress.stage, progress.note)))]);
         }
     }
 
@@ -794,7 +797,7 @@ fn create_window(app: &AppHandle, win: &Arc<UpdateWindow>) -> tauri::Result<()> 
     let page = win.clone();
     let mut builder = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("update-splash/index.html".into()))
         .title("unimux")
-        .inner_size(440.0, 200.0)
+        .inner_size(SIZE.0, SIZE.1)
         .resizable(false)
         .maximizable(false)
         .minimizable(true)

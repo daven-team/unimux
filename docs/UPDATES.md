@@ -29,6 +29,8 @@ If a newer release appears before the installer starts, the window follows the n
 
 The app reads `latest.json` of the latest GitHub release and downloads the package for your system. While it arrives, the package is checked against its signature (minisign), made with the project's release key whose public half is built into the app; a package that does not match is never installed. The update window, a copy of the app's runtime started outside the install folder, shows the progress, waits until the app has quit, installs and starts the new version.
 
+The window tells the update as a small scene: three plush faces take in the parts of the new logo while they download, the old logo goes when unimux has closed, and they put the new one together while the installer works. The words under it say the same. A download shows its percentage; what the installer has done is an estimate from its files, so it is a line without a number. When something takes long, the window says what it waits for (the faces may fall asleep, one always stays awake), and when an update fails, the parts stay where they were and a button starts unimux. With **reduced motion** in the settings of the system nothing moves, and the picture says the same.
+
 ## Windows
 
 The update window runs the downloaded `unimux-Setup-<version>.exe` silently into the folder the app is installed in. Shortcuts, the taskbar pin and the "Open in unimux" entries keep working, and the data in `%APPDATA%\unimux` is never touched.
