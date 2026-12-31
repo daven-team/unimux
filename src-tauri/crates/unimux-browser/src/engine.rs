@@ -18,6 +18,7 @@ pub trait Engine: Send + Sync {
     /// The tabs of other chats do not reach them, and a page that is not allowed any more is closed (`about:blank`).
     fn local_pages(&self, thread: &str, ports: &[u16]);
     /// Closes every tab of the chat that there is, also those that nobody heard of, and those that are only on their way.
+    /// The pages of this computer that it was allowed go too: what goes on there is cut ([`Engine::local_pages`]).
     fn close_chat(&self, thread: &str);
     /// Closes every tab and takes away the data folder of the pages: cookies, sign-ins, files.
     fn clear(&self) -> BoxFuture<'static, Result<(), BrowserError>>;

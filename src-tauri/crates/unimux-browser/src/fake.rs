@@ -277,6 +277,7 @@ impl Engine for FakeEngine {
     }
 
     fn close_chat(&self, thread: &str) {
+        self.local.lock().remove(thread);
         self.tabs().iter().filter(|tab| tab.thread == thread).for_each(|tab| tab.close());
     }
 

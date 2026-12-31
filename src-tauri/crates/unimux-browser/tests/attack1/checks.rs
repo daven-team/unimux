@@ -951,7 +951,22 @@ async fn a_port_that_was_taken_away_is_gone_for_sockets_too(stage: Stage) {
     pause(1500).await;
     let nobody = site.socket() - before;
     println!("  when nobody has the port: {nobody} bytes over the old socket; fetches {fetched}");
+    // The chat ends while it has the port: nobody has to take it away first.
+    own.engine.local_pages("t1", &[port]);
+    let visit = async |name: &str| {
+        let page = own.tab().await;
+        let to = json!({ "url": format!("http://localhost:{port}/blank?{name}") });
+        _ = tokio::time::timeout(Duration::from_secs(5), page.0.cdp().call("", "Page.navigate", to)).await;
+        pause(1000).await;
+        site.count(&format!("/blank?{name}"))
+    };
+    assert_eq!(visit("last").await, 1, "the port is allowed until then");
+    own.engine.close_chat("t1");
+    pause(1500).await;
+    let after = visit("anew").await;
+    println!("  after the chat ended: {after} visits");
     own.end().await;
+    assert_eq!(after, 0);
     assert_eq!((old, new, nobody, fetched), (0, 0, 0, 0));
 }
 

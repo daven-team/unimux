@@ -927,6 +927,10 @@ impl Engine for WinEngine {
         for known in self.0.tabs.lock().values_mut().filter(|known| known.thread == thread) {
             known.is_over = true;
         }
+        self.0.local.lock().remove(thread);
+        if let Some(gate) = &*self.0.gate.lock() {
+            gate.allow_local(thread, &[]);
+        }
         let (engine, thread) = (self.0.id, thread.to_string());
         (self.0.options.ui)(Box::new(move || pages_of(engine, Some(&thread)).iter().for_each(|tab| close(tab.id))));
     }
