@@ -540,7 +540,11 @@ impl Sessions {
     /// the chat of the tab may have this port of this computer.
     fn judge(&mut self, session: &str, params: &Value, open: &str, has_port: impl Fn(u16) -> bool) -> Judged {
         let (method, address) = request_of(params);
-        if self.is_leaving && address != "about:blank" {
+        if self.is_leaving {
+            // We lead it there.
+            if address == "about:blank" {
+                return Judged::Goes;
+            }
             self.late += 1;
             return Judged::Refused;
         }
@@ -687,10 +691,7 @@ mod tests {
             for kind in ["Document", "XHR"] {
                 assert_eq!(page.judge("", &asks("1", "f", kind, "GET", EVIL), EVIL, |_| true), Judged::Refused);
             }
-            assert_eq!(
-                page.judge("", &asks("1", "f", "Document", "GET", "about:blank"), EVIL, |_| true) == Judged::Refused,
-                false
-            );
+            assert_eq!(page.judge("", &asks("1", "f", "Document", "GET", "about:blank"), EVIL, |_| true), Judged::Goes);
         }
     }
 
