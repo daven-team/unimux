@@ -156,7 +156,11 @@ mod tests {
             assert!(!may_open_socket(&head(origin, more), &host, 3000), "{origin}{more}");
         }
         assert!(!may_open_socket(&head(own, ""), &host, 3001), "another port than the tunnel's");
-        assert!(!may_open_socket(b"POST / HTTP/1.1\r\nHost: localhost:3000\r\nOrigin: http://localhost:3000\r\nUpgrade: websocket\r\n\r\n", &host, 3000));
+        assert!(!may_open_socket(
+            b"POST / HTTP/1.1\r\nHost: localhost:3000\r\nOrigin: http://localhost:3000\r\nUpgrade: websocket\r\n\r\n",
+            &host,
+            3000
+        ));
         // What an encrypted page begins with.
         assert!(!may_open_socket(b"\x16\x03\x01\x02\x00\x01", &host, 3000));
         let usual = b"GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nUpgrade: WebSocket\r\nOrigin: http://127.0.0.1\r\n\r\n";

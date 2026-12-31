@@ -211,8 +211,7 @@ fn listen() -> io::Result<TcpListener> {
         use windows::Win32::Networking::WinSock::{SO_EXCLUSIVEADDRUSE, SOCKET, SOL_SOCKET, setsockopt};
         let on = 1i32.to_ne_bytes();
         // SAFETY: a live socket and a value of the size the option has.
-        let code =
-            unsafe { setsockopt(SOCKET(socket.as_raw_socket() as usize), SOL_SOCKET, SO_EXCLUSIVEADDRUSE, Some(&on)) };
+        let code = unsafe { setsockopt(SOCKET(socket.as_raw_socket() as usize), SOL_SOCKET, SO_EXCLUSIVEADDRUSE, Some(&on)) };
         if code != 0 {
             return Err(io::Error::last_os_error());
         }

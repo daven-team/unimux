@@ -44,7 +44,8 @@ impl Target {
         }
         let port = match (*method == Method::CONNECT, uri.scheme_str()) {
             (true, None) => authority.port_u16()?,
-            (false, Some("http")) if authority.port().is_some() => authority.port_u16()?,
+            // A number that is too large is no missing one, though the library says so.
+            (false, Some("http")) if authority.as_str() != authority.host() => authority.port_u16()?,
             (false, Some("http")) => 80,
             _ => return None,
         };
