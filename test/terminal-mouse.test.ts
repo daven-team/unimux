@@ -195,6 +195,20 @@ describe('a terminal the user scrolled up in', () => {
     stop();
   });
 
+  it('does not take the empty rows below the prompt of a terminal that grew for new lines', async () => {
+    const e = open('a');
+    await print(e, lines(200));
+    scroll(e, -60);
+    await settled();
+    await print(e, lines(7));
+    await print(e, '\r\n'.repeat(e.term.rows) + '\x1b[H\x1b[Jprompt>');
+    await settled();
+    const buffer = e.term.buffer.active;
+    expect(buffer.cursorY).toBe(0);
+    // Only the lines up to the prompt count, not the screen below it.
+    expect(terminals.linesBelow('a')).toBe(buffer.baseY - 200);
+  });
+
   it('says nothing of a program on its full screen', async () => {
     const e = open('a');
     await print(e, lines(200));

@@ -914,6 +914,7 @@ class TerminalManager {
       this.post(typed ? { t: 'write', id: cellId, data: d } : { t: 'write', id: cellId, data: d, reply: true });
     });
     term.onScroll(() => this.scrolled(entry));
+    term.onResize(() => this.scrolled(entry));
     // Binary data is a mouse report in the X10 encoding: a terminal reply.
     term.onBinary((d) => entry.replaying === 0 && this.post({ t: 'write', id: cellId, data: d, reply: true }));
 
@@ -2180,7 +2181,11 @@ class TerminalManager {
   }
 
   scrollToEnd(cellId: string): void {
-    this.entries.get(cellId)?.term.scrollToBottom();
+    const term = this.entries.get(cellId)?.term;
+    // xterm scrolls from where its scrollbar is, which after a resize of a terminal scrolled up is some rows off: the first
+    // scroll can stop short of the end and sets it right, the second one gets there.
+    term?.scrollToBottom();
+    term?.scrollToBottom();
   }
 
   /** xterm tells of every line that scrolls: they are looked at together, and only in a terminal that is on screen. */
@@ -2192,14 +2197,19 @@ class TerminalManager {
   private checkEnd(e: Entry): void {
     if (this.entries.get(e.id) !== e) return;
     const buffer = e.term.buffer.active;
-    const isUp = buffer.type === 'normal' && buffer.viewportY < buffer.baseY && e.replaying === 0;
-    if (!isUp) {
+    // The end is the last row with something in it: a terminal that grew has empty rows below its prompt.
+    let end = buffer.baseY + e.term.rows - 1;
+    let isUp = buffer.type === 'normal' && buffer.viewportY < buffer.baseY && e.replaying === 0;
+    while (isUp && end > buffer.baseY + buffer.cursorY && !buffer.getLine(end)?.translateToString(true)) end--;
+    isUp &&= end >= buffer.viewportY + e.term.rows;
+    if (isUp) e.leftAt ??= e.term.registerMarker(end - buffer.baseY - buffer.cursorY);
+    else {
       e.leftAt?.dispose();
       e.leftAt = undefined;
-    } else e.leftAt ??= e.term.registerMarker(e.term.rows - 1 - buffer.cursorY);
+    }
     const last = e.leftAt?.line ?? -1;
     // The line it was left at is gone from the history: more than there is room for.
-    const lines = isUp ? (last < 0 ? buffer.length : Math.max(0, buffer.baseY + e.term.rows - 1 - last)) : null;
+    const lines = isUp ? (last < 0 ? buffer.length : Math.max(0, end - last)) : null;
     if (lines === (e.linesBelow ?? null)) return;
     e.linesBelow = lines;
     for (const l of this.scrollListeners) l(e.id);
