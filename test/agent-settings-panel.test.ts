@@ -203,7 +203,7 @@ describe('the agent of the user', () => {
     expect(shownRows()).toEqual({
       Work: ['Model: Default model', 'Permissions: Asks', 'At the limit: Asks'],
       'Who it is': ['Name and look', 'Instructions', 'Skills: 1', 'First tasks: 2'],
-      'Day to day': ['Automations: 1', 'Voice: Default', 'Notifications', 'Show results of threads', 'Usage, 30 days: 1.2M'],
+      'Day to day': ['Automations: 1', 'Files', 'Voice: Default', 'Notifications', 'Show results of threads', 'Usage, 30 days: 1.2M'],
       'This chat': ['More'],
     });
     expect(q('agent-panel').querySelector('.ui-button--primary')).toBeNull();
@@ -869,7 +869,7 @@ describe('the pages of the panel', () => {
     await click(q('agent-panel-bell'));
     expect(prefs(key)).toEqual({ speaker: 'm2', onLimit: 'resume', isQuiet: true });
     const rows = shownRows();
-    expect([rows.Work[2], rows['Day to day'][1]]).toEqual(['At the limit: Auto-resumes', 'Voice: Male 1']);
+    expect([rows.Work[2], rows['Day to day'][2]]).toEqual(['At the limit: Auto-resumes', 'Voice: Male 1']);
     await click(q('agent-panel-bell'));
     await go('voice');
     await click(q('agent-panel-voice-default'));

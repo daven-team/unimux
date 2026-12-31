@@ -6,6 +6,7 @@ import { ProviderIcon } from '../../../components/ProviderIcons';
 import { IconButton } from '../../IconButton';
 import { Meter } from '../../Meter';
 import { Ring, UsedRing } from '../../Ring';
+import { autoTone } from '../../ringGeometry';
 import type { Tone } from '../../types';
 import type { GallerySection } from '../types';
 
@@ -59,6 +60,11 @@ function RingStates() {
       {[100, 98, 64, 27, 5, 1, 0, null].map((left) => (
         <LabelledRing key={left} text={left === null ? 'not known' : `${left} % left`}>
           <Ring left={left} tone={left === null || left >= 30 ? 'provider' : left < 10 ? 'danger' : 'warning'} label={left === null ? 'not known' : `${left} % left`}><ProviderIcon provider="codex" size={18} /></Ring>
+        </LabelledRing>
+      ))}
+      {([[76, 5], [100, 100], [3, 22], [48, 0], [64, null]] as const).map(([left, inner]) => (
+        <LabelledRing key={`${left} ${inner}`} text={`${left} and ${inner ?? 'not known'}`}>
+          <Ring left={left} tone={autoTone(left) === 'neutral' ? 'provider' : autoTone(left)} inner={{ left: inner, tone: autoTone(inner) === 'neutral' ? 'provider' : autoTone(inner) }} label={`${left} % and ${inner ?? 'not known'}`}><ProviderIcon provider="claude" size={18} /></Ring>
         </LabelledRing>
       ))}
       <LabelledRing text="60, a count"><Ring size={60} left={64} tone="neutral" label="64 %" /></LabelledRing>

@@ -121,6 +121,17 @@ impl Roots {
         self
     }
 
+    /// The same without the roots on another computer, so that nothing it finds asks a server.
+    pub fn on_this_computer(mut self) -> Roots {
+        let is_near = |place: &Place| {
+            check_volume(&place.volume, &Roots::default()).is_ok()
+                && !(place.volume == Volume::Root && is_automount(&place.parts))
+        };
+        self.inside
+            .retain(|root| root.given.as_ref().is_none_or(is_near) && Place::of(&root.real).is_some_and(|real| is_near(&real)));
+        self
+    }
+
     /// Whether a root lies on `volume`: then the user works there already.
     fn use_volume(&self, volume: &Volume) -> bool {
         self.inside.iter().any(|root| {
@@ -149,6 +160,12 @@ impl Roots {
     pub fn path_for_user(&self, real: &Path) -> String {
         let from_root = |root: &Root| Some(root.given.as_ref()?.path().join(real.strip_prefix(&root.real).ok()?));
         shown_path(&self.inside.iter().rev().find_map(from_root).unwrap_or_else(|| real.to_path_buf()))
+    }
+
+    /// The deepest root that holds a real path.
+    pub(crate) fn root_of(&self, real: &Path) -> Option<&Path> {
+        let holds = self.inside.iter().map(|root| root.real.as_path()).filter(|root| real.starts_with(root));
+        holds.max_by_key(|root| root.components().count())
     }
 
     /// Whether a path as [`shown_path`] writes it lies in a root: for a text about a file, not for a decision to read it.

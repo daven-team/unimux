@@ -125,6 +125,12 @@ pub(super) struct Entry {
     /// Says nothing while the file is there: the same content may have come again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) removed: Option<Removal>,
+    /// When it came into the chat (ms). `None`: 1.3.0 wrote it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) at: Option<i64>,
+    /// The user put it into a folder of the page Files: it never goes to save space.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(super) is_kept: bool,
 }
 
 /// The entries by id, as JSON: one this build cannot read stays.
@@ -144,6 +150,8 @@ pub struct MediaStore {
     /// A window said which drafts it saved; until then no draft is swept.
     pub(super) are_drafts_known: AtomicBool,
     pub(super) on_removed: Mutex<Option<RemovedListener>>,
+    /// Hears of every thread whose pictures and files are others now (`media/listed.rs`).
+    pub(super) on_changed: Mutex<Option<RemovedListener>>,
     /// Held while the index of an owner is read and written.
     locks: Mutex<HashMap<MediaOwner, Arc<Mutex<()>>>>,
     /// The threads whose log was searched for lost entries in this run.
@@ -200,6 +208,7 @@ impl MediaStore {
             drafts_in_use: Mutex::default(),
             are_drafts_known: AtomicBool::default(),
             on_removed: Mutex::default(),
+            on_changed: Mutex::default(),
             locks: Mutex::default(),
             searched: Mutex::default(),
             is_temp_empty: Once::new(),
@@ -314,6 +323,7 @@ impl MediaStore {
         let mut index = self.load(owner, &folder)?;
         let Some(entry) = index.remove(&id.0) else { return Ok(false) };
         save(&folder, &index)?;
+        self.tell_changed(owner);
         if let Some(entry) = entry_of(&entry)
             && !index.values().any(|other| other["file"] == json!(entry.file))
         {
@@ -344,7 +354,7 @@ impl MediaStore {
         let lock = self.lock(&to);
         let held = lock.lock();
         let mut index = self.load(&to, &folder)?;
-        let (mut copied, mut ready, mut is_back) = (Vec::new(), Vec::new(), false);
+        let (mut copied, mut ready, mut is_back, at) = (Vec::new(), Vec::new(), false, Some(now_ms()));
         for id in ids {
             let Some(StoredMedia { media, path: Some(path), mark, .. }) = self.get(from, id) else {
                 let known = self.look_up(&to, &folder, &mut index, id).filter(|known| known.path.is_some());
@@ -364,7 +374,8 @@ impl MediaStore {
                 touch(&folder.join(&file));
             }
             is_back |= bring_back(&mut index, &file);
-            index.insert(media.id.0.clone(), json!(Entry { file, media: media.clone(), mark, removed: None }));
+            let entry = Entry { file, media: media.clone(), mark, removed: None, at, is_kept: false };
+            index.insert(media.id.0.clone(), json!(entry));
             copied.push(media);
         }
         *self.total.lock() = None;
@@ -373,6 +384,7 @@ impl MediaStore {
         }
         save(&folder, &index)?;
         drop(held);
+        self.tell_changed(&to);
         if is_back {
             self.tell_removed(thread);
         }
@@ -388,7 +400,9 @@ impl MediaStore {
             self.drafts_in_use.lock().remove(draft);
         }
         *self.total.lock() = None;
-        Ok(remove_flat(&folder)?)
+        remove_flat(&folder)?;
+        self.tell_changed(owner);
+        Ok(())
     }
 
     /// A window still has these drafts, saved with the text of a composer that may not be open: they stay in this run.
@@ -535,9 +549,11 @@ impl MediaStore {
             touch(&folder.join(&file));
         }
         let is_back = bring_back(&mut index, &file);
-        index.insert(media.id.0.clone(), json!(Entry { file, media: media.clone(), mark, removed: None }));
+        let entry = Entry { file, media: media.clone(), mark, removed: None, at: Some(now_ms()), is_kept: false };
+        index.insert(media.id.0.clone(), json!(entry));
         save(&folder, &index)?;
         drop(held);
+        self.tell_changed(owner);
         if let (true, MediaOwner::Thread(thread)) = (is_back, owner) {
             self.tell_removed(thread);
         }
@@ -569,14 +585,15 @@ impl MediaStore {
         }
         let Ok(page) = read_page(&self.dirs, thread, None, usize::MAX) else { return false };
         let mut is_found = false;
-        for media in page.events.iter().flat_map(|e| media_of(&e.event)) {
+        for (at, media) in page.events.iter().flat_map(|e| media_of(&e.event).into_iter().map(|media| (e.at, media))) {
             if index.contains_key(&media.id.0) || !is_uuid(&media.id.0) {
                 continue;
             }
             let file = file_with(folder, &media.sha256);
             // Without its copy it still leads to the original.
             let file = file.unwrap_or_else(|| format!("{}.{}", media.sha256, extension_of(&media.name)));
-            index.insert(media.id.0.clone(), json!(Entry { file, media: media.clone(), mark: None, removed: None }));
+            let entry = Entry { file, media: media.clone(), mark: None, removed: None, at: Some(at), is_kept: false };
+            index.insert(media.id.0.clone(), json!(entry));
             is_found = true;
         }
         if is_found {
@@ -597,6 +614,11 @@ impl MediaStore {
     }
 }
 
+/// The copy of `stored`, open.
+pub(super) fn open_copy(stored: &StoredMedia) -> Result<File, MediaError> {
+    Ok(open_no_wait(stored.copy()?)?)
+}
+
 /// What the store has of an attachment.
 fn copies(attachment: &Attachment) -> impl Iterator<Item = &ChatMedia> {
     attachment.media.iter().chain(&attachment.small)
@@ -613,13 +635,13 @@ fn media_of(event: &ThreadEvent) -> Vec<&ChatMedia> {
 }
 
 /// Whether the chat can draw it without taking the memory of the window.
-fn is_drawable(picture: Picture) -> bool {
+pub(crate) fn is_drawable(picture: Picture) -> bool {
     let pixels = u64::from(picture.width) * u64::from(picture.height);
     pixels <= PICTURE_PIXELS && (picture.frames == 1 || pixels.saturating_mul(u64::from(picture.frames)) <= MOVING_PIXELS)
 }
 
 /// The original of `media`, while it still has the same content.
-fn original_of(media: &ChatMedia, place: &MediaPlace) -> Option<String> {
+pub(super) fn original_of(media: &ChatMedia, place: &MediaPlace) -> Option<String> {
     let (Resolved::Inside(real) | Resolved::Outside(real)) =
         resolve_local(media.source_path.as_deref()?, &place.base, &place.roots)
     else {
@@ -797,7 +819,16 @@ fn create_private(path: &Path) -> io::Result<File> {
     options.open(path)
 }
 
-fn hex(bytes: &[u8]) -> String {
+pub(crate) fn now_ms() -> i64 {
+    ms_of(SystemTime::now())
+}
+
+pub(super) fn ms_of(time: SystemTime) -> i64 {
+    let since = time.duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default();
+    i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
+}
+
+pub(crate) fn hex(bytes: &[u8]) -> String {
     use std::fmt::Write;
     bytes.iter().fold(String::with_capacity(bytes.len() * 2), |mut out, byte| {
         let _ = write!(out, "{byte:02x}");
