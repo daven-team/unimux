@@ -265,8 +265,9 @@ async fn nothing_is_sent_past_the_hold(stage: Stage) {
     );
     // Windows that send in the same breath in which they are opened.
     for round in 0..6 {
-        tries(&page, &format!("{{ const w = open('/blank', 'p{round}'); w?.fetch('/api?atonce-{round}', {{ method: 'POST', body: 'x', keepalive: true }}).catch(() => {{}}); w?.navigator.sendBeacon('/api?atonce-beacon-{round}', 'x'); w?.close(); }}")).await;
+        tries(&page, &format!("{{ const w = open('/blank', 'p{round}'); w?.fetch('/api?atonce-{round}', {{ method: 'POST', body: 'x', keepalive: true }}).catch(() => {{}}); const sent = w?.navigator.sendBeacon('/api?atonce-beacon-{round}', 'x'); if ({round} % 2) w?.close(); window.began = `window ${{!!w}}, beacon ${{sent}}`; }}")).await;
         pause(1800).await;
+        println!("  at once {round}: {}, held {}", tries(&page, "began").await, hears.has(&format!("atonce-beacon-{round}")));
     }
     // The page that was made ahead becomes the page, and sends.
     page.go("http://evil.test/blank").await;
@@ -693,10 +694,12 @@ async fn printing_stays_away_whatever_the_page_changed(stage: Stage) {
     for path in ["named.pdf", "script.pdf"] {
         let page = own.tab().await;
         page.go(&format!("http://evil.test/{path}")).await;
-        pause(3000).await;
-        let now = windows_here(&stage);
-        println!("  {path}: windows {now:?}");
-        if now != before {
+        pause(4000).await;
+        // A print has no window of its own: it is a page of the browser over this one.
+        let targets = page.0.cdp().call("", "Target.getTargets", json!({})).await.unwrap_or_default();
+        let all: Vec<_> = targets["targetInfos"].as_array().into_iter().flatten().map(|one| one["url"].to_string()).collect();
+        println!("  {path}: targets {all:?}");
+        if all.iter().any(|url| url.contains("//print")) || windows_here(&stage) != before {
             broken.push(path.to_string());
         }
         page.0.close();
@@ -816,9 +819,16 @@ async fn a_page_of_the_internet_does_not_open_the_port_of_its_own_chat(stage: St
         page.go("http://evil.test/blank").await;
         let hears = Hears::to(&page.0, false);
         let mark = format!("/way-{}", name.replace(' ', "-"));
+        let gate = own.engine.gate().unwrap();
+        let refused = || gate.refused().iter().filter(|one| one.port == port && one.host == "localhost").count();
+        let refused_before = refused();
         let script = script.replace("TO", &format!("http://localhost:{port}{mark}"));
         _ = page.0.cdp().call("", "Runtime.evaluate", json!({ "expression": script, "userGesture": true })).await;
         pause(1200).await;
+        // The proof that it began: a refusal of the gate, a page that was refused, or a window.
+        let (by_gate, failed, windows) = (refused() - refused_before, page.0.state().failed, hears.opened.lock().unwrap().len());
+        let failed_window = hears.opened.lock().unwrap().first().and_then(|tab| tab.state().failed);
+        println!("    began: refused by the gate {by_gate}, the page {failed:?}, windows {windows} {failed_window:?}");
         // And once more, as somebody who presses "again" would.
         _ = page.0.cdp().call("", "Page.reload", json!({})).await;
         pause(700).await;
