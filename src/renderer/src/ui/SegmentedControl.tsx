@@ -58,7 +58,7 @@ export function SegmentedControl<T extends string>({ value, options, onChange, a
     choose(next);
   };
   return (
-    <div role={tabs ? 'tablist' : 'radiogroup'} aria-label={ariaLabel} aria-disabled={disabled || undefined} className={cx('ui-segmented', `ui-segmented--${size}`, wrap && 'ui-segmented--wrap', fill && 'ui-segmented--fill', className)} data-testid={testId}>
+    <div role={tabs ? 'tablist' : 'radiogroup'} aria-label={ariaLabel} aria-disabled={disabled || undefined} className={cx('ui-segmented', `ui-segmented--${size}`, wrap && 'ui-segmented--wrap', fill && 'ui-segmented--fill', isIconOnly && 'ui-segmented--icons', className)} data-testid={testId}>
       {options.map((option, index) => (
         <button
           key={option.value}
