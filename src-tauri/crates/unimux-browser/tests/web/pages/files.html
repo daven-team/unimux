@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en">
+<title>Files</title>
+<a href="/file">Price list</a>
+<form method="post" action="/uploaded" enctype="multipart/form-data">
+  <label>Attachment <input name="file" type="file"></label>
+  <label>Pictures <input name="pictures" type="file" multiple></label>
+  <button>Send files</button>
+</form>
+<script>
+  // `/files?now` gives a file that nobody asked for.
+  if (location.search === '?now') location.href = '/file';
+</script>

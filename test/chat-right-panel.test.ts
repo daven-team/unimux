@@ -5,7 +5,8 @@ import { act } from 'react';
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { axeViolations, mount, press, type Mounted } from './helpers/dom';
 
-vi.mock('../src/renderer/src/features', () => ({ featureOn: () => true, useFeature: () => true, featureFlags: () => ({}), useFeatureFlags: () => ({}), loadFeatures: async () => undefined }));
+// The browser is not built yet (test/browser.test.ts has its tab).
+vi.mock('../src/renderer/src/features', () => ({ featureOn: (id: string) => id !== 'agentBrowser', useFeature: () => true, featureFlags: () => ({}), useFeatureFlags: () => ({}), loadFeatures: async () => undefined }));
 vi.mock('../src/renderer/src/terminals/TerminalManager', () => ({ terminals: new Proxy({}, { get: () => () => undefined }) }));
 
 // A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.

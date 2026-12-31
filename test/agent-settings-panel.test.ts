@@ -69,7 +69,7 @@ const shownRows = () => Object.fromEntries([...document.querySelectorAll('.ui-ro
 const routine = (id: string, agentRef: string, enabled = true) => ({
   id, name: id, enabled, target: { kind: 'agent', agentRef, projectId: 'p' }, prompt: 'x', schedule: { kind: 'daily', time: '07:30' }, timezone: 'local', nextRuns: [], lastRun: null,
 });
-const VIEWS = [['claude', 'Claude'], ['codex', 'Codex'], ['pi', 'Pi']].map(([id, displayName]) => ({ id, displayName, status: 'connected', enabled: true, signedIn: true, agentReady: true, installMethods: [], runningSessions: 0, updatable: true }));
+const VIEWS = [['claude', 'Claude'], ['codex', 'Codex'], ['pi', 'Pi']].map(([id, displayName]) => ({ id, displayName, status: 'connected', enabled: true, signedIn: true, agentReady: true, runningSessions: 0, updatable: true }));
 /** The file as it is on the disk. */
 const disk = (agentRef = OWN) => files.find((f) => f.agentRef === agentRef)!;
 const write = (agentRef: string, def: Partial<AgentDefinition>, hash: string) => { files = files.map((f) => (f.agentRef === agentRef ? { ...f, hash, def: { ...f.def, ...def } } : f)); };

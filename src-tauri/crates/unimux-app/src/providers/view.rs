@@ -33,7 +33,6 @@ pub struct ProviderView {
     /// null: not known.
     pub signed_in: Option<bool>,
     pub agent_ready: bool,
-    pub install_methods: Vec<Value>,
     pub running_sessions: usize,
     /// The live cells of every provider that runs the same program, when there are more of them (an update has to respect
     /// them all). [`build_views`] leaves it out: telling the programs apart reads the disk.
@@ -58,8 +57,6 @@ pub struct ViewInputs<'a> {
     /// Provider id -> live cells.
     pub running: &'a BTreeMap<String, usize>,
     pub providers_on: bool,
-    /// The install methods (`InstallOption` items) of a provider id.
-    pub install_options: &'a dyn Fn(&str) -> Vec<Value>,
 }
 
 #[cfg(test)]
@@ -76,11 +73,6 @@ static NO_IDS: BTreeSet<String> = BTreeSet::new();
 static NO_COUNTS: BTreeMap<String, usize> = BTreeMap::new();
 
 #[cfg(test)]
-fn no_options(_: &str) -> Vec<Value> {
-    Vec::new()
-}
-
-#[cfg(test)]
 impl ViewInputs<'static> {
     /// Nothing known and the `providers` feature off (the base of a struct update).
     pub fn empty() -> Self {
@@ -93,7 +85,6 @@ impl ViewInputs<'static> {
             signing_in: &NO_IDS,
             running: &NO_COUNTS,
             providers_on: false,
-            install_options: &no_options,
         }
     }
 }
@@ -189,7 +180,6 @@ fn view_of(i: &ViewInputs, d: &ProviderDescriptor) -> ProviderView {
         enabled,
         signed_in,
         agent_ready: gate == AgentGate::Ready,
-        install_methods: (i.install_options)(id),
         running_sessions: i.running.get(id).copied().unwrap_or(0),
         program_sessions: None,
         updatable: d.update.command.is_some() || d.update.reinstall,

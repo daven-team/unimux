@@ -6,14 +6,14 @@
   "test/contract/preload-channels.json"
  ],
  "summary": {
-  "methods": 445,
-  "invokeMethods": 391,
-  "sendMethods": 51,
+  "methods": 458,
+  "invokeMethods": 402,
+  "sendMethods": 53,
   "syncMembers": 3,
-  "channels": 411,
-  "invokeChannels": 361,
-  "sendChannels": 50,
-  "events": 79
+  "channels": 424,
+  "invokeChannels": 372,
+  "sendChannels": 52,
+  "events": 82
  },
  "ports": [
   "mc:pty-port",
@@ -265,6 +265,97 @@
    "domain": "desk",
    "methods": [
     "behaviour.set"
+   ]
+  },
+  "browser:clear": {
+   "kind": "invoke",
+   "domain": "browser",
+   "methods": [
+    "browser.clear"
+   ]
+  },
+  "browser:close": {
+   "kind": "invoke",
+   "domain": "browser",
+   "methods": [
+    "browser.close"
+   ]
+  },
+  "browser:focus": {
+   "kind": "send",
+   "domain": "browser",
+   "methods": [
+    "browser.focus"
+   ]
+  },
+  "browser:giveBack": {
+   "kind": "invoke",
+   "domain": "browser",
+   "methods": [
+    "browser.giveBack"
+   ]
+  },
+  "browser:go": {
+   "kind": "invoke",
+   "domain": "browser",
+   "methods": [
+    "browser.go"
+   ]
+  },
+  "browser:open": {
+   "kind": "invoke",
+   "domain": "browser",
+   "methods": [
+    "browser.open"
+   ]
+  },
+  "browser:place": {
+   "kind": "send",
+   "domain": "browser",
+   "methods": [
+    "browser.place"
+   ]
+  },
+  "browser:steps": {
+   "kind": "invoke",
+   "domain": "browser",
+   "methods": [
+    "browser.steps"
+   ]
+  },
+  "browser:still": {
+   "kind": "invoke",
+   "domain": "browser",
+   "methods": [
+    "browser.still"
+   ]
+  },
+  "browser:stop": {
+   "kind": "invoke",
+   "domain": "browser",
+   "methods": [
+    "browser.stop"
+   ]
+  },
+  "browser:tab": {
+   "kind": "invoke",
+   "domain": "browser",
+   "methods": [
+    "browser.tab"
+   ]
+  },
+  "browser:take": {
+   "kind": "invoke",
+   "domain": "browser",
+   "methods": [
+    "browser.take"
+   ]
+  },
+  "browser:view": {
+   "kind": "invoke",
+   "domain": "browser",
+   "methods": [
+    "browser.view"
    ]
   },
   "catalog:duplicate": {
@@ -3736,6 +3827,44 @@
    "name": "skills:changed",
    "domain": "catalog",
    "params": []
+  },
+  {
+   "name": "browser:changed",
+   "domain": "browser",
+   "params": [
+    {
+     "name": "view",
+     "type": "BrowserView",
+     "optional": false
+    }
+   ]
+  },
+  {
+   "name": "browser:focusOut",
+   "domain": "browser",
+   "params": [
+    {
+     "name": "threadId",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "back",
+     "type": "boolean",
+     "optional": false
+    }
+   ]
+  },
+  {
+   "name": "browser:flash",
+   "domain": "browser",
+   "params": [
+    {
+     "name": "threadId",
+     "type": "string",
+     "optional": false
+    }
+   ]
   },
   {
    "name": "desk:chatState",
@@ -10309,6 +10438,220 @@
    ],
    "returns": "Promise<LoggedStep[]>",
    "call": "t.invoke('control:steps', id)"
+  },
+  {
+   "path": "browser.view",
+   "kind": "invoke",
+   "channel": "browser:view",
+   "domain": "browser",
+   "params": [
+    {
+     "name": "threadId",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<BrowserView | null>",
+   "call": "t.invoke('browser:view', threadId)"
+  },
+  {
+   "path": "browser.open",
+   "kind": "invoke",
+   "channel": "browser:open",
+   "domain": "browser",
+   "params": [
+    {
+     "name": "threadId",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "address",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "newTab",
+     "type": "boolean",
+     "optional": true
+    }
+   ],
+   "returns": "Promise<BrowserView>",
+   "call": "t.invoke('browser:open', threadId, address, newTab === true)"
+  },
+  {
+   "path": "browser.go",
+   "kind": "invoke",
+   "channel": "browser:go",
+   "domain": "browser",
+   "params": [
+    {
+     "name": "threadId",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "to",
+     "type": "'back' | 'forward' | 'reload' | 'stop'",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<void>",
+   "call": "t.invoke('browser:go', threadId, to)"
+  },
+  {
+   "path": "browser.tab",
+   "kind": "invoke",
+   "channel": "browser:tab",
+   "domain": "browser",
+   "params": [
+    {
+     "name": "threadId",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "id",
+     "type": "number",
+     "optional": false
+    },
+    {
+     "name": "what",
+     "type": "'show' | 'close'",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<void>",
+   "call": "t.invoke('browser:tab', threadId, id, what)"
+  },
+  {
+   "path": "browser.place",
+   "kind": "send",
+   "channel": "browser:place",
+   "domain": "browser",
+   "params": [
+    {
+     "name": "place",
+     "type": "BrowserPlace",
+     "optional": false
+    }
+   ],
+   "returns": "void",
+   "call": "t.send('browser:place', place)"
+  },
+  {
+   "path": "browser.focus",
+   "kind": "send",
+   "channel": "browser:focus",
+   "domain": "browser",
+   "params": [
+    {
+     "name": "threadId",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "void",
+   "call": "t.send('browser:focus', threadId)"
+  },
+  {
+   "path": "browser.still",
+   "kind": "invoke",
+   "channel": "browser:still",
+   "domain": "browser",
+   "params": [
+    {
+     "name": "threadId",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<{ jpeg: Uint8Array } | null>",
+   "call": "t.invoke('browser:still', threadId)"
+  },
+  {
+   "path": "browser.take",
+   "kind": "invoke",
+   "channel": "browser:take",
+   "domain": "browser",
+   "params": [
+    {
+     "name": "threadId",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<void>",
+   "call": "t.invoke('browser:take', threadId)"
+  },
+  {
+   "path": "browser.giveBack",
+   "kind": "invoke",
+   "channel": "browser:giveBack",
+   "domain": "browser",
+   "params": [
+    {
+     "name": "threadId",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<void>",
+   "call": "t.invoke('browser:giveBack', threadId)"
+  },
+  {
+   "path": "browser.stop",
+   "kind": "invoke",
+   "channel": "browser:stop",
+   "domain": "browser",
+   "params": [
+    {
+     "name": "threadId",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<void>",
+   "call": "t.invoke('browser:stop', threadId)"
+  },
+  {
+   "path": "browser.close",
+   "kind": "invoke",
+   "channel": "browser:close",
+   "domain": "browser",
+   "params": [
+    {
+     "name": "threadId",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<void>",
+   "call": "t.invoke('browser:close', threadId)"
+  },
+  {
+   "path": "browser.steps",
+   "kind": "invoke",
+   "channel": "browser:steps",
+   "domain": "browser",
+   "params": [
+    {
+     "name": "threadId",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<LoggedBrowserStep[]>",
+   "call": "t.invoke('browser:steps', threadId)"
+  },
+  {
+   "path": "browser.clear",
+   "kind": "invoke",
+   "channel": "browser:clear",
+   "domain": "browser",
+   "params": [],
+   "returns": "Promise<void>",
+   "call": "t.invoke('browser:clear')"
   },
   {
    "path": "desk.chatState",

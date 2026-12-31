@@ -117,7 +117,6 @@ fn customs_and_endpoints_follow_the_builtins_with_the_known_sign_in_and_sessions
         panic!("the limits tell")
     }));
     let running = BTreeMap::from([("custom-gw".to_string(), 2)]);
-    let options = |id: &str| if id == "codex" { vec![json!({ "method": "npm" })] } else { Vec::new() };
     let views = view::build_views(&view::ViewInputs {
         state: &state,
         statuses: &statuses,
@@ -125,14 +124,13 @@ fn customs_and_endpoints_follow_the_builtins_with_the_known_sign_in_and_sessions
         signed_in: &signed_in,
         running: &running,
         providers_on: true,
-        install_options: &options,
         ..view::ViewInputs::empty()
     });
     assert_eq!(views[15..].iter().map(|v| v.id.as_str()).collect::<Vec<_>>(), ["custom-gw", "endpoint-lab"]);
     let row = |id: &str| views.iter().find(|v| v.id == id).unwrap();
     use unimux_providers::status::ProviderStatusKind as Kind;
     assert_eq!((row("claude").status, row("claude").signed_in), (Kind::Disabled, Some(true)));
-    assert_eq!((row("codex").status, row("codex").install_methods.len()), (Kind::SignInNeeded, 1));
+    assert_eq!(row("codex").status, Kind::SignInNeeded);
     assert_eq!((row("custom-gw").status, row("custom-gw").running_sessions), (Kind::Connecting, 2));
     assert_eq!(row("endpoint-lab").status, Kind::UpdateRequired, "an endpoint runs OpenCode");
     assert!(!row("endpoint-lab").agent_ready);
@@ -260,7 +258,7 @@ fn claude_needs_no_sign_in_with_a_key_or_a_cloud_account() {
     let ctx = test_context_with(Default::default(), state(env("CLAUDE_CODE_USE_VERTEX", "1")));
     let service = ProviderService::with_storage(&ctx, ctx.safe_storage.clone());
     service.sign_ins.remember("claude", false);
-    assert_eq!(service.views(&|_| Vec::new()).iter().find(|v| v.id == "claude").unwrap().signed_in, Some(true));
+    assert_eq!(service.views().iter().find(|v| v.id == "claude").unwrap().signed_in, Some(true));
 }
 
 /// Grok has no command that tells its sign-in, so a restart must not forget it.
@@ -275,7 +273,7 @@ fn a_known_sign_in_outlives_a_restart_until_the_user_signs_out() {
     } });
     let ctx = test_context_with(Default::default(), state.clone());
     let restart = || ProviderService::with_storage(&ctx, ctx.safe_storage.clone());
-    let signed_in = |id: &str| restart().views(&|_| Vec::new()).iter().find(|v| v.id == id).unwrap().signed_in;
+    let signed_in = |id: &str| restart().views().iter().find(|v| v.id == id).unwrap().signed_in;
     assert_eq!(signed_in("grok"), None);
     restart().sign_ins.remember("grok", true);
     restart().sign_ins.remember("custom-gw", true);
@@ -328,7 +326,7 @@ fn the_service_answers_env_arguments_views_and_diagnostics_from_the_state() {
     assert_eq!(unimux_chat::ChatDeps::extra_args(&threads, &id("codex")), service.extra_args(&id("codex")));
     assert!(service.extra_args(&id("claude")).is_empty() && service.spawn_env(&id("claude")).is_empty());
     assert_eq!(service.agent_gate(&id("custom-none")), AgentGate::NoAgentMode);
-    assert_eq!(service.views(&|_| Vec::new()).len(), registry().providers.len(), "the providers feature is on by default");
+    assert_eq!(service.views().len(), registry().providers.len(), "the providers feature is on by default");
     assert!(service.diagnostics("codex", "test").unwrap().contains("OPENAI_BASE_URL=https://gw.example/v1"));
     assert!(service.diagnostics("nope", "test").is_none());
     assert!(!dir.path().join("providers").exists(), "nothing is written by reading");

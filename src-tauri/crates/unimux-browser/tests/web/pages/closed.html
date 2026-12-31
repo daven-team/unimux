@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="en">
+<title>Closed root</title>
+<div id="host"></div>
+<script>
+  // No script of a page gets in there, and an agent still has to see it.
+  const root = document.getElementById('host').attachShadow({ mode: 'closed' });
+  root.innerHTML = '<button>In a closed root</button><label>Hidden name <input></label>';
+  root.querySelector('button').onclick = () => { document.title = 'pressed'; };
+</script>

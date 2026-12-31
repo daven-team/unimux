@@ -10,6 +10,7 @@ import { useProviders } from '../providers/useProviders';
 import { toast, useStore } from '../store';
 import { Button } from '../ui/Button';
 import { EmptyState } from '../ui/EmptyState';
+import { loadNewAgent } from '../shell/AgentWorkspace';
 import { useFolderDrop } from '../shell/folderDrop';
 import { setProviderViews } from './agentDirectory';
 import { followProject, useAgentUi, useIsChatSeen, useSeenThreadId } from './agentUi';
@@ -53,8 +54,6 @@ function useProviderFeed(): readonly ProviderView[] {
   }, [views, loading, failed]);
   return views;
 }
-
-const loadNewAgent = () => import('../catalog/NewAgentPage').then((m) => ({ default: m.NewAgentPage }));
 
 export function AgentMain() {
   const { tr } = useI18n();

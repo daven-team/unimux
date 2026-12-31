@@ -66,6 +66,7 @@ export function RailMore({ open, anchor, mode, ctx, current = null, onClose }: R
                 title={label}
                 description={isCurrent ? tr('Kliknij ponownie, aby wrócić') : null}
                 meta={PageBadge && <PageBadge />}
+                onPointerEnter={() => void entry.view?.warm()}
                 // As a click on a tile: what is not open opens, what is open closes.
                 onClick={() => { close(); if (isCurrent) closeRailPage(); else openRailPage(page.id); }}
                 actions={(

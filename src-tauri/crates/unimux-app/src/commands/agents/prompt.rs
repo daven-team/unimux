@@ -143,8 +143,8 @@ pub async fn deliver_native(ctx: &Arc<AppContext>, cell_id: &str, text: &str) ->
         }
     }
     // No word of the user, whatever they allowed.
-    if let Some(control) = crate::control::of(ctx) {
-        control.entered(cell_id, false);
+    if let Some(attended) = crate::attended::of(ctx) {
+        attended.entered(cell_id, false);
     }
     Some(queue_codex(ctx, &session, text).await)
 }
