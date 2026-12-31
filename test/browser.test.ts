@@ -321,12 +321,12 @@ it('an open panel with nothing in it offers what this chat can have, and only th
   const rows = () => [...get('right-start')!.querySelectorAll('[role="listitem"]')].map((el) => el.textContent);
   await show(undefined, null);
   await run(() => frame.toggleRightPanel(true));
-  expect(rows()).toEqual(['Przeglądarka', 'Pliki', 'Ustawienia agenta']);
+  expect(rows()).toEqual(['Przeglądarka', 'Pliki', 'Wątki', 'Ustawienia agenta']);
   expect(await axeViolations(get('right-panel')!)).toEqual([]);
   // The switch is read once, at the start of the app: the next change of the frame has it.
   await turn(false);
   await run(() => frame.setChatOpen(true, 't2'));
-  expect(rows()).toEqual(['Pliki', 'Ustawienia agenta']);
+  expect(rows()).toEqual(['Pliki', 'Wątki', 'Ustawienia agenta']);
   await turn(true);
   await run(() => frame.setChatOpen(true, 't1'));
   await click('right-start-browser');

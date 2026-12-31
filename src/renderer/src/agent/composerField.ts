@@ -1,14 +1,14 @@
-/** The text field of the composer on screen, for the approval cards: they must know whether the user is writing a message. */
-let mounted: { field: HTMLTextAreaElement; key: string } | null = null;
+/** The text fields of the composers on screen, for the approval cards: they must know whether the user is writing a message. A
+ *  chat stands beside the page of all threads, which has a field of its own: then there are two, and the last one speaks. */
+const fields = new Map<string, HTMLTextAreaElement>();
 
 /** The `ref` of the composer's text field; `key`: the one of its content. */
 export function setComposerField(field: HTMLTextAreaElement | null, key = ''): void {
-  if (field) mounted = { field, key };
-  // The field of another chat may be there before the one of this chat goes.
-  else if (mounted?.key === key) mounted = null;
+  fields.delete(key);
+  if (field) fields.set(key, field);
 }
 
-export const composerField = (): HTMLTextAreaElement | null => mounted?.field ?? null;
+export const composerField = (): HTMLTextAreaElement | null => [...fields.values()].at(-1) ?? null;
 
 /** The same, but only while it is the field of this chat. */
-export const composerFieldOf = (key: string): HTMLTextAreaElement | null => (mounted?.key === key ? mounted.field : null);
+export const composerFieldOf = (key: string): HTMLTextAreaElement | null => fields.get(key) ?? null;

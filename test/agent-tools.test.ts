@@ -4,6 +4,7 @@
 import { act } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { axeViolations, hover, mount, press, type Mounted } from './helpers/dom';
+import { loadInOrder } from './helpers/load';
 
 vi.mock('../src/renderer/src/terminals/TerminalManager', () => ({ terminals: new Proxy({}, { get: () => () => undefined }), statusLog: { size: 0 } }));
 
@@ -38,7 +39,7 @@ beforeAll(async () => {
   const { RightPanel } = await load('shell/RightPanel');
   const { ToolStrip } = await load('shell/ToolStrip');
   const { ContextMenuHost } = await load('ui/ContextMenu');
-  await Promise.all([load('components/ssh/SshPanel'), load('components/ssh/HostForms')]);
+  await loadInOrder(load, ['components/ssh/SshPanel', 'components/ssh/HostForms']);
   h = (await import('react')).createElement;
   Screen = () => h('div', null, h(TitleBar), h(WorkspaceTabs), h(RightPanel), h(ToolStrip), h(StatusBar), h(ContextMenuHost));
 }, 120_000);

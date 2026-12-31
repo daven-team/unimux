@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { NOTES_LANGUAGES, notesProblems, readVersions, translationProblems, versionMismatches } from './release-lib.mjs';
 
-const tag = process.env.GITHUB_REF_NAME ?? process.argv[2];
+const tag = process.argv[2] ?? process.env.GITHUB_REF_NAME;
 assert.match(tag ?? '', /^v\d+\.\d+\.\d+$/, 'Release tags look like v1.2.3');
 const version = tag.slice(1);
 const mismatches = versionMismatches(readVersions(), version);

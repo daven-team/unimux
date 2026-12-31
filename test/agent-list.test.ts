@@ -5,6 +5,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import type { AgentSummary } from '../src/renderer/src/agent/agentDirectory';
 import type { ChatThread } from '../src/shared/chat';
 import { axeViolations, blur, mount, press, typeInto, type Mounted } from './helpers/dom';
+import { loadInOrder } from './helpers/load';
 
 vi.mock('../src/renderer/src/terminals/TerminalManager', () => ({ terminals: new Proxy({}, { get: () => () => ({ cols: 80, rows: 24 }) }) }));
 
@@ -100,7 +101,7 @@ beforeAll(async () => {
     (await load('ui/ContextMenu')).ContextMenuHost, (await load('ui/ConfirmDialog')).ConfirmHost, (await load('ui/Toast')).ToastHost,
   ];
   // The group brings its rows with the first one.
-  await Promise.all([load('agent/ChatRows'), load('agent/CutOffRow'), load('agent/newChatMenu')]);
+  await loadInOrder(load, ['agent/ChatRows', 'agent/CutOffRow', 'agent/newChatMenu']);
   await (await load('features')).loadFeatures();
   // From now on it hears of every change.
   await (await load('agent/threadIndex')).initThreadIndex();
@@ -136,7 +137,7 @@ afterEach(async () => {
 
 describe('the rows', () => {
   it('says in one sentence who needs the user and with what, and since when', async () => {
-    await have(chat('m', { agentRef: 'unimux:recenzent', ...asks('usunąć stare migracje?') }), chat('t', said('42 testy zielone', 5)), chat('a', { agentRef: 'unimux:autor', ...said('Dodaj opis', 60, 'user') }));
+    await have(chat('m', { agentRef: 'unimux:recenzent', ...asks('usunąć stare migracje?') }), chat('t', { ...said('42 testy zielone', 5), isMain: true }), chat('a', { agentRef: 'unimux:autor', isMain: true, ...said('Dodaj opis', 60, 'user') }));
     await show();
     expect(rows()).toEqual(['thread-item-m', 'agent-item-unimux-tester', 'agent-item-unimux-autor']);
     expect(q('thread-item-m').getAttribute('aria-label')).toBe('recenzent czeka na Ciebie, usunąć stare migracje?, 2 minuty temu');
@@ -150,7 +151,7 @@ describe('the rows', () => {
   });
 
   it('has a chat once: in the group, else under its agent', async () => {
-    await have(chat('m', asks('Która gałąź?')), chat('n', said('Gotowe', 3)));
+    await have(chat('m', asks('Która gałąź?')), chat('n', { ...said('Gotowe', 3), isMain: true }));
     await show();
     await press(q('agent-item-unimux-tester'), 'ArrowRight');
     const ids = () => rows().filter((id) => id.startsWith('thread-item-'));
@@ -162,17 +163,17 @@ describe('the rows', () => {
     expect([q('thread-item-m').getAttribute('aria-label'), q('thread-item-m').querySelector('[data-state]')]).toEqual(['tester, Zrobione, teraz', null]);
     await gone('needs-group');
     await press(q('agent-item-unimux-tester'), 'ArrowRight');
-    expect(ids().sort()).toEqual(['thread-item-m', 'thread-item-n']);
+    expect(ids()).toEqual(['thread-item-m']);
   });
 
   it('keeps the chat the user looks at in its place with the mark, and lifts it once the window loses the focus', async () => {
-    await have(chat('m', said('Gotowe', 5)));
+    await have(chat('m', { ...said('Gotowe', 5), isMain: true }));
     await act(async () => ui.openThread('m'));
     await show();
     const { noteSeenThread } = await load('agent/threadIndex');
     await act(async () => noteSeenThread('m'));
     await look(true);
-    await have(chat('m', asks('Która gałąź?')));
+    await have(chat('m', { ...asks('Która gałąź?'), isMain: true }));
     expect([q('needs-group'), q('rail-badge')]).toEqual([null, null]);
     expect(line('agent-item-unimux-tester')).toBe('Która gałąź?');
     expect(q('agent-item-unimux-tester').querySelector('[data-state]')!.getAttribute('data-state')).toBe('ask');
@@ -183,14 +184,14 @@ describe('the rows', () => {
   });
 
   it('does not move while the pointer or a key is in the list, and moves when they leave', async () => {
-    await have(chat('t', said('Raz', 10)), chat('r', { agentRef: 'unimux:recenzent', ...said('Dwa', 20) }));
+    await have(chat('t', said('Raz', 10)), chat('r', { agentRef: 'unimux:recenzent', isMain: true, ...said('Dwa', 20) }));
     await show();
     const agents = () => rows().filter((id) => id.startsWith('agent-item-'));
     const before = agents();
     expect(before.slice(0, 2)).toEqual(['agent-item-unimux-tester', 'agent-item-unimux-recenzent']);
     const row = q('agent-item-unimux-tester');
     await moved(row);
-    await have(chat('r', { agentRef: 'unimux:recenzent', ...said('Trzy', 0) }));
+    await have(chat('r', { agentRef: 'unimux:recenzent', isMain: true, ...said('Trzy', 0) }));
     expect(agents()).toEqual(before);
     expect(line('agent-item-unimux-recenzent')).toBe('Trzy');
     // One that starts to ask does not push the rows down either; the number says it.
@@ -217,9 +218,9 @@ describe('the rows', () => {
     try {
       await press(q('agent-item-unimux-tester'), 'ArrowDown');
       await have(chat('n', { agentRef: 'unimux:autor', ...asks('A ja?') }));
-      expect(q('thread-item-n')).toBeNull();
+      expect(q('needs-group').querySelector('[data-testid="thread-item-n"]')).toBeNull();
       await act(async () => { vi.advanceTimersByTime(5100); });
-      expect(q('thread-item-n')).not.toBeNull();
+      expect(q('needs-group').querySelector('[data-testid="thread-item-n"]')).not.toBeNull();
     } finally {
       vi.useRealTimers();
     }
@@ -246,12 +247,13 @@ describe('the rows', () => {
     expect([q('thread-item-a').querySelector('.list-row__name')!.textContent, q('thread-item-a').getAttribute('aria-label')]).toEqual(['tester a', expect.stringMatching(/^tester, a, /)]);
   });
 
-  it('tells of a failure with its time, and the click opens that chat', async () => {
+  it('tells of a failure of the main chat with its time, and of one of a thread in its own row', async () => {
     // Noon: two hours before a time after midnight are yesterday.
     vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 5, 10, 12, 0) });
-    await have(chat('bad', { ...said('Zaczynam', 120), unseenFailure: 'provider' }), chat('good', said('Gotowe', 1)));
+    await have(chat('bad', { ...said('Zaczynam', 120), isMain: true, unseenFailure: 'provider' }), chat('good', said('Gotowe', 1)), chat('worse', { ...said('Raz', 1), unseenFailure: 'provider' }));
     await show();
     expect(q('agent-item-unimux-tester').getAttribute('aria-label')).toBe('tester, Błąd dostawcy, 2 godziny temu');
+    expect([q('thread-item-worse').getAttribute('aria-label'), q('thread-item-good')]).toEqual(['worse, Błąd dostawcy, 1 minutę temu', null]);
     await click(q('agent-item-unimux-tester'));
     expect(shown()).toBe('bad');
   });
@@ -259,27 +261,29 @@ describe('the rows', () => {
   it('says the day of a limit that ends on another one', async () => {
     const at = new Date(Date.now() + 3 * 24 * 60 * MIN);
     // It goes on a minute after the limit has ended.
-    await have(chat('t', { ...said('Raz', 1), standstill: 'limit', resumeAt: at.getTime() + 60_000 }));
+    await have(chat('t', { ...said('Raz', 1), isMain: true, standstill: 'limit', resumeAt: at.getTime() + 60_000 }));
     await show();
     expect(line('agent-item-unimux-tester')).toBe(`Limit do ${at.toLocaleDateString('pl', { day: 'numeric', month: 'long' })}, ${at.toLocaleTimeString('pl', { hour: '2-digit', minute: '2-digit' })}`);
   });
 
-  it('has the chat that another agent started in the row of its own agent, and says so when it needs the user', async () => {
+  it('has the thread that another agent started under its own agent, and says so when it needs the user', async () => {
     const helper = (id: string, o: object = {}) => chat(id, { agentRef: 'unimux:recenzent', spawn: { byThreadId: 'boss', depth: 1, at: 1 }, status: 'working', ...o });
-    await have(chat('boss', { ...said('Dzielę pracę', 1), status: 'working' }), helper('h1'), helper('h2'));
+    await have(chat('boss', { ...said('Dzielę pracę', 1), isMain: true, status: 'working' }), helper('h1'), helper('h2'));
     await show();
     expect(line('agent-item-unimux-tester')).toBe('Pracuje z 2 agentami');
-    expect(line('agent-item-unimux-recenzent')).toBe('Pracuje');
+    expect(rows().filter((id) => id.startsWith('thread-item-')).sort()).toEqual(['thread-item-h1', 'thread-item-h2']);
     await have(helper('h1', asks('Usunąć plik?')));
     expect([line('thread-item-h1'), q('thread-item-h1').querySelector('.list-row__name')!.textContent]).toEqual(['Usunąć plik?', 'recenzent']);
-    expect(rows().filter((id) => id.startsWith('thread-item-'))).toEqual(['thread-item-h1']);
-    // Both are done: the row has the last answer, and a click opens that chat. The answer was for the one that asked.
+    expect(rows().filter((id) => id.startsWith('thread-item-'))).toEqual(['thread-item-h1', 'thread-item-h2']);
+    // Both are done: the answers were for the one that asked, so they are quiet, with a dot on the row and on what holds them.
     await have(helper('h1', { ...said('test', 5), status: 'idle', unread: 1 }), helper('h2', { ...said('Starsze', 9), status: 'idle', unread: 1 }));
     await gone('thread-item-h1');
-    expect(q('agent-item-unimux-recenzent').getAttribute('aria-label')).toMatch(/^recenzent, test, Nowa odpowiedź, \d minut\S* temu$/);
     expect([q('agent-item-unimux-recenzent').querySelector('.unseen-dot') !== null, q('list-row-unread')]).toEqual([true, null]);
     expect(q('list-tab-unread').textContent).toBe('Nieprzeczytane');
     await click(q('agent-item-unimux-recenzent'));
+    expect([shown(), q('thread-older-toggle').textContent, q('thread-older-toggle').querySelector('.unseen-dot') !== null]).toEqual([null, 'Wątki (2)', true]);
+    await click(q('thread-older-toggle'));
+    await click(q('thread-item-h1'));
     expect(shown()).toBe('h1');
     // The dots go one by one when the chats are opened, or all at once.
     await have(helper('h1', { ...said('test', 5), status: 'idle' }));
@@ -507,7 +511,7 @@ describe('the tabs, the search and the first agent', () => {
 
 describe('the head', () => {
   it('names the project of a chat only when it is another one than the open', async () => {
-    await have(chat('m', said('Gotowe', 1)), chat('n', { ...said('Inne', 3), projectId: 'q' }), chat('k', said('Trzecie', 4)));
+    await have(chat('m', { ...said('Gotowe', 1), unread: 1 }), chat('n', { ...said('Inne', 3), projectId: 'q', unread: 1 }), chat('k', { ...said('Trzecie', 4), isMain: true }));
     await show();
     await act(async () => { ui.useAgentUi.setState({ selectedAgentRef: 'unimux:tester' }); });
     expect([...document.querySelectorAll('[data-testid="list-sub-project"]')].map((el) => el.textContent)).toEqual(['blog']);
@@ -618,7 +622,7 @@ describe('the head', () => {
     await show();
     await click(q('list-new'));
     await settle();
-    expect(document.querySelectorAll('[data-testid^="list-new-chat-"]')).toHaveLength(8);
+    expect(document.querySelectorAll('[data-testid^="list-new-chat-unimux-"]')).toHaveLength(8);
     await click(q('list-new-more'));
     expect(document.activeElement).toBe(q('agent-search').querySelector('input'));
     // Once: the next list leaves the focus where the user writes.

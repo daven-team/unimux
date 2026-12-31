@@ -3,11 +3,12 @@ import { readFileSync } from 'node:fs';
 import { act } from 'react';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { axeViolations, mount, press } from './helpers/dom';
+import { loadInOrder } from './helpers/load';
 
 // A computed path keeps tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
 const uiBase = '../src/renderer/src/ui/';
 let ui: any; let h: any;
-beforeAll(async () => { vi.stubGlobal('mc', { platform: 'win32' }); ui = Object.assign({}, ...await Promise.all(['index', 'TreeRow', 'Facts', 'RowCard'].map((file) => import(/* @vite-ignore */ `${uiBase}${file}`)))); h = (await import('react')).createElement; });
+beforeAll(async () => { vi.stubGlobal('mc', { platform: 'win32' }); ui = Object.assign({}, ...await loadInOrder((file) => import(/* @vite-ignore */ `${uiBase}${file}`), ['index', 'TreeRow', 'Facts', 'RowCard'])); h = (await import('react')).createElement; });
 
 describe('lists', () => {
   it('TreeRow says its level, whether it is open and chosen; the chevron and the actions keep their clicks', async () => {

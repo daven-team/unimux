@@ -35,6 +35,7 @@ import { MissedRow } from './MissedRow';
 import { NoticeRow } from './NoticeRow';
 import { PlanCard } from './PlanCard';
 import { hasFailed, refusedSteps, stoppedSteps } from './stepOutcome';
+import { ResultsRow } from './ResultsRow';
 import { StepLines } from './StepLine';
 import { StoppedRow } from './StoppedRow';
 import { SubagentCard } from './SubagentCard';
@@ -70,6 +71,7 @@ function Content({ threadId, row, entries, expanded, cwd }: ContentProps) {
   const [entry] = entries;
   if (row.work) return <WorkRow {...row.work} entries={entries} />;
   if (row.kind === 'helpers') return <HelpersRow threads={row.threads ?? []} />;
+  if (row.kind === 'results') return <ResultsRow threads={row.threads ?? []} />;
   if (row.kind === 'madeAgent') {
     const agentRef = entry?.kind === 'item' ? madeAgentRef(entry.item) : null;
     return agentRef && <MadeAgentCard agentRef={agentRef} threadId={threadId} />;
@@ -251,7 +253,7 @@ function unfailedIn({ order, entries }: ThreadModel, row: ChatRow, held: readonl
 function RowFrame(props: ContentProps) {
   const { threadId, row, entries, refused = NONE } = props;
   // The row of a turn has the first of its steps too, that of an agent the step that made it, and that of the agents it started has none.
-  const itemId = row.work || row.kind === 'helpers' || row.kind === 'madeAgent' ? row.key : row.entryIds[0];
+  const itemId = row.work || row.kind === 'helpers' || row.kind === 'results' || row.kind === 'madeAgent' ? row.key : row.entryIds[0];
   const isMessage = row.kind === 'user' || row.kind === 'assistant';
   const menu = useMessageMenu({ threadId, itemId, entry: isMessage ? entries[0] : undefined });
   const isCompact = useContext(CompactChat);

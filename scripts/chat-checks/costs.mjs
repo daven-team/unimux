@@ -73,7 +73,8 @@ export async function checkCosts(page, { home }) {
   /** The menus of the answers, the details, the head with its card and the tooltip of the agent. */
   async function checkShown(id, provider, turns, counted) {
     await click(`agent-item-builtin-${provider}`);
-    // An agent with several chats has a row for each.
+    // The row opens the main chat; the quiet threads stand behind one line.
+    if (await page.evaluate(`!${element(tid(`thread-item-${id}`))} && !!${element(tid('thread-older-toggle'))}`)) await click('thread-older-toggle');
     if (await page.evaluate(`!!${element(tid(`thread-item-${id}`))}`)) await click(`thread-item-${id}`);
     await waitFor(page, `document.querySelector('[data-testid="chat-view"]')?.dataset.threadId === ${js(id)}`, 15000, 'the thread in front');
     const menus = `[data-row-kind="assistant"] ${tidStart('chat-row-menu-')}`;

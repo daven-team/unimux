@@ -44,7 +44,7 @@ import { ERRORS, problemText } from '../problemText';
 import { useAgentPrefs } from './agentPrefs';
 import { groupChoices } from '../../usage/groupMenu';
 import { ChatFacts, hasFacts } from './ChatFacts';
-import { BellRow, OpenRow, UsageRow } from './DailyRows';
+import { BellRow, ResultsSwitch, OpenRow, UsageRow } from './DailyRows';
 import { FirstTasksPage } from './FirstTasksPage';
 import { InstructionsPage, InstructionsText } from './InstructionsPage';
 import { GroupPage } from './GroupPage';
@@ -244,6 +244,7 @@ export function AgentPanel({ thread, draft }: Chat) {
       case 'routines': return <OpenRow key={id} name="workflows" title={tr('Automatyzacje')} value={routines?.filter(({ enabled }) => enabled).length} testId="agent-panel-routines" onOpen={(el) => open('routines', el)} />;
       case 'voice': return <OpenRow key={id} name="volume" title={tr('Głos')} value={voice ? tr(voice.key, voice.params) : tr('Domyślny')} testId="agent-panel-voice" onOpen={(el) => open('voice', el)} />;
       case 'bell': return <BellRow key={id} of={agentRef} />;
+      case 'results': return <ResultsSwitch key={id} agentRef={agentRef} />;
       case 'usage': return <UsageRow key={id} agentRef={agentRef} />;
       case 'facts': return <ChatFacts key={id} thread={thread!} />;
       case 'more': return <OpenRow key={id} name="more-horizontal" title={tr('Więcej')} testId="agent-panel-advanced" onOpen={(el) => open('advanced', el)} />;

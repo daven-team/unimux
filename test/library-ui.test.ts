@@ -2,6 +2,7 @@
 // the real renderer store with a stubbed window (as in test/mcpApp.notes.test.ts) and the `library` switch on.
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { libraryPayload, nextLibraryView, promptVariables } from '../src/shared/library';
+import { loadInOrder } from './helpers/load';
 
 const features = vi.hoisted(() => ({ on: ['library'] }));
 vi.mock('../src/renderer/src/features', () => ({ featureOn: (id: string) => features.on.includes(id), useFeature: (id: string) => features.on.includes(id) }));
@@ -44,7 +45,7 @@ beforeAll(async () => {
     '../src/renderer/src/library/librarySend', '../src/renderer/src/library/chatTarget', '../src/renderer/src/snippetSend',
     '../src/renderer/src/convExport', '../src/renderer/src/ui/Toast',
   ];
-  [store, notesUi, libraryUi, send, chatTarget, snippetSend, convExport, toastUi] = await Promise.all(paths.map((p) => import(/* @vite-ignore */ p)));
+  [store, notesUi, libraryUi, send, chatTarget, snippetSend, convExport, toastUi] = await loadInOrder((p) => import(/* @vite-ignore */ p), paths);
 });
 
 const project = (id: string, path: string) => ({ id, name: id.toUpperCase(), path, activeTabId: null, tabs: [], archive: [] });

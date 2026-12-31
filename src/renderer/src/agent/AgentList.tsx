@@ -2,8 +2,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { groupRowOf, homeOf, stepTarget, type RowTarget } from '../../../shared/agentGroups';
 import { agentLabel, agentMark } from '../../../shared/agentNames';
-import { agentModeSettingsOf, shownThreadsOf, type ChatThread } from '../../../shared/chat';
-import { answersOf, archivedChats, channelKey, chatsUnder, chatToOpen, isUnseen, letters, listedChats, listRows, saidAt, searchRows, spokenFor, unreadChats, type AgentRow, type ListRow as Row, type SubChats } from '../../../shared/chatList';
+import { agentModeSettingsOf, type ChatThread } from '../../../shared/chat';
+import { answersOf, archivedChats, channelKey, hasNews, isUnseen, letters, listedChats, listRows, saidAt, searchRows, spokenFor, threadsUnder, unreadChats, type AgentRow, type ListRow as Row, type SubThreads } from '../../../shared/chatList';
 import { agentsOf, isGroupChat, type ConductorChannel } from '../../../shared/conductor';
 import { providerDisplayName } from '../../../shared/providers';
 import { formatUsd } from '../../../shared/usageView';
@@ -19,7 +19,7 @@ import { useI18n } from '../i18n';
 import { openChannel } from '../routines/conductorStore';
 import { openSettings } from '../settings/openSettings';
 import { chooseAppMode } from '../shell/appModeActions';
-import { getS, toast, useStore } from '../store';
+import { toast, useStore } from '../store';
 import { useConfirm } from '../ui/ConfirmDialog';
 import { openMenu, openMenuAt } from '../ui/ContextMenu';
 import { EmptyState } from '../ui/EmptyState';
@@ -41,7 +41,8 @@ import { listChannels, useAllChannels } from './channelIndex';
 import { BrowserMark } from '../browser/BrowserMark';
 import { ChatRow, faceMark, goToThread, SubChatRow, useSaid } from './ChatRows';
 import { useTodayCost } from './ledgerCosts';
-import { ListRow } from './ListRow';
+import { ListRow, RowState } from './ListRow';
+import { isMainDraft } from './mainChat';
 import { useNeeds } from './needsFeed';
 import { NeedsGroup } from './NeedsGroup';
 import { newChat } from './newChatMenu';
@@ -91,11 +92,11 @@ interface AgentRowsProps extends Moves {
   isStill: boolean;
   isOpen: boolean;
   onFold: (open: boolean) => void;
-  /** It was opened: only its chats show now. */
+  /** It was opened: only its threads show now. */
   onOpen: () => void;
 }
 
-function AgentRows({ row: { agent, chats }, group, groups, drag, step, projectName, mark, threads, now, isSearch, isStill, isOpen, onFold, onOpen }: AgentRowsProps) {
+function AgentRows({ row: { agent, main, chats }, group, groups, drag, step, projectName, mark, threads, now, isSearch, isStill, isOpen, onFold, onOpen }: AgentRowsProps) {
   const { tr, language } = useI18n();
   const settings = useStore((st) => st.s.settings);
   const confirm = useConfirm();
@@ -103,36 +104,35 @@ function AgentRows({ row: { agent, chats }, group, groups, drag, step, projectNa
   const said = useSaid();
   const { agentRef, scope, builtin, ready, broken = false, gone = false, unknown = false } = agent;
   const isDraft = useAgentUi((ui) => ui.draft?.agentRef === agentRef);
+  const isSelected = useAgentUi((ui) => ui.selectedAgentRef === agentRef);
   const visibleId = useAgentUi((ui) => ui.visibleThreadId);
   const activeProjectId = useStore((st) => st.s.activeProjectId);
   /** Where its file is changed and its cell starts; a chat picks its own. */
   const projectId = homeOf(agentRef) ?? activeProjectId ?? '';
   const level = group ? 2 : 1;
-  const [isOlderOpen, setOlderOpen] = useState(false);
   const [isArchiveOpen, setArchiveOpen] = useState(false);
 
-  /** The chats as they stood before the pointer came. */
-  const before = useRef<SubChats | null>(null);
-  const under = isSearch ? { shown: chats, older: [] } : chatsUnder(chats, visibleId, isStill ? before.current : null);
-  const { shown, older } = under;
+  /** The threads as they stood before the pointer came. */
+  const before = useRef<SubThreads | null>(null);
+  const under = isSearch ? { shown: chats, quiet: [] } : threadsUnder(chats.filter((t) => t !== main), visibleId, isStill ? before.current : null);
+  const { shown, quiet } = under;
   useLayoutEffect(() => {
     if (!isSearch) before.current = under;
   });
-  const canFold = shown.length > 0 && !isSearch;
-  const isUnfolded = isSearch || isOpen;
-  const archived = canFold && isOpen ? archivedChats(agentRef, threads) : [];
-  const listed = isUnfolded ? [...shown, ...(isOlderOpen ? older : [])] : [];
+  // The quiet ones are named for the agent in front of the user; what is new shows under every agent.
+  const hasFolds = !isSearch && (isSelected || isOpen || quiet.some(hasNews));
+  const archived = hasFolds ? archivedChats(agentRef, threads) : [];
+  const listed = isOpen ? [...shown, ...quiet] : shown;
   const isVisibleHidden = chats.some((t) => t.id === visibleId) && !listed.some((t) => t.id === visibleId);
 
-  const open = chats.filter((t) => !t.archived);
-  const speaker = spokenFor(open);
-  const answers = answersOf(open);
+  // The row is the main chat; the one that is open in the group on top says nothing here.
+  const speaker = main && chats.includes(main) ? main : null;
+  const answers = { unread: speaker ? letters(speaker) : 0, isUnseen: [...(speaker ? [speaker] : []), ...(isOpen ? [] : quiet)].some(isUnseen) };
   const spoken = speaker && said(speaker, threads);
   const state = broken ? 'Nie można użyć pliku agenta' : gone ? builtin ? 'Dostawca wyłączony' : 'Nie ma już tego agenta' : null;
   const line = spoken?.tone ? { text: spoken.words, tone: spoken.tone }
     : state ? { text: tr(state), tone: broken ? 'danger' as const : undefined }
       : spoken ? { text: spoken.words }
-        : isSearch ? { text: tr('Nowy czat') }
           : !ready && !unknown ? { text: tr('Dostawca niegotowy') }
             // Every built-in agent does anything: a line about it would tell none from another.
             : !builtin && job ? { text: job } : null;
@@ -146,15 +146,18 @@ function AgentRows({ row: { agent, chats }, group, groups, drag, step, projectNa
     ...(today === null ? [] : [tr('Dzisiaj: {cost}', { cost: today })]),
   ].join('\n') || undefined;
 
-  /** A second click on the agent whose chat is open changes nothing. An empty chat hides no way back: one chat alone has no row but this. */
+  /** Its main chat, begun or still empty. A second click changes nothing. */
   function openAgent(): void {
     onOpen();
-    const chat = chatToOpen(chats, shownThreadsOf(agentModeSettingsOf(getS().settings)));
-    if (isDraft && (canFold || !chat) || chats.some((t) => t.id === visibleId)) return chooseAppMode('agent');
-    if (chat) goToThread(chat.id);
+    const { draft } = useAgentUi.getState();
+    if (draft?.agentRef === agentRef && isMainDraft(draft) || main && main.id === visibleId) return chooseAppMode('agent');
+    if (main) goToThread(main.id);
     else if (broken) openAgentEditor({ agentRef, projectId });
     else if (!gone) newChat(agentRef);
+    // Nothing can be begun with it any more; what was said is there to read.
+    else if (chats[0]) goToThread(chats[0].id);
   }
+  const newThread = (): void => newChat(agentRef, main?.projectId);
 
   /** With the Delete key or the menu, when there is something to remove. */
   function remove(): void {
@@ -167,7 +170,7 @@ function AgentRows({ row: { agent, chats }, group, groups, drag, step, projectNa
     if (e.key === 'Delete' && !e.repeat) {
       e.preventDefault();
       remove();
-    } else if (canFold && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
+    } else if (!isSearch && quiet.length > 0 && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
       e.preventDefault();
       onFold(e.key === 'ArrowRight');
     }
@@ -193,7 +196,7 @@ function AgentRows({ row: { agent, chats }, group, groups, drag, step, projectNa
       return [...groupMenu(), ...goneMenu({ builtin, hasChats: listThreads({ agentRef }).length > 0 }, { openSettings: () => openSettings('providers', { provider: agent.provider }), remove })];
     }
     return [
-      ...(broken ? [] : [{ id: 'new-chat', label: tr('Nowy czat'), icon: 'compose', testId: 'agent-menu-new-chat', onSelect: () => newChat(agentRef) } satisfies MenuItem]),
+      ...(broken ? [] : [{ id: 'new-chat', label: tr(main ? 'Nowy wątek' : 'Nowy czat'), icon: 'compose', testId: 'agent-menu-new-chat', onSelect: newThread } satisfies MenuItem]),
       ...groupMenu(),
       ...agentMenu({ scope: scope ?? 'builtin', broken }, {
         open: () => openAgentSettings(agentRef, projectId),
@@ -204,19 +207,19 @@ function AgentRows({ row: { agent, chats }, group, groups, drag, step, projectNa
     ];
   }
 
-  const mood = moodOf(answers.unread > 0 || answers.isUnseen ? open : open.map((t) => ({ ...t, unread: 0 })), agent);
-  // A project in the mark is not said twice; the chats that show say their own.
-  const project = scope === 'project' ? (mark ? undefined : projectName(homeOf(agentRef))) : listed.length > 0 ? undefined : projectName(speaker?.projectId);
+  const mood = moodOf(speaker ? [speaker] : [], agent);
+  // A project in the mark is not said twice.
+  const project = scope === 'project' ? (mark ? undefined : projectName(homeOf(agentRef))) : projectName(speaker?.projectId);
   const block: Block = group ? { kind: 'member', id: agentRef, groupId: channelKey(group.id), isLead: group.leadAgentRef === agentRef } : { kind: 'agent', id: agentRef };
   const blockProps = drag.block(block);
-  const subRow = (thread: ChatThread, at = level + 1) => <SubChatRow key={thread.id} thread={thread} now={now} level={at} project={projectName(thread.projectId)} />;
+  const subRow = (thread: ChatThread, at = level + 1) => <SubChatRow key={thread.id} thread={thread} now={now} level={at} project={projectName(thread.projectId)} isFound={isSearch} />;
   return (
     <div {...blockProps} className={cx('list-block', blockProps.className)} data-row={agentRef}>
       <ListRow
         {...drag.row(block)}
         aria-level={level}
         aria-keyshortcuts={step && MOVE_KEYS}
-        aria-expanded={canFold || isSearch && shown.length > 0 ? isUnfolded : undefined}
+        aria-expanded={shown.length > 0 || hasFolds && quiet.length > 0 ? isOpen || shown.length > 0 : undefined}
         testId={`agent-item-${agentRefSlug(agentRef)}`}
         media={<AgentAvatar agent={agent} mood={mood} size="list" mark={faceMark(spoken) ?? (broken ? 'error' : undefined)} />}
         name={agent.name}
@@ -229,31 +232,34 @@ function AgentRows({ row: { agent, chats }, group, groups, drag, step, projectNa
         {...answers}
         isWorking={spoken?.state === 'working'}
         hasWorkingFace={mood === 'working'}
-        signs={<BrowserMark threads={open} />}
+        signs={<BrowserMark threads={[...(main ? [main] : []), ...(isOpen ? [] : quiet)]} />}
         selected={isDraft || isVisibleHidden}
         onClick={openAgent}
-        onNewChat={broken || gone ? undefined : () => newChat(agentRef)}
+        newLabel={main ? tr('Nowy wątek') : undefined}
+        onNewChat={broken || gone ? undefined : newThread}
         onContextMenu={(e) => {
           e.preventDefault();
           openMenu(e.clientX, e.clientY, menu());
         }}
         onKeyDown={onKeyDown}
       />
-      {isUnfolded && shown.map((thread) => subRow(thread))}
-      {canFold && isOpen && older.length > 0 && (
-        <FoldRow level={level + 1} testId="thread-older-toggle" label={tr('Starsze ({count})', { count: older.length })} isOpen={isOlderOpen} onClick={() => setOlderOpen(!isOlderOpen)} />
+      {shown.map((thread) => subRow(thread))}
+      {hasFolds && quiet.length > 0 && (
+        <FoldRow level={level + 1} testId="thread-older-toggle" label={tr('Wątki ({count})', { count: quiet.length })} isUnseen={!isOpen && quiet.some(isUnseen)} isOpen={isOpen} onClick={() => onFold(!isOpen)} />
       )}
-      {canFold && isOpen && isOlderOpen && older.map((thread) => subRow(thread))}
-      {archived.length > 0 && (isOlderOpen || older.length === 0) && (
-        <FoldRow level={level + 1} testId="thread-archived-toggle" label={tr('Archiwum ({count})', { count: archived.length })} isOpen={isArchiveOpen} onClick={() => setArchiveOpen(!isArchiveOpen)} />
+      {hasFolds && isOpen && quiet.map((thread) => subRow(thread, level + 2))}
+      {archived.length > 0 && (isOpen || quiet.length === 0) && (
+        <>
+          <FoldRow level={level + 1} testId="thread-archived-toggle" label={tr('Archiwum ({count})', { count: archived.length })} isOpen={isArchiveOpen} onClick={() => setArchiveOpen(!isArchiveOpen)} />
+          {isArchiveOpen && archived.map((thread) => subRow(thread, level + 2))}
+        </>
       )}
-      {(isOlderOpen || older.length === 0) && isArchiveOpen && archived.map((thread) => subRow(thread, level + 2))}
     </div>
   );
 }
 
-function FoldRow({ level, testId, label, isOpen, onClick }: { level: number; testId: string; label: string; isOpen: boolean; onClick: () => void }) {
-  return <Item density="sub" className="list-sub" aria-level={level} aria-expanded={isOpen} testId={testId} title={label} onClick={onClick} />;
+function FoldRow({ level, testId, label, isOpen, isUnseen = false, onClick }: { level: number; testId: string; label: string; isOpen: boolean; isUnseen?: boolean; onClick: () => void }) {
+  return <Item density="sub" className="list-sub" aria-level={level} aria-expanded={isOpen} testId={testId} title={label} meta={isUnseen ? <RowState unread={0} isWorking={false} isUnseen /> : undefined} onClick={onClick} />;
 }
 
 interface GroupRowProps extends Moves {
@@ -468,7 +474,6 @@ function AllAgents({ activeProjectId }: { activeProjectId: string }) {
   const indexState = useIndexState();
   const settings = useStore((st) => st.s.settings);
   const projects = useStore((st) => st.s.projects);
-  const selected = useAgentUi((ui) => ui.selectedAgentRef);
   const draftRef = useAgentUi((ui) => ui.draft?.agentRef ?? null);
   const leaving = useAgentUi((ui) => ui.leavingAgents);
   const isSearchWanted = useAgentListUi((ui) => ui.isSearchWanted);
@@ -501,8 +506,8 @@ function AllAgents({ activeProjectId }: { activeProjectId: string }) {
   const gone = isComplete ? goneAgents(isSearch ? threads : threads.filter((t) => !t.archived), inGroups, agents, settings, activeProjectId) : [];
   const listed = [...agents, ...gone.filter((a) => !leaving.includes(a.agentRef))];
   const { listOrder: placed = [], listFolded: folded = [] } = agentModeSettingsOf(settings);
-  const rows = isSearch ? searchRows({ agents: listed, threads, channels }, query)
-    : listRows({ agents: listed, threads, channels, needs: needs.rows, draftRef, order: isStill ? order.current : null, placed });
+  const rows = isSearch ? searchRows({ agents: listed, threads, channels, activeProjectId }, query)
+    : listRows({ agents: listed, threads, channels, needs: needs.rows, draftRef, activeProjectId, order: isStill ? order.current : null, placed });
   const unread = unreadChats(threads, channels);
   /** With the answers to somebody else, which have only a dot. */
   const unseen = [...unread, ...listedChats(threads, channels).filter(isUnseen)];
@@ -589,7 +594,7 @@ function AllAgents({ activeProjectId }: { activeProjectId: string }) {
       now={now}
       isSearch={isSearch}
       isStill={isStill}
-      isOpen={open[row.id] ?? row.id === selected}
+      isOpen={open[row.id] ?? false}
       onFold={(next) => setOpen((all) => ({ ...all, [row.id]: next }))}
       onOpen={() => setOpen({})}
     />
@@ -659,6 +664,7 @@ function AllAgents({ activeProjectId }: { activeProjectId: string }) {
         )}
         {isSearch && rows.length === 0 && <EmptyState title={tr('Brak wyników')} />}
         {!isSearch && tab === 'unread' && inTab.length === 0 && <EmptyState title={tr('Wszystko przeczytane')} />}
+        {isAll && !hasRows && !isMaking && isComplete && indexState === 'read' && <EmptyState description={tr('Tu pojawią się Twoi agenci.')} testId="agent-list-empty" />}
         {isAll && isSlow && <div className="agent-list__reading"><Skeleton height={36} /><Skeleton height={36} /><Skeleton height={36} /></div>}
       </div>
     </>

@@ -29,11 +29,14 @@ import { canHandOver, openInTerminal } from './handover';
 import { asksNobody, levelOn, PERMISSION_LABELS, permissionChoices, permissionNote } from './headerLogic';
 import { shownTitle } from './machineLine';
 import { PinsButton } from './message/PinsButton';
-import { askNewChat } from './newChat';
+import { askNewChat, newChatLabel } from './newChat';
+import { PageWay, usePageStep } from './PageWay';
 import { useToldProject } from './ProjectChip';
 import { RenameField } from './RenameField';
 import { isStarting, useThread } from './threadIndex';
 import { useThreadValue } from './threadStore';
+import { passOnItems } from './threadMenu';
+import { ThreadSwitch } from './ThreadSwitch';
 import { useTalk } from './voice/talkState';
 import { useVoice } from './voice/voiceState';
 
@@ -127,6 +130,9 @@ function Head({ agentRef, provider, thread, draft, title, chip, model, menu }: H
   // A narrow head keeps its words for the title; the project stands in the tooltip of the name then.
   const [head, isNarrow] = useIsNarrow<HTMLDivElement>();
   const project = useToldProject(thread, draft);
+  const pageStep = usePageStep();
+  // The agents of a group have no main chat there.
+  const isSwitched = thread?.channelId === undefined;
   // A copy of an agent is a part of the chat that started it until the user writes in it. Any other chat is its own: it begins with who that is.
   const isPart = maker !== undefined && thread !== undefined && makerOf(thread, () => maker) !== undefined;
   const wayBack = maker && { label: tr('Wróć do czatu: {name}', { name: makerName }), title: shownTitle(maker) || makerName, run: () => openThread(maker.id) };
@@ -144,14 +150,16 @@ function Head({ agentRef, provider, thread, draft, title, chip, model, menu }: H
       ref={head}
       className="chat-head"
       testId="chat-header"
-      path={isPart && wayBack ? [{ label: makerName, ariaLabel: wayBack.label, title: wayBack.title, stays: true, testId: 'chat-parent', onClick: wayBack.run }, who] : [who]}
-      detail={title && typeof title !== 'string' ? title : [title, !isNarrow && project].filter(Boolean).join(' · ')}
+      path={isPart && wayBack ? [{ label: makerName, ariaLabel: wayBack.label, title: wayBack.title, stays: true, testId: 'chat-parent', onClick: wayBack.run }, who] : [...pageStep, who]}
+      detail={title && typeof title !== 'string' ? title
+        : isSwitched ? <ThreadSwitch thread={thread} draft={draft} project={isNarrow ? null : project} /> : [title, !isNarrow && project].filter(Boolean).join(' · ')}
       more={menu}
       moreTestId="chat-header-menu"
     >
       {!isPart && wayBack && <Button variant="ghost" icon="chevron-left" className="chat-head__parent" aria-label={wayBack.label} title={wayBack.title} testId="chat-parent" onClick={wayBack.run}>{makerName}</Button>}
       {chip}
       {model}
+      <PageWay />
     </WorkHead>
   );
 }
@@ -220,8 +228,9 @@ function ThreadHeader({ thread }: { thread: ChatThread }) {
   const permission = usePermission(thread.provider, thread.permission, (level) => void setThreadPermission(thread, level));
   const menu: MenuItem[] = [
     // In a group the agent is one of several.
-    ...(thread.channelId === undefined ? [{ id: 'new', label: tr('Nowy czat'), icon: 'chat-plus' as const, testId: 'chat-new', onSelect: () => void askNewChat(thread.id) }] : []),
+    ...(thread.channelId === undefined ? [{ id: 'new', label: newChatLabel(thread), icon: 'chat-plus' as const, testId: 'chat-new', onSelect: () => void askNewChat(thread.id) }] : []),
     { id: 'rename', label: tr('Zmień nazwę czatu'), icon: 'edit', testId: 'chat-rename', onSelect: () => setRenaming(true) },
+    ...passOnItems(thread),
     permission.entry,
     ...groupMenu(settings, thread.provider, thread.accountGroup, 'chat-account-group', (group) => void setThreadGroup(thread, group), agentGroup(settings, thread.provider, thread.agentRef)),
     ...(canHandOver(thread.provider)

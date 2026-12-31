@@ -382,9 +382,9 @@ describe('the project of a chat', () => {
     await act(async () => ui.openThread('one'));
     expect(told()).toEqual(['one · sklep', null]);
     await act(async () => ui.openDraft('project:q:docs'));
-    expect(told()).toEqual(['blog', null]);
+    expect(told()).toEqual(['Główny czat · blog', null]);
     await act(async () => ui.openDraft('unimux:a', 'p'));
-    expect(told()).toEqual([null, 'sklep']);
+    expect(told()).toEqual(['Główny czat', 'sklep']);
   });
 
   it('can be changed for a group until something was said in it', async () => {

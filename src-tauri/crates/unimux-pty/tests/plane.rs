@@ -54,38 +54,45 @@ fn exit_codes(frames: &Frames, min_phase: u8) -> Vec<i32> {
         .collect()
 }
 
+/// Five rounds at once, each on a plane of its own: most of a round is waiting.
 #[test]
 fn respawn_under_the_same_id_gets_no_stale_frames() {
-    for round in 0..5 {
-        let (plane, frames, phase) = plane();
-        // The old terminal floods (it never ends by itself), so it has output in flight when it is replaced.
-        let mut old = SpawnOptions::new(env!("CARGO_BIN_EXE_unimux-pty-flood"), &[]);
-        old.cols = 120;
-        old.rows = 30;
-        plane.spawn("a", &old).expect("spawn old");
-        assert!(
-            wait_until(Duration::from_secs(10), || frames.lock().iter().any(|f| f.0 == KIND_DATA && f.2.len() > 100)),
-            "round {round}: no output from the old terminal"
-        );
-        // From here on an exit of the old 'a' is stale: the renderer already asked for the new one.
-        phase.store(1, Ordering::SeqCst);
-        plane.spawn("a", &cmd(&["/d", "/c", "ping -n 4 127.0.0.1 >nul"])).expect("spawn new");
-        phase.store(2, Ordering::SeqCst);
-        std::thread::sleep(Duration::from_millis(1500));
-        assert_eq!(exit_codes(&frames, 1), Vec::<i32>::new(), "round {round}: an exit frame for 'a' while the new 'a' runs");
-        let stale_data =
-            frames.lock().iter().filter(|x| x.3 == 2 && x.0 == KIND_DATA && x.2.windows(5).any(|w| w == b"lorem")).count();
-        assert_eq!(stale_data, 0, "round {round}: flood output of the old 'a' after the respawn");
-        assert_eq!(plane.count(), 1, "round {round}");
-        // The new terminal's own exit still arrives, and then the plane is empty.
-        assert!(
-            wait_until(Duration::from_secs(20), || !exit_codes(&frames, 1).is_empty()),
-            "round {round}: the new terminal's exit never came"
-        );
-        std::thread::sleep(Duration::from_millis(200));
-        assert_eq!(exit_codes(&frames, 1), vec![0], "round {round}");
-        assert!(wait_until(Duration::from_secs(2), || plane.count() == 0), "round {round}: entry left behind");
-    }
+    std::thread::scope(|rounds| {
+        for round in 0..5 {
+            rounds.spawn(move || a_respawn_without_stale_frames(round));
+        }
+    });
+}
+
+fn a_respawn_without_stale_frames(round: u32) {
+    let (plane, frames, phase) = plane();
+    // The old terminal floods (it never ends by itself), so it has output in flight when it is replaced.
+    let mut old = SpawnOptions::new(env!("CARGO_BIN_EXE_unimux-pty-flood"), &[]);
+    old.cols = 120;
+    old.rows = 30;
+    plane.spawn("a", &old).expect("spawn old");
+    assert!(
+        wait_until(Duration::from_secs(10), || frames.lock().iter().any(|f| f.0 == KIND_DATA && f.2.len() > 100)),
+        "round {round}: no output from the old terminal"
+    );
+    // From here on an exit of the old 'a' is stale: the renderer already asked for the new one.
+    phase.store(1, Ordering::SeqCst);
+    plane.spawn("a", &cmd(&["/d", "/c", "ping -n 4 127.0.0.1 >nul"])).expect("spawn new");
+    phase.store(2, Ordering::SeqCst);
+    std::thread::sleep(Duration::from_millis(1500));
+    assert_eq!(exit_codes(&frames, 1), Vec::<i32>::new(), "round {round}: an exit frame for 'a' while the new 'a' runs");
+    let stale_data =
+        frames.lock().iter().filter(|x| x.3 == 2 && x.0 == KIND_DATA && x.2.windows(5).any(|w| w == b"lorem")).count();
+    assert_eq!(stale_data, 0, "round {round}: flood output of the old 'a' after the respawn");
+    assert_eq!(plane.count(), 1, "round {round}");
+    // The new terminal's own exit still arrives, and then the plane is empty.
+    assert!(
+        wait_until(Duration::from_secs(20), || !exit_codes(&frames, 1).is_empty()),
+        "round {round}: the new terminal's exit never came"
+    );
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(exit_codes(&frames, 1), vec![0], "round {round}");
+    assert!(wait_until(Duration::from_secs(2), || plane.count() == 0), "round {round}: entry left behind");
 }
 
 #[test]

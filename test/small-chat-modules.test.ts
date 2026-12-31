@@ -25,4 +25,4 @@ describe('what the small chat loads', () => {
 });
 
 /** Modules of the renderer; the main window has more than a thousand. The last ones are the way out of the start screen, which the card of a crash needs, the six new parts of `ui/index.ts` (code, group names, suggestions, radios, sliders, colours) and the living face (LiveFace.tsx, faceLife.ts), whose engine the pages of the desktop are built without. Of the round of the voice: the menu of the plus and what its rows call, the ring of the context, dictation, sending and inserting taken out of Composer.tsx, room for the microphone and the picture of the screen; and since 1.3.1 the words while they are said and the level that is drawn without React, and the rule for the id of an account group (1.3.1). The last one is the field of the quick question (QuickAsk.tsx). */
-const LIMIT = 255;
+const LIMIT = 260;
