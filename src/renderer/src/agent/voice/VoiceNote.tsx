@@ -9,6 +9,7 @@ import { useDictation } from './dictationState';
 import { startDictation, useVoice } from './start';
 import { isHint, noteVoice, useVoiceNote } from './voiceTrouble';
 import { useVoiceLoad } from './voiceLoad';
+import { aloud } from './voiceState';
 import { isComing, useVoicePacks } from './voiceStatus';
 import { faultWords, megabytes } from './voiceWords';
 import './voiceApp.css';
@@ -40,7 +41,7 @@ export function VoiceNote({ id }: { id: string }) {
     const { key, params } = faultWords(why as Parameters<typeof faultWords>[0], { size: bytes ? megabytes(bytes, language) : '', name });
     const again: Action = {
       label: tr(why === 'damaged' ? 'Pobierz jeszcze raz' : 'Spróbuj ponownie'), testId: 'voice-retry',
-      onClick: () => (use === 'talk' ? chatHost().startTalk?.(id) : startDictation(id)),
+      onClick: () => (use === 'talk' ? chatHost().startTalk?.(id) : use === 'read' ? aloud.again() : startDictation(id)),
     };
     const settings: Action = { label: tr('Otwórz ustawienia'), testId: 'voice-settings', onClick: () => void window.mc.voice.openMicrophoneSettings() };
     const close = (): void => {

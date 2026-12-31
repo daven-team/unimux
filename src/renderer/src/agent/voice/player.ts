@@ -1,11 +1,15 @@
 /** Plays what an agent says: one sound right behind the other, on a clock that a pause stops. */
 import type { VoiceSound } from '../../../../shared/voice';
 import type { Player } from './io';
+import { STEP_MS } from './levels';
 
 /** A sound that is added while nothing plays begins this much later: its start is not cut off then. */
 const LEAD_S = 0.03;
 
 interface Playing {
+  sound: VoiceSound;
+  /** On the clock of the context. */
+  from: number;
   source: AudioBufferSourceNode;
   done: () => void;
 }
@@ -26,7 +30,8 @@ function samplesOf({ pcm, rate }: VoiceSound, context: BaseAudioContext): AudioB
   return buffer;
 }
 
-export function openPlayer(): Player {
+/** `onStep`: ten times a second the sound that is heard, and how many seconds of it were. Not while nothing is. */
+export function openPlayer(onStep?: (sound: VoiceSound, seconds: number) => void): Player {
   let context: AudioContext | null = null;
   let opening: Promise<void> | null = null;
   let isPaused = false;
@@ -35,6 +40,19 @@ export function openPlayer(): Player {
   let run = 0;
   let endsAt = 0;
   const playing = new Set<Playing>();
+  let steps: ReturnType<typeof setInterval> | undefined;
+
+  function step(): void {
+    const at = context?.currentTime ?? 0;
+    const heard = [...playing].filter(({ from }) => from <= at).at(-1);
+    if (heard) onStep?.(heard.sound, at - heard.from);
+  }
+
+  /** The steps go while something plays. */
+  function tell(): void {
+    clearInterval(steps);
+    steps = onStep && playing.size > 0 && !isPaused ? setInterval(step, STEP_MS) : undefined;
+  }
 
   const open = (): Promise<void> => (opening ??= startService().then(() => {
     if (!isClosed) context = new AudioContext();
@@ -57,6 +75,7 @@ export function openPlayer(): Player {
       done();
     }
     playing.clear();
+    tell();
   }
 
   return {
@@ -70,10 +89,12 @@ export function openPlayer(): Player {
       const at = Math.max(endsAt, context.currentTime + LEAD_S);
       endsAt = at + source.buffer.duration;
       await new Promise<void>((resolve) => {
-        const now: Playing = { source, done: resolve };
+        const now: Playing = { sound, from: at, source, done: resolve };
         playing.add(now);
+        if (playing.size === 1) tell();
         source.onended = () => {
           playing.delete(now);
+          if (playing.size === 0) tell();
           resolve();
         };
         source.start(at);
@@ -82,10 +103,12 @@ export function openPlayer(): Player {
     },
     pause() {
       isPaused = true;
+      tell();
       void follow();
     },
     resume() {
       isPaused = false;
+      tell();
       void follow();
     },
     stop,

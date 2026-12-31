@@ -2738,6 +2738,8 @@
 "Wycisz mikrofon":["Mute the microphone","Mikrofon stummschalten","Silenciar el micrófono","Couper le micro","Silenciar o microfone"],
 "Włącz mikrofon":["Turn the microphone on","Mikrofon einschalten","Activar el micrófono","Activer le micro","Ligar o microfone"],
 "Przestań czytać":["Stop reading","Vorlesen beenden","Dejar de leer","Arrêter la lecture","Parar de ler"],
+"Czyta na głos: {name}":["Reading aloud: {name}","Liest vor: {name}","Lee en voz alta: {name}","Lit à voix haute : {name}","A ler em voz alta: {name}"],
+"W tej wiadomości nie ma nic do przeczytania.":["There is nothing to read aloud in this message.","In dieser Nachricht gibt es nichts vorzulesen.","En este mensaje no hay nada que leer en voz alta.","Il n’y a rien à lire à voix haute dans ce message.","Nesta mensagem não há nada para ler em voz alta."],
 "Otwórz ustawienia":["Open settings","Einstellungen öffnen","Abrir los ajustes","Ouvrir les réglages","Abrir as definições"],
 "Ustawienia rozmowy":["Conversation settings","Einstellungen der Unterhaltung","Ajustes de la conversación","Réglages de la conversation","Definições da conversa"],
 "Język mowy":["Spoken language","Gesprochene Sprache","Idioma hablado","Langue parlée","Idioma falado"],
