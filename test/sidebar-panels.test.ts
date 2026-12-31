@@ -54,7 +54,7 @@ describe('persisted layout of the left panel', () => {
 describe('the registries of the two sides', () => {
   const ids = (path: string, entry: RegExp) => [...readFileSync(path, 'utf8').matchAll(entry)].map((m) => m[1]);
   it('has the two lists and the pages on the left, and the tools on the right', () => {
-    expect(ids('src/renderer/src/panelRegistry.tsx', /^ {2}\{ id: '([a-zA-Z]+)'/gm)).toEqual(['projects', 'agents', 'usage', 'dashboard', 'skills', 'mcpServers', 'workflows']);
+    expect(ids('src/renderer/src/panelRegistry.tsx', /^ {2}\{ id: '([a-zA-Z]+)'/gm)).toEqual(['projects', 'agents', 'threads', 'usage', 'dashboard', 'skills', 'mcpServers', 'workflows']);
     expect(ids('src/renderer/src/shell/rightRegistry.tsx', /^ {2}([a-z]+): \{ title:/gm)).toEqual(['agent', 'browser', 'files', 'git', 'db', 'ssh', 'monitor', 'history', 'library', 'team']);
     expect(ids('src/renderer/src/shell/rightRegistry.tsx', /^ {2}([a-z]+): \{ title:.*unavailableReason: projectReason/gm)).toEqual(['files', 'git']);
   });

@@ -153,7 +153,9 @@ try {
   await page.send('Emulation.setDeviceMetricsOverride', { width: 1400, height: 900, deviceScaleFactor: 1, mobile: false });
   await until(isShown('agent-list'), 'the agent list', 60000);
 
-  // 1. A new agent, and a copy of a built-in one: while there is no agent of one's own the list has a built-in agent to start with.
+  // 1. A new agent, and a copy of a built-in one: an app without agents has none in its list, until a chat without an agent is open.
+  await until(`${isShown('no-agents-yet')} && ${isShown('agent-list-empty')}`, 'the empty app');
+  await click('no-agents-chat');
   await menuOf('agent-item-builtin-claude');
   await click('agent-menu-duplicate');
   await fill('agent-editor-name', 'my-claude');

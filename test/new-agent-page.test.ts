@@ -114,6 +114,43 @@ beforeEach(async () => {
 });
 afterEach(() => mounted.unmount());
 
+describe('an app without agents', () => {
+  it('shows nobody in the list and offers ready agents, one of the user or a chat without any', async () => {
+    await settle(() => expect(q('no-agents-yet')).not.toBeNull());
+    await settle(() => expect(q('agent-list-empty').textContent).toBe('Tu pojawią się Twoi agenci.'));
+    expect(document.querySelectorAll('.agent-list [role="treeitem"]')).toHaveLength(0);
+    expect(q('no-agents-yet').querySelectorAll('.no-agents__cards button')).toHaveLength(4);
+    expect(await axeViolations(q('no-agents-yet'))).toEqual([]);
+    await click('no-agents-new');
+    await settle(() => expect(q('agent-new')).not.toBeNull());
+  });
+
+  it('adds a ready agent with one click and opens its chat; a refusal is said and changes nothing', async () => {
+    await settle(() => expect(q('no-agents-yet')).not.toBeNull());
+    refusals = ['io'];
+    await click('no-agents-writing-helper');
+    await settle(() => expect(toastRows()).toHaveLength(1));
+    expect([uiNow().draft, q('no-agents-yet') !== null]).toEqual([null, true]);
+    await click('no-agents-writing-helper');
+    await settle(() => expect(uiNow().draft).toMatchObject({ projectId: 'p' }));
+    expect(written()).toMatchObject({ unimux: { from: 'writing-helper' } });
+    expect(q('no-agents-yet')).toBeNull();
+  });
+
+  it('starts a chat without an agent: at once with the only provider that can work, else after a choice', async () => {
+    await settle(() => expect(q('no-agents-yet')).not.toBeNull());
+    await click('no-agents-chat');
+    await settle(() => expect(q('list-new-chat-builtin-codex')).not.toBeNull());
+    await click('list-new-chat-builtin-codex');
+    expect(uiNow().draft).toMatchObject({ agentRef: 'builtin:codex' });
+    await act(async () => { ui.useAgentUi.setState({ draft: null }); });
+    providers = [view('claude'), view('codex', { signedIn: false })];
+    await settle(() => expect(q('no-agents-yet')).not.toBeNull());
+    await click('no-agents-chat');
+    await settle(() => expect(uiNow().draft).toMatchObject({ agentRef: 'builtin:claude' }));
+  });
+});
+
 describe('the page of a new agent', () => {
   it('stands in the place of the chat with the focus in the name, and the list shows the agent as it will be', async () => {
     await open();
@@ -331,6 +368,8 @@ describe('the page of a new agent', () => {
   });
 
   it('is the first row of the whole list, whatever the list showed before', async () => {
+    entries = [entryOf('tester', { unimux: {} })];
+    await act(async () => { listeners.get('catalog:changed')?.forEach((cb) => cb()); });
     await settle(() => expect(q('list-tab-unread')).not.toBeNull());
     const search = () => q('agent-search').querySelector('input')!;
     await click('list-tab-unread');

@@ -42,7 +42,8 @@ async function moveGroupChat(threadId: string, channel: ConductorChannel, projec
   if (next) moveContent(threadId, next.id);
 }
 
-function Choice({ contentKey, projectId, name, onPick }: { contentKey: string; projectId: string; name: string; onPick: (projectId: string) => void }) {
+/** Which project what is written in a composer goes to. */
+export function ProjectChoice({ contentKey, projectId, name, onPick }: { contentKey: string; projectId: string; name: string; onPick: (projectId: string) => void }) {
   const { tr } = useI18n();
   const projects = useStore((st) => st.s.projects);
   const content = useComposerContent(contentKey);
@@ -79,7 +80,7 @@ function DraftProject({ draft }: { draft: DraftThread }) {
   const name = useProjectName(draft.projectId);
   // An agent of a project works nowhere else.
   if (name === undefined || homeOf(draft.agentRef) !== undefined) return null;
-  return <Choice contentKey={draftKey(draft)} projectId={draft.projectId} name={name} onPick={(id) => moveDraft(draft, id)} />;
+  return <ProjectChoice contentKey={draftKey(draft)} projectId={draft.projectId} name={name} onPick={(id) => moveDraft(draft, id)} />;
 }
 
 const canMove = (thread: ChatThread, channel: ConductorChannel | null): channel is ConductorChannel =>
@@ -97,7 +98,7 @@ function ThreadProject({ threadId }: { threadId: string }) {
   const channel = useMovable(thread);
   const name = useProjectName(thread?.projectId);
   if (!thread || !channel || name === undefined) return null;
-  return <Choice contentKey={threadId} projectId={thread.projectId} name={name} onPick={(id) => void moveGroupChat(threadId, channel, id)} />;
+  return <ProjectChoice contentKey={threadId} projectId={thread.projectId} name={name} onPick={(id) => void moveGroupChat(threadId, channel, id)} />;
 }
 
 /** The project the head of a chat names: with one project there is nothing to tell, and where it can be chosen the button says it. */

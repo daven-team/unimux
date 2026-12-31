@@ -10,13 +10,13 @@ import { useForms } from './formStore';
 import { useFrame, useRightPanel, frameNow } from './rightPanelStore';
 
 /** No page is open, so nothing of one is left either. */
-export const NO_PAGE = { railView: null, pagePanel: null, pagePanelKept: false, pageRight: null } as const;
+export const NO_PAGE = { railView: null, pagePanel: null, pagePanelKept: false, pageRight: null, pageThread: null } as const;
 
 /** Brings a rail view (a `kind: 'view'` rail page) to the front. */
 export function openRailView(asked: string): void {
   const id = railPageNow(asked);
   const { railView } = getUi();
-  setUi({ ...(railView === null ? NO_PAGE : railView === id ? {} : { pagePanel: null, pageRight: null }), railView: id });
+  setUi({ ...(railView === null ? NO_PAGE : railView === id ? {} : { pagePanel: null, pageRight: null, pageThread: null }), railView: id });
 }
 
 /** SFTP, the rail view and the form of a new thing go to the background, so what is under them (grid, file, Agent) shows. */

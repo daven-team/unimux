@@ -7,9 +7,10 @@ import { showTerminalTabs } from '../files';
 import { findAgent } from './agentDirectory';
 import { openDraft, openThread, useAgentUi } from './agentUi';
 import { listChannels } from './channelIndex';
-import { getThread, listThreads } from './threadIndex';
+import { mainOf } from './mainChat';
+import { getThread } from './threadIndex';
 
-/** Its chat in front stays there, else its last one comes, else an empty one. Beside the conversation of a group stand the settings of the group. */
+/** Its chat in front stays there, else its main chat comes, begun or empty. Beside the conversation of a group stand the settings of the group. */
 function showChatWith(agentRef: string): void {
   const isIts = (chat: ChatThread): boolean => chat.agentRef === agentRef && !listChannels().some((channel) => isGroupChat(chat, channel));
   const { visibleThreadId, draft } = useAgentUi.getState();
@@ -17,8 +18,8 @@ function showChatWith(agentRef: string): void {
   // A page may cover it. In an archived one the model cannot be changed.
   if (front && isIts(front) && !front.archived) return openThread(front.id);
   if (draft?.agentRef === agentRef) return showTerminalTabs();
-  const last = listThreads({ agentRef }).find(isIts);
-  if (last) openThread(last.id);
+  const main = mainOf(agentRef);
+  if (main) openThread(main.id);
   else openDraft(agentRef);
 }
 

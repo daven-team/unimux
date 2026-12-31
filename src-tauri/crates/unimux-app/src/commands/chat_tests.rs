@@ -156,11 +156,8 @@ async fn what_is_not_built_yet_refuses_or_answers_nothing() {
     assert!(files.errors().is_empty(), "{:?}", files.errors());
     let files = TestRouter(files.build(ctx.guard.clone()));
     let agent = json!({ "agentRef": "unimux:a" });
-    for (channel, args) in [
-        ("chat:passOn", vec![json!("t")]),
-        ("chat:removalFacts", vec![agent.clone()]),
-        ("chat:removeForGood", vec![json!({ "threadId": "t" })]),
-    ] {
+    for (channel, args) in [("chat:removalFacts", vec![agent.clone()]), ("chat:removeForGood", vec![json!({ "threadId": "t" })])]
+    {
         let answer = chat.invoke_json(channel, args).await.unwrap();
         assert_eq!((&answer["ok"], &answer["code"]), (&json!(false), &json!("refused")), "{channel}");
     }

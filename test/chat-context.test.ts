@@ -18,7 +18,7 @@ let id = '';
 let count = 0;
 let seq = 0;
 const listeners: Record<string, (change: unknown) => void> = {};
-const compact = vi.fn(); const askAside = vi.fn();
+const compact = vi.fn(); const askAside = vi.fn(); const archive = vi.fn(async () => ({ ok: true }));
 
 const caps = { steer: true, interrupt: true, resume: true, fork: true, models: true, approvals: true, usage: true, limits: true, setMode: false };
 const thread = (more: object = {}) => ({ id, agentRef: 'builtin:claude', projectId: 'p', cwd: 'C:/p', title: 'Prices', provider: 'claude', model: null, permission: 'ask', status: 'idle', createdAt: 1, updatedAt: 1, archived: false, unread: 0, needsYou: false, ...more });
@@ -44,7 +44,7 @@ beforeAll(async () => {
   const answers: Record<string, unknown> = {
     platform: 'win32', applyStateEdit: () => new Promise(() => undefined),
     on: (channel: string, cb: (change: unknown) => void) => { listeners[channel] = cb; return () => undefined; },
-    chat: { compact, askAside, visible: async () => undefined, list: async () => [], read: async (threadId: string) => ({ ok: true, page: { threadId, events: [], cursor: null, hasOlder: false, wireSeq: 0 } }) },
+    chat: { compact, askAside, archive, visible: async () => undefined, list: async () => [], read: async (threadId: string) => ({ ok: true, page: { threadId, events: [], cursor: null, hasOlder: false, wireSeq: 0 } }) },
   };
   vi.stubGlobal('mc', new Proxy(answers, { get: (t, key) => (key in t ? t[key as string] : async () => undefined) }));
   h = (await import('react')).createElement;
@@ -194,19 +194,26 @@ describe('the ring of the context', () => {
     expect([q('chat-context-card'), document.activeElement]).toEqual([null, q('chat-context')]);
   });
 
-  it('asks before a new chat, and leaves the text in the old one', async () => {
+  it('asks before it starts the main chat over, not before a new thread, and leaves the text in the old one', async () => {
     await full({ used: 1, window: 2 });
     const { changeContent, contentOf } = await load('agent/composerContent');
     await act(async () => changeContent(id, { text: 'not sent' }));
     await click('chat-context');
+    expect(q('chat-context-new')!.textContent).toBe('Nowy wątek');
     await click('chat-context-new');
-    expect(q('dialog-confirm')!.textContent).toContain('Rozpocząć nowy czat z agentem Claude Code?');
+    expect(ui.useAgentUi.getState().draft).toMatchObject({ agentRef: 'builtin:claude', projectId: 'p' });
+    await act(async () => ui.openThread(id));
+    await tell({ isMain: true });
+    await click('chat-context');
+    await click('chat-context-new');
+    expect(q('dialog-confirm')!.textContent).toContain('Zacząć główny czat od nowa?');
     await click('confirm-cancel');
     expect(ui.useAgentUi.getState().draft).toBeNull();
     await click('chat-context');
     await click('chat-context-new');
     await click('confirm-ok');
     expect(ui.useAgentUi.getState().draft).toMatchObject({ agentRef: 'builtin:claude', projectId: 'p' });
+    expect(archive.mock.calls).toEqual([[id, true]]);
     expect(contentOf(id).text).toBe('not sent');
   });
 });

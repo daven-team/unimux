@@ -30,7 +30,5 @@ export function chooseTerminal(): void {
   update((st) => updateSettings(st, { appMode: 'cli', agentModeIntroDismissed: true }));
 }
 
-export function chooseChat(projectId: string): void {
-  chooseAppMode('agent');
-  void import('../agent/firstChat').then(({ openFirstChat }) => openFirstChat(projectId)).catch(() => undefined); // the middle of Agent mode offers the agents
-}
+/** The middle of Agent mode offers to add an agent. */
+export const chooseChat = (): void => chooseAppMode('agent');
