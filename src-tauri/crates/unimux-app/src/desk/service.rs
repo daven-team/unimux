@@ -115,6 +115,8 @@ pub struct Facts {
     pub limits: BTreeMap<String, Vec<LimitWindow>>,
     /// The windows of the accounts, of the providers at whose limit somebody stands.
     pub accounts: BTreeMap<String, Vec<LimitWindow>>,
+    /// Read when the pointer comes to the island.
+    pub outlook: Outlook,
     /// A window of unimux has the keyboard.
     pub is_in_front: bool,
     pub behaviour: Behaviour,
@@ -122,6 +124,15 @@ pub struct Facts {
     pub control: Option<Pill>,
     /// The small chat, while it is open.
     pub chat: Option<OpenChat>,
+}
+
+/// What the card of the island says beside the agents.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Outlook {
+    /// The names of the providers whose accounts are in use, with their windows.
+    pub limits: Vec<(String, Vec<LimitWindow>)>,
+    /// The name of the routine that is due next, and when.
+    pub planned: Option<(String, i64)>,
 }
 
 impl Facts {
@@ -156,6 +167,8 @@ pub enum Deed {
     Drag,
     /// Whoever uses a program of this computer stops.
     StopControl,
+    /// The turn of this chat stops.
+    StopTurn(ThreadId),
 }
 
 /// Opens what waits: the one door of the dock, the island and the notifications ([`super::small_chat`]).
@@ -203,7 +216,7 @@ pub struct DeskService {
     bell: Condvar,
     runs: AtomicBool,
     is_dock_shown: AtomicBool,
-    /// It comes back as soon as unimux or a full screen leaves its display.
+    /// It comes back as soon as a full screen leaves its display.
     is_dock_waiting: AtomicBool,
     /// The displays with an island on them now, the main one first: its number and where the display is.
     islands: Mutex<Vec<(u8, Rect)>>,
@@ -293,7 +306,7 @@ impl DeskService {
         self.is_dock_shown.load(Ordering::Acquire)
     }
 
-    /// It is there, or only away because unimux is where it was: whoever closes the window finds it.
+    /// It is there, or only away because of a full screen: whoever closes the window finds it.
     pub fn has_dock(&self) -> bool {
         self.is_dock_shown() || self.is_dock_waiting.load(Ordering::Acquire)
     }
@@ -381,7 +394,8 @@ impl DeskService {
 pub fn toggle_dock(ctx: &Arc<AppContext>) -> Result<&'static str, String> {
     let desk = &ctx.desk;
     // The last words of a dock that was just hidden stand there too.
-    if desk.is_dock_shown() && desk.store.behaviour().dock.on {
+    let choice = desk.store.behaviour().dock;
+    if desk.is_dock_shown() && choice.on && choice.hidden_until <= unimux_core::time::now_ms() {
         desk.store.set(&json!({ "dock": { "on": false } }))?;
         return Ok("hidden");
     }
@@ -390,7 +404,7 @@ pub fn toggle_dock(ctx: &Arc<AppContext>) -> Result<&'static str, String> {
         crate::chat_wiring::ensure_chat(ctx);
         crate::catalog_wiring::ensure_catalog(ctx);
     }
-    desk.store.set(&json!({ "dock": { "on": null } }))?;
+    desk.store.set(&json!({ "dock": { "on": null, "hiddenUntil": null } }))?;
     desk.note(Note::AskDock);
     let has_somebody = super::dock_model::has_somebody(&collect(ctx, desk.store.behaviour(), true, None));
     Ok(if has_somebody { "shown" } else { "noChats" })
@@ -451,12 +465,41 @@ fn collect(ctx: &AppContext, behaviour: Behaviour, is_in_front: bool, agents: Op
         watched: chat.as_ref().map(|chat| chat.watched()).unwrap_or_default(),
         limits: chat.map(|chat| chat.limits()).unwrap_or_default(),
         accounts,
+        outlook: Outlook::default(),
         is_in_front,
         behaviour,
         language,
         control: None,
         chat: None,
     }
+}
+
+/// The displays the island can be on, from the left to the right (`DeskDisplay`). None where there is no island.
+pub fn displays() -> Value {
+    #[cfg(windows)]
+    let mut all = super::native_win::monitors();
+    #[cfg(not(windows))]
+    let mut all: Vec<unimux_platform::screen::Monitor> = Vec::new();
+    all.sort_by(|a, b| a.bounds.x.total_cmp(&b.bounds.x).then(a.bounds.y.total_cmp(&b.bounds.y)));
+    let display = |one: &unimux_platform::screen::Monitor| json!({ "name": one.name, "width": one.bounds.width, "height": one.bounds.height, "isMain": one.primary });
+    all.iter().map(display).collect()
+}
+
+/// See [`Facts::outlook`]. It starts no service: without one there is nothing to say.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn outlook(ctx: &AppContext, now: i64) -> Outlook {
+    let state = ctx.state.get();
+    let usage = crate::commands::accounts::usage::existing().map(|hub| hub.usage.state());
+    let limits = usage.iter().flat_map(|usage| {
+        unimux_accounts::usage::types::Provider::ALL.into_iter().filter_map(|provider| {
+            let name = crate::providers::descriptor_of(&state, provider.as_str())?.display_name;
+            Some((name, crate::routines::deps::windows_of(usage, provider.as_str())?.windows))
+        })
+    });
+    let routines = ctx.routines.get().filter(|_| state["settings"]["routinesEnabled"] == true);
+    let due = |routine: unimux_routines::Routine| Some((unimux_routines::next_due(&routine, now)?, routine.name));
+    let next = routines.and_then(|service| service.engine.list().into_iter().filter_map(due).min());
+    Outlook { limits: limits.collect(), planned: next.map(|(at, name)| (name, at)) }
 }
 
 /// See [`Facts::leads`]. Without the chat of a group nobody asks for the groups.
@@ -579,6 +622,7 @@ fn refresh<'a>(
     behaviour: &Behaviour,
     is_in_front: bool,
 ) -> &'a mut Facts {
+    let outlook = facts.as_mut().map(|facts| std::mem::take(&mut facts.outlook)).unwrap_or_default();
     let agents = match looks {
         Look::Chats => facts.take().map(|facts| facts.agents),
         Look::Everything => {
@@ -589,6 +633,7 @@ fn refresh<'a>(
     };
     let facts = facts.get_or_insert_with(|| collect(ctx, behaviour.clone(), is_in_front, agents));
     facts.now = unimux_core::time::now_ms();
+    facts.outlook = outlook;
     facts.behaviour = behaviour.clone();
     facts.is_in_front = is_in_front;
     facts.is_quiet = crate::commands::os::is_quiet(&ctx.state.get(), facts.now);
@@ -702,8 +747,8 @@ fn follow_requests(ctx: &AppContext) -> bool {
 
 /// Whether the user took the place away that a chat lay in.
 #[cfg_attr(not(windows), allow(dead_code))]
-fn is_users_doing(host: Option<Kind>, chosen: &Behaviour) -> bool {
-    host == Some(Kind::Dock) && !chosen.dock.on
+fn is_users_doing(host: Option<Kind>, chosen: &Behaviour, now: i64) -> bool {
+    host == Some(Kind::Dock) && (!chosen.dock.on || chosen.dock.hidden_until > now)
 }
 
 /// The state of the small chat, sent when it says something else than before.
@@ -727,7 +772,7 @@ mod run {
 
     use super::super::cuts::Cuts;
     use super::super::dock_model::Dock;
-    use super::super::island_model::{self, Island};
+    use super::super::island_model::Island;
     use super::super::lay::{Lay, Wish};
     use super::super::life::{LOOK_MS, Life, Order, Sky, Views};
     use super::super::native_win;
@@ -996,6 +1041,10 @@ mod run {
                         self.life.ready(kind, now);
                         None
                     }
+                    Some(DockWord::Tip { at }) => {
+                        self.life.tip_is(at);
+                        None
+                    }
                     word => word.and_then(|word| self.dock.act(facts, word)),
                 },
                 Kind::Island(n) => match island_word(word) {
@@ -1014,7 +1063,12 @@ mod run {
                         }
                         None
                     }
-                    word => word.and_then(|word| self.island.act(facts, n, word)),
+                    word => {
+                        if matches!(word, Some(IslandWord::Hover { on: true, .. })) && !self.island.is_touched() {
+                            facts.outlook = outlook(ctx, facts.now);
+                        }
+                        word.and_then(|word| self.island.act(facts, n, word))
+                    }
                 },
             };
             self.run_deed(ctx, kind, deed);
@@ -1063,6 +1117,15 @@ mod run {
                     if let Some(control) = crate::control::of(ctx) {
                         control.stop();
                     }
+                }
+                Some(Deed::StopTurn(thread)) => {
+                    let ctx = ctx.clone();
+                    tauri::async_runtime::spawn(async move {
+                        if let Some(chat) = crate::chat_wiring::chat_if_running(&ctx) {
+                            let _ = chat.stop_turn(&thread).await;
+                        }
+                        ctx.desk.note(Note::Changed);
+                    });
                 }
                 Some(Deed::Drag) => self.on_ui(move || window::drag(kind)),
                 None => {}
@@ -1131,13 +1194,15 @@ mod run {
             let is_in_front = native_win::is_in_front();
             #[cfg(feature = "test-bridge")]
             let is_in_front = ctx.desk.test.is_in_front().unwrap_or(is_in_front);
-            self.life.follow(self.now(), &sky);
+            let control = crate::control::of(ctx).and_then(|control| control.pill(unimux_core::time::now_ms()));
+            self.life.needs_main = control.is_some();
+            self.life.follow(self.now(), &sky, behaviour.island.screens.as_deref());
             // The display of its island is gone: the chat goes on in the one of the main display, with what was typed in it.
             if let Some(main) = ctx.desk.chat.now().and_then(|chat| self.life.refuge(chat.host, &sky)) {
                 ctx.desk.chat.moves(main);
             }
             let facts = refresh(&mut self.facts, ctx, reads, &behaviour, is_in_front);
-            facts.control = crate::control::of(ctx).and_then(|control| control.pill(facts.now));
+            facts.control = control;
             if facts.control.is_some() {
                 facts.language = crate::lifecycle::language(ctx);
             }
@@ -1146,9 +1211,6 @@ mod run {
             }
             if reads != Look::Nothing {
                 self.island.follow(facts);
-                if !behaviour.has_worked && island_model::somebody_works(facts) {
-                    let _ = ctx.desk.store.set(&json!({ "hasWorked": true }));
-                }
             }
             // The dock says where it went a little longer than it is there.
             behaviour.dock.on |= self.dock.says_goodbye(facts.now) && !is_control_only;
@@ -1183,15 +1245,13 @@ mod run {
                     dock: view,
                     keeps_dock: dock.is_looked_for(),
                     islands: shows.islands,
-                    is_awake: shows.is_awake,
                     is_news: shows.is_news,
-                    touched: shows.touched,
-                    waits: dock.waits() || Island::waits(facts),
+                    waits: Island::waits(facts),
                     are_faces_still: facts.are_faces_still,
                 }
             });
             if !has_place {
-                small_chat::close(ctx, is_users_doing(host, &ctx.desk.store.behaviour()));
+                small_chat::close(ctx, is_users_doing(host, &ctx.desk.store.behaviour(), facts.now));
             }
             let epoch = facts.now;
             let pills = self.life.pills();
@@ -1578,8 +1638,10 @@ mod tests {
     fn a_chat_that_lost_its_place_gives_the_keyboard_back_only_when_the_user_hid_the_dock() {
         let (mut on, mut off) = (Behaviour::default(), Behaviour::default());
         (on.dock.on, off.dock.on) = (true, false);
-        assert!(is_users_doing(Some(Kind::Dock), &off));
-        assert!(!is_users_doing(Some(Kind::Dock), &on) && !is_users_doing(Some(Kind::Island(0)), &off));
+        assert!(is_users_doing(Some(Kind::Dock), &off, 5));
+        assert!(!is_users_doing(Some(Kind::Dock), &on, 5) && !is_users_doing(Some(Kind::Island(0)), &off, 5));
+        on.dock.hidden_until = 6;
+        assert!(is_users_doing(Some(Kind::Dock), &on, 5) && !is_users_doing(Some(Kind::Dock), &on, 6));
     }
 
     #[test]

@@ -1,14 +1,14 @@
 // Settings, section "Działanie aplikacji": what unimux does outside its window. Its settings belong to this computer
 // (settings/behaviour.ts); a row shows once the part it switches is there (settings/services.ts).
-import type { ReactNode } from 'react';
+import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import { SettingRow, SettingsGroup } from '../../components/SettingRow';
 import { useFeatureFlags } from '../../features';
 import { useI18n } from '../../i18n';
-import { Select, Skeleton, Switch } from '../../ui';
+import { SegmentedControl, Select, Skeleton, Switch } from '../../ui';
 import { Problem } from '../../ui/Problem';
 import type { MessageKey } from '../../../../shared/i18n';
-import type { Behaviour } from '../../../../shared/desk';
-import { readBehaviour, setBehaviour, setStartWithSystem, useBehaviour, useComputer } from '../behaviour';
+import type { Behaviour, DeskDisplay } from '../../../../shared/desk';
+import { isOut, readBehaviour, setBehaviour, setStartWithSystem, useBehaviour, useComputer } from '../behaviour';
 import { ControlSection } from './ControlSection';
 import { serviceShown, type ServiceId } from '../services';
 
@@ -18,6 +18,23 @@ const KEEP_AWAKE: ReadonlyArray<{ value: KeepAwake; label: MessageKey }> = [
   { value: 'always', label: 'Zawsze, gdy działa unimux' },
   { value: 'never', label: 'Nigdy' },
 ];
+
+/** On which displays the island is: all of them, the main one or one of several, which are counted from the left. */
+function IslandScreens({ chosen, disabled }: { chosen: string | undefined; disabled: boolean }) {
+  const { tr } = useI18n();
+  const [displays, setDisplays] = useState<readonly DeskDisplay[]>([]);
+  useEffect(() => { void window.mc.desk.displays().then(setDisplays, () => undefined); }, []);
+  const several = displays.length > 1 ? displays : [];
+  const isGone = chosen !== undefined && chosen !== 'main' && !several.some(({ name }) => name === chosen);
+  return (
+    <Select id="settings-island-screens" value={chosen ?? ''} disabled={disabled} onChange={(e) => void setBehaviour({ island: { screens: e.target.value || null } })}>
+      <option value="">{tr('Na wszystkich ekranach')}</option>
+      <option value="main">{tr('Na głównym ekranie')}</option>
+      {several.map(({ name, width, height }, n) => <option key={name} value={name}>{tr('Ekran {n} ({size})', { n: n + 1, size: `${width} x ${height}` })}</option>)}
+      {isGone && <option value={chosen}>{tr('Ekran, który jest odłączony')}</option>}
+    </Select>
+  );
+}
 
 export function BehaviourSection() {
   const { tr } = useI18n();
@@ -30,7 +47,7 @@ export function BehaviourSection() {
       : <Skeleton lines={3} />;
   }
   /** A card for those of its rows that are there. */
-  const card = (rows: Partial<Record<ServiceId, ReactNode>>) => {
+  const card = (rows: Partial<Record<ServiceId, ReactNode>>): ReactNode => {
     const shown = (Object.keys(rows) as ServiceId[]).filter((id) => serviceShown(id, flags));
     return shown.length > 0 && <SettingsGroup>{shown.map((id) => rows[id])}</SettingsGroup>;
   };
@@ -42,6 +59,9 @@ export function BehaviourSection() {
 
   const startBlocked = computer?.startBlocked;
   const awake = now.keepAwake ?? 'working';
+  const [hasIsland, hasDock] = [isOut(now.island), isOut(now.dock)];
+  /** One that is hidden for a while comes back with the switch. */
+  const comes = (on: boolean) => (on ? { on: null, hiddenUntil: null } : { on: false });
   return <>
     {card({
       startWithSystem: toggle('start-with-system', tr('Uruchamiaj unimux razem z systemem'),
@@ -63,8 +83,24 @@ export function BehaviourSection() {
       ),
     })}
     {card({
-      island: toggle('island', tr('Wyspa'), tr('Mała pigułka u góry ekranu.'), now.island?.on !== false, (on) => void setBehaviour({ island: { on: on ? null : false } })),
-      dock: toggle('dock', tr('Dok agentów'), tr('Twoi agenci przy krawędzi ekranu.'), now.dock?.on !== false, (on) => void setBehaviour({ dock: { on: on ? null : false } })),
+      island: <Fragment key="island">
+        {toggle('island', tr('Wyspa'), tr('Mała pigułka u góry ekranu.'), hasIsland, (on) => void setBehaviour({ island: comes(on) }))}
+        <SettingRow rowId="island-screens" title={tr('Gdzie jest wyspa')} htmlFor="settings-island-screens">
+          <IslandScreens chosen={now.island?.screens} disabled={!hasIsland} />
+        </SettingRow>
+      </Fragment>,
+    })}
+    {card({
+      dock: <Fragment key="dock">
+        {toggle('dock', tr('Dok agentów'), tr('Twoi agenci przy krawędzi ekranu.'), hasDock, (on) => void setBehaviour({ dock: comes(on) }))}
+        <SettingRow rowId="dock-edge" title={tr('Strona doku')}>
+          <SegmentedControl ariaLabel={tr('Strona doku')} testId="settings-dock-edge" disabled={!hasDock} value={now.dock?.edge ?? 'right'}
+            options={[{ value: 'left', label: tr('Z lewej') }, { value: 'right', label: tr('Z prawej') }]}
+            onChange={(edge) => void setBehaviour({ dock: { edge: edge === 'left' ? 'left' : null } })} />
+        </SettingRow>
+        {toggle('dock-auto-hide', tr('Chowaj dok, gdy coś go zasłania'), tr('Wysuwa się, gdy najedziesz na krawędź ekranu.'),
+          now.dock?.autoHide === true, (on) => void setBehaviour({ dock: { autoHide: on ? true : null } }), !hasDock)}
+      </Fragment>,
     })}
     {flags.computerControl && <ControlSection />}
   </>;

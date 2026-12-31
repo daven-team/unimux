@@ -21,9 +21,14 @@ export const islandMessages = {
   'Wyłącz wyspę': ['Turn off the island', 'Insel ausschalten', 'Desactivar la isla', 'Désactiver l’îlot', 'Desativar a ilha'],
   'Włącz wyspę': ['Turn on the island', 'Insel einschalten', 'Activar la isla', 'Activer l’îlot', 'Ativar a ilha'],
   'Wyspa jest wyłączona. Włączysz ją w menu Widok.': ['The island is off. Turn it on in the View menu.', 'Die Insel ist aus. Im Menü Ansicht schaltest du sie ein.', 'La isla está desactivada. Actívala en el menú Ver.', 'L’îlot est désactivé. Activez-le dans le menu Affichage.', 'A ilha está desativada. Ative-a no menu Ver.'],
+  'Nikt teraz nie pracuje': ['Nobody is working now', 'Gerade arbeitet niemand', 'Nadie está trabajando ahora', 'Personne ne travaille en ce moment', 'Ninguém está a trabalhar agora'],
+  'Zatrzymuję...': ['Stopping...', 'Wird gestoppt...', 'Deteniendo...', 'Arrêt...', 'A parar...'],
+  // The line of a limit near its end, like "Limit Claude Code" and "86%, until 18:30".
+  'Limit {name}': ['{name} limit', 'Limit von {name}', 'Límite de {name}', 'Limite de {name}', 'Limite de {name}'],
+  '{n}%, do {time}': ['{n}%, until {time}', '{n} %, bis {time}', '{n} %, hasta {time}', '{n} %, jusqu’à {time}', '{n}%, até {time}'],
+  // What is planned next.
+  'Zaplanowane': ['Scheduled', 'Geplant', 'Programado', 'Prévu', 'Agendado'],
   'Wyspa jest włączona. Zobaczysz ją u góry ekranu.': ['The island is on. You will see it at the top of the screen.', 'Die Insel ist an. Du siehst sie oben am Bildschirm.', 'La isla está activada. La verás en la parte superior de la pantalla.', 'L’îlot est activé. Vous le verrez en haut de l’écran.', 'A ilha está ativada. Vai vê-la no topo do ecrã.'],
-  // Before an agent has ever worked.
-  'Wyspa jest włączona. Pokaże się, gdy agent zacznie pracę.': ['The island is on. It appears once an agent starts working.', 'Die Insel ist an. Sie erscheint, sobald ein Agent arbeitet.', 'La isla está activada. Aparecerá cuando un agente empiece a trabajar.', 'L’îlot est activé. Il apparaîtra dès qu’un agent se mettra au travail.', 'A ilha está ativada. Aparece assim que um agente começar a trabalhar.'],
   // The word of a sign beside a face; the other signs have theirs in the chat.
   'Czyta pliki': ['Reading files', 'Liest Dateien', 'Leyendo archivos', 'Lit des fichiers', 'A ler ficheiros'],
 } satisfies Record<string, readonly [string, string, string, string, string]>;

@@ -373,13 +373,19 @@ describe('Settings > Działanie aplikacji', () => {
   let services: any;
   const get = vi.fn(); const setNow = vi.fn();
   const setStart = vi.fn();
+  let displays: object[] = [];
   const open = async (now: object, computer: object = { startWithSystem: false, hasBattery: false, graphicsAtStart: 'on' }) => {
     get.mockResolvedValue(now);
     (window as any).mc.behaviour = { get, set: setNow };
     (window as any).mc.computer = { get: async () => computer, setStartWithSystem: setStart };
+    (window as any).mc.desk = { displays: async () => displays };
     const box = await show('settings/sections/BehaviourSection', 'BehaviourSection', 'behaviour');
     await act(async () => {});
     return box;
+  };
+  const openWith = async (all: object[], now: object) => {
+    displays = all;
+    return open(now).finally(() => { displays = []; });
   };
   const text = (id: string) => el(`[data-settings-row="behaviour.${id}"]`)?.textContent;
 
@@ -404,6 +410,26 @@ describe('Settings > Działanie aplikacji', () => {
     await click(el('#settings-background'));
     expect(setNow.mock.lastCall).toEqual([{ background: false }]);
     expect(await axeViolations(box)).toEqual([]);
+  });
+
+  it('has the displays of the island, and the side and the hiding of the dock', async () => {
+    const box = await openWith([{ name: 'A', width: 1920, height: 1080, isMain: true }, { name: 'B', width: 2560, height: 1440, isMain: false }], {});
+    expect(text('island-screens')).toContain('Na wszystkich ekranach');
+    expect(el('#settings-dock-auto-hide').getAttribute('aria-checked')).toBe('false');
+    setNow.mockResolvedValue({ dock: { autoHide: true } });
+    await click(el('#settings-dock-auto-hide'));
+    await click(el('[data-testid="settings-dock-edge"] [role="radio"]'));
+    expect(setNow.mock.calls).toEqual([[{ dock: { autoHide: true } }], [{ dock: { edge: 'left' } }]]);
+    expect(await axeViolations(box)).toEqual([]);
+    await view!.unmount();
+    // Hidden for an hour it is off until then, and the switch brings it back.
+    await openWith([], { island: { hiddenUntil: Date.now() + 60_000, screens: 'gone' }, dock: { on: false } });
+    expect(text('island-screens')).toContain('Ekran, który jest odłączony');
+    expect(['#settings-island', '#settings-dock'].map((id) => el(id).getAttribute('aria-checked'))).toEqual(['false', 'false']);
+    expect(el<HTMLButtonElement>('#settings-dock-auto-hide').disabled).toBe(true);
+    setNow.mockResolvedValue({});
+    await click(el('#settings-island'));
+    expect(setNow.mock.lastCall).toEqual([{ island: { on: null, hiddenUntil: null } }]);
   });
 
   it('the start with the system says why it does not follow the switch', async () => {

@@ -14,8 +14,9 @@ export const dockMessages = {
   'Terminale czekają na Ciebie: {n}': ['Terminals waiting for you: {n}', 'Terminals, die auf dich warten: {n}', 'Terminales que te esperan: {n}', 'Terminaux qui vous attendent : {n}', 'Terminais à sua espera: {n}'],
   'Przypnij': ['Pin', 'Anheften', 'Fijar', 'Épingler', 'Afixar'],
   'Usuń z doku': ['Remove from the dock', 'Aus dem Dock entfernen', 'Quitar del dock', 'Retirer du dock', 'Remover da doca'],
-  'Ukryj dok': ['Hide the dock', 'Dock ausblenden', 'Ocultar el dock', 'Masquer le dock', 'Ocultar a doca'],
+  'Wyłącz dok': ['Turn off the dock', 'Dock ausschalten', 'Desactivar el dock', 'Désactiver le dock', 'Desativar a doca'],
   'Twoi agenci są też tutaj': ['Your agents are here too', 'Deine Agenten sind auch hier', 'Tus agentes también están aquí', 'Vos agents sont aussi ici', 'Os seus agentes também estão aqui'],
-  'Dok jest ukryty. Pokażesz go w menu Widok.': ['The dock is hidden. Show it again in the View menu.', 'Das Dock ist ausgeblendet. Im Menü Ansicht zeigst du es wieder an.', 'El dock está oculto. Muéstralo de nuevo en el menú Ver.', 'Le dock est masqué. Affichez-le à nouveau dans le menu Affichage.', 'A doca está oculta. Mostre-a novamente no menu Ver.'],
+  'Dok jest wyłączony. Włączysz go w menu Widok.': ['The dock is off. Turn it on in the View menu.', 'Das Dock ist aus. Im Menü Ansicht schaltest du es ein.', 'El dock está desactivado. Actívalo en el menú Ver.', 'Le dock est désactivé. Activez-le dans le menu Affichage.', 'A doca está desativada. Ative-a no menu Ver.'],
+  'Dok jest ukryty. Wcześniej pokażesz go w menu Widok.': ['The dock is hidden. Show it sooner in the View menu.', 'Das Dock ist ausgeblendet. Im Menü Ansicht zeigst du es früher an.', 'El dock está oculto. Muéstralo antes en el menú Ver.', 'Le dock est masqué. Affichez-le plus tôt dans le menu Affichage.', 'A doca está oculta. Mostre-a mais cedo no menu Ver.'],
   'Czat jest otwarty': ['Chat is open', 'Chat ist geöffnet', 'El chat está abierto', 'Le chat est ouvert', 'O chat está aberto'],
 } satisfies Record<string, readonly [string, string, string, string, string]>;
