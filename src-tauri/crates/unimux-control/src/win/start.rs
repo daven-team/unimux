@@ -22,11 +22,11 @@ pub struct Installed {
     pub program: Known,
     /// What the entry tells the program when it starts (`--reset`): the program is the allowed one, what it does may be anything.
     pub orders: Option<String>,
-    start: How,
+    pub start: How,
 }
 
 #[derive(Debug, Clone, PartialEq)]
-enum How {
+pub enum How {
     /// By its id in the Start menu, through Explorer: started from here it would end together with the helper.
     Menu(String),
     /// A program of [`Scope::Only`].
@@ -100,8 +100,17 @@ fn menu() -> Vec<Entry> {
 
 impl Installed {
     #[cfg(test)]
-    pub fn of_menu(name: &str, program: Known, orders: Option<&str>) -> Self {
-        Self { name: name.into(), program, orders: orders.map(String::from), start: How::Menu("x".into()) }
+    pub fn of_menu(name: &str, program: Known, orders: Option<&str>, id: &str) -> Self {
+        Self { name: name.into(), program, orders: orders.map(String::from), start: How::Menu(id.into()) }
+    }
+
+    /// Whether Windows could start `other` in its place: it finds an entry by its id alone, in any letters.
+    pub fn is_mixed_up_with(&self, other: &Self) -> bool {
+        let is_one = match (&self.start, &other.start) {
+            (How::Menu(own), How::Menu(id)) => own.to_lowercase() == id.to_lowercase(),
+            _ => false,
+        };
+        is_one && (self.program.key != other.program.key || self.orders != other.orders)
     }
 
     pub fn start(&self) -> Result<(), ControlError> {

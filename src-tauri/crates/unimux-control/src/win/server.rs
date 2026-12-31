@@ -11,7 +11,8 @@ use parking_lot::Mutex;
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GW_OWNER, GetWindow, HWND_BOTTOM, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos, ShowWindowAsync,
+    GW_OWNER, GetWindow, HWND_BOTTOM, SW_SHOWMINNOACTIVE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    SetWindowPos, ShowWindowAsync,
 };
 
 use super::asked::{Around, Shown, is_reveal, lost, old_text, texts_in};
@@ -19,10 +20,12 @@ use super::frame::{ACCENT, Frame};
 use super::picture::Shot;
 use super::program::{self, Known, Programs};
 use super::start::{self, Installed};
-use super::tree::{Element, Press, Reader, Seen, press_of};
+use super::tree::{Element, Press, Reader, Seen, Sent, does_of, press_of};
 use super::{Hwnd, Rect, picture};
 use crate::helper::{Asked, Found, Incoming, Numbers, Outgoing, Reply, Request, Row, Start};
-use crate::model::{About, Action, Area, ControlError, Direction, Outcome, Picture, PictureProblem, Step, StepKind, Target};
+use crate::model::{
+    About, Action, Area, Barred, ControlError, Direction, Outcome, Picture, PictureProblem, Step, StepKind, Target,
+};
 use crate::policy::{self, Group, file_stem, path_of_key};
 use crate::text::{self, Kind, Line, Node};
 
@@ -90,8 +93,9 @@ pub fn run() -> i32 {
     drop(lines);
 
     let cancelled = Cancelled::default();
+    let restored = Arc::<Restored>::default();
     let (ask, asked) = channel();
-    let heard = cancelled.clone();
+    let (heard, brought) = (cancelled.clone(), restored.clone());
     std::thread::spawn(move || {
         for line in std::io::stdin().lock().lines() {
             let Ok(line) = line else { break };
@@ -106,10 +110,11 @@ pub fn run() -> i32 {
             }
         }
         // The app is gone. The other thread may hang in a program.
+        brought.put_back();
         std::process::exit(0);
     });
 
-    let mut server = is_ready.then(|| Server::new(&start)).flatten();
+    let mut server = is_ready.then(|| Server::new(&start, restored)).flatten();
     while let Ok((id, request)) = asked.recv() {
         let call = Call { id, cancelled: cancelled.clone() };
         let answer = match &mut server {
@@ -121,6 +126,43 @@ pub fn run() -> i32 {
         say(&Outgoing::Answer { id, answer, numbers });
     }
     0
+}
+
+/// The windows that were minimized before an agent looked at them: each with its process and where it came back.
+#[derive(Default)]
+struct Restored(Mutex<Vec<(Hwnd, u32, Rect)>>);
+
+impl Restored {
+    fn add(&self, window: Hwnd) {
+        if let Some(place) = program::rect_of(window) {
+            self.0.lock().push((window, program::pid_of(window), place));
+        }
+    }
+
+    /// The look is over: they are minimized again, unless the user did anything with one meanwhile. One they clicked is not at
+    /// the bottom any more, and one that asks something stays.
+    fn put_back(&self) {
+        let all = std::mem::take(&mut *self.0.lock());
+        if all.is_empty() {
+            return;
+        }
+        let mut order = program::windows();
+        order.retain(|window| program::is_main(*window) && !program::is_minimized(*window));
+        let is_ours = |window: &Hwnd| all.iter().any(|(ours, ..)| ours == window);
+        for (window, pid, place) in &all {
+            let at = order.iter().position(|other| other == window);
+            let is_last = at.is_some_and(|at| order[at..].iter().all(is_ours));
+            if is_last
+                && program::pid_of(*window) == *pid
+                && program::rect_of(*window) == Some(*place)
+                && program::is_enabled(*window)
+                && !program::is_front(*window)
+            {
+                // SAFETY: a plain call that does not wait for the program, and gives the focus to nobody.
+                let _ = unsafe { ShowWindowAsync(window.raw(), SW_SHOWMINNOACTIVE) };
+            }
+        }
+    }
 }
 
 /// What the agent knows about a window.
@@ -141,6 +183,7 @@ struct Server {
     /// The last number of a window an earlier helper gave.
     earlier: u32,
     looks: HashMap<u32, Look>,
+    restored: Arc<Restored>,
 }
 
 /// A window an action may use right now.
@@ -152,7 +195,7 @@ struct Open {
 }
 
 impl Server {
-    fn new(start: &Start) -> Option<Self> {
+    fn new(start: &Start, restored: Arc<Restored>) -> Option<Self> {
         Some(Self {
             programs: Programs::new(start.scope.clone(), start.app),
             reader: Reader::new(&start.numbers).ok()?,
@@ -160,6 +203,7 @@ impl Server {
             windows: Vec::new(),
             earlier: start.numbers.window,
             looks: HashMap::new(),
+            restored,
         })
     }
 
@@ -172,6 +216,7 @@ impl Server {
         call.check()?;
         if matches!(request, Request::Rest) {
             self.frame.hide();
+            self.restored.put_back();
             return Ok(Reply::Rested);
         }
         if program::is_locked() {
@@ -225,7 +270,9 @@ impl Server {
     /// The entry of the Start menu, as it is right now.
     fn find_installed(&mut self, name: &str) -> Result<Installed, ControlError> {
         let names = |entry: &Installed| vec![entry.name.clone(), entry.program.name.clone(), stem_of(&entry.program)];
-        pick(name, start::installed(&mut self.programs), names, |entry| entry.program.key.clone())
+        let all = start::installed(&mut self.programs);
+        let entry = pick(name, all.clone(), names, |entry| entry.program.key.clone())?;
+        only_start_of(entry, &all)
     }
 
     /// The window with this number, as long as it is the same one.
@@ -290,10 +337,14 @@ impl Server {
             let _ = SetWindowPos(window.raw(), Some(HWND_BOTTOM), 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE);
         }
         let until = Instant::now() + Duration::from_secs(1);
-        while program::is_minimized(window) && Instant::now() < until {
-            call.sleep(Duration::from_millis(30))?;
+        // It is remembered also when the call ends here.
+        while program::is_minimized(window) && Instant::now() < until && call.sleep(Duration::from_millis(30)).is_ok() {}
+        let is_back = !program::is_minimized(window);
+        let waited = call.sleep(Duration::from_millis(100));
+        if is_back {
+            self.restored.add(window);
         }
-        call.sleep(Duration::from_millis(100))
+        waited
     }
 
     /// Reads a window with the menus and lists that hang on it.
@@ -461,6 +512,12 @@ impl Server {
             return Err(no());
         }
         let mut shot = picture::take(window)?;
+        // The places of the elements fit the pixels only when Windows counts them as it counts the window.
+        let number = seen.popups.iter().find(|(_, popup)| *popup == window).map_or(seen.root.number, |(number, _)| *number);
+        let root = seen.elements.get(&number).map(|element| element.rect);
+        if shot.is_scaled() && root != program::rect_of(window) {
+            return Err(ControlError::NoPicture { why: PictureProblem::Outside });
+        }
         // Again after the picture: a password field that came in between is painted over as well.
         let after = self.read(open)?;
         if !after.is_whole || places.contains(&None) || [open.window, window].map(program::rect_of) != places {
@@ -563,13 +620,24 @@ impl Server {
         Ok(now)
     }
 
+    /// [`Self::last_check`] before a press or a text: nothing about the element may be otherwise than in the picture.
+    fn last_look(&mut self, open: &Open, element: &Element, is_text: bool, call: &Call) -> Result<Element, ControlError> {
+        let now = self.last_check(open, element, call)?;
+        if now.stand() != element.stand() {
+            return Err(ControlError::Changed);
+        }
+        let is_user_there = || (now.has_keys(), program::is_front(open.window));
+        if is_text { free_to_write(is_user_there()).map(|()| now) } else { Ok(now) }
+    }
+
     /// What an act on the element would do right now, and the question about it.
     fn plan(&self, open: &Open, number: u32, seen: &Seen, element: &Element, want: Want) -> Result<Plan, ControlError> {
         let title = program::title_of(open.window);
         let around = Around::new(&seen.root, &title, seen.is_dialog || is_question(open.window), number);
         let node = around.element().ok_or(ControlError::Changed)?;
-        let label = label_of(element, Some(node));
-        let (mut gone, mut turns_on, mut typed) = (None, None, None);
+        let named = named_of(element, Some(node));
+        let mut told = About::default();
+        let mut typed = None;
         let act = match want {
             Want::Press { double } => {
                 let press = press_of(element.kind, element.has, element.maker, element.is_open, double);
@@ -577,7 +645,8 @@ impl Server {
                 if is_reveal(node) {
                     return Err(ControlError::Password);
                 }
-                turns_on = node.is_on.filter(|_| press == Press::Toggle).map(|is_on| !is_on);
+                told.turns_on = node.is_on.filter(|_| press == Press::Toggle).map(|is_on| !is_on);
+                told.does = does_of(element.kind, press);
                 Do::Press(press)
             }
             Want::Write { text, replace } => {
@@ -590,15 +659,21 @@ impl Server {
                 if !replace && old.is_some_and(|old| element.is_written_in(old, node)) {
                     return Err(ControlError::WouldRewrite);
                 }
-                gone = old.filter(|_| replace).map(|old| lost(old, node));
+                told.lost = old.filter(|_| replace).map(|old| lost(old, node));
+                told.loses_format = told.lost.is_some() && element.is_formatted(node);
+                // A slider takes the new number in place of this one, whatever the agent said.
+                told.was = node.value.clone().filter(|_| value.is_none());
                 typed = Some(text);
                 Do::Write(value)
             }
         };
         let digest = around.digest(&format!("{act:?} {typed:?} {} {}", seen.has_foreign, seen.has_values));
-        let mut asked = around.asked((&label, &element.help), typed, digest);
-        (asked.about.lost, asked.about.turns_on) = (gone, turns_on);
-        Ok(Plan { act, asked, label: text::clean_name(&label) })
+        let mut asked = around.asked((named.as_ref().map_or("", |(name, _)| name), &element.help), typed, digest);
+        let About { does, turns_on, lost, loses_format, was, .. } = told;
+        let is_unnamed = named.as_ref().is_some_and(|(_, is_seen)| !is_seen);
+        asked.about = About { does, turns_on, lost, loses_format, was, is_unnamed, ..asked.about };
+        let label = named.map_or_else(|| element.kind.word().to_string(), |(name, _)| text::clean_name(&name));
+        Ok(Plan { act, asked, label })
     }
 
     /// Asks about a press or a text, or does it when the user said yes to exactly this: `agreed` is the number of what they saw,
@@ -615,6 +690,8 @@ impl Server {
             ControlError::NoPicture { .. } => ControlError::NotShown,
             why => why,
         };
+        // For what is new afterwards. Before the last look, as it goes through every window there is.
+        let windows = if agreed.is_some() { self.windows_of(&open.known.key) } else { Vec::new() };
         let (mut last, mut calm) = (None, None);
         for at in 0..LOOKS {
             if at > 0 {
@@ -635,13 +712,14 @@ impl Server {
             let mut shot = shot.around(element.rect).map_err(not_shown)?;
             let digest = format!("{} {}", plan.asked.digest, shot.hash());
             if agreed == Some(digest.as_str()) {
-                return self.does(open, &now, after, plan, want, call);
+                return self.does(open, &now, (after, windows), plan, want, call);
             }
             // What the user agreed to may be there again in a moment, and what they are asked about has to stand still.
             let is_calm = last.replace(digest.clone()).as_ref() == Some(&digest);
             if is_calm {
-                shot.mark(element.rect, color.unwrap_or(ACCENT));
+                shot.mark(element.rect, color.unwrap_or(ACCENT)).map_err(not_shown)?;
                 let mut asked = plan.asked;
+                asked.about.is_covered = shot.is_covered();
                 (asked.about.picture, asked.digest) = (Some(shot.jpeg().map_err(not_shown)?), digest);
                 calm = Some(asked);
             }
@@ -657,33 +735,35 @@ impl Server {
         &mut self,
         open: &Open,
         element: &Element,
-        seen: Seen,
+        (seen, windows): (Seen, Vec<Hwnd>),
         plan: Plan,
         want: Want,
         call: &Call,
     ) -> Result<Reply, ControlError> {
-        let before = (text::lines(&seen.root), self.windows_of(&open.known.key));
-        let now = self.last_check(open, element, call)?;
+        let before = (text::lines(&seen.root), windows);
+        let now = self.last_look(open, element, matches!(want, Want::Write { .. }), call)?;
         let label = plan.label;
-        let said = match (&plan.act, want) {
+        let (mut step, what, sent) = match (&plan.act, want) {
             (Do::Write(value), Want::Write { text, replace }) => {
                 let mut step = Step::new(StepKind::Typed, Some(&open.known.name));
                 (step.element, step.text) = (Some(label.clone()), Some(text.into()));
                 step.may_be_secret = policy::may_be_secret_field(&element.name, &element.id);
                 // With `replace` as well: what came in since the question was not in it.
-                now.type_text(text, value.as_deref(), replace).map_err(|why| why.of_step(&step))?;
-                (step, format!("Typed into \"{label}\"."))
+                let sent = now.type_text(text, value.as_deref(), replace).map_err(|why| why.of_step(&step))?;
+                (step, format!("Typed into \"{label}\"."), sent)
             }
             (Do::Press(press), _) => {
                 let mut step = Step::new(StepKind::Pressed, Some(&open.known.name));
-                step.element = Some(label.clone());
-                now.press(*press).map_err(|why| why.of_step(&step))?;
-                (step, format!("Pressed {} \"{label}\".", element.kind.word()))
+                (step.element, step.does) = (Some(label.clone()), plan.asked.about.does);
+                let sent = now.press(*press).map_err(|why| why.of_step(&step))?;
+                (step, format!("{} {} \"{label}\".", plan.asked.about.does.done(), element.kind.word()), sent)
             }
             (Do::Write(_), Want::Press { .. }) => return Err(ControlError::Failed),
         };
-        let text = self.after(open, before, &said.1);
-        Ok(Reply::Done(Outcome { text, picture: None, step: said.0 }))
+        step.is_unsure = sent == Sent::Unanswered;
+        let what = if step.is_unsure { format!("{what} The program gave no answer, so it may not have happened.") } else { what };
+        let text = self.after(open, before, &what);
+        Ok(Reply::Done(Outcome { text, picture: None, step }))
     }
 
     fn scroll(
@@ -811,6 +891,12 @@ impl Server {
     }
 }
 
+/// Letters the user presses in this moment would be lost, or stand in the middle of the new text. The cursor alone says
+/// nothing: it stays in the last field of every window behind the others.
+fn free_to_write((has_cursor, is_front): (bool, bool)) -> Result<(), ControlError> {
+    if has_cursor && is_front { Err(ControlError::InUse) } else { Ok(()) }
+}
+
 /// What an agent wants to do with an element.
 #[derive(Clone, Copy)]
 enum Want<'a> {
@@ -842,11 +928,20 @@ fn found(known: Known) -> Found {
 
 /// The question before a start: the entry of the Start menu, and what it tells the program.
 fn asked_to_start(entry: &Installed) -> Asked {
-    let digest = format!("start {} {} {}", entry.program.key, entry.name, entry.orders.as_deref().unwrap_or_default());
+    let digest = format!("{:?}", ("start", &entry.program.key, &entry.name, &entry.orders, &entry.start));
     let mut shown = Shown::default();
     let element = shown.name(&entry.name);
     let orders = entry.orders.as_deref().filter(|orders| !orders.trim().is_empty()).map(|orders| shown.name(orders));
     Asked { element, about: About { orders, is_cut: shown.is_cut, ..About::default() }, digest }
+}
+
+/// The entry itself, when Windows cannot take another one for it: what the user reads belongs to exactly one program and its
+/// orders, and it is started by an id.
+fn only_start_of(entry: Installed, all: &[Installed]) -> Result<Installed, ControlError> {
+    if all.iter().any(|other| entry.is_mixed_up_with(other)) {
+        return Err(ControlError::Barred { program: entry.program.name, why: Barred::Unknown });
+    }
+    Ok(entry)
 }
 
 /// The one entry `name` means: by its whole name, or by a part that only one has. `names` are the ones of an entry, the best
@@ -857,7 +952,12 @@ fn pick<T>(name: &str, all: Vec<T>, names: impl Fn(&T) -> Vec<String>, key: impl
     let first = |entry: &T| names(entry).into_iter().next().unwrap_or_default();
     let whole = |entry: &T| format!("{} ({})", first(entry), policy::place_of_key(&key(entry)));
     let mut all = all;
-    if let Some(found) = all.iter().position(|entry| whole(entry).to_lowercase() == wanted) {
+    let mut by_place = (0..all.len()).filter(|at| whole(&all[*at]).to_lowercase() == wanted);
+    if let Some(found) = by_place.next() {
+        // Two accounts may have the same program, and their folders have no name here.
+        if by_place.any(|other| key(&all[other]) != key(&all[found])) {
+            return Err(ControlError::WhichProgram { names: vec![whole(&all[found])] });
+        }
         return Ok(all.swap_remove(found));
     }
     let wanted = wanted.strip_suffix(".exe").unwrap_or(&wanted);
@@ -927,13 +1027,18 @@ fn has_page(node: &Node) -> bool {
 }
 
 /// How the user and the agent call an element: by its name as it is drawn, whatever letters it has, or by the text in it.
-/// Only without both it is the hint, and then the name a programmer gave.
-/// The name in the window as it was read is without the secrets of its line.
-fn label_of(element: &Element, node: Option<&Node>) -> String {
+/// Only without both it is the hint, and then the name a programmer gave. Whether it is one of the first two; None when there is
+/// nothing at all. The name in the window as it was read is without the secrets of its line.
+fn named_of(element: &Element, node: Option<&Node>) -> Option<(String, bool)> {
     let inside = node.map(texts_in).unwrap_or_default().join(" ");
-    let names = [node.map_or(&element.name, |node| &node.name), &inside, &element.help, &element.id];
-    let told = names.iter().find(|name| !policy::is_wordless(name));
-    told.or(names.iter().find(|name| !name.trim().is_empty())).map_or_else(|| element.kind.word().into(), |name| (*name).clone())
+    called([node.map_or(&element.name, |node| &node.name), &inside, &element.help, &element.id])
+}
+
+/// The best one of the name, the text inside, the hint and the id.
+fn called(names: [&str; 4]) -> Option<(String, bool)> {
+    let find = |is: fn(&str) -> bool| names.iter().position(|name| is(name));
+    let at = find(|name| !policy::is_wordless(name)).or_else(|| find(|name| !name.trim().is_empty()))?;
+    Some((names[at].to_string(), at < 2))
 }
 
 #[cfg(test)]
@@ -983,7 +1088,10 @@ mod tests {
 
     #[test]
     fn every_start_is_asked_about_with_what_the_entry_tells_the_program() {
-        let of = |name: &str, orders: Option<&str>| asked_to_start(&Installed::of_menu(name, known("VLC", r"C:\x"), orders));
+        let entry =
+            |name: &str, orders: Option<&str>, id| asked_to_start(&Installed::of_menu(name, known("VLC", r"C:\x"), orders, id));
+        let of = |name: &str, orders: Option<&str>| entry(name, orders, "x");
+        assert_ne!(entry("VLC", None, "x").digest, entry("VLC", None, "y").digest);
         let plain = of("VLC media player", None);
         assert_eq!((plain.element.as_str(), plain.about), ("VLC media player", About::default()));
         let reset = of("VLC media player", Some("--reset-config"));
@@ -994,11 +1102,58 @@ mod tests {
     }
 
     #[test]
+    fn a_field_the_user_writes_in_is_left_alone() {
+        assert_eq!(free_to_write((true, true)), Err(ControlError::InUse));
+        for free in [(true, false), (false, true), (false, false)] {
+            assert_eq!(free_to_write(free), Ok(()));
+        }
+    }
+
+    #[test]
+    fn two_entries_with_one_id_start_nothing() {
+        let entry = |name: &str, orders: Option<&str>, id| Installed::of_menu(name, known(name, r"C:\x"), orders, id);
+        let other = Installed { program: Known { key: r"c:\y\w.exe".into(), ..known("VLC", "") }, ..entry("VLC", None, "X") };
+        let refused = Err(ControlError::Barred { program: "VLC".into(), why: Barred::Unknown });
+        let own = || entry("VLC", None, "x");
+        for (others, is_one) in [
+            (vec![entry("VLC", Some("--reset"), "x")], false),
+            (vec![other], false),
+            // The same program without orders, and other ids.
+            (vec![entry("VLC odtwarzacz", None, "x")], true),
+            (vec![entry("VLC", Some("--reset"), "y")], true),
+        ] {
+            let all = [vec![own()], others].concat();
+            assert_eq!(only_start_of(own(), &all), if is_one { Ok(own()) } else { refused.clone() }, "{all:?}");
+        }
+    }
+
+    #[test]
+    fn a_name_that_is_not_drawn_is_told_as_such() {
+        let of = |names| called(names).map(|(name, is_seen)| (name, is_seen));
+        assert_eq!(of(["Zapisz", "", "Zapisuje", "btn"]), Some(("Zapisz".into(), true)));
+        assert_eq!(of(["", "Zapisz", "Zapisuje", "btn"]), Some(("Zapisz".into(), true)));
+        assert_eq!(of(["", "", "Zapisuje", "btn"]), Some(("Zapisuje".into(), false)));
+        assert_eq!(of(["", "", "", "btnSave"]), Some(("btnSave".into(), false)));
+        assert_eq!(of(["+", "", "", ""]), Some(("+".into(), true)));
+        assert_eq!(of(["", " ", "", ""]), None);
+    }
+
+    #[test]
+    fn two_accounts_with_one_program_are_not_guessed() {
+        let all = || vec![("Notatnik", r"c:\users\a\n.exe"), ("Notatnik", r"c:\users\b\n.exe")];
+        let of = |name: &str| pick(name, all(), |entry| vec![entry.0.into()], |entry| entry.1.into());
+        let whole = r"Notatnik (c:\users\...\n.exe)";
+        for name in ["Notatnik", whole] {
+            assert_eq!(of(name).unwrap_err(), ControlError::WhichProgram { names: vec![whole.into()] }, "{name}");
+        }
+    }
+
+    #[test]
     fn two_programs_with_one_name_are_told_apart() {
         let all =
             || vec![("Notatnik", r"c:\windows\notepad.exe"), ("Notatnik", r"c:\users\a\notepad.exe"), ("Word", r"c:\w.exe")];
         let of = |name: &str| pick(name, all(), |entry| vec![entry.0.into()], |entry| entry.1.into());
-        let names = vec![r"Notatnik (c:\windows\notepad.exe)".to_string(), r"Notatnik (c:\users\a\notepad.exe)".to_string()];
+        let names = vec![r"Notatnik (c:\windows\notepad.exe)".to_string(), r"Notatnik (c:\users\...\notepad.exe)".to_string()];
         assert_eq!(of("notatnik").unwrap_err(), ControlError::WhichProgram { names: names.clone() });
         assert_eq!(of("nota").unwrap_err(), ControlError::WhichProgram { names: names.clone() });
         assert_eq!(of(&names[1]).unwrap(), all()[1]);

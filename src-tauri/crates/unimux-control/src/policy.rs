@@ -93,9 +93,14 @@ pub fn path_of_key(key: &str) -> &str {
     key.strip_prefix("package:").unwrap_or(key)
 }
 
-/// Where the program of a key lies: its file, or its package. It tells two programs of one name apart.
+/// Where the program of a key lies: its file, or its package. It tells two programs of one name apart. Agents read it, so the
+/// folder of a user has no name: it is the one of a person.
 pub fn place_of_key(key: &str) -> String {
-    plain_quotes(&one_line(path_of_key(key), 300))
+    let path = path_of_key(key);
+    let parts: Vec<&str> = path.split('\\').collect();
+    let is_person = |at: usize| at > 0 && at + 1 < parts.len() && parts[at - 1].eq_ignore_ascii_case("users");
+    let parts: Vec<&str> = parts.iter().enumerate().map(|(at, part)| if is_person(at) { "..." } else { part }).collect();
+    plain_quotes(&one_line(&parts.join("\\"), 300))
 }
 
 /// The folder of a program as a question shows it; None where only an administrator installs, on the drive `system` is on.
@@ -257,6 +262,16 @@ const PASSWORDS: &[&str] = &[
     "coinomi*",
     "rabby*",
     "metamask*",
+    // Keys in hardware, and disks that open with a password.
+    "pinentry*",
+    "gpg4win*",
+    "yubikey*",
+    "yubico*",
+    "ykman*",
+    "nitrokey*",
+    "veracrypt*",
+    "truecrypt*",
+    "cryptomator*",
 ];
 
 const SYSTEM: &[&str] = &[
@@ -303,6 +318,77 @@ const SYSTEM: &[&str] = &[
     "autoruns*",
     "textinputhost",
     "osk",
+    // Which program opens a file, the windows that pick one, the quick settings.
+    "openwith",
+    "pickerhost",
+    "shellhost",
+    // Protection of other makers, and what the network goes through.
+    "avast*",
+    "avg antivirus*",
+    "avg internet*",
+    "avgui",
+    "avira*",
+    "bitdefender*",
+    "bdagent",
+    "seccenter",
+    "eset *",
+    "egui",
+    "egui_proxy",
+    "kaspersky*",
+    "avp",
+    "avpui",
+    "malwarebytes*",
+    "mbam*",
+    "mcafee*",
+    "mcuicnt",
+    "norton*",
+    "sophos*",
+    "trend micro*",
+    "uiwinmgr",
+    "f-secure*",
+    "withsecure*",
+    "panda dome*",
+    "psuaconsole",
+    "g data*",
+    "comodo*",
+    "cis",
+    "cistray",
+    "zonealarm*",
+    "webroot*",
+    "wrsa",
+    "totalav*",
+    "360safe*",
+    "360tray",
+    "spybot*",
+    "emsisoft*",
+    "a2guard",
+    "sentinelui",
+    "crowdstrike*",
+    "glasswire*",
+    "tinywall*",
+    "simplewall*",
+    "netlimiter*",
+    "portmaster*",
+    "*vpn*",
+    "mullvad*",
+    "surfshark*",
+    "windscribe*",
+    "cyberghost*",
+    "wireguard*",
+    "tailscale*",
+    "zerotier*",
+    "forticlient*",
+    "globalprotect*",
+    "pangpa",
+    "cisco secure client*",
+    "cisco anyconnect*",
+    "csc_ui",
+    "private internet access*",
+    "pia-client",
+    "tunnelbear*",
+    "hotspot shield*",
+    "hotspotshield*",
+    "cloudflare warp*",
 ];
 
 const COMMANDS: &[&str] = &[
@@ -414,6 +500,13 @@ const COMMANDS: &[&str] = &[
     // Other agents, and programs that run commands for them: they would go around the permissions of the chat.
     "claude",
     "claude desktop*",
+    "copilot*",
+    "microsoft.copilot*",
+    "microsoft copilot*",
+    "m365copilot*",
+    "microsoft 365 copilot*",
+    "lm studio*",
+    "ollama*",
     "codex*",
     "chatgpt*",
     "opencode*",
@@ -601,6 +694,41 @@ const WITH_COMMANDS: &[&str] = &[
     "files",
     "files.app*",
     "winscp*",
+    "kate",
+    "geany*",
+    "obsidian*",
+    "arduino*",
+    "godot*",
+    "robloxstudio*",
+    "roblox studio*",
+    "unity",
+    "unity editor*",
+    "unrealeditor*",
+    "unreal editor*",
+    "github desktop*",
+    "githubdesktop*",
+    "sourcetree*",
+    "tortoisegit*",
+    "smartgit*",
+    "sublime_merge*",
+    "sublime merge*",
+    // A query changes data as a command does.
+    "ssms*",
+    "sql server management studio*",
+    "azuredatastudio*",
+    "azure data studio*",
+    "dbeaver*",
+    "heidisql*",
+    "linqpad*",
+    "pgadmin*",
+    "mysqlworkbench*",
+    "mysql workbench*",
+    "sqlitestudio*",
+    "db browser for sqlite*",
+    "navicat*",
+    "tableplus*",
+    "sqldeveloper*",
+    "sql developer*",
 ];
 
 /// The user is signed in there, to everything. For pages there is the browser of unimux.
@@ -637,7 +765,8 @@ const BROWSERS: &[&str] = &[
     "browser",
 ];
 
-/// The group of a program, or of one of its windows when `facts` has the class of one.
+/// The group of a program, or of one of its windows when `facts` has the class of one. None of the lists is whole, and none can
+/// be: a program nobody thought of may be used, with a question before every step.
 pub fn group(facts: &Facts) -> Group {
     if facts.is_own {
         return Group::Never(Barred::Unimux);
@@ -1217,7 +1346,7 @@ mod tests {
             change(&mut facts);
             group(&facts)
         };
-        let table: [(&str, Change, Barred); 67] = [
+        let table: [(&str, Change, Barred); 72] = [
             (r"C:\Users\a\AppData\Local\Programs\unimux\unimux.exe", |_| {}, Unimux),
             (r"C:\x\webview.exe", |f| f.is_own = true, Unimux),
             (r"C:\x\other.exe", |f| f.product = Some("unimux".into()), Unimux),
@@ -1262,6 +1391,11 @@ mod tests {
             (r"C:\Windows\ImmersiveControlPanel\SystemSettings.exe", |_| {}, System),
             (r"C:\x.exe", |f| f.package = Some("windows.immersivecontrolpanel_cw5n1h2txyewy".into()), System),
             (r"C:\Windows\System32\SystemSettingsAdminFlows.exe", |_| {}, System),
+            (r"C:\Windows\System32\OpenWith.exe", |_| {}, System),
+            (r"C:\Windows\System32\PickerHost.exe", |_| {}, System),
+            (r"C:\Windows\System32\ShellHost.exe", |_| {}, System),
+            (r"C:\Program Files\X\start.exe", |f| f.description = Some("ESET Security".into()), System),
+            (r"C:\Program Files\X\start.exe", |f| f.product = Some("Nowy VPN".into()), System),
             // Other computers.
             (r"C:\Windows\System32\mstsc.exe", |_| {}, Remote),
             (r"C:\Program Files\Oracle\VirtualBox\VirtualBoxVM.exe", |_| {}, Remote),
@@ -1515,6 +1649,14 @@ mod tests {
     fn programs_that_show_secrets_run_commands_or_show_a_phone() {
         for (why, names) in [
             (Barred::Passwords, &["iCloudPasswords", "credwiz", "Guarda", "Coinomi", "Rabby"][..]),
+            (Barred::Passwords, &["pinentry-qt", "YubiKey Manager", "VeraCrypt", "Cryptomator"]),
+            (
+                Barred::System,
+                &["AvastUI", "bdagent", "avpui", "Malwarebytes", "GlassWire", "openvpn-gui", "NordVPN", "tailscale-ipn"],
+            ),
+            (Barred::Commands, &["Copilot", "M365Copilot", "Obsidian", "Kate", "geany", "GitHubDesktop", "SourceTree"]),
+            (Barred::Commands, &["Ssms", "dbeaver", "heidisql", "LINQPad8", "pgAdmin4", "MySQLWorkbench"]),
+            (Barred::Commands, &["Arduino IDE", "Godot_v4.3-stable_win64", "RobloxStudioBeta"]),
             (
                 Barred::Commands,
                 &[
@@ -1536,9 +1678,23 @@ mod tests {
                 assert_eq!(group_of(&format!(r"C:\Program Files\X\{name}.exe")), Group::Never(why), "{name}");
             }
         }
+        for name in ["Katedra", "Unitybank", "Average", "Cisza", "ESETTE"] {
+            assert_eq!(group_of(&format!(r"C:\Program Files\X\{name}.exe")), Group::MayAsk, "{name}");
+        }
         for name in ["Wavelab", "Claudette", "Guardian"] {
             let group = group_of(&format!(r"C:\x\{name}.exe"));
             assert!(group == Group::MayAsk || name == "Guardian", "{name}");
+        }
+    }
+
+    #[test]
+    fn a_place_for_an_agent_has_no_name_of_a_person() {
+        for (key, place) in [
+            (r"c:\users\jan nowak\appdata\x\app.exe", r"c:\users\...\appdata\x\app.exe"),
+            (r"c:\users\app.exe", r"c:\users\app.exe"),
+            (r"c:\program files\x\app.exe", r"c:\program files\x\app.exe"),
+        ] {
+            assert_eq!(place_of_key(key), place);
         }
     }
 

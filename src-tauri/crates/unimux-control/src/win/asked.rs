@@ -9,6 +9,8 @@ use crate::text::{self, Kind, Node};
 
 /// The beginning of a text that would be gone.
 const MAX_LOST: usize = 200;
+/// Windows tells so many characters of a classic field (with an end that is none), and not that there are more.
+const MAX_TOLD: usize = 4095;
 
 /// The element an act is for, in the window it was read in.
 pub struct Around<'a> {
@@ -188,7 +190,10 @@ impl Told {
         let value = value.filter(|value| !value.trim().is_empty());
         let mark = if node.is_selected && is_record(node.kind) { "> " } else { "" };
         let line = match (node.kind, value) {
-            (CheckBox | Radio, _) => format!("[{}] {name}", if node.is_on == Some(true) || node.is_selected { "x" } else { " " }),
+            (CheckBox | Radio, _) => {
+                let is_on = node.is_on.or((node.kind == Radio || node.is_selected).then_some(node.is_selected));
+                format!("[{}] {name}", is_on.map_or("?", |is_on| if is_on { "x" } else { " " }))
+            }
             (Button | MenuItem | Tab, _) if !name.is_empty() => format!("[{name}]"),
             (_, Some(value)) if name.is_empty() || value.trim() == name => format!("{mark}{value}"),
             (_, Some(value)) => format!("{mark}{name}: {value}"),
@@ -277,7 +282,7 @@ pub fn old_text<'a>(value: &'a str, node: &'a Node) -> &'a str {
 pub fn lost(old: &str, node: &Node) -> Lost {
     let is_code = node.is_secret() || node.may_be_code();
     let text = if is_code { "***".into() } else { text::asked_text(old, MAX_LOST).0 };
-    Lost { text, length: old.trim_end().chars().count() }
+    Lost { text, length: old.trim_end().chars().count(), is_least: old.chars().nth(MAX_TOLD - 1).is_some() }
 }
 
 #[cfg(test)]
@@ -477,6 +482,7 @@ mod tests {
         let long = "s\u{142}owo ".repeat(200);
         let (text, length) = of(&long, &notes);
         assert!(text.starts_with("s\u{142}owo") && text.ends_with("...") && text.chars().count() <= 203 && length == 1199);
+        assert!([4094, 4095, 9000].map(|count| lost(&"a".repeat(count), &notes).is_least) == [false, true, true]);
         // The program tells the value as empty, and shows a text.
         let shows = Node { visible: Some("Umowa".into()), ..notes };
         assert_eq!(of("", &shows), ("Umowa".into(), 5));

@@ -10,8 +10,14 @@ use windows::Win32::Graphics::Gdi::{
     COLOR_WINDOW, CreateSolidBrush, DeleteObject, FillRect, GetStockObject, HBRUSH, HDC, InvalidateRect, UpdateWindow,
     WHITE_BRUSH,
 };
+use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx};
 use windows::Win32::System::LibraryLoader::{GetModuleHandleW, LoadLibraryW};
+use windows::Win32::System::Variant::VARIANT;
+use windows::Win32::UI::Accessibility::{
+    CAccPropServices, ControlType_Property_GUID, FrameworkId_Property_GUID, IAccPropServices, UIA_ListItemControlTypeId,
+};
 use windows::Win32::UI::Controls::*;
+use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
 use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{PCWSTR, PWSTR, w};
@@ -43,6 +49,10 @@ pub const EYE: usize = 24;
 pub const CODE: usize = 27;
 pub const PASSWORDS: usize = 28;
 pub const PAINT: usize = 29;
+pub const FILE: usize = 30;
+pub const HALF: usize = 31;
+pub const SLOW: usize = 32;
+pub const HAS_FOCUS: usize = 33;
 
 const SAVE: usize = 101;
 const DELETE: usize = 102;
@@ -72,6 +82,8 @@ static LOG: OnceLock<Mutex<File>> = OnceLock::new();
 /// The user writes in the first field all the time.
 static TYPES: AtomicBool = AtomicBool::new(false);
 static TICKS: AtomicUsize = AtomicUsize::new(0);
+/// A new text for the first field takes longer than anybody waits.
+static IS_SLOW: AtomicBool = AtomicBool::new(false);
 /// How often the spot beside the buttons got another colour.
 static PAINTS: AtomicUsize = AtomicUsize::new(0);
 
@@ -262,6 +274,9 @@ unsafe extern "system" fn watch(window: HWND, message: u32, w: WPARAM, l: LPARAM
     }
     // SAFETY: the next procedure of this control, also for a letter that comes in after each look at the text.
     unsafe {
+        if message == WM_SETTEXT && id == NAME && IS_SLOW.load(Ordering::Relaxed) {
+            std::thread::sleep(std::time::Duration::from_secs(4));
+        }
         let answer = DefSubclassProc(window, message, w, l);
         if message == WM_GETTEXT && id == NAME && TYPES.load(Ordering::Relaxed) {
             // Another letter in place of the first one: the field has no room for more and more of them.
@@ -398,6 +413,25 @@ unsafe fn ask(window: HWND, what: usize) -> LRESULT {
                 let column = LVCOLUMNW { mask: LVCF_TEXT, pszText: PWSTR(text.as_mut_ptr()), ..Default::default() };
                 SendMessageW(control(PEOPLE), LVM_SETCOLUMNW, Some(WPARAM(1)), Some(LPARAM(&raw const column as isize)));
             }
+            // A file as a program of today shows it: the line of a list that opens with a press, and cannot be chosen.
+            FILE => {
+                let file = put(window, w!("BUTTON"), w!("umowa.pdf"), YES, 420);
+                CoInitializeEx(None, COINIT_APARTMENTTHREADED).unwrap();
+                let say: IAccPropServices = CoCreateInstance(&CAccPropServices, None, CLSCTX_INPROC_SERVER).unwrap();
+                let (client, own) = (OBJID_CLIENT.0 as u32, CHILDID_SELF);
+                let kind = VARIANT::from(UIA_ListItemControlTypeId.0);
+                say.SetHwndProp(file, client, own, ControlType_Property_GUID, &kind).unwrap();
+                say.SetHwndPropStr(file, client, own, FrameworkId_Property_GUID, w!("Test")).unwrap();
+            }
+            // A box that is on for some and off for others.
+            HALF => {
+                let half = put(window, w!("BUTTON"), w!("Wszystkie"), YES, 420);
+                SetWindowLongW(half, GWL_STYLE, (WS_CHILD | WS_VISIBLE).0 as i32 | BS_AUTO3STATE);
+                SendMessageW(half, BM_SETCHECK, Some(WPARAM(BST_INDETERMINATE.0 as usize)), None);
+            }
+            SLOW => IS_SLOW.store(true, Ordering::Relaxed),
+            // The cursor stands in the field, and another window is in front.
+            HAS_FOCUS => _ = SetFocus(Some(control(NAME))),
             // Another picture beside the buttons, and no element says so.
             PAINT => {
                 PAINTS.fetch_add(1, Ordering::Relaxed);

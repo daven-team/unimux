@@ -12,7 +12,7 @@ use futures::future::BoxFuture;
 use tokio_util::sync::CancellationToken;
 use unimux_control::model::{Barred, PictureProblem};
 use unimux_control::{
-    About, Action, Actor, Area, Ask, Control, ControlError, ControlOptions, ControlState, Direction, Ended, Outcome, Phase,
+    About, Action, Actor, Area, Ask, Control, ControlError, ControlOptions, ControlState, Direction, Does, Ended, Outcome, Phase,
     Picture, Question, Said, Scope, Step, StepKind, Target,
 };
 use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, RECT, WPARAM};
@@ -29,8 +29,9 @@ use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY
 use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE, TerminateProcess};
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, FindWindowW, GWL_STYLE, GetClassNameW, GetDlgItem, GetForegroundWindow, GetWindowLongW, GetWindowRect,
-    GetWindowThreadProcessId, HWND_TOP, IsIconic, IsWindowVisible, PostMessageW, SMTO_NORMAL, SWP_FRAMECHANGED, SWP_NOACTIVATE,
-    SendMessageTimeoutW, SetParent, SetWindowLongW, SetWindowPos, WM_APP, WM_SETTEXT, WS_CHILD, WS_DISABLED, WS_VISIBLE,
+    GetWindowThreadProcessId, HWND_BOTTOM, HWND_TOP, IsIconic, IsWindowVisible, PostMessageW, SMTO_NORMAL, SWP_FRAMECHANGED,
+    SWP_NOACTIVATE, SWP_NOSIZE, SendMessageTimeoutW, SetParent, SetWindowLongW, SetWindowPos, WM_APP, WM_SETTEXT, WS_CHILD,
+    WS_DISABLED, WS_VISIBLE,
 };
 use windows::core::{BOOL, PCWSTR};
 
@@ -423,7 +424,8 @@ async fn a_press_works_from_behind_and_takes_no_focus() {
     let done = desk.run(click(number(&text, "\"Aktywne\""))).await.unwrap();
     assert!(done.text.contains("checkbox \"Aktywne\" (on)"), "{}", done.text);
     let done = desk.run(click(number(&text, "\"Pozycja 3\""))).await.unwrap();
-    assert!(done.text.contains("item \"Pozycja 3\" (selected)"), "{}", done.text);
+    assert!(done.text.starts_with("Chose item") && done.text.contains("item \"Pozycja 3\" (selected)"), "{}", done.text);
+    assert_eq!((done.step.does, desk.last_act().1.does), (Does::Chooses, Does::Chooses));
     assert_eq!(desk.run(click(number(&text, "\"Dalej\""))).await, Err(ControlError::Disabled));
     assert_eq!(desk.run(click(9999)).await, Err(ControlError::Changed));
     assert_eq!(front(), before);
@@ -474,10 +476,29 @@ async fn tabs_trees_and_toolbars_work() {
     let tree = number(&text, "\"Projekt\"");
     desk.run(click(tree)).await.unwrap();
     assert!(used.has("tree chosen"));
+    let chosen = desk.last_act();
     let done = desk.run(Action::Click { window: 1, element: tree, double: true }).await.unwrap();
     assert!(done.text.contains("new: ") && done.text.contains("tree item \"Plik A\""), "{}", done.text);
+    // One name, two acts: the user reads which one it is.
+    let opened = desk.last_act();
+    assert_eq!((chosen.0, chosen.1.does), (opened.0, Does::Chooses));
+    assert_eq!((opened.1.does, done.step.does), (Does::Unfolds, Does::Unfolds));
     let done = desk.run(click(number(&text, "\"Zamknij\""))).await.unwrap();
     assert!(done.text.contains("The window is closed.") && used.has("closed"), "{}", done.text);
+}
+
+/// A plain press on it opens it, as it cannot be chosen: nobody reads "press" then.
+async fn a_file_that_opens_with_a_press_says_so() {
+    let used = Used::start("Okienko.exe");
+    let desk = Desk::of(&used);
+    used.ask(program::FILE);
+    let text = desk.look().await;
+    let element = number(&text, "item \"umowa.pdf\"");
+    for (count, double) in [(1, false), (2, true)] {
+        let done = desk.run(Action::Click { window: 1, element, double }).await.unwrap();
+        assert!(done.text.starts_with("Opened item \"umowa.pdf\"."), "{}", done.text);
+        assert_eq!((done.step.does, desk.last_act().1.does, used.count("pressed 117")), (Does::Opens, Does::Opens, count));
+    }
 }
 
 async fn what_needs_the_mouse_is_refused() {
@@ -534,6 +555,7 @@ async fn the_user_sees_what_the_act_touches() {
     desk.run(click(number(&text, "\"Zapisz\""))).await.unwrap();
     let picture = desk.last_act().1.picture.expect("a picture");
     assert!((600..=700).contains(&picture.width) && (380..=460).contains(&picture.height), "{picture:?}");
+    assert!(desk.last_act().1.is_covered, "the field for the password is gray, and the user hears why");
     let pixels = Pixels::of(&picture);
     let whole = (0, 0, picture.width, picture.height);
     // The line around the button has the colour of the agent (0x3366ff), and the field for the password is covered.
@@ -583,6 +605,38 @@ async fn a_box_is_asked_about_with_its_state() {
         desk.run(tick.clone()).await.unwrap();
         assert_eq!((desk.user.asked(), desk.last_act().1.turns_on), (count, Some(turns_on)));
     }
+}
+
+async fn a_box_between_on_and_off_promises_nothing() {
+    let used = Used::start("Okienko.exe");
+    let desk = Desk::of(&used);
+    used.ask(program::HALF);
+    let text = desk.look().await;
+    assert!(!text.contains("checkbox \"Wszystkie\" ("), "{text}");
+    desk.run(click(number(&text, "checkbox \"Wszystkie\""))).await.unwrap();
+    assert_eq!(desk.last_act().1.turns_on, None);
+}
+
+async fn three_questions_without_a_yes_are_enough() {
+    let (used, other) = (Used::start("Okienko.exe"), Used::start("Inne.exe"));
+    let desk = Desk::new(Scope::Only(vec![used.path.clone(), other.path.clone()]), Said::Yes);
+    let text = desk.look().await;
+    *desk.user.says.lock().unwrap() = Said::Nothing;
+    let save = click(number(&text, "\"Zapisz\""));
+    for _ in 0..2 {
+        assert_eq!(desk.run(save.clone()).await, Err(ControlError::NoAnswer));
+    }
+    *desk.user.says.lock().unwrap() = Said::No;
+    let delete = click(number(&text, "\"Usuń\""));
+    assert_eq!(desk.run(delete).await, Err(ControlError::Refused { program: "Okienko".into() }));
+    *desk.user.says.lock().unwrap() = Said::Yes;
+    let look = || Action::Look { target: Target::Program("Inne".into()), find: None, page: None };
+    for action in [look(), save.clone()] {
+        assert_eq!(desk.run(action).await, Err(ControlError::Enough));
+    }
+    assert_eq!((desk.user.asked(), used.count("pressed 101")), (4, 0));
+    desk.control.turn_began("a", desk.control.nos());
+    desk.run(look()).await.unwrap();
 }
 
 async fn a_question_of_the_program_is_told() {
@@ -676,6 +730,11 @@ async fn a_yes_is_not_taken_for_another_question() {
         .map(|asked| if let Question::Act { about, .. } = asked { about.picture.clone() } else { None })
         .collect();
     assert!(pictures[0].is_some() && pictures[1].is_some() && pictures[0] != pictures[1]);
+    let again = desk.user.asked.lock().unwrap()[1..]
+        .iter()
+        .map(|asked| matches!(asked, Question::Act { about, .. } if about.is_again))
+        .collect::<Vec<_>>();
+    assert_eq!(again, [false, true], "the second card says why it comes");
 }
 
 async fn a_window_that_never_holds_still_is_not_used() {
@@ -740,6 +799,7 @@ async fn a_slider_asks_like_a_field() {
     assert!(!used.lines().iter().any(|line| line.starts_with("slider")));
     let (button, about) = desk.last_act();
     assert!(button.contains("zapłacić 500 zł") && about.typed.as_deref() == Some("100"), "{button} {about:?}");
+    assert_eq!(about.was.as_deref(), Some("0"));
     desk.control.turn_began("a", desk.control.nos());
     *desk.user.says.lock().unwrap() = Said::Yes;
     desk.run(slide).await.unwrap();
@@ -873,7 +933,7 @@ async fn text_goes_into_a_field() {
     *desk.user.says.lock().unwrap() = Said::Yes;
     let done = desk.run(type_in(notes, "Trzecia\r\nlinia", true)).await.unwrap();
     let lost = desk.last_act().1.lost.unwrap();
-    assert!(lost.text.contains("Druga linia") && lost.length > 11, "{lost:?}");
+    assert!(lost.text.contains("Druga linia") && lost.length > 11 && !lost.is_least, "{lost:?}");
     assert!(done.text.contains("| Trzecia"), "{}", done.text);
     assert_eq!(desk.run(type_in(number(&text, "field \"Numer:\""), "1", true)).await, Err(ControlError::ReadOnly));
     assert_eq!(desk.run(type_in(number(&text, "\"Zapisz\""), "1", true)).await, Err(ControlError::NotFromHere));
@@ -889,6 +949,29 @@ async fn a_format_is_not_lost_by_an_addition() {
     let before = used.count("set 118");
     assert_eq!(desk.run(type_in(letter, " more", false)).await, Err(ControlError::WouldRewrite));
     assert_eq!(used.count("set 118"), before);
+    // In place of everything it goes, and the user reads that the format does too.
+    desk.run(type_in(letter, "more", true)).await.unwrap();
+    let about = desk.last_act().1;
+    assert!(about.loses_format && about.lost.is_some_and(|lost| lost.text.contains("BOLDWORD")));
+}
+
+/// The user left the cursor there and works in another window: this is how nearly every program lies behind the others.
+async fn a_field_with_the_cursor_behind_other_windows_gets_a_text() {
+    let used = Used::start("Okienko.exe");
+    let desk = Desk::of(&used);
+    let write = type_in(number(&desk.look().await, "field \"Imię:\""), "Ola", true);
+    used.ask(program::HAS_FOCUS);
+    desk.run(write).await.unwrap();
+    assert_eq!((used.count("focus 103"), used.count("set 103")), (1, 1));
+}
+
+async fn a_text_without_an_answer_is_told_as_one() {
+    let used = Used::start("Okienko.exe");
+    let desk = Desk::of(&used);
+    let write = type_in(number(&desk.look().await, "field \"Imię:\""), "Ola", true);
+    used.ask(program::SLOW);
+    let done = desk.run(write).await.unwrap();
+    assert!(done.step.is_unsure && done.text.contains("The program gave no answer"), "{done:?}");
 }
 
 async fn what_the_user_writes_meanwhile_is_not_lost() {
@@ -924,6 +1007,12 @@ async fn a_long_document_is_read_to_its_end() {
     let done = desk.run(wait).await.unwrap().text;
     assert!(done.starts_with("The text is there.") && done.contains("KONIEC"), "{done}");
     assert_eq!(length(&done), before + 6);
+    // Windows told only the beginning of what would be gone, so the user hears of at least so many characters.
+    *desk.user.says.lock().unwrap() = Said::No;
+    let notes = type_in(element.unwrap(), "x", true);
+    assert_eq!(desk.run(notes).await, Err(ControlError::Refused { program: "Okienko".into() }));
+    let lost = desk.last_act().1.lost.unwrap();
+    assert!(lost.is_least && lost.length > 4000, "{} {}", lost.is_least, lost.length);
 }
 
 async fn a_password_field_gets_nothing() {
@@ -1100,8 +1189,11 @@ async fn two_programs_with_one_name_are_never_guessed() {
     }
     let list = desk.run(Action::Programs).await.unwrap().text;
     for (count, path) in [(1, &used.path), (2, &other.path)] {
-        let name = format!("Okienko ({})", path.to_string_lossy().to_lowercase());
-        assert!(list.contains(&name), "{list}");
+        // The agent reads no name of a person: the folder of the user is left out.
+        let place = path.to_string_lossy().to_lowercase();
+        let user = std::env::var("USERPROFILE").unwrap().to_lowercase();
+        let name = format!("Okienko ({})", place.replace(&user, "c:\\users\\..."));
+        assert!(list.contains(&name) && !list.to_lowercase().contains(&user), "{list}");
         desk.run(look(name)).await.unwrap();
         // Each is a program of its own, and the user reads which one it is.
         assert_eq!(desk.user.asked(), count);
@@ -1409,11 +1501,29 @@ async fn a_minimized_window_comes_back_behind_the_others() {
     used.ask(program::MINIMIZE);
     let text = desk.look().await;
     assert!(text.contains("\"Zapisz\""), "{text}");
-    let window = HWND(used.window as *mut _);
+    let window = used.window;
     // SAFETY: plain queries.
-    unsafe {
-        assert!(!IsIconic(window).as_bool());
-        assert_ne!(GetForegroundWindow(), window);
+    let is_minimized = move || unsafe { IsIconic(HWND(window as *mut _)) }.as_bool();
+    // SAFETY: a plain query.
+    let front = || unsafe { GetForegroundWindow() }.0 as isize;
+    assert!(!is_minimized() && front() != window);
+    desk.run(Action::Done).await.unwrap();
+    eventually("it was minimized before the look, and is not after it", is_minimized).await;
+    // The user takes it to the front meanwhile, or moves it: it is theirs.
+    for (x, is_raised) in [(60, true), (90, false)] {
+        used.ask(program::MINIMIZE);
+        desk.look().await;
+        assert!(!is_minimized());
+        let _other = Used::start("Inne.exe");
+        // SAFETY: a window of this check.
+        unsafe {
+            let order = if is_raised { HWND_TOP } else { HWND_BOTTOM };
+            SetWindowPos(HWND(window as *mut _), Some(order), x, 60, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE)
+        }
+        .unwrap();
+        desk.run(Action::Done).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        assert!(!is_minimized(), "{x}");
     }
 }
 
@@ -1488,11 +1598,14 @@ const CHECKS: &[Check] = checks![
     every_step_is_told_to_the_app,
     a_choice_opens_and_is_used,
     tabs_trees_and_toolbars_work,
+    a_file_that_opens_with_a_press_says_so,
     what_needs_the_mouse_is_refused,
     every_act_asks_and_one_yes_is_one_act,
     the_user_sees_what_the_act_touches,
     an_open_card_ends_with_the_control,
     a_box_is_asked_about_with_its_state,
+    a_box_between_on_and_off_promises_nothing,
+    three_questions_without_a_yes_are_enough,
     a_question_of_the_program_is_told,
     a_picture_shows_no_code_that_the_text_marks,
     a_column_of_passwords_is_not_read_out,
@@ -1509,6 +1622,8 @@ const CHECKS: &[Check] = checks![
     only_its_own_web_view_is_a_part_of_a_window,
     text_goes_into_a_field,
     a_format_is_not_lost_by_an_addition,
+    a_field_with_the_cursor_behind_other_windows_gets_a_text,
+    a_text_without_an_answer_is_told_as_one,
     what_the_user_writes_meanwhile_is_not_lost,
     a_long_document_is_read_to_its_end,
     a_password_field_gets_nothing,

@@ -13,7 +13,7 @@ use crate::model::{Actor, ControlError};
 
 /// Without a step for this long the control ends, and so do the consents of a chat, also when it has no control any more.
 pub const IDLE: Duration = Duration::from_secs(5 * 60);
-/// So many refused acts in one turn, and every other one in it is refused without a question.
+/// So many questions in one turn that got a no or no answer, and nobody is asked again in it, whatever it is about.
 pub const MAX_REFUSED: usize = 3;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -98,6 +98,8 @@ enum What {
     Program(String),
     /// One act: the key of the program, and the name of the element.
     Act(String, String),
+    /// Nothing: nobody answered. It may be asked again, but not without an end.
+    Nothing,
 }
 
 /// A no or a stop.
@@ -180,15 +182,23 @@ impl Session {
         self.say_no(actor, What::Program(key.to_string()));
     }
 
-    /// The user said no to one act: the same one is refused for the rest of the turn, and after some of them every one.
+    /// The user said no to one act: the same one is refused for the rest of the turn.
     pub fn refuse_act(&mut self, actor: &str, key: &str, element: &str) {
         self.say_no(actor, What::Act(key.to_string(), element.to_string()));
     }
 
     pub fn is_act_refused(&self, actor: &str, key: &str, element: &str) -> bool {
-        let acts =
-            || self.nos_of(actor).filter_map(|what| if let What::Act(key, element) = what { Some((key, element)) } else { None });
-        acts().any(|act| act == (&key.to_string(), &element.to_string())) || acts().count() >= MAX_REFUSED
+        self.nos_of(actor).any(|what| matches!(what, What::Act(of, name) if of == key && name == element))
+    }
+
+    /// A question of `actor` got no answer.
+    pub fn unanswered(&mut self, actor: &str) {
+        self.say_no(actor, What::Nothing);
+    }
+
+    /// Whether `actor` got so many a no and no answer in this turn that the user is not asked again.
+    pub fn has_enough(&self, actor: &str) -> bool {
+        self.nos_of(actor).count() >= MAX_REFUSED
     }
 
     fn touch(&mut self, actor: &str, now: Instant) {
@@ -476,12 +486,24 @@ mod tests {
         s.refuse_act("a", "x", "Usuń");
         assert!(s.is_act_refused("a", "x", "Usuń") && !s.is_act_refused("a", "x", "Wyślij"));
         assert!(!s.is_act_refused("a", "y", "Usuń") && !s.is_act_refused("b", "x", "Usuń") && !s.is_refused("a", "x"));
-        for name in ["Zapłać", "Wyślij"] {
-            s.refuse_act("a", "x", name);
-        }
-        assert!(s.is_act_refused("a", "y", "Kup") && !s.is_act_refused("b", "y", "Kup"));
         s.new_turn("a", s.nos());
         assert!(!s.is_act_refused("a", "x", "Usuń"));
+    }
+
+    #[test]
+    fn after_three_questions_without_a_yes_nobody_is_asked() {
+        let ways: [fn(&mut Session, &str); 3] =
+            [|s, key| s.refuse("a", key), |s, key| s.refuse_act("a", key, "Kup"), |s, _| s.unanswered("a")];
+        for all in [[0, 0, 0], [1, 1, 1], [2, 2, 2], [0, 1, 2]] {
+            let mut s = Session::default();
+            for (nth, way) in all.into_iter().enumerate() {
+                assert!(!s.has_enough("a"), "{all:?} {nth}");
+                ways[way](&mut s, &format!("program {nth}"));
+            }
+            assert!(s.has_enough("a") && !s.has_enough("b") && !s.is_refused("a", "another"), "{all:?}");
+            s.new_turn("a", s.nos());
+            assert!(!s.has_enough("a"), "{all:?}");
+        }
     }
 
     #[test]

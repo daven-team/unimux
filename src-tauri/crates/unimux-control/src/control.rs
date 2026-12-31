@@ -355,15 +355,22 @@ impl Inner {
         while let Ok(Reply::Asks(wanted)) = reply {
             let Wanted { element, about, digest } = *wanted;
             let program = found.name.clone();
-            if self.session.lock().is_act_refused(&actor.id, &found.key, &element) {
-                return Err(ControlError::Refused { program });
+            {
+                let session = self.session.lock();
+                if session.is_act_refused(&actor.id, &found.key, &element) {
+                    return Err(ControlError::Refused { program });
+                }
+                if session.has_enough(&actor.id) {
+                    return Err(ControlError::Enough);
+                }
             }
             // The window is another one after each yes: nobody can agree to that.
             if count == MAX_ASKED_AGAIN {
                 return Err(ControlError::Changed);
             }
-            count += 1;
             let is_cut = about.is_cut || open && found.is_cut;
+            let about = About { is_again: count > 0, ..about };
+            count += 1;
             let question = if open {
                 let (file, folder, about) = (found.file.clone(), found.folder.clone(), About { is_cut, ..about });
                 Question::Open { program, entry: element.clone(), file, folder, about }
@@ -379,7 +386,12 @@ impl Inner {
                     self.enter(actor, &found, ticket)?;
                     act(Some(digest)).await
                 }
-                Said::Yes | Said::Nothing => return Err(ControlError::NoAnswer),
+                Said::Yes | Said::Nothing => {
+                    if !is_cut {
+                        self.session.lock().unanswered(&actor.id);
+                    }
+                    return Err(ControlError::NoAnswer);
+                }
                 Said::No => {
                     self.session.lock().refuse_act(&actor.id, &found.key, &element);
                     return Err(ControlError::Refused { program: found.name.clone() });
@@ -432,6 +444,9 @@ impl Inner {
             if session.is_refused(&actor.id, &found.key) {
                 return Err(refused());
             }
+            if session.has_enough(&actor.id) {
+                return Err(ControlError::Enough);
+            }
         }
         let Found { name, file, folder, is_cut, .. } = found.clone();
         let asked = self.asks(actor, &found.name, ticket);
@@ -446,7 +461,13 @@ impl Inner {
                 self.session.lock().refuse(&actor.id, &found.key);
                 Err(refused())
             }
-            Said::Nothing => Err(ControlError::NoAnswer),
+            Said::Nothing => {
+                // What is cut was shown to nobody.
+                if !is_cut {
+                    self.session.lock().unanswered(&actor.id);
+                }
+                Err(ControlError::NoAnswer)
+            }
         }
     }
 

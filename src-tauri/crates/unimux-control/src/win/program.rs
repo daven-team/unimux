@@ -26,10 +26,10 @@ use windows::Win32::System::Threading::{
     QueryFullProcessImageNameW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumChildWindows, EnumWindows, GWL_EXSTYLE, GWL_STYLE, GetClassNameW, GetWindowLongW, GetWindowRect,
-    GetWindowThreadProcessId, InternalGetWindowText, IsHungAppWindow, IsIconic, IsWindow, IsWindowVisible, SMTO_ABORTIFHUNG,
-    SPI_GETSCREENSAVERRUNNING, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SendMessageTimeoutW, SystemParametersInfoW, WM_NULL,
-    WS_DISABLED, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
+    EnumChildWindows, EnumWindows, GA_ROOTOWNER, GWL_EXSTYLE, GWL_STYLE, GetAncestor, GetClassNameW, GetForegroundWindow,
+    GetWindowLongW, GetWindowRect, GetWindowThreadProcessId, InternalGetWindowText, IsHungAppWindow, IsIconic, IsWindow,
+    IsWindowVisible, SMTO_ABORTIFHUNG, SPI_GETSCREENSAVERRUNNING, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SendMessageTimeoutW,
+    SystemParametersInfoW, WM_NULL, WS_DISABLED, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
 };
 use windows::core::{BOOL, PCWSTR, PWSTR, w};
 
@@ -420,6 +420,14 @@ pub fn pid_of(window: Hwnd) -> u32 {
 pub fn exists(window: Hwnd) -> bool {
     // SAFETY: a plain query.
     unsafe { IsWindow(Some(window.raw())) }.as_bool()
+}
+
+/// Whether the user works in this window right now, or in one that belongs to it.
+pub fn is_front(window: Hwnd) -> bool {
+    // SAFETY: plain queries.
+    let front = unsafe { GetForegroundWindow() };
+    let owner = unsafe { GetAncestor(front, GA_ROOTOWNER) };
+    [front, owner].into_iter().any(|front| !front.is_invalid() && Hwnd::from(front) == window)
 }
 
 pub fn is_minimized(window: Hwnd) -> bool {

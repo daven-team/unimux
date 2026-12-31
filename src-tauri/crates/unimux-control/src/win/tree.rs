@@ -14,7 +14,7 @@ use windows::core::{BSTR, Interface, Result as ComResult};
 use super::{Hwnd, Rect, program};
 use crate::helper::Numbers;
 use crate::kept;
-use crate::model::{ControlError, Direction, MAX_DOCUMENT, MAX_ELEMENTS, MAX_SEARCHED, Step, StepKind};
+use crate::model::{ControlError, Direction, Does, MAX_DOCUMENT, MAX_ELEMENTS, MAX_SEARCHED, Step, StepKind};
 use crate::text::{Kind, Node};
 
 /// How long Windows looks for a program behind a window, and how long one answer of it may take (milliseconds).
@@ -74,6 +74,18 @@ pub enum Press {
     Collapse,
 }
 
+/// What a press comes to, in the words of the user: one name stands on the line of a list that is chosen and on the one that
+/// is opened.
+pub fn does_of(kind: Kind, press: Press) -> Does {
+    match press {
+        Press::Invoke if matches!(kind, Kind::Item | Kind::Row | Kind::TreeItem) => Does::Opens,
+        Press::Invoke | Press::Toggle => Does::Presses,
+        Press::Select => Does::Chooses,
+        Press::Expand => Does::Unfolds,
+        Press::Collapse => Does::Folds,
+    }
+}
+
 /// Whose controls an element belongs to. Windows speaks for the classic ones, and it opens the items of their lists and their
 /// menus with the real mouse (seen on a desktop without one: nothing happened). So these two are left alone.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -127,8 +139,18 @@ pub struct Element {
     pub is_box: bool,
     pub is_enabled: bool,
     pub is_open: Option<bool>,
+    /// The state of a box or a switch, as Windows tells it: on, off, or something between.
+    pub toggle: Option<i32>,
     pub has: Patterns,
     pub maker: Maker,
+}
+
+/// What a press depends on beside the name: the same one turns a switch on or off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Stand {
+    toggle: Option<i32>,
+    is_open: Option<bool>,
+    rect: Rect,
 }
 
 /// One look at a window.
@@ -219,11 +241,19 @@ pub fn why(error: &windows::core::Error) -> ControlError {
     }
 }
 
-/// What came of an act that was sent. No answer in time is one that takes long, a question that opened for example.
-fn acted(result: ComResult<()>) -> Result<(), ControlError> {
-    let Err(error) = result else { return Ok(()) };
+/// Whether the program answered an act that was sent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sent {
+    Done,
+    /// No answer in time: it takes long, or a question of the program opened and holds it up. Nobody knows.
+    Unanswered,
+}
+
+/// What came of an act that was sent.
+fn acted(result: ComResult<()>) -> Result<Sent, ControlError> {
+    let Err(error) = result else { return Ok(Sent::Done) };
     match error.code().0 {
-        E_TIMEOUT => Ok(()),
+        E_TIMEOUT => Ok(Sent::Unanswered),
         E_NOT_ENABLED => Err(ControlError::Disabled),
         code if NOT_DONE.contains(&code) => Err(ControlError::NotFromHere),
         // The program went away in the middle: it may have been because of the act.
@@ -533,7 +563,6 @@ impl Building<'_> {
             self.hide(element.rect);
         }
         self.keys.insert(key, number);
-        // SAFETY: plain calls on an object of this thread.
         let com = &element.com;
         let node = Node {
             number,
@@ -549,7 +578,7 @@ impl Building<'_> {
             is_password: was_password,
             is_kept: false,
             is_enabled: element.is_enabled,
-            is_on: element.has.toggle.then(|| int(com, UIA_ToggleToggleStatePropertyId) == Some(ToggleState_On.0)),
+            is_on: is_on(element.toggle),
             is_selected: element.has.select && flag(com, UIA_SelectionItemIsSelectedPropertyId),
             is_open: element.is_open,
             is_dialog: is_dialog(com),
@@ -661,7 +690,17 @@ impl Element {
         self.kind == now.kind && self.pid == now.pid && self.id == now.id && is_named
     }
 
-    pub fn press(&self, press: Press) -> Result<(), ControlError> {
+    pub fn stand(&self) -> Stand {
+        Stand { toggle: self.toggle, is_open: self.is_open, rect: self.rect }
+    }
+
+    /// Whether the keys the user presses would go into this element, once its window is in front.
+    pub fn has_keys(&self) -> bool {
+        // SAFETY: a plain call on an object of this thread.
+        unsafe { self.com.CurrentHasKeyboardFocus() }.is_ok_and(|has| has.as_bool())
+    }
+
+    pub fn press(&self, press: Press) -> Result<Sent, ControlError> {
         // SAFETY: plain calls on an object of this thread.
         unsafe {
             let pressed = match press {
@@ -693,13 +732,17 @@ impl Element {
     /// Whether more than the letters stand in the field, so that a new value would lose something for good: several lines,
     /// which are a text somebody wrote, a very long one, or a format.
     pub fn is_written_in(&self, value: &str, node: &Node) -> bool {
-        let rich = [Kind::Link, Kind::Image, Kind::List, Kind::Table, Kind::Header];
         !value.is_empty()
             && (self.kind == Kind::Document
                 || value.chars().nth(MAX_LINE).is_some()
                 || value.trim_end().contains(['\n', '\r', '\u{b}', '\u{2028}'])
-                || node.children.iter().any(|child| rich.contains(&child.kind))
-                || self.has_format())
+                || self.is_formatted(node))
+    }
+
+    /// Whether the text in the field has more than letters: a new value has only these.
+    pub fn is_formatted(&self, node: &Node) -> bool {
+        let rich = [Kind::Link, Kind::Image, Kind::List, Kind::Table, Kind::Header];
+        node.children.iter().any(|child| rich.contains(&child.kind)) || self.has_format()
     }
 
     /// Whether parts of the text look different from others.
@@ -728,7 +771,7 @@ impl Element {
     }
 
     /// Puts `text` in the field: at the end of `before`, or in place of it. `before` has to stand there still.
-    pub fn type_text(&self, text: &str, before: Option<&str>, replace: bool) -> Result<(), ControlError> {
+    pub fn type_text(&self, text: &str, before: Option<&str>, replace: bool) -> Result<Sent, ControlError> {
         // SAFETY: plain calls on an object of this thread.
         unsafe {
             if self.has.value {
@@ -822,6 +865,11 @@ impl Element {
     }
 }
 
+/// Whether a box is on; None for one that has no state, and for one between on and off.
+fn is_on(toggle: Option<i32>) -> Option<bool> {
+    toggle.filter(|state| [ToggleState_On.0, ToggleState_Off.0].contains(state)).map(|state| state == ToggleState_On.0)
+}
+
 /// What is known about an element without its place in the window.
 fn facts(com: IUIAutomationElement, number: u32, parent: u32) -> Element {
     // SAFETY: cached properties, read on the thread of the object.
@@ -849,6 +897,7 @@ fn facts(com: IUIAutomationElement, number: u32, parent: u32) -> Element {
     let is_open =
         state.filter(|state| *state != ExpandCollapseState_LeafNode.0).map(|state| state != ExpandCollapseState_Collapsed.0);
     let has = Patterns { expand: is_open.is_some(), ..has };
+    let toggle = has.toggle.then(|| int(&com, UIA_ToggleToggleStatePropertyId)).flatten();
     let is_password = flag(&com, UIA_IsPasswordPropertyId);
     let is_enabled = flag(&com, UIA_IsEnabledPropertyId);
     // SAFETY: a cached property, read on the thread of the object.
@@ -875,6 +924,7 @@ fn facts(com: IUIAutomationElement, number: u32, parent: u32) -> Element {
         help,
         pid,
         rect,
+        toggle,
         is_enabled,
         is_open,
         has,
@@ -990,9 +1040,49 @@ mod tests {
         assert_eq!(of(Kind::MenuItem, all, false), Some(Press::Expand));
         assert_eq!(press_of(Kind::Choice, all, Maker::Classic, Some(true), false), Some(Press::Collapse));
         assert_eq!(of(Kind::TreeItem, Patterns { invoke: false, ..all }, true), Some(Press::Expand));
+        for (kind, press, does) in [
+            (Kind::Item, Press::Invoke, Does::Opens),
+            (Kind::Row, Press::Invoke, Does::Opens),
+            (Kind::TreeItem, Press::Expand, Does::Unfolds),
+            (Kind::Item, Press::Select, Does::Chooses),
+            (Kind::Choice, Press::Collapse, Does::Folds),
+            (Kind::Button, Press::Invoke, Does::Presses),
+            (Kind::Item, Press::Toggle, Does::Presses),
+        ] {
+            assert_eq!(does_of(kind, press), does, "{kind:?} {press:?}");
+        }
         // A canvas, or a plain text: nothing works from behind.
         assert_eq!(of(Kind::Other, Patterns::default(), false), None);
         assert_eq!(of(Kind::Field, Patterns { value: true, text: true, ..Patterns::default() }, false), None);
+    }
+
+    #[test]
+    fn a_box_between_on_and_off_is_neither() {
+        let states = [Some(ToggleState_On.0), Some(ToggleState_Off.0), Some(ToggleState_Indeterminate.0), None];
+        assert_eq!(states.map(is_on), [Some(true), Some(false), None, None]);
+    }
+
+    #[test]
+    fn a_switch_that_was_turned_meanwhile_stands_otherwise() {
+        let place = Rect { left: 1, top: 1, right: 9, bottom: 9 };
+        let before = Stand { toggle: Some(0), is_open: Some(false), rect: place };
+        for now in [
+            Stand { toggle: Some(1), ..before },
+            Stand { toggle: Some(2), ..before },
+            Stand { is_open: Some(true), ..before },
+            Stand { rect: place.moved(0, 1), ..before },
+        ] {
+            assert_ne!(before, now);
+        }
+    }
+
+    #[test]
+    fn no_answer_in_time_is_no_success() {
+        let error = |code: i32| Err(windows::core::Error::from_hresult(windows::core::HRESULT(code)));
+        assert_eq!(acted(Ok(())), Ok(Sent::Done));
+        assert_eq!(acted(error(E_TIMEOUT)), Ok(Sent::Unanswered));
+        assert_eq!(acted(error(E_NOT_ENABLED)), Err(ControlError::Disabled));
+        assert_eq!(acted(error(E_FAIL.0)), Err(ControlError::NotFromHere));
     }
 
     #[test]
