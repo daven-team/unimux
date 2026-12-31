@@ -27,8 +27,8 @@ use unimux_state::normalize::providers::is_reserved_env;
 use crate::commands::pty::{AUTH_PTY_PREFIX, host};
 use crate::context::AppContext;
 use crate::lifecycle::wind_down::phase;
-use crate::providers::signin::sign_in_json;
 use crate::providers::ProviderService;
+use crate::providers::signin::sign_in_json;
 use crate::vault::{SecretVault, tell};
 
 /// `API_KEYS` of agent/headerLogic.ts.
