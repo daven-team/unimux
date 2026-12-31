@@ -7,6 +7,7 @@ import { Lines, ReadyMedia } from '../catalog/readyPage/ReadyCard';
 import { useI18n } from '../i18n';
 import { AGENTS_TO_BEGIN_WITH } from '../starterGallery/content/agents';
 import type { StarterAgent } from '../starterGallery/types';
+import { chooseAppMode } from '../shell/appModeActions';
 import { getS, toast, useStore } from '../store';
 import { Button } from '../ui/Button';
 import { ItemButton } from '../ui/Item';
@@ -35,6 +36,7 @@ export function NoAgentsYet() {
       if (failure) toast(tr(failureText(failure)), 'error');
       const { visibleThreadId, draft, newAgentIn } = useAgentUi.getState();
       if (!entry || visibleThreadId !== null || draft !== null || newAgentIn !== null || getS().activeProjectId !== projectId) return;
+      chooseAppMode('agent');
       openDraft(entry.agentRef, projectId);
       requestAnimationFrame(focusComposer);
     } catch {

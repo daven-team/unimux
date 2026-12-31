@@ -337,10 +337,11 @@ export function App() {
   // 1.3.0: what the main area shows (shared/mainSurface.ts). Hidden workspaces stay mounted: grid cells keep running.
   const appMode = useAppMode();
   const railView = useRailView();
-  const { surface, left, right, strip, over } = useFrame((frame) => frame);
+  const { surface, pageChat, left, right, strip, over } = useFrame((frame) => frame);
   // The Agent workspace mounts on the first switch to Agent mode and then stays (a CLI-only user never loads its chunk).
   const agentSeen = useRef(false);
-  if (appMode === 'agent') agentSeen.current = true;
+  // The page of all threads shows chats too, whichever mode is on.
+  if (appMode === 'agent' || railView === 'threads') agentSeen.current = true;
   const ready = useStore((st) => st.ready);
   const languageChosen = useStore((st) => st.s.settings.language !== null);
   const sidebarWidth = useStore((st) => st.s.sidebarWidth);
@@ -418,14 +419,14 @@ export function App() {
         </div>
         <div data-testid="app-main" className="main" inert={over} data-under-panel={over ? '' : undefined}>
           {workspaceTabs}
-          <div data-testid="workspace-content" className={`workspace-content ${surface === 'split' ? (splitSwapped ? 'split swapped' : 'split') : ''}`}>
+          <div data-testid="workspace-content" className={`workspace-content ${surface === 'split' ? (splitSwapped ? 'split swapped' : 'split') : pageChat === 'beside' ? 'page-and-chat' : ''}`}>
             {/* Split view: the grid on the left, the tab beside it on the right; a click on a side puts it in front (keyboard, strip). */}
             <div data-testid="terminal-workspace" className="terminal-workspace" style={{ display: surface === 'grid' || surface === 'split' ? 'flex' : 'none', ...(surface === 'split' ? { flex: `0 1 ${clampSplitRatio(splitRatio, available - RAIL_WIDTH - strip - left - (over ? 0 : right)) * 100}%` } : {}) }}
               onPointerDownCapture={surface === 'split' ? () => focusSplitSide('grid', null) : undefined}>{gridView}{fileDropZone}</div>
             {surface === 'split' && <SplitDivider />}
-            {agentSeen.current && <div data-testid="agent-workspace" className="shell-agent-workspace" style={{ display: surface === 'agent' ? 'flex' : 'none' }}><AgentWorkspace /></div>}
+            <div className="shell-rail-view-host" style={{ display: surface === 'railView' && pageChat !== 'only' ? 'flex' : 'none' }}><RailViewHost active={surface === 'railView' ? railView : null} pages={SIDEBAR_PANELS} /></div>
+            {agentSeen.current && <div data-testid="agent-workspace" className="shell-agent-workspace" style={{ display: surface === 'agent' || pageChat !== null ? 'flex' : 'none' }}><AgentWorkspace /></div>}
             {isSftpOpen && <div data-testid="sftp-workspace" className="sftp-workspace" style={{ display: surface === 'sftp' ? 'flex' : 'none' }}><LazyScreen load={loadSftpView} /></div>}
-            <div className="shell-rail-view-host" style={{ display: surface === 'railView' ? 'flex' : 'none' }}><RailViewHost active={surface === 'railView' ? railView : null} pages={SIDEBAR_PANELS} /></div>
             <FormHost active={surface === 'form'} />
             {(surface === 'file' || surface === 'split') && <div data-testid="file-pane" className="file-pane" onPointerDownCapture={surface === 'split' ? () => focusSplitSide('file', shownFileId) : undefined}>
               <LazyScreen load={shownKind === 'redis' ? loadRedisTab : shownKind === 'db' ? loadDbTab : shownKind === 'note' ? loadNoteTab : loadFileEditor} key={shownKind} />

@@ -40,6 +40,10 @@ function McpServersLazy() { return <LazyScreen load={loadMcpServers} />; }
 // 1.3.0 (Agent mode): what runs by itself, a view in the main area.
 const loadAutomations = () => import('./routines/AutomationsPage');
 function AutomationsLazy() { return <LazyScreen load={loadAutomations} />; }
+// 1.3.1 (Agent mode): work to give away and the threads of all agents, a view in the main area.
+const loadThreads = () => import('./threads/ThreadsPage').then((m) => ({ default: m.ThreadsPage }));
+function ThreadsLazy() { return <LazyScreen load={loadThreads} />; }
+const TThreads = () => <Icon name="threads" size={20} />;
 const TUsage = () => <Icon name="usage" size={20} />;
 const TDashboard = () => <Icon name="dashboard" size={20} />;
 const TSkills = () => <Icon name="skills" size={20} />;
@@ -67,6 +71,7 @@ const TProjects = () => <Icon name="projects" size={20} />;
 export const SIDEBAR_PANELS: readonly SidebarPanel[] = [
   { id: 'projects', label: 'Projekty', icon: TProjects, component: ProjectsPanel, actions: ProjectsPanelActions, badge: NeedsBadge },
   { id: 'agents', label: 'Agenci', icon: TAgents, component: AgentListLazy, title: AgentListTitle, actions: AgentListActions, badge: NeedsBadge },
+  { id: 'threads', label: 'Wątki', icon: TThreads, view: ThreadsLazy, available: (ctx) => ctx.features?.agentMode === true },
   { id: 'usage', label: 'Użycie', icon: TUsage, view: UsagePageLazy, available: (ctx) => ctx.features?.usageLedger === true },
   { id: 'dashboard', label: 'Pulpit', icon: TDashboard, view: DashboardLazy, available: (ctx) => ctx.features?.dashboard === true },
   { id: 'skills', label: 'Agenci i umiejętności', icon: TSkills, view: ReadyPageLazy, available: (ctx) => ctx.features?.agentMode === true },

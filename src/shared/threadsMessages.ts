@@ -13,8 +13,8 @@ export const threadsMessages = {
   'Zacząć główny czat od nowa?': ['Start the main chat over?', 'Den Hauptchat neu beginnen?', '¿Empezar de nuevo el chat principal?', 'Recommencer la discussion principale ?', 'Começar de novo o chat principal?'],
   'Obecna rozmowa trafi do archiwum. Agent nie będzie jej pamiętał.': ['The current conversation goes to the archive. The agent will not remember it.', 'Das aktuelle Gespräch kommt ins Archiv. Der Agent wird sich nicht daran erinnern.', 'La conversación actual irá al archivo. El agente no la recordará.', 'La conversation actuelle ira dans les archives. L’agent ne s’en souviendra pas.', 'A conversa atual vai para o arquivo. O agente não se lembrará dela.'],
   'Przekaż do głównego czatu': ['Pass on to the main chat', 'An den Hauptchat weitergeben', 'Pasar al chat principal', 'Transmettre à la discussion principale', 'Passar para o chat principal'],
-  'Wątek „{title}” skończył: {text}': ['Thread “{title}” finished: {text}', 'Thread „{title}“ ist fertig: {text}', 'El hilo «{title}» terminó: {text}', 'Le fil « {title} » a terminé : {text}', 'O tópico “{title}” terminou: {text}'],
-  'Wątek „{title}” nie skończył: {text}': ['Thread “{title}” did not finish: {text}', 'Thread „{title}“ wurde nicht fertig: {text}', 'El hilo «{title}» no terminó: {text}', 'Le fil « {title} » n’a pas terminé : {text}', 'O tópico “{title}” não terminou: {text}'],
+  'Wątek „{title}” skończył: {text}': ['Thread “{title}” finished: {text}', 'Thread „{title}“ ist fertig: {text}', 'El hilo «{title}» terminó: {text}', 'Le fil « {title} » a terminé : {text}', 'O tópico «{title}» terminou: {text}'],
+  'Wątek „{title}” nie skończył: {text}': ['Thread “{title}” did not finish: {text}', 'Thread „{title}“ wurde nicht fertig: {text}', 'El hilo «{title}» no terminó: {text}', 'Le fil « {title} » n’a pas terminé : {text}', 'O tópico «{title}» não terminou: {text}'],
   'Przekaż dalej': ['Pass on', 'Weitergeben', 'Pasar', 'Transmettre', 'Passar adiante'],
   'Pokazuj wyniki wątków': ['Show results of threads', 'Ergebnisse der Threads zeigen', 'Mostrar resultados de los hilos', 'Afficher les résultats des fils', 'Mostrar resultados dos tópicos'],
   'Zleć pracę i wróć po odpowiedź.': ['Hand over work and come back for the answer.', 'Gib Arbeit ab und hol dir später die Antwort.', 'Encarga un trabajo y vuelve por la respuesta.', 'Confiez un travail et revenez chercher la réponse.', 'Entregue um trabalho e volte para buscar a resposta.'],
@@ -22,6 +22,6 @@ export const threadsMessages = {
   'Przekazano: {name}': ['Handed over to {name}', 'Übergeben an {name}', 'Entregado a {name}', 'Confié à {name}', 'Entregue a {name}'],
   'Zarchiwizuj gotowe starsze niż 7 dni': ['Archive finished threads older than 7 days', 'Fertige Threads älter als 7 Tage archivieren', 'Archivar los terminados hace más de 7 días', 'Archiver les fils terminés depuis plus de 7 jours', 'Arquivar os terminados há mais de 7 dias'],
   'Zrób w nowym wątku': ['Do it in a new thread', 'In einem neuen Thread erledigen', 'Hacerlo en un hilo nuevo', 'Le faire dans un nouveau fil', 'Fazer num novo tópico'],
-  'Czeka na wolne miejsce': ['Waiting for a free place', 'Wartet auf einen freien Platz', 'Espera un lugar libre', 'Attend une place libre', 'À espera de um lugar livre'],
+  'Czeka na wolne miejsce': ['Waiting for a free slot', 'Wartet auf einen freien Platz', 'Espera un lugar libre', 'Attend une place libre', 'À espera de um lugar livre'],
   'Zamknij wątek': ['Close the thread', 'Thread schließen', 'Cerrar el hilo', 'Fermer le fil', 'Fechar o tópico'],
 } satisfies Record<string, readonly [string, string, string, string, string]>;

@@ -33,7 +33,7 @@ async function readProviders(waitMs: number): Promise<readonly ProviderView[]> {
   return Promise.race([window.mc.providers.list(), late]).catch(() => []);
 }
 
-function agentItem(agent: Candidate, all: readonly AgentSummary[], button: HTMLElement): MenuItem {
+function agentItem(agent: Candidate, all: readonly AgentSummary[], button: HTMLElement, pick: (agentRef: string) => void = newChat): MenuItem {
   const { agentRef, provider, ready, isSignedOut } = agent;
   const needs = candidateNeeds(agent);
   return {
@@ -43,7 +43,7 @@ function agentItem(agent: Candidate, all: readonly AgentSummary[], button: HTMLE
     shortcut: needs && tr(needs),
     testId: `list-new-chat-${agentRefSlug(agentRef)}`,
     onSelect: () => {
-      if (ready) newChat(agentRef);
+      if (ready) pick(agentRef);
       else if (isSignedOut) startProviderSignIn(button, provider, providerSignInMethods(provider, getS().settings.customProviders));
       else openSettings('providers', { provider });
     },
@@ -77,6 +77,16 @@ export async function openChatWithoutAgent(button: HTMLElement): Promise<void> {
   const able = alone.filter(({ ready }) => ready);
   if (able.length === 1) newChat(able[0].agentRef);
   else openMenuAt(button, alone.map((agent) => agentItem(agent, alone, button)));
+}
+
+/** Whom the work goes to: the agents of the user, then the providers alone. */
+export async function openAgentChoice(button: HTMLElement, chosen: string | null, pick: (agentRef: string) => void): Promise<void> {
+  const views = await readProviders(PROVIDERS_WAIT_MS);
+  const agents = listAgents();
+  const { rows } = newChatRows(agents.filter((agent) => !agent.builtin).map((agent) => candidate(agent, views)), listThreads({ includeArchived: true }), Infinity);
+  const alone = withoutAgent(views);
+  const item = (agent: Candidate): MenuItem => ({ ...agentItem(agent, agents, button, pick), checked: agent.agentRef === chosen });
+  openMenuAt(button, [...rows.map(item), ...(alone.length > 0 ? [{ header: tr('Bez agenta') }, ...alone.map(item)] : [])]);
 }
 
 /** Opens it under the button. */

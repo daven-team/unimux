@@ -28,10 +28,12 @@ import { canHandOver, openInTerminal } from './handover';
 import { asksNobody, levelOn, PERMISSION_LABELS, permissionChoices, permissionNote } from './headerLogic';
 import { shownTitle } from './machineLine';
 import { askNewChat, newChatLabel } from './newChat';
+import { PageWay } from './PageWay';
 import { useToldProject } from './ProjectChip';
 import { RenameField } from './RenameField';
 import { isStarting, useThread } from './threadIndex';
 import { useThreadValue } from './threadStore';
+import { passOnItems } from './threadMenu';
 import { ThreadSwitch } from './ThreadSwitch';
 import { useTalk } from './voice/talkState';
 import { useVoice } from './voice/voiceState';
@@ -154,6 +156,7 @@ function Head({ agentRef, provider, thread, draft, title, chip, model, menu }: H
       {!isPart && wayBack && <Button variant="ghost" icon="chevron-left" className="chat-head__parent" aria-label={wayBack.label} title={wayBack.title} testId="chat-parent" onClick={wayBack.run}>{makerName}</Button>}
       {chip}
       {model}
+      <PageWay />
     </WorkHead>
   );
 }
@@ -223,6 +226,7 @@ function ThreadHeader({ thread }: { thread: ChatThread }) {
     // In a group the agent is one of several.
     ...(thread.channelId === undefined ? [{ id: 'new', label: newChatLabel(thread), icon: 'chat-plus' as const, testId: 'chat-new', onSelect: () => void askNewChat(thread.id) }] : []),
     { id: 'rename', label: tr('Zmień nazwę czatu'), icon: 'edit', testId: 'chat-rename', onSelect: () => setRenaming(true) },
+    ...passOnItems(thread),
     permission.entry,
     ...(canHandOver(thread.provider)
       ? [{ id: 'terminal', label: tr('Otwórz w terminalu'), icon: 'terminal' as const, disabled: !thread.providerSessionId, testId: 'chat-open-terminal', onSelect: () => void openInTerminal(thread) }]

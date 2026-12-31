@@ -89,6 +89,8 @@ export interface FrameNow extends Frame {
   strip: number;
   /** The page that has the whole width (a rail view), or null. */
   page: string | null;
+  /** The chat stands beside that page, or in its place where there is no room for both. */
+  pageChat: 'beside' | 'only' | null;
   work: RightWork;
   workKey: string;
   view: RightView;
@@ -158,7 +160,8 @@ export function frameNow(): FrameNow {
     if (workWidth(frame, room) < SFTP_BOTH_SIDES) frame = fit(true, false, false);
   }
   if (view.detail && st.grown === view.detail.owner && frame.right > 0) Object.assign(frame, { over: true, right: room - frame.left });
-  const next: FrameNow = { ...frame, strip: STRIP, surface, page, work, workKey, view };
+  const pageChat = page !== 'threads' || ui.pageThread === null ? null : workWidth(frame, room) >= PAGE_AND_CHAT ? 'beside' : 'only';
+  const next: FrameNow = { ...frame, strip: STRIP, surface, page, pageChat, work, workKey, view };
   const key = JSON.stringify(next);
   if (current === null || key !== currentKey) [current, currentKey] = [next, key];
   return current;
@@ -171,6 +174,9 @@ export function isServerGridFront(): boolean {
   const grid = activeTab(activeProject(s));
   return !!grid && isServerGrid(grid) && !detachedGridIds(s).has(grid.id);
 }
+
+/** With less than this a list of threads and a chat would both be too narrow to read. */
+const PAGE_AND_CHAT = 1100;
 
 /** What the panels leave to the work of the `room` between the rail and the strip. */
 const workWidth = ({ left, right, over }: Frame, room: number): number => room - left - (over ? 0 : right);

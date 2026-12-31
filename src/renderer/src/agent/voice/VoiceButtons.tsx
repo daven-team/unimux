@@ -9,7 +9,7 @@ import { IconButton } from '../../ui/IconButton';
 import { Meter } from '../../ui/Meter';
 import { Spinner } from '../../ui/Spinner';
 import { chatHost } from '../chatHost';
-import { useComposerContent } from '../composerContent';
+import { PAGE_DRAFT, useComposerContent } from '../composerContent';
 import { composerFieldOf } from '../composerField';
 import { isJustSent } from '../sendMessage';
 import { useThread } from '../threadIndex';
@@ -97,7 +97,8 @@ function Buttons({ id, isEmpty, children }: VoiceButtonsProps) {
     <>
       {line !== null && <VoiceDownload id={id} use={line} />}
       {children}
-      {startTalk && !isGroup && (
+      {/* What is written on the page of all threads goes away with it: there is nobody to talk to. */}
+      {startTalk && !isGroup && id !== PAGE_DRAFT && (
         <IconButton
           icon="audio-lines" label={tr(isTalkHere ? 'Zakończ rozmowę' : 'Rozpocznij rozmowę głosową')} pressed={isTalkHere}
           disabled={!isTalkHere && (isOff || isDictated || !isEmpty)} className="voice-talk" testId="voice-talk"

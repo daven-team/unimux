@@ -1,5 +1,5 @@
 /** Where the user writes to an agent: one field with its pictures, a plus for what else goes in and one button that sends or stops. */
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type RefObject } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import type { SendMode, UserInput } from '../../../shared/chat';
 import type { AdapterCaps } from '../../../shared/chatEvents';
 import { agentName, isGroupChat } from '../../../shared/conductor';
@@ -624,19 +624,17 @@ function ThreadComposer({ threadId }: { threadId: string }) {
   );
 }
 
-interface DraftComposerProps {
-  draft: DraftThread;
-  onFirstSend: ComposerProps['onFirstSend'];
-}
+type DraftComposerProps = Pick<ComposerProps, 'onFirstSend' | 'onPage'> & { draft: DraftThread };
 
-function DraftComposer({ draft, onFirstSend }: DraftComposerProps) {
+function DraftComposer({ draft, onFirstSend, onPage }: DraftComposerProps) {
   const id = draftKey(draft);
   const { agentRef, projectId } = draft;
   const { provider: own, name } = useAgent(agentRef);
   const provider = draft.provider ?? own;
   const field = useRef<HTMLTextAreaElement>(null);
   const cwd = useStore((st) => st.s.projects.find((p) => p.id === projectId)?.path ?? '');
-  const placeholder = usePlaceholder(name, null);
+  const asked = usePlaceholder(name, null);
+  const placeholder = onPage?.placeholder ?? asked;
 
   async function start(input: UserInput): Promise<void> {
     // It stands in the chat from now on, not in the field.
@@ -685,9 +683,9 @@ function DraftComposer({ draft, onFirstSend }: DraftComposerProps) {
   return (
     <div className="chat-dock">
       <ChatFailureNote id={id} provider={provider} />
-      {Project && <Project draft={draft} />}
+      {onPage ? onPage.chips : Project && <Project draft={draft} />}
       <VoiceNote id={id} />
-      {TalkPlace && <TalkPlace id={id} />}
+      {TalkPlace && !onPage && <TalkPlace id={id} />}
       <MessageBox
         id={id}
         field={field}
@@ -708,9 +706,11 @@ export interface ComposerProps {
   /** Starts the thread of `draft` with its first message and gives its id; a rejection keeps the message in the composer.
    *  `onOpen` hears earlier when the thread is on the screen before its start is through. */
   onFirstSend: (input: UserInput, onOpen: (threadId: string) => void) => Promise<string>;
+  /** The field on the page of all threads: what it asks for, and in the place of the project whom and where it goes to. */
+  onPage?: { placeholder: string; chips: ReactNode };
 }
 
-export function Composer({ threadId, draft, onFirstSend }: ComposerProps) {
+export function Composer({ threadId, draft, onFirstSend, onPage }: ComposerProps) {
   if (threadId !== null) return <ThreadComposer key={threadId} threadId={threadId} />;
-  return draft && <DraftComposer key={draftKey(draft)} draft={draft} onFirstSend={onFirstSend} />;
+  return draft && <DraftComposer key={draftKey(draft)} draft={draft} onFirstSend={onFirstSend} onPage={onPage} />;
 }
