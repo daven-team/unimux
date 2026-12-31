@@ -94,11 +94,12 @@ async function sessionsChosen(provider: UsageProvider, tr: Tr): Promise<boolean>
   return true;
 }
 
-/** 1.3.1: an account of the group just chosen takes over, unless one of them is in use already. */
-export function useGroupNow(): (group: AccountGroup) => Promise<void> {
+/** 1.3.1: an account of the group takes over, unless one of them is in use already. `onChosen`: right before that, when the user did not close the question. */
+export function useGroupNow(): (group: AccountGroup, onChosen: () => void) => Promise<void> {
   const { tr } = useI18n();
-  return async ({ id, provider }) => {
+  return async ({ id, provider }, onChosen) => {
     if (!await sessionsChosen(provider, tr)) return;
+    onChosen();
     await runSwap(`group:${id}`, async () => {
       try {
         const result = await window.mc.useAccountGroup(provider, id);

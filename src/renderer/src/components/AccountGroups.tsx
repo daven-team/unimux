@@ -75,7 +75,7 @@ export function AccountGroups() {
           meta={isDefault(group) ? <Badge>{tr('domyślna')}</Badge> : undefined}
           keepsActions
           actions={<>
-            {!isDefault(group) && group.accounts.length > 0 && <Button size="sm" testId={`account-group-use-${group.id}`} aria-label={tr('Używaj grupy {group}', { group: group.name })} onClick={() => { setDefault(group, true); void takeOver(group); }}>{tr('Używaj')}</Button>}
+            {!isDefault(group) && group.accounts.length > 0 && <Button size="sm" testId={`account-group-use-${group.id}`} aria-label={tr('Używaj grupy {group}', { group: group.name })} onClick={() => void takeOver(group, () => setDefault(group, true))}>{tr('Używaj')}</Button>}
             <MoreButton size="sm" label={`${tr('Menu grupy')}: ${group.name}`} testId={`account-group-menu-${group.id}`} items={[
               { id: 'edit', label: tr('Edytuj…'), icon: 'edit', onSelect: () => setEdited(group) },
               ...(isDefault(group) ? [{ id: 'stop', label: tr('Nie używaj domyślnie'), onSelect: () => setDefault(group, false) }] : []),

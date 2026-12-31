@@ -2,6 +2,7 @@
 // (shell/UsageHoverCard.tsx) and at the top of the Usage page. Every number says how much is left; `usedPercent` never shows.
 import { useId, useState, type ReactNode } from 'react';
 import { groupCandidates } from '../../../shared/accountGroupState';
+import { groupKeys } from '../../../shared/accountGroups';
 import { switchOfferText } from '../../../shared/autoSwitch';
 import type { MessageKey } from '../../../shared/i18n';
 import type { ProviderId } from '../../../shared/providers';
@@ -105,9 +106,11 @@ function GroupLine({ provider, cards, inUse, now }: { provider: ProviderId; card
   const group = inUse === undefined ? undefined : settings.groups?.find(({ id }) => id === inUse);
   if (!group) return null;
   const next = groupCandidates(cards, group, settings, now)[0];
+  const text = next ? tr('Grupa {group}, następne konto: {name}', { group: group.name, name: next.email || providerName(provider) })
+    : tr(groupKeys(group).length > 1 ? 'Grupa {group}, żadne inne konto nie może teraz przejąć pracy' : 'Grupa kont: {group}', { group: group.name });
   return (
     <div className="shell-usage-state" data-testid={`usage-group-${provider}`}>
-      <span className="shell-usage-note">{next ? tr('Grupa {group}, następne konto: {name}', { group: group.name, name: next.email || providerName(provider) }) : tr('Grupa {group}, na innych kontach skończył się limit', { group: group.name })}</span>
+      <span className="shell-usage-note">{text}</span>
     </div>
   );
 }

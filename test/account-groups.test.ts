@@ -130,6 +130,36 @@ describe('groups in Settings', () => {
     expect([accountSwitch().group, mc.useAccountGroup.mock.calls]).toEqual([{ claude: 'g1' }, [['claude', 'g1']]]);
     expect(find('account-group-use-g1')).toBeNull();
   });
+
+  it('"Używaj" changes nothing when the question about the open conversations is closed', async () => {
+    await set({ groups: [group()] });
+    await page();
+    await click(find('account-group-use-g1'));
+    await choose(null);
+    expect([accountSwitch().group, mc.useAccountGroup.mock.calls.length]).toEqual([undefined, 0]);
+    await click(find('account-group-use-g1'));
+    await choose('ask');
+    expect([accountSwitch().group, mc.useAccountGroup.mock.calls.length]).toEqual([{ claude: 'g1' }, 1]);
+  });
+});
+
+describe('the limits', () => {
+  const line = async () => {
+    const { ProviderLimits } = await load('usage/AccountLimits');
+    const ring = { provider: 'claude', accountId: 'claude:a@x.io' };
+    const view = await mountNode(h(ProviderLimits, { ring, actions: { usage }, reported: [], now: NOW, place: 'card', onAway: () => undefined }));
+    const text = find('usage-group-claude')!.textContent;
+    await view.unmount();
+    return text;
+  };
+  it('say which group works and what comes after the account in use', async () => {
+    await set({ groups: [group()] });
+    expect(await line()).toBe('Grupa Praca, następne konto: b@x.io');
+    await set({ groups: [group({ accounts: ['a@x.io', 'gone@x.io'] })] });
+    expect(await line()).toBe('Grupa Praca, żadne inne konto nie może teraz przejąć pracy');
+    await set({ groups: [group({ accounts: ['a@x.io'] })] });
+    expect(await line()).toBe('Grupa kont: Praca');
+  });
 });
 
 describe('the menu of a cell and of a chat', () => {

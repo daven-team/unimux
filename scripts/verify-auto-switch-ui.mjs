@@ -225,7 +225,7 @@ setTimeout(() => { fs.writeFileSync(path.join(process.env.CODEX_HOME, 'auth.json
     const openRows = await app.evaluate(`[...document.querySelectorAll(${js(`${tid('settings-content')} [data-settings-row]`)})].map((el) => el.dataset.settingsRow)`);
     // The switcher of this state is on and leaves the accounts of Codex out: only then do they have a switch of their own.
     if (!isCodexLeftOut(state.settings.accountSwitch)) throw new Error('isCodexLeftOut no longer holds for the state of this check');
-    const expectOpen = ['providers.switch-enabled', 'providers.switch-codex', 'providers.switch-mode', 'providers.limits-enabled'];
+    const expectOpen = ['providers.switch-enabled', 'providers.switch-codex', 'providers.switch-mode', 'providers.switch-sessions', 'providers.limits-enabled', 'providers.account-groups', 'providers.account-groups-add'];
     if (openRows.join('|') !== expectOpen.join('|')) throw new Error(`rows in the open: ${openRows.join('|')}, expected ${expectOpen.join('|')}`);
     const switches = await app.evaluate(`['enabled', 'codex'].map((id) => document.querySelector('#settings-switch-' + id)?.getAttribute('aria-checked'))`);
     if (switches.join('|') !== 'true|false') throw new Error(`the switcher and the accounts of Codex: ${switches.join('|')}`);
@@ -233,7 +233,7 @@ setTimeout(() => { fs.writeFileSync(path.join(process.env.CODEX_HOME, 'auth.json
     await app.click(tid('accounts-advanced'));
     await app.until(`!!document.querySelector('#settings-switch-fiveHour-percent')`, 'the rows behind "Zaawansowane"');
     const titles = await app.evaluate(`[...document.querySelectorAll(${js(`${tid('settings-content')} ${tid('settings-group-title')}`)})].map((t) => t.textContent)`);
-    if (titles.join('|') !== 'Przełączanie|Na jakie konto przełączać|Ostrzeżenia|Pierścienie limitów') throw new Error(`groups: ${titles.join('|')}`);
+    if (titles.join('|') !== 'Grupy kont|Przełączanie|Na jakie konto przełączać|Ostrzeżenia|Pierścienie limitów') throw new Error(`groups: ${titles.join('|')}`);
     ok(`${openRows.length} rows in the open (Codex left out has its own switch, off), behind "Zaawansowane": ${titles.join(' | ')}`);
     const sliders = await app.evaluate(`[...document.querySelectorAll(${js(`${tid('settings-content')} input[type=range]`)})].map((r) => r.id + '=' + r.value + ' [' + r.min + '-' + r.max + '/' + r.step + ']')`);
     const expectSliders = ['settings-limits-percent=20 [0-99/1]', 'settings-switch-fiveHour-percent=5 [0-99/1]', 'settings-switch-sevenDay-percent=2 [0-99/1]', 'settings-limit-fiveHour-percent=20 [0-99/1]', 'settings-limit-sevenDay-percent=10 [0-99/1]'];
