@@ -48,17 +48,18 @@ export function LevelMeter({ bars, height = 20, className }: { bars: number; hei
       if (part < 1 || levels.slice(-bars - 1).some((level) => level > 0)) frame = requestAnimationFrame(draw);
     };
     const wake = (): void => { if (!frame) frame = requestAnimationFrame(draw); };
-    // Another theme has another colour of text.
-    const theme = new MutationObserver(() => {
+    // The colour of the text is another one in the other theme.
+    const theme = window.matchMedia?.('(prefers-color-scheme: light)');
+    const onTheme = (): void => {
       color = '';
       wake();
-    });
-    theme.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'class', 'style'] });
+    };
+    theme?.addEventListener('change', onTheme);
     const off = onLevels(wake);
     wake();
     return () => {
       off();
-      theme.disconnect();
+      theme?.removeEventListener('change', onTheme);
       cancelAnimationFrame(frame);
     };
   }, [bars, height, width]);
