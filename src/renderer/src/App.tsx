@@ -133,11 +133,13 @@ async function bootSteps(): Promise<void> {
 /** The size of the scrollback applies to every terminal, the open ones included, and so does the size of the text. */
 function followScrollback(): void {
   terminals.setScrollback(getS().settings.scrollbackLines);
+  terminals.setCopyOnSelect(getS().settings.copyOnSelect !== false);
   if (scrollbackFollowed) return;
   scrollbackFollowed = true;
   followFontSize();
   useStore.subscribe((st, prev) => {
     if (st.s.settings.scrollbackLines !== prev.s.settings.scrollbackLines) terminals.setScrollback(st.s.settings.scrollbackLines);
+    if (st.s.settings.copyOnSelect !== prev.s.settings.copyOnSelect) terminals.setCopyOnSelect(st.s.settings.copyOnSelect !== false);
   });
 }
 let scrollbackFollowed = false;

@@ -118,6 +118,8 @@ async function boot(): Promise<void> {
   useStore.getState().init(snapshot);
   terminals.setScrollback(getS().settings.scrollbackLines);
   useStore.subscribe((st, prev) => { if (st.s.settings.scrollbackLines !== prev.s.settings.scrollbackLines) terminals.setScrollback(st.s.settings.scrollbackLines); });
+  terminals.setCopyOnSelect(getS().settings.copyOnSelect !== false);
+  useStore.subscribe((st, prev) => { if (st.s.settings.copyOnSelect !== prev.s.settings.copyOnSelect) terminals.setCopyOnSelect(st.s.settings.copyOnSelect !== false); });
   followFontSize();
   takeOverRunning();
   await initSsh().catch((error) => reportError('boot', error));

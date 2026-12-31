@@ -184,6 +184,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionDef[] = [
     component: lazy(() => import('./sections/TerminalSection').then((m) => ({ default: m.TerminalSection }))),
     rows: [
       { id: 'shell', titleKey: 'Powłoka', keywords: ['Shell'] },
+      { id: 'copy-on-select', titleKey: 'Kopiuj zaznaczony tekst', descriptionKey: 'Tekst zaznaczony myszą w terminalu od razu trafia do schowka.' },
       { id: 'ssh-theme', titleKey: 'Motyw terminala SSH' },
       { id: 'ssh-restore', titleKey: 'Przywracaj połączenia SSH', descriptionKey: 'Po ponownym uruchomieniu unimux.', keywords: ['Przywracaj sesje SSH po ponownym uruchomieniu'] },
       { id: 'forget-remembered-key-passphrases', titleKey: 'Zapamiętane hasła kluczy', keywords: ['Sejf haseł', 'Zapomnij zapamiętane hasła kluczy'] },

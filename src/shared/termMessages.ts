@@ -1,5 +1,13 @@
 // Texts for resetting a terminal's input modes. Each row: English, German, Spanish, French, Portuguese. Polish is the key.
 export const termMessages = {
+  'Kopiuj zaznaczony tekst': ['Copy selected text', 'Markierten Text kopieren', 'Copiar el texto seleccionado', 'Copier le texte sélectionné', 'Copiar o texto selecionado'],
+  'Tekst zaznaczony myszą w terminalu od razu trafia do schowka.': [
+    'Text selected with the mouse in a terminal goes to the clipboard at once.',
+    'Mit der Maus markierter Text im Terminal kommt sofort in die Zwischenablage.',
+    'El texto seleccionado con el ratón en un terminal va al portapapeles al instante.',
+    'Le texte sélectionné à la souris dans un terminal va aussitôt dans le presse-papiers.',
+    'O texto selecionado com o rato num terminal vai logo para a área de transferência.',
+  ],
   'Zresetuj terminal': ['Reset terminal', 'Terminal zurücksetzen', 'Restablecer terminal', 'Réinitialiser le terminal', 'Repor terminal'],
   'Komórka: zresetuj terminal (tryby myszy i klawiatury)': [
     'Cell: reset terminal (mouse and keyboard modes)',
