@@ -3,6 +3,9 @@
 /** The limit rings of the rail: box and stroke in px. Both edges of the stroke (14 and 18 from the centre) are whole pixels. */
 export const RING_SIZE = 36;
 export const RING_STROKE = 4;
+/** Two rings in the same box: the stroke of both and the air between them. Edges 15 and 18, then 11 and 14. */
+export const TWO_RINGS_STROKE = 3;
+export const TWO_RINGS_AIR = 1;
 /** The ring of what is used, which stands where an icon would. A pixel of air around it; edges 5 and 8. */
 export const USED_RING_SIZE = 18;
 export const USED_RING_STROKE = 3;

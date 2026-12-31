@@ -19,7 +19,7 @@ export type MeterProps = CommonProps & NativeDivProps & {
   provider?: ProviderId;
   /** The accessible name (aria-label), for example the window name "5h". */
   label?: string;
-  /** Where usage would be at an even rate, in percent: a 1 px tick on the bar. */
+  /** Where the value would be at an even pace, in percent: a 1 px tick on the bar. */
   pace?: number;
   /** Bar height: 'sm' (4 px) or 'md' (6 px, the default). */
   size?: 'sm' | 'md';
