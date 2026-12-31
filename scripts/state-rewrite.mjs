@@ -113,6 +113,8 @@ export const RULES = [
   ['settings.updateMode', { set: 'manual' }],
   ['settings.dashboardScriptsPaused', { set: true }],
   ['settings.routinesEnabled', 'unset'],
+  // The copy must not listen where the user's own unimux does.
+  ['settings.webhookPort', 'unset'],
   ['settings.trustedLinkHosts[]', 'trustedHost'],
   ...['alerts.enabled', 'alerts.notifyWhenFocused', 'alerts.quietHours.*', 'alerts.events.done.notify', 'alerts.events.attention.notify', 'alerts.events.error.notify',
     'alerts.events.done.sound.kind', 'alerts.events.done.sound.id', 'alerts.events.attention.sound.kind', 'alerts.events.attention.sound.id',
@@ -127,7 +129,7 @@ export const RULES = [
   ['settings.voice.microphone.id', 'id'], ['settings.voice.microphone.label', 'text'], ['settings.defaultProvider', 'id'], ['settings.agentMode.openThreads[]', 'id'],
   ['settings.agentMode.shownThreads[]', 'id'],
   ['settings.agentMode.listOrder[]', 'id'], ['settings.agentMode.listFolded[]', 'id'],
-  ['settings.agentMode.agents{}.speaker', 'keep'], ['settings.agentMode.agents{}.isQuiet', 'keep'],
+  ['settings.agentMode.agents{}.speaker', 'keep'], ['settings.agentMode.agents{}.isQuiet', 'keep'], ['settings.agentMode.agents{}.hidesResults', 'keep'],
   // The copy lets no agent go on by itself.
   ['settings.agentMode.agents{}.onLimit', 'unset'],
   ...['provider', 'model', 'effort', 'at', 'base.model', 'base.effort'].map((field) => [`settings.agentMode.lastChoice{}.${field}`, 'keep']),

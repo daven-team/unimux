@@ -6,14 +6,14 @@
   "test/contract/preload-channels.json"
  ],
  "summary": {
-  "methods": 424,
-  "invokeMethods": 370,
+  "methods": 443,
+  "invokeMethods": 389,
   "sendMethods": 51,
   "syncMembers": 3,
-  "channels": 390,
-  "invokeChannels": 340,
+  "channels": 409,
+  "invokeChannels": 359,
   "sendChannels": 50,
-  "events": 76
+  "events": 79
  },
  "ports": [
   "mc:pty-port",
@@ -97,6 +97,48 @@
    "domain": "accounts",
    "methods": [
     "switchToBest"
+   ]
+  },
+  "agentFiles:folders": {
+   "kind": "invoke",
+   "domain": "agent_files",
+   "methods": [
+    "agentFiles.folders"
+   ]
+  },
+  "agentFiles:forget": {
+   "kind": "invoke",
+   "domain": "agent_files",
+   "methods": [
+    "agentFiles.forget"
+   ]
+  },
+  "agentFiles:list": {
+   "kind": "invoke",
+   "domain": "agent_files",
+   "methods": [
+    "agentFiles.list"
+   ]
+  },
+  "agentFiles:move": {
+   "kind": "invoke",
+   "domain": "agent_files",
+   "methods": [
+    "agentFiles.move"
+   ]
+  },
+  "agentFiles:removeFolder": {
+   "kind": "invoke",
+   "domain": "agent_files",
+   "methods": [
+    "agentFiles.removeFolder"
+   ]
+  },
+  "agentFiles:saveFolder": {
+   "kind": "invoke",
+   "domain": "agent_files",
+   "methods": [
+    "agentFiles.saveFolder"
    ]
   },
   "agents:prompt": {
@@ -450,6 +492,13 @@
     "chat.removeConsent"
    ]
   },
+  "chat:deleteMessage": {
+   "kind": "invoke",
+   "domain": "chat",
+   "methods": [
+    "chat.deleteMessage"
+   ]
+  },
   "chat:diagnostics": {
    "kind": "invoke",
    "domain": "chat",
@@ -504,6 +553,20 @@
    "domain": "chat",
    "methods": [
     "chat.markRead"
+   ]
+  },
+  "chat:markUnread": {
+   "kind": "invoke",
+   "domain": "chat",
+   "methods": [
+    "chat.markUnread"
+   ]
+  },
+  "chat:marks": {
+   "kind": "invoke",
+   "domain": "chat",
+   "methods": [
+    "chat.marks"
    ]
   },
   "chat:media:add": {
@@ -604,6 +667,13 @@
     "chat.openInTerminal"
    ]
   },
+  "chat:passOn": {
+   "kind": "invoke",
+   "domain": "chat",
+   "methods": [
+    "chat.passOn"
+   ]
+  },
   "chat:question:answer": {
    "kind": "invoke",
    "domain": "chat",
@@ -630,6 +700,20 @@
    "domain": "chat",
    "methods": [
     "chat.read"
+   ]
+  },
+  "chat:removalFacts": {
+   "kind": "invoke",
+   "domain": "chat",
+   "methods": [
+    "chat.removalFacts"
+   ]
+  },
+  "chat:removeForGood": {
+   "kind": "invoke",
+   "domain": "chat",
+   "methods": [
+    "chat.removeForGood"
    ]
   },
   "chat:rename": {
@@ -674,6 +758,13 @@
     "chat.sendQueued"
    ]
   },
+  "chat:setMark": {
+   "kind": "invoke",
+   "domain": "chat",
+   "methods": [
+    "chat.setMark"
+   ]
+  },
   "chat:setModel": {
    "kind": "invoke",
    "domain": "chat",
@@ -707,6 +798,20 @@
    "domain": "chat",
    "methods": [
     "chat.stopAside"
+   ]
+  },
+  "chat:stopHelpers": {
+   "kind": "invoke",
+   "domain": "chat",
+   "methods": [
+    "chat.stopHelpers"
+   ]
+  },
+  "chat:trace": {
+   "kind": "invoke",
+   "domain": "chat",
+   "methods": [
+    "chat.trace"
    ]
   },
   "chat:trust:add": {
@@ -1922,11 +2027,25 @@
     "providers.updateAll"
    ]
   },
+  "routines:calendar": {
+   "kind": "invoke",
+   "domain": "routines",
+   "methods": [
+    "routines.calendar"
+   ]
+  },
   "routines:history": {
    "kind": "invoke",
    "domain": "routines",
    "methods": [
     "routines.history"
+   ]
+  },
+  "routines:hook": {
+   "kind": "invoke",
+   "domain": "routines",
+   "methods": [
+    "routines.hook"
    ]
   },
   "routines:list": {
@@ -2755,11 +2874,25 @@
     "workflows.remove"
    ]
   },
+  "workflows:retry": {
+   "kind": "invoke",
+   "domain": "routines",
+   "methods": [
+    "workflows.retry"
+   ]
+  },
   "workflows:run": {
    "kind": "invoke",
    "domain": "routines",
    "methods": [
     "workflows.run"
+   ]
+  },
+  "workflows:runStep": {
+   "kind": "invoke",
+   "domain": "routines",
+   "methods": [
+    "workflows.runStep"
    ]
   },
   "workflows:runs": {
@@ -3503,6 +3636,33 @@
      "optional": false
     }
    ]
+  },
+  {
+   "name": "chat:marksChanged",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "change",
+     "type": "MarksChange",
+     "optional": false
+    }
+   ]
+  },
+  {
+   "name": "chat:messageDeleted",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "gone",
+     "type": "{ threadId: string; itemId: string }",
+     "optional": false
+    }
+   ]
+  },
+  {
+   "name": "agentFiles:changed",
+   "domain": "agent_files",
+   "params": []
   },
   {
    "name": "dashboard:changed",
@@ -4793,6 +4953,166 @@
    "call": "t.invoke('chat:consents:remove', id)"
   },
   {
+   "path": "chat.stopHelpers",
+   "kind": "invoke",
+   "channel": "chat:stopHelpers",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "threadId",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<number>",
+   "call": "t.invoke('chat:stopHelpers', threadId)"
+  },
+  {
+   "path": "chat.passOn",
+   "kind": "invoke",
+   "channel": "chat:passOn",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "threadId",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<ChatResult<{ threadId: string }>>",
+   "call": "t.invoke('chat:passOn', threadId)"
+  },
+  {
+   "path": "chat.markUnread",
+   "kind": "invoke",
+   "channel": "chat:markUnread",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "threadId",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "itemId",
+     "type": "string",
+     "optional": true
+    }
+   ],
+   "returns": "Promise<ChatResult<{}>>",
+   "call": "t.invoke('chat:markUnread', threadId, itemId)"
+  },
+  {
+   "path": "chat.marks",
+   "kind": "invoke",
+   "channel": "chat:marks",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "threadId",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<ChatMarks>",
+   "call": "t.invoke('chat:marks', threadId)"
+  },
+  {
+   "path": "chat.setMark",
+   "kind": "invoke",
+   "channel": "chat:setMark",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "threadId",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "itemId",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "patch",
+     "type": "MarkPatch",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<ChatResult<{ marks: ChatMarks }>>",
+   "call": "t.invoke('chat:setMark', threadId, itemId, patch)"
+  },
+  {
+   "path": "chat.deleteMessage",
+   "kind": "invoke",
+   "channel": "chat:deleteMessage",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "threadId",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "itemId",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<ChatResult<{}>>",
+   "call": "t.invoke('chat:deleteMessage', threadId, itemId)"
+  },
+  {
+   "path": "chat.trace",
+   "kind": "invoke",
+   "channel": "chat:trace",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "threadId",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "turnId",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<ChatResult<{ trace: TurnTrace }>>",
+   "call": "t.invoke('chat:trace', threadId, turnId)"
+  },
+  {
+   "path": "chat.removalFacts",
+   "kind": "invoke",
+   "channel": "chat:removalFacts",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "what",
+     "type": "RemovalTarget",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<ChatResult<{ facts: RemovalFacts }>>",
+   "call": "t.invoke('chat:removalFacts', what)"
+  },
+  {
+   "path": "chat.removeForGood",
+   "kind": "invoke",
+   "channel": "chat:removeForGood",
+   "domain": "chat",
+   "params": [
+    {
+     "name": "what",
+     "type": "RemovalTarget",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<ChatResult<{ left: RemovalLeft[] }>>",
+   "call": "t.invoke('chat:removeForGood', what)"
+  },
+  {
    "path": "chat.media.add",
    "kind": "invoke",
    "channel": "chat:media:add",
@@ -5153,6 +5473,95 @@
    "call": "t.invoke('chat:channels:requests', channelId)"
   },
   {
+   "path": "agentFiles.list",
+   "kind": "invoke",
+   "channel": "agentFiles:list",
+   "domain": "agent_files",
+   "params": [
+    {
+     "name": "query",
+     "type": "FileQuery",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<{ files: AgentFile[]; cursor: string | null; total: number }>",
+   "call": "t.invoke('agentFiles:list', query)"
+  },
+  {
+   "path": "agentFiles.folders",
+   "kind": "invoke",
+   "channel": "agentFiles:folders",
+   "domain": "agent_files",
+   "params": [],
+   "returns": "Promise<{ folders: FileFolder[]; counts: Record<string, number> }>",
+   "call": "t.invoke('agentFiles:folders')"
+  },
+  {
+   "path": "agentFiles.saveFolder",
+   "kind": "invoke",
+   "channel": "agentFiles:saveFolder",
+   "domain": "agent_files",
+   "params": [
+    {
+     "name": "folder",
+     "type": "{ id?: string; name: string; parentId?: string }",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<{ ok: boolean; error?: string; folder?: FileFolder }>",
+   "call": "t.invoke('agentFiles:saveFolder', folder)"
+  },
+  {
+   "path": "agentFiles.removeFolder",
+   "kind": "invoke",
+   "channel": "agentFiles:removeFolder",
+   "domain": "agent_files",
+   "params": [
+    {
+     "name": "id",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<{ ok: boolean; error?: string }>",
+   "call": "t.invoke('agentFiles:removeFolder', id)"
+  },
+  {
+   "path": "agentFiles.move",
+   "kind": "invoke",
+   "channel": "agentFiles:move",
+   "domain": "agent_files",
+   "params": [
+    {
+     "name": "ids",
+     "type": "string[]",
+     "optional": false
+    },
+    {
+     "name": "folderId",
+     "type": "string | null",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<{ ok: boolean; error?: string }>",
+   "call": "t.invoke('agentFiles:move', ids, folderId)"
+  },
+  {
+   "path": "agentFiles.forget",
+   "kind": "invoke",
+   "channel": "agentFiles:forget",
+   "domain": "agent_files",
+   "params": [
+    {
+     "name": "ids",
+     "type": "string[]",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<{ ok: boolean; error?: string }>",
+   "call": "t.invoke('agentFiles:forget', ids)"
+  },
+  {
    "path": "dashboard.get",
    "kind": "invoke",
    "channel": "dashboard:get",
@@ -5330,6 +5739,46 @@
    "call": "t.invoke('routines:history', id)"
   },
   {
+   "path": "routines.calendar",
+   "kind": "invoke",
+   "channel": "routines:calendar",
+   "domain": "routines",
+   "params": [
+    {
+     "name": "fromMs",
+     "type": "number",
+     "optional": false
+    },
+    {
+     "name": "toMs",
+     "type": "number",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<CalendarEntry[]>",
+   "call": "t.invoke('routines:calendar', fromMs, toMs)"
+  },
+  {
+   "path": "routines.hook",
+   "kind": "invoke",
+   "channel": "routines:hook",
+   "domain": "routines",
+   "params": [
+    {
+     "name": "id",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "renew",
+     "type": "boolean",
+     "optional": true
+    }
+   ],
+   "returns": "Promise<{ ok: boolean; url?: string; command?: string; token?: string; error?: string }>",
+   "call": "t.invoke('routines:hook', id, renew)"
+  },
+  {
    "path": "workflows.list",
    "kind": "invoke",
    "channel": "workflows:list",
@@ -5468,6 +5917,46 @@
    ],
    "returns": "Promise<{ ok: boolean }>",
    "call": "t.invoke('workflows:approval', runId, stepId, approve, note)"
+  },
+  {
+   "path": "workflows.runStep",
+   "kind": "invoke",
+   "channel": "workflows:runStep",
+   "domain": "routines",
+   "params": [
+    {
+     "name": "id",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "stepId",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "vars",
+     "type": "Record<string, string>",
+     "optional": true
+    }
+   ],
+   "returns": "Promise<{ ok: boolean; runId?: string; missing?: string[]; error?: string }>",
+   "call": "t.invoke('workflows:runStep', id, stepId, vars)"
+  },
+  {
+   "path": "workflows.retry",
+   "kind": "invoke",
+   "channel": "workflows:retry",
+   "domain": "routines",
+   "params": [
+    {
+     "name": "runId",
+     "type": "string",
+     "optional": false
+    }
+   ],
+   "returns": "Promise<{ ok: boolean; error?: string }>",
+   "call": "t.invoke('workflows:retry', runId)"
   },
   {
    "path": "waits.list",

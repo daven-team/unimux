@@ -337,6 +337,7 @@ async fn drafted(bridge: &AppBridge, service: &RoutineService, call: &AppCall, p
         inputs,
         in_project_folder: false,
         updated_at: 0,
+        layout: BTreeMap::new(),
     };
     validate_workflow(&draft).map_err(|key| english(&key))?;
     for target in targets(&draft.steps) {

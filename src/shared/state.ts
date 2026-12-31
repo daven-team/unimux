@@ -36,6 +36,7 @@ import { normalizeUsagePlans } from './usageLedger';
 import { normalizeMcpServers } from './mcpServers';
 import { normalizeAppearance } from './appearance';
 import { normalizeVoice } from './voice';
+import { normalizeWebhookPort } from './routines';
 import { fixLibraryIds, libraryOpenOf, normalizeSnippetLibraryFields } from './library';
 import { worktreeUser } from './worktreeUse';
 import type {
@@ -666,6 +667,8 @@ export function normalizeState(raw: unknown, platform: AppPlatform = 'win32'): A
       dashboardScriptsPaused: r.settings?.dashboardScriptsPaused === true ? true : undefined,
       // 1.3.0: the user turned routines on (written only when true).
       routinesEnabled: r.settings?.routinesEnabled === true ? true : undefined,
+      // 1.3.1: the port of the webhooks (absent = the default).
+      webhookPort: normalizeWebhookPort(r.settings?.webhookPort),
     },
     // A damaged project (no id or path) or tab is dropped or repaired on its own instead of rejecting the whole file.
     projects: (r.projects as unknown[]).filter((p): p is Project => isRecord(p) && typeof p.id === 'string' && typeof p.path === 'string').map((p) => ({

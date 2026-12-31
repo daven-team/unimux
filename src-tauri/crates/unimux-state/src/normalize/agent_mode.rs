@@ -87,6 +87,7 @@ fn agent_prefs(v: Option<&Value>) -> Option<Value> {
             ("speaker", js::string(js::get(Some(raw), "speaker")).is_some_and(|speaker| SPEAKERS.contains(&speaker))),
             ("isQuiet", js::get(Some(raw), "isQuiet") == Some(&Value::Bool(true))),
             ("onLimit", js::string(js::get(Some(raw), "onLimit")) == Some("resume")),
+            ("hidesResults", js::get(Some(raw), "hidesResults") == Some(&Value::Bool(true))),
         ];
         let prefs: Map<String, Value> =
             is_one.into_iter().filter(|(_, is)| *is).map(|(key, _)| (key.to_owned(), raw[key].clone())).collect();
@@ -100,7 +101,7 @@ fn agent_prefs(v: Option<&Value>) -> Option<Value> {
 /// `normalizeAgentModeSettings(v)`: numbers floored and clamped, `defaultPermission` is `ask` only where the
 /// user chose that (`permissionChosen`; earlier builds wrote `ask` for everybody), else `auto`, `openThreads` unique strings in
 /// order (at most 20), `sendKey` only `modEnter`, `listOrder` and `listFolded` unique texts (at most 500), `agents` only
-/// what can be chosen for one (at most 500); unknown keys survive, also inside `caps`.
+/// what can be chosen for one (at most 500), `caps.perRequest` only a number; unknown keys survive, also inside `caps`.
 pub fn normalize_agent_mode(v: Option<&Value>) -> Value {
     let raw_caps = js::get(v, "caps");
     let g = |k: &str| js::get(v, k);
@@ -135,12 +136,17 @@ pub fn normalize_agent_mode(v: Option<&Value>) -> Value {
     let mut caps = Map::new();
     if js::record(raw_caps).is_some() {
         js::spread_into(&mut caps, raw_caps);
+        caps.shift_remove("perRequest");
     }
     let cg = |k: &str| js::get(raw_caps, k);
     caps.insert("perProject".into(), clamp_int(cg("perProject"), 1.0, 32.0, 8));
     caps.insert("maxDepth".into(), clamp_int(cg("maxDepth"), 0.0, 2.0, 2));
     caps.insert("perMinute".into(), clamp_int(cg("perMinute"), 1.0, 60.0, 6));
     caps.insert("perDay".into(), clamp_int(cg("perDay"), 1.0, 1000.0, 60));
+    // Absent stays absent: the default may change.
+    if js::number(cg("perRequest")).is_some_and(f64::is_finite) {
+        caps.insert("perRequest".into(), clamp_int(cg("perRequest"), 1.0, 200.0, 30));
+    }
     out.insert("caps".into(), js::js_object(caps));
     if let Some(key) = g("sendKey").filter(|key| key.as_str() == Some("modEnter")) {
         out.insert("sendKey".into(), key.clone());
@@ -184,7 +190,7 @@ mod tests {
     #[test]
     fn what_was_chosen_for_an_agent_falls_away_value_by_value() {
         let of = |agents: Value| normalize_agent_mode(Some(&json!({ "agents": agents }))).get("agents").cloned();
-        let whole = json!({ "speaker": "m2", "isQuiet": true, "onLimit": "resume" });
+        let whole = json!({ "speaker": "m2", "isQuiet": true, "onLimit": "resume", "hidesResults": true });
         assert_eq!(
             of(
                 json!({ "unimux:a": whole, "channel:c1": { "isQuiet": true, "speaker": "f9", "more": 1 }, "unimux:b": { "isQuiet": false, "onLimit": "wait" }, "nobody": whole })

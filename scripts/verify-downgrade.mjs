@@ -93,6 +93,7 @@ const NEW_SETTINGS = {
   computerControl: false,
   dashboardScriptsPaused: true,
   routinesEnabled: true,
+  webhookPort: 47616,
   modeToggleKey: 'Ctrl+Shift+J',
 };
 /** As Settings saves them: the Library key also under the name 1.2.8 has for it, the mode key also as `modeToggleKey`. */

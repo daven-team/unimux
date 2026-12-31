@@ -36,6 +36,8 @@ import type { SkillsApi } from '../../../shared/skills';
 import type { McpServersApi } from '../../../shared/mcpServers';
 import type { LedgerApi, LedgerChange } from '../../../shared/usageLedger';
 import type { ChatApi, ThreadsChange } from '../../../shared/chat';
+import type { MarksChange } from '../../../shared/chatMarks';
+import type { AgentFilesApi } from '../../../shared/agentFiles';
 import type { ControlApi } from '../../../shared/control';
 import type { Behaviour, BehaviourApi, DeskApi, DeskChatHost, DeskChatState, DeskChatTarget } from '../../../shared/desk';
 import type { ComputerApi } from '../../../shared/computer';
@@ -496,6 +498,16 @@ export interface McApi {
   on(channel: 'chat:conductor', cb: (channelId: string) => void): () => void;
   /** Pictures or files of a chat were removed, or one of them came back; read them again with `chat.media.removed`. */
   on(channel: 'chat:mediaRemoved', cb: (threadId: string) => void): () => void;
+  /** The pins or reactions of a thread changed: all of them. */
+  on(channel: 'chat:marksChanged', cb: (change: MarksChange) => void): () => void;
+  /** A message was deleted for good; a window that shows it takes it out. */
+  on(channel: 'chat:messageDeleted', cb: (gone: { threadId: string; itemId: string }) => void): () => void;
+
+  // ---- agent files (1.3.1) ----
+  /** The page Files: the pictures and files of all chats, and the folders the user sorts them into. */
+  agentFiles: AgentFilesApi;
+  /** The list or its folders changed; read them again with `agentFiles.list` and `agentFiles.folders`. */
+  on(channel: 'agentFiles:changed', cb: () => void): () => void;
 
   // ---- dashboard (1.3.0) ----
   /** The Dashboard page: cards and pages that agents build. */

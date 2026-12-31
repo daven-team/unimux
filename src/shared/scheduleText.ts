@@ -39,6 +39,7 @@ export function describeSchedule(schedule: Schedule, tr: Tr, language: string): 
     case 'interval': return intervalText(schedule.minutes, tr, language);
     case 'once': return tr('Raz: {time}', { time: dateTimeText(schedule.at, language) });
     case 'cron': return tr('Cron: {expr}', { expr: schedule.expr });
+    case 'webhook': return tr('Po wywołaniu webhooka');
   }
 }
 

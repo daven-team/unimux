@@ -318,6 +318,8 @@ export interface Settings {
   dashboardScriptsPaused?: boolean;
   /** 1.3.0: routines run on their schedule without the user (shared/routines.ts); written only when true (absent = off). */
   routinesEnabled?: boolean;
+  /** 1.3.1: the port of the webhooks on this computer (shared/routines.ts normalizeWebhookPort); absent = WEBHOOK_PORT. */
+  webhookPort?: number;
 }
 
 export interface AppState {

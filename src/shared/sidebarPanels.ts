@@ -105,10 +105,11 @@ export const RAIL_PAGES: readonly RailPage[] = [
   { id: 'db', mode: 'both', kind: 'panel' },
   { id: 'ssh', mode: 'both', kind: 'panel' },
   { id: 'monitor', mode: 'cli', kind: 'panel' },
-  // `waiting` and `threads` have no page any more (the group on top of the lists has what they had); saved pins keep their ids.
+  // `waiting` has no page any more (the group on top of the lists has what it had); saved pins keep the id.
   { id: 'waiting', mode: 'cli', kind: 'panel' },
   { id: 'library', mode: 'both', kind: 'panel', feature: 'library' },
-  { id: 'threads', mode: 'both', kind: 'view', feature: 'agentMode' },
+  { id: 'threads', mode: 'both', kind: 'view', defaultPinned: true, feature: 'agentMode' },
+  { id: 'agentFiles', mode: 'both', kind: 'view', feature: 'agentMode' },
   { id: 'dashboard', mode: 'both', kind: 'view', defaultPinned: true, feature: 'dashboard' },
   { id: 'usage', mode: 'both', kind: 'view', feature: 'usageLedger' },
   // The tasks with a clock are on the page `workflows` (`PAGE_NOW`); saved pins keep the id.
@@ -119,6 +120,9 @@ export const RAIL_PAGES: readonly RailPage[] = [
   { id: 'gallery', mode: 'agent', kind: 'view', feature: 'agentMode' },
   { id: 'mcpServers', mode: 'both', kind: 'view' },
 ];
+
+/** The pages that are not built yet: no tile and no row anywhere, saved pins stay. Whoever builds one takes its id out. */
+const PAGES_TO_COME: readonly string[] = ['threads', 'agentFiles'];
 
 /** The pages that went into another one: whoever asks for the old id gets the page that has it now, and a pin of either counts. */
 const PAGE_NOW: Readonly<Record<string, string>> = { schedule: 'workflows' };
@@ -184,7 +188,7 @@ const featureOn = (page: RailPage, ctx: PanelContext): boolean => !page.feature 
 /** Every page of a mode that can have a tile and whose feature is on, the home first (the "..." list of the rail). */
 export function railPagesFor(mode: AppMode, ctx: PanelContext): RailPage[] {
   const home = railHome(mode);
-  const pages = RAIL_PAGES.filter((page) => page.kind === 'view' && railPageNow(page.id) === page.id && inMode(page, mode) && featureOn(page, ctx));
+  const pages = RAIL_PAGES.filter((page) => page.kind === 'view' && !PAGES_TO_COME.includes(page.id) && railPageNow(page.id) === page.id && inMode(page, mode) && featureOn(page, ctx));
   return [...RAIL_PAGES.filter((page) => page.id === home && featureOn(page, ctx)), ...pages];
 }
 
