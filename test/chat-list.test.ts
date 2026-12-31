@@ -175,7 +175,7 @@ describe('who is in the list', () => {
     expect(listed(away.map((t) => (t.id === 'copy' ? { ...t, ...asking } : t)))).toEqual(['asked', 'of-cell', 'copy', 'copy-talked']);
     // It is a thread of its agent, and goes to the archive of that agent.
     const [row] = rows(all, [own('tester'), claude]);
-    expect([row!.id, row!.at, row!.main, row!.chats.map((t) => t.id)]).toEqual(['unimux:tester', 5, null, ['asked', 'of-cell']]);
+    expect([row!.id, row!.at, row!.kind === 'agent' && row!.main, row!.chats.map((t) => t.id)]).toEqual(['unimux:tester', 5, null, ['asked', 'of-cell']]);
     const put = all.map((t) => ({ ...t, archived: true }));
     expect([archivedChats('unimux:tester', put), archivedChats('builtin:claude', put)].map((chats) => chats.map((t) => t.id).sort())).toEqual([['asked', 'of-cell'], ['copy-talked', 'maker']]);
   });

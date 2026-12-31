@@ -1,6 +1,7 @@
 /* What only the head of a chat has (ChatHeader.tsx on WorkHead): how much room its controls keep. */
 /* Never squeezed: it is the one state that has to be seen. */
 .chat-head .chat-head__full { flex: none; }
+.ui-work-head__detail--field > .chat-switch { flex: 0 1 auto; color: var(--text-secondary); }
 .chat-head .chat-head__parent { min-width: 44px; max-width: 180px; }
 
 @container chat-view (max-width: 640px) {

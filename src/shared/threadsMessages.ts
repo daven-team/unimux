@@ -6,6 +6,7 @@ export const threadsMessages = {
   'Czat bez agenta': ['Chat without an agent', 'Chat ohne Agenten', 'Chat sin agente', 'Discussion sans agent', 'Chat sem agente'],
   'Główny czat': ['Main chat', 'Hauptchat', 'Chat principal', 'Discussion principale', 'Chat principal'],
   'Nowy wątek': ['New thread', 'Neuer Thread', 'Nuevo hilo', 'Nouveau fil', 'Novo tópico'],
+  'Wątki': ['Threads', 'Threads', 'Hilos', 'Fils', 'Tópicos'],
   'Wątki ({count})': ['Threads ({count})', 'Threads ({count})', 'Hilos ({count})', 'Fils ({count})', 'Tópicos ({count})'],
   'Wszystkie wątki': ['All threads', 'Alle Threads', 'Todos los hilos', 'Tous les fils', 'Todos os tópicos'],
   'Zacznij od nowa': ['Start over', 'Neu beginnen', 'Empezar de nuevo', 'Recommencer', 'Começar de novo'],

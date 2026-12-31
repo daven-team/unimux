@@ -138,15 +138,37 @@ describe('header of a thread', () => {
     expect(q('chat-header').querySelector('.ui-work-head__detail')!.textContent).toBe('Prices');
     expect(await axeViolations(q('chat-header'))).toEqual([]);
     const buttons = () => [...q('chat-header').querySelectorAll('button')].map((b) => b.dataset.testid);
-    expect(buttons()).toEqual(['chat-agent', 'chat-model', 'chat-header-menu']);
+    expect(buttons()).toEqual(['chat-agent', 'chat-switch', 'chat-model', 'chat-header-menu']);
     await act(async () => directory.setCatalogAgents([{ agentRef: 'project:p:rev', name: 'Reviewer', provider: 'claude', color: '#ff00ff', face: 'owl', job: 'Reads changes', builtin: false, ready: true }]));
     await show({ agentRef: 'project:p:rev', costUsd: 1.84 });
     expect(q('chat-header').querySelector('[data-agent-icon]')!.getAttribute('data-agent-icon')).toBe('owl');
     expect(q('chat-header').textContent).toBe('ReviewerPricesDefault model');
-    expect(buttons()).toEqual(['chat-agent', 'chat-model', 'chat-header-menu']);
-    // Without a title there is none, and no word in its place.
+    expect(buttons()).toEqual(['chat-agent', 'chat-switch', 'chat-model', 'chat-header-menu']);
+    // Without a title it says what it is; an agent in a group has no main chat and no threads there.
     await show({ title: '' });
+    expect(q('chat-switch').textContent).toBe('New thread');
+    await show({ title: '', channelId: 'g' });
     expect(q('chat-header').querySelector('.ui-work-head__detail')).toBeNull();
+  });
+
+  it('leads from the chat to the main one, to the threads with news first, to a new one and to all of them', async () => {
+    const { noteThread } = await import(/* @vite-ignore */ `${src}agent/threadIndex`);
+    const others = Array.from({ length: 9 }, (_, i) => thread({ id: `s${i}`, title: `Thread ${i}`, updatedAt: 100 - i }));
+    await act(async () => { for (const t of [thread({ id: 'main-1', isMain: true, title: 'Prices' }), thread({ id: 'asks', title: 'Asks', needsYou: true, status: 'needsYou' }), ...others]) noteThread(t); });
+    const rows = () => [...document.querySelectorAll('[role="menu"] [data-testid^="chat-switch-"]')].map((el) => el.getAttribute('data-testid')!.slice('chat-switch-'.length));
+    await show({ id: 'main-1', isMain: true });
+    expect(q('chat-switch').textContent).toBe('Main chat');
+    await click(q('chat-switch'));
+    expect([rows()[0], rows()[1], rows().length, rows().slice(-2)]).toEqual(['main', 'asks', 11, ['new', 'all']]);
+    expect(q('chat-switch-main').getAttribute('aria-checked')).toBe('true');
+    expect(await axeViolations(document.querySelector('[role="menu"]')!)).toEqual([]);
+    await click(q('chat-switch-asks'));
+    expect(ui.useAgentUi.getState().visibleThreadId).toBe('asks');
+    await show({ id: 's8', title: 'Thread 8' });
+    await click(q('chat-switch'));
+    expect([rows().includes('s8'), rows().length]).toEqual([true, 11]);
+    await click(q('chat-switch-new'));
+    expect(ui.useAgentUi.getState().draft).toMatchObject({ agentRef: 'builtin:claude', projectId: 'p' });
   });
 
   it('has the face of the agent do what it does in the conversation or while the user dictates, only in the chat that is meant', async () => {
