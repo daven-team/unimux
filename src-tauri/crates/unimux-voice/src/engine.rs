@@ -376,6 +376,11 @@ pub fn main() -> ! {
         use windows::Win32::System::Diagnostics::Debug::{SEM_FAILCRITICALERRORS, SEM_NOGPFAULTERRORBOX, SetErrorMode};
         // SAFETY: a plain call.
         unsafe { SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX) };
+        // As the app itself: somebody waits for the words while the agents keep every core busy. Measured so, on four threads: the
+        // voice is loaded after 1.7 s instead of 3.9 s, and a sentence is made in 1.5 s instead of 4.9 s.
+        use windows::Win32::System::Threading::{ABOVE_NORMAL_PRIORITY_CLASS, GetCurrentProcess, SetPriorityClass};
+        // SAFETY: a plain call on the own process.
+        let _ = unsafe { SetPriorityClass(GetCurrentProcess(), ABOVE_NORMAL_PRIORITY_CLASS) };
     }
     // A thread that breaks down must not leave the others waiting for it.
     std::panic::set_hook(Box::new(|_| leave(3)));
