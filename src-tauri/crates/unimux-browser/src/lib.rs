@@ -37,6 +37,7 @@ pub mod policy;
 pub mod quiet;
 pub mod run;
 pub mod session;
+pub(crate) mod signin;
 pub mod site;
 pub mod sites;
 pub mod snapshot;

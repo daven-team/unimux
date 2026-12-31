@@ -22,6 +22,7 @@ use crate::page::{Blocked, Page, What};
 use crate::pages::{local_port, may_be_page};
 use crate::policy::{Act, ChatFacts, Level, Need, PageFacts, need};
 use crate::session::{Document, Holder, Over, Session, Ticket};
+use crate::signin::Trail;
 use crate::site::Site;
 use crate::sites::Sites;
 use crate::step::Step;
@@ -38,6 +39,10 @@ pub fn thread_of(actor: &str) -> Option<&str> {
 
 pub fn actor_of(thread: &str) -> String {
     format!("{THREAD}{thread}")
+}
+
+pub(crate) fn site_of(url: &str) -> Option<Site> {
+    Url::parse(url).ok().and_then(|url| Site::of(&url))
 }
 
 /// What the app hears. It comes from any thread, and nobody waits for it.
@@ -269,7 +274,7 @@ impl Browsers {
     }
 
     /// `as_id`: it takes the place of a tab that was unloaded.
-    fn add(&self, chat: &Arc<Chat>, tab: Arc<dyn Tab>, opener: Option<&Page>, as_id: Option<u32>) -> Arc<Page> {
+    fn add(&self, chat: &Arc<Chat>, tab: Arc<dyn Tab>, opener: Option<&Arc<Page>>, as_id: Option<u32>) -> Arc<Page> {
         let page = {
             let mut now = chat.now.lock();
             let id = as_id.unwrap_or_else(|| {
@@ -284,6 +289,7 @@ impl Browsers {
             page
         };
         self.follow(chat, &page);
+        self.catches_up(chat, &page);
         page.tab.give_mouse(self.holder(chat).is_users());
         chat.show(page.id);
         self.tell(&chat.thread);
@@ -325,6 +331,7 @@ impl Browsers {
                 self.make_room(chat);
                 let tab = self.options.engine.open_tab(&chat.thread).await?;
                 let page = self.add(chat, tab, None, Some(id));
+                page.now.lock().trail = Trail::from(site_of(&state.url));
                 if may_be_page(&state.url) {
                     page.hold(!self.holder(chat).is_users()).await.map_err(why)?;
                     page.tab.cdp().call("", "Page.navigate", json!({ "url": state.url })).await.map_err(why)?;
@@ -346,6 +353,11 @@ impl Browsers {
 
     /// The tab is gone, whoever closed it.
     fn gone(&self, chat: &Chat, page: &Page) {
+        // The site that opened it asked who the user is, and has the answer.
+        let opener = page.opener.as_ref().and_then(Weak::upgrade).filter(|_| page.now.lock().trail.may_have_signed_in());
+        if let Some(site) = opener.and_then(|opener| opener.now.lock().trail.site().cloned()) {
+            self.sites.add(&site);
+        }
         {
             let mut now = chat.now.lock();
             let is_it = |slot: &Slot| matches!(slot, Slot::Here(one) if std::ptr::eq(&**one, page));
@@ -417,7 +429,12 @@ impl Browsers {
                 let heard = ears.hear().await;
                 let (Some(me), Some(chat), Some(page)) = (me.upgrade(), chat.upgrade(), page.upgrade()) else { return };
                 match heard {
-                    ears::Heard::Browser(event) => page.hear(&event),
+                    ears::Heard::Browser(event) => {
+                        page.hear(&event);
+                        if let Some((url, document)) = page.goes(&event) {
+                            me.went(&chat, &page, &url, document.as_deref());
+                        }
+                    }
                     ears::Heard::Lost => page.lost_track(),
                     ears::Heard::Tab(TabEvent::Closed) => {
                         me.gone(&chat, &page);
@@ -432,7 +449,12 @@ impl Browsers {
 
     fn heard(&self, chat: &Arc<Chat>, page: &Arc<Page>, event: TabEvent) {
         match event {
-            TabEvent::Changed | TabEvent::Crashed => self.tell(&chat.thread),
+            TabEvent::Changed | TabEvent::Crashed => {
+                self.catches_up(chat, page);
+                let site = page.now.lock().trail.is_called(&page.tab.state().title);
+                site.iter().for_each(|site| self.sites.add(site));
+                self.tell(&chat.thread);
+            }
             TabEvent::Opened(tab) => {
                 let is_wanted = chat.has_room();
                 if is_wanted {
@@ -462,8 +484,7 @@ impl Browsers {
                 }
             }
             TabEvent::Refused { what, url, may_have_left, .. } => {
-                let site = Url::parse(&url).ok().and_then(|url| Site::of(&url));
-                if let Some(site) = site.filter(|_| !self.holder(chat).is_users()) {
+                if let Some(site) = site_of(&url).filter(|_| !self.holder(chat).is_users()) {
                     page.note_blocked(Blocked { what, site, may_have_left });
                 }
             }
@@ -482,9 +503,31 @@ impl Browsers {
 
     /// The user typed something in the page that is there: they may be signed in (rule C3).
     fn note_sign_in(&self, page: &Page) {
-        if let Some(site) = Url::parse(&page.tab.state().url).ok().and_then(|url| Site::of(&url)) {
+        if let Some(site) = site_of(&page.tab.state().url) {
             self.sites.add(&site);
         }
+    }
+
+    /// A window that a page opened may be somewhere before anybody listens to it.
+    fn catches_up(&self, chat: &Chat, page: &Page) {
+        let url = page.tab.state().url;
+        let is_elsewhere = site_of(&url).is_some_and(|site| page.now.lock().trail.site() != Some(&site));
+        if is_elsewhere {
+            self.went(chat, page, &url, Some(&format!("at {url}")));
+        }
+    }
+
+    /// The page is somewhere else (`document`), or on its way there.
+    pub(crate) fn went(&self, chat: &Chat, page: &Page, url: &str, document: Option<&str>) {
+        let is_users = self.holder(chat).is_users();
+        let sites = {
+            let trail = &mut page.now.lock().trail;
+            match document {
+                Some(document) => trail.comes(url, document, is_users),
+                None => trail.passes(url),
+            }
+        };
+        sites.iter().for_each(|site| self.sites.add(site));
     }
 
     /// The page wants to send something or to go somewhere. What needs nobody goes on at once, the rest waits for the next moment
@@ -493,7 +536,7 @@ impl Browsers {
         if page.is_asked(id) {
             return;
         }
-        let site = Url::parse(&url).ok().and_then(|url| Site::of(&url));
+        let site = site_of(&url);
         let need = match site {
             // The user has it, and nothing is held for them.
             _ if self.holder(chat).is_users() => Need::Never(""),
@@ -648,6 +691,9 @@ impl Browsers {
             Some(_) if !new_tab => self.page(&chat, None).await?,
             _ => self.new_page(&chat).await?,
         };
+        page.now.lock().trail.starts_anew();
+        // They go there themselves: a code for the phone may be all that the page shows.
+        site_of(url.as_str()).iter().for_each(|site| self.sites.add(site));
         page.tab.cdp().call("", "Page.navigate", json!({ "url": url.as_str() })).await.map_err(why)?;
         Ok(self.view_or_empty(thread))
     }
@@ -676,6 +722,9 @@ impl Browsers {
         let chat = self.chat(thread);
         let page = self.page(&chat, Some(id)).await?;
         chat.show(page.id);
+        if self.holder(&chat) == Holder::User {
+            self.note_sign_in(&page);
+        }
         self.tell(thread);
         Ok(())
     }
@@ -715,15 +764,15 @@ impl Browsers {
         let Some(chat) = self.known(thread) else { return };
         self.session.lock().take(&chat.actor);
         self.after(false);
+        // Whatever they do there, a click may be enough to be signed in.
+        chat.front().iter().for_each(|front| self.note_sign_in(front));
         self.tell(thread);
     }
 
     /// And gives it back.
     pub fn give_back(&self, thread: &str) {
         let Some(chat) = self.known(thread) else { return };
-        if let Some(front) = chat.front().filter(|page| page.now.lock().has_user_typed) {
-            self.note_sign_in(&front);
-        }
+        chat.front().iter().for_each(|front| self.note_sign_in(front));
         // A site that the user went to meanwhile is asked about like any other, before the agent learns of it.
         let is_given = self.session.lock().give_back(&chat.actor);
         if is_given {

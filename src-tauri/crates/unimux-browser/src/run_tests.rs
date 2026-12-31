@@ -780,6 +780,113 @@ async fn a_frame_where_the_user_may_be_signed_in_is_not_shown_in_a_page_of_someb
     assert!(covered.iter().any(|call| call["functionDeclaration"].as_str().unwrap().contains("coverOne")));
 }
 
+/// What the user may be signed in at, of the sites of these tests.
+fn known(lab: &Lab) -> Vec<&'static str> {
+    let all = [SHOP, EVIL, "https://who.test/", "https://mail.test/"];
+    all.into_iter().filter(|url| lab.browsers.sites.is_signed_in(&site(url))).collect()
+}
+
+const WHO: &str = "https://who.test/";
+
+#[tokio::test(start_paused = true)]
+async fn a_page_that_shows_where_to_sign_in_counts_as_signed_in() {
+    let lab = Lab::at(SHOP, vec![button("Delete"), el("field", "Password", json!({ "asks": true }))]).await;
+    assert_eq!(known(&lab), [SHOP]);
+    let user = User::says(&[Said::YesForTurn]);
+    lab.run(&user, Level::Full, click(1)).await.unwrap();
+    lab.run(&user, Level::Full, click(1)).await.unwrap();
+    assert_eq!(user.rules(), [Rule::SignedIn]);
+
+    let lab = Lab::at(SHOP, vec![button("Delete")]).await;
+    assert!(known(&lab).is_empty());
+    let title = |title: &str| lab.tab(0).set(|state| state.title = title.into());
+    title("Ferns");
+    title("Zaloguj się");
+    until("the title", || known(&lab) == [SHOP]).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_sign_in_at_another_site_counts_for_both() {
+    let lab = Lab::at(SHOP, vec![button("Sign in")]).await;
+    lab.page("https://who.test/oauth", vec![button("Continue")], "");
+    let model = lab.model(0);
+    *lab.model(0).then.lock() = Some(Arc::new(|model, _| model.goes("https://who.test/oauth")));
+    // The agent only follows the link.
+    let user = User::says(&[Said::Yes; 3]);
+    lab.run(&user, Level::Full, click(1)).await.unwrap();
+    assert_eq!(known(&lab), [WHO]);
+    *model.then.lock() = Some(Arc::new(|model, _| model.goes(SHOP)));
+    lab.run(&user, Level::Full, click(1)).await.unwrap_err();
+    lab.run(&user, Level::Full, look()).await.unwrap();
+    lab.run(&user, Level::Full, click(2)).await.unwrap();
+    assert_eq!(known(&lab), [SHOP, WHO]);
+}
+
+/// The other site knows the user already and sends them back at once.
+#[tokio::test(start_paused = true)]
+async fn a_sign_in_that_nobody_saw_counts_too() {
+    let lab = Lab::at(SHOP, vec![]).await;
+    let hop = |frame: &str, url: &str| {
+        let params = json!({ "type": "Document", "frameId": frame, "request": { "url": url } });
+        lab.tab(0).page.emit("", "Network.requestWillBeSent", params);
+    };
+    lab.model(0).goes("https://shop.test/2");
+    // A frame of it goes where frames go.
+    hop("sub0", "https://who.test/authorize?for=shop");
+    lab.model(0).goes("https://shop.test/3");
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    assert!(known(&lab).is_empty());
+    hop("F", "https://who.test/authorize?for=shop");
+    lab.model(0).goes("https://shop.test/4");
+    until("both", || known(&lab) == [SHOP, WHO]).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_window_that_signed_the_user_in_tells_the_site_that_opened_it() {
+    let lab = Lab::at(SHOP, vec![]).await;
+    let first = lab.tab(0);
+    let small = lab.engine.open_from(&first);
+    // Before anybody listens to it.
+    lab.model(1).goes("https://who.test/signin");
+    until("its site", || known(&lab) == [WHO]).await;
+    small.emit(TabEvent::Closed);
+    until("both", || known(&lab) == [SHOP, WHO]).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn where_the_user_had_the_page_they_may_be_signed_in_without_a_letter() {
+    // They took it, and went on by themselves.
+    let lab = Lab::at(SHOP, vec![]).await;
+    lab.browsers.take("t");
+    assert_eq!(known(&lab), [SHOP]);
+    lab.model(0).goes("https://mail.test/inbox");
+    until("the next site", || known(&lab) == [SHOP, "https://mail.test/"]).await;
+
+    // They opened it.
+    let lab = Lab::new();
+    lab.browsers.open("t", "https://mail.test/", false).await.unwrap();
+    assert_eq!(known(&lab), ["https://mail.test/"]);
+
+    // The turn is over, and what the agent opened stays there: nobody did anything.
+    let lab = Lab::at(SHOP, vec![]).await;
+    lab.browsers.withdraw(&actor_of("t"));
+    lab.model(0).goes("https://shop.test/2");
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    assert!(known(&lab).is_empty());
+    // A link that only they can have pressed.
+    lab.model(0).goes("https://mail.test/");
+    until("the next site", || known(&lab) == ["https://mail.test/"]).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_frame_to_sign_in_counts_for_both_and_is_not_shown() {
+    let lab = Lab::at(SHOP, vec![]).await;
+    lab.model(0).change(|doc| doc.frames = vec![("https://who.test/widget".into(), "Password of Ann".into())]);
+    let seen = lab.run(&User::default(), Level::Full, look()).await.unwrap();
+    assert_eq!(known(&lab), [SHOP, WHO]);
+    assert!(!seen.screen.contains("Ann"), "{}", seen.screen);
+}
+
 // ---- secrets ----
 
 #[tokio::test(start_paused = true)]

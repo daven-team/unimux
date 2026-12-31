@@ -22,7 +22,7 @@ use url::Url;
 use crate::act::{Area, Done, click, picture, press};
 use crate::action::{Action, Direction, Key, Move, Reason, address_of};
 use crate::ask::{Actor, Ask, Question, Said};
-use crate::browsers::{Browsers, Chat, has_crashed, history, thread_of, why};
+use crate::browsers::{site_of, Browsers, Chat, has_crashed, history, thread_of, why};
 use crate::elements::Element;
 use crate::engine::Held;
 use crate::error::BrowserError;
@@ -204,10 +204,6 @@ fn has_card(text: &str) -> bool {
         }
     }
     is_card
-}
-
-fn site_of(url: &str) -> Option<Site> {
-    Url::parse(url).ok().and_then(|url| Site::of(&url))
 }
 
 /// Words for a step, which the panel shows and the disk keeps: without what looks like a key, and not long.
@@ -496,6 +492,8 @@ impl Browsers {
         self.attend(chat, run).await?;
         for _ in 0..MAX_TRIES {
             let frames = page.frames().await.map_err(why)?;
+            // The news of it may still be on its way.
+            self.went(chat, page, &frames[0].url, Some(&frames[0].document));
             let site = frames[0].site();
             run.step.lock().site = site.as_ref().map(Site::to_string);
             let Some(site) = site else { return Ok(()) };
@@ -857,6 +855,13 @@ impl Browsers {
                     Err(_) if nth > 0 => continue,
                     Err(why) => return Err(why),
                 };
+                if look.asks {
+                    // The page around a frame lets it say who the user is.
+                    page.now.lock().trail.has_field();
+                    frame.site().iter().chain(&site).for_each(|site| self.sites.add(site));
+                }
+                let is_hidden = is_hidden || self.is_hidden(chat, frame, site.as_ref());
+                let look = if is_hidden { Look::default() } else { look };
                 let name = (nth > 0).then(|| frame.site().map_or("without an address".into(), |site| site.to_string()));
                 parts.push(Part { frame: name, look, hidden: is_hidden.then_some(HIDDEN) });
                 from.push(frame);
@@ -921,6 +926,7 @@ impl Browsers {
         self.alive(run)?;
         let mut quiet = Quiet::of(&*page.tab);
         run.is_sent.store(true, SeqCst);
+        page.now.lock().trail.starts_anew();
         let going = page.tab.cdp().call("", "Page.navigate", json!({ "url": url.as_str() }));
         self.meanwhile(chat, run, going).await?.map_err(why)?;
         self.settle(chat, run, &page, &mut quiet).await?;

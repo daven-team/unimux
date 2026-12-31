@@ -37,6 +37,10 @@ impl Site {
         Some(Self { is_encrypted, domain, port: url.port() })
     }
 
+    pub fn host(&self) -> &str {
+        &self.domain
+    }
+
     /// For `sites.json` and for comparing: `https://example.com`.
     pub fn key(&self) -> String {
         format!("{}://{self}", if self.is_encrypted { "https" } else { "http" })

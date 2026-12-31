@@ -31,6 +31,8 @@ pub struct Look {
     pub lines: Vec<Line>,
     pub is_cut: bool,
     pub next: u32,
+    /// It shows a field for a password, a code or a key.
+    pub asks: bool,
 }
 
 /// The page or one of its frames.

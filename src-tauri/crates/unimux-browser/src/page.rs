@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use parking_lot::Mutex;
 use serde_json::Value;
@@ -12,6 +12,7 @@ use crate::cdp::{CdpError, CdpEvent};
 use crate::elements::Elements;
 use crate::engine::{Held, Hold, Tab};
 use crate::session::Document;
+use crate::signin::Trail;
 use crate::site::Site;
 use crate::view::Dialog;
 use crate::world::{Attached, Frame, World, frames};
@@ -88,6 +89,8 @@ pub struct Now {
     /// The document that is there: how many there were, and how the browser calls it.
     number: u64,
     loader: String,
+    /// The browser's name for the frame of the page itself.
+    frame: String,
     typed: Vec<Typed>,
     /// What the agent had typed in the page that opened this one, which can still give it on.
     from_opener: Vec<Typed>,
@@ -105,6 +108,8 @@ pub struct Now {
     pub arrived: Vec<(PathBuf, bool)>,
     /// What a part of the page wanted and could not wait for, for the next answer.
     pub blocked: Vec<Blocked>,
+    /// Where it was, for who is signed in where.
+    pub trail: Trail,
     /// The user pressed a key in it since they have it.
     pub has_user_typed: bool,
     /// Somebody used or saw it last.
@@ -116,19 +121,22 @@ pub struct Page {
     /// Its number in the chat: the agent and the panel call it so.
     pub id: u32,
     pub tab: Arc<dyn Tab>,
+    /// The page that opened it.
+    pub opener: Option<Weak<Page>>,
     pub now: Mutex<Now>,
 }
 
 impl Page {
-    pub fn new(id: u32, tab: Arc<dyn Tab>, opener: Option<&Page>) -> Arc<Self> {
+    pub fn new(id: u32, tab: Arc<dyn Tab>, opener: Option<&Arc<Page>>) -> Arc<Self> {
         let now = Now {
             attached: Vec::new(),
             worlds: HashMap::new(),
             elements: Elements::default(),
             number: 0,
             loader: String::new(),
+            frame: String::new(),
             typed: Vec::new(),
-            from_opener: opener.map(Page::typed).unwrap_or_default(),
+            from_opener: opener.map(|opener| opener.typed()).unwrap_or_default(),
             // The engine gives a page that another one opened the same hold.
             held: opener.and_then(|opener| opener.now.lock().held),
             waiting: Vec::new(),
@@ -138,11 +146,12 @@ impl Page {
             files: HashMap::new(),
             arrived: Vec::new(),
             blocked: Vec::new(),
+            trail: Trail::default(),
             has_user_typed: false,
             used: Instant::now(),
             is_resting: false,
         };
-        Arc::new(Self { id, tab, now: Mutex::new(now) })
+        Arc::new(Self { id, tab, opener: opener.map(Arc::downgrade), now: Mutex::new(now) })
     }
 
     pub fn document(&self) -> Document {
@@ -222,6 +231,25 @@ impl Page {
     /// Another document may be there and nobody heard of it: what the user allowed this one is over.
     pub fn lost_track(&self) {
         self.now.lock().number += 1;
+    }
+
+    /// Where the page itself goes, by what the browser says: `(url, document)`, without a document one hop of a redirect.
+    pub fn goes(&self, event: &CdpEvent) -> Option<(String, Option<String>)> {
+        let params = &event.params;
+        let text = |value: &Value| value.as_str().unwrap_or_default().to_string();
+        match event.method.as_str() {
+            _ if !event.session.is_empty() => None,
+            "Page.frameNavigated" if params["frame"]["parentId"].is_null() => {
+                self.now.lock().frame = text(&params["frame"]["id"]);
+                Some((text(&params["frame"]["url"]), Some(text(&params["frame"]["loaderId"]))))
+            }
+            "Network.requestWillBeSent" if params["type"] == "Document" => {
+                // Before the first document there is no frame in it.
+                let frame = self.now.lock().frame.clone();
+                (frame.is_empty() || params["frameId"] == *frame).then(|| (text(&params["request"]["url"]), None))
+            }
+            _ => None,
+        }
     }
 
     /// What the browser says of its frames and documents.

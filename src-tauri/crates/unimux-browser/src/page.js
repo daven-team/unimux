@@ -160,6 +160,22 @@
     if (isOne) secrets.add(el);
     return isOne;
   }
+  const CARD = /\bcvv2?\b|\bcvc2?\b|\bcsc\b|card|\bcc\b|karty|karten|numer karty/i;
+  /** Whether somebody signs in here: a field for a name to sign in with, a password or a code, and none for a card. */
+  const asks = () => {
+    for (const root of roots) {
+      let left = 300;
+      for (const el of run(root, 'querySelectorAll', 'input')) {
+        left -= 1;
+        if (left < 0) break;
+        const token = attribute(el, 'autocomplete') ?? '';
+        const isOne = /(^|\s)(username|webauthn)(\s|$)/i.test(token)
+          || isSecret(el) && !/(^|\s)cc-/i.test(token) && ![...['name', 'id', 'placeholder', 'aria-label'].map((one) => words(attribute(el, one))), words(labelsOf(el))].some((text) => CARD.test(text));
+        if (isOne && isSeen(el)) return true;
+      }
+    }
+    return false;
+  };
   /** One box for each digit. */
   function isDigitOfCode(el) {
     if (tag(el) !== 'input' || attribute(el, 'maxlength') !== '1') return false;
@@ -294,7 +310,7 @@
     const top = read(document, 'documentElement');
     if (top) visit(top, getComputedStyle(top));
     flush();
-    return { lines, isCut, height: innerHeight };
+    return { lines, isCut, height: innerHeight, asks: asks() };
   };
 
   // What may have a shadow that the page keeps to itself.

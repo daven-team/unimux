@@ -155,7 +155,10 @@ impl Model {
             let doc = self.doc.lock();
             let Some((_, words)) = doc.frames.get(nth) else { return Value::Null };
             return match name {
-                "look" => json!({ "lines": [{ "kind": "text", "name": words, "bottom": 10 }], "next": args[0] }),
+                "look" => {
+                    let asks = words.contains("Password");
+                    json!({ "lines": [{ "kind": "text", "name": words, "bottom": 10 }], "next": args[0], "asks": asks })
+                }
                 "has" => json!(words.contains(args[0].as_str().unwrap())),
                 "cover" => json!(0),
                 _ => Value::Null,
@@ -173,7 +176,8 @@ impl Model {
                     let secret = el.facts["isSecret"] == true;
                     json!({ "kind": el.kind, "name": el.facts["name"], "number": base + at as u64, "isSecret": secret, "bottom": 20 })
                 }));
-                json!({ "lines": lines, "next": base + doc.els.len() as u64 })
+                let asks = doc.els.iter().any(|el| el.facts["asks"] == true);
+                json!({ "lines": lines, "next": base + doc.els.len() as u64, "asks": asks })
             }
             "facts" => self.at(&args[0]).map_or(Value::Null, |(_, el)| Self::facts(&el)),
             "point" => match self.sealed(args) {
