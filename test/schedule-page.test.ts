@@ -7,6 +7,7 @@ import { translate } from '../src/shared/i18n';
 import type { CalendarEntry, HookAnswer, Routine, RoutineRun, RoutineView, Wait } from '../src/shared/routines';
 import type { Workflow, WorkflowRunState } from '../src/shared/workflows';
 import { axeViolations, mount, press, typeInto, type Mounted } from './helpers/dom';
+import { loadInOrder } from './helpers/load';
 
 vi.mock('../src/renderer/src/terminals/TerminalManager', () => ({
   terminals: new Proxy({}, { get: () => () => ({ cols: 80, rows: 24 }) }),
@@ -76,11 +77,10 @@ const base = '../src/renderer/src/';
 let page: any; let ui: any; let store: any; let toasts: any; let h: any; let panel: any; let panelStore: any;
 beforeAll(async () => {
   vi.stubGlobal('mc', mc);
-  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
   Element.prototype.scrollIntoView = () => {};
   const load = (path: string) => import(/* @vite-ignore */ base + path);
   vi.stubGlobal('ResizeObserver', class { constructor(private readonly tell: (all: unknown[]) => void) {} observe() { resizes.add(this.tell); this.tell([]); } unobserve() {} disconnect() { resizes.delete(this.tell); } });
-  [page, ui, store, toasts, panel, panelStore] = await Promise.all([load('routines/AutomationsPage'), load('ui'), load('store'), load('ui/Toast'), load('shell/RightPanel'), load('shell/rightPanelStore')]);
+  [page, ui, store, toasts, panel, panelStore] = await loadInOrder(load, ['routines/AutomationsPage', 'ui', 'store', 'ui/Toast', 'shell/RightPanel', 'shell/rightPanelStore']);
   h = (await import('react')).createElement;
 }, 60000);
 

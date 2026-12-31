@@ -6,6 +6,7 @@ import type { Routine, RoutineView } from '../src/shared/routines';
 import type { Workflow } from '../src/shared/workflows';
 import { clockOf, clockRoutine, withoutClocks } from '../src/renderer/src/routines/canvas/clock';
 import { mount, type Mounted } from './helpers/dom';
+import { loadInOrder } from './helpers/load';
 
 vi.mock('../src/renderer/src/routines/canvas/clock', async (original) => {
   const real = await original<typeof import('../src/renderer/src/routines/canvas/clock')>();
@@ -31,7 +32,7 @@ beforeAll(async () => {
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
   Element.prototype.scrollIntoView = () => {};
   const load = (path: string) => import(/* @vite-ignore */ base + path);
-  [flow, ui, store] = await Promise.all(['routines/canvas/FlowPage', 'ui', 'store'].map(load));
+  [flow, ui, store] = await loadInOrder(load, ['routines/canvas/FlowPage', 'ui', 'store']);
   h = (await import('react')).createElement;
   store.useStore.setState((st: any) => ({
     s: { ...st.s, activeProjectId: 'p', projects: [{ id: 'p', name: 'Shop', path: 'C:/shop', color: '#888', tabs: [], activeTabId: null, archive: [] }], settings: { ...st.s.settings, language: 'en' } },

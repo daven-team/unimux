@@ -1780,6 +1780,8 @@ async fn the_steps_go_with_their_entry() {
     let is_over = async || {
         lab.call("plain", json!({ "action": "done" })).await.unwrap().unwrap();
         until("its steps and its entry", || folders() == 1 && !lab.events().is_empty()).await;
+        // The first step wrote both already, and the end of the control writes the entry once more.
+        until("it is told", || lab.control.now.lock().telling.is_empty()).await;
     };
     lab.attended.entered("plain", true);
     lab.cell_asks(0, click(1), true).await.unwrap();

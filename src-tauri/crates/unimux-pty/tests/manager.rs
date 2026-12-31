@@ -662,12 +662,16 @@ fn a_paused_terminal_that_ends_delivers_its_last_output_before_the_exit() {
     let sink = Sink::new();
     let m = manager(&sink);
     let dir = scratch();
+    // Three at once: most of it is waiting for the end of a paused terminal.
     for round in 0..3 {
         let id = format!("p{round}");
         // About 600 bytes over 0.6 s, then FLOOD-DONE and the end: paused right after the spawn, everything is printed
         // while the reader is paused.
         m.spawn(flood(&id, dir.path(), &["1000", "0", "600"])).unwrap();
         m.set_paused(&id, true);
+    }
+    for round in 0..3 {
+        let id = format!("p{round}");
         let Some((code, at_exit)) = sink.wait_exit(&id, Duration::from_secs(20)) else {
             panic!("round {round}: no exit while paused, {} bytes: {:?}", sink.len(&id), sink.text(&id));
         };

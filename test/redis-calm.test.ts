@@ -4,6 +4,7 @@
 import { act } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { axeViolations, mount, press, typeInto, type Mounted } from './helpers/dom';
+import { loadInOrder } from './helpers/load';
 
 const ID = '00000000-0000-4000-8000-000000000001';
 const load = (path: string) => import(/* @vite-ignore */ `../src/renderer/src/${path}`);
@@ -34,9 +35,9 @@ beforeAll(async () => {
   vi.stubGlobal('CSS', { escape: (s: string) => s });
   h = (await import('react')).createElement;
   const { RedisTabView } = await load('components/redis/RedisTabView');
-  await Promise.all(['RedisKeyBrowser', 'RedisConsole', 'RedisPubSub', 'RedisServer'].map((name) => load(`components/redis/${name}`)));
+  await loadInOrder((name) => load(`components/redis/${name}`), ['RedisKeyBrowser', 'RedisConsole', 'RedisPubSub', 'RedisServer']);
   const { ContextMenuHost } = await load('ui/ContextMenu');
-  [store, files, right, client, db] = await Promise.all(['store', 'files', 'shell/rightPanelStore', 'redis/redisClient', 'db/dbClient'].map(load));
+  [store, files, right, client, db] = await loadInOrder(load, ['store', 'files', 'shell/rightPanelStore', 'redis/redisClient', 'db/dbClient']);
   const { RightPanel } = await load('shell/RightPanel');
   Page = () => h('div', null, h(ContextMenuHost), h('div', { 'data-under-panel': '' }, h(RedisTabView)), h(RightPanel));
   store.useStore.setState((st: any) => ({ s: { ...st.s, libraryOpen: false, settings: { ...st.s.settings, language: 'pl' }, dbConnections: [{ id: ID, kind: 'redis', name: 'cache', host: 'h', port: 6379, user: '', dbIndex: 0, tls: 'disable', ssh: null, readOnly: false, createdAt: 1, updatedAt: 1 }] } }));
