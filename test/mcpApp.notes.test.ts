@@ -4,6 +4,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NOTE_LIMITS } from '../src/shared/notes';
 import { documentId } from '../src/shared/fileOps';
 import type { Note } from '../src/shared/types';
+import { loadInOrder } from './helpers/load';
 
 vi.mock('../src/renderer/src/terminals/TerminalManager', () => ({ terminals: { xterm: () => null } }));
 vi.mock('../src/renderer/src/terminals/terminalFind', () => ({ focusedTerminalCell: () => null }));
@@ -40,7 +41,7 @@ beforeAll(async () => {
   });
   // The renderer is not part of the node tsconfig: loaded through variables, so tsc does not follow the imports.
   const paths = ['../src/renderer/src/store', '../src/renderer/src/library/libraryUi', '../src/renderer/src/files', '../src/renderer/src/splitView', '../src/renderer/src/mcpApp/notes', '../src/renderer/src/mcpApp/files', '../src/renderer/src/ui/Toast'];
-  [store, libraryUi, files, split, { notesActions: notes }, { filesActions: fileActions }, toastUi] = await Promise.all(paths.map((p) => import(/* @vite-ignore */ p)));
+  [store, libraryUi, files, split, { notesActions: notes }, { filesActions: fileActions }, toastUi] = await loadInOrder((p) => import(/* @vite-ignore */ p), paths);
 });
 
 const project = (id: string, path: string) => ({ id, name: id.toUpperCase(), path, activeTabId: null, tabs: [], archive: [] });

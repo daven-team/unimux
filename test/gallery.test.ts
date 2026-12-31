@@ -3,13 +3,15 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { axeViolations, mount } from './helpers/dom';
 // @ts-expect-error plain ESM script without types
 import { flavourEnv } from '../scripts/msvc-run.mjs';
+import { loadInOrder } from './helpers/load';
 
 let gate: any; let gallery: any; let react: any; let container: HTMLElement;
 beforeAll(async () => {
   // Sections that translate (the charts) load the renderer's i18n, whose store reads window.mc.
   vi.stubGlobal('mc', { platform: 'win32', on: () => () => {}, chat: { models: async () => null } });
   const base = '../src/renderer/src/ui/gallery/';
-  [gate, gallery, react] = await Promise.all([import(/* @vite-ignore */ `${base}galleryGate`), import(/* @vite-ignore */ `${base}Gallery`), import('react'), import('axe-core')]);
+  [gate, gallery, react] = [...await loadInOrder((file) => import(/* @vite-ignore */ `${base}${file}`), ['galleryGate', 'Gallery']), await import('react')];
+  await import('axe-core');
 });
 // Mounted once, outside the tests: the whole gallery (5000 elements) and axe over it in one test outran its timeout on a busy machine.
 beforeAll(async () => { ({ container } = await mount(react.createElement(gallery.Gallery))); });

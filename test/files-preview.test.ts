@@ -2,6 +2,7 @@
 // file takes its place in the strip, a double click, an edit or a save keeps it, and unsaved edits are never replaced.
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { documentId } from '../src/shared/fileOps';
+import { loadInOrder } from './helpers/load';
 
 // The renderer is not part of the node tsconfig: loaded through variables, so tsc does not follow the imports.
 interface TestDoc { id: string; relativePath: string; text: string; savedText: string; status: string; preview?: boolean }
@@ -28,7 +29,7 @@ beforeAll(async () => {
     setTimeout, clearTimeout,
   });
   const paths = ['../src/renderer/src/files', '../src/renderer/src/store'];
-  [files, store] = await Promise.all(paths.map((p) => import(/* @vite-ignore */ p)));
+  [files, store] = await loadInOrder((p) => import(/* @vite-ignore */ p), paths);
 });
 
 const id = (path: string) => documentId('p', path);

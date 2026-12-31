@@ -8,6 +8,7 @@ import { chatWire } from '../src/renderer/src/agent/wire';
 import { translate } from '../src/shared/i18n';
 import type { ThreadEvent } from '../src/shared/chatEvents';
 import { axeViolations, blur, mount, press, typeInto, type Mounted } from './helpers/dom';
+import { loadInOrder } from './helpers/load';
 
 describe('chat header', () => {
   it('keeps the chosen model on the list, and offers "default" only once', () => {
@@ -102,7 +103,7 @@ beforeAll(async () => {
   directory = await load('agent/agentDirectory');
   ({ ChatHeader: Header } = await load('agent/ChatHeader'));
   ({ noteProviderViews } = await load('agent/providerReady'));
-  const [{ ContextMenuHost }, { ConfirmHost }, toasts] = await Promise.all([load('ui/ContextMenu'), load('ui/ConfirmDialog'), load('ui/Toast')]);
+  const [{ ContextMenuHost }, { ConfirmHost }, toasts] = await loadInOrder(load, ['ui/ContextMenu', 'ui/ConfirmDialog', 'ui/Toast']);
   hosts = () => [ContextMenuHost, ConfirmHost].map((host: any, key: number) => React.createElement(host, { key }));
   toastRows = toasts.toastRows;
 });
@@ -150,7 +151,8 @@ describe('header of a thread', () => {
   });
 
   it('has the face of the agent do what it does in the conversation or while the user dictates, only in the chat that is meant', async () => {
-    const [{ useTalk, NO_TALK }, { useVoice }, { startOfTalk }] = await Promise.all([import(/* @vite-ignore */ `${src}agent/voice/talkState`), import(/* @vite-ignore */ `${src}agent/voice/voiceState`), import('../src/shared/voiceTalk')]);
+    const [{ useTalk, NO_TALK }, { useVoice }] = await loadInOrder((file) => import(/* @vite-ignore */ `${src}agent/voice/${file}`), ['talkState', 'voiceState']);
+    const { startOfTalk } = await import('../src/shared/voiceTalk');
     const life = () => q('chat-agent').querySelector<HTMLElement>('[data-mood]')!.dataset.mood;
     const talk = (key: string | null, o: object) => act(async () => useTalk.setState({ key, state: { ...startOfTalk('free', 900), isOpen: true, ...o } }));
     await show({ status: 'working' });

@@ -7,6 +7,7 @@ import type { AgentEntry } from '../src/shared/catalog';
 import { translate } from '../src/shared/i18n';
 import type { Step, Workflow, WorkflowRunState } from '../src/shared/workflows';
 import { axeViolations, mount, press, typeInto, type Mounted } from './helpers/dom';
+import { loadInOrder } from './helpers/load';
 
 vi.mock('../src/renderer/src/terminals/TerminalManager', () => ({
   terminals: new Proxy({}, { get: () => () => ({ cols: 80, rows: 24 }) }),
@@ -68,7 +69,7 @@ beforeAll(async () => {
   vi.stubGlobal('mc', mc);
   Element.prototype.scrollIntoView = () => {};
   const load = (path: string) => import(/* @vite-ignore */ base + path);
-  [form, page, editor, ui, store, toasts] = await Promise.all(['routines/workflowForm', 'routines/AutomationsPage', 'routines/WorkflowEditor', 'ui', 'store', 'ui/Toast'].map(load));
+  [form, page, editor, ui, store, toasts] = await loadInOrder(load, ['routines/workflowForm', 'routines/AutomationsPage', 'routines/WorkflowEditor', 'ui', 'store', 'ui/Toast']);
   h = (await import('react')).createElement;
 }, 60000);
 
