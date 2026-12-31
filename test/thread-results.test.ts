@@ -99,6 +99,9 @@ describe('the results in the chat', () => {
   it('name one that failed, without a button for the answer it has not', async () => {
     await change([thread('bad', { status: 'error', unseenFailure: 'provider', updatedAt: 300, lastMessage: { from: 'user', text: 'go', at: 200 } })]);
     expect([q('chat-result-bad').querySelector('p')!.textContent, q('chat-result-pass-bad')]).toEqual(['Thread “bad” did not finish: Provider error', null]);
+    // After the next start only the mark of what nobody saw is left.
+    await change([{ ...answered('bad', 300, 'I begin'), status: 'stopped', unseenFailure: 'provider' }]);
+    expect(q('chat-result-bad').querySelector('p')!.textContent).toBe('Thread “bad” did not finish: Provider error');
   });
 
   it('are three, and the others behind a word; the agent can be told to show none', async () => {

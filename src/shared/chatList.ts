@@ -300,11 +300,11 @@ function urgency(t: ChatThread): number {
   if (isAsking(t)) return 0;
   if (hasFailed(t)) return 1;
   if (isWorking(t)) return 2;
-  if (t.missed || t.standstill) return 3;
+  if (t.missed || t.standstill || t.waitsForPlace) return 3;
   return letters(t) > 0 ? 4 : 5;
 }
 export const hasNews = (t: ChatThread): boolean => urgency(t) < 5;
-const byUrgency = (a: ChatThread, b: ChatThread): number => urgency(a) - urgency(b) || bySaid(a, b);
+export const byUrgency = (a: ChatThread, b: ChatThread): number => urgency(a) - urgency(b) || bySaid(a, b);
 /** The one of them that has waited for the user the longest. */
 const longestWait = (chats: readonly ChatThread[]): ChatThread | undefined =>
   chats.filter((t) => factsOfThread(t).needs).sort((a, b) => waitsSince(a) - waitsSince(b))[0];

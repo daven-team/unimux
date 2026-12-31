@@ -301,6 +301,7 @@ describe('who is in the list', () => {
     const [shown, quiet] = ids(threadsUnder(chats, 'e'));
     expect([[...shown!].sort(), shown!.at(-1), quiet]).toEqual([['c', 'e', 'f'], 'e', ['a', 'b', 'd']]);
     expect(ids(threadsUnder(chats.slice(0, 2), null))).toEqual([[], ['a', 'b']]);
+    expect(ids(threadsUnder([chats[0]!, { ...chats[1]!, waitsForPlace: true }], null))).toEqual([['b'], ['a']]);
     // Forty that have news leave room for the other agents.
     const many = Array.from({ length: 40 }, (_, i) => thread(`n${i}`, { ...said(i), unread: 1 }));
     expect(ids(threadsUnder(many, null)).map((list) => list.length)).toEqual([NEWS_THREADS, 40 - NEWS_THREADS]);

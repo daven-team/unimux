@@ -153,7 +153,7 @@ describe('header of a thread', () => {
 
   it('leads from the chat to the main one, to the threads with news first, to a new one and to all of them', async () => {
     const { noteThread } = await import(/* @vite-ignore */ `${src}agent/threadIndex`);
-    const others = Array.from({ length: 9 }, (_, i) => thread({ id: `s${i}`, title: `Thread ${i}`, updatedAt: 100 - i }));
+    const others = Array.from({ length: 9 }, (_, i) => thread({ id: `s${i}`, title: `Thread ${i}`, updatedAt: 100 - i, ...(i === 0 && { status: 'working' }), ...(i === 1 && { waitsForPlace: true }) }));
     await act(async () => { for (const t of [thread({ id: 'main-1', isMain: true, title: 'Prices' }), thread({ id: 'asks', title: 'Asks', needsYou: true, status: 'needsYou' }), ...others]) noteThread(t); });
     const rows = () => [...document.querySelectorAll('[role="menu"] [data-testid^="chat-switch-"]')].map((el) => el.getAttribute('data-testid')!.slice('chat-switch-'.length));
     await show({ id: 'main-1', isMain: true, title: 'Prices', titleSource: 'user' });
@@ -161,6 +161,8 @@ describe('header of a thread', () => {
     await show({ id: 'main-1', isMain: true, titleSource: 'auto' });
     expect(q('chat-switch').textContent).toBe('Main chat');
     await click(q('chat-switch'));
+    // Who needs the user stands before what is newer.
+    expect([rows().slice(1, 4), q('chat-switch-s1').textContent]).toEqual([['asks', 's0', 's1'], 'Thread 1Waiting for a free slot']);
     expect([rows()[0], rows()[1], rows().length, rows().slice(-2)]).toEqual(['main', 'asks', 11, ['new', 'all']]);
     expect(q('chat-switch-main').getAttribute('aria-checked')).toBe('true');
     expect(await axeViolations(document.querySelector('[role="menu"]')!)).toEqual([]);

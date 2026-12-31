@@ -1,6 +1,6 @@
 /** In the head of a chat: which one of its agent it is, and the way to the others. */
 import type { ChatThread } from '../../../shared/chat';
-import { hasNews, letters, listedChats, mainChatIn } from '../../../shared/chatList';
+import { byUrgency, hasNews, letters, listedChats, mainChatIn } from '../../../shared/chatList';
 import { useI18n } from '../i18n';
 import { openRailView } from '../shell/railView';
 import { useStore } from '../store';
@@ -19,7 +19,7 @@ const MAX_THREADS = 8;
 /** The threads of an agent to choose from: those with news first, and always the one on the screen. */
 export function threadsToChoose(agentRef: string, shownId: string | null): ChatThread[] {
   const all = listedChats(listThreads({ agentRef }), listChannels()).filter((t) => !t.isMain || t.id === shownId);
-  const first = [...all.filter(hasNews), ...all.filter((t) => !hasNews(t))];
+  const first = [...all.filter(hasNews).sort(byUrgency), ...all.filter((t) => !hasNews(t))];
   const some = first.slice(0, MAX_THREADS);
   const shown = first.find((t) => t.id === shownId);
   return !shown || shown.isMain || some.includes(shown) ? some.filter((t) => !t.isMain) : [...some.slice(0, -1), shown];
@@ -45,7 +45,7 @@ export function ThreadSwitch({ thread, draft, project }: { thread?: ChatThread; 
       ...threads.map((t): MenuItem => {
         const status = agentStatus([t]);
         const word = status !== 'idle' ? statusWord(status, [t]) : null;
-        const told = word ? tr(word) : letters(t) > 0 ? tr('Nieprzeczytane: {count}', { count: letters(t) }) : null;
+        const told = t.waitsForPlace ? tr('Czeka na wolne miejsce') : word ? tr(word) : letters(t) > 0 ? tr('Nieprzeczytane: {count}', { count: letters(t) }) : null;
         const isHere = t.id === thread?.id;
         return {
           id: t.id, label: titleOf(t), checked: isHere || undefined, testId: `chat-switch-${t.id}`, onSelect: () => openThread(t.id),

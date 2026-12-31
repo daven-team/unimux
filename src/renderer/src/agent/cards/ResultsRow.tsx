@@ -18,7 +18,7 @@ function Result({ thread }: { thread: ChatThread }) {
   const title = useThreadTitle()(thread);
   const line = lineOf(thread, { timeOf: (at) => limitTimeText(at, Date.now(), language) });
   const text = !line ? '' : 'key' in line ? tr(line.key, line.params) : line.text;
-  const words = tr(thread.status === 'error' ? 'Wątek „{title}” nie skończył: {text}' : 'Wątek „{title}” skończył: {text}', { title, text });
+  const words = tr(thread.status === 'error' || thread.unseenFailure ? 'Wątek „{title}” nie skończył: {text}' : 'Wątek „{title}” skończył: {text}', { title, text });
   return (
     <div className="chat-result" data-testid={`chat-result-${thread.id}`}>
       <p className="chat-result__words">{words}</p>
