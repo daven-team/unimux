@@ -98,7 +98,9 @@ const WATCH = `window.__open = async ({ open, root, isThere, quietMs, maxMs }) =
   const visible = () => { const el = document.querySelector(root); return !!el && el.getClientRects().length > 0 && there(); };
   const waits = () => !!document.querySelector(root)?.querySelector('[class*="skeleton"], [aria-busy="true"]');
   let first = null; let last = null; let changed = false;
-  const changes = new MutationObserver((list) => { const el = document.querySelector(root); if (el && list.some((m) => el === m.target || el.contains(m.target) || [...m.addedNodes].some((n) => n === el || n.contains?.(el)))) changed = true; });
+  // A face that begins to move is no content that comes late.
+  const isFace = (node) => !!(node.closest ? node : node.parentElement)?.closest('.live-face');
+  const changes = new MutationObserver((list) => { const el = document.querySelector(root); if (el && list.some((m) => !isFace(m.target) && (el === m.target || el.contains(m.target) || [...m.addedNodes].some((n) => n === el || n.contains?.(el))))) changed = true; });
   changes.observe(document.body, { childList: true, characterData: true, subtree: true });
   const start = performance.now();
   new Function(open)();
