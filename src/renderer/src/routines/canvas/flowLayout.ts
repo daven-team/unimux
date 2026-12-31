@@ -15,11 +15,14 @@ export const PORT = 46;
 export const HEAD_H = 32;
 const GAP_X = 104;
 const GAP_Y = 56;
-/** From the end of the longer block to the point where both meet. */
+/** From a branch its two lines part, then each has a straight piece for its words and its button before the first step. */
+const FORK_X = 72;
+const WORDS_X = 128;
+/** Behind the last step of a block: a straight piece for the button, then the way to where both blocks meet. */
+const TAIL_X = 56;
 const JOIN_X = 56;
-/** What a block without steps takes: room for its line and the button on it. */
-const EMPTY_W = 120;
-const EMPTY_HALF = 28;
+/** Above and below the line of a block without steps. */
+const EMPTY_HALF = 36;
 /** From the last step to the button that adds one behind it. */
 const END_X = 72;
 /** The size of the button at the end, for the bounds. */
@@ -78,12 +81,12 @@ function measure(steps: readonly Step[], rooms: Rooms): Room {
     if (step.kind !== 'branch') { rooms.set(step, own); return own; }
     const lanes = [step.thenSteps, step.elseSteps].map((lane) => measure(lane, rooms));
     const [above, below] = lanes.map(({ up, down }) => GAP_Y / 2 + up + down);
-    const room = { w: NODE_W + GAP_X + Math.max(lanes[0].w, lanes[1].w) + JOIN_X, up: Math.max(own.up, above), down: Math.max(own.down, below) };
+    const room = { w: NODE_W + FORK_X + WORDS_X + Math.max(lanes[0].w, lanes[1].w) + TAIL_X + JOIN_X, up: Math.max(own.up, above), down: Math.max(own.down, below) };
     rooms.set(step, room);
     return room;
   });
   const room = all.length === 0
-    ? { w: EMPTY_W, up: EMPTY_HALF, down: EMPTY_HALF }
+    ? { w: 0, up: EMPTY_HALF, down: EMPTY_HALF }
     : { w: all.reduce((sum, { w }) => sum + w, GAP_X * (all.length - 1)), up: Math.max(...all.map(({ up }) => up)), down: Math.max(...all.map(({ down }) => down)) };
   rooms.set(steps, room);
   return room;
@@ -106,31 +109,39 @@ export function flowLayout(steps: readonly Step[], layout: Layout, triggerHeight
   };
   const inOf = ({ x, y }: Point): Point => ({ x, y: y + PORT });
   const outOf = ({ x, y }: Point): Point => ({ x: x + NODE_W, y: y + PORT });
-  const addEdge = (edge: Omit<FlowEdge, 'id' | 'at'>): void => { items.push({ edge: { id: edge.path.join('.'), ...edge, at: buttonOf(edge) } }); };
+  const addEdge = (edge: Omit<FlowEdge, 'id'>): void => { items.push({ edge: { id: edge.path.join('.'), ...edge } }); };
 
-  /** Lays a block out from `x` on, on the line `line`; answers what its last line comes from. */
-  function place(list: readonly Step[], path: StepPath, start: { from: string; at: Point; block?: FlowEdge['block'] }, x: number, line: number): { from: string; at: Point; block?: FlowEdge['block'] } {
+  /** Lays a block out from `x` on, on the line `line`; answers what its last line comes from. A block of a branch has its name in `block`. */
+  function place(list: readonly Step[], path: StepPath, start: { from: string; at: Point }, x: number, line: number, block?: FlowEdge['block']): { from: string; at: Point } {
     let last = start;
     let left = x;
     list.forEach((step, i) => {
       const at = [...path, i];
       const room = rooms.get(step)!;
       const node = nodeAt(step.id, left, line, heightOf(step.kind), at, step);
-      addEdge({ path: at, from: last.from, to: step.id, a: last.at, b: inOf(node), ...(last.block ? { block: last.block } : {}) });
+      const b = inOf(node);
+      const first = i === 0 && block ? { bends: [{ x: last.at.x + FORK_X, y: line }], at: { x: last.at.x + FORK_X + WORDS_X / 2, y: line }, block } : null;
+      addEdge({ path: at, from: last.from, to: step.id, a: last.at, b, ...(first ?? { at: middle(last.at, b) }) });
       items.push({ node });
       if (step.kind === 'branch') {
-        const join = { x: left + room.w, y: line };
-        for (const block of ['thenSteps', 'elseSteps'] as const) {
-          const lane = rooms.get(step[block])!;
-          const laneLine = block === 'thenSteps' ? line - GAP_Y / 2 - lane.down : line + GAP_Y / 2 + lane.up;
-          const inside = [...at, block];
-          const begin = left + NODE_W + GAP_X;
-          const end = place(step[block], inside, { from: step.id, at: outOf(node), block }, begin, laneLine);
+        // Its blocks go where it goes.
+        const own = { x: node.x, y: node.y + PORT };
+        const join = { x: own.x + room.w, y: own.y };
+        const fork = outOf(node);
+        for (const name of ['thenSteps', 'elseSteps'] as const) {
+          const lane = rooms.get(step[name])!;
+          const laneLine = name === 'thenSteps' ? own.y - GAP_Y / 2 - lane.down : own.y + GAP_Y / 2 + lane.up;
+          const inside = [...at, name];
+          const isEmpty = step[name].length === 0;
+          const end = place(step[name], inside, { from: step.id, at: fork }, fork.x + FORK_X + WORDS_X, laneLine, name);
           const stop = { x: join.x - JOIN_X, y: laneLine };
-          const isEmpty = step[block].length === 0;
-          // Along its own line as far as the other block reaches, then to where both meet.
-          const bends = isEmpty ? [{ x: begin, y: laneLine }, stop] : end.at.y === laneLine && end.at.x < stop.x ? [stop] : undefined;
-          addEdge({ path: [...inside, step[block].length], from: end.from, to: null, a: end.at, b: join, ...(bends ? { bends } : {}), ...(end.block ? { block: end.block } : {}) });
+          addEdge({
+            path: [...inside, step[name].length], from: end.from, to: null, a: end.at, b: join,
+            // Along its own line as far as the other block reaches, then to where both meet.
+            bends: isEmpty ? [{ x: fork.x + FORK_X, y: laneLine }, stop] : [stop],
+            at: isEmpty ? { x: fork.x + FORK_X + WORDS_X / 2, y: laneLine } : { x: end.at.x + TAIL_X / 2, y: end.at.y },
+            ...(isEmpty ? { block: name } : {}),
+          });
         }
         joins.push({ id: step.id, at: join });
         last = { from: step.id, at: join };
@@ -146,7 +157,7 @@ export function flowLayout(steps: readonly Step[], layout: Layout, triggerHeight
   items.push({ node: trigger });
   const end = place(steps, [], { from: TRIGGER, at: outOf(trigger) }, NODE_W + GAP_X, 0);
   const stop = { x: end.at.x + END_X, y: end.at.y };
-  addEdge({ path: [steps.length], from: end.from, to: null, a: end.at, b: stop, isEnd: true });
+  addEdge({ path: [steps.length], from: end.from, to: null, a: end.at, b: stop, at: stop, isEnd: true });
 
   const nodes = items.flatMap((item) => ('node' in item ? [item.node] : []));
   const edges = items.flatMap((item) => ('edge' in item ? [item.edge] : []));
@@ -157,12 +168,7 @@ export function flowLayout(steps: readonly Step[], layout: Layout, triggerHeight
   return { items, nodes, edges, joins, bounds: { x: left, y: top, w: right - left, h: bottom - top } };
 }
 
-/** In the middle, and on a way along a longer block as near to the step before it as on every other line. */
-function buttonOf({ a, b, bends }: Pick<FlowEdge, 'a' | 'b' | 'bends'>): Point {
-  if (bends?.length === 2) return { x: bends[0].x + EMPTY_W / 2, y: bends[0].y };
-  if (bends) return { x: Math.min(a.x + GAP_X / 2, (a.x + bends[0].x) / 2 + JOIN_X / 2), y: a.y };
-  return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-}
+const middle = (a: Point, b: Point): Point => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
 
 /** The line of an edge: it leaves to the right and comes in from the left, also when the user put the next step further back. */
 export function edgeLine({ a, b, bends = [] }: Pick<FlowEdge, 'a' | 'b' | 'bends'>): string {
@@ -173,6 +179,30 @@ export function edgeLine({ a, b, bends = [] }: Pick<FlowEdge, 'a' | 'b' | 'bends
     const reach = Math.max(Math.min(Math.abs(to.x - from.x) / 2, 160), from.x > to.x ? 120 : 24);
     return `${line}C${from.x + reach} ${from.y} ${to.x - reach} ${to.y} ${to.x} ${to.y}`;
   }, `M${a.x} ${a.y}`);
+}
+
+/** What of a layout is drawn: where the nodes lie and how the lines go. */
+export interface Drawing {
+  nodes: ReadonlyMap<string, Point>;
+  edges: ReadonlyMap<string, Pick<FlowEdge, 'a' | 'b' | 'bends' | 'at'>>;
+}
+
+export const drawingOf = ({ nodes, edges }: Pick<FlowLayout, 'nodes' | 'edges'>): Drawing => ({
+  nodes: new Map(nodes.map((node) => [node.id, node])),
+  edges: new Map(edges.map((edge) => [edge.id, edge])),
+});
+
+/** The way from one drawing to the next, `part` of it done (0 to 1). What is new stands in its place from the start. */
+export function between(from: Drawing, to: Drawing, part: number): Drawing {
+  const step = (a: Point | undefined, b: Point): Point => (a ? { x: a.x + (b.x - a.x) * part, y: a.y + (b.y - a.y) * part } : b);
+  return {
+    nodes: new Map([...to.nodes].map(([id, at]) => [id, step(from.nodes.get(id), at)])),
+    edges: new Map([...to.edges].map(([id, edge]) => {
+      const old = from.edges.get(id);
+      if (!old || old.bends?.length !== edge.bends?.length) return [id, edge];
+      return [id, { a: step(old.a, edge.a), b: step(old.b, edge.b), at: step(old.at, edge.at), ...(edge.bends ? { bends: edge.bends.map((bend, i) => step(old.bends?.[i], bend)) } : {}) }];
+    })),
+  };
 }
 
 /** The places of the user after the steps changed: gone steps lose theirs, the others go as far as what is around them went. */

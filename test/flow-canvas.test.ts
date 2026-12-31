@@ -3,9 +3,9 @@ import { describe, expect, it } from 'vitest';
 import type { Step, StepPath } from '../src/shared/workflows';
 import { moveStep } from '../src/shared/workflows';
 import { firstLook, fit, glide, keepNear, nextZoom, reveal, toWorld, wheelUse, wheelZoom, within, dotStep, zoomAt, ZOOM, type Camera } from '../src/renderer/src/routines/canvas/camera';
-import { addAt, changedSteps, edgeNear, heirOf, moveTo, neighbour, placeBehind, removeAt, wouldMove } from '../src/renderer/src/routines/canvas/flowEdit';
+import { addAt, changedSteps, edgeNear, heirOf, moveTo, neighbour, placeAt, placeBehind, removeAt, wouldMove } from '../src/renderer/src/routines/canvas/flowEdit';
 import { record, redo, started, undo } from '../src/renderer/src/routines/canvas/flowHistory';
-import { autoPlaces, flowLayout, HEAD_H, PORT, shiftPlaces, TRIGGER, type FlowLayout, type FlowNodePlace } from '../src/renderer/src/routines/canvas/flowLayout';
+import { autoPlaces, between, drawingOf, flowLayout, HEAD_H, PORT, shiftPlaces, TRIGGER, type FlowLayout, type FlowNodePlace } from '../src/renderer/src/routines/canvas/flowLayout';
 import { allSteps, nextPlace, pathOf } from '../src/renderer/src/routines/workflowForm';
 
 const note = (id: string): Step => ({ kind: 'notify', id, title: '', text: id });
@@ -88,6 +88,26 @@ describe('where the steps lie', () => {
     expect(layout.edges[0].b).toEqual({ x: 500, y: 300 + PORT });
     expect(layout.edges[1].a).toEqual({ x: 500 + 320, y: 300 + PORT });
     expect(layout.bounds.h).toBeGreaterThan(300);
+  });
+
+  it('takes the blocks of a branch along when the user moves it, also a step in them with a place of its own', () => {
+    const steps = [branch('b', [note('yes'), note('own')], []), note('after')];
+    const layout = { own: { x: 1600, y: -400 } };
+    const [before, moved] = [flowLayout(steps, layout), placeAt({ steps, layout }, 'b', node(flowLayout(steps, layout), 'b'), { x: node(flowLayout(steps, layout), 'b').x + 83, y: 200 })];
+    const after = flowLayout(moved.steps, moved.layout);
+    const way = (id: string) => ({ x: node(after, id).x - node(before, id).x, y: node(after, id).y - node(before, id).y });
+    expect(way('b').x % 8 === 0 || node(after, 'b').x % 8 === 0).toBe(true);
+    expect([way('yes'), way('own')]).toEqual([way('b'), way('b')]);
+    expect({ x: after.joins[0].at.x - before.joins[0].at.x, y: after.joins[0].at.y - before.joins[0].at.y }).toEqual(way('b'));
+    expect(way('after')).toEqual({ x: 0, y: 0 });
+  });
+
+  it('draws the way from one layout to the next, and what is new in its place', () => {
+    const [from, to] = [[note('a')], [note('new'), note('a')]].map((steps) => drawingOf(flowLayout(steps, {})));
+    const half = between(from, to, 0.5);
+    expect(half.nodes.get('a')!.x).toBe((from.nodes.get('a')!.x + to.nodes.get('a')!.x) / 2);
+    expect(half.nodes.get('new')).toMatchObject({ x: to.nodes.get('new')!.x });
+    expect(between(from, to, 1).edges.get('1')).toMatchObject({ a: to.edges.get('1')!.a, b: to.edges.get('1')!.b });
   });
 
   it('keeps a moved step beside its neighbours when one is added before it, and forgets the gone ones', () => {

@@ -3,6 +3,8 @@ import { insertStep, moveStep, removeStep, type Step, type StepPath } from '../.
 import { allSteps, pathOf, stepAt } from '../workflowForm';
 import { shiftPlaces, TRIGGER, type FlowEdge, type FlowLayout, type FlowNodePlace, type Layout, type Point } from './flowLayout';
 
+const GRID = 8;
+
 export interface Tree { steps: Step[]; layout: Layout }
 
 const changed = (tree: Tree, steps: Step[]): Tree => (steps === tree.steps ? tree : { steps, layout: shiftPlaces(tree.layout, tree.steps, steps) });
@@ -18,6 +20,16 @@ export function moveTo(tree: Tree, from: StepPath, to: StepPath): Tree {
   const moved = stepAt(tree.steps, from);
   const own = new Set(moved ? allSteps([moved]).map(({ step }) => step.id) : []);
   return changed({ steps: tree.steps, layout: Object.fromEntries(Object.entries(tree.layout).filter(([id]) => !own.has(id))) }, steps);
+}
+
+/** The user puts a step at `to`, on the grid; the blocks of a branch go with it, also the steps in them that have places of their own. */
+export function placeAt({ steps, layout }: Tree, id: string, from: Point, to: Point): Tree {
+  const snapped = { x: Math.round(to.x / GRID) * GRID, y: Math.round(to.y / GRID) * GRID };
+  const path = id === TRIGGER ? null : pathOf(steps, id);
+  const step = path && stepAt(steps, path);
+  const inside = step?.kind === 'branch' ? allSteps([step]).map((one) => one.step.id).filter((one) => one !== id && Object.hasOwn(layout, one)) : [];
+  const moved = inside.map((one) => [one, { x: layout[one].x + snapped.x - from.x, y: layout[one].y + snapped.y - from.y }]);
+  return { steps, layout: { ...layout, ...Object.fromEntries(moved), [id]: snapped } };
 }
 
 /** Whether a step at `from` would be somewhere else on the edge `to`: not on the lines beside it, nor in its own blocks. */
