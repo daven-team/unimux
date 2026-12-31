@@ -3,12 +3,13 @@
 //! Everything about a page happens on the thread of the window ([`Ui`]); it is started there and never waited for. What a page
 //! says goes to tokio as text and is read there. [`environment`] starts the browser, [`host`] is the window a page lies in,
 //! [`lock`] takes away what a page may not do, [`cdp`] speaks with it, [`sessions`] with its frames and workers, [`tab`] is all
-//! of that as one [`crate::Tab`], [`popups`] hides the windows that a page opens beside itself, [`peers`] tells the gate who belongs to the browser, and [`engine`] holds it together.
+//! of that as one [`crate::Tab`], [`left`] takes away what a browser that broke left, [`popups`] hides the windows that a page opens beside itself, [`peers`] tells the gate who belongs to the browser, and [`engine`] holds it together.
 
 mod cdp;
 mod engine;
 mod environment;
 mod host;
+mod left;
 mod lock;
 mod peers;
 mod popups;

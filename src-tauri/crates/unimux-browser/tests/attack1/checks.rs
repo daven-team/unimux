@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
+use unimux_browser::storage::Folders;
 use unimux_browser::{Engine, Hold, Tab, TabEvent};
 use windows::Win32::Foundation::{HWND, LPARAM, RECT};
 use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, GetClassNameW, GetWindowRect, IsWindowVisible};
@@ -1107,11 +1108,18 @@ async fn a_file_nobody_answered_does_not_fill_the_disk(stage: Stage) {
         on_disk >> 20,
         start.elapsed().as_secs()
     );
-    page.0.close();
+    // The browser breaks: what it wrote beside the folder goes with the next one.
+    let noted = std::fs::read_to_string(Folders::of(own.folder.path()).profile().join("unimux-left")).unwrap_or_default();
+    let left: Vec<_> = noted.lines().map(|name| std::env::temp_dir().join(name)).collect();
+    let was_there = !left.is_empty() && left.iter().all(|path| path.exists());
+    drop(tokio::spawn(page.0.cdp().call("", "Browser.crash", json!({}))));
     pause(2000).await;
-    println!("  after the tab was closed: {} MB", size(own.folder.path()).saturating_sub(before) >> 20);
+    drop(own.tab().await);
+    let stays = left.iter().filter(|path| path.exists()).count();
+    println!("  files that were noted {}, there {was_there}, after a crash and a new tab {stays}", left.len());
     own.end().await;
     assert!(on_disk < 50 << 20 && beside.is_empty());
+    assert!(was_there && stays == 0);
 }
 
 async fn names_of_files_are_harmless(stage: Stage) {

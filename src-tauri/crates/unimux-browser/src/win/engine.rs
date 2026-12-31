@@ -23,14 +23,15 @@ use webview2_com::{
 };
 use windows::Win32::Foundation::{HANDLE, HWND, WAIT_OBJECT_0};
 use windows::Win32::System::Threading::{
-    OpenProcess, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, TerminateProcess, WaitForSingleObject,
+    GetProcessId, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, TerminateProcess,
+    WaitForSingleObject,
 };
 use windows::core::{Error, HSTRING, Interface, PWSTR, Result as WinResult};
 
 use super::peers::BrowserPeers;
 use super::sessions::short;
 use super::tab::WinTab;
-use super::{Ui, calm, cdp, environment, host, lock, on_ui, popups, safe, safe_once};
+use super::{Ui, calm, cdp, environment, host, left, lock, on_ui, popups, safe, safe_once};
 use crate::cdp::Cdp;
 use crate::engine::{Engine, Hold, Keys, Tab, TabEvent, TabState};
 use crate::error::BrowserError;
@@ -541,9 +542,11 @@ impl Page {
             self.tab.emit(TabEvent::Download { id, url: short(&url), file: file_name(&path), size });
             let tab = self.tab.clone();
             if let Some(engine) = tab.engine.upgrade()
-                && let Some(runtime) = engine.runtime.get()
+                && let Some(runtime) = engine.runtime.get().cloned()
             {
                 runtime.spawn(async move {
+                    engine.note_left().await;
+                    drop(engine);
                     tokio::time::sleep(tab.held).await;
                     tab.answer_download(id, None);
                 });
@@ -635,11 +638,25 @@ impl Inner {
         // SAFETY: the live page, and a handle that nobody else has.
         let process = unsafe {
             core.BrowserProcessId(&mut id)?;
-            OwnedHandle::from_raw_handle(OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_TERMINATE, false, id)?.0)
+            OwnedHandle::from_raw_handle(
+                OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE | PROCESS_TERMINATE, false, id)?.0,
+            )
         };
         *self.process.lock() = Some(Arc::new(process));
         popups::watch(self.id, id);
         Ok(())
+    }
+
+    /// The file that just began is ours: when the browser breaks, it is to go too.
+    async fn note_left(&self) {
+        let Some(process) = self.process.lock().clone() else { return };
+        let folder = self.options.folders.profile();
+        let note = move || {
+            // SAFETY: a live handle of the browser that this engine began.
+            let id = unsafe { GetProcessId(HANDLE(process.as_raw_handle())) };
+            left::note(&folder, &std::env::temp_dir(), id);
+        };
+        _ = tokio::task::spawn_blocking(note).await;
     }
 
     /// The last way to keep what waits from leaving: a browser that ended sends nothing.
@@ -759,6 +776,8 @@ impl Inner {
         };
         #[cfg(not(any(test, feature = "testing")))]
         let flags = environment::flags(gate.port(), "");
+        let from = folder.clone();
+        _ = tokio::task::spawn_blocking(move || left::clean(&from, &std::env::temp_dir())).await;
         self.known.lock().clear();
         let end = tokio::time::Instant::now() + LETS_GO;
         loop {
@@ -838,6 +857,7 @@ impl Inner {
         self.wait_for_end().await;
         let folder = self.options.folders.profile();
         let gone = tokio::task::spawn_blocking(move || {
+            left::clean(&folder, &std::env::temp_dir());
             // On a busy computer the helpers of a browser that was ended hold their files for long.
             let end = std::time::Instant::now() + 3 * LETS_GO;
             loop {
