@@ -11,6 +11,7 @@ pub mod accounts;
 pub mod agents;
 pub mod app;
 pub mod automation;
+pub mod browser;
 pub mod catalog;
 pub mod cells;
 pub mod chat;
@@ -71,6 +72,7 @@ pub fn register_all(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
     desk::register(r, ctx);
     voice::register(r, ctx);
     screen::register(r, ctx);
+    browser::register(r, ctx);
 }
 
 #[cfg(test)]
@@ -101,7 +103,7 @@ mod tests {
         assert!(builder.errors().is_empty(), "{:?}", builder.errors());
         let router = builder.build(ctx.guard.clone());
         let report = router.report();
-        assert_eq!(report.len(), 390);
+        assert_eq!(report.len(), 403);
         // The background (1.3.0).
         for channel in ["computer:get", "computer:setStartWithSystem", "computer:restart", "app:quit", "window:isShown"] {
             assert_eq!(report[channel], Status::Implemented, "{channel}");

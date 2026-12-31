@@ -113,6 +113,7 @@ import { cliCellMessages } from './cliCellMessages';
 import { cliStripMessages } from './cliStripMessages';
 import { behaviourMessages } from './behaviourMessages';
 import { controlMessages } from './controlMessages';
+import { browserMessages } from './browserMessages';
 import { dataViewMessages } from './dataViewMessages';
 import { gitFilesMessages } from './gitFilesMessages';
 import { sshPanelMessages } from './sshPanelMessages';
@@ -229,6 +230,7 @@ const agentAppMessages = {
   ...cliStripMessages,
   ...behaviourMessages,
   ...controlMessages,
+  ...browserMessages,
   ...dataViewMessages,
   ...gitFilesMessages,
   ...sshPanelMessages,

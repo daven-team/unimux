@@ -201,6 +201,8 @@ pub struct AppContext {
     pub attended: OnceLock<Arc<crate::attended::Attended>>,
     /// 1.3.0: an agent uses a program of this computer (`control::start`); never set while that is switched off.
     pub control: OnceLock<Arc<crate::control::ControlService>>,
+    /// 1.3.1: the browser beside a chat (`browser::start`); never set while that is switched off.
+    pub browser: OnceLock<Arc<crate::browser::BrowserService>>,
 }
 
 impl AppContext {
@@ -360,6 +362,7 @@ impl AppContext {
             routines: OnceLock::new(),
             attended: OnceLock::new(),
             control: OnceLock::new(),
+            browser: OnceLock::new(),
         })
     }
 

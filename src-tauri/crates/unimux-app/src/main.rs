@@ -8,6 +8,7 @@ mod agent_work;
 mod app_layer;
 mod attended;
 mod background;
+mod browser;
 mod caption;
 #[cfg(all(windows, feature = "test-bridge"))]
 mod caption_test;
