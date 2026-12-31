@@ -31,10 +31,7 @@ impl Shelf for NoShelf {
 }
 
 impl Engine for NoEngine {
-    fn warm(&self, _: HearModel, _: bool, _: Speech) -> BoxFuture<'_, Result<(), Fault>> {
-        none()
-    }
-    fn open(&self, _: u64, _: HearModel, _: Speech) -> BoxFuture<'_, Result<(), Fault>> {
+    fn open(&self, _: u64, _: HearModel, _: Speech, _: bool) -> BoxFuture<'_, Result<(), Fault>> {
         none()
     }
     fn feed(&self, _: u64, _: Vec<i16>) -> BoxFuture<'_, Result<Heard, Fault>> {

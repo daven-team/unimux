@@ -134,13 +134,13 @@ try {
   check('the right button pastes once and is not reported', heard.filter((e) => e.type === 'keys' && e.data.includes('pasted once')).length === 1 && !heard.some((e) => e.type === 'mouse' && e.code === 2), heard);
 
   // A link: asked about on a click, left alone by a drag over it.
-  const dialog = `!!document.querySelector('[role$="dialog"]')`;
+  const dialog = `!!document.querySelector('[role=dialog], [role=alertdialog]')`;
   await drag('tui', [4, 5], [16, 5]);
   await sleep(500);
   check('a drag over an address opens nothing', !(await page.evaluate(dialog)));
   await click('tui', 6, 5);
   await eventually(() => page.evaluate(dialog), Boolean);
-  check('a click on an address asks before it opens', await page.evaluate(`${dialog} && document.querySelector('[role$="dialog"]').textContent.includes('example.com/docs')`));
+  check('a click on an address asks before it opens', await page.evaluate(`${dialog} && document.querySelector('[role=dialog], [role=alertdialog]').textContent.includes('example.com/docs')`));
   await key('Escape', 27);
   await until(`!${dialog}`, 'the question closed');
 
@@ -234,7 +234,7 @@ try {
   await until(`document.querySelectorAll('${tid('terminal-search-hit')}').length === 2`, 'the lines found');
   await app.screenshot('term-search.png');
   await key('Enter', 13);
-  await until(`!!document.querySelector('${tid('find-widget')}') && !document.querySelector('[role$="dialog"]')`, 'the find in the cell');
+  await until(`!!document.querySelector('${tid('find-widget')}') && !document.querySelector('[role=dialog], [role=alertdialog]')`, 'the find in the cell');
   await sleep(700);
   const there = await page.evaluate(`({ cell: window.__mc.useStore.getState().ui.focusedCellId, field: document.activeElement?.value ?? null })`);
   check('the search in all terminals goes to the cell with the find open', there.cell === 'sh' && there.field === 'NEEDLE-two', there);

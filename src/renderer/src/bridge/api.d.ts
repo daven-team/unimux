@@ -292,6 +292,8 @@ export interface McApi {
    * threshold of the automatic switch (`noTarget`: none can take over).
    */
   switchToBest(provider: 'claude' | 'codex', to?: string): Promise<SwapResult>;
+  /** 1.3.1: an account of this group (the default one just chosen) takes over now, when the one in use is not of it. */
+  useAccountGroup(provider: 'claude' | 'codex', group: string): Promise<SwapResult>;
   /** 1.1.2: "Switch to X" of the offer in the limits panel, and hiding it. */
   acceptSwitchOffer(): Promise<SwapResult>;
   dismissSwitchOffer(): Promise<void>;
@@ -562,8 +564,6 @@ export interface McApi {
   on(channel: 'browser:changed', cb: (view: BrowserView) => void): () => void;
   /** Tab left the page at its end; `back`: at its beginning. */
   on(channel: 'browser:focusOut', cb: (threadId: string, back: boolean) => void): () => void;
-  /** The user clicked the page while an agent has it. */
-  on(channel: 'browser:flash', cb: (threadId: string) => void): () => void;
 
   // ---- desk (1.3.0) ----
   /** What the small chat on the desktop reads and opens. */

@@ -58,7 +58,7 @@ export function LiveFace({ face, color, life, size }: { face: FaceId; color: str
       <Face face={face} color={color} life={life} size={size} moves isCovered={isLive} />
       <span
         ref={stage}
-        className={cx('live-face', isLive && 'is-live')}
+        className={cx('live-face', isLive && 'is-live')} data-testid="live-face"
         onPointerEnter={() => control.current?.setNear(true)}
         onPointerLeave={() => control.current?.setNear(false)}
       />

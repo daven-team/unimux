@@ -148,6 +148,8 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionDef[] = [
       // Only who had the accounts of Codex left out sees their own switch.
       { id: 'switch-codex', page: 'accounts', titleKey: 'Także konta Codex', keywords: ['Switcher kont'], isShown: ({ state }) => isCodexLeftOut(state.settings.accountSwitch) },
       { id: 'switch-mode', page: 'accounts', titleKey: 'Zanim przełączysz', keywords: ['Switcher kont', 'Gdy jest konto z zapasem'] },
+      { id: 'switch-sessions', page: 'accounts', titleKey: 'Otwarte rozmowy Claude po zmianie konta', keywords: ['Switcher kont'] },
+      { id: 'account-groups', page: 'accounts', titleKey: 'Grupy kont', keywords: ['Switcher kont', 'Konto rezerwowe', 'Po równo'] },
       { id: 'limits-enabled', page: 'accounts', titleKey: 'Ostrzegaj, gdy zostanie mniej niż', keywords: ['Ostrzeżenia o limitach', 'Ostrzeżenia o limitach i Switcher kont'] },
       // Behind "Zaawansowane".
       { id: 'switch-fiveHour', page: 'accounts', titleKey: 'Limit 5 godzin: mniej niż', descriptionKey: 'Przełączanie', keywords: ['Switcher kont', 'Limit 5-godzinny'] },
@@ -176,6 +178,9 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionDef[] = [
       { id: 'keep-awake', service: 'keepAwake', titleKey: 'Nie usypiaj komputera', keywords: ['uśpienie', 'bateria'] },
       { id: 'island', service: 'island', titleKey: 'Wyspa', descriptionKey: 'Mała pigułka u góry ekranu.' },
       { id: 'dock', service: 'dock', titleKey: 'Dok agentów', descriptionKey: 'Twoi agenci przy krawędzi ekranu.' },
+      { id: 'agent-browser', feature: 'agentBrowser', titleKey: 'Agenci mogą używać przeglądarki w unimux', keywords: ['Przeglądarka'] },
+      { id: 'browser-search', feature: 'agentBrowser', titleKey: 'Wyszukiwarka', descriptionKey: 'Gdy w polu adresu wpiszesz słowa zamiast adresu.', keywords: ['Przeglądarka'] },
+      { id: 'browser-clear', feature: 'agentBrowser', titleKey: 'Wyczyść dane przeglądarki', descriptionKey: 'Zalogowania, pliki stron i lista tego, co robili agenci.', keywords: ['Przeglądarka'] },
       { id: 'control', feature: 'computerControl', titleKey: 'Agenci mogą używać programów na tym komputerze', keywords: ['Sterowanie komputerem'] },
     ],
   },

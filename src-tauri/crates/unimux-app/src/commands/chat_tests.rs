@@ -104,6 +104,49 @@ async fn the_window_asks_about_a_folder_and_the_answer_is_kept() {
     ctx.saver.stop();
 }
 
+/// Pins, reactions, unread, the trace and deleting, from the window to the file of the chat.
+#[tokio::test]
+async fn the_window_marks_traces_and_deletes_a_message() {
+    let (ctx, router) = router_for(&[("MC_FEATURES", "agentMode=on")]);
+    let project = ctx.data_dir.join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    let factory = ScriptedFactory::new(AdapterCaps::all());
+    let answer = agent_message_local("a", "the answer");
+    factory.push_turn(vec![ScriptStep::Emit(answer), ScriptStep::EndTurn(TurnStatus::Completed)]);
+    let deps = FakeDeps::default().with_project_root("p1", &project);
+    assert!(ctx.chat.set(ChatService::with_factory(Arc::new(deps), ctx.data_dir.clone(), factory)).is_ok());
+    let start = json!({ "projectId": "p1", "provider": "claude", "initialMessage": { "text": "hi" } });
+    let started = router.invoke_json("chat:start", vec![start]).await.unwrap();
+    let thread = started["thread"]["id"].clone();
+    let (turn, item) = (format!("{}:1", thread.as_str().unwrap()), format!("{}:1:1", thread.as_str().unwrap()));
+    let ok = json!({ "ok": true });
+    let ask = |channel: &'static str, args: Vec<Value>| {
+        let (router, args) = (&router, [vec![thread.clone()], args].concat());
+        async move { router.invoke_json(channel, args).await.unwrap() }
+    };
+    let mut trace = json!(null);
+    for _ in 0..200 {
+        trace = ask("chat:trace", vec![json!(turn)]).await;
+        if trace["trace"]["endedAt"].is_number() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(trace["trace"]["steps"].as_array().unwrap().iter().any(|s| s["itemId"] == json!(item)), "{trace}");
+    let marked = ask("chat:setMark", vec![json!(item), json!({ "pinned": true, "reaction": "yes" })]).await;
+    assert_eq!(
+        (&marked["marks"]["items"][&item]["reaction"], &marked["marks"]["items"][&item]["said"]["text"]),
+        (&json!("yes"), &json!("the answer"))
+    );
+    assert_eq!(ask("chat:marks", vec![]).await, marked["marks"]);
+    assert_eq!(ask("chat:markUnread", vec![json!(item)]).await, ok);
+    assert_eq!(ask("chat:deleteMessage", vec![json!(item)]).await, ok);
+    assert_eq!(ask("chat:marks", vec![]).await, json!({ "items": {} }));
+    let log = ChatDirs::in_data_dir(&ctx.data_dir).log(&ThreadId(thread.as_str().unwrap().into()));
+    assert!(!std::fs::read_to_string(log).unwrap().contains("the answer"));
+    ctx.saver.stop();
+}
+
 /// The channels of 1.3.1 answer from the first day on, so a window that asks one gets no error. Each track takes its lines out.
 #[tokio::test]
 async fn what_is_not_built_yet_refuses_or_answers_nothing() {
@@ -115,11 +158,6 @@ async fn what_is_not_built_yet_refuses_or_answers_nothing() {
     let agent = json!({ "agentRef": "unimux:a" });
     for (channel, args) in [
         ("chat:passOn", vec![json!("t")]),
-        ("chat:markUnread", vec![json!("t")]),
-        ("chat:markUnread", vec![json!("t"), json!("t:1:1")]),
-        ("chat:setMark", vec![json!("t"), json!("t:1:1"), json!({ "pinned": true, "reaction": null })]),
-        ("chat:deleteMessage", vec![json!("t"), json!("t:1:1")]),
-        ("chat:trace", vec![json!("t"), json!("t:1")]),
         ("chat:removalFacts", vec![agent.clone()]),
         ("chat:removeForGood", vec![json!({ "threadId": "t" })]),
     ] {

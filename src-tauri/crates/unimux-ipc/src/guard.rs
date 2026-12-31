@@ -372,6 +372,7 @@ mod tests {
             "clipboard:read",
             "shell:openPath",
             "chat:setPermission",
+            "chat:setAccountGroup",
             "chat:setModel",
             "chat:trust:add",
             "chat:consents:list",

@@ -4,11 +4,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { create } from 'zustand';
 import type { LoginTarget } from '../../../shared/accounts';
+import type { AccountGroup } from '../../../shared/accountGroups';
 import type { ProviderId } from '../../../shared/providers';
+import { updateSettings } from '../../../shared/state';
 import { swapErrorKey, swapErrorText } from '../../../shared/swapMessages';
 import { cardState, effectivePercent, removedCardKey, withoutRemovedCards, type ProviderUsage, type UsageProvider, type UsageState } from '../../../shared/usage';
 import { useI18n } from '../i18n';
-import { askChoice, getS, setUi, toast } from '../store';
+import { askChoice, getS, setUi, toast, update } from '../store';
 import { leaveSettings } from '../settings/openSettings';
 import { useHoldBusy } from '../ui/Spinner';
 import { useUsage } from '../usage';
@@ -75,8 +77,46 @@ const swapTo = (accountId: string, provider: UsageProvider, email: string | unde
   }
 });
 
+const SESSIONS_NOTE = 'Rozmowy otwarte w Claude Code mogą przejść na nowe konto bez pytania w każdej z nich. Nowe konto zobaczy wtedy ich historię, także pliki, które Claude przeczytał. Ten wybór zostaje na później, a zmienisz go w Ustawieniach, na stronie Konta i limity.';
+
+const setSessions = (sessions: 'continue' | 'ask'): void =>
+  update((st) => updateSettings(st, { accountSwitch: { ...st.settings.accountSwitch, sessions } }));
+
+/** 1.3.1: before the first change of the Claude account the user says once what happens to the open conversations. False: they closed the question. */
+async function sessionsChosen(provider: UsageProvider, tr: Tr): Promise<boolean> {
+  if (provider !== 'claude' || getS().settings.accountSwitch.sessions) return true;
+  const choice = await askChoice(tr('Zabrać otwarte rozmowy na nowe konto?'), tr(SESSIONS_NOTE), [
+    { label: tr('Zabierz rozmowy'), value: 'continue', primary: true, testId: 'sessions-continue' },
+    { label: tr('Niech Claude Code pyta'), value: 'ask', testId: 'sessions-ask' },
+  ]);
+  if (choice !== 'continue' && choice !== 'ask') return false;
+  setSessions(choice);
+  return true;
+}
+
+/** 1.3.1: an account of the group takes over, unless one of them is in use already. `onChosen`: right before that, when the user did not close the question. */
+export function useGroupNow(): (group: AccountGroup, onChosen: () => void) => Promise<void> {
+  const { tr } = useI18n();
+  return async ({ id, provider }, onChosen) => {
+    if (!await sessionsChosen(provider, tr)) return;
+    onChosen();
+    await runSwap(`group:${id}`, async () => {
+      try {
+        const result = await window.mc.useAccountGroup(provider, id);
+        if (result.ok) { if (result.email) toastSwitched(provider, result.email, tr); return; }
+        if (result.error === 'noTarget') { toast(tr('Na wszystkich kontach z tej grupy skończył się limit, więc konto zostaje bez zmian.')); return; }
+        const text = swapErrorText({ error: result.error, email: result.email });
+        toast(tr(text.key, text.params), 'error');
+      } catch {
+        toast(tr('Nie udało się zmienić konta.'), 'error');
+      }
+    });
+  };
+}
+
 /** 1.1.2: "switch now to the account with the most left" (account menu and palette); the outcome is told in a toast. */
 export const switchToBest = (provider: UsageProvider, tr: Tr, shownAt = `${provider}:best`): Promise<void> => runSwap(shownAt, async () => {
+  if (!await sessionsChosen(provider, tr)) return;
   try {
     const result = await window.mc.switchToBest(provider);
     if (result.ok) toastSwitched(provider, result.email, tr);
@@ -190,6 +230,7 @@ export function useAccountActions(): AccountActions {
   const makeMain = async (target: ProviderUsage): Promise<void> => {
     if (swapping !== null) return;
     const isClaude = target.provider === 'claude';
+    const { sessions } = getS().settings.accountSwitch;
     const main = providers.find((usage) => usage.provider === target.provider && usage.active);
     const current = main?.email || tr('obecnego konta');
     const name = target.email || ACCOUNT_NAMES[target.provider];
@@ -199,17 +240,20 @@ export function useAccountActions(): AccountActions {
       : tr('Logowanie {current} zostanie zapisane.', { current });
     const body = [
       [tr('{program} będzie używać tego konta.', { program: PROGRAMS[target.provider] }), saved].filter(Boolean).join(' '),
-      tr(isClaude ? 'Otwarte sesje przejdą na to konto przy następnej wiadomości. Jeśli któraś tego nie zrobi, uruchom ją ponownie.' : 'Otwarte sesje Codex zostają na poprzednim koncie, dopóki nie uruchomisz ich ponownie.'),
+      tr(isClaude ? sessions === undefined ? SESSIONS_NOTE : sessions === 'continue' ? 'Otwarte rozmowy Claude przejdą na to konto razem z historią.' : 'Claude Code zapyta w każdej otwartej rozmowie, czy prowadzić ją dalej na tym koncie.' : 'Otwarte sesje Codex zostają na poprzednim koncie, dopóki nie uruchomisz ich ponownie.'),
       isClaude && target.windows.some((window) => effectivePercent(window, Date.now()) >= 100) && tr('Na tym koncie nic nie zostało z limitu, więc sesje mogą nie działać do resetu.'),
       cardState(target) === 'denied' && tr('Serwer odmawia teraz temu kontu dostępu, więc sesje mogą nie działać.'),
     ].filter(Boolean).join('\n\n');
-    const choice = await askChoice(tr('Przełączyć na {name}?', { name }), body, [{ label: tr('Przełącz'), value: 'yes', primary: true }]);
-    if (choice !== 'yes') return;
+    const choice = await askChoice(tr('Przełączyć na {name}?', { name }), body, isClaude && sessions === undefined
+      ? [{ label: tr('Przełącz i zabierz rozmowy'), value: 'continue', primary: true, testId: 'sessions-continue' }, { label: tr('Przełącz, niech Claude Code pyta'), value: 'ask', testId: 'sessions-ask' }]
+      : [{ label: tr('Przełącz'), value: 'yes', primary: true }]);
+    if (choice !== 'yes' && choice !== 'continue' && choice !== 'ask') return;
+    if (choice !== 'yes') setSessions(choice);
     await swapTo(target.accountId, target.provider, target.email, () => (isClaude ? window.mc.makeMainAccount(recordId(target)) : window.mc.makeMainCodexAccount(recordId(target))), tr);
   };
   const switchBest = (provider: UsageProvider): Promise<void> => switchToBest(provider, tr, providers.find((usage) => usage.provider === provider && usage.active)?.accountId);
   const acceptOffer = async (): Promise<void> => {
-    if (switchOffer) await swapTo(switchOffer.to, switchOffer.provider, switchOffer.toEmail, () => window.mc.acceptSwitchOffer(), tr);
+    if (switchOffer && await sessionsChosen(switchOffer.provider, tr)) await swapTo(switchOffer.to, switchOffer.provider, switchOffer.toEmail, () => window.mc.acceptSwitchOffer(), tr);
   };
   const removeCard = (u: ProviderUsage): void => {
     void (async () => {

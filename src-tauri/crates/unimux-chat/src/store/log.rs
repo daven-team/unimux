@@ -473,7 +473,7 @@ pub(crate) fn last_item(dirs: &ChatDirs, thread: &ThreadId) -> Option<ItemId> {
     None
 }
 
-fn parse_line(line: &[u8]) -> Option<PersistedEvent> {
+pub(super) fn parse_line(line: &[u8]) -> Option<PersistedEvent> {
     serde_json::from_slice(line).ok()
 }
 
@@ -495,12 +495,12 @@ fn open_append(path: &Path) -> io::Result<File> {
 }
 
 /// Renames the current log over the rolled one; a file another process holds for a moment is retried briefly.
-fn rename_with_retry(from: &Path, to: &Path) -> io::Result<()> {
+pub(super) fn rename_with_retry(from: &Path, to: &Path) -> io::Result<()> {
     retry_transient(|| std::fs::rename(from, to))
 }
 
 /// Reads the complete lines of a file from a given end towards its start, `READ_CHUNK` bytes at a time.
-struct ReverseLines {
+pub(super) struct ReverseLines {
     file: File,
     /// The file offset of `buf[0]`.
     pos: u64,
@@ -513,7 +513,7 @@ struct ReverseLines {
 impl ReverseLines {
     /// Opens `path` positioned at `end` (the file end when `None`, clamped to the length). The bytes after the last newline
     /// before `end` (a torn line) are returned separately and never yielded. `None` when the file does not exist.
-    fn open(path: &Path, end: Option<u64>) -> io::Result<Option<(ReverseLines, Vec<u8>)>> {
+    pub(super) fn open(path: &Path, end: Option<u64>) -> io::Result<Option<(ReverseLines, Vec<u8>)>> {
         let file = match File::open(path) {
             Ok(file) => file,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
@@ -534,8 +534,13 @@ impl ReverseLines {
         }
     }
 
+    /// The length of the file when it was opened.
+    pub(super) fn len(&self) -> u64 {
+        self.len
+    }
+
     /// The previous complete line (without its newline) and its offset; `None` at the start of the file.
-    fn next_line(&mut self) -> io::Result<Option<(u64, Vec<u8>)>> {
+    pub(super) fn next_line(&mut self) -> io::Result<Option<(u64, Vec<u8>)>> {
         loop {
             if self.buf.is_empty() {
                 if self.pos == 0 {
