@@ -178,11 +178,23 @@
         // What happens to a form in there is not heard outside.
         const on = view.Element.prototype
         const attach = on.attachShadow
-        put(on, 'attachShadow', function attachShadow(...args) {
-          const root = apply(attach, this, args)
-          say(new Near('root', { __proto__: null, relatedTarget: root }))
+        const watched = (root) => {
+          if (root) say(new Near('root', { __proto__: null, relatedTarget: root }))
           return root
+        }
+        put(on, 'attachShadow', function attachShadow(...args) {
+          return watched(apply(attach, this, args))
         })
+        // One that is written in the page was made by no script.
+        const all = [on, view.ElementInternals.prototype]
+        for (let at = 0; at < all.length; at += 1) {
+          const its = getOwnPropertyDescriptor(all[at], 'shadowRoot')
+          const read = its.get
+          its.get = function shadowRoot() {
+            return watched(apply(read, this, []))
+          }
+          defineProperty(all[at], 'shadowRoot', its)
+        }
       },
       () => {
         // An empty window is there before anybody else can take something away in it.

@@ -60,6 +60,11 @@ pub const UNREAD: usize = 64 * 1024 * 1024;
 /// `world.js` see to that.
 pub const EVENTS_AT_ONCE: usize = 24 * 1024 * 1024;
 pub const EVENTS_A_SECOND: usize = 8 * 1024 * 1024;
+/// Bytes that our own process may have grown by when a request comes, before its text is read. More, and it is read only once the
+/// browser gave the rest back, and the page ends when that request was a large one. Measured then: 13 bytes for each one of a body, so
+/// 75 MB for the largest that a page sends without tricks and 135 MB for the largest that [`EVENTS_AT_ONCE`] lets through. Read at
+/// once it would be nearly twice as much.
+pub const GROWS: usize = 160 * 1024 * 1024;
 /// An event with more bytes than that goes round without its large parts.
 pub const LARGE_EVENT: usize = 16 * 1024;
 /// Bytes of a file that come before the answer.

@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::SeqCst};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::SeqCst};
 use std::sync::{Arc, OnceLock, Weak};
 use std::time::Duration;
 
@@ -31,7 +31,7 @@ use windows::core::{Error, HRESULT, HSTRING, Interface, PWSTR, Result as WinResu
 use super::peers::BrowserPeers;
 use super::sessions::short;
 use super::tab::WinTab;
-use super::{Ui, cdp, environment, host, in_turn, left, lock, on_ui, popups, safe, safe_once};
+use super::{Ui, cdp, environment, host, in_turn, left, lock, memory, on_ui, popups, safe, safe_once};
 use crate::cdp::{Cdp, CdpError};
 use crate::engine::{Engine, Hold, Keys, Tab, TabEvent, TabState};
 use crate::error::BrowserError;
@@ -90,6 +90,8 @@ pub struct Inner {
     tabs: Mutex<HashMap<u32, Known>>,
     /// What is held in whole chats. Locked only while `tabs` is.
     held: Mutex<HashMap<String, Hold>>,
+    /// Somebody looks at our memory. Only on the thread of the window.
+    is_watched: AtomicBool,
     known: Arc<Mutex<HashSet<u32>>>,
     runtime: Arc<OnceLock<Handle>>,
     /// The browser that ran last. It may still be ending.
@@ -154,6 +156,7 @@ pub struct Page {
     openings: RefCell<HashMap<u64, Opening>>,
     /// Nothing new begins to wait here.
     is_over: Cell<bool>,
+    is_resting: Cell<bool>,
 }
 
 // The browser waits for an answer to these two. It takes them away together with their page, and whoever touches one later ends
@@ -448,7 +451,7 @@ fn dress(
         lock::navigation(&core, &tab)?;
         lock::doings(&core, &tab)?;
         lock::keys(&controller, &tab)?;
-        cdp::listen(&core, &to, &tab.unread, tab.unread_limit)?;
+        cdp::listen(&core, &to, &tab)?;
         let runtime = inner.runtime.get().ok_or_else(Error::empty)?;
         runtime.spawn(tab.clone().hear(from));
         Ok(core)
@@ -462,8 +465,18 @@ fn dress(
         }
     };
     let (downloads, openings) = Default::default();
-    let page = Page { tab: tab.clone(), window, controller, core, downloads, openings, is_over: Cell::new(false) };
+    let page = Page {
+        tab: tab.clone(),
+        window,
+        controller,
+        core,
+        downloads,
+        openings,
+        is_over: Cell::new(false),
+        is_resting: Cell::new(false),
+    };
     PAGES.with_borrow_mut(|pages| pages.insert(id, Rc::new(page)));
+    inner.watch();
     Ok(tab)
 }
 
@@ -583,6 +596,10 @@ impl Page {
     }
 
     pub fn rest(&self, is_resting: bool) {
+        self.is_resting.set(is_resting);
+        if let Some(engine) = self.tab.engine.upgrade().filter(|_| !is_resting) {
+            engine.watch();
+        }
         // SAFETY: the live page, on its thread.
         _ = unsafe {
             (|| {
@@ -741,6 +758,31 @@ impl Inner {
 
     pub fn runtime(&self) -> Option<Handle> {
         self.runtime.get().cloned()
+    }
+
+    /// Looks at our memory while a page is awake ([`memory`]). On the thread of the window.
+    fn watch(&self) {
+        let Some(runtime) = self.runtime.get().filter(|_| !self.is_watched.swap(true, SeqCst)) else { return };
+        memory::begin();
+        let me = self.me.clone();
+        runtime.spawn(async move {
+            loop {
+                tokio::time::sleep(memory::LOOKS).await;
+                let Some(inner) = me.upgrade() else { return };
+                let (own, ui) = (inner.clone(), inner.options.ui.clone());
+                drop(inner);
+                let goes_on = on_ui(&ui, move |tell| {
+                    memory::look();
+                    let is_awake = |tab: &Arc<WinTab>| page(tab.id).is_some_and(|page| !page.is_resting.get());
+                    let goes_on = pages_of(own.id, None).iter().any(is_awake);
+                    own.is_watched.store(goes_on, SeqCst);
+                    _ = tell.send(goes_on);
+                });
+                if !goes_on.await.unwrap_or(false) {
+                    return;
+                }
+            }
+        });
     }
 
     /// A new tab counts from now on, and a chat that is closed meanwhile closes it too.
@@ -1029,6 +1071,7 @@ impl WinEngine {
             local: Mutex::default(),
             tabs: Mutex::default(),
             held: Mutex::default(),
+            is_watched: AtomicBool::new(false),
             known: Arc::default(),
             runtime,
             process: Mutex::default(),

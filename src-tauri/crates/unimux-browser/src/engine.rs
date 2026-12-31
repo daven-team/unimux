@@ -148,6 +148,9 @@ pub enum TabEvent {
     FocusOut {
         back: bool,
     },
+    /// The page is ended because it filled the memory of the app. Nothing that it sent just then went out. [`TabEvent::Crashed`]
+    /// follows once its process is gone, and the tab can open a page again.
+    TookTooMuch,
     /// The process of the page is gone.
     Crashed,
     Closed,
