@@ -18,7 +18,7 @@ let view: Mounted | null = null;
 
 beforeAll(async () => {
   vi.stubGlobal('mc', new Proxy({
-    platform: 'win32', on: () => () => undefined, applyStateEdit: () => new Promise(() => undefined), features: async () => ({}),
+    platform: 'win32', on: () => () => undefined, applyStateEdit: () => new Promise(() => undefined), features: async () => ({}), desk: { isQuickKeyTaken: async () => false },
     chat: { trustedFolders: async () => ['C:/a', 'C:/b'] }, ssh: { storageStatus: async () => ({ vaultFile: 'v', vaultReadOnly: false, knownHostsFile: 'k', knownHostsReadOnly: false }) }, dashboard: { scripts: async () => [] },
   } as Record<string, unknown>, { get: (target, key: string) => target[key] ?? (() => new Promise(() => undefined)) }));
   Object.defineProperty(navigator, 'languages', { value: ['pl'], configurable: true });
@@ -468,7 +468,7 @@ describe('Settings > Działanie aplikacji', () => {
     get.mockResolvedValue(now);
     (window as any).mc.behaviour = { get, set: setNow };
     (window as any).mc.computer = { get: async () => computer, setStartWithSystem: setStart };
-    (window as any).mc.desk = { displays: async () => displays };
+    (window as any).mc.desk = { ...(window as any).mc.desk, displays: async () => displays };
     const box = await show('settings/sections/BehaviourSection', 'BehaviourSection', 'behaviour');
     await act(async () => {});
     return box;

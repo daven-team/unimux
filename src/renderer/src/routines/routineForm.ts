@@ -7,10 +7,12 @@ import { PROVIDER_REGISTRY } from '../../../shared/providers.gen';
 import { ROUTINE_LIMITS, type CellMode, type LimitPolicy, type MissedPolicy, type Routine, type RoutineTarget, type Schedule, type ScriptRef } from '../../../shared/routines';
 import { clockText, LOCAL_ZONE, timeAt } from '../../../shared/scheduleText';
 
-export type ScheduleKind = Schedule['kind'];
+/** What a clock can do; a webhook is no time (`RoutineForm.byHook`). */
+export type ScheduleKind = Exclude<Schedule['kind'], 'webhook'>;
 
 /** Every kind of schedule keeps its fields, so a look at another kind loses nothing. */
 export interface RoutineForm {
+  enabled: boolean;
   name: string;
   target: RoutineTarget['kind'];
   projectId: string;
@@ -18,7 +20,14 @@ export interface RoutineForm {
   agentRef: string;
   profileId: string;
   cellMode: CellMode;
+  workflowId: string;
+  /** What an agent works with instead of its own choice. */
+  model: Routine['model'] | null;
+  /** Every run goes on in the same thread. */
+  oneThread: boolean;
   prompt: string;
+  /** Its address starts it, not the clock. */
+  byHook: boolean;
   kind: ScheduleKind;
   minute: number;
   time: string;
@@ -50,10 +59,12 @@ const clockIn = (at: number, timezone: string): string => {
   }
 };
 
+type When = Pick<RoutineForm, 'byHook' | 'kind'>;
+
 /** What comes once a day or less often is worth doing late: the computer was off at 8:30 and the report is there at 9. */
-const usualMissed = (kind: ScheduleKind): MissedPolicy => (kind === 'daily' || kind === 'weekdays' || kind === 'weekly' || kind === 'monthly' ? 'runOnce' : 'skip');
-export const missedOf = ({ missedPolicy, kind }: Pick<RoutineForm, 'missedPolicy' | 'kind'>): MissedPolicy => missedPolicy ?? usualMissed(kind);
-export const quietOf = ({ quiet, kind }: Pick<RoutineForm, 'quiet' | 'kind'>): boolean => quiet ?? kind === 'hourly';
+const usualMissed = ({ byHook, kind }: When): MissedPolicy => (!byHook && (kind === 'daily' || kind === 'weekdays' || kind === 'weekly' || kind === 'monthly') ? 'runOnce' : 'skip');
+export const missedOf = ({ missedPolicy, ...when }: When & Pick<RoutineForm, 'missedPolicy'>): MissedPolicy => missedPolicy ?? usualMissed(when);
+export const quietOf = ({ quiet, byHook, kind }: When & Pick<RoutineForm, 'quiet'>): boolean => quiet ?? (!byHook && kind === 'hourly');
 
 const NAME_WORDS = 6;
 const NAME_LENGTH = 60;
@@ -70,14 +81,16 @@ export function nameFromPrompt(prompt: string): string {
 /** Whether something under "Więcej" works differently than usual. What a saved task does about a missed time counts only when it is unusual for both old and new ones. */
 export const isMoreUnusual = (form: RoutineForm): boolean =>
   form.timezone !== LOCAL_ZONE || form.limitPolicy !== 'waitForReset' || form.maxRunsPerDay !== ROUTINE_LIMITS.runsPerDay || form.script.trim() !== ''
-  || (form.target === 'cell' ? form.cellMode !== 'reuse' : form.quiet === true && form.kind !== 'hourly')
-  || (form.missedPolicy === 'runOnce' && usualMissed(form.kind) === 'skip');
+  || (form.target === 'cell' && form.cellMode !== 'reuse')
+  || (form.target === 'agent' && (form.model !== null || (form.quiet === true && !quietOf({ ...form, quiet: null }))))
+  || (form.missedPolicy === 'runOnce' && usualMissed(form) === 'skip');
 
 const NIGHT = { from: 22, to: 7 };
 const atNight = (at: number): boolean => { const hour = new Date(at).getHours(); return hour >= NIGHT.from || hour < NIGHT.to; };
 
 /** Whether the chosen time falls into the night of this computer, when it may be off or asleep. */
 export function isAtNight(form: RoutineForm, now: number): boolean {
+  if (form.byHook) return false;
   if (form.kind === 'once') {
     const at = timeAt(form.at, form.timezone);
     return at !== null && atNight(at);
@@ -94,14 +107,20 @@ export function formFromRoutine(routine: Routine | null, start: { projectId: str
   const schedule = routine?.schedule;
   const timezone = routine?.timezone ?? LOCAL_ZONE;
   return {
+    enabled: routine?.enabled ?? true,
     name: routine?.name ?? '',
     target: target?.kind ?? 'agent',
     projectId: target?.projectId ?? start.projectId,
     agentRef: target?.kind === 'agent' ? target.agentRef : '',
     profileId: target?.kind === 'cell' ? target.profileId : start.profileId,
     cellMode: target?.kind === 'cell' ? target.cellMode : 'reuse',
+    workflowId: target?.kind === 'workflow' ? target.workflowId : '',
+    model: routine?.model ?? null,
+    // One saved before there was a choice begins a new thread every time, as it always did.
+    oneThread: routine ? routine.oneThread === true : true,
     prompt: routine?.prompt ?? '',
-    kind: schedule?.kind ?? 'daily',
+    byHook: schedule?.kind === 'webhook',
+    kind: !schedule || schedule.kind === 'webhook' ? 'daily' : schedule.kind,
     minute: schedule?.kind === 'hourly' ? schedule.minute : 0,
     time: schedule && 'time' in schedule ? schedule.time : '09:00',
     weekday: schedule?.kind === 'weekly' ? schedule.day : 1,
@@ -118,8 +137,18 @@ export function formFromRoutine(routine: Routine | null, start: { projectId: str
   };
 }
 
+const USUAL_HOUR = 9;
+
+/** A single run on the day the user chose in the calendar: at nine, or at the next full hour of a day that is on already. */
+export function startOn(day: string, now: number): Pick<RoutineForm, 'byHook' | 'kind' | 'at'> {
+  const nine = `${day}T${String(USUAL_HOUR).padStart(2, '0')}:00`;
+  const hour = new Date(now).setMinutes(60, 0, 0);
+  return { byHook: false, kind: 'once', at: (timeAt(nine, LOCAL_ZONE) ?? 0) > now ? nine : clockIn(hour, LOCAL_ZONE) };
+}
+
 /** `null` when the date of a single run is none. */
 function scheduleOf(form: RoutineForm, old: Schedule | undefined, now: number): Schedule | null {
+  if (form.byHook) return { kind: 'webhook' };
   switch (form.kind) {
     case 'hourly': return { kind: 'hourly', minute: form.minute };
     case 'daily': case 'weekdays': return { kind: form.kind, time: form.time };
@@ -132,7 +161,6 @@ function scheduleOf(form: RoutineForm, old: Schedule | undefined, now: number): 
       return at === null ? null : { kind: 'once', at };
     }
     case 'cron': return { kind: 'cron', expr: form.cron.trim() };
-    case 'webhook': return { kind: 'webhook' };
   }
 }
 
@@ -148,12 +176,20 @@ function scriptOf(form: RoutineForm, old: Routine | null): ScriptRef | undefined
 /** What is missing and the field that wants it. */
 export interface FormError { error: MessageKey; field: 'prompt' | 'who' | 'project' | 'at' }
 
+function targetOf({ target, projectId, agentRef, profileId, cellMode, workflowId }: RoutineForm): RoutineTarget {
+  if (target === 'agent') return { kind: 'agent', agentRef, projectId };
+  return target === 'cell' ? { kind: 'cell', projectId, profileId, cellMode } : { kind: 'workflow', workflowId, projectId };
+}
+
 /** The routine the form describes, or what is missing. The rest is checked by the app when it saves. */
 export function routineFromForm(form: RoutineForm, old: Routine | null, now: number): { routine: Routine } | FormError {
-  const { projectId, agentRef, profileId, cellMode } = form;
-  if (!form.prompt.trim()) return { error: 'Napisz, co ma zrobić.', field: 'prompt' };
+  const { projectId, agentRef, profileId, workflowId } = form;
+  // The steps of a flow have their own words.
+  const isFlow = form.target === 'workflow';
+  const isAgent = form.target === 'agent';
+  if (!isFlow && !form.prompt.trim()) return { error: 'Napisz, co ma zrobić.', field: 'prompt' };
   if (!projectId) return { error: 'Najpierw dodaj projekt', field: 'project' };
-  if (!(form.target === 'agent' ? agentRef : profileId)) return { error: 'Wybierz, kto ma to zrobić.', field: 'who' };
+  if (!{ agent: agentRef, cell: profileId, workflow: workflowId }[form.target]) return { error: 'Wybierz, kto ma to zrobić.', field: 'who' };
   const schedule = scheduleOf(form, old?.schedule, now);
   if (!schedule) return { error: 'Podaj datę i godzinę.', field: 'at' };
   const isMoved = schedule.kind === 'once' && !(old?.schedule.kind === 'once' && old.schedule.at === schedule.at);
@@ -163,24 +199,23 @@ export function routineFromForm(form: RoutineForm, old: Routine | null, now: num
     routine: {
       id: old?.id ?? '',
       name: form.name.trim() || nameFromPrompt(form.prompt) || form.prompt.trim().slice(0, NAME_LENGTH),
-      enabled: old?.enabled ?? true,
-      target: form.target === 'agent' ? { kind: 'agent', agentRef, projectId } : { kind: 'cell', projectId, profileId, cellMode },
-      prompt: form.prompt,
+      enabled: form.enabled,
+      target: targetOf(form),
+      prompt: isFlow ? '' : form.prompt,
       schedule,
       timezone: form.timezone,
       missedPolicy: missedOf(form),
       limitPolicy: form.limitPolicy,
       ...(checkScript ? { checkScript } : {}),
       // Only an agent has the tool that ends a run without an answer.
-      quiet: form.target === 'agent' && quietOf(form),
+      quiet: isAgent && quietOf(form),
       maxRunsPerDay: form.maxRunsPerDay,
       createdAt: old?.createdAt ?? 0,
       updatedAt: old?.updatedAt ?? 0,
       ...(old?.cellId ? { cellId: old.cellId } : {}),
-      // Chosen elsewhere.
-      ...(old?.model ? { model: old.model } : {}),
-      ...(old?.oneThread ? { oneThread: old.oneThread } : {}),
-      ...(old?.threadId ? { threadId: old.threadId } : {}),
+      ...(isAgent && form.model ? { model: form.model } : {}),
+      // The app itself looks whether the thread still fits the agent and the project.
+      ...(isAgent && form.oneThread ? { oneThread: true as const, ...(old?.threadId ? { threadId: old.threadId } : {}) } : {}),
     },
   };
 }

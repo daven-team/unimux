@@ -3327,7 +3327,10 @@ impl Actor {
             if matches!(status, TurnStatus::Failed { kind: FailKind::Limit, .. }) && automation_origin(turn.origin).is_none() {
                 self.shared.arm_by_itself(&thread, turn.has_user);
             }
-            let end = TurnEnd { thread, turn_id: turn.id, origin: turn.origin, status, last_text: turn.last_text };
+            let has_text = turn.last_text.as_ref().is_some_and(|text| !text.trim().is_empty());
+            let has_word =
+                has_text || turn.has_handed_over || thread.open_questions > 0 || self.shared.is_owed(&self.thread, &turn.id);
+            let end = TurnEnd { thread, turn_id: turn.id, origin: turn.origin, status, last_text: turn.last_text, has_word };
             self.shared.notify(|observer| observer.turn_ended(&end));
         }
         // The answers to what it asked may wait for its end.

@@ -144,6 +144,10 @@ fn main() {
     if let Some(args) = notify_cli::notify_arg() {
         std::process::exit(notify_cli::run(&args, &startup::current_data_dir(&DevOverrides::from_env())));
     }
+    // The same for a script that starts an automation with a webhook.
+    if let Some(args) = notify_cli::run_arg() {
+        std::process::exit(notify_cli::run_routine(&args, &startup::current_data_dir(&DevOverrides::from_env())));
+    }
     if std::env::args().any(|a| a == "--ipc-routes") && !unimux_core::PACKAGED {
         std::process::exit(print_routes());
     }

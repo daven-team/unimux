@@ -5,17 +5,18 @@
 //   3. a click on the cell goes to CLI mode, puts the focus in the cell and leaves one on the tile of the projects;
 //   4. a click on the chat shows it; its row stays in the group with the mark while the count falls;
 //   5. once the request is answered the chat leaves the group, its agent works, and has an unread answer after the turn;
-//   6. nothing new in the real profile.
+//   6. the head of a chat says whole which one it is while there is room, in all six languages, also with no name of its own;
+//   7. nothing new in the real profile.
 // Prints `ok <check>` for each and `verify-threads-board: ok` at the end. Exit code 1 at the first check that fails.
 //
 //   npm run build:check && node scripts/verify-threads-board.mjs        (--keep leaves the scratch folder for inspection)
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
-import { cutPath, removeScratch } from './app-env.mjs';
+import { cutPath, removeScratch, standInClis } from './app-env.mjs';
 import { seedChatApp, startChatApp } from './chat-app.mjs';
 import { bridgeCall, killAppTreeAndWait, mainControl, quitApp, requireBuild } from './real-app.mjs';
-import { realProfileMarkers, waitFor } from './tauri-app.mjs';
+import { realProfileMarkers, sleep, waitFor } from './tauri-app.mjs';
 import { tid } from './testids.mjs';
 
 const js = JSON.stringify;
@@ -41,6 +42,63 @@ function seedCell(scratch, dataDir) {
   state.projects[0].tabs[0].cells = [{ id: CELL, name: 'Coordinator', profileId: 'claude' }];
   writeFileSync(file, js(state));
   return Object.fromEntries(Object.entries(cutPath()).map(([key, value]) => [key, `${bin}${delimiter}${value}`]));
+}
+
+const LANGUAGES = ['pl', 'en', 'de', 'es', 'fr', 'pt'];
+
+/** Which chat it is stands whole in the head while there is room, in every language; without room its name is cut, not the head. */
+async function checkSwitch({ page, chat, ui, projectId }) {
+  const size = (width, height) => page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+  const speak = async (language) => {
+    await page.evaluate(`(window.__mc.useStore.setState((st) => ({ s: { ...st.s, settings: { ...st.s.settings, language: ${js(language)} } } })), true)`);
+    await waitFor(page, `document.documentElement.lang === ${js(language)}`, 5000, `the app in ${language}`);
+    // The widths move for a moment.
+    await sleep(400);
+  };
+  const look = () => page.evaluate(`(() => {
+    const head = document.querySelector(${js(tid('chat-header'))});
+    const label = head.querySelector(${js(`${tid('chat-switch')} > span`)});
+    const row = head.firstElementChild;
+    const free = [...row.children].find((el) => !el.textContent && !el.children.length && getComputedStyle(el).flexGrow === '1');
+    return { text: label.textContent, isWhole: label.scrollWidth <= label.clientWidth, free: Math.round(free.getBoundingClientRect().width), fits: row.scrollWidth <= row.clientWidth };
+  })()`);
+  let cuts = 0;
+  const everywhere = async (what) => {
+    for (const language of LANGUAGES) {
+      await size(1400, 900);
+      await speak(language);
+      const wide = await look();
+      assert(wide.isWhole && wide.fits, `${what}, ${language}, 1400: ${js(wide)}`);
+      const told = [];
+      for (const [width, height] of [[1000, 700], [800, 500]]) {
+        await size(width, height);
+        await sleep(400);
+        const narrow = await look();
+        assert((narrow.isWhole || narrow.free <= 1) && narrow.fits, `${what}, ${language}, ${width}: ${js(narrow)}`);
+        if (!narrow.isWhole) cuts++;
+        told.push(`${narrow.isWhole ? 'whole' : 'cut'} at ${width}`);
+      }
+      console.log(`   ${what}, ${language}: ${js(wide.text)} ${wide.free} px free at 1400, ${told.join(', ')}`);
+    }
+    await size(1400, 900);
+    await speak('en');
+  };
+  await ui.openAgentMode();
+  await ui.newFrom('chat-builtin-codex');
+  await ui.see(tid('chat-welcome'), 'the empty main chat');
+  await everywhere('the draft of a main chat');
+  const { thread } = await chat.call('start', { projectId, provider: 'codex', permission: 'ask', place: 'main' });
+  await ui.openThread(thread.id, 'builtin-codex');
+  await everywhere('a main chat without a name');
+  // Beside an open panel a longer name has no room: only then it is cut.
+  await chat.call('rename', thread.id, 'The cart and the payments of the shop');
+  await waitFor(page, `document.querySelector(${js(tid('chat-switch'))})?.textContent.includes('payments')`, 5000, 'the name in the head');
+  await size(1000, 700);
+  if (await page.evaluate(`document.querySelector(${js(tid('titlebar-right-panel'))}).getAttribute('aria-pressed') !== 'true'`)) await ui.click(tid('titlebar-right-panel'));
+  await sleep(400);
+  await everywhere('a main chat with a name');
+  assert(cuts > 0, 'the name was never cut: nothing was narrow enough to tell');
+  console.log('ok the head says whole which chat it is');
 }
 
 /** A turn that asks for a permission and works some seconds more once it has it. */
@@ -126,10 +184,14 @@ async function main() {
   try {
     const seed = seedChatApp(scratch, { settings: { agentModeNoticeSeen: true, agentModeIntroDismissed: true } });
     const paths = seedCell(scratch, seed.dataDir);
+    // Codex is signed in too: a new chat of it opens at once.
+    mkdirSync(join(scratch, 'home', '.codex'), { recursive: true });
+    writeFileSync(join(scratch, 'home', '.codex', 'auth.json'), js({ OPENAI_API_KEY: 'fake-key' }));
     const scenario = join(scratch, 'approval.jsonl');
     writeScenario(scenario);
-    const app = await startChatApp(seed, { env: { ...paths, UNIMUX_FAKE_SCENARIO_FILE: scenario }, onChild: (c) => { child = c; } });
+    const app = await startChatApp(seed, { env: { ...paths, UNIMUX_CODEX_PATH: standInClis(scratch).UNIMUX_CODEX_PATH, MC_USAGE_CODEX_URL: 'http://127.0.0.1:9/usage', UNIMUX_FAKE_SCENARIO_FILE: scenario }, onChild: (c) => { child = c; } });
     await check({ ...app, projectId: seed.projectId });
+    await checkSwitch({ ...app, projectId: seed.projectId });
     assert(await quitApp({ child, evaluate: app.page.evaluate }), 'the app did not quit by itself');
     app.page.close();
     const after = realProfileMarkers().join('\n');

@@ -139,7 +139,7 @@ pub fn collect(ctx: &AppContext) -> ChatWork {
         let starting = |run: &unimux_routines::RoutineRun| run.status == RunStatus::Queued && !run.waits_in_cell();
         if let Some(run) = service.engine.history(&routine.id).into_iter().find(starting) {
             let project_id = routine.target.project_id().to_string();
-            let worker = made_by.get(&run.id).cloned();
+            let worker = made_by.get(&run.id).cloned().or(run.thread_id);
             work.runs.push(BusyRun { id: run.id, project_id, label: routine.name, worker, waits: false });
         }
     }

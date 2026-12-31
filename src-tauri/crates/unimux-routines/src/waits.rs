@@ -284,7 +284,7 @@ pub fn wrap_payload(header: &str, payload: &str) -> String {
 }
 
 /// What [`wrap_payload`] can show of a payload, and a little more when it cuts it, so that it still says so.
-fn shown_part(payload: &str) -> String {
+pub(crate) fn shown_part(payload: &str) -> String {
     let mut text = plain_text(payload);
     text.truncate(text.ceil_char_boundary(PAYLOAD_CAP + 1));
     text

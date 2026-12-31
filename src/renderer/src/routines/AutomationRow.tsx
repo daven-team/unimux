@@ -119,6 +119,9 @@ function History({ routine }: { routine: RoutineView }) {
   return <section data-testid={`routine-history-${routine.id}`} aria-label={tr('Historia: {name}', { name: routine.name })}>{content}</section>;
 }
 
+/** `MAX_FAILURES` of the routine engine (`timer.rs`). */
+const FAILURES_IN_A_ROW = 5;
+
 /** `who` runs it; `onResume` lets it start by itself again. `isHeld`: all of them are paused, so there is no next time. */
 export function TaskRow({ routine, who, place, now, isHeld, onEdit, onResume, ...open }: RowProps & { routine: RoutineView; who: string; now: number; isHeld: boolean; onResume: () => void }) {
   const { tr, language, errorText } = useI18n();
@@ -134,6 +137,8 @@ export function TaskRow({ routine, who, place, now, isHeld, onEdit, onResume, ..
   const next = enabled && !isHeld && (schedule.kind === 'interval' || schedule.kind === 'cron') ? routine.nextRuns.find((at) => at > now) : undefined;
   // That a check found nothing to do is no news.
   const why = lastRun?.status === 'skipped' && lastRun.reason !== 'noWake' && !isPaused ? routineRunNote(lastRun) : null;
+  /** It gave up by itself; the row says why until the user turns it on again. */
+  const hasGivenUp = isPaused && (routine.failures ?? 0) >= FAILURES_IN_A_ROW;
   const hasZone = timezone !== LOCAL_ZONE && schedule.kind !== 'interval' && schedule.kind !== 'once';
 
   async function remove(): Promise<void> {
@@ -167,7 +172,7 @@ export function TaskRow({ routine, who, place, now, isHeld, onEdit, onResume, ..
         who,
         place,
       ]}
-      note={why && errorText(why)}
+      note={hasGivenUp ? tr('Nie powiodło się 5 razy z rzędu, więc ta automatyzacja jest wstrzymana.') : why && errorText(why)}
       isPaused={isPaused}
       state={isPaused && !isBusy ? <span className="automation-state" data-testid={`routine-paused-${id}`}>{tr('Wstrzymane')}</span>
         : look && lastRun && <LastState look={look} status={lastRun.status} at={lastRun.dueAt} testId={`routine-status-${id}`} />}
