@@ -195,7 +195,7 @@ export function uiOf(page) {
     },
     /** Chooses an agent under "+" on top of the list; `agent` is the end of the test id. */
     async newFrom(agent = 'chat-builtin-claude') {
-      await ui.see(tidStart('agent-item-'), 'the agents in the list');
+      await ui.see(`${tidStart('agent-item-')}, ${tid('no-agents-yet')}`, 'the agents in the list, or that there are none');
       await ui.click(tid('list-new'));
       await ui.see(tid(`list-new-${agent}`), `${agent} under "+"`);
       await ui.click(tid(`list-new-${agent}`));
