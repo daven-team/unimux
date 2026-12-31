@@ -55,6 +55,18 @@ describe('what unimux writes to an agent', () => {
     for (const end of [200, 260, 330]) expect(isMachineText(talk.answers.slice(0, end), true), String(end)).toBe(true);
   });
 
+  it('reads what an agent made for its answer and on which branch', () => {
+    const members = (text: string) => (machineTextOf(text) as { members: object[] }).members;
+    const bob = { from: 'thread:t2', name: 'Bob', text: 'Done', isAnswer: true };
+    expect(members(talk.made)).toEqual([
+      { ...bob, files: ['report.pdf - out/report.pdf', 'old.ts - src/old.ts (deleted)'], branch: 'unimux/bob' },
+      { from: 'thread:t3', name: 'Cid', text: 'Red', isAnswer: true, files: ['a.ts - a.ts'] },
+      { from: 'thread:t4', name: 'Dan', text: 'Blue', isAnswer: true, branch: 'unimux/dan' },
+    ]);
+    // The end of the last one may be cut off, also within its list.
+    expect(members(talk.made.slice(0, talk.made.indexOf(' (deleted)')))).toEqual([{ ...bob, files: ['report.pdf - out/report.pdf', 'old.ts - src/old.ts'], branch: 'unimux/bob' }]);
+  });
+
   it('reads that an agent goes on after a restart', () => {
     const told = `unimux: this agent was restarted and the conversation resumed. Your open tasks: ${ID} Fix login (in_progress). Continue them (read_inbox shows them).`;
     expect(machineTextOf(told)).toEqual({ kind: 'restart', body: `Your open tasks: ${ID} Fix login (in_progress). Continue them (read_inbox shows them).` });

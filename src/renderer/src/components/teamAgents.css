@@ -1,0 +1,13 @@
+/* The agents of a team in the question about it (TeamAgents.tsx). */
+.team-agents { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.team-agent + .team-agent { border-top: 1px solid var(--border-subtle); }
+.team-agent__line.ui-button { justify-content: flex-start; width: 100%; height: auto; padding: var(--space-3) var(--space-2); font-weight: var(--weight-regular); text-align: left; white-space: normal; }
+/* The question scrolls and would cut a ring that stands out. */
+.team-agent__line.ui-button:focus-visible { outline-offset: -1px; box-shadow: none; }
+.team-agent__line > .ui-button__label { display: flex; flex: 1; align-items: center; gap: var(--space-4); min-width: 0; }
+.team-agent__words { display: flex; flex: 1; flex-direction: column; min-width: 0; line-height: 1.45; overflow-wrap: anywhere; }
+.team-agent__name { color: var(--text-primary); font-weight: var(--weight-semibold); }
+.team-agent__job { color: var(--text-primary); }
+.team-agent__runs { color: var(--text-secondary); font-size: var(--text-sm); }
+.team-agent__body { display: flex; flex-direction: column; gap: var(--space-3); padding: 0 var(--space-2) var(--space-4); }
+.team-agent__body > p { margin: 0; color: var(--text-secondary); line-height: 1.5; overflow-wrap: anywhere; }

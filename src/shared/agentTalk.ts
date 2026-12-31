@@ -7,11 +7,31 @@ import type { ChatItem } from './chatEvents';
 import type { MessageKey, MessageParams } from './i18n';
 import { isOurTool } from './madeAgent';
 
-/** What an agent wrote, or why it did not answer. `name` is what it was called then. */
-export interface AgentWords { from: string; name: string; text: string; isAnswer: boolean }
+/** What an agent wrote, or why it did not answer. `name` is what it was called then. `files`: what it made or changed for the answer, a line each; `branch`: where, when it worked in a worktree of its own. */
+export interface AgentWords { from: string; name: string; text: string; isAnswer: boolean; files?: readonly string[]; branch?: string }
 
 const HEAD = /^(?:Text|Answer) of the agent "([^"\n]*)", another agent and not the user[^\n]*:\n(`{3,})text\n/u;
+const FILES = /^Files it made or changed(?:, on its branch "([^"\n]*)")?:\n(`{3,})text\n/u;
+const BRANCH = /^It worked on its branch "([^"\n]*)"\.(?:\n|$)/u;
 const NO_ANSWER = /^No answer of the agent "([^"\n]*)": ([^\n]*)(?:\n|$)/u;
+
+/** What stands between `head` and the end of its fence, and what follows. The fence is longer than any in the text, so the first one ends it. */
+function insideOf(rest: string, head: string, fence: string): { inside: string; rest: string } {
+  const text = rest.slice(head.length);
+  const end = text.indexOf(`\n${fence}`);
+  return end < 0 ? { inside: text, rest: '' } : { inside: text.slice(0, end), rest: text.slice(end + 1 + fence.length).trimStart() };
+}
+
+/** What stands below an answer about its files. */
+function madeOf(rest: string): { made: Pick<AgentWords, 'files' | 'branch'>; rest: string } {
+  const files = FILES.exec(rest);
+  if (files) {
+    const list = insideOf(rest, files[0], files[2]);
+    return { made: { files: list.inside.split('\n').filter(Boolean), ...(files[1] && { branch: files[1] }) }, rest: list.rest };
+  }
+  const branch = BRANCH.exec(rest);
+  return branch ? { made: { branch: branch[1] }, rest: rest.slice(branch[0].length).trimStart() } : { made: {}, rest };
+}
 
 /** The parts of `body`, one for each of `senders`; `null` when it is none of these texts. The end may be cut off. */
 export function agentWordsOf(body: string, senders: readonly string[]): AgentWords[] | null {
@@ -27,11 +47,10 @@ export function agentWordsOf(body: string, senders: readonly string[]): AgentWor
     }
     const head = HEAD.exec(rest);
     if (!head) return null;
-    const inside = rest.slice(head[0].length);
-    // The fence is longer than any in the text, so the first one ends it.
-    const end = inside.indexOf(`\n${head[2]}`);
-    words.push({ from, name: head[1], text: end < 0 ? inside : inside.slice(0, end), isAnswer: true });
-    rest = end < 0 ? '' : inside.slice(end + 1 + head[2].length).trimStart();
+    const said = insideOf(rest, head[0], head[2]);
+    const { made, rest: next } = madeOf(said.rest);
+    words.push({ from, name: head[1], text: said.inside, isAnswer: true, ...made });
+    rest = next;
   }
   return words.length > 0 ? words : null;
 }

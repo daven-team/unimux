@@ -9,7 +9,7 @@ export type MachineNotice =
   | { what: 'task'; id: string; title: string; from: string }
   | { what: 'message'; id: string; from: string };
 
-export interface MemberAnswer { name: string; branch?: string; text: string; isAnswer: boolean }
+export interface MemberAnswer { name: string; branch?: string; text: string; isAnswer: boolean; files?: readonly string[] }
 
 export type MachineText =
   /** Without items: several of them, or work unimux knows only by its words. */

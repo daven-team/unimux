@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { applyEvents, applyPage, createThreadModel, hasAnswered, MAX_HELD_ITEMS, pendingApprovalKeys, PROCESS_GONE, rowsOf, trimToTail } from '../src/renderer/src/agent/threadModel';
 import type { ThreadEvent } from '../src/shared/chatEvents';
-import { madeAgentRef } from '../src/shared/madeAgent';
+import { madeAgentRefs } from '../src/shared/madeAgent';
 import madeAgents from './fixtures/chat-events/made-agent.json';
 import { cpuTimer } from './helpers/cpu';
 
@@ -86,9 +86,16 @@ describe('thread model', () => {
 
   it.each(madeAgents)('finds the agent in the call that $provider really makes, though its input is cut', ({ item: kept }) => {
     const item = { id: 'k', turnId: turn, startedAt: 2, endedAt: 3, inputSummary: '{"action":"call","arguments":{"instructions":"Run...', ...kept };
-    expect(madeAgentRef(item as never)).toBe('unimux:tester');
+    expect(madeAgentRefs(item as never)).toEqual(['unimux:tester']);
     const m = applyEvents(createThreadModel('t1'), [{ type: 'turnStarted', turnId: turn, origin: 'user' }, { type: 'itemCompleted', item: item as never }], vis);
     expect(rowsOf(m).map((r) => r.kind)).toEqual(['steps', 'madeAgent']);
+  });
+
+  it('finds every agent of a team in the answer of the call that made it', () => {
+    const created = '{"created":[{"agentRef":"unimux:cook","displayName":"Cook"},{"agentRef":"project:p:baker","displayName":"Baker"}]}';
+    const call = (resultSummary: string) => madeAgentRefs({ id: 'k', turnId: turn, startedAt: 2, endedAt: 3, kind: 'toolCall', server: 'unimux', name: 'unimux_more', inputSummary: '', resultSummary, isError: false } as never);
+    expect([call(created), call(JSON.stringify(created)), call('{"denied":true}'), call('{"agents":[{"agentRef":"unimux:cook"}]}')])
+      .toEqual([['unimux:cook', 'project:p:baker'], ['unimux:cook', 'project:p:baker'], [], []]);
   });
 
   it('marks where the answer to each message of the user begins, and only there', () => {

@@ -117,7 +117,7 @@ export interface ChatThread {
   asks?: { kind: 'permission' | 'question'; text: string };
   /** What it owes to the agents that wrote to it. `to`: the chat that asked, `batch`: the turn it asked in. Rust `talk.rs` has the rest. */
   talk?: {
-    owed?: readonly { to: string; batch: string; state: { kind: 'sending' | 'waiting' | 'working' | 'ended' } }[];
+    owed?: readonly { to: string; batch: string; state: { kind: 'sending' | 'waiting' | 'working' | 'ended' }; /** 1.3.1: see `root`. */ root?: { threadId: string; turnId: string } }[];
     /** The turn of the user that its work goes back to, over any number of agents between. */
     root?: { threadId: string; turnId: string };
   };
@@ -356,8 +356,8 @@ export interface ChatApi {
   consents(): Promise<Consent[]>;
   /** Takes one back: agents ask again, also in chats that run. */
   removeConsent(id: string): Promise<ChatResult<{}>>;
-  /** Stops the agents that work for a thread, over every level, and answers how many. The thread itself goes on. */
-  stopHelpers(threadId: string): Promise<number>;
+  /** Stops the agents that work for a thread, over every level, and answers how many. The thread itself goes on. `only`: just this one of them, with those that work for it. */
+  stopHelpers(threadId: string, only?: string): Promise<number>;
   /** Hands the last answer of a thread to the main chat of its agent, and answers which one that is. Makes it when there is none. */
   passOn(threadId: string): Promise<ChatResult<{ threadId: string }>>;
   /** Marks a thread unread from `itemId` on, or from its last answer. */

@@ -120,7 +120,7 @@ export function createMcApi(t: McTransport): McApi {
       distrustFolder: (path) => t.invoke('chat:trust:remove', path),
       consents: () => t.invoke('chat:consents:list'),
       removeConsent: (id) => t.invoke('chat:consents:remove', id),
-      stopHelpers: (threadId) => t.invoke('chat:stopHelpers', threadId),
+      stopHelpers: (threadId, only) => t.invoke('chat:stopHelpers', threadId, only),
       passOn: (threadId) => t.invoke('chat:passOn', threadId),
       markUnread: (threadId, itemId) => t.invoke('chat:markUnread', threadId, itemId),
       marks: (threadId) => t.invoke('chat:marks', threadId),
