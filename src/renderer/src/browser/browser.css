@@ -10,12 +10,16 @@
 .browser-address:has(.browser-address__problem) { flex-wrap: wrap; }
 
 .browser-empty { flex: 1; justify-content: center; }
-.browser-empty .browser-address { width: min(360px, 80cqi); }
+.browser-empty .browser-address { width: min(360px, 80cqi); margin: var(--space-4) auto; }
+.browser-empty__more { display: block; }
 
+/* Over the message field there is as much room as at its sides. */
+.browser[data-size='big'] .browser-page:has(+ .is-empty) { padding-bottom: var(--space-5); }
 /* The page never reaches the edges, so the line that says the agent has it needs no room of its own. */
 .browser-page { display: flex; flex: 1; min-height: 0; padding: var(--space-1) var(--space-3) var(--space-3); }
 .browser-page__place { position: relative; flex: 1; min-width: 0; min-height: 0; border-radius: var(--radius-sm); background: var(--surface-chrome); outline: none; overflow: hidden; }
-.browser-page__place:focus-visible { outline: 2px solid var(--focus-line); outline-offset: 1px; overflow: visible; }
+/* The page covers the line; the ring stands around it. */
+.browser-page__place:focus-visible { outline: 1px solid var(--focus-line); box-shadow: var(--focus-ring); }
 .browser-page[data-locked] .browser-page__place { outline: 2px solid var(--accent); outline-offset: 1px; }
 .browser-page__still { position: absolute; top: 0; left: 0; max-width: none; user-select: none; -webkit-user-drag: none; }
 .browser-page__still[hidden] { display: none; }

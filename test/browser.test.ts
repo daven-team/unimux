@@ -231,7 +231,7 @@ it('the menu opens only pages of the web outside, shows what the agent did, and 
   expect(menuItem('Otwórz w mojej przeglądarce').getAttribute('aria-disabled') ?? String((menuItem('Otwórz w mojej przeglądarce') as HTMLButtonElement).disabled)).toBe('true');
   await run(() => menuItem('Co robił agent').click());
   await settle();
-  expect([...document.querySelectorAll('.browser-steps__words')].map((el) => el.textContent)).toEqual(['Naciśnięto „Kup” na stronie a.plNie udało się: The user refused.', 'Otwarto stronę a.plhttps://a.pl/x']);
+  expect([...document.querySelectorAll('.browser-steps__words')].map((el) => el.textContent)).toEqual(['Nie wykonano: Naciśnięto „Kup” na stronie a.plNie było na to zgody.', 'Otwarto stronę a.plhttps://a.pl/x']);
   expect(await axeViolations(get('browser-steps')!)).toEqual([]);
   await click('browser-steps-close');
   await click('right-panel-more');
@@ -239,6 +239,13 @@ it('the menu opens only pages of the web outside, shows what the agent did, and 
   expect(asked().map(([name]) => name)).not.toContain('clear');
   await click('confirm-ok');
   expect(asked().map(([name]) => name)).toContain('clear');
+});
+
+it('knows the words an agent gets for a step that did not happen', () => {
+  const told = readFileSync('src-tauri/crates/unimux-browser/src/error.rs', 'utf8');
+  const starts = [...readFileSync('src/renderer/src/browser/BrowserSteps.tsx', 'utf8').matchAll(/^  \['([^']+)', '/gm)].map(([, start]) => start);
+  expect(starts.length).toBeGreaterThan(5);
+  expect(starts.filter((start) => !told.includes(`"${start}`))).toEqual([]);
 });
 
 it('comes up by itself once in a turn, beside the chat in front, and never into the hands of the user', async () => {

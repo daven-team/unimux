@@ -71,6 +71,8 @@ export const SCRIPTS = [
   { file: 'verify-first-steps.mjs', only: 'tauri', windowsOnly: true, timeout: 5 },
   // What the eye of the user meets first: the row of the composer at three sizes, the head of a chat, a dialog over the title bar.
   { file: 'verify-composer-look.mjs', only: 'tauri', windowsOnly: true, timeout: 5 },
+  // The panel of the browser beside a chat against a browser that is a picture: where the page lies in every frame.
+  { file: 'verify-browser-panel.mjs', only: 'tauri', windowsOnly: true, timeout: 10 },
   // The island with real chats and a cell: what it asks, what it takes for an answer, and the notifications beside it.
   { file: 'verify-desk-island.mjs', only: 'tauri', windowsOnly: true, timeout: 10 },
   // The dock with real chats, as the user meets it.

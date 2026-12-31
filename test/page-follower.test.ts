@@ -10,7 +10,7 @@ const LATE = 2;
 type Sent = Omit<BrowserPlace, 'threadId'>;
 
 /** One window: `seen` is its layout; each `run` paints frames and notes what somebody in front of it would have seen. */
-function windowWith(scale = 1, stillMs = 40) {
+function windowWith(scale = 1, stillMs = 40, frameMs = FRAME) {
   let now = 0;
   let frames: (() => void)[] = [];
   let timers: { at: number; run: () => void }[] = [];
@@ -31,7 +31,7 @@ function windowWith(scale = 1, stillMs = 40) {
   });
   const run = async (count: number, change?: (i: number) => void) => {
     for (let i = 0; i < count; i++) {
-      now += FRAME;
+      now += frameMs;
       for (const timer of timers.filter(({ at }) => at <= now)) { timers = timers.filter((one) => one !== timer); timer.run(); }
       await Promise.resolve();
       await Promise.resolve();
@@ -101,6 +101,17 @@ describe.each([1, 1.25, 1.5])('at %d pixels for one', (scale) => {
     expect([w.stills(), w.empty(from), w.off().at(-1)! < 1, w.paints.at(-1)!.page !== null]).toEqual([1, 0, true, true]);
   });
 
+  it('knows a motion on a fast screen too, where it has frames with nothing new', async () => {
+    const w = windowWith(scale, 40, 1000 / 175);
+    w.follower.poke();
+    await w.run(80);
+    w.sent.length = 0;
+    await w.run(200, (i) => w.box({ height: 600 - 5 * Math.floor(i / 4) }));
+    expect(w.sent.length).toBeLessThan(6);
+    await w.run(200);
+    expect([w.stills(), w.off().at(-1)! < 1, w.isIdle()]).toEqual([1, true, true]);
+  });
+
   it('leaves room for a menu, which it is never smaller than, and stays itself', async () => {
     const w = await start();
     await w.run(1, () => w.set({ over: [{ x: 900.4, y: 60, width: 180.2, height: 200.5 }] }));
@@ -126,6 +137,15 @@ describe.each([1, 1.25, 1.5])('at %d pixels for one', (scale) => {
     await w.run(1, () => w.set({ over: [], isCovered: false }));
     await w.run(60);
     expect([w.paints.at(-1)!.page !== null, w.paints.at(-1)!.still, w.empty(from), w.isIdle()]).toEqual([true, null, 0, true]);
+  });
+
+  it('takes a picture that comes late for as long as the page is away', async () => {
+    const w = await start(400);
+    await w.run(1, () => w.set({ isCovered: true }));
+    await w.run(15);
+    expect([w.paints.at(-1)!.page, w.paints.at(-1)!.still]).toEqual([null, null]);
+    await w.run(20);
+    expect(w.paints.at(-1)!.still).toBe('still 1');
   });
 
   it('goes away even when no picture comes', async () => {

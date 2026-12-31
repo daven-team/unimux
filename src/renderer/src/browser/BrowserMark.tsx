@@ -11,7 +11,7 @@ export function BrowserBadge() {
   const { tr } = useI18n();
   const view = useBrowserView(useRightPanel((st) => st.chatId) ?? '');
   if (view?.holder !== 'agent' && view?.holder !== 'asked') return null;
-  return <StatusMark kind={view.holder === 'asked' ? 'ask' : 'working'} className="browser-badge" label={tr('Agent używa przeglądarki')} />;
+  return <span className="browser-badge"><StatusMark kind={view.holder === 'asked' ? 'ask' : 'working'} label={tr('Agent używa przeglądarki')} /></span>;
 }
 
 /** On the row of a chat, or of an agent for all of its chats. */

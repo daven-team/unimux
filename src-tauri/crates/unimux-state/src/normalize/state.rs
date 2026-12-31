@@ -581,9 +581,13 @@ mod tests {
     /// The twin of `normalizeBrowserSearch` (shared/browserAddress.ts).
     #[test]
     fn the_search_of_the_browser_is_one_that_is_known() {
-        for (value, is_kept) in
-            [(json!("google"), true), (json!("bing"), true), (json!("off"), true), (json!("duckduckgo"), false), (json!(1), false)]
-        {
+        for (value, is_kept) in [
+            (json!("google"), true),
+            (json!("bing"), true),
+            (json!("off"), true),
+            (json!("duckduckgo"), false),
+            (json!(1), false),
+        ] {
             let mut raw = default_state(Platform::Win32);
             raw["settings"]["browserSearch"] = value.clone();
             let mut uid = || "u".to_string();

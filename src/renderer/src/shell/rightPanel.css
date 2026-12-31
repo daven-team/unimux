@@ -16,6 +16,8 @@
 .main[data-only-foot] .chat-pending { max-height: 45%; }
 .main[data-only-foot] .chat-view__blank ~ .chat-dock { margin-bottom: 0; }
 .main[data-only-foot] .chat-view:has(.chat-view__blank)::after { content: none; }
+/* No edge between the page and what stays under it: they are one view. */
+.app-body .right-panel-place.is-over-chat > .right-panel { border-bottom-width: 0; border-bottom-right-radius: 0; border-bottom-left-radius: 0; }
 .right-panel__head { container-type: inline-size; }
 /* What the content says in the head: a small grey word after the name, and "...". It takes the room that is left, so the buttons stand at the edge; a long word is cut before it takes the name away. */
 .right-panel__extra { display: flex; flex: 1 0 auto; align-items: center; min-width: 0; }

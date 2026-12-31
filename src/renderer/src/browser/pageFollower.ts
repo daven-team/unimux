@@ -34,9 +34,9 @@ export interface PlaceWorld<Still> {
   now(): number;
 }
 
-/** So many frames without a change, and nobody looks any more until something happens. */
-const QUIET_FRAMES = 12;
-/** One jump, and one more: a layout that settles. The third in a row is a motion. */
+/** So long without a change, and nobody looks any more until something happens: longer than anything in the app fades or slides. */
+const LOOK_MS = 250;
+/** One jump, and one more: a layout that settles. The third with no rest between them is a motion, however many frames a screen has in a second. */
 const JUMPS = 2;
 /** A picture that takes longer than this is not waited for. */
 export const STILL_MS = 150;
@@ -80,7 +80,8 @@ export class PageFollower<Still> {
   private lastLook = '';
   private lastRect = '';
   private changedAt = 0;
-  private quiet = 0;
+  private pokedAt = 0;
+  private movedAt = 0;
   private moves = 0;
   private stopFrame: (() => void) | null = null;
   private stopLinger: (() => void) | null = null;
@@ -94,7 +95,7 @@ export class PageFollower<Still> {
   /** Something may have moved it. */
   poke(): void {
     if (this.isOver) return;
-    this.quiet = 0;
+    this.pokedAt = this.world.now();
     this.stopFrame ??= this.world.frame(this.step);
   }
 
@@ -114,8 +115,8 @@ export class PageFollower<Still> {
     this.stopFrame = null;
     const seen = this.world.look();
     const isLooking = seen ? this.follow(seen) : this.leave();
-    this.quiet = isLooking ? this.quiet + 1 : QUIET_FRAMES;
-    if (this.quiet < QUIET_FRAMES || this.isWaiting(seen)) this.stopFrame ??= this.world.frame(this.step);
+    const isQuiet = !isLooking || this.world.now() - Math.max(this.changedAt, this.pokedAt) >= LOOK_MS;
+    if (!isQuiet || this.isWaiting(seen)) this.stopFrame ??= this.world.frame(this.step);
   };
 
   /** The picture stands there with nothing over it: the page comes back as soon as all is quiet. */
@@ -143,8 +144,10 @@ export class PageFollower<Still> {
     const lookKey = JSON.stringify([place, seen.isCovered, seen.isHeld]);
     const isFirst = this.lastRect === '';
     const hasMoved = !isFirst && rectKey !== this.lastRect;
-    this.moves = hasMoved ? this.moves + 1 : 0;
-    if (lookKey !== this.lastLook) { this.changedAt = this.world.now(); this.quiet = 0; }
+    const now = this.world.now();
+    if (now - this.movedAt >= QUIET_MS) this.moves = 0;
+    if (hasMoved) { this.moves += 1; this.movedAt = now; }
+    if (lookKey !== this.lastLook) this.changedAt = now;
     [this.lastRect, this.lastLook] = [rectKey, lookKey];
     const hasToWait = seen.isCovered || seen.isHeld;
 
@@ -163,10 +166,10 @@ export class PageFollower<Still> {
         this.freeze();
         break;
       case 'freezing':
-        if (!hasMoved && this.moves === 0 && same(rect, this.sent?.rect)) this.send(place);
+        if (same(rect, this.sent?.rect)) this.send(place);
         break;
       case 'frozen':
-        if (!hasToWait && this.world.now() - this.changedAt >= QUIET_MS) this.thaw(place);
+        if (!hasToWait && now - this.changedAt >= QUIET_MS) this.thaw(place);
         break;
     }
     return true;
@@ -189,7 +192,12 @@ export class PageFollower<Still> {
     const turn = ++this.turn;
     let isDone = false;
     const done = (still: Still | null): void => {
-      if (isDone || turn !== this.turn) return;
+      if (turn !== this.turn) return;
+      if (isDone) {
+        // It came late, and the page is still away: better than an empty place.
+        if (still) this.world.show(still);
+        return;
+      }
       isDone = true;
       this.stopDeadline?.();
       this.world.show(still);
@@ -208,6 +216,7 @@ export class PageFollower<Still> {
   private thaw(place: Omit<BrowserPlace, 'threadId'>): void {
     this.phase = 'live';
     this.moves = 0;
+    this.turn += 1;
     this.send(place);
     this.stopLinger = this.world.later(() => this.world.show(null), LINGER_MS);
   }

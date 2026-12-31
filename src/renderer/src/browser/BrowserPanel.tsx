@@ -1,12 +1,13 @@
 // The browser beside a chat, in its tab of the right panel (shared/rightPanel.ts): the tabs, the address, the page and the bar that says
 // who has it. Behind the switch `agentBrowser`: without it no chat has this tab, so none of this is loaded. In the big view
 // (`frameNow().foot`) it lies over the messages, and the message field of the chat stays free under it.
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 import type { BrowserTab, BrowserView } from '../../../shared/browser';
 import { outsideAddress, siteOf } from '../../../shared/browserAddress';
 import type { MessageKey } from '../../../shared/i18n';
 import { useThread } from '../agent/threadIndex';
+import { visibleText } from '../dashboard/scriptText';
 import { useI18n } from '../i18n';
 import { closeRight, growBrowser, shrinkBrowser, useFrame, useRightPanel } from '../shell/rightPanelStore';
 import { toast } from '../store';
@@ -58,13 +59,22 @@ function ChatBrowser({ threadId }: { threadId: string }) {
   const isLocked = view.holder === 'agent' || view.holder === 'asked';
   useEffect(() => { if (isLocked) setNew(false); }, [isLocked, view.current]);
 
+  // The button that was pressed is gone: its counterpart has the focus, not the X.
+  const size = useRef<HTMLButtonElement>(null);
+  const wasBig = useRef(isBig);
+  useLayoutEffect(() => {
+    if (wasBig.current === isBig) return;
+    wasBig.current = isBig;
+    if (!document.activeElement || document.activeElement === document.body) size.current?.focus({ preventScroll: true });
+  }, [isBig]);
+
   const quiet = (work: Promise<unknown>): void => void work.catch(() => undefined);
   const go = (to: 'back' | 'forward' | 'reload' | 'stop') => quiet(api.go(threadId, to));
   const open = async (url: string): Promise<void> => {
     noteBrowser(await api.open(threadId, url, isNew));
     setNew(false);
   };
-  const nameOf = (one: BrowserTab): string => one.title.trim() || siteOf(one.url) || tr('Nowa karta');
+  const nameOf = (one: BrowserTab): string => visibleText(one.title).trim() || siteOf(one.url) || tr('Nowa karta');
   const addTab = () => {
     if (view.tabs.length >= MAX_TABS) return toast(tr('Czat może mieć najwyżej {count} otwartych stron.', { count: MAX_TABS }));
     setNew(true);
@@ -122,8 +132,8 @@ function ChatBrowser({ threadId }: { threadId: string }) {
         {isBig && !isEmpty && add}
         <span className="right-panel__space" />
         {isBig
-          ? <Button size="sm" icon="chat" variant={hasNews ? 'primary' : 'secondary'} title={hasNews ? tr('Nowa wiadomość w czacie') : undefined} aria-label={hasNews ? `${tr('Wróć do czatu')}, ${tr('Nowa wiadomość w czacie')}` : undefined} testId="browser-to-chat" onClick={shrinkBrowser}>{tr('Wróć do czatu')}</Button>
-          : <IconButton icon="width" size="sm" label={tr('Większy')} testId="browser-grow" onClick={growBrowser} />}
+          ? <Button ref={size} size="sm" icon="chat" variant={hasNews ? 'primary' : 'secondary'} title={hasNews ? tr('Nowa wiadomość w czacie') : undefined} aria-label={hasNews ? `${tr('Wróć do czatu')}, ${tr('Nowa wiadomość w czacie')}` : undefined} testId="browser-to-chat" onClick={shrinkBrowser}>{tr('Wróć do czatu')}</Button>
+          : <IconButton ref={size} icon="width" size="sm" label={tr('Większy')} testId="browser-grow" onClick={growBrowser} />}
         <MoreButton items={more} size="sm" testId="right-panel-more" />
       </>, head)}
       {!isEmpty && (
@@ -140,7 +150,8 @@ function ChatBrowser({ threadId }: { threadId: string }) {
         </div>
       )}
       {isEmpty ? (
-        <EmptyState className="browser-empty" icon="globe" title={tr('Przeglądarka')} description={tr('Możesz też poprosić agenta, żeby coś tu otworzył.')} actions={field('lg')} testId="browser-empty" />
+        <EmptyState className="browser-empty" icon="globe" title={tr('Przeglądarka')} testId="browser-empty"
+          description={<>{field('lg')}<span className="browser-empty__more">{tr('Możesz też poprosić agenta, żeby coś tu otworzył.')}</span></>} />
       ) : !tab ? (
         <EmptyState className="browser-empty" icon="globe" description={tr('Możesz też poprosić agenta, żeby coś tu otworzył.')} />
       ) : tab.hasFailed ? (
