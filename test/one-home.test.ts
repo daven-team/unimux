@@ -2,13 +2,14 @@
 import { describe, expect, it } from 'vitest';
 import { HOME_TOOLS, isSteadyTab, rightView, tabsFor, type RightWork } from '../src/shared/rightPanel';
 
-const work: RightWork = { tools: true, chat: false, sql: false, team: false, library: true };
+const work: RightWork = { tools: true, chat: false, browser: false, sql: false, team: false, library: true };
 const TOOLS = ['files', 'git', 'db', 'ssh', 'monitor'];
 
 describe('the home of the tools', () => {
   it.each([
     ['nothing special', {}, [...TOOLS, 'library']],
     ['a chat', { chat: true }, [...TOOLS, 'library', 'agent']],
+    ['a chat with a browser', { chat: true, browser: true }, [...TOOLS, 'library', 'agent', 'browser']],
     ['tasks of the team', { team: true }, [...TOOLS, 'library', 'team']],
     ['an SQL editor over a chat', { chat: true, sql: true }, [...TOOLS, 'library', 'agent', 'history']],
     ['an SQL editor beside tasks', { team: true, sql: true }, [...TOOLS, 'library', 'team', 'history']],

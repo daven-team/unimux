@@ -2,7 +2,7 @@
 // projects and their grids), on the right what they work with, so every tool is a tab here. Which tabs the work in front has,
 // and which of them and which detail show. Pure; the state is kept by shell/rightPanelStore.ts.
 
-export type RightTab = 'agent' | HomeTool | 'history' | 'library' | 'team';
+export type RightTab = 'agent' | 'browser' | HomeTool | 'history' | 'library' | 'team';
 export type RightDetailKind = 'dbValue' | 'dbConnection' | 'redisKey' | 'sshHost' | 'sshKey' | 'sshIdentity' | 'sshKnownHosts' | 'aside';
 /** A thing that is new is made in the work, in a tab of the strip (shell/formRegistry.tsx). */
 export type NewFormKind = 'dbConnection' | 'sshHost' | 'sshKey' | 'sshIdentity';
@@ -22,6 +22,8 @@ export interface RightWork {
   tools: boolean;
   /** A chat of Agent mode is open, also behind a file or a table. */
   chat: boolean;
+  /** The browser exists here (its switch is on), and a chat is open to have one. */
+  browser: boolean;
   /** An SQL editor is in front. */
   sql: boolean;
   /** The team of the grid has a task or a message. */
@@ -40,10 +42,10 @@ const STEADY_TABS: readonly RightTab[] = [...HOME_TOOLS, 'library'];
 export const isSteadyTab = (tab: RightTab): boolean => STEADY_TABS.includes(tab);
 
 /** The tabs of the work in front, in the order of their icons at the right edge. What only some work has stands after the rest, so no icon ever moves. */
-export function tabsFor({ tools, chat, sql, team, library }: RightWork): RightTab[] {
+export function tabsFor({ tools, chat, browser, sql, team, library }: RightWork): RightTab[] {
   return [
     ...(tools ? HOME_TOOLS : []), ...(library ? ['library' as const] : []),
-    ...(chat ? ['agent' as const] : []), ...(team ? ['team' as const] : []), ...(sql ? ['history' as const] : []),
+    ...(chat ? ['agent' as const] : []), ...(browser ? ['browser' as const] : []), ...(team ? ['team' as const] : []), ...(sql ? ['history' as const] : []),
   ];
 }
 
@@ -56,10 +58,12 @@ export interface RightState {
   details: Readonly<Record<string, RightDetail>>;
   /** The user put the panel away with all it holds; its button brings it back as it was. */
   isHidden?: boolean;
+  /** It was opened with nothing chosen: beside a chat it offers what can be opened here (shell/RightStart.tsx). */
+  isStart?: boolean;
 }
 
 export function openTab(state: RightState, tab: RightTab): RightState {
-  return tab === 'library' ? { ...state, tab: null, library: true } : { ...state, tab };
+  return tab === 'library' ? { ...state, tab: null, library: true, isStart: false } : { ...state, tab, isStart: false };
 }
 
 export function showDetail(state: RightState, detail: RightDetail): RightState {
@@ -74,13 +78,15 @@ export function closeDetail(state: RightState, owner: string): RightState {
 
 /** Closes the tabs; a detail is asked about and closed before (`closeDetail`). */
 export function closeTabs(state: RightState): RightState {
-  return { ...state, tab: null, library: false };
+  return { ...state, tab: null, library: false, isStart: false };
 }
 
 export interface RightView {
   tabs: RightTab[];
   tab: RightTab | null;
   detail: RightDetail | null;
+  /** Nothing is open in it, and it says what could be. */
+  isStart: boolean;
   /** Not while a page is in front, nor once it was put away: then the panel steps aside with what it holds. */
   isOpen: boolean;
 }
@@ -90,9 +96,10 @@ export interface RightView {
  * beside which the user called the panel back, for as long as that page is open: there it has the Library alone.
  */
 export function rightView(state: RightState, work: RightWork, workKey: string, page: string | null, pageRight: string | null): RightView {
-  if (page !== null && pageRight === page && work.library) return { tabs: ['library'], tab: 'library', detail: null, isOpen: true };
+  if (page !== null && pageRight === page && work.library) return { tabs: ['library'], tab: 'library', detail: null, isStart: false, isOpen: true };
   const tabs = tabsFor(work);
   const tab = state.tab !== null && tabs.includes(state.tab) ? state.tab : state.library && tabs.includes('library') ? 'library' : null;
   const detail = state.details[workKey] ?? state.details[ANY_WORK] ?? null;
-  return { tabs, tab, detail, isOpen: page === null && !state.isHidden && (tab !== null || detail !== null) };
+  const isStart = state.isStart === true && work.chat && tab === null && detail === null;
+  return { tabs, tab, detail, isStart, isOpen: page === null && !state.isHidden && (tab !== null || detail !== null || isStart) };
 }

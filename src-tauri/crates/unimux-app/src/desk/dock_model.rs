@@ -15,6 +15,7 @@ use unimux_chat::{AskKind, ChatThread, FailKind, Standstill, ThreadId, ThreadSta
 use unimux_core::i18n::translate;
 use unimux_platform::screen::Monitor;
 
+use super::island_model::tomorrow;
 use super::life::{Kind, Spotted};
 use super::place;
 use super::service::{Agent, Deed, Facts};
@@ -40,6 +41,7 @@ const FIRST_MOST_MS: i64 = 12_000;
 const GOODBYE_MS: i64 = 4_000;
 /// The dock the user has just asked for stays so long over a window, so they see where it goes.
 const ASKED_MS: i64 = 5_000;
+const HOUR_MS: i64 = 3_600_000;
 
 /// An agent that has something on the dock: its chats, and those it started as copies of itself that wait for the user.
 struct Group<'a> {
@@ -250,7 +252,9 @@ enum Choice {
     Pin(String),
     Unpin(String),
     Open(String),
-    Hide,
+    HideHour,
+    HideDay,
+    Off,
     Settings,
 }
 
@@ -289,8 +293,8 @@ pub struct Dock {
     was_off: bool,
     is_asked: bool,
     asked: Option<i64>,
-    goodbye: Option<i64>,
-    waits: bool,
+    /// Until when it says where it went, and what.
+    goodbye: Option<(i64, &'static str)>,
     due: Option<i64>,
     deeds: Vec<Deed>,
 }
@@ -298,22 +302,25 @@ pub struct Dock {
 impl Dock {
     /// `None`: no dock.
     pub fn view(&mut self, facts: &Facts, spot: Spotted) -> Option<DockView> {
-        (self.due, self.waits) = (None, false);
+        self.due = None;
         self.remember(facts);
         if !spot.shown {
             // Nothing says any more that the pointer left it, that its button is up or that its menu closed.
             (self.over, self.left, self.is_dragged, self.pulled) = (None, None, false, None);
             self.menu.clear();
         }
-        let choice = &facts.behaviour.dock;
-        self.is_asked |= choice.on && self.was_off;
-        self.was_off = !choice.on;
-        if choice.on {
+        let is_on = is_on(facts);
+        self.is_asked |= is_on && self.was_off;
+        self.was_off = !is_on;
+        if is_on {
             self.goodbye = None;
         }
-        if let Some(until) = self.goodbye.filter(|until| facts.now < *until) {
+        if facts.behaviour.dock.on && !is_on {
+            self.ask_again(facts.behaviour.dock.hidden_until);
+        }
+        if let Some((until, key)) = self.goodbye.filter(|(until, _)| facts.now < *until) {
             self.ask_again(until);
-            let text = say(facts, "Dok jest ukryty. Pokażesz go w menu Widok.");
+            let text = say(facts, key);
             return Some(DockView { note: Some(Note { text, hide: None, alone: true }), ..empty(facts) });
         }
         let groups = groups(facts);
@@ -326,16 +333,11 @@ impl Dock {
         }
         self.open = open;
         let pins = pins_of(facts, &groups);
-        if !choice.on || !has_face(&groups, &pins) && !self.has_visitor(facts.now) {
+        if !is_on || !has_face(&groups, &pins) && !self.has_visitor(facts.now) {
             (self.all, self.seated, self.tuck) = (Vec::new(), Vec::new(), Tuck::New);
             return None;
         }
-        // The first time it comes while the user is elsewhere, never into their work here.
         let is_first = !facts.behaviour.dock_notice_seen && self.first.is_none();
-        self.waits = is_first;
-        if is_first && facts.is_in_front && !self.is_asked {
-            return None;
-        }
         if is_first && spot.shown {
             self.first = Some(facts.now + FIRST_MS);
             self.first_most = facts.now + FIRST_MOST_MS;
@@ -362,7 +364,7 @@ impl Dock {
         let mut view = self.compose(facts, &groups);
         view.note = has_note.then(|| Note {
             text: say(facts, "Twoi agenci są też tutaj"),
-            hide: Some(say(facts, "Ukryj dok")),
+            hide: Some(say(facts, "Wyłącz dok")),
             alone: false,
         });
         view.tucked = matches!(self.tuck, Tuck::In | Tuck::Leaving { .. });
@@ -384,14 +386,9 @@ impl Dock {
         self.is_asked = true;
     }
 
-    /// They do just now, or it says where it went: it is there also where unimux has the display.
+    /// They do just now, or it says where it went.
     pub fn is_looked_for(&self) -> bool {
         self.is_asked || self.asked.is_some() || self.goodbye.is_some()
-    }
-
-    /// The first time waits for the user to go elsewhere: the windows of other programs are watched for that.
-    pub fn waits(&self) -> bool {
-        self.waits
     }
 
     /// When the last view would be another one without anything happening.
@@ -406,7 +403,7 @@ impl Dock {
 
     /// The dock is switched off, and its last words still stand there.
     pub fn says_goodbye(&self, now: i64) -> bool {
-        self.goodbye.is_some_and(|until| now < until)
+        self.goodbye.is_some_and(|(until, _)| now < until)
     }
 
     /// Where it is: where the user chose, or under the pointer that drags it.
@@ -620,11 +617,11 @@ impl Dock {
 
     /// What the user did there.
     pub fn act(&mut self, facts: &Facts, word: DockWord) -> Option<Deed> {
-        if !matches!(word, DockWord::Ready | DockWord::Hover { .. }) {
+        if !matches!(word, DockWord::Ready | DockWord::Tip { .. } | DockWord::Hover { .. }) {
             self.end_note(facts.now);
         }
         match word {
-            DockWord::Ready => None,
+            DockWord::Ready | DockWord::Tip { .. } => None,
             DockWord::Hover { on } => {
                 (self.over, self.left) = if on { (Some(facts.now), None) } else { (None, Some(facts.now)) };
                 None
@@ -650,18 +647,27 @@ impl Dock {
                 let line = || (Choice::Line, String::new());
                 let row = |choice, text| (choice, say(facts, text));
                 let agent = key.filter(|key| agent_of(facts, key).is_some());
+                let away = || {
+                    [
+                        row(Choice::HideHour, "Ukryj na godzinę"),
+                        row(Choice::HideDay, "Ukryj do jutra"),
+                        row(Choice::Off, "Wyłącz dok"),
+                        line(),
+                        row(Choice::Settings, "Ustawienia"),
+                    ]
+                };
                 let rows = match agent {
                     Some(key) => {
                         let is_pinned = self.all.iter().any(|held| held.key == key && held.is_pinned);
-                        vec![
+                        let own = [
                             row(Choice::Main(key.clone()), "Otwórz w głównym oknie"),
                             row(Choice::NewChat(key.clone()), "Nowy czat"),
-                            line(),
                             if is_pinned { row(Choice::Unpin(key), "Usuń z doku") } else { row(Choice::Pin(key), "Przypnij") },
-                            row(Choice::Hide, "Ukryj dok"),
-                        ]
+                            line(),
+                        ];
+                        own.into_iter().chain(away()).collect()
                     }
-                    None => vec![row(Choice::Hide, "Ukryj dok"), row(Choice::Settings, "Ustawienia")],
+                    None => away().into(),
                 };
                 self.open_menu(rows)
             }
@@ -682,7 +688,7 @@ impl Dock {
                 self.is_dragged = true;
                 Some(Deed::Drag)
             }
-            DockWord::Hide => Some(self.hide(facts)),
+            DockWord::Hide => Some(self.off(facts)),
         }
     }
 
@@ -730,7 +736,9 @@ impl Dock {
                 }
                 Some(self.pin(pins))
             }
-            Choice::Hide => Some(self.hide(facts)),
+            Choice::HideHour => Some(self.hide(facts, facts.now + HOUR_MS)),
+            Choice::HideDay => Some(self.hide(facts, tomorrow(facts.now))),
+            Choice::Off => Some(self.off(facts)),
             Choice::Settings => Some(Deed::Main(NoticeTarget::Settings { row: "dock".into() })),
         }
     }
@@ -792,10 +800,27 @@ impl Dock {
         Deed::Behave(json!({ "dock": { "pins": pins } }))
     }
 
-    fn hide(&mut self, facts: &Facts) -> Deed {
-        *self = Dock { goodbye: Some(facts.now + GOODBYE_MS), shown: std::mem::take(&mut self.shown), ..Dock::default() };
-        Deed::Behave(json!({ "dock": { "on": false }, "dockNoticeSeen": true }))
+    fn says(&mut self, facts: &Facts, goodbye: &'static str) {
+        let goodbye = Some((facts.now + GOODBYE_MS, goodbye));
+        *self = Dock { goodbye, shown: std::mem::take(&mut self.shown), was_off: true, ..Dock::default() };
     }
+
+    fn off(&mut self, facts: &Facts) -> Deed {
+        self.says(facts, "Dok jest wyłączony. Włączysz go w menu Widok.");
+        Deed::Behave(json!({ "dock": { "on": false, "hiddenUntil": null }, "dockNoticeSeen": true }))
+    }
+
+    /// It comes back by itself then.
+    fn hide(&mut self, facts: &Facts, until: i64) -> Deed {
+        self.says(facts, "Dok jest ukryty. Wcześniej pokażesz go w menu Widok.");
+        Deed::Behave(json!({ "dock": { "hiddenUntil": until }, "dockNoticeSeen": true }))
+    }
+}
+
+/// The user wants it, and did not hide it for a while.
+pub fn is_on(facts: &Facts) -> bool {
+    let choice = &facts.behaviour.dock;
+    choice.on && choice.hidden_until <= facts.now
 }
 
 /// The seat of the chat that is open beside the dock: that of its agent, or the plus while an agent is still to be chosen.

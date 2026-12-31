@@ -60,6 +60,12 @@ fn expected(speech: &Speech) -> Vec<Ours> {
     tags.into_iter().map(ours).collect::<Option<_>>().unwrap_or_default()
 }
 
+/// The code of the language the user speaks most: the chosen one, else the first of the system that is one of ours.
+pub fn main_language(speech: &Speech) -> Option<&'static str> {
+    let chosen = (speech.language != AUTO).then_some(&speech.language);
+    chosen.into_iter().chain(&speech.system).find_map(|tag| ours(tag)).map(|(code, ..)| *code)
+}
+
 /// Whether the model may be kept from the letters that no language of ours has.
 pub fn is_masked(speech: &Speech) -> bool {
     !expected(speech).is_empty()

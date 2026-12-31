@@ -18,14 +18,14 @@ const EXACT = {
   // accounts
   'accounts:dismissNotice': 'A1', 'accounts:remove': 'A1', 'accounts:removeCodex': 'A1',
   'accounts:makeMain': 'A2', 'accounts:makeMainCodex': 'A2', 'accounts:swapPending': 'A2', 'accounts:clearSwapPending': 'A2', 'accounts:adoptCopy': 'A2',
-  'accounts:acceptSwitch': 'A5', 'accounts:dismissSwitch': 'A5', 'accounts:switchBest': 'A5',
+  'accounts:acceptSwitch': 'A5', 'accounts:dismissSwitch': 'A5', 'accounts:switchBest': 'A5', 'accounts:useGroup': 'A5',
   'auth:start': 'A4', 'auth:cancel': 'A4',
   'usage:get': 'A5', 'usage:refresh': 'A5',
   // agents
   'agents:prompt': 'H6', 'agents:prompt:done': 'H6',
   'cli:status': 'H3', 'cli:recheck': 'H3', 'cli:openDocs': 'H3',
   'codex:bind': 'H4', 'context:get': 'H4', 'sessions:list': 'H4',
-  'conv:search': 'H5', 'conv:transcript': 'H5', 'conv:export': 'H5',
+  'conv:search': 'H5', 'conv:transcript': 'H5', 'conv:export': 'H5', 'conv:prompts': 'H5',
   'install:start': 'H6', 'install:cancel': 'H6', 'install:current': 'H6', 'install:options': 'H6',
   // MCP and automation
   'mcp:info': 'M1', 'mcp:retry': 'M1', 'automation:execute': 'M3',
@@ -36,7 +36,7 @@ const EXACT = {
   'cell:draft': 'W7', 'cell:entered': 'W7', 'cell:interrupted': 'W7', 'cell:signals': 'W7',
   // files
   'fs:listProjectDirectory': 'G5', 'fs:listProjectDirectories': 'G5', 'fs:listProjectDirectoryBatch': 'G5',
-  'fs:readProjectFile': 'G5', 'fs:statProjectFile': 'G5', 'fs:writeProjectFile': 'G5',
+  'fs:readProjectFile': 'G5', 'fs:statProjectFile': 'G5', 'fs:cellFiles': 'G5', 'fs:writeProjectFile': 'G5',
   'fs:createEntry': 'G6', 'fs:deleteEntries': 'G6', 'fs:renameEntry': 'G6', 'fs:transfer': 'G6', 'fs:cancelOp': 'G6',
   'fs:searchProject': 'G7', 'fs:replaceInProject': 'G7',
   'fs:exists': 'G8', 'fs:pathKinds': 'G8', 'changelog:get': 'G8', 'monitor:sample': 'G8', 'monitor:kill': 'G8',
@@ -80,7 +80,7 @@ const PREFIXES = [
   // 1.3.0: speaking with an agent and the picture of the screen, both for the message of a chat
   ['voice:', 'H4'], ['screen:', 'W5'],
   // 1.3.0: the windows on the desktop
-  ['desk:', 'W5'], ['behaviour:', 'W5'], ['computer:', 'W5'], ['control:', 'W5'],
+  ['desk:', 'W5'], ['behaviour:', 'W5'], ['computer:', 'W5'], ['control:', 'W5'], ['browser:', 'W5'],
 ];
 
 /** Ports of the bridge (`port:<kind>`, mc_port_attach) and the events the check build cannot emit yet. */
@@ -121,6 +121,7 @@ export const formatBlocked = (groups) => groups.map((g) => `${g.owner} (${g.comm
  */
 export const SCRIPT_PACKAGES = {
   'verify-accounts-ui.mjs': ['A1', 'A2', 'A5'],
+  'verify-account-groups-ui.mjs': ['A2', 'A5'],
   'verify-auto-switch-ui.mjs': ['A2', 'A5'],
   'verify-caption.mjs': ['W1', 'W5'],
   'verify-limits-ui.mjs': ['A5'],

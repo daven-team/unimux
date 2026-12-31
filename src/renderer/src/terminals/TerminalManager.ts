@@ -3,7 +3,7 @@
 import { FitAddon } from '@xterm/addon-fit';
 import { Unicode11Addon } from '@xterm/addon-unicode11';
 import { WebglAddon } from '@xterm/addon-webgl';
-import { Terminal } from '@xterm/xterm';
+import { Terminal, type ILink, type IMarker } from '@xterm/xterm';
 import '@xterm/xterm/css/xterm.css';
 import { unpackHostMessage, type HostToRenderer, type HostToRendererPort, type RendererToHost } from '../../../shared/ipc';
 import { PtyFrameDecoder } from '../../../shared/ptyFrames';
@@ -21,6 +21,8 @@ import type { SshStatsRun } from '../../../shared/sshBar';
 import { EMPTY_CWD, parseOsc7, parseOsc99, trackOsc7, trackOsc99, type CwdTrack } from '../../../shared/remoteCwd';
 import { inputModesOff, isMouseReport, MouseFloodGuard, terminalModeReset } from '../../../shared/termReset';
 import { encodeWin32Key } from '../../../shared/win32input';
+import { CommandMarks } from './commandMarks';
+import { folderAt, linksAt, pathsAt, recentLinks, recentPaths } from './terminalAddresses';
 import { mayAnswer, permissionAsk, permissionKeys, showsCommand, type PermissionAnswer, type PermissionCellState } from '../../../shared/permissionAction';
 import { tr } from '../i18n';
 import { confirmTerminalLink } from '../terminalLinks';
@@ -31,6 +33,7 @@ import { webviewEngine } from '../platform';
 import { finalReplaySize, replaySegments, writeReplaySegments, type ReplaySize } from '../../../shared/replay';
 import { cursorOffset, reflowedCursor, type WrapBuffer } from '../../../shared/cursorReflow';
 import { coalesceViewportSync, type ViewportUnsync } from '../../../shared/viewportSync';
+import { spareAbove } from '../../../shared/cellBox';
 import { snapCharWidth } from '../../../shared/cellWidth';
 import { asksOnScreen, codexShows, promptLine, type PromptLine, type PromptScreen } from '../../../shared/promptLine';
 import { AGENT_START_OSC, AGENT_START_PAYLOAD, showsLaunchLine, StartWatch, type StartScreen } from '../../../shared/startScreen';
@@ -40,6 +43,8 @@ import { RestartMute } from '../../../shared/restartMute';
 import type { SshTheme } from '../../../shared/sshThemes';
 import type { ThemeName } from '../../../shared/appearance';
 import { currentTheme, onThemeChange } from '../theme/theme';
+import { moveTo, pressAt, steadyReport, type Press } from '../../../shared/steadyClick';
+import { CLIPBOARD_AFTER_USE_MS, clipboardText, startsInAlternateScreen } from '../../../shared/terminalClipboard';
 import { groundOf, groundReport, terminalLook, type TerminalLook } from './terminalLook';
 
 /** Time one frame may spend fitting terminals to resized cells (see TerminalManager.runFits). */
@@ -49,6 +54,8 @@ const TRICKLE_ACK_MS = 100;
 const TRICKLE_ACK_BYTES = 64 * 1024;
 /** Window size changes closer together than this are a drag of the window edge (see the constructor). */
 const WINDOW_DRAG_MS = 150;
+/** Between the two sizes that make a program draw its whole screen again (see redraw). */
+const REDRAW_MS = 120;
 /** The focused terminal's cursor stops blinking after this long without a key, a paste or output (every blink is a redraw). */
 const CURSOR_IDLE_MS = 30_000;
 
@@ -76,6 +83,8 @@ interface Entry {
   typedAt?: number;
   /** That key was Enter. */
   typedEnter?: boolean;
+  /** performance.now() of the last key or mouse button of the user in this terminal (a program may write the clipboard then). */
+  usedAt?: number;
   /** 1.3.0: the window does not know yet what the CLI does (see awaitSignals); its hooks are held meanwhile. */
   unknown?: boolean;
   held?: Array<{ event: HookEvent; info?: HookInfo }>;
@@ -127,6 +136,17 @@ interface Entry {
   fitBox?: string;
   /** >0 while replayed history is being parsed: terminal query replies must not reach the pty. */
   replaying: number;
+  /** The commands of the shell in it: jumping between them, copying what the last one printed. */
+  commands: CommandMarks;
+  /** The last press of the left button: one that moved on selected something and opens no link. */
+  press?: Press;
+  isPressed?: boolean;
+  /** The last line there was when the user scrolled up from the end, and how many came since (see checkEnd). */
+  leftAt?: IMarker;
+  linesBelow?: number | null;
+  scrollTimer?: number;
+  /** The terminal had the keyboard before that press. */
+  hadKeyboard?: boolean;
   /** 1.0.7: the prompt marks seen in the replay being parsed (the last one, a C among them, the prompts), see replayedMarks. */
   replayMarks: { last: ShellMarkKind; sawStart: boolean; prompts: number } | null;
   /** A fit asked for during a replay: it runs once the replay is parsed (a fit in between would parse it at the wrong size). */
@@ -159,6 +179,16 @@ interface Entry {
 }
 
 /** What SSH terminals get on top (the command autocomplete, sshAutocomplete.ts): a look at every key first, and a dispose. */
+/** So often at most a terminal looks whether it is at its end. */
+const SCROLL_CHECK_MS = 100;
+
+/** A file that a terminal names, with the line it names. */
+export interface CellFile { path: string; line: number | null }
+export interface CellFiles {
+  find(cellId: string, texts: string[], from?: string): Promise<Array<CellFile | null>>;
+  open(cellId: string, file: CellFile): void;
+}
+
 /**
  * The pty port: a MessagePort in Electron 1.1.4; in the Tauri build (1.2.0) the bridge's port object (bridge/ptyPort.ts),
  * which calls onmessage synchronously with binary frames (Uint8Array, decoded here by PtyFrameDecoder).
@@ -199,6 +229,9 @@ export interface EnsureOptions {
   rows?: number;
 }
 
+/** The keys unimux presses by itself, as a terminal without key events sends them. */
+const PLAIN_KEYS = { Escape: '\x1b', Backspace: '\x7f', ArrowUp: '\x1b[A', ArrowDown: '\x1b[B', Enter: '\r' } as const;
+
 class TerminalManager {
   private entries = new Map<string, Entry>();
   /** Part of every permission answer token: a token of an earlier page (before a reload) never matches. */
@@ -211,6 +244,8 @@ class TerminalManager {
   /** The first terminal output of this window was reported for startup.log. */
   private firstOutput = false;
   private pending = new Map<string, Array<{ data: string; replay: boolean; sizes?: ReplaySize[] }>>();
+  /** Terminals whose `pending` had to lose its start: they ask the host for the replay instead, which knows the modes. */
+  private cutPending = new Set<string>();
   private exited = new Set<string>();
   private disposed = new Set<string>();
   private statusListeners = new Set<StatusListener>();
@@ -265,6 +300,7 @@ class TerminalManager {
     window.addEventListener('focus', environment);
     window.addEventListener('blur', environment);
     onWindowShown((shown) => { this.setWindowShown(shown); environment(); });
+    this.watchScale();
     onThemeChange(() => this.repaintAll());
     // A shown terminal on the DOM renderer (the pool was short, or its context was lost) asks again once a second; the
     // plan itself limits how often a context moves between cells on screen. Without terminals there is nothing to release,
@@ -323,6 +359,7 @@ class TerminalManager {
       if (!e.attachedTo) continue; // a parked one resumes when attached
       this.repaint(e);
       this.refit(e);
+      this.scrolled(e);
       e.unsyncViewport?.resume();
     }
     this.balanceWebgl();
@@ -418,11 +455,11 @@ class TerminalManager {
       }
       const q = this.pending.get(m.id) ?? [];
       this.ack(m); // queued output is bounded below, so the host need not wait for it
-      if (m.t === 'replay') q.length = 0;
+      if (m.t === 'replay') { q.length = 0; this.cutPending.delete(m.id); }
       q.push(m.t === 'replay' ? { data: m.data, replay: true, sizes: m.sizes } : { data: m.data, replay: false });
       // Bound memory for busy cells that are never shown: keep roughly the newest PENDING_OUTPUT_CHARS.
       let size = q.reduce((n, x) => n + x.data.length, 0);
-      while (size > PENDING_OUTPUT_CHARS && q.length > 1) size -= q.shift()!.data.length;
+      while (size > PENDING_OUTPUT_CHARS && q.length > 1) { size -= q.shift()!.data.length; this.cutPending.add(m.id); }
       this.pending.set(m.id, q);
       return;
     }
@@ -498,9 +535,21 @@ class TerminalManager {
         e.refitAfterReplay = false;
         if (this.fitHolds > 0) this.heldFits.add(e); else this.refit(e);
       }
+      if (startsInAlternateScreen(data) && this.inAlternate(e)) this.redraw(e);
       // The theme may have changed while the history was read, or before this window had the terminal.
       if (e.followsGround) this.tellGround(e);
     });
+  }
+
+  /** Makes a full-screen program draw its whole screen again: one row less for a moment (a size that stays the same says nothing). */
+  private redraw(e: Entry): void {
+    if (e.term.rows < 3) return;
+    const resize = (rows: number) => {
+      e.tracker.environment(performance.now());
+      this.post({ t: 'resize', id: e.id, cols: e.term.cols, rows });
+    };
+    resize(e.term.rows - 1);
+    setTimeout(() => { if (this.entries.get(e.id) === e) resize(e.term.rows); }, REDRAW_MS);
   }
 
   has(cellId: string): boolean {
@@ -676,9 +725,15 @@ class TerminalManager {
     this.staging.appendChild(host);
 
     const look = terminalLook(currentTheme());
+    const openLink = (event: MouseEvent, address: string) => {
+      event.preventDefault();
+      if (entry.press) moveTo(entry.press, event.clientX, event.clientY);
+      if (entry.press?.hasMoved) return;
+      void confirmTerminalLink(address);
+    };
     const term = new Terminal({
       theme: look.colors,
-      linkHandler: { activate: (event, address) => { event.preventDefault(); void confirmTerminalLink(address); } },
+      linkHandler: { activate: openLink },
       fontFamily: FONT,
       fontSize: opts.fontSize,
       lineHeight: 1.1,
@@ -690,6 +745,8 @@ class TerminalManager {
       ...(window.mc.platform === 'win32' && opts.remote !== true ? { windowsPty: { backend: 'conpty' as const, buildNumber: this.buildNumber || 26100 }, reflowCursorLine: true } : {}),
       ...(opts.cols && opts.rows ? { cols: opts.cols, rows: opts.rows } : {}),
       rightClickSelectsWord: false,
+      // A program that takes the mouse gets the drags too: Shift, on a Mac Option, selects in the terminal instead.
+      macOptionClickForcesSelection: true,
       drawBoldTextInBrightColors: false,
       minimumContrastRatio: look.contrast,
     });
@@ -697,6 +754,9 @@ class TerminalManager {
     term.loadAddon(fit);
     term.loadAddon(new Unicode11Addon());
     term.unicode.activeVersion = '11';
+    // After xterm's own links (OSC 8), which win where both see one.
+    term.registerLinkProvider({ provideLinks: (row, found) => found(linksAt(term, row).map(({ url, range }) => ({ text: url, range, activate: (event) => openLink(event, url) }))) });
+    if (opts.remote !== true) term.registerLinkProvider({ provideLinks: (row, found) => void this.fileLinks(entry, row).then(found) });
     term.open(host);
     // Measured and opened: from now on it waits out of the layout until a cell shows it.
     this.parking.appendChild(host);
@@ -706,7 +766,7 @@ class TerminalManager {
 
     const entry: Entry = {
       id: cellId, term, fit, look, webgl: null, shownAt: 0, createdAt: performance.now(), outputAt: undefined, webglChangedAt: undefined, webglBlockedUntil: undefined, webglGl: null, webglGrantedAt: -Infinity, webglLosses: 0, host, tracker: new StatusTracker(), win32: false, agent: opts.agent,
-      codex: opts.codex === true, approximate: opts.approximate === true, idleMs: opts.idleMs, scanner: new FailureScanner(), guard: new MouseFloodGuard(), infer: new AgentInference(window.mc.platform === 'win32' && opts.remote !== true), attachedTo: null, resizeObs: null, replaying: 0, replayMarks: null, refitAfterReplay: false, ptyLive: false, lastSize: { cols: term.cols, rows: term.rows },
+      codex: opts.codex === true, approximate: opts.approximate === true, idleMs: opts.idleMs, scanner: new FailureScanner(), guard: new MouseFloodGuard(), commands: new CommandMarks(term), infer: new AgentInference(window.mc.platform === 'win32' && opts.remote !== true), attachedTo: null, resizeObs: null, replaying: 0, replayMarks: null, refitAfterReplay: false, ptyLive: false, lastSize: { cols: term.cols, rows: term.rows },
       parkedSelection: null, applySelection: null, remote: opts.remote === true, addon: null, askEpoch: 0,
       // No scrollbar syncs (and no frames for them) while nobody sees it: a minimized window or a terminal parked off any cell
       // (`entry` is read at sync time, after it is built). attach() and setWindowShown resume it.
@@ -715,6 +775,8 @@ class TerminalManager {
     };
     const wake = () => this.wakeCursor(entry);
     for (const type of ['keydown', 'paste', 'focusin'] as const) host.addEventListener(type, wake, { capture: true, passive: true });
+    for (const type of ['keydown', 'paste'] as const) host.addEventListener(type, () => { entry.usedAt = performance.now(); }, { capture: true, passive: true });
+    host.addEventListener('mousedown', (ev) => this.mouseDown(entry, ev), { capture: true });
     entry.tracker.setCodex(entry.codex);
     entry.tracker.setAgent(entry.agent);
     if (opts.idleMs !== undefined) entry.tracker.setQuietMs(opts.idleMs);
@@ -772,6 +834,12 @@ class TerminalManager {
       }
       return true;
     });
+    // A program with a selection of its own (Claude Code on its full screen) hands the text over; a replay is history.
+    term.parser.registerOscHandler(52, (payload) => {
+      const text = entry.replaying === 0 && performance.now() - Math.max(entry.usedAt ?? -Infinity, entry.typedAt ?? -Infinity) < CLIPBOARD_AFTER_USE_MS ? clipboardText(payload) : null;
+      if (text) window.mc.clipboardWrite(text);
+      return true;
+    });
     // Codex (tui.notifications) and others signal "needs attention" with OSC 9.
     term.parser.registerOscHandler(9, (payload) => {
       // 9;4;... = progress, 9;9;... = cwd reporting (oh-my-posh etc.) - not notifications.
@@ -794,6 +862,7 @@ class TerminalManager {
       const mark = parseShellMark(payload);
       // The program that wanted to hear of the ground is gone, maybe without a word: a prompt would print the report.
       if (mark?.kind === 'D') entry.followsGround = false;
+      if (mark) entry.commands.mark(mark.kind);
       if (mark && entry.replaying === 0) {
         this.setStatus(entry, () => entry.tracker.shellMark(mark.kind, performance.now(), mark.code), 'shell');
         // The shell's prompt back during a start: the CLI ended (the lines are read before the prompt is drawn).
@@ -825,6 +894,9 @@ class TerminalManager {
           if (!wasTripped) this.mouseFlood(entry);
           return;
         }
+        const steady = entry.isPressed ? steadyReport(entry.press, d) : d;
+        if (steady === null) return;
+        d = steady;
       }
       // Focus / mouse reports (a click on the cell) and device replies are the terminal's, not the user's: they must not
       // count as typing (neither here nor for the pty host's output window), and the redraw they make the agent do must not
@@ -844,6 +916,8 @@ class TerminalManager {
       else if (isFocusOrMouseReport(d)) entry.tracker.terminalReply(performance.now());
       this.post(typed ? { t: 'write', id: cellId, data: d } : { t: 'write', id: cellId, data: d, reply: true });
     });
+    term.onScroll(() => this.scrolled(entry));
+    term.onResize(() => this.scrolled(entry));
     // Binary data is a mouse report in the X10 encoding: a terminal reply.
     term.onBinary((d) => entry.replaying === 0 && this.post({ t: 'write', id: cellId, data: d, reply: true }));
 
@@ -872,7 +946,10 @@ class TerminalManager {
     const queued = this.pending.get(cellId);
     if (queued) {
       this.pending.delete(cellId);
-      for (const q of queued) {
+      // Without its start the queue says nothing of the modes the program switched on: the host has them (while the process runs).
+      const isCut = this.cutPending.delete(cellId) && this.port !== null && !this.exited.has(cellId);
+      if (isCut) this.post({ t: 'replay', id: cellId });
+      else for (const q of queued) {
         if (q.replay) this.writeReplay(entry, q.data, q.sizes);
         else term.write(q.data);
       }
@@ -895,6 +972,114 @@ class TerminalManager {
       if (entry.attachedTo) original.apply(rs, args);
       else entry.parkedSelection = args;
     };
+  }
+
+  /** Settings > Terminal: what the mouse selects is copied at once. */
+  private copiesSelection = true;
+
+  setCopyOnSelect(on: boolean): void {
+    this.copiesSelection = on;
+  }
+
+  /** Finds the files among what a terminal names, and opens one (cellFiles.ts): the manager knows neither the disk nor the editor. */
+  files: CellFiles | null = null;
+
+  /**
+   * The files that row `row` names, as links (1.3.1). A click opens one in a shell whose terminal has the keyboard already: the
+   * click that only brings you to a cell opens nothing. In a program that takes the mouse the click is the program's, and
+   * Ctrl (Command on a Mac) with a click opens the file; the line under it shows when it would.
+   */
+  private async fileLinks(entry: Entry, row: number): Promise<ILink[] | undefined> {
+    const { term } = entry;
+    const paths = this.files ? pathsAt(term, row) : [];
+    if (!paths.length) return undefined;
+    const files = await this.files!.find(entry.id, paths.map((path) => path.text), this.folderOf(entry, row)).catch(() => []);
+    const opens = (ev: MouseEvent | KeyboardEvent) => (window.mc.platform === 'darwin' ? ev.metaKey : ev.ctrlKey) || term.modes.mouseTrackingMode === 'none';
+    const links = paths.flatMap(({ text, range }, i): ILink[] => {
+      const file = files[i];
+      if (!file) return [];
+      const isFree = term.modes.mouseTrackingMode === 'none';
+      let stop = () => {};
+      const link: ILink = {
+        text, range, decorations: { underline: isFree, pointerCursor: isFree },
+        activate: (ev) => {
+          if (entry.press) moveTo(entry.press, ev.clientX, ev.clientY);
+          if (entry.press?.hasMoved || !opens(ev) || (!entry.hadKeyboard && !(ev.ctrlKey || ev.metaKey))) return;
+          this.files?.open(entry.id, file);
+        },
+        hover: (ev) => {
+          const show = (e: MouseEvent | KeyboardEvent) => { if (link.decorations) link.decorations.underline = link.decorations.pointerCursor = opens(e); };
+          queueMicrotask(() => show(ev)); // xterm puts its own decorations in place after this call
+          stop();
+          window.addEventListener('keydown', show, true);
+          window.addEventListener('keyup', show, true);
+          stop = () => { window.removeEventListener('keydown', show, true); window.removeEventListener('keyup', show, true); };
+        },
+        leave: () => stop(),
+        dispose: () => stop(),
+      };
+      return [link];
+    });
+    return links.length ? links : undefined;
+  }
+
+  /** Where a relative name in row `row` starts: the folder an agent was started in by hand, else the one the shell's prompt names. */
+  private folderOf(entry: Entry, row: number): string | undefined {
+    if (entry.agent) return undefined;
+    return (entry.infer.agent && entry.infer.cwd) || folderAt(entry.term, row);
+  }
+
+  /** The files the newest output of a cell names, the newest first (the palette). */
+  async recentFiles(cellId: string): Promise<CellFile[]> {
+    const entry = this.entries.get(cellId);
+    if (!entry || entry.remote || !this.files) return [];
+    const { length } = entry.term.buffer.active;
+    const files = await this.files.find(cellId, recentPaths(entry.term), this.folderOf(entry, length)).catch(() => []);
+    const seen = new Set<string>();
+    return files.flatMap((file) => {
+      const key = `${file?.path}:${file?.line}`;
+      if (!file || seen.has(key)) return [];
+      seen.add(key);
+      return [file];
+    });
+  }
+
+  private endPress: (() => void) | null = null;
+
+  /**
+   * The left button: a selection made with it is copied when it is released, wherever that is. The right one copies or pastes
+   * (`contextmenu` in ensure), so a program that takes the mouse does not hear of it: Claude Code pasted a second time.
+   */
+  private mouseDown(entry: Entry, ev: MouseEvent): void {
+    const { term } = entry;
+    entry.usedAt = performance.now();
+    if (ev.button === 2 && term.modes.mouseTrackingMode !== 'none') {
+      ev.stopPropagation();
+      ev.preventDefault();
+      term.focus();
+      return;
+    }
+    if (ev.button !== 0) return;
+    this.endPress?.();
+    const press = entry.press = pressAt(ev.clientX, ev.clientY);
+    entry.isPressed = true;
+    entry.hadKeyboard = document.activeElement === term.textarea;
+    // Before xterm hears of the same event.
+    const moved = (e: MouseEvent) => moveTo(press, e.clientX, e.clientY);
+    window.addEventListener('mousemove', moved, { capture: true, passive: true });
+    let hasChanged = false;
+    const selection = term.onSelectionChange(() => { hasChanged = true; });
+    const released = (e: MouseEvent) => {
+      entry.usedAt = performance.now();
+      moved(e);
+      // xterm finishes the selection in its own listener of this event.
+      setTimeout(() => {
+        this.endPress?.();
+        if (hasChanged && this.copiesSelection && term.hasSelection()) window.mc.clipboardWrite(term.getSelection());
+      }, 0);
+    };
+    this.endPress = () => { this.endPress = null; entry.isPressed = false; selection.dispose(); window.removeEventListener('mousemove', moved, true); window.removeEventListener('mouseup', released, true); };
+    window.addEventListener('mouseup', released, { capture: true, once: true });
   }
 
   private handleKey(entry: Entry, ev: KeyboardEvent): boolean {
@@ -976,15 +1161,14 @@ class TerminalManager {
   }
 
   /**
-   * 1.2.8: presses Esc or Backspace `times` times in the cell for the app (renderer/loginResume.ts), as key events in a
+   * 1.2.8: presses a key `times` times in the cell for the app (renderer/loginResume.ts, sessionOwner.ts), as key events in a
    * win32-input-mode cell. Not the user's typing: the status and "typed since the turn end" stay as they are.
    */
-  pressKey(cellId: string, code: 'Escape' | 'Backspace', times = 1): boolean {
+  pressKey(cellId: string, code: keyof typeof PLAIN_KEYS, times = 1): boolean {
     const e = this.entries.get(cellId);
     if (!e || e.replaying > 0) return false;
-    const plain = code === 'Escape' ? '\x1b' : '\x7f';
     const key = { code, key: code, ctrlKey: false, altKey: false, shiftKey: false };
-    const once = e.win32 ? `${encodeWin32Key({ ...key, type: 'keydown' })}${encodeWin32Key({ ...key, type: 'keyup' })}` : plain;
+    const once = e.win32 ? `${encodeWin32Key({ ...key, type: 'keydown' })}${encodeWin32Key({ ...key, type: 'keyup' })}` : PLAIN_KEYS[code];
     this.post({ t: 'write', id: cellId, data: once.repeat(Math.max(1, times)) });
     return true;
   }
@@ -1035,6 +1219,7 @@ class TerminalManager {
     // The scrollbar syncs skipped while parked: queued for the next frame, so they run after the fit above (a microtask).
     // A hidden window resumes them when it shows (setWindowShown).
     if (this.windowShown) e.unsyncViewport?.resume();
+    this.scrolled(e);
     if (this.focusOnAttach?.cellId === cellId) { const { onKeyboard } = this.focusOnAttach; this.focusOnAttach = null; this.giveKeyboard(e, onKeyboard); }
   }
 
@@ -1455,13 +1640,36 @@ class TerminalManager {
     e.term.write(`[${y + 1};${to.x + 1}H`); // to the terminal only: nothing reaches the pty
   }
 
+  /**
+   * Another display scale (a window moved to another screen) makes the rows higher or lower while the box of the cell stays as it
+   * is, so no observer of its size tells: the last row was cut off, or a row was missing.
+   */
+  private watchScale(): void {
+    const query = window.matchMedia?.(`(resolution: ${window.devicePixelRatio || 1}dppx)`);
+    query?.addEventListener('change', () => {
+      this.watchScale();
+      // xterm measures its cells again in a listener of its own.
+      setTimeout(() => { for (const e of this.entries.values()) if (e.attachedTo) this.queueFit(e); }, 0);
+    }, { once: true });
+  }
+
+  /** The remainder of a row lies above and below the terminal, not only below it. A shift: the fit does not see it. */
+  private spreadRows(e: Entry, height: number): void {
+    const cell = (e.term as unknown as { _core?: { _renderService?: { dimensions?: { css?: { cell?: { height?: number } } } } } })._core?._renderService?.dimensions?.css?.cell?.height;
+    const top = cell ? spareAbove(height, e.term.rows, cell, window.devicePixelRatio || 1) : 0;
+    if (e.term.element) e.term.element.style.top = top ? `${top}px` : '';
+  }
+
   private refit(e: Entry): void {
     if (e.replaying > 0) { e.refitAfterReplay = true; return; }
     if (!e.attachedTo || !e.attachedTo.isConnected || !this.windowShown) return; // a hidden window refits on show
     const { clientWidth, clientHeight } = e.attachedTo;
     if (clientWidth < 20 || clientHeight < 20) return;
+    // Read before the fit, which needs the same layout: after it the browser would lay out the page once more for every cell.
+    const height = e.host.clientHeight;
     try {
       this.fitTerm(e);
+      this.spreadRows(e, height);
     } catch {
       return;
     }
@@ -1565,6 +1773,17 @@ class TerminalManager {
   xterm(cellId: string): Terminal | undefined {
     this.flushFits();
     return this.entries.get(cellId)?.term;
+  }
+
+  /** The commands of the shell in a cell (terminals/commandMarks.ts). */
+  commands(cellId: string): CommandMarks | undefined {
+    return this.entries.get(cellId)?.commands;
+  }
+
+  /** The web addresses in the newest lines of a cell, the newest first. */
+  links(cellId: string): string[] {
+    const term = this.entries.get(cellId)?.term;
+    return term ? recentLinks(term) : [];
   }
 
   isFocused(cellId: string): boolean {
@@ -1883,6 +2102,7 @@ class TerminalManager {
     e.addon?.dispose();
     e.unsyncViewport?.();
     if (e.startTimer) { clearTimeout(e.startTimer); e.startTimer = null; }
+    clearTimeout(e.scrollTimer);
     // The context is given back first (as in releaseWebgl), the addon goes with the terminal: disposed on its own it would
     // bring up the DOM renderer of a terminal that is about to go and redraw it (12 ms per cell when a grid was detached).
     const gl = e.webglGl;
@@ -1895,6 +2115,7 @@ class TerminalManager {
     this.exited.delete(cellId);
     this.remoteCwds.delete(cellId);
     this.pending.delete(cellId);
+    this.cutPending.delete(cellId);
     // Bytes of a character the terminal was cut in the middle of never belong to a later terminal of the cell.
     this.frames.forget(cellId);
     this.restartMute.end(cellId);
@@ -1942,6 +2163,58 @@ class TerminalManager {
   /** The current status detail of a cell (undefined when there is none). */
   detail(cellId: string): StatusDetail | undefined {
     return this.entries.get(cellId)?.tracker.detail;
+  }
+
+  /** How long the last command of a shell cell ran (see StatusTracker.commandTook). */
+  commandTook(cellId: string): number | undefined {
+    return this.entries.get(cellId)?.tracker.commandTook;
+  }
+
+  private scrollListeners = new Set<(cellId: string) => void>();
+  /** Told when a terminal leaves its end or comes back to it, and of new lines meanwhile. */
+  onScrolledUp(l: (cellId: string) => void): () => void {
+    this.scrollListeners.add(l);
+    return () => this.scrollListeners.delete(l);
+  }
+
+  /** How many lines came in below while the user reads further up; null at the end. */
+  linesBelow(cellId: string): number | null {
+    return this.entries.get(cellId)?.linesBelow ?? null;
+  }
+
+  scrollToEnd(cellId: string): void {
+    const term = this.entries.get(cellId)?.term;
+    // xterm scrolls from where its scrollbar is, which after a resize of a terminal scrolled up is some rows off: the first
+    // scroll can stop short of the end and sets it right, the second one gets there.
+    term?.scrollToBottom();
+    term?.scrollToBottom();
+  }
+
+  /** xterm tells of every line that scrolls: they are looked at together, and only in a terminal that is on screen. */
+  private scrolled(e: Entry): void {
+    if (e.scrollTimer !== undefined || !e.attachedTo || !this.windowShown) return;
+    e.scrollTimer = window.setTimeout(() => { e.scrollTimer = undefined; this.checkEnd(e); }, SCROLL_CHECK_MS);
+  }
+
+  private checkEnd(e: Entry): void {
+    if (this.entries.get(e.id) !== e) return;
+    const buffer = e.term.buffer.active;
+    // The end is the last row with something in it: a terminal that grew has empty rows below its prompt.
+    let end = buffer.baseY + e.term.rows - 1;
+    let isUp = buffer.type === 'normal' && buffer.viewportY < buffer.baseY && e.replaying === 0;
+    while (isUp && end > buffer.baseY + buffer.cursorY && !buffer.getLine(end)?.translateToString(true)) end--;
+    isUp &&= end >= buffer.viewportY + e.term.rows;
+    if (isUp) e.leftAt ??= e.term.registerMarker(end - buffer.baseY - buffer.cursorY);
+    else {
+      e.leftAt?.dispose();
+      e.leftAt = undefined;
+    }
+    const last = e.leftAt?.line ?? -1;
+    // The line it was left at is gone from the history: more than there is room for.
+    const lines = isUp ? (last < 0 ? buffer.length : Math.max(0, end - last)) : null;
+    if (lines === (e.linesBelow ?? null)) return;
+    e.linesBelow = lines;
+    for (const l of this.scrollListeners) l(e.id);
   }
 
   private askState(e: Entry): PermissionCellState {

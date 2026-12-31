@@ -1,8 +1,8 @@
-/** Where the bar of a conversation stands: over the message field of its chat while that chat is on the screen, else at the bottom of
+/** Where the bar of a conversation stands: over the messages of its chat while that chat is on the screen, else at the bottom of
  *  the window. It is one element that goes from place to place, so nothing in it begins again, and what has the focus keeps it. */
 import { create } from 'zustand';
 
-/** `isInChat`: over the message field. */
+/** `isInChat`: at the top of its chat. */
 export const useBarPlace = create<{ isInChat: boolean }>(() => ({ isInChat: false }));
 
 let box: HTMLElement | null = null;

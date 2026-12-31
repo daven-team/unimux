@@ -90,6 +90,16 @@ describe('the page of all threads', () => {
     expect(rows().at(-1)).toBe('old');
   });
 
+  it('has a thread whose agent asks in a dialog among those that wait for the user', async () => {
+    const queue = await load('mcpDialogs');
+    await change([thread('a', { status: 'working' })]);
+    const ask = { id: 'r', cell: 'thread:a', cellName: 'Dev', actionKey: 'Wznowić automatyzacje?', target: '', notes: [] };
+    await act(async () => queue.receiveDialog('confirm', ask));
+    expect([parts(), q('threads-row-a').textContent]).toEqual([['Waiting for you'], expect.stringContaining('Resume automations?')]);
+    await act(async () => queue.receiveDialog('confirm', { id: 'r', done: true }));
+    expect(parts()).toEqual(['Working']);
+  });
+
   it('shows ten that are done, then more', async () => {
     await change(Array.from({ length: 14 }, (_, i) => answered(`t${i}`, 100 - i)));
     expect(rows()).toHaveLength(10);

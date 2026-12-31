@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { ANY_WORK, closeDetail, closeTabs, openTab, rightView, showDetail, type RightDetail, type RightState, type RightWork } from '../src/shared/rightPanel';
 
-const chat: RightWork = { tools: true, chat: true, sql: false, team: false, library: true };
+const chat: RightWork = { tools: true, chat: true, browser: false, sql: false, team: false, library: true };
 const grid: RightWork = { ...chat, chat: false };
 const closed: RightState = { tab: null, library: false, details: {} };
 const value = (owner: string, id = '1'): RightDetail => ({ kind: 'dbValue', owner, id, title: id });
@@ -50,7 +50,7 @@ describe('the right panel', () => {
   it('gives a page the whole width and is back after it; called back there it has the Library alone', () => {
     const state = showDetail(openTab(closed, 'files'), value('agent'));
     expect(view(state, chat, 'agent', 'usage').isOpen).toBe(false);
-    expect(view(state, chat, 'agent', 'usage', 'usage')).toEqual({ tabs: ['library'], tab: 'library', detail: null, isOpen: true });
+    expect(view(state, chat, 'agent', 'usage', 'usage')).toEqual({ tabs: ['library'], tab: 'library', detail: null, isStart: false, isOpen: true });
     expect(view(state, chat, 'agent', 'settings', 'usage').isOpen).toBe(false);
     expect(view(state)).toMatchObject({ tab: 'files', detail: { id: '1' } });
   });

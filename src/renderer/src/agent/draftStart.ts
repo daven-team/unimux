@@ -31,11 +31,11 @@ export interface DraftStart {
 
 /** Gives the id of the thread, or a `ChatRequestError` when the start was refused: what the user wrote in the thread meanwhile is in the draft again then. */
 export async function startThread(draft: DraftThread, input: UserInput, { choice, asThread, run, onOpen, onGone }: DraftStart): Promise<string> {
-  const { agentRef, projectId, provider, permission } = draft;
+  const { agentRef, projectId, provider, permission, accountGroup } = draft;
   const threadId = crypto.randomUUID();
   const request = {
     threadId, agentRef, projectId, provider, permission: permission ?? undefined, initialMessage: input,
-    model: choice.model ?? undefined, effort: choice.effort ?? undefined,
+    model: choice.model ?? undefined, effort: choice.effort ?? undefined, accountGroup,
     place: !asThread && isMainDraft(draft) ? 'main' as const : 'thread' as const, ...(asThread?.waits && { whenFull: 'wait' as const }),
   };
   let isOver = false;

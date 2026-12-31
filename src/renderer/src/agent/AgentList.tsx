@@ -39,6 +39,7 @@ import { addToGroup, canLead, dissolveGroup, foldGroup, moveInList, newGroup, no
 import { useAgentListUi } from './agentListUi';
 import { useAgent, useAgentUi } from './agentUi';
 import { listChannels, useAllChannels } from './channelIndex';
+import { BrowserMark } from '../browser/BrowserMark';
 import { ChatRow, faceMark, goToThread, SubChatRow, useSaid } from './ChatRows';
 import { useTodayCost } from './ledgerCosts';
 import { ListRow, RowState } from './ListRow';
@@ -232,6 +233,7 @@ function AgentRows({ row: { agent, main, chats }, group, groups, drag, step, pro
         {...answers}
         isWorking={spoken?.state === 'working'}
         hasWorkingFace={mood === 'working'}
+        signs={<BrowserMark threads={[...(main ? [main] : []), ...(isOpen ? [] : quiet)]} />}
         selected={isDraft || isVisibleHidden}
         onClick={openAgent}
         newLabel={main ? tr('Nowy wątek') : undefined}

@@ -1,6 +1,8 @@
 // Real-app check of the flows on the page of the automations (1.3.0): a workflow in the check build, against the fake Claude, on a
 // scratch data dir and home. The fake answers in text (`risk: high`), so its answer comes through the parser:
-//   editor          a prompt with typed answers, a branch with an approval in it and a notification, made on the page
+//   editor          a prompt with typed answers, a branch with an approval in it and a notification, made in the list of a
+//                   flow, which saves itself; the canvas has a node for each
+//   try             one step runs alone from its node, and with what it gave the next one does
 //   run             the button starts a run, and Claude does its step in a thread of the run
 //   parsed answer   the answer in the text of Claude became a variable and chose the block of the branch
 //   approval        one card and one notification ask; after "Approve" the last notification comes and the run is completed
@@ -87,9 +89,19 @@ async function editor(run) {
   await ui.click(tid('automation-new'));
   await ui.see(tid('automation-new-steps'), 'the ways to make a new one');
   await ui.click(tid('automation-new-steps'));
-  await ui.see(tid('workflow-editor'), 'the editor');
+  await ui.see(tid('flow-page'), 'the flow');
+  await ui.click(tid('flow-view-list'));
+  await ui.see(tid('workflow-editor'), 'the list of the steps');
+  await ui.click(tid('flow-rename'));
   await ui.fill('workflow-name', NAME);
-  await addStep(run, 'workflow-add', 'prompt', 'workflow-template');
+  await run.page.evaluate(`(() => {
+    const box = document.querySelector(${js(tid('workflow-name'))});
+    const field = box.matches('input') ? box : box.querySelector('input');
+    return field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })), true;
+  })()`);
+  await waitFor(run.page, `document.querySelector(${js(tid('flow-rename'))})?.textContent === ${js(NAME)}`, 5000, 'the new name');
+  // The first step is there.
+  await ui.see(tid('workflow-template'), 'the form of the first step');
   await ui.choose('workflow-agent', 'builtin:claude');
   await ui.fill('workflow-template', 'Look at the changes.');
   await ui.click(tid('workflow-step-more'));
@@ -102,16 +114,40 @@ async function editor(run) {
   await ui.fill('workflow-text', 'The risk is {{risk}}. Go on?');
   await addStep(run, 'workflow-add', 'notify', 'workflow-text');
   await ui.fill('workflow-text', 'Finished, risk: {{risk}}');
-  await ui.click(tid('workflow-save'));
-  await ui.gone(tid('workflow-editor'), 'editor');
+  await ui.click(tid('flow-view-canvas'));
+  await waitFor(run.page, `document.querySelectorAll('[data-flow-node]').length === 5`, 5000, 'a node for the start and for every step');
+  // The way back saves what is left.
+  await ui.click(tid('flow-back'));
+  await ui.gone(tid('flow-page'), 'flow');
 
   const [workflow, ...others] = await run.page.evaluate('window.mc.workflows.list()');
   assert(workflow && others.length === 0, 'the editor did not save exactly one workflow');
   const kinds = workflow.steps.map((step) => (step.kind === 'branch' ? `branch(${step.thenSteps.map((s) => s.kind)}|${step.elseSteps.map((s) => s.kind)})` : step.kind));
   assert(kinds.join() === 'prompt,branch(approval|),notify', `the steps are ${kinds.join()}`);
-  assert(workflow.version === 1 && workflow.projectId === run.seed.projectId, `saved as ${js(workflow)}`);
+  assert(workflow.name === NAME && workflow.projectId === run.seed.projectId, `saved as ${js(workflow)}`);
+  const older = await run.page.evaluate(`window.mc.workflows.versions(${js(workflow.id)})`);
+  assert(older.length === 0, `the work of a minute left ${older.length} older versions`);
   await ui.see(tid(`workflow-row-${workflow.id}`), 'the workflow in the list');
   return workflow;
+}
+
+async function oneStep(run, workflow) {
+  const { ui } = run;
+  const [prompt, branch] = workflow.steps;
+  await ui.click(tid(`workflow-menu-${workflow.id}`));
+  await ui.see(tid('workflow-menu-edit'), 'the menu of the workflow');
+  await ui.click(tid('workflow-menu-edit'));
+  await ui.see(tid('flow-canvas'), 'the canvas');
+  for (const step of [prompt, branch]) {
+    await waitFor(run.page, `document.querySelector(${js(tid(`flow-try-${step.id}`))})?.disabled === false`, 15000, 'a step that can be tried');
+    await ui.click(tid(`flow-try-${step.id}`));
+    await waitFor(run.page, `window.mc.workflows.runs(${js(workflow.id)}).then(([last]) => last?.onlyStep === ${js(step.id)} && last.status === 'completed')`, 30000, `the try of the step "${step.kind}"`);
+  }
+  const [second, first] = await run.runs(workflow.id);
+  assert(first.log.length === 1 && first.vars.risk === 'high', `the first try is ${js(first)}`);
+  assert(second.log.length === 1 && second.log[0].output === true, `the second try is ${js(second)}`);
+  await ui.click(tid('flow-back'));
+  await ui.see(tid(`workflow-row-${workflow.id}`), 'the workflow in the list');
 }
 
 async function firstRun(run, workflow) {
@@ -160,7 +196,7 @@ async function restart(run, workflow) {
   // Long enough for a run that would go on by itself.
   await sleep(5000);
   const runs = await run.runs(workflow.id);
-  assert(runs.length === 2 && runs[0].runId === before.runId && runs[0].status === 'waitingApproval', `after the restart the runs are ${js(runs)}`);
+  assert(runs.length === 4 && runs[0].runId === before.runId && runs[0].status === 'waitingApproval', `after the restart the runs are ${js(runs)}`);
   assert(runs[0].log.length === after.log.length && after.log.length === before.log.length, 'the restart ran a step again');
   assert(await run.cards() === 1, 'the approval card is not there exactly once');
   const toasts = await run.main.toasts();
@@ -193,6 +229,7 @@ async function main() {
   try {
     await run.start();
     const workflow = await phase('editor', () => editor(run));
+    await phase('try', () => oneStep(run, workflow));
     const first = await phase('run', () => firstRun(run, workflow));
     await phase('parsed answer', () => parsedAnswer(run, workflow, first));
     await phase('approval', () => approval(run, workflow, first));

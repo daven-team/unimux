@@ -55,6 +55,23 @@ describe('chat wire', () => {
     expect(d.store('t1').get().entries.get('a1')).toMatchObject({ item: { text: 'ABC' } });
   });
 
+  it('takes a deleted message away, also from a page that was read before', async () => {
+    frames.length = 0;
+    const d = createWireDispatcher(deps(pageOf(1, [done('a1'), done('a2'), done('a3')], { cursor: 'c', hasOlder: true })));
+    d.forget('t1', 'a9');
+    await d.setVisible('t1');
+    const seen = vi.fn();
+    d.store('t1').subscribe(seen);
+    d.forget('t1', 'a1');
+    expect(d.store('t1').get().order).toEqual(['a2', 'a3']);
+    expect(d.store('t1').get().entries.has('a1')).toBe(false);
+    expect(seen).toHaveBeenCalledTimes(1);
+    // The page that was asked for before the deletion still has it, and the way to the older ones is known.
+    expect(d.store('t1').get().cursor).toBe('c');
+    await d.loadOlder('t1');
+    expect(d.store('t1').get().order).toEqual(['a2', 'a3']);
+  });
+
   it('tells the most items a thread ever held', async () => {
     frames.length = 0;
     const d = createWireDispatcher(deps(pageOf(1, [])));

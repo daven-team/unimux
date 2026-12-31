@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>unimux</title>
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self' data:; script-src 'self'; font-src 'self'" />
+    <link rel="stylesheet" href="fonts.css" />
+    <link rel="stylesheet" href="splash-tokens.css" />
+    <link rel="stylesheet" href="splash.css" />
+  </head>
+  <body>
+    <!-- The question about a window whose page hangs (src-tauri/crates/unimux-app/src/lifecycle/hang.rs). -->
+    <main class="card" role="alertdialog" aria-labelledby="title" aria-describedby="detail">
+      <header class="top"><strong>unimux</strong></header>
+      <section class="body">
+        <h1 id="title"></h1>
+        <p class="status" id="detail"></p>
+      </section>
+      <footer class="foot">
+        <p></p>
+        <div class="actions">
+          <button id="reload"></button>
+          <button class="primary" id="wait"></button>
+        </div>
+      </footer>
+    </main>
+    <script src="hang.js"></script>
+  </body>
+</html>

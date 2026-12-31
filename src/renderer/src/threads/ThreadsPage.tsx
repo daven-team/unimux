@@ -23,6 +23,7 @@ import { openAgentChoice } from '../agent/newChatMenu';
 import { NoAgentsYet } from '../agent/NoAgentsYet';
 import { leavePageThread } from '../agent/PageWay';
 import { ProjectChoice } from '../agent/ProjectChip';
+import { useQuestions } from '../agent/needsFeed';
 import { initThreadIndex, useIndexState, useThreads } from '../agent/threadIndex';
 import { useThreadTitle } from '../agent/threadMarks';
 import { archiveItem, passOnItems } from '../agent/threadMenu';
@@ -45,7 +46,7 @@ function ThreadRow({ thread, hasProjects, now }: { thread: ChatThread; hasProjec
   const { tr } = useI18n();
   const agent = useAgent(thread.agentRef, thread.provider);
   const title = useThreadTitle()(thread);
-  const said = useSaid()(thread, []);
+  const said = useSaid()(thread, [], useQuestions().get(thread.id));
   const { word } = useDoing(thread);
   const project = useStore((st) => st.s.projects.find((p) => p.id === thread.projectId)?.name);
   const isOpen = useStore((st) => st.ui.pageThread === thread.id);
@@ -215,7 +216,10 @@ function usePageThread(threads: readonly ChatThread[]): void {
 export function ThreadsPage() {
   const { tr } = useI18n();
   const now = useWaitClock(true);
-  const threads = useThreads({ includeArchived: true });
+  const all = useThreads({ includeArchived: true });
+  const questions = useQuestions();
+  // One whose agent asks in a dialog waits for the user as well.
+  const threads = useMemo(() => all.map((t) => (questions.has(t.id) ? { ...t, needsYou: true } : t)), [all, questions]);
   const channels = useAllChannels();
   const agents = useAllAgents();
   const isRead = useIsListComplete();

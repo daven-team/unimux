@@ -18,7 +18,7 @@ let providers: object[] = [];
 let agents: object[] = [];
 const pickFolder = vi.fn(async () => 'C:/shop');
 
-const view = (id: string, o: object = {}) => ({ id, displayName: id, status: 'connected', enabled: true, signedIn: true, agentReady: true, version: '1', installMethods: [], runningSessions: 0, updatable: true, ...o });
+const view = (id: string, o: object = {}) => ({ id, displayName: id, status: 'connected', enabled: true, signedIn: true, agentReady: true, version: '1', runningSessions: 0, updatable: true, ...o });
 const project = (o: object = {}) => ({ id: 'p', name: 'Shop', path: 'C:/shop', color: '#888', tabs: [], activeTabId: null, archive: [], ...o });
 
 beforeAll(async () => {

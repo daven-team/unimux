@@ -1,8 +1,8 @@
 //! W7 commands and wiring of the core cell bookkeeping: `cell:runtime` (a window's StatusTracker reports a cell's status) and
 //! the taskbar view's inputs (index.ts `createTaskbar` deps and its callers). The bookkeeping itself is in crate::cells.
 //!
-//! `cell:entered(cellId, byUser)` (1.3.0): a text was sent to the agent of a cell; see [`crate::control::ControlService::entered`].
-//! `cell:interrupted(cellId)` (1.3.0): the user broke its turn off; see [`crate::control::ControlService::broken_off`].
+//! `cell:entered(cellId, byUser)` (1.3.0): a text was sent to the agent of a cell; see [`crate::attended::Attended::entered`].
+//! `cell:interrupted(cellId)` (1.3.0): the user broke its turn off; see [`crate::attended::Attended::broken_off`].
 //! `cell:draft(cellId, draft)` and `cell:signals(cellId, look?)` (1.3.0): see [`crate::cells::CellSignals`]. A page that takes
 //! the terminal over asks without `look`, and hears then what the CLI said since the last page.
 //!
@@ -49,8 +49,8 @@ pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
             if is_users {
                 c.pauses.user_wrote(cell);
             }
-            if let Some(control) = crate::control::of(&c).filter(|_| c.cells.is_alive(cell)) {
-                control.entered(cell, is_users);
+            if let Some(attended) = crate::attended::of(&c).filter(|_| c.cells.is_alive(cell)) {
+                attended.entered(cell, is_users);
             }
         }
     });
@@ -59,8 +59,8 @@ pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
         let c = c.clone();
         async move {
             let (Some(c), Some(cell)) = (c.upgrade(), call.arg(0).as_str()) else { return };
-            if let Some(control) = crate::control::of(&c) {
-                control.broken_off(cell);
+            if let Some(attended) = crate::attended::of(&c) {
+                attended.broken_off(cell);
             }
         }
     });

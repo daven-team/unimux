@@ -2,7 +2,7 @@
 use super::ChatService;
 use crate::adapter::{ChatError, ChatErrorCode, SendMode, UserInput};
 use crate::event::{ItemBody, ThreadEvent};
-use crate::ids::{ItemId, ThreadId};
+use crate::ids::ThreadId;
 use crate::mains::main_chat_in;
 use crate::notices;
 use crate::thread::{StartPlace, StartThreadRequest};
@@ -45,16 +45,12 @@ impl ChatService {
             model: known.model,
             effort: known.effort,
             permission: Some(known.permission),
+            account_group: known.account_group,
             project_id: known.project_id,
             initial_message: Some(message),
             place: StartPlace::Main,
             ..Default::default()
         });
         Ok(started.await?.id)
-    }
-
-    /// Marks `thread` unread from `item` on, or from its last answer.
-    pub fn mark_unread(&self, _thread: &ThreadId, _item: Option<ItemId>) -> Result<(), ChatError> {
-        Err(ChatError::new(ChatErrorCode::Refused, "not available yet"))
     }
 }

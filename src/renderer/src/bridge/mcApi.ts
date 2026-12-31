@@ -92,6 +92,7 @@ export function createMcApi(t: McTransport): McApi {
       close: (threadId) => t.invoke('chat:close', threadId),
       setModel: (threadId, choice) => t.invoke('chat:setModel', threadId, choice),
       setPermission: (threadId, level) => t.invoke('chat:setPermission', threadId, level),
+      setAccountGroup: (threadId, group) => t.invoke('chat:setAccountGroup', threadId, group),
       list: (filter) => t.invoke('chat:list', filter),
       saved: () => t.invoke('chat:saved'),
       read: (threadId, cursor) => t.invoke('chat:read', threadId, cursor),
@@ -183,7 +184,7 @@ export function createMcApi(t: McTransport): McApi {
     },
     workflows: {
       list: (projectId) => t.invoke('workflows:list', projectId),
-      save: (workflow) => t.invoke('workflows:save', workflow),
+      save: (workflow, goesOn) => t.invoke('workflows:save', workflow, goesOn),
       versions: (id) => t.invoke('workflows:versions', id),
       remove: (id) => t.invoke('workflows:remove', id),
       run: (id, vars) => t.invoke('workflows:run', id, vars),
@@ -258,6 +259,7 @@ export function createMcApi(t: McTransport): McApi {
     listProjectDirectoryBatch: (projectId, paths) => t.invoke('fs:listProjectDirectoryBatch', projectId, paths),
     writeProjectFile: (projectId, path, text, expectedText) => t.invoke('fs:writeProjectFile', projectId, path, text, expectedText),
     readProjectFile: (projectId, path, large) => withImageDataUrl(t.invoke('fs:readProjectFile', projectId, path, large)),
+    cellFiles: (cellId, texts, from) => t.invoke('fs:cellFiles', cellId, texts, from),
     statProjectFile: (projectId, path) => t.invoke('fs:statProjectFile', projectId, path),
     listProjectDirectories: (projectId) => t.invoke('fs:listProjectDirectories', projectId),
     searchProject: (projectId, options) => t.invoke('fs:searchProject', projectId, options),
@@ -272,6 +274,7 @@ export function createMcApi(t: McTransport): McApi {
       search: (query) => t.invoke('conv:search', query),
       transcript: (file) => t.invoke('conv:transcript', file),
       exportData: (source) => t.invoke('conv:export', source),
+      prompts: () => t.invoke('conv:prompts'),
     },
     isGitRepo: (path) => t.invoke('git:isRepo', path),
     createWorktree: (projectPath, name) => t.invoke('git:createWorktree', projectPath, name),
@@ -478,6 +481,7 @@ export function createMcApi(t: McTransport): McApi {
     swapPending: () => t.invoke('accounts:swapPending'),
     clearSwapPending: () => t.invoke('accounts:clearSwapPending'),
     dismissAccountNotice: (id) => t.invoke('accounts:dismissNotice', id),
+    useAccountGroup: (provider, group) => t.invoke('accounts:useGroup', { provider, group }),
     switchToBest: (provider, to) => t.invoke('accounts:switchBest', { provider, ...(to ? { to } : {}) }),
     acceptSwitchOffer: () => t.invoke('accounts:acceptSwitch'),
     dismissSwitchOffer: () => t.invoke('accounts:dismissSwitch'),
@@ -487,6 +491,22 @@ export function createMcApi(t: McTransport): McApi {
     control: {
       status: () => t.invoke('control:status'),
       steps: (id) => t.invoke('control:steps', id),
+    },
+    // ---- browser (1.3.1) ----
+    browser: {
+      view: (threadId) => t.invoke('browser:view', threadId),
+      open: (threadId, address, newTab) => t.invoke('browser:open', threadId, address, newTab === true),
+      go: (threadId, to) => t.invoke('browser:go', threadId, to),
+      tab: (threadId, id, what) => t.invoke('browser:tab', threadId, id, what),
+      place: (place) => t.send('browser:place', place),
+      focus: (threadId) => t.send('browser:focus', threadId),
+      still: (threadId) => t.invoke('browser:still', threadId),
+      take: (threadId) => t.invoke('browser:take', threadId),
+      giveBack: (threadId) => t.invoke('browser:giveBack', threadId),
+      stop: (threadId) => t.invoke('browser:stop', threadId),
+      close: (threadId) => t.invoke('browser:close', threadId),
+      steps: (threadId) => t.invoke('browser:steps', threadId),
+      clear: () => t.invoke('browser:clear'),
     },
     // ---- desk (1.3.0) ----
     desk: {
@@ -499,6 +519,7 @@ export function createMcApi(t: McTransport): McApi {
       openInMain: (what) => t.invoke('desk:openInMain', what),
       takeHandover: () => t.invoke('desk:takeHandover'),
       toggleDock: () => t.invoke('desk:toggleDock'),
+      displays: () => t.invoke('desk:displays'),
     },
     behaviour: {
       get: () => t.invoke('behaviour:get'),

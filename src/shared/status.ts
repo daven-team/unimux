@@ -208,6 +208,8 @@ export const CODEX_WINDOW_MS = 4000;
 export const FAILURE_QUIET_MS = 1500;
 /** A shell command that ran at least this long ends in "waiting" (worth a look); a shorter one just returns to idle. */
 export const SHELL_LONG_MS = 5000;
+/** One that ran at least this long is worth its time in the header, and a notification while its cell is out of view (1.3.1). */
+export const SHELL_NOTICE_MS = 30_000;
 /** A prompt this soon after Ctrl-C / Esc ends an interrupted command: idle, and its exit code is no failure. */
 export const SHELL_INTERRUPT_MS = 3000;
 /** An agent CLI that ends with no key pressed for this long while it was working crashed (or was killed). */
@@ -314,6 +316,8 @@ export class StatusTracker {
   private atPrompt = false;
   private commandRunning = false;
   private commandSince = -Infinity;
+  /** How long the last command of a shell ran, when its shell said both ends; undefined while one runs and after Ctrl-C. */
+  commandTook: number | undefined;
   private lastExitCode: number | undefined;
   private promptsSeen = 0;
   private agentLaunched = false;
@@ -786,6 +790,7 @@ export class StatusTracker {
   private commandStarted(now: number): void {
     this.atPrompt = false;
     this.lastExitCode = undefined;
+    this.commandTook = undefined;
     if (!this.shellMode) {
       this.agentLaunched = true;
       return;
@@ -805,6 +810,7 @@ export class StatusTracker {
     this.commandRunning = false;
     this.armed = false;
     const interrupted = now - this.lastInterruptKey < SHELL_INTERRUPT_MS;
+    this.commandTook = interrupted ? undefined : ran;
     const code = this.lastExitCode;
     this.detail = code && !interrupted ? { kind: 'exit-code', code } : undefined;
     // A long command that ended is something to look at (the old "waiting" of a shell); a quick one or Ctrl-C is just the prompt.
@@ -1015,7 +1021,7 @@ export class StatusTracker {
     this.questionToolUse = this.lastPre = this.detailToolUse = undefined;
     this.agentGone = this.marked = this.markedStart = this.atPrompt = this.commandRunning = this.agentLaunched = this.agentSeen = this.prompted = this.replays = false;
     this.commandSince = this.lastInterruptKey = -Infinity;
-    this.lastExitCode = undefined;
+    this.lastExitCode = this.commandTook = undefined;
     this.promptsSeen = 0;
     this.compacting = null;
     this.quietPrecise = this.taken = false;

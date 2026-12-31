@@ -13,7 +13,7 @@ import { PAGE_DRAFT, useComposerContent } from '../composerContent';
 import { composerFieldOf } from '../composerField';
 import { isJustSent } from '../sendMessage';
 import { useThread } from '../threadIndex';
-import { useDictation } from './dictationState';
+import { DictationBar } from './DictationBar';
 import { cancelPrepare } from './prepare';
 import { finishDictation, startDictation, useVoice } from './start';
 import { useVoiceLoad } from './voiceLoad';
@@ -23,8 +23,6 @@ import './voiceApp.css';
 export interface VoiceButtonsProps {
   /** The key of the composer. */
   id: string;
-  /** Nothing is written: only then a conversation can begin. */
-  isEmpty: boolean;
   /** Stands before the two buttons. */
   children?: ReactNode;
 }
@@ -69,13 +67,12 @@ const isTalkAct = (act: Act): boolean => act === 'begin' || act === 'end';
 const isSameButton = (a: Act, b: Act): boolean => isTalkAct(a) === isTalkAct(b);
 
 /** What one waits for stands before the buttons, which keep their places in every state: one that can do nothing now is disabled. */
-function Buttons({ id, isEmpty, children }: VoiceButtonsProps) {
+function Buttons({ id, children }: VoiceButtonsProps) {
   const { tr } = useI18n();
   const { starting = false, due = false } = useComposerContent(id);
   const isGroup = useThread(id)?.channelId !== undefined;
   const talk = useVoice((voice) => voice.talk);
   const isDictated = useVoice((voice) => voice.dictation === id);
-  const isRecording = useDictation((st) => st.phase === 'recording');
   const use = useVoice(({ loading }) => (loading?.key === id ? loading.use : null));
   const isComingNow = useVoicePacks().some(isComing);
   const [isLate, setIsLate] = useState(false);
@@ -93,6 +90,14 @@ function Buttons({ id, isEmpty, children }: VoiceButtonsProps) {
   const { isSmall, startTalk, endTalk } = chatHost();
   /** Not on the second click of two on the button that sent, whose place this one may have taken. */
   const begin = (run: (key: string) => void) => (): void => { if (!isJustSent()) run(id); };
+  if (isDictated) {
+    return (
+      <>
+        {children}
+        <DictationBar id={id} onInsert={once('insert', () => void finishDictation(id, 'write'))} />
+      </>
+    );
+  }
   return (
     <>
       {line !== null && <VoiceDownload id={id} use={line} />}
@@ -101,18 +106,14 @@ function Buttons({ id, isEmpty, children }: VoiceButtonsProps) {
       {startTalk && !isGroup && id !== PAGE_DRAFT && (
         <IconButton
           icon="audio-lines" label={tr(isTalkHere ? 'Zakończ rozmowę' : 'Rozpocznij rozmowę głosową')} pressed={isTalkHere}
-          disabled={!isTalkHere && (isOff || isDictated || !isEmpty)} className="voice-talk" testId="voice-talk"
+          disabled={!isTalkHere && isOff} className="voice-talk" testId="voice-talk"
           onClick={isTalkHere ? once('end', () => endTalk?.()) : once('begin', begin(startTalk))}
         />
       )}
-      {isDictated ? (
-        <IconButton key="mic" icon="check" label={tr('Wstaw tekst')} disabled={!isRecording} testId="voice-insert" onClick={once('insert', () => void finishDictation(id, 'write'))} />
-      ) : (
-        <IconButton
-          key="mic" icon="mic" label={tr(talk !== null ? 'Najpierw zakończ rozmowę głosową.' : 'Dyktuj')} disabled={isOff} aria-keyshortcuts={isSmall ? undefined : 'Control+Shift+Y'}
-          testId="voice-dictate" onClick={once('dictate', begin(startDictation))}
-        />
-      )}
+      <IconButton
+        icon="mic" label={tr(talk !== null ? 'Najpierw zakończ rozmowę głosową.' : 'Dyktuj')} disabled={isOff} aria-keyshortcuts={isSmall ? undefined : 'Control+Shift+Y'}
+        testId="voice-dictate" onClick={once('dictate', begin(startDictation))}
+      />
     </>
   );
 }

@@ -157,6 +157,7 @@ export function Sidebar({ resize }: { resize: PanelResizeProps }) {
         aria-describedby={Badge && `${id}-count`}
         tabIndex={id === tabStop ? 0 : -1}
         title={shown ? `${label} · ${again}` : label}
+        onPointerEnter={() => void tile.entry.view?.warm()}
         onClick={(e) => choose(tile, e.currentTarget.querySelector('.rail-badge') !== null)}
         onContextMenu={(e) => onTileMenu(e, id)}
       ><TileIcon />{Badge && <span id={`${id}-count`} className="rail-count"><Badge /></span>}</button>

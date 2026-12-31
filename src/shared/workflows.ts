@@ -94,8 +94,11 @@ export interface WorkflowRunState {
 
 export interface WorkflowsApi {
   list(projectId?: string): Promise<Workflow[]>;
-  /** `error` is a message key. */
-  save(workflow: Workflow): Promise<{ ok: boolean; error?: string; workflow?: Workflow }>;
+  /**
+   * `error` is a message key. `goesOn`: the version that an editor which saves by itself made before; the new one takes its place,
+   * so an hour of work is one older version and not fifty.
+   */
+  save(workflow: Workflow, goesOn?: number): Promise<{ ok: boolean; error?: string; workflow?: Workflow }>;
   /** The older versions, the newest first. */
   versions(id: string): Promise<Workflow[]>;
   remove(id: string): Promise<{ ok: boolean }>;

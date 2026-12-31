@@ -3,6 +3,7 @@ import { useEffect } from 'react';
 import { isListEmpty } from '../../../shared/chatList';
 import type { ProviderView } from '../../../shared/providers';
 import { createProject } from '../actions';
+import { useBrowserFeed } from '../browser/browserStore';
 import { useCatalogFeed } from '../catalog/agentFeed';
 import { LazyScreen } from '../components/LazyScreen';
 import { setChatWorktree } from '../git/worktreeInView';
@@ -11,6 +12,7 @@ import { useProviders } from '../providers/useProviders';
 import { toast, useStore } from '../store';
 import { Button } from '../ui/Button';
 import { EmptyState } from '../ui/EmptyState';
+import { loadNewAgent } from '../shell/AgentWorkspace';
 import { useFolderDrop } from '../shell/folderDrop';
 import { setProviderViews, useAllAgents, useIsListComplete } from './agentDirectory';
 import { followProject, useAgentUi, useIsChatSeen, useSeenThreadId } from './agentUi';
@@ -56,8 +58,6 @@ function useProviderFeed(): readonly ProviderView[] {
   return views;
 }
 
-const loadNewAgent = () => import('../catalog/NewAgentPage').then((m) => ({ default: m.NewAgentPage }));
-
 const loadNoAgentsYet = () => import('./NoAgentsYet').then((m) => ({ default: m.NoAgentsYet }));
 
 /** No chat is open: an app without agents offers to add one. Until everything is read nobody knows whether there are any. */
@@ -78,6 +78,7 @@ export function AgentMain() {
   useThreadFeed();
   useCatalogFeed(useProviderFeed());
   useFactsAhead();
+  useBrowserFeed();
   const thread = useThread(useAgentUi((ui) => ui.visibleThreadId)) ?? null;
   const draft = useAgentUi((ui) => ui.draft);
   const isMaking = useAgentUi((ui) => ui.newAgentIn !== null);

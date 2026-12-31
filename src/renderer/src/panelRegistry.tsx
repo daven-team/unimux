@@ -15,6 +15,7 @@ import type { PanelDef } from '../../shared/sidebarPanels';
 import { AgentListActions, AgentListTitle } from './agent/AgentListHead';
 import { NeedsBadge } from './agent/NeedsBadge';
 import type { PanelResizeProps } from './components/PanelResizeHandle';
+import { warm, type LazyPart, type Loader } from './components/lazyPart';
 import { LazyScreen } from './components/LazyScreen';
 import { ProjectsPanel, ProjectsPanelActions } from './components/ProjectsPanel';
 import { ApprovalsBadge } from './routines/ApprovalsBadge';
@@ -22,27 +23,22 @@ import { Icon } from './ui/Icon';
 
 export interface PanelProps { resize: PanelResizeProps }
 
+/** A part whose code loads on demand. `warm` loads it ahead: the pointer on its tile is there a moment before the click. */
+const onDemand = (load: Loader, panel?: boolean): LazyPart => Object.assign(() => <LazyScreen load={load} panel={panel} />, { warm: () => warm(load) });
 // 1.3.0: the home panel of Agent mode. Agent mode code is reached only through import(), so CLI-only users never load it.
-const loadAgentList = () => import('./agent/AgentList').then((m) => ({ default: m.AgentList }));
-function AgentListLazy() { return <LazyScreen load={loadAgentList} panel />; }
+export const AgentListLazy = onDemand(() => import('./agent/AgentList').then((m) => ({ default: m.AgentList })), true);
 // 1.3.0 (behind the `usageLedger` switch): the Usage page, a view in the main area (spec 5.6.5).
-const loadUsagePage = () => import('./usage/UsagePage');
-function UsagePageLazy() { return <LazyScreen load={loadUsagePage} />; }
+const UsagePageLazy = onDemand(() => import('./usage/UsagePage'));
 // 1.3.0 (behind the `dashboard` switch): the Dashboard, a view in the main area with the cards agents add.
-const loadDashboard = () => import('./dashboard/DashboardView');
-function DashboardLazy() { return <LazyScreen load={loadDashboard} />; }
+const DashboardLazy = onDemand(() => import('./dashboard/DashboardView'));
 // 1.3.0 (Agent mode): the agents and skills, the user's own and the ready ones, a view in the main area.
-const loadReadyPage = () => import('./catalog/readyPage/ReadyPage');
-function ReadyPageLazy() { return <LazyScreen load={loadReadyPage} />; }
+const ReadyPageLazy = onDemand(() => import('./catalog/readyPage/ReadyPage'));
 // 1.3.0: the user's own MCP servers, a view in the main area.
-const loadMcpServers = () => import('./catalog/McpServersPage');
-function McpServersLazy() { return <LazyScreen load={loadMcpServers} />; }
+const McpServersLazy = onDemand(() => import('./catalog/McpServersPage'));
 // 1.3.0 (Agent mode): what runs by itself, a view in the main area.
-const loadAutomations = () => import('./routines/AutomationsPage');
-function AutomationsLazy() { return <LazyScreen load={loadAutomations} />; }
+const AutomationsLazy = onDemand(() => import('./routines/AutomationsPage'));
 // 1.3.1 (Agent mode): work to give away and the threads of all agents, a view in the main area.
-const loadThreads = () => import('./threads/ThreadsPage').then((m) => ({ default: m.ThreadsPage }));
-function ThreadsLazy() { return <LazyScreen load={loadThreads} />; }
+const ThreadsLazy = onDemand(() => import('./threads/ThreadsPage').then((m) => ({ default: m.ThreadsPage })));
 const TThreads = () => <Icon name="threads" size={20} />;
 const TUsage = () => <Icon name="usage" size={20} />;
 const TDashboard = () => <Icon name="dashboard" size={20} />;
@@ -57,7 +53,7 @@ export interface SidebarPanel extends PanelDef {
   /** The panel content next to the rail; absent for a page. */
   component?: ComponentType<PanelProps>;
   /** 1.3.0: a page's content in the main area, rendered by RailViewHost while `ui.railView` names the page. */
-  view?: ComponentType;
+  view?: LazyPart;
   /** 1.0.9: a count on the tile and in the row of the "..." menu (it follows the store itself, so the rail does not re-render for it). */
   badge?: ComponentType;
   /** 1.2.5: icon buttons at the right of the panel title (shown while the pointer is over the panel, like Cursor's Explorer). */

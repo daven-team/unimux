@@ -5,7 +5,7 @@ import { useEffect } from 'react';
 import { activeProject } from '../../shared/state';
 import { decideShortcut } from '../../shared/shortcutDispatch';
 import { displayCombo, matchShortcut, RepeatGuard, resolveShortcuts, shortcutDef, type ShortcutResolution } from '../../shared/shortcuts';
-import { addAgent, createProjectFolder, focusCellAt, moveCellBy, moveFocus, quickTab, toggleMaximize } from './actions';
+import { addAgent, createProjectFolder, focusCellAt, moveCellBy, moveFocus, quickTab, toggleMaximize, toggleSpotlight } from './actions';
 import { closeFrontTab, cycleWorkspace, frontKey } from './workspaceStrip';
 import { getS, getUi, setUi, useStore } from './store';
 import { focusedTerminalCell, openTerminalFind } from './terminals/terminalFind';
@@ -13,6 +13,8 @@ import { captureSelectionToNote } from './notesUi';
 import { openQueue } from './promptQueue';
 import { openAgentPrompt } from './agentPrompt';
 import { stepToWaiting } from './waiting';
+import { goToPreviousCell } from './previousCell';
+import { copyLastOutput, jumpCommand } from './terminals/terminalActions';
 import { stepTabSwitch, useTabSwitcher } from './tabSwitcher';
 import { hasModalLayer } from './ui/layers';
 import { newUntitledFile } from './files';
@@ -114,6 +116,13 @@ export function runShortcut(id: string, e?: KeyboardEvent): void {
     case 'cell.move.right': moveCellBy(1, 0); break;
     case 'cell.move.up': moveCellBy(0, -1); break;
     case 'cell.move.down': moveCellBy(0, 1); break;
+    case 'terminals.search': setUi((ui) => ({ modal: ui.modal?.kind === 'terminalSearch' ? null : { kind: 'terminalSearch' } })); break;
+    case 'cell.previous': goToPreviousCell(); break;
+    case 'cell.spotlight': toggleSpotlight(); break;
+    case 'prompts.recent': setUi((ui) => ({ modal: ui.modal?.kind === 'promptHistory' ? null : { kind: 'promptHistory' } })); break;
+    case 'terminal.copyLast': { const cell = focusedTerminalCell(); if (cell) void copyLastOutput(cell); break; }
+    case 'terminal.prevCommand': { const cell = focusedTerminalCell(); if (cell) jumpCommand(cell, -1); break; }
+    case 'terminal.nextCommand': { const cell = focusedTerminalCell(); if (cell) jumpCommand(cell, 1); break; }
     case 'waiting.next': stepToWaiting(1); break;
     case 'waiting.prev': stepToWaiting(-1); break;
     // 1.3.0: the Agent / CLI mode switch (the key is not taken while Agent mode is switched off; the palette entry is hidden too).

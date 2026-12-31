@@ -84,7 +84,7 @@ const HIGHLIGHTED_OPTION = /^[❯›>▶]\s*\d+[.)]\s+\S/;
 /** The prompt line, a prompt in the transcript or a highlighted option. */
 const PROMPT_SIGN = /^[❯›>▶](?:\s|\d|$)/;
 /** The key hints of a dialog's footer. */
-const DIALOG_HINT = /\besc to (?:cancel|close|go back)\b/i;
+const DIALOG_HINT = /\besc to (?:cancel|close|go back|exit)\b/i;
 
 /** The bottom of the screen shows Claude Code's usage-limit menu: its title with one of its wait choices below. */
 export function limitMenuOnScreen(screen: readonly string[]): boolean {

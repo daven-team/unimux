@@ -248,6 +248,7 @@ describe('the row', () => {
     vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
     vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} });
     h = (await import('react')).createElement;
+    await import(/* @vite-ignore */ `${src}agent/mainHost`);
     cards = await import(/* @vite-ignore */ `${src}agent/cards/ChatRowView`);
     folds = await import(/* @vite-ignore */ `${src}agent/turnFolds`);
   });

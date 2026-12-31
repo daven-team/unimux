@@ -91,6 +91,8 @@ const NEW_SETTINGS = {
   mcpServers: [{ id: 'qa-server', name: 'qa', transport: 'stdio', command: 'qa-mcp', args: ['--stdio'], secretEnv: ['QA_TOKEN'], enabled: true, scope: {} }],
   memberWorktrees: false,
   computerControl: false,
+  agentBrowser: false,
+  browserSearch: 'google',
   dashboardScriptsPaused: true,
   routinesEnabled: true,
   webhookPort: 47616,

@@ -945,6 +945,29 @@ function without(entries: Model['entries'], dropped: readonly string[]): Map<str
   return kept;
 }
 
+/** The model without a message that was deleted for good. */
+export function withoutItem(m: ThreadModel, itemId: string): ThreadModel {
+  const { memory } = m as Model;
+  if (!m.entries.has(itemId)) return m;
+  const entries = new Map(m.entries);
+  entries.delete(itemId);
+  const spanning = new Map(memory.spanning);
+  spanning.delete(itemId);
+  // A page that began with it begins with what follows it: `cursor` reads what came before both.
+  const next = m.order[m.order.indexOf(itemId) + 1];
+  const marks = memory.marks.flatMap((mark) => (mark.key !== itemId ? [mark] : next === undefined || memory.marks.some(({ key }) => key === next) ? [] : [{ ...mark, key: next }]));
+  return { ...m, order: m.order.filter((key) => key !== itemId), entries, version: m.version + 1, memory: { ...memory, spanning, marks } } as Model;
+}
+
+/** Whether the turn is over and has steps that can be folded. */
+export function hasSteps(m: ThreadModel, turnId: string): boolean {
+  if (!m.entries.has(`turn:${turnId}`)) return false;
+  return [...foldedSteps(m).steps.values()].includes(turnId);
+}
+
+/** The finished turn whose fold the entry `key` is in; `null` for one that stands in the list by itself. */
+export const foldedIn = (m: ThreadModel, key: string): string | null => foldedSteps(m).steps.get(key) || null;
+
 /** The first of the newest `MAX_BROWSE_ITEMS` entries. */
 function oldestBrowsed(m: Model): number {
   if (m.order.length <= MAX_BROWSE_ITEMS) return 0;

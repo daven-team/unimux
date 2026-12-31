@@ -1,0 +1,54 @@
+[package]
+name = "unimux-browser"
+description = "The browser beside a chat: its pages, the way out of them, and what an agent may do there"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[features]
+# The engine without a browser, for the tests of the crates that use it.
+testing = []
+
+[dependencies]
+unimux-core.workspace = true
+# The proxy of the system: the gate passes on to it.
+unimux-net.workspace = true
+# Secrets in names and texts of a page become `***` in the log and in the chat.
+unimux-chat.workspace = true
+base64.workspace = true
+bytes.workspace = true
+futures.workspace = true
+http.workspace = true
+http-body-util.workspace = true
+hyper = { workspace = true, features = ["client", "http1", "server"] }
+hyper-util.workspace = true
+parking_lot.workspace = true
+# What one site is: the part of a name that somebody registered.
+psl.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["net"] }
+tokio-util.workspace = true
+url.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+webview2-com.workspace = true
+windows = { workspace = true, features = [
+  "Win32_Foundation",
+  "Win32_Graphics_Gdi",
+  "Win32_NetworkManagement_IpHelper",
+  "Win32_Networking_WinSock",
+  "Win32_System_Com",
+  "Win32_System_LibraryLoader",
+  "Win32_System_StationsAndDesktops",
+  "Win32_System_Threading",
+  "Win32_UI_HiDpi",
+  "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_UI_WindowsAndMessaging",
+] }
+
+[dev-dependencies]
+unimux-browser = { path = ".", features = ["testing"] }
+tempfile.workspace = true
+tokio = { workspace = true, features = ["test-util"] }

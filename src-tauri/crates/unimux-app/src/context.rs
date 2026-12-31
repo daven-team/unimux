@@ -197,8 +197,12 @@ pub struct AppContext {
     pub desk: Arc<crate::desk::DeskService>,
     /// 1.3.0 (plan 10): the routines, made on first use or at the start when they are on (`routines::RoutineService::ensure`).
     pub routines: OnceLock<Arc<crate::routines::RoutineService>>,
+    /// 1.3.1: whether the user is there for what an agent does (`attended::start`), whatever is switched on.
+    pub attended: OnceLock<Arc<crate::attended::Attended>>,
     /// 1.3.0: an agent uses a program of this computer (`control::start`); never set while that is switched off.
     pub control: OnceLock<Arc<crate::control::ControlService>>,
+    /// 1.3.1: the browser beside a chat (`browser::start`); never set while that is switched off.
+    pub browser: OnceLock<Arc<crate::browser::BrowserService>>,
 }
 
 impl AppContext {
@@ -265,6 +269,7 @@ impl AppContext {
             }
         });
         let lifecycle = Arc::new(crate::lifecycle::Lifecycle::new());
+        lifecycle.note_events(&events);
         crate::lifecycle::register_own_steps(&lifecycle, events.clone(), broadcaster.clone(), saver.clone(), crash.clone());
         // Detached windows (W5) in the wind-down: from the start of the quit a closing window no longer gives its tab back, and
         // in their own phase they close as they are (1.1.4 `quitting = true` in before-quit, then closeAllDetached).
@@ -356,7 +361,9 @@ impl AppContext {
             conductor: OnceLock::new(),
             desk,
             routines: OnceLock::new(),
+            attended: OnceLock::new(),
             control: OnceLock::new(),
+            browser: OnceLock::new(),
         })
     }
 

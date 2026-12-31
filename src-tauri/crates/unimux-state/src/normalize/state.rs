@@ -112,7 +112,7 @@ fn repair_tab(raw: &Value) -> Option<Map<String, Value>> {
     Some(t)
 }
 
-/// `cleanCells`: retired profiles remapped; path mode, SSH reference, prompt queue (paused at launch) and folder kept only in
+/// `cleanCells`: retired profiles remapped; path mode, SSH reference, prompt queue (paused at launch), folder and note kept only in
 /// their known shapes, moved to the end of the cell; the running shell dropped.
 fn clean_cell(c: &Value) -> Value {
     let o = c.as_object().cloned().unwrap_or_default();
@@ -120,7 +120,7 @@ fn clean_cell(c: &Value) -> Value {
     if let Some(id) = o.get("profileId") {
         grid::put_remapped(&mut rest, "profileId", id);
     }
-    for k in ["pathMode", "ssh", "shell", "promptQueue", "dir"] {
+    for k in ["pathMode", "ssh", "shell", "promptQueue", "dir", "note"] {
         rest.shift_remove(k);
     }
     if let Some(mode) = js::string(o.get("pathMode")).filter(|m| ["claude", "codex", "shell"].contains(m)) {
@@ -134,6 +134,9 @@ fn clean_cell(c: &Value) -> Value {
     }
     if let Some(d) = grid::normalize_cell_dir(o.get("dir")) {
         rest.insert("dir".into(), Value::from(d));
+    }
+    if let Some(note) = grid::clean_cell_note(o.get("note")) {
+        rest.insert("note".into(), Value::from(note));
     }
     Value::Object(rest)
 }
@@ -232,6 +235,11 @@ fn normalize_settings(rs: Option<&Value>, d: &Map<String, Value>, platform: Plat
     // 1.3.0: a git worktree of their own for helper agents (written only when false).
     put_opt(&mut s, "memberWorktrees", (g("memberWorktrees") == Some(&Value::Bool(false))).then_some(Value::Bool(false)));
     put_opt(&mut s, "computerControl", (g("computerControl") == Some(&Value::Bool(false))).then_some(Value::Bool(false)));
+    // 1.3.1: agents may not use the browser beside a chat (written only when false).
+    put_opt(&mut s, "agentBrowser", (g("agentBrowser") == Some(&Value::Bool(false))).then_some(Value::Bool(false)));
+    // 1.3.1: where its address field searches (absent = DuckDuckGo).
+    let search = g("browserSearch").filter(|v| matches!(v.as_str(), Some("google" | "bing" | "off")));
+    put_opt(&mut s, "browserSearch", search.cloned());
     // 1.3.0: every refresh script of the Dashboard is paused (written only when true).
     put_opt(&mut s, "dashboardScriptsPaused", js::is_true(g("dashboardScriptsPaused")).then_some(Value::Bool(true)));
     // 1.3.0: the user turned routines on (written only when true).
@@ -559,15 +567,35 @@ mod tests {
     }
     /// Off is a choice about the safety of the computer: it stays. On is what everybody has, so nothing is written.
     #[test]
-    fn the_control_of_programs_is_stored_only_when_it_is_off() {
-        for (value, expected) in
-            [(json!(false), Some(json!(false))), (json!(true), None), (json!("no"), None), (Value::Null, None)]
-        {
+    fn the_control_of_programs_and_the_browser_are_stored_only_when_they_are_off() {
+        for key in ["computerControl", "agentBrowser"] {
+            for (value, expected) in
+                [(json!(false), Some(json!(false))), (json!(true), None), (json!("no"), None), (Value::Null, None)]
+            {
+                let mut raw = default_state(Platform::Win32);
+                raw["settings"][key] = value;
+                let mut uid = || "u".to_string();
+                let out = normalize_state(&raw, Platform::Win32, &mut Env { now_ms: 0.0, uid: &mut uid }).unwrap();
+                assert_eq!(out["settings"].get(key).cloned(), expected, "{key}");
+            }
+        }
+    }
+
+    /// The twin of `normalizeBrowserSearch` (shared/browserAddress.ts).
+    #[test]
+    fn the_search_of_the_browser_is_one_that_is_known() {
+        for (value, is_kept) in [
+            (json!("google"), true),
+            (json!("bing"), true),
+            (json!("off"), true),
+            (json!("duckduckgo"), false),
+            (json!(1), false),
+        ] {
             let mut raw = default_state(Platform::Win32);
-            raw["settings"]["computerControl"] = value;
+            raw["settings"]["browserSearch"] = value.clone();
             let mut uid = || "u".to_string();
             let out = normalize_state(&raw, Platform::Win32, &mut Env { now_ms: 0.0, uid: &mut uid }).unwrap();
-            assert_eq!(out["settings"].get("computerControl").cloned(), expected);
+            assert_eq!(out["settings"].get("browserSearch").cloned(), is_kept.then_some(value));
         }
     }
 }

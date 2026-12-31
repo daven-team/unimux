@@ -285,7 +285,7 @@ export const README_SCREENS = {
     await app.click(tid(`workflow-menu-${WORKFLOW}`));
     await app.until(has(tid('workflow-menu-edit')), 'the menu of the workflow');
     await app.click(tid('workflow-menu-edit'));
-    await app.until(has(tid('workflow-editor')), 'the workflow editor');
+    await app.until(has('[data-flow-node]'), 'the canvas of the workflow');
     await app.parkMouse();
     await sleep(500);
   },

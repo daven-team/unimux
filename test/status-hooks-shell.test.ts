@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseShellMark } from '../src/shared/shellIntegration';
 import { cellDetail, cellMark, cellSays, hasCellWord } from '../src/shared/statusDetail';
+import { SHELL_NOTICE_MS, StatusTracker } from '../src/shared/status';
 import type { WaitMark } from '../src/shared/waiting';
 
 describe('shell prompt marks', () => {
@@ -16,6 +17,28 @@ describe('shell prompt marks', () => {
     expect(parseShellMark('E;ls -la')).toBeNull();
     expect(parseShellMark('P;Cwd=/tmp')).toBeNull();
     expect(parseShellMark('')).toBeNull();
+  });
+});
+
+describe('how long a command of a shell ran', () => {
+  const run = (ms: number, code = 0, interrupted = false) => {
+    const tracker = new StatusTracker();
+    tracker.setAgent(false);
+    tracker.shellMark('A', 0);
+    tracker.shellMark('C', 1000);
+    expect(tracker.commandTook).toBeUndefined();
+    if (interrupted) tracker.interrupt(1000 + ms - 100);
+    tracker.shellMark('D', 1000 + ms, code);
+    tracker.shellMark('A', 1000 + ms);
+    return tracker;
+  };
+
+  it('is known from its start and its end, not after Ctrl+C and not while the next one runs', () => {
+    const tracker = run(SHELL_NOTICE_MS, 1);
+    expect([tracker.commandTook, tracker.status, tracker.detail]).toEqual([SHELL_NOTICE_MS, 'waiting', { kind: 'exit-code', code: 1 }]);
+    tracker.shellMark('C', 60_000);
+    expect(tracker.commandTook).toBeUndefined();
+    expect(run(SHELL_NOTICE_MS, 130, true).commandTook).toBeUndefined();
   });
 });
 

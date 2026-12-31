@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use super::*;
 use crate::apptools::fake::FakeApp;
-use crate::apptools::{APP_ACTIONS, GROUPS, Gate};
+use crate::apptools::{APP_ACTIONS, GROUPS};
 use crate::catalog::{self, Role, RoleKind};
 use crate::fake::FakeAutomation;
 use crate::host::{McpTools, plain_ctx};
@@ -158,7 +158,7 @@ async fn the_pause_refuses_it_and_no_setting_speaks_for_the_user() {
     }
     assert_eq!(lab.app.runs().len(), 2, "both reached the control, which asks by itself");
     lab.automation.change(|s| s["automation"]["paused"] = json!(true));
-    for def in APP_ACTIONS.iter().filter(|def| def.gate == Gate::Control) {
+    for def in APP_ACTIONS.iter().filter(|def| def.group == COMPUTER_GROUP) {
         let args = match def.action {
             "open" => json!({ "action": "open", "program": "x" }),
             "click" => click.clone(),

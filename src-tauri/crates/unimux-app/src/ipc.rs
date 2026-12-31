@@ -42,7 +42,10 @@ pub async fn mc_invoke(
     if ctx.test_record.capture("invoke", &call.command, &call.caller.label, &call.args) {
         return Ok(Response::new(InvokeResponseBody::Json("null".into())));
     }
-    let result = ctx.router().invoke(call).await;
+    let result = {
+        let _running = ctx.lifecycle.note_command(&call.command);
+        ctx.router().invoke(call).await
+    };
     #[cfg(feature = "test-bridge")]
     ctx.test_record.observe(&result);
     result.map(response)
@@ -74,6 +77,7 @@ pub async fn mc_send(
         queue.skip(&label, &session, seq);
         return Err(e);
     }
+    ctx.lifecycle.note_send(&cmd);
     queue.submit(&label, &session, seq, Call::new(&cmd, caller, args));
     Ok(())
 }
@@ -99,7 +103,10 @@ pub async fn mc_invoke_raw(
     };
     let mut call = Call::new(&cmd, caller(&webview, &request), args);
     call.body = body;
-    let result = ctx.router().invoke(call).await;
+    let result = {
+        let _running = ctx.lifecycle.note_command(&call.command);
+        ctx.router().invoke(call).await
+    };
     #[cfg(feature = "test-bridge")]
     ctx.test_record.observe(&result);
     result.map(response)

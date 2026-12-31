@@ -10,6 +10,9 @@ export const voiceMessages = {
   'Wycisz mikrofon': ['Mute the microphone', 'Mikrofon stummschalten', 'Silenciar el micrófono', 'Couper le micro', 'Silenciar o microfone'],
   'Włącz mikrofon': ['Turn the microphone on', 'Mikrofon einschalten', 'Activar el micrófono', 'Activer le micro', 'Ligar o microfone'],
   'Przestań czytać': ['Stop reading', 'Vorlesen beenden', 'Dejar de leer', 'Arrêter la lecture', 'Parar de ler'],
+  // One answer read aloud.
+  'Czyta na głos: {name}': ['Reading aloud: {name}', 'Liest vor: {name}', 'Lee en voz alta: {name}', 'Lit à voix haute : {name}', 'A ler em voz alta: {name}'],
+  'W tej wiadomości nie ma nic do przeczytania.': ['There is nothing to read aloud in this message.', 'In dieser Nachricht gibt es nichts vorzulesen.', 'En este mensaje no hay nada que leer en voz alta.', 'Il n’y a rien à lire à voix haute dans ce message.', 'Nesta mensagem não há nada para ler em voz alta.'],
   'Otwórz ustawienia': ['Open settings', 'Einstellungen öffnen', 'Abrir los ajustes', 'Ouvrir les réglages', 'Abrir as definições'],
   'Ustawienia rozmowy': ['Conversation settings', 'Einstellungen der Unterhaltung', 'Ajustes de la conversación', 'Réglages de la conversation', 'Definições da conversa'],
   // The language one speaks: its row in the settings and the small button where one speaks (PL, EN, or "Auto").
@@ -67,7 +70,9 @@ export const voiceMessages = {
   'Dokładny': ['Accurate', 'Genau', 'Preciso', 'Précis', 'Preciso'],
   'Lżejszy': ['Lighter', 'Kleiner', 'Más ligero', 'Plus léger', 'Mais leve'],
   'Zalecany': ['Recommended', 'Empfohlen', 'Recomendado', 'Recommandé', 'Recomendado'],
-  'Najlepiej rozumie polski. Na dysku {size}.': ['Understands Polish best. {size} on disk.', 'Versteht Polnisch am besten. {size} auf der Festplatte.', 'Es el que mejor entiende el polaco. {size} en el disco.', 'Comprend le mieux le polonais. {size} sur le disque.', 'É o que melhor entende polaco. {size} no disco.'],
+  'Szybki': ['Fast', 'Schnell', 'Rápido', 'Rapide', 'Rápido'],
+  'Startuje od razu i zajmuje mało pamięci. Na dysku {size}.': ['Starts right away and takes little memory. {size} on disk.', 'Startet sofort und braucht wenig Arbeitsspeicher. {size} auf der Festplatte.', 'Empieza al instante y ocupa poca memoria. {size} en el disco.', 'Démarre tout de suite et occupe peu de mémoire. {size} sur le disque.', 'Começa logo e ocupa pouca memória. {size} no disco.'],
+  'Najmniej błędów w długich zdaniach, ale zajmuje około 800 MB pamięci. Na dysku {size}.': ['Fewest mistakes in long sentences, but takes about 800 MB of memory. {size} on disk.', 'Die wenigsten Fehler in langen Sätzen, braucht aber etwa 800 MB Arbeitsspeicher. {size} auf der Festplatte.', 'Comete menos errores en frases largas, pero ocupa unos 800 MB de memoria. {size} en el disco.', 'Le moins d’erreurs dans les longues phrases, mais occupe environ 800 Mo de mémoire. {size} sur le disque.', 'Menos erros em frases longas, mas ocupa cerca de 800 MB de memória. {size} no disco.'],
   'Mniejszy, robi trochę więcej błędów. Na dysku {size}.': ['Smaller, makes a few more mistakes. {size} on disk.', 'Kleiner, macht etwas mehr Fehler. {size} auf der Festplatte.', 'Más pequeño, comete algunos errores más. {size} en el disco.', 'Plus petit, fait un peu plus d’erreurs. {size} sur le disque.', 'Mais pequeno, comete mais alguns erros. {size} no disco.'],
   'Głos, który czyta odpowiedzi': ['Voice that reads answers', 'Stimme, die Antworten vorliest', 'Voz que lee las respuestas', 'Voix qui lit les réponses', 'Voz que lê as respostas'],
   'Na dysku {size}, wspólne dla wszystkich głosów.': ['{size} on disk, shared by all voices.', '{size} auf der Festplatte, für alle Stimmen gemeinsam.', '{size} en el disco, para todas las voces.', '{size} sur le disque, pour toutes les voix.', '{size} no disco, para todas as vozes.'],

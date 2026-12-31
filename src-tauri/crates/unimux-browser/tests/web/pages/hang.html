@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="en">
+<title>Hang</title>
+<button id="hang">Hang</button>
+<script>
+  const hang = () => { for (;;); };
+  document.getElementById('hang').onclick = hang;
+  // `/hang?now` does it by itself, after it was shown.
+  if (location.search === '?now') setTimeout(hang, 300);
+</script>

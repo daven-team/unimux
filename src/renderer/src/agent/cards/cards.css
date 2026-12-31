@@ -141,3 +141,7 @@ div.chat-step-line__toggle { display: flex; align-items: center; min-height: var
 .chat-result { display: flex; align-items: center; gap: var(--space-1); min-width: 0; min-height: var(--control-h-sm); }
 .chat-result__words { display: -webkit-box; flex: 0 1 auto; overflow: hidden; min-width: 0; margin: 0 var(--space-2) 0 0; color: var(--text-secondary); -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
 .chat-result > .ui-button { flex: none; }
+
+/* Above the message the chat is unread from. */
+.chat-unread-line { display: flex; align-items: center; gap: var(--space-5); padding-bottom: var(--space-5); color: var(--accent-text); font-size: var(--text-xs); }
+.chat-unread-line::before, .chat-unread-line::after { flex: 1; height: 1px; background: var(--border-strong); content: ''; }

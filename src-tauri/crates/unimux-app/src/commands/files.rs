@@ -24,6 +24,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use parking_lot::Mutex;
 use serde_json::{Value, json};
+use unimux_agents::sessions::state::{cell_cwd, find_cell_in};
+use unimux_chat::media::{Resolved, Roots, resolve_link, shown_path};
 use unimux_files::fileops::{self, Bin, BinFn, OpOptions, TrashFn};
 use unimux_files::fserr::FsError;
 use unimux_files::fsx;
@@ -48,6 +50,31 @@ fn project_path(ctx: &AppContext, id: &Value) -> Option<String> {
     let projects = state.get("projects")?.as_array()?;
     let project = projects.iter().find(|p| p.get("id") == Some(id) && !id.is_null())?;
     project.get("path")?.as_str().map(str::to_string)
+}
+
+/// More names than this in one line of a terminal are not looked up.
+const CELL_FILES_MAX: usize = 64;
+
+/// The files that `texts` of a terminal name, `src/a.ts:42` with its line: only those in the folder of the cell or of its
+/// project, found without following a link out of it and without a word to another computer (`media::resolve`). `None` for the
+/// rest, and for all of an SSH cell. `from`: the folder its shell says it is in, where a relative name starts. Blocking.
+fn cell_files(state: &Value, data_dir: &Path, cell_id: &str, from: Option<&str>, texts: &[Value]) -> Vec<Value> {
+    let none = || vec![Value::Null; texts.len()];
+    let Some((project, cell)) = find_cell_in(state, cell_id).filter(|(_, cell)| cell.get("ssh").is_none_or(Value::is_null))
+    else {
+        return none();
+    };
+    let folders = [cell_cwd(project, cell), project.get("path")].map(|folder| folder.and_then(Value::as_str).map(PathBuf::from));
+    let folders: Vec<PathBuf> = folders.into_iter().flatten().collect();
+    let roots = Roots::new(folders.iter().cloned()).never(data_dir);
+    let starts: Vec<PathBuf> = from.map(PathBuf::from).into_iter().filter(|p| p.is_absolute()).chain(folders).collect();
+    let find = |text: &str| {
+        starts.iter().find_map(|start| match resolve_link(text, start, &roots) {
+            (Resolved::Inside(path), line) => Some(json!({ "path": shown_path(&path), "line": line })),
+            _ => None,
+        })
+    };
+    texts.iter().map(|text| text.as_str().filter(|t| t.len() <= 4096).and_then(find).unwrap_or_default()).collect()
 }
 
 /// The file name a Save As dialog suggests: the tab's name without any folder part, at most 255 characters.
@@ -174,6 +201,19 @@ pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
             let Some(root) = project_path(&c, call.arg(0)) else { return Ok(Value::Null) };
             let path = opt_string(call.arg(1));
             blocking(&call.command, move || project::stat_project_file(&root, path.as_deref())).await
+        }
+    });
+
+    let c = ctx.clone();
+    r.invoke("fs:cellFiles", move |call| {
+        let c = c.clone();
+        async move {
+            let Some(cell) = opt_string(call.arg(0)) else { return Ok(json!([])) };
+            let texts: Vec<Value> =
+                call.arg(1).as_array().cloned().unwrap_or_default().into_iter().take(CELL_FILES_MAX).collect();
+            let from = opt_string(call.arg(2));
+            blocking(&call.command, move || Value::Array(cell_files(&c.state.get(), &c.data_dir, &cell, from.as_deref(), &texts)))
+                .await
         }
     });
 
@@ -542,6 +582,56 @@ mod tests {
         let exe_dir = std::env::current_exe().unwrap().parent().unwrap().to_string_lossy().into_owned();
         assert!(roots.contains(&exe_dir));
         ctx.saver.stop();
+    }
+
+    #[test]
+    fn a_terminal_names_only_files_of_its_cell_and_project() {
+        let (data, project, copy, other) = (
+            tempfile::tempdir().unwrap(),
+            tempfile::tempdir().unwrap(),
+            tempfile::tempdir().unwrap(),
+            tempfile::tempdir().unwrap(),
+        );
+        std::fs::create_dir(project.path().join("src")).unwrap();
+        for file in [project.path().join("src/a.ts"), copy.path().join("only-here.ts"), other.path().join("secret.txt")] {
+            std::fs::write(file, "x").unwrap();
+        }
+        let dir = |at: &tempfile::TempDir| at.path().to_string_lossy().into_owned();
+        let cell = |id: &str, more: Value| {
+            let mut cell = json!({ "id": id, "profileId": "p" });
+            cell.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            cell
+        };
+        let cells = [
+            cell("plain", json!({})),
+            cell("copy", json!({ "worktree": { "path": dir(&copy), "branch": "b" } })),
+            cell("remote", json!({ "ssh": { "hostId": "h" } })),
+        ];
+        let state = json!({ "projects": [{ "id": "p1", "path": dir(&project), "tabs": [{ "id": "t", "cells": cells }] }] });
+        let find =
+            |cell: &str, from: Option<&str>, text: &str| cell_files(&state, data.path(), cell, from, &[json!(text)]).remove(0);
+        let found = find("plain", None, "src/a.ts:42");
+        assert_eq!((found["line"].clone(), found["path"].as_str().unwrap().ends_with("a.ts")), (json!(42), true));
+        assert!(!found["path"].as_str().unwrap().starts_with(r"\\"));
+        assert_eq!(find("plain", Some(&project.path().join("src").to_string_lossy()), "a.ts:7:3")["line"], 7);
+        assert_eq!(find("plain", None, "a.ts"), Value::Null, "only from the folder its shell is in");
+        assert_eq!(find("copy", None, "src/a.ts")["line"], Value::Null);
+        assert!(find("copy", None, "src/a.ts")["path"].is_string() && find("copy", None, "only-here.ts")["path"].is_string());
+        let outside = other.path().join("secret.txt").to_string_lossy().into_owned();
+        for (cell, text) in [
+            ("plain", "src"),
+            ("plain", "src/gone.ts"),
+            ("plain", "only-here.ts"),
+            ("plain", outside.as_str()),
+            ("plain", r"\\127.0.0.1\share\a.ts"),
+            ("plain", "//127.0.0.1/share/a.ts"),
+            ("remote", "src/a.ts"),
+            ("nobody", "src/a.ts"),
+        ] {
+            assert_eq!(find(cell, None, text), Value::Null, "{cell}: {text}");
+        }
+        assert_eq!(find("plain", Some(&dir(&other)), "secret.txt"), Value::Null, "a folder of the shell opens nothing more");
+        assert_eq!(cell_files(&state, data.path(), "plain", None, &[json!(5), json!("src/a.ts")]).len(), 2);
     }
 
     #[test]

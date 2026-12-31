@@ -1,4 +1,5 @@
 /** The steps of a finished turn in one row: how long they took. */
+import { usedSites } from '../../../../shared/browserSteps';
 import { usedPrograms } from '../../../../shared/control';
 import { visibleText } from '../../dashboard/scriptText';
 import { useI18n } from '../../i18n';
@@ -13,7 +14,8 @@ export function WorkRow({ turnId, isOpen, entries }: WorkOf & { entries: readonl
   const { tr } = useI18n();
   const end = entries.find((e) => e.kind === 'turnEnd');
   const time = end?.kind === 'turnEnd' ? turnTime(end) : null;
-  const programs = usedPrograms(entries.flatMap((e) => (e.kind === 'item' ? [e.item] : [])));
+  const items = entries.flatMap((e) => (e.kind === 'item' ? [e.item] : []));
+  const used = [...usedPrograms(items), ...usedSites(items)];
   const label = tr(isOpen ? 'Ukryj kroki' : 'Pokaż kroki');
   return (
     <div className="chat-work">
@@ -22,7 +24,7 @@ export function WorkRow({ turnId, isOpen, entries }: WorkOf & { entries: readonl
         className="chat-work__toggle" variant="ghost" size="sm" inline iconRight={isOpen ? 'chevron-down' : 'chevron-right'}
         aria-expanded={isOpen} title={time === null ? undefined : label} testId="chat-work-toggle" onClick={() => setTurnOpen(turnId, !isOpen)}
       >
-        {visibleText([time === null ? label : tr('Zajęło {time}', { time }), ...programs].join(' · '))}
+        {visibleText([time === null ? label : tr('Zajęło {time}', { time }), ...used].join(' · '))}
       </Button>
       {!isOpen && <StepPictures items={entries.flatMap((e) => (e.kind === 'item' && 'media' in e.item && e.item.media) || [])} />}
     </div>

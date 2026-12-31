@@ -59,6 +59,9 @@ export function TerminalSection() {
         {shellsForPlatform(window.mc.platform).map((shell) => <option key={shell.code} value={shell.code}>{shell.name}</option>)}
       </Select>
     </SettingRow>
+    <SettingRow rowId="copy-on-select" title={tr('Kopiuj zaznaczony tekst')} hint={tr('Tekst zaznaczony myszą w terminalu od razu trafia do schowka.')} htmlFor="settings-copy-on-select">
+      <Switch id="settings-copy-on-select" label={tr('Kopiuj zaznaczony tekst')} checked={settings.copyOnSelect !== false} onChange={(on) => setSetting({ copyOnSelect: on ? undefined : false })} />
+    </SettingRow>
     <SettingRow rowId="ssh-theme" title={tr('Motyw terminala SSH')} htmlFor="settings-ssh-theme">
       <Select id="settings-ssh-theme" value={sshThemeById(settings.sshTheme).id} onChange={(e) => setSetting({ sshTheme: e.target.value as SshThemeId })}>
         {SSH_THEMES.map((theme) => <option key={theme.id} value={theme.id}>{sshThemeName(theme, tr)}</option>)}

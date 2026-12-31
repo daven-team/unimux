@@ -15,7 +15,7 @@ const KEY = 'draft:builtin:claude:p';
 const folder = { path: 'C:\\p', files: ['.mcp.json'] };
 
 const NAMES: Record<string, string> = { claude: 'Claude', codex: 'Codex' };
-const view = (id: string, o: object = {}) => ({ id, displayName: NAMES[id], status: 'installed', version: '9.0.0', enabled: true, agentReady: true, signedIn: true, installMethods: [], runningSessions: 0, ...o });
+const view = (id: string, o: object = {}) => ({ id, displayName: NAMES[id], status: 'installed', version: '9.0.0', enabled: true, agentReady: true, signedIn: true, runningSessions: 0, ...o });
 const q = (testId: string) => document.querySelector(`[data-testid="${testId}"]`) as HTMLElement;
 const click = (el: Element) => act(async () => { (el as HTMLElement).click(); });
 const settle = (ms = 5) => act(async () => { await new Promise((resolve) => setTimeout(resolve, ms)); });

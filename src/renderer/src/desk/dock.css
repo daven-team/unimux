@@ -1,7 +1,7 @@
 /* The dock. Its sizes are in `unimux-app/src/desk/life.rs` too: 56 px wide, 48 px for a face, 12 px above the first and below
    the last one (the free part it is pulled by), 12 px for the line, and the 16 px of the curves into the edge at both ends.
    Its window has room for the panel of a chat; which part of it is the dock comes with every view. */
-#panel { --slide: 150ms; position: fixed; inset: 0; transition: transform var(--slide) var(--ease-standard), clip-path var(--slide) var(--ease-standard); }
+#panel { --slide: 150ms; position: fixed; inset: 0; transition: transform var(--slide) var(--ease-standard); }
 #panel.is-still { transition: none; }
 #view {
   position: absolute; right: 0; width: 56px; height: 100%; padding: 28px 0;
@@ -9,7 +9,15 @@
 }
 .is-left #view { right: auto; left: 0; }
 #view[hidden], #note[hidden], .is-gone #shape { display: none; }
-.is-growing #shape path { transition: d var(--dur-base) var(--ease-standard); }
+/* The panel of a chat on its way: the picture beside the dock moves, and the outline shows only the dock. */
+#side { position: absolute; top: 0; bottom: 0; left: 0; right: 55px; overflow: hidden; }
+#side[hidden], #tip[hidden] { display: none; }
+#side > svg { position: absolute; top: 0; left: 0; width: calc(100% + 55px); height: 100%; }
+#side path { fill: var(--surface-desk); stroke: var(--border-strong); stroke-width: 1; }
+.is-left #side { left: 55px; right: 0; }
+.is-left #side > svg { left: -55px; }
+.is-growing #shape { clip-path: inset(0 0 0 calc(100% - 56px)); }
+.is-growing.is-left #shape { clip-path: inset(0 calc(100% - 56px) 0 0); }
 
 .seat, .tool, .line { position: relative; flex: none; width: 56px; height: 48px; }
 .picture { position: relative; display: grid; place-items: center; width: 40px; height: 40px; border-radius: var(--radius-lg); }
@@ -81,6 +89,13 @@ body:not(.is-left)[data-mode='peek'] .mark { right: auto; left: -2px; }
 .hide { color: var(--text-secondary); padding: var(--space-1) 0; }
 .hide:hover { color: var(--text-primary); }
 
+/* The name of what the pointer rests on, as the tooltips of the main window look. */
+#tip {
+  position: fixed; max-width: 260px; padding: var(--space-3) var(--space-4); border-radius: var(--radius-sm);
+  box-shadow: inset 0 0 0 1px var(--border-strong); background: var(--surface-desk); font-size: var(--text-sm); line-height: 16px;
+  overflow-wrap: anywhere; pointer-events: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  #panel, .is-sorted .seat, .is-growing #shape path { transition: none; }
+  #panel, .is-sorted .seat { transition: none; }
 }

@@ -1,21 +1,27 @@
-//! The program `unimux-voice`: the models themselves (sherpa-onnx with ONNX Runtime, linked statically). It opens no network,
+//! The program `unimux-voice`: the models themselves (sherpa-onnx with ONNX Runtime, linked statically, and for the small ones
+//! tinyasr). It opens no network,
 //! reads only the folder of the models, and writes there what the library wants as files: its settings, the pause detector and the
 //! copy of [`mask`].
 
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
+
+use parking_lot::Mutex;
 
 use sherpa_onnx::{
     GenerationConfig, OfflineRecognizer, OfflineRecognizerConfig, OfflineTts, OfflineTtsConfig, OfflineTtsSupertonicModelConfig,
     SileroVadModelConfig, VadModelConfig, VoiceActivityDetector,
 };
 
-use crate::helper::{Detector, Ear, Mouth, floats, serve};
+use crate::helper::{Detector, Ear, Live, Mouth, floats, serve};
 use crate::mask::{self, JOINER, TOKENS};
-use crate::steer::{Said, Token};
+use crate::steer::{self, Said, Token};
 use crate::turn::WINDOW;
 use crate::wire::{HearAt, Line, No};
-use crate::{HearModel, RATE};
+use crate::{HearModel, RATE, Speech};
 
 /// The library comes checked from scripts/fetch-voice-lib.mjs. Without this its own build script would download it unchecked.
 const _: &str =
@@ -85,9 +91,148 @@ impl Detector for Silero {
     }
 }
 
+/// The small model that is loaded, by its folder: the one that hears and the one that writes along are the same.
+type Shared = Arc<Mutex<Option<(String, Arc<tinyasr::Models>)>>>;
+
+/// More than any of them unpacks to (40 MB).
+const MOST_UNPACKED: u64 = 200 * 1024 * 1024;
+/// It writes along while the agents work: on 4 it is hardly quicker, and takes a third more of the processor.
+const SMALL_THREADS: usize = 2;
+/// How many readings of a sound it weighs against each other.
+const BEAM: usize = 4;
+/// A sound up to this long of which it made nothing is heard once more, in the way of the words that are written along.
+const SHORT: usize = 5 * RATE as usize;
+
+fn small(shared: &Shared, folder: &str) -> Result<Arc<tinyasr::Models>, No> {
+    let mut shared = shared.lock();
+    if let Some((is, models)) = shared.as_ref()
+        && is == folder
+    {
+        return Ok(models.clone());
+    }
+    *shared = None;
+    let files = std::fs::read_dir(folder).map_err(|_| No::Failed)?;
+    let packed =
+        files.flatten().map(|file| file.path()).find(|path| path.extension().is_some_and(|is| is == "gz")).ok_or(No::Model)?;
+    let packed = std::fs::File::open(packed).map_err(|_| No::Failed)?;
+    let mut asr = Vec::new();
+    flate2::read::GzDecoder::new(std::io::BufReader::new(packed))
+        .take(MOST_UNPACKED)
+        .read_to_end(&mut asr)
+        .map_err(|_| No::Model)?;
+    let mut models = tinyasr::Models::load(tinyasr::Files { asr: &asr, vad: SILERO }).map_err(|_| No::Model)?;
+    models.set_threads(SMALL_THREADS);
+    let models = Arc::new(models);
+    *shared = Some((folder.into(), models.clone()));
+    Ok(models)
+}
+
+/// The language it is told: it takes one, and has each of ours in one of its files.
+fn told(speech: &Speech) -> &'static str {
+    steer::main_language(speech).unwrap_or("en")
+}
+
+fn add(text: &mut String, words: &[tinyasr::Word]) {
+    for word in words {
+        if !word.join && !text.is_empty() {
+            text.push(' ');
+        }
+        text.push_str(&word.text);
+    }
+}
+
+fn session<'m>(models: &'m tinyasr::Models, language: &str) -> Result<tinyasr::Session<'m>, No> {
+    tinyasr::Session::new(models, language, tinyasr::Options { beam: BEAM, ..Default::default() }).map_err(|_| No::Failed)
+}
+
+fn heard_by(models: &tinyasr::Models, language: &str, sound: &[f32]) -> Result<String, No> {
+    let mut text = String::new();
+    let mut whole = tinyasr::Transcription::new(models, language, BEAM).map_err(|_| No::Failed)?;
+    whole.push(sound);
+    whole.finish();
+    while let Some(words) = whole.next() {
+        add(&mut text, &words);
+    }
+    if text.is_empty() && sound.len() <= SHORT {
+        let mut along = session(models, language)?;
+        let events = along.push(sound).into_iter().chain(along.finish()).collect::<Vec<_>>();
+        for event in events {
+            if let tinyasr::Event::Commit(words) = event {
+                add(&mut text, &words);
+            }
+        }
+    }
+    Ok(text)
+}
+
+/// Writes along on a thread of its own, so that neither the pause detector nor the answer to a sound waits for the model. What
+/// comes in while it is busy it takes together, so it never falls behind for long.
+struct Along {
+    sound: Sender<Vec<f32>>,
+    text: Arc<Mutex<String>>,
+}
+
+impl Along {
+    fn new(shared: Shared, folder: String, language: &'static str) -> Self {
+        let (sound, comes) = channel();
+        let text = Arc::new(Mutex::new(String::new()));
+        let into = text.clone();
+        std::thread::spawn(move || {
+            // Without it the words come at the end.
+            if let Ok(models) = small(&shared, &folder) {
+                write_along(&models, language, &comes, &into);
+            }
+        });
+        Self { sound, text }
+    }
+}
+
+fn write_along(models: &tinyasr::Models, language: &str, comes: &Receiver<Vec<f32>>, into: &Mutex<String>) {
+    let Ok(mut along) = session(models, language) else { return };
+    let mut sure = String::new();
+    while let Ok(mut sound) = comes.recv() {
+        comes.try_iter().for_each(|more| sound.extend(more));
+        let mut now = None;
+        for event in along.push(&sound) {
+            match event {
+                tinyasr::Event::Commit(words) => {
+                    add(&mut sure, &words);
+                    now = Some(sure.clone());
+                }
+                tinyasr::Event::Partial { open, tail } => {
+                    let mut text = sure.clone();
+                    add(&mut text, &open);
+                    add(&mut text, &tail);
+                    now = Some(text);
+                }
+                _ => {}
+            }
+        }
+        if let Some(now) = now {
+            *into.lock() = now;
+        }
+    }
+}
+
+impl Live for Along {
+    fn push(&mut self, sound: &[i16]) {
+        let _ = self.sound.send(floats(sound));
+    }
+
+    fn text(&self) -> String {
+        self.text.lock().clone()
+    }
+}
+
+enum Model {
+    Big(HearAt, bool, OfflineRecognizer),
+    Small(Arc<tinyasr::Models>, &'static str),
+}
+
 struct Hears {
     folder: PathBuf,
-    loaded: Option<(HearAt, bool, OfflineRecognizer)>,
+    loaded: Option<Model>,
+    small: Shared,
 }
 
 impl Hears {
@@ -99,8 +244,8 @@ impl Hears {
             eprintln!("unimux-voice: no copy without foreign letters, the model is used as it came");
         }
         let encoder = match hear.model {
-            HearModel::Ultra => "encoder.int8.onnx",
             HearModel::Redux => "encoder.int4.onnx",
+            _ => "encoder.int8.onnx",
         };
         let mut config = OfflineRecognizerConfig::default();
         config.feat_config.sample_rate = RATE as i32;
@@ -117,11 +262,18 @@ impl Hears {
 }
 
 impl Ear for Hears {
-    fn load(&mut self, hear: &HearAt, is_masked: bool) -> Result<(), No> {
-        if self.loaded.as_ref().is_none_or(|(is, was_masked, _)| is != hear || *was_masked != is_masked) {
+    fn load(&mut self, hear: &HearAt, speech: &Speech) -> Result<(), No> {
+        if hear.model == HearModel::Quick {
+            self.loaded = None;
+            self.loaded = Some(Model::Small(small(&self.small, &hear.folder)?, told(speech)));
+            return Ok(());
+        }
+        // It writes no letter that no language of ours has.
+        let is_masked = steer::is_masked(speech);
+        if !matches!(&self.loaded, Some(Model::Big(is, was_masked, _)) if is == hear && *was_masked == is_masked) {
             // The old one goes first: both together would take too much memory.
             self.loaded = None;
-            self.loaded = Some((hear.clone(), is_masked, self.create(hear, is_masked)?));
+            self.loaded = Some(Model::Big(hear.clone(), is_masked, self.create(hear, is_masked)?));
         }
         Ok(())
     }
@@ -131,7 +283,10 @@ impl Ear for Hears {
     }
 
     fn listen(&mut self, sound: &[f32]) -> Result<Said, No> {
-        let (_, _, recognizer) = self.loaded.as_ref().ok_or(No::Failed)?;
+        let recognizer = match self.loaded.as_ref().ok_or(No::Failed)? {
+            Model::Big(_, _, recognizer) => recognizer,
+            Model::Small(models, language) => return Ok(Said { text: heard_by(models, language, sound)?, tokens: Vec::new() }),
+        };
         let stream = recognizer.create_stream();
         stream.accept_waveform(RATE as i32, sound);
         recognizer.decode(&stream);
@@ -141,6 +296,10 @@ impl Ear for Hears {
         let of = |list: &[f32], i: usize, else_: f32| list.get(i).copied().unwrap_or(else_);
         let token = |(i, text)| Token { text, at: of(&times, i, 0.0), sure: of(&sure, i, f32::NEG_INFINITY) };
         Ok(Said { text: heard.text, tokens: heard.tokens.into_iter().enumerate().map(token).collect() })
+    }
+
+    fn live(&mut self, with: &HearAt, speech: &Speech) -> Option<Box<dyn Live>> {
+        Some(Box::new(Along::new(self.small.clone(), with.folder.clone(), told(speech))))
     }
 }
 
@@ -184,6 +343,10 @@ impl Mouth for Speaks {
         let sound = voice.generate_with_config(&line.text, &config, None::<fn(&[f32], f32) -> bool>).ok_or(No::Failed)?;
         Ok((sound.sample_rate() as u32, sound.samples().to_vec()))
     }
+
+    fn rest(&mut self) {
+        self.loaded = None;
+    }
 }
 
 /// Ends the process without the clean-up of the library: another thread may still be in the middle of a model.
@@ -223,7 +386,7 @@ pub fn main() -> ! {
     }
     let idle = after("--idle-ms").and_then(|ms| ms.to_str()?.parse().ok()).map(Duration::from_millis);
     let (Some(folder), Some(idle)) = (after("--folder").map(PathBuf::from), idle) else { leave(2) };
-    let ear = Hears { folder: folder.clone(), loaded: None };
+    let ear = Hears { folder: folder.clone(), loaded: None, small: Shared::default() };
     serve(std::io::stdin(), std::io::stdout(), ear, Speaks { folder, loaded: None }, idle);
     leave(0)
 }

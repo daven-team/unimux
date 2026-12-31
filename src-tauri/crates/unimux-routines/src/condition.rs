@@ -4,7 +4,7 @@
 use crate::outputs::{as_number, as_yes_no};
 use serde_json::{Number, Value};
 use std::cmp::Ordering;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Both limits keep the recursion of the parser and of `eval_condition` far from the end of the stack.
 const MAX_BYTES: usize = 4_000;
@@ -78,7 +78,25 @@ pub fn eval_condition(c: &Condition, vars: &BTreeMap<String, Value>) -> Result<b
     })
 }
 
+impl Condition {
+    pub(crate) fn variables(&self) -> BTreeSet<String> {
+        match self {
+            Condition::Or(a, b) | Condition::And(a, b) => a.variables().into_iter().chain(b.variables()).collect(),
+            Condition::Not(a) => a.variables(),
+            Condition::Cmp(a, _, b) => a.name().into_iter().chain(b.name()).collect(),
+            Condition::Truthy(a) => a.name().into_iter().collect(),
+        }
+    }
+}
+
 impl Operand {
+    fn name(&self) -> Option<String> {
+        match self {
+            Operand::Literal(_) => None,
+            Operand::Var(name) => Some(name.clone()),
+        }
+    }
+
     fn value<'a>(&'a self, vars: &'a BTreeMap<String, Value>) -> Result<&'a Value, String> {
         match self {
             Operand::Literal(value) => Ok(value),

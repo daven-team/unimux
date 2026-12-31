@@ -11,6 +11,7 @@ import { chooseAppMode, useAppMode } from '../shell/appModeActions';
 import { openMenu } from '../ui/ContextMenu';
 import { cx } from '../ui/cx';
 import { Item } from '../ui/Item';
+import { BrowserMark } from '../browser/BrowserMark';
 import { AgentAvatar, AgentAvatarPair } from './AgentAvatar';
 import { moodOf, nameOfAgent } from './agentDirectory';
 import { openThread, renameThread, useAgent, useAgentUi } from './agentUi';
@@ -181,6 +182,7 @@ export function SubChatRow({ thread, now, level = 2, isAlone = false, isFound = 
         : (
           <>
             {project && <span className="list-sub__project" title={project} data-testid="list-sub-project">{project}</span>}
+            <BrowserMark threads={[thread]} />
             {mark ? <StatusMark kind={mark} />
               : unread > 0 || isWorking || isNew ? <RowState unread={unread} isWorking={isWorking} isUnseen={isNew} />
                 : <span className="list-sub__time">{timeLabel(at, now, language, tr)}</span>}

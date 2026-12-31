@@ -1,13 +1,14 @@
-/** The menu of a cell: eight rows, the rest behind "Zmień agenta" and "Więcej". A shell and an SSH cell have a middle part of their own. */
+/** The menu of a cell: ten rows, the rest behind "Zmień agenta" and "Więcej". A shell and an SSH cell have a middle part of their own. */
 import { isCliId } from '../../../shared/cliStatus';
 import { cellShell, shownProfileName } from '../../../shared/profiles';
 import { userAtEndpoint } from '../../../shared/ssh';
 import { cellDrawColor, findCell, getProfile, PROJECT_COLORS, updateCell } from '../../../shared/state';
 import type { Cell, PathMode } from '../../../shared/types';
-import { changeCellProfile, removeCell, renameCell, restartCell, setCellColor, toggleMaximize } from '../actions';
+import { changeCellProfile, editCellNote, isSpotlit, removeCell, renameCell, restartCell, setCellColor, toggleMaximize, toggleSpotlight } from '../actions';
 import { agentChoices, cellAgents, type CellAgent } from '../catalog/agentCells';
 import { profileOptionLabel } from '../cliUi';
 import { exportCellConversation } from '../convExport';
+import { copyLastOutput } from '../terminals/terminalActions';
 import { featureOn } from '../features';
 import { tr } from '../i18n';
 import { openQueue } from '../promptQueue';
@@ -19,6 +20,7 @@ import { useSshStore } from '../sshStore';
 import { getS, getUi, toast, update } from '../store';
 import { terminals } from '../terminals/TerminalManager';
 import type { MenuItem } from '../ui/types';
+import { agentGroup, groupMenu } from '../usage/groupMenu';
 import { detachedId } from '../windowRole';
 
 const LINE: MenuItem = { separator: true };
@@ -110,12 +112,17 @@ function moreItems(cell: Cell, isAgent: boolean, onReset: () => void): MenuItem[
     ...(cell.color && cellDrawColor(cell, host || undefined) === cell.color ? [{ id: 'color-clear', label: tr('Usuń kolor'), onSelect: () => setCellColor(cell.id, undefined) }] : []),
     LINE,
     ...(cell.name ? [{ id: 'rename-auto', label: tr('Przywróć nazwę automatyczną'), onSelect: () => renameCell(cell.id, '') }] : []),
+    { id: 'mute', label: cell.muted ? tr('Włącz alerty') : tr('Wycisz alerty'), onSelect: () => update((s) => updateCell(s, cell.id, { muted: cell.muted ? undefined : true })) },
     ...(isAgent ? [
-      { id: 'mute', label: cell.muted ? tr('Włącz alerty') : tr('Wycisz alerty'), onSelect: () => update((s) => updateCell(s, cell.id, { muted: cell.muted ? undefined : true })) },
       // Nothing to export before the first turn.
       { id: 'export', label: tr('Eksportuj rozmowę…'), disabled: !cell.session, onSelect: () => exportCellConversation(cell.id) },
     ] : []),
+    ...(isAgent || isShell ? [{ id: 'copy-last', label: isAgent ? tr('Kopiuj ostatnią odpowiedź') : tr('Kopiuj wynik ostatniego polecenia'), shortcut: shortcutText('terminal.copyLast') || undefined, onSelect: () => void copyLastOutput(cell.id) }] : []),
     { id: 'reset-terminal', label: tr('Zresetuj terminal'), onSelect: () => { terminals.resetInput(cell.id); onReset(); toast(tr('Terminal zresetowany - historia została zachowana.')); } },
+    ...(isAgent ? groupMenu(getS().settings, getProfile(getS(), cell.profileId).cli, cell.accountGroup, 'cell-account-group', (accountGroup) => {
+      update((s) => updateCell(s, cell.id, { accountGroup }));
+      if (terminals.has(cell.id)) toast(tr('Ta komórka użyje grupy przy następnym uruchomieniu.'));
+    }, agentGroup(getS().settings, getProfile(getS(), cell.profileId).cli, cell.agentRef)) : []),
     ...(isShell ? [{ id: 'paths', label: tr('Wstawianie ścieżek'), submenu: pathModeItems(cell) }] : []),
   ];
 }
@@ -136,6 +143,7 @@ export async function cellMenu(cell: Cell, { onRename, onReset, isNarrow, isMaxi
   const change = cell.ssh ? [] : await changeAgentMenu(cell);
   return [
     { id: 'rename', label: tr('Zmień nazwę'), onSelect: onRename },
+    { id: 'note', label: tr('Opis…'), onSelect: () => void editCellNote(cell.id) },
     // The same conversation in Agent mode, which only the main window has. Loaded on use: it belongs to the chat.
     ...(isAgent && isCliId(cli) && cell.session?.cli === cli && detachedId === null && featureOn('agentMode') ? [{
       id: 'open-as-chat', label: tr('Otwórz jako czat'), testId: `cell-open-as-chat-${cell.id}`,
@@ -145,6 +153,7 @@ export async function cellMenu(cell: Cell, { onRename, onReset, isNarrow, isMaxi
     ...(cell.ssh ? sshCellItems(cell) : runItems(cell, isAgent)),
     ...(change.length > 0 ? [{ id: 'agent', label: tr(isAgent ? 'Zmień agenta' : 'Uruchom agenta'), testId: 'cell-agent', submenu: change }] : []),
     { id: 'more', label: tr('Więcej'), testId: 'cell-more', submenu: moreItems(cell, isAgent, onReset) },
+    ...(!isMaximized && (findCell(getS(), cell.id)?.tab.cells.length ?? 0) > 1 ? [{ id: 'spotlight', label: isSpotlit(cell.id) ? tr('Przywróć układ siatki') : tr('Duża, reszta obok'), shortcut: shortcutText('cell.spotlight') || undefined, onSelect: () => toggleSpotlight(cell.id) }] : []),
     ...(isNarrow ? [{ id: 'maximize', label: isMaximized ? tr('Przywróć siatkę') : tr('Maksymalizuj'), shortcut: shortcutText('cell.maximize') || undefined, onSelect: () => toggleMaximize(cell.id) }] : []),
     LINE,
     { id: 'close', label: tr('Zamknij komórkę'), danger: true, onSelect: () => void removeCell(cell.id) },

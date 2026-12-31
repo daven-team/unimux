@@ -64,6 +64,12 @@ pub const PROJECT_AGENT_ASKS_NOBODY: &str = "Ten agent pochodzi z plików projek
 /// The permission prompts of this provider go through the unimux MCP server, which did not run when the session started.
 pub const CANNOT_ASK: &str = "Nie mogę teraz zapytać Cię o zgodę, więc odrzucam wszystko, co jej wymaga. Spróbuj w nowym czacie.";
 
+/// This and the next two in `src/shared/messageMenuMessages.ts`.
+pub const DELETE_LATER: &str = "Agent jeszcze pracuje w tym czacie. Usuń wiadomość, gdy skończy.";
+pub const MESSAGE_GONE: &str = "Tej wiadomości nie ma już w czacie.";
+/// The 50 is `marks::MAX_PINS`.
+pub const TOO_MANY_PINS: &str = "W tym czacie jest już 50 przypiętych wiadomości. Odepnij którąś, aby przypiąć następną.";
+
 /// `{path}`: a worktree of an archived thread, in `src/shared/orchestrationMessages.ts`.
 pub const WORKTREE_KEPT: &str = "Kopia plików {path} ma niezapisane lub niescalone zmiany, więc zostaje.";
 /// `{path}`. This and the next three in `src/shared/safetyMessages.ts`.
