@@ -13,7 +13,7 @@ const loader = vi.hoisted(() => (name: string) => async () => { app.loaded.push(
 vi.mock('../src/renderer/src/components/Modals', () => ({ NewsDialog: part('news') }));
 vi.mock('../src/renderer/src/panelRegistry', () => ({
   AgentListLazy: part('agent list'),
-  SIDEBAR_PANELS: [{ id: 'projects' }, ...['usage', 'dashboard', 'skills', 'mcpServers', 'workflows'].map((id) => ({ id, view: part(id) }))],
+  SIDEBAR_PANELS: [{ id: 'projects' }, ...['threads', 'usage', 'dashboard', 'skills', 'mcpServers', 'workflows', 'agentFiles'].map((id) => ({ id, view: part(id) }))],
 }));
 vi.mock('../src/renderer/src/settings/registry', () => ({ SETTINGS_SECTIONS: [{ component: part('general') }], SETTINGS_PAGES: { accounts: { component: part('accounts') } } }));
 vi.mock('../src/renderer/src/settings/SettingsScreen', () => ({ loadSettingsPage: loader('settings') }));
@@ -76,6 +76,6 @@ describe('what loads ahead', () => {
     app.tell();
     app.tell();
     await vi.advanceTimersByTimeAsync(1000);
-    expect(app.loaded).toEqual(['agent main', 'agent list', 'agent tab', 'new agent', 'usage', 'dashboard', 'skills', 'workflows']);
+    expect(app.loaded).toEqual(['agent main', 'agent list', 'agent tab', 'new agent', 'threads', 'usage', 'dashboard', 'skills', 'workflows', 'agentFiles']);
   });
 });

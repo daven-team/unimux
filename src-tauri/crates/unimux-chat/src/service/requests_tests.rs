@@ -199,6 +199,11 @@ async fn one_of_them_goes_with_those_below_it_and_the_one_that_waits_hears_of_it
     assert!(h.thread(&grandchild).talk.owed.is_empty());
     let states: Vec<_> = h.thread(&child).talk.owed.into_iter().map(|o| o.state).collect();
     assert_eq!(states, [OwedState::Ended { how: Ending::Stopped }]);
+    // The lists say so until it works again.
+    assert_eq!([&child, &grandchild, &second].map(|id| h.thread(id).stopped), [true, true, false]);
+    h.svc.send(&child, input("go on"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    assert!(!h.thread(&child).stopped);
 }
 
 /// One that is only being started has no place in the index yet.

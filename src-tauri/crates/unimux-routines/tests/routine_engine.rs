@@ -10,8 +10,8 @@ use tokio::sync::{Notify, Semaphore};
 use tokio_util::sync::CancellationToken;
 use unimux_routines::{
     CellMode, EntryState, HookToken, LimitPolicy, MAX_FAILURES, MissedPolicy, OVERLAP, RUNS_WORKFLOW, Routine, RoutineDeps,
-    RoutineEngine, RoutineRun, RoutineStore, RoutineTarget, RunStatus, Schedule, ScriptOutcomeView, ScriptRef, TurnResult,
-    WAITS_THERE, hook::Answer, run_timer, sleep_for,
+    RoutineEngine, RoutineModel, RoutineRun, RoutineStore, RoutineTarget, RunStatus, Schedule, ScriptOutcomeView, ScriptRef,
+    TurnResult, WAITS_THERE, hook::Answer, run_timer, sleep_for,
 };
 
 const MINUTE: i64 = 60_000;
@@ -957,6 +957,22 @@ fn only_what_1_3_0_does_not_know_makes_it_version_2() {
     assert_eq!(version(dir.path()), 2);
 }
 
+#[test]
+fn what_1_3_0_drops_from_a_routine_comes_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let model = RoutineModel { provider: "claude".into(), model: Some("opus".into()), effort: Some("high".into()) };
+    let (e, _) = engine_in(dir.path(), Routine { one_thread: true, model: Some(model), ..daily("09:00") });
+    let mut saved: serde_json::Value = serde_json::from_slice(&std::fs::read(file(dir.path())).unwrap()).unwrap();
+    assert_eq!(saved["version"], 1);
+    let routine = saved["routines"][0].as_object_mut().unwrap();
+    assert!(routine.remove("model").is_some() && routine.remove("oneThread").is_some());
+    routine.insert("name".into(), json!("Changed in 1.3.0"));
+    std::fs::write(file(dir.path()), saved.to_string()).unwrap();
+    let list = open(dir.path(), None).0.list();
+    let (now, before) = (&list[0], &e.list()[0]);
+    assert_eq!((&now.model, now.one_thread, now.name.as_str()), (&before.model, true, "Changed in 1.3.0"));
+}
+
 /// A window gets a routine without its token and sends it back that way.
 #[test]
 fn an_editor_loses_nothing_that_it_does_not_show() {
@@ -1130,6 +1146,51 @@ async fn a_run_of_a_workflow_ends_with_it_also_after_a_restart() {
     assert_eq!((last(&e), e.list()[0].failures), ((RunStatus::Skipped, Some("overlap".into())), 1));
     assert!(d.notifications.lock().is_empty());
     assert_eq!(e.run_now("r").await, Err("Poprzednie uruchomienie jeszcze trwa.".into()));
+}
+
+#[tokio::test]
+async fn a_failed_run_whose_workflow_was_taken_up_again_ends_well_with_it() {
+    let target = RoutineTarget::Workflow { workflow_id: "w".into(), project_id: "p".into() };
+    let (e, d) = engine_with(Routine { target, prompt: String::new(), ..every(10) });
+    e.set_enabled(true);
+    let tell = |result| {
+        d.workflows.lock().insert("w1".into(), result);
+        e.follow_workflows();
+    };
+    tell(TurnResult::Failed);
+    due(&e, &d).await;
+    assert_eq!((last(&e).0, e.list()[0].failures), (RunStatus::Failed, 1));
+    // Under way again, and failed once more: nothing new.
+    d.workflows.lock().clear();
+    e.follow_workflows();
+    tell(TurnResult::Failed);
+    assert_eq!((last(&e).0, e.list()[0].failures), (RunStatus::Failed, 1));
+    // A later one could not even start: it still counts.
+    d.fail_turns("No.");
+    due(&e, &d).await;
+    assert_eq!(e.list()[0].failures, 2);
+    tell(TurnResult::Done);
+    let runs = e.history("r");
+    assert_eq!((runs[0].status, runs[0].reason.as_deref()), (RunStatus::Completed, None));
+    assert_eq!((runs[1].status, e.list()[0].failures), (RunStatus::Failed, 1));
+}
+
+#[test]
+fn a_clock_goes_by_the_new_name_of_its_workflow_and_a_name_of_the_user_stays() {
+    let target = RoutineTarget::Workflow { workflow_id: "w".into(), project_id: "p".into() };
+    let (e, _) = engine_with(Routine { target, name: "Build".into(), ..every(10) });
+    let before = e.list().remove(0);
+    for name in ["Weekdays", "Weekend"] {
+        e.save(Routine { id: String::new(), name: name.into(), ..before.clone() }).unwrap();
+    }
+    let names = || e.list().into_iter().map(|routine| routine.name).collect::<Vec<_>>();
+    e.name_clocks("other", "Build", "X");
+    e.name_clocks("w", "Something else", "X");
+    assert_eq!(names(), ["Build", "Weekdays", "Weekend"]);
+    e.name_clocks("w", "Build", "Release");
+    assert_eq!(names(), ["Release", "Weekdays", "Weekend"]);
+    assert_eq!(e.list()[0], Routine { name: "Release".into(), ..before });
+    assert!(e.save_edited(e.list().remove(0)).is_ok());
 }
 
 fn webhook() -> Routine {

@@ -144,7 +144,7 @@ async function switches() {
   const work = async ({ page, chat }) => {
     const { thread } = await chat.call('start', { projectId: seed.projectId, provider: 'claude', permission: 'ask' });
     const at = Date.now();
-    await bridgeCall(page.evaluate, 'emit', { event: 'chat:threads', args: [{ upserts: [{ ...thread, id: 'at-work', status: 'working', title: 'Work', titleSource: 'user', updatedAt: at, unread: 0, needsYou: false, lastMessage: { from: 'agent', text: 'Reads the files.', at } }], removed: [] }] });
+    await bridgeCall(page.evaluate, 'emit', { event: 'chat:threads', args: [{ upserts: [{ ...thread, id: 'at-work', isMain: true, status: 'working', title: 'Work', titleSource: 'user', updatedAt: at, unread: 0, needsYou: false, lastMessage: { from: 'agent', text: 'Reads the files.', at } }], removed: [] }] });
     await waitFor(page, `!!${FACE}`, 10000, 'the row of who works');
   };
   const FACE = `document.querySelector('[data-testid^="agent-item-"] [data-mood="working"]')`;

@@ -63,6 +63,15 @@ describe('the line of the agents that work for a chat', () => {
     expect(ui.useAgentUi.getState().visibleThreadId).toBe('b');
   });
 
+  it('tells two tasks of one agent apart by their titles', async () => {
+    const spawn = { byThreadId: 'me', depth: 1, at: 1 };
+    await change(thread('me'), thread('a', { title: 'Build the cart', spawn, status: 'working' }), thread('b', { title: 'Fix the footer', spawn, status: 'working' }), thread('c', { agentRef: 'unimux:test', title: 'Run it', spawn, status: 'working' }));
+    await click('helper-strip-toggle');
+    expect([...document.querySelectorAll('.helper-strip__item .ui-item-title')].map((el) => el.textContent)).toEqual(['Reviewer: Build the cart', 'Reviewer: Fix the footer', 'Tester']);
+    expect(q('helper-strip-stop-b').getAttribute('aria-label')).toBe('Stop: Reviewer: Fix the footer');
+    await change(...['a', 'b', 'c'].map((id) => thread(id, { archived: true })));
+  });
+
   it('stops one with those below it, or all of them, and says when that failed', async () => {
     await change(thread('me'), thread('a', { spawn: { byThreadId: 'me', depth: 1, at: 1 }, status: 'working' }), thread('b', { archived: true }));
     await click('helper-strip-toggle');

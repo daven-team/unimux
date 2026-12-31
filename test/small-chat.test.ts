@@ -270,6 +270,13 @@ describe('the small chat', () => {
     await settled('r1');
   });
 
+  it('begins in the project the file of the agent names, as the main window does', async () => {
+    await emit('desk:chatState', state({ agents: [{ ...state().agents[0], homeProject: 'p2' }, state().agents[1]] }));
+    await openCalmly({ kind: 'newChat', agentRef: 'unimux:tester' });
+    expect(by('small-chat-chats')!.textContent).toBe('Główny czat · blog');
+    await emit('desk:chatState', state());
+  });
+
   it('starts a chat with an agent in the project of its last one, without a choice of its own', async () => {
     await openCalmly({ kind: 'newChat', agentRef: 'unimux:tester' });
     expect(by('small-chat-chats')!.textContent, 'the first one is its main chat').toBe('Główny czat · sklep');

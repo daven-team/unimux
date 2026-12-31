@@ -5,19 +5,22 @@ use crate::model::{EarlierRuns, LOCAL_ZONE, Routine, RoutineRun, RunStatus};
 use crate::schedule::{day_in, local_day};
 use crate::timer::{MAX_FAILURES, STOPPED};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Map, Value};
 use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
 use unimux_core::json_file::{
     JsonRead, backup_path, copy_aside, ensure_private_dir, newest_backup, read_json_file, write_private_file,
 };
+use unimux_core::newer_fields;
 
 /// Version 2 has routines that 1.3.0 does not know ([`Routine::needs_version_2`]) and is written only while there is one: 1.3.0
 /// then reads the others and never writes the file.
 const FILE_VERSION: u32 = 2;
 /// The files of this crate began with it.
 const FIRST_VERSION: u32 = 1;
+/// The fields of a routine that 1.3.0 drops when it writes the file of version 1 ([`newer_fields`]).
+const NEWER_FIELDS: [&str; 4] = ["model", "oneThread", "threadId", "failures"];
 /// Runs that are kept for each routine. Of the days before, one run stands for each, so the calendar has the whole month.
 const KEPT_RUNS: usize = 50;
 
@@ -51,7 +54,14 @@ impl RoutineStore {
     /// Reads the file (nothing is created). A damaged one is kept as a backup next to it; the file of a newer version, and one
     /// that cannot be read, is never written.
     pub fn open(path: PathBuf) -> RoutineStore {
-        let Opened { data, read_only, damaged_copy } = open_file(&path, FILE_VERSION, decode);
+        let whole = |raw: &Value, is_broken: &mut bool| {
+            let mut raw = raw.clone();
+            if let Some(routines) = raw.get_mut("routines").and_then(Value::as_array_mut) {
+                newer_fields::put_back(&path, routines);
+            }
+            decode(&raw, is_broken)
+        };
+        let Opened { data, read_only, damaged_copy } = open_file(&path, FILE_VERSION, whole);
         RoutineStore { path, read_only, damaged_copy, data }
     }
 
@@ -77,8 +87,14 @@ impl RoutineStore {
         ensure_private_dir(self.path.parent().unwrap_or(Path::new("")))?;
         let is_new = self.data.routines.iter().any(Routine::needs_version_2);
         let version = if is_new { FILE_VERSION } else { FIRST_VERSION };
+        newer_fields::keep(&self.path, self.data.routines.iter().map(|routine| (routine.id.clone(), newer_of(routine))))?;
         write_private_file(&self.path, &serde_json::to_string(&File { version, data: &self.data })?)
     }
+}
+
+fn newer_of(routine: &Routine) -> Map<String, Value> {
+    let fields = serde_json::to_value(routine).unwrap_or_default();
+    NEWER_FIELDS.iter().filter_map(|name| Some((name.to_string(), fields.get(name)?.clone()))).collect()
 }
 
 /// What [`open_file`] read.
@@ -224,7 +240,7 @@ impl Data {
         let routine = self.routines.iter_mut().find(|routine| routine.id == run.routine_id)?;
         match run.status {
             RunStatus::Completed | RunStatus::NoUpdate | RunStatus::Sent => routine.failures = 0,
-            RunStatus::Failed if !run.by_user && run.reason.as_deref() != Some(STOPPED) => routine.failures += 1,
+            RunStatus::Failed if run.counts_as_failed() => routine.failures += 1,
             _ => return None,
         }
         if routine.failures < MAX_FAILURES || !routine.enabled {
@@ -236,6 +252,19 @@ impl Data {
         let gave_up = (routine.id.clone(), routine.name.clone());
         self.drop_waiting(Some(&gave_up.0), run.ended_at.unwrap_or_default());
         Some(gave_up)
+    }
+
+    /// A run whose workflow failed, was taken up again there and ended well. Only what failed after it still counts in a row; a
+    /// routine that was paused for its failures stays so until the user turns it on. False for any other run.
+    pub fn mend(&mut self, run_id: &str, now: i64) -> bool {
+        let Some(at) = self.runs.iter().position(|run| run.id == run_id && run.has_failed_workflow()) else { return false };
+        self.runs[at].end(RunStatus::Completed, None, now);
+        let its = &self.runs[at].routine_id;
+        let since = self.runs[at..].iter().filter(|run| run.routine_id == *its && run.counts_as_failed()).count();
+        if let Some(routine) = self.routines.iter_mut().find(|routine| routine.id == *its) {
+            routine.failures = routine.failures.min(u32::try_from(since).unwrap_or(u32::MAX));
+        }
+        true
     }
 
     /// Skips a run unless it started or ended meanwhile.
@@ -302,6 +331,16 @@ impl RoutineRun {
     /// Its prompt is in the queue of a cell, or a new cell will start with it.
     pub fn waits_in_cell(&self) -> bool {
         self.status == RunStatus::Queued && self.cell_id.is_some()
+    }
+
+    /// The user can take its workflow up again.
+    pub fn has_failed_workflow(&self) -> bool {
+        self.status == RunStatus::Failed && self.workflow_run_id.is_some()
+    }
+
+    /// A run that the user started or stopped is no failure of its routine.
+    fn counts_as_failed(&self) -> bool {
+        self.status == RunStatus::Failed && !self.by_user && self.reason.as_deref() != Some(STOPPED)
     }
 
     pub(crate) fn end(&mut self, status: RunStatus, reason: Option<&str>, now: i64) {

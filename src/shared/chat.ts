@@ -104,6 +104,8 @@ export interface ChatThread {
    * queue until the user lets them go. `cut-off`: the end of unimux cut its last turn off. `limit`: that turn ended on a usage limit.
    */
   standstill?: 'queue' | 'cut-off' | 'limit';
+  /** 1.3.1: its last work was stopped before it was done; gone once the next turn starts. */
+  stopped?: true;
   /** The turns with a known price added up. */
   costUsd?: number | null;
   /** Some turns had no price, so `costUsd` is less than the thread cost. */

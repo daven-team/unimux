@@ -4340,10 +4340,12 @@ impl Actor {
                     self.update_thread(|t| (t.unseen_failure, t.standstill) = (unseen, limit));
                 }
             }
+            ThreadEvent::TurnEnded { status: TurnStatus::Interrupted, .. } => self.mark_thread(|t| t.stopped = true),
             ThreadEvent::TurnStarted { .. }
-                if self.shared.index.get(&self.thread).is_some_and(|t| t.unseen_failure.is_some() || t.standstill.is_some()) =>
+                if (self.shared.index.get(&self.thread))
+                    .is_some_and(|t| t.unseen_failure.is_some() || t.standstill.is_some() || t.stopped) =>
             {
-                self.update_thread(|t| (t.unseen_failure, t.standstill) = (None, None));
+                self.update_thread(|t| (t.unseen_failure, t.standstill, t.stopped) = (None, None, false));
             }
             // A message to others: the user went on without the turn.
             ThreadEvent::UserMessage { .. }

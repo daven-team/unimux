@@ -379,18 +379,40 @@ impl RoutineEngine {
         self.state.lock().store.data.runs.iter().find(|run| run.id == run_id).map(|run| run.status)
     }
 
-    /// Ends the runs whose workflow has ended: after a change of one of its runs, and at the start of unimux.
+    /// Ends the runs whose workflow has ended: after a change of one of its runs, and at the start of unimux. One that failed has
+    /// ended well after all when its workflow was taken up again and did.
     pub fn follow_workflows(&self) {
-        let open: Vec<(String, String)> = {
+        let followed: Vec<(String, String, bool)> = {
             let state = self.state.lock();
-            let open = state.store.data.runs.iter().filter(|run| run.is_open());
-            open.filter_map(|run| Some((run.id.clone(), run.workflow_run_id.clone()?))).collect()
+            let its = state.store.data.runs.iter().filter(|run| run.is_open() || run.has_failed_workflow());
+            its.filter_map(|run| Some((run.id.clone(), run.workflow_run_id.clone()?, run.is_open()))).collect()
         };
-        for (run_id, workflow_run) in open {
-            if let Some(result) = self.deps.workflow_ended(&workflow_run) {
-                self.turn_finished(&run_id, result);
+        for (run_id, workflow_run, is_open) in followed {
+            match self.deps.workflow_ended(&workflow_run) {
+                Some(result) if is_open => self.turn_finished(&run_id, result),
+                Some(TurnResult::Done) => {
+                    let now = self.deps.now_ms();
+                    self.change(|state| state.store.data.mend(&run_id, now));
+                }
+                _ => {}
             }
         }
+    }
+
+    /// Gives the routines that start a workflow and had its name, `before`, its new one, which the calendar and the notifications
+    /// say. A name of their own stays. It is no change of the user, so an editor that is open may still save.
+    pub fn name_clocks(&self, workflow_id: &str, before: &str, name: &str) {
+        if before == name {
+            return;
+        }
+        self.change(|state| {
+            let starts = |routine: &&mut Routine| {
+                matches!(&routine.target, RoutineTarget::Workflow { workflow_id: id, .. } if id == workflow_id)
+                    && routine.name == before
+            };
+            let clocks = state.store.data.routines.iter_mut().filter(starts);
+            clocks.map(|routine| routine.name = name.into()).count() > 0
+        });
     }
 
     // ---- the webhook ----

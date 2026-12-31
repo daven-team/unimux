@@ -121,8 +121,8 @@ const RECORD = `(() => {
       const now = {
         theme: matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark',
         chrome: getComputedStyle(root).getPropertyValue('--surface-chrome').trim(),
-        painted: of('#shape path', 'fill') || of(${js(tid('desk-chat'))}, 'backgroundColor') || getComputedStyle(root).backgroundColor,
-        edge: of('#shape path', 'stroke'),
+        painted: of('svg#shape path', 'fill') || of('div#shape > #end', 'backgroundColor') || of(${js(tid('desk-chat'))}, 'backgroundColor') || getComputedStyle(root).backgroundColor,
+        edge: of('svg#shape path', 'stroke') || of('div#shape > #end', 'borderBottomColor'),
         opening: of('#opening', 'backgroundColor'),
         card: of(${js(tid('settings-card'))}, 'backgroundColor'),
       };
@@ -206,7 +206,8 @@ async function openAll({ port, main }) {
   const detached = await pageOf(port, 'detached=');
   await waitFor(detached, 'window.__mc?.useStore?.getState?.().ready === true', 30000, 'the window of its own');
   const [dock, island, chat] = [await pageOf(port, 'desk-dock.html'), await pageOf(port, 'desk-island.html'), await pageOf(port, 'desk-chat.html')];
-  for (const page of [dock, island]) await waitFor(page, `!!document.querySelector('#shape path')?.getAttribute('d')`, 15000, 'the panel on the desktop');
+  await waitFor(dock, `!!document.querySelector('svg#shape path')?.getAttribute('d')`, 15000, 'the dock on the desktop');
+  await waitFor(island, `document.querySelector('div#shape > #end')?.getBoundingClientRect().height > 0`, 15000, 'the island on the desktop');
   await waitFor(chat, `!!document.querySelector(${js(tid('desk-chat'))})`, 15000, 'the small chat');
   await main.evaluate(`document.querySelector(${js(tid('rail-settings'))}).click()`);
   await waitFor(main, `!!document.querySelector(${js(tid('settings-section-appearance'))})`, 15000, 'the settings');
