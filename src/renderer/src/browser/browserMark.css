@@ -1,0 +1,3 @@
+/* An agent has a browser: a sign on the icon of the tab and a small globe on the row of the chat. */
+.browser-badge { position: absolute; top: var(--space-1); right: var(--space-1); pointer-events: none; }
+.browser-mark { display: inline-flex; flex: none; align-items: center; color: var(--text-secondary); }

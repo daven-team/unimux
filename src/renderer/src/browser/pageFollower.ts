@@ -4,18 +4,17 @@
  * one jump. Whatever keeps moving, and whatever covers it, is shown with a still picture of it, which is a part of the app's own page,
  * and the page itself is put away until all is quiet.
  *
- * Free of React and of the document, so a test can play any sequence (test/page-place.test.ts); PagePlace.tsx connects it.
+ * Free of React and of the document, so a test can play any sequence (test/page-follower.test.ts); PagePlace.tsx connects it.
  */
 import type { BrowserPlace, BrowserRect } from '../../../shared/browser';
-import type { Box } from '../ui/floating';
 
 export interface Seen {
   /** In CSS pixels of the window. */
-  box: Box;
+  box: BrowserRect;
   scale: number;
   radius: number;
   /** What lies over it, in the coordinates of the window. */
-  over: readonly Box[];
+  over: readonly BrowserRect[];
   isCovered: boolean;
   /** Something is being dragged: the edge of a panel, a file. The page would swallow it. */
   isHeld: boolean;
@@ -49,14 +48,14 @@ export const LINGER_MS = 400;
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
 /** On whole pixels of the screen: a page is never drawn between two. */
-export function snapped({ x, y, width, height }: Box, scale: number): BrowserRect {
+export function snapped({ x, y, width, height }: BrowserRect, scale: number): BrowserRect {
   const at = (value: number): number => Math.round(value * scale);
   const [left, top] = [at(x), at(y)];
   return { x: left / scale, y: top / scale, width: Math.max(0, at(x + width) - left) / scale, height: Math.max(0, at(y + height) - top) / scale };
 }
 
 /** What lies over the page, in its own coordinates, cut to it, and never smaller than it is. */
-export function holesOf(rect: BrowserRect, over: readonly Box[], scale: number): BrowserRect[] {
+export function holesOf(rect: BrowserRect, over: readonly BrowserRect[], scale: number): BrowserRect[] {
   return over.flatMap((box) => {
     const left = Math.max(0, Math.floor((box.x - rect.x) * scale));
     const top = Math.max(0, Math.floor((box.y - rect.y) * scale));

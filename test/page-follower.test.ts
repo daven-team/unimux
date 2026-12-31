@@ -2,7 +2,7 @@
 // that is always late, as the real one is. What the system paints itself only the real app can show.
 import { describe, expect, it } from 'vitest';
 import type { BrowserPlace } from '../src/shared/browser';
-import { holesOf, PageFollower, snapped, STILL_MS, type Seen } from '../src/renderer/src/browser/pagePlace';
+import { holesOf, PageFollower, snapped, STILL_MS, type Seen } from '../src/renderer/src/browser/pageFollower';
 
 const FRAME = 1000 / 60;
 /** So many frames after it was told the page of the other process stands in its new place. */
