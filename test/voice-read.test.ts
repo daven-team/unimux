@@ -255,7 +255,7 @@ describe('reading an answer aloud', () => {
     await view!.rerender(React.createElement(React.Fragment, null, row('m'), row('n')));
     await read('n');
     expect([$('chat-row-reading-m'), $('chat-row-reading-n') !== null]).toEqual([null, true]);
-    $('chat-row-read-stop-n').focus();
+    $('chat-row-read-stop-n')!.focus();
     await click('chat-row-read-stop-n');
     expect([aloud.readingNow(), $('chat-row-reading-n'), document.activeElement?.id]).toEqual([null, null, 'field']);
   });
