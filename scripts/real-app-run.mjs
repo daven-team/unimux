@@ -103,7 +103,7 @@ export const SCRIPTS = [
   // The same start, save and restart on whole invented states; on a copy of someone's own state with --state.
   { file: 'verify-real-data-upgrade.mjs' },
   // 1.2.8 on the data folder of this version, and this version again after it.
-  { file: 'verify-downgrade.mjs', windowsOnly: true, timeout: 20, missing: () => (process.env.MC_OLD_APP_BINARY ? null : 'the 1.2.8 check build (MC_OLD_APP_BINARY)') },
+  { file: 'verify-downgrade.mjs', windowsOnly: true, timeout: 20, missing: () => (process.env.MC_OLD_APP_BINARY ? null : 'the check build of 1.2.8 or 1.3.0 (MC_OLD_APP_BINARY)') },
   // A user who stays in CLI mode loads no code of Agent mode, the Dashboard or the Usage page.
   { file: 'verify-cli-only-chunks.mjs' },
   { file: 'verify-release-build.mjs', ci: 'release.yml checks the CI run of a tag (RELEASE_TAG, BUILD_RUN_ID)' },

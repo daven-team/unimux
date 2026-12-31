@@ -1,4 +1,5 @@
-// Downgrade check (Windows): 1.2.8 starts on a data folder this version wrote, saves it, and this version starts on it again.
+// Downgrade check (Windows): an older version starts on a data folder this version wrote, saves it, and this version starts on it
+// again. Which phases run says the version of `--old`: those of 1.3.0 are in downgrade-130.mjs, these are the ones of 1.2.8:
 //   A  this version: the 1.2.8 seed of the tests plus something of everything 1.3.0 saves (every new setting, a grid of a new
 //      provider, a team that an agent started, a chat with the fake Claude, an agent, a channel, a routine, a workflow, a dashboard, two secrets, a post-quantum SSH key);
 //   B  1.2.8: it starts, holds every project, grid, snippet, note and host, opens the grid of the provider it does not know
@@ -10,24 +11,23 @@
 // code 1 when there was one. Screenshots of B and C: 130-downgrade-b.png and 130-downgrade-c.png in the folder of screenshots.
 //
 //   npm run build:check
-//   node scripts/verify-downgrade.mjs --old <unimux.exe of the 1.2.8 check build> [--keep]      (or MC_OLD_APP_BINARY)
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, relative, resolve } from 'node:path';
-import { noPrograms, removeScratch } from './app-env.mjs';
+//   node scripts/verify-downgrade.mjs --old <unimux.exe of the check build of 1.2.8 or 1.3.0> [--keep]      (or MC_OLD_APP_BINARY)
+//   with 1.3.0 also: --only everything | "by itself" | "the way up"
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { startChatApp } from './chat-app.mjs';
 import { seedTrust } from './chat-seed.mjs';
-import { appBinary, bridgeCall, ensureShots, killAppTreeAndWait, processTree, quitApp, requireBuild, ROOT } from './real-app.mjs';
+import { check130 } from './downgrade-130.mjs';
+import { DowngradeCheck, editState, filesOf, SNAPSHOT, some } from './downgrade-lib.mjs';
+import { appBinary, bridgeCall, requireBuild, ROOT } from './real-app.mjs';
 import { fillPlaceholders } from './restart-lib.mjs';
 import { changedAfter } from './state-compare.mjs';
 import { inventory, missingAfter } from './state-inventory.mjs';
 import { CLOSED_PORT, LOOPBACK } from './state-rewrite.mjs';
-import { connectPage, freePort, launchApp, realProfileMarkers, sha256, sleep, waitFor } from './tauri-app.mjs';
+import { connectPage, freePort, launchApp, realProfileMarkers, waitFor } from './tauri-app.mjs';
 import { tid } from './testids.mjs';
-import { settledState } from './verify-restart-existing-data.mjs';
 
 const js = JSON.stringify;
-const some = (list) => `${list.slice(0, 20).join(', ')}${list.length > 20 ? ` and ${list.length - 20} more` : ''}`;
 const FIXTURES = join(ROOT, 'test', 'fixtures');
 const PROJECT = '00000000-0000-4000-8000-000000000101';
 const SECRET = 'downgrade-check-value';
@@ -49,8 +49,6 @@ const FILES_OF_1_2_8 = [
   /^state\.json(\.bak)?$/, /\.log$/, /^webview2\//, /^instance\.lock$/, /^conversation-index/, /^(usage-cache|limit-alerts|auto-switch|refresh-limits|changelog)\.json$/,
   /^hooks\/claude-[^/]+\.json$/, /^prompts\//, /^mcp\/(qa-cell|[0-9a-f-]{36})\.json$/,
 ];
-/** The processes the app may have. */
-const PROCESSES = ['unimux.exe', 'msedgewebview2.exe', 'cmd.exe', 'conhost.exe', 'openconsole.exe'];
 /** The stores 1.3.0 added, and the SSH vault with a key type 1.2.8 does not know: phase A has to leave a file in each, or B proves nothing about it. */
 const NEW_STORES = ['agents/', 'automation/routines.json', 'automation/workflows.json', 'chat/channels.json', 'chat/threads.json', 'chat/threads/', 'dashboard/',
   'mcp-servers/vault.json', 'providers/vault.json', 'trusted-folders.json', 'ssh/vault.json', 'desk.json'];
@@ -154,43 +152,15 @@ const STORES = [
   ['the desktop', `window.mc.behaviour.get().then((b) => JSON.stringify(b))`],
 ];
 
-/** Every file of a folder by its path with `/`, as a hash. */
-function filesOf(dir) {
-  const files = readdirSync(dir, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile());
-  const hashes = files.map((entry) => join(entry.parentPath, entry.name)).map((file) => [relative(dir, file).replaceAll('\\', '/'), file])
-    .filter(([name]) => !FILES_OF_1_2_8.some((own) => own.test(name)));
-  return new Map(hashes.map(([name, file]) => [name, sha256(readFileSync(file))]));
-}
-
-const SNAPSHOT = 'window.mc.loadSnapshot().then((snapshot) => snapshot.state)';
-/** Saves `next`, an expression over the saved state `base`, the way the app saves its own edits. */
-const editState = (page, next) => page.evaluate(`(async () => {
-  const base = (await window.mc.loadSnapshot()).state;
-  await window.mc.applyStateEdit({ id: crypto.randomUUID(), base, next: ${next} });
-  return true;
-})()`);
 const lines = (id) => `(() => {
   const buffer = window.__mc.terminals.xterm(${js(id)})?.buffer.active;
   return buffer ? Array.from({ length: buffer.length }, (_, y) => buffer.getLine(y)?.translateToString(true).trimEnd() ?? '') : [];
 })()`;
 
-class Check {
-  root = realpathSync.native(mkdtempSync(join(tmpdir(), 'unimux-downgrade-')));
-  dataDir = join(this.root, 'data');
+class Check extends DowngradeCheck {
   project = join(this.root, 'project-a');
-  stateFile = join(this.dataDir, 'state.json');
-  child = null;
-  page = null;
-  logRead = 0;
-  processes = new Set();
-  problems = { A: [], B: [], C: [] };
 
-  constructor(old) { this.old = old; }
-
-  fail(phase, text) { this.problems[phase].push(text); console.log(`FAIL ${phase}: ${text}`); }
-  expect(phase, ok, text) { if (!ok) this.fail(phase, text); }
-
-  saved() { return JSON.parse(readFileSync(this.stateFile, 'utf8')); }
+  constructor(old) { super(old, STORES); }
 
   seed() {
     const paths = { PROJECT_A: this.project, PROJECT_B: join(this.root, 'project-b'), DATA: this.dataDir };
@@ -202,14 +172,6 @@ class Check {
     writeFileSync(join(this.dataDir, 'desk.json'), js(DESK));
     copyFileSync(join(FIXTURES, 'dashboard', 'dashboard-v1-rich.json'), join(this.dataDir, 'dashboard', 'dashboard-v1.json'));
     seedTrust(this.dataDir, this.project);
-  }
-
-  /** No program of the user, no request to the outside. */
-  env() {
-    const closed = `http://${LOOPBACK}:${CLOSED_PORT}`;
-    const own = 'localhost,127.0.0.1,tauri.localhost';
-    const proxy = ['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY'].flatMap((key) => [[key, closed], [key.toLowerCase(), closed]]);
-    return { ...noPrograms(), ...Object.fromEntries(proxy), NO_PROXY: own, no_proxy: own };
   }
 
   async startNew() {
@@ -225,43 +187,6 @@ class Check {
     this.page = await connectPage(port, { timeoutMs: 30000 });
     await waitFor(this.page, 'window.__mc?.useStore?.getState?.().ready === true', 30000, 'the main window of 1.2.8');
     if (await this.page.evaluate('window.mc.chat !== undefined')) throw new Error('--old is not 1.2.8: it has Agent mode');
-  }
-
-  /** Keeps the names of the processes the app has now. */
-  look() { for (const { name } of processTree(this.child.pid)) this.processes.add(name.toLowerCase()); }
-
-  /** The app quits by itself, it started no program it should not have, and it wrote no error into its log (`<ISO> <level> <text>`). */
-  async quit(phase) {
-    this.look();
-    await settledState(this.stateFile);
-    this.look();
-    const others = [...this.processes].filter((name) => !PROCESSES.includes(name) && !(phase !== 'B' && name === 'fake-claude.exe'));
-    this.expect(phase, others.length === 0, `the app started ${others.join(', ')}`);
-    this.processes.clear();
-    const { child, page } = this;
-    const exited = await quitApp({ child, evaluate: page.evaluate });
-    page.close();
-    this.child = null;
-    this.expect(phase, exited, 'the app did not quit by itself');
-    const log = join(this.dataDir, 'crash.log');
-    const all = existsSync(log) ? readFileSync(log, 'utf8').split('\n') : [];
-    const errors = all.slice(this.logRead > all.length ? 0 : this.logRead).filter((line) => /^\S+ (error|fatal) /.test(line));
-    this.logRead = Math.max(0, all.length - 1);
-    this.expect(phase, errors.length === 0, `crash.log has ${errors.length} errors: ${errors.slice(0, 3).join(' | ').slice(0, 600)}`);
-  }
-
-  async shot(name) {
-    await sleep(1500);
-    const { data } = await this.page.send('Page.captureScreenshot', { format: 'png' });
-    const file = join(ensureShots(), name);
-    writeFileSync(file, Buffer.from(data, 'base64'));
-    console.log(`     ${file}`);
-  }
-
-  async stores() {
-    const held = {};
-    for (const [name, expression] of STORES) held[name] = await this.page.evaluate(`Promise.resolve(${expression}).catch((e) => 'cannot be read: ' + (e?.message ?? e))`);
-    return held;
   }
 
   async phaseA() {
@@ -293,7 +218,7 @@ class Check {
     this.addThreadFields();
     this.state = this.saved();
     this.inventory = inventory(this.state);
-    this.files = filesOf(this.dataDir);
+    this.files = filesOf(this.dataDir, FILES_OF_1_2_8);
     // What the rest of the check is about is really there.
     const unsavedChat = ['sendKey', 'lastChoice', 'listOrder', 'listFolded'].filter((key) => js(this.state.settings.agentMode[key]) !== js(NEW_SETTINGS.agentMode[key]));
     this.expect('A', unsavedChat.length === 0, `not saved as given: settings.agentMode.${unsavedChat.join(', settings.agentMode.')}`);
@@ -350,7 +275,7 @@ class Check {
     this.expect('B', lost.length === 0, `state.json of 1.2.8 lost or changed: ${some(lost)}`);
     this.expect('B', js(saved.snippets.find((s) => s.id === 'qa-tagged')?.tags) === '["qa"]', 'the prompt lost its tags');
 
-    const after = filesOf(this.dataDir);
+    const after = filesOf(this.dataDir, FILES_OF_1_2_8);
     const gone = [...this.files.keys()].filter((file) => !after.has(file));
     const changed = [...this.files].filter(([file, hash]) => after.has(file) && after.get(file) !== hash).map(([file]) => file);
     this.expect('B', gone.length === 0, `1.2.8 removed ${some(gone)}`);
@@ -387,12 +312,6 @@ class Check {
     const saved = [...missingAfter(this.inventory, inventory(this.saved()), { snippetIdsMayChange: true }), ...changedAfter(this.state, this.saved())].filter((entry) => !lost.includes(entry));
     this.expect('C', saved.length === 0, `not in the saved state: ${some(saved)}`);
   }
-
-  async end({ keep }) {
-    if (this.child) await killAppTreeAndWait(this.child).catch(() => undefined);
-    if (keep) console.log(`kept: ${this.root}`);
-    else removeScratch(this.root);
-  }
 }
 
 /** Whether something of `want` is not in `got` (a normalizer may add defaults). */
@@ -401,14 +320,31 @@ function missingIn(want, got) {
   return got === null || typeof got !== 'object' || Object.entries(want).some(([key, value]) => missingIn(value, got[key]));
 }
 
+/** The product version in the resources of an exe. */
+function versionOf(exe) {
+  const text = readFileSync(exe).toString('utf16le');
+  return /ProductVersion\0+(\d+\.\d+\.\d+)/.exec(text)?.[1];
+}
+
+const argOf = (name) => {
+  const at = process.argv.findIndex((arg) => arg === name || arg.startsWith(`${name}=`));
+  return at < 0 ? undefined : process.argv[at].includes('=') ? process.argv[at].slice(name.length + 1) : process.argv[at + 1];
+};
+
 async function main() {
   if (process.platform !== 'win32') { console.log('SKIP: Windows only'); return 0; }
-  const at = process.argv.findIndex((arg) => arg === '--old' || arg.startsWith('--old='));
-  const old = at < 0 ? process.env.MC_OLD_APP_BINARY : process.argv[at].includes('=') ? process.argv[at].slice('--old='.length) : process.argv[at + 1];
-  if (!old || !existsSync(old)) { console.error('no 1.2.8 check build: --old <unimux.exe> or MC_OLD_APP_BINARY'); return 1; }
+  const old = argOf('--old') ?? process.env.MC_OLD_APP_BINARY;
+  if (!old || !existsSync(old)) { console.error('no check build of 1.2.8 or 1.3.0: --old <unimux.exe> or MC_OLD_APP_BINARY'); return 1; }
   requireBuild();
-  console.log(`this version: ${appBinary()}\n1.2.8:        ${resolve(old)}`);
+  const version = versionOf(old);
+  console.log(`this version: ${appBinary()}\n${`${version}:`.padEnd(13)} ${resolve(old)}`);
+  if (!['1.2.8', '1.3.0'].includes(version)) { console.error(`no phases for ${version}`); return 1; }
   const markers = js(realProfileMarkers());
+  if (version === '1.3.0') {
+    const isOk = await check130(resolve(old), { keep: process.argv.includes('--keep'), only: argOf('--only') });
+    if (js(realProfileMarkers()) !== markers) { console.log('FAIL the real profile changed'); return 1; }
+    return isOk ? 0 : 1;
+  }
   const check = new Check(resolve(old));
   const result = (phase) => (check.problems[phase].length ? 'FAILED' : 'ok');
   let done = false;
