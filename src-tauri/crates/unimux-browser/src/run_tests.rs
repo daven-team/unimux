@@ -79,6 +79,9 @@ struct Lab {
     is_locked: Arc<AtomicBool>,
 }
 
+/// Something that ends a turn or a browser.
+type End<T> = fn(&T);
+
 const SHOP: &str = "https://shop.test/";
 const EVIL: &str = "https://evil.test/";
 
@@ -501,8 +504,7 @@ async fn a_yes_to_a_script_is_for_this_document_these_sites_and_this_turn() {
 /// Whoever ends the turn, and in whatever tab: the text is still there, and nobody is there to ask.
 #[tokio::test(start_paused = true)]
 async fn what_the_agent_typed_does_not_leave_when_its_turn_ends() {
-    type End = fn(&Lab);
-    let ends: [(&str, End); 4] = [
+    let ends: [(&str, End<Lab>); 4] = [
         ("the turn is over", |lab| lab.browsers.withdraw(&actor_of("t"))),
         ("a stop", |lab| lab.browsers.stop(&actor_of("t"))),
         ("the user took it", |lab| lab.browsers.take("t")),
@@ -1662,7 +1664,7 @@ fn note_of(lab: &Lab) -> Option<TypedNote> {
 
 #[tokio::test(start_paused = true)]
 async fn only_what_the_user_does_themselves_frees_a_tab_and_only_this_one() {
-    let ends: [(&str, fn(&Lab)); 3] = [
+    let ends: [(&str, End<Lab>); 3] = [
         ("the turn is over", |lab| lab.browsers.withdraw(&actor_of("t"))),
         ("a stop", |lab| lab.browsers.stop(&actor_of("t"))),
         ("taken over", |lab| lab.browsers.take("t")),
@@ -1935,7 +1937,7 @@ async fn a_number_means_one_element_in_all_tabs_of_a_chat() {
 
 #[tokio::test(start_paused = true)]
 async fn a_tab_that_comes_after_its_chat_was_closed_is_closed_too() {
-    let ends: [(&str, fn(&Browsers)); 3] = [
+    let ends: [(&str, End<Browsers>); 3] = [
         ("the chat is gone", |all| all.closed(&actor_of("t"))),
         ("the user closed the browser", |all| all.close("t")),
         ("switched off", |all| all.close_all(Over::Off)),
