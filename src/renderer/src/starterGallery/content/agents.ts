@@ -18,6 +18,7 @@ import researcher from './agents/researcher.md?raw';
 import securityChecker from './agents/security-checker.md?raw';
 import spendingChecker from './agents/spending-checker.md?raw';
 import teacher from './agents/teacher.md?raw';
+import teamLead from './agents/team-lead.md?raw';
 import testWriter from './agents/test-writer.md?raw';
 import translator from './agents/translator.md?raw';
 import writingHelper from './agents/writing-helper.md?raw';
@@ -91,6 +92,10 @@ export const STARTER_AGENTS: readonly StarterAgent[] = [
     category: 'data', face: 'cat', tint: 6, job: 'Znajduje w wyciągu opłaty, o których się zapomina',
     starters: ['Dodam wyciąg z konta. Znajdź subskrypcje i opłaty.', 'Policz, ile rocznie kosztują moje stałe opłaty.', 'Sprawdź, czy coś nie zostało opłacone dwa razy.'],
   }),
+  agent(teamLead, 'Kierownik', 'Planuje pracę, proponuje zespół agentów, rozdaje im zadania, sprawdza odpowiedzi i mówi Ci, co wyszło.', {
+    category: 'everyday', face: 'bear', tint: 3, job: 'Prowadzi zespół agentów i odpowiada za wynik',
+    starters: ['Zbuduj mi zespół, który zajmie się tym:', 'Zaplanuj tę pracę i rozdziel ją między agentów:', 'Zobacz, jakich mam agentów, i powiedz, kogo brakuje w tym projekcie.'],
+  }),
   agent(organizer, 'Organizator', 'Zamienia luźne notatki i zadania w krótki plan w dobrej kolejności.', {
     category: 'everyday', face: 'hedgehog', tint: 10, job: 'Układa notatki i zadania w krótki plan',
     starters: ['Wkleję Ci notatki. Zrób z nich krótki plan.', 'Zapytaj mnie, co mam do zrobienia, i ułóż to po kolei.', 'Znajdź w tym projekcie notatki i listy zadań i zbierz z nich plan.'],
@@ -110,6 +115,6 @@ export const STARTER_AGENTS: readonly StarterAgent[] = [
 ];
 
 /** Those a person begins with, one for each kind of work; the others follow in their order. The empty app offers the first four. */
-const FIRST: readonly string[] = ['code-reviewer', 'bug-hunter', 'page-builder', 'writing-helper', 'organizer', 'researcher'];
+const FIRST: readonly string[] = ['team-lead', 'code-reviewer', 'page-builder', 'writing-helper', 'bug-hunter', 'organizer', 'researcher'];
 const rank = ({ id }: StarterAgent): number => (FIRST.includes(id) ? FIRST.indexOf(id) : FIRST.length);
 export const AGENTS_TO_BEGIN_WITH: readonly StarterAgent[] = [...STARTER_AGENTS].sort((a, b) => rank(a) - rank(b));
