@@ -40,7 +40,8 @@ beforeAll(async () => {
     conversations: { search: mc.search, transcript: async () => ({ ok: true, capped: false, messages: [{ role: 'user', text: 'the palette', ts: 1, cut: false }] }) },
     mcpApp: { answerConfirm: mc.answerConfirm, answerSecret: async () => true },
   };
-  vi.stubGlobal('mc', new Proxy(answers, { get: (t, key) => (key in t ? t[key as string] : async () => undefined) }));
+  const noNews = async () => ({ entries: [], stale: false });
+  vi.stubGlobal('mc', new Proxy({ getChangelog: noNews, savedChangelog: noNews, ...answers } as Record<string, unknown>, { get: (t, key) => (key in t ? t[key as string] : async () => undefined) }));
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }));
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   Element.prototype.scrollIntoView = () => undefined;
