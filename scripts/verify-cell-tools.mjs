@@ -19,15 +19,15 @@ for (const dir of ['data', 'project\\src', 'home\\AppData\\Roaming', 'home\\AppD
 cpSync(resolve(here, '../test/fixtures/convsearch/claude/projects'), join(root, 'home', '.claude', 'projects'), { recursive: true });
 writeFileSync(join(project, 'src', 'a.ts'), Array.from({ length: 120 }, (_, i) => `export const line${i + 1} = ${i + 1};`).join('\n'));
 const layout = { cols: 2, rows: 2, areas: [0, 1, 2, 3].map((i) => ({ col: i % 2, row: i >> 1, colSpan: 1, rowSpan: 1 })) };
-const cell = (id, more = {}) => ({ id, name: `Cell ${id}`, profileId: 'shell', shell: 'cmd', ...more });
+const cell = (id, more = {}) => ({ id, name: `Cell ${id}`, profileId: 'shell', ...more });
 writeFileSync(join(root, 'data', 'state.json'), js({
   version: 1, activeProjectId: 'p', sidebarCollapsed: true, snippetsOpen: false, snippets: [], presets: [],
   projects: [{ id: 'p', name: 'Demo', path: project, color: '#3b82f6', archive: [], activeTabId: 'a', tabs: [
-    { id: 'a', name: 'Grid a', layout, cells: [cell('sh', { shell: 'powershell' }), cell('tui'), cell('three'), cell('four')] },
+    { id: 'a', name: 'Grid a', layout, cells: [cell('sh'), cell('tui'), cell('three'), cell('four')] },
     { id: 'b', name: 'Grid b', layout: { cols: 1, rows: 1, areas: [{ col: 0, row: 0, colSpan: 1, rowSpan: 1 }] }, cells: [cell('other')] },
   ] }],
   profiles: [{ id: 'shell', name: 'Terminal', cli: 'shell', args: '', color: '#888888' }],
-  settings: { language: 'en', fontSize: 13, shell: 'cmd', lastProfileId: 'shell', backgroundLoad: 'off', agentModeIntroDismissed: true },
+  settings: { language: 'en', fontSize: 13, shell: 'powershell', lastProfileId: 'shell', backgroundLoad: 'off', agentModeIntroDismissed: true },
 }));
 
 let failed = 0;
@@ -45,7 +45,8 @@ const place = (id, text) => app.evaluate(`(() => { const x = ${term(id)}; const 
   for (let y = x.rows - 1; y >= 0; y--) { const at = b.getLine(b.viewportY + y)?.translateToString(true).lastIndexOf(${js(text)}) ?? -1;
     if (at >= 0) return { x: r.left + (at + ${text.length} / 2) * r.width / x.cols, y: r.top + (y + .5) * r.height / x.rows }; } return null; })()`);
 async function clickText(id, text, modifiers = 0) {
-  const at = await place(id, text);
+  let at = null;
+  for (const end = Date.now() + 20_000; !(at = await place(id, text)) && Date.now() < end; await sleep(200));
   if (!at) throw new Error(`${text} is not on the screen of ${id}`);
   await send('mouseMoved', at, { button: 'none', buttons: 0, modifiers });
   await sleep(900); // the backend looks the file up
@@ -53,7 +54,7 @@ async function clickText(id, text, modifiers = 0) {
   await send('mouseReleased', at, { modifiers });
   await sleep(400);
 }
-const press = async (key, code, modifiers = 0, text) => { for (const type of ['keyDown', 'keyUp']) await app.cdp('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode: code, modifiers, ...(text && type === 'keyDown' ? { text } : {}) }); };
+const press = async (key, code, modifiers = 0, text) => { for (const type of ['keyDown', 'keyUp']) await app.cdp('Input.dispatchKeyEvent', { type, key, code: /^[A-Z]$/.test(key) ? `Key${key}` : key, windowsVirtualKeyCode: code, modifiers, ...(text && type === 'keyDown' ? { text } : {}) }); };
 const CTRL_ALT = 1 | 2;
 const focus = async (id) => { await app.evaluate(`window.__mc.useStore.setState((st) => ({ ui: { ...st.ui, focusedCellId: ${js(id)} } })), window.__mc.terminals.focus(${js(id)}), true`); await sleep(300); };
 const type = async (id, text) => { await focus(id); await app.cdp('Input.insertText', { text }); await sleep(200); await press('Enter', 13, 0, '\r'); };
@@ -67,7 +68,7 @@ const pictures = async (name) => {
   for (const [width, height] of [[1400, 900], [800, 500]]) {
     await app.cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
     for (const theme of ['dark', 'light']) {
-      await app.evaluate(`window.__mc.useStore.setState((st) => ({ s: { ...st.s, settings: { ...st.s.settings, theme: ${js(theme)} } } })), true`);
+      await app.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }] });
       await sleep(700);
       await app.screenshot(`cells-${name}-${theme}-${width}.png`);
     }
@@ -83,8 +84,8 @@ try {
 
   // ── a file named in a terminal ──
   await type('sh', `echo 'src/a.ts:42:7 src/gone.ts:3'`);
-  await app.until(`${hasPrompt('sh')}`, 'the prompt');
-  await sleep(500);
+  await sleep(1500);
+  await app.until(hasPrompt('sh'), 'the prompt');
   await focus('three');
   await clickText('sh', 'src/a.ts:42');
   check('the click that brings you to a cell opens no file', !(await app.evaluate(`!!document.querySelector('.cm-editor')`)) && (await ui('focusedCellId')) === 'sh');
@@ -95,7 +96,7 @@ try {
   await sleep(600);
   check('a click opens the file at its line', (await app.evaluate(shownLine)).includes('line42 '), await app.evaluate(shownLine));
   await closeFile();
-  await type('tui', `"${process.execPath}" "${TUI}" "${join(root, 'tui.log')}"`);
+  await type('tui', `& "${process.execPath}" "${TUI}" "${join(root, 'tui.log')}"`);
   await app.until(`${term('tui')}.modes.mouseTrackingMode === 'any'`, 'the program');
   await sleep(500);
   await clickText('tui', 'src/a.ts:42');
@@ -109,15 +110,17 @@ try {
 
   // ── the way back to the end ──
   const toEnd = `document.querySelector(${js(tid('cell-to-end-sh'))})`;
-  await type('sh', '1..200; Start-Sleep 4; 1..25');
-  await app.until(`${term('sh')}.buffer.active.baseY > 100`, 'the lines');
+  await type('sh', '1..200; Start-Sleep 6; 1..25');
+  await app.until(`(() => { const b = ${term('sh')}.buffer.active; return b.getLine(b.baseY + b.cursorY - 1)?.translateToString(true) === '200'; })()`, 'the lines', 60000);
   check('at the end there is no button', !(await app.evaluate(`!!${toEnd}`)));
   const middle = await app.evaluate(`(() => { const r = ${term('sh')}.element.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
   await app.cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', ...middle, deltaX: 0, deltaY: -600 });
   await app.until(`!!${toEnd}`, 'the button');
   await app.until(`${toEnd}?.textContent === '26' || ${toEnd}?.textContent === '25'`, 'the count of new lines', 30000).catch(() => {});
   check('scrolled up it counts the new lines', ['25', '26'].includes(await app.evaluate(`${toEnd}?.textContent`)), await app.evaluate(`${toEnd}?.getAttribute('aria-label')`));
+  const count = await app.evaluate(`${toEnd}.textContent`);
   await pictures('end');
+  check('a terminal that grew and shrank counts the same', (await app.evaluate(`${toEnd}?.textContent`)) === count, await app.evaluate(`${toEnd}?.textContent`));
   await app.evaluate(`${toEnd}.click(), true`);
   await app.until(`!${toEnd}`, 'the button gone');
   check('it leads to the end', await app.evaluate(`(() => { const b = ${term('sh')}.buffer.active; return b.viewportY === b.baseY; })()`));
@@ -172,8 +175,10 @@ try {
   await sleep(500);
   await press('Enter', 13);
   await app.until(`!document.querySelector('[role$="dialog"]')`, 'the list closed');
-  await sleep(800);
-  const typed = await app.evaluate(`(() => { const b = ${term('four')}.buffer.active; let y = b.baseY + b.cursorY; while (b.getLine(y).isWrapped) y--; let text = ''; for (; y <= b.baseY + b.cursorY; y++) text += b.getLine(y).translateToString(false); return text.trimEnd(); })()`);
+  const line = `(() => { const b = ${term('four')}.buffer.active; let y = b.baseY + b.cursorY; while (b.getLine(y).isWrapped) y--; let text = ''; for (; y <= b.baseY + b.cursorY; y++) text += b.getLine(y).translateToString(false); return text.trimEnd(); })()`;
+  await app.until(`${line}.endsWith(${js(wanted.slice(-20))})`, 'the prompt in the cell').catch(() => {});
+  await sleep(500);
+  const typed = await app.evaluate(line);
   check('Enter puts the prompt into the cell and does not send it', typed.endsWith(wanted.slice(-20)), typed);
 
   // ── to and fro between two cells ──
@@ -190,10 +195,10 @@ try {
   check('a command of seven seconds is no news', (await toasts()).length === 0, await toasts());
   await show('a');
   await type('sh', 'Start-Sleep 32; cmd /c exit 3');
+  await focus('three'); // the news stays until the cell itself is looked at
   await show('b');
   for (const end = Date.now() + 60_000; Date.now() < end && !(await toasts()).length; await sleep(500));
   check('a long one that failed says so, with its time', /Cell sh: exit code 3 · Worked for \d/.test((await toasts())[0] ?? ''), await toasts());
-  await app.evaluate(`window.__mc.useStore.setState((st) => ({ ui: { ...st.ui, focusedCellId: 'other' } })), true`);
   await show('a');
   const state = await app.evaluate(`document.querySelector(${js(tid('cell-head-sh'))}).querySelector('[data-testid^="status-"][data-state]')?.textContent ?? null`);
   check('and so does its header', /^exit code 3 · \d/.test(state ?? ''), state);

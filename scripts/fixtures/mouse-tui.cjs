@@ -21,7 +21,7 @@ process.stdin.setEncoding('utf8');
 out('\x1b[?1049h\x1b[2J\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1006h\x1b[?1004h\x1b[?2004h\x1b[?25l');
 draw();
 note({ type: 'start' });
-process.stdout.on('resize', draw);
+process.stdout.on('resize', () => { out('\x1b[2J'); draw(); });
 
 process.stdin.on('data', (data) => {
   for (const [, code, x, y, end] of data.matchAll(/\x1b\[<(\d+);(\d+);(\d+)([Mm])/g)) {
