@@ -465,7 +465,7 @@ function voiceStates() {
   const out = [];
   const whole = { hearModel: 'parakeet-redux', speaker: 'm2', mode: 'free', speed: 1.25, pauseMs: 800, microphone: { id: 'mic', label: 'Słuchawki' }, talkKey: 'Ctrl+Shift+F9' };
   const some = [
-    undefined, null, 'x', [], {}, whole, { ...whole, later: 1 }, { talkKey: 'Ctrl+Shift+F10', speaker: 'f1' }, { speed: 3, pauseMs: 801, speaker: 'f3', mode: true, hearModel: 7, talkKey: 'Ctrl+A' },
+    undefined, null, 'x', [], {}, whole, { ...whole, later: 1 }, { talkKey: 'Ctrl+Shift+F10', speaker: 'f1' }, { hearModel: 'quick' }, { speed: 3, pauseMs: 801, speaker: 'f3', mode: true, hearModel: 7, talkKey: 'Ctrl+A' },
     { speed: '1', pauseMs: 1200 }, { speed: 1.0 }, { speed: 0.75, mode: 'hold' },
     ...[null, [], {}, { id: 'a' }, { id: '', label: 'a' }, { id: 5, label: 'a' }, { id: 'a', label: null }, { id: 'a'.repeat(200), label: '' }, { id: 'a'.repeat(201), label: 'b' }, { id: 'a', label: 'ż'.repeat(130), kind: 'audioinput' }, { id: 'a', label: `${'b'.repeat(119)}😀` }].map((microphone) => ({ microphone })),
   ];

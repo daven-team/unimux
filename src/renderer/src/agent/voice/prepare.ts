@@ -1,6 +1,6 @@
 /** The first use: what misses is loaded, with a line in the composer of the chat that asked. */
 import type { VoicePackId, VoiceUse } from '../../../../shared/voice';
-import { resolveVoice } from '../../../../shared/voice';
+import { hearModelOf, packOfHear } from '../../../../shared/voice';
 import { tr } from '../../i18n';
 import { getLibraryChatTarget } from '../../library/chatTarget';
 import { getS, getUi, toast } from '../../store';
@@ -10,7 +10,7 @@ import { composerFieldOf } from '../composerField';
 import { noteVoice } from './voiceTrouble';
 import { useVoice } from './voiceState';
 import { whenShown } from './whenShown';
-import { isComing, useVoiceStatus, watchVoiceStatus } from './voiceStatus';
+import { isComing, spokenLanguage, useVoiceStatus, watchVoiceStatus } from './voiceStatus';
 
 /** After so long a "ready" is news for a user who went elsewhere. */
 const LONG_MS = 3000;
@@ -24,8 +24,9 @@ export function isComposerShown(key: string): boolean {
 /** The files of a use. The small chat does not know which model the user chose: null. */
 export function packsOf(use: VoiceUse): VoicePackId[] | null {
   if (chatHost().isSmall) return null;
-  const { hearModel } = resolveVoice(getS().settings.voice);
-  return use === 'talk' ? [hearModel, 'supertonic-3'] : [hearModel];
+  const [language, { status }] = [spokenLanguage(), useVoiceStatus.getState()];
+  const hear = packOfHear(hearModelOf(getS().settings.voice, language, status), language, status);
+  return use === 'talk' ? [hear, 'supertonic-3'] : [hear];
 }
 
 /** How much of the files of a use is still to come: only that needs room. The answer of `prepare` may be here before the status that goes with it, so it is asked. */
