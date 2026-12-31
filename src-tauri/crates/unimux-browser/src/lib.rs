@@ -18,6 +18,7 @@ pub mod action;
 pub mod ask;
 pub mod browsers;
 pub mod cdp;
+pub(crate) mod ears;
 pub mod elements;
 pub mod engine;
 pub mod error;

@@ -199,6 +199,11 @@ impl Page {
         }
     }
 
+    /// Another document may be there and nobody heard of it: what the user allowed this one is over.
+    pub fn lost_track(&self) {
+        self.now.lock().number += 1;
+    }
+
     /// What the browser says of its frames and documents.
     pub fn hear(&self, event: &CdpEvent) {
         let params = &event.params;

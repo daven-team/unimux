@@ -550,8 +550,60 @@ async fn no_key_opens_a_list_a_color_a_date_or_the_choice_of_a_file() {
             let told = lab.run(&User::default(), Level::Full, press).await;
             assert!(matches!(told, Err(BrowserError::Wrong(_))), "{fact} {key:?}: {told:?}");
         }
+        let told = lab.run(&User::default(), Level::Full, click(1)).await;
+        assert!(matches!(told, Err(BrowserError::Wrong(_))), "{fact}: {told:?}");
         assert!(lab.model(0).did().is_empty(), "{fact}");
     }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_date_is_typed_and_the_agent_hears_that_no_calendar_opened() {
+    let lab = Lab::at(SHOP, vec![el("field", "Day", json!({ "isField": true, "isDate": true }))]).await;
+    let done = lab.run(&User::default(), Level::Full, type_in(1, "2026-12-31")).await.unwrap();
+    assert_eq!(done.notes, ["The value was set and the page was told. No list or calendar was opened."]);
+    assert_eq!(lab.model(0).did(), ["typed 2026-12-31 in Day"]);
+}
+
+/// Among what was lost may be the news of another document.
+#[tokio::test(start_paused = true)]
+async fn a_page_that_said_more_than_was_heard_has_no_yes_of_before() {
+    let lab = Lab::at(SHOP, vec![field("Search")]).await;
+    let tab = lab.tab(0);
+    let page = tab.clone();
+    *lab.model(0).then.lock() = Some(Arc::new(move |_, _| page.emit(held(1, Held::Script, "https://shop.test/a"))));
+    lab.run(&User::says(&[Said::Yes]), Level::Full, type_in(1, "shoes")).await.unwrap();
+    assert_eq!(answer_of(&tab, 1), Some(true));
+    for _ in 0..1_000 {
+        tab.page.emit("", "Network.requestWillBeSent", json!({}));
+    }
+    tab.emit(held(2, Held::Script, "https://shop.test/a"));
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    assert_eq!(answer_of(&tab, 2), None);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_card_shows_an_address_as_it_is() {
+    let long = format!("https://evil.test/{}?end=here", "a".repeat(3_000));
+    for (address, shown) in [
+        // The first letter is a Cyrillic one.
+        ("https://\u{430}pple.com/a", "https://xn--pple-43d.com/a".to_string()),
+        (long.as_str(), format!("https://evil.test/{} ... {}?end=here", "a".repeat(982), "a".repeat(491))),
+    ] {
+        let lab = Lab::at(SHOP, vec![button("More")]).await;
+        let (page, url) = (lab.tab(0), address.to_string());
+        *lab.model(0).then.lock() = Some(Arc::new(move |_, _| page.emit(held(1, Held::Form, &url))));
+        let user = User::default();
+        lab.run(&user, Level::Full, click(1)).await.unwrap();
+        assert_eq!(user.last().address, Some(shown));
+        assert_eq!(answer_of(&lab.tab(0), 1), Some(false));
+    }
+    // A visit is allowed by its address, so one that cannot be shown whole is not asked about.
+    let lab = Lab::at(SHOP, vec![button("More")]).await;
+    let page = lab.tab(0);
+    *lab.model(0).then.lock() = Some(Arc::new(move |_, _| page.emit(held(1, Held::Visit, &long))));
+    let user = User::says(&[Said::Yes, Said::Yes]);
+    lab.run(&user, Level::Ask, click(1)).await.unwrap();
+    assert_eq!((user.rules(), answer_of(&lab.tab(0), 1)), (vec![Rule::Touch], Some(false)));
 }
 
 #[tokio::test(start_paused = true)]
@@ -997,6 +1049,19 @@ async fn a_file_is_asked_about_by_name_size_and_site_and_must_be_the_same_after_
     assert_eq!(lab.run(&grows, Level::Full, upload("a.txt")).await.map(drop), Err(BrowserError::Refused));
     assert_eq!(grows.last().files, [("a.txt".to_string(), Some(6))]);
     assert_eq!(lab.model(0).did().len(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_file_that_says_it_is_empty_has_no_known_size() {
+    let lab = Lab::at(SHOP, vec![button("Get")]).await;
+    let page = lab.tab(0);
+    *lab.model(0).then.lock() = Some(Arc::new(move |_, _| {
+        let (url, file) = ("https://cdn.test/x".to_string(), "invoice.pdf      .exe".to_string());
+        page.emit(TabEvent::Download { id: 1, url, file, size: Some(0) });
+    }));
+    let user = User::default();
+    lab.run(&user, Level::Full, click(1)).await.unwrap();
+    assert_eq!(user.last().files, [("invoice.pdf.exe".to_string(), None)]);
 }
 
 #[tokio::test(start_paused = true)]

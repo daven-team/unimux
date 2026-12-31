@@ -182,7 +182,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionDef[] = [
       { id: 'dock', service: 'dock', titleKey: 'Dok agentów', descriptionKey: 'Twoi agenci przy krawędzi ekranu.' },
       { id: 'dock-edge', service: 'dock', titleKey: 'Strona doku', keywords: ['Dok agentów'] },
       { id: 'dock-auto-hide', service: 'dock', titleKey: 'Chowaj dok, gdy coś go zasłania', descriptionKey: 'Wysuwa się, gdy najedziesz na krawędź ekranu.', keywords: ['Dok agentów'] },
-      { id: 'agent-browser', feature: 'agentBrowser', titleKey: 'Agenci mogą używać przeglądarki w unimux', keywords: ['Przeglądarka'] },
+      { id: 'agent-browser', feature: 'agentBrowser', titleKey: 'Agenci mogą używać przeglądarki w unimux', descriptionKey: 'Formularze pytają zawsze, ale strona potrafi wysłać wpisany tekst także bez pytania.', keywords: ['Przeglądarka'] },
       { id: 'browser-search', feature: 'agentBrowser', titleKey: 'Wyszukiwarka', descriptionKey: 'Gdy w polu adresu wpiszesz słowa zamiast adresu.', keywords: ['Przeglądarka'] },
       { id: 'browser-clear', feature: 'agentBrowser', titleKey: 'Wyczyść dane przeglądarki', descriptionKey: 'Zalogowania, pliki stron i lista tego, co robili agenci.', keywords: ['Przeglądarka'] },
       { id: 'control', feature: 'computerControl', titleKey: 'Agenci mogą używać programów na tym komputerze', keywords: ['Sterowanie komputerem'] },

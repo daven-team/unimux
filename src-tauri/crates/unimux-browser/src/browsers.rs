@@ -6,7 +6,6 @@ use std::sync::{Arc, Weak};
 
 use parking_lot::Mutex;
 use serde_json::{Value, json};
-use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::watch;
 use tokio::time::Instant;
 use url::Url;
@@ -14,6 +13,7 @@ use url::Url;
 use crate::act::still;
 use crate::action::address_of;
 use crate::cdp::CdpError;
+use crate::ears::{self, Ears};
 use crate::engine::{Engine, Failed, Held, Keys, Place, Tab, TabEvent, TabState};
 use crate::error::BrowserError;
 use crate::limits::{CLOSE_AFTER, MAX_WAITING, REST_AFTER, TABS_ALIVE, TABS_OF_CHAT};
@@ -403,7 +403,7 @@ impl Browsers {
 
     fn follow(&self, chat: &Arc<Chat>, page: &Arc<Page>) {
         // Before anything else, so that nothing it says is missed.
-        let (mut events, mut said) = (page.tab.events(), page.tab.cdp().events());
+        let mut ears = Ears::of(&*page.tab);
         let cdp = page.tab.cdp();
         // Sent when they are called.
         for method in ["Page.enable", "Network.enable", "DOM.enable"] {
@@ -412,29 +412,17 @@ impl Browsers {
         let (me, chat, page) = (self.me.clone(), Arc::downgrade(chat), Arc::downgrade(page));
         tokio::spawn(async move {
             loop {
-                // What the browser says of documents and frames comes before what the page wants.
-                let event = tokio::select! {
-                    biased;
-                    event = said.recv() => match event {
-                        Ok(event) => Err(event),
-                        Err(RecvError::Lagged(_)) => continue,
-                        Err(RecvError::Closed) => return,
-                    },
-                    event = events.recv() => match event {
-                        Ok(event) => Ok(event),
-                        // A request among them never leaves, and the page is asked for the rest.
-                        Err(RecvError::Lagged(_)) => continue,
-                        Err(RecvError::Closed) => return,
-                    },
-                };
+                let heard = ears.hear().await;
                 let (Some(me), Some(chat), Some(page)) = (me.upgrade(), chat.upgrade(), page.upgrade()) else { return };
-                match event {
-                    Err(event) => page.hear(&event),
-                    Ok(TabEvent::Closed) => {
+                match heard {
+                    ears::Heard::Browser(event) => page.hear(&event),
+                    ears::Heard::Lost => page.lost_track(),
+                    ears::Heard::Tab(TabEvent::Closed) => {
                         me.gone(&chat, &page);
                         return;
                     }
-                    Ok(event) => me.heard(&chat, &page, event),
+                    ears::Heard::Tab(event) => me.heard(&chat, &page, event),
+                    ears::Heard::Over => return,
                 }
             }
         });

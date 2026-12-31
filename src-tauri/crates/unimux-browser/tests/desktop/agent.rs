@@ -32,6 +32,9 @@ pub const ALL: &[(&str, Check)] = &[
         Box::pin(a_link_to_a_new_site_waits_for_the_user_also_behind_a_redirect(stage))
     }),
     ("a_page_in_a_new_window_is_asked_about_too", |stage| Box::pin(a_page_in_a_new_window_is_asked_about_too(stage))),
+    ("a_date_a_color_and_a_list_are_set_without_a_window", |stage| {
+        Box::pin(a_date_a_color_and_a_list_are_set_without_a_window(stage))
+    }),
     ("no_link_leads_to_this_computer", |stage| Box::pin(no_link_leads_to_this_computer(stage))),
     ("a_frame_and_a_closed_part_of_a_page_are_read_and_used", |stage| {
         Box::pin(a_frame_and_a_closed_part_of_a_page_are_read_and_used(stage))
@@ -349,6 +352,29 @@ async fn a_page_in_a_new_window_is_asked_about_too(stage: Stage) {
     assert!(done.tab == 2 || chat.look().await.contains("Arrived"), "{done:?}");
     chat.sees("Arrived").await;
     assert!(chat.asked().is_empty(), "the same site");
+    chat.end().await;
+}
+
+async fn a_date_a_color_and_a_list_are_set_without_a_window(stage: Stage) {
+    let chat = Chat::new(&stage, Level::Full, Said::No);
+    chat.open("http://shop.test/").await;
+    let fields = "document.body.insertAdjacentHTML('afterbegin', '<label>Day <input type=date id=day></label><label>Paint <input type=color id=paint></label>'); window.told = []; for (const kind of ['input', 'change']) document.addEventListener(kind, (e) => told.push((e.target.id || e.target.name) + ' ' + kind))";
+    chat.in_page(fields).await;
+    assert!(matches!(chat.click("Day").await, Err(BrowserError::Wrong(_))));
+    assert!(matches!(chat.click("Paint").await, Err(BrowserError::Wrong(_))));
+    let Err(BrowserError::Wrong(why)) = chat.write("Day", "31.12.2026").await else { panic!("no date is written so") };
+    assert!(why.contains("2026-12-31"), "{why}");
+    let done = chat.write("Day", "2026-12-31").await.unwrap();
+    assert!(done.notes[0].contains("No list or calendar"), "{:?}", done.notes);
+    chat.write("Paint", "#ff0000").await.unwrap();
+    // What is no date and no color leaves the field as it was, and the page hears nothing.
+    assert!(matches!(chat.write("Day", "tomorrow").await, Err(BrowserError::Wrong(_))));
+    assert!(matches!(chat.write("Paint", "nice").await, Err(BrowserError::Wrong(_))));
+    let element = chat.number("Size").await;
+    chat.run(Action::Select { tab: None, element, option: "Large".into() }).await.unwrap();
+    let now = chat.in_page("[day.value, paint.value, document.querySelector('[name=size]').value, ...told].join()").await;
+    let wanted = "2026-12-31,#ff0000,Large,day input,day change,paint input,paint change,size input,size change";
+    assert_eq!(now, wanted);
     chat.end().await;
 }
 

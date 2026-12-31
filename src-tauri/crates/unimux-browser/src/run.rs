@@ -62,6 +62,8 @@ const AGAIN: Duration = Duration::from_millis(300);
 const MAX_TRIES: usize = 6;
 /// Longer than that no address is read by anybody.
 const MAX_ADDRESS: usize = 2_000;
+const DATE: &str = "This takes a date or a time and opens no calendar here. Use type, written like 2026-12-31, 14:30, 2026-12-31T14:30, \
+                    2026-12 or 2026-W53.";
 
 const HIDDEN: &str = "the user may be signed in there, so it is not shown. Use open for it";
 
@@ -86,6 +88,16 @@ impl Run<'_> {
             notes.push(note);
         }
     }
+}
+
+/// The middle of a long address goes: its beginning says where to, and its end what.
+fn shortened(address: String) -> String {
+    let all: Vec<char> = address.chars().collect();
+    if all.len() <= MAX_ADDRESS {
+        return address;
+    }
+    let part = |of: &[char]| of.iter().collect::<String>();
+    format!("{} ... {}", part(&all[..MAX_ADDRESS / 2]), part(&all[all.len() - MAX_ADDRESS / 4..]))
 }
 
 /// The address a page wants to go or send to, for the user to read. What stands before an `@` in it is no site and only looks
@@ -580,7 +592,8 @@ impl Browsers {
         if self.need_send(chat, page, true, &site, is_agreed) != Need::Free {
             self.count_asked(run).map_err(told)?;
             let mut question = self.about_typed(run, page, Rule::Send, &site);
-            question.address = Some(asked_address(url)).filter(|address| address.len() <= MAX_ADDRESS);
+            // The yes is for the site and the document; the address only helps to know the form.
+            question.address = Some(shortened(asked_address(url)));
             self.consent(run, "form", question).await.map_err(told)?;
         }
         self.session.lock().visit(&chat.actor, &site);
@@ -651,6 +664,8 @@ impl Browsers {
         let own = || site_of(&page.tab.state().url);
         let site = site_of(url.strip_prefix("blob:").unwrap_or(url)).or_else(own);
         let (Some(site), Some(folder), What::File { id, .. }) = (site, self.downloads(chat), &file.what) else { return Ok(()) };
+        // Some say that there is nothing in it when they do not know.
+        let size = size.filter(|size| *size > 0);
         if size.is_some_and(|size| size > MAX_DOWNLOAD) {
             return Err(told(BrowserError::Wrong("It is too large. Nothing was done.".into())));
         }
@@ -1010,7 +1025,7 @@ impl Browsers {
             Way::Click { .. } | Way::Press(Key::Space | Key::Enter) if facts.is_picker => {
                 wrong("This takes a color: use type with a text such as #ff0000.")
             }
-            Way::Press(Key::Space) if facts.is_date => wrong("This takes a date or a time: use type."),
+            Way::Click { .. } | Way::Press(Key::Space) if facts.is_date => wrong(DATE),
             Way::Type { .. } if facts.is_select => wrong("This is a list: use select."),
             Way::Type { .. } if !facts.is_field => wrong("This is no field for a text."),
             Way::Type { text, .. } if !facts.has_lines && text.contains(['\n', '\t']) => {
@@ -1148,7 +1163,18 @@ impl Browsers {
                 }
             }
             match done? {
-                Done::Yes => return Ok(()),
+                Done::Yes => {
+                    let is_set = match way {
+                        Way::Type { .. } => target.facts.is_date || target.facts.is_picker,
+                        Way::Choose(_) => true,
+                        _ => false,
+                    };
+                    if is_set {
+                        run.note("The value was set and the page was told. No list or calendar was opened.".into());
+                    }
+                    return Ok(());
+                }
+                Done::Wrong if target.facts.is_date => return Err(BrowserError::Wrong(DATE.into())),
                 Done::Gone => return Err(BrowserError::ElementGone),
                 // It is another thing than a moment ago, so also than the one that was agreed to.
                 Done::Changed => continue,

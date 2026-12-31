@@ -435,9 +435,16 @@
     if (got !== 'done') return got;
     const el = one(number);
     if (tag(el) === 'input' && SET.has(read(el, 'type'))) {
+      const old = read(el, 'value');
       write(el, 'value', text);
+      const now = read(el, 'value');
+      // A color that is none becomes black, and a date that is none nothing.
+      if (!now || (read(el, 'type') === 'color' && now !== text.trim().toLowerCase())) {
+        write(el, 'value', old);
+        return 'wrong';
+      }
       tell(el, 'input', 'change');
-      return read(el, 'value') ? 'done' : 'wrong';
+      return 'done';
     }
     const isField = isTextField(el);
     const before = isField ? read(el, 'value') : read(el, 'innerText');

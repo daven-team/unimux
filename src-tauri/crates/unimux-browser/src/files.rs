@@ -70,7 +70,8 @@ pub fn safe_name(name: &str) -> String {
         Some(at) if at > 0 && name.len() - at <= 16 => name.split_at(at),
         _ => (name, ""),
     };
-    let stem: String = stem.chars().take(100).collect();
+    // `invoice.pdf      .exe` is no invoice.
+    let stem: String = stem.trim_end().chars().take(100).collect();
     let first = stem.split('.').next().unwrap_or_default().trim_end().to_ascii_uppercase();
     let is_device = matches!(first.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$")
         || first.len() == 4
@@ -153,6 +154,7 @@ mod tests {
             ("...", "file_"),
             ("", "file_"),
             ("a.txt. ", "a.txt"),
+            ("invoice.pdf          .exe", "invoice.pdf.exe"),
         ] {
             assert_eq!(safe_name(name), safe, "{name}");
         }
