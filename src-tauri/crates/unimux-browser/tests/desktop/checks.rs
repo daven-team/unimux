@@ -502,7 +502,7 @@ async fn refuse_all(tab: &Arc<dyn Tab>, events: &mut unimux_browser::TabEvents, 
         });
         let Ok(Some((id, what, url))) = tokio::time::timeout(Duration::from_millis(wait), event).await else { break };
         if let Some(id) = id {
-            tab.answer_held(id, false);
+            drop(tab.answer_held(id, false));
         }
         held.push((what, url));
     }
@@ -753,8 +753,8 @@ async fn whatever_is_sent_waits_for_an_answer(stage: Stage) {
     // A yes lets exactly that one go.
     page.run("void fetch('/api?yes', { method: 'POST', body: 'x' })").await;
     let id = next(&mut events, |event| if let TabEvent::Held { id, .. } = event { Some(id) } else { None }).await.unwrap();
-    page.0.answer_held(id, true);
-    page.0.answer_held(id, true);
+    drop(page.0.answer_held(id, true));
+    drop(page.0.answer_held(id, true));
     pause(500).await;
     assert_eq!(sent(&own).len(), 1);
     // What waits when nothing is held any more does not go by itself; what comes later does.
@@ -779,7 +779,7 @@ async fn of_many_frames_none_sends_unseen(stage: Stage) {
         while let Ok(event) = events.recv().await {
             match event {
                 TabEvent::Held { id, url, .. } => {
-                    tab.answer_held(id, false);
+                    drop(tab.answer_held(id, false));
                     list.lock().unwrap().push(url);
                 }
                 TabEvent::Refused { url, .. } => list.lock().unwrap().push(url),
@@ -854,7 +854,7 @@ async fn what_nobody_answers_is_refused_and_a_late_listener_hears_it(stage: Stag
     assert_eq!(page.run("second").await, 0);
     pause(3000).await;
     assert_eq!(page.run("second").await, 1);
-    page.0.answer_held(id, true);
+    drop(page.0.answer_held(id, true));
     pause(300).await;
     assert!(own.web.sent_to("/api").is_empty());
     own.end().await;
@@ -874,11 +874,11 @@ async fn a_visit_waits_with_every_hop(stage: Stage) {
         let (id, what, url) = next(&mut events, held).await.unwrap();
         let wanted = if hop == 0 { "/redirect".to_string() } else { format!("/redirect/{hop}") };
         assert_eq!((what, url), (Held::Visit, format!("http://{SHOP}{wanted}")));
-        page.0.answer_held(id, true);
+        drop(page.0.answer_held(id, true));
     }
     let (id, _, url) = next(&mut events, held).await.unwrap();
     assert_eq!(url, "http://shop.test/arrived");
-    page.0.answer_held(id, false);
+    drop(page.0.answer_held(id, false));
     pause(500).await;
     assert!(own.web.sent_to("/arrived").is_empty());
     assert_eq!(page.run("location.pathname").await, "/framed");
@@ -940,6 +940,8 @@ async fn a_new_window_is_a_tab_under_the_same_rules(stage: Stage) {
 async fn a_page_opens_only_a_few_tabs(stage: Stage) {
     let own = stage.own();
     let page = own.tab().await;
+    // A window that nobody hears of would be closed.
+    let _events = page.0.events();
     page.go("http://shop.test/links").await;
     let many = "Array.from({ length: 10 }, (_, at) => open('/arrived?' + at, '_' + at)).filter(Boolean).length";
     assert_eq!(page.run(many).await, json!(TABS_BY_PAGE));
@@ -1071,7 +1073,8 @@ async fn dialogs_are_answered_until_the_page_is_the_users(stage: Stage) {
     while let Ok(event) = events.try_recv() {
         assert!(!matches!(event, TabEvent::Dialog(_)));
     }
-    page.call("Page.handleJavaScriptDialog", json!({ "accept": true })).await;
+    let engines = own.engine.cdp_of(page.0.id()).unwrap();
+    engines.call("", "Page.handleJavaScriptDialog", json!({ "accept": true })).await.unwrap();
     page.title("true").await;
     own.end().await;
 }

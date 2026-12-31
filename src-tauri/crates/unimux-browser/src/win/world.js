@@ -1,9 +1,9 @@
 // Runs in every document in a world of its own: the page sees neither it nor what it says. It is there before the page, so it
 // hears first. What it goes by is in `unimuxState`, which the engine writes: `isUsers`, whether the page is the user's, and
-// `stays`, whether the page must not leave at once.
+// `stays`, whether the page must not leave at once, and `isHeld`, whether what it sends waits for the user.
 ;(() => {
-  if (globalThis.unimuxHears) return
-  globalThis.unimuxHears = true
+  if (globalThis.NONCE) return
+  globalThis.NONCE = true
   const is = (name) => globalThis.unimuxState?.[name] === true
   const refuse = (event) => {
     event.preventDefault()
@@ -65,34 +65,59 @@
     if (event.type !== 'unload') wait()
   }
 
+  const say = (text) => {
+    if (typeof unimuxRefused === 'function') unimuxRefused(text)
+  }
+
+  // A form that is sent is told to us with all its text, and that takes twenty times its size in our program. A form that is not in
+  // the page goes nowhere.
+  const LONGEST = 4e6
+  const measure = (event) => {
+    const form = event.target
+    if (!(form instanceof HTMLFormElement)) return
+    let size = 0
+    for (const [name, value] of event.formData) size += name.length + (typeof value === 'string' ? value.length : 0)
+    if (size < LONGEST || /^(get|dialog)$/i.test(form.getAttribute('method') ?? 'get')) return
+    const place = document.createComment('')
+    form.replaceWith(place)
+    setTimeout(() => place.replaceWith(form))
+    say(`POST ${form.getAttribute('action') ?? location.href}`)
+  }
+
+  const back = (event) => {
+    if (isGoing) event.stopImmediatePropagation()
+  }
+
+  // `page.js` gives what it asks by. Only what is known for certain is a yes.
+  const met = new WeakSet()
+  const meet = (event) => {
+    event.stopImmediatePropagation()
+    const at = event.relatedTarget
+    if (!at || met.has(at)) return
+    met.add(at)
+    const answer = (what, says) =>
+      at.addEventListener(what, (asked) => {
+        if (says()) asked.preventDefault()
+      })
+    answer('users', () => is('isUsers'))
+    answer('send', () => globalThis.unimuxState?.stays === false)
+    answer('held', () => globalThis.unimuxState?.isHeld !== false)
+    at.addEventListener('unsent', (told) => say(`${told.detail}`))
+    at.addEventListener('root', (told) => told.relatedTarget?.addEventListener('formdata', measure, true))
+    at.addEventListener('again', listen)
+  }
+
+  // The same functions each time: what listens already does not listen twice.
   const listen = () => {
     const on = (kinds, hear) => kinds.forEach((kind) => addEventListener(kind, hear, { capture: true, passive: false }))
     on(['keydown', 'beforeinput', 'paste', 'drop'], tell)
     on(['mousedown', 'click', 'keydown'], guard)
     on(['beforeunload', 'pagehide', 'unload'], leave)
-    on(['visibilitychange'], (event) => {
-      if (isGoing) event.stopImmediatePropagation()
-    })
-    // `page.js` asks whether the page is the user's, whether it may send, and says what it did not send.
-    on(['NONCE'], (event) => {
-      event.stopImmediatePropagation()
-      if (is('isUsers')) event.preventDefault()
-    })
-    on(['NONCE-mute'], (event) => {
-      event.stopImmediatePropagation()
-      if (is('stays')) event.preventDefault()
-    })
-    on(['NONCE-told'], (event) => {
-      event.stopImmediatePropagation()
-      if (typeof unimuxRefused === 'function') unimuxRefused(`${event.detail}`)
-    })
+    on(['visibilitychange'], back)
+    on(['formdata'], measure)
+    on(['NONCE'], meet)
   }
   listen()
   // `document.open` takes every listener away, and all that was in the document.
-  let root = document.documentElement
-  new MutationObserver(() => {
-    if (document.documentElement === root) return
-    root = document.documentElement
-    listen()
-  }).observe(document, { childList: true })
+  new MutationObserver(listen).observe(document, { childList: true })
 })()

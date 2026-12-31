@@ -11,7 +11,7 @@ use parking_lot::Mutex;
 use serde_json::{Value, json};
 use tokio::sync::{broadcast, watch};
 
-use crate::cdp::{Cdp, CdpError, CdpEvent};
+use crate::cdp::{Cdp, CdpError, CdpEvent, is_of_the_engine};
 use crate::engine::{Engine, Hold, Place, Tab, TabEvent, TabState};
 use crate::error::BrowserError;
 use crate::events::{TabEvents, Teller};
@@ -86,6 +86,10 @@ impl Cdp for FakeCdp {
         if *self.is_closed.borrow() {
             return async { Err(CdpError::Closed) }.boxed();
         }
+        if is_of_the_engine(method) {
+            let why = format!("only the engine calls {method}");
+            return async { Err(CdpError::Failed(why)) }.boxed();
+        }
         self.calls.lock().push(Call { session: session.into(), method: method.into(), params: params.clone() });
         let answer = self.answers.lock().get(method).cloned();
         let (mut held, mut is_closed) = (self.held.subscribe(), self.is_closed.subscribe());
@@ -114,12 +118,24 @@ impl Cdp for FakeCdp {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Done {
     Placed(Option<Place>),
-    MouseTo { user: bool },
-    Focused { back: bool },
+    MouseTo {
+        user: bool,
+    },
+    Focused {
+        back: bool,
+    },
     Rests(bool),
-    Download { id: u64, to: Option<PathBuf> },
+    Download {
+        id: u64,
+        to: Option<PathBuf>,
+    },
     Holds(Hold),
-    Held { id: u64, may_go: bool },
+    /// [`Engine::hold_chat`].
+    ChatHolds(Hold),
+    Held {
+        id: u64,
+        may_go: bool,
+    },
     Closed,
 }
 
@@ -187,8 +203,9 @@ impl Tab for FakeTab {
         self.note(Done::Holds(hold));
         async { Ok(()) }.boxed()
     }
-    fn answer_held(&self, id: u64, may_go: bool) {
+    fn answer_held(&self, id: u64, may_go: bool) -> BoxFuture<'static, Result<(), CdpError>> {
         self.note(Done::Held { id, may_go });
+        async { Ok(()) }.boxed()
     }
     fn close(&self) {
         if !self.page.is_closed.send_replace(true) {
@@ -208,6 +225,7 @@ pub struct FakeEngine {
     last_id: AtomicU32,
     cleared: AtomicU32,
     local: Mutex<HashMap<String, Vec<u16>>>,
+    held: Mutex<HashMap<String, Hold>>,
 }
 
 impl FakeEngine {
@@ -232,6 +250,11 @@ impl FakeEngine {
 
     pub fn cleared(&self) -> u32 {
         self.cleared.load(SeqCst)
+    }
+
+    /// What is held in the whole chat.
+    pub fn held_in(&self, thread: &str) -> Hold {
+        self.held.lock().get(thread).copied().unwrap_or_default()
     }
 
     /// What the chat may open of this computer.
@@ -278,7 +301,14 @@ impl Engine for FakeEngine {
 
     fn close_chat(&self, thread: &str) {
         self.local.lock().remove(thread);
+        self.held.lock().remove(thread);
         self.tabs().iter().filter(|tab| tab.thread == thread).for_each(|tab| tab.close());
+    }
+
+    fn hold_chat(&self, thread: &str, hold: Hold) -> BoxFuture<'static, Result<(), CdpError>> {
+        self.held.lock().insert(thread.into(), hold);
+        self.tabs().iter().filter(|tab| tab.thread == thread).for_each(|tab| tab.note(Done::ChatHolds(hold)));
+        async { Ok(()) }.boxed()
     }
 
     fn clear(&self) -> BoxFuture<'static, Result<(), BrowserError>> {

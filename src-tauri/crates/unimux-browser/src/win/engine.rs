@@ -10,7 +10,7 @@ use std::sync::{Arc, OnceLock, Weak};
 use std::time::Duration;
 
 use futures::FutureExt;
-use futures::future::BoxFuture;
+use futures::future::{BoxFuture, join_all};
 use parking_lot::Mutex;
 use serde_json::json;
 use tokio::runtime::Handle;
@@ -31,8 +31,8 @@ use windows::core::{Error, HSTRING, Interface, PWSTR, Result as WinResult};
 use super::peers::BrowserPeers;
 use super::sessions::short;
 use super::tab::WinTab;
-use super::{Ui, calm, cdp, environment, host, left, lock, on_ui, popups, safe, safe_once};
-use crate::cdp::Cdp;
+use super::{Ui, cdp, environment, host, in_turn, left, lock, on_ui, popups, safe, safe_once};
+use crate::cdp::{Cdp, CdpError};
 use crate::engine::{Engine, Hold, Keys, Tab, TabEvent, TabState};
 use crate::error::BrowserError;
 use crate::gate::{Builder, Gate, LocalPorts, Why};
@@ -67,6 +67,8 @@ pub struct Testing {
     pub is_unchecked: bool,
     /// Instead of [`crate::limits::HELD`].
     pub held: Option<Duration>,
+    /// Instead of [`crate::limits::UNREAD`].
+    pub unread: Option<usize>,
     /// The permissions pages asked for: the kind, and what the request says after our answer.
     pub asked: Arc<Mutex<Vec<(i32, i32)>>>,
 }
@@ -86,17 +88,57 @@ pub struct Inner {
     local: Mutex<HashMap<String, Vec<u16>>>,
     /// Every tab that is there or on its way.
     tabs: Mutex<HashMap<u32, Known>>,
+    /// What is held in whole chats. Locked only while `tabs` is.
+    held: Mutex<HashMap<String, Hold>>,
     known: Arc<Mutex<HashSet<u32>>>,
-    runtime: OnceLock<Handle>,
+    runtime: Arc<OnceLock<Handle>>,
     /// The browser that ran last. It may still be ending.
     process: Mutex<Option<Arc<OwnedHandle>>>,
     me: Weak<Inner>,
 }
 
+#[derive(Default)]
 struct Known {
     thread: String,
     /// Its chat was closed before the tab was there.
     is_over: bool,
+    /// As soon as it is there.
+    tab: Weak<WinTab>,
+    /// The tab whose page opens it, until that is told: whoever has that one cannot know of this one yet.
+    opener: Option<u32>,
+}
+
+/// The first error of them, once all have said something.
+fn all_held(all: Vec<BoxFuture<'static, Result<(), CdpError>>>) -> BoxFuture<'static, Result<(), CdpError>> {
+    async { join_all(all).await.into_iter().collect() }.boxed()
+}
+
+/// A tab that somebody waits for. When nobody does any more it is not there either.
+struct Awaited {
+    inner: Arc<Inner>,
+    id: u32,
+    is_there: bool,
+}
+
+impl Awaited {
+    fn is_over(&self) -> bool {
+        self.inner.tabs.lock().get(&self.id).is_none_or(|known| known.is_over)
+    }
+}
+
+impl Drop for Awaited {
+    fn drop(&mut self) {
+        if self.is_there {
+            return;
+        }
+        // One that is being made finds nobody who knows it, and ends.
+        self.inner.tabs.lock().remove(&self.id);
+        let (id, engine) = (self.id, self.inner.id);
+        (self.inner.options.ui)(Box::new(move || {
+            close(id);
+            end_unused(engine);
+        }));
+    }
 }
 
 /// The pages of WebView2. The last tab ends the browser; the gate stays, for the next one.
@@ -129,6 +171,8 @@ struct Waiting {
 struct Opening {
     args: ICoreWebView2NewWindowRequestedEventArgs,
     deferral: ICoreWebView2Deferral,
+    /// The tab that the arguments point to from now on.
+    given: Cell<Option<u32>>,
 }
 
 /// The process of one engine.
@@ -136,8 +180,8 @@ struct Browser {
     environment: ICoreWebView2Environment,
     /// Pages that are on their way.
     begun: u32,
-    /// It was seen to go through the gate.
-    is_good: bool,
+    /// It was seen to go through the gate at this port. Another gate is another way: it is not good for that.
+    is_good: Option<u16>,
 }
 
 thread_local! {
@@ -181,10 +225,13 @@ pub fn focus(id: u32, back: bool) {
 pub fn close(id: u32) {
     let Some(page) = page(id) else { return };
     page.let_go();
+    let_go_of(id);
     let Some(has_to_wait) = page.tab.begin_to_leave() else { return };
     let Some(engine) = page.tab.engine.upgrade() else { return finish(id) };
     engine.tabs.lock().remove(&id);
     let Some(runtime) = engine.runtime.get().cloned().filter(|_| has_to_wait) else { return finish(id) };
+    // One that sleeps would not hear that it has to go.
+    page.wake();
     _ = host::place(page.window, &page.controller, None);
     page.answer_dialogs(true);
     let tab = page.tab.clone();
@@ -218,8 +265,25 @@ pub fn lost(id: u32) {
     }
 }
 
+/// Closes them all. First every answer that the browser waits for: one of them may point to a tab that goes before its opener.
+fn close_these(tabs: &[Arc<WinTab>]) {
+    tabs.iter().filter_map(|tab| page(tab.id)).for_each(|page| page.let_go());
+    tabs.iter().for_each(|tab| close(tab.id));
+}
+
+/// The page that opened this tab has its answer before the tab goes.
+fn let_go_of(id: u32) {
+    let of =
+        |page: &Rc<Page>| page.openings.borrow().iter().find(|(_, one)| one.given.get() == Some(id)).map(|(number, _)| *number);
+    let opening = PAGES.with_borrow(|pages| pages.iter().find_map(|(opener, page)| of(page).map(|number| (*opener, number))));
+    if let Some((opener, number)) = opening {
+        finish_opening(opener, number);
+    }
+}
+
 fn end(page: &Page) {
     page.let_go();
+    let_go_of(page.tab.id);
     page.give_popups(false);
     // SAFETY: the controller of a page that goes away.
     _ = unsafe { page.controller.Close() };
@@ -258,65 +322,67 @@ fn end_unused(engine: u64) {
 }
 
 fn close_all(engine: u64) {
-    pages_of(engine, None).iter().for_each(|tab| close(tab.id));
+    close_these(&pages_of(engine, None));
     end_unused(engine);
 }
 
 type Made = Box<dyn FnOnce(WinResult<Arc<WinTab>>)>;
 
-/// What a new page is to be: its chat, what is held in it, and the port of the page of this computer that opened it.
-type Wanted = (String, Hold, Option<u16>);
+/// A page that is being made. However that ends: it is not counted any more, a window without a page goes, and `done` is called.
+struct Begun {
+    engine: u64,
+    window: Option<HWND>,
+    done: Option<Made>,
+}
 
-/// Begins a page for the chat; `done` is called on this thread.
-fn begin(inner: &Arc<Inner>, wanted: Wanted, done: Made) {
-    let id = LAST_TAB.fetch_add(1, SeqCst) + 1;
-    // It counts from now on, and a chat that is closed meanwhile closes it too.
-    inner.tabs.lock().insert(id, Known { thread: wanted.0.clone(), is_over: false });
-    let own = inner.clone();
-    let done: Made = Box::new(move |made| {
-        if made.is_err() {
-            own.tabs.lock().remove(&id);
+impl Begun {
+    fn end(&mut self, made: WinResult<Arc<WinTab>>) {
+        if let Some(window) = self.window.take().filter(|_| made.is_err()) {
+            host::destroy(window);
         }
-        done(made);
-    });
+        if let Some(done) = self.done.take() {
+            begun(self.engine);
+            done(made);
+        }
+    }
+}
+
+impl Drop for Begun {
+    fn drop(&mut self) {
+        self.end(Err(Error::empty()));
+    }
+}
+
+/// Begins the page of a tab that is known already ([`Inner::expect`]); `done` is called on this thread. `opener`: the tab whose page
+/// opens it. `born_of`: the port of the page of this computer that this is.
+fn begin(inner: &Arc<Inner>, id: u32, opener: Option<Arc<WinTab>>, born_of: Option<u16>, done: Made) {
     let environment = BROWSERS.with_borrow_mut(|all| {
         let browser = all.get_mut(&inner.id)?;
         browser.begun += 1;
         Some(browser.environment.clone())
     });
     let Some(environment) = environment else { return done(Err(Error::empty())) };
+    let mut begun = Begun { engine: inner.id, window: None, done: Some(done) };
     let parent = HWND((inner.options.parent)() as *mut _);
     let window = if parent.is_invalid() { Err(Error::empty()) } else { host::create(parent, id) };
     let window = match window {
         Ok(window) => window,
-        Err(why) => {
-            begun(inner.id);
-            return done(Err(why));
-        }
+        Err(why) => return begun.end(Err(why)),
     };
-    let own = inner.clone();
-    let done = Rc::new(Cell::new(Some(done)));
-    let tell = done.clone();
+    begun.window = Some(window);
+    // The handler may be gone before the call says why.
+    let begun = Rc::new(RefCell::new(begun));
+    let (own, made) = (inner.clone(), begun.clone());
     let handler = CreateCoreWebView2ControllerCompletedHandler::create(safe_once(Box::new(move |code, controller| {
-        let made = code
+        let tab = code
             .and_then(|()| controller.ok_or_else(Error::empty))
-            .and_then(|controller| dress(&own, id, &wanted, window, controller));
-        if made.is_err() {
-            host::destroy(window);
-        }
-        begun(own.id);
-        if let Some(done) = tell.take() {
-            done(made);
-        }
+            .and_then(|controller| dress(&own, id, opener.as_deref(), born_of, window, controller));
+        made.borrow_mut().end(tab);
         Ok(())
     })));
     // SAFETY: the window is alive, and the handler keeps what it needs.
     if let Err(why) = unsafe { environment.CreateCoreWebView2Controller(window, &handler) } {
-        host::destroy(window);
-        begun(inner.id);
-        if let Some(done) = done.take() {
-            done(Err(why));
-        }
+        begun.borrow_mut().end(Err(why));
     }
 }
 
@@ -333,17 +399,30 @@ fn begun(engine: u64) {
 fn dress(
     inner: &Arc<Inner>,
     id: u32,
-    (thread, hold, born_of): &Wanted,
+    opener: Option<&WinTab>,
+    born_of: Option<u16>,
     window: HWND,
     controller: ICoreWebView2Controller,
 ) -> WinResult<Arc<WinTab>> {
     let (to, from) = mpsc::unbounded_channel();
-    let of = (thread.as_str(), *hold, *born_of);
-    let tab = WinTab::new(id, of, &inner.options.ui, inner.me.clone(), inner.held(), to.clone());
+    let tab = {
+        // What is held is copied where nobody changes it: whoever does so later finds this tab.
+        let mut tabs = inner.tabs.lock();
+        tabs.get_mut(&id).filter(|known| !known.is_over).map(|known| {
+            let own = opener.map(|opener| opener.sessions.lock().own).unwrap_or_default();
+            let chat = inner.held.lock().get(&known.thread).copied().unwrap_or_default();
+            let (of, limits) = ((known.thread.as_str(), own, chat, born_of), (inner.held(), inner.unread()));
+            let tab = WinTab::new(id, of, &inner.options.ui, inner.me.clone(), limits, to.clone());
+            known.tab = Arc::downgrade(&tab);
+            tab
+        })
+    };
+    let Some(tab) = tab else {
+        // SAFETY: a controller nobody else has.
+        _ = unsafe { controller.Close() };
+        return Err(Error::empty());
+    };
     let made = (|| {
-        if inner.tabs.lock().get(&id).is_none_or(|known| known.is_over) {
-            return Err(Error::empty());
-        }
         host::fill(&controller)?;
         host::give_mouse(window, false);
         // SAFETY: the live controller, on its thread.
@@ -366,7 +445,7 @@ fn dress(
         lock::navigation(&core, &tab)?;
         lock::doings(&core, &tab)?;
         lock::keys(&controller, &tab)?;
-        cdp::listen(&core, &to)?;
+        cdp::listen(&core, &to, &tab.unread, tab.unread_limit)?;
         let runtime = inner.runtime.get().ok_or_else(Error::empty)?;
         runtime.spawn(tab.clone().hear(from));
         Ok(core)
@@ -395,17 +474,24 @@ pub fn open_from(tab: &Arc<WinTab>, args: ICoreWebView2NewWindowRequestedEventAr
     // SAFETY: arguments of the event that runs.
     let Ok(deferral) = (unsafe { args.GetDeferral() }) else { return };
     let number = LAST_OPENING.with(|last| last.replace(last.get() + 1));
-    page.openings.borrow_mut().insert(number, Opening { args, deferral });
+    page.openings.borrow_mut().insert(number, Opening { args, deferral, given: Cell::new(None) });
     drop(page);
-    let (opener, hold) = (tab.clone(), tab.sessions.lock().hold);
+    let opener = tab.clone();
+    let id = inner.expect(&tab.thread, Some(tab.id));
     let state = tab.state();
     let born_of = local_port(&state.url).or(tab.born_of.filter(|_| state.url.starts_with("about:")));
     let own = inner.clone();
     begin(
         &inner,
-        (tab.thread.clone(), hold, born_of),
+        id,
+        Some(tab.clone()),
+        born_of,
         Box::new(move |made| {
-            let (Ok(new), Some(runtime)) = (made, own.runtime.get()) else { return finish_opening(opener.id, number) };
+            let (Ok(new), Some(runtime)) = (made, own.runtime.get()) else {
+                own.tabs.lock().remove(&id);
+                return finish_opening(opener.id, number);
+            };
+            let engine = own.clone();
             let ui = own.options.ui.clone();
             runtime.spawn(async move {
                 let is_good = new.prepare().await.is_ok();
@@ -422,8 +508,12 @@ pub fn open_from(tab: &Arc<WinTab>, args: ICoreWebView2NewWindowRequestedEventAr
                 };
                 ui(Box::new(move || {
                     finish_opening(from, number);
-                    // Without its opener nobody would hear of it.
-                    if is_good && PAGES.with_borrow(|pages| pages.get(&from).is_some_and(|page| !page.is_over.get())) {
+                    let has_opener = PAGES.with_borrow(|pages| pages.get(&from).is_some_and(|page| !page.is_over.get()));
+                    // Without one who hears of it nobody would ever close it.
+                    if is_good && has_opener && opener.is_heard() {
+                        if let Some(known) = engine.tabs.lock().get_mut(&id) {
+                            known.opener = None;
+                        }
                         opener.emit(TabEvent::Opened(new));
                     } else {
                         close(id);
@@ -466,7 +556,9 @@ impl Page {
         let openings = self.openings.borrow();
         let Some(opening) = openings.get(&number).filter(|_| !self.is_over.get() && !new.is_over.get()) else { return false };
         // SAFETY: both pages are there, on their thread, and the arguments are kept by their deferral.
-        unsafe { opening.args.SetNewWindow(&new.core) }.is_ok()
+        let is_given = unsafe { opening.args.SetNewWindow(&new.core) }.is_ok();
+        opening.given.set(is_given.then_some(new.tab.id));
+        is_given
     }
 
     /// Whether lists and the like may open beside the page.
@@ -480,6 +572,11 @@ impl Page {
     pub fn answer_dialogs(&self, by_us: bool) {
         // SAFETY: the live page, on its thread.
         _ = unsafe { self.core.Settings().and_then(|settings| settings.SetAreDefaultScriptDialogsEnabled(!by_us)) };
+    }
+
+    fn wake(&self) {
+        // SAFETY: the live page, on its thread. An error: it does not sleep.
+        _ = unsafe { self.core.cast::<ICoreWebView2_3>().and_then(|core| core.Resume()) };
     }
 
     pub fn rest(&self, is_resting: bool) {
@@ -631,6 +728,41 @@ impl Inner {
         crate::limits::HELD
     }
 
+    fn unread(&self) -> usize {
+        #[cfg(any(test, feature = "testing"))]
+        if let Some(unread) = self.options.testing.unread {
+            return unread;
+        }
+        crate::limits::UNREAD
+    }
+
+    pub fn runtime(&self) -> Option<Handle> {
+        self.runtime.get().cloned()
+    }
+
+    /// A new tab counts from now on, and a chat that is closed meanwhile closes it too.
+    fn expect(&self, thread: &str, opener: Option<u32>) -> u32 {
+        let id = LAST_TAB.fetch_add(1, SeqCst) + 1;
+        self.tabs.lock().insert(id, Known { thread: thread.into(), opener, ..Known::default() });
+        id
+    }
+
+    /// [`Tab::hold`], also for the windows that the page of this tab is just opening.
+    pub fn hold(&self, of: &WinTab, hold: Hold) -> BoxFuture<'static, Result<(), CdpError>> {
+        let tabs = self.tabs.lock();
+        let on_their_way = tabs.values().filter(|known| known.opener == Some(of.id)).filter_map(|known| known.tab.upgrade());
+        let held = [of.change_hold(|sessions| sessions.own = hold)].into_iter();
+        all_held(held.chain(on_their_way.map(|tab| tab.change_hold(|sessions| sessions.own = hold))).collect())
+    }
+
+    /// [`Engine::hold_chat`]. Under the lock of `tabs`: a tab that is there gets it here, one that comes reads it ([`dress`]).
+    fn hold_all(&self, thread: &str, hold: Hold) -> BoxFuture<'static, Result<(), CdpError>> {
+        let tabs = self.tabs.lock();
+        self.held.lock().insert(thread.into(), hold);
+        let all = tabs.values().filter(|known| known.thread == thread).filter_map(|known| known.tab.upgrade());
+        all_held(all.map(|tab| tab.change_hold(|sessions| sessions.chat = hold)).collect())
+    }
+
     pub fn is_shortcut(&self, keys: Keys) -> bool {
         (self.options.is_shortcut)(keys)
     }
@@ -689,48 +821,45 @@ impl Inner {
         self.tabs.lock().values().filter(|known| known.thread == thread).count()
     }
 
-    async fn open(self: Arc<Self>, thread: String) -> Result<Arc<dyn Tab>, BrowserError> {
+    async fn open(self: Arc<Self>, mut awaited: Awaited) -> Result<Arc<dyn Tab>, BrowserError> {
         _ = self.runtime.set(Handle::current());
         let _one = self.opening.lock().await;
-        if self.count(&thread) >= TABS_OF_CHAT {
-            return Err(BrowserError::TooManyTabs);
-        }
         let gate = self.gate().await?;
-        let id = self.id;
+        let (id, port) = (self.id, gate.port());
         let is_good = on_ui(&self.options.ui, move |tell| {
-            _ = tell.send(BROWSERS.with_borrow(|all| all.get(&id).is_some_and(|browser| browser.is_good)));
+            _ = tell.send(BROWSERS.with_borrow(|all| all.get(&id).is_some_and(|browser| browser.is_good == Some(port))));
         });
         let is_new = !is_good.await.unwrap_or(false);
         let end = tokio::time::Instant::now() + LETS_GO;
         let tab = loop {
+            if awaited.is_over() {
+                return Err(BrowserError::Cancelled);
+            }
             if is_new {
                 self.start(&gate).await?;
             }
-            let (own, thread) = (self.clone(), thread.clone());
+            let (own, tab) = (self.clone(), awaited.id);
             let made = on_ui(&self.options.ui, move |tell| {
                 let done = Box::new(move |made: WinResult<Arc<WinTab>>| _ = tell.send(made.map_err(|why| why.code())));
-                begin(&own, (thread, Hold::default(), None), done);
+                begin(&own, tab, None, None, done);
             });
             match made.await {
                 Some(Ok(tab)) => break tab,
                 // The browser with the last gate has the folder: often this is seen only here.
                 Some(Err(environment::BUSY)) if is_new && tokio::time::Instant::now() < end => self.wait_for_end().await,
-                _ => {
-                    (self.options.ui)(Box::new(move || end_unused(id)));
-                    return Err(BrowserError::Failed);
-                }
+                _ if awaited.is_over() => return Err(BrowserError::Cancelled),
+                _ => return Err(BrowserError::Failed),
             }
         };
         #[cfg(any(test, feature = "testing"))]
         let is_new = is_new && !self.options.testing.is_unchecked;
         if is_new && !self.is_behind(&gate, &tab).await {
-            tab.close();
-            return Err(BrowserError::NoGate);
+            return Err(if awaited.is_over() { BrowserError::Cancelled } else { BrowserError::NoGate });
         }
         if tab.prepare().await.is_err() {
-            tab.close();
-            return Err(BrowserError::Failed);
+            return Err(if awaited.is_over() { BrowserError::Cancelled } else { BrowserError::Failed });
         }
+        awaited.is_there = true;
         Ok(tab)
     }
 
@@ -747,8 +876,12 @@ impl Inner {
             None => builder,
         };
         let gate = Arc::new(builder.start().await.map_err(|_| BrowserError::NoGate)?);
-        self.local.lock().iter().for_each(|(thread, ports)| gate.allow_local(thread, ports));
-        *self.gate.lock() = Some(gate.clone());
+        {
+            // Whoever takes a port away meanwhile does it in both or finds the gate.
+            let local = self.local.lock();
+            local.iter().for_each(|(thread, ports)| gate.allow_local(thread, ports));
+            *self.gate.lock() = Some(gate.clone());
+        }
         // Without it the pages reach nothing, and somebody else could take its port: they are closed.
         let (ended, me) = (gate.ended(), self.me.clone());
         tokio::spawn(async move {
@@ -787,7 +920,7 @@ impl Inner {
             let begun = on_ui(&self.options.ui, move |tell| {
                 environment::create(&folder, &flags, move |made| {
                     let done = made.map_err(|why| why.code()).map(|environment| {
-                        let browser = Browser { environment, begun: 0, is_good: false };
+                        let browser = Browser { environment, begun: 0, is_good: None };
                         BROWSERS.with_borrow_mut(|all| all.insert(id, browser));
                     });
                     _ = tell.send(done);
@@ -830,11 +963,11 @@ impl Inner {
             return false;
         }
         tab.change(|state| *state = TabState { url: "about:blank".into(), ..TabState::default() });
-        let id = self.id;
+        let (id, port) = (self.id, gate.port());
         on_ui(&self.options.ui, move |tell| {
             BROWSERS.with_borrow_mut(|all| {
                 if let Some(browser) = all.get_mut(&id) {
-                    browser.is_good = true;
+                    browser.is_good = Some(port);
                 }
             });
             _ = tell.send(());
@@ -846,6 +979,8 @@ impl Inner {
     async fn clear(self: Arc<Self>) -> Result<(), BrowserError> {
         let _one = self.opening.lock().await;
         let id = self.id;
+        // What was typed goes with the pages.
+        self.held.lock().clear();
         let closed = on_ui(&self.options.ui, move |tell| {
             close_all(id);
             _ = tell.send(());
@@ -878,9 +1013,8 @@ impl Inner {
 
 impl WinEngine {
     pub fn new(mut options: Options) -> Arc<Self> {
-        // Whatever is done on the thread of the window is called by Windows.
-        let ui = options.ui.clone();
-        options.ui = Arc::new(move |work| ui(Box::new(move || _ = calm(work))));
+        let runtime = Arc::<OnceLock<Handle>>::default();
+        options.ui = in_turn(options.ui, runtime.clone());
         Arc::new(Self(Arc::new_cyclic(|me| Inner {
             id: LAST_ENGINE.fetch_add(1, SeqCst) + 1,
             options,
@@ -888,8 +1022,9 @@ impl WinEngine {
             gate: Mutex::default(),
             local: Mutex::default(),
             tabs: Mutex::default(),
+            held: Mutex::default(),
             known: Arc::default(),
-            runtime: OnceLock::new(),
+            runtime,
             process: Mutex::default(),
             me: me.clone(),
         })))
@@ -899,6 +1034,26 @@ impl WinEngine {
     #[cfg(any(test, feature = "testing"))]
     pub fn gate(&self) -> Option<Arc<Gate>> {
         self.0.gate.lock().clone()
+    }
+
+    /// Everything of the language of a page, also what only the engine calls, for tests.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn cdp_of(&self, tab: u32) -> Option<Arc<dyn Cdp>> {
+        let tab = self.0.tabs.lock().get(&tab)?.tab.upgrade()?;
+        Some(tab.cdp.clone())
+    }
+
+    /// How many sessions a tab knows, for tests.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn sessions_of(&self, tab: u32) -> usize {
+        self.0.tabs.lock().get(&tab).and_then(|known| known.tab.upgrade()).map_or(0, |tab| tab.known_sessions())
+    }
+
+    /// The processes of the browser that runs, for tests.
+    #[cfg(any(test, feature = "testing"))]
+    pub async fn processes(&self) -> usize {
+        let id = self.0.id;
+        on_ui(&self.0.options.ui, move |tell| _ = tell.send(processes(id).map_or(0, |all| all.len()))).await.unwrap_or(0)
     }
 }
 
@@ -911,7 +1066,13 @@ impl Drop for WinEngine {
 
 impl Engine for WinEngine {
     fn open_tab(&self, thread: &str) -> BoxFuture<'static, Result<Arc<dyn Tab>, BrowserError>> {
-        self.0.clone().open(thread.into()).boxed()
+        let id = self.0.expect(thread, None);
+        let awaited = Awaited { inner: self.0.clone(), id, is_there: false };
+        // Itself among them.
+        if self.0.count(thread) > TABS_OF_CHAT {
+            return async { Err(BrowserError::TooManyTabs) }.boxed();
+        }
+        self.0.clone().open(awaited).boxed()
     }
 
     fn local_pages(&self, thread: &str, ports: &[u16]) {
@@ -929,12 +1090,18 @@ impl Engine for WinEngine {
         for known in self.0.tabs.lock().values_mut().filter(|known| known.thread == thread) {
             known.is_over = true;
         }
+        // Only for what comes later: the pages that go stay held until they are gone.
+        self.0.held.lock().remove(thread);
         self.0.local.lock().remove(thread);
         if let Some(gate) = &*self.0.gate.lock() {
             gate.allow_local(thread, &[]);
         }
         let (engine, thread) = (self.0.id, thread.to_string());
-        (self.0.options.ui)(Box::new(move || pages_of(engine, Some(&thread)).iter().for_each(|tab| close(tab.id))));
+        (self.0.options.ui)(Box::new(move || close_these(&pages_of(engine, Some(&thread)))));
+    }
+
+    fn hold_chat(&self, thread: &str, hold: Hold) -> BoxFuture<'static, Result<(), CdpError>> {
+        self.0.hold_all(thread, hold)
     }
 
     fn clear(&self) -> BoxFuture<'static, Result<(), BrowserError>> {

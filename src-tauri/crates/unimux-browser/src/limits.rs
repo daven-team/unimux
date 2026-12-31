@@ -45,10 +45,23 @@ pub const QUIET_AT_MOST: Duration = Duration::from_secs(5);
 pub const HELD: Duration = Duration::from_secs(10 * 60);
 /// It is refused after so long when nobody listens to its tab at all.
 pub const LISTENS: Duration = Duration::from_secs(5);
-/// Requests of one tab that wait. One more is refused at once.
+/// Requests of one tab that wait. For one more the oldest is refused: a page can take one back, and nobody hears of that.
 pub const HELD_AT_ONCE: usize = 64;
 /// Characters of an address that is kept or told.
 pub const MAX_ADDRESS: usize = 2_048;
+/// Characters of a title that is kept.
+pub const MAX_TITLE: usize = 512;
+/// How long a frame of another site may take to say that it sends nothing any more.
+pub const CONFIRMS: Duration = Duration::from_secs(1);
+/// Bytes that the browser said of one tab and that nobody read yet. More, and the page ends.
+pub const UNREAD: usize = 64 * 1024 * 1024;
+/// Characters that the browser may say of one tab at once, with everything that is cut later, and how many more each second. More, and
+/// the page ends too: in our program they take ten times as many bytes. What one page sends without tricks stays far below, `page.js` and
+/// `world.js` see to that.
+pub const EVENTS_AT_ONCE: usize = 24 * 1024 * 1024;
+pub const EVENTS_A_SECOND: usize = 8 * 1024 * 1024;
+/// An event with more bytes than that goes round without its large parts.
+pub const LARGE_EVENT: usize = 16 * 1024;
 /// Bytes of a file that come before the answer.
 pub const UNASKED: u64 = 8 * 1024 * 1024;
 /// How long a page that is closed may take to leave.

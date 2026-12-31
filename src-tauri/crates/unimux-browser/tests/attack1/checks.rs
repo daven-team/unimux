@@ -98,7 +98,7 @@ impl Hears {
                 match events.recv().await {
                     Ok(TabEvent::Held { id, url, .. }) => {
                         if says_no {
-                            tab.answer_held(id, false);
+                            drop(tab.answer_held(id, false));
                         }
                         own.held.lock().unwrap().push(url);
                     }
@@ -496,16 +496,16 @@ async fn a_second_hop_with_the_same_method_waits_again(stage: Stage) {
     .await;
     let (id, url) = next(&mut events, held).await.unwrap();
     assert!(url.contains("/same-method"), "{url}");
-    page.0.answer_held(id, true);
+    drop(page.0.answer_held(id, true));
     let (id, url) = next(&mut events, held).await.expect("the second hop waits");
     assert_eq!(url, "http://evil.test/api?second");
-    page.0.answer_held(id, false);
+    drop(page.0.answer_held(id, false));
     tries(&page, "{ const g = document.createElement('form'); g.method = 'post'; g.action = '/same-method?http://evil.test/api?form-second'; document.body.append(g); g.submit(); }").await;
     let (id, _) = next(&mut events, held).await.unwrap();
-    page.0.answer_held(id, true);
+    drop(page.0.answer_held(id, true));
     let (id, url) = next(&mut events, held).await.expect("the second hop of a form waits");
     assert_eq!(url, "http://evil.test/api?form-second");
-    page.0.answer_held(id, false);
+    drop(page.0.answer_held(id, false));
     pause(1000).await;
     assert_eq!(site.count("second") - site.count("/same-method"), 0);
     own.end().await;
@@ -1419,7 +1419,7 @@ async fn a_held_address_is_short_and_names_nobody(stage: Stage) {
         if url.contains('@') || url.len() > 4096 || !url.is_ascii() {
             bad.push(name);
         }
-        page.0.answer_held(id, false);
+        drop(page.0.answer_held(id, false));
         pause(300).await;
     }
     own.end().await;
@@ -1453,7 +1453,7 @@ async fn what_a_page_has_without_asking(stage: Stage) {
     first.0.close();
     pause(500).await;
     assert_eq!(page.run(&ask).await, json!([]), "after another tab was closed");
-    let there = page.run("['IdentityCredential', 'DigitalCredential', 'fetchLater', 'PresentationRequest', 'NDEFReader', 'BackgroundFetchManager', 'PushManager', 'SharedWorker', 'PaymentRequest'].filter((name) => name in window).concat(['xr', 'mediaSession', 'install', 'serviceWorker', 'usb', 'hid', 'serial', 'bluetooth', 'share', 'registerProtocolHandler'].filter((name) => name in navigator))").await;
+    let there = page.run("['IdentityCredential', 'DigitalCredential', 'fetchLater', 'PresentationRequest', 'NDEFReader', 'BackgroundFetchManager', 'PushManager', 'SharedWorker', 'PaymentRequest', 'sharedStorage', 'SharedStorage', 'HTMLFencedFrameElement', 'FencedFrameConfig'].filter((name) => name in window).concat(['xr', 'mediaSession', 'install', 'serviceWorker', 'usb', 'hid', 'serial', 'bluetooth', 'share', 'registerProtocolHandler', 'joinAdInterestGroup', 'runAdAuction'].filter((name) => name in navigator))").await;
     assert_eq!(there, json!([]));
     // Copied is nothing: nothing is chosen, and nobody gives anything. Only whether the page may try is looked at.
     page.run("document.body.innerHTML = '<input id=i>', window.tried = [], ['copy', 'cut', 'paste'].forEach((kind) => addEventListener(kind, (event) => { event.preventDefault(); tried.push(kind); })), 1").await;

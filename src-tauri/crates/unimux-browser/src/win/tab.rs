@@ -9,13 +9,16 @@ use futures::future::BoxFuture;
 use parking_lot::Mutex;
 use tokio::sync::{broadcast, mpsc, oneshot, watch};
 
-use super::cdp::{Life, Raw, WinCdp};
+use super::cdp::{Life, Outside, Raw, Unread, WinCdp};
 use super::engine::{self, Inner};
 use super::sessions::Sessions;
 use super::{Ui, host};
 use crate::cdp::{Cdp, CdpError};
 use crate::engine::{Hold, Place, Tab, TabEvent, TabState};
 use crate::events::{TabEvents, Teller};
+
+/// So many events are kept for one who reads slowly; each is short ([`super::cdp`]).
+const EVENTS_KEPT: usize = 2048;
 
 pub struct WinTab {
     pub id: u32,
@@ -35,21 +38,29 @@ pub struct WinTab {
     pub born_of: Option<u16>,
     /// How long a request waits for its answer.
     pub held: Duration,
-    me: Weak<WinTab>,
+    /// What waits to be read, and how much of it may.
+    pub unread: Arc<Unread>,
+    pub unread_limit: usize,
+    pub me: Weak<WinTab>,
 }
 
 impl WinTab {
     pub fn new(
         id: u32,
-        (thread, hold, born_of): (&str, Hold, Option<u16>),
+        (thread, own, chat, born_of): (&str, Hold, Hold, Option<u16>),
         ui: &Ui,
         engine: Weak<Inner>,
-        held: Duration,
+        (held, unread_limit): (Duration, usize),
         said: mpsc::UnboundedSender<Raw>,
     ) -> Arc<Self> {
-        let cdp = WinCdp { tab: id, ui: ui.clone(), events: broadcast::channel(4096).0, life: watch::channel(Life::default()).0 };
+        let cdp = WinCdp {
+            tab: id,
+            ui: ui.clone(),
+            events: broadcast::channel(EVENTS_KEPT).0,
+            life: watch::channel(Life::default()).0,
+        };
         let mut sessions = Sessions::default();
-        sessions.hold = hold;
+        (sessions.own, sessions.chat) = (own, chat);
         Arc::new_cyclic(|me| Self {
             id,
             thread: thread.into(),
@@ -64,6 +75,8 @@ impl WinTab {
             marks: Mutex::default(),
             born_of,
             held,
+            unread: Arc::default(),
+            unread_limit,
             me: me.clone(),
         })
     }
@@ -79,6 +92,11 @@ impl WinTab {
 
     pub fn emit(&self, event: TabEvent) {
         self.events.tell(event);
+    }
+
+    /// The request is gone: whoever did not hear of it yet need not.
+    pub fn withdraw(&self, held: u64) {
+        self.events.withdraw(held);
     }
 
     /// Tells about it only when something is another way than before.
@@ -119,7 +137,7 @@ impl Tab for WinTab {
     }
 
     fn cdp(&self) -> Arc<dyn Cdp> {
-        self.cdp.clone()
+        Arc::new(Outside(self.cdp.clone()))
     }
 
     fn state(&self) -> TabState {
@@ -162,11 +180,14 @@ impl Tab for WinTab {
     }
 
     fn hold(&self, hold: Hold) -> BoxFuture<'static, Result<(), CdpError>> {
-        self.set_hold(hold)
+        match self.engine.upgrade() {
+            Some(engine) => engine.hold(self, hold),
+            None => Box::pin(async { Err(CdpError::Closed) }),
+        }
     }
 
-    fn answer_held(&self, id: u64, may_go: bool) {
-        self.answer(id, may_go);
+    fn answer_held(&self, id: u64, may_go: bool) -> BoxFuture<'static, Result<(), CdpError>> {
+        self.answer(id, may_go)
     }
 
     fn close(&self) {

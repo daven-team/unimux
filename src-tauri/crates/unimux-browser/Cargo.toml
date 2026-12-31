@@ -70,3 +70,8 @@ harness = false
 [[test]]
 name = "attack1"
 harness = false
+
+# What a review of the engine found: `tests/review1.rs`.
+[[test]]
+name = "review1"
+harness = false
