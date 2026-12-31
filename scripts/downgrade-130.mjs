@@ -159,7 +159,7 @@ class Folder extends DowngradeCheck {
   async keep() {
     this.held = await this.stores();
     await this.quit('A');
-    this.state = this.saved();
+    ({ newer: this.copy, ...this.state } = this.saved()); // the app has the copy in the file only (`unimux-state/src/older.rs`)
   }
 
   same(phase, held, names = Object.keys(this.held)) {
@@ -310,6 +310,7 @@ class Everything extends Folder {
     await this.shot('131-downgrade-c.png');
     await this.quit('C');
     this.edited('C', this.saved());
+    this.expect('C', js(this.saved().newer) === js(this.copy), `the copy for older versions: ${js(this.saved().newer)}\n       before: ${js(this.copy)}`);
   }
 }
 
