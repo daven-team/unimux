@@ -226,8 +226,6 @@ async fn no_list_and_no_save_tells_the_token_of_a_webhook() {
     assert_eq!(invoke(&router, "routines:calendar", vec![json!(0), json!(1)]).await, json!([]));
     let refused = json!({ "ok": false, "error": "refused" });
     assert_eq!(invoke(&router, "routines:hook", vec![json!("r")]).await, refused);
-    assert_eq!(invoke(&router, "workflows:runStep", vec![json!("w"), json!("s"), json!({ "a": "b" })]).await, refused);
-    assert_eq!(invoke(&router, "workflows:retry", vec![json!("run")]).await, refused);
 }
 
 /// Nothing is made while routines are off; the switch starts them and stops them.

@@ -41,6 +41,10 @@ export const flowMessages = {
   'Ponów od tego kroku': ['Retry from this step', 'Ab diesem Schritt wiederholen', 'Reintentar desde este paso', 'Reprendre à partir de cette étape', 'Repetir a partir deste passo'],
   'Nie udało się. Otwórz, aby zobaczyć dlaczego.': ['It failed. Open it to see why.', 'Fehlgeschlagen. Öffne ihn, um den Grund zu sehen.', 'Ha fallado. Ábrelo para ver por qué.', 'Échec. Ouvrez-la pour voir pourquoi.', 'Falhou. Abra para ver porquê.'],
   'Ukryj stan uruchomienia': ['Hide the state of the run', 'Stand der Ausführung ausblenden', 'Ocultar el estado de la ejecución', 'Masquer l’état de l’exécution', 'Ocultar o estado da execução'],
+// What the app answers when a step or a run cannot begin.
+  'Tego kroku już nie ma.': ['This step is not there any more.', 'Diesen Schritt gibt es nicht mehr.', 'Este paso ya no existe.', 'Cette étape n’existe plus.', 'Este passo já não existe.'],
+  'Tego uruchomienia nie można ponowić.': ['This run cannot be retried.', 'Diese Ausführung lässt sich nicht wiederholen.', 'Esta ejecución no se puede reintentar.', 'Cette exécution ne peut pas être reprise.', 'Esta execução não pode ser repetida.'],
+  'Ten krok potrzebuje wartości zmiennych.': ['This step needs values for its variables.', 'Dieser Schritt braucht Werte für seine Variablen.', 'Este paso necesita valores para sus variables.', 'Cette étape a besoin de valeurs pour ses variables.', 'Este passo precisa de valores para as suas variáveis.'],
   // Saving by itself.
   'Zapisuję...': ['Saving...', 'Wird gespeichert...', 'Guardando...', 'Enregistrement...', 'A guardar...'],
   'Niezapisane: pokaż, czego brakuje': ['Not saved: show what is missing', 'Nicht gespeichert: zeigen, was fehlt', 'Sin guardar: mostrar qué falta', 'Non enregistré : voir ce qui manque', 'Não guardado: mostrar o que falta'],
