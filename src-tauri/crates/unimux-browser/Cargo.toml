@@ -63,3 +63,8 @@ windows-core.workspace = true
 [[test]]
 name = "desktop"
 harness = false
+
+# The same way, but what a hostile page would try: `tests/attack1.rs`.
+[[test]]
+name = "attack1"
+harness = false
