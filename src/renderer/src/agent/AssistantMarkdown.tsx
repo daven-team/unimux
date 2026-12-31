@@ -6,7 +6,9 @@ import { lazy, memo, Suspense, useEffect, useLayoutEffect, useMemo, useReducer, 
 import type { ChatMedia } from '../../../shared/chatMedia';
 import { renderMarkdown } from '../components/markdown';
 import { useI18n } from '../i18n';
+import { Button } from '../ui/Button';
 import { Skeleton } from '../ui/Skeleton';
+import { cx } from '../ui/cx';
 import { useCodeHighlight } from '../useCodeHighlight';
 import { handleMarkdownClick } from './markdownClick';
 import { chartSource, createBlockRenderer, createBlockSplitter, type MdBlock } from './markdownBlocks';
@@ -23,6 +25,10 @@ type HighlightHtml = NonNullable<ReturnType<typeof useCodeHighlight>>['highlight
 
 /** Only fenced code names its language. */
 const FENCE = /```|~~~/;
+const FENCED = /^ {0,3}(?:```|~~~)/;
+
+/** Longer code stays plain: every word in a colour is an element, and 34,000 of them hold up the window. */
+const COLOURED_CHARS = 30_000;
 
 /** The html of the blocks of every thread in this window; another language of the app changes the texts in it. */
 let shared: { language: string; blocks: ReturnType<typeof createBlockRenderer> } | null = null;
@@ -42,7 +48,7 @@ function blockHtml(block: MdBlock, language: string, highlight: HighlightHtml | 
   highlightHtml = highlight ?? highlightHtml;
   answer = media;
   // An open block would be coloured again with every piece of text.
-  return shared.blocks.html(block, !!highlight && !block.open && FENCE.test(block.raw), mediaKey(block.raw, media));
+  return shared.blocks.html(block, !!highlight && !block.open && block.raw.length <= COLOURED_CHARS && FENCE.test(block.raw), mediaKey(block.raw, media));
 }
 
 /** Brings the small copies of large pictures, and puts the name in place of a picture that cannot be drawn. */
@@ -73,10 +79,10 @@ function fillPictures(root: HTMLElement, { threadId, media, tr }: AnswerMedia): 
   return () => leave.forEach((stop) => stop());
 }
 
-function HtmlBlock({ html, answer }: { html: string; answer: AnswerMedia }) {
+function HtmlBlock({ html, part, answer }: { html: string; part: MdBlock['part']; answer: AnswerMedia }) {
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => (html.includes('chat-md-picture') ? fillPictures(root.current!, answer) : undefined), [html]);
-  return <div ref={root} dangerouslySetInnerHTML={{ __html: html }} />;
+  return <div ref={root} className={cx(part && 'chat-markdown__part', part === 'next' && 'is-next') || undefined} dangerouslySetInnerHTML={{ __html: html }} />;
 }
 
 interface BlockProps {
@@ -91,10 +97,10 @@ const Block = memo(
     if (block.chart && !block.open) {
       return <div className="chat-markdown__chart"><Suspense fallback={<Skeleton height={160} radius="lg" />}><ChartBlock source={chartSource(block.raw)} /></Suspense></div>;
     }
-    return <HtmlBlock html={blockHtml(block, language, highlight, answer)} answer={answer} />;
+    return <HtmlBlock html={blockHtml(block, language, highlight, answer)} part={block.part} answer={answer} />;
   },
   (a, b) => a.language === b.language && a.highlight === b.highlight
-    && (a.block === b.block || (a.block.open === b.block.open && a.block.chart === b.block.chart && a.block.raw === b.block.raw && a.block.refs === b.block.refs))
+    && (a.block === b.block || (a.block.open === b.block.open && a.block.chart === b.block.chart && a.block.part === b.block.part && a.block.raw === b.block.raw && a.block.refs === b.block.refs))
     && (a.answer === b.answer || mediaKey(a.block.raw, a.answer) === mediaKey(b.block.raw, b.answer)),
 );
 
@@ -137,13 +143,59 @@ function useBlocks(text: string, streaming: boolean): MdBlock[] {
   return blocks;
 }
 
+/** About how much of a message is drawn when a chat opens, in lines of text; the rest comes when the user asks for it. */
+const SHOWN_LINES = 600;
+/** Not worth a button. */
+const FEW_LINES = 60;
+const LINE_CHARS = 150;
+/** Code is one text, whatever its length. */
+const CODE_LINE_CHARS = 2000;
+
+function linesOf({ raw }: MdBlock): number {
+  if (FENCED.test(raw)) return Math.ceil(raw.length / CODE_LINE_CHARS);
+  let lines = 1;
+  for (let at = raw.indexOf('\n'); at >= 0 && at < raw.length - 1; at = raw.indexOf('\n', at + 1)) lines++;
+  return Math.max(lines, Math.ceil(raw.length / LINE_CHARS));
+}
+
+/** How many of the blocks from `from` on, or before it, are `SHOWN_LINES`; at least one, while there is one. */
+function countShown(blocks: readonly MdBlock[], from: number, step: 1 | -1): number {
+  let count = 0;
+  for (let i = from, lines = 0; i >= 0 && i < blocks.length && (count === 0 || lines < SHOWN_LINES); i += step, count++) lines += linesOf(blocks[i]);
+  return count;
+}
+
+/**
+ * The part of a very long message that is drawn, and what draws more of it. One that comes while it is on screen stays whole:
+ * its blocks are drawn one by one. Of a message that was already long when the chat opened the start is there, or its end
+ * while more of it comes.
+ */
+function useShown(blocks: readonly MdBlock[], streaming: boolean): { from: number; to: number; showBefore: () => void; showMore: () => void } {
+  const [shown, setShown] = useState(() => (streaming
+    ? { from: blocks.length - countShown(blocks, blocks.length - 1, -1), to: Infinity }
+    : { from: 0, to: countShown(blocks, 0, 1) }));
+  const rest = blocks.slice(shown.to).reduce((sum, block) => sum + linesOf(block), 0);
+  const to = rest < FEW_LINES ? blocks.length : shown.to;
+  return {
+    from: shown.from, to,
+    showBefore: () => setShown({ ...shown, from: shown.from - countShown(blocks, shown.from - 1, -1) }),
+    showMore: () => setShown({ ...shown, to: to + countShown(blocks, to, 1) }),
+  };
+}
+
 const NO_MEDIA: readonly ChatMedia[] = [];
+
+function MoreButton({ onClick }: { onClick: () => void }) {
+  const { tr } = useI18n();
+  return <Button className="chat-more" variant="ghost" size="sm" inline icon="chevron-down" testId="chat-more" onClick={onClick}>{tr('Pokaż więcej')}</Button>;
+}
 
 /** `media`: the pictures and files the service kept for this message. */
 export function AssistantMarkdown({ text, streaming, media = NO_MEDIA }: { text: string; streaming: boolean; media?: readonly ChatMedia[] }): JSX.Element {
   const { tr, language } = useI18n();
   const threadId = useRowThread();
   const blocks = useBlocks(text, streaming);
+  const { from, to, showBefore, showMore } = useShown(blocks, streaming);
   const [seen, setSeen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const highlight = useCodeHighlight(seen && FENCE.test(text))?.highlightHtml;
@@ -162,7 +214,9 @@ export function AssistantMarkdown({ text, streaming, media = NO_MEDIA }: { text:
 
   return (
     <div ref={root} className="markdown-preview chat-markdown" onClick={onClick} onAuxClick={onClick}>
-      {blocks.map((block, i) => <Block key={i} block={block} language={language} highlight={highlight} answer={answer} />)}
+      {from > 0 && <MoreButton onClick={showBefore} />}
+      {blocks.slice(from, to).map((block, i) => <Block key={from + i} block={block} language={language} highlight={highlight} answer={answer} />)}
+      {to < blocks.length && <MoreButton onClick={showMore} />}
     </div>
   );
 }

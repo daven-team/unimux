@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, type KeyboardEvent, type Ref, type 
 import { useFieldControl } from './Field';
 import type { CommonProps } from './types';
 import { cx } from './cx';
+import { hasLongWord, LONG_WORD } from './longWords';
 import './Input.css';
 
 type NativeTextareaProps = Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'className' | 'style' | 'value' | 'onChange' | 'children' | 'rows' | 'placeholder' | 'onKeyDown'>;
@@ -91,7 +92,7 @@ export function Textarea({ value, onChange, rows = 3, autoGrow = false, maxRows 
       {...rest}
       {...field}
       ref={setRef}
-      className={cx(bare ? 'ui-textarea--bare' : 'ui-input', 'ui-textarea', autoGrow && 'ui-textarea--auto', className)}
+      className={cx(bare ? 'ui-textarea--bare' : 'ui-input', 'ui-textarea', autoGrow && 'ui-textarea--auto', hasLongWord(value) && LONG_WORD, className)}
       value={value}
       rows={rows}
       placeholder={placeholder}

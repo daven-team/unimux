@@ -474,6 +474,7 @@ export function createMcApi(t: McTransport): McApi {
     updateBusy: () => t.invoke('update:busy'),
     openReleases: () => t.send('update:open'),
     getChangelog: (force) => t.invoke('changelog:get', !!force),
+    savedChangelog: () => t.invoke('changelog:get', 'saved'),
     getUsage: () => t.invoke('usage:get'),
     refreshUsage: () => t.invoke('usage:refresh'),
     startLogin: (request) => t.invoke('auth:start', request),
