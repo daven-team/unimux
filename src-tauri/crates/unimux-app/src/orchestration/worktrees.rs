@@ -8,6 +8,7 @@ use unimux_chat::store::{ChatDirs, ThreadIndex, read_saved};
 use unimux_chat::{ChatThread, ThreadFilter, WorktreeRef, WorktreeRemoval};
 use unimux_core::i18n::translate;
 use unimux_git::paths::is_inside_path;
+use unimux_git::worktree::loses_work;
 use unimux_git::{Worktree, WorktreeRemoveResult};
 
 use crate::chat_wiring::chat_if_running;
@@ -44,6 +45,15 @@ pub async fn helper_worktree(ctx: &Arc<AppContext>, kind: HelperKind, project_id
     // A repository without a commit has nothing to make a worktree from, and in a project that is only a folder of its
     // repository the helper would work in the wrong one.
     wants(git.is_git_repo(&path).await && git.is_repo_root(&path).await && git.has_commits(&path).await)
+}
+
+/// Whether [`remove`] would leave the worktree where it is. `true` also when nobody can say.
+pub async fn has_work(ctx: &AppContext, project_root: &str, wt: WorktreeRef) -> bool {
+    if cell_in(&ctx.state.get(), &wt.path).is_some() {
+        return true;
+    }
+    let wt = Worktree { path: wt.path, branch: wt.branch, adopted: None };
+    engine(ctx).inspect_worktree(project_root, &wt).await.map_or(true, |found| loses_work(&found, true) || !found.worktrees.is_empty())
 }
 
 /// Removes the worktree of a thread that nobody needs any more, with its branch, when no work is lost. `never_made`: the thread

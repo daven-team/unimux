@@ -45,6 +45,7 @@ mod orchestration;
 mod port_message;
 mod providers;
 mod pty_transport;
+mod removal;
 mod routines;
 mod saved_data;
 mod screen;

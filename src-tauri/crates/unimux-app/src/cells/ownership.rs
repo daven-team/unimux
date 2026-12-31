@@ -26,6 +26,11 @@ impl SessionOwnership {
         self.owners.lock().get(session_id).and_then(|holders| holders.first().cloned())
     }
 
+    /// Whether a cell holds `session_id`.
+    pub fn is_of_a_cell(&self, session_id: &str) -> bool {
+        self.owners.lock().get(session_id).is_some_and(|all| all.iter().any(|holder| matches!(holder, SessionOwner::Cell(_))))
+    }
+
     /// Drops every claim of the cell.
     pub fn release_cell(&self, cell_id: &str) {
         self.owners.lock().retain(|_, holders| {
