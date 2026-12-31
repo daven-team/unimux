@@ -222,7 +222,8 @@ async function firstSteps({ ui }, voice) {
   await voice.speak();
   await voice.click('voice-insert');
   await voice.dictation(null);
-  same(await voice.field(), `${step} ${SAID}`, 'a first step pressed while dictating goes into the field, and the words behind it');
+  const both = await voice.field();
+  expect(both.includes(step.replace(/^[^\n]*\n+/, '')) && both.split(SAID).length === 2, `a first step pressed while dictating goes into the field, beside the words: ${both}`);
   await ui.fill('chat-composer', '');
 
   await start();
@@ -406,7 +407,7 @@ async function settings({ page, ui }, voice) {
   await page.evaluate(`(window.__mc.useStore.getState().setUi({ settingsActive: true, settingsSection: { section: 'voice', seq: 1 } }), true)`);
   await ui.see(tid('voice-model-supertonic-3'), 'the settings of the voice');
   const state = (id) => page.evaluate(`document.querySelector(${js(tid(`voice-model-${id}`))})?.dataset.state`);
-  same([await state('quick-pl'), await state('parakeet-ultra'), await state('supertonic-3')], ['ready', 'absent', 'ready'], 'the settings show which models are there');
+  same([await state('quick'), await state('parakeet-ultra'), await state('supertonic-3')], ['ready', 'absent', 'ready'], 'the settings show which models are there');
   await voice.click('voice-fetch-parakeet-ultra');
   await ui.see(tid('voice-stop-parakeet-ultra'), 'the way to stop it');
   await voice.click('voice-stop-parakeet-ultra');

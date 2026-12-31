@@ -48,11 +48,14 @@ export function LevelMeter({ bars, height = 20, className }: { bars: number; hei
       if (part < 1 || levels.slice(-bars - 1).some((level) => level > 0)) frame = requestAnimationFrame(draw);
     };
     const wake = (): void => { if (!frame) frame = requestAnimationFrame(draw); };
-    // The colour of the text is another one in the other theme.
+    // The colour of the text is another one in the other theme, and only from the second frame after this on.
+    let later = 0;
     const theme = window.matchMedia?.('(prefers-color-scheme: light)');
     const onTheme = (): void => {
-      color = '';
-      wake();
+      later = requestAnimationFrame(() => {
+        color = '';
+        wake();
+      });
     };
     theme?.addEventListener('change', onTheme);
     const off = onLevels(wake);
@@ -61,6 +64,7 @@ export function LevelMeter({ bars, height = 20, className }: { bars: number; hei
       off();
       theme?.removeEventListener('change', onTheme);
       cancelAnimationFrame(frame);
+      cancelAnimationFrame(later);
     };
   }, [bars, height, width]);
   return <canvas ref={canvas} className={cx('voice-meter-live', className)} style={{ width, height }} aria-hidden="true" />;
