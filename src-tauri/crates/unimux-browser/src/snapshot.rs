@@ -18,6 +18,8 @@ pub struct Line {
     pub marks: Vec<String>,
     /// Only the user fills it in.
     pub is_secret: bool,
+    /// The user may have filled it in, so its value is theirs.
+    pub is_given: bool,
     pub options: Option<Vec<String>>,
     /// Pixels from the top of what is seen of its frame.
     pub top: i64,
@@ -75,13 +77,35 @@ pub fn named(text: &str, most: usize) -> String {
     }
 }
 
+/// A text with the number of a payment card in it. Only the user gives that away.
+pub fn has_card(text: &str) -> bool {
+    let mut digits: Vec<u32> = Vec::new();
+    let mut is_card = false;
+    for c in text.chars().chain(['x']) {
+        if let Some(digit) = c.to_digit(10) {
+            digits.push(digit);
+        } else if !matches!(c, ' ' | '-' | '\u{a0}') {
+            is_card |= (14..=19).contains(&digits.len()) && matches!(digits[0], 2..=6) && {
+                let sum = digits.iter().rev().enumerate().map(|(at, digit)| match at % 2 {
+                    1 if *digit > 4 => digit * 2 - 9,
+                    1 => digit * 2,
+                    _ => *digit,
+                });
+                sum.sum::<u32>() % 10 == 0
+            };
+            digits.clear();
+        }
+    }
+    is_card
+}
+
 fn plain(text: &str) -> String {
     let text = clean(text);
     if text.starts_with(['[', '#', '|', '(']) || text.starts_with("--") { format!("| {text}") } else { text }
 }
 
 fn line_of(line: &Line) -> Option<String> {
-    let Line { kind, name, number, value, marks, is_secret, options, .. } = line;
+    let Line { kind, name, number, value, marks, is_secret, is_given, options, .. } = line;
     let Some(number) = number else {
         let name = plain(name);
         return (!name.is_empty()).then(|| match kind.as_str() {
@@ -91,8 +115,10 @@ fn line_of(line: &Line) -> Option<String> {
         });
     };
     let mut told = format!("[{number}] {} \"{}\"", clean(kind), named(name, MAX_NAME));
-    if *is_secret {
+    if *is_secret || value.as_ref().is_some_and(|value| has_card(value)) {
         told.push_str(" (only the user fills this in)");
+    } else if *is_given {
+        told.push_str(" (filled in while the user had the page, what is in it is not shown)");
     } else if let Some(value) = value {
         told.push_str(&format!(" = \"{}\"", named(value, VALUE)));
     }
@@ -208,6 +234,8 @@ mod tests {
             Line { is_secret: true, value: Some("hunter2".into()), ..element(15, "textbox", "Password") },
             Line { value: Some("M".into()), options: Some(vec!["S".into(), "M".into()]), ..element(16, "list", "Size") },
             Line { kind: "image".into(), ..text("A shoe", 1) },
+            Line { is_given: true, value: Some("4938".into()), ..element(17, "textbox", "Number") },
+            Line { value: Some("4111 1111-1111 1111".into()), ..element(18, "textbox", "Note") },
         ];
         let frame = Part { frame: Some("other.test".into()), ..part(vec![text("Ad", 1)]) };
         let hidden = Part { frame: Some("bank.test".into()), hidden: Some("not shown"), ..Part::default() };
@@ -222,6 +250,8 @@ mod tests {
             "[15] textbox \"Password\" (only the user fills this in)",
             "[16] list \"Size\" = \"M\" of \"S\", \"M\"",
             "image \"A shoe\"",
+            "[17] textbox \"Number\" (filled in while the user had the page, what is in it is not shown)",
+            "[18] textbox \"Note\" (only the user fills this in)",
             "--- frame other.test ---",
             "Ad",
             "--- frame bank.test ---",

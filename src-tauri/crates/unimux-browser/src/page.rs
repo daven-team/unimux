@@ -1,21 +1,24 @@
 //! One tab of a chat: what is known of its document, what the agent typed there, and what waits for the user.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
+use std::sync::atomic::Ordering::SeqCst;
 use std::sync::{Arc, Weak};
 
 use futures::FutureExt;
 use futures::future::BoxFuture;
 use parking_lot::Mutex;
-use serde_json::Value;
+use serde_json::{Value, json};
 use tokio::time::Instant;
 
 use crate::cdp::{CdpError, CdpEvent};
 use crate::elements::Elements;
 use crate::engine::{Held, Hold, Tab};
+use crate::limits::LOOK_AT_FRAMES;
 use crate::session::Document;
 use crate::signin::Trail;
 use crate::site::Site;
+use crate::texts::host_of;
 use crate::view::Dialog;
 use crate::world::{Attached, Frame, World, frames};
 
@@ -75,13 +78,14 @@ pub struct Blocked {
     pub is_between: bool,
 }
 
-/// Something the agent put into a field.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Typed {
-    pub field: String,
-    pub text: String,
-    /// False: chosen from a list. It is shown with the rest and is no reason to hold what the page sends.
-    pub is_text: bool,
+/// Whether what this tab sends goes without a question, because the user themselves used it since they have it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Freed {
+    #[default]
+    No,
+    /// It is held again, and not everything has said that it is.
+    Unsure,
+    Yes,
 }
 
 pub struct Now {
@@ -94,9 +98,18 @@ pub struct Now {
     loader: String,
     /// The browser's name for the frame of the page itself.
     frame: String,
-    typed: Vec<Typed>,
-    /// What the agent had typed in the page that opened this one, which can still give it on.
-    from_opener: Vec<Typed>,
+    /// The site that is there, and the one it goes to: what the agent typed there may come with it.
+    at: Option<String>,
+    next: Option<String>,
+    /// Where the page that opened this one was: the two can talk to each other.
+    from: BTreeSet<String>,
+    pub freed: Freed,
+    /// Something it wanted to send was refused since the user has it, and they were told.
+    pub was_refused: bool,
+    /// The documents that were there when the agent got the page: the user may have filled something in. `None`: nobody could tell.
+    theirs: Option<HashSet<(String, String)>>,
+    /// How often it got it.
+    period: u32,
     /// The agent has the page: where it goes waits for the rules. What it sends is a matter of the whole chat (`Browsers::hold_writes`).
     pub is_agents: bool,
     pub waiting: Vec<Waiting>,
@@ -138,8 +151,14 @@ impl Page {
             number: 0,
             loader: String::new(),
             frame: String::new(),
-            typed: Vec::new(),
-            from_opener: opener.map(|opener| opener.typed()).unwrap_or_default(),
+            at: None,
+            next: None,
+            from: opener.map(|opener| opener.hosts()).unwrap_or_default(),
+            // The engine does the same.
+            freed: opener.map(|opener| opener.now.lock().freed).unwrap_or_default(),
+            was_refused: false,
+            theirs: Some(HashSet::new()),
+            period: 0,
             // The engine gives a page that another one opened the same hold.
             is_agents: opener.is_some_and(|opener| opener.now.lock().is_agents),
             waiting: Vec::new(),
@@ -161,24 +180,54 @@ impl Page {
         Document { tab: self.id, number: self.now.lock().number }
     }
 
-    /// What the agent typed and chose in this document, and in the one that opened it.
-    pub fn typed(&self) -> Vec<Typed> {
+    /// The sites whose texts it may have.
+    pub fn hosts(&self) -> BTreeSet<String> {
         let now = self.now.lock();
-        now.from_opener.iter().chain(&now.typed).cloned().collect()
+        now.from.iter().chain(&now.at).chain(&now.next).cloned().collect()
     }
 
-    pub fn has_typed(&self) -> bool {
-        self.typed().iter().any(|typed| typed.is_text)
+    /// It is there now, or (`is_next`) on its way. An empty page says no site: it is still the one before that writes it.
+    pub fn is_on(&self, site: &Site, is_next: bool) {
+        let mut now = self.now.lock();
+        let place = if is_next { &mut now.next } else { &mut now.at };
+        *place = Some(host_of(site));
     }
 
-    /// Written down before it is done: from then on nothing that the page sends goes by itself.
-    pub fn note_typed(&self, typed: Typed) {
-        self.now.lock().typed.push(typed);
+    /// The user used it themselves: from now on it may send, until the agent has it again. What waited stays refused.
+    pub fn free(&self) {
+        let is_new = {
+            let mut now = self.now.lock();
+            now.was_refused = false;
+            std::mem::replace(&mut now.freed, Freed::Yes) != Freed::Yes
+        };
+        if is_new {
+            // Sent when it is called; nobody waits for the answer.
+            drop(self.tab.free(true));
+        }
     }
 
-    /// The last one did not happen.
-    pub fn take_back_typed(&self) {
-        self.now.lock().typed.pop();
+    /// The agent has it again. An error: something can still slip by.
+    pub async fn hold_again(&self) -> Result<(), CdpError> {
+        if self.now.lock().freed == Freed::No {
+            return Ok(());
+        }
+        self.begin_to_hold().await?;
+        self.now.lock().freed = Freed::No;
+        Ok(())
+    }
+
+    /// Sent when it is called.
+    pub fn begin_to_hold(&self) -> BoxFuture<'static, Result<(), CdpError>> {
+        self.now.lock().freed = Freed::Unsure;
+        self.tab.free(false)
+    }
+
+    /// The agent has it again. Where the user may have filled something in, page.js tells only what the agent knows already.
+    pub async fn is_back(&self) {
+        let frames = tokio::time::timeout(LOOK_AT_FRAMES, self.frames()).await;
+        let mut now = self.now.lock();
+        now.period += 1;
+        now.theirs = frames.ok().and_then(Result::ok).map(|all| all.into_iter().map(|one| (one.id, one.document)).collect());
     }
 
     /// Whether the page may go somewhere by itself from now on. Nothing is asked of it before this is done.
@@ -216,8 +265,8 @@ impl Page {
         if now.loader != document {
             now.loader = document.into();
             now.number += 1;
-            now.typed.clear();
             now.refused.clear();
+            now.next = None;
             now.worlds.clear();
             now.elements.void();
         }
@@ -284,13 +333,24 @@ impl Page {
     }
 
     pub async fn world(&self, frame: &Frame) -> Result<Arc<World>, CdpError> {
-        let known = self.now.lock().worlds.get(&frame.id).cloned();
-        if let Some(world) = known.filter(|world| world.frame.document == frame.document && world.frame.session == frame.session)
-        {
-            return Ok(world);
+        let (known, period) = {
+            let now = self.now.lock();
+            let is_theirs = now.theirs.as_ref().is_none_or(|all| all.contains(&(frame.id.clone(), frame.document.clone())));
+            (now.worlds.get(&frame.id).cloned(), if is_theirs { now.period } else { 0 })
+        };
+        let known = known.filter(|world| world.frame.document == frame.document && world.frame.session == frame.session);
+        let world = match known {
+            Some(world) => world,
+            None => {
+                let world = Arc::new(World::open(self.tab.cdp(), frame).await?);
+                self.now.lock().worlds.insert(frame.id.clone(), world.clone());
+                world
+            }
+        };
+        if world.period.load(SeqCst) < period {
+            world.call("isBack", json!([])).await?;
+            world.period.store(period, SeqCst);
         }
-        let world = Arc::new(World::open(self.tab.cdp(), frame).await?);
-        self.now.lock().worlds.insert(frame.id.clone(), world.clone());
         Ok(world)
     }
 

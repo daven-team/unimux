@@ -40,8 +40,8 @@ pub enum BrowserError {
     Wrong(String),
     /// The call was withdrawn.
     Cancelled,
-    /// The step went out and nobody knows whether it happened.
-    MayHaveHappened(Box<Step>),
+    /// The step went out and nobody knows whether it happened. With what went wrong after it.
+    MayHaveHappened(Box<Step>, Box<BrowserError>),
     Failed,
 }
 
@@ -57,7 +57,7 @@ impl BrowserError {
             Self::UserHasPage => "The user still has the page. Nothing was done.".into(),
             Self::Refused => "The user refused. Nothing was done. Do not ask again for the same.".into(),
             Self::NoAnswer => "The user did not answer, so nothing was done.".into(),
-            Self::TooLong => "Nothing was done: the question for the user cannot be shown whole, and nobody agrees to what they cannot read. Use handOver, or type a shorter text.".into(),
+            Self::TooLong => "Nothing was done: the question for the user cannot be shown whole, and nobody agrees to what they cannot read. Everything counts that you typed in this chat on a site that is still open. Use handOver, type a shorter text, or close the tabs of that site.".into(),
             Self::Changed => format!("Nothing was done: the page changed each time while the user was asked ({MAX_ASKED} times)."),
             Self::NotAllowed(address) => format!("This address is not allowed: {address}"),
             Self::HandOver => "This is a field for a password, a code or a card. Only the user fills it in: use handOver.".into(),
@@ -68,7 +68,16 @@ impl BrowserError {
             Self::NoGate => "The browser does not open: other software or a policy of this computer changes where it connects. Tell the user.".into(),
             Self::Wrong(why) => why.clone(),
             Self::Cancelled => "The call was cancelled. Nothing was done.".into(),
-            Self::MayHaveHappened(_) => "This was sent, and nobody knows whether it happened. Look at the page before you do anything else.".into(),
+            Self::MayHaveHappened(_, why) => {
+                let after = match &**why {
+                    // The words of these say that nothing was done, and that is about what came later.
+                    Self::Refused => " The user refused what the page wanted next. Do not ask again for the same.".into(),
+                    Self::NoAnswer => " The user did not answer what the page wanted next.".into(),
+                    Self::Wrong(why) => format!(" After that: {why}"),
+                    _ => String::new(),
+                };
+                format!("This was sent, and nobody knows whether it happened. Look at the page before you do anything else.{after}")
+            }
             Self::Failed => "The browser could not do this.".into(),
         }
     }

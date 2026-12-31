@@ -23,6 +23,17 @@ pub struct View {
     pub can_go_back: bool,
     pub can_go_forward: bool,
     pub is_stopped: bool,
+    /// The user has the page, and there may be something in it that the agent typed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub typed: Option<TypedNote>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TypedNote {
+    There,
+    /// The page wanted to send something before the user did anything there, and it was refused.
+    Refused,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -51,6 +62,7 @@ impl View {
             step: None,
             asked: if let Holder::Asked(reason) = holder { Some(reason) } else { None },
             is_stopped: false,
+            typed: None,
         }
     }
 }

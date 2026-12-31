@@ -4,6 +4,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::{Arc, Weak};
 
+use futures::future::BoxFuture;
 use parking_lot::Mutex;
 use serde_json::{Value, json};
 use tokio::sync::watch;
@@ -18,7 +19,7 @@ use crate::engine::{Engine, Failed, Held, Hold, Keys, Place, Tab, TabEvent, TabS
 use crate::error::BrowserError;
 use crate::limits::{CLOSE_AFTER, MAX_WAITING, REST_AFTER, TABS_ALIVE, TABS_OF_CHAT};
 use crate::log::Log;
-use crate::page::{Blocked, Page, Typed, What};
+use crate::page::{Blocked, Freed, Page, What};
 use crate::pages::{local_port, may_be_page};
 use crate::policy::{Act, ChatFacts, Level, Need, PageFacts, need};
 use crate::session::{Document, Holder, Over, Session, Ticket};
@@ -27,14 +28,16 @@ use crate::site::Site;
 use crate::sites::Sites;
 use crate::step::Step;
 use crate::storage::Folders;
-use crate::view::View;
+use crate::texts::{Texts, Typed};
+use crate::view::{TypedNote, View};
 
 /// The IDs of chats among those of agents.
 const THREAD: &str = "thread:";
 
-/// Why nothing was typed.
-const NOT_HELD: &str = "A part of a page (a frame of another site) did not confirm that it sends nothing by itself, and then a text could \
-                        leave without the user's yes. Nothing was typed. Try again in a moment, close the other tabs, or use handOver.";
+/// Why nothing was done.
+pub(crate) const NOT_HELD: &str = "A part of a page (a frame of another site) did not confirm that it sends nothing by itself, and then a \
+                                   text could leave without the user's yes. Nothing was done. Try again in a moment, close the other tabs, \
+                                   or use handOver.";
 
 /// The chat of an agent; `None`: it has none.
 pub fn thread_of(actor: &str) -> Option<&str> {
@@ -107,6 +110,15 @@ pub(crate) struct Now {
     local: BTreeSet<u16>,
     pub is_running: bool,
     writes: Writes,
+    pub texts: Texts,
+    /// The number of the next element: one means the same thing in all tabs.
+    pub next_element: u32,
+    /// How often the browser of the chat was closed.
+    closes: u32,
+    /// The tabs that the agent opened, or a page while the agent had it. The others are the user's.
+    pub agents: BTreeSet<u32>,
+    /// How often it was asked to hold.
+    holds: u32,
 }
 
 /// Whether what the pages of a chat send waits for the user.
@@ -120,13 +132,10 @@ enum Writes {
 }
 
 impl Now {
-    fn typed(&self) -> impl Iterator<Item = (u32, Typed)> {
+    /// Where the tabs are.
+    fn hosts(&self) -> BTreeSet<String> {
         let pages = self.slots.iter().filter_map(|slot| if let Slot::Here(page) = slot { Some(page) } else { None });
-        pages.flat_map(|page| page.typed().into_iter().map(|typed| (page.id, typed)))
-    }
-
-    fn has_typed(&self) -> bool {
-        self.typed().any(|(_, typed)| typed.is_text)
+        pages.flat_map(|page| page.hosts()).collect()
     }
 }
 
@@ -145,20 +154,24 @@ impl Chat {
         now.slots.iter().filter_map(|slot| if let Slot::Here(page) = slot { Some(page.clone()) } else { None }).collect()
     }
 
-    /// The agent typed something into a document that is still there. Every page of the chat may have got it from that one.
-    pub fn has_typed(&self) -> bool {
-        self.now.lock().has_typed()
+    /// What the pages of the chat send may have something in it that the agent typed.
+    pub fn has_text(&self) -> bool {
+        self.now.lock().texts.holds()
     }
 
-    /// All of that, what stands in `first` before the rest. A page that another one opened knows the same once more.
-    pub fn typed(&self, first: &Page) -> Vec<Typed> {
-        let (mut typed, others): (Vec<_>, Vec<_>) = self.now.lock().typed().partition(|(id, _)| *id == first.id);
-        for one in others {
-            if !typed.iter().any(|(_, known)| *known == one.1) {
-                typed.push(one);
-            }
-        }
-        typed.into_iter().map(|(_, typed)| typed).collect()
+    /// All of that, what was typed in `first` before the rest, and the mark of it.
+    pub fn typed(&self, first: &Page) -> (Vec<Typed>, u64) {
+        let now = self.now.lock();
+        (now.texts.shown(first.id), now.texts.mark())
+    }
+
+    pub fn tabs_of_user(&self) -> Vec<u32> {
+        let now = self.now.lock();
+        now.slots.iter().map(Slot::id).filter(|id| !now.agents.contains(id)).collect()
+    }
+
+    pub fn mark(&self) -> u64 {
+        self.now.lock().texts.mark()
     }
 
     /// The tab with this number, or the one in front.
@@ -282,52 +295,90 @@ impl Browsers {
             may_touch: session.may_touch(&chat.actor, site),
             may_send: false,
             may_visit_local: false,
+            may_open: false,
+            has_read_private: session.has_read_private(&chat.actor),
         }
     }
 
     /// Whether the page may go there.
-    pub(crate) fn need_visit(&self, chat: &Chat, url: &str, site: &Site) -> Need {
+    /// `opens`: the agent wrote the address.
+    pub(crate) fn need_visit(&self, chat: &Chat, url: &str, site: &Site, opens: bool) -> Need {
         let port = local_port(url);
         let may_visit_local = port.is_some_and(|port| self.session.lock().may_visit_local(&chat.actor, port));
         let page = self.page_facts(site, port.is_some(), false);
-        need(&Act::Visit, &page, &ChatFacts { may_visit_local, ..self.chat_facts(chat, site) })
+        let may_open = self.session.lock().may_open(&chat.actor, url);
+        need(&Act::Visit { opens }, &page, &ChatFacts { may_visit_local, may_open, ..self.chat_facts(chat, site) })
     }
 
     /// Whether this document may send there. `may_send`: a yes that is for this very request.
     pub(crate) fn need_send(&self, chat: &Chat, page: &Page, is_form: bool, site: &Site, may_send: bool) -> Need {
         let is_allowed = !is_form && self.session.lock().may_send(&chat.actor, page.document(), site);
-        let facts = self.page_facts(site, false, chat.has_typed());
+        let facts = self.page_facts(site, false, chat.has_text());
         let chat = ChatFacts { may_send: may_send || is_allowed, ..self.chat_facts(chat, site) };
         need(&Act::Send { is_form }, &facts, &chat)
     }
 
-    /// What the agent typed can be read by every page of that site, and handed on to others: so what any page of the chat sends waits,
-    /// from before the first letter until the documents that have the text are gone. Who has the page meanwhile and whether a turn
-    /// runs changes nothing of it. An error: something can slip by, so nothing may be typed.
+    /// What any page of the chat sends waits while a tab is where the agent typed ([`crate::texts`]): from before the first letter, and
+    /// whoever has the page and whether a turn runs or not. Only a tab that the user uses themselves is free ([`Page::free`]).
+    /// An error: something can slip by, so nothing is typed and no page is opened.
     pub(crate) async fn hold_writes(&self, chat: &Chat) -> Result<(), BrowserError> {
-        let held = {
+        loop {
+            let Some((nth, held)) = self.settle_writes(chat) else { return Ok(()) };
+            held.await.map_err(|_| BrowserError::Wrong(NOT_HELD.into()))?;
             let mut now = chat.now.lock();
-            if now.writes == Writes::Held || !now.has_typed() {
+            // Another one began meanwhile, and this answer says nothing of it.
+            if now.holds == nth {
+                if now.writes == Writes::Unsure {
+                    now.writes = Writes::Held;
+                }
                 return Ok(());
             }
-            now.writes = Writes::Unsure;
-            // It begins when it is called: under the lock, so that it stays in turn with `let_writes_go`.
-            self.options.engine.hold_chat(&chat.thread, Hold { visits: false, writes: true })
-        };
-        held.await.map_err(|_| BrowserError::Wrong(NOT_HELD.into()))?;
-        let mut now = chat.now.lock();
-        if now.writes == Writes::Unsure {
-            now.writes = Writes::Held;
         }
-        Ok(())
     }
 
-    /// A document is gone, and perhaps the last one with something that the agent typed.
-    pub(crate) fn let_writes_go(&self, chat: &Chat) {
+    /// The tabs are somewhere else, or there is one more text. The hold that is returned began already, and says whether it is one.
+    pub(crate) fn settle_writes(&self, chat: &Chat) -> Option<(u32, BoxFuture<'static, Result<(), CdpError>>)> {
+        // All of it under one lock, so that a hold and its end stay in turn.
         let mut now = chat.now.lock();
-        if now.writes != Writes::Free && !now.has_typed() {
-            now.writes = Writes::Free;
-            drop(self.options.engine.hold_chat(&chat.thread, Hold::default()));
+        let open = now.hosts();
+        if now.texts.settle(&open) {
+            // No card showed this text.
+            self.session.lock().forget_sends(&chat.actor);
+        }
+        let hold = |writes| self.options.engine.hold_chat(&chat.thread, Hold { visits: false, writes });
+        match (now.texts.holds(), now.writes) {
+            (true, Writes::Held) | (false, Writes::Free) => None,
+            (true, _) => {
+                now.writes = Writes::Unsure;
+                now.holds += 1;
+                Some((now.holds, hold(true)))
+            }
+            (false, _) => {
+                now.writes = Writes::Free;
+                now.holds += 1;
+                drop(hold(false));
+                None
+            }
+        }
+    }
+
+    /// Before it is typed or given: from then on nothing goes by itself, and no yes of before is one for it.
+    pub(crate) fn note_text(&self, chat: &Chat, page: &Page, sites: &[&Site], typed: Typed) {
+        chat.now.lock().texts.add(sites, page.id, typed);
+        self.session.lock().forget_sends(&chat.actor);
+    }
+
+    /// The page did not get the last one: its element was gone before anything was done.
+    pub(crate) fn take_back_text(&self, chat: &Chat) {
+        chat.now.lock().texts.take_back();
+        drop(self.settle_writes(chat));
+    }
+
+    /// The tab is on its way there. Said before it may go, so that the page finds the hold when it comes.
+    pub(crate) fn heads(&self, chat: &Chat, page: &Page, url: &str) {
+        if let Some(site) = site_of(url) {
+            page.is_on(&site, true);
+            drop(self.settle_writes(chat));
         }
     }
 
@@ -341,8 +392,20 @@ impl Browsers {
         self.make_room(chat);
         // From here on there are pages where the user may type.
         self.sites.keep();
-        let tab = self.options.engine.open_tab(&chat.thread).await?;
+        let tab = self.open_tab(chat).await?;
         Ok(self.add(chat, tab, None, None))
+    }
+
+    /// The first one takes a while, and the chat may be closed meanwhile: then nobody would close this tab.
+    async fn open_tab(&self, chat: &Arc<Chat>) -> Result<Arc<dyn Tab>, BrowserError> {
+        let closes = chat.now.lock().closes;
+        let tab = self.options.engine.open_tab(&chat.thread).await?;
+        let is_there = self.known(&chat.thread).is_some_and(|known| Arc::ptr_eq(&known, chat));
+        if !is_there || chat.now.lock().closes != closes {
+            tab.close();
+            return Err(BrowserError::Cancelled);
+        }
+        Ok(tab)
     }
 
     /// `as_id`: it takes the place of a tab that was unloaded.
@@ -354,6 +417,9 @@ impl Browsers {
                 now.last
             });
             let page = Page::new(id, tab, opener);
+            if page.now.lock().is_agents {
+                now.agents.insert(id);
+            }
             match now.slots.iter().position(|slot| slot.id() == id) {
                 Some(at) => now.slots[at] = Slot::Here(page.clone()),
                 None => now.slots.push(Slot::Here(page.clone())),
@@ -391,7 +457,7 @@ impl Browsers {
                 *slot = Slot::Asleep(page.id, state);
             }
             page.tab.close();
-            self.let_writes_go(&chat);
+            drop(self.settle_writes(&chat));
             self.tell(&chat.thread);
         }
     }
@@ -402,11 +468,13 @@ impl Browsers {
             Slot::Here(page) => page,
             Slot::Asleep(id, state) => {
                 self.make_room(chat);
-                let tab = self.options.engine.open_tab(&chat.thread).await?;
+                let tab = self.open_tab(chat).await?;
                 let page = self.add(chat, tab, None, Some(id));
                 page.now.lock().trail = Trail::from(site_of(&state.url));
                 if may_be_page(&state.url) {
                     page.hold(!self.holder(chat).is_users()).await.map_err(why)?;
+                    self.heads(chat, &page, &state.url);
+                    self.hold_writes(chat).await?;
                     page.tab.cdp().call("", "Page.navigate", json!({ "url": state.url })).await.map_err(why)?;
                 }
                 page
@@ -440,7 +508,7 @@ impl Browsers {
                 now.current = now.slots.get(at).or(now.slots.last()).map_or(0, Slot::id);
             }
         }
-        self.let_writes_go(chat);
+        drop(self.settle_writes(chat));
         let front = chat.now.lock().current;
         chat.show(front);
         self.tell(&chat.thread);
@@ -469,6 +537,10 @@ impl Browsers {
             now.current = 0;
             now.local.clear();
             now.writes = Writes::Free;
+            // What a site kept of them is still there when a tab opens it again.
+            now.texts.settle(&BTreeSet::new());
+            now.agents.clear();
+            now.closes += 1;
         }
         pages.iter().for_each(|page| page.tab.close());
         // Those too that a page opened and nobody heard of yet. What was held and what was allowed of this computer goes with them.
@@ -507,7 +579,6 @@ impl Browsers {
                         page.hear(&event);
                         if let Some((url, document)) = page.goes(&event) {
                             me.went(&chat, &page, &url, document.as_deref());
-                            me.let_writes_go(&chat);
                         }
                     }
                     ears::Heard::Lost => page.lost_track(),
@@ -562,9 +633,13 @@ impl Browsers {
                 self.note_blocked(chat, page, what, &url, may_have_left);
             }
             TabEvent::Dialog(dialog) => page.now.lock().dialog = Some(dialog),
-            TabEvent::UserTyped { url } => {
+            TabEvent::UserTyped { url, is_act } => {
                 if self.holder(chat).is_users() {
                     page.now.lock().has_user_typed = true;
+                    if is_act {
+                        page.free();
+                        self.tell(&chat.thread);
+                    }
                     // A sign-in in a frame is one of its site too.
                     site_of(&url).iter().for_each(|site| self.sites.add(site));
                     self.note_sign_in(page);
@@ -594,6 +669,10 @@ impl Browsers {
 
     /// The page is somewhere else (`document`), or on its way there.
     pub(crate) fn went(&self, chat: &Chat, page: &Page, url: &str, document: Option<&str>) {
+        if let Some(site) = site_of(url) {
+            page.is_on(&site, document.is_none());
+        }
+        drop(self.settle_writes(chat));
         let is_users = self.holder(chat).is_users();
         let sites = {
             let trail = &mut page.now.lock().trail;
@@ -613,18 +692,22 @@ impl Browsers {
         }
         let site = site_of(&url);
         let need = match site {
-            // Nobody is there to ask, and what the agent typed goes nowhere by itself.
-            _ if self.holder(chat).is_users() => {
-                self.note_blocked(chat, page, what, &url, false);
-                Need::Never("")
-            }
+            // Nobody is there to ask, and what the agent typed goes nowhere before the user used this tab themselves.
+            _ if self.holder(chat).is_users() => match what != Held::Visit && page.now.lock().freed == Freed::Yes {
+                true => Need::Free,
+                false => {
+                    self.note_blocked(chat, page, what, &url, false);
+                    Need::Never("")
+                }
+            },
             None => Need::Never(""),
             Some(site) => match what {
                 Held::Visit if !may_be_page(&url) => Need::Never(""),
                 Held::Visit => {
-                    let need = self.need_visit(chat, &url, &site);
+                    let need = self.need_visit(chat, &url, &site, false);
                     if need == Need::Free {
                         self.session.lock().visit(&chat.actor, &site);
+                        self.heads(chat, page, &url);
                     }
                     need
                 }
@@ -638,9 +721,12 @@ impl Browsers {
         }
     }
 
-    /// For the next answer to the agent. What happens while the user took the page is theirs.
+    /// For the next answer to the agent. What happens while the user took the page is theirs, and they are told of it.
     fn note_blocked(&self, chat: &Chat, page: &Page, what: Held, url: &str, may_have_left: bool) {
         let holder = self.holder(chat);
+        if holder.is_users() && !std::mem::replace(&mut page.now.lock().was_refused, true) {
+            self.tell(&chat.thread);
+        }
         if matches!(holder, Holder::Agent | Holder::Nobody)
             && let Some(site) = site_of(url)
         {
@@ -746,6 +832,13 @@ impl Browsers {
         }
         let tabs: Vec<(u32, TabState)> = now.slots.iter().map(Slot::state).collect();
         let mut view = View::new(thread, &tabs, now.current, holder);
+        let front = now.slots.iter().find(|slot| slot.id() == now.current);
+        if let Some(Slot::Here(front)) = front
+            && holder.is_users()
+            && now.texts.is_at(&front.hosts())
+        {
+            view.typed = Some(if front.now.lock().was_refused { TypedNote::Refused } else { TypedNote::There });
+        }
         view.step = now.step.clone();
         view.is_stopped = is_stopped;
         Some(view)
@@ -780,6 +873,7 @@ impl Browsers {
             _ => self.new_page(&chat).await?,
         };
         page.now.lock().trail.starts_anew();
+        self.heads(&chat, &page, url.as_str());
         // They go there themselves: a code for the phone may be all that the page shows.
         site_of(url.as_str()).iter().for_each(|site| self.sites.add(site));
         page.tab.cdp().call("", "Page.navigate", json!({ "url": url.as_str() })).await.map_err(why)?;
@@ -797,7 +891,10 @@ impl Browsers {
             "reload" => cdp.call("", "Page.reload", json!({})).await.map(drop),
             "stop" => cdp.call("", "Page.stopLoading", json!({})).await.map(drop),
             "back" | "forward" => match history(&page, if to == "back" { -1 } else { 1 }).await.map_err(why)? {
-                Some((entry, _)) => cdp.call("", "Page.navigateToHistoryEntry", json!({ "entryId": entry })).await.map(drop),
+                Some((entry, url)) => {
+                    self.heads(&chat, &page, &url);
+                    cdp.call("", "Page.navigateToHistoryEntry", json!({ "entryId": entry })).await.map(drop)
+                }
                 None => Ok(()),
             },
             _ => Ok(()),
@@ -864,6 +961,10 @@ impl Browsers {
         // A site that the user went to meanwhile is asked about like any other, before the agent learns of it.
         let is_given = self.session.lock().give_back(&chat.actor);
         if is_given {
+            // The next step waits until all of them are held.
+            for page in chat.pages().iter().filter(|page| page.now.lock().freed == Freed::Yes) {
+                drop(page.begin_to_hold());
+            }
             self.moved.send_modify(|count| *count += 1);
             self.tell(thread);
         }
@@ -897,6 +998,7 @@ impl Browsers {
     pub async fn clear(&self) -> Result<(), BrowserError> {
         self.close_all(Over::Turn);
         self.options.engine.clear().await?;
+        self.all().iter().for_each(|chat| chat.now.lock().texts.clear());
         // Only now: until the sign-ins are gone the sites count.
         self.sites.clear();
         self.log.clear();

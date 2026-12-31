@@ -203,8 +203,10 @@ impl Model {
             "isAtKeyboard" => json!(self.sealed(args).is_ok()),
             "put" => match self.sealed(args) {
                 Ok((_, name)) => {
+                    // Such a page takes the text and empties the field, or moves the keyboard away meanwhile.
+                    let eats = self.at(&args[0]).map(|(_, el)| el.facts["eats"].clone()).filter(Value::is_string);
                     self.happens(format!("typed {} in {name}", args[2].as_str().unwrap()));
-                    json!("done")
+                    eats.unwrap_or(json!("done"))
                 }
                 Err(why) => json!(why),
             },

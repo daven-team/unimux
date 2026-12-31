@@ -94,3 +94,10 @@ pub const MAX_NAME: usize = 200;
 
 pub const LOG_DAYS: u64 = 7;
 pub const LOG_BYTES: u64 = 50 * 1024 * 1024;
+
+/// How often in one look a page may want something more before it waits for the next.
+pub const MAX_ROUNDS: usize = 20;
+/// What is told of the text of a dialog.
+pub const MAX_DIALOG: usize = 500;
+/// Longer it is not waited for the frames of a page that the agent gets back.
+pub const LOOK_AT_FRAMES: Duration = Duration::from_secs(2);

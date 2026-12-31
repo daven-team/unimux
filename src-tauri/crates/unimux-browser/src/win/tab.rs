@@ -186,6 +186,10 @@ impl Tab for WinTab {
         }
     }
 
+    fn free(&self, _is_free: bool) -> BoxFuture<'static, Result<(), CdpError>> {
+        Box::pin(async { Err(CdpError::NoAnswer) })
+    }
+
     fn answer_held(&self, id: u64, may_go: bool) -> BoxFuture<'static, Result<(), CdpError>> {
         self.answer(id, may_go)
     }

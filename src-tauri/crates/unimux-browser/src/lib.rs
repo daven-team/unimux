@@ -43,6 +43,7 @@ pub mod sites;
 pub mod snapshot;
 pub mod step;
 pub mod storage;
+pub mod texts;
 pub mod view;
 #[cfg(windows)]
 pub mod win;

@@ -10,6 +10,7 @@
   const TIME = 1500;
   const LINES = 6000;
   const LONGEST = 400;
+  const FIELDS = 'input, textarea, select, [contenteditable]';
 
   const read = (of, name) => {
     for (let at = Object.getPrototypeOf(of); at; at = Object.getPrototypeOf(at)) {
@@ -48,7 +49,9 @@
     new MutationObserver((changes) => {
       for (const { target, oldValue } of changes) if (/password|one-time-code|cc-/i.test(oldValue ?? '')) secrets.add(target);
     }).observe(root, { subtree: true, attributes: true, attributeFilter: ['type', 'autocomplete'], attributeOldValue: true });
-    for (const field of run(root, 'querySelectorAll', 'input')) isSecret(field);
+    // On a page without an end the rest is looked at when it is read.
+    const until = performance.now() + TIME / 3;
+    for (const field of run(root, 'querySelectorAll', 'input')) { if (performance.now() > until) break; isSecret(field); }
   };
 
   const shadowOf = (el) => read(el, 'shadowRoot') ?? hidden.get(el) ?? null;
@@ -77,6 +80,49 @@
     for (let at = node; at; at = up(at)) if (at === el) return true;
     return false;
   };
+
+  // What the user may have filled in while they had the page. The agent gets a value only when it knew that very one before.
+  const known = new WeakMap();
+  const given = new WeakSet();
+  const givenTexts = new Set();
+  let isAllGiven = false;
+  const isFillable = (el) => tag(el) === 'select' || isTextField(el) || isEditor(el) || typeOf(el) === 'file';
+  const filled = (el) => {
+    if (tag(el) === 'select') return tidy([...read(el, 'selectedOptions')].map((one) => read(one, 'text')).join(', '));
+    if (typeOf(el) === 'file') return [...(read(el, 'files') ?? [])].map((file) => file.name).join(', ');
+    return isTextField(el) ? String(read(el, 'value')) : tidy(read(el, 'innerText'));
+  };
+  const isBack = () => {
+    const until = performance.now() + TIME;
+    for (const root of roots) {
+      for (const el of run(root, 'querySelectorAll', FIELDS)) {
+        if (performance.now() > until) { isAllGiven = true; return false; }
+        if (!isFillable(el)) continue;
+        const value = filled(el);
+        if (!value || known.get(el) === value) continue;
+        given.add(el);
+        // The page may show it in another field too.
+        if (value.length >= 4) givenTexts.add(value);
+      }
+    }
+    return true;
+  };
+  const isGiven = (el) => {
+    if (!isFillable(el)) return false;
+    const value = filled(el);
+    return !!value && (given.has(el) || givenTexts.has(value) || isAllGiven && known.get(el) !== value);
+  };
+  /** The agent filled it in itself. */
+  const isOwn = (el, isWhole) => {
+    known.set(el, filled(el));
+    if (isWhole) given.delete(el);
+  };
+  /** Like `has_card` in snapshot.rs. */
+  const hasCard = (text) => (String(text).match(/\d(?:[ \u00a0-]*\d){13,}/g) ?? []).some((run) => {
+    const digits = run.replace(/\D/g, '');
+    if (digits.length > 19 || !/^[2-6]/.test(digits)) return false;
+    return [...digits].reverse().reduce((sum, digit, at) => sum + (at % 2 ? (digit > 4 ? digit * 2 - 9 : digit * 2) : Number(digit)), 0) % 10 === 0;
+  });
 
   const NOT_READ = new Set(['script', 'style', 'noscript', 'template', 'head', 'link', 'meta', 'title', 'param', 'source', 'track', 'datalist', 'option', 'optgroup']);
   const boxOf = (el) => run(el, 'getBoundingClientRect');
@@ -232,7 +278,7 @@
     const el = elements.get(number)?.deref();
     return el && read(el, 'isConnected') ? el : null;
   };
-  /** `next`: the first number that was never given in this tab. */
+  /** `next`: the first number that was never given in this chat. */
   let next = 1;
   const numberOf = (el) => {
     const known = numbers.get(el);
@@ -286,10 +332,13 @@
       if (name === 'br') { flush(); return; }
       if (kind && own.visibility === 'visible') {
         flush();
-        const isHidden = isSecret(node);
-        const value = isHidden ? null : valueOf(node, kind);
+        const box = labelled(node) ?? node;
+        const isUsers = isGiven(box);
+        const isHidden = isSecret(node) || isFillable(box) && hasCard(filled(box));
+        const value = isHidden || isUsers ? null : valueOf(node, kind);
+        if (value !== null && isFillable(box)) known.set(box, filled(box));
         const options = kind === 'list' && tag(node) === 'select' && !isHidden ? [...read(node, 'options')].slice(0, 40).map((option) => cut(tidy(read(option, 'text')), 60)) : undefined;
-        add(kind, nameOf(node), node, { number: numberOf(node), value: value == null ? undefined : cut(value), marks: marksOf(node, kind), isSecret: isHidden || undefined, options });
+        add(kind, nameOf(node), node, { number: numberOf(node), value: value == null ? undefined : cut(value), marks: marksOf(node, kind), isSecret: isHidden || undefined, isGiven: isUsers || undefined, options });
         const isBox = kind === 'item' || !OWN.has(name) && !isEditor(node);
         // What is in a box that only looks like a button may be more than one thing.
         const isWhole = !isBox || !run(node, 'querySelector', 'a[href], button, input, select, textarea, [role], [tabindex], [onclick]') && tidy(read(node, 'innerText')).length <= LONGEST;
@@ -321,9 +370,12 @@
   let hosts = [];
   const closedHosts = () => {
     hosts = [];
+    const until = performance.now() + TIME;
+    let left = NODES;
     for (const root of [...roots]) {
       for (const el of run(root, 'querySelectorAll', '*')) {
-        if (hosts.length >= 60) return hosts.length;
+        left -= 1;
+        if (hosts.length >= 60 || left <= 0 || (left % 256 === 0 && performance.now() > until)) return hosts.length;
         const name = tag(el);
         if (shadowOf(el)) { watch(shadowOf(el)); continue; }
         if (!name.includes('-') && !(read(el, 'childElementCount') === 0 && !tidy(read(el, 'textContent')) && run(el, 'matches', HOSTS))) continue;
@@ -369,9 +421,13 @@
       isDate: ['date', 'time', 'month', 'week', 'datetime-local'].includes(typeOf(target)),
     };
   };
+  const linkOf = (el) => {
+    for (let at = el; at; at = parentElement(at)) if (tag(at) === 'a') { const href = read(at, 'href'); return typeof href === 'string' ? href : null; }
+    return null;
+  };
   const facts = (number) => {
     const el = one(number);
-    return el && { ...factsOf(el), seal: JSON.stringify(factsOf(el)) };
+    return el && { ...factsOf(el), href: linkOf(el), seal: JSON.stringify(factsOf(el)) };
   };
   const isSame = (el, seal) => JSON.stringify(factsOf(el)) === seal;
 
@@ -449,7 +505,13 @@
   };
 
   const tell = (el, ...events) => { for (const name of events) run(el, 'dispatchEvent', new Event(name, { bubbles: true, composed: true })); };
-  const put = (number, seal, text, isWhole) => {
+  const put = (...args) => {
+    const done = putIn(...args);
+    const el = one(args[0]);
+    if (el && done === 'done') isOwn(el, args[3] || tag(el) === 'input' && SET.has(read(el, 'type')));
+    return done;
+  };
+  const putIn = (number, seal, text, isWhole) => {
     const got = focus(number, seal);
     if (got !== 'done') return got;
     const el = one(number);
@@ -476,7 +538,8 @@
       }
       const isDone = run(document, 'execCommand', 'insertText', false, rest + text);
       if (isDone && (read(el, 'value') !== before || before === text)) return 'done';
-      if (!isAtKeyboard(number, seal)) return 'changed';
+      // The page heard of it, and may have some of it.
+      if (!isAtKeyboard(number, seal)) return 'lost';
       write(el, 'value', isWhole ? text : before + text);
       tell(el, 'input', 'change');
       return read(el, 'value') ? 'done' : 'wrong';
@@ -501,6 +564,7 @@
       write(loose[0], 'selected', true);
       tell(el, 'input', 'change');
     }
+    isOwn(el, true);
     return { name: said(loose[0]) };
   };
 
@@ -534,7 +598,7 @@
   const cover = () => {
     uncover();
     for (const root of roots) {
-      for (const el of run(root, 'querySelectorAll', 'input, textarea, select, [contenteditable]')) if (isSecret(el)) coverOne(el);
+      for (const el of run(root, 'querySelectorAll', FIELDS)) if (isSecret(el) || isFillable(el) && (isGiven(el) || hasCard(filled(el)))) coverOne(el);
     }
     return covered.length;
   };
@@ -559,7 +623,7 @@
   watch(document);
   return {
     look: (from) => { next = Math.max(next, from); const seen = look(); return { ...seen, next }; },
-    facts, point, isPressed, focus, keyboard, isAtKeyboard, hasKeyboard: () => run(document, 'hasFocus'), put, choose, scroll, has, cover, uncover, place,
+    facts, point, isPressed, focus, keyboard, isAtKeyboard, hasKeyboard: () => run(document, 'hasFocus'), put, choose, scroll, has, cover, uncover, place, isBack,
     size: () => ({ width: innerWidth, height: innerHeight, pixels: devicePixelRatio, x: scrollX, y: scrollY, whole: read(read(document, 'documentElement'), 'scrollHeight') }),
     drawn: () => new Promise((done) => {
       setTimeout(done, 1000);

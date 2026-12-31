@@ -2,6 +2,7 @@
 //! what is asked there.
 
 use std::sync::Arc;
+use std::sync::atomic::AtomicU32;
 
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -85,6 +86,8 @@ pub async fn frames(cdp: &dyn Cdp, attached: &[Attached]) -> Result<Vec<Frame>, 
 pub struct World {
     cdp: Arc<dyn Cdp>,
     pub frame: Frame,
+    /// Until which time of the user it knows what they may have filled in ([`crate::page::Page::is_back`]).
+    pub period: AtomicU32,
     /// Known to nobody else and good for this document alone: a call in it after another one opened is an error.
     object: String,
 }
@@ -112,7 +115,7 @@ impl World {
         if !now.iter().any(|one| one.id == frame.id && one.document == frame.document) {
             return Err(failed("another document"));
         }
-        let world = Self { cdp, frame: frame.clone(), object };
+        let world = Self { cdp, frame: frame.clone(), period: AtomicU32::new(0), object };
         world.open_closed().await?;
         Ok(world)
     }

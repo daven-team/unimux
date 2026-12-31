@@ -26,6 +26,8 @@ pub enum Done {
     Covered,
     /// The field does not take this text.
     Wrong,
+    /// The page moved the keyboard away while it was written: some of it may be in there.
+    Lost,
 }
 
 impl Done {
@@ -36,6 +38,7 @@ impl Done {
             Some("gone") => Self::Gone,
             Some("changed") => Self::Changed,
             Some("wrong") => Self::Wrong,
+            Some("lost") => Self::Lost,
             _ => Self::Covered,
         }
     }

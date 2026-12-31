@@ -26,6 +26,8 @@ pub struct Found {
     pub size: u64,
     /// Another file under the same name was written at another time.
     pub changed: Option<SystemTime>,
+    /// By its name, and of an attached one by its folder too, which the user does not read on the card.
+    pub has_secrets: bool,
 }
 
 impl Files {
@@ -40,6 +42,7 @@ impl Files {
         let folders = self.folders.iter().filter_map(|folder| std::fs::canonicalize(folder).ok());
         let inside = folders.filter_map(|folder| real.strip_prefix(folder).ok().map(Path::to_path_buf)).next();
         let is_attached = || self.attached.iter().filter_map(|file| std::fs::canonicalize(file).ok()).any(|file| file == real);
+        let has_secrets = may_hold_secrets(inside.as_deref().unwrap_or(&real));
         let shown = match inside {
             Some(inside) => inside,
             None if is_attached() => PathBuf::from(real.file_name().unwrap_or_default()),
@@ -57,6 +60,7 @@ impl Files {
             shown: shown.to_string_lossy().into_owned(),
             size: about.len(),
             changed: about.modified().ok(),
+            has_secrets,
         })
     }
 }
@@ -124,6 +128,19 @@ pub fn free_place(folder: &Path, name: &str, is_taken: impl Fn(&Path) -> bool) -
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Of an attached one the card shows only the name, and the folder may be what tells.
+    #[test]
+    fn an_attached_file_from_a_folder_of_keys_is_known_as_one() {
+        let dir = tempfile::tempdir().unwrap();
+        for folder in [".ssh", "docs"] {
+            std::fs::create_dir_all(dir.path().join(folder)).unwrap();
+            let file = dir.path().join(folder).join("config");
+            std::fs::write(&file, "a").unwrap();
+            let found = Files { folders: vec![], attached: vec![file.clone()] }.find(&file).unwrap();
+            assert_eq!((found.shown.as_str(), found.has_secrets), ("config", folder == ".ssh"));
+        }
+    }
 
     #[test]
     fn only_files_of_the_project_and_attached_ones_are_given() {

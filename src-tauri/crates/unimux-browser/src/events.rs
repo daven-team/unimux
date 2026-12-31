@@ -80,7 +80,9 @@ fn fits(waits: &VecDeque<TabEvent>, event: &TabEvent) -> bool {
     match event {
         // Heard once is heard: the state is asked for, and what was typed is not told.
         Changed => !waits.iter().any(|one| matches!(one, Changed)),
-        UserTyped { url } => !waits.iter().any(|one| matches!(one, UserTyped { url: other } if is_same_place(url, other))),
+        UserTyped { url, is_act } => !waits.iter().any(
+            |one| matches!(one, UserTyped { url: other, is_act: was_act } if is_same_place(url, other) && (*was_act || !is_act)),
+        ),
         Touched => !waits.iter().any(|one| matches!(one, Touched)),
         Dialog(_) | FocusOut { .. } | Refused { .. } | Shortcut(_) => {
             let is_such = |one: &&TabEvent| matches!(one, Dialog(_) | FocusOut { .. } | Refused { .. } | Shortcut(_));
@@ -136,7 +138,7 @@ mod tests {
             }
             teller.tell(held(id));
             for url in ["http://a.test/one", "http://a.test/two", "http://b.test/", "about:blank", "about:blank"] {
-                teller.tell(TabEvent::UserTyped { url: url.into() });
+                teller.tell(TabEvent::UserTyped { url: url.into(), is_act: false });
             }
         }
         teller.tell(TabEvent::Closed);
@@ -146,7 +148,7 @@ mod tests {
             all += 1;
             match event {
                 TabEvent::Held { id, .. } => ids.push(id),
-                TabEvent::UserTyped { url } => typed.push(url),
+                TabEvent::UserTyped { url, .. } => typed.push(url),
                 TabEvent::Closed => is_closed = true,
                 _ => {}
             }

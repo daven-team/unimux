@@ -92,6 +92,10 @@ struct Chat {
     local: BTreeSet<u16>,
     /// Until the end of the turn.
     may_touch: HashSet<Site>,
+    /// The addresses of links that the user agreed to click.
+    links: HashSet<String>,
+    /// The agent read a page where the user may be signed in.
+    has_read_private: bool,
     may_send: HashSet<(Document, Site)>,
 }
 
@@ -159,9 +163,12 @@ impl Session {
         chat.holder != Holder::User
     }
 
-    /// The agent asks the user to take the page.
+    /// The agent asks the user to take the page. They may have taken it a moment ago.
     pub fn ask_to_take(&mut self, actor: &str, reason: Reason) {
-        self.chat(actor).holder = Holder::Asked(reason);
+        let chat = self.chat(actor);
+        if chat.holder != Holder::User {
+            chat.holder = Holder::Asked(reason);
+        }
     }
 
     /// Nobody took it.
@@ -210,6 +217,14 @@ impl Session {
         self.chats.get(actor).is_some_and(|chat| chat.may_send.contains(&(document, site.clone())))
     }
 
+    pub fn may_open(&self, actor: &str, url: &str) -> bool {
+        self.chats.get(actor).is_some_and(|chat| chat.links.contains(url))
+    }
+
+    pub fn has_read_private(&self, actor: &str) -> bool {
+        self.chats.get(actor).is_some_and(|chat| chat.has_read_private)
+    }
+
     pub fn may_visit_local(&self, actor: &str, port: u16) -> bool {
         self.chats.get(actor).is_some_and(|chat| chat.local.contains(&port))
     }
@@ -229,10 +244,25 @@ impl Session {
         }
     }
 
+    pub fn allow_link(&mut self, actor: &str, ticket: Ticket, url: &str) {
+        if self.why_void(actor, ticket).is_none() {
+            self.chat(actor).links.insert(url.to_string());
+        }
+    }
+
+    pub fn note_read_private(&mut self, actor: &str) {
+        self.chat(actor).has_read_private = true;
+    }
+
     pub fn allow_send(&mut self, actor: &str, ticket: Ticket, document: Document, site: &Site) {
         if self.why_void(actor, ticket).is_none() {
             self.chat(actor).may_send.insert((document, site.clone()));
         }
+    }
+
+    /// There is a text that no card showed.
+    pub fn forget_sends(&mut self, actor: &str) {
+        self.chat(actor).may_send.clear();
     }
 
     pub fn allow_local(&mut self, actor: &str, ticket: Ticket, port: u16) {
@@ -320,6 +350,8 @@ impl Session {
         once_more(&mut chat.voided, why);
         chat.may_touch.clear();
         chat.may_send.clear();
+        chat.links.clear();
+        chat.has_read_private = false;
         chat.is_at_it = false;
         // The user keeps what they took: no other turn gets the page before they give it back.
         if chat.holder != Holder::User {
@@ -417,6 +449,10 @@ mod tests {
         session.take(A);
         assert!(session.give_back(A));
         assert_eq!((session.holder(A), session.why_void(A, ticket)), (Holder::Agent, None));
+        session.take(A);
+        session.ask_to_take(A, Reason::Code);
+        assert_eq!(session.holder(A), Holder::User);
+        session.give_back(A);
         session.ask_to_take(A, Reason::Code);
         session.end_asking(A);
         assert_eq!(session.holder(A), Holder::Agent);

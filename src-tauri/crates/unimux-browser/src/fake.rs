@@ -130,6 +130,7 @@ pub enum Done {
         to: Option<PathBuf>,
     },
     Holds(Hold),
+    Freed(bool),
     /// [`Engine::hold_chat`].
     ChatHolds(Hold),
     Held {
@@ -147,6 +148,7 @@ pub struct FakeTab {
     done: Mutex<Vec<Done>>,
     events: Teller,
     taken_back: Mutex<HashSet<u64>>,
+    lets_slip: Arc<AtomicBool>,
 }
 
 impl FakeTab {
@@ -209,6 +211,11 @@ impl Tab for FakeTab {
         self.note(Done::Holds(hold));
         async { Ok(()) }.boxed()
     }
+    fn free(&self, is_free: bool) -> BoxFuture<'static, Result<(), CdpError>> {
+        self.note(Done::Freed(is_free));
+        let slips = !is_free && self.lets_slip.load(SeqCst);
+        async move { if slips { Err(CdpError::NoAnswer) } else { Ok(()) } }.boxed()
+    }
     fn answer_held(&self, id: u64, may_go: bool) -> BoxFuture<'static, Result<(), CdpError>> {
         self.note(Done::Held { id, may_go });
         let is_gone = self.taken_back.lock().contains(&id);
@@ -233,7 +240,7 @@ pub struct FakeEngine {
     cleared: AtomicU32,
     local: Mutex<HashMap<String, Vec<u16>>>,
     held: Mutex<HashMap<String, Hold>>,
-    lets_slip: AtomicBool,
+    lets_slip: Arc<AtomicBool>,
 }
 
 impl FakeEngine {
@@ -265,7 +272,7 @@ impl FakeEngine {
         self.held.lock().get(thread).copied().unwrap_or_default()
     }
 
-    /// A frame does not say that it sends nothing: from now on [`Engine::hold_chat`] is no success.
+    /// A frame does not say that it sends nothing: from now on [`Engine::hold_chat`] and an end of [`Tab::free`] are no success.
     pub fn let_slip(&self, does: bool) {
         self.lets_slip.store(does, SeqCst);
     }
@@ -296,6 +303,7 @@ impl FakeEngine {
             done: Mutex::default(),
             events: Teller::default(),
             taken_back: Mutex::default(),
+            lets_slip: self.lets_slip.clone(),
         });
         if let Some(setup) = &*self.setup.lock() {
             setup(&tab);

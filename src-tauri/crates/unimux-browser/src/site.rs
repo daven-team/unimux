@@ -41,6 +41,10 @@ impl Site {
         &self.domain
     }
 
+    pub fn is_encrypted(&self) -> bool {
+        self.is_encrypted
+    }
+
     /// For `sites.json` and for comparing: `https://example.com`.
     pub fn key(&self) -> String {
         format!("{}://{self}", if self.is_encrypted { "https" } else { "http" })

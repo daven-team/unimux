@@ -26,7 +26,10 @@ pub enum Act {
     /// Nothing changes: a look, a picture, a wait, a scroll, the list of the tabs, a closed tab, the page handed to the user.
     Look,
     /// The main frame goes to another address: opened, a link, a redirect, back and forward. The page of the facts is the new one.
-    Visit,
+    /// `opens`: by an address that the agent wrote. What it read elsewhere may be in it, and it may be one that does something.
+    Visit {
+        opens: bool,
+    },
     /// A click, a text, a key or a choice. `submits`: a button that sends a form, or Enter in one.
     Touch {
         field: Field,
@@ -52,7 +55,7 @@ pub struct PageFacts {
     pub is_local: bool,
     /// The user typed something on this site at some time, or nobody can tell.
     pub is_signed_in: bool,
-    /// The agent typed something in this document.
+    /// The agent typed something that a page of the chat may have.
     pub has_typed: bool,
 }
 
@@ -70,12 +73,16 @@ pub struct ChatFacts {
     pub may_send: bool,
     /// The user allowed this address of this computer, until the chat closes.
     pub may_visit_local: bool,
+    /// The user agreed to click a link with this very address.
+    pub may_open: bool,
+    /// The agent read a page where the user may be signed in.
+    pub has_read_private: bool,
 }
 
 /// Why the user is asked: one kind of question each.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Rule {
-    /// S: a site for the first time in this chat.
+    /// S: a site for the first time in this chat, and an address of the agent where or after the user may be signed in.
     Visit,
     /// A: the first click or text on a site in this chat.
     Touch,
@@ -114,8 +121,10 @@ pub fn need(act: &Act, page: &PageFacts, chat: &ChatFacts) -> Need {
         Act::Look => Need::Free,
         Act::Run => Need::Never(NO_RUN),
         _ if page.site.is_none() => Need::Never(NO_PAGE),
-        Act::Visit if page.is_local => ask_unless(chat.may_visit_local, Rule::Local),
-        Act::Visit => {
+        Act::Visit { .. } if page.is_local => ask_unless(chat.may_visit_local, Rule::Local),
+        Act::Visit { opens: true } if page.is_signed_in => ask_unless(chat.may_touch || chat.may_open, Rule::Visit),
+        Act::Visit { opens: true } if chat.has_read_private && !chat.has_visited => Need::Ask(Rule::Visit),
+        Act::Visit { .. } => {
             let is_strange = chat.level == Level::Ask || page.is_signed_in;
             ask_unless(chat.has_visited || !is_strange, Rule::Visit)
         }
@@ -145,12 +154,30 @@ mod tests {
 
     fn chat(level: Level) -> ChatFacts {
         let no = false;
-        ChatFacts { level, has_visited: no, has_touched: no, may_touch: no, may_send: no, may_visit_local: no }
+        ChatFacts {
+            level,
+            has_visited: no,
+            has_touched: no,
+            may_touch: no,
+            may_send: no,
+            may_visit_local: no,
+            may_open: no,
+            has_read_private: no,
+        }
     }
 
     /// Everything the user can have said already.
     fn trusted(level: Level) -> ChatFacts {
-        ChatFacts { level, has_visited: true, has_touched: true, may_touch: true, may_send: true, may_visit_local: true }
+        ChatFacts {
+            level,
+            has_visited: true,
+            has_touched: true,
+            may_touch: true,
+            may_send: true,
+            may_visit_local: true,
+            may_open: true,
+            has_read_private: false,
+        }
     }
 
     fn signed_in() -> PageFacts {
@@ -168,7 +195,7 @@ mod tests {
     /// Rule S.
     #[test]
     fn the_first_visit_of_a_site_asks_or_only_of_one_with_a_sign_in() {
-        let visit = |page: &PageFacts, chat: &ChatFacts| need(&Act::Visit, page, chat);
+        let visit = |page: &PageFacts, chat: &ChatFacts| need(&Act::Visit { opens: false }, page, chat);
         assert_eq!(visit(&page(), &chat(Level::Ask)), Need::Ask(Rule::Visit));
         for level in [Level::Auto, Level::Full] {
             assert_eq!(visit(&page(), &chat(level)), Need::Free);
@@ -239,10 +266,13 @@ mod tests {
         let local = PageFacts { is_local: true, ..page() };
         for level in LEVELS {
             assert_eq!(
-                need(&Act::Visit, &local, &ChatFacts { may_visit_local: false, ..trusted(level) }),
+                need(&Act::Visit { opens: false }, &local, &ChatFacts { may_visit_local: false, ..trusted(level) }),
                 Need::Ask(Rule::Local)
             );
-            assert_eq!(need(&Act::Visit, &local, &ChatFacts { may_visit_local: true, ..chat(level) }), Need::Free);
+            assert_eq!(
+                need(&Act::Visit { opens: false }, &local, &ChatFacts { may_visit_local: true, ..chat(level) }),
+                Need::Free
+            );
         }
     }
 
@@ -270,8 +300,34 @@ mod tests {
     #[test]
     fn nothing_but_a_look_happens_to_a_page_without_a_site() {
         let empty = PageFacts { site: None, ..page() };
-        for act in [Act::Visit, TOUCH, Act::Send { is_form: true }, Act::Send { is_form: false }, Act::Upload, Act::Download] {
+        for act in [
+            Act::Visit { opens: true },
+            Act::Visit { opens: false },
+            TOUCH,
+            Act::Send { is_form: true },
+            Act::Send { is_form: false },
+            Act::Upload,
+            Act::Download,
+        ] {
             assert_eq!(need(&act, &empty, &trusted(Level::Full)), Need::Never(NO_PAGE), "{act:?}");
         }
+    }
+
+    #[test]
+    fn an_address_of_the_agent_is_asked_about_where_the_user_is_signed_in_and_after_a_look_at_such_a_page() {
+        let opens = |page: &PageFacts, chat: &ChatFacts| need(&Act::Visit { opens: true }, page, chat);
+        for level in LEVELS {
+            let known = ChatFacts { has_visited: true, has_touched: true, ..chat(level) };
+            // The page goes there by itself, back and forward.
+            assert_eq!(need(&Act::Visit { opens: false }, &signed_in(), &known), Need::Free);
+            assert_eq!(opens(&signed_in(), &known), Need::Ask(Rule::Visit));
+            for allowed in [ChatFacts { may_touch: true, ..known }, ChatFacts { may_open: true, ..known }] {
+                assert_eq!(opens(&signed_in(), &allowed), Need::Free);
+            }
+            let read = ChatFacts { has_read_private: true, ..chat(level) };
+            assert_eq!(opens(&page(), &read), Need::Ask(Rule::Visit));
+            assert_eq!(opens(&page(), &ChatFacts { has_visited: true, ..read }), Need::Free);
+        }
+        assert_eq!(opens(&page(), &chat(Level::Full)), Need::Free);
     }
 }

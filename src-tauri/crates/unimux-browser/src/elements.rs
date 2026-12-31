@@ -1,4 +1,4 @@
-//! The numbers of the elements. One is given once per tab and never again, and means one node of one document: a node that is
+//! The numbers of the elements. One is given once per chat and never again, and means one node of one document: a node that is
 //! gone, or another document, is [`crate::BrowserError::ElementGone`]. Nothing is looked up again by its name.
 //!
 //! `page.js` gives the numbers in each document; here is which of them the agent was shown, and under which name.
@@ -14,17 +14,9 @@ pub struct Element {
     pub name: String,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct Elements {
-    /// The first number that was never given.
-    pub next: u32,
     shown: HashMap<u32, Element>,
-}
-
-impl Default for Elements {
-    fn default() -> Self {
-        Self { next: 1, shown: HashMap::new() }
-    }
 }
 
 impl Elements {
@@ -52,9 +44,7 @@ mod tests {
         let element = Element { frame: "1".into(), document: "L".into(), name: "Search".into() };
         elements.show(4, element.clone());
         assert_eq!((elements.get(4), elements.get(5)), (Some(&element), None));
-        elements.next = 9;
         elements.void();
-        // The numbers go on.
-        assert_eq!((elements.get(4), elements.next), (None, 9));
+        assert_eq!(elements.get(4), None);
     }
 }

@@ -63,6 +63,10 @@ pub trait Tab: Send + Sync {
     /// Calls count in the order they were made, also when nobody waits for the one before: the last one holds. What one of them says is
     /// only whether it was done, not that it still counts.
     fn hold(&self, hold: Hold) -> BoxFuture<'static, Result<(), CdpError>>;
+    /// The user uses this tab themselves (true): what [`Engine::hold_chat`] holds does not count for it, nor for the windows that it
+    /// opens meanwhile, until `free(false)`. It begins when it is called. False: it is held again, and so are those windows; Ok only
+    /// when all of them said so, as with [`Tab::hold`].
+    fn free(&self, is_free: bool) -> BoxFuture<'static, Result<(), CdpError>>;
     /// The answer to [`TabEvent::Held`]; without one the request never leaves. It is refused with its tab, after
     /// [`crate::limits::HELD`], sooner when nobody listens, and when many others wait. An error: nothing was sent. The page had taken it
     /// back, or it was refused before.
@@ -140,6 +144,9 @@ pub enum TabEvent {
     /// nobody took it, so what follows the site in the address may be of a moment before.
     UserTyped {
         url: String,
+        /// A press of the main button, a tap, or a key that does something in the page: no scrolling, no key that only holds others,
+        /// no Escape and no shortcut of the app.
+        is_act: bool,
     },
     /// The user clicked the page while it was not theirs ([`Tab::give_mouse`]). Not from the real engine: such a click goes to the
     /// window of the app below the page.
