@@ -167,8 +167,10 @@ export function FlowPage({ workflow, live, names, runs, routines, wantedRunId, o
     if (asking === null || openId !== null || view !== 'canvas' || !pathOf(steps, asking)) return;
     setOpenId(asking);
     setCurrentId(asking);
-    canvas.current?.show(asking);
   }, [asking]);
+  // Once its form is there, all of it comes into sight; and so does the step at which a run failed.
+  useEffect(() => { if (asking !== null && openId === asking) canvas.current?.show(asking, true); }, [asking, openId]);
+  useEffect(() => { if (failed !== null && openId === null) canvas.current?.show(failed, false); }, [failed]);
 
   const [dialog, setDialog] = useState<OpenDialog | null>(null);
   /** What was pressed and is under way: the button of a step, or `trigger`. */

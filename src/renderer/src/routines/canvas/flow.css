@@ -5,7 +5,8 @@
 .flow-stage { position: relative; flex: 1 1 0; min-width: 0; overflow: clip; background: var(--surface-chrome); }
 
 .flow-canvas { position: absolute; inset: 0; overflow: clip; outline: none; cursor: grab; user-select: none; touch-action: none; }
-.flow-canvas[data-drag] { cursor: grabbing; }
+.flow-canvas__hand { position: absolute; inset: 0; z-index: var(--z-sticky); display: none; cursor: grabbing; }
+.flow-canvas__hand[data-drag] { display: block; }
 /* It reaches one step of its dots over every edge, so it moves by less than a step and is never drawn anew. */
 .flow-canvas__ground { position: absolute; inset: -48px; background-image: radial-gradient(circle, var(--border-strong) 1px, transparent 1.6px); opacity: .55; pointer-events: none; }
 .flow-canvas__world { position: absolute; top: 0; left: 0; width: 0; height: 0; transform-origin: 0 0; }
@@ -47,13 +48,11 @@
 .flow-node[data-open] { z-index: var(--z-sticky); }
 .flow-node[data-open] .flow-node__card { padding: var(--space-6); box-shadow: var(--shadow-popover); }
 .flow-node__form { display: flex; flex-direction: column; gap: var(--space-6); min-width: 0; cursor: auto; user-select: text; }
-.flow-node__fold { position: absolute; top: var(--space-3); right: var(--space-3); z-index: 1; }
 .flow-trigger__off { display: flex; align-items: center; justify-content: space-between; gap: var(--space-5); }
 .flow-node[data-dragged] { z-index: var(--z-sticky); opacity: .8; }
-.flow-canvas[data-drag] .flow-node__main { cursor: grabbing; }
 
 /* No size of its own: it stands with its middle where the layout says. */
-.flow-plus { position: absolute; top: 0; left: 0; display: grid; place-items: center; width: 0; height: 0; animation: flow-in var(--dur-base) var(--ease-standard); }
+.flow-plus { position: absolute; top: 0; left: 0; display: grid; grid-template: 0 / 0; place-items: center; width: 0; height: 0; animation: flow-in var(--dur-base) var(--ease-standard); }
 .flow-plus > * { flex: none; }
 .flow-plus[data-end] { justify-items: start; }
 .flow-plus__words { position: absolute; bottom: 14px; left: 50%; color: var(--text-secondary); font-size: var(--text-sm); white-space: nowrap; transform: translateX(-50%); }

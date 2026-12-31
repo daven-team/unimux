@@ -8,7 +8,7 @@ import { useI18n } from '../../i18n';
 import { useReducedMotion } from '../../reducedMotion';
 import { Button, IconButton } from '../../ui';
 import { nextPlace, pathOf } from '../workflowForm';
-import { dotStep, firstLook, fit, keepNear, nextZoom, panBy, reveal, toWorld, wheelPixels, wheelUse, wheelZoom, within, zoomAt, type Camera, type View, type WheelUse } from './camera';
+import { dotStep, firstLook, fit, keepMiddle, keepNear, nextZoom, panBy, reveal, toWorld, wheelPixels, wheelUse, wheelZoom, within, zoomAt, type Camera, type View, type WheelUse } from './camera';
 import { CameraDriver } from './cameraDriver';
 import { edgeNear, neighbour, placeAt, type Arrow, type Tree } from './flowEdit';
 import { between, drawingOf, edgeLine, flowLayout, HEAD_H, sameDrawing, type Drawing, type FlowEdge, type FlowLayout, type FlowNodePlace, type Point } from './flowLayout';
@@ -35,7 +35,8 @@ const GESTURE_MS = 180;
 export interface CanvasHandle {
   /** The keyboard goes to a node, or into its open form. */
   focus: (id: string) => void;
-  show: (id: string) => void;
+  /** `isRead`: near enough to read its form. */
+  show: (id: string, isRead: boolean) => void;
 }
 
 interface Props {
@@ -81,6 +82,8 @@ export function FlowCanvas({ tree, layout, states, currentId, openId, renderNode
   const view = useRef<HTMLDivElement>(null);
   const ground = useRef<HTMLDivElement>(null);
   const world = useRef<HTMLDivElement>(null);
+  /** Lies over everything while something is held: its cursor changes no style of the nodes. */
+  const hand = useRef<HTMLDivElement>(null);
   const zoomText = useRef<HTMLSpanElement>(null);
   const dots = useRef(0);
   const parts = useRef<ReturnType<typeof partsOf> | null>(null);
@@ -91,6 +94,8 @@ export function FlowCanvas({ tree, layout, states, currentId, openId, renderNode
 
   // ---- the camera ----
 
+  /** Nobody has moved the view yet: with another size of the canvas the first look is made anew. */
+  const isUntouched = useRef(true);
   const driver = useMemo(() => new CameraDriver(({ x, y, zoom }, isMoving) => {
     if (!world.current || !ground.current) return;
     world.current.style.willChange = isMoving ? 'transform' : '';
@@ -109,6 +114,7 @@ export function FlowCanvas({ tree, layout, states, currentId, openId, renderNode
   /** Without a size (not laid out yet) as large as a usual window. */
   const sizeOf = (): View => ({ w: view.current?.clientWidth || 1000, h: view.current?.clientHeight || 600 });
   const goTo = useCallback((camera: Camera, isSoft = true): void => {
+    isUntouched.current = false;
     const near = keepNear(camera, now.current.layout.bounds, sizeOf());
     if (isSoft && !now.current.isCalm) driver.glideTo(near);
     else driver.jump(near);
@@ -128,13 +134,15 @@ export function FlowCanvas({ tree, layout, states, currentId, openId, renderNode
   useLayoutEffect(() => {
     const el = view.current;
     if (!el) return undefined;
-    let isPlaced = false;
+    let size: View | null = null;
     const look = (): void => {
       const { layout: all } = now.current;
-      if (isPlaced) { goTo(driver.goal, false); return; }
-      isPlaced = el.clientWidth > 0;
+      const before = size;
+      size = el.clientWidth > 0 ? sizeOf() : null;
+      if (before && size && !isUntouched.current) { goTo(keepMiddle(driver.goal, before, size), false); return; }
       driver.jump(firstLook(all.bounds, all.nodes[0], sizeOf(), ROOM));
-      if (isPlaced && now.current.openId !== null) showNode(now.current.openId, true);
+      if (size && now.current.openId !== null) { showNode(now.current.openId, true); driver.jump(driver.goal); }
+      isUntouched.current = true;
     };
     look();
     const resized = new ResizeObserver(() => { if (el.clientWidth > 0) look(); });
@@ -224,13 +232,13 @@ export function FlowCanvas({ tree, layout, states, currentId, openId, renderNode
 
   /** The node under the hand, with its lines, and the line it would go to. */
   const dragNode = (held: Extract<Gesture, { kind: 'node' }>): void => {
-    const hand = toWorld(driver.now, pointer.current);
-    const to = { x: hand.x - held.grab.x, y: hand.y - held.grab.y };
+    const place = toWorld(driver.now, pointer.current);
+    const to = { x: place.x - held.grab.x, y: place.y - held.grab.y };
     const { tree: whole } = now.current;
     const lying = flowLayout(whole.steps, placeAt(whole, held.id, held.from, to, 1).layout);
     cancelAnimationFrame(moving.current);
     paint(drawingOf(lying));
-    const edge = held.path ? edgeNear(now.current.layout.edges, held.path, hand, Math.max(56, 32 / driver.now.zoom)) : null;
+    const edge = held.path ? edgeNear(now.current.layout.edges, held.path, place, Math.max(56, 32 / driver.now.zoom)) : null;
     if (edge?.id === held.edge?.id) return;
     if (held.edge) parts.current?.pluses.get(held.edge.id)?.removeAttribute('data-drop');
     if (edge) parts.current?.pluses.get(edge.id)?.setAttribute('data-drop', '');
@@ -273,9 +281,9 @@ export function FlowCanvas({ tree, layout, states, currentId, openId, renderNode
     if (e.button !== 0 || el.closest(CONTROL)) return;
     const id = el.closest<HTMLElement>('[data-flow-node]')?.dataset.flowNode;
     const node = id === undefined ? undefined : now.current.layout.nodes.find((one) => one.id === id);
-    const hand = toWorld(driver.now, pointer.current);
+    const place = toWorld(driver.now, pointer.current);
     gesture.current = node
-      ? { kind: 'node', ...press, id: node.id, path: node.path, from: { x: node.x, y: node.y }, grab: { x: hand.x - node.x, y: hand.y - node.y }, edge: null }
+      ? { kind: 'node', ...press, id: node.id, path: node.path, from: { x: node.x, y: node.y }, grab: { x: place.x - node.x, y: place.y - node.y }, edge: null }
       : { kind: 'pan', ...press };
   };
   const onPointerMove = (e: ReactPointerEvent<HTMLDivElement>): void => {
@@ -287,8 +295,8 @@ export function FlowCanvas({ tree, layout, states, currentId, openId, renderNode
       if (Math.hypot(pointer.current.x - held.at.x, pointer.current.y - held.at.y) < SLOP) return;
       held.isMoved = true;
       isDragged.current = true;
-      view.current?.setPointerCapture?.(e.pointerId);
-      view.current?.setAttribute('data-drag', held.kind);
+      hand.current?.setAttribute('data-drag', held.kind);
+      hand.current?.setPointerCapture?.(e.pointerId);
       if (held.kind === 'node') {
         parts.current?.nodes.get(held.id)?.setAttribute('data-dragged', '');
         dragging.current = requestAnimationFrame(goAlong);
@@ -302,7 +310,7 @@ export function FlowCanvas({ tree, layout, states, currentId, openId, renderNode
     const held = gesture.current;
     gesture.current = null;
     cancelAnimationFrame(dragging.current);
-    view.current?.removeAttribute('data-drag');
+    hand.current?.removeAttribute('data-drag');
     if (!held) return;
     if (held.kind === 'pan') {
       // A press on the ground, not a pull.
@@ -317,8 +325,8 @@ export function FlowCanvas({ tree, layout, states, currentId, openId, renderNode
     if (!isKept) { paint(drawingOf(now.current.layout)); return; }
     onCurrent(held.id);
     if (held.edge && held.path) { onMove(held.path, held.edge.path); return; }
-    const hand = toWorld(driver.now, pointer.current);
-    onPlace(placeAt(now.current.tree, held.id, held.from, { x: hand.x - held.grab.x, y: hand.y - held.grab.y }));
+    const place = toWorld(driver.now, pointer.current);
+    onPlace(placeAt(now.current.tree, held.id, held.from, { x: place.x - held.grab.x, y: place.y - held.grab.y }));
   };
   const onPointerUp = (e: ReactPointerEvent<HTMLDivElement>): void => { if (e.pointerId === gesture.current?.pointer) letGo(true); };
 
@@ -332,7 +340,7 @@ export function FlowCanvas({ tree, layout, states, currentId, openId, renderNode
   }, []);
   useImperativeHandle(ref, () => ({
     focus: (id) => { focusNode(id); showNode(id, now.current.openId === id); },
-    show: (id) => showNode(id),
+    show: showNode,
   }), [focusNode, showNode]);
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>): void => {
@@ -411,6 +419,7 @@ export function FlowCanvas({ tree, layout, states, currentId, openId, renderNode
             );
           })}
         </div>
+        <div ref={hand} className="flow-canvas__hand" aria-hidden="true" />
       </div>
       {children}
       <FlowTools

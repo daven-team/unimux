@@ -74,11 +74,11 @@ export function FlowNode({ id, height, name, icon, content, state, failure, acti
         <Icon name={icon} size={14} />
         <span className="flow-node__name">{name}</span>
         {state && (state.isAsking ? <RunState look={{ state: 'permission' }} status="asking" /> : STATE_WORDS.has(state.status) && <RunState look={stepLook(state.status)} status={state.status} />)}
+        {isOpen && <IconButton icon="collapse" size="xs" label={tr('Zwiń')} testId={`flow-close-${id}`} onClick={onClose} />}
       </div>
       <div className="ui-card flow-node__card" style={isOpen ? undefined : { height }}>
         {isOpen ? (
           <div className="flow-node__form" data-testid={`flow-form-${id}`}>
-            <IconButton icon="collapse" size="sm" label={tr('Zwiń')} className="flow-node__fold" testId={`flow-close-${id}`} onClick={onClose} />
             {children}
           </div>
         ) : (

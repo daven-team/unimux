@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Step, StepPath } from '../src/shared/workflows';
 import { moveStep } from '../src/shared/workflows';
-import { firstLook, fit, glide, keepNear, nextZoom, reveal, toWorld, wheelUse, wheelZoom, within, dotStep, zoomAt, ZOOM, type Camera } from '../src/renderer/src/routines/canvas/camera';
+import { firstLook, fit, glide, keepMiddle, keepNear, nextZoom, reveal, toWorld, wheelUse, wheelZoom, within, dotStep, zoomAt, ZOOM, type Camera } from '../src/renderer/src/routines/canvas/camera';
 import { addAt, changedSteps, edgeNear, heirOf, moveTo, neighbour, placeAt, placeBehind, removeAt, wouldMove } from '../src/renderer/src/routines/canvas/flowEdit';
 import { record, redo, started, undo } from '../src/renderer/src/routines/canvas/flowHistory';
 import { autoPlaces, between, drawingOf, flowLayout, HEAD_H, PORT, shiftPlaces, TRIGGER, type FlowLayout, type FlowNodePlace } from '../src/renderer/src/routines/canvas/flowLayout';
@@ -153,8 +153,15 @@ describe('the camera', () => {
     const long = { x: 0, y: -50, w: 20000, h: 200 };
     expect(fit(long, view, room).zoom).toBe(ZOOM.min);
     const first = firstLook(long, { x: 0, y: -50, w: 320, h: 200 }, view, room);
-    expect(first.zoom).toBe(0.7);
+    expect(first.zoom).toBe(0.85);
     expect(toWorld(first, { x: room.left, y: 0 }).x).toBeCloseTo(0, 6);
+  });
+
+  it('keeps what was in the middle there when the canvas gets another size', () => {
+    const camera = { x: 40, y: -30, zoom: 0.8 };
+    const small = { w: 500, h: 300 };
+    const middle = (at: Camera, { w, h }: { w: number; h: number }) => toWorld(at, { x: w / 2, y: h / 2 });
+    expect(middle(keepMiddle(camera, view, small), small)).toEqual(middle(camera, view));
   });
 
   it('moves only as far as a step needs to be seen, and comes nearer where it could not be read', () => {

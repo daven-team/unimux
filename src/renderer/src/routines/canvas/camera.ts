@@ -38,12 +38,15 @@ export function fit(rect: Rect, view: View, room: Room, most = 1): Camera {
 }
 
 /** How a flow is shown first: all of it while it can still be read, else its beginning. */
-export function firstLook(bounds: Rect, start: Rect, view: View, room: Room, readable = 0.7): Camera {
+export function firstLook(bounds: Rect, start: Rect, view: View, room: Room, readable = 0.85): Camera {
   const whole = fit(bounds, view, room);
   if (whole.zoom >= readable) return whole;
   const h = view.h - room.top - room.bottom;
   return { x: room.left - bounds.x * readable, y: room.top + h / 2 - (start.y + start.h / 2) * readable, zoom: readable };
 }
+
+/** The canvas got another size: what was in its middle stays there. */
+export const keepMiddle = (camera: Camera, before: View, after: View): Camera => panBy(camera, (after.w - before.w) / 2, (after.h - before.h) / 2);
 
 /** The least move that shows `rect`, at a zoom of at least `least`. What is larger than the window shows its beginning. */
 export function reveal(camera: Camera, rect: Rect, view: View, room: Room, least = 0): Camera {

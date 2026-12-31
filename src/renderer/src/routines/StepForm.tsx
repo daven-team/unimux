@@ -45,8 +45,8 @@ export function StepForm({ step, agents, whoError, whatError, onChange, onRemove
             </Field>
             {target.kind === 'agent' && <ModelLine agent={agents?.find(({ agentRef }) => agentRef === target.agentRef)} testId="workflow-model" />}
           </div>
-          <Field label={tr('Co ma zrobić')} error={whatError}>
-            <Textarea value={step.template} rows={5} autoGrow maxRows={14} placeholder={variable} testId="workflow-template" onChange={(template) => onChange({ ...step, template })} />
+          <Field label={tr('Co ma zrobić')} error={whatError} hint={variable}>
+            <Textarea value={step.template} rows={5} autoGrow maxRows={14} placeholder={tr('Napisz, co ma zrobić.')} testId="workflow-template" onChange={(template) => onChange({ ...step, template })} />
           </Field>
         </>
       );

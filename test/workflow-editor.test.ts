@@ -213,8 +213,8 @@ describe('the list of a flow', () => {
     $('workflow-step-a')!.focus();
     await press($('workflow-step-a')!, 'ArrowDown', { altKey: true });
     expect(document.activeElement).toBe($('workflow-step-a'));
-    expect(await axeViolations($('flow-page')!)).toEqual([]);
     expect(workflows.save).not.toHaveBeenCalled();
+    expect(await axeViolations($('flow-page')!)).toEqual([]);
     await vi.waitFor(() => expect(workflows.save).toHaveBeenCalledOnce());
     await settle();
     expect(sent().steps.map((s) => s.id)).toEqual(['b', 'a']);
