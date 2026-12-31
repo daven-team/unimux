@@ -10,6 +10,7 @@ use tokio_util::sync::CancellationToken;
 use unimux_browser::browsers::actor_of;
 use unimux_browser::sites::Sites;
 use unimux_browser::storage::Folders;
+use unimux_browser::view::TypedNote;
 use unimux_browser::{
     Action, Actor, Ask, BrowserError, Browsers, Call, CdpError, Direction, Engine, Files, Hold, Key, Level, Move, Options,
     Outcome, Question, Reason, Rule, Said, Site, Tab,
@@ -23,6 +24,9 @@ pub const ALL: &[(&str, Check)] = &[
     }),
     ("a_script_that_sends_what_was_typed_waits_too", |stage| Box::pin(a_script_that_sends_what_was_typed_waits_too(stage))),
     ("what_was_typed_stays_there_after_the_turn", |stage| Box::pin(what_was_typed_stays_there_after_the_turn(stage))),
+    ("only_the_user_frees_a_page_with_a_text_of_the_agent", |stage| {
+        Box::pin(only_the_user_frees_a_page_with_a_text_of_the_agent(stage))
+    }),
     ("what_the_user_filled_in_is_not_told", |stage| Box::pin(what_the_user_filled_in_is_not_told(stage))),
     ("a_field_that_empties_itself_has_given_the_text_on", |stage| {
         Box::pin(a_field_that_empties_itself_has_given_the_text_on(stage))
@@ -291,6 +295,54 @@ async fn what_was_typed_stays_there_after_the_turn(stage: Stage) {
         first.cdp().call("", "Runtime.evaluate", json!({ "expression": send })).await.unwrap();
         tokio::time::sleep(Duration::from_millis(200)).await;
     }
+    chat.end().await;
+}
+
+/// They took the page over and send it themselves: that needs no agent and no question. The other tab still sends nothing.
+async fn only_the_user_frees_a_page_with_a_text_of_the_agent(stage: Stage) {
+    let chat = Chat::new(&stage, Level::Full, Said::No);
+    chat.open("http://shop.test/").await;
+    let first = chat.last.lock().unwrap().clone().unwrap();
+    chat.run(Action::Open { address: "http://shop.test/".into(), new_tab: true }).await.unwrap();
+    let second = chat.last.lock().unwrap().clone().unwrap();
+    chat.write("E-mail", "ann@example.com").await.unwrap();
+    let send = async |tab: &Arc<dyn Tab>, what: &str| {
+        run_in(tab, "", &format!("fetch('/api?{what}', {{ method: 'POST', body: 'x' }}).catch(() => {{}}), 0")).await;
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    };
+    let came = |what: &str| chat.own.web.sent_to("/api").iter().any(|one| one.path.ends_with(what));
+    let press = async || {
+        for kind in ["mousePressed", "mouseReleased"] {
+            let params = json!({ "type": kind, "x": 700, "y": 550, "button": "left", "clickCount": 1 });
+            second.cdp().call("", "Input.dispatchMouseEvent", params).await.unwrap();
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    };
+    // The same press while the agent has the page is none of the user.
+    press().await;
+    chat.browsers.take("t1");
+    send(&second, "taken").await;
+    run_in(
+        &second,
+        "",
+        "document.body.click(), document.body.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true })), 0",
+    )
+    .await;
+    send(&second, "script").await;
+    assert_eq!(chat.browsers.view("t1").unwrap().typed, Some(TypedNote::Refused));
+    press().await;
+    send(&second, "freed").await;
+    send(&first, "other").await;
+    assert_eq!((came("taken"), came("script"), came("freed"), came("other")), (false, false, true, false));
+    assert_eq!(chat.browsers.view("t1").unwrap().typed, Some(TypedNote::There));
+
+    // The agent has it again, and asks again.
+    chat.browsers.give_back("t1");
+    chat.look().await;
+    send(&second, "back").await;
+    chat.look().await;
+    assert!(!came("back"));
+    assert_eq!(chat.rules(), [Rule::Send]);
     chat.end().await;
 }
 
