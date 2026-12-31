@@ -127,7 +127,7 @@ export async function verifyWorkspaceUI({ cdp, evaluate, click, key, until, proj
   await screenshot('workspace-card-reorder');
   const SETTINGS_OPEN = `!!document.querySelector(${js(`${tid('settings-screen')}:not([inert])`)})`;
   const openSettings = async () => {
-    await click(tid('titlebar-settings'));
+    await click(tid('rail-settings'));
     await until(() => evaluate(`${SETTINGS_OPEN} && !!document.querySelector(${js(tid('settings-page'))})`), 'settings over the window');
     assert.equal(await evaluate(`document.querySelectorAll(${js(`${OVERLAY}, ${tidStart('dialog-')}`)}).length`), 0, 'settings opens without a modal');
     assert.ok(await evaluate(`(() => { const r = document.querySelector(${js(tid('settings-screen'))}).getBoundingClientRect(); return r.left === 0 && r.top === 0 && Math.abs(r.right - innerWidth) < 1 && Math.abs(r.bottom - innerHeight) < 1; })()`), 'settings cover the whole window');

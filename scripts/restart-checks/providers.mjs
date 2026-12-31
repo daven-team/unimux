@@ -28,8 +28,8 @@ const isInUse = (id) => `!!document.querySelector(${js(`[data-settings-row="prov
 
 /** Runs `fn` on the Providers page and leaves the settings again: the other checks need the main window. */
 async function onProvidersPage(page, fn) {
-  await present(page, 'titlebar-settings');
-  await press(page, 'titlebar-settings');
+  await present(page, 'rail-settings');
+  await press(page, 'rail-settings');
   await present(page, 'settings-section-providers');
   await press(page, 'settings-section-providers');
   await present(page, 'provider-row-gemini');

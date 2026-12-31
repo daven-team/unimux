@@ -21,7 +21,7 @@ const SELECTORS_1_2_8 = {
   'workspace-tabs': '.app .workspace-tabs',
   'workspace-tabs-all': '.tabs-all',
   'start-screen': '.empty > .welcome',
-  'titlebar-settings': '.tb-btn[aria-label="Settings"]',
+  'rail-settings': '.tb-btn[aria-label="Settings"]',
   'settings-close': '.settings-tab .x',
   'titlebar-right-panel': '.team-toggle',
   'git-log': '.git-log',

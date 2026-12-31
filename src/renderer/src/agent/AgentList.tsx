@@ -14,7 +14,7 @@ import { removeAgent, removeFromList } from '../catalog/agentRemoval';
 import { projectsOf, useAgentsElsewhere } from '../catalog/agentsElsewhere';
 import { displayNameOf } from '../catalog/newAgent';
 import { openNewAgent, useFreeName, useNewAgent } from '../catalog/newAgentStore';
-import { MakeButton } from '../components/MakeButton';
+import { SearchAdd } from '../components/SearchAdd';
 import { useI18n } from '../i18n';
 import { openChannel } from '../routines/conductorStore';
 import { openSettings } from '../settings/openSettings';
@@ -26,9 +26,8 @@ import { EmptyState } from '../ui/EmptyState';
 import { cx } from '../ui/cx';
 import { IconButton } from '../ui/IconButton';
 import { Item } from '../ui/Item';
-import { PanelList, PanelToolbar } from '../ui/Panel';
+import { PanelList } from '../ui/Panel';
 import { Problem } from '../ui/Problem';
-import { SearchField } from '../ui/SearchField';
 import { Skeleton } from '../ui/Skeleton';
 import { SegmentedControl } from '../ui/SegmentedControl';
 import type { MenuItem } from '../ui/types';
@@ -573,7 +572,6 @@ function AllAgents({ activeProjectId }: { activeProjectId: string }) {
   const isReading = !isDirectoryRead || indexState === 'reading';
   const isSlow = useAfter(200, isReading && threads.length === 0);
   const hasRows = rows.length > 0 || needs.rows.length > 0;
-  const hasTools = hasRows || isSearch || tab === 'unread';
 
   const known = agents.map((agent) => ({ ...agent, project: projects.find((p) => p.id === homeOf(agent.agentRef))?.name }));
   const moves: Moves = { drag, step: isAll ? step : undefined, projectName };
@@ -601,86 +599,76 @@ function AllAgents({ activeProjectId }: { activeProjectId: string }) {
   )));
 
   return (
-    <div ref={scroll} className="agent-list__scroll" data-panel-scroll="" aria-busy={isReading} onDragLeave={drag.onDragLeave} {...stillProps}>
-      {/* Right under the button, where the list of projects has it too, and in every view of this list: what is under the pointer stays. */}
-      {needs.rows.length > 0 && (
-        <PanelList role="tree" ariaLabel={tr('Potrzebują Cię')} flows>
-          <NeedsGroup needs={needs} now={now} />
-        </PanelList>
-      )}
-      {hasTools && (
-        <>
-          <PanelToolbar className="agent-list__tools">
-            <SearchField ref={search} className="agent-list__search" testId="agent-search" value={query} onChange={setQuery} placeholder={tr('Szukaj')} aria-label={tr('Szukaj')} />
-          </PanelToolbar>
-          {!isSearch && (
-            <div
-              className="agent-list__tabs"
-              onContextMenu={(e: MouseEvent) => {
-                e.preventDefault();
-                openMenu(e.clientX, e.clientY, [{
-                  id: 'read', label: tr('Oznacz wszystkie jako przeczytane'), disabled: unseen.length === 0, testId: 'list-mark-read',
-                  onSelect: () => void window.mc.chat.markRead(unseen.map((t) => t.id)).catch(() => toast(tr('Coś poszło nie tak'), 'error')),
-                }]);
+    <>
+      <SearchAdd value={query} onChange={setQuery} searchTestId="agent-search" searchRef={search} add={{ label: tr('Nowy agent'), testId: 'list-new-agent', onClick: () => openNewAgent(activeProjectId) }} />
+      <div ref={scroll} className="agent-list__scroll" data-panel-scroll="" aria-busy={isReading} onDragLeave={drag.onDragLeave} {...stillProps}>
+        {/* Right under the search, where the list of projects has it too, and in every view of this list: what is under the pointer stays. */}
+        {needs.rows.length > 0 && (
+          <PanelList role="tree" ariaLabel={tr('Potrzebują Cię')} flows>
+            <NeedsGroup needs={needs} now={now} />
+          </PanelList>
+        )}
+        {!isSearch && (hasRows || tab === 'unread') && (
+          <div
+            className="agent-list__tabs"
+            onContextMenu={(e: MouseEvent) => {
+              e.preventDefault();
+              openMenu(e.clientX, e.clientY, [{
+                id: 'read', label: tr('Oznacz wszystkie jako przeczytane'), disabled: unseen.length === 0, testId: 'list-mark-read',
+                onSelect: () => void window.mc.chat.markRead(unseen.map((t) => t.id)).catch(() => toast(tr('Coś poszło nie tak'), 'error')),
+              }]);
+            }}
+          >
+            <SegmentedControl
+              tabs
+              fill
+              size="sm"
+              ariaLabel={tr('Czaty')}
+              value={tab}
+              onChange={(next) => {
+                kept.current = new Set();
+                setTab(next);
               }}
-            >
-              <SegmentedControl
-                tabs
-                fill
-                size="sm"
-                ariaLabel={tr('Czaty')}
-                value={tab}
-                onChange={(next) => {
-                  kept.current = new Set();
-                  setTab(next);
-                }}
-                options={[
-                  { value: 'all', label: tr('Wszystkie'), testId: 'list-tab-all' },
-                  { value: 'unread', label: tr('Nieprzeczytane'), badge: unread.length > 0 ? unread.length : undefined, testId: 'list-tab-unread' },
-                ]}
-              />
-            </div>
-          )}
-        </>
-      )}
-      {indexState === 'failed' && (
-        <Problem className="agent-list__problem" testId="agent-list-failed" action={{ label: tr('Spróbuj ponownie'), onClick: () => void initThreadIndex().catch(() => undefined) }}>
-          {tr('Nie udało się wczytać czatów')}
-        </Problem>
-      )}
-      {isAll && (rows.length > 0 || isMaking) && (
-        <PanelList role="tree" ariaLabel={tr('Agenci')} flows>
-          {isMaking && <NewAgentRow now={now} onClick={() => openNewAgent(activeProjectId)} />}
-          {agentRows}
-        </PanelList>
-      )}
-      {isAll && rows.length > 0 && <div {...drag.end} className={cx('list-drop-space', drag.end.className)} data-testid="list-drop-space" aria-hidden="true" />}
-      <span className="sr-only" role="status" data-testid="list-moved">{movedTo()}</span>
-      {isSearch && rows.length > 0 && <PanelList role="tree" ariaLabel={tr('Agenci')} flows>{agentRows}</PanelList>}
-      {!isSearch && inTab.length > 0 && (
-        <PanelList role="tree" ariaLabel={tr('Nieprzeczytane')} flows>
-          {inTab.map((thread) => <ChatRow key={thread.id} thread={thread} hasTitle={inTab.some((t) => t !== thread && t.agentRef === thread.agentRef)} threads={threads} question={needs.questions.get(thread.id)} project={projectName(thread.projectId)} now={now} />)}
-        </PanelList>
-      )}
-      {isSearch && rows.length === 0 && <EmptyState title={tr('Brak wyników')} />}
-      {!isSearch && tab === 'unread' && inTab.length === 0 && <EmptyState title={tr('Wszystko przeczytane')} />}
-      {isAll && isSlow && <div className="agent-list__reading"><Skeleton height={36} /><Skeleton height={36} /><Skeleton height={36} /></div>}
-    </div>
+              options={[
+                { value: 'all', label: tr('Wszystkie'), testId: 'list-tab-all' },
+                { value: 'unread', label: tr('Nieprzeczytane'), badge: unread.length > 0 ? unread.length : undefined, testId: 'list-tab-unread' },
+              ]}
+            />
+          </div>
+        )}
+        {indexState === 'failed' && (
+          <Problem className="agent-list__problem" testId="agent-list-failed" action={{ label: tr('Spróbuj ponownie'), onClick: () => void initThreadIndex().catch(() => undefined) }}>
+            {tr('Nie udało się wczytać czatów')}
+          </Problem>
+        )}
+        {isAll && (rows.length > 0 || isMaking) && (
+          <PanelList role="tree" ariaLabel={tr('Agenci')} flows>
+            {isMaking && <NewAgentRow now={now} onClick={() => openNewAgent(activeProjectId)} />}
+            {agentRows}
+          </PanelList>
+        )}
+        {isAll && rows.length > 0 && <div {...drag.end} className={cx('list-drop-space', drag.end.className)} data-testid="list-drop-space" aria-hidden="true" />}
+        <span className="sr-only" role="status" data-testid="list-moved">{movedTo()}</span>
+        {isSearch && rows.length > 0 && <PanelList role="tree" ariaLabel={tr('Agenci')} flows>{agentRows}</PanelList>}
+        {!isSearch && inTab.length > 0 && (
+          <PanelList role="tree" ariaLabel={tr('Nieprzeczytane')} flows>
+            {inTab.map((thread) => <ChatRow key={thread.id} thread={thread} hasTitle={inTab.some((t) => t !== thread && t.agentRef === thread.agentRef)} threads={threads} question={needs.questions.get(thread.id)} project={projectName(thread.projectId)} now={now} />)}
+          </PanelList>
+        )}
+        {isSearch && rows.length === 0 && <EmptyState title={tr('Brak wyników')} />}
+        {!isSearch && tab === 'unread' && inTab.length === 0 && <EmptyState title={tr('Wszystko przeczytane')} />}
+        {isAll && isSlow && <div className="agent-list__reading"><Skeleton height={36} /><Skeleton height={36} /><Skeleton height={36} /></div>}
+      </div>
+    </>
   );
 }
 
 export function AgentList() {
-  const { tr } = useI18n();
   const activeProjectId = useStore((st) => st.s.activeProjectId);
   return (
     <div className="sidebar-content agent-list" data-testid="agent-list">
       {/* Without a project the middle asks for a folder. */}
-      {activeProjectId !== null && (
-        <>
-          <MakeButton label={tr('Nowy agent')} testId="list-new-agent" onClick={() => openNewAgent(activeProjectId)} />
-          <AllAgents activeProjectId={activeProjectId} />
-        </>
-      )}
+      {activeProjectId !== null && <AllAgents activeProjectId={activeProjectId} />}
     </div>
   );
 }
