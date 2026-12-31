@@ -1,15 +1,14 @@
-/** What the user put on a message: the pin and the reaction under it, and the line above the one the chat is unread from. */
+/** What the user put on a message: the pin and the reaction under it. */
 import { useContext } from 'react';
 import { useI18n } from '../../i18n';
 import { Icon } from '../../ui/Icon';
 import { IconButton } from '../../ui/IconButton';
 import { CompactChat } from '../cards/threadContext';
-import { useThread } from '../threadIndex';
 import { changeMark, useThreadMarks } from './marks';
 import { REACTION_LOOKS } from './reactions';
 import './message.css';
 
-interface MarksProps {
+export interface MarksProps {
   threadId: string;
   itemId: string;
   /** The words of the user, which stand at the right. */
@@ -39,10 +38,4 @@ function Marks({ threadId, itemId, isOwn }: MarksProps) {
 /** The small chat has no room for them. */
 export function MessageMarks(props: MarksProps) {
   return useContext(CompactChat) || !props.threadId ? null : <Marks {...props} />;
-}
-
-export function UnreadLine({ threadId, itemId }: { threadId: string; itemId: string }) {
-  const { tr } = useI18n();
-  if (useThread(threadId)?.unreadFrom !== itemId) return null;
-  return <div className="chat-unread-line" role="separator" aria-label={tr('Nieprzeczytane od tego miejsca')} data-testid="chat-unread-line"><span>{tr('Nieprzeczytane od tego miejsca')}</span></div>;
 }

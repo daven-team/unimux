@@ -12,6 +12,7 @@ import { variableRowWindow, type VariableRowWindow } from '../../../shared/virtu
 import { useI18n } from '../i18n';
 import { Button } from '../ui/Button';
 import { Spinner } from '../ui/Spinner';
+import { chatHost } from './chatHost';
 import { estimateRowHeight, RowHeightCache } from './rowHeights';
 import { anchorAfterPrepend, anchorAt, appendedRows, findRow, foldedTurns, followDecision, followsAfterScroll, isAtBottom, placeIn, pxToEnd, rowsInView, stillUnseen, type ScrollAnchor } from './scrollFollow';
 import { HelpersRow } from './cards/HelpersRow';
@@ -20,7 +21,6 @@ import { RowThread } from './cards/threadContext';
 import { useHelpers, withHelpers } from './helpers';
 import { LiveLine } from './LiveLine';
 import { LooseRequests } from './cards/LooseRequests';
-import { useRevealed } from './message/reveal';
 import { StartingMessage } from './StartingMessage';
 import { isSameRow, isTailFull, liveSteps, MAX_HELD_ITEMS, rowsOf, type ChatRow, type ThreadModel } from './threadModel';
 import { useThreadModel } from './threadStore';
@@ -273,7 +273,7 @@ function ThreadRows({ threadId, renderRow }: MessageListProps) {
   });
 
   /** Behind the layout above, which would go to the end again: the next one scrolls to the row the user jumped to. */
-  const revealed = useRevealed(threadId);
+  const revealed = chatHost().useRevealed?.(threadId) ?? null;
   const shownReveal = useRef(revealed);
   useLayoutEffect(() => {
     if (!revealed || revealed === shownReveal.current) return;

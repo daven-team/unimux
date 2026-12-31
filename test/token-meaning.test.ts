@@ -49,6 +49,7 @@ describe('what must not disappear in one of the themes', () => {
     expect(filled.length).toBeGreaterThan(15);
     // Their words are never muted, or the row under them has it already.
     expect(filled.filter((r) => !isMade(r.body)).map((r) => `${r.file} ${r.selector}`).sort()).toEqual([
+      'agent/messageList.css .chat-list__row.is-revealed::before',
       'catalog/facePicker.css .face-picker .face-picker__option.is-chosen',
       'components/sftp/sftp.css .sftp-list:focus .sftp-row.on',
       'ui/PictureChoice.css .ui-picture-choice__option.is-chosen, .ui-picture-choice__option.is-chosen:hover:not(:disabled)',
@@ -57,6 +58,9 @@ describe('what must not disappear in one of the themes', () => {
       'ui/SegmentedControl.css .ui-segmented__option:hover:not(:disabled), .ui-segmented__option.is-hover',
       'ui/WorkHead.css .ui-work-head__step.is-link:hover, .ui-work-head__step.is-link.is-hover',
     ]);
+  });
+  it('makes them stronger in the message the user jumped to, whose fill has no words of its own', () => {
+    expect(rule('agent/messageList.css', '.chat-list__row.is-revealed')).toContain('--text-muted: var(--text-secondary); --focus-line: var(--text-secondary)');
   });
   it('gives every card a line: in light the page has the same white', () => {
     const cards = rules.filter((r) => /background(-color)?: var\(--surface-card\)/.test(r.body) && /border-radius/.test(r.body) && !/border(-color)?: (?!0|transparent)/.test(r.body));
