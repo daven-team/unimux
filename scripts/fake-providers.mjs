@@ -4,10 +4,10 @@
 //   import { fakeProvidersDir } from './fake-providers.mjs';
 //   await launchApp({ extraEnv: { MC_FAKE_PROVIDERS: await fakeProvidersDir() } });
 //
-// Missing binaries and ones older than the crate start a build.
+// Missing binaries and ones older than the crate start a build. With MC_APP_BINARY those beside that build are used.
 import { spawn } from 'node:child_process';
 import { existsSync, readdirSync, statSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 
 const root = resolve(import.meta.dirname, '..');
 const TARGET = 'src-tauri/target/check';
@@ -39,6 +39,8 @@ function build() {
 
 /** The folder with every fake provider CLI, built when one is missing or old. */
 export async function fakeProvidersDir() {
+  const beside = process.env.MC_APP_BINARY && dirname(resolve(process.env.MC_APP_BINARY));
+  if (beside && !missing(beside).length) return beside;
   const dir = join(root, TARGET, 'release');
   // Cargo leaves a binary alone that a change does not concern, so one that is older after the build is right.
   if (missing(dir, changedAt()).length) await build();

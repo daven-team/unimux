@@ -893,7 +893,7 @@ async fn files_it_does_not_understand_stay_as_they_are() {
     let file = dir.path().join(format!("{id}.json"));
     let mut newer: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
     std::fs::write(dir.path().join("renamed.json"), newer.to_string()).unwrap();
-    newer["version"] = json!(2);
+    newer["version"] = json!(3);
     std::fs::write(&file, newer.to_string()).unwrap();
     std::fs::write(dir.path().join("broken.json"), "{").unwrap();
     let (r2, _) = runner_in(dir.path());
@@ -910,10 +910,10 @@ async fn a_run_of_a_newer_unimux_is_shown_read_only() {
     let file = |id: &str| dir.path().join(format!("{id}.json"));
     // One step kind and one status this version does not know.
     let steps = json!([{ "kind": "teleport", "id": "t" }]);
-    let open = json!({ "version": 2, "runId": "open", "workflowId": "w", "projectId": "p", "steps": steps, "status": "dreaming", "startedAt": 7 });
+    let open = json!({ "version": 3, "runId": "open", "workflowId": "w", "projectId": "p", "steps": steps, "status": "dreaming", "startedAt": 7 });
     std::fs::write(file("open"), open.to_string()).unwrap();
     let mut ended =
-        json!({ "version": 2, "runId": "ended", "workflowId": "other", "status": "completed", "startedAt": 5, "endedAt": 6 });
+        json!({ "version": 3, "runId": "ended", "workflowId": "other", "status": "completed", "startedAt": 5, "endedAt": 6 });
     std::fs::write(file("ended"), ended.to_string()).unwrap();
     let (r, d) = runner_in(dir.path());
     r.resume_all().await;
@@ -1017,6 +1017,27 @@ async fn a_finished_run_that_cannot_be_saved_does_not_go_on_after_a_restart() {
     let (r2, d2) = runner_in(dir.path());
     r2.resume_all().await;
     assert_eq!((d2.prompts().len(), r2.runs(None).len()), (0, 0));
+}
+
+/// 1.3.0 goes on with every open run of version 1, and with a try it would do the steps after it.
+#[tokio::test]
+async fn only_an_open_try_of_one_step_is_not_for_1_3_0() {
+    let dir = tempfile::tempdir().unwrap();
+    let (r, _) = runner_in(dir.path());
+    let version = |id: &str| {
+        let saved: Value = serde_json::from_slice(&std::fs::read(dir.path().join(format!("{id}.json"))).unwrap()).unwrap();
+        saved["version"].clone()
+    };
+    let wf = wf(vec![prompt("p", "First.", ""), prompt("q", "Last.", "")]);
+    let id = try_step(&r, &wf, "p", &[]).await.run_id;
+    assert_eq!(version(&id), 2);
+    let (r2, d2) = runner_in(dir.path());
+    r2.resume_all().await;
+    assert_eq!(d2.prompts().len(), 1, "this version goes on with it");
+    r2.turn_finished(&id, "p", None, true).await;
+    assert_eq!((r2.run(&id).unwrap().status, version(&id)), (RunState::Completed, json!(1)));
+    let whole = r2.start(&wf, vars(&[])).await.unwrap();
+    assert_eq!(version(&whole), 1);
 }
 
 fn fork(id: &str, expr: &str, then_steps: Vec<Step>, else_steps: Vec<Step>) -> Step {

@@ -6,6 +6,8 @@
 //! `threads.json.bak` is the last version that was read whole. It is never read back by itself: after a damaged file it is
 //! kept as `threads.json.unreadable-<ms>.last-good`, for the user to put back.
 //!
+//! `threads.newer.json` has what 1.3.0 drops of a thread ([`unimux_core::newer_fields`]).
+//!
 //! A `threads.json` that is gone while files of threads are there leaves an empty `threads.json.unreadable-<ms>.gone`, so that
 //! the later starts know of it too. It goes once the index knows every thread with files again.
 use std::collections::{BTreeMap, HashSet};
@@ -17,8 +19,9 @@ use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Map, Value};
 use unimux_core::atomic_write::{AtomicWriteOptions, atomic_write};
+use unimux_core::newer_fields;
 
 use super::{ChatDirs, has_files_of_unknown, is_live, retry_transient};
 use crate::ids::ThreadId;
@@ -280,17 +283,20 @@ impl Inner {
             set_aside(&self.path, false)?;
             self.original_unsaved.store(false, Ordering::Release);
         }
-        let bytes = {
+        let (bytes, newer) = {
             let threads = self.threads.lock();
             let mut list: Vec<&ChatThread> = threads.values().collect();
             list.sort_by(|a, b| b.updated_at.cmp(&a.updated_at).then_with(|| a.id.cmp(&b.id)));
             let mains_settled = self.mains_settled.load(Ordering::Acquire);
-            serde_json::to_vec_pretty(&IndexFileOut { version: INDEX_VERSION, threads: list, mains_settled })
-                .map_err(io::Error::other)?
+            let newer: Vec<_> = list.iter().map(|t| (t.id.0.clone(), newer_of(t))).collect();
+            let bytes = serde_json::to_vec_pretty(&IndexFileOut { version: INDEX_VERSION, threads: list, mains_settled })
+                .map_err(io::Error::other)?;
+            (bytes, newer)
         };
         if let Some(parent) = self.path.parent() {
             std::fs::create_dir_all(parent)?;
         }
+        newer_fields::keep(&self.path, newer.into_iter())?;
         atomic_write(&self.path, &bytes, &AtomicWriteOptions::default())?;
         let mut bak_due = self.bak_due.lock();
         if bak_due.is_some_and(|due| Instant::now() >= due) {
@@ -299,6 +305,13 @@ impl Inner {
         }
         Ok(())
     }
+}
+
+/// What has to come back after 1.3.0 saved the list. Not that it waited for a free session: the user saw its message lie there.
+fn newer_of(thread: &ChatThread) -> Map<String, Value> {
+    let flags = [("isMain", thread.is_main), ("adopted", thread.adopted)].into_iter().filter(|(_, is)| *is);
+    let group = thread.account_group.iter().map(|group| ("accountGroup".to_string(), Value::from(group.as_str())));
+    flags.map(|(name, is)| (name.to_string(), Value::from(is))).chain(group).collect()
 }
 
 /// `<file>.bak`, the last version of the index that was read whole.
@@ -381,9 +394,10 @@ fn read_index(dirs: &ChatDirs, path: &Path) -> Loaded {
         return damaged(BTreeMap::new(), false);
     };
     let version_ok = file.get("version").and_then(Value::as_u64).is_some_and(|v| (1..=INDEX_VERSION).contains(&v));
-    let Some(Value::Array(entries)) = file.remove("threads").filter(|_| version_ok) else {
+    let Some(Value::Array(mut entries)) = file.remove("threads").filter(|_| version_ok) else {
         return damaged(BTreeMap::new(), false);
     };
+    newer_fields::put_back(path, &mut entries);
     let mains_settled = file.get("mainsSettled") == Some(&Value::Bool(true));
     let mut threads = BTreeMap::new();
     let mut partial = false;

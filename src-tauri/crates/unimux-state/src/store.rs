@@ -16,6 +16,7 @@ use unimux_core::js_json::{parse, stringify};
 use unimux_core::json_file::{backup_path, copy_aside_from, newest_backup};
 
 use crate::normalize::{Normalizer, Platform};
+use crate::older;
 
 pub const FILE: &str = "state.json";
 /// The .bak copy is refreshed by a save at most this often.
@@ -92,7 +93,8 @@ fn read_state(path: &Path, platform: Platform, normalizer: &dyn Normalizer, seam
     match parse(text) {
         // A panic of the normalizer counts like a throw of normalizeState in 1.1.4: the file is corrupt, the .bak or the
         // default state is used, and the app starts instead of failing on every launch.
-        Ok(raw) => {
+        Ok(mut raw) => {
+            older::restore(&mut raw);
             let saved = listed_ids(&raw);
             match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| normalizer.normalize(raw, platform))) {
                 Ok(Some(state)) => {
@@ -293,9 +295,9 @@ pub fn load_saved_state(
     }
 }
 
-/// The text written to state.json: compact `JSON.stringify(state)`.
+/// The text written to state.json: compact `JSON.stringify(state)`, with the copy for older versions ([`older`]).
 pub fn serialize_state(state: &Value) -> String {
-    stringify(state)
+    older::with_copy(state).map_or_else(|| stringify(state), |state| stringify(&state))
 }
 
 pub fn write_state_now(dir: &Path, state: &Value) -> io::Result<()> {
@@ -902,5 +904,19 @@ mod tests {
         assert_eq!(fs::read_to_string(dir.path().join(FILE)).unwrap(), r#"{"version":1,"projects":[],"n":1}"#);
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
         saver.stop();
+    }
+
+    #[test]
+    fn a_key_that_an_older_version_dropped_is_read_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut state = crate::StateNormalizer.default_state(Platform::Win32);
+        state["settings"]["shortcuts"] = serde_json::json!({ "quick.ask": "Ctrl+Shift+J" });
+        write_state_now(dir.path(), &state).unwrap();
+        let mut saved: Value = serde_json::from_slice(&fs::read(dir.path().join(FILE)).unwrap()).unwrap();
+        saved["settings"]["shortcuts"] = serde_json::json!({});
+        fs::write(dir.path().join(FILE), saved.to_string()).unwrap();
+        let read = load_state(dir.path(), Platform::Win32, &crate::StateNormalizer, &LoadOptions::default()).unwrap();
+        assert_eq!(read["settings"]["shortcuts"]["quick.ask"], "Ctrl+Shift+J");
+        assert!(read.get("newer").is_none(), "the copy is for the file only");
     }
 }
