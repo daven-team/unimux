@@ -49,6 +49,7 @@ use crate::orchestration::worktrees::{HelperKind, helper_worktree};
 use crate::providers::{ProviderService, descriptor_of};
 
 mod send;
+mod team;
 
 const DEFAULT_PROVIDER: &str = "claude";
 const NOTHING: &str = "Give at least one field to change.";
@@ -71,7 +72,11 @@ const MAX_STARTERS: usize = 3;
 const MAX_STARTER: usize = 160;
 pub(super) const FULL_ACCESS: &str = "Full access can only be given by the user.";
 
-pub async fn run(bridge: Arc<AppBridge>, call: AppCall) -> Result<Value, OpError> {
+pub async fn run(bridge: Arc<AppBridge>, mut call: AppCall) -> Result<Value, OpError> {
+    if matches!(call.action.as_str(), "create" | "update") && arg(&call, "projectId").is_some_and(|id| !id.is_empty()) {
+        // The file names the project itself, not "current".
+        call.args["projectId"] = json!(project_arg(&bridge, &call).await?.ok_or_else(|| OpError::message(NO_PROJECT))?);
+    }
     let agent = arg(&call, "agentRef").unwrap_or_default();
     match call.action.as_str() {
         "list" => {
@@ -83,6 +88,7 @@ pub async fn run(bridge: Arc<AppBridge>, call: AppCall) -> Result<Value, OpError
         "read" => Ok(whole(&read(&bridge, agent).await?)),
         "create" => create(&bridge, &call).await,
         "update" => update(&bridge, &call, agent).await,
+        "team" => team::create(&bridge, &call).await,
         "delete" => {
             let entry = deletable(&bridge, agent).await?;
             checked(&bridge, bridge.core("catalog:remove", vec![json!(agent), json!(entry.hash)]).await?, agent)?;
@@ -104,6 +110,10 @@ pub async fn describe(bridge: &AppBridge, call: &AppCall, text: ConfirmText) -> 
     let target = match call.action.as_str() {
         "update" | "send" => named(bridge, &read(bridge, agent).await?),
         "delete" => named(bridge, &deletable(bridge, agent).await?),
+        "team" => {
+            team::check(call)?;
+            arg(call, "name").unwrap_or_default().to_string()
+        }
         "start" => {
             let entry = read(bridge, agent).await?;
             let caller = caller_of(bridge, &call.cell).await.ok_or_else(|| OpError::message(GONE))?;
@@ -285,7 +295,9 @@ fn whole(entry: &AgentEntry) -> Value {
     if let Some(u) = &entry.shown_fields() {
         view["skills"] = json!(u.skills);
         view["mcpServers"] = json!(u.mcp_servers);
-        for (key, value) in [("title", &u.title), ("icon", &u.icon), ("color", &u.color)] {
+        for (key, value) in
+            [("title", &u.title), ("icon", &u.icon), ("color", &u.color), ("effort", &u.effort), ("projectId", &u.project)]
+        {
             if let Some(value) = value {
                 view[key] = json!(value);
             }
@@ -327,15 +339,22 @@ fn with_fields(mut def: AgentDefinition, call: &AppCall) -> AgentDefinition {
     if let Some(servers) = names(call, "mcpServers") {
         u.mcp_servers = servers;
     }
-    for (key, own) in
-        [("displayName", &mut u.display_name), ("title", &mut u.title), ("icon", &mut u.icon), ("color", &mut u.color)]
-    {
+    for (key, own) in [
+        ("displayName", &mut u.display_name),
+        ("title", &mut u.title),
+        ("icon", &mut u.icon),
+        ("color", &mut u.color),
+        ("projectId", &mut u.project),
+    ] {
         if let Some(value) = field(call, key) {
             *own = value;
         }
     }
     if let Some(starters) = names(call, "starters") {
         u.starters = starters;
+    }
+    if let Some(effort) = field(call, "effort") {
+        u.effort = effort.map(|effort| effort.to_ascii_lowercase());
     }
     let provider = u.provider.clone().unwrap_or_else(|| DEFAULT_PROVIDER.into());
     if provider != before {

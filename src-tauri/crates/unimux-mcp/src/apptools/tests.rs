@@ -88,7 +88,7 @@ fn every_action_is_unique_and_documented_by_its_group() {
                     let json_type = |k: &super::FieldKind| match k {
                         super::FieldKind::Int => "integer",
                         super::FieldKind::Bool => "boolean",
-                        super::FieldKind::Strings | super::FieldKind::Questions => "array",
+                        super::FieldKind::Strings | super::FieldKind::Questions | super::FieldKind::Objects => "array",
                         super::FieldKind::Json => "object",
                         _ => "string",
                     };
@@ -107,6 +107,7 @@ fn every_action_is_unique_and_documented_by_its_group() {
     let gate = |g: &str, a: &str| super::find(g, a).unwrap().gate;
     assert_eq!(gate("ssh", "installKey"), Gate::AlwaysConfirm);
     assert_eq!(gate("agents", "delete"), Gate::AlwaysConfirm);
+    assert_eq!(gate("agents", "team"), Gate::AlwaysConfirm);
     // What runs later without the user.
     for (g, a) in [("routines", "create"), ("routines", "update"), ("routines", "delete"), ("workflows", "create")] {
         assert_eq!(gate(g, a), Gate::AlwaysConfirm, "{g}.{a}");
@@ -582,7 +583,7 @@ fn every_action_is_held_by_a_pause_or_not() {
         ("library", "list read create update delete"),
         ("skills", "list read create update disable enable delete"),
         ("mcpServers", "list test enable disable requestAdd"),
-        ("agents", "list read create update delete stop status"),
+        ("agents", "list read create update team delete stop status"),
         ("dashboard", "list add update move resize remove setRefresh pages"),
         ("routines", "list create update delete"),
         ("workflows", "list status create"),
