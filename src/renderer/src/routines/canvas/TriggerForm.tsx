@@ -185,6 +185,12 @@ export function TriggerForm({ flow, routines, errorOf }: { flow: Flow; routines:
           </Field>
         )}
       </div>
+      {/* Above the address of a webhook, which is long. */}
+      {clock && (
+        <Field label={tr('Włączona')} inline>
+          <Switch checked={isOn} label={tr('Włączona')} testId="workflow-trigger-on" onChange={(on) => void turn(on)} />
+        </Field>
+      )}
       {clock && !isHook && <ClockFields clock={clock} flow={flow} />}
       {clock && isHook && (
         <>
@@ -193,14 +199,12 @@ export function TriggerForm({ flow, routines, errorOf }: { flow: Flow; routines:
         </>
       )}
       {missing.length > 0 && <p className="automation-quiet" data-testid="workflow-missing">{tr('Przy samodzielnym starcie nikt nie poda: {names}.', { names: missing.join(', ') })}</p>}
-      {startsItself && (clock
-        ? <Switch checked={isOn} label={tr('Włączona')} testId="workflow-trigger-on" onChange={(on) => void turn(on)} />
-        : !isOn && (
-          <div className="flow-trigger__off">
-            <p className="automation-quiet">{tr('Sama nie ruszy, dopóki jej nie włączysz.')}</p>
-            <Button size="sm" testId="workflow-trigger-on" onClick={() => void turn(true)}>{tr('Włącz')}</Button>
-          </div>
-        ))}
+      {startsItself && !clock && !isOn && (
+        <div className="flow-trigger__off">
+          <p className="automation-quiet">{tr('Sama nie ruszy, dopóki jej nie włączysz.')}</p>
+          <Button size="sm" testId="workflow-trigger-on" onClick={() => void turn(true)}>{tr('Włącz')}</Button>
+        </div>
+      )}
       <FormMore changed={doc.inProjectFolder || doc.inputs !== ''} testId="workflow-more">
         {doc.trigger === 'manual' && (
           <Field label={tr('Zmienne na start (opcjonalne)')} hint={found.length > 0 ? tr('Z kroków: {names}', { names: found.join(', ') }) : tr('Nazwy po przecinku. O wartości zapytamy przy uruchomieniu.')}>
