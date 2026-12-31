@@ -94,7 +94,12 @@ async function editor(run) {
   await ui.see(tid('workflow-editor'), 'the list of the steps');
   await ui.click(tid('flow-rename'));
   await ui.fill('workflow-name', NAME);
-  await run.page.evaluate(`(document.querySelector(${js(tid('workflow-name'))}).blur(), true)`);
+  await run.page.evaluate(`(() => {
+    const box = document.querySelector(${js(tid('workflow-name'))});
+    const field = box.matches('input') ? box : box.querySelector('input');
+    return field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })), true;
+  })()`);
+  await waitFor(run.page, `document.querySelector(${js(tid('flow-rename'))})?.textContent === ${js(NAME)}`, 5000, 'the new name');
   // The first step is there.
   await ui.see(tid('workflow-template'), 'the form of the first step');
   await ui.choose('workflow-agent', 'builtin:claude');
