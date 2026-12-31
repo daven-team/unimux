@@ -13,7 +13,7 @@ const load = (path: string) => import(/* @vite-ignore */ src + path);
 let React: any; let Page: any; let ContextMenuHost: any; let store: any; let ui: any; let frame: any; let index: any; let directory: any; let content: any; let box: any;
 let tell!: (change: object) => void;
 let mounted: Mounted;
-const start = vi.fn(); const removeForGood = vi.fn(); const interrupt = vi.fn(); const archive = vi.fn();
+const start = vi.fn(); const removalFacts = vi.fn(); const removeForGood = vi.fn(); const interrupt = vi.fn(); const archive = vi.fn();
 
 const thread = (id: string, over: object = {}) => ({
   id, agentRef: 'unimux:rev', projectId: 'p', cwd: 'C:/p', title: id, titleSource: 'auto', provider: 'claude', status: 'idle', createdAt: 1, updatedAt: 1, archived: false, unread: 0, needsYou: false, ...over,
@@ -39,7 +39,7 @@ beforeAll(async () => {
       platform: 'win32', on: (channel: string, heard: typeof tell) => { if (channel === 'chat:threads') tell = heard; return () => undefined; }, applyStateEdit: () => new Promise(() => undefined),
       catalog: { list: async () => [] }, features: async () => ({ agentMode: true }), providers: { list: async () => [], secretNames: async () => [] }, skills: { list: async () => [] }, git: { branches: async () => ({ ok: false }) },
       chat: {
-        start, removeForGood, interrupt, archive, visible: vi.fn(), folderToTrust: async () => null, list: async () => [], channels: { list: async () => [] },
+        start, removalFacts, removeForGood, interrupt, archive, visible: vi.fn(), folderToTrust: async () => null, list: async () => [], channels: { list: async () => [] },
         read: async (id: string) => ({ ok: true, page: { threadId: id, events: [], cursor: null, hasOlder: false, wireSeq: 0 } }), media: { removed: async () => ({ ok: true, removed: {} }) },
       },
     },
@@ -124,11 +124,17 @@ describe('the page of all threads', () => {
 
   it('takes the work back while the agent used no tool, and puts the text into the field again', async () => {
     const first = await give('one');
-    removeForGood.mockResolvedValueOnce({ ok: false, code: 'refused' });
+    removalFacts.mockResolvedValue({ ok: true, facts: { plan: 'plan-1' } });
+    removeForGood.mockResolvedValueOnce({ ok: true, answer: { left: [] } });
     await click('threads-given-undo');
     expect(field().value).toBe('one');
     expect(q('threads-given').textContent).toBe('');
-    expect([removeForGood.mock.calls, interrupt.mock.calls, archive.mock.calls]).toEqual([[[{ threadId: first.threadId }]], [[first.threadId]], [[first.threadId, true]]]);
+    expect([removeForGood.mock.calls, interrupt.mock.calls, archive.mock.calls]).toEqual([[[{ threadId: first.threadId }, { plan: 'plan-1', keepChats: false }]], [[first.threadId]], []]);
+    // More came to it than was there: nothing goes that nobody was told of.
+    const changed = await give('more');
+    removeForGood.mockResolvedValueOnce({ ok: true, answer: { changed: { plan: 'plan-2' } } });
+    await click('threads-given-undo');
+    expect([removeForGood.mock.calls.length, archive.mock.calls]).toEqual([2, [[changed.threadId, true]]]);
     const { threadId } = await give('two');
     await act(async () => { chatWire().push({ seq: 1, threads: [{ threadId, events: [{ type: 'itemStarted', item: { id: 'i', turnId: 't', startedAt: 1, kind: 'command', command: 'ls' } as never }] }] }); });
     expect(q('threads-given-undo')).toBeNull();

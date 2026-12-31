@@ -259,13 +259,15 @@ export type DeskChatTarget = Extract<NoticeTarget, { kind: 'thread' | 'newChat' 
 /** The window of the desktop the small chat lies in. */
 export type DeskChatHost = 'dock' | 'island';
 
-/** What the small chat is to show, and where. The same four are sent with `desk:chatOpen`. */
+/** What the small chat is to show, and where. The same five are sent with `desk:chatOpen`. */
 export interface DeskChatOpen {
   target: DeskChatTarget;
   at: DeskChatHost;
   pinned: boolean;
   /** The number of this opening: the page says it with everything it says of itself. */
   asked: number;
+  /** The key that works in every program opened it: only a field to ask in, until something is asked. */
+  quick: boolean;
 }
 
 /** What the small chat says of itself; its window closes by a click elsewhere only while nothing holds it. */
@@ -276,6 +278,8 @@ export interface DeskChatSays {
   pinned: boolean;
   /** Something typed was not sent, or a message is on its way. */
   busy: boolean;
+  /** Only the field stands there and is so high, in CSS pixels; without it the page needs all the room there is. */
+  tall?: number;
 }
 
 /** How far the user came with the questions of an agent (`QuestionsDraft` of agent/questionDraft.ts). */
@@ -340,6 +344,8 @@ export interface DeskApi {
   takeHandover(): Promise<DeskHandover[]>;
   /** Hides a dock that is on the screen and brings one that is not; `noChats`: it comes with the first chat. */
   toggleDock(): Promise<'shown' | 'hidden' | 'noChats'>;
+  /** Whether another program has the key of the quick question. */
+  isQuickKeyTaken(): Promise<boolean>;
 }
 
 // ---- between Rust and the pages of the dock and the island ----

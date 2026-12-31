@@ -18,7 +18,8 @@ use crate::routines::agreed;
 use crate::routines::deps::follow_cell;
 use crate::routines::starts::StartedRun;
 use crate::routines::tests::{
-    Lab, NoDeps, NoSession, agent_target, context, invoke, lab, lab_over, lab_with, roomy_lab, router, saved, untrusting_lab,
+    Lab, NoDeps, NoSession, agent_target, context, invoke, lab, lab_over, lab_with, roomy_lab, router, saved, says,
+    untrusting_lab,
 };
 
 /// Its notifications are only recorded.
@@ -728,7 +729,7 @@ async fn a_routine_and_a_step_start_an_agent_with_the_effort_of_its_file() {
     };
     let of_the_file = (Some("opus".to_string()), Some("high".to_string()));
 
-    factory.push_turn(vec![ScriptStep::EndTurn(TurnStatus::Completed)]);
+    factory.push_turn(vec![says(), ScriptStep::EndTurn(TurnStatus::Completed)]);
     let routine = saved(&lab.service, json!({ "kind": "agent", "agentRef": "unimux:worker", "projectId": "p" }));
     lab.service.engine.run_now(&routine.id).await.unwrap();
     lab.status(&routine, RunStatus::Completed).await;

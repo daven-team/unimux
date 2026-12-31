@@ -13,6 +13,7 @@
 //!   [`native_win`] what Windows says about the desktop.
 //! - [`chat_window`] is the small chat, an ordinary window that lies in the shape of the dock or the island; [`small_chat`]
 //!   opens and closes it, [`lay`] shows and moves it with its host, `chat_state` is all it knows of the app.
+//! - [`quick_key`] holds the key that opens the small chat over any program, with only a field in it.
 //! - [`store`] is `<data>/desk.json`.
 //!
 //! On macOS there are no such windows: the store and the commands work, the rest answers "not available".
@@ -54,6 +55,8 @@ mod place;
 pub mod popups;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod presence;
+#[cfg_attr(not(windows), allow(dead_code))]
+pub mod quick_key;
 #[cfg(windows)]
 mod reader;
 pub mod service;

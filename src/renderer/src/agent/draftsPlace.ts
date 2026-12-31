@@ -13,3 +13,6 @@ export const OTHER_DRAFTS_KEY = isSmall ? MAIN_DRAFTS : SMALL_DRAFTS;
 
 /** The answers to questions of agents that did not go out yet, of the small chat alone. */
 export const SMALL_ANSWERS = 'unimux.questionDrafts.small';
+
+/** Whom the user asks with the quick question. */
+export const QUICK_AGENT = 'unimux.quickAgent';

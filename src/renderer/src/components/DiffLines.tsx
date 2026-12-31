@@ -14,12 +14,12 @@ import './gitPanel.css';
  * The lines of a unified diff, the first `first` of them until `showMore`: thousands at once would block the window. With
  * `whole` (a change that waits for the user) every line can be reached, a part at a time.
  */
-export function useUnifiedDiff(text: string, first: number, whole = false) {
+export function useUnifiedDiff(text: string, first: number, whole = false, step = GIT_DIFF_LINES) {
   const [limit, setLimit] = useState(first);
   const { lines, cut } = useMemo(() => parseUnifiedDiff(text, whole ? Infinity : GIT_DIFF_LINES), [text, whole]);
   const width = useMemo(() => String(lines.reduce((max, l) => Math.max(max, l.oldNo ?? 0, l.newNo ?? 0), 1)).length, [lines]);
   const shown = useMemo(() => lines.slice(0, limit), [lines, limit]);
-  return { shown, width, total: lines.length, more: shown.length < lines.length, cut, showMore: () => setLimit(limit + GIT_DIFF_LINES) };
+  return { shown, width, total: lines.length, more: shown.length < lines.length, cut, showMore: () => setLimit(limit + step) };
 }
 
 /** The lines of a block, which a file tab lays out only near the view (gitPanel.css). A diff no longer than one has none. */

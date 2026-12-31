@@ -229,6 +229,14 @@ impl ThreadIndex {
         self.inner.flush()
     }
 
+    /// [`ThreadIndex::flush`] with the `.bak` too, which else still tells of a thread that was removed for good.
+    pub fn flush_all(&self) -> io::Result<()> {
+        if let Some(due) = self.inner.bak_due.lock().as_mut() {
+            *due = Instant::now();
+        }
+        self.inner.flush()
+    }
+
     /// Saves within `SAVE_DEBOUNCE`; changes made meanwhile ride along with the pending save. Outside a tokio runtime the
     /// index is written at once.
     pub fn schedule_save(&self) {

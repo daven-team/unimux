@@ -2,7 +2,7 @@ use futures::FutureExt;
 use futures::future::BoxFuture;
 use serde_json::json;
 use unimux_chat::notices::FOLDER_UNTRUSTED;
-use unimux_chat::testing::{FakeDeps, ScriptStep, ScriptedFactory};
+use unimux_chat::testing::{FakeDeps, ScriptStep, ScriptedFactory, agent_message_local};
 use unimux_chat::{
     AdapterCaps, AdapterContext, AdapterFactory, ApprovalDecision, ChatError, ChatErrorCode, ChatService, EventSink, FailKind,
     FolderTrust, LimitWindow, ProviderAdapter, QueuedMessage, RequestId, SendMode, SessionSpec, SessionStarted,
@@ -14,7 +14,7 @@ use unimux_ipc::{Call, Caller, Contract, Guard, Reply, Router, RouterBuilder, Ta
 use unimux_mcp::automation_tools::AutomationToolBridge;
 use unimux_mcp::service::{AutomationDeps, AutomationService, model};
 use unimux_providers::{AgentTransport, ProviderId};
-use unimux_routines::WaitOwner;
+use unimux_routines::{RoutineModel, WaitOwner};
 
 use super::starts::{CellPrompt, send_to_cell};
 use super::*;
@@ -46,6 +46,11 @@ pub(super) fn saved(service: &RoutineService, target: Value) -> Routine {
     service.save(serde_json::from_value(routine(target)).unwrap()).unwrap()
 }
 
+/// The agent has something to tell: a run without a word is none with news.
+pub(super) fn says() -> ScriptStep {
+    ScriptStep::Emit(agent_message_local("m", "Done."))
+}
+
 /// A frequent routine keeps its last threads open and archives the older ones, which its history still opens.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_routine_archives_its_own_old_threads() {
@@ -56,7 +61,7 @@ async fn a_routine_archives_its_own_old_threads() {
     let mine = lab.chat.start(mine).await.unwrap().id;
     let mut threads = Vec::new();
     for _ in 0..starts::KEPT_OPEN + 2 {
-        factory.push_turn(vec![ScriptStep::EndTurn(TurnStatus::Completed)]);
+        factory.push_turn(vec![says(), ScriptStep::EndTurn(TurnStatus::Completed)]);
         lab.service.engine.run_now(&routine.id).await.unwrap();
         lab.status(&routine, RunStatus::Completed).await;
         threads.push(ThreadId(lab.run(&routine).thread_id.unwrap()));
@@ -98,7 +103,7 @@ async fn a_thread_with_work_to_come_is_not_archived() {
     let (lab, factory) = roomy_lab();
     let routine = saved(&lab.service, agent_target());
     let run = async || {
-        factory.push_turn(vec![ScriptStep::EndTurn(TurnStatus::Completed)]);
+        factory.push_turn(vec![says(), ScriptStep::EndTurn(TurnStatus::Completed)]);
         lab.service.engine.run_now(&routine.id).await.unwrap();
         lab.status(&routine, RunStatus::Completed).await;
         tokio::time::sleep(Duration::from_millis(5)).await;
@@ -203,7 +208,7 @@ async fn routine_ipc_round_trip_and_clock_offset() {
     assert_eq!(invoke(&router, "routines:remove", vec![id]).await, json!({ "ok": false }));
 }
 
-/// Only `routines:hook` tells a token, and the channels of 1.3.1 that are not built yet refuse.
+/// Only `routines:hook` tells a token, and only of a routine with a webhook.
 #[tokio::test]
 async fn no_list_and_no_save_tells_the_token_of_a_webhook() {
     let ctx = test_context_with(DevOverrides::default(), state());
@@ -223,9 +228,11 @@ async fn no_list_and_no_save_tells_the_token_of_a_webhook() {
     assert!(!format!("{list}{saved}").contains("secret"));
     assert_eq!(ctx.routines.get().unwrap().engine.list()[0].hook_token.as_deref(), Some("secret"));
 
+    let hook = invoke(&router, "routines:hook", vec![json!("r")]).await;
+    assert_eq!((&hook["ok"], &hook["token"], &hook["port"]), (&json!(true), &json!("secret"), &json!(47_615)), "{hook}");
+    let unknown = invoke(&router, "routines:hook", vec![json!("x")]).await;
+    assert_eq!(unknown, json!({ "ok": false, "error": "Nie ma tego zadania w harmonogramie." }));
     assert_eq!(invoke(&router, "routines:calendar", vec![json!(0), json!(1)]).await, json!([]));
-    let refused = json!({ "ok": false, "error": "refused" });
-    assert_eq!(invoke(&router, "routines:hook", vec![json!("r")]).await, refused);
 }
 
 /// Nothing is made while routines are off; the switch starts them and stops them.
@@ -311,7 +318,7 @@ async fn a_run_starts_a_thread_of_the_routine_and_ends_with_its_turn() {
     let (lab, factory) = lab("agentMode=on");
     let routine = saved(&lab.service, agent_target());
     for (status, wanted) in [(TurnStatus::Completed, RunStatus::Completed), (TurnStatus::Interrupted, RunStatus::Failed)] {
-        factory.push_turn(vec![ScriptStep::Hold]);
+        factory.push_turn(vec![says(), ScriptStep::Hold]);
         let run_id = lab.service.engine.run_now(&routine.id).await.unwrap();
         let run = lab.run(&routine);
         assert_eq!((run.id.as_str(), run.status), (run_id.as_str(), RunStatus::Running));
@@ -392,7 +399,7 @@ async fn no_update_only_for_its_own_run() {
     let loud = lab.service.save(Routine { id: String::new(), quiet: false, ..quiet }).unwrap();
     let run = start(&loud).await;
     assert_eq!(end(&run).await, json!({ "error": NOT_QUIET }));
-    lab.service.engine.turn_finished(&run, true);
+    lab.service.engine.turn_finished(&run, TurnResult::Done);
     lab.service.save(Routine { quiet: true, ..loud.clone() }).unwrap();
     assert_eq!(end(&run).await, json!({ "error": OVER }));
     assert_eq!(lab.run(&loud).status, RunStatus::Completed);
@@ -654,4 +661,156 @@ async fn no_thread_script_or_workflow_starts_while_unimux_quits() {
     let script = unimux_routines::ScriptRef { argv: vec!["node".into(), "a.js".into()], project_id: "p".into() };
     let outcome = scripts::run_check_script(&lab.ctx, owner, &script).await;
     assert_eq!((outcome.ok, outcome.message.as_deref()), (false, Some("unimux is closing.")));
+}
+
+// ---- 1.3.1: the model, the one thread and the flow of a routine ----
+
+fn change(lab: &Lab, routine: &Routine, change: impl FnOnce(&mut Routine)) -> Routine {
+    let mut now = lab.service.engine.list().into_iter().find(|now| now.id == routine.id).unwrap();
+    change(&mut now);
+    lab.service.save(now).unwrap()
+}
+
+fn with_model(model: &str) -> Option<RoutineModel> {
+    Some(RoutineModel { provider: "claude".into(), model: Some(model.into()), effort: Some("high".into()) })
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn all_the_runs_of_a_routine_go_on_in_its_one_thread() {
+    let (lab, factory) = lab("agentMode=on");
+    let routine = saved(&lab.service, agent_target());
+    let routine = change(&lab, &routine, |routine| (routine.one_thread, routine.model) = (true, with_model("opus")));
+    let run = async |steps: Vec<ScriptStep>, wanted: RunStatus| {
+        factory.push_turn(steps);
+        let id = lab.service.engine.run_now(&routine.id).await.unwrap();
+        lab.status(&routine, wanted).await;
+        assert_eq!(lab.run(&routine).id, id);
+        ThreadId(lab.run(&routine).thread_id.unwrap())
+    };
+    let completed = || vec![says(), ScriptStep::EndTurn(TurnStatus::Completed)];
+    let first = run(completed(), RunStatus::Completed).await;
+    let thread = |id: &ThreadId| lab.chat.thread(id).unwrap();
+    assert_eq!(thread(&first).title, "Report", "without the time of the first run");
+    assert_eq!((thread(&first).model.as_deref(), thread(&first).effort.as_deref()), (Some("opus"), Some("high")));
+
+    // Another model by now: the next run works with it.
+    change(&lab, &routine, |routine| routine.model = with_model("sonnet"));
+    assert_eq!(run(completed(), RunStatus::Completed).await, first);
+    assert_eq!(thread(&first).model.as_deref(), Some("sonnet"));
+    // A quiet run without a word is over too, and the thread stays for the next one.
+    assert_eq!(run(vec![ScriptStep::EndTurn(TurnStatus::Completed)], RunStatus::NoUpdate).await, first);
+    // The tools of the thread name its first run.
+    factory.push_turn(vec![ScriptStep::Hold]);
+    lab.service.engine.run_now(&routine.id).await.unwrap();
+    assert_eq!(lab.run(&routine).status, RunStatus::Running);
+    let made_by = match thread(&first).automation {
+        Some(AutomationOrigin::Routine { run_id, .. }) => run_id,
+        other => panic!("{other:?}"),
+    };
+    assert_ne!(made_by, lab.run(&routine).id);
+    assert_eq!((lab.service.no_update(&made_by), lab.service.no_update(&made_by)), (Ok(()), Ok(())));
+    assert_eq!(lab.run(&routine).status, RunStatus::NoUpdate);
+    factory.release_hold(TurnStatus::Completed);
+    wait_for("the end of the turn", || workflows::at_rest(&thread(&first)).then_some(())).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(!thread(&first).archived);
+
+    // The user put the thread away: the next run begins a new one, and that is the one from then on.
+    lab.chat.archive(&first, true).await.unwrap();
+    let second = run(completed(), RunStatus::Completed).await;
+    assert_ne!(second, first);
+    assert_eq!(run(completed(), RunStatus::Completed).await, second);
+}
+
+/// Left open it would hold back every later run.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_run_whose_message_was_taken_out_of_the_queue_is_over() {
+    let (lab, factory) = lab("agentMode=on");
+    let routine = saved(&lab.service, agent_target());
+    let routine = change(&lab, &routine, |routine| routine.one_thread = true);
+    factory.push_turn(vec![says(), ScriptStep::EndTurn(TurnStatus::Completed)]);
+    lab.service.engine.run_now(&routine.id).await.unwrap();
+    lab.status(&routine, RunStatus::Completed).await;
+    let thread = ThreadId(lab.run(&routine).thread_id.unwrap());
+
+    // The user talks to the agent there when the next run comes.
+    factory.push_turn(vec![ScriptStep::Hold]);
+    let words = UserInput { text: "And you?".into(), attachments: Vec::new() };
+    lab.chat.send(&thread, words, SendMode::Queue).await.unwrap();
+    lab.service.engine.run_now(&routine.id).await.unwrap();
+    assert!(lab.chat.has_queued(&thread).await);
+    assert_eq!(lab.run(&routine).status, RunStatus::Running);
+    lab.chat.set_queue(&thread, Vec::new()).await.unwrap();
+    factory.release_hold(TurnStatus::Completed);
+    lab.status(&routine, RunStatus::Failed).await;
+    assert_eq!(lab.run(&routine).reason.as_deref(), Some("stopped"));
+}
+
+fn flow(lab: &Lab, steps: Value) -> Workflow {
+    let workflow = json!({ "id": "", "name": "W", "projectId": "p", "trigger": "manual", "steps": steps });
+    lab.service.workflows.save(serde_json::from_value(workflow).unwrap()).unwrap()
+}
+
+fn clock_of(lab: &Lab, workflow: &Workflow) -> Routine {
+    let target = json!({ "kind": "workflow", "workflowId": workflow.id, "projectId": "p" });
+    let clock = json!({ "id": "", "name": "Clock", "enabled": true, "target": target, "prompt": "",
+        "schedule": { "kind": "daily", "time": "08:00" } });
+    lab.service.save(serde_json::from_value(clock).unwrap()).unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_routine_starts_a_flow_and_its_run_ends_with_the_one_of_the_flow() {
+    let (lab, _factory) = lab("agentMode=on");
+    let approval = json!([{ "kind": "approval", "id": "a", "title": "Go on", "text": "Go on?" }]);
+    let workflow = flow(&lab, approval);
+    let clock = clock_of(&lab, &workflow);
+    for (yes, wanted) in [(true, RunStatus::Completed), (false, RunStatus::Completed)] {
+        lab.service.engine.run_now(&clock.id).await.unwrap();
+        let run = lab.run(&clock);
+        assert_eq!(run.status, RunStatus::Running);
+        let of_flow = run.workflow_run_id.unwrap();
+        let waits = || lab.service.workflows.waiting_approvals().into_iter().any(|run| run.run_id == of_flow).then_some(());
+        wait_for("the approval", waits).await;
+        assert!(lab.service.workflows.approve(&of_flow, "a", yes, None).await);
+        lab.status(&clock, wanted).await;
+    }
+    // The user cancels it.
+    lab.service.engine.run_now(&clock.id).await.unwrap();
+    let of_flow = lab.run(&clock).workflow_run_id.unwrap();
+    assert!(lab.service.workflows.cancel(&of_flow).await);
+    lab.status(&clock, RunStatus::Failed).await;
+    assert_eq!(lab.run(&clock).reason.as_deref(), Some("stopped"));
+
+    // One run of a flow at a time: the user has started it themselves.
+    lab.service.workflows.run(&workflow.id, BTreeMap::new()).unwrap();
+    assert!(lab.service.engine.run_now(&clock.id).await.is_err());
+    let run = lab.run(&clock);
+    assert_eq!((run.status, run.reason.as_deref()), (RunStatus::Skipped, Some("overlap")));
+
+    // The flow takes its clock with it.
+    let router = router(&lab.ctx);
+    assert_eq!(invoke(&router, "workflows:remove", vec![json!(workflow.id)]).await, json!({ "ok": true }));
+    assert!(lab.service.engine.list().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_a_request_brings_is_a_variable_of_the_flow() {
+    let (lab, factory) = lab("agentMode=on");
+    let step = json!({ "kind": "prompt", "id": "a", "title": "", "target": { "kind": "agent", "agentRef": "builtin:claude" },
+        "template": "Look at this: {{payload}}", "outputs": "" });
+    let workflow = flow(&lab, json!([step]));
+    let clock = clock_of(&lab, &workflow);
+    let clock = change(&lab, &clock, |clock| clock.schedule = unimux_routines::Schedule::Webhook);
+    lab.service.engine.set_enabled(true);
+    let token = lab.service.engine.hook_token(&clock.id, false).unwrap();
+    let started = lab.service.engine.start_by_hook(&clock.id, token.as_bytes(), "build 42 is red");
+    assert_eq!(started.status(), 202);
+    lab.status(&clock, RunStatus::Completed).await;
+    let calls = factory.calls().join("\n");
+    assert!(calls.contains("Look at this: ") && calls.contains("```text\nbuild 42 is red\n```"), "{calls}");
+    // A request that brings nothing: the agent does not read the name of the variable.
+    assert_eq!(lab.service.engine.start_by_hook(&clock.id, token.as_bytes(), "").status(), 202);
+    lab.status(&clock, RunStatus::Completed).await;
+    let calls = factory.calls().join("\n");
+    assert!(calls.matches("Look at this: ").count() == 2 && !calls.contains("{{payload}}"), "{calls}");
 }

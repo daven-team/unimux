@@ -128,7 +128,7 @@ export function createMcApi(t: McTransport): McApi {
       deleteMessage: (threadId, itemId) => t.invoke('chat:deleteMessage', threadId, itemId),
       trace: (threadId, turnId) => t.invoke('chat:trace', threadId, turnId),
       removalFacts: (what) => t.invoke('chat:removalFacts', what),
-      removeForGood: (what) => t.invoke('chat:removeForGood', what),
+      removeForGood: (what, choice) => t.invoke('chat:removeForGood', what, choice),
       media: {
         add: (owner, bytes, name) => t.invoke('chat:media:add', owner, bytes, name),
         addPath: (owner, path) => t.invoke('chat:media:addPath', owner, path),
@@ -474,6 +474,7 @@ export function createMcApi(t: McTransport): McApi {
     updateBusy: () => t.invoke('update:busy'),
     openReleases: () => t.send('update:open'),
     getChangelog: (force) => t.invoke('changelog:get', !!force),
+    savedChangelog: () => t.invoke('changelog:get', 'saved'),
     getUsage: () => t.invoke('usage:get'),
     refreshUsage: () => t.invoke('usage:refresh'),
     startLogin: (request) => t.invoke('auth:start', request),
@@ -523,6 +524,7 @@ export function createMcApi(t: McTransport): McApi {
       takeHandover: () => t.invoke('desk:takeHandover'),
       toggleDock: () => t.invoke('desk:toggleDock'),
       displays: () => t.invoke('desk:displays'),
+      isQuickKeyTaken: () => t.invoke('desk:isQuickKeyTaken'),
     },
     behaviour: {
       get: () => t.invoke('behaviour:get'),

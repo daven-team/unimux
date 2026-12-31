@@ -2,23 +2,26 @@
  *  beyond it comes cut down from Rust (`desk:chatState`), and nothing here is written back into the state of the app. */
 import { create } from 'zustand';
 import { parseAgentRef } from '../../../shared/catalog';
-import { agentModeSettingsOf, type UserInput } from '../../../shared/chat';
-import { projectForChat } from '../../../shared/chatList';
+import { agentModeSettingsOf, type ChatThread, type ThreadStatus, type UserInput } from '../../../shared/chat';
+import { newChatRows, projectForChat } from '../../../shared/chatList';
 import { agentName } from '../../../shared/conductor';
-import type { DeskAgent, DeskChatHost, DeskChatOpen, DeskChatState, DeskChatTarget, DeskHandover, DeskProvider } from '../../../shared/desk';
+import type { DeskAgent, DeskChatHost, DeskChatOpen, DeskChatSays, DeskChatState, DeskChatTarget, DeskHandover, DeskProvider } from '../../../shared/desk';
 import type { ProviderView } from '../../../shared/providers';
-import { BUILTIN, setCatalogAgents, setProviderViews, type AgentSummary } from '../agent/agentDirectory';
+import { BUILTIN, listAgents, setCatalogAgents, setProviderViews, type AgentSummary } from '../agent/agentDirectory';
 import { faceColor, faceOf, jobOf, startersOf } from '../agent/agentFace';
 import { useAgentUi } from '../agent/chatUi';
 import { chatHost } from '../agent/chatHost';
 import { changeContent, contentOf, draftKey, isEmptyContent, joinMessages, whenAdded, whenContent, type ComposerMessage, type DraftThread } from '../agent/composerContent';
 import { flushComposerDrafts } from '../agent/composerDrafts';
+import { QUICK_AGENT } from '../agent/draftsPlace';
 import { startThread } from '../agent/draftStart';
 import { focusComposer } from '../agent/focusComposer';
+import { candidate, type Candidate } from '../agent/newChatWith';
 import { noteProviderViews } from '../agent/providerReady';
 import { useBegunCards } from '../agent/questionAnswer';
 import { draftsOf, takeBackDrafts } from '../agent/questionDraft';
-import { listThreads } from '../agent/threadIndex';
+import { getThread, listThreads } from '../agent/threadIndex';
+import { mainOf } from '../agent/mainChat';
 import { useVoice } from '../agent/voice/voiceState';
 import { applyAppearance } from '../appearance';
 import { hexColor } from '../catalog/agentForm';
@@ -34,9 +37,13 @@ interface SmallChat {
   isPinned: boolean;
   /** The number of the opening it answers. */
   asked: number;
+  /** The key for a quick question opened it and nothing was asked yet. */
+  isQuick: boolean;
+  /** How high the page is while only the field of that stands there; null: not measured yet. */
+  tall: number | null;
 }
 
-export const useSmallChat = create<SmallChat>(() => ({ state: null, target: null, at: 'dock', isPinned: false, asked: 0 }));
+export const useSmallChat = create<SmallChat>(() => ({ state: null, target: null, at: 'dock', isPinned: false, asked: 0, isQuick: false, tall: null }));
 
 export const setPinned = (isPinned: boolean): void => useSmallChat.setState({ isPinned });
 
@@ -102,7 +109,7 @@ export function projectFor(agentRef: string, wanted: string | null | undefined):
   return projectForChat(agentRef, listThreads({ agentRef, includeArchived: true }), projects, activeProjectId);
 }
 
-export function show(target: DeskChatTarget): void {
+export function show(target: DeskChatTarget, isQuick = false): void {
   const draftOf = (agentRef: string): DraftThread | null => {
     const projectId = projectFor(agentRef, target.kind === 'newChat' ? target.projectId : null);
     return projectId === null ? null : { agentRef, projectId, model: null, permission: null };
@@ -110,18 +117,80 @@ export function show(target: DeskChatTarget): void {
   inOneStep(() => {
     if (target.kind === 'thread') useAgentUi.setState({ visibleThreadId: target.threadId, draft: null });
     else useAgentUi.setState({ visibleThreadId: null, draft: target.agentRef === undefined ? null : draftOf(target.agentRef) });
-    useSmallChat.setState({ target });
+    useSmallChat.setState({ target, isQuick });
   });
 }
 
 /** Shows what Rust opened, and answers it once. */
-export function showOpened({ target, at, pinned, asked }: DeskChatOpen): void {
+export function showOpened({ target, at, pinned, asked, quick }: DeskChatOpen): void {
   said = '';
   inOneStep(() => {
     useSmallChat.setState({ at, isPinned: pinned, asked });
-    show(target);
+    // A page that was loaded again has the chat it showed.
+    const agentRef = quick && target.kind === 'newChat' ? target.agentRef ?? quickAgent() : undefined;
+    if (agentRef === undefined) show(target);
+    else show(placeToAsk(agentRef), true);
   });
 }
+
+// ---- the quick question ----
+
+/** Whom a chat can be begun with, in the order of the list. */
+export const agentRows = (): Candidate[] => {
+  const views = (useSmallChat.getState().state?.providers ?? []).map(viewOf);
+  return newChatRows(listAgents().map((agent) => candidate(agent, views)), listThreads({ includeArchived: true }), Infinity).rows;
+};
+
+/** The agent the user chose for it, else the one they used last; none: the list to choose from. */
+function quickAgent(): string | undefined {
+  const ready = agentRows().filter((agent) => agent.ready);
+  const chosen = localStorage.getItem(QUICK_AGENT);
+  return (ready.find(({ agentRef }) => agentRef === chosen) ?? ready[0])?.agentRef;
+}
+
+/** The question goes into the main chat of the agent, or begins it: the agent knows what was said before, and the chats do not pile up. */
+function placeToAsk(agentRef: string): DeskChatTarget {
+  const main = mainOf(agentRef);
+  return main ? { kind: 'thread', threadId: main.id } : { kind: 'newChat', agentRef };
+}
+
+/** Another agent gets the question; what is written already goes along. */
+export async function askOther(agentRef: string): Promise<void> {
+  localStorage.setItem(QUICK_AGENT, agentRef);
+  const from = shownKey();
+  if (from !== null) await whenAdded(from);
+  // Closed or sent meanwhile.
+  if (from !== shownKey()) return;
+  inOneStep(() => {
+    show(placeToAsk(agentRef), true);
+    const to = shownKey();
+    if (from === null || to === null || from === to || isEmptyContent(from)) return;
+    const { text, attachments, quotes } = contentOf(from);
+    changeContent(from, { text: '', attachments: [], quotes: undefined });
+    changeContent(to, joinMessages({ text, attachments, ...(quotes?.length && { quotes }) }, contentOf(to)));
+  });
+}
+
+const RESTS: readonly ThreadStatus[] = ['idle', 'error', 'stopped'];
+/** Nothing runs in the chat and nobody is asked anything there; what is asked of the user would get the question as its answer. */
+export const isAtRest = (thread: ChatThread): boolean => RESTS.includes(thread.status);
+
+/** Only the field of the quick question is there: nothing was asked yet, and nothing in the chat has to be seen before. */
+export function isAsking(): boolean {
+  const { visibleThreadId, draft } = useAgentUi.getState();
+  if (!useSmallChat.getState().isQuick) return false;
+  const thread = visibleThreadId === null ? undefined : getThread(visibleThreadId);
+  return visibleThreadId === null ? draft !== null : thread !== undefined && isAtRest(thread);
+}
+
+/** With the first message the whole chat is there, and it stays. */
+export function noteAsked(): void {
+  const key = shownKey();
+  if (useSmallChat.getState().isQuick && key !== null && contentOf(key).sending) useSmallChat.setState({ isQuick: false });
+}
+
+/** The chat the user reads now: of one that is only a field nothing was read. */
+export const readThread = (): string | null => (isAsking() ? null : useAgentUi.getState().visibleThreadId);
 
 /** The first message of an empty chat. The model the user chose last comes from Rust, which has the settings. */
 export function startSmall(draft: DraftThread, input: UserInput, onOpen: (threadId: string) => void): Promise<string> {
@@ -166,9 +235,12 @@ function inOneStep(change: () => void): void {
 /** Tells Rust what is on the screen and whether a click elsewhere may close the window. */
 export function sayNow(): void {
   if (steps > 0) return;
-  const { target, isPinned, asked } = useSmallChat.getState();
+  const { target, isPinned, asked, tall } = useSmallChat.getState();
   const key = shownKey();
-  const says = { shows: target, asked, pinned: isPinned, busy: key !== null && (!isEmptyContent(key) || useVoice.getState().dictation === key || useBegunCards.getState().keys.length > 0) };
+  const isLow = isAsking();
+  // Its window would grow and get low again.
+  if (isLow && tall === null) return;
+  const says: DeskChatSays = { shows: target, asked, pinned: isPinned, ...(isLow && { tall: tall! }), busy: key !== null && (!isEmptyContent(key) || useVoice.getState().dictation === key || useBegunCards.getState().keys.length > 0) };
   const text = JSON.stringify(says);
   if (text === said) return;
   said = text;

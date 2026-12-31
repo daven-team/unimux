@@ -339,7 +339,7 @@ describe('agent list', () => {
     expect(row.querySelector('.list-row__line')!.textContent).toBe('This agent is gone');
     expect(q('agent-item-unimux-reviewer-plus')).toBeNull();
     await act(async () => { row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })); });
-    expect([...document.querySelectorAll('[role="menuitem"]')].map((el) => el.getAttribute('data-testid'))).toEqual(['agent-menu-leave']);
+    expect([...document.querySelectorAll('[role="menuitem"]')].map((el) => el.getAttribute('data-testid'))).toEqual(['agent-menu-leave', 'agent-menu-remove']);
     await press(document.querySelector('[role="menu"]')!, 'Escape');
     await click(row);
     expect(ui.useAgentUi.getState()).toMatchObject({ visibleThreadId: 'Login', draft: null });

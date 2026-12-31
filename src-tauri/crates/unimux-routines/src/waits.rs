@@ -229,6 +229,18 @@ impl WaitStore {
         self.waits.lock().iter().any(|kept| kept.wait.id == id && kept.followed)
     }
 
+    /// Removes the waits of threads that were removed for good, the ended ones and what they brought too. Whether the file says so.
+    pub fn forget_threads(&self, is_gone: impl Fn(&str) -> bool) -> bool {
+        let mut waits = self.waits.lock();
+        let before = waits.len();
+        let of_gone = |owner: &WaitOwner| matches!(owner, WaitOwner::Thread { thread_id } if is_gone(thread_id));
+        if self.read_only {
+            return !waits.iter().any(|kept| of_gone(&kept.wait.owner));
+        }
+        waits.retain(|kept| !of_gone(&kept.wait.owner));
+        waits.len() == before || self.write(&waits).is_ok()
+    }
+
     /// Holds in this run also when the file cannot be written.
     fn end(&self, id: &str, status: WaitStatus, notified_at: Option<i64>, undelivered: Option<String>) -> Option<Wait> {
         if self.read_only {
@@ -272,7 +284,7 @@ pub fn wrap_payload(header: &str, payload: &str) -> String {
 }
 
 /// What [`wrap_payload`] can show of a payload, and a little more when it cuts it, so that it still says so.
-fn shown_part(payload: &str) -> String {
+pub(crate) fn shown_part(payload: &str) -> String {
     let mut text = plain_text(payload);
     text.truncate(text.ceil_char_boundary(PAYLOAD_CAP + 1));
     text
@@ -530,6 +542,21 @@ mod tests {
             let line = notify_powershell_line(&notify_argv(Path::new(binary), ID, None));
             assert_eq!(line, format!("& {word} --notify {ID} | Out-Host"));
         }
+    }
+
+    #[test]
+    fn the_waits_of_a_removed_thread_go_whole() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("waits.json");
+        let store = WaitStore::open(path.clone());
+        let of = |id: &str| WaitOwner::Thread { thread_id: id.into() };
+        let make = |name: &str, owner| store.create(name, 10, owner, "p", 0, Vec::new()).unwrap().id;
+        let (ended, _open, other) = (make("a", of("gone")), make("b", of("gone")), make("c", of("other")));
+        store.notify(&ended, "a secret", 1).unwrap();
+        assert!(store.forget_threads(|id| id == "gone"));
+        let left = WaitStore::open(path.clone()).list(None);
+        assert_eq!(left.iter().map(|wait| &wait.id).collect::<Vec<_>>(), [&other]);
+        assert!(!std::fs::read_to_string(path).unwrap().contains("a secret"));
     }
 
     /// Over `wscript`, which like the app is no console program and shows no window with `//B`.

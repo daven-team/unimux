@@ -305,6 +305,10 @@ fn register_changelog(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
     r.invoke("changelog:get", move |call| {
         let changelog = changelog.clone();
         async move {
+            // "saved": what is known, without a request.
+            if call.arg(0) == &Value::from("saved") {
+                return Ok(changelog.known());
+            }
             // `force` skips the freshness check (a GitHub request each time).
             let force = call.arg(0) == &Value::Bool(true);
             Ok(changelog.get(force).await)
@@ -444,6 +448,7 @@ mod tests {
         .unwrap();
         let ctx = context(data.path(), DevOverrides::default());
         let r = router(&ctx);
+        assert_eq!(call(&r, "changelog:get", json!(["saved"]))["entries"][0]["version"], "1.1.4");
         let result = call(&r, "changelog:get", json!([false]));
         let entries = result["entries"].as_array().unwrap();
         assert!(!entries.is_empty(), "{result}");

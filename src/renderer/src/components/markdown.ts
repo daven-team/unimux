@@ -3,6 +3,7 @@ import { marked } from 'marked';
 import DOMPurify from 'dompurify';
 import { resolveCodeLanguage, type CodeLanguage } from '../../../shared/codeLanguages';
 import { noteImageName, splitTags } from '../../../shared/noteTools';
+import { hasLongWord, markLongWords } from '../ui/longWords';
 import './markdown.css';
 
 export const isMarkdownPath = (path: string): boolean => /\.(md|markdown)$/i.test(path);
@@ -94,6 +95,16 @@ function pictureName(src: string): string {
   try { return decodeURIComponent(name); } catch { return name; }
 }
 
+const escaped = (text: string): string => text.replace(/[&<>]/g, (c) => (c === '&' ? '&amp;' : c === '<' ? '&lt;' : '&gt;'));
+
+/** The html of a text, before the sanitizer. Thousands of quotes in each other are more than the parser can hold: they show as they were written. */
+function parsed(text: string, parse: (text: string) => string): string {
+  try { return parse(text); } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+    return `<p>${escaped(text)}</p>`;
+  }
+}
+
 export function renderMarkdown(text: string, codeTools?: MarkdownCodeTools, note?: MarkdownNoteOptions, page?: MarkdownPageOptions, chat?: MarkdownChatOptions): string {
   // The language of a fenced block (class="language-ts") survives the sanitizer; any other class does not.
   DOMPurify.addHook('uponSanitizeAttribute', (node, data) => {
@@ -102,7 +113,7 @@ export function renderMarkdown(text: string, codeTools?: MarkdownCodeTools, note
   // Marked parses Markdown; DOMPurify is the boundary for untrusted file HTML.
   let fragment: DocumentFragment;
   try {
-    fragment = DOMPurify.sanitize(chat ? chat.parse(text) : marked.parse(text, { gfm: true, async: false, breaks: !!note }), {
+    fragment = DOMPurify.sanitize(parsed(text, (own) => (chat ? chat.parse(own) : marked.parse(own, { gfm: true, async: false, breaks: !!note }))), {
       ALLOWED_TAGS: ['p', 'br', 'hr', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'strong', 'em', 'del', 's', 'a', 'img',
         'ul', 'ol', 'li', 'blockquote', 'pre', 'code', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'input', 'details', 'summary', 'kbd', 'sup', 'sub'],
       ALLOWED_ATTR: ['href', 'src', 'alt', 'title', 'start', 'align', 'type', 'checked', 'disabled'],
@@ -172,6 +183,7 @@ export function renderMarkdown(text: string, codeTools?: MarkdownCodeTools, note
     image.replaceWith(replacement);
   });
   if (note?.tags) markTags(fragment);
+  if (hasLongWord(text)) markLongWords(fragment);
   if (codeTools) addCodeTools(fragment, codeTools);
   const container = document.createElement('div');
   container.append(fragment);

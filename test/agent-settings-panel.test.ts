@@ -443,7 +443,8 @@ describe('the agent of the user', () => {
     await chat(OWN);
     await click(q('agent-panel-instructions'));
     await typeInto(field('instructions'), 'An hour of work');
-    remove.mockImplementation(async () => { files = []; return { ok: true }; });
+    window.mc.chat.removalFacts = vi.fn(async () => ({ ok: true as const, facts: { plan: 'p', projects: [], routines: [], workflows: [], paused: [], groups: [], providers: [], worktrees: [], chats: 0, archived: 0, working: 0, asking: 0, queued: 0, files: 0, bytes: 0, waits: 0, cards: 0 } }));
+    window.mc.chat.removeForGood = vi.fn(async () => { files = []; return { ok: true as const, answer: { left: [] } }; });
     const { removeAgent } = await load('catalog/agentRemoval');
     await act(async () => { expect(await removeAgent(OWN, async () => true)).toBe(true); });
     await changed();

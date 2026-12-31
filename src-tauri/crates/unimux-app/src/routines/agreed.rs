@@ -9,7 +9,8 @@ use serde_json::Value;
 use unimux_chat::policy::permission_for;
 use unimux_chat::{AgentLaunchSpec, PermissionLevel};
 use unimux_core::i18n::translate;
-use unimux_routines::{Agreed, PromptTarget, Routine, RoutineTarget, Step, Workflow};
+use unimux_providers::ProviderId;
+use unimux_routines::{Agreed, PromptTarget, Routine, RoutineModel, RoutineTarget, Step, Workflow};
 
 use crate::catalog_wiring::resolve_launch;
 use crate::commands::os::{NoticeKind, NoticeTarget, language};
@@ -30,21 +31,34 @@ pub fn check(agreed: Option<&[Agreed]>, id: &str, version: i64, full: Option<Str
     if agreed.is_none_or(|agreed| Agreed::allows(agreed, &now)) { Ok(()) } else { Err(NOT_AGREED.into()) }
 }
 
-/// How a session of the agent starts now, and its name when it asks nobody. A start passes the provider and the level on: read
-/// again they could be others than the consent was checked for.
-pub async fn launch(ctx: &Arc<AppContext>, agent_ref: &str) -> Result<(AgentLaunchSpec, Option<String>), String> {
-    let (c, agent) = (ctx.clone(), agent_ref.to_string());
+/// How a session of the agent starts now, with the model of the routine when it has one, and its name when it asks nobody. A
+/// start passes the provider and the level on: read again they could be others than the consent was checked for.
+pub async fn launch(
+    ctx: &Arc<AppContext>,
+    agent_ref: &str,
+    model: Option<&RoutineModel>,
+) -> Result<(AgentLaunchSpec, Option<String>), String> {
+    let (c, agent, model) = (ctx.clone(), agent_ref.to_string(), model.cloned());
     let read = move || {
-        let spec = resolve_launch(&c, &agent, None).ok()?;
+        let spec = with_model(resolve_launch(&c, &agent, None).ok()?, model.as_ref())?;
         let full = full_name(&c, &spec, &agent);
         Some((spec, full))
     };
     tokio::task::spawn_blocking(read).await.map_err(|e| e.to_string())?.ok_or_else(|| NO_AGENT.to_string())
 }
 
+/// `None`: nobody knows the provider of the model.
+fn with_model(mut spec: AgentLaunchSpec, model: Option<&RoutineModel>) -> Option<AgentLaunchSpec> {
+    if let Some(chosen) = model {
+        spec.provider = ProviderId::new(&chosen.provider)?;
+        (spec.model, spec.effort) = (chosen.model.clone(), chosen.effort.clone());
+    }
+    Some(spec)
+}
+
 pub fn of_routine(ctx: &Arc<AppContext>, routine: &Routine) -> Agreed {
     let target = match &routine.target {
-        RoutineTarget::Agent { agent_ref, .. } => full_agent(ctx, agent_ref),
+        RoutineTarget::Agent { agent_ref, .. } => full_agent(ctx, agent_ref, routine.model.as_ref()),
         RoutineTarget::Cell { profile_id, .. } => full_cli(ctx, profile_id),
         RoutineTarget::Workflow { workflow_id, .. } => {
             let workflow = ctx.routines.get().and_then(|service| service.workflows.store.get(workflow_id));
@@ -57,7 +71,7 @@ pub fn of_routine(ctx: &Arc<AppContext>, routine: &Routine) -> Agreed {
 
 pub fn of_workflow(ctx: &Arc<AppContext>, workflow: &Workflow) -> Agreed {
     let full = targets(&workflow.steps).into_iter().filter_map(|target| match target {
-        PromptTarget::Agent { agent_ref } => full_agent(ctx, agent_ref),
+        PromptTarget::Agent { agent_ref } => full_agent(ctx, agent_ref, None),
         PromptTarget::Cell { profile_id } => full_cli(ctx, profile_id),
     });
     let mut full_access: Vec<String> = full.collect();
@@ -79,12 +93,17 @@ pub(super) fn notify_not_started(ctx: &AppContext, workflow: &Workflow, run_id: 
 }
 
 /// The agent when it asks nobody. One that is not there does not start.
-fn full_agent(ctx: &Arc<AppContext>, agent_ref: &str) -> Option<String> {
-    full_name(ctx, &resolve_launch(ctx, agent_ref, None).ok()?, agent_ref)
+fn full_agent(ctx: &Arc<AppContext>, agent_ref: &str, model: Option<&RoutineModel>) -> Option<String> {
+    full_name(ctx, &with_model(resolve_launch(ctx, agent_ref, None).ok()?, model)?, agent_ref)
 }
 
 fn full_name(ctx: &AppContext, spec: &AgentLaunchSpec, agent_ref: &str) -> Option<String> {
-    is_full(&ctx.state.get(), spec.provider.as_str(), spec.permission).then(|| agent_name(agent_ref))
+    full_thread(ctx, spec.provider.as_str(), spec.permission, agent_ref)
+}
+
+/// The agent when its thread, which has this level by now, asks nobody.
+pub fn full_thread(ctx: &AppContext, provider: &str, level: PermissionLevel, agent_ref: &str) -> Option<String> {
+    is_full(&ctx.state.get(), provider, level).then(|| agent_name(agent_ref))
 }
 
 /// An agent in [`Agreed::full_access`].

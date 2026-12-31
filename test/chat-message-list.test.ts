@@ -20,7 +20,7 @@ let onResize: () => void = () => {};
 const read = vi.fn();
 
 const isScroll = (el: Element) => el.classList.contains('chat-list__scroll');
-const px = (el: Element): number => (el.classList.contains('chat-list__row') ? rowPx(el.firstElementChild!.getAttribute('data-row')!) : parseFloat((el as HTMLElement).style.height));
+const px = (el: Element): number => (el.classList.contains('chat-list__row') ? rowPx(el.firstElementChild!.getAttribute('data-row') ?? '') : parseFloat((el as HTMLElement).style.height));
 const total = (rows: Element): number => [...rows.children].reduce((sum, el) => sum + px(el), 0);
 const tops = new WeakMap<Element, number>();
 const topOf = (el: Element): number => Math.max(0, Math.min(tops.get(el) ?? 0, el.scrollHeight - viewport));
@@ -98,6 +98,21 @@ beforeEach(() => {
 afterEach(async () => { await mounted.unmount(); });
 
 describe('MessageList', () => {
+  it('keeps the chat when one message cannot be drawn', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    Object.assign(window.mc, { reportError: vi.fn() });
+    renderRow.mockImplementation((row: ChatRow) => { if (row.key === 'a1') throw new Error('too deep'); return h('p', { 'data-row': row.key }, row.key); });
+    rowPx = (key) => (key ? 100 : 40);
+    try {
+      await open(pageOf(thread, ids('a', 3), 1, null));
+      expect(drawn()).toEqual(['a0', 'a2']);
+      expect(mounted.container.querySelectorAll('.chat-list__row')[1].querySelector('button')).not.toBeNull();
+    } finally {
+      renderRow.mockImplementation((row: ChatRow) => h('p', { 'data-row': row.key }, row.key));
+      log.mockRestore();
+    }
+  });
+
   it('opens at the end and draws only the rows around the view', async () => {
     await open(pageOf(thread, ids('a', 200), 1, null));
     expect(atEnd()).toBe(true);

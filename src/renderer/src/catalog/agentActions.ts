@@ -54,15 +54,17 @@ export async function copyAgent(agentRef: string, scope: CopyScope, projectId: s
 export async function moveToBin(path: string, confirm: Confirm, remove: (isForGood: boolean) => Promise<CatalogResult<{}>>): Promise<CatalogResult<{}> | null> {
   const result = await request(() => remove(false));
   if (result.ok || result.code !== 'noBin') return result;
-  const isWanted = await confirm({
-    title: tr('Usunąć na stałe?'),
-    message: tr('Nie udało się przenieść do kosza: {path}. Usuniętego na stałe nie da się odzyskać.', { path }),
-    confirmLabel: tr('Usuń na stałe'),
-    tone: 'danger',
-    cautious: true,
-  });
-  return isWanted ? request(() => remove(true)) : null;
+  return await confirmForGood(path, confirm) ? request(() => remove(true)) : null;
 }
+
+/** The bin did not take the file: whether it is deleted for good. */
+export const confirmForGood = (path: string, confirm: Confirm): Promise<boolean> => confirm({
+  title: tr('Usunąć na stałe?'),
+  message: tr('Nie udało się przenieść do kosza: {path}. Usuniętego na stałe nie da się odzyskać.', { path }),
+  confirmLabel: tr('Usuń na stałe'),
+  tone: 'danger',
+  cautious: true,
+});
 
 /** The key that does it on the row of an agent. */
 function deleteKey(): string | undefined {
@@ -100,10 +102,11 @@ export function agentMenu({ scope, broken }: { scope: AgentScope; broken: boolea
 }
 
 /** The menu of an agent that is in no list any more; `hasChats`: some of its chats are not archived. */
-export function goneMenu({ builtin, hasChats }: { builtin: boolean; hasChats: boolean }, act: { openSettings: () => void; remove: () => void }): MenuItem[] {
+export function goneMenu({ builtin, hasChats }: { builtin: boolean; hasChats: boolean }, act: { openSettings: () => void; remove: () => void; removeForGood: () => void }): MenuItem[] {
   return [
     // A built-in one is not lost: its provider is turned off.
     ...(builtin ? [{ id: 'settings', label: tr('Otwórz ustawienia dostawcy'), icon: 'settings', testId: 'agent-menu-settings', onSelect: act.openSettings } satisfies MenuItem] : []),
     { id: 'leave', label: tr('Usuń z listy'), icon: 'archive', shortcut: deleteKey(), disabled: !hasChats, testId: 'agent-menu-leave', onSelect: act.remove },
+    ...(builtin ? [] : [{ id: 'remove', label: tr('Usuń agenta na stałe'), icon: 'trash', danger: true, testId: 'agent-menu-remove', onSelect: act.removeForGood } satisfies MenuItem]),
   ];
 }

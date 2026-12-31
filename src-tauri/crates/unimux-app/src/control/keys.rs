@@ -33,10 +33,10 @@ impl Drop for Held {
     }
 }
 
-/// The first of [`KEYS`] that `take` gets, by its place.
+/// The first of so many keys that `take` gets, by its place.
 #[cfg_attr(not(windows), allow(dead_code))]
-pub fn first_free(mut take: impl FnMut(usize) -> bool) -> Option<usize> {
-    (0..KEYS.len()).find(|at| take(*at))
+pub fn first_free(count: usize, mut take: impl FnMut(usize) -> bool) -> Option<usize> {
+    (0..count).find(|at| take(*at))
 }
 
 /// Of a run that must not take a key of the person at the computer (off the screen, tests): it says it has the first one.
@@ -49,7 +49,7 @@ impl Keys for NoKeys {
 }
 
 #[cfg(windows)]
-pub use system::SystemKeys;
+pub use system::{Code, Hand, SystemKeys};
 
 #[cfg(windows)]
 mod system {
@@ -60,8 +60,7 @@ mod system {
     use windows::Win32::Foundation::{LPARAM, WPARAM};
     use windows::Win32::System::Threading::GetCurrentThreadId;
     use windows::Win32::UI::Input::KeyboardAndMouse::{
-        HOT_KEY_MODIFIERS, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, RegisterHotKey, UnregisterHotKey, VIRTUAL_KEY, VK_END,
-        VK_ESCAPE,
+        HOT_KEY_MODIFIERS, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, RegisterHotKey, UnregisterHotKey, VK_END, VK_ESCAPE,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
         GetMessageW, MSG, PM_NOREMOVE, PeekMessageW, PostThreadMessageW, WM_APP, WM_HOTKEY,
@@ -69,23 +68,29 @@ mod system {
 
     use super::{Held, KEYS, Keys, Pressed, first_free};
 
-    /// What [`KEYS`] are to the system.
-    pub const CODES: [(HOT_KEY_MODIFIERS, VIRTUAL_KEY); 3] =
-        [(HOT_KEY_MODIFIERS(0), VK_ESCAPE), (MOD_SHIFT, VK_ESCAPE), (HOT_KEY_MODIFIERS(0), VK_END)];
-
-    /// Ctrl and Alt are in each of them, and a key that is held down counts once.
-    pub fn modifiers(at: usize) -> HOT_KEY_MODIFIERS {
-        MOD_CONTROL | MOD_ALT | MOD_NOREPEAT | CODES[at].0
+    /// A key as the system knows it, and what is held with it. One that is held down counts once.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub struct Code {
+        pub held: HOT_KEY_MODIFIERS,
+        pub key: u32,
     }
 
-    /// A thread that takes and frees the key: a hot key belongs to the thread that took it.
-    struct Hand {
+    /// What [`KEYS`] are to the system.
+    pub fn codes() -> [Code; 3] {
+        let of = |shift, key| Code { held: MOD_CONTROL | MOD_ALT | shift, key };
+        let none = HOT_KEY_MODIFIERS(0);
+        [of(none, u32::from(VK_ESCAPE.0)), of(MOD_SHIFT, u32::from(VK_ESCAPE.0)), of(none, u32::from(VK_END.0))]
+    }
+
+    /// A thread that takes and frees a key: a hot key belongs to the thread that took it.
+    #[derive(Clone)]
+    pub struct Hand {
         thread: u32,
         orders: Sender<Order>,
     }
 
     enum Order {
-        Hold(Pressed, SyncSender<Option<usize>>),
+        Hold(Vec<Code>, Pressed, SyncSender<Option<usize>>),
         Free,
     }
 
@@ -95,7 +100,7 @@ mod system {
     }
 
     impl Hand {
-        fn new() -> Option<Self> {
+        pub fn new(name: &str) -> Option<Self> {
             let (orders, inbox) = channel();
             let (tell, ready) = sync_channel(1);
             let run = move || {
@@ -106,8 +111,22 @@ mod system {
                     listen(&inbox);
                 }
             };
-            std::thread::Builder::new().name("stop key".into()).spawn(run).ok()?;
+            std::thread::Builder::new().name(name.into()).spawn(run).ok()?;
             Some(Self { thread: ready.recv().ok()?, orders })
+        }
+
+        /// The first free one of `keys` by its place, ours until the next order; `None` when all are taken. Without an answer
+        /// nobody knows whether the key works, and then it counts as taken.
+        pub fn hold(&self, keys: Vec<Code>, pressed: Pressed) -> Option<usize> {
+            let (tell, answer) = sync_channel(1);
+            if !self.order(Order::Hold(keys, pressed, tell)) {
+                return None;
+            }
+            answer.recv_timeout(Duration::from_secs(2)).ok().flatten()
+        }
+
+        pub fn free(&self) {
+            self.order(Order::Free);
         }
 
         fn order(&self, order: Order) -> bool {
@@ -129,9 +148,12 @@ mod system {
                 if let Some((at, _)) = mine.take() {
                     unsafe { _ = UnregisterHotKey(None, id(at)) };
                 }
-                if let Order::Hold(pressed, tell) = order {
-                    let take = |at| unsafe { RegisterHotKey(None, id(at), modifiers(at), u32::from(CODES[at].1.0)) }.is_ok();
-                    let at = first_free(take);
+                if let Order::Hold(keys, pressed, tell) = order {
+                    let take = |at: usize| {
+                        let Code { held, key } = keys[at];
+                        unsafe { RegisterHotKey(None, id(at), held | MOD_NOREPEAT, key) }.is_ok()
+                    };
+                    let at = first_free(keys.len(), take);
                     mine = at.map(|at| (at, pressed));
                     _ = tell.send(at);
                 }
@@ -147,19 +169,12 @@ mod system {
         fn hold(&self, pressed: Pressed) -> Option<Held> {
             let mut hand = self.hand.lock();
             if hand.is_none() {
-                *hand = Hand::new();
+                *hand = Hand::new("stop key");
             }
             let hand = hand.as_ref()?;
-            let (tell, answer) = sync_channel(1);
-            if !hand.order(Order::Hold(pressed, tell)) {
-                return None;
-            }
-            // Without an answer nobody knows whether the key works, and then nothing is used.
-            let at = answer.recv_timeout(Duration::from_secs(2)).ok().flatten()?;
-            let (thread, orders) = (hand.thread, hand.orders.clone());
-            Some(Held::new(KEYS[at], move || {
-                Hand { thread, orders }.order(Order::Free);
-            }))
+            let at = hand.hold(codes().to_vec(), pressed)?;
+            let hand = hand.clone();
+            Some(Held::new(KEYS[at], move || hand.free()))
         }
     }
 }
@@ -170,11 +185,11 @@ mod tests {
 
     #[test]
     fn a_key_of_another_program_is_left_to_it() {
-        assert_eq!(first_free(|_| true), Some(0));
-        assert_eq!(first_free(|at| at == 2), Some(2));
+        assert_eq!(first_free(3, |_| true), Some(0));
+        assert_eq!(first_free(3, |at| at == 2), Some(2));
         let mut asked = vec![];
         assert_eq!(
-            first_free(|at| {
+            first_free(3, |at| {
                 asked.push(at);
                 false
             }),
@@ -192,7 +207,7 @@ mod tests {
         #[cfg(windows)]
         for (at, key) in KEYS.iter().enumerate() {
             use windows::Win32::UI::Input::KeyboardAndMouse::{MOD_ALT, MOD_CONTROL, MOD_SHIFT};
-            let held = system::modifiers(at);
+            let held = system::codes()[at].held;
             assert!(held.contains(MOD_CONTROL) && held.contains(MOD_ALT), "{at}");
             assert_eq!(held.contains(MOD_SHIFT), key.contains("Shift"), "{key}");
         }

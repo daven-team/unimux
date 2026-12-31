@@ -28,6 +28,8 @@ use crate::thread::{ModelInfo, ModelList, ModelProblem, ModelSource};
 const FRESH_MS: i64 = 24 * 60 * 60 * 1000;
 /// How long a program that starts only to tell its models may take.
 const LIST_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long Codex may take to put the sessions of one agent away.
+const ARCHIVE_TIMEOUT: Duration = Duration::from_secs(60);
 /// The same at the side, with the search for the program before it.
 const ASIDE_TIMEOUT: Duration = Duration::from_secs(20);
 
@@ -382,6 +384,28 @@ impl Shared {
             self.learn_models(provider, of, models.clone(), false);
         }
         models
+    }
+
+    /// Asks a Codex that is started for it to put the sessions into its archive. Answers those that stay as they are.
+    pub(crate) async fn archive_codex(&self, provider: &ProviderId, ids: Vec<String>) -> Vec<String> {
+        let base_env = self.deps.program_vars(provider).await;
+        let (Some(descriptor), Some(binary)) = (self.deps.descriptor(provider), self.deps.provider_binary(provider)) else {
+            return ids;
+        };
+        let version = self.deps.provider_version(provider);
+        if policy::version_gate(Some(&descriptor), version.as_deref(), &self.deps.blocklist()).is_err() {
+            return ids;
+        }
+        let env = self.provider_env(self.deps.spawn_env(provider), provider, Some(&descriptor));
+        let args = self.deps.extra_args(provider);
+        let (dir, all) = (&self.data_dir, ids.clone());
+        let work = async {
+            match codex::side_host(&descriptor, provider, binary, base_env, env, &args, dir).await {
+                Ok(host) => codex::put_away(&host, ids).await,
+                Err(_) => ids,
+            }
+        };
+        tokio::time::timeout(ARCHIVE_TIMEOUT, work).await.unwrap_or(all)
     }
 
     /// The list of a process that is started for it, in the data folder, and ends with the answer or when it takes too long.

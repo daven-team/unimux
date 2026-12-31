@@ -1,6 +1,9 @@
 //! `unimux --notify <wait id> [--payload-file <path>]`: an outside command wakes a wait of an agent. It only posts to the hook
 //! server of the running app, whose port and token are in a file that only the user can read, so the token never shows up in a
 //! command line. It is done before anything of the app starts.
+//!
+//! `unimux --run <automation id> [--payload-file <path>]` starts an automation with a webhook the same way: a script needs no
+//! token for it, because the command reads it where only the user can.
 
 use std::ffi::OsString;
 use std::io::{self, BufRead, BufReader, Read, Write};
@@ -10,7 +13,10 @@ use std::time::Duration;
 
 use serde_json::Value;
 use unimux_agents::hooks::MAX_NOTIFY_BODY;
+use unimux_routines::hook::is_routine_id;
 use unimux_routines::is_wait_id;
+
+use crate::routines::webhook::port_file;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
 /// How long the app has to take the payload and answer.
@@ -24,6 +30,9 @@ const NOT_RUNNING: i32 = 3;
 
 const USAGE: &str = "usage: unimux --notify <wait id> [--payload-file <path>]";
 const NO_APP: &str = "unimux is not running";
+const RUN_USAGE: &str = "usage: unimux --run <automation id> [--payload-file <path>]";
+const NO_ROUTINE: &str = "no automation with a webhook has this id";
+const NO_LISTENER: &str = "unimux is not running, or this automation is off";
 
 /// What the command line asks for; the wait id may be anything.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -32,30 +41,59 @@ pub struct NotifyArgs {
     pub payload_file: Option<PathBuf>,
 }
 
-pub fn notify_arg() -> Option<NotifyArgs> {
-    parse(std::env::args_os().skip(1))
+/// The same for `--run`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunArgs {
+    pub routine_id: String,
+    pub payload_file: Option<PathBuf>,
 }
 
-/// `None` without `--notify`. Wrong arguments give an id that [`run`] refuses: the app must not start.
-fn parse(mut args: impl Iterator<Item = OsString>) -> Option<NotifyArgs> {
-    if args.next()? != "--notify" {
+pub fn notify_arg() -> Option<NotifyArgs> {
+    parse_notify(std::env::args_os().skip(1))
+}
+
+pub fn run_arg() -> Option<RunArgs> {
+    parse_run(std::env::args_os().skip(1))
+}
+
+fn parse_notify(args: impl Iterator<Item = OsString>) -> Option<NotifyArgs> {
+    parse(args, "--notify").map(|(wait_id, payload_file)| NotifyArgs { wait_id, payload_file })
+}
+
+fn parse_run(args: impl Iterator<Item = OsString>) -> Option<RunArgs> {
+    parse(args, "--run").map(|(routine_id, payload_file)| RunArgs { routine_id, payload_file })
+}
+
+/// `None` without `mode`. Wrong arguments give an id that is refused: the app must not start.
+fn parse(mut args: impl Iterator<Item = OsString>, mode: &str) -> Option<(String, Option<PathBuf>)> {
+    if args.next()? != mode {
         return None;
     }
-    let wait_id = args.next().unwrap_or_default().to_string_lossy().into_owned();
+    let id = args.next().unwrap_or_default().to_string_lossy().into_owned();
     let rest: Vec<OsString> = args.collect();
     Some(match rest.as_slice() {
-        [] => NotifyArgs { wait_id, payload_file: None },
-        [flag, file] if flag == "--payload-file" => NotifyArgs { wait_id, payload_file: Some(file.into()) },
-        _ => NotifyArgs { wait_id: String::new(), payload_file: None },
+        [] => (id, None),
+        [flag, file] if flag == "--payload-file" => (id, Some(file.into())),
+        _ => (String::new(), None),
     })
 }
 
 /// Posts the payload, says in one line how that went and answers the exit code: 0 delivered, 1 usage or payload error,
 /// 2 refused by the app, 3 no app is running.
 pub fn run(args: &NotifyArgs, data_dir: &Path) -> i32 {
-    match notify(args, data_dir) {
+    told(notify(args, data_dir), "delivered")
+}
+
+/// Starts the automation, says in one line how that went and answers the exit code: 0 started, 1 usage or payload error or an
+/// unknown automation, 2 refused by the app (it still works, is paused or has no runs left today), 3 nobody listens.
+pub fn run_routine(args: &RunArgs, data_dir: &Path) -> i32 {
+    told(start(args, data_dir), "started")
+}
+
+fn told(result: Result<(), (i32, String)>, done: &str) -> i32 {
+    match result {
         Ok(()) => {
-            say(true, "unimux: delivered");
+            say(true, &format!("unimux: {done}"));
             DELIVERED
         }
         Err((code, why)) => {
@@ -71,11 +109,49 @@ fn notify(args: &NotifyArgs, data_dir: &Path) -> Result<(), (i32, String)> {
     }
     let payload = args.payload_file.as_deref().map(read_payload).transpose().map_err(|why| (BAD_CALL, why))?.unwrap_or_default();
     let (port, token) = running_app(data_dir).ok_or_else(|| (NOT_RUNNING, NO_APP.to_string()))?;
-    match post(port, &token, &args.wait_id, &payload) {
-        Ok(202) => Ok(()),
-        Ok(status) => Err((REFUSED, format!("refused ({status})"))),
+    match post(port, &format!("/notify/{}", args.wait_id), &format!("x-unimux-token: {token}"), &payload) {
+        Ok((202, _)) => Ok(()),
+        Ok((status, _)) => Err((REFUSED, format!("refused ({status})"))),
         Err(_) => Err((NOT_RUNNING, NO_APP.into())),
     }
+}
+
+fn start(args: &RunArgs, data_dir: &Path) -> Result<(), (i32, String)> {
+    let bad = |why: String| (BAD_CALL, why);
+    if !is_routine_id(&args.routine_id) {
+        return Err(bad(RUN_USAGE.into()));
+    }
+    let payload = args.payload_file.as_deref().map(read_payload).transpose().map_err(bad)?.unwrap_or_default();
+    let token = routine_token(data_dir, &args.routine_id).ok_or_else(|| bad(NO_ROUTINE.into()))?;
+    let nobody = || (NOT_RUNNING, NO_LISTENER.to_string());
+    let port = read_json(&port_file(data_dir)).and_then(|file| port_in(&file)).ok_or_else(nobody)?;
+    match post(port, &format!("/run/{}", args.routine_id), &format!("Authorization: Bearer {token}"), &payload) {
+        Ok((202, _)) => Ok(()),
+        // Turned off since.
+        Ok((404, _)) => Err(nobody()),
+        Ok((status, body)) => {
+            let why = serde_json::from_str::<Value>(&body).ok().and_then(|answer| Some(answer["error"].as_str()?.to_string()));
+            Err((REFUSED, why.unwrap_or_else(|| format!("refused ({status})"))))
+        }
+        Err(_) => Err(nobody()),
+    }
+}
+
+/// The token of an automation with a webhook, from the file of the app.
+fn routine_token(data_dir: &Path, id: &str) -> Option<String> {
+    let file = read_json(&data_dir.join("automation").join("routines.json"))?;
+    let routine = file["routines"].as_array()?.iter().find(|routine| routine["id"] == id)?;
+    let token = routine["hookToken"].as_str().filter(|_| routine["schedule"]["kind"] == "webhook")?;
+    // It goes into a header as it is.
+    token.bytes().all(|b| b.is_ascii_hexdigit()).then(|| token.to_string())
+}
+
+fn read_json(file: &Path) -> Option<Value> {
+    serde_json::from_str(&std::fs::read_to_string(file).ok()?).ok()
+}
+
+fn port_in(file: &Value) -> Option<u16> {
+    u16::try_from(file["port"].as_u64()?).ok()
 }
 
 fn read_payload(file: &Path) -> Result<Vec<u8>, String> {
@@ -90,27 +166,28 @@ fn read_payload(file: &Path) -> Result<Vec<u8>, String> {
 
 /// The port and the token of the running app.
 fn running_app(data_dir: &Path) -> Option<(u16, String)> {
-    let text = std::fs::read_to_string(data_dir.join("hooks").join("notify.token")).ok()?;
-    let file: Value = serde_json::from_str(&text).ok()?;
-    let port = u16::try_from(file["port"].as_u64()?).ok()?;
-    Some((port, file["token"].as_str()?.to_string()))
+    let file = read_json(&data_dir.join("hooks").join("notify.token"))?;
+    Some((port_in(&file)?, file["token"].as_str()?.to_string()))
 }
 
-/// The status of the answer.
-fn post(port: u16, token: &str, wait_id: &str, payload: &[u8]) -> io::Result<u16> {
+/// The status and the body of the answer.
+fn post(port: u16, path: &str, credential: &str, payload: &[u8]) -> io::Result<(u16, String)> {
     let mut stream = TcpStream::connect_timeout(&(Ipv4Addr::LOCALHOST, port).into(), CONNECT_TIMEOUT)?;
     stream.set_read_timeout(Some(ANSWER_TIMEOUT))?;
     stream.set_write_timeout(Some(ANSWER_TIMEOUT))?;
     let head = format!(
-        "POST /notify/{wait_id} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nx-unimux-token: {token}\r\nContent-Length: {}\r\n\
+        "POST {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{credential}\r\nContent-Length: {}\r\n\
          Connection: close\r\n\r\n",
         payload.len()
     );
     stream.write_all(&[head.as_bytes(), payload].concat())?;
-    let mut line = String::new();
-    BufReader::new(stream.take(1024)).read_line(&mut line)?;
+    let (mut answer, mut line, mut rest) = (BufReader::new(stream.take(4096)), String::new(), String::new());
+    answer.read_line(&mut line)?;
     let status = line.strip_prefix("HTTP/1.").and_then(|rest| rest.split(' ').nth(1)?.trim().parse().ok());
-    status.ok_or_else(|| io::ErrorKind::InvalidData.into())
+    // The status is what counts.
+    let _ = answer.read_to_string(&mut rest);
+    let body = rest.split_once("\r\n\r\n").map(|(_, body)| body.to_string()).unwrap_or_default();
+    Ok((status.ok_or(io::ErrorKind::InvalidData)?, body))
 }
 
 /// One line for the user or the script that called.
@@ -164,7 +241,7 @@ mod tests {
 
     #[test]
     fn only_the_notify_mode_takes_the_command_line() {
-        let of = |words: &[&str]| parse(words.iter().map(OsString::from));
+        let of = |words: &[&str]| parse_notify(words.iter().map(OsString::from));
         assert_eq!(of(&[]), None);
         assert_eq!(of(&["C:/notes.md"]), None);
         assert_eq!(of(&["--notify", ID]), Some(args(ID, None)));

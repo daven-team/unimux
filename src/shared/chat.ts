@@ -7,7 +7,7 @@ import { isGroupId } from './accountGroups';
 import type { Answers, ContextUse, FailKind, LimitWindow, QueuedMessage, ThreadEvent, TitleSource, TokenCounts, TurnOrigin } from './chatEvents';
 import type { ChatMedia, ChatMediaApi, LinkTarget } from './chatMedia';
 import type { ConductorChannel, ConductorRequestView } from './conductor';
-import type { RemovalFacts, RemovalLeft, RemovalTarget } from './agentRemoval';
+import type { RemovalAnswer, RemovalChoice, RemovalFacts, RemovalTarget } from './agentRemoval';
 import type { ChatMarks, MarkPatch } from './chatMarks';
 import type { TurnTrace } from './chatTrace';
 import type { AutomationOrigin } from './orchestration';
@@ -372,7 +372,7 @@ export interface ChatApi {
   /** What would go with an agent or a chat. Changes nothing. */
   removalFacts(what: RemovalTarget): Promise<ChatResult<{ facts: RemovalFacts }>>;
   /** Removes it with all of that and answers what is left. */
-  removeForGood(what: RemovalTarget): Promise<ChatResult<{ left: RemovalLeft[] }>>;
+  removeForGood(what: RemovalTarget, choice: RemovalChoice): Promise<ChatResult<{ answer: RemovalAnswer }>>;
   /** The pictures and files of the chats. */
   media: ChatMediaApi;
   /** Where a link in a message of the thread leads. Reads nothing of the file. */

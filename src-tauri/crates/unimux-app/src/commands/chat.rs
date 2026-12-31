@@ -23,8 +23,8 @@ use unimux_chat::handoff::{AdoptRequest, hand_over_allowed};
 use unimux_chat::store::ChatDirs;
 use unimux_chat::{
     AutomationOrigin, ChannelStore, ChatError, ChatErrorCode, ChatService, ChatThread, ChatWireBatch, ConductorChannel,
-    ConductorRequest, FolderTrust, ItemId, ModelList, RemovalTarget, ThreadFilter, ThreadId, ThreadStatus, TurnId, UserInput,
-    WireSink, normalize_channel,
+    ConductorRequest, FolderTrust, ItemId, ModelList, RemovalChoice, RemovalTarget, ThreadFilter, ThreadId, ThreadStatus, TurnId,
+    UserInput, WireSink, normalize_channel,
 };
 use unimux_core::features::FeatureId;
 use unimux_core::i18n::translate;
@@ -386,6 +386,7 @@ where
 pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
     ctx.ports.register("chat", ctx.chat_port.clone());
     crate::cells::ownership::wire(ctx);
+    crate::removal::wire(ctx);
     crate::agent_work::wire(ctx);
     register_threads(r, ctx);
     register_handover(r, ctx);
@@ -495,13 +496,22 @@ fn register_messages(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
 
 /// Removing an agent or a chat for good.
 fn register_removal(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
-    action(r, ctx, "chat:removalFacts", |chat, call| async move {
-        let what: RemovalTarget = call.arg_as(0)?;
-        Ok(chat.removal_facts(&what).await.map(|facts| json!({ "facts": facts })))
+    let weak = Arc::downgrade(ctx);
+    action(r, ctx, "chat:removalFacts", move |chat, call| {
+        let ctx = weak.upgrade();
+        async move {
+            let (what, ctx): (RemovalTarget, _) = (call.arg_as(0)?, ctx.ok_or_else(|| call.fail("The app is closing."))?);
+            Ok(crate::removal::facts(&ctx, &chat, &what).await.map(|facts| json!({ "facts": facts })))
+        }
     });
-    action(r, ctx, "chat:removeForGood", |chat, call| async move {
-        let what: RemovalTarget = call.arg_as(0)?;
-        Ok(chat.remove_for_good(&what).await.map(|left| json!({ "left": left })))
+    let weak = Arc::downgrade(ctx);
+    action(r, ctx, "chat:removeForGood", move |chat, call| {
+        let ctx = weak.upgrade();
+        async move {
+            let (what, choice): (RemovalTarget, RemovalChoice) = (call.arg_as(0)?, call.arg_as(1)?);
+            let ctx = ctx.ok_or_else(|| call.fail("The app is closing."))?;
+            Ok(crate::removal::remove(&ctx, &chat, &what, &choice).await.map(|answer| json!({ "answer": answer })))
+        }
     });
 }
 

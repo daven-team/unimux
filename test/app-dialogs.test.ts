@@ -18,7 +18,8 @@ beforeAll(async () => {
     loadSnapshot: () => new Promise(() => undefined),
     installOptions: async () => ({ cli: 'claude', options: [] }), installCurrent: async () => null,
   };
-  vi.stubGlobal('mc', new Proxy(answers, { get: (t, key) => (key in t ? t[key as string] : async () => undefined) }));
+  const noNews = async () => ({ entries: [], stale: false });
+  vi.stubGlobal('mc', new Proxy({ getChangelog: noNews, savedChangelog: noNews, ...answers } as Record<string, unknown>, { get: (t, key) => (key in t ? t[key as string] : async () => undefined) }));
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }));
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   Element.prototype.scrollIntoView = () => undefined;

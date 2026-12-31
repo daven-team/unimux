@@ -52,6 +52,8 @@ export function saveClaudeSession(scratch, id) {
 
 /** Runs before the page's own scripts: the port arrives once per page load. */
 const KEEP_BATCHES = `(() => {
+  // The page keeps the first 250 loads only, and every call to the host is one of them: a script that looks for a file needs them all.
+  performance.setResourceTimingBufferSize(100000);
   window.__chatBatches = [];
   window.addEventListener('message', (e) => {
     const port = e.source === window && e.data === 'mc:chat-port' && e.ports[0];

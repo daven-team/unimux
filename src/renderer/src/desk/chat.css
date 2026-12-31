@@ -42,6 +42,17 @@ html[data-window-shown='false'] #root { opacity: 0; transition: none; }
 .small-chat__sign { display: grid; width: 32px; place-items: center; color: var(--text-secondary); }
 .small-chat__others { margin-top: var(--space-3); padding-top: var(--space-3); border-top: 1px solid var(--border-subtle); }
 
+/* The quick question is as high as what stands in it: the page tells its window. */
+.small-chat.is-asking { height: auto; }
+.is-asking .small-chat__chat, .is-asking .chat-conversation { flex: none; }
+.quick-ask.small-chat__head { min-height: 0; padding: var(--space-3) var(--space-4) var(--space-2) var(--space-5); }
+.quick-ask__who { min-width: 0; }
+.quick-ask__who > .ui-button__label { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
+.quick-ask__name, .quick-ask__project { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.quick-ask__name { flex: none; max-width: 60%; }
+.quick-ask__project { min-width: 0; color: var(--text-secondary); font-weight: var(--weight-regular); }
+.quick-ask__gap { flex: 1; }
+
 @media (prefers-reduced-motion: reduce) {
   #root { transition: none; }
 }
