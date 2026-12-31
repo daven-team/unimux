@@ -2,7 +2,8 @@
 //! desktop, and nothing on it can reach the windows, the mouse or the keyboard of the person running this. The pages come from
 //! the fake web, the data folder is a temporary one.
 //!
-//! `cargo test -p unimux-browser --test desktop -- <part of a name>` runs some.
+//! `cargo test -p unimux-browser --test desktop -- <part of a name>` runs some. Those that begin
+//! with `asked_` run only that way.
 
 #[cfg(windows)]
 #[path = "desktop/checks.rs"]

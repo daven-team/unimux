@@ -56,6 +56,7 @@ checks![
     a_page_that_hangs_is_freed,
     a_tab_says_what_became_of_its_page,
     the_data_stay_until_they_are_cleared,
+    asked_real_sites_open_and_a_name_for_this_computer_does_not,
 ];
 
 async fn pause(ms: u64) {
@@ -995,5 +996,33 @@ async fn the_data_stay_until_they_are_cleared(stage: Stage) {
     let page = own.tab().await;
     page.go("http://shop.test/").await;
     assert_eq!(page.run("[document.cookie, localStorage.kept ?? '']").await, json!(["", ""]));
+    own.end().await;
+}
+
+/// The only check that needs the internet, so it runs only by its name: a few plain requests, with the names, the certificates and
+/// the proxy of this computer.
+async fn asked_real_sites_open_and_a_name_for_this_computer_does_not(stage: Stage) {
+    let own = stage.own_with(|options| options.testing.names = None);
+    let page = own.tab().await;
+    for (address, failed) in [
+        ("https://example.com/", None),
+        ("http://example.com/", None),
+        ("https://expired.badssl.com/", Some(Failed::Blocked)),
+        // A public name that means 127.0.0.1.
+        ("http://localtest.me/", Some(Failed::Blocked)),
+        ("https://localtest.me/", Some(Failed::Blocked)),
+        ("https://unimux-nothing.invalid/", Some(Failed::Offline)),
+    ] {
+        let start = Instant::now();
+        // A real site may take longer than one answer.
+        _ = page.0.cdp().call("", "Page.navigate", json!({ "url": address })).await;
+        page.until(|state| !state.is_loading).await;
+        let state = page.0.state();
+        println!("  {address} {} ms {state:?}", start.elapsed().as_millis());
+        // That site often does not answer at all.
+        let is_slow = address.contains("badssl") && state.failed == Some(Failed::Offline);
+        assert!(state.failed == failed || is_slow, "{address}: {:?}", state.failed);
+        assert_eq!(state.is_secure, failed.is_none() && state.url.starts_with("https:"), "{address}");
+    }
     own.end().await;
 }

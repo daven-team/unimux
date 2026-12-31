@@ -73,7 +73,9 @@ pub fn run(args: &[String], all: &[(&str, Check)]) -> i32 {
     let runtime = tokio::runtime::Runtime::new().expect("a runtime");
     let chosen: Vec<(&'static str, Check)> = all
         .iter()
-        .filter(|(name, _)| wanted.is_empty() || wanted.iter().any(|part| name.contains(part.as_str())))
+        .filter(|(name, _)| {
+            (wanted.is_empty() && !name.starts_with("asked_")) || wanted.iter().any(|part| name.contains(part.as_str()))
+        })
         .map(|(name, check)| (&*name.to_string().leak(), *check))
         .collect();
     let failed = Arc::new(Mutex::new(None));
