@@ -7,6 +7,10 @@
 .chat-list__rows { max-width: var(--chat-column); margin: 0 auto; }
 /* A row is measured as a whole: its gap is padding, and no margin of its content may stick out. */
 .chat-list__row { display: flow-root; min-width: 0; padding-bottom: var(--chat-gap); }
+/* Where the user jumped to: a ground that fades. */
+.chat-list__row.is-revealed { position: relative; isolation: isolate; }
+.chat-list__row.is-revealed::before { position: absolute; z-index: -1; inset: calc(-1 * var(--space-2)) calc(-1 * var(--space-5)) var(--space-3); border-radius: var(--radius-sm); background: var(--surface-selected); opacity: 0; animation: chat-revealed 2s var(--ease-standard); content: ''; }
+@keyframes chat-revealed { 0%, 50% { opacity: 1; } }
 /* Not one of the measured rows, so it needs no estimate. */
 .chat-list__starting { max-width: var(--chat-column); margin: 0 auto; }
 .chat-starting { display: flex; flex-direction: column; gap: var(--space-4); padding-bottom: var(--chat-gap); }
