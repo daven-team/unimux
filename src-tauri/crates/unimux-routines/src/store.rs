@@ -5,19 +5,22 @@ use crate::model::{EarlierRuns, LOCAL_ZONE, Routine, RoutineRun, RunStatus};
 use crate::schedule::{day_in, local_day};
 use crate::timer::{MAX_FAILURES, STOPPED};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Map, Value};
 use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
 use unimux_core::json_file::{
     JsonRead, backup_path, copy_aside, ensure_private_dir, newest_backup, read_json_file, write_private_file,
 };
+use unimux_core::newer_fields;
 
 /// Version 2 has routines that 1.3.0 does not know ([`Routine::needs_version_2`]) and is written only while there is one: 1.3.0
 /// then reads the others and never writes the file.
 const FILE_VERSION: u32 = 2;
 /// The files of this crate began with it.
 const FIRST_VERSION: u32 = 1;
+/// The fields of a routine that 1.3.0 drops when it writes the file of version 1 ([`newer_fields`]).
+const NEWER_FIELDS: [&str; 4] = ["model", "oneThread", "threadId", "failures"];
 /// Runs that are kept for each routine. Of the days before, one run stands for each, so the calendar has the whole month.
 const KEPT_RUNS: usize = 50;
 
@@ -51,7 +54,14 @@ impl RoutineStore {
     /// Reads the file (nothing is created). A damaged one is kept as a backup next to it; the file of a newer version, and one
     /// that cannot be read, is never written.
     pub fn open(path: PathBuf) -> RoutineStore {
-        let Opened { data, read_only, damaged_copy } = open_file(&path, FILE_VERSION, decode);
+        let whole = |raw: &Value, is_broken: &mut bool| {
+            let mut raw = raw.clone();
+            if let Some(routines) = raw.get_mut("routines").and_then(Value::as_array_mut) {
+                newer_fields::put_back(&path, routines);
+            }
+            decode(&raw, is_broken)
+        };
+        let Opened { data, read_only, damaged_copy } = open_file(&path, FILE_VERSION, whole);
         RoutineStore { path, read_only, damaged_copy, data }
     }
 
@@ -77,8 +87,14 @@ impl RoutineStore {
         ensure_private_dir(self.path.parent().unwrap_or(Path::new("")))?;
         let is_new = self.data.routines.iter().any(Routine::needs_version_2);
         let version = if is_new { FILE_VERSION } else { FIRST_VERSION };
+        newer_fields::keep(&self.path, self.data.routines.iter().map(|routine| (routine.id.clone(), newer_of(routine))))?;
         write_private_file(&self.path, &serde_json::to_string(&File { version, data: &self.data })?)
     }
+}
+
+fn newer_of(routine: &Routine) -> Map<String, Value> {
+    let fields = serde_json::to_value(routine).unwrap_or_default();
+    NEWER_FIELDS.iter().filter_map(|name| Some((name.to_string(), fields.get(name)?.clone()))).collect()
 }
 
 /// What [`open_file`] read.

@@ -57,6 +57,15 @@ impl Teller {
     }
 }
 
+impl Teller {
+    /// This one does not wait any more: whoever did not read of it yet need not.
+    pub fn withdraw(&self, held: u64) {
+        for list in self.0.lock().iter() {
+            list.waits.lock().retain(|event| !matches!(event, TabEvent::Held { id, .. } if *id == held));
+        }
+    }
+}
+
 impl Drop for Teller {
     fn drop(&mut self) {
         for list in self.0.get_mut() {
@@ -146,6 +155,19 @@ mod tests {
         assert_eq!(typed, ["http://a.test/one", "http://b.test/", "about:blank"]);
         assert_eq!((ids, is_closed), (vec![0, 1, 2], true));
         assert!(all < 80, "{all}");
+    }
+
+    #[test]
+    fn what_does_not_wait_any_more_is_not_told() {
+        let teller = Teller::default();
+        let mut events = teller.listen();
+        (0..3).for_each(|id| teller.tell(held(id)));
+        teller.withdraw(1);
+        let ids = std::iter::from_fn(|| events.try_recv().ok()).filter_map(|event| match event {
+            TabEvent::Held { id, .. } => Some(id),
+            _ => None,
+        });
+        assert_eq!(ids.collect::<Vec<_>>(), [0, 2]);
     }
 
     #[tokio::test]

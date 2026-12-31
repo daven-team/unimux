@@ -100,7 +100,8 @@ export function changedAfter(before, after, now = Date.now()) {
   // 1.3.0 has one Library in the place of the Snippets and Notes panels, open when one of them was.
   const libraryOpen = typeof b.libraryOpen === 'boolean' ? b.libraryOpen : b.snippetsOpen !== false || b.notesOpen === true;
   if (a.libraryOpen !== libraryOpen) out.push('state: libraryOpen');
-  const compared = ['automation', 'projects', 'projectFolders', 'profiles', 'presets', 'notes', 'snippets', 'sshHosts', 'sshIdentities', 'dbConnections',
+  // `newer` is only in the file: the copy of what older versions leave out (`unimux-state/src/older.rs`).
+  const compared = ['newer', 'automation', 'projects', 'projectFolders', 'profiles', 'presets', 'notes', 'snippets', 'sshHosts', 'sshIdentities', 'dbConnections',
     'detachedWindows', 'settings', 'workspaceOrder', 'libraryOpen', 'snippetsOpen', 'notesOpen'];
   for (const [key, value] of Object.entries(b)) if (!compared.includes(key) && !holds(value, a[key])) out.push(`state: ${key}`);
   return out;

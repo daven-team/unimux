@@ -16,18 +16,54 @@ mod popups;
 mod sessions;
 mod tab;
 
-use std::sync::Arc;
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicU32, Ordering::SeqCst};
+use std::sync::{Arc, OnceLock};
 
+use parking_lot::Mutex;
+use tokio::runtime::Handle;
 use tokio::sync::oneshot;
 use windows::Win32::Foundation::E_UNEXPECTED;
+use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::core::Result;
 
 #[cfg(any(test, feature = "testing"))]
 pub use engine::Testing;
 pub use engine::{Options, WinEngine};
 
-/// Runs something on the thread of the window, in the order it is given.
-pub type Ui = Arc<dyn Fn(Box<dyn FnOnce() + Send>) + Send + Sync>;
+type Work = Box<dyn FnOnce() + Send>;
+
+/// Runs something on the thread of the window. Called from that thread itself it may do it at once or later: the engine takes care that
+/// nothing happens to a page from inside of its own event ([`in_turn`]).
+pub type Ui = Arc<dyn Fn(Work) + Send + Sync>;
+
+/// Everything in the order it was given, and never before the caller is done, whatever `ui` does. Whoever closes a page inside of an
+/// event of that page takes away the ground the browser stands on. Nothing unwinds out of it.
+fn in_turn(ui: Ui, runtime: Arc<OnceLock<Handle>>) -> Ui {
+    let (waits, window) = (Arc::<Mutex<VecDeque<Work>>>::default(), Arc::<AtomicU32>::default());
+    Arc::new(move |work| {
+        waits.lock().push_back(work);
+        let (from, thread) = (waits.clone(), window.clone());
+        let next: Work = Box::new(move || {
+            // SAFETY: a call without arguments.
+            thread.store(unsafe { GetCurrentThreadId() }, SeqCst);
+            let work = from.lock().pop_front();
+            if let Some(work) = work {
+                _ = calm(work);
+            }
+        });
+        // SAFETY: as above.
+        let is_window = window.load(SeqCst) == unsafe { GetCurrentThreadId() };
+        match runtime.get() {
+            // From another thread it can only be done later.
+            Some(runtime) if is_window => {
+                let ui = ui.clone();
+                drop(runtime.spawn(async move { ui(next) }));
+            }
+            _ => ui(next),
+        }
+    })
+}
 
 /// Nothing of ours unwinds into the browser or into Windows: Rust would end the whole app there. `None`: it broke.
 fn calm<T>(work: impl FnOnce() -> T) -> Option<T> {
@@ -66,6 +102,30 @@ mod tests {
         assert!(twice(1, ()).is_err() && twice(1, ()).is_ok());
         assert!(safe_once(Box::new(|_: (), _: ()| panic!("at once")))((), ()).is_err());
         std::panic::set_hook(hook);
+    }
+
+    /// As the app does it: on the thread of the window at once, from any other one after a message to it.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn nothing_is_done_inside_of_what_runs() {
+        let (tell, told) = std::sync::mpsc::channel::<Work>();
+        let window = std::thread::spawn(move || told.into_iter().for_each(|work| work()));
+        let thread = window.thread().id();
+        let at_once: Ui = Arc::new(move |work| if std::thread::current().id() == thread { work() } else { _ = tell.send(work) });
+        let ui = in_turn(at_once, Arc::new(OnceLock::from(Handle::current())));
+        let (said, all) = (Arc::<Mutex<Vec<u32>>>::default(), 50);
+        let (own, inner) = (said.clone(), ui.clone());
+        // The first one learns which thread it is.
+        assert!(on_ui(&ui, |tell| _ = tell.send(())).await.is_some());
+        let done = on_ui(&ui, move |tell| {
+            for number in 1..=all {
+                let own = own.clone();
+                inner(Box::new(move || own.lock().push(number)));
+            }
+            inner(Box::new(move || _ = tell.send(())));
+            own.lock().push(0);
+        });
+        done.await.unwrap();
+        assert_eq!(*said.lock(), (0..=all).collect::<Vec<_>>());
     }
 
     /// Whoever writes a new one is told here.

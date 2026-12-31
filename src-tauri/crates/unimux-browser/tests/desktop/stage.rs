@@ -70,6 +70,11 @@ pub fn run(args: &[String], all: &[(&str, Check)]) -> i32 {
     let ui: Ui = {
         let queue = queue.clone();
         Arc::new(move |work| {
+            // As in the app: who is on that thread already waits for nothing.
+            // SAFETY: a call without arguments.
+            if unsafe { GetCurrentThreadId() } == thread {
+                return work();
+            }
             queue.lock().unwrap().push_back(work);
             // SAFETY: a message without pointers to the thread above.
             _ = unsafe { PostThreadMessageW(thread, WM_APP, WPARAM(0), LPARAM(0)) };

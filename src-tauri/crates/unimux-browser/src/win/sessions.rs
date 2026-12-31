@@ -9,13 +9,14 @@ use std::time::Duration;
 use futures::future::{BoxFuture, join_all};
 use parking_lot::Mutex;
 use serde_json::{Value, json};
+use tokio::task::AbortHandle;
 use url::Url;
 
-use super::cdp::{Raw, WinCdp};
+use super::cdp::{PAUSED, Raw, WinCdp};
 use super::tab::WinTab;
 use crate::cdp::{Cdp, CdpError, CdpEvent};
 use crate::engine::{Held, Hold, Tab, TabEvent};
-use crate::limits::{HELD_AT_ONCE, LEAVES, LISTENS, MAX_ADDRESS};
+use crate::limits::{CONFIRMS, HELD_AT_ONCE, LEAVES, LISTENS, MAX_ADDRESS};
 use crate::pages::{local_port, may_ask_here, may_redirect};
 
 /// The world in which it is heard that the user typed: a script of the page sees neither the world nor the word.
@@ -46,15 +47,13 @@ const NEVER: &[&str] = &[
     "local-network-access",
 ];
 
-/// A word that no page can know: with it the two scripts of a page find each other.
-fn nonce() -> &'static str {
-    static NONCE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    NONCE.get_or_init(|| {
-        let mut random = [0u8; 16];
-        // Without it a page could answer for the user.
-        getrandom::fill(&mut random).expect("random numbers of the system");
-        random.iter().fold("unimux".into(), |text, byte| format!("{text}{byte:02x}"))
-    })
+/// A word that no page can know: by it the two scripts of a page find each other. Another one for each beginning of a tab: a new
+/// window may have been in the hands of its opener before.
+fn new_word() -> String {
+    let mut random = [0u8; 16];
+    // Without it a page could answer for the user.
+    getrandom::fill(&mut random).expect("random numbers of the system");
+    random.iter().fold("unimux".into(), |text, byte| format!("{text}{byte:02x}"))
 }
 
 /// A request that is held: its session, and the number the browser gave it.
@@ -64,21 +63,47 @@ struct Waits {
     what: Held,
     method: String,
     url: String,
+    /// Refuses it when its time is over. It ends with the entry.
+    clock: Option<AbortHandle>,
+}
+
+impl Drop for Waits {
+    fn drop(&mut self) {
+        if let Some(clock) = &self.clock {
+            clock.abort();
+        }
+    }
+}
+
+/// What the scripts of a session were told.
+struct Told {
+    state: String,
+    /// They said that they have it.
+    is_sure: bool,
 }
 
 #[derive(Default)]
 pub struct Sessions {
+    /// Those that have requests of their own, from the moment they are there until they go.
     all: HashSet<String>,
+    /// By this the scripts in the pages find each other.
+    word: String,
     /// The workers of the page itself, and their workers. Those of its frames are not among them.
     workers: HashSet<String>,
     /// The page is closed: nothing leaves any more.
     pub is_leaving: bool,
     /// So many requests came since then.
     late: u64,
+    /// One came that nobody can read, so nobody can refuse it.
+    is_unsure: bool,
     /// What the scripts in the documents of each session go by, and the script that says so.
-    told: HashMap<String, String>,
+    told: HashMap<String, Told>,
     scripts: HashMap<String, Arc<Mutex<Option<String>>>>,
-    pub hold: Hold,
+    /// What was wanted for this tab, and for all tabs of its chat.
+    pub own: Hold,
+    pub chat: Hold,
+    /// What was held a moment ago. What was stopped then is still on its way here, and gets the no that all the others got.
+    before: (u64, Hold),
     /// The frame that is the page itself. Empty: not known yet, and then every frame is taken for it.
     main: String,
     waiting: BTreeMap<u64, Waits>,
@@ -89,8 +114,6 @@ pub struct Sessions {
     last: u64,
 }
 
-/// What waits longer than this has another reason than the way there and back.
-const AT_ONCE: Duration = Duration::from_millis(300);
 /// Nothing came for so long: nothing is on its way any more.
 const QUIET: Duration = Duration::from_millis(40);
 
@@ -143,7 +166,12 @@ fn give_words(cdp: &WinCdp, session: &str) -> BoxFuture<'static, Result<Value, C
 impl WinTab {
     /// The page itself, before anything opens in it. All of it is asked for when this returns, as in [`WinTab::dress`].
     pub fn prepare(self: &Arc<Self>) -> BoxFuture<'static, Result<(), CdpError>> {
-        self.sessions.lock().main.clear();
+        {
+            let mut sessions = self.sessions.lock();
+            sessions.main.clear();
+            sessions.word = new_word();
+            sessions.all.insert(String::new());
+        }
         let (dressed, tree, tab) = (self.dress("", "page"), self.cdp.call("", "Page.getFrameTree", json!({})), self.clone());
         Box::pin(async move {
             dressed.await?;
@@ -163,8 +191,9 @@ impl WinTab {
             // Frames in frames, workers of workers.
             call("Target.setAutoAttach", json!({ "autoAttach": true, "waitForDebuggerOnStart": true, "flatten": true })),
         ];
+        let own_word = self.sessions.lock().word.clone();
         let script = |source: &str, world: Option<&str>| {
-            let mut params = json!({ "source": source.replace("NONCE", nonce()), "runImmediately": true });
+            let mut params = json!({ "source": source.replace("NONCE", &own_word), "runImmediately": true });
             if let Some(world) = world {
                 params["worldName"] = world.into();
             }
@@ -192,15 +221,15 @@ impl WinTab {
         }
         {
             let mut sessions = self.sessions.lock();
-            // The requests of a worker of one page are heard with those of the page. It has no `Fetch` of its own.
-            if kind != "worker" {
-                sessions.all.insert(session.into());
+            // The requests of a worker of one page are heard with those of the page. It has no `Fetch` of its own. And one that is
+            // gone meanwhile has none any more.
+            if sessions.all.contains(session) {
                 // Sent while nobody can change what is held.
-                wanted.push(self.fetch(session, sessions.hold));
+                wanted.push(self.fetch(session, sessions.hold()));
                 if is_frame {
                     let state = sessions.state(session, self.is_users());
                     wanted.push(script(&state, Some(WORLD)));
-                    sessions.told.insert(session.into(), state);
+                    sessions.told.insert(session.into(), Told { state, is_sure: false });
                 }
             }
         }
@@ -216,25 +245,38 @@ impl WinTab {
     }
 
     /// What the scripts of a page go by ([`IN_ITS_WORLD`]), in the documents that are open and in those to come: the last one counts.
-    pub fn tell_state(&self) -> Vec<BoxFuture<'static, Result<Value, CdpError>>> {
+    /// Told again to those who did not say yet that they have it.
+    /// Whose answer it is comes with each. Nobody has to wait for them.
+    pub fn tell_state(&self) -> Vec<(String, BoxFuture<'static, Result<Value, CdpError>>)> {
+        let runtime = self.engine.upgrade().and_then(|engine| engine.runtime());
         let sessions = &mut *self.sessions.lock();
         let states = sessions.told.iter().map(|(session, old)| (session.clone(), old, sessions.state(session, self.is_users())));
-        let new: Vec<_> = states.filter(|(_, old, new)| *old != new).map(|(session, _, new)| (session, new)).collect();
+        let is_new = |old: &Told, new: &String| !old.is_sure || old.state != *new;
+        let new: Vec<_> = states.filter(|(_, old, new)| is_new(old, new)).map(|(session, _, new)| (session, new)).collect();
         let tell = |(session, state): (String, String)| {
             let params = json!({ "source": state, "worldName": WORLD, "runImmediately": true });
-            sessions.told.insert(session.clone(), state);
+            sessions.told.insert(session.clone(), Told { state: state.clone(), is_sure: false });
             let told = self.cdp.call(&session, "Page.addScriptToEvaluateOnNewDocument", params);
             // The ones before are of no use any more.
-            let (cdp, old) = (self.cdp.clone(), sessions.scripts.entry(session.clone()).or_default().clone());
-            let told: BoxFuture<'static, _> = Box::pin(async move {
+            let (tab, cdp, old) =
+                (self.me.clone(), self.cdp.clone(), sessions.scripts.entry(session.clone()).or_default().clone());
+            let whose = session.clone();
+            let told = async move {
                 let said = told.await?;
+                if let Some(tab) = tab.upgrade()
+                    && let Some(told) = tab.sessions.lock().told.get_mut(&session).filter(|told| told.state == state)
+                {
+                    told.is_sure = true;
+                }
                 let new = said["identifier"].as_str().unwrap_or_default().to_string();
                 if let Some(old) = old.lock().replace(new).filter(|old| !old.is_empty()) {
                     drop(cdp.call(&session, "Page.removeScriptToEvaluateOnNewDocument", json!({ "identifier": old })));
                 }
                 Ok(said)
-            });
-            told
+            };
+            let Some(runtime) = &runtime else { return (whose, Box::pin(told) as BoxFuture<'static, _>) };
+            let told = runtime.spawn(told);
+            (whose, Box::pin(async move { told.await.unwrap_or(Err(CdpError::Closed)) }) as BoxFuture<'static, _>)
         };
         new.into_iter().map(tell).collect()
     }
@@ -279,43 +321,80 @@ impl WinTab {
         self.cdp.call(session, "Fetch.enable", json!({ "patterns": patterns }))
     }
 
-    pub fn set_hold(&self, hold: Hold) -> BoxFuture<'static, Result<(), CdpError>> {
-        let calls = {
+    /// Changes what is held here. The error of a frame that did not say in time that it sends nothing: then it is not held.
+    pub fn change_hold(&self, change: impl FnOnce(&mut Sessions)) -> BoxFuture<'static, Result<(), CdpError>> {
+        let (calls, hold, is_less) = {
             let mut sessions = self.sessions.lock();
-            sessions.hold = hold;
-            let is_held = |what: Held| match what {
-                Held::Visit => hold.visits,
-                Held::Form | Held::Script => hold.writes,
-            };
-            let gone: Vec<u64> = sessions.waiting.iter().filter(|(_, waits)| !is_held(waits.what)).map(|(id, _)| *id).collect();
+            let before = sessions.hold();
+            change(&mut sessions);
+            let hold = sessions.hold();
+            let is_less = (before.visits && !hold.visits) || (before.writes && !hold.writes);
+            let is_over = |waits: &Waits| is_less && !hold.has(waits.what);
+            let gone: Vec<u64> = sessions.waiting.iter().filter(|(_, waits)| is_over(waits)).map(|(id, _)| *id).collect();
             for id in gone {
                 if let Some(waits) = sessions.waiting.remove(&id) {
                     drop(self.refuse(&waits.session, &waits.request));
                 }
             }
-            sessions.all.iter().map(|session| self.fetch(session, hold)).collect::<Vec<_>>()
+            let turn = sessions.before.0 + 1;
+            sessions.before = (turn, if is_less { before } else { Hold::default() });
+            let calls: Vec<_> = sessions.all.iter().map(|session| self.fetch(session, hold)).collect();
+            (calls, hold, is_less.then_some(turn))
         };
-        let told = self.tell_state();
-        Box::pin(async move {
-            // The requests are held without it: this only keeps a frame that goes. One that hangs does not say anything.
-            _ = tokio::time::timeout(AT_ONCE, join_all(told)).await;
-            // A frame that is gone meanwhile holds nothing.
-            let lost = |why: &CdpError| matches!(why, CdpError::Failed(why) if why.contains("ession"));
+        // The page itself is held by the browser. Only a frame of another site has to do it by itself.
+        let told: Vec<_> =
+            self.tell_state().into_iter().filter(|(session, _)| !session.is_empty()).map(|(_, told)| told).collect();
+        // A frame that is gone meanwhile sends nothing.
+        let is_lost = |why: &CdpError| matches!(why, CdpError::Failed(why) if why.contains("ession"));
+        let done = async move {
             join_all(calls)
                 .await
                 .into_iter()
-                .filter(|done| !matches!(done, Err(why) if lost(why)))
+                .filter(|done| !matches!(done, Err(why) if is_lost(why)))
                 .try_for_each(|done| done.map(|_| ()))
+        };
+        if let Some(turn) = is_less {
+            // Also when nobody waits for it: what was stopped before is refused until all of it was heard.
+            let me = self.me.clone();
+            let done = async move {
+                let done = done.await;
+                if let Some(tab) = me.upgrade() {
+                    tab.is_all_heard().await;
+                    let mut sessions = tab.sessions.lock();
+                    if sessions.before.0 == turn {
+                        sessions.before.1 = Hold::default();
+                    }
+                }
+                done
+            };
+            let runtime = self.engine.upgrade().and_then(|engine| engine.runtime());
+            let Some(runtime) = runtime else { return Box::pin(done) };
+            let done = runtime.spawn(done);
+            return Box::pin(async move { done.await.unwrap_or(Err(CdpError::Closed)) });
+        }
+        Box::pin(async move {
+            // All at the same time: the time for an answer is one for all.
+            let told = tokio::time::timeout(CONFIRMS, join_all(told)).await;
+            done.await?;
+            if !hold.writes {
+                return Ok(());
+            }
+            let told = told.map_err(|_| CdpError::NoAnswer)?;
+            told.into_iter().filter(|told| !matches!(told, Err(why) if is_lost(why))).try_for_each(|told| told.map(|_| ()))
         })
     }
 
-    pub fn answer(&self, id: u64, may_go: bool) {
-        let Some(Waits { session, request, .. }) = self.sessions.lock().waiting.remove(&id) else { return };
-        if may_go {
-            drop(self.cdp.call(&session, "Fetch.continueRequest", json!({ "requestId": request })));
+    /// Whether it went: a page may have taken its request back, and nobody hears of that.
+    pub fn answer(&self, id: u64, may_go: bool) -> BoxFuture<'static, Result<(), CdpError>> {
+        let Some(waits) = self.sessions.lock().waiting.remove(&id) else {
+            return Box::pin(async { Err(CdpError::Failed("it does not wait any more".into())) });
+        };
+        let done = if may_go {
+            self.cdp.call(&waits.session, "Fetch.continueRequest", json!({ "requestId": waits.request }))
         } else {
-            drop(self.refuse(&session, &request));
-        }
+            self.refuse(&waits.session, &waits.request)
+        };
+        Box::pin(async move { done.await.map(|_| ()) })
     }
 
     /// Everything that waits is refused. The browser lets go of what waits when its page ends, so this comes first.
@@ -330,14 +409,15 @@ impl WinTab {
         if std::mem::replace(&mut sessions.is_leaving, true) {
             return None;
         }
-        Some(sessions.hold != Hold::default() || !sessions.waiting.is_empty())
+        let is_held = |hold: Hold| hold != Hold::default();
+        Some(is_held(sessions.hold()) || is_held(sessions.before.1) || !sessions.waiting.is_empty())
     }
 
     /// The page goes while it can still be held: it sends nothing any more, and what is on its way is refused like all that waited.
     /// False: that is not certain, and then the browser must not go on.
     pub async fn leave(self: Arc<Self>) -> bool {
         let refused = self.refuse_waiting();
-        let mut quiet = self.tell_state();
+        let mut quiet: Vec<_> = self.tell_state().into_iter().map(|(_, told)| told).collect();
         // The page gets a word and says nothing any more, a worker does not hear one: it stands still.
         for worker in &self.sessions.lock().workers {
             quiet.extend(["Debugger.enable", "Debugger.pause"].map(|method| self.cdp.call(worker, method, json!({}))));
@@ -368,7 +448,7 @@ impl WinTab {
                 }
             }
         };
-        tokio::time::timeout(3 * LEAVES, certain).await.unwrap_or(false)
+        tokio::time::timeout(3 * LEAVES, certain).await.unwrap_or(false) && !self.sessions.lock().is_unsure
     }
 
     /// Comes back when everything the browser said until now was read, and what was answered to it has arrived.
@@ -379,7 +459,7 @@ impl WinTab {
             return false;
         }
         self.marks.lock().push(tell);
-        _ = self.said.send(Raw { session: String::new(), method: MARK, params: "{}".into() });
+        _ = self.said.send(Raw { session: String::new(), method: MARK, params: Some(String::new()) });
         is_read.await.is_ok() && browser().await.is_ok()
     }
 
@@ -394,18 +474,23 @@ impl WinTab {
         loop {
             let raw = tokio::select! {
                 biased;
-                raw = from.recv() => raw,
+                // What was not read then is of no use.
                 _ = life.wait_for(|life| life.is_closed) => None,
+                raw = from.recv() => raw,
             };
             let Some(raw) = raw else { return };
-            let Ok(params) = serde_json::from_str::<Value>(&raw.params) else { continue };
+            if raw.method == MARK {
+                self.marks.lock().drain(..).for_each(|mark| _ = mark.send(()));
+                continue;
+            }
+            self.unread.read(raw.params.as_ref().map_or(0, String::len), self.unread_limit);
+            let Some(params) = raw.params.and_then(|text| serde_json::from_str::<Value>(&text).ok()) else {
+                self.sessions.lock().is_unsure |= raw.method == PAUSED;
+                continue;
+            };
             match raw.method {
-                "Fetch.requestPaused" => self.paused(&raw.session, &params),
+                PAUSED => self.paused(&raw.session, &params),
                 "Page.frameNavigated" | "Page.frameStoppedLoading" => drop(give_words(&self.cdp, &raw.session)),
-                MARK => {
-                    self.marks.lock().drain(..).for_each(|mark| _ = mark.send(()));
-                    continue;
-                }
                 "Target.attachedToTarget" => self.attached(&raw.session, &params),
                 "Target.detachedFromTarget" => {
                     let gone = params["sessionId"].as_str().unwrap_or_default();
@@ -444,6 +529,9 @@ impl WinTab {
         // It stands still and never begins. It would go on without its page, and nobody would hold what it sends.
         if kind == "service_worker" {
             return drop(self.cdp.call("", "Target.closeTarget", json!({ "targetId": target["targetId"] })));
+        }
+        if kind != "worker" {
+            self.sessions.lock().all.insert(session.clone());
         }
         let is_foreign = kind == "worker" && {
             let mut sessions = self.sessions.lock();
@@ -492,25 +580,43 @@ impl WinTab {
             }
             Judged::Waits(what) => what,
         };
+        let oldest = if sessions.waiting.len() < HELD_AT_ONCE { None } else { sessions.waiting.pop_first() };
         sessions.last += 1;
         let id = sessions.last;
-        let waits = Waits { session: session.into(), request: request.into(), what, method: method.into(), url: short(address) };
+        let (tab, limit) = (Arc::downgrade(self), self.held);
+        let clock = tokio::spawn(async move {
+            tokio::time::sleep(LISTENS.min(limit)).await;
+            let is_heard = tab.upgrade().is_some_and(|tab| tab.is_heard());
+            if is_heard {
+                tokio::time::sleep(limit.saturating_sub(LISTENS)).await;
+            }
+            if let Some(tab) = tab.upgrade() {
+                drop(tab.answer(id, false));
+            }
+        });
+        let (session, request, method) = (session.into(), request.into(), method.into());
+        let waits = Waits { session, request, what, method, url: short(address), clock: Some(clock.abort_handle()) };
         self.emit(waits.event(id));
         sessions.waiting.insert(id, waits);
         drop(sessions);
-        let (tab, limit) = (Arc::downgrade(self), self.held);
-        tokio::spawn(async move {
-            tokio::time::sleep(LISTENS.min(limit)).await;
-            match tab.upgrade() {
-                Some(tab) if tab.is_heard() => {}
-                Some(tab) => return tab.answer(id, false),
-                None => return,
-            }
-            tokio::time::sleep(limit.saturating_sub(LISTENS)).await;
-            if let Some(tab) = tab.upgrade() {
-                tab.answer(id, false);
-            }
-        });
+        if let Some((id, oldest)) = oldest {
+            self.withdraw(id);
+            let (refused, tab) = (self.refuse(&oldest.session, &oldest.request), self.clone());
+            tokio::spawn(async move {
+                // An error: the page had taken it back long ago.
+                if refused.await.is_ok() {
+                    let (what, method, url) = (oldest.what, oldest.method.clone(), oldest.url.clone());
+                    tab.emit(TabEvent::Refused { what, method, url, may_have_left: false });
+                }
+            });
+        }
+    }
+
+    /// How many sessions are known, for tests.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn known_sessions(&self) -> usize {
+        let sessions = self.sessions.lock();
+        sessions.all.len().max(sessions.told.len()).max(sessions.scripts.len())
     }
 
     /// Whether the last visit of the page to `address` was refused here.
@@ -530,11 +636,17 @@ impl WinTab {
 }
 
 impl Sessions {
+    pub fn hold(&self) -> Hold {
+        Hold { visits: self.own.visits || self.chat.visits, writes: self.own.writes || self.chat.writes }
+    }
+
     /// What the scripts in the documents of a session go by.
     fn state(&self, session: &str, is_users: bool) -> String {
         // What a frame of another site sends goes as soon as the frame is gone, so it stays until that was refused.
-        let stays = self.is_leaving || (!session.is_empty() && self.hold.writes);
-        format!("globalThis.unimuxState = {{ isUsers: {}, stays: {stays} }}", is_users && !self.is_leaving)
+        let stays = self.is_leaving || (!session.is_empty() && self.hold().writes);
+        let is_held = self.is_leaving || self.hold().writes;
+        let is_users = is_users && !self.is_leaving;
+        format!("globalThis.unimuxState = {{ isUsers: {is_users}, stays: {stays}, isHeld: {is_held} }}")
     }
 
     /// What becomes of the request that `Fetch.requestPaused` tells about. `open` is the page that is there now, `has_port` whether
@@ -573,15 +685,28 @@ impl Sessions {
             self.visit = (params["requestId"].as_str().unwrap_or_default().into(), short(address));
             self.refused.clear();
         }
-        let what = if self.hold.writes && is_write(method) {
-            if is_document { Held::Form } else { Held::Script }
-        } else if self.hold.visits && is_page {
-            if is_write(method) { Held::Form } else { Held::Visit }
-        } else {
-            return Judged::Goes;
+        let what_of = |hold: Hold| {
+            if hold.writes && is_write(method) {
+                Some(if is_document { Held::Form } else { Held::Script })
+            } else if hold.visits && is_page {
+                Some(if is_write(method) { Held::Form } else { Held::Visit })
+            } else {
+                None
+            }
         };
-        // The page is ours to close, a frame of another site is not: it can be gone in the next moment, and its request on its way.
-        if session.is_empty() && self.waiting.len() < HELD_AT_ONCE { Judged::Waits(what) } else { Judged::Unheld(what) }
+        match what_of(self.hold()) {
+            // The page is ours to close, a frame of another site is not: it can be gone in the next moment, and its request on its way.
+            Some(what) if session.is_empty() => Judged::Waits(what),
+            Some(what) => Judged::Unheld(what),
+            // It was stopped before the hold ended.
+            None if what_of(self.before.1).is_some() => {
+                if is_page {
+                    self.refused = short(address);
+                }
+                Judged::Refused
+            }
+            None => Judged::Goes,
+        }
     }
 
     /// Everything that waits, for one who did not hear it.
@@ -614,7 +739,7 @@ mod tests {
     }
 
     fn sessions(main: &str, visits: bool, writes: bool) -> Sessions {
-        Sessions { main: main.into(), hold: Hold { visits, writes }, ..Sessions::default() }
+        Sessions { main: main.into(), own: Hold { visits, writes }, ..Sessions::default() }
     }
 
     #[test]
@@ -683,17 +808,43 @@ mod tests {
         assert_eq!(page.judge("s", &asks("2", "f", "XHR", "GET", EVIL), EVIL, |_| false), Judged::Goes);
         for id in 0..HELD_AT_ONCE as u64 {
             let (session, request) = (String::new(), id.to_string());
-            page.waiting.insert(id, Waits { session, request, what: Held::Script, method: "POST".into(), url: EVIL.into() });
+            let (method, url) = ("POST".into(), EVIL.into());
+            page.waiting.insert(id, Waits { session, request, what: Held::Script, method, url, clock: None });
         }
-        assert_eq!(page.judge("", &write, EVIL, |_| false), Judged::Unheld(Held::Script));
+        // The oldest makes place.
+        assert_eq!(page.judge("", &write, EVIL, |_| false), Judged::Waits(Held::Script));
         // Closed: nothing leaves, whatever is held.
         for hold in [Hold::default(), Hold { visits: true, writes: true }] {
-            let mut page = Sessions { hold, is_leaving: true, ..Sessions::default() };
+            let mut page = Sessions { own: hold, is_leaving: true, ..Sessions::default() };
             for kind in ["Document", "XHR"] {
                 assert_eq!(page.judge("", &asks("1", "f", kind, "GET", EVIL), EVIL, |_| true), Judged::Refused);
             }
             assert_eq!(page.judge("", &asks("1", "f", "Document", "GET", "about:blank"), EVIL, |_| true), Judged::Goes);
         }
+    }
+
+    #[test]
+    fn what_was_stopped_before_a_hold_ended_does_not_go_after_it() {
+        let write = asks("1", "f", "XHR", "POST", "http://shop.test/");
+        let mut page = sessions("f", false, false);
+        page.before = (1, Hold { visits: false, writes: true });
+        assert_eq!(page.judge("", &write, EVIL, |_| false), Judged::Refused);
+        assert_eq!(page.judge("s", &write, EVIL, |_| false), Judged::Refused);
+        assert_eq!(page.judge("", &asks("2", "f", "XHR", "GET", EVIL), EVIL, |_| false), Judged::Goes);
+        // Held again in between: it waits like the others.
+        page.chat.writes = true;
+        assert_eq!(page.judge("", &write, EVIL, |_| false), Judged::Waits(Held::Script));
+        (page.chat, page.before.1) = (Hold::default(), Hold::default());
+        assert_eq!(page.judge("", &write, EVIL, |_| false), Judged::Goes);
+    }
+
+    #[test]
+    fn a_tab_holds_what_it_or_its_chat_holds() {
+        let mut page = sessions("f", true, false);
+        page.chat.writes = true;
+        assert_eq!(page.hold(), Hold { visits: true, writes: true });
+        page.own = Hold::default();
+        assert_eq!(page.hold(), Hold { visits: false, writes: true });
     }
 
     #[test]
@@ -710,11 +861,11 @@ mod tests {
     fn the_scripts_know_who_has_the_page_and_when_it_must_stay() {
         let mut page = sessions("f", false, false);
         let is = |page: &Sessions, session: &str, is_users: bool| page.state(session, is_users);
-        assert_eq!(is(&page, "s", true), "globalThis.unimuxState = { isUsers: true, stays: false }");
-        page.hold.writes = true;
-        assert_eq!(is(&page, "", false), "globalThis.unimuxState = { isUsers: false, stays: false }");
-        assert_eq!(is(&page, "s", false), "globalThis.unimuxState = { isUsers: false, stays: true }");
+        assert_eq!(is(&page, "s", true), "globalThis.unimuxState = { isUsers: true, stays: false, isHeld: false }");
+        page.own.writes = true;
+        assert_eq!(is(&page, "", false), "globalThis.unimuxState = { isUsers: false, stays: false, isHeld: true }");
+        assert_eq!(is(&page, "s", false), "globalThis.unimuxState = { isUsers: false, stays: true, isHeld: true }");
         page.is_leaving = true;
-        assert_eq!(is(&page, "", true), "globalThis.unimuxState = { isUsers: false, stays: true }");
+        assert_eq!(is(&page, "", true), "globalThis.unimuxState = { isUsers: false, stays: true, isHeld: true }");
     }
 }

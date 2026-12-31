@@ -18,9 +18,16 @@ pub trait Engine: Send + Sync {
     /// The tabs of other chats do not reach them, and a page that is not allowed any more is closed (`about:blank`).
     fn local_pages(&self, thread: &str, ports: &[u16]);
     /// Closes every tab of the chat that there is, also those that nobody heard of, and those that are only on their way.
-    /// The pages of this computer that it was allowed go too: what goes on there is cut ([`Engine::local_pages`]).
+    /// The pages of this computer that it was allowed go too: what goes on there is cut ([`Engine::local_pages`]). A chat that has
+    /// tabs again has to be told its ports again.
     fn close_chat(&self, thread: &str);
-    /// Closes every tab and takes away the data folder of the pages: cookies, sign-ins, files.
+    /// As [`Tab::hold`], for all tabs of the chat, also those on their way and those that are opened later. What one tab holds by
+    /// itself comes on top of it. What an agent typed can be read by every page of that site: so writes are held here before the first
+    /// letter, and until the document that got it is gone (its tab shows another one, or is closed). The end of a turn is no reason
+    /// to stop: the text is still there. [`Engine::close_chat`] ends it.
+    fn hold_chat(&self, thread: &str, hold: Hold) -> BoxFuture<'static, Result<(), CdpError>>;
+    /// Closes every tab and takes away the data folder of the pages: cookies, sign-ins, what they kept. Nothing else: the list of
+    /// sites, the log and the files that were fetched are of whoever wrote them.
     fn clear(&self) -> BoxFuture<'static, Result<(), BrowserError>>;
 }
 
@@ -28,10 +35,12 @@ pub trait Engine: Send + Sync {
 pub trait Tab: Send + Sync {
     /// Never the one of another tab of this run, and never 0.
     fn id(&self) -> u32;
+    /// What [`crate::cdp::is_of_the_engine`] is refused here.
     fn cdp(&self) -> Arc<dyn Cdp>;
     fn state(&self) -> TabState;
     /// What happens from now on. A request that waits already is told again ([`TabEvent::Held`] with the same number), to everybody
-    /// who listens: a tab that a page opened may have one before anybody knows the tab.
+    /// who listens: a tab that a page opened may have one before anybody knows the tab. [`TabEvent::Opened`] is not told again: a window
+    /// that nobody hears of is closed. So listen before the first visit, and to each new tab at once.
     fn events(&self) -> TabEvents;
     /// `None`: the window of the page is hidden. The page goes on, and pictures and clicks still work.
     fn place(&self, place: Option<Place>);
@@ -47,17 +56,23 @@ pub trait Tab: Send + Sync {
     /// Which requests wait for [`Tab::answer_held`] from now on, also in the tabs that this page opens. The ones that wait for
     /// something which is no longer held are refused. Once it is done, no request slips by. The engine owns `Fetch` and
     /// `Target.setAutoAttach`: nobody else calls them. A frame of another site cannot wait, because the page around it can take it
-    /// away meanwhile, and its request would go: what would have to wait there is refused at once ([`TabEvent::Refused`]).
+    /// away meanwhile, and its request would go: what would have to wait there is refused at once ([`TabEvent::Refused`]). The error of
+    /// one that did not say in [`crate::limits::CONFIRMS`] that it sends nothing: then something can slip by, so nothing is typed.
+    /// It is held as well as it can be all the same; asked again, the frame is asked again. What was stopped before a hold ended
+    /// is refused, also when it is heard of later.
     fn hold(&self, hold: Hold) -> BoxFuture<'static, Result<(), CdpError>>;
     /// The answer to [`TabEvent::Held`]; without one the request never leaves. It is refused with its tab, after
-    /// [`crate::limits::HELD`], and sooner when nobody listens.
-    fn answer_held(&self, id: u64, may_go: bool);
+    /// [`crate::limits::HELD`], sooner when nobody listens, and when many others wait. An error: nothing was sent. The page had taken it
+    /// back, or it was refused before.
+    fn answer_held(&self, id: u64, may_go: bool) -> BoxFuture<'static, Result<(), CdpError>>;
     /// Everything that waits is refused first, so it may take a moment until [`TabEvent::Closed`].
     fn close(&self);
 }
 
+/// The address and the title are words of the page. Both are cut when they are long ([`crate::limits`]).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TabState {
+    /// Without a name and a password.
     pub url: String,
     pub title: String,
     pub is_loading: bool,
@@ -104,7 +119,7 @@ pub enum TabEvent {
         /// Without a name and a password, and cut when it is long.
         url: String,
     },
-    /// Something that would have to wait and cannot: a frame of another site sends it, or too many wait already. It is refused, and
+    /// Something that would have to wait and cannot: a frame of another site sends it, or too many came after it. It is refused, and
     /// there is nothing to answer.
     Refused {
         what: Held,
@@ -141,6 +156,16 @@ pub struct Hold {
     pub visits: bool,
     /// Whatever is not GET, HEAD or OPTIONS: of the page, its frames and its workers.
     pub writes: bool,
+}
+
+impl Hold {
+    /// Whether such a request waits.
+    pub fn has(self, what: Held) -> bool {
+        match what {
+            Held::Visit => self.visits,
+            Held::Form | Held::Script => self.writes,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

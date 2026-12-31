@@ -19,9 +19,9 @@ const IDLE_MS = 3000;
 type Step = () => Promise<void>;
 const of = (load: Loader | undefined): Step[] => (load ? [() => warm(load)] : []);
 
-/** Agent mode, the Dashboard and the usage: who works in the CLI alone never loads them (scripts/verify-cli-only-chunks.mjs). */
-const AGENT_PAGES = new Set(['usage', 'dashboard', 'skills', 'workflows']);
-const pages = (isAgent: boolean): Step[] => SIDEBAR_PANELS.flatMap(({ id, view }) => (view && AGENT_PAGES.has(id) === isAgent ? [view.warm] : []));
+/** The pages for everybody. All others are of Agent mode: who works in the CLI alone never loads them (scripts/verify-cli-only-chunks.mjs). */
+const PAGES_FOR_ALL = new Set(['mcpServers']);
+const pages = (isAgent: boolean): Step[] => SIDEBAR_PANELS.flatMap(({ id, view }) => (view && PAGES_FOR_ALL.has(id) !== isAgent ? [view.warm] : []));
 
 const common = (): Step[] => [
   ...of(loadSettingsPage),

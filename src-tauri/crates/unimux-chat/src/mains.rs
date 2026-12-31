@@ -131,6 +131,29 @@ mod tests {
     }
 
     #[test]
+    fn what_1_3_0_drops_comes_back_and_the_main_chat_stays_the_one_it_was() {
+        let (dirs, _) = scratch();
+        let index = ThreadIndex::load(&dirs);
+        index.upsert(ChatThread { is_main: true, ..chat("main", "unimux:a", "p", 1) });
+        index.upsert(ChatThread { account_group: Some("g".into()), adopted: true, ..chat("newer", "unimux:a", "p", 2) });
+        index.set_mains_settled();
+        index.flush().unwrap();
+        let mut saved: serde_json::Value = serde_json::from_slice(&std::fs::read(dirs.threads_json()).unwrap()).unwrap();
+        saved.as_object_mut().unwrap().remove("mainsSettled");
+        for t in saved["threads"].as_array_mut().unwrap() {
+            for field in ["isMain", "accountGroup", "adopted"] {
+                t.as_object_mut().unwrap().remove(field);
+            }
+        }
+        std::fs::write(dirs.threads_json(), saved.to_string()).unwrap();
+        let back = ThreadIndex::load(&dirs);
+        settle_mains(&back);
+        assert_eq!(mains(&dirs, &back), ["main"]);
+        let newer = back.get(&ThreadId("newer".into())).unwrap();
+        assert_eq!((newer.account_group.as_deref(), newer.adopted), (Some("g"), true));
+    }
+
+    #[test]
     fn a_click_opens_the_main_chat_of_the_active_project_else_the_one_used_last() {
         let main = |id: &str, agent: &str, project: &str, at| ChatThread { is_main: true, ..chat(id, agent, project, at) };
         let own = "project:q:doc";

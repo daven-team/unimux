@@ -22,11 +22,12 @@ use webview2_com::{
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL, VK_LWIN, VK_MENU, VK_RMENU, VK_RWIN, VK_SHIFT};
 use windows::core::{BOOL, HSTRING, Interface, PWSTR, Result};
 
+use super::sessions::short;
 use super::tab::WinTab;
 use super::{engine, safe};
 use crate::engine::{Failed, Keys, Tab, TabEvent};
 use crate::gate::{Why, is_page_port};
-use crate::limits::TABS_BY_PAGE;
+use crate::limits::{MAX_TITLE, TABS_BY_PAGE};
 use crate::pages::{local_port, may_be_frame, may_be_page, may_redirect};
 use crate::view::{Dialog, DialogKind};
 
@@ -246,8 +247,12 @@ pub fn navigation(core: &ICoreWebView2, tab: &Arc<WinTab>) -> Result<()> {
         core.add_SourceChanged(
             &SourceChangedEventHandler::create(safe(Box::new(move |core, _| {
                 let Some(core) = core else { return Ok(()) };
-                let url = text(|to| core.Source(to))?;
-                own.change(|state| state.url = url);
+                let url = short(&text(|to| core.Source(to))?);
+                own.change(|state| {
+                    // What was found out of the page before is not true of this one.
+                    state.is_secure &= url.starts_with("https:");
+                    state.url = url;
+                });
                 Ok(())
             }))),
             &mut token,
@@ -257,7 +262,7 @@ pub fn navigation(core: &ICoreWebView2, tab: &Arc<WinTab>) -> Result<()> {
             &DocumentTitleChangedEventHandler::create(safe(Box::new(move |core, _| {
                 let Some(core) = core else { return Ok(()) };
                 let title = text(|to| core.DocumentTitle(to))?;
-                own.change(|state| state.title = title);
+                own.change(|state| state.title = title.chars().take(MAX_TITLE).collect());
                 Ok(())
             }))),
             &mut token,
@@ -350,8 +355,14 @@ pub fn doings(core: &ICoreWebView2, tab: &Arc<WinTab>) -> Result<()> {
                 let to = text(|to| args.Uri(to))?;
                 let mut opened = opened.borrow_mut();
                 opened.retain(|at| at.elapsed() < STEP);
-                // The browser does not say who asked when the page made it look like a click with Ctrl or Shift.
-                let is_led_well = local_port(&to).is_none() || may_redirect(&own.state().url, &to);
+                // The browser does not say to the server who asked when the page made it look like a click with Ctrl or Shift. Here it
+                // does, and it may be a frame of another site in a page of this computer.
+                let asks = args.cast::<ICoreWebView2NewWindowRequestedEventArgs3>().and_then(|args| {
+                    let frame = args.OriginalSourceFrameInfo()?;
+                    text(|to| frame.Source(to))
+                });
+                let is_led_well = local_port(&to).is_none()
+                    || (may_redirect(&own.state().url, &to) && asks.is_ok_and(|from| may_redirect(&from, &to)));
                 if (to.is_empty() || may_be_page(&to)) && is_led_well && opened.len() < TABS_BY_PAGE {
                     opened.push_back(Instant::now());
                     engine::open_from(&own, args);

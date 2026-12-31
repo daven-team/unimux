@@ -30,7 +30,8 @@ pub use check::Check;
 pub use upstream::{Found, Lookup};
 
 /// The ports of unimux itself: the tools of the agents, hooks, tunnels, previews, the gate, the ones for developers. No page gets
-/// to them, whatever the user allowed. Asked at every request.
+/// to them, whatever the user allowed. Asked at every request, so also those that were opened a moment ago are among them. Whoever
+/// cannot find them out says all there are: then no page of this computer opens.
 pub trait LocalPorts: Send + Sync {
     fn all(&self) -> Vec<u16>;
 }
@@ -70,13 +71,12 @@ impl Names {
 /// Every other name is unknown.
 #[cfg(any(test, feature = "testing"))]
 impl Lookup for Names {
-    fn find(&self, name: &str) -> BoxFuture<'static, io::Result<Found>> {
-        let found = match (self.served.get(name), self.resolved.get(name)) {
+    fn find(&self, name: &str) -> io::Result<Found> {
+        match (self.served.get(name), self.resolved.get(name)) {
             (Some(at), _) => Ok(Found::Served(*at)),
             (None, Some(addresses)) => Ok(Found::Addresses(addresses.clone())),
             (None, None) => Err(io::ErrorKind::NotFound.into()),
-        };
-        Box::pin(async move { found })
+        }
     }
 }
 
@@ -159,6 +159,7 @@ impl Builder {
             proxy: Arc::new(SystemProxy::new()),
             client: HttpClient::new().map_err(io::Error::other)?,
             near: address::own_networks,
+            asked: upstream::Asked::default(),
         };
         Ok(Self { settings: Settings { peers, ports, upstream } })
     }
@@ -248,6 +249,12 @@ impl Gate {
     /// The pages of this computer that a chat may open, instead of the ones before.
     pub fn allow_local(&self, thread: &str, ports: &[u16]) {
         self.shared.allowed.lock().set(thread, ports);
+    }
+
+    /// Whether some chat may open a page of this computer there, for tests.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn is_open_here(&self, port: u16) -> bool {
+        self.shared.open_here(port).is_some()
     }
 
     /// A page to open in a browser that was just started; see [`check`]. Only one at a time.

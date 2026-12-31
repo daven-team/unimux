@@ -3,15 +3,15 @@
 //! would be looked up there a second time, with another answer.
 
 use std::io;
-use std::net::{IpAddr, SocketAddr};
+use std::net::{IpAddr, SocketAddr, ToSocketAddrs};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use futures::FutureExt;
-use futures::future::BoxFuture;
 use futures::stream::{FuturesUnordered, StreamExt};
+use parking_lot::Mutex;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpStream;
+use tokio::sync::Semaphore;
 use unimux_net::HttpClient;
 use unimux_net::proxy::{ProxyChoice, ProxyResolver, ProxyServer};
 use url::{Host, Url};
@@ -38,18 +38,61 @@ pub enum Found {
     Served(SocketAddr),
 }
 
+/// Who is asked for a name. It may take long: it is asked on a thread of its own ([`Askers`]).
 pub trait Lookup: Send + Sync {
-    fn find(&self, name: &str) -> BoxFuture<'static, io::Result<Found>>;
+    fn find(&self, name: &str) -> io::Result<Found>;
 }
 
 /// The name server of the system.
 pub struct SystemNames;
 
 impl Lookup for SystemNames {
-    fn find(&self, name: &str) -> BoxFuture<'static, io::Result<Found>> {
+    fn find(&self, name: &str) -> io::Result<Found> {
         // The dot at the end: a name is never completed with the domain of this network.
-        let name = format!("{name}.");
-        async move { Ok(Found::Addresses(tokio::net::lookup_host((name, 0)).await?.map(|at| at.ip()).collect())) }.boxed()
+        let found = (format!("{name}."), 0).to_socket_addrs()?;
+        Ok(Found::Addresses(found.map(|at| at.ip()).collect()))
+    }
+}
+
+/// So many threads may stand in a question at once. The app has 512 for everything it does, and a page has as many names as it likes.
+const NAMES_AT_ONCE: usize = 64;
+/// And so many for the proxy and the networks: names that nobody answers do not keep these waiting.
+const OTHERS_AT_ONCE: usize = 16;
+/// The networks of this computer are looked up again after so long.
+const NEAR_FOR: Duration = Duration::from_secs(3);
+
+/// Threads of the app that wait for the system. The one who asked may be gone long before the system answers: the place is free only
+/// once the thread is.
+struct Askers(Arc<Semaphore>);
+
+impl Askers {
+    fn new(at_once: usize) -> Self {
+        Self(Arc::new(Semaphore::new(at_once)))
+    }
+
+    /// `None`: no answer in that time.
+    async fn ask<T: Send + 'static>(&self, limit: Duration, ask: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+        let asked = async {
+            let place = self.0.clone().acquire_owned().await.ok()?;
+            let ask = move || {
+                let _place = place;
+                ask()
+            };
+            tokio::task::spawn_blocking(ask).await.ok()
+        };
+        tokio::time::timeout(limit, asked).await.ok().flatten()
+    }
+}
+
+pub struct Asked {
+    names: Askers,
+    others: Askers,
+    near: Mutex<Option<(Instant, Arc<Vec<Net>>)>>,
+}
+
+impl Default for Asked {
+    fn default() -> Self {
+        Self { names: Askers::new(NAMES_AT_ONCE), others: Askers::new(OTHERS_AT_ONCE), near: Mutex::default() }
     }
 }
 
@@ -70,8 +113,9 @@ pub struct Upstream {
     pub names: Arc<dyn Lookup>,
     pub proxy: Arc<dyn ProxyResolver>,
     pub client: HttpClient,
-    /// The networks this computer is in, asked every time: it may have moved.
+    /// The networks this computer is in. It may move, so they are not kept for long.
     pub near: fn() -> Vec<Net>,
+    pub asked: Asked,
 }
 
 impl Upstream {
@@ -88,7 +132,7 @@ impl Upstream {
             },
         };
         if let Ok(addresses) = &addresses {
-            let near = tokio::task::spawn_blocking(self.near).await.map_err(|_| No::Private)?;
+            let near = self.near().await.ok_or(No::Private)?;
             if addresses.iter().any(|address| !is_public(*address) || is_near(*address, &near)) {
                 return Err(No::Private);
             }
@@ -125,10 +169,18 @@ impl Upstream {
     }
 
     async fn find(&self, name: &str) -> io::Result<Found> {
-        match tokio::time::timeout(LOOKUP, self.names.find(name)).await {
-            Ok(found) => found,
-            Err(_) => Err(io::ErrorKind::TimedOut.into()),
+        let (names, name) = (self.names.clone(), name.to_string());
+        self.asked.names.ask(LOOKUP, move || names.find(&name)).await.unwrap_or_else(|| Err(io::ErrorKind::TimedOut.into()))
+    }
+
+    async fn near(&self) -> Option<Arc<Vec<Net>>> {
+        let known = self.asked.near.lock().clone().filter(|(at, _)| at.elapsed() < NEAR_FOR);
+        if let Some((_, near)) = known {
+            return Some(near);
         }
+        let near = Arc::new(self.asked.others.ask(LOOKUP, self.near).await?);
+        *self.asked.near.lock() = Some((Instant::now(), near.clone()));
+        Some(near)
     }
 
     /// The ways the settings of the system name, in their order.
@@ -136,11 +188,7 @@ impl Upstream {
         let scheme = if is_tunnel && port != 80 { "https" } else { "http" };
         let Ok(url) = Url::parse(&format!("{scheme}://{host}:{port}/")) else { return Vec::new() };
         let resolver = self.proxy.clone();
-        let asked = tokio::task::spawn_blocking(move || resolver.resolve(&url));
-        match tokio::time::timeout(LOOKUP + LOOKUP, asked).await {
-            Ok(Ok(choices)) => choices,
-            _ => Vec::new(),
-        }
+        self.asked.others.ask(LOOKUP + LOOKUP, move || resolver.resolve(&url)).await.unwrap_or_default()
     }
 
     /// A name that nobody knows here. In some companies only the proxy knows the names of the internet, and there it gets the
@@ -155,8 +203,10 @@ impl Upstream {
     }
 
     async fn is_of_this_computer(&self, host: &str) -> bool {
-        let Ok(at) = tokio::net::lookup_host((host, 0)).await else { return true };
-        at.into_iter().any(|at| at.ip().to_canonical().is_loopback() || at.ip().is_unspecified())
+        let host = host.to_string();
+        let found = self.asked.others.ask(LOOKUP, move || (host, 0).to_socket_addrs()).await;
+        let Some(Ok(mut at)) = found else { return true };
+        at.any(|at| at.ip().to_canonical().is_loopback() || at.ip().is_unspecified())
     }
 
     async fn knows_names(&self) -> bool {
