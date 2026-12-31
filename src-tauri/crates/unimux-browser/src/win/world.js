@@ -14,12 +14,13 @@
   // a box that has none, the frame around it.
   const place = () => [location.href, origin, ...location.ancestorOrigins].find((one) => /^https?:/.test(one)) ?? ''
 
-  // Told: that the user typed and where, not what. Once in a while is enough. The word comes a moment after the page, so what was typed
+  // Told: that the user typed or clicked and where, not what. Once in a while is enough, but what the agent did there a moment ago does
+  // not count. The press is told and not the click: a page can act on it already, and be gone. The word comes a moment after the page, so what was typed
   // before it is told then.
   let told = 0
   const tell = (event) => {
     if (!event.isTrusted || Date.now() - told < 500) return
-    told = Date.now()
+    if (is('isUsers')) told = Date.now()
     const at = place()
     const say = () => {
       if (typeof unimuxTyped === 'function') unimuxTyped(at)
@@ -110,7 +111,7 @@
   // The same functions each time: what listens already does not listen twice.
   const listen = () => {
     const on = (kinds, hear) => kinds.forEach((kind) => addEventListener(kind, hear, { capture: true, passive: false }))
-    on(['keydown', 'beforeinput', 'paste', 'drop'], tell)
+    on(['keydown', 'beforeinput', 'paste', 'drop', 'pointerdown', 'mousedown'], tell)
     on(['mousedown', 'click', 'keydown'], guard)
     on(['beforeunload', 'pagehide', 'unload'], leave)
     on(['visibilitychange'], back)
