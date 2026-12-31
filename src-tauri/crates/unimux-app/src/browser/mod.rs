@@ -57,7 +57,9 @@ pub struct Parts {
 
 impl Parts {
     fn of(ctx: &Arc<AppContext>) -> Self {
-        Self { engine: engine(ctx), is_locked: Arc::new(is_locked), events: ctx.events.clone() }
+        // No test starts a real browser.
+        let engine = if cfg!(test) { None } else { engine(ctx) };
+        Self { engine, is_locked: Arc::new(is_locked), events: ctx.events.clone() }
     }
 }
 

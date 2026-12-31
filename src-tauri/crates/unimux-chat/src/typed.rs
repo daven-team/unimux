@@ -20,6 +20,8 @@ const SHOWN: usize = 200;
 enum Tool {
     Computer,
     Browser,
+    /// The call is cut before its name: one of them.
+    Either,
 }
 
 const TOOLS: [(&str, Tool); 2] = [("computer", Tool::Computer), ("browser", Tool::Browser)];
@@ -194,11 +196,10 @@ fn control_of(server: Option<&str>, name: &str, input: &str) -> Option<Tool> {
     if name != MORE {
         return tool_of(name);
     }
-    // The one that keeps the least, where nobody can tell.
-    let Some(leaves) = leaves(input) else { return Some(Tool::Computer) };
+    let Some(leaves) = leaves(input) else { return Some(Tool::Either) };
     let mut names = leaves.iter().filter(|leaf| leaf.keys == ["name"]).peekable();
     if names.peek().is_none() {
-        return Some(Tool::Computer);
+        return Some(Tool::Either);
     }
     names.find_map(|leaf| {
         let said = &input[leaf.at.clone()];
@@ -206,7 +207,7 @@ fn control_of(server: Option<&str>, name: &str, input: &str) -> Option<Tool> {
             return tool_of(&unescaped(said));
         }
         let start = said.trim_end_matches("...").trim_end_matches('\u{2026}').trim_start();
-        TOOLS.iter().find(|(name, _)| name.starts_with(start)).map(|(_, tool)| *tool)
+        TOOLS.iter().any(|(name, _)| name.starts_with(start)).then_some(Tool::Either)
     })
 }
 
@@ -280,6 +281,7 @@ fn is_plain(tool: Tool, keys: &[String], is_text: bool, said: &str) -> bool {
     let (words, counts): (&[&str], &[&str]) = match tool {
         Tool::Computer => (&WORDS, &COUNTS),
         Tool::Browser => (&BROWSER_WORDS, &BROWSER_COUNTS),
+        Tool::Either => (&BROWSER_WORDS, &["element", "page", "pages", "seconds", "double", "replace"]),
     };
     let is_choice = || BROWSER_CHOICES.iter().any(|(name, values)| name == key && values.contains(&said));
     match is_text {
@@ -347,7 +349,7 @@ pub(crate) fn hide(event: &mut ThreadEvent) {
         format!("{}{}", &found[1], escaped(&screen))
     };
     let kept = SCREEN.replacen(result, 1, seen).into_owned();
-    *result = if tool == Tool::Browser { page_out(&kept) } else { kept };
+    *result = if tool == Tool::Computer { kept } else { page_out(&kept) };
 }
 
 /// An answer of the browser without what an address carries for its site alone, and with the other words of the page masked.

@@ -276,8 +276,12 @@ async fn where_the_user_is_signed_in_each_click_is_asked_about_or_the_whole_turn
     let log = lab.log().await;
     assert!(log.contains("DB_PASS=***") && !log.contains("Zima2026"), "{log}");
     works(&lab.chat, &lab.factory, MINE).await;
-    let again = lab.mine(click(1));
-    lab.answered("deny").await;
+    let mut again = lab.mine(click(1));
+    let open = tokio::select! {
+        open = card(&lab.chat) => open,
+        done = &mut again => panic!("nobody was asked: {done:?}"),
+    };
+    lab.say(&open, "deny", None).await;
     refused(again).await;
     assert_eq!(lab.did().len(), 3);
 }

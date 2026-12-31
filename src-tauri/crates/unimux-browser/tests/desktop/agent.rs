@@ -25,6 +25,7 @@ pub const ALL: &[(&str, Check)] = &[
     ("a_button_under_something_else_is_not_pressed", |stage| Box::pin(a_button_under_something_else_is_not_pressed(stage))),
     ("what_a_page_says_stays_the_words_of_a_page", |stage| Box::pin(what_a_page_says_stays_the_words_of_a_page(stage))),
     ("a_link_to_a_new_site_waits_for_the_user_also_behind_a_redirect", |stage| Box::pin(a_link_to_a_new_site_waits_for_the_user_also_behind_a_redirect(stage))),
+    ("a_page_in_a_new_window_is_asked_about_too", |stage| Box::pin(a_page_in_a_new_window_is_asked_about_too(stage))),
     ("no_link_leads_to_this_computer", |stage| Box::pin(no_link_leads_to_this_computer(stage))),
     ("a_frame_and_a_closed_part_of_a_page_are_read_and_used", |stage| Box::pin(a_frame_and_a_closed_part_of_a_page_are_read_and_used(stage))),
     ("files_go_out_and_come_in_only_with_a_yes", |stage| Box::pin(files_go_out_and_come_in_only_with_a_yes(stage))),
@@ -313,6 +314,31 @@ async fn a_link_to_a_new_site_waits_for_the_user_also_behind_a_redirect(stage: S
         assert!(!chat.own.web.requests().iter().any(|one| one.host == "bank.test"), "{link}");
         chat.end().await;
     }
+}
+
+async fn a_page_in_a_new_window_is_asked_about_too(stage: Stage) {
+    let chat = Chat::new(&stage, Level::Ask, Said::Yes);
+    chat.open("http://shop.test/links").await;
+    chat.asked();
+    chat.says(Said::No);
+    let stranger = "document.body.insertAdjacentHTML('afterbegin', '<a target=\"_blank\" href=\"http://bank.test/\">Our partner</a>')";
+    chat.in_page(stranger).await;
+    let began = Instant::now();
+    let done = chat.click("Our partner").await;
+    chat.look().await;
+    assert_eq!(chat.rules(), [Rule::Visit], "{done:?}");
+    assert!(began.elapsed() < Duration::from_secs(6), "{:?}", began.elapsed());
+    assert!(!chat.own.web.requests().iter().any(|one| one.host == "bank.test"));
+    chat.end().await;
+
+    let chat = Chat::new(&stage, Level::Ask, Said::Yes);
+    chat.open("http://shop.test/links").await;
+    chat.asked();
+    let done = chat.click("A new tab").await.unwrap();
+    assert!(done.tab == 2 || chat.look().await.contains("Arrived"), "{done:?}");
+    chat.sees("Arrived").await;
+    assert!(chat.asked().is_empty(), "the same site");
+    chat.end().await;
 }
 
 async fn no_link_leads_to_this_computer(stage: Stage) {
