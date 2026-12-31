@@ -220,6 +220,9 @@ pub struct DeskService {
     is_dock_waiting: AtomicBool,
     /// The displays with an island on them now, the main one first: its number and where the display is.
     islands: Mutex<Vec<(u8, Rect)>>,
+    /// The same for every display that can have one.
+    displays: Mutex<Vec<(u8, Rect)>>,
+    pub quick_key: super::quick_key::QuickKey,
     /// Epoch ms: a run that failed before is no news.
     since: i64,
     /// What the terminals say.
@@ -230,6 +233,14 @@ pub struct DeskService {
     /// Check build only: the views a script holds instead of the models, and the words its pages said.
     #[cfg(all(windows, feature = "test-bridge"))]
     pub test: super::test::Test,
+}
+
+/// The numbers of the islands on these displays: the one on the display with the pointer first, else in their order.
+fn nearest(all: &[(u8, Rect)], pointer: Option<(f64, f64)>) -> Vec<u8> {
+    let is_here = |r: &Rect| pointer.is_some_and(|(x, y)| x >= r.x && x < r.right() && y >= r.y && y < r.bottom());
+    let mut all = all.to_vec();
+    all.sort_by_key(|(_, rect)| !is_here(rect));
+    all.into_iter().map(|(n, _)| n).collect()
 }
 
 impl DeskService {
@@ -243,6 +254,8 @@ impl DeskService {
             is_dock_shown: AtomicBool::new(false),
             is_dock_waiting: AtomicBool::new(false),
             islands: Mutex::default(),
+            displays: Mutex::default(),
+            quick_key: Default::default(),
             since: unimux_core::time::now_ms(),
             cells: Cells::default(),
             offers: Mutex::default(),
@@ -315,10 +328,18 @@ impl DeskService {
     /// pointer, else on the main one.
     #[cfg_attr(not(windows), allow(dead_code))]
     pub(super) fn islands_shown(&self, pointer: Option<(f64, f64)>) -> Vec<u8> {
-        let mut all = self.islands.lock().clone();
-        let is_here = |r: &Rect| pointer.is_some_and(|(x, y)| x >= r.x && x < r.right() && y >= r.y && y < r.bottom());
-        all.sort_by_key(|(_, rect)| !is_here(rect));
-        all.into_iter().map(|(n, _)| n).collect()
+        nearest(&self.islands.lock(), pointer)
+    }
+
+    /// The display a quick question comes on, by the number of its island, whether that is there or not.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub(super) fn display_near(&self, pointer: Option<(f64, f64)>) -> Option<u8> {
+        nearest(&self.displays.lock(), pointer).first().copied()
+    }
+
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub(super) fn displays_are(&self, all: Vec<(u8, Rect)>) {
+        *self.displays.lock() = all;
     }
 
     #[cfg_attr(not(windows), allow(dead_code))]
@@ -662,6 +683,7 @@ pub fn start(ctx: &Arc<AppContext>) {
         return;
     }
     desk.is_control_only.store(!is_available(ctx), Ordering::Release);
+    desk.note(Note::ChatState);
     if desk.runs.swap(true, Ordering::AcqRel) {
         return;
     }
@@ -779,6 +801,7 @@ mod run {
     use super::super::native_win;
     use super::super::popups::{Popups, Scene};
     use super::super::presence::Why;
+    use super::super::quick_key;
     use super::super::small_chat::{self, Ask};
     use super::super::view::{DockWord, IslandWord, dock_word, island_word};
     use super::super::window::{self, Host, Tale};
@@ -880,7 +903,8 @@ mod run {
                 are_agents_stale: true,
                 sky: None,
                 chat_state: Value::Null,
-                is_chat_state_due: false,
+                // The key for a quick question is taken with the first look at the settings.
+                is_chat_state_due: true,
                 island: Island::default(),
                 popups: Popups::default(),
                 cuts: Cuts::default(),
@@ -1184,6 +1208,7 @@ mod run {
                 self.looked = Some(Instant::now());
             }
             if looks && std::mem::take(&mut self.is_chat_state_due) {
+                quick_key::follow(ctx);
                 send_chat_state(ctx, &mut self.chat_state);
             }
             let sky = self.sky(ctx);
@@ -1285,6 +1310,7 @@ mod run {
                     ctx.crash.info(&change.line());
                 }
             }
+            ctx.desk.displays_are(self.life.places(&sky));
             ctx.desk.islands_are(self.life.islands_shown(&sky));
             ctx.desk.is_dock_waiting.store(self.life.is_dock_waiting(), Ordering::Release);
             self.lay(ctx, now);

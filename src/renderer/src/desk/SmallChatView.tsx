@@ -2,7 +2,6 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import type { ChatThread, ThreadStatus } from '../../../shared/chat';
 import { agentLabel } from '../../../shared/agentNames';
-import { newChatRows } from '../../../shared/chatList';
 import { providerDisplayName, type ProviderId } from '../../../shared/providers';
 import { AgentAvatar } from '../agent/AgentAvatar';
 import { BUILTIN, useAgentDirectory, type AgentSummary } from '../agent/agentDirectory';
@@ -11,11 +10,11 @@ import { chatHost } from '../agent/chatHost';
 import { useAgentUi } from '../agent/chatUi';
 import { draftKey, useComposerContent } from '../agent/composerContent';
 import { focusComposer } from '../agent/focusComposer';
-import { candidate, candidateNeeds } from '../agent/newChatWith';
+import { candidateNeeds } from '../agent/newChatWith';
 import { toldRefusal } from '../agent/nextStep';
 import { fixOf } from '../agent/providerFix';
-import { useProviderView, useProviderViews, whyNotReady } from '../agent/providerReady';
-import { initThreadIndex, listThreads, useIndexState, useThread } from '../agent/threadIndex';
+import { useProviderView, whyNotReady } from '../agent/providerReady';
+import { initThreadIndex, useIndexState, useThread } from '../agent/threadIndex';
 import { useThreadValue } from '../agent/threadStore';
 import { useAgent } from '../agent/useAgent';
 import { useI18n } from '../i18n';
@@ -24,8 +23,10 @@ import { ActionButton } from '../ui/ActionButton';
 import { Button } from '../ui/Button';
 import { EmptyState } from '../ui/EmptyState';
 import { Icon } from '../ui/Icon';
+import { cx } from '../ui/cx';
 import type { Action } from '../ui/types';
-import { startSmall, show, toMain, useSmallChat } from './smallChat';
+import { QuickHead, useIsAsking, useTall } from './QuickAsk';
+import { agentRows, startSmall, show, toMain, useSmallChat } from './smallChat';
 import { EmptyHead, SmallChatHead } from './SmallChatHead';
 
 /** One sentence and the one thing that helps, in the place of the field or over it. */
@@ -59,9 +60,11 @@ const RESTS: readonly ThreadStatus[] = ['idle', 'error', 'stopped'];
 interface ShownChatProps {
   agent: AgentSummary;
   thread: ChatThread | null;
+  /** Only its field. */
+  isBare: boolean;
 }
 
-function ShownChat({ agent, thread }: ShownChatProps) {
+function ShownChat({ agent, thread, isBare }: ShownChatProps) {
   const { tr } = useI18n();
   const draft = useAgentUi((ui) => ui.draft);
   const provider = thread?.provider ?? draft?.provider ?? agent.provider;
@@ -80,7 +83,7 @@ function ShownChat({ agent, thread }: ShownChatProps) {
   const signIn: Action = { label: tr('Zaloguj się'), testId: 'small-chat-sign-in', loading: isLeaving, onClick: (e) => chatHost().fixProvider(e.currentTarget, 'signIn', provider, () => undefined) };
   return (
     <section className="chat-view small-chat__chat" aria-label={agent.name}>
-      <ChatConversation thread={thread} draft={draft} onFirstSend={startSmall} isCompact closed={closed ?? undefined} />
+      <ChatConversation thread={thread} draft={draft} onFirstSend={startSmall} isCompact isBare={isBare} closed={closed ?? undefined} />
       {!closed && isSignedOut && !isSaid && (
         <Note testId="small-chat-signed-out" action={signIn}>
           {tr(thread ? 'Zaloguj się do {provider}, żeby pisać dalej.' : 'Zaloguj się do {provider}, żeby zacząć.', { provider: providerDisplayName(provider, settings) })}
@@ -95,9 +98,9 @@ function ChooseAgent() {
   const { tr } = useI18n();
   const agents = useAgentDirectory();
   const list = useRef<HTMLDivElement>(null);
-  const views = useProviderViews() ?? [];
+  useSmallChat((c) => c.state);
   // There is no search here: all of them stand in the list, which scrolls.
-  const { rows } = newChatRows(agents.map((agent) => candidate(agent, views)), listThreads({ includeArchived: true }), Infinity);
+  const rows = agentRows();
   useEffect(() => { list.current?.querySelector('button')?.focus(); }, [rows.length === 0]);
   return (
     <div ref={list} className="small-chat__choose" role="group" aria-label={tr('Nowy czat z')} data-testid="small-chat-choose">
@@ -140,10 +143,11 @@ function NoChat({ isWanted }: { isWanted: boolean }) {
 
 function WithAgent({ agentRef, thread, projectId }: { agentRef: string; thread: ChatThread | null; projectId: string | null }) {
   const agent = useAgent(agentRef, thread?.provider);
+  const isAsking = useIsAsking();
   return (
     <>
-      <SmallChatHead agent={agent} thread={thread} projectId={projectId} />
-      <ShownChat agent={agent} thread={thread} />
+      {isAsking ? <QuickHead agent={agent} projectId={projectId} /> : <SmallChatHead agent={agent} thread={thread} projectId={projectId} />}
+      <ShownChat agent={agent} thread={thread} isBare={isAsking} />
     </>
   );
 }
@@ -156,9 +160,11 @@ export function SmallChat() {
   const draft = useAgentUi((ui) => ui.draft);
   const thread = useThread(visibleId) ?? null;
   const agentRef = thread?.agentRef ?? draft?.agentRef;
+  const isAsking = useIsAsking();
+  const page = useTall(isAsking);
   const isChoice = target?.kind === 'newChat' && target.agentRef === undefined;
   return (
-    <main className="small-chat" data-testid="desk-chat" aria-busy={!isRead}>
+    <main ref={page} className={cx('small-chat', isAsking && 'is-asking')} data-testid="desk-chat" aria-busy={!isRead}>
       {!isRead ? <EmptyHead /> : agentRef ? <WithAgent agentRef={agentRef} thread={thread} projectId={thread?.projectId ?? draft?.projectId ?? null} /> : (
         <>
           <SmallChatHead agent={null} title={visibleId === null ? tr('Nowy czat') : undefined} thread={null} projectId={null} />

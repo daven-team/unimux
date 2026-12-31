@@ -132,7 +132,8 @@ export function parseDefault(template: string, platform: AppPlatform): Combo | n
 // ---------------------------------------------------------------------------------------------------------------------
 // Registry
 
-export type ShortcutScope = 'global' | 'cell' | 'files-tree' | 'editor' | 'modal' | 'git-panel' | 'terminal-passthrough';
+/** `system`: works in every program, so Rust takes the key from the system (`desk/quick_key.rs`) and the window never sees it. */
+export type ShortcutScope = 'system' | 'global' | 'cell' | 'files-tree' | 'editor' | 'modal' | 'git-panel' | 'terminal-passthrough';
 export type ShortcutGroup = 'general' | 'grid' | 'files' | 'panels' | 'terminal';
 export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = ['general', 'grid', 'panels', 'files', 'terminal'];
 export const GROUP_LABEL: Record<ShortcutGroup, MessageKey> = {
@@ -265,6 +266,8 @@ export const SHORTCUTS = [
   { id: 'mode.toggle', label: 'Przełącz tryb Agent / CLI', group: 'general', scope: 'global', default: 'Mod+Shift+A', rebindable: true, feature: 'agentMode' },
   // Fixed: 1.2.8 would drop a key of the user. It gives way to a user's key on another action too.
   { id: 'voice.dictate', label: 'Dyktowanie: zacznij albo zakończ', group: 'general', scope: 'global', default: 'Mod+Shift+Y', rebindable: false, feature: 'voice', reason: 'Zaczyna i kończy dyktowanie w czacie, który widzisz.' },
+  // 1.3.1: the small field over any program. No program types with it, and the input methods keep Ctrl+Space.
+  { id: 'quick.ask', label: 'Szybkie pytanie, w każdym programie', group: 'general', scope: 'system', default: 'Alt+Shift+Space', rebindable: true, feature: 'desk' },
 ] as const satisfies readonly ShortcutDef[];
 
 export type ShortcutId = typeof SHORTCUTS[number]['id'];
@@ -275,7 +278,7 @@ export const defaultCombo = (def: ShortcutDef, platform: AppPlatform): Combo | n
 
 /** Everything the app handles in a given focus area is exclusive within it; the file tree and the editor are never active together. */
 export function scopesOverlap(a: ShortcutScope, b: ShortcutScope): boolean {
-  if (a === 'global' || a === 'cell' || b === 'global' || b === 'cell') return true;
+  if (a === 'system' || b === 'system' || a === 'global' || a === 'cell' || b === 'global' || b === 'cell') return true;
   return a === b;
 }
 
@@ -302,7 +305,7 @@ export function reservedReason(combo: Combo, platform: AppPlatform, scope: Short
   if (key === 'Escape' && !ctrl && !alt && !meta) return 'Esc zamyka okna i anuluje operacje.';
   const modified = ctrl || alt || meta;
   if (!modified) {
-    if (isFunctionKey(key)) return null;
+    if (isFunctionKey(key) && scope !== 'system') return null;
     if (scope === 'files-tree' && !shift && TREE_BARE.has(key)) return null;
     return 'Klawisz bez Ctrl, Alt lub Cmd służy do pisania. Dodaj modyfikator albo użyj klawisza funkcyjnego (F1-F12).';
   }
@@ -324,6 +327,10 @@ export function reservedReason(combo: Combo, platform: AppPlatform, scope: Short
   // AltGr (Ctrl+Alt) and Option type characters.
   if (isPrintable(key) && ((!mac && ctrl && alt && !meta) || (mac && alt && !ctrl && !meta))) {
     return 'Ten skrót wpisuje znaki (AltGr lub Option), więc nie może być skrótem.';
+  }
+  if (scope === 'system') {
+    // It is taken from every program, also Ctrl+C and F5.
+    return [ctrl, alt, shift, meta].filter(Boolean).length < 2 ? 'Ten skrót działa w każdym programie. Użyj co najmniej dwóch z klawiszy Ctrl, Alt i Shift.' : null;
   }
   const mod = mac ? meta && !ctrl && !alt : ctrl && !alt && !meta;
   if (mac && (scope === 'global' || scope === 'cell') && meta && !ctrl && !alt && !shift && EDIT_LETTERS.has(key)) return 'Standardowe skróty edycji tekstu (kopiuj, wklej, cofnij, zaznacz).';

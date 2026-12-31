@@ -545,6 +545,74 @@ describe('the small chat', () => {
     expect(openExternal.mock.calls).toEqual([[address]]);
   });
 
+  describe('the quick question', () => {
+    // Of the tests before.
+    beforeEach(async () => { const { clearToasts } = await import(/* @vite-ignore */ `${'../src/renderer/src/ui/'}Toast`); await act(async () => clearToasts()); });
+    const ask = async (): Promise<void> => { await emit('window:shown', true); await emit('desk:chatOpen', { kind: 'newChat' }, 'island', false, ++asked, true); now += 1_000; };
+
+    it('is only a field, with the agent that was used last, and says how high it is', async () => {
+      desk.chatSays.mockClear();
+      await ask();
+      expect(by('quick-ask-agent')!.textContent).toBe('Testersklep');
+      expect([by('small-chat-head'), by('chat-welcome'), by('small-chat-choose')]).toEqual([null, null, null]);
+      expect(document.activeElement).toBe(field());
+      expect((desk.chatSays.mock.calls as unknown[][]).map(([one]) => one), 'said once, never without its height')
+        .toEqual([{ shows: { kind: 'newChat', agentRef: 'unimux:tester' }, asked, pinned: false, busy: false, tall: 0 }]);
+      expect(await axeViolations(document.body)).toEqual([]);
+    });
+
+    it('makes room for a menu, and another agent gets what is written and stays chosen', async () => {
+      await ask();
+      await typeInto(field(), 'co to znaczy');
+      await click('quick-ask-agent');
+      expect(lastSaid()).toMatchObject({ tall: 280, busy: true });
+      await click('quick-agent-builtin:claude');
+      await settle();
+      expect(by('quick-ask-agent')!.textContent).toContain('Claude Code');
+      expect(field().value).toBe('co to znaczy');
+      expect(lastSaid()).toMatchObject({ shows: { agentRef: 'builtin:claude' }, tall: 0, busy: true });
+      await typeInto(field(), '');
+      await ask();
+      expect(by('quick-ask-agent')!.textContent).toContain('Claude Code');
+      await click('quick-ask-agent');
+      await click('quick-agent-unimux:tester');
+      await settle();
+      expect(field().value, 'nothing stayed behind with the other one').toBe('');
+    });
+
+    it('becomes an ordinary chat with the first message, and the next one is empty again', async () => {
+      await ask();
+      await typeInto(field(), 'ile to jest?');
+      await press(field(), 'Enter');
+      await settle();
+      expect(chat.start).toHaveBeenCalledWith(expect.objectContaining({ agentRef: 'unimux:tester', projectId: 'p1' }));
+      expect(by('quick-ask')).toBeNull();
+      expect(by('small-chat-name')!.textContent).toBe('Tester');
+      expect(lastSaid()).toMatchObject({ shows: { kind: 'thread' } });
+      expect(lastSaid()).not.toHaveProperty('tall');
+      await ask();
+      expect(by('quick-ask')).not.toBeNull();
+      expect(field().value).toBe('');
+    });
+
+    it('offers the screen only where a picture of it can be taken', async () => {
+      await ask();
+      expect(by('quick-ask-screen')).toBeNull();
+      await emit('desk:chatState', state({ features: { voice: false, screenPicture: true } }));
+      expect(by('quick-ask-screen')!.getAttribute('aria-label')).toBe('Zapytaj o zawartość ekranu');
+      await emit('desk:chatState', state());
+    });
+
+    it('lets the user choose when no agent can start', async () => {
+      const [claude, codex] = state().providers;
+      await emit('desk:chatState', state({ providers: [{ ...claude, signedIn: false }, { ...codex, signedIn: false }] }));
+      await ask();
+      expect(by('small-chat-choose')).not.toBeNull();
+      expect(lastSaid()).not.toHaveProperty('tall');
+      await emit('desk:chatState', state());
+    });
+  });
+
   it('says a chat that is gone', async () => {
     await open({ kind: 'thread', threadId: 'nowhere' });
     expect(by('small-chat-no-thread')!.textContent).toContain('Tego czatu już nie ma.');

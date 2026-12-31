@@ -90,8 +90,8 @@ async function start(): Promise<void> {
   let wanted: DeskChatOpen | null = null;
   let isRead = false;
   window.mc.on('desk:chatState', (state) => void take(state));
-  window.mc.on('desk:chatOpen', (target, at, pinned, asked) => {
-    const opened = { target, at, pinned, asked };
+  window.mc.on('desk:chatOpen', (target, at, pinned, asked, quick) => {
+    const opened = { target, at, pinned, asked, quick };
     wanted = opened;
     holdAnswers(Infinity);
     if (isRead) void taking.catch(() => undefined).then(() => open(opened));
@@ -117,7 +117,7 @@ async function start(): Promise<void> {
     window.addEventListener(type, (e) => { if (!e.defaultPrevented && e.dataTransfer?.types.includes('Files')) e.preventDefault(); });
   }
   isRead = true;
-  open(wanted ?? before ?? { target: { kind: 'newChat' }, at: 'dock', pinned: false, asked: 0 });
+  open(wanted ?? before ?? { target: { kind: 'newChat' }, at: 'dock', pinned: false, asked: 0, quick: false });
 }
 
 createRoot(document.getElementById('root')!).render(

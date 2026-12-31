@@ -36,7 +36,7 @@ export function lastChats(agentRef: string, shownId: string | null): ChatThread[
   return !shown || last.includes(shown) ? last : [...last.slice(0, -1), shown];
 }
 
-const CloseButton = () => {
+export const CloseButton = () => {
   const { tr } = useI18n();
   return <IconButton icon="close" label={tr('Zamknij')} testId="small-chat-close" onClick={() => void window.mc.desk.closeChat()} />;
 };
@@ -45,7 +45,7 @@ const CloseButton = () => {
 export const EmptyHead = () => <header className="small-chat__head"><div className="small-chat__who" /><CloseButton /></header>;
 
 /** The one level that has to be seen all the time. It is changed in the main window. */
-function FullAccess({ agent, thread }: { agent: AgentSummary; thread: ChatThread | null }) {
+export function FullAccess({ agent, thread }: { agent: AgentSummary; thread: ChatThread | null }) {
   const { tr } = useI18n();
   const draft = useAgentUi((ui) => ui.draft);
   const provider = thread?.provider ?? draft?.provider ?? agent.provider;
