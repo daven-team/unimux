@@ -217,6 +217,19 @@ pub struct Row {
     /// The sign of the face in words, for a screen reader.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub word: Option<String>,
+    /// The answers in this chat that nobody read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub count: Option<u32>,
+    /// The label of the button that stops the agent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stop: Option<String>,
+}
+
+/// A line at the end of the card: a limit near its end, or what is planned next.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Fact {
+    pub title: String,
+    pub line: String,
 }
 
 /// The button that stops the control.
@@ -239,9 +252,6 @@ pub struct IslandView {
     /// The card, not the pill.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub open: bool,
-    /// Asleep behind a window: only a line at the edge of the screen. Set by [`super::life`].
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub tucked: bool,
     pub faces: Vec<Face>,
     /// Without a title the agents that are not among the faces, with one the other things there are to say.
     pub more: u32,
@@ -265,7 +275,15 @@ pub struct IslandView {
     /// How many rows are missing, in words.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rest: Option<String>,
-    /// The label of the button for the menu: of a card, and of a pill under the pointer that has no card.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub facts: Vec<Fact>,
+    /// The buttons at the end of the card. They are counted on from the rows, and pressed like one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tools: Vec<Row>,
+    /// The pill at rest: the answers nobody read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub count: Option<u32>,
+    /// The label of the button for the menu.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub menu: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -283,7 +301,7 @@ fn from_page<T: for<'a> Deserialize<'a>>(json: &str) -> Option<T> {
 }
 
 /// What the page of the dock says.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(tag = "what", rename_all = "camelCase")]
 pub enum DockWord {
     Ready,
@@ -310,6 +328,11 @@ pub enum DockWord {
     Drag,
     /// The button of the note.
     Hide,
+    /// The box of the name beside the dock, `x, y, width, height` in DIP; none: it is gone.
+    Tip {
+        #[serde(default, rename = "box")]
+        at: Option<[f64; 4]>,
+    },
 }
 
 /// What the page of the island says.
@@ -336,6 +359,10 @@ pub enum IslandWord {
         height: f64,
     },
     Menu,
+    /// The button that stops the agent of this row.
+    Halt {
+        row: u32,
+    },
     /// The button that stops the control.
     Stop,
     Hover {

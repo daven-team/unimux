@@ -1,6 +1,5 @@
 /* The list of agents (AgentList.tsx) and the marks of a thread. The list scrolls as a whole, so that the rows have the height. */
 .agent-list__scroll { display: flex; flex: 1; flex-direction: column; min-height: 0; overflow-y: auto; }
-.agent-list__tools > .agent-list__search { flex: 1 1 0; min-width: 0; }
 .agent-list__tabs { flex: none; padding: 0 var(--space-4) var(--space-4); }
 .agent-list__problem { flex: none; margin: 0 var(--space-4) var(--space-3); }
 .agent-list .agent-list__rename { width: 100%; }

@@ -110,7 +110,7 @@ try {
   ok('output arrived while the grid was hidden');
 
   // Settings lie over the mode, which the shortcut cannot change under them; their X gives it back as it was.
-  await click(tid('titlebar-settings'));
+  await click(tid('rail-settings'));
   await waitFor(page, `!!document.querySelector(${js(tid('settings-page'))})`, 15000, 'Settings in front');
   await pressModeKey();
   await sleep(300);

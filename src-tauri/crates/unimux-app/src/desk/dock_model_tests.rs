@@ -382,7 +382,7 @@ fn an_agent_that_is_gone_has_no_seat_and_no_click() {
     lab.facts.agents.retain(|agent| agent.agent_ref != "unimux:anna");
     assert_eq!(lab.keys(), [ALL[0]], "also under the pointer: a click there would lead nowhere");
     lab.menu(json!({ "what": "menu", "key": ALL[0] }));
-    lab.pick(Some(3));
+    lab.pick(Some(2));
     assert_eq!(lab.keys(), Vec::<String>::new());
     assert_eq!(lab.act(json!({ "what": "open", "key": "unimux:anna" })), None);
 }
@@ -601,7 +601,6 @@ fn switched_on_it_stays_out_for_a_moment_over_the_window_that_covers_it() {
     // Who looks for it before its first time gets it now, with the line that says what it is.
     let mut lab = Lab::new(vec![chat("a", ALL[0], 1, json!({}))]);
     (lab.facts.behaviour.dock_notice_seen, lab.facts.is_in_front, lab.spot.shown) = (false, true, false);
-    assert!(lab.none());
     lab.dock.ask();
     assert!(lab.view().note.is_some() && lab.dock.take_deeds().is_empty());
     lab.spot.shown = true;
@@ -629,11 +628,9 @@ fn a_new_window_begins_without_the_pull_and_the_menu_of_the_old_one() {
 }
 
 #[test]
-fn the_first_time_it_comes_while_the_user_is_elsewhere_and_says_that_it_is_there() {
+fn the_first_time_it_says_that_it_is_there() {
     let mut lab = Lab::new(vec![chat("a", ALL[0], 1, json!({}))]);
     (lab.facts.behaviour.dock_notice_seen, lab.facts.is_in_front, lab.spot.shown) = (false, true, false);
-    assert!(lab.none() && lab.dock.waits(), "not into the user's work here");
-    lab.facts.is_in_front = false;
     // Its window is only being built, and the program over there covers the place.
     (lab.spot.covered, lab.spot.free) = (true, false);
     let view = lab.view();
@@ -656,15 +653,16 @@ fn the_first_time_it_comes_while_the_user_is_elsewhere_and_says_that_it_is_there
     // The next start shows it at once.
     let facts = lab.facts.clone();
     let mut next = Lab { dock: Dock::default(), facts, spot: Spotted { shown: false, ..lab.spot } };
-    assert!(next.view().note.is_none() && !next.dock.waits());
+    assert!(next.view().note.is_none());
 }
 
 #[test]
 fn hidden_it_says_once_where_it_is_and_is_gone() {
     let mut lab = Lab::new(vec![chat("a", ALL[0], 1, json!({}))]);
     lab.view();
-    assert_eq!(lab.menu(json!({ "what": "menu" })), ["Ukryj dok", "Ustawienia"]);
-    assert_eq!(lab.pick(Some(0)), Some(Deed::Behave(json!({ "dock": { "on": false }, "dockNoticeSeen": true }))));
+    assert_eq!(lab.menu(json!({ "what": "menu" })), HIDES);
+    let off = json!({ "dock": { "on": false, "hiddenUntil": null }, "dockNoticeSeen": true });
+    assert_eq!(lab.pick(Some(2)), Some(Deed::Behave(off)));
     let view = lab.view();
     let note = view.note.unwrap();
     assert!(note.alone && note.hide.is_none() && view.seats.is_empty());
@@ -678,30 +676,54 @@ fn hidden_it_says_once_where_it_is_and_is_gone() {
 }
 
 #[test]
+fn hidden_for_an_hour_it_comes_back_by_itself() {
+    let mut lab = Lab::new(vec![chat("a", ALL[0], 1, json!({}))]);
+    lab.view();
+    lab.menu(json!({ "what": "menu" }));
+    let Some(Deed::Behave(patch)) = lab.pick(Some(0)) else { panic!("no deed") };
+    let until = patch["dock"]["hiddenUntil"].as_i64().unwrap();
+    assert_eq!(until - lab.facts.now, 3_600_000);
+    lab.facts.behaviour.dock.hidden_until = until;
+    let note = lab.view().note.unwrap();
+    assert!(note.alone && note.text.starts_with("Dok jest ukryty."), "{}", note.text);
+    lab.wait(GOODBYE_MS);
+    assert!(lab.none());
+    assert_eq!(lab.dock.due(), Some(until), "one time to wake up, and nothing before");
+    lab.wait(until - lab.facts.now);
+    assert!(lab.view().note.is_none());
+}
+
+/// The rows at the end of every menu.
+const HIDES: [&str; 5] = ["Ukryj na godzinę", "Ukryj do jutra", "Wyłącz dok", "-", "Ustawienia"];
+
+#[test]
 fn the_menu_of_a_face_pins_opens_and_hides() {
     let mut lab = Lab::new(vec![chat("a", ALL[0], 1, json!({})), chat("b", ALL[1], 2, works())]);
     lab.facts.behaviour.dock.pins = Some(vec![ALL[0].into()]);
     lab.view();
     let menu = json!({ "what": "menu", "key": ALL[1] });
-    assert_eq!(lab.menu(menu.clone()), ["Otwórz w głównym oknie", "Nowy czat", "-", "Przypnij", "Ukryj dok"]);
+    assert_eq!(
+        lab.menu(menu.clone()),
+        ["Otwórz w głównym oknie", "Nowy czat", "Przypnij", "-"].into_iter().chain(HIDES).collect::<Vec<_>>()
+    );
     assert_eq!(lab.pick(Some(0)), Some(Deed::Main(NoticeTarget::Thread { thread_id: "b".into() })));
     lab.act(menu.clone());
     let new = NoticeTarget::NewChat { agent_ref: Some(ALL[1].into()), project_id: Some("p1".into()) };
     assert_eq!(lab.pick(Some(1)), Some(Deed::Open(new)));
     lab.act(menu.clone());
-    lab.pick(Some(3));
+    lab.pick(Some(2));
     assert!(lab.view().seats.iter().all(|seat| seat.pinned));
-    assert_eq!(lab.menu(menu.clone())[3], "Usuń z doku");
+    assert_eq!(lab.menu(menu.clone())[2], "Usuń z doku");
     assert_eq!(lab.pick(None), None);
     // The first change of somebody who never pinned keeps the others that are there.
     lab.facts.behaviour.dock.pins = None;
     lab.wait(AWAY_MS);
     lab.view();
     lab.act(json!({ "what": "menu", "key": ALL[0] }));
-    lab.pick(Some(3));
+    lab.pick(Some(2));
     assert_eq!(lab.facts.behaviour.dock.pins, Some(vec![ALL[1].into()]));
-    assert_eq!(lab.menu(json!({ "what": "menu", "key": "nobody" })), ["Ukryj dok", "Ustawienia"]);
-    assert_eq!(lab.pick(Some(1)), Some(Deed::Main(NoticeTarget::Settings { row: "dock".into() })));
+    assert_eq!(lab.menu(json!({ "what": "menu", "key": "nobody" })), HIDES);
+    assert_eq!(lab.pick(Some(4)), Some(Deed::Main(NoticeTarget::Settings { row: "dock".into() })));
 }
 
 /// The one who works, fails or shows a number is the one that somebody wants to be rid of.
@@ -717,7 +739,7 @@ fn an_agent_taken_off_stays_away_until_it_says_something_new() {
         assert_eq!(lab.keys(), ALL[..2]);
         lab.hover(true);
         lab.act(json!({ "what": "menu", "key": ALL[1] }));
-        lab.pick(Some(3));
+        lab.pick(Some(2));
         assert_eq!(lab.keys(), [ALL[0]], "{news}");
         lab.hover(false);
         lab.wait(60_000);
@@ -733,7 +755,7 @@ fn an_agent_taken_off_stays_away_until_it_says_something_new() {
     let mut lab = Lab::new(vec![chat("a", ALL[0], 1, json!({})), chat("b", ALL[1], 2, works())]);
     lab.view();
     lab.act(json!({ "what": "menu", "key": ALL[1] }));
-    lab.pick(Some(3));
+    lab.pick(Some(2));
     lab.set(chat("b", ALL[1], 2, json!({})));
     assert_eq!(lab.keys(), [ALL[0]]);
     lab.set(chat("b", ALL[1], 2, works()));
@@ -753,7 +775,7 @@ fn a_pin_waits_for_an_agent_that_is_away_for_a_moment() {
     lab.act(json!({ "what": "move", "key": ALL[0], "to": 1 }));
     assert_eq!(lab.keys(), [ALL[1], ALL[0]]);
     lab.act(json!({ "what": "menu", "key": ALL[0] }));
-    lab.pick(Some(3));
+    lab.pick(Some(2));
     lab.facts.agents = agents;
     assert_eq!(lab.keys(), [bada, ALL[1]]);
 }

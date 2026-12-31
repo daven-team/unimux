@@ -184,7 +184,7 @@ try {
 
     // 5. Settings: the page "Konta i limity" of the providers. One number of what is left in the open, one for each limit
     // behind "Zaawansowane"; the state keeps what was used (80 and 90).
-    await app.click(tid('titlebar-settings'));
+    await app.click(tid('rail-settings'));
     await app.until(`!!document.querySelector(${js(tid('settings-section-providers'))})`, 'settings');
     await app.click(tid('settings-section-providers'));
     await app.until(`!!document.querySelector('[data-settings-row="providers.accounts"] button')`, 'the row of the page');

@@ -14,6 +14,9 @@ These are the defaults. Every one of them can be changed, disabled or restored i
 | `Ctrl+Shift+W` | Close the tab in front: a grid (it goes to History), a file or SFTP. Settings close with their X only |
 | `Ctrl+Shift+H` | History of conversations and grids |
 | `Ctrl+Shift+M` | Maximize or restore the cell (or double click its header) |
+| `Ctrl+Alt+Home` | One large cell and the rest narrow beside it: the focused cell becomes the large one, the same key again gives the grid back |
+| `Ctrl+Alt+Backspace` | Go back to the previous cell, across grids and projects |
+| `Ctrl+Alt+Insert` | Your own last prompts from every conversation: Enter pastes one into the cell without sending it |
 | `Ctrl+1` ... `Ctrl+9` | Focus cell 1 to 9 of the current grid |
 | `Ctrl+Alt+Arrows` | Move between cells |
 | `Ctrl+Alt+Shift+Arrows` | Swap the focused cell with its neighbour (or drag a cell by its header onto another one) |
@@ -29,8 +32,9 @@ These are the defaults. Every one of them can be changed, disabled or restored i
 | `Ctrl+Shift+D` | Add a prompt to the queue of the focused agent cell |
 | `Ctrl+Alt+PageDown` / `Ctrl+Alt+PageUp` | Next / previous cell that waits for you (also from a detached window) |
 | `Ctrl+Shift+F` | Find in the terminal of the focused cell |
-| no key by default | Search in every terminal, go back to the previous cell, copy the last answer or command output, scroll to the previous / next command: in the palette, and Settings gives each of them a key |
+| no key by default | Search in every terminal, copy the last answer or command output, scroll to the previous / next command: in the palette, and Settings gives each of them a key |
 | `Ctrl+Wheel` | Zoom a single cell |
+| Click on `src/a.ts:42` | Opens the file at that line in the editor, when it is in the folder of the cell or its project. In a program that takes the mouse (Claude Code on its full screen) hold `Ctrl` (`Cmd` on macOS); not in SSH cells |
 
 Plain `Ctrl+T`, `Ctrl+B` and `Ctrl+W` in terminals are left alone on purpose: Claude Code and Codex use them.
 

@@ -271,7 +271,7 @@ describe('reading an answer aloud', () => {
   it('is not offered where the window may not speak', () => {
     const before = host.chatHost();
     expect(aloud.canReadAloud()).toBe(true);
-    host.setChatHost({ ...before, loadReader: undefined });
+    host.setChatHost({ ...before, isSmall: true });
     expect(aloud.canReadAloud()).toBe(false);
     host.setChatHost(before);
     status.setState({ status: { isThere: false, packs: [] } });

@@ -44,11 +44,15 @@ pub struct DockChoice {
     pub edge: Edge,
     /// Its middle on the free height, 0 (top) to 1 (bottom).
     pub offset: f64,
+    /// It goes behind the edge when a window needs its place, and comes back under the pointer.
+    pub auto_hide: bool,
+    /// Epoch ms.
+    pub hidden_until: i64,
 }
 
 impl Default for DockChoice {
     fn default() -> Self {
-        Self { on: true, pins: None, screen: None, edge: Edge::default(), offset: 0.5 }
+        Self { on: true, pins: None, screen: None, edge: Edge::default(), offset: 0.5, auto_hide: false, hidden_until: 0 }
     }
 }
 
@@ -58,11 +62,16 @@ pub struct IslandChoice {
     pub on: bool,
     /// Epoch ms.
     pub hidden_until: i64,
+    /// The displays it is on: `None` for all of them, [`MAIN`] for the main one, else the name of one.
+    pub screens: Option<String>,
 }
+
+/// The main display, whichever that is.
+pub const MAIN: &str = "main";
 
 impl Default for IslandChoice {
     fn default() -> Self {
-        Self { on: true, hidden_until: 0 }
+        Self { on: true, hidden_until: 0, screens: None }
     }
 }
 
@@ -78,7 +87,6 @@ pub struct Behaviour {
     pub graphics: Option<String>,
     pub background_notice_seen: bool,
     pub dock_notice_seen: bool,
-    pub has_worked: bool,
 }
 
 /// What a value has to be. A switch that is on by default stores only `false`.
@@ -100,14 +108,16 @@ const RULES: &[(&str, Option<&str>, Rule)] = &[
     ("dock", Some("screen"), Rule::Text),
     ("dock", Some("edge"), Rule::OneOf(&["left", "right"])),
     ("dock", Some("offset"), Rule::Share),
+    ("dock", Some("autoHide"), Rule::Flag),
+    ("dock", Some("hiddenUntil"), Rule::Time),
     ("island", Some("on"), Rule::OnUnlessFalse),
     ("island", Some("hiddenUntil"), Rule::Time),
+    ("island", Some("screens"), Rule::Text),
     ("background", None, Rule::Flag),
     ("keepAwake", None, Rule::OneOf(&["working", "always", "never"])),
     ("graphics", None, Rule::OneOf(&["off"])),
     ("backgroundNoticeSeen", None, Rule::OnlyTrue),
     ("dockNoticeSeen", None, Rule::OnlyTrue),
-    ("hasWorked", None, Rule::OnlyTrue),
 ];
 
 /// `value` as it is stored: `Ok(None)` for one that says the default, `Err` for one that does not fit.
@@ -294,7 +304,7 @@ mod tests {
         let store = DeskStore::new(dir.path());
         assert_eq!(store.chosen(), json!({}));
         let behaviour = store.behaviour();
-        assert!(behaviour.dock.on && behaviour.island.on && !behaviour.has_worked);
+        assert!(behaviour.dock.on && behaviour.island.on && !behaviour.dock.auto_hide && behaviour.island.screens.is_none());
         assert_eq!((behaviour.dock.edge, behaviour.dock.offset, behaviour.keep_awake), (Edge::Right, 0.5, KeepAwake::Working));
         assert!(std::fs::read_dir(dir.path()).unwrap().next().is_none());
     }
@@ -328,6 +338,22 @@ mod tests {
         assert_eq!(on_disk(&dir), json!({ "v": 3, "wall": { "a": 1 }, "keepAwake": "sometimes", "dock": { "size": 2 } }));
     }
 
+    /// Whoever switched them off in 1.3.0 finds them off, and the switch works as it did.
+    #[test]
+    fn what_1_3_0_saved_counts_as_it_did() {
+        let old = r#"{ "v": 1, "dock": { "on": false, "pins": ["builtin:codex"], "edge": "left" }, "island": { "on": false }, "hasWorked": true, "dockNoticeSeen": true }"#;
+        let (dir, store) = with_file(old);
+        let now = store.behaviour();
+        assert!(!now.dock.on && !now.island.on && now.dock_notice_seen && !now.dock.auto_hide);
+        assert_eq!((now.dock.edge, now.dock.pins), (Edge::Left, Some(vec!["builtin:codex".to_string()])));
+        store.set(&json!({ "island": { "on": true, "screens": MAIN }, "dock": { "autoHide": true } })).unwrap();
+        let now = store.behaviour();
+        assert!(!now.dock.on && now.dock.auto_hide && now.island.on && now.island.screens.as_deref() == Some(MAIN));
+        assert_eq!(on_disk(&dir)["hasWorked"], json!(true), "1.3.0 may come back and read it");
+        store.set(&json!({ "island": { "screens": null }, "dock": { "autoHide": null } })).unwrap();
+        assert_eq!(store.behaviour().island, IslandChoice::default());
+    }
+
     #[test]
     fn a_wrong_value_changes_nothing() {
         let (dir, store) = with_file(r#"{ "v": 1, "background": true }"#);
@@ -337,7 +363,9 @@ mod tests {
             json!({ "dock": { "offset": 1.5 } }),
             json!({ "dock": { "pins": [1] } }),
             json!({ "island": { "hiddenUntil": -1 } }),
-            json!({ "hasWorked": false }),
+            json!({ "dockNoticeSeen": false }),
+            json!({ "dock": { "autoHide": "yes" } }),
+            json!({ "island": { "screens": [] } }),
             json!({ "wall": 1 }),
             json!([]),
         ] {
@@ -352,8 +380,8 @@ mod tests {
         for broken in ["{ \"v\": 1, ", "[1]"] {
             let (dir, store) = with_file(broken);
             assert_eq!(store.chosen(), json!({}));
-            store.set(&json!({ "hasWorked": true })).unwrap();
-            assert_eq!(on_disk(&dir), json!({ "v": 1, "hasWorked": true }));
+            store.set(&json!({ "dockNoticeSeen": true })).unwrap();
+            assert_eq!(on_disk(&dir), json!({ "v": 1, "dockNoticeSeen": true }));
             let copy = unimux_core::json_file::newest_backup(&dir.path().join("desk.json")).unwrap();
             assert_eq!(std::fs::read_to_string(copy).unwrap(), broken);
         }

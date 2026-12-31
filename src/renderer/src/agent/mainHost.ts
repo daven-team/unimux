@@ -19,9 +19,13 @@ import { setChatHost } from './chatHost';
 import { withFirstSteps } from './firstSend';
 import { withFolderTrust } from './folderTrust';
 import { openMediaViewer } from './MediaViewer';
+import { MessageMarks } from './message/MessageMarks';
+import { messageItems } from './message/messageMenu';
+import { useRevealed } from './message/reveal';
 import { ProjectChip } from './ProjectChip';
 import { lastFacts, readFacts, readFiles } from './projectFacts';
 import { onSignIn } from './providerNews';
+import { ReadMark } from './voice/ReadMark';
 import { endTalk, startTalk } from './voice/talk';
 import { VoiceBarPlace } from './voice/VoiceBarPlace';
 
@@ -80,10 +84,13 @@ setChatHost({
   withFolderTrust,
   Project: ProjectChip,
   openAside,
+  messageItems,
+  MessageMarks,
+  ReadMark,
+  useRevealed,
   startTalk,
   endTalk,
   TalkPlace: VoiceBarPlace,
-  loadReader: () => import('./voice/readMessage'),
   readFacts,
   readFiles,
   lastFacts,

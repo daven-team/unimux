@@ -21,13 +21,6 @@ import { faultWords, megabytes } from './voiceWords';
 
 const BROKEN = { ok: false, fault: 'engine' } as const;
 
-/** What `readAloud.ts` loads. */
-export interface MessageReader {
-  read(message: ReadMessage): Promise<void>;
-  stop(): Promise<unknown>;
-  pause(isPaused: boolean): void;
-}
-
 interface Run {
   pause(isPaused: boolean): void;
   end(): void;

@@ -77,7 +77,7 @@ describe('settings registry', () => {
   it('about fifty settings without the shortcuts and the accounts, and hints of at most twelve words', () => {
     const declared = SETTINGS_SECTIONS.filter((s) => s.id !== 'shortcuts' && s.id !== 'providers').flatMap((s) => s.rows);
     // What waits behind a switch that is off is no setting of this version yet.
-    expect(declared.filter((r) => { const { feature } = r as { feature?: keyof typeof FEATURE_DEFAULTS }; return !feature || FEATURE_DEFAULTS[feature]; }).length).toBeLessThanOrEqual(57);
+    expect(declared.filter((r) => { const { feature } = r as { feature?: keyof typeof FEATURE_DEFAULTS }; return !feature || FEATURE_DEFAULTS[feature]; }).length).toBeLessThanOrEqual(62);
     const hints = declared.map((r) => r.descriptionKey ?? '');
     expect(hints.filter((hint) => hint.split(/\s+/).length > 12)).toEqual([]);
     // Every sentence of the sections, not only what the search knows.
@@ -96,13 +96,13 @@ describe('settings registry', () => {
 
   it('a row of a part that is not there yet is neither shown nor found', () => {
     const waiting = SETTINGS_SECTIONS.flatMap((s) => s.rows).filter((r) => r.service);
-    expect(waiting.map((r) => r.id)).toEqual(['start-with-system', 'background', 'keep-awake', 'island', 'dock', 'graphics']);
+    expect(waiting.map((r) => r.id)).toEqual(['start-with-system', 'background', 'keep-awake', 'island', 'island-screens', 'dock', 'dock-edge', 'dock-auto-hide', 'graphics']);
     const shown = now({}, { ...FEATURE_DEFAULTS, desk: true }).flatMap((s) => s.rows.map((r) => r.id));
     for (const row of waiting) expect(shown.includes(row.id), row.id).toBe(SERVICES_READY[row.service!]);
     const before = { ...SERVICES_READY };
     Object.assign(SERVICES_READY, Object.fromEntries(Object.keys(before).map((key) => [key, true])));
     try {
-      expect(rowIds(now({}, { ...FEATURE_DEFAULTS, desk: true }), 'behaviour')).toEqual(['start-with-system', 'background', 'keep-awake', 'island', 'dock']);
+      expect(rowIds(now({}, { ...FEATURE_DEFAULTS, desk: true }), 'behaviour')).toEqual(['start-with-system', 'background', 'keep-awake', 'island', 'island-screens', 'dock', 'dock-edge', 'dock-auto-hide']);
       expect(rowIds(now({}, { ...FEATURE_DEFAULTS, desk: false }), 'behaviour')).toEqual(['start-with-system', 'background', 'keep-awake']);
     } finally {
       Object.assign(SERVICES_READY, before);

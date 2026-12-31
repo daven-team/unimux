@@ -4,7 +4,7 @@ import { featureOn } from '../../features';
 import { tr } from '../../i18n';
 import { toast } from '../../store';
 import { chatHost } from '../chatHost';
-import type { MessageReader } from './readMessage';
+import { aloud } from './voiceState';
 import { useVoiceStatus } from './voiceStatus';
 
 export interface ReadMessage { threadId: string; itemId: string }
@@ -21,19 +21,18 @@ interface Reading {
 export const NO_READING: Reading = { message: null, agentRef: '', isPaused: false, line: '' };
 export const useReading = create<Reading>(() => NO_READING);
 
-let runner: MessageReader | null = null;
+let runner: typeof import('./readMessage') | null = null;
 let asked: ReadMessage | null = null;
 
 /** Whether this window can read an answer. The small chat may not speak: it closes when it loses the focus. */
-export const canReadAloud = (): boolean => featureOn('voice') && chatHost().loadReader !== undefined && useVoiceStatus.getState().status?.isThere !== false;
+export const canReadAloud = (): boolean => featureOn('voice') && !chatHost().isSmall && useVoiceStatus.getState().status?.isThere !== false;
 
 /** Reads this answer from its begin, in the place of one that is read. What goes wrong is said to the user here. */
 export async function readAloud(threadId: string, itemId: string): Promise<void> {
-  const { loadReader } = chatHost();
-  if (!loadReader) return;
+  Object.assign(aloud, { stop: stopReadAloud, again: readAgain });
   asked = { threadId, itemId };
   try {
-    runner ??= await loadReader();
+    runner ??= await import('./readMessage');
     await runner.read(asked);
   } catch (error) {
     console.error(error);
@@ -42,7 +41,7 @@ export async function readAloud(threadId: string, itemId: string): Promise<void>
 }
 
 /** Once more, after something went wrong. */
-export function readAgain(): void {
+function readAgain(): void {
   if (asked) void readAloud(asked.threadId, asked.itemId);
 }
 

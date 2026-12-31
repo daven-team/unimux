@@ -295,6 +295,15 @@ describe('a key of 1.2.8 that is the default of the mode key', () => {
   });
 });
 
+describe('the default keys of 1.3.1', () => {
+  it.each([['cell.previous', 'Ctrl+Alt+Backspace'], ['cell.spotlight', 'Ctrl+Alt+Home'], ['prompts.recent', 'Ctrl+Alt+Insert']] as const)('%s has %s, unless the user gave it to an action before or after it', (id, key) => {
+    expect(formatCombo(resolveShortcuts({}, 'win32').combos[id]!)).toBe(key);
+    for (const user of ['terminal.new', 'terminal.copyLast']) {
+      expect(resolveShortcuts({ [user]: key }, 'win32')).toMatchObject({ problems: {}, overrides: { [user]: key, [id]: null } });
+    }
+  });
+});
+
 describe('persisted overrides', () => {
   it('drops unknown ids, malformed combos, read-only actions, reserved keys and values that equal the default', () => {
     const raw = {

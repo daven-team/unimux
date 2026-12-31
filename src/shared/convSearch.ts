@@ -91,6 +91,10 @@ export interface ConvSearchResult {
 export interface ConvTranscriptMessage { role: ConvRole; text: string; ts: number; cut: boolean }
 export interface ConvTranscript { ok: boolean; messages: ConvTranscriptMessage[]; capped: boolean; error?: string }
 
+/** 1.3.1: something the user wrote. `cut`: this is only its start, the whole one is message `index` of the transcript of `file`. */
+export interface ConvPrompt { text: string; ts: number; cli: ConvCli; cwd: string; file: string; index: number; cut: boolean }
+export interface ConvPrompts { ok: boolean; prompts: ConvPrompt[]; indexing: { done: number; total: number } | null }
+
 /** Limits of the index (the transcript preview reads the file again with its own, larger ones). */
 export const INDEX_LIMITS = { messageChars: 4000, docChars: 600_000 };
 export const TRANSCRIPT_LIMITS = { messageChars: 40_000, docChars: 4_000_000 };

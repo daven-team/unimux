@@ -80,7 +80,7 @@ async function openSourceTree(app) {
 /** The Settings page with one section in front. */
 async function openSettings(app, section) {
   const button = tid(`settings-section-${section}`);
-  await app.click(tid('titlebar-settings'));
+  await app.click(tid('rail-settings'));
   await app.until(has(button), 'settings page');
   await app.click(button);
   await app.until(`${q(button)}?.getAttribute('aria-selected') === 'true'`, `settings section ${section}`);

@@ -8,21 +8,18 @@ import { tr as say, useI18n } from '../../i18n';
 import { modelNameOf } from '../../models/modelNames';
 import { toast } from '../../store';
 import { openMenu, openMenuAt } from '../../ui/ContextMenu';
-import { Icon } from '../../ui/Icon';
 import { IconButton } from '../../ui/IconButton';
 import type { MenuItem } from '../../ui/types';
 import { AgentAvatar } from '../AgentAvatar';
+import { chatHost } from '../chatHost';
 import { stampText, turnTime } from '../chatText';
 import { addQuote, contentOf } from '../composerContent';
 import { composerField } from '../composerField';
 import { turnCostText } from '../costText';
 import { useDay } from '../ledgerCosts';
-import { MessageMarks, UnreadLine } from '../message/MessageMarks';
-import { messageItems } from '../message/messageMenu';
 import { plainAnswer } from '../plainAnswer';
 import { ownWords } from '../quotes';
 import { useAgent } from '../useAgent';
-import { stopReadAloud, useReading } from '../voice/readAloud';
 import { isSameRow, type ChatRow, type Entry, type ThreadModel } from '../threadModel';
 import { useThread } from '../threadIndex';
 import { chatWire } from '../wire';
@@ -157,7 +154,7 @@ function useMessageMenu({ threadId, itemId, entry }: RowActionsProps) {
     const line = facts();
     return [
       ...(line ? [{ id: 'facts', label: line, disabled: true, testId: 'chat-row-facts' }] : []),
-      ...(canBranch ? messageItems({ threadId, itemId, entry: entry! }, tr) : []),
+      ...(canBranch && chatHost().messageItems?.({ threadId, itemId, entry: entry! }, tr) || []),
     ];
   };
   const onContextMenu = (e: MouseEvent<HTMLElement>): void => {
@@ -175,25 +172,13 @@ function useMessageMenu({ threadId, itemId, entry }: RowActionsProps) {
   return { text, at: message?.at, canBranch, quote, isLocked, more, named, onContextMenu };
 }
 
-/** On the message that is read aloud: that it is, and a way to stop it there. */
-function ReadMark({ threadId, itemId }: { threadId: string; itemId: string }) {
-  const { tr } = useI18n();
-  const isRead = useReading(({ message }) => message?.itemId === itemId && message.threadId === threadId);
-  if (!isRead) return null;
-  return (
-    <span className="chat-row__read" data-testid={`chat-row-reading-${itemId}`}>
-      <Icon name="volume" size={14} />
-      <IconButton icon="stop" label={tr('Przestań czytać')} size="sm" testId={`chat-row-read-stop-${itemId}`} onClick={() => void stopReadAloud()} />
-    </span>
-  );
-}
-
 function RowActions({ threadId, itemId, menu }: { threadId: string; itemId: string; menu: ReturnType<typeof useMessageMenu> }) {
   const { tr, language } = useI18n();
   const isCompact = useContext(CompactChat);
   /** The press of the button may end the selection before its click. */
   const marked = useRef('');
   const { text, at, canBranch, quote, isLocked, more, named } = menu;
+  const { ReadMark } = chatHost();
   if (!text && (isCompact || !canBranch)) return null;
   const time = at !== undefined && new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeStyle: 'short' }).format(at);
   return (
@@ -216,7 +201,7 @@ function RowActions({ threadId, itemId, menu }: { threadId: string; itemId: stri
           onClick={(e) => openMenuAt(e.currentTarget, more(), named())}
         />
       )}
-      <ReadMark threadId={threadId} itemId={itemId} />
+      {ReadMark && <ReadMark threadId={threadId} itemId={itemId} />}
     </div>
   );
 }
@@ -225,6 +210,13 @@ function RowActions({ threadId, itemId, menu }: { threadId: string; itemId: stri
 function Stamp({ at }: { at: number }) {
   const { language } = useI18n();
   return <div className="chat-row__stamp" data-testid="chat-stamp">{stampText(at, useDay(), language)}</div>;
+}
+
+/** Above the message the chat is unread from. */
+function UnreadLine({ threadId, itemId }: { threadId: string; itemId: string }) {
+  const { tr } = useI18n();
+  if (useThread(threadId)?.unreadFrom !== itemId) return null;
+  return <div className="chat-unread-line" role="separator" aria-label={tr('Nieprzeczytane od tego miejsca')} data-testid="chat-unread-line"><span>{tr('Nieprzeczytane od tego miejsca')}</span></div>;
 }
 
 /** Whose answer begins here. */
@@ -263,6 +255,7 @@ function RowFrame(props: ContentProps) {
   const isMessage = row.kind === 'user' || row.kind === 'assistant';
   const menu = useMessageMenu({ threadId, itemId, entry: isMessage ? entries[0] : undefined });
   const isCompact = useContext(CompactChat);
+  const { MessageMarks } = chatHost();
   return (
     <RowThread value={threadId}>
       {isMessage && <UnreadLine threadId={threadId} itemId={itemId} />}
@@ -272,7 +265,7 @@ function RowFrame(props: ContentProps) {
         <RefusedSteps value={refused}><Content {...props} /></RefusedSteps>
         {isMessage && <RowActions threadId={threadId} itemId={itemId} menu={menu} />}
       </div>
-      {isMessage && <MessageMarks threadId={threadId} itemId={itemId} isOwn={row.kind === 'user'} />}
+      {isMessage && MessageMarks && <MessageMarks threadId={threadId} itemId={itemId} isOwn={row.kind === 'user'} />}
     </RowThread>
   );
 }

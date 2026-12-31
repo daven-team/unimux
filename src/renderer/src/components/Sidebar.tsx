@@ -12,9 +12,11 @@ import { RailMore } from '../shell/RailMore';
 import { RailUsage } from '../shell/RailUsage';
 import { setRailPinned } from '../shell/railPins';
 import { closeRailPage, NO_PAGE, openRailView, showSidePanel, useRailView, useSidePanelFolded } from '../shell/railView';
+import { openSettings } from '../settings/openSettings';
 import { setUi, update, useStore } from '../store';
 import { openMenu, openMenuAt } from '../ui/ContextMenu';
 import { Icon } from '../ui/Icon';
+import { IconButton } from '../ui/IconButton';
 import { PanelHeader } from '../ui/Panel';
 import { PanelResizeHandle, type PanelResizeProps } from './PanelResizeHandle';
 import './sidebar.css';
@@ -33,7 +35,7 @@ interface RailTile { page: RailPage; entry: SidebarPanel }
  * the "..." menu, and a right click on a page's tile unpins it. Pinned tiles that do not fit the rail's height (railLayout) are
  * left out in rail order; the "..." menu still lists them, and the "..." tile is marked `aria-current` while the page on screen
  * has no tile.
- * The limit rings (RailUsage) are at the bottom of the rail; railLayout keeps room for them.
+ * The limit rings (RailUsage) and under them the gear of Settings are at the bottom of the rail; railLayout keeps room for them.
  */
 export function Sidebar({ resize }: { resize: PanelResizeProps }) {
   const { tr } = useI18n();
@@ -189,7 +191,10 @@ export function Sidebar({ resize }: { resize: PanelResizeProps }) {
           ><Icon name="more-horizontal" size={20} /></button>
         </div>
         <RailMore open={moreOpen} anchor={more.current} mode={mode} ctx={ctx} current={currentPage} onClose={() => setMoreOpen(false)} />
-        {usage}
+        <div className="rail-foot">
+          {usage}
+          <IconButton size="lg" icon={<Icon name="settings" size={20} />} testId="rail-settings" label={tr('Ustawienia')} onClick={() => openSettings()} />
+        </div>
       </div>
       {hasContent && (
         <div ref={panelBox} data-testid={`side-panel-${active.id}`} data-state={aside ? 'aside' : undefined} className={`side-panel ${aside ? 'is-aside' : ''}`} inert={aside}

@@ -16,9 +16,8 @@ import { noteLevel, quietLevels } from './levels';
 import { liveText, type LiveText } from './liveText';
 import { MicError, openMic, type OpenMic } from './mic';
 import { isComposerShown, prepareVoice } from './prepare';
-import { stopReadAloud } from './readAloud';
 import { noteVoice, useVoiceNote, type NoteWhy } from './voiceTrouble';
-import { useVoice } from './voiceState';
+import { aloud, useVoice } from './voiceState';
 import { spokenLanguage } from './voiceStatus';
 
 /** The longest speech, whose rest the backend drops, and the longest wait for the first word: nobody's microphone stays open for hours. */
@@ -123,7 +122,7 @@ function onFault(mine: Run, why: MicFault | VoiceFault): void {
 async function begin(key: string): Promise<void> {
   if (isTaken(key)) return;
   // The microphone would hear it.
-  await stopReadAloud();
+  await aloud.stop();
   if (!await prepareVoice('dictation', key) || isTaken(key)) return;
   listen();
   const card = writesFor(key);
