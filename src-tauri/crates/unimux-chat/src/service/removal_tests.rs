@@ -406,7 +406,7 @@ async fn a_worktree_goes_only_when_nothing_in_it_is_lost_and_nobody_else_is_ther
     );
     // The fake deletes no folder, so the clean one is told too.
     let left = h.svc.erase_chats(&plan, NO_STEP).await;
-    assert_eq!(*h.deps.removals.lock(), [clean.path.clone()]);
+    assert_eq!(*h.deps.removals.lock(), std::slice::from_ref(&clean.path));
     assert!(left.contains(&RemovalLeft { kind: LeftKind::Worktree, what: with_work.path }));
 }
 
