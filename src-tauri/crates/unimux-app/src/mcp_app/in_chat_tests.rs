@@ -1,7 +1,6 @@
 //! Questions of an Agent mode thread over a real chat service whose provider is a script. The other test modules answer the
 //! cards through [`card`] and [`answer`].
 use std::path::Path;
-use std::process::Command;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -87,7 +86,7 @@ pub(crate) struct Lab {
 }
 
 fn sh(dir: &Path, args: &[&str]) {
-    let out = Command::new("git").args(args).current_dir(dir).output().unwrap();
+    let out = unimux_exec::quiet("git").args(args).current_dir(dir).output().unwrap();
     assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
 }
 

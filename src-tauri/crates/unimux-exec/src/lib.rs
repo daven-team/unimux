@@ -155,9 +155,20 @@ const CREATE_SUSPENDED: u32 = 0x0000_0004;
 #[cfg(windows)]
 const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
 #[cfg(windows)]
-const DETACHED_PROCESS: u32 = 0x0000_0008;
-#[cfg(windows)]
 const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
+
+/// A program that shows no console window, also when this process has no console: what the tests start their programs with
+/// (`test/rust-program-starts.test.ts`). The app itself uses [`run`], [`piped`] or [`spawn_detached`].
+pub fn quiet(program: impl AsRef<std::ffi::OsStr>) -> Command {
+    #[cfg_attr(not(windows), allow(unused_mut))]
+    let mut command = Command::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    command
+}
 
 fn command(program: &Program) -> Command {
     match program {
@@ -420,7 +431,7 @@ pub async fn run_async(program: Program, options: ExecOptions) -> Result<ExecOut
     tokio::task::spawn_blocking(move || run(&program, &options)).await.map_err(|e| ExecError::Io(io::Error::other(e)))?
 }
 
-/// Starts a program that must outlive unimux (an editor, `open -a`, the update window): out of the app's job, no console,
+/// Starts a program that must outlive unimux (an editor, `open -a`, the update window): out of the app's job, no console window,
 /// stdio null, never waited for. Returns its pid.
 pub fn spawn_detached(
     program: &Program,
@@ -450,7 +461,9 @@ pub fn spawn_detached_child(
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        let base = DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW;
+        // Not DETACHED_PROCESS, which switches CREATE_NO_WINDOW off: without any console, each console program that the started one
+        // starts (the `.cmd` of an editor does) opens a window of its own.
+        let base = CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW;
         let mut cmd = make();
         cmd.creation_flags(base | CREATE_BREAKAWAY_FROM_JOB);
         match cmd.spawn() {
@@ -682,6 +695,32 @@ mod tests {
     fn a_missing_program_is_a_spawn_error() {
         let p = Program::Args { program: "definitely-not-a-program-unimux".into(), args: vec![] };
         assert!(matches!(run(&p, &ExecOptions::default()), Err(ExecError::Spawn { .. })));
+    }
+
+    /// Not a test of its own: writes into the file `UNIMUX_TEST_CONSOLE` whether this process has a console.
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "started by a_detached_program_has_a_console_for_what_it_starts"]
+    fn tells_whether_it_has_a_console() {
+        let Some(file) = std::env::var_os("UNIMUX_TEST_CONSOLE") else { return };
+        // SAFETY: a plain query.
+        let has_console = unsafe { windows::Win32::System::Console::GetConsoleCP() } != 0;
+        std::fs::write(&file, has_console.to_string()).unwrap();
+    }
+
+    /// Without one, each console program it starts opens a window.
+    #[cfg(windows)]
+    #[test]
+    fn a_detached_program_has_a_console_for_what_it_starts() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("console.txt");
+        let mut env = clean_process_env();
+        env.insert("UNIMUX_TEST_CONSOLE".into(), file.clone().into());
+        let args = ["--ignored", "--exact", "tests::tells_whether_it_has_a_console"].map(OsString::from).to_vec();
+        let program = Program::Args { program: std::env::current_exe().unwrap(), args };
+        let mut child = spawn_detached_child(&program, Some(env), None).unwrap();
+        assert!(child.wait().unwrap().success());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "true");
     }
 
     #[test]

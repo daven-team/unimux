@@ -1,5 +1,4 @@
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use serde_json::json;
 use unimux_chat::ChatDeps;
@@ -11,7 +10,7 @@ use crate::chat_wiring::tests::{TestContext, test_context_with};
 
 pub(crate) fn git(cwd: &Path, args: &[&str]) {
     let config = ["user.name=Test", "user.email=test@example.com", "commit.gpgsign=false"].map(|c| ["-c", c]);
-    let out = Command::new("git").args(config.as_flattened()).args(args).current_dir(cwd).output().unwrap();
+    let out = unimux_exec::quiet("git").args(config.as_flattened()).args(args).current_dir(cwd).output().unwrap();
     assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
 }
 

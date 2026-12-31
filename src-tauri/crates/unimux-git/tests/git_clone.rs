@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use serde_json::{Value, json};
@@ -139,7 +139,7 @@ struct CloneLab {
 
 impl CloneLab {
     fn new() -> Option<Self> {
-        let node = Command::new("node").arg("--version").stdin(Stdio::null()).output();
+        let node = unimux_exec::quiet("node").arg("--version").stdin(Stdio::null()).output();
         if !node.is_ok_and(|o| o.status.success()) {
             eprintln!("Node is missing: the stand-in git cases are skipped");
             return None;

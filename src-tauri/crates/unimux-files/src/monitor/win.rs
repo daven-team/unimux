@@ -232,7 +232,7 @@ mod tests {
     #[test]
     fn cores_and_terminate() {
         assert!(logical_cores() >= 1);
-        let mut child = std::process::Command::new("ping.exe")
+        let mut child = unimux_exec::quiet("ping.exe")
             .args(["-n", "30", "127.0.0.1"])
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())

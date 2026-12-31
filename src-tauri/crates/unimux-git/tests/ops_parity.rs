@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
@@ -34,7 +34,7 @@ fn s(p: &Path) -> String {
 }
 
 fn node_available() -> bool {
-    Command::new("node").arg("--version").stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success())
+    unimux_exec::quiet("node").arg("--version").stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success())
 }
 
 impl Lab {
@@ -72,7 +72,7 @@ impl Lab {
     }
 
     fn try_sh(&self, cwd: &Path, args: &[&str]) -> Result<String, String> {
-        let out = Command::new("git")
+        let out = unimux_exec::quiet("git")
             .args(args)
             .current_dir(cwd)
             .env_clear()
@@ -480,8 +480,7 @@ async fn pull_refuses_diverged_branches_and_push_never_forces_or_runs_without_a_
 
     // A merge the user is in the middle of stays theirs.
     lab.sh(&clone, &["config", "merge.conflictStyle", "merge"]);
-    let _ =
-        std::process::Command::new("git").args(["merge", "origin/main"]).current_dir(&clone).env_clear().envs(&lab.env).output();
+    let _ = unimux_exec::quiet("git").args(["merge", "origin/main"]).current_dir(&clone).env_clear().envs(&lab.env).output();
     assert!(call(&git, &clone, "pull", json!({"requestId": id(), "merge": true})).await.is_err());
     assert!(
         lab.sh(&clone, &["status", "--porcelain"]).contains("AA a.txt")

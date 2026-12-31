@@ -42,6 +42,7 @@ uuid.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
+unimux-exec.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "test-util", "net"] }
 tempfile.workspace = true
 # RSA sign and verify of stored keys; the version ssh-key implements.

@@ -543,7 +543,7 @@ fn ssh_keygen() -> Option<PathBuf> {
     if cfg!(windows) && windows.exists() {
         return Some(windows.to_path_buf());
     }
-    let ok = std::process::Command::new("ssh-keygen").arg("-?").output().is_ok();
+    let ok = unimux_exec::quiet("ssh-keygen").arg("-?").output().is_ok();
     ok.then(|| PathBuf::from("ssh-keygen"))
 }
 
@@ -565,11 +565,7 @@ fn generated_keys_pass_ssh_keygen() {
             let path = dir.path().join(format!("k{}", checked.get()));
             std::fs::write(&path, &private_key).unwrap();
             restrict_to_owner(&path);
-            let out = std::process::Command::new(&keygen)
-                .args(["-y", "-P", passphrase.unwrap_or(""), "-f"])
-                .arg(&path)
-                .output()
-                .unwrap();
+            let out = unimux_exec::quiet(&keygen).args(["-y", "-P", passphrase.unwrap_or(""), "-f"]).arg(&path).output().unwrap();
             let stdout = String::from_utf8_lossy(&out.stdout);
             assert!(out.status.success(), "{key_type:?} {bits:?}: {}", String::from_utf8_lossy(&out.stderr));
             let mut got = stdout.split_whitespace();
@@ -591,7 +587,7 @@ fn restrict_to_owner(path: &Path) {
     #[cfg(windows)]
     {
         let user = std::env::var("USERNAME").unwrap();
-        let out = std::process::Command::new("icacls")
+        let out = unimux_exec::quiet("icacls")
             .arg(path)
             .args(["/inheritance:r", "/grant:r"])
             .arg(format!("{user}:F"))

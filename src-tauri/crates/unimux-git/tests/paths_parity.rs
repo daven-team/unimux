@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::Arc;
 #[cfg(windows)]
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -62,7 +62,7 @@ impl Lab {
     }
 
     fn sh(&self, cwd: &Path, args: &[&str]) -> String {
-        let out = Command::new("git")
+        let out = unimux_exec::quiet("git")
             .args(args)
             .current_dir(cwd)
             .env_clear()
@@ -247,7 +247,7 @@ process.exit(r.status === null ? 1 : r.status);
 "#;
 
 fn node_available() -> bool {
-    Command::new("node").arg("--version").stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success())
+    unimux_exec::quiet("node").arg("--version").stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success())
 }
 
 #[tokio::test(flavor = "multi_thread")]

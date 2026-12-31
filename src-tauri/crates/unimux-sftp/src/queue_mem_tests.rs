@@ -739,14 +739,7 @@ async fn local_links_out_of_the_folder_and_link_loops_are_failed_items() {
 fn dir_link(link: &Path, target: &Path) -> bool {
     #[cfg(windows)]
     {
-        use std::os::windows::process::CommandExt;
-        std::process::Command::new("cmd")
-            .args(["/c", "mklink", "/J"])
-            .arg(link)
-            .arg(target)
-            .creation_flags(0x0800_0000)
-            .output()
-            .is_ok_and(|o| o.status.success())
+        unimux_exec::quiet("cmd").args(["/c", "mklink", "/J"]).arg(link).arg(target).output().is_ok_and(|o| o.status.success())
     }
     #[cfg(unix)]
     {

@@ -28,6 +28,7 @@ objc2-app-kit = { workspace = true, features = ["std", "block2", "NSWorkspace", 
 objc2-user-notifications.workspace = true
 
 [dev-dependencies]
+unimux-exec.workspace = true
 tempfile.workspace = true
 
 # junction: tests. windows: the W1 caption test tool (examples/wincap.rs: window capture, posted messages, hit tests), not part of the app.

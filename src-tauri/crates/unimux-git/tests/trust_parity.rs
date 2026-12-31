@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant, SystemTime};
@@ -32,7 +32,8 @@ fn s(p: &Path) -> String {
 }
 
 fn node() -> Option<PathBuf> {
-    let out = Command::new("node").args(["-e", "process.stdout.write(process.execPath)"]).stdin(Stdio::null()).output().ok()?;
+    let out =
+        unimux_exec::quiet("node").args(["-e", "process.stdout.write(process.execPath)"]).stdin(Stdio::null()).output().ok()?;
     out.status.success().then(|| PathBuf::from(String::from_utf8_lossy(&out.stdout).into_owned()))
 }
 
@@ -92,7 +93,7 @@ impl Lab {
     }
 
     fn sh(&self, cwd: &Path, args: &[&str]) -> String {
-        let out = Command::new("git")
+        let out = unimux_exec::quiet("git")
             .args(args)
             .current_dir(cwd)
             .env_clear()

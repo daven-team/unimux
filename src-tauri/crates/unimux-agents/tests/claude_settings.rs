@@ -97,7 +97,7 @@ async fn post_http(port: u16, hook: &Value, body: &str) -> u16 {
 /// The curl Claude Code would start (Windows ships curl.exe since 1803); None when there is none.
 fn curl() -> Option<String> {
     let ok = |c: &str| {
-        Command::new(c).arg("--version").stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success())
+        unimux_exec::quiet(c).arg("--version").stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success())
     };
     ["curl"].into_iter().find(|c| ok(c)).map(str::to_string)
 }
@@ -126,12 +126,12 @@ fn run_with_stdin(mut cmd: Command, stdin: &str) -> std::process::ExitStatus {
 fn run_command_hook(hook: &Value, stdin: &str, shell: Option<&str>) -> bool {
     assert_eq!(hook["type"], "command");
     if let Some(args) = hook["args"].as_array() {
-        let mut cmd = Command::new(text(hook, "command"));
+        let mut cmd = unimux_exec::quiet(text(hook, "command"));
         cmd.args(args.iter().map(|a| a.as_str().unwrap()));
         return run_with_stdin(cmd, stdin).success();
     }
     let Some(shell) = shell else { return false };
-    let mut cmd = Command::new(shell);
+    let mut cmd = unimux_exec::quiet(shell);
     cmd.arg("-c").arg(text(hook, "command"));
     run_with_stdin(cmd, stdin).success()
 }
