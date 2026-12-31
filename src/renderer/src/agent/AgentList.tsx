@@ -39,6 +39,7 @@ import { addToGroup, canLead, dissolveGroup, foldGroup, moveInList, newGroup, no
 import { useAgentListUi } from './agentListUi';
 import { useAgent, useAgentUi } from './agentUi';
 import { listChannels, useAllChannels } from './channelIndex';
+import { BrowserMark } from '../browser/BrowserMark';
 import { ChatRow, faceMark, goToThread, SubChatRow, useSaid } from './ChatRows';
 import { useTodayCost } from './ledgerCosts';
 import { ListRow } from './ListRow';
@@ -229,6 +230,7 @@ function AgentRows({ row: { agent, chats }, group, groups, drag, step, projectNa
         {...answers}
         isWorking={spoken?.state === 'working'}
         hasWorkingFace={mood === 'working'}
+        signs={<BrowserMark threads={open} />}
         selected={isDraft || isVisibleHidden}
         onClick={openAgent}
         onNewChat={broken || gone ? undefined : () => newChat(agentRef)}

@@ -47,6 +47,7 @@
     "src/renderer/src/windowShown.ts",
     "src/renderer/src/desk/signs.ts",
     "src/renderer/src/ui/icons/registry.ts",
+    "src/renderer/src/browser/pageFollower.ts",
     "src/renderer/src/screen/area.ts",
     "src/renderer/src/screen/marks.ts",
     "src/renderer/src/screen/steps.ts",

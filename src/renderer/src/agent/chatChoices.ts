@@ -33,6 +33,7 @@ export function confirmFullAccess(confirm: (o: ConfirmOptions) => Promise<boolea
 type Told = Map<string, string | null>;
 const toldModel: Told = new Map();
 const toldLevel: Told = new Map();
+const toldGroup: Told = new Map();
 
 /** Changes something of a thread; what the agent does right now goes on as it began, so the user hears that once in a turn. Whether it is changed. */
 async function changeThread(threadId: string, call: () => Promise<ChatResult<object>>, told: Told, note: MessageKey): Promise<boolean> {
@@ -57,6 +58,10 @@ export const setThreadModel = ({ id }: ChatThread, choice: ModelChoice): Promise
 /** Without a word a user who took full access back would think it is over. */
 export const setThreadPermission = ({ id }: ChatThread, level: PermissionLevel): Promise<boolean> =>
   changeThread(id, () => window.mc.chat.setPermission(id, level), toldLevel, 'Nowe uprawnienia zaczną działać od następnej wiadomości. Aby zadziałały od razu, zatrzymaj agenta.');
+
+/** 1.3.1: the group of accounts of this chat alone; without one the agent's holds. */
+export const setThreadGroup = ({ id }: ChatThread, group: string | undefined): Promise<boolean> =>
+  changeThread(id, () => window.mc.chat.setAccountGroup(id, group ?? null), toldGroup, 'Czat użyje tej grupy od następnej wiadomości.');
 
 /** Another model for this chat and for the next ones begun by hand with its agent, as long as it is one of the agent's own provider. */
 export async function chooseThreadModel(thread: ChatThread, choice: ModelChoice): Promise<void> {

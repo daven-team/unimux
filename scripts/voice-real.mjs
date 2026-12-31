@@ -175,46 +175,53 @@ export async function checkRealVoice({ program, models, clips, into, expect }) {
     // Only the piece that is being made is in its way: about half of the part.
     expect(next.took <= 0.75 * parts.at(-1).took, `after an interruption the next words come in ${(next.took / 1000).toFixed(1)} s, a whole part takes ${(parts.at(-1).took / 1000).toFixed(1)} s`);
 
-    const hear = { model: 'parakeet-ultra', folder: folderOf('parakeet-ultra') };
-    await helper.ask({ do: 'open', session: 1, hear, speech });
-    const listen = async (sound) => {
-      const turn = asTurn(sound);
-      for (let at = 0; at < turn.length; at += 1600) await helper.ask({ do: 'feed', session: 1 }, turn.slice(at, at + 1600));
-      const from = performance.now();
-      const { told } = await helper.ask({ do: 'hear', session: 1, speech });
-      if (!told.text) throw new Error(`nothing heard: ${JSON.stringify(told)}`);
-      await helper.ask({ do: 'forget', session: 1 });
-      return { text: told.text.text, isDoubtful: told.text.is_doubtful, took: performance.now() - from };
-    };
-    const foreign = (text) => /[^\P{L}a-ząćęłńóśźż]/iu.test(text);
-    const own = [];
-    for (const text of EVERYDAY) {
-      const { sound, rate } = await say(text);
-      const { text: is, isDoubtful } = await listen(asMicrophone(sound, rate));
-      own.push([text, is, isDoubtful]);
-    }
-    const share = (pairs) => pairs.reduce((n, [text, heard]) => n + wrongWords(words(text), words(heard)), 0) / pairs.reduce((n, [text]) => n + words(text).length, 0);
-    // The voice says a sentence a little differently every time, and now and then one word is no word at all.
-    const strange = own.filter(([, heard]) => foreign(heard));
-    expect(share(own) <= 0.34 && strange.length <= 1 && own.every(([, heard, isDoubtful]) => isDoubtful === foreign(heard)), `short Polish sentences come out in Polish: ${own.map(([, heard]) => heard).join(' | ')}`);
-
-    const spanish = await say('El niño quiere comer una piña mañana por la mañana.', 'es');
-    const other = await listen(asMicrophone(spanish.sound, spanish.rate));
-    expect(other.isDoubtful === foreign(other.text) && other.isDoubtful, `another language than the spoken one is doubtful: ${other.text}`);
-
-    if (clips) {
-      const items = JSON.parse(readFileSync(join(clips, 'items.json'), 'utf8')).filter((item) => item.kind === 'syn');
-      const heard = [];
-      for (const { f, text } of items) {
-        const { text: is, isDoubtful, took } = await listen(readWav(join(clips, f)));
-        heard.push({ clip: f, said: text, heard: is, isDoubtful, took: Math.round(took) });
+    // The small one is what Polish begins with.
+    for (const [session, model, pack] of [[1, 'quick', 'quick-pl'], [2, 'parakeet-ultra', 'parakeet-ultra']]) {
+      const hear = { model, folder: folderOf(pack) };
+      if (!hear.folder) { console.log(`     ${pack} is not in ${models}: not checked`); continue; }
+      await helper.ask({ do: 'open', session, hear, speech, live: null });
+      const listen = async (sound) => {
+        const turn = asTurn(sound);
+        for (let at = 0; at < turn.length; at += 1600) await helper.ask({ do: 'feed', session }, turn.slice(at, at + 1600));
+        const from = performance.now();
+        const { told } = await helper.ask({ do: 'hear', session, hear, speech });
+        if (!told.text) throw new Error(`nothing heard: ${JSON.stringify(told)}`);
+        await helper.ask({ do: 'forget', session });
+        return { text: told.text.text, isDoubtful: told.text.is_doubtful, took: performance.now() - from };
+      };
+      const foreign = (text) => /[^\P{L}a-ząćęłńóśźż]/iu.test(text);
+      const own = [];
+      for (const text of EVERYDAY) {
+        const { sound, rate } = await say(text);
+        const { text: is, isDoubtful } = await listen(asMicrophone(sound, rate));
+        own.push([text, is, isDoubtful]);
       }
-      writeFileSync(join(into, 'verify-voice-clips.json'), JSON.stringify(heard, null, 1));
-      const wrong = 100 * share(heard.map((item) => [item.said, item.heard]));
-      const [others, doubts] = [heard.filter((item) => foreign(item.heard)).length, heard.filter((item) => item.isDoubtful).length];
-      const took = heard.map((item) => item.took).sort((a, b) => a - b);
-      // With other noise in the room the same clips gave 7.0 to 8.7 %; without the opener and the mask 10 to 11 %.
-      expect(wrong <= 9 && others <= 1 && heard.every((item) => item.isDoubtful === foreign(item.heard)), `${heard.length} short clips: ${wrong.toFixed(1)} % wrong words, ${others} with letters of another language, ${doubts} doubtful; ${took[took.length >> 1]} ms each, ${took.at(-1)} ms at most`);
+      const share = (pairs) => pairs.reduce((n, [text, heard]) => n + wrongWords(words(text), words(heard)), 0) / pairs.reduce((n, [text]) => n + words(text).length, 0);
+      // The voice says a sentence a little differently every time, and now and then one word is no word at all.
+      const strange = own.filter(([, heard]) => foreign(heard));
+      expect(share(own) <= 0.34 && strange.length <= 1 && own.every(([, heard, isDoubtful]) => isDoubtful === foreign(heard)), `${model}: short Polish sentences come out in Polish: ${own.map(([, heard]) => heard).join(' | ')}`);
+
+      if (model === 'parakeet-ultra') {
+        const spanish = await say('El niño quiere comer una piña mañana por la mañana.', 'es');
+        const other = await listen(asMicrophone(spanish.sound, spanish.rate));
+        expect(other.isDoubtful === foreign(other.text) && other.isDoubtful, `another language than the spoken one is doubtful: ${other.text}`);
+      }
+
+      if (clips) {
+        const items = JSON.parse(readFileSync(join(clips, 'items.json'), 'utf8')).filter((item) => item.kind === 'syn');
+        const heard = [];
+        for (const { f, text } of items) {
+          const { text: is, isDoubtful, took } = await listen(readWav(join(clips, f)));
+          heard.push({ clip: f, said: text, heard: is, isDoubtful, took: Math.round(took) });
+        }
+        writeFileSync(join(into, `verify-voice-clips-${model}.json`), JSON.stringify(heard, null, 1));
+        const wrong = 100 * share(heard.map((item) => [item.said, item.heard]));
+        const [others, doubts] = [heard.filter((item) => foreign(item.heard)).length, heard.filter((item) => item.isDoubtful).length];
+        const took = heard.map((item) => item.took).sort((a, b) => a - b);
+        // With other noise in the room the same clips gave 7.0 to 8.7 %; without the opener and the mask 10 to 11 %.
+        expect(wrong <= 9 && others <= 1 && heard.every((item) => item.isDoubtful === foreign(item.heard)), `${model}, ${heard.length} short clips: ${wrong.toFixed(1)} % wrong words, ${others} with letters of another language, ${doubts} doubtful; ${took[took.length >> 1]} ms each, ${took.at(-1)} ms at most`);
+      }
+      await helper.ask({ do: 'close', session });
     }
   } finally {
     helper.end();

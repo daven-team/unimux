@@ -10,7 +10,7 @@ const load = (file: string): Promise<any> => import(/* @vite-ignore */ `../src/r
 const start = vi.fn(); const list = vi.fn(); const trustFolder = vi.fn();
 let startRequest: any; let ui: any; let store: any; let contents: any;
 
-const view = (id: string, over: object = {}) => ({ id, displayName: id, status: 'connected', version: '2.0.0', enabled: true, signedIn: true, agentReady: true, installMethods: [], runningSessions: 0, ...over });
+const view = (id: string, over: object = {}) => ({ id, displayName: id, status: 'connected', version: '2.0.0', enabled: true, signedIn: true, agentReady: true, runningSessions: 0, ...over });
 const providers = (...views: object[]) => list.mockResolvedValue(views);
 const chosen = async () => { await startRequest('x', { projectId: 'p' }); return start.mock.lastCall![0].agentRef; };
 const failure = (text = 'do it') => startRequest(text, { projectId: 'p' }).then(() => null, (e: any) => e.failure);

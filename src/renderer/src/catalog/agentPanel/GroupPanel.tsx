@@ -110,7 +110,7 @@ export function GroupPanel({ thread, channel }: { thread: ChatThread; channel: C
         line={inside.length > 1 ? tr('{count} agentów, prowadzi {name}', { count: inside.length, name: nameOfAgent(leadAgentRef) }) : tr('Prowadzi: {name}', { name: nameOfAgent(leadAgentRef) })}
         menu={() => [{ id: 'remove', label: tr('Rozwiąż grupę'), testId: 'group-remove', onSelect: () => void dissolveGroup(rowsNow(), channel, confirm) }]}
       />
-      {rowsOf('group', thread, { limit: false, voice: false, usage: false }, hasFacts(thread)).map(({ label, rows }) => (
+      {rowsOf('group', thread, { accounts: false, limit: false, voice: false, usage: false }, hasFacts(thread)).map(({ label, rows }) => (
         <RowCard key={rows[0]} as="h4" label={label && tr(label)}>{rows.map(row)}</RowCard>
       ))}
     </div>

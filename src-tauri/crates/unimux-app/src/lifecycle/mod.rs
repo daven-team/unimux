@@ -19,24 +19,29 @@
 //!   [`crate::background`]. While the window is in the background no dialog comes up: what would ask waits for its opening.
 //! - Renderer: WebView2's ProcessFailed (macOS: the web content process terminated) reloads the page, 3 times a minute, then
 //!   asks Reload / Quit; a renderer that stops running scripts (heartbeat, [`renderer`]) is asked about after the grace period
-//!   (Wait / Reload; Reload ends the hung renderer process and the crash path reloads it). Detached windows always reload.
+//!   (Wait / Reload in a small window of our own, [`hang`]; Reload ends the hung renderer process and the crash path reloads
+//!   it), in every window with a page of the app. crash.log gets what was going on ([`activity`]). Detached windows always
+//!   reload after a crash.
 //!   A dead browser process takes every page with it: the windows are built again ([`rebuild`]).
 //!
-//! Dialogs are native message boxes parented to the window. In an unattended run (MC_OFFSCREEN, the real-app harness) they
+//! The other dialogs are native message boxes parented to the window. In an unattended run (MC_OFFSCREEN, the real-app harness) they
 //! are recorded instead and answered through the test bridge: no test ever shows a dialog on the desktop.
 
+pub mod activity;
 pub mod closing;
+pub mod hang;
 pub mod quit_confirm;
 pub mod rebuild;
 pub mod renderer;
 pub mod webview;
 pub mod wind_down;
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use parking_lot::{Condvar, Mutex, RwLock};
+use parking_lot::{Condvar, Mutex, MutexGuard, RwLock};
 use serde_json::Value;
 use serde_json::json;
 use tauri::{Manager, WebviewWindow, WindowEvent};
@@ -115,6 +120,30 @@ struct RendererState {
     hung_unasked: bool,
 }
 
+/// The page of one window: how its renderer does, and the heartbeat that finds out.
+#[derive(Default)]
+struct Page {
+    state: Mutex<RendererState>,
+    /// Which window the heartbeat belongs to: every build of the window starts one of its own.
+    heartbeat_of: AtomicU64,
+    /// Wakes the heartbeat loop (with `state`) when its next deadline changes: an answer, a navigation.
+    heartbeat_wake: Condvar,
+}
+
+impl Page {
+    fn lock(&self) -> MutexGuard<'_, RendererState> {
+        self.state.lock()
+    }
+
+    /// The page starts over: what it did not answer is lost with it.
+    fn start_over(&self) {
+        let mut st = self.lock();
+        st.heartbeat.reset();
+        st.hung_timer = None;
+        self.heartbeat_wake.notify_all();
+    }
+}
+
 /// A dialog of an unattended run, kept for the test bridge.
 #[cfg_attr(not(feature = "test-bridge"), allow(dead_code, reason = "read by the test bridge only"))]
 struct RecordedDialog {
@@ -149,14 +178,17 @@ pub struct Lifecycle {
     confirm: Mutex<QuitConfirm>,
     /// The wind-down steps; every service registers its own (see [`wind_down::phase`]).
     pub wind_down: WindDown,
-    renderer: Mutex<RendererState>,
+    /// The page of the main window.
+    renderer: Arc<Page>,
+    /// The pages of the detached windows and of the small chat, by label, as long as their windows are there.
+    other_pages: Mutex<HashMap<String, Arc<Page>>>,
+    /// The windows that ask about a hung page, by the label of its window.
+    hung_windows: hang::HungWindows,
+    /// What goes on, for the line in crash.log when a page hangs.
+    activity: Arc<activity::Activity>,
     pub rebuild: rebuild::Rebuild,
-    /// Which window the heartbeat belongs to: every build of the main window starts one of its own.
-    heartbeat_of: AtomicU64,
     /// The crashes of the small chat's page.
     small_chat: Mutex<ReloadLimiter>,
-    /// Wakes the heartbeat loop (with `renderer`) when its next deadline changes: an answer, a navigation.
-    heartbeat_wake: Condvar,
     page_gone_hooks: RwLock<Vec<LabelHook>>,
     exit_hooks: Mutex<Vec<Box<dyn FnOnce() + Send>>>,
     instance: Mutex<Option<Box<dyn Send>>>,
@@ -187,11 +219,12 @@ impl Lifecycle {
             session_ending_at: Mutex::new(None),
             confirm: Mutex::new(QuitConfirm::default()),
             wind_down: WindDown::new(),
-            renderer: Mutex::new(RendererState::default()),
+            renderer: Arc::default(),
+            other_pages: Mutex::default(),
+            hung_windows: hang::HungWindows::default(),
+            activity: Arc::default(),
             rebuild: rebuild::Rebuild::default(),
-            heartbeat_of: AtomicU64::new(0),
             small_chat: Mutex::default(),
-            heartbeat_wake: Condvar::new(),
             page_gone_hooks: RwLock::new(Vec::new()),
             exit_hooks: Mutex::new(Vec::new()),
             instance: Mutex::new(None),
@@ -227,6 +260,26 @@ impl Lifecycle {
     /// The single-instance guard: released before a relaunch so the new process can take the data dir.
     pub fn keep_instance(&self, guard: impl Send + 'static) {
         *self.instance.lock() = Some(Box::new(guard));
+    }
+
+    /// A command of a page with an answer; it runs as long as what this gives back is kept.
+    pub fn note_command(&self, name: &str) -> activity::Running<'_> {
+        self.activity.runs(name, self.mono_ms())
+    }
+
+    pub fn note_send(&self, name: &str) {
+        self.activity.came(name, self.mono_ms());
+    }
+
+    /// Once, before the first event.
+    pub fn note_events(&self, events: &Events) {
+        let activity = self.activity.clone();
+        events.on_event(move |name| activity.event(name));
+    }
+
+    /// The page of a window, `None` for one that is not followed (or not any more).
+    fn page(&self, label: &str) -> Option<Arc<Page>> {
+        if label == MAIN { Some(self.renderer.clone()) } else { self.other_pages.lock().get(label).cloned() }
     }
 
     /// Whether the dead page of a window other than the main one is loaded again: always, but a small chat that keeps dying
@@ -490,7 +543,7 @@ pub fn opened(ctx: &Arc<AppContext>) {
     if is_dead {
         reload(ctx, MAIN);
     } else if is_hung {
-        unresponsive(ctx);
+        unresponsive(ctx, MAIN, UNRESPONSIVE_GRACE);
     }
 }
 
@@ -780,7 +833,6 @@ pub fn attach_main(window: &WebviewWindow, ctx: &Arc<AppContext>) {
         }
     });
     watch_renderer(window, ctx);
-    start_heartbeat(window.clone(), ctx.clone());
 
     #[cfg(windows)]
     if let (Some(hwnd), Some(app)) = (webview::window_handle(window), ctx.app()) {
@@ -821,6 +873,10 @@ pub fn attach_main(window: &WebviewWindow, ctx: &Arc<AppContext>) {
 pub fn watch_renderer(window: &WebviewWindow, ctx: &Arc<AppContext>) {
     let c = ctx.clone();
     let label = window.label().to_string();
+    if label != MAIN {
+        ctx.lifecycle.other_pages.lock().entry(label.clone()).or_default();
+    }
+    start_heartbeat(window.clone(), ctx.clone());
     webview::watch_process_failed(
         window,
         Arc::new(move |event| match event {
@@ -828,8 +884,9 @@ pub fn watch_renderer(window: &WebviewWindow, ctx: &Arc<AppContext>) {
                 renderer_gone(&c, &label, renderer::gone_reason(reason), exit_code)
             }
             webview::ProcessEvent::RendererUnresponsive => {
-                if label == MAIN && c.lifecycle.renderer.lock().heartbeat.mark_unresponsive() {
-                    unresponsive(&c);
+                let is_new = c.lifecycle.page(&label).is_some_and(|page| page.lock().heartbeat.mark_unresponsive());
+                if is_new {
+                    unresponsive(&c, &label, UNRESPONSIVE_GRACE);
                 }
             }
             webview::ProcessEvent::BrowserExited { exit_code } => {
@@ -860,14 +917,14 @@ pub fn page_load(ctx: &Arc<AppContext>, label: &str, finished: bool) {
         page_gone(ctx, label);
         return;
     }
-    if label == MAIN {
-        let mut st = ctx.lifecycle.renderer.lock();
-        st.dead = false;
-        st.hung_unasked = false;
-        st.hung_reload_requested = false;
-        st.hung_timer = None;
-        st.heartbeat.reset();
-        ctx.lifecycle.heartbeat_wake.notify_all();
+    if let Some(page) = ctx.lifecycle.page(label) {
+        {
+            let mut st = page.lock();
+            st.dead = false;
+            st.hung_unasked = false;
+            st.hung_reload_requested = false;
+        }
+        page.start_over();
     }
 }
 
@@ -884,11 +941,12 @@ fn page_gone(ctx: &Arc<AppContext>, label: &str) {
             ctx.lifecycle.forget_restart();
             reply_terminate(ctx, false);
         }
-        let mut st = ctx.lifecycle.renderer.lock();
-        st.heartbeat.reset();
-        st.hung_timer = None;
-        ctx.lifecycle.heartbeat_wake.notify_all();
     }
+    if let Some(page) = ctx.lifecycle.page(label) {
+        page.start_over();
+    }
+    // Whatever is asked about it is over.
+    hang::close(ctx, label);
     let hooks: Vec<LabelHook> = ctx.lifecycle.page_gone_hooks.read().clone();
     for hook in hooks {
         let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| hook(label)));
@@ -916,6 +974,9 @@ pub fn renderer_gone(ctx: &Arc<AppContext>, label: &str, reason: &str, exit_code
     page_gone(ctx, label);
     let lc = &ctx.lifecycle;
     if label != MAIN {
+        if let Some(page) = lc.page(label) {
+            page.lock().dead = true;
+        }
         if reason == "clean-exit" || lc.is_quitting() {
             return;
         }
@@ -1001,13 +1062,11 @@ pub fn renderer_gone(ctx: &Arc<AppContext>, label: &str, reason: &str, exit_code
     });
 }
 
-/// Electron's `unresponsive`: after the grace period the user may reload (the terminals keep running).
-fn unresponsive(ctx: &Arc<AppContext>) {
-    if ctx.lifecycle.is_quitting() {
-        return;
-    }
+/// Electron's `unresponsive`: after `wait` the user may reload (the terminals keep running).
+fn unresponsive(ctx: &Arc<AppContext>, label: &str, wait: Duration) {
+    let Some(page) = ctx.lifecycle.page(label).filter(|_| !ctx.lifecycle.is_quitting()) else { return };
     let id = {
-        let mut st = ctx.lifecycle.renderer.lock();
+        let mut st = page.lock();
         if st.hung_timer.is_some() {
             return;
         }
@@ -1015,111 +1074,144 @@ fn unresponsive(ctx: &Arc<AppContext>) {
         st.hung_timer = Some(st.next_timer);
         st.next_timer
     };
-    let c = ctx.clone();
+    let (c, label) = (ctx.clone(), label.to_string());
     tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(UNRESPONSIVE_GRACE).await;
-        let due = {
-            let mut st = c.lifecycle.renderer.lock();
-            if st.hung_timer == Some(id) {
-                st.hung_timer = None;
-                true
-            } else {
-                false
-            }
+        tokio::time::sleep(wait).await;
+        let is_due = {
+            let mut st = page.lock();
+            st.hung_timer.take_if(|timer| *timer == id).is_some()
         };
-        if due {
-            ask_about_hung_renderer(&c);
+        if is_due {
+            ask_about_hung_renderer(&c, &label);
         }
     });
 }
 
-/// Electron's `responsive`.
-fn responsive(ctx: &AppContext) {
-    let mut st = ctx.lifecycle.renderer.lock();
-    st.hung_timer = None;
-    st.hung_unasked = false;
+/// Electron's `responsive`: the page was silent for `silent_ms`. The question about it goes by itself.
+fn responsive(ctx: &AppContext, label: &str, silent_ms: u64) {
+    if let Some(page) = ctx.lifecycle.page(label) {
+        let mut st = page.lock();
+        st.hung_timer = None;
+        st.hung_unasked = false;
+    }
+    ctx.crash.warn(&format!("renderer answers again ({label}) after {} s", silent_ms / 1000));
+    hang::close(ctx, label);
 }
 
 /// The renderer has not answered for a while: waiting is the default, reloading ends whatever blocks it.
-fn ask_about_hung_renderer(ctx: &Arc<AppContext>) {
+fn ask_about_hung_renderer(ctx: &Arc<AppContext>, label: &str) {
     let lc = &ctx.lifecycle;
-    if lc.is_quitting() || lc.is_gating() || main_window(ctx).is_none() {
+    let (Some(page), Some(window)) = (lc.page(label), window_of(ctx, label)) else { return };
+    if lc.is_quitting() || lc.is_gating() {
         return;
     }
-    ctx.crash.warn("renderer unresponsive");
-    if ctx.background.is_away() {
-        lc.renderer.lock().hung_unasked = true;
-        return;
-    }
-    let language = language(ctx);
-    let dialog = MessageDialog {
-        kind: DialogKind::Warning,
-        title: "unimux".into(),
-        message: tr(&language, "Okno aplikacji nie odpowiada."),
-        detail: tr(&language, "Terminale działają dalej. Możesz poczekać albo wczytać okno ponownie."),
-        buttons: vec![tr(&language, "Czekaj"), tr(&language, "Wczytaj ponownie")],
-        default_id: 0,
-        cancel_id: 0,
+    let (silent_ms, is_app_stuck) = {
+        let st = page.lock();
+        (st.heartbeat.silent_for(lc.mono_ms()), st.heartbeat.is_app_stuck())
     };
-    let c = ctx.clone();
-    show_dialog(ctx, MAIN, dialog, move |response| {
-        let Some(window) = main_window(&c) else { return };
-        if response != 1 || c.lifecycle.is_quitting() {
+    let app = if is_app_stuck { "the main thread of unimux does not answer either" } else { "the main thread of unimux answers" };
+    let terminals = ctx.cells.alive().len();
+    let stalls = crate::pty_transport::POST_STALLS.load(Ordering::Relaxed);
+    let doing = lc.activity.line(lc.mono_ms());
+    ctx.crash.warn(&format!(
+        "renderer unresponsive ({label}) for {} s: {app}; {terminals} terminals, {stalls} slow posts; {doing}",
+        silent_ms / 1000
+    ));
+    if ctx.background.is_away() {
+        page.lock().hung_unasked = true;
+        return;
+    }
+    // No window can come up, and none could be loaded again: the next look finds out how it went on.
+    if is_app_stuck {
+        unresponsive(ctx, label, ASK_AGAIN);
+        return;
+    }
+    let (c, of) = (ctx.clone(), label.to_string());
+    hang::ask(ctx, &window, move |answer| {
+        let Some(window) = window_of(&c, &of).filter(|_| !c.lifecycle.is_quitting()) else { return };
+        // It came back, or went, while the answer was on its way.
+        if !page.lock().heartbeat.is_unresponsive() {
             return;
         }
-        c.crash.warn("hung renderer reloaded by the user");
+        if answer == hang::Answer::Wait {
+            unresponsive(&c, &of, ASK_AGAIN);
+            return;
+        }
+        c.crash.warn(&format!("hung renderer reloaded by the user ({of})"));
         // A renderer stuck in a loop does not navigate: it is ended first, and the crash path reloads it.
-        c.lifecycle.renderer.lock().hung_reload_requested = true;
+        page.lock().hung_reload_requested = true;
         let ended = webview::renderer_pid(&window).is_some_and(webview::end_process);
         if !ended {
-            c.lifecycle.renderer.lock().hung_reload_requested = false;
-            reload(&c, MAIN);
+            page.lock().hung_reload_requested = false;
+            reload(&c, &of);
         }
     });
 }
 
-/// The heartbeat of the main window's page ([`renderer`]); ends with the window or the exit. The loop sleeps until the next
-/// deadline of the heartbeat (woken early by an answer or a navigation), but at most [`HEARTBEAT_CHECK_MAX`], which also
-/// bounds how late it notices the exit, a closed window or a page that loaded again after a crash.
+/// The user chose to wait, and the page is still silent after so long: the question comes again.
+const ASK_AGAIN: Duration = Duration::from_secs(60);
+
+fn window_of(ctx: &AppContext, label: &str) -> Option<WebviewWindow> {
+    ctx.app().and_then(|app| app.get_webview_window(label))
+}
+
+/// The heartbeat of a window's page ([`renderer`]); ends with the window or the exit. The loop sleeps until the next deadline
+/// of the heartbeat (woken early by an answer or a navigation), but at most [`HEARTBEAT_CHECK_MAX`], which also bounds how late
+/// it notices the exit, a closed window or a page that loaded again after a crash.
 fn start_heartbeat(window: WebviewWindow, ctx: Arc<AppContext>) {
-    let of = ctx.lifecycle.heartbeat_of.fetch_add(1, Ordering::SeqCst) + 1;
+    let label = window.label().to_string();
+    let Some(page) = ctx.lifecycle.page(&label) else { return };
+    let of = page.heartbeat_of.fetch_add(1, Ordering::SeqCst) + 1;
     let _ = std::thread::Builder::new().name("renderer-heartbeat".into()).spawn(move || {
         std::thread::sleep(Duration::from_millis(500));
         loop {
             let lc = &ctx.lifecycle;
-            let is_ours = lc.heartbeat_of.load(Ordering::SeqCst) == of;
-            if lc.exiting.load(Ordering::SeqCst) || !is_ours || main_window(&ctx).is_none() {
+            if lc.exiting.load(Ordering::SeqCst) || page.heartbeat_of.load(Ordering::SeqCst) != of {
                 return;
             }
+            if window_of(&ctx, &label).is_none() {
+                lc.other_pages.lock().remove(&label);
+                return;
+            }
+            // The small chat is only hidden when it closes: nobody waits for it then.
+            let is_needed = label != DESK_CHAT || window.is_visible().unwrap_or(false);
             let tick = {
-                let mut st = lc.renderer.lock();
-                if st.dead { Tick::Nothing } else { st.heartbeat.tick(lc.mono_ms()) }
+                let mut st = page.lock();
+                if st.dead || !is_needed { Tick::Nothing } else { st.heartbeat.tick(lc.mono_ms()) }
             };
             match tick {
                 Tick::Nothing => {}
-                Tick::Unresponsive => unresponsive(&ctx),
+                Tick::Unresponsive => unresponsive(&ctx, &label, UNRESPONSIVE_GRACE),
                 Tick::Ping(id) => {
-                    let c = ctx.clone();
+                    let of_page = page.clone();
+                    let _ = window.app_handle().run_on_main_thread(move || of_page.lock().heartbeat.reached_app(id));
+                    let (c, of_page, label) = (ctx.clone(), page.clone(), label.clone());
                     webview::ping(&window, move || {
                         let lc = &c.lifecycle;
-                        let ended_hang = {
-                            let mut st = lc.renderer.lock();
-                            let ended = st.heartbeat.answered(id);
-                            lc.heartbeat_wake.notify_all();
-                            ended
+                        let (silent_ms, is_back) = {
+                            let mut st = of_page.lock();
+                            let silent_ms = st.heartbeat.silent_for(lc.mono_ms());
+                            let is_back = st.heartbeat.answered(id);
+                            of_page.heartbeat_wake.notify_all();
+                            (silent_ms, is_back)
                         };
-                        if ended_hang {
-                            responsive(&c);
+                        if label == MAIN {
+                            lc.activity.page_answered();
+                        }
+                        if is_back {
+                            responsive(&c, &label, silent_ms);
                         }
                     });
                 }
             }
-            let mut st = lc.renderer.lock();
+            let mut st = page.lock();
             let now = lc.mono_ms();
             let due = if st.dead { None } else { st.heartbeat.next_due(now) };
             let wait = due.map_or(HEARTBEAT_CHECK_MAX, |d| Duration::from_millis(d.saturating_sub(now)).min(HEARTBEAT_CHECK_MAX));
+            // What is not asked is due all the time.
+            let wait = if is_needed { wait } else { HEARTBEAT_CHECK_MAX };
             if !wait.is_zero() {
-                lc.heartbeat_wake.wait_for(&mut st, wait);
+                page.heartbeat_wake.wait_for(&mut st, wait);
             }
         }
     });
@@ -1323,7 +1415,7 @@ mod tests {
                 "Wczytaj ponownie",
                 "Zakończ unimux",
                 "Okno aplikacji nie odpowiada.",
-                "Terminale działają dalej. Możesz poczekać albo wczytać okno ponownie.",
+                hang::DETAIL,
                 "Czekaj",
             ] {
                 let text = tr(language, key);

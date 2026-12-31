@@ -12,7 +12,7 @@ const load = (path: string) => import(/* @vite-ignore */ src + path);
 
 const def = (name: string, part: object = {}) => ({ name, description: name, tools: null, model: null, color: null, instructions: '', unimux: null, extra: {}, ...part }) as AgentDefinition;
 const entryOf = (name: string, part: object = {}): AgentEntry => ({ agentRef: `unimux:${name}`, scope: 'unimux', editable: true, path: `C:\\${name}.md`, hash: '1', projectId: null, readByClaude: false, problems: [], def: def(name, part) }) as unknown as AgentEntry;
-const view = (id: string, o: object = {}) => ({ id, displayName: id === 'claude' ? 'Claude Code' : 'Codex', status: 'connected', enabled: true, signedIn: true, agentReady: true, installMethods: [], runningSessions: 0, updatable: true, ...o });
+const view = (id: string, o: object = {}) => ({ id, displayName: id === 'claude' ? 'Claude Code' : 'Codex', status: 'connected', enabled: true, signedIn: true, agentReady: true, runningSessions: 0, updatable: true, ...o });
 
 let entries: AgentEntry[];
 let providers: object[];

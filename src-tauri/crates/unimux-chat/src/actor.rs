@@ -1327,6 +1327,23 @@ impl Actor {
         vars
     }
 
+    /// The account of the thread's group takes over before the session starts ([`ChatDeps::take_account`]).
+    async fn take_account(&mut self, thread: &ChatThread) -> Result<(), ChatError> {
+        let mut taking = self.shared.deps.take_account(thread);
+        let taken = match (&mut taking).now_or_never() {
+            Some(taken) => taken,
+            None => {
+                let before = self.phase;
+                self.phase = self.searching(thread);
+                self.refresh_status();
+                let taken = self.wait_in_start(taking).await;
+                self.phase = before;
+                taken?
+            }
+        };
+        taken.map_err(|no| self.refuse(ChatErrorCode::Refused, no.message, no.key, &no.params).with_key(no.key))
+    }
+
     /// Tells the conductor that the thread has the message, before a wait that may take long: the message is on disk, the
     /// thread shows the start, and it says itself when that fails. What can be known by now comes first, as the answer.
     async fn answer_early(&mut self, thread: &ChatThread) -> Result<(), ChatError> {
@@ -2230,6 +2247,7 @@ impl Actor {
         }
         self.wait_for_folder().await?;
         let thread = self.shared.index.get(&self.thread).ok_or_else(|| unknown_thread(&self.thread))?;
+        self.take_account(&thread).await?;
         let base_env = self.search_program(&thread).await?;
         self.pass_gates(base_env)
     }

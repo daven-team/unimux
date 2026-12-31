@@ -29,6 +29,7 @@
  * 3 minutes ago with LANDING_ROOM under every line (`staleCandidates`); with none it stays, silently. No "left" mark, so it
  * can be returned to once it reads again; the cooldown applies.
  */
+import { normalizeAccountGroups, normalizeDefaultGroups, type AccountGroup } from './accountGroups';
 import { isThresholdPercent, type LimitWindowAlert } from './alerts';
 import type { MessageKey, MessageParams } from './i18n';
 import { limitPhrase } from './limitAlerts';
@@ -57,6 +58,16 @@ export interface AutoSwitchSettings {
   returnHome: boolean;
   /** 1.2.6: absent means `room`, so states from before it stay byte for byte the same. */
   strategy?: 'weekly-first';
+  /**
+   * 1.3.1: what the user wants for the Claude conversations that are open when the account changes. `continue`: they go on with the
+   * new account, which then sees their history; `ask`: Claude Code asks in each of them. Absent: the user was not asked yet, which
+   * is like `ask`.
+   */
+  sessions?: 'continue' | 'ask';
+  /** 1.3.1: accounts of one provider that take turns (shared/accountGroups.ts); absent without any. */
+  groups?: AccountGroup[];
+  /** 1.3.1: per provider the id of the group that work without a group of its own uses; absent: every account, as before. */
+  group?: Partial<Record<UsageProvider, string>>;
 }
 
 export const strategyOf = (settings: Pick<AutoSwitchSettings, 'strategy'>): AutoSwitchStrategy => (settings.strategy === 'weekly-first' ? 'weekly-first' : 'room');
@@ -87,6 +98,8 @@ export function normalizeAutoSwitch(value: unknown): AutoSwitchSettings {
     const w = isObject(raw) ? raw : {};
     return { enabled: typeof w.enabled === 'boolean' ? w.enabled : fallback.enabled, percent: isThresholdPercent(w.percent) ? w.percent : fallback.percent };
   };
+  const groups = normalizeAccountGroups(r.groups);
+  const group = normalizeDefaultGroups(r.group, groups);
   return {
     enabled: typeof r.enabled === 'boolean' ? r.enabled : d.enabled,
     codex: typeof r.codex === 'boolean' ? r.codex : d.codex,
@@ -98,6 +111,9 @@ export function normalizeAutoSwitch(value: unknown): AutoSwitchSettings {
     primary: perProvider(r.primary),
     returnHome: typeof r.returnHome === 'boolean' ? r.returnHome : d.returnHome,
     ...(r.strategy === 'weekly-first' ? { strategy: 'weekly-first' as const } : {}),
+    ...(r.sessions === 'continue' || r.sessions === 'ask' ? { sessions: r.sessions } : {}),
+    ...(groups ? { groups } : {}),
+    ...(group ? { group } : {}),
   };
 }
 
@@ -257,6 +273,8 @@ function usableCopy(usage: ProviderUsage, provider: UsageProvider, nowMs: number
   if (nowMs - usage.fetchedAt > maxAgeMs) return false;
   // A copy the live login or an outside switch holds may be outdated; one cswap also holds is checked again by the swap.
   if (usage.heldBy && usage.heldBy !== 'cswap') return false;
+  // 1.3.1: its sign-in has ended: its last access token may still answer for some hours, then nothing can renew it.
+  if (usage.loginExpiresAt !== undefined && usage.loginExpiresAt <= nowMs) return false;
   return usage.windows.length > 0 && !usage.windows.some((window) => effectivePercent(window, nowMs) >= 100);
 }
 
@@ -369,7 +387,8 @@ export type AutoSwitchSkip = 'off' | 'noMain' | 'below' | 'cooldown' | 'offered'
  * `escape` (1.2.6): the at-limit escape; `dead` (1.2.6): the main account cannot work (`deadMain`, no trigger); `stale`
  * (1.2.8): its limits cannot be read (a 429) and its last numbers are old (`staleMain`, no trigger).
  */
-export type AutoSwitchReason = 'limit' | 'return' | 'escape' | 'dead' | 'stale';
+/** `spread` / `regular` (1.3.1): inside a group of accounts, only from Rust (unimux-accounts groups.rs); see SwitchNoticeKind. */
+export type AutoSwitchReason = 'limit' | 'return' | 'escape' | 'dead' | 'stale' | 'spread' | 'regular';
 export type AutoSwitchPlan =
   | { kind: 'none'; reason: AutoSwitchSkip; from?: ProviderUsage; trigger?: Trigger }
   /** `reason: 'return'`: back to the primary account (no trigger: the main account may be fine). */
@@ -528,15 +547,20 @@ export interface SwitchOffer {
   fromEmail?: string;
   window?: UsageWindow['id'];
   percent?: number;
-  /** `escape`: what is left on the proposed account, the number every place shows (`percentLeft`). */
+  /** `escape` / `spread`: what is left on the proposed account, the number every place shows (`percentLeft`). */
   room?: number;
+  /** 1.3.1, `spread` / `regular`: the name of the group. */
+  group?: string;
 }
 
 /**
  * `escaped` / `escapeOffer` and `deadSwitched` / `deadOffer` (1.2.6): the at-limit escape and leaving a dead main account;
- * `staleSwitched` / `staleOffer` (1.2.8): leaving a main account whose limits cannot be read (a 429).
+ * `staleSwitched` / `staleOffer` (1.2.8): leaving a main account whose limits cannot be read (a 429); 1.3.1, in a group of
+ * accounts: `spreadSwitched` / `spreadOffer`: another one has clearly more left; `regularSwitched` / `regularOffer`: its reserve
+ * rests again; `groupStarted`: some work started with the group.
  */
-export type SwitchNoticeKind = 'switched' | 'returned' | 'offer' | 'returnOffer' | 'exhausted' | 'failed' | 'escaped' | 'escapeOffer' | 'deadSwitched' | 'deadOffer' | 'staleSwitched' | 'staleOffer';
+export type SwitchNoticeKind = 'switched' | 'returned' | 'offer' | 'returnOffer' | 'exhausted' | 'failed' | 'escaped' | 'escapeOffer' | 'deadSwitched' | 'deadOffer' | 'staleSwitched' | 'staleOffer'
+  | 'spreadSwitched' | 'spreadOffer' | 'regularSwitched' | 'regularOffer' | 'groupStarted';
 export interface SwitchNotice {
   kind: SwitchNoticeKind;
   provider: UsageProvider;
@@ -552,6 +576,8 @@ export interface SwitchNotice {
   room?: number;
   /** `deadSwitched` / `deadOffer`: why the main account cannot work. */
   dead?: DeadCause;
+  /** 1.3.1: the name of the group of accounts it is about. */
+  group?: string;
 }
 
 type Translate = (key: MessageKey, params?: MessageParams) => string;
@@ -574,6 +600,7 @@ export function autoSwitchText(event: SwitchNotice, tr: Translate, language = 'p
   const limit = tr(limitPhrase(event.window ?? '5h'));
   const percent = percentLeft(event.percent ?? 0);
   const room = event.room ?? 0;
+  const group = event.group ?? '';
   switch (event.kind) {
     case 'switched': return { title, body: tr('Przełączono na {to}. Na koncie {from} zostało {percent}% {limit}.', { to, from, limit, percent }) };
     case 'returned': return { title, body: tr('Wrócono na konto podstawowe {to}: jego limit znowu jest dostępny', { to }) };
@@ -582,6 +609,7 @@ export function autoSwitchText(event: SwitchNotice, tr: Translate, language = 'p
     case 'exhausted': {
       const when = event.resetsAt ? resetClock(event.resetsAt, language, nowMs, tr) : '';
       if (event.targetOnly) return { title, body: when ? tr('Na wybranym koncie {to} też kończy się limit, reset {time}. Konto zostaje bez zmian.', { to, time: when }) : tr('Wybrane konto {to} nie może teraz przejąć pracy. Konto zostaje bez zmian.', { to }) };
+      if (group && when) return { title, body: tr('Grupa {group}: na wszystkich kontach kończy się limit. Najbliższy reset: {to} o {time}.', { group, to, time: when }) };
       return { title, body: when ? tr('Na wszystkich kontach kończy się limit. Najbliższy reset: {to} o {time}.', { to, time: when }) : tr('Na wszystkich kontach kończy się limit. Konto zostaje bez zmian.') };
     }
     case 'failed': return { title, body: tr('Nie udało się przełączyć na {to}. Konto zostaje bez zmian.', { to }) };
@@ -590,15 +618,20 @@ export function autoSwitchText(event: SwitchNotice, tr: Translate, language = 'p
     case 'deadSwitched': return { title, body: event.dead === 'lapsed' ? tr('Konto {from} nie działa (subskrypcja wygasła) - przełączono na {to}.', { from, to }) : tr('Konto {from} nie działa (odmowa dostępu) - przełączono na {to}.', { from, to }) };
     case 'deadOffer': return { title, body: event.dead === 'lapsed' ? tr('Konto {from} nie działa (subskrypcja wygasła). Przełączyć na {to}?', { from, to }) : tr('Konto {from} nie działa (odmowa dostępu). Przełączyć na {to}?', { from, to }) };
     case 'staleSwitched': return { title, body: tr('Limity konta {from} nie dają się odczytać (HTTP 429) - przełączono na {to}.', { from, to }) };
+    case 'spreadSwitched': return { title, body: tr('Grupa {group}: przełączono na {to}, tam zostało więcej ({room}%).', { group, to, room }) };
+    case 'spreadOffer': return { title, body: tr('Grupa {group}: na {to} zostało więcej ({room}%). Przełączyć?', { group, to, room }) };
+    case 'regularSwitched': return { title, body: tr('Grupa {group}: wrócono z konta rezerwowego na {to}.', { group, to }) };
+    case 'regularOffer': return { title, body: tr('Grupa {group}: limit na {to} się odnowił. Wrócić z konta rezerwowego?', { group, to }) };
+    case 'groupStarted': return { title, body: tr('Grupa {group}: przełączono na {to}.', { group, to }) };
     case 'staleOffer': return { title, body: tr('Limity konta {from} nie dają się odczytać (HTTP 429). Przełączyć na {to}?', { from, to }) };
   }
 }
 
 /** What the limits panel says about a pending offer (the same text as its notification). */
 export function switchOfferText(offer: SwitchOffer, tr: Translate): string {
-  const kind: SwitchNoticeKind = offer.reason === 'return' ? 'returnOffer' : offer.reason === 'escape' ? 'escapeOffer' : offer.reason === 'dead' ? 'deadOffer' : offer.reason === 'stale' ? 'staleOffer' : 'offer';
+  const kind: SwitchNoticeKind = offer.reason === 'limit' ? 'offer' : `${offer.reason}Offer`;
   return autoSwitchText({
-    kind, provider: offer.provider, fromEmail: offer.fromEmail, toEmail: offer.toEmail, window: offer.window, percent: offer.percent, room: offer.room,
+    kind, provider: offer.provider, fromEmail: offer.fromEmail, toEmail: offer.toEmail, window: offer.window, percent: offer.percent, room: offer.room, group: offer.group,
     ...(offer.reason === 'dead' ? { dead: offer.lapsed ? 'lapsed' as const : 'forbidden' as const } : {}),
   }, tr).body;
 }

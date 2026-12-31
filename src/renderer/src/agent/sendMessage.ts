@@ -4,7 +4,7 @@ import { getLibraryChatTarget } from '../library/chatTarget';
 import { TWICE_MS } from '../twice';
 import { chatFailure } from './chatCall';
 import { chatHost } from './chatHost';
-import { addForLater, changeContent, contentOf, isDraftKey, isEmptyContent, rememberSent, returnToContent } from './composerContent';
+import { changeContent, contentOf, isDraftKey, joinMessages, rememberSent, returnToContent, whenAdded, type ComposerMessage } from './composerContent';
 import { flushComposerDrafts } from './composerDrafts';
 import { insertInto } from './composerInsert';
 import { isNotNow } from './firstSendCards';
@@ -49,23 +49,27 @@ export function noteBegun(key: string, threadId: string | null): void {
   waiting.delete(key);
 }
 
-/** Sends what the user said. False: it did not go out, and the text is in its field. An empty chat begins through its composer,
- *  which has to be there and empty but for `doubted`, a text of the conversation: that one goes on in the field of the thread.
- *  `onBegun` hears then which thread it became. */
-export async function sendFromVoice(key: string, text: string, { doubted, onBegun }: { doubted?: string; onBegun?: (threadId: string) => void } = {}): Promise<boolean> {
+/** Sends what the user said, and only that: what they have written or added meanwhile stays in the field. False: it did not go out,
+ *  and the text is in its field. An empty chat begins through its composer, which has to be there; what was written in it goes on in
+ *  the field of the thread. `onBegun` hears then which thread it became. */
+export async function sendFromVoice(key: string, text: string, { onBegun }: { onBegun?: (threadId: string) => void } = {}): Promise<boolean> {
   if (!isDraftKey(key)) return sendToThread(key, { text, attachments: [] });
+  // A picture that is still being added belongs to what stays.
+  await whenAdded(key);
   const target = getLibraryChatTarget();
-  if (target?.threadId === key && isEmptyContent(key, doubted)) {
-    const left = contentOf(key).text.trim();
+  const { text: written, attachments, quotes, sending, starting, leaving, due } = contentOf(key);
+  if (target?.threadId === key && !sending && !starting && !leaving && !due) {
+    const isWritten = written.trim() !== '' || attachments.length > 0 || quotes !== undefined;
+    const kept: ComposerMessage | undefined = isWritten ? { text: written, attachments, ...(quotes && { quotes }) } : undefined;
     return new Promise((resolve) => {
       waiting.set(key, (threadId) => {
+        const place = threadId ?? key;
+        changeContent(key, { kept: undefined });
+        if (kept) changeContent(place, joinMessages(contentOf(place), kept));
         if (threadId !== null) onBegun?.(threadId);
         resolve(threadId !== null);
       });
-      if (left) {
-        changeContent(key, { text: '' });
-        addForLater(key, left);
-      }
+      changeContent(key, { text: '', attachments: [], quotes: undefined, kept });
       target.insert(text, { send: true });
     });
   }

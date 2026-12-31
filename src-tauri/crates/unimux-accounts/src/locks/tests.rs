@@ -148,12 +148,48 @@ fn touches_its_locks_while_holding_them() {
     let h = home();
     let options = LockOptions { touch: Duration::from_millis(50), ..fast() };
     h.run(&options, || {
-        age(&h.primary(), Duration::from_secs(30));
-        std::thread::sleep(Duration::from_millis(200));
-        let mtime = fs::metadata(h.primary()).unwrap().modified().unwrap();
-        assert!(SystemTime::now().duration_since(mtime).unwrap_or_default() < Duration::from_secs(5));
+        let time = || fs::metadata(h.primary()).unwrap().modified().unwrap();
+        let first = time();
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while time() == first {
+            assert!(Instant::now() < deadline, "never touched");
+            std::thread::sleep(Duration::from_millis(20));
+        }
     })
     .unwrap();
+}
+
+#[test]
+fn a_lock_somebody_else_took_over_is_neither_touched_nor_removed() {
+    let h = home();
+    let options = LockOptions { touch: Duration::from_millis(50), ..fast() };
+    let lock = acquire_dir_lock(&h.primary(), CREDENTIALS_STALE, &options).unwrap();
+    // The computer slept for longer than the lock is good for, and another program took it over.
+    fs::remove_dir(h.primary()).unwrap();
+    fs::create_dir(h.primary()).unwrap();
+    age(&h.primary(), Duration::from_secs(7));
+    let theirs = fs::metadata(h.primary()).unwrap().modified().unwrap();
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(fs::metadata(h.primary()).unwrap().modified().unwrap(), theirs);
+    lock.release().unwrap();
+    assert!(h.primary().exists());
+}
+
+#[test]
+fn a_dead_holders_lock_with_a_file_in_it_is_set_aside() {
+    let h = home();
+    fs::create_dir(h.primary()).unwrap();
+    fs::write(h.primary().join("left.txt"), "x").unwrap();
+    // A fresh one is somebody's.
+    assert!(matches!(h.run(&fast(), || ()), Err(LockError::Timeout(_))));
+    age(&h.primary(), Duration::from_secs(61));
+    h.run(&fast(), || ()).unwrap();
+    assert!(!h.primary().exists());
+    let aside = fs::read_dir(h.primary().parent().unwrap())
+        .unwrap()
+        .flatten()
+        .find(|e| e.file_name().to_string_lossy().contains(".set-aside-"));
+    assert!(aside.unwrap().path().join("left.txt").exists());
 }
 
 #[test]
@@ -375,7 +411,7 @@ fn a_stale_lock_is_taken_over_under_claude_swaps_takeover_dir_which_is_removed_a
 
 #[test]
 fn does_not_take_over_while_another_waiter_holds_the_takeover_dir() {
-    // cswap (0.28+) mid-takeover: its rmdir + mkdir may land any moment, so removing the lock now could remove its fresh one.
+    // An outside switcher mid-takeover: its rmdir + mkdir may land any moment, so removing the lock now could remove its fresh one.
     let h = home();
     fs::create_dir(h.primary()).unwrap();
     age(&h.primary(), Duration::from_secs(61));

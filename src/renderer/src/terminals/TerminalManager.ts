@@ -213,6 +213,9 @@ export interface EnsureOptions {
   rows?: number;
 }
 
+/** The keys unimux presses by itself, as a terminal without key events sends them. */
+const PLAIN_KEYS = { Escape: '\x1b', Backspace: '\x7f', ArrowUp: '\x1b[A', ArrowDown: '\x1b[B', Enter: '\r' } as const;
+
 class TerminalManager {
   private entries = new Map<string, Entry>();
   /** Part of every permission answer token: a token of an earlier page (before a reload) never matches. */
@@ -1066,15 +1069,14 @@ class TerminalManager {
   }
 
   /**
-   * 1.2.8: presses Esc or Backspace `times` times in the cell for the app (renderer/loginResume.ts), as key events in a
+   * 1.2.8: presses a key `times` times in the cell for the app (renderer/loginResume.ts, sessionOwner.ts), as key events in a
    * win32-input-mode cell. Not the user's typing: the status and "typed since the turn end" stay as they are.
    */
-  pressKey(cellId: string, code: 'Escape' | 'Backspace', times = 1): boolean {
+  pressKey(cellId: string, code: keyof typeof PLAIN_KEYS, times = 1): boolean {
     const e = this.entries.get(cellId);
     if (!e || e.replaying > 0) return false;
-    const plain = code === 'Escape' ? '\x1b' : '\x7f';
     const key = { code, key: code, ctrlKey: false, altKey: false, shiftKey: false };
-    const once = e.win32 ? `${encodeWin32Key({ ...key, type: 'keydown' })}${encodeWin32Key({ ...key, type: 'keyup' })}` : plain;
+    const once = e.win32 ? `${encodeWin32Key({ ...key, type: 'keydown' })}${encodeWin32Key({ ...key, type: 'keyup' })}` : PLAIN_KEYS[code];
     this.post({ t: 'write', id: cellId, data: once.repeat(Math.max(1, times)) });
     return true;
   }

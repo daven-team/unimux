@@ -9,7 +9,7 @@ license.workspace = true
 [features]
 # The engine itself, for the program `unimux-voice` alone. Its library unpacks to 1.2 GB, so the app, clippy and the tests do
 # without it.
-engine = ["dep:sherpa-onnx"]
+engine = ["dep:sherpa-onnx", "dep:tinyasr", "dep:flate2"]
 
 [dependencies]
 unimux-core.workspace = true
@@ -24,6 +24,8 @@ tokio.workspace = true
 tokio-util.workspace = true
 url.workspace = true
 sherpa-onnx = { workspace = true, optional = true }
+tinyasr = { workspace = true, optional = true }
+flate2 = { workspace = true, optional = true }
 
 # The free space of a disk, and no error window when the engine breaks down.
 [target.'cfg(windows)'.dependencies]

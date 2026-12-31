@@ -6,7 +6,8 @@
 use std::path::Path;
 use std::time::Duration;
 
-use unimux_voice::helper::{Detector, Ear, Mouth, serve};
+use unimux_voice::Speech;
+use unimux_voice::helper::{Detector, Ear, Live, Mouth, serve};
 use unimux_voice::steer::{Said, Token};
 use unimux_voice::wire::{HearAt, Line, No};
 
@@ -37,7 +38,7 @@ fn load(folder: &str) -> Result<(), No> {
 struct FakeEar;
 
 impl Ear for FakeEar {
-    fn load(&mut self, hear: &HearAt, _: bool) -> Result<(), No> {
+    fn load(&mut self, hear: &HearAt, _: &Speech) -> Result<(), No> {
         load(&hear.folder)
     }
     fn detector(&mut self) -> Result<Box<dyn Detector>, No> {
@@ -48,6 +49,21 @@ impl Ear for FakeEar {
         let text = if is_russian { "так".into() } else { format!("{}s", (sound.len() as f32 / 16_000.0).round()) };
         // At the start, so an opener takes it away and the plain text stays.
         Ok(Said { tokens: vec![Token { text: text.clone(), at: 0.0, sure: 0.0 }], text })
+    }
+    fn live(&mut self, _: &HearAt, _: &Speech) -> Option<Box<dyn Live>> {
+        Some(Box::new(Counted(0)))
+    }
+}
+
+/// Its words are how many samples it got.
+struct Counted(usize);
+
+impl Live for Counted {
+    fn push(&mut self, sound: &[i16]) {
+        self.0 += sound.len();
+    }
+    fn text(&self) -> String {
+        format!("{} samples", self.0)
     }
 }
 
@@ -67,6 +83,7 @@ impl Mouth for FakeMouth {
         }
         Ok((1000, vec![0.5; line.text.chars().count()]))
     }
+    fn rest(&mut self) {}
 }
 
 fn main() {

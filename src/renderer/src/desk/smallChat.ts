@@ -57,7 +57,7 @@ function agentOf(agent: DeskAgent, providers: readonly DeskProvider[]): AgentSum
 }
 
 const viewOf = ({ name, version, ...rest }: DeskProvider): ProviderView =>
-  ({ ...rest, displayName: name, version: version ?? undefined, enabled: true, installMethods: [], runningSessions: 0 });
+  ({ ...rest, displayName: name, version: version ?? undefined, enabled: true, runningSessions: 0 });
 
 /** Gives the parts of the chat what they ask the state of the app for. */
 export function takeState(state: DeskChatState): void {

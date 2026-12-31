@@ -116,6 +116,14 @@ pub enum WorktreeRemoval {
 /// Hears where a worktree will be.
 pub type WorktreeChosen = Box<dyn FnOnce(&WorktreeRef) + Send>;
 
+/// Why a session may not start: `message` for the diagnostics, `key` (a message key) with `params` for the user.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Refusal {
+    pub message: String,
+    pub key: &'static str,
+    pub params: Vec<(&'static str, String)>,
+}
+
 /// What the chat service needs from the app (`unimux-app/src/chat_wiring.rs` implements it; `testing::FakeDeps` in tests).
 pub trait ChatDeps: Send + Sync {
     fn provider_binary(&self, provider: &ProviderId) -> Option<PathBuf>;
@@ -181,6 +189,10 @@ pub trait ChatDeps: Send + Sync {
     /// Who is signed in to `provider`, as text that tells one account from the next.
     fn account_id(&self, _provider: &ProviderId) -> Option<String> {
         None
+    }
+    /// 1.3.1: a session of `thread` is about to start: the account of its group takes over first. `Err`: it may not start now.
+    fn take_account(&self, _thread: &ChatThread) -> BoxFuture<'static, Result<(), Refusal>> {
+        futures::future::ready(Ok(())).boxed()
     }
     /// The models `provider` told last with this [`ModelsOf::account`].
     fn saved_models(&self, _provider: &ProviderId, _account: &str) -> Option<SavedModels> {
@@ -1669,6 +1681,7 @@ impl ChatService {
             model,
             effort,
             effort_due: false,
+            account_group: req.account_group.clone(),
             provider_session_id: None,
             permission,
             status: ThreadStatus::Idle,
@@ -1937,6 +1950,7 @@ impl ChatService {
             id: id.clone(),
             effort: spec.as_ref().and_then(|s| s.effort.clone()),
             effort_due: false,
+            account_group: None,
             model: spec.and_then(|s| s.model),
             agent_ref,
             project_id: req.project_id,
@@ -2287,6 +2301,20 @@ impl ChatService {
             t.permission = level;
         })?;
         self.ask(thread, |reply| Cmd::SetPermission { level, reply }).await?
+    }
+
+    /// 1.3.1: the group of accounts of the thread; it counts from the next message on.
+    pub async fn set_account_group(&self, thread: &ThreadId, group: Option<String>) -> Result<(), ChatError> {
+        let mut has_changed = false;
+        self.update_index(thread, |t| {
+            has_changed = t.account_group != group;
+            t.account_group = group;
+        })?;
+        if has_changed && self.is_live(thread) {
+            // The next message starts the session anew, on an account of the group.
+            self.ask(thread, |reply| Cmd::Restart { why: RestartWhy::Program, reply }).await?;
+        }
+        Ok(())
     }
 
     /// `thread` as the index has it, archived ones too.

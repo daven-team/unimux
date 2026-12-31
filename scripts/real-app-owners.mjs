@@ -18,7 +18,7 @@ const EXACT = {
   // accounts
   'accounts:dismissNotice': 'A1', 'accounts:remove': 'A1', 'accounts:removeCodex': 'A1',
   'accounts:makeMain': 'A2', 'accounts:makeMainCodex': 'A2', 'accounts:swapPending': 'A2', 'accounts:clearSwapPending': 'A2', 'accounts:adoptCopy': 'A2',
-  'accounts:acceptSwitch': 'A5', 'accounts:dismissSwitch': 'A5', 'accounts:switchBest': 'A5',
+  'accounts:acceptSwitch': 'A5', 'accounts:dismissSwitch': 'A5', 'accounts:switchBest': 'A5', 'accounts:useGroup': 'A5',
   'auth:start': 'A4', 'auth:cancel': 'A4',
   'usage:get': 'A5', 'usage:refresh': 'A5',
   // agents
@@ -121,6 +121,7 @@ export const formatBlocked = (groups) => groups.map((g) => `${g.owner} (${g.comm
  */
 export const SCRIPT_PACKAGES = {
   'verify-accounts-ui.mjs': ['A1', 'A2', 'A5'],
+  'verify-account-groups-ui.mjs': ['A2', 'A5'],
   'verify-auto-switch-ui.mjs': ['A2', 'A5'],
   'verify-caption.mjs': ['W1', 'W5'],
   'verify-limits-ui.mjs': ['A5'],

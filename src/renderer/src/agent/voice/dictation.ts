@@ -7,12 +7,13 @@ import { tr } from '../../i18n';
 import { toast } from '../../store';
 import { appendToComposer, changeContent, contentOf, isAdding, isDraftKey } from '../composerContent';
 import { composerFieldOf } from '../composerField';
-import { insertInto } from '../composerInsert';
 import { fieldCard, writesFor, writing } from '../questionAnswer';
 import { onBegun } from '../sendMessage';
 import { chatWire } from '../wire';
-import { BARS, levelOf, NO_DICTATION, useDictation } from './dictationState';
+import { NO_DICTATION, useDictation } from './dictationState';
 import type { MicFault } from './io';
+import { noteLevel, quietLevels } from './levels';
+import { liveText, type LiveText } from './liveText';
 import { MicError, openMic, type OpenMic } from './mic';
 import { isComposerShown, prepareVoice } from './prepare';
 import { noteVoice, useVoiceNote, type NoteWhy } from './voiceTrouble';
@@ -34,6 +35,8 @@ interface Run {
   /** When the microphone was there, and when the first word came. */
   began: number;
   spoke: number | null;
+  /** The words in the field while they are said. */
+  words: LiveText;
   timer?: ReturnType<typeof setInterval>;
   /** What ended it before the user did. */
   fault: NoteWhy | null;
@@ -94,12 +97,17 @@ function listen(): void {
   });
 }
 
-function onHeard(mine: Run, { speechMs }: Heard): void {
+/** The engine ends every guess like a sentence, also in the middle of one. */
+const unfinished = (words: string): string => words.trim().replace(/[.,;:!?\u2026]+$/, '');
+
+function onHeard(mine: Run, { speechMs, live }: Heard): void {
   if (speechMs > 0) mine.spoke ??= performance.now() - speechMs;
+  // The last ones may come after the text that counts was asked for.
+  if (live !== undefined && run === mine && useDictation.getState().phase === 'recording') mine.words.show(unfinished(live));
 }
 
 function onLevel(rms: number): void {
-  useDictation.setState(({ levels }) => ({ levels: [...levels.slice(1 - BARS), levelOf(rms)] }));
+  noteLevel(rms);
   // Somebody turned the microphone on after all.
   if (rms > 0.001 && useVoiceNote.getState().note?.why === 'micSilent') noteVoice(null);
 }
@@ -114,7 +122,9 @@ function onFault(mine: Run, why: MicFault | VoiceFault): void {
 async function begin(key: string): Promise<void> {
   if (isTaken(key) || !await prepareVoice('dictation', key) || isTaken(key)) return;
   listen();
-  const mine: Run = { key, card: writesFor(key), session: null, mic: null, began: 0, spoke: null, fault: null };
+  const card = writesFor(key);
+  const mine: Run = { key, card, session: null, mic: null, began: 0, spoke: null, words: liveText(() => mine.key, card), fault: null };
+  quietLevels();
   run = mine;
   useDictation.setState(NO_DICTATION, true);
   useVoice.setState({ dictation: key });
@@ -198,11 +208,13 @@ export async function finishDictation(begunIn: string, how: 'write' | 'send'): P
   const isShown = isComposerShown(key);
   const goes = how === 'send' && text !== '' && !isDoubtful && mine.fault === null && isShown && !isDecisionOpen(key);
   // Behind another page the caret stays where the user is now.
-  if (text && isShown) insertInto(key, text, mine.card);
+  if (text && (isShown || mine.words.isThere())) mine.words.finish(text);
   else if (text) writing(mine.card, () => appendToComposer(key, text));
+  // Without the text that counts, the words that are there are still better than none.
+  else if (heard.ok) mine.words.drop();
   end(mine);
   // The button that ended it is gone.
-  if (!text && isShown) composerFieldOf(key)?.focus();
+  if (isShown) composerFieldOf(key)?.focus();
   if (mine.fault) noteVoice({ key, why: mine.fault });
   else if (!text || isDoubtful) noteVoice({ key, why: text ? 'doubtful' : 'noWords' });
   else if (useVoiceNote.getState().note?.key === key) noteVoice(null);
@@ -212,5 +224,6 @@ export async function finishDictation(begunIn: string, how: 'write' | 'send'): P
 export function cancelDictation(key: string): void {
   if (run?.key !== key) return;
   noteVoice(null);
+  run.words.drop();
   end(run);
 }

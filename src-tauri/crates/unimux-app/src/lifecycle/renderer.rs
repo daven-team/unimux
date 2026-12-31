@@ -63,6 +63,8 @@ pub struct Heartbeat {
     last_sent: Option<u64>,
     next_id: u64,
     unresponsive: bool,
+    /// The last heartbeat the main thread of the app passed on.
+    reached: Option<u64>,
 }
 
 impl Heartbeat {
@@ -97,6 +99,21 @@ impl Heartbeat {
         }
     }
 
+    /// The main thread of the app is about to hand heartbeat `id` to the page.
+    pub fn reached_app(&mut self, id: u64) {
+        self.reached = Some(id);
+    }
+
+    /// The heartbeat the page owes got no further than the main thread of the app: the page is not to blame.
+    pub fn is_app_stuck(&self) -> bool {
+        self.outstanding.is_some_and(|(id, _)| self.reached != Some(id))
+    }
+
+    /// How long the page has owed an answer.
+    pub fn silent_for(&self, now: u64) -> u64 {
+        self.outstanding.map_or(0, |(_, sent)| now.saturating_sub(sent))
+    }
+
     /// The page answered heartbeat `id`. True when this ends an unresponsive phase (Electron's `responsive`).
     pub fn answered(&mut self, id: u64) -> bool {
         if self.outstanding.is_none_or(|(current, _)| current != id) {
@@ -118,7 +135,6 @@ impl Heartbeat {
         std::mem::replace(&mut self.unresponsive, false)
     }
 
-    #[cfg(any(test, feature = "test-bridge"))]
     pub fn is_unresponsive(&self) -> bool {
         self.unresponsive
     }
@@ -180,6 +196,20 @@ mod tests {
         assert!(h.answered(1));
         assert!(!h.is_unresponsive());
         assert_eq!(h.tick(30_000), Tick::Ping(2));
+    }
+
+    #[test]
+    fn a_silent_page_is_told_from_a_stuck_app() {
+        let mut h = Heartbeat::default();
+        assert_eq!(h.tick(0), Tick::Ping(1));
+        assert!(h.is_app_stuck(), "the main thread did not take it yet");
+        h.reached_app(1);
+        assert!(!h.is_app_stuck());
+        assert_eq!((h.silent_for(25_000), h.tick(25_000)), (25_000, Tick::Unresponsive));
+        assert!(h.answered(1));
+        assert_eq!((h.silent_for(26_000), h.is_app_stuck()), (0, false));
+        assert_eq!(h.tick(27_000), Tick::Ping(2));
+        assert!(h.is_app_stuck(), "the one before says nothing about this one");
     }
 
     #[test]

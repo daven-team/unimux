@@ -23,6 +23,8 @@ pub fn sum_of(model: HearModel) -> &'static str {
     match model {
         HearModel::Ultra => "02aeaaf747bce677fbc3535ab8ab8482c80d0a0a45e21c29bf26cd8a87469e9d",
         HearModel::Redux => "87d2b0751def5e4351ea75a76306233d4c390a9108129dc3802af8e61b6e47a4",
+        // It takes the language itself.
+        HearModel::Quick => "",
     }
 }
 
