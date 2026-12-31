@@ -82,7 +82,7 @@ describe('what must not disappear in one of the themes', () => {
     expect(rule('agent/cards/mediaCard.css', '.chat-media__more')).toContain('background: var(--veil); color: var(--text-on-veil)');
   });
   it('puts the windows of the desktop on a ground of their own, with a strong edge', () => {
-    expect(rule('desk/surface.css', '#shape path')).toContain('fill: var(--surface-desk); stroke: var(--border-strong)');
+    expect(rule('desk/surface.css', 'svg#shape path')).toContain('fill: var(--surface-desk); stroke: var(--border-strong)');
     expect(using(/--surface-chrome/).filter((name) => name.startsWith('desk/'))).toEqual([]);
     // styles.css paints `:root` too, which is stronger than `html`: the small chat would lie on the shape as a rectangle of its own.
     expect(using(/background: var\(--surface-chrome\)/, /:root$/)).toEqual(['resources/update-splash/splash.css :root', 'styles.css :root']);
