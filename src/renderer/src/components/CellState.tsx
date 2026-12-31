@@ -4,6 +4,7 @@ import { isCliId } from '../../../shared/cliStatus';
 import { limitResetAt, limitTimeParts, windowsNow } from '../../../shared/limitReset';
 import { sshPhaseLabel } from '../../../shared/ssh';
 import { wordOf } from '../../../shared/stateMarks';
+import { SHELL_NOTICE_MS } from '../../../shared/status';
 import { cellDetail, cellSays, hasCellWord, sshSays, type CellSays } from '../../../shared/statusDetail';
 import { turnDuration, turnTook } from '../../../shared/turnTimer';
 import type { Cell, CliKind } from '../../../shared/types';
@@ -46,6 +47,13 @@ export function useCellWord(cell: Cell, says: CellSays, cli: CliKind): string | 
   return word && tr(word.key, word.params);
 }
 
+/** How long the last turn took; of a shell only a command that ran long (1.3.1). */
+function useTook(cell: Cell): number | undefined {
+  const isShell = useStore((st) => st.s.profiles.find((p) => p.id === cell.profileId)?.cli === 'shell');
+  const took = useTurns((st) => (cell.ssh ? undefined : turnTook(st.marks[cell.id])));
+  return took !== undefined && isShell && took < SHELL_NOTICE_MS ? undefined : took;
+}
+
 /** The lines behind the state for a tooltip: what it does or how it ended, and how long the last turn took;
  * for SSH why there is no connection. */
 export function useCellDetail(cell: Cell): string[] {
@@ -53,8 +61,7 @@ export function useCellDetail(cell: Cell): string[] {
   const status = useStore((st) => st.ui.statuses[cell.id] ?? 'idle');
   const detail = useStore((st) => st.ui.statusDetails[cell.id]);
   const failure = useStore((st) => st.ui.failures[cell.id]);
-  const isTimed = useStore((st) => !cell.ssh && st.s.profiles.find((p) => p.id === cell.profileId)?.cli !== 'shell');
-  const took = useTurns((st) => (isTimed ? turnTook(st.marks[cell.id]) : undefined));
+  const took = useTook(cell);
   const session = useSshStore((st) => (cell.ssh ? st.sessions[cell.id] : undefined));
   const prompt = useSshStore((st) => (cell.ssh ? st.prompts[cell.id] : undefined));
   const about = (cell.ssh && sshPhaseLabel(session, prompt, sshContext(cell.ssh.hostId))) || cellDetail(status, detail, failure);
@@ -78,6 +85,8 @@ export interface CellStateProps {
 export function CellState({ cell, says, word, cli, onRestart }: CellStateProps) {
   const { tr } = useI18n();
   const status = useStore((st) => st.ui.statuses[cell.id] ?? 'idle');
+  const detail = useStore((st) => st.ui.statusDetails[cell.id]);
+  const took = useTook(cell);
   const lines = useCellDetail(cell);
   if (says.isEnded && !cell.ssh) {
     return onRestart ? (
@@ -87,8 +96,12 @@ export function CellState({ cell, says, word, cli, onRestart }: CellStateProps) 
   }
   if (says.state === 'working') return cli === 'shell' || cell.ssh ? null : <TurnTime cellId={cell.id} />;
   if (!word || !hasCellWord(says)) return null;
+  // A command of a shell says what came of it: "Gotowe · 2 min", "kod wyjścia 1 · 2 min".
+  const time = cli === 'shell' && took !== undefined ? turnDuration(took) : null;
+  const end = says.state === 'failed' && detail?.kind === 'exit-code' && detail.code ? tr('kod wyjścia {code}', { code: detail.code }) : word;
+  const shown = time ? `${end} · ${tr(time.key, time.params)}` : word;
   return (
     <span data-testid={cell.ssh ? 'status-ssh' : says.state === 'failed' || says.state === 'limit' ? 'status-error' : `status-${status}`} data-state={says.state}
-      className="cell-state" title={[...new Set([word, ...lines])].join('\n')}>{word}</span>
+      className="cell-state" title={[...new Set([word, ...lines])].join('\n')}>{shown}</span>
   );
 }

@@ -237,6 +237,8 @@ export interface AlertContext {
   userLooking: boolean;
   /** Claude or Codex cell (never a shell). */
   agent: boolean;
+  /** 1.3.1: a command of a shell that ran for SHELL_NOTICE_MS or more: news only for somebody who does not see the cell. */
+  longCommand?: boolean;
   /** The user muted this cell's alerts (cell menu). */
   muted?: boolean;
   /** This turn already raised its alert (see `createTurnDedupe`). */
@@ -292,17 +294,18 @@ export function alertEventOf(cause: StatusCause, reason: StatusReason): AlertEve
 /**
  * What to raise for a status change. It keeps every rule of the former notification: only a real transition seen in this
  * session (no alert on restore, none for a silence-based "waiting" of a hooked cell), nothing while the user looks at the
- * cell unless `notifyWhenFocused`, nothing for shell cells. On top: quiet hours silence everything, a disabled event
+ * cell unless `notifyWhenFocused`, for shell cells only a long command that ended
+ * out of view. On top: quiet hours silence everything, a disabled event
  * raises nothing, and bursts of sounds are throttled.
  */
 export function decideAlert(alerts: AlertSettings, ctx: AlertContext): AlertDecision {
   const event = alertEventOf(ctx.cause, ctx.reason);
   const none: AlertDecision = { event, notify: false, sound: null };
-  if (!ctx.agent || !shouldNotify(ctx.prev, ctx.status, ctx.cause, ctx.hooked)) return none;
+  if (!(ctx.agent || ctx.longCommand) || !shouldNotify(ctx.prev, ctx.status, ctx.cause, ctx.hooked)) return none;
   if (ctx.muted) return { ...none, suppressed: 'muted' };
   if (ctx.duplicate) return { ...none, suppressed: 'duplicate' };
   if (!alerts.enabled) return { ...none, suppressed: 'disabled' };
-  if (!shouldAlertUser(true, ctx.userLooking, alerts.notifyWhenFocused)) return { ...none, suppressed: 'focused' };
+  if (!shouldAlertUser(true, ctx.userLooking, alerts.notifyWhenFocused && !ctx.longCommand)) return { ...none, suppressed: 'focused' };
   return decideEvent(alerts, event, ctx.now, ctx.allowSound);
 }
 

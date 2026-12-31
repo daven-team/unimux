@@ -16,6 +16,8 @@ Claude and Codex cells raise a desktop notification and a sound for three events
 - **Need you**: it asks for a permission or has a question, in the same words as the cell ("Reviewer: Needs approval: a command"),
 - **Error**: the turn ended with an API error such as a rate limit, shown with a readable reason.
 
+A shell cell raises one only for a command that ran for 30 seconds or more and ended while you did not see the cell: **Done** with its time, or **Error** with its exit code ("Tests: exit code 1 · Worked for 4 min"). It needs a shell that marks its commands (PowerShell, bash, zsh), and a command you stopped with Ctrl+C is quiet. The header of the cell shows the same until you look at it.
+
 Click a notification to jump to the cell.
 
 **Settings > Notifications** gives each event its own notification switch and sound: one of eight built-in synthesized presets (the default is a soft ding-dong), the system sound, your own file (wav, mp3, ogg, m4a, aac or flac, up to 5 MB) or off. A sound plays as soon as you choose it. There is also a volume slider and quiet hours (they may wrap past midnight). The main switch and the quiet hours also hold for the notifications of automations (a step that notifies included) and of agents that ask you something. A click opens the chat, the automation or its run; it never approves anything.

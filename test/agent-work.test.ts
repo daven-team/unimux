@@ -113,6 +113,7 @@ describe('agent notifications', () => {
     expect(body({ event: 'attention', asks: 'permission' })).toBe('Reviewer: Needs approval');
     expect(body({ event: 'attention', asks: 'question' })).toBe('Reviewer: Has a question');
     expect(body({ event: 'attention' })).toBe('Reviewer is waiting for you');
+    expect(body({ event: 'error', exitCode: 1, took: 240_000 })).toBe('Reviewer: exit code 1 · Worked for 4 min');
   });
 
   it('combines a burst into one notification that focuses the first cell', () => {
