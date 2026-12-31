@@ -14,6 +14,7 @@ import { closeDialog, closeModal, setUi, update, useStore, type Dialog } from '.
 import { AuthModal } from './AuthModal';
 import { InstallModal } from './InstallModal';
 import { TerminalSearch } from './TerminalSearch';
+import { PromptHistory } from './PromptHistory';
 import { ConversationSearch } from './ConversationSearch';
 import { ConvExportDialog } from './ConvExportDialog';
 import { FindReplaceModal } from './FindReplace';
@@ -65,6 +66,7 @@ export function Modals() {
       {modal?.kind === 'providerSignIn' && <SignInDialog key={`${modal.provider} ${modal.method}`} provider={modal.provider} method={modal.method} />}
       {modal?.kind === 'changelog' && <Suspense fallback={null}><NewsDialog /></Suspense>}
       {modal?.kind === 'terminalSearch' && <TerminalSearch />}
+      {modal?.kind === 'promptHistory' && <PromptHistory />}
       {modal?.kind === 'conversations' && <ConversationSearch restore={!!modal.restore} />}
       {modal?.kind === 'auth' && <AuthModal key={`${modal.provider}:${JSON.stringify(modal.target)}`} provider={modal.provider} target={modal.target} />}
       {/* The install dialog opens over the sign-in dialog and the new grid dialog. */}

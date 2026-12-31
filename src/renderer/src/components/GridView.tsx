@@ -1,6 +1,7 @@
 import { useI18n } from '../i18n';
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { areaRects, type GridLayout } from '../../../shared/layout';
+import { spotlightRects } from '../../../shared/spotlight';
 import { activeProject, activeTab, getProfile, setTabLayout } from '../../../shared/state';
 import { swapCellSlots } from '../actions';
 import { playCellMotion } from '../gridMotion';
@@ -31,6 +32,7 @@ export const GridView = memo(function GridView() {
   const { tr } = useI18n();
   const project = useStore((st) => activeProject(st.s));
   const maximized = useStore((st) => st.ui.maximizedCellId);
+  const spotlight = useStore((st) => st.ui.spotlightCellId);
   const gap = useCellGap();
   const tab = activeTab(project);
   const away = useStore((st) => (tab ? detachedOfGridIn(st.s, tab.id) : null));
@@ -60,7 +62,7 @@ export const GridView = memo(function GridView() {
   });
 
   // A drag belongs to one grid: leaving the tab or project, or maximizing a cell, aborts it.
-  useEffect(() => { cancel(); }, [cancel, project?.id, tab?.id, maximized]);
+  useEffect(() => { cancel(); }, [cancel, project?.id, tab?.id, maximized, spotlight]);
 
   useEffect(() => { if (tab) skipFirstChoice(); }, [tab]);
 
@@ -88,8 +90,10 @@ export const GridView = memo(function GridView() {
 
   const maxCell = maximized ? tab.cells.find((c) => c.id === maximized) : undefined;
   const layout = preview?.tabId === tab.id ? preview.layout : tab.layout;
-  const rects = areaRects(layout);
-  const canDrag = !maxCell && tab.cells.length > 1;
+  // One large and the rest beside it is a way to look at the grid: nothing of it is dragged or resized meanwhile.
+  const large = tab.cells.length > 1 ? tab.cells.findIndex((c) => c.id === spotlight) : -1;
+  const rects = large < 0 ? areaRects(layout) : spotlightRects(layout, large);
+  const canDrag = !maxCell && large < 0 && tab.cells.length > 1;
   const dragged = drag ? tab.cells.find((c) => c.id === drag.id) : undefined;
   const targetIndex = drag?.target ? tab.cells.findIndex((c) => c.id === drag.target) : -1;
   const draggedLabel = dragged && (dragged.name ?? dragTitle ?? dragName);
@@ -115,7 +119,7 @@ export const GridView = memo(function GridView() {
           <span className="cell-ghost-name">{draggedLabel}</span>
         </div>
       )}
-      {!maxCell && tab.cells.length > 1 && (
+      {!maxCell && large < 0 && tab.cells.length > 1 && (
         <GridDividers
           layout={layout}
           gap={gap}

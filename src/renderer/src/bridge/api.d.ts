@@ -10,7 +10,7 @@ import type { ChangelogResult } from '../../../shared/changelog';
 import type { AlertEventId } from '../../../shared/alerts';
 import type { UsageState } from '../../../shared/usage';
 import type { MonitorSample } from '../../../shared/monitor';
-import type { ConvQuery, ConvSearchResult, ConvTranscript } from '../../../shared/convSearch';
+import type { ConvPrompts, ConvQuery, ConvSearchResult, ConvTranscript } from '../../../shared/convSearch';
 import type { ConvExportData, ConvExportSource } from '../../../shared/convExport';
 import type { ContextUsage } from '../../../shared/contextUsage';
 import type { AdoptCopyResult, LoginRequest, LoginState, SwapResult } from '../../../shared/accounts';
@@ -179,6 +179,8 @@ export interface McApi {
   /** `large`: the editor's read (images, Parquet tables and up to 8 MB of text); without it the small preview. */
   readProjectFile(projectId: string, relativePath: string, large?: boolean): Promise<ProjectFilePreview>;
   /** Size and modification time (null when unreadable): open tabs read a file again only when these changed. */
+  /** 1.3.1: the files that texts of a terminal name (`src/a.ts:42`), null for what is no file of the cell or its project. `from`: the folder its shell is in. */
+  cellFiles(cellId: string, texts: string[], from?: string): Promise<Array<{ path: string; line: number | null } | null>>;
   statProjectFile(projectId: string, relativePath: string): Promise<{ size: number; mtimeMs: number } | 'gone' | null>;
   listProjectDirectories(projectId: string): Promise<{ ok: true; paths: string[]; truncated: boolean } | { ok: false; error: string }>;
   searchProject(projectId: string, options: SearchOptions): Promise<SearchResult>;
@@ -196,6 +198,8 @@ export interface McApi {
     search(query: ConvQuery): Promise<ConvSearchResult>;
     transcript(file: string): Promise<ConvTranscript>;
     exportData(source: ConvExportSource): Promise<ConvExportData>;
+    /** 1.3.1: what the user wrote last, the newest first, each text once. */
+    prompts(): Promise<ConvPrompts>;
   };
   isGitRepo(path: string): Promise<boolean>;
   createWorktree(projectPath: string, name: string): Promise<Worktree>;

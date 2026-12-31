@@ -549,6 +549,12 @@ const DB_SQL_MAX: usize = 8 * 1024 * 1024;
 /// `cleanOpenInMain(raw)`: "Open in the SQL editor" of a DDL tab, the view switch of a Redis tab.
 pub fn clean_open_in_main(raw: Option<&Value>) -> Option<Value> {
     let o = raw?.as_object()?;
+    if o.get("kind").and_then(Value::as_str) == Some("cellFile") {
+        // The main window asks the backend again where the text leads, so nothing is believed here.
+        let (cell, text) = (o.get("cellId")?.as_str()?, o.get("text")?.as_str()?);
+        let is_sane = !cell.is_empty() && js::len16(cell) <= 128 && !text.is_empty() && js::len16(text) <= 4096;
+        return is_sane.then(|| json!({ "kind": "cellFile", "cellId": cell, "text": text }));
+    }
     if !js::is_uuid(o.get("connectionId")) {
         return None;
     }
@@ -821,6 +827,13 @@ mod tests {
             None
         );
         assert_eq!(clean_open_in_main(Some(&json!({ "kind": "file", "connectionId": CONN }))), None);
+        let file = json!({ "kind": "cellFile", "cellId": "c1", "text": "C:\\p\\a.ts:42" });
+        assert_eq!(
+            clean_open_in_main(Some(&json!({ "kind": "cellFile", "cellId": "c1", "text": "C:\\p\\a.ts:42", "more": 1 }))),
+            Some(file)
+        );
+        assert_eq!(clean_open_in_main(Some(&json!({ "kind": "cellFile", "cellId": "c1", "text": "" }))), None);
+        assert_eq!(clean_open_in_main(Some(&json!({ "kind": "cellFile", "cellId": "c1", "text": "x".repeat(4097) }))), None);
     }
 
     #[test]

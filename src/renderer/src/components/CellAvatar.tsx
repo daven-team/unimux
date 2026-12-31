@@ -59,6 +59,7 @@ export function CellAvatar({ cell, says, word, index, cli, name, host, isColored
   // Providers other than Claude and Codex report no turn end: their state is a guess.
   const isGuess = !isSsh && cli !== 'shell' && !isCliId(cli) && says.state !== 'rest';
   const title = [
+    ...(cell.note ? [cell.note] : []),
     isSsh ? (host ? userAtEndpoint(host) : tr('Host usunięty')) : who,
     ...(usage && contextLevel(usage.percent) === 'high' ? [tr('Kontekst prawie pełny: agent wkrótce go skompaktuje.')] : []),
     ...new Set([...(word ? [word] : []), ...detail]),

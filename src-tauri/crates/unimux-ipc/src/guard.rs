@@ -187,6 +187,7 @@ pub const OPEN_COMMANDS: &[(&str, &str)] = &[
     ("fs:searchProject", "searches project files (the running search is kept per sender)"),
     ("fs:readProjectFile", "reads a project file"),
     ("fs:statProjectFile", "size and modification time of a project file"),
+    ("fs:cellFiles", "finds the files of a project that a terminal names"),
     ("sessions:list", "lists conversation files of a project"),
     ("git:isRepo", "checks whether a folder is a git repository"),
     ("git:probe", "checks whether the project is a repository"),

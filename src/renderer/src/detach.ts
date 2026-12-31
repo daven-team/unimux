@@ -8,6 +8,7 @@ import type { DbSessionState } from '../../shared/db';
 import type { CellStatus } from '../../shared/status';
 import { neighbourAfterClose, parseWorkspaceKey } from '../../shared/workspaceOrder';
 import { adoptCells, handOverCell, isStarted, selectTab, takeOverRunning } from './actions';
+import { openNamedFile } from './cellFiles';
 import { setDetachedWork } from './closeGuard';
 import { adoptDbTab, exportDbTab, forgetMovedDbTab, openSqlTab, reopenDbTab, settleQueryBeforeMove, waitDbTabIdle } from './db/tabs';
 import { activateFile, draftStorageKey, dropTab, openDiffTab, openFile, openLocalFile, openRemoteFile, retryFile, useFileStore, type FileDocument } from './files';
@@ -224,7 +225,8 @@ export function initDetachFollow(): void {
   // A detached database or Redis tab opens another tab here ("Otwórz w edytorze SQL", another Redis view).
   window.mc.on('detach:openInMain', (request) => {
     leaveSettings();
-    if (request.kind === 'sql') openSqlTab(request.connectionId, request.database, request.text);
+    if (request.kind === 'cellFile') void openNamedFile(request.cellId, request.text);
+    else if (request.kind === 'sql') openSqlTab(request.connectionId, request.database, request.text);
     else openRedisTab(request.connectionId, request.view, request.db);
   });
 }

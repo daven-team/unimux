@@ -25,7 +25,7 @@ const EXACT = {
   'agents:prompt': 'H6', 'agents:prompt:done': 'H6',
   'cli:status': 'H3', 'cli:recheck': 'H3', 'cli:openDocs': 'H3',
   'codex:bind': 'H4', 'context:get': 'H4', 'sessions:list': 'H4',
-  'conv:search': 'H5', 'conv:transcript': 'H5', 'conv:export': 'H5',
+  'conv:search': 'H5', 'conv:transcript': 'H5', 'conv:export': 'H5', 'conv:prompts': 'H5',
   'install:start': 'H6', 'install:cancel': 'H6', 'install:current': 'H6', 'install:options': 'H6',
   // MCP and automation
   'mcp:info': 'M1', 'mcp:retry': 'M1', 'automation:execute': 'M3',
@@ -36,7 +36,7 @@ const EXACT = {
   'cell:draft': 'W7', 'cell:entered': 'W7', 'cell:interrupted': 'W7', 'cell:signals': 'W7',
   // files
   'fs:listProjectDirectory': 'G5', 'fs:listProjectDirectories': 'G5', 'fs:listProjectDirectoryBatch': 'G5',
-  'fs:readProjectFile': 'G5', 'fs:statProjectFile': 'G5', 'fs:writeProjectFile': 'G5',
+  'fs:readProjectFile': 'G5', 'fs:statProjectFile': 'G5', 'fs:cellFiles': 'G5', 'fs:writeProjectFile': 'G5',
   'fs:createEntry': 'G6', 'fs:deleteEntries': 'G6', 'fs:renameEntry': 'G6', 'fs:transfer': 'G6', 'fs:cancelOp': 'G6',
   'fs:searchProject': 'G7', 'fs:replaceInProject': 'G7',
   'fs:exists': 'G8', 'fs:pathKinds': 'G8', 'changelog:get': 'G8', 'monitor:sample': 'G8', 'monitor:kill': 'G8',

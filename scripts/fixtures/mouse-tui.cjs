@@ -6,7 +6,7 @@
 const fs = require('fs');
 
 const [, , log] = process.argv;
-const rows = ['first row of the fake program', 'background task: npm run dev', 'workflow: release check', 'https://example.com/docs', 'last row'];
+const rows = ['first row of the fake program', 'background task: npm run dev', 'workflow: release check', 'https://example.com/docs', 'edited src/a.ts:42'];
 const TOP = 3;
 const out = (text) => process.stdout.write(text);
 const note = (event) => fs.appendFileSync(log, `${JSON.stringify(event)}\n`);

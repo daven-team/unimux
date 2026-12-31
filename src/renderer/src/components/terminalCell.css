@@ -196,6 +196,9 @@ html[data-cell-numbers] .terminal-cell .cell-number { display: grid; }
   .terminal-cell .cell-error, .terminal-cell .cell-hint { bottom: var(--space-1); max-height: calc(100% - 2 * var(--space-1)); padding-block: var(--space-1); }
 }
 
+/* The way back to the end of the terminal, over its last lines; the scrollbar stays free. A note of the cell lies above it. */
+.terminal-cell .cell-to-end { position: absolute; right: var(--space-7); bottom: var(--space-4); z-index: 1; font-variant-numeric: tabular-nums; }
+
 /* Files, folders or a snippet dragged over the cell: what a drop inserts (blocked: the cell would refuse it). */
 .terminal-cell .cell-path-drop,
 .terminal-cell .cell-snippet-drop {
