@@ -1,0 +1,252 @@
+//! One tab of a chat: what is known of its document, what the agent typed there, and what waits for the user.
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use parking_lot::Mutex;
+use serde_json::Value;
+use tokio::time::Instant;
+
+use crate::cdp::{CdpError, CdpEvent};
+use crate::elements::Elements;
+use crate::engine::{Held, Hold, Tab};
+use crate::session::Document;
+use crate::site::Site;
+use crate::view::Dialog;
+use crate::world::{Attached, Frame, World, frames};
+
+/// Something that the page wants and that waits for an answer. Dropped without one it is refused.
+pub struct Waiting {
+    tab: Arc<dyn Tab>,
+    pub what: What,
+    is_answered: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum What {
+    Request { id: u64, what: Held, url: String },
+    File { id: u64, url: String, name: String, size: Option<u64> },
+}
+
+impl Waiting {
+    pub fn new(tab: Arc<dyn Tab>, what: What) -> Self {
+        Self { tab, what, is_answered: false }
+    }
+
+    /// The request goes on.
+    pub fn go(mut self) {
+        if let What::Request { id, .. } = self.what {
+            self.is_answered = true;
+            self.tab.answer_held(id, true);
+        }
+    }
+
+    /// The file comes into this place.
+    pub fn save(mut self, to: PathBuf) {
+        if let What::File { id, .. } = self.what {
+            self.is_answered = true;
+            self.tab.answer_download(id, Some(to));
+        }
+    }
+}
+
+impl Drop for Waiting {
+    fn drop(&mut self) {
+        if self.is_answered {
+            return;
+        }
+        match self.what {
+            What::Request { id, .. } => self.tab.answer_held(id, false),
+            What::File { id, .. } => self.tab.answer_download(id, None),
+        }
+    }
+}
+
+/// Something the agent put into a field.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Typed {
+    pub field: String,
+    pub text: String,
+    /// False: chosen from a list. It is shown with the rest and is no reason to hold what the page sends.
+    pub is_text: bool,
+}
+
+pub struct Now {
+    attached: Vec<(String, Attached)>,
+    /// By the frame.
+    worlds: HashMap<String, Arc<World>>,
+    pub elements: Elements,
+    /// The document that is there: how many there were, and how the browser calls it.
+    number: u64,
+    loader: String,
+    typed: Vec<Typed>,
+    /// What the agent had typed in the page that opened this one, which can still give it on.
+    from_opener: Vec<Typed>,
+    /// `None`: the user has the page.
+    pub held: Option<Hold>,
+    pub waiting: Vec<Waiting>,
+    /// Where the page may not send any more in this turn.
+    pub refused: Vec<Site>,
+    pub dialog: Option<Dialog>,
+    /// Files on their way, and where they go.
+    pub files: HashMap<u64, PathBuf>,
+    /// Files that came or did not, for the next answer.
+    pub arrived: Vec<(PathBuf, bool)>,
+    /// The user pressed a key in it since they have it.
+    pub has_user_typed: bool,
+    /// Somebody used or saw it last.
+    pub used: Instant,
+    pub is_resting: bool,
+}
+
+pub struct Page {
+    /// Its number in the chat: the agent and the panel call it so.
+    pub id: u32,
+    pub tab: Arc<dyn Tab>,
+    pub now: Mutex<Now>,
+}
+
+impl Page {
+    pub fn new(id: u32, tab: Arc<dyn Tab>, opener: Option<&Page>) -> Arc<Self> {
+        let now = Now {
+            attached: Vec::new(),
+            worlds: HashMap::new(),
+            elements: Elements::default(),
+            number: 0,
+            loader: String::new(),
+            typed: Vec::new(),
+            from_opener: opener.map(Page::typed).unwrap_or_default(),
+            // The engine gives a page that another one opened the same hold.
+            held: opener.and_then(|opener| opener.now.lock().held),
+            waiting: Vec::new(),
+            refused: Vec::new(),
+            dialog: None,
+            files: HashMap::new(),
+            arrived: Vec::new(),
+            has_user_typed: false,
+            used: Instant::now(),
+            is_resting: false,
+        };
+        Arc::new(Self { id, tab, now: Mutex::new(now) })
+    }
+
+    pub fn document(&self) -> Document {
+        Document { tab: self.id, number: self.now.lock().number }
+    }
+
+    /// What the agent typed and chose in this document, and in the one that opened it.
+    pub fn typed(&self) -> Vec<Typed> {
+        let now = self.now.lock();
+        now.from_opener.iter().chain(&now.typed).cloned().collect()
+    }
+
+    pub fn has_typed(&self) -> bool {
+        self.typed().iter().any(|typed| typed.is_text)
+    }
+
+    /// Written down before it is done: from then on nothing that the page sends goes by itself.
+    pub fn note_typed(&self, typed: Typed) {
+        self.now.lock().typed.push(typed);
+    }
+
+    /// The last one did not happen.
+    pub fn take_back_typed(&self) {
+        self.now.lock().typed.pop();
+    }
+
+    /// Which requests wait from now on; `None`: the page is the user's. Nothing is asked of the page before this is done.
+    pub async fn hold(&self, is_agents: bool) -> Result<(), CdpError> {
+        let hold = is_agents.then(|| Hold { visits: true, writes: self.has_typed() });
+        if std::mem::replace(&mut self.now.lock().held, hold) == hold {
+            return Ok(());
+        }
+        let held = self.tab.hold(hold.unwrap_or_default()).await;
+        if held.is_err() {
+            self.now.lock().held = None;
+        }
+        held
+    }
+
+    /// The user gets the page: nothing of it waits for an answer any more, and no number of the agent means anything.
+    pub fn give_to_user(&self) {
+        let waiting = {
+            let mut now = self.now.lock();
+            now.elements.void();
+            now.refused.clear();
+            now.has_user_typed = false;
+            now.held = None;
+            std::mem::take(&mut now.waiting)
+        };
+        drop(waiting);
+        // Sent when it is called; nobody waits for the answer.
+        drop(self.tab.hold(Hold::default()));
+        self.tab.give_mouse(true);
+    }
+
+    fn is_at(&self, document: &str) {
+        let mut now = self.now.lock();
+        if now.loader != document {
+            now.loader = document.into();
+            now.number += 1;
+            now.typed.clear();
+            now.refused.clear();
+            now.worlds.clear();
+            now.elements.void();
+        }
+    }
+
+    /// What the browser says of its frames and documents.
+    pub fn hear(&self, event: &CdpEvent) {
+        let params = &event.params;
+        let text = |value: &Value| value.as_str().unwrap_or_default().to_string();
+        match event.method.as_str() {
+            "Target.attachedToTarget" if params["targetInfo"]["type"] == "iframe" => {
+                let session = text(&params["sessionId"]);
+                self.now.lock().attached.push((session.clone(), Attached { session, around: event.session.clone() }));
+            }
+            "Target.detachedFromTarget" => {
+                let session = text(&params["sessionId"]);
+                self.now.lock().attached.retain(|(one, _)| *one != session);
+            }
+            "Page.frameNavigated" if event.session.is_empty() && params["frame"]["parentId"].is_null() => {
+                self.is_at(&text(&params["frame"]["loaderId"]));
+            }
+            _ => {}
+        }
+    }
+
+    pub async fn frames(&self) -> Result<Vec<Frame>, CdpError> {
+        let attached: Vec<Attached> = self.now.lock().attached.iter().map(|(_, one)| one.clone()).collect();
+        let frames = frames(&*self.tab.cdp(), &attached).await?;
+        // The news of a new document may still be on its way.
+        self.is_at(&frames[0].document);
+        Ok(frames)
+    }
+
+    pub async fn world(&self, frame: &Frame) -> Result<Arc<World>, CdpError> {
+        let known = self.now.lock().worlds.get(&frame.id).cloned();
+        if let Some(world) = known.filter(|world| world.frame.document == frame.document && world.frame.session == frame.session)
+        {
+            return Ok(world);
+        }
+        let world = Arc::new(World::open(self.tab.cdp(), frame).await?);
+        self.now.lock().worlds.insert(frame.id.clone(), world.clone());
+        Ok(world)
+    }
+
+    pub fn wait_for_user(&self, what: What, most: usize) {
+        let waiting = Waiting::new(self.tab.clone(), what);
+        let mut now = self.now.lock();
+        if now.waiting.len() < most {
+            now.waiting.push(waiting);
+        } else {
+            drop(now);
+            drop(waiting);
+        }
+    }
+
+    pub fn has_waiting(&self) -> bool {
+        !self.now.lock().waiting.is_empty()
+    }
+}

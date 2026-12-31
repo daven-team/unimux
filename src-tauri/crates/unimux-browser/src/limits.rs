@@ -46,5 +46,20 @@ pub const USER_HAS_IT: Duration = Duration::from_secs(10 * 60);
 /// How often one act is asked about when the page changes while the user thinks about it.
 pub const MAX_ASKED: usize = 3;
 
+/// Characters of what an agent typed on a page that one question shows. More is not asked and not sent.
+pub const MAX_SHOWN: usize = 12_000;
+/// So many times no in one turn, and everything else that would ask is refused without a question.
+pub const MAX_REFUSED: usize = 3;
+/// Questions that a page causes by itself in one step of the agent (a redirect, something it sends, a file).
+pub const ASKED_BY_PAGE: usize = 3;
+/// Requests of one tab that wait for the user. More are refused.
+pub const MAX_WAITING: usize = 30;
+/// How long an action waits for a file that the user allowed. It comes later too, and the next action says so.
+pub const FILE_AT_MOST: Duration = Duration::from_secs(5);
+/// Frames of one page that are read.
+pub const MAX_FRAMES: usize = 20;
+/// Characters of the name of an element.
+pub const MAX_NAME: usize = 200;
+
 pub const LOG_DAYS: u64 = 7;
 pub const LOG_BYTES: u64 = 50 * 1024 * 1024;

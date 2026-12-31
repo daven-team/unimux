@@ -2,8 +2,10 @@
 
 use futures::future::BoxFuture;
 
+use crate::action::Key;
 use crate::policy::Rule;
 use crate::site::Site;
+use crate::step::StepKind;
 
 /// The agent of a chat.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -19,7 +21,17 @@ pub struct Actor {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Question {
     pub rule: Rule,
+    /// Where it happens; of what is sent where it goes, and of a file where it comes from.
     pub site: Site,
+    /// The site of the page in front, when that is another one.
+    pub page: Option<Site>,
+    /// The other sites that the page sends to with the same yes ([`Rule::Send`]).
+    pub also: Vec<Site>,
+    /// What the agent does there.
+    pub kind: StepKind,
+    pub key: Option<Key>,
+    /// The yes is for clicking and typing there too ([`Rule::Visit`] of an address that the agent opens).
+    pub may_touch: bool,
     /// The whole address, for a visit.
     pub address: Option<String>,
     /// The shown name of the element.
@@ -33,6 +45,26 @@ pub struct Question {
     /// It does not hold everything that the act does. Then nobody is asked and nothing is done
     /// ([`crate::BrowserError::TooLong`]).
     pub is_cut: bool,
+}
+
+impl Question {
+    pub fn new(rule: Rule, site: Site, kind: StepKind) -> Self {
+        Self {
+            rule,
+            site,
+            page: None,
+            also: Vec::new(),
+            kind,
+            key: None,
+            may_touch: false,
+            address: None,
+            element: None,
+            is_signed_in: false,
+            typed: Vec::new(),
+            files: Vec::new(),
+            is_cut: false,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

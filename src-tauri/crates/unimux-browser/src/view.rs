@@ -79,6 +79,8 @@ pub struct Outcome {
     pub is_loading: bool,
     /// A dialog that the page opened meanwhile, and that was answered for it.
     pub dialog: Option<Dialog>,
+    /// What unimux has to say about it: something that the user refused, a file that is there.
+    pub notes: Vec<String>,
     /// The words of the page. They are data, and the answer says so.
     pub screen: String,
     pub jpeg: Option<Vec<u8>>,

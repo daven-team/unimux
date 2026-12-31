@@ -31,7 +31,11 @@ impl Folders {
 
     /// The files that pages gave one chat.
     pub fn downloads(&self, thread: &str) -> Option<PathBuf> {
-        is_id(thread).then(|| self.0.join("downloads").join(thread))
+        is_id(thread).then(|| self.all_downloads().join(thread))
+    }
+
+    pub fn all_downloads(&self) -> PathBuf {
+        self.0.join("downloads")
     }
 }
 

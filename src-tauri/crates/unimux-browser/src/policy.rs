@@ -32,8 +32,11 @@ pub enum Act {
         field: Field,
         submits: bool,
     },
-    /// The page sends something by itself, with another method than GET, HEAD and OPTIONS.
-    Send,
+    /// The page sends something by itself, with another method than GET, HEAD and OPTIONS. `is_form`: as a form, the way a button
+    /// that sends does it. The page of the facts is where it goes.
+    Send {
+        is_form: bool,
+    },
     Upload,
     Download,
     /// A file that was fetched is opened, or a script is run in the page.
@@ -45,6 +48,8 @@ pub enum Act {
 pub struct PageFacts {
     /// `None`: an empty page.
     pub site: Option<Site>,
+    /// It is one of this computer.
+    pub is_local: bool,
     /// The user typed something on this site at some time, or nobody can tell.
     pub is_signed_in: bool,
     /// The agent typed something in this document.
@@ -61,7 +66,7 @@ pub struct ChatFacts {
     pub has_touched: bool,
     /// The user said yes to the end of the turn for this site ([`Rule::SignedIn`]).
     pub may_touch: bool,
-    /// The user said yes to what this document sends.
+    /// The user said yes to what this document sends there.
     pub may_send: bool,
     /// The user allowed this address of this computer, until the chat closes.
     pub may_visit_local: bool,
@@ -98,30 +103,175 @@ pub enum Need {
     HandOver,
 }
 
-/// The rules. Until they are written down here nothing is allowed.
-pub fn need(_act: &Act, _page: &PageFacts, _chat: &ChatFacts) -> Need {
-    Need::Never("The browser of unimux is not ready.")
+/// Whatever the user would say.
+const NO_RUN: &str = "Scripts are not run in a page, and files from the web are not opened.";
+const NO_PAGE: &str = "There is no page in this tab. Use open.";
+
+/// The rules, a row of the table for each: what is not named here does not happen without the user.
+pub fn need(act: &Act, page: &PageFacts, chat: &ChatFacts) -> Need {
+    let ask_unless = |is_allowed: bool, rule| if is_allowed { Need::Free } else { Need::Ask(rule) };
+    match act {
+        Act::Look => Need::Free,
+        Act::Run => Need::Never(NO_RUN),
+        _ if page.site.is_none() => Need::Never(NO_PAGE),
+        Act::Visit if page.is_local => ask_unless(chat.may_visit_local, Rule::Local),
+        Act::Visit => {
+            let is_strange = chat.level == Level::Ask || page.is_signed_in;
+            ask_unless(chat.has_visited || !is_strange, Rule::Visit)
+        }
+        Act::Touch { field: Field::Secret, .. } => Need::HandOver,
+        Act::Touch { submits: true, .. } => Need::Ask(Rule::Submit),
+        Act::Touch { .. } if page.is_signed_in => ask_unless(chat.may_touch, Rule::SignedIn),
+        Act::Touch { .. } => ask_unless(chat.has_touched || chat.level != Level::Ask, Rule::Touch),
+        Act::Send { is_form } => ask_unless(chat.may_send || !is_form && !page.has_typed, Rule::Send),
+        Act::Upload => Need::Ask(Rule::Upload),
+        Act::Download => Need::Ask(Rule::Download),
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    use url::Url;
+
     use super::*;
 
+    const LEVELS: [Level; 3] = [Level::Ask, Level::Auto, Level::Full];
+    const TOUCH: Act = Act::Touch { field: Field::None, submits: false };
+
+    fn page() -> PageFacts {
+        let site = Site::of(&Url::parse("https://shop.test/").unwrap());
+        PageFacts { site, is_local: false, is_signed_in: false, has_typed: false }
+    }
+
+    fn chat(level: Level) -> ChatFacts {
+        let no = false;
+        ChatFacts { level, has_visited: no, has_touched: no, may_touch: no, may_send: no, may_visit_local: no }
+    }
+
+    /// Everything the user can have said already.
+    fn trusted(level: Level) -> ChatFacts {
+        ChatFacts { level, has_visited: true, has_touched: true, may_touch: true, may_send: true, may_visit_local: true }
+    }
+
+    fn signed_in() -> PageFacts {
+        PageFacts { is_signed_in: true, ..page() }
+    }
+
     #[test]
-    fn nothing_is_allowed_before_the_rules_are_there() {
-        let page = PageFacts { site: None, is_signed_in: false, has_typed: false };
-        let chat = ChatFacts {
-            level: Level::Full,
-            has_visited: true,
-            has_touched: true,
-            may_touch: true,
-            may_send: true,
-            may_visit_local: true,
-        };
-        for act in
-            [Act::Look, Act::Visit, Act::Touch { field: Field::None, submits: false }, Act::Send, Act::Upload, Act::Download]
-        {
-            assert!(matches!(need(&act, &page, &chat), Need::Never(_)), "{act:?}");
+    fn a_look_is_free_everywhere() {
+        for level in LEVELS {
+            assert_eq!(need(&Act::Look, &signed_in(), &chat(level)), Need::Free);
+            assert_eq!(need(&Act::Look, &PageFacts { site: None, ..page() }, &chat(level)), Need::Free);
+        }
+    }
+
+    /// Rule S.
+    #[test]
+    fn the_first_visit_of_a_site_asks_or_only_of_one_with_a_sign_in() {
+        let visit = |page: &PageFacts, chat: &ChatFacts| need(&Act::Visit, page, chat);
+        assert_eq!(visit(&page(), &chat(Level::Ask)), Need::Ask(Rule::Visit));
+        for level in [Level::Auto, Level::Full] {
+            assert_eq!(visit(&page(), &chat(level)), Need::Free);
+        }
+        for level in LEVELS {
+            assert_eq!(visit(&signed_in(), &chat(level)), Need::Ask(Rule::Visit));
+            assert_eq!(visit(&signed_in(), &ChatFacts { has_visited: true, ..chat(level) }), Need::Free);
+            // What was allowed for something else is no visit.
+            assert_eq!(visit(&signed_in(), &ChatFacts { has_visited: false, ..trusted(level) }), Need::Ask(Rule::Visit));
+        }
+    }
+
+    /// Rule A.
+    #[test]
+    fn the_first_touch_of_a_site_asks_only_a_chat_that_asks() {
+        for field in [Field::None, Field::Plain] {
+            let touch = Act::Touch { field, submits: false };
+            assert_eq!(need(&touch, &page(), &chat(Level::Ask)), Need::Ask(Rule::Touch));
+            assert_eq!(need(&touch, &page(), &ChatFacts { has_visited: true, ..chat(Level::Ask) }), Need::Ask(Rule::Touch));
+            assert_eq!(need(&touch, &page(), &ChatFacts { has_touched: true, ..chat(Level::Ask) }), Need::Free);
+            for level in [Level::Auto, Level::Full] {
+                assert_eq!(need(&touch, &page(), &chat(level)), Need::Free);
+            }
+        }
+    }
+
+    /// Rule I.
+    #[test]
+    fn where_the_user_is_signed_in_every_touch_asks_at_every_level() {
+        for level in LEVELS {
+            assert_eq!(need(&TOUCH, &signed_in(), &chat(level)), Need::Ask(Rule::SignedIn));
+            let touched = ChatFacts { may_touch: false, ..trusted(level) };
+            assert_eq!(need(&TOUCH, &signed_in(), &touched), Need::Ask(Rule::SignedIn));
+            assert_eq!(need(&TOUCH, &signed_in(), &ChatFacts { may_touch: true, ..chat(level) }), Need::Free);
+        }
+    }
+
+    /// Rule E1.
+    #[test]
+    fn a_form_asks_each_time_whatever_was_allowed() {
+        for level in LEVELS {
+            for page in [page(), signed_in()] {
+                for field in [Field::None, Field::Plain] {
+                    assert_eq!(need(&Act::Touch { field, submits: true }, &page, &trusted(level)), Need::Ask(Rule::Submit));
+                }
+            }
+        }
+    }
+
+    /// Rule E2.
+    #[test]
+    fn what_a_page_sends_after_the_agent_typed_asks_once() {
+        for level in LEVELS {
+            let (script, form) = (Act::Send { is_form: false }, Act::Send { is_form: true });
+            let typed = PageFacts { has_typed: true, ..page() };
+            assert_eq!(need(&script, &typed, &ChatFacts { may_send: false, ..trusted(level) }), Need::Ask(Rule::Send));
+            assert_eq!(need(&script, &typed, &ChatFacts { may_send: true, ..chat(level) }), Need::Free);
+            assert_eq!(need(&script, &page(), &chat(level)), Need::Free);
+            // A form always, also one that nobody typed in.
+            assert_eq!(need(&form, &page(), &chat(level)), Need::Ask(Rule::Send));
+            assert_eq!(need(&form, &typed, &ChatFacts { may_send: true, ..chat(level) }), Need::Free);
+        }
+    }
+
+    /// Rule L.
+    #[test]
+    fn a_page_of_this_computer_asks_at_every_level() {
+        let local = PageFacts { is_local: true, ..page() };
+        for level in LEVELS {
+            assert_eq!(
+                need(&Act::Visit, &local, &ChatFacts { may_visit_local: false, ..trusted(level) }),
+                Need::Ask(Rule::Local)
+            );
+            assert_eq!(need(&Act::Visit, &local, &ChatFacts { may_visit_local: true, ..chat(level) }), Need::Free);
+        }
+    }
+
+    /// Rules U and D.
+    #[test]
+    fn a_file_asks_each_time_in_both_directions() {
+        for level in LEVELS {
+            assert_eq!(need(&Act::Upload, &page(), &trusted(level)), Need::Ask(Rule::Upload));
+            assert_eq!(need(&Act::Download, &page(), &trusted(level)), Need::Ask(Rule::Download));
+        }
+    }
+
+    /// Rule N.
+    #[test]
+    fn a_secret_is_for_the_user_and_nothing_is_run_whatever_was_allowed() {
+        for level in LEVELS {
+            for submits in [false, true] {
+                let secret = Act::Touch { field: Field::Secret, submits };
+                assert_eq!(need(&secret, &page(), &trusted(level)), Need::HandOver);
+            }
+            assert_eq!(need(&Act::Run, &page(), &trusted(level)), Need::Never(NO_RUN));
+        }
+    }
+
+    #[test]
+    fn nothing_but_a_look_happens_to_a_page_without_a_site() {
+        let empty = PageFacts { site: None, ..page() };
+        for act in [Act::Visit, TOUCH, Act::Send { is_form: true }, Act::Send { is_form: false }, Act::Upload, Act::Download] {
+            assert_eq!(need(&act, &empty, &trusted(Level::Full)), Need::Never(NO_PAGE), "{act:?}");
         }
     }
 }
