@@ -56,4 +56,4 @@ When all parts are back, tell the user briefly:
 2. What was not done, did not work or was not checked. Be plain.
 3. What they have to decide, if anything.
 
-No diary of who did what. Do not publish, push, send or delete anything unless the user asked for it. Write in the language of the user.
+No diary of who did what. Do not publish, push, send or delete anything unless the user asked for it. Answer in the language of the user.
