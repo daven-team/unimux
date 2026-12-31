@@ -36,6 +36,10 @@ pub struct GateTexts {
     ask_hint: String,
     install: String,
     later: String,
+    checking_line: String,
+    downloading_line: String,
+    slow: String,
+    failed_line: String,
 }
 
 impl GateTexts {
@@ -54,6 +58,10 @@ impl GateTexts {
             ask_hint: t("„Później” uruchamia obecną wersję. Zainstalujesz ją przyciskiem na górnym pasku."),
             install: t("Zainstaluj teraz"),
             later: t("Później"),
+            checking_line: t("Zajmie to tylko chwilę."),
+            downloading_line: t("Nowe części już do nas jadą."),
+            slow: t("Łącze zwolniło. Czekamy na resztę."),
+            failed_line: t("Możesz spróbować ponownie przyciskiem na górnym pasku."),
         }
     }
 
@@ -71,7 +79,7 @@ pub fn gate_state(view: &GateView, texts: &GateTexts, current: &str) -> Value {
     let versions = |next: &str| format!("{current} → {next}");
     match view {
         GateView::Checking => json!({
-            "stage": "checking", "percent": 0, "message": "", "title": texts.checking, "versions": current, "hint": "",
+            "stage": "checking", "percent": 0, "message": "", "title": texts.checking, "versions": current, "hint": texts.checking_line,
             "closable": true,
         }),
         GateView::Ask { version } => json!({
@@ -81,7 +89,7 @@ pub fn gate_state(view: &GateView, texts: &GateTexts, current: &str) -> Value {
         }),
         GateView::Downloading { version, percent } => json!({
             "stage": "downloading", "percent": percent, "message": texts.downloading, "title": texts.updating(version),
-            "versions": versions(version), "hint": texts.hint, "closable": true,
+            "versions": versions(version), "hint": texts.downloading_line, "slow": texts.slow, "closable": true,
         }),
         // From here the installer is being started and the window cannot be cancelled any more.
         GateView::Installing { version } => json!({
@@ -90,7 +98,7 @@ pub fn gate_state(view: &GateView, texts: &GateTexts, current: &str) -> Value {
         }),
         GateView::Failed { version } => json!({
             "stage": "failed", "percent": 0, "message": texts.failed, "title": texts.updating(version),
-            "versions": versions(version), "hint": "", "closable": false,
+            "versions": versions(version), "hint": texts.failed_line, "closable": false,
         }),
     }
 }
@@ -358,7 +366,7 @@ fn create(gate: &Arc<GateWindow>) -> tauri::Result<()> {
     let page = gate.clone();
     let mut builder = WebviewWindowBuilder::new(&gate.app, LABEL, WebviewUrl::App("update-splash/index.html".into()))
         .title("unimux")
-        .inner_size(440.0, 200.0)
+        .inner_size(crate::update_window::SIZE.0, crate::update_window::SIZE.1)
         .resizable(false)
         .maximizable(false)
         .minimizable(false)
@@ -521,5 +529,10 @@ mod tests {
         let downloading = gate_state(&GateView::Downloading { version: "1.2.1".into(), percent: 42.0 }, &en, "1.2.0");
         assert_eq!(downloading["percent"], 42.0);
         assert_ne!(downloading["title"], "Aktualizacja do wersji 1.2.1");
+        // The page says the second one when the download stands still; the installer that is being started is no download.
+        assert_eq!(downloading["hint"], "The new parts are on their way.");
+        assert_eq!(downloading["slow"], "The connection has slowed down. Waiting for the rest.");
+        assert_eq!(installing["slow"], Value::Null);
+        assert_eq!(failed["hint"], "Możesz spróbować ponownie przyciskiem na górnym pasku.");
     }
 }

@@ -52,6 +52,8 @@ export const SCRIPTS = [
   // W1: the caption buttons against 1.1.4's references (OS capture and hit tests through the wincap example).
   { file: 'verify-caption.mjs', only: 'tauri', windowsOnly: true, timeout: 20, missing: () => (existsSync(join(ROOT, 'src-tauri', 'target', 'release', 'examples', 'wincap.exe')) ? null : 'the wincap tool (cd src-tauri && node ../scripts/msvc-run.mjs cargo build -p unimux-platform --example wincap --release)') },
   { file: 'verify-update-window.mjs', only: 'tauri', windowsOnly: true, timeout: 20 },
+  // The page of both update windows with made-up states: every state in every language fits. Needs no app, only Edge or Chrome.
+  { file: 'verify-update-page.mjs', only: 'tauri', windowsOnly: true },
   // U1: the startup gate and the install from a running app against a scratch feed (the payload installer: --build first).
   { file: 'verify-update-gate.mjs', only: 'tauri', windowsOnly: true, timeout: 20, missing: () => (existsSync(join(ROOT, 'src-tauri', 'target', 'u1', `unimux-u1_${u1PayloadVersion()}_x64-setup.exe`)) ? null : 'the payload installer (node scripts/verify-update-gate.mjs --build)') },
   // A6: the GitHub sign-in with 1.1.4's token.json (a stand-in gh, never the user's sign-in).
