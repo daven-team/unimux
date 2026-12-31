@@ -60,6 +60,8 @@ pub trait Tab: Send + Sync {
     /// one that did not say in [`crate::limits::CONFIRMS`] that it sends nothing: then something can slip by, so nothing is typed.
     /// It is held as well as it can be all the same; asked again, the frame is asked again. What was stopped before a hold ended
     /// is refused, also when it is heard of later.
+    /// Calls count in the order they were made, also when nobody waits for the one before: the last one holds. What one of them says is
+    /// only whether it was done, not that it still counts.
     fn hold(&self, hold: Hold) -> BoxFuture<'static, Result<(), CdpError>>;
     /// The answer to [`TabEvent::Held`]; without one the request never leaves. It is refused with its tab, after
     /// [`crate::limits::HELD`], sooner when nobody listens, and when many others wait. An error: nothing was sent. The page had taken it
