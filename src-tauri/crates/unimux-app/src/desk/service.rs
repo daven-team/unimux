@@ -50,6 +50,8 @@ pub struct Agent {
     pub is_built_in: bool,
     /// Where its file is, to tell two of one name apart.
     pub place: Option<String>,
+    /// The project its file says it works in.
+    pub home: Option<String>,
 }
 
 /// An agent in a terminal that works or waits, its alerts on.
@@ -617,6 +619,7 @@ fn agent_from(ctx: &AppContext, state: &Value, language: &str, entry: unimux_cat
         provider,
         icon: fields.icon,
         color: fields.color,
+        home: fields.project,
         face: face.into(),
         shade,
         is_built_in,
