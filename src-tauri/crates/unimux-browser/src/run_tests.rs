@@ -1738,7 +1738,15 @@ async fn the_user_reads_that_the_page_has_a_text_of_the_agent_and_that_something
     // The agent has it: its steps are shown there.
     lab.browsers.give_back("t");
     assert_eq!(note_of(&lab), None);
+    // What was refused the last time is no news of this one.
     lab.browsers.take("t");
+    lab.browsers.turn_began(&actor_of("t"), lab.browsers.nos());
+    assert!(!answers(&tab, 2).await);
+    assert_eq!(note_of(&lab), Some(TypedNote::Refused));
+    lab.browsers.give_back("t");
+    lab.run(&User::default(), Level::Full, look()).await.unwrap();
+    lab.browsers.take("t");
+    assert_eq!(note_of(&lab), Some(TypedNote::There));
     lab.model(0).goes(EVIL);
     until("another site", || note_of(&lab).is_none()).await;
     lab.model(0).goes(SHOP);

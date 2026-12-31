@@ -254,6 +254,7 @@ impl Page {
             now.refused.clear();
             now.blocked.clear();
             now.has_user_typed = false;
+            now.was_refused = false;
             now.is_agents = false;
             std::mem::take(&mut now.waiting)
         };
