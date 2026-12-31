@@ -341,7 +341,7 @@ export function App() {
   // 1.3.0: what the main area shows (shared/mainSurface.ts). Hidden workspaces stay mounted: grid cells keep running.
   const appMode = useAppMode();
   const railView = useRailView();
-  const { surface, left, right, strip, over } = useFrame((frame) => frame);
+  const { surface, left, right, strip, over, foot } = useFrame((frame) => frame);
   // The Agent workspace mounts on the first switch to Agent mode and then stays (a CLI-only user never loads its chunk).
   const agentSeen = useRef(false);
   if (appMode === 'agent') agentSeen.current = true;
@@ -420,7 +420,7 @@ export function App() {
         <div className="app-width-scope" style={{ ...sidebarWidthVar, '--sidebar-open-width': `${RAIL_WIDTH + openLeft}px` } as CSSProperties}>
           <ErrorBoundary name="sidebar" fallback={(retry) => <PanelFallback retry={retry} className="sidebar" />}><Sidebar resize={resizeProps('sidebar')} /></ErrorBoundary>
         </div>
-        <div data-testid="app-main" className="main" inert={over} data-under-panel={over ? '' : undefined}>
+        <div data-testid="app-main" className="main" inert={over && !foot} data-under-panel={over && !foot ? '' : undefined} data-only-foot={foot ? '' : undefined}>
           {workspaceTabs}
           <div data-testid="workspace-content" className={`workspace-content ${surface === 'split' ? (splitSwapped ? 'split swapped' : 'split') : ''}`}>
             {/* Split view: the grid on the left, the tab beside it on the right; a click on a side puts it in front (keyboard, strip). */}

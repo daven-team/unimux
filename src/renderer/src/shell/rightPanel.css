@@ -9,6 +9,13 @@
 .app-body .right-panel { border-width: 1px; border-radius: 0 var(--radius-lg) var(--radius-lg) 0; overflow: hidden; }
 .app-body .right-panel-place.is-over > .right-panel { margin-left: -1px; }
 .app-body[data-left='shut'] .right-panel-place.is-over > .right-panel { border-radius: var(--radius-lg); }
+/* The browser over its chat: the messages wait out of sight and out of reach, and the message field and the questions stay in their
+   place under the page, the real ones (chatFoot.ts measures them). A question never takes the page away. */
+.main[data-only-foot] > :not(.workspace-content), .main[data-only-foot] .agent-main > * { visibility: hidden; }
+.main[data-only-foot] :is(.chat-dock, .chat-pending) { visibility: visible; }
+.main[data-only-foot] .chat-pending { max-height: 45%; }
+.main[data-only-foot] .chat-view__blank ~ .chat-dock { margin-bottom: 0; }
+.main[data-only-foot] .chat-view:has(.chat-view__blank)::after { content: none; }
 .right-panel__head { container-type: inline-size; }
 /* What the content says in the head: a small grey word after the name, and "...". It takes the room that is left, so the buttons stand at the edge; a long word is cut before it takes the name away. */
 .right-panel__extra { display: flex; flex: 1 0 auto; align-items: center; min-width: 0; }

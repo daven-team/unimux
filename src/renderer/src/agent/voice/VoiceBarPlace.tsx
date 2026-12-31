@@ -8,6 +8,6 @@ import { useVoice } from './voiceState';
 export function VoiceBarPlace({ id }: { id: string }) {
   const isItsChat = useVoice(({ talk }) => talk === id);
   const isInFront = useIsChatInFront();
-  const isCovered = useFrame((frame) => frame.over);
+  const isCovered = useFrame((frame) => frame.over && !frame.foot);
   return isItsChat && isInFront && !isCovered ? <div ref={takeInChat} className="voice-place" /> : null;
 }
