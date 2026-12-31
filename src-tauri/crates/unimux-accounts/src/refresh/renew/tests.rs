@@ -130,6 +130,61 @@ async fn retries_storing_a_rotated_token_and_then_reports_the_login_as_unusable(
 }
 
 #[tokio::test]
+async fn a_renewed_login_the_disk_did_not_take_is_stored_by_the_next_renewal_without_the_spent_token() {
+    let fx = Fx::new();
+    fx.write(&profile());
+    let file = fx.dir.join(".credentials.json");
+    let blocked = file.clone();
+    let f = fake(move |_| {
+        std::fs::remove_file(&blocked).ok();
+        std::fs::create_dir_all(&blocked).unwrap();
+        async { reply(200, json!({ "access_token": "n", "refresh_token": "rotated", "expires_in": 60 })) }.boxed()
+    });
+    assert_eq!(fx.refresh(&deps(f)).await, RefreshOutcome::Unusable);
+    std::fs::remove_dir(&file).unwrap();
+    fx.write(&profile());
+    let never = fake(|_| panic!("the token is used up"));
+    assert_eq!(fx.refresh(&deps(never)).await, RefreshOutcome::Ok);
+    let oauth = &fx.read()["claudeAiOauth"];
+    assert_eq!((&oauth["accessToken"], &oauth["refreshToken"]), (&json!("n"), &json!("rotated")));
+    // Stored once: the next renewal is one of the new token.
+    let next = fake(|_| async { reply(200, json!({ "access_token": "n2", "expires_in": 60 })) }.boxed());
+    assert_eq!(fx.refresh(&deps(next.clone())).await, RefreshOutcome::Ok);
+    assert!(std::str::from_utf8(next.requests.lock()[0].body.as_ref().unwrap()).unwrap().contains("rotated"));
+}
+
+#[tokio::test]
+async fn a_new_refresh_token_is_kept_when_the_rest_of_the_answer_is_odd() {
+    for (body, access) in [
+        (json!({ "access_token": "n", "refresh_token": "rotated" }), "n"),
+        (json!({ "access_token": "n", "refresh_token": "rotated", "expires_in": "3600" }), "n"),
+        (json!({ "access_token": 7, "refresh_token": "rotated", "expires_in": 3600, "scope": 1 }), "old-access"),
+    ] {
+        let fx = Fx::new();
+        fx.write(&profile());
+        let f = fake(move |_| std::future::ready(reply(200, body.clone())).boxed());
+        assert_eq!(fx.refresh(&deps(f)).await, RefreshOutcome::Ok);
+        let oauth = &fx.read()["claudeAiOauth"];
+        assert_eq!((&oauth["accessToken"], &oauth["refreshToken"]), (&json!(access), &json!("rotated")));
+        // Nobody knows how long it lasts: it reads as expired.
+        assert_eq!(oauth["expiresAt"].as_f64(), Some(NOW));
+    }
+}
+
+#[tokio::test]
+async fn a_sign_in_during_the_renewal_is_not_overwritten() {
+    let fx = Fx::new();
+    fx.write(&profile());
+    let file = fx.dir.join(".credentials.json");
+    let f = fake(move |_| {
+        std::fs::write(&file, r#"{"claudeAiOauth":{"accessToken":"signed-in","refreshToken":"signed-in-refresh"}}"#).unwrap();
+        async { reply(200, json!({ "access_token": "n", "refresh_token": "rotated", "expires_in": 60 })) }.boxed()
+    });
+    assert_eq!(fx.refresh(&deps(f)).await, RefreshOutcome::Ok);
+    assert_eq!(fx.read()["claudeAiOauth"]["accessToken"], "signed-in");
+}
+
+#[tokio::test]
 async fn renews_the_tokens_rotates_the_refresh_token_and_keeps_every_other_key() {
     let fx = Fx::new();
     fx.write(&profile());
