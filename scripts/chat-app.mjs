@@ -178,10 +178,12 @@ export function uiOf(page) {
       await ui.see(tid('agent-main'), 'the Agent workspace', 30000);
       await ui.see(tid('list-new'), 'the list of agents', 30000);
     },
-    /** Shows a thread of an agent from the list: it has a row of its own while it needs the user or is one of several, else the row of the agent opens it. */
+    /** Shows a thread of an agent from the list: it has a row of its own while it needs the user or has news, the quiet ones stand behind "Wątki (n)",
+     *  and the row of the agent opens its main chat. */
     async openThread(thread, agent = 'builtin-claude') {
       const own = tid(`thread-item-${thread}`);
       await ui.see(`${own}, ${tid(`agent-item-${agent}`)}`, 'the agent in the list');
+      if (!(await ui.has(own)) && await ui.has(tid('thread-older-toggle'))) await ui.click(tid('thread-older-toggle'));
       if (!(await ui.has(own))) await ui.click(tid(`agent-item-${agent}`));
       if (await ui.has(own)) await ui.click(own);
       await ui.shown(thread);

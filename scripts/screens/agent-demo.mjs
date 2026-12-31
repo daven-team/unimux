@@ -307,7 +307,7 @@ async function newChat(app, agent = 'builtin-claude') {
 
 export async function openThread(app, id, agent = 'builtin-claude') {
   await toAgent(app);
-  // It has a row of its own while it needs the user or is one of several, else the row of the agent opens it.
+  // It has a row of its own while it needs the user or has news, else it stands behind "Wątki (n)" or is the main chat.
   const row = tid(`thread-item-${id}`);
   const agentRow = tid(`agent-item-${agent}`);
   await app.until(has(`${row}, ${agentRow}`), 'the agent in the list');
@@ -316,6 +316,7 @@ export async function openThread(app, id, agent = 'builtin-claude') {
     await app.click(tid('needs-more'));
     await sleep(200);
   }
+  if (!(await app.evaluate(has(row))) && await app.evaluate(has(tid('thread-older-toggle')))) await app.click(tid('thread-older-toggle'));
   if (!(await app.evaluate(has(row)))) await app.click(agentRow);
   if (await app.evaluate(has(row))) await app.click(row);
   await app.until(`${has(tidStart(`chat-row-${id}`))}`, 'the messages');

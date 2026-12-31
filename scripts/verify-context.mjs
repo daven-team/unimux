@@ -171,7 +171,7 @@ async function main() {
     await app.say(ids[agent], SAYS.well);
   }
 
-  await check('"Nowy czat" of the card asks first; "no" keeps the chat and its text, "yes" opens an empty one', async () => {
+  await check('"Zacznij od nowa" of the card asks first; "no" keeps the chat and its text, "yes" puts it away and opens an empty one', async () => {
     await app.show(ids.claude);
     await ui.fill('chat-composer', 'niewysłany');
     for (const answer of ['confirm-cancel', 'confirm-ok']) {
@@ -179,7 +179,7 @@ async function main() {
       await ui.click(tid('chat-context-new'));
       await ui.see(tid(answer), 'the question');
       const asked = await ui.text(tid('dialog-confirm'));
-      if (!asked?.includes('Rozpocząć nowy czat z agentem Claude Code?')) return `it asks ${js(asked)}`;
+      if (!asked?.includes('Zacząć główny czat od nowa?')) return `it asks ${js(asked)}`;
       await ui.click(tid(answer));
       await ui.gone(tid('dialog-confirm'), 'question');
       if (answer === 'confirm-cancel' && await app.field() !== 'niewysłany') return `the field has ${js(await app.field())}`;
@@ -187,18 +187,17 @@ async function main() {
     await ui.see(tid('chat-welcome'), 'the empty chat');
     if (await ui.has(tid('chat-context'))) return 'an empty chat has a ring';
     await app.until(async () => await app.focused() === 'chat-composer', 'the focus in the field', 3000);
-    // The agent has one chat, which has no row of its own: its row leads back.
-    await ui.click(tid('agent-item-builtin-claude'));
-    await ui.shown(ids.claude);
+    // Out of the archive it is a thread, with its text.
+    if (!(await app.threadOf(ids.claude)).archived) return 'the old main chat is still open';
+    await page.evaluate(`window.mc.chat.archive(${js(ids.claude)}, false)`);
+    await app.show(ids.claude);
     return same(await app.field(), 'niewysłany');
   });
-  await check('"Nowy czat" of the plus menu asks too; /new and /clear do not', async () => {
+  await check('"Nowy wątek" of the plus menu, /new and /clear ask nothing in a thread', async () => {
     await ui.fill('chat-composer', '');
     await ui.click(tid('chat-add'));
     await ui.see(tid('chat-add-new'), 'the row');
     await ui.click(tid('chat-add-new'));
-    await ui.see(tid('confirm-ok'), 'the question');
-    await ui.click(tid('confirm-ok'));
     await ui.see(tid('chat-welcome'), 'the empty chat');
     for (const text of ['/new', '/clear']) {
       await app.show(ids.claude);
