@@ -9,7 +9,7 @@ use unimux_providers::ProviderId;
 
 use crate::adapter::{PermissionLevel, UserInput};
 use crate::event::{ContextUse, FailKind, ThreadEvent, TitleSource, TurnOrigin};
-use crate::ids::ThreadId;
+use crate::ids::{ItemId, ThreadId};
 use crate::orchestration::AutomationOrigin;
 use crate::talk::{Owed, Talk};
 
@@ -120,6 +120,18 @@ pub struct ChatThread {
     /// What it owes to other agents, and how far their messages go.
     #[serde(default, skip_serializing_if = "Talk::is_empty")]
     pub talk: Talk,
+    /// The main chat of its agent in its project: at most one open one for each pair of them.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub is_main: bool,
+    /// Its first message waits until a session is free ([`WhenFull::Wait`]).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub waits_for_place: bool,
+    /// The user marked it unread from this item on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unread_from: Option<ItemId>,
+    /// Its session began in a terminal, so the history of the provider is not unimux's to delete.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub adopted: bool,
 }
 
 impl ChatThread {
@@ -406,6 +418,42 @@ pub struct StartThreadRequest {
     /// Its first message comes from another agent that gets the answer. Only the app itself asks for it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub owed: Option<Owed>,
+    /// What it is to be. A main chat becomes a thread when its agent has an open one in the project, so no message is lost.
+    #[serde(default, skip_serializing_if = "StartPlace::is_thread")]
+    pub place: StartPlace,
+    /// What to do when every session is busy.
+    #[serde(default, skip_serializing_if = "WhenFull::is_refuse")]
+    pub when_full: WhenFull,
+}
+
+/// See [`StartThreadRequest::place`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum StartPlace {
+    Main,
+    #[default]
+    Thread,
+}
+
+impl StartPlace {
+    fn is_thread(&self) -> bool {
+        *self == StartPlace::Thread
+    }
+}
+
+/// See [`StartThreadRequest::when_full`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum WhenFull {
+    #[default]
+    Refuse,
+    Wait,
+}
+
+impl WhenFull {
+    fn is_refuse(&self) -> bool {
+        *self == WhenFull::Refuse
+    }
 }
 
 /// Which agent asks for a thread, and the depth the thread gets; the service keeps it as `ChatThread::spawn`.
@@ -622,6 +670,10 @@ mod tests {
             resume_at: None,
             resume_by_setting: false,
             talk: Default::default(),
+            is_main: false,
+            waits_for_place: false,
+            unread_from: None,
+            adopted: false,
         };
         let v = serde_json::to_value(&t).unwrap();
         assert_eq!(
@@ -650,7 +702,8 @@ mod tests {
         let more = json!({
             "effort": "high", "effortDue": true, "lastMessage": { "from": "agent", "text": "", "at": 3, "kind": "picture" },
             "asks": { "kind": "permission", "text": "npm test" }, "missed": { "text": "npm test", "at": 4 },
-            "userWrote": true, "resumeAt": 5, "resumeBySetting": true
+            "userWrote": true, "resumeAt": 5, "resumeBySetting": true, "isMain": true, "waitsForPlace": true,
+            "unreadFrom": "t:1:2", "adopted": true, "talk": { "root": { "threadId": "a", "turnId": "a:3" } }
         });
         new.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
         let thread: ChatThread = serde_json::from_value(new.clone()).unwrap();
@@ -679,6 +732,11 @@ mod tests {
         assert_eq!(r.origin, Some(TurnOrigin::Agent));
         assert!(!r.worktree);
         assert_eq!(serde_json::to_value(&r).unwrap(), json!({ "projectId": "p1", "provider": "codex", "origin": "agent" }));
+        assert_eq!((r.place, r.when_full), (StartPlace::Thread, WhenFull::Refuse));
+        let main = json!({ "projectId": "p1", "place": "main", "whenFull": "wait" });
+        let r: StartThreadRequest = serde_json::from_value(main.clone()).unwrap();
+        assert_eq!((r.place, r.when_full), (StartPlace::Main, WhenFull::Wait));
+        assert_eq!(serde_json::to_value(&r).unwrap(), main);
         let m: ModelInfo = serde_json::from_value(json!({ "id": "a", "label": "A", "default": true })).unwrap();
         assert!(m.default && !m.hidden);
         let h = TerminalHandoff {

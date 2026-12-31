@@ -185,7 +185,7 @@ mod tests {
     use super::*;
 
     fn caps() -> SpawnCaps {
-        SpawnCaps { per_project: 8, max_depth: 2, per_minute: 6, per_day: 60 }
+        SpawnCaps { per_project: 8, max_depth: 2, per_minute: 6, per_day: 60, per_request: 30 }
     }
     fn live(p: u32, m: u32, d: u32) -> LiveCounts {
         LiveCounts { live_in_project: p, spawns_last_minute: m, spawns_today: d }
