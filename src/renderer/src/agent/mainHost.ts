@@ -25,6 +25,7 @@ import { useRevealed } from './message/reveal';
 import { ProjectChip } from './ProjectChip';
 import { lastFacts, readFacts, readFiles } from './projectFacts';
 import { onSignIn } from './providerNews';
+import { ReadMark } from './voice/ReadMark';
 import { endTalk, startTalk } from './voice/talk';
 import { VoiceBarPlace } from './voice/VoiceBarPlace';
 
@@ -85,6 +86,7 @@ setChatHost({
   openAside,
   messageItems,
   MessageMarks,
+  ReadMark,
   useRevealed,
   startTalk,
   endTalk,

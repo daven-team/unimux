@@ -11,7 +11,7 @@ vi.mock('../src/renderer/src/files', async (original) => ({ ...await original<ob
 vi.mock('../src/renderer/src/terminalLinks', () => ({ confirmTerminalLink: vi.fn() }));
 interface Playing { sound: object; end(): void }
 const fake = vi.hoisted(() => ({ played: [] as { sound: object; end(): void }[], isHeld: false, step: (_sound: object, _seconds: number): void => {}, isReady: true, isShown: true }));
-vi.mock('../src/renderer/src/agent/voice/prepare', () => ({ prepareVoice: vi.fn(async () => fake.isReady), isComposerShown: () => fake.isShown }));
+vi.mock('../src/renderer/src/agent/voice/prepare', () => ({ prepareVoice: vi.fn(async () => fake.isReady), isComposerShown: () => fake.isShown, packsOf: () => ['supertonic-3'] }));
 vi.mock('../src/renderer/src/agent/voice/player', () => ({
   openPlayer: (onStep: (sound: object, seconds: number) => void) => {
     fake.step = onStep;
@@ -27,7 +27,7 @@ vi.mock('../src/renderer/src/agent/voice/player', () => ({
 }));
 
 const load = (path: string) => import(/* @vite-ignore */ `../src/renderer/src/${path}`);
-let React: any; let aloud: any; let useVoice: any; let store: any; let notes: any; let toastRows: any; let prepare: any; let parts: any; let host: any;
+let React: any; let status: any; let RowOf: any; let aloud: any; let useVoice: any; let store: any; let notes: any; let toastRows: any; let prepare: any; let parts: any; let host: any; let setComposerField: any;
 let view: Mounted | null = null;
 let threadId = '';
 let threads = 0;
@@ -51,15 +51,19 @@ beforeAll(async () => {
     chat: { visible: vi.fn(), read: vi.fn(), list: async () => [] },
   } as Record<string, unknown>, { get: (target, key: string) => target[key] ?? (() => new Promise(() => {})) }) });
   vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['pl-PL']);
+  vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} });
   vi.stubGlobal('requestAnimationFrame', (cb: () => void) => frames.push(cb));
   React = await import('react');
   aloud = await load('agent/voice/readAloud');
   prepare = (await load('agent/voice/prepare')).prepareVoice;
   ({ useVoice } = await load('agent/voice/voiceState'));
   notes = await load('agent/voice/voiceTrouble');
+  status = (await load('agent/voice/voiceStatus')).useVoiceStatus;
+  RowOf = (await load('agent/cards/ChatRowView')).ChatRowView;
   store = await load('store');
   host = await load('agent/chatHost');
   ({ toastRows } = await load('ui/Toast'));
+  ({ setComposerField } = await load('agent/composerField'));
   await (await load('agent/threadIndex')).initThreadIndex();
   await load('agent/mainHost');
   await load('agent/voice/ReadBar');
@@ -94,6 +98,7 @@ beforeEach(async () => {
   act(() => { for (const fn of heardBy['chat:threads'] ?? []) fn({ upserts: [{ id: threadId, projectId: 'p', provider: 'claude', agentRef: 'builtin:claude', title: 'T', status: 'idle', createdAt: 1, updatedAt: 1 }], removed: [] }); });
   vi.mocked(window.mc.chat.read).mockResolvedValue({ ok: true, page: { threadId, events: [], cursor: null, hasOlder: false, wireSeq: 0 } });
   await chatWire().setVisible(threadId);
+  setComposerField(document.body.appendChild(Object.assign(document.createElement('textarea'), { id: 'field' })), threadId);
   view = await mount(React.createElement(React.Fragment, null, React.createElement(parts.VoiceBarHost), React.createElement(parts.VoiceNote, { id: threadId })));
 });
 afterEach(async () => {
@@ -101,6 +106,8 @@ afterEach(async () => {
   act(() => { useVoice.setState({ dictation: null, talk: null }); notes.noteVoice(null); });
   await view?.unmount();
   view = null;
+  document.getElementById('field')?.remove();
+  setComposerField(null, threadId);
 });
 
 describe('reading an answer aloud', () => {
@@ -228,12 +235,48 @@ describe('reading an answer aloud', () => {
     expect([aloud.readingNow(), $('voice-problem') !== null]).toEqual([null, true]);
   });
 
+  it('stops with Esc, unless the key has a use of its own', async () => {
+    await put('m', 'Pierwsza odpowiedź.');
+    await read();
+    const key = async (target: EventTarget, init: KeyboardEventInit = {}) => { const e = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true, ...init }); act(() => { target.dispatchEvent(e); }); await settle(); return aloud.readingNow() === null; };
+    const terminal = document.body.appendChild(Object.assign(document.createElement('div'), { className: 'xterm' }));
+    const field = document.body.appendChild(document.createElement('input'));
+    field.addEventListener('keydown', (e) => e.preventDefault(), { once: true });
+    expect([await key(terminal), await key(field), await key(field, { isComposing: true }), await key(field)]).toEqual([false, false, false, true]);
+    terminal.remove();
+    field.remove();
+  });
+
+  it('marks the message, which can stop it too', async () => {
+    await put('m', 'Pierwsza odpowiedź.');
+    await put('n', 'Druga odpowiedź.');
+    const model = chatWire().store(threadId).get();
+    const row = (id: string) => React.createElement(RowOf, { key: id, threadId, row: { kind: 'assistant', key: id, entryIds: [id] }, entries: [model.entries.get(id)] });
+    await view!.rerender(React.createElement(React.Fragment, null, row('m'), row('n')));
+    await read('n');
+    expect([$('chat-row-reading-m'), $('chat-row-reading-n') !== null]).toEqual([null, true]);
+    $('chat-row-read-stop-n')!.focus();
+    await click('chat-row-read-stop-n');
+    expect([aloud.readingNow(), $('chat-row-reading-n'), document.activeElement?.id]).toEqual([null, null, 'field']);
+  });
+
+  it('says in a chat without a field what the field would say', async () => {
+    await put('m', 'Pierwsza odpowiedź.');
+    setComposerField(null, threadId);
+    prepare.mockImplementationOnce(async () => { notes.noteVoice({ key: threadId, why: 'network', use: 'read' }); return false; });
+    await read();
+    expect([JSON.stringify(toastRows()).includes('Nie udało się pobrać głosu.'), notes.useVoiceNote.getState().note]).toEqual([true, null]);
+  });
+
   it('is not offered where the window may not speak', () => {
     const before = host.chatHost();
     expect(aloud.canReadAloud()).toBe(true);
     host.setChatHost({ ...before, isSmall: true });
     expect(aloud.canReadAloud()).toBe(false);
     host.setChatHost(before);
+    status.setState({ status: { isThere: false, packs: [] } });
+    expect(aloud.canReadAloud()).toBe(false);
+    status.setState({ status: null });
   });
 
   it('stands over its chat while that is on the screen', async () => {

@@ -172,12 +172,13 @@ function useMessageMenu({ threadId, itemId, entry }: RowActionsProps) {
   return { text, at: message?.at, canBranch, quote, isLocked, more, named, onContextMenu };
 }
 
-function RowActions({ itemId, menu }: { itemId: string; menu: ReturnType<typeof useMessageMenu> }) {
+function RowActions({ threadId, itemId, menu }: { threadId: string; itemId: string; menu: ReturnType<typeof useMessageMenu> }) {
   const { tr, language } = useI18n();
   const isCompact = useContext(CompactChat);
   /** The press of the button may end the selection before its click. */
   const marked = useRef('');
   const { text, at, canBranch, quote, isLocked, more, named } = menu;
+  const { ReadMark } = chatHost();
   if (!text && (isCompact || !canBranch)) return null;
   const time = at !== undefined && new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeStyle: 'short' }).format(at);
   return (
@@ -200,6 +201,7 @@ function RowActions({ itemId, menu }: { itemId: string; menu: ReturnType<typeof 
           onClick={(e) => openMenuAt(e.currentTarget, more(), named())}
         />
       )}
+      {ReadMark && <ReadMark threadId={threadId} itemId={itemId} />}
     </div>
   );
 }
@@ -261,7 +263,7 @@ function RowFrame(props: ContentProps) {
       <div className={`chat-row chat-row--${row.kind}`} data-testid={`chat-row-${itemId}`} data-row-kind={row.kind} onContextMenu={isMessage && !isCompact ? menu.onContextMenu : undefined}>
         {row.isReply && <Speaker threadId={threadId} />}
         <RefusedSteps value={refused}><Content {...props} /></RefusedSteps>
-        {isMessage && <RowActions itemId={itemId} menu={menu} />}
+        {isMessage && <RowActions threadId={threadId} itemId={itemId} menu={menu} />}
       </div>
       {isMessage && MessageMarks && <MessageMarks threadId={threadId} itemId={itemId} isOwn={row.kind === 'user'} />}
     </RowThread>
