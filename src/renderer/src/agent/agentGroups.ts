@@ -45,7 +45,7 @@ export const listedGroups = (): readonly ConductorChannel[] => listChannels().fi
 function projectOfGroup(agentRefs: readonly string[]): string | null {
   const { projects, activeProjectId } = getS();
   const home = agentRefs.flatMap((ref) => homeOf(ref) ?? [])[0];
-  return home ?? projectForChat(agentRefs[0], listThreads(), projects, activeProjectId);
+  return home ?? projectForChat(agentRefs[0], listThreads(), projects, activeProjectId, findAgent(agentRefs[0])?.homeProject);
 }
 
 const input = (rows: readonly ListRow[]): GroupInput => ({

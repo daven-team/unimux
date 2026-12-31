@@ -3,13 +3,13 @@
  * agent needs the exact words; a person is told what they mean. Pure and free of the window.
  */
 
-import { agentWordsOf, type AgentWords } from './agentTalk';
+import { agentWordsOf, type AgentWords, type MadeFile } from './agentTalk';
 
 export type MachineNotice =
   | { what: 'task'; id: string; title: string; from: string }
   | { what: 'message'; id: string; from: string };
 
-export interface MemberAnswer { name: string; branch?: string; text: string; isAnswer: boolean }
+export interface MemberAnswer { name: string; branch?: string; text: string; isAnswer: boolean; files?: readonly MadeFile[]; more?: number }
 
 export type MachineText =
   /** Without items: several of them, or work unimux knows only by its words. */

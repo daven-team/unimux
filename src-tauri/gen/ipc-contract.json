@@ -5180,10 +5180,15 @@
      "name": "threadId",
      "type": "string",
      "optional": false
+    },
+    {
+     "name": "only",
+     "type": "string",
+     "optional": true
     }
    ],
    "returns": "Promise<number>",
-   "call": "t.invoke('chat:stopHelpers', threadId)"
+   "call": "t.invoke('chat:stopHelpers', threadId, only)"
   },
   {
    "path": "chat.passOn",

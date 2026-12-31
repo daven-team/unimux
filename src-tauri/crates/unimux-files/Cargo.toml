@@ -38,6 +38,7 @@ junction.workspace = true
 libc.workspace = true
 
 [dev-dependencies]
+unimux-exec.workspace = true
 tempfile.workspace = true
 tokio.workspace = true
 

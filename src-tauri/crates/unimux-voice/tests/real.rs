@@ -262,7 +262,7 @@ fn children() -> Vec<String> {
     let output = if cfg!(windows) {
         let ask =
             format!("(Get-CimInstance Win32_Process -Filter 'ParentProcessId={me}' | ? Name -like 'unimux-voice*').ProcessId");
-        std::process::Command::new("powershell").args(["-NoProfile", "-Command", &ask]).output()
+        unimux_exec::quiet("powershell").args(["-NoProfile", "-Command", &ask]).output()
     } else {
         std::process::Command::new("pgrep").args(["-P", &me.to_string(), "-f", "unimux-voice"]).output()
     };
@@ -271,7 +271,7 @@ fn children() -> Vec<String> {
 
 fn kill(pid: &str) {
     let (program, args) = if cfg!(windows) { ("taskkill", vec!["/F", "/PID", pid]) } else { ("kill", vec!["-9", pid]) };
-    assert!(std::process::Command::new(program).args(args).output().unwrap().status.success());
+    assert!(unimux_exec::quiet(program).args(args).output().unwrap().status.success());
 }
 
 /// Alone: `-- --ignored --test-threads=1`, as it looks for the programs of this process.
@@ -309,7 +309,7 @@ async fn killed_it_comes_back_and_with_us_it_goes() {
 
     // Alone, without the job that ends it: idle, and with its stdin closed while it loads a model.
     let start = |idle: &str| {
-        std::process::Command::new(given("UNIMUX_VOICE_PROGRAM"))
+        unimux_exec::quiet(given("UNIMUX_VOICE_PROGRAM"))
             .arg("--folder")
             .arg(given("UNIMUX_VOICE_MODELS"))
             .args(["--idle-ms", idle])

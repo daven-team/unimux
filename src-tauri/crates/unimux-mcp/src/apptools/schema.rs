@@ -6,6 +6,7 @@ use std::sync::LazyLock;
 
 use serde_json::{Map, Value, json};
 
+use super::agents_help::AGENTS_HELP;
 use super::dashboard_help::CARDS_HELP;
 use super::registry::{APP_ACTIONS, BROWSER, CHAT_GROUP, COMPUTER, GROUPS, GroupDef, field_doc};
 use super::wait_help::WAITS_HELP;
@@ -194,6 +195,9 @@ fn help_of(g: &GroupDef) -> String {
     }
     if group == "workflows" {
         lines.push(STEPS_HELP.to_string());
+    }
+    if group == "agents" {
+        lines.push(AGENTS_HELP.to_string());
     }
     if group == "waits" {
         lines.push(WAITS_HELP.to_string());

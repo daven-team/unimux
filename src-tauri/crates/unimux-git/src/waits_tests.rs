@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
@@ -54,7 +54,7 @@ impl Lab {
     }
 
     fn sh(&self, cwd: &Path, args: &[&str]) {
-        let git = Command::new("git").args(args).current_dir(cwd).env_clear().envs(&self.env).stdin(Stdio::null()).output();
+        let git = unimux_exec::quiet("git").args(args).current_dir(cwd).env_clear().envs(&self.env).stdin(Stdio::null()).output();
         let out = git.unwrap();
         assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
     }
@@ -79,7 +79,7 @@ impl Lab {
 }
 
 fn has_node() -> bool {
-    let found = Command::new("node").arg("--version").stdin(Stdio::null()).output().is_ok_and(|out| out.status.success());
+    let found = unimux_exec::quiet("node").arg("--version").stdin(Stdio::null()).output().is_ok_and(|out| out.status.success());
     if !found {
         eprintln!("Node is missing: the stand-in git case is skipped");
     }
@@ -393,7 +393,7 @@ fn the_submodules_of_an_index_are_the_ones_git_lists() {
         }
         lab.sh(&dir, &["add", "."]);
         lab.sh(&dir, &["commit", "-q", "-m", "one"]);
-        let head = Command::new("git").args(["rev-parse", "HEAD"]).current_dir(&dir).output().unwrap().stdout;
+        let head = unimux_exec::quiet("git").args(["rev-parse", "HEAD"]).current_dir(&dir).output().unwrap().stdout;
         let head = String::from_utf8(head).unwrap();
         let add = |name: &str| lab.sh(&dir, &["update-index", "--add", "--cacheinfo", &format!("160000,{},{name}", head.trim())]);
         let names = ["aaalib", "deep/er/lib b", "zlib\u{17c}"];

@@ -119,7 +119,7 @@ describe('an app without agents', () => {
     await settle(() => expect(q('no-agents-yet')).not.toBeNull());
     await settle(() => expect(q('agent-list-empty').textContent).toBe('Tu pojawią się Twoi agenci.'));
     expect(document.querySelectorAll('.agent-list [role="treeitem"]')).toHaveLength(0);
-    expect(q('no-agents-yet').querySelectorAll('.no-agents__cards button')).toHaveLength(4);
+    expect([...q('no-agents-yet').querySelectorAll('.no-agents__cards button')].map((el) => el.getAttribute('data-testid'))).toEqual(['no-agents-team-lead', 'no-agents-code-reviewer', 'no-agents-page-builder', 'no-agents-writing-helper']);
     expect(await axeViolations(q('no-agents-yet'))).toEqual([]);
     await click('no-agents-new');
     await settle(() => expect(q('agent-new')).not.toBeNull());
@@ -424,7 +424,7 @@ describe('the page of a new agent', () => {
   it('offers six ready agents of different kinds; one fills the page, says which skills come with it, and can be taken away again', async () => {
     await open();
     const offered = () => [...document.querySelectorAll('[data-testid^="agent-new-ready-"]')].map((el) => el.getAttribute('data-testid')!.slice('agent-new-ready-'.length));
-    expect(offered()).toEqual(['code-reviewer', 'bug-hunter', 'page-builder', 'writing-helper', 'organizer', 'researcher']);
+    expect(offered()).toEqual(['team-lead', 'code-reviewer', 'page-builder', 'writing-helper', 'bug-hunter', 'organizer']);
     expect(q('agent-new-brings')).toBeNull();
     await click('agent-new-ready-code-reviewer');
     expect([field('agent-new-name').value, field('agent-new-purpose').value]).toEqual(['Recenzent kodu', 'Znajduje prawdziwe problemy w zmianach']);
@@ -442,7 +442,7 @@ describe('the page of a new agent', () => {
     expect(written().unimux).toMatchObject({ skills: ['code-review-method'], permission: null });
     // Whoever has it is not offered it again.
     await open();
-    expect(offered()).toEqual(['bug-hunter', 'page-builder', 'writing-helper', 'organizer', 'researcher', 'test-writer']);
+    expect(offered()).toEqual(['team-lead', 'page-builder', 'writing-helper', 'bug-hunter', 'organizer', 'researcher']);
     // Also when its words were changed since.
     entries = entries.map((entry) => ({ ...entry, def: { ...entry.def, instructions: 'Po mojemu.' } }));
     await act(async () => { for (const cb of [...listeners.get('catalog:changed') ?? []]) cb(); });

@@ -5,6 +5,7 @@
 //! the late outcome of a call whose client gave up. What an action does is the app's ([`AppActions`], implemented in
 //! `unimux-app/src/mcp_app`): core actions call the registered IPC commands, window actions run in the main window.
 
+pub mod agents_help;
 pub mod dashboard_help;
 pub mod more;
 pub mod registry;
@@ -25,6 +26,7 @@ use std::time::Duration;
 use futures::FutureExt;
 use futures::future::Shared;
 use parking_lot::Mutex;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
@@ -210,6 +212,41 @@ pub struct ConfirmText {
     pub buttons: Option<(&'static str, &'static str)>,
     /// The words of a third button that says yes until the turn ends. A chat alone has it, not the dialog of a cell.
     pub turn_key: Option<&'static str>,
+    /// The new agents the question is about. They say all that the call has, so its arguments are not listed again.
+    pub agents: Vec<AskedAgent>,
+}
+
+/// A new agent of a question ([`ConfirmText::agents`]): what it may do, and what it is told.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AskedAgent {
+    /// What the user will call it.
+    pub name: String,
+    /// The name of its file.
+    pub file: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    pub description: String,
+    pub provider: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
+    /// `None`: the level the user chose for all.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permission: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub skills: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mcp_servers: Vec<String>,
+    /// `None`: every tool.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tools: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    pub instructions: String,
 }
 
 /// A file of a question ([`ConfirmText::files`]).
@@ -242,6 +279,7 @@ impl ConfirmText {
             files: Vec::new(),
             buttons: None,
             turn_key: None,
+            agents: Vec::new(),
         }
     }
 

@@ -43,7 +43,7 @@ function noticeLine({ items: [item, ...more] }: Extract<MachineText, { kind: 'in
 }
 
 /** What another agent wrote, with the name it goes by now and the words of the window for why it did not answer. */
-export const namedWords = ({ from, name, text, isAnswer }: AgentWords): MemberAnswer => ({ name: senderName(from, undefined) ?? name, text: isAnswer ? text : noAnswerReason(text, tr), isAnswer });
+export const namedWords = ({ from, name, text, ...more }: AgentWords): MemberAnswer => ({ name: senderName(from, undefined) ?? name, text: more.isAnswer ? text : noAnswerReason(text, tr), ...more });
 
 const FENCE = /^\s*(?:`{3,}|~{3,})/u;
 

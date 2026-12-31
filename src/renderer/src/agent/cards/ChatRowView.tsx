@@ -2,7 +2,7 @@
 import { memo, useContext, useRef, type JSX, type MouseEvent } from 'react';
 import type { ChatItem } from '../../../../shared/chatEvents';
 import type { Language } from '../../../../shared/languages';
-import { madeAgentRef } from '../../../../shared/madeAgent';
+import { madeAgentRefs } from '../../../../shared/madeAgent';
 import type { ProviderId } from '../../../../shared/providers';
 import { tr as say, useI18n } from '../../i18n';
 import { modelNameOf } from '../../models/modelNames';
@@ -73,8 +73,8 @@ function Content({ threadId, row, entries, expanded, cwd }: ContentProps) {
   if (row.kind === 'helpers') return <HelpersRow threads={row.threads ?? []} />;
   if (row.kind === 'results') return <ResultsRow threads={row.threads ?? []} />;
   if (row.kind === 'madeAgent') {
-    const agentRef = entry?.kind === 'item' ? madeAgentRef(entry.item) : null;
-    return agentRef && <MadeAgentCard agentRef={agentRef} threadId={threadId} />;
+    const made = entry?.kind === 'item' ? madeAgentRefs(entry.item) : [];
+    return made.length > 0 && <div className="chat-made-agents">{made.map((agentRef) => <MadeAgentCard key={agentRef} agentRef={agentRef} threadId={threadId} />)}</div>;
   }
   if (row.kind === 'steps') return <StepLines entries={entries} expanded={expanded} cwd={cwd} />;
   if (row.kind === 'missed') return <MissedRow entries={entries} threadId={threadId} />;

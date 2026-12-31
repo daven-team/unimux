@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::{Duration, Instant};
 
 use unimux_git::paths::{canonical_path, realpath_native, same_path};
@@ -52,7 +52,7 @@ impl Lab {
     }
 
     fn sh(&self, cwd: &Path, args: &[&str]) -> String {
-        let out = Command::new("git")
+        let out = unimux_exec::quiet("git")
             .args(args)
             .current_dir(cwd)
             .env_clear()
@@ -82,7 +82,7 @@ fn s(p: &Path) -> String {
 }
 
 fn node_available() -> bool {
-    Command::new("node").arg("--version").stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success())
+    unimux_exec::quiet("node").arg("--version").stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success())
 }
 
 #[tokio::test]

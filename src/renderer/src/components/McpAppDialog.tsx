@@ -16,6 +16,7 @@ import { useI18n } from '../i18n';
 import { useStore } from '../store';
 import { visibleText } from '../dashboard/scriptText';
 import { InputFields } from './InputFields';
+import { TeamAgents } from './TeamAgents';
 import { useSshStore } from '../sshStore';
 import { AuthPrompt } from './ssh/AuthPrompt';
 import { HostKeyPrompt } from './ssh/HostKeyPrompt';
@@ -81,6 +82,7 @@ export function ConfirmBody({ dialog, partId }: { dialog: Extract<McpDialog, { k
     <p id={partId?.('text')} className="mcp-app-text">{isSentence || dialog.buttons ? action : tr('Agent {name} chce: {action}', { name, action })}</p>
     {dialog.notes?.map((note, i) => <p key={i} id={partId?.(`note${i}`)} className="mcp-app-text" data-testid="mcp-app-note">{visibleText(tr(note.key as MessageKey, note.params))}</p>)}
     {dialog.diff && <Suspense fallback={<p className="mcp-app-hint">{tr('Wczytywanie…')}</p>}><McpAppDiff text={dialog.diff} /></Suspense>}
+    {dialog.agents && <TeamAgents agents={dialog.agents} />}
     {dialog.prompt && <PromptText text={dialog.prompt} heading={tr(toldHeading(dialog.actionKey))} />}
     <CallInput dialog={dialog} id={partId?.('input')} />
   </>;
@@ -125,7 +127,7 @@ export function McpAppDialog() {
       onClose={close}
       title={tr('Pytanie agenta')}
       testId="dialog-mcp-app"
-      size={dialog.kind === 'confirm' && (dialog.diff || dialog.prompt) ? 'lg' : 'md'}
+      size={dialog.kind === 'confirm' && (dialog.diff || dialog.prompt || dialog.agents) ? 'lg' : 'md'}
       className="mcp-app-dialog"
       describedBy={described}
       onKeyDown={(e) => e.stopPropagation()}

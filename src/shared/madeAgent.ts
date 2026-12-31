@@ -11,9 +11,15 @@ export const isOurTool = (server: string | null, name: string): boolean => (serv
  */
 const MADE = /\\?"created\\?"\s*:\s*true\s*,(?:\s|\\n)*\\?"agentRef\\?"\s*:\s*\\?"([^"\\]+)/;
 
-/** The agent a finished call made; `null` for every other call, and for one that the user refused. */
-export function madeAgentRef(item: ChatItem): string | null {
-  if (item.kind !== 'toolCall' || !isOurTool(item.server, item.name) || item.isError || item.resultSummary === null) return null;
-  const ref = MADE.exec(item.resultSummary)?.[1];
-  return ref && parseAgentRef(ref) ? ref : null;
+/** How the answer to `agents team` begins (`mcp_app/agents/team.rs`), and each agent in it. */
+const TEAM = /\\?"created\\?"\s*:\s*\[/;
+const MEMBER = /\\?"agentRef\\?"\s*:\s*\\?"([^"\\]+)\\?"/g;
+
+/** The agents a finished call made; none for every other call, and for one that the user refused. */
+export function madeAgentRefs(item: ChatItem): readonly string[] {
+  if (item.kind !== 'toolCall' || !isOurTool(item.server, item.name) || item.isError || item.resultSummary === null) return [];
+  const { resultSummary: text } = item;
+  const one = MADE.exec(text)?.[1];
+  const refs = one ? [one] : TEAM.test(text) ? [...text.matchAll(MEMBER)].map(([, ref]) => ref) : [];
+  return refs.filter((ref) => parseAgentRef(ref) !== null);
 }

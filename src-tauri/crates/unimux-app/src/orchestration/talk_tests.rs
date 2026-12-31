@@ -215,7 +215,7 @@ async fn what_an_agent_may_not_send_is_refused_and_a_freer_one_is_asked_about() 
     lab.factory.push_turn(vec![ScriptStep::Hold]);
     let id = "44444444-4444-4444-8444-444444444444";
     let (to, batch, state) = (bob.clone(), "x".into(), OwedState::Sending);
-    let owed = Owed { id: id.into(), to, batch, at: 1, chain: MAX_CHAIN, state };
+    let owed = Owed { id: id.into(), to, batch, at: 1, chain: MAX_CHAIN, state, root: None };
     let text = message_text(id, &format!("thread:{}", bob.0), "Bob", true, "And you?");
     lab.chat.send_from_agent(&mine(), text, Some(owed), PermissionLevel::Ask).await.unwrap();
     until("the turn", || lab.factory.turns_taken()).await;

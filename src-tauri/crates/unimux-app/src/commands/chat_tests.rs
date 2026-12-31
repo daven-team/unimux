@@ -151,7 +151,6 @@ async fn the_window_marks_traces_and_deletes_a_message() {
 #[tokio::test]
 async fn what_is_not_built_yet_refuses_or_answers_nothing() {
     let (ctx, chat) = router_for(&[("MC_FEATURES", "agentMode=on")]);
-    assert_eq!(chat.invoke_json("chat:stopHelpers", vec![json!("t")]).await.unwrap(), json!(0));
     assert_eq!(chat.invoke_json("chat:marks", vec![json!("t")]).await.unwrap(), json!({ "items": {} }));
     ctx.saver.stop();
 }

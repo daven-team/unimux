@@ -3,7 +3,7 @@
  * are the same on both sides; `test/fixtures/chat-events/all-variants.json` pins the JSON (Rust round-trips it, vitest
  * checks it with `isThreadEvent`). Fields typed `T | null` are always present; fields marked `?` may be absent.
  */
-import type { Attachment } from './chat';
+import type { Attachment, PermissionLevel } from './chat';
 import type { ChatMedia } from './chatMedia';
 import type { ProviderId } from './providers';
 import type { LimitWindow } from './usage';
@@ -146,6 +146,26 @@ export interface AppAskFile {
   truncated: boolean;
   binary: boolean;
 }
+/** One agent of a team that an agent proposes (`agents team`), as its file will be. */
+export interface AppAskAgent {
+  /** What the user will call it, and the name of its file. */
+  name: string;
+  file: string;
+  /** Its job in a few words, and the whole description. */
+  title?: string;
+  description: string;
+  provider: string;
+  model?: string;
+  effort?: string;
+  /** Absent: the level the user chose for all. */
+  permission?: PermissionLevel;
+  skills?: string[];
+  mcpServers?: string[];
+  tools?: string[];
+  icon?: string;
+  color?: string;
+  instructions: string;
+}
 /** A question of unimux itself: message keys and their values, never finished text. */
 export interface AppAsk {
   titleKey: string;
@@ -169,6 +189,8 @@ export interface AppAsk {
   prompt?: string;
   /** What the agent called the tool with. */
   input?: Record<string, unknown>;
+  /** The agents that would be made. */
+  agents?: AppAskAgent[];
 }
 export interface ApprovalRequest {
   requestId: string;

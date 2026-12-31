@@ -1,7 +1,6 @@
 //! The whole removal over a prepared data folder: what goes, what stays, and an end of unimux at every step.
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
@@ -344,7 +343,7 @@ async fn unimux_may_end_at_every_step() {
         let dir = tempfile::tempdir().unwrap();
         copy(from.path(), dir.path());
         let before = tree(dir.path());
-        let child = Command::new(std::env::current_exe().unwrap())
+        let child = unimux_exec::quiet(std::env::current_exe().unwrap())
             .args(["--exact", "removal::tests::dies_while_an_agent_goes", "--test-threads=1"])
             .envs([(DIES_IN, dir.path().as_os_str()), (DIES_AT, at.to_string().as_ref())])
             .output()

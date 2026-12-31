@@ -21,3 +21,6 @@ unimux-pty.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
+
+[dev-dependencies]
+unimux-exec.workspace = true

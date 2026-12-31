@@ -20,5 +20,6 @@ tokio-util.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+unimux-exec.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 tempfile.workspace = true

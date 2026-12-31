@@ -84,7 +84,7 @@ impl Used {
         let dir = tempfile::tempdir().unwrap();
         let (path, log) = (dir.path().join(name), dir.path().join("log.txt"));
         std::fs::copy(std::env::current_exe().unwrap(), &path).unwrap();
-        let child = Command::new(&path).arg("--window").arg(&log).spawn().unwrap();
+        let child = unimux_exec::quiet(&path).arg("--window").arg(&log).spawn().unwrap();
         let mut used = Self { child, path, log, window: 0, _dir: dir };
         let until = Instant::now() + Duration::from_secs(20);
         while !used.has("ready") {
@@ -1194,7 +1194,7 @@ impl Drop for Second {
 async fn each_program_of_a_shared_host_asks_by_itself() {
     let used = Used::start("pythonw.exe");
     let log = used.path.with_file_name("second.txt");
-    let second = Second(Command::new(&used.path).arg("--window").arg(&log).spawn().unwrap());
+    let second = Second(unimux_exec::quiet(&used.path).arg("--window").arg(&log).spawn().unwrap());
     eventually("the second one does not start", || std::fs::read_to_string(&log).is_ok_and(|log| log.contains("ready"))).await;
     let desk = Desk::of(&used);
     let look = |program: String| Action::Look { target: Target::Program(program), find: None, page: None };
@@ -1311,13 +1311,13 @@ async fn the_helper_works_for_the_app_only() {
         String::from_utf8(child.wait_with_output().unwrap().stdout).unwrap()
     };
     let direct = || {
-        let mut command = Command::new(&own);
+        let mut command = unimux_exec::quiet(&own);
         command.arg("--control-helper");
         command
     };
     assert!(run(direct(), std::process::id()).contains("rows"), "started by the app");
     assert_eq!(run(direct(), 0), "", "it does not say who the app is");
-    let mut other = Command::new("cmd.exe");
+    let mut other = unimux_exec::quiet("cmd.exe");
     other.arg("/c").arg(&own).arg("--control-helper");
     assert_eq!(run(other, std::process::id()), "", "started by another program");
 }
