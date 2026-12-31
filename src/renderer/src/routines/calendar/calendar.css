@@ -28,11 +28,11 @@
 .calendar-entry:hover, .calendar-entry.is-open { background: var(--surface-active); }
 .calendar-entry:focus-visible { outline: 1px solid var(--focus-line); outline-offset: -1px; box-shadow: var(--focus-ring); }
 .calendar-entry > .smark, .calendar-card__state > .smark { flex: none; width: 12px; height: 12px; }
-.calendar-entry__dash { flex: none; width: 8px; height: 1.5px; margin: 0 2px; border-radius: 1px; background: var(--text-muted); }
+.calendar-entry__dash { flex: none; width: 8px; height: 1.5px; margin: 0 2px; border-radius: var(--radius-pill); background: var(--text-muted); }
 .calendar-entry__time { flex: none; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
 .calendar-entry__name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .calendar-entry.is-planned .calendar-entry__name { color: var(--text-secondary); }
-.calendar-entry > .ui-icon { flex: none; color: var(--text-muted); }
+.calendar-entry__kind { display: flex; flex: none; color: var(--text-muted); }
 .calendar-entry__word { flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--text-secondary); text-overflow: ellipsis; white-space: nowrap; }
 .calendar-entry.is-wide { height: var(--control-h-md); gap: var(--space-4); font-size: var(--text-md); }
 

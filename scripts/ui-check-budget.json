@@ -155,6 +155,17 @@
       "roleOutsideUi": 0,
       "nativeButton": 1
     },
+    "routines/calendar/EntryButton.tsx": {
+      "color": 0,
+      "fontSize": 0,
+      "radius": 0,
+      "transition": 0,
+      "shadow": 0,
+      "zIndex": 0,
+      "modalMarkup": 0,
+      "roleOutsideUi": 0,
+      "nativeButton": 1
+    },
     "routines/WorkflowEditor.tsx": {
       "color": 0,
       "fontSize": 0,
@@ -417,6 +428,10 @@
       "uiOverride": 3,
       "ownLine": 2
     },
+    "routines/calendar/calendar.css": {
+      "ownLine": 3,
+      "ownRow": 1
+    },
     "routines/routines.css": {
       "uiOverride": 5,
       "ownLine": 1
@@ -639,6 +654,7 @@
     "providers/SignInDialog.tsx",
     "routines/WorkflowEditor.tsx",
     "routines/AutomationRow.tsx",
+    "routines/calendar/EntryButton.tsx",
     "shell/RailUsage.tsx",
     "shell/ToolStrip.tsx",
     "styles.css"
@@ -787,6 +803,12 @@
       "counter": "nativeButton",
       "max": 1,
       "reason": "the whole row of an automation that opens it (an icon, a name over its line, the state at the right, with aria-expanded); ui Button has one line"
+    },
+    {
+      "file": "routines/calendar/EntryButton.tsx",
+      "counter": "nativeButton",
+      "max": 1,
+      "reason": "a run in a day of the month: a mark, the time, a name that is cut off and a face in 22 px; ui Button has one label and ui Item is a clickable div"
     },
     {
       "file": "components/AuthModal.tsx",

@@ -11,7 +11,8 @@ import { clockTime, keyOf, lookOf, stateWord, whenText } from './entryText';
 
 /** The face of the agent; a flow and a program of a terminal have the mark of what they are. */
 export function EntryFace({ routine, agent }: { routine: RoutineView; agent: AvatarAgent | null }) {
-  return agent ? <AgentAvatar agent={agent} size="xs" /> : <Icon name={routine.target.kind === 'workflow' ? 'workflows' : 'terminal'} size={14} />;
+  if (agent) return <AgentAvatar agent={agent} size="xs" />;
+  return <span className="calendar-entry__kind"><Icon name={routine.target.kind === 'workflow' ? 'workflows' : 'terminal'} size={14} /></span>;
 }
 
 /** A dot for a time to come, a mark for a run; nothing for one that says nothing. */
