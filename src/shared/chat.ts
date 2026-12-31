@@ -3,6 +3,7 @@
  * of Rust `unimux_chat::{adapter, thread}` (contract 5.3 and 7.2). Optional fields (`?`) may be absent; `T | null` fields
  * are always present.
  */
+import { isGroupId } from './accountGroups';
 import type { Answers, ContextUse, FailKind, LimitWindow, QueuedMessage, ThreadEvent, TitleSource, TokenCounts, TurnOrigin } from './chatEvents';
 import type { ChatMedia, ChatMediaApi, LinkTarget } from './chatMedia';
 import type { ConductorChannel, ConductorRequestView } from './conductor';
@@ -71,6 +72,8 @@ export interface ChatThread {
   model: string | null;
   /** The effort the user chose for it; absent: the one the model has by itself. */
   effort?: string;
+  /** 1.3.1: the group of accounts the user chose for it; absent: the one of its agent. */
+  accountGroup?: string;
   /** The user took back the effort they chose, and the session of the provider still has it. */
   effortDue?: true;
   providerSessionId?: string;
@@ -159,6 +162,8 @@ export interface StartThreadRequest {
   model?: string;
   /** Belongs to `model`: a model that comes without one runs with its own default, never with the level of the agent's file. */
   effort?: string;
+  /** 1.3.1: the group of accounts the user chose for it. */
+  accountGroup?: string;
   projectId: string;
   cwd?: string;
   permission?: PermissionLevel;
@@ -273,6 +278,8 @@ export interface ChatApi {
   /** The model and the effort from the next turn on. */
   setModel(threadId: string, choice: ModelChoice): Promise<ChatResult<{}>>;
   setPermission(threadId: string, level: PermissionLevel): Promise<ChatResult<{}>>;
+  /** 1.3.1: the group of accounts of the thread, from its next message on; `null`: the one of its agent. */
+  setAccountGroup(threadId: string, group: string | null): Promise<ChatResult<{}>>;
   list(filter?: ThreadFilter): Promise<ChatThread[]>;
   /**
    * The threads that are not archived, also while Agent mode is off, when `list` answers none. Rejects when they cannot be read.
@@ -409,6 +416,8 @@ export interface AgentPrefs {
   isQuiet?: true;
   /** It goes on by itself once the limit is over. */
   onLimit?: 'resume';
+  /** 1.3.1: the group of accounts its new chats and cells work with (shared/accountGroups.ts). */
+  accountGroup?: string;
 }
 
 /** `base`: what the file of the agent said when the user chose. The choice ends once the file says something else. */
@@ -478,6 +487,7 @@ function normalizeAgentPrefs(v: unknown): Record<string, AgentPrefs> | undefined
       ...(SPEAKERS.includes(raw.speaker as SpeakerId) ? { speaker: raw.speaker as SpeakerId } : {}),
       ...(raw.isQuiet === true ? { isQuiet: true } : {}),
       ...(raw.onLimit === 'resume' ? { onLimit: 'resume' } : {}),
+      ...(isGroupId(raw.accountGroup) ? { accountGroup: raw.accountGroup } : {}),
     };
     if (Object.keys(prefs).length > 0) out.push([ref, prefs]);
   }

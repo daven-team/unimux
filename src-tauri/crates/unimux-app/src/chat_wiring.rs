@@ -24,8 +24,8 @@ use unimux_chat::acp::signin;
 use unimux_chat::claude::approval::not_running;
 use unimux_chat::{
     AccountWindows, AgentLaunchSpec, AgentModeSettings, AutomationOrigin, ChatDeps, ChatService, ChatThread, Doing, FolderTrust,
-    McpGrant, ModelInfo, ModelsOf, SavedModels, SessionClaims, TRUST_FILE, ThreadId, ThreadObserver, TrustPlaces, TurnEnd,
-    WorktreeChosen, WorktreeRef, WorktreeRemoval,
+    McpGrant, ModelInfo, ModelsOf, Refusal, SavedModels, SessionClaims, TRUST_FILE, ThreadId, ThreadObserver, TrustPlaces,
+    TurnEnd, WorktreeChosen, WorktreeRef, WorktreeRemoval,
 };
 use unimux_core::features::FeatureId;
 use unimux_core::i18n::translate;
@@ -557,6 +557,15 @@ impl ChatDeps for AppChatDeps {
             }
             _ => None,
         }
+    }
+
+    fn take_account(&self, thread: &ChatThread) -> BoxFuture<'static, Result<(), Refusal>> {
+        let Some(ctx) = self.ctx.upgrade() else { return futures::future::ready(Ok(())).boxed() };
+        // Without groups nothing waits here.
+        if ctx.state.get().pointer("/settings/accountSwitch/groups").is_none() {
+            return futures::future::ready(Ok(())).boxed();
+        }
+        crate::account_groups::start_thread(ctx, thread.clone()).boxed()
     }
 
     fn account_windows(&self, provider: &ProviderId) -> Option<AccountWindows> {

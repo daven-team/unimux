@@ -478,6 +478,10 @@ fn register_threads(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
         let (thread, level) = (call.arg_as(0)?, call.arg_as(1)?);
         Ok(chat.set_permission(&thread, level).await.map(empty))
     });
+    action(r, ctx, "chat:setAccountGroup", |chat, call| async move {
+        let (thread, group) = (call.arg_as(0)?, call.arg_as::<Option<String>>(1)?);
+        Ok(chat.set_account_group(&thread, group.filter(|id| !id.is_empty())).await.map(empty))
+    });
     action(r, ctx, "chat:rename", |chat, call| async move {
         let (thread, title) = (call.arg_as(0)?, call.arg_as(1)?);
         Ok(chat.rename(&thread, title).await.map(empty))

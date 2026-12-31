@@ -116,6 +116,8 @@ export interface Cell {
   promptQueue?: PromptQueue;
   /** 1.3.0: the catalog agent the cell's CLI starts as (`unimux:<name>` and so on, shared/catalog.ts). */
   agentRef?: string;
+  /** 1.3.1: the group of accounts the cell works with (shared/accountGroups.ts); absent: the one of its agent, else the default. */
+  accountGroup?: string;
   /** 1.3.0: "Stop all agents" came before the cell's terminal started, so only the user starts it. The Rust side sets and removes it. */
   heldBack?: true;
   /**

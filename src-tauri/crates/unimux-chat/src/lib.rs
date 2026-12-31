@@ -67,7 +67,7 @@ pub use orchestration::{AutomationOrigin, HandOut, SendDecision, SendInterceptor
 pub use owing::AnswersDue;
 pub use resume::AccountWindows;
 pub use service::{
-    ChatDeps, ChatService, LimitsListener, RestartWhy, SessionClaims, StartingThread, ThreadsListener, WatchListener,
+    ChatDeps, ChatService, LimitsListener, Refusal, RestartWhy, SessionClaims, StartingThread, ThreadsListener, WatchListener,
     WorktreeChosen, WorktreeRemoval,
 };
 pub use settings::{AgentModeSettings, SpawnCaps};

@@ -285,6 +285,8 @@ export interface McApi {
    * threshold of the automatic switch (`noTarget`: none can take over).
    */
   switchToBest(provider: 'claude' | 'codex', to?: string): Promise<SwapResult>;
+  /** 1.3.1: an account of this group (the default one just chosen) takes over now, when the one in use is not of it. */
+  useAccountGroup(provider: 'claude' | 'codex', group: string): Promise<SwapResult>;
   /** 1.1.2: "Switch to X" of the offer in the limits panel, and hiding it. */
   acceptSwitchOffer(): Promise<SwapResult>;
   dismissSwitchOffer(): Promise<void>;
