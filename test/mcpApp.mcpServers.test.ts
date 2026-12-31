@@ -1,6 +1,7 @@
 // 1.3.0 MCP app tools: the main window's `mcpServers` actions (src/renderer/src/mcpApp/mcpServers.ts) over the real renderer
 // store with a stubbed window.
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { loadInOrder } from './helpers/load';
 
 vi.mock('../src/renderer/src/errorReport', () => ({ reportError: vi.fn() }));
 const { opened } = vi.hoisted(() => ({ opened: vi.fn() }));
@@ -18,7 +19,7 @@ beforeAll(async () => {
   });
   // The renderer is not part of the node tsconfig: loaded through variables, so tsc does not follow the imports.
   const paths = ['../src/renderer/src/store', '../src/renderer/src/mcpApp/mcpServers'];
-  [store, { mcpServersActions: actions }] = await Promise.all(paths.map((p) => import(/* @vite-ignore */ p)));
+  [store, { mcpServersActions: actions }] = await loadInOrder((p) => import(/* @vite-ignore */ p), paths);
 });
 
 const files = { id: 's1', name: 'files', transport: 'stdio', command: 'npx', secretEnv: ['KEY'], enabled: true, scope: {} };

@@ -5,13 +5,15 @@
 //      on the check build), typecheck and tests
 //   2. bumps the version in package.json (+ lock), src-tauri/Cargo.toml (+ Cargo.lock) and tauri.conf.json, commits "release: X.Y.Z with <title>" and tags vX.Y.Z
 //   3. pushes main and the tag together (no force)
-//   4. waits for the CI run on the tag (Windows + both Mac builds)
-//   5. dispatches "Publish release" with that run and waits for it
+//   4. waits for the CI run on the tag. It checks and builds everything (Windows + both Mac builds), or ends in a minute when a
+//      rehearsal of this very commit already did (a manual CI run of the commit with the new version, then --current)
+//   5. dispatches "Publish release" with the run that has the signed artifacts and waits for it
 //
 // --current  the version in package.json is already the one to release (skips the bump)
 // --dry-run  validates everything and prints the plan without changing anything
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { findReleaseRun } from './ci-run.mjs';
 import {
   CARGO_LOCK, CARGO_TOML, NOTES_LANGUAGES, TAURI_CONF, readVersions, setCargoLockVersions, setCargoWorkspaceVersion, setTauriConfVersion, versionMismatches,
   workspaceCrateNames,
@@ -133,10 +135,15 @@ if (!ci) fail(`No CI run appeared for ${tag}. Check https://github.com/${reposit
 try { run('gh', ['run', 'watch', String(ci.databaseId), '--exit-status'], { inherit: true }); }
 catch { fail(`CI failed for ${tag}. Fix it in a new commit and release the next patch version; do not move the tag.\nhttps://github.com/${repository}/actions/runs/${ci.databaseId}`); }
 
+// The run of the tag itself, or the rehearsal it relied on. "Publish release" checks the same rules again.
+const built = await findReleaseRun(async (path) => json(['api', path]), repository, sha);
+if (!built) fail(`No CI run of ${sha} has everything a release needs. Look at https://github.com/${repository}/actions/runs/${ci.databaseId}`);
+if (built.id !== ci.databaseId) console.log(`The artifacts are the ones of run ${built.id} (${built.event} on ${built.head_branch}), the same commit.`);
+
 // ── publish through the workflow ───────────────────────────────────────────
 step('Publishing through the "Publish release" workflow');
 const started = Date.now();
-run('gh', ['workflow', 'run', 'release.yml', '-f', `tag=${tag}`, '-f', `build_run_id=${ci.databaseId}`]);
+run('gh', ['workflow', 'run', 'release.yml', '-f', `tag=${tag}`, '-f', `build_run_id=${built.id}`]);
 let publish;
 for (let i = 0; i < 40 && !publish; i++) {
   await sleep(3000);

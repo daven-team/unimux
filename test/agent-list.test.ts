@@ -5,6 +5,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import type { AgentSummary } from '../src/renderer/src/agent/agentDirectory';
 import type { ChatThread } from '../src/shared/chat';
 import { axeViolations, blur, mount, press, typeInto, type Mounted } from './helpers/dom';
+import { loadInOrder } from './helpers/load';
 
 vi.mock('../src/renderer/src/terminals/TerminalManager', () => ({ terminals: new Proxy({}, { get: () => () => ({ cols: 80, rows: 24 }) }) }));
 
@@ -100,7 +101,7 @@ beforeAll(async () => {
     (await load('ui/ContextMenu')).ContextMenuHost, (await load('ui/ConfirmDialog')).ConfirmHost, (await load('ui/Toast')).ToastHost,
   ];
   // The group brings its rows with the first one.
-  await Promise.all([load('agent/ChatRows'), load('agent/CutOffRow'), load('agent/newChatMenu')]);
+  await loadInOrder(load, ['agent/ChatRows', 'agent/CutOffRow', 'agent/newChatMenu']);
   await (await load('features')).loadFeatures();
   // From now on it hears of every change.
   await (await load('agent/threadIndex')).initThreadIndex();

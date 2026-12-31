@@ -1563,7 +1563,7 @@ describe('composer of a draft', () => {
     onFirstSend.mockRejectedValueOnce(new ChatRequestError({ code: 'busy', message: 'x' }));
     await say('refused');
     expect(field().value).toBe('refused\nmaybe');
-    const [{ changeContent }, { unsentOf }] = await Promise.all([import(/* @vite-ignore */ `${src}agent/composerContent`), import(/* @vite-ignore */ `${src}agent/composerDrafts`)]);
+    const [{ changeContent }, { unsentOf }] = [await import(/* @vite-ignore */ `${src}agent/composerContent`), await import(/* @vite-ignore */ `${src}agent/composerDrafts`)];
     await write('maybe');
     const picture = { kind: 'image', path: 'C:\\\\a.png', mime: 'image/png' };
     await act(async () => changeContent(key, { attachments: [picture], quotes: ['before'] }));

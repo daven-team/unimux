@@ -1,6 +1,7 @@
 // 1.3.0: Agent mode belongs to the main window. A detached window shows its grid whatever the mode, so an SSH cell that asks
 // something there is on screen and needs no toast.
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { loadInOrder } from './helpers/load';
 
 vi.mock('../src/renderer/src/terminals/TerminalManager', () => ({ terminals: new Proxy({}, { get: () => () => undefined }) }));
 vi.mock('../src/renderer/src/features', () => ({ featureOn: () => true, useFeature: () => true, featureFlags: () => ({}), useFeatureFlags: () => ({}), loadFeatures: async () => undefined }));
@@ -25,7 +26,7 @@ async function toastsOf(search: string, asking = 'c'): Promise<string[]> {
   vi.resetModules();
   // The renderer is not part of the node tsconfig: loaded through variables, so tsc does not follow the imports.
   const paths = ['../src/renderer/src/store', '../src/renderer/src/ssh', '../src/renderer/src/ui/Toast'];
-  const [store, ssh, toastUi] = await Promise.all(paths.map((p) => import(/* @vite-ignore */ p)));
+  const [store, ssh, toastUi] = await loadInOrder((p) => import(/* @vite-ignore */ p), paths);
   const s = store.getS();
   const tab = { id: 't', name: 'Servers', layout: { cols: 1, rows: 1, areas: [] }, cells: [{ id: 'c', profileId: 'shell', name: 'web', ssh: { hostId: 'h' } }] };
   store.useStore.setState({ s: { ...s, projects: [{ id: 'p', name: 'P', path: '/p', activeTabId: 't', tabs: [tab], archive: [] }], activeProjectId: 'p', settings: { ...s.settings, appMode: 'agent' } } });

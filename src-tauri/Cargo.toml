@@ -230,3 +230,33 @@ opt-level = 1
 
 [profile.dev.package."*"]
 opt-level = 2
+
+# The profile of the checks in CI (`--cargo-profile checks` of nextest). It inherits the release, so PROFILE, debug_assertions,
+# overflow checks and with them the release rules (MC_* overrides, the DevTools port and the dev server origin compiled out)
+# are the ones that ship; only the optimiser is off for our own crates, whose compiling took 20 of 28 minutes.
+[profile.checks]
+inherits = "release"
+opt-level = 0
+lto = "off"
+codegen-units = 256
+strip = "none"
+debug = false
+incremental = false
+
+# The crates of others come from the cache and do the heavy work of the tests (crypto, SQLite, compression).
+[profile.checks.package."*"]
+opt-level = 2
+codegen-units = 16
+
+# Ours whose tests need the optimiser: the deepest JSON values on the 1 MB stack of Windows (core, mcp), statements of 8 MiB
+# (db), floods of terminal output (pty, exec).
+[profile.checks.package.unimux-core]
+opt-level = 1
+[profile.checks.package.unimux-mcp]
+opt-level = 1
+[profile.checks.package.unimux-db]
+opt-level = 1
+[profile.checks.package.unimux-pty]
+opt-level = 1
+[profile.checks.package.unimux-exec]
+opt-level = 1

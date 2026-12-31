@@ -11,6 +11,7 @@ import { translate, type MessageKey } from '../src/shared/i18n';
 import { defaultState, normalizeState } from '../src/shared/state';
 import { pastLabel, stepLabel } from '../src/shared/stepLabel';
 import { axeViolations, mount, type Mounted } from './helpers/dom';
+import { loadInOrder } from './helpers/load';
 
 vi.mock('../src/renderer/src/files', () => ({ openLocalFile: vi.fn(), openFile: vi.fn() }));
 vi.mock('../src/renderer/src/terminals/TerminalManager', () => ({ terminals: new Proxy({}, { get: () => () => undefined }) }));
@@ -264,7 +265,7 @@ describe('the activity of a cell', () => {
 
 describe('Settings > Działanie aplikacji', () => {
   const open = async () => {
-    const [{ BehaviourSection }, { SettingsSectionContext }] = await Promise.all([load('settings/sections/BehaviourSection'), load('components/SettingRow')]);
+    const [{ BehaviourSection }, { SettingsSectionContext }] = await loadInOrder(load, ['settings/sections/BehaviourSection', 'components/SettingRow']);
     view = await mount(h(SettingsSectionContext.Provider, { value: 'behaviour' }, h(BehaviourSection)));
     await act(async () => {});
     return view.container;
