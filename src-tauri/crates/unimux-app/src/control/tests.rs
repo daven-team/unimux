@@ -214,7 +214,7 @@ impl Keys for Arc<Board> {
         if let Some(meanwhile) = self.meanwhile.lock().take() {
             meanwhile();
         }
-        let at = keys::first_free(|at| !self.taken.lock().contains(&keys::KEYS[at]))?;
+        let at = keys::first_free(keys::KEYS.len(), |at| !self.taken.lock().contains(&keys::KEYS[at]))?;
         *self.pressed.lock() = Some(pressed);
         self.held.fetch_add(1, SeqCst);
         let held = self.held.clone();

@@ -999,6 +999,34 @@ fn the_island_grows_into_the_chat_and_back() {
     assert_eq!(lab.sight().shape.spot[3], 384.0);
 }
 
+/// The key for a quick question: only as high as its field, and also over a film, which keeps every other island away.
+#[test]
+fn a_quick_question_is_low_and_stands_over_a_full_screen() {
+    let mut lab = Lab::with_island();
+    let chat = |is_called, low| IslandView { chat: true, is_called, low, ..pill(IslandKind::Rest, "") };
+    lab.views.islands[0] = Some(chat(true, Some(96)));
+    assert_eq!(lab.sight().shape.spot, [20.0, 0.0, 400.0, 112.0]);
+    for scale in [1.0, 1.25, 1.5, 1.75, 2.0] {
+        lab.sky.monitors[0].scale = scale;
+        lab.views.islands[0] = Some(chat(true, Some(96)));
+        lab.say();
+        let (_, [_, _, _, height]) = lab.life.chat_place().unwrap();
+        assert!(f64::from(height) / scale >= 96.0, "the page is cut at {scale}: {height}");
+    }
+    lab.sky = sky();
+    lab.views.islands[0] = Some(chat(true, Some(5_000)));
+    assert_eq!(lab.sight().shape.spot[3], 560.0, "never higher than a chat");
+    lab.views.islands[0] = Some(IslandView { low: Some(96), ..IslandView { chat: true, is_called: true, ..control() } });
+    assert_eq!(lab.sight().chat, Some([20.0, 40.0, 400.0, 112.0]), "below the line of the control");
+    lab.sky = over(sky(), EVERYWHERE, true);
+    lab.views.islands[0] = Some(chat(true, None));
+    lab.go(WHOLE_MS);
+    assert!(lab.life.pills()[0]);
+    lab.views.islands[0] = Some(chat(false, None));
+    lab.go(WHOLE_MS);
+    assert!(!lab.life.pills()[0], "a chat nobody called with the key");
+}
+
 // ── the pill of the control ──────────────────────────────────────────────────
 
 fn control() -> IslandView {

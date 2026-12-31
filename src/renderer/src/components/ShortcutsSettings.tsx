@@ -115,6 +115,19 @@ function Recorder({ def, resolution, onCommit, onCancel }: RecorderProps) {
   );
 }
 
+/** The key that works in every program is the only one another program can have. */
+function useQuickKeyTaken(): boolean {
+  const [isTaken, setIsTaken] = useState(false);
+  useEffect(() => {
+    if (!featureFlags().desk) return undefined;
+    let isLate = false;
+    const off = window.mc.on('desk:quickKey', (now) => { isLate = true; setIsTaken(now); });
+    window.mc.desk.isQuickKeyTaken().then((now) => { if (!isLate) setIsTaken(now); }, () => undefined);
+    return () => { isLate = true; off(); };
+  }, []);
+  return isTaken;
+}
+
 type Tr = ReturnType<typeof useI18n>['tr'];
 const problemText = (problem: NonNullable<ShortcutResolution['problems'][string]>, names: (id: string) => string, tr: Tr): string => {
   switch (problem.kind) {
@@ -141,6 +154,7 @@ export function ShortcutsSettings() {
   const { tr } = useI18n();
   const overrides = useStore((st) => st.s.settings.shortcuts);
   const features = useFeatureFlags();
+  const isQuickKeyTaken = useQuickKeyTaken();
   // 1.3.0: each shortcut is a searchable settings row (`shortcuts.<id>`), as declared in settings/registry.ts.
   const section = useContext(SettingsSectionContext);
   const resolution = useMemo(() => resolveShortcuts(overrides, platform()), [overrides]);
@@ -221,6 +235,7 @@ export function ShortcutsSettings() {
                 </div>
                 {problem && !active && <div className="shortcut-note"><Callout tone="warning">{problemText(problem, labelOf, tr)}</Callout></div>}
                 {taken && !active && <div className="shortcut-note"><Kbd combo={comboText(taken.combo)} /> {tr('Ten skrót jest już używany przez: {name}', { name: taken.by.map((other) => tr(other.label)).join(', ') })}</div>}
+                {def.scope === 'system' && isQuickKeyTaken && !active && <div className="shortcut-note" role="status"><Callout tone="warning">{tr('Tego skrótu używa już inny program. Wybierz inny.')}</Callout></div>}
                 {!def.rebindable && def.reason && <div className="shortcut-note">{tr('Tego skrótu nie można zmienić.')} {tr(def.reason)}</div>}
               </div>
             );

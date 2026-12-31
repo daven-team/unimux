@@ -1264,7 +1264,7 @@ fn a_stopped_control_says_so_for_a_moment() {
 
 fn talks(facts: &mut Facts, host: Kind, id: &str) {
     let target = NoticeTarget::Thread { thread_id: id.into() };
-    facts.chat = Some(crate::desk::small_chat::OpenChat { host, target, asked: 1 });
+    facts.chat = Some(crate::desk::small_chat::OpenChat { host, target, asked: 1, is_quick: false, low: None });
 }
 
 #[test]

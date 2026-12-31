@@ -523,6 +523,7 @@ export function createMcApi(t: McTransport): McApi {
       takeHandover: () => t.invoke('desk:takeHandover'),
       toggleDock: () => t.invoke('desk:toggleDock'),
       displays: () => t.invoke('desk:displays'),
+      isQuickKeyTaken: () => t.invoke('desk:isQuickKeyTaken'),
     },
     behaviour: {
       get: () => t.invoke('behaviour:get'),
