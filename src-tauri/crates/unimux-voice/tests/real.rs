@@ -101,7 +101,6 @@ async fn speech(engine: &Arc<dyn Engine>, hear: HearModel, clips: usize) -> f64 
     let folder = given("UNIMUX_VOICE_SPEECH");
     let list = std::fs::read_to_string(folder.join("test.tsv")).unwrap();
     let begun = Instant::now();
-    engine.warm(hear, polish()).await.unwrap();
     println!("{hear:?} loaded in {:.1} s", begun.elapsed().as_secs_f32());
     engine.open(1, hear, polish(), true).await.unwrap();
     let (mut bad, mut all, mut long, mut worst) = (0, 0, 0.0, 0f32);
@@ -140,7 +139,6 @@ async fn it_understands_polish_speech() {
     // A dictation of some minutes, without anything between the clips: cut in pauses, and most of it heard while it runs.
     let folder = given("UNIMUX_VOICE_SPEECH");
     let list = std::fs::read_to_string(folder.join("test.tsv")).unwrap();
-    engine.warm(HearModel::Ultra, polish()).await.unwrap();
     engine.open(2, HearModel::Ultra, polish(), false).await.unwrap();
     let (mut wanted, mut long) = (Vec::new(), 0);
     for line in list.lines().take(22) {
@@ -168,7 +166,6 @@ async fn what_it_says_it_understands() {
     let (shelf, engine) = system(given("UNIMUX_VOICE_MODELS"), given("UNIMUX_VOICE_PROGRAM"));
     ready(&shelf, &[Pack::Ultra, Pack::Supertonic]).await;
     let begun = Instant::now();
-    engine.warm(HearModel::Ultra, Speech::auto()).await.unwrap();
     println!("both loaded in {:.1} s", begun.elapsed().as_secs_f32());
     engine.open(1, HearModel::Ultra, Speech::auto(), true).await.unwrap();
     let (mut bad, mut all) = (0, 0);
@@ -285,7 +282,6 @@ fn kill(pid: &str) {
 async fn killed_it_comes_back_and_with_us_it_goes() {
     let (shelf, engine) = system(given("UNIMUX_VOICE_MODELS"), given("UNIMUX_VOICE_PROGRAM"));
     ready(&shelf, &[Pack::Ultra, Pack::Supertonic]).await;
-    engine.warm(HearModel::Ultra, Speech::auto()).await.unwrap();
     engine.open(1, HearModel::Ultra, Speech::auto(), true).await.unwrap();
     let first = children();
     assert_eq!(first.len(), 1);

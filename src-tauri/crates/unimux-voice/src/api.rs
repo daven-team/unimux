@@ -246,9 +246,7 @@ impl From<&str> for HeardText {
 
 /// Hears and speaks. Numbers of sessions come from the app and never come again.
 pub trait Engine: Send + Sync {
-    /// Loads the model that hears, so that the first word is quick.
-    fn warm(&self, hear: HearModel, speech: Speech) -> BoxFuture<'_, Result<(), Fault>>;
-    /// Does not wait for a model. `talks`: a conversation, which needs the voice too; else a dictation, whose words are told
+    /// Does not wait for the model, which loads then. `talks`: a conversation, which needs the voice too; else a dictation, whose words are told
     /// while they are said ([`Heard::live`]) when the small model is on the disk.
     fn open(&self, session: u64, hear: HearModel, speech: Speech, talks: bool) -> BoxFuture<'_, Result<(), Fault>>;
     /// Sound of the microphone at [`RATE`].

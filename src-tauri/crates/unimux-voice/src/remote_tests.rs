@@ -16,6 +16,14 @@ fn tiny(pack: Pack) -> PackFiles {
     PackFiles { folder: name, files: vec![file], old: &[] }
 }
 
+impl Remote {
+    /// Loads a model and waits for it, which the app never does.
+    async fn warm(&self, hear: HearModel, speech: Speech) -> Result<(), Fault> {
+        let (pack, hear) = (hear.pack(&speech), self.hear_at(hear, &speech)?);
+        self.ask(Ask::LoadHear { hear, speech }, pack, LOADS_IN).await.map(|_| ())
+    }
+}
+
 struct World {
     folder: tempfile::TempDir,
     shelf: Arc<DiskShelf>,

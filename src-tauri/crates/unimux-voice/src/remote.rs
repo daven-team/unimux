@@ -288,13 +288,6 @@ fn sound_time(samples: usize) -> Duration {
 }
 
 impl Engine for Remote {
-    fn warm(&self, hear: HearModel, speech: Speech) -> BoxFuture<'_, Result<(), Fault>> {
-        Box::pin(async move {
-            let (pack, hear) = (hear.pack(&speech), self.hear_at(hear, &speech)?);
-            self.ask(Ask::LoadHear { hear, speech }, pack, LOADS_IN).await.map(|_| ())
-        })
-    }
-
     fn open(&self, session: u64, hear: HearModel, speech: Speech, talks: bool) -> BoxFuture<'_, Result<(), Fault>> {
         Box::pin(async move {
             self.folder(hear.pack(&speech))?;

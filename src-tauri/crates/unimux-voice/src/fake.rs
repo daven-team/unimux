@@ -178,13 +178,6 @@ struct FakeEngine {
 }
 
 impl Engine for FakeEngine {
-    fn warm(&self, _: HearModel, _: Speech) -> BoxFuture<'_, Result<(), Fault>> {
-        Box::pin(async {
-            sleep(HEARS_IN).await;
-            Ok(())
-        })
-    }
-
     fn open(&self, session: u64, _: HearModel, _: Speech, talks: bool) -> BoxFuture<'_, Result<(), Fault>> {
         self.open.lock().insert(session, Turn { talks, ..Turn::default() });
         Box::pin(std::future::ready(Ok(())))

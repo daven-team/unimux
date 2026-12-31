@@ -125,16 +125,12 @@ async fn prepare(ctx: Arc<AppContext>, call: Call) -> Result<Reply, IpcError> {
     let shelf = ctx.voice.shelf();
     let answer = async { fetch_all(&*shelf, &missing(&*shelf, &what.needs(hear, &speech))?).await }.await;
     if answer.is_ok() {
-        // The page goes on at once: what is said meanwhile waits for the model, and the user can stop at any time.
-        let engine = ctx.voice.engine();
-        tokio::spawn(async move {
-            let _ = engine.warm(hear, speech.clone()).await;
-            // The words of a dictation while they are said: 32 MB more for one of the big models, and nobody waits for them.
-            let live = HearModel::Quick.pack(&speech);
-            if what == Use::Dictation && missing(&*shelf, &[live]).is_ok_and(|packs| !packs.is_empty()) {
-                let _ = shelf.fetch(live).await;
-            }
-        });
+        // The words of a dictation while they are said: 32 MB more for one of the big models, and nobody waits for them. Nor for
+        // the models: the session loads them, and the user can stop at any time.
+        let live = HearModel::Quick.pack(&speech);
+        if what == Use::Dictation && missing(&*shelf, &[live]).is_ok_and(|packs| !packs.is_empty()) {
+            tokio::spawn(async move { shelf.fetch(live).await });
+        }
     }
     Ok(result(answer, |()| json!({})))
 }
