@@ -997,8 +997,8 @@ async fn a_long_document_is_read_to_its_end() {
     assert!(before > 6000 && text.contains("| wiersz 1\n") && !text.contains("wiersz 599"), "{text}");
     let find = |what: &str| Action::Look { target: Target::Window(1), find: Some(what.into()), page: None };
     assert!(desk.run(find("wiersz 599")).await.unwrap().text.contains("| wiersz 599"));
-    let element = Some(number(&text, "(cut, "));
-    let down = Action::Scroll { window: 1, element, direction: Direction::Down, pages: 10 };
+    let notes = number(&text, "(cut, ");
+    let down = Action::Scroll { window: 1, element: Some(notes), direction: Direction::Down, pages: 10 };
     let done = desk.run(down).await.unwrap().text;
     assert!(done.contains("now: | wiersz ") && !done.contains("nothing changed yet"), "{done}");
     // Behind the part that is shown: the user added it.
@@ -1009,8 +1009,7 @@ async fn a_long_document_is_read_to_its_end() {
     assert_eq!(length(&done), before + 6);
     // Windows told only the beginning of what would be gone, so the user hears of at least so many characters.
     *desk.user.says.lock().unwrap() = Said::No;
-    let notes = type_in(element.unwrap(), "x", true);
-    assert_eq!(desk.run(notes).await, Err(ControlError::Refused { program: "Okienko".into() }));
+    assert_eq!(desk.run(type_in(notes, "x", true)).await, Err(ControlError::Refused { program: "Okienko".into() }));
     let lost = desk.last_act().1.lost.unwrap();
     assert!(lost.is_least && lost.length > 4000, "{} {}", lost.is_least, lost.length);
 }

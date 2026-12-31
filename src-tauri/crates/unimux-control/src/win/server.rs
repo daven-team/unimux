@@ -1129,13 +1129,12 @@ mod tests {
 
     #[test]
     fn a_name_that_is_not_drawn_is_told_as_such() {
-        let of = |names| called(names).map(|(name, is_seen)| (name, is_seen));
-        assert_eq!(of(["Zapisz", "", "Zapisuje", "btn"]), Some(("Zapisz".into(), true)));
-        assert_eq!(of(["", "Zapisz", "Zapisuje", "btn"]), Some(("Zapisz".into(), true)));
-        assert_eq!(of(["", "", "Zapisuje", "btn"]), Some(("Zapisuje".into(), false)));
-        assert_eq!(of(["", "", "", "btnSave"]), Some(("btnSave".into(), false)));
-        assert_eq!(of(["+", "", "", ""]), Some(("+".into(), true)));
-        assert_eq!(of(["", " ", "", ""]), None);
+        assert_eq!(called(["Zapisz", "", "Zapisuje", "btn"]), Some(("Zapisz".into(), true)));
+        assert_eq!(called(["", "Zapisz", "Zapisuje", "btn"]), Some(("Zapisz".into(), true)));
+        assert_eq!(called(["", "", "Zapisuje", "btn"]), Some(("Zapisuje".into(), false)));
+        assert_eq!(called(["", "", "", "btnSave"]), Some(("btnSave".into(), false)));
+        assert_eq!(called(["+", "", "", ""]), Some(("+".into(), true)));
+        assert_eq!(called(["", " ", "", ""]), None);
     }
 
     #[test]
