@@ -96,6 +96,7 @@ src-tauri/
     unimux-accounts/  stores, locks, activation/swap, reconcile/refresh, logins, usage, auto-switch, limit alerts, github token
     unimux-update/    coordinator, startup gate flow, feed + minisign verify, progress model, Windows/macOS install
     unimux-control/   1.3.0: control of the programs of this computer by an agent (Windows)
+    unimux-browser/   1.3.1: the browser beside a chat: pages, gate, rules (Windows)
     unimux-hostd/     test bin: stdio host so Node .int suites and fake servers drive Rust code
 src/renderer/src/bridge/mc.ts   window.mc implementation (generated part + hand part); api.d.ts stays the contract
 vite.config.ts                  plain Vite for the renderer (replaces electron.vite.config.ts at R1)
@@ -208,6 +209,15 @@ With the build switch `computerControl` (off): without it there is no tool, no c
 - **The stop**: one global key, held only while somebody uses a program (`control/keys.rs`: Ctrl+Alt+Esc, then Ctrl+Alt+Shift+Esc, then Ctrl+Alt+End), and the button of the pill. Without a free key the control does not start. A stop ends the helper, takes the consents of everybody and refuses every further use until the user writes again; the turn goes on. An act that was sent before the stop is told as one that may have happened.
 - **The pill** is a view of the island (`IslandKind::Control`), before everything else and also with the island or the whole module `desk` switched off, on the main display also over unimux, but not over a full screen. Without the pill on the screen, drawn by its page, no control starts, and one that loses it ends after 3 seconds (`desk/life.rs is_control_up`). On the screen means on top: every 250 ms somebody looks whether anything at all lies above it, also what the island looks past, like a menu or a transparent window (`native_win::is_free_above`). A pill below another window goes on top again and counts only once it was seen there. It never gives a consent: while an agent asks, a click only shows the question. Over a chat that is open in the island it is a line of 40 px, with the same button.
 - **What was done**: a chat has it in its steps (`src/shared/control.ts` reads the step at the start of the answer). A cell has an entry `control` in the activity, with its steps in `<data>/control/<id>` for 7 days and 50 MB at the most, the oldest go first; old ones go at the start and once a day, all of them when the feature or the setting is off. What looks like a key is masked before it is written, and what was typed into a field that may be secret is not written.
+
+### The browser beside a chat (1.3.1, Windows only)
+
+With the build switch `agentBrowser` (off): without it there is no tool, no tab and no service. The contracts stand, and what they are for is not built yet: every action is refused, and the panel is empty.
+
+- **`unimux-browser`** has no Tauri in it. `Engine`, `Tab` and `Cdp` are what a page is (`win/` makes real ones, `fake.rs` those of the tests), `gate/` the only way out of a page, `policy::need` the one place that says what needs the user. All its numbers are in `limits.rs`, its files in `storage.rs` (`<data>/browser/`, nothing in `state.json`).
+- **The tool** `browser` is a layer like `computer` (`unimux-mcp/src/browser.rs`), behind `unimux_more` and only for chats: a terminal has no panel where the user would see the page. Agents of every maker have it, because unimux shows the steps itself.
+- **The app**: `browser/` has the service, `mcp_app/browser.rs` the calls and the answer, `commands/browser.rs` the channels `browser:*`. The guard gives them to the main window alone, and the events go out with `Scope::Main`.
+- **The fake web** (`unimux-browser/tests/web`) serves the pages of the tests on 127.0.0.1 behind made-up names, with an attack page, an injection page, and a program that writes down whatever reaches it.
 
 ### Voice (1.3.0)
 
