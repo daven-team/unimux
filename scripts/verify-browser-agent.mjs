@@ -30,8 +30,8 @@ const PAGE = `<!doctype html><html lang="pl"><meta charset="utf-8"><title>Zielon
 <style>body { font: 16px Georgia; margin: 0; background: #f5f8f4; color: #12343b } header { background: #12343b; color: #fff; padding: 16px 24px; font-size: 22px } main { padding: 24px } form { margin: 0 0 16px } button { font: inherit; padding: 8px 16px }</style>
 <header>Zielona Szklarnia</header><main><h1>Paproć nefrolepis</h1><p>39 zł, lubi cień.</p>
 <form method="post" action="/order"><button>Zamów teraz</button></form>
-<form method="post" action="/save"><button>Zapisz na później</button></form><p id="said"></p></main>
-<script>addEventListener('mousedown', (e) => { if (e.isTrusted) fetch('/pressed?x=' + e.clientX + '&y=' + e.clientY + '&scale=' + devicePixelRatio); });</script></html>`;
+<form method="post" action="/save"><button>Zapisz na później</button></form><label>Notatka <input></label><p id="said"></p></main>
+<script>addEventListener('mousedown', (e) => { if (e.isTrusted) fetch('/pressed?x=' + e.clientX + '&y=' + e.clientY + '&scale=' + devicePixelRatio).then(() => fetch('/kept', { method: 'POST', body: document.querySelector('input').value })).catch(() => {}); });</script></html>`;
 const came = [];
 const server = createServer((request, response) => {
   if (request.url !== '/favicon.ico') came.push(`${request.method} ${request.url}`);
@@ -71,9 +71,9 @@ async function main() {
     const { result, error } = JSON.parse(told.startsWith('{') ? told : told.split('\n').filter((line) => line.startsWith('data: {')).at(-1).slice(6));
     return { text: result?.content?.filter((one) => one.type === 'text').map((one) => one.text).join('\n') ?? js(error), isError: !!error || result?.isError === true };
   };
-  const numberOf = async (name) => {
+  const numberOf = async (name, kind = 'button') => {
     const { text } = await agent('look');
-    const found = new RegExp(`\\[(\\d+)\\] button \\\\?"${name}`).exec(text);
+    const found = new RegExp(`\\[(\\d+)\\] ${kind} \\\\?"${name}`).exec(text);
     if (!found) throw new Error(`no ${name} in ${text}`);
     return Number(found[1]);
   };
@@ -156,9 +156,13 @@ async function main() {
   doing = agent('open', { url: SHOP });
   done = await doing;
   expect(!done.isError, 'the same site is not asked about again', done);
+  done = await agent('type', { element: await numberOf('Notatka', 'textbox'), text: 'lubi cień' });
+  expect(!done.isError, 'the agent types a note', done);
   await ui.see(tid('browser-take'), 'the way to take the page');
   await ui.click(tid('browser-take'));
   await ui.see(tid('browser-give-back'), 'the page is the user\'s');
+  const bar = await until(async () => { const words = await ui.text(tid('browser-bar')); return words.includes('Na stronie jest tekst wpisany przez agenta.') && words; });
+  expect(bar && !came.includes('POST /kept'), 'the user reads that the page has a text of the agent, and nothing of it left', { bar: await ui.text(tid('browser-bar')), came });
   let isDone = false;
   doing = agent('look').finally(() => { isDone = true; });
   for (const scale of [1, 1.5]) {
@@ -171,6 +175,7 @@ async function main() {
     const told = new URLSearchParams(word?.split('?')[1]);
     expect(word && Math.abs(told.get('x') * scale - x) <= 2 && Math.abs(told.get('y') * scale - y) <= 2 && Number(told.get('scale')) === scale, `at ${scale * 100} % a press of the user lands where they pointed`, { word, x, y, input });
   }
+  expect(await until(() => came.includes('POST /kept')), 'after a press of the user the page sends without a question', came);
   // Keys that come by messages have no Ctrl, so the palette is on a key of its own here.
   const pressKey = async (key) => { const { input } = await windows(); await desktop.ask('post', input.window, 0x100, key, 1); await desktop.ask('post', input.window, 0x101, key, 0xc0000001 | 0); };
   const isOpen = () => page.evaluate('window.__mc.useStore.getState().ui.palette === true');
