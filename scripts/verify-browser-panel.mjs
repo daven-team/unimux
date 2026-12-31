@@ -94,6 +94,15 @@ async function main() {
       await plays(where, 'a menu opens over it', () => ui.click(tid('right-panel-more')));
       await plays(where, 'the menu closes', () => ui.press('Escape', 27));
       await plays(where, 'the agent takes it', () => show({ holder: 'agent', step: STEPS[2] }));
+      // The click goes through the page to its place in the window, and the user goes on writing where they were.
+      const start = await page.evaluate(`(() => { const box = document.querySelector(${js(tid('chat-composer'))}); (box.matches('textarea, [contenteditable]') ? box : box.querySelector('textarea, [contenteditable]')).focus(); return box.contains(document.activeElement); })()`);
+      const middle = await boxOf('browser-page');
+      await mouse('mouseMoved', middle.x + middle.width / 2, middle.y + middle.height / 2);
+      await mouse('mousePressed', middle.x + middle.width / 2, middle.y + middle.height / 2, 1);
+      await mouse('mouseReleased', middle.x + middle.width / 2, middle.y + middle.height / 2);
+      await sleep(150);
+      const after = await page.evaluate(`({ isFlashing: getComputedStyle(document.querySelector(${js(tid('browser-take'))}).parentElement).outlineStyle !== 'none', isWriting: document.querySelector(${js(tid('chat-composer'))}).contains(document.activeElement), on: document.activeElement.dataset.testid })`);
+      expect(start && after.isFlashing && after.isWriting, `${where}: a click on the page of the agent flashes "Przejmij" and leaves the message field its focus ${js(after)}`);
       await plays(where, 'the bar goes', () => show({ holder: 'nobody', step: undefined }));
       await plays(where, 'a dialog opens', async () => { await ui.click(tid('right-panel-more')); await ui.see(tid('browser-menu-steps'), 'the menu'); await ui.click(tid('browser-menu-steps')); }, { isLive: false });
       await plays(where, 'the dialog closes', () => ui.press('Escape', 27));
