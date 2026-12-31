@@ -1,5 +1,5 @@
 // How full a chat is, summing it up and starting a new one, in the real app with the four fake agents: the ring and its card,
-// "Kompaktuj" and /compact however they end, a chat that sleeps after a restart, "Nowy czat" and the small chat.
+// "Kompaktuj" and /compact however they end, a chat that sleeps after a restart, "Zacznij od nowa" and the small chat.
 //
 //   npm run build:check
 //   node scripts/verify-context.mjs
@@ -56,7 +56,7 @@ async function main() {
       if (isRight !== true) return isRight;
       await openCard();
       const text = plain(await ui.text(tid('chat-context-card')));
-      const wanted = `KontekstZapełniono ${percent}%${numbers}${point === null ? '' : `Kontekst jest kompaktowany automatycznie przy ${point}%.`}KompaktujNowy czat`;
+      const wanted = `KontekstZapełniono ${percent}%${numbers}${point === null ? '' : `Kontekst jest kompaktowany automatycznie przy ${point}%.`}KompaktujZacznij od nowa`;
       if (text !== wanted) return same(text, wanted);
       if (await app.focused() !== 'chat-context-compact') return `the focus is at ${await app.focused()}`;
       // The mark on the bar stands at the same place.

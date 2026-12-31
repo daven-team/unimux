@@ -183,8 +183,13 @@ export function uiOf(page) {
     async openThread(thread, agent = 'builtin-claude') {
       const own = tid(`thread-item-${thread}`);
       await ui.see(`${own}, ${tid(`agent-item-${agent}`)}`, 'the agent in the list');
-      if (!(await ui.has(own)) && await ui.has(tid('thread-older-toggle'))) await ui.click(tid('thread-older-toggle'));
-      if (!(await ui.has(own))) await ui.click(tid(`agent-item-${agent}`));
+      if (!(await ui.has(own))) {
+        await ui.click(tid(`agent-item-${agent}`));
+        await sleep(300);
+        // Only the agent in front has the line of its quiet threads.
+        const isMain = await page.evaluate(`document.querySelector('[data-testid="chat-view"]')?.dataset.threadId === ${js(thread)}`);
+        if (!isMain && !(await ui.has(own)) && await ui.has(tid('thread-older-toggle'))) await ui.click(tid('thread-older-toggle'));
+      }
       if (await ui.has(own)) await ui.click(own);
       await ui.shown(thread);
     },

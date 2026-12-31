@@ -316,8 +316,12 @@ export async function openThread(app, id, agent = 'builtin-claude') {
     await app.click(tid('needs-more'));
     await sleep(200);
   }
-  if (!(await app.evaluate(has(row))) && await app.evaluate(has(tid('thread-older-toggle')))) await app.click(tid('thread-older-toggle'));
-  if (!(await app.evaluate(has(row)))) await app.click(agentRow);
+  if (!(await app.evaluate(has(row)))) {
+    await app.click(agentRow);
+    await sleep(300);
+    const isMain = await app.evaluate(`${q('[data-testid="chat-view"]')}?.dataset.threadId === ${js(id)}`);
+    if (!isMain && !(await app.evaluate(has(row))) && await app.evaluate(has(tid('thread-older-toggle')))) await app.click(tid('thread-older-toggle'));
+  }
   if (await app.evaluate(has(row))) await app.click(row);
   await app.until(`${has(tidStart(`chat-row-${id}`))}`, 'the messages');
   await app.parkMouse();
