@@ -13,10 +13,10 @@ use std::time::{Duration, Instant};
 use parking_lot::{Condvar, Mutex};
 use serde_json::json;
 use unimux_pty::batch::{MAX_IN_FLIGHT_SMALL, Transport};
-use unimux_pty::engine::PtyEngine;
+use unimux_pty::engine::{ExternalTerm, PtyEngine};
 use unimux_pty::flow::{FLUSH_NOW_BYTES, HIGH_WATER};
 use unimux_pty::frame::{self, KIND_DATA, KIND_EXIT, KIND_REPLAY, KIND_RESET};
-use unimux_pty::manager::SpawnRequest;
+use unimux_pty::manager::{DoneFlag, KillWait, SpawnRequest};
 use unimux_pty::shell::{Launch, ShellKind};
 
 #[cfg(windows)]
@@ -292,6 +292,38 @@ fn a_terminal_routed_to_a_detached_window_goes_there_only() {
     assert!(sizes.iter().all(|s| s.cols != 33));
     assert_eq!(sizes.last().map(|s| (s.cols, s.rows)), Some((44, 9)));
     engine.kill_all(Duration::from_secs(5));
+}
+
+/// A page that could not keep all the output of a terminal it had not opened yet asks for the tail instead.
+#[test]
+fn a_page_gets_the_tail_of_its_own_terminal_when_it_asks() {
+    struct Nothing;
+    impl ExternalTerm for Nothing {
+        fn write(&self, _: &[u8]) {}
+        fn resize(&self, _: u16, _: u16) {}
+        fn pause(&self) {}
+        fn resume(&self) {}
+        fn kill(&self) -> KillWait {
+            KillWait::flag(DoneFlag::new())
+        }
+    }
+    let replays = |page: &Page| page.log.lock().got.iter().filter(|g| matches!(g, Got::Replay(..))).count();
+    let engine = PtyEngine::new();
+    let (main, detached) = (Page::new(false), Page::new(false));
+    engine.attach("main", main.clone());
+    engine.attach("detached-x", detached.clone());
+    let term = engine.open_external("r", 80, 24, Arc::new(Nothing));
+    term.push(b"\x1b[?1000h\x1b[?1006hhello");
+    assert!(main.wait(Duration::from_secs(5), |l| !bytes_in(l, "r").is_empty()));
+    // Another window speaks only for its own terminals.
+    engine.post("detached-x", &json!({ "t": "replay", "id": "r" }));
+    engine.post("main", &json!({ "t": "replay", "id": "r" }));
+    assert!(main.wait(Duration::from_secs(5), |l| l.got.iter().any(|g| matches!(g, Got::Replay(..)))));
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!((replays(&main), replays(&detached)), (1, 0));
+    let log = main.log.lock();
+    let Some(Got::Replay(id, data, _)) = log.got.iter().find(|g| matches!(g, Got::Replay(..))) else { unreachable!() };
+    assert_eq!((id.as_str(), data.as_slice()), ("r", b"\x1b[?1000h\x1b[?1006hhello".as_slice()));
 }
 
 #[test]
