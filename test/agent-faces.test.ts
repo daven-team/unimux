@@ -15,6 +15,7 @@ import { providerColor } from '../src/renderer/src/theme/tokens';
 // @ts-expect-error plain ESM script without types
 import { contrastRatio } from '../scripts/tokens-lib.mjs';
 import { axeViolations, mount, press, type Mounted } from './helpers/dom';
+import { loadInOrder } from './helpers/load';
 
 /** How far apart two colours are, of 441 at most. The closest two, orange and amber, were told apart by eye at 18 px. */
 const apart = (one: string, other: string): number => {
@@ -116,7 +117,7 @@ const load = (path: string) => import(/* @vite-ignore */ `${base}${path}`);
 let avatar: any; let directory: any; let picker: any;
 beforeAll(async () => {
   vi.stubGlobal('mc', new Proxy({ platform: 'win32', on: () => () => undefined }, { get: (target: Record<string, unknown>, key: string) => target[key] ?? (() => new Promise(() => undefined)) }));
-  [avatar, directory, picker] = await Promise.all(['agent/AgentAvatar', 'agent/agentDirectory', 'catalog/FacePicker'].map(load));
+  [avatar, directory, picker] = await loadInOrder(load, ['agent/AgentAvatar', 'agent/agentDirectory', 'catalog/FacePicker']);
 }, 60000);
 let mounted: Mounted | null = null;
 afterEach(async () => { await mounted?.unmount(); mounted = null; });

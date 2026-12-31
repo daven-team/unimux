@@ -3,6 +3,8 @@
 
 /// `{count}`: the live session limit.
 pub const CAP_REACHED: &str = "Pracuje już tyle czatów, ile może naraz ({count}). Zatrzymaj któryś albo poczekaj, aż skończy.";
+/// What stands under the quoted answer of a thread that goes to the main chat.
+pub const PASSED_ON: &str = "Wynik wątku „{title}”. Działaj dalej na jego podstawie.";
 pub const CAP_STOPPED: &str = "Sesja zatrzymana, aby zwolnić miejsce. Następna wiadomość ją wznowi.";
 /// `{minutes}`: the idle limit.
 pub const IDLE_STOPPED: &str = "Sesja zatrzymana po {minutes} min bezczynności. Następna wiadomość ją wznowi.";
@@ -61,6 +63,12 @@ pub const NO_APPROVALS: &str = "{provider} nie pyta o zgodę: ten czat działa z
 pub const PROJECT_AGENT_ASKS_NOBODY: &str = "Ten agent pochodzi z plików projektu, a jego dostawca nie pyta o zgodę, więc miałby pełny dostęp. Jeśli mu ufasz, zduplikuj go do swoich agentów i uruchom kopię.";
 /// The permission prompts of this provider go through the unimux MCP server, which did not run when the session started.
 pub const CANNOT_ASK: &str = "Nie mogę teraz zapytać Cię o zgodę, więc odrzucam wszystko, co jej wymaga. Spróbuj w nowym czacie.";
+
+/// This and the next two in `src/shared/messageMenuMessages.ts`.
+pub const DELETE_LATER: &str = "Agent jeszcze pracuje w tym czacie. Usuń wiadomość, gdy skończy.";
+pub const MESSAGE_GONE: &str = "Tej wiadomości nie ma już w czacie.";
+/// The 50 is `marks::MAX_PINS`.
+pub const TOO_MANY_PINS: &str = "W tym czacie jest już 50 przypiętych wiadomości. Odepnij którąś, aby przypiąć następną.";
 
 /// `{path}`: a worktree of an archived thread, in `src/shared/orchestrationMessages.ts`.
 pub const WORKTREE_KEPT: &str = "Kopia plików {path} ma niezapisane lub niescalone zmiany, więc zostaje.";

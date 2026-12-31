@@ -1,0 +1,7 @@
+/* The dialog "Przebieg": the turn in one line, the search and the steps (ui/Timeline). */
+.chat-trace__view { display: flex; flex-direction: column; gap: var(--space-5); min-height: 0; }
+.chat-trace__facts { margin: 0; color: var(--text-secondary); font-size: var(--text-md); font-variant-numeric: tabular-nums; }
+.chat-trace__tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); }
+.chat-trace__search { flex: 1 1 200px; }
+.chat-trace__steps { max-height: min(560px, 100vh - 250px); }
+.chat-trace__failed { color: var(--status-danger); font-weight: var(--weight-medium); }

@@ -253,7 +253,7 @@ export function FirstSendRequest({ agentRef, provider, composerKey, hasMessage =
 /** A chat without messages: who it is with, and from the moment the first message is sent the message. */
 export function ChatStart(props: ChatWelcomeProps) {
   const { sending } = useComposerContent(props.composerKey);
-  if (!sending) return <div className="chat-view__blank ui-scroll-edges"><ChatWelcome {...props} /></div>;
+  if (!sending) return <div className="chat-view__blank ui-scroll-edges" data-testid="chat-blank"><ChatWelcome {...props} /></div>;
   return (
     <>
       <div className="chat-first"><div className="chat-first__row"><WaitingMessage id={props.composerKey} message={sending} /></div></div>

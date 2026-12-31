@@ -1,15 +1,18 @@
 // What is left on the AI accounts of a provider: the same rows, words and buttons in the card of a limit ring
 // (shell/UsageHoverCard.tsx) and at the top of the Usage page. Every number says how much is left; `usedPercent` never shows.
 import { useId, useState, type ReactNode } from 'react';
+import { groupCandidates } from '../../../shared/accountGroupState';
+import { groupKeys } from '../../../shared/accountGroups';
 import { switchOfferText } from '../../../shared/autoSwitch';
 import type { MessageKey } from '../../../shared/i18n';
 import type { ProviderId } from '../../../shared/providers';
 import { PROVIDER_REGISTRY } from '../../../shared/providers.gen';
 import { cardState, effectivePercent, formatAge, formatDuration, limitWindowsOf, loginEndNotice, orgTag, percentLeft, planName, unpaidSubscription, usageErrorKind, windowUnknown, type ExtraUsage, type LimitWindow, type ProviderUsage, type UsageWindowKind } from '../../../shared/usage';
 import { cswapNoteText, noticeText, setAsideText, usageErrorKey } from '../../../shared/usageMessages';
-import { accountLeft, type RingModel } from '../../../shared/usageRings';
+import { accountLeft, isOldReading, paceLeft, type RingModel } from '../../../shared/usageRings';
 import { ProviderIcon } from '../components/ProviderIcons';
 import { useI18n } from '../i18n';
+import { useStore } from '../store';
 import { ACCOUNT_NAMES, openAuth, type AccountActions } from '../shell/usageActions';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
@@ -47,6 +50,11 @@ const KIND_LABEL: Record<UsageWindowKind, MessageKey> = {
   '5h': '5 godzin', '7d': '7 dni', '7d-opus': '7 dni (Opus)', '7d-sonnet': '7 dni (Sonnet)', daily: 'Dziennie', monthly: 'Miesięcznie', credits: 'Kredyty',
 };
 
+type Tr = ReturnType<typeof useI18n>['tr'];
+
+/** The name of a limit: the one a session gave it, else the one of its kind. */
+export const windowName = (w: { kind: UsageWindowKind; label?: string }, tr: Tr): string => w.label ?? tr(KIND_LABEL[w.kind]);
+
 /** The product name of a provider (the registry's), else its id. */
 export const providerName = (id: ProviderId): string => PROVIDER_REGISTRY.find((d) => d.id === id)?.displayName ?? id;
 
@@ -77,6 +85,7 @@ export function ProviderLimits({ ring, reported, place, tools, ...shared }: Prov
   return (
     <section className="shell-usage-provider" data-place={place} aria-label={providerName(provider)}>
       <ProviderNotices provider={provider} actions={actions} onAway={onAway} />
+      <GroupLine provider={provider} cards={cards} inUse={isAccount ? actions.usage.switchGroups?.[provider] : undefined} now={now} />
       {first && <Account {...shared} usage={first} cards={cards} place={place} isFirst tools={tools} />}
       {cards.filter((u) => u !== first).map((usage) => <Account key={usage.accountId} {...shared} usage={usage} cards={cards} place={place} />)}
       {(windows.length > 0 || !first) && (
@@ -92,6 +101,22 @@ export function ProviderLimits({ ring, reported, place, tools, ...shared }: Prov
         </div>
       )}
     </section>
+  );
+}
+
+/** 1.3.1: the group of accounts in use, and the account that comes after this one. */
+function GroupLine({ provider, cards, inUse, now }: { provider: ProviderId; cards: ProviderUsage[]; inUse: string | undefined; now: number }) {
+  const { tr } = useI18n();
+  const settings = useStore((st) => st.s.settings.accountSwitch);
+  const group = inUse === undefined ? undefined : settings.groups?.find(({ id }) => id === inUse);
+  if (!group) return null;
+  const next = groupCandidates(cards, group, settings, now)[0];
+  const text = next ? tr('Grupa {group}, następne konto: {name}', { group: group.name, name: next.email || providerName(provider) })
+    : tr(groupKeys(group).length > 1 ? 'Grupa {group}, żadne inne konto nie może teraz przejąć pracy' : 'Grupa kont: {group}', { group: group.name });
+  return (
+    <div className="shell-usage-state" data-testid={`usage-group-${provider}`}>
+      <span className="shell-usage-note">{text}</span>
+    </div>
   );
 }
 
@@ -177,24 +202,35 @@ function ProviderNotices({ provider, actions, onAway }: { provider: ProviderId; 
   );
 }
 
-/** One limit: what is left of it in words and as a bar in the colours of the rings; `left` is null while it is not known. */
-function LeftRow({ label, left, title, children }: { label: string; left: number | null; title?: string; children?: ReactNode }) {
+/** What the line on a bar says: what would be left now at an even pace, and how far from it the user is. */
+function paceText(shown: number, pace: number, tr: Tr): string {
+  const spare = shown - pace;
+  if (spare === 0) return tr('Równe tempo: zostałoby teraz {percent}%. Tyle właśnie masz.', { percent: pace });
+  return spare > 0 ? tr('Równe tempo: zostałoby teraz {percent}%. Masz {spare}% zapasu.', { percent: pace, spare })
+    : tr('Równe tempo: zostałoby teraz {percent}%. Zużywasz szybciej o {over}%.', { percent: pace, over: -spare });
+}
+
+/** One limit: what is left of it in words and as a bar in the colours of the rings; `left` is null while it is not known. `pace` puts the line of an even pace on the bar. */
+function LeftRow({ label, left, pace = null, title, children }: { label: string; left: number | null; pace?: number | null; title?: string; children?: ReactNode }) {
   const { tr } = useI18n();
-  const words = left === null ? '?' : tr('Zostało {percent}%', { percent: percentLeft(100 - left) });
+  const shown = left === null ? null : percentLeft(100 - left);
+  const words = shown === null ? '?' : tr('Zostało {percent}%', { percent: shown });
+  const paceWords = shown === null || pace === null ? undefined : paceText(shown, pace, tr);
   const tone = autoTone(left);
   return (
-    <div className="shell-usage-row">
+    <div className="shell-usage-row" title={paceWords}>
       <div className="shell-usage-words">
         <span className="shell-usage-left" title={title}>{words}</span>
         <span className="shell-usage-label">{label}</span>
         {children}
       </div>
-      <Meter value={left ?? 0} tone={tone === 'neutral' ? 'ok' : tone} size="sm" label={label} aria-valuetext={left === null ? title ?? '?' : words} />
+      <Meter value={left ?? 0} tone={tone === 'neutral' ? 'ok' : tone} size="sm" label={label} pace={paceWords === undefined ? undefined : pace ?? undefined}
+        aria-valuetext={left === null ? title ?? '?' : paceWords === undefined ? words : `${words}. ${paceWords}`} />
     </div>
   );
 }
 
-function WindowRow({ window: w, now, isUnknown }: { window: LimitWindow; now: number; isUnknown: boolean }) {
+function WindowRow({ window: w, now, isUnknown, isOld = false }: { window: LimitWindow; now: number; isUnknown: boolean; isOld?: boolean }) {
   const { tr, language } = useI18n();
   const isKnown = !isUnknown && Number.isFinite(w.usedPercent);
   const isAhead = w.resetsAt * 1000 > now;
@@ -203,7 +239,7 @@ function WindowRow({ window: w, now, isUnknown }: { window: LimitWindow; now: nu
     ? at.toLocaleTimeString(language, { hour: '2-digit', minute: '2-digit' })
     : at.toLocaleString(language, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   return (
-    <LeftRow label={w.label ?? tr(KIND_LABEL[w.kind])} title={isKnown ? undefined : tr(UNKNOWN_NOTE)}
+    <LeftRow label={windowName(w, tr)} pace={isOld ? null : paceLeft(w, now)} title={isKnown ? undefined : tr(UNKNOWN_NOTE)}
       left={isKnown ? 100 - effectivePercent({ id: w.kind, usedPercent: w.usedPercent, resetsAt: w.resetsAt }, now) : null}>
       {isAhead && <span className="shell-usage-reset" title={tr('reset {time}', { time: clock })}>{tr('reset za {time}', { time: formatDuration(w.resetsAt - now / 1000) })}</span>}
     </LeftRow>
@@ -272,7 +308,7 @@ function Account({ usage, cards, actions, now, place, tools, isFirst = false, on
 
   // Numbers that were not read just now say how old they are, also in the one line; why is the tooltip.
   const hasNumbers = !isSignedOut && (state === 'ok' || state === 'stale');
-  const isOld = hasNumbers && (state === 'stale' || usage.source === 'log');
+  const isOld = hasNumbers && isOldReading(usage);
   const age = formatAge(now - usage.fetchedAt);
   const oldNote = isOld && (
     <span data-testid="usage-note" className="shell-usage-age"
@@ -308,7 +344,7 @@ function Account({ usage, cards, actions, now, place, tools, isFirst = false, on
     // Whose copy this is (another program's, an outside switch) is only a tooltip: a card with valid limits looks like every other one.
     body = (
       <div className="shell-usage-windows" title={isOld ? undefined : heldTitle}>
-        {limitWindowsOf(usage).map((w) => <WindowRow key={w.kind} window={w} now={now} isUnknown={windowUnknown(usage, { id: w.kind, usedPercent: w.usedPercent, resetsAt: w.resetsAt }, now)} />)}
+        {limitWindowsOf(usage).map((w) => <WindowRow key={w.kind} window={w} now={now} isOld={isOld} isUnknown={windowUnknown(usage, { id: w.kind, usedPercent: w.usedPercent, resetsAt: w.resetsAt }, now)} />)}
         {usage.extra && <ExtraRows extra={usage.extra} />}
       </div>
     );

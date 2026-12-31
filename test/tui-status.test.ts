@@ -9,6 +9,15 @@ describe('provider TUI heuristics', () => {
     expect(tuiActivity('\x1b[2;1H⠋ Thinking', true)).toBe('work');
     expect(tuiActivity('Reading src/app.ts', false)).toBe('work');
   });
+  it('ends a string without an end at the next sequence, however many there are', () => {
+    expect(tuiActivity('\x1b]0;a title\x07\x1bP1$r0m\x1b\\\x1b]8;;http://x\x1b\\', false)).toBe('noise');
+    expect(tuiActivity('\x1b]0;cut\x1b[2K\x1bPcut\x1b[2K', false)).toBe('noise');
+    for (const open of ['\x1b]0;a', '\x1bPa']) {
+      const start = performance.now();
+      tuiActivity(open.repeat(30_000), false);
+      expect(performance.now() - start).toBeLessThan(500);
+    }
+  });
   it('reads busy titles', () => {
     expect(titleBusy('⠙ gemini')).toBe(true);
     expect(titleBusy('Qwen - working')).toBe(true);

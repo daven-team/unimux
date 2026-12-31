@@ -27,8 +27,12 @@ export type HoverCardProps = CommonProps & {
   openDelay?: number;
   /** Milliseconds from the pointer leaving the trigger and the card to closing (80). */
   closeDelay?: number;
-  /** While true, the pointer or the focus leaving does not close the card (a menu opened from inside it is on screen). */
+  /** While true, the pointer or the focus leaving does not close the card (it was clicked open, or a menu opened from inside it is on screen). */
   hold?: boolean;
+  /** While true, the pointer or the focus on the trigger does not open the card (another one stands in its place). */
+  quiet?: boolean;
+  /** Esc, a press outside or the handle closed the card; not the pointer or the focus leaving it. */
+  onClose?: () => void;
   handle?: Ref<HoverCardHandle>;
 };
 
@@ -55,7 +59,7 @@ function setRef<T>(ref: Ref<T> | undefined, value: T | null): void {
   else if (ref) (ref as { current: T | null }).current = value;
 }
 
-export function HoverCard({ trigger, content, placement = 'bottom-start', openDelay = 250, closeDelay = 80, hold = false, handle, testId, className }: HoverCardProps) {
+export function HoverCard({ trigger, content, placement = 'bottom-start', openDelay = 250, closeDelay = 80, hold = false, quiet = false, onClose, handle, testId, className }: HoverCardProps) {
   const id = useId();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [open, setOpen] = useState(false);
@@ -85,6 +89,7 @@ export function HoverCard({ trigger, content, placement = 'bottom-start', openDe
       returning.current = false;
     }
     setOpen(false);
+    onClose?.();
   };
   useImperativeHandle(handle, () => ({ open: () => { cancel(); setOpen(true); }, close }));
   // What held the card is gone: it closes like after a leave, unless the pointer or the focus is back on it by then.
@@ -103,9 +108,9 @@ export function HoverCard({ trigger, content, placement = 'bottom-start', openDe
 
   const merged: TriggerProps = {
     ref: triggerRef,
-    onPointerEnter: (e) => { props.onPointerEnter?.(e); over.current = true; if (open) cancel(); else later(true, openDelay); },
+    onPointerEnter: (e) => { props.onPointerEnter?.(e); over.current = true; if (open) cancel(); else if (!quiet) later(true, openDelay); },
     onPointerLeave: (e) => { props.onPointerLeave?.(e); over.current = false; if (open) leave(); else cancel(); },
-    onFocus: (e) => { props.onFocus?.(e); if (!returning.current && keyboardFocus(e.currentTarget)) { cancel(); setOpen(true); } },
+    onFocus: (e) => { props.onFocus?.(e); if (!quiet && !returning.current && keyboardFocus(e.currentTarget)) { cancel(); setOpen(true); } },
     onBlur: (e) => {
       props.onBlur?.(e);
       // Focus moving into the card keeps it open.

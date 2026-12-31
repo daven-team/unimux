@@ -26,7 +26,7 @@ export const SCRIPTS = [
   { file: 'verify-cli-contract.mjs', gate: true },
   { file: 'verify-team-start.mjs', gate: true },
   // verify-*.mjs (verify-workspace-ui.mjs is a module: capture-readme.mjs --verify runs it)
-  ...['accounts-ui', 'agent-close', 'agent-defs', 'agent-prompt', 'auto-switch-ui', 'conv-export', 'conv-search', 'dashboard', 'dashboard-html', 'db-core', 'db-mysql-ui', 'db-pg-ui',
+  ...['account-groups-ui', 'accounts-ui', 'agent-close', 'agent-defs', 'agent-prompt', 'auto-switch-ui', 'conv-export', 'conv-search', 'dashboard', 'dashboard-html', 'db-core', 'db-mysql-ui', 'db-pg-ui',
     'db-redis-ui', 'db-redis', 'db-sqlite-ui', 'dead-login-ui', 'detach-db', 'file-drop', 'first-login-ui', 'git-layout', 'grid-tabs', 'grid-templates',
     'layout-ui', 'library', 'limits-rings', 'limits-ui', 'look', 'mcp-app', 'mcp-app-tools', 'mcp-cli', 'mcp-servers', 'mcp-team', 'mode-switch', 'notify-actions', 'prompt-queue', 'providers-page', 'rail-pins', 'safety-ui', 'settings-search', 'sftp-edit', 'sftp-path',
     'sftp-ui', 'sidebar-anchor', 'skills', 'ssh-bar', 'ssh-paths', 'ssh-ui', 'start-screen', 'status-ui', 'team-panel', 'team-stuck', 'threads-board', 'tree-ui',
@@ -39,6 +39,10 @@ export const SCRIPTS = [
   { file: 'verify-tauri-monitor.mjs', only: 'tauri', windowsOnly: true },
   // The program in a terminal sees its xterm's size after every kind of layout change, and a renderer change resizes nothing.
   { file: 'verify-term-size.mjs', only: 'tauri', windowsOnly: true },
+  // The mouse, what is copied and pasted, and the search, with a program that takes the mouse like the agents do.
+  { file: 'verify-term-mouse.mjs', only: 'tauri', windowsOnly: true, timeout: 5 },
+  // A file named in a terminal, the way back to its end, one large cell, the line about a cell, own prompts and long commands.
+  { file: 'verify-cell-tools.mjs', only: 'tauri', windowsOnly: true, timeout: 5 },
   // An outside close (WM_CLOSE, CloseMainWindow, taskkill without /F) of the process this script started.
   { file: 'verify-wm-close.mjs', only: 'tauri', windowsOnly: true },
   // The app without its window: the icon, the start with the system and a browser process that ends (nothing of it reaches the system).
@@ -71,6 +75,8 @@ export const SCRIPTS = [
   { file: 'verify-first-steps.mjs', only: 'tauri', windowsOnly: true, timeout: 5 },
   // What the eye of the user meets first: the row of the composer at three sizes, the head of a chat, a dialog over the title bar.
   { file: 'verify-composer-look.mjs', only: 'tauri', windowsOnly: true, timeout: 5 },
+  // The panel of the browser beside a chat against a browser that is a picture: where the page lies in every frame.
+  { file: 'verify-browser-panel.mjs', only: 'tauri', windowsOnly: true, timeout: 10 },
   // The island with real chats and a cell: what it asks, what it takes for an answer, and the notifications beside it.
   { file: 'verify-desk-island.mjs', only: 'tauri', windowsOnly: true, timeout: 10 },
   // The dock with real chats, as the user meets it.

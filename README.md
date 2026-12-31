@@ -152,7 +152,7 @@ The island and the dock never take the keyboard from the program you work in, an
 
 ### Limits, usage and cost
 
-- **Limit rings**: the left rail has a ring for each provider that tells its limits. It shows the limit with the least left. Point at a ring for every account, every limit and the time of each reset. It also says when a sign-in expired, or a subscription ended or is unpaid.
+- **Limit rings**: the left rail has two rings for each provider that tells its limits: the outer one is what is left of the 7 days, the inner one of the 5 hours. Point at them, or click to keep the card open, for every account, every limit and the time of each reset. A thin line on every bar shows an even pace. It also says when a sign-in expired, or a subscription ended or is unpaid.
 - **Several accounts**: on Windows you can save several Claude accounts and choose the one Claude Code uses; several Codex accounts work on Windows and macOS.
 - **Switcher**: turn it on, and when little is left of the 5-hour or weekly limit (5% and 2% by default) it moves Claude Code to the saved account with the most room, or the one whose weekly limit resets soonest, right away or after you confirm. It comes back to your primary account after its reset, and sessions stopped by the account change are continued for you. It can switch Codex accounts too.
 - **Limit warnings**: a notification when less than a share you choose is left, and optionally when a limit is available again.

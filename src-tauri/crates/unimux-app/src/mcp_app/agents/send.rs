@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 use unimux_chat::caps::{MESSAGES_PER_DAY, MESSAGES_PER_MINUTE, RefuseReason};
+use unimux_chat::mains::main_chat_in;
 use unimux_chat::talk::{MAX_CHAIN, Owed, OwedState, message_text};
 use unimux_chat::{ChatError, ChatService, ChatThread, ThreadId};
 use unimux_core::time::now_ms;
@@ -48,8 +49,8 @@ fn thread_of_caller(bridge: &AppBridge, caller: &Caller) -> Option<(Arc<ChatServ
     Some((chat, thread))
 }
 
-/// The chat of `agent` that a message goes to: the one that the caller works for or talked to last, else the newest open one of
-/// the project. Not the copy that another agent started for work of its own, nor one that a routine, a workflow or a group made or
+/// The chat of `agent` that a message goes to: the one that the caller works for or talked to last, else its main chat in the
+/// project, else the newest open one there that agents began: a thread of the user is about something else. Not the copy that another agent started for work of its own, nor one that a routine, a workflow or a group made or
 /// that works in another folder. `None`: the agent gets a new one.
 pub(super) async fn receiver(
     bridge: &AppBridge,
@@ -62,7 +63,9 @@ pub(super) async fn receiver(
     }
     let is_open = |t: &ChatThread| !t.archived && t.automation.is_none() && t.channel_id.is_none();
     let is_it = |t: &ChatThread| t.agent_ref == agent && is_open(t) && t.id.0 != caller.id;
-    let chats: Vec<ChatThread> = threads(bridge, Some(project)).await.into_iter().filter(is_it).collect();
+    let mut chats: Vec<ChatThread> = threads(bridge, Some(project)).await.into_iter().filter(is_it).collect();
+    let main = main_chat_in(&chats, agent, project).map(|main| main.id.clone());
+    chats.sort_by_key(|t| Some(&t.id) != main.as_ref());
     let talk = thread_of_caller(bridge, caller).map(|(_, thread)| thread.talk).unwrap_or_default();
     for known in talk.likely().filter_map(|id| chats.iter().find(|t| t.id == *id)) {
         if is_in_project(bridge, project, &known.cwd).await {
@@ -71,7 +74,8 @@ pub(super) async fn receiver(
         }
     }
     let is_copy = |t: &ChatThread| t.worktree.is_some() && t.spawn.is_some() && !t.user_wrote;
-    for chat in chats.into_iter().filter(|t| !is_copy(t) && !t.is_kept_for_the_user()) {
+    let takes_others = |t: &ChatThread| t.is_main || t.spawn.is_some();
+    for chat in chats.into_iter().filter(|t| takes_others(t) && !is_copy(t) && !t.is_kept_for_the_user()) {
         if is_in_project(bridge, project, &chat.cwd).await {
             return Ok(Some(chat));
         }

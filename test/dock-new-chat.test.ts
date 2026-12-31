@@ -3,6 +3,7 @@
 import { act } from 'react';
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { mount, type Mounted } from './helpers/dom';
+import { loadInOrder } from './helpers/load';
 
 vi.mock('../src/renderer/src/terminals/TerminalManager', () => ({ terminals: new Proxy({}, { get: () => () => ({ cols: 80, rows: 24 }) }) }));
 
@@ -32,7 +33,8 @@ beforeAll(async () => {
   toasts = await load('ui/Toast');
   ({ Sidebar } = await load('components/Sidebar'));
   ({ openNotice } = await load('openNotice'));
-  await Promise.all([load('agent/AgentList'), load('agent/newChatMenu'), (await load('features')).loadFeatures()]);
+  await (await load('features')).loadFeatures();
+  await loadInOrder(load, ['agent/AgentList', 'agent/newChatMenu']);
 }, 120_000);
 
 const q = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`);

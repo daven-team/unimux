@@ -1,4 +1,4 @@
-// The voice in the real app (Windows) with stand-ins for the models: the first download, dictation, a spoken conversation on hold
+// The voice in the real app (Windows) with stand-ins for the models: the first download, dictation, an answer read aloud, a spoken conversation on hold
 // and on continuous mode, where its bar stands on every page, the settings and the small chat. The engine hears one text in every
 // speech and says a tone, the microphone is a tone of this script, and the app is mute. No model, no network, no microphone.
 //
@@ -222,7 +222,8 @@ async function firstSteps({ ui }, voice) {
   await voice.speak();
   await voice.click('voice-insert');
   await voice.dictation(null);
-  same(await voice.field(), `${step} ${SAID}`, 'a first step pressed while dictating goes into the field, and the words behind it');
+  const both = await voice.field();
+  expect(both.includes(step.replace(/^[^\n]*\n+/, '')) && both.split(SAID).length === 2, `a first step pressed while dictating goes into the field, beside the words: ${both}`);
   await ui.fill('chat-composer', '');
 
   await start();
@@ -235,6 +236,54 @@ async function firstSteps({ ui }, voice) {
   expect((await voice.asked()).some((what) => what.startsWith('say Port jest wolny.')), 'a first step pressed in a conversation goes out and its answer is read');
   await voice.click('voice-end');
   await voice.talk(null);
+}
+
+/** An answer read aloud from its menu: the first use of the voice that speaks, the bar, the mark at the message and the ways out. */
+async function reading({ page, ui }, voice) {
+  const row = await page.evaluate(`[...document.querySelectorAll('[data-row-kind="assistant"]')].at(-1).dataset.testid.slice('chat-row-'.length)`);
+  const read = async () => {
+    await ui.click(tid(`chat-row-menu-${row}`));
+    await ui.see(tid(`chat-row-read-${row}`), '"Read aloud" in the menu');
+    await ui.click(tid(`chat-row-read-${row}`));
+  };
+  const words = `document.querySelector(${js(tid('read-line'))})?.textContent ?? ''`;
+  const ended = async (what) => {
+    await ui.gone(tid('read-bar'), 'bar of the reading');
+    await voice.until(`window.__asked.includes('close')`, 'the end of the session');
+    expect(!await ui.has(tid(`chat-row-reading-${row}`)), what);
+    await voice.asked();
+  };
+  await voice.asked();
+  await read();
+  await ui.see(tid('voice-load'), 'the line of the download');
+  expect(/Tekst nigdzie nie trafia/.test(await voice.text('voice-hint')), 'the first reading loads its voice and says that the text stays here');
+  await voice.until(`${words}.startsWith('Port jest wolny')`, 'the first words', 30000);
+  const asked = await voice.asked();
+  expect(asked.some((what) => what.startsWith('say Port jest wolny.')) && !asked.includes('hear'), 'an answer is read from its menu, and nothing listens');
+  expect(await ui.has(tid(`chat-row-reading-${row}`)), 'and its message has a mark');
+  await ui.shot('verify-voice-read', [1400, 880]);
+  await ui.press('Escape', 27);
+  await ended('Esc stops it');
+
+  await read();
+  await ui.see(tid(`chat-row-read-stop-${row}`), 'the stop at the message');
+  await page.evaluate(`document.querySelector(${js(tid(`chat-row-read-stop-${row}`))}).focus()`);
+  await ui.click(tid(`chat-row-read-stop-${row}`));
+  await ended('so does the button at the message');
+  same(await page.evaluate('document.activeElement?.dataset.testid ?? null'), 'chat-composer', 'which leaves the focus in the field');
+
+  await read();
+  await ui.see(tid('read-bar'), 'the bar');
+  await ended('and a short answer ends by itself');
+
+  await read();
+  await ui.see(tid('read-bar'), 'the bar');
+  await voice.click('voice-dictate');
+  await voice.dictation('recording');
+  expect(!await ui.has(tid('read-bar')), 'whoever starts to dictate is not spoken over');
+  await voice.click('voice-cancel');
+  await voice.dictation(null);
+  await voice.asked();
 }
 
 async function conversation({ page, ui }, voice) {
@@ -260,8 +309,7 @@ async function conversation({ page, ui }, voice) {
   expect((await voice.asked()).includes('hush'), '"Stop" ends the reading');
   await ui.turns(thread, 3);
 
-  await voice.click('voice-options');
-  await voice.click('voice-mode-free');
+  await voice.click('voice-mode-button-free');
   await voice.talk('ready');
   const before = (await voice.users()).length;
   await voice.speak(1000);
@@ -285,7 +333,8 @@ async function conversation({ page, ui }, voice) {
 const BAR = `(() => {
   const bar = document.querySelector(${js(tid('voice-bar'))});
   const box = bar.getBoundingClientRect();
-  const composer = document.querySelector(${js(tid('chat-add'))})?.parentElement.parentElement.getBoundingClientRect();
+  const chat = document.querySelector(${js(tid('chat-view'))})?.getBoundingClientRect();
+  const isInChat = bar.dataset.place === 'chat';
   /** What of a control its page shows. */
   const shown = (el) => {
     let { left, top, right, bottom } = el.getBoundingClientRect();
@@ -297,14 +346,15 @@ const BAR = `(() => {
     return { left, top, right, bottom };
   };
   const covered = [...document.querySelectorAll('button, input, textarea, a[href], [role="tab"], ${tid('status-answer')} > *, ${tid('toast')}, ${tid('workspace-content')}')]
-    .filter((el) => !bar.contains(el) && !el.contains(bar) && !el.closest('[inert]') && el.checkVisibility({ visibilityProperty: true }))
+    // The messages pass below the bar of their chat.
+    .filter((el) => !(isInChat && el.closest('${tid('chat-list')}, ${tid('chat-blank')}')) && !bar.contains(el) && !el.contains(bar) && !el.closest('[inert]') && el.checkVisibility({ visibilityProperty: true }))
     .filter((el) => {
       const r = shown(el);
       return r.right > r.left && r.bottom > r.top && r.left < box.right - 1 && r.right > box.left + 1 && r.top < box.bottom - 1 && r.bottom > box.top + 1;
     }).map((el) => el.dataset.testid ?? el.className);
   return {
     covered, isSame: (window.__bar ??= bar) === bar,
-    isInChat: bar.dataset.place === 'chat' && box.bottom <= composer.top && Math.abs(box.left + box.right - composer.left - composer.right) < 2 && box.width <= Math.min(440, composer.width) + 1,
+    isInChat: isInChat && box.top - chat.top < 80 && Math.abs(box.left + box.right - chat.left - chat.right) < 2 && box.width <= Math.min(600, chat.width) + 1,
     isAtFoot: bar.dataset.place === 'foot' && Math.abs(box.left + box.right - innerWidth) < 2 && box.bottom <= innerHeight && innerHeight - box.bottom < 12,
     isWhole: bar.scrollWidth <= bar.clientWidth && box.left >= 0 && box.right <= innerWidth,
   };
@@ -327,12 +377,11 @@ async function pages({ page, ui }, voice) {
   await ui.fill('chat-composer', '');
   await voice.click('voice-talk');
   await voice.talk('ready');
-  await voice.click('voice-options');
-  await voice.click('voice-mode-hold');
+  await voice.click('voice-mode-button-hold');
   await ui.see(tid('voice-hold'), 'the button to hold');
   await voice.talk('ready');
   await voice.asked();
-  expect(await page.evaluate(`!document.querySelector(${js(tid('voice-stop'))})`), 'nothing to stop: no button that stops');
+  expect(await page.evaluate(`document.querySelector(${js(tid('voice-stop'))}).getAttribute('aria-disabled') === 'true'`), 'nothing to stop: the button that stops says so');
   for (const [name, open] of Object.entries(PAGES)) {
     await open();
     for (const at of [[1400, 880], [800, 500]]) {
@@ -341,7 +390,7 @@ async function pages({ page, ui }, voice) {
       await ui.see(tid('toast'), 'a toast');
       await sleep(300);
       const { covered, isSame, isInChat, isAtFoot, isWhole } = await page.evaluate(BAR);
-      same([isInChat, isAtFoot, isWhole, isSame, covered], [name === 'chat', name !== 'chat', true, true, []], `${name}, ${at[0]} px: the bar stands ${name === 'chat' ? 'over the message field' : 'at the foot'} and lies on nothing`);
+      same([isInChat, isAtFoot, isWhole, isSame, covered], [name === 'chat', name !== 'chat', true, true, []], `${name}, ${at[0]} px: the bar stands ${name === 'chat' ? 'at the top' : 'at the foot'} and lies on nothing`);
     }
   }
   await voice.click('voice-chat');
@@ -406,18 +455,18 @@ async function settings({ page, ui }, voice) {
   await page.evaluate(`(window.__mc.useStore.getState().setUi({ settingsActive: true, settingsSection: { section: 'voice', seq: 1 } }), true)`);
   await ui.see(tid('voice-model-supertonic-3'), 'the settings of the voice');
   const state = (id) => page.evaluate(`document.querySelector(${js(tid(`voice-model-${id}`))})?.dataset.state`);
-  same([await state('parakeet-ultra'), await state('parakeet-redux'), await state('supertonic-3')], ['ready', 'absent', 'ready'], 'the settings show which models are there');
-  await voice.click('voice-fetch-parakeet-redux');
-  await ui.see(tid('voice-stop-parakeet-redux'), 'the way to stop it');
-  await voice.click('voice-stop-parakeet-redux');
-  await ui.see(tid('voice-fetch-parakeet-redux'), 'the way to load it again');
-  await voice.click('voice-fetch-parakeet-redux');
-  await ui.see(tid('voice-remove-parakeet-redux'), 'the loaded model');
+  same([await state('quick'), await state('parakeet-ultra'), await state('supertonic-3')], ['ready', 'absent', 'ready'], 'the settings show which models are there');
+  await voice.click('voice-fetch-parakeet-ultra');
+  await ui.see(tid('voice-stop-parakeet-ultra'), 'the way to stop it');
+  await voice.click('voice-stop-parakeet-ultra');
+  await ui.see(tid('voice-fetch-parakeet-ultra'), 'the way to load it again');
+  await voice.click('voice-fetch-parakeet-ultra');
+  await ui.see(tid('voice-remove-parakeet-ultra'), 'the loaded model');
   expect(true, 'a model can be loaded, stopped and loaded again');
-  await voice.click('voice-remove-parakeet-redux');
+  await voice.click('voice-remove-parakeet-ultra');
   await ui.see(tid('confirm-ok'), 'the question');
   await voice.click('confirm-ok');
-  await ui.see(tid('voice-fetch-parakeet-redux'), 'the removed model');
+  await ui.see(tid('voice-fetch-parakeet-ultra'), 'the removed model');
   expect(true, 'and removed after a question');
   await voice.click('voice-sample-m1');
   await voice.until(`document.querySelector(${js(tid('voice-sample-m1'))}).innerText.trim() === 'Przestań czytać'`, 'the sample');
@@ -433,7 +482,7 @@ async function settings({ page, ui }, voice) {
   await ui.see(tid('settings-pause'), 'the silence that sends');
   await pick('settings-pause', 2);
   await sleep(200);
-  same(await saved(), { mode: 'free', speaker: 'm1', speed: 0.75, talkKey: 'Ctrl+Shift+F9', pauseMs: 2000 }, 'every row is kept');
+  same(await saved(), { language: 'pl', mode: 'free', speaker: 'm1', speed: 0.75, talkKey: 'Ctrl+Shift+F9', pauseMs: 2000 }, 'every row is kept');
   await ui.shot('verify-voice-settings', [1400, 880]);
   await page.evaluate(`(window.__mc.useStore.getState().setUi({ settingsActive: false }), true)`);
 }
@@ -461,7 +510,7 @@ async function smallChat({ page, port }, thread) {
 }
 
 async function main() {
-  const seed = seedChatApp(root, { settings: { language: 'pl', agentModeIntroDismissed: true, agentModeNoticeSeen: true, appMode: 'agent' } });
+  const seed = seedChatApp(root, { settings: { language: 'pl', voice: { language: 'pl' }, agentModeIntroDismissed: true, agentModeNoticeSeen: true, appMode: 'agent' } });
   // Closing the window hides it.
   writeFileSync(join(seed.dataDir, 'desk.json'), js({ version: 1, background: true }));
   const app = await startChatApp(seed, { env: { MC_FAKE_VOICE: SAID, MC_FAKE_MIC: silence(), MC_DESK: '1', UNIMUX_FAKE_SCENARIO_FILE: scenario() }, onChild: (c) => { child = c; } });
@@ -472,7 +521,7 @@ async function main() {
   for (let i = 0; i < 2; i++) threads.push((await app.chat.call('start', { projectId: seed.projectId, provider: 'claude', permission: 'ask' })).thread.id);
   await ui.openThread(threads[0]);
 
-  const parts = { dictation, troubles, places: (...args) => places(...args, threads), conversation, pages, firstSteps, settings, smallChat: () => smallChat(app, threads[0]) };
+  const parts = { dictation, troubles, places: (...args) => places(...args, threads), reading, conversation, pages, firstSteps, settings, smallChat: () => smallChat(app, threads[0]) };
   for (const [name, part] of Object.entries(parts)) {
     const from = Date.now();
     await part(app, voice);

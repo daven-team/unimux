@@ -68,7 +68,7 @@ describe('what is left is one number', () => {
       await mount(h(RailUsage, { slots: null, onCount: () => undefined }));
       await mount(h(LimitsSection));
       const ring = find('usage-ring-claude')!;
-      expect([ring.getAttribute('aria-label'), ring.dataset.state]).toEqual([`Claude Code: zostało ${left}%`, tone ?? expect.stringMatching(/^(neutral|provider|ok)$/)]);
+      expect([ring.getAttribute('aria-label'), ring.dataset.state]).toEqual([`Claude Code, zostało: 5 godzin ${left}%`, tone ?? expect.stringMatching(/^(neutral|provider|ok)$/)]);
       await click(ring);
       const places = [find('usage-hovercard')!, find('usage-limits')!];
       for (const place of places) {
@@ -158,7 +158,8 @@ describe('what is left is one number', () => {
       await view.unmount();
       return body.split('\n\n');
     };
-    const sessions = 'Otwarte sesje przejdą na to konto przy następnej wiadomości. Jeśli któraś tego nie zrobi, uruchom ją ponownie.';
+    await set({ accountSwitch: { ...defaultAutoSwitch(), sessions: 'continue' } });
+    const sessions = 'Otwarte rozmowy Claude przejdą na to konto razem z historią.';
     expect(await asked(card({}))).toEqual(['Claude Code będzie używać tego konta. Logowanie a@x.io zostanie zapisane.', sessions]);
     expect(await asked(card({ status: 'expired' }))).toEqual(['Claude Code będzie używać tego konta. Logowanie a@x.io wygasło, więc nie zostanie zapisane.', sessions]);
     expect(await asked()).toEqual(['Claude Code będzie używać tego konta.', sessions]);
@@ -192,9 +193,9 @@ describe('the page "Konta i limity"', () => {
     return mount(h(Section.Provider, { value: 'providers' }, h(Target.Provider, { value: row ? { id: `settings-row-providers.${row}`, row } : null }, h(AccountsSettings))));
   };
 
-  it('has three rows, and nothing on before the user turns it on', async () => {
+  it('has its rows in the open, and nothing on before the user turns it on', async () => {
     const view = await page();
-    expect([...document.querySelectorAll('[data-settings-row]')].map((el) => el.getAttribute('data-settings-row')!.split('.').at(-1))).toEqual(['switch-enabled', 'switch-mode', 'limits-enabled']);
+    expect([...document.querySelectorAll('[data-settings-row]')].map((el) => el.getAttribute('data-settings-row')!.split('.').at(-1))).toEqual(['switch-enabled', 'switch-mode', 'switch-sessions', 'limits-enabled', 'account-groups', 'account-groups-add']);
     expect([settings().accountSwitch.enabled, field('settings-switch-enabled').getAttribute('aria-checked'), field<HTMLSelectElement>('settings-switch-mode').textContent]).toEqual([false, 'false', expect.stringContaining('Zapytaj')]);
     expect(await axeViolations(view.container)).toEqual([]);
     // One switch for the accounts of Claude and of Codex.
@@ -299,7 +300,7 @@ describe('the page "Konta i limity"', () => {
     await page();
     const open = [...document.querySelectorAll('[data-testid="setting-name"]')].map((el) => el.textContent);
     await click(find('accounts-advanced'));
-    const groups = [...document.querySelectorAll('[data-testid="settings-group"]')].map((el) => [el.querySelector('h3')!.textContent, [...el.querySelectorAll('[data-testid="setting-name"]')].map((name) => name.textContent)]);
+    const groups = [...document.querySelectorAll('[aria-expanded] ~ * [data-testid="settings-group"], .settings-groups [data-testid="settings-group"]')].map((el) => [el.querySelector('h3')!.textContent, [...el.querySelectorAll('[data-testid="setting-name"]')].map((name) => name.textContent)]);
     expect(groups[0]).toEqual(['Przełączanie', ['Limit 5 godzin: mniej niż', 'Limit 7 dni: mniej niż', 'Najwyżej jedno przełączenie na', 'Po zmianie konta wznawiaj sesje wstrzymane przez Claude Code']]);
     expect(groups[2]).toEqual(['Ostrzeżenia', ['Limit 5 godzin: mniej niż', 'Limit 7 dni: mniej niż', 'Powiadom, gdy limit znowu jest dostępny']]);
     expect(groups.filter(([title]) => open.includes(title as string))).toEqual([]);

@@ -558,6 +558,12 @@ describe('a limit', () => {
     await push({ type: 'queueChanged', items: items(true) });
     await settle();
     expect(q('chat-queue-wait').textContent).toBe('The queue waits for you');
+    // The first message of a thread that waits for a session goes out by itself.
+    await thread({ resumeAt: undefined, waitsForPlace: true });
+    await push({ type: 'queueChanged', items: items() });
+    await settle();
+    expect(panel.container.querySelector('.chat-queue__head')!.textContent).toBe('Waiting for a free slotEdit');
+    expect(q('chat-queue-resume')).toBeNull();
     await panel.unmount();
   });
 

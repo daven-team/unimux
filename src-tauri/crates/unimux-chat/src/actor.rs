@@ -51,6 +51,7 @@ use crate::event::{
 };
 use crate::expired;
 use crate::factory::AdapterContext;
+use crate::files::made::Change;
 use crate::footprint;
 use crate::handoff::{HandoffCommand, PendingBranch, TerminalHandoff, hand_over_allowed, still_ends_at, with_packet};
 use crate::ids::{ItemId, MediaId, RequestId, ThreadId, TurnId};
@@ -75,6 +76,7 @@ use crate::usage_feed::{self, LedgerRoute, TurnUsage, add_thread_cost, add_token
 mod aside;
 mod consent;
 mod listed;
+mod messages;
 mod owed;
 mod questions;
 
@@ -150,6 +152,11 @@ pub(crate) enum Cmd {
     SetQueue {
         items: Vec<QueuedMessage>,
         reply: Reply<Result<(), ChatError>>,
+    },
+    /// The message waits in the queue until a session is free ([`crate::thread::WhenFull::Wait`]).
+    HoldForPlace {
+        input: UserInput,
+        reply: Reply<()>,
     },
     /// The user wants the queued message `id` to go out before the others, into the running turn when that is possible.
     SendQueued {
@@ -264,6 +271,11 @@ pub(crate) enum Cmd {
     /// The thread took the message `id` of another agent ([`crate::talk::OwedState::Sending`]).
     OwedSent {
         id: String,
+    },
+    /// The user takes a message out of the chat for good.
+    DeleteMessage {
+        item: ItemId,
+        reply: Reply<Result<(), ChatError>>,
     },
     /// What the newest page of the thread needs besides the log on disk.
     Tail {
@@ -844,6 +856,8 @@ struct Actor {
     has_aside: bool,
     /// How many [`Cmd::LateMedia`] are still to come.
     late_media: usize,
+    /// What the agent did to files since the last turn ended, for the page Files.
+    made: Vec<Change>,
 }
 
 /// Starts the actor of `thread` (status and turn numbering from the store).
@@ -952,6 +966,7 @@ pub(crate) fn spawn(shared: Arc<Shared>, thread: ThreadId, id: u64) -> ActorHand
         keeps_place: false,
         has_aside: false,
         late_media: 0,
+        made: Vec::new(),
     };
     tokio::spawn(actor.run(open_questions));
     ActorHandle { tx, id, open }
@@ -1151,6 +1166,16 @@ impl Actor {
                 self.change_queue(items);
                 let _ = reply.send(Ok(()));
             }
+            Cmd::HoldForPlace { input, reply } => {
+                // A session may have begun just now: the message goes on with it.
+                if self.adapter.is_none() {
+                    self.pump = false;
+                    self.shared.wait_for_place(&self.thread);
+                }
+                self.name_after(&input.text);
+                self.enqueue(input, TurnOrigin::User);
+                let _ = reply.send(());
+            }
             Cmd::SendQueued { id, before, reply } => {
                 self.sent_by_user(&id, before);
                 self.on_send_queued(&id, false, reply).await;
@@ -1243,6 +1268,9 @@ impl Actor {
                 self.note_before(before);
                 self.on_answer(item, answers, reply).await;
             }
+            Cmd::DeleteMessage { item, reply } => {
+                let _ = reply.send(self.delete_message(item).await);
+            }
             Cmd::RecountQuestions { open } => self.recount_questions(open),
             Cmd::IsUserTurn { reply } => {
                 let _ = reply.send(self.turn.as_ref().is_some_and(|turn| turn.has_user));
@@ -1316,6 +1344,23 @@ impl Actor {
         let vars = vars.await;
         self.phase = before;
         vars
+    }
+
+    /// The account of the thread's group takes over before the session starts ([`ChatDeps::take_account`]).
+    async fn take_account(&mut self, thread: &ChatThread) -> Result<(), ChatError> {
+        let mut taking = self.shared.deps.take_account(thread);
+        let taken = match (&mut taking).now_or_never() {
+            Some(taken) => taken,
+            None => {
+                let before = self.phase;
+                self.phase = self.searching(thread);
+                self.refresh_status();
+                let taken = self.wait_in_start(taking).await;
+                self.phase = before;
+                taken?
+            }
+        };
+        taken.map_err(|no| self.refuse(ChatErrorCode::Refused, no.message, no.key, &no.params).with_key(no.key))
     }
 
     /// Tells the conductor that the thread has the message, before a wait that may take long: the message is on disk, the
@@ -1436,6 +1481,9 @@ impl Actor {
             Cmd::Compact { reply } if self.waking.is_none() => {
                 let _ = reply.send(Err(working()));
             }
+            Cmd::DeleteMessage { reply, .. } => {
+                let _ = reply.send(Err(messages::later()));
+            }
             Cmd::StopByUser { reply, .. } => self.deferred.push_back(Cmd::StopByUser { starting: true, reply }),
             Cmd::Rename { title, reply } => {
                 self.rename(title);
@@ -1531,6 +1579,7 @@ impl Actor {
             | Cmd::Unqueue { .. }
             | Cmd::OwedSent { .. }
             | Cmd::Rename { .. }
+            | Cmd::DeleteMessage { .. }
             | Cmd::Tail { .. }
             | Cmd::Footprint { .. } => self.handle_while_starting(cmd),
             other => self.deferred.push_back(other),
@@ -2136,7 +2185,12 @@ impl Actor {
         if self.turn.is_some() || matches!(self.phase, Phase::Searching { .. } | Phase::Starting { .. }) {
             return;
         }
-        let Some(before) = self.shared.index.get(&self.thread).map(|t| t.standstill) else { return };
+        let Some(known) = self.shared.index.get(&self.thread) else { return };
+        if known.waits_for_place && !self.queue.is_empty() {
+            return;
+        }
+        self.shared.has_place(&self.thread);
+        let before = known.standstill;
         if matches!(before, Some(Standstill::CutOff | Standstill::Limit)) {
             return;
         }
@@ -2217,6 +2271,7 @@ impl Actor {
         }
         self.wait_for_folder().await?;
         let thread = self.shared.index.get(&self.thread).ok_or_else(|| unknown_thread(&self.thread))?;
+        self.take_account(&thread).await?;
         let base_env = self.search_program(&thread).await?;
         self.pass_gates(base_env)
     }
@@ -3071,7 +3126,12 @@ impl Actor {
         let packet = self.branch.as_ref().filter(|branch| branch.fork_session.is_none()).map(|branch| &branch.packet);
         // A command keeps its place at the start; the next message tells.
         let tells = packet.is_some() || !(is_command(&input.text) && self.client() == Some(McpClientKind::Acp));
+        let reactions = self.new_reactions(origin, is_alone, &input.text);
         let input = if tells { UserInput { text: expired::with_word(&self.expired, &input.text), ..input } } else { input };
+        let input = match &reactions {
+            Some((_, word)) => UserInput { text: joined(word, &input.text), ..input },
+            None => input,
+        };
         let input = match packet {
             Some(packet) => UserInput { text: with_packet(packet, &input.text), ..input },
             None => input,
@@ -3084,6 +3144,9 @@ impl Actor {
         };
         if result.is_ok() && tells {
             self.expired.clear();
+        }
+        if let Some((items, _)) = reactions.filter(|_| result.is_ok()) {
+            self.reactions_told(&items);
         }
         if let Err(e) = result
             && self.turn.as_ref().is_some_and(|t| t.id == turn_id)
@@ -3218,6 +3281,7 @@ impl Actor {
             self.shared.broker.deny_all(&self.thread, "the turn ended");
         }
         self.flush();
+        self.shared.note_made(&self.thread, std::mem::take(&mut self.made));
         // After a turn that failed the queue waits: the next message would only run into the same limit or error.
         self.halted = match &status {
             TurnStatus::Failed { message, .. } => Some(message.clone()),
@@ -4185,6 +4249,9 @@ impl Actor {
             && let Some(turn) = self.turn.as_mut().filter(|t| t.id == item.turn_id)
         {
             turn.last_text = Some(text.clone());
+        }
+        if let ThreadEvent::ItemCompleted { item: ChatItem { body: ItemBody::FileChange { changes }, .. } } = &event {
+            self.made.extend(changes.iter().map(|change| Change::of(change, now)));
         }
         if let ThreadEvent::ItemCompleted { item } = &event
             && let Some(turn) = self.turn.as_mut().filter(|t| t.id == item.turn_id)

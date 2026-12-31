@@ -349,16 +349,16 @@ describe('composer of a thread', () => {
     await work();
     await isSame('chat-stop');
     expect(row().slice(0, 2)).toEqual(['chat-add', 'chat-stop']);
-    // Nor by what is spoken: its line stands before the same four.
+    // What is dictated has one pill, between the ring and the button that sends.
     await act(async () => voice.setState({ dictation: threadId }));
-    expect(row()).toEqual(['chat-add', 'chat-stop', 'voice-language', 'voice-cancel', 'chat-context', 'voice-talk', 'voice-insert', 'chat-send']);
+    expect(row()).toEqual(['chat-add', 'chat-stop', 'chat-context', 'voice-language', 'voice-cancel', 'voice-insert', 'chat-send']);
     await act(async () => voice.setState({ dictation: null, talk: threadId }));
     expect([behind(), q('voice-talk').getAttribute('aria-pressed')]).toEqual([['chat-context', 'voice-talk', 'voice-dictate', 'chat-send'], 'true']);
     await act(async () => voice.setState({ talk: null }));
   });
 
   it('sends into the conversation while the agent works, or later when the user says so', async () => {
-    const rows = ['Attach files', 'Ask about your screen', 'Use a skill', 'Side questionWait for the agent’s first answer.', 'New chat'];
+    const rows = ['Attach files', 'Ask about your screen', 'Use a skill', 'Side questionWait for the agent’s first answer.', 'New thread'];
     await write('x');
     expect(await plus()).toEqual(rows);
     await work();
@@ -1165,6 +1165,25 @@ describe('the stop and the live line', () => {
 });
 
 describe('queue', () => {
+  it('does a message in a new thread, and keeps it when that cannot start', async () => {
+    const start = vi.fn(async (request: any): Promise<any> => ({ ok: false, code: 'spawnFailed', request }));
+    (window as any).mc.chat.start = start;
+    await queued('a', 'b');
+    const inThread = async (id: string) => {
+      await act(async () => { q(`chat-queue-item-${id}`).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })); });
+      await click(q(`chat-queue-thread-${id}`));
+    };
+    await inThread('a');
+    expect(queueRows()).toEqual(['A', 'B']);
+    // It does not go out here while it starts there.
+    expect(holdQueued.mock.calls).toEqual([[threadId, 'a'], [threadId, null]]);
+    start.mockImplementation(async (request) => ({ ok: true, thread: { ...threadIndex.getThread(threadId), id: request.threadId } }));
+    await inThread('a');
+    expect(start).toHaveBeenLastCalledWith(expect.objectContaining({ agentRef: 'builtin:claude', projectId: 'p', initialMessage: { text: 'A', attachments: [] }, place: 'thread', whenFull: 'wait' }));
+    expect(queueRows()).toEqual(['B']);
+    expect(setQueue).toHaveBeenLastCalledWith(threadId, [message('b')]);
+  });
+
   it('moves, removes and edits messages', async () => {
     expect(q('chat-queue')).toBeNull();
     await queued('a', 'b', 'c');
@@ -1527,7 +1546,6 @@ describe('composer of a draft', () => {
     // Its composer is not on the screen: the text waits there.
     expect([await say('early'), contentOf(key).text, onFirstSend.mock.calls]).toEqual([false, 'early', []]);
     await mounted.rerender(element({ draft }));
-    expect([await say('more'), field().value]).toEqual([false, 'early more']);
     await write('');
     onFirstSend.mockRejectedValueOnce(new ChatRequestError({ code: 'busy', message: 'x' }));
     expect([await say('refused'), field().value, became.mock.calls]).toEqual([false, 'refused', []]);
@@ -1537,23 +1555,29 @@ describe('composer of a draft', () => {
     expect(onFirstSend.mock.lastCall![0]).toEqual(input('hello'));
   });
 
-  it('begins without a text that may have been heard wrong, which goes on in the field of the thread', async () => {
+  it('begins with what was said alone: what was written and added goes on in the field of the thread', async () => {
     const key = 'draft:builtin:claude:p';
-    const say = (text: string) => act(async () => { await speech.sendFromVoice(key, text, { doubted: 'maybe' }); });
+    const say = (text: string) => act(async () => { await speech.sendFromVoice(key, text); });
     await mounted.rerender(element({ draft }));
-    // The user has written on: all of it is theirs.
-    await write('maybe not');
-    await say('mine');
-    expect([field().value, onFirstSend.mock.calls]).toEqual(['maybe not mine', []]);
     await write('maybe');
     onFirstSend.mockRejectedValueOnce(new ChatRequestError({ code: 'busy', message: 'x' }));
     await say('refused');
     expect(field().value).toBe('refused\nmaybe');
+    const [{ changeContent }, { unsentOf }] = [await import(/* @vite-ignore */ `${src}agent/composerContent`), await import(/* @vite-ignore */ `${src}agent/composerDrafts`)];
     await write('maybe');
+    const picture = { kind: 'image', path: 'C:\\\\a.png', mime: 'image/png' };
+    await act(async () => changeContent(key, { attachments: [picture], quotes: ['before'] }));
     const begun = `c${++threads}`;
-    onFirstSend.mockImplementationOnce(async (_input: object, onOpen: (id: string) => void) => { onOpen(begun); return begun; });
+    let isSaved = false;
+    onFirstSend.mockImplementationOnce(async (_input: object, onOpen: (id: string) => void) => {
+      isSaved = unsentOf(contentOf(key), false).text === 'maybe';
+      onOpen(begun);
+      return begun;
+    });
     await say('sure');
-    expect([onFirstSend.mock.lastCall![0], field().value]).toEqual([input('sure'), '']);
+    expect([onFirstSend.mock.lastCall![0], field().value, isSaved]).toEqual([input('sure'), '', true]);
+    expect(contentOf(begun)).toMatchObject({ text: 'maybe', attachments: [picture], quotes: ['before'] });
+    expect(contentOf(key)).toMatchObject({ text: '', attachments: [], kept: undefined });
     // Said while the user is on another page: neither text takes the place of the other.
     const { insertInto } = await import(/* @vite-ignore */ `${src}agent/composerInsert`);
     await act(async () => insertInto(begun, 'more', null));

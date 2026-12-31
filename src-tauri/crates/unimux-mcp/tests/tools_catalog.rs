@@ -278,6 +278,15 @@ fn defaults_trims_and_strict_keys_of_the_automation_schemas() {
     assert!(schemas::operation("wait_for").unwrap().parse(&json!({ "timeoutSec": 601 })).is_err());
 }
 
+#[test]
+fn no_agent_writes_the_line_the_user_has_about_a_cell() {
+    let agent = schemas::operation("update_agent").unwrap();
+    assert!(agent.parse(&json!({ "cellId": "c", "note": "x" })).is_err());
+    let grid = schemas::operation("create_grid").unwrap();
+    let cell = json!({ "name": "G", "cells": [{ "profileId": "p", "note": "x" }] });
+    assert!(grid.parse(&cell).map_or(true, |parsed| parsed["cells"][0].get("note").is_none()));
+}
+
 fn names(v: CatalogVariant) -> Vec<&'static str> {
     tools_for(v, true).iter().map(|t| t["name"].as_str().unwrap()).collect()
 }

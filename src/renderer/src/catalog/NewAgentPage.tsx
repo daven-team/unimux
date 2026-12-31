@@ -21,7 +21,7 @@ import { startProviderUpdate } from '../providers/updates';
 import { openSettings } from '../settings/openSettings';
 import { frameNow } from '../shell/rightPanelStore';
 import { matchesShortcut } from '../shortcuts';
-import { STARTER_AGENTS } from '../starterGallery/content/agents';
+import { AGENTS_TO_BEGIN_WITH, STARTER_AGENTS } from '../starterGallery/content/agents';
 import { starterSkill } from '../starterGallery/content/skills';
 import { agentFrom } from '../starterGallery/drafts';
 import type { StarterAgent } from '../starterGallery/types';
@@ -154,17 +154,10 @@ function SkillsRow({ form: { skills: chosen, base }, own }: { form: NewAgent; ow
 
 /** So many ready agents stand under the form; the page of all of them has the others. */
 const SHOWN_READY = 6;
-/** Those a person begins with, one for each kind of work; the others follow in their order. */
-const FIRST_READY: readonly string[] = ['code-reviewer', 'bug-hunter', 'page-builder', 'writing-helper', 'organizer', 'researcher'];
-const inOrder = [...STARTER_AGENTS].sort((a, b) => rank(a.id) - rank(b.id));
-function rank(id: string): number {
-  const at = FIRST_READY.indexOf(id);
-  return at < 0 ? FIRST_READY.length : at;
-}
 
 /** A few ready agents the user does not have yet, the chosen one always among them. */
 function readyFor(own: OwnItems, base: string | undefined): readonly StarterAgent[] {
-  const free = inOrder.filter((item) => item.id === base || !agentFrom(item, own.agents));
+  const free = AGENTS_TO_BEGIN_WITH.filter((item) => item.id === base || !agentFrom(item, own.agents));
   const few = free.slice(0, SHOWN_READY);
   const chosen = free.find((item) => item.id === base);
   return !chosen || few.includes(chosen) ? few : [...few.slice(0, -1), chosen];

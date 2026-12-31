@@ -63,6 +63,29 @@ fn hit<'a>(r: &'a Value, id: &str) -> &'a Value {
     r["hits"].as_array().unwrap().iter().find(|h| h["id"] == json!(id)).unwrap()
 }
 
+#[test]
+fn lists_what_the_user_wrote_last_and_each_text_once() {
+    let dir = setup();
+    let ix = make(dir.path(), None);
+    ix.refresh(true);
+    let all = ix.prompts(100);
+    let list = all["prompts"].as_array().unwrap();
+    assert!(list.len() > 2, "{all}");
+    let times: Vec<f64> = list.iter().map(|p| p["ts"].as_f64().unwrap()).collect();
+    assert!(times.windows(2).all(|pair| pair[0] >= pair[1]), "the newest first: {times:?}");
+    let mut texts: Vec<&str> = list.iter().map(|p| p["text"].as_str().unwrap().trim()).collect();
+    texts.sort_unstable();
+    texts.dedup();
+    assert_eq!(texts.len(), list.len());
+    // Each is a message of the user at that place of the transcript.
+    for prompt in list {
+        let whole = ix.transcript(prompt["file"].as_str().unwrap());
+        let message = &whole["messages"][prompt["index"].as_u64().unwrap() as usize];
+        assert_eq!((&message["role"], &message["text"]), (&json!("user"), &prompt["text"]));
+    }
+    assert_eq!(ix.prompts(1)["prompts"].as_array().unwrap().len(), 1);
+}
+
 // conv-search.test.ts: "indexes both formats and searches across projects"
 #[test]
 fn indexes_both_formats_and_searches_across_projects() {

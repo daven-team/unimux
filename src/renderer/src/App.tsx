@@ -42,12 +42,7 @@ import { followFontSize } from './terminals/fontSize';
 import { terminals } from './terminals/TerminalManager';
 import { isPermissionAnswer } from '../../shared/permissionAction';
 import { adjacentGridCells } from '../../shared/webglPool';
-// Rarely used screens load on demand: the editor alone (CodeMirror, language packs, Markdown preview) is about a third of the bundle.
-const loadFileEditor = () => import('./components/FileEditor').then((m) => ({ default: m.FileEditor }));
-const loadRedisTab = () => import('./components/redis/RedisTabView').then((m) => ({ default: m.RedisTabView }));
-const loadSftpView = () => import('./components/sftp/SftpView').then((m) => ({ default: m.SftpView }));
-const loadDbTab = () => import('./components/db/DbTabView').then((m) => ({ default: m.DbTabView }));
-const loadNoteTab = () => import('./components/NoteTabView').then((m) => ({ default: m.NoteTabView }));
+import { loadDbTab, loadFileEditor, loadNoteTab, loadRedisTab } from './components/tabScreens';
 import { useFileStore, watchFilesOnDisk } from './files';
 import { cancelReconnectAtStart, initSsh, markReconnectAtStart } from './ssh';
 import { initSftp } from './sftp';
@@ -78,9 +73,12 @@ import { AgentEditorHost } from './catalog/agentEditorHost';
 import { initProviderLimits } from './shell/extraLimits';
 import { followIsland } from './shell/islandSwitch';
 import { showLimits } from './shell/usageActions';
+import { warmParts } from './shell/warmParts';
 import { SIDEBAR_PANELS } from './panelRegistry';
 import { SettingsScreen } from './settings/SettingsScreen';
 import './shell/shell.css';
+
+const loadSftpView = () => import('./components/sftp/SftpView').then((m) => ({ default: m.SftpView }));
 
 let booted = false;
 /** Asked once per renderer (main answers true only to the first renderer load of the app run); a retried boot reuses it. */
@@ -341,10 +339,11 @@ export function App() {
   // 1.3.0: what the main area shows (shared/mainSurface.ts). Hidden workspaces stay mounted: grid cells keep running.
   const appMode = useAppMode();
   const railView = useRailView();
-  const { surface, left, right, strip, over } = useFrame((frame) => frame);
+  const { surface, pageChat, left, right, strip, over, foot } = useFrame((frame) => frame);
   // The Agent workspace mounts on the first switch to Agent mode and then stays (a CLI-only user never loads its chunk).
   const agentSeen = useRef(false);
-  if (appMode === 'agent') agentSeen.current = true;
+  // The page of all threads shows chats too, whichever mode is on.
+  if (appMode === 'agent' || railView === 'threads') agentSeen.current = true;
   const ready = useStore((st) => st.ready);
   const languageChosen = useStore((st) => st.s.settings.language !== null);
   const sidebarWidth = useStore((st) => st.s.sidebarWidth);
@@ -360,7 +359,7 @@ export function App() {
   useEffect(() => {
     if (!ready) return;
     uncoverApp();
-    void openingDone().then(showNewsOnce);
+    void openingDone().then(() => { showNewsOnce(); warmParts(); });
   }, [ready]);
   useEffect(() => {
     if (!ready) return;
@@ -420,16 +419,16 @@ export function App() {
         <div className="app-width-scope" style={{ ...sidebarWidthVar, '--sidebar-open-width': `${RAIL_WIDTH + openLeft}px` } as CSSProperties}>
           <ErrorBoundary name="sidebar" fallback={(retry) => <PanelFallback retry={retry} className="sidebar" />}><Sidebar resize={resizeProps('sidebar')} /></ErrorBoundary>
         </div>
-        <div data-testid="app-main" className="main" inert={over} data-under-panel={over ? '' : undefined}>
+        <div data-testid="app-main" className="main" inert={over && !foot} data-under-panel={over && !foot ? '' : undefined} data-only-foot={foot ? '' : undefined}>
           {workspaceTabs}
-          <div data-testid="workspace-content" className={`workspace-content ${surface === 'split' ? (splitSwapped ? 'split swapped' : 'split') : ''}`}>
+          <div data-testid="workspace-content" className={`workspace-content ${surface === 'split' ? (splitSwapped ? 'split swapped' : 'split') : pageChat === 'beside' ? 'page-and-chat' : ''}`}>
             {/* Split view: the grid on the left, the tab beside it on the right; a click on a side puts it in front (keyboard, strip). */}
             <div data-testid="terminal-workspace" className="terminal-workspace" style={{ display: surface === 'grid' || surface === 'split' ? 'flex' : 'none', ...(surface === 'split' ? { flex: `0 1 ${clampSplitRatio(splitRatio, available - RAIL_WIDTH - strip - left - (over ? 0 : right)) * 100}%` } : {}) }}
               onPointerDownCapture={surface === 'split' ? () => focusSplitSide('grid', null) : undefined}>{gridView}{fileDropZone}</div>
             {surface === 'split' && <SplitDivider />}
-            {agentSeen.current && <div data-testid="agent-workspace" className="shell-agent-workspace" style={{ display: surface === 'agent' ? 'flex' : 'none' }}><AgentWorkspace /></div>}
+            <div className="shell-rail-view-host" style={{ display: surface === 'railView' && pageChat !== 'only' ? 'flex' : 'none' }}><RailViewHost active={surface === 'railView' ? railView : null} pages={SIDEBAR_PANELS} /></div>
+            {agentSeen.current && <div data-testid="agent-workspace" className="shell-agent-workspace" style={{ display: surface === 'agent' || pageChat !== null ? 'flex' : 'none' }}><AgentWorkspace /></div>}
             {isSftpOpen && <div data-testid="sftp-workspace" className="sftp-workspace" style={{ display: surface === 'sftp' ? 'flex' : 'none' }}><LazyScreen load={loadSftpView} /></div>}
-            <div className="shell-rail-view-host" style={{ display: surface === 'railView' ? 'flex' : 'none' }}><RailViewHost active={surface === 'railView' ? railView : null} pages={SIDEBAR_PANELS} /></div>
             <FormHost active={surface === 'form'} />
             {(surface === 'file' || surface === 'split') && <div data-testid="file-pane" className="file-pane" onPointerDownCapture={surface === 'split' ? () => focusSplitSide('file', shownFileId) : undefined}>
               <LazyScreen load={shownKind === 'redis' ? loadRedisTab : shownKind === 'db' ? loadDbTab : shownKind === 'note' ? loadNoteTab : loadFileEditor} key={shownKind} />

@@ -11,7 +11,7 @@ import { closeFloating } from '../ui/layers';
 import { closeSettings } from './openSettings';
 import './settingsScreen.css';
 
-const loadSettingsPage = () => import('../components/SettingsPage').then((m) => ({ default: m.SettingsPage }));
+export const loadSettingsPage = () => import('../components/SettingsPage').then((m) => ({ default: m.SettingsPage }));
 
 /** As long as the way out in settingsScreen.css (--dur-fast). */
 const LEAVE_MS = 100;
@@ -43,7 +43,7 @@ export function SettingsScreen() {
       // The bar of a spoken conversation stands over them, and its button may be held.
       if (!document.activeElement?.closest('.voice-box')) screen.current?.focus({ preventScroll: true });
     } else if (isClosedByX.current) {
-      const el = opener.current?.isConnected ? opener.current : document.querySelector<HTMLElement>('[data-testid="titlebar-settings"]');
+      const el = opener.current?.isConnected ? opener.current : document.querySelector<HTMLElement>('[data-testid="rail-settings"]');
       el?.focus({ preventScroll: true });
     }
   }, [isOpen]);

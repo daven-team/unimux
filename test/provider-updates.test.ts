@@ -9,7 +9,7 @@ import { defaultState, updateSettings } from '../src/shared/state';
 import { mount } from './helpers/dom';
 
 const v = (id: string, displayName: string, patch: Partial<ProviderView> = {}): ProviderView =>
-  ({ id, displayName, status: 'connected', version: '1.0.0', enabled: true, signedIn: null, agentReady: false, installMethods: [], runningSessions: 0, updatable: true, ...patch });
+  ({ id, displayName, status: 'connected', version: '1.0.0', enabled: true, signedIn: null, agentReady: false, runningSessions: 0, updatable: true, ...patch });
 
 const list = vi.fn<() => Promise<ProviderView[]>>();
 const latest = vi.fn<(id?: string, force?: boolean) => Promise<object>>();

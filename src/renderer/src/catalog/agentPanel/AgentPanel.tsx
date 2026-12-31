@@ -19,6 +19,7 @@ import { draftKey, useComposerContent } from '../../agent/composerContent';
 import { agentTransportOf } from '../../agent/composerLogic';
 import { levelOn, PERMISSION_LABELS } from '../../agent/headerLogic';
 import type { TextCodeEditorApi } from '../../components/TextCodeEditor';
+import { openAgentFiles } from '../../agentFiles/filesUi';
 import { useFeature } from '../../features';
 import { useI18n } from '../../i18n';
 import { forgetChoice } from '../../models/choice';
@@ -42,10 +43,12 @@ import { formFromEntry, hexColor, isReadable, nameOf, permissionOptions, withMod
 import { removeAgent } from '../agentRemoval';
 import { ERRORS, problemText } from '../problemText';
 import { useAgentPrefs } from './agentPrefs';
+import { groupChoices } from '../../usage/groupMenu';
 import { ChatFacts, hasFacts } from './ChatFacts';
-import { BellRow, OpenRow, UsageRow } from './DailyRows';
+import { BellRow, ResultsSwitch, OpenRow, UsageRow } from './DailyRows';
 import { FirstTasksPage } from './FirstTasksPage';
 import { InstructionsPage, InstructionsText } from './InstructionsPage';
+import { GroupPage } from './GroupPage';
 import { LimitPage } from './LimitPage';
 import { MorePage } from './MorePage';
 import { NamePage } from './NamePage';
@@ -56,7 +59,7 @@ import { rowsOf, type RowId } from './rows';
 import { SkillsPage } from './SkillsPage';
 import { VoicePage } from './VoicePage';
 
-type Page = 'look' | 'instructions' | 'skills' | 'starters' | 'routines' | 'voice' | 'limit' | 'advanced';
+type Page = 'look' | 'instructions' | 'skills' | 'starters' | 'routines' | 'voice' | 'accounts' | 'limit' | 'advanced';
 const OF_FILE: readonly Page[] = ['look', 'instructions', 'skills', 'starters'];
 
 /** The chat in front: one that has begun, or one that waits for its first message. */
@@ -120,7 +123,8 @@ export function AgentPanel({ thread, draft }: Chat) {
   const prefs = useAgentPrefs(agentRef);
   const { routines } = useAgentRoutines(agentRef);
   const voice = prefs.speaker && speakerWords(prefs.speaker);
-  const has = { limit: useHasLimit(provider), voice: useFeature('voice'), usage: useFeature('usageLedger') };
+  const accountGroups = groupChoices(settings, provider);
+  const has = { accounts: accountGroups.length > 0, limit: useHasLimit(provider), voice: useFeature('voice'), usage: useFeature('usageLedger') };
 
   async function chooseModel(choice: ModelChoice, next: ProviderId): Promise<void> {
     if (!saved) return thread ? chooseThreadModel(thread, choice) : chooseDraftModel(draft, agent, choice, next);
@@ -208,6 +212,7 @@ export function AgentPanel({ thread, draft }: Chat) {
   }
   if (page === 'routines') return <RoutinesPage agentRef={agentRef} onBack={back} />;
   if (page === 'voice') return <VoicePage agentRef={agentRef} onBack={back} />;
+  if (page === 'accounts') return <GroupPage agentRef={agentRef} provider={provider} onBack={back} />;
   if (page === 'limit') return <LimitPage agentRef={agentRef} onBack={back} />;
   if (page === 'advanced') return <MorePage thread={thread} onEditor={form ? edit : undefined} onBack={back} />;
 
@@ -231,14 +236,17 @@ export function AgentPanel({ thread, draft }: Chat) {
       case 'permission': return wanted && (
         <ItemButton key={id} density="row" iconRight="chevron-down" aria-haspopup="menu" disabled={isStarting} media={<Icon name="shield" size={16} />} title={tr('Uprawnienia')} value={tr(PERMISSION_LABELS[permission.level])} testId="agent-panel-permission" onClick={(e) => openMenuAt(e.currentTarget, permission.items)} />
       );
+      case 'accounts': return <OpenRow key={id} name="users" title={tr('Grupa kont')} value={accountGroups.find((group) => group.id === prefs.accountGroup)?.name ?? tr('Domyślna')} testId="agent-panel-accounts" onOpen={(el) => open('accounts', el)} />;
       case 'limit': return <OpenRow key={id} name="refresh" title={tr('Przy limicie')} value={tr(prefs.onLimit === 'resume' ? 'Wznowi sam' : 'Zapyta')} testId="agent-panel-limit" onOpen={(el) => open('limit', el)} />;
       case 'look': return <OpenRow key={id} name="edit" title={tr('Nazwa i wygląd')} testId="agent-panel-look" onOpen={(el) => open('look', el)} />;
       case 'instructions': return <OpenRow key={id} name="note" title={tr('Instrukcje')} testId="agent-panel-instructions" onOpen={(el) => open('instructions', el)} />;
       case 'skills': return listRow('skills', 'skills', tr('Umiejętności'), form!.skills.length);
       case 'starters': return listRow('starters', 'checklist', tr('Pierwsze zadania'), startersOf(form!.starters.split('\n')).length);
       case 'routines': return <OpenRow key={id} name="workflows" title={tr('Automatyzacje')} value={routines?.filter(({ enabled }) => enabled).length} testId="agent-panel-routines" onOpen={(el) => open('routines', el)} />;
+      case 'files': return <OpenRow key={id} name="file" title={tr('Pliki')} testId="agent-panel-files" onOpen={() => openAgentFiles(agentRef)} />;
       case 'voice': return <OpenRow key={id} name="volume" title={tr('Głos')} value={voice ? tr(voice.key, voice.params) : tr('Domyślny')} testId="agent-panel-voice" onOpen={(el) => open('voice', el)} />;
       case 'bell': return <BellRow key={id} of={agentRef} />;
+      case 'results': return <ResultsSwitch key={id} agentRef={agentRef} />;
       case 'usage': return <UsageRow key={id} agentRef={agentRef} />;
       case 'facts': return <ChatFacts key={id} thread={thread!} />;
       case 'more': return <OpenRow key={id} name="more-horizontal" title={tr('Więcej')} testId="agent-panel-advanced" onOpen={(el) => open('advanced', el)} />;

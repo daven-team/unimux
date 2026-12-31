@@ -4,8 +4,11 @@ use serde_json::{Map, Value, json};
 
 use super::js;
 
-const TEXTS: [(&str, &[&str]); 3] =
-    [("hearModel", &["parakeet-ultra", "parakeet-redux"]), ("speaker", &["f1", "f2", "m1", "m2"]), ("mode", &["hold", "free"])];
+const TEXTS: [(&str, &[&str]); 3] = [
+    ("hearModel", &["quick", "parakeet-ultra", "parakeet-redux"]),
+    ("speaker", &["f1", "f2", "m1", "m2"]),
+    ("mode", &["hold", "free"]),
+];
 const SPEEDS: [f64; 5] = [0.75, 1.0, 1.25, 1.5, 2.0];
 const PAUSES: [f64; 3] = [800.0, 1200.0, 2000.0];
 const TALK_KEYS: [&str; 3] = ["Ctrl+Shift+Space", "Ctrl+Shift+F9", "Ctrl+Shift+F10"];
@@ -64,6 +67,7 @@ mod tests {
             (json!({"speed": "1", "speaker": "f2", "extra": 1}), Some(json!({"speaker": "f2"}))),
             (json!({"speed": 1.0}), Some(json!({"speed": 1}))),
             (json!({"language": "pt"}), Some(json!({"language": "pt"}))),
+            (json!({"hearModel": "quick"}), Some(json!({"hearModel": "quick"}))),
             (json!({"language": "uk"}), None),
             (json!({"microphone": {"id": "", "label": "x"}}), None),
             (json!({"microphone": {"id": "x".repeat(201), "label": "x"}}), None),

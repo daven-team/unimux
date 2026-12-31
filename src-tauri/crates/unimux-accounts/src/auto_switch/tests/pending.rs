@@ -40,6 +40,7 @@ async fn a_state_parked_while_switch_now_runs_is_looked_at_when_it_ends() {
             }
             .boxed()
         }),
+        working: Arc::new(|_| false),
         notify: Arc::new(|_| {}),
         changed: Arc::new(|| {}),
         now: Arc::new(|| NOW),

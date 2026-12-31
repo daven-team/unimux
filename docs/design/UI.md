@@ -19,6 +19,8 @@ Three steps, no fourth:
 2. **Sheet**, `--surface-page` = `--surface-sidebar`: what one works on. List, work and right panel are one sheet with a line around it.
 3. **Card**, `--surface-card` with a 1px `--border-subtle` line: a group of things on the sheet. Never a card in a card.
 
+A terminal lies on `--surface-terminal`, darker than the sheet around it: a CLI cell with all that covers it, and the terminals in dialogs.
+
 - Corners: 12 for a sheet and a card, 16 for a dialog, 8 for a row and a control. Fully round is only what floats as a pill. Of a sheet
   only the outer corners are round: where two parts of it meet there is a line and no corner.
 - Lines: one between two parts of a sheet, one between two rows of a card. Never two side by side, never a line and a gap.
@@ -30,7 +32,7 @@ Three steps, no fourth:
 | The one thing the screen is for | `Button variant="primary"` | One in a view. A page beside "New agent" has secondary ones |
 | Any other action | `Button` (secondary), `variant="ghost"` in heads and beside a primary | `link` only inside a sentence |
 | Something that destroys | `Button variant="danger"`, asked through `useConfirm` | Never as the first focus |
-| An action with an icon only | `IconButton` | A ghost square with a `label`. `secondary` only on a picture |
+| An action with an icon only | `IconButton` | A ghost square with a `label`. `secondary` only on a picture. `primary` is round: the plus beside the search over a list (`SearchAdd`), one in a view |
 | Text, a number, a search | `Input`, `Textarea`, `NumberField`, `SearchField` in a `Field` | `Field` has the label, the hint and the error |
 | One of many | `Select` | |
 | One of two to four, all in sight | `SegmentedControl` | |
@@ -58,7 +60,7 @@ Three steps, no fourth:
 | Something failed | `Problem` | What happened, the way out, the raw text behind "Details" |
 | A note in the flow | `Callout` | |
 | Something happened just now | `toast` | |
-| How much of something is used | `Meter` | `pace` marks a point on it. In a small round place `Ring` (what is left, around a provider mark) or `UsedRing` (what is used, in the place of an icon) |
+| How much of something is used | `Meter` | `pace` marks a point on it. In a small round place `Ring` (what is left, around a provider mark; `inner` adds a second ring with its own tone) or `UsedRing` (what is used, in the place of an icon) |
 | A state or a count | `Badge` | `solid`: a number over an icon |
 | Something chosen that can be taken off | `Chip` | |
 | Over the page | `Dialog`, `Popover`, `Menu`, `Tooltip`, `HoverCard` | They bring Esc, the focus and the layer. In a `Popover` the class `ui-popover__line` stands between what it says and its rows |
@@ -80,7 +82,8 @@ Three steps, no fourth:
 - Chosen is grey (`--surface-selected`), the chosen segment is raised (`--surface-raised`). Never blue.
 - Blue is for links, "needs you", unread, running work, information and the place where something may be dropped.
 - `--level-*` is for what is drawn (a ring, a bar), `--status-*` for what is written. Never the other way round.
-- Green, amber and red are states. A brand or a user's colour marks its own thing and never fills a surface.
+- Green, amber and red are states. A brand or a user's colour marks its own thing and never fills a surface. One exception: the head and
+  the frame of a CLI cell are tinted with its colour (`--cell-tint`, `--cell-line-share`), so cells are told apart from afar.
 - On a filled row the quiet words and the focus line are `--text-secondary`, or they could not be read. `.ui-row` does it.
 - The side that the keys act on has a line around it, not only a stronger grey (the two sides of SFTP).
 - Over a picture: `--veil` with `--text-on-veil`, the same in both themes. Dock, island and small chat stand on `--surface-desk`.

@@ -22,7 +22,8 @@ pub mod session;
 /// The part of `settings.voice` that counts here, with the defaults of `resolveVoice` (src/shared/voice.ts).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Settings {
-    pub hear: HearModel,
+    /// Absent: [`Settings::hear`] says it.
+    model: Option<HearModel>,
     pub speaker: Speaker,
     pub speed: f32,
     /// The user holds a key to speak.
@@ -37,6 +38,11 @@ impl Settings {
         Self::read(&ctx.state.get()["settings"]["voice"])
     }
 
+    /// The model that hears somebody who speaks this.
+    pub fn hear(&self, speech: &Speech) -> HearModel {
+        self.model.unwrap_or_else(|| HearModel::best_for(speech))
+    }
+
     /// What the user probably speaks.
     pub fn speech(&self) -> Speech {
         likely_speech(self.language.clone(), unimux_platform::languages(), unimux_platform::os_locale())
@@ -47,7 +53,7 @@ impl Settings {
             serde_json::from_value(value.clone()).ok()
         }
         Self {
-            hear: known(&saved["hearModel"]).unwrap_or_default(),
+            model: known(&saved["hearModel"]),
             speaker: known(&saved["speaker"]).unwrap_or_default(),
             speed: known(&saved["speed"]).unwrap_or(1.0),
             holds: saved["mode"] != "free",
@@ -158,13 +164,20 @@ mod tests {
     fn the_settings_have_the_defaults_of_the_page() {
         let read = |saved| {
             let s = Settings::read(&saved);
-            (s.hear, s.speaker, s.speed, s.holds, s.talk_key)
+            (s.hear(&Speech { language: "de".into(), system: Vec::new() }), s.speaker, s.speed, s.holds, s.talk_key)
         };
         let of = |key: &str| key.to_string();
         assert_eq!(read(json!(null)), (HearModel::Ultra, Speaker::F2, 1.0, true, of("Ctrl+Shift+Space")));
         let saved =
             json!({ "hearModel": "parakeet-redux", "speaker": "m2", "speed": 1.25, "mode": "free", "talkKey": "Ctrl+Shift+F9" });
         assert_eq!(read(saved), (HearModel::Redux, Speaker::M2, 1.25, false, of("Ctrl+Shift+F9")));
+        let polish = Speech { language: "pl".into(), system: Vec::new() };
+        assert_eq!(Settings::read(&json!({})).hear(&polish), HearModel::Quick);
+        assert_eq!(
+            Settings::read(&json!({ "hearModel": "parakeet-ultra" })).hear(&polish),
+            HearModel::Ultra,
+            "the choice of 1.3.0"
+        );
         let language = |saved| Settings::read(&json!({ "language": saved })).language;
         assert_eq!(
             [json!("pl"), json!("auto"), json!("uk"), json!(5)].map(language),

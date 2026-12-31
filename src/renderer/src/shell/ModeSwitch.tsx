@@ -7,6 +7,7 @@ import { useFeature } from '../features';
 import { titleWithShortcut, useShortcutText } from '../shortcuts';
 import { SegmentedControl } from '../ui/SegmentedControl';
 import { chooseAppMode, useAppMode } from './appModeActions';
+import { warmAgentMode } from './warmParts';
 import './shell.css';
 
 export function ModeSwitch() {
@@ -27,7 +28,7 @@ function ModeSwitchOn() {
     if ((e.target as Element).closest(`[data-testid="mode-switch-${mode}"]`)) chooseAppMode(mode);
   }
   return (
-    <div className="shell-mode-switch no-drag" onClick={onClick} title={titleWithShortcut(tr('Przełącz tryb Agent / CLI'), 'mode.toggle')}>
+    <div className="shell-mode-switch no-drag" onPointerEnter={warmAgentMode} onClick={onClick} title={titleWithShortcut(tr('Przełącz tryb Agent / CLI'), 'mode.toggle')}>
       <SegmentedControl<AppMode>
         testId="mode-switch"
         size="sm"

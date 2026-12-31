@@ -1,6 +1,6 @@
 import { matchesShortcut } from '../shortcuts';
 import { tr, useI18n } from '../i18n';
-import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Suspense, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { describeLayout } from '../../../shared/layout';
 import { deleteArchived, getProfile, PROJECT_COLORS, updateProject } from '../../../shared/state';
 import { fuzzyFilter } from '../../../shared/fuzzy';
@@ -14,10 +14,12 @@ import { closeDialog, closeModal, setUi, update, useStore, type Dialog } from '.
 import { AuthModal } from './AuthModal';
 import { InstallModal } from './InstallModal';
 import { TerminalSearch } from './TerminalSearch';
+import { PromptHistory } from './PromptHistory';
 import { ConversationSearch } from './ConversationSearch';
 import { ConvExportDialog } from './ConvExportDialog';
 import { FindReplaceModal } from './FindReplace';
 import { GridDialog } from './GridDialog';
+import { lazyPart } from './lazyPart';
 import { BroadcastDialog } from './ssh/BroadcastDialog';
 import { AgentPromptDialog } from './AgentPromptDialog';
 import { ProjectIconView } from './ProjectIcon';
@@ -33,7 +35,7 @@ import { MoreButton } from '../ui/MoreButton';
 import './modals.css';
 import './updater.css';
 
-const NewsDialog = lazy(() => import('./news/NewsDialog').then((m) => ({ default: m.NewsDialog })));
+export const NewsDialog = lazyPart(() => import('./news/NewsDialog').then((m) => ({ default: m.NewsDialog })));
 
 /** A named group of controls in a dialog (a palette, a preview), named like the fields beside it. */
 function Group({ label, children }: { label: string; children: ReactNode }) {
@@ -65,6 +67,7 @@ export function Modals() {
       {modal?.kind === 'providerSignIn' && <SignInDialog key={`${modal.provider} ${modal.method}`} provider={modal.provider} method={modal.method} />}
       {modal?.kind === 'changelog' && <Suspense fallback={null}><NewsDialog /></Suspense>}
       {modal?.kind === 'terminalSearch' && <TerminalSearch />}
+      {modal?.kind === 'promptHistory' && <PromptHistory />}
       {modal?.kind === 'conversations' && <ConversationSearch restore={!!modal.restore} />}
       {modal?.kind === 'auth' && <AuthModal key={`${modal.provider}:${JSON.stringify(modal.target)}`} provider={modal.provider} target={modal.target} />}
       {/* The install dialog opens over the sign-in dialog and the new grid dialog. */}

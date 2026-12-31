@@ -98,6 +98,19 @@ export interface IslandCard {
   buttons: IslandButton[];
 }
 
+export interface IslandRow {
+  row: number;
+  face?: DeskFace;
+  title: string;
+  line?: string;
+  /** What only a picture says, for a screen reader. */
+  word?: string;
+  /** The answers in this chat that nobody read. */
+  count?: number;
+  /** The label of the button that stops the agent. */
+  stop?: string;
+}
+
 export interface IslandView {
   /** Grows with every view: an answer to an older one is dropped. */
   v: number;
@@ -106,8 +119,7 @@ export interface IslandView {
   kind: IslandKind;
   /** The card, not the pill: only after the pointer rested on it. */
   open?: true;
-  /** Asleep behind a window: only a line at the edge of the screen. */
-  tucked?: true;
+
   /** At most 3. */
   faces: DeskFace[];
   /** Without a title the agents that are not among the faces, with one the other things there are to say. */
@@ -122,11 +134,17 @@ export interface IslandView {
   state?: AppState;
   place?: string;
   card?: IslandCard;
-  /** Who else has something to say, and the agents that work, at most 4. `word`: the sign of the face, for a screen reader. */
-  rows?: { row: number; face?: DeskFace; title: string; line?: string; word?: string }[];
+  /** Who else has something to say, the agents that work and the chats with answers nobody read, at most 5. */
+  rows?: IslandRow[];
   /** How many rows are missing, in words. */
   rest?: string;
-  /** The label of the button for the menu: of a card, and of a pill under the pointer that has no card. */
+  /** Limits near their end, and what is planned next. */
+  facts?: { title: string; line: string }[];
+  /** The buttons at the end of the card. They are counted on from the rows, and pressed like one. */
+  tools?: { row: number; title: string }[];
+  /** The pill at rest: the answers nobody read. */
+  count?: number;
+  /** The label of the button for the menu. */
   menu?: string;
   /** The button that stops an agent in a program of this computer, and the key that does the same. */
   stop?: { label: string; key?: string };
@@ -148,12 +166,18 @@ export interface Behaviour {
     edge?: DeskEdge;
     /** Its middle, 0 (top) to 1 (bottom) of the free height. */
     offset?: number;
+    /** It goes behind the edge while a window needs its place. Only `true` is stored. */
+    autoHide?: boolean;
+    /** Epoch ms. */
+    hiddenUntil?: number;
   };
   island?: {
     /** Only `false` is stored. */
     on?: boolean;
     /** Epoch ms. */
     hiddenUntil?: number;
+    /** `main` or the name of a display; absent: all of them. */
+    screens?: string;
   };
   /** unimux goes on when its window is closed. */
   background?: boolean;
@@ -161,8 +185,7 @@ export interface Behaviour {
   graphics?: 'off';
   backgroundNoticeSeen?: true;
   dockNoticeSeen?: true;
-  /** An agent has worked on this computer: the dock may show itself. */
-  hasWorked?: true;
+
 }
 
 /** What `behaviour.set` takes: only what changes, null puts a value back to its default. */
@@ -292,7 +315,17 @@ export type DeskHandover = (
   | { kind: 'main' }
 ) & { unsent?: DeskUnsent };
 
+/** A display of this computer, with the name the island keeps it by. */
+export interface DeskDisplay {
+  name: string;
+  width: number;
+  height: number;
+  isMain: boolean;
+}
+
 export interface DeskApi {
+  /** The displays from the left to the right; none where there is no island. */
+  displays(): Promise<DeskDisplay[]>;
   chatState(): Promise<DeskChatState>;
   openAttention(target: AttentionTarget): Promise<void>;
   /** What the small chat was opened with, or showed last. */
@@ -322,8 +355,7 @@ export interface DeskPost<View> {
   box: { x: number; y: number; width: number; height: number };
   /** The dock: which part of the window it has; a chat beside it may reach higher and lower. */
   strip?: { top: number; height: number };
-  /** The path of the dock alone, out of which the one with the chat grows. */
-  from?: string;
+
   /** `appearance.movingFaces`; absent: they may move. */
   movingFaces?: boolean;
 }
@@ -339,7 +371,9 @@ export type DockWord =
   | { what: 'move'; key: string; to: number }
   | { what: 'hover'; on: boolean }
   | { what: 'drag' }
-  | { what: 'hide' };
+  | { what: 'hide' }
+  /** The box of the name beside the dock, `x, y, width, height` in the page; none: it is gone. */
+  | { what: 'tip'; box?: [number, number, number, number] };
 
 export type IslandWord =
   | { what: 'ready' }
@@ -350,6 +384,8 @@ export type IslandWord =
   /** The size the content needs. */
   | { what: 'size'; v: number; width: number; height: number }
   | { what: 'menu' }
+  /** The agent of this row stops. */
+  | { what: 'halt'; row: number }
   /** The control of a program ends. */
   | { what: 'stop' }
   /** `moved`: since the last view came, so it does not only lie where the view appeared. */

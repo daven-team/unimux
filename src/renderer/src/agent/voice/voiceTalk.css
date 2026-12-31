@@ -1,10 +1,28 @@
 /* The bar of a spoken conversation (VoiceBar.tsx). What it says changes; the buttons beside that keep their places. */
 :root { --voice-foot: 44px; --voice-foot-side: 118px; }
 
-/* In its chat: a pill in the middle over the message field. Its corners stay when a line stands under the row. */
-.voice-place { flex: none; }
-.voice-place:not(:has(.voice-bar)) { display: none; }
-.voice-bar { box-sizing: border-box; width: 440px; max-width: 100%; margin: 0 auto; padding: 3px; border-radius: calc(var(--control-h-md) / 2 + 4px); background: var(--surface-popover); }
+/* In its chat: a pill that floats over the top of the messages, which begin below it. Its corners stay when a line stands under the row. */
+.chat-view:has(> .voice-place) { --voice-room: calc(var(--control-h-md) + 2 * var(--space-4) + 8px); }
+.voice-place { position: relative; z-index: var(--z-sticky); flex: none; height: 0; }
+.voice-place > .voice-box { position: absolute; top: var(--space-4); right: 0; left: 0; padding: 0 var(--chat-side); pointer-events: none; }
+.voice-bar { box-sizing: border-box; width: 600px; max-width: 100%; margin: 0 auto; padding: 3px; border-radius: calc(var(--control-h-md) / 2 + 4px); background: var(--surface-popover); pointer-events: auto; }
+/* A popover stands where it is told to; this one stands in its place. It comes without a motion: the first picture of the pill takes
+   longer than one would last. */
+.voice-box > .voice-bar { position: static; }
+.voice-bar__row > .agent-avatar { flex: none; margin-left: var(--space-3); }
+.voice-bar__speed { min-width: 44px; padding: 0 var(--space-3); color: var(--text-secondary); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+.voice-bar__stop[aria-disabled='true'] { opacity: .45; cursor: default; }
+/* What is said now stands there as it is, not as the name of a state. */
+.voice-bar--read .voice-bar__words { font-weight: var(--weight-regular); }
+/* Without the room for both the words have it: only the newest half of the level is there. */
+@container chat-view (max-width: 599px) { .voice-bar--read:not(.is-small) .voice-meter-live { margin-left: -40px; clip-path: inset(0 0 0 40px); } }
+/* All there is to set is on the bar while it has the room; else in one menu. */
+.voice-bar:not(.is-small) .voice-bar__options { display: none; }
+@container chat-view (max-width: 599px) {
+  .voice-bar:not(.is-small) :is(.voice-bar__modes, .voice-bar__speed) { display: none; }
+  .voice-bar:not(.is-small) .voice-bar__options { display: inline-flex; }
+}
+@container chat-view (max-width: 419px) { .voice-bar:not(.is-small) :is(.voice-language, .voice-bar__key) { display: none; } }
 .voice-bar__row { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
 .voice-bar__row > :is(.ui-button, .ui-icon-button) { flex: none; border-radius: var(--radius-pill); }
 
@@ -17,7 +35,6 @@
 .voice-bar__state { padding-left: var(--space-5); }
 .voice-bar__state > .ui-icon { flex: none; }
 .voice-bar__words { min-width: 0; overflow: hidden; font-weight: var(--weight-medium); text-overflow: ellipsis; white-space: nowrap; }
-.voice-bar__wave { display: block; flex: none; width: 38px; height: 16px; fill: var(--text-primary); }
 .voice-bar__key { flex: none; }
 /* The words go before the keys: without room for both, the keys are on a second line that is not seen. */
 .voice-bar__now:has(> .voice-bar__key) { flex-wrap: wrap; align-content: flex-start; row-gap: var(--space-4); height: 20px; overflow: hidden; }
@@ -31,7 +48,7 @@
    the longest language too and with the dot of unread news, and gets narrower instead. Under the menus and the dialogs. */
 .voice-float { position: fixed; right: 0; bottom: 0; left: 0; z-index: calc(var(--z-sticky) + 1); display: flex; align-items: center; justify-content: center; box-sizing: border-box; height: var(--voice-foot); padding: 0 var(--voice-foot-side); pointer-events: none; }
 .voice-float > .voice-box { min-width: 0; }
-.voice-bar.is-small { position: static; width: 540px; border-radius: var(--radius-pill); pointer-events: auto; }
+.voice-bar.is-small { width: 540px; border-radius: var(--radius-pill); pointer-events: auto; }
 .voice-bar.is-small .voice-bar__row > .voice-bar__who { flex: 0 1 auto; min-width: 32px; max-width: 160px; padding: 0 var(--space-4) 0 var(--space-2); color: var(--text-primary); }
 .voice-bar__who > .ui-button__label { display: flex; min-width: 0; align-items: center; gap: var(--space-3); }
 /* What is wrong, in the place of what goes on: two lines at most. */
@@ -46,5 +63,5 @@
 
 /* Nothing moves: the state stands there in words. */
 @media (prefers-reduced-motion: reduce) {
-  .voice-bar__wave { display: none; }
+  .voice-meter-live { display: none; }
 }

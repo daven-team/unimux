@@ -74,7 +74,7 @@ try {
   await app.until(`document.querySelectorAll('.xterm').length >= 2`, 'terminals');
   await sleep(2500); // the shells start
   // The profile becomes an agent profile (the running shells stay shells), then the grid is shown again (the cells re-read it).
-  await app.click(tid('titlebar-settings'));
+  await app.click(tid('rail-settings'));
   await app.until(`!!document.querySelector(${js(tid('settings-section-advanced'))})`, 'settings page');
   await app.click(tid('settings-section-advanced'));
   await app.until(`!!document.querySelector('[data-settings-row="advanced.profiles"] button')`, 'terminal commands row');
@@ -166,7 +166,7 @@ try {
   const alerts = `window.__mc.useStore.getState().s.settings.alerts`;
   if (!(await app.evaluate(`${alerts}.notificationActions && ${alerts}.flashWindow`))) throw new Error('new switches not on by default');
   await app.evaluate(`(window.__mc.useStore.getState().update((st) => ({ ...st, settings: { ...st.settings, alerts: { ...st.settings.alerts, notificationActions: false } } })), true)`);
-  await app.click(tid('titlebar-settings'));
+  await app.click(tid('rail-settings'));
   await app.until(`!!document.querySelector(${js(tid('settings-section-advanced'))})`, 'settings nav');
   await app.click(tid('settings-section-advanced'));
   await app.until(`!!document.querySelector('[data-settings-row="advanced.leftovers"] [aria-expanded]')`, 'the other changed settings');

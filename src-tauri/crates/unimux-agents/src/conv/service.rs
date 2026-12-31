@@ -79,6 +79,13 @@ pub fn search_failed(error: Option<&str>) -> Value {
     Value::Object(m)
 }
 
+/// The prompts `conv:prompts` lists.
+const PROMPTS_MAX: usize = 300;
+
+pub fn prompts_failed() -> Value {
+    json!({ "ok": false, "prompts": [], "indexing": null })
+}
+
 pub fn transcript_failed(error: Option<&str>) -> Value {
     match error {
         Some(e) => json!({"ok": false, "messages": [], "capped": false, "error": e}),
@@ -229,6 +236,16 @@ impl ConvSearchService {
             ix.search(&query)
         })
         .unwrap_or_else(|e| search_failed(Some(&e)))
+    }
+
+    /// conv:prompts (1.3.1): answers from what is indexed, like a search.
+    pub fn prompts(self: &Arc<Self>) -> Value {
+        self.call(TIMEOUT, |ix| {
+            ix.load();
+            ix.start_refresh(false);
+            ix.prompts(PROMPTS_MAX)
+        })
+        .unwrap_or_else(|_| prompts_failed())
     }
 
     /// conv:transcript.

@@ -289,6 +289,12 @@ pub fn connect(ctx: &Arc<AppContext>, chat: &Arc<ChatService>) {
             ctx.events.emit(Scope::Broadcast, "chat:mediaRemoved", vec![json!(thread)]);
         }
     }));
+    let weak = Arc::downgrade(ctx);
+    chat.on_files_changed(Arc::new(move || {
+        if let Some(ctx) = weak.upgrade() {
+            ctx.events.emit(Scope::Broadcast, "agentFiles:changed", Vec::new());
+        }
+    }));
     ctx.chat_port.connect(chat);
 }
 
@@ -550,6 +556,10 @@ fn register_threads(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
     action(r, ctx, "chat:setPermission", |chat, call| async move {
         let (thread, level) = (call.arg_as(0)?, call.arg_as(1)?);
         Ok(chat.set_permission(&thread, level).await.map(empty))
+    });
+    action(r, ctx, "chat:setAccountGroup", |chat, call| async move {
+        let (thread, group) = (call.arg_as(0)?, call.arg_as::<Option<String>>(1)?);
+        Ok(chat.set_account_group(&thread, group.filter(|id| !id.is_empty())).await.map(empty))
     });
     action(r, ctx, "chat:rename", |chat, call| async move {
         let (thread, title) = (call.arg_as(0)?, call.arg_as(1)?);

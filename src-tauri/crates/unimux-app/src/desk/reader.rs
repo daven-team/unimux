@@ -100,8 +100,12 @@ pub fn parts(kind: Kind, view: &Value) -> Vec<Part> {
                 let name = row.line.as_ref().map_or_else(|| row.title.clone(), |line| format!("{}: {line}", row.title));
                 let name = row.word.as_ref().map_or_else(|| name.clone(), |word| format!("{name}, {word}"));
                 all.push(button(&name, json!({ "what": "open", "row": row.row })));
+                let halt = |stop: &String| button(&format!("{stop}: {}", row.title), json!({ "what": "halt", "row": row.row }));
+                all.extend(row.stop.as_ref().map(halt));
             }
             all.extend(view.rest.map(text));
+            all.extend(view.facts.iter().map(|fact| text(format!("{}: {}", fact.title, fact.line))));
+            all.extend(view.tools.iter().map(|tool| button(&tool.title, json!({ "what": "open", "row": tool.row }))));
             all.extend(view.menu.map(|menu| button(&menu, json!({ "what": "menu" }))));
         }
     }
@@ -341,8 +345,8 @@ mod tests {
         assert_eq!(names(&parts(Kind::Dock, &views["tucked"])), ["Anna, Ola, Piotr", "Nowy czat", "Więcej"]);
         let peek = ["Claude Code", "Recenzent czeka na Ciebie, +1", "Nowy czat", "Więcej"];
         assert_eq!(names(&parts(Kind::Dock, &views["peek"])), peek);
-        assert_eq!(names(&parts(Kind::Dock, &views["first"]))[..2], ["Twoi agenci są też tutaj", "Ukryj dok"]);
-        assert_eq!(names(&parts(Kind::Dock, &views["hidden"])), ["Dok jest ukryty. Pokażesz go w menu Widok."]);
+        assert_eq!(names(&parts(Kind::Dock, &views["first"]))[..2], ["Twoi agenci są też tutaj", "Wyłącz dok"]);
+        assert_eq!(names(&parts(Kind::Dock, &views["hidden"])), ["Dok jest wyłączony. Włączysz go w menu Widok."]);
         let open = ["Claude Code", "Recenzent czeka na Ciebie, Czat jest otwarty", "Nowy czat", "Więcej"];
         assert_eq!(names(&parts(Kind::Dock, &views["open"])), open);
     }
@@ -363,8 +367,15 @@ mod tests {
         );
         assert!(names(&over).contains(&"Już odpowiedziano"));
         assert_eq!(names(&parts(Kind::Island(0), &views["asks"])), ["Codex, Czeka na zgodę, i jeszcze 2"]);
-        let agents = ["Pracuje", "Claude Code: Eksport raportu, Czyta pliki", "Codex: Limit do 18:30", "i jeszcze 3", "Więcej"];
-        assert_eq!(names(&parts(Kind::Island(0), &views["agents"])), agents);
+        let agents = parts(Kind::Island(0), &views["agents"]);
+        let first = ["Pracuje", "Claude Code: Eksport raportu, Czyta pliki", "Zatrzymaj: Claude Code", "Codex: Limit do 18:30"];
+        assert_eq!(names(&agents), [first.as_slice(), &["i jeszcze 3", "Nowy czat", "Otwórz unimux", "Więcej"]].concat());
+        assert_eq!(agents[2].word, Some(json!({ "what": "halt", "row": 0 })));
+        let quiet = parts(Kind::Island(0), &views["quiet"]);
+        let said = ["Recenzent: Koszyk liczy już rabaty., Nieprzeczytane: 2", "Claude Code: Raport jest w folderze."];
+        assert_eq!(names(&quiet)[1..3], said);
+        assert_eq!(names(&quiet)[3..5], ["Limit Claude Code: 86%, do 18:30", "Zaplanowane: Przegląd zmian, jutro 09:00"]);
+        assert_eq!(quiet[5].word, Some(json!({ "what": "open", "row": 2 })));
         assert!(parts(Kind::Island(0), &views["rest"]).is_empty());
         assert!(parts(Kind::Island(0), &views["chat"]).is_empty(), "the window of the chat says what is in it");
         let control = parts(Kind::Island(0), &views["control"]);
@@ -373,8 +384,7 @@ mod tests {
         let mut above = views["control"].clone();
         above["chat"] = json!(true);
         assert_eq!(names(&parts(Kind::Island(0), &above)), ["Claude używa: Notatnik", "Zatrzymaj (Ctrl+Alt+Esc)"]);
-        let touched = parts(Kind::Island(0), &views["touched"]);
-        assert_eq!((names(&touched), &touched[1].word), (vec!["Otwórz unimux", "Więcej"], &Some(json!({ "what": "menu" }))));
+        assert_eq!(names(&parts(Kind::Island(0), &views["unread"])), ["Nieprzeczytane: 3"]);
         assert_eq!(
             names(&parts(Kind::Island(0), &views["menu"])),
             ["Codex, sklep", "Otwórz unimux", "Ukryj na godzinę", "Więcej"]

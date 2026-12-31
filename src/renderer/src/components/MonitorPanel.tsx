@@ -75,7 +75,7 @@ function CellBlock({ cell, of, label, project, onChanged }: { cell: MonitorCell;
     <MonitorBlock
       cell={cell}
       label={label}
-      about={[word, project].filter(Boolean).join(' · ')}
+      about={[word, project, of.note].filter(Boolean).join(' · ')}
       ownerText={tr('Proces zostanie zamknięty od razu, bez zapisywania. Należy do komórki {cell}.', { cell: label })}
       failedText={tr('Nie zakończono procesu: już nie działa albo nie należy do komórki.')}
       // Ending the console host would take the cell's terminal with it.

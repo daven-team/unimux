@@ -102,7 +102,7 @@ function helpersOf(page, seed) {
     seed, ui, threadOf, logOf, eventsOf, until, idle, say,
     /** A chat with `provider` that has its first answer. */
     async begin(provider, text = 'Co robi wire.rs?') {
-      const { ok, thread, ...why } = await page.evaluate(`window.mc.chat.start(${js({ projectId: seed.projectId, provider, permission: 'ask', initialMessage: { text, attachments: [] } })})`);
+      const { ok, thread, ...why } = await page.evaluate(`window.mc.chat.start(${js({ projectId: seed.projectId, place: 'main', provider, permission: 'ask', initialMessage: { text, attachments: [] } })})`);
       if (!ok) throw new Error(`${provider}: ${js(why)}`);
       await until(async () => (await threadOf(thread.id))?.context, `the numbers of ${provider}`, 60000);
       await idle(thread.id);

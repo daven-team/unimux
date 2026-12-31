@@ -29,7 +29,10 @@ export const shellMessages = {
   'Dodatkowe użycie': ['Extra usage', 'Zusätzliche Nutzung', 'Uso adicional', 'Utilisation supplémentaire', 'Uso adicional'],
   'Saldo: {balance}': ['Balance: {balance}', 'Kontostand: {balance}', 'Saldo: {balance}', 'Solde : {balance}', 'Saldo: {balance}'],
   'Bez limitu': ['Unlimited', 'Unbegrenzt', 'Sin límite', 'Illimité', 'Sem limite'],
-  '{provider}: zostało {percent}%': ['{provider}: {percent}% left', '{provider}: {percent}% übrig', '{provider}: queda {percent}%', '{provider} : {percent}% restants', '{provider}: {percent}% restantes'],
+  // The windows of a provider's rings: 'Claude Code, zostało: 5 godzin 5%, 7 dni 76%'.
+  '{provider}, zostało: {limits}': ['{provider}, left: {limits}', '{provider}, übrig: {limits}', '{provider}, queda: {limits}', '{provider}, restant : {limits}', '{provider}, resta: {limits}'],
+  '{limit} {percent}%': ['{limit} {percent}%', '{limit} {percent} %', '{limit} {percent} %', '{limit} {percent} %', '{limit} {percent}%'],
+  '{limit} brak danych': ['{limit} no data', '{limit} keine Daten', '{limit} sin datos', '{limit} pas de données', '{limit} sem dados'],
   '{provider}: brak danych o limitach': ['{provider}: no limit data yet', '{provider}: noch keine Limitdaten', '{provider}: aún no hay datos de límites', '{provider} : pas encore de données de limites', '{provider}: ainda sem dados de limites'],
   'Inni dostawcy: {count}': ['Other providers: {count}', 'Andere Anbieter: {count}', 'Otros proveedores: {count}', 'Autres fournisseurs : {count}', 'Outros provedores: {count}'],
   'Otwórz Użycie': ['Open Usage', 'Nutzung öffnen', 'Abrir Uso', 'Ouvrir Utilisation', 'Abrir Uso'],

@@ -150,7 +150,7 @@ Wyspa i dok nigdy nie zabierają klawiatury programowi, w którym pracujesz, i m
 
 ### Limity, użycie i koszty
 
-- **Pierścienie limitów**: na lewym pasku każdy dostawca, który podaje limity, ma pierścień. Pokazuje on limit, z którego zostało najmniej. Wskaż pierścień, aby zobaczyć wszystkie konta, wszystkie limity i godziny resetów. Zobaczysz tam też, że logowanie wygasło albo subskrypcja się skończyła lub nie jest opłacona.
+- **Pierścienie limitów**: na lewym pasku każdy dostawca, który podaje limity, ma dwa pierścienie: zewnętrzny pokazuje, ile zostało z 7 dni, a wewnętrzny, ile z 5 godzin. Wskaż je, albo kliknij, aby karta została otwarta, a zobaczysz wszystkie konta, wszystkie limity i godziny resetów. Cienka kreska na każdym pasku to równe tempo. Zobaczysz tam też, że logowanie wygasło albo subskrypcja się skończyła lub nie jest opłacona.
 - **Kilka kont**: na Windowsie możesz zapisać kilka kont Claude i wybrać to, z którego korzysta Claude Code; kilka kont Codex działa na Windowsie i macOS.
 - **Switcher**: włącz go, a gdy z limitu 5-godzinnego albo tygodniowego zostaje mało (domyślnie 5% i 2%), przełącza Claude Code na zapisane konto z największym zapasem albo na to, którego limit tygodniowy resetuje się najwcześniej, od razu albo po Twoim potwierdzeniu. Po resecie wraca na konto podstawowe, a sesje zatrzymane przez zmianę konta same idą dalej. Może też przełączać konta Codex.
 - **Ostrzeżenia o limitach**: powiadomienie, gdy zostanie mniej niż wybrana część limitu, i opcjonalnie, gdy limit znów jest dostępny.

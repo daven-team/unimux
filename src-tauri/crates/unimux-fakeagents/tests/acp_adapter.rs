@@ -441,11 +441,11 @@ async fn a_lost_session_starts_a_new_one_with_a_notice() {
 }
 
 /// The agent finds a command only at the start of the prompt, so the instructions wait for the first message that is none, also
-/// when the session was loaded again before it.
+/// when the session was loaded again before it. (Not with Gemini: it asks again for its sign-in for 15 seconds first.)
 #[tokio::test]
 async fn a_command_goes_before_the_instructions() {
     for stops in [false, true] {
-        let h = Harness::with("gemini", "stream-text", |deps, _| deps.with_app_layer("You work in unimux."));
+        let h = Harness::with("kimi", "stream-text", |deps, _| deps.with_app_layer("You work in unimux."));
         let t = h.thread().await;
         for text in ["/init", "/memory show", "hello", "again", "/init"] {
             h.say(&t, text).await;

@@ -85,14 +85,6 @@ fn missing(shelf: &dyn Shelf, packs: &[Pack]) -> Result<Vec<Pack>, Fault> {
     Ok(packs.iter().copied().filter(|pack| !is_ready(pack)).collect())
 }
 
-fn needed(what: Use, hear: HearModel) -> Vec<Pack> {
-    match what {
-        Use::Dictation => vec![hear.into()],
-        Use::Talk => vec![hear.into(), Pack::Supertonic],
-        Use::Microphones => Vec::new(),
-    }
-}
-
 async fn status(ctx: Arc<AppContext>, _: Call) -> Result<Reply, IpcError> {
     Ok(json!(ctx.voice.status()).into())
 }
@@ -128,13 +120,19 @@ async fn prepare(ctx: Arc<AppContext>, call: Call) -> Result<Reply, IpcError> {
         return Err(call.fail("nothing to prepare"));
     }
     let settings = Settings::of(&ctx);
-    let hear = settings.hear;
+    let speech = settings.speech();
+    let hear = settings.hear(&speech);
     let shelf = ctx.voice.shelf();
-    let answer = async {
-        fetch_all(&*shelf, &missing(&*shelf, &needed(what, hear))?).await?;
-        ctx.voice.engine().warm(hear, what == Use::Talk, settings.speech()).await
-    };
-    Ok(result(answer.await, |()| json!({})))
+    let answer = async { fetch_all(&*shelf, &missing(&*shelf, &what.needs(hear, &speech))?).await }.await;
+    if answer.is_ok() {
+        // The words of a dictation while they are said: 32 MB more for one of the big models, and nobody waits for them. Nor for
+        // the models: the session loads them, and the user can stop at any time.
+        let live = HearModel::Quick.pack(&speech);
+        if what == Use::Dictation && missing(&*shelf, &[live]).is_ok_and(|packs| !packs.is_empty()) {
+            tokio::spawn(async move { shelf.fetch(live).await });
+        }
+    }
+    Ok(result(answer, |()| json!({})))
 }
 
 /// What the user speaks, as the page says it (`speechLanguage`).
@@ -150,7 +148,7 @@ async fn open(ctx: Arc<AppContext>, call: Call) -> Result<Reply, IpcError> {
         return Err(IpcError::Refused { command: call.command });
     }
     let speech = spoken(call.arg(1));
-    let answer = match missing(&*ctx.voice.shelf(), &needed(what, Settings::of(&ctx).hear)) {
+    let answer = match missing(&*ctx.voice.shelf(), &what.needs(Settings::of(&ctx).hear(&speech), &speech)) {
         // The list of microphones needs no engine.
         _ if what == Use::Microphones => session::open(&ctx, label, what, speech).await,
         Ok(packs) if packs.is_empty() => session::open(&ctx, label, what, speech).await,
@@ -164,7 +162,7 @@ async fn open(ctx: Arc<AppContext>, call: Call) -> Result<Reply, IpcError> {
 fn hearing(ctx: &AppContext, call: &Call) -> Result<Result<u64, Fault>, IpcError> {
     let id = call.arg_as::<u64>(0)?;
     Ok(match ctx.voice.sessions.of(id, &call.caller.label) {
-        Ok(Use::Microphones) => Err(Fault::Gone),
+        Ok(what) if !what.hears() => Err(Fault::Gone),
         answer => answer.map(|_| id),
     })
 }
@@ -215,17 +213,23 @@ async fn say(ctx: Arc<AppContext>, call: Call) -> Result<Reply, IpcError> {
         return Err(call.fail("no text to say"));
     }
     let id = call.arg_as::<u64>(0)?;
-    if ctx.voice.sessions.of(id, &call.caller.label) != Ok(Use::Talk) {
-        return Ok(refused(Fault::Gone).into());
-    }
+    let session = match ctx.voice.sessions.of(id, &call.caller.label) {
+        Ok(Use::Talk) => id,
+        // Nothing hears, so the engine has no session for it: that would load the model that does.
+        Ok(Use::Read) => SAMPLE,
+        _ => return Ok(refused(Fault::Gone).into()),
+    };
     let settings = Settings::of(&ctx);
-    let say = Say { session: id, text, language, speaker: speaker_of(part, settings.speaker), speed: settings.speed };
+    let say = Say { session, text, language, speaker: speaker_of(part, settings.speaker), speed: settings.speed };
     Ok(sound(session::answered(&ctx, id, ctx.voice.engine().say(say).await)))
 }
 
 async fn hush(ctx: Arc<AppContext>, call: Call) -> Result<Reply, IpcError> {
-    if let Ok(id) = hearing(&ctx, &call)? {
-        ctx.voice.engine().hush(id);
+    let id = call.arg_as::<u64>(0)?;
+    match ctx.voice.sessions.of(id, &call.caller.label) {
+        Ok(Use::Read) => ctx.voice.engine().hush(SAMPLE),
+        Ok(what) if what.hears() => ctx.voice.engine().hush(id),
+        _ => {}
     }
     Ok(Value::Null.into())
 }

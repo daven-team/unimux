@@ -52,6 +52,9 @@ pub struct ChatThread {
     /// The user took back the effort they chose, and the session of the provider still has it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub effort_due: bool,
+    /// 1.3.1: the group of accounts the user chose for it (`settings.accountSwitch.groups`); `None`: the one of its agent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_group: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provider_session_id: Option<String>,
     pub permission: PermissionLevel,
@@ -389,6 +392,8 @@ pub struct StartThreadRequest {
     pub model: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effort: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_group: Option<String>,
     pub project_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cwd: Option<String>,
@@ -641,6 +646,7 @@ mod tests {
             provider: ProviderId::new("claude").unwrap(),
             model: None,
             effort: None,
+            account_group: None,
             effort_due: false,
             context: None,
             provider_session_id: None,

@@ -89,8 +89,8 @@ export type TalkEffect =
   | { do: 'hear'; turn: number }
   /** To the agent, or to the question the user spoke to. */
   | { do: 'send'; text: string }
-  /** Into the field. `isReply`: still for the question the user spoke to, once they send it. `isDoubtful`: it may have been heard wrong. */
-  | { do: 'keep'; text: string; isReply?: true; isDoubtful?: true }
+  /** Into the field. `isReply`: still for the question the user spoke to, once they send it. */
+  | { do: 'keep'; text: string; isReply?: true }
   | { do: 'begin' }
   /** Says what waits for the user. */
   | { do: 'tell'; ask: Ask }
@@ -152,7 +152,7 @@ export function secondsLeft({ ear, speechMs }: TalkState): number | null {
 }
 
 /** Whether the button that stops has something to stop. */
-export const canStop = (s: TalkState): boolean => s.isReading || s.isWorking && s.fault === null;
+export const canStop = (s: TalkState): boolean => s.isReading || s.ear !== 'off' || s.isWorking && s.fault === null;
 
 const isHearing = ({ ear }: TalkState): boolean => ear === 'hearing' || ear === 'closing';
 /** No microphone is open, not even a warm one: it belongs to a session, and would feed one that is gone. */
@@ -167,7 +167,7 @@ type Step = readonly [TalkState, readonly TalkEffect[]];
 const FORGET: TalkEffect = { do: 'forget' };
 
 const writes = (s: TalkState, change: Partial<TalkState> = {}): Step => [{ ...s, ...change, ear: 'writing' }, [{ do: 'hear', turn: s.turn }]];
-const drops = (s: TalkState, change: Partial<TalkState> = {}): Step => [{ ...s, ...NO_SPEECH, ...change }, [FORGET]];
+const drops = (s: TalkState, change: Partial<TalkState> = {}, more: readonly TalkEffect[] = []): Step => [{ ...s, ...NO_SPEECH, ...change }, [FORGET, ...more]];
 /** The speech ends here, whatever the user still wanted to say. */
 const cuts = (s: TalkState): Step => {
   if (!isHearing(s)) return [s, []];
@@ -199,7 +199,7 @@ function text(s: TalkState, words: string, read: readonly string[], isDoubtful: 
   }
   const tell: TalkEffect[] = s.ask && s.isAskNew ? [{ do: 'tell', ask: s.ask }] : [];
   // Nothing that may be wrong goes out by itself. The agent heard no new word, so what is read goes on.
-  if (isDoubtful) return [{ ...s, ...NO_SPEECH, breaks: 0, hint: 'doubtful', isAskNew: false }, [FORGET, { do: 'keep', text: words, isDoubtful: true, ...!s.isCut && { isReply: true } }, ...tell]];
+  if (isDoubtful) return [{ ...s, ...NO_SPEECH, breaks: 0, hint: 'doubtful', isAskNew: false }, [FORGET, { do: 'keep', text: words, ...!s.isCut && { isReply: true } }, ...tell]];
   return [
     { ...s, ...NO_SPEECH, breaks: 0, hint: s.isCut ? 'notSent' : null, isAskNew: false },
     // What waits for the user on the screen is said, whatever they said meanwhile.
@@ -261,7 +261,10 @@ function reduce(s: TalkState, e: TalkEvent): Step {
       return [next, [{ do: 'drop' }, tell, ...effects]];
     }
     case 'notSent': return [{ ...s, hint: 'notSent' }, []];
-    case 'stop': return [s, s.isReading ? [{ do: 'quiet' }] : canStop(s) ? [{ do: 'interrupt' }] : []];
+    case 'stop':
+      // Also while the engine is still busy with the words, or loads: whoever waits for them may stop waiting.
+      if (s.ear !== 'off') return drops(s, {}, s.isReading ? [{ do: 'quiet' }] : []);
+      return [s, s.isReading ? [{ do: 'quiet' }] : canStop(s) ? [{ do: 'interrupt' }] : []];
     case 'mute': return e.isMuted && s.ear !== 'off' ? drops(s, { isMuted: true }) : [{ ...s, isMuted: e.isMuted }, []];
     case 'mode': return [{ ...s, ...NO_SPEECH, mode: e.mode, isMuted: false, fault: null, isOpen: false, hint: keptHint(s) }, [{ do: 'reopen' }]];
     case 'pause': return [{ ...s, pauseMs: e.pauseMs }, []];

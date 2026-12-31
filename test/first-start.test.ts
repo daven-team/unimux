@@ -18,7 +18,7 @@ let providers: object[] = [];
 let agents: object[] = [];
 const pickFolder = vi.fn(async () => 'C:/shop');
 
-const view = (id: string, o: object = {}) => ({ id, displayName: id, status: 'connected', enabled: true, signedIn: true, agentReady: true, version: '1', installMethods: [], runningSessions: 0, updatable: true, ...o });
+const view = (id: string, o: object = {}) => ({ id, displayName: id, status: 'connected', enabled: true, signedIn: true, agentReady: true, version: '1', runningSessions: 0, updatable: true, ...o });
 const project = (o: object = {}) => ({ id: 'p', name: 'Shop', path: 'C:/shop', color: '#888', tabs: [], activeTabId: null, archive: [], ...o });
 
 beforeAll(async () => {
@@ -125,19 +125,14 @@ describe('the first choice', () => {
     expect(get('first-choice-chat')).toBeNull();
   });
 
-  it('a chat opens Agent mode with the first agent that can work', async () => {
+  it('a chat opens Agent mode, where no agent stands that the user did not add', async () => {
     await start([]);
     await addFolder();
-    const id = store.getS().activeProjectId;
     await run(() => get('first-choice-chat')!.click());
     expect(store.getS().settings).toMatchObject({ appMode: 'agent', agentModeIntroDismissed: true });
     const ui = await load('agent/agentUi');
-    await vi.waitFor(() => expect(ui.useAgentUi.getState().draft).toMatchObject({ agentRef: 'builtin:codex', projectId: id }));
-    // With none the middle of Agent mode asks: no chat with one that cannot answer.
-    providers = [view('claude', { signedIn: false })];
-    ui.useAgentUi.setState({ draft: null });
-    await (await load('agent/firstChat')).openFirstChat(id);
-    expect(ui.useAgentUi.getState().draft).toBeNull();
+    await run(() => new Promise((resolve) => { setTimeout(resolve, 50); }));
+    expect(ui.useAgentUi.getState()).toMatchObject({ draft: null, visibleThreadId: null });
   });
 
   it('never comes to data that has a project already, nor to one who began on their own', async () => {

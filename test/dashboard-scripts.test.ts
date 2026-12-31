@@ -5,6 +5,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { OUTPUT_TOO_LARGE, type ScriptInfo, type UserChange } from '../src/shared/dashboard';
 import { translate } from '../src/shared/i18n';
 import { axeViolations, mount, type Mounted } from './helpers/dom';
+import { loadInOrder } from './helpers/load';
 
 vi.mock('../src/renderer/src/terminals/TerminalManager', () => ({
   terminals: new Proxy({}, { get: () => () => ({ cols: 80, rows: 24 }) }),
@@ -43,7 +44,7 @@ beforeAll(async () => {
   vi.stubGlobal('mc', mc);
   document.documentElement.lang = 'en';
   const load = (path: string) => import(/* @vite-ignore */ base + path);
-  [dialog, store] = await Promise.all([load('dashboard/ScriptsDialog'), load('store')]);
+  [dialog, store] = await loadInOrder(load, ['dashboard/ScriptsDialog', 'store']);
   react = await import('react');
   server = await import('react-dom/server');
   scriptsDialog = () => react.createElement(dialog.ScriptsDialog, { onClose: () => undefined });

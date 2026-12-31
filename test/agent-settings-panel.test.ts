@@ -69,7 +69,7 @@ const shownRows = () => Object.fromEntries([...document.querySelectorAll('.ui-ro
 const routine = (id: string, agentRef: string, enabled = true) => ({
   id, name: id, enabled, target: { kind: 'agent', agentRef, projectId: 'p' }, prompt: 'x', schedule: { kind: 'daily', time: '07:30' }, timezone: 'local', nextRuns: [], lastRun: null,
 });
-const VIEWS = [['claude', 'Claude'], ['codex', 'Codex'], ['pi', 'Pi']].map(([id, displayName]) => ({ id, displayName, status: 'connected', enabled: true, signedIn: true, agentReady: true, installMethods: [], runningSessions: 0, updatable: true }));
+const VIEWS = [['claude', 'Claude'], ['codex', 'Codex'], ['pi', 'Pi']].map(([id, displayName]) => ({ id, displayName, status: 'connected', enabled: true, signedIn: true, agentReady: true, runningSessions: 0, updatable: true }));
 /** The file as it is on the disk. */
 const disk = (agentRef = OWN) => files.find((f) => f.agentRef === agentRef)!;
 const write = (agentRef: string, def: Partial<AgentDefinition>, hash: string) => { files = files.map((f) => (f.agentRef === agentRef ? { ...f, hash, def: { ...f.def, ...def } } : f)); };
@@ -203,7 +203,7 @@ describe('the agent of the user', () => {
     expect(shownRows()).toEqual({
       Work: ['Model: Default model', 'Permissions: Asks', 'At the limit: Asks'],
       'Who it is': ['Name and look', 'Instructions', 'Skills: 1', 'First tasks: 2'],
-      'Day to day': ['Automations: 1', 'Voice: Default', 'Notifications', 'Usage, 30 days: 1.2M'],
+      'Day to day': ['Automations: 1', 'Voice: Default', 'Notifications', 'Show results of threads', 'Usage, 30 days: 1.2M'],
       'This chat': ['More'],
     });
     expect(q('agent-panel').querySelector('.ui-button--primary')).toBeNull();
@@ -957,8 +957,8 @@ describe('the settings of a group', () => {
 
 describe('the row of the list', () => {
   const inFront = () => { const { visibleThreadId, draft: waiting } = ui.useAgentUi.getState(); return visibleThreadId ?? waiting?.agentRef; };
-  it('opens the settings beside the last chat with the agent', async () => {
-    const thread = await chat(OWN);
+  it('opens the settings beside the main chat with the agent', async () => {
+    const thread = await chat(OWN, { isMain: true });
     await chat('builtin:claude');
     await act(async () => openAgentSettings(OWN, 'p'));
     expect(inFront()).toBe(thread.id);
@@ -979,7 +979,7 @@ describe('the row of the list', () => {
     expect(await ask()).toEqual([OWN, undefined]);
     await chat('builtin:claude');
     expect(await ask()).toEqual([OWN, undefined]);
-    const own = await chat(OWN);
+    const own = await chat(OWN, { isMain: true });
     await tell({ ...group, updatedAt: ++count });
     await act(async () => ui.useAgentUi.setState({ visibleThreadId: group.id, draft: null }));
     await settle();

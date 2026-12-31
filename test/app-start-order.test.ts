@@ -26,6 +26,7 @@ vi.mock('../src/renderer/src/shell/RightPanel', () => ({ RightPanel: () => null 
 vi.mock('../src/renderer/src/shell/ToolStrip', () => ({ ToolStrip: () => null }));
 vi.mock('../src/renderer/src/settings/SettingsScreen', () => ({ SettingsScreen: () => null }));
 vi.mock('../src/renderer/src/shell/AgentWorkspace', () => ({ AgentWorkspace: () => null }));
+vi.mock('../src/renderer/src/shell/warmParts', () => ({ warmParts: () => undefined, warmAgentMode: () => undefined }));
 
 const layout = { cols: 2, rows: 1, areas: [{ col: 0, row: 0, colSpan: 1, rowSpan: 1 }, { col: 1, row: 0, colSpan: 1, rowSpan: 1 }] };
 const project = (id: string) => ({

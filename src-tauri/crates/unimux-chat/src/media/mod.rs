@@ -62,6 +62,7 @@
 mod agent;
 mod handover;
 pub mod header;
+mod listed;
 mod mark;
 mod resolve;
 mod store;
@@ -72,8 +73,13 @@ use std::path::PathBuf;
 pub use agent::{AGENT_PICTURE_BYTES, NO_PICTURES, for_agent, without_pictures};
 pub(crate) use agent::{picture_path, read_picture};
 pub use handover::{Consent, FoundFile, ShowFolders, ShowPlace, find_file};
+pub(crate) use listed::Listed;
+pub use listed::Original;
 pub use resolve::{OpenedFile, RefuseReason, Resolved, Roots, open_resolved, resolve_link, resolve_local, shown_path};
+#[cfg(test)]
+pub(crate) use store::now_ms;
 pub use store::{MediaOwner, MediaStore, NewMedia, OpenTarget, Removal, StoredMedia};
+pub(crate) use store::{hex, is_drawable};
 pub use sweep::MediaUsage;
 
 const MIB: u64 = 1024 * 1024;
@@ -183,7 +189,7 @@ fn shortened(name: &str) -> String {
 }
 
 /// The type of a file by its name, for the card only: what the chat draws goes by the bytes.
-fn mime_of_name(name: &str) -> &'static str {
+pub(crate) fn mime_of_name(name: &str) -> &'static str {
     let extension = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
     match extension.as_str() {
         "pdf" => "application/pdf",

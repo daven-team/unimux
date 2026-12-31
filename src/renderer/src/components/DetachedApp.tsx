@@ -41,6 +41,7 @@ import { FileIcon } from './FileIcon';
 import { GridView } from './GridView';
 import { DbKindIcon } from './db/DbKindIcon';
 import { LazyScreen } from './LazyScreen';
+import { loadDbTab, loadFileEditor, loadRedisTab } from './tabScreens';
 import { Modals } from './Modals';
 import { openNewMenu } from './newMenu';
 import { StatusBadges } from './StatusBadges';
@@ -52,9 +53,6 @@ import { Button, EmptyState, Icon, IconButton } from '../ui';
 import '../ui/WindowTabs.css';
 import './detached.css';
 
-const loadFileEditor = () => import('./FileEditor').then((m) => ({ default: m.FileEditor }));
-const loadRedisTab = () => import('./redis/RedisTabView').then((m) => ({ default: m.RedisTabView }));
-const loadDbTab = () => import('./db/DbTabView').then((m) => ({ default: m.DbTabView }));
 
 // The window's own tab is the active project (and grid) for everything in this renderer.
 if (detachedId !== null) setStateOverlay((s) => viewOverlay(s, findDetached(s, detachedId!)?.target ?? null));

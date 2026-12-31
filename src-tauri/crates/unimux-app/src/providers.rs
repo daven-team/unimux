@@ -166,6 +166,14 @@ pub fn compose_spawn_env(
     env
 }
 
+/// 1.3.1: the user wants the open Claude conversations to go on with another account ("sessions": "continue" of the account
+/// switch). Claude Code 2.1.339+ asks in each session otherwise, and this is its own switch for that; a policy of an
+/// organisation is not touched by it.
+fn open_sessions_env(state: &Value, id: &str) -> Option<(&'static str, &'static str)> {
+    let wants = state.pointer("/settings/accountSwitch/sessions").and_then(Value::as_str) == Some("continue");
+    (id == ProviderId::CLAUDE && wants).then_some(("CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG", "1"))
+}
+
 /// `%NAME%` and `~` of a registry value from the app's own environment; empty when a variable is missing.
 fn expand_from_process(raw: &str) -> String {
     let home = unimux_core::home::home_dir();
@@ -551,7 +559,14 @@ impl ProviderService {
     fn env_for(&self, d: &ProviderDescriptor, id: &ProviderId, secrets: Vec<(String, String)>) -> Vec<(String, String)> {
         let state = self.state.get();
         let updates = updates_by_unimux(&state, d);
-        compose_spawn_env(d, prefs_of(&state, id.as_str()), secrets, updates, &expand_from_process)
+        let mut env = compose_spawn_env(d, prefs_of(&state, id.as_str()), secrets, updates, &expand_from_process);
+        // What the user set for the provider stays.
+        if let Some((name, value)) = open_sessions_env(&state, id.as_str())
+            && !env.iter().any(|(known, _)| known.eq_ignore_ascii_case(name))
+        {
+            env.push((name.into(), value.into()));
+        }
+        env
     }
 
     /// Arguments the provider's CLI line needs besides its own: the gateway overrides of Codex, else none. They stand on a
@@ -696,7 +711,7 @@ impl ProviderService {
             |v: &ProviderView| matches!(v.status, ProviderStatusKind::UpdateAvailable | ProviderStatusKind::UpdateRequired);
         // It reads the vault: off the async threads.
         let me = self.clone();
-        let Ok(views) = tauri::async_runtime::spawn_blocking(move || me.views(&|_| Vec::new())).await else { return out };
+        let Ok(views) = tauri::async_runtime::spawn_blocking(move || me.views()).await else { return out };
         let ids = views.into_iter().filter(outdated).map(|v| v.id).collect();
         for id in updates::one_per_program(ids, &self.detector.snapshot()) {
             match self.update_step(&manager, &id).await {
@@ -813,8 +828,8 @@ impl ProviderService {
         key_names(d, &self.vault.names(&d.id))
     }
 
-    /// The rows of `providers:list`; `install_options` answers the install methods of a provider.
-    pub fn views(&self, install_options: &dyn Fn(&str) -> Vec<Value>) -> Vec<ProviderView> {
+    /// The rows of `providers:list`.
+    pub fn views(&self) -> Vec<ProviderView> {
         let state = self.state.get();
         let (statuses, running) = (self.detector.snapshot(), self.running(&state));
         let mut views = view::build_views(&view::ViewInputs {
@@ -824,7 +839,6 @@ impl ProviderService {
             signed_in: &self.signed_in(&state),
             running: &running,
             providers_on: self.providers_on,
-            install_options,
             latest: &self.versions.versions(),
             signing_in: &self.sign_ins.providers(),
         });

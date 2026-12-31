@@ -50,6 +50,9 @@ function followed<Now, Patch>(io: { get(): Promise<Now>; set(patch: Patch): Prom
   return { useShown, read, set, tell };
 }
 
+/** Whether the island or the dock is there now: one that is hidden for a while is off until then. */
+export const isOut = (part: Behaviour['island'] | Behaviour['dock']): boolean => part?.on !== false && (part?.hiddenUntil ?? 0) <= Date.now();
+
 /** Every value with the changes of `patch` in it. */
 function patched(now: Behaviour, patch: BehaviourPatch): Behaviour {
   const next: Record<string, unknown> = { ...now };

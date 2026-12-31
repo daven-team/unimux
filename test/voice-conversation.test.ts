@@ -60,7 +60,7 @@ const emit = (channel: string, ...args: unknown[]) => act(() => { for (const fn 
 const respond = vi.fn(); const answerQuestion = vi.fn(); const send = vi.fn(); const interrupt = vi.fn();
 let words: VoiceResult<{ text: string; isDoubtful?: true }> = { ok: true, text: '' };
 const voice = {
-  open: vi.fn(), close: vi.fn(async (session: number) => { if (fake.session === session) fake.session = 0; }), hear: vi.fn(async () => words), forget: vi.fn(async () => undefined), hush: vi.fn(async () => undefined),
+  prepare: vi.fn(async () => ({ ok: true })), open: vi.fn(), close: vi.fn(async (session: number) => { if (fake.session === session) fake.session = 0; }), hear: vi.fn(async () => words), forget: vi.fn(async () => undefined), hush: vi.fn(async () => undefined),
   say: vi.fn(async (_session: number, _part: { text: string; language: string }) => ({ ok: true, pcm: new Uint8Array(2), rate: 44100 })), openMicrophoneSettings: vi.fn(),
 };
 const said = () => voice.say.mock.calls.map(([, part]) => part.text);
@@ -211,8 +211,6 @@ describe('a spoken conversation', () => {
   it('interrupts the work when nothing is read', async () => {
     await begin();
     await speak('Zrób to.');
-    // In its chat the composer has the button for that.
-    expect($('voice-stop')).toBeNull();
     await act(async () => { store.setUi({ settingsActive: true }); });
     expect($('voice-stop')!.getAttribute('aria-label')).toBe('Zatrzymaj');
     act(() => $('voice-stop')!.click());
@@ -301,7 +299,7 @@ describe('a spoken conversation', () => {
     });
 
     it('begins with the first sentence that is sure, and keeps the doubtful ones before it', async () => {
-      const [{ changeContent, takeLater }, { noteBegun }, { setLibraryChatTarget }] = [await load('agent/composerContent'), await load('agent/sendMessage'), await load('library/chatTarget')];
+      const [{ changeContent }, { noteBegun }, { setLibraryChatTarget }] = [await load('agent/composerContent'), await load('agent/sendMessage'), await load('library/chatTarget')];
       const insert = vi.fn(() => changeContent(key, { text: '', starting: true }));
       setLibraryChatTarget({ threadId: key, insert });
       await start();
@@ -309,11 +307,11 @@ describe('a spoken conversation', () => {
         await speak(text, true);
         expect([insert.mock.calls.length, state().hint]).toEqual([0, 'doubtful']);
       }
-      expect(contentOf(key).text).toBe('Ха купса клей');
+      expect(contentOf(key).text).toBe('Ха купса\nклей');
       await speak('Hej, kup se klej.');
       expect([insert.mock.calls, contentOf(key).text]).toEqual([[['Hej, kup se klej.', { send: true }]], '']);
-      expect(takeLater(key)).toBe('Ха купса клей');
       act(() => { noteBegun(key, threadId); changeContent(key, { starting: false }); });
+      expect(contentOf(threadId).text).toBe('Ха купса\nклей');
       setLibraryChatTarget(null);
       await pass();
       expect([useVoice.getState().talk, state().hint]).toEqual([threadId, null]);
@@ -731,34 +729,83 @@ describe('the bar', () => {
     emit('voice:key', false);
   });
 
-  it('has the button that stops only while there is something to stop, and the focus goes on', async () => {
+  it('has the button that stops at one place, and it keeps the focus', async () => {
     await begin();
     const stop = () => $('voice-stop') as HTMLButtonElement;
-    expect(stop()).toBeNull();
+    const isIdle = () => stop().getAttribute('aria-disabled') === 'true';
+    expect(isIdle()).toBe(true);
     await speak('Sprawdź testy.');
     await push({ type: 'turnStarted', turnId: 't' } as never, answer('a', 'Wszystko działa.'));
     await settle();
-    expect([$('voice-bar')?.dataset.state, stop().getAttribute('aria-label')]).toEqual(['speaking', 'Przestań czytać']);
+    expect([$('voice-bar')?.dataset.state, stop().getAttribute('aria-label'), isIdle()]).toEqual(['speaking', 'Przestań czytać', false]);
     stop().focus();
     act(() => stop().click());
     await settle();
-    expect([stop(), document.activeElement === $('voice-hold')]).toEqual([null, true]);
+    expect([stop().getAttribute('aria-label'), document.activeElement === stop()]).toEqual(['Zatrzymaj', true]);
+  });
+
+  it('stops, mutes and closes at once while the engine does not answer', async () => {
+    setVoice({ mode: 'free' });
+    await begin();
+    voice.hear.mockImplementationOnce(() => new Promise(() => undefined));
+    hears(900);
+    hears(900, 1300);
+    await settle();
+    expect([state().ear, $('voice-stop')!.getAttribute('aria-disabled')]).toEqual(['writing', 'false']);
+    act(() => $('voice-stop')!.click());
+    expect([state().ear, $('voice-bar')?.dataset.state, voice.forget.mock.calls.length > 0]).toEqual(['off', 'ready', true]);
+    act(() => $('voice-mute')!.click());
+    expect(state().isMuted).toBe(true);
+    // Not even the session is there yet.
+    voice.open.mockImplementationOnce(() => new Promise(() => undefined));
+    act(() => $('voice-mode-button-hold')!.click());
+    await pass();
+    expect($('voice-bar')?.dataset.state).toBe('opening');
+    act(() => $('voice-end')!.click());
+    expect([$('voice-bar'), useVoice.getState().talk]).toEqual([null, null]);
+  });
+
+  it('is not drawn again for every piece of sound', async () => {
+    setVoice({ mode: 'free' });
+    await begin();
+    loud();
+    hears(300);
+    const seen = vi.fn();
+    const off = useTalk.subscribe(seen);
+    for (let ms = 400; ms <= 3000; ms += 100) {
+      loud(0.2);
+      hears(ms);
+    }
+    off();
+    expect([state().ear, seen.mock.calls.length]).toEqual(['hearing', 0]);
+  });
+
+  it('sends only what was said, and leaves what stands in the field', async () => {
+    const { changeContent } = await load('agent/composerContent');
+    const picture = { kind: 'image', path: 'C:\\a.png', mime: 'image/png' };
+    act(() => changeContent(threadId, { text: 'half a thought', attachments: [picture] }));
+    await begin();
+    await speak('Zrób to.');
+    expect([send.mock.calls.map(([, input]) => input), contentOf(threadId).text, contentOf(threadId).attachments]).toEqual([[{ text: 'Zrób to.', attachments: [] }], 'half a thought', [picture]]);
+    // What did not go out comes behind it, in a line of its own.
+    await speak('Может', true);
+    expect(contentOf(threadId).text).toBe('half a thought\nМожет');
   });
 
   it('has its buttons in one order in every place, and all there is to set in one menu', async () => {
     setVoice({ mode: 'free' });
     await begin();
     const order = () => [...$('voice-bar')!.querySelectorAll('button')].map((b) => b.dataset.testid);
-    const always = ['voice-language', 'voice-mute', 'voice-options', 'voice-end'];
-    expect(order()).toEqual(always);
+    const inChat = ['voice-mode-button-free', 'voice-mode-button-hold', 'voice-speed', 'voice-language', 'voice-mute', 'voice-stop', 'voice-options', 'voice-end'];
+    expect(order()).toEqual(inChat);
     hears(900);
     words = { ok: true, text: 'Sprawdź testy.' };
     hears(900, 1300);
     await settle();
     await push(answer('a', 'Wszystko działa.'));
-    expect(order()).toEqual(['voice-stop', ...always]);
+    expect(order()).toEqual(inChat);
     await settings(true);
-    expect(order()).toEqual(['voice-chat', 'voice-stop', ...always]);
+    expect(order()).toEqual(['voice-chat', 'voice-language', 'voice-mute', 'voice-stop', 'voice-options', 'voice-end']);
     act(() => $('voice-options')!.click());
     const menu = document.querySelector('[role="menu"]')!;
     expect([...menu.querySelectorAll('[aria-checked="true"]')].map((row) => row.textContent)).toEqual(['Ciągle', '1x']);
@@ -769,6 +816,8 @@ describe('the bar', () => {
     expect([...document.querySelectorAll('[data-testid^="voice-language-"][aria-checked="true"]')].map((row) => row.textContent)).toEqual(['Polski']);
     act(() => $('voice-language-de')!.click());
     expect([store.getS().settings.voice, $('voice-language')?.textContent, $('voice-language')?.getAttribute('aria-label')]).toEqual([{ mode: 'free', speed: 1.25, language: 'de' }, 'DE', 'Język mowy: Deutsch']);
+    // Its files, when the small model has others for it, come while the user goes on.
+    expect(voice.prepare.mock.calls).toEqual([['talk']]);
     await settings(false);
   });
 

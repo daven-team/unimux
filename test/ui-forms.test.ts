@@ -3,11 +3,12 @@ import { readFileSync } from 'node:fs';
 import { act, useState } from 'react';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { axeViolations, blur, mount, press, typeInto } from './helpers/dom';
+import { loadInOrder } from './helpers/load';
 
 // A non-literal path keeps the renderer's .tsx out of the node typecheck project (as in ui-basics.test.ts).
 const base = '../src/renderer/src/ui/';
 let ui: any; let h: any;
-beforeAll(async () => { vi.stubGlobal('mc', { platform: 'win32' }); ui = Object.assign({}, ...await Promise.all(['index', 'DetailForm', 'ExampleList'].map((file) => import(/* @vite-ignore */ `${base}${file}`)))); h = (await import('react')).createElement; });
+beforeAll(async () => { vi.stubGlobal('mc', { platform: 'win32' }); ui = Object.assign({}, ...await loadInOrder((file) => import(/* @vite-ignore */ `${base}${file}`), ['index', 'DetailForm', 'ExampleList'])); h = (await import('react')).createElement; });
 
 describe('form controls', () => {
   it('Field ties label, hint and error to its control', async () => {

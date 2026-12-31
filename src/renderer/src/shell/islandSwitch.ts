@@ -26,10 +26,7 @@ export async function toggleIsland(): Promise<void> {
   try {
     const wasOn = isOn(await window.mc.behaviour.get());
     behaviour = await window.mc.behaviour.set({ island: wasOn ? { on: false } : { on: null, hiddenUntil: null } });
-    // Often nothing else is to be seen of it: it is away where unimux is, or no agent has worked yet.
-    if (wasOn) toast(tr('Wyspa jest wyłączona. Włączysz ją w menu Widok.'));
-    else if (behaviour.hasWorked) toast(tr('Wyspa jest włączona. Zobaczysz ją u góry ekranu.'));
-    else toast(tr('Wyspa jest włączona. Pokaże się, gdy agent zacznie pracę.'));
+    toast(tr(wasOn ? 'Wyspa jest wyłączona. Włączysz ją w menu Widok.' : 'Wyspa jest włączona. Zobaczysz ją u góry ekranu.'));
   } catch {
     toast(tr('Coś poszło nie tak'), 'error');
   }
