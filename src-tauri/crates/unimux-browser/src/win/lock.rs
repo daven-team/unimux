@@ -22,12 +22,12 @@ use webview2_com::{
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL, VK_MENU, VK_RMENU, VK_SHIFT};
 use windows::core::{BOOL, HSTRING, Interface, PWSTR, Result};
 
-use super::engine;
 use super::tab::WinTab;
-use crate::engine::{Failed, Keys, TabEvent};
+use super::{engine, safe};
+use crate::engine::{Failed, Keys, Tab, TabEvent};
 use crate::gate::{Why, is_page_port};
 use crate::limits::TABS_BY_PAGE;
-use crate::pages::{may_be_frame, may_be_page, may_redirect};
+use crate::pages::{local_port, may_be_frame, may_be_page, may_redirect};
 use crate::view::{Dialog, DialogKind};
 
 /// What of the menu of the right button stays: nothing that saves, prints, translates or opens another program.
@@ -93,54 +93,58 @@ pub fn refuse(core: &ICoreWebView2, asked: impl Fn(&ICoreWebView2PermissionReque
     let mut token = 0;
     unsafe {
         core.add_PermissionRequested(
-            &PermissionRequestedEventHandler::create(Box::new(move |_, args| {
+            &PermissionRequestedEventHandler::create(safe(Box::new(move |_, args| {
                 let Some(args) = args else { return Ok(()) };
                 refuse_permission(&args)?;
                 asked(&args);
                 Ok(())
-            })),
+            }))),
             &mut token,
         )?;
         core.cast::<ICoreWebView2_18>()?.add_LaunchingExternalUriScheme(
-            &LaunchingExternalUriSchemeEventHandler::create(Box::new(|_, args| args.map_or(Ok(()), |args| args.SetCancel(true)))),
+            &LaunchingExternalUriSchemeEventHandler::create(safe(Box::new(|_, args| {
+                args.map_or(Ok(()), |args| args.SetCancel(true))
+            }))),
             &mut token,
         )?;
         core.cast::<ICoreWebView2_5>()?.add_ClientCertificateRequested(
-            &ClientCertificateRequestedEventHandler::create(Box::new(|_, args| {
+            &ClientCertificateRequestedEventHandler::create(safe(Box::new(|_, args| {
                 let Some(args) = args else { return Ok(()) };
                 args.SetCancel(true)?;
                 args.SetHandled(true)
-            })),
+            }))),
             &mut token,
         )?;
         core.cast::<ICoreWebView2_10>()?.add_BasicAuthenticationRequested(
-            &BasicAuthenticationRequestedEventHandler::create(Box::new(|_, args| {
+            &BasicAuthenticationRequestedEventHandler::create(safe(Box::new(|_, args| {
                 args.map_or(Ok(()), |args| args.SetCancel(true))
-            })),
+            }))),
             &mut token,
         )?;
         core.cast::<ICoreWebView2_24>()?.add_NotificationReceived(
-            &NotificationReceivedEventHandler::create(Box::new(|_, args| args.map_or(Ok(()), |args| args.SetHandled(true)))),
+            &NotificationReceivedEventHandler::create(safe(Box::new(|_, args| {
+                args.map_or(Ok(()), |args| args.SetHandled(true))
+            }))),
             &mut token,
         )?;
         core.cast::<ICoreWebView2_25>()?.add_SaveAsUIShowing(
-            &SaveAsUIShowingEventHandler::create(Box::new(|_, args| {
+            &SaveAsUIShowingEventHandler::create(safe(Box::new(|_, args| {
                 let Some(args) = args else { return Ok(()) };
                 args.SetSuppressDefaultDialog(true)?;
                 args.SetCancel(true)
-            })),
+            }))),
             &mut token,
         )?;
         core.cast::<ICoreWebView2_27>()?.add_ScreenCaptureStarting(
-            &ScreenCaptureStartingEventHandler::create(Box::new(|_, args| {
+            &ScreenCaptureStartingEventHandler::create(safe(Box::new(|_, args| {
                 let Some(args) = args else { return Ok(()) };
                 args.SetCancel(true)?;
                 args.SetHandled(true)
-            })),
+            }))),
             &mut token,
         )?;
         core.cast::<ICoreWebView2_11>()?.add_ContextMenuRequested(
-            &ContextMenuRequestedEventHandler::create(Box::new(|_, args| {
+            &ContextMenuRequestedEventHandler::create(safe(Box::new(|_, args| {
                 let Some(args) = args else { return Ok(()) };
                 let items = args.MenuItems()?;
                 let mut count = 0;
@@ -152,7 +156,7 @@ pub fn refuse(core: &ICoreWebView2, asked: impl Fn(&ICoreWebView2PermissionReque
                     }
                 }
                 Ok(())
-            })),
+            }))),
             &mut token,
         )
     }
@@ -168,7 +172,7 @@ pub fn navigation(core: &ICoreWebView2, tab: &Arc<WinTab>) -> Result<()> {
     unsafe {
         let (own, last) = (tab.clone(), now.clone());
         core.add_NavigationStarting(
-            &NavigationStartingEventHandler::create(Box::new(move |_, args| {
+            &NavigationStartingEventHandler::create(safe(Box::new(move |_, args| {
                 let Some(args) = args else { return Ok(()) };
                 let to = text(|to| args.Uri(to))?;
                 let mut id = 0;
@@ -181,21 +185,21 @@ pub fn navigation(core: &ICoreWebView2, tab: &Arc<WinTab>) -> Result<()> {
                 }
                 own.change(|state| state.is_loading = true);
                 Ok(())
-            })),
+            }))),
             &mut token,
         )?;
         core.add_FrameNavigationStarting(
-            &NavigationStartingEventHandler::create(Box::new(move |_, args| {
+            &NavigationStartingEventHandler::create(safe(Box::new(move |_, args| {
                 let Some(args) = args else { return Ok(()) };
                 let to = text(|to| args.Uri(to))?;
                 if may_be_frame(&to) { Ok(()) } else { args.SetCancel(true) }
-            })),
+            }))),
             &mut token,
         )?;
         // The browser says of such a page only that it was withdrawn.
         let (last, bad) = (now.clone(), bad_certificate.clone());
         core.cast::<ICoreWebView2_14>()?.add_ServerCertificateErrorDetected(
-            &ServerCertificateErrorDetectedEventHandler::create(Box::new(move |_, args| {
+            &ServerCertificateErrorDetectedEventHandler::create(safe(Box::new(move |_, args| {
                 let Some(args) = args else { return Ok(()) };
                 args.SetAction(COREWEBVIEW2_SERVER_CERTIFICATE_ERROR_ACTION_CANCEL)?;
                 let to = text(|to| args.RequestUri(to))?;
@@ -204,12 +208,12 @@ pub fn navigation(core: &ICoreWebView2, tab: &Arc<WinTab>) -> Result<()> {
                     bad.set(last.0);
                 }
                 Ok(())
-            })),
+            }))),
             &mut token,
         )?;
         let own = tab.clone();
         core.add_NavigationCompleted(
-            &NavigationCompletedEventHandler::create(Box::new(move |_, args| {
+            &NavigationCompletedEventHandler::create(safe(Box::new(move |_, args| {
                 let Some(args) = args else { return Ok(()) };
                 let mut id = 0;
                 args.NavigationId(&mut id)?;
@@ -235,37 +239,37 @@ pub fn navigation(core: &ICoreWebView2, tab: &Arc<WinTab>) -> Result<()> {
                     }
                 });
                 Ok(())
-            })),
+            }))),
             &mut token,
         )?;
         let own = tab.clone();
         core.add_SourceChanged(
-            &SourceChangedEventHandler::create(Box::new(move |core, _| {
+            &SourceChangedEventHandler::create(safe(Box::new(move |core, _| {
                 let Some(core) = core else { return Ok(()) };
                 let url = text(|to| core.Source(to))?;
                 own.change(|state| state.url = url);
                 Ok(())
-            })),
+            }))),
             &mut token,
         )?;
         let own = tab.clone();
         core.add_DocumentTitleChanged(
-            &DocumentTitleChangedEventHandler::create(Box::new(move |core, _| {
+            &DocumentTitleChangedEventHandler::create(safe(Box::new(move |core, _| {
                 let Some(core) = core else { return Ok(()) };
                 let title = text(|to| core.DocumentTitle(to))?;
                 own.change(|state| state.title = title);
                 Ok(())
-            })),
+            }))),
             &mut token,
         )?;
         let own = tab.clone();
         core.add_HistoryChanged(
-            &HistoryChangedEventHandler::create(Box::new(move |core, _| {
+            &HistoryChangedEventHandler::create(safe(Box::new(move |core, _| {
                 let Some(core) = core else { return Ok(()) };
                 let (back, forward) = (flag(|to| core.CanGoBack(to))?, flag(|to| core.CanGoForward(to))?);
                 own.change(|state| (state.can_go_back, state.can_go_forward) = (back, forward));
                 Ok(())
-            })),
+            }))),
             &mut token,
         )
     }
@@ -318,7 +322,7 @@ pub fn doings(core: &ICoreWebView2, tab: &Arc<WinTab>) -> Result<()> {
     unsafe {
         let own = tab.clone();
         core.add_ScriptDialogOpening(
-            &ScriptDialogOpeningEventHandler::create(Box::new(move |_, args| {
+            &ScriptDialogOpeningEventHandler::create(safe(Box::new(move |_, args| {
                 let Some(args) = args else { return Ok(()) };
                 let mut kind = COREWEBVIEW2_SCRIPT_DIALOG_KIND::default();
                 args.Kind(&mut kind)?;
@@ -333,40 +337,42 @@ pub fn doings(core: &ICoreWebView2, tab: &Arc<WinTab>) -> Result<()> {
                 }
                 own.emit(TabEvent::Dialog(Dialog { kind, text: text(|to| args.Message(to))? }));
                 Ok(())
-            })),
+            }))),
             &mut token,
         )?;
         let own = tab.clone();
         let opened = RefCell::new(VecDeque::<Instant>::new());
         core.add_NewWindowRequested(
-            &NewWindowRequestedEventHandler::create(Box::new(move |_, args| {
+            &NewWindowRequestedEventHandler::create(safe(Box::new(move |_, args| {
                 let Some(args) = args else { return Ok(()) };
                 // Without a window of ours it is refused.
                 args.SetHandled(true)?;
                 let to = text(|to| args.Uri(to))?;
                 let mut opened = opened.borrow_mut();
                 opened.retain(|at| at.elapsed() < STEP);
-                if (to.is_empty() || may_be_page(&to)) && opened.len() < TABS_BY_PAGE {
+                // The browser does not say who asked when the page made it look like a click with Ctrl or Shift.
+                let is_led_well = local_port(&to).is_none() || may_redirect(&own.state().url, &to);
+                if (to.is_empty() || may_be_page(&to)) && is_led_well && opened.len() < TABS_BY_PAGE {
                     opened.push_back(Instant::now());
                     engine::open_from(&own, args);
                 }
                 Ok(())
-            })),
+            }))),
             &mut token,
         )?;
         let own = tab.clone();
         core.add_WindowCloseRequested(
-            &WindowCloseRequestedEventHandler::create(Box::new(move |_, _| {
+            &WindowCloseRequestedEventHandler::create(safe(Box::new(move |_, _| {
                 // Not from inside of its own event.
                 let id = own.id;
                 (own.ui)(Box::new(move || engine::close(id)));
                 Ok(())
-            })),
+            }))),
             &mut token,
         )?;
         let id = tab.id;
         core.cast::<ICoreWebView2_4>()?.add_DownloadStarting(
-            &DownloadStartingEventHandler::create(Box::new(move |_, args| {
+            &DownloadStartingEventHandler::create(safe(Box::new(move |_, args| {
                 let Some(args) = args else { return Ok(()) };
                 // No list of files of the browser, whatever comes of it.
                 args.SetHandled(true)?;
@@ -374,12 +380,12 @@ pub fn doings(core: &ICoreWebView2, tab: &Arc<WinTab>) -> Result<()> {
                     Some(page) => page.download(args),
                     None => args.SetCancel(true),
                 }
-            })),
+            }))),
             &mut token,
         )?;
         let own = tab.clone();
         core.add_ProcessFailed(
-            &ProcessFailedEventHandler::create(Box::new(move |_, args| {
+            &ProcessFailedEventHandler::create(safe(Box::new(move |_, args| {
                 let Some(args) = args else { return Ok(()) };
                 let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
                 args.ProcessFailedKind(&mut kind)?;
@@ -388,15 +394,24 @@ pub fn doings(core: &ICoreWebView2, tab: &Arc<WinTab>) -> Result<()> {
                 if !is_browser && kind != COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED {
                     return Ok(());
                 }
+                // It is closed, and its process was in the way.
+                if own.sessions.lock().is_leaving && !is_browser {
+                    return Ok(());
+                }
                 own.end(false);
+                // What waited would go once somebody lets it go, and its page is gone.
+                own.refuse_waiting();
+                if let Some(page) = engine::page(own.id).filter(|_| is_browser) {
+                    page.let_go();
+                }
                 own.change(|state| (state.failed, state.is_loading) = (Some(Failed::Crashed), false));
                 own.emit(TabEvent::Crashed);
                 if is_browser {
                     let id = own.id;
-                    (own.ui)(Box::new(move || engine::close(id)));
+                    (own.ui)(Box::new(move || engine::finish(id)));
                 }
                 Ok(())
-            })),
+            }))),
             &mut token,
         )
     }
@@ -408,7 +423,7 @@ pub fn keys(controller: &ICoreWebView2Controller, tab: &Arc<WinTab>) -> Result<(
     unsafe {
         let own = tab.clone();
         controller.add_AcceleratorKeyPressed(
-            &AcceleratorKeyPressedEventHandler::create(Box::new(move |_, args| {
+            &AcceleratorKeyPressedEventHandler::create(safe(Box::new(move |_, args| {
                 let Some(args) = args else { return Ok(()) };
                 let mut kind = COREWEBVIEW2_KEY_EVENT_KIND::default();
                 args.KeyEventKind(&mut kind)?;
@@ -426,18 +441,18 @@ pub fn keys(controller: &ICoreWebView2Controller, tab: &Arc<WinTab>) -> Result<(
                     own.emit(TabEvent::Shortcut(keys));
                 }
                 Ok(())
-            })),
+            }))),
             &mut token,
         )?;
         let own = tab.clone();
         controller.add_MoveFocusRequested(
-            &MoveFocusRequestedEventHandler::create(Box::new(move |_, args| {
+            &MoveFocusRequestedEventHandler::create(safe(Box::new(move |_, args| {
                 let Some(args) = args else { return Ok(()) };
                 let mut reason = COREWEBVIEW2_MOVE_FOCUS_REASON::default();
                 args.Reason(&mut reason)?;
                 own.emit(TabEvent::FocusOut { back: reason == COREWEBVIEW2_MOVE_FOCUS_REASON_PREVIOUS });
                 args.SetHandled(true)
-            })),
+            }))),
             &mut token,
         )
     }

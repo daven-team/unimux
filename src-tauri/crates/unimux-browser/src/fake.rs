@@ -14,6 +14,7 @@ use tokio::sync::{broadcast, watch};
 use crate::cdp::{Cdp, CdpError, CdpEvent};
 use crate::engine::{Engine, Hold, Place, Tab, TabEvent, TabState};
 use crate::error::BrowserError;
+use crate::events::{TabEvents, Teller};
 
 type Answer = Arc<dyn Fn(&str, &Value) -> Result<Value, CdpError> + Send + Sync>;
 
@@ -128,7 +129,7 @@ pub struct FakeTab {
     pub page: Arc<FakeCdp>,
     state: Mutex<TabState>,
     done: Mutex<Vec<Done>>,
-    events: broadcast::Sender<TabEvent>,
+    events: Teller,
 }
 
 impl FakeTab {
@@ -138,7 +139,7 @@ impl FakeTab {
     }
 
     pub fn emit(&self, event: TabEvent) {
-        _ = self.events.send(event);
+        self.events.tell(event);
     }
 
     pub fn done(&self) -> Vec<Done> {
@@ -164,8 +165,8 @@ impl Tab for FakeTab {
     fn state(&self) -> TabState {
         self.state.lock().clone()
     }
-    fn events(&self) -> broadcast::Receiver<TabEvent> {
-        self.events.subscribe()
+    fn events(&self) -> TabEvents {
+        self.events.listen()
     }
     fn place(&self, place: Option<Place>) {
         self.note(Done::Placed(place));
@@ -252,7 +253,7 @@ impl FakeEngine {
             page: Arc::default(),
             state: Mutex::new(TabState { url: "about:blank".into(), ..TabState::default() }),
             done: Mutex::default(),
-            events: broadcast::channel(64).0,
+            events: Teller::default(),
         });
         if let Some(setup) = &*self.setup.lock() {
             setup(&tab);
@@ -273,6 +274,10 @@ impl Engine for FakeEngine {
 
     fn local_pages(&self, thread: &str, ports: &[u16]) {
         self.local.lock().insert(thread.into(), ports.to_vec());
+    }
+
+    fn close_chat(&self, thread: &str) {
+        self.tabs().iter().filter(|tab| tab.thread == thread).for_each(|tab| tab.close());
     }
 
     fn clear(&self) -> BoxFuture<'static, Result<(), BrowserError>> {

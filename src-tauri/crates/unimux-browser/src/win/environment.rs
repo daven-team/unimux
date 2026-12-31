@@ -3,6 +3,7 @@
 
 use std::path::Path;
 
+use serde_json::{Value, json};
 use webview2_com::Microsoft::Web::WebView2::Win32::{
     CreateCoreWebView2EnvironmentWithOptions, ICoreWebView2Environment, ICoreWebView2Environment7,
     ICoreWebView2EnvironmentOptions,
@@ -10,37 +11,60 @@ use webview2_com::Microsoft::Web::WebView2::Win32::{
 use webview2_com::{CoreWebView2EnvironmentOptions, CreateCoreWebView2EnvironmentCompletedHandler, take_pwstr};
 use windows::core::{Error, HRESULT, HSTRING, Interface, PCWSTR, PWSTR, Result};
 
+use super::safe_once;
+use crate::limits::{MAX_CACHE, MAX_KEPT_BY_ALL};
+
 /// ERROR_INVALID_STATE: a browser with other flags, one that is just ending, still has the folder.
 pub const BUSY: HRESULT = HRESULT(0x8007_139F_u32 as i32);
 
-/// Parts of the web that open windows of the system, speak with devices, or go past a proxy. A page has none of them here.
+/// Parts of the web that open windows of the system, speak with devices, go past a proxy, take the keys or the mouse, or send
+/// something when their page is gone. A page has none of them here. That each of them is really gone is asked of a page
+/// (`tests/desktop`): a name that the browser does not know does nothing.
 const NOT_FOR_PAGES: &[&str] = &[
+    "AttributionReporting",
+    "BackgroundFetch",
+    "DigitalCredentials",
     "DocumentPictureInPictureAPI",
     "EyeDropperAPI",
+    "FedCm",
+    "FetchLaterAPI",
     "FileSystemAccess",
     "FileSystemAccessLocal",
+    "InstallElement",
+    "MediaSession",
     "PaymentRequest",
     "PictureInPicture",
     "Presentation",
+    "PushMessaging",
     "RemotePlayback",
     "Serial",
     "SharedWorker",
+    "WebAppInstallation",
     "WebBluetooth",
     "WebHID",
+    "WebIdentityDigitalCredentials",
+    "WebNFC",
     "WebShare",
     "WebUSB",
+    "WebXR",
 ];
 
-/// Edge's own surfaces of WebView2, as in the windows of the app, and the search for screens in the network at home. And a process
-/// for each frame with `sandbox`: such a frame can have its page in an attribute, without a request it could be stopped at, and
-/// what it sent then was not held. In the process of the page around it, it is held with that. Frames of other sites keep theirs.
+/// Edge's own surfaces of WebView2, as in the windows of the app, and the search for screens in the network at home. The keys for
+/// music and the bubble of Windows that belongs to them. A page that is gone does not wait for its return, and none is made ahead.
+/// And a process for each frame with `sandbox`: such a frame can have its page in an attribute, without a request it could be
+/// stopped at, and what it sent then was not held. In the process of the page around it, it is held with that. Frames of other
+/// sites keep theirs.
 const NOT_NEEDED: &[&str] = &[
     "msWebOOUI",
     "msPdfOOUI",
+    "BackForwardCache",
     "CalculateNativeWinOcclusion",
+    "HardwareMediaKeyHandling",
     "MediaRouter",
+    "MediaSessionService",
     "DialMediaRouteProvider",
     "IsolateSandboxedIframes",
+    "Prerender2",
 ];
 
 /// No video is encoded on the graphics card: nothing here has a camera, and the first page that asks for a call would stand
@@ -49,13 +73,43 @@ pub fn flags(gate: u16, more: &str) -> String {
     format!(
         "--proxy-server=http://127.0.0.1:{gate} --proxy-bypass-list=<-loopback> \
          --host-resolver-rules=\"MAP * ~NOTFOUND , EXCLUDE 127.0.0.1\" \
-         --webrtc-ip-handling-policy=disable_non_proxied_udp --disable-quic \
+         --webrtc-ip-handling-policy=disable_non_proxied_udp --disable-quic --no-pings --disk-cache-size={MAX_CACHE} \
          --blink-settings=pictureInPictureEnabled=false --disable-accelerated-video-encode --disable-backgrounding-occluded-windows --disable-renderer-backgrounding \
-         --disable-features={} --disable-blink-features={}{}{more}",
+         --enable-features=StorageQuotaSettings:PoolSizeBytes/{MAX_KEPT_BY_ALL}/PoolSizeRatio/1 --disable-features={} --disable-blink-features={}{}{more}",
         NOT_NEEDED.join(","),
         NOT_FOR_PAGES.join(","),
         if more.is_empty() { "" } else { " " },
     )
+}
+
+/// What the browser has no flag for, only a wish of its user. Nothing is fetched or made ahead: it would open later without a
+/// request that could be held. And nothing prints: a document can ask for that by itself, and `page.js` is not in there. With its own
+/// view of a print the browser does not ask whether it may. Before the browser runs.
+pub fn prefer(folder: &Path) -> std::io::Result<()> {
+    let folder = folder.join("EBWebView").join("Default");
+    let file = folder.join("Preferences");
+    let old = std::fs::read(&file).unwrap_or_default();
+    let all = with_wishes(serde_json::from_slice(&old).unwrap_or_default());
+    std::fs::create_dir_all(&folder)?;
+    // Never half of it: the browser would forget the rest.
+    let new = folder.join("Preferences.unimux");
+    std::fs::write(&new, all.to_string())?;
+    std::fs::rename(&new, &file)
+}
+
+fn with_wishes(mut all: serde_json::Map<String, Value>) -> Value {
+    for (of, name, wish) in [
+        ("net", "network_prediction_options", json!(2)),
+        ("printing", "enabled", json!(false)),
+        ("printing", "print_preview_disabled", json!(true)),
+    ] {
+        let of = all.entry(of).or_insert_with(|| json!({}));
+        if !of.is_object() {
+            *of = json!({});
+        }
+        of[name] = wish;
+    }
+    Value::Object(all)
 }
 
 /// Starts the browser, or finds the one that runs with the same flags. On the thread of the window.
@@ -73,7 +127,7 @@ pub fn create(folder: &Path, flags: &str, done: impl FnOnce(Result<ICoreWebView2
     // The handler takes `done`, and the call may fail before there is a handler to be called.
     let done = std::rc::Rc::new(std::cell::Cell::new(Some(done)));
     let tell = done.clone();
-    let handler = CreateCoreWebView2EnvironmentCompletedHandler::create(Box::new(move |code, environment| {
+    let handler = CreateCoreWebView2EnvironmentCompletedHandler::create(safe_once(Box::new(move |code, environment| {
         let made = code.and_then(|()| environment.ok_or_else(Error::empty)).and_then(|environment| {
             // A variable of the system can name another folder: that one would not be ours.
             let mut folder = PWSTR::null();
@@ -86,7 +140,7 @@ pub fn create(folder: &Path, flags: &str, done: impl FnOnce(Result<ICoreWebView2
             done(made);
         }
         Ok(())
-    }));
+    })));
     let folder = HSTRING::from(folder);
     // SAFETY: strings and options that live through the call.
     let begun = unsafe { CreateCoreWebView2EnvironmentWithOptions(PCWSTR::null(), &folder, &options, &handler) };
@@ -98,6 +152,17 @@ pub fn create(folder: &Path, flags: &str, done: impl FnOnce(Result<ICoreWebView2
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_wishes_leave_the_rest_as_it_was() {
+        let all = json!({ "net": 5, "printing": { "enabled": true, "own": 1 }, "own": [2] });
+        let printing = json!({ "enabled": false, "print_preview_disabled": true, "own": 1 });
+        assert_eq!(
+            with_wishes(all.as_object().unwrap().clone()),
+            json!({ "net": { "network_prediction_options": 2 }, "printing": printing, "own": [2] })
+        );
+        assert_eq!(with_wishes(Default::default())["net"]["network_prediction_options"], 2);
+    }
 
     #[test]
     fn the_flags_leave_no_way_but_the_gate() {
@@ -114,7 +179,7 @@ mod tests {
         // The check of pages that lie in wait, which the windows of the app do without.
         assert!(!flags.contains("SmartScreen"));
         // The browser takes the last one only.
-        for once in ["--disable-features=", "--disable-blink-features=", "--proxy-server="] {
+        for once in ["--enable-features=", "--disable-features=", "--disable-blink-features=", "--proxy-server="] {
             assert_eq!(flags.matches(once).count(), 1);
         }
     }

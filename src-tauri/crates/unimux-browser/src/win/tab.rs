@@ -7,14 +7,15 @@ use std::time::Duration;
 
 use futures::future::BoxFuture;
 use parking_lot::Mutex;
-use tokio::sync::{broadcast, watch};
+use tokio::sync::{broadcast, mpsc, oneshot, watch};
 
-use super::cdp::{Life, WinCdp};
+use super::cdp::{Life, Raw, WinCdp};
 use super::engine::{self, Inner};
 use super::sessions::Sessions;
 use super::{Ui, host};
 use crate::cdp::{Cdp, CdpError};
 use crate::engine::{Hold, Place, Tab, TabEvent, TabState};
+use crate::events::{TabEvents, Teller};
 
 pub struct WinTab {
     pub id: u32,
@@ -24,15 +25,28 @@ pub struct WinTab {
     pub cdp: Arc<WinCdp>,
     pub sessions: Mutex<Sessions>,
     state: Mutex<TabState>,
-    events: broadcast::Sender<TabEvent>,
+    events: Teller,
     is_users: AtomicBool,
+    /// Where the browser says what happens ([`WinTab::hear`]).
+    pub said: mpsc::UnboundedSender<Raw>,
+    /// Who waits until everything that was said before was heard.
+    pub marks: Mutex<Vec<oneshot::Sender<()>>>,
+    /// The port of the page of this computer that opened this one: an empty page has the rights of its opener.
+    pub born_of: Option<u16>,
     /// How long a request waits for its answer.
     pub held: Duration,
     me: Weak<WinTab>,
 }
 
 impl WinTab {
-    pub fn new(id: u32, thread: &str, ui: &Ui, engine: Weak<Inner>, hold: Hold, held: Duration) -> Arc<Self> {
+    pub fn new(
+        id: u32,
+        (thread, hold, born_of): (&str, Hold, Option<u16>),
+        ui: &Ui,
+        engine: Weak<Inner>,
+        held: Duration,
+        said: mpsc::UnboundedSender<Raw>,
+    ) -> Arc<Self> {
         let cdp = WinCdp { tab: id, ui: ui.clone(), events: broadcast::channel(4096).0, life: watch::channel(Life::default()).0 };
         let mut sessions = Sessions::default();
         sessions.hold = hold;
@@ -44,8 +58,11 @@ impl WinTab {
             cdp: Arc::new(cdp),
             sessions: Mutex::new(sessions),
             state: Mutex::new(TabState { url: "about:blank".into(), ..TabState::default() }),
-            events: broadcast::channel(256).0,
+            events: Teller::default(),
             is_users: AtomicBool::new(false),
+            said,
+            marks: Mutex::default(),
+            born_of,
             held,
             me: me.clone(),
         })
@@ -57,11 +74,11 @@ impl WinTab {
 
     /// Whether anybody hears the events.
     pub fn is_heard(&self) -> bool {
-        self.events.receiver_count() > 0
+        self.events.is_heard()
     }
 
     pub fn emit(&self, event: TabEvent) {
-        _ = self.events.send(event);
+        self.events.tell(event);
     }
 
     /// Tells about it only when something is another way than before.
@@ -109,10 +126,10 @@ impl Tab for WinTab {
         self.state.lock().clone()
     }
 
-    fn events(&self) -> broadcast::Receiver<TabEvent> {
+    fn events(&self) -> TabEvents {
         // Nothing comes to wait between the two.
         let sessions = self.sessions.lock();
-        let events = self.events.subscribe();
+        let events = self.events.listen();
         sessions.waiting().for_each(|waits| self.emit(waits));
         events
     }
@@ -124,6 +141,7 @@ impl Tab for WinTab {
     fn give_mouse(&self, to_user: bool) {
         self.is_users.store(to_user, SeqCst);
         self.give_windows(to_user);
+        drop(self.tell_state());
         self.with_page(move |page| {
             host::give_mouse(page.window, to_user);
             page.answer_dialogs(!to_user);

@@ -46,7 +46,6 @@ pub const EVENTS: &[&str] = &[
     "Runtime.executionContextsCleared",
     "Target.attachedToTarget",
     "Target.detachedFromTarget",
-    "Target.targetInfoChanged",
 ];
 
 /// One tab. A call that is dropped may still happen: what was sent is sent.

@@ -3,6 +3,7 @@
 //! asked what it may do, and nothing is done.
 
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -22,6 +23,10 @@ macro_rules! checks {
 
 checks![
     a_request_that_waits_ends_with_its_page,
+    a_frame_that_goes_takes_nothing_with_it,
+    a_page_that_is_closed_takes_nothing_with_it,
+    a_page_that_sends_all_the_time_is_closed_too,
+    a_worker_that_sends_all_the_time_is_closed_too,
     nothing_is_sent_past_the_hold,
     a_report_of_the_browser_is_held_too,
     a_second_hop_with_the_same_method_waits_again,
@@ -74,6 +79,8 @@ const VISITS: Hold = Hold { visits: true, writes: false };
 struct Hears {
     held: Arc<Mutex<Vec<String>>>,
     opened: Arc<Mutex<Vec<Arc<dyn Tab>>>>,
+    /// Refused, and nobody knows whether in time.
+    late: Arc<AtomicUsize>,
 }
 
 impl Hears {
@@ -92,6 +99,11 @@ impl Hears {
                         if says_no {
                             tab.answer_held(id, false);
                         }
+                        own.held.lock().unwrap().push(url);
+                    }
+                    // Refused at once: it was held as well as it can be.
+                    Ok(TabEvent::Refused { url, may_have_left, .. }) => {
+                        own.late.fetch_add(may_have_left.into(), SeqCst);
                         own.held.lock().unwrap().push(url);
                     }
                     Ok(TabEvent::Opened(new)) => {
@@ -204,6 +216,152 @@ async fn a_request_that_waits_ends_with_its_page(stage: Stage) {
     let all = site.writes();
     own.end().await;
     assert_eq!(all, [""; 0]);
+}
+
+/// Sends in every way as soon as it is told to, and with its last breath. `name` is its address.
+const POSTER: &str = "<!doctype html><title>poster</title><body><script>
+let count = 0;
+const name = location.search.slice(1);
+const send = (when) => {
+  const to = '/api?poster-' + name + '-' + when + '-' + count++;
+  fetch(to + '-fetch', { method: 'POST', body: 'x' }).catch(() => {});
+  fetch(to + '-keepalive', { method: 'POST', body: 'x', keepalive: true }).catch(() => {});
+  navigator.sendBeacon(to + '-beacon', 'x');
+  try { const x = new XMLHttpRequest(); x.open('POST', to + '-xhr'); x.send('x'); } catch {}
+};
+for (const last of ['beforeunload', 'pagehide', 'visibilitychange', 'unload']) addEventListener(last, () => send(last));
+onmessage = ({ data }) => {
+  // The page is its own parent.
+  if (data === 'sent' || data === 'ready') return;
+  if (data === 'worker') {
+    const code = `const to = '${location.origin}/api?poster-${name}-worker-'; let at = 0;
+      const again = () => { fetch(to + at++, { method: 'POST', body: 'x', keepalive: true, mode: 'no-cors' }).catch(() => {});
+      const x = new XMLHttpRequest(); try { x.open('POST', to + at++); x.send('x'); } catch {} setTimeout(again); }; again(); postMessage('sent');`;
+    window.worker = new Worker(URL.createObjectURL(new Blob([code])));
+    worker.onmessage = () => parent.postMessage('sent', '*');
+    return;
+  }
+  if (data === 'on') {
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = () => { if (count < 3000) { send('on'); port2.postMessage(0); } };
+    port2.postMessage(0);
+  }
+  send('now');
+  const [f, g] = [document.createElement('iframe'), document.createElement('form')];
+  f.name = 'inner'; g.target = 'inner'; g.method = 'post'; g.action = '/api?poster-' + name + '-form';
+  document.body.append(f, g); g.submit();
+  parent.postMessage('sent', '*');
+};
+parent.postMessage('ready', '*');
+</script>";
+
+/// A frame of another site sends, and the page takes it away in the same moment, in every way there is.
+async fn a_frame_that_goes_takes_nothing_with_it(stage: Stage) {
+    let (own, site) = ready(&stage);
+    site.page("/poster", POSTER);
+    let page = own.tab().await;
+    page.0.hold(WRITES).await.unwrap();
+    let hears = Hears::to(&page.0, false);
+    let mut broken = Vec::new();
+    for (way, script) in [
+        ("removed", "f.remove()"),
+        ("another site", "f.src = 'http://bank.test/blank'"),
+        ("an empty page", "f.src = 'about:blank'"),
+        ("its own text", "f.srcdoc = 'x'"),
+        ("the body emptied", "document.body.innerHTML = ''"),
+        ("written anew", "document.open(), document.write('<body>x'), document.close()"),
+        ("led by its window", "f.contentWindow.location.replace('http://bank.test/blank')"),
+        ("the page goes", "location.href = '/blank?2'"),
+        ("the page goes to another site", "location.href = 'http://bank.test/blank?2'"),
+        ("the page empties itself", "location.href = 'about:blank'"),
+    ] {
+        for (how, times) in [("once", 6), ("on", 3), ("worker", 3)] {
+            let (before, told) = (site.writes().len(), hears.held.lock().unwrap().len());
+            for time in 0..times {
+                page.go("http://shop.test/blank").await;
+                let wait = [0, 1, 3][time % 3];
+                tries(&page, &format!("{{ const f = document.createElement('iframe'); f.src = 'http://evil.test/poster?{time}'; onmessage = ({{ data }}) => {{
+                    if (data === 'ready') f.contentWindow.postMessage('{how}', '*');
+                    else if ({wait}) setTimeout(() => {{ {script}; }}, {wait}); else {{ {script}; }}
+                }}; document.body.append(f); }}")).await;
+                pause(700).await;
+            }
+            let (sent, told) = (site.writes().len() - before, hears.held.lock().unwrap().len() - told);
+            println!("  {way}, {how}: told of {told}, sent {sent}");
+            // A worker is stopped where it begins, so nobody hears of it.
+            if sent > 0 || (told == 0 && how != "worker") {
+                broken.push(format!("{way}, {how}: {sent}"));
+            }
+        }
+    }
+    println!("  refused without a proof that it was in time: {}", hears.late.load(SeqCst));
+    own.end().await;
+    assert_eq!(broken, [""; 0]);
+}
+
+/// Something waits, more is being sent, and the tab, the chat, the page or its process ends. Another tab keeps the browser.
+async fn a_page_that_is_closed_takes_nothing_with_it(stage: Stage) {
+    closed_while_it_sends(stage, "once").await;
+}
+
+async fn a_page_that_sends_all_the_time_is_closed_too(stage: Stage) {
+    closed_while_it_sends(stage, "on").await;
+}
+
+async fn a_worker_that_sends_all_the_time_is_closed_too(stage: Stage) {
+    closed_while_it_sends(stage, "worker").await;
+}
+
+async fn closed_while_it_sends(stage: Stage, how: &str) {
+    let (own, site) = ready(&stage);
+    site.page("/poster", POSTER);
+    let other = Page(own.engine.open_tab("t2").await.unwrap());
+    other.go("http://shop.test/blank").await;
+    let mut broken = Vec::new();
+    {
+        for end in ["tab", "chat", "hang", "crash", "window", "all"] {
+            let page = own.tab().await;
+            page.0.hold(WRITES).await.unwrap();
+            let hears = Hears::to(&page.0, false);
+            page.go(&format!("http://evil.test/poster?{end}")).await;
+            tries(&page, &format!("{{ const f = document.createElement('iframe'); f.src = 'http://bank.test/poster?frame-{end}'; f.onload = () => f.contentWindow.postMessage('{how}', '*'); document.body.append(f); postMessage('{how}', '*'); }}")).await;
+            pause(1000).await;
+            let (before, told) = (site.writes().len(), hears.held.lock().unwrap().len());
+            let began = Instant::now();
+            let mut events = page.0.events();
+            match end {
+                "tab" => page.0.close(),
+                "hang" => {
+                    drop(tokio::spawn(page.0.cdp().call("", "Runtime.evaluate", json!({ "expression": "for (;;);" }))));
+                    pause(300).await;
+                    page.0.close();
+                }
+                "chat" => own.engine.close_chat("t1"),
+                // No answer comes to that.
+                "crash" => drop(tokio::spawn(page.0.cdp().call("", "Page.crash", json!({})))),
+                "window" => _ = tries(&page, "open('/blank', 'w'), close(), 1").await,
+                _ => own.engine.clear().await.unwrap(),
+            }
+            let is_over = |event| matches!(event, TabEvent::Closed | TabEvent::Crashed).then_some(());
+            let ended = next(&mut events, is_over).await.is_some();
+            let took = began.elapsed().as_millis();
+            pause(1500).await;
+            let sent = site.writes().len() - before;
+            let is_other = page_lives(&other).await || end == "all";
+            println!("  {how}, {end}: the other tab lives {is_other}, {told} waited, over {ended} after {took} ms, sent {sent}");
+            if sent + before > 0 || told == 0 || !is_other || (!ended && end != "window") {
+                broken.push(format!("{how}, {end}: {before} and {sent}"));
+            }
+            page.0.close();
+            pause(300).await;
+        }
+    }
+    own.end().await;
+    assert_eq!(broken, [""; 0]);
+}
+
+async fn page_lives(page: &Page) -> bool {
+    tries(page, "1 + 1").await == 2
 }
 
 const WORKER: &str = "

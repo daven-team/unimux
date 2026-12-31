@@ -1,6 +1,6 @@
 //! The browser as a whole: the gate, the process, the pages, and how they begin and end.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::path::PathBuf;
@@ -14,7 +14,7 @@ use futures::future::BoxFuture;
 use parking_lot::Mutex;
 use serde_json::json;
 use tokio::runtime::Handle;
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::mpsc;
 use url::Url;
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use webview2_com::{
@@ -28,13 +28,15 @@ use windows::Win32::System::Threading::{
 use windows::core::{Error, HSTRING, Interface, PWSTR, Result as WinResult};
 
 use super::peers::BrowserPeers;
+use super::sessions::short;
 use super::tab::WinTab;
-use super::{Ui, cdp, environment, host, lock, on_ui};
+use super::{Ui, calm, cdp, environment, host, lock, on_ui, popups, safe, safe_once};
 use crate::cdp::Cdp;
 use crate::engine::{Engine, Hold, Keys, Tab, TabEvent, TabState};
 use crate::error::BrowserError;
 use crate::gate::{Builder, Gate, LocalPorts, Why};
-use crate::limits::{MAX_DOWNLOAD, TABS_OF_CHAT};
+use crate::limits::{MAX_DOWNLOAD, TABS_OF_CHAT, UNASKED};
+use crate::pages::local_port;
 use crate::storage::Folders;
 
 /// What the app gives.
@@ -79,13 +81,19 @@ pub struct Inner {
     opening: tokio::sync::Mutex<()>,
     gate: Mutex<Option<Arc<Gate>>>,
     local: Mutex<HashMap<String, Vec<u16>>>,
-    /// The chat of every tab that is there.
-    tabs: Mutex<HashMap<u32, String>>,
+    /// Every tab that is there or on its way.
+    tabs: Mutex<HashMap<u32, Known>>,
     known: Arc<Mutex<HashSet<u32>>>,
     runtime: OnceLock<Handle>,
     /// The browser that ran last. It may still be ending.
     process: Mutex<Option<Arc<OwnedHandle>>>,
     me: Weak<Inner>,
+}
+
+struct Known {
+    thread: String,
+    /// Its chat was closed before the tab was there.
+    is_over: bool,
 }
 
 /// The pages of WebView2. The last tab ends the browser; the gate stays, for the next one.
@@ -98,10 +106,27 @@ pub struct Page {
     pub controller: ICoreWebView2Controller,
     pub core: ICoreWebView2,
     downloads: RefCell<HashMap<u64, Waiting>>,
+    openings: RefCell<HashMap<u64, Opening>>,
+    /// Nothing new begins to wait here.
+    is_over: Cell<bool>,
 }
 
+// The browser waits for an answer to these two. It takes them away together with their page, and whoever touches one later ends
+// the whole app: so they belong to the page, nobody else keeps one, and [`Page::let_go`] ends them before the page goes.
+
 /// A file that waits for an answer.
-struct Waiting(ICoreWebView2DownloadStartingEventArgs, ICoreWebView2Deferral);
+struct Waiting {
+    args: ICoreWebView2DownloadStartingEventArgs,
+    deferral: ICoreWebView2Deferral,
+    operation: ICoreWebView2DownloadOperation,
+    is_answered: Rc<Cell<bool>>,
+}
+
+/// A window that the page opened and that waits for a page of ours.
+struct Opening {
+    args: ICoreWebView2NewWindowRequestedEventArgs,
+    deferral: ICoreWebView2Deferral,
+}
 
 /// The process of one engine.
 struct Browser {
@@ -149,7 +174,29 @@ pub fn focus(id: u32, back: bool) {
     }
 }
 
+/// The page goes, as soon as it is certain that nothing leaves with it.
 pub fn close(id: u32) {
+    let Some(page) = page(id) else { return };
+    page.let_go();
+    let Some(has_to_wait) = page.tab.begin_to_leave() else { return };
+    let Some(engine) = page.tab.engine.upgrade() else { return finish(id) };
+    engine.tabs.lock().remove(&id);
+    let Some(runtime) = engine.runtime.get().cloned().filter(|_| has_to_wait) else { return finish(id) };
+    _ = host::place(page.window, &page.controller, None);
+    page.answer_dialogs(true);
+    let tab = page.tab.clone();
+    runtime.spawn(async move {
+        let ui = tab.ui.clone();
+        // Also when that breaks.
+        if !tokio::spawn(tab.leave()).await.unwrap_or(false) {
+            engine.end_process();
+        }
+        ui(Box::new(move || finish(id)));
+    });
+}
+
+/// The end of a page.
+pub fn finish(id: u32) {
     if let Some(page) = PAGES.with_borrow_mut(|pages| pages.remove(&id)) {
         end(&page);
         host::destroy(page.window);
@@ -159,23 +206,43 @@ pub fn close(id: u32) {
 /// Its window was destroyed with the one of the app.
 pub fn lost(id: u32) {
     if let Some(page) = PAGES.with_borrow_mut(|pages| pages.remove(&id)) {
+        // Nobody can wait here. Without the gate nothing leaves.
+        if let Some(gate) = page.tab.engine.upgrade().and_then(|engine| engine.gate.lock().clone()) {
+            gate.stop();
+        }
+        page.tab.refuse_waiting();
         end(&page);
     }
 }
 
 fn end(page: &Page) {
-    for (_, Waiting(args, deferral)) in page.downloads.take() {
-        // SAFETY: arguments that were kept by their deferral.
-        _ = unsafe { args.SetCancel(true).and_then(|()| deferral.Complete()) };
-    }
+    page.let_go();
     // SAFETY: the controller of a page that goes away.
     _ = unsafe { page.controller.Close() };
     page.tab.end(true);
     page.tab.emit(TabEvent::Closed);
     if let Some(engine) = page.tab.engine.upgrade() {
         engine.tabs.lock().remove(&page.tab.id);
+        if let Some(other) = pages_of(engine.id, None).first() {
+            // The browser forgot with this tab what no page may do.
+            drop(other.refuse_rights());
+        }
         end_unused(engine.id);
     }
+}
+
+/// The tabs of an engine, or of one of its chats.
+fn pages_of(engine: u64, thread: Option<&str>) -> Vec<Arc<WinTab>> {
+    let is_of_it = |page: &&Rc<Page>| {
+        page.tab.engine.upgrade().is_none_or(|of| of.id == engine) && thread.is_none_or(|thread| page.tab.thread == thread)
+    };
+    PAGES.with_borrow(|pages| pages.values().filter(is_of_it).map(|page| page.tab.clone()).collect())
+}
+
+/// Whether the user works in a page of the engine now, so that a list may open there.
+pub fn is_user_there(engine: u64) -> bool {
+    let theirs = pages_of(engine, None).into_iter().filter(|tab| tab.is_users()).filter_map(|tab| page(tab.id));
+    theirs.into_iter().any(|page| host::is_in_use(page.window))
 }
 
 /// Without a page there is no browser.
@@ -186,21 +253,34 @@ fn end_unused(engine: u64) {
         Some(browser) if browser.begun == 0 && !has_pages => all.remove(&engine),
         _ => None,
     });
+    if gone.is_some() {
+        popups::forget(engine);
+    }
     drop(gone);
 }
 
 fn close_all(engine: u64) {
-    let of_it = |page: &&Rc<Page>| page.tab.engine.upgrade().is_none_or(|of| of.id == engine);
-    let all: Vec<u32> = PAGES.with_borrow(|pages| pages.values().filter(of_it).map(|page| page.tab.id).collect());
-    all.into_iter().for_each(close);
+    pages_of(engine, None).iter().for_each(|tab| close(tab.id));
     end_unused(engine);
 }
 
 type Made = Box<dyn FnOnce(WinResult<Arc<WinTab>>)>;
 
+/// What a new page is to be: its chat, what is held in it, and the port of the page of this computer that opened it.
+type Wanted = (String, Hold, Option<u16>);
+
 /// Begins a page for the chat; `done` is called on this thread.
-fn begin(inner: &Arc<Inner>, thread: &str, hold: Hold, done: Made) {
+fn begin(inner: &Arc<Inner>, wanted: Wanted, done: Made) {
     let id = LAST_TAB.fetch_add(1, SeqCst) + 1;
+    // It counts from now on, and a chat that is closed meanwhile closes it too.
+    inner.tabs.lock().insert(id, Known { thread: wanted.0.clone(), is_over: false });
+    let own = inner.clone();
+    let done: Made = Box::new(move |made| {
+        if made.is_err() {
+            own.tabs.lock().remove(&id);
+        }
+        done(made);
+    });
     let environment = BROWSERS.with_borrow_mut(|all| {
         let browser = all.get_mut(&inner.id)?;
         browser.begun += 1;
@@ -216,13 +296,13 @@ fn begin(inner: &Arc<Inner>, thread: &str, hold: Hold, done: Made) {
             return done(Err(why));
         }
     };
-    let (own, thread) = (inner.clone(), thread.to_string());
-    let done = Rc::new(std::cell::Cell::new(Some(done)));
+    let own = inner.clone();
+    let done = Rc::new(Cell::new(Some(done)));
     let tell = done.clone();
-    let handler = CreateCoreWebView2ControllerCompletedHandler::create(Box::new(move |code, controller| {
+    let handler = CreateCoreWebView2ControllerCompletedHandler::create(safe_once(Box::new(move |code, controller| {
         let made = code
             .and_then(|()| controller.ok_or_else(Error::empty))
-            .and_then(|controller| dress(&own, id, &thread, hold, window, controller));
+            .and_then(|controller| dress(&own, id, &wanted, window, controller));
         if made.is_err() {
             host::destroy(window);
         }
@@ -231,7 +311,7 @@ fn begin(inner: &Arc<Inner>, thread: &str, hold: Hold, done: Made) {
             done(made);
         }
         Ok(())
-    }));
+    })));
     // SAFETY: the window is alive, and the handler keeps what it needs.
     if let Err(why) = unsafe { environment.CreateCoreWebView2Controller(window, &handler) } {
         host::destroy(window);
@@ -245,7 +325,7 @@ fn begin(inner: &Arc<Inner>, thread: &str, hold: Hold, done: Made) {
 fn begun(engine: u64) {
     BROWSERS.with_borrow_mut(|all| {
         if let Some(browser) = all.get_mut(&engine) {
-            browser.begun -= 1;
+            browser.begun = browser.begun.saturating_sub(1);
         }
     });
     end_unused(engine);
@@ -255,13 +335,17 @@ fn begun(engine: u64) {
 fn dress(
     inner: &Arc<Inner>,
     id: u32,
-    thread: &str,
-    hold: Hold,
+    (thread, hold, born_of): &Wanted,
     window: HWND,
     controller: ICoreWebView2Controller,
 ) -> WinResult<Arc<WinTab>> {
-    let tab = WinTab::new(id, thread, &inner.options.ui, inner.me.clone(), hold, inner.held());
+    let (to, from) = mpsc::unbounded_channel();
+    let of = (thread.as_str(), *hold, *born_of);
+    let tab = WinTab::new(id, of, &inner.options.ui, inner.me.clone(), inner.held(), to.clone());
     let made = (|| {
+        if inner.tabs.lock().get(&id).is_none_or(|known| known.is_over) {
+            return Err(Error::empty());
+        }
         host::fill(&controller)?;
         host::give_mouse(window, false);
         // SAFETY: the live controller, on its thread.
@@ -284,7 +368,6 @@ fn dress(
         lock::navigation(&core, &tab)?;
         lock::doings(&core, &tab)?;
         lock::keys(&controller, &tab)?;
-        let (to, from) = mpsc::unbounded_channel();
         cdp::listen(&core, &to)?;
         let runtime = inner.runtime.get().ok_or_else(Error::empty)?;
         runtime.spawn(tab.clone().hear(from));
@@ -298,61 +381,51 @@ fn dress(
             return Err(why);
         }
     };
-    inner.tabs.lock().insert(id, thread.into());
-    let page = Page { tab: tab.clone(), window, controller, core, downloads: RefCell::default() };
+    let (downloads, openings) = Default::default();
+    let page = Page { tab: tab.clone(), window, controller, core, downloads, openings, is_over: Cell::new(false) };
     PAGES.with_borrow_mut(|pages| pages.insert(id, Rc::new(page)));
     Ok(tab)
 }
 
 /// The page of `tab` wants a new window: a tab of the same chat under the same rules, dressed before anything opens in it.
 pub fn open_from(tab: &Arc<WinTab>, args: ICoreWebView2NewWindowRequestedEventArgs) {
-    let Some(inner) = tab.engine.upgrade() else { return };
+    let (Some(inner), Some(page)) = (tab.engine.upgrade(), page(tab.id)) else { return };
     // Here too, because a page asks faster than anybody else can count.
-    if inner.count(&tab.thread) >= TABS_OF_CHAT {
+    if page.is_over.get() || inner.count(&tab.thread) >= TABS_OF_CHAT {
         return;
     }
     // SAFETY: arguments of the event that runs.
     let Ok(deferral) = (unsafe { args.GetDeferral() }) else { return };
+    let number = LAST_OPENING.with(|last| last.replace(last.get() + 1));
+    page.openings.borrow_mut().insert(number, Opening { args, deferral });
+    drop(page);
     let (opener, hold) = (tab.clone(), tab.sessions.lock().hold);
+    let state = tab.state();
+    let born_of = local_port(&state.url).or(tab.born_of.filter(|_| state.url.starts_with("about:")));
     let own = inner.clone();
     begin(
         &inner,
-        &tab.thread,
-        hold,
+        (tab.thread.clone(), hold, born_of),
         Box::new(move |made| {
-            let finish = move || _ = unsafe { deferral.Complete() };
-            let (Ok(new), Some(runtime)) = (made, own.runtime.get()) else { return finish() };
-            // The two stay on this thread and wait here for the page.
-            let (ready, is_ready) = oneshot::channel::<bool>();
-            WAITING.with_borrow_mut(|all| all.insert(new.id, (args, Box::new(finish) as Box<dyn FnOnce()>)));
-            let made = new.clone();
-            runtime.spawn(async move {
-                let is_good = made.prepare().await.is_ok();
-                _ = ready.send(is_good);
-            });
+            let (Ok(new), Some(runtime)) = (made, own.runtime.get()) else { return finish_opening(opener.id, number) };
             let ui = own.options.ui.clone();
             runtime.spawn(async move {
-                let is_good = is_ready.await.unwrap_or(false);
-                let (id, own_new) = (new.id, new.clone());
+                let is_good = new.prepare().await.is_ok();
+                let (id, from, own_new) = (new.id, opener.id, new.clone());
                 let given = on_ui(&ui, move |tell| {
-                    let given = page(id).filter(|_| is_good).is_some_and(|page| {
-                        WAITING.with_borrow(|all| {
-                            // SAFETY: arguments that are kept by their deferral, and a page of the same browser.
-                            all.get(&id).is_some_and(|(args, _)| unsafe { args.SetNewWindow(&page.core) }.is_ok())
-                        })
-                    });
+                    let both = PAGES.with_borrow(|pages| pages.get(&id).cloned().zip(pages.get(&from).cloned()));
+                    let is_given = is_good && both.is_some_and(|(new, opener)| opener.give(number, &new));
                     // The page has another beginning now, and forgot some of it. In the same turn: nothing in it asks sooner.
-                    _ = tell.send(given.then(|| own_new.prepare()));
+                    _ = tell.send(is_given.then(|| own_new.prepare()));
                 });
                 let is_good = match given.await.flatten() {
                     Some(prepared) => prepared.await.is_ok(),
                     None => false,
                 };
                 ui(Box::new(move || {
-                    if let Some((_, finish)) = WAITING.with_borrow_mut(|all| all.remove(&id)) {
-                        finish();
-                    }
-                    if is_good {
+                    finish_opening(from, number);
+                    // Without its opener nobody would hear of it.
+                    if is_good && PAGES.with_borrow(|pages| pages.get(&from).is_some_and(|page| !page.is_over.get())) {
                         opener.emit(TabEvent::Opened(new));
                     } else {
                         close(id);
@@ -363,13 +436,41 @@ pub fn open_from(tab: &Arc<WinTab>, args: ICoreWebView2NewWindowRequestedEventAr
     );
 }
 
-type Opening = (ICoreWebView2NewWindowRequestedEventArgs, Box<dyn FnOnce()>);
+/// The page that opened a window goes on, with or without it.
+fn finish_opening(opener: u32, number: u64) {
+    let opening = page(opener).and_then(|page| page.openings.borrow_mut().remove(&number));
+    if let Some(Opening { deferral, .. }) = opening {
+        // SAFETY: its page is there.
+        _ = unsafe { deferral.Complete() };
+    }
+}
 
 thread_local! {
-    static WAITING: RefCell<HashMap<u32, Opening>> = RefCell::default();
+    static LAST_OPENING: Cell<u64> = const { Cell::new(0) };
 }
 
 impl Page {
+    /// Everything that the browser waits for here has its answer: no. From now on nothing waits.
+    pub fn let_go(&self) {
+        self.is_over.set(true);
+        for (_, Opening { deferral, .. }) in self.openings.take() {
+            // SAFETY: its page is there.
+            _ = unsafe { deferral.Complete() };
+        }
+        for (_, Waiting { args, deferral, .. }) in self.downloads.take() {
+            // SAFETY: as above.
+            _ = unsafe { args.SetCancel(true).and_then(|()| deferral.Complete()) };
+        }
+    }
+
+    /// `new` becomes the window that this page asked for.
+    fn give(&self, number: u64, new: &Page) -> bool {
+        let openings = self.openings.borrow();
+        let Some(opening) = openings.get(&number).filter(|_| !self.is_over.get() && !new.is_over.get()) else { return false };
+        // SAFETY: both pages are there, on their thread, and the arguments are kept by their deferral.
+        unsafe { opening.args.SetNewWindow(&new.core) }.is_ok()
+    }
+
     /// Whether the dialogs of the page are answered by us; else the user sees them.
     pub fn answer_dialogs(&self, by_us: bool) {
         // SAFETY: the live page, on its thread.
@@ -385,16 +486,18 @@ impl Page {
                     return self.controller.SetIsVisible(true);
                 }
                 self.controller.SetIsVisible(false)?;
-                self.core.cast::<ICoreWebView2_3>()?.TrySuspend(&TrySuspendCompletedHandler::create(Box::new(|_, _| Ok(()))))
+                self.core
+                    .cast::<ICoreWebView2_3>()?
+                    .TrySuspend(&TrySuspendCompletedHandler::create(safe_once(Box::new(|_, _| Ok(())))))
             })()
         };
     }
 
-    /// One file at a time waits; a page that wants to give more is refused.
+    /// One file at a time waits; a page that wants to give more is refused. It stands still until there is an answer.
     pub fn download(&self, args: ICoreWebView2DownloadStartingEventArgs) -> WinResult<()> {
         // SAFETY: arguments of the event that runs, and texts that are ours to free.
         unsafe {
-            if !self.downloads.borrow().is_empty() {
+            if self.is_over.get() || !self.downloads.borrow().is_empty() {
                 return args.SetCancel(true);
             }
             let operation = args.DownloadOperation()?;
@@ -403,50 +506,80 @@ impl Page {
             args.ResultFilePath(&mut path)?;
             operation.TotalBytesToReceive(&mut size)?;
             let (url, path) = (take_pwstr(url), take_pwstr(path));
-            let file = path.rsplit(['\\', '/']).next().unwrap_or_default().to_string();
-            let deferral = args.GetDeferral()?;
+            let is_answered = Rc::new(Cell::new(false));
             let id = lock::LAST_DOWNLOAD.with(|last| {
                 last.set(last.get() + 1);
                 last.get()
             });
-            self.downloads.borrow_mut().insert(id, Waiting(args, deferral));
-            self.tab.emit(TabEvent::Download { id, url, file, size: u64::try_from(size).ok() });
+            // From its first byte on: what the server says of the size may be wrong.
+            let (own, knows, mut token) = (self.tab.clone(), is_answered.clone(), 0);
+            operation.add_BytesReceivedChanged(
+                &BytesReceivedChangedEventHandler::create(safe(Box::new(move |operation, _| {
+                    let Some(operation) = operation else { return Ok(()) };
+                    let mut read = 0;
+                    operation.BytesReceived(&mut read)?;
+                    let limit = if knows.get() { MAX_DOWNLOAD } else { UNASKED };
+                    if u64::try_from(read).is_ok_and(|read| read <= limit) {
+                        return Ok(());
+                    }
+                    operation.Cancel()?;
+                    if !knows.get() {
+                        own.answer_download(id, None);
+                    }
+                    Ok(())
+                }))),
+                &mut token,
+            )?;
+            // One that is there already cannot be stopped, and needs nothing more.
+            _ = operation.Pause();
+            let deferral = args.GetDeferral()?;
+            self.downloads.borrow_mut().insert(id, Waiting { args, deferral, operation, is_answered });
+            // The browser says 0 when it does not know.
+            let size = u64::try_from(size).ok().filter(|size| *size > 0);
+            self.tab.emit(TabEvent::Download { id, url: short(&url), file: file_name(&path), size });
+            let tab = self.tab.clone();
+            if let Some(engine) = tab.engine.upgrade()
+                && let Some(runtime) = engine.runtime.get()
+            {
+                runtime.spawn(async move {
+                    tokio::time::sleep(tab.held).await;
+                    tab.answer_download(id, None);
+                });
+            }
         }
         Ok(())
     }
 
     pub fn answer_download(&self, id: u64, to: Option<PathBuf>) {
-        let Some(Waiting(args, deferral)) = self.downloads.borrow_mut().remove(&id) else { return };
-        // SAFETY: arguments that were kept by their deferral.
+        let Some(waiting) = self.downloads.borrow_mut().remove(&id) else { return };
+        // SAFETY: arguments that were kept by their deferral, of a page that is there.
         unsafe {
-            let begun = to.ok_or_else(Error::empty).and_then(|to| self.begin_download(id, &args, &to));
+            let begun = to.ok_or_else(Error::empty).and_then(|to| self.begin_download(id, &waiting, &to));
+            waiting.is_answered.set(begun.is_ok());
             if begun.is_err() {
-                _ = args.SetCancel(true);
+                _ = waiting.args.SetCancel(true);
                 self.tab.emit(TabEvent::Downloaded { id, is_there: false });
             }
-            _ = deferral.Complete();
+            _ = waiting.deferral.Complete();
+            if begun.is_ok() {
+                _ = waiting.operation.Resume();
+            }
         }
     }
 
-    unsafe fn begin_download(
-        &self,
-        id: u64,
-        args: &ICoreWebView2DownloadStartingEventArgs,
-        to: &std::path::Path,
-    ) -> WinResult<()> {
+    unsafe fn begin_download(&self, id: u64, waiting: &Waiting, to: &std::path::Path) -> WinResult<()> {
         // Never over a file that is there, and never to a place that depends on where the app was started.
         let is_free =
             to.is_absolute() && !to.exists() && to.parent().is_some_and(|folder| std::fs::create_dir_all(folder).is_ok());
         unsafe {
-            let operation = args.DownloadOperation()?;
             let mut size = -1;
-            operation.TotalBytesToReceive(&mut size)?;
+            waiting.operation.TotalBytesToReceive(&mut size)?;
             if !is_free || u64::try_from(size).is_ok_and(|size| size > MAX_DOWNLOAD) {
                 return Err(Error::empty());
             }
             let (own, mut token) = (self.tab.clone(), 0);
-            operation.add_StateChanged(
-                &StateChangedEventHandler::create(Box::new(move |operation, _| {
+            waiting.operation.add_StateChanged(
+                &StateChangedEventHandler::create(safe(Box::new(move |operation, _| {
                     let Some(operation) = operation else { return Ok(()) };
                     let mut state = COREWEBVIEW2_DOWNLOAD_STATE::default();
                     operation.State(&mut state)?;
@@ -454,21 +587,22 @@ impl Page {
                         own.emit(TabEvent::Downloaded { id, is_there: state == COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED });
                     }
                     Ok(())
-                })),
+                }))),
                 &mut token,
             )?;
-            // The size is only what the server says.
-            operation.add_BytesReceivedChanged(
-                &BytesReceivedChangedEventHandler::create(Box::new(|operation, _| {
-                    let Some(operation) = operation else { return Ok(()) };
-                    let mut read = 0;
-                    operation.BytesReceived(&mut read)?;
-                    if u64::try_from(read).is_ok_and(|read| read > MAX_DOWNLOAD) { operation.Cancel() } else { Ok(()) }
-                })),
-                &mut token,
-            )?;
-            args.SetResultFilePath(&HSTRING::from(to))
+            waiting.args.SetResultFilePath(&HSTRING::from(to))
         }
+    }
+}
+
+/// The name of a file as the page wants it, with its end in sight: many spaces would push it out of every line.
+fn file_name(path: &str) -> String {
+    let name = path.rsplit(['\\', '/']).next().unwrap_or_default();
+    let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
+    // A space before the point stays one way to hide what comes behind it.
+    match name.rsplit_once('.') {
+        Some((stem, end)) => format!("{}.{}", stem.trim_end(), end.trim_start()),
+        None => name,
     }
 }
 
@@ -502,7 +636,16 @@ impl Inner {
             OwnedHandle::from_raw_handle(OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_TERMINATE, false, id)?.0)
         };
         *self.process.lock() = Some(Arc::new(process));
+        popups::watch(self.id, id);
         Ok(())
+    }
+
+    /// The last way to keep what waits from leaving: a browser that ended sends nothing.
+    fn end_process(&self) {
+        if let Some(process) = self.process.lock().clone() {
+            // SAFETY: a live handle of the browser that this engine began.
+            _ = unsafe { TerminateProcess(HANDLE(process.as_raw_handle()), 0) };
+        }
     }
 
     /// Waits for the browser that ran last. Sometimes it takes many seconds to put its data in order: after [`ENDS`] it is ended.
@@ -522,7 +665,7 @@ impl Inner {
     }
 
     fn count(&self, thread: &str) -> usize {
-        self.tabs.lock().values().filter(|of| *of == thread).count()
+        self.tabs.lock().values().filter(|known| known.thread == thread).count()
     }
 
     async fn open(self: Arc<Self>, thread: String) -> Result<Arc<dyn Tab>, BrowserError> {
@@ -545,7 +688,7 @@ impl Inner {
             let (own, thread) = (self.clone(), thread.clone());
             let made = on_ui(&self.options.ui, move |tell| {
                 let done = Box::new(move |made: WinResult<Arc<WinTab>>| _ = tell.send(made.map_err(|why| why.code())));
-                begin(&own, &thread, Hold::default(), done);
+                begin(&own, (thread, Hold::default(), None), done);
             });
             match made.await {
                 Some(Ok(tab)) => break tab,
@@ -604,7 +747,7 @@ impl Inner {
         let probe = folder.join("unimux-probe");
         let is_writable = std::fs::create_dir_all(&folder).and_then(|()| std::fs::write(&probe, b"")).is_ok();
         _ = std::fs::remove_file(&probe);
-        if !is_writable {
+        if !is_writable || environment::prefer(&folder).is_err() {
             return Err(BrowserError::Failed);
         }
         #[cfg(any(test, feature = "testing"))]
@@ -685,6 +828,11 @@ impl Inner {
             _ = tell.send(());
         });
         closed.await;
+        let end = tokio::time::Instant::now() + LETS_GO;
+        let is_empty = || on_ui(&self.options.ui, move |tell| _ = tell.send(pages_of(id, None).is_empty()));
+        while !is_empty().await.unwrap_or(true) && tokio::time::Instant::now() < end {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
         self.wait_for_end().await;
         let folder = self.options.folders.profile();
         let gone = tokio::task::spawn_blocking(move || {
@@ -705,7 +853,10 @@ impl Inner {
 }
 
 impl WinEngine {
-    pub fn new(options: Options) -> Arc<Self> {
+    pub fn new(mut options: Options) -> Arc<Self> {
+        // Whatever is done on the thread of the window is called by Windows.
+        let ui = options.ui.clone();
+        options.ui = Arc::new(move |work| ui(Box::new(move || _ = calm(work))));
         Arc::new(Self(Arc::new_cyclic(|me| Inner {
             id: LAST_ENGINE.fetch_add(1, SeqCst) + 1,
             options,
@@ -746,14 +897,35 @@ impl Engine for WinEngine {
         }
         let (engine, thread, ports) = (self.0.id, thread.to_string(), ports.to_vec());
         (self.0.options.ui)(Box::new(move || {
-            let is_of_it =
-                |page: &&Rc<Page>| page.tab.thread == thread && page.tab.engine.upgrade().is_some_and(|of| of.id == engine);
-            let tabs: Vec<_> = PAGES.with_borrow(|pages| pages.values().filter(is_of_it).map(|page| page.tab.clone()).collect());
-            tabs.iter().for_each(|tab| tab.leave_local(&ports));
+            pages_of(engine, Some(&thread)).iter().for_each(|tab| tab.leave_local(&ports));
         }));
+    }
+
+    fn close_chat(&self, thread: &str) {
+        for known in self.0.tabs.lock().values_mut().filter(|known| known.thread == thread) {
+            known.is_over = true;
+        }
+        let (engine, thread) = (self.0.id, thread.to_string());
+        (self.0.options.ui)(Box::new(move || pages_of(engine, Some(&thread)).iter().for_each(|tab| close(tab.id))));
     }
 
     fn clear(&self) -> BoxFuture<'static, Result<(), BrowserError>> {
         self.0.clone().clear().boxed()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_name_shows_what_the_file_is() {
+        for (path, name) in [
+            (r"C:\a\invoice.pdf          .exe", "invoice.pdf.exe"),
+            ("in\u{a0}\u{2003}\u{3000}voice.pdf\u{3000}\u{3000}. exe", "in voice.pdf.exe"),
+            ("C:/a/plain", "plain"),
+        ] {
+            assert_eq!(file_name(path), name);
+        }
     }
 }

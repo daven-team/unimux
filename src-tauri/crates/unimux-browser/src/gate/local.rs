@@ -5,24 +5,33 @@ use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
 use http::{HeaderMap, Method};
+use tokio_util::sync::CancellationToken;
 use url::Host;
 
 /// The ports every chat may use.
 #[derive(Debug, Default)]
-pub struct Allowed(HashMap<String, Vec<u16>>);
+pub struct Allowed {
+    chats: HashMap<String, Vec<u16>>,
+    /// What goes on at a port, as long as nobody loses it.
+    open: HashMap<u16, CancellationToken>,
+}
 
 impl Allowed {
-    /// Instead of what the chat had.
+    /// Instead of what the chat had. A port that it loses is cut, also when another chat has it too: nobody knows here whose a
+    /// connection is, and a page that stays opens a new one.
     pub fn set(&mut self, thread: &str, ports: &[u16]) {
-        if ports.is_empty() {
-            self.0.remove(thread);
-        } else {
-            self.0.insert(thread.into(), ports.to_vec());
+        let had = if ports.is_empty() { self.chats.remove(thread) } else { self.chats.insert(thread.into(), ports.to_vec()) };
+        for port in had.unwrap_or_default().iter().filter(|port| !ports.contains(port)) {
+            if let Some(open) = self.open.remove(port) {
+                open.cancel();
+            }
         }
     }
 
-    pub fn has(&self, port: u16) -> bool {
-        self.0.values().flatten().any(|one| *one == port)
+    /// `None`: no chat has the port. Else what goes through ends with this.
+    pub fn open(&mut self, port: u16) -> Option<CancellationToken> {
+        let has = self.chats.values().flatten().any(|one| *one == port);
+        has.then(|| self.open.entry(port).or_default().clone())
     }
 }
 
@@ -39,16 +48,18 @@ pub fn places(host: &Host<String>, port: u16) -> Option<Vec<SocketAddr>> {
     Some(addresses.iter().map(|address| SocketAddr::new(*address, port)).collect())
 }
 
+/// Whether this fetches a service worker. It would outlive its page and the chat that has it, and the browser asks for it again
+/// whenever it likes, for no tab: no page gets one.
+pub fn is_of_service_worker(headers: &HeaderMap) -> bool {
+    headers.contains_key("service-worker") || headers.get_all("sec-fetch-dest").iter().any(|dest| dest == "serviceworker")
+}
+
 /// Whether the page itself asks, or nobody but the user and the agent.
 pub fn may_ask(method: &Method, headers: &HeaderMap) -> bool {
     let one = |name: &str| {
         let mut all = headers.get_all(name).iter();
         all.next().filter(|_| all.next().is_none()).and_then(|value| value.to_str().ok())
     };
-    // It would outlive its page and the chat that has it, and the browser asks for it again whenever it likes, for no tab.
-    if headers.contains_key("service-worker") || one("sec-fetch-dest") == Some("serviceworker") {
-        return false;
-    }
     match one("sec-fetch-site") {
         Some("same-origin") => true,
         // An address that was opened, not one that a page asked for.
@@ -119,8 +130,9 @@ mod tests {
         assert!(may_ask(&Method::GET, &headers(&opened)));
         assert!(may_ask(&Method::POST, &headers(&own)));
         assert!(!may_ask(&Method::POST, &headers(&opened)));
-        assert!(!may_ask(&Method::GET, &headers(&[own[0], own[1], ("sec-fetch-dest", "serviceworker")])));
-        assert!(!may_ask(&Method::GET, &headers(&[own[0], own[1], own[2], ("service-worker", "script")])));
+        assert!(!is_of_service_worker(&headers(&own)));
+        assert!(is_of_service_worker(&headers(&[own[0], own[1], ("sec-fetch-dest", "serviceworker")])));
+        assert!(is_of_service_worker(&headers(&[own[0], own[1], own[2], ("service-worker", "script")])));
         for bad in [
             &[][..],
             &[("sec-fetch-site", "cross-site"), opened[1], opened[2]],
@@ -178,9 +190,16 @@ mod tests {
         let mut allowed = Allowed::default();
         allowed.set("a", &[3000, 5173]);
         allowed.set("b", &[3000]);
+        let (both, one) = (allowed.open(3000).unwrap(), allowed.open(5173).unwrap());
+        allowed.set("a", &[5173, 3000]);
+        assert!(!both.is_cancelled() && !one.is_cancelled());
+        // What was open ends, though the other chat still has the port.
+        allowed.set("a", &[5173]);
+        assert!(both.is_cancelled() && !one.is_cancelled());
+        let again = allowed.open(3000).unwrap();
         allowed.set("a", &[]);
-        assert!(allowed.has(3000) && !allowed.has(5173));
+        assert!(one.is_cancelled() && !again.is_cancelled() && allowed.open(5173).is_none());
         allowed.set("b", &[]);
-        assert!(!allowed.has(3000));
+        assert!(again.is_cancelled() && allowed.open(3000).is_none());
     }
 }

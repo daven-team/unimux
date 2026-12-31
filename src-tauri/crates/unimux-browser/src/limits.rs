@@ -45,6 +45,20 @@ pub const QUIET_AT_MOST: Duration = Duration::from_secs(5);
 pub const HELD: Duration = Duration::from_secs(10 * 60);
 /// It is refused after so long when nobody listens to its tab at all.
 pub const LISTENS: Duration = Duration::from_secs(5);
+/// Requests of one tab that wait. One more is refused at once.
+pub const HELD_AT_ONCE: usize = 64;
+/// Characters of an address that is kept or told.
+pub const MAX_ADDRESS: usize = 2_048;
+/// Bytes of a file that come before the answer.
+pub const UNASKED: u64 = 8 * 1024 * 1024;
+/// How long a page that is closed may take to leave.
+pub const LEAVES: Duration = Duration::from_secs(1);
+/// Bytes that the pages of one site may keep here, and those of all sites. What the longest was not used goes first.
+pub const MAX_KEPT: u64 = 192 * 1024 * 1024;
+pub const MAX_KEPT_BY_ALL: u64 = 256 * 1024 * 1024;
+/// Bytes of pictures and scripts that are kept so that they need not be fetched again.
+pub const MAX_CACHE: u64 = 256 * 1024 * 1024;
+
 /// How long a call of an agent waits while the user has the page.
 pub const USER_HAS_IT: Duration = Duration::from_secs(10 * 60);
 /// How often one act is asked about when the page changes while the user thinks about it.

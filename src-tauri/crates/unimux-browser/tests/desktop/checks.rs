@@ -486,11 +486,7 @@ async fn passkeys_are_there_for_the_user_only(stage: Stage) {
 }
 
 /// What was held since the last call. All of it is answered with no.
-async fn refuse_all(
-    tab: &Arc<dyn Tab>,
-    events: &mut tokio::sync::broadcast::Receiver<TabEvent>,
-    wanted: &str,
-) -> Vec<(Held, String)> {
+async fn refuse_all(tab: &Arc<dyn Tab>, events: &mut unimux_browser::TabEvents, wanted: &str) -> Vec<(Held, String)> {
     let mut held = Vec::new();
     let end = Instant::now() + Duration::from_secs(10);
     // The first one may take a while, the others come together.
@@ -781,11 +777,7 @@ async fn a_frame_of_another_site_speaks_for_itself(stage: Stage) {
 }
 
 /// The page gives a file after a click. On a busy computer the browser now and then throws a click away.
-async fn wants_file(
-    page: &Page,
-    events: &mut tokio::sync::broadcast::Receiver<TabEvent>,
-    css: &str,
-) -> (u64, String, Option<u64>) {
+async fn wants_file(page: &Page, events: &mut unimux_browser::TabEvents, css: &str) -> (u64, String, Option<u64>) {
     for _ in 0..3 {
         page.click(css).await;
         let file = next(events, |event| match event {
