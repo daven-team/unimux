@@ -1,6 +1,6 @@
 // Removing an agent or a chat for good (1.3.1). The Polish key, then English, German, Spanish, French and Portuguese.
 export const removalMessages = {
-  'Usuń agenta': ['Remove agent', 'Agent entfernen', 'Eliminar agente', 'Supprimer l’agent', 'Remover agente'],
+  'Usuń agenta': ['Delete agent', 'Agent löschen', 'Eliminar agente', 'Supprimer l’agent', 'Eliminar agente'],
   'Usuń agenta na stałe': ['Remove agent for good', 'Agent endgültig entfernen', 'Eliminar agente para siempre', 'Supprimer l’agent définitivement', 'Remover agente para sempre'],
   'Usuń czat': ['Delete chat', 'Chat löschen', 'Eliminar chat', 'Supprimer le chat', 'Excluir chat'],
   'Usunąć czat „{name}”?': ['Delete the chat “{name}”?', 'Chat „{name}“ löschen?', '¿Eliminar el chat «{name}»?', 'Supprimer le chat « {name} » ?', 'Excluir o chat «{name}»?'],
