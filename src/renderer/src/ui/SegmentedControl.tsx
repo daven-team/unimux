@@ -20,6 +20,8 @@ export type SegmentedControlProps<T extends string> = CommonProps & {
   disabled?: boolean;
   /** Options that do not fit one line go to the next one instead of being cut: for forms, not for bars of a fixed height. */
   wrap?: boolean;
+  /** Only the icons, in a narrow bar: the labels are the names and the tooltips. */
+  isIconOnly?: boolean;
   /** As wide as its place, the options share it: over a list, in line with the field and the button there. */
   fill?: boolean;
 };
@@ -39,7 +41,7 @@ export function segmentTarget(key: string, index: number, count: number): number
  * One tab stop, on the chosen option; the arrows
  * move and choose, Home and End jump to the ends.
  */
-export function SegmentedControl<T extends string>({ value, options, onChange, ariaLabel, tabs = false, size = 'md', disabled = false, wrap = false, fill = false, testId, className }: SegmentedControlProps<T>) {
+export function SegmentedControl<T extends string>({ value, options, onChange, ariaLabel, tabs = false, size = 'md', disabled = false, wrap = false, fill = false, isIconOnly = false, testId, className }: SegmentedControlProps<T>) {
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
   const selected = options.findIndex((o) => o.value === value);
   const tabStop = selected >= 0 ? selected : 0;
@@ -68,12 +70,14 @@ export function SegmentedControl<T extends string>({ value, options, onChange, a
           tabIndex={index === tabStop ? 0 : -1}
           className={cx('ui-segmented__option', index === selected && 'is-selected')}
           disabled={disabled}
+          aria-label={isIconOnly ? option.label : undefined}
+          title={isIconOnly ? option.label : undefined}
           data-testid={option.testId}
           onClick={() => choose(index)}
           onKeyDown={(e) => onKeyDown(e, index)}
         >
           {option.icon ? <Icon name={option.icon} size={size === 'sm' ? 12 : 14} /> : null}
-          <span className="ui-segmented__label">{option.label}</span>
+          {!isIconOnly && <span className="ui-segmented__label">{option.label}</span>}
           {option.badge == null ? null : typeof option.badge === 'string' || typeof option.badge === 'number' ? <Badge>{option.badge}</Badge> : option.badge}
           {option.news ? <span className="ui-segmented__dot" role="img" aria-label={option.news} title={option.news} /> : null}
         </button>

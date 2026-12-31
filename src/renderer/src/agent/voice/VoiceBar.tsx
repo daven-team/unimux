@@ -1,11 +1,11 @@
-/** The bar of a spoken conversation: what goes on, and how to speak, to stop and to end it. One pill everywhere: in its chat over the
- *  message field; on every other page at the foot of the window, where it also says whose it is, and what is wrong in the place of
- *  what goes on. */
+/** The bar of a spoken conversation: what goes on, and how to speak, to stop and to end it. One pill everywhere: at the top
+ *  of its chat, with all there is to set at hand; on every other page at the foot of the window, smaller, where it also says whose it
+ *  is, and what is wrong in the place of what goes on. */
 import { useEffect, useLayoutEffect, useRef, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { SPEEDS, type TalkMode, resolveVoice } from '../../../../shared/voice';
 import { canStop, lifeOf, phaseOf, secondsLeft, type TalkState } from '../../../../shared/voiceTalk';
 import { useI18n } from '../../i18n';
-import { getS, setUi } from '../../store';
+import { getS, setUi, useStore } from '../../store';
 import { Button } from '../../ui/Button';
 import { Clip } from '../../ui/Clip';
 import { openMenuAt } from '../../ui/ContextMenu';
@@ -13,6 +13,7 @@ import { cx } from '../../ui/cx';
 import { Icon } from '../../ui/Icon';
 import { IconButton } from '../../ui/IconButton';
 import { Kbd } from '../../ui/Kbd';
+import { SegmentedControl } from '../../ui/SegmentedControl';
 import type { MenuItem } from '../../ui/types';
 import { setAppMode } from '../../shell/appModeActions';
 import { AgentAvatar } from '../AgentAvatar';
@@ -27,24 +28,16 @@ import { isBarMoving, useBarPlace } from './barPlace';
 import { conversation, endTalk } from './conversation';
 import { languageItems, nameOfSpeech, saveVoice } from './language';
 import { LanguageButton } from './LanguageButton';
+import { LevelMeter } from './LevelMeter';
 import { useTalk } from './talkState';
 import { faultKey, hintWords, stateWords } from './talkWords';
 import { spokenLanguage } from './voiceStatus';
-import '../../ui/Card.css';
 import '../../ui/Popover.css';
 import './voiceTalk.css';
 
-function Waveform() {
-  const levels = useTalk((st) => st.levels);
-  return (
-    <svg className="voice-bar__wave" viewBox={`0 0 ${levels.length * 4 - 2} 16`} aria-hidden="true">
-      {levels.map((level, i) => {
-        const height = 2 + 14 * level;
-        return <rect key={i} x={i * 4} y={(16 - height) / 2} width="2" height={height} rx="1" />;
-      })}
-    </svg>
-  );
-}
+/** How many bars the level has: in its chat, and at the foot of another page. */
+const BARS = 14;
+const SMALL_BARS = 10;
 
 /** Speaks while it is held, with the pointer or with Space and Enter, and says what goes on meanwhile. `note`: said in the place of that. */
 function HoldButton({ state, note, isSmall }: { state: TalkState; note: string; isSmall: boolean }) {
@@ -81,7 +74,7 @@ function HoldButton({ state, note, isSmall }: { state: TalkState; note: string; 
   const isKey = ({ key }: KeyboardEvent): boolean => key === ' ' || key === 'Enter';
   return (
     <Button
-      ref={button} size={isSmall ? 'sm' : 'md'} icon={isLive ? undefined : 'mic'} className={cx('voice-bar__speak', isDown && 'is-down')} testId="voice-hold"
+      ref={button} size={isSmall ? 'sm' : 'md'} icon={isLive && isSmall ? undefined : 'mic'} className={cx('voice-bar__speak', isDown && 'is-down')} testId="voice-hold"
       title={note || (hotkey ? `${tr('Przytrzymaj i mów')} (${hotkey})` : undefined)}
       aria-label={tr('Przytrzymaj i mów')} aria-disabled={isOff} aria-pressed={isDown} aria-keyshortcuts={hotkey?.replace('Ctrl', 'Control')}
       onPointerDown={(e: PointerEvent<HTMLButtonElement>) => {
@@ -110,7 +103,7 @@ function HoldButton({ state, note, isSmall }: { state: TalkState; note: string; 
       onContextMenu={(e) => e.preventDefault()}
     >
       <span className="voice-bar__now">
-        {isLive && <Waveform />}
+        {(isLive || !isSmall) && <LevelMeter bars={isSmall ? SMALL_BARS : BARS} height={16} />}
         {note ? <span className="voice-bar__note" data-testid="voice-notice">{note}</span> : <span className="voice-bar__words">{tr(stateWords(state) ?? 'Przytrzymaj i mów')}</span>}
         {phase === 'ready' && hotkey && !isSmall && <Kbd combo={hotkey} className="voice-bar__key" />}
       </span>
@@ -129,17 +122,37 @@ function useNote(state: TalkState): string {
   return words ? tr(words.key, words.params) : '';
 }
 
-/** There while there is something to stop. When it goes with the focus on it, the keyboard goes on beside it. */
-function StopButton({ isReading, size, onClick }: { isReading: boolean; size: 'sm' | 'md'; onClick: () => void }) {
+/** Always there, so nothing beside it moves, and it keeps the focus when there is nothing to stop any more. */
+function StopButton({ state, size, onClick }: { state: TalkState; size: 'sm' | 'md'; onClick: () => void }) {
   const { tr } = useI18n();
-  const button = useRef<HTMLButtonElement>(null);
-  useLayoutEffect(() => {
-    const own = button.current;
-    return () => {
-      if (own && document.activeElement === own) own.closest('.voice-bar')?.querySelector<HTMLElement>('.voice-bar__speak, .voice-bar__mute, .voice-language')?.focus();
-    };
-  }, []);
-  return <IconButton ref={button} icon="stop" size={size} label={tr(isReading ? 'Przestań czytać' : 'Zatrzymaj')} testId="voice-stop" onClick={onClick} />;
+  return (
+    <IconButton
+      icon="stop" size={size} className="voice-bar__stop" label={tr(state.isReading ? 'Przestań czytać' : 'Zatrzymaj')} aria-disabled={!canStop(state)} testId="voice-stop"
+      onClick={onClick}
+    />
+  );
+}
+
+const speedText = (language: string, value: number): string => `${new Intl.NumberFormat(language).format(value)}x`;
+
+/** How fast the answers are read. */
+function speedItems(language: string): MenuItem[] {
+  const { speed } = resolveVoice(getS().settings.voice);
+  return SPEEDS.map((value) => ({ id: `speed-${value}`, label: speedText(language, value), checked: value === speed, testId: `voice-speed-${value}`, onSelect: () => saveVoice({ speed: value }) }));
+}
+
+function SpeedButton() {
+  const { tr, language } = useI18n();
+  const speed = useStore((st) => resolveVoice(st.s.settings.voice).speed);
+  const label = `${tr('Szybkość czytania')}: ${speedText(language, speed)}`;
+  return (
+    <Button
+      variant="ghost" className="voice-bar__speed" aria-label={label} title={label} aria-haspopup="menu" testId="voice-speed"
+      onClick={(e) => openMenuAt(e.currentTarget, speedItems(language), { label: tr('Szybkość czytania') })}
+    >
+      {speedText(language, speed)}
+    </Button>
+  );
 }
 
 function openChatOf(): void {
@@ -170,23 +183,23 @@ function Bar({ state }: { state: TalkState }) {
   const size = isSmall ? 'sm' : 'md';
   const dispatch = conversation()?.dispatch;
 
-  // In its chat the button of the composer stops the work.
-  const isStoppable = isSmall ? canStop(state) : state.isReading;
   // The name that led here has stayed on the other page.
   useEffect(() => {
     if (!isSmall && document.activeElement === document.body) focusComposer();
   }, [isSmall]);
 
+  const modes = [
+    { value: 'free', label: tr('Ciągle'), icon: 'audio-lines', testId: 'voice-mode-button-free' },
+    { value: 'hold', label: tr('Przytrzymuję'), icon: 'hand', testId: 'voice-mode-button-hold' },
+  ] as const;
   const openOptions = (at: HTMLElement): void => {
-    const now = resolveVoice(getS().settings.voice);
-    const modes: [TalkMode, string][] = [['hold', tr('Przytrzymuję')], ['free', tr('Ciągle')]];
     const items: MenuItem[] = [
       // In a menu of its own: with it this one would be higher than a low window.
       { id: 'language', label: tr('Język mowy: {name}', { name: nameOfSpeech(spokenLanguage()) }), testId: 'voice-options-language', submenu: languageItems() },
       { header: tr('Sposób mówienia') },
-      ...modes.map(([value, label]) => ({ id: `mode-${value}`, label, checked: value === mode, testId: `voice-mode-${value}`, onSelect: () => saveVoice({ mode: value }) })),
+      ...modes.map(({ value, label }) => ({ id: `mode-${value}`, label, checked: value === mode, testId: `voice-mode-${value}`, onSelect: () => saveVoice({ mode: value }) })),
       { header: tr('Szybkość czytania') },
-      ...SPEEDS.map((value) => ({ id: `speed-${value}`, label: `${new Intl.NumberFormat(language).format(value)}x`, checked: value === now.speed, testId: `voice-speed-${value}`, onSelect: () => saveVoice({ speed: value }) })),
+      ...speedItems(language),
     ];
     openMenuAt(at, items, { label: tr('Ustawienia rozmowy') });
   };
@@ -200,15 +213,16 @@ function Bar({ state }: { state: TalkState }) {
   else {
     now = (
       <span className="voice-bar__now voice-bar__state" aria-hidden="true">
-        {phase === 'hearing' && <Waveform />}
+        {(phase === 'hearing' || !isSmall && phase !== 'needsYou') && <LevelMeter bars={isSmall ? SMALL_BARS : BARS} height={16} />}
         {phase === 'needsYou' && <Icon name="hand" />}
         {isSmall && note ? <span className="voice-bar__note" title={note} data-testid="voice-notice">{note}</span> : <Clip className="voice-bar__words">{words}</Clip>}
       </span>
     );
   }
   return (
-    <section className={cx('voice-bar', isSmall ? 'ui-popover is-small' : 'ui-card')} aria-label={tr('Rozmowa: {name}', { name: agent.name })} data-testid="voice-bar" data-state={phase} data-place={isSmall ? 'foot' : 'chat'} data-keeps-clear={isSmall ? '' : undefined}>
+    <section className={cx('voice-bar', 'ui-popover', isSmall && 'is-small')} aria-label={tr('Rozmowa: {name}', { name: agent.name })} data-testid="voice-bar" data-state={phase} data-place={isSmall ? 'foot' : 'chat'} data-keeps-clear={isSmall ? '' : undefined}>
       <div className="voice-bar__row">
+        {!isSmall && <AgentAvatar agent={agent} life={lifeOf(state)} />}
         {isSmall && (
           <Button variant="ghost" size="sm" className="voice-bar__who" aria-label={`${agent.name} - ${tr('Otwórz czat')}`} title={tr('Otwórz czat')} testId="voice-chat" onClick={openChatOf}>
             <AgentAvatar agent={agent} life={lifeOf(state)} />
@@ -221,7 +235,12 @@ function Bar({ state }: { state: TalkState }) {
         {now}
         {isSmall && toSettings}
         {isSmall && canRetry && <IconButton icon="refresh" size="sm" label={tr('Spróbuj ponownie')} testId="voice-retry" onClick={retry} />}
-        {isStoppable && <StopButton isReading={state.isReading} size={size} onClick={() => dispatch?.({ type: 'stop' })} />}
+        {!isSmall && (
+          <>
+            <SegmentedControl<TalkMode> className="voice-bar__modes" value={mode} options={modes} onChange={(value) => saveVoice({ mode: value })} ariaLabel={tr('Sposób mówienia')} isIconOnly testId="voice-modes" />
+            <SpeedButton />
+          </>
+        )}
         {!(fault && isSmall) && <LanguageButton size={size} />}
         {mode === 'free' && phase !== 'needsYou' && !(fault && isSmall) && (
           <IconButton
@@ -229,7 +248,8 @@ function Bar({ state }: { state: TalkState }) {
             onClick={() => dispatch?.({ type: 'mute', isMuted: !state.isMuted })}
           />
         )}
-        {!(fault && isSmall) && <IconButton icon="sliders" size={size} label={tr('Ustawienia rozmowy')} aria-haspopup="menu" testId="voice-options" onClick={(e) => openOptions(e.currentTarget)} />}
+        {!(fault && isSmall) && <StopButton state={state} size={size} onClick={() => dispatch?.({ type: 'stop' })} />}
+        {!(fault && isSmall) && <IconButton icon="sliders" size={size} className="voice-bar__options" label={tr('Ustawienia rozmowy')} aria-haspopup="menu" testId="voice-options" onClick={(e) => openOptions(e.currentTarget)} />}
         <IconButton
           icon="close" size={size} label={tr('Zakończ rozmowę')} testId="voice-end"
           onClick={() => {

@@ -4,7 +4,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 
 // Computed paths keep tsc (tsconfig.node.json, no jsx) out of the renderer's .tsx files.
 const src = '../src/renderer/src/';
-interface MicEvents { level(rms: number): void; heard(heard: { speechMs: number; silenceMs: number }): void; fault(why: string): void }
+interface MicEvents { level(rms: number): void; heard(heard: { speechMs: number; silenceMs: number; live?: string }): void; fault(why: string): void }
 const mic = vi.hoisted(() => ({ open: vi.fn(), on: null as unknown, closed: 0, drain: vi.fn(async () => {}) }));
 vi.mock('../src/renderer/src/agent/voice/mic', () => ({ MicError: class extends Error { why: string; constructor(why: string) { super(why); this.why = why; } }, openMic: mic.open }));
 
@@ -90,6 +90,37 @@ describe('dictation', () => {
     await end();
     expect([content.contentOf(key).text, goes(), mic.closed, api.close.mock.calls, state.useVoice.getState().dictation]).toEqual(['please look at this', false, 1, [[session]], null]);
     expect(mic.drain).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the words while they are said, and drops them with Escape', async () => {
+    content.changeContent(key, { text: 'please' });
+    field.value = 'please';
+    field.setSelectionRange(6, 6);
+    await start();
+    events().heard({ speechMs: 900, silenceMs: 0, live: 'look' });
+    expect(content.contentOf(key).text).toBe('please look');
+    events().heard({ speechMs: 1200, silenceMs: 0, live: 'look at' });
+    expect(content.contentOf(key).text).toBe('please look at');
+    voice.cancelDictation(key);
+    expect(content.contentOf(key).text).toBe('please');
+    await start();
+    events().heard({ speechMs: 900, silenceMs: 0, live: 'look at his' });
+    await end();
+    expect(content.contentOf(key).text).toBe('please look at this');
+  });
+
+  it('keeps the words that stand there when the engine has no better ones, and takes them back when it heard none', async () => {
+    await start();
+    events().heard({ speechMs: 900, silenceMs: 0, live: 'look' });
+    api.hear.mockResolvedValue({ ok: false, fault: 'engine' });
+    await end('send');
+    expect([content.contentOf(key).text, goes(), why()]).toEqual(['look', false, 'engine']);
+    content.changeContent(key, { text: '' });
+    api.hear.mockResolvedValue(heard(''));
+    await start();
+    events().heard({ speechMs: 900, silenceMs: 0, live: 'hm' });
+    await end();
+    expect([content.contentOf(key).text, why()]).toEqual(['', 'noWords']);
   });
 
   it('says what the user speaks: what they chose, else the language of Windows, never that of the app', async () => {

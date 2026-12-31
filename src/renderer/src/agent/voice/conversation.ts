@@ -1,7 +1,7 @@
 /** The spoken conversation with the agent of a chat: runs what `voiceTalk.ts` decides. One at a time in the whole window. */
 import { agentModeSettingsOf } from '../../../../shared/chat';
 import { resolveVoice, type Heard, type ResolvedVoice } from '../../../../shared/voice';
-import { startOfTalk, step, TAIL_MS, WARM_MS, type TalkEffect, type TalkEvent, type TalkFault } from '../../../../shared/voiceTalk';
+import { secondsLeft, startOfTalk, step, TAIL_MS, WARM_MS, type TalkEffect, type TalkEvent, type TalkFault, type TalkState } from '../../../../shared/voiceTalk';
 import { translate } from '../../../../shared/i18n';
 import { chosenLanguage, errorText, loadLanguage, tr } from '../../i18n';
 import { getS, toast, useStore } from '../../store';
@@ -9,10 +9,10 @@ import { onWindowShown, isWindowShown } from '../../windowShown';
 import { useRightPanel } from '../../shell/rightPanelStore';
 import { isThreadInFront, useAgentUi } from '../agentUi';
 import { chatError } from '../chatCall';
-import { contentOf, draftKey, isDraftKey, isEmptyContent, useContents } from '../composerContent';
+import { appendToComposer, contentOf, draftKey, isDraftKey, useContents } from '../composerContent';
 import { insertInto } from '../composerInsert';
 import { useFirstSendCards } from '../firstSendCards';
-import { onFieldCards, takeText } from '../questionAnswer';
+import { onFieldCards, takeText, writing } from '../questionAnswer';
 import { onBegun, sendFromVoice } from '../sendMessage';
 import { forgetStop, noteStop } from '../stopping';
 import { getThread, whenThread } from '../threadIndex';
@@ -20,12 +20,13 @@ import type { ThreadModel } from '../threadModel';
 import { chatWire } from '../wire';
 import { createAnswerFeed } from './answerFeed';
 import type { Mic } from './io';
+import { noteLevel, quietLevels } from './levels';
 import { openMic } from './mic';
 import { openPlayer } from './player';
 import { createReader } from './reader';
 import { prepareVoice, useVoice } from './start';
 import { askOf, choiceNamed, questionCardOf, wordsOfAsk } from './talkAsk';
-import { NO_TALK, noteLevel, quietLevels, useTalk } from './talkState';
+import { NO_TALK, useTalk } from './talkState';
 import { faultKey } from './talkWords';
 import { spokenLanguage } from './voiceStatus';
 
@@ -40,6 +41,10 @@ const CARD_COMES_MS = 1000;
 
 const BROKEN = { ok: false, fault: 'engine' } as const;
 const settingsNow = (): ResolvedVoice => resolveVoice(getS().settings.voice);
+
+/** Whether the bar has to be drawn again. How long the speech is changes with every piece of sound, and only its last seconds are told. */
+const looksOther = (before: TalkState, now: TalkState): boolean =>
+  secondsLeft(before) !== secondsLeft(now) || (Object.keys(now) as (keyof TalkState)[]).some((part) => part !== 'speechMs' && now[part] !== before[part]);
 
 export interface Conversation {
   dispatch(event: TalkEvent): void;
@@ -273,18 +278,16 @@ function converse(first: string): Conversation {
       return dispatch({ type: 'notSent' });
     }
     sentAt = Date.now();
-    if (await sendFromVoice(key, text, { doubted })) return;
+    if (await sendFromVoice(key, text)) return;
     sentAt = null;
     dispatch({ type: 'notSent' });
   }
 
-  /** All of the field while it is only what the user may not have said like this: an empty chat begins without it. */
-  let doubted = '';
-
-  function keep(text: string, card: string | null, isDoubtful = false): void {
-    const isAlone = isEmptyContent(key, doubted);
-    insertInto(key, text, card);
-    doubted = isAlone && isDoubtful ? contentOf(key).text : '';
+  /** Into the field. What the user has begun to write there stays whole: the words come in a line of their own. */
+  function keep(text: string, card: string | null): void {
+    const { text: written, starting, due } = contentOf(key);
+    if (written.trim() === '' || starting || due) insertInto(key, text, card);
+    else writing(card, () => appendToComposer(key, text));
   }
 
   async function interrupt(): Promise<void> {
@@ -374,8 +377,9 @@ function converse(first: string): Conversation {
       for (let next = waiting.shift(); next && !isOver; next = waiting.shift()) {
         const [after, effects] = step(state, next);
         if (after !== state) {
+          const isSeen = looksOther(state, after);
           state = after;
-          useTalk.setState({ state });
+          if (isSeen) useTalk.setState({ state });
         }
         effects.forEach(run);
       }
@@ -406,7 +410,7 @@ function converse(first: string): Conversation {
         readBefore = reader.overheard(Date.now());
         return undefined;
       case 'send': return out(effect.text, spokenTo);
-      case 'keep': return keep(effect.text, effect.isReply ? spokenTo : null, effect.isDoubtful);
+      case 'keep': return keep(effect.text, effect.isReply ? spokenTo : null);
       case 'tell': return reader.tell(wordsOfAsk(effect.ask, modelNow(), feed.language()));
       case 'interrupt': return void interrupt();
       case 'reopen': return open();

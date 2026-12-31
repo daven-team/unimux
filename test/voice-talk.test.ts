@@ -222,6 +222,14 @@ describe('the buttons', () => {
     expect(play('hold', [{ type: 'stop' }], idle).last).toEqual([]);
   });
 
+  it('stop waiting for the words, whatever the engine does', () => {
+    const { s } = play('free', [work(), SOUND, heard(900), heard(900, 1300)]);
+    expect([phaseOf(s), canStop(s)]).toEqual(['writing', true]);
+    const { s: after, last } = play('free', [{ type: 'stop' }], s);
+    expect([phaseOf(after), last]).toEqual(['thinking', ['forget', 'goOn']]);
+    expect(play('free', [{ type: 'text', turn: s.turn, text: 'too late', read: [] }], after).last).toEqual([]);
+  });
+
   it.each<TalkEvent>([{ type: 'mode', mode: 'free' }, { type: 'broken', fault: 'engine' }, { type: 'mic', why: 'micGone' }, ask(DECIDE)])('close a microphone that is still warm: $type', (event) => {
     const { s, last } = play('hold', [DOWN, SOUND, UP, tail, words('Popraw testy')]);
     expect(last).not.toContain('mic off');

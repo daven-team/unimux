@@ -8,7 +8,7 @@
 @container chat-view (max-width: 519px) { .chat-view > * { --chat-side: var(--space-7); } }
 /* A thread that has not started: the agent introduces itself, and the composer stands in the middle. In a low window what it
    says scrolls, so the composer always has its place. */
-.chat-view__blank { display: flex; flex: 1 1000 auto; flex-direction: column; min-height: 0; overflow-y: auto; }
+.chat-view__blank { display: flex; flex: 1 1000 auto; flex-direction: column; min-height: 0; padding-top: var(--voice-room, 0px); overflow-y: auto; }
 .chat-view__blank ~ .chat-dock { margin-bottom: auto; }
 /* No box of its own: its parts stand in the column of the chat. */
 .chat-conversation { display: contents; }
