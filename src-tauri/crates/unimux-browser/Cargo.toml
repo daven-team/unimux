@@ -54,3 +54,8 @@ windows = { workspace = true, features = [
 unimux-browser = { path = ".", features = ["testing"] }
 tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
+
+# The checks with a real browser run in a process of their own on a desktop of their own: `tests/desktop.rs`.
+[[test]]
+name = "desktop"
+harness = false

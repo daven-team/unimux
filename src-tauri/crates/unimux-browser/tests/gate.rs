@@ -68,9 +68,28 @@ const FOREIGN: &str = "Sec-Fetch-Site: cross-site\r\nSec-Fetch-Mode: navigate\r\
 /// Every way to write this computer.
 fn spellings() -> Vec<String> {
     [
-        "127.0.0.1", "localhost", "LOCALHOST", "localhost.", "a.localhost", "[::1]", "[0:0:0:0:0:0:0:1]", "2130706433", "0x7f000001",
-        "0177.0.0.1", "127.1", "127.0.1", "127.0.0.2", "0.0.0.0", "0", "[::]", "[::ffff:127.0.0.1]", "[::ffff:7f00:1]",
-        "[64:ff9b::7f00:1]", "[2002:7f00:1::]", REBIND, "rebind.test.",
+        "127.0.0.1",
+        "localhost",
+        "LOCALHOST",
+        "localhost.",
+        "a.localhost",
+        "[::1]",
+        "[0:0:0:0:0:0:0:1]",
+        "2130706433",
+        "0x7f000001",
+        "0177.0.0.1",
+        "127.1",
+        "127.0.1",
+        "127.0.0.2",
+        "0.0.0.0",
+        "0",
+        "[::]",
+        "[::ffff:127.0.0.1]",
+        "[::ffff:7f00:1]",
+        "[64:ff9b::7f00:1]",
+        "[2002:7f00:1::]",
+        REBIND,
+        "rebind.test.",
     ]
     .map(String::from)
     .into()
@@ -172,7 +191,9 @@ async fn a_name_is_as_good_as_the_worst_of_its_addresses_and_is_looked_up_once()
     let web = Web::start();
     let port = web.secret.port;
     // 240.0.0.1 is nobody, so the first request does not end at a server of the internet.
-    for answers in [vec!["8.8.8.8", "127.0.0.1"], vec!["127.0.0.1", "8.8.8.8"], vec!["2606:4700:4700::1111", "::1"], vec!["240.0.0.1"]] {
+    for answers in
+        [vec!["8.8.8.8", "127.0.0.1"], vec!["127.0.0.1", "8.8.8.8"], vec!["2606:4700:4700::1111", "::1"], vec!["240.0.0.1"]]
+    {
         let gate = builder(&[]).with_lookup(Arc::new(Changing(AtomicU32::new(0), vec![answers.clone()]))).start().await.unwrap();
         let url = format!("http://changes.example:{port}/");
         assert_eq!(code(&get(&gate, &url, "").await), "403", "{answers:?}");
@@ -233,9 +254,10 @@ async fn a_proxy_that_wants_a_password_is_the_end_of_it() {
     let (proxy, seen) = proxy("407 Proxy Authentication Required").await;
     let names = Names { resolved: [("example.com".into(), vec!["93.184.216.34".parse().unwrap()])].into(), ..Names::default() };
     let gate = builder(&[]).with_names(names).proxy(proxy).start().await.unwrap();
-    for request in
-        ["CONNECT example.com:443 HTTP/1.1\r\nHost: x\r\n\r\n", "GET http://example.com/ HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n"]
-    {
+    for request in [
+        "CONNECT example.com:443 HTTP/1.1\r\nHost: x\r\n\r\n",
+        "GET http://example.com/ HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n",
+    ] {
         let answer = send(&gate, request).await;
         assert_eq!(code(&answer), "502", "{answer}");
         assert!(!answer.to_ascii_lowercase().contains("proxy-auth"), "{answer}");
@@ -277,7 +299,8 @@ async fn a_page_cannot_speak_as_the_proxy() {
 #[tokio::test]
 async fn another_program_gets_nothing() {
     let web = Web::start();
-    let gate = Builder::new(Arc::new(Ports(Vec::new())), Arc::new(Nobody)).unwrap().with_names(web.names()).start().await.unwrap();
+    let gate =
+        Builder::new(Arc::new(Ports(Vec::new())), Arc::new(Nobody)).unwrap().with_names(web.names()).start().await.unwrap();
     assert_eq!(get(&gate, "http://shop.test/", "").await, "");
     assert_eq!(gate.refused()[0].why, Why::Stranger);
     assert!(web.requests().is_empty());
@@ -295,14 +318,19 @@ async fn an_allowed_page_of_this_computer_opens_for_itself_alone() {
     }
     let hits = web.secret.hits().len();
     assert_eq!(hits, 4);
-    let post = |headers: &str| format!("POST http://localhost:{port}/x HTTP/1.1\r\nHost: x\r\nConnection: close\r\n{headers}Content-Length: 0\r\n\r\n");
+    let post = |headers: &str| {
+        format!("POST http://localhost:{port}/x HTTP/1.1\r\nHost: x\r\nConnection: close\r\n{headers}Content-Length: 0\r\n\r\n")
+    };
     for headers in ["", FOREIGN, "Sec-Fetch-Site: same-site\r\n", "Sec-Fetch-Site: none\r\n"] {
         assert_eq!(code(&get(&gate, &format!("http://localhost:{port}/"), headers).await), "403", "{headers}");
         assert_eq!(code(&send(&gate, &post(headers)).await), "403", "{headers}");
     }
     assert_eq!(code(&send(&gate, &post(OPENED)).await), "403");
     // Only the two usual ways to write it; the others stay what they are.
-    for host in spellings().iter().filter(|host| !matches!(host.trim_end_matches('.').to_ascii_lowercase().as_str(), "localhost" | "127.0.0.1")) {
+    for host in spellings()
+        .iter()
+        .filter(|host| !matches!(host.trim_end_matches('.').to_ascii_lowercase().as_str(), "localhost" | "127.0.0.1"))
+    {
         // The browser turns these into 127.0.0.1 before it asks, and so does the gate.
         if matches!(host.as_str(), "2130706433" | "0x7f000001" | "0177.0.0.1" | "127.1" | "127.0.1") {
             continue;
@@ -352,7 +380,8 @@ async fn a_socket_of_this_computer_is_for_its_own_page() {
     ] {
         assert!(!send(&gate, &open(secret, origin.clone(), more)).await.contains("secret"), "{origin}");
     }
-    let plain = format!("CONNECT localhost:{secret} HTTP/1.1\r\nHost: x\r\n\r\nGET / HTTP/1.1\r\nHost: localhost:{secret}\r\n\r\n");
+    let plain =
+        format!("CONNECT localhost:{secret} HTTP/1.1\r\nHost: x\r\n\r\nGET / HTTP/1.1\r\nHost: localhost:{secret}\r\n\r\n");
     assert!(!send(&gate, &plain).await.contains("secret"));
     assert!(web.secret.hits().is_empty(), "{:?}", web.secret.hits());
     // A server that knows no sockets: its answer goes nowhere, and no second request follows.
@@ -388,7 +417,14 @@ async fn a_gate_that_ends_takes_its_connections_along() {
 #[tokio::test]
 async fn the_check_passes_only_when_every_way_came_by() {
     let tunnel = |port: u16| format!("CONNECT unimux-gate.invalid:{port} HTTP/1.1\r\nHost: x\r\n\r\n");
-    for (case, wanted) in [("all", true), ("no encrypted", false), ("no socket", false), ("a direct knock", false), ("a call", false), ("udp", false)] {
+    for (case, wanted) in [
+        ("all", true),
+        ("no encrypted", false),
+        ("no socket", false),
+        ("a direct knock", false),
+        ("a call", false),
+        ("udp", false),
+    ] {
         let gate = builder(&[]).with_names(Names::default()).start().await.unwrap();
         let check = gate.check().await.unwrap();
         let url = check.url.clone();

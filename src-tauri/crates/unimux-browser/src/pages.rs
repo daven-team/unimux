@@ -53,7 +53,9 @@ mod tests {
 
     #[test]
     fn a_page_is_of_the_web() {
-        for yes in ["about:blank", "http://example.com/", "https://example.com:8443/a?b#c", "http://localhost:3000/", "http://1.2.3.4/"] {
+        for yes in
+            ["about:blank", "http://example.com/", "https://example.com:8443/a?b#c", "http://localhost:3000/", "http://1.2.3.4/"]
+        {
             assert!(may_be_page(yes) && may_be_frame(yes), "{yes}");
         }
         for no in [
