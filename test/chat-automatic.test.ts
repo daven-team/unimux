@@ -115,11 +115,11 @@ describe('a text no person wrote', () => {
   });
 
   it('names the files and the branch of an answer below it', async () => {
-    await show(talk.made);
+    await show(talk.made.replace('src/old.ts (deleted)\n', 'src/old.ts (deleted)\nand 2 more\n'));
     await click(q('chat-automatic-toggle'));
     const made = [...document.querySelectorAll('.chat-automatic__made')];
     expect(made.map((el) => [...el.querySelectorAll('p, li')].map((line) => line.textContent))).toEqual([
-      ['Gałąź: unimux/bob', 'report.pdf - out/report.pdf', 'old.ts - src/old.ts (deleted)'], ['a.ts - a.ts'], ['Gałąź: unimux/dan'],
+      ['Gałąź: unimux/bob', 'out/report.pdf', 'src/old.ts (usunięty)', 'i jeszcze 2'], ['a.ts'], ['Gałąź: unimux/dan'],
     ]);
     expect(await axeViolations(document.body)).toEqual([]);
   });

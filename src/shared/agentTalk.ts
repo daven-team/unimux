@@ -7,8 +7,10 @@ import type { ChatItem } from './chatEvents';
 import type { MessageKey, MessageParams } from './i18n';
 import { isOurTool } from './madeAgent';
 
-/** What an agent wrote, or why it did not answer. `name` is what it was called then. `files`: what it made or changed for the answer, a line each; `branch`: where, when it worked in a worktree of its own. */
-export interface AgentWords { from: string; name: string; text: string; isAnswer: boolean; files?: readonly string[]; branch?: string }
+/** What an agent wrote, or why it did not answer. `name` is what it was called then. `files`: what it made or changed for the answer, and `more` that are not named; `branch`: where, when it worked in a worktree of its own. */
+export interface AgentWords { from: string; name: string; text: string; isAnswer: boolean; files?: readonly MadeFile[]; more?: number; branch?: string }
+
+export interface MadeFile { path: string; isDeleted: boolean }
 
 const HEAD = /^(?:Text|Answer) of the agent "([^"\n]*)", another agent and not the user[^\n]*:\n(`{3,})text\n/u;
 const FILES = /^Files it made or changed(?:, on its branch "([^"\n]*)")?:\n(`{3,})text\n/u;
@@ -22,12 +24,25 @@ function insideOf(rest: string, head: string, fence: string): { inside: string; 
   return end < 0 ? { inside: text, rest: '' } : { inside: text.slice(0, end), rest: text.slice(end + 1 + fence.length).trimStart() };
 }
 
+/** A line is `name - path`, and either may have " - " in it; `null` when it was cut before the path. */
+function fileOf(line: string): MadeFile | null {
+  const isDeleted = line.endsWith(' (deleted)');
+  const text = isDeleted ? line.slice(0, -' (deleted)'.length) : line;
+  for (let at = text.indexOf(' - '); at > 0; at = text.indexOf(' - ', at + 1)) {
+    const path = text.slice(at + 3);
+    if (path === text.slice(0, at) || path.endsWith(`/${text.slice(0, at)}`)) return { path, isDeleted };
+  }
+  return null;
+}
+
 /** What stands below an answer about its files. */
-function madeOf(rest: string): { made: Pick<AgentWords, 'files' | 'branch'>; rest: string } {
+function madeOf(rest: string): { made: Pick<AgentWords, 'files' | 'more' | 'branch'>; rest: string } {
   const files = FILES.exec(rest);
   if (files) {
     const list = insideOf(rest, files[0], files[2]);
-    return { made: { files: list.inside.split('\n').filter(Boolean), ...(files[1] && { branch: files[1] }) }, rest: list.rest };
+    const lines = list.inside.split('\n');
+    const more = /^and (\d+) more$/u.exec(lines.at(-1) ?? '');
+    return { made: { files: lines.flatMap((line) => fileOf(line) ?? []), ...(more && { more: Number(more[1]) }), ...(files[1] && { branch: files[1] }) }, rest: list.rest };
   }
   const branch = BRANCH.exec(rest);
   return branch ? { made: { branch: branch[1] }, rest: rest.slice(branch[0].length).trimStart() } : { made: {}, rest };
