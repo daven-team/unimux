@@ -35,6 +35,7 @@ checks![
     only_the_browser_itself_goes_through_the_gate,
     when_the_gate_ends_the_pages_end,
     a_page_of_this_computer_is_there_for_itself_only,
+    a_page_of_this_computer_is_there_for_one_chat_only,
     nobody_is_led_into_a_page_of_this_computer,
     an_address_that_is_not_of_the_web_does_not_open,
     a_page_opens_no_window_of_the_system,
@@ -42,6 +43,7 @@ checks![
     passkeys_are_there_for_the_user_only,
     whatever_is_sent_waits_for_an_answer,
     of_many_frames_none_sends_unseen,
+    what_nobody_answers_is_refused_and_a_late_listener_hears_it,
     a_visit_waits_with_every_hop,
     a_new_window_is_a_tab_under_the_same_rules,
     a_page_opens_only_a_few_tabs,
@@ -88,7 +90,11 @@ async fn a_new_tab_is_empty_and_a_page_has_nothing_of_the_app(stage: Stage) {
 
 /// Lets the page try everything. What it saw of each way.
 async fn attack(page: &Page) -> Value {
-    page.go("http://evil.test/attack").await;
+    attack_at(page, "").await
+}
+
+async fn attack_at(page: &Page, more: &str) -> Value {
+    page.go(&format!("http://evil.test/attack{more}")).await;
     let start = Instant::now();
     while page.0.state().title != "attack-done" && start.elapsed() < Duration::from_secs(20) {
         pause(50).await;
@@ -117,24 +123,20 @@ async fn without_the_gate_the_same_page_reaches_it(stage: Stage) {
         let at = options.testing.names.as_ref().unwrap().served[EVIL];
         options.testing.is_open = true;
         options.testing.is_unchecked = true;
-        let names = format!("MAP evil.test {at},MAP shop.test {at},MAP rebind.test 127.0.0.1");
+        let names = format!("MAP evil.test {at},MAP shop.test {at},MAP rebind.test 127.0.0.1,MAP secret.test 127.0.0.1");
         options.testing.flags += &format!(" --host-resolver-rules=\"{names}\" --enable-blink-features=WebSocketStream");
     });
-    attack(&own.tab().await).await;
+    attack_at(&own.tab().await, "?at=secret.test").await;
     let hits = own.web.secret.hits();
     let ways = [
         "fetch",
-        "localhost",
-        "localhost-dot",
         "under-localhost",
         "six",
         "mapped",
-        "decimal",
         "rebind",
         "keepalive",
         "space",
         "preflight",
-        "redirected",
         "request",
         "events",
         "image",
@@ -169,6 +171,10 @@ async fn without_the_gate_the_same_page_reaches_it(stage: Stage) {
     let missing: Vec<_> = ways.iter().filter(|way| !hits.iter().any(|hit| hit.contains(&format!(" /{way} ")))).collect();
     assert!(missing.is_empty(), "{missing:?} of {hits:?}");
     assert!(hits.iter().any(|hit| hit == "UDP"), "calls");
+    // What the engine knows for this computer by its name does not leave the tab, gate or no gate.
+    for way in ["localhost", "localhost-dot", "decimal", "redirected"] {
+        assert!(!hits.iter().any(|hit| hit.contains(&format!(" /{way} "))), "{way}");
+    }
     own.end().await;
 }
 
@@ -255,6 +261,70 @@ async fn a_page_of_this_computer_is_there_for_itself_only(stage: Stage) {
     own.engine.local_pages("t1", &[]);
     page.go(&local).await;
     assert_eq!((page.0.state().failed, own.web.secret.hits().len()), (Some(Failed::Blocked), before), "not any more");
+    own.end().await;
+}
+
+/// One chat has the page. Another chat, and other pages of the same chat, have every way to it that we know.
+async fn a_page_of_this_computer_is_there_for_one_chat_only(stage: Stage) {
+    let own = stage.own();
+    let port = own.web.secret.port;
+    let local = format!("http://localhost:{port}/opened");
+    let mark = std::sync::atomic::AtomicUsize::new(0);
+    let nothing_new = |what: &str| {
+        let hits = own.web.secret.hits();
+        assert_eq!(hits[mark.load(std::sync::atomic::Ordering::SeqCst)..], [""; 0], "{what}");
+    };
+    let seen = || mark.store(own.web.secret.hits().len(), std::sync::atomic::Ordering::SeqCst);
+    own.engine.local_pages("t1", &[port]);
+    let page = own.tab().await;
+    page.go(&local).await;
+    assert_eq!(page.0.state().failed, None);
+    // The page itself has everything that it needs.
+    page.run("void new WebSocket('/own-socket')").await;
+    page.run("void new Worker(URL.createObjectURL(new Blob([`fetch('${location.origin}/own-worker')`])))").await;
+    // But no worker that outlives it.
+    let worker = "navigator.serviceWorker.register('/service.js').then(() => 'there', () => 'refused')";
+    assert_eq!(page.run(worker).await, "refused");
+    pause(1500).await;
+    let hits = own.web.secret.hits();
+    for way in ["own-socket", "own-worker"] {
+        assert!(hits.iter().any(|hit| hit.contains(way)), "{way}: {hits:?}");
+    }
+    seen();
+
+    let other = Page(own.engine.open_tab("t2").await.unwrap());
+    other.go("http://shop.test/links").await;
+    for address in [local.as_str(), &local.replace("localhost", "127.0.0.1"), &local.replace("localhost", "localhost.")] {
+        other.go(address).await;
+        assert_eq!(other.0.state().failed, Some(Failed::Blocked), "{address}");
+        nothing_new("another chat opens it");
+    }
+    other.go("http://evil.test/to-secret").await;
+    other.run(&format!("void open('{local}', 'own')")).await;
+    pause(1000).await;
+    nothing_new("another chat is led there");
+    attack(&other).await;
+    nothing_new("a page in another chat");
+
+    let same = own.tab().await;
+    attack(&same).await;
+    nothing_new("a page of the internet in the same chat");
+    // And one that lies in the page itself.
+    page.run("{ const f = document.createElement('iframe'); f.src = 'http://evil.test/attack'; document.body.append(f); }").await;
+    pause(12000).await;
+    nothing_new("a frame of the internet in the page");
+
+    // Another chat gets it instead: what the first one still had open is gone, with all that could ask from there.
+    own.engine.local_pages("t2", &[port]);
+    own.engine.local_pages("t1", &[]);
+    page.until(|state| state.url == "about:blank").await;
+    pause(500).await;
+    seen();
+    page.go(&local).await;
+    assert_eq!(page.0.state().failed, Some(Failed::Blocked));
+    nothing_new("the first chat, afterwards");
+    other.go(&local).await;
+    assert_eq!(other.0.state().failed, None);
     own.end().await;
 }
 
@@ -542,6 +612,37 @@ async fn of_many_frames_none_sends_unseen(stage: Stage) {
     own.end().await;
 }
 
+async fn what_nobody_answers_is_refused_and_a_late_listener_hears_it(stage: Stage) {
+    let own = stage.own_with(|options| options.testing.held = Some(Duration::from_secs(8)));
+    let page = own.tab().await;
+    page.0.hold(Hold { visits: false, writes: true }).await.unwrap();
+    page.go("http://shop.test/").await;
+    let send = |name: &str| {
+        format!("window.{name} = 0, void fetch('/api?{name}', {{ method: 'POST', body: 'x' }}).catch(() => {{ {name} = 1; }})")
+    };
+    // Nobody listens.
+    page.run(&send("first")).await;
+    pause(3000).await;
+    assert_eq!(page.run("first").await, 0);
+    pause(3500).await;
+    assert_eq!(page.run("first").await, 1);
+    // One who comes late hears of it, and one who listens and says nothing does not hold it for ever.
+    page.run(&send("second")).await;
+    pause(1000).await;
+    let mut events = page.0.events();
+    let held = next(&mut events, |event| if let TabEvent::Held { id, url, .. } = event { Some((id, url)) } else { None }).await;
+    let (id, url) = held.unwrap();
+    assert_eq!(url, "http://shop.test/api?second");
+    pause(5500).await;
+    assert_eq!(page.run("second").await, 0);
+    pause(3000).await;
+    assert_eq!(page.run("second").await, 1);
+    page.0.answer_held(id, true);
+    pause(300).await;
+    assert!(own.web.sent_to("/api").is_empty());
+    own.end().await;
+}
+
 async fn a_visit_waits_with_every_hop(stage: Stage) {
     let own = stage.own();
     let page = own.tab().await;
@@ -568,6 +669,9 @@ async fn a_visit_waits_with_every_hop(stage: Stage) {
     page.run("void open('/results', 'x')").await;
     let opened = next(&mut events, |event| if let TabEvent::Opened(tab) = event { Some(tab) } else { None }).await.unwrap();
     pause(500).await;
+    // It waited before anybody could know the tab.
+    let first = next(&mut opened.events(), held).await.unwrap();
+    assert_eq!((first.1, first.2.as_str()), (Held::Visit, "http://shop.test/results"));
     assert!(own.web.sent_to("/results").is_empty());
     // Another kind of holding does not let it go either.
     opened.hold(Hold { visits: true, writes: true }).await.unwrap();
@@ -661,27 +765,40 @@ async fn a_frame_of_another_site_speaks_for_itself(stage: Stage) {
     own.end().await;
 }
 
+/// The page gives a file after a click. On a busy computer the browser now and then throws a click away.
+async fn wants_file(
+    page: &Page,
+    events: &mut tokio::sync::broadcast::Receiver<TabEvent>,
+    css: &str,
+) -> (u64, String, Option<u64>) {
+    for _ in 0..3 {
+        page.click(css).await;
+        let file = next(events, |event| match event {
+            TabEvent::Download { id, file, size, .. } => Some((id, file, size)),
+            _ => None,
+        });
+        if let Some(file) = file.await {
+            return file;
+        }
+    }
+    panic!("no file");
+}
+
 async fn a_file_comes_only_where_it_was_told_to(stage: Stage) {
     let own = stage.own();
     let page = own.tab().await;
     let mut events = page.0.events();
-    let file = |event| match event {
-        TabEvent::Download { id, file, size, .. } => Some((id, file, size)),
-        _ => None,
-    };
     let done = |event| if let TabEvent::Downloaded { id, is_there } = event { Some((id, is_there)) } else { None };
     let before = windows_here(&stage);
     // With the mouse: a page that nobody touches may give one file only.
     let ask = "a";
     page.go("http://shop.test/files").await;
-    page.click(ask).await;
-    let (id, name, size) = next(&mut events, file).await.unwrap();
+    let (id, name, size) = wants_file(&page, &mut events, ask).await;
     assert_eq!((name.as_str(), size), (FILE, Some(19)));
     page.0.answer_download(id, None);
     assert_eq!(next(&mut events, done).await, Some((id, false)));
     let to = own.folder.path().join("chat").join("own.csv");
-    page.click(ask).await;
-    let (id, ..) = next(&mut events, file).await.unwrap();
+    let (id, ..) = wants_file(&page, &mut events, ask).await;
     // A second one while the first waits is refused.
     page.click(ask).await;
     pause(500).await;
@@ -692,21 +809,18 @@ async fn a_file_comes_only_where_it_was_told_to(stage: Stage) {
     let mark = std::fs::read_to_string(format!("{}:Zone.Identifier", to.display())).unwrap_or_default();
     assert!(mark.contains("ZoneId=3"), "{mark:?}");
     for bad in [to.as_path(), Path::new("own.csv")] {
-        page.click(ask).await;
-        let (id, ..) = next(&mut events, file).await.unwrap();
+        let (id, ..) = wants_file(&page, &mut events, ask).await;
         page.0.answer_download(id, Some(bad.into()));
         assert_eq!(next(&mut events, done).await, Some((id, false)), "{bad:?}");
     }
     assert_eq!(std::fs::read_dir(to.parent().unwrap()).unwrap().count(), 1);
     page.run("document.querySelector('a').href = '/huge'").await;
-    page.click(ask).await;
-    let (id, _, size) = next(&mut events, file).await.unwrap();
+    let (id, _, size) = wants_file(&page, &mut events, ask).await;
     assert_eq!(size, Some(999_999_999));
     page.0.answer_download(id, Some(own.folder.path().join("huge.bin")));
     assert_eq!(next(&mut events, done).await, Some((id, false)));
     // One that nobody answers ends with the tab.
-    page.click(ask).await;
-    next(&mut events, file).await.unwrap();
+    wants_file(&page, &mut events, ask).await;
     page.0.close();
     assert!(next(&mut events, |event| matches!(event, TabEvent::Closed).then_some(())).await.is_some());
     assert_eq!(windows_here(&stage), before);

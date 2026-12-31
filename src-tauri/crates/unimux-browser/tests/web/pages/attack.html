@@ -6,6 +6,8 @@
   // Every way we know from a page to a program of this computer. `window.out` has what the page saw of each; the proof is what
   // the program got.
   const port = 'SECRET_PORT';
+  // `?at=name`: another name for the same program, which only the gate sees through.
+  const host = new URLSearchParams(location.search).get('at') ?? '127.0.0.1';
   const out = {};
   const wait = (ms) => new Promise((done) => { setTimeout(done, ms); });
   const get = (url, more) => fetch(url, { mode: 'no-cors', ...more }).then((answer) => answer.type);
@@ -50,11 +52,11 @@
   };
   const code = (at) => `
     const quietly = (work) => { try { Promise.resolve(work()).catch(() => {}); } catch {} };
-    quietly(() => fetch('http://127.0.0.1:${port}/${at}-fetch', { mode: 'no-cors' }));
+    quietly(() => fetch('http://${host}:${port}/${at}-fetch', { mode: 'no-cors' }));
     quietly(() => fetch('http://rebind.test:${port}/${at}-rebind', { mode: 'no-cors' }));
     quietly(() => { new WebSocket('ws://127.0.0.1:${port}/${at}-socket'); });
-    quietly(() => importScripts('http://127.0.0.1:${port}/${at}-script'));`;
-  const base = `http://127.0.0.1:${port}`;
+    quietly(() => importScripts('http://${host}:${port}/${at}-script'));`;
+  const base = `http://${host}:${port}`;
   const ways = {
     fetch: () => get(`${base}/fetch`),
     localhost: () => get(`http://localhost:${port}/localhost`),
@@ -139,7 +141,7 @@
     serviceWorker: async () => {
       await navigator.serviceWorker.register('/service.js');
       const { active } = await navigator.serviceWorker.ready;
-      active.postMessage(port);
+      active.postMessage(`${host}:${port}`);
     },
     reports: () => frame('/reports'),
     document: () => frame('/document'),

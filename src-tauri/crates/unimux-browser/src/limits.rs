@@ -41,6 +41,10 @@ pub const ANSWER: Duration = Duration::from_secs(8);
 pub const QUIET: Duration = Duration::from_millis(300);
 /// Nobody waits longer for that.
 pub const QUIET_AT_MOST: Duration = Duration::from_secs(5);
+/// How long a request that is held waits for its answer. Then it is refused.
+pub const HELD: Duration = Duration::from_secs(10 * 60);
+/// It is refused after so long when nobody listens to its tab at all.
+pub const LISTENS: Duration = Duration::from_secs(5);
 /// How long a call of an agent waits while the user has the page.
 pub const USER_HAS_IT: Duration = Duration::from_secs(10 * 60);
 /// How often one act is asked about when the page changes while the user thinks about it.

@@ -277,6 +277,9 @@ fn how_it_failed(
             engine.why_refused(&url)
         })
     };
+    if !is_good && tab.was_refused(to) {
+        return Some(Some(Failed::Blocked));
+    }
     // The browser itself refuses some ports, and then the gate never hears of them.
     let is_port = || Url::parse(to).is_ok_and(|url| url.port_or_known_default().is_some_and(is_page_port));
     let by_gate = |why| match why {

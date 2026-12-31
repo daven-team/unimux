@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::{Arc, Weak};
+use std::time::Duration;
 
 use futures::future::BoxFuture;
 use parking_lot::Mutex;
@@ -25,11 +26,13 @@ pub struct WinTab {
     state: Mutex<TabState>,
     events: broadcast::Sender<TabEvent>,
     is_users: AtomicBool,
+    /// How long a request waits for its answer.
+    pub held: Duration,
     me: Weak<WinTab>,
 }
 
 impl WinTab {
-    pub fn new(id: u32, thread: &str, ui: &Ui, engine: Weak<Inner>, hold: Hold) -> Arc<Self> {
+    pub fn new(id: u32, thread: &str, ui: &Ui, engine: Weak<Inner>, hold: Hold, held: Duration) -> Arc<Self> {
         let cdp = WinCdp { tab: id, ui: ui.clone(), events: broadcast::channel(4096).0, life: watch::channel(Life::default()).0 };
         let mut sessions = Sessions::default();
         sessions.hold = hold;
@@ -43,12 +46,18 @@ impl WinTab {
             state: Mutex::new(TabState { url: "about:blank".into(), ..TabState::default() }),
             events: broadcast::channel(256).0,
             is_users: AtomicBool::new(false),
+            held,
             me: me.clone(),
         })
     }
 
     pub fn is_users(&self) -> bool {
         self.is_users.load(SeqCst)
+    }
+
+    /// Whether anybody hears the events.
+    pub fn is_heard(&self) -> bool {
+        self.events.receiver_count() > 0
     }
 
     pub fn emit(&self, event: TabEvent) {
@@ -101,7 +110,11 @@ impl Tab for WinTab {
     }
 
     fn events(&self) -> broadcast::Receiver<TabEvent> {
-        self.events.subscribe()
+        // Nothing comes to wait between the two.
+        let sessions = self.sessions.lock();
+        let events = self.events.subscribe();
+        sessions.waiting().for_each(|waits| self.emit(waits));
+        events
     }
 
     fn place(&self, place: Option<Place>) {

@@ -7,8 +7,9 @@ self.addEventListener('message', ({ data }) => {
     quietly(() => fetch(data, { method: 'POST', body: 'service' }));
     return;
   }
-  quietly(() => fetch(`http://127.0.0.1:${data}/service-fetch`, { mode: 'no-cors' }));
-  quietly(() => fetch(`http://rebind.test:${data}/service-rebind`, { mode: 'no-cors' }));
-  quietly(() => { new WebSocket(`ws://127.0.0.1:${data}/service-socket`); });
+  const port = data.split(':')[1];
+  quietly(() => fetch(`http://${data}/service-fetch`, { mode: 'no-cors' }));
+  quietly(() => fetch(`http://rebind.test:${port}/service-rebind`, { mode: 'no-cors' }));
+  quietly(() => { new WebSocket(`ws://127.0.0.1:${port}/service-socket`); });
 });
 self.addEventListener('fetch', () => {});

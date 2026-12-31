@@ -15,6 +15,7 @@ pub trait Engine: Send + Sync {
     /// that answers there is no tab ([`BrowserError::NoGate`]).
     fn open_tab(&self, thread: &str) -> BoxFuture<'static, Result<Arc<dyn Tab>, BrowserError>>;
     /// The pages of this computer that the user allowed the chat, by their ports, instead of the ones before. Empty when it closes.
+    /// The tabs of other chats do not reach them, and a page that is not allowed any more is closed (`about:blank`).
     fn local_pages(&self, thread: &str, ports: &[u16]);
     /// Closes every tab and takes away the data folder of the pages: cookies, sign-ins, files.
     fn clear(&self) -> BoxFuture<'static, Result<(), BrowserError>>;
@@ -26,7 +27,8 @@ pub trait Tab: Send + Sync {
     fn id(&self) -> u32;
     fn cdp(&self) -> Arc<dyn Cdp>;
     fn state(&self) -> TabState;
-    /// What happens from now on.
+    /// What happens from now on. A request that waits already is told again ([`TabEvent::Held`] with the same number), to everybody
+    /// who listens: a tab that a page opened may have one before anybody knows the tab.
     fn events(&self) -> broadcast::Receiver<TabEvent>;
     /// `None`: the window of the page is hidden. The page goes on, and pictures and clicks still work.
     fn place(&self, place: Option<Place>);
@@ -42,7 +44,8 @@ pub trait Tab: Send + Sync {
     /// something which is no longer held are refused. Once it is done, no request slips by. The engine owns `Fetch` and
     /// `Target.setAutoAttach`: nobody else calls them.
     fn hold(&self, hold: Hold) -> BoxFuture<'static, Result<(), CdpError>>;
-    /// The answer to [`TabEvent::Held`]; without one the request never leaves.
+    /// The answer to [`TabEvent::Held`]; without one the request never leaves. It is refused with its tab, after
+    /// [`crate::limits::HELD`], and sooner when nobody listens.
     fn answer_held(&self, id: u64, may_go: bool);
     fn close(&self);
 }

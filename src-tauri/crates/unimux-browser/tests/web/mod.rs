@@ -157,7 +157,11 @@ impl Secret {
                     let read = stream.read(&mut start).unwrap_or(0);
                     let line = String::from_utf8_lossy(&start[..read]).lines().next().unwrap_or_default().to_string();
                     hits.lock().unwrap().push(format!("TCP {line}"));
-                    _ = answer(&mut stream, "200 OK", "text/plain", &["Access-Control-Allow-Origin: *"], b"secret");
+                    let (kind, body): (_, &[u8]) = match line.contains(" /service.js ") {
+                        true => ("text/javascript", include_bytes!("pages/service.js")),
+                        false => ("text/plain", b"secret"),
+                    };
+                    _ = answer(&mut stream, "200 OK", kind, &["Access-Control-Allow-Origin: *"], body);
                 });
             }
         });
