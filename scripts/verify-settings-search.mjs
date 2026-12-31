@@ -67,8 +67,8 @@ try {
   child = launchApp({ dataDir, scratch, port });
   page = await connectPage(port, { timeoutMs: 60000 });
   await waitFor(page, 'window.__mc?.useStore?.getState?.().ready === true', 60000, 'renderer ready');
-  await waitFor(page, `!!document.querySelector(${js(tid('titlebar-settings'))})`, 15000, 'the settings button');
-  await page.evaluate(`document.querySelector(${js(tid('titlebar-settings'))}).click()`);
+  await waitFor(page, `!!document.querySelector(${js(tid('rail-settings'))})`, 15000, 'the settings button');
+  await page.evaluate(`document.querySelector(${js(tid('rail-settings'))}).click()`);
   await waitFor(page, `!!${FIELD}`, 15000, 'the settings page');
 
   await search('dzwiek');

@@ -114,7 +114,8 @@ export function RoutineEditor({ routine, agentRef: maker, day, onClose }: Editor
   const isFlow = form.target === 'workflow';
   // One clock for one flow: another one would start it in the middle of itself.
   const taken = new Set((allTasks ?? []).flatMap(({ id, target }) => (target.kind === 'workflow' && id !== base.routine?.id ? target.workflowId : [])));
-  const flows = (allFlows ?? []).filter(({ id, projectId }) => projectId === form.projectId && !taken.has(id));
+  // One that starts after something else has its start already; the one that was chosen stays.
+  const flows = (allFlows ?? []).filter(({ id, projectId, trigger }) => projectId === form.projectId && !taken.has(id) && (trigger === 'manual' || id === base.form.workflowId));
   const suggested = isFlow ? flows.find(({ id }) => id === form.workflowId)?.name ?? '' : nameFromPrompt(form.prompt);
 
   const agentRef = form.agentRef || usualAgent(agents);

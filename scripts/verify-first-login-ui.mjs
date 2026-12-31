@@ -102,7 +102,7 @@ async function pasteCode(app, viaKeys = false) {
 async function openClaude(app, button, shot, press = true) {
   await app.until(`!!document.querySelector(${js(tid('rail-more'))})`, 'the rail');
   if (await app.evaluate(`!!document.querySelector(${js(tidStart('usage-ring-'))})`)) throw new Error('a limit ring without an account');
-  await app.click(tid('titlebar-settings'));
+  await app.click(tid('rail-settings'));
   await app.until(`!!document.querySelector(${js(tid('settings-section-providers'))})`, 'settings');
   await app.click(tid('settings-section-providers'));
   await app.until(`!!document.querySelector(${js(tid('provider-open-claude'))})`, 'the provider list');

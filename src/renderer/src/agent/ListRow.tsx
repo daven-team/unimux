@@ -38,6 +38,8 @@ export interface ListRowProps extends Pick<HTMLAttributes<HTMLDivElement>, 'aria
   /** The face in `media` is at work itself: where it moves, no arc turns beside it. */
   hasWorkingFace?: boolean;
   isUnseen?: boolean;
+  /** Small signs before the mark at the right. */
+  signs?: ReactNode;
   /** A button in the place of the second line. */
   action?: ReactNode;
   selected?: boolean;
@@ -45,6 +47,8 @@ export interface ListRowProps extends Pick<HTMLAttributes<HTMLDivElement>, 'aria
   onClick: (e: { currentTarget: HTMLElement }) => void;
   onKeyDown?: (e: KeyboardEvent<HTMLElement>) => void;
   onNewChat?: () => void;
+  /** What that button begins; without it a chat. */
+  newLabel?: string;
   ref?: Ref<HTMLDivElement>;
 }
 
@@ -64,7 +68,7 @@ export function useKeepFocus(): Ref<HTMLDivElement> & { current: HTMLDivElement 
   return row;
 }
 
-export function ListRow({ testId, media, name, nameField, fold, mark, about, line, at = 0, now, asks = false, unread = 0, isWorking = false, hasWorkingFace = false, isUnseen = false, action, selected, className, onClick, onNewChat, ...rest }: ListRowProps) {
+export function ListRow({ testId, media, name, nameField, fold, mark, about, line, at = 0, now, asks = false, unread = 0, isWorking = false, hasWorkingFace = false, isUnseen = false, signs, action, selected, className, onClick, onNewChat, newLabel, ...rest }: ListRowProps) {
   const { tr, language } = useI18n();
   const row = useKeepFocus();
   const isWorkInFace = useFacesMove() && isWorking && hasWorkingFace;
@@ -95,11 +99,12 @@ export function ListRow({ testId, media, name, nameField, fold, mark, about, lin
       description={line || action || unread > 0 || isWorking || isUnseen ? (
         <span className="list-row__second">
           <span data-testid="list-row-line" className={cx('list-row__line', line?.tone && `is-${line.tone}`)} title={line?.text}>{action ?? line?.text}</span>
+          {signs}
           <RowState unread={unread} isWorking={isWorking && !isWorkInFace} isUnseen={isUnseen && !isWorkInFace} />
         </span>
       ) : undefined}
       // The same as in the menu of the row, which the keyboard opens: a button of every row would be a stop of its own.
-      actions={onNewChat && <span aria-hidden="true"><IconButton icon="compose" size="sm" label={tr('Nowy czat')} tabIndex={-1} testId={`${testId}-plus`} onClick={onNewChat} /></span>}
+      actions={onNewChat && <span aria-hidden="true"><IconButton icon="compose" size="sm" label={newLabel ?? tr('Nowy czat')} tabIndex={-1} testId={`${testId}-plus`} onClick={onNewChat} /></span>}
       selected={selected}
       onClick={onClick}
     />

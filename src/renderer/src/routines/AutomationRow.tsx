@@ -186,12 +186,24 @@ export function TaskRow({ routine, who, place, now, isHeld, onEdit, onResume, ..
 
 // ---- a flow with steps ----
 
+/** Asks, then deletes; whether it is gone. */
+export function useRemoveWorkflow(): (workflow: Pick<Workflow, 'id' | 'name'>) => Promise<boolean> {
+  const { tr } = useI18n();
+  const confirm = useConfirm();
+  return async ({ id, name }) => await confirm({
+    title: tr('Usunąć „{name}”?', { name }),
+    message: tr('Starsze wersje i historia uruchomień też zostaną usunięte, a trwające uruchomienie zostanie anulowane. Czaty i komórki zostają.'),
+    confirmLabel: tr('Usuń'),
+    tone: 'danger',
+  }) && removeWorkflow(id);
+}
+
 /** `runs`: the newest first, or `null` when they could not be read. `wantedRunId`: the user came for this run. */
 export function StepsRow({ workflow, trigger, runs, place, wantedRunId, onRun, onEdit, onVersions, ...open }: RowProps & {
   workflow: Workflow; trigger: string; runs: readonly WorkflowRunState[] | null; wantedRunId: string | undefined; onRun: () => Promise<void>; onVersions: () => void;
 }) {
   const { tr } = useI18n();
-  const confirm = useConfirm();
+  const remove = useRemoveWorkflow();
   const { id, name, version, steps } = workflow;
   const { isStarting, start } = useStart(onRun);
   const lastRun = runs?.[0];
@@ -199,14 +211,6 @@ export function StepsRow({ workflow, trigger, runs, place, wantedRunId, onRun, o
   const asking = openRun && askingStep(openRun);
   const isAskWanted = asking !== undefined && openRun?.runId === wantedRunId;
 
-  async function remove(): Promise<void> {
-    if (await confirm({
-      title: tr('Usunąć „{name}”?', { name }),
-      message: tr('Starsze wersje i historia uruchomień też zostaną usunięte, a trwające uruchomienie zostanie anulowane. Czaty i komórki zostają.'),
-      confirmLabel: tr('Usuń'),
-      tone: 'danger',
-    })) await removeWorkflow(id);
-  }
   const menu: MenuItem[] = [
     openRun ? { id: 'stop', label: tr('Zatrzymaj'), icon: 'stop', testId: 'workflow-menu-stop', onSelect: () => void cancelRun(openRun.runId) }
       : { id: 'run', label: tr('Uruchom teraz'), icon: 'play', testId: 'workflow-menu-run', onSelect: start },
@@ -214,7 +218,7 @@ export function StepsRow({ workflow, trigger, runs, place, wantedRunId, onRun, o
     { id: 'duplicate', label: tr('Duplikuj'), icon: 'duplicate', testId: 'workflow-menu-duplicate', onSelect: () => void duplicateWorkflow(workflow) },
     ...(version > 1 ? [{ id: 'versions', label: tr('Starsze wersje'), icon: 'history', testId: 'workflow-menu-versions', onSelect: onVersions } satisfies MenuItem] : []),
     { separator: true },
-    { id: 'remove', label: tr('Usuń'), icon: 'trash', danger: true, testId: 'workflow-menu-remove', onSelect: () => void remove() },
+    { id: 'remove', label: tr('Usuń'), icon: 'trash', danger: true, testId: 'workflow-menu-remove', onSelect: () => void remove(workflow) },
   ];
   return (
     <RowFrame

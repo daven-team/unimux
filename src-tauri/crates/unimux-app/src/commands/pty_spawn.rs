@@ -527,6 +527,14 @@ async fn spawn_unsafe(ctx: &Arc<AppContext>, req: &SpawnCell) -> Result<Value, S
         ProviderLaunch::Provider { id, descriptor, updates_by_unimux } => Some((id, &**descriptor, *updates_by_unimux)),
         _ => None,
     };
+    // The account of its group takes over before the CLI reads who is signed in.
+    if is_claude || is_codex {
+        let provider = if is_claude { ProviderId::CLAUDE } else { ProviderId::CODEX };
+        if let Err(no) = crate::account_groups::start_cell(ctx, cell, provider).await {
+            let params: Vec<_> = no.params.iter().map(|(name, value)| (*name, value.as_str())).collect();
+            return Ok(refused(tr(ctx, no.key, &params)));
+        }
+    }
     let mut base = match provider {
         Some((id, ..)) => detector.apply_env_for(base_env(cell), Some(id)).await,
         None => detector.apply_env(base_env(cell), cli).await,

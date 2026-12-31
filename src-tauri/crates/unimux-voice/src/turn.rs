@@ -75,7 +75,7 @@ impl Turn {
 
     pub fn heard(&self) -> Heard {
         let ms = |samples: usize| u32::try_from(samples / PER_MS).unwrap_or(u32::MAX);
-        Heard { speech_ms: ms(self.speech).min(MAX_SPEECH_MS), silence_ms: ms(self.silence) }
+        Heard { speech_ms: ms(self.speech).min(MAX_SPEECH_MS), silence_ms: ms(self.silence), live: None }
     }
 
     fn is_full(&self) -> bool {

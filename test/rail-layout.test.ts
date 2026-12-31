@@ -1,7 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { railLayout } from '../src/shared/railLayout';
+import { RAIL_GEAR_PX, railLayout as layout } from '../src/shared/railLayout';
+
+/** The heights below are what is over the gear, which has its place whatever else fits. */
+const railLayout = (i: Parameters<typeof layout>[0]) => layout({ ...i, height: i.height + RAIL_GEAR_PX });
 
 describe('rail layout', () => {
+  it('keeps the place of the gear in a low window: the rings give way first, then the tiles', () => {
+    // 12 padding + home and more + the gear; one pinned tile takes 38 and the line 11, a ring 40.
+    const least = 12 + 2 * 38 + RAIL_GEAR_PX;
+    expect(layout({ height: least, pinned: 3, rings: 2 })).toEqual({ tiles: 0, ringSlots: 0 });
+    expect(layout({ height: least + 40, pinned: 3, rings: 2 })).toEqual({ tiles: 0, ringSlots: 1 });
+    expect(layout({ height: least + 40 + 11 + 38, pinned: 3, rings: 2 })).toEqual({ tiles: 1, ringSlots: 1 });
+  });
   it('shows everything when there is room', () => {
     expect(railLayout({ height: 900, pinned: 6, rings: 3 })).toEqual({ tiles: 6, ringSlots: 3 });
   });

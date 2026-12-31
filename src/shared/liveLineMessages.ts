@@ -25,7 +25,6 @@ export const liveLineMessages = {
   'Zwinięte': ['Folded', 'Eingeklappt', 'Plegados', 'Repliées', 'Recolhidos'],
   'Rozwinięte': ['Open', 'Ausgeklappt', 'Desplegados', 'Dépliées', 'Expandidos'],
   // Menus.
-  'Cytuj': ['Quote', 'Zitieren', 'Citar', 'Citer', 'Citar'],
   'Więcej, {time}': ['More, {time}', 'Mehr, {time}', 'Más, {time}', 'Plus, {time}', 'Mais, {time}'],
   'Zapisz jako umiejętność': ['Save as a skill', 'Als Skill speichern', 'Guardar como habilidad', 'Enregistrer comme compétence', 'Guardar como habilidade'],
   'Zrób z tego agenta': ['Make an agent of it', 'Einen Agenten daraus machen', 'Crear un agente con esto', 'En faire un agent', 'Criar um agente a partir disto'],

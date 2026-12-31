@@ -152,6 +152,11 @@ fn clip(v: Option<&Value>, max: usize) -> Option<String> {
     (!t.is_empty() && js::len16(t) <= max).then(|| t.to_string())
 }
 
+/// `cleanCellNote`: one line of the user about a cell.
+pub fn clean_cell_note(raw: Option<&Value>) -> Option<String> {
+    clip(raw, 200)
+}
+
 /// What `remap(id)` (RETIRED_PROFILES[id] ?? id) leaves of a profile id: a value, or nothing (JSON.stringify drops the
 /// inherited function a name like "constructor" finds).
 pub enum Remapped {

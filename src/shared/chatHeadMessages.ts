@@ -28,7 +28,6 @@ export const chatHeadMessages = {
   'unimux używa Twojego konta Claude. Warunki Anthropic nie mówią o tym jasno.': ['unimux uses your Claude account. Anthropic’s terms are not clear about this.', 'unimux nutzt dein Claude-Konto. Die Bedingungen von Anthropic sind dazu nicht eindeutig.', 'unimux usa tu cuenta de Claude. Las condiciones de Anthropic no son claras al respecto.', 'unimux utilise votre compte Claude. Les conditions d’Anthropic ne sont pas claires à ce sujet.', 'O unimux usa a sua conta Claude. Os termos da Anthropic não são claros sobre isto.'],
 
   // No agent can work yet.
-  'Którego agenta chcesz używać?': ['Which agent do you want to use?', 'Welchen Agenten möchtest du verwenden?', '¿Qué agente quieres usar?', 'Quel agent voulez-vous utiliser ?', 'Que agente quer usar?'],
   'Inne': ['Others', 'Andere', 'Otros', 'Autres', 'Outros'],
 
   // What the user asks the agent of a chat for, from the command palette.

@@ -702,7 +702,7 @@ export const SURFACES = [
         if (css.backgroundColor !== token('--surface-chrome')) out.push('the title bar is ' + css.backgroundColor + ', --surface-chrome is ' + token('--surface-chrome'));
         if (css.borderBottomWidth !== '0px') out.push('the title bar has a line under it');
         const height = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--control-h-md'));
-        for (const id of ['titlebar-search', 'titlebar-sidebar', 'titlebar-settings']) {
+        for (const id of ['titlebar-search', 'titlebar-sidebar']) {
           const h = [...bar.querySelectorAll('[data-testid]')].find((el) => el.dataset.testid === id)?.getBoundingClientRect().height;
           if (h === undefined) out.push(id + ' is missing');
           else if (Math.abs(h - height) > 0.5) out.push(id + ' is ' + h + 'px high, not ' + height + 'px');

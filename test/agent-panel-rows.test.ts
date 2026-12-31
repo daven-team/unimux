@@ -7,15 +7,15 @@ import { translate } from '../src/shared/i18n';
 const src = '../src/renderer/src/';
 const { rowsOf } = await import(/* @vite-ignore */ `${src}catalog/agentPanel/rows`);
 type PanelKind = 'own' | 'project' | 'builtin' | 'plain' | 'group';
-interface PanelHas { limit: boolean; voice: boolean; usage: boolean }
+interface PanelHas { accounts: boolean; limit: boolean; voice: boolean; usage: boolean }
 
-const ALL: PanelHas = { limit: true, voice: true, usage: true };
+const ALL: PanelHas = { accounts: true, limit: true, voice: true, usage: true };
 const thread = { id: 't' };
 const shown = (kind: PanelKind, has = ALL, chat: typeof thread | null = thread, hasFacts = true) => rowsOf(kind, chat, has, hasFacts).map(({ label, rows }: { label?: string; rows: string[] }) => [label, rows.join(' ')]);
 
 describe('the rows of the settings', () => {
-  const work = ['Praca', 'model permission limit'];
-  const daily = ['Na co dzień', 'routines voice bell usage'];
+  const work = ['Praca', 'model permission accounts limit'];
+  const daily = ['Na co dzień', 'routines voice bell results usage'];
   const chat = ['Ten czat', 'facts more'];
   it.each<[PanelKind, unknown[]]>([
     ['own', [work, ['Kim jest i co umie', 'look instructions skills starters'], daily, chat]],
@@ -32,7 +32,7 @@ describe('the rows of the settings', () => {
     expect(shown('own', ALL, thread, false).at(-1)).toEqual(['Ten czat', 'more']);
   });
   it('leave out what this app or this provider cannot do', () => {
-    expect(shown('builtin', { limit: false, voice: false, usage: false })).toEqual([['Praca', 'model permission'], ['Na co dzień', 'routines bell'], chat]);
+    expect(shown('builtin', { accounts: false, limit: false, voice: false, usage: false })).toEqual([['Praca', 'model permission'], ['Na co dzień', 'routines bell results'], chat]);
   });
 });
 

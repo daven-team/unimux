@@ -2,8 +2,8 @@
 //! src/main/autoSwitch.ts). The pure part decides (cooldown, no ping-pong, one notice per limit period); [`AutoSwitcher`]
 //! runs it after every new state of the limits, keeps `auto-switch.json` (version 1) and does the switch through the same
 //! "make main" as the card's menu, with the family rules checked again right before it. 1.2.6: a main account that cannot
-//! work ([`dead_main`]: a lapsed subscription, a persisting usage 403) is left like one at its limit. 1.2.8 (after cswap
-//! #588/#620): a main account whose usage reads are refused with a 429 ([`rate_limited_main`]) still switches on its kept
+//! work ([`dead_main`]: a lapsed subscription, a persisting usage 403) is left like one at its limit. 1.2.8:
+//! a main account whose usage reads are refused with a 429 ([`rate_limited_main`]) still switches on its kept
 //! numbers once they reach a line (they only grow, so they are a lower bound); below every line it is left ([`stale_main`],
 //! reason `Stale`) only for an account read minutes ago with `LANDING_ROOM` under every line.
 
@@ -16,6 +16,7 @@ use futures::future::BoxFuture;
 use parking_lot::Mutex;
 use serde_json::{Map, Value};
 
+use crate::groups::{AccountGroup, GroupStart, Need, active_group, group_by_id, need_of, plan_in_group};
 use crate::js;
 use crate::limit_alerts::{WindowAlert, threshold_percent};
 use crate::results::{SwapError, SwapResult};
@@ -40,8 +41,8 @@ pub enum Strategy {
     /// The most room, the earlier reset on a tie (the only choice until 1.2.6; not written to the settings).
     #[default]
     MostRoom,
-    /// The account whose 7-day window resets soonest, so weekly quota that would expire unused is spent first (cswap's
-    /// `weekly-first`); the most room breaks a tie.
+    /// The account whose 7-day window resets soonest, so weekly quota that would expire unused is spent first (the
+    /// `weekly-first` strategy); the most room breaks a tie.
     WeeklyFirst,
 }
 
@@ -60,6 +61,12 @@ pub struct AutoSwitchSettings {
     pub primary: BTreeMap<Provider, String>,
     pub return_home: bool,
     pub strategy: Strategy,
+    /// 1.3.1: the open Claude conversations go on with the new account (`sessions: 'continue'`).
+    pub keep_sessions: bool,
+    /// 1.3.1: accounts that take turns ([`crate::groups`]).
+    pub groups: Vec<AccountGroup>,
+    /// 1.3.1: per provider the id of the default group.
+    pub group: BTreeMap<Provider, String>,
 }
 
 impl Default for AutoSwitchSettings {
@@ -76,6 +83,9 @@ impl Default for AutoSwitchSettings {
             primary: BTreeMap::new(),
             return_home: true,
             strategy: Strategy::MostRoom,
+            keep_sessions: false,
+            groups: Vec::new(),
+            group: BTreeMap::new(),
         }
     }
 }
@@ -94,6 +104,12 @@ fn per_provider(v: Option<&Value>) -> BTreeMap<Provider, String> {
         }
     }
     out
+}
+
+/// The group ids of a `{ claude, codex }` value.
+fn ids_per_provider(v: Option<&Value>) -> BTreeMap<Provider, String> {
+    let id = |p: Provider| crate::groups::group_id(v?.get(p.as_str())).map(|id| (p, id.to_string()));
+    Provider::ALL.into_iter().filter_map(id).collect()
 }
 
 impl AutoSwitchSettings {
@@ -122,6 +138,9 @@ impl AutoSwitchSettings {
                 Some("weekly-first") => Strategy::WeeklyFirst,
                 _ => d.strategy,
             },
+            keep_sessions: get("sessions").and_then(Value::as_str) == Some("continue"),
+            groups: AccountGroup::list(get("groups")),
+            group: ids_per_provider(get("group")),
         }
     }
 
@@ -167,6 +186,8 @@ pub struct AutoSwitchMemory {
     pub offered: Vec<Mark>,
     /// Per provider: the primary account the app left; it returns there after the reset.
     pub away: BTreeMap<Provider, String>,
+    /// 1.3.1: per provider the group some work was started with; it holds while the account in use is one of its own.
+    pub group: BTreeMap<Provider, String>,
 }
 
 fn provider_map<T>(m: &BTreeMap<Provider, T>, f: impl Fn(&T) -> Value) -> Value {
@@ -180,6 +201,9 @@ impl AutoSwitchMemory {
         m.insert("left".into(), Value::Array(self.left.iter().map(Mark::to_value).collect()));
         m.insert("offered".into(), Value::Array(self.offered.iter().map(Mark::to_value).collect()));
         m.insert("away".into(), provider_map(&self.away, |v| v.clone().into()));
+        if !self.group.is_empty() {
+            m.insert("group".into(), provider_map(&self.group, |v| v.clone().into()));
+        }
         Value::Object(m)
     }
 
@@ -196,11 +220,11 @@ pub const CANDIDATE_MAX_AGE_MS: f64 = 20.0 * 60_000.0;
 /// Two candidates with room within this many percent are equal; the earlier reset decides.
 const ROOM_TIE: f64 = 1.0;
 const MAX_MARKS: usize = 50;
-/// `weekly-first`: points of room under every threshold a landing wants (cswap's hysteresis margin); an account with less
+/// `weekly-first`: points of room under every threshold a landing wants (so accounts do not flip back and forth); an account with less
 /// would cross its line within the cooldown the switch starts, so it comes after the ones that have it.
 const LANDING_ROOM: f64 = 10.0;
 /// The at-limit escape: points of room (on its fullest window) an account over its thresholds needs to be worth the move
-/// (cswap's SPENT_HEADROOM_PCT: a smaller edge is a few minutes of work).
+/// (a smaller edge is a few minutes of work).
 const ESCAPE_MIN_ROOM: f64 = 3.0;
 /// How long a return offer is not repeated.
 const RETURN_OFFER_S: f64 = 5.0 * 3600.0;
@@ -262,7 +286,7 @@ pub struct Trigger {
 }
 
 /// Numbers read now: remembered ones, a failed read or an expired sign-in never count.
-fn current(usage: &ProviderUsage) -> bool {
+pub(crate) fn current(usage: &ProviderUsage) -> bool {
     usage.status == Status::Ok && usage.source != Source::Cache && card_state(usage) != CardState::Expired
 }
 
@@ -343,7 +367,7 @@ fn blocked_by_left(memory: &AutoSwitchMemory, provider: Provider, key: &str, now
 }
 
 /// A saved account whose sign-in and numbers can be trusted for a switch (no threshold check).
-fn usable_copy(usage: &ProviderUsage, provider: Provider, now_ms: f64, max_age_ms: f64) -> bool {
+pub(crate) fn usable_copy(usage: &ProviderUsage, provider: Provider, now_ms: f64, max_age_ms: f64) -> bool {
     if usage.provider != provider || usage.active || usage.managed != Some(true) {
         return false;
     }
@@ -357,10 +381,14 @@ fn usable_copy(usage: &ProviderUsage, provider: Provider, now_ms: f64, max_age_m
     if usage.held_by.is_some_and(|h| h != crate::usage::HeldBy::Cswap) {
         return false;
     }
+    // 1.3.1: its sign-in has ended: its last access token may still answer for some hours, then nothing can renew it.
+    if usage.login_expires_at.is_some_and(|end| end <= now_ms) {
+        return false;
+    }
     !usage.windows.is_empty() && !usage.windows.iter().any(|w| effective_percent(w, now_ms) >= 100.0)
 }
 
-fn below_thresholds(usage: &ProviderUsage, settings: &AutoSwitchSettings, now_ms: f64) -> bool {
+pub(crate) fn below_thresholds(usage: &ProviderUsage, settings: &AutoSwitchSettings, now_ms: f64) -> bool {
     usage.windows.iter().all(|w| {
         let t = settings.threshold(w.id);
         !t.enabled || effective_percent(w, now_ms) < f64::from(t.percent)
@@ -381,7 +409,7 @@ fn line_room(usage: &ProviderUsage, settings: &AutoSwitchSettings, now_ms: f64) 
 }
 
 /// The most room first; room within `ROOM_TIE` goes to the earlier reset, then the key.
-fn most_room_first(a: &ProviderUsage, b: &ProviderUsage, now_ms: f64) -> f64 {
+pub(crate) fn most_room_first(a: &ProviderUsage, b: &ProviderUsage, now_ms: f64) -> f64 {
     let room = room_of(b, now_ms) - room_of(a, now_ms);
     if room.abs() >= ROOM_TIE {
         return room;
@@ -418,7 +446,7 @@ fn weekly_first(a: &ProviderUsage, b: &ProviderUsage, settings: &AutoSwitchSetti
 
 /// `Array.prototype.sort` for short arrays as V8 does it (stable binary insertion), so a comparator that is not a strict
 /// total order (the room tie) orders exactly like 1.1.4.
-fn js_sort<T>(items: &mut Vec<T>, cmp: impl Fn(&T, &T) -> f64) {
+pub(crate) fn js_sort<T>(items: &mut Vec<T>, cmp: impl Fn(&T, &T) -> f64) {
     for i in 1..items.len() {
         let mut left = 0;
         let mut right = i;
@@ -471,7 +499,7 @@ fn at_limit(main: &ProviderUsage, now_ms: f64) -> bool {
     lower_bound(main) && main.windows.iter().any(|w| w.resets_at * 1000.0 > now_ms && effective_percent(w, now_ms) >= 100.0)
 }
 
-/// 1.2.6 (cswap #473): the at-limit escape. When the main account has hit a limit and no saved account is below the
+/// 1.2.6: the at-limit escape. When the main account has hit a limit and no saved account is below the
 /// thresholds, the accounts over them that still have `ESCAPE_MIN_ROOM` points of room on their fullest window (more than
 /// the main account), most room first, whatever the strategy. Never an expired, dead, unread or used-up copy (`usable_copy`),
 /// never one left because of a limit before it reset (unless `memory` is `None`: the user's own choice); a chosen account
@@ -587,6 +615,10 @@ pub enum Reason {
     Dead(Dead),
     /// 1.2.8: the main account's limits cannot be read (a 429) and its last numbers are old (`stale_main`; no trigger).
     Stale,
+    /// 1.3.1: "evenly" in a group: another account has clearly more left (no trigger).
+    Spread,
+    /// 1.3.1: an account of the group has room again, so its reserve rests (no trigger).
+    Regular,
 }
 
 impl Reason {
@@ -598,6 +630,8 @@ impl Reason {
             Reason::Escape => "escape",
             Reason::Dead(_) => "dead",
             Reason::Stale => "stale",
+            Reason::Spread => "spread",
+            Reason::Regular => "regular",
         }
     }
 }
@@ -636,13 +670,35 @@ pub fn offer_key(kind: &str, key: &str) -> String {
 
 /// The offer of this `kind` about the main account ("dead": `dead_offer_mark`, "stale": `stale_offer_mark`) was told and
 /// its mark has not run out.
-fn told_until(memory: &AutoSwitchMemory, provider: Provider, kind: &str, key: &str, now_ms: f64) -> bool {
+pub(crate) fn told_until(memory: &AutoSwitchMemory, provider: Provider, kind: &str, key: &str, now_ms: f64) -> bool {
     let key = offer_key(kind, key);
     memory.offered.iter().any(|m| m.provider == provider && m.key == key && m.resets_at * 1000.0 > now_ms)
 }
 
-/// `planAutoSwitch`.
+/// The last switch or attempt is less than the cooldown ago.
+pub(crate) fn cooling(settings: &AutoSwitchSettings, memory: &AutoSwitchMemory, provider: Provider, now_ms: f64) -> bool {
+    memory
+        .last
+        .get(&provider)
+        .is_some_and(|last| now_ms >= *last && now_ms - last < f64::from(settings.cooldown_minutes) * 60_000.0)
+}
+
+/// `planAutoSwitch`, inside the group of the account in use when it has one (1.3.1).
 pub fn plan_auto_switch(
+    providers: &[ProviderUsage],
+    provider: Provider,
+    settings: &AutoSwitchSettings,
+    memory: &AutoSwitchMemory,
+    now_ms: f64,
+) -> Plan {
+    match active_group(providers, provider, settings, memory) {
+        Some(group) => plan_in_group(group, providers, settings, memory, now_ms),
+        None => plan_accounts(providers, provider, settings, memory, now_ms),
+    }
+}
+
+/// `planAutoSwitch` between all of `providers`.
+pub(crate) fn plan_accounts(
     providers: &[ProviderUsage],
     provider: Provider,
     settings: &AutoSwitchSettings,
@@ -653,10 +709,7 @@ pub fn plan_auto_switch(
         return Plan::None(Skip::Off);
     }
     let Some(from) = main_card(providers, provider) else { return Plan::None(Skip::NoMain) };
-    let cooling = memory
-        .last
-        .get(&provider)
-        .is_some_and(|last| now_ms >= *last && now_ms - last < f64::from(settings.cooldown_minutes) * 60_000.0);
+    let cooling = cooling(settings, memory, provider, now_ms);
     let switch = settings.mode == Mode::Switch;
     let key = account_key(from);
     let candidates = rank_candidates(providers, provider, settings, memory, now_ms, false);
@@ -792,7 +845,13 @@ fn prune(memory: AutoSwitchMemory, now_ms: f64) -> AutoSwitchMemory {
         let skip = kept.len().saturating_sub(MAX_MARKS);
         kept.into_iter().skip(skip).collect::<Vec<_>>()
     };
-    AutoSwitchMemory { last: memory.last, left: ahead(memory.left), offered: ahead(memory.offered), away: memory.away }
+    AutoSwitchMemory {
+        last: memory.last,
+        left: ahead(memory.left),
+        offered: ahead(memory.offered),
+        away: memory.away,
+        group: memory.group,
+    }
 }
 
 /// `rememberSwitch`: the cooldown starts; an account left because of a limit stays out until that limit resets; leaving
@@ -828,7 +887,8 @@ pub fn remember_switch(
     }
     let mut last = memory.last.clone();
     last.insert(provider, now_ms);
-    prune(AutoSwitchMemory { last, left, offered: memory.offered.clone(), away }, now_ms)
+    let (offered, group) = (memory.offered.clone(), memory.group.clone());
+    prune(AutoSwitchMemory { last, left, offered, away, group }, now_ms)
 }
 
 /// `rememberTold`: the memory after a notice was shown.
@@ -890,7 +950,13 @@ pub fn normalize_auto_switch_memory(value: Option<&Value>) -> AutoSwitchMemory {
         let skip = all.len().saturating_sub(MAX_MARKS);
         all.into_iter().skip(skip).collect()
     };
-    AutoSwitchMemory { last, left: marks(v.get("left")), offered: marks(v.get("offered")), away: per_provider(v.get("away")) }
+    AutoSwitchMemory {
+        last,
+        left: marks(v.get("left")),
+        offered: marks(v.get("offered")),
+        away: per_provider(v.get("away")),
+        group: ids_per_provider(v.get("group")),
+    }
 }
 
 /// `SwitchOffer`: shown in the limits panel until taken, dismissed or no longer true.
@@ -904,8 +970,10 @@ pub struct SwitchOffer {
     pub from_email: Option<String>,
     pub window: Option<WindowId>,
     pub percent: Option<f64>,
-    /// 1.2.6, `Escape`: the proposed account's room (0-100, rounded).
+    /// 1.2.6, `Escape`: the proposed account's room (0-100, rounded). 1.3.1: also `Spread`.
     pub room: Option<f64>,
+    /// 1.3.1, `Spread` / `Regular`: the name of the group.
+    pub group: Option<String>,
 }
 
 impl SwitchOffer {
@@ -932,6 +1000,9 @@ impl SwitchOffer {
         if let Some(r) = self.room {
             m.insert("room".into(), js::num(r));
         }
+        if let Some(g) = &self.group {
+            m.insert("group".into(), g.clone().into());
+        }
         Value::Object(m)
     }
 }
@@ -954,6 +1025,14 @@ pub enum NoticeKind {
     /// 1.2.8: the main account's limits cannot be read (a 429): switched to / offers an account read just now.
     StaleSwitched,
     StaleOffer,
+    /// 1.3.1: "evenly" in a group switched / offers.
+    SpreadSwitched,
+    SpreadOffer,
+    /// 1.3.1: the reserve of a group rests again / may rest.
+    RegularSwitched,
+    RegularOffer,
+    /// 1.3.1: some work started with a group, whose account took over.
+    GroupStarted,
 }
 
 impl NoticeKind {
@@ -965,6 +1044,8 @@ impl NoticeKind {
             Reason::Escape => (NoticeKind::EscapeOffer, NoticeKind::Escaped),
             Reason::Dead(_) => (NoticeKind::DeadOffer, NoticeKind::DeadSwitched),
             Reason::Stale => (NoticeKind::StaleOffer, NoticeKind::StaleSwitched),
+            Reason::Spread => (NoticeKind::SpreadOffer, NoticeKind::SpreadSwitched),
+            Reason::Regular => (NoticeKind::RegularOffer, NoticeKind::RegularSwitched),
         }
     }
 
@@ -977,6 +1058,8 @@ impl NoticeKind {
                 | NoticeKind::EscapeOffer
                 | NoticeKind::DeadOffer
                 | NoticeKind::StaleOffer
+                | NoticeKind::SpreadOffer
+                | NoticeKind::RegularOffer
         )
     }
 
@@ -987,6 +1070,8 @@ impl NoticeKind {
             NoticeKind::EscapeOffer => NoticeKind::Escaped,
             NoticeKind::DeadOffer => NoticeKind::DeadSwitched,
             NoticeKind::StaleOffer => NoticeKind::StaleSwitched,
+            NoticeKind::SpreadOffer => NoticeKind::SpreadSwitched,
+            NoticeKind::RegularOffer => NoticeKind::RegularSwitched,
             _ => NoticeKind::Switched,
         }
     }
@@ -1009,6 +1094,8 @@ pub struct SwitchNotice {
     pub room: Option<f64>,
     /// `DeadSwitched` / `DeadOffer`: why the main account cannot work.
     pub dead: Option<Dead>,
+    /// 1.3.1: the name of the group, for the notices of one.
+    pub group: Option<String>,
 }
 
 impl SwitchNotice {
@@ -1024,6 +1111,7 @@ impl SwitchNotice {
             target_only: false,
             room: None,
             dead: None,
+            group: None,
         }
     }
 }
@@ -1044,6 +1132,8 @@ pub struct AutoSwitcherOptions {
     pub validate: Arc<dyn Fn(Provider, String) -> BoxFuture<'static, Option<SwapResult>> + Send + Sync>,
     /// "Make main" of the card's account.
     pub swap: Arc<dyn Fn(Provider, String) -> BoxFuture<'static, SwapResult> + Send + Sync>,
+    /// 1.3.1: whether a switch now would cut into a turn of an agent. A move that can wait then waits.
+    pub working: Arc<dyn Fn(Provider) -> bool + Send + Sync>,
     pub notify: Arc<dyn Fn(&SwitchNotice) + Send + Sync>,
     /// The offer or the memory shown in the limits panel changed.
     pub changed: Fn0<()>,
@@ -1052,6 +1142,25 @@ pub struct AutoSwitcherOptions {
 }
 
 const RETRY_BUSY: Duration = Duration::from_secs(5);
+/// How long a start waits for accounts that are busy, and how often it looks.
+const START_WAIT: Duration = Duration::from_secs(15);
+const START_LOOK: Duration = Duration::from_millis(200);
+
+/// A swap that failed because of the account it was to go to; another one may still take over. Anything else (a lock, a
+/// write, an unfinished swap) fails for every account alike.
+fn is_about_the_account(result: &SwapResult) -> bool {
+    matches!(
+        result.error,
+        Some(
+            SwapError::NoTarget
+                | SwapError::Dead
+                | SwapError::Transient
+                | SwapError::Duplicate
+                | SwapError::SameAccount
+                | SwapError::Foreign
+        )
+    )
+}
 
 /// 1.2.8: the wait before the next retry while a swap or a login keeps the switcher busy: 5 s, doubling up to 80 s (a long
 /// login is not polled every few seconds; the next state of the limits looks again anyway).
@@ -1211,6 +1320,7 @@ impl AutoSwitcher {
                 };
                 n.resets_at = next.map(|(_, at)| at);
                 n.target_only = target.is_some();
+                n.group = active_group(providers, provider, &settings, &self.memory()).map(|g| g.name.clone());
                 self.tell(&n);
                 return;
             }
@@ -1220,6 +1330,13 @@ impl AutoSwitcher {
             self.later();
             return;
         }
+        // Nothing is at a limit: these moves do not cut into the work of anybody. The next state looks again.
+        let can_wait = matches!(reason, Reason::Spread | Reason::Regular);
+        if switch && can_wait && !settings.keep_sessions && (self.o.working)(provider) {
+            return;
+        }
+        let group =
+            can_wait.then(|| active_group(providers, provider, &settings, &self.memory()).map(|g| g.name.clone())).flatten();
         let returning = reason == Reason::Return;
         let from_key = account_key(&from);
         let (offer_kind, switched_kind) = NoticeKind::of(reason);
@@ -1228,7 +1345,9 @@ impl AutoSwitcher {
             _ => None,
         };
         // Rounded like everywhere it shows (`percentLeft`): what was used is rounded, not what is left.
-        let room_of_target = |to: &ProviderUsage| (reason == Reason::Escape).then(|| 100.0 - js_round(100.0 - room_of(to, now)));
+        let room_of_target = |to: &ProviderUsage| {
+            matches!(reason, Reason::Escape | Reason::Spread).then(|| 100.0 - js_round(100.0 - room_of(to, now)))
+        };
         if !switch {
             // The first candidate the family rules allow is offered; the offer is told once per limit period (a dead main
             // account's once in a few hours).
@@ -1243,6 +1362,7 @@ impl AutoSwitcher {
                 Reason::Return => offer_key("return", settings.primary.get(&provider).map_or("", String::as_str)),
                 Reason::Dead(_) => offer_key("dead", &from_key),
                 Reason::Stale => offer_key("stale", &from_key),
+                Reason::Spread | Reason::Regular => offer_key(reason.as_str(), &from_key),
                 _ => offer_key("limit", &from_key),
             };
             self.remember(remember_told(&self.memory(), provider, &key, window, resets_at, now));
@@ -1256,6 +1376,7 @@ impl AutoSwitcher {
                 window: trigger.map(|t| t.window),
                 percent: trigger.map(|t| t.percent),
                 room: room_of_target(&to),
+                group: group.clone(),
             }));
             let mut n = SwitchNotice::new(offer_kind, provider);
             n.from_email = from.email.clone();
@@ -1264,10 +1385,12 @@ impl AutoSwitcher {
             n.percent = trigger.map(|t| t.percent);
             n.room = room_of_target(&to);
             n.dead = dead;
+            n.group = group;
             self.tell(&n);
             return;
         }
         // Switch at once: the cooldown starts with the attempt, also when every candidate is refused.
+        let mut failed: Option<&ProviderUsage> = None;
         self.remember(remember_switch(&self.memory(), provider, &from, trigger, now, None, None));
         for candidate in &candidates {
             if (self.o.busy)() {
@@ -1294,14 +1417,21 @@ impl AutoSwitcher {
                 }
                 n.room = room_of_target(candidate);
                 n.dead = dead;
+                n.group = group;
                 self.tell(&n);
-            } else {
-                let mut n = SwitchNotice::new(NoticeKind::Failed, provider);
-                n.from_email = from.email.clone();
-                n.to_email = candidate.email.clone();
-                self.tell(&n);
+                return;
             }
-            return;
+            failed = failed.or(Some(candidate));
+            if !is_about_the_account(&result) {
+                break;
+            }
+        }
+        // Told once, and only when no account took over.
+        if let Some(candidate) = failed {
+            let mut n = SwitchNotice::new(NoticeKind::Failed, provider);
+            n.from_email = from.email.clone();
+            n.to_email = candidate.email.clone();
+            self.tell(&n);
         }
     }
 
@@ -1344,8 +1474,105 @@ impl AutoSwitcher {
         if (self.o.busy)() || self.inner.lock().running {
             return SwapResult::fail(SwapError::Busy);
         }
-        let candidates = manual_candidates(&(self.o.providers)(), provider, &(self.o.settings)(), self.now(), to);
+        let (providers, settings) = ((self.o.providers)(), (self.o.settings)());
+        let mut candidates = manual_candidates(&providers, provider, &settings, self.now(), to);
+        // The best account is one of the group in use; an account the user names may be any.
+        if to.is_none()
+            && let Some(group) = active_group(&providers, provider, &settings, &self.memory())
+        {
+            candidates.retain(|u| group.has(&account_key(u)));
+        }
         self.run(provider, candidates).await
+    }
+
+    /// The group whose accounts take turns now, per provider.
+    pub fn groups_in_use(&self) -> Map<String, Value> {
+        let (providers, settings, memory) = ((self.o.providers)(), (self.o.settings)(), self.memory());
+        let id = |p: Provider| {
+            active_group(&providers, p, &settings, &memory).map(|g| (p.as_str().to_string(), Value::from(g.id.clone())))
+        };
+        Provider::ALL.into_iter().filter_map(id).collect()
+    }
+
+    /// Whether the settings have this group.
+    pub fn knows_group(&self, provider: Provider, id: &str) -> bool {
+        group_by_id(&(self.o.settings)(), provider, id).is_some()
+    }
+
+    /// The user made `card` the account in use by hand. One that is not of the group in use ends that group's turn, so nothing
+    /// moves the user back to it.
+    pub fn chosen_by_hand(&self, provider: Provider, card: &str) {
+        let (settings, mut memory) = ((self.o.settings)(), self.memory());
+        let key = (self.o.providers)().iter().find(|u| u.account_id == card).map(account_key);
+        let group = memory.group.get(&provider).and_then(|id| group_by_id(&settings, provider, id));
+        if group.is_some_and(|g| key.is_none_or(|k| !g.has(&k))) {
+            memory.group.remove(&provider);
+            self.remember(memory);
+        }
+    }
+
+    /// Some work starts with the group `id` (`None`: without one, which is the default group once another group moved the
+    /// account in use). An account of the group takes over first when it has to. `others_work`: how many agents of the
+    /// provider work now that are not of this group; there is one sign-in for all, so they would go along.
+    pub async fn start_in_group(
+        self: &Arc<Self>,
+        provider: Provider,
+        id: Option<&str>,
+        others_work: impl Fn() -> usize + Send,
+    ) -> GroupStart {
+        let settings = (self.o.settings)();
+        let moved = self.memory().group.get(&provider).cloned();
+        let id = match id.filter(|id| group_by_id(&settings, provider, id).is_some()) {
+            Some(id) => Some(id.to_string()),
+            None => moved.and_then(|was| settings.group.get(&provider).filter(|d| **d != was).cloned()),
+        };
+        let group = id.and_then(|id| group_by_id(&settings, provider, &id)).filter(|g| !g.accounts.is_empty()).cloned();
+        let Some(group) = group.filter(|_| (self.o.supported)(provider)) else { return GroupStart::Ready };
+        let candidates = match need_of(&group, &(self.o.providers)(), &settings, self.now()) {
+            Need::Nothing => {
+                self.set_group(provider, &group);
+                return GroupStart::Ready;
+            }
+            Need::NoAccount => {
+                let inside: Vec<ProviderUsage> =
+                    (self.o.providers)().into_iter().filter(|u| u.provider == provider && group.has(&account_key(u))).collect();
+                let next = next_available(&inside, provider, &settings, self.now(), None);
+                return GroupStart::NoAccount { resets_at: next.map(|(_, at)| at) };
+            }
+            Need::Switch(candidates) => candidates,
+        };
+        let others = others_work();
+        if others > 0 {
+            return GroupStart::OthersWork(others);
+        }
+        // A poll or a sign-in may hold the accounts for a moment.
+        let mut waited = Duration::ZERO;
+        while (self.o.busy)() || self.inner.lock().running {
+            if waited >= START_WAIT {
+                return GroupStart::Failed(SwapResult::fail(SwapError::Busy));
+            }
+            tokio::time::sleep(START_LOOK).await;
+            waited += START_LOOK;
+        }
+        let from = main_card(&(self.o.providers)(), provider).and_then(|m| m.email.clone());
+        let result = self.run(provider, candidates).await;
+        if !result.ok {
+            return GroupStart::Failed(result);
+        }
+        self.set_group(provider, &group);
+        let mut n = SwitchNotice::new(NoticeKind::GroupStarted, provider);
+        n.from_email = from;
+        n.to_email = result.email.clone();
+        n.group = Some(group.name.clone());
+        self.tell(&n);
+        GroupStart::Switched { to: result.email }
+    }
+
+    fn set_group(&self, provider: Provider, group: &AccountGroup) {
+        let mut memory = self.memory();
+        if memory.group.insert(provider, group.id.clone()).as_ref() != Some(&group.id) {
+            self.remember(memory);
+        }
     }
 
     async fn run(self: &Arc<Self>, provider: Provider, candidates: Vec<ProviderUsage>) -> SwapResult {
@@ -1367,8 +1594,8 @@ impl AutoSwitcher {
         let from = main_card(&(self.o.providers)(), provider).cloned();
         let mut refusal: Option<SwapResult> = None;
         for candidate in &candidates {
-            refusal = self.validate(provider, candidate).await;
-            if refusal.is_some() {
+            if let Some(refused) = self.validate(provider, candidate).await {
+                refusal = Some(refused);
                 continue;
             }
             let result = self.swap(provider, candidate).await;
@@ -1384,7 +1611,10 @@ impl AutoSwitcher {
                     self.set_offer(None);
                 }
             }
-            return result;
+            if result.ok || !is_about_the_account(&result) {
+                return result;
+            }
+            refusal = Some(result);
         }
         refusal.unwrap_or_else(|| SwapResult::fail(SwapError::NoTarget))
     }
@@ -1413,7 +1643,7 @@ impl AutoSwitcher {
         let settings = (self.o.settings)();
         let same_main =
             main.is_some_and(|m| offer.from_email.as_ref().is_none_or(|f| f.is_empty() || account_key(m) == f.to_lowercase()));
-        let reason = offer.reason == Reason::Return
+        let reason = matches!(offer.reason, Reason::Return | Reason::Spread | Reason::Regular)
             || main.is_some_and(|m| {
                 switch_trigger(m, &settings, self.now()).is_some() || dead_main(m).is_some() || stale_main(m, self.now())
             });
@@ -1443,7 +1673,7 @@ impl AutoSwitcher {
     fn remember(&self, memory: AutoSwitchMemory) {
         let away_changed = {
             let mut g = self.inner.lock();
-            let changed = g.memory.away != memory.away;
+            let changed = g.memory.away != memory.away || g.memory.group != memory.group;
             g.memory = memory.clone();
             changed
         };

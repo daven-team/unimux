@@ -54,7 +54,7 @@ try {
   for (const name of ['Third', 'Main', 'Other']) { await selectTab(name); await sleep(1500); }
   await app.until(`document.querySelectorAll('.xterm').length >= 1`, 'terminals');
   // The profile becomes an agent profile (the running shells are not restarted).
-  await app.click(tid('titlebar-settings'));
+  await app.click(tid('rail-settings'));
   await app.until(`!!document.querySelector(${js(tid('settings-section-advanced'))})`, 'settings page');
   await app.click(tid('settings-section-advanced'));
   await app.until(`!!document.querySelector('[data-settings-row="advanced.profiles"] button')`, 'terminal commands row');
@@ -125,7 +125,7 @@ try {
   ok('"do not ask again" skips the question');
 
   // 5. The setting shows off in Settings and turns back on there.
-  await app.click(tid('titlebar-settings'));
+  await app.click(tid('rail-settings'));
   await app.until(`!!document.querySelector(${js(tid('settings-section-advanced'))})`, 'settings page 2');
   await app.click(tid('settings-section-general'));
   await app.click(tid('settings-section-advanced'));

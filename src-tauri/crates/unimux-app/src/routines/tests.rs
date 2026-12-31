@@ -233,11 +233,6 @@ async fn no_list_and_no_save_tells_the_token_of_a_webhook() {
     let unknown = invoke(&router, "routines:hook", vec![json!("x")]).await;
     assert_eq!(unknown, json!({ "ok": false, "error": "Nie ma tego zadania w harmonogramie." }));
     assert_eq!(invoke(&router, "routines:calendar", vec![json!(0), json!(1)]).await, json!([]));
-
-    // These are built with the canvas.
-    let refused = json!({ "ok": false, "error": "refused" });
-    assert_eq!(invoke(&router, "workflows:runStep", vec![json!("w"), json!("s"), json!({ "a": "b" })]).await, refused);
-    assert_eq!(invoke(&router, "workflows:retry", vec![json!("run")]).await, refused);
 }
 
 /// Nothing is made while routines are off; the switch starts them and stops them.
@@ -813,4 +808,9 @@ async fn what_a_request_brings_is_a_variable_of_the_flow() {
     lab.status(&clock, RunStatus::Completed).await;
     let calls = factory.calls().join("\n");
     assert!(calls.contains("Look at this: ") && calls.contains("```text\nbuild 42 is red\n```"), "{calls}");
+    // A request that brings nothing: the agent does not read the name of the variable.
+    assert_eq!(lab.service.engine.start_by_hook(&clock.id, token.as_bytes(), "").status(), 202);
+    lab.status(&clock, RunStatus::Completed).await;
+    let calls = factory.calls().join("\n");
+    assert!(calls.matches("Look at this: ").count() == 2 && !calls.contains("{{payload}}"), "{calls}");
 }

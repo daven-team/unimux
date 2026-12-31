@@ -3,7 +3,7 @@ import { useMemo } from 'react';
 import { create } from 'zustand';
 import { turnStepsOf } from '../../../shared/chat';
 import { useStore } from '../store';
-import type { Folding, FoldState } from './threadModel';
+import { isUnfolded, type Folding, type FoldState } from './threadModel';
 
 const useChosen = create<{ byTurn: ReadonlyMap<string, FoldState> }>(() => ({ byTurn: new Map() }));
 
@@ -19,6 +19,10 @@ export function keepUnfolded(turns: readonly string[]): void {
 export function setTurnOpen(turnId: string, isOpen: boolean): void {
   useChosen.setState(({ byTurn }) => ({ byTurn: new Map([...byTurn, [turnId, isOpen ? 'open' : 'folded']]) }));
 }
+
+/** Whether the steps of a finished turn are in the list now. */
+export const isTurnOpen = (turnId: string): boolean =>
+  isUnfolded({ isOpenByDefault: turnStepsOf(useStore.getState().s.settings) === 'open', chosen: useChosen.getState().byTurn }, turnId);
 
 /** The same object while nothing changed: the rows are kept by it. */
 export function useFolding(): Folding {

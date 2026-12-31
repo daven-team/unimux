@@ -18,6 +18,7 @@ import { agentTransportOf, dropText, editQueued, moveQueued, moveQueuedTo, remov
 import { composerField } from './composerField';
 import { UnseenPictures } from './ComposerPictures';
 import { ComposerQuotes, QueuedText } from './ComposerQuotes';
+import { doInNewThread } from './inNewThread';
 import { useMachineLine } from './machineLine';
 import { queueWait } from './nextStep';
 import { editedText, editOf, keepQueueEdit, quotesOfEdit, setQueueEdit, useQueueEdit, withoutQuote, type QueueEdit } from './queueEdit';
@@ -48,7 +49,7 @@ function useQueueWait(threadId: string): ReturnType<typeof queueWait> {
     const timer = setTimeout(() => show(now), WAIT_SHOWN_MS);
     return () => clearTimeout(timer);
   }, [now]);
-  return isOnItsWay || now === null ? null : shown;
+  return isOnItsWay || now === null || thread?.waitsForPlace ? null : shown;
 }
 
 /** What becomes of the messages: they wait for the user, for the start of the agent or for the end of its turn. It promises nothing
@@ -65,6 +66,7 @@ function useQueueTitle(threadId: string, count: number): string {
     const timer = setTimeout(() => show(now), WAIT_SHOWN_MS);
     return () => clearTimeout(timer);
   }, [now]);
+  if (thread?.waitsForPlace) return tr('Czeka na wolne miejsce');
   if (shown === 'user') return tr('Czeka na wysłanie ({count})', { count });
   if (shown === 'armed') return count === 1 ? tr('Wyśle się, gdy agent ruszy') : tr('Wyślą się, gdy agent ruszy ({count})', { count });
   if (shown === 'start') return count === 1 ? tr('Wyśle się, gdy agent będzie gotowy') : tr('Wyślą się, gdy agent będzie gotowy ({count})', { count });
@@ -100,6 +102,8 @@ function Queue({ threadId }: { threadId: string }) {
   const editField = useRef<HTMLTextAreaElement>(null);
   const items = changed?.of === queue ? changed.items : queue;
   const wait = useQueueWait(threadId);
+  // In a group the agent answers to the others.
+  const canMoveOut = useThread(threadId)?.channelId === undefined;
   const title = useQueueTitle(threadId, items.length);
   const isCardUp = usePendingApprovals(threadId).length > 0;
   /** The user opened the one line that stands for the messages while a card waits. */
@@ -133,8 +137,8 @@ function Queue({ threadId }: { threadId: string }) {
   const next = items.find(({ unseen, parked }) => !unseen?.length && (parked || !isWorking));
   /** The changes go to the service one after another: a message is let go only with its new text. */
   const calls = useRef<Promise<unknown>>(Promise.resolve());
-  const latest = useRef({ queue, items });
-  latest.current = { queue, items };
+  const latest = useRef({ queue, items, editing });
+  latest.current = { queue, items, editing };
 
   // A chat that is shown again has no queue until its model is read.
   const isRead = useThreadValue(threadId, (m) => m.version > 0);
@@ -231,6 +235,16 @@ function Queue({ threadId }: { threadId: string }) {
     void change(removeQueued(items, id));
   }
 
+  /** Held meanwhile, so that it does not go out here too; a refused start leaves it where it was. */
+  async function moveOut(item: QueuedMessage): Promise<void> {
+    await window.mc.chat.holdQueued(threadId, item.id).catch(() => undefined);
+    const isGone = await doInNewThread(threadId, item);
+    const now = latest.current.items;
+    if (isGone && now.some(({ id }) => id === item.id)) await change(removeQueued(now, item.id));
+    // One that is edited meanwhile holds the queue itself.
+    if (latest.current.editing === null) await window.mc.chat.holdQueued(threadId, null).catch(() => undefined);
+  }
+
   function onRowKey(e: KeyboardEvent, id: string): void {
     if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
     e.preventDefault();
@@ -247,6 +261,7 @@ function Queue({ threadId }: { threadId: string }) {
     const [x, y] = e.clientX === 0 && e.clientY === 0 ? [left, bottom] : [e.clientX, e.clientY];
     openMenu(x, y, [
       ...(isSendable ? [{ id: 'send', label: tr('Wyślij teraz'), onSelect: () => void sendNow(item) }] : []),
+      ...(canMoveOut && !isMachine && !item.unseen?.length ? [{ id: 'thread', label: tr('Zrób w nowym wątku'), testId: `chat-queue-thread-${id}`, onSelect: () => void moveOut(item) }] : []),
       ...(isMachine ? [] : [{ id: 'edit', label: tr('Edytuj'), onSelect: () => setEditing(editOf(item)) }]),
       { id: 'up', label: tr('Przesuń wyżej'), shortcut: modText('Alt+Up'), disabled: at === 0, testId: `chat-queue-up-${id}`, onSelect: () => move(id, -1) },
       { id: 'down', label: tr('Przesuń niżej'), shortcut: modText('Alt+Down'), disabled: at === items.length - 1, testId: `chat-queue-down-${id}`, onSelect: () => move(id, 1) },

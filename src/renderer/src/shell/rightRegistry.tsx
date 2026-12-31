@@ -13,6 +13,7 @@ import { SshPanelActions } from '../components/ssh/SshPanelActions';
 import { LibraryPanelActions } from '../library/LibraryActions';
 import { LibraryPanel } from '../library/LibraryPanel';
 import type { IconName } from '../ui/icons/registry';
+import { BrowserBadge } from '../browser/BrowserMark';
 import { TeamBadge } from './TeamBadge';
 // The files use its change letters (.git-letter), so it does not wait for the Git panel.
 import '../components/gitPanel.css';
@@ -37,7 +38,7 @@ export interface RightTabEntry {
 export const RIGHT_TABS: Record<RightTab, RightTabEntry> = {
   // Agent mode code is reached only through import(), so CLI-only users never load it.
   agent: { title: 'Ustawienia agenta', icon: 'sliders', load: () => import('../agent/AgentTab') },
-  browser: { title: 'Przeglądarka', icon: 'globe', load: () => import('../browser/BrowserPanel') },
+  browser: { title: 'Przeglądarka', icon: 'globe', badge: BrowserBadge, load: () => import('../browser/BrowserPanel') },
   files: { title: 'Pliki', icon: 'folder', component: FilesPanel, head: FilesPanelTitle, actions: FilesPanelActions, unavailableReason: projectReason },
   git: { title: 'Git', icon: 'branch', load: () => import('../components/GitPanel').then((m) => ({ default: m.GitPanel })), unavailableReason: projectReason },
   db: { title: 'Bazy danych', icon: 'database', load: () => import('../components/db/DbPanel').then((m) => ({ default: m.DbPanel })), actions: DbPanelActions },

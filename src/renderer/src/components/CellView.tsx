@@ -33,6 +33,7 @@ import { CellAvatar } from './CellAvatar';
 import { CellFoot } from './CellFoot';
 import { CellNote } from './CellNote';
 import { cellMenu, changeAgentMenu, sshCellItems } from './cellMenus';
+import { CellToEnd } from './CellToEnd';
 import { CellState, useCellSays, useCellWord } from './CellState';
 import { CellCost } from '../usage/CellCost';
 import { ContextMeter } from './ContextMeter';
@@ -273,6 +274,7 @@ export const CellView = memo(function CellView({ cell, index, style, maximized, 
       <div className="cell-main">
         <div data-testid={`cell-body-${cell.id}`} className="cell-body" ref={bodyRef} style={lackingCli ? { visibility: 'hidden' } : sshTheme ? { ['--term-bg' as string]: sshTheme.colors.background } : undefined} />
         {!lackingCli && <TerminalFind cellId={cell.id} />}
+        {!hasCard && <CellToEnd cellId={cell.id} />}
         {lackingCli && <CliMissingCard cli={lackingCli} cellId={cell.id} onChangeAgent={openAgents} />}
         {startScreen && startCli && <CellStartCard cellId={cell.id} cli={startCli} agentRef={agentRef} name={who} screen={startScreen} onRestart={restart} />}
         {ssh && <SshCellCard cellId={cell.id} host={host} session={sshSession} prompt={sshPrompt} />}

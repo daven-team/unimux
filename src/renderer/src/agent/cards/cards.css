@@ -16,6 +16,10 @@
 .chat-row__stamp { padding-bottom: var(--space-4); color: var(--text-muted); font-size: var(--text-xs); line-height: 20px; text-align: center; font-variant-numeric: tabular-nums; }
 .chat-row__actions { display: flex; flex: none; opacity: 0; }
 .chat-row:hover > .chat-row__actions, .chat-row__actions:focus-within { opacity: 1; }
+/* The mark of a message that is read aloud stays, the buttons beside it come as ever. */
+.chat-row__read { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--text-muted); }
+.chat-row__actions:has(> .chat-row__read) { opacity: 1; }
+.chat-row:not(:hover) > .chat-row__actions:not(:focus-within):has(> .chat-row__read) > :not(.chat-row__read) { opacity: 0; }
 .chat-row--assistant { padding-bottom: var(--space-5); }
 .chat-row--assistant > .chat-row__actions { position: absolute; right: 0; bottom: calc(-1 * var(--space-5)); }
 
@@ -135,3 +139,13 @@ div.chat-step-line__toggle { display: flex; align-items: center; min-height: var
 .chat-made-agent.ui-card { flex-direction: row; }
 .chat-made-agent { align-items: center; gap: var(--space-5); width: fit-content; max-width: 100%; min-width: 260px; padding: var(--space-4) var(--space-5); }
 .chat-made-agent__name { flex: 1; min-width: 0; overflow: hidden; font-size: var(--text-md); font-weight: var(--weight-semibold); text-overflow: ellipsis; white-space: nowrap; }
+
+/* What the threads of the main chat ended with: as quiet as a note, the words first. */
+.chat-results { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; font-size: var(--text-md); }
+.chat-result { display: flex; align-items: center; gap: var(--space-1); min-width: 0; min-height: var(--control-h-sm); }
+.chat-result__words { display: -webkit-box; flex: 0 1 auto; overflow: hidden; min-width: 0; margin: 0 var(--space-2) 0 0; color: var(--text-secondary); -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+.chat-result > .ui-button { flex: none; }
+
+/* Above the message the chat is unread from. */
+.chat-unread-line { display: flex; align-items: center; gap: var(--space-5); padding-bottom: var(--space-5); color: var(--accent-text); font-size: var(--text-xs); }
+.chat-unread-line::before, .chat-unread-line::after { flex: 1; height: 1px; background: var(--border-strong); content: ''; }

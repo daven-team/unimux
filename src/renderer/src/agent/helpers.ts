@@ -7,7 +7,7 @@ import type { MessageKey } from '../../../shared/i18n';
 import { wordOf } from '../../../shared/stateMarks';
 import { stepLabel, type StepLabel } from '../../../shared/stepLabel';
 import { agentStatus, type AgentStatus } from './agentDirectory';
-import { getThread, listThreads, useThreadsValue } from './threadIndex';
+import { listThreads, useThreadsValue } from './threadIndex';
 import { statusWord } from './threadMarks';
 import { userWroteAt, type ChatRow, type ThreadModel } from './threadModel';
 import { useSettled } from './useSettled';
@@ -42,7 +42,7 @@ export function useHelpers(threadId: string): readonly Helper[] {
 }
 
 /** The turns that begin in what is held, with their first entries. */
-function turnStarts(m: ThreadModel): { turnId: string; at: number; key: string }[] {
+export function turnStarts(m: ThreadModel): { turnId: string; at: number; key: string }[] {
   const seen = new Set<string>();
   const starts: { turnId: string; at: number; key: string }[] = [];
   for (const key of m.order) {
@@ -90,11 +90,10 @@ export function withHelpers(rows: readonly ChatRow[], m: ThreadModel, helpers: r
   return { rows: all, last };
 }
 
-/** The step each helper is at. */
+/** The step each thread that works is at. */
 const useSteps = create<Readonly<Record<string, StepLabel>>>(() => ({}));
 
 function follow(threadId: string, events: readonly ThreadEvent[]): void {
-  if (!getThread(threadId)?.spawn?.byThreadId) return;
   const known = useSteps.getState()[threadId];
   let step: StepLabel | undefined = known;
   for (const event of events) {

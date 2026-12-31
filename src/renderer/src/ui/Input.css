@@ -34,6 +34,8 @@
 }
 .ui-input__unit { flex: none; padding-right: var(--space-3); color: var(--text-secondary); font-size: var(--text-sm); }
 .ui-input__clear { flex: none; }
+.ui-search-field--round { padding-left: var(--space-5); border-radius: var(--radius-pill); }
+.ui-search-field--round > .ui-input__clear { border-radius: var(--radius-pill); }
 
 /* Textarea: several lines; autoGrow sets the height from the content up to maxRows, then it scrolls. */
 .ui-textarea { display: block; height: auto; padding: var(--space-3) var(--space-4); line-height: 1.45; resize: vertical; }

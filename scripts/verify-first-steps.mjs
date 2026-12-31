@@ -319,7 +319,7 @@ async function greeting(part) {
   expect(await page.evaluate(isMade), 'a chat that another agent made has no greeting', await seen());
 
   // The switch.
-  await hands.click(tid('titlebar-settings'));
+  await hands.click(tid('rail-settings'));
   await hands.click(tidStart('settings-section-chat'));
   await hands.click(tid('settings-first-steps'));
   await hands.click(tid('settings-close'));

@@ -27,6 +27,14 @@ export function BellRow({ of }: { of: string }) {
   return <Item density="row" keepsActions media={icon('bell')} title={title} actions={<Switch checked={!isQuiet} label={title} testId="agent-panel-bell" onChange={(isOn) => setAgentPrefs(of, { isQuiet: isOn ? undefined : true })} />} />;
 }
 
+/** Whether the main chat says what the threads ended with. */
+export function ResultsSwitch({ agentRef }: { agentRef: string }) {
+  const { tr } = useI18n();
+  const { hidesResults } = useAgentPrefs(agentRef);
+  const title = tr('Pokazuj wyniki wątków');
+  return <Item density="row" keepsActions media={icon('chat')} title={title} actions={<Switch checked={!hidesResults} label={title} testId="agent-panel-results" onChange={(isOn) => setAgentPrefs(agentRef, { hidesResults: isOn ? undefined : true })} />} />;
+}
+
 /** The tokens of the last 30 days in one number; the page behind it says the rest. */
 export function UsageRow({ agentRef }: { agentRef: string }) {
   const { tr, language } = useI18n();

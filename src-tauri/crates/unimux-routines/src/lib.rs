@@ -23,7 +23,8 @@ pub use model::{
 };
 pub use outputs::{OutputDecl, OutputKind, answer_format, check_answer, parse_answer_text, parse_outputs, text_rule};
 pub use runner::{
-    AFTER_RESET_MS, NOT_RUNNING, PAUSED, RunError, RunState, StepRecord, WaitsFor, WorkflowDeps, WorkflowRunState, WorkflowRunner,
+    AFTER_RESET_MS, NOT_RUNNING, PAUSED, RunError, RunState, StepRecord, TryError, WaitsFor, WorkflowDeps, WorkflowRunState,
+    WorkflowRunner,
 };
 pub use schedule::{clock_text, due_between, next_due, time_at, validate};
 pub use store::RoutineStore;

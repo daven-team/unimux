@@ -12,7 +12,11 @@
 
 /* 24 bars of 2px with 2px between them. */
 .voice-wave { display: flex; flex: none; align-items: center; justify-content: flex-end; width: 94px; overflow: hidden; }
-.voice-wave > svg { display: block; flex: none; width: 94px; height: 20px; fill: var(--text-primary); }
+.voice-meter-live { display: block; flex: none; color: var(--text-primary); }
+/* One pill in the field: what is heard, how to drop it and how to keep it. */
+.voice-dictation { gap: var(--space-2); padding: 0 2px 0 var(--space-4); border-radius: var(--radius-pill); background: var(--surface-hover); }
+.voice-dictation > :is(.ui-button, .ui-icon-button) { border-radius: var(--radius-pill); }
+.voice-dictation > .voice-dictation__done:not(:disabled) { background: var(--text-primary); color: var(--surface-card); }
 .voice-dictation__still { display: none; }
 .voice-dictation__time { min-width: 4ch; color: var(--text-secondary); text-align: right; }
 

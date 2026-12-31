@@ -1,5 +1,5 @@
 /** Where the user writes to an agent: one field with its pictures, a plus for what else goes in and one button that sends or stops. */
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type RefObject } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import type { SendMode, UserInput } from '../../../shared/chat';
 import type { AdapterCaps } from '../../../shared/chatEvents';
 import { agentName, isGroupChat } from '../../../shared/conductor';
@@ -50,8 +50,8 @@ import { useThreadValue } from './threadStore';
 import { modText, sendKeyText, useSendKey } from './sendKey';
 import { typedCommand, type TypedCommand } from './typedCommands';
 import { useAgent } from './useAgent';
-import { DictationBar } from './voice/DictationBar';
 import { cancelDictation, finishDictation, useVoice } from './voice/start';
+import { stepDictation } from './voice/liveText';
 import { VoiceButtons } from './voice/VoiceButtons';
 import { VoiceNote } from './voice/VoiceNote';
 import { chatWire } from './wire';
@@ -178,7 +178,7 @@ function MessageBox({ id, field, place, threadId, provider, caps = null, isGroup
     setSlash(false);
     changeContent(id, { text: '' });
     if (command.kind === 'aside') chatHost().openAside?.(chat, command.question || undefined);
-    else if (command.kind === 'new') startNewChat(chat);
+    else if (command.kind === 'new') void startNewChat(chat);
     else void compactChat(chat);
   }
 
@@ -227,6 +227,9 @@ function MessageBox({ id, field, place, threadId, provider, caps = null, isGroup
   function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>): void {
     // WebKit ends a composition with a keydown that only the key code tells apart.
     const isComposing = e.nativeEvent.isComposing || e.keyCode === 229;
+    const isStep = (e.ctrlKey || e.metaKey) && !e.altKey && !isComposing && !isLocked && !isDictated;
+    const isRedo = e.key.toLowerCase() === 'y' || e.shiftKey;
+    if (isStep && ['z', 'y'].includes(e.key.toLowerCase()) && stepDictation(id, isRedo)) return e.preventDefault();
     if (isComposing || isLocked || e.altKey || (e.ctrlKey || e.metaKey) && e.key !== 'Enter') return;
     if (choices.length > 0) {
       if (e.key === 'Enter' && !e.shiftKey && picked && !commandOf(contentOf(id))) {
@@ -451,8 +454,7 @@ function MessageBox({ id, field, place, threadId, provider, caps = null, isGroup
             key="quiet" variant="ghost" round icon="stop" aria-label={stopName} title={stopName} loading={stop.isStopping} testId="chat-stop" onClick={onStop}
           />
         )}
-        {isDictated && <DictationBar id={id} />}
-        <VoiceButtons id={id} isEmpty={!text.trim() && attachments.length === 0 && !waits}>
+        <VoiceButtons id={id}>
           <ContextRing id={id} threadId={threadId} />
         </VoiceButtons>
         {stop && isStopMain ? (
@@ -610,7 +612,7 @@ function ThreadComposer({ threadId }: { threadId: string }) {
       void (taker ? answer(input) : sendToThread(threadId, input, mode));
     },
   };
-  const { Project, TalkPlace } = chatHost();
+  const { Project } = chatHost();
   return (
     <div className="chat-dock">
       <ChatFailureNote id={threadId} provider={thread?.provider} />
@@ -618,25 +620,22 @@ function ThreadComposer({ threadId }: { threadId: string }) {
       <HeldHint threadId={threadId} card={card} />
       {Project && <Project threadId={threadId} />}
       <VoiceNote id={threadId} />
-      {TalkPlace && <TalkPlace id={threadId} />}
       {thread?.channelId === undefined ? <MessageBox {...box} /> : <GroupBox {...box} channelId={thread.channelId} agentRef={thread.agentRef} />}
     </div>
   );
 }
 
-interface DraftComposerProps {
-  draft: DraftThread;
-  onFirstSend: ComposerProps['onFirstSend'];
-}
+type DraftComposerProps = Pick<ComposerProps, 'onFirstSend' | 'onPage'> & { draft: DraftThread };
 
-function DraftComposer({ draft, onFirstSend }: DraftComposerProps) {
+function DraftComposer({ draft, onFirstSend, onPage }: DraftComposerProps) {
   const id = draftKey(draft);
   const { agentRef, projectId } = draft;
   const { provider: own, name } = useAgent(agentRef);
   const provider = draft.provider ?? own;
   const field = useRef<HTMLTextAreaElement>(null);
   const cwd = useStore((st) => st.s.projects.find((p) => p.id === projectId)?.path ?? '');
-  const placeholder = usePlaceholder(name, null);
+  const asked = usePlaceholder(name, null);
+  const placeholder = onPage?.placeholder ?? asked;
 
   async function start(input: UserInput): Promise<void> {
     // It stands in the chat from now on, not in the field.
@@ -681,13 +680,12 @@ function DraftComposer({ draft, onFirstSend }: DraftComposerProps) {
     if (now) noteBegun(id, null);
   });
 
-  const { Project, TalkPlace } = chatHost();
+  const { Project } = chatHost();
   return (
     <div className="chat-dock">
       <ChatFailureNote id={id} provider={provider} />
-      {Project && <Project draft={draft} />}
+      {onPage ? onPage.chips : Project && <Project draft={draft} />}
       <VoiceNote id={id} />
-      {TalkPlace && <TalkPlace id={id} />}
       <MessageBox
         id={id}
         field={field}
@@ -708,9 +706,11 @@ export interface ComposerProps {
   /** Starts the thread of `draft` with its first message and gives its id; a rejection keeps the message in the composer.
    *  `onOpen` hears earlier when the thread is on the screen before its start is through. */
   onFirstSend: (input: UserInput, onOpen: (threadId: string) => void) => Promise<string>;
+  /** The field on the page of all threads: what it asks for, and in the place of the project whom and where it goes to. */
+  onPage?: { placeholder: string; chips: ReactNode };
 }
 
-export function Composer({ threadId, draft, onFirstSend }: ComposerProps) {
+export function Composer({ threadId, draft, onFirstSend, onPage }: ComposerProps) {
   if (threadId !== null) return <ThreadComposer key={threadId} threadId={threadId} />;
-  return draft && <DraftComposer key={draftKey(draft)} draft={draft} onFirstSend={onFirstSend} />;
+  return draft && <DraftComposer key={draftKey(draft)} draft={draft} onFirstSend={onFirstSend} onPage={onPage} />;
 }

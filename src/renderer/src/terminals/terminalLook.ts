@@ -1,4 +1,4 @@
-// How the app's own terminals look in each theme, on the card they lie on. An SSH cell with a chosen theme has its own look
+// How the app's own terminals look in each theme, on the ground of the cell they lie in. An SSH cell with a chosen theme has its own look
 // (sshCellTheme.ts).
 import type { ITheme } from '@xterm/xterm';
 import type { ThemeName } from '../../../shared/appearance';
@@ -13,15 +13,15 @@ export interface TerminalLook {
   ground: ThemeName;
 }
 
-const onCard = (theme: ThemeName, palette: SshThemeId): TerminalLook => {
+const ofApp = (theme: ThemeName, palette: SshThemeId): TerminalLook => {
   const { colors, minimumContrastRatio = 1 } = sshThemeById(palette);
-  const { cardBg, terminalText } = themeColors(theme);
-  return { colors: { ...colors, foreground: terminalText, cursor: terminalText, background: cardBg, cursorAccent: cardBg }, contrast: minimumContrastRatio, ground: theme };
+  const { terminalBg, terminalText } = themeColors(theme);
+  return { colors: { ...colors, foreground: terminalText, cursor: terminalText, background: terminalBg, cursorAccent: terminalBg }, contrast: minimumContrastRatio, ground: theme };
 };
 
 // Dark: Campbell, the colours every terminal of unimux always had. Light: those of Unimux Daylight with its contrast
 // floor, as agents print near-white text of their own; plain text is the neutral ink of the app.
-const LOOKS: Readonly<Record<ThemeName, TerminalLook>> = { dark: onCard('dark', DEFAULT_SSH_THEME), light: onCard('light', 'unimux-daylight') };
+const LOOKS: Readonly<Record<ThemeName, TerminalLook>> = { dark: ofApp('dark', DEFAULT_SSH_THEME), light: ofApp('light', 'unimux-daylight') };
 
 /** The look of the app's terminals; the same object for the same theme, always. */
 export const terminalLook = (theme: ThemeName): TerminalLook => LOOKS[theme];

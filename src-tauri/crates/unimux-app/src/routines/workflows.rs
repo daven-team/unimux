@@ -27,8 +27,8 @@ use unimux_mcp::automation_tools::NOT_YOURS;
 use unimux_mcp::service::{self, AutomationService, model};
 use unimux_routines::{
     AFTER_RESET_MS, Agreed, NOT_RUNNING, PAUSED, PromptTarget, RunError, RunState, SAME_RESET_MS, ScriptOutcomeView, ScriptRef,
-    Step, Workflow, WorkflowDeps, WorkflowRunState, WorkflowRunner, WorkflowStore, answer_format, parse_outputs, sleep_until,
-    text_rule,
+    Step, TryError, Workflow, WorkflowDeps, WorkflowRunState, WorkflowRunner, WorkflowStore, answer_format, parse_outputs,
+    sleep_until, text_rule,
 };
 
 use super::agreed;
@@ -45,6 +45,8 @@ use crate::saved_data::tell_partly;
 // Polish keys of `src/shared/orchestrationMessages.ts`.
 const NOT_FOUND: &str = "Nie ma tego przepływu pracy.";
 pub const BUSY: &str = "Ten przepływ pracy już działa.";
+// Of `src/shared/flowMessages.ts`.
+const NEEDS_VALUES: &str = "Ten krok potrzebuje wartości zmiennych.";
 const NO_AGENT: &str = "Agent tego kroku już nie istnieje.";
 const NO_PROFILE: &str = "Profil tego kroku już nie istnieje.";
 /// Why a step or a routine in a cell has failed before its turn.
@@ -142,8 +144,13 @@ impl Workflows {
 
     /// [`WorkflowStore::save`]. A consent holds for the script of one step, so it ends with it.
     pub fn save(&self, workflow: Workflow) -> Result<Workflow, String> {
+        self.save_over(workflow, None)
+    }
+
+    /// [`WorkflowStore::save_over`], for an editor that saves by itself.
+    pub fn save_over(&self, workflow: Workflow, goes_on: Option<u32>) -> Result<Workflow, String> {
         let before = self.store.get(&workflow.id);
-        let saved = self.store.save(workflow)?;
+        let saved = self.store.save_over(workflow, goes_on)?;
         if let Some(before) = before {
             self.deps.forget_scripts(&before, &scripts_of(&saved.steps));
         }
@@ -202,27 +209,43 @@ impl Workflows {
         if self.deps.closing() {
             return Err(CLOSING.into());
         }
-        let run_id = self.runner.begin_with(&workflow, vars, data_vars, agreed).map_err(|error| match error {
-            RunError::Busy => BUSY.to_string(),
-            RunError::NotFound => NOT_FOUND.to_string(),
-            RunError::Invalid(key) => key,
-        })?;
-        if by_hand {
-            self.runner.start_by_hand(&run_id);
-        }
-        let (runner, begun) = (self.runner.clone(), run_id.clone());
-        tauri::async_runtime::spawn(async move { runner.proceed(&begun).await });
+        let run_id = self.runner.begin_with(&workflow, vars, data_vars, agreed).map_err(not_begun)?;
+        self.proceed(&run_id, by_hand);
         Ok(run_id)
     }
 
-    /// Tries one step with `vars` and answers the id of that run.
-    pub fn run_step(&self, _id: &str, _step: &str, _vars: BTreeMap<String, Value>) -> Result<String, StepRefused> {
-        Err(StepRefused { why: "refused".into(), missing: Vec::new() })
+    fn proceed(&self, run_id: &str, by_hand: bool) {
+        if by_hand {
+            self.runner.start_by_hand(run_id);
+        }
+        let (runner, begun) = (self.runner.clone(), run_id.to_string());
+        tauri::async_runtime::spawn(async move { runner.proceed(&begun).await });
+    }
+
+    /// Tries one step with `vars`, and with what earlier runs gave for the rest, and answers the id of that run.
+    pub fn run_step(&self, id: &str, step: &str, vars: BTreeMap<String, Value>) -> Result<String, StepRefused> {
+        let refused = |why: String| StepRefused { why, missing: Vec::new() };
+        let workflow = self.store.get(id).ok_or_else(|| refused(NOT_FOUND.into()))?;
+        if self.deps.closing() {
+            return Err(refused(CLOSING.into()));
+        }
+        let run_id = self.runner.begin_step(&workflow, step, vars).map_err(|error| match error {
+            TryError::Missing(missing) => StepRefused { why: NEEDS_VALUES.into(), missing },
+            TryError::Run(error) => refused(not_begun(error)),
+        })?;
+        self.proceed(&run_id, self.deps.paused());
+        Ok(run_id)
     }
 
     /// Goes on with a failed run from the step that failed. `Err` is a message key.
-    pub async fn retry(&self, _run_id: &str) -> Result<(), String> {
-        Err("refused".into())
+    pub fn retry(&self, run_id: &str) -> Result<(), String> {
+        let run = self.runner.run(run_id).ok_or(NOT_FOUND)?;
+        if self.deps.closing() {
+            return Err(CLOSING.into());
+        }
+        self.runner.reopen(run_id, self.store.get(&run.workflow_id).as_ref()).map_err(not_begun)?;
+        self.proceed(run_id, self.deps.paused());
+        Ok(())
     }
 
     /// The runs that wait for the decision of the user, who can open them.
@@ -287,6 +310,14 @@ impl Workflows {
         } else {
             self.deps.goes_on(thread);
         }
+    }
+}
+
+fn not_begun(error: RunError) -> String {
+    match error {
+        RunError::Busy => BUSY.into(),
+        RunError::NotFound => NOT_FOUND.into(),
+        RunError::Invalid(key) => key,
     }
 }
 

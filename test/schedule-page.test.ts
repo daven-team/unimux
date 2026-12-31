@@ -76,6 +76,7 @@ const base = '../src/renderer/src/';
 let page: any; let ui: any; let store: any; let toasts: any; let h: any; let panel: any; let panelStore: any;
 beforeAll(async () => {
   vi.stubGlobal('mc', mc);
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
   Element.prototype.scrollIntoView = () => {};
   const load = (path: string) => import(/* @vite-ignore */ base + path);
   vi.stubGlobal('ResizeObserver', class { constructor(private readonly tell: (all: unknown[]) => void) {} observe() { resizes.add(this.tell); this.tell([]); } unobserve() {} disconnect() { resizes.delete(this.tell); } });
@@ -170,7 +171,7 @@ describe('page of the automations', () => {
     expect($('automation-new-ask')).toBeNull();
     expect([...document.querySelectorAll('[data-testid^="automation-new-"]')]).toHaveLength(5);
     await click('automation-new-steps');
-    expect($('workflow-editor')).not.toBeNull();
+    expect($('flow-page')).not.toBeNull();
   });
 
   it('asks for a folder without a project', async () => {
@@ -865,6 +866,24 @@ describe('the form of a routine', () => {
     expect(routines.save).not.toHaveBeenCalled();
   });
 
+  it('asks before a flow takes the page and the form goes with the list', async () => {
+    await show([view('other')]);
+    await openTask();
+    await typeInto(field('routine-prompt'), 'Build');
+    const toFlow = async () => {
+      await click('automation-new');
+      await vi.waitFor(() => expect($('automation-new-steps')).not.toBeNull(), { timeout: 20_000 });
+      await click('automation-new-steps');
+    };
+    await toFlow();
+    expect(asked().title).toBe('Discard unsaved changes?');
+    await answer('');
+    expect([$('flow-page'), field('routine-prompt').value]).toEqual([null, 'Build']);
+    await toFlow();
+    await answer('yes');
+    expect([$('flow-page') !== null, $('dialog-routine')]).toEqual([true, null]);
+  });
+
   it('stands beside its page alone, and the Library that is called there asks for its place', async () => {
     await show([view('r')]);
     await openTask();
@@ -972,7 +991,7 @@ describe('the form of a routine', () => {
   });
 
   it('starts a flow by the clock, one clock for each, without words of its own', async () => {
-    workflows.list.mockResolvedValue([flow('mine', { name: 'Release' }), flow('has', { name: 'Has one' }), flow('far', { projectId: 'q' })]);
+    workflows.list.mockResolvedValue([flow('mine', { name: 'Release' }), flow('has', { name: 'Has one' }), flow('far', { projectId: 'q' }), flow('after', { name: 'After a run', trigger: 'routine:x' })]);
     const target = { kind: 'workflow', workflowId: 'has', projectId: 'p' } as const;
     await show([view('clock', { target, prompt: '' })], { routinesEnabled: true }, true);
     expect($('routine-open-clock')!.textContent).toContain('Has one');
@@ -1012,7 +1031,7 @@ describe('the calendar', () => {
     expect((to - from) / 86_400_000).toBeLessThanOrEqual(43);
     expect(cell(today).getAttribute('aria-label')).toMatch(/automations: 5$/);
     expect([...cell(today).querySelectorAll('.calendar-entry')].map((el) => el.getAttribute('aria-label'))).toEqual([
-      expect.stringMatching(/Build, Done$/), expect.stringMatching(/Build, /), expect.stringMatching(/Mail, Planned$/),
+      expect.stringMatching(/Build, Done$/), expect.stringMatching(/Build, /), expect.stringMatching(/Mail, Scheduled$/),
     ]);
     expect(cell(today).querySelector('.calendar-day__more')!.textContent).toBe('+2');
     expect(await axeViolations($('automations-calendar')!)).toEqual([]);

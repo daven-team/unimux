@@ -470,6 +470,7 @@
     "components/CellFoot.tsx",
     "components/cellStart.css",
     "components/CellStartCard.tsx",
+    "components/CellToEnd.tsx",
     "components/CellView.tsx",
     "components/CliMissingCard.tsx",
     "components/CodeEditor.tsx",
@@ -557,6 +558,8 @@
     "components/ProjectIcon.tsx",
     "components/projectsPanel.css",
     "components/ProjectsPanel.tsx",
+    "components/promptHistory.css",
+    "components/PromptHistory.tsx",
     "components/promptQueue.css",
     "components/PromptQueueBar.tsx",
     "components/redis/common.tsx",
@@ -655,6 +658,7 @@
     "routines/WorkflowEditor.tsx",
     "routines/AutomationRow.tsx",
     "routines/calendar/EntryButton.tsx",
+    "routines/canvas/FlowNode.tsx",
     "shell/RailUsage.tsx",
     "shell/ToolStrip.tsx",
     "styles.css"
@@ -662,6 +666,12 @@
   "allow": [
     {
       "file": "components/CommandPalette.tsx",
+      "counter": "roleOutsideUi",
+      "max": 1,
+      "reason": "the role prop of the ui PanelList primitive (its listbox mode), not hand-made markup"
+    },
+    {
+      "file": "components/PromptHistory.tsx",
       "counter": "roleOutsideUi",
       "max": 1,
       "reason": "the role prop of the ui PanelList primitive (its listbox mode), not hand-made markup"
@@ -797,6 +807,12 @@
       "counter": "nativeButton",
       "max": 1,
       "reason": "the two-line row of a step beside its drag handle, in lists inside branches; ui Item is a clickable div and ui Button has one line"
+    },
+    {
+      "file": "routines/canvas/FlowNode.tsx",
+      "counter": "nativeButton",
+      "max": 1,
+      "reason": "the body of a node on the canvas (who, a text of several lines, why it failed) that opens its form, with aria-expanded; ui Button has one line"
     },
     {
       "file": "routines/AutomationRow.tsx",

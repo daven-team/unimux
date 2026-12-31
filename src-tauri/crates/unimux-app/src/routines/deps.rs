@@ -19,7 +19,7 @@ use unimux_dashboard::model::RefreshFailKind;
 use unimux_mcp::service::{AutomationService, model};
 use unimux_providers::{AutoSwitch, registry};
 use unimux_routines::{
-    Agreed, CellMode, OVERLAP, RUNS_WORKFLOW, Routine, RoutineDeps, RoutineEngine, RoutineRun, RoutineTarget, RunState,
+    Agreed, CellMode, OVERLAP, RUNS_WORKFLOW, Routine, RoutineDeps, RoutineEngine, RoutineRun, RoutineTarget, RunState, Schedule,
     ScriptOutcomeView, ScriptRef, Trigger, TurnResult, WAITS_THERE,
 };
 
@@ -344,7 +344,8 @@ fn start_workflow(ctx: &Arc<AppContext>, id: &str, payload: String, run: Started
         }
     }
     let mut vars = BTreeMap::new();
-    if !payload.is_empty() {
+    // Also an empty one: a name without a value stays in the prompt as it is written.
+    if !payload.is_empty() || run.routine.schedule == Schedule::Webhook {
         vars.insert("payload".to_string(), Value::String(payload));
     }
     let started = match service.engine.is_by_hand(&run.run_id) {

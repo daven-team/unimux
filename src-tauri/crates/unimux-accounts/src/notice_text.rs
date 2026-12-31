@@ -249,10 +249,14 @@ pub fn auto_switch_text(event: &SwitchNotice, language: &str, now_ms: f64) -> (S
                 Some(r) if r != 0.0 => reset_clock(r, language, now_ms),
                 _ => String::new(),
             };
-            let q = [("to", to.as_str()), ("time", when.as_str())];
+            let group = event.group.as_deref().unwrap_or_default();
+            let q = [("to", to.as_str()), ("time", when.as_str()), ("group", group)];
             match (event.target_only, when.is_empty()) {
                 (true, false) => tr("Na wybranym koncie {to} też kończy się limit, reset {time}. Konto zostaje bez zmian.", &q),
                 (true, true) => tr("Wybrane konto {to} nie może teraz przejąć pracy. Konto zostaje bez zmian.", &q),
+                (false, false) if !group.is_empty() => {
+                    tr("Grupa {group}: na wszystkich kontach kończy się limit. Najbliższy reset: {to} o {time}.", &q)
+                }
                 (false, false) => tr("Na wszystkich kontach kończy się limit. Najbliższy reset: {to} o {time}.", &q),
                 (false, true) => tr("Na wszystkich kontach kończy się limit. Konto zostaje bez zmian.", &[]),
             }
@@ -278,6 +282,23 @@ pub fn auto_switch_text(event: &SwitchNotice, language: &str, now_ms: f64) -> (S
         }
         NoticeKind::StaleSwitched => tr("Limity konta {from} nie dają się odczytać (HTTP 429) - przełączono na {to}.", &p),
         NoticeKind::StaleOffer => tr("Limity konta {from} nie dają się odczytać (HTTP 429). Przełączyć na {to}?", &p),
+        NoticeKind::SpreadSwitched
+        | NoticeKind::SpreadOffer
+        | NoticeKind::RegularSwitched
+        | NoticeKind::RegularOffer
+        | NoticeKind::GroupStarted => {
+            let room = number(event.room.unwrap_or(0.0));
+            let group = event.group.as_deref().unwrap_or_default();
+            let q = [("group", group), ("to", to.as_str()), ("room", room.as_str())];
+            let key = match event.kind {
+                NoticeKind::SpreadSwitched => "Grupa {group}: przełączono na {to}, tam zostało więcej ({room}%).",
+                NoticeKind::SpreadOffer => "Grupa {group}: na {to} zostało więcej ({room}%). Przełączyć?",
+                NoticeKind::RegularSwitched => "Grupa {group}: wrócono z konta rezerwowego na {to}.",
+                NoticeKind::RegularOffer => "Grupa {group}: limit na {to} się odnowił. Wrócić z konta rezerwowego?",
+                _ => "Grupa {group}: przełączono na {to}.",
+            };
+            tr(key, &q)
+        }
     };
     (title, body)
 }

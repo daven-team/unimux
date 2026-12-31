@@ -121,7 +121,7 @@ mod tests {
 
     use super::*;
     use crate::adapter::{AdapterCaps, SendMode};
-    use crate::event::{FailKind, NoticeLevel, ThreadEvent};
+    use crate::event::{ApprovalQuestion, FailKind, NoticeLevel, ThreadEvent};
     use crate::store::item_said;
     use crate::testing::{Harness, ScriptStep, agent_message_local, command_request, harness, input, pid, text_delta_local};
     use crate::thread::{StartThreadRequest, ThreadStatus};
@@ -441,6 +441,37 @@ mod tests {
         let first_turn = [ThreadStatus::Starting, ThreadStatus::Idle, ThreadStatus::Working, ThreadStatus::Idle];
         assert_eq!(statuses[..4], first_turn);
         assert_eq!(statuses.last(), Some(&ThreadStatus::Stopped));
+    }
+
+    /// What a run of an automation is measured by: a turn that ends in silence did not do its work.
+    #[tokio::test(start_paused = true)]
+    async fn the_end_of_a_turn_says_whether_it_has_a_word_for_the_user() {
+        let h = harness(AdapterCaps::all());
+        let end = || ScriptStep::EndTurn(TurnStatus::Completed);
+        h.factory.push_turn(vec![end()]);
+        h.factory.push_turn(vec![ScriptStep::Emit(agent_message_local("a", " \n")), end()]);
+        h.factory.push_turn(vec![ScriptStep::Emit(agent_message_local("b", "done")), end()]);
+        // A file or a question it leaves behind is a word too.
+        h.factory.push_turn(vec![ScriptStep::Hold]);
+        h.factory.push_turn(vec![ScriptStep::Hold]);
+        let t = h.started_thread().await;
+        let seen = Arc::new(Recorder::default());
+        h.svc.observe(seen.clone());
+        let send = async || {
+            h.svc.send_as(&t.id, input("go"), SendMode::Queue, TurnOrigin::Routine).await.unwrap();
+            h.settle().await;
+        };
+        for _ in 0..4 {
+            send().await;
+        }
+        h.svc.show_media(&t.id, Vec::new(), None).await.unwrap();
+        h.factory.release_hold(TurnStatus::Completed);
+        h.settle().await;
+        send().await;
+        h.svc.ask_later(&t.id, vec![ApprovalQuestion::new("db", "Which database?")]).await.unwrap();
+        h.factory.release_hold(TurnStatus::Completed);
+        h.settle().await;
+        assert_eq!(seen.ends.lock().iter().map(|end| end.has_word).collect::<Vec<_>>(), [false, false, true, true, true]);
     }
 
     #[tokio::test(start_paused = true)]

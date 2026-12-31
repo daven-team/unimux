@@ -12,6 +12,7 @@ import { variableRowWindow, type VariableRowWindow } from '../../../shared/virtu
 import { useI18n } from '../i18n';
 import { Button } from '../ui/Button';
 import { Spinner } from '../ui/Spinner';
+import { chatHost } from './chatHost';
 import { estimateRowHeight, RowHeightCache } from './rowHeights';
 import { anchorAfterPrepend, anchorAt, appendedRows, findRow, foldedTurns, followDecision, followsAfterScroll, isAtBottom, placeIn, pxToEnd, rowsInView, stillUnseen, type ScrollAnchor } from './scrollFollow';
 import { HelpersRow } from './cards/HelpersRow';
@@ -22,6 +23,7 @@ import { LiveLine } from './LiveLine';
 import { LooseRequests } from './cards/LooseRequests';
 import { StartingMessage } from './StartingMessage';
 import { isSameRow, isTailFull, liveSteps, MAX_HELD_ITEMS, rowsOf, type ChatRow, type ThreadModel } from './threadModel';
+import { useThreadResults, withResults } from './threadResults';
 import { useThreadModel } from './threadStore';
 import { keepUnfolded, useFolding, withKept } from './turnFolds';
 import { chatWire } from './wire';
@@ -29,6 +31,10 @@ import './messageList.css';
 
 /** Older messages are read this far before the top. */
 const LOAD_OLDER_PX = 400;
+/** Between the top of the view and a row the user jumped to. */
+const REVEAL_ABOVE_PX = 48;
+/** As long as `is-revealed` takes to fade (messageList.css). */
+const REVEAL_MARK_MS = 2000;
 /** Most pages arrive sooner: the note about reading them would only flash. */
 const LOADING_NOTE_MS = 200;
 
@@ -46,13 +52,15 @@ export function MessageList({ threadId, renderRow }: MessageListProps) {
 interface RowProps extends Pick<MessageListProps, 'renderRow'> {
   row: ChatRow;
   watch: (el: HTMLElement | null) => (() => void) | undefined;
+  /** The user jumped to it. */
+  isMarked: boolean;
 }
 
 const Row = memo(
-  function Row({ row, renderRow, watch }: RowProps) {
-    return <div ref={watch} className="chat-list__row">{renderRow(row)}</div>;
+  function Row({ row, renderRow, watch, isMarked }: RowProps) {
+    return <div ref={watch} className={isMarked ? 'chat-list__row is-revealed' : 'chat-list__row'}>{renderRow(row)}</div>;
   },
-  (a, b) => isSameRow(a.row, b.row) && a.renderRow === b.renderRow && a.watch === b.watch,
+  (a, b) => a.isMarked === b.isMarked && isSameRow(a.row, b.row) && a.renderRow === b.renderRow && a.watch === b.watch,
 );
 
 /** What the last layout left behind, for the next one and for the event handlers. */
@@ -87,9 +95,11 @@ function ThreadRows({ threadId, renderRow }: MessageListProps) {
   const model = useThreadModel(threadId);
   const folding = useFolding();
   const helpers = useHelpers(threadId);
+  const results = useThreadResults(threadId);
   const { hasOlder, hasNewer, cursor } = model;
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   const [unseen, setUnseen] = useState(0);
+  const [markedRow, setMarkedRow] = useState<string | null>(null);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [cache] = useState(() => new RowHeightCache(estimateRowHeight));
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -107,6 +117,7 @@ function ThreadRows({ threadId, renderRow }: MessageListProps) {
   const used = folded.length > 0 ? usedRows() : null;
   const kept = folded.flatMap(({ turnId, rows: own }) => (own.some(({ key }) => used!.has(key)) ? [turnId] : []));
   if (kept.length > 0) ({ rows, last: lastHelpers } = withHelpers(rowsOf(model, withKept(folding, kept)), model, helpers));
+  rows = withResults(rows, model, results);
   const steps = liveSteps(model, folding);
   /** The live line goes with its turn, and the focus that is in it goes to what has the steps from then on. */
   const focusedTurn = view.liveTurn !== null && document.activeElement?.classList.contains('chat-live__toggle') && scrollRef.current?.contains(document.activeElement) ? view.liveTurn : null;
@@ -263,6 +274,32 @@ function ThreadRows({ threadId, renderRow }: MessageListProps) {
       loadMore();
     }
   });
+
+  /** Behind the layout above, which would go to the end again: the next one scrolls to the row the user jumped to. */
+  const revealed = chatHost().useRevealed?.(threadId) ?? null;
+  const shownReveal = useRef(revealed);
+  useLayoutEffect(() => {
+    if (!revealed || revealed === shownReveal.current) return;
+    shownReveal.current = revealed;
+    // From here on, also while older messages are read: a list that follows its end would drop them.
+    view.follow = false;
+    view.standsSince = null;
+    view.placedAt = null;
+    // The one row of a turn has its steps too, and stands above them.
+    const has = ({ entryIds }: ChatRow): boolean => entryIds.includes(revealed.itemId);
+    const row = revealed.isThere && (rows.find((one) => one.kind !== 'work' && has(one)) ?? rows.find(has));
+    if (!row) return;
+    view.anchor = { row, offset: -REVEAL_ABOVE_PX };
+    view.rows = rows;
+    setMarkedRow(row.key);
+    redraw();
+    scrollRef.current!.focus({ preventScroll: true });
+  });
+  useEffect(() => {
+    if (markedRow === null) return undefined;
+    const timer = setTimeout(() => setMarkedRow(null), REVEAL_MARK_MS);
+    return () => clearTimeout(timer);
+  }, [markedRow]);
 
   useLayoutEffect(() => {
     view.liveTurn = steps?.turnId ?? null;
@@ -421,7 +458,7 @@ function ThreadRows({ threadId, renderRow }: MessageListProps) {
       >
         <div ref={rowsRef} className="chat-list__rows">
           <div style={{ height: shown.padTop }} />
-          {rows.slice(shown.start, shown.end).map((row) => <Row key={row.key} row={row} renderRow={renderRow} watch={watch} />)}
+          {rows.slice(shown.start, shown.end).map((row) => <Row key={row.key} row={row} renderRow={renderRow} watch={watch} isMarked={row.key === markedRow} />)}
           <div style={{ height: shown.padBottom }} />
         </div>
         <div ref={watch} className="chat-list__starting">

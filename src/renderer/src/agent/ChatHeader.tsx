@@ -20,18 +20,23 @@ import { WorkHead, type HeadStep } from '../ui/WorkHead';
 import { AgentAvatar } from './AgentAvatar';
 import { moodOf } from './agentDirectory';
 import { archiveThread, openThread, renameThread, useAgent, useDraftChoice, useDraftPermission, type DraftThread } from './agentUi';
-import { changeDraft, chooseDraftModel, chooseThreadModel, confirmFullAccess, mayGoTo, setThreadPermission } from './chatChoices';
+import { changeDraft, chooseDraftModel, chooseThreadModel, confirmFullAccess, mayGoTo, setThreadGroup, setThreadPermission } from './chatChoices';
+import { agentGroup, groupMenu } from '../usage/groupMenu';
 import { draftKey, useComposerContent } from './composerContent';
 import { composerField } from './composerField';
 import { agentTransportOf } from './composerLogic';
 import { canHandOver, openInTerminal } from './handover';
 import { asksNobody, levelOn, PERMISSION_LABELS, permissionChoices, permissionNote } from './headerLogic';
 import { shownTitle } from './machineLine';
-import { askNewChat } from './newChat';
+import { PinsButton } from './message/PinsButton';
+import { askNewChat, newChatLabel } from './newChat';
+import { PageWay, usePageStep } from './PageWay';
 import { useToldProject } from './ProjectChip';
 import { RenameField } from './RenameField';
 import { isStarting, useThread } from './threadIndex';
 import { useThreadValue } from './threadStore';
+import { passOnItems } from './threadMenu';
+import { ThreadSwitch } from './ThreadSwitch';
 import { useTalk } from './voice/talkState';
 import { useVoice } from './voice/voiceState';
 
@@ -125,6 +130,9 @@ function Head({ agentRef, provider, thread, draft, title, chip, model, menu }: H
   // A narrow head keeps its words for the title; the project stands in the tooltip of the name then.
   const [head, isNarrow] = useIsNarrow<HTMLDivElement>();
   const project = useToldProject(thread, draft);
+  const pageStep = usePageStep();
+  // The agents of a group have no main chat there.
+  const isSwitched = thread?.channelId === undefined;
   // A copy of an agent is a part of the chat that started it until the user writes in it. Any other chat is its own: it begins with who that is.
   const isPart = maker !== undefined && thread !== undefined && makerOf(thread, () => maker) !== undefined;
   const wayBack = maker && { label: tr('Wróć do czatu: {name}', { name: makerName }), title: shownTitle(maker) || makerName, run: () => openThread(maker.id) };
@@ -142,14 +150,16 @@ function Head({ agentRef, provider, thread, draft, title, chip, model, menu }: H
       ref={head}
       className="chat-head"
       testId="chat-header"
-      path={isPart && wayBack ? [{ label: makerName, ariaLabel: wayBack.label, title: wayBack.title, stays: true, testId: 'chat-parent', onClick: wayBack.run }, who] : [who]}
-      detail={title && typeof title !== 'string' ? title : [title, !isNarrow && project].filter(Boolean).join(' · ')}
+      path={isPart && wayBack ? [{ label: makerName, ariaLabel: wayBack.label, title: wayBack.title, stays: true, testId: 'chat-parent', onClick: wayBack.run }, who] : [...pageStep, who]}
+      detail={title && typeof title !== 'string' ? title
+        : isSwitched ? <ThreadSwitch thread={thread} draft={draft} project={isNarrow ? null : project} /> : [title, !isNarrow && project].filter(Boolean).join(' · ')}
       more={menu}
       moreTestId="chat-header-menu"
     >
       {!isPart && wayBack && <Button variant="ghost" icon="chevron-left" className="chat-head__parent" aria-label={wayBack.label} title={wayBack.title} testId="chat-parent" onClick={wayBack.run}>{makerName}</Button>}
       {chip}
       {model}
+      <PageWay />
     </WorkHead>
   );
 }
@@ -206,6 +216,7 @@ export function DraftModel({ draft, form, testId, onChange }: ModelProps & { dra
 
 function ThreadHeader({ thread }: { thread: ChatThread }) {
   const { tr } = useI18n();
+  const settings = useStore((st) => st.s.settings);
   const reported = useThreadValue(thread.id, (m) => m.model);
   const isOwnModel = useStore((st) => st.s.settings.providers?.[thread.provider]?.defaultModel) === undefined && thread.model === null;
   useEffect(() => {
@@ -217,9 +228,11 @@ function ThreadHeader({ thread }: { thread: ChatThread }) {
   const permission = usePermission(thread.provider, thread.permission, (level) => void setThreadPermission(thread, level));
   const menu: MenuItem[] = [
     // In a group the agent is one of several.
-    ...(thread.channelId === undefined ? [{ id: 'new', label: tr('Nowy czat'), icon: 'chat-plus' as const, testId: 'chat-new', onSelect: () => void askNewChat(thread.id) }] : []),
+    ...(thread.channelId === undefined ? [{ id: 'new', label: newChatLabel(thread), icon: 'chat-plus' as const, testId: 'chat-new', onSelect: () => void askNewChat(thread.id) }] : []),
     { id: 'rename', label: tr('Zmień nazwę czatu'), icon: 'edit', testId: 'chat-rename', onSelect: () => setRenaming(true) },
+    ...passOnItems(thread),
     permission.entry,
+    ...groupMenu(settings, thread.provider, thread.accountGroup, 'chat-account-group', (group) => void setThreadGroup(thread, group), agentGroup(settings, thread.provider, thread.agentRef)),
     ...(canHandOver(thread.provider)
       ? [{ id: 'terminal', label: tr('Otwórz w terminalu'), icon: 'terminal' as const, disabled: !thread.providerSessionId, testId: 'chat-open-terminal', onSelect: () => void openInTerminal(thread) }]
       : []),
@@ -247,7 +260,7 @@ function ThreadHeader({ thread }: { thread: ChatThread }) {
           />
         )
         : title !== name && title}
-      chip={<FullAccessChip permission={permission} />}
+      chip={<><PinsButton threadId={thread.id} /><FullAccessChip permission={permission} /></>}
       model={<ThreadModel form="pill" thread={thread} openKey={thread.id} onChange={(choice) => void chooseThreadModel(thread, choice)} />}
       menu={menu}
     />
@@ -255,6 +268,7 @@ function ThreadHeader({ thread }: { thread: ChatThread }) {
 }
 
 function DraftHeader({ draft }: { draft: DraftThread }) {
+  const settings = useStore((st) => st.s.settings);
   const agent = useAgent(draft.agentRef);
   const provider = draft.provider ?? agent.provider;
   const level = useDraftPermission(draft);
@@ -267,7 +281,7 @@ function DraftHeader({ draft }: { draft: DraftThread }) {
       draft={draft}
       chip={level && <FullAccessChip permission={permission} disabled={starting} />}
       model={<DraftModel form="pill" draft={draft} onChange={(choice, next) => void chooseDraftModel(draft, agent, choice, next)} />}
-      menu={level && !starting ? [permission.entry] : undefined}
+      menu={level && !starting ? [permission.entry, ...groupMenu(settings, provider, draft.accountGroup, 'chat-account-group', (accountGroup) => changeDraft(draft, { accountGroup }), agentGroup(settings, provider, draft.agentRef))] : undefined}
     />
   );
 }

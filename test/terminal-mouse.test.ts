@@ -113,6 +113,112 @@ describe('the right button in a program that takes the mouse', () => {
   });
 });
 
+describe('files named in a terminal', () => {
+  const at = (e: any, x: number, y = 0) => ({ clientX: x, clientY: y, ctrlKey: false, metaKey: false, preventDefault() {}, ...e });
+  const files = (known: Record<string, { path: string; line: number | null }>) => {
+    const open = vi.fn();
+    const find = vi.fn(async (_: string, texts: string[]) => texts.map((text) => known[text] ?? null));
+    terminals.files = { find, open };
+    return { open, find };
+  };
+  const A = { path: 'C:\\p\\src\\a.ts', line: 42 };
+
+  it('are links only when they are there, and looking at them opens nothing', async () => {
+    const e = open('a');
+    const { open: opened, find } = files({ 'src/a.ts:42': A });
+    await print(e, 'PS C:\\p> npx tsc\r\nsrc/a.ts:42:7 and src/gone.ts');
+    const links = await terminals.fileLinks({ ...e, agent: false }, 2);
+    expect(links.map((link: any) => link.text)).toEqual(['src/a.ts:42']);
+    expect(links[0].range).toEqual({ start: { x: 1, y: 2 }, end: { x: 13, y: 2 } });
+    expect(find.mock.calls[0]).toEqual(['a', ['src/a.ts:42', 'src/gone.ts'], 'C:\\p']);
+    links[0].hover(at({}, 1));
+    links[0].leave();
+    expect(opened).not.toHaveBeenCalled();
+    expect(await terminals.fileLinks(e, 1)).toBeUndefined();
+  });
+
+  it('open with a click in a terminal that has the keyboard, not with the one that brings you there', async () => {
+    const e = open('a');
+    const { open: opened } = files({ 'src/a.ts:42': A });
+    await print(e, 'src/a.ts:42');
+    const [link] = await terminals.fileLinks(e, 1);
+    e.hadKeyboard = false;
+    link.activate(at({}, 1));
+    expect(opened).not.toHaveBeenCalled();
+    e.hadKeyboard = true;
+    link.activate(at({}, 1));
+    expect(opened).toHaveBeenCalledExactlyOnceWith('a', A);
+  });
+
+  it('leave a plain click to a program that takes the mouse: there it is Ctrl and a click', async () => {
+    const e = open('a');
+    const { open: opened } = files({ 'src/a.ts:42': A });
+    await print(e, `${TRACKING}src/a.ts:42`);
+    const [link] = await terminals.fileLinks(e, 1);
+    e.hadKeyboard = true;
+    expect(link.decorations).toEqual({ underline: false, pointerCursor: false });
+    link.activate(at({}, 1));
+    expect(opened).not.toHaveBeenCalled();
+    link.hover(at({}, 1));
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Control', ctrlKey: true }));
+    expect(link.decorations.underline).toBe(true);
+    link.leave();
+    link.activate(at({ ctrlKey: true }, 1));
+    expect(opened).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a terminal the user scrolled up in', () => {
+  const lines = (n: number) => Array.from({ length: n }, (_, i) => `line ${i}\r\n`).join('');
+  const settled = () => tick(150);
+  /** Without a layout the scrollbar has no height: the buffer is scrolled as it would do it. */
+  const scroll = (e: any, by: number) => e.term._core._bufferService.scrollLines(by);
+
+  it('counts what comes in below, until it is at its end again', async () => {
+    const e = open('a');
+    const told = vi.fn();
+    const stop = terminals.onScrolledUp(told);
+    await print(e, lines(200));
+    await settled();
+    expect(terminals.linesBelow('a')).toBeNull();
+    expect(told).not.toHaveBeenCalled();
+    scroll(e, -20);
+    await settled();
+    expect(terminals.linesBelow('a')).toBe(0);
+    await print(e, lines(7));
+    await settled();
+    expect(terminals.linesBelow('a')).toBe(7);
+    scroll(e, 27);
+    await settled();
+    expect(terminals.linesBelow('a')).toBeNull();
+    expect(told).toHaveBeenCalledTimes(3);
+    stop();
+  });
+
+  it('does not take the empty rows below the prompt of a terminal that grew for new lines', async () => {
+    const e = open('a');
+    await print(e, lines(200));
+    scroll(e, -60);
+    await settled();
+    await print(e, lines(7));
+    await print(e, '\r\n'.repeat(e.term.rows) + '\x1b[H\x1b[Jprompt>');
+    await settled();
+    const buffer = e.term.buffer.active;
+    expect(buffer.cursorY).toBe(0);
+    // Only the lines up to the prompt count, not the screen below it.
+    expect(terminals.linesBelow('a')).toBe(buffer.baseY - 200);
+  });
+
+  it('says nothing of a program on its full screen', async () => {
+    const e = open('a');
+    await print(e, lines(200));
+    scroll(e, -20);
+    await print(e, '\x1b[?1049h');
+    await settled();
+    expect(terminals.linesBelow('a')).toBeNull();
+  });
+});
+
 describe('a terminal whose first output is gone', () => {
   it('knows a history that begins in the alternate screen', () => {
     expect(['\x1b[?1049h\x1b[?1003hx', '\x1b[?47h'].map(startsInAlternateScreen)).toEqual([true, true]);
@@ -159,4 +265,39 @@ it('fits the rows again when the scale of the display changes and the box does n
   }
   fitted.mockRestore();
   shown.attachedTo = null;
+});
+
+describe('a click with a hand that is not still', () => {
+  const at = (target: EventTarget, type: string, clientX: number) => target.dispatchEvent(new MouseEvent(type, { button: 0, buttons: 1, clientX, clientY: 10, bubbles: true, cancelable: true }));
+  /** xterm measures nothing in jsdom: what it would report for these places. */
+  const report = (e: any, data: string) => e.term._core.coreService.triggerDataEvent(data, true);
+
+  it('stays one click where the press was, also over the edge of a cell', async () => {
+    const e = open('a');
+    await print(e, TRACKING);
+    at(e.host, 'mousedown', 100);
+    report(e, '\x1b[<0;22;34M');
+    at(window, 'mousemove', 102);
+    report(e, '\x1b[<32;23;34M');
+    at(window, 'mouseup', 102);
+    report(e, '\x1b[<0;23;34m');
+    expect(written()).toEqual(['\x1b[<0;22;34M', '\x1b[<0;22;34m']);
+    await tick();
+    report(e, '\x1b[<35;23;34M');
+    expect(written().pop(), 'a move after it').toBe('\x1b[<35;23;34M');
+  });
+
+  it('is a drag from five pixels on, with every report as it is', async () => {
+    const e = open('a');
+    await print(e, TRACKING);
+    at(e.host, 'mousedown', 100);
+    report(e, '\x1b[<4;22;34M');
+    at(window, 'mousemove', 105);
+    report(e, '\x1b[<36;23;34M');
+    at(window, 'mousemove', 100);
+    report(e, '\x1b[<36;22;34M');
+    at(window, 'mouseup', 100);
+    report(e, '\x1b[<4;22;34m');
+    expect(written()).toEqual(['\x1b[<4;22;34M', '\x1b[<36;23;34M', '\x1b[<36;22;34M', '\x1b[<4;22;34m']);
+  });
 });

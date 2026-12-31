@@ -3,7 +3,7 @@
 //! A lock is a DIRECTORY created with mkdir; its holder touches the mtime every few seconds and a lock older than `stale`
 //! belongs to a dead holder. Claude Code refreshes its OAuth token holding `<config dir>/.oauth_refresh.lock` and then
 //! `<realpath(config dir)>.lock` (stale 60 s), and writes its global config holding `<global config>.lock` (~/.claude.json.lock,
-//! stale 10 s). claude-swap takes the same locks for every write to the live login, so holding them excludes both. Claude
+//! stale 10 s). A switcher outside unimux takes the same locks for every write to the live login, so holding them excludes both. Claude
 //! Code's `.oauth_refresh.lock.owner` record is never touched here.
 //!
 //! Everything here blocks (mkdir retries with 250..500 ms jitter for up to 9 s per lock): call it from `spawn_blocking`. Hold
@@ -18,6 +18,8 @@ use std::sync::mpsc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime};
 
+use parking_lot::Mutex;
+
 pub const CREDENTIALS_STALE: Duration = Duration::from_secs(60);
 pub const CONFIG_STALE: Duration = Duration::from_secs(10);
 pub const TOUCH: Duration = Duration::from_secs(3);
@@ -28,7 +30,7 @@ pub const RELEASE_TRIES: u32 = 5;
 const RELEASE_GAP: Duration = Duration::from_millis(100);
 /// mkdir answers access denied while the lock path does not exist: after this many such answers it is a real permission error.
 const ABSENT_DENIALS: u32 = 3;
-/// claude-swap's takeover directory beside a lock (`<lock>.takeover`) and the age at which its holder counts as dead.
+/// The takeover directory an outside switcher keeps beside a lock (`<lock>.takeover`) and the age at which its holder counts as dead.
 pub const TAKEOVER_SUFFIX: &str = ".takeover";
 pub const TAKEOVER_STALE: Duration = Duration::from_secs(5);
 
@@ -109,6 +111,8 @@ pub struct DirLock {
     path: PathBuf,
     stop: Option<mpsc::Sender<()>>,
     toucher: Option<JoinHandle<()>>,
+    /// The time the directory has while it is ours: another one means that somebody took it over (`is_ours`).
+    stamp: Arc<Mutex<Option<SystemTime>>>,
     released: bool,
     options: LockOptions,
 }
@@ -138,6 +142,10 @@ impl DirLock {
         if let Some(t) = self.toucher.take() {
             let _ = t.join();
         }
+        // 1.3.1: after a sleep of the computer the lock may be stale and somebody else's by now: it is theirs to remove.
+        if !is_ours(&self.path, &self.stamp) {
+            return Ok(());
+        }
         // A lock left behind would make Claude Code wait for it to go stale (60 s) before it can renew its login.
         let mut attempt = 1;
         loop {
@@ -159,6 +167,14 @@ impl Drop for DirLock {
     }
 }
 
+/// Whether nobody took the held directory over since its time was read or set last. One that cannot be read counts as ours.
+fn is_ours(path: &Path, stamp: &Mutex<Option<SystemTime>>) -> bool {
+    match (fs::metadata(path).and_then(|m| m.modified()), *stamp.lock()) {
+        (Ok(now), Some(ours)) => now == ours,
+        _ => true,
+    }
+}
+
 fn is_stale(mtime: SystemTime, stale: Duration) -> bool {
     SystemTime::now().duration_since(mtime).unwrap_or_default() > stale
 }
@@ -169,7 +185,7 @@ fn with_suffix(p: &Path, suffix: &str) -> PathBuf {
     PathBuf::from(s)
 }
 
-/// Removes a stale lock under `<lock>.takeover`, the sibling directory claude-swap (0.28+, #485) serializes takeovers
+/// Removes a stale lock under `<lock>.takeover`, the sibling directory outside switchers serialize takeovers
 /// through, and re-checks staleness inside it. Without it two waiters that saw the same dead holder could both run the
 /// stat + rmdir: the second rmdir then removes the fresh lock the first one has just taken, and both hold it. Claude Code
 /// never looks at the takeover directory. Returns true when this call removed the lock.
@@ -190,11 +206,19 @@ fn remove_if_still_stale(path: &Path, stale: Duration, options: &LockOptions) ->
     }
     // Re-check inside: the waiter before us may already have removed the dead lock and taken a fresh one at this path.
     let removed = match fs::metadata(path).and_then(|m| m.modified()) {
-        Ok(mtime) => is_stale(mtime, stale) && (options.remove_dir)(path).is_ok(),
+        Ok(mtime) => is_stale(mtime, stale) && ((options.remove_dir)(path).is_ok() || set_aside(path)),
         Err(_) => false,
     };
     let _ = fs::remove_dir(&takeover);
     removed
+}
+
+/// 1.3.1: a dead holder may have left a file in its lock, and such a directory cannot be removed: every switch and renewal would wait
+/// for it forever. It is moved out of the way with what it holds.
+fn set_aside(path: &Path) -> bool {
+    let has_files = fs::read_dir(path).is_ok_and(|mut entries| entries.next().is_some());
+    let at = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_nanos();
+    has_files && fs::rename(path, with_suffix(path, &format!(".set-aside-{at}"))).is_ok()
 }
 
 /// Takes one directory lock (never creating its parent). A lock older than `stale` is a dead holder's: removed and retaken.
@@ -254,17 +278,24 @@ pub fn acquire_dir_lock(path: &Path, stale: Duration, options: &LockOptions) -> 
         (options.sleep)(jitter());
     }
     let (stop, stopped) = mpsc::channel::<()>();
-    let touched = path.to_path_buf();
+    let time_of = |path: &Path| fs::metadata(path).and_then(|m| m.modified()).ok();
+    let stamp = Arc::new(Mutex::new(time_of(path)));
+    let (touched, ours) = (path.to_path_buf(), stamp.clone());
     let every = options.touch;
     let toucher = std::thread::Builder::new()
         .name("claude-lock-touch".into())
         .spawn(move || {
             while let Err(mpsc::RecvTimeoutError::Timeout) = stopped.recv_timeout(every) {
-                let _ = touch_dir(&touched);
+                if !is_ours(&touched, &ours) {
+                    return;
+                }
+                if touch_dir(&touched).is_ok() {
+                    *ours.lock() = time_of(&touched);
+                }
             }
         })
         .ok();
-    Ok(DirLock { path: path.to_path_buf(), stop: Some(stop), toucher, released: false, options: options.clone() })
+    Ok(DirLock { path: path.to_path_buf(), stop: Some(stop), toucher, stamp, released: false, options: options.clone() })
 }
 
 /// The three lock directories of a Claude Code login.

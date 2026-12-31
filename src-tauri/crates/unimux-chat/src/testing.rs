@@ -33,7 +33,7 @@ use crate::factory::{AdapterContext, AdapterFactory};
 use crate::ids::{ItemId, RequestId, ThreadId, TurnId};
 use crate::models::{ModelsOf, SavedModels};
 use crate::orchestration::AutomationOrigin;
-use crate::service::{ChatDeps, SessionClaims, WorktreeChosen, WorktreeRemoval};
+use crate::service::{ChatDeps, Refusal, SessionClaims, WorktreeChosen, WorktreeRemoval};
 use crate::settings::AgentModeSettings;
 use crate::thread::{AgentLaunchSpec, ChatThread, ModelChoice, ModelInfo, WorktreeRef};
 use crate::trust::FolderTrust;
@@ -137,6 +137,9 @@ pub struct FakeDeps {
     pub unfinished_removals: Mutex<Vec<String>>,
     /// The answer of `app_layer`.
     layer: Option<String>,
+    /// Why no session may start now ([`ChatDeps::take_account`]), and the groups that were asked for.
+    pub no_account: Mutex<Option<Refusal>>,
+    pub groups: Mutex<Vec<Option<String>>>,
     /// Threads whose MCP token was revoked.
     pub revoked: Mutex<Vec<String>>,
     /// The automation behind every session that got an MCP grant, in order.
@@ -187,6 +190,8 @@ impl Default for FakeDeps {
             removals: Mutex::default(),
             unfinished_removals: Mutex::default(),
             layer: None,
+            no_account: Mutex::default(),
+            groups: Mutex::default(),
             revoked: Mutex::new(Vec::new()),
             granted_for: Mutex::new(Vec::new()),
         }
@@ -392,6 +397,12 @@ impl FakeDeps {
 impl ChatDeps for FakeDeps {
     fn app_layer(&self, _thread: &ChatThread, _mcp: &McpGrant) -> Option<String> {
         self.layer.clone()
+    }
+
+    fn take_account(&self, thread: &ChatThread) -> BoxFuture<'static, Result<(), Refusal>> {
+        self.groups.lock().push(thread.account_group.clone());
+        let refusal = self.no_account.lock().clone();
+        Box::pin(async move { refusal.map_or(Ok(()), Err) })
     }
 
     fn resumes_by_itself(&self, _agent_ref: &str) -> bool {
