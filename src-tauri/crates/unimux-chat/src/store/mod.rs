@@ -2,6 +2,7 @@
 //! stop and orphan cleanup.
 pub mod index;
 pub mod log;
+pub(crate) mod messages;
 pub(crate) mod queue;
 
 use std::collections::HashSet;
@@ -197,12 +198,12 @@ fn note_first_question(dirs: &ChatDirs, index: &ThreadIndex, thread: &ThreadId) 
 /// Removes the `mcp/`, `prompts/` and `bridge/` files of threads that are not in `known` or are in `archived` (also
 /// leftover temp files of an interrupted write: the thread id is the file name up to the first dot). An archived branch
 /// keeps its `branches/` file: it holds the conversation the branch starts with. A thread archived for its age keeps its
-/// queue. Without `known_is_sound` ([`ThreadIndex::is_sound`]) an unknown thread keeps both: they exist nowhere else, while
-/// the other files are written again at every start of a session. Returns the number of files removed.
+/// queue and its marks. Without `known_is_sound` ([`ThreadIndex::is_sound`]) an unknown thread keeps all three: they exist nowhere
+/// else, while the other files are written again at every start of a session. Returns the number of files removed.
 pub fn cleanup_orphans(dirs: &ChatDirs, known: &HashSet<String>, known_is_sound: bool, archived: &HashSet<String>) -> usize {
     let mut removed = 0;
-    for sub in [MCP_DIR, PROMPTS_DIR, BRIDGE_DIR, BRANCHES_DIR, QUEUES_DIR] {
-        let is_only_copy = sub == BRANCHES_DIR || sub == QUEUES_DIR;
+    for sub in [MCP_DIR, PROMPTS_DIR, BRIDGE_DIR, BRANCHES_DIR, QUEUES_DIR, MARKS_DIR] {
+        let is_only_copy = sub == BRANCHES_DIR || sub == QUEUES_DIR || sub == MARKS_DIR;
         if is_only_copy && !known_is_sound {
             continue;
         }

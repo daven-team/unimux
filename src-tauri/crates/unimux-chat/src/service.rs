@@ -53,6 +53,7 @@ use crate::redact::{mask, redact};
 use crate::resume::AccountWindows;
 use crate::said;
 use crate::settings::AgentModeSettings;
+use crate::store::messages::drop_unfinished;
 use crate::store::queue::{SavedQueue, WaitingMessage, recover_queues};
 use crate::store::{
     ChatDirs, IndexDamage, ThreadIndex, cleanup_orphans, is_live, names_files, open_questions, read_page, read_tail,
@@ -287,6 +288,8 @@ pub(crate) struct Shared {
     /// The threads whose level the user chose since their last session started (`SessionSpec::is_level_new`).
     pub new_levels: Mutex<HashSet<ThreadId>>,
     pub asides: Asides,
+    /// Held while a file of marks is read, changed and written.
+    pub marks: Mutex<()>,
     /// How full each conversation is in the windows of the models it does not run with now, as told since its last turn began.
     contexts: Mutex<HashMap<ThreadId, HashMap<Option<String>, ContextUse>>>,
     /// The threads `start` is still making: they count as open.
@@ -1118,10 +1121,18 @@ impl Shared {
         }
     }
 
-    /// The user sees what is new in `thread`: its answers, why it failed and what nobody answered.
-    fn note_seen(&self, thread: &ThreadId) {
-        if self.index.get(thread).is_some_and(|t| t.unread > 0 || t.unseen_failure.is_some() || t.missed.is_some()) {
-            self.index.update(thread, |t| (t.unread, t.unseen_failure, t.missed) = (0, None, None));
+    /// The user sees what is new in `thread`: its answers, why it failed and what nobody answered. What they marked unread
+    /// themselves stays so until they open it (`is_opened`): it was in front of them as they did.
+    fn note_seen(&self, thread: &ThreadId, is_opened: bool) {
+        let is_kept = |t: &ChatThread| t.unread_from.is_some() && !is_opened;
+        let is_new = |t: ChatThread| t.unread > 0 && !is_kept(&t) || t.unseen_failure.is_some() || t.missed.is_some();
+        if self.index.get(thread).is_some_and(is_new) {
+            self.index.update(thread, |t| {
+                if !is_kept(t) {
+                    (t.unread, t.unread_from) = (0, None);
+                }
+                (t.unseen_failure, t.missed) = (None, None);
+            });
             self.index.schedule_save();
         }
     }
@@ -1485,6 +1496,7 @@ impl ChatService {
                 next_actor: AtomicU64::new(1),
                 new_levels: Mutex::default(),
                 asides: Asides::default(),
+                marks: Mutex::default(),
                 contexts: Mutex::default(),
                 starting: Mutex::new(Vec::new()),
                 next_place: AtomicU64::new(1),
@@ -1516,7 +1528,7 @@ impl ChatService {
     }
 
     /// The housekeeping of one app run, before the service is handed out (no thread runs and none is created meanwhile):
-    /// removes the `mcp`, `prompts` and `bridge` files of archived and unknown threads, and notes the last message of threads of
+    /// removes what a deletion of a message left when unimux ended in it, the `mcp`, `prompts` and `bridge` files of archived and unknown threads, and notes the last message of threads of
     /// earlier builds, in the background. The threads not used for `archiveAfterDays` are archived every day and once a
     /// window told its drafts ([`ChatService::draft_threads`]). When the index is sound ([`ChatService::index_is_sound`]), also the
     /// queues and branch files of unknown ones, and the worktrees that waited for it. The pictures and files of the chats are
@@ -1524,6 +1536,7 @@ impl ChatService {
     pub fn startup_sweep(&self) {
         let index = &self.shared.index;
         let archived = index.all().into_iter().filter(|t| t.archived).map(|t| t.id.0).collect();
+        drop_unfinished(&self.shared.dirs);
         cleanup_orphans(&self.shared.dirs, &index.ids(), index.is_sound(), &archived);
         if index.is_sound() {
             let waiting = index.all().into_iter().filter(|t| t.archived && t.worktree_waits);
@@ -2478,7 +2491,8 @@ impl ChatService {
     pub fn set_visible(&self, label: &str, thread: Option<ThreadId>) {
         // First, so that nobody is told of a thread that needs the user and is in front of them.
         if let Some(t) = &thread {
-            self.shared.note_seen(t);
+            let is_opened = self.shared.visible.lock().get(label) != Some(t);
+            self.shared.note_seen(t, is_opened);
         }
         let left = self.shared.visible.lock().get(label).filter(|left| Some(*left) != thread.as_ref()).cloned();
         // What they had in front of them and leave they know about.
@@ -2516,7 +2530,7 @@ impl ChatService {
         });
         let shown = shared.visible.lock().get(label).cloned().filter(|_| has_focus);
         if let Some(shown) = shown {
-            shared.note_seen(&shown);
+            shared.note_seen(&shown, false);
         }
     }
 
@@ -2551,7 +2565,7 @@ impl ChatService {
         let is_new = |t: ChatThread| t.unread > 0 || t.unseen_failure.as_ref().is_some_and(is_read);
         for thread in threads.iter().filter(|t| self.shared.index.get(t).is_some_and(is_new)) {
             self.shared.index.update(thread, |t| {
-                t.unread = 0;
+                (t.unread, t.unread_from) = (0, None);
                 t.unseen_failure = t.unseen_failure.filter(|kind| !is_read(kind));
             });
             self.shared.index.schedule_save();
@@ -2877,3 +2891,7 @@ mod next_tests;
 #[cfg(test)]
 #[path = "service_list_tests.rs"]
 mod list_tests;
+
+#[cfg(test)]
+#[path = "service_message_tests.rs"]
+mod message_tests;
