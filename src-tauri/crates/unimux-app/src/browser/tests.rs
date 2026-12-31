@@ -416,7 +416,7 @@ async fn files_come_from_the_project_and_from_what_the_user_attached() {
         copy: None,
     };
     lab.factory.push_turn(vec![ScriptStep::Hold]);
-    let written = UserInput { text: "send it".into(), attachments: vec![attachment], ..Default::default() };
+    let written = UserInput { text: "send it".into(), attachments: vec![attachment] };
     let id = ThreadId(MINE.into());
     lab.chat.send(&id, written, SendMode::Queue).await.unwrap();
     until("the turn", || lab.chat.thread(&id).unwrap().status == ThreadStatus::Working).await;

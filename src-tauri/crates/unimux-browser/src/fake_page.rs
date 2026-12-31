@@ -241,7 +241,7 @@ impl Model {
                 if world / 100 != self.doc.lock().loader {
                     return Err(CdpError::Failed("another document".into()));
                 }
-                let frame = if world % 100 == 0 { "F".to_string() } else { format!("sub{}", world % 100 - 1) };
+                let frame = if world.is_multiple_of(100) { "F".to_string() } else { format!("sub{}", world % 100 - 1) };
                 let name = params["arguments"][0]["value"].as_str().unwrap_or_default();
                 let answer = self.call(&frame, name, &params["arguments"][1]["value"]);
                 match params["returnByValue"].as_bool() {

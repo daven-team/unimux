@@ -104,10 +104,13 @@ fn line_of(line: &Line) -> Option<String> {
     Some(told)
 }
 
+/// What the agent is told in one line, and the element it names: its part, its number and its name.
+type Told = (String, Option<(usize, u32, String)>);
+
 /// One page of the text, counted from 1. `find`: only the lines with these words in them.
 pub fn text_of(parts: &[Part], find: Option<&str>, page: u32) -> Seen {
     let find = find.map(|find| clean(find).to_lowercase()).filter(|find| !find.is_empty());
-    let mut lines: Vec<(String, Option<(usize, u32, String)>)> = Vec::new();
+    let mut lines: Vec<Told> = Vec::new();
     let mut is_cut = false;
     for (nth, part) in parts.iter().enumerate() {
         let mut of_part = Vec::new();
