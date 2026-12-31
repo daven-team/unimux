@@ -50,6 +50,27 @@ pub struct Options {
     pub testing: Testing,
 }
 
+impl Options {
+    /// The app builds it so: `testing` is there in some builds and not in others.
+    pub fn new(
+        folders: Folders,
+        ui: Ui,
+        parent: Arc<dyn Fn() -> isize + Send + Sync>,
+        ports: Arc<dyn LocalPorts>,
+        is_shortcut: Arc<dyn Fn(Keys) -> bool + Send + Sync>,
+    ) -> Self {
+        Self {
+            folders,
+            ui,
+            parent,
+            ports,
+            is_shortcut,
+            #[cfg(any(test, feature = "testing"))]
+            testing: Testing::default(),
+        }
+    }
+}
+
 /// The names of a fake web, and more flags for the browser. Never in a release build.
 #[cfg(any(test, feature = "testing"))]
 #[derive(Default)]

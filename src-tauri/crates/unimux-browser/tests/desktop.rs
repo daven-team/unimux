@@ -5,6 +5,9 @@
 //! `cargo test -p unimux-browser --test desktop -- <part of a name>` runs some.
 
 #[cfg(windows)]
+#[path = "desktop/agent.rs"]
+mod agent;
+#[cfg(windows)]
 #[path = "desktop/checks.rs"]
 mod checks;
 #[cfg(windows)]
@@ -20,7 +23,7 @@ mod web;
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     std::process::exit(match args.first().map(String::as_str) {
-        Some("--checks") => stage::run(&args[1..], checks::ALL),
+        Some("--checks") => stage::run(&args[1..], &[checks::ALL, agent::ALL].concat()),
         // What `cargo test` asks when it lists the tests.
         Some("--list") => 0,
         _ => own_desktop::run_checks(&args),

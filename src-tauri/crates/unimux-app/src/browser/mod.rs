@@ -5,7 +5,8 @@
 //! goes off, tells the panel what changed, and lets tabs rest that nobody uses. The questions and the words for the agent are in
 //! `mcp_app/browser.rs`, the channels of the panel in `commands/browser.rs`.
 
-pub mod ports;
+#[cfg(windows)]
+mod ports;
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
@@ -14,6 +15,8 @@ use std::time::{Duration, Instant, SystemTime};
 
 use parking_lot::Mutex;
 use serde_json::{Value, json};
+#[cfg(windows)]
+use tauri::Manager;
 use tokio_util::sync::CancellationToken;
 use unimux_browser::storage::Folders;
 use unimux_browser::{Action, Actor, Ask, BrowserError, Browsers, Call, Engine, Files, Heard, Level, Options, Outcome, Over, Ticket};
@@ -54,8 +57,50 @@ pub struct Parts {
 
 impl Parts {
     fn of(ctx: &Arc<AppContext>) -> Self {
-        Self { engine: None, is_locked: Arc::new(is_locked), events: ctx.events.clone() }
+        Self { engine: engine(ctx), is_locked: Arc::new(is_locked), events: ctx.events.clone() }
     }
+}
+
+/// The dev server of the window (tauri.conf.json), a process beside ours.
+#[cfg(windows)]
+const DEV_SERVER: u16 = 5174;
+
+/// The real pages. Nothing of a browser runs before the first one opens.
+#[cfg(windows)]
+fn engine(ctx: &Arc<AppContext>) -> Option<Arc<dyn Engine>> {
+    use unimux_browser::win::{Options, Ui, WinEngine};
+
+    let app = {
+        let ctx = Arc::downgrade(ctx);
+        move || ctx.upgrade()?.app().cloned()
+    };
+    let window = {
+        let app = app.clone();
+        // Asked for each page: the main window may be another one than before.
+        move || Some(app()?.get_webview_window("main")?.hwnd().ok()?.0 as isize)
+    };
+    let ui: Ui = Arc::new(move |work| {
+        // Without a window nobody waits for it: the work goes, and whoever wants its answer hears that.
+        if let Some(app) = app() {
+            _ = app.run_on_main_thread(work);
+        }
+    });
+    let dev_server = tauri::is_dev().then_some(DEV_SERVER);
+    let ports = ports::OwnPorts { others: ctx.overrides.debug_port.into_iter().chain(dev_server).collect() };
+    let options = Options::new(
+        Folders::of(&ctx.data_dir),
+        ui,
+        Arc::new(move || window().unwrap_or(0)),
+        Arc::new(ports),
+        // There is no way to the shortcuts of the window yet, so the page keeps its keys.
+        Arc::new(|_| false),
+    );
+    Some(WinEngine::new(options))
+}
+
+#[cfg(not(windows))]
+fn engine(_: &Arc<AppContext>) -> Option<Arc<dyn Engine>> {
+    None
 }
 
 /// Nobody can be at the computer.

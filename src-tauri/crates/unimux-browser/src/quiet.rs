@@ -2,6 +2,7 @@
 
 use tokio::sync::broadcast::Receiver;
 use tokio::sync::broadcast::error::RecvError;
+use tokio::sync::watch;
 use tokio::time::{Instant, sleep_until, timeout_at};
 
 use crate::cdp::CdpEvent;
@@ -19,8 +20,9 @@ impl Quiet {
         Self { requests: tab.cdp().events(), events: tab.events() }
     }
 
-    /// Until nothing new was asked for, or something waits for the user. True: it does.
-    pub async fn wait(&mut self, tab: &dyn Tab, waits: impl Fn() -> bool) -> bool {
+    /// Until nothing new was asked for, or something waits for the user. True: it does. `moved` says that this may have changed:
+    /// whoever writes it down hears of it no sooner than we do.
+    pub async fn wait(&mut self, tab: &dyn Tab, moved: &mut watch::Receiver<u64>, waits: impl Fn() -> bool) -> bool {
         let end = Instant::now() + QUIET_AT_MOST;
         let mut last = Instant::now();
         while !waits() {
@@ -31,6 +33,7 @@ impl Quiet {
             }
             tokio::select! {
                 () = sleep_until(until) => {}
+                Ok(()) = moved.changed() => {}
                 event = self.requests.recv() => match event {
                     Ok(event) if event.method == "Network.requestWillBeSent" => last = Instant::now(),
                     Ok(_) => {}
@@ -71,7 +74,8 @@ mod tests {
         let tab = engine.open_tab("t").await.unwrap();
         let fake = engine.tabs()[0].clone();
         let began = Instant::now();
-        assert!(!Quiet::of(&*tab).wait(&*tab, || false).await);
+        let (tell, mut moved) = watch::channel(0);
+        assert!(!Quiet::of(&*tab).wait(&*tab, &mut moved, || false).await);
         assert_eq!(began.elapsed(), QUIET);
 
         let mut quiet = Quiet::of(&*tab);
@@ -84,14 +88,27 @@ mod tests {
             page.page.emit("", "Network.requestWillBeSent", json!({}));
         });
         let began = Instant::now();
-        assert!(!quiet.wait(&*tab, || false).await);
+        assert!(!quiet.wait(&*tab, &mut moved, || false).await);
         assert_eq!(began.elapsed(), Duration::from_millis(1_500));
 
         // One that never ends to load, and one that always asks for more.
         fake.set(|state| state.is_loading = true);
         let began = Instant::now();
-        assert!(!Quiet::of(&*tab).wait(&*tab, || false).await);
+        assert!(!Quiet::of(&*tab).wait(&*tab, &mut moved, || false).await);
         assert_eq!(began.elapsed(), QUIET_AT_MOST);
-        assert!(Quiet::of(&*tab).wait(&*tab, || true).await);
+        assert!(Quiet::of(&*tab).wait(&*tab, &mut moved, || true).await);
+
+        // The page loads until the user answers, and that somebody waits for them is written down after the last event of the page.
+        let is_there = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let there = is_there.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            there.store(true, std::sync::atomic::Ordering::SeqCst);
+            tell.send_modify(|count| *count += 1);
+        });
+        let began = Instant::now();
+        let waits = || is_there.load(std::sync::atomic::Ordering::SeqCst);
+        assert!(Quiet::of(&*tab).wait(&*tab, &mut moved, waits).await);
+        assert_eq!(began.elapsed(), Duration::from_millis(10));
     }
 }

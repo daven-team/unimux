@@ -17,13 +17,7 @@ impl LocalPorts for OwnPorts {
     }
 }
 
-#[cfg(not(windows))]
-fn of_process(_: u32) -> Option<Vec<u16>> {
-    None
-}
-
 /// `None`: Windows does not say.
-#[cfg(windows)]
 fn of_process(process: u32) -> Option<Vec<u16>> {
     use windows::Win32::NetworkManagement::IpHelper::{MIB_TCP6ROW_OWNER_PID, MIB_TCPROW_OWNER_PID};
     use windows::Win32::Networking::WinSock::{AF_INET, AF_INET6};
@@ -36,7 +30,6 @@ fn of_process(process: u32) -> Option<Vec<u16>> {
 }
 
 /// Everybody who listens, as rows of the table of `family`.
-#[cfg(windows)]
 fn rows<Row: Copy>(family: u32) -> Option<Vec<Row>> {
     use windows::Win32::NetworkManagement::IpHelper::{GetExtendedTcpTable, TCP_TABLE_OWNER_PID_LISTENER};
 
@@ -63,7 +56,7 @@ fn rows<Row: Copy>(family: u32) -> Option<Vec<Row>> {
     None
 }
 
-#[cfg(all(test, windows))]
+#[cfg(test)]
 mod tests {
     use std::net::TcpListener;
 

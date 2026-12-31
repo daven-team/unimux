@@ -135,7 +135,10 @@
   const words = (text) => tidy(text).replace(/([a-ząćęłńóśźż])([A-Z])/g, '$1 $2').replace(/[_\-.:[\]]+/g, ' ');
   const labelsOf = (el) => {
     const labels = read(el, 'labels');
-    return labels ? [...labels].map((label) => tidy(read(label, 'innerText'))).filter(Boolean).join(' ') : '';
+    // A field may lie in its own label: what is in the field is no part of its name.
+    const inside = (label) => [...run(label, 'querySelectorAll', 'select, textarea, button')].map((one) => read(one, 'innerText')).filter(Boolean);
+    const without = (label) => inside(label).reduce((text, field) => text.replace(field, () => ' '), read(label, 'innerText') ?? '');
+    return labels ? [...labels].map((label) => tidy(without(label))).filter(Boolean).join(' ') : '';
   };
   const byIds = (el, ids) => {
     const root = run(el, 'getRootNode');

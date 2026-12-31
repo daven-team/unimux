@@ -670,8 +670,9 @@ impl Browsers {
 
     /// Waits until the page is quiet, and asks the user about what it wants meanwhile.
     async fn settle(&self, chat: &Arc<Chat>, run: &Run<'_>, page: &Page, quiet: &mut Quiet) -> Result<(), BrowserError> {
+        let mut moved = self.moved.subscribe();
         for _ in 0..MAX_TRIES {
-            quiet.wait(&*page.tab, || chat.has_waiting()).await;
+            quiet.wait(&*page.tab, &mut moved, || chat.has_waiting()).await;
             if !chat.has_waiting() {
                 break;
             }
@@ -679,7 +680,6 @@ impl Browsers {
             self.attend(chat, run).await?;
         }
         let until = Instant::now() + FILE_AT_MOST;
-        let mut moved = self.moved.subscribe();
         while chat.pages().iter().any(|page| !page.now.lock().files.is_empty()) {
             if tokio::time::timeout_at(until, moved.changed()).await.is_err() {
                 run.note("A file is still on its way.".into());

@@ -451,13 +451,17 @@ impl Browsers {
                     tab.close();
                 }
             }
-            TabEvent::Held { id, what, url, .. } => self.held(chat, page, id, what, url),
+            TabEvent::Held { id, what, url, .. } => {
+                self.held(chat, page, id, what, url);
+                self.moved.send_modify(|count| *count += 1);
+            }
             TabEvent::Download { id, url, file, size } => {
                 // Nobody asked for it, or the user did: they have a browser of their own for files.
                 if self.holder(chat).is_users() {
                     page.tab.answer_download(id, None);
                 } else {
                     page.wait_for_user(What::File { id, url, name: file, size }, MAX_WAITING);
+                    self.moved.send_modify(|count| *count += 1);
                 }
             }
             TabEvent::Downloaded { id, is_there } => {
