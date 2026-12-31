@@ -667,6 +667,12 @@ impl PtyEngine {
                     term.out.ack(n.min(usize::MAX as f64) as usize);
                 }
             }
+            // The page could not keep all of the output of a terminal it had not opened yet.
+            "replay" => {
+                if let (Some(term), Some(link)) = (inner.term(id), inner.link_of(id)) {
+                    inner.replay_to(&link, id, &term);
+                }
+            }
             "" => {}
             // sshList / sshStats: the SSH sessions (P5), answered on the page that asked.
             _ => {

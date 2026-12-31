@@ -27,6 +27,8 @@ export type Modal =
   | { kind: 'changelog' }
   /** Search across every Claude Code and Codex conversation (1.0.9). */
   | { kind: 'conversations'; restore?: boolean }
+  /** Search in the text of every terminal of the window. */
+  | { kind: 'terminalSearch' }
   /** Export of one conversation to Markdown (1.1.1); `back`: opened from the conversation search, closing returns there. */
   | { kind: 'convExport'; source: ConvExportSource; back?: 'conversations' }
   | { kind: 'search'; projectId: string }

@@ -258,6 +258,8 @@ export interface Settings {
   trustedLinkHosts?: string[];
   /** Lines of history each terminal keeps (one of SCROLLBACK_CHOICES, shared/terminalLimits.ts). */
   scrollbackLines: number;
+  /** 1.3.1: text selected with the mouse in a terminal is copied at once; only `false` turns it off. */
+  copyOnSelect?: boolean;
   /** Colour theme of SSH terminals (Settings > SSH); a host may choose its own (shared/sshThemes.ts). */
   sshTheme: SshThemeId;
   /** Command suggestions in SSH terminals and the host command history behind them; only `false` turns them off. */

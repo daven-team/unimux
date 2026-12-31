@@ -12,6 +12,7 @@ import { noteThreadOnDesk } from './agent/threadIndex';
 import { initAgentPrompt } from './agentPrompt';
 import { followCells, knownStatuses } from './statusFollow';
 import { initWaitTracking, revealCell } from './waiting';
+import { trackUsedCells } from './previousCell';
 import { initTurnTracking } from './turnTimer';
 import { initOpenFromOs } from './openFromOs';
 import { initNotices, showNotices } from './notices';
@@ -133,11 +134,13 @@ async function bootSteps(): Promise<void> {
 /** The size of the scrollback applies to every terminal, the open ones included, and so does the size of the text. */
 function followScrollback(): void {
   terminals.setScrollback(getS().settings.scrollbackLines);
+  terminals.setCopyOnSelect(getS().settings.copyOnSelect !== false);
   if (scrollbackFollowed) return;
   scrollbackFollowed = true;
   followFontSize();
   useStore.subscribe((st, prev) => {
     if (st.s.settings.scrollbackLines !== prev.s.settings.scrollbackLines) terminals.setScrollback(st.s.settings.scrollbackLines);
+    if (st.s.settings.copyOnSelect !== prev.s.settings.copyOnSelect) terminals.setCopyOnSelect(st.s.settings.copyOnSelect !== false);
   });
 }
 let scrollbackFollowed = false;
@@ -296,6 +299,7 @@ async function bootRest(mcpInfo: Awaited<ReturnType<typeof window.mc.getMcpInfo>
   bootStep(initAgentPrompt);
   // 1.0.9: what the cells wait for (the "Czeka na Ciebie" list), this window's and the detached windows'.
   bootStep(initWaitTracking);
+  bootStep(trackUsedCells);
   bootStep(initTurnTracking);
 }
 

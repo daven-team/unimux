@@ -8,6 +8,7 @@ import { changeCellProfile, removeCell, renameCell, restartCell, setCellColor, t
 import { agentChoices, cellAgents, type CellAgent } from '../catalog/agentCells';
 import { profileOptionLabel } from '../cliUi';
 import { exportCellConversation } from '../convExport';
+import { copyLastOutput } from '../terminals/terminalActions';
 import { featureOn } from '../features';
 import { tr } from '../i18n';
 import { openQueue } from '../promptQueue';
@@ -115,6 +116,7 @@ function moreItems(cell: Cell, isAgent: boolean, onReset: () => void): MenuItem[
       // Nothing to export before the first turn.
       { id: 'export', label: tr('Eksportuj rozmowę…'), disabled: !cell.session, onSelect: () => exportCellConversation(cell.id) },
     ] : []),
+    ...(isAgent || isShell ? [{ id: 'copy-last', label: isAgent ? tr('Kopiuj ostatnią odpowiedź') : tr('Kopiuj wynik ostatniego polecenia'), shortcut: shortcutText('terminal.copyLast') || undefined, onSelect: () => void copyLastOutput(cell.id) }] : []),
     { id: 'reset-terminal', label: tr('Zresetuj terminal'), onSelect: () => { terminals.resetInput(cell.id); onReset(); toast(tr('Terminal zresetowany - historia została zachowana.')); } },
     ...(isShell ? [{ id: 'paths', label: tr('Wstawianie ścieżek'), submenu: pathModeItems(cell) }] : []),
   ];

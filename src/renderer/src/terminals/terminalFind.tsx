@@ -2,22 +2,33 @@
 // the cell, the matches painted with xterm decorations, the current one scrolled into view. New output searches again a
 // moment later and keeps the current match. Escape gives the keyboard back to the terminal.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { IDecoration, IMarker, Terminal } from '@xterm/xterm';
+import type { IDecoration, IMarker } from '@xterm/xterm';
 import { create } from 'zustand';
 import { stepMatch } from '../../../shared/findText';
-import { findInTerminal, terminalScrollFor, terminalStartMatch, type TerminalFindResult, type TerminalRow } from '../../../shared/terminalFind';
+import { findInTerminal, terminalScrollFor, terminalStartMatch, type TerminalFindResult } from '../../../shared/terminalFind';
 import { FindWidget, type FindToggles } from '../components/FindWidget';
 import { useI18n } from '../i18n';
 import { matchesShortcut } from '../shortcuts';
 import { useTheme } from '../theme/theme';
 import { themeColors } from '../theme/themeColors';
+import { readRows } from './bufferRows';
 import { terminals } from './TerminalManager';
 
-/** Open widgets: cell id -> a counter bumped by every Ctrl+Shift+F (moves the keyboard back into the field). */
-const useFindStore = create<Record<string, number>>(() => ({}));
+interface OpenFind {
+  /** Bumped by every Ctrl+Shift+F: moves the keyboard back into the field. */
+  focus: number;
+  /** A find opened with words of its own (from the search in all terminals) starts anew. */
+  start: number;
+  query?: string;
+}
+/** Open widgets by cell id. */
+const useFindStore = create<Record<string, OpenFind>>(() => ({}));
 
-export function openTerminalFind(cellId: string): void {
-  useFindStore.setState((open) => ({ [cellId]: (open[cellId] ?? 0) + 1 }));
+export function openTerminalFind(cellId: string, query?: string): void {
+  useFindStore.setState((open) => {
+    const { focus = 0, start = 0, query: before } = open[cellId] ?? {};
+    return { [cellId]: query === undefined ? { focus: focus + 1, start, query: before } : { focus: focus + 1, start: start + 1, query } };
+  });
 }
 
 function closeTerminalFind(cellId: string): void {
@@ -33,52 +44,18 @@ export function focusedTerminalCell(): string | null {
 /** Output keeps coming while the widget is open (an agent at work): search again at most this often. */
 const RESEARCH_MS = 400;
 
-/** The rows of the active buffer as text, with the cell of each character where a character is not one cell wide. */
-function readRows(term: Terminal): TerminalRow[] {
-  const buffer = term.buffer.active;
-  const rows: TerminalRow[] = new Array(buffer.length);
-  const cell = buffer.getNullCell();
-  for (let y = 0; y < buffer.length; y++) {
-    const line = buffer.getLine(y);
-    if (!line) { rows[y] = { text: '', wrapped: false }; continue; }
-    const continued = buffer.getLine(y + 1)?.isWrapped === true;
-    const text = line.translateToString(!continued);
-    if (!/[^\x20-\x7e]/.test(text)) { rows[y] = { text, wrapped: line.isWrapped }; continue; }
-    // Wide (CJK, emoji) or combined characters: map every UTF-16 unit to the column of its cell.
-    let chars = '';
-    const columns: number[] = [];
-    const ends: number[] = [];
-    for (let x = 0; x < line.length; x++) {
-      if (!line.getCell(x, cell)) break;
-      const width = cell.getWidth();
-      if (width === 0) continue;
-      const value = cell.getChars() || ' ';
-      for (let i = 0; i < value.length; i++) { columns.push(x); ends.push(x + width); }
-      chars += value;
-    }
-    if (!continued) {
-      let keep = chars.length;
-      while (keep > 0 && chars[keep - 1] === ' ') keep--;
-      chars = chars.slice(0, keep);
-      columns.length = keep;
-    }
-    columns.push(chars.length ? ends[chars.length - 1] : 0);
-    rows[y] = { text: chars, wrapped: line.isWrapped, columns };
-  }
-  return rows;
-}
-
 const EMPTY: TerminalFindResult = { matches: [], invalid: false, capped: false };
 
 export function TerminalFind({ cellId }: { cellId: string }) {
-  const focus = useFindStore((open) => open[cellId]);
-  return focus ? <TerminalFindBox cellId={cellId} focus={focus} /> : null;
+  const open = useFindStore((all) => all[cellId]);
+  return open ? <TerminalFindBox key={open.start} cellId={cellId} focus={open.focus} given={open.query} /> : null;
 }
 
-function TerminalFindBox({ cellId, focus }: { cellId: string; focus: number }) {
+function TerminalFindBox({ cellId, focus, given }: { cellId: string; focus: number; given?: string }) {
   const { tr } = useI18n();
   const theme = useTheme();
   const [query, setQuery] = useState(() => {
+    if (given !== undefined) return given;
     const selected = terminals.xterm(cellId)?.getSelection() ?? '';
     return selected.length <= 200 && !/[\r\n]/.test(selected) ? selected : '';
   });

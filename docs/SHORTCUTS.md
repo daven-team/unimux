@@ -29,6 +29,7 @@ These are the defaults. Every one of them can be changed, disabled or restored i
 | `Ctrl+Shift+D` | Add a prompt to the queue of the focused agent cell |
 | `Ctrl+Alt+PageDown` / `Ctrl+Alt+PageUp` | Next / previous cell that waits for you (also from a detached window) |
 | `Ctrl+Shift+F` | Find in the terminal of the focused cell |
+| no key by default | Search in every terminal, go back to the previous cell, copy the last answer or command output, scroll to the previous / next command: in the palette, and Settings gives each of them a key |
 | `Ctrl+Wheel` | Zoom a single cell |
 
 Plain `Ctrl+T`, `Ctrl+B` and `Ctrl+W` in terminals are left alone on purpose: Claude Code and Codex use them.

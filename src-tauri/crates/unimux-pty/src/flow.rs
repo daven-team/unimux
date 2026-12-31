@@ -7,6 +7,8 @@
 
 use std::collections::VecDeque;
 
+use crate::modes::TerminalModes;
+
 /// Bytes of recent output kept per terminal to replay into a reloaded renderer (1.1.4: PTY_REPLAY_CHARS, 512 Ki chars).
 pub const PTY_REPLAY_BYTES: usize = 512 * 1024;
 /// Size changes a tail remembers at most (a window drag resizes many times, mostly with little output in between).
@@ -59,11 +61,13 @@ pub struct TailBuffer {
     /// Bytes ever pushed: the absolute position of the tail's end.
     total: u64,
     sizes: Vec<SizeMark>,
+    /// What the dropped bytes left switched on.
+    modes: TerminalModes,
 }
 
 impl TailBuffer {
     pub fn new(limit: usize) -> Self {
-        Self { limit, buf: VecDeque::new(), total: 0, sizes: Vec::new() }
+        Self { limit, buf: VecDeque::new(), total: 0, sizes: Vec::new(), modes: TerminalModes::default() }
     }
 
     /// The terminal has `cols` x `rows` from now on: what follows was written at that size.
@@ -105,11 +109,12 @@ impl TailBuffer {
         }
         self.total += data.len() as u64;
         let data = if data.len() >= self.limit {
-            self.buf.clear();
-            &data[data.len() - self.limit..]
+            self.drop_oldest(self.buf.len());
+            let (dropped, kept) = data.split_at(data.len() - self.limit);
+            self.modes.feed(dropped);
+            kept
         } else {
-            let over = (self.buf.len() + data.len()).saturating_sub(self.limit);
-            self.buf.drain(..over);
+            self.drop_oldest((self.buf.len() + data.len()).saturating_sub(self.limit));
             data
         };
         let need = self.buf.len() + data.len();
@@ -122,6 +127,13 @@ impl TailBuffer {
         if self.sizes.len() > 1 {
             self.prune_sizes();
         }
+    }
+
+    fn drop_oldest(&mut self, count: usize) {
+        let (head, tail) = self.buf.as_slices();
+        self.modes.feed(&head[..count.min(head.len())]);
+        self.modes.feed(&tail[..count.saturating_sub(head.len())]);
+        self.buf.drain(..count);
     }
 
     /// The newest bytes (at most `limit`), starting at a UTF-8 character: up to 3 continuation bytes at the cut are left
@@ -144,13 +156,20 @@ impl TailBuffer {
         out
     }
 
-    /// The tail with the sizes it was written at, as byte offsets into it (the first one at 0 when a size is known).
+    /// The tail with the sizes it was written at, as byte offsets into it (the first one at 0 when a size is known). In front
+    /// of it stands what the dropped output left switched on (see [`TerminalModes`]).
     pub fn replay(&self) -> (Vec<u8>, Vec<ReplaySize>) {
-        let data = self.bytes();
-        let start = self.total - data.len() as u64;
+        let kept = self.bytes();
+        let start = self.total - kept.len() as u64;
+        let mut data = self.modes.restore();
+        let restored = data.len();
+        data.extend_from_slice(&kept);
         let mut sizes: Vec<ReplaySize> = Vec::new();
         for s in &self.sizes {
-            let at = s.pos.saturating_sub(start) as usize;
+            let at = match s.pos.saturating_sub(start) as usize {
+                0 => 0,
+                at => restored + at,
+            };
             if sizes.last().is_some_and(|l| l.at == at) {
                 sizes.pop();
             }
@@ -360,6 +379,34 @@ mod tests {
             }
             assert!(buf.buf.capacity() <= limit, "limit {limit}, piece {piece}: capacity {}", buf.buf.capacity());
             assert_eq!(buf.buf.len(), limit);
+        }
+    }
+
+    #[test]
+    fn a_replay_starts_with_the_modes_of_the_output_that_was_dropped() {
+        let start = b"\x1b[?1049h\x1b[?1003h\x1b[?1006h";
+        // Everything is still there: nothing is added.
+        let mut whole = TailBuffer::new(1000);
+        whole.push(start);
+        assert_eq!(whole.replay().0, start);
+        // In small pieces, and in one piece larger than the limit.
+        for piece in [7usize, 5000] {
+            let mut buf = TailBuffer::new(100);
+            buf.size(80, 24);
+            buf.push(start);
+            for _ in 0..5000 / piece + 1 {
+                buf.push(&vec![b'x'; piece]);
+            }
+            buf.size(90, 30);
+            buf.push(b"end");
+            let (data, sizes) = buf.replay();
+            let expected = [&start[..], &[b'x'; 97][..], b"end"].concat();
+            assert_eq!(data, expected, "pieces of {piece}");
+            assert_eq!(
+                sizes,
+                [ReplaySize { at: 0, cols: 80, rows: 24 }, ReplaySize { at: start.len() + 97, cols: 90, rows: 30 }]
+            );
+            assert_eq!(buf.bytes().len(), 100, "the tail itself stays as it was");
         }
     }
 

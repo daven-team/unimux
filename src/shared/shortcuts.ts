@@ -253,6 +253,12 @@ export const SHORTCUTS = [
     id: 'terminal.zoom', label: 'Powiększ lub pomniejsz czcionkę komórki', group: 'terminal', scope: 'terminal-passthrough', default: null, rebindable: false,
     fixedText: 'Mod+Wheel', reason: 'To kółko myszy z przytrzymanym klawiszem, a nie skrót klawiszowy.',
   },
+  // 1.3.1: no keys of their own; the palette has them, and Settings gives them one.
+  { id: 'terminals.search', label: 'Szukaj we wszystkich terminalach', group: 'terminal', scope: 'global', default: null, rebindable: true },
+  { id: 'cell.previous', label: 'Wróć do poprzedniej komórki', group: 'grid', scope: 'global', default: null, rebindable: true },
+  { id: 'terminal.copyLast', label: 'Kopiuj ostatnią odpowiedź lub wynik polecenia', group: 'terminal', scope: 'cell', default: null, rebindable: true, terminalOnly: true },
+  { id: 'terminal.prevCommand', label: 'Przewiń do poprzedniego polecenia', group: 'terminal', scope: 'cell', default: null, rebindable: true, terminalOnly: true },
+  { id: 'terminal.nextCommand', label: 'Przewiń do następnego polecenia', group: 'terminal', scope: 'cell', default: null, rebindable: true, terminalOnly: true },
   // 1.3.0: the Agent / CLI mode switch of the title bar (shell/appModeActions.ts); last, and its default gives way to a user's key (resolveShortcuts).
   { id: 'mode.toggle', label: 'Przełącz tryb Agent / CLI', group: 'general', scope: 'global', default: 'Mod+Shift+A', rebindable: true, feature: 'agentMode' },
   // Fixed: 1.2.8 would drop a key of the user. It gives way to a user's key on another action too.
