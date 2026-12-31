@@ -205,6 +205,8 @@ impl Page {
     }
 
     pub async fn click(&self, css: &str) {
+        // Before a page was drawn the browser throws clicks away.
+        self.run("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(1))))").await;
         let at = format!(
             "(() => {{ const at = document.querySelector({css:?}).getBoundingClientRect(); return [at.x + at.width / 2, at.y + at.height / 2]; }})()"
         );
