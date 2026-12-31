@@ -216,7 +216,7 @@ class Check extends DowngradeCheck {
     await this.quit('A');
 
     this.addThreadFields();
-    this.state = this.saved();
+    ({ newer: this.copy, ...this.state } = this.saved()); // the app has the copy in the file only
     this.inventory = inventory(this.state);
     this.files = filesOf(this.dataDir, FILES_OF_1_2_8);
     // What the rest of the check is about is really there.
