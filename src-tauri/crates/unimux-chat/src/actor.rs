@@ -152,6 +152,11 @@ pub(crate) enum Cmd {
         items: Vec<QueuedMessage>,
         reply: Reply<Result<(), ChatError>>,
     },
+    /// The message waits in the queue until a session is free ([`crate::thread::WhenFull::Wait`]).
+    HoldForPlace {
+        input: UserInput,
+        reply: Reply<()>,
+    },
     /// The user wants the queued message `id` to go out before the others, into the running turn when that is possible.
     SendQueued {
         id: String,
@@ -1176,6 +1181,16 @@ impl Actor {
                 self.change_queue(items);
                 let _ = reply.send(Ok(()));
             }
+            Cmd::HoldForPlace { input, reply } => {
+                // A session may have begun just now: the message goes on with it.
+                if self.adapter.is_none() {
+                    self.pump = false;
+                    self.shared.wait_for_place(&self.thread);
+                }
+                self.name_after(&input.text);
+                self.enqueue(input, TurnOrigin::User);
+                let _ = reply.send(());
+            }
             Cmd::SendQueued { id, before, reply } => {
                 self.sent_by_user(&id, before);
                 self.on_send_queued(&id, false, reply).await;
@@ -2187,7 +2202,12 @@ impl Actor {
         if self.turn.is_some() || matches!(self.phase, Phase::Searching { .. } | Phase::Starting { .. }) {
             return;
         }
-        let Some(before) = self.shared.index.get(&self.thread).map(|t| t.standstill) else { return };
+        let Some(known) = self.shared.index.get(&self.thread) else { return };
+        if known.waits_for_place && !self.queue.is_empty() {
+            return;
+        }
+        self.shared.has_place(&self.thread);
+        let before = known.standstill;
         if matches!(before, Some(Standstill::CutOff | Standstill::Limit)) {
             return;
         }

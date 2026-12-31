@@ -1,0 +1,18 @@
+/* The page of all threads (ThreadsPage.tsx): the field of the chat, and under it rows like those of the list of agents. */
+.threads-page .list-row { --avatar-ground: var(--surface-page); }
+.threads-box { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+.threads-box .chat-dock { --chat-side: 0px; max-width: none; padding: 0; }
+/* The words have a line of their own over the buttons. */
+.threads-box .chat-composer__row { flex-wrap: wrap; }
+.threads-box .chat-composer__text { flex: 1 0 100%; order: -1; box-sizing: border-box; padding: 0 var(--space-4); }
+.threads-box .chat-composer__row > :first-child { margin-right: auto; }
+.threads-box__chips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; }
+.threads-box__agent { min-width: 0; max-width: 100%; }
+.threads-box__who { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
+.threads-box__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.threads-box__project { color: var(--text-secondary); font-size: var(--text-sm); }
+.threads-box__given { display: flex; align-items: center; gap: var(--space-4); min-height: var(--control-h-sm); color: var(--text-secondary); }
+.threads-box__told { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.threads-page__part { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.threads-page__name { margin: 0; color: var(--text-secondary); font-size: var(--text-sm); font-weight: var(--weight-medium); }
+.threads-page__more { align-self: flex-start; }

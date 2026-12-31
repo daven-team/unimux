@@ -3,6 +3,7 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { editLibraryItem, findLibraryItem, removeLibraryItem, type LibraryItem } from '../src/shared/library';
 import type { AppState, Snippet } from '../src/shared/types';
+import { loadInOrder } from './helpers/load';
 
 vi.mock('../src/renderer/src/features', () => ({ featureOn: (id: string) => id === 'library', useFeature: (id: string) => id === 'library' }));
 vi.mock('../src/renderer/src/terminals/TerminalManager', () => ({ terminals: { xterm: () => null, paste: vi.fn() } }));
@@ -44,7 +45,7 @@ beforeAll(async () => {
     '../src/renderer/src/store', '../src/renderer/src/library/libraryMenu', '../src/renderer/src/files',
     '../src/renderer/src/library/libraryUi', '../src/renderer/src/library/chatTarget', '../src/renderer/src/notesUi',
   ];
-  [store, menu, files, libraryUi, chatTarget] = await Promise.all(paths.map((p) => import(/* @vite-ignore */ p)));
+  [store, menu, files, libraryUi, chatTarget] = await loadInOrder((p) => import(/* @vite-ignore */ p), paths);
   const editorPath = '../src/renderer/src/library/LibraryEditor';
   editorMod = await import(/* @vite-ignore */ editorPath);
   const toastPath = '../src/renderer/src/ui/Toast';

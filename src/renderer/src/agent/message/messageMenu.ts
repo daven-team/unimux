@@ -16,9 +16,9 @@ import { chatWire } from '../wire';
 import { changeMark, markOf } from './marks';
 import { REACTION_LOOKS } from './reactions';
 
-type Tr = (key: MessageKey, params?: MessageParams) => string;
+export type Tr = (key: MessageKey, params?: MessageParams) => string;
 
-interface Message { threadId: string; itemId: string; entry: Entry }
+export interface Message { threadId: string; itemId: string; entry: Entry }
 
 /** Whether it was done; the user hears why not. */
 async function tell(call: () => ReturnType<typeof window.mc.chat.markUnread>): Promise<boolean> {

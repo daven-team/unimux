@@ -14,14 +14,18 @@ import { useAccountActions } from '../shell/usageActions';
 import { getS, toast, useStore } from '../store';
 import { confirmTerminalLink } from '../terminalLinks';
 import { openAside } from './aside/openAside';
-import { branchThread, openDraft, openThread, useSeenThreadId } from './agentUi';
+import { archiveThreads, branchThread, openDraft, openThread, useSeenThreadId } from './agentUi';
 import { setChatHost } from './chatHost';
 import { withFirstSteps } from './firstSend';
 import { withFolderTrust } from './folderTrust';
 import { openMediaViewer } from './MediaViewer';
+import { MessageMarks } from './message/MessageMarks';
+import { messageItems } from './message/messageMenu';
+import { useRevealed } from './message/reveal';
 import { ProjectChip } from './ProjectChip';
 import { lastFacts, readFacts, readFiles } from './projectFacts';
 import { onSignIn } from './providerNews';
+import { ReadMark } from './voice/ReadMark';
 import { endTalk, startTalk } from './voice/talk';
 import { VoiceBarPlace } from './voice/VoiceBarPlace';
 
@@ -63,6 +67,7 @@ setChatHost({
   isSmall: false,
   openThread,
   openDraft,
+  archive: (threadId) => archiveThreads([threadId]),
   branchThread,
   openFile: openLocalFile,
   openLink: confirmTerminalLink,
@@ -80,6 +85,10 @@ setChatHost({
   withFolderTrust,
   Project: ProjectChip,
   openAside,
+  messageItems,
+  MessageMarks,
+  ReadMark,
+  useRevealed,
   startTalk,
   endTalk,
   TalkPlace: VoiceBarPlace,

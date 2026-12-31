@@ -203,7 +203,7 @@ async function main() {
     const free = await page.evaluate(`[...document.querySelectorAll(${js(`${tidStart('approval-card-')} button, ${tid('chat-composer')}`)})].filter((el) => el.checkVisibility()).map((el) => { const r = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); })`);
     expect(free.length > 1 && free.every(Boolean), `the question and the message field are free under the page ${js(free)}`);
     await size(SIZES[0]);
-    await ui.click(tid('titlebar-settings'));
+    await ui.click(tid('rail-settings'));
     await sleep(600);
     await page.evaluate(`[...document.querySelectorAll('[role="tab"]')].find((el) => el.textContent === 'Działanie aplikacji').click(), true`);
     await sleep(900);

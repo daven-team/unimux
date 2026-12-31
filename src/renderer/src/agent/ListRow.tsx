@@ -47,6 +47,8 @@ export interface ListRowProps extends Pick<HTMLAttributes<HTMLDivElement>, 'aria
   onClick: (e: { currentTarget: HTMLElement }) => void;
   onKeyDown?: (e: KeyboardEvent<HTMLElement>) => void;
   onNewChat?: () => void;
+  /** What that button begins; without it a chat. */
+  newLabel?: string;
   ref?: Ref<HTMLDivElement>;
 }
 
@@ -66,7 +68,7 @@ export function useKeepFocus(): Ref<HTMLDivElement> & { current: HTMLDivElement 
   return row;
 }
 
-export function ListRow({ testId, media, name, nameField, fold, mark, about, line, at = 0, now, asks = false, unread = 0, isWorking = false, hasWorkingFace = false, isUnseen = false, signs, action, selected, className, onClick, onNewChat, ...rest }: ListRowProps) {
+export function ListRow({ testId, media, name, nameField, fold, mark, about, line, at = 0, now, asks = false, unread = 0, isWorking = false, hasWorkingFace = false, isUnseen = false, signs, action, selected, className, onClick, onNewChat, newLabel, ...rest }: ListRowProps) {
   const { tr, language } = useI18n();
   const row = useKeepFocus();
   const isWorkInFace = useFacesMove() && isWorking && hasWorkingFace;
@@ -102,7 +104,7 @@ export function ListRow({ testId, media, name, nameField, fold, mark, about, lin
         </span>
       ) : undefined}
       // The same as in the menu of the row, which the keyboard opens: a button of every row would be a stop of its own.
-      actions={onNewChat && <span aria-hidden="true"><IconButton icon="compose" size="sm" label={tr('Nowy czat')} tabIndex={-1} testId={`${testId}-plus`} onClick={onNewChat} /></span>}
+      actions={onNewChat && <span aria-hidden="true"><IconButton icon="compose" size="sm" label={newLabel ?? tr('Nowy czat')} tabIndex={-1} testId={`${testId}-plus`} onClick={onNewChat} /></span>}
       selected={selected}
       onClick={onClick}
     />

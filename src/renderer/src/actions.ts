@@ -3,16 +3,18 @@ import { fileName } from './agent/chatText';
 import type { MessageKey } from '../../shared/i18n';
 import { errorText, tr } from './i18n';
 // High-level user actions: they combine state transitions with pty/terminal side effects.
-import type { GridLayout } from '../../shared/layout';
+import type { Area, GridLayout } from '../../shared/layout';
 import { relativeInside } from '../../shared/pathDrop';
 import { normalizeProjectPath } from '../../shared/platform';
 import { layoutForCount, readingOrder } from '../../shared/layout';
+import { spotlightAreas } from '../../shared/spotlight';
 import { CELL_HEAD_HEIGHT, cellBodyBox, chooseGridSize, type Size } from '../../shared/cellBox';
 import { cellGapOf } from './appearance';
 import {
   activeProject, activeTab, addCell, addProject, addTab, cellCwd, cellWorktreeUse, closeTab as closeTabState, ensureShellProfile, findCell, getProfile, nextTabName,
   removeCell as removeCellState, removeProject as removeProjectState, restoreTab, setActiveProject, setActiveTab, focusGrid,
   swapCells as swapCellsState, uid, updateCell, updateSettings,
+  cleanCellNote, MAX_CELL_NOTE,
 } from '../../shared/state';
 import { canSwapCells, neighborSlot } from '../../shared/gridDrag';
 import { isCliId, missingCli, profileAvailable, type CliStatusMap } from '../../shared/cliStatus';
@@ -808,7 +810,7 @@ export function moveFocus(dx: number, dy: number): void {
   const tab = activeTab(activeProject(getS()));
   if (!tab) return;
   const idx = Math.max(0, tab.cells.findIndex((c) => c.id === getUi().focusedCellId));
-  const best = neighborSlot(tab.layout.areas, idx, dx, dy);
+  const best = neighborSlot(drawnAreas(tab), idx, dx, dy);
   if (best >= 0 && tab.cells[best]) focusCell(tab.cells[best].id);
 }
 
@@ -836,10 +838,35 @@ export function swapCellSlots(a: string, b: string): void {
 export function moveCellBy(dx: number, dy: number): void {
   const tab = activeTab(activeProject(getS()));
   const id = getUi().focusedCellId;
-  if (!tab || !id || getUi().maximizedCellId) return;
+  if (!tab || !id || getUi().maximizedCellId || tab.cells.some((c) => isSpotlit(c.id))) return;
   const idx = tab.cells.findIndex((c) => c.id === id);
   const to = idx < 0 ? -1 : neighborSlot(tab.layout.areas, idx, dx, dy);
   if (to >= 0 && tab.cells[to]) swapCellSlots(id, tab.cells[to].id);
+}
+
+/** 1.3.1: whether the grid in front is drawn with this cell large and the rest beside it. */
+export const isSpotlit = (cellId: string): boolean => getUi().spotlightCellId === cellId;
+
+/** The areas of a grid as they are drawn: the arrows go to the cell that is seen there. */
+const drawnAreas = (tab: Tab): Area[] => {
+  const large = tab.cells.findIndex((c) => isSpotlit(c.id));
+  return large < 0 ? tab.layout.areas : spotlightAreas(tab.layout, large);
+};
+
+/** One cell large, the rest narrow beside it; the same again gives the grid back, and another cell takes the place of the large one. */
+export function toggleSpotlight(cellId?: string): void {
+  const id = cellId ?? getUi().focusedCellId;
+  if (!id || (findCell(getS(), id)?.tab.cells.length ?? 0) < 2) return;
+  setUi((ui) => ({ spotlightCellId: ui.spotlightCellId === id ? null : id, maximizedCellId: null, focusedCellId: id }));
+  requestAnimationFrame(() => focusTerminal(id));
+}
+
+/** The one line the user has about a cell; an empty one removes it. */
+export async function editCellNote(cellId: string): Promise<void> {
+  const cell = findCell(getS(), cellId)?.cell;
+  if (!cell) return;
+  const text = await askText(tr('Opis komórki'), cell.note ?? '', tr('Do czego służy ta komórka?'));
+  if (text !== null) update((s) => updateCell(s, cellId, { note: cleanCellNote(text.replace(/\s+/g, ' ').trim().slice(0, MAX_CELL_NOTE)) }));
 }
 
 export function toggleMaximize(cellId?: string): void {
@@ -1164,6 +1191,9 @@ function confirmLines(texts: Set<string>): Promise<boolean> {
     cautious: true,
   });
 }
+
+/** Puts a text into a cell without sending it. */
+export const pasteIntoCell = (cellId: string, text: string): void => void deliverSnippet([cellId], () => text, false);
 
 async function deliverSnippet(ids: string[], textFor: (cellId: string) => string, autoSend: boolean): Promise<void> {
   // Cells that never started have no agent to receive the text yet (it would hit the bare shell

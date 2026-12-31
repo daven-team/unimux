@@ -15,7 +15,8 @@ export type IconButtonProps = CommonProps & NativeButtonProps & {
   /** Required: the accessible name and the tooltip (TooltipHost turns the title into the styled bubble). */
   label: string;
   size?: IconButtonSize;
-  variant?: 'ghost' | 'secondary' | 'danger';
+  /** `primary`: the round one that makes something, one in a view. */
+  variant?: 'ghost' | 'secondary' | 'danger' | 'primary';
   /** A toggle button: renders aria-pressed and the pressed look. */
   pressed?: boolean;
   /** For a refresh button: its arrow turns while true (the same mark as RefreshIcon). Leave it out for other buttons. */
@@ -25,7 +26,7 @@ export type IconButtonProps = CommonProps & NativeButtonProps & {
   ref?: Ref<HTMLButtonElement>;
 };
 
-/** A square button with one icon; `label` names it for screen readers and shows as its tooltip. */
+/** A button with one icon, square but for the round primary one; `label` names it for screen readers and shows as its tooltip. */
 export function IconButton({ icon: drawn, label, size = 'md', variant = 'ghost', pressed, spinning, disabled = false, onClick, testId, className, ref, ...rest }: IconButtonProps) {
   const icon = typeof drawn === 'string' ? <Icon name={drawn} size={ICON_SIZE[size]} /> : drawn;
   return (

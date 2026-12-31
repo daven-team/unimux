@@ -16,6 +16,8 @@ use super::view::ButtonKind;
 const LINES: usize = 6;
 /// The lines of one that is only shown.
 const SHORT: usize = 4;
+/// The signs of a finished answer: three lines.
+const ANSWER: usize = 150;
 /// The most choices of a question.
 const CHOICES: usize = 4;
 /// Signs in a line: of a command, whose signs are all as wide, and of a text, counted with its widest letters in mind.
@@ -73,6 +75,12 @@ impl Drawn {
         let masked = mask(text.trim());
         let (text, cut) = shortened(&visible(&masked), if mono { CODE_LINE } else { TEXT_LINE }, SHORT);
         Drawn { lead, text, mono, cut, note: None, choices: vec![show(say)] }
+    }
+
+    /// The last words of a finished answer, with the way to answer them.
+    pub fn answer(say: Say, text: &str) -> Self {
+        let reply = Choice { label: say("Odpowiedz", &[]), ..show(say) };
+        Drawn { text: one_line(text, ANSWER), choices: vec![reply], ..Drawn::default() }
     }
 
     #[cfg(test)]

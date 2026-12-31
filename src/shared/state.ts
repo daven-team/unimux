@@ -556,6 +556,13 @@ export function repairTab<T extends Tab>(raw: unknown): T | null {
   return { ...raw, name: typeof raw.name === 'string' ? raw.name : '', cells, layout } as unknown as T;
 }
 
+export const MAX_CELL_NOTE = 200;
+/** One line of the user about a cell; undefined when there is none. */
+export const cleanCellNote = (raw: unknown): string | undefined => {
+  const note = typeof raw === 'string' ? raw.trim() : '';
+  return note && note.length <= MAX_CELL_NOTE ? note : undefined;
+};
+
 /** Basic shape check for data loaded from disk; fills in fields added in later versions. */
 export function normalizeState(raw: unknown, platform: AppPlatform = 'win32'): AppState | null {
   if (!raw || typeof raw !== 'object') return null;
@@ -568,14 +575,15 @@ export function normalizeState(raw: unknown, platform: AppPlatform = 'win32'): A
   // A cell's path format override survives only as one of the known values; an SSH reference only as { hostId: string }.
   const cleanCells = (cells: Cell[]) => remapCells(cells).map((c) => {
     // `shell` names the shell of a running terminal: after a restart of the app nothing runs yet.
-    const { pathMode: raw, ssh, shell: _shell, promptQueue: rawQueue, dir: rawDir, ...rest } = c;
+    const { pathMode: raw, ssh, shell: _shell, promptQueue: rawQueue, dir: rawDir, note: rawNote, ...rest } = c;
     const pathMode = normalizePathMode(raw);
     // 1.1.1: the folder a cell starts in survives only as an absolute path.
     const dir = normalizeCellDir(rawDir);
+    const note = cleanCellNote(rawNote);
     const ref = normalizeSshCellRef(ssh);
     // 1.0.9: queued prompts survive a restart, paused: what the user wrote is not sent by itself right after a launch.
     const promptQueue = normalizePromptQueue(rawQueue, true);
-    return { ...rest, ...(pathMode ? { pathMode } : {}), ...(ref ? { ssh: ref } : {}), ...(promptQueue ? { promptQueue } : {}), ...(dir ? { dir } : {}) };
+    return { ...rest, ...(pathMode ? { pathMode } : {}), ...(ref ? { ssh: ref } : {}), ...(promptQueue ? { promptQueue } : {}), ...(dir ? { dir } : {}), ...(note ? { note } : {}) };
   });
   const profiles = (Array.isArray(r.profiles) && r.profiles.length ? r.profiles : d.profiles).filter((p) => !(p.id in RETIRED_PROFILES));
   // 1.3.0 Library: snippet ids unique across both arrays (new ids drawn before the grid id repair below, as the Rust port

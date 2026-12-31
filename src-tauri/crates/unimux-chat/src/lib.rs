@@ -26,6 +26,7 @@ pub mod ids;
 pub mod jsonrpc;
 #[cfg(test)]
 mod made_agent_tests;
+pub mod mains;
 pub mod marks;
 pub mod mcp_inject;
 pub mod media;

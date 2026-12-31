@@ -44,6 +44,7 @@ use crate::handoff::{
 };
 use crate::hosts::HostPools;
 use crate::ids::{ItemId, RequestId, ThreadId, TurnId};
+use crate::mains::main_chat_in;
 use crate::media::{MediaOwner, MediaPlace, MediaStore, Roots, ShowFolders, ShowPlace};
 use crate::models::{ModelBook, ModelsListener, ModelsOf, SavedModels, Start};
 use crate::notices;
@@ -62,7 +63,7 @@ use crate::store::{
 use crate::talk::{Talk, message_id};
 use crate::thread::{
     AgentLaunchSpec, AppAsk, ChatThread, DueWorktree, LastMessage, ModelChoice, ModelInfo, ModelList, PersistedEvent,
-    StartThreadRequest, ThreadFilter, ThreadPage, ThreadSpawn, ThreadStatus, WorktreeRef,
+    StartPlace as Place, StartThreadRequest, ThreadFilter, ThreadPage, ThreadSpawn, ThreadStatus, WhenFull, WorktreeRef,
 };
 use crate::thread_rules::{
     MAX_OPEN_AGENT_STARTED, MAX_OPEN_PER_AGENT, ThreadFacts, archive_due, check_open_limit, is_scheduled, makes_room,
@@ -77,6 +78,7 @@ mod marks;
 mod removal;
 mod requests;
 mod threads;
+mod waiting;
 
 pub use removal::RemovalHold;
 
@@ -339,7 +341,9 @@ pub(crate) struct Shared {
     /// The live sessions (cap, idle sweep, account swaps, `live_counts`).
     pub live: Mutex<LiveSessions>,
     /// Signalled whenever a live session changes state (`shutdown` waits on it).
-    live_changed: Notify,
+    live_changed: Arc<Notify>,
+    /// A task looks for free sessions for the threads that wait for one (`service/waiting.rs`).
+    looks_for_places: Mutex<bool>,
     /// Crash counts and automatic `continue` times per thread.
     pub policy: Mutex<PolicyState>,
     /// What `diagnostics` shows per thread (kept beyond the thread's actor, so a crash's stderr tail stays).
@@ -491,7 +495,7 @@ pub(crate) struct DiagState {
 impl Shared {
     /// Sends `cmd` to the actor of `thread`, starting one when none runs. `UnknownThread` when the index has no such thread.
     pub fn dispatch(&self, thread: &ThreadId, cmd: Cmd) -> Result<(), ChatError> {
-        if matches!(cmd, Cmd::Send { .. } | Cmd::SendQueued { .. } | Cmd::GoOn { .. } | Cmd::AnswerQuestion { .. }) {
+        if matches!(cmd, Cmd::Send { .. } | Cmd::SendQueued { .. } | Cmd::HoldForPlace { .. } | Cmd::GoOn { .. } | Cmd::AnswerQuestion { .. }) {
             self.check_stays(thread)?;
         }
         let mut actors = self.actors.lock();
@@ -1190,6 +1194,7 @@ impl Shared {
             }
             victim
         };
+        self.has_place(thread);
         self.live_changed.notify_waiters();
         if let Some(victim) = victim {
             let _ = self.dispatch(&victim, Cmd::Stop { why: StopWhy::Cap });
@@ -1501,6 +1506,7 @@ impl ChatService {
         let index = ThreadIndex::load(&dirs);
         recover_open_turns(&dirs, &index, deps.now_ms());
         recover_queues(&dirs, &index, deps.now_ms());
+        crate::mains::settle_mains(&index);
         crate::owing::recover(&index);
         let shared = Arc::new_cyclic(|me: &Weak<Shared>| {
             let weak = me.clone();
@@ -1541,7 +1547,8 @@ impl ChatService {
                 interceptor: Mutex::new(None),
                 observers: Mutex::new(Vec::new()),
                 live: Mutex::new(LiveSessions::default()),
-                live_changed: Notify::new(),
+                live_changed: Arc::default(),
+                looks_for_places: Mutex::default(),
                 policy: Mutex::new(PolicyState::default()),
                 diag: Mutex::new(HashMap::new()),
                 shutting_down: AtomicBool::new(false),
@@ -1573,6 +1580,7 @@ impl ChatService {
             self.shared.remove_worktrees(waiting.map(|t| t.id).collect());
         }
         self.shared.take_up_resumes();
+        self.shared.look_for_places();
         tokio::spawn(archive_daily(Arc::downgrade(&self.shared)));
         tokio::spawn(note_old_messages(Arc::downgrade(&self.shared)));
         tokio::spawn(sweep_media(Arc::downgrade(&self.shared.media)));
@@ -1733,7 +1741,16 @@ impl ChatService {
             unread_from: None,
             adopted: false,
         };
-        self.shared.index.upsert(thread.clone());
+        let mut thread = thread;
+        {
+            // Two that come at the same time are not both the main chat.
+            let _starting = self.shared.starting.lock();
+            let is_own = !by_agent && !scheduled && thread.channel_id.is_none();
+            let threads = self.shared.index.all();
+            thread.is_main =
+                is_own && req.place == Place::Main && main_chat_in(&threads, &thread.agent_ref, &thread.project_id).is_none();
+            self.shared.index.upsert(thread.clone());
+        }
         if let Some(owed) = &req.owed {
             self.shared.met(&id, &owed.to);
         }
@@ -1749,6 +1766,7 @@ impl ChatService {
         if let Some(message) = req.initial_message {
             let sent = match (place.check(), req.origin.unwrap_or(TurnOrigin::User)) {
                 (Err(stopped), _) => Err(stopped),
+                (Ok(()), TurnOrigin::User) if req.when_full == WhenFull::Wait => self.send_or_wait(&id, message).await,
                 (Ok(()), TurnOrigin::User) => self.send(&id, message, SendMode::Queue).await,
                 (Ok(()), origin) => self.send_as(&id, message, SendMode::Queue, origin).await,
             };
@@ -2051,6 +2069,9 @@ impl ChatService {
     /// Sends a user message: starts (or resumes) the session when none lives, else queues it behind the running turn or
     /// steers it into the turn. The interceptor is asked first when the thread belongs to a channel.
     pub async fn send(&self, thread: &ThreadId, input: UserInput, mode: SendMode) -> Result<(), ChatError> {
+        if self.waits_with(thread) {
+            return self.wait_for_place(thread, input).await;
+        }
         self.send_with(thread, input, mode, false, None).await
     }
 
@@ -2511,7 +2532,8 @@ impl ChatService {
         }
         self.ask(thread, |reply| Cmd::Close { for_good: true, reply }).await?;
         self.shared.forget_session(thread);
-        self.update_index(thread, |t| t.archived = true)?;
+        // Brought back it is a thread: its agent may have another main chat by then.
+        self.update_index(thread, |t| (t.archived, t.is_main, t.waits_for_place) = (true, false, false))?;
         self.shared.remove_worktree(thread).await;
         Ok(())
     }
@@ -2938,6 +2960,10 @@ mod next_tests;
 #[cfg(test)]
 #[path = "service_list_tests.rs"]
 mod list_tests;
+
+#[cfg(test)]
+#[path = "service_threads_tests.rs"]
+mod threads_tests;
 
 #[cfg(test)]
 #[path = "service_message_tests.rs"]

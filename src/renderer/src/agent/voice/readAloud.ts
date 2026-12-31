@@ -5,6 +5,7 @@ import { tr } from '../../i18n';
 import { toast } from '../../store';
 import { chatHost } from '../chatHost';
 import { aloud } from './voiceState';
+import { useVoiceStatus } from './voiceStatus';
 
 export interface ReadMessage { threadId: string; itemId: string }
 
@@ -24,12 +25,12 @@ let runner: typeof import('./readMessage') | null = null;
 let asked: ReadMessage | null = null;
 
 /** Whether this window can read an answer. The small chat may not speak: it closes when it loses the focus. */
-export const canReadAloud = (): boolean => featureOn('voice') && !chatHost().isSmall;
+export const canReadAloud = (): boolean => featureOn('voice') && !chatHost().isSmall && useVoiceStatus.getState().status?.isThere !== false;
 
 /** Reads this answer from its begin, in the place of one that is read. What goes wrong is said to the user here. */
 export async function readAloud(threadId: string, itemId: string): Promise<void> {
-  asked = { threadId, itemId };
   Object.assign(aloud, { stop: stopReadAloud, again: readAgain });
+  asked = { threadId, itemId };
   try {
     runner ??= await import('./readMessage');
     await runner.read(asked);

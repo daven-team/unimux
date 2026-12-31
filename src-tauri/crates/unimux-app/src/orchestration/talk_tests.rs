@@ -88,6 +88,27 @@ async fn a_message_goes_to_the_one_chat_of_an_agent_and_its_answer_comes_back_on
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_first_message_goes_to_the_main_chat_of_an_agent_and_to_no_thread_of_the_user() {
+    use unimux_chat::StartThreadRequest;
+    use unimux_chat::thread::StartPlace;
+
+    let lab = talkers().await;
+    let project_id = lab.chat.thread(&mine()).unwrap().project_id;
+    let of_user =
+        |place| StartThreadRequest { agent_ref: Some(BOB.into()), project_id: project_id.clone(), place, ..Default::default() };
+    let thread = lab.chat.start(of_user(StartPlace::Thread)).await.unwrap().id;
+    lab.factory.push_turn(turn("Blue"));
+    let own = send(&lab, "Which colour?").await["threadId"].clone();
+    assert_ne!(own, json!(thread), "the user talks about something else there");
+
+    let lab = talkers().await;
+    let main = lab.chat.start(of_user(StartPlace::Main)).await.unwrap().id;
+    lab.chat.start(of_user(StartPlace::Thread)).await.unwrap();
+    lab.factory.push_turn(turn("Blue"));
+    assert_eq!(send(&lab, "Which colour?").await["threadId"], json!(main));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_answer_to_a_start_comes_back_too_and_one_the_caller_stopped_says_nothing() {
     let lab = talkers().await;
     let start = json!({ "action": "start", "agentRef": BOB, "prompt": "Review it" });

@@ -10,7 +10,7 @@ const T = 'th';
 let React: any; let Row: any; let Host: any; let Confirm: any; let Pins: any; let index: any; let wire: any; let toastRows: any; let useTraceOf: any; let reveal: any;
 let mounted: Mounted;
 const voice = vi.hoisted(() => ({ now: null as { threadId: string; itemId: string } | null, stop: vi.fn(async () => undefined) }));
-vi.mock('../src/renderer/src/agent/voice/readAloud', () => ({ canReadAloud: () => false, readAloud: async () => undefined, stopReadAloud: voice.stop, readingNow: () => voice.now, useReadAloud: () => voice.now }));
+vi.mock('../src/renderer/src/agent/voice/readAloud', () => ({ canReadAloud: () => false, readAloud: async () => undefined, stopReadAloud: voice.stop, readingNow: () => voice.now, useReadAloud: () => voice.now, useReading: (pick: (st: object) => unknown) => pick({ message: voice.now }) }));
 const setMark = vi.fn(); const deleteMessage = vi.fn(); const markUnread = vi.fn(); const marks = vi.fn();
 
 const q = (testId: string) => document.querySelector(`[data-testid="${testId}"]`) as HTMLButtonElement;

@@ -105,6 +105,8 @@ export type RowKind =
   | 'missed'
   /** The agents a turn started (`helpers.ts`). */
   | 'helpers'
+  /** What threads of the same agent ended with, in its main chat (`threadResults.ts`). */
+  | 'results'
   /** An agent that a step made: it stands behind the step, also while that is folded away. */
   | 'madeAgent';
 
@@ -126,7 +128,7 @@ export interface ChatRow {
   work?: WorkOf;
   /** A message of the user that begins the conversation or comes after a pause: when it was written stands above it. */
   stamp?: number;
-  /** Of a `helpers` row: the threads of the agents. */
+  /** Of a `helpers` row: the threads of the agents; of a `results` row: the threads, the last answer last. */
   threads?: readonly string[];
 }
 

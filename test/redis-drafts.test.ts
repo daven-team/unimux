@@ -1,6 +1,7 @@
 // Unsaved Redis values (1.0.0) with a stubbed window (no DOM): drafts are kept per tab until saved, discarded or the tab closes;
 // closing a Redis tab with drafts asks (Save / Discard / Cancel), and the database step of the quit question counts them.
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { loadInOrder } from './helpers/load';
 
 let drafts: any;
 let files: any;
@@ -28,7 +29,7 @@ beforeAll(async () => {
   });
   // The renderer is not part of the node tsconfig: loaded through variables, so tsc does not follow the imports.
   const paths = ['../src/renderer/src/redis/redisDrafts', '../src/renderer/src/files', '../src/renderer/src/store', '../src/renderer/src/closeGuard'];
-  [drafts, files, store, guard] = await Promise.all(paths.map((p) => import(/* @vite-ignore */ p)));
+  [drafts, files, store, guard] = await loadInOrder((p) => import(/* @vite-ignore */ p), paths);
   // What db/tabs.ts registers for Redis tabs (that module pulls in the terminals, which need a DOM): the close question and the
   // Redis part of the database quit step.
   files.setDbTabHooks({ confirmClose: (doc: any) => (doc.redis ? drafts.confirmCloseRedis(doc) : Promise.resolve(true)), closed: () => undefined });

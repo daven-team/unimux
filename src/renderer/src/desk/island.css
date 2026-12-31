@@ -1,9 +1,13 @@
-/* The window is as large as the largest card. Only the outline moves, once for every change. */
-#view { position: fixed; inset: 0; display: flex; justify-content: center; align-items: flex-start; padding-top: 8px; transition: clip-path var(--dur-base) var(--ease-standard); }
+/* The window is as large as the largest card. The island hangs from the edge of the screen, and all that moves are the boxes
+   of reveal.ts: each is so much larger than what one sees, above and at the side, as a card is larger than the pill. */
+#shape { --corner: 14px; --side: 400px; --top: 600px; position: fixed; top: calc(-1 * var(--top)); width: calc(var(--w) + var(--side)); height: calc(var(--h) + var(--top)); overflow: hidden; border-bottom-left-radius: var(--corner); }
+#end { position: absolute; top: 0; left: calc(-1 * var(--side)); width: calc(var(--w) + var(--side)); height: 100%; overflow: hidden; border: solid var(--border-strong); border-width: 0 1px 1px 0; border-bottom-right-radius: var(--corner); background: var(--surface-desk); }
+/* The hairline at the left, with its corner. */
+#shape::after { content: ''; position: absolute; left: 0; bottom: 0; width: 14px; height: 100%; border: solid var(--border-strong); border-width: 0 0 1px 1px; border-bottom-left-radius: var(--corner); pointer-events: none; }
+#view { position: absolute; top: var(--top); left: var(--side); width: var(--w); height: var(--h); display: flex; justify-content: center; align-items: flex-start; }
+.ghost { position: absolute; inset: 0; display: flex; justify-content: center; align-items: flex-start; pointer-events: none; }
 /* It comes out of the edge above it and goes back there (surface.css has the rest of the way). */
-body { transform-origin: 50% 0; }
-body.is-away { transform: scale(.94); }
-#shape path { transition: d var(--dur-base) var(--ease-standard); }
+body.is-away { transform: translateY(-12px); }
 .quiet { color: var(--text-secondary); font-weight: var(--weight-regular); }
 .title { font-weight: var(--weight-semibold); }
 .title, .word, .place, .line { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -17,7 +21,7 @@ body.is-away { transform: scale(.94); }
 .faces.has-signs > * + * { margin-left: 0; }
 .faces.has-signs > .quiet { margin-left: calc(-1 * var(--space-1)); }
 
-.pill { flex: none; min-width: 80px; max-width: 360px; height: 32px; padding: 0 var(--space-5); display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); }
+.pill { flex: none; min-width: 80px; max-width: 360px; height: 28px; padding: 0 var(--space-5); display: flex; align-items: center; justify-content: center; gap: var(--space-4); }
 .pill:has(> .of) { max-width: 424px; }
 /* The name stays; what it does gives way first. */
 .pill > .title { flex: 0 1 auto; max-width: 180px; }
@@ -26,20 +30,16 @@ body.is-away { transform: scale(.94); }
 .row > .sign { margin-left: auto; }
 .pill > .is-whole { flex: 1; max-width: none; }
 .is-notice { max-width: 424px; }
-.with-more { position: relative; flex: none; display: flex; align-items: center; }
-.with-more > .more { margin: 0 var(--space-3) 0 0; }
-.with-more.is-rest > .pill { min-width: 112px; }
-.with-more.is-rest > .more { position: absolute; left: 50%; margin: 0 0 0 -14px; }
 /* The way to stop it is never cut: a long name gives way. */
 .with-stop { flex: none; display: flex; align-items: center; max-width: 424px; }
 .with-stop > .pill { flex: 0 1 auto; min-width: 0; padding-right: var(--space-4); }
-.stop { flex: none; width: auto; height: 24px; margin-right: var(--space-2); padding: 0 var(--space-5); display: flex; align-items: center; gap: var(--space-3); border-radius: var(--radius-pill); background: var(--surface-field); box-shadow: inset 0 0 0 1px var(--border-subtle); white-space: nowrap; }
+.stop { flex: none; width: auto; height: 22px; margin-right: var(--space-2); padding: 0 var(--space-5); display: flex; align-items: center; gap: var(--space-3); border-radius: var(--radius-pill); background: var(--surface-field); box-shadow: inset 0 0 0 1px var(--border-subtle); white-space: nowrap; }
 .stop:hover { background: var(--surface-track); }
 /* The line above a chat: as wide as the panel, 40 px high (`desk/life.rs`). */
 .has-chat #view > * { width: 400px; max-width: none; height: 40px; }
 .has-chat .with-stop > .pill { flex: 1; }
 .has-chat .stop { margin-right: var(--space-5); }
-.logo { flex: none; width: 18px; height: 18px; }
+.logo { flex: none; width: 16px; height: 16px; }
 
 .card { flex: none; width: 400px; padding: var(--space-6); display: grid; gap: var(--space-5); }
 .head { display: flex; align-items: center; gap: var(--space-4); min-height: 28px; font-size: var(--text-lg); }
@@ -80,18 +80,25 @@ body.is-away { transform: scale(.94); }
 
 .rows { display: grid; margin: 0 calc(-1 * var(--space-4)); }
 .row { height: 36px; min-width: 0; padding: 0 var(--space-4); display: flex; align-items: center; gap: var(--space-4); border-radius: var(--radius-sm); }
-.row:hover { --text-muted: var(--text-secondary); --focus-line: var(--text-secondary); background: var(--surface-hover); }
+.row:hover, .with-halt:hover { --text-muted: var(--text-secondary); --focus-line: var(--text-secondary); background: var(--surface-hover); }
 .row > .title { flex: none; max-width: 180px; }
 .row > .line { flex: 1; }
+/* A row whose agent can be stopped has the button at its end, where the pointer finds it without a look. */
+.with-halt { position: relative; display: flex; align-items: center; border-radius: var(--radius-sm); }
+.with-halt > .row { flex: 1; }
+.with-halt > .row:hover { background: none; }
+.halt { flex: none; height: 24px; margin-right: var(--space-4); padding: 0 var(--space-4); border-radius: var(--radius-sm); color: var(--text-secondary); font-size: var(--text-sm); box-shadow: inset 0 0 0 1px var(--border-subtle); }
+.halt:hover { color: var(--text-primary); background: var(--surface-track); }
+.facts { display: grid; gap: var(--space-2); }
+.fact { display: flex; justify-content: space-between; gap: var(--space-5); font-size: var(--text-sm); }
+.fact > .quiet { flex: none; }
+.tools { display: flex; gap: var(--space-4); }
+.tool { flex: 1; height: var(--control-h-md); border-radius: var(--radius-sm); background: var(--surface-field); box-shadow: inset 0 0 0 1px var(--border-subtle); font-weight: var(--weight-medium); }
+.tool:hover { background: var(--surface-track); }
 .is-small { width: 220px; padding: var(--space-3); }
 .is-small .rows { margin: 0; }
 .is-menu .row > .title { max-width: none; font-weight: var(--weight-regular); }
 
-/* Asleep behind a window: a line at the edge, as the dock has one. */
-.is-tucked #view { visibility: hidden; }
-.is-tucked #shape path { fill: var(--text-muted); stroke: none; }
-
 @media (prefers-reduced-motion: reduce) {
-  #view, #shape path { transition: none; }
   body.is-away { transform: none; }
 }

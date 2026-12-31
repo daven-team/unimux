@@ -33,8 +33,6 @@
   display: flex; flex: 1 1 0; flex-direction: column; gap: var(--space-3); box-sizing: border-box; min-height: 0; padding: var(--space-4) var(--space-5); overflow: hidden;
   border: 0; border-radius: var(--radius-sm); background: var(--surface-field); color: inherit; font: inherit; text-align: start; cursor: pointer;
 }
-.flow-node__main:focus-visible { outline: none; }
-.flow-node__card:has(> .flow-node__main:focus-visible) { border-color: var(--focus-line); box-shadow: var(--focus-ring); }
 .flow-node__who { display: flex; flex: none; align-items: center; gap: var(--space-3); min-width: 0; font-weight: var(--weight-medium); }
 .flow-node__who > :last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .flow-node__text { display: -webkit-box; flex: 0 1 auto; min-height: 0; overflow: hidden; color: var(--text-secondary); overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }

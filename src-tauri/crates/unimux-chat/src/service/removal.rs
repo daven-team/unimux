@@ -43,6 +43,9 @@ impl Drop for RemovalHold {
             RemovalTarget::AgentRef(agent) => leaving.agents.remove(agent),
             RemovalTarget::ThreadId(chat) => leaving.chats.remove(chat),
         };
+        drop(leaving);
+        // One of them may have waited for a free session, and stays.
+        self.shared.live_changed.notify_waiters();
     }
 }
 

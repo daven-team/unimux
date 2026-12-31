@@ -41,7 +41,7 @@ beforeAll(async () => {
     const isUnder = store.useStore((st: any) => st.ui.settingsActive);
     return h('div', null,
       h('div', { 'data-under-settings': true, inert: isUnder },
-        h('button', { 'data-testid': 'titlebar-settings', onClick: () => settings.openSettings() }, 'Settings'),
+        h('button', { 'data-testid': 'rail-settings', onClick: () => settings.openSettings() }, 'Settings'),
         h('textarea', { 'data-testid': 'work', 'aria-label': 'Work' })),
       h(SettingsScreen));
   };
@@ -66,9 +66,9 @@ beforeEach(async () => {
 afterEach(async () => { await mounted?.unmount(); mounted = null; });
 
 describe('Settings over the window', () => {
-  it('open from the title bar with a named X, reached first, and with the app under them inert', async () => {
+  it('open from their button with a named X, reached first, and with the app under them inert', async () => {
     expect($('settings-screen')).toBeNull();
-    await run(() => $('titlebar-settings')!.click());
+    await run(() => $('rail-settings')!.click());
     await open();
     const screen = $('settings-screen')!;
     expect(screen.contains(document.activeElement)).toBe(true);
@@ -107,7 +107,7 @@ describe('Settings over the window', () => {
     await open();
     cell.remove();
     await run(() => $('settings-close')!.click());
-    expect(document.activeElement).toBe($('titlebar-settings'));
+    expect(document.activeElement).toBe($('rail-settings'));
   });
 
   it('stay on the screen when a section is asked for again', async () => {

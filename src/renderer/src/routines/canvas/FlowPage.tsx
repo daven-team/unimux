@@ -16,7 +16,6 @@ import { WorkHead } from '../../ui/WorkHead';
 import { inTerminal, useAgents, usualAgent } from '../agentChoice';
 import { VariablesDialog, VersionsDialog } from '../AutomationDialogs';
 import { useRemoveWorkflow } from '../AutomationRow';
-import { removeRoutine } from '../routineActions';
 import { RunState } from '../RunState';
 import { isOpenRun, runTime, workflowRunLook } from '../runText';
 import { StepResult } from '../RunView';
@@ -395,7 +394,6 @@ export function FlowPage({ workflow, live, names, runs, routines, wantedRunId, o
         if (!isGone) return;
         wasThere.current = false;
         flow.drop();
-        if (trigger.clock) void removeRoutine(trigger.clock.id);
         onClose();
       }),
     },

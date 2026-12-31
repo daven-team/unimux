@@ -1,5 +1,6 @@
 /** Opens the chat of an agent with a text ready in its composer; the user reads it and sends it. */
 import type { ChatThread } from '../../../shared/chat';
+import { mainChatIn } from '../../../shared/chatList';
 import { switchProject } from '../actions';
 import { setAppMode } from '../shell/appModeActions';
 import { getS } from '../store';
@@ -22,18 +23,11 @@ export interface OpenDraftDeps {
   seed(key: string, text: string): void;
 }
 
-/** The thread of an agent in a project that changed last. */
-export function pickThreadForAgent(threads: readonly ChatThread[], agentRef: string, projectId: string): ChatThread | null {
-  return threads
-    .filter((t) => !t.archived && t.agentRef === agentRef && t.projectId === projectId)
-    .reduce<ChatThread | null>((newest, t) => (newest && newest.updatedAt >= t.updatedAt ? newest : t), null);
-}
-
 export function createOpenAgentDraft(deps: OpenDraftDeps): (target: AgentDraftTarget, text: string) => Promise<void> {
   return async (target, text) => {
     const threads = await deps.ensureIndex();
     const isThread = 'threadId' in target;
-    const thread = isThread ? threads.find((t) => t.id === target.threadId) : pickThreadForAgent(threads, target.agentRef, target.projectId);
+    const thread = isThread ? threads.find((t) => t.id === target.threadId) : mainChatIn(target.agentRef, target.projectId, threads);
     // Before anything moves: a refused request leaves the user where they are.
     if (isThread && !thread) throw new Error('unknown thread');
     const projectId = thread?.projectId ?? (target as { projectId: string }).projectId;
@@ -52,7 +46,7 @@ export function createOpenAgentDraft(deps: OpenDraftDeps): (target: AgentDraftTa
 }
 
 /**
- * Shows a thread, or the newest one of an agent in a project (a draft when it has none), with `text` in the composer. It
+ * Shows a thread, or the main chat of an agent in a project (an empty one when it has none), with `text` in the composer. It
  * never sends. Rejects when the thread or the project is gone.
  */
 export const openAgentDraft = createOpenAgentDraft({

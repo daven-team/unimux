@@ -4,6 +4,7 @@
 import { act } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { axeViolations, mount, type Mounted } from './helpers/dom';
+import { loadInOrder } from './helpers/load';
 
 vi.mock('../src/renderer/src/files', async (original) => ({ ...await original<object>(), openLocalFile: vi.fn(), openFile: vi.fn(), showTerminalTabs: vi.fn() }));
 vi.mock('../src/renderer/src/terminalLinks', () => ({ confirmTerminalLink: vi.fn() }));
@@ -43,8 +44,9 @@ beforeAll(async () => {
   ({ SettingsSectionContext: Section } = await load('components/SettingRow'));
   AgentTab = (await load('agent/AgentTab')).default;
   index = await load('agent/threadIndex');
+  await load('agent/mainHost');
   cards = await load('agent/cards/ChatRowView');
-  const [{ ContextMenuHost }, { ConfirmHost }, toasts] = await Promise.all([load('ui/ContextMenu'), load('ui/ConfirmDialog'), load('ui/Toast')]);
+  const [{ ContextMenuHost }, { ConfirmHost }, toasts] = await loadInOrder(load, ['ui/ContextMenu', 'ui/ConfirmDialog', 'ui/Toast']);
   hosts = () => [ContextMenuHost, ConfirmHost].map((host: any, key: number) => React.createElement(host, { key }));
   toastRows = toasts.toastRows;
 }, 60_000);

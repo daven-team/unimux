@@ -35,7 +35,7 @@ const openKnownHosts = async (app) => {
 const showGrid = (app, name = '') => app.evaluate(`[...document.querySelectorAll('[data-testid="workspace-tabs"] [data-testid^="workspace-tab-"][data-kind="grid"]')].find((t) => t.textContent.includes(${JSON.stringify(name)})).dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }))`);
 /** Settings over the window, and gone again with their X. */
 const openSettings = async (app) => {
-  await app.click(tid('titlebar-settings'));
+  await app.click(tid('rail-settings'));
   await app.until(`!!document.querySelector('${tid('settings-screen')}:not([inert])')`, 'Settings over the window');
 };
 const closeSettings = async (app) => {

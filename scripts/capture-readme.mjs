@@ -296,7 +296,7 @@ step('monitor', async () => {
 });
 
 step('settings', async () => {
-  await click(tid('titlebar-settings'));
+  await click(tid('rail-settings'));
   await until(`!!document.querySelector(${js(tidStart('settings-section-'))})`, 'settings page');
   await click(tid('settings-section-terminal'));
   await until('!!document.querySelector("#settings-shell")', 'terminal settings');

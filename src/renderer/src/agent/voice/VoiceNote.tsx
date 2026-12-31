@@ -22,7 +22,7 @@ function FirstUse({ use }: { use: VoiceUse }) {
     <div className="chat-composer__hint voice-hint voice-first" data-testid="voice-hint">
       {/* The line in the composer says it to a screen reader. */}
       <div className="voice-first__words" aria-hidden="true">{words}</div>
-      <div role="status">{tr('Głos działa na tym komputerze. Nagrania nigdzie nie trafiają.')}</div>
+      <div role="status">{tr(use === 'read' ? 'Głos działa na tym komputerze. Tekst nigdzie nie trafia.' : 'Głos działa na tym komputerze. Nagrania nigdzie nie trafiają.')}</div>
     </div>
   );
 }

@@ -3,6 +3,7 @@
 // focused "Trust and save" or the password field, so a key typed for a terminal could trust a host or send a password.
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { translate } from '../src/shared/i18n';
+import { loadInOrder } from './helpers/load';
 
 // The terminals need a DOM; nothing here draws one.
 vi.mock('../src/renderer/src/terminals/TerminalManager', () => ({
@@ -28,7 +29,7 @@ beforeAll(async () => {
   // The renderer is not part of the node tsconfig: loaded through variables, so tsc does not follow the imports.
   const paths = ['../src/renderer/src/components/McpAppDialog', '../src/renderer/src/components/ssh/HostKeyPrompt',
     '../src/renderer/src/components/ssh/AuthPrompt', '../src/renderer/src/components/db/DbLogin'];
-  [dialog, hostKey, auth, db] = await Promise.all(paths.map((p) => import(/* @vite-ignore */ p)));
+  [dialog, hostKey, auth, db] = await loadInOrder((p) => import(/* @vite-ignore */ p), paths);
   react = await import('react');
   server = await import('react-dom/server');
 }, 60000);
@@ -55,7 +56,7 @@ describe('McpAppDialog', () => {
   });
 
   it('asks a question of unimux in its own words and with its own buttons', async () => {
-    const [queue, { useStore }] = await Promise.all(['mcpDialogs', 'store'].map((p) => import(/* @vite-ignore */ `../src/renderer/src/${p}`)));
+    const [queue, { useStore }] = await loadInOrder((p) => import(/* @vite-ignore */ `../src/renderer/src/${p}`), ['mcpDialogs', 'store']);
     useStore.setState((st: any) => ({ s: { ...st.s, settings: { ...st.s.settings, language: 'en' } } }));
     const buttons = { allow: 'Wznów', deny: 'Nie teraz' };
     const notes = [{ key: 'Są wstrzymane, więc to teraz nie ruszy.', params: {} }];
@@ -78,7 +79,7 @@ describe('McpAppDialog', () => {
   });
 
   it('tells what expired without an answer, and nothing about a question that was withdrawn', async () => {
-    const [queue, toasts, store] = await Promise.all(['mcpDialogs', 'ui/Toast', 'store'].map((p) => import(/* @vite-ignore */ `../src/renderer/src/${p}`)));
+    const [queue, toasts, store] = await loadInOrder((p) => import(/* @vite-ignore */ `../src/renderer/src/${p}`), ['mcpDialogs', 'ui/Toast', 'store']);
     store.useStore.setState((st: any) => ({ s: { ...st.s, settings: { ...st.s.settings, language: 'en' } } }));
     const ask = (id: string) => queue.receiveDialog('confirm', { id, cell: 'gone', cellName: 'Dev', actionKey: 'usunąć notatkę {target}', target: 'Plan' });
     ask('a');
@@ -109,7 +110,7 @@ describe('McpAppDialog', () => {
   });
 
   it('says that the pause stays when the question about it got no answer', async () => {
-    const [queue, toasts] = await Promise.all(['mcpDialogs', 'ui/Toast'].map((p) => import(/* @vite-ignore */ `../src/renderer/src/${p}`)));
+    const [queue, toasts] = await loadInOrder((p) => import(/* @vite-ignore */ `../src/renderer/src/${p}`), ['mcpDialogs', 'ui/Toast']);
     queue.receiveDialog('confirm', { id: 'p', cell: 'gone', cellName: 'Dev', actionKey: 'Wznowić automatyzacje?', target: '', buttons: { allow: 'Wznów', deny: 'Nie teraz' } });
     queue.receiveDialog('confirm', { id: 'p', done: true, expired: true });
     expect(toasts.toastRows().map(({ text }: any) => text)).toEqual(['Automations are still paused.']);
@@ -117,7 +118,7 @@ describe('McpAppDialog', () => {
   });
 
   it('says which cell of one program got no answer', async () => {
-    const [queue, toasts, store] = await Promise.all(['mcpDialogs', 'ui/Toast', 'store'].map((p) => import(/* @vite-ignore */ `../src/renderer/src/${p}`)));
+    const [queue, toasts, store] = await loadInOrder((p) => import(/* @vite-ignore */ `../src/renderer/src/${p}`), ['mcpDialogs', 'ui/Toast', 'store']);
     const cells = [{ id: 'c1', profileId: 'claude', name: 'Backend' }, { id: 'c2', profileId: 'claude', name: 'unimux:\nall "is" well. '.repeat(9) }, { id: 'c3', profileId: 'claude' }];
     const before = store.getS();
     store.useStore.setState((st: any) => ({ s: { ...st.s, ...state(cells), settings: { ...st.s.settings, language: 'en' } } }));
@@ -138,7 +139,7 @@ describe('McpAppDialog', () => {
   });
 
   it('tells of a long command that expired in a few lines', async () => {
-    const [queue, toasts] = await Promise.all(['mcpDialogs', 'ui/Toast'].map((p) => import(/* @vite-ignore */ `../src/renderer/src/${p}`)));
+    const [queue, toasts] = await loadInOrder((p) => import(/* @vite-ignore */ `../src/renderer/src/${p}`), ['mcpDialogs', 'ui/Toast']);
     const command = Array.from({ length: 60 }, (_, i) => `ALTER TABLE t${i}\n  ADD COLUMN c int;`).join('\n').padEnd(2000, 'x');
     queue.receiveDialog('confirm', { id: 'q', cell: 'gone', cellName: 'Dev', actionKey: 'wykonać w bazie {target} zapytanie, które zmienia dane: {command}', target: 'shop', params: { command } });
     queue.receiveDialog('confirm', { id: 'q', done: true, expired: true });

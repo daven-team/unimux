@@ -8,8 +8,8 @@
   padding-right: var(--space-4); border-radius: var(--radius-xs); color: var(--text-primary); font-size: var(--text-md); content-visibility: auto; contain-intrinsic-height: auto 30px;
 }
 .ui-timeline__row.is-link { cursor: pointer; }
-.ui-timeline__row.is-link:hover { background: var(--surface-hover); }
-.ui-timeline__rows:focus-visible > [aria-selected='true'] { background: var(--surface-selected); outline: 1px solid var(--focus-line); outline-offset: -1px; }
+.ui-timeline__row.is-link:hover { --text-muted: var(--text-secondary); --focus-line: var(--text-secondary); background: var(--surface-hover); }
+.ui-timeline__rows:focus-visible > [aria-selected='true'] { --text-muted: var(--text-secondary); --focus-line: var(--text-secondary); background: var(--surface-selected); outline: 1px solid var(--focus-line); outline-offset: -1px; box-shadow: var(--focus-ring); }
 .ui-timeline__what { display: flex; align-items: center; gap: var(--space-4); min-width: 0; padding-left: var(--space-4); }
 .ui-timeline__what > .ui-icon { flex: none; color: var(--text-muted); }
 .ui-timeline__label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

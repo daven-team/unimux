@@ -155,12 +155,6 @@ async fn what_is_not_built_yet_refuses_or_answers_nothing() {
     super::super::agent_files::register(&mut files, &ctx);
     assert!(files.errors().is_empty(), "{:?}", files.errors());
     let files = TestRouter(files.build(ctx.guard.clone()));
-    for (channel, args) in [
-        ("chat:passOn", vec![json!("t")]),
-    ] {
-        let answer = chat.invoke_json(channel, args).await.unwrap();
-        assert_eq!((&answer["ok"], &answer["code"]), (&json!(false), &json!("refused")), "{channel}");
-    }
     assert_eq!(chat.invoke_json("chat:stopHelpers", vec![json!("t")]).await.unwrap(), json!(0));
     assert_eq!(chat.invoke_json("chat:marks", vec![json!("t")]).await.unwrap(), json!({ "items": {} }));
     let list = files.invoke_json("agentFiles:list", vec![json!({ "folderId": "none", "from": ["user"], "all": true })]).await;

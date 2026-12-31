@@ -4,7 +4,7 @@ import { cellShell, shownProfileName } from '../../../shared/profiles';
 import { userAtEndpoint } from '../../../shared/ssh';
 import { cellDrawColor, findCell, getProfile, PROJECT_COLORS, updateCell } from '../../../shared/state';
 import type { Cell, PathMode } from '../../../shared/types';
-import { changeCellProfile, removeCell, renameCell, restartCell, setCellColor, toggleMaximize } from '../actions';
+import { changeCellProfile, editCellNote, isSpotlit, removeCell, renameCell, restartCell, setCellColor, toggleMaximize, toggleSpotlight } from '../actions';
 import { agentChoices, cellAgents, type CellAgent } from '../catalog/agentCells';
 import { profileOptionLabel } from '../cliUi';
 import { exportCellConversation } from '../convExport';
@@ -102,18 +102,20 @@ function runItems(cell: Cell, isAgent: boolean): MenuItem[] {
   return isAgent && cell.session ? [{ id: 'restart-new', label: tr('Nowa rozmowa'), onSelect: () => restartCell(cell.id, 'new') }, restart] : [restart];
 }
 
-function moreItems(cell: Cell, isAgent: boolean, onReset: () => void): MenuItem[] {
+function moreItems(cell: Cell, isAgent: boolean, isMaximized: boolean, onReset: () => void): MenuItem[] {
   const host = cell.ssh && getS().sshHosts.find((h) => h.id === cell.ssh?.hostId);
   const isShell = !cell.ssh && !isAgent;
   return [
+    { id: 'note', label: tr('Opis…'), onSelect: () => void editCellNote(cell.id) },
+    ...(!isMaximized && (findCell(getS(), cell.id)?.tab.cells.length ?? 0) > 1 ? [{ id: 'spotlight', label: isSpotlit(cell.id) ? tr('Przywróć układ siatki') : tr('Duża, reszta obok'), shortcut: shortcutText('cell.spotlight') || undefined, onSelect: () => toggleSpotlight(cell.id) }] : []),
     { header: tr('Kolor') },
     { colors: PROJECT_COLORS, onPick: (color) => setCellColor(cell.id, color) },
     // Only a colour the cell shows: one behind the colour of its host has nothing to remove.
     ...(cell.color && cellDrawColor(cell, host || undefined) === cell.color ? [{ id: 'color-clear', label: tr('Usuń kolor'), onSelect: () => setCellColor(cell.id, undefined) }] : []),
     LINE,
     ...(cell.name ? [{ id: 'rename-auto', label: tr('Przywróć nazwę automatyczną'), onSelect: () => renameCell(cell.id, '') }] : []),
+    { id: 'mute', label: cell.muted ? tr('Włącz alerty') : tr('Wycisz alerty'), onSelect: () => update((s) => updateCell(s, cell.id, { muted: cell.muted ? undefined : true })) },
     ...(isAgent ? [
-      { id: 'mute', label: cell.muted ? tr('Włącz alerty') : tr('Wycisz alerty'), onSelect: () => update((s) => updateCell(s, cell.id, { muted: cell.muted ? undefined : true })) },
       // Nothing to export before the first turn.
       { id: 'export', label: tr('Eksportuj rozmowę…'), disabled: !cell.session, onSelect: () => exportCellConversation(cell.id) },
     ] : []),
@@ -151,7 +153,7 @@ export async function cellMenu(cell: Cell, { onRename, onReset, isNarrow, isMaxi
     ...(isAgent ? [{ id: 'queue', label: tr('Kolejka promptów…'), shortcut: shortcutText('cell.queue') || undefined, onSelect: () => openQueue(cell.id) }] : []),
     ...(cell.ssh ? sshCellItems(cell) : runItems(cell, isAgent)),
     ...(change.length > 0 ? [{ id: 'agent', label: tr(isAgent ? 'Zmień agenta' : 'Uruchom agenta'), testId: 'cell-agent', submenu: change }] : []),
-    { id: 'more', label: tr('Więcej'), testId: 'cell-more', submenu: moreItems(cell, isAgent, onReset) },
+    { id: 'more', label: tr('Więcej'), testId: 'cell-more', submenu: moreItems(cell, isAgent, isMaximized, onReset) },
     ...(isNarrow ? [{ id: 'maximize', label: isMaximized ? tr('Przywróć siatkę') : tr('Maksymalizuj'), shortcut: shortcutText('cell.maximize') || undefined, onSelect: () => toggleMaximize(cell.id) }] : []),
     LINE,
     { id: 'close', label: tr('Zamknij komórkę'), danger: true, onSelect: () => void removeCell(cell.id) },

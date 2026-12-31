@@ -40,7 +40,7 @@ html[data-window-shown='false'] .command-bar::after { animation-play-state: paus
 .command-details-body > * { flex: none; }
 .command-details-body > .auth-terminal {
   flex: 0 1 min(300px, 45vh); min-height: 96px; box-sizing: border-box; padding: var(--space-3); overflow: hidden;
-  border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--surface-card);
+  border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--surface-terminal);
 }
 
 /* Signing in: the page, the code to type there, the code to paste here. */
