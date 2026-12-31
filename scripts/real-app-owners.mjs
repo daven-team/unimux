@@ -18,7 +18,7 @@ const EXACT = {
   // accounts
   'accounts:dismissNotice': 'A1', 'accounts:remove': 'A1', 'accounts:removeCodex': 'A1',
   'accounts:makeMain': 'A2', 'accounts:makeMainCodex': 'A2', 'accounts:swapPending': 'A2', 'accounts:clearSwapPending': 'A2', 'accounts:adoptCopy': 'A2',
-  'accounts:acceptSwitch': 'A5', 'accounts:dismissSwitch': 'A5', 'accounts:switchBest': 'A5',
+  'accounts:acceptSwitch': 'A5', 'accounts:dismissSwitch': 'A5', 'accounts:switchBest': 'A5', 'accounts:useGroup': 'A5',
   'auth:start': 'A4', 'auth:cancel': 'A4',
   'usage:get': 'A5', 'usage:refresh': 'A5',
   // agents
@@ -70,7 +70,7 @@ const PREFIXES = [
   // 1.3.0: the provider list, versions, updates and sign-in stand on the CLI detector
   ['providers:', 'H3'],
   // 1.3.0: chat threads (next to the sessions list) and the usage ledger (next to the limits)
-  ['chat:', 'H4'], ['ledger:', 'A5'],
+  ['chat:', 'H4'], ['agentFiles:', 'H4'], ['ledger:', 'A5'],
   // 1.3.0: the Dashboard, built by agents through the app tools
   ['dashboard:', 'M3'],
   // 1.3.0: agents that work without the user (next to the automation operations)
@@ -80,7 +80,7 @@ const PREFIXES = [
   // 1.3.0: speaking with an agent and the picture of the screen, both for the message of a chat
   ['voice:', 'H4'], ['screen:', 'W5'],
   // 1.3.0: the windows on the desktop
-  ['desk:', 'W5'], ['behaviour:', 'W5'], ['computer:', 'W5'], ['control:', 'W5'],
+  ['desk:', 'W5'], ['behaviour:', 'W5'], ['computer:', 'W5'], ['control:', 'W5'], ['browser:', 'W5'],
 ];
 
 /** Ports of the bridge (`port:<kind>`, mc_port_attach) and the events the check build cannot emit yet. */
@@ -121,6 +121,7 @@ export const formatBlocked = (groups) => groups.map((g) => `${g.owner} (${g.comm
  */
 export const SCRIPT_PACKAGES = {
   'verify-accounts-ui.mjs': ['A1', 'A2', 'A5'],
+  'verify-account-groups-ui.mjs': ['A2', 'A5'],
   'verify-auto-switch-ui.mjs': ['A2', 'A5'],
   'verify-caption.mjs': ['W1', 'W5'],
   'verify-limits-ui.mjs': ['A5'],

@@ -3,9 +3,13 @@
  * of Rust `unimux_chat::{adapter, thread}` (contract 5.3 and 7.2). Optional fields (`?`) may be absent; `T | null` fields
  * are always present.
  */
+import { isGroupId } from './accountGroups';
 import type { Answers, ContextUse, FailKind, LimitWindow, QueuedMessage, ThreadEvent, TitleSource, TokenCounts, TurnOrigin } from './chatEvents';
 import type { ChatMedia, ChatMediaApi, LinkTarget } from './chatMedia';
 import type { ConductorChannel, ConductorRequestView } from './conductor';
+import type { RemovalFacts, RemovalLeft, RemovalTarget } from './agentRemoval';
+import type { ChatMarks, MarkPatch } from './chatMarks';
+import type { TurnTrace } from './chatTrace';
 import type { AutomationOrigin } from './orchestration';
 import { isChatModel, isEffort, isProviderKey, type ProviderId } from './providers';
 import { SPEAKERS, type SpeakerId } from './voice';
@@ -71,6 +75,8 @@ export interface ChatThread {
   model: string | null;
   /** The effort the user chose for it; absent: the one the model has by itself. */
   effort?: string;
+  /** 1.3.1: the group of accounts the user chose for it; absent: the one of its agent. */
+  accountGroup?: string;
   /** The user took back the effort they chose, and the session of the provider still has it. */
   effortDue?: true;
   providerSessionId?: string;
@@ -110,13 +116,25 @@ export interface ChatThread {
   /** What it waits for the user with, in short. Absent also when the answer is a secret; `text` is empty when the program does not say what it wants. */
   asks?: { kind: 'permission' | 'question'; text: string };
   /** What it owes to the agents that wrote to it. `to`: the chat that asked, `batch`: the turn it asked in. Rust `talk.rs` has the rest. */
-  talk?: { owed?: readonly { to: string; batch: string; state: { kind: 'sending' | 'waiting' | 'working' | 'ended' } }[] };
+  talk?: {
+    owed?: readonly { to: string; batch: string; state: { kind: 'sending' | 'waiting' | 'working' | 'ended' } }[];
+    /** The turn of the user that its work goes back to, over any number of agents between. */
+    root?: { threadId: string; turnId: string };
+  };
   /** What ended without an answer of the user; gone once they open the chat, write in it or answer there. `text` is empty when it was about a secret or nobody knows what. */
   missed?: { text: string; at: number };
   /** The user wrote in it. */
   userWrote?: true;
   /** When it goes on by itself after a usage limit, as the user asked. */
   resumeAt?: number;
+  /** The main chat of its agent in its project: at most one open one for each pair of them. */
+  isMain?: true;
+  /** Its first message waits until a session is free (`whenFull: 'wait'`). */
+  waitsForPlace?: true;
+  /** The user marked it unread from this item on. */
+  unreadFrom?: string;
+  /** Its session began in a terminal. */
+  adopted?: true;
 }
 
 /** The message that lets an agent go on where it stopped (`CONTINUE_TEXT` in `unimux_chat::policy`). */
@@ -159,6 +177,8 @@ export interface StartThreadRequest {
   model?: string;
   /** Belongs to `model`: a model that comes without one runs with its own default, never with the level of the agent's file. */
   effort?: string;
+  /** 1.3.1: the group of accounts the user chose for it. */
+  accountGroup?: string;
   projectId: string;
   cwd?: string;
   permission?: PermissionLevel;
@@ -171,6 +191,10 @@ export interface StartThreadRequest {
   worktree?: boolean;
   /** The agent that asks for the thread, and the depth the thread gets (`ChatThread.spawn`). */
   spawn?: { byThreadId?: string; byCellId?: string; depth: number };
+  /** What it is to be; absent: a thread. A main chat becomes a thread when its agent has an open one in the project, so no message is lost. */
+  place?: 'main' | 'thread';
+  /** What to do when every session is busy; absent: refuse. */
+  whenFull?: 'refuse' | 'wait';
 }
 
 /** A folder the user has to trust before an agent starts in it, and the files in it that can name programs. */
@@ -273,6 +297,8 @@ export interface ChatApi {
   /** The model and the effort from the next turn on. */
   setModel(threadId: string, choice: ModelChoice): Promise<ChatResult<{}>>;
   setPermission(threadId: string, level: PermissionLevel): Promise<ChatResult<{}>>;
+  /** 1.3.1: the group of accounts of the thread, from its next message on; `null`: the one of its agent. */
+  setAccountGroup(threadId: string, group: string | null): Promise<ChatResult<{}>>;
   list(filter?: ThreadFilter): Promise<ChatThread[]>;
   /**
    * The threads that are not archived, also while Agent mode is off, when `list` answers none. Rejects when they cannot be read.
@@ -330,6 +356,23 @@ export interface ChatApi {
   consents(): Promise<Consent[]>;
   /** Takes one back: agents ask again, also in chats that run. */
   removeConsent(id: string): Promise<ChatResult<{}>>;
+  /** Stops the agents that work for a thread, over every level, and answers how many. The thread itself goes on. */
+  stopHelpers(threadId: string): Promise<number>;
+  /** Hands the last answer of a thread to the main chat of its agent, and answers which one that is. Makes it when there is none. */
+  passOn(threadId: string): Promise<ChatResult<{ threadId: string }>>;
+  /** Marks a thread unread from `itemId` on, or from its last answer. */
+  markUnread(threadId: string, itemId?: string): Promise<ChatResult<{}>>;
+  /** The pins and reactions of a thread; `chat:marksChanged` brings every change. */
+  marks(threadId: string): Promise<ChatMarks>;
+  setMark(threadId: string, itemId: string, patch: MarkPatch): Promise<ChatResult<{ marks: ChatMarks }>>;
+  /** Takes a message out of the chat for good; the agent may still remember it. `busy` while the thread works. */
+  deleteMessage(threadId: string, itemId: string): Promise<ChatResult<{}>>;
+  /** What a turn did and how long each step took. */
+  trace(threadId: string, turnId: string): Promise<ChatResult<{ trace: TurnTrace }>>;
+  /** What would go with an agent or a chat. Changes nothing. */
+  removalFacts(what: RemovalTarget): Promise<ChatResult<{ facts: RemovalFacts }>>;
+  /** Removes it with all of that and answers what is left. */
+  removeForGood(what: RemovalTarget): Promise<ChatResult<{ left: RemovalLeft[] }>>;
   /** The pictures and files of the chats. */
   media: ChatMediaApi;
   /** Where a link in a message of the thread leads. Reads nothing of the file. */
@@ -360,7 +403,13 @@ export interface AgentModeCaps {
   maxDepth: number;
   perMinute: number;
   perDay: number;
+  /** Turns of agents that one message of the user may lead to; absent: `PER_REQUEST_DEFAULT`. */
+  perRequest?: number;
 }
+
+/** `caps.perRequest` while none is saved (`SpawnCaps::default` in Rust). */
+export const PER_REQUEST_DEFAULT = 30;
+export const perRequestOf = ({ perRequest }: AgentModeCaps): number => perRequest ?? PER_REQUEST_DEFAULT;
 
 /** Something the user allowed for good in one project; Rust `unimux_chat::consents::Consent`. `folder`: seen from the project, `.` is its own. */
 export type Consent = { id: string; projectId: string; root: string; at: number } & (
@@ -409,6 +458,10 @@ export interface AgentPrefs {
   isQuiet?: true;
   /** It goes on by itself once the limit is over. */
   onLimit?: 'resume';
+  /** The main chat does not show how the threads the user started ended. */
+  hidesResults?: true;
+  /** 1.3.1: the group of accounts its new chats and cells work with (shared/accountGroups.ts). */
+  accountGroup?: string;
 }
 
 /** `base`: what the file of the agent said when the user chose. The choice ends once the file says something else. */
@@ -478,6 +531,8 @@ function normalizeAgentPrefs(v: unknown): Record<string, AgentPrefs> | undefined
       ...(SPEAKERS.includes(raw.speaker as SpeakerId) ? { speaker: raw.speaker as SpeakerId } : {}),
       ...(raw.isQuiet === true ? { isQuiet: true } : {}),
       ...(raw.onLimit === 'resume' ? { onLimit: 'resume' } : {}),
+      ...(raw.hidesResults === true ? { hidesResults: true } : {}),
+      ...(isGroupId(raw.accountGroup) ? { accountGroup: raw.accountGroup } : {}),
     };
     if (Object.keys(prefs).length > 0) out.push([ref, prefs]);
   }
@@ -488,7 +543,8 @@ function normalizeAgentPrefs(v: unknown): Record<string, AgentPrefs> | undefined
  * `settings.agentMode` as saved (the same rules as Rust `normalize::agent_mode::normalize_agent_mode`): numbers floored and
  * clamped, `defaultPermission` is `ask` only where the user chose that (`permissionChosen`), else `auto` (never `full`),
  * `openThreads` unique strings in order (at most 20), `sendKey` only `modEnter`, `listOrder` and `listFolded` unique texts (at
- * most 500), `agents` only what can be chosen for one (at most 500). Unknown keys survive, also inside `caps`.
+ * most 500), `agents` only what can be chosen for one (at most 500), `caps.perRequest` only a number. Unknown keys survive, also
+ * inside `caps`.
  */
 export function normalizeAgentModeSettings(v: unknown): AgentModeSettings {
   const { sendKey, lastChoice: rawChoice, listOrder: rawOrder, listFolded: rawFolded, agents: rawAgents, ...raw } = isRecord(v) ? v : {};
@@ -496,7 +552,7 @@ export function normalizeAgentModeSettings(v: unknown): AgentModeSettings {
   const listOrder = normalizeRowIds(rawOrder);
   const listFolded = normalizeRowIds(rawFolded);
   const agents = normalizeAgentPrefs(rawAgents);
-  const rawCaps = isRecord(raw.caps) ? raw.caps : {};
+  const { perRequest, ...rawCaps } = isRecord(raw.caps) ? raw.caps : {};
   const d = AGENT_MODE_DEFAULTS;
   const openThreads: string[] = [];
   for (const id of Array.isArray(raw.openThreads) ? raw.openThreads : []) {
@@ -517,6 +573,7 @@ export function normalizeAgentModeSettings(v: unknown): AgentModeSettings {
       maxDepth: clampInt(rawCaps.maxDepth, 0, 2, d.caps.maxDepth),
       perMinute: clampInt(rawCaps.perMinute, 1, 60, d.caps.perMinute),
       perDay: clampInt(rawCaps.perDay, 1, 1000, d.caps.perDay),
+      ...(Number.isFinite(perRequest) ? { perRequest: clampInt(perRequest, 1, 200, PER_REQUEST_DEFAULT) } : {}),
     },
     ...(sendKey === 'modEnter' ? { sendKey } : {}),
     ...(lastChoice ? { lastChoice } : {}),

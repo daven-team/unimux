@@ -1,9 +1,10 @@
 /** Reads one message of a chat aloud: `readAloud.ts` is what others call. One at a time in the whole window. */
 import { lineAt, linesOf, spokenPieces } from '../../../../shared/spokenText';
 import type { VoiceFault, VoiceSound } from '../../../../shared/voice';
-import { tr } from '../../i18n';
+import { chosenLanguage, tr } from '../../i18n';
 import { toast } from '../../store';
-import { composerField } from '../composerField';
+import { isThreadInFront } from '../agentUi';
+import { composerField, composerFieldOf } from '../composerField';
 import { getThread } from '../threadIndex';
 import { chatWire } from '../wire';
 import { createAnswerFeed, type Message } from './answerFeed';
@@ -14,10 +15,18 @@ import { isComposerShown, prepareVoice } from './prepare';
 import { NO_READING, useReading, type ReadMessage } from './readAloud';
 import { createReader } from './reader';
 import { isTaken, otherLanguage, speakerOf, wordsOf } from './speaking';
-import { noteVoice } from './voiceTrouble';
-import { faultWords } from './voiceWords';
+import { isComing, useVoiceStatus } from './voiceStatus';
+import { noteVoice, useVoiceNote } from './voiceTrouble';
+import { faultWords, megabytes } from './voiceWords';
 
 const BROKEN = { ok: false, fault: 'engine' } as const;
+
+/** What `readAloud.ts` loads. */
+export interface MessageReader {
+  read(message: ReadMessage): Promise<void>;
+  stop(): Promise<unknown>;
+  pause(isPaused: boolean): void;
+}
 
 interface Run {
   pause(isPaused: boolean): void;
@@ -42,12 +51,28 @@ export function loudness({ pcm, rate }: VoiceSound, seconds: number): number {
 
 const secondsOf = ({ pcm, rate }: VoiceSound): number => pcm.byteLength / 2 / rate;
 
-/** Where the user can see it: at the field of the chat, or over the page they are on. */
-function tell(threadId: string, why: VoiceFault): void {
+/** Where the user can see it: at the field of the chat, or over the page they are on. An old chat may have no field. */
+function tell(threadId: string, why: VoiceFault, bytes?: number): void {
   if (why === 'cancelled') return;
-  if (isComposerShown(threadId)) return noteVoice({ key: threadId, why, use: 'read' });
-  const { key, params } = faultWords(why);
+  if (composerFieldOf(threadId) && isComposerShown(threadId)) return noteVoice({ key: threadId, why, use: 'read', bytes });
+  const { key, params } = faultWords(why, { size: bytes ? megabytes(bytes, chosenLanguage()) : '' });
   toast(tr(key, params), 'error');
+}
+
+/** Loads the voice. The field of the chat says how far that is and what went wrong; without one it is said here. */
+async function prepare(threadId: string): Promise<boolean> {
+  if (composerFieldOf(threadId)) return prepareVoice('read', threadId);
+  const late = setTimeout(() => {
+    if (useVoiceStatus.getState().status?.packs.some(isComing)) toast(tr('Pobieram głos. Czytanie zacznie się, gdy będzie gotowy.'));
+  }, 1000);
+  const isReady = await prepareVoice('read', threadId, isThreadInFront);
+  clearTimeout(late);
+  const { note } = useVoiceNote.getState();
+  if (!isReady && note?.key === threadId) {
+    noteVoice(null);
+    tell(threadId, note.why as VoiceFault, note.bytes);
+  }
+  return isReady;
 }
 
 function find({ threadId, itemId }: ReadMessage): Message | null {
@@ -71,7 +96,7 @@ export async function read(message: ReadMessage): Promise<void> {
   if (!first || isTaken()) return;
   const text = first.item.kind === 'agentMessage' ? first.item.text : '';
   if (!isStreaming(first) && spokenPieces(text, true).length === 0) return toast(tr('W tej wiadomości nie ma nic do przeczytania.'));
-  if (!await prepareVoice('read', message.threadId) || mine !== round || isTaken()) return;
+  if (!await prepare(message.threadId) || mine !== round || isTaken()) return;
   now = start(message, first);
 }
 
@@ -148,7 +173,17 @@ function start(message: ReadMessage, first: Message): Run {
     onChange();
   }
 
+  /** Where Esc has a use of its own, and every handler that used it has said so by now. */
+  const onKey = (e: KeyboardEvent): void => {
+    if (e.key !== 'Escape' || e.isComposing || e.defaultPrevented) return;
+    if (e.target instanceof Element && e.target.closest('.xterm, [data-ui-own-escape]')) return;
+    e.preventDefault();
+    void stop();
+  };
+  window.addEventListener('keydown', onKey);
+
   const stops = [
+    () => window.removeEventListener('keydown', onKey),
     chatWire().store(threadId).subscribe(onChange),
     window.mc.on('voice:ended', (ended, why) => {
       if (ended !== session) return;

@@ -131,7 +131,7 @@ describe('the picker', () => {
   let provider = '';
   const onChange = vi.fn();
   const EFFORT = { efforts: ['low', 'medium', 'high'], defaultEffort: 'medium' };
-  const view = (id: string, o: object = {}) => ({ id, displayName: id, status: 'installed', version: '9.0.0', enabled: true, agentReady: true, signedIn: true, installMethods: [], runningSessions: 0, ...o });
+  const view = (id: string, o: object = {}) => ({ id, displayName: id, status: 'installed', version: '9.0.0', enabled: true, agentReady: true, signedIn: true, runningSessions: 0, ...o });
   const list = (o: object, ...rows: ModelInfo[]) => models.mockResolvedValue({ source: 'live', models: rows, ...o });
   const show = async (o: object = {}) => {
     mounted = await mount(React.createElement(Picker, { form: 'pill', provider, choice: { model: null, effort: null }, onChange, ...o }));

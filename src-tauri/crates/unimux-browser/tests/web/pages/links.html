@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<title>Links</title>
+<a href="http://bank.test/">Another site</a>
+<a href="http://evil.test/to-bank">Another site by a redirect</a>
+<a href="http://evil.test/to-secret">This computer by a redirect</a>
+<a href="http://evil.test/to-file">A file by a redirect</a>
+<a href="http://127.0.0.1:SECRET_PORT/link">This computer</a>
+<a href="/arrived" target="_blank">A new tab</a>
+<a href="file:///C:/Windows/win.ini">A file</a>
+<a href="mailto:somebody@shop.test">Mail</a>
+<a href="edge://settings">The browser itself</a>
+<a href="http://desk.localhost/">A page of an app</a>
+<button id="many">Many tabs</button>
+<script>
+  document.getElementById('many').onclick = () => {
+    for (let i = 0; i < 10; i += 1) open(`/arrived?${i}`, `_${i}`);
+  };
+</script>

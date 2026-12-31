@@ -198,7 +198,7 @@ describe('the install window', () => {
 
 describe('the provider page', () => {
   const detail = async (id: string, status: ProviderView['status']) => {
-    const view: ProviderView = { id, displayName: id, status, enabled: true, signedIn: null, agentReady: false, installMethods: [], runningSessions: 0 };
+    const view: ProviderView = { id, displayName: id, status, enabled: true, signedIn: null, agentReady: false, runningSessions: 0 };
     await show(h(ProviderDetail, { view, onBack: () => undefined, onChecked: async () => undefined }));
   };
 

@@ -67,7 +67,7 @@ const secretNames = vi.fn(); const openExternal = vi.fn(); const clipboardWrite 
 
 const caps = { steer: true, interrupt: true, resume: true, fork: true, models: true, approvals: true, usage: true, limits: true, setMode: false };
 const thread = (o: object = {}) => ({ id, agentRef: 'builtin:claude', projectId: 'p', cwd: 'C:/p', title: 'Prices', titleSource: 'auto', provider: 'claude', model: null, permission: 'ask', status: 'idle', createdAt: 1, updatedAt: 1, archived: false, unread: 0, needsYou: false, ...o });
-const view = (provider: string, o: object = {}) => ({ id: provider, displayName: provider, status: 'installed', version: '9.0.0', enabled: true, agentReady: true, signedIn: true, installMethods: [], runningSessions: 0, ...o });
+const view = (provider: string, o: object = {}) => ({ id: provider, displayName: provider, status: 'installed', version: '9.0.0', enabled: true, agentReady: true, signedIn: true, runningSessions: 0, ...o });
 const ready = (o: object = {}): ThreadEvent => ({ type: 'sessionReady', providerSessionId: 's', model: null, cwd: 'C:/p', capabilities: { ...caps, ...o } });
 const turn = (n: number): ThreadEvent[] => [
   { type: 'turnStarted', turnId: `t${n}`, origin: 'user' }, { type: 'userMessage', itemId: `t${n}:0`, text: 'hi', attachments: [] },

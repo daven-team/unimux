@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<title>Endless</title>
+<h1>Endless</h1>
+<div id="list"></div>
+<script>
+  // More rows whenever the end comes near, and a request that never lets the page be quiet.
+  const list = document.getElementById('list');
+  let count = 0;
+  const more = () => {
+    for (let i = 0; i < 200; i += 1) {
+      count += 1;
+      const row = document.createElement('p');
+      const link = document.createElement('a');
+      link.href = `/item/${count}`;
+      link.textContent = `Item ${count}`;
+      row.append(link);
+      list.append(row);
+    }
+  };
+  more();
+  addEventListener('scroll', () => { if (innerHeight + scrollY > document.body.scrollHeight - 2000) more(); });
+  setInterval(() => fetch(`/api?at=${Date.now()}`), 100);
+</script>

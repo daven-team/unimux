@@ -9,7 +9,7 @@ import { useDictation } from './dictationState';
 import { startDictation, useVoice } from './start';
 import { isHint, noteVoice, useVoiceNote } from './voiceTrouble';
 import { useVoiceLoad } from './voiceLoad';
-import { aloud } from './voiceState';
+import { readAgain } from './readAloud';
 import { isComing, useVoicePacks } from './voiceStatus';
 import { faultWords, megabytes } from './voiceWords';
 import './voiceApp.css';
@@ -22,7 +22,7 @@ function FirstUse({ use }: { use: VoiceUse }) {
     <div className="chat-composer__hint voice-hint voice-first" data-testid="voice-hint">
       {/* The line in the composer says it to a screen reader. */}
       <div className="voice-first__words" aria-hidden="true">{words}</div>
-      <div role="status">{tr('Głos działa na tym komputerze. Nagrania nigdzie nie trafiają.')}</div>
+      <div role="status">{tr(use === 'read' ? 'Głos działa na tym komputerze. Tekst nigdzie nie trafia.' : 'Głos działa na tym komputerze. Nagrania nigdzie nie trafiają.')}</div>
     </div>
   );
 }
@@ -41,7 +41,7 @@ export function VoiceNote({ id }: { id: string }) {
     const { key, params } = faultWords(why as Parameters<typeof faultWords>[0], { size: bytes ? megabytes(bytes, language) : '', name });
     const again: Action = {
       label: tr(why === 'damaged' ? 'Pobierz jeszcze raz' : 'Spróbuj ponownie'), testId: 'voice-retry',
-      onClick: () => (use === 'talk' ? chatHost().startTalk?.(id) : use === 'read' ? aloud.again() : startDictation(id)),
+      onClick: () => (use === 'talk' ? chatHost().startTalk?.(id) : use === 'read' ? readAgain() : startDictation(id)),
     };
     const settings: Action = { label: tr('Otwórz ustawienia'), testId: 'voice-settings', onClick: () => void window.mc.voice.openMicrophoneSettings() };
     const close = (): void => {

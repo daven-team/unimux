@@ -8,18 +8,21 @@ import { tr as say, useI18n } from '../../i18n';
 import { modelNameOf } from '../../models/modelNames';
 import { toast } from '../../store';
 import { openMenu, openMenuAt } from '../../ui/ContextMenu';
+import { Icon } from '../../ui/Icon';
 import { IconButton } from '../../ui/IconButton';
 import type { MenuItem } from '../../ui/types';
 import { AgentAvatar } from '../AgentAvatar';
-import { chatHost } from '../chatHost';
 import { stampText, turnTime } from '../chatText';
 import { addQuote, contentOf } from '../composerContent';
 import { composerField } from '../composerField';
 import { turnCostText } from '../costText';
 import { useDay } from '../ledgerCosts';
+import { MessageMarks, UnreadLine } from '../message/MessageMarks';
+import { messageItems } from '../message/messageMenu';
 import { plainAnswer } from '../plainAnswer';
 import { ownWords } from '../quotes';
 import { useAgent } from '../useAgent';
+import { stopReadAloud, useReading } from '../voice/readAloud';
 import { isSameRow, type ChatRow, type Entry, type ThreadModel } from '../threadModel';
 import { useThread } from '../threadIndex';
 import { chatWire } from '../wire';
@@ -154,7 +157,7 @@ function useMessageMenu({ threadId, itemId, entry }: RowActionsProps) {
     const line = facts();
     return [
       ...(line ? [{ id: 'facts', label: line, disabled: true, testId: 'chat-row-facts' }] : []),
-      ...(canBranch ? [{ id: 'branch', label: tr('Rozgałęź od tego miejsca'), icon: 'branch' as const, testId: `chat-row-branch-${itemId}`, onSelect: () => void chatHost().branchThread(threadId, itemId) }] : []),
+      ...(canBranch ? messageItems({ threadId, itemId, entry: entry! }, tr) : []),
     ];
   };
   const onContextMenu = (e: MouseEvent<HTMLElement>): void => {
@@ -163,8 +166,8 @@ function useMessageMenu({ threadId, itemId, entry }: RowActionsProps) {
     const part = markedIn(e.target as Element);
     openMenu(e.clientX, e.clientY, [
       ...(text ? [
+        { id: 'quote', label: tr('Odpowiedz'), icon: 'reply' as const, disabled: isLocked(), onSelect: () => quote(part) },
         { id: 'copy', label: tr('Kopiuj'), icon: 'copy' as const, onSelect: () => copyMessage(part || text) },
-        { id: 'quote', label: tr('Cytuj'), icon: 'chat' as const, disabled: isLocked(), onSelect: () => quote(part) },
       ] : []),
       ...more(),
     ], named());
@@ -172,7 +175,20 @@ function useMessageMenu({ threadId, itemId, entry }: RowActionsProps) {
   return { text, at: message?.at, canBranch, quote, isLocked, more, named, onContextMenu };
 }
 
-function RowActions({ itemId, menu }: { itemId: string; menu: ReturnType<typeof useMessageMenu> }) {
+/** On the message that is read aloud: that it is, and a way to stop it there. */
+function ReadMark({ threadId, itemId }: { threadId: string; itemId: string }) {
+  const { tr } = useI18n();
+  const isRead = useReading(({ message }) => message?.itemId === itemId && message.threadId === threadId);
+  if (!isRead) return null;
+  return (
+    <span className="chat-row__read" data-testid={`chat-row-reading-${itemId}`}>
+      <Icon name="volume" size={14} />
+      <IconButton icon="stop" label={tr('Przestań czytać')} size="sm" testId={`chat-row-read-stop-${itemId}`} onClick={() => void stopReadAloud()} />
+    </span>
+  );
+}
+
+function RowActions({ threadId, itemId, menu }: { threadId: string; itemId: string; menu: ReturnType<typeof useMessageMenu> }) {
   const { tr, language } = useI18n();
   const isCompact = useContext(CompactChat);
   /** The press of the button may end the selection before its click. */
@@ -185,7 +201,7 @@ function RowActions({ itemId, menu }: { itemId: string; menu: ReturnType<typeof 
       {text && <IconButton icon="copy" label={tr('Kopiuj')} size="sm" testId={`chat-row-copy-${itemId}`} onClick={() => copyMessage(text)} />}
       {text && !isCompact && (
         <IconButton
-          icon="chat" label={tr('Cytuj')} size="sm" testId={`chat-row-quote-${itemId}`}
+          icon="reply" label={tr('Odpowiedz')} size="sm" testId={`chat-row-quote-${itemId}`}
           onPointerDown={(e) => { marked.current = markedIn(e.currentTarget); }}
           onClick={(e) => {
             const part = markedIn(e.currentTarget) || marked.current;
@@ -200,6 +216,7 @@ function RowActions({ itemId, menu }: { itemId: string; menu: ReturnType<typeof 
           onClick={(e) => openMenuAt(e.currentTarget, more(), named())}
         />
       )}
+      <ReadMark threadId={threadId} itemId={itemId} />
     </div>
   );
 }
@@ -248,12 +265,14 @@ function RowFrame(props: ContentProps) {
   const isCompact = useContext(CompactChat);
   return (
     <RowThread value={threadId}>
+      {isMessage && <UnreadLine threadId={threadId} itemId={itemId} />}
       {row.stamp !== undefined && <Stamp at={row.stamp} />}
       <div className={`chat-row chat-row--${row.kind}`} data-testid={`chat-row-${itemId}`} data-row-kind={row.kind} onContextMenu={isMessage && !isCompact ? menu.onContextMenu : undefined}>
         {row.isReply && <Speaker threadId={threadId} />}
         <RefusedSteps value={refused}><Content {...props} /></RefusedSteps>
-        {isMessage && <RowActions itemId={itemId} menu={menu} />}
+        {isMessage && <RowActions threadId={threadId} itemId={itemId} menu={menu} />}
       </div>
+      {isMessage && <MessageMarks threadId={threadId} itemId={itemId} isOwn={row.kind === 'user'} />}
     </RowThread>
   );
 }

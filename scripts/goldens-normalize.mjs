@@ -481,6 +481,26 @@ function voiceStates() {
   }, listOrder: ['unimux:all'], future: 1 } } });
   out.push({ ...base(), settings: { agentMode: { agents: Object.fromEntries(Array.from({ length: 503 }, (_, i) => [`unimux:a${i}`, i === 1 ? {} : { isQuiet: true }])), sendKey: 'modEnter' } } });
   for (const agents of [{}, [], 'x', null, { 'unimux:a': {} }]) out.push({ ...base(), settings: { agentMode: { agents } } });
+  // 1.3.1: groups of accounts, and what happens to the open conversations. Data without them stays as it is (the cases above).
+  const group = (id, more = {}) => ({ id, provider: 'claude', name: ' Praca ', accounts: ['ME@x.com', 'me@x.com', '', 7, 'b@x.com'], ...more });
+  out.push({ ...base(), settings: { accountSwitch: {
+    sessions: 'continue', group: { claude: 'g1', codex: 'g1' },
+    groups: [group('g1', { rule: 'spread', reserve: 'C@x.com', later: 1 }), group('g1'), group('g2', { rule: 'order', reserve: 'B@x.com' }), group('g3', { provider: 'codex', accounts: 'x' }),
+      group('bad id'), group('g4', { name: '  ' }), group('g5', { provider: 'gemini' }), group('g6', { name: 'n'.repeat(61) }), null, group('g7', { accounts: Array.from({ length: 33 }, (_, i) => `a${i}`) }), group('g8', { accounts: ['a'.repeat(161)] })],
+  }, agentMode: { agents: { 'unimux:a': { accountGroup: 'g1' }, 'unimux:b': { accountGroup: 'bad id' }, 'unimux:c': { accountGroup: 5, isQuiet: true } } } } });
+  out.push({ ...base(), settings: { accountSwitch: { groups: Array.from({ length: 22 }, (_, i) => group(`g${i}`)), group: { codex: 'g1' } } } });
+  for (const [sessions, groups, chosen] of [['ask', [], {}], ['later', 'x', 'g1'], [null, null, null], [true, [{}], { claude: 'gone' }]]) out.push({ ...base(), settings: { accountSwitch: { sessions, groups, group: chosen } } });
+  return out;
+}
+
+/** What 1.3.1 added: the turns one message may lead to, the port of the webhooks, results an agent keeps to itself, pins of its pages. */
+function agentStates() {
+  const base = () => ({ version: 1, projects: [] });
+  const out = [];
+  for (const perRequest of [30, 1, 200, 0, 7.8, 900, -3, '30', null, true]) out.push({ ...base(), settings: { agentMode: { caps: { perRequest, later: 1, perDay: 9 } } } });
+  for (const webhookPort of [47615, 1024, 65535, 1023, 65536, 5000.5, 5000.0, '47615', null, true]) out.push({ ...base(), settings: { webhookPort, routinesEnabled: true } });
+  for (const hidesResults of [true, false, 'yes', 1, null]) out.push({ ...base(), settings: { agentMode: { agents: { 'unimux:a': { hidesResults }, 'unimux:b': { isQuiet: true, onLimit: 'resume', hidesResults } } } } });
+  for (const pinned of [true, false, 'yes']) out.push({ ...base(), settings: { railPins: { cli: { agentFiles: pinned, threads: pinned, usage: true }, agent: { mcpServers: true, agentFiles: pinned } } } });
   return out;
 }
 
@@ -504,6 +524,7 @@ export function normalizeRows({ normalizeState, root }) {
   retentionStates().forEach((input, i) => inputs.push({ platform: i % 2 ? 'darwin' : 'win32', input }));
   libraryStates().forEach((input, i) => inputs.push({ platform: i % 2 ? 'darwin' : 'win32', input }));
   voiceStates().forEach((input, i) => inputs.push({ platform: i % 2 ? 'darwin' : 'win32', input }));
+  agentStates().forEach((input, i) => inputs.push({ platform: i % 2 ? 'darwin' : 'win32', input }));
   return inputs.map(({ platform, input }, i) => {
     const now = NOW + i * 1000;
     const text = JSON.stringify(input);

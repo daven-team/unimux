@@ -142,7 +142,7 @@ function ProviderToAdd({ view, isHere, onOpen, onUse, openRef }: { view: Provide
 
 /** A provider that was just added, until the app lists it. */
 const addedView = (id: ProviderId, displayName: string): ProviderView =>
-  ({ id, displayName, status: 'connecting', enabled: true, signedIn: null, agentReady: false, installMethods: [], runningSessions: 0 });
+  ({ id, displayName, status: 'connecting', enabled: true, signedIn: null, agentReady: false, runningSessions: 0 });
 
 /** The deep link followed last: this section mounts again on every visit, and a link counts once. */
 let followedLink = 0;

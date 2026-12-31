@@ -1,4 +1,4 @@
-//! The thread index `<data>/chat/threads.json` (`{ "version": 1, "threads": ChatThread[] }`), written with `atomic_write`
+//! The thread index `<data>/chat/threads.json` (`{ "version": 1, "threads": ChatThread[], "mainsSettled"?: true }`), written with `atomic_write`
 //! and debounced by 500 ms. Statuses that need a live provider process load as `stopped`, and a file this build cannot
 //! read is kept aside as `threads.json.unreadable-<ms>` before an empty index starts. When it cannot be kept aside (another
 //! process holds it), no save overwrites it until it can.
@@ -68,14 +68,19 @@ struct Inner {
     original_unsaved: AtomicBool,
     damage: Option<IndexDamage>,
     is_sound: bool,
+    /// See [`ThreadIndex::mains_settled`].
+    mains_settled: AtomicBool,
     /// When a save refreshes the `.bak` next; `None` after a damaged file.
     bak_due: Mutex<Option<Instant>>,
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct IndexFileOut<'a> {
     version: u64,
     threads: Vec<&'a ChatThread>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    mains_settled: bool,
 }
 
 #[derive(Deserialize)]
@@ -107,6 +112,7 @@ impl ThreadIndex {
                 original_unsaved: AtomicBool::new(!loaded.aside_kept),
                 bak_due: Mutex::new(loaded.damage.is_none().then(|| Instant::now() + BAK_REFRESH)),
                 is_sound,
+                mains_settled: AtomicBool::new(loaded.mains_settled),
                 damage: loaded.damage,
             }),
         };
@@ -124,6 +130,16 @@ impl ThreadIndex {
     /// start.
     pub fn is_sound(&self) -> bool {
         self.inner.is_sound
+    }
+
+    /// Whether the threads of 1.3.0 were looked through once for the main chat of each agent (`mainsSettled` of the file).
+    pub fn mains_settled(&self) -> bool {
+        self.inner.mains_settled.load(Ordering::Acquire)
+    }
+
+    /// Notes that they were. Saving is up to the caller.
+    pub fn set_mains_settled(&self) {
+        self.inner.mains_settled.store(true, Ordering::Release);
     }
 
     /// What this load could not read.
@@ -260,7 +276,9 @@ impl Inner {
             let threads = self.threads.lock();
             let mut list: Vec<&ChatThread> = threads.values().collect();
             list.sort_by(|a, b| b.updated_at.cmp(&a.updated_at).then_with(|| a.id.cmp(&b.id)));
-            serde_json::to_vec_pretty(&IndexFileOut { version: INDEX_VERSION, threads: list }).map_err(io::Error::other)?
+            let mains_settled = self.mains_settled.load(Ordering::Acquire);
+            serde_json::to_vec_pretty(&IndexFileOut { version: INDEX_VERSION, threads: list, mains_settled })
+                .map_err(io::Error::other)?
         };
         if let Some(parent) = self.path.parent() {
             std::fs::create_dir_all(parent)?;
@@ -324,6 +342,7 @@ struct Loaded {
     damage: Option<IndexDamage>,
     /// False when the file held threads that were not loaded and could not be moved or copied aside.
     aside_kept: bool,
+    mains_settled: bool,
 }
 
 /// Whether there was an index, now that `threads.json` is gone.
@@ -336,7 +355,8 @@ fn read_index(dirs: &ChatDirs, path: &Path) -> Loaded {
         let aside = set_aside(path, partial);
         let aside_kept = aside.is_ok();
         let (kept, last_good) = aside.unwrap_or_else(|_| (path.to_path_buf(), Some(bak_of(path)).filter(|bak| bak.exists())));
-        Loaded { threads, damage: Some(IndexDamage { partial, is_gone: false, kept, last_good }), aside_kept }
+        let damage = Some(IndexDamage { partial, is_gone: false, kept, last_good });
+        Loaded { threads, damage, aside_kept, mains_settled: false }
     };
     let raw = match retry_transient(|| std::fs::read(path)) {
         Ok(raw) => raw,
@@ -345,7 +365,7 @@ fn read_index(dirs: &ChatDirs, path: &Path) -> Loaded {
             // After a kept copy the user heard of it, and nothing was saved since.
             let is_lost = !has_kept_copy(path) && was_there(dirs);
             let (damage, aside_kept) = if is_lost { note_gone(path) } else { (None, true) };
-            return Loaded { threads: BTreeMap::new(), damage, aside_kept };
+            return Loaded { threads: BTreeMap::new(), damage, aside_kept, mains_settled: false };
         }
         Err(_) => return damaged(BTreeMap::new(), false),
     };
@@ -356,6 +376,7 @@ fn read_index(dirs: &ChatDirs, path: &Path) -> Loaded {
     let Some(Value::Array(entries)) = file.remove("threads").filter(|_| version_ok) else {
         return damaged(BTreeMap::new(), false);
     };
+    let mains_settled = file.get("mainsSettled") == Some(&Value::Bool(true));
     let mut threads = BTreeMap::new();
     let mut partial = false;
     for entry in entries {
@@ -374,11 +395,11 @@ fn read_index(dirs: &ChatDirs, path: &Path) -> Loaded {
         }
     }
     if partial {
-        return damaged(threads, true);
+        return Loaded { mains_settled, ..damaged(threads, true) };
     }
     write_bak(path, &raw);
     forget_gone(dirs, |id| threads.contains_key(id));
-    Loaded { threads, damage: None, aside_kept: true }
+    Loaded { threads, damage: None, aside_kept: true, mains_settled }
 }
 
 /// [`keep_aside`] for the index, with its last good version beside the copy: the next good load writes a new one. Answers
@@ -486,6 +507,29 @@ mod tests {
         let raw: Value = serde_json::from_str(&std::fs::read_to_string(dirs.threads_json()).unwrap()).unwrap();
         assert_eq!(raw["version"], 1);
         assert_eq!(ThreadIndex::load(&dirs).get(&ThreadId("t1".into())).unwrap().title, "t1");
+    }
+
+    #[test]
+    fn a_list_without_settled_mains_is_written_back_as_it_was_and_the_mark_comes_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let dirs = ChatDirs { root: dir.path().join("chat") };
+        std::fs::create_dir_all(&dirs.root).unwrap();
+        // As 1.3.0 wrote it.
+        let entry = serde_json::json!({
+            "id": "t", "agentRef": "builtin:claude", "projectId": "p1", "cwd": "/work", "title": "", "titleSource": "auto",
+            "provider": "claude", "model": null, "permission": "ask", "status": "idle", "createdAt": 1, "updatedAt": 2,
+            "archived": false, "unread": 0, "needsYou": false
+        });
+        let old = serde_json::to_string_pretty(&serde_json::json!({ "version": 1, "threads": [entry] })).unwrap();
+        std::fs::write(dirs.threads_json(), &old).unwrap();
+        let idx = ThreadIndex::load(&dirs);
+        assert!(!idx.mains_settled());
+        idx.upsert(idx.get(&ThreadId("t".into())).unwrap());
+        idx.flush().unwrap();
+        assert_eq!(std::fs::read_to_string(dirs.threads_json()).unwrap(), old);
+        idx.set_mains_settled();
+        idx.flush().unwrap();
+        assert!(ThreadIndex::load(&dirs).mains_settled());
     }
 
     #[test]

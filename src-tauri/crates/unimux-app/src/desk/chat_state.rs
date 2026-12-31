@@ -47,7 +47,7 @@ pub fn read(ctx: &Arc<AppContext>) -> Value {
     let agents = ensure_catalog(ctx).list_every_agent();
     let agents: Vec<Value> = agents.iter().map(|agent| agent_json(ctx, agent)).collect();
     out.insert("agents".into(), json!(agents));
-    let providers = ProviderService::get(ctx).views(&|_| Vec::new());
+    let providers = ProviderService::get(ctx).views();
     let providers = providers.into_iter().filter(|p| p.enabled);
     let provider = |p: crate::providers::view::ProviderView| {
         json!({

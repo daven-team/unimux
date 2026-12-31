@@ -2,6 +2,7 @@
 //! stop and orphan cleanup.
 pub mod index;
 pub mod log;
+pub(crate) mod messages;
 pub(crate) mod queue;
 
 use std::collections::HashSet;
@@ -109,6 +110,16 @@ impl ChatDirs {
         self.root.join("media")
     }
 
+    /// `<data>/chat/marks/<threadId>.json`, the pins and reactions of the thread (`marks.rs`).
+    pub fn marks(&self, thread: &ThreadId) -> PathBuf {
+        self.root.join(MARKS_DIR).join(format!("{}.json", thread.0))
+    }
+
+    /// `<data>/chat/files.json`, the folders of the page Files (`files/store.rs`).
+    pub fn files_json(&self) -> PathBuf {
+        self.root.join("files.json")
+    }
+
     /// `<data>/chat/media-open`, the copies other programs opened.
     pub fn media_open_dir(&self) -> PathBuf {
         self.root.join("media-open")
@@ -120,6 +131,7 @@ const PROMPTS_DIR: &str = "prompts";
 const BRIDGE_DIR: &str = "bridge";
 const BRANCHES_DIR: &str = "branches";
 const QUEUES_DIR: &str = "queues";
+const MARKS_DIR: &str = "marks";
 
 pub(crate) fn log_file_name(thread: &ThreadId) -> String {
     format!("{}.jsonl", thread.0)
@@ -186,12 +198,12 @@ fn note_first_question(dirs: &ChatDirs, index: &ThreadIndex, thread: &ThreadId) 
 /// Removes the `mcp/`, `prompts/` and `bridge/` files of threads that are not in `known` or are in `archived` (also
 /// leftover temp files of an interrupted write: the thread id is the file name up to the first dot). An archived branch
 /// keeps its `branches/` file: it holds the conversation the branch starts with. A thread archived for its age keeps its
-/// queue. Without `known_is_sound` ([`ThreadIndex::is_sound`]) an unknown thread keeps both: they exist nowhere else, while
-/// the other files are written again at every start of a session. Returns the number of files removed.
+/// queue and its marks. Without `known_is_sound` ([`ThreadIndex::is_sound`]) an unknown thread keeps all three: they exist nowhere
+/// else, while the other files are written again at every start of a session. Returns the number of files removed.
 pub fn cleanup_orphans(dirs: &ChatDirs, known: &HashSet<String>, known_is_sound: bool, archived: &HashSet<String>) -> usize {
     let mut removed = 0;
-    for sub in [MCP_DIR, PROMPTS_DIR, BRIDGE_DIR, BRANCHES_DIR, QUEUES_DIR] {
-        let is_only_copy = sub == BRANCHES_DIR || sub == QUEUES_DIR;
+    for sub in [MCP_DIR, PROMPTS_DIR, BRIDGE_DIR, BRANCHES_DIR, QUEUES_DIR, MARKS_DIR] {
+        let is_only_copy = sub == BRANCHES_DIR || sub == QUEUES_DIR || sub == MARKS_DIR;
         if is_only_copy && !known_is_sound {
             continue;
         }
@@ -282,6 +294,7 @@ pub(crate) mod test_support {
             model: None,
             effort: None,
             effort_due: false,
+            account_group: None,
             context: None,
             provider_session_id: None,
             permission: PermissionLevel::Ask,
@@ -310,6 +323,10 @@ pub(crate) mod test_support {
             resume_at: None,
             resume_by_setting: false,
             talk: Default::default(),
+            is_main: false,
+            waits_for_place: false,
+            unread_from: None,
+            adopted: false,
         }
     }
 

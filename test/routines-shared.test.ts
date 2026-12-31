@@ -1,6 +1,6 @@
 // test/routines-shared.test.ts
 import { describe, expect, it } from 'vitest';
-import { normalizeRoutine } from '../src/shared/routines';
+import { normalizeRoutine, normalizeWebhookPort, WEBHOOK_PORT } from '../src/shared/routines';
 
 const base = { id: 'r', name: 'Daily', enabled: true, prompt: 'p', target: { kind: 'agent', agentRef: 'builtin:claude', projectId: 'p' }, schedule: { kind: 'daily', time: '09:00' } };
 
@@ -31,6 +31,30 @@ describe('routines shared', () => {
     expect(normalizeRoutine({ ...base, checkScript })!.checkScript).toEqual(checkScript);
     expect(normalizeRoutine({ ...base, checkScript: null })).not.toHaveProperty('checkScript');
     expect(normalizeRoutine({ ...base, checkScript: { argv: 'python' } })).toBeNull();
+  });
+
+  it('reads what 1.3.1 added, and a routine without it stays as it was', () => {
+    const plain = normalizeRoutine(base)!;
+    expect(Object.keys(plain)).not.toEqual(expect.arrayContaining(['model']));
+    expect(normalizeRoutine(plain)).toEqual(plain);
+    const more = { schedule: { kind: 'webhook' }, model: { provider: 'codex', model: 'm', effort: null }, oneThread: true, threadId: 't', hookToken: 's', failures: 2 };
+    expect(normalizeRoutine({ ...plain, ...more })).toEqual({ ...plain, ...more });
+    expect(normalizeRoutine({ ...plain, model: { provider: 'codex' } })!.model).toEqual({ provider: 'codex', model: null, effort: null });
+    expect(normalizeRoutine({ ...plain, model: null, oneThread: false, threadId: '', hookToken: 1, failures: 0 })).toEqual(plain);
+    // It would run with another model than the user chose.
+    for (const model of ['m', {}, { provider: 'No' }, { provider: 'codex', model: 1 }]) expect(normalizeRoutine({ ...plain, model }), JSON.stringify(model)).toBeNull();
+  });
+
+  it('needs a prompt for an agent and none for a workflow', () => {
+    const target = { kind: 'workflow', workflowId: 'w', projectId: 'p' };
+    expect(normalizeRoutine({ ...base, prompt: '', target })).toMatchObject({ prompt: '', target });
+    expect(normalizeRoutine({ ...base, prompt: '' })).toBeNull();
+    expect(normalizeRoutine({ ...base, target: { ...target, workflowId: '' } })).toBeNull();
+  });
+
+  it('takes only a port that a user may have', () => {
+    expect([WEBHOOK_PORT, 1024, 65_535].map(normalizeWebhookPort)).toEqual([47_615, 1024, 65_535]);
+    for (const port of [undefined, null, 80, 65_536, 5000.5, '5000']) expect(normalizeWebhookPort(port)).toBeUndefined();
   });
 
   it('keeps a cell target and does not turn on a routine without an explicit `enabled`', () => {

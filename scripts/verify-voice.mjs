@@ -299,7 +299,7 @@ const BAR = `(() => {
   };
   const covered = [...document.querySelectorAll('button, input, textarea, a[href], [role="tab"], ${tid('status-answer')} > *, ${tid('toast')}, ${tid('workspace-content')}')]
     // The messages pass below the bar of their chat.
-    .filter((el) => !(isInChat && el.closest('.chat-list__scroll, .chat-view__blank')) && !bar.contains(el) && !el.contains(bar) && !el.closest('[inert]') && el.checkVisibility({ visibilityProperty: true }))
+    .filter((el) => !(isInChat && el.closest('${tid('chat-list')}, ${tid('chat-blank')}')) && !bar.contains(el) && !el.contains(bar) && !el.closest('[inert]') && el.checkVisibility({ visibilityProperty: true }))
     .filter((el) => {
       const r = shown(el);
       return r.right > r.left && r.bottom > r.top && r.left < box.right - 1 && r.right > box.left + 1 && r.top < box.bottom - 1 && r.bottom > box.top + 1;

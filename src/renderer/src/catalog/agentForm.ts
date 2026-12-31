@@ -151,6 +151,7 @@ export function definitionFromForm(form: AgentForm, base: AgentDefinition | null
     subagents: form.subagents,
     strictMcp: form.strictMcp === (old?.strictMcp ?? false) ? old?.strictMcp ?? null : form.strictMcp,
     ...(old?.from !== undefined && { from: old.from }),
+    ...(old?.project !== undefined && { project: old.project }),
     extra: old?.extra ?? {},
   };
   const isEmpty = Object.values(unimux).every((value) => value === null || (typeof value === 'object' && Object.keys(value).length === 0));

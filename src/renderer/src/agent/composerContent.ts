@@ -18,6 +18,8 @@ export interface DraftThread {
   provider?: ProviderId;
   /** Only what the user picked here: until then the agent's own level holds (`permissionOfDraft`). */
   permission: PermissionLevel | null;
+  /** 1.3.1: the group of accounts the user picked for this chat alone. */
+  accountGroup?: string;
 }
 
 export interface ComposerMessage {

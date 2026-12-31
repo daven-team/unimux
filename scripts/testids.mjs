@@ -264,7 +264,10 @@ export function renderedTestIds(files) {
       if (text) (cut ? prefixes : exact).add(text);
     }
     // Shared props spread onto an element (`{ 'data-testid': '...' }`, ProviderIcons.tsx).
-    for (const m of source.matchAll(/'data-testid':\s*'([^'\\]+)'/g)) exact.add(m[1]);
+    for (const m of source.matchAll(/'data-testid':\s*(['"`])((?:(?!\1)[^\\]|\\.)*)\1/g)) {
+      const [text, cut] = cutAtTemplate(m[2]);
+      if (text) (cut ? prefixes : exact).add(text);
+    }
     // The pages of the desktop windows are plain DOM (desk/dock.ts).
     for (const m of source.matchAll(/setAttribute\('data-testid',\s*'([^'\\]+)'\)/g)) exact.add(m[1]);
     // An expression (`cond ? 'a' : `b-${id}``, chained conditions, `testId ?? 'a'`): every literal in a result position counts.

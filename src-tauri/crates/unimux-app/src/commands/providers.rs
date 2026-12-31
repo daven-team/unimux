@@ -14,22 +14,21 @@
 //! PR-4c: `providers:signIn(id, methodIndex)`, `providers:signIn:cancel(sessionId)` and `providers:signOut(id)`; the event
 //! `providers:signin` tells how a sign-in goes on.
 
-use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::{Value, json};
 use unimux_agents::install::manager::start_result_json;
 use unimux_ipc::{IpcError, RouterBuilder};
-use unimux_providers::{ProviderId, registry};
+use unimux_providers::ProviderId;
 use unimux_pty::service::HostEvent;
 use unimux_state::normalize::providers::is_reserved_env;
 
 use crate::commands::pty::{AUTH_PTY_PREFIX, host};
 use crate::context::AppContext;
 use crate::lifecycle::wind_down::phase;
+use crate::providers::ProviderService;
 use crate::providers::signin::sign_in_json;
-use crate::providers::{ProviderService, own_descriptors};
 use crate::vault::{SecretVault, tell};
 
 /// `API_KEYS` of agent/headerLogic.ts.
@@ -101,22 +100,6 @@ async fn blocking<T: Send + 'static>(command: &str, f: impl FnOnce() -> T + Send
     tauri::async_runtime::spawn_blocking(f).await.map_err(|e| IpcError::failed(command, e.to_string()))
 }
 
-/// The install methods of every provider that may be installed, as the install window offers them (the prerequisites are
-/// cached by the install manager).
-async fn install_options(state: &Value) -> BTreeMap<String, Vec<Value>> {
-    let mut out = BTreeMap::new();
-    let Some(manager) = crate::commands::agents::install::install_manager() else { return out };
-    let own = own_descriptors(state);
-    for id in registry().ids().chain(own.iter().map(|d| d.id.as_str())) {
-        if let Some(Value::Array(options)) =
-            manager.options(&json!(id)).await.and_then(|mut o| o.get_mut("options").map(Value::take))
-        {
-            out.insert(id.to_string(), options);
-        }
-    }
-    out
-}
-
 /// The system as the diagnostics name it.
 fn os_name(ctx: &AppContext) -> String {
     let build = if ctx.windows_build > 0 { format!(" build {}", ctx.windows_build) } else { String::new() };
@@ -134,9 +117,8 @@ fn register_reads(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
             service.latest(None);
             // The accounts of Claude and Codex tell who is signed in to them.
             crate::commands::accounts::usage::hub(&ctx);
-            let options = install_options(&ctx.state.get()).await;
-            let views = move || service.views(&|id| options.get(id).cloned().unwrap_or_default());
-            let views = blocking("providers:list", views).await?;
+            // Nothing here starts a program: the install window asks for the ways to install by itself (install:options).
+            let views = blocking("providers:list", move || service.views()).await?;
             serde_json::to_value(views).map_err(|e| call.fail(e.to_string()))
         }
     });

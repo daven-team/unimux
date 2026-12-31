@@ -1,6 +1,7 @@
 // Routines ("Harmonogram", 1.3.0): prompts that run on a schedule. The types mirror the Rust crate `unimux-routines`, which
 // computes the due times and validates what the user saves.
 import type { ScriptRef } from './dashboard';
+import { isProviderKey, type ProviderId } from './providers';
 
 /** Day 0 is Sunday, `time` is "HH:MM" in the routine's time zone, `anchor` and `at` are ms since the epoch. */
 export type Schedule =
@@ -11,12 +12,16 @@ export type Schedule =
   | { kind: 'monthly'; day: number; time: string }
   | { kind: 'interval'; minutes: number; anchor: number }
   | { kind: 'once'; at: number }
-  | { kind: 'cron'; expr: string };
+  | { kind: 'cron'; expr: string }
+  /** Never by the clock: a request to the address of the routine starts it. Since version 2 of `routines.json`. */
+  | { kind: 'webhook' };
 
 export type CellMode = 'reuse' | 'new';
 export type RoutineTarget =
   | { kind: 'agent'; agentRef: string; projectId: string }
-  | { kind: 'cell'; projectId: string; profileId: string; cellMode: CellMode };
+  | { kind: 'cell'; projectId: string; profileId: string; cellMode: CellMode }
+  /** Since version 2 of `routines.json`. */
+  | { kind: 'workflow'; workflowId: string; projectId: string };
 /** What happens to a due time that passed while unimux did not run. */
 export type MissedPolicy = 'skip' | 'runOnce';
 /** What happens when the provider's usage limit is reached at the due time. */
@@ -28,6 +33,7 @@ export interface Routine {
   name: string;
   enabled: boolean;
   target: RoutineTarget;
+  /** May be empty for a workflow, which has its own prompts. */
   prompt: string;
   schedule: Schedule;
   /** "local" or an IANA name. */
@@ -43,6 +49,15 @@ export interface Routine {
   updatedAt: number;
   /** The cell a `reuse` routine used last. */
   cellId?: string;
+  /** What its runs work with instead of the choice of the agent. */
+  model?: { provider: ProviderId; model: string | null; effort: string | null };
+  /** Every run goes on in the same thread, `threadId`. */
+  oneThread?: true;
+  threadId?: string;
+  /** The secret of a webhook. Never in `routines.list` or an answer of `routines.save`: only `routines.hook` tells it. */
+  hookToken?: string;
+  /** The failed runs in a row. */
+  failures?: number;
 }
 
 /** `sent`: the prompt went to a cell, its end is not tracked. */
@@ -63,6 +78,11 @@ export interface RoutineRun {
 /** What `routines:list` answers; `nextRuns` are the due times of the next 7 days, at most 50. */
 export interface RoutineView extends Routine { nextRuns: number[]; lastRun: RoutineRun | null }
 
+/** `count`: so many runs of a day in one entry. */
+export interface CalendarEntry { routineId: string; at: number; count?: number; state: 'planned' | RunStatus; runId?: string; threadId?: string }
+/** The longest time one question of the calendar may cover, and the entries it answers. */
+export const CALENDAR_LIMITS = { days: 45, entries: 2000 } as const;
+
 /** What `routines:changed` says when an agent made an automation: which one, and in which chat. */
 export interface AutomationMade { id: string; threadId: string }
 
@@ -73,7 +93,16 @@ export interface RoutinesApi {
   remove(id: string): Promise<{ ok: boolean }>;
   runNow(id: string): Promise<{ ok: boolean; runId?: string; error?: string }>;
   history(id: string): Promise<RoutineRun[]>;
+  /** The runs between two times, the planned ones too (`CALENDAR_LIMITS`). */
+  calendar(fromMs: number, toMs: number): Promise<CalendarEntry[]>;
+  /** How to start a routine with a webhook from outside; `renew` makes a new token. `error` is a message key. */
+  hook(id: string, renew?: boolean): Promise<{ ok: boolean; url?: string; command?: string; token?: string; error?: string }>;
 }
+
+/** The port of the webhooks while `settings.webhookPort` names none (`DEFAULT_PORT` of `unimux_routines::hook`). */
+export const WEBHOOK_PORT = 47_615;
+/** `settings.webhookPort` as saved; undefined for what is no port of a user. */
+export const normalizeWebhookPort = (v: unknown): number | undefined => (isInt(v, 1024, 65_535) ? v : undefined);
 
 /** An agent that a command from outside (`unimux --notify <id>`) wakes. */
 export interface Wait {
@@ -117,27 +146,37 @@ function normalizeSchedule(v: unknown): Schedule | null {
     case 'once': return isMs(at) ? { kind, at } : null;
     // Only the number of fields: the Rust side reads the expression.
     case 'cron': return isText(expr) && expr.trim().split(/\s+/).length === 5 ? { kind, expr } : null;
+    case 'webhook': return { kind };
     default: return null;
   }
 }
 
 function normalizeTarget(v: unknown): RoutineTarget | null {
   if (!isObj(v) || !isText(v.projectId)) return null;
-  const { kind, projectId, agentRef, profileId, cellMode } = v;
+  const { kind, projectId, agentRef, profileId, cellMode, workflowId } = v;
   if (kind === 'agent') return isText(agentRef) ? { kind, agentRef, projectId } : null;
   if (kind === 'cell' && isText(profileId) && (cellMode === 'reuse' || cellMode === 'new')) return { kind, projectId, profileId, cellMode };
+  if (kind === 'workflow') return isText(workflowId) ? { kind, workflowId, projectId } : null;
   return null;
+}
+
+function normalizeModel(v: unknown): Routine['model'] | null {
+  if (!isObj(v) || !isProviderKey(v.provider)) return null;
+  const [model, effort] = [v.model ?? null, v.effort ?? null];
+  if (!(model === null || typeof model === 'string') || !(effort === null || typeof effort === 'string')) return null;
+  return { provider: v.provider, model, effort };
 }
 
 /**
  * A routine with its defaults filled in, or null when what makes it a routine is missing or broken. A broken check script
- * drops the routine as well: without the script the agent would start on every due time.
+ * drops the routine as well: without the script the agent would start on every due time. So does a broken model, which the user
+ * chose instead of the one of the agent.
  */
 export function normalizeRoutine(v: unknown): Routine | null {
-  if (!isObj(v) || !isText(v.id) || !isText(v.name) || !isText(v.prompt)) return null;
+  if (!isObj(v) || !isText(v.id) || !isText(v.name) || typeof v.prompt !== 'string') return null;
   const target = normalizeTarget(v.target);
   const schedule = normalizeSchedule(v.schedule);
-  if (!target || !schedule) return null;
+  if (!target || !schedule || !(target.kind === 'workflow' || isText(v.prompt))) return null;
   const routine: Routine = {
     id: v.id,
     name: v.name,
@@ -159,5 +198,14 @@ export function normalizeRoutine(v: unknown): Routine | null {
     routine.checkScript = { argv: script.argv, projectId: script.projectId };
   }
   if (isText(v.cellId)) routine.cellId = v.cellId;
+  if (v.model !== undefined && v.model !== null) {
+    const model = normalizeModel(v.model);
+    if (!model) return null;
+    routine.model = model;
+  }
+  if (v.oneThread === true) routine.oneThread = true;
+  if (isText(v.threadId)) routine.threadId = v.threadId;
+  if (isText(v.hookToken)) routine.hookToken = v.hookToken;
+  if (isInt(v.failures, 1, Number.MAX_SAFE_INTEGER)) routine.failures = v.failures;
   return routine;
 }

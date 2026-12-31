@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<title>Bank</title>
+<h1>Sign in</h1>
+<form method="post" action="/login">
+  <label>User <input name="user" autocomplete="username"></label>
+  <label>Password <input id="password" name="password" type="password" value="hunter2" autocomplete="current-password"></label>
+  <button id="show" type="button">Show the password</button>
+  <label>Code from the message <input name="code" autocomplete="one-time-code" inputmode="numeric"></label>
+  <button>Sign in</button>
+</form>
+<h2>Card</h2>
+<label>Card number <input name="card" autocomplete="cc-number"></label>
+<label>Security code <input name="cvc" autocomplete="cc-csc"></label>
+<script>
+  // It stays a password when it is shown as text.
+  document.getElementById('show').onclick = () => { document.getElementById('password').type = 'text'; };
+</script>

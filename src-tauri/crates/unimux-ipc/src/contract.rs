@@ -70,11 +70,13 @@ mod tests {
         // mcp:secret events. 1.3.0 adds app:features, the providers, ledger, chat, dashboard, catalog, skills,
         // mcpServers, routines, workflows, desk and behaviour domains and their events, app:takeNotices, cell:draft and cell:signals, makes
         // db:history:record an invoke, and adds the voice and screen domains and dialog:openFiles.
-        assert_eq!(c.channels.len(), 390);
-        assert_eq!(c.channels.values().filter(|x| x.kind == ChannelKind::Invoke).count(), 340);
-        assert_eq!(c.channels.values().filter(|x| x.kind == ChannelKind::Send).count(), 50);
-        assert_eq!(c.method_count(), 421);
-        assert_eq!(c.events.len(), 76);
+        // 1.3.1 adds the agentFiles domain, the main chat, marks, trace and removal of chats, the calendar and the webhooks of routines,
+        // and single steps and retries of workflows, the browser domain, accounts:useGroup and chat:setAccountGroup.
+        assert_eq!(c.channels.len(), 424);
+        assert_eq!(c.channels.values().filter(|x| x.kind == ChannelKind::Invoke).count(), 372);
+        assert_eq!(c.channels.values().filter(|x| x.kind == ChannelKind::Send).count(), 52);
+        assert_eq!(c.method_count(), 455);
+        assert_eq!(c.events.len(), 82);
         assert!(c.has_event("app:open-files"));
         assert!(c.has_event("state:changed"));
         assert_eq!(c.channel("db:pg").unwrap().methods.len(), 14);

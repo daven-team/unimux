@@ -83,6 +83,7 @@ setChatHost({
   startTalk,
   endTalk,
   TalkPlace: VoiceBarPlace,
+  loadReader: () => import('./voice/readMessage'),
   readFacts,
   readFiles,
   lastFacts,

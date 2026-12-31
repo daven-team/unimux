@@ -11,7 +11,7 @@ import { closeFloating } from '../ui/layers';
 import { closeSettings } from './openSettings';
 import './settingsScreen.css';
 
-const loadSettingsPage = () => import('../components/SettingsPage').then((m) => ({ default: m.SettingsPage }));
+export const loadSettingsPage = () => import('../components/SettingsPage').then((m) => ({ default: m.SettingsPage }));
 
 /** As long as the way out in settingsScreen.css (--dur-fast). */
 const LEAVE_MS = 100;

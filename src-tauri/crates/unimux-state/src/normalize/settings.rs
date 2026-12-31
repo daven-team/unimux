@@ -247,7 +247,74 @@ pub fn normalize_auto_switch(v: Option<&Value>) -> Value {
     if js::string(js::get(r, "strategy")) == Some("weekly-first") {
         out["strategy"] = Value::from("weekly-first");
     }
+    // 1.3.1: what happens to the open conversations, and the groups of accounts; absent until the user chose.
+    if one_of(js::get(r, "sessions"), &["continue", "ask"]) {
+        out["sessions"] = js::get(r, "sessions").cloned().unwrap_or(Value::Null);
+    }
+    if let Some(groups) = account_groups(js::get(r, "groups")) {
+        if let Some(group) = default_groups(js::get(r, "group"), &groups) {
+            out["groups"] = Value::Array(groups);
+            out["group"] = group;
+        } else {
+            out["groups"] = Value::Array(groups);
+        }
+    }
     out
+}
+
+/// `isGroupId` (src/shared/accountGroups.ts).
+pub fn is_group_id(v: Option<&Value>) -> bool {
+    js::string(v)
+        .is_some_and(|s| (1..=64).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-')))
+}
+
+/// `normalizeAccountGroups(v)`: the saved groups that can be ones (at most 20 of at most 30 accounts), None without any.
+fn account_groups(v: Option<&Value>) -> Option<Vec<Value>> {
+    let key = |v: Option<&Value>| js::string(v).filter(|s| (1..=160).contains(&js::len16(s))).map(str::to_lowercase);
+    let mut out: Vec<Value> = Vec::new();
+    for raw in v?.as_array()? {
+        if out.len() >= 20 {
+            break;
+        }
+        let raw = Some(raw);
+        let id = js::get(raw, "id");
+        let name = js::string(js::get(raw, "name")).map(js::trim).filter(|n| (1..=60).contains(&js::len16(n)));
+        let (true, Some(name)) = (is_group_id(id) && one_of(js::get(raw, "provider"), &["claude", "codex"]), name) else {
+            continue;
+        };
+        if out.iter().any(|known| Some(&known["id"]) == id) {
+            continue;
+        }
+        let mut accounts: Vec<String> = Vec::new();
+        for item in js::get(raw, "accounts").and_then(Value::as_array).into_iter().flatten() {
+            if let Some(k) = key(Some(item)).filter(|k| accounts.len() < 30 && !accounts.contains(k)) {
+                accounts.push(k);
+            }
+        }
+        let reserve = key(js::get(raw, "reserve")).filter(|k| !accounts.contains(k));
+        let mut group = json!({ "id": id, "provider": js::get(raw, "provider"), "name": name, "accounts": accounts });
+        if js::string(js::get(raw, "rule")) == Some("spread") {
+            group["rule"] = Value::from("spread");
+        }
+        if let Some(reserve) = reserve {
+            group["reserve"] = Value::from(reserve);
+        }
+        out.push(group);
+    }
+    (!out.is_empty()).then_some(out)
+}
+
+/// `normalizeDefaultGroups(v, groups)`: per provider a group that is there.
+fn default_groups(v: Option<&Value>, groups: &[Value]) -> Option<Value> {
+    js::record(v)?;
+    let mut out = Map::new();
+    for provider in ["claude", "codex"] {
+        let id = js::get(v, provider);
+        if groups.iter().any(|g| Some(&g["id"]) == id && g["provider"] == provider) {
+            out.insert(provider.into(), id.cloned().unwrap_or(Value::Null));
+        }
+    }
+    (!out.is_empty()).then_some(Value::Object(out))
 }
 
 pub fn normalize_delegation(v: Option<&Value>) -> Value {

@@ -11,7 +11,7 @@ import { freshUi } from './fresh-ui.mjs';
 import { bridgeCall, isMainPage, killAppTreeAndWait, mainControl, quitApp, requireBuild, spawnApp } from './real-app.mjs';
 import { tid } from './testids.mjs';
 
-export const SHOTS = 'D:\\Projekty\\_shots';
+export const SHOTS = process.env.MC_SHOTS_DIR ?? 'D:\\Projekty\\_shots';
 /** Scratch dirs live outside the repo, next to it: D:\Projekty\_tmp-ssh-<name>-<rand>. */
 export const SCRATCH = 'D:\\Projekty';
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -92,7 +92,7 @@ export async function launchApp(root, extraEnv = {}, extraArgs = [], options = {
     ...extraEnv,
   };
   // A key set to null in extraEnv removes an inherited variable (spawnApp drops it).
-  const child = spawnApp({ env, args: extraArgs, cwd: options.cwd ?? process.cwd(), stdio: ['ignore', 'ignore', 'pipe'] });
+  const child = spawnApp({ env, args: extraArgs, cwd: options.cwd ?? process.cwd(), stdio: ['ignore', 'ignore', 'pipe'], realPrograms: options.realPrograms });
   options.onSpawn?.(child);
   let stderr = '';
   child.stderr.on('data', (d) => { stderr = (stderr + d).slice(-4000); });

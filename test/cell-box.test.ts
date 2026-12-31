@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CELL_GAP, cellBodyBox, chooseGridSize } from '../src/shared/cellBox';
+import { CELL_GAP, cellBodyBox, chooseGridSize, spareAbove } from '../src/shared/cellBox';
 import { createLayout } from '../src/shared/layout';
 
 describe('where a background terminal is fitted', () => {
@@ -19,12 +19,21 @@ describe('where a background terminal is fitted', () => {
   });
 
   it('computes the body of a cell card: its share of the grid without the gaps, minus header and padding', () => {
-    // 1.0.7: the areas share the grid minus one gap; a card keeps half a gap on each side; the terminal is padded 10/6 and 6/8.
+    // 1.0.7: the areas share the grid minus one gap; a card keeps half a gap on each side; the terminal is padded 10/6 and 4/4.
     const box = cellBodyBox(createLayout(3, 1), 1, { width: 910, height: 610 }, 34)!;
     expect(box.width).toBeCloseTo(300 - 10 - 16, 5);
-    expect(box.height).toBeCloseTo(600 - 10 - 34 - 14, 5);
+    expect(box.height).toBeCloseTo(600 - 10 - 34 - 8, 5);
     expect(cellBodyBox(createLayout(3, 1), 1, { width: 910, height: 610 }, 34, 24)!.height).toBeCloseTo(box.height - 24, 5);
     expect(cellBodyBox(createLayout(3, 1), 7, { width: 900, height: 600 })).toBeNull();
+  });
+
+  it('puts half of what is left of a row above the terminal, on a whole pixel of the screen', () => {
+    expect(spareAbove(335, 20, 16)).toBe(7);
+    expect(spareAbove(335, 20, 16, 1.5)).toBeCloseTo(11 / 1.5, 5);
+    expect(spareAbove(320, 20, 16)).toBe(0);
+    // A terminal that is not fitted yet, or higher than its box, stays at the top.
+    expect(spareAbove(600, 20, 16)).toBe(0);
+    expect(spareAbove(300, 20, 16)).toBe(0);
   });
 
   it('uses a 10 px gap by default and the configured gap when given', () => {

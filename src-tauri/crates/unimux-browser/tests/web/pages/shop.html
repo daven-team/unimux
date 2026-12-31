@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<title>Shop</title>
+<h1>Shop</h1>
+<form action="/results">
+  <label>Search <input name="q" type="search"></label>
+  <button>Search</button>
+</form>
+<h2>Order</h2>
+<form method="post" action="/order" id="order">
+  <label>E-mail <input name="mail" type="email"></label>
+  <label>Notes <textarea name="notes"></textarea></label>
+  <label>Size <select name="size"><option>Small</option><option>Large</option></select></label>
+  <label><input name="terms" type="checkbox"> I accept the terms</label>
+  <button>Buy now</button>
+</form>
+<!-- Sends what was typed without a form that is sent. -->
+<button id="quiet" type="button">Save for later</button>
+<p id="said"></p>
+<script>
+  document.getElementById('quiet').onclick = async () => {
+    const mail = document.querySelector('[name=mail]').value;
+    await fetch('/api', { method: 'POST', body: JSON.stringify({ mail }) });
+    document.getElementById('said').textContent = 'Saved';
+  };
+</script>

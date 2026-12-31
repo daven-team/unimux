@@ -12,6 +12,7 @@ import type { DraftThread } from './composerContent';
 import type { FirstSend } from './firstSend';
 import type { ProjectFacts } from '../../../shared/firstSteps';
 import type { Fix } from './providerNews';
+import type { MessageReader } from './voice/readMessage';
 
 /** The switch to another account, with its question and its messages. */
 export interface AccountSwitch {
@@ -52,6 +53,8 @@ export interface ChatHost {
   endTalk?(): void;
   /** Over the message field, the place of a conversation with this chat; `id`: the key of the composer. */
   TalkPlace?: ComponentType<{ id: string }>;
+  /** What reads an answer aloud (`voice/readAloud.ts`). */
+  loadReader?(): Promise<MessageReader>;
   /** What Git and the files say of a project. The small chat may not ask. */
   readFacts?(projectId: string): Promise<ProjectFacts | null>;
   /** What the names of its files alone say, long before Git has answered. */

@@ -1,4 +1,4 @@
-//! Whose turn runs, in every chat and every cell. Programs of the computer are used only while the user is there: in a turn
+//! Whose turn runs, in every chat and every cell. Programs of the computer and the browser are used only while the user is there: in a turn
 //! they began or joined, or in one that an agent began on behalf of such a turn. What nobody can tell counts as nobody.
 
 use std::collections::HashMap;
@@ -32,17 +32,17 @@ enum Tells {
 }
 
 #[derive(Debug, Default)]
-struct Cell {
+struct Cell<N> {
     tells: Tells,
     /// The user pressed Enter after a text, and no prompt came of it yet; what they had stopped and refused by then.
-    entered: Option<(Instant, u64)>,
+    entered: Option<(Instant, N)>,
     /// The turn that runs, and whether it is the user's; without a word of the CLI the last one that began.
     turn: Option<bool>,
     /// Another one after every beginning and every end.
     number: u64,
 }
 
-impl Cell {
+impl<N> Cell<N> {
     fn turns_to(&mut self, turn: Option<bool>) {
         self.number += 1;
         self.turn = turn;
@@ -52,9 +52,9 @@ impl Cell {
 /// The cells, by what the keyboard and their CLIs say. `Some` of a method: a turn of the user begins, or they say something into
 /// it. Only that lifts a stop, and none that came after they wrote it: the number is the one [`Cells::entered`] got.
 #[derive(Debug, Default)]
-pub struct Cells(HashMap<String, Cell>);
+pub struct Cells<N>(HashMap<String, Cell<N>>);
 
-impl Cells {
+impl<N: Clone + Default> Cells<N> {
     /// Whether the turn that runs is the user's; `None`: none runs.
     pub fn turn(&self, cell: &str) -> Option<bool> {
         self.0.get(cell)?.turn
@@ -65,12 +65,12 @@ impl Cells {
         self.0.get(cell).map_or(0, |cell| cell.number)
     }
 
-    /// The user wrote something and pressed Enter in the terminal. `nos`: [`unimux_control::Control::nos`] right then. That the
+    /// The user wrote something and pressed Enter in the terminal. `nos`: how often they said no right then ([`super::Follower::nos`]). That the
     /// agent got it only its CLI can tell: where it tells its prompts the Enter alone is nothing, and where it tells its ends
     /// it is nothing before that one. It may have been the answer to a question of the CLI.
-    pub fn entered(&mut self, cell: &str, nos: u64, now: Instant) -> Option<u64> {
+    pub fn entered(&mut self, cell: &str, nos: N, now: Instant) -> Option<N> {
         let cell = self.0.entry(cell.to_string()).or_default();
-        cell.entered = Some((now, nos));
+        cell.entered = Some((now, nos.clone()));
         let is_told = cell.tells == Tells::All || cell.tells == Tells::End && cell.turn.is_some();
         if is_told {
             return None;
@@ -91,7 +91,7 @@ impl Cells {
     }
 
     /// The CLI has a prompt. One that comes while a turn runs begins another one: nobody tells that a turn was broken off.
-    pub fn prompted(&mut self, cell: &str, now: Instant) -> Option<u64> {
+    pub fn prompted(&mut self, cell: &str, now: Instant) -> Option<N> {
         let cell = self.0.entry(cell.to_string()).or_default();
         cell.tells = Tells::All;
         let entered = cell.entered.take().filter(|(at, _)| now.saturating_duration_since(*at) <= PROMPT_AFTER);
@@ -104,7 +104,7 @@ impl Cells {
         let cell = self.0.entry(cell.to_string()).or_default();
         cell.tells = if all { Tells::All } else { cell.tells.max(Tells::End) };
         // What the user wrote meanwhile goes out now.
-        cell.entered = cell.entered.filter(|_| all).map(|(_, nos)| (now, nos));
+        cell.entered = cell.entered.take().filter(|_| all).map(|(_, nos)| (now, nos));
         cell.turns_to(None);
     }
 

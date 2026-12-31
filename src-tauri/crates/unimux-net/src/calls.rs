@@ -15,7 +15,8 @@ pub const OAUTH_TOKEN_URL: &str = "https://platform.claude.com/v1/oauth/token";
 pub const OAUTH_CLIENT_ID: &str = "9d1c250a-e61b-44d9-88ed-5944d1962f5e";
 /// User-Agent of a token renewal when no version is configured (refresh.ts REFRESH_USER_AGENT).
 pub const REFRESH_USER_AGENT: &str = "unimux";
-pub const TOKEN_TIMEOUT: Duration = Duration::from_secs(10);
+/// The server may have used up the refresh token before a slow answer: whoever stops waiting loses the login (1.3.1: 30 s, was 10 s).
+pub const TOKEN_TIMEOUT: Duration = Duration::from_secs(30);
 /// tokenTransport.ts MAX_BODY_BYTES.
 pub const TOKEN_MAX_BODY: u64 = 1_000_000;
 
@@ -48,7 +49,7 @@ pub fn product_user_agent(version: &str) -> String {
 }
 
 /// Claude token renewal (refresh.ts + tokenTransport.ts directFetch / createTokenFetch): one JSON POST with exactly
-/// `Content-Type` and `User-Agent` (plus Host, Content-Length, `Connection: close`), HTTP/1.1, every 3xx refused, 10 s, 1 MB cap,
+/// `Content-Type` and `User-Agent` (plus Host, Content-Length, `Connection: close`), HTTP/1.1, every 3xx refused, 30 s, 1 MB cap,
 /// direct first and the system proxy only when no connection could be made.
 pub fn token_renewal(url: &str, refresh_token: &str, user_agent: &str) -> Result<Request, FetchError> {
     let mut body = serde_json::Map::new();
@@ -208,7 +209,7 @@ mod tests {
         assert_eq!(req.redirect, Redirect::ErrorAny3xx);
         assert_eq!(req.route, Route::DirectThenSystem);
         assert_eq!(req.max_body, Some(1_000_000));
-        assert_eq!(req.timeout, Some(Duration::from_secs(10)));
+        assert_eq!(req.timeout, Some(Duration::from_secs(30)));
     }
 
     #[test]

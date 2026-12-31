@@ -22,7 +22,16 @@ export const CELL_HEAD_HEIGHT = 34;
 export const CELL_GAP = 10;
 
 /** Padding of the terminal inside the card body (.terminal-cell > .cell-main > .cell-body in terminalCell.css). */
-export const CELL_BODY_PADDING = { top: 6, right: 6, bottom: 8, left: 10 } as const;
+export const CELL_BODY_PADDING = { top: 4, right: 6, bottom: 4, left: 10 } as const;
+
+/**
+ * Rows are whole: of the height that is left over one half goes above the terminal and one below it, on a whole pixel of the
+ * screen. All of it below looked like a hole of up to a row.
+ */
+export function spareAbove(height: number, rows: number, rowHeight: number, ratio = 1): number {
+  const spare = height - rows * rowHeight;
+  return spare > 0 && spare < rowHeight ? Math.floor((spare / 2) * ratio) / ratio : 0;
+}
 
 /**
  * Cell body (inside its card: below the header, inside the padding) of the cell at `index` for a grid of `grid` pixels.

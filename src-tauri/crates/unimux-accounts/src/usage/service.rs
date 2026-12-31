@@ -94,6 +94,8 @@ pub struct AccountsInfo {
     pub switch_offer: Option<Value>,
     /// Per provider, the primary account the automatic switch left.
     pub switch_away: Map<String, Value>,
+    /// 1.3.1: per provider, the id of the group of accounts in use.
+    pub switch_groups: Map<String, Value>,
     /// Claude Code has neither a login nor its config: no saved account can be made the main one.
     pub no_claude_config: bool,
 }
@@ -128,6 +130,9 @@ impl UsageState {
         }
         if !self.info.switch_away.is_empty() {
             m.insert("switchAway".into(), Value::Object(self.info.switch_away.clone()));
+        }
+        if !self.info.switch_groups.is_empty() {
+            m.insert("switchGroups".into(), Value::Object(self.info.switch_groups.clone()));
         }
         if self.info.no_claude_config {
             m.insert("noClaudeConfig".into(), true.into());
@@ -288,24 +293,27 @@ impl UsageService {
 
     /// `getState`.
     pub fn state(&self) -> UsageState {
-        let refs = self.refs(false);
-        let providers = {
-            let g = self.inner.lock();
-            refs.iter()
-                .filter_map(|r| {
-                    let mut u = g.providers.get(&key_of(r))?.clone();
-                    // The card's slot and role are the current ones, whatever they were when the numbers were read.
-                    u.account_id = r.id.clone();
-                    u.managed = r.config_dir.is_some().then_some(true);
-                    u.active = r.active == Some(true);
-                    u.held_by = if r.config_dir.is_some() { held_by_of(r.renew) } else { None };
-                    Some(u)
-                })
-                .collect()
-        };
+        let providers = self.providers();
         let notices = self.o.notices.as_ref().map(|n| n()).unwrap_or_default();
         let info = self.o.accounts_info.as_ref().map(|i| i()).unwrap_or_default();
         UsageState { providers, notices, info }
+    }
+
+    /// The accounts alone. What `accounts_info` is made of reads them here: [`Self::state`] asks it in turn.
+    pub fn providers(&self) -> Vec<ProviderUsage> {
+        let refs = self.refs(false);
+        let g = self.inner.lock();
+        refs.iter()
+            .filter_map(|r| {
+                let mut u = g.providers.get(&key_of(r))?.clone();
+                // The card's slot and role are the current ones, whatever they were when the numbers were read.
+                u.account_id = r.id.clone();
+                u.managed = r.config_dir.is_some().then_some(true);
+                u.active = r.active == Some(true);
+                u.held_by = if r.config_dir.is_some() { held_by_of(r.renew) } else { None };
+                Some(u)
+            })
+            .collect()
     }
 
     /// The state after every complete run (every account of the run was read, skipped or held, the cache is saved). Use

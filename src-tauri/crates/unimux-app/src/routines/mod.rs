@@ -20,8 +20,8 @@ use unimux_ipc::Scope;
 use unimux_mcp::automation_tools::NOT_YOURS;
 use unimux_mcp::service::model;
 use unimux_routines::{
-    Agreed, Routine, RoutineEngine, RoutineRun, RoutineStore, RunStatus, Trigger, Workflow, WorkflowRunner, due_between,
-    run_timer,
+    Agreed, CalendarEntry, Routine, RoutineEngine, RoutineRun, RoutineStore, RunStatus, Trigger, Workflow, WorkflowRunner,
+    due_between, run_timer,
 };
 
 use crate::chat_wiring::chat_if_running;
@@ -40,6 +40,7 @@ pub mod deps;
 pub mod scripts;
 mod starts;
 pub mod waits;
+pub mod webhook;
 pub mod workflows;
 
 /// How far ahead `routines:list` looks, and how many runs it answers for each routine.
@@ -130,9 +131,14 @@ impl RoutineService {
         let view = |routine: Routine| RoutineView {
             next_runs: due_between(&routine, now, now + AHEAD_MS, AHEAD_RUNS),
             last_run: self.engine.history(&routine.id).pop(),
-            routine,
+            routine: routine.without_token(),
         };
         self.engine.list().into_iter().map(view).collect()
+    }
+
+    /// The runs that are planned between two times and the ones that were, for the calendar.
+    pub fn calendar(&self, _from_ms: i64, _to_ms: i64) -> Vec<CalendarEntry> {
+        Vec::new()
     }
 
     /// [`RoutineEngine::save`]. A consent holds for one check script, so it ends with it.

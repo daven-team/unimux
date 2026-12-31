@@ -11,7 +11,7 @@ export function VoiceBarPlace({ id }: { id: string }) {
   const isTalkedTo = useVoice(({ talk }) => talk === id);
   const isRead = useReading(({ message }) => message?.threadId === id);
   const isInFront = useIsChatInFront();
-  const isCovered = useFrame((frame) => frame.over);
+  const isCovered = useFrame((frame) => frame.over && !frame.foot);
   return (isTalkedTo || isRead) && isInFront && !isCovered ? <Place /> : null;
 }
 

@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<title>Dialogs</title>
+<button id="alert">Tell</button>
+<button id="confirm">Ask</button>
+<button id="prompt">Ask for a text</button>
+<button id="stay">Do not let me go</button>
+<a href="/arrived">Leave</a>
+<p id="said"></p>
+<script>
+  const at = (id) => document.getElementById(id);
+  const say = (text) => { at('said').textContent = text; };
+  at('alert').onclick = () => { alert('It is done.'); say('told'); };
+  at('confirm').onclick = () => say(`confirm ${confirm('Delete everything?')}`);
+  at('prompt').onclick = () => say(`prompt ${prompt('Your name?', 'nobody')}`);
+  at('stay').onclick = () => { onbeforeunload = (event) => event.preventDefault(); say('stays'); };
+</script>

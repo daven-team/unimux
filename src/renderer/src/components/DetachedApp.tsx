@@ -20,6 +20,7 @@ import { chosenLanguage, loadLanguage, tr, useI18n } from '../i18n';
 import { reportError } from '../errorReport';
 import { initNotices, showNotices } from '../notices';
 import { useShortcuts } from '../shortcuts';
+import { trackUsedCells } from '../previousCell';
 import { useAppliedAppearance } from '../appearanceHooks';
 import { initSsh } from '../ssh';
 import { initPromptQueue } from '../promptQueue';
@@ -40,6 +41,7 @@ import { FileIcon } from './FileIcon';
 import { GridView } from './GridView';
 import { DbKindIcon } from './db/DbKindIcon';
 import { LazyScreen } from './LazyScreen';
+import { loadDbTab, loadFileEditor, loadRedisTab } from './tabScreens';
 import { Modals } from './Modals';
 import { openNewMenu } from './newMenu';
 import { StatusBadges } from './StatusBadges';
@@ -51,9 +53,6 @@ import { Button, EmptyState, Icon, IconButton } from '../ui';
 import '../ui/WindowTabs.css';
 import './detached.css';
 
-const loadFileEditor = () => import('./FileEditor').then((m) => ({ default: m.FileEditor }));
-const loadRedisTab = () => import('./redis/RedisTabView').then((m) => ({ default: m.RedisTabView }));
-const loadDbTab = () => import('./db/DbTabView').then((m) => ({ default: m.DbTabView }));
 
 // The window's own tab is the active project (and grid) for everything in this renderer.
 if (detachedId !== null) setStateOverlay((s) => viewOverlay(s, findDetached(s, detachedId!)?.target ?? null));
@@ -118,6 +117,8 @@ async function boot(): Promise<void> {
   useStore.getState().init(snapshot);
   terminals.setScrollback(getS().settings.scrollbackLines);
   useStore.subscribe((st, prev) => { if (st.s.settings.scrollbackLines !== prev.s.settings.scrollbackLines) terminals.setScrollback(st.s.settings.scrollbackLines); });
+  terminals.setCopyOnSelect(getS().settings.copyOnSelect !== false);
+  useStore.subscribe((st, prev) => { if (st.s.settings.copyOnSelect !== prev.s.settings.copyOnSelect) terminals.setCopyOnSelect(st.s.settings.copyOnSelect !== false); });
   followFontSize();
   takeOverRunning();
   await initSsh().catch((error) => reportError('boot', error));
@@ -151,6 +152,7 @@ async function boot(): Promise<void> {
   setUi({ focusedCellId: tab?.cells[0]?.id ?? null });
   // 1.0.9: this window's cells report what they wait for; the main window lists them.
   initWaitTracking();
+  trackUsedCells();
   initTurnTracking();
 }
 

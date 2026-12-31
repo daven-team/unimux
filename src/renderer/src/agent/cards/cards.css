@@ -16,6 +16,10 @@
 .chat-row__stamp { padding-bottom: var(--space-4); color: var(--text-muted); font-size: var(--text-xs); line-height: 20px; text-align: center; font-variant-numeric: tabular-nums; }
 .chat-row__actions { display: flex; flex: none; opacity: 0; }
 .chat-row:hover > .chat-row__actions, .chat-row__actions:focus-within { opacity: 1; }
+/* The mark of a message that is read aloud stays, the buttons beside it come as ever. */
+.chat-row__read { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--text-muted); }
+.chat-row__actions:has(> .chat-row__read) { opacity: 1; }
+.chat-row:not(:hover) > .chat-row__actions:not(:focus-within):has(> .chat-row__read) > :not(.chat-row__read) { opacity: 0; }
 .chat-row--assistant { padding-bottom: var(--space-5); }
 .chat-row--assistant > .chat-row__actions { position: absolute; right: 0; bottom: calc(-1 * var(--space-5)); }
 

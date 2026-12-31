@@ -10,10 +10,12 @@ afterEach(() => rmSync(root, { recursive: true, force: true }));
 describe('update window runtime', () => {
   it('carries its logo inside the page (the startup window loads it from resources/update-splash, with no icon next to it)', () => {
     const html = readFileSync(new URL('../resources/update-splash/index.html', import.meta.url), 'utf8');
-    const logo = /<img class="logo" src="([^"]+)"/.exec(html)?.[1] ?? '';
-    expect(logo.startsWith('data:image/png;base64,')).toBe(true);
-    expect(Buffer.from(logo.slice('data:image/png;base64,'.length), 'base64').equals(readFileSync(new URL('../resources/icon-64.png', import.meta.url)))).toBe(true);
-    expect(html).toMatch(/img-src[^;"]*data:/);
+    expect(html).not.toMatch(/<img|url\((?!#)|https?:\/\/(?!ipc\.localhost)/);
+    // Whole at first, and once more in the three parts the faces bring: together they are the same letter and prompt.
+    const drawn = (part: string) => [...part.matchAll(/href="#(part-(?:left|right|arrow|cursor))"/g)].map((m) => m[1]).sort();
+    const whole = drawn(/<svg class="old"[\s\S]*?<\/svg>/.exec(html)![0]);
+    expect(whole).toHaveLength(4);
+    expect(drawn([...html.matchAll(/<svg class="part"[\s\S]*?<\/svg>/g)].map((m) => m[0]).join(''))).toEqual(whole);
   });
 });
 

@@ -11,7 +11,7 @@
 use serde_json::Value;
 
 use crate::apptools::more::MORE_TOOL;
-use crate::apptools::registry::{CHAT_GROUP, COMPUTER_GROUP};
+use crate::apptools::registry::{BROWSER_GROUP, CHAT_GROUP, COMPUTER_GROUP};
 use crate::apptools::{self, is_group, schema};
 use crate::automation_tools::{ROUTINE_NO_UPDATE_TOOL, WORKFLOW_ANSWER_TOOL};
 use crate::{catalog, schemas};
@@ -42,8 +42,9 @@ pub enum Pass {
     AsksItself,
     /// Unimux itself asks about some of these calls: the app looks which.
     MayAsk,
-    /// It uses a program of this computer. Unimux asks about each program and each final step on its own, at every permission
-    /// level and whatever the settings say; a card before each click would only teach the user to press yes.
+    /// It uses a program of this computer or a web page. Unimux asks about each program and each final step, and about each site
+    /// where the user may be signed in, on its own, at every permission level and whatever the settings say; a card before each
+    /// click would only teach the user to press yes.
     Control,
 }
 
@@ -104,6 +105,7 @@ static UNASKED: &[Unasked] = &[
     row("mcpServers", &["enable", "disable"], Pass::AsksItself, "names the server, which only the user can add"),
     row("mcpServers", &["requestAdd"], Pass::AsksItself, "opens a form that adds nothing until the user saves it"),
     row("agents", &["delete"], Pass::AsksItself, "names the agent"),
+    row("agents", &["team"], Pass::AsksItself, "names the team"),
     Unasked {
         only: Some(|args| args["clear"] != true),
         ..row("dashboard", &["setRefresh"], Pass::MayAsk, "a script the user has not allowed for this card yet is shown whole")
@@ -130,6 +132,15 @@ static UNASKED: &[Unasked] = &[
         &["programs", "open", "look", "picture", "click", "type", "scroll", "wait", "done"],
         Pass::Control,
         "the control asks about the program before it reads or does anything there",
+    ),
+    row(
+        BROWSER_GROUP,
+        &[
+            "open", "tabs", "look", "picture", "click", "type", "press", "select", "scroll", "wait", "go", "upload", "handOver",
+            "close",
+        ],
+        Pass::Control,
+        "the browser asks before anything is sent, and before each step where the user may be signed in",
     ),
     row("git", &["init", "clone", "checkout"], Pass::MayAsk, "a folder with files, or changes that are not committed"),
 ];
@@ -183,9 +194,9 @@ pub fn left_to_unimux(pass: Pass) -> impl Iterator<Item = (&'static str, &'stati
     UNASKED.iter().filter(move |row| row.pass == pass).flat_map(|row| row.actions.iter().map(|action| (row.group, *action)))
 }
 
-/// A group, also the one that only an app with the control has.
+/// A group, also one that only an app with the control or the browser has.
 fn is_known(group: &str) -> bool {
-    is_group(group) || group == COMPUTER_GROUP
+    is_group(group) || matches!(group, COMPUTER_GROUP | BROWSER_GROUP)
 }
 
 /// `help` alone or with a topic it knows.
@@ -395,7 +406,7 @@ mod tests {
             args[*name] = match kind {
                 apptools::FieldKind::Choice(values) => json!(values[0]),
                 apptools::FieldKind::Int => json!(1),
-                apptools::FieldKind::Strings | apptools::FieldKind::Questions => json!([]),
+                apptools::FieldKind::Strings | apptools::FieldKind::Questions | apptools::FieldKind::Objects => json!([]),
                 apptools::FieldKind::Json => json!({}),
                 _ => json!("x"),
             };

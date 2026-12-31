@@ -1,6 +1,13 @@
 import { readdirSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { describe, expect, it } from 'vitest';
+import { agentFilesMessages } from '../src/shared/agentFilesMessages';
+import { calendarMessages } from '../src/shared/calendarMessages';
+import { flowMessages } from '../src/shared/flowMessages';
+import { messageMenuMessages } from '../src/shared/messageMenuMessages';
+import { removalMessages } from '../src/shared/removalMessages';
+import { teamMessages } from '../src/shared/teamMessages';
+import { threadsMessages } from '../src/shared/threadsMessages';
 import { formatAgo, isTextOf, translate, translateError, type MessageKey } from '../src/shared/i18n';
 import { detectLanguage, isLanguage, LANGUAGES } from '../src/shared/languages';
 import { messages } from '../src/shared/messages';
@@ -86,12 +93,16 @@ describe('app languages', () => {
     // MCP stands once, where the page of the user's own servers says what they are, and in what the search finds that page by.
     const allowed = ['Serwery MCP', 'Serwery MCP dodają agentom narzędzia. Zmiany działają od następnego uruchomienia agenta.'];
     expect(holding(/\bMCP\b/, allowed)).toEqual([]);
-    expect(holding(/koordynator|wykonawc|zesp[oó]ł|główn\w+ wątk?/i)).toEqual([]);
+    // Since 1.3.1 an agent may propose several new agents at once, which the user calls a team.
+    const team = ['utworzyć zespół {target}', ...Object.keys(teamMessages)];
+    expect(holding(/koordynator|wykonawc|zesp[oó]ł|główn\w+ wątk?/i, team)).toEqual([]);
     expect(allowed.filter((key) => !/\bMCP\b/.test(key) || !(key in messages)), 'no longer needed').toEqual([]);
   });
 
   it('calls a chat a chat, and a worktree a separate copy of the files outside Git', () => {
-    expect(holding(/wąt(ek|k)|\bthreads?\b(?!\.json)/i)).toEqual([]);
+    // Since 1.3.1 an agent has a main chat and threads beside it: the tables of 1.3.1 may say so, the older texts still mean a chat.
+    const since131 = [threadsMessages, teamMessages, flowMessages, calendarMessages, agentFilesMessages, messageMenuMessages, removalMessages].flatMap((table) => Object.keys(table));
+    expect(holding(/wąt(ek|k)|\bthreads?\b(?!\.json)/i, since131)).toEqual([]);
     expect(holding(/worktree/i, [
       'To nie jest worktree tego repozytorium.', 'Panel pokazuje worktree, więc gałąź {branch} zostanie domyślną gałęzią nowego repozytorium.',
     ])).toEqual([]);

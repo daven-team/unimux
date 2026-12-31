@@ -1,17 +1,16 @@
-/* The update window and the startup gate (one page, 440x200, frameless). Every value comes from splash-tokens.css, which
+/* The update window and the startup gate (one page, 420x412, frameless). Every value comes from splash-tokens.css, which
    scripts/gen-tokens.mjs writes from the app's tokens.css. The card is --surface-chrome like the native window behind it,
-   so nothing flashes before the page paints. */
+   so nothing flashes before the page paints.
+   What moves does so by transform (and translate and scale) and opacity only, and splash.js says when: nothing here runs on its own. */
 :root {
   color-scheme: light dark; background: var(--surface-chrome); color: var(--text-primary);
-  font-family: var(--font-ui); font-size: var(--text-sm); line-height: 1.4;
+  font-family: var(--font-ui); font-size: var(--text-md); line-height: 1.4;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: var(--surface-chrome); user-select: none; }
 
-.card { height: 100%; display: flex; flex-direction: column; padding: var(--space-6); border: 1px solid var(--border-subtle); background: var(--surface-chrome); -webkit-app-region: drag; }
-.top { display: flex; align-items: center; gap: var(--space-4); }
-.logo { width: 20px; height: 20px; flex: none; }
-.top strong { font-size: var(--text-md); font-weight: var(--weight-semibold); }
+.card { height: 100%; display: flex; flex-direction: column; padding: 0 var(--space-8) var(--space-8); border: 1px solid var(--border-subtle); background: var(--surface-chrome); text-align: center; -webkit-app-region: drag; }
+.top { display: flex; flex: none; align-items: center; height: 40px; margin: 0 calc(-1 * var(--space-6)) 0 calc(-1 * var(--space-4)); }
 .versions { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--text-muted); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
 .versions-arrow { width: 10px; height: 10px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .versions-to { color: var(--text-primary); }
@@ -23,38 +22,68 @@ button {
 }
 button:focus-visible { outline: 1px solid var(--focus-line); outline-offset: 0; box-shadow: var(--focus-ring); }
 
-.dismiss { display: inline-flex; align-items: center; justify-content: center; flex: none; width: var(--control-h-sm); height: var(--control-h-sm); margin-left: auto; padding: 0; border-radius: var(--radius-xs); color: var(--text-secondary); font-size: var(--text-sm); }
+.dismiss { display: inline-flex; align-items: center; justify-content: center; flex: none; width: var(--control-h-sm); height: var(--control-h-sm); margin-left: auto; padding: 0; border-radius: var(--radius-xs); color: var(--text-secondary); }
+.dismiss svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.25; stroke-linecap: round; }
 .dismiss:hover { background: var(--surface-hover); color: var(--text-primary); }
 .dismiss:active { background: var(--surface-active); color: var(--text-primary); }
 .dismiss[hidden], .actions[hidden] { display: none; }
 
-.body { flex: 1; display: flex; flex-direction: column; justify-content: center; }
-h1 { margin: 0 0 var(--space-4); font-size: var(--text-lg); font-weight: var(--weight-semibold); }
-.line { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-5); margin-bottom: var(--space-4); }
-.status { margin: 0; min-width: 0; min-height: 1.4em; color: var(--text-secondary); }
-.percent { flex: none; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
-.track { height: 3px; border-radius: var(--radius-pill); background: var(--surface-track); overflow: hidden; }
-.fill { display: block; height: 100%; width: 0; border-radius: inherit; background: var(--accent); transition: width var(--dur-base) var(--ease-standard); }
+/* The logo stands on the line, one face at each side of it and one behind it. */
+.scene { position: relative; flex: none; width: 268px; height: 198px; margin: 0 auto; }
+.defs { position: absolute; width: 0; height: 0; }
+.logo, .parts { position: absolute; bottom: 0; left: 78px; width: 112px; height: 112px; }
+.logo > svg, .part { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.old, .part { stroke-width: 0; }
+#part-arrow, #part-cursor { fill: none; stroke-width: 71; stroke-linecap: round; stroke-linejoin: round; }
+.old, .crate { transition: opacity var(--dur-slow) linear; }
+.old.is-gone { opacity: 0; }
+/* So small it needs a stronger edge on a dark ground. */
+.crate { stroke-width: 26; }
 
-.foot { display: flex; align-items: center; justify-content: space-between; gap: var(--space-5); min-height: var(--control-h-md); }
-.foot p { margin: 0; min-width: 0; overflow-wrap: anywhere; color: var(--text-secondary); font-size: var(--text-xs); }
-.actions { display: flex; flex: none; gap: var(--space-4); }
-.actions button { height: var(--control-h-md); padding: 0 var(--space-5); border-color: var(--border-subtle); border-radius: var(--radius-sm); background-color: var(--surface-field); font-size: var(--text-md); font-weight: var(--weight-medium); }
+.face { position: absolute; bottom: -3px; width: 74px; height: 74px; visibility: hidden; }
+.face.is-here { visibility: visible; }
+.face--1 { left: 7px; }
+.face--2 { bottom: 92px; left: 97px; }
+.face--3 { right: 7px; }
+.face-body { position: absolute; inset: 0; transform-origin: 50% 94%; transition: transform var(--dur-slow) var(--ease-standard); }
+.face-body > * { position: absolute; inset: 0; width: 100%; height: 100%; }
+.eyes { overflow: visible; transition: transform var(--dur-base) var(--ease-standard); }
+
+/* A new part comes as a small tile with nothing but this part on it, and is carried on the head of a face. In its place it is
+   as large as the logo, and its tile is gone. */
+.part { opacity: 0; transition: transform 460ms cubic-bezier(.3, 1.3, .5, 1), translate var(--dur-slow) var(--ease-standard), opacity var(--dur-base) linear; }
+.part.is-held, .part.is-placed { opacity: 1; }
+.part.is-placed .crate { opacity: 0; }
+.part:nth-child(1) { transform: translate(-90px, -80px) rotate(-30deg) scale(.32); }
+.part:nth-child(2) { transform: translate(0, -150px) rotate(20deg) scale(.32); }
+.part:nth-child(3) { transform: translate(90px, -80px) rotate(30deg) scale(.32); }
+.part.is-held:nth-child(1) { transform: translate(-90px, -30px) rotate(-5deg) scale(.32); }
+.part.is-held:nth-child(2) { transform: translate(0, -121px) rotate(3deg) scale(.32); }
+.part.is-held:nth-child(3) { transform: translate(90px, -26px) rotate(5deg) scale(.32); }
+.part.is-placed:nth-child(n) { transform: none; }
+
+.track { flex: none; height: 4px; border-radius: var(--radius-pill); background: var(--surface-track); overflow: hidden; }
+.fill { display: block; width: 100%; height: 100%; border-radius: inherit; background: var(--primary); transform: translateX(-100%); transition: transform var(--dur-slow) linear; }
+
+.body { margin: var(--space-8) calc(-1 * var(--space-4)) 0; }
+.body > * { margin: 0; text-wrap: balance; }
+h1, .line-status { font-size: var(--text-xl); font-weight: var(--weight-semibold); line-height: 1.35; }
+/* A long sentence is a sentence, not a heading. */
+.is-long { font-size: var(--text-lg); }
+.percent { color: var(--text-secondary); font-variant-numeric: tabular-nums; font-weight: var(--weight-medium); }
+.percent[hidden] { display: none; }
+.hint { color: var(--text-secondary); }
+.body > .hint { margin-top: var(--space-3); }
+/* What is happening is the heading. Before anything happens it is the question or what is looked for. */
+.card:not([data-stage='ask'], [data-stage='checking']) h1, .card[data-stage='ask'] .line-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+.actions { display: flex; justify-content: center; gap: var(--space-4); margin-top: auto; }
+.actions button { height: var(--control-h-md); padding: 0 var(--space-6); border-color: var(--border-subtle); border-radius: var(--radius-sm); background-color: var(--surface-field); font-size: var(--text-md); font-weight: var(--weight-medium); }
 .actions .primary { border-color: transparent; background-color: var(--primary); color: var(--primary-text); }
 .actions button:hover { background-image: linear-gradient(var(--surface-hover), var(--surface-hover)); }
 .actions button:active { background-image: linear-gradient(var(--surface-active), var(--surface-active)); }
 .actions .primary:hover, .actions .primary:active { background-color: var(--primary-hover); background-image: none; }
 
-/* Checking has no percentage: a 35 % piece slides from edge to edge (185 % of its own width). splash.js sets the width
-   inline at every stage, so the piece is sized with min-width and max-width. */
-.card[data-stage='checking'] .fill { min-width: 35%; max-width: 35%; animation: slide var(--dur-shimmer) ease-in-out infinite alternate; }
-@keyframes slide { from { transform: translateX(0); } to { transform: translateX(185%); } }
-.card[data-stage='ask'] .track, .card[data-stage='ask'] .percent { visibility: hidden; }
-.card[data-stage='done'] .fill { background: var(--status-ok); }
-.card[data-stage='failed'] .fill, .card[data-stage='error'] .fill { background: var(--status-danger); }
-.card[data-stage='failed'] .status, .card[data-stage='error'] .status { color: var(--status-danger); }
-
 @media (prefers-reduced-motion: reduce) {
-  button, .fill { transition: none; }
-  .card[data-stage='checking'] .fill { animation: none; }
+  button, .old, .crate, .face-body, .eyes, .part, .fill { transition: none; }
 }

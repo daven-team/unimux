@@ -18,7 +18,7 @@ import { splitFits } from '../../../shared/splitView';
 import { activeProject, activeTab } from '../../../shared/state';
 import { hasTeamWork } from '../../../shared/teamPanel';
 import { featureOn } from '../features';
-import { useFileStore } from '../files';
+import { showTerminalTabs, useFileStore } from '../files';
 import { getShownFileId, useSplitStore } from '../splitView';
 import { isPanelAside, useSftpStore } from '../sftpStore';
 import { getS, setUi, update, useStore } from '../store';
@@ -54,8 +54,10 @@ interface RightPanelStore extends Omit<RightState, 'library'> {
   lastTab: RightTab | null;
   /** The project whose tasks were opened: their tab stays there until it is closed, also when nothing is left in it. */
   teamOf: string | null;
-  /** The work whose detail takes its place ("Większy"). */
+  /** The work whose detail takes its place ("Większy"), or `browserKey` of the chat whose browser does. */
   grown: string | null;
+  /** From the bottom of the window's body to the top of what stays of the chat under its browser (chatFoot.ts). */
+  footHeight: number;
   /** The width of the body of the window. */
   available: number;
   /** The width of a panel while its edge is dragged. */
@@ -73,7 +75,7 @@ interface RightPanelStore extends Omit<RightState, 'library'> {
 export const HISTORY_SLOT = 'tab:history';
 
 export const useRightPanel = create<RightPanelStore>(() => ({
-  tab: null, details: {}, isChatOpen: false, chatId: null, isGroupChat: false, last: 'left', pageLast: 'left', hidden: null, lastTab: null, teamOf: null, grown: null, available: window.innerWidth, live: {}, slots: {}, placed: {}, head: null, focusSeq: 0,
+  tab: null, details: {}, isChatOpen: false, chatId: null, isGroupChat: false, last: 'left', pageLast: 'left', hidden: null, lastTab: null, teamOf: null, grown: null, footHeight: 0, isStart: false, available: window.innerWidth, live: {}, slots: {}, placed: {}, head: null, focusSeq: 0,
 }));
 
 const hooks = new Map<string, DetailHooks>();
@@ -92,6 +94,8 @@ export interface FrameNow extends Frame {
   work: RightWork;
   workKey: string;
   view: RightView;
+  /** The browser lies over the chat it belongs to, but not over its foot: the message field and the questions stay the real ones, free under the page. */
+  foot: boolean;
 }
 
 let current: FrameNow | null = null;
@@ -109,8 +113,9 @@ const stores = () => [useStore, useRightPanel, useSftpStore, useFileStore, useSp
 /** The frame as it is now; the same object until something in it changes. */
 export function frameNow(): FrameNow {
   const hasLibrary = isMain && featureOn('library');
+  const hasBrowser = isMain && featureOn('agentBrowser');
   // Every follower asks after every change of a store: only the first one counts it out.
-  const inputs = [hasLibrary, ...stores().map((store) => store.getState())];
+  const inputs = [hasLibrary, hasBrowser, ...stores().map((store) => store.getState())];
   if (current !== null && inputs.every((input, i) => input === seen[i])) return current;
   seen = inputs;
   const { s, ui } = useStore.getState();
@@ -125,13 +130,13 @@ export function frameNow(): FrameNow {
   });
   const page = ui.railView;
   const work: RightWork = {
-    tools: isMain, chat: mode === 'agent' && st.isChatOpen, sql: HISTORY_SLOT in st.slots,
+    tools: isMain, chat: mode === 'agent' && st.isChatOpen, browser: hasBrowser && mode === 'agent' && st.isChatOpen, sql: HISTORY_SLOT in st.slots,
     // Only the main window has it, and only where there is a task or a message.
     team: mode === 'cli' && isMain && s.activeProjectId !== null && ((st.tab === 'team' && st.teamOf === s.activeProjectId) || hasTeamWork(s.automation, s.activeProjectId)),
     library: hasLibrary,
   };
   const workKey = surface === 'file' || surface === 'split' ? fileKey(fileId!) : surface === 'form' ? `form:${form}` : surface === 'agent' && st.chatId !== null ? chatKey(st.chatId) : surface;
-  const view = rightView({ tab: st.tab, details: st.details, library: s.libraryOpen || st.hidden?.library === true, isHidden: st.hidden !== null }, work, workKey, page, ui.pageRight);
+  const view = rightView({ tab: st.tab, details: st.details, library: s.libraryOpen || st.hidden?.library === true, isHidden: st.hidden !== null, isStart: st.isStart }, work, workKey, page, ui.pageRight);
   const isLeftOpen = !sidePanelFolded({ collapsed: s.sidebarCollapsed, page, pagePanel: ui.pagePanel });
   const fit = (isDivided: boolean, hasLeft = isLeftOpen, hasRight = view.isOpen): Frame => fitFrame({
     available: st.available,
@@ -158,7 +163,10 @@ export function frameNow(): FrameNow {
     if (workWidth(frame, room) < SFTP_BOTH_SIDES) frame = fit(true, false, false);
   }
   if (view.detail && st.grown === view.detail.owner && frame.right > 0) Object.assign(frame, { over: true, right: room - frame.left });
-  const next: FrameNow = { ...frame, strip: STRIP, surface, page, work, workKey, view };
+  const hasPage = view.tab === 'browser' && view.detail === null && surface === 'agent' && page === null && st.chatId !== null && frame.right > 0;
+  if (hasPage && st.grown === browserKey(st.chatId!)) Object.assign(frame, { over: true, right: room - frame.left });
+  // Also with no room beside the chat: there it can be written to at least.
+  const next: FrameNow = { ...frame, strip: STRIP, surface, page, work, workKey, view, foot: hasPage && frame.over };
   const key = JSON.stringify(next);
   if (current === null || key !== currentKey) [current, currentKey] = [next, key];
   return current;
@@ -199,6 +207,7 @@ export const fileKey = (id: string): string => `file:${id}`;
 
 /** The work of a chat that has begun: what belongs to it goes and comes back with it. */
 export const chatKey = (threadId: string): string => `chat:${threadId}`;
+const browserKey = (threadId: string): string => `tab:browser:${threadId}`;
 
 /** Whether the panel shows this tab, with no detail over it. */
 export const isTabShown = ({ right, view }: FrameNow, tab: RightTab): boolean => right > 0 && view.tab === tab && view.detail === null;
@@ -219,7 +228,7 @@ function bringUp(isByKey: boolean, change: Partial<RightPanelStore>): void {
 export function raiseRight(isByKey = false): void {
   // Beside SFTP the list of the hosts stands aside until it is called.
   useSftpStore.setState({ isPanelCalled: true });
-  bringUp(isByKey, { last: 'right', ...(useRightPanel.getState().hidden && { hidden: null, tab: null }) });
+  bringUp(isByKey, { last: 'right', ...(useRightPanel.getState().hidden && { hidden: null, tab: null, isStart: false }) });
 }
 
 /** Runs `then` at once, or after a question that was answered with yes. */
@@ -243,7 +252,7 @@ export function openRight(tab: RightTab, isByKey = false): void {
 /** The tab of the work, without a word about which panel is in front: what a page covers is there when the work is back. */
 export function setWorkTab(tab: RightTab): void {
   const next = openTab({ ...useRightPanel.getState(), library: getS().libraryOpen }, tab);
-  useRightPanel.setState({ tab: next.tab, hidden: null, lastTab: tab });
+  useRightPanel.setState({ tab: next.tab, hidden: null, lastTab: tab, isStart: false });
   if (next.library !== getS().libraryOpen) update((s) => setLibraryOpen(s, next.library));
 }
 
@@ -254,7 +263,7 @@ export function closeRight(): void {
   if (view.detail) { void closeDetail(); return; }
   keepFocus(() => {
     const next = closeTabs({ ...useRightPanel.getState(), library: getS().libraryOpen });
-    useRightPanel.setState({ tab: next.tab, hidden: null });
+    useRightPanel.setState(({ grown }) => ({ tab: next.tab, hidden: null, isStart: false, grown: grown !== null && grown === browserKey(useRightPanel.getState().chatId ?? '') ? null : grown }));
     if (getS().libraryOpen) update((s) => setLibraryOpen(s, false));
   });
 }
@@ -275,7 +284,7 @@ let isForAgent = false;
 /** Something was brought to the front of the work: a panel with no room beside it lies over that, so it goes; beside the work it stays. `then` moves the focus once nothing covers the work. */
 export function revealWork(then?: () => void): void {
   if (!frameNow().over || (isForAgent && isTypingInRight())) return;
-  hideRight();
+  if (frameNow().foot) shrinkBrowser(); else hideRight();
   if (then) requestAnimationFrame(then);
 }
 
@@ -283,6 +292,20 @@ export function revealWork(then?: () => void): void {
 export function openForAgent<T>(open: () => T): T {
   isForAgent = true;
   try { return open(); } finally { isForAgent = false; }
+}
+
+/** The browser takes the place of the chat but for its foot. A file in front of the chat goes back into its tab. */
+export function growBrowser(): void {
+  const { chatId } = useRightPanel.getState();
+  if (chatId === null) return;
+  if (frameNow().surface !== 'agent') showTerminalTabs();
+  useRightPanel.setState({ grown: browserKey(chatId) });
+}
+
+/** Back to the chat: the browser stands beside it again, or is put away where it has no room there. */
+export function shrinkBrowser(): void {
+  useRightPanel.setState({ grown: null });
+  if (frameNow().over) hideRight();
 }
 
 /** Undoes `hideRight`. */
@@ -298,13 +321,18 @@ export function toggleRightTab(tab: RightTab, isByKey = false): void {
   if (isTabShown(frameNow(), tab)) closeRight(); else openRight(tab, isByKey);
 }
 
-/** The button and the key of the panel itself: puts it away, and back as it was; else the tab it showed last, or the files. */
+/** The button and the key of the panel itself: puts it away, and back as it was. With nothing open it offers what a chat can have there; elsewhere it shows the tab it had last, or the files. */
 export function toggleRightPanel(isByKey = false): void {
   if (frameNow().right > 0) { hideRight(); return; }
   if (frameNow().page !== null) { openRight('library', isByKey); return; }
   unhide();
   const { view } = frameNow();
   if (view.isOpen) { raiseRight(isByKey); return; }
+  if (frameNow().surface === 'agent' && frameNow().work.chat) {
+    useRightPanel.setState({ isStart: true });
+    raiseRight(isByKey);
+    return;
+  }
   // Without a project there are no files yet.
   const hasProject = getS().activeProjectId !== null;
   const canOpen = (tab: RightTab): boolean => view.tabs.includes(tab) && (hasProject || (tab !== 'files' && tab !== 'git'));

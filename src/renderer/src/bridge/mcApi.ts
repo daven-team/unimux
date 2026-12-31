@@ -92,6 +92,7 @@ export function createMcApi(t: McTransport): McApi {
       close: (threadId) => t.invoke('chat:close', threadId),
       setModel: (threadId, choice) => t.invoke('chat:setModel', threadId, choice),
       setPermission: (threadId, level) => t.invoke('chat:setPermission', threadId, level),
+      setAccountGroup: (threadId, group) => t.invoke('chat:setAccountGroup', threadId, group),
       list: (filter) => t.invoke('chat:list', filter),
       saved: () => t.invoke('chat:saved'),
       read: (threadId, cursor) => t.invoke('chat:read', threadId, cursor),
@@ -119,6 +120,15 @@ export function createMcApi(t: McTransport): McApi {
       distrustFolder: (path) => t.invoke('chat:trust:remove', path),
       consents: () => t.invoke('chat:consents:list'),
       removeConsent: (id) => t.invoke('chat:consents:remove', id),
+      stopHelpers: (threadId) => t.invoke('chat:stopHelpers', threadId),
+      passOn: (threadId) => t.invoke('chat:passOn', threadId),
+      markUnread: (threadId, itemId) => t.invoke('chat:markUnread', threadId, itemId),
+      marks: (threadId) => t.invoke('chat:marks', threadId),
+      setMark: (threadId, itemId, patch) => t.invoke('chat:setMark', threadId, itemId, patch),
+      deleteMessage: (threadId, itemId) => t.invoke('chat:deleteMessage', threadId, itemId),
+      trace: (threadId, turnId) => t.invoke('chat:trace', threadId, turnId),
+      removalFacts: (what) => t.invoke('chat:removalFacts', what),
+      removeForGood: (what) => t.invoke('chat:removeForGood', what),
       media: {
         add: (owner, bytes, name) => t.invoke('chat:media:add', owner, bytes, name),
         addPath: (owner, path) => t.invoke('chat:media:addPath', owner, path),
@@ -143,6 +153,15 @@ export function createMcApi(t: McTransport): McApi {
         requests: (channelId) => t.invoke('chat:channels:requests', channelId),
       },
     },
+    // ---- agent files (1.3.1) ----
+    agentFiles: {
+      list: (query) => t.invoke('agentFiles:list', query),
+      folders: () => t.invoke('agentFiles:folders'),
+      saveFolder: (folder) => t.invoke('agentFiles:saveFolder', folder),
+      removeFolder: (id) => t.invoke('agentFiles:removeFolder', id),
+      move: (ids, folderId) => t.invoke('agentFiles:move', ids, folderId),
+      forget: (ids) => t.invoke('agentFiles:forget', ids),
+    },
     // ---- dashboard (1.3.0) ----
     dashboard: {
       get: () => t.invoke('dashboard:get'),
@@ -160,6 +179,8 @@ export function createMcApi(t: McTransport): McApi {
       remove: (id) => t.invoke('routines:remove', id),
       runNow: (id) => t.invoke('routines:runNow', id),
       history: (id) => t.invoke('routines:history', id),
+      calendar: (fromMs, toMs) => t.invoke('routines:calendar', fromMs, toMs),
+      hook: (id, renew) => t.invoke('routines:hook', id, renew),
     },
     workflows: {
       list: (projectId) => t.invoke('workflows:list', projectId),
@@ -170,6 +191,8 @@ export function createMcApi(t: McTransport): McApi {
       runs: (workflowId) => t.invoke('workflows:runs', workflowId),
       cancel: (runId) => t.invoke('workflows:cancel', runId),
       answerApproval: (runId, stepId, approve, note) => t.invoke('workflows:approval', runId, stepId, approve, note),
+      runStep: (id, stepId, vars) => t.invoke('workflows:runStep', id, stepId, vars),
+      retry: (runId) => t.invoke('workflows:retry', runId),
     },
     waits: {
       list: () => t.invoke('waits:list'),
@@ -456,6 +479,7 @@ export function createMcApi(t: McTransport): McApi {
     swapPending: () => t.invoke('accounts:swapPending'),
     clearSwapPending: () => t.invoke('accounts:clearSwapPending'),
     dismissAccountNotice: (id) => t.invoke('accounts:dismissNotice', id),
+    useAccountGroup: (provider, group) => t.invoke('accounts:useGroup', { provider, group }),
     switchToBest: (provider, to) => t.invoke('accounts:switchBest', { provider, ...(to ? { to } : {}) }),
     acceptSwitchOffer: () => t.invoke('accounts:acceptSwitch'),
     dismissSwitchOffer: () => t.invoke('accounts:dismissSwitch'),
@@ -465,6 +489,22 @@ export function createMcApi(t: McTransport): McApi {
     control: {
       status: () => t.invoke('control:status'),
       steps: (id) => t.invoke('control:steps', id),
+    },
+    // ---- browser (1.3.1) ----
+    browser: {
+      view: (threadId) => t.invoke('browser:view', threadId),
+      open: (threadId, address, newTab) => t.invoke('browser:open', threadId, address, newTab === true),
+      go: (threadId, to) => t.invoke('browser:go', threadId, to),
+      tab: (threadId, id, what) => t.invoke('browser:tab', threadId, id, what),
+      place: (place) => t.send('browser:place', place),
+      focus: (threadId) => t.send('browser:focus', threadId),
+      still: (threadId) => t.invoke('browser:still', threadId),
+      take: (threadId) => t.invoke('browser:take', threadId),
+      giveBack: (threadId) => t.invoke('browser:giveBack', threadId),
+      stop: (threadId) => t.invoke('browser:stop', threadId),
+      close: (threadId) => t.invoke('browser:close', threadId),
+      steps: (threadId) => t.invoke('browser:steps', threadId),
+      clear: () => t.invoke('browser:clear'),
     },
     // ---- desk (1.3.0) ----
     desk: {
