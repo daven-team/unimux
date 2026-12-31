@@ -117,8 +117,13 @@ pub struct Sessions {
     /// What was wanted for this tab, and for all tabs of its chat.
     pub own: Hold,
     pub chat: Hold,
+    /// The tabs because of which the user has this one for themselves: itself, or those that it was opened from. Empty: not free, and
+    /// what is held in the chat counts here.
+    pub free_by: Vec<u32>,
     /// What was held a moment ago. What was stopped then is still on its way here, and gets the no that all the others got.
     before: (u64, Hold),
+    /// The user only got it for themselves: what was stopped before still waits for its answer.
+    is_asked_still: bool,
     /// The frame that is the page itself. Empty: not known yet, and then every frame is taken for it.
     main: String,
     waiting: BTreeMap<u64, Waits>,
@@ -343,19 +348,26 @@ impl WinTab {
     pub fn change_hold(&self, change: impl FnOnce(&mut Sessions)) -> BoxFuture<'static, Result<(), CdpError>> {
         let (calls, hold, is_less) = {
             let mut sessions = self.sessions.lock();
-            let before = sessions.hold();
+            let (before, was_free) = (sessions.hold(), !sessions.free_by.is_empty());
             change(&mut sessions);
             let hold = sessions.hold();
             let is_less = (before.visits && !hold.visits) || (before.writes && !hold.writes);
-            let is_over = |waits: &Waits| is_less && !hold.has(waits.what);
+            // Only that it is free now is no answer to what waits.
+            let is_freed = was_free != !sessions.free_by.is_empty();
+            let is_over = |waits: &Waits| is_less && !is_freed && !hold.has(waits.what);
             let gone: Vec<u64> = sessions.waiting.iter().filter(|(_, waits)| is_over(waits)).map(|(id, _)| *id).collect();
             for id in gone {
                 if let Some(waits) = sessions.waiting.remove(&id) {
                     drop(self.refuse(&waits.session, &waits.request));
                 }
             }
-            let turn = sessions.before.0 + 1;
-            sessions.before = (turn, if is_less { before } else { Hold::default() });
+            // What was stopped even before that may still come. Whoever takes it away then is the last one.
+            let turn = sessions.before.0 + u64::from(is_less);
+            if is_less {
+                let old = sessions.before.1;
+                sessions.before = (turn, Hold { visits: before.visits || old.visits, writes: before.writes || old.writes });
+                sessions.is_asked_still = is_freed;
+            }
             let calls: Vec<_> = sessions.all.iter().map(|session| self.fetch(session, hold)).collect();
             (calls, hold, is_less.then_some(turn))
         };
@@ -520,9 +532,11 @@ impl WinTab {
                     sessions.waiting.retain(|_, waits| waits.session != gone);
                 }
                 "Runtime.bindingCalled" if params["name"] == WORD => {
-                    if self.is_users() {
-                        let place = params["payload"].as_str().filter(|place| !place.is_empty()).map(short);
-                        self.emit(TabEvent::UserTyped { url: place.unwrap_or_else(|| self.state().url), is_act: false });
+                    if let Some((is_act, place)) = params["payload"].as_str().and_then(|said| said.split_at_checked(1))
+                        && self.is_users()
+                    {
+                        let url = if place.is_empty() { self.state().url } else { short(place) };
+                        self.emit(TabEvent::UserTyped { url, is_act: is_act == "1" });
                     }
                     continue;
                 }
@@ -655,7 +669,8 @@ impl WinTab {
 
 impl Sessions {
     pub fn hold(&self) -> Hold {
-        Hold { visits: self.own.visits || self.chat.visits, writes: self.own.writes || self.chat.writes }
+        let chat = if self.free_by.is_empty() { self.chat } else { Hold::default() };
+        Hold { visits: self.own.visits || chat.visits, writes: self.own.writes || chat.writes }
     }
 
     /// What the scripts in the documents of a session go by.
@@ -664,7 +679,9 @@ impl Sessions {
         let stays = self.is_leaving || (!session.is_empty() && self.hold().writes);
         let is_held = self.is_leaving || self.hold().writes;
         let is_users = is_users && !self.is_leaving;
-        format!("globalThis.unimuxState = {{ isUsers: {is_users}, stays: {stays}, isHeld: {is_held} }}")
+        // The time only begins again when it was not the user's before.
+        let since = "since: globalThis.unimuxState?.isUsers ? globalThis.unimuxState.since : performance.now()";
+        format!("globalThis.unimuxState = {{ isUsers: {is_users}, stays: {stays}, isHeld: {is_held}, {since} }}")
     }
 
     /// What becomes of the request that `Fetch.requestPaused` tells about. `open` is the page that is there now, `has_port` whether
@@ -712,12 +729,13 @@ impl Sessions {
                 None
             }
         };
-        match what_of(self.hold()) {
+        let stopped = what_of(self.before.1);
+        match what_of(self.hold()).or(stopped.filter(|_| self.is_asked_still)) {
             // The page is ours to close, a frame of another site is not: it can be gone in the next moment, and its request on its way.
             Some(what) if session.is_empty() => Judged::Waits(what),
             Some(what) => Judged::Unheld(what),
             // It was stopped before the hold ended.
-            None if what_of(self.before.1).is_some() => {
+            None if stopped.is_some() => {
                 if is_page {
                     self.refused = short(address);
                 }
@@ -849,6 +867,11 @@ mod tests {
         assert_eq!(page.judge("", &write, EVIL, |_| false), Judged::Refused);
         assert_eq!(page.judge("s", &write, EVIL, |_| false), Judged::Refused);
         assert_eq!(page.judge("", &asks("2", "f", "XHR", "GET", EVIL), EVIL, |_| false), Judged::Goes);
+        // The user has the tab for themselves now: it may be what they just did.
+        page.is_asked_still = true;
+        assert_eq!(page.judge("", &write, EVIL, |_| false), Judged::Waits(Held::Script));
+        assert_eq!(page.judge("s", &write, EVIL, |_| false), Judged::Unheld(Held::Script));
+        page.is_asked_still = false;
         // Held again in between: it waits like the others.
         page.chat.writes = true;
         assert_eq!(page.judge("", &write, EVIL, |_| false), Judged::Waits(Held::Script));
@@ -872,6 +895,10 @@ mod tests {
         assert_eq!(page.hold(), Hold { visits: true, writes: true });
         page.own = Hold::default();
         assert_eq!(page.hold(), Hold { visits: false, writes: true });
+        page.free_by.push(1);
+        assert_eq!(page.hold(), Hold::default());
+        page.own.visits = true;
+        assert_eq!(page.hold(), Hold { visits: true, writes: false }, "what it holds itself stays");
     }
 
     #[test]
@@ -887,7 +914,10 @@ mod tests {
     #[test]
     fn the_scripts_know_who_has_the_page_and_when_it_must_stay() {
         let mut page = sessions("f", false, false);
-        let is = |page: &Sessions, session: &str, is_users: bool| page.state(session, is_users);
+        let is = |page: &Sessions, session: &str, is_users: bool| {
+            let state = page.state(session, is_users);
+            state.split_once(", since: ").map(|(says, _)| format!("{says} }}")).unwrap()
+        };
         assert_eq!(is(&page, "s", true), "globalThis.unimuxState = { isUsers: true, stays: false, isHeld: false }");
         page.own.writes = true;
         assert_eq!(is(&page, "", false), "globalThis.unimuxState = { isUsers: false, stays: false, isHeld: true }");

@@ -47,7 +47,7 @@ pub struct WinTab {
 impl WinTab {
     pub fn new(
         id: u32,
-        (thread, own, chat, born_of): (&str, Hold, Hold, Option<u16>),
+        (thread, own, chat, free_by, born_of): (&str, Hold, Hold, Vec<u32>, Option<u16>),
         ui: &Ui,
         engine: Weak<Inner>,
         (held, unread_limit): (Duration, usize),
@@ -60,7 +60,7 @@ impl WinTab {
             life: watch::channel(Life::default()).0,
         };
         let mut sessions = Sessions::default();
-        (sessions.own, sessions.chat) = (own, chat);
+        (sessions.own, sessions.chat, sessions.free_by) = (own, chat, free_by);
         Arc::new_cyclic(|me| Self {
             id,
             thread: thread.into(),
@@ -186,8 +186,11 @@ impl Tab for WinTab {
         }
     }
 
-    fn free(&self, _is_free: bool) -> BoxFuture<'static, Result<(), CdpError>> {
-        Box::pin(async { Err(CdpError::NoAnswer) })
+    fn free(&self, is_free: bool) -> BoxFuture<'static, Result<(), CdpError>> {
+        match self.engine.upgrade() {
+            Some(engine) => engine.free(self, is_free),
+            None => Box::pin(async { Err(CdpError::Closed) }),
+        }
     }
 
     fn answer_held(&self, id: u64, may_go: bool) -> BoxFuture<'static, Result<(), CdpError>> {

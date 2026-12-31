@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
-use unimux_browser::{Engine, Hold, TabEvent};
+use unimux_browser::{Engine, Hold, Place, TabEvent};
 
 use super::site::Site;
 use super::stage::{Check, Own, Page, Stage, next};
@@ -45,6 +45,10 @@ checks![
     a_page_that_takes_our_memory_is_ended,
     a_large_form_in_a_root_of_the_text_is_not_sent,
     what_the_app_needs_ends_no_page,
+    a_tab_of_the_user_is_free_and_its_windows_too,
+    what_the_user_did_as_the_tab_became_free_is_asked,
+    only_what_the_user_does_in_the_page_is_an_act,
+    the_last_click_of_the_agent_is_no_act,
 ];
 
 const WRITES: Hold = Hold { visits: false, writes: true };
@@ -1038,4 +1042,277 @@ async fn what_the_app_needs_ends_no_page(stage: Stage) {
     assert!(is_held && page_lives(&page).await);
     assert_eq!(told(&mut events), 0);
     own.end().await;
+}
+
+fn write_to(host: &str, name: &str) -> String {
+    format!("void fetch('http://{host}/api?{name}', {{ method: 'POST', body: 'x', mode: 'no-cors' }}).catch(() => {{}})")
+}
+
+/// Its writes go, those of its frames and windows too. All the others of the chat wait, and once it is given back they all do.
+async fn a_tab_of_the_user_is_free_and_its_windows_too(stage: Stage) {
+    let (own, site) = ready(&stage);
+    site.page("/in", "<!doctype html><script>onmessage = (told) => fetch('/api?' + told.data, { method: 'POST', body: 'x' }).catch(() => {})</script>");
+    let (page, sister) = (own.tab().await, own.tab().await);
+    for one in [&page, &sister] {
+        one.go("http://shop.test/blank").await;
+    }
+    page.run("new Promise((done) => { const f = document.createElement('iframe'); f.src = 'http://evil.test/in'; f.onload = () => done(1); document.body.append(f); })").await;
+    own.engine.hold_chat("t1", WRITES).await.unwrap();
+    let opens = "void open('http://bank.test/blank', '_blank')";
+    let mut events = page.0.events();
+    let opened = |event| if let TabEvent::Opened(tab) = event { Some(Page(tab)) } else { None };
+    tries(&page, opens).await;
+    let before = next(&mut events, opened).await.unwrap();
+    page.0.free(true).await.unwrap();
+    tries(&page, opens).await;
+    let window = next(&mut events, opened).await.unwrap();
+    tries(&window, opens).await;
+    let inner = next(&mut window.0.events(), opened).await;
+    pause(700).await;
+    let frame = |name: &str| format!("frames[0].postMessage('{name}', '*'), 1");
+    let send = async |round: &str| {
+        tries(&page, &write_to("shop.test", &format!("page-{round}"))).await;
+        tries(&page, &frame(&format!("frame-{round}"))).await;
+        for (name, one) in
+            [("window", Some(&window)), ("inner", inner.as_ref()), ("before", Some(&before)), ("sister", Some(&sister))]
+        {
+            if let Some(one) = one {
+                tries(one, &write_to("bank.test", &format!("{name}-{round}"))).await;
+            }
+        }
+        pause(700).await;
+        let mut came: Vec<_> = site
+            .writes()
+            .iter()
+            .filter(|one| one.ends_with(round))
+            .map(|one| one.split('?').nth(1).unwrap().to_string())
+            .collect();
+        came.sort();
+        came
+    };
+    let free = send("free").await;
+    // What the tab holds by itself counts all the same.
+    page.0.hold(WRITES).await.unwrap();
+    let by_itself = send("itself").await;
+    page.0.hold(Hold::default()).await.unwrap();
+    page.0.free(false).await.unwrap();
+    let back = send("back").await;
+    // The user has the window alone.
+    window.0.free(true).await.unwrap();
+    page.0.free(false).await.unwrap();
+    let alone = send("alone").await;
+    println!(
+        "  free {free:?}, by itself {by_itself:?}, back {back:?}, alone {alone:?}, a window of the window {}",
+        inner.is_some()
+    );
+    own.end().await;
+    assert_eq!(free, ["frame-free", "inner-free", "page-free", "window-free"]);
+    assert!(!by_itself.iter().any(|one| one.starts_with("page") || one.starts_with("frame")));
+    assert_eq!(back, [""; 0]);
+    assert_eq!(alone, ["window-alone"]);
+}
+
+/// What was stopped just before is neither gone nor sent: it is told, and the answer to it counts.
+async fn what_the_user_did_as_the_tab_became_free_is_asked(stage: Stage) {
+    let (own, site) = ready(&stage);
+    let page = own.tab().await;
+    page.go("http://shop.test/blank").await;
+    let (mut told, mut refused) = (0, 0);
+    for round in 0..40 {
+        own.engine.hold_chat("t1", WRITES).await.unwrap();
+        page.0.free(false).await.unwrap();
+        let mut events = page.0.events();
+        let send = format!("for (let at = 0; at < 5; at += 1) {}", write_to("shop.test", &format!("now-{round}-' + at + '")));
+        let sent = page.0.cdp().call("", "Runtime.evaluate", json!({ "expression": send }));
+        pause(round % 8).await;
+        let free = page.0.free(true);
+        sent.await.unwrap();
+        free.await.unwrap();
+        pause(150).await;
+        while let Ok(event) = events.try_recv() {
+            match event {
+                TabEvent::Held { id, .. } => {
+                    told += 1;
+                    page.0.answer_held(id, true).await.unwrap();
+                }
+                TabEvent::Refused { .. } => refused += 1,
+                _ => {}
+            }
+        }
+    }
+    pause(500).await;
+    let came = site.count("now-");
+    println!("  told {told}, refused {refused}, came {came} of 200");
+    own.end().await;
+    assert_eq!((came, refused), (200, 0));
+    assert!(told > 0);
+}
+
+fn whole() -> Place {
+    Place { x: 0, y: 0, width: 800, height: 600, scale: 1.0, radius: 0, holes: vec![] }
+}
+
+const INPUTS: &str = "<!doctype html><style>body { margin: 0; height: 5000px } #box { position: absolute; left: 20px; top: 20px; width: 200px; height: 200px; overflow: scroll } #box div { height: 2000px } input, button, label { position: absolute; left: 300px }</style><body><div id=box><div>long</div></div><input id=field style='top: 20px'><button id=press style='top: 80px'>press</button><label for=press id=label style='top: 140px'>label</label>";
+
+/// Presses, taps and keys that do something in the page. Not what scrolls, holds other keys or leaves.
+async fn only_what_the_user_does_in_the_page_is_an_act(stage: Stage) {
+    let (own, site) = ready(&stage);
+    site.page("/inputs", INPUTS);
+    let page = own.tab().await;
+    page.0.place(Some(whole()));
+    page.go("http://shop.test/inputs").await;
+    page.0.give_mouse(true);
+    page.drawn().await;
+    pause(700).await;
+    let mut events = page.0.events();
+    let size = page.run("[document.documentElement.clientWidth, innerWidth]").await;
+    assert_ne!(size[0], size[1], "the page has a bar");
+    let bar = size[0].as_i64().unwrap() + 5;
+    let mouse = async |button: &str, x: i64, y: i64| {
+        for kind in ["mousePressed", "mouseReleased"] {
+            page.call("Input.dispatchMouseEvent", json!({ "type": kind, "x": x, "y": y, "button": button, "clickCount": 1 }))
+                .await;
+        }
+    };
+    let touch = async |by: i64| {
+        page.call("Input.dispatchTouchEvent", json!({ "type": "touchStart", "touchPoints": [{ "x": 500, "y": 400 }] })).await;
+        for at in 1..=(if by == 0 { 0 } else { 8 }) {
+            page.call(
+                "Input.dispatchTouchEvent",
+                json!({ "type": "touchMove", "touchPoints": [{ "x": 500, "y": 400 - by * at }] }),
+            )
+            .await;
+        }
+        page.call("Input.dispatchTouchEvent", json!({ "type": "touchEnd", "touchPoints": [] })).await;
+    };
+    let key = async |key: &str, code: u16, modifiers: u8| {
+        let text = if key.len() == 1 && modifiers == 0 { key } else { "" };
+        for kind in ["keyDown", "keyUp"] {
+            let params = json!({ "type": kind, "key": key, "text": if kind == "keyDown" { text } else { "" }, "windowsVirtualKeyCode": code, "modifiers": modifiers });
+            page.call("Input.dispatchKeyEvent", params).await;
+        }
+    };
+    let mut wrong = Vec::new();
+    for (name, is_act) in [
+        ("press", true),
+        ("other button", false),
+        ("bar of the page", false),
+        ("bar of a box", false),
+        ("in the box", true),
+        ("tap", true),
+        ("scrolling finger", false),
+        ("letter", true),
+        ("space", false),
+        ("Shift", false),
+        ("Escape", false),
+        ("Tab", false),
+        ("ArrowDown", false),
+        ("PageDown", false),
+        ("End", false),
+        ("Ctrl C", false),
+        ("Enter", true),
+        ("arrow in a field", true),
+        ("Ctrl V in a field", true),
+        ("space on a button", true),
+        ("a script", false),
+        ("a label", false),
+        ("not act, then act", true),
+    ] {
+        page.run("document.activeElement.blur(), scrollTo(0, 0), 1").await;
+        pause(600).await;
+        while events.try_recv().is_ok() {}
+        match name {
+            "press" => mouse("left", 500, 400).await,
+            "other button" => mouse("right", 500, 400).await,
+            "bar of the page" => mouse("left", bar, 300).await,
+            "bar of a box" => mouse("left", 214, 100).await,
+            "in the box" => mouse("left", 100, 100).await,
+            "tap" => touch(0).await,
+            "scrolling finger" => {
+                touch(25).await;
+                assert_ne!(page.run("scrollY").await, 0, "it scrolled");
+            }
+            "letter" => key("a", 65, 0).await,
+            "space" => key(" ", 32, 0).await,
+            "Shift" => key("Shift", 16, 8).await,
+            "Escape" => key("Escape", 27, 0).await,
+            "Tab" => key("Tab", 9, 0).await,
+            "ArrowDown" => key("ArrowDown", 40, 0).await,
+            "PageDown" => key("PageDown", 34, 0).await,
+            "End" => key("End", 35, 0).await,
+            "Ctrl C" => {
+                page.run("addEventListener('keydown', (event) => event.preventDefault(), { once: true }), 1").await;
+                key("c", 67, 2).await;
+            }
+            "Enter" => key("Enter", 13, 0).await,
+            "arrow in a field" => {
+                page.run("field.focus(), 1").await;
+                key("ArrowLeft", 37, 0).await;
+            }
+            // Nothing is pasted: the key alone, and the clipboard is not asked.
+            "Ctrl V in a field" => {
+                page.run("addEventListener('keydown', (event) => event.preventDefault(), { once: true }), field.focus(), 1").await;
+                key("v", 86, 2).await;
+            }
+            "space on a button" => {
+                page.run("press.focus(), 1").await;
+                key(" ", 32, 0).await;
+            }
+            "a script" => _ = page.run("press.click(), document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'mouse' })), 1").await,
+            "a label" => _ = page.run("label.click(), 1").await,
+            _ => {
+                key("Shift", 16, 8).await;
+                mouse("left", 500, 400).await;
+            }
+        }
+        pause(300).await;
+        let told: Vec<_> = std::iter::from_fn(|| events.try_recv().ok())
+            .filter_map(|event| if let TabEvent::UserTyped { is_act, .. } = event { Some(is_act) } else { None })
+            .collect();
+        if told.contains(&true) != is_act {
+            wrong.push((name, told));
+        }
+    }
+    own.end().await;
+    assert!(wrong.is_empty(), "{wrong:?}");
+}
+
+/// It is pressed in the turn of the agent and read after it, also by a page that is busy.
+async fn the_last_click_of_the_agent_is_no_act(stage: Stage) {
+    let (own, _site) = ready(&stage);
+    let page = own.tab().await;
+    page.0.place(Some(whole()));
+    page.go("http://shop.test/blank").await;
+    page.drawn().await;
+    let mut events = page.0.events();
+    let (mut acts, mut told, mut lost) = (0, 0, 0);
+    let press = |kind: &str| {
+        let params = json!({ "type": kind, "x": 300, "y": 300, "button": "left", "clickCount": 1 });
+        page.0.cdp().call("", "Input.dispatchMouseEvent", params)
+    };
+    for round in 0..60 {
+        page.0.give_mouse(false);
+        pause(60).await;
+        let busy = format!("{{ const end = performance.now() + {}; while (performance.now() < end); }}", round % 4 * 40);
+        let busy = page.0.cdp().call("", "Runtime.evaluate", json!({ "expression": busy }));
+        let (down, up) = (press("mousePressed"), press("mouseReleased"));
+        page.0.give_mouse(true);
+        _ = tokio::join!(busy, down, up);
+        pause(60).await;
+        let all: Vec<_> = std::iter::from_fn(|| events.try_recv().ok())
+            .filter_map(|event| if let TabEvent::UserTyped { is_act, .. } = event { Some(is_act) } else { None })
+            .collect();
+        acts += all.iter().filter(|is_act| **is_act).count();
+        told += all.len();
+        // And the user, right after it.
+        if round % 10 == 0 {
+            pause(500).await;
+            _ = tokio::join!(press("mousePressed"), press("mouseReleased"));
+            let act = |event| matches!(event, TabEvent::UserTyped { is_act: true, .. }).then_some(());
+            lost += usize::from(next(&mut events, act).await.is_none());
+        }
+    }
+    println!("  told {told}, as an act {acts}; of the user lost {lost} of 6");
+    own.end().await;
+    assert_eq!((acts, lost), (0, 0));
 }

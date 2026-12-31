@@ -436,9 +436,15 @@ fn dress(
         // What is held is copied where nobody changes it: whoever does so later finds this tab.
         let mut tabs = inner.tabs.lock();
         tabs.get_mut(&id).filter(|known| !known.is_over).map(|known| {
-            let own = opener.map(|opener| opener.sessions.lock().own).unwrap_or_default();
+            let (own, mut free_by) = opener.map_or_else(Default::default, |opener| {
+                let sessions = opener.sessions.lock();
+                (sessions.own, sessions.free_by.clone())
+            });
+            if !free_by.is_empty() {
+                free_by.push(id);
+            }
             let chat = inner.held.lock().get(&known.thread).copied().unwrap_or_default();
-            let (of, limits) = ((known.thread.as_str(), own, chat, born_of), (inner.held(), inner.unread()));
+            let (of, limits) = ((known.thread.as_str(), own, chat, free_by, born_of), (inner.held(), inner.unread()));
             let tab = WinTab::new(id, of, &inner.options.ui, inner.me.clone(), limits, to.clone());
             known.tab = Arc::downgrade(&tab);
             tab
@@ -819,6 +825,23 @@ impl Inner {
         let on_their_way = tabs.values().filter(|known| known.opener == Some(of.id)).filter_map(|known| known.tab.upgrade());
         let held = [of.change_hold(|sessions| sessions.own = hold)].into_iter();
         all_held(held.chain(on_their_way.map(|tab| tab.change_hold(|sessions| sessions.own = hold))).collect())
+    }
+
+    /// [`Tab::free`]. Under the lock of `tabs`: a window that comes reads it from its opener ([`dress`]).
+    pub fn free(&self, of: &WinTab, is_free: bool) -> BoxFuture<'static, Result<(), CdpError>> {
+        let tabs = self.tabs.lock();
+        let of_chat = || tabs.values().filter(|known| known.thread == of.thread);
+        if is_free {
+            let on_their_way = of_chat().filter(|known| known.opener == Some(of.id)).filter_map(|known| known.tab.upgrade());
+            let freed = [of.change_hold(|sessions| sessions.free_by = vec![of.id])].into_iter();
+            return all_held(
+                freed.chain(on_their_way.map(|tab| tab.change_hold(|sessions| sessions.free_by = vec![of.id, tab.id]))).collect(),
+            );
+        }
+        // Also itself when it was not free: then it says once more that it is held.
+        let is_of_it = |tab: &Arc<WinTab>| tab.id == of.id || tab.sessions.lock().free_by.contains(&of.id);
+        let held = of_chat().filter_map(|known| known.tab.upgrade()).filter(is_of_it);
+        all_held(held.map(|tab| tab.change_hold(|sessions| sessions.free_by.clear())).collect())
     }
 
     /// [`Engine::hold_chat`]. Under the lock of `tabs`: a tab that is there gets it here, one that comes reads it ([`dress`]).
