@@ -4,6 +4,7 @@ import type { SpeakerId } from '../../../../shared/voice';
 import { useI18n } from '../../i18n';
 import { toast } from '../../ui';
 import { openPlayer } from './player';
+import { stopReadAloud } from './readAloud';
 import { faultWords } from './voiceWords';
 
 export function useSample() {
@@ -30,6 +31,7 @@ export function useSample() {
     setNow({ speaker, isPlaying: false });
     // Opened by the click itself: a page may make no sound without one.
     const mouth = player.current = openPlayer();
+    await stopReadAloud();
     const ask = () => window.mc.voice.sample(speaker).catch(() => ({ ok: false, fault: 'engine' }) as const);
     let sound = await ask();
     if (!sound.ok && sound.fault === 'missing' && !isGone()) {

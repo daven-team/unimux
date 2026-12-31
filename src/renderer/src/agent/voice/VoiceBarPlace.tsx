@@ -1,16 +1,18 @@
-/** The place of the bar of a conversation in the chat it belongs to: over the top of its messages, while nothing lies over the chat. */
+/** The place of the bar of a conversation, or of an answer that is read aloud, in the chat it belongs to: over the top of its messages, while nothing lies over the chat. */
 import { useLayoutEffect, useRef } from 'react';
 import { useFrame } from '../../shell/rightPanelStore';
 import { useIsChatInFront } from '../agentUi';
 import { takeInChat } from './barPlace';
+import { useReading } from './readAloud';
 import { useVoice } from './voiceState';
 
 /** `id`: the key of the composer. */
 export function VoiceBarPlace({ id }: { id: string }) {
-  const isItsChat = useVoice(({ talk }) => talk === id);
+  const isTalkedTo = useVoice(({ talk }) => talk === id);
+  const isRead = useReading(({ message }) => message?.threadId === id);
   const isInFront = useIsChatInFront();
   const isCovered = useFrame((frame) => frame.over && !frame.foot);
-  return isItsChat && isInFront && !isCovered ? <Place /> : null;
+  return (isTalkedTo || isRead) && isInFront && !isCovered ? <Place /> : null;
 }
 
 /** The messages begin below the bar (`--voice-room`), so nothing of the first one is hidden. A list at its end stays there. */

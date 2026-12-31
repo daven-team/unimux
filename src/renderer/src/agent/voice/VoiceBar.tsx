@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useRef, type KeyboardEvent, type PointerEve
 import { SPEEDS, type TalkMode, resolveVoice } from '../../../../shared/voice';
 import { canStop, lifeOf, phaseOf, secondsLeft, type TalkState } from '../../../../shared/voiceTalk';
 import { useI18n } from '../../i18n';
-import { getS, setUi, useStore } from '../../store';
+import { getS, useStore } from '../../store';
 import { Button } from '../../ui/Button';
 import { Clip } from '../../ui/Clip';
 import { openMenuAt } from '../../ui/ContextMenu';
@@ -15,11 +15,7 @@ import { IconButton } from '../../ui/IconButton';
 import { Kbd } from '../../ui/Kbd';
 import { SegmentedControl } from '../../ui/SegmentedControl';
 import type { MenuItem } from '../../ui/types';
-import { setAppMode } from '../../shell/appModeActions';
 import { AgentAvatar } from '../AgentAvatar';
-import { openDraft, openThread } from '../agentUi';
-import { chatHost } from '../chatHost';
-import { isDraftKey } from '../composerContent';
 import { composerField } from '../composerField';
 import { focusComposer } from '../focusComposer';
 import { getThread } from '../threadIndex';
@@ -29,6 +25,7 @@ import { conversation, endTalk } from './conversation';
 import { languageItems, nameOfSpeech, saveVoice } from './language';
 import { LanguageButton } from './LanguageButton';
 import { LevelMeter } from './LevelMeter';
+import { showChat } from './showChat';
 import { useTalk } from './talkState';
 import { faultKey, hintWords, stateWords } from './talkWords';
 import { spokenLanguage } from './voiceStatus';
@@ -157,11 +154,7 @@ function SpeedButton() {
 
 function openChatOf(): void {
   const { key, agentRef, projectId } = useTalk.getState();
-  if (key === null) return;
-  setUi({ settingsActive: false, isServerGridFront: false });
-  setAppMode('agent');
-  // The right panel may lie over the chat.
-  chatHost().bringForward(() => (isDraftKey(key) ? openDraft(agentRef, projectId) : openThread(key)), () => undefined);
+  if (key !== null) showChat(key, agentRef, projectId);
 }
 
 export function VoiceBar() {

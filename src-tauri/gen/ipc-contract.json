@@ -13,7 +13,7 @@
   "channels": 424,
   "invokeChannels": 372,
   "sendChannels": 52,
-  "events": 82
+  "events": 81
  },
  "ports": [
   "mc:pty-port",
@@ -3856,17 +3856,6 @@
    ]
   },
   {
-   "name": "browser:flash",
-   "domain": "browser",
-   "params": [
-    {
-     "name": "threadId",
-     "type": "string",
-     "optional": false
-    }
-   ]
-  },
-  {
    "name": "desk:chatState",
    "domain": "desk",
    "params": [
@@ -5966,10 +5955,15 @@
      "name": "workflow",
      "type": "Workflow",
      "optional": false
+    },
+    {
+     "name": "goesOn",
+     "type": "number",
+     "optional": true
     }
    ],
    "returns": "Promise<{ ok: boolean; error?: string; workflow?: Workflow }>",
-   "call": "t.invoke('workflows:save', workflow)"
+   "call": "t.invoke('workflows:save', workflow, goesOn)"
   },
   {
    "path": "workflows.versions",

@@ -6,7 +6,7 @@ use crate::model::{Agreed, ScriptOutcomeView, ScriptRef};
 use crate::outputs::{OutputDecl, answer_format, check_answer, parse_answer_text, parse_outputs, text_rule, value_text};
 use crate::timer::sleep_for;
 use crate::waits::wrap_payload;
-use crate::workflow::{PromptTarget, Step, Workflow, mentions, render_template, validate_workflow};
+use crate::workflow::{PromptTarget, Step, Workflow, mentions, render_template, validate_workflow, variables_of};
 use futures::future::{BoxFuture, join_all};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
@@ -34,6 +34,9 @@ const BAD_ANSWER: &str = "Agent nie podał odpowiedzi w oczekiwanym formacie.";
 const SCRIPT_FAILED: &str = "Skrypt nie powiódł się.";
 const CONDITION_FAILED: &str = "Nie udało się sprawdzić warunku.";
 const NOT_SAVED: &str = "Nie udało się zapisać stanu przepływu pracy.";
+// Of `src/shared/flowMessages.ts`.
+const NO_STEP: &str = "Tego kroku już nie ma.";
+const NOT_FAILED: &str = "Tego uruchomienia nie można ponowić.";
 
 // What agents read stays English.
 const RESTARTED: &str = "unimux was restarted; finish this step.";
@@ -180,6 +183,14 @@ pub enum RunError {
     NotFound,
 }
 
+/// Why one step is not tried ([`WorkflowRunner::begin_step`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TryError {
+    /// The variables that the step reads and that neither the user nor an earlier run gave.
+    Missing(Vec<String>),
+    Run(RunError),
+}
+
 pub struct WorkflowRunner {
     dir: PathBuf,
     deps: Arc<dyn WorkflowDeps>,
@@ -255,17 +266,75 @@ impl WorkflowRunner {
         data_vars: Vec<String>,
         agreed: Option<Vec<Agreed>>,
     ) -> Result<String, RunError> {
+        self.note(wf, |run| (run.vars, run.data_vars, run.agreed) = (vars, data_vars, agreed))
+    }
+
+    /// Notes a run that does only one step of the workflow, as [`WorkflowRunner::begin`] does. A variable that is not in
+    /// `vars` has the value of the newest run that had one.
+    pub fn begin_step(&self, wf: &Workflow, step_id: &str, vars: BTreeMap<String, Value>) -> Result<String, TryError> {
+        let there = path_to(&wf.steps, step_id).and_then(|path| step_at(&wf.steps, &path).zip(Some(path.clone())));
+        let (step, cursor) = there.ok_or(TryError::Run(RunError::Invalid(NO_STEP.into())))?;
+        let runs = self.runs(Some(&wf.id));
+        let (mut vars, mut data_vars, mut missing) = (vars, Vec::new(), Vec::new());
+        for name in variables_of(step) {
+            if vars.contains_key(&name) {
+                continue;
+            }
+            let Some(run) = runs.iter().find(|run| run.vars.contains_key(&name)) else {
+                missing.push(name);
+                continue;
+            };
+            vars.insert(name.clone(), run.vars[&name].clone());
+            if run.data_vars.contains(&name) {
+                data_vars.push(name);
+            }
+        }
+        if !missing.is_empty() {
+            return Err(TryError::Missing(missing));
+        }
+        let only = Some(step_id.to_string());
+        let noted = self.note(wf, |run| (run.vars, run.data_vars, run.cursor, run.only_step) = (vars, data_vars, cursor, only));
+        noted.map_err(TryError::Run)
+    }
+
+    /// Opens a failed run again at the step that failed, with all that it had: [`WorkflowRunner::proceed`] goes on with it.
+    /// `wf` is the workflow as it is now: a step that the user put right is done as it is now. What an agent set off stays as
+    /// the user agreed to it.
+    pub fn reopen(&self, run_id: &str, wf: Option<&Workflow>) -> Result<(), RunError> {
+        self.save_unsaved();
+        {
+            let mut runs = self.runs.lock();
+            let index = runs.iter().position(|entry| entry.state.run_id == run_id).ok_or(RunError::NotFound)?;
+            let run = &runs[index].state;
+            if runs.iter().any(|entry| entry.state.workflow_id == run.workflow_id && entry.state.is_open()) {
+                return Err(RunError::Busy);
+            }
+            if run.status != RunState::Failed || run.read_only {
+                return Err(RunError::Invalid(NOT_FAILED.into()));
+            }
+            let mut run = run.clone();
+            run.reopen(wf);
+            self.save(&run).map_err(|_| RunError::Invalid(NOT_SAVED.into()))?;
+            let entry = &mut runs[index];
+            (entry.state, entry.unsaved, entry.by_hand) = (run, None, false);
+        }
+        self.announce(run_id);
+        Ok(())
+    }
+
+    /// Notes a new run of the workflow, which `with` completes.
+    fn note(&self, wf: &Workflow, with: impl FnOnce(&mut WorkflowRunState)) -> Result<String, RunError> {
         validate_workflow(wf).map_err(RunError::Invalid)?;
         let run_id = uuid::Uuid::new_v4().to_string();
-        let state = WorkflowRunState {
+        let mut state = WorkflowRunState {
             run_id: run_id.clone(),
             workflow_id: wf.id.clone(),
             workflow_version: wf.version,
             project_id: wf.project_id.clone(),
             steps: wf.steps.clone(),
-            vars,
-            data_vars,
-            agreed,
+            vars: BTreeMap::new(),
+            data_vars: Vec::new(),
+            agreed: None,
             cursor: vec![0],
             status: RunState::Running,
             current_step: None,
@@ -282,6 +351,7 @@ impl WorkflowRunner {
             only_step: None,
             read_only: false,
         };
+        with(&mut state);
         self.save_unsaved();
         {
             let mut runs = self.runs.lock();
@@ -810,7 +880,9 @@ impl WorkflowRunState {
     fn comments(&self) -> Vec<&str> {
         let is_prompt = |record: &StepRecord| matches!(step_of(&self.steps, &record.step_id), Some(Step::Prompt { .. }));
         let done = self.log.iter().rev().skip_while(|record| record.ended_at.is_none());
-        let since = done.take_while(|record| !is_prompt(record)).filter(|record| record.status == "completed");
+        // A prompt that failed is sent again with what it had.
+        let since = done.take_while(|record| record.status == "failed" || !is_prompt(record));
+        let since = since.filter(|record| record.status == "completed");
         let mut comments: Vec<&str> = since.filter_map(|record| record.note.as_deref()).map(js_trim).collect();
         comments.retain(|comment| !comment.is_empty());
         comments.reverse();
@@ -849,11 +921,15 @@ impl WorkflowRunState {
             }
             Step::Condition { expr, .. } => {
                 if let Some(met) = self.decide(&expr, now) {
-                    if met { self.advance() } else { self.end(RunState::Stopped, now) }
+                    // A try of the condition alone did what it had to.
+                    if met || self.only_step.is_some() { self.advance() } else { self.end(RunState::Stopped, now) }
                 }
             }
             Step::Branch { expr, .. } => {
-                if let Some(met) = self.decide(&expr, now) {
+                let met = self.decide(&expr, now);
+                if self.only_step.is_some() && met.is_some() {
+                    self.advance();
+                } else if let Some(met) = met {
                     self.cursor.extend([usize::from(!met), 0]);
                     self.leave_finished_blocks();
                 }
@@ -994,7 +1070,21 @@ impl WorkflowRunState {
         self.end(RunState::Failed, now);
     }
 
+    /// Goes on from a failure. The step gets a new record next to the one that failed.
+    fn reopen(&mut self, wf: Option<&Workflow>) {
+        (self.status, self.ended_at, self.error) = (RunState::Running, None, None);
+        (self.retry_used, self.resent) = (false, false);
+        let now = wf.filter(|_| self.agreed.is_none());
+        if let Some((wf, path)) = now.and_then(|wf| Some(wf).zip(path_to(&wf.steps, self.step()?.id()))) {
+            (self.steps, self.workflow_version, self.cursor) = (wf.steps.clone(), wf.version, path);
+        }
+    }
+
     fn advance(&mut self) {
+        if self.only_step.is_some() {
+            self.cursor = vec![self.steps.len()];
+            return;
+        }
         if let Some(index) = self.cursor.last_mut() {
             *index += 1;
         }
@@ -1022,6 +1112,18 @@ fn step_at<'a>(steps: &'a [Step], cursor: &[usize]) -> Option<&'a Step> {
         }
         _ => None,
     }
+}
+
+/// The cursor of a step ([`WorkflowRunState::cursor`]).
+fn path_to(steps: &[Step], id: &str) -> Option<Vec<usize>> {
+    steps.iter().enumerate().find_map(|(index, step)| match step {
+        step if step.id() == id => Some(vec![index]),
+        Step::Branch { then_steps, else_steps, .. } => [then_steps, else_steps]
+            .into_iter()
+            .enumerate()
+            .find_map(|(block, steps)| path_to(steps, id).map(|inside| [vec![index, block], inside].concat())),
+        _ => None,
+    })
 }
 
 fn step_of<'a>(steps: &'a [Step], id: &str) -> Option<&'a Step> {

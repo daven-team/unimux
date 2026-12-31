@@ -184,7 +184,7 @@ export function createMcApi(t: McTransport): McApi {
     },
     workflows: {
       list: (projectId) => t.invoke('workflows:list', projectId),
-      save: (workflow) => t.invoke('workflows:save', workflow),
+      save: (workflow, goesOn) => t.invoke('workflows:save', workflow, goesOn),
       versions: (id) => t.invoke('workflows:versions', id),
       remove: (id) => t.invoke('workflows:remove', id),
       run: (id, vars) => t.invoke('workflows:run', id, vars),

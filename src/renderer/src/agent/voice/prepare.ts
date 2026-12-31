@@ -24,6 +24,7 @@ export function isComposerShown(key: string): boolean {
 /** The files of a use. The small chat does not know which model the user chose: null. */
 export function packsOf(use: VoiceUse): VoicePackId[] | null {
   if (chatHost().isSmall) return null;
+  if (use === 'read') return ['supertonic-3'];
   const [language, { status }] = [spokenLanguage(), useVoiceStatus.getState()];
   const hear = packOfHear(hearModelOf(getS().settings.voice, language, status), language, status);
   return use === 'talk' ? [hear, 'supertonic-3'] : [hear];

@@ -191,8 +191,8 @@ const TABLE_LINE = /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/;
 /** The start of a line that may become anything yet. */
 const UNSURE = /^\s*(?:[`~].*|[-*+_=]+\s*|#{1,6}\s*|\d{1,9}[.)]?\s*|[-*+]\s+\[.{0,2}\s*|<.*)?$/;
 
-/** The pieces of an answer; `isWhole`: it is finished. */
-export function spokenPieces(markdown: string, isWhole: boolean): SpokenPiece[] {
+/** The pieces of an answer; `isWhole`: it is finished. `most`: up to the end of the sentence that passes so many characters. */
+export function spokenPieces(markdown: string, isWhole: boolean, most = MAX_READ): SpokenPiece[] {
   const out: SpokenPiece[] = [];
   let length = 0;
   let paragraph: string[] = [];
@@ -202,13 +202,13 @@ export function spokenPieces(markdown: string, isWhole: boolean): SpokenPiece[] 
   let isComment = false;
 
   const add = (piece: SpokenPiece): void => {
-    if (length >= MAX_READ) return;
+    if (length >= most) return;
     out.push(piece);
     if ('text' in piece) length += piece.text.length;
   };
   /** Whether there is more than is read. */
   const isFull = (): boolean => {
-    if (length < MAX_READ) return false;
+    if (length < most) return false;
     if (out.at(-1) !== REST) out.push(REST);
     return true;
   };
@@ -294,6 +294,30 @@ export function spokenPieces(markdown: string, isWhole: boolean): SpokenPiece[] 
 }
 
 const REST: SpokenPiece = { note: 'rest' };
+
+/** Longest line of what is being read, as in the subtitles of a film. */
+export const MAX_LINE = 42;
+
+/** What is read, in lines to show while it is: a sentence each, a long one in parts that are about as long as each other. */
+export function linesOf(text: string): string[] {
+  return sentences(text, false).flatMap((sentence) => {
+    const wanted = sentence.length / Math.ceil(sentence.length / MAX_LINE);
+    const lines: string[] = [];
+    for (const word of sentence.split(' ')) {
+      const last = lines.at(-1);
+      // The word goes where more of it lies.
+      if (last === undefined || last.length + 1 + word.length / 2 > wanted || last.length + 1 + word.length > MAX_LINE) lines.push(word);
+      else lines[lines.length - 1] = `${last} ${word}`;
+    }
+    return lines;
+  });
+}
+
+/** The line that is said when this part of the sound (0 to 1) has been played. A character takes about as long as any other. */
+export function lineAt(lines: readonly string[], part: number): string {
+  let left = part * lines.reduce((sum, line) => sum + line.length, 0);
+  return lines.find((line) => (left -= line.length) < 0) ?? lines.at(-1) ?? '';
+}
 
 /** The first words of an answer: a long sentence begins with its part up to a comma. */
 export function firstWords(text: string): readonly [string, string?] {
