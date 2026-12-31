@@ -129,7 +129,7 @@ impl Lab {
     async fn signs_in(&self) {
         let browsers = self.browser.browsers().unwrap();
         browsers.take(MINE);
-        self.engine.tabs()[0].emit(unimux_browser::TabEvent::UserTyped { url: SHOP.into() });
+        self.engine.tabs()[0].emit(unimux_browser::TabEvent::UserTyped { url: SHOP.into(), is_act: true });
         until("it is known", || self.ctx.data_dir.join("browser").exists() && self.knows_sign_in()).await;
         browsers.give_back(MINE);
         // Whatever they did there, the agent sees where it is before it goes on.

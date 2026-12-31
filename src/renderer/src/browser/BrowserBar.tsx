@@ -48,14 +48,18 @@ export function BrowserBar({ view }: { view: BrowserView }) {
     : holder === 'asked' ? tr(ASKS[asked], { name, site })
       : holder === 'user' ? tr('Masz przeglądarkę. Agent czeka.')
         : isStopped ? tr('Zatrzymano. Napisz do agenta, aby pozwolić mu działać dalej.') : '';
+  // While the page is the user's.
+  const note = view.typed === 'refused' ? tr('Strona chciała coś wysłać bez Twojego kliknięcia. Nie wysłano.')
+    : view.typed ? tr('Na stronie jest tekst wpisany przez agenta.') : '';
+  const said = [words, note].filter(Boolean).join(' ');
   const label = holder === 'agent' && step ? browserLabel(step) : null;
   const did = label && visibleText('text' in label ? label.text : tr(label.key, label.params));
   // The line is there before it says something: only then a screen reader hears it.
   return (
-    <div className={cx('browser-bar', !words && 'is-empty', holder === 'asked' && 'is-asking')} data-testid="browser-bar" data-holder={holder}>
-      {words && (holder === 'nobody' ? <Icon name="info" size={16} /> : <AgentAvatar agent={agent} size="sm" mood={holder === 'agent' ? 'working' : undefined} />)}
+    <div className={cx('browser-bar', !said && 'is-empty', holder === 'asked' && 'is-asking')} data-testid="browser-bar" data-holder={holder}>
+      {said && (holder === 'nobody' ? <Icon name="info" size={16} /> : <AgentAvatar agent={agent} size="sm" mood={holder === 'agent' ? 'working' : undefined} />)}
       <span className="browser-bar__words">
-        <span role="status">{holder === 'asked' ? '' : words}</span>
+        <span role="status">{holder === 'asked' ? '' : said}</span>
         <span role="alert">{holder === 'asked' ? words : ''}</span>
         {did && <Clip className="browser-bar__step">{did}</Clip>}
       </span>

@@ -56,6 +56,8 @@ export interface BrowserView {
   canGoForward: boolean;
   /** The user stopped it: the agent has nothing until they write again. */
   isStopped: boolean;
+  /** The user has the page, and it may have something in it that the agent typed. `refused`: it wanted to send something before the user did anything there. */
+  typed?: 'there' | 'refused';
 }
 
 export interface BrowserRect {

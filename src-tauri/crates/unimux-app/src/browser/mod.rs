@@ -254,6 +254,10 @@ impl BrowserService {
         }
         let browsers = self.browsers()?;
         let ticket = self.stand(browsers, &actor.id)?;
+        // Switched off or paused before the ticket was there: nothing would void it.
+        if let Some(why) = self.why_off() {
+            return Err(why);
+        }
         let done = browsers.run(Call { actor, ticket, level, files, action, ask, cancel }).await;
         done.map_err(|why| if why == BrowserError::Off { self.why_off().unwrap_or(why) } else { why })
     }

@@ -323,7 +323,13 @@ fn one_line(text: &str) -> String {
 
 /// Words of another program for the inside of our quotes: they cannot end them, nor begin a line of their own.
 pub(super) fn quoted(text: &str) -> String {
-    let is_quote = |c| matches!(c, '"' | '\u{201c}' | '\u{201d}' | '\u{201e}' | '\u{201f}' | '«' | '»' | '\u{ff02}');
+    let is_quote = |c| {
+        matches!(
+            c,
+            '"' | '\u{201c}' | '\u{201d}' | '\u{201e}' | '\u{201f}' | '\u{2033}' | '\u{301d}'
+                ..='\u{301f}' | '«' | '»' | '\u{ff02}'
+        )
+    };
     one_line(text).chars().map(|c| if is_quote(c) { '\'' } else { c }).collect()
 }
 

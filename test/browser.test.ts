@@ -166,6 +166,16 @@ it('while the agent has the page nothing of the user reaches it, and a click the
   expect(words()).toBe('');
 });
 
+it('says while the page is the user\'s that it has a text of the agent, and that something was not sent', async () => {
+  await show({ typed: 'there' });
+  expect(words()).toBe('Na stronie jest tekst wpisany przez agenta.');
+  await tell({ holder: 'user', typed: 'refused' });
+  expect(words()).toContain('Masz przeglądarkę. Agent czeka. Strona chciała coś wysłać bez Twojego kliknięcia. Nie wysłano.');
+  await tell({ isStopped: true, typed: 'there' });
+  expect(words()).toBe('Zatrzymano. Napisz do agenta, aby pozwolić mu działać dalej. Na stronie jest tekst wpisany przez agenta.');
+  expect(await axeViolations(get('right-panel')!)).toEqual([]);
+});
+
 it('tells at once what the agent asks the user for, with the site of the page and not one it names', async () => {
   await show({ holder: 'asked', asked: 'signIn', step: { kind: 'handedOver', site: 'other.pl' } });
   expect(get('browser-bar')!.querySelector('[role="alert"]')!.textContent).toMatch(/prosi: zaloguj się na site1\.pl$/);
