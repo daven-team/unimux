@@ -78,8 +78,22 @@ impl Drop for Waits {
 /// What the scripts of a session were told.
 struct Told {
     state: String,
+    /// Which time it was, of all in this tab.
+    turn: u64,
     /// They said that they have it.
     is_sure: bool,
+}
+
+/// The script that says the state to the documents to come, and which time that was.
+#[derive(Default)]
+struct Script(u64, String);
+
+impl Script {
+    /// The answers of the browser may be read in another order than they were asked for. The script that is of no use any more.
+    fn outdated(&mut self, turn: u64, new: String) -> Option<String> {
+        let old = if turn < self.0 { new } else { std::mem::replace(self, Self(turn, new)).1 };
+        (!old.is_empty()).then_some(old)
+    }
 }
 
 #[derive(Default)]
@@ -98,7 +112,8 @@ pub struct Sessions {
     is_unsure: bool,
     /// What the scripts in the documents of each session go by, and the script that says so.
     told: HashMap<String, Told>,
-    scripts: HashMap<String, Arc<Mutex<Option<String>>>>,
+    scripts: HashMap<String, Arc<Mutex<Script>>>,
+    turns: u64,
     /// What was wanted for this tab, and for all tabs of its chat.
     pub own: Hold,
     pub chat: Hold,
@@ -229,7 +244,7 @@ impl WinTab {
                 if is_frame {
                     let state = sessions.state(session, self.is_users());
                     wanted.push(script(&state, Some(WORLD)));
-                    sessions.told.insert(session.into(), Told { state, is_sure: false });
+                    sessions.told.insert(session.into(), Told { state, turn: 0, is_sure: false });
                 }
             }
         }
@@ -255,7 +270,9 @@ impl WinTab {
         let new: Vec<_> = states.filter(|(_, old, new)| is_new(old, new)).map(|(session, _, new)| (session, new)).collect();
         let tell = |(session, state): (String, String)| {
             let params = json!({ "source": state, "worldName": WORLD, "runImmediately": true });
-            sessions.told.insert(session.clone(), Told { state: state.clone(), is_sure: false });
+            sessions.turns += 1;
+            let turn = sessions.turns;
+            sessions.told.insert(session.clone(), Told { state, turn, is_sure: false });
             let told = self.cdp.call(&session, "Page.addScriptToEvaluateOnNewDocument", params);
             // The ones before are of no use any more.
             let (tab, cdp, old) =
@@ -264,12 +281,13 @@ impl WinTab {
             let told = async move {
                 let said = told.await?;
                 if let Some(tab) = tab.upgrade()
-                    && let Some(told) = tab.sessions.lock().told.get_mut(&session).filter(|told| told.state == state)
+                    && let Some(told) = tab.sessions.lock().told.get_mut(&session).filter(|told| told.turn == turn)
                 {
                     told.is_sure = true;
                 }
                 let new = said["identifier"].as_str().unwrap_or_default().to_string();
-                if let Some(old) = old.lock().replace(new).filter(|old| !old.is_empty()) {
+                let old = old.lock().outdated(turn, new);
+                if let Some(old) = old {
                     drop(cdp.call(&session, "Page.removeScriptToEvaluateOnNewDocument", json!({ "identifier": old })));
                 }
                 Ok(said)
@@ -836,6 +854,15 @@ mod tests {
         assert_eq!(page.judge("", &write, EVIL, |_| false), Judged::Waits(Held::Script));
         (page.chat, page.before.1) = (Hold::default(), Hold::default());
         assert_eq!(page.judge("", &write, EVIL, |_| false), Judged::Goes);
+    }
+
+    #[test]
+    fn the_last_state_stays_whichever_answer_is_read_first() {
+        let mut script = Script::default();
+        assert_eq!(script.outdated(1, "a".into()), None);
+        assert_eq!(script.outdated(3, "c".into()).as_deref(), Some("a"));
+        assert_eq!(script.outdated(2, "b".into()).as_deref(), Some("b"));
+        assert_eq!(script.1, "c");
     }
 
     #[test]

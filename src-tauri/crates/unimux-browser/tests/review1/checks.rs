@@ -29,6 +29,7 @@ checks![
     a_tab_that_sleeps_is_closed_like_any_other,
     a_frame_of_its_own_that_goes_takes_nothing_with_it,
     what_was_stopped_does_not_go_when_the_hold_ends,
+    holds_count_in_the_order_they_were_called,
     a_new_window_is_held_like_its_opener,
     a_chat_is_held_as_a_whole,
     a_window_with_changed_words_tells_nothing,
@@ -441,6 +442,9 @@ async fn a_frame_of_its_own_that_goes_takes_nothing_with_it(stage: Stage) {
 /// The page of `/sender` sends all the time, and says in each address when it did.
 const SENDER: &str = "<!doctype html><title>sender</title><script>setInterval(() => { for (let at = 0; at < 5; at += 1) fetch('/api?at=' + Date.now() + '&' + at, { method: 'POST', body: 'x' }).catch(() => {}); }, 5)</script>";
 
+/// The same, seldom: Windows has only so many ports for connections that were closed a moment ago, for the whole computer.
+const SLOW: &str = "<!doctype html><title>sender</title><script>setInterval(() => fetch('/api?at=' + Date.now() + '&', { method: 'POST', body: 'x' }).catch(() => {}), 25)</script>";
+
 fn now() -> u128 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis()
 }
@@ -470,7 +474,7 @@ async fn what_was_stopped_does_not_go_when_the_hold_ends(stage: Stage) {
         } else {
             done.await.unwrap()
         }
-        pause(1200).await;
+        pause(400).await;
         let came = times(&site).split_off(before);
         // What was on its way to the browser at that moment was not stopped by anybody.
         let old: Vec<_> = came.iter().filter(|at| **at + 50 < end).map(|at| end - at).collect();
@@ -487,7 +491,7 @@ async fn what_was_stopped_does_not_go_when_the_hold_ends(stage: Stage) {
 /// By itself while nobody knows of it yet, and with the whole chat at any time.
 async fn a_new_window_is_held_like_its_opener(stage: Stage) {
     let (own, site) = ready(&stage);
-    site.page("/sender", SENDER);
+    site.page("/sender", SLOW);
     let (mut slipped, mut opened, mut on_their_way) = (0, 0, 0);
     for round in 0..24 {
         let page = own.tab().await;
@@ -555,7 +559,7 @@ async fn a_chat_is_held_as_a_whole(stage: Stage) {
     for (name, page) in [("typed", &typed), ("sister", &sister), ("coming", &coming), ("later", &later)] {
         let mut events = page.0.events();
         tries(page, &send(name)).await;
-        assert!(next(&mut events, held).await.is_some(), "{name}");
+        assert!(next(&mut events, held).await.is_some(), "{name}: {:?}, {:?}", site.writes(), page.0.state());
     }
     tries(&other, &send("other")).await;
     pause(500).await;
@@ -878,4 +882,47 @@ async fn a_page_that_says_more_than_is_read_ends(stage: Stage) {
     assert_eq!(site.writes(), [""; 0]);
     assert!(page_lives(&other).await);
     own.end().await;
+}
+
+/// Nobody waits for the one before. In the page, in a frame of another site, and in a document that comes there later.
+async fn holds_count_in_the_order_they_were_called(stage: Stage) {
+    let (own, site) = ready(&stage);
+    site.page("/sender", SLOW);
+    let mut broken = Vec::new();
+    for round in 0..16 {
+        let (ends_held, of_chat) = (round % 2 == 0, round % 4 > 1);
+        let page = own.tab().await;
+        let _events = page.0.events();
+        page.go("http://shop.test/sender").await;
+        tries(&page, "{ const f = window.f = document.createElement('iframe'); f.src = 'http://evil.test/sender'; document.body.append(f); }").await;
+        pause(500).await;
+        let hold = |hold| if of_chat { own.engine.hold_chat("t1", hold) } else { page.0.hold(hold) };
+        let all: Vec<_> = (0..=round % 5 + 2)
+            .rev()
+            .map(|left| hold(if (left % 2 == 0) == ends_held { WRITES } else { Hold::default() }))
+            .collect();
+        let last = all.into_iter().next_back().unwrap();
+        last.await.unwrap();
+        pause(300).await;
+        // Another document of the same frame.
+        tries(&page, "f.src = 'http://evil.test/sender?2', 1").await;
+        pause(500).await;
+        let from = now();
+        pause(700).await;
+        let late = |host: &str| {
+            let is_late = |path: &&String| {
+                let time = path.split_once("at=").and_then(|(_, rest)| rest.split_once('&')?.0.parse::<u128>().ok());
+                path.contains(host) && time.is_some_and(|at| at > from)
+            };
+            site.writes().iter().filter(is_late).count()
+        };
+        let (own_ones, foreign) = (late("shop.test"), late("evil.test"));
+        if (own_ones == 0) != ends_held || (foreign == 0) != ends_held {
+            broken.push((round, ends_held, of_chat, own_ones, foreign));
+        }
+        own.engine.close_chat("t1");
+        pause(300).await;
+    }
+    own.end().await;
+    assert_eq!(broken, []);
 }
