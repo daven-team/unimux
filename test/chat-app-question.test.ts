@@ -126,7 +126,7 @@ describe('a question of unimux in a chat', () => {
     expect(read().map((el) => el.textContent)).toEqual(['Window: “Bank”', 'text: Pay<U+202E> 100']);
   });
 
-  it('shows the place in another program, under the text that goes there', async () => {
+  it('shows the place in another program, below everything there is in words', async () => {
     const picture = { data: 'QUJD', mimeType: 'image/jpeg', width: 640, height: 400 };
     const ask = { titleKey: '{name} chce wpisać tekst w polu „{button}” w programie „{program}”', params: { name: 'Claude', button: 'To', program: 'Mail\u202e' }, notes: [{ key: 'Okno: „{text}”', params: { text: 'New message' } }], input: { text: 'anna@example.com' }, picture };
     await draw(ask);
@@ -134,10 +134,10 @@ describe('a question of unimux in a chat', () => {
     const image = body.querySelector('img')!;
     expect([image.getAttribute('src'), image.getAttribute('width'), image.getAttribute('height')]).toEqual(['data:image/jpeg;base64,QUJD', '640', '400']);
     expect(image.alt).toBe('Part of the window of “Mail<U+202E>” with the place the question is about marked');
-    expect([...body.children].map((el) => el.tagName === 'IMG' ? 'picture' : el.textContent)).toEqual(['text: anna@example.com', 'picture', 'Window: “New message”']);
+    expect([...body.children].map((el) => el.tagName === 'IMG' ? 'picture' : el.textContent)).toEqual(['Window: “New message”', 'text: anna@example.com', 'picture']);
     // It is read out in the same order.
     const ids = mounted!.container.querySelector('.chat-request')!.getAttribute('aria-describedby')!.split(' ');
-    expect(ids.map((id) => document.getElementById(id)!.textContent)).toEqual(['text: anna@example.com', 'Window: “New message”']);
+    expect(ids.map((id) => document.getElementById(id)!.textContent)).toEqual(['Window: “New message”', 'text: anna@example.com']);
     expect(await axeViolations(mounted!.container)).toEqual([]);
     await draw({ ...ask, picture: undefined });
     expect(mounted!.container.querySelector('img')).toBeNull();

@@ -21,8 +21,8 @@
   /* A title, two lines of what is asked and two rows of buttons. */
   .chat-pending { min-height: 162px; }
   .chat-view .chat-list:has(~ .chat-pending:not(:empty)) { min-height: 46px; }
-  /* What to choose from matters more than what was said before, and a long question leaves room for its answers. */
-  .chat-pending:has(.chat-question__choices) { max-height: 264px; }
+  /* What to choose from, or to look at, matters more than what was said before, and a long question leaves room for its answers. */
+  .chat-pending:has(:is(.chat-question__choices, .chat-request__picture)) { max-height: 264px; }
   .chat-request:has(.chat-question__choices) > .chat-request__title { max-height: 3em; }
   .chat-request { gap: var(--space-2); padding: var(--space-4) var(--space-5); }
 }

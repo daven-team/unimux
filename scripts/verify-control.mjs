@@ -4,8 +4,8 @@
 // server of the app, with the token of its chat, while the turn of the fake runs. The build switch is on only here.
 //
 //   npm run build:check && npm run cargo -- test -p unimux-control --test desktop --no-run --manifest-path src-tauri/Cargo.toml
-//   node scripts/verify-control.mjs <the program of the checks, desktop-*.exe>       pictures go to MC_SHOTS_DIR
-import { copyFileSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+//   node scripts/verify-control.mjs [the program of the checks]       pictures go to MC_SHOTS_DIR
+import { copyFileSync, globSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { removeScratch } from './app-env.mjs';
@@ -16,7 +16,10 @@ import { killTree, sleep, waitExit } from './tauri-app.mjs';
 import { tid } from './testids.mjs';
 
 if (process.platform !== 'win32') throw new Error('verify-control is Windows only');
-if (!process.argv[2]) throw new Error('verify-control needs the program of the checks (see the top of the file)');
+const target = process.env.CARGO_TARGET_DIR ?? join(import.meta.dirname, '../src-tauri/target');
+const newest = () => globSync(join(target, 'debug/deps/desktop-*.exe')).sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)[0];
+const program = process.argv[2] ?? newest();
+if (!program) throw new Error('verify-control needs the program of the checks (see the top of the file)');
 const js = JSON.stringify;
 const problems = [];
 const expect = (ok, what, detail = '') => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}${ok || detail === '' ? '' : ` - ${typeof detail === 'string' ? detail : js(detail)}`}`); if (!ok) problems.push(what); };
@@ -32,7 +35,7 @@ const said = () => readFileSync(log, 'utf8').split('\n');
 const happened = () => said().filter((line) => line === 'pressed 101' || line === 'set 103');
 
 async function main() {
-  copyFileSync(process.argv[2], used);
+  copyFileSync(program, used);
   writeFileSync(log, '');
   const scenario = join(root, 'works.jsonl');
   writeFileSync(scenario, `${js({ phase: 'turn', n: '*', steps: [{ text: 'Zajmę się tym oknem.' }, { sleepMs: 600000 }, { end: {} }] })}\n`);
@@ -73,6 +76,8 @@ async function main() {
     const content = result?.content ?? [];
     return { text: content.filter((one) => one.type === 'text').map((one) => one.text).join('\n') || js(error), pictures: content.filter((one) => one.type === 'image').length, isError: !!error || result?.isError === true };
   };
+  /** The question of `doing`; what the agent was told when there is none. */
+  const question = (doing) => Promise.race([ui.request(), doing.then((done) => { throw new Error(`nothing was asked: ${js(done)}`); })]);
   const cardText = (card) => ui.text(tid(`approval-card-${card}`));
   const answers = async (card, option) => { await ui.click(`${tid(`approval-card-${card}`)} ${tid(`approval-option-${option}`)}`); await ui.gone(tid(`approval-card-${card}`), 'the question'); };
   const writes = async (text) => { await ui.say(text); await ui.see(tid('chat-stop'), 'the next turn', 40000); await sleep(500); };
@@ -84,41 +89,44 @@ async function main() {
   await sleep(600);
   await page.evaluate(`[...document.querySelectorAll('[role="tab"]')].find((el) => el.textContent === 'Działanie aplikacji').click(), true`);
   await ui.see('#settings-control', 'the setting');
-  await page.evaluate(`document.querySelector('#settings-control').scrollIntoView({ block: 'center' }), true`);
   expect(await page.evaluate(`document.querySelector('#settings-control').getAttribute('aria-checked') === 'false' && document.querySelector('[data-settings-row="behaviour.control"]').textContent.startsWith(${js(TITLE)})`), 'the setting is off and says what it is');
-  await shots('setting');
+  await shots('setting', () => page.evaluate(`document.querySelector('#settings-control').scrollIntoView({ block: 'center' }), true`));
   await ui.click('#settings-control');
   await sleep(600);
-  await ui.press('Escape', 27);
+  await ui.click(tid('settings-close'));
+  await ui.gone('#settings-control', 'the settings');
   await ui.openThread(thread.id);
 
   // ---- to look ----
   let doing = agent('look', { program: 'Okienko' });
-  let card = await ui.request();
-  expect((await cardText(card)).includes('chce zobaczyć okna programu „Okienko”') && !(await ui.has('.chat-request__picture')), 'to look is a question of its own, without a picture', await cardText(card));
+  let card = await question(doing);
+  expect((await cardText(card)).includes('chce zobaczyć okna programu „Okienko”') && !(await ui.has(tid('request-picture'))), 'to look is a question of its own, without a picture', await cardText(card));
   await shots('look');
   await answers(card, 'allowOnce');
   const seen = await doing;
   expect(!seen.isError && seen.pictures === 0, 'after the yes the agent reads the window as text', seen);
+  const windowOf = ({ text }) => Number(/Window (\d+) /.exec(text)?.[1]);
   const numberOf = (words) => { const found = new RegExp(`\\[(\\d+)\\] ${words}`).exec(seen.text.replaceAll('\\"', '"')); if (!found) throw new Error(`no ${words} in ${seen.text}`); return Number(found[1]); };
-  if (process.env.MC_SHOW_LOOK) console.log(seen.text);
   const [save, name] = [numberOf('button "Zapisz"'), numberOf('field "Imię:"')];
 
   // ---- one yes, one press ----
   const before = happened().length;
   const inCard = async ([width, height]) => {
     const at = await page.evaluate(`(() => {
-      const card = document.querySelector(${js(tid(`approval-card-${card}`))}), img = card.querySelector('.chat-request__picture');
+      const card = document.querySelector(${js(tid(`approval-card-${card}`))}), img = card.querySelector(${js(tid('request-picture'))});
       const of = (el) => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; };
-      return { img: img && { place: of(img), shown: img.clientWidth / img.clientHeight, real: img.naturalWidth / img.naturalHeight, alt: img.alt }, card: of(card), buttons: [...card.querySelectorAll('[data-testid^="approval-option-"]')].map(of) };
+      const front = (el) => { const [l, t, r, b] = of(el); return el.contains(document.elementFromPoint((l + r) / 2, (t + b) / 2)); };
+      return { img: img && { place: of(img), shown: img.clientWidth / img.clientHeight, real: img.naturalWidth / img.naturalHeight, alt: img.alt }, card: of(card), buttons: [...card.querySelectorAll('[data-testid^="approval-option-"]')].filter(front).map(of) };
     })()`);
     const isIn = ([left, top, right, bottom]) => left >= 0 && top >= 0 && right <= width && bottom <= height;
     expect(at.img?.alt.includes('Okienko') && at.img.place[2] <= at.card[2] && Math.abs(at.img.shown - at.img.real) < 0.05 && at.buttons.length === 2 && at.buttons.every(isIn), `at ${width} px the picture keeps its shape in the card, and both buttons are on the screen`, at);
   };
-  doing = agent('click', { element: save });
-  card = await ui.request();
+  doing = agent('click', { window: windowOf(seen), element: save });
+  card = await question(doing);
   expect((await cardText(card)).includes('chce nacisnąć „Zapisz” w programie „Okienko”') && happened().length === before, 'a press shows what it is about, and nothing happened yet', await cardText(card));
   await shots('click', inCard);
+  // Where the words end the picture begins, and the user can see all of it.
+  await shots('click-end', () => page.evaluate(`document.querySelector(${js(tid('request-picture'))}).scrollIntoView({ block: 'end' }), true`));
   await answers(card, 'allowOnce');
   done = await doing;
   await until(() => happened().length > before);
@@ -126,16 +134,16 @@ async function main() {
 
   // ---- the next one asks again; a no does nothing ----
   const count = happened().length;
-  doing = agent('type', { element: name, text: 'Jan Kowalski, ul. Długa 5, zażółć gęślą jaźń' });
-  card = await ui.request();
+  doing = agent('type', { window: windowOf(seen), element: name, text: 'Jan Kowalski, ul. Długa 5, zażółć gęślą jaźń' });
+  card = await question(doing);
   expect((await cardText(card)).includes('Jan Kowalski, ul. Długa 5, zażółć gęślą jaźń'), 'the whole text is in the question', await cardText(card));
   await shots('type', inCard);
   await answers(card, 'deny');
   done = await doing;
   await sleep(500);
   expect(done.isError && happened().length === count, 'a no writes nothing, and the agent hears it', { done, all: happened() });
-  doing = agent('click', { element: save });
-  card = await ui.request();
+  doing = agent('click', { window: windowOf(seen), element: save });
+  card = await question(doing);
   expect(happened().length === count, 'the same button is asked about again');
 
   // ---- a stop while the question is open ----
@@ -144,17 +152,17 @@ async function main() {
   await ui.gone(tid(`approval-card-${card}`), 'the question');
   await sleep(500);
   expect(done.isError && happened().length === count, 'a stop takes the question away and nothing is pressed', { done, all: happened() });
-  expect((await agent('click', { element: save })).isError && !(await ui.has('[data-testid^="approval-card-"]')), 'and the agent has nothing after its turn');
+  expect((await agent('click', { window: windowOf(seen), element: save })).isError && !(await ui.has('[data-testid^="approval-card-"]')), 'and the agent has nothing after its turn');
 
   // ---- a new message begins anew: also looking is asked about again ----
   await writes('Spróbuj jeszcze raz.');
   doing = agent('look', { program: 'Okienko' });
-  card = await ui.request();
+  card = await question(doing);
   expect((await cardText(card)).includes('chce zobaczyć okna programu'), 'the next turn has to ask to look again', await cardText(card));
   await answers(card, 'allowOnce');
   done = await doing;
-  doing = agent('click', { element: Number(/\[(\d+)\] button "Zapisz"/.exec(done.text.replaceAll('\\"', '"'))?.[1]) });
-  card = await ui.request();
+  doing = agent('click', { window: windowOf(done), element: Number(/\[(\d+)\] button "Zapisz"/.exec(done.text.replaceAll('\\"', '"'))?.[1]) });
+  card = await question(doing);
   // ---- the setting goes off while the question is open ----
   await page.evaluate(`window.__mc.useStore.getState().update((s) => ({ ...s, settings: { ...s.settings, computerUse: undefined } })), true`);
   done = await Promise.race([doing, sleep(8000).then(() => null)]);

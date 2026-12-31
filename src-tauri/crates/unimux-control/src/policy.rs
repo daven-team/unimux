@@ -1211,12 +1211,13 @@ mod tests {
     #[test]
     fn what_is_never_touched() {
         use Barred::*;
-        let of = |path: &str, change: fn(&mut Facts)| {
+        type Change = fn(&mut Facts);
+        let of = |path: &str, change: Change| {
             let mut facts = at(path);
             change(&mut facts);
             group(&facts)
         };
-        let table: [(&str, fn(&mut Facts), Barred); 67] = [
+        let table: [(&str, Change, Barred); 67] = [
             (r"C:\Users\a\AppData\Local\Programs\unimux\unimux.exe", |_| {}, Unimux),
             (r"C:\x\webview.exe", |f| f.is_own = true, Unimux),
             (r"C:\x\other.exe", |f| f.product = Some("unimux".into()), Unimux),
@@ -1297,7 +1298,7 @@ mod tests {
             assert_eq!(of(path, change), Group::Never(why), "{path}");
         }
         assert_eq!(group(&Facts::default()), Group::Never(Unknown));
-        let others: [(&str, fn(&mut Facts)); 6] = [
+        let others: [(&str, Change); 6] = [
             (r"C:\Windows\System32\notepad.exe", |_| {}),
             (r"C:\Program Files\Microsoft Office\root\Office16\EXCEL.EXE", |_| {}),
             // A strange folder and a file that says what it is: the user sees both.

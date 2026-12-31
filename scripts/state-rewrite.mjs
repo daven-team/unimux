@@ -128,7 +128,7 @@ export const RULES = [
     'sshStatusBarItems.*', 'stripScope', 'sidePanels.*', 'delegation.mode', 'agentTools', 'agentToolsConfirm', 'agentSqlAskFunctions[]', 'appMode',
     'agentModeIntroDismissed', 'agentModeNoticeSeen', 'railPins.cli{}', 'railPins.agent{}', 'defaultModel', 'agentMode.defaultPermission', 'agentMode.permissionChosen', 'agentMode.turnSteps', 'agentMode.sendKey',
     'usagePlans{}.planId', 'usagePlans{}.currency', 'appearance.density', 'appearance.theme', 'appearance.startAnimation', 'appearance.movingFaces', 'agentMode.firstSteps',
-    'voice.hearModel', 'voice.speaker', 'voice.mode', 'voice.speed', 'voice.pauseMs', 'voice.talkKey', 'voice.language', 'memberWorktrees', 'computerControl', 'computerUse', 'agentBrowser', 'browserSearch'].map((field) => [`settings.${field}`, 'keep']),
+    'voice.hearModel', 'voice.speaker', 'voice.mode', 'voice.speed', 'voice.pauseMs', 'voice.talkKey', 'voice.language', 'memberWorktrees', 'computerUse', 'agentBrowser', 'browserSearch'].map((field) => [`settings.${field}`, 'keep']),
   ['settings.voice.microphone.id', 'id'], ['settings.voice.microphone.label', 'text'], ['settings.defaultProvider', 'id'], ['settings.agentMode.openThreads[]', 'id'],
   ['settings.agentMode.shownThreads[]', 'id'],
   ['settings.agentMode.listOrder[]', 'id'], ['settings.agentMode.listFolded[]', 'id'],
