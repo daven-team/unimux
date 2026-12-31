@@ -179,10 +179,10 @@ async fn every_request_of_one_connection_is_checked() {
 struct Changing(AtomicU32, Vec<Vec<&'static str>>);
 
 impl Lookup for Changing {
-    fn find(&self, _: &str) -> BoxFuture<'static, io::Result<Found>> {
+    fn find(&self, _: &str) -> io::Result<Found> {
         let turn = self.0.fetch_add(1, SeqCst) as usize;
         let now = self.1[turn.min(self.1.len() - 1)].iter().map(|text| text.parse().unwrap()).collect();
-        Box::pin(async move { Ok(Found::Addresses(now)) })
+        Ok(Found::Addresses(now))
     }
 }
 
@@ -210,6 +210,38 @@ async fn a_name_is_as_good_as_the_worst_of_its_addresses_and_is_looked_up_once()
     assert_eq!(code(&send(&gate, &request).await), "403");
     assert_eq!(seen.lock().unwrap().len(), 1);
     assert!(web.secret.hits().is_empty());
+}
+
+/// A server of names that says nothing.
+struct Silent(Arc<AtomicU32>);
+
+impl Lookup for Silent {
+    fn find(&self, _: &str) -> io::Result<Found> {
+        self.0.fetch_add(1, SeqCst);
+        std::thread::sleep(Duration::from_secs(3));
+        Err(io::ErrorKind::NotFound.into())
+    }
+}
+
+/// The app has 512 threads for its files and everything else that waits.
+#[tokio::test(flavor = "multi_thread")]
+async fn names_that_nobody_answers_do_not_stop_the_app() {
+    let asked = Arc::<AtomicU32>::default();
+    let gate = Arc::new(builder(&[]).with_lookup(Arc::new(Silent(asked.clone()))).start().await.unwrap());
+    let mut streams = Vec::new();
+    for at in 0..600 {
+        let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, gate.port())).await.unwrap();
+        stream.write_all(format!("GET http://n{at}.example/ HTTP/1.1\r\nHost: x\r\n\r\n").as_bytes()).await.unwrap();
+        streams.push(stream);
+    }
+    tokio::time::sleep(Duration::from_millis(1000)).await;
+    let start = std::time::Instant::now();
+    tokio::task::spawn_blocking(|| ()).await.unwrap();
+    let (waited, asked) = (start.elapsed(), asked.load(SeqCst));
+    // Whoever asked is gone, the threads are not: they still count.
+    drop(streams);
+    assert!(waited < Duration::from_millis(500), "{waited:?}");
+    assert!((1..=64).contains(&asked), "{asked} at once");
 }
 
 /// A proxy of the system that answers everything with one line, and writes down the first line it gets.
