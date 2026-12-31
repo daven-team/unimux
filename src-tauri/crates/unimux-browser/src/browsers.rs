@@ -53,7 +53,7 @@ pub enum Heard {
     /// Tab left the page.
     FocusOut { thread: String, back: bool },
     /// A shortcut of the app was pressed in a page.
-    Shortcut(Keys),
+    Shortcut { thread: String, keys: Keys },
     /// A step is not in the log.
     NotLogged(String),
 }
@@ -489,13 +489,15 @@ impl Browsers {
                 }
             }
             TabEvent::Dialog(dialog) => page.now.lock().dialog = Some(dialog),
-            TabEvent::UserTyped => {
+            TabEvent::UserTyped { url } => {
                 if self.holder(chat).is_users() {
                     page.now.lock().has_user_typed = true;
+                    // A sign-in in a frame is one of its site too.
+                    site_of(&url).iter().for_each(|site| self.sites.add(site));
                     self.note_sign_in(page);
                 }
             }
-            TabEvent::Shortcut(keys) => (self.options.heard)(Heard::Shortcut(keys)),
+            TabEvent::Shortcut(keys) => (self.options.heard)(Heard::Shortcut { thread: chat.thread.clone(), keys }),
             TabEvent::FocusOut { back } => (self.options.heard)(Heard::FocusOut { thread: chat.thread.clone(), back }),
             TabEvent::Touched | TabEvent::Closed => {}
         }

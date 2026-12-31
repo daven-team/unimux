@@ -129,7 +129,7 @@ impl Lab {
     async fn signs_in(&self) {
         let browsers = self.browser.browsers().unwrap();
         browsers.take(MINE);
-        self.engine.tabs()[0].emit(unimux_browser::TabEvent::UserTyped);
+        self.engine.tabs()[0].emit(unimux_browser::TabEvent::UserTyped { url: SHOP.into() });
         until("it is known", || self.ctx.data_dir.join("browser").exists() && self.knows_sign_in()).await;
         browsers.give_back(MINE);
         // Whatever they did there, the agent sees where it is before it goes on.
@@ -454,7 +454,11 @@ async fn the_panel_hears_what_changed_at_most_ten_times_a_second() {
     assert!(changes.load(SeqCst) > 20 && (2..=8).contains(&told.len()), "{}", told.len());
     assert!(told[0].to_string().contains(MINE), "{}", told[0]);
     lab.browser.heard(Heard::FocusOut { thread: MINE.into(), back: true });
-    assert_eq!(lab.seen.of("browser:focusOut"), [json!([{ "threadId": MINE, "back": true }])]);
+    assert_eq!(lab.seen.of("browser:focusOut"), [json!([MINE, true])]);
+    let keys = unimux_browser::Keys { key: 0x4b, ctrl: true, alt: false, shift: false };
+    lab.browser.heard(Heard::Shortcut { thread: MINE.into(), keys });
+    let told = json!([MINE, { "key": 0x4b, "ctrl": true, "alt": false, "shift": false }]);
+    assert_eq!(lab.seen.of("browser:shortcut"), [told]);
 }
 
 /// The user has the pages also while the agents are paused, and none with the setting off.

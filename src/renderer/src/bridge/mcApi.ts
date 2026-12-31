@@ -504,6 +504,7 @@ export function createMcApi(t: McTransport): McApi {
       tab: (threadId, id, what) => t.invoke('browser:tab', threadId, id, what),
       place: (place) => t.send('browser:place', place),
       focus: (threadId) => t.send('browser:focus', threadId),
+      shortcuts: (keys) => t.send('browser:shortcuts', keys),
       still: (threadId) => t.invoke('browser:still', threadId),
       take: (threadId) => t.invoke('browser:take', threadId),
       giveBack: (threadId) => t.invoke('browser:giveBack', threadId),

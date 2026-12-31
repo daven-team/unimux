@@ -20,7 +20,7 @@ use tauri::Manager;
 use tokio_util::sync::CancellationToken;
 use unimux_browser::storage::Folders;
 use unimux_browser::{
-    Action, Actor, Ask, BrowserError, Browsers, Call, Engine, Files, Heard, Level, Options, Outcome, Over, Ticket,
+    Action, Actor, Ask, BrowserError, Browsers, Call, Engine, Files, Heard, Keys, Level, Options, Outcome, Over, Ticket,
 };
 use unimux_core::features::FeatureId;
 use unimux_ipc::{Events, Scope};
@@ -44,6 +44,8 @@ pub struct BrowserService {
     attended: Arc<Attended>,
     /// What the browsers were told last.
     is_on: Mutex<bool>,
+    /// The shortcuts of the window that also work while a page has the keyboard.
+    shortcuts: Mutex<Vec<Keys>>,
     /// When the panel heard of each chat last, and whether it will once more.
     told: Mutex<HashMap<String, (Instant, bool)>>,
     is_ticking: AtomicBool,
@@ -96,8 +98,10 @@ fn engine(ctx: &Arc<AppContext>) -> Option<Arc<dyn Engine>> {
         ui,
         Arc::new(move || window().unwrap_or(0)),
         Arc::new(ports),
-        // There is no way to the shortcuts of the window yet, so the page keeps its keys.
-        Arc::new(|_| false),
+        Arc::new({
+            let ctx = Arc::downgrade(ctx);
+            move |keys| ctx.upgrade().and_then(|ctx| of(&ctx)).is_some_and(|service| service.shortcuts.lock().contains(&keys))
+        }),
     );
     Some(WinEngine::new(options))
 }
@@ -160,6 +164,7 @@ impl BrowserService {
                 events,
                 attended: crate::attended::start(ctx),
                 is_on: Mutex::new(true),
+                shortcuts: Mutex::default(),
                 told: Mutex::default(),
                 is_ticking: AtomicBool::new(false),
             }
@@ -263,9 +268,18 @@ impl BrowserService {
                 self.tell(thread);
                 self.tick();
             }
-            Heard::FocusOut { thread, back } => self.emit("browser:focusOut", json!({ "threadId": thread, "back": back })),
-            // The engine is told of no shortcut yet, so it takes none.
-            Heard::Shortcut(_) => {}
+            Heard::FocusOut { thread, back } => {
+                self.keyboard_to_window();
+                self.emit("browser:focusOut", vec![json!(thread), json!(back)]);
+            }
+            Heard::Shortcut { thread, keys } => {
+                self.keyboard_to_window();
+                let Keys { key, ctrl, alt, shift } = keys;
+                self.emit(
+                    "browser:shortcut",
+                    vec![json!(thread), json!({ "key": key, "ctrl": ctrl, "alt": alt, "shift": shift })],
+                );
+            }
             Heard::NotLogged(why) => {
                 if let Some(ctx) = self.ctx.upgrade() {
                     ctx.crash.warn(&format!("browser: a step was not written down: {why}"));
@@ -274,8 +288,22 @@ impl BrowserService {
         }
     }
 
-    fn emit(&self, event: &str, payload: Value) {
-        self.events.emit(Scope::Main, event, vec![payload]);
+    fn emit(&self, event: &str, args: Vec<Value>) {
+        self.events.emit(Scope::Main, event, args);
+    }
+
+    /// The page has a window of its own, and the panel only thinks that it has the keyboard until this one gives it back.
+    fn keyboard_to_window(&self) {
+        let window = self.ctx.upgrade().and_then(|ctx| ctx.app()?.get_webview_window("main"));
+        if let Some(window) = window {
+            let webview: &tauri::Webview = window.as_ref();
+            _ = webview.set_focus();
+        }
+    }
+
+    /// The keys that pages do not get ([`Heard::Shortcut`]).
+    pub fn keep_shortcuts(&self, keys: Vec<Keys>) {
+        *self.shortcuts.lock() = keys;
     }
 
     /// The panel gets the last state in any case, and not every one between.
@@ -296,7 +324,7 @@ impl BrowserService {
             let Some(me) = me.upgrade() else { return };
             let Some(browsers) = &me.browsers else { return };
             me.told.lock().insert(thread.clone(), (Instant::now(), false));
-            me.emit("browser:changed", json!(browsers.view_or_empty(&thread)));
+            me.emit("browser:changed", vec![json!(browsers.view_or_empty(&thread))]);
         });
     }
 

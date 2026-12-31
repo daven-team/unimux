@@ -4,9 +4,11 @@
 import { readFileSync } from 'node:fs';
 import { act, createElement } from 'react';
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
-import { browserAllowed, type BrowserTab, type BrowserView } from '../src/shared/browser';
+import { browserAllowed, type BrowserKeys, type BrowserTab, type BrowserView } from '../src/shared/browser';
+import { pageShortcuts, pressOf } from '../src/shared/browserKeys';
 import { browserMessages } from '../src/shared/browserMessages';
 import { messages } from '../src/shared/messages';
+import { displayCombo, eventToCombo, resolveShortcuts, SHORTCUT_DEFS } from '../src/shared/shortcuts';
 import { defaultState, normalizeState } from '../src/shared/state';
 import { axeViolations, mount, press, typeInto, type Mounted } from './helpers/dom';
 
@@ -18,8 +20,8 @@ let mounted: Mounted | null = null;
 const heard: Record<string, (...args: any[]) => void> = {};
 const said: [string, ...unknown[]][] = [];
 let answer: BrowserView;
-/** What the app asked the browser for, but for where the page lies. */
-const asked = () => said.filter(([name]) => name !== 'place');
+/** What the app asked the browser for, but for where the page lies and which keys it has. */
+const asked = () => said.filter(([name]) => name !== 'place' && name !== 'shortcuts');
 const places = () => said.filter(([name]) => name === 'place').map(([, place]) => place as any);
 
 const tabOf = (id: number, more: Partial<BrowserTab> = {}): BrowserTab => ({ id, url: `https://site${id}.pl/`, title: `Site ${id}`, isLoading: false, isSecure: true, ...more });
@@ -168,6 +170,32 @@ it('tells at once what the agent asks the user for, with the site of the page an
   await show({ holder: 'asked', asked: 'signIn', step: { kind: 'handedOver', site: 'other.pl' } });
   expect(get('browser-bar')!.querySelector('[role="alert"]')!.textContent).toMatch(/prosi: zaloguj się na site1\.pl$/);
   expect(await axeViolations(get('right-panel')!)).toEqual([]);
+});
+
+it('a shortcut pressed in the page works as one pressed in the window, and the page keeps the keys that write', async () => {
+  await show({});
+  const [, keys] = said.find(([name]) => name === 'shortcuts')! as [string, BrowserKeys[]];
+  const palette = { key: 0x4b, ctrl: true, alt: false, shift: false };
+  expect(keys).toContainEqual(palette);
+  expect(keys).toContainEqual({ key: 0x09, ctrl: true, alt: false, shift: false });
+  // Copying, pasting and what only works in a tree or an editor stays with the page.
+  for (const letter of 'CVXAZS') expect(keys).not.toContainEqual({ key: letter.charCodeAt(0), ctrl: true, alt: false, shift: false });
+  expect(keys.every(({ key, ctrl, alt }) => ctrl || alt || (key >= 0x70 && key <= 0x87))).toBe(true);
+  const heardKeys: string[] = [];
+  const onKey = (e: KeyboardEvent) => { heardKeys.push(`${e.type} ${displayCombo(eventToCombo(e) ?? { key: e.code, ctrl: false, alt: false, shift: false, meta: false }, 'win32')}`); };
+  for (const type of ['keydown', 'keyup'] as const) window.addEventListener(type, onKey, true);
+  await run(() => heard['browser:shortcut']('other', palette));
+  expect(heardKeys).toEqual([]);
+  await run(() => heard['browser:shortcut']('t1', palette));
+  for (const type of ['keydown', 'keyup'] as const) window.removeEventListener(type, onKey, true);
+  expect(heardKeys).toEqual(['keydown Ctrl+K', 'keyup K', 'keyup ControlLeft', 'keyup AltLeft', 'keyup ShiftLeft']);
+  // Every global shortcut has a number, and comes back as the same press.
+  const { combos } = resolveShortcuts({ 'grid.new': 'F8', 'agent.add': 'Ctrl+Alt+Delete', 'folder.new': 'Ctrl+]' }, 'win32');
+  const all = pageShortcuts({ combos }, { agentMode: true, voice: true });
+  const back = all.map((one) => displayCombo(eventToCombo(pressOf(one) as KeyboardEvent)!, 'win32'));
+  const wanted = SHORTCUT_DEFS.filter((def) => def.scope === 'global' && combos[def.id]).map((def) => displayCombo(combos[def.id]!, 'win32'));
+  expect(back).toEqual(wanted);
+  expect(back).toContain('F8');
 });
 
 it('the keyboard goes into the page, and out of it on the side it went to', async () => {

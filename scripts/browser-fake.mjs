@@ -61,7 +61,7 @@ export const FAKE_BROWSER = `(${String(() => {
     go: async () => undefined,
     tab: async (_, id, what) => { const tabs = what === 'close' ? view.tabs.filter((tab) => tab.id !== id) : view.tabs; fake.show({ tabs, current: what === 'show' ? id : tabs.at(-1)?.id ?? 0 }); },
     place: (place) => { fake.places.push(place); setTimeout(() => settle(place), late); },
-    focus: () => undefined,
+    focus: () => undefined, shortcuts: () => undefined,
     still: async () => {
       const { page } = fake;
       if (!page) return null;

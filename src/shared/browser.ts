@@ -76,6 +76,14 @@ export interface BrowserPlace {
   holes: BrowserRect[];
 }
 
+/** A press of a key in the page: the number of the key in Windows. */
+export interface BrowserKeys {
+  key: number;
+  ctrl: boolean;
+  alt: boolean;
+  shift: boolean;
+}
+
 export interface BrowserApi {
   /** `null`: this chat has no browser open, or this version has none. */
   view(threadId: string): Promise<BrowserView | null>;
@@ -87,6 +95,8 @@ export interface BrowserApi {
   place(place: BrowserPlace): void;
   /** The keyboard goes into the page. */
   focus(threadId: string): void;
+  /** The keys that the page does not get: `browser:shortcut` tells of them. */
+  shortcuts(keys: BrowserKeys[]): void;
   /** The page as a picture, for the time something covers it. */
   still(threadId: string): Promise<{ jpeg: Uint8Array } | null>;
   take(threadId: string): Promise<void>;

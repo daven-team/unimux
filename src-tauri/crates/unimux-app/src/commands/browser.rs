@@ -8,7 +8,7 @@ use std::sync::Arc;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use unimux_browser::engine::Place;
-use unimux_browser::{BrowserError, Browsers};
+use unimux_browser::{BrowserError, Browsers, Keys};
 use unimux_ipc::{Call, IpcError, Reply, RouterBuilder, binary};
 
 use crate::context::AppContext;
@@ -62,6 +62,22 @@ impl Shown {
             radius: (self.radius * scale).round() as i32,
             holes,
         })
+    }
+}
+
+/// `BrowserKeys` of src/shared/browser.ts.
+#[derive(Deserialize)]
+struct Pressed {
+    key: u16,
+    ctrl: bool,
+    alt: bool,
+    shift: bool,
+}
+
+impl Pressed {
+    fn keys(self) -> Keys {
+        let Self { key, ctrl, alt, shift } = self;
+        Keys { key, ctrl, alt, shift }
     }
 }
 
@@ -171,6 +187,15 @@ pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
         async move {
             if let (Ok(browsers), Ok(shown)) = (browsers(&ctx), Shown::deserialize(call.arg(0))) {
                 browsers.place(&shown.thread_id, shown.place());
+            }
+        }
+    });
+    let c = ctx.clone();
+    r.send("browser:shortcuts", move |call| {
+        let ctx = c.clone();
+        async move {
+            if let (Some(service), Ok(keys)) = (crate::browser::of(&ctx), Vec::<Pressed>::deserialize(call.arg(0))) {
+                service.keep_shortcuts(keys.into_iter().map(Pressed::keys).collect());
             }
         }
     });

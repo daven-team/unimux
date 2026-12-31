@@ -1,7 +1,11 @@
 // The place of the page in the panel. The page itself is painted over the window by the system (unimux-app src/browser); here is
 // only an empty box that says where, and the still picture that stands in for it (pageFollower.ts decides when).
 import { useEffect, useRef } from 'react';
+import { pageShortcuts, pressOf } from '../../../shared/browserKeys';
+import { featureFlags } from '../features';
 import { subscribeFrame } from '../shell/rightPanelStore';
+import { currentShortcuts } from '../shortcuts';
+import { useStore } from '../store';
 import { floatingOver, floatingRoots, watchFloating } from '../ui/floating';
 import { closeFloating, focusableIn } from '../ui/layers';
 import { PageFollower, type Seen } from './pageFollower';
@@ -107,6 +111,15 @@ export function PagePlace({ threadId, label, isLocked, onLockedClick }: PagePlac
   useEffect(() => followPlace(threadId, place.current!, picture.current!), [threadId]);
   useEffect(() => window.mc.on('browser:focusOut', (from, isBack) => {
     if (from === threadId && place.current) besides(place.current, isBack)?.focus();
+  }), [threadId]);
+  const overrides = useStore((st) => st.s.settings.shortcuts);
+  useEffect(() => { window.mc.browser.shortcuts(pageShortcuts(currentShortcuts(), featureFlags())); }, [overrides]);
+  useEffect(() => window.mc.on('browser:shortcut', (from, keys) => {
+    if (from !== threadId || !place.current) return;
+    const press = pressOf(keys);
+    place.current.dispatchEvent(new KeyboardEvent('keydown', press));
+    // The page heard the keys go up, or nobody did: what lasts while one is held ends here.
+    for (const code of [press.code, 'ControlLeft', 'AltLeft', 'ShiftLeft']) place.current.dispatchEvent(new KeyboardEvent('keyup', { code, key: code?.replace('Left', ''), bubbles: true }));
   }), [threadId]);
   return (
     <div className="browser-page" data-locked={isLocked || undefined}>

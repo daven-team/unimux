@@ -6,14 +6,14 @@
   "test/contract/preload-channels.json"
  ],
  "summary": {
-  "methods": 466,
+  "methods": 467,
   "invokeMethods": 410,
-  "sendMethods": 53,
+  "sendMethods": 54,
   "syncMembers": 3,
-  "channels": 431,
+  "channels": 432,
   "invokeChannels": 379,
-  "sendChannels": 52,
-  "events": 82
+  "sendChannels": 53,
+  "events": 83
  },
  "ports": [
   "mc:pty-port",
@@ -342,6 +342,13 @@
    "domain": "browser",
    "methods": [
     "browser.place"
+   ]
+  },
+  "browser:shortcuts": {
+   "kind": "send",
+   "domain": "browser",
+   "methods": [
+    "browser.shortcuts"
    ]
   },
   "browser:steps": {
@@ -3901,6 +3908,22 @@
     {
      "name": "back",
      "type": "boolean",
+     "optional": false
+    }
+   ]
+  },
+  {
+   "name": "browser:shortcut",
+   "domain": "browser",
+   "params": [
+    {
+     "name": "threadId",
+     "type": "string",
+     "optional": false
+    },
+    {
+     "name": "keys",
+     "type": "BrowserKeys",
      "optional": false
     }
    ]
@@ -10723,6 +10746,21 @@
    ],
    "returns": "void",
    "call": "t.send('browser:focus', threadId)"
+  },
+  {
+   "path": "browser.shortcuts",
+   "kind": "send",
+   "channel": "browser:shortcuts",
+   "domain": "browser",
+   "params": [
+    {
+     "name": "keys",
+     "type": "BrowserKeys[]",
+     "optional": false
+    }
+   ],
+   "returns": "void",
+   "call": "t.send('browser:shortcuts', keys)"
   },
   {
    "path": "browser.still",

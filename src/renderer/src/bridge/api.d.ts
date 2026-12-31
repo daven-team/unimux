@@ -36,7 +36,7 @@ import type { SkillsApi } from '../../../shared/skills';
 import type { McpServersApi } from '../../../shared/mcpServers';
 import type { LedgerApi, LedgerChange } from '../../../shared/usageLedger';
 import type { ChatApi, ThreadsChange } from '../../../shared/chat';
-import type { BrowserApi, BrowserView } from '../../../shared/browser';
+import type { BrowserApi, BrowserKeys, BrowserView } from '../../../shared/browser';
 import type { MarksChange } from '../../../shared/chatMarks';
 import type { AgentFilesApi } from '../../../shared/agentFiles';
 import type { ControlApi } from '../../../shared/control';
@@ -566,6 +566,8 @@ export interface McApi {
   on(channel: 'browser:changed', cb: (view: BrowserView) => void): () => void;
   /** Tab left the page at its end; `back`: at its beginning. */
   on(channel: 'browser:focusOut', cb: (threadId: string, back: boolean) => void): () => void;
+  /** The user pressed a shortcut of the app in the page. This window has the keyboard again. */
+  on(channel: 'browser:shortcut', cb: (threadId: string, keys: BrowserKeys) => void): () => void;
 
   // ---- desk (1.3.0) ----
   /** What the small chat on the desktop reads and opens. */

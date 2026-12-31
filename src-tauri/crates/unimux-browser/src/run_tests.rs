@@ -185,6 +185,10 @@ fn picture_of() -> Action {
     Action::Picture { tab: None, element: None, whole: false }
 }
 
+fn typed_at(url: &str) -> TabEvent {
+    TabEvent::UserTyped { url: url.into() }
+}
+
 /// What became of a request that waited; `None`: it waits still.
 fn answer_of(tab: &FakeTab, id: u64) -> Option<bool> {
     tab.done().iter().find_map(|done| match done {
@@ -748,7 +752,7 @@ async fn each_click_asks_where_the_user_is_signed_in_and_a_yes_for_the_turn_is_f
 async fn where_the_user_typed_they_may_be_signed_in() {
     let lab = Lab::at(SHOP, vec![button("Delete")]).await;
     lab.browsers.withdraw(&actor_of("t"));
-    lab.tab(0).emit(TabEvent::UserTyped);
+    lab.tab(0).emit(typed_at(SHOP));
     until("the site", || lab.browsers.sites.is_signed_in(&site(SHOP))).await;
     // The browser forgot the page, and still knows the site after a new start.
     let again = crate::sites::Sites::read(&Folders::of(lab.dir.path()));
@@ -778,6 +782,18 @@ async fn a_frame_where_the_user_may_be_signed_in_is_not_shown_in_a_page_of_someb
     lab.run(&user, Level::Full, picture_of()).await.unwrap();
     let covered = lab.tab(0).page.calls_of("Runtime.callFunctionOn");
     assert!(covered.iter().any(|call| call["functionDeclaration"].as_str().unwrap().contains("coverOne")));
+}
+
+#[tokio::test(start_paused = true)]
+async fn what_the_user_types_in_a_frame_counts_for_its_site_too() {
+    let lab = Lab::at(SHOP, vec![]).await;
+    // Not theirs: nothing of it is the user's.
+    lab.tab(0).emit(typed_at("https://who.test/widget"));
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    assert!(known(&lab).is_empty());
+    lab.browsers.withdraw(&actor_of("t"));
+    lab.tab(0).emit(typed_at("https://who.test/widget"));
+    until("both", || known(&lab) == [SHOP, WHO]).await;
 }
 
 /// What the user may be signed in at, of the sites of these tests.
@@ -1059,7 +1075,7 @@ async fn take_over_in_the_middle_of_a_text_ends_the_call_and_the_agent_learns_no
     let (told, ()) = tokio::join!(lab.run(&nobody, Level::Ask, look()), async {
         tokio::time::sleep(Duration::from_secs(60)).await;
         lab.model(0).goes(EVIL);
-        tab.emit(TabEvent::UserTyped);
+        tab.emit(typed_at(SHOP));
         tokio::time::sleep(Duration::from_secs(1)).await;
         assert!(nobody.rules().is_empty());
         lab.browsers.give_back("t");
@@ -1085,7 +1101,7 @@ async fn the_agent_hands_the_page_over_and_goes_on_when_it_is_back() {
     let (told, ()) = tokio::join!(lab.run(&user, Level::Auto, ask.clone()), async {
         until("the request", || lab.browsers.view("t").is_some_and(|view| view.asked == Some(Reason::SignIn))).await;
         lab.browsers.take("t");
-        lab.tab(0).emit(TabEvent::UserTyped);
+        lab.tab(0).emit(typed_at(SHOP));
         tokio::time::sleep(Duration::from_secs(30)).await;
         lab.browsers.give_back("t");
     });
