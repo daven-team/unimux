@@ -70,7 +70,7 @@ const PREFIXES = [
   // 1.3.0: the provider list, versions, updates and sign-in stand on the CLI detector
   ['providers:', 'H3'],
   // 1.3.0: chat threads (next to the sessions list) and the usage ledger (next to the limits)
-  ['chat:', 'H4'], ['ledger:', 'A5'],
+  ['chat:', 'H4'], ['agentFiles:', 'H4'], ['ledger:', 'A5'],
   // 1.3.0: the Dashboard, built by agents through the app tools
   ['dashboard:', 'M3'],
   // 1.3.0: agents that work without the user (next to the automation operations)

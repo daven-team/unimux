@@ -113,8 +113,7 @@ export const RULES = [
   ['settings.updateMode', { set: 'manual' }],
   ['settings.dashboardScriptsPaused', { set: true }],
   ['settings.routinesEnabled', 'unset'],
-  // The copy must not listen where the user's own unimux does.
-  ['settings.webhookPort', 'unset'],
+  ['settings.webhookPort', 'port'],
   ['settings.trustedLinkHosts[]', 'trustedHost'],
   ...['alerts.enabled', 'alerts.notifyWhenFocused', 'alerts.quietHours.*', 'alerts.events.done.notify', 'alerts.events.attention.notify', 'alerts.events.error.notify',
     'alerts.events.done.sound.kind', 'alerts.events.done.sound.id', 'alerts.events.attention.sound.kind', 'alerts.events.attention.sound.id',
