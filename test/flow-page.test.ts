@@ -379,6 +379,16 @@ describe('a flow that saves itself', () => {
     expect(field('workflow-template').value).toBe('mine');
   });
 
+  it('shows an older version that was taken back, also one that it saved itself', async () => {
+    await open([ask('a', 'first')]);
+    await click('flow-open-a');
+    await typeInto(field('workflow-template'), 'second');
+    await vi.waitFor(() => expect(workflows.save).toHaveBeenCalled(), { timeout: 3000 });
+    await wait(0);
+    await mounted!.rerender(tree(flowOf([ask('a', 'first')]), [], flowOf([ask('a', 'first')], { version: 5 })));
+    expect(field('workflow-template').value).toBe('first');
+  });
+
   it('saves what was just written when the page goes', async () => {
     await open([ask('a')]);
     await click('flow-open-a');

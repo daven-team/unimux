@@ -67,7 +67,7 @@ export function useFlow({ workflow, live, save }: FlowOptions) {
     doc: isReady ? null : history.now,
     /** The version made by this editor, which the next save may take the place of. */
     goesOn: undefined as number | undefined,
-    /** What this editor saved: when it comes back in a list, it is no news. */
+    /** What this editor saved: a layout makes no version, so an older one that comes late in a list is known by this. */
     mine: new Set([contentOf(workflow)]),
     timer: undefined as ReturnType<typeof setTimeout> | undefined,
     running: null as Promise<boolean> | null,
@@ -144,7 +144,7 @@ export function useFlow({ workflow, live, save }: FlowOptions) {
   // It changed elsewhere (an agent, an older version taken back): shown at once, unless the user has something of their own here.
   useEffect(() => {
     const { current: own } = keep;
-    if (!live || own.running || live.version < own.base.version || own.mine.has(contentOf(live)) || isChanged()) return;
+    if (!live || own.running || live.version < own.base.version || (live.version === own.base.version && own.mine.has(contentOf(live))) || isChanged()) return;
     own.base = live;
     own.goesOn = undefined;
     own.mine.add(contentOf(live));
