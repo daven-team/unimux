@@ -138,6 +138,12 @@ describe('how loud it is', () => {
     await view.unmount();
     levels.noteLevel(1);
     expect(frames).toEqual([]);
+    // Whoever wants nothing to move gets words in its place.
+    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+    const still = await mount(createElement(meter.LevelMeter, { bars: 4 }));
+    levels.noteLevel(1);
+    expect(frames).toEqual([]);
+    await still.unmount();
     vi.unstubAllGlobals();
   });
 });

@@ -19,7 +19,8 @@ export function LevelMeter({ bars, height = 20, className }: { bars: number; hei
   useEffect(() => {
     const own = canvas.current;
     const pen = own?.getContext?.('2d');
-    if (!own || !pen) return undefined;
+    // Where nothing may move the state stands in words (voiceTalk.css, voiceApp.css).
+    if (!own || !pen || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return undefined;
     let frame = 0;
     let color = '';
     const draw = (now: number): void => {
