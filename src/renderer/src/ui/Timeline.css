@@ -1,0 +1,32 @@
+/* Timeline: the names, the bars on their axis, the times. In a narrow place the names stand above the bars, which keep the width. */
+.ui-timeline { --timeline-what: 38%; --timeline-took: 132px; display: flex; flex-direction: column; min-width: 0; min-height: 0; container: ui-timeline / inline-size; }
+.ui-timeline__axis { position: relative; flex: none; height: 20px; margin: 0 calc(var(--timeline-took) + 2 * var(--space-4)) 0 calc(var(--timeline-what) + var(--space-4)); color: var(--text-muted); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
+.ui-timeline__axis > span { position: absolute; white-space: nowrap; transform: translateX(-50%); }
+.ui-timeline__rows { min-height: 0; border-radius: var(--radius-sm); outline: none; overflow-y: auto; }
+.ui-timeline__row {
+  display: grid; grid-template: minmax(30px, auto) / minmax(0, var(--timeline-what)) minmax(0, 1fr) var(--timeline-took); align-items: center; column-gap: var(--space-4);
+  padding-right: var(--space-4); border-radius: var(--radius-xs); color: var(--text-primary); font-size: var(--text-md); content-visibility: auto; contain-intrinsic-height: auto 30px;
+}
+.ui-timeline__row.is-link { cursor: pointer; }
+.ui-timeline__row.is-link:hover { background: var(--surface-hover); }
+.ui-timeline__rows:focus-visible > [aria-selected='true'] { background: var(--surface-selected); outline: 1px solid var(--focus-line); outline-offset: -1px; }
+.ui-timeline__what { display: flex; align-items: center; gap: var(--space-4); min-width: 0; padding-left: var(--space-4); }
+.ui-timeline__what > .ui-icon { flex: none; color: var(--text-muted); }
+.ui-timeline__label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ui-timeline__word { flex: none; color: var(--text-muted); font-size: var(--text-xs); }
+.ui-timeline__line { position: relative; align-self: stretch; }
+.ui-timeline__tick { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--border-subtle); }
+/* A moment is still to be seen. */
+.ui-timeline__bar { position: absolute; top: 50%; box-sizing: border-box; min-width: 3px; height: 10px; border-radius: var(--radius-xs); background: var(--chart-1); transform: translateY(-50%); }
+.ui-timeline__bar--estimate { border: 1px solid var(--text-muted); background: none; }
+.ui-timeline__bar--waiting { background: var(--level-warning); }
+.ui-timeline__bar--failed { background: var(--level-danger); }
+.ui-timeline__took { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-3); font-size: var(--text-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ui-timeline__note { grid-column: 1 / -1; overflow: hidden; padding: 0 0 var(--space-2) calc(2 * var(--space-4) + var(--icon-md)); color: var(--text-secondary); font-size: var(--text-xs); text-overflow: ellipsis; white-space: nowrap; }
+
+@container ui-timeline (max-width: 560px) {
+  .ui-timeline__axis { margin-right: var(--space-4); margin-left: var(--space-4); }
+  .ui-timeline__row { grid-template: auto / minmax(0, 1fr) auto; padding: var(--space-2) var(--space-4); }
+  .ui-timeline__what { padding-left: 0; }
+  .ui-timeline__line { grid-row: 2; grid-column: 1 / -1; height: 14px; }
+}

@@ -11,12 +11,13 @@ import { openMenu, openMenuAt } from '../../ui/ContextMenu';
 import { IconButton } from '../../ui/IconButton';
 import type { MenuItem } from '../../ui/types';
 import { AgentAvatar } from '../AgentAvatar';
-import { chatHost } from '../chatHost';
 import { stampText, turnTime } from '../chatText';
 import { addQuote, contentOf } from '../composerContent';
 import { composerField } from '../composerField';
 import { turnCostText } from '../costText';
 import { useDay } from '../ledgerCosts';
+import { MessageMarks, UnreadLine } from '../message/MessageMarks';
+import { messageItems } from '../message/messageMenu';
 import { plainAnswer } from '../plainAnswer';
 import { ownWords } from '../quotes';
 import { useAgent } from '../useAgent';
@@ -154,7 +155,7 @@ function useMessageMenu({ threadId, itemId, entry }: RowActionsProps) {
     const line = facts();
     return [
       ...(line ? [{ id: 'facts', label: line, disabled: true, testId: 'chat-row-facts' }] : []),
-      ...(canBranch ? [{ id: 'branch', label: tr('Rozgałęź od tego miejsca'), icon: 'branch' as const, testId: `chat-row-branch-${itemId}`, onSelect: () => void chatHost().branchThread(threadId, itemId) }] : []),
+      ...(canBranch ? messageItems({ threadId, itemId, entry: entry! }, tr) : []),
     ];
   };
   const onContextMenu = (e: MouseEvent<HTMLElement>): void => {
@@ -163,8 +164,8 @@ function useMessageMenu({ threadId, itemId, entry }: RowActionsProps) {
     const part = markedIn(e.target as Element);
     openMenu(e.clientX, e.clientY, [
       ...(text ? [
+        { id: 'quote', label: tr('Odpowiedz'), icon: 'reply' as const, disabled: isLocked(), onSelect: () => quote(part) },
         { id: 'copy', label: tr('Kopiuj'), icon: 'copy' as const, onSelect: () => copyMessage(part || text) },
-        { id: 'quote', label: tr('Cytuj'), icon: 'chat' as const, disabled: isLocked(), onSelect: () => quote(part) },
       ] : []),
       ...more(),
     ], named());
@@ -185,7 +186,7 @@ function RowActions({ itemId, menu }: { itemId: string; menu: ReturnType<typeof 
       {text && <IconButton icon="copy" label={tr('Kopiuj')} size="sm" testId={`chat-row-copy-${itemId}`} onClick={() => copyMessage(text)} />}
       {text && !isCompact && (
         <IconButton
-          icon="chat" label={tr('Cytuj')} size="sm" testId={`chat-row-quote-${itemId}`}
+          icon="reply" label={tr('Odpowiedz')} size="sm" testId={`chat-row-quote-${itemId}`}
           onPointerDown={(e) => { marked.current = markedIn(e.currentTarget); }}
           onClick={(e) => {
             const part = markedIn(e.currentTarget) || marked.current;
@@ -248,12 +249,14 @@ function RowFrame(props: ContentProps) {
   const isCompact = useContext(CompactChat);
   return (
     <RowThread value={threadId}>
+      {isMessage && <UnreadLine threadId={threadId} itemId={itemId} />}
       {row.stamp !== undefined && <Stamp at={row.stamp} />}
       <div className={`chat-row chat-row--${row.kind}`} data-testid={`chat-row-${itemId}`} data-row-kind={row.kind} onContextMenu={isMessage && !isCompact ? menu.onContextMenu : undefined}>
         {row.isReply && <Speaker threadId={threadId} />}
         <RefusedSteps value={refused}><Content {...props} /></RefusedSteps>
         {isMessage && <RowActions itemId={itemId} menu={menu} />}
       </div>
+      {isMessage && <MessageMarks threadId={threadId} itemId={itemId} isOwn={row.kind === 'user'} />}
     </RowThread>
   );
 }

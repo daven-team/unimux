@@ -27,6 +27,7 @@ import { agentTransportOf } from './composerLogic';
 import { canHandOver, openInTerminal } from './handover';
 import { asksNobody, levelOn, PERMISSION_LABELS, permissionChoices, permissionNote } from './headerLogic';
 import { shownTitle } from './machineLine';
+import { PinsButton } from './message/PinsButton';
 import { askNewChat } from './newChat';
 import { useToldProject } from './ProjectChip';
 import { RenameField } from './RenameField';
@@ -247,7 +248,7 @@ function ThreadHeader({ thread }: { thread: ChatThread }) {
           />
         )
         : title !== name && title}
-      chip={<FullAccessChip permission={permission} />}
+      chip={<><PinsButton threadId={thread.id} /><FullAccessChip permission={permission} /></>}
       model={<ThreadModel form="pill" thread={thread} openKey={thread.id} onChange={(choice) => void chooseThreadModel(thread, choice)} />}
       menu={menu}
     />
