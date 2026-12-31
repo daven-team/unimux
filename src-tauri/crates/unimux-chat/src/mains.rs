@@ -21,19 +21,21 @@ pub fn main_chat_in<'a>(threads: impl IntoIterator<Item = &'a ChatThread>, agent
     threads.into_iter().find(|t| is_main_of(t, agent) && t.project_id == project)
 }
 
-/// The main chat a click on `agent` opens: the one in its own project, else in the active one, else the one used last.
+/// The main chat a click on `agent` opens: the one in its own project, else in the active one, else in the one its file
+/// names (`home`), else the one used last.
 pub fn main_chat_of<'a>(
     threads: impl IntoIterator<Item = &'a ChatThread>,
     agent: &str,
     active_project: Option<&str>,
+    home: Option<&str>,
 ) -> Option<&'a ChatThread> {
     let mut mains: Vec<&ChatThread> = threads.into_iter().filter(|t| is_main_of(t, agent)).collect();
-    if let Some(home) = home_of(agent) {
-        return mains.into_iter().find(|t| t.project_id == home);
+    if let Some(own) = home_of(agent) {
+        return mains.into_iter().find(|t| t.project_id == own);
     }
     mains.sort_by(|a, b| b.ordered_at().cmp(&a.ordered_at()).then_with(|| a.id.cmp(&b.id)));
-    let in_active = mains.iter().find(|t| Some(t.project_id.as_str()) == active_project);
-    in_active.or(mains.first()).copied()
+    let main_in = |project: Option<&str>| mains.iter().find(|t| Some(t.project_id.as_str()) == project);
+    main_in(active_project).or_else(|| main_in(home)).or(mains.first()).copied()
 }
 
 /// Whether the user began the chat or went on with it, by themselves and not in a group or for an automation.
@@ -139,11 +141,13 @@ mod tests {
             ChatThread { archived: true, ..main("r", "unimux:a", "r", 50) },
             main("doc", own, "q", 1),
         ];
-        let of = |agent: &str, active| main_chat_of(&threads, agent, active).map(|t| t.id.0.as_str());
+        let of = |agent: &str, active| main_chat_of(&threads, agent, active, None).map(|t| t.id.0.as_str());
         assert_eq!(
             [of("unimux:a", Some("p")), of("unimux:a", Some("r")), of("unimux:a", None)],
             [Some("p"), Some("q"), Some("q")]
         );
+        let at_home = |active| main_chat_of(&threads, "unimux:a", active, Some("p")).map(|t| t.id.0.as_str());
+        assert_eq!([at_home(None), at_home(Some("q"))], [Some("p"), Some("q")]);
         assert_eq!((of(own, Some("p")), of("unimux:b", Some("p"))), (Some("doc"), None));
         assert_eq!(main_chat_in(&threads, "unimux:a", "r").map(|t| &t.id), None);
     }

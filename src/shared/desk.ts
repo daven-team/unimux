@@ -213,6 +213,8 @@ export interface DeskAgent {
   provider: ProviderId;
   /** The project whose file it is. */
   projectId: string | null;
+  /** The project its file says it works in. */
+  homeProject?: string;
   /** The begin of its description. */
   description: string;
   starters: string[];

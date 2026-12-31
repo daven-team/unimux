@@ -89,6 +89,7 @@ fn agent_json(ctx: &AppContext, agent: &unimux_catalog::AgentEntry) -> Value {
         ("color", fields.and_then(|f| f.color.as_ref())),
         ("title", fields.and_then(|f| f.title.as_ref())),
         ("claudeColor", def.color.as_ref()),
+        ("homeProject", fields.and_then(|f| f.project.as_ref())),
     ];
     for (key, value) in texts {
         if let Some(value) = value {
@@ -153,18 +154,19 @@ mod tests {
     }
 
     #[test]
-    fn it_says_which_agents_do_everything_without_asking() {
+    fn it_says_which_agents_do_everything_without_asking_and_where_one_works() {
         let (dir, ctx, _router) = crate::cells::test_ctx_with(Default::default(), json!({ "projects": [], "settings": {} }));
         let agents = ctx.data_dir.join("agents");
         std::fs::create_dir_all(&agents).unwrap();
-        for (name, level) in [("free", "full"), ("asks", "ask")] {
-            let text = format!("---\nname: {name}\ndescription: d\nunimux:\n  permission: {level}\n---\nBody\n");
+        for (name, field) in [("free", "permission: full"), ("asks", "permission: ask"), ("home", "project: p2")] {
+            let text = format!("---\nname: {name}\ndescription: d\nunimux:\n  {field}\n---\nBody\n");
             std::fs::write(agents.join(format!("{name}.md")), text).unwrap();
         }
         let read = read(&ctx);
         let agent = |name: &str| read["agents"].as_array().unwrap().iter().find(|a| a["agentRef"] == name).unwrap().clone();
         assert_eq!(agent("unimux:free")["fullAccess"], json!(true));
-        assert!(agent("unimux:asks").get("fullAccess").is_none());
+        assert!(agent("unimux:asks").get("fullAccess").is_none() && agent("unimux:asks").get("homeProject").is_none());
+        assert_eq!(agent("unimux:home")["homeProject"], json!("p2"));
         drop(dir);
     }
 

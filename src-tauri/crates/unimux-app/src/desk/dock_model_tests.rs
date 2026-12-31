@@ -248,6 +248,9 @@ fn a_click_opens_the_chat_that_matters_most() {
     assert_eq!(open(&mut lab), "old", "the one shown last in this run");
     lab.set(chat("main", who, 3, json!({ "isMain": true })));
     assert_eq!(open(&mut lab), "main", "the main chat, as in the window");
+    lab.set(chat("at home", who, 2, json!({ "isMain": true, "projectId": "p2" })));
+    lab.facts.agents.iter_mut().find(|agent| agent.agent_ref == who).unwrap().home = Some("p2".into());
+    assert_eq!(open(&mut lab), "at home", "the one in the project its file names");
     lab.set(chat("read me", who, 5, json!({ "unread": 1 })));
     lab.set(chat("read me first", who, 6, json!({ "unread": 1 })));
     assert_eq!(open(&mut lab), "read me first", "the newest answer nobody read");
