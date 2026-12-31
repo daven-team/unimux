@@ -7,7 +7,7 @@ use std::sync::Arc;
 use futures::future::{BoxFuture, join_all};
 use serde_json::{Value, json};
 
-use super::cdp::Raw;
+use super::cdp::{Raw, WinCdp};
 use super::tab::WinTab;
 use crate::cdp::{Cdp, CdpError, CdpEvent};
 use crate::engine::{Held, Hold, TabEvent};
@@ -58,6 +58,12 @@ fn is_write(method: &str) -> bool {
     !matches!(method, "GET" | "HEAD" | "OPTIONS")
 }
 
+/// The word is there only for documents that are open: every new one gets it again. `Runtime.enable` would do it for good, but then
+/// every line that a page writes into its console comes here, and pages notice it.
+fn give_word(cdp: &WinCdp, session: &str) -> BoxFuture<'static, Result<Value, CdpError>> {
+    cdp.call(session, "Runtime.addBinding", json!({ "name": WORD, "executionContextName": WORLD }))
+}
+
 impl WinTab {
     /// The page itself, before anything opens in it. All of it is asked for when this returns, as in [`WinTab::dress`].
     pub fn prepare(self: &Arc<Self>) -> BoxFuture<'static, Result<(), CdpError>> {
@@ -87,7 +93,7 @@ impl WinTab {
             vec![
                 call("Network.setBypassServiceWorker", json!({ "bypass": true })),
                 call("Page.enable", json!({})),
-                self.give_word(session),
+                give_word(&self.cdp, session),
                 call(
                     "Page.addScriptToEvaluateOnNewDocument",
                     json!({ "source": LISTENER, "worldName": WORLD, "runImmediately": true }),
@@ -112,16 +118,15 @@ impl WinTab {
                 wanted.push(self.fetch(session, sessions.hold));
             }
         }
+        let word = is_frame.then(|| (self.cdp.clone(), session.to_string()));
         Box::pin(async move {
             let (wanted, _) = futures::join!(join_all(wanted), join_all(others));
+            // A page that opened meanwhile has the listener by now, and nobody heard that it needs the word.
+            if let Some((cdp, session)) = word {
+                drop(give_word(&cdp, &session));
+            }
             wanted.into_iter().collect::<Result<Vec<_>, _>>().map(|_| ())
         })
-    }
-
-    /// The word is there only for documents that are open: every new one gets it again. `Runtime.enable` would do it for good, but
-    /// then every line that a page writes into its console comes here, and pages notice it.
-    fn give_word(&self, session: &str) -> BoxFuture<'static, Result<Value, CdpError>> {
-        self.cdp.call(session, "Runtime.addBinding", json!({ "name": WORD, "executionContextName": WORLD }))
     }
 
     /// What opens windows of the system is there only for the user.
@@ -197,7 +202,7 @@ impl WinTab {
             let Ok(params) = serde_json::from_str::<Value>(&raw.params) else { continue };
             match raw.method {
                 "Fetch.requestPaused" => self.paused(&raw.session, &params),
-                "Page.frameNavigated" | "Page.frameStoppedLoading" => drop(self.give_word(&raw.session)),
+                "Page.frameNavigated" | "Page.frameStoppedLoading" => drop(give_word(&self.cdp, &raw.session)),
                 "Target.attachedToTarget" => self.attached(&params),
                 "Target.detachedFromTarget" => {
                     let gone = params["sessionId"].as_str().unwrap_or_default();

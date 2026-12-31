@@ -31,8 +31,17 @@ const NOT_FOR_PAGES: &[&str] = &[
     "WebUSB",
 ];
 
-/// Edge's own surfaces of WebView2, as in the windows of the app, and the search for screens in the network at home.
-const NOT_NEEDED: &[&str] = &["msWebOOUI", "msPdfOOUI", "CalculateNativeWinOcclusion", "MediaRouter", "DialMediaRouteProvider"];
+/// Edge's own surfaces of WebView2, as in the windows of the app, and the search for screens in the network at home. And a process
+/// for each frame with `sandbox`: such a frame can have its page in an attribute, without a request it could be stopped at, and
+/// what it sent then was not held. In the process of the page around it, it is held with that. Frames of other sites keep theirs.
+const NOT_NEEDED: &[&str] = &[
+    "msWebOOUI",
+    "msPdfOOUI",
+    "CalculateNativeWinOcclusion",
+    "MediaRouter",
+    "DialMediaRouteProvider",
+    "IsolateSandboxedIframes",
+];
 
 /// No video is encoded on the graphics card: nothing here has a camera, and the first page that asks for a call would stand
 /// still for three seconds while the browser looks what the card can do. SmartScreen stays on. A flag that is wrong or missing shows in the check of the gate (`gate::Check`).

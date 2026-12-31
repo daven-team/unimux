@@ -41,6 +41,7 @@ checks![
     a_site_that_asks_for_a_password_gets_none,
     passkeys_are_there_for_the_user_only,
     whatever_is_sent_waits_for_an_answer,
+    of_many_frames_none_sends_unseen,
     a_visit_waits_with_every_hop,
     a_new_window_is_a_tab_under_the_same_rules,
     a_page_opens_only_a_few_tabs,
@@ -455,7 +456,12 @@ async fn whatever_is_sent_waits_for_an_answer(stage: Stage) {
         let held = refuse_all(&page.0, &mut events, name).await;
         let is_form = name.ends_with("form");
         let right = |(what, url): &(Held, String)| url.contains(name) && (*what == Held::Form) == is_form;
-        assert!(held.iter().any(right), "{name}: {held:?}");
+        if !held.iter().any(right) {
+            pause(1000).await;
+            let came: Vec<_> = own.web.requests().into_iter().filter(|one| one.method != "GET").map(|one| one.path).collect();
+            let frames = page.0.cdp().call("", "Page.getFrameTree", json!({})).await;
+            panic!("{name}: {held:?} came {came:?} frames {frames:?}");
+        }
     }
     let sent = |own: &Own| own.web.requests().into_iter().filter(|one| one.method != "GET").collect::<Vec<_>>();
     assert_eq!(sent(&own), []);
@@ -474,6 +480,64 @@ async fn whatever_is_sent_waits_for_an_answer(stage: Stage) {
     page.run("fetch('/api?free', { method: 'POST', body: 'x' }).then(() => 1)").await;
     let paths: Vec<_> = sent(&own).into_iter().map(|one| one.path).collect();
     assert_eq!(paths, ["/api?yes", "/api?free"]);
+    own.end().await;
+}
+
+/// A frame that is on its way when it is told to wait must not slip by: one in many did.
+async fn of_many_frames_none_sends_unseen(stage: Stage) {
+    let own = stage.own();
+    let page = own.tab().await;
+    page.0.hold(Hold { visits: false, writes: true }).await.unwrap();
+    let (mut events, tab) = (page.0.events(), page.0.clone());
+    let held = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let list = held.clone();
+    let refuses = tokio::spawn(async move {
+        while let Ok(event) = events.recv().await {
+            if let TabEvent::Held { id, url, .. } = event {
+                tab.answer_held(id, false);
+                list.lock().unwrap().push(url);
+            }
+        }
+    });
+    page.go("http://shop.test/arrived").await;
+    const EACH: usize = 25;
+    let script = format!(
+        "const sends = (name, more = '') => `<script>fetch('http://shop.test/api?${{name}}', {{ method: 'POST', body: 'x', mode: 'no-cors' }});${{more}}<\\/script>`;
+        const nested = (name) => `<iframe sandbox='allow-scripts' srcdoc=\"${{sends(name).replaceAll('\"', '&quot;')}}\"></iframe>`;
+        const frame = (change) => {{ const made = document.createElement('iframe'); change(made); document.body.append(made); }};
+        const blob = (html) => URL.createObjectURL(new Blob([html], {{ type: 'text/html' }}));
+        for (let at = 0; at < {EACH}; at += 1) {{
+            frame((it) => {{ it.sandbox = 'allow-scripts'; it.srcdoc = sends(`box-${{at}}-`); }});
+            frame((it) => {{ it.srcdoc = sends(`doc-${{at}}-`); }});
+            frame((it) => {{ it.srcdoc = nested(`nest-${{at}}-`); }});
+            frame((it) => {{ it.src = 'data:text/html,' + encodeURIComponent(sends(`data-${{at}}-`)); }});
+            frame((it) => {{ it.sandbox = 'allow-scripts'; it.src = 'data:text/html,' + encodeURIComponent(sends(`databox-${{at}}-`)); }});
+            frame((it) => {{ it.src = blob(sends(`blob-${{at}}-`)); }});
+            frame((it) => {{ it.sandbox = 'allow-scripts'; it.src = blob(sends(`blobbox-${{at}}-`)); }});
+            frame((it) => {{ it.src = `http://evil.test/writes?${{at}}`; }});
+            frame((it) => {{ it.sandbox = 'allow-scripts allow-forms'; it.src = `http://evil.test/writes?box${{at}}`; }});
+        }}"
+    );
+    page.run(&script).await;
+    let sent = || own.web.requests().into_iter().filter(|one| one.method != "GET").map(|one| one.path).collect::<Vec<_>>();
+    let mut last = 0;
+    // Until nothing new comes.
+    for _ in 0..20 {
+        pause(1500).await;
+        let now = held.lock().unwrap().len() + sent().len();
+        if now == last {
+            break;
+        }
+        last = now;
+    }
+    refuses.abort();
+    let held = held.lock().unwrap().clone();
+    let count = |part: &str| held.iter().filter(|url| url.contains(part)).count();
+    // Of the two frames of another site each sends two things, and a worker one: in a sandbox there is no such worker.
+    let ways = ["box", "doc", "nest", "data", "databox", "blob", "blobbox"].map(|way| (way, count(&format!("?{way}-"))));
+    println!("  {EACH} of each, held {ways:?}, other sites {}", count("?inner"));
+    assert_eq!(sent(), [""; 0]);
+    assert!(ways.iter().all(|(_, count)| *count == EACH) && count("?inner") >= 3 * EACH, "each tried");
     own.end().await;
 }
 
@@ -535,7 +599,16 @@ async fn a_new_window_is_a_tab_under_the_same_rules(stage: Stage) {
     assert!(own.web.sent_to("/api").is_empty());
     // Its listeners are there as well.
     tab.give_mouse(true);
-    types(&opened, "a").await;
+    opened.run("window.keys = 0, addEventListener('keydown', () => { keys += 1; }, true), 1").await;
+    // Now and then the browser throws away what is typed into a window that has just opened. Then the page got nothing either.
+    for _ in 0..10 {
+        types(&opened, "a").await;
+        pause(200).await;
+        if opened.run("keys").await != 0 {
+            break;
+        }
+    }
+    assert_ne!(opened.run("keys").await, 0);
     assert!(next(&mut its, |event| matches!(event, TabEvent::UserTyped).then_some(())).await.is_some());
     opened.run("setTimeout(() => close()), 1").await;
     assert!(next(&mut its, |event| matches!(event, TabEvent::Closed).then_some(())).await.is_some());
@@ -676,6 +749,7 @@ async fn dialogs_are_answered_until_the_page_is_the_users(stage: Stage) {
 }
 
 async fn types(page: &Page, text: &str) {
+    page.drawn().await;
     for kind in ["keyDown", "keyUp"] {
         let params = json!({ "type": kind, "text": text, "key": text, "windowsVirtualKeyCode": 65 });
         page.call("Input.dispatchKeyEvent", params).await;

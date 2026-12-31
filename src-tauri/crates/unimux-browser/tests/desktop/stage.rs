@@ -204,9 +204,13 @@ impl Page {
         self.until(|state| state.title == wanted).await;
     }
 
-    pub async fn click(&self, css: &str) {
-        // Before a page was drawn the browser throws clicks away.
+    /// Before a page was drawn the browser throws clicks and keys away.
+    pub async fn drawn(&self) {
         self.run("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(1))))").await;
+    }
+
+    pub async fn click(&self, css: &str) {
+        self.drawn().await;
         let at = format!(
             "(() => {{ const at = document.querySelector({css:?}).getBoundingClientRect(); return [at.x + at.width / 2, at.y + at.height / 2]; }})()"
         );
@@ -228,7 +232,12 @@ pub fn windows_here(stage: &Stage) -> Vec<String> {
                 let (class_length, length) = (GetClassNameW(window, &mut class), GetWindowTextW(window, &mut title));
                 let text = |room: &[u16], length: i32| String::from_utf16_lossy(&room[..length.max(0) as usize]);
                 let list = &mut *(list.0 as *mut Vec<(isize, String)>);
-                list.push((window.0 as isize, format!("{} {:?}", text(&class, class_length), text(&title, length))));
+                let class = text(&class, class_length);
+                // One of Windows itself, which comes and goes on every desktop.
+                if class.starts_with("UAC") {
+                    return true.into();
+                }
+                list.push((window.0 as isize, format!("{class} {:?}", text(&title, length))));
             }
         }
         true.into()
