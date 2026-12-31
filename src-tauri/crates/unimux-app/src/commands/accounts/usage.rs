@@ -30,6 +30,7 @@ use unimux_accounts::codex_activate::{
     reconcile_codex_live,
 };
 use unimux_accounts::codex_store::CodexAccountsStore;
+use unimux_accounts::groups::{GroupStart, group_id};
 use unimux_accounts::identity::{Custody, IdentityMatch, TokenFamily, custody_of};
 use unimux_accounts::legacy_swap::{clear_pending_swap, has_pending_swap};
 use unimux_accounts::limit_alerts::{AlertSettings, LimitAlerter, LimitAlerterOptions, LimitNotice};
@@ -292,10 +293,11 @@ impl Hub {
             let (m7, m8) = (me.clone(), me.clone());
             let changed_ctx = weak_ctx.clone();
             let switch_notice_ctx = weak_ctx.clone();
+            let work_ctx = weak_ctx.clone();
             let auto = AutoSwitcher::new(AutoSwitcherOptions {
                 file: data_dir.join("auto-switch.json"),
                 settings: Arc::new(move || switch_settings(&settings(&s5))),
-                providers: Arc::new(move || u2.upgrade().map(|u| u.state().providers).unwrap_or_default()),
+                providers: Arc::new(move || u2.upgrade().map(|u| u.providers()).unwrap_or_default()),
                 // Claude profiles need files for the live login (macOS keeps it in the Keychain).
                 supported: Arc::new(move |p| p == Provider::Codex || !darwin),
                 busy: Arc::new(move || m6.upgrade().is_none_or(|h| h.account_work_busy())),
@@ -316,6 +318,7 @@ impl Hub {
                     }
                     .boxed()
                 }),
+                working: Arc::new(move |p| work_ctx.upgrade().is_some_and(|c| crate::account_groups::cuts_into_work(&c, p))),
                 notify: Arc::new(move |n: &SwitchNotice| {
                     if let Some(c) = switch_notice_ctx.upgrade() {
                         show_switch_notice(&c, n);
@@ -432,6 +435,7 @@ impl Hub {
         }
         info.switch_offer = self.auto.current_offer().map(|o| o.to_value());
         info.switch_away = self.auto.away();
+        info.switch_groups = self.auto.groups_in_use();
         info.no_claude_config = self.claude.needs_first_login();
         info
     }
@@ -571,6 +575,13 @@ impl Hub {
             self.refresh_later(None);
         }
         result
+    }
+
+    /// The user made this saved account the one in use ([`AutoSwitcher::chosen_by_hand`]).
+    fn chosen_by_hand(&self, provider: Provider, result: &SwapResult, id: &Value) {
+        if let (true, Some(id)) = (result.ok, id.as_str()) {
+            self.auto.chosen_by_hand(provider, &format!("{}:{id}", provider.as_str()));
+        }
     }
 
     /// 1.3.0: the live chat sessions of `provider` go on with the new main account.
@@ -858,7 +869,11 @@ pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
             .await?
             .map_err(|message| IpcError::Failed { command: "accounts:remove".into(), message })
     });
-    gated(r, ctx, "accounts:makeMain", |h, id| async move { Ok(h.make_main_claude(&id).await.to_value()) });
+    gated(r, ctx, "accounts:makeMain", |h, id| async move {
+        let result = h.make_main_claude(&id).await;
+        h.chosen_by_hand(Provider::Claude, &result, &id);
+        Ok(result.to_value())
+    });
     gated(r, ctx, "accounts:adoptCopy", |h, id| async move { blocking(&h, move |h| h.adopt_copy(&id)).await });
     gated(r, ctx, "accounts:swapPending", |h, _| async move { blocking(&h, |h| Value::Bool(h.swap_pending())).await });
     gated(r, ctx, "accounts:clearSwapPending", |h, _| async move { blocking(&h, |h| h.clear_swap_pending()).await });
@@ -886,7 +901,32 @@ pub fn register(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
         h.auto.dismiss_offer();
         Ok(Value::Null)
     });
-    gated(r, ctx, "accounts:makeMainCodex", |h, id| async move { Ok(h.make_main_codex(&id).await.to_value()) });
+    gated(r, ctx, "accounts:makeMainCodex", |h, id| async move {
+        let result = h.make_main_codex(&id).await;
+        h.chosen_by_hand(Provider::Codex, &result, &id);
+        Ok(result.to_value())
+    });
+    // 1.3.1: `{ provider, group }`: the user chose this group for all the work without one of its own: it takes over now.
+    gated(r, ctx, "accounts:useGroup", |h, payload| async move {
+        let provider = payload.get("provider").and_then(Value::as_str).and_then(Provider::parse);
+        let (Some(provider), Some(group)) = (provider, group_id(payload.get("group"))) else {
+            return Ok(SwapResult::fail(SwapError::Invalid).to_value());
+        };
+        // The edit that made the group may still be on its way to the state.
+        for _ in 0..10 {
+            if h.auto.knows_group(provider, group) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+        let result = match h.auto.start_in_group(provider, Some(group), || 0).await {
+            GroupStart::Ready => SwapResult::ok(None),
+            GroupStart::Switched { to } => SwapResult::ok(to),
+            GroupStart::Failed(result) => result,
+            GroupStart::OthersWork(_) | GroupStart::NoAccount { .. } => SwapResult::fail(SwapError::NoTarget),
+        };
+        Ok(result.to_value())
+    });
     gated(r, ctx, "accounts:removeCodex", |h, id| async move { blocking(&h, move |h| h.remove_codex(&id)).await });
 
     let c = ctx.clone();

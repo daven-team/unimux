@@ -88,6 +88,7 @@ fn agent_prefs(v: Option<&Value>) -> Option<Value> {
             ("isQuiet", js::get(Some(raw), "isQuiet") == Some(&Value::Bool(true))),
             ("onLimit", js::string(js::get(Some(raw), "onLimit")) == Some("resume")),
             ("hidesResults", js::get(Some(raw), "hidesResults") == Some(&Value::Bool(true))),
+            ("accountGroup", super::settings::is_group_id(js::get(Some(raw), "accountGroup"))),
         ];
         let prefs: Map<String, Value> =
             is_one.into_iter().filter(|(_, is)| *is).map(|(key, _)| (key.to_owned(), raw[key].clone())).collect();

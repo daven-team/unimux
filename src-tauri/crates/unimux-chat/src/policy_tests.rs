@@ -13,7 +13,7 @@ use crate::event::{ApprovedBy, FailKind, NoticeLevel, QueuedMessage, SessionEndR
 use crate::ids::ThreadId;
 use crate::notices;
 use crate::orchestration::Withdrawal;
-use crate::service::RestartWhy;
+use crate::service::{Refusal, RestartWhy};
 use crate::testing::{FakeDeps, Harness, ScriptStep, command_request, harness, harness_deps, harness_with, input, pid};
 use crate::thread::{ModelChoice, ModelList, ModelSource, Standstill, StartThreadRequest, ThreadFilter, ThreadStatus};
 
@@ -287,6 +287,36 @@ async fn a_start_waits_for_the_search_for_the_program() {
     h.svc.send(&t.id, input("x"), SendMode::Queue).await.unwrap();
     h.settle().await;
     assert_eq!(h.calls(), ["start", "send:queue:x"]);
+}
+
+/// 1.3.1: the account of the group comes before the session, which would read the sign-in of another one.
+#[tokio::test(start_paused = true)]
+async fn a_session_starts_only_with_an_account_of_its_group() {
+    let h = harness(AdapterCaps::all());
+    let t = h.started_thread().await;
+    h.svc.set_account_group(&t.id, Some("work".into())).await.unwrap();
+    assert_eq!(h.svc.thread(&t.id).unwrap().account_group.as_deref(), Some("work"));
+    let params = vec![("group", "Work".to_string())];
+    *h.deps.no_account.lock() = Some(Refusal { message: "no".into(), key: notices::GOES_ON_ALREADY, params });
+    let refused = h.svc.send(&t.id, input("x"), SendMode::Queue).await.unwrap_err();
+    assert_eq!((refused.code, refused.key.as_deref()), (ChatErrorCode::Refused, Some(notices::GOES_ON_ALREADY)));
+    h.settle().await;
+    assert!(h.calls().is_empty());
+    let found = notice_keys(&h.events(&t.id));
+    assert_eq!((found.len(), found[0].1.get("group").map(String::as_str)), (1, Some("Work")));
+    *h.deps.no_account.lock() = None;
+    h.svc.send(&t.id, input("x"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    assert_eq!(h.calls(), ["start", "send:queue:x"]);
+
+    // Another group of a live session: the next message starts it anew, and asks for that one.
+    h.svc.set_account_group(&t.id, None).await.unwrap();
+    h.settle().await;
+    h.svc.send(&t.id, input("y"), SendMode::Queue).await.unwrap();
+    h.settle().await;
+    let asked = h.deps.groups.lock().clone();
+    assert_eq!((asked.first().cloned(), asked.last().cloned()), (Some(Some("work".to_string())), Some(None)));
+    assert_eq!(h.calls().iter().filter(|call| call.starts_with("start")).count(), 2);
 }
 
 /// The messages of an endpoint would go to another model when the release of its program is guessed wrong.

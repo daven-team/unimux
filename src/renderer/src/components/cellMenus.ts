@@ -20,6 +20,7 @@ import { useSshStore } from '../sshStore';
 import { getS, getUi, toast, update } from '../store';
 import { terminals } from '../terminals/TerminalManager';
 import type { MenuItem } from '../ui/types';
+import { agentGroup, groupMenu } from '../usage/groupMenu';
 import { detachedId } from '../windowRole';
 
 const LINE: MenuItem = { separator: true };
@@ -118,6 +119,10 @@ function moreItems(cell: Cell, isAgent: boolean, onReset: () => void): MenuItem[
     ] : []),
     ...(isAgent || isShell ? [{ id: 'copy-last', label: isAgent ? tr('Kopiuj ostatnią odpowiedź') : tr('Kopiuj wynik ostatniego polecenia'), shortcut: shortcutText('terminal.copyLast') || undefined, onSelect: () => void copyLastOutput(cell.id) }] : []),
     { id: 'reset-terminal', label: tr('Zresetuj terminal'), onSelect: () => { terminals.resetInput(cell.id); onReset(); toast(tr('Terminal zresetowany - historia została zachowana.')); } },
+    ...(isAgent ? groupMenu(getS().settings, getProfile(getS(), cell.profileId).cli, cell.accountGroup, 'cell-account-group', (accountGroup) => {
+      update((s) => updateCell(s, cell.id, { accountGroup }));
+      if (terminals.has(cell.id)) toast(tr('Ta komórka użyje grupy przy następnym uruchomieniu.'));
+    }, agentGroup(getS().settings, getProfile(getS(), cell.profileId).cli, cell.agentRef)) : []),
     ...(isShell ? [{ id: 'paths', label: tr('Wstawianie ścieżek'), submenu: pathModeItems(cell) }] : []),
   ];
 }

@@ -213,6 +213,14 @@ fn switch_now_never_picks_an_account_over_a_threshold() {
     assert_eq!(keys(&manual_candidates(&providers, Provider::Claude, &on(), NOW, Some("d@x.com"))), ["d@x.com"]);
 }
 
+#[test]
+fn an_account_whose_sign_in_has_ended_takes_nothing_over() {
+    let ended = |at: f64| ProviderUsage { login_expires_at: Some(at), ..card("b@x.com", 5.0, 5.0, P::default()) };
+    let of =
+        |at: f64| manual_candidates(&[main_card_of("a@x.com", 50.0, 10.0), ended(at)], Provider::Claude, &on(), NOW, None).len();
+    assert_eq!((of(NOW - 1.0), of(NOW + 1.0)), (0, 1));
+}
+
 struct Setup {
     _dir: tempfile::TempDir,
     file: PathBuf,
@@ -220,14 +228,29 @@ struct Setup {
     swaps: Arc<Mutex<Vec<String>>>,
     notices: Arc<Mutex<Vec<String>>>,
     busy: Arc<AtomicBool>,
+    working: Arc<AtomicBool>,
 }
 
 fn setup(settings: AutoSwitchSettings, providers: Vec<ProviderUsage>, refuse: &[&str], busy: bool) -> Setup {
+    let t = setup_failing(settings, providers, refuse, &[]);
+    t.busy.store(busy, Ordering::SeqCst);
+    t
+}
+
+/// `fails`: the swaps to these accounts fail with the error; `working` says whether an agent works.
+fn setup_failing(
+    settings: AutoSwitchSettings,
+    providers: Vec<ProviderUsage>,
+    refuse: &[&str],
+    fails: &[(&str, SwapError)],
+) -> Setup {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("auto-switch.json");
     type Log = Arc<Mutex<Vec<String>>>;
     let (swaps, notices): (Log, Log) = Default::default();
-    let busy = Arc::new(AtomicBool::new(busy));
+    let (busy, working): (Arc<AtomicBool>, Arc<AtomicBool>) = Default::default();
+    let fails: Vec<(String, SwapError)> = fails.iter().map(|(id, e)| (id.to_string(), *e)).collect();
+    let works = working.clone();
     let refuse: Vec<String> = refuse.iter().map(|s| s.to_string()).collect();
     let (sw, no, b) = (swaps.clone(), notices.clone(), busy.clone());
     let switcher = AutoSwitcher::new(AutoSwitcherOptions {
@@ -242,14 +265,16 @@ fn setup(settings: AutoSwitchSettings, providers: Vec<ProviderUsage>, refuse: &[
         }),
         swap: Arc::new(move |_, id| {
             sw.lock().push(id.clone());
-            async move { SwapResult::ok(Some(id.replace("claude:", ""))) }.boxed()
+            let failed = fails.iter().find(|(f, _)| *f == id).map(|(_, e)| SwapResult::fail(*e));
+            async move { failed.unwrap_or_else(|| SwapResult::ok(Some(id.replace("claude:", "")))) }.boxed()
         }),
+        working: Arc::new(move |_| works.load(Ordering::SeqCst)),
         notify: Arc::new(move |n| no.lock().push(format!("{:?}:{}", n.kind, n.to_email.clone().unwrap_or_default()))),
         changed: Arc::new(|| {}),
         now: Arc::new(|| NOW),
         rt: tokio::runtime::Handle::current(),
     });
-    Setup { _dir: dir, file, switcher, swaps, notices, busy }
+    Setup { _dir: dir, file, switcher, swaps, notices, busy, working }
 }
 
 #[tokio::test]
@@ -317,6 +342,7 @@ async fn tells_exhausted_once_and_switch_now_refuses_over_threshold() {
 }
 
 mod dead_main;
+mod groups;
 mod pending;
 mod rate_limited;
 mod strategy;

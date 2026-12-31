@@ -34,6 +34,7 @@ pub mod codex_activate;
 pub mod codex_store;
 pub mod cswap;
 pub mod github;
+pub mod groups;
 pub mod identity;
 mod js;
 pub mod legacy_swap;

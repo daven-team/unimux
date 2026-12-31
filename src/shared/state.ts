@@ -87,7 +87,7 @@ const mapProject = (s: AppState, projectId: string, fn: (p: Project) => Project)
 const mapTab = (s: AppState, projectId: string, tabId: string, fn: (t: Tab) => Tab): AppState =>
   mapProject(s, projectId, (p) => ({ ...p, tabs: p.tabs.map((t) => (t.id === tabId ? fn(t) : t)) }));
 
-type CellInput = { color?: string; model?: string; profileId: string; role?: Cell['role']; name?: string; startupPrompt?: string; worktree?: Worktree; session?: Cell['session']; ssh?: SshCellRef; dir?: string; muted?: true; agentRef?: string };
+type CellInput = { color?: string; model?: string; profileId: string; role?: Cell['role']; name?: string; startupPrompt?: string; worktree?: Worktree; session?: Cell['session']; ssh?: SshCellRef; dir?: string; muted?: true; agentRef?: string; accountGroup?: string };
 
 /** Accent colors handed out to new cells, in order; also used for agents created by a coordinator. */
 export const CELL_COLORS = ['#60a5fa', '#a78bfa', '#34d399', '#fbbf24', '#fb7185', '#22d3ee', '#c084fc', '#a3e635',
@@ -125,6 +125,7 @@ const newCell = (c: CellInput, color?: string): Cell => ({
   ...(c.dir && !c.ssh && !c.worktree ? { dir: c.dir } : {}),
   ...(c.muted ? { muted: true as const } : {}),
   ...(c.agentRef ? { agentRef: c.agentRef } : {}),
+  ...(c.accountGroup ? { accountGroup: c.accountGroup } : {}),
 });
 
 // ── projects ────────────────────────────────────────────────────────────────

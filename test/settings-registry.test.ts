@@ -38,7 +38,7 @@ const FILES: Record<string, { files: string[]; also?: string[]; own?: string[] }
   chat: { files: ['settings/sections/ChatSection.tsx'] },
   voice: { files: ['settings/sections/VoiceSection.tsx'] },
   alerts: { files: ['components/AlertsSettings.tsx'], also: ['alert-done', 'alert-attention', 'alert-error'] },
-  providers: { files: ['providers/ProvidersSection.tsx', 'components/AccountsSettings.tsx'] },
+  providers: { files: ['providers/ProvidersSection.tsx', 'components/AccountsSettings.tsx', 'components/AccountGroups.tsx'], own: ['account-groups-add'] },
   behaviour: { files: ['settings/sections/BehaviourSection.tsx', 'settings/sections/ControlSection.tsx'] },
   terminal: { files: ['settings/sections/TerminalSection.tsx'] },
   advanced: {

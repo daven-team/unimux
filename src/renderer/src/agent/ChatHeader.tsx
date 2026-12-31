@@ -20,7 +20,8 @@ import { WorkHead, type HeadStep } from '../ui/WorkHead';
 import { AgentAvatar } from './AgentAvatar';
 import { moodOf } from './agentDirectory';
 import { archiveThread, openThread, renameThread, useAgent, useDraftChoice, useDraftPermission, type DraftThread } from './agentUi';
-import { changeDraft, chooseDraftModel, chooseThreadModel, confirmFullAccess, mayGoTo, setThreadPermission } from './chatChoices';
+import { changeDraft, chooseDraftModel, chooseThreadModel, confirmFullAccess, mayGoTo, setThreadGroup, setThreadPermission } from './chatChoices';
+import { agentGroup, groupMenu } from '../usage/groupMenu';
 import { draftKey, useComposerContent } from './composerContent';
 import { composerField } from './composerField';
 import { agentTransportOf } from './composerLogic';
@@ -206,6 +207,7 @@ export function DraftModel({ draft, form, testId, onChange }: ModelProps & { dra
 
 function ThreadHeader({ thread }: { thread: ChatThread }) {
   const { tr } = useI18n();
+  const settings = useStore((st) => st.s.settings);
   const reported = useThreadValue(thread.id, (m) => m.model);
   const isOwnModel = useStore((st) => st.s.settings.providers?.[thread.provider]?.defaultModel) === undefined && thread.model === null;
   useEffect(() => {
@@ -220,6 +222,7 @@ function ThreadHeader({ thread }: { thread: ChatThread }) {
     ...(thread.channelId === undefined ? [{ id: 'new', label: tr('Nowy czat'), icon: 'chat-plus' as const, testId: 'chat-new', onSelect: () => void askNewChat(thread.id) }] : []),
     { id: 'rename', label: tr('Zmień nazwę czatu'), icon: 'edit', testId: 'chat-rename', onSelect: () => setRenaming(true) },
     permission.entry,
+    ...groupMenu(settings, thread.provider, thread.accountGroup, 'chat-account-group', (group) => void setThreadGroup(thread, group), agentGroup(settings, thread.provider, thread.agentRef)),
     ...(canHandOver(thread.provider)
       ? [{ id: 'terminal', label: tr('Otwórz w terminalu'), icon: 'terminal' as const, disabled: !thread.providerSessionId, testId: 'chat-open-terminal', onSelect: () => void openInTerminal(thread) }]
       : []),
@@ -255,6 +258,7 @@ function ThreadHeader({ thread }: { thread: ChatThread }) {
 }
 
 function DraftHeader({ draft }: { draft: DraftThread }) {
+  const settings = useStore((st) => st.s.settings);
   const agent = useAgent(draft.agentRef);
   const provider = draft.provider ?? agent.provider;
   const level = useDraftPermission(draft);
@@ -267,7 +271,7 @@ function DraftHeader({ draft }: { draft: DraftThread }) {
       draft={draft}
       chip={level && <FullAccessChip permission={permission} disabled={starting} />}
       model={<DraftModel form="pill" draft={draft} onChange={(choice, next) => void chooseDraftModel(draft, agent, choice, next)} />}
-      menu={level && !starting ? [permission.entry] : undefined}
+      menu={level && !starting ? [permission.entry, ...groupMenu(settings, provider, draft.accountGroup, 'chat-account-group', (accountGroup) => changeDraft(draft, { accountGroup }), agentGroup(settings, provider, draft.agentRef))] : undefined}
     />
   );
 }

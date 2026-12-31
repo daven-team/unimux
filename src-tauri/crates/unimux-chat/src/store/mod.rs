@@ -293,6 +293,7 @@ pub(crate) mod test_support {
             model: None,
             effort: None,
             effort_due: false,
+            account_group: None,
             context: None,
             provider_session_id: None,
             permission: PermissionLevel::Ask,
