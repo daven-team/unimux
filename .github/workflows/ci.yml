@@ -1,16 +1,24 @@
 name: CI
 
-# unimux 1.2.0+: the Tauri 2 + Rust app (docs/tauri/PLAN.md U4). The job names of the three platform builds are the ones of
-# 1.1.x (Windows x64, macOS Apple Silicon, macOS Intel): scripts/release.mjs waits for them and scripts/verify-release-build.mjs
-# checks them before "Publish release" uses this run's artifacts. A manual run (workflow_dispatch, any branch) is a full
-# rehearsal of a release: the three signed builds plus "Release assets", which assembles and verifies the exact asset list.
+# unimux 1.2.0+: the Tauri 2 + Rust app (docs/tauri/PLAN.md U4). Many small jobs side by side instead of one long one:
+#   plan       what this run does (scripts/ci-plan.mjs): a push is checked, a release is checked, built and signed, and a commit
+#              that a run already checked, built and signed is not done again
+#   checks     typecheck and generated files, vitest, clippy, the Rust tests; the job "Checks" passes when all of them did
+#   packages   the three platform builds, their assets, and the update from 1.2.8
+# Tags, manual runs (a rehearsal of a release, any branch) and the run of the night do both; so does a pull request that touches
+# the packaging. scripts/ci-run.mjs names the jobs a release needs: scripts/release.mjs and scripts/verify-release-build.mjs
+# ("Publish release") accept a run only when it has them all, and test/ci-run.test.ts holds this file to it.
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'tauri-*', 'tauri/*']
     tags: ['v*']
   pull_request:
   workflow_dispatch:
+  # Once a day, when main has something new: everything a release needs. It also keeps the Rust caches of the platform builds
+  # fresh, which only runs on main can give to all others.
+  schedule:
+    - cron: '37 1 * * *'
 
 permissions:
   contents: read
@@ -26,37 +34,37 @@ env:
   CARGO_TERM_COLOR: always
   RUST_TOOLCHAIN: '1.99.1'
   VITE_CONFIG_NATIVE_IGNORE_WARNING: 'true'
-  # npm ci runs before cargo test, so the A1 lock interop cases against the real proper-lockfile must run, never skip.
+  # The A1 lock interop cases against the real proper-lockfile (npm ci runs before them) must run, never skip.
   UNIMUX_REQUIRE_LOCK_INTEROP: '1'
 
 jobs:
-  # The typecheck does not depend on the platform: it runs once, on the cheapest runner, next to the other jobs.
-  typecheck:
-    name: Typecheck
+  plan:
+    name: Plan
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      checks: ${{ steps.plan.outputs.checks }}
+      packages: ${{ steps.plan.outputs.packages }}
     steps:
+      # A pull request is checked out as a merge commit: with its first parent it says what changed.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 26
-          cache: npm
-      # No install scripts: tsc needs the packages' types only.
-      - run: npm ci --ignore-scripts --no-audit --no-fund
-      - run: npm run typecheck
+          fetch-depth: 2
+      - id: plan
+        run: node scripts/ci-plan.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
 
-  # Unit tests, generated-file drift, fmt / clippy / cargo test (debug and release rules) on both platforms, on every run:
-  # a tag is only released when they passed for its commit (verify-release-build accepts no failed job).
-  checks:
-    name: Checks (${{ matrix.name }})
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: Windows, os: windows-latest }
-          - { name: macOS, os: macos-15 }
-    runs-on: ${{ matrix.os }}
-    # A hung test must fail the job, not hold it for the six hours GitHub allows.
-    timeout-minutes: 150
+  # What does not depend on the platform runs once, on the cheapest runner.
+  source:
+    name: Types, formatting and generated files
+    needs: plan
+    if: needs.plan.outputs.checks == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -66,88 +74,136 @@ jobs:
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
-          components: clippy, rustfmt
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: src-tauri
-          shared-key: checks
-      - run: npm ci --no-audit --no-fund
+          components: rustfmt
+      # No install scripts, here and below: on Windows they compile two native parts of ssh2 for two minutes, and nothing needs them.
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run typecheck
       # Generated files must match their sources: the window.mc contract, the message table, the golden corpus.
       - run: npm run gen:check
       - run: node scripts/porting-count.mjs --check
       - name: No 3.0.0-alpha in the lockfiles
-        shell: bash
         run: |
           if grep -n '3\.0\.0-alpha' src-tauri/Cargo.lock package-lock.json; then echo "::error::a 3.0.0-alpha package is in a lockfile"; exit 1; fi
-      # vitest on Windows (as in tauri.yml); the Rust suites below run on both platforms.
-      - run: npm test
-        if: runner.os == 'Windows'
-      # The renderer bundle first: tauri::generate_context! embeds out/tauri-renderer.
       - run: npm run build:ui
       - run: cargo fmt --all --check
         working-directory: src-tauri
-      - run: cargo clippy --workspace --all-targets -- -D warnings
-        working-directory: src-tauri
-      - run: cargo clippy --workspace --all-targets --features unimux-app/dev-overrides,unimux-app/test-bridge -- -D warnings
-        working-directory: src-tauri
-      # One test run, in the profile that ships: the release rules (MC_* overrides, the DevTools port and the dev server
-      # origin compiled out) are only active there. The debug and test-bridge code is tested by the Tauri workflow on the branch.
-      - run: cargo clippy --workspace --all-targets --release -- -D warnings
-        working-directory: src-tauri
-      # nextest runs every test in its own process and runs a failed one again (src-tauri/.config/nextest.toml, profile ci):
-      # a timing test that misses once on a busy runner is reported as FLAKY instead of failing the run. Doc tests separately.
-      - uses: taiki-e/install-action@fa9a24974447b01f323a039fb99616ba813a2037 # v2.91.10
-        with:
-          tool: cargo-nextest
-      # The rules of the release without its link time optimisation, which takes an hour for the test programs alone. The
-      # packages below are built with it, and the Windows one is installed and started.
-      - run: cargo nextest run --workspace --release --profile ci
-        working-directory: src-tauri
-        env:
-          CARGO_PROFILE_RELEASE_LTO: 'off'
-          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
-      - run: cargo test --workspace --release --doc
-        working-directory: src-tauri
-        env:
-          CARGO_PROFILE_RELEASE_LTO: 'off'
-          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
 
-  # Tag runs can only read caches saved on main, and the build jobs never run on main: without this job every release would
-  # start with a cold Rust build. It fills the same cache entries as the build jobs (same shared key) with the release
-  # build of each target. A failed warm-up does not turn main red: the next push tries again.
-  warm-cache:
-    name: Warm cache (${{ matrix.name }})
-    if: github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/')
-    continue-on-error: true
-    runs-on: ${{ matrix.os }}
+  vitest:
+    name: Vitest (${{ matrix.shard }}/2)
+    needs: plan
+    if: needs.plan.outputs.checks == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { name: Windows x64, os: windows-latest, target: x86_64-pc-windows-msvc }
-          - { name: macOS Apple Silicon, os: macos-15, target: aarch64-apple-darwin }
-          - { name: macOS Intel, os: macos-15, target: x86_64-apple-darwin }
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
           cache: npm
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npx vitest run --shard=${{ matrix.shard }}/2
+
+  # The three flavours of the code: the release, `npm run dev`, and the check build of the real-app scripts.
+  lint:
+    name: Lint (${{ matrix.name }})
+    needs: plan
+    if: needs.plan.outputs.checks == 'true'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: 'Windows, release', os: windows-latest, cache: lint-release, flavours: release }
+          - { name: 'Windows, dev and check', os: windows-latest, cache: lint-dev, flavours: dev check }
+          - { name: macOS, os: macos-15, cache: lint, flavours: release dev check }
+    env:
+      # Clippy builds no program: only build scripts and macros are compiled, which need no debug information.
+      CARGO_PROFILE_DEV_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/rust
         with:
-          toolchain: ${{ env.RUST_TOOLCHAIN }}
-          targets: ${{ matrix.target }}
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+          cache: ${{ matrix.cache }}
+          components: clippy
+          empty-page: true
+      - name: cargo clippy (${{ matrix.flavours }})
+        shell: bash
+        working-directory: src-tauri
+        run: |
+          for flavour in ${{ matrix.flavours }}; do
+            case "$flavour" in
+              release) args=(--release) ;;
+              dev) args=() ;;
+              check) args=(--features unimux-app/dev-overrides,unimux-app/test-bridge) ;;
+            esac
+            echo "::group::$flavour"
+            cargo clippy --workspace --all-targets "${args[@]}" -- -D warnings
+            echo "::endgroup::"
+          done
+
+  # Every Rust test on both platforms with the rules of the release (MC_* overrides, the DevTools port and the dev server origin
+  # compiled out), in the profile `checks` of src-tauri/Cargo.toml: the release without the optimiser for most crates. The packages below are
+  # built with it, and the Windows one is installed and started. The code of the check build is tested by tauri.yml.
+  rust-tests:
+    name: Rust tests (${{ matrix.name }}, ${{ matrix.part }})
+    needs: plan
+    if: needs.plan.outputs.checks == 'true'
+    runs-on: ${{ matrix.os }}
+    # A hung test must fail the job, not hold it for the six hours GitHub allows.
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        name: [Windows, macOS]
+        part: [app, system, rest]
+        include:
+          - { name: Windows, os: windows-latest }
+          - { name: macOS, os: macos-15 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          workspaces: src-tauri
-          shared-key: release-${{ matrix.target }}
-      - run: npm ci --no-audit --no-fund
-      - uses: ./.github/actions/voice-lib
+          node-version: 26
+          cache: npm
+      - uses: ./.github/actions/rust
         with:
-          target: ${{ matrix.target }}
-      # The binary only: compiling is what the cache keeps, the bundles are thrown away.
-      - name: Release build (fills the cache)
-        run: npx tauri build --ci --target ${{ matrix.target }} --no-bundle --features voice-engine
+          cache: tests-${{ matrix.part }}
+          empty-page: true
+      # Only the lock files shared with Node programs are tested against a package (proper-lockfile, crate unimux-accounts).
+      - if: matrix.part == 'rest'
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      # nextest runs every test in its own process and runs a failed one again (src-tauri/.config/nextest.toml, profile ci):
+      # a timing test that misses once on a busy runner is reported as FLAKY instead of failing the run.
+      - uses: taiki-e/install-action@fa9a24974447b01f323a039fb99616ba813a2037 # v2.91.10
+        with:
+          tool: cargo-nextest
+      # The tests write thousands of small files and wait for each to be on the disk; the work disk is the fast one.
+      - if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/t"
+          echo "TEMP=$RUNNER_TEMP\\t" >> "$GITHUB_ENV"
+          echo "TMP=$RUNNER_TEMP\\t" >> "$GITHUB_ENV"
+      - run: node scripts/ci-rust-tests.mjs ${{ matrix.part }}
+
+  # One name for all of the above: green only when every one of them passed. A release needs it (scripts/ci-run.mjs).
+  checks:
+    name: Checks
+    needs: [plan, source, vitest, lint, rust-tests]
+    if: always() && (needs.plan.result != 'success' || needs.plan.outputs.checks == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "plan, source, vitest, lint, rust-tests: $RESULTS"
+          for result in $RESULTS; do [ "$result" = success ] || exit 1; done
 
   # Fails in seconds when a tag does not match the version files (package.json, Cargo.toml, Cargo.lock, tauri.conf.json)
   # or has no release notes.
@@ -164,8 +220,10 @@ jobs:
 
   build:
     name: ${{ matrix.name }}
-    if: github.event_name != 'push' || startsWith(github.ref, 'refs/tags/')
+    needs: plan
+    if: needs.plan.outputs.packages == 'true'
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -179,15 +237,11 @@ jobs:
         with:
           node-version: 26
           cache: npm
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+      - uses: ./.github/actions/rust
         with:
-          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          cache: release-${{ matrix.target }}
           targets: ${{ matrix.target }}
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: src-tauri
-          shared-key: release-${{ matrix.target }}
-      - run: npm ci --no-audit --no-fund
+      - run: npm ci --ignore-scripts --no-audit --no-fund
       - uses: ./.github/actions/voice-lib
         with:
           target: ${{ matrix.target }}
@@ -241,8 +295,9 @@ jobs:
   # the `unimux-*` pattern "Publish release" downloads).
   release-assets:
     name: Release assets
-    needs: build
-    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    needs: [plan, build]
+    # Not in a pull request: it builds without signatures.
+    if: needs.plan.outputs.packages == 'true' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -270,8 +325,9 @@ jobs:
   # The path every 1.2.8 user takes: the published 1.2.8, then this run's installer as 1.2.8's update window runs it.
   update-from-1-2-8:
     name: Update 1.2.8 -> this build
-    needs: build
-    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    needs: [plan, build]
+    # Not in a pull request: it builds without signatures.
+    if: needs.plan.outputs.packages == 'true' && github.event_name != 'pull_request'
     runs-on: windows-latest
     timeout-minutes: 20
     steps:

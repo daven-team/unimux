@@ -57,11 +57,19 @@ The release assets of each platform (the names the download page and older clien
 
 ## CI
 
-[`.github/workflows/ci.yml`](../.github/workflows/ci.yml) runs the typecheck (Linux) and, on Windows and macOS, the generated-file checks, `cargo fmt`, `cargo clippy` (release, dev-overrides and test-bridge flavours) and `cargo test --workspace --release`; the vitest suites run on Windows. Pull requests, `v*` tags and manual runs also build Windows x64, macOS Apple Silicon and macOS Intel, check the bundle (no Node, the voice program, no dev overrides in the release binary), make the release assets, and on Windows install the setup and start the installed app without a console. A manual run (**Actions > CI > Run workflow**, any branch) is a full rehearsal of a release, including the assembled asset list. Pushes to `main` warm the Rust caches that tag builds reuse.
+[`.github/workflows/ci.yml`](../.github/workflows/ci.yml) is many small jobs side by side:
 
-[`.github/workflows/tauri.yml`](../.github/workflows/tauri.yml) runs on `tauri-*` branches (the 1.2.0 port): the same checks with the debug and test-bridge flavours, unsigned bundles, the update from 1.1.4 on Windows, the SSH and database server matrices in Docker and a macOS smoke test.
+- **Plan** decides what the run does (`scripts/ci-plan.mjs`, `scripts/ci-run.mjs`).
+- **Checks**, on every push to `main` and every pull request: types, formatting, generated files and the page's build (Linux), the vitest suites in two halves (Windows), `cargo clippy` in the release, dev and check flavours, and the Rust tests in three parts (`scripts/ci-rust-tests.mjs`), both on Windows and macOS. The job named **Checks** passes only when all of them did.
+- **Packages**, on `v*` tags, manual runs, once a night when `main` has something new, and in pull requests that touch the packaging: Windows x64, macOS Apple Silicon and macOS Intel, with the checks of the bundle (no Node, the voice program, no dev overrides in the release binary), the signed release assets, the installed app started without a console, and the update from 1.2.8.
 
-Releases are published by the **Publish release** workflow ([`.github/workflows/release.yml`](../.github/workflows/release.yml)) from the artifacts of a green CI run on the release tag; `npm run publish-release` drives the whole sequence. Never publish from a local build.
+The Rust tests run in the cargo profile `checks` (`src-tauri/Cargo.toml`): the release with all its rules, without the optimiser for most crates. To run a part like CI does: `node scripts/msvc-run.mjs node scripts/ci-rust-tests.mjs system` (needs `cargo-nextest` and a built or empty `out/tauri-renderer/index.html`).
+
+A manual run (**Actions > CI > Run workflow**, any branch) is a full rehearsal of a release. When it is green and the very same commit is tagged afterwards, the run of the tag finds it, ends in a minute, and its artifacts are the ones that are published; nothing is built twice. Any other commit is checked and built again.
+
+[`.github/workflows/tauri.yml`](../.github/workflows/tauri.yml) does once a week, and by hand, what is too slow for every push: the Rust tests with the debug rules and the code of the check build, unsigned bundles with the update from 1.1.4 on Windows, the SSH and database server matrices in Docker, and the check build started on macOS.
+
+Releases are published by the **Publish release** workflow ([`.github/workflows/release.yml`](../.github/workflows/release.yml)) from the artifacts of a green CI run of exactly the tagged commit (`scripts/verify-release-build.mjs`); `npm run publish-release` drives the whole sequence. Never publish from a local build.
 
 ## Real-app checks
 
