@@ -239,7 +239,8 @@ async function scales(run) {
   for (const scale of [1, 1.5, 2]) {
     await run.desk({ sky: { top: true, scale } });
     const { dock } = await run.desk({ look: true });
-    await run.desktop.ask('post', dock.window, 0x2e0, 0, 0);
+    // WM_DISPLAYCHANGE: Windows takes no WM_DPICHANGED from another process.
+    await run.desktop.ask('post', dock.window, 0x7e, 0, 0);
     await run.look((l) => l.dock.scale === scale, 6000);
     await sleep(500);
     const page = await run.pageOf('desk-dock.html');

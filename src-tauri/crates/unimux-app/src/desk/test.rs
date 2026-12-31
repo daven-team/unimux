@@ -137,7 +137,7 @@ impl Test {
     }
 }
 
-/// `{ hold: { dock?, island? } }`, `{ sky: { monitors?, scale?, top?, mine?, idle? } }` (counts at the next look; `mine`:
+/// `{ hold: { dock?, island? } }`, `{ sky: { monitors?, scale?, top?, mine?, idle? } }` (`mine`:
 /// a window of unimux is in front), `{ pick: row | null }`
 /// (the next menu does not open: this row of it is picked, or none), `{ take: true }`, `{ look: true }`, `{ run: "dock" | "island" | "island-1" | "island-2", script }` and `{ chat: true | false }`.
 pub async fn bridge(
@@ -167,6 +167,7 @@ pub async fn bridge(
         if let Some(process) = sky.get("shell").and_then(Value::as_u64) {
             super::native_win::STAND_IN.store(process as u32, std::sync::atomic::Ordering::Release);
         }
+        ctx.desk.held();
         return Ok(Value::Null);
     }
     if let Some(row) = args.get("pick") {

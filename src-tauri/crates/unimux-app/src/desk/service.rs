@@ -367,6 +367,7 @@ impl DeskService {
     }
 
     #[cfg(all(windows, feature = "test-bridge"))]
+    /// A script changed the views or the desktop.
     pub fn held(&self) {
         self.note(Note::Held);
     }
@@ -967,7 +968,7 @@ mod run {
                 }
                 Note::Told(kind, tale) => self.told(ctx, kind, tale),
                 #[cfg(all(windows, feature = "test-bridge"))]
-                Note::Held => {}
+                Note::Held => self.sky = None,
                 // The round after it asks who uses what.
                 Note::Control | Note::Chat => {}
                 Note::Changed | Note::Agents | Note::ChatState | Note::Stop => {}

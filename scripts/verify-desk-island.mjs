@@ -174,6 +174,8 @@ function reasons(run) {
 
 /** What it says when nobody works and nothing is new. */
 const CALM = 'Nobody is working now';
+/** The number of unread chats stays until they are read in the app, as in its lists. */
+const isCalm = (text) => text === CALM || /^Unread: \d+ \| \d+$/.test(text ?? '');
 /** Inside of the pill, in pixels of a page from the top of the display. */
 const IN_PILL = 14;
 
@@ -313,7 +315,7 @@ async function grows(run) {
   const { island } = await run.desk({ look: true });
   expect(island?.visible && js(island.rect.slice(0, 2)) === js([left, top]), `"Show" leaves the island where it is (${js(island?.rect)})`);
   expect(own(await run.desktop.ask('hit', x, y)), 'and the chat lies in it');
-  expect(await run.desktop.ask('hit', x, top + 11 * before.scale) === before.window, 'with the island itself around it');
+  expect(await run.desktop.ask('hit', x, top + 3 * before.scale) === before.window, 'with the island itself around it');
   await shot(await run.pill(), 'island-grown.png');
   await shot(chat, 'island-chat.png');
   // The place belongs to the program behind again, or to the card of the island.
@@ -382,8 +384,8 @@ async function looked(run) {
     await run.point(false);
     await sleep(1000);
     return run.text();
-  }, (text) => text === CALM, 45000);
-  expect(calm === CALM, `once the answers were seen it is at rest (${js(calm)})`);
+  }, isCalm, 45000);
+  expect(isCalm(calm), `once the answers were seen it is at rest (${js(calm)})`);
 }
 
 async function menu(run) {
@@ -1040,8 +1042,14 @@ const REST = 60000;
 
 /** The budget of the plan: the page and its processes, at work and at rest. */
 async function numbers(run) {
+  // The island alone, and first without it: it is there from the start on.
+  await run.page.evaluate('window.mc.behaviour.set({ dock: { on: false } })');
+  await run.desk({ hold: {} });
+  await run.look((l) => !l.island && !l.dock, 66000);
   await sleep(8000);
   const without = cost(run.app);
+  await run.desk({ hold: null });
+  await run.look((l) => l.island?.visible, 20000);
   // The sound of a notification has a process of its own, which is no part of the island.
   const own = (all) => [...all].filter(([pid, row]) => !without.has(pid) && !row.what.includes('audio')).map(([, row]) => row);
   const sum = (rows, key) => rows.reduce((total, row) => total + row[key], 0);
@@ -1072,7 +1080,8 @@ async function numbers(run) {
   await run.ended(1);
   await run.says('Done');
   await looked(run);
-  await sleep(12000);
+  // The faces stand still two minutes after the last event (`REST_MS` of faceMoves.ts).
+  await sleep(125000);
   await quiet('at rest', 0.1);
   const [width, height] = await run.desktop.ask('come');
   const half = Math.floor(width / 2);
