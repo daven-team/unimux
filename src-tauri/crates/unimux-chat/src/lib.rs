@@ -23,6 +23,7 @@ pub mod handoff;
 pub mod hosts;
 pub mod ids;
 pub mod jsonrpc;
+pub mod made;
 #[cfg(test)]
 mod made_agent_tests;
 pub mod mains;

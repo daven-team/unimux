@@ -157,6 +157,10 @@ pub const CODEX_CONFIG: &str = "Nie udało się odczytać pliku config.toml Code
 pub const STOP_NOT_CONFIRMED: &str =
     "Codex nie potwierdził zatrzymania i może dalej pracować w tle, dopóki działają inne czaty Codex.";
 
+/// In `src/shared/teamMessages.ts`.
+pub const REQUEST_LIMIT: &str =
+    "Agenci wykonali już tyle zadań, ile mogą dla jednej prośby ({n}). Napisz, jeśli mają pracować dalej.";
+
 /// Every key of the chat this module names.
 pub const CHAT_KEYS: &[&str] = &[
     CAP_REACHED,
@@ -245,6 +249,7 @@ mod tests {
             MCP_SERVER_HTTP,
             QUESTION_NOT_OPEN,
             STOP_NOT_CONFIRMED,
+            REQUEST_LIMIT,
         ];
         // A key without a row comes back as it is.
         for key in CHAT_KEYS.iter().copied().chain(others) {

@@ -67,6 +67,9 @@ pub(crate) fn asked_of(card: &OpenApproval) -> Value {
     {
         out[name] = value;
     }
+    if !ask.agents.is_empty() {
+        out["agents"] = json!(ask.agents);
+    }
     out
 }
 

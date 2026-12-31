@@ -220,7 +220,7 @@ pub const CONFIRM_AGENT_SKILLS: &str = "zmienić umiejętności agenta {target}"
 pub const CONFIRM_AGENT_FACE: &str = "zmienić nazwę wyświetlaną lub pierwsze zadania agenta {target}";
 pub const CONFIRM_AGENT_DELETE: &str = "usunąć agenta {target}";
 /// `agents team`: several new agents in one question (always asked, with all of them).
-pub const CONFIRM_AGENT_TEAM: &str = "utworzyć zespół {target}";
+pub const CONFIRM_AGENT_TEAM: &str = "Utworzyć zespół {target}?";
 /// `agents start` that needs the user (always asked, with the prompt); `{launch}` is its provider, model and permission.
 pub const CONFIRM_AGENT_SPAWN: &str = "uruchomić agenta {target} w projekcie {project} ({launch})";
 /// The note to it: why unimux asks. `{reasons}` are some of the four below, in the user's language.

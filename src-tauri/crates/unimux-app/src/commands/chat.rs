@@ -433,8 +433,8 @@ fn register_consents(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
 /// The main chat of an agent, its threads and the agents that work for them.
 fn register_main_chat(r: &mut RouterBuilder, ctx: &Arc<AppContext>) {
     read(r, ctx, "chat:stopHelpers", |chat, call| async move {
-        let thread: ThreadId = call.arg_as(0)?;
-        Ok(chat.stop_helpers(&thread).await)
+        let (thread, only): (ThreadId, Option<ThreadId>) = (call.arg_as(0)?, call.arg_as(1)?);
+        Ok(chat.stop_helpers(&thread, only.as_ref()).await)
     });
     action(r, ctx, "chat:passOn", |chat, call| async move {
         let thread: ThreadId = call.arg_as(0)?;

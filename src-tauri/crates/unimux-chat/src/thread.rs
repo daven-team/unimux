@@ -5,6 +5,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 use unimux_core::usage::TokenCounts;
+use unimux_mcp::apptools::AskedAgent;
 use unimux_providers::ProviderId;
 
 use crate::adapter::{PermissionLevel, UserInput};
@@ -231,6 +232,9 @@ pub struct AppAsk {
     /// The files that would run, with what is in them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<AppAskFile>,
+    /// The new agents it is about, all of them or none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub agents: Vec<AskedAgent>,
     /// The button that refuses has the focus.
     #[serde(default)]
     pub cancel_first: bool,

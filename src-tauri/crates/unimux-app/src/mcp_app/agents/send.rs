@@ -40,7 +40,7 @@ pub(super) fn check_chain(bridge: &AppBridge, caller: &Caller) -> Result<(), OpE
 }
 
 /// The chat behind the caller, read in this process: what it owes and the turn it is in.
-fn thread_of_caller(bridge: &AppBridge, caller: &Caller) -> Option<(Arc<ChatService>, ChatThread)> {
+pub(super) fn thread_of_caller(bridge: &AppBridge, caller: &Caller) -> Option<(Arc<ChatService>, ChatThread)> {
     if caller.kind != CallerKind::Thread {
         return None;
     }
@@ -99,7 +99,7 @@ pub(super) fn too_many(reason: RefuseReason) -> Option<OpError> {
 /// those have a course of their own.
 pub(super) fn owed_to(bridge: &AppBridge, caller: &Caller) -> Option<Owed> {
     let (chat, thread) = thread_of_caller(bridge, caller).filter(|(_, t)| t.automation.is_none() && t.channel_id.is_none())?;
-    let id = uid();
+    let (id, root) = (uid(), chat.request_of(&thread.id));
     Some(Owed {
         // What is asked in one turn is answered in one.
         batch: chat.running_turn(&thread.id).map_or_else(|| id.clone(), |turn| turn.0),
@@ -108,6 +108,7 @@ pub(super) fn owed_to(bridge: &AppBridge, caller: &Caller) -> Option<Owed> {
         chain: thread.talk.chain + 1,
         to: thread.id,
         state: OwedState::Sending,
+        root: Some(root),
     })
 }
 

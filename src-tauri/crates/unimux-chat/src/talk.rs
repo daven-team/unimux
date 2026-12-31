@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::conductor::{cut_text, fenced};
 use crate::event::{FailKind, TurnStatus};
 use crate::ids::{ThreadId, TurnId};
+use crate::made::Made;
 
 /// So many messages of agents may follow one another without a word of the user.
 pub const MAX_CHAIN: u32 = 12;
@@ -37,7 +38,7 @@ pub struct Talk {
     /// The chats it wrote to or that wrote to it, the last one first: the next message to their agent goes there.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub partners: Vec<ThreadId>,
-    /// The turn of the user that all of it goes back to, over any number of agents between.
+    /// The turn of the user that all of it goes back to, over any number of agents between. `None`: the last turn itself.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub root: Option<TalkRoot>,
 }
@@ -86,6 +87,9 @@ pub struct Owed {
     pub at: i64,
     pub chain: u32,
     pub state: OwedState,
+    /// What the user wrote that this goes back to ([`Talk::root`] of the chat that asked). An earlier build did not keep it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub root: Option<TalkRoot>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -110,6 +114,9 @@ pub enum Ending {
         text: String,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         asks_on: bool,
+        /// The files of that turn.
+        #[serde(default, skip_serializing_if = "Made::is_empty")]
+        made: Made,
     },
     Silent,
     Stopped,
@@ -144,10 +151,10 @@ impl Owed {
 
 impl Ending {
     /// What a turn with this end brings the one that asked.
-    pub fn of_turn(status: &TurnStatus, last_text: Option<&str>, asks_on: bool) -> Ending {
+    pub fn of_turn(status: &TurnStatus, last_text: Option<&str>, asks_on: bool, made: &Made) -> Ending {
         match status {
             TurnStatus::Completed => match last_text.map(str::trim).filter(|text| !text.is_empty()) {
-                Some(text) => Ending::Answered { text: cut_text(text, ANSWER_CHARS, usize::MAX), asks_on },
+                Some(text) => Ending::Answered { text: cut_text(text, ANSWER_CHARS, usize::MAX), asks_on, made: made.clone() },
                 None => Ending::Silent,
             },
             TurnStatus::Interrupted => Ending::Stopped,
@@ -225,12 +232,12 @@ pub fn answers_text(answers: &[Answer]) -> String {
 fn answer_text(answer: &Answer) -> String {
     let name = quoted(&answer.name);
     let why = match &answer.how {
-        Ending::Answered { text, asks_on } => {
+        Ending::Answered { text, asks_on, made } => {
             let more = match asks_on {
                 true => ". It asked other agents too, and what they bring does not come to you by itself: ask it again",
                 false => "",
             };
-            return format!("Answer of the agent {name}, {BY_AGENT}{more}:\n{}", fenced(text));
+            return format!("Answer of the agent {name}, {BY_AGENT}{more}:\n{}{}", fenced(text), made.text());
         }
         Ending::Silent => "it ended its turn without a text.".into(),
         Ending::Stopped => "it was stopped.".into(),
@@ -246,10 +253,11 @@ fn answer_text(answer: &Answer) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::made::MadeFile;
 
     fn owed(id: &str) -> Owed {
         let (to, batch) = (ThreadId("a".into()), "a:1".into());
-        Owed { id: id.into(), to, batch, at: 1, chain: 1, state: OwedState::Sending }
+        Owed { id: id.into(), to, batch, at: 1, chain: 1, state: OwedState::Sending, root: None }
     }
 
     #[test]
@@ -274,9 +282,9 @@ mod tests {
         let answer = |id: &str, how| Answer { id: id.into(), from: ThreadId(format!("t{id}")), name: "Bob".into(), how };
         let failed = TurnStatus::Failed { kind: FailKind::Provider, message: "no\nmodel".into(), model_refused: false };
         let text = answers_text(&[
-            answer("1", Ending::of_turn(&TurnStatus::Completed, Some(" Blue. "), true)),
-            answer("2", Ending::of_turn(&TurnStatus::Completed, Some(" "), false)),
-            answer("3", Ending::of_turn(&failed, Some("half"), false)),
+            answer("1", Ending::of_turn(&TurnStatus::Completed, Some(" Blue. "), true, &Made::default())),
+            answer("2", Ending::of_turn(&TurnStatus::Completed, Some(" "), false, &Made::default())),
+            answer("3", Ending::of_turn(&failed, Some("half"), false, &Made::default())),
         ]);
         // `agentTalk.ts` has the same words.
         let raised = answers_text(&[answer("4", Ending::Raised)]);
@@ -309,7 +317,7 @@ mod tests {
             name: name.into(),
             how,
         };
-        let said = |text: &str, asks_on| Ending::Answered { text: text.into(), asks_on };
+        let said = |text: &str, asks_on| Ending::Answered { text: text.into(), asks_on, made: Made::default() };
         let words = "Which colour?\n\n```\ncss\n```";
         let message = message_text(ids[0], "thread:t1", "Ann", true, words);
         assert_eq!(texts["message"], message);
@@ -322,6 +330,17 @@ mod tests {
         assert_eq!(texts["answers"], answers_text(&answers));
         assert_eq!(texts["none"], answers_text(&[answer(1, "Cid", Ending::Failed { why: "no model".into() })]));
         assert_eq!(words_of(&answers_text(&answers)), None);
+        let with = |text: &str, files: &[(&str, bool)], branch: Option<&str>| {
+            let file = |(path, is_deleted): &(&str, bool)| MadeFile { path: path.to_string(), is_deleted: *is_deleted };
+            let made = Made { files: files.iter().map(file).collect(), branch: branch.map(str::to_string), more: 0 };
+            Ending::Answered { text: text.into(), asks_on: false, made }
+        };
+        let made = [
+            answer(0, "Bob", with("Done", &[("out/report.pdf", false), ("src/old.ts", true)], Some("unimux/bob"))),
+            answer(1, "Cid", with("Red", &[("a.ts", false)], None)),
+            answer(2, "Dan", with("Blue", &[], Some("unimux/dan"))),
+        ];
+        assert_eq!(texts["made"], answers_text(&made));
     }
 
     #[test]

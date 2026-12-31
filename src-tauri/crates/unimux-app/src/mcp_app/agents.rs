@@ -51,6 +51,8 @@ use crate::providers::{ProviderService, descriptor_of};
 mod send;
 mod team;
 
+pub use team::RefusedTeams;
+
 const DEFAULT_PROVIDER: &str = "claude";
 const NOTHING: &str = "Give at least one field to change.";
 const NO_PROJECT: &str = "You have no project. Pass projectId.";
@@ -73,7 +75,7 @@ const MAX_STARTER: usize = 160;
 pub(super) const FULL_ACCESS: &str = "Full access can only be given by the user.";
 
 pub async fn run(bridge: Arc<AppBridge>, mut call: AppCall) -> Result<Value, OpError> {
-    if matches!(call.action.as_str(), "create" | "update") && arg(&call, "projectId").is_some_and(|id| !id.is_empty()) {
+    if matches!(call.action.as_str(), "create" | "update" | "team") && arg(&call, "projectId").is_some_and(|id| !id.is_empty()) {
         // The file names the project itself, not "current".
         call.args["projectId"] = json!(project_arg(&bridge, &call).await?.ok_or_else(|| OpError::message(NO_PROJECT))?);
     }
@@ -112,7 +114,8 @@ pub async fn describe(bridge: &AppBridge, call: &AppCall, text: ConfirmText) -> 
         "delete" => named(bridge, &deletable(bridge, agent).await?),
         "team" => {
             team::check(call)?;
-            arg(call, "name").unwrap_or_default().to_string()
+            // The run asks, once it knows that every one of them can be made.
+            return Ok(ConfirmText { target: arg(call, "name").unwrap_or_default().to_string(), asked_by_run: true, ..text });
         }
         "start" => {
             let entry = read(bridge, agent).await?;
@@ -721,8 +724,12 @@ fn refusal(reason: RefuseReason, caps: &SpawnCaps, is_message: bool, to: Option<
         RefuseReason::RateDay => format!("Spawn limit reached: {} per day.", caps.per_day),
         RefuseReason::Paused => "Automation is paused by the user.".into(),
         RefuseReason::FullFromAgent => FULL_ACCESS.into(),
+        RefuseReason::RequestCap => format!(
+            "The agents did {} tasks for the last message of the user, which is the most, so nothing was sent. End your turn and tell the user where things stand; it can go on when they write.",
+            caps.per_request
+        ),
     };
-    let is_start = is_message && to.is_none() && reason != RefuseReason::Paused;
+    let is_start = is_message && to.is_none() && !matches!(reason, RefuseReason::Paused | RefuseReason::RequestCap);
     OpError::message(if is_start { format!("{why} {}", send::WOULD_START) } else { why })
 }
 
@@ -885,14 +892,36 @@ async fn wanted(bridge: &AppBridge, caller: &Caller, order: &Order<'_>, project:
         let decide = if order.is_message { decide_first_message } else { decide };
         decide(&request, &live_counts(bridge, project).await?, &caps, paused)
     };
+    let is_done = || {
+        let chat = send::thread_of_caller(bridge, caller);
+        chat.is_some_and(|(chat, thread)| chat.is_request_done(&thread.id, caps.per_request))
+    };
+    let decided = match decided {
+        refused @ CapDecision::Refuse(_) => refused,
+        _ if is_done() => CapDecision::Refuse(RefuseReason::RequestCap),
+        decided => decided,
+    };
     Ok(Wanted { to, launch, caps, decided })
+}
+
+/// Where the agent of the call works: in the project named, else in the one its file names while that is there, else in the
+/// caller's.
+async fn work_project(bridge: &AppBridge, call: &AppCall) -> Result<Option<String>, OpError> {
+    if arg(call, "projectId").is_none_or(str::is_empty)
+        && let Ok(entry) = read(bridge, arg(call, "agentRef").unwrap_or_default()).await
+        && let Some(home) = entry.def.unimux.and_then(|u| u.project)
+        && project_of(&bridge.state(), &home).is_some()
+    {
+        return Ok(Some(home));
+    }
+    project_arg(bridge, call).await
 }
 
 /// [`wanted`] for a call that did not come to its limits yet.
 async fn wanted_by(bridge: &AppBridge, call: &AppCall, paused: bool) -> Result<(Caller, String, Wanted), OpError> {
     let order = Order::of(call)?;
     let caller = caller_of(bridge, &call.cell).await.ok_or_else(|| OpError::message(GONE))?;
-    let project = project_arg(bridge, call).await?.ok_or_else(|| OpError::message(NO_PROJECT))?;
+    let project = work_project(bridge, call).await?.ok_or_else(|| OpError::message(NO_PROJECT))?;
     let wanted = wanted(bridge, &caller, &order, &project, paused).await?;
     Ok((caller, project, wanted))
 }
@@ -937,7 +966,7 @@ fn word_of(reason: RefuseReason) -> String {
 /// The user keeps the pause, so this start does not come to its limits: Activity has it like every refused one.
 pub async fn log_held(bridge: &AppBridge, call: &AppCall) {
     let agent = arg(call, "agentRef").unwrap_or_default();
-    let (Some(caller), Ok(Some(project))) = (caller_of(bridge, &call.cell).await, project_arg(bridge, call).await) else {
+    let (Some(caller), Ok(Some(project))) = (caller_of(bridge, &call.cell).await, work_project(bridge, call).await) else {
         return;
     };
     let Ok(launch) = launch_of(bridge, agent, Some(caller.permission)).await else { return };
@@ -948,7 +977,7 @@ pub async fn log_held(bridge: &AppBridge, call: &AppCall) {
 async fn order_work(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError> {
     let order = Order::of(call)?;
     let caller = caller_of(bridge, &call.cell).await.ok_or_else(|| OpError::message(GONE))?;
-    let project = project_arg(bridge, call).await?.ok_or_else(|| OpError::message(NO_PROJECT))?;
+    let project = work_project(bridge, call).await?.ok_or_else(|| OpError::message(NO_PROJECT))?;
     // What the user agreed to.
     let mut allowed: Option<(Launch, Vec<ConfirmReason>)> = None;
     loop {
@@ -968,6 +997,11 @@ async fn order_work(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError
         match decided {
             CapDecision::Refuse(reason) => {
                 log(SpawnOutcome::Refused(&word_of(reason))).await;
+                if reason == RefuseReason::RequestCap
+                    && let Some((chat, thread)) = send::thread_of_caller(bridge, &caller)
+                {
+                    chat.tell_request_done(&thread.id, caps.per_request);
+                }
                 return Err(refusal(reason, &caps, order.is_message, to.as_ref()));
             }
             CapDecision::Confirm(reasons) if !reasons.iter().all(agreed) => {
@@ -1003,6 +1037,9 @@ async fn order_work(bridge: &AppBridge, call: &AppCall) -> Result<Value, OpError
                     log(SpawnOutcome::Refused("folderUntrusted")).await;
                 }
                 let done = done?;
+                if let Some((chat, thread)) = send::thread_of_caller(bridge, &caller) {
+                    chat.count_order(&thread.id);
+                }
                 // Nothing started for a message to a chat that is there; the entry of the call says that one went out.
                 if to.is_none() {
                     log(SpawnOutcome::Started).await;

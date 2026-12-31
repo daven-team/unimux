@@ -5,6 +5,7 @@ use super::*;
 use crate::adapter::PermissionLevel::{Ask, Auto};
 use crate::adapter::{AdapterCaps, ChatErrorCode};
 use crate::event::{FailKind, TurnStatus};
+use crate::made::Made;
 use crate::talk::{Answer, answers_text, message_text};
 use crate::testing::{Harness, ScriptStep, agent_message_local, harness, input, pid};
 use crate::thread::{SpawnInfo, StartThreadRequest};
@@ -17,7 +18,7 @@ fn says(text: &str) -> ScriptStep {
 }
 
 fn owed(id: &str, to: &ThreadId, batch: &str) -> Owed {
-    Owed { id: id.into(), to: to.clone(), batch: batch.into(), at: 1, chain: 3, state: OwedState::Sending }
+    Owed { id: id.into(), to: to.clone(), batch: batch.into(), at: 1, chain: 3, state: OwedState::Sending, root: None }
 }
 
 async fn ask(h: &Harness, asked: &ThreadId, by: &ThreadId, id: &str) {
@@ -39,7 +40,7 @@ fn due(h: &ChatService) -> Vec<(ThreadId, Vec<(String, Ending)>)> {
 }
 
 fn answered(text: &str) -> Ending {
-    Ending::Answered { text: text.into(), asks_on: false }
+    Ending::Answered { text: text.into(), asks_on: false, made: Made::default() }
 }
 
 fn states(h: &Harness, thread: &ThreadId) -> Vec<OwedState> {
@@ -409,7 +410,7 @@ async fn a_turn_that_asked_an_agent_that_was_quick_says_that_there_is_more_and_i
     h.factory.release_hold(DONE);
     h.settle().await;
     let all = due(&h.svc);
-    let how = Ending::Answered { text: "I asked Cid".into(), asks_on: true };
+    let how = Ending::Answered { text: "I asked Cid".into(), asks_on: true, made: Made::default() };
     assert!(all.contains(&(a.clone(), vec![("m1".into(), how)])), "{all:?}");
     assert!(all.contains(&(b, vec![("m2".into(), answered("Red"))])), "{all:?}");
 

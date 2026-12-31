@@ -76,7 +76,7 @@ use crate::wire::{Coalescer, WireSink};
 mod files;
 mod marks;
 mod removal;
-mod requests;
+pub mod requests;
 mod threads;
 mod waiting;
 
@@ -346,6 +346,8 @@ pub(crate) struct Shared {
     /// The level of the thread that a message of another agent was let through for, by the id of the message. The queue on disk
     /// has it too.
     pub agreed: Mutex<HashMap<String, PermissionLevel>>,
+    /// What agents did for each word of the user.
+    pub(crate) requests: Mutex<requests::Requests>,
     /// The turn that runs in each thread.
     pub turns: Mutex<HashMap<ThreadId, TurnId>>,
     /// The open steps of each running turn.
@@ -364,7 +366,9 @@ struct Starting {
     /// See [`is_scheduled`].
     scheduled: bool,
     project_id: String,
-    /// The user stopped all agents meanwhile: it must not start.
+    /// The chat whose agent starts it.
+    by: Option<ThreadId>,
+    /// The user stopped it meanwhile, or all agents: it must not start.
     stopped: bool,
     /// Its title and who starts it, when [`ChatService::starting`] tells about it.
     shown: Option<(String, Option<AutomationOrigin>)>,
@@ -409,6 +413,11 @@ impl StartPlace<'_> {
     fn show(&self, title: String, automation: Option<AutomationOrigin>) {
         let shown = (title, automation);
         self.shared.starting.lock().iter_mut().filter(|s| s.place == self.place).for_each(|s| s.shown = Some(shown.clone()));
+    }
+
+    /// The agent of `by` starts the thread, so it goes with the agents of that chat.
+    fn belongs_to(&self, by: Option<ThreadId>) {
+        self.shared.starting.lock().iter_mut().filter(|s| s.place == self.place).for_each(|s| s.by = by.clone());
     }
 
     /// `Err` once the user stopped all agents or removed the project.
@@ -534,6 +543,7 @@ impl Shared {
             by_agent,
             scheduled,
             project_id,
+            by: None,
             stopped: false,
             shown: None,
         });
@@ -1538,6 +1548,7 @@ impl ChatService {
                 models: ModelBook::default(),
                 watches_resumes: Mutex::default(),
                 agreed: Mutex::default(),
+                requests: Mutex::default(),
                 turns: Mutex::default(),
                 steps: Mutex::default(),
                 answers_changed: Arc::default(),
@@ -1646,6 +1657,7 @@ impl ChatService {
         let title = req.title.as_deref().map(str::trim).filter(|title| !title.is_empty()).map(str::to_string);
         let title = title.or_else(|| req.initial_message.as_ref().map(|message| title_from_message(&message.text)));
         place.show(title.unwrap_or_default(), req.automation.clone());
+        place.belongs_to(req.spawn.as_ref().and_then(|by| by.by_thread_id.clone()).map(ThreadId));
         let made_in = req.worktree.then(|| root.clone());
         // A thread started in the worktree of another one shares it, like a branch does.
         let shared = |t: ChatThread| t.worktree.filter(|w| Path::new(&w.path) == root);
@@ -1761,7 +1773,7 @@ impl ChatService {
             }
             // From here on its session is live and `stop_agent_started` finds it there.
             if let Err(stopped) = place.check() {
-                let _ = self.ask(&id, |reply| Cmd::StopByUser { starting: false, reply }).await;
+                let _ = self.ask(&id, |reply| Cmd::StopByUser { starting: false, is_told: false, reply }).await;
                 if self.shared.index.get(&id).is_some_and(|t| t.worktree_due.is_some()) {
                     // Nothing began, and nobody waits for what Git still makes.
                     self.undo_start(&thread, made_in.as_deref()).await;
@@ -2798,7 +2810,8 @@ impl ChatService {
         }
         targets.iter().for_each(|t| self.shared.notify(|observer| observer.stop_ordered(&t.id)));
         // Together: while one session takes its time to stop, no other goes on and starts more agents.
-        let stops = targets.iter().map(|t| self.ask(&t.id, |reply| Cmd::StopByUser { starting: false, reply }).boxed());
+        let stops =
+            targets.iter().map(|t| self.ask(&t.id, |reply| Cmd::StopByUser { starting: false, is_told: false, reply }).boxed());
         let ends = own.iter().map(|id| self.ask(id, |reply| Cmd::StopForAgents { reply }).boxed());
         let stopped = futures::future::join_all(stops.chain(ends)).await;
         let stopped = stopped.into_iter().filter(|stopped| matches!(stopped, Ok(true))).count();
