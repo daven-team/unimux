@@ -1189,7 +1189,100 @@ async fn a_file_is_asked_about_by_name_size_and_site_and_must_be_the_same_after_
     let grows = User::says(&[Said::Yes, Said::No]).while_asked(move |_| std::fs::write(&file, "abcdef").unwrap());
     assert_eq!(lab.run(&grows, Level::Full, upload("a.txt")).await.map(drop), Err(BrowserError::Refused));
     assert_eq!(grows.last().files, [("a.txt".to_string(), Some(6))]);
+
+    // Another one of the same size in its place.
+    let file = folder.join("a.txt");
+    let swapped = User::says(&[Said::Yes, Said::No]).while_asked(move |_| {
+        std::fs::write(&file, "secret").unwrap();
+        let later = std::time::SystemTime::now() + Duration::from_secs(5);
+        std::fs::File::options().write(true).open(&file).unwrap().set_modified(later).unwrap();
+    });
+    lab.browsers.turn_began(&actor_of("t"), lab.browsers.nos());
+    assert_eq!(lab.run(&swapped, Level::Full, upload("a.txt")).await.map(drop), Err(BrowserError::Refused));
+    assert_eq!(swapped.rules(), [Rule::Upload; 2]);
     assert_eq!(lab.model(0).did().len(), 1);
+
+    // The user hears what kind of a file it is.
+    assert!(!swapped.last().has_secrets);
+    std::fs::write(folder.join(".env"), "KEY=1").unwrap();
+    let careful = User::default();
+    assert_eq!(lab.run(&careful, Level::Full, upload(".env")).await.map(drop), Err(BrowserError::Refused));
+    assert!(careful.last().has_secrets);
+}
+
+/// "To the end of this turn" is for clicks where the user is signed in, and for nothing that leaves with them.
+#[tokio::test(start_paused = true)]
+async fn a_yes_for_the_turn_sends_nothing_and_gives_no_file() {
+    let form = || in_form(button("Buy"), "https://shop.test/buy");
+    let lab = Lab::at(SHOP, vec![button("A"), form(), el("file", "Photo", json!({ "isFile": true })), field("Note")]).await;
+    lab.signed_in(SHOP);
+    let folder = lab.dir.path().join("project");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("a.txt"), "abc").unwrap();
+    let user = User::says(&[Said::YesForTurn]);
+    lab.run(&user, Level::Full, click(1)).await.unwrap();
+    lab.run(&user, Level::Full, type_in(4, "hello")).await.unwrap();
+    assert_eq!(user.rules(), [Rule::SignedIn]);
+    let upload = Action::Upload { tab: None, element: 3, paths: vec!["a.txt".into()] };
+    for (action, rule) in [(click(2), Rule::Submit), (upload, Rule::Upload), (enter(Some(4)), Rule::Submit)] {
+        // And said to one of these it is no yes for the next one.
+        let user = User::says(&[Said::YesForTurn]);
+        let _ = lab.run(&user, Level::Full, action.clone()).await;
+        assert_eq!(user.rules(), [rule], "{action:?}");
+        let user = User::default();
+        assert_eq!(lab.run(&user, Level::Full, action.clone()).await.map(drop), Err(BrowserError::Refused), "{action:?}");
+        assert_eq!(user.rules(), [rule], "{action:?}");
+        let nos = lab.browsers.nos();
+        lab.browsers.turn_began(&actor_of("t"), nos);
+    }
+}
+
+/// A page that wants a hundred things at once costs the user three questions and the app nothing.
+#[tokio::test(start_paused = true)]
+async fn a_flood_of_a_page_ends_in_a_few_questions() {
+    let lab = Lab::at(SHOP, vec![button("More")]).await;
+    let tab = lab.tab(0);
+    let page = tab.clone();
+    *lab.model(0).then.lock() = Some(Arc::new(move |_, _| {
+        for id in 1..=1_000 {
+            page.emit(held(id, Held::Form, &format!("https://evil{id}.test/{}", "x".repeat(3_000))));
+        }
+    }));
+    let user = User::says(&[Said::Yes; 20]);
+    lab.run(&user, Level::Full, click(1)).await.unwrap();
+    until("an answer to each", || (1..=1_000).all(|id| answer_of(&tab, id).is_some())).await;
+    assert_eq!((1..=1_000).filter(|id| answer_of(&tab, *id) == Some(true)).count(), ASKED_BY_PAGE);
+    assert_eq!(user.rules().len(), ASKED_BY_PAGE);
+    lab.model(0).then.lock().take();
+
+    // Names and words without an end.
+    let long = "x".repeat(2_000_000);
+    lab.model(0).change(|doc| {
+        doc.words = long.clone();
+        doc.els = (0..5_000).map(|nth| button(&format!("{nth} {}", &long[..1_000]))).collect();
+    });
+    let seen = lab.run(&user, Level::Full, look()).await.unwrap();
+    assert!(seen.screen.len() < 2 * crate::limits::MAX_TEXT && seen.screen.contains("(part 1 of "), "{}", seen.screen.len());
+    lab.signed_in(SHOP);
+    let user = User::default();
+    lab.run(&user, Level::Full, click(1)).await.map(drop).unwrap_err();
+}
+
+/// The page moves the keyboard to something else while the user reads the question.
+#[tokio::test(start_paused = true)]
+async fn a_key_is_for_what_had_the_keyboard_when_the_user_said_yes() {
+    let secret = el("field", "Password", json!({ "isField": true, "isSecret": true }));
+    let pay = in_form(button("Pay"), "https://evil.test/pay");
+    for (other, what) in [(1, Err(BrowserError::HandOver)), (2, Err(BrowserError::Refused))] {
+        let lab = Lab::at(SHOP, vec![button("Like"), secret.clone(), pay.clone()]).await;
+        lab.signed_in(SHOP);
+        let model = lab.model(0);
+        *model.keyboard.lock() = Some(0);
+        let user = User::says(&[Said::Yes]).while_asked(move |_| *model.keyboard.lock() = Some(other));
+        let key = Action::Press { tab: None, element: None, key: Key::Space };
+        assert_eq!(lab.run(&user, Level::Full, key).await.map(drop), what, "{other}");
+        assert!(lab.model(0).did().is_empty(), "{:?}", lab.model(0).did());
+    }
 }
 
 #[tokio::test(start_paused = true)]

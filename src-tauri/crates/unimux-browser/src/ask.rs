@@ -42,6 +42,8 @@ pub struct Question {
     pub typed: Vec<(String, String)>,
     /// The files, with their size when it is known.
     pub files: Vec<(String, Option<u64>)>,
+    /// Passwords or keys may be in one of them ([`crate::files::may_hold_secrets`]).
+    pub has_secrets: bool,
     /// It does not hold everything that the act does. Then nobody is asked and nothing is done
     /// ([`crate::BrowserError::TooLong`]).
     pub is_cut: bool,
@@ -62,6 +64,7 @@ impl Question {
             is_signed_in: false,
             typed: Vec::new(),
             files: Vec::new(),
+            has_secrets: false,
             is_cut: false,
         }
     }

@@ -140,7 +140,15 @@ pub fn text_of(parts: &[Part], find: Option<&str>, page: u32) -> Seen {
 
     let mut pages: Vec<Seen> = vec![Seen::default()];
     let (mut size, mut count) = (0, 0);
-    for (told, element) in lines {
+    // One paragraph may be longer than a part.
+    let parted = lines.into_iter().flat_map(|(told, element)| {
+        if element.is_some() || told.len() <= MAX_TEXT {
+            return vec![(told, element)];
+        }
+        let all: Vec<char> = told.chars().collect();
+        all.chunks(MAX_TEXT - 1).map(|part| (part.iter().collect(), None)).collect()
+    });
+    for (told, element) in parted {
         let length = told.chars().count() + 1;
         if count > 0 && (size + length > MAX_TEXT || count >= MAX_ELEMENTS) {
             pages.push(Seen::default());

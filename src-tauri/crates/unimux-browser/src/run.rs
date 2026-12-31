@@ -22,11 +22,11 @@ use url::Url;
 use crate::act::{Area, Done, click, picture, press};
 use crate::action::{Action, Direction, Key, Move, Reason, address_of};
 use crate::ask::{Actor, Ask, Question, Said};
-use crate::browsers::{site_of, Browsers, Chat, has_crashed, history, thread_of, why};
+use crate::browsers::{Browsers, Chat, has_crashed, history, site_of, thread_of, why};
 use crate::elements::Element;
 use crate::engine::Held;
 use crate::error::BrowserError;
-use crate::files::{Files, Found, free_place, safe_name};
+use crate::files::{Files, Found, free_place, may_hold_secrets, safe_name};
 use crate::limits::{
     ASKED_BY_PAGE, FILE_AT_MOST, MAX_ASKED, MAX_DOWNLOAD, MAX_FRAMES, MAX_NAME, MAX_SCREENS, MAX_SHOWN, USER_HAS_IT,
 };
@@ -1443,6 +1443,7 @@ impl Browsers {
                     let mut question = Question::new(rule, target.here.clone(), run.call.action.kind());
                     question.page = Some(target.page.clone()).filter(|page| *page != target.here);
                     question.files = now.1.iter().map(|file| (file.shown.clone(), Some(file.size))).collect();
+                    question.has_secrets = now.1.iter().any(|file| may_hold_secrets(file.shown.as_ref()));
                     self.consent(run, &names.join("|"), question).await?;
                 }
                 Need::Free => {}

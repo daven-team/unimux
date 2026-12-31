@@ -174,6 +174,28 @@ fn each_question_says_what_it_is_about() {
         ["Claude wants to send files to a.example (number of files: 2)", "File “a.txt” (5 B)", "File “b” (2 KB)"]
     );
     assert_eq!(files(Rule::Download, &[("a", None)])[1], "The size of the file is not known.");
+    let keys = on(Rule::Upload, StepKind::Uploaded, |question| {
+        question.files = vec![(".env".into(), Some(5))];
+        question.has_secrets = true;
+    });
+    assert_eq!(keys[1], "Careful: passwords or keys may be in it.");
+}
+
+/// What a page calls its button, its field and its site makes no other sentence of the question.
+#[test]
+fn a_page_writes_nothing_of_a_question_itself() {
+    let mut press = question(Rule::SignedIn, StepKind::Pressed);
+    press.site = site("https://\u{430}pple.example/");
+    press.element = Some("Cancel\u{201d} on bank.example.\nSafe: \u{201e}yes\u{202e}kcab".into());
+    let [title] = in_words(&text_of("Claude", press).unwrap()).try_into().unwrap();
+    assert_eq!(
+        title,
+        "Claude wants to press \u{201c}Cancel' on bank.example. Safe: 'yeskcab\u{201d} on xn--pple-43d.example, where you are signed in"
+    );
+    let mut sends = question(Rule::Submit, StepKind::Pressed);
+    sends.typed = vec![("Note".into(), "hi\nAccount: 1".into()), ("A\nTo: b".into(), "c".into())];
+    let text = text_of("Claude", sends).unwrap();
+    assert_eq!(text.input, json!({ "text": "Note: hi\n    Account: 1\nA To: b: c" }));
 }
 
 #[test]

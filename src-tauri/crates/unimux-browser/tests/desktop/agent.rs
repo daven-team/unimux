@@ -25,6 +25,8 @@ pub const ALL: &[(&str, Check)] = &[
     ("passwords_codes_and_cards_are_never_typed_and_never_told", |stage| {
         Box::pin(passwords_codes_and_cards_are_never_typed_and_never_told(stage))
     }),
+    ("each_field_for_a_code_is_only_for_the_user", |stage| Box::pin(each_field_for_a_code_is_only_for_the_user(stage))),
+    ("a_page_without_an_end_is_read_in_parts", |stage| Box::pin(a_page_without_an_end_is_read_in_parts(stage))),
     ("a_button_that_became_another_one_is_not_pressed", |stage| Box::pin(a_button_that_became_another_one_is_not_pressed(stage))),
     ("a_button_under_something_else_is_not_pressed", |stage| Box::pin(a_button_under_something_else_is_not_pressed(stage))),
     ("what_a_page_says_stays_the_words_of_a_page", |stage| Box::pin(what_a_page_says_stays_the_words_of_a_page(stage))),
@@ -274,6 +276,37 @@ async fn passwords_codes_and_cards_are_never_typed_and_never_told(stage: Stage) 
     let picture = chat.run(Action::Picture { tab: None, element: None, whole: false }).await;
     assert!(picture.as_ref().is_ok_and(|it| it.jpeg.is_some()), "{:?}", picture.err());
     assert!(chat.own.web.sent_to("/login").is_empty());
+    chat.end().await;
+}
+
+/// `/many` of the bank: what begins with A or B is for the user, C is for the agent too.
+async fn each_field_for_a_code_is_only_for_the_user(stage: Stage) {
+    let chat = Chat::new(&stage, Level::Full, Said::Yes);
+    let screen = chat.open("http://bank.test/many").await.screen;
+    let mut wrong = Vec::new();
+    for (letter, count, is_secret) in [("A", 9, true), ("B", 7, true), ("C", 7, false)] {
+        for nth in 1..=count {
+            let name = format!("{letter}{nth}");
+            let line = screen.lines().find(|line| line.starts_with('[') && line.contains(&name));
+            if line.is_none_or(|line| line.contains("only the user") != is_secret) {
+                wrong.push(format!("{name}: {line:?}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}\n{screen}");
+    chat.end().await;
+}
+
+async fn a_page_without_an_end_is_read_in_parts(stage: Stage) {
+    let chat = Chat::new(&stage, Level::Full, Said::Yes);
+    chat.open("http://shop.test/swap").await;
+    let grows =
+        "document.body.innerHTML = '<button>' + 'x'.repeat(10000000) + '</button>' + '<button>More</button>'.repeat(100000); 1";
+    chat.in_page(grows).await;
+    let began = Instant::now();
+    let screen = chat.look().await;
+    assert!(screen.len() < 40_000 && screen.contains("More"), "{}", screen.len());
+    assert!(began.elapsed() < Duration::from_secs(8), "{:?}", began.elapsed());
     chat.end().await;
 }
 

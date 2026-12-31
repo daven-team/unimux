@@ -131,7 +131,9 @@
   const OWN = new Set(['a', 'button', 'input', 'select', 'textarea', 'label', 'summary']);
 
   const TOKENS = /(^|\s)(current-password|new-password|one-time-code|cc-[a-z-]+)(\s|$)/i;
-  const NAMES = /pass ?(word|wd|code|phrase)|\bpwd\b|\bpin\b|\bcvv2?\b|\bcvc2?\b|\bcsc\b|\botp\b|\b[2m]fa\b|\btotp\b|one ?time|security ?code|verif\w* ?code|auth\w* ?code|card ?(number|num|no)\b|cc ?(number|num|exp)\b|credit ?card|seed ?phrase|recovery ?(key|code|phrase)|secret ?key|hasł|haseł|\bkod(u)? (z )?(sms|weryf|jednoraz|zabezp|aplikac)|numer karty|passwor|kennwort|sicherheitscode|kartennummer|contraseñ|código de (verif|segur)|mot de passe|code de (vérif|sécur)|senha|palavra ?passe/i;
+  const NAMES = /pass ?(word|wd|code|phrase)|\bpwd\b|\bpin\b|\bcvv2?\b|\bcvc2?\b|\bcsc\b|\botp\b|\b[2m]fa\b|\btotp\b|one ?time|security ?code|verif\w* ?code|auth\w* ?code|card ?(number|num|no)\b|cc ?(number|num|exp)\b|credit ?card|seed ?phrase|recovery ?(key|code|phrase)|secret ?key|hasł|haseł|\bkod(u)? (z )?(sms|weryf|jednoraz|zabezp|aplikac)|numer karty|passwor|kennwort|sicherheitscode|kartennummer|contraseñ|código de (verif|segur)|mot de passe|code de (vérif|sécur)|senha|palavra ?passe|\d.?digit code|\bsms\b|\btan\b|\bdigit ?\d|\d(st|nd|rd|th) digit|cyfra ?\d|ziffer ?\d|dígito ?\d|chiffre ?\d|kod (potwierdz|autoryz|dostęp)|(bestätigungs|zugangs|einmal)code|código de (acc?es|confirm)|code (d.accès|de confirm)/i;
+  /** The whole name of a field, and no word of whose code it is. */
+  const CODE = /^((the|enter|your|twój|wpisz) )*(code|kod|código|codigo)$/i;
   const words = (text) => tidy(text).replace(/([a-ząćęłńóśźż])([A-Z])/g, '$1 $2').replace(/[_\-.:[\]]+/g, ' ');
   const labelsOf = (el) => {
     const labels = read(el, 'labels');
@@ -145,6 +147,7 @@
     const find = read(root, 'getElementById');
     return tidy(tidy(ids).split(' ').filter(Boolean).slice(0, 5).map((id) => find?.call(root, id)).filter(Boolean).map((one) => read(one, 'innerText') ?? read(one, 'textContent')).join(' '));
   };
+  const isNumeric = (el) => ['numeric', 'decimal'].includes(attribute(el, 'inputmode')) || ['tel', 'number'].includes(typeOf(el)) || /^[4-8]$/.test(attribute(el, 'maxlength') ?? '');
   /** A password, a code or a card, by what the page says of the field now or ever said. */
   function isSecret(el) {
     if (secrets.has(el)) return true;
@@ -155,7 +158,7 @@
     const described = ['name', 'id', 'placeholder', 'aria-label', 'title', 'data-testid'].map((one) => words(attribute(el, one)));
     const isOne = type === 'password' || TOKENS.test(attribute(el, 'autocomplete') ?? '')
       || !['none', '', undefined].includes(getComputedStyle(el).webkitTextSecurity)
-      || [...described, words(labelsOf(el)), words(byIds(el, attribute(el, 'aria-labelledby')))].some((text) => NAMES.test(text))
+      || [...described, words(labelsOf(el)), words(byIds(el, attribute(el, 'aria-labelledby')))].some((text) => NAMES.test(text) || CODE.test(text) && isNumeric(el))
       || isDigitOfCode(el);
     if (isOne) secrets.add(el);
     return isOne;

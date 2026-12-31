@@ -1,6 +1,7 @@
 //! Which files an agent may give to a page (rule C4), and what a page may call a file it gives.
 
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
+use std::time::SystemTime;
 
 use crate::error::BrowserError;
 use crate::limits::MAX_UPLOAD;
@@ -23,6 +24,8 @@ pub struct Found {
     /// As the user reads it.
     pub shown: String,
     pub size: u64,
+    /// Another file under the same name was written at another time.
+    pub changed: Option<SystemTime>,
 }
 
 impl Files {
@@ -49,8 +52,33 @@ impl Files {
         if about.len() > MAX_UPLOAD {
             return Err(wrong(&format!("it is too large, at most {} MB can be sent", MAX_UPLOAD / 1024 / 1024)));
         }
-        Ok(Found { path: plain(real), shown: shown.to_string_lossy().into_owned(), size: about.len() })
+        Ok(Found {
+            path: plain(real),
+            shown: shown.to_string_lossy().into_owned(),
+            size: about.len(),
+            changed: about.modified().ok(),
+        })
     }
+}
+
+/// Folders that programs keep their keys and sign-ins in.
+const KEEP_KEYS: &[&str] = &[".git", ".ssh", ".aws", ".azure", ".gnupg", ".kube", ".docker", ".claude", ".codex"];
+const KEY_FILES: &[&str] = &[".npmrc", ".netrc", "_netrc", ".pypirc", ".pgpass", ".htpasswd", ".git-credentials"];
+const KEY_ENDS: &[&str] = &["pem", "key", "pfx", "p12", "jks", "keystore", "kdbx", "ppk", "tfstate"];
+
+/// By its name: passwords or keys may be in it, and a project has such files next to the harmless ones.
+pub fn may_hold_secrets(path: &Path) -> bool {
+    let of = |part: Component<'_>| part.as_os_str().to_string_lossy().to_lowercase();
+    let Some(file) = path.components().next_back().map(of) else { return false };
+    // `key.pem::$DATA` is the same file.
+    let file = file.split(':').next().unwrap_or_default();
+    let is_example = ["example", "sample", "template"].iter().any(|word| file.ends_with(word));
+    path.components().any(|part| KEEP_KEYS.contains(&of(part).as_str()))
+        || KEY_FILES.contains(&file)
+        || file.starts_with(".env") && !is_example
+        || file.starts_with("id_") && !file.contains('.')
+        || ["secret", "credential", "password"].iter().any(|word| file.contains(word))
+        || file.rsplit_once('.').is_some_and(|(_, end)| KEY_ENDS.contains(&end))
 }
 
 /// Without the `\\?\` that Windows puts before a real path: the browser does not take it.
@@ -139,6 +167,28 @@ mod tests {
             let made = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(&link).arg(&outside).output().unwrap();
             assert!(made.status.success() && link.join("key.pem").exists());
             assert!(files.find(Path::new("junction/key.pem")).is_err());
+        }
+    }
+
+    #[test]
+    fn a_file_with_keys_is_known_by_its_name() {
+        for yes in [
+            ".env",
+            "app/.env.local",
+            ".git/config",
+            ".GIT/config",
+            "certs/key.pem",
+            "key.pem::$DATA",
+            ".npmrc",
+            "keys/id_ed25519",
+            "my-secrets.json",
+            "google-credentials.json",
+            "home/.aws/config",
+        ] {
+            assert!(may_hold_secrets(Path::new(yes)), "{yes}");
+        }
+        for no in [".env.example", ".gitignore", "docs/keyboard.md", "id_card.png", "env.ts", "github/config", "photo.jpg", ""] {
+            assert!(!may_hold_secrets(Path::new(no)), "{no}");
         }
     }
 

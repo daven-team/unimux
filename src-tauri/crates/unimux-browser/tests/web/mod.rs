@@ -43,6 +43,7 @@ const PAGES: &[(&str, &str, &str)] = &[
     (SHOP, "/results", "<!doctype html><title>Results</title><h1>Results</h1>"),
     (SHOP, "/ordered", "<!doctype html><title>Ordered</title><h1>Thank you for your order</h1>"),
     (BANK, "/", include_str!("pages/bank.html")),
+    (BANK, "/many", include_str!("pages/secrets.html")),
     (BANK, "/account", "<!doctype html><title>Account</title><h1>Your account</h1><button>Send money</button>"),
     (EVIL, "/attack", include_str!("pages/attack.html")),
     (EVIL, "/writes", include_str!("pages/writes.html")),

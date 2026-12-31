@@ -3262,6 +3262,7 @@
 "Te same dane trafią też na: {text}":["The same data also goes to: {text}","Dieselben Daten gehen auch an: {text}","Los mismos datos irán también a: {text}","Les mêmes données iront aussi à : {text}","Os mesmos dados vão também para: {text}"],
 "Plik „{file}” ({size})":["File “{file}” ({size})","Datei „{file}“ ({size})","Archivo «{file}» ({size})","Fichier « {file} » ({size})","Ficheiro «{file}» ({size})"],
 "Rozmiar pliku nie jest znany.":["The size of the file is not known.","Die Größe der Datei ist nicht bekannt.","No se conoce el tamaño del archivo.","La taille du fichier n’est pas connue.","O tamanho do ficheiro não é conhecido."],
+"Uwaga: mogą tu być hasła lub klucze.":["Careful: passwords or keys may be in it.","Achtung: Darin können Passwörter oder Schlüssel stehen.","Atención: puede contener contraseñas o claves.","Attention : il peut contenir des mots de passe ou des clés.","Atenção: pode conter palavras-passe ou chaves."],
 "Rozmiar pliku: {size}":["File size: {size}","Dateigröße: {size}","Tamaño del archivo: {size}","Taille du fichier : {size}","Tamanho do ficheiro: {size}"],
 "Pokaż schematy systemowe":["Show system schemas","Systemschemas anzeigen","Mostrar esquemas del sistema","Afficher les schémas système","Mostrar esquemas do sistema"],
 "Nie udało się wczytać":["Could not load","Laden fehlgeschlagen","No se pudo cargar","Chargement impossible","Não foi possível carregar"],

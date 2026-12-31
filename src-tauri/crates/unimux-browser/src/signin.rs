@@ -13,20 +13,73 @@ const ON_ITS_WAY: Duration = Duration::from_secs(10);
 
 /// Whole words. In the languages of the app.
 const WORDS: &[&str] = &[
-    "auth", "authorize", "authorise", "authorization", "sso", "saml", "idp", "oidc", "openid", "adfs", "cas", "logon", "qr", "qrcode",
-    "verify", "verification", "mfa", "2fa", "otp", "totp", "2sv", // en
-    "logowanie", "logowania", "zaloguj", "weryfikacja", "weryfikuj", "zweryfikuj", // pl
-    "anmelden", "anmeldung", "einloggen", "verifizieren", "verifizierung", "bestatigen", // de
-    "acceder", "acceso", "ingresar", "verificar", "verificacion", "identificarse", "identificate", // es
-    "connexion", "connecter", "seconnecter", "verifier", "verification", "identifier", "identification", // fr
-    "entrar", "verificacao", // pt
+    "auth",
+    "authorize",
+    "authorise",
+    "authorization",
+    "sso",
+    "saml",
+    "idp",
+    "oidc",
+    "openid",
+    "adfs",
+    "cas",
+    "logon",
+    "qr",
+    "qrcode",
+    "verify",
+    "verification",
+    "mfa",
+    "2fa",
+    "otp",
+    "totp",
+    "2sv", // en
+    "logowanie",
+    "logowania",
+    "zaloguj",
+    "weryfikacja",
+    "weryfikuj",
+    "zweryfikuj", // pl
+    "anmelden",
+    "anmeldung",
+    "einloggen",
+    "verifizieren",
+    "verifizierung",
+    "bestatigen", // de
+    "acceder",
+    "acceso",
+    "ingresar",
+    "verificar",
+    "verificacion",
+    "identificarse",
+    "identificate", // es
+    "connexion",
+    "connecter",
+    "seconnecter",
+    "verifier",
+    "verification",
+    "identifier",
+    "identification", // fr
+    "entrar",
+    "verificacao", // pt
 ];
 /// Also as a part of a word.
 const PARTS: &[&str] = &["login", "signin", "oauth", "passkey", "webauthn", "authentic", "autentic", "autentyc", "uwierzyteln"];
 /// Two words that stand side by side.
 const PAIRS: &[(&str, &str)] = &[
-    ("log", "in"), ("log", "on"), ("sign", "in"), ("sign", "on"), ("melde", "dich"), ("iniciar", "sesion"), ("inicia", "sesion"),
-    ("inicio", "sesion"), ("se", "connecter"), ("connectez", "vous"), ("iniciar", "sessao"), ("inicie", "sessao"), ("fazer", "login"),
+    ("log", "in"),
+    ("log", "on"),
+    ("sign", "in"),
+    ("sign", "on"),
+    ("melde", "dich"),
+    ("iniciar", "sesion"),
+    ("inicia", "sesion"),
+    ("inicio", "sesion"),
+    ("se", "connecter"),
+    ("connectez", "vous"),
+    ("iniciar", "sessao"),
+    ("inicie", "sessao"),
+    ("fazer", "login"),
 ];
 /// What a server that signs people in is called.
 const HOSTS: &[&str] = &["accounts", "account", "id", "identity", "konto"];
@@ -156,11 +209,12 @@ impl Trail {
         let Some(site) = Url::parse(url).ok().and_then(|url| Site::of(&url)) else { return vec![] };
         let is_through = std::mem::take(&mut self.is_through);
         let is_new = self.at.as_ref() != Some(&site);
-        let is_back = is_new && match self.sign {
-            Sign::Is => true,
-            Sign::Has => self.before.as_ref() == Some(&site),
-            Sign::None => false,
-        };
+        let is_back = is_new
+            && match self.sign {
+                Sign::Is => true,
+                Sign::Has => self.before.as_ref() == Some(&site),
+                Sign::None => false,
+            };
         let is_near = self.left.is_some_and(|left| left.elapsed() < ON_ITS_WAY);
         let is_sign_in = is_address(url);
         let is_one = is_through || is_back || is_near || is_sign_in || is_users && is_new;
@@ -217,17 +271,44 @@ mod tests {
     #[test]
     fn a_page_for_signing_in_is_known_by_its_address() {
         for url in [
-            "https://a.test/login", "https://a.test/users/sign_in", "https://a.test/SignIn?x=1", "https://login.a.test/", "https://a.test/#/login",
-            "https://accounts.a.test/v3/", "https://a.test/oauth2/v1", "https://a.test/appleauth/x", "https://sso.a.test/", "https://a.test/verify",
-            "https://a.test/link/qr", "https://a.test/zaloguj-sie", "https://a.test/logowanie.html", "https://a.test/anmelden", "https://a.test/iniciar-sesion",
-            "https://a.test/iniciar-sesi%C3%B3n", "https://a.test/se-connecter", "https://a.test/v%C3%A9rifier", "https://a.test/entrar",
-            "https://a.test/iniciar-sess%C3%A3o", "https://auth0.a.test/", "https://a.test/wp-login.php", "https://a.test/%zz/login",
+            "https://a.test/login",
+            "https://a.test/users/sign_in",
+            "https://a.test/SignIn?x=1",
+            "https://login.a.test/",
+            "https://a.test/#/login",
+            "https://accounts.a.test/v3/",
+            "https://a.test/oauth2/v1",
+            "https://a.test/appleauth/x",
+            "https://sso.a.test/",
+            "https://a.test/verify",
+            "https://a.test/link/qr",
+            "https://a.test/zaloguj-sie",
+            "https://a.test/logowanie.html",
+            "https://a.test/anmelden",
+            "https://a.test/iniciar-sesion",
+            "https://a.test/iniciar-sesi%C3%B3n",
+            "https://a.test/se-connecter",
+            "https://a.test/v%C3%A9rifier",
+            "https://a.test/entrar",
+            "https://a.test/iniciar-sess%C3%A3o",
+            "https://auth0.a.test/",
+            "https://a.test/wp-login.php",
+            "https://a.test/%zz/login",
         ] {
             assert!(is_address(url), "{url}");
         }
         for url in [
-            "https://a.test/", "https://a.test/author/ann", "https://a.test/authority", "https://a.test/search?q=login", "https://a.test/catalog/in",
-            "https://a.test/design/inside", "https://auth.gr/news", "https://a.test/idea", "https://a.test/casual", "nothing", "about:blank",
+            "https://a.test/",
+            "https://a.test/author/ann",
+            "https://a.test/authority",
+            "https://a.test/search?q=login",
+            "https://a.test/catalog/in",
+            "https://a.test/design/inside",
+            "https://auth.gr/news",
+            "https://a.test/idea",
+            "https://a.test/casual",
+            "nothing",
+            "about:blank",
         ] {
             assert!(!is_address(url), "{url}");
         }
@@ -235,7 +316,20 @@ mod tests {
 
     #[test]
     fn a_page_for_signing_in_is_known_by_its_title() {
-        for title in ["Sign in - Bank", "Log in to A", "Zaloguj się", "Anmelden | A", "Inicia sesión", "Se connecter", "Connectez-vous", "Iniciar sessão", "Scan the QR code", "Logowanie", "Verify it is you", "Vérification"] {
+        for title in [
+            "Sign in - Bank",
+            "Log in to A",
+            "Zaloguj się",
+            "Anmelden | A",
+            "Inicia sesión",
+            "Se connecter",
+            "Connectez-vous",
+            "Iniciar sessão",
+            "Scan the QR code",
+            "Logowanie",
+            "Verify it is you",
+            "Vérification",
+        ] {
             assert!(is_title(title), "{title}");
         }
         for title in ["Ferns for a dark room", "The author of the book", "Zielona Szklarnia", "Assign inputs", ""] {
