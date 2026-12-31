@@ -20,6 +20,7 @@ import { useVoice } from '../agent/voice/voiceState';
 import { chatWire, startChatWire } from '../agent/wire';
 import { ErrorBoundary, WindowFallback } from '../components/ErrorBoundary';
 import { installErrorReporting } from '../errorReport';
+import { watchLongTasks } from '../longTasks';
 import { loadLanguage, chosenLanguage } from '../i18n';
 import { initProviderLimits } from '../shell/extraLimits';
 import { ConfirmHost } from '../ui/ConfirmDialog';
@@ -37,6 +38,7 @@ import './chat.css';
 const HOLD_MS = 600;
 
 installErrorReporting();
+watchLongTasks();
 watchSpinners(document, requestAnimationFrame, onWindowShown);
 keepStateReadOnly();
 
