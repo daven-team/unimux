@@ -12,6 +12,7 @@
 //   npm run build:check
 //   node scripts/verify-schedule.mjs [--keep]
 import { spawnSync } from 'node:child_process';
+import { guardEnv } from './cli-guard.mjs';
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { createServer, request } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -230,7 +231,7 @@ async function webhook(run) {
   assert((await run.history(id)).length === 0, 'a refused request started something');
   assert(await send({ authorization }) === 202, 'a script with the token was refused');
   await run.completed(id, 1, 'the run of the request');
-  const command = () => spawnSync(appBinary(), ['--run', id], { env: { ...process.env, MC_DATA_DIR: run.seed.dataDir }, encoding: 'utf8', windowsHide: true, timeout: 20000 }).status;
+  const command = () => spawnSync(appBinary(), ['--run', id], { env: guardEnv({ ...process.env, MC_DATA_DIR: run.seed.dataDir }), encoding: 'utf8', windowsHide: true, timeout: 20000 }).status;
   assert(command() === 0, 'the command did not start it');
   const runs = await run.completed(id, 2, 'the run of the command');
   assert(runs[0].threadId === runs[1].threadId, 'the runs have different threads');
