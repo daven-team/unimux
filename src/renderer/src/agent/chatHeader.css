@@ -3,7 +3,8 @@
 .chat-head .chat-head__full { flex: none; }
 /* Which chat it is gives up its room before the model does, and before the name. */
 .chat-head .ui-work-head__detail--field:has(> .chat-switch) { flex: 0 1e10 auto; min-width: calc-size(max-content, min(size, 124px)); }
-.ui-work-head__detail--field > .chat-switch { flex: 0 1 auto; color: var(--text-secondary); }
+/* Its margin on the left is negative, so the place around it is that much narrower than the button: all of that place cut its end. */
+.ui-work-head__detail--field > .chat-switch { flex: 0 1 auto; max-width: none; color: var(--text-secondary); }
 .chat-head .chat-head__parent { min-width: 44px; max-width: 180px; }
 
 @container chat-view (max-width: 640px) {
