@@ -114,7 +114,6 @@ async fn what_is_not_built_yet_refuses_or_answers_nothing() {
     let files = TestRouter(files.build(ctx.guard.clone()));
     let agent = json!({ "agentRef": "unimux:a" });
     for (channel, args) in [
-        ("chat:passOn", vec![json!("t")]),
         ("chat:markUnread", vec![json!("t")]),
         ("chat:markUnread", vec![json!("t"), json!("t:1:1")]),
         ("chat:setMark", vec![json!("t"), json!("t:1:1"), json!({ "pinned": true, "reaction": null })]),

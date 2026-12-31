@@ -10,6 +10,7 @@ use serde_json::json;
 use unimux_accounts::localtime::local_fields;
 use unimux_accounts::notice_text::{locale_day, locale_time};
 use unimux_chat::attention::{Seen, ThreadState, of_thread};
+use unimux_chat::mains::main_chat_of;
 use unimux_chat::{AskKind, ChatThread, FailKind, Standstill, ThreadId, ThreadStatus};
 use unimux_core::i18n::translate;
 use unimux_platform::screen::Monitor;
@@ -142,9 +143,10 @@ impl<'a> Group<'a> {
         self.chats.iter().map(|thread| thread.ordered_at()).max().unwrap_or(0)
     }
 
-    /// Which chat a click opens (`chatToOpen` of chatList.ts): the longest wait, else the newest news, else the last words when
-    /// the user has not seen them (an answer to another agent), else the one shown last in this run, else the one used last. The
-    /// news come first here: they are the number on the seat, which says nothing of the last words. `shown`: the latest first.
+    /// Which chat a click opens: the longest wait, else the newest news, else the last words when the user has not seen them (an
+    /// answer to another agent), else the main chat of the agent as in the window, else the one shown last in this run, else the
+    /// one used last. The news come first here: they are the number on the seat, which says nothing of the last words. `shown`:
+    /// the latest first.
     fn chat_to_open(&self, shown: &[ThreadId]) -> Option<&'a ChatThread> {
         let mut newest: Vec<&'a ChatThread> = self.chats.clone();
         newest.sort_by(|a, b| b.ordered_at().cmp(&a.ordered_at()).then_with(|| a.id.0.cmp(&b.id.0)));
@@ -153,6 +155,7 @@ impl<'a> Group<'a> {
             .or_else(|| newest.iter().find(failed).copied())
             .or_else(|| newest.iter().find(|t| t.letters() > 0).copied())
             .or_else(|| newest.first().filter(|t| t.unread > 0).copied())
+            .or_else(|| main_chat_of(newest.iter().copied(), &newest.first()?.agent_ref, None))
             .or_else(|| shown.iter().find_map(|id| newest.iter().find(|t| t.id == *id).copied()))
             .or_else(|| newest.first().copied())
     }
