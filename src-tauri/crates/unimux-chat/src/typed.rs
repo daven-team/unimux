@@ -26,6 +26,7 @@ enum Tool {
 
 const TOOLS: [(&str, Tool); 2] = [("computer", Tool::Computer), ("browser", Tool::Browser)];
 const MORE: &str = "unimux_more";
+const OURS: &str = "mcp__unimux__";
 
 /// A typed text as it is shown and kept: first masked, then cut, so that no half of a key is left.
 pub fn shown(text: &str) -> String {
@@ -101,6 +102,8 @@ fn text_of(key: &str) -> Regex {
 }
 static SCREEN: LazyLock<Regex> = LazyLock::new(|| text_of("screen"));
 static URL: LazyLock<Regex> = LazyLock::new(|| text_of("url"));
+/// The first line over the page, whose address a chat keeps without its query.
+static ADDRESS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(\\nAddress: [^\\"?# ]*)[^\\"]*"#).expect("a valid pattern"));
 /// The other words of a page in an answer of the browser.
 static OF_PAGE: LazyLock<Regex> = LazyLock::new(|| text_of("(?:title|text|notes|element)"));
 
@@ -188,11 +191,16 @@ fn cut(input: &str, at: usize) -> bool {
 /// provider does not. The name at the top of the input counts, and no other. Of an input without one, or with one that is cut
 /// where it still may become the one, nobody can tell, so it counts.
 fn control_of(server: Option<&str>, name: &str, input: &str) -> Option<Tool> {
-    let of_unimux = name.strip_prefix("mcp__unimux__");
-    if server.is_some_and(|server| server != "unimux") || server.is_none() && of_unimux.is_none() && name != MORE {
-        return None;
-    }
-    let name = of_unimux.unwrap_or(name);
+    let name = match server {
+        Some("unimux") => name.strip_prefix(OURS).unwrap_or(name),
+        Some(_) => return None,
+        // Some providers give no name of a tool and only a title with it, like `unimux_more (unimux)`.
+        None => match name.split_once(OURS) {
+            Some((_, name)) => first_word(name),
+            None if name.starts_with(MORE) => MORE,
+            None => return called_in(input),
+        },
+    };
     if name != MORE {
         return tool_of(name);
     }
@@ -209,6 +217,18 @@ fn control_of(server: Option<&str>, name: &str, input: &str) -> Option<Tool> {
         let start = said.trim_end_matches("...").trim_end_matches('\u{2026}').trim_start();
         TOOLS.iter().any(|(name, _)| name.starts_with(start)).then_some(Tool::Either)
     })
+}
+
+fn first_word(name: &str) -> &str {
+    name.split(|c: char| !c.is_ascii_alphanumeric() && c != '_').next().unwrap_or_default()
+}
+
+/// The arguments of a call as `unimux_more` takes them, whatever the title over them says.
+fn called_in(input: &str) -> Option<Tool> {
+    let leaves = leaves(input)?;
+    let has = |key: &str| leaves.iter().any(|leaf| leaf.keys.first().is_some_and(|first| first == key));
+    let name = leaves.iter().find(|leaf| leaf.keys == ["name"] && leaf.is_text)?;
+    tool_of(&unescaped(&input[name.at.clone()])).filter(|_| has("action") || has("arguments"))
 }
 
 /// Another spelling of the name is refused (`unimux-mcp/src/computer.rs`), and what the agent wrote with it is no less secret.
@@ -361,6 +381,7 @@ fn page_out(result: &str) -> String {
     };
     let about = URL.replace_all(about, url);
     let about = OF_PAGE.replace_all(&about, |found: &Captures| format!("{}{}", &found[1], escaped(&mask(&unescaped(&found[2])))));
+    let screen = ADDRESS.replace(screen, |found: &Captures| escaped(&mask(&unescaped(&found[1]))));
     format!("{about}{screen}")
 }
 
@@ -720,6 +741,53 @@ pub(crate) mod tests {
         assert_eq!(result["url"], "https://shop.example/reset");
         assert_eq!((&result["step"]["site"], &result["tab"]), (&json!("shop.example"), &json!(1)));
         assert_eq!(result["dialog"]["text"], "DB_PASS=***");
+    }
+
+    #[test]
+    fn the_address_over_a_page_is_kept_without_its_query() {
+        let screen = format!("data:\nAddress: https://shop.example/reset?token=4938177411#x\nTitle: \"{SECRET}\"\nHello");
+        let whole = json!({ "step": { "kind": "opened" }, "tab": 1, "loading": false, "screen": screen }).to_string();
+        let call = r#"{"action":"call","name":"browser"}"#;
+        for end in (0..=whole.len()).filter(|end| whole.is_char_boundary(*end)) {
+            let result = hidden("unimux_more", call, Some(&whole[..end])).1.unwrap();
+            assert!(!result.contains("Zi") && !result.contains("4938"), "{result}");
+        }
+        let result: Value = serde_json::from_str(&hidden("unimux_more", call, Some(&whole)).1.unwrap()).unwrap();
+        let kept = result["screen"].as_str().unwrap();
+        assert!(kept.starts_with("data:\nAddress: https://shop.example/reset\nTitle: \"DB_PASS=***"), "{kept}");
+        assert!(kept.ends_with("Hello"), "{kept}");
+    }
+
+    /// Some providers say only a title, and it is not always the name of the tool.
+    #[test]
+    fn a_call_is_ours_also_under_another_title() {
+        let titled = |title: &str, input: &str| {
+            let input = input.to_string();
+            control_of(None, title, &input)
+        };
+        for (name, tool) in [("browser", Tool::Browser), ("computer", Tool::Computer)] {
+            let input = json!({ "action": "call", "name": name, "arguments": { "action": "type", "text": SECRET } }).to_string();
+            for title in [
+                "unimux_more",
+                "unimux_more (unimux)",
+                "mcp__unimux__unimux_more: call",
+                "Tool: mcp__unimux__unimux_more",
+                "Do it",
+            ] {
+                assert_eq!(titled(title, &input), Some(tool), "{title}");
+            }
+            assert_eq!(titled(&format!("mcp__unimux__{name} (unimux)"), "{}"), Some(tool));
+        }
+        // Of a tool of somebody else nothing is hidden, and of the others of unimux neither.
+        for (title, input) in [
+            ("Read a file", r#"{"name":"browser"}"#),
+            ("Read a file", r#"{"name":"notes","action":"read"}"#),
+            ("Run", "cargo test"),
+            ("unimux_more (unimux)", r#"{"action":"call","name":"notes","arguments":{}}"#),
+        ] {
+            assert_eq!(titled(title, input), None, "{title} {input}");
+        }
+        assert_eq!(control_of(Some("other"), "unimux_more", r#"{"name":"browser","action":"call"}"#), None);
     }
 
     #[test]
