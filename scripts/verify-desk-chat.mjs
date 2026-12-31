@@ -64,6 +64,9 @@ async function quickQuestion(page, small, ui, desk) {
   console.log(`     the field is there ${Date.now() - from} ms after the key`);
   const [, height, width] = await fits('one line');
   await shot(small, 'quick-ask-de.png', width, height);
+  await small.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
+  await shot(small, 'quick-ask-light-de.png', width, height);
+  await small.send('Emulation.setEmulatedMedia', { features: [] });
   await small.send('Emulation.clearDeviceMetricsOverride');
   expect(await small.evaluate(`document.activeElement === document.querySelector(${js(tid('chat-composer'))})`), 'the field has the keyboard in it');
   await ui.write('Was bedeutet diese Meldung?\nUnd was mache ich damit?\nBitte kurz.');
@@ -97,8 +100,10 @@ async function quickQuestion(page, small, ui, desk) {
   await isShown(false);
   await press();
   await isShown(true);
-  await ui.see(tid(`approval-card-${request}`), 'the request once more');
+  await ui.see(tid(`approval-card-${request}`), 'the request once more').catch(async (error) => { await shot(small, 'quick-ask-failed.png'); console.log(await page.evaluate(`window.mc.chat.list().then((all) => JSON.stringify(all.map(({ id, isMain, status, projectId, agentRef }) => ({ id, isMain, status, projectId, agentRef }))))`)); throw error; });
   expect(!await ui.has(tid('quick-ask')), 'a chat that asks the user something is there whole');
+  // An answer right after the opening does not count: it may have been meant for what was there before.
+  await sleep(1000);
   await ui.click(`${tid(`approval-card-${request}`)} [aria-keyshortcuts="Enter"]`);
   const mains = () => page.evaluate(`window.mc.chat.list().then((all) => all.filter((t) => t.isMain).map(({ id, status }) => [id, status]))`);
   await waitFor(page, `window.mc.chat.list().then((all) => all.some((t) => t.isMain && t.status === 'idle'))`, 60000, 'the end of the turn');
@@ -199,6 +204,7 @@ async function main() {
   await open({ kind: 'newChat' });
   await ui.see(tid('small-chat-choose'), 'the list of agents');
   await shot(small, 'desk-chat-choose-de.png');
+  await small.send('Emulation.clearDeviceMetricsOverride');
   await ui.press('Escape', 27);
   await waitFor(small, `document.documentElement.dataset.windowShown === 'false'`, 5000, 'Escape closes it');
   expect(true, 'Escape closes the menu, then the window');
