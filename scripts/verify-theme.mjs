@@ -208,7 +208,7 @@ async function openAll({ port, main }) {
   const [dock, island, chat] = [await pageOf(port, 'desk-dock.html'), await pageOf(port, 'desk-island.html'), await pageOf(port, 'desk-chat.html')];
   for (const page of [dock, island]) await waitFor(page, `!!document.querySelector('#shape path')?.getAttribute('d')`, 15000, 'the panel on the desktop');
   await waitFor(chat, `!!document.querySelector(${js(tid('desk-chat'))})`, 15000, 'the small chat');
-  await main.evaluate(`document.querySelector(${js(tid('titlebar-settings'))}).click()`);
+  await main.evaluate(`document.querySelector(${js(tid('rail-settings'))}).click()`);
   await waitFor(main, `!!document.querySelector(${js(tid('settings-section-appearance'))})`, 15000, 'the settings');
   await main.evaluate(`document.querySelector(${js(tid('settings-section-appearance'))}).click()`);
   await waitFor(main, `!!document.querySelector(${js(tid('settings-theme'))})`, 15000, 'the choice of the theme');

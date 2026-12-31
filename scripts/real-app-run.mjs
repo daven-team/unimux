@@ -41,6 +41,8 @@ export const SCRIPTS = [
   { file: 'verify-term-size.mjs', only: 'tauri', windowsOnly: true },
   // The mouse, what is copied and pasted, and the search, with a program that takes the mouse like the agents do.
   { file: 'verify-term-mouse.mjs', only: 'tauri', windowsOnly: true, timeout: 5 },
+  // A file named in a terminal, the way back to its end, one large cell, the line about a cell, own prompts and long commands.
+  { file: 'verify-cell-tools.mjs', only: 'tauri', windowsOnly: true, timeout: 5 },
   // An outside close (WM_CLOSE, CloseMainWindow, taskkill without /F) of the process this script started.
   { file: 'verify-wm-close.mjs', only: 'tauri', windowsOnly: true },
   // The app without its window: the icon, the start with the system and a browser process that ends (nothing of it reaches the system).

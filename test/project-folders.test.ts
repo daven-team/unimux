@@ -1,11 +1,35 @@
 import { describe, expect, it } from 'vitest';
 import { defaultState, removeProject } from '../src/shared/state';
-import { addFolder, dropOnProject, flatProjectIds, moveTreeItem, newFolderWith, projectTree, removeFolder, setFoldersCollapsed, updateFolder } from '../src/shared/projectFolders';
+import { addFolder, dropOnProject, flatProjectIds, moveTreeItem, newFolderWith, projectTree, removeFolder, searchTabs, searchTree, setFoldersCollapsed, updateFolder } from '../src/shared/projectFolders';
 import type { AppState, Project } from '../src/shared/types';
 
 const proj = (id: string): Project => ({ id, name: id, path: `C:\\${id}`, color: '#3b82f6', tabs: [], archive: [], activeTabId: null });
 const state = (...ids: string[]): AppState => ({ ...defaultState('win32'), projects: ids.map(proj) });
 const shape = (s: AppState) => projectTree(s).map((i) => (i.kind === 'project' ? i.project.id : `${i.folder.name}[${i.projects.map((p) => p.id).join(',')}]`));
+
+describe('the search in the projects', () => {
+  const tab = (name: string) => ({ id: name, name, layout: { cols: 1, rows: 1, areas: [] }, cells: [] }) as unknown as Project['tabs'][number];
+  const named = (id: string, name: string, ...tabs: string[]): Project => ({ ...proj(id), name, tabs: tabs.map(tab) });
+  const s: AppState = {
+    ...state(), projects: [named('a', 'Sklep Łódź', 'Agenci', 'Logi'), named('b', 'Blog', 'Agenci'), named('c', 'API')],
+    projectFolders: [{ id: 'f', name: 'Klienci', collapsed: true, projectIds: ['b', 'c'] }], sidebarOrder: ['a', 'f'],
+  };
+  const found = (query: string) => searchTree(projectTree(s), query).map((i) => (i.kind === 'project' ? i.project.id : `${i.folder.name}[${i.projects.map((p) => p.id).join(',')}]`));
+
+  it('finds projects by their name, by a grid of theirs and by their folder, whatever the case and the accents', () => {
+    expect(found('lodz')).toEqual(['a']);
+    expect(found(' AGENCI ')).toEqual(['a', 'Klienci[b]']);
+    expect(found('klien')).toEqual(['Klienci[b,c]']);
+    expect(found('zzz')).toEqual([]);
+  });
+  it('is the whole tree while nothing is asked for', () => {
+    expect(searchTree(projectTree(s), '  ')).toEqual(projectTree(s));
+  });
+  it('names the grids that were found, and none when it was the project', () => {
+    expect(searchTabs(s.projects[0], 'log')?.map((t) => t.name)).toEqual(['Logi']);
+    expect([searchTabs(s.projects[0], 'sklep'), searchTabs(s.projects[0], '')]).toEqual([null, null]);
+  });
+});
 
 describe('project folders', () => {
   it('drops a project onto another into a new folder at the target, moves in and out, and keeps projects in panel order', () => {

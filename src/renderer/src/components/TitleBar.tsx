@@ -37,7 +37,6 @@ import { revealScroll, scrollEdges, stepScroll, stripTabColor, wheelScroll } fro
 import { dbConnectionColor } from '../../../shared/db';
 import { openSftp, sftpTitle } from '../sftp';
 import { useSftpStore } from '../sftpStore';
-import { openSettings } from '../settings/openSettings';
 import { SftpTab } from './sftp/SftpTab';
 import { canDetachKey, detachKey, requestAttach } from '../detach';
 import { detachedGridIds, detachedList, targetKey } from '../../../shared/detached';
@@ -64,14 +63,13 @@ export const TitleBar = memo(function TitleBar() {
       <Brand />
       <ModeSwitch />
       <div className="titlebar-spacer" />
-      {/* Search, the panels (left, right), settings. History left the bar: the project list,
+      {/* Search and the panels (left, right); Settings are at the bottom of the rail. History left the bar: the project list,
           the project menu, the palette and Ctrl+Shift+H open it. */}
       <UpdateChip />
       <div className="titlebar-actions no-drag">
         <IconButton icon="search" testId="titlebar-search" label={titleWithShortcut(tr("Szukaj wszędzie"), 'palette.open')} onClick={() => setUi({ palette: true })} />
         <IconButton icon="sidebar" testId="titlebar-sidebar" label={titleWithShortcut(tr('Panel po lewej'), 'sidebar.toggle')} pressed={!sidebarFolded} onClick={toggleSidePanel} />
         <IconButton icon="panel-right" testId="titlebar-right-panel" label={titleWithShortcut(tr('Panel po prawej'), 'rightPanel.toggle')} pressed={isRightShown} onClick={() => toggleRightPanel()} />
-        <IconButton icon="settings" testId="titlebar-settings" label={tr("Ustawienia")} onClick={() => openSettings()} />
       </div>
     </div>
   );

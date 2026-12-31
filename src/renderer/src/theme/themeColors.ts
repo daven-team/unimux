@@ -1,5 +1,5 @@
 // The colours of a theme for what no style reaches: xterm, the caption canvas, the marks of the find in a terminal. The one place
-// where code asks for them; the values are those of the tokens (--surface-card, --surface-chrome, --find-match, --find-current,
+// where code asks for them; the values are those of the tokens (--surface-terminal, --surface-chrome, --find-match, --find-current,
 // --text-on-find, --text-primary in light).
 import type { ThemeName } from '../../../shared/appearance';
 
@@ -11,8 +11,8 @@ export interface CaptionLook {
 }
 
 export interface ThemeColors {
-  /** The ground of a cell: a terminal draws on the card itself. */
-  cardBg: string;
+  /** The ground of a cell, which its terminal draws on. */
+  terminalBg: string;
   windowBg: string;
   /** Plain text and the cursor in a terminal of the app. */
   terminalText: string;
@@ -23,7 +23,7 @@ export interface ThemeColors {
 
 const COLORS: Readonly<Record<ThemeName, ThemeColors>> = {
   dark: {
-    cardBg: '#1c1c1c',
+    terminalBg: '#121212',
     windowBg: '#0e0e0e',
     // That of Campbell, as terminals always had it.
     terminalText: '#cccccc',
@@ -32,7 +32,7 @@ const COLORS: Readonly<Record<ThemeName, ThemeColors>> = {
     find: { match: '#4d4733', current: '#f5d36b', currentText: '#171717' },
   },
   light: {
-    cardBg: '#ffffff',
+    terminalBg: '#ffffff',
     windowBg: '#f5f5f5',
     terminalText: '#1a1a1a',
     caption: { symbol: '#5c5c5c', shade: [0, 0, 0] },

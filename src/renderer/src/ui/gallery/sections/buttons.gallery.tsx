@@ -8,7 +8,7 @@ import type { GallerySection } from '../types';
 
 const SIZES: Size[] = ['sm', 'md', 'lg'];
 const VARIANTS: ButtonVariant[] = ['primary', 'secondary', 'ghost', 'danger', 'link'];
-const ICON_VARIANTS = ['ghost', 'secondary', 'danger'] as const;
+const ICON_VARIANTS = ['ghost', 'secondary', 'danger', 'primary'] as const;
 /** The state samples: a class that pins the look, or the disabled / loading props. */
 const STATES = [
   { id: 'default', label: 'default' },
@@ -69,7 +69,7 @@ function IconButtonGrid({ size }: { size: IconButtonSize }) {
         ...states.map((s) => (
           <span key={`${variant}-${s.id}`}>
             <IconButton
-              icon={variant === 'danger' ? 'trash' : 'settings'}
+              icon={variant === 'danger' ? 'trash' : variant === 'primary' ? 'plus' : 'settings'}
               label={`${variant} ${s.label}`}
               variant={variant}
               size={size}
