@@ -92,6 +92,13 @@ async function worksIn(where, id = 'tui') {
   await click(id, 5, 4);
   const clicked = await eventually(() => firstLine(id), (line) => line.includes('clicked 2'));
   check(`${where}: a click reaches the row under the pointer`, clicked.includes('clicked 2'), clicked);
+  // A hand that is not still, at the edge of a cell: two pixels, and the program would hear the next cell.
+  const edge = await cell(id, 5.45, 3);
+  await send('mousePressed', edge);
+  await send('mouseMoved', { x: edge.x + 2, y: edge.y });
+  await send('mouseReleased', { x: edge.x + 2, y: edge.y });
+  const shaky = await eventually(() => firstLine(id), (line) => line.includes('clicked 1'));
+  check(`${where}: a click that moves two pixels is a click`, shaky.includes('clicked 1'), shaky);
   await drag(id, [2, 2], [10, 2]);
   const copied = await eventually(clip, (text) => text === 'first row');
   check(`${where}: what is dragged over is copied`, copied === 'first row', js(copied));

@@ -160,3 +160,38 @@ it('fits the rows again when the scale of the display changes and the box does n
   fitted.mockRestore();
   shown.attachedTo = null;
 });
+
+describe('a click with a hand that is not still', () => {
+  const at = (target: EventTarget, type: string, clientX: number) => target.dispatchEvent(new MouseEvent(type, { button: 0, buttons: 1, clientX, clientY: 10, bubbles: true, cancelable: true }));
+  /** xterm measures nothing in jsdom: what it would report for these places. */
+  const report = (e: any, data: string) => e.term._core.coreService.triggerDataEvent(data, true);
+
+  it('stays one click where the press was, also over the edge of a cell', async () => {
+    const e = open('a');
+    await print(e, TRACKING);
+    at(e.host, 'mousedown', 100);
+    report(e, '\x1b[<0;22;34M');
+    at(window, 'mousemove', 102);
+    report(e, '\x1b[<32;23;34M');
+    at(window, 'mouseup', 102);
+    report(e, '\x1b[<0;23;34m');
+    expect(written()).toEqual(['\x1b[<0;22;34M', '\x1b[<0;22;34m']);
+    await tick();
+    report(e, '\x1b[<35;23;34M');
+    expect(written().pop(), 'a move after it').toBe('\x1b[<35;23;34M');
+  });
+
+  it('is a drag from five pixels on, with every report as it is', async () => {
+    const e = open('a');
+    await print(e, TRACKING);
+    at(e.host, 'mousedown', 100);
+    report(e, '\x1b[<4;22;34M');
+    at(window, 'mousemove', 105);
+    report(e, '\x1b[<36;23;34M');
+    at(window, 'mousemove', 100);
+    report(e, '\x1b[<36;22;34M');
+    at(window, 'mouseup', 100);
+    report(e, '\x1b[<4;22;34m');
+    expect(written()).toEqual(['\x1b[<4;22;34M', '\x1b[<36;23;34M', '\x1b[<36;22;34M', '\x1b[<4;22;34m']);
+  });
+});

@@ -43,6 +43,7 @@ import { RestartMute } from '../../../shared/restartMute';
 import type { SshTheme } from '../../../shared/sshThemes';
 import type { ThemeName } from '../../../shared/appearance';
 import { currentTheme, onThemeChange } from '../theme/theme';
+import { moveTo, pressAt, steadyReport, type Press } from '../../../shared/steadyClick';
 import { CLIPBOARD_AFTER_USE_MS, clipboardText, startsInAlternateScreen } from '../../../shared/terminalClipboard';
 import { groundOf, groundReport, terminalLook, type TerminalLook } from './terminalLook';
 
@@ -55,8 +56,6 @@ const TRICKLE_ACK_BYTES = 64 * 1024;
 const WINDOW_DRAG_MS = 150;
 /** Between the two sizes that make a program draw its whole screen again (see redraw). */
 const REDRAW_MS = 120;
-/** The pointer moved this far with the left button down: a selection, no click. */
-const DRAG_PX = 4;
 /** The focused terminal's cursor stops blinking after this long without a key, a paste or output (every blink is a redraw). */
 const CURSOR_IDLE_MS = 30_000;
 
@@ -139,8 +138,9 @@ interface Entry {
   replaying: number;
   /** The commands of the shell in it: jumping between them, copying what the last one printed. */
   commands: CommandMarks;
-  /** Where the left button went down: a press that moved on selected something and opens no link. */
-  pressedAt?: { x: number; y: number };
+  /** The last press of the left button: one that moved on selected something and opens no link. */
+  press?: Press;
+  isPressed?: boolean;
   /** 1.0.7: the prompt marks seen in the replay being parsed (the last one, a C among them, the prompts), see replayedMarks. */
   replayMarks: { last: ShellMarkKind; sawStart: boolean; prompts: number } | null;
   /** A fit asked for during a replay: it runs once the replay is parsed (a fit in between would parse it at the wrong size). */
@@ -707,8 +707,8 @@ class TerminalManager {
     const look = terminalLook(currentTheme());
     const openLink = (event: MouseEvent, address: string) => {
       event.preventDefault();
-      const from = entry.pressedAt;
-      if (from && Math.hypot(event.clientX - from.x, event.clientY - from.y) > DRAG_PX) return;
+      if (entry.press) moveTo(entry.press, event.clientX, event.clientY);
+      if (entry.press?.hasMoved) return;
       void confirmTerminalLink(address);
     };
     const term = new Terminal({
@@ -873,6 +873,9 @@ class TerminalManager {
           if (!wasTripped) this.mouseFlood(entry);
           return;
         }
+        const steady = entry.isPressed ? steadyReport(entry.press, d) : d;
+        if (steady === null) return;
+        d = steady;
       }
       // Focus / mouse reports (a click on the cell) and device replies are the terminal's, not the user's: they must not
       // count as typing (neither here nor for the pty host's output window), and the redraw they make the agent do must not
@@ -971,19 +974,24 @@ class TerminalManager {
       return;
     }
     if (ev.button !== 0) return;
-    entry.pressedAt = { x: ev.clientX, y: ev.clientY };
     this.endPress?.();
+    const press = entry.press = pressAt(ev.clientX, ev.clientY);
+    entry.isPressed = true;
+    // Before xterm hears of the same event.
+    const moved = (e: MouseEvent) => moveTo(press, e.clientX, e.clientY);
+    window.addEventListener('mousemove', moved, { capture: true, passive: true });
     let hasChanged = false;
     const selection = term.onSelectionChange(() => { hasChanged = true; });
-    const released = () => {
+    const released = (e: MouseEvent) => {
       entry.usedAt = performance.now();
+      moved(e);
       // xterm finishes the selection in its own listener of this event.
       setTimeout(() => {
         this.endPress?.();
         if (hasChanged && this.copiesSelection && term.hasSelection()) window.mc.clipboardWrite(term.getSelection());
       }, 0);
     };
-    this.endPress = () => { this.endPress = null; selection.dispose(); window.removeEventListener('mouseup', released, true); };
+    this.endPress = () => { this.endPress = null; entry.isPressed = false; selection.dispose(); window.removeEventListener('mousemove', moved, true); window.removeEventListener('mouseup', released, true); };
     window.addEventListener('mouseup', released, { capture: true, once: true });
   }
 
