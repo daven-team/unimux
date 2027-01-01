@@ -1,6 +1,7 @@
 // An agent uses the browser beside its chat in the real app (check build, scratch data and home; Windows; about a minute). The app
 // runs on a Win32 desktop of its own (own-desktop.mjs), Claude is the fake one, the pages come from a server of this script. The
-// script says what the agent wants to the MCP server of the app, with the token of its chat, while the turn of the fake runs.
+// script says what the agent wants to the MCP server of the app, with the token of its chat, while the turn of the fake runs. It runs
+// with the switches of a release, and turns the setting on as a user does.
 //
 //   npm run build:check && node scripts/verify-browser-agent.mjs       pictures go to MC_SHOTS_DIR
 //
@@ -65,11 +66,11 @@ const [SIGNED_IN, LETTER] = ['https://poczta.test', 'https://poczta.test/napisz?
 async function main() {
   const scenario = join(root, 'works.jsonl');
   writeFileSync(scenario, `${js({ phase: 'turn', n: '*', steps: [{ text: 'Szukam paproci do ciemnego pokoju.' }, { sleepMs: 600000 }, { end: {} }] })}\n`);
-  const seed = seedChatApp(root, { settings: { language: 'pl', agentModeIntroDismissed: true, agentModeNoticeSeen: true, appMode: 'agent', agentBrowser: true, shortcuts: { 'palette.open': 'F8' } } });
+  const seed = seedChatApp(root, { settings: { language: 'pl', agentModeIntroDismissed: true, agentModeNoticeSeen: true, appMode: 'agent', shortcuts: { 'palette.open': 'F8' } } });
   mkdirSync(join(seed.dataDir, 'browser'), { recursive: true });
   writeFileSync(join(seed.dataDir, 'browser', 'sites.json'), js({ version: 1, signedIn: [SIGNED_IN] }));
   desktop = new OwnDesktop();
-  const app = await startChatApp(seed, { desktop, env: { UNIMUX_FAKE_SCENARIO_FILE: scenario, MC_FEATURES: 'agentMode=on,agentBrowser=on' }, onChild: (c) => { child = c; } });
+  const app = await startChatApp(seed, { desktop, env: { UNIMUX_FAKE_SCENARIO_FILE: scenario }, onChild: (c) => { child = c; } });
   const { page, ui } = app;
   const pid = await desktop.started;
   await bridgeCall(page.evaluate, 'window', { label: 'main', action: 'setBounds', x: 0, y: 0, width: WINDOW[0], height: WINDOW[1] });
@@ -136,13 +137,35 @@ async function main() {
     await theme('light');
   };
 
+  /** The switch of Settings, by a click; Settings stay open. */
+  const toggleSetting = async () => {
+    const isOn = () => page.evaluate(`document.querySelector('#settings-agent-browser')?.getAttribute('aria-checked') ?? null`);
+    await ui.click(tid('rail-settings'));
+    await sleep(600);
+    await page.evaluate(`[...document.querySelectorAll('[role="tab"]')].find((el) => el.textContent === 'Działanie aplikacji').click(), true`);
+    await ui.see('#settings-agent-browser', 'the setting');
+    await page.evaluate(`document.querySelector('#settings-agent-browser').scrollIntoView({ block: 'center' }), true`);
+    const before = await isOn();
+    await ui.click('#settings-agent-browser');
+    return [before, await until(async () => { const now = await isOn(); return now !== before && now; })];
+  };
+
+  // ---- nobody chose ----
+  let done = await agent('open', { url: SHOP });
+  expect(done.isError && done.text.includes('Settings >') && came.length === 0 && !(await view())?.tabs.length && !(await ui.has('.chat-pending__card:not([hidden])')), 'without the setting the tool refuses and says where it is switched on, and no page is opened', { done, came });
+  const switched = await toggleSetting();
+  expect(switched.join() === 'false,true', 'the setting is off by itself, and a click switches it on', switched);
+  await shots('setting');
+  await ui.click(tid('settings-back'));
+  await ui.shown(thread.id);
+
   // ---- it opens a page ----
   let doing = agent('open', { url: SHOP });
   let card = await ui.request();
   expect((await cardText(card)).includes('chce otworzyć stronę z tego komputera: 127.0.0.1') && came.length === 0, 'the first page waits for a card in the chat, and nothing was fetched before the yes', { card: await cardText(card), came });
   await shots('open');
   await answers(card, 'yes');
-  let done = await doing;
+  done = await doing;
   expect(!done.isError && done.text.includes('Paproć nefrolepis') && came.includes('GET /'), 'after the yes the agent reads the page', done);
 
   // ---- the panel has it in its place ----
@@ -301,16 +324,9 @@ async function main() {
   await shots('stopped');
 
   // ---- the setting ----
-  await ui.click(tid('rail-settings'));
-  await sleep(600);
-  await page.evaluate(`[...document.querySelectorAll('[role="tab"]')].find((el) => el.textContent === 'Działanie aplikacji').click(), true`);
-  await ui.see('#settings-agent-browser', 'the setting');
-  await page.evaluate(`document.querySelector('#settings-agent-browser').scrollIntoView({ block: 'center' }), true`);
-  await ui.click('#settings-agent-browser');
-  await until(() => page.evaluate(`document.querySelector('#settings-agent-browser').getAttribute('aria-checked') === 'false'`));
+  await toggleSetting();
   done = await agent('open', { url: SHOP });
   expect((await view())?.tabs.length > 0 && done.isError && done.text.includes('Settings >'), 'switched off, the agent has no browser and hears where it is switched on, and the pages are the user\'s', { done, view: await view() });
-  await shots('setting');
 }
 
 async function until(ask, ms = 8000) {
