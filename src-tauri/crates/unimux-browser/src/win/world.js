@@ -119,8 +119,15 @@
     if (event.type !== 'unload') wait()
   }
 
+  // Here too the word may come after the page.
+  const unsaid = []
+  const catchUp = () => {
+    if (typeof unimuxRefused !== 'function') setTimeout(catchUp, 50)
+    else unsaid.splice(0).forEach((text) => unimuxRefused(text))
+  }
   const say = (text) => {
     if (typeof unimuxRefused === 'function') unimuxRefused(text)
+    else if (unsaid.length < 64 && unsaid.push(text) === 1) setTimeout(catchUp)
   }
 
   // A form that is sent is told to us with all its text, and that takes twenty times its size in our program. A form that is not in
