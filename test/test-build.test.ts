@@ -19,9 +19,9 @@ describe('test build for the user', () => {
   it('copies only the saved state, never accounts, vaults, tokens or MCP files', () => {
     expect(ALLOWED_COPY).toEqual(['state.json']);
     // `automation` has the tokens of the webhooks, `hooks` those of the commands.
-    const plan = copyPlan(real, 'D:\\Projekty\\_unimux-test-130', ['state.json', 'accounts', 'usage-cache.json', 'providers', 'mcp', 'hooks', 'automation', 'auto-switch.json']);
+    const plan = copyPlan(real, 'D:\\Projekty\\_unimux-test-131', ['state.json', 'accounts', 'usage-cache.json', 'providers', 'mcp', 'hooks', 'automation', 'auto-switch.json']);
     expect(plan.map((p: { from: string }) => p.from)).toEqual([`${real}\\state.json`]);
-    expect(plan[0].to).toBe('D:\\Projekty\\_unimux-test-130\\data\\state.json');
+    expect(plan[0].to).toBe('D:\\Projekty\\_unimux-test-131\\data\\state.json');
     expect(copyPlan(real, 'D:\\x', ['accounts'])).toEqual([]);
   });
   it('refuses a test folder inside the real data dir or the repository', () => {
@@ -29,7 +29,7 @@ describe('test build for the user', () => {
     expect(() => assertSafeTestRoot(real, real, repo)).toThrow();
     expect(() => assertSafeTestRoot(real, `${repo}\\tmp`, repo)).toThrow();
     expect(() => assertSafeTestRoot(real, 'c:/users/U/appdata/roaming/UNIMUX/x/', repo)).toThrow();
-    expect(() => assertSafeTestRoot(real, 'D:\\Projekty\\_unimux-test-130', repo)).not.toThrow();
+    expect(() => assertSafeTestRoot(real, 'D:\\Projekty\\_unimux-test-131', repo)).not.toThrow();
     expect(() => assertSafeTestRoot(real, `${repo}-test`, repo)).not.toThrow();
   });
   it('starts the check build on the copy only, without the MC_ switches of whoever opens it', () => {

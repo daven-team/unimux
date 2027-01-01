@@ -1,10 +1,10 @@
 // The test build that the user clicks through by hand before a release: the check build of this checkout on a copy of their
 // own saved state, next to the unimux they work with. Windows only.
 //
-//   node scripts/test-build.mjs [--root D:\Projekty\_unimux-test-130] [--no-build] [--fresh]
+//   node scripts/test-build.mjs [--root D:\Projekty\_unimux-test-131] [--no-build] [--fresh]
 //
 // It builds (`npm run build:check:voice`, not with --no-build), copies the state once (`<root>\data` stays as the user left it;
-// --fresh throws it away and copies again) and writes `<root>\start-unimux-1.3.0-test.cmd`. It starts nothing itself.
+// --fresh throws it away and copies again) and writes `<root>\start-unimux-1.3.1-test.cmd`. It starts nothing itself.
 //
 // Unlike the checks, the app the user starts then has their real folders, CLIs and sign-ins. So the copy keeps every name,
 // path and text, and only what would act by itself at a start is off: every switch that scripts/state-rewrite.mjs always
@@ -20,8 +20,8 @@ import { ruleOf } from './state-rewrite.mjs';
 import { stateType } from './state-types.mjs';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const DEFAULT_ROOT = 'D:\\Projekty\\_unimux-test-130';
-const START_FILE = 'start-unimux-1.3.0-test.cmd';
+const DEFAULT_ROOT = 'D:\\Projekty\\_unimux-test-131';
+const START_FILE = 'start-unimux-1.3.1-test.cmd';
 
 /** The only files of the data folder that are copied. */
 export const ALLOWED_COPY = Object.freeze(['state.json']);
