@@ -110,10 +110,12 @@ export function describedIds(app: AppAsk, moreId: string, tr: Tr): string | unde
 /** `moreId`: the element with the other questions; the ids of the other parts begin with it ({@link describedIds}). */
 export function AppQuestion({ app, moreId }: { app: AppAsk; moreId?: string }) {
   const { tr } = useI18n();
-  const { titleKey, params, lines, notes = [], files = [], diff, prompt, agents } = app;
+  const { titleKey, params, lines, notes = [], files = [], diff, prompt, agents, picture } = app;
   const input = useMemo(() => app.input ?? {}, [app]);
   const command = commandOf({ key: titleKey, params }, input);
   const rest = useMemo(() => restOf(app, input), [app, input]);
+  // Beside a picture stands what would be typed into the program: a field of the call says nothing to the user.
+  const named = useMemo(() => (picture ? rest.map(([name, value]) => [name === 'text' ? tr('Tekst do wpisania') : name, value] as const) : rest), [picture, rest, tr]);
   const short = useMemo(() => (rest.length > 0 ? linesOf(Object.fromEntries(rest)) : null), [rest]);
   return (
     <>
@@ -134,7 +136,9 @@ export function AppQuestion({ app, moreId }: { app: AppAsk; moreId?: string }) {
         </div>
       )}
       {files.map((file) => <File key={file.path} file={file} />)}
-      {rest.length > 0 && <div id={moreId && `${moreId}-input`}>{short ? <InputLines lines={short} /> : <InputFields fields={rest} />}</div>}
+      {rest.length > 0 && <div id={moreId && `${moreId}-input`}>{short ? <InputLines lines={short.map(([, value], i) => [named[i][0], value])} /> : <InputFields fields={named} />}</div>}
+      {/* Last: it is the highest, and nothing in words may wait below it. */}
+      {picture && <img className="chat-request__picture" src={`data:${picture.mimeType};base64,${picture.data}`} width={picture.width} height={picture.height} data-testid="request-picture" alt={visibleText(tr('Część okna programu „{program}” z zaznaczonym miejscem, którego dotyczy pytanie', { program: params.program ?? '' }))} draggable={false} />}
     </>
   );
 }

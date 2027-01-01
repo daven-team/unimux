@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 use unimux_core::usage::TokenCounts;
-use unimux_mcp::apptools::AskedAgent;
+use unimux_mcp::apptools::{AskedAgent, AskedPicture};
 use unimux_providers::ProviderId;
 
 use crate::adapter::{PermissionLevel, UserInput};
@@ -259,12 +259,18 @@ pub struct AppAsk {
     /// What the agent called the tool with: the card shows all of it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input: Option<serde_json::Value>,
+    /// The part of the window of another program that would be used. Only the card has it: never the log ([`crate::typed`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub picture: Option<AskedPicture>,
     /// The `text` of `input` would be typed into a program: the log has it masked and cut ([`crate::typed`]).
     #[serde(skip)]
     pub is_typed: bool,
     /// A code may stand in the question: the log has none of its words, only what they are.
     #[serde(skip)]
     pub may_be_secret: bool,
+    /// The words of another program are in the question: the log has none of them either.
+    #[serde(skip)]
+    pub is_from_screen: bool,
     /// The title and the notes of such a question as sentences without these words ([`crate::typed`]).
     #[serde(skip)]
     pub masked: Option<Box<(String, serde_json::Value)>>,

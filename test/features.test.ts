@@ -6,7 +6,7 @@ describe('feature switches', () => {
     expect(FEATURE_IDS).toEqual(['agentMode', 'providers', 'usageLedger', 'dashboard', 'library', 'htmlPages', 'desk', 'computerControl', 'voice', 'screenPicture', 'agentBrowser']);
   });
   it('all features but those that are not ready are on for release', () => {
-    expect(FEATURE_IDS.filter((id) => !FEATURE_DEFAULTS[id])).toEqual(['computerControl', 'agentBrowser']);
+    expect(FEATURE_IDS.filter((id) => !FEATURE_DEFAULTS[id])).toEqual(['agentBrowser']);
   });
   it('has a default for every id and nothing else', () => {
     expect(Object.keys(FEATURE_DEFAULTS).sort()).toEqual([...FEATURE_IDS].sort());

@@ -2,15 +2,13 @@
 //!
 //! The service is there only with the switch `computerControl`. It keeps one [`Control`] for the whole app, takes the key that
 //! stops it ([`keys`]) for as long as somebody uses a program, tells the desktop what the pill says, and writes down what an
-//! agent in a terminal cell did ([`log`]). It hears when a turn begins or ends and when a chat or a cell goes
-//! ([`crate::attended`]), when the user pauses the agents, and when the setting changes. The questions and the words are in
-//! `mcp_app/computer.rs`.
+//! agent did ([`log`]). It hears when a turn begins or ends and when a chat goes ([`crate::attended`]), when the user pauses the
+//! agents, and when the setting changes. The questions and the words are in `mcp_app/computer.rs`.
 //!
-//! Three things have to be there before a program is touched, and while it is used: a turn the user watches
-//! ([`crate::attended`]), a key that stops it, and the pill, drawn on the screen ([`ControlService::pill_is`]). Without one of
-//! them nothing starts.
+//! Only the agent of a chat that the user talks to itself gets it: no routine, no workflow, no helper of an agent and no terminal
+//! cell. Three things have to be there before a program is touched, and while it is used: a turn the user watches, a key that
+//! stops it, and the pill, drawn on the screen ([`ControlService::pill_is`]). Without one of them nothing starts.
 
-pub mod codes;
 pub mod keys;
 pub mod log;
 
@@ -23,16 +21,14 @@ use parking_lot::{Mutex, MutexGuard};
 use serde_json::{Value, json};
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
-use unimux_chat::{NoticeLevel, ThreadId};
+use unimux_chat::{ChatThread, NoticeLevel, ThreadId};
 use unimux_control::{
-    Action, Actor, Ask, Control, ControlError, ControlOptions, ControlState, Outcome, Phase, Picture, Scope, Step, StepKind,
-    Ticket,
+    Action, Actor, Ask, Control, ControlError, ControlOptions, ControlState, Outcome, Phase, Scope, Step, StepKind, Ticket,
 };
 use unimux_core::features::FeatureId;
 use unimux_mcp::approval::thread_of;
 use unimux_mcp::service::{PAUSED, model};
 
-pub use self::codes::Codes;
 use self::keys::{Held, Keys};
 use self::log::StepLog;
 use crate::attended::{Attended, Basis, Follower, Watched};
@@ -54,7 +50,7 @@ const PRUNE_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
 const NO_KEY: &str = "Nothing was done: other programs use every key that would stop the control (Ctrl+Alt+Esc, Ctrl+Alt+Shift+Esc, \
 Ctrl+Alt+End), so it does not start. Tell the user.";
 const NO_TURN: &str = "Nothing was done: programs of the computer are used only in a turn that the user began. Ask the user to write \
-to you here, in this chat or terminal.";
+to you here, in this chat.";
 const NO_PILL: &str = "Nothing was done: the sign on the desktop that says who uses the computer, and stops it, cannot be shown now (a \
 game or a presentation may have the screen), so the control does not start. Tell the user.";
 
@@ -96,7 +92,7 @@ pub enum Pill {
         name: String,
         key: Option<&'static str>,
     },
-    /// `actor` waits for the user: the question is in its chat, or in the dialog of its cell.
+    /// `actor` waits for the user: the question is in its chat.
     Asks {
         actor: String,
         name: String,
@@ -113,12 +109,12 @@ pub enum Pill {
     },
 }
 
-/// The control of one cell in the log.
+/// One control of a chat in the log.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Run {
     pub id: String,
-    pub cell: String,
-    /// Where the cell was when it began: it may be closed before the end.
+    pub actor: String,
+    /// The project of the chat when it began: the chat may be gone before the end.
     pub project: Option<String>,
     /// The programs in the order of their first use, and the steps in each.
     pub programs: Vec<(String, u32)>,
@@ -139,7 +135,7 @@ struct Now {
     stopped_until: i64,
     /// The name of the stop key while it is ours.
     key: Option<&'static str>,
-    /// The calls about a program that run, the oldest first: the chat or cell of each, and the name of its agent.
+    /// The calls about a program that run, the oldest first: the chat of each, and the name of its agent.
     busy: Vec<(String, String)>,
     runs: HashMap<String, Run>,
     /// The ones that are over and get their entry in the activity right now.
@@ -152,9 +148,9 @@ impl Now {
         self.busy.iter().any(|(at, _)| at == actor)
     }
 
-    /// The control of a cell is over: its entry in the activity comes next ([`ControlService::tell_activity`]).
-    fn end_run(&mut self, cell: &str) -> Option<Run> {
-        let run = self.runs.remove(cell)?;
+    /// A control is over: its entry in the activity comes next ([`ControlService::tell_activity`]).
+    fn end_run(&mut self, actor: &str) -> Option<Run> {
+        let run = self.runs.remove(actor)?;
         self.telling.insert(run.id.clone());
         Some(run)
     }
@@ -165,8 +161,6 @@ pub struct ControlService {
     ctx: Weak<AppContext>,
     pub control: Control,
     attended: Arc<Attended>,
-    /// What agents typed that may be a code: a window may show it anywhere from then on.
-    pub codes: Arc<Codes>,
     keys: Arc<dyn Keys>,
     /// The stop key while it is ours.
     held: Mutex<Option<Held>>,
@@ -196,7 +190,6 @@ struct Written {
     run: Run,
     at: i64,
     step: Step,
-    picture: Option<Picture>,
 }
 
 /// What a test puts in place of the system.
@@ -258,8 +251,6 @@ impl ControlService {
     }
 
     fn new(ctx: &Arc<AppContext>, Parts { options, keys, pill_wait }: Parts) -> Arc<Self> {
-        let codes = Arc::<Codes>::default();
-        let typed = codes.clone();
         let attended = crate::attended::start(ctx);
         let service = Arc::new_cyclic(|me: &Weak<Self>| {
             let hears = me.clone();
@@ -271,12 +262,7 @@ impl ControlService {
             Self {
                 me: me.clone(),
                 ctx: Arc::downgrade(ctx),
-                codes,
-                control: Control::new(ControlOptions {
-                    on_state: Arc::new(on_state),
-                    typed: Arc::new(move || typed.all()),
-                    ..options
-                }),
+                control: Control::new(ControlOptions { on_state: Arc::new(on_state), ..options }),
                 attended,
                 keys,
                 held: Mutex::default(),
@@ -349,14 +335,14 @@ impl ControlService {
     }
 
     /// One action of an agent. While one about a program runs the stop key is ours and the pill is on the screen, or nothing
-    /// happens at all. With it comes whether something that an agent typed is hidden in what came back ([`Codes::out_of`]).
+    /// happens at all.
     pub async fn run(
         &self,
         actor: &Actor,
         action: Action,
         ask: &dyn Ask,
         cancel: &CancellationToken,
-    ) -> Result<(Outcome, bool), Refused> {
+    ) -> Result<Outcome, Refused> {
         let is_paused = || self.ctx.upgrade().is_none_or(|ctx| model::paused(&ctx.state.get()));
         if is_paused() {
             return Err(Refused::Paused { was_sent: false });
@@ -382,18 +368,10 @@ impl ControlService {
             _ => None,
         };
         let done = self.control.run(actor, ticket, action, ask, cancel).await;
-        // Before anything of it goes on: to the agent, to the chat, to the log of a cell.
-        let done = match done {
-            Ok(outcome) => Ok(self.codes.out_of(outcome)),
-            Err(ControlError::MayHaveHappened { step, why }) => {
-                Err(ControlError::MayHaveHappened { step: Box::new(self.codes.clean(*step)), why })
-            }
-            Err(why) => Err(why),
-        };
         match &done {
-            Ok((outcome, _)) => self.write_down(&actor.id, &outcome.step, outcome.picture.as_ref()),
+            Ok(outcome) => self.write_down(&actor.id, &outcome.step),
             Err(ControlError::MayHaveHappened { step, .. }) => {
-                self.write_down(&actor.id, step, None);
+                self.write_down(&actor.id, step);
                 self.tell_chat(&actor.id, step);
             }
             Err(_) => {}
@@ -409,9 +387,12 @@ impl ControlService {
         })
     }
 
-    /// What a call of `actor` stands on: the turns that make the user be there, and its ticket. What was allowed in other turns
-    /// is gone, and a turn that ends from here on takes the call with it.
+    /// What a call of `actor` stands on: its turn, that the user watches, and its ticket. What was allowed in other turns is
+    /// gone, and a turn that ends from here on takes the call with it.
     fn stand(&self, actor: &str) -> Result<(Basis, Ticket), Refused> {
+        if !self.is_chat_of_the_user(actor) {
+            return Err(Refused::Control(ControlError::Unattended));
+        }
         let basis = self.attended.stand(self, actor).map_err(|why| match why {
             Watched::Yes | Watched::No => Refused::Control(ControlError::Unattended),
             Watched::Stopped => Refused::Control(ControlError::Stopped),
@@ -420,6 +401,16 @@ impl ControlService {
         let ticket = self.control.ticket(actor);
         // Whatever of them ended before the ticket is seen here, and everything later voids it.
         if self.attended.runs(&basis) { Ok((basis, ticket)) } else { Err(Refused::NoTurn) }
+    }
+
+    fn thread_of(&self, actor: &str) -> Option<ChatThread> {
+        let chat = self.ctx.upgrade().and_then(|ctx| crate::chat_wiring::chat_if_running(&ctx))?;
+        chat.thread(&ThreadId(thread_of(actor)?.to_string()))
+    }
+
+    /// A chat that nobody but the user began. The card would be in it, and the user reads it.
+    fn is_chat_of_the_user(&self, actor: &str) -> bool {
+        self.thread_of(actor).is_some_and(|thread| thread.spawn.is_none() && thread.automation.is_none())
     }
 
     // ---- the pill ----
@@ -559,8 +550,7 @@ impl ControlService {
 
     fn heard(&self, state: ControlState) {
         let is_over = state.phase == Phase::Ended;
-        // A chat keeps its own steps; those of a cell are written here, from the moment it has the control.
-        if state.phase == Phase::Acts && thread_of(&state.actor).is_none() {
+        if state.phase == Phase::Acts {
             self.begin_run(&state.actor);
         }
         let ended = is_over.then(|| {
@@ -610,27 +600,25 @@ impl ControlService {
         Some(Pill::Begins { actor, name, key: now.key })
     }
 
-    fn begin_run(&self, cell: &str) {
-        if let Some(run) = self.now.lock().runs.get_mut(cell) {
+    fn begin_run(&self, actor: &str) {
+        if let Some(run) = self.now.lock().runs.get_mut(actor) {
             run.is_over = false;
             return;
         }
-        let state = self.ctx.upgrade().map(|ctx| ctx.state.get());
-        let project = state.and_then(|state| Some(model::id(&model::find(&state, cell)?.0).to_string()));
         let run = Run {
             id: uuid::Uuid::new_v4().to_string(),
-            cell: cell.to_string(),
-            project,
+            actor: actor.to_string(),
+            project: self.thread_of(actor).map(|thread| thread.project_id),
             programs: Vec::new(),
             steps: 0,
             is_over: false,
         };
         self.log.begin(&run.id);
-        self.now.lock().runs.entry(cell.to_string()).or_insert(run);
+        self.now.lock().runs.entry(actor.to_string()).or_insert(run);
     }
 
-    fn write_down(&self, actor: &str, step: &Step, picture: Option<&Picture>) {
-        if thread_of(actor).is_some() || matches!(step.kind, StepKind::Programs | StepKind::Done) {
+    fn write_down(&self, actor: &str, step: &Step) {
+        if matches!(step.kind, StepKind::Programs | StepKind::Done) {
             return;
         }
         self.begin_run_if_none(actor);
@@ -644,8 +632,7 @@ impl ControlService {
                     None => run.programs.push((program.clone(), 1)),
                 }
             }
-            let written =
-                Written { run: run.clone(), at: unimux_core::time::now_ms(), step: step.clone(), picture: picture.cloned() };
+            let written = Written { run: run.clone(), at: unimux_core::time::now_ms(), step: step.clone() };
             // While the control still runs, so before whoever ends it writes the last entry.
             self.to_write.lock().push_back(written);
         }
@@ -661,8 +648,8 @@ impl ControlService {
     fn write_steps(&self, _alone: &MutexGuard<'_, ()>) {
         let Some(ctx) = self.ctx.upgrade() else { return };
         loop {
-            let Some(Written { run, at, step, picture }) = self.to_write.lock().pop_front() else { return };
-            if let Err(e) = self.log.add(&run.id, run.steps, at, &step, picture.as_ref()) {
+            let Some(Written { run, at, step }) = self.to_write.lock().pop_front() else { return };
+            if let Err(e) = self.log.add(&run.id, run.steps, at, &step) {
                 ctx.crash.warn(&format!("control: a step was not written down: {e}"));
             }
             // With every step: unimux may end at any moment, and without an entry nothing leads to the steps.
@@ -685,9 +672,9 @@ impl ControlService {
         chat.post_notice(&ThreadId(thread.to_string()), NoticeLevel::Warning, key, params);
     }
 
-    fn begin_run_if_none(&self, cell: &str) {
-        if !self.now.lock().runs.contains_key(cell) {
-            self.begin_run(cell);
+    fn begin_run_if_none(&self, actor: &str) {
+        if !self.now.lock().runs.contains_key(actor) {
+            self.begin_run(actor);
         }
     }
 
@@ -713,7 +700,7 @@ impl ControlService {
         });
     }
 
-    /// The steps of a control of a cell ([`ACTIVITY`]).
+    /// The steps of a control ([`ACTIVITY`]).
     pub fn steps(&self, run: &str) -> Vec<Value> {
         self.log.read(run)
     }
@@ -744,9 +731,8 @@ impl Follower for ControlService {
     fn is_stopped(&self, actor: &str) -> bool {
         self.control.is_stopped(actor)
     }
-    fn stands_on(&self, actor: &str, chain: Vec<String>) {
-        self.control.stands_on(actor, chain);
-    }
+    /// Nobody works for another here ([`ControlService::stand`]).
+    fn stands_on(&self, _: &str, _: Vec<String>) {}
     fn turn_began(&self, actor: &str, written: u64) {
         self.control.turn_began(actor, written);
     }
@@ -760,7 +746,7 @@ impl Follower for ControlService {
         self.control.stop_actor(actor);
     }
     fn stop_chat(&self, actor: &str) {
-        self.control.stop_chat(actor);
+        self.control.stop_actor(actor);
     }
     fn closed(&self, actor: &str) {
         self.control.closed(actor);
@@ -776,9 +762,9 @@ fn entries_of(state: &Value) -> HashSet<String> {
     ours.filter_map(|event| event["id"].as_str().map(String::from)).collect()
 }
 
-/// `settings.computerControl`: absent means on.
+/// `settings.computerUse`: absent means off.
 pub fn is_on(state: &Value) -> bool {
-    state["settings"]["computerControl"] != false
+    unimux_mcp::computer::is_allowed(state)
 }
 
 /// A call about a program, until it is over or dropped.

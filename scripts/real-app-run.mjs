@@ -75,6 +75,8 @@ export const SCRIPTS = [
   { file: 'verify-first-steps.mjs', only: 'tauri', windowsOnly: true, timeout: 5 },
   // What the eye of the user meets first: the row of the composer at three sizes, the head of a chat, a dialog over the title bar.
   { file: 'verify-composer-look.mjs', only: 'tauri', windowsOnly: true, timeout: 5 },
+  // An agent uses a program of the checks: the setting, the cards, yes, no and the stops.
+  { file: 'verify-control.mjs', only: 'tauri', windowsOnly: true, timeout: 10 },
   // The panel of the browser beside a chat against a browser that is a picture: where the page lies in every frame.
   { file: 'verify-browser-panel.mjs', only: 'tauri', windowsOnly: true, timeout: 10 },
   // An agent in the browser beside its chat with real pages: questions, take-over, stop and the setting.

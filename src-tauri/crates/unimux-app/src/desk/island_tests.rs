@@ -1233,8 +1233,7 @@ fn a_consent_for_a_program_is_not_given_on_the_desktop() {
 fn the_question_about_a_program_is_no_card_of_the_island() {
     let mut lab = Lab::new();
     let mut open = ask("t", "a", "x");
-    let app =
-        json!({ "titleKey": "{name} chce używać programu „{program}”", "params": { "name": "Claude", "program": "Notatnik" } });
+    let app = json!({ "titleKey": "{name} chce zobaczyć okna programu „{program}”", "params": { "name": "Claude", "program": "Notatnik" } });
     let mut request = json!(open.request);
     request["app"] = app;
     open.request = serde_json::from_value(request).unwrap();

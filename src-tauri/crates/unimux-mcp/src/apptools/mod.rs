@@ -193,10 +193,14 @@ pub struct ConfirmText {
     pub prompt: Option<String>,
     /// The checked arguments of the call: the dialog lists every one, also what the question leaves out or cuts. Null: none.
     pub input: Value,
+    /// The part of the window of another program that the act touches. Only a card in a chat can show it.
+    pub picture: Option<AskedPicture>,
     /// The `text` of `input` would be typed into a program: a chat shows all of it in the question and keeps it masked and cut.
     pub is_typed: bool,
     /// A code may stand in the question: it is shown, and nothing of its words is written down.
     pub may_be_secret: bool,
+    /// The question shows words of another program: a chat has them only while it asks, and nothing of them is written down.
+    pub is_from_screen: bool,
     /// What the target names that can change before the action runs (the branch a push takes): [`AppActions::describe`]
     /// sets it, the run gets it as [`AppCall::pinned`] and refuses when it no longer finds it. Null: nothing pinned.
     pub pinned: Value,
@@ -249,6 +253,24 @@ pub struct AskedAgent {
     pub instructions: String,
 }
 
+/// A picture of a question ([`ConfirmText::picture`]).
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AskedPicture {
+    /// Base64.
+    pub data: String,
+    pub mime_type: String,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// Only its size: what a window shows gets into no log.
+impl std::fmt::Debug for AskedPicture {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "AskedPicture({} x {})", self.width, self.height)
+    }
+}
+
 /// A file of a question ([`ConfirmText::files`]).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct AskedFile {
@@ -270,8 +292,10 @@ impl ConfirmText {
             diff: None,
             prompt: None,
             input: Value::Null,
+            picture: None,
             is_typed: false,
             may_be_secret: false,
+            is_from_screen: false,
             pinned: Value::Null,
             asked_by_run: false,
             about: None,

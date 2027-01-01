@@ -404,6 +404,10 @@ impl AppBridge {
 
     /// The dialog about a terminal cell.
     async fn confirm_text(&self, cell: &str, text: ConfirmText) -> Said {
+        // The dialog has no place for it, and nobody agrees to what they do not see.
+        if text.picture.is_some() {
+            return Said::Nothing;
+        }
         let mut request = self.asker(cell).await;
         request.insert("actionKey".into(), json!(text.action_key));
         request.insert("target".into(), json!(text.target));

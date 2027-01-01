@@ -125,8 +125,10 @@ pub(crate) async fn lab(mut settings: Value) -> Lab {
         "dbConnections": [{ "id": "d", "name": "prod", "kind": "sqlite", "path": files.path().join("x.db") }],
         "automation": { "paused": false, "tasks": [], "messages": [], "events": [] },
         "settings": settings });
-    let ctx =
-        test_context_with(DevOverrides { features: Some("agentMode=on,dashboard=on".into()), ..DevOverrides::default() }, state);
+    let ctx = test_context_with(
+        DevOverrides { features: Some("agentMode=on,dashboard=on,computerControl=off".into()), ..DevOverrides::default() },
+        state,
+    );
     let thread = |id: &str, title: &str| {
         json!({ "id": id, "agentRef": "builtin:claude", "projectId": "p", "cwd": project, "title": title,
         "titleSource": "user", "provider": "claude", "model": null, "permission": "ask", "status": "idle", "createdAt": 1, "updatedAt": 1 })

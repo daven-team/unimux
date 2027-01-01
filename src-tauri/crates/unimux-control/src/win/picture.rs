@@ -2,6 +2,7 @@
 //! painted over before anything leaves this process.
 
 use base64::Engine;
+use sha2::{Digest, Sha256};
 use windows::Win32::Graphics::Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
 use windows::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject, GdiFlush,
@@ -20,14 +21,22 @@ use windows::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE
 use windows::Win32::UI::Shell::SHCreateMemStream;
 use windows::core::{Interface, PWSTR, Result as ComResult};
 
+use super::asked::hex;
 use super::{Hwnd, Rect, program, wide};
 use crate::model::{ControlError, MAX_PICTURE, Picture, PictureProblem};
 
 const QUALITY: f32 = 0.8;
 /// What stands in place of a password field.
 const COVER: [u8; 4] = [0x80, 0x80, 0x80, 0xff];
+/// The least of a window around an element the user judges, and the line drawn around the element.
+const SHOWN: (i32, i32) = (640, 400);
+const LINE: i32 = 3;
 /// Pixels painted around it too: the line of a field may lie outside of what it says.
 const AROUND: i32 = 4;
+/// What a pixel is before the program draws: black, with a fourth byte that no drawing leaves.
+const UNTOUCHED: [u8; 4] = [0, 0, 0, 0x5a];
+/// So near to the edge a window that was drawn whole has something.
+const EDGE: usize = 8;
 
 /// The pixels of a window (BGRA, top first) and where they are on the screen.
 pub struct Shot {
@@ -36,25 +45,46 @@ pub struct Shot {
     height: i32,
     /// The place of the pixels on the screen.
     pub place: Rect,
-    /// The program draws in another scale than the screen: places on the screen do not fit the pixels.
-    pub is_scaled: bool,
+    /// The places on the screen that are painted over.
+    covered: Vec<Rect>,
 }
 
 fn no(why: PictureProblem) -> ControlError {
     ControlError::NoPicture { why }
 }
 
-/// Takes the window as its program draws it.
+/// Takes the window as its program draws it. One that Windows shows in another scale than its program draws it gives none: a
+/// place on the screen is another one in its pixels, and the mark would stand at the wrong button.
 pub fn take(window: Hwnd) -> Result<Shot, ControlError> {
+    if !is_one_scale(window) {
+        return Err(ControlError::Scaled);
+    }
     let place = program::rect_of(window).filter(|rect| !rect.is_empty()).ok_or(ControlError::NoWindow)?;
     // 2: what the graphics card draws too. Some windows answer that with nothing and the plain way with everything.
     let shot = [2, 0].into_iter().filter_map(|flags| print(window, place, flags)).find(|shot| !shot.is_blank());
     let shot = shot.ok_or(no(PictureProblem::Blank))?;
     // The frame Windows draws around a window is empty in the picture.
-    Ok(match frame_of(window) {
-        Some(inner) if !shot.is_scaled => shot.part(inner),
-        _ => shot,
-    })
+    let shot = match frame_of(window) {
+        Some(inner) => shot.part(inner),
+        None => shot,
+    };
+    if shot.is_filled() { Ok(shot) } else { Err(ControlError::Scaled) }
+}
+
+/// The program draws the window pixel for pixel as the screen shows it.
+fn is_one_scale(window: Hwnd) -> bool {
+    let (mut x, mut y) = (0, 0);
+    // SAFETY: plain queries.
+    let (own, screen) = unsafe {
+        let monitor = MonitorFromWindow(window.raw(), MONITOR_DEFAULTTONEAREST);
+        (GetDpiForWindow(window.raw()), GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut x, &mut y).ok().map(|()| x))
+    };
+    is_same_scale(own, screen)
+}
+
+/// 0 and `None`: Windows does not say it.
+fn is_same_scale(own: u32, screen: Option<u32>) -> bool {
+    own != 0 && screen == Some(own)
 }
 
 /// Where the window seems to be: without its invisible edges.
@@ -69,14 +99,7 @@ pub fn frame_of(window: Hwnd) -> Option<Rect> {
 fn print(window: Hwnd, place: Rect, flags: u32) -> Option<Shot> {
     // SAFETY: GDI calls on a memory DC and a bitmap of our own, released on every way out.
     unsafe {
-        let (own, mut x, mut y) = (GetDpiForWindow(window.raw()), 0, 0);
-        let monitor = MonitorFromWindow(window.raw(), MONITOR_DEFAULTTONEAREST);
-        let is_scaled = GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut x, &mut y).is_ok() && own != 0 && own != x;
-        let (mut width, mut height) = (place.width(), place.height());
-        if is_scaled {
-            let scaled = |size: i32| (i64::from(size) * i64::from(own) / i64::from(x)).max(1) as i32;
-            (width, height) = (scaled(width), scaled(height));
-        }
+        let (width, height) = (place.width().max(1), place.height().max(1));
         let screen = GetDC(None);
         let dc = CreateCompatibleDC(Some(screen));
         let info = BITMAPINFO {
@@ -94,14 +117,15 @@ fn print(window: Hwnd, place: Rect, flags: u32) -> Option<Shot> {
         let mut bits = std::ptr::null_mut();
         let bitmap = CreateDIBSection(Some(dc), &info, DIB_RGB_COLORS, &mut bits, None, 0);
         let shot = bitmap.ok().and_then(|bitmap| {
+            let size = width as usize * height as usize;
+            std::slice::from_raw_parts_mut(bits.cast::<[u8; 4]>(), size).fill(UNTOUCHED);
             let old = SelectObject(dc, bitmap.into());
             let is_done = PrintWindow(window.raw(), dc, PRINT_WINDOW_FLAGS(flags)).as_bool();
             let _ = GdiFlush();
-            let pixels =
-                is_done.then(|| std::slice::from_raw_parts(bits.cast::<u8>(), width as usize * height as usize * 4).to_vec());
+            let pixels = is_done.then(|| std::slice::from_raw_parts(bits.cast::<u8>(), size * 4).to_vec());
             SelectObject(dc, old);
             let _ = DeleteObject(bitmap.into());
-            pixels.map(|pixels| Shot { pixels, width, height, place, is_scaled })
+            pixels.map(|pixels| Shot { pixels, width, height, place, covered: Vec::new() })
         });
         let _ = DeleteDC(dc);
         ReleaseDC(None, screen);
@@ -110,6 +134,28 @@ fn print(window: Hwnd, place: Rect, flags: u32) -> Option<Shot> {
 }
 
 impl Shot {
+    /// Whether something in it is painted over.
+    pub fn is_covered(&self) -> bool {
+        self.covered.iter().any(|place| !place.grown(AROUND).within(self.place).is_empty())
+    }
+
+    /// The program drew as far as its right and its bottom edge: what it drew has the size of its window.
+    fn is_filled(&self) -> bool {
+        let (wide, high) = (self.width as usize, self.height as usize);
+        let is_drawn = |x: usize, y: usize| self.pixels[(y * wide + x) * 4..][..4] != UNTOUCHED;
+        (high.saturating_sub(EDGE)..high).any(|y| (0..wide).any(|x| is_drawn(x, y)))
+            && (wide.saturating_sub(EDGE)..wide).any(|x| (0..high).any(|y| is_drawn(x, y)))
+    }
+
+    /// The pixels of a place on the screen, as far as there are some.
+    fn pixels_of(&self, place: Rect) -> Rect {
+        place.moved(-self.place.left, -self.place.top).within(self.all())
+    }
+
+    fn all(&self) -> Rect {
+        Rect { left: 0, top: 0, right: self.width, bottom: self.height }
+    }
+
     /// One colour all over: the program gave nothing.
     fn is_blank(&self) -> bool {
         let mut pixels = self.pixels.as_chunks::<4>().0.iter().map(|p| [p[0], p[1], p[2]]);
@@ -120,36 +166,81 @@ impl Shot {
     /// The part at `place` on the screen.
     fn part(self, place: Rect) -> Self {
         let place = place.within(self.place);
-        if place.is_empty() || self.is_scaled {
+        let part = self.pixels_of(place);
+        if place.is_empty() || part.is_empty() {
             return self;
         }
         let row = self.width as usize * 4;
-        let (left, top) = ((place.left - self.place.left) as usize * 4, (place.top - self.place.top) as usize);
-        let wide = place.width() as usize * 4;
-        let mut pixels = Vec::with_capacity(wide * place.height() as usize);
-        for y in 0..place.height() as usize {
+        let (left, top, wide) = (part.left as usize * 4, part.top as usize, part.width() as usize * 4);
+        let mut pixels = Vec::with_capacity(wide * part.height() as usize);
+        for y in 0..part.height() as usize {
             let start = (top + y) * row + left;
             pixels.extend_from_slice(&self.pixels[start..start + wide]);
         }
-        Self { pixels, width: place.width(), height: place.height(), place, is_scaled: false }
+        Self { pixels, width: part.width(), height: part.height(), place, ..self }
     }
 
     /// The part at `place`, which has to touch the window.
     pub fn cut(self, place: Rect) -> Result<Self, ControlError> {
-        if self.is_scaled || place.within(self.place).is_empty() {
-            Err(no(PictureProblem::Outside))
-        } else {
-            Ok(self.part(place))
+        if place.within(self.place).is_empty() { Err(no(PictureProblem::Outside)) } else { Ok(self.part(place)) }
+    }
+
+    /// The part with the element at `place` in it, as the user is shown it: a small window whole.
+    pub fn around(self, place: Rect) -> Result<Self, ControlError> {
+        let whole = self.place;
+        let place = place.within(whole);
+        if place.is_empty() {
+            return Err(no(PictureProblem::Outside));
         }
+        // As wide as it has to be, in the middle where there is room.
+        let span = |from: i32, to: i32, least: i32, first: i32, last: i32| {
+            let size = (to - from + 2 * LINE + 48).max(least).min(last - first);
+            let start = (from + (to - from - size) / 2).clamp(first, last - size);
+            (start, start + size)
+        };
+        let (left, right) = span(place.left, place.right, SHOWN.0, whole.left, whole.right);
+        let (top, bottom) = span(place.top, place.bottom, SHOWN.1, whole.top, whole.bottom);
+        Ok(self.part(Rect { left, top, right, bottom }))
+    }
+
+    /// The pixels as one number.
+    pub fn hash(&self) -> String {
+        let mut hash = Sha256::new();
+        hash.update(self.width.to_le_bytes());
+        // The fourth byte of a pixel is nothing anybody sees.
+        self.pixels.as_chunks::<4>().0.iter().for_each(|pixel| hash.update(&pixel[..3]));
+        hex(hash)
+    }
+
+    /// Draws a line around the element at `place`, in the colour of the agent (0xRRGGBB) with a light edge. It is whole also
+    /// around an element that fills the picture: the words beside the picture speak of it.
+    pub fn mark(&mut self, place: Rect, color: u32) -> Result<(), ControlError> {
+        let place = self.pixels_of(place).within(self.all().grown(-(LINE + 1)));
+        if place.is_empty() {
+            return Err(no(PictureProblem::Outside));
+        }
+        let [_, red, green, blue] = color.to_be_bytes();
+        for (by, color) in [(LINE + 1, [0xff, 0xff, 0xff, 0xff]), (LINE, [blue, green, red, 0xff])] {
+            let outer = place.grown(by);
+            let inner = place.grown(by - if by == LINE { LINE - 1 } else { 1 });
+            for y in outer.top..outer.bottom {
+                for x in outer.left..outer.right {
+                    let is_in = (inner.left..inner.right).contains(&x) && (inner.top..inner.bottom).contains(&y);
+                    if !is_in {
+                        let at = (y as usize * self.width as usize + x as usize) * 4;
+                        self.pixels[at..at + 4].copy_from_slice(&color);
+                    }
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Paints over the places nobody may see.
-    pub fn cover(&mut self, places: &[Rect]) -> Result<(), ControlError> {
-        if self.is_scaled && !places.is_empty() {
-            return Err(no(PictureProblem::Passwords));
-        }
+    pub fn cover(&mut self, places: &[Rect]) {
+        self.covered.extend(places);
         for place in places {
-            let place = place.grown(AROUND).within(self.place).moved(-self.place.left, -self.place.top);
+            let place = self.pixels_of(place.grown(AROUND));
             for y in place.top..place.bottom {
                 for x in place.left..place.right {
                     let at = (y as usize * self.width as usize + x as usize) * 4;
@@ -157,7 +248,6 @@ impl Shot {
                 }
             }
         }
-        Ok(())
     }
 
     /// The size of the picture the agent gets.
@@ -240,7 +330,7 @@ mod tests {
     fn shot(width: i32, height: i32) -> Shot {
         let pixels = (0..width * height).flat_map(|i| [i as u8, 0, 0, 255]).collect();
         let place = Rect { left: 100, top: 50, right: 100 + width, bottom: 50 + height };
-        Shot { pixels, width, height, place, is_scaled: false }
+        Shot { pixels, width, height, place, covered: Vec::new() }
     }
 
     #[test]
@@ -254,23 +344,48 @@ mod tests {
     #[test]
     fn a_password_field_is_painted_over_with_its_edge() {
         let mut shot = shot(40, 30);
-        shot.cover(&[Rect { left: 110, top: 60, right: 120, bottom: 65 }]).unwrap();
+        shot.cover(&[Rect { left: 110, top: 60, right: 120, bottom: 65 }]);
         let at = |x: usize, y: usize| &shot.pixels[(y * 40 + x) * 4..][..4];
         assert_eq!(at(6, 6), COVER);
         assert_eq!(at(23, 18), COVER);
         assert_ne!(at(5, 6), COVER);
         assert_ne!(at(24, 18), COVER);
+        assert!(shot.is_covered());
         // One that reaches out of the window is painted as far as it is inside.
-        shot.cover(&[Rect { left: 0, top: 0, right: 500, bottom: 51 }]).unwrap();
+        shot.cover(&[Rect { left: 0, top: 0, right: 500, bottom: 51 }]);
         assert_eq!(&shot.pixels[..4], COVER);
     }
 
+    /// 125 and 150 % and a second screen: nobody has tried what Windows does there with a real window.
     #[test]
-    fn a_window_in_another_scale_gives_no_picture_of_a_password() {
-        let mut shot = Shot { is_scaled: true, ..shot(40, 30) };
-        assert_eq!(shot.cover(&[]), Ok(()));
-        let places = [Rect { left: 110, top: 60, right: 120, bottom: 65 }];
-        assert_eq!(shot.cover(&places), Err(no(PictureProblem::Passwords)));
+    fn a_window_in_another_scale_gives_no_picture() {
+        for (own, screen, is_one) in [
+            (96, Some(96), true),
+            (144, Some(144), true),
+            (96, Some(120), false),
+            (96, Some(144), false),
+            (144, Some(96), false),
+            (0, Some(96), false),
+            (96, None, false),
+        ] {
+            assert_eq!(is_same_scale(own, screen), is_one, "{own} {screen:?}");
+        }
+    }
+
+    /// Windows may say that the scale is the same, and the program draws a smaller window all the same.
+    #[test]
+    fn a_picture_that_is_smaller_than_the_window_is_none() {
+        let drawn = |width: i32, height: i32| {
+            let mut shot = shot(90, 60);
+            for (at, pixel) in shot.pixels.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+                if at as i32 % 90 >= width || at as i32 / 90 >= height {
+                    *pixel = UNTOUCHED;
+                }
+            }
+            shot.is_filled()
+        };
+        assert!(drawn(90, 60) && drawn(88, 58), "the last line may be a shadow");
+        assert!(!drawn(60, 40) && !drawn(90, 40) && !drawn(60, 60));
     }
 
     #[test]
@@ -278,6 +393,50 @@ mod tests {
         let part = shot(40, 30).cut(Rect { left: 110, top: 60, right: 115, bottom: 62 }).ok().unwrap();
         assert_eq!((part.width, part.height, part.pixels[0]), (5, 2, (10 * 40 + 10) as u8));
         assert!(shot(40, 30).cut(Rect { left: 0, top: 0, right: 10, bottom: 10 }).is_err());
+    }
+
+    #[test]
+    fn the_user_sees_the_element_and_what_stands_around_it() {
+        // In the middle, at the edge, larger than the least, and in a window that is small itself.
+        let at = |left, top, right, bottom| Rect { left: 100 + left, top: 50 + top, right: 100 + right, bottom: 50 + bottom };
+        for (size, element, seen) in [
+            ((1000, 800), at(490, 390, 510, 410), at(180, 200, 820, 600)),
+            ((1000, 800), at(0, 0, 20, 20), at(0, 0, 640, 400)),
+            ((1000, 800), at(980, 780, 1000, 800), at(360, 400, 1000, 800)),
+            ((1000, 800), at(100, 300, 900, 310), at(73, 105, 927, 505)),
+            ((300, 200), at(10, 10, 20, 20), at(0, 0, 300, 200)),
+            // It reaches out of the window.
+            ((300, 200), at(-50, 10, 900, 20), at(0, 0, 300, 200)),
+        ] {
+            assert_eq!(shot(size.0, size.1).around(element).ok().unwrap().place, seen, "{element:?}");
+        }
+        assert!(shot(300, 200).around(at(400, 10, 420, 20)).is_err());
+    }
+
+    #[test]
+    fn another_picture_has_another_number_and_the_line_leaves_the_element_alone() {
+        let element = Rect { left: 110, top: 60, right: 120, bottom: 65 };
+        let (one, mut other) = (shot(40, 30), shot(40, 30));
+        assert_eq!(one.hash(), other.hash());
+        other.pixels[3] = 0;
+        assert_eq!(one.hash(), other.hash());
+        other.mark(element, 0x6d8dfa).unwrap();
+        assert_ne!(one.hash(), other.hash());
+        let at = |x: usize, y: usize| (y * 40 + x) * 4;
+        assert_eq!(other.pixels[at(8, 12)..][..3], [0xfa, 0x8d, 0x6d]);
+        for (x, y) in [(10, 10), (19, 14), (5, 12), (30, 12)] {
+            assert_eq!(other.pixels[at(x, y)..][..3], one.pixels[at(x, y)..][..3], "{x} {y}");
+        }
+    }
+
+    #[test]
+    fn what_fills_the_picture_has_a_mark_too_or_there_is_no_picture() {
+        let mut shot = shot(40, 30);
+        shot.mark(Rect { left: 0, top: 0, right: 900, bottom: 900 }, 0x6d8dfa).unwrap();
+        let blue = |x: usize, y: usize| shot.pixels[(y * 40 + x) * 4..][..3] == [0xfa, 0x8d, 0x6d];
+        assert!(blue(2, 15) && blue(37, 15) && blue(20, 2) && blue(20, 27) && !blue(20, 15));
+        let outside = Rect { left: 400, top: 60, right: 420, bottom: 65 };
+        assert_eq!(shot.mark(outside, 0), Err(no(PictureProblem::Outside)));
     }
 
     #[test]

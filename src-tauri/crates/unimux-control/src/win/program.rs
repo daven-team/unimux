@@ -14,6 +14,9 @@ use windows::Win32::Storage::Packaging::Appx::{GetApplicationUserModelId, GetPac
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
+use windows::Win32::System::Registry::{
+    HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, RRF_RT_REG_SZ, RegCloseKey, RegEnumKeyExW, RegGetValueW, RegOpenKeyExW,
+};
 use windows::Win32::System::RemoteDesktop::{
     WTS_CONNECTSTATE_CLASS, WTS_CURRENT_SESSION, WTS_SESSIONSTATE_UNLOCK, WTSActive, WTSFreeMemory, WTSINFOEXW,
     WTSQuerySessionInformationW, WTSSessionInfoEx,
@@ -23,10 +26,10 @@ use windows::Win32::System::Threading::{
     QueryFullProcessImageNameW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumChildWindows, EnumWindows, GWL_EXSTYLE, GWL_STYLE, GetClassNameW, GetWindowLongW, GetWindowRect,
-    GetWindowThreadProcessId, InternalGetWindowText, IsHungAppWindow, IsIconic, IsWindow, IsWindowVisible, SMTO_ABORTIFHUNG,
-    SPI_GETSCREENSAVERRUNNING, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SendMessageTimeoutW, SystemParametersInfoW, WM_NULL,
-    WS_DISABLED, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
+    EnumChildWindows, EnumWindows, GA_ROOTOWNER, GWL_EXSTYLE, GWL_STYLE, GetAncestor, GetClassNameW, GetForegroundWindow,
+    GetWindowLongW, GetWindowRect, GetWindowThreadProcessId, InternalGetWindowText, IsHungAppWindow, IsIconic, IsWindow,
+    IsWindowVisible, SMTO_ABORTIFHUNG, SPI_GETSCREENSAVERRUNNING, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SendMessageTimeoutW,
+    SystemParametersInfoW, WM_NULL, WS_DISABLED, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
 };
 use windows::core::{BOOL, PCWSTR, PWSTR, w};
 
@@ -45,13 +48,10 @@ pub struct Known {
     pub key: String,
     pub name: String,
     pub group: Group,
-    pub is_browser: bool,
     /// Its file, when the name does not say it.
     pub file: Option<String>,
     /// Its folder, when it is none where programs are installed for everybody.
     pub folder: Option<String>,
-    /// It only runs the programs of others ([`Facts::is_host`]).
-    pub is_host: bool,
 }
 
 pub struct Programs {
@@ -62,6 +62,8 @@ pub struct Programs {
     own_rights: u32,
     /// What the files say, by path: they do not change while the helper runs.
     files: HashMap<String, FileNames>,
+    /// The browsers Windows knows about, by path: also the ones no list of names has.
+    browsers: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -76,7 +78,7 @@ impl Programs {
         let own_path = std::env::current_exe().ok().map(|path| path.to_string_lossy().to_lowercase());
         // SAFETY: the pseudo handle of this process needs no closing.
         let own_rights = rights(unsafe { GetCurrentProcess() }).map_or(0, |rights| rights.level);
-        Self { scope, app, own_path, own_rights, files: HashMap::new() }
+        Self { scope, app, own_path, own_rights, files: HashMap::new(), browsers: browsers() }
     }
 
     /// Whether this program exists for the control at all.
@@ -155,7 +157,6 @@ impl Programs {
             facts.app = facts.package.as_ref().and_then(|_| process.app());
             // Rights nobody may ask about are more rights than ours.
             facts.is_elevated = rights(process.0).is_none_or(|rights| rights.is_full || rights.level > self.own_rights);
-            facts.process = Some((pid, started_at(pid).unwrap_or(0)));
         }
         facts
     }
@@ -189,20 +190,21 @@ impl Programs {
             facts.description = facts.description.or(names.description);
             (facts.product, facts.original) = (names.product, names.original);
         }
-        let name = facts.name();
         let system = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
         let folder = facts.path.as_deref().filter(|_| facts.package.is_none());
         let folder = folder.and_then(|path| policy::strange_folder(path, &system));
+        // What a developer named for the control is known.
+        facts.is_strange = folder.is_some() && !matches!(self.scope, Scope::Only(_));
+        facts.is_browser = facts.path.as_ref().is_some_and(|path| self.browsers.contains(&path.to_lowercase()));
+        let name = facts.name();
         let file = facts.file().filter(|file| !name.eq_ignore_ascii_case(policy::file_stem(file)));
         Known {
             pid,
             key: facts.key().unwrap_or_default(),
             name: if name.is_empty() { "?".into() } else { name },
             group: policy::group(&facts),
-            is_browser: policy::is_browser(&facts),
             file,
             folder,
-            is_host: facts.is_host(),
         }
     }
 }
@@ -317,6 +319,39 @@ fn rights(process: HANDLE) -> Option<Rights> {
     }
 }
 
+/// Every program that told Windows it is a browser: the list `Default apps` is made of.
+fn browsers() -> Vec<String> {
+    const LIST: &str = r"SOFTWARE\Clients\StartMenuInternet";
+    let mut out = Vec::new();
+    for root in [HKEY_LOCAL_MACHINE, HKEY_CURRENT_USER] {
+        let mut key = HKEY::default();
+        // SAFETY: read only; the buffers bring their length, and the key is closed.
+        unsafe {
+            if RegOpenKeyExW(root, PCWSTR(wide(LIST).as_ptr()), None, KEY_READ, &mut key).is_err() {
+                continue;
+            }
+            for at in 0.. {
+                let mut name = [0u16; 256];
+                let mut length = name.len() as u32;
+                if RegEnumKeyExW(key, at, Some(PWSTR(name.as_mut_ptr())), &mut length, None, None, None, None).is_err() {
+                    break;
+                }
+                let command = format!(r"{}\shell\open\command", String::from_utf16_lossy(&name[..length as usize]));
+                let mut value = [0u16; 2048];
+                let mut size = size_of_val(&value) as u32;
+                let to = Some(value.as_mut_ptr().cast());
+                if RegGetValueW(key, PCWSTR(wide(&command).as_ptr()), None, RRF_RT_REG_SZ, None, to, Some(&mut size)).is_ok() {
+                    let value = String::from_utf16_lossy(&value[..(size as usize / 2).saturating_sub(1)]).to_lowercase();
+                    let path = value.trim().strip_prefix('"').and_then(|rest| rest.split('"').next()).unwrap_or(value.trim());
+                    out.push(path.to_string());
+                }
+            }
+            let _ = RegCloseKey(key);
+        }
+    }
+    out
+}
+
 /// What a program file says about itself.
 fn file_names(path: &str) -> FileNames {
     let read = || {
@@ -385,6 +420,14 @@ pub fn pid_of(window: Hwnd) -> u32 {
 pub fn exists(window: Hwnd) -> bool {
     // SAFETY: a plain query.
     unsafe { IsWindow(Some(window.raw())) }.as_bool()
+}
+
+/// Whether the user works in this window right now, or in one that belongs to it.
+pub fn is_front(window: Hwnd) -> bool {
+    // SAFETY: plain queries.
+    let front = unsafe { GetForegroundWindow() };
+    let owner = unsafe { GetAncestor(front, GA_ROOTOWNER) };
+    [front, owner].into_iter().any(|front| !front.is_invalid() && Hwnd::from(front) == window)
 }
 
 pub fn is_minimized(window: Hwnd) -> bool {

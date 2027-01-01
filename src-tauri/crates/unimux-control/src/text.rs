@@ -124,8 +124,6 @@ pub struct Node {
     pub is_password: bool,
     /// Its name or its column says that its value is a secret, so the value was taken out ([`crate::kept`]).
     pub is_kept: bool,
-    /// An agent typed something into it that may be a code: what stands there now is told to nobody but the user.
-    pub is_code: bool,
     pub is_enabled: bool,
     /// A box is ticked; None when it cannot be.
     pub is_on: Option<bool>,
@@ -152,7 +150,6 @@ impl Default for Node {
             is_box: false,
             is_password: false,
             is_kept: false,
-            is_code: false,
             is_enabled: true,
             is_on: None,
             is_selected: false,
@@ -299,13 +296,12 @@ fn push(node: &Node, depth: usize, parent: &str, out: &mut Vec<Line>) {
         return;
     }
     let name = clean(&node.name, MAX_NAME);
-    if node.is_secret() || node.is_code {
-        let what = if node.is_secret() { "password, hidden" } else { "hidden, may be a code" };
+    if node.is_secret() {
         let name = if name.is_empty() { String::new() } else { format!(" {}", quoted(&name)) };
         out.push(Line {
             number: node.number,
             depth,
-            text: format!("{}{name} ({what})", node.kind.word()),
+            text: format!("{}{name} (password, hidden)", node.kind.word()),
             is_usable: true,
             is_hidden: false,
         });

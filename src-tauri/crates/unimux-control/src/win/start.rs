@@ -1,5 +1,6 @@
 //! The programs of the Start menu: found by their name, started without arguments and without an address.
 
+use std::collections::{HashMap, HashSet};
 use std::os::windows::process::CommandExt;
 use std::process::Command;
 
@@ -13,8 +14,7 @@ use windows::core::{Interface, PWSTR, w};
 use super::program::{Known, Programs};
 use crate::helper::Scope;
 use crate::model::ControlError;
-use crate::model::Why;
-use crate::policy::{self, file_stem};
+use crate::policy::file_stem;
 
 /// An installed program.
 #[derive(Debug, Clone, PartialEq)]
@@ -23,11 +23,13 @@ pub struct Installed {
     pub program: Known,
     /// What the entry tells the program when it starts (`--reset`): the program is the allowed one, what it does may be anything.
     pub orders: Option<String>,
-    start: How,
+    pub start: How,
+    /// Another entry of the Start menu has the same id and starts something else.
+    pub is_unclear: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
-enum How {
+pub enum How {
     /// By its id in the Start menu, through Explorer: started from here it would end together with the helper.
     Menu(String),
     /// A program of [`Scope::Only`].
@@ -49,12 +51,15 @@ pub fn installed(programs: &mut Programs) -> Vec<Installed> {
     if let Scope::Only(paths) = programs.scope().clone() {
         let of = |path: &std::path::PathBuf| {
             let path = path.to_string_lossy().into_owned();
-            Installed { name: file_stem(&path).into(), program: programs.of_file(&path), orders: None, start: How::File(path) }
+            let program = programs.of_file(&path);
+            Installed { name: file_stem(&path).into(), program, orders: None, start: How::File(path), is_unclear: false }
         };
         return paths.iter().map(of).collect();
     }
-    menu()
-        .into_iter()
+    let menu = menu();
+    // Of all that is there, also of what is no program: Windows would start it by the same id.
+    let unclear = unclear_ids(&menu);
+    menu.into_iter()
         .filter_map(|Entry { name, id, target, orders }| {
             let program = match target {
                 Some(path) if path.to_lowercase().ends_with(".exe") => programs.of_file(&path),
@@ -62,7 +67,8 @@ pub fn installed(programs: &mut Programs) -> Vec<Installed> {
                 // An app of the Store: `Family!App`.
                 None => programs.of_app(Some(&id).filter(|id| id.contains('!'))?, &name),
             };
-            Some(Installed { name, program, orders, start: How::Menu(id) })
+            let is_unclear = unclear.contains(&id.to_lowercase());
+            Some(Installed { name, program, orders, start: How::Menu(id), is_unclear })
         })
         .collect()
 }
@@ -72,6 +78,15 @@ struct Entry {
     id: String,
     target: Option<String>,
     orders: Option<String>,
+}
+
+/// The ids, in small letters, that stand at two entries with another target or other orders. Windows finds an entry by its id
+/// alone, in any letters.
+fn unclear_ids(menu: &[Entry]) -> HashSet<String> {
+    let starts = |entry: &Entry| (entry.target.as_ref().map(|path| path.to_lowercase()), entry.orders.clone());
+    let mut first = HashMap::new();
+    let ids = menu.iter().map(|entry| (entry.id.to_lowercase(), starts(entry)));
+    ids.filter(|(id, start)| *first.entry(id.clone()).or_insert_with(|| start.clone()) != *start).map(|(id, _)| id).collect()
 }
 
 /// Every entry of the Start menu.
@@ -100,13 +115,9 @@ fn menu() -> Vec<Entry> {
 }
 
 impl Installed {
-    /// Why its start asks every time, also with a consent for the program: the consent is for the program as the user knows it,
-    /// and not for `Uninstall X` or `X, reset everything`.
-    pub fn asks_first(&self) -> Option<Why> {
-        if policy::is_final(&self.name) || policy::is_ending(&self.name) {
-            return Some(Why::Name);
-        }
-        self.orders.as_ref().filter(|orders| !orders.trim().is_empty()).map(|orders| Why::Orders(orders.clone()))
+    #[cfg(test)]
+    pub fn of_menu(name: &str, program: Known, orders: Option<&str>, id: &str) -> Self {
+        Self { name: name.into(), program, orders: orders.map(String::from), start: How::Menu(id.into()), is_unclear: false }
     }
 
     pub fn start(&self) -> Result<(), ControlError> {
@@ -126,29 +137,30 @@ impl Installed {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::policy::Group;
 
     #[test]
-    fn an_entry_that_gives_orders_asks_every_time() {
-        let program = Known {
-            pid: 0,
-            key: r"c:\x\vlc.exe".into(),
-            name: "VLC media player".into(),
-            group: Group::MayUse,
-            is_browser: false,
-            file: None,
-            folder: None,
-            is_host: false,
+    fn an_id_that_starts_two_things_is_told_apart_from_none() {
+        let entry = |id: &str, target: Option<&str>, orders: Option<&str>| Entry {
+            name: "VLC".into(),
+            id: id.into(),
+            target: target.map(String::from),
+            orders: orders.map(String::from),
         };
-        let of = |name: &str, orders: Option<&str>| {
-            let orders = orders.map(String::from);
-            Installed { name: name.into(), program: program.clone(), orders, start: How::Menu("x".into()) }.asks_first()
-        };
-        assert_eq!(of("VLC media player", None), None);
-        assert_eq!(of("VLC media player", Some(" ")), None);
-        let orders = "--reset-config --reset-plugins-cache vlc://quit";
-        assert_eq!(of("VLC media player - cache files", Some(orders)), Some(Why::Orders(orders.into())));
-        assert_eq!(of("Odinstaluj VLC", None), Some(Why::Name));
-        assert_eq!(of("Uninstall VLC", Some("/S")), Some(Why::Name));
+        let own = || entry("Vlc", Some(r"C:\VLC\vlc.exe"), None);
+        for (other, is_unclear) in [
+            (entry("vlc", Some(r"C:\VLC\vlc.exe"), Some("--reset")), true),
+            (entry("vlc", Some(r"C:\other\vlc.exe"), None), true),
+            // No program of its own, so no list of programs has it.
+            (entry("vlc", Some(r"C:\VLC\read me.txt"), None), true),
+            (entry("VLC", Some(r"C:\VLC\clean.cmd"), None), true),
+            (entry("vlc", None, None), true),
+            // The same start under another name, and another id.
+            (entry("VLC", Some(r"c:\vlc\VLC.exe"), None), false),
+            (entry("vlc2", Some(r"C:\other\vlc.exe"), Some("--reset")), false),
+        ] {
+            let ids = [vec![own(), other], vec![own()]].map(|menu| unclear_ids(&menu));
+            assert_eq!((ids[0].contains("vlc"), ids[0].len()), (is_unclear, usize::from(is_unclear)), "{ids:?}");
+            assert!(ids[1].is_empty());
+        }
     }
 }

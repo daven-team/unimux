@@ -1,4 +1,4 @@
-/** What an agent in a cell did in the programs of this computer: a cell has no chat that would show it. */
+/** What an agent did in the programs of this computer: it is here also when its chat is gone. */
 import { useState } from 'react';
 import { controlLabel, type LoggedStep } from '../../../shared/control';
 import { visibleText } from '../dashboard/scriptText';
@@ -23,7 +23,7 @@ export function ControlSteps({ id }: { id: string }) {
           {steps.map((step, i) => {
             const label = controlLabel(step);
             const words = visibleText('text' in label ? label.text : tr(label.key, label.params));
-            return <li key={i}><span>{words}</span>{step.picture && <img src={step.picture} alt="" />}</li>;
+            return <li key={i}>{words}</li>;
           })}
         </ol>
       ))}

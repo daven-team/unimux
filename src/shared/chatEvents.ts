@@ -166,6 +166,13 @@ export interface AppAskAgent {
   color?: string;
   instructions: string;
 }
+/** A picture of a question, in Base64. */
+export interface AppAskPicture {
+  data: string;
+  mimeType: string;
+  width: number;
+  height: number;
+}
 /** A question of unimux itself: message keys and their values, never finished text. */
 export interface AppAsk {
   titleKey: string;
@@ -191,6 +198,8 @@ export interface AppAsk {
   input?: Record<string, unknown>;
   /** The agents that would be made. */
   agents?: AppAskAgent[];
+  /** The part of the window of another program that would be used, only while the question is open. */
+  picture?: AppAskPicture;
 }
 export interface ApprovalRequest {
   requestId: string;

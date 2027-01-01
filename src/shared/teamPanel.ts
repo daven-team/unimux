@@ -82,7 +82,7 @@ export function threadMessages(messages: readonly AgentMessage[], cellId: string
 
 /**
  * Activity of the project, newest first; only what has a word (`isTold`). Whatever the limit, an entry about a use of a program is
- * in it: its steps and pictures are on the disk for as long as it is there, and there is no other way to them.
+ * in it: its steps are on the disk for as long as it is there, and there is no other way to them.
  */
 export function activityOf(events: readonly AutomationEvent[], projectId: string, limit = 100, isTold: (action: string) => boolean = () => true): AutomationEvent[] {
   const out: AutomationEvent[] = [];

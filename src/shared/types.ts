@@ -319,8 +319,8 @@ export interface Settings {
   mcpServers?: McpServerDef[];
   /** 1.3.0: helper agents work in a git worktree of their own (shared/conductor.ts memberWorktreesOn); written only when false (absent = on). */
   memberWorktrees?: boolean;
-  /** 1.3.0: agents may use programs of this computer; written only when false (absent = on). */
-  computerControl?: boolean;
+  /** 1.3.1: agents may use programs of this computer, asking about every step; written only when true (absent = off). */
+  computerUse?: boolean;
   /** 1.3.1: agents may use the browser beside a chat; written only when true (absent = off). */
   agentBrowser?: boolean;
   /** 1.3.1: where the address field of that browser searches (shared/browserAddress.ts); absent = DuckDuckGo. */

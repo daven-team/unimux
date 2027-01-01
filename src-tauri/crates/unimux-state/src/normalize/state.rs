@@ -234,7 +234,9 @@ fn normalize_settings(rs: Option<&Value>, d: &Map<String, Value>, platform: Plat
     put_opt(&mut s, "mcpServers", mcp_servers::normalize_mcp_servers(g("mcpServers")));
     // 1.3.0: a git worktree of their own for helper agents (written only when false).
     put_opt(&mut s, "memberWorktrees", (g("memberWorktrees") == Some(&Value::Bool(false))).then_some(Value::Bool(false)));
-    put_opt(&mut s, "computerControl", (g("computerControl") == Some(&Value::Bool(false))).then_some(Value::Bool(false)));
+    // 1.3.1: agents may use programs of this computer, asking about every step (written only when true). `computerControl` of
+    // 1.3.0, where absent meant on, stays in the file and nobody reads it.
+    put_opt(&mut s, "computerUse", (g("computerUse") == Some(&Value::Bool(true))).then_some(Value::Bool(true)));
     // 1.3.1: agents may use the browser beside a chat (written only when true).
     put_opt(&mut s, "agentBrowser", js::is_true(g("agentBrowser")).then_some(Value::Bool(true)));
     // 1.3.1: where its address field searches (absent = DuckDuckGo).
@@ -565,18 +567,22 @@ mod tests {
             assert_eq!(out["settings"].get("dashboardScriptsPaused").cloned(), expected);
         }
     }
-    /// Only the choice of the user is written: the browser is off for agents without it.
+    /// Only the choice of the user is written: without it programs of the computer and the browser are off for agents. What 1.3.0 had
+    /// for programs, where absent meant on, switches nothing on.
     #[test]
     fn the_control_of_programs_and_the_browser_are_stored_only_when_the_user_chose() {
-        for (key, chosen, other) in [("computerControl", false, true), ("agentBrowser", true, false)] {
+        for (key, chosen, other) in [("computerUse", true, false), ("agentBrowser", true, false)] {
             for (value, expected) in
                 [(json!(chosen), Some(json!(chosen))), (json!(other), None), (json!("no"), None), (Value::Null, None)]
             {
-                let mut raw = default_state(Platform::Win32);
-                raw["settings"][key] = value;
-                let mut uid = || "u".to_string();
-                let out = normalize_state(&raw, Platform::Win32, &mut Env { now_ms: 0.0, uid: &mut uid }).unwrap();
-                assert_eq!(out["settings"].get(key).cloned(), expected, "{key}");
+                for old in [json!(true), json!(false)] {
+                    let mut raw = default_state(Platform::Win32);
+                    raw["settings"][key] = value.clone();
+                    raw["settings"]["computerControl"] = old;
+                    let mut uid = || "u".to_string();
+                    let out = normalize_state(&raw, Platform::Win32, &mut Env { now_ms: 0.0, uid: &mut uid }).unwrap();
+                    assert_eq!(out["settings"].get(key).cloned(), expected, "{key}");
+                }
             }
         }
     }

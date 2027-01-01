@@ -25,7 +25,7 @@ const STAYS: Duration = Duration::from_secs(3);
 const THICK: f32 = 2.0;
 const ROUND: f32 = 10.0;
 /// The accent of unimux, for an agent without a colour.
-const ACCENT: u32 = 0x6d8dfa;
+pub const ACCENT: u32 = 0x6d8dfa;
 const WAKE: u32 = WM_APP + 1;
 const CLASS: PCWSTR = w!("unimux-control-frame");
 

@@ -15,27 +15,29 @@ export interface ControlStep {
   program?: string;
   /** The name of what was pressed or written in. */
   element?: string;
+  /** What a press came to; absent for a plain one. */
+  does?: 'opens' | 'chooses' | 'unfolds' | 'folds';
   /** What was typed, without what looks like a key. */
   text?: string;
+  /** The characters of the window that the agent read. */
+  size?: number;
   /** It was sent, and nobody knows whether it happened. */
   isUnsure?: boolean;
 }
 
-/** One of an agent in a cell, from the log of the control. */
+/** One from the log of the control. */
 export interface LoggedStep extends ControlStep {
   at: number;
-  /** A `data:` address. */
-  picture?: string;
 }
 
 export interface ControlApi {
   /** `null`: this version has no control. */
   status(): Promise<ControlStatus | null>;
-  /** The steps of a control of a cell, by the id of its entry in the activity; empty when they are gone. */
+  /** The steps of a control, by the id of its entry in the activity; empty when they are gone. */
   steps(id: string): Promise<LoggedStep[]>;
 }
 
-/** The activity of a cell that used a program. */
+/** The activity of an agent that used a program. */
 export const CONTROL_ACTION = 'control';
 
 type ToolCall = Extract<ChatItem, { kind: 'toolCall' }>;
@@ -77,7 +79,7 @@ export function stepRecord(item: ToolCall): Record<string, unknown> | null {
 export function controlStepOf(item: ToolCall): ControlStep | null {
   if (item.isError || !isControl(item)) return null;
   const step = stepRecord(item) as ControlStep | null;
-  return step && Object.hasOwn(WORDS, step.kind) ? { kind: step.kind, program: text(step.program), element: text(masked(step.element)), text: text(masked(step.text)), ...(step.isUnsure === true && { isUnsure: true }) } : null;
+  return step && Object.hasOwn(WORDS, step.kind) ? { kind: step.kind, program: text(step.program), element: text(masked(step.element)), text: text(masked(step.text)), ...(typeof step.does === 'string' && Object.hasOwn(PRESSED, step.does) && { does: step.does }), ...(typeof step.size === 'number' && { size: step.size }), ...(step.isUnsure === true && { isUnsure: true }) } : null;
 }
 
 type Words = (step: { program: string; element: string; text: string }) => StepLabel;
@@ -88,6 +90,13 @@ const NAMELESS: Partial<Record<ControlStep['kind'], Words>> = {
 const UNSURE: Partial<Record<ControlStep['kind'], Words>> = {
   pressed: ({ program }) => ({ key: 'Kliknięto w programie „{program}”, nie wiadomo, czy zadziałało', params: { program } }),
   typed: ({ program }) => ({ key: 'Wysłano tekst do programu „{program}”, nie wiadomo, czy dotarł', params: { program } }),
+};
+/** One name stands on the line of a list that was chosen and on the one that was opened. */
+const PRESSED: Record<NonNullable<ControlStep['does']>, Words> = {
+  opens: ({ program, element }) => ({ key: 'Otwarto „{element}” w programie „{program}”', params: { program, element } }),
+  chooses: ({ program, element }) => ({ key: 'Wybrano „{element}” w programie „{program}”', params: { program, element } }),
+  unfolds: ({ program, element }) => ({ key: 'Rozwinięto „{element}” w programie „{program}”', params: { program, element } }),
+  folds: ({ program, element }) => ({ key: 'Zwinięto „{element}” w programie „{program}”', params: { program, element } }),
 };
 const WORDS: Record<ControlStep['kind'], Words> = {
   programs: () => ({ key: 'Sprawdzono otwarte programy' }),
@@ -107,13 +116,18 @@ export function controlLabel(step: ControlStep): StepLabel {
   if (!program && step.kind !== 'programs' && step.kind !== 'done') return { key: 'Użyto programu na tym komputerze' };
   if (step.isUnsure) return (UNSURE[step.kind] ?? (({ program: name }) => ({ key: 'Użyto programu „{program}”, nie wiadomo, czy zadziałało', params: { program: name } })))({ program, element, text });
   const isNameless = step.kind === 'typed' ? !text : !element;
-  return ((isNameless && NAMELESS[step.kind]) || WORDS[step.kind])({ program, element, text });
+  const words = (step.kind === 'pressed' && step.does && PRESSED[step.does]) || WORDS[step.kind];
+  return ((isNameless && NAMELESS[step.kind]) || words)({ program, element, text });
 }
 
-/** The fields between the step and the screen: the browser has some (its tab, the address, the title), a program has none. */
+/** What a step has to say besides its line: how much the agent read. The words of the window themselves stay in no chat (`hide` in unimux-chat src/typed.rs). */
+export const controlDetail = ({ program = '', size }: ControlStep): StepLabel | null => (size === undefined ? null
+  : { key: 'Agent przeczytał okno programu „{program}” (liczba znaków: {count}). Czat nie zapisuje jego treści.', params: { program: shortText(program, LABEL_CHARS), count: String(size) } });
+
+/** The fields between the step and the screen: a browser has some (its tab, the address, the title). */
 const SCREEN = /^(?:,"(?!screen")\w+":(?:"(?:[^"\\]|\\.)*"|\{(?:[^"{}]|"(?:[^"\\]|\\.)*")*\}|[^"{},]+))*,"screen":"/;
 
-/** What the program or the page showed: the rest of the answer, which may be cut anywhere. */
+/** What the page showed: the rest of the answer, which may be cut anywhere. */
 export function screenOf(item: ToolCall): string {
   const all = item.resultSummary ?? '';
   const rest = all.slice(STEP.exec(all)?.[0].length ?? 0);

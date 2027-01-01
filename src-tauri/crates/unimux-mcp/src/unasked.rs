@@ -42,7 +42,7 @@ pub enum Pass {
     AsksItself,
     /// Unimux itself asks about some of these calls: the app looks which.
     MayAsk,
-    /// It uses a program of this computer or a web page. Unimux asks about each program and each final step, and about each site
+    /// It uses a program of this computer or a web page. Unimux asks about every step in a program, and about each site
     /// where the user may be signed in, on its own, at every permission level and whatever the settings say; a card before each
     /// click would only teach the user to press yes.
     Control,
