@@ -434,7 +434,7 @@ mod tests {
         assert_eq!(refused("main"), own);
         let browser: Vec<Target> =
             contract.channels.keys().filter(|name| name.starts_with("browser:")).map(|name| Target::Command(name)).collect();
-        assert_eq!(browser.len(), 13);
+        assert_eq!(browser.len(), 14);
         assert_eq!(refused("detached-abc"), [&browser[..], &own[..], &[Target::Command("screen:take")]].concat());
     }
 

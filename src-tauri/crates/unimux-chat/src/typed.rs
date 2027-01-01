@@ -6,7 +6,7 @@ use std::borrow::Cow;
 use std::ops::Range;
 use std::sync::LazyLock;
 
-use regex::Regex;
+use regex::{Captures, Regex};
 use serde_json::{Value, json};
 
 use crate::event::{ApprovalRequest, ItemBody, ThreadEvent};
@@ -265,6 +265,11 @@ fn unescaped(inside: &str) -> String {
         end = at;
     }
     MASK.into()
+}
+
+fn escaped(text: &str) -> String {
+    let quoted = json!(text).to_string();
+    quoted[1..quoted.len() - 1].to_string()
 }
 
 /// What a call says of itself in one word, and with a number or a yes. Every other value may be a text of the user: what is typed,

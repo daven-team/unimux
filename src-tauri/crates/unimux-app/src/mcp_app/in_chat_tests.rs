@@ -126,7 +126,10 @@ pub(crate) async fn lab(mut settings: Value) -> Lab {
         "automation": { "paused": false, "tasks": [], "messages": [], "events": [] },
         "settings": settings });
     let ctx = test_context_with(
-        DevOverrides { features: Some("agentMode=on,dashboard=on,computerControl=off".into()), ..DevOverrides::default() },
+        DevOverrides {
+            features: Some("agentMode=on,dashboard=on,computerControl=off,agentBrowser=off".into()),
+            ..DevOverrides::default()
+        },
         state,
     );
     let thread = |id: &str, title: &str| {
