@@ -220,7 +220,7 @@ mod tests {
     /// With the switch and without it: there is no browser, and nobody is told that there was one.
     #[tokio::test]
     async fn a_browser_that_is_not_there_answers_nothing_and_opens_nothing() {
-        for features in [None, Some("agentBrowser=on".to_string())] {
+        for features in [None, Some("agentBrowser=off".to_string())] {
             let state = json!({ "version": 1, "projects": [] });
             let overrides = DevOverrides { features, ..Default::default() };
             let (_dir, ctx, router) = crate::cells::test_ctx_with(overrides, state);

@@ -49,6 +49,7 @@ ConPTY on Windows and login shells on macOS. The interface is in English, Polish
 - **Nothing gets lost**: conversations resume after a restart, closed grids go to History, tabs can move to their own windows
 - **Voice** (Windows): dictate a message, or talk with an agent and hear the answers
 - **Programs of your computer** (Windows, off by default): an agent in a chat can click and type in another program, and asks you before every step
+- **Browser beside the chat** (Windows, off for agents by default): an agent can open and use web pages where you see every step, and asks you before a form is sent
 - **On your desktop** (Windows): an island on every display that says who needs you, a dock with the faces of your agents, and a small chat
 - **Automations, dashboard and skills**: work that runs by itself, cards that agents make for you, and instructions that teach them a task
 - **Many agent CLIs**: install, update and sign in to them from Settings, and choose the default one

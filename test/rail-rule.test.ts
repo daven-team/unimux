@@ -277,10 +277,10 @@ describe('one home for the tools', () => {
     await setMode('agent');
     expect(icons()).toEqual(steady);
     await run(() => right.setChatOpen(true));
-    expect(icons()).toEqual([...steady, 'tool-strip-divider', 'agent']);
+    expect(icons()).toEqual([...steady, 'tool-strip-divider', 'agent', 'browser']);
     await run(() => right.setSlot(right.HISTORY_SLOT, document.createElement('div')));
     try {
-      expect(icons()).toEqual([...steady, 'tool-strip-divider', 'agent', 'history']);
+      expect(icons()).toEqual([...steady, 'tool-strip-divider', 'agent', 'browser', 'history']);
       await setMode('cli');
       await run(() => store.update((s: any) => ({ ...s, automation: { ...s.automation, tasks: [task] } })));
       expect(icons()).toEqual([...steady, 'tool-strip-divider', 'team', 'history']);

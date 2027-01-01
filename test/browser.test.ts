@@ -101,9 +101,11 @@ it('every text of it is in the messages of the app', () => {
   expect(Object.keys(browserMessages).filter((key) => !Object.hasOwn(messages, key))).toEqual([]);
 });
 
-it('a chat has the tab only with the switch, which is off by itself', async () => {
+it('a chat has the tab only with the switch, which a release has on', async () => {
   const tabs = () => frame.frameNow().view.tabs;
   await turn(undefined);
+  expect(tabs()).toContain('browser');
+  await turn(false);
   expect(tabs()).toContain('agent');
   expect(tabs()).not.toContain('browser');
   await turn(true);
