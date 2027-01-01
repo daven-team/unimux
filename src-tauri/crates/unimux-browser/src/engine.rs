@@ -90,9 +90,11 @@ pub struct TabState {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "camelCase")]
 pub enum Failed {
     Crashed,
+    /// It was ended because it filled the memory. A tab says [`Self::Crashed`] then: only [`TabEvent::TookTooMuch`] told more.
+    TookTooMuch,
     /// The address is none that a page may have, or the gate refused it.
     Blocked,
     Offline,

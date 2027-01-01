@@ -2011,5 +2011,12 @@ async fn the_agent_hears_why_a_page_was_ended() {
         let seen = lab.run(&User::default(), Level::Full, click(1)).await.unwrap();
         assert_eq!(seen.notes[0].contains("filled the memory"), took_too_much, "{:?}", seen.notes);
         assert!(seen.screen.is_empty());
+        // The panel too, until there is another page.
+        let failed = || lab.browsers.view("t").unwrap().tabs[0].has_failed;
+        assert_eq!(failed(), Some(if took_too_much { Failed::TookTooMuch } else { Failed::Crashed }));
+        lab.tab(0).set(|state| state.failed = None);
+        lab.model(0).goes("https://shop.test/2");
+        lab.tab(0).set(|state| state.failed = Some(Failed::Crashed));
+        until("the page after it only stopped working", || failed() == Some(Failed::Crashed)).await;
     }
 }

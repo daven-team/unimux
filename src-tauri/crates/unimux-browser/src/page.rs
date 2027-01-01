@@ -13,7 +13,7 @@ use tokio::time::Instant;
 
 use crate::cdp::{CdpError, CdpEvent};
 use crate::elements::Elements;
-use crate::engine::{Held, Hold, Tab};
+use crate::engine::{Failed, Held, Hold, Tab, TabState};
 use crate::limits::LOOK_AT_FRAMES;
 use crate::session::Document;
 use crate::signin::Trail;
@@ -262,6 +262,15 @@ impl Page {
         // Sent when it is called; nobody waits for the answer.
         drop(self.tab.hold(Hold::default()));
         self.tab.give_mouse(true);
+    }
+
+    /// As the panel shows it.
+    pub fn state(&self) -> TabState {
+        let mut state = self.tab.state();
+        if state.failed == Some(Failed::Crashed) && self.now.lock().took_too_much {
+            state.failed = Some(Failed::TookTooMuch);
+        }
+        state
     }
 
     fn is_at(&self, document: &str) {

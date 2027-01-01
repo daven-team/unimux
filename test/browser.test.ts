@@ -245,6 +245,8 @@ it('a page that failed says so and gives a way on, and has no place', async () =
   expect(asked().at(-1)).toEqual(['go', 't1', 'reload']);
   await tell({ tabs: [tabOf(1, { hasFailed: 'tookTooMuch' })] });
   expect(get('browser-failed')!.textContent).toBe('Strona zajęła za dużo pamięci i została zamkniętasite1.plSpróbuj ponownie');
+  await tell({ tabs: [tabOf(1, { hasFailed: 'new' as 'crashed' })] });
+  expect(get('browser-failed')!.textContent).toBe('Strona przestała działaćsite1.plSpróbuj ponownie');
   await tell({ tabs: [tabOf(1, { hasFailed: 'blocked' })] });
   expect(get('browser-failed')!.querySelector('button')).toBeNull();
 });

@@ -126,7 +126,7 @@ mod tests {
     fn the_panel_reads_it() {
         let state = TabState { url: "https://a.b/".into(), title: "A".into(), can_go_back: true, ..TabState::default() };
         let failed = TabState { failed: Some(Failed::Crashed), ..TabState::default() };
-        let tabs = [(1, state), (2, failed)];
+        let tabs = [(1, state), (2, failed), (3, TabState { failed: Some(Failed::TookTooMuch), ..TabState::default() })];
         let mut view = View::new("t1", &tabs, 1, Holder::Asked(Reason::SignIn));
         view.step = Some(Step { element: Some("Search".into()), is_unsure: true, ..Step::new(StepKind::HandedOver) });
         assert_eq!(
@@ -136,6 +136,7 @@ mod tests {
                 "tabs": [
                     { "id": 1, "url": "https://a.b/", "title": "A", "isLoading": false, "isSecure": false },
                     { "id": 2, "url": "", "title": "", "isLoading": false, "isSecure": false, "hasFailed": "crashed" },
+                    { "id": 3, "url": "", "title": "", "isLoading": false, "isSecure": false, "hasFailed": "tookTooMuch" },
                 ],
                 "current": 1, "holder": "asked", "asked": "signIn",
                 "step": { "kind": "handedOver", "element": "Search", "isUnsure": true },

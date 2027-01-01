@@ -156,7 +156,7 @@ function ChatBrowser({ threadId }: { threadId: string }) {
       ) : !tab ? (
         <EmptyState className="browser-empty" icon="globe" description={tr('Możesz też poprosić agenta, żeby coś tu otworzył.')} />
       ) : tab.hasFailed ? (
-        <EmptyState className="browser-empty" icon="globe" title={tr(FAILURES[tab.hasFailed])} description={siteOf(tab.url)} testId="browser-failed"
+        <EmptyState className="browser-empty" icon="globe" title={tr(FAILURES[tab.hasFailed] ?? FAILURES.crashed)} description={siteOf(tab.url)} testId="browser-failed"
           actions={tab.hasFailed !== 'blocked' && !isLocked && <Button onClick={() => go('reload')}>{tr('Spróbuj ponownie')}</Button>} />
       ) : (
         <PagePlace threadId={threadId} label={tr('Strona: {title}', { title: nameOf(tab) })} isLocked={isLocked} onLockedClick={() => flashBrowser(threadId)} />

@@ -89,7 +89,7 @@ impl Slot {
 
     fn state(&self) -> (u32, TabState) {
         match self {
-            Self::Here(page) => (page.id, page.tab.state()),
+            Self::Here(page) => (page.id, page.state()),
             Self::Asleep(id, state) => (*id, state.clone()),
         }
     }
@@ -452,7 +452,7 @@ impl Browsers {
         idle.sort_by_key(|(used, ..)| *used);
         let too_many = (count + 1).saturating_sub(TABS_ALIVE);
         for (_, chat, page) in idle.into_iter().take(too_many) {
-            let state = TabState { is_loading: false, can_go_back: false, can_go_forward: false, ..page.tab.state() };
+            let state = TabState { is_loading: false, can_go_back: false, can_go_forward: false, ..page.state() };
             if let Some(slot) = chat.now.lock().slots.iter_mut().find(|slot| slot.id() == page.id) {
                 *slot = Slot::Asleep(page.id, state);
             }
