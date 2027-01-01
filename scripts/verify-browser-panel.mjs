@@ -35,7 +35,7 @@ const STEPS = [
 ];
 
 async function main() {
-  const seed = seedChatApp(root, { settings: { language: 'pl', agentModeIntroDismissed: true, agentModeNoticeSeen: true, appMode: 'agent' } });
+  const seed = seedChatApp(root, { settings: { language: 'pl', agentModeIntroDismissed: true, agentModeNoticeSeen: true, appMode: 'agent', agentBrowser: true } });
   const scenario = pacedScenario(root, 'stream-text', 400).file;
   const app = await startChatApp(seed, { env: { UNIMUX_FAKE_SCENARIO_FILE: scenario }, onChild: (c) => { child = c; } });
   const { page, ui } = app;

@@ -15,7 +15,6 @@ use std::time::{Duration, Instant, SystemTime};
 
 use parking_lot::Mutex;
 use serde_json::{Value, json};
-#[cfg(windows)]
 use tauri::Manager;
 use tokio_util::sync::CancellationToken;
 use unimux_browser::storage::Folders;

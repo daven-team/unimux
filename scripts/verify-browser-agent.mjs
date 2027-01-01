@@ -204,13 +204,15 @@ async function main() {
   doing = agent('open', { url: SHOP });
   done = await doing;
   expect(!done.isError, 'the same site is not asked about again', done);
+  // What the page sent before had nothing of the agent in it, and was allowed.
+  const before = came.length;
   done = await agent('type', { element: await numberOf('Notatka', 'textbox'), text: 'lubi cień' });
   expect(!done.isError, 'the agent types a note', done);
   await ui.see(tid('browser-take'), 'the way to take the page');
   await ui.click(tid('browser-take'));
   await ui.see(tid('browser-give-back'), 'the page is the user\'s');
   const bar = await until(async () => { const words = await ui.text(tid('browser-bar')); return words.includes('Na stronie jest tekst wpisany przez agenta.') && words; });
-  expect(bar && !came.includes('POST /kept'), 'the user reads that the page has a text of the agent, and nothing of it left', { bar: await ui.text(tid('browser-bar')), came });
+  expect(bar && !came.slice(before).includes('POST /kept'), 'the user reads that the page has a text of the agent, and nothing of it left', { bar: await ui.text(tid('browser-bar')), came });
   let isDone = false;
   doing = agent('look').finally(() => { isDone = true; });
   for (const scale of [1, 1.5]) {
@@ -237,7 +239,8 @@ async function main() {
   await size(1);
   await page.evaluate(`document.querySelector(${js(tid('browser-page'))}).focus(), true`);
   expect(await until(hasPage), 'the keyboard goes into the page from the panel');
-  for (let i = 0; i < 4; i++) { await pressKey(0x09); await sleep(150); }
+  // The keys go to the window of the page by its number: once it has given the keyboard back, another one would bring it there again.
+  for (let i = 0; i < 4 && await hasPage(); i++) { await pressKey(0x09); await sleep(300); }
   const after = await page.evaluate(`({ id: document.activeElement?.dataset.testid ?? document.activeElement?.tagName, isPage: document.activeElement?.dataset.testid === 'browser-page' })`);
   expect(!(await hasPage()) && !after.isPage && after.id !== 'BODY', 'Tab leaves the page at its end for the next button of the panel', after);
   expect(!isDone, 'the agent waits while the user has the page');

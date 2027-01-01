@@ -96,6 +96,9 @@ function besides(place: HTMLElement, isBack: boolean): HTMLElement | null {
   return at < 0 ? null : all[isBack ? at - 1 : at + 1] ?? all[isBack ? all.length - 1 : 0] ?? null;
 }
 
+/** The window has the keyboard again: so long the word that the page let it go may be on its way. */
+const WORD_MS = 120;
+
 export interface PagePlaceProps {
   threadId: string;
   label: string;
@@ -108,14 +111,40 @@ export interface PagePlaceProps {
 export function PagePlace({ threadId, label, isLocked, onLockedClick }: PagePlaceProps) {
   const place = useRef<HTMLDivElement>(null);
   const picture = useRef<HTMLImageElement>(null);
+  /** When the page last let the keyboard go, and what waits to give it back. */
+  const keyboard = useRef({ letGo: -Infinity, isWindowBack: false, timer: 0 });
+  useEffect(() => {
+    const { current } = keyboard;
+    // The window tells it first, and then the element that had the focus.
+    const onFocus = (e: FocusEvent): void => {
+      if (e.target !== window) return;
+      current.isWindowBack = true;
+      window.setTimeout(() => { current.isWindowBack = false; });
+    };
+    window.addEventListener('focus', onFocus, true);
+    return () => { window.removeEventListener('focus', onFocus, true); window.clearTimeout(current.timer); };
+  }, []);
+  /** Gives the page the keyboard, but not when it has just let it go: then only the window came back, and this element with it. */
+  const giveKeyboard = (): void => {
+    const { current } = keyboard;
+    window.clearTimeout(current.timer);
+    if (!current.isWindowBack) { window.mc.browser.focus(threadId); return; }
+    const at = performance.now();
+    current.timer = window.setTimeout(() => {
+      if (current.letGo < at - WORD_MS && document.hasFocus() && document.activeElement === place.current) window.mc.browser.focus(threadId);
+    }, WORD_MS);
+  };
   useEffect(() => followPlace(threadId, place.current!, picture.current!), [threadId]);
   useEffect(() => window.mc.on('browser:focusOut', (from, isBack) => {
-    if (from === threadId && place.current) besides(place.current, isBack)?.focus();
+    if (from !== threadId || !place.current) return;
+    keyboard.current.letGo = performance.now();
+    besides(place.current, isBack)?.focus();
   }), [threadId]);
   const overrides = useStore((st) => st.s.settings.shortcuts);
   useEffect(() => { window.mc.browser.shortcuts(pageShortcuts(currentShortcuts(), featureFlags())); }, [overrides]);
   useEffect(() => window.mc.on('browser:shortcut', (from, keys) => {
     if (from !== threadId || !place.current) return;
+    keyboard.current.letGo = performance.now();
     const press = pressOf(keys);
     place.current.dispatchEvent(new KeyboardEvent('keydown', press));
     // The page heard the keys go up, or nobody did: what lasts while one is held ends here.
@@ -124,7 +153,7 @@ export function PagePlace({ threadId, label, isLocked, onLockedClick }: PagePlac
   return (
     <div className="browser-page" data-locked={isLocked || undefined}>
       <div ref={place} className="browser-page__place" data-testid="browser-page" role="group" aria-label={label} tabIndex={isLocked ? -1 : 0}
-        onFocus={() => { if (!isLocked) window.mc.browser.focus(threadId); }}
+        onFocus={() => { if (!isLocked) giveKeyboard(); }}
         onPointerDown={isLocked ? (e) => { e.preventDefault(); onLockedClick(); } : undefined}>
         <img ref={picture} className="browser-page__still" data-testid="browser-still" alt="" hidden />
       </div>
