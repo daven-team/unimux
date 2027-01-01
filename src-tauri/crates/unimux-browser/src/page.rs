@@ -372,7 +372,7 @@ impl Page {
         let (known, period, is_later) = {
             let now = self.now.lock();
             let is_theirs = now.theirs.as_ref().is_none_or(|all| all.contains(&(frame.id.clone(), frame.document.clone())));
-            // A later document where they typed: a reload and a way back fill it in again.
+            // A later document where they typed: a way back fills it in again, and so may the page itself.
             let is_later = !is_theirs && frame.site().is_some_and(|site| now.filled.contains(&host_of(&site)));
             (now.worlds.get(&frame.id).cloned(), if is_theirs || is_later { now.period } else { 0 }, is_later)
         };

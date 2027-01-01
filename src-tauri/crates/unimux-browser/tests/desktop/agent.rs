@@ -28,7 +28,9 @@ pub const ALL: &[(&str, Check)] = &[
         Box::pin(only_the_user_frees_a_page_with_a_text_of_the_agent(stage))
     }),
     ("what_the_user_filled_in_is_not_told", |stage| Box::pin(what_the_user_filled_in_is_not_told(stage))),
-    ("what_a_reload_fills_in_again_is_not_told_either", |stage| Box::pin(what_a_reload_fills_in_again_is_not_told_either(stage))),
+    ("what_a_way_back_fills_in_again_is_not_told_either", |stage| {
+        Box::pin(what_a_way_back_fills_in_again_is_not_told_either(stage))
+    }),
     ("a_field_that_empties_itself_has_given_the_text_on", |stage| {
         Box::pin(a_field_that_empties_itself_has_given_the_text_on(stage))
     }),
@@ -387,8 +389,9 @@ async fn what_the_user_filled_in_is_not_told(stage: Stage) {
     chat.end().await;
 }
 
-/// The user typed something and gave the page back. The browser puts it into the next document too.
-async fn what_a_reload_fills_in_again_is_not_told_either(stage: Stage) {
+/// The user typed something, went on and gave the page back. On a way back the browser puts it into the new document too; on a
+/// reload it does not.
+async fn what_a_way_back_fills_in_again_is_not_told_either(stage: Stage) {
     let chat = Chat::new(&stage, Level::Full, Said::Yes);
     chat.open("http://shop.test/").await;
     chat.browsers.take("t1");
@@ -400,8 +403,14 @@ async fn what_a_reload_fills_in_again_is_not_told_either(stage: Stage) {
     }
     chat.in_page("document.querySelector('textarea').value += '5214-88'; 0").await;
     tokio::time::sleep(Duration::from_millis(300)).await;
+    chat.in_page("setTimeout(() => { location.href = '/results?q=lamp' }), 0").await;
+    let end = Instant::now() + Duration::from_secs(10);
+    while !tab.state().url.contains("/results") || tab.state().is_loading {
+        assert!(Instant::now() < end, "never there: {:?}", tab.state());
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
     chat.browsers.give_back("t1");
-    chat.run(Action::Go { tab: None, to: Move::Reload }).await.unwrap();
+    chat.run(Action::Go { tab: None, to: Move::Back }).await.unwrap();
     let screen = chat.look().await;
     assert_eq!(chat.in_page("document.querySelector('textarea').value").await, "55214-88", "the browser fills it in again");
     assert!(!screen.contains("5214"), "{screen}");
