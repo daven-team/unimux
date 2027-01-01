@@ -156,7 +156,7 @@ async function main() {
   const switched = await toggleSetting();
   expect(switched.join() === 'false,true', 'the setting is off by itself, and a click switches it on', switched);
   await shots('setting');
-  await ui.click(tid('settings-back'));
+  await ui.click(tid('settings-close'));
   await ui.shown(thread.id);
 
   // ---- it opens a page ----
