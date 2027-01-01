@@ -214,8 +214,7 @@ fn control_of(server: Option<&str>, name: &str, input: &str) -> Option<Tool> {
         if leaf.is_whole {
             return tool_of(&unescaped(said));
         }
-        let start = said.trim_end_matches("...").trim_end_matches('\u{2026}').trim_start();
-        TOOLS.iter().any(|(name, _)| name.starts_with(start)).then_some(Tool::Either)
+        may_become(said)
     })
 }
 
@@ -227,8 +226,24 @@ fn first_word(name: &str) -> &str {
 fn called_in(input: &str) -> Option<Tool> {
     let leaves = leaves(input)?;
     let has = |key: &str| leaves.iter().any(|leaf| leaf.keys.first().is_some_and(|first| first == key));
-    let name = leaves.iter().find(|leaf| leaf.keys == ["name"] && leaf.is_text)?;
+    let Some(name) = leaves.iter().find(|leaf| leaf.keys == ["name"] && leaf.is_text) else {
+        // The arguments came first, and with the rest the name was cut off: nobody can tell.
+        return (has("arguments") && !is_json(input)).then_some(Tool::Either);
+    };
+    if !name.is_whole {
+        return may_become(&input[name.at.clone()]).filter(|_| has("arguments"));
+    }
     tool_of(&unescaped(&input[name.at.clone()])).filter(|_| has("action") || has("arguments"))
+}
+
+fn is_json(input: &str) -> bool {
+    serde_json::from_str::<serde::de::IgnoredAny>(input).is_ok()
+}
+
+/// A name that is cut, where it still may become one of the two.
+fn may_become(said: &str) -> Option<Tool> {
+    let start = said.trim_end_matches("...").trim_end_matches('\u{2026}').trim_start();
+    TOOLS.iter().any(|(name, _)| name.starts_with(start)).then_some(Tool::Either)
 }
 
 /// Another spelling of the name is refused (`unimux-mcp/src/computer.rs`), and what the agent wrote with it is no less secret.
@@ -778,11 +793,22 @@ pub(crate) mod tests {
             }
             assert_eq!(titled(&format!("mcp__unimux__{name} (unimux)"), "{}"), Some(tool));
         }
+        // The arguments first, and cut anywhere.
+        for tool in ["browser", "computer"] {
+            let whole =
+                format!(r#"{{"arguments":{{"action":"type","text":"{SECRET}","element":1}},"name":"{tool}","action":"call"}}"#);
+            for end in (0..=whole.len()).filter(|end| whole.is_char_boundary(*end)) {
+                let (input, _) = hidden_of(None, "Do it", &format!("{}...", &whole[..end]), None);
+                assert!(!input.contains("Zi"), "{input}");
+            }
+        }
         // Of a tool of somebody else nothing is hidden, and of the others of unimux neither.
         for (title, input) in [
             ("Read a file", r#"{"name":"browser"}"#),
             ("Read a file", r#"{"name":"notes","action":"read"}"#),
             ("Run", "cargo test"),
+            ("Run", r#"{"arguments":{"text":"buy milk"}}"#),
+            ("Run", r#"{"arguments":{"text":"buy milk"},"name":"notes..."#),
             ("unimux_more (unimux)", r#"{"action":"call","name":"notes","arguments":{}}"#),
         ] {
             assert_eq!(titled(title, input), None, "{title} {input}");
