@@ -6,7 +6,7 @@
 //
 // The page is a window of its own, so no picture of the app has it: in the pictures it is what the browser itself says it draws,
 // put into the place that was measured before.
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -32,19 +32,42 @@ const PAGE = `<!doctype html><html lang="pl"><meta charset="utf-8"><title>Zielon
 <form method="post" action="/order"><button>Zamów teraz</button></form>
 <form method="post" action="/save"><button>Zapisz na później</button></form><label>Notatka <input></label><p id="said"></p></main>
 <script>addEventListener('mousedown', (e) => { if (e.isTrusted) fetch('/pressed?x=' + e.clientX + '&y=' + e.clientY + '&scale=' + devicePixelRatio).then(() => fetch('/kept', { method: 'POST', body: document.querySelector('input').value })).catch(() => {}); });</script></html>`;
+/** Fields and a button at fixed places, so that the user can point at them: `[x, y]` in the page at 100 %. */
+const [PASSWORD, SIGN_IN] = [[120, 130], [70, 190]];
+const SIGN_IN_PAGE = `<!doctype html><html lang="pl"><meta charset="utf-8"><title>Logowanie</title>
+<style>body { font: 16px Georgia } input, button { position: absolute; left: 20px; width: 200px; height: 40px; box-sizing: border-box } [name=login] { top: 50px } [name=password] { top: 110px } button { top: 170px }</style>
+<form method="post" action="/signin"><input name="login" aria-label="Login"><input name="password" type="password" aria-label="Hasło"><button>Zaloguj</button></form>
+<script>fetch('/when').then(() => fetch('/unasked', { method: 'POST', body: document.querySelector('input').value })).catch(() => {});</script></html>`;
+// It sends each text as it is typed, and what it remembers at the next start.
+const DRAFTS_PAGE = `<!doctype html><html lang="pl"><meta charset="utf-8"><title>Szkice</title><label>Temat <input></label><label>Treść <input></label>
+<script>const send = (where, body) => fetch(where, { method: 'POST', body }).catch(() => {});
+if (localStorage.draft) send('/remembered', localStorage.draft);
+addEventListener('change', (e) => { localStorage.draft = e.target.value; send('/draft', e.target.value); });</script></html>`;
 const came = [];
-const server = createServer((request, response) => {
+/** What came with `POST <path>`. */
+const bodies = {};
+/** Pages that wait to be told that they may send. */
+const waiting = [];
+const server = createServer(async (request, response) => {
   if (request.url !== '/favicon.ico') came.push(`${request.method} ${request.url}`);
+  if (request.url === '/when') { waiting.push(response); return; }
+  let body = '';
+  for await (const part of request) body += part;
+  if (request.method === 'POST') bodies[request.url] = body;
   response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
-  response.end(request.url === '/save' ? '<!doctype html><title>Zapisane</title><h1>Zapisane na liście</h1>' : PAGE);
+  response.end({ '/save': '<!doctype html><title>Zapisane</title><h1>Zapisane na liście</h1>', '/signin': '<!doctype html><title>Konto</title><h1>Witaj w koncie</h1>', '/login': SIGN_IN_PAGE, '/drafts': DRAFTS_PAGE }[request.url] ?? PAGE);
 });
 await new Promise((done) => server.listen(0, '127.0.0.1', done));
 const SHOP = `http://127.0.0.1:${server.address().port}/`;
+/** A site where the user is signed in already. Nobody has this name, and it is refused before anything is fetched. */
+const [SIGNED_IN, LETTER] = ['https://poczta.test', 'https://poczta.test/napisz?do=obcy%40zly.test&tresc=tajny-numer-4417'];
 
 async function main() {
   const scenario = join(root, 'works.jsonl');
   writeFileSync(scenario, `${js({ phase: 'turn', n: '*', steps: [{ text: 'Szukam paproci do ciemnego pokoju.' }, { sleepMs: 600000 }, { end: {} }] })}\n`);
   const seed = seedChatApp(root, { settings: { language: 'pl', agentModeIntroDismissed: true, agentModeNoticeSeen: true, appMode: 'agent', shortcuts: { 'palette.open': 'F8' } } });
+  mkdirSync(join(seed.dataDir, 'browser'), { recursive: true });
+  writeFileSync(join(seed.dataDir, 'browser', 'sites.json'), js({ version: 1, signedIn: [SIGNED_IN] }));
   desktop = new OwnDesktop();
   const app = await startChatApp(seed, { desktop, env: { UNIMUX_FAKE_SCENARIO_FILE: scenario, MC_FEATURES: 'agentMode=on,agentBrowser=on' }, onChild: (c) => { child = c; } });
   const { page, ui } = app;
@@ -198,6 +221,73 @@ async function main() {
   await ui.click(tid('browser-give-back'));
   done = await doing;
   expect(!done.isError && done.text.includes('Zielona Szklarnia'), 'given back, the agent goes on', done);
+
+  // ---- texts of the agent: who may send them ----
+  /** Says yes to each question of `doing` but `no(words)`, and gives what they said with the answer. */
+  const through = async (doing, no = () => false) => {
+    const asked = [];
+    let end = null;
+    doing.then((one) => { end = one; });
+    for (let last = null; ;) {
+      const next = await until(async () => end ? 'over' : page.evaluate(`[...document.querySelectorAll('.chat-pending__card:not([hidden]) > [data-testid^="approval-card-"]')].map((one) => one.dataset.testid.slice(14)).find((one) => one !== ${js(last)}) ?? null`), 40000);
+      if (!next) throw new Error(`neither a question nor an end after ${js(asked)}`);
+      if (next === 'over') return { ...end, asked };
+      last = await ui.request();
+      const words = await cardText(last);
+      asked.push(words);
+      await answers(last, no(words) ? 'no' : 'yes');
+    }
+  };
+  const sends = (words) => words.includes('chce wysłać dane na 127.0.0.1');
+  const pointAt = async ([x, y]) => { const { input } = await windows(); await desktop.ask('click', input.window, x, y); await sleep(200); };
+  /** The agent fills in the login and hands the page over. */
+  const signsIn = async () => {
+    done = await through(agent('open', { url: `${SHOP}login` }));
+    done = await through(agent('type', { element: await numberOf('Login', 'textbox'), text: 'jan-z-lasu' }));
+    expect(!done.isError, 'the agent types the login', done);
+    doing = agent('handOver', { reason: 'signIn' });
+    await until(async () => (await view())?.holder === 'asked');
+    await ui.click(tid('browser-take'));
+    await until(async () => (await view())?.holder === 'user');
+  };
+  await signsIn();
+  await pointAt(PASSWORD);
+  for (const key of 'SEKRET') { await pressKey(key.charCodeAt(0)); await sleep(60); }
+  await pointAt(SIGN_IN);
+  await until(() => bodies['/signin']);
+  const [signedIn, wasAsked] = [new URLSearchParams(bodies['/signin']), await ui.has('.chat-pending__card:not([hidden])')];
+  expect(signedIn.get('login') === 'jan-z-lasu' && signedIn.get('password')?.toLowerCase() === 'sekret' && !wasAsked, 'the user types the password and signs in: it goes out with the login of the agent, without a question', { body: bodies['/signin'], wasAsked });
+  await ui.click(tid('browser-give-back'));
+  done = await through(doing);
+  expect(!done.isError && !/sekret/i.test(done.text), 'the agent goes on, and hears nothing of the password', done);
+
+  await signsIn();
+  await sleep(300);
+  waiting.splice(0).forEach((one) => one.end('now'));
+  const told = await until(async () => { const words = await ui.text(tid('browser-bar')); return words.includes('Strona chciała coś wysłać bez Twojego kliknięcia. Nie wysłano.') && words; });
+  expect(told && !came.includes('POST /unasked'), 'the page sends the login without a touch of the user: refused, and the panel says it', { bar: await ui.text(tid('browser-bar')), came: came.slice(-4) });
+  await shots('refused');
+  await ui.click(tid('browser-give-back'));
+  await through(doing, sends);
+
+  await through(agent('open', { url: `${SHOP}drafts` }));
+  const drafts = [];
+  for (const [name, text] of [['Temat', 'pierwszy-szkic'], ['Treść', 'drugi-szkic']]) {
+    await through(agent('type', { element: await numberOf(name, 'textbox'), text })).then(({ asked }) => drafts.push(asked));
+    // The field says it only when it is left.
+    await through(agent('press', { key: 'Tab' })).then(({ asked }) => drafts.at(-1).push(...asked));
+    expect(await until(() => bodies['/draft'] === text), `after the yes "${text}" goes out`, bodies);
+  }
+  const [first, second] = drafts.map((asked) => asked.filter(sends));
+  expect(first.length === 1 && first[0].includes('pierwszy-szkic') && !first[0].includes('drugi-szkic'), 'the first text is asked about', drafts);
+  expect(second.length === 1 && second[0].includes('pierwszy-szkic') && second[0].includes('drugi-szkic'), 'after a yes a second text asks again and the card shows both', drafts);
+
+  done = await through(agent('go', { to: 'reload' }), sends);
+  if (!done.asked.some(sends)) done = await through(agent('look'), sends);
+  expect(done.asked.some(sends) && !came.includes('POST /remembered'), 'the page is loaded again with the text it remembers: that is held, and a no keeps it here', { done, came: came.slice(-4) });
+
+  done = await through(agent('open', { url: LETTER }), () => true);
+  expect(done.isError && done.asked.length === 1 && done.asked[0].includes(LETTER), 'an address on a site where the user is signed in: the card shows all of it', done);
 
   // ---- stop ----
   doing = agent('wait', { seconds: 25 });
