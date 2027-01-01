@@ -3167,6 +3167,8 @@
 "Możesz też poprosić agenta, żeby coś tu otworzył.":["You can also ask the agent to open something here.","Du kannst auch den Agenten bitten, hier etwas zu öffnen.","También puedes pedir al agente que abra algo aquí.","Vous pouvez aussi demander à l’agent d’ouvrir quelque chose ici.","Também pode pedir ao agente que abra algo aqui."],
 "Otwórz w mojej przeglądarce":["Open in my browser","In meinem Browser öffnen","Abrir en mi navegador","Ouvrir dans mon navigateur","Abrir no meu navegador"],
 "Co robił agent":["What the agent did","Was der Agent getan hat","Qué hizo el agente","Ce que l’agent a fait","O que o agente fez"],
+"Agenci nie używają tej przeglądarki.":["Agents do not use this browser.","Agenten verwenden diesen Browser nicht.","Los agentes no usan este navegador.","Les agents n’utilisent pas ce navigateur.","Os agentes não usam este navegador."],
+"Włącz w ustawieniach":["Turn on in Settings","In den Einstellungen aktivieren","Activar en los ajustes","Activer dans les paramètres","Ativar nas definições"],
 "Wyczyść dane przeglądarki":["Clear browser data","Browserdaten löschen","Borrar los datos del navegador","Effacer les données du navigateur","Limpar os dados do navegador"],
 "Zamknij przeglądarkę":["Close the browser","Browser schließen","Cerrar el navegador","Fermer le navigateur","Fechar o navegador"],
 "Adres strony":["Page address","Adresse der Seite","Dirección de la página","Adresse de la page","Endereço da página"],

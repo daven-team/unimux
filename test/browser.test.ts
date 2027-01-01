@@ -67,7 +67,7 @@ beforeAll(async () => {
 function Feed() { browsers.useBrowserFeed(); return null; }
 beforeEach(async () => {
   const state = defaultState();
-  store.useStore.setState((old: any) => ({ s: { ...old.s, ...state, activeProjectId: 'p', projects: [{ id: 'p', name: 'p', path: 'C:/p', color: '#888', tabs: [], activeTabId: null, archive: [] }], settings: { ...state.settings, language: 'pl', appMode: 'agent' } } }));
+  store.useStore.setState((old: any) => ({ s: { ...old.s, ...state, activeProjectId: 'p', projects: [{ id: 'p', name: 'p', path: 'C:/p', color: '#888', tabs: [], activeTabId: null, archive: [] }], settings: { ...state.settings, language: 'pl', appMode: 'agent', agentBrowser: true } } }));
   store.setUi({ railView: null, pageRight: null });
   browsers.useBrowsers.setState({ views: {}, flashes: {} });
   frame.useRightPanel.setState({ tab: null, lastTab: null, hidden: null, isStart: false, grown: null, details: {}, isChatOpen: true, chatId: 't1', available: 1400, last: 'left' });
@@ -90,11 +90,11 @@ const address = () => get('browser-address') as HTMLInputElement;
 const words = () => get('browser-bar')!.textContent!;
 const menuItem = (label: string) => [...document.querySelectorAll<HTMLElement>('[role^="menuitem"]')].find((el) => el.textContent!.includes(label))!;
 
-it('the setting is stored only when it is off', () => {
+it('agents have it only when the user switched it on, and only that is stored', () => {
   const read = (agentBrowser: unknown) => normalizeState({ ...defaultState(), settings: { ...defaultState().settings, agentBrowser } })!.settings;
-  expect(read(false).agentBrowser).toBe(false);
-  for (const on of [true, undefined, 'no', 0]) expect(JSON.stringify(read(on))).not.toContain('agentBrowser');
-  expect([undefined, true, false].map((agentBrowser) => browserAllowed({ agentBrowser }))).toEqual([true, true, false]);
+  expect(read(true).agentBrowser).toBe(true);
+  for (const off of [false, undefined, 'yes', 1]) expect(JSON.stringify(read(off))).not.toContain('agentBrowser');
+  expect([undefined, true, false].map((agentBrowser) => browserAllowed({ agentBrowser }))).toEqual([false, true, false]);
 });
 
 it('every text of it is in the messages of the app', () => {
@@ -251,6 +251,18 @@ it('a page that failed says so and gives a way on, and has no place', async () =
   expect(get('browser-failed')!.querySelector('button')).toBeNull();
 });
 
+it('with the setting off the panel is the user\'s, and says where agents get it', async () => {
+  await run(() => store.update((s: any) => ({ ...s, settings: { ...s.settings, agentBrowser: undefined } })));
+  await show();
+  expect(get('browser-empty')!.textContent).toContain('Agenci nie używają tej przeglądarki. Włącz w ustawieniach');
+  await click('browser-allow');
+  expect(store.useStore.getState().ui).toMatchObject({ settingsActive: true, settingsSection: { section: 'behaviour', row: 'agent-browser' } });
+  // Nobody waits for the page, and what the agent typed there is still said.
+  await tell({ tabs: [tabOf(1)], current: 1, holder: 'user', typed: 'there' });
+  expect(words()).toBe('Na stronie jest tekst wpisany przez agenta.');
+  expect([get('browser-give-back'), get('browser-stop')]).toEqual([null, null]);
+});
+
 it('an empty tab is only of the panel, until something opens in it', async () => {
   await show({});
   await click('browser-add');
@@ -399,8 +411,10 @@ it('Settings has the switch, the search engine and the clearing', async () => {
   const { BrowserSection } = await load('settings/sections/BrowserSection');
   mounted = await mount(createElement('div', null, createElement(BrowserSection), createElement(ConfirmHost)));
   const settings = () => store.getS().settings;
+  await run(() => store.update((s: any) => ({ ...s, settings: { ...s.settings, agentBrowser: undefined } })));
+  expect(document.getElementById('settings-agent-browser')!.getAttribute('aria-checked')).toBe('false');
   await run(() => document.getElementById('settings-agent-browser')!.click());
-  expect(settings().agentBrowser).toBe(false);
+  expect(settings().agentBrowser).toBe(true);
   await run(() => document.getElementById('settings-agent-browser')!.click());
   expect('agentBrowser' in JSON.parse(JSON.stringify(settings()))).toBe(false);
   await click('settings-browser-clear');

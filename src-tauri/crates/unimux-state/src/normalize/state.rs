@@ -235,8 +235,8 @@ fn normalize_settings(rs: Option<&Value>, d: &Map<String, Value>, platform: Plat
     // 1.3.0: a git worktree of their own for helper agents (written only when false).
     put_opt(&mut s, "memberWorktrees", (g("memberWorktrees") == Some(&Value::Bool(false))).then_some(Value::Bool(false)));
     put_opt(&mut s, "computerControl", (g("computerControl") == Some(&Value::Bool(false))).then_some(Value::Bool(false)));
-    // 1.3.1: agents may not use the browser beside a chat (written only when false).
-    put_opt(&mut s, "agentBrowser", (g("agentBrowser") == Some(&Value::Bool(false))).then_some(Value::Bool(false)));
+    // 1.3.1: agents may use the browser beside a chat (written only when true).
+    put_opt(&mut s, "agentBrowser", js::is_true(g("agentBrowser")).then_some(Value::Bool(true)));
     // 1.3.1: where its address field searches (absent = DuckDuckGo).
     let search = g("browserSearch").filter(|v| matches!(v.as_str(), Some("google" | "bing" | "off")));
     put_opt(&mut s, "browserSearch", search.cloned());
@@ -565,12 +565,12 @@ mod tests {
             assert_eq!(out["settings"].get("dashboardScriptsPaused").cloned(), expected);
         }
     }
-    /// Off is a choice about the safety of the computer: it stays. On is what everybody has, so nothing is written.
+    /// Only the choice of the user is written: the browser is off for agents without it.
     #[test]
-    fn the_control_of_programs_and_the_browser_are_stored_only_when_they_are_off() {
-        for key in ["computerControl", "agentBrowser"] {
+    fn the_control_of_programs_and_the_browser_are_stored_only_when_the_user_chose() {
+        for (key, chosen, other) in [("computerControl", false, true), ("agentBrowser", true, false)] {
             for (value, expected) in
-                [(json!(false), Some(json!(false))), (json!(true), None), (json!("no"), None), (Value::Null, None)]
+                [(json!(chosen), Some(json!(chosen))), (json!(other), None), (json!("no"), None), (Value::Null, None)]
             {
                 let mut raw = default_state(Platform::Win32);
                 raw["settings"][key] = value;

@@ -161,9 +161,9 @@ pub fn start(ctx: &Arc<AppContext>) {
     }
 }
 
-/// `settings.agentBrowser`: absent means on.
+/// `settings.agentBrowser`: absent means off. It is about the agents: the user has pages of their own without it.
 fn is_allowed(state: &Value) -> bool {
-    state["settings"]["agentBrowser"] != false
+    state["settings"]["agentBrowser"] == true
 }
 
 /// One action of an agent, with what its chat may do.
@@ -217,7 +217,7 @@ impl BrowserService {
         service
     }
 
-    /// The pause of the agents ends what they do. The setting closes the pages too.
+    /// The pause of the agents and the setting end what they do. With the setting off the user has every page, until they give it back.
     fn follow_state(&self, state: &Value) {
         let Some(browsers) = &self.browsers else { return };
         let is_on = is_allowed(state) && !model::paused(state);
@@ -226,7 +226,7 @@ impl BrowserService {
         if std::mem::replace(&mut *told, is_on) != is_on && !is_on {
             match is_allowed(state) {
                 true => browsers.end_all(Over::Off),
-                false => browsers.close_all(Over::Off),
+                false => browsers.leave_to_user(),
             }
         }
     }
@@ -283,14 +283,6 @@ impl BrowserService {
     pub fn browsers(&self) -> Result<&Arc<Browsers>, BrowserError> {
         let none = if cfg!(windows) { BrowserError::Off } else { BrowserError::WindowsOnly };
         self.browsers.as_ref().ok_or(none)
-    }
-
-    /// The same for the user, who has pages also while the agents are paused.
-    pub fn for_user(&self) -> Result<&Arc<Browsers>, BrowserError> {
-        match self.ctx.upgrade() {
-            Some(ctx) if is_allowed(&ctx.state.get()) => self.browsers(),
-            _ => Err(BrowserError::Off),
-        }
     }
 
     // ---- news ----

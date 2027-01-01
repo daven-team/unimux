@@ -20,7 +20,7 @@ fn thread(call: &Call) -> Result<String, IpcError> {
 
 /// Why there is no browser, for the user; `None` with the switch off.
 fn browsers(ctx: &AppContext) -> Result<Arc<Browsers>, BrowserError> {
-    crate::browser::of(ctx).ok_or(BrowserError::Off)?.for_user().cloned()
+    crate::browser::of(ctx).ok_or(BrowserError::Off)?.browsers().cloned()
 }
 
 /// `BrowserPlace` in src/shared/browser.ts, in CSS pixels.

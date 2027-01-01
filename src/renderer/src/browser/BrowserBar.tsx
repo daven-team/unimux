@@ -1,6 +1,6 @@
 // Under the page: who has it, what the agent does there, and the way to take it, to give it back and to stop. Nobody has it: no bar.
 import { useEffect, useState } from 'react';
-import type { BrowserReason, BrowserView } from '../../../shared/browser';
+import { browserAllowed, type BrowserReason, type BrowserView } from '../../../shared/browser';
 import { siteOf } from '../../../shared/browserAddress';
 import { browserLabel } from '../../../shared/browserSteps';
 import type { MessageKey } from '../../../shared/i18n';
@@ -13,6 +13,7 @@ import { Button } from '../ui/Button';
 import { Clip } from '../ui/Clip';
 import { cx } from '../ui/cx';
 import { Icon } from '../ui/Icon';
+import { useStore } from '../store';
 import { useBrowsers } from './browserStore';
 
 const ASKS: Readonly<Record<BrowserReason, MessageKey>> = {
@@ -29,7 +30,10 @@ function useBusy(): [boolean, (work: Promise<unknown>) => void] {
 
 export function BrowserBar({ view }: { view: BrowserView }) {
   const { tr } = useI18n();
-  const { threadId, holder, isStopped, step, asked = 'other' } = view;
+  const { threadId, step, asked = 'other' } = view;
+  // No agent waits for a page that the setting left to the user.
+  const isAllowed = useStore((st) => browserAllowed(st.s.settings));
+  const [holder, isStopped] = isAllowed ? [view.holder, view.isStopped] : ['nobody' as const, false];
   const thread = useThread(threadId);
   const agent = useAgent(thread?.agentRef ?? '', thread?.provider);
   const flash = useBrowsers((st) => st.flashes[threadId] ?? 0);

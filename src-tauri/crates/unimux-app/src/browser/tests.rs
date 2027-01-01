@@ -68,7 +68,7 @@ impl Lab {
                 { "id": "plain", "name": "Builder", "profileId": "claude" }] }] }],
             "profiles": [{ "id": "claude", "name": "Claude", "cli": "claude" }],
             "automation": { "paused": false, "tasks": [], "messages": [], "events": [] },
-            "settings": { "agentToolsConfirm": false } });
+            "settings": { "agentToolsConfirm": false, "agentBrowser": true } });
         let features = Some("agentMode=on,agentBrowser=on".into());
         let ctx = test_context_with(DevOverrides { features, ..DevOverrides::default() }, state);
         let project = ctx.data_dir.join("project");
@@ -350,6 +350,29 @@ async fn a_question_goes_with_what_it_was_for() {
     }
 }
 
+/// The user switches it off while the card is there, and says yes to it all the same. Nobody chose: that is off too.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_yes_that_comes_after_the_setting_went_off_does_nothing() {
+    for off in [json!(false), Value::Null] {
+        let lab = Lab::working("ask").await;
+        let opening = lab.mine(open());
+        let card = card(&lab.chat).await;
+        lab.change(|state| state["settings"]["agentBrowser"] = off.clone());
+        let late = ApprovalDecision { option_id: "allowOnce".into(), ..Default::default() };
+        _ = lab.chat.respond(&card.request.request_id, late).await;
+        let told = refused(opening).await;
+        assert!(told == BrowserError::Off.for_agent() && told.contains("Settings >"), "{told}");
+        assert!(lab.engine.tabs().iter().all(|tab| tab.page.calls_of("Page.navigate").is_empty()));
+        assert_eq!(refused(lab.mine(open())).await, told);
+        assert!(lab.is_quiet());
+        // It is no yes for later.
+        lab.change(|state| state["settings"]["agentBrowser"] = json!(true));
+        let again = lab.mine(open());
+        lab.answered("deny").await;
+        refused(again).await;
+    }
+}
+
 /// The card is answered after the turn is over: the answer is for nothing.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_question_ends_with_the_turn() {
@@ -461,16 +484,28 @@ async fn the_panel_hears_what_changed_at_most_ten_times_a_second() {
     assert_eq!(lab.seen.of("browser:shortcut"), [told]);
 }
 
-/// The user has the pages also while the agents are paused, and none with the setting off.
+/// The user has the pages also while the agents are paused, and with the setting off.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_pause_ends_the_agents_and_the_setting_ends_the_pages() {
+async fn a_pause_and_the_setting_end_the_agents_and_not_the_pages_of_the_user() {
     let lab = Lab::working("full").await;
     lab.page(vec![]);
     lab.opened().await;
     lab.change(|state| state["automation"]["paused"] = json!(true));
-    assert!(lab.browser.for_user().is_ok() && !lab.engine.tabs()[0].is_closed());
+    let users = lab.browser.browsers().unwrap();
+    users.open(MINE, SHOP, false).await.unwrap();
     assert_eq!(refused(lab.mine(open())).await, PAUSED);
     lab.change(|state| state["automation"]["paused"] = json!(false));
     lab.change(|state| state["settings"]["agentBrowser"] = json!(false));
-    assert!(lab.browser.for_user().is_err() && lab.engine.tabs()[0].is_closed());
+    users.open(MINE, SHOP, false).await.unwrap();
+    assert!(!lab.engine.tabs()[0].is_closed());
+    assert_eq!(refused(lab.mine(open())).await, BrowserError::Off.for_agent());
+
+    // On again: no agent gets a page by that, the user gives it back.
+    lab.change(|state| state["settings"]["agentBrowser"] = json!(true));
+    let reading = lab.mine(json!({ "action": "look" }));
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(lab.is_quiet());
+    assert_eq!(users.view(MINE).unwrap().holder, "user");
+    users.give_back(MINE);
+    over(reading).await.unwrap();
 }

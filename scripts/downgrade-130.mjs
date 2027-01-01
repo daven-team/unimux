@@ -31,7 +31,7 @@ const SETTINGS = {
     groups: [{ id: 'g-work', provider: 'claude', name: 'Work', accounts: ['ala@example.com', 'ewa@example.com'], rule: 'spread' }, { id: 'g-home', provider: 'claude', name: 'Home', accounts: ['ola@example.com'], reserve: 'ewa@example.com' }],
   },
   shortcuts: { 'quick.ask': 'Ctrl+Shift+J', 'terminals.search': 'Ctrl+Shift+F9', 'cell.spotlight': null },
-  agentBrowser: false,
+  agentBrowser: true,
   browserSearch: 'bing',
   copyOnSelect: false,
   usagePlans: { 'acct-0123456789abcdef': { planId: 'max-5x', monthlyUsd: 100, currency: 'USD' } },

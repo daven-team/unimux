@@ -112,5 +112,5 @@ export interface BrowserApi {
   clear(): Promise<void>;
 }
 
-/** What is on when nobody chose: agents may use it. */
-export const browserAllowed = (settings: { agentBrowser?: boolean }): boolean => settings.agentBrowser !== false;
+/** Off when nobody chose. It is about the agents: the user has the panel without it. */
+export const browserAllowed = (settings: { agentBrowser?: boolean }): boolean => settings.agentBrowser === true;

@@ -321,7 +321,7 @@ export interface Settings {
   memberWorktrees?: boolean;
   /** 1.3.0: agents may use programs of this computer; written only when false (absent = on). */
   computerControl?: boolean;
-  /** 1.3.1: agents may use the browser beside a chat; written only when false (absent = on). */
+  /** 1.3.1: agents may use the browser beside a chat; written only when true (absent = off). */
   agentBrowser?: boolean;
   /** 1.3.1: where the address field of that browser searches (shared/browserAddress.ts); absent = DuckDuckGo. */
   browserSearch?: BrowserSearch;

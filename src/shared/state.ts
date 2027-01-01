@@ -673,8 +673,8 @@ export function normalizeState(raw: unknown, platform: AppPlatform = 'win32'): A
       // 1.3.0: a git worktree of their own for helper agents (written only when false).
       memberWorktrees: r.settings?.memberWorktrees === false ? false : undefined,
       computerControl: r.settings?.computerControl === false ? false : undefined,
-      // 1.3.1: agents may not use the browser beside a chat (written only when false).
-      agentBrowser: r.settings?.agentBrowser === false ? false : undefined,
+      // 1.3.1: agents may use the browser beside a chat (written only when true).
+      agentBrowser: r.settings?.agentBrowser === true ? true : undefined,
       // 1.3.1: where its address field searches (absent = DuckDuckGo).
       browserSearch: normalizeBrowserSearch(r.settings?.browserSearch),
       // 1.3.0: every refresh script of the Dashboard is paused (written only when true).

@@ -65,7 +65,7 @@ const [SIGNED_IN, LETTER] = ['https://poczta.test', 'https://poczta.test/napisz?
 async function main() {
   const scenario = join(root, 'works.jsonl');
   writeFileSync(scenario, `${js({ phase: 'turn', n: '*', steps: [{ text: 'Szukam paproci do ciemnego pokoju.' }, { sleepMs: 600000 }, { end: {} }] })}\n`);
-  const seed = seedChatApp(root, { settings: { language: 'pl', agentModeIntroDismissed: true, agentModeNoticeSeen: true, appMode: 'agent', shortcuts: { 'palette.open': 'F8' } } });
+  const seed = seedChatApp(root, { settings: { language: 'pl', agentModeIntroDismissed: true, agentModeNoticeSeen: true, appMode: 'agent', agentBrowser: true, shortcuts: { 'palette.open': 'F8' } } });
   mkdirSync(join(seed.dataDir, 'browser'), { recursive: true });
   writeFileSync(join(seed.dataDir, 'browser', 'sites.json'), js({ version: 1, signedIn: [SIGNED_IN] }));
   desktop = new OwnDesktop();
@@ -307,10 +307,9 @@ async function main() {
   await ui.see('#settings-agent-browser', 'the setting');
   await page.evaluate(`document.querySelector('#settings-agent-browser').scrollIntoView({ block: 'center' }), true`);
   await ui.click('#settings-agent-browser');
-  await until(async () => !(await view())?.tabs.length);
-  const left = (await windows()).all.filter((one) => one.class === 'UnimuxBrowser');
+  await until(() => page.evaluate(`document.querySelector('#settings-agent-browser').getAttribute('aria-checked') === 'false'`));
   done = await agent('open', { url: SHOP });
-  expect(!(await view())?.tabs.length && left.length === 0 && done.isError, 'switched off, every page is closed and the agent has no browser', { left, done, view: await view() });
+  expect((await view())?.tabs.length > 0 && done.isError && done.text.includes('Settings >'), 'switched off, the agent has no browser and hears where it is switched on, and the pages are the user\'s', { done, view: await view() });
   await shots('setting');
 }
 
