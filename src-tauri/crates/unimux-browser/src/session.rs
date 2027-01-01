@@ -89,13 +89,15 @@ struct Chat {
     /// Until the chat closes.
     visited: HashSet<Site>,
     touched: HashSet<Site>,
+    /// The addresses that `open` went to.
+    opened: HashSet<String>,
     local: BTreeSet<u16>,
     /// Until the end of the turn.
     may_touch: HashSet<Site>,
     /// The addresses of links that the user agreed to click.
     links: HashSet<String>,
-    /// The agent read a page where the user may be signed in.
-    has_read_private: bool,
+    /// Where the agent read a page while the user may be signed in there. The model has it for as long as the chat is there.
+    read_private: HashSet<Site>,
     may_send: HashSet<(Document, Site)>,
 }
 
@@ -221,8 +223,13 @@ impl Session {
         self.chats.get(actor).is_some_and(|chat| chat.links.contains(url))
     }
 
-    pub fn has_read_private(&self, actor: &str) -> bool {
-        self.chats.get(actor).is_some_and(|chat| chat.has_read_private)
+    pub fn has_opened(&self, actor: &str, url: &str) -> bool {
+        self.chats.get(actor).is_some_and(|chat| chat.opened.contains(url))
+    }
+
+    /// On another site than this one.
+    pub fn has_read_private(&self, actor: &str, site: &Site) -> bool {
+        self.chats.get(actor).is_some_and(|chat| chat.read_private.iter().any(|read| read != site))
     }
 
     pub fn may_visit_local(&self, actor: &str, port: u16) -> bool {
@@ -250,8 +257,17 @@ impl Session {
         }
     }
 
-    pub fn note_read_private(&mut self, actor: &str) {
-        self.chat(actor).has_read_private = true;
+    pub fn note_opened(&mut self, actor: &str, url: &str) {
+        self.chat(actor).opened.insert(url.to_string());
+    }
+
+    pub fn note_read_private(&mut self, actor: &str, site: Site) {
+        self.chat(actor).read_private.insert(site);
+    }
+
+    /// The data of the browser is cleared.
+    pub fn forget_private(&mut self) {
+        self.chats.values_mut().for_each(|chat| chat.read_private.clear());
     }
 
     pub fn allow_send(&mut self, actor: &str, ticket: Ticket, document: Document, site: &Site) {
@@ -351,7 +367,6 @@ impl Session {
         chat.may_touch.clear();
         chat.may_send.clear();
         chat.links.clear();
-        chat.has_read_private = false;
         chat.is_at_it = false;
         // The user keeps what they took: no other turn gets the page before they give it back.
         if chat.holder != Holder::User {
@@ -372,6 +387,7 @@ impl Session {
         let chat = self.chat(actor);
         chat.visited.clear();
         chat.touched.clear();
+        chat.opened.clear();
         chat.local.clear();
         chat.may_touch.clear();
         chat.may_send.clear();
@@ -387,6 +403,7 @@ impl Session {
     /// The chat is gone for good.
     pub fn forget(&mut self, actor: &str) {
         self.close(actor);
+        self.chat(actor).read_private.clear();
         self.new_turn(actor, self.nos);
         self.chains.remove(actor);
     }

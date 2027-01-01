@@ -86,13 +86,23 @@
   const given = new WeakSet();
   const givenTexts = new Set();
   let isAllGiven = false;
+  let isLater = false;
   const isFillable = (el) => tag(el) === 'select' || isTextField(el) || isEditor(el) || typeOf(el) === 'file';
   const filled = (el) => {
     if (tag(el) === 'select') return tidy([...read(el, 'selectedOptions')].map((one) => read(one, 'text')).join(', '));
     if (typeOf(el) === 'file') return [...(read(el, 'files') ?? [])].map((file) => file.name).join(', ');
     return isTextField(el) ? String(read(el, 'value')) : tidy(read(el, 'innerText'));
   };
-  const isBack = () => {
+  /** Not as the page came: a browser that fills a form in again leaves the value of its HTML alone. */
+  const isChanged = (el) => {
+    if (tag(el) !== 'select') return isTextField(el) && String(read(el, 'value')) !== String(read(el, 'defaultValue'));
+    const all = [...read(el, 'options')];
+    const first = all.some((one) => read(one, 'defaultSelected')) || read(el, 'multiple') ? null : all.find((one) => !read(one, 'disabled'));
+    return all.some((one) => read(one, 'selected') !== (read(one, 'defaultSelected') || one === first));
+  };
+  /** `later`: the user typed in a document that was here before this one. */
+  const isBack = (later) => {
+    if (later) { isLater = true; return true; }
     const until = performance.now() + TIME;
     for (const root of roots) {
       for (const el of run(root, 'querySelectorAll', FIELDS)) {
@@ -110,7 +120,7 @@
   const isGiven = (el) => {
     if (!isFillable(el)) return false;
     const value = filled(el);
-    return !!value && (given.has(el) || givenTexts.has(value) || isAllGiven && known.get(el) !== value);
+    return !!value && (given.has(el) || givenTexts.has(value) || (isAllGiven || isLater && isChanged(el)) && known.get(el) !== value);
   };
   /** The agent filled it in itself. */
   const isOwn = (el, isWhole) => {

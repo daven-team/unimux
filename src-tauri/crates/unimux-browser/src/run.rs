@@ -529,7 +529,11 @@ impl Browsers {
                 }
             }
         }
-        self.session.lock().visit(&chat.actor, site);
+        let mut session = self.session.lock();
+        session.visit(&chat.actor, site);
+        if opens {
+            session.note_opened(&chat.actor, url);
+        }
         Ok(())
     }
 
@@ -961,9 +965,9 @@ impl Browsers {
     }
 
     /// From now on what the agent writes into an address may be from there.
-    fn note_private(&self, chat: &Chat, mut read: impl Iterator<Item = Site>) {
-        if read.any(|site| self.sites.is_signed_in(&site)) {
-            self.session.lock().note_read_private(&chat.actor);
+    fn note_private(&self, chat: &Chat, read: impl Iterator<Item = Site>) {
+        for site in read.filter(|site| self.sites.is_signed_in(site)) {
+            self.session.lock().note_read_private(&chat.actor, site);
         }
     }
 

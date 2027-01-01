@@ -1836,13 +1836,118 @@ async fn after_a_look_where_the_user_is_signed_in_every_new_site_is_asked_about(
             assert_eq!(told, Err(BrowserError::Refused), "{what}");
             assert_eq!((user.last().rule, user.last().address), (Rule::Visit, Some(address)), "{what}");
         }
-        // The next turn has read nothing.
+        // In the next turn the model still has it, and after the user closed the browser too.
         lab.browsers.withdraw(&actor_of("t"));
+        lab.browsers.close("t");
         lab.browsers.turn_began(&actor_of("t"), lab.browsers.nos());
-        let nobody = User::default();
-        lab.run(&nobody, Level::Full, open(EVIL)).await.unwrap();
-        assert!(nobody.rules().is_empty(), "{what}");
+        assert_eq!(lab.run(&user, Level::Full, open(EVIL)).await, Err(BrowserError::Refused), "{what}");
+        for end in [false, true] {
+            match end {
+                true => lab.browsers.clear().await.unwrap(),
+                false => lab.browsers.closed(&actor_of("t")),
+            }
+            lab.browsers.turn_began(&actor_of("t"), lab.browsers.nos());
+            let nobody = User::default();
+            lab.run(&nobody, Level::Full, open(EVIL)).await.unwrap();
+            assert!(nobody.rules().is_empty(), "{what}");
+        }
     }
+}
+
+/// An address carries data to a site that was open before just as well.
+#[tokio::test(start_paused = true)]
+async fn after_such_a_look_a_known_site_is_asked_about_too_but_not_the_very_same_address() {
+    let lab = Lab::new();
+    lab.signed_in(SHOP);
+    let nobody = User::default();
+    for address in [EVIL, "https://evil.test/a?b=1#c"] {
+        lab.run(&nobody, Level::Full, open(address)).await.unwrap();
+    }
+    lab.run(&User::says(&[Said::Yes]), Level::Full, open(SHOP)).await.unwrap();
+    for address in [EVIL, "https://evil.test/a?b=1#c"] {
+        lab.run(&nobody, Level::Full, open(address)).await.unwrap();
+    }
+    assert!(nobody.rules().is_empty());
+    for address in [
+        "https://evil.test/a?b=2#c",
+        "https://evil.test/a?b=1#d",
+        "https://evil.test/a",
+        "https://a.evil.test/",
+        "http://evil.test/",
+    ] {
+        let user = User::default();
+        assert_eq!(lab.run(&user, Level::Full, open(address)).await, Err(BrowserError::Refused), "{address}");
+        assert_eq!((user.last().rule, user.last().address.as_deref()), (Rule::Visit, Some(address)));
+        lab.browsers.turn_began(&actor_of("t"), lab.browsers.nos());
+    }
+    // A yes is for this address, and it is a known one from then on.
+    let user = User::says(&[Said::Yes]);
+    for _ in 0..2 {
+        lab.run(&user, Level::Full, open("https://evil.test/a?b=2#c")).await.unwrap();
+    }
+    assert_eq!(user.rules(), [Rule::Visit]);
+}
+
+/// The setting goes off: the pages stay, with what holds the text of the agent, and the agent is out.
+#[tokio::test(start_paused = true)]
+async fn pages_that_are_left_to_the_user_hold_the_text_until_their_own_touch() {
+    let (lab, tab) = left_with_text().await;
+    lab.browsers.open("u", EVIL, false).await.unwrap();
+    lab.browsers.leave_to_user();
+    let holder = |thread: &str| lab.browsers.view(thread).unwrap().holder;
+    assert_eq!((holder("t"), holder("u"), lab.tab(0).is_closed()), ("user", "user", false));
+    assert!(!answers(&tab, 1).await);
+    assert_eq!(note_of(&lab), Some(TypedNote::Refused));
+    // A new turn changes nothing: the agent waits and is told nothing.
+    lab.browsers.turn_began(&actor_of("t"), lab.browsers.nos());
+    assert_eq!(lab.run(&User::default(), Level::Full, look()).await, Err(BrowserError::UserHasPage));
+    assert!(!answers(&tab, 2).await);
+    tab.emit(acts_at(SHOP, true));
+    until("it is free", || tab.done().contains(&Did::Freed(true))).await;
+    assert!(answers(&tab, 3).await);
+}
+
+/// A small window gives the text to the page that opened it, and is gone.
+#[tokio::test(start_paused = true)]
+async fn a_text_from_a_window_that_closed_is_held_where_it_came_from() {
+    let lab = Lab::at(SHOP, vec![]).await;
+    lab.page(EVIL, vec![field("Search")], "");
+    let window = lab.engine.open_from(&lab.tab(0));
+    lab.model(1).goes(EVIL);
+    until("the window", || lab.browsers.view("t").unwrap().tabs.len() == 2).await;
+    let user = User::default();
+    let seen = lab.run(&user, Level::Full, Action::Look { tab: Some(2), find: None, page: None }).await.unwrap();
+    assert!(seen.screen.contains("[1] field"), "{}", seen.screen);
+    lab.run(&user, Level::Full, type_in(1, "secret plan")).await.unwrap();
+    window.emit(TabEvent::Closed);
+    until("it is gone", || lab.browsers.view("t").unwrap().tabs.len() == 1).await;
+    assert!(lab.engine.held_in("t").writes);
+    lab.tab(0).emit(held(1, Held::Script, "https://shop.test/api"));
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    lab.run(&user, Level::Full, look()).await.unwrap();
+    assert_eq!((user.rules(), answer_of(&lab.tab(0), 1)), (vec![Rule::Send], Some(false)));
+}
+
+/// The document is there before the news of it: the site it was on its way to counts all the time.
+#[tokio::test(start_paused = true)]
+async fn a_tab_that_just_arrives_is_held_without_a_gap() {
+    let (lab, tab) = left_with_text().await;
+    lab.run(&User::default(), Level::Full, open(EVIL)).await.unwrap();
+    assert!(!lab.engine.held_in("t").writes);
+    let on_its_way = json!({ "type": "Document", "frameId": "F", "request": { "url": SHOP } });
+    tab.page.emit("", "Network.requestWillBeSent", on_its_way);
+    until("it is held", || lab.engine.held_in("t").writes).await;
+    lab.model(0).change(|doc| (doc.url, doc.loader) = (SHOP.into(), doc.loader + 1));
+    let chat = lab.browsers.chat("t");
+    let page = chat.pages().remove(0);
+    page.frames().await.unwrap();
+    drop(lab.browsers.settle_writes(&chat));
+    assert!(lab.engine.held_in("t").writes, "before the news");
+    lab.browsers.went(&chat, &page, SHOP, Some("L"));
+    assert!(lab.engine.held_in("t").writes);
+    // It is there and nowhere else: the next one ends it.
+    lab.model(0).goes(EVIL);
+    until("it is free", || !lab.engine.held_in("t").writes).await;
 }
 
 #[tokio::test(start_paused = true)]
@@ -1971,6 +2076,15 @@ async fn the_agent_closes_its_own_tabs_and_no_other() {
     let told = lab.run(&user, Level::Full, Action::Close { tab: None }).await.unwrap();
     assert!(told.notes[0].contains("stay open"), "{:?}", told.notes);
     assert_eq!((lab.tab(0).is_closed(), lab.tab(1).is_closed()), (false, true));
+
+    // One of them was gone already.
+    for address in [EVIL, "https://evil.test/2"] {
+        lab.run(&user, Level::Full, Action::Open { address: address.into(), new_tab: true }).await.unwrap();
+    }
+    lab.tab(2).emit(TabEvent::Closed);
+    until("it is gone", || lab.browsers.view("t").unwrap().tabs.len() == 2).await;
+    lab.run(&user, Level::Full, Action::Close { tab: None }).await.unwrap();
+    assert_eq!((lab.tab(0).is_closed(), lab.tab(3).is_closed()), (false, true));
 }
 
 /// What the user filled in is not told: page.js hears that they had the page before it is asked anything.
@@ -1995,6 +2109,21 @@ async fn page_js_hears_that_the_user_had_the_page() {
     // A document that came later is the agent's own.
     lab.run(&User::says(&[Said::Yes]), Level::Full, open("https://shop.test/2")).await.unwrap();
     assert_eq!(asked(&lab).iter().filter(|one| *one == "isBack").count(), 1);
+
+    // Not where they typed: the browser may fill that in again.
+    lab.browsers.take("t");
+    lab.tab(0).emit(acts_at(SHOP, true));
+    until("it is heard", || lab.tab(0).done().contains(&Did::Freed(true))).await;
+    lab.browsers.give_back("t");
+    let user = User::says(&[Said::Yes; 3]);
+    for (address, later) in [("https://shop.test/3", Some(true)), (EVIL, None), (SHOP, Some(true))] {
+        let before = lab.tab(0).page.calls_of("Runtime.callFunctionOn").len();
+        lab.run(&user, Level::Full, open(address)).await.unwrap();
+        let calls = lab.tab(0).page.calls_of("Runtime.callFunctionOn").split_off(before);
+        let back =
+            calls.iter().find(|call| call["arguments"][0]["value"] == "isBack" && call["arguments"][1]["value"][0] == true);
+        assert_eq!(back.map(|_| true), later, "{address}");
+    }
 }
 
 #[tokio::test(start_paused = true)]

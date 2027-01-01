@@ -28,7 +28,7 @@ use crate::site::Site;
 use crate::sites::Sites;
 use crate::step::Step;
 use crate::storage::Folders;
-use crate::texts::{Texts, Typed};
+use crate::texts::{Texts, Typed, host_of};
 use crate::view::{TypedNote, View};
 
 /// The IDs of chats among those of agents.
@@ -296,7 +296,8 @@ impl Browsers {
             may_send: false,
             may_visit_local: false,
             may_open: false,
-            has_read_private: session.has_read_private(&chat.actor),
+            has_opened: false,
+            has_read_private: session.has_read_private(&chat.actor, site),
         }
     }
 
@@ -304,10 +305,14 @@ impl Browsers {
     /// `opens`: the agent wrote the address.
     pub(crate) fn need_visit(&self, chat: &Chat, url: &str, site: &Site, opens: bool) -> Need {
         let port = local_port(url);
-        let may_visit_local = port.is_some_and(|port| self.session.lock().may_visit_local(&chat.actor, port));
+        let (may_visit_local, may_open, has_opened) = {
+            let session = self.session.lock();
+            let may_visit_local = port.is_some_and(|port| session.may_visit_local(&chat.actor, port));
+            (may_visit_local, session.may_open(&chat.actor, url), session.has_opened(&chat.actor, url))
+        };
         let page = self.page_facts(site, port.is_some(), false);
-        let may_open = self.session.lock().may_open(&chat.actor, url);
-        need(&Act::Visit { opens }, &page, &ChatFacts { may_visit_local, may_open, ..self.chat_facts(chat, site) })
+        let chat = ChatFacts { may_visit_local, may_open, has_opened, ..self.chat_facts(chat, site) };
+        need(&Act::Visit { opens }, &page, &chat)
     }
 
     /// Whether this document may send there. `may_send`: a yes that is for this very request.
@@ -364,7 +369,9 @@ impl Browsers {
 
     /// Before it is typed or given: from then on nothing goes by itself, and no yes of before is one for it.
     pub(crate) fn note_text(&self, chat: &Chat, page: &Page, sites: &[&Site], typed: Typed) {
-        chat.now.lock().texts.add(sites, page.id, typed);
+        // The page that opened this one can have it a moment later, and this one may be gone then.
+        let hosts = sites.iter().map(|site| host_of(site)).chain(page.around());
+        chat.now.lock().texts.add(hosts, page.id, typed);
         self.session.lock().forget_sends(&chat.actor);
     }
 
@@ -377,7 +384,7 @@ impl Browsers {
     /// The tab is on its way there. Said before it may go, so that the page finds the hold when it comes.
     pub(crate) fn heads(&self, chat: &Chat, page: &Page, url: &str) {
         if let Some(site) = site_of(url) {
-            page.is_on(&site, true);
+            page.heads_for(&site);
             drop(self.settle_writes(chat));
         }
     }
@@ -504,6 +511,7 @@ impl Browsers {
             let is_it = |slot: &Slot| matches!(slot, Slot::Here(one) if std::ptr::eq(&**one, page));
             let Some(at) = now.slots.iter().position(is_it) else { return };
             now.slots.remove(at);
+            now.agents.remove(&page.id);
             if now.current == page.id {
                 now.current = now.slots.get(at).or(now.slots.last()).map_or(0, Slot::id);
             }
@@ -521,7 +529,10 @@ impl Browsers {
                 page.tab.close();
             }
             Slot::Asleep(..) => {
-                chat.now.lock().slots.retain(|slot| slot.id() != id);
+                let mut now = chat.now.lock();
+                now.slots.retain(|slot| slot.id() != id);
+                now.agents.remove(&id);
+                drop(now);
                 self.tell(&chat.thread);
             }
         }
@@ -636,7 +647,11 @@ impl Browsers {
             TabEvent::TookTooMuch => page.now.lock().took_too_much = true,
             TabEvent::UserTyped { url, is_act } => {
                 if self.holder(chat).is_users() {
-                    page.now.lock().has_user_typed = true;
+                    {
+                        let mut now = page.now.lock();
+                        now.has_user_typed = true;
+                        now.filled.extend(site_of(&url).as_ref().map(host_of));
+                    }
                     if is_act {
                         page.free();
                         self.tell(&chat.thread);
@@ -670,8 +685,10 @@ impl Browsers {
 
     /// The page is somewhere else (`document`), or on its way there.
     pub(crate) fn went(&self, chat: &Chat, page: &Page, url: &str, document: Option<&str>) {
-        if let Some(site) = site_of(url) {
-            page.is_on(&site, document.is_none());
+        match (site_of(url), document) {
+            (site, Some(_)) => page.arrives(site.as_ref()),
+            (Some(site), None) => page.heads_for(&site),
+            (None, None) => {}
         }
         drop(self.settle_writes(chat));
         let is_users = self.holder(chat).is_users();
@@ -780,6 +797,17 @@ impl Browsers {
     pub fn end_all(&self, why: Over) {
         self.session.lock().end_all(why);
         self.after(true);
+    }
+
+    /// The agents may use it no more: every page that is open is the user's from now on, and no agent gets one before they give it
+    /// back themselves. What an agent typed there is held as before.
+    pub fn leave_to_user(&self) {
+        self.end_all(Over::Off);
+        for chat in self.all() {
+            if !chat.now.lock().slots.is_empty() {
+                self.take(&chat.thread);
+            }
+        }
     }
 
     /// The chat is gone for good, and so is what is known of it.
@@ -1000,6 +1028,7 @@ impl Browsers {
         self.close_all(Over::Turn);
         self.options.engine.clear().await?;
         self.all().iter().for_each(|chat| chat.now.lock().texts.clear());
+        self.session.lock().forget_private();
         // Only now: until the sign-ins are gone the sites count.
         self.sites.clear();
         self.log.clear();

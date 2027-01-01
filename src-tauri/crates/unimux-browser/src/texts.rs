@@ -21,7 +21,7 @@ pub struct Typed {
 }
 
 struct Text {
-    /// The site of the field, and that of the page around it.
+    /// The site of the field, that of the page around it, and where the page that opened it was.
     hosts: Vec<String>,
     tab: u32,
     typed: Typed,
@@ -38,9 +38,9 @@ pub struct Texts {
 
 impl Texts {
     /// Before it is typed.
-    pub fn add(&mut self, sites: &[&Site], tab: u32, typed: Typed) {
+    pub fn add(&mut self, hosts: impl IntoIterator<Item = String>, tab: u32, typed: Typed) {
         self.mark += 1;
-        self.all.push(Text { hosts: sites.iter().map(|site| host_of(site)).collect(), tab, typed, is_live: true });
+        self.all.push(Text { hosts: hosts.into_iter().collect(), tab, typed, is_live: true });
     }
 
     /// The last one did not get into the page at all.
@@ -126,7 +126,7 @@ mod tests {
     #[test]
     fn a_text_counts_while_a_tab_is_where_it_was_typed_and_again_when_one_goes_back() {
         let mut texts = Texts::default();
-        texts.add(&[&site("https://pay.test"), &site("https://www.shop.test:8443")], 1, typed("a", true));
+        texts.add(["https://pay.test", "https://www.shop.test:8443"].map(|url| host_of(&site(url))), 1, typed("a", true));
         let first = texts.mark();
         // The frame, the page around it, and another scheme or port of them.
         for (open, holds) in [(&["shop.test", "x.test"][..], true), (&["pay.test"], true), (&["x.test"], false), (&[], false)] {
@@ -148,9 +148,8 @@ mod tests {
     #[test]
     fn what_is_shown_is_all_of_it_once_and_the_own_tab_first() {
         let mut texts = Texts::default();
-        let shop = site("https://shop.test");
         for (tab, text, is_text) in [(1, "a", true), (2, "b", false), (1, "a", true), (2, "c", true)] {
-            texts.add(&[&shop], tab, typed(text, is_text));
+            texts.add(["shop.test".to_string()], tab, typed(text, is_text));
         }
         let of = |tab| texts.shown(tab).into_iter().map(|typed| typed.text).collect::<Vec<_>>();
         assert_eq!((of(1), of(2)), (vec!["a".into(), "b".into(), "c".into()], vec!["b".to_string(), "c".into(), "a".into()]));

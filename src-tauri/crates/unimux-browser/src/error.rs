@@ -48,7 +48,7 @@ pub enum BrowserError {
 impl BrowserError {
     pub fn for_agent(&self) -> String {
         match self {
-            Self::Off => "The browser of unimux is switched off (Settings). Tell the user.".into(),
+            Self::Off => "The browser of unimux is off for agents. Only the user can switch it on: Settings > App behaviour > Agents may use the browser in unimux. Tell them so, in the language they write in.".into(),
             Self::WindowsOnly => "The browser of unimux works on Windows only.".into(),
             Self::ChatsOnly => "Only chats have the browser of unimux, not terminals.".into(),
             Self::Unattended => "Nobody watches this run, so it has no browser. Nothing was done.".into(),

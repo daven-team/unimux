@@ -28,6 +28,7 @@ pub const ALL: &[(&str, Check)] = &[
         Box::pin(only_the_user_frees_a_page_with_a_text_of_the_agent(stage))
     }),
     ("what_the_user_filled_in_is_not_told", |stage| Box::pin(what_the_user_filled_in_is_not_told(stage))),
+    ("what_a_reload_fills_in_again_is_not_told_either", |stage| Box::pin(what_a_reload_fills_in_again_is_not_told_either(stage))),
     ("a_field_that_empties_itself_has_given_the_text_on", |stage| {
         Box::pin(a_field_that_empties_itself_has_given_the_text_on(stage))
     }),
@@ -383,6 +384,29 @@ async fn what_the_user_filled_in_is_not_told(stage: Stage) {
     chat.in_page("document.querySelector('textarea').value = 'card 4111 1111 1111 1111'; 0").await;
     let screen = chat.look().await;
     assert!(!screen.contains("4111"), "{screen}");
+    chat.end().await;
+}
+
+/// The user typed something and gave the page back. The browser puts it into the next document too.
+async fn what_a_reload_fills_in_again_is_not_told_either(stage: Stage) {
+    let chat = Chat::new(&stage, Level::Full, Said::Yes);
+    chat.open("http://shop.test/").await;
+    chat.browsers.take("t1");
+    chat.in_page("document.querySelector('textarea').focus(), 0").await;
+    let tab = chat.last.lock().unwrap().clone().unwrap();
+    for (kind, text) in [("keyDown", "5"), ("keyUp", "")] {
+        let key = json!({ "type": kind, "key": "5", "code": "Digit5", "windowsVirtualKeyCode": 53, "text": text });
+        tab.cdp().call("", "Input.dispatchKeyEvent", key).await.unwrap();
+    }
+    chat.in_page("document.querySelector('textarea').value += '5214-88'; 0").await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    chat.browsers.give_back("t1");
+    chat.run(Action::Go { tab: None, to: Move::Reload }).await.unwrap();
+    let screen = chat.look().await;
+    assert_eq!(chat.in_page("document.querySelector('textarea').value").await, "55214-88", "the browser fills it in again");
+    assert!(!screen.contains("5214"), "{screen}");
+    // What nobody typed is told.
+    assert!(screen.contains("list \"Size\" = \"Small\""), "{screen}");
     chat.end().await;
 }
 

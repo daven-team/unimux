@@ -101,6 +101,8 @@ pub struct Now {
     /// The site that is there, and the one it goes to: what the agent typed there may come with it.
     at: Option<String>,
     next: Option<String>,
+    /// The document that `at` is about: a newer one may be there already, and the news of where it is still on its way.
+    at_loader: String,
     /// Where the page that opened this one was: the two can talk to each other.
     from: BTreeSet<String>,
     pub freed: Freed,
@@ -108,6 +110,8 @@ pub struct Now {
     pub was_refused: bool,
     /// The documents that were there when the agent got the page: the user may have filled something in. `None`: nobody could tell.
     theirs: Option<HashSet<(String, String)>>,
+    /// Where the user typed something in this tab, whatever document was there then: the browser fills it in again.
+    pub filled: BTreeSet<String>,
     /// How often it got it.
     period: u32,
     /// The agent has the page: where it goes waits for the rules. What it sends is a matter of the whole chat (`Browsers::hold_writes`).
@@ -155,11 +159,13 @@ impl Page {
             frame: String::new(),
             at: None,
             next: None,
+            at_loader: String::new(),
             from: opener.map(|opener| opener.hosts()).unwrap_or_default(),
             // The engine does the same.
             freed: opener.map(|opener| opener.now.lock().freed).unwrap_or_default(),
             was_refused: false,
             theirs: Some(HashSet::new()),
+            filled: BTreeSet::new(),
             period: 0,
             // The engine gives a page that another one opened the same hold.
             is_agents: opener.is_some_and(|opener| opener.now.lock().is_agents),
@@ -189,11 +195,28 @@ impl Page {
         now.from.iter().chain(&now.at).chain(&now.next).cloned().collect()
     }
 
-    /// It is there now, or (`is_next`) on its way. An empty page says no site: it is still the one before that writes it.
-    pub fn is_on(&self, site: &Site, is_next: bool) {
+    /// The sites that can get what is typed here and are not in this tab: the page that opened it.
+    pub fn around(&self) -> BTreeSet<String> {
+        let mut all = self.opener.as_ref().and_then(Weak::upgrade).map(|opener| opener.hosts()).unwrap_or_default();
+        all.extend(self.now.lock().from.iter().cloned());
+        all
+    }
+
+    /// It is on its way there.
+    pub fn heads_for(&self, site: &Site) {
+        self.now.lock().next = Some(host_of(site));
+    }
+
+    /// It is there. An empty page says no site: it is still the one before that writes it.
+    pub fn arrives(&self, site: Option<&Site>) {
         let mut now = self.now.lock();
-        let place = if is_next { &mut now.next } else { &mut now.at };
-        *place = Some(host_of(site));
+        if let Some(site) = site {
+            now.at = Some(host_of(site));
+        }
+        if now.at_loader != now.loader {
+            now.at_loader = now.loader.clone();
+            now.next = None;
+        }
     }
 
     /// The user used it themselves: from now on it may send, until the agent has it again. What waited stays refused.
@@ -279,7 +302,6 @@ impl Page {
             now.loader = document.into();
             now.number += 1;
             now.refused.clear();
-            now.next = None;
             now.took_too_much = false;
             now.worlds.clear();
             now.elements.void();
@@ -347,10 +369,12 @@ impl Page {
     }
 
     pub async fn world(&self, frame: &Frame) -> Result<Arc<World>, CdpError> {
-        let (known, period) = {
+        let (known, period, is_later) = {
             let now = self.now.lock();
             let is_theirs = now.theirs.as_ref().is_none_or(|all| all.contains(&(frame.id.clone(), frame.document.clone())));
-            (now.worlds.get(&frame.id).cloned(), if is_theirs { now.period } else { 0 })
+            // A later document where they typed: a reload and a way back fill it in again.
+            let is_later = !is_theirs && frame.site().is_some_and(|site| now.filled.contains(&host_of(&site)));
+            (now.worlds.get(&frame.id).cloned(), if is_theirs || is_later { now.period } else { 0 }, is_later)
         };
         let known = known.filter(|world| world.frame.document == frame.document && world.frame.session == frame.session);
         let world = match known {
@@ -362,7 +386,7 @@ impl Page {
             }
         };
         if world.period.load(SeqCst) < period {
-            world.call("isBack", json!([])).await?;
+            world.call("isBack", json!([is_later])).await?;
             world.period.store(period, SeqCst);
         }
         Ok(world)

@@ -75,7 +75,9 @@ pub struct ChatFacts {
     pub may_visit_local: bool,
     /// The user agreed to click a link with this very address.
     pub may_open: bool,
-    /// The agent read a page where the user may be signed in.
+    /// This very address was opened in this chat before.
+    pub has_opened: bool,
+    /// The agent read a page of another site where the user may be signed in, in any turn: an address can carry that away.
     pub has_read_private: bool,
 }
 
@@ -121,9 +123,11 @@ pub fn need(act: &Act, page: &PageFacts, chat: &ChatFacts) -> Need {
         Act::Look => Need::Free,
         Act::Run => Need::Never(NO_RUN),
         _ if page.site.is_none() => Need::Never(NO_PAGE),
+        Act::Visit { opens: true } if chat.has_read_private && !(chat.has_opened || chat.may_open) => {
+            Need::Ask(if page.is_local { Rule::Local } else { Rule::Visit })
+        }
         Act::Visit { .. } if page.is_local => ask_unless(chat.may_visit_local, Rule::Local),
         Act::Visit { opens: true } if page.is_signed_in => ask_unless(chat.may_touch || chat.may_open, Rule::Visit),
-        Act::Visit { opens: true } if chat.has_read_private && !chat.has_visited => Need::Ask(Rule::Visit),
         Act::Visit { .. } => {
             let is_strange = chat.level == Level::Ask || page.is_signed_in;
             ask_unless(chat.has_visited || !is_strange, Rule::Visit)
@@ -162,6 +166,7 @@ mod tests {
             may_send: no,
             may_visit_local: no,
             may_open: no,
+            has_opened: no,
             has_read_private: no,
         }
     }
@@ -176,6 +181,7 @@ mod tests {
             may_send: true,
             may_visit_local: true,
             may_open: true,
+            has_opened: true,
             has_read_private: false,
         }
     }
@@ -324,9 +330,23 @@ mod tests {
             for allowed in [ChatFacts { may_touch: true, ..known }, ChatFacts { may_open: true, ..known }] {
                 assert_eq!(opens(&signed_in(), &allowed), Need::Free);
             }
-            let read = ChatFacts { has_read_private: true, ..chat(level) };
-            assert_eq!(opens(&page(), &read), Need::Ask(Rule::Visit));
-            assert_eq!(opens(&page(), &ChatFacts { has_visited: true, ..read }), Need::Free);
+            // After that every address of another site asks, also where the chat was before: all but the very same one.
+            let local = PageFacts { is_local: true, ..page() };
+            for chat in [chat(level), ChatFacts { may_visit_local: true, may_touch: true, ..known }] {
+                let read = ChatFacts { has_read_private: true, ..chat };
+                for (page, rule) in [(page(), Rule::Visit), (signed_in(), Rule::Visit), (local.clone(), Rule::Local)] {
+                    assert_eq!(opens(&page, &read), Need::Ask(rule));
+                }
+            }
+            let read = ChatFacts { has_read_private: true, ..known };
+            assert_eq!(need(&Act::Visit { opens: false }, &page(), &read), Need::Free);
+            for same in [ChatFacts { has_opened: true, ..read }, ChatFacts { may_open: true, ..read }] {
+                assert_eq!(opens(&page(), &same), Need::Free);
+            }
+            // The same address is no yes of its own.
+            assert_eq!(opens(&signed_in(), &ChatFacts { has_opened: true, ..read }), Need::Ask(Rule::Visit));
+            assert_eq!(opens(&local, &ChatFacts { has_opened: true, ..read }), Need::Ask(Rule::Local));
+            assert_eq!(opens(&page(), &known), Need::Free);
         }
         assert_eq!(opens(&page(), &chat(Level::Full)), Need::Free);
     }
