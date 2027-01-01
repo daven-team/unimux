@@ -6330,6 +6330,7 @@ dependencies = [
  "unimux-browser",
  "unimux-chat",
  "unimux-core",
+ "unimux-exec",
  "unimux-net",
  "url",
  "webview2-com",

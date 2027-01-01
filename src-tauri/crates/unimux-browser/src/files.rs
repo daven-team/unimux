@@ -181,7 +181,7 @@ mod tests {
         #[cfg(windows)]
         {
             let link = project.join("junction");
-            let made = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(&link).arg(&outside).output().unwrap();
+            let made = unimux_exec::quiet("cmd").args(["/c", "mklink", "/J"]).arg(&link).arg(&outside).output().unwrap();
             assert!(made.status.success() && link.join("key.pem").exists());
             assert!(files.find(Path::new("junction/key.pem")).is_err());
         }

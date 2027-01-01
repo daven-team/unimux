@@ -59,6 +59,7 @@ tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 
 [target.'cfg(windows)'.dev-dependencies]
+unimux-exec.workspace = true
 # What `#[implement]` writes names it.
 windows-core.workspace = true
 

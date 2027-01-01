@@ -16,7 +16,7 @@ import { seedChatApp, startChatApp } from './chat-app.mjs';
 import { OwnDesktop } from './own-desktop.mjs';
 import { bridgeCall } from './real-app.mjs';
 import { killTree, sleep, waitExit } from './tauri-app.mjs';
-import { tid } from './testids.mjs';
+import { tid, tidStart } from './testids.mjs';
 
 if (process.platform !== 'win32') throw new Error('verify-browser-agent is Windows only');
 const js = JSON.stringify;
@@ -24,6 +24,8 @@ const problems = [];
 const expect = (ok, what, detail = '') => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}${ok || detail === '' ? '' : ` - ${typeof detail === 'string' ? detail : js(detail)}`}`); if (!ok) problems.push(what); };
 const root = mkdtempSync(join(tmpdir(), 'browser-agent-'));
 const WINDOW = [1400, 900];
+/** A question of an agent. */
+const CARD = tidStart('approval-card-');
 let child;
 let desktop;
 
@@ -152,7 +154,7 @@ async function main() {
 
   // ---- nobody chose ----
   let done = await agent('open', { url: SHOP });
-  expect(done.isError && done.text.includes('Settings >') && came.length === 0 && !(await view())?.tabs.length && !(await ui.has('.chat-pending__card:not([hidden])')), 'without the setting the tool refuses and says where it is switched on, and no page is opened', { done, came });
+  expect(done.isError && done.text.includes('Settings >') && came.length === 0 && !(await view())?.tabs.length && !(await ui.has(CARD)), 'without the setting the tool refuses and says where it is switched on, and no page is opened', { done, came });
   const switched = await toggleSetting();
   expect(switched.join() === 'false,true', 'the setting is off by itself, and a click switches it on', switched);
   await shots('setting');
@@ -252,7 +254,7 @@ async function main() {
     let end = null;
     doing.then((one) => { end = one; });
     for (let last = null; ;) {
-      const next = await until(async () => end ? 'over' : page.evaluate(`[...document.querySelectorAll('.chat-pending__card:not([hidden]) > [data-testid^="approval-card-"]')].map((one) => one.dataset.testid.slice(14)).find((one) => one !== ${js(last)}) ?? null`), 40000);
+      const next = await until(async () => end ? 'over' : page.evaluate(`[...document.querySelectorAll(${js(CARD)})].filter((one) => one.offsetParent !== null).map((one) => one.dataset.testid.slice(14)).find((one) => one !== ${js(last)}) ?? null`), 40000);
       if (!next) throw new Error(`neither a question nor an end after ${js(asked)}`);
       if (next === 'over') return { ...end, asked };
       last = await ui.request();
@@ -278,7 +280,7 @@ async function main() {
   for (const key of 'SEKRET') { await pressKey(key.charCodeAt(0)); await sleep(60); }
   await pointAt(SIGN_IN);
   await until(() => bodies['/signin']);
-  const [signedIn, wasAsked] = [new URLSearchParams(bodies['/signin']), await ui.has('.chat-pending__card:not([hidden])')];
+  const [signedIn, wasAsked] = [new URLSearchParams(bodies['/signin']), await ui.has(CARD)];
   expect(signedIn.get('login') === 'jan-z-lasu' && signedIn.get('password')?.toLowerCase() === 'sekret' && !wasAsked, 'the user types the password and signs in: it goes out with the login of the agent, without a question', { body: bodies['/signin'], wasAsked });
   await ui.click(tid('browser-give-back'));
   done = await through(doing);
