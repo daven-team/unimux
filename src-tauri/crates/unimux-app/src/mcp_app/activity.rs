@@ -64,9 +64,8 @@ pub fn record(
     );
 }
 
-/// Writes the entry about the programs that the agent of a cell used, or what is new in it; its id finds the steps
-/// (`control::log`). The cell may be
-/// closed by now: the entry is for the project it was in, if that one is still there.
+/// Writes the entry about the programs that the agent of a chat used, or what is new in it; its id finds the steps
+/// (`control::log`). The chat may be gone by now: the entry is for its project, if that one is still there.
 pub fn record_control(state: &StateController, run: &Run) {
     let detail: Vec<String> = run.programs.iter().map(|(program, steps)| format!("{program} ({steps})")).collect();
     let _ = state.change(
@@ -82,7 +81,7 @@ pub fn record_control(state: &StateController, run: &Run) {
                 event["detail"] = Value::from(detail);
                 return Ok(next);
             }
-            model::log(&mut next, id, crate::control::ACTIVITY, &detail, Some(&run.cell), now());
+            model::log(&mut next, id, crate::control::ACTIVITY, &detail, Some(&run.actor), now());
             if let Some(event) = next["automation"]["events"].as_array_mut().and_then(|events| events.last_mut()) {
                 event["id"] = Value::from(run.id.as_str());
             }

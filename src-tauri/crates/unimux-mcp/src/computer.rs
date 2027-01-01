@@ -19,9 +19,8 @@ use crate::tools::{BoxFuture, CallCtx, CallError, ToolHost};
 
 /// What the instructions of every agent with app tools say about it.
 pub const COMPUTER_NOTE: &str =
-    "unimux_more computer sees and uses programs of this computer (Windows); the user is asked about each program.";
-/// Which agents of other makers hand a picture on to their model is not known, and one that is lost reads as "nothing there".
-const NO_PICTURES: &str = "Your program may not pass pictures on to you. Use look: it gives the window as text.";
+    "unimux_more computer does single things in programs of this computer (Windows); the user is asked about every step.";
+const NO_CELLS: &str = "Only an agent in a chat uses programs of this computer, not one in a terminal. Tell the user what to do.";
 
 /// Agents of other makers tell the chat of a step in words of their own, so nobody could show which one used a program, nor how.
 const NO_STEPS: &str = "In a chat only Claude Code and Codex use programs of this computer: unimux could not show the user what you \
@@ -32,13 +31,22 @@ pub struct WithComputer<A: Automation> {
     inner: Arc<dyn ToolHost>,
     automation: Arc<A>,
     tools: AppTools,
-    /// It works on this system: only then the agents are told of it. A call says why it does not.
+    /// It works on this system: only then, and with the setting, the agents are told of it. A call says why it does not.
     is_offered: bool,
 }
 
-/// The steps of a terminal cell are written down by the app itself; those of a chat are what its provider says of the calls.
-fn shows_steps(actor: &str, client: McpClientKind) -> bool {
-    client != McpClientKind::Acp || thread_of(actor).is_none()
+/// Who may call it, or the words for who may not: the question about each step is a card in a chat.
+fn check(actor: &str, client: McpClientKind) -> Result<(), &'static str> {
+    match thread_of(actor) {
+        None => Err(NO_CELLS),
+        Some(_) if client == McpClientKind::Acp => Err(NO_STEPS),
+        Some(_) => Ok(()),
+    }
+}
+
+/// The user lets agents use programs (`settings.computerUse`): absent means no.
+pub fn is_allowed(state: &Value) -> bool {
+    state["settings"]["computerUse"] == true
 }
 
 impl<A: Automation> WithComputer<A> {
@@ -46,9 +54,13 @@ impl<A: Automation> WithComputer<A> {
         Arc::new(Self { inner, automation, tools: AppTools::new(app), is_offered })
     }
 
-    /// Whether the list has the app tools, and so the way to this one, and the chat of `client` would show what it did.
+    fn is_for(&self, cell: &str, client: McpClientKind) -> bool {
+        self.is_offered && check(cell, client).is_ok() && is_allowed(&self.automation.state())
+    }
+
+    /// Whether the list has the app tools, and so the way to this one.
     fn is_told(&self, cell: &str, client: McpClientKind, tools: &[Value]) -> bool {
-        self.is_offered && shows_steps(cell, client) && tools.iter().any(|tool| tool["name"] == MORE_TOOL)
+        self.is_for(cell, client) && tools.iter().any(|tool| tool["name"] == MORE_TOOL)
     }
 
     /// `help` knows the topic too.
@@ -63,12 +75,7 @@ impl<A: Automation> WithComputer<A> {
     }
 
     async fn run(&self, args: Value, ctx: &CallCtx) -> Result<Value, CallError> {
-        if !shows_steps(&ctx.cell, ctx.client) {
-            return Err(CallError::Tool(NO_STEPS.into()));
-        }
-        if args["action"] == "picture" && ctx.client == McpClientKind::Acp {
-            return Err(CallError::Tool(NO_PICTURES.into()));
-        }
+        check(&ctx.cell, ctx.client).map_err(|why| CallError::Tool(why.into()))?;
         match self.tools.call(&*self.automation, COMPUTER_GROUP, args, ctx).await {
             Ok(answer) => Ok(answer),
             Err(OpError::Aborted) => Err(CallError::Aborted),
@@ -121,7 +128,7 @@ impl<A: Automation> ToolHost for WithComputer<A> {
                 let help = schema::computer_help();
                 Box::pin(async move { Ok(json!({ "name": COMPUTER_GROUP, "help": help, "inputSchema": schema })) })
             }
-            ("search", _) if self.is_offered && shows_steps(&ctx.cell, ctx.client) => {
+            ("search", _) if self.is_for(&ctx.cell, ctx.client) => {
                 let row = computer_row(&text("query"));
                 Box::pin(async move {
                     let mut answer = self.inner.clone().call(name, args, ctx).await?;

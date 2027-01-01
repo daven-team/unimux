@@ -64,12 +64,15 @@ const KEEP_BATCHES = `(() => {
   });
 })()`;
 
-/** Starts the app on `seed` and waits until its page can chat; `port` is the one of its DevTools; `onChild` gets the process before anything can fail; `binary`: another build than the one to check. */
-export async function startChatApp(seed, { env = {}, onChild = () => {}, binary } = {}) {
+/**
+ * Starts the app on `seed` and waits until its page can chat; `port` is the one of its DevTools; `onChild` gets the process before
+ * anything can fail; `desktop`: an `OwnDesktop` for its windows; `binary`: another build than the one to check.
+ */
+export async function startChatApp(seed, { env = {}, onChild = () => {}, desktop = null, binary } = {}) {
   const fakes = await fakeProvidersDir();
   const port = await freePort();
   const child = launchApp({
-    dataDir: seed.dataDir, scratch: seed.scratch, port, binary,
+    dataDir: seed.dataDir, scratch: seed.scratch, port, offscreen: !desktop, ownDesktop: desktop?.spawn, binary,
     // The pages offer a provider only when its CLI is installed; a script with a PATH of its own brings one.
     extraEnv: { MC_FAKE_PROVIDERS: fakes, ...NO_LIMITS, CLAUDE_CONFIG_DIR: null, ...(env.PATH === undefined && standInClis(seed.scratch)), ...env },
   });

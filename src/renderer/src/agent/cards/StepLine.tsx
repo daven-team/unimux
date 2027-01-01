@@ -2,7 +2,7 @@
 import { memo, useContext } from 'react';
 import type { ChatItem } from '../../../../shared/chatEvents';
 import { isBrowserUse } from '../../../../shared/browserSteps';
-import { isControl } from '../../../../shared/control';
+import { controlDetail, controlStepOf, isControl } from '../../../../shared/control';
 import { shortText } from '../../../../shared/secretMask';
 import { LABEL_CHARS, pastLabel, stepLabel } from '../../../../shared/stepLabel';
 import { visibleText } from '../../dashboard/scriptText';
@@ -90,8 +90,9 @@ function ItemLine({ entry, expanded, cwd }: { entry: ItemEntry; expanded?: boole
   const isRefused = useContext(RefusedSteps).has(item);
   const [isChosen, toggle] = useExpanded(`step:${itemKey(item)}`, expanded);
   const text = useStepText(entry);
-  // A change that was declined or failed changed no file, and a thought may still have no word.
-  const isEmpty = item.kind === 'fileChange' ? item.changes.length === 0 : item.kind === 'reasoning' && item.text.trim() === '';
+  const program = item.kind === 'toolCall' ? controlStepOf(item) : null;
+  // A change that was declined or failed changed no file, a thought may still have no word, and the line of a step in a program may say all of it.
+  const isEmpty = item.kind === 'fileChange' ? item.changes.length === 0 : item.kind === 'reasoning' ? item.text.trim() === '' : !!program && !program.text && !controlDetail(program);
   const canOpen = !isCompact && !isEmpty;
   const isOpen = canOpen && isChosen;
   const words = (

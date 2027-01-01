@@ -1,6 +1,6 @@
 import { useContext } from 'react';
-import { browserStepOf } from '../../../../shared/browserSteps';
-import { controlStepOf, screenOf } from '../../../../shared/control';
+import { browserStepOf, pageOf } from '../../../../shared/browserSteps';
+import { controlDetail, controlStepOf } from '../../../../shared/control';
 import { useI18n } from '../../i18n';
 import { Badge } from '../../ui/Badge';
 import { cx } from '../../ui/cx';
@@ -17,10 +17,12 @@ export function ToolCallCard({ entry: { item, streaming } }: CardProps<'toolCall
   const isRefused = useContext(RefusedSteps).has(item);
   const isError = item.isError && !isRefused;
   const asked = questionsOfCall(item);
-  const control = controlStepOf(item) ?? browserStepOf(item);
+  const program = controlStepOf(item);
+  const control = program ?? browserStepOf(item);
   if (control) {
-    // The line above says what it did; here is all of what was typed and what the program or the page showed.
-    const screen = screenOf(item);
+    // The line above says what it did; here is all of what was typed, and what the page showed. Of a program there is only how much was read.
+    const detail = program && controlDetail(program);
+    const screen = !program ? pageOf(item) : detail && 'key' in detail ? tr(detail.key, detail.params) : '';
     return (
       <div className="chat-step">
         {control.text && <div className="chat-step__input">{visibleText(control.text)}</div>}

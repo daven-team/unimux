@@ -34,6 +34,7 @@ export class OwnDesktop {
    * without a frame at this place) and the answer is the size of the screen; `front`: has it still the keyboard,
    * and how often did it lose it; `hit x y`: the window there, `over x y`: its class; `stir`: as if another one came; `click window x y [right]` (3: no activation); `post window message w l`;
    * `children window`; `buttons window`: as a screen reader finds them, and `press window index`.
+   * `run file|log`: the program of `unimux-control/tests/desktop` starts there too, and the answer is its process id;
    * `windows`: all that can be seen, the top one first; `keys window`: which windows of its thread are active and have the focus (Windows
    * knows no foreground window on such a desktop); `mine`: the window of `come`.
    * `pass class x y width height ms [front] [top] [tool] [cloak] [glass] [alpha=0-255]`: another window with this name of a class is

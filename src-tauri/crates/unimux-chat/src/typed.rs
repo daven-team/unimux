@@ -6,7 +6,7 @@ use std::borrow::Cow;
 use std::ops::Range;
 use std::sync::LazyLock;
 
-use regex::{Captures, Regex};
+use regex::Regex;
 use serde_json::{Value, json};
 
 use crate::event::{ApprovalRequest, ItemBody, ThreadEvent};
@@ -35,7 +35,7 @@ pub const CODE_BAR: &str = "|*";
 /// A shorter value is only hidden where it stands.
 const SHORTEST: usize = 3;
 
-/// What a chat keeps of a window as text.
+/// What a chat keeps of a page as text. Of the window of another program it keeps nothing at all ([`hide`]).
 pub fn kept_screen(screen: &str) -> String {
     mask(&private_out(screen))
 }
@@ -86,11 +86,8 @@ pub(crate) fn name_first<'a>(name: &str, input: &'a str) -> Cow<'a, str> {
     Cow::Owned(Value::Object(first).to_string())
 }
 
-/// A text in a JSON object that may be cut anywhere, with its key.
-fn text_of(key: &str) -> Regex {
-    Regex::new(&format!(r#"("{key}"\s*:\s*")((?:[^"\\]|\\.)*\\?)"#)).expect("a valid pattern")
-}
-static SCREEN: LazyLock<Regex> = LazyLock::new(|| text_of("screen"));
+/// Where the words of the window begin in an answer. A text inside of one has its quotes behind a backslash.
+static SCREEN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#",\s*"screen"\s*:"#).expect("a valid pattern"));
 
 /// A value in a JSON text that is no object and no list: a text without its quotes, or a number or a word as it stands there.
 struct Leaf {
@@ -215,11 +212,6 @@ fn unescaped(inside: &str) -> String {
     MASK.into()
 }
 
-fn escaped(text: &str) -> String {
-    let quoted = json!(text).to_string();
-    quoted[1..quoted.len() - 1].to_string()
-}
-
 /// What a call says of itself in one word, and with a number or a yes. Every other value may be a text of the user: what is typed,
 /// looked for or waited for, and what a later version or a mistake of the agent calls by another name.
 const WORDS: [&str; 4] = ["action", "name", "program", "direction"];
@@ -284,7 +276,8 @@ fn hide_text(value: &mut Value, keys: &mut Vec<String>) {
     }
 }
 
-/// Takes what was typed out of the item of a use of a program.
+/// Takes what was typed and what the window says out of the item of a use of a program: what stays is the step, which comes first
+/// and is masked already. The agent has read the window, and the chat says that it did.
 pub(crate) fn hide(event: &mut ThreadEvent) {
     let (ThreadEvent::ItemStarted { item } | ThreadEvent::ItemCompleted { item }) = event else { return };
     let ItemBody::ToolCall { server, name, input_summary, result_summary, .. } = &mut item.body else { return };
@@ -292,17 +285,16 @@ pub(crate) fn hide(event: &mut ThreadEvent) {
         return;
     }
     *input_summary = without_text(input_summary);
-    let Some(result) = result_summary else { return };
-    // The window shows what was typed. The step comes first and is masked already.
-    let is_secret = result.split(r#","screen":""#).next().is_some_and(|step| step.contains(r#""mayBeSecret":true"#));
-    let seen = |found: &Captures| {
-        let screen = if is_secret { MASK.into() } else { kept_screen(&unescaped(&found[2])) };
-        format!("{}{}", &found[1], escaped(&screen))
-    };
-    *result = SCREEN.replacen(result, 1, seen).into_owned();
+    if let Some(result) = result_summary
+        && let Some(screen) = SCREEN.find(result)
+    {
+        result.truncate(screen.start());
+        result.push('}');
+    }
 }
 
-/// The event as the log keeps it: a question about a text that would be typed has no more of it than the step will.
+/// The event as the log keeps it: a question about a text that would be typed has no more of it than the step will, and none
+/// has its picture.
 pub(crate) fn for_log(event: &ThreadEvent) -> Cow<'_, ThreadEvent> {
     match event {
         ThreadEvent::Approval { request } => match kept(request) {
@@ -315,12 +307,17 @@ pub(crate) fn for_log(event: &ThreadEvent) -> Cow<'_, ThreadEvent> {
 
 fn kept(request: &ApprovalRequest) -> Option<ApprovalRequest> {
     let mut kept = request.clone();
-    if let Some(app) = kept.app.as_mut().filter(|app| app.is_typed || app.may_be_secret) {
-        if app.may_be_secret {
+    if let Some(app) =
+        kept.app.as_mut().filter(|app| app.is_typed || app.may_be_secret || app.is_from_screen || app.picture.is_some())
+    {
+        app.picture = None;
+        if app.may_be_secret || app.is_from_screen {
             // The finished sentences have the same words. Without their masked form there are none.
             (kept.summary, kept.details) = app.masked.take().map_or((String::new(), Value::Null), |masked| *masked);
             **app = masked(app);
-        } else if let Some(text) = app.input.as_mut().and_then(|input| input.get_mut("text")) {
+        } else if app.is_typed
+            && let Some(text) = app.input.as_mut().and_then(|input| input.get_mut("text"))
+        {
             *text = Value::from(text.as_str().map_or(MASK.into(), shown));
         }
         return Some(kept);
@@ -547,6 +544,14 @@ pub(crate) mod tests {
             })
         };
         let log = |request: ApprovalRequest| serde_json::to_string(&for_log(&ThreadEvent::Approval { request })).unwrap();
+        // Any other window has words that are nobody's business as well: a subject of a mail, the line of a list.
+        let of_window = AppAsk { may_be_secret: false, is_typed: false, is_from_screen: true, ..app.clone() };
+        let log_of_window = log(request(&of_window));
+        assert!(!log_of_window.contains("817") && log_of_window.contains("Claude") && log_of_window.contains("Bank"));
+        assert!(log_of_window.contains("{name} presses {button}"), "{log_of_window}");
+        // The list of the chats is a file too, and a question nobody answered stays in it.
+        let asked = crate::said::of_request(&request(&of_window), &[], str::to_string).unwrap();
+        assert!(!asked.text.contains("817") && asked.text.contains("Claude presses *** in Bank"), "{}", asked.text);
         for app in [app.clone(), AppAsk { is_typed: false, input: None, ..app.clone() }] {
             let whole = request(&app);
             assert_eq!(whole.summary, "Claude presses Copy 493817 in Bank, 493817; Row 493 817");
@@ -562,6 +567,34 @@ pub(crate) mod tests {
         bare.app.as_mut().unwrap().masked = None;
         assert!(!log(bare).contains("817"));
         assert!(log(request(&AppAsk { may_be_secret: false, ..app })).contains("Kod: 493817"));
+    }
+
+    #[test]
+    fn a_picture_of_a_question_is_in_no_log() {
+        use crate::approvals::app_request;
+        use crate::thread::AppAsk;
+        let picture = unimux_mcp::apptools::AskedPicture {
+            data: "SGVsbG8=".into(),
+            mime_type: "image/jpeg".into(),
+            width: 640,
+            height: 400,
+        };
+        let ask = AppAsk { title_key: "Press it".into(), picture: Some(picture), ..AppAsk::default() };
+        for ask in [
+            ask.clone(),
+            AppAsk { is_typed: true, input: Some(json!({ "text": "Hi" })), ..ask.clone() },
+            AppAsk { may_be_secret: true, ..ask },
+        ] {
+            let whole = app_request(ask, |key, _| key.to_string());
+            assert!(!whole.details.to_string().contains("SGVsbG8=") && !format!("{whole:?}").contains("SGVsbG8="));
+            let event = ThreadEvent::Approval { request: whole.clone() };
+            let kept = serde_json::to_string(&for_log(&event)).unwrap();
+            assert!(!kept.contains("SGVsbG8=") && !kept.contains("picture"), "{kept}");
+            // While it is open the card gets it back.
+            let mut page = [PersistedEvent { seq: 1, at: 0, event: serde_json::from_str(&kept).unwrap() }];
+            restore(&mut page, &[whole]);
+            assert!(serde_json::to_string(&page[0].event).unwrap().contains("SGVsbG8="));
+        }
     }
 
     /// The name of the tool may stand behind arguments that are cut: the texts of a note stay, and a typed one never does.
@@ -597,34 +630,40 @@ pub(crate) mod tests {
             "\"Sent to 493817\"",
             r#"[7] field "Miasto" = "Gdynia""#,
         ];
-        let whole = json!({ "step": { "kind": "looked" }, "screen": screen.join("\n") }).to_string();
-        let call = r#"{"action":"call","name":"computer"}"#;
+        let whole = screen.join("\n");
         for end in (0..=whole.len()).filter(|end| whole.is_char_boundary(*end)) {
-            let result = hidden("unimux_more", call, Some(&whole[..end])).1.unwrap();
+            let kept = kept_screen(&format!("{}...", &whole[..end]));
             for code in ["4938", "7741", "552", "663"] {
-                assert!(!result.contains(code), "{result}");
+                assert!(!kept.contains(code), "{kept}");
             }
-            assert!(end < whole.len() || result.contains("plain") && result.contains("Gdynia") && result.contains("Sent to ***"));
+            assert!(end < whole.len() || kept.contains("plain") && kept.contains("Gdynia") && kept.contains("Sent to ***"));
         }
     }
 
+    /// The step says that the agent looked at the program and how much it read. No word of the window stays.
     #[test]
-    fn the_window_that_came_back_is_masked() {
-        let answer = |step: Value| json!({ "step": step, "screen": format!("data:\nField \"{SECRET}\" ą") }).to_string();
+    fn nothing_the_window_says_is_in_the_chat() {
         let call = r#"{"action":"call","name":"computer"}"#;
-        let whole = answer(json!({ "kind": "typed", "text": "x" }));
-        let (_, result) = hidden("unimux_more", call, Some(&whole));
-        let result: Value = serde_json::from_str(&result.unwrap()).unwrap();
-        assert_eq!(result["step"]["kind"], "typed");
-        let screen = result["screen"].as_str().unwrap();
-        assert!(screen.starts_with("data:\nField \"DB_PASS=***") && !screen.contains("Zima"), "{screen}");
-        for end in (0..=whole.len()).filter(|end| whole.is_char_boundary(*end)) {
-            let (_, result) = hidden("unimux_more", call, Some(&whole[..end]));
-            assert!(!result.unwrap().contains("Zi"), "{end}");
+        let element = r#"a ,"screen":" b"#;
+        for step in [
+            json!({ "names": "data", "kind": "looked", "program": "Poczta", "size": 5120 }),
+            json!({ "names": "data", "kind": "pressed", "program": "Poczta", "element": element }),
+            json!({ "names": "data", "kind": "typed", "program": "Poczta", "text": "x", "mayBeSecret": true }),
+        ] {
+            let whole = json!({ "step": step, "screen": "data:\nMail \"Zwolnienie Kowalski\" \u{105}" }).to_string();
+            let start = json!({ "step": step }).to_string();
+            for end in (0..=whole.len()).filter(|end| whole.is_char_boundary(*end)) {
+                for dots in ["", "..."] {
+                    let kept = hidden("unimux_more", call, Some(&format!("{}{dots}", &whole[..end]))).1.unwrap();
+                    assert!(!kept.contains("data:") && !kept.contains("Mail"), "{kept}");
+                    assert!(end < start.len() + r#","screen":"#.len() || kept == start, "{kept}");
+                }
+            }
         }
-        // What went into a field that may take a code stands in the window without a name.
-        let secret = answer(json!({ "kind": "typed", "mayBeSecret": true })).replace(SECRET, "123456");
-        let (_, result) = hidden("unimux_more", call, Some(&secret));
-        assert!(!result.unwrap().contains("123456"));
+        // Why nothing was done stays, and so does the answer of another tool.
+        let why = "The user refused for Poczta.";
+        assert_eq!(hidden("unimux_more", call, Some(why)).1.unwrap(), why);
+        let page = r#"{"a":1,"screen":"1920 x 1080"}"#;
+        assert_eq!(hidden("notes", "{}", Some(page)).1.unwrap(), page);
     }
 }

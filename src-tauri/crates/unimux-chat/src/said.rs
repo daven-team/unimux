@@ -265,8 +265,9 @@ pub(crate) fn of_request(request: &ApprovalRequest, secrets: &[String], tr: impl
     }
     let command = request.details["command"].as_str().filter(|_| request.kind == ApprovalKind::Command);
     let network = || (request.details["access"]["network"] == true).then(|| tr(notices::NETWORK_ACCESS));
-    // The lists and the notifications are kept and seen by others: a code in the question is only in the card.
-    let app = request.app.as_ref().filter(|app| app.may_be_secret);
+    // The lists and the notifications are kept and seen by others: a code in the question is only in the card, and so are the
+    // words of the window of another program.
+    let app = request.app.as_ref().filter(|app| app.may_be_secret || app.is_from_screen);
     let summary = app.map_or(request.summary.as_str(), |app| app.masked.as_ref().map_or("", |masked| masked.0.as_str()));
     let what = [command, Some(summary), request.details["reason"].as_str()].into_iter().flatten();
     let what = what.map(str::trim).find(|what| !what.is_empty()).map(str::to_string).or_else(network).unwrap_or_default();

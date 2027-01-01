@@ -16,9 +16,12 @@ const WORDS: Readonly<Record<ControlStatus, MessageKey>> = {
   keys: 'Inne programy zajęły skróty, którymi zatrzymuje się agenta: Ctrl+Alt+Esc, Ctrl+Alt+Shift+Esc i Ctrl+Alt+End.',
 };
 
+/** What it can do, that it always asks, and what a question cannot tell. Longer than a hint may be: who switches it on has to know all of it. */
+const ABOUT = 'Agent w czacie może uruchomić program, kliknąć w nim i wpisać tekst. O każdy taki krok pyta i pokazuje, czego dotyczy. Program może zrobić więcej, niż mówi jego przycisk. Listę otwartych programów widzi bez pytania. Przeglądarek, terminali, menedżerów haseł i ustawień systemu agent nie używa.' satisfies MessageKey;
+
 export function ControlSection() {
   const { tr } = useI18n();
-  const isOn = useStore((st) => st.s.settings.computerControl !== false);
+  const isOn = useStore((st) => st.s.settings.computerUse === true);
   const isPaused = useStore((st) => st.s.automation.paused);
   const [status, setStatus] = useState<ControlStatus | null>(null);
   useEffect(() => {
@@ -33,8 +36,8 @@ export function ControlSection() {
   }
   return (
     <SettingsGroup title={tr('Sterowanie komputerem')} description={isOn && status && <span role="status">{tr(WORDS[status])}</span>}>
-      <SettingRow rowId="control" title={title} htmlFor="settings-control">
-        <Switch id="settings-control" label={title} checked={isOn} onChange={(on) => update((st) => updateSettings(st, { computerControl: on ? undefined : false }))} />
+      <SettingRow rowId="control" title={title} hint={tr(ABOUT)} htmlFor="settings-control">
+        <Switch id="settings-control" label={title} checked={isOn} onChange={(on) => update((st) => updateSettings(st, { computerUse: on || undefined }))} />
       </SettingRow>
     </SettingsGroup>
   );

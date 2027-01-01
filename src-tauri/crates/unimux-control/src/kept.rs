@@ -17,26 +17,6 @@ pub fn keep_back(root: &mut Node) -> Vec<u32> {
     out
 }
 
-/// The same for lines out of sight, that were read without their list: a column of the window may be theirs.
-pub fn keep_back_lines(lines: &mut [Node], window: &Node) {
-    let mut all = Vec::new();
-    heads(window, &mut all);
-    all.retain(|names| names.iter().any(|name| policy::is_secret_field(name, "")));
-    for line in lines {
-        if is_line(line.kind) {
-            all.iter().for_each(|names| under(line, names));
-        }
-        keep_back(line);
-    }
-}
-
-/// Whether the window has a column whose cells are secrets.
-pub fn has_secret_column(window: &Node) -> bool {
-    let mut all = Vec::new();
-    heads(window, &mut all);
-    all.iter().flatten().any(|name| policy::is_secret_field(name, ""))
-}
-
 fn is_line(kind: Kind) -> bool {
     matches!(kind, Kind::Item | Kind::Row | Kind::TreeItem)
 }
@@ -46,13 +26,6 @@ fn names_of(node: &Node) -> Option<Vec<String>> {
     let can_hold = matches!(node.kind, Kind::Header | Kind::Group | Kind::Other) || is_line(node.kind);
     let cells = || node.children.iter().filter(|cell| cell.kind != Kind::Scenery);
     (can_hold && cells().next().is_some() && cells().all(|cell| cell.kind == Kind::Header)).then(|| cells().map(said).collect())
-}
-
-fn heads(node: &Node, out: &mut Vec<Vec<String>>) {
-    match names_of(node) {
-        Some(names) => out.push(names),
-        None => node.children.iter().for_each(|child| heads(child, out)),
-    }
 }
 
 /// The name of an element, or the texts in it.
@@ -210,19 +183,17 @@ fn everywhere(node: &mut Node, codes: &[String], out: &mut Vec<u32>) -> bool {
     is_covered
 }
 
-/// The numbers of the elements that tell one of `codes`, or something that may be a code: a picture shows none of them.
-pub fn places_of_codes(root: &Node, codes: &[String]) -> Vec<u32> {
-    fn all(node: &Node, codes: &[String], out: &mut Vec<u32>) {
-        let has_code = |text: &String| typed::without(&typed::one_line(text), codes, MASK).is_some();
+/// The numbers of the elements that tell something that may be a code: a picture shows none of them.
+pub fn places_of_codes(root: &Node) -> Vec<u32> {
+    fn all(node: &Node, out: &mut Vec<u32>) {
         let has_value = [&node.value, &node.visible].into_iter().flatten().any(|value| !value.trim().is_empty());
-        let mut told = [Some(&node.name), node.value.as_ref(), node.visible.as_ref()].into_iter().flatten();
-        if told.any(has_code) || has_value && node.may_be_code() {
+        if has_value && node.may_be_code() {
             out.push(node.number);
         }
-        node.children.iter().for_each(|child| all(child, codes, out));
+        node.children.iter().for_each(|child| all(child, out));
     }
     let mut out = Vec::new();
-    all(root, codes, &mut out);
+    all(root, &mut out);
     out
 }
 
@@ -325,16 +296,6 @@ mod tests {
     }
 
     #[test]
-    fn a_line_out_of_sight_has_the_columns_of_the_window() {
-        let window = node(1, Kind::Window, "", vec![table(&["Klient", "Has\u{142}o"], vec![], "")]);
-        let cells = vec![node(0, Kind::Text, "Jan", vec![]), node(0, Kind::Text, "zima2026", vec![])];
-        let mut lines = [node(0, Kind::Row, "Jan", cells)];
-        keep_back_lines(&mut lines, &window);
-        assert!(has_secret_column(&window) && !format!("{lines:?}").contains("zima2026"), "{lines:?}");
-        assert!(!has_secret_column(&node(1, Kind::Window, "", vec![table(&["Klient"], vec![], "")])));
-    }
-
-    #[test]
     fn a_picture_shows_no_code() {
         let root = node(
             1,
@@ -348,7 +309,6 @@ mod tests {
                 told(6, Kind::Row, "", "483920"),
             ],
         );
-        assert_eq!(places_of_codes(&root, &["771204".into()]), [2, 5, 6]);
-        assert_eq!(places_of_codes(&root, &[]), [2, 6]);
+        assert_eq!(places_of_codes(&root), [2, 6]);
     }
 }

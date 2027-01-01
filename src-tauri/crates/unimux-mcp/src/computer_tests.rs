@@ -16,7 +16,7 @@ fn state() -> Value {
             { "id": "plain", "name": "Dev", "profileId": "claude" }] }] }],
         "profiles": [{ "id": "claude", "name": "Claude", "cli": "claude" }],
         "automation": { "paused": false, "tasks": [], "messages": [], "events": [] },
-        "settings": {} })
+        "settings": { "computerUse": true } })
 }
 
 struct Lab {
@@ -35,23 +35,19 @@ fn lab() -> Lab {
 }
 
 async fn call(host: &Arc<dyn ToolHost>, name: &str, args: Value) -> Result<Value, CallError> {
-    host.clone().call(name.into(), Some(args), plain_ctx("thread:t1", false)).await
+    host.clone().call(name.into(), Some(args), plain_ctx(CHAT, false)).await
 }
 
 const CLIENTS: [McpClientKind; 3] = [McpClientKind::Claude, McpClientKind::Codex, McpClientKind::Acp];
-const ACTORS: [(&str, RoleKind); 4] = [
-    ("lead", RoleKind::Coordinator),
-    ("dev", RoleKind::Worker),
-    ("plain", RoleKind::Member),
-    ("thread:t1", RoleKind::AgentSession),
-];
+const CELLS: [&str; 3] = ["lead", "dev", "plain"];
+const CHAT: &str = "thread:t1";
 
 #[tokio::test]
 async fn without_the_layer_nothing_names_the_group() {
     let host = lab().without;
     assert!(GROUPS.iter().all(|g| g.name != COMPUTER_GROUP));
     for client in CLIENTS {
-        for (actor, _) in ACTORS {
+        for actor in CELLS.into_iter().chain([CHAT]) {
             let tools = json!(host.tools_for(actor, client)).to_string();
             assert!(!tools.contains("\"computer\""), "{actor}");
             assert!(!host.instructions_for(actor, client).contains(COMPUTER_NOTE), "{actor}");
@@ -73,30 +69,21 @@ fn it_adds_a_topic_and_a_sentence_that_fits() {
     let lab = lab();
     let base = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../test/fixtures/mcp-budget-1.2.8.json");
     let base: Value = serde_json::from_str(&std::fs::read_to_string(base).unwrap()).unwrap();
-    for client in CLIENTS {
-        for (actor, role) in ACTORS {
-            if !shows_steps(actor, client) {
-                continue;
-            }
-            let key = catalog::CatalogVariant { client, role }.key();
-            let (was, mut now) = (lab.without.tools_for(actor, client), lab.with.tools_for(actor, client));
-            let help = now.iter_mut().find(|tool| tool["name"] == "help").unwrap();
-            let topics = help["inputSchema"]["properties"]["topic"]["enum"].as_array_mut().unwrap();
-            assert_eq!(topics.pop(), Some(json!("computer")), "{key}");
-            assert_eq!(was, now, "{key}");
-            let text = lab.with.instructions_for(actor, client);
-            assert_eq!(text, format!("{} {COMPUTER_NOTE}", lab.without.instructions_for(actor, client)), "{key}");
-            let like = if role == RoleKind::AgentSession { key.replace("agentSession", "member") } else { key.clone() };
-            let limit = base["variants"][&like]["tokens"].as_u64().unwrap()
-                * if client == McpClientKind::Claude { 115 } else { 110 }
-                / 100;
-            let size = crate::bench::variant_size(&lab.with.tools_for(actor, client), &text).tokens;
-            assert!(size <= limit, "{key}: {size} tokens, allowed {limit}");
-        }
+    for client in [McpClientKind::Claude, McpClientKind::Codex] {
+        let key = catalog::CatalogVariant { client, role: RoleKind::AgentSession }.key();
+        let (was, mut now) = (lab.without.tools_for(CHAT, client), lab.with.tools_for(CHAT, client));
+        let help = now.iter_mut().find(|tool| tool["name"] == "help").unwrap();
+        let topics = help["inputSchema"]["properties"]["topic"]["enum"].as_array_mut().unwrap();
+        assert_eq!(topics.pop(), Some(json!("computer")), "{key}");
+        assert_eq!(was, now, "{key}");
+        let text = lab.with.instructions_for(CHAT, client);
+        assert_eq!(text, format!("{} {COMPUTER_NOTE}", lab.without.instructions_for(CHAT, client)), "{key}");
+        let like = key.replace("agentSession", "member");
+        let limit =
+            base["variants"][&like]["tokens"].as_u64().unwrap() * if client == McpClientKind::Claude { 115 } else { 110 } / 100;
+        let size = crate::bench::variant_size(&lab.with.tools_for(CHAT, client), &text).tokens;
+        assert!(size <= limit, "{key}: {size} tokens, allowed {limit}");
     }
-    // A cell without MCP hears of nothing.
-    assert!(lab.with.tools_for("gone", McpClientKind::Claude).is_empty());
-    assert!(!lab.with.instructions_for("gone", McpClientKind::Claude).contains(COMPUTER_NOTE));
     assert_eq!(catalog::tools_for_role(Some(Role::Member)).iter().filter(|t| t["name"] == COMPUTER_GROUP).count(), 0);
 }
 
@@ -153,6 +140,7 @@ async fn the_pause_refuses_it_and_no_setting_speaks_for_the_user() {
     let click = json!({ "action": "click", "window": 1, "element": 2 });
     for settings in [json!({}), json!({ "agentToolsConfirm": false })] {
         lab.automation.change(|s| s["settings"] = settings.clone());
+        lab.automation.change(|s| s["settings"]["computerUse"] = json!(true));
         call(&lab.with, COMPUTER_GROUP, click.clone()).await.unwrap();
         assert!(lab.app.confirms().is_empty(), "{settings}");
     }
@@ -184,7 +172,7 @@ async fn nothing_goes_on_after_the_call_was_cancelled() {
         count.fetch_add(1, SeqCst);
         Ok(json!({}))
     });
-    let ctx = plain_ctx("plain", false);
+    let ctx = plain_ctx(CHAT, false);
     let cancel = ctx.cancel.clone();
     let click = json!({ "action": "click", "window": 1, "element": 2 });
     let running = tokio::spawn(lab.with.clone().call(COMPUTER_GROUP.into(), Some(click.clone()), ctx));
@@ -206,7 +194,7 @@ async fn a_cancelled_call_hears_of_it_before_it_goes() {
     let lab = lab();
     lab.app.delay(Duration::from_secs(60));
     for count in 1..=40 {
-        let ctx = plain_ctx("plain", false);
+        let ctx = plain_ctx(CHAT, false);
         let cancel = ctx.cancel.clone();
         let click = json!({ "action": "click", "window": 1, "element": 2 });
         let running = tokio::spawn(lab.with.clone().call(COMPUTER_GROUP.into(), Some(click), ctx));
@@ -219,40 +207,42 @@ async fn a_cancelled_call_hears_of_it_before_it_goes() {
     }
 }
 
-/// The chat of another agent would not show that a program was used: there it is not offered, and not done.
+/// A terminal has no card, and the chat of another agent would not show that a program was used: there it is not offered, and
+/// not done.
 #[tokio::test]
-async fn a_chat_that_cannot_show_the_steps_has_none_of_it() {
+async fn only_a_chat_that_shows_the_steps_has_it() {
     let lab = lab();
-    let client = McpClientKind::Acp;
-    assert_eq!(lab.with.tools_for("thread:t1", client), lab.without.tools_for("thread:t1", client));
-    assert_eq!(lab.with.instructions_for("thread:t1", client), lab.without.instructions_for("thread:t1", client));
-    let ask = |actor: &str, name: &str, args: Value| {
-        lab.with.clone().call(name.into(), Some(args), CallCtx { client, ..plain_ctx(actor, false) })
-    };
-    let look = json!({ "action": "look", "program": "Notepad" });
-    let more = json!({ "action": "call", "name": "computer", "arguments": look });
-    for (name, args) in [(COMPUTER_GROUP, look.clone()), (MORE_TOOL, more)] {
-        assert_eq!(ask("thread:t1", name, args).await, Err(CallError::Tool(NO_STEPS.into())));
+    let of_cells = CLIENTS.into_iter().flat_map(|client| CELLS.map(|cell| (cell, client, NO_CELLS)));
+    for (actor, client, why) in of_cells.chain([(CHAT, McpClientKind::Acp, NO_STEPS)]) {
+        assert_eq!(lab.with.tools_for(actor, client), lab.without.tools_for(actor, client));
+        assert_eq!(lab.with.instructions_for(actor, client), lab.without.instructions_for(actor, client));
+        let ask = |name: &str, args: Value| {
+            lab.with.clone().call(name.into(), Some(args), CallCtx { client, ..plain_ctx(actor, false) })
+        };
+        let look = json!({ "action": "look", "program": "Notepad" });
+        let more = json!({ "action": "call", "name": "computer", "arguments": look });
+        for (name, args) in [(COMPUTER_GROUP, look.clone()), (MORE_TOOL, more)] {
+            assert_eq!(ask(name, args).await, Err(CallError::Tool(why.into())), "{actor}");
+        }
+        let found = ask(MORE_TOOL, json!({ "action": "search", "query": "program" })).await.unwrap();
+        assert!(!found.to_string().contains("\"computer\""), "{found}");
     }
-    let found = ask("thread:t1", MORE_TOOL, json!({ "action": "search", "query": "program" })).await.unwrap();
-    assert!(!found.to_string().contains("\"computer\""), "{found}");
     assert!(lab.app.runs().is_empty());
-    // unimux writes the steps of a cell itself.
-    ask("plain", COMPUTER_GROUP, look).await.unwrap();
 }
 
+/// Absent is off, and the setting of 1.3.0 means nothing.
 #[tokio::test]
-async fn an_agent_that_may_lose_pictures_is_told_to_read() {
+async fn nobody_is_told_of_it_before_the_user_switches_it_on() {
     let lab = lab();
-    let picture = json!({ "action": "picture", "window": 1 });
-    let ask = |client| {
-        let ctx = CallCtx { client, ..plain_ctx("plain", false) };
-        lab.with.clone().call(COMPUTER_GROUP.into(), Some(picture.clone()), ctx)
-    };
-    assert_eq!(ask(McpClientKind::Acp).await, Err(CallError::Tool(NO_PICTURES.into())));
-    assert!(lab.app.runs().is_empty());
-    for client in [McpClientKind::Claude, McpClientKind::Codex] {
-        ask(client).await.unwrap();
+    for settings in
+        [json!({}), json!({ "computerUse": false }), json!({ "computerUse": "yes" }), json!({ "computerControl": true })]
+    {
+        lab.automation.change(|s| s["settings"] = settings.clone());
+        let client = McpClientKind::Claude;
+        assert_eq!(lab.with.tools_for(CHAT, client), lab.without.tools_for(CHAT, client), "{settings}");
+        assert_eq!(lab.with.instructions_for(CHAT, client), lab.without.instructions_for(CHAT, client), "{settings}");
+        let search = json!({ "action": "search" });
+        assert_eq!(call(&lab.with, MORE_TOOL, search.clone()).await, call(&lab.without, MORE_TOOL, search).await);
     }
 }
 
@@ -263,8 +253,8 @@ async fn elsewhere_only_a_call_says_that_it_is_for_windows() {
     let app = Arc::new(lab.app.clone());
     let host: Arc<dyn ToolHost> = WithComputer::new(lab.without.clone(), Arc::new(lab.automation.clone()), app, false);
     for client in CLIENTS {
-        assert_eq!(host.tools_for("plain", client), lab.without.tools_for("plain", client));
-        assert_eq!(host.instructions_for("plain", client), lab.without.instructions_for("plain", client));
+        assert_eq!(host.tools_for(CHAT, client), lab.without.tools_for(CHAT, client));
+        assert_eq!(host.instructions_for(CHAT, client), lab.without.instructions_for(CHAT, client));
     }
     let search = json!({ "action": "search" });
     assert_eq!(call(&host, MORE_TOOL, search.clone()).await, call(&lab.without, MORE_TOOL, search).await);

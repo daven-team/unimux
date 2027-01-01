@@ -234,7 +234,7 @@
     },
     "agent/cards/requests.css": {
       "uiOverride": 1,
-      "ownLine": 1
+      "ownLine": 2
     },
     "agent/composer.css": {
       "uiOverride": 5,

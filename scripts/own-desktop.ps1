@@ -95,6 +95,7 @@ public static class OwnDesktop {
     if (failed != null) throw failed;
   }
 
+  static IntPtr job;
   public static int Start(string file) {
     string name = "unimux-check-" + System.Diagnostics.Process.GetCurrentProcess().Id;
     desktop = CreateDesktopW(name, IntPtr.Zero, IntPtr.Zero, 0, 0x10000000, IntPtr.Zero);
@@ -112,7 +113,7 @@ public static class OwnDesktop {
     if (!ready.WaitOne(15000)) throw new Exception("no window on the desktop");
 
     // Closing the last handle, also by the end of this process, ends everything in the job.
-    IntPtr job = CreateJobObjectW(IntPtr.Zero, IntPtr.Zero);
+    job = CreateJobObjectW(IntPtr.Zero, IntPtr.Zero);
     var limits = new byte[144];
     BitConverter.GetBytes(0x2000).CopyTo(limits, 16);
     if (!SetInformationJobObject(job, 9, limits, limits.Length)) throw new Win32Exception();
@@ -120,6 +121,17 @@ public static class OwnDesktop {
     start.cb = Marshal.SizeOf(typeof(StartupInfo));
     ProcessInfo made;
     if (!CreateProcessW(null, new StringBuilder("\"" + file + "\""), IntPtr.Zero, IntPtr.Zero, false, 0x08000004, IntPtr.Zero, null, ref start, out made)) throw new Win32Exception();
+    if (!AssignProcessToJobObject(job, made.process)) throw new Win32Exception();
+    ResumeThread(made.thread);
+    return made.processId;
+  }
+
+  /// Another program beside the first one, in the same job. Answers with its process id.
+  public static int Run(string file, string argument) {
+    var start = new StartupInfo { desktop = "WinSta0\\unimux-check-" + System.Diagnostics.Process.GetCurrentProcess().Id };
+    start.cb = Marshal.SizeOf(typeof(StartupInfo));
+    ProcessInfo made;
+    if (!CreateProcessW(null, new StringBuilder("\"" + file + "\" --window \"" + argument + "\""), IntPtr.Zero, IntPtr.Zero, false, 0x08000004, IntPtr.Zero, null, ref start, out made)) throw new Win32Exception();
     if (!AssignProcessToJobObject(job, made.process)) throw new Win32Exception();
     ResumeThread(made.thread);
     return made.processId;
@@ -281,6 +293,7 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
         Send-Answer @([OwnDesktop]::Come("$($a[1])", $at))
       }
       'pass' { Send-Answer ([OwnDesktop]::Pass($a[1], [int[]]$a[2..5], $a[6], [string[]]@($a | Select-Object -Skip 7))) }
+      'run' { $rest = "$line".Substring(4).Split('|'); Send-Answer ([OwnDesktop]::Run($rest[0], $rest[1])) }
       'front' { $f = [OwnDesktop]::Front(); Send-Answer @{ hasFocus = $f[0]; lost = $f[1] } }
       'hit' { Send-Answer ([OwnDesktop]::Hit($a[1], $a[2])) }
       'over' { Send-Answer ([OwnDesktop]::Over($a[1], $a[2])) }

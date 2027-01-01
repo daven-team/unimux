@@ -1,14 +1,9 @@
-//! Texts that agents typed and that may be codes, wherever a window shows them again: one rule for the words that go on to the
-//! agent, the chat and the log, and for what a picture must not show.
+//! A secret of a window that stands in it a second time, in the text around it or in another line: one rule for the words that go
+//! on to the agent, the chat and the log, and for what a picture must not show.
 
 /// So long, or this long with a digit in it, a text is no part of another word by chance.
 const LONG: usize = 12;
 const LONG_WITH_DIGIT: usize = 6;
-
-/// A text as a window is told: in one line, with other quotes.
-pub fn one_line(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ").replace('"', "'")
-}
 
 /// `text` with `mask` in place of each of `codes`; None when there is none in it. A short one counts only where it stands alone:
 /// 100 is no part of 2100.

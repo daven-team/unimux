@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// An agent uses a program of this computer: the question, the steps in the chat, the entry of a cell and the setting. What may
+// An agent uses a program of this computer: the steps in the chat, the entry in the activity and the setting. Its question is in `chat-app-question.test.ts`. What may
 // happen at all is decided and tested in Rust (unimux-app src/control, unimux-control).
 import { readFileSync } from 'node:fs';
 import { act } from 'react';
@@ -30,6 +30,10 @@ describe('the steps in words', () => {
     const word = (step: ControlStep) => said(controlLabel({ program: 'Notatnik', ...step }));
     expect(word({ kind: 'pressed', element: 'Zapisz' })).toBe('Naciśnięto „Zapisz” w programie „Notatnik”');
     expect(word({ kind: 'pressed' })).toBe('Kliknięto w programie „Notatnik”');
+    // A file that was opened is not one that was pressed.
+    const did = (does: string) => said(controlLabel(controlStepOf(call(answerOf({ kind: 'pressed', program: 'Notatnik', element: 'a.pdf', does } as ControlStep)))!));
+    expect(['opens', 'chooses', 'unfolds', 'folds', 'presses', 'constructor'].map(did)).toEqual(['Otwarto', 'Wybrano', 'Rozwinięto', 'Zwinięto', 'Naciśnięto', 'Naciśnięto'].map((verb) => `${verb} „a.pdf” w programie „Notatnik”`));
+    expect(word({ kind: 'pressed', does: 'opens' })).toBe('Kliknięto w programie „Notatnik”');
     expect(word({ kind: 'typed', text: 'Dzień dobry\nAnna', element: 'Treść' })).toBe('Wpisano „Dzień dobry Anna” w programie „Notatnik”');
     expect(word({ kind: 'typed' })).toBe('Wpisano tekst w programie „Notatnik”');
     expect(said(controlLabel({ kind: 'looked' }))).toBe('Użyto programu na tym komputerze');
@@ -53,6 +57,8 @@ describe('the steps in words', () => {
       expect('line one\nline "two"'.startsWith(screenOf(part)), String(cut)).toBe(true);
     }
     expect(controlStepOf(call(whole.slice(0, 20)))).toBeNull();
+    // The core says first whose words the names are.
+    expect(controlStepOf(call(whole.replace('{"step":{', '{"step":{"names":"Data {from} the \\"screen\\".",')))).toEqual(controlStepOf(item));
   });
 
   // A program may call itself anything: in quotes its name ends no sentence of unimux and begins none.
@@ -107,14 +113,14 @@ describe('the steps in words', () => {
 it('every text of the core about it is in the messages', () => {
   const rust = readFileSync('src-tauri/crates/unimux-app/src/mcp_app/computer.rs', 'utf8');
   const keys = [...rust.matchAll(/^const [A-Z_]+: &str = "(.*)";$/gm)].map(([, key]) => key).filter((key) => /[„ąćęłńóśźż]|^\{name\} chce|: /.test(key));
-  expect(keys.length).toBeGreaterThan(18);
+  expect(keys.length).toBeGreaterThan(17);
   expect(keys.filter((key) => !Object.hasOwn(controlMessages, key))).toEqual([]);
 });
 
-it('the setting is stored only when it is off', () => {
-  const read = (computerControl: unknown) => normalizeState({ ...defaultState(), settings: { ...defaultState().settings, computerControl } })!.settings;
-  expect(read(false).computerControl).toBe(false);
-  for (const on of [true, undefined, 'no', 0]) expect(JSON.stringify(read(on))).not.toContain('computerControl');
+it('the setting is stored only when it is on, and the one of 1.3.0 switches nothing on', () => {
+  const read = (settings: object) => normalizeState({ ...defaultState(), settings: { ...defaultState().settings, ...settings } } as never)!.settings;
+  expect(read({ computerUse: true }).computerUse).toBe(true);
+  for (const off of [{ computerUse: false }, {}, { computerUse: 'yes' }, { computerUse: 1 }, { computerControl: true }, { computerControl: false }]) expect(JSON.stringify(read(off))).not.toContain('computerUse');
 });
 
 const load = (path: string) => import(/* @vite-ignore */ `../src/renderer/src/${path}`);
@@ -144,7 +150,7 @@ beforeAll(async () => {
 }, 60000);
 beforeEach(async () => {
   status.mockResolvedValue('ready');
-  await act(async () => store.update((s: any) => ({ ...s, settings: { ...s.settings, language: 'pl', computerControl: undefined }, automation: { ...s.automation, paused: false } })));
+  await act(async () => store.update((s: any) => ({ ...s, settings: { ...s.settings, language: 'pl', computerUse: undefined }, automation: { ...s.automation, paused: false } })));
 });
 afterEach(async () => { await view?.unmount(); view = null; await turnOn(false); });
 
@@ -155,15 +161,28 @@ describe('the steps in the chat', () => {
     return view.container;
   };
 
-  it('has a line in words, and behind it all of the text and of what the program showed', async () => {
+  it('has a line in words, and behind it all of the text', async () => {
     const text = `${'Dzień dobry. '.repeat(20)}Koniec`;
     const box = await show(call(answerOf({ kind: 'typed', program: 'Notatnik', text }, 'window 1\n  button 2 "Zapisz"')));
     expect(box.textContent).toMatch(/^Wpisano „Dzień dobry\..*\.\.\.” w programie „Notatnik”$/);
     await click(get('chat-step-toggle-c'));
     expect(box.querySelector('.chat-step__input')!.textContent).toBe(text);
-    expect(box.querySelector('.chat-step__result')!.textContent).toBe('window 1\n  button 2 "Zapisz"');
+    // Also not from the log of a build that still kept it.
+    expect(box.querySelector('.chat-step__result')).toBeNull();
     expect(box.textContent).not.toContain('unimux_more');
     expect(await axeViolations(box)).toEqual([]);
+  });
+
+  it('says how much of a window was read, and never what stands in it', async () => {
+    const box = await show(call(answerOf({ kind: 'looked', program: 'Poczta', size: 5120 }, 'Mail "Zwolnienie"'), { id: 's' }));
+    expect(box.textContent).toBe('Odczytano okno programu „Poczta”');
+    await click(get('chat-step-toggle-s'));
+    expect(box.querySelector('.chat-step__result')!.textContent).toBe('Agent przeczytał okno programu „Poczta” (liczba znaków: 5120). Czat nie zapisuje jego treści.');
+    expect(document.body.innerHTML).not.toContain('Zwolnienie');
+    // Where the line says all of it there is nothing to open.
+    await show(call(answerOf({ kind: 'pressed', program: 'Poczta', element: 'Wyślij' }, 'Mail "Zwolnienie"'), { id: 'p' }));
+    expect(document.querySelector('[data-testid="chat-step-toggle-p"]')).toBeNull();
+    expect(document.body.innerHTML).not.toContain('Zwolnienie');
   });
 
   it('masks what looks like a key, also in what an older build kept', async () => {
@@ -189,7 +208,8 @@ describe('the steps in the chat', () => {
   });
 });
 
-describe('the question of a cell', () => {
+// The words of the control, which has no terminal: what is tested is the dialog.
+describe('a question in the dialog of the window', () => {
   it('is one sentence with the name the core gives, and shows the whole text', async () => {
     const { ConfirmBody } = await load('components/McpAppDialog');
     const dialog = {
@@ -206,7 +226,7 @@ describe('the question of a cell', () => {
 
   describe('in the queue', () => {
     let queue: any; const answered = vi.fn(async () => undefined);
-    const ask = (id: string, more: object = {}) => act(async () => queue.receiveDialog('confirm', { id, cell: 'gone', cellName: 'Dev', target: '', actionKey: '{name} chce używać programu „{program}”', params: { name: 'Claude', program: id }, ...more }));
+    const ask = (id: string, more: object = {}) => act(async () => queue.receiveDialog('confirm', { id, cell: 'gone', cellName: 'Dev', target: '', actionKey: '{name} chce wpisać tekst w programie „{program}”', params: { name: 'Claude', program: id }, ...more }));
     const allow = () => click(get('dialog-mcp-app-allow'));
     beforeEach(async () => {
       queue = await load('mcpDialogs');
@@ -236,26 +256,25 @@ describe('the question of a cell', () => {
     });
 
     it('is read out whole', async () => {
-      await ask('one', { notes: [{ key: 'Okno: „{text}”', params: { text: 'Bank' } }, { key: 'Tego nie da się cofnąć.', params: {} }], input: { text: 'Przelew\u202e 100' } });
+      await ask('one', { notes: [{ key: 'Okno: „{text}”', params: { text: 'Bank' } }, { key: 'Teraz jest wyłączone. Ten krok to włączy.', params: {} }], input: { text: 'Przelew\u202e 100' } });
       const ids = get('dialog-mcp-app').getAttribute('aria-describedby')!.split(' ');
       const read = ids.map((id) => document.getElementById(id)!.textContent).join('\n');
-      expect(read).toBe('Claude chce używać programu „one”\nOkno: „Bank”\nTego nie da się cofnąć.\nDane od agentatextPrzelew<U+202E> 100');
+      expect(read).toBe('Claude chce wpisać tekst w programie „one”\nOkno: „Bank”\nTeraz jest wyłączone. Ten krok to włączy.\nDane od agentatextPrzelew<U+202E> 100');
       expect(await axeViolations(document.body)).toEqual([]);
     });
   });
 });
 
-describe('the activity of a cell', () => {
-  it('opens its steps with their pictures, and says when they are gone', async () => {
+describe('the activity', () => {
+  it('opens its steps, and says when they are gone', async () => {
     const { ControlSteps } = await load('team/ControlSteps');
-    steps.mockResolvedValueOnce([{ kind: 'pressed', program: 'Notatnik', element: 'Zapisz', at: 1 }, { kind: 'pictured', program: 'Notatnik', at: 2, picture: 'data:image/jpeg;base64,QUJD' }]);
+    steps.mockResolvedValueOnce([{ kind: 'pressed', program: 'Notatnik', element: 'Zapisz', at: 1 }, { kind: 'pictured', program: 'Notatnik', at: 2 }]);
     view = await mount(h(ControlSteps, { id: 'e' }));
     const button = get('control-steps-e');
     expect(button.getAttribute('aria-expanded')).toBe('false');
     await click(button);
     expect(steps).toHaveBeenLastCalledWith('e');
     expect([...view.container.querySelectorAll('li')].map((li) => li.textContent)).toEqual(['Naciśnięto „Zapisz” w programie „Notatnik”', 'Zrobiono zdjęcie okna programu „Notatnik”']);
-    expect(view.container.querySelector('img')!.getAttribute('src')).toBe('data:image/jpeg;base64,QUJD');
     expect(await axeViolations(view.container)).toEqual([]);
     await click(button);
     await click(button);
@@ -273,6 +292,7 @@ describe('Settings > Działanie aplikacji', () => {
   const words = 'Sterowanie komputerem';
 
   it('has nothing of it while the switch of the build is off', async () => {
+    await turnOn(false);
     status.mockClear();
     const box = await open();
     expect(box.textContent).not.toContain(words);
@@ -280,26 +300,30 @@ describe('Settings > Działanie aplikacji', () => {
     const { visibleSections } = await load('settings/registry');
     const rows = (flags: object) => visibleSections({ state: store.getS(), platform: 'win32', flags: { ...features.featureFlags(), ...flags } }).flatMap((s: any) => s.rows.map((r: any) => `${s.id}.${r.id}`));
     expect(rows({})).not.toContain('behaviour.control');
-    expect(rows({ computerControl: true })).toContain('behaviour.control');
+    const { FEATURE_DEFAULTS } = await load('../../shared/features');
+    expect(rows(FEATURE_DEFAULTS)).toContain('behaviour.control');
   });
 
-  it('says in one line whether it is ready, and has one switch', async () => {
+  it('is off until the user switches it on, and says what it can do', async () => {
     await turnOn(true);
     const box = await open();
     const group = get('settings-row-behaviour.control').closest('[data-testid="settings-group"]')!;
-    expect(group.textContent).toBe(`${words}Gotowe do użyciaAgenci mogą używać programów na tym komputerze`);
+    expect(group.textContent).toContain(`${words}Agenci mogą używać programów na tym komputerze`);
+    for (const part of ['O każdy taki krok pyta', 'Program może zrobić więcej, niż mówi jego przycisk.']) expect(group.textContent).toContain(part);
     const control = document.querySelector('#settings-control')!;
-    expect(control.getAttribute('aria-checked')).toBe('true');
+    expect(control.getAttribute('aria-checked')).toBe('false');
     expect(await axeViolations(box)).toEqual([]);
     await click(control);
-    expect(store.getS().settings.computerControl).toBe(false);
-    expect(group.textContent).not.toContain('Gotowe');
+    expect(store.getS().settings.computerUse).toBe(true);
+    expect(group.textContent).toContain('Gotowe do użycia');
     await click(control);
-    expect(store.getS().settings.computerControl).toBeUndefined();
+    expect(store.getS().settings.computerUse).toBeUndefined();
+    expect(group.textContent).not.toContain('Gotowe');
   });
 
   it.each([['paused', 'Automatyzacja jest wstrzymana.'], ['keys', 'Ctrl+Alt+End.']])('says why not: %s', async (why, text) => {
     status.mockResolvedValue(why);
+    await act(async () => store.update((s: any) => ({ ...s, settings: { ...s.settings, computerUse: true } })));
     await turnOn(true);
     expect((await open()).textContent).toContain(text);
   });
