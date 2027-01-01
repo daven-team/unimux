@@ -351,10 +351,12 @@ async fn a_frame_in_a_local_page_opens_nothing_of_it(stage: Stage) {
         a.dispatchEvent(new MouseEvent('click', { ctrlKey: how === 'ctrl', shiftKey: how === 'shift', bubbles: true, cancelable: true }));
         parent.postMessage('asked', '*');
     }; parent.postMessage('ready', '*');</script>");
-    let (mut broken, mut never) = (Vec::new(), Vec::new());
+    let (mut barred, mut never) = (Vec::new(), Vec::new());
     for (who, from) in [("the frame", "http://evil.test/asks"), ("the page itself", "/asks")] {
         for how in ["ctrl", "shift", "plain"] {
             let page = own.tab().await;
+            // A window that nobody hears of is closed again, often before its page was asked for.
+            let _heard = page.0.events();
             page.go(&format!("http://localhost:{port}/blank")).await;
             for (to, is_local) in [(format!("http://localhost:{port}"), true), ("http://bank.test".into(), false)] {
                 let mark = format!("/secret-{}-{how}-{is_local}", who.replace(' ', "-"));
@@ -362,14 +364,24 @@ async fn a_frame_in_a_local_page_opens_nothing_of_it(stage: Stage) {
                     "new Promise((done) => {{ const f = document.createElement('iframe'); f.src = '{from}'; onmessage = ({{ data }}) => data === 'ready' ? f.contentWindow.postMessage(['{to}{mark}', '{how}'], '*') : done(1); document.body.append(f); }})"
                 );
                 assert_eq!(tries(&page, &ask).await, 1);
-                pause(1200).await;
+                let must_come = !(is_local && who == "the frame");
+                if must_come {
+                    let end = Instant::now() + Duration::from_secs(10);
+                    while site.count(&mark) == 0 && Instant::now() < end {
+                        pause(50).await;
+                    }
+                } else {
+                    // Nothing says that it will not come.
+                    pause(1200).await;
+                }
                 let came = site.count(&mark) > 0;
                 println!("  {who}, {how}, to a page of this computer {is_local}: came {came}");
-                if is_local && came && who == "the frame" {
-                    broken.push(how);
+                if !must_come {
+                    barred.push(mark);
+                    continue;
                 }
                 // Else it would prove nothing.
-                if !came && !(is_local && who == "the frame") {
+                if !came {
                     never.push(mark);
                 }
             }
@@ -378,6 +390,8 @@ async fn a_frame_in_a_local_page_opens_nothing_of_it(stage: Stage) {
             own.engine.local_pages("t1", &[port]);
         }
     }
+    // Once more: what was asked for after it has come by now.
+    let broken: Vec<_> = barred.into_iter().filter(|mark| site.count(mark) > 0).collect();
     own.end().await;
     assert_eq!((broken, never), (vec![], vec![]));
 }
