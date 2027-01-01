@@ -187,8 +187,11 @@ fn each_question_says_what_it_is_about() {
     );
     assert_eq!(files(Rule::Download, &[("a", None)])[1], "The size of the file is not known.");
     // Some start a program or a script when they are opened. A page gives the name, so it may hide the end.
-    for (name, runs) in [("a.library-ms", true), ("a.pdf.exe", true), ("a.ps1\u{200b}", true), ("a.html", true), ("a.pdf", false)]
-    {
+    // Which ones do is a matter of the system; the page itself is there in Windows only.
+    let of_system: &[&str] =
+        if cfg!(windows) { &["a.library-ms", "a.pdf.exe", "a.ps1\u{200b}"] } else { &["a.command", "a.pdf.pkg"] };
+    let names = of_system.iter().map(|name| (*name, true)).chain([("a.html", true), ("a.pdf", false)]);
+    for (name, runs) in names {
         let told = files(Rule::Download, &[(name, Some(5))]);
         assert_eq!(told.contains(&"Careful: opening this file may start a program.".to_string()), runs, "{name}: {told:?}");
         assert_eq!(files(Rule::Upload, &[(name, Some(5))]).len(), 2);
