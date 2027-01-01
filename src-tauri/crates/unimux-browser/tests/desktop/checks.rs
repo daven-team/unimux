@@ -51,7 +51,10 @@ checks![
     lists_open_for_the_user_only,
     a_list_that_opens_all_the_same_is_not_seen,
     no_page_has_a_worker_that_outlives_it,
-    whatever_ends_takes_nothing_of_ours_with_it,
+    the_end_of_the_browser_takes_nothing_of_ours_with_it,
+    the_end_of_the_gate_takes_nothing_of_ours_with_it,
+    the_end_of_the_window_of_the_app_takes_nothing_of_ours_with_it,
+    a_clearing_of_the_data_takes_nothing_of_ours_with_it,
     whatever_is_sent_waits_for_an_answer,
     of_many_frames_none_sends_unseen,
     what_nobody_answers_is_refused_and_a_late_listener_hears_it,
@@ -651,55 +654,69 @@ async fn no_page_has_a_worker_that_outlives_it(stage: Stage) {
 
 /// While windows open, a file and a request wait and more is sent, everything ends: the process of the browser, the gate, the
 /// window of the app, or the data are cleared. Whoever touches an answer after that ends the whole app: this program is the app.
-async fn whatever_ends_takes_nothing_of_ours_with_it(stage: Stage) {
-    for how in ["browser", "gate", "window", "clear"] {
-        for wait in [0, 5, 20, 60, 150, 400] {
-            let parent = stage.window;
-            // A window of the app that may go.
-            let window = stage
-                .there(move || unsafe {
-                    let style = WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN;
-                    let parent = Some(HWND(parent as *mut _));
-                    CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!(""), style, 0, 0, 1400, 900, parent, None, None, None)
-                        .unwrap()
-                        .0 as isize
-                })
-                .await;
-            let current = Arc::new(std::sync::atomic::AtomicIsize::new(window));
-            let lies_in = current.clone();
-            let own = stage.own_with(|options| {
-                options.parent = Arc::new(move || lies_in.load(std::sync::atomic::Ordering::SeqCst));
-            });
-            let page = own.tab().await;
-            page.0.hold(Hold { visits: false, writes: true }).await.unwrap();
-            page.go("http://shop.test/framed").await;
-            let mut events = page.0.events();
-            let script = "{ const send = () => { fetch('/api?waits', { method: 'POST', body: 'x', keepalive: true }).catch(() => {}); setTimeout(send, 5); }; send();
-                const a = document.createElement('a'); a.href = '/file'; a.click(); for (let at = 0; at < 4; at += 1) open('/blank', 'w' + at); }";
-            // No answer comes to that.
-            drop(tokio::spawn(page.0.cdp().call("", "Runtime.evaluate", json!({ "expression": script, "userGesture": true }))));
-            pause(wait).await;
-            match how {
-                "browser" => drop(tokio::spawn(page.0.cdp().call("", "Browser.crash", json!({})))),
-                "gate" => own.engine.gate().unwrap().stop(),
-                "window" => {
-                    current.store(stage.window, std::sync::atomic::Ordering::SeqCst);
-                    stage.there(move || _ = unsafe { DestroyWindow(HWND(window as *mut _)) }).await;
-                }
-                _ => own.engine.clear().await.unwrap(),
+async fn ends(stage: Stage, how: &str) {
+    for wait in [0, 5, 20, 60, 150, 400] {
+        let parent = stage.window;
+        // A window of the app that may go.
+        let window = stage
+            .there(move || unsafe {
+                let style = WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN;
+                let parent = Some(HWND(parent as *mut _));
+                CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!(""), style, 0, 0, 1400, 900, parent, None, None, None)
+                    .unwrap()
+                    .0 as isize
+            })
+            .await;
+        let current = Arc::new(std::sync::atomic::AtomicIsize::new(window));
+        let lies_in = current.clone();
+        let own = stage.own_with(|options| {
+            options.parent = Arc::new(move || lies_in.load(std::sync::atomic::Ordering::SeqCst));
+        });
+        let page = own.tab().await;
+        page.0.hold(Hold { visits: false, writes: true }).await.unwrap();
+        page.go("http://shop.test/framed").await;
+        let mut events = page.0.events();
+        let script = "{ const send = () => { fetch('/api?waits', { method: 'POST', body: 'x', keepalive: true }).catch(() => {}); setTimeout(send, 5); }; send();
+            const a = document.createElement('a'); a.href = '/file'; a.click(); for (let at = 0; at < 4; at += 1) open('/blank', 'w' + at); }";
+        // No answer comes to that.
+        drop(tokio::spawn(page.0.cdp().call("", "Runtime.evaluate", json!({ "expression": script, "userGesture": true }))));
+        pause(wait).await;
+        match how {
+            "browser" => drop(tokio::spawn(page.0.cdp().call("", "Browser.crash", json!({})))),
+            "gate" => own.engine.gate().unwrap().stop(),
+            "window" => {
+                current.store(stage.window, std::sync::atomic::Ordering::SeqCst);
+                stage.there(move || _ = unsafe { DestroyWindow(HWND(window as *mut _)) }).await;
             }
-            let is_over = next(&mut events, |event| matches!(event, TabEvent::Closed).then_some(())).await.is_some();
-            assert!(is_over, "{how} after {wait} ms");
-            // And it begins anew.
-            let again = own.tab().await;
-            again.go("http://shop.test/framed").await;
-            assert_eq!(again.run("1 + 1").await, 2);
-            pause(300).await;
-            let sent: Vec<_> = own.web.requests().into_iter().filter(|one| one.method != "GET").map(|one| one.path).collect();
-            assert_eq!(sent, [""; 0], "{how} after {wait} ms");
-            own.end().await;
+            _ => own.engine.clear().await.unwrap(),
         }
+        let is_over = next(&mut events, |event| matches!(event, TabEvent::Closed).then_some(())).await.is_some();
+        assert!(is_over, "{how} after {wait} ms");
+        // And it begins anew.
+        let again = own.tab().await;
+        again.go("http://shop.test/framed").await;
+        assert_eq!(again.run("1 + 1").await, 2);
+        pause(300).await;
+        let sent: Vec<_> = own.web.requests().into_iter().filter(|one| one.method != "GET").map(|one| one.path).collect();
+        assert_eq!(sent, [""; 0], "{how} after {wait} ms");
+        own.end().await;
     }
+}
+
+async fn the_end_of_the_browser_takes_nothing_of_ours_with_it(stage: Stage) {
+    ends(stage, "browser").await;
+}
+
+async fn the_end_of_the_gate_takes_nothing_of_ours_with_it(stage: Stage) {
+    ends(stage, "gate").await;
+}
+
+async fn the_end_of_the_window_of_the_app_takes_nothing_of_ours_with_it(stage: Stage) {
+    ends(stage, "window").await;
+}
+
+async fn a_clearing_of_the_data_takes_nothing_of_ours_with_it(stage: Stage) {
+    ends(stage, "clear").await;
 }
 
 async fn whatever_is_sent_waits_for_an_answer(stage: Stage) {
