@@ -188,6 +188,8 @@ export interface AppAsk {
   /** The words of the buttons, where the usual ones do not fit; `options` of the request have them. */
   allowKey?: string;
   denyKey?: string;
+  /** The words of a third button: yes to all of the same until the turn ends. */
+  turnKey?: string;
   /** The change as a unified diff. */
   diff?: string;
   /** What another agent will be told. */

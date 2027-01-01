@@ -31,6 +31,8 @@ pub struct OpenApproval {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AppAnswer {
     Allowed,
+    /// Also all of the same until the turn ends ([`AppAsk::turn_key`]).
+    AllowedForTurn,
     /// `note`: their reason, in words for the agent.
     Denied {
         note: Option<String>,
@@ -42,10 +44,12 @@ pub enum AppAnswer {
 }
 
 impl AppAnswer {
-    pub(crate) fn of(decision: Option<ApprovalDecision>) -> AppAnswer {
+    /// `has_turn`: the question had the button for the whole turn. An answer that it did not offer is no yes.
+    pub(crate) fn of(decision: Option<ApprovalDecision>, has_turn: bool) -> AppAnswer {
         let Some(decision) = decision else { return AppAnswer::Closed };
         match decision.by {
             Some(ApprovedBy::User) if decision.option_id == APP_ALLOWS => AppAnswer::Allowed,
+            Some(ApprovedBy::User) if has_turn && decision.option_id == APP_ALLOWS_TURN => AppAnswer::AllowedForTurn,
             Some(ApprovedBy::User) => AppAnswer::Denied { note: decision.note },
             Some(ApprovedBy::Timeout) => AppAnswer::Expired,
             Some(ApprovedBy::Closed) | None => AppAnswer::Closed,
@@ -54,6 +58,8 @@ impl AppAnswer {
 }
 
 const APP_ALLOWS: &str = "allowOnce";
+/// The button of [`AppAsk::turn_key`].
+const APP_ALLOWS_TURN: &str = "allowTurn";
 
 /// How many minutes a call of our tools may take when the user has `minutes` for a question: one call may ask two, one after the
 /// other (whether to trust a folder, then the act itself), and a minute more.
@@ -68,10 +74,12 @@ pub(crate) fn app_request(mut ask: AppAsk, tr: impl Fn(&str, &[(&str, &str)]) ->
     let option =
         |id: &str, label: &str, kind| ApprovalOption { id: id.into(), label: label.into(), kind, label_params: BTreeMap::new() };
     let (allow, deny) = (ask.allow_key.as_deref(), ask.deny_key.as_deref());
-    let options = vec![
-        option(APP_ALLOWS, allow.unwrap_or(notices::ALLOW), OptionKind::AllowOnce),
-        option("deny", deny.unwrap_or(notices::DENY), OptionKind::Deny),
-    ];
+    let for_turn = ask.turn_key.as_deref().map(|label| option(APP_ALLOWS_TURN, label, OptionKind::AllowSession));
+    let options = [option(APP_ALLOWS, allow.unwrap_or(notices::ALLOW), OptionKind::AllowOnce)]
+        .into_iter()
+        .chain(for_turn)
+        .chain([option("deny", deny.unwrap_or(notices::DENY), OptionKind::Deny)])
+        .collect();
     ApprovalRequest {
         request_id: RequestId(String::new()),
         kind: ApprovalKind::Tool,

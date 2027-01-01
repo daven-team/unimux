@@ -23,6 +23,17 @@ pub struct View {
     pub can_go_back: bool,
     pub can_go_forward: bool,
     pub is_stopped: bool,
+    /// The user has the page, and there may be something in it that the agent typed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub typed: Option<TypedNote>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TypedNote {
+    There,
+    /// The page wanted to send something before the user did anything there, and it was refused.
+    Refused,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -51,6 +62,7 @@ impl View {
             step: None,
             asked: if let Holder::Asked(reason) = holder { Some(reason) } else { None },
             is_stopped: false,
+            typed: None,
         }
     }
 }
@@ -79,6 +91,8 @@ pub struct Outcome {
     pub is_loading: bool,
     /// A dialog that the page opened meanwhile, and that was answered for it.
     pub dialog: Option<Dialog>,
+    /// What unimux has to say about it: something that the user refused, a file that is there.
+    pub notes: Vec<String>,
     /// The words of the page. They are data, and the answer says so.
     pub screen: String,
     pub jpeg: Option<Vec<u8>>,
@@ -112,7 +126,7 @@ mod tests {
     fn the_panel_reads_it() {
         let state = TabState { url: "https://a.b/".into(), title: "A".into(), can_go_back: true, ..TabState::default() };
         let failed = TabState { failed: Some(Failed::Crashed), ..TabState::default() };
-        let tabs = [(1, state), (2, failed)];
+        let tabs = [(1, state), (2, failed), (3, TabState { failed: Some(Failed::TookTooMuch), ..TabState::default() })];
         let mut view = View::new("t1", &tabs, 1, Holder::Asked(Reason::SignIn));
         view.step = Some(Step { element: Some("Search".into()), is_unsure: true, ..Step::new(StepKind::HandedOver) });
         assert_eq!(
@@ -122,6 +136,7 @@ mod tests {
                 "tabs": [
                     { "id": 1, "url": "https://a.b/", "title": "A", "isLoading": false, "isSecure": false },
                     { "id": 2, "url": "", "title": "", "isLoading": false, "isSecure": false, "hasFailed": "crashed" },
+                    { "id": 3, "url": "", "title": "", "isLoading": false, "isSecure": false, "hasFailed": "tookTooMuch" },
                 ],
                 "current": 1, "holder": "asked", "asked": "signIn",
                 "step": { "kind": "handedOver", "element": "Search", "isUnsure": true },

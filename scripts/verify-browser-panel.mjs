@@ -176,11 +176,12 @@ async function main() {
         await ui.shot(name('steps'));
         await ui.press('Escape', 27);
         await sleep(300);
-        await show({ holder: 'nobody', tabs: [{ ...TABS[0], hasFailed: 'offline' }] });
+        await show({ holder: 'nobody', tabs: [{ ...TABS[0], hasFailed: 'tookTooMuch' }] });
         await sleep(400);
         await ui.shot(name('failed'));
         await ui.click(tid('browser-to-chat'));
         await sleep(300);
+        await ui.shot(name('failed-small'));
       }
     }
     // A question of the agent stands between the page and the message field, and can be answered there.

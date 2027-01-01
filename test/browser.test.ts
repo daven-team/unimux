@@ -4,9 +4,11 @@
 import { readFileSync } from 'node:fs';
 import { act, createElement } from 'react';
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
-import { browserAllowed, type BrowserTab, type BrowserView } from '../src/shared/browser';
+import { browserAllowed, type BrowserKeys, type BrowserTab, type BrowserView } from '../src/shared/browser';
+import { pageShortcuts, pressOf } from '../src/shared/browserKeys';
 import { browserMessages } from '../src/shared/browserMessages';
 import { messages } from '../src/shared/messages';
+import { displayCombo, eventToCombo, resolveShortcuts, SHORTCUT_DEFS } from '../src/shared/shortcuts';
 import { defaultState, normalizeState } from '../src/shared/state';
 import { axeViolations, mount, press, typeInto, type Mounted } from './helpers/dom';
 
@@ -18,8 +20,8 @@ let mounted: Mounted | null = null;
 const heard: Record<string, (...args: any[]) => void> = {};
 const said: [string, ...unknown[]][] = [];
 let answer: BrowserView;
-/** What the app asked the browser for, but for where the page lies. */
-const asked = () => said.filter(([name]) => name !== 'place');
+/** What the app asked the browser for, but for where the page lies and which keys it has. */
+const asked = () => said.filter(([name]) => name !== 'place' && name !== 'shortcuts');
 const places = () => said.filter(([name]) => name === 'place').map(([, place]) => place as any);
 
 const tabOf = (id: number, more: Partial<BrowserTab> = {}): BrowserTab => ({ id, url: `https://site${id}.pl/`, title: `Site ${id}`, isLoading: false, isSecure: true, ...more });
@@ -65,7 +67,7 @@ beforeAll(async () => {
 function Feed() { browsers.useBrowserFeed(); return null; }
 beforeEach(async () => {
   const state = defaultState();
-  store.useStore.setState((old: any) => ({ s: { ...old.s, ...state, activeProjectId: 'p', projects: [{ id: 'p', name: 'p', path: 'C:/p', color: '#888', tabs: [], activeTabId: null, archive: [] }], settings: { ...state.settings, language: 'pl', appMode: 'agent' } } }));
+  store.useStore.setState((old: any) => ({ s: { ...old.s, ...state, activeProjectId: 'p', projects: [{ id: 'p', name: 'p', path: 'C:/p', color: '#888', tabs: [], activeTabId: null, archive: [] }], settings: { ...state.settings, language: 'pl', appMode: 'agent', agentBrowser: true } } }));
   store.setUi({ railView: null, pageRight: null });
   browsers.useBrowsers.setState({ views: {}, flashes: {} });
   frame.useRightPanel.setState({ tab: null, lastTab: null, hidden: null, isStart: false, grown: null, details: {}, isChatOpen: true, chatId: 't1', available: 1400, last: 'left' });
@@ -88,20 +90,22 @@ const address = () => get('browser-address') as HTMLInputElement;
 const words = () => get('browser-bar')!.textContent!;
 const menuItem = (label: string) => [...document.querySelectorAll<HTMLElement>('[role^="menuitem"]')].find((el) => el.textContent!.includes(label))!;
 
-it('the setting is stored only when it is off', () => {
+it('agents have it only when the user switched it on, and only that is stored', () => {
   const read = (agentBrowser: unknown) => normalizeState({ ...defaultState(), settings: { ...defaultState().settings, agentBrowser } })!.settings;
-  expect(read(false).agentBrowser).toBe(false);
-  for (const on of [true, undefined, 'no', 0]) expect(JSON.stringify(read(on))).not.toContain('agentBrowser');
-  expect([undefined, true, false].map((agentBrowser) => browserAllowed({ agentBrowser }))).toEqual([true, true, false]);
+  expect(read(true).agentBrowser).toBe(true);
+  for (const off of [false, undefined, 'yes', 1]) expect(JSON.stringify(read(off))).not.toContain('agentBrowser');
+  expect([undefined, true, false].map((agentBrowser) => browserAllowed({ agentBrowser }))).toEqual([false, true, false]);
 });
 
 it('every text of it is in the messages of the app', () => {
   expect(Object.keys(browserMessages).filter((key) => !Object.hasOwn(messages, key))).toEqual([]);
 });
 
-it('a chat has the tab only with the switch, which is off by itself', async () => {
+it('a chat has the tab only with the switch, which a release has on', async () => {
   const tabs = () => frame.frameNow().view.tabs;
   await turn(undefined);
+  expect(tabs()).toContain('browser');
+  await turn(false);
   expect(tabs()).toContain('agent');
   expect(tabs()).not.toContain('browser');
   await turn(true);
@@ -164,10 +168,46 @@ it('while the agent has the page nothing of the user reaches it, and a click the
   expect(words()).toBe('');
 });
 
+it('says while the page is the user\'s that it has a text of the agent, and that something was not sent', async () => {
+  await show({ typed: 'there' });
+  expect(words()).toBe('Na stronie jest tekst wpisany przez agenta.');
+  await tell({ holder: 'user', typed: 'refused' });
+  expect(words()).toContain('Masz przeglądarkę. Agent czeka. Strona chciała coś wysłać bez Twojego kliknięcia. Nie wysłano.');
+  await tell({ isStopped: true, typed: 'there' });
+  expect(words()).toBe('Zatrzymano. Napisz do agenta, aby pozwolić mu działać dalej. Na stronie jest tekst wpisany przez agenta.');
+  expect(await axeViolations(get('right-panel')!)).toEqual([]);
+});
+
 it('tells at once what the agent asks the user for, with the site of the page and not one it names', async () => {
   await show({ holder: 'asked', asked: 'signIn', step: { kind: 'handedOver', site: 'other.pl' } });
   expect(get('browser-bar')!.querySelector('[role="alert"]')!.textContent).toMatch(/prosi: zaloguj się na site1\.pl$/);
   expect(await axeViolations(get('right-panel')!)).toEqual([]);
+});
+
+it('a shortcut pressed in the page works as one pressed in the window, and the page keeps the keys that write', async () => {
+  await show({});
+  const [, keys] = said.find(([name]) => name === 'shortcuts')! as [string, BrowserKeys[]];
+  const palette = { key: 0x4b, ctrl: true, alt: false, shift: false };
+  expect(keys).toContainEqual(palette);
+  expect(keys).toContainEqual({ key: 0x09, ctrl: true, alt: false, shift: false });
+  // Copying, pasting and what only works in a tree or an editor stays with the page.
+  for (const letter of 'CVXAZS') expect(keys).not.toContainEqual({ key: letter.charCodeAt(0), ctrl: true, alt: false, shift: false });
+  expect(keys.every(({ key, ctrl, alt }) => ctrl || alt || (key >= 0x70 && key <= 0x87))).toBe(true);
+  const heardKeys: string[] = [];
+  const onKey = (e: KeyboardEvent) => { heardKeys.push(`${e.type} ${displayCombo(eventToCombo(e) ?? { key: e.code, ctrl: false, alt: false, shift: false, meta: false }, 'win32')}`); };
+  for (const type of ['keydown', 'keyup'] as const) window.addEventListener(type, onKey, true);
+  await run(() => heard['browser:shortcut']('other', palette));
+  expect(heardKeys).toEqual([]);
+  await run(() => heard['browser:shortcut']('t1', palette));
+  for (const type of ['keydown', 'keyup'] as const) window.removeEventListener(type, onKey, true);
+  expect(heardKeys).toEqual(['keydown Ctrl+K', 'keyup K', 'keyup ControlLeft', 'keyup AltLeft', 'keyup ShiftLeft']);
+  // Every global shortcut has a number, and comes back as the same press.
+  const { combos } = resolveShortcuts({ 'grid.new': 'F8', 'agent.add': 'Ctrl+Alt+Delete', 'folder.new': 'Ctrl+]' }, 'win32');
+  const all = pageShortcuts({ combos }, { agentMode: true, voice: true });
+  const back = all.map((one) => displayCombo(eventToCombo(pressOf(one) as KeyboardEvent)!, 'win32'));
+  const wanted = SHORTCUT_DEFS.filter((def) => def.scope === 'global' && combos[def.id]).map((def) => displayCombo(combos[def.id]!, 'win32'));
+  expect(back).toEqual(wanted);
+  expect(back).toContain('F8');
 });
 
 it('the keyboard goes into the page, and out of it on the side it went to', async () => {
@@ -205,8 +245,24 @@ it('a page that failed says so and gives a way on, and has no place', async () =
   expect([get('browser-failed')!.textContent, get('browser-page')]).toEqual(['Nie ma połączenia z tą stronąsite1.plSpróbuj ponownie', null]);
   await run(() => get('browser-failed')!.querySelector('button')!.click());
   expect(asked().at(-1)).toEqual(['go', 't1', 'reload']);
+  await tell({ tabs: [tabOf(1, { hasFailed: 'tookTooMuch' })] });
+  expect(get('browser-failed')!.textContent).toBe('Strona zajęła za dużo pamięci i została zamkniętasite1.plSpróbuj ponownie');
+  await tell({ tabs: [tabOf(1, { hasFailed: 'new' as 'crashed' })] });
+  expect(get('browser-failed')!.textContent).toBe('Strona przestała działaćsite1.plSpróbuj ponownie');
   await tell({ tabs: [tabOf(1, { hasFailed: 'blocked' })] });
   expect(get('browser-failed')!.querySelector('button')).toBeNull();
+});
+
+it('with the setting off the panel is the user\'s, and says where agents get it', async () => {
+  await run(() => store.update((s: any) => ({ ...s, settings: { ...s.settings, agentBrowser: undefined } })));
+  await show();
+  expect(get('browser-empty')!.textContent).toContain('Agenci nie używają tej przeglądarki. Włącz w ustawieniach');
+  await click('browser-allow');
+  expect(store.useStore.getState().ui).toMatchObject({ settingsActive: true, settingsSection: { section: 'behaviour', row: 'agent-browser' } });
+  // Nobody waits for the page, and what the agent typed there is still said.
+  await tell({ tabs: [tabOf(1)], current: 1, holder: 'user', typed: 'there' });
+  expect(words()).toBe('Na stronie jest tekst wpisany przez agenta.');
+  expect([get('browser-give-back'), get('browser-stop')]).toEqual([null, null]);
 });
 
 it('an empty tab is only of the panel, until something opens in it', async () => {
@@ -286,6 +342,15 @@ it('the big view leaves the message field of the chat, which is the real one, an
   expect(frame.frameNow()).toMatchObject({ foot: false, view: { tab: 'browser', isOpen: true } });
 });
 
+it('the button that made the view large or small hands the focus to its counterpart', async () => {
+  await show({});
+  await run(() => get('browser-grow')!.focus());
+  await click('browser-grow');
+  expect(document.activeElement).toBe(get('browser-to-chat'));
+  await click('browser-to-chat');
+  expect(document.activeElement).toBe(get('browser-grow'));
+});
+
 it('with no room beside the chat it leaves the message field too, and "Wróć do czatu" puts it away', async () => {
   frame.useRightPanel.setState({ available: 700 });
   await show({});
@@ -348,8 +413,10 @@ it('Settings has the switch, the search engine and the clearing', async () => {
   const { BrowserSection } = await load('settings/sections/BrowserSection');
   mounted = await mount(createElement('div', null, createElement(BrowserSection), createElement(ConfirmHost)));
   const settings = () => store.getS().settings;
+  await run(() => store.update((s: any) => ({ ...s, settings: { ...s.settings, agentBrowser: undefined } })));
+  expect(document.getElementById('settings-agent-browser')!.getAttribute('aria-checked')).toBe('false');
   await run(() => document.getElementById('settings-agent-browser')!.click());
-  expect(settings().agentBrowser).toBe(false);
+  expect(settings().agentBrowser).toBe(true);
   await run(() => document.getElementById('settings-agent-browser')!.click());
   expect('agentBrowser' in JSON.parse(JSON.stringify(settings()))).toBe(false);
   await click('settings-browser-clear');

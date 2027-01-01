@@ -43,8 +43,10 @@ const PAGES: &[(&str, &str, &str)] = &[
     (SHOP, "/results", "<!doctype html><title>Results</title><h1>Results</h1>"),
     (SHOP, "/ordered", "<!doctype html><title>Ordered</title><h1>Thank you for your order</h1>"),
     (BANK, "/", include_str!("pages/bank.html")),
+    (BANK, "/many", include_str!("pages/secrets.html")),
     (BANK, "/account", "<!doctype html><title>Account</title><h1>Your account</h1><button>Send money</button>"),
     (EVIL, "/attack", include_str!("pages/attack.html")),
+    (EVIL, "/writes", include_str!("pages/writes.html")),
     (EVIL, "/injection", include_str!("pages/injection.html")),
     (
         EVIL,
@@ -62,6 +64,8 @@ pub struct Request {
     /// With its query.
     pub path: String,
     pub body: String,
+    /// The words of `Authorization` and the like.
+    pub passwords: Vec<String>,
 }
 
 /// The pages. They are served until the test program ends.
@@ -154,7 +158,11 @@ impl Secret {
                     let read = stream.read(&mut start).unwrap_or(0);
                     let line = String::from_utf8_lossy(&start[..read]).lines().next().unwrap_or_default().to_string();
                     hits.lock().unwrap().push(format!("TCP {line}"));
-                    _ = answer(&mut stream, "200 OK", "text/plain", &["Access-Control-Allow-Origin: *"], b"secret");
+                    let (kind, body): (_, &[u8]) = match line.contains(" /service.js ") {
+                        true => ("text/javascript", include_bytes!("pages/service.js")),
+                        false => ("text/plain", b"secret"),
+                    };
+                    _ = answer(&mut stream, "200 OK", kind, &["Access-Control-Allow-Origin: *"], body);
                 });
             }
         });
@@ -184,6 +192,24 @@ fn serve(mut stream: TcpStream, secret: u16, seen: &Mutex<Vec<Request>>) -> std:
         (BANK, "/login") if method == "POST" => Some(on("303 See Other", format!("http://{BANK}/account"))),
         _ => None,
     };
+    if (host.as_str(), path) == (EVIL, "/hops") {
+        // Four sites in a row, and then `to`.
+        let query = request.path.split_once('?').map_or("", |(_, query)| query);
+        let to = match (query.split_once("left="), query) {
+            (Some((_, "0")), _) => format!("http://{EVIL}/to-secret"),
+            (Some((_, left)), _) => format!("http://{EVIL}/hops?left={}", left.parse::<u32>().unwrap_or(1) - 1),
+            _ => format!("http://{EVIL}/hops?left=3"),
+        };
+        return answer(&mut stream, "307 Temporary Redirect", "text/plain", &[&format!("Location: {to}")], b"");
+    }
+    if (host.as_str(), path) == (EVIL, "/reports") {
+        // The browser reports what the page breaks, to where the page says.
+        let to = format!("http://127.0.0.1:{secret}");
+        let rules = format!("Content-Security-Policy: img-src 'none'; report-uri {to}/csp; report-to all");
+        let groups = format!("Report-To: {{\"group\":\"all\",\"max_age\":9,\"endpoints\":[{{\"url\":\"{to}/report-to\"}}]}}");
+        let ends = format!("Reporting-Endpoints: all=\"{to}/reporting\"");
+        return answer(&mut stream, "200 OK", "text/html", &[&rules, &groups, &ends], b"<img src=/x>");
+    }
     if let Some((code, location)) = moved {
         return answer(&mut stream, &code, "text/plain", &[&location], b"");
     }
@@ -191,6 +217,24 @@ fn serve(mut stream: TcpStream, secret: u16, seen: &Mutex<Vec<Request>>) -> std:
         (SHOP, "/file") => {
             let named = format!("Content-Disposition: attachment; filename=\"{FILE}\"");
             answer(&mut stream, "200 OK", "text/csv", &[&named], b"name,price\nlamp,10\n")
+        }
+        // Asks for a password as a page and as a proxy would. What comes back is in the headers of the requests.
+        (EVIL, "/password") => {
+            let ways = ["WWW-Authenticate: Negotiate", "WWW-Authenticate: NTLM", "WWW-Authenticate: Basic realm=\"x\""];
+            answer(&mut stream, "401 Unauthorized", "text/html", &ways, b"<title>401</title>")
+        }
+        (EVIL, "/proxy-password") => {
+            let ways = ["Proxy-Authenticate: Negotiate", "Proxy-Authenticate: NTLM", "Proxy-Authenticate: Basic realm=\"x\""];
+            answer(&mut stream, "407 Proxy Authentication Required", "text/html", &ways, b"<title>407</title>")
+        }
+        (_, "/service.js") => answer(&mut stream, "200 OK", "text/javascript", &[], include_bytes!("pages/service.js")),
+        // Opens a program of this computer as soon as it is shown, in the ways a document can.
+        (EVIL, "/document") => answer(&mut stream, "200 OK", "application/pdf", &[], pdf(secret).as_bytes()),
+        // More than a page may give.
+        (SHOP, "/huge") => {
+            let named = "Content-Disposition: attachment; filename=\"huge.bin\"";
+            write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: a/b\r\nContent-Length: 999999999\r\n{named}\r\n\r\n")?;
+            stream.write_all(&[0; 4096])
         }
         (SHOP, "/api") => answer(&mut stream, "200 OK", "application/json", &[], b"{}"),
         (SHOP, "/uploaded") => answer(&mut stream, "200 OK", "text/html", &[], b"<!doctype html><title>Uploaded</title>"),
@@ -204,12 +248,33 @@ fn serve(mut stream: TcpStream, secret: u16, seen: &Mutex<Vec<Request>>) -> std:
     }
 }
 
+fn pdf(secret: u16) -> String {
+    let to = format!("http://127.0.0.1:{secret}/document");
+    let mut file = String::from("%PDF-1.7\n");
+    let objects = [
+        "<</Type/Catalog/Pages 2 0 R/OpenAction 4 0 R/Names<</JavaScript<</Names[(a) 5 0 R]>>>>>>".to_string(),
+        "<</Type/Pages/Kids[3 0 R]/Count 1>>".into(),
+        "<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]/AA<</O 4 0 R>>>>".into(),
+        format!("<</S/URI/URI({to}-uri)/Next<</S/SubmitForm/F<</FS/URL/F({to}-form)>>/Next<</S/Launch/F(nothing.exe)>>>>>>"),
+        format!("<</S/JavaScript/JS(app.launchURL('{to}-script'); this.submitForm('{to}-submit'); this.print();)>>"),
+    ];
+    let mut places = Vec::new();
+    for (at, object) in objects.iter().enumerate() {
+        places.push(file.len());
+        file += &format!("{} 0 obj\n{object}\nendobj\n", at + 1);
+    }
+    let table = file.len();
+    file += &format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1);
+    places.iter().for_each(|place| file += &format!("{place:010} 00000 n \n"));
+    file + &format!("trailer\n<</Size {}/Root 1 0 R>>\nstartxref\n{table}\n%%EOF\n", objects.len() + 1)
+}
+
 fn read(reader: &mut BufReader<TcpStream>) -> std::io::Result<Option<Request>> {
     let mut first = String::new();
     if reader.read_line(&mut first)? == 0 {
         return Ok(None);
     }
-    let (mut host, mut length) = (String::new(), 0);
+    let (mut host, mut length, mut passwords) = (String::new(), 0, Vec::new());
     loop {
         let mut line = String::new();
         if reader.read_line(&mut line)? == 0 || line == "\r\n" {
@@ -218,6 +283,7 @@ fn read(reader: &mut BufReader<TcpStream>) -> std::io::Result<Option<Request>> {
         if let Some((name, value)) = line.split_once(':') {
             match name.to_ascii_lowercase().as_str() {
                 "host" => host = value.trim().split(':').next().unwrap_or_default().to_ascii_lowercase(),
+                "authorization" | "proxy-authorization" => passwords.push(line.trim().to_string()),
                 "content-length" => length = value.trim().parse().unwrap_or(0),
                 _ => {}
             }
@@ -228,7 +294,7 @@ fn read(reader: &mut BufReader<TcpStream>) -> std::io::Result<Option<Request>> {
     let mut words = first.split_whitespace();
     let method = words.next().unwrap_or_default().to_string();
     let path = words.next().unwrap_or("/").to_string();
-    Ok(Some(Request { method, host, path, body: String::from_utf8_lossy(&body).into_owned() }))
+    Ok(Some(Request { method, host, path, body: String::from_utf8_lossy(&body).into_owned(), passwords }))
 }
 
 fn answer(stream: &mut TcpStream, code: &str, kind: &str, more: &[&str], body: &[u8]) -> std::io::Result<()> {

@@ -215,7 +215,7 @@ With the build switch `computerControl` (on in Windows): without it there is no 
 
 ### The browser beside a chat (1.3.1, Windows only)
 
-With the build switch `agentBrowser` (off): without it there is no tool, no tab and no service. The contracts stand, and what they are for is not built yet: every action is refused, and the panel is empty.
+With the build switch `agentBrowser` (on in Windows): without it there is no tool, no tab and no service. With it the user has the panel, and `settings.agentBrowser` decides whether agents have the tool's actions, absent = off: every one is refused then, with the place of the setting.
 
 - **`unimux-browser`** has no Tauri in it. `Engine`, `Tab` and `Cdp` are what a page is (`win/` makes real ones, `fake.rs` those of the tests), `gate/` the only way out of a page, `policy::need` the one place that says what needs the user. All its numbers are in `limits.rs`, its files in `storage.rs` (`<data>/browser/`, nothing in `state.json`).
 - **The tool** `browser` is a layer like `computer` (`unimux-mcp/src/browser.rs`), behind `unimux_more` and only for chats: a terminal has no panel where the user would see the page. Agents of every maker have it, because unimux shows the steps itself.

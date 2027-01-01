@@ -146,10 +146,13 @@ pub struct AppCall {
     pub owed: Arc<AtomicBool>,
 }
 
-/// What became of a question to the user. Only [`Said::Yes`] lets the action run.
+/// What became of a question to the user. Only [`Said::Yes`] lets the action run, and [`Said::YesForTurn`] where the question had
+/// that button ([`ConfirmText::turn_key`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Said {
     Yes,
+    /// Yes, and to all of the same until the turn ends.
+    YesForTurn,
     No,
     /// No, with what the agent is to hear about it: the user's own words, marked as theirs.
     Refused(String),
@@ -168,7 +171,7 @@ pub fn denial(said: Said) -> Value {
     match said {
         Said::Nothing => json!({ "denied": true, "reason": NO_ANSWER }),
         Said::Refused(reason) => json!({ "denied": true, "reason": reason }),
-        Said::Yes | Said::No => json!({ "denied": true }),
+        Said::Yes | Said::YesForTurn | Said::No => json!({ "denied": true }),
     }
 }
 
@@ -211,6 +214,8 @@ pub struct ConfirmText {
     pub files: Vec<AskedFile>,
     /// The words of the buttons that say yes and no, where the usual ones do not fit the question.
     pub buttons: Option<(&'static str, &'static str)>,
+    /// The words of a third button that says yes until the turn ends. A chat alone has it, not the dialog of a cell.
+    pub turn_key: Option<&'static str>,
     /// The new agents the question is about. They say all that the call has, so its arguments are not listed again.
     pub agents: Vec<AskedAgent>,
 }
@@ -297,6 +302,7 @@ impl ConfirmText {
             notes: Vec::new(),
             files: Vec::new(),
             buttons: None,
+            turn_key: None,
             agents: Vec::new(),
         }
     }

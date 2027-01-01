@@ -239,7 +239,7 @@ fn item_of(event: &ThreadEvent) -> Option<(&'static str, String)> {
     Some(("tool", line(&mask(&step(&item.body)?), TOOL_CHARS)))
 }
 
-fn bytes(size: u64) -> String {
+pub(super) fn bytes(size: u64) -> String {
     match size {
         0..1024 => format!("{size} B"),
         1024..0x10_0000 => format!("{} KB", size.div_ceil(1024)),

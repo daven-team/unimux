@@ -358,7 +358,7 @@ impl AppBridge {
         match &said {
             Said::Nothing => call.unanswered.store(true, SeqCst),
             Said::Refused(reason) => *call.refusal.lock() = Some(reason.clone()),
-            Said::Yes | Said::No => {}
+            Said::Yes | Said::YesForTurn | Said::No => {}
         }
         said
     }

@@ -19,6 +19,7 @@ unimux-chat.workspace = true
 base64.workspace = true
 bytes.workspace = true
 futures.workspace = true
+getrandom.workspace = true
 http.workspace = true
 http-body-util.workspace = true
 hyper = { workspace = true, features = ["client", "http1", "server"] }
@@ -38,11 +39,15 @@ windows = { workspace = true, features = [
   "Win32_Foundation",
   "Win32_Graphics_Gdi",
   "Win32_NetworkManagement_IpHelper",
+  "Win32_NetworkManagement_Ndis",
   "Win32_Networking_WinSock",
   "Win32_System_Com",
+  "Win32_System_IO",
   "Win32_System_LibraryLoader",
+  "Win32_System_ProcessStatus",
   "Win32_System_StationsAndDesktops",
   "Win32_System_Threading",
+  "Win32_UI_Accessibility",
   "Win32_UI_HiDpi",
   "Win32_UI_Input_KeyboardAndMouse",
   "Win32_UI_WindowsAndMessaging",
@@ -52,3 +57,23 @@ windows = { workspace = true, features = [
 unimux-browser = { path = ".", features = ["testing"] }
 tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
+
+[target.'cfg(windows)'.dev-dependencies]
+unimux-exec.workspace = true
+# What `#[implement]` writes names it.
+windows-core.workspace = true
+
+# The checks with a real browser run in a process of their own on a desktop of their own: `tests/desktop.rs`.
+[[test]]
+name = "desktop"
+harness = false
+
+# The same way, but what a hostile page would try: `tests/attack1.rs`.
+[[test]]
+name = "attack1"
+harness = false
+
+# What a review of the engine found: `tests/review1.rs`.
+[[test]]
+name = "review1"
+harness = false

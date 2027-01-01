@@ -573,7 +573,7 @@ describe('Settings > Działanie aplikacji', () => {
   it('nothing of the parts is there while they are not', async () => {
     Object.assign(services, { startWithSystem: false, background: false, keepAwake: false, graphics: false, island: false, dock: false });
     const box = await open({});
-    expect([...box.querySelectorAll('[data-settings-row]')].map((row) => row.getAttribute('data-settings-row'))).toEqual(['behaviour.control']);
+    expect([...box.querySelectorAll('[data-settings-row]')].map((row) => row.getAttribute('data-settings-row'))).toEqual(['behaviour.agent-browser', 'behaviour.browser-search', 'behaviour.browser-clear', 'behaviour.control']);
   });
 });
 

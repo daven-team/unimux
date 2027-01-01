@@ -209,16 +209,22 @@ impl Ask for Asker<'_> {
                 self.is_cut.store(true, SeqCst);
                 return Said::Nothing;
             };
-            match self.bridge.confirm_texts(&self.call.cell, vec![text]).await {
-                Answer::Yes => Said::Yes,
-                Answer::No => Said::No,
-                Answer::Refused(note) => {
-                    *self.note.lock() = Some(note);
-                    Said::No
-                }
-                Answer::Nothing => Said::Nothing,
+            let (said, note) = meant(self.bridge.confirm_texts(&self.call.cell, vec![text]).await);
+            if note.is_some() {
+                *self.note.lock() = note;
             }
+            said
         })
+    }
+}
+
+/// What an answer allows, and what the user wrote with a no. Every step is its own question, so a yes for the whole turn is none.
+fn meant(answer: Answer) -> (Said, Option<String>) {
+    match answer {
+        Answer::Yes => (Said::Yes, None),
+        Answer::YesForTurn | Answer::No => (Said::No, None),
+        Answer::Refused(note) => (Said::No, Some(note)),
+        Answer::Nothing => (Said::Nothing, None),
     }
 }
 
@@ -299,12 +305,12 @@ fn act(text: ConfirmText, element: &str, about: About) -> ConfirmText {
     text
 }
 
-fn said(key: &'static str, words: String) -> (&'static str, Vec<(&'static str, String)>) {
+pub(super) fn said(key: &'static str, words: String) -> (&'static str, Vec<(&'static str, String)>) {
     (key, vec![("text", quoted(&words))])
 }
 
 /// The name of an agent for the start of our sentence: short, and with nothing that would end the sentence and begin another.
-fn asker(name: &str) -> String {
+pub(super) fn asker(name: &str) -> String {
     let is_sign = |c: &char| matches!(c, '.' | '!' | '?' | ':' | ';' | '\'' | '…' | '。' | '！' | '？' | '：') || c.is_control();
     let name: String = quoted(name).chars().filter(|c| !is_sign(c)).collect();
     let name = one_line(&name);
@@ -320,8 +326,14 @@ fn one_line(text: &str) -> String {
 }
 
 /// Words of another program for the inside of our quotes: they cannot end them, nor begin a line of their own.
-fn quoted(text: &str) -> String {
-    let is_quote = |c| matches!(c, '"' | '\u{201c}' | '\u{201d}' | '\u{201e}' | '\u{201f}' | '«' | '»' | '\u{ff02}');
+pub(super) fn quoted(text: &str) -> String {
+    let is_quote = |c| {
+        matches!(
+            c,
+            '"' | '\u{201c}' | '\u{201d}' | '\u{201e}' | '\u{201f}' | '\u{2033}' | '\u{301d}'
+                ..='\u{301f}' | '«' | '»' | '\u{ff02}'
+        )
+    };
     one_line(text).chars().map(|c| if is_quote(c) { '\'' } else { c }).collect()
 }
 

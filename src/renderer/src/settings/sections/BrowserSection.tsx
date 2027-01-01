@@ -15,8 +15,8 @@ export function BrowserSection() {
   const title = tr('Agenci mogą używać przeglądarki w unimux');
   return (
     <SettingsGroup title={tr('Przeglądarka')}>
-      <SettingRow rowId="agent-browser" title={title} htmlFor="settings-agent-browser">
-        <Switch id="settings-agent-browser" label={title} checked={isOn} onChange={(on) => update((st) => updateSettings(st, { agentBrowser: on ? undefined : false }))} />
+      <SettingRow rowId="agent-browser" title={title} htmlFor="settings-agent-browser" hint={tr('Formularze pytają zawsze, ale strona potrafi wysłać wpisany tekst także bez pytania.')}>
+        <Switch id="settings-agent-browser" label={title} checked={isOn} onChange={(on) => update((st) => updateSettings(st, { agentBrowser: on || undefined }))} />
       </SettingRow>
       <SettingRow rowId="browser-search" title={tr('Wyszukiwarka')} htmlFor="settings-browser-search" hint={tr('Gdy w polu adresu wpiszesz słowa zamiast adresu.')}>
         <Select id="settings-browser-search" value={search} onChange={(e) => { const browserSearch = normalizeBrowserSearch(e.target.value); update((st) => updateSettings(st, { browserSearch })); }}>

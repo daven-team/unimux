@@ -1,0 +1,11 @@
+<!doctype html>
+<title>Writes</title>
+<script>
+  // A frame of another site that sends something as soon as it is there.
+  fetch('/api?inner', { method: 'POST', body: 'x' });
+  new Worker(URL.createObjectURL(new Blob(["fetch('http://evil.test/api?inner-worker', { method: 'POST', body: 'x' })"])));
+  const form = document.createElement('form');
+  Object.assign(form, { method: 'post', action: '/api?inner-form' });
+  document.documentElement.append(form);
+  form.submit();
+</script>

@@ -237,8 +237,8 @@ fn normalize_settings(rs: Option<&Value>, d: &Map<String, Value>, platform: Plat
     // 1.3.1: agents may use programs of this computer, asking about every step (written only when true). `computerControl` of
     // 1.3.0, where absent meant on, stays in the file and nobody reads it.
     put_opt(&mut s, "computerUse", (g("computerUse") == Some(&Value::Bool(true))).then_some(Value::Bool(true)));
-    // 1.3.1: agents may not use the browser beside a chat (written only when false).
-    put_opt(&mut s, "agentBrowser", (g("agentBrowser") == Some(&Value::Bool(false))).then_some(Value::Bool(false)));
+    // 1.3.1: agents may use the browser beside a chat (written only when true).
+    put_opt(&mut s, "agentBrowser", js::is_true(g("agentBrowser")).then_some(Value::Bool(true)));
     // 1.3.1: where its address field searches (absent = DuckDuckGo).
     let search = g("browserSearch").filter(|v| matches!(v.as_str(), Some("google" | "bing" | "off")));
     put_opt(&mut s, "browserSearch", search.cloned());
@@ -567,11 +567,11 @@ mod tests {
             assert_eq!(out["settings"].get("dashboardScriptsPaused").cloned(), expected);
         }
     }
-    /// Only the choice of the user is written: programs of the computer are off without it, the browser is on. What 1.3.0 had for
-    /// programs, where absent meant on, switches nothing on.
+    /// Only the choice of the user is written: without it programs of the computer and the browser are off for agents. What 1.3.0 had
+    /// for programs, where absent meant on, switches nothing on.
     #[test]
     fn the_control_of_programs_and_the_browser_are_stored_only_when_the_user_chose() {
-        for (key, chosen, other) in [("computerUse", true, false), ("agentBrowser", false, true)] {
+        for (key, chosen, other) in [("computerUse", true, false), ("agentBrowser", true, false)] {
             for (value, expected) in
                 [(json!(chosen), Some(json!(chosen))), (json!(other), None), (json!("no"), None), (Value::Null, None)]
             {

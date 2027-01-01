@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU32, Ordering::SeqCst};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::SeqCst};
 
 use futures::FutureExt;
 use futures::future::BoxFuture;
@@ -11,9 +11,10 @@ use parking_lot::Mutex;
 use serde_json::{Value, json};
 use tokio::sync::{broadcast, watch};
 
-use crate::cdp::{Cdp, CdpError, CdpEvent};
-use crate::engine::{Engine, Place, Tab, TabEvent, TabState};
+use crate::cdp::{Cdp, CdpError, CdpEvent, is_of_the_engine};
+use crate::engine::{Engine, Hold, Place, Tab, TabEvent, TabState};
 use crate::error::BrowserError;
+use crate::events::{TabEvents, Teller};
 
 type Answer = Arc<dyn Fn(&str, &Value) -> Result<Value, CdpError> + Send + Sync>;
 
@@ -85,6 +86,10 @@ impl Cdp for FakeCdp {
         if *self.is_closed.borrow() {
             return async { Err(CdpError::Closed) }.boxed();
         }
+        if is_of_the_engine(method) {
+            let why = format!("only the engine calls {method}");
+            return async { Err(CdpError::Failed(why)) }.boxed();
+        }
         self.calls.lock().push(Call { session: session.into(), method: method.into(), params: params.clone() });
         let answer = self.answers.lock().get(method).cloned();
         let (mut held, mut is_closed) = (self.held.subscribe(), self.is_closed.subscribe());
@@ -113,10 +118,25 @@ impl Cdp for FakeCdp {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Done {
     Placed(Option<Place>),
-    MouseTo { user: bool },
-    Focused { back: bool },
+    MouseTo {
+        user: bool,
+    },
+    Focused {
+        back: bool,
+    },
     Rests(bool),
-    Download { id: u64, to: Option<PathBuf> },
+    Download {
+        id: u64,
+        to: Option<PathBuf>,
+    },
+    Holds(Hold),
+    Freed(bool),
+    /// [`Engine::hold_chat`].
+    ChatHolds(Hold),
+    Held {
+        id: u64,
+        may_go: bool,
+    },
     Closed,
 }
 
@@ -126,7 +146,9 @@ pub struct FakeTab {
     pub page: Arc<FakeCdp>,
     state: Mutex<TabState>,
     done: Mutex<Vec<Done>>,
-    events: broadcast::Sender<TabEvent>,
+    events: Teller,
+    taken_back: Mutex<HashSet<u64>>,
+    lets_slip: Arc<AtomicBool>,
 }
 
 impl FakeTab {
@@ -136,11 +158,16 @@ impl FakeTab {
     }
 
     pub fn emit(&self, event: TabEvent) {
-        _ = self.events.send(event);
+        self.events.tell(event);
     }
 
     pub fn done(&self) -> Vec<Done> {
         self.done.lock().clone()
+    }
+
+    /// The page does not want this request any more. Nobody hears of it before the answer.
+    pub fn take_back(&self, id: u64) {
+        self.taken_back.lock().insert(id);
     }
 
     pub fn is_closed(&self) -> bool {
@@ -162,8 +189,8 @@ impl Tab for FakeTab {
     fn state(&self) -> TabState {
         self.state.lock().clone()
     }
-    fn events(&self) -> broadcast::Receiver<TabEvent> {
-        self.events.subscribe()
+    fn events(&self) -> TabEvents {
+        self.events.listen()
     }
     fn place(&self, place: Option<Place>) {
         self.note(Done::Placed(place));
@@ -179,6 +206,20 @@ impl Tab for FakeTab {
     }
     fn answer_download(&self, id: u64, to: Option<PathBuf>) {
         self.note(Done::Download { id, to });
+    }
+    fn hold(&self, hold: Hold) -> BoxFuture<'static, Result<(), CdpError>> {
+        self.note(Done::Holds(hold));
+        async { Ok(()) }.boxed()
+    }
+    fn free(&self, is_free: bool) -> BoxFuture<'static, Result<(), CdpError>> {
+        self.note(Done::Freed(is_free));
+        let slips = !is_free && self.lets_slip.load(SeqCst);
+        async move { if slips { Err(CdpError::NoAnswer) } else { Ok(()) } }.boxed()
+    }
+    fn answer_held(&self, id: u64, may_go: bool) -> BoxFuture<'static, Result<(), CdpError>> {
+        self.note(Done::Held { id, may_go });
+        let is_gone = self.taken_back.lock().contains(&id);
+        async move { if is_gone { Err(CdpError::Failed("it does not wait any more".into())) } else { Ok(()) } }.boxed()
     }
     fn close(&self) {
         if !self.page.is_closed.send_replace(true) {
@@ -197,6 +238,9 @@ pub struct FakeEngine {
     refuses: Mutex<Option<BrowserError>>,
     last_id: AtomicU32,
     cleared: AtomicU32,
+    local: Mutex<HashMap<String, Vec<u16>>>,
+    held: Mutex<HashMap<String, Hold>>,
+    lets_slip: Arc<AtomicBool>,
 }
 
 impl FakeEngine {
@@ -223,6 +267,26 @@ impl FakeEngine {
         self.cleared.load(SeqCst)
     }
 
+    /// What is held in the whole chat.
+    pub fn held_in(&self, thread: &str) -> Hold {
+        self.held.lock().get(thread).copied().unwrap_or_default()
+    }
+
+    /// A frame does not say that it sends nothing: from now on [`Engine::hold_chat`] and an end of [`Tab::free`] are no success.
+    pub fn let_slip(&self, does: bool) {
+        self.lets_slip.store(does, SeqCst);
+    }
+
+    /// What the chat may open of this computer.
+    pub fn local_of(&self, thread: &str) -> Vec<u16> {
+        self.local.lock().get(thread).cloned().unwrap_or_default()
+    }
+
+    /// Whether anybody said that since the chat was closed.
+    pub fn has_local(&self, thread: &str) -> bool {
+        self.local.lock().contains_key(thread)
+    }
+
     /// The page of `tab` opens another one.
     pub fn open_from(&self, tab: &FakeTab) -> Arc<FakeTab> {
         let opened = self.new_tab(&tab.thread);
@@ -237,7 +301,9 @@ impl FakeEngine {
             page: Arc::default(),
             state: Mutex::new(TabState { url: "about:blank".into(), ..TabState::default() }),
             done: Mutex::default(),
-            events: broadcast::channel(64).0,
+            events: Teller::default(),
+            taken_back: Mutex::default(),
+            lets_slip: self.lets_slip.clone(),
         });
         if let Some(setup) = &*self.setup.lock() {
             setup(&tab);
@@ -254,6 +320,23 @@ impl Engine for FakeEngine {
             None => Ok(self.new_tab(thread) as Arc<dyn Tab>),
         };
         async move { opened }.boxed()
+    }
+
+    fn local_pages(&self, thread: &str, ports: &[u16]) {
+        self.local.lock().insert(thread.into(), ports.to_vec());
+    }
+
+    fn close_chat(&self, thread: &str) {
+        self.local.lock().remove(thread);
+        self.held.lock().remove(thread);
+        self.tabs().iter().filter(|tab| tab.thread == thread).for_each(|tab| tab.close());
+    }
+
+    fn hold_chat(&self, thread: &str, hold: Hold) -> BoxFuture<'static, Result<(), CdpError>> {
+        self.held.lock().insert(thread.into(), hold);
+        self.tabs().iter().filter(|tab| tab.thread == thread).for_each(|tab| tab.note(Done::ChatHolds(hold)));
+        let slips = hold.writes && self.lets_slip.load(SeqCst);
+        async move { if slips { Err(CdpError::NoAnswer) } else { Ok(()) } }.boxed()
     }
 
     fn clear(&self) -> BoxFuture<'static, Result<(), BrowserError>> {

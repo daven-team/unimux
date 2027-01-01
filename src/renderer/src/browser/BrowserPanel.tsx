@@ -3,14 +3,15 @@
 // (`frameNow().foot`) it lies over the messages, and the message field of the chat stays free under it.
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
-import type { BrowserTab, BrowserView } from '../../../shared/browser';
+import { browserAllowed, type BrowserTab, type BrowserView } from '../../../shared/browser';
 import { outsideAddress, siteOf } from '../../../shared/browserAddress';
 import type { MessageKey } from '../../../shared/i18n';
 import { useThread } from '../agent/threadIndex';
 import { visibleText } from '../dashboard/scriptText';
 import { useI18n } from '../i18n';
 import { closeRight, growBrowser, shrinkBrowser, useFrame, useRightPanel } from '../shell/rightPanelStore';
-import { toast } from '../store';
+import { openSettings } from '../settings/openSettings';
+import { toast, useStore } from '../store';
 import { Button } from '../ui/Button';
 import { openMenuAt } from '../ui/ContextMenu';
 import { EmptyState } from '../ui/EmptyState';
@@ -31,6 +32,7 @@ const MAX_TABS = 8;
 const NEW_TAB = 'new';
 const FAILURES: Readonly<Record<NonNullable<BrowserTab['hasFailed']>, MessageKey>> = {
   crashed: 'Strona przestała działać', offline: 'Nie ma połączenia z tą stroną', blocked: 'Tej strony nie można tu otworzyć',
+  tookTooMuch: 'Strona zajęła za dużo pamięci i została zamknięta',
 };
 const NOTHING: Omit<BrowserView, 'threadId'> = { tabs: [], current: 0, holder: 'nobody', canGoBack: false, canGoForward: false, isStopped: false };
 
@@ -44,6 +46,7 @@ export default function BrowserPanel() {
 function ChatBrowser({ threadId }: { threadId: string }) {
   const { tr } = useI18n();
   const view = useBrowserView(threadId) ?? { ...NOTHING, threadId };
+  const isAllowed = useStore((st) => browserAllowed(st.s.settings));
   const isBig = useFrame((frame) => frame.foot);
   const head = useRightPanel((st) => st.head);
   const thread = useThread(threadId);
@@ -119,6 +122,8 @@ function ChatBrowser({ threadId }: { threadId: string }) {
   };
 
   const isEmpty = view.tabs.length === 0;
+  const hint = isAllowed ? tr('Możesz też poprosić agenta, żeby coś tu otworzył.')
+    : <>{tr('Agenci nie używają tej przeglądarki.')} <Button variant="link" size="sm" testId="browser-allow" onClick={() => openSettings('behaviour', { row: 'agent-browser' })}>{tr('Włącz w ustawieniach')}</Button></>;
   const add = <IconButton icon="plus" size="sm" label={tr('Nowa karta')} disabled={isLocked || isNew} testId="browser-add" onClick={addTab} />;
   const hasNews = (thread?.unread ?? 0) > 0;
   const field = (size: 'sm' | 'lg') => (
@@ -151,11 +156,11 @@ function ChatBrowser({ threadId }: { threadId: string }) {
       )}
       {isEmpty ? (
         <EmptyState className="browser-empty" icon="globe" title={tr('Przeglądarka')} testId="browser-empty"
-          description={<>{field('lg')}<span className="browser-empty__more">{tr('Możesz też poprosić agenta, żeby coś tu otworzył.')}</span></>} />
+          description={<>{field('lg')}<span className="browser-empty__more">{hint}</span></>} />
       ) : !tab ? (
-        <EmptyState className="browser-empty" icon="globe" description={tr('Możesz też poprosić agenta, żeby coś tu otworzył.')} />
+        <EmptyState className="browser-empty" icon="globe" description={hint} />
       ) : tab.hasFailed ? (
-        <EmptyState className="browser-empty" icon="globe" title={tr(FAILURES[tab.hasFailed])} description={siteOf(tab.url)} testId="browser-failed"
+        <EmptyState className="browser-empty" icon="globe" title={tr(FAILURES[tab.hasFailed] ?? FAILURES.crashed)} description={siteOf(tab.url)} testId="browser-failed"
           actions={tab.hasFailed !== 'blocked' && !isLocked && <Button onClick={() => go('reload')}>{tr('Spróbuj ponownie')}</Button>} />
       ) : (
         <PagePlace threadId={threadId} label={tr('Strona: {title}', { title: nameOf(tab) })} isLocked={isLocked} onLockedClick={() => flashBrowser(threadId)} />

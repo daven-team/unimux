@@ -79,6 +79,8 @@ export const SCRIPTS = [
   { file: 'verify-control.mjs', only: 'tauri', windowsOnly: true, timeout: 10 },
   // The panel of the browser beside a chat against a browser that is a picture: where the page lies in every frame.
   { file: 'verify-browser-panel.mjs', only: 'tauri', windowsOnly: true, timeout: 10 },
+  // An agent in the browser beside its chat with real pages: questions, take-over, stop and the setting.
+  { file: 'verify-browser-agent.mjs', only: 'tauri', windowsOnly: true, timeout: 5 },
   // The island with real chats and a cell: what it asks, what it takes for an answer, and the notifications beside it.
   { file: 'verify-desk-island.mjs', only: 'tauri', windowsOnly: true, timeout: 10 },
   // The dock with real chats, as the user meets it.

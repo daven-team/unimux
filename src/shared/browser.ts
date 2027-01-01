@@ -15,7 +15,8 @@ export interface BrowserTab {
   title: string;
   isLoading: boolean;
   isSecure: boolean;
-  hasFailed?: 'crashed' | 'blocked' | 'offline';
+  /** `tookTooMuch`: ended because it filled the memory of the app. */
+  hasFailed?: 'crashed' | 'blocked' | 'offline' | 'tookTooMuch';
 }
 
 /** One step of an agent. It is at the start of what the tool answered too (mcp_app/browser.rs), so it is there also when the rest was cut. */
@@ -56,6 +57,8 @@ export interface BrowserView {
   canGoForward: boolean;
   /** The user stopped it: the agent has nothing until they write again. */
   isStopped: boolean;
+  /** The user has the page, and it may have something in it that the agent typed. `refused`: it wanted to send something before the user did anything there. */
+  typed?: 'there' | 'refused';
 }
 
 export interface BrowserRect {
@@ -76,6 +79,14 @@ export interface BrowserPlace {
   holes: BrowserRect[];
 }
 
+/** A press of a key in the page: the number of the key in Windows. */
+export interface BrowserKeys {
+  key: number;
+  ctrl: boolean;
+  alt: boolean;
+  shift: boolean;
+}
+
 export interface BrowserApi {
   /** `null`: this chat has no browser open, or this version has none. */
   view(threadId: string): Promise<BrowserView | null>;
@@ -87,6 +98,8 @@ export interface BrowserApi {
   place(place: BrowserPlace): void;
   /** The keyboard goes into the page. */
   focus(threadId: string): void;
+  /** The keys that the page does not get: `browser:shortcut` tells of them. */
+  shortcuts(keys: BrowserKeys[]): void;
   /** The page as a picture, for the time something covers it. */
   still(threadId: string): Promise<{ jpeg: Uint8Array } | null>;
   take(threadId: string): Promise<void>;
@@ -99,5 +112,5 @@ export interface BrowserApi {
   clear(): Promise<void>;
 }
 
-/** What is on when nobody chose: agents may use it. */
-export const browserAllowed = (settings: { agentBrowser?: boolean }): boolean => settings.agentBrowser !== false;
+/** Off when nobody chose. It is about the agents: the user has the panel without it. */
+export const browserAllowed = (settings: { agentBrowser?: boolean }): boolean => settings.agentBrowser === true;

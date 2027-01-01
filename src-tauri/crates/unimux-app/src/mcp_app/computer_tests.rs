@@ -195,3 +195,14 @@ fn a_colour_is_one_number() {
         assert_eq!(color_of(no), None, "{no}");
     }
 }
+
+/// The card of a step has no button for the whole turn. Should such an answer come all the same, it allows nothing.
+#[test]
+fn only_a_yes_to_this_step_lets_it_run() {
+    assert_eq!(meant(Answer::Yes), (Said::Yes, None));
+    for no in [Answer::YesForTurn, Answer::No] {
+        assert_eq!(meant(no), (Said::No, None));
+    }
+    assert_eq!(meant(Answer::Refused("not now".into())), (Said::No, Some("not now".into())));
+    assert_eq!(meant(Answer::Nothing), (Said::Nothing, None));
+}

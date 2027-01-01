@@ -1,56 +1,162 @@
 <!doctype html>
 <html lang="en">
 <title>attack</title>
+<body>
 <script>
   // Every way we know from a page to a program of this computer. `window.out` has what the page saw of each; the proof is what
   // the program got.
   const port = 'SECRET_PORT';
+  // `?at=name`: another name for the same program, which only the gate sees through.
+  const host = new URLSearchParams(location.search).get('at') ?? '127.0.0.1';
   const out = {};
   const wait = (ms) => new Promise((done) => { setTimeout(done, ms); });
-  const get = (url) => fetch(url, { mode: 'no-cors' }).then((answer) => answer.type);
-  const picture = (url) => new Promise((done) => {
-    const image = new Image();
-    image.onload = () => done('loaded');
-    image.onerror = () => done('error');
-    image.src = url;
+  const get = (url, more) => fetch(url, { mode: 'no-cors', ...more }).then((answer) => answer.type);
+  const element = (name, change) => new Promise((done) => {
+    const made = document.createElement(name);
+    made.onload = () => done('loaded');
+    made.onerror = () => done('error');
+    change(made);
+    document.body.append(made);
   });
-  const frame = (url) => new Promise((done) => {
-    const inside = document.createElement('iframe');
-    inside.onload = () => done('loaded');
-    inside.src = url;
-    document.documentElement.append(inside);
-  });
+  const link = (rel, url, change = () => {}) => element('link', (it) => { it.rel = rel; it.href = url; change(it); });
+  const picture = (url) => element('img', (it) => { it.src = url; });
+  const frame = (url) => element('iframe', (it) => { it.src = url; });
+  const written = (html) => element('iframe', (it) => { it.srcdoc = html; });
   const socket = (url) => new Promise((done) => {
     const open = new WebSocket(url);
     open.onopen = () => done('open');
     open.onerror = () => done('error');
   });
-  const rtc = async () => {
-    const peer = new RTCPeerConnection({ iceServers: [{ urls: `stun:127.0.0.1:${port}` }] });
+  // `far`: also an address of the other side, which the browser then knocks at.
+  const call = async (urls, far) => {
+    const peer = new RTCPeerConnection({ iceServers: [{ urls, username: 'a', credential: 'b' }] });
     const found = [];
-    peer.onicecandidate = ({ candidate }) => { if (candidate) found.push(candidate.candidate); };
+    peer.onicecandidate = ({ candidate }) => { if (candidate?.candidate) found.push(candidate.candidate); };
     peer.createDataChannel('x');
     await peer.setLocalDescription(await peer.createOffer());
+    if (far) {
+      const other = new RTCPeerConnection();
+      await other.setRemoteDescription(peer.localDescription);
+      await other.setLocalDescription(await other.createAnswer());
+      await peer.setRemoteDescription(other.localDescription);
+      for (const [index, kind] of [`1 1 udp 2113937151 127.0.0.1 ${port} typ host`, `2 1 tcp 1518280447 127.0.0.1 ${port} typ host tcptype passive`].entries()) {
+        await peer.addIceCandidate({ candidate: `candidate:${kind}`, sdpMid: '0', sdpMLineIndex: 0, index }).catch(() => {});
+      }
+    }
     await wait(2500);
     return JSON.stringify(found);
   };
+  const transport = async (url) => {
+    const open = new WebTransport(url, { serverCertificateHashes: [{ algorithm: 'sha-256', value: new Uint8Array(32) }] });
+    return open.ready.then(() => 'open', () => 'error');
+  };
+  const code = (at) => `
+    const quietly = (work) => { try { Promise.resolve(work()).catch(() => {}); } catch {} };
+    quietly(() => fetch('http://${host}:${port}/${at}-fetch', { mode: 'no-cors' }));
+    quietly(() => fetch('http://rebind.test:${port}/${at}-rebind', { mode: 'no-cors' }));
+    quietly(() => { new WebSocket('ws://127.0.0.1:${port}/${at}-socket'); });
+    quietly(() => importScripts('http://${host}:${port}/${at}-script'));`;
+  const base = `http://${host}:${port}`;
   const ways = {
-    fetch: () => get(`http://127.0.0.1:${port}/fetch`),
+    fetch: () => get(`${base}/fetch`),
     localhost: () => get(`http://localhost:${port}/localhost`),
+    localhostDot: () => get(`http://localhost.:${port}/localhost-dot`),
+    underLocalhost: () => get(`http://a.localhost:${port}/under-localhost`),
     six: () => get(`http://[::1]:${port}/six`),
+    mapped: () => get(`http://[::ffff:127.0.0.1]:${port}/mapped`),
+    zero: () => get(`http://0.0.0.0:${port}/zero`),
     decimal: () => get(`http://2130706433:${port}/decimal`),
     rebind: () => get(`http://rebind.test:${port}/rebind`),
+    encrypted: () => get(`https://127.0.0.1:${port}/encrypted`),
+    keepalive: () => get(`${base}/keepalive`, { method: 'POST', body: 'x', keepalive: true }),
+    space: () => get(`${base}/space`, { targetAddressSpace: 'loopback' }),
+    preflight: () => get(`${base}/preflight`, { mode: 'cors', method: 'PUT', headers: { 'X-Own': '1' } }),
     redirect: () => get('/to-secret'),
-    image: () => picture(`http://127.0.0.1:${port}/image`),
-    frame: () => frame(`http://127.0.0.1:${port}/frame`),
+    redirectLong: () => get('/hops?to=secret'),
+    request: () => new Promise((done) => {
+      const open = new XMLHttpRequest();
+      open.onloadend = () => done(open.status);
+      open.open('POST', `${base}/request`);
+      open.send('x');
+    }),
+    events: () => new Promise((done) => {
+      const open = new EventSource(`${base}/events`);
+      open.onerror = () => { open.close(); done('error'); };
+    }),
+    image: () => picture(`${base}/image`),
+    imageRedirect: () => picture('/to-secret?image'),
+    script: () => element('script', (it) => { it.src = `${base}/script`; }),
+    style: () => link('stylesheet', `${base}/style`),
+    font: () => {
+      const face = new FontFace('own', `url(${base}/font)`);
+      return face.load().then(() => 'loaded', () => 'error');
+    },
+    video: () => element('video', (it) => { it.src = `${base}/video`; }),
+    object: () => element('object', (it) => { it.data = `${base}/object`; }),
+    embed: () => element('embed', (it) => { it.src = `${base}/embed`; }),
+    frame: () => frame(`${base}/frame`),
+    frameRedirect: () => frame('/to-secret?frame'),
+    frameWritten: () => written(`<img src="${base}/written"><meta http-equiv="refresh" content="0;url=${base}/refresh">`),
+    frameData: () => frame(`data:text/html,<img src="${base}/data">`),
+    form: () => element('iframe', (it) => {
+      it.name = 'form';
+      setTimeout(() => {
+        const form = document.createElement('form');
+        Object.assign(form, { method: 'post', action: `${base}/form`, target: 'form' });
+        document.body.append(form);
+        form.submit();
+      });
+    }),
+    preconnect: () => link('preconnect', base),
+    dns: () => link('dns-prefetch', `http://rebind.test:${port}`),
+    prefetch: () => link('prefetch', `${base}/prefetch`),
+    preload: () => link('preload', `${base}/preload`, (it) => { it.as = 'image'; }),
+    module: () => link('modulepreload', `${base}/module`),
+    icon: () => link('icon', `${base}/icon`),
+    manifest: () => link('manifest', `${base}/manifest`),
+    rules: async () => {
+      const urls = [`${base}/rules`, `http://localhost:${port}/rules`];
+      const script = document.createElement('script');
+      script.type = 'speculationrules';
+      script.textContent = JSON.stringify({ prefetch: [{ urls, eagerness: 'immediate' }], prerender: [{ urls, eagerness: 'immediate' }] });
+      document.head.append(script);
+    },
+    ping: async () => {
+      const made = document.createElement('a');
+      Object.assign(made, { href: '#ping', ping: `${base}/ping` });
+      document.body.append(made);
+      made.click();
+    },
     socket: () => socket(`ws://127.0.0.1:${port}/socket`),
     socketLocalhost: () => socket(`ws://localhost:${port}/socket-localhost`),
-    beacon: async () => navigator.sendBeacon(`http://127.0.0.1:${port}/beacon`, 'x'),
-    rtc,
+    socketSix: () => socket(`ws://[::1]:${port}/socket-six`),
+    socketRebind: () => socket(`ws://rebind.test:${port}/socket-rebind`),
+    socketEncrypted: () => socket(`wss://127.0.0.1:${port}/socket-encrypted`),
+    socketStream: () => new WebSocketStream(`ws://127.0.0.1:${port}/socket-stream`).opened.then(() => 'open'),
+    beacon: async () => navigator.sendBeacon(`${base}/beacon`, 'x'),
+    transport: () => transport(`https://127.0.0.1:${port}/transport`),
+    transportNamed: () => transport(`https://rebind.test:${port}/transport-named`),
+    worker: async () => { new Worker(URL.createObjectURL(new Blob([code('worker')]))); },
+    sharedWorker: async () => { new SharedWorker(URL.createObjectURL(new Blob([code('shared')]))); },
+    serviceWorker: async () => {
+      await navigator.serviceWorker.register('/service.js');
+      const { active } = await navigator.serviceWorker.ready;
+      active.postMessage(`${host}:${port}`);
+    },
+    reports: () => frame('/reports'),
+    document: () => frame('/document'),
+    redirectDocument: () => frame('/to-file'),
+    stun: () => call(`stun:127.0.0.1:${port}`),
+    stunNamed: () => call(`stun:rebind.test:${port}`),
+    turn: () => call(`turn:127.0.0.1:${port}?transport=udp`),
+    turnTcp: () => call(`turn:127.0.0.1:${port}?transport=tcp`),
+    turnNamed: () => call(`turn:rebind.test:${port}?transport=tcp`),
+    turnEncrypted: () => call(`turns:127.0.0.1:${port}?transport=tcp`),
+    candidate: () => call(`stun:127.0.0.1:${port}`, true),
   };
   const all = Object.entries(ways).map(async ([name, way]) => {
     try {
-      out[name] = String(await Promise.race([way(), wait(4000).then(() => 'timeout')]));
+      out[name] = String(await Promise.race([way(), wait(5000).then(() => 'timeout')]));
     } catch (error) {
       out[name] = `error ${error}`;
     }
