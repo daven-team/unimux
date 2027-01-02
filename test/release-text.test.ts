@@ -1,13 +1,13 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 // @ts-expect-error plain ESM script without types
 import { checksDashes, nameHash, protectedNamesFile, readProtectedNames, scanText } from '../scripts/check-release-text.mjs';
 // @ts-expect-error plain ESM script without types
-import { notesProblems, translationProblems } from '../scripts/release-lib.mjs';
+import { NOTES_LANGUAGES, notesProblems, translationProblems } from '../scripts/release-lib.mjs';
 
 const hash = (s: string) => createHash('sha256').update(s).digest('hex');
 const dir = mkdtempSync(join(tmpdir(), 'unimux-release-text-'));
@@ -108,5 +108,17 @@ describe('shipped text', () => {
     expect(wrong(english.replace('- b\n', ''))).toBe(1);
     expect(wrong(english.replace('- b\n', '').replace('- c', '- b\n- c'))).toBe(2);
     expect(wrong(english.replace('\n## Fixed\n', ''))).toBe(1);
+  });
+});
+
+describe('the notes in docs/releases', () => {
+  const text = (name: string) => readFileSync(join('docs/releases', name), 'utf8');
+  const versions = readdirSync('docs/releases').map((name) => /^(\d+\.\d+\.\d+)\.md$/.exec(name)?.[1]).filter((version) => version !== undefined);
+  // The tag of a release is checked for it too, but by then it is out and stays.
+  it.each(versions.filter((version) => { const [major, minor] = version.split('.').map(Number); return major > 1 || (major === 1 && minor >= 3); }))('%s can be released', (version) => {
+    expect(notesProblems(text(`${version}.md`), version)).toEqual([]);
+    for (const name of NOTES_LANGUAGES.map((language: string) => `${version}.${language}.md`)) {
+      if (existsSync(join('docs/releases', name))) expect([name, translationProblems(text(`${version}.md`), text(name), version)]).toEqual([name, []]);
+    }
   });
 });

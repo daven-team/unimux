@@ -16,7 +16,8 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { findReleaseRun } from './ci-run.mjs';
 import { watchRun } from './ci-watch.mjs';
 import {
-  CARGO_LOCK, CARGO_TOML, NOTES_LANGUAGES, TAURI_CONF, readVersions, setCargoLockVersions, setCargoWorkspaceVersion, setTauriConfVersion, versionMismatches,
+  CARGO_LOCK, CARGO_TOML, NOTES_LANGUAGES, TAURI_CONF, notesProblems, readVersions, setCargoLockVersions, setCargoWorkspaceVersion, setTauriConfVersion,
+  translationProblems, versionMismatches,
   workspaceCrateNames,
 } from './release-lib.mjs';
 
@@ -63,6 +64,10 @@ const translations = NOTES_LANGUAGES.map((language) => `docs/releases/${next}.${
 const releaseFiles = ['package.json', 'package-lock.json', CARGO_TOML, CARGO_LOCK, TAURI_CONF, notes, ...translations];
 
 if (!existsSync(notes)) fail(`Write the release notes first: ${notes}`);
+// The tag is checked for the same (check-release-tag.mjs), but a tag that is out is never moved: 1.3.1 was lost to two long points.
+const english = readFileSync(notes, 'utf8');
+const badNotes = [[notes, notesProblems(english, next)], ...translations.map((file) => [file, translationProblems(english, readFileSync(file, 'utf8'), next)])].filter(([, problems]) => problems.length);
+if (badNotes.length) fail(badNotes.map(([file, problems]) => `${file}:\n  ${problems.join('\n  ')}`).join('\n'));
 if (out('git', ['tag', '--list', tag])) fail(`Tag ${tag} already exists. Never reuse or move a published tag; release the next version.`);
 // Raw output: out() trims, which would cut the leading status column of the first line (' M file' -> 'M file').
 const dirty = run('git', ['status', '--porcelain', '--no-renames']).split('\n').filter(Boolean).map((line) => line.slice(3).replace(/^"|"$/g, ''));
